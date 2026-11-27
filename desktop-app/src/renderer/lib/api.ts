@@ -728,8 +728,13 @@ export type ChatSearchResult = {
   rank: number;
 };
 
-export async function searchChats(query: string, limit = 20): Promise<{ results: ChatSearchResult[] }> {
-  return apiFetch(`/api/v1/chats/search?q=${encodeURIComponent(query)}&limit=${limit}`);
+export async function searchChats(query: string, limit = 20,filters:ChatListFilters={},signal?:AbortSignal): Promise<{ results: ChatSearchResult[] }> {
+  const params=new URLSearchParams({q:query,limit:String(limit)});
+  if(filters.promptId!==undefined)params.set('prompt_id',String(filters.promptId));
+  if(filters.model)params.set('model',filters.model);
+  if(filters.hasFiles)params.set('has_files','1');
+  if(filters.hasImages)params.set('has_images','1');
+  return apiFetch(`/api/v1/chats/search?${params}`,{signal});
 }
 
 export type CurrentChatMessageSearchResult = {

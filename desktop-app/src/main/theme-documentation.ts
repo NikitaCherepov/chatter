@@ -10,6 +10,7 @@ import {THEME_DND_GUIDE} from './theme-dnd-documentation';
 import {THEME_STORAGE_GUIDE} from './theme-storage-documentation';
 import {THEME_CHARACTER_CHATS_GUIDE} from './theme-character-chats-documentation';
 import {THEME_AI_GUIDE} from './theme-ai-documentation';
+import {THEME_CHAT_SETTINGS_GUIDE} from './theme-chat-settings-documentation';
 
 export const THEME_README = `# Local Chatter themes
 
@@ -40,12 +41,13 @@ Keep generation and maintenance small by reusing code as you write it:
 - docs/storage.md: useThemeStorage, persistent per-theme variables and HTML storage API.
 - docs/effects.md: Three/Fiber/Drei, Motion/GSAP, local assets, sound/music and lifecycle.
 - docs/drag-and-drop.md: dnd-kit, sortable lists, drag handles, keyboard input and app actions.
-- docs/chat-sdk.md: start here for React chat/library, composer, models/reasoning, messages, media and confirmations.
+- docs/chat-sdk.md: React chats, library, composer, models, messages, media and confirmations.
 - docs/library.md: chat/folder menus, available operations and custom forms.
-- docs/runtime.md: state/subscriptions (including useChatterState), navigation, isolated runtime and user actions.
+- docs/runtime.md: state/useChatterState, navigation, isolation and user actions.
 - docs/messages.md: content, streaming, workLog, tools, message actions, variants and speech.
 - docs/session.md: model selection, context/token indicators and voice recording/transcription.
-- docs/settings-sdk.md: start here for settings; headless editors, shared drafts, typed operations and queries.
+- docs/chat-settings.md: per-chat preferences, character/persona, intuition and instructions.
+- docs/settings-sdk.md: headless editors, shared drafts, typed operations and queries.
 - docs/settings.md: catalog/search, field descriptors and the lower-level bridge.
 - docs/settings-operations.md: account security, memory, quotas, agents and themes.
 - docs/settings-intuition.md: intuition preferences, editable questions and generated suggestions.
@@ -98,6 +100,7 @@ rules for each screen. Your own layout and component markup remain unrestricted.
   'storage.md':THEME_STORAGE_GUIDE,
   'character-chats.md':THEME_CHARACTER_CHATS_GUIDE,
   'ai.md':THEME_AI_GUIDE,
+  'chat-settings.md':THEME_CHAT_SETTINGS_GUIDE,
   'chat-sdk.md': CHAT_SDK_GUIDE,
   'settings-sdk.md': `# Settings SDK: behavior without markup
 

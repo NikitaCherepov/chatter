@@ -248,7 +248,6 @@
     "appearance_directory_overlap": "Выберите каталог вне текущей папки тем.",
     "appearance_desktop_upgrade_required": "Обновите приложение для работы с локальными темами.",
     "appearance_conflict": "Оформление уже изменилось. Обновите список перед сохранением.",
-    "appearance_limit": "Можно сохранить до 32 оформлений.",
     "appearance_image_invalid": "Нужна поддерживаемая картинка размером до 8 МБ.",
     "appearance_image_not_found": "Картинка недоступна. Загрузите её заново.",
     "appearance_active_requires_apply": "Изменения активного оформления нужно сохранить и применить."

@@ -2884,7 +2884,6 @@
     "errors": {
       "appearance_invalid": "Vérifiez les couleurs, les noms de police et les tailles autorisées.",
       "appearance_conflict": "Cette apparence a été modifiée ailleurs. Actualisez avant d’enregistrer.",
-      "appearance_limit": "Vous pouvez enregistrer jusqu’à 32 apparences.",
       "appearance_image_invalid": "Choisissez une image prise en charge jusqu’à 8 Mo.",
       "appearance_image_not_found": "L’image est indisponible. Téléversez-la à nouveau.",
       "appearance_active_requires_apply": "Les modifications de l’apparence active doivent être enregistrées et appliquées."

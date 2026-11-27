@@ -6,6 +6,7 @@ export type ThemeSettingsRequest = { requestId: string; method: 'settings'; sect
 export const SETTINGS_REQUESTS: Record<string, Record<string, { key: string; mutation?: boolean; gesture?: boolean; confirm?: boolean }>> = {
   account: { getAccount: { key: 'settings.sections.account' }, changePassword: { key: 'settings.account.changePassword', mutation: true }, changeLogin: { key: 'settings.account.changeLogin', mutation: true } },
   memory: {
+    getChatSettings:{key:'settings.sections.memory'},saveChatSettings:{key:'common.save',mutation:true},saveChatPrompt:{key:'common.save',mutation:true},
     getMemoryStatus: { key: 'memorySetupNotice.title' },
     listSpaces: { key: 'chat.memory.globalSettings.spaceLabel' }, createSpace: { key: 'chat.memory.globalSettings.createSpaceAction', mutation: true },
     activateSpace: { key: 'chat.memory.globalSettings.spaceLabel', mutation: true }, renameSpace: { key: 'common.edit', mutation: true }, deleteSpace: { key: 'common.delete', mutation: true, confirm: true },
@@ -89,8 +90,8 @@ const chatOptions = (p:Record<string,unknown>) => (p.title===undefined||text(p.t
     && (p.firstMessage.content===undefined||text(p.firstMessage.content,2*1024*1024,true))
     && (p.firstMessage.images===undefined||Array.isArray(p.firstMessage.images)&&p.firstMessage.images.length<=8&&p.firstMessage.images.every(image=>object(image)&&Object.keys(image).length===1
       && (typeof image.promptId==='number'&&Number.isSafeInteger(image.promptId)&&image.promptId!==0||positive(image.personaId)||typeof image.url==='string'&&/^\/(?:api\/v1\/images|uploads)\/[^/?#\\]+$/.test(image.url)))));
-export function validGlobalIntuitionSettings(value:unknown):boolean {
-  if (!object(value) || !['enabled','disabled'].includes(String(value.mode))) return false;
+export function validGlobalIntuitionSettings(value:unknown,chat=false):boolean {
+  if (!object(value) || !(chat?['inherit','enabled','disabled']:['enabled','disabled']).includes(String(value.mode))) return false;
   if (value.historyMessages!==null && !(Number.isInteger(value.historyMessages) && Number(value.historyMessages)>=0 && Number(value.historyMessages)<=50)) return false;
   if (value.questions===null) return true;
   if (!Array.isArray(value.questions) || value.questions.length>20) return false;
@@ -101,12 +102,25 @@ export function validGlobalIntuitionSettings(value:unknown):boolean {
     ids.add(question.id);return true;
   });
 }
+export const CHAT_PREFERENCE_KEYS=['memory_mode','write_target','message_search_scope','roleplay_mode','prompt_injection_protection','automatic_memory_mode','memory_result_limit','persona_override_id'] as const;
+export function validChatPreferences(value:unknown):boolean {
+  if(!object(value)||Object.keys(value).length!==CHAT_PREFERENCE_KEYS.length||Object.keys(value).some(key=>!CHAT_PREFERENCE_KEYS.includes(key as any)))return false;
+  return ['off','general','chat','both'].includes(String(value.memory_mode))&&['general','chat'].includes(String(value.write_target))
+    &&['all','current'].includes(String(value.message_search_scope))&&(value.roleplay_mode===0||value.roleplay_mode===1)
+    &&['automatic','enabled','disabled'].includes(String(value.prompt_injection_protection))&&['automatic','enabled','disabled'].includes(String(value.automatic_memory_mode))
+    &&(value.memory_result_limit===null||positive(value.memory_result_limit)&&Number(value.memory_result_limit)<=20)
+    &&(value.persona_override_id===null||positive(value.persona_override_id));
+}
 export function parseSettingsRequest(value: unknown): ThemeSettingsRequest | null {
   if (!object(value) || value.method !== 'settings' || !text(value.requestId, 100) || !themeId(value.editorId)
       || typeof value.sectionId !== 'string' || typeof value.operation !== 'string') return null;
   const definition = SETTINGS_REQUESTS[value.sectionId]?.[value.operation];
   if (!definition || !object(value.params)) return null;
   const p = value.params, op = value.operation;
+  if(p.chatId!==undefined&&!positive(p.chatId))return null;
+  if(p.scope!==undefined&&!['chat','persona'].includes(String(p.scope)))return null;
+  if(p.mode!==undefined&&!['both','persona','chat','off'].includes(String(p.mode)))return null;
+  if(p.includeHistory!==undefined&&typeof p.includeHistory!=='boolean')return null;
   // Serialize once to reject cycles, unsupported objects and oversized input before any operation.
   try { if (JSON.stringify(p).length > (op==='importTheme'&&p.format==='zip'?129*1024*1024:['storeThemeImage','setPromptImage','setPersonaImage','cropProfileImage'].includes(op) ? 17 * 1024 * 1024 : 2 * 1024 * 1024)) return null; } catch { return null; }
   let valid = false;
@@ -137,8 +151,11 @@ export function parseSettingsRequest(value: unknown): ThemeSettingsRequest | nul
   else if(op==='activatePersona'||op==='deletePersona'||op==='getPersonaImageSource') valid=positive(p.id);
   else if(['setPromptImage','setPersonaImage','deletePromptImage','deletePersonaImage'].includes(op)) valid=(op.includes('Prompt')?customPromptId:positive(p.id))
     && (!op.startsWith('set')||profileImage(p));
-  else if (op === 'saveIntuitionConfig') valid=validGlobalIntuitionSettings(p.settings);
-  else if (op === 'suggestIntuitionQuestions') valid=text(p.brief,2000,true);
+  else if(op==='getChatSettings')valid=positive(p.chatId);
+  else if(op==='saveChatSettings')valid=positive(p.chatId)&&validChatPreferences(p.settings);
+  else if(op==='saveChatPrompt')valid=positive(p.chatId)&&(p.promptId===null||Number.isSafeInteger(p.promptId)&&p.promptId!==0);
+  else if (op === 'saveIntuitionConfig') valid=validGlobalIntuitionSettings(p.settings,p.chatId!==undefined);
+  else if (op === 'suggestIntuitionQuestions') valid=text(p.brief,2000,true)&&(p.includeHistory===undefined||typeof p.includeHistory==='boolean');
   else if (op === 'changePassword') valid = password(p.currentPassword, 4096) && password(p.newPassword, 128) && (p.newPassword as string).length >= 8;
   else if (op === 'changeLogin') valid = password(p.currentPassword, 4096) && typeof p.newLogin === 'string' && /^[-_.a-z0-9]{3,64}$/i.test(p.newLogin.trim());
   else if (op === 'createSpace') valid = text(p.name, 100);

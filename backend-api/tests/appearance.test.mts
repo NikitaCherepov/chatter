@@ -24,6 +24,13 @@ try {
       JSON.stringify({ show_tokens: false, browser_confirm_open: true }),
     );
   const p = schema.newAppearance('evening');
+  db.prepare('INSERT INTO users(id,name) VALUES(9991,?)').run('Many themes');
+  for(let i=0;i<40;i++)changeAppearance(9991,{action:'save',profile:schema.newAppearance('many-'+i),apply:i===39});
+  const manySaved=getAppearance(9991);
+  assert.equal(manySaved.profiles.length,40,'legacy API saves more than 32 themes');
+  assert.equal(manySaved.activeId,'many-39');
+  assert.equal(appearanceFromJson(JSON.stringify({appearance:manySaved})).profiles.length,40,'large collections are not reset to defaults');
+  assert.equal('profiles' in schema.APPEARANCE_CAPABILITIES.limits,false);
   assert.deepEqual(schema.parseAppearanceProfile(p), p, 'legacy profiles retain their data');
   const extended = {
     ...p,

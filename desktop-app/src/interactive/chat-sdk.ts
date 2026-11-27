@@ -16,6 +16,7 @@ import {
 
 type State = AppearanceShellState;
 export type ChatMessage = State['messages'][number];
+export type ChatLibraryFilters = import('../main/appearance-shell-types').AppearanceChatFilters;
 export type ChatMessageAction = ChatMessage['actions'][number];
 export type ChatReasoningLevel = NonNullable<
   NonNullable<State['models']>['reasoning']
@@ -87,7 +88,7 @@ type Bridge = {
   showHome(): void;
   openLibrary(): void;
   openConversation(): void;
-  search(query: string): void;
+  search(query: string,filters?:ChatLibraryFilters): void;
   loadMore(folderId: number | null): void;
   getChatMenu(id: number): {
     id: string;
@@ -908,23 +909,32 @@ export function useConfirmation(id: string) {
   };
 }
 
-export function useChatLibrary({ navigation = false }: { navigation?: boolean } = {}) {
+export function useChatLibrary({ navigation = false, filters:requestedFilters }: { navigation?: boolean;filters?:ChatLibraryFilters } = {}) {
   const state = useChatterState({ navigation }),
     owner = chatScope(state),
     current = () => chatCurrent(owner);
   const chats = state?.chats ?? [],
     folders = state?.folders ?? [];
-  const search = (query: string) => {
+  const search = (query: string,filters?:ChatLibraryFilters) => {
     if (!current() || typeof query !== 'string' || query.length > 200) return false;
-    bridge().search(query);
+    bridge().search(query,filters);
     return true;
   };
+  const filters=state?.library?.filters??{promptId:null,model:null,hasFiles:false,hasImages:false};
+  const filterKey=JSON.stringify(requestedFilters);
+  React.useEffect(()=>{
+    if(requestedFilters&&current())bridge().search(chatSnapshot()?.query??'',requestedFilters);
+  },[owner,filterKey]);
   return {
     ready: !!state,
     chats,
     folders,
     activeChatId: state?.activeChatId ?? null,
     query: state?.query ?? '',
+    filters,
+    filterOptions:state?.library?.filterOptions??{prompts:[],models:[]},
+    setFilters:(patch:ChatLibraryFilters)=>search(chatSnapshot()?.query??'',patch),
+    resetFilters:()=>search(chatSnapshot()?.query??'',{promptId:null,model:null,hasFiles:false,hasImages:false}),
     loading: state?.loading ?? true,
     busy: state?.library?.busy ?? false,
     error: state?.library?.error ?? null,

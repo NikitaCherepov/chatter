@@ -68,6 +68,11 @@ assert.deepEqual(pineappleHits.map(hit => hit.chat_id), [privateChatId], 'bot-hi
 const desktopHits = searchUserChats(202, 'pineapple notebook', 20);
 assert.equal(desktopHits[0]?.chat_id, privateChatId);
 assert.equal(desktopHits[0]?.message_id, privateMessageId, 'desktop search identifies the exact message for navigation');
+db.prepare('UPDATE chat_messages SET prompt_id=77,model_name=?,attachments=?,images=? WHERE id=?').run('filter-model','[{"name":"report.txt"}]','[{"url":"/image.png"}]',privateMessageId);
+for(const filters of [{promptId:77},{modelName:'filter-model'},{hasFiles:true},{hasImages:true},{promptId:77,modelName:'filter-model',hasFiles:true,hasImages:true}])
+  assert.deepEqual(searchUserChats(202,'pineapple',1,filters).map(hit=>hit.chat_id),[privateChatId],'filters apply before LIMIT even when a newer nonmatching chat exists');
+assert.equal(searchUserChats(202,'pineapple',20,{promptId:88}).length,0);
+assert.equal(searchUserChats(303,'pineapple',20,{hasImages:true}).length,0,'filters never widen account visibility');
 
 const currentChatHits = searchCurrentChatMessages(202, hiddenChatId, 'pineapple', 500);
 assert.deepEqual(currentChatHits.map(hit => hit.message_id), [hiddenMessageId],

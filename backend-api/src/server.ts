@@ -2230,7 +2230,9 @@ app.get('/api/v1/chats/search', (req: AuthedRequest, res) => {
 
   if (query.length < 3) return res.status(400).json({ error: 'query_too_short_min_3' });
 
-  const results = searchUserChats(userId, query, limit);
+  const promptId=req.query.prompt_id===undefined?undefined:Number(req.query.prompt_id);
+  if(promptId!==undefined&&(!Number.isSafeInteger(promptId)||promptId===0))return res.status(400).json({error:'bad_prompt_id'});
+  const results = searchUserChats(userId, query, limit,{promptId,modelName:String(req.query.model??'').trim(),hasFiles:req.query.has_files==='1',hasImages:req.query.has_images==='1'});
   return res.json({ results });
 });
 

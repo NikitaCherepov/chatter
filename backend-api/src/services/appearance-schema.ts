@@ -284,7 +284,7 @@ export function parseAppearanceProfile(value: unknown): AppearanceProfile {
 }
 export function parseAppearanceSettings(value: unknown): AppearanceSettings {
   const v = keys(value, ['version', 'revision', 'activeId', 'profiles']);
-  if (v.version !== 1 || !Array.isArray(v.profiles) || v.profiles.length > 32) fail();
+  if (v.version !== 1 || !Array.isArray(v.profiles)) fail();
   const profiles: AppearanceProfile[] = v.profiles.map(parseAppearanceProfile);
   if (new Set(profiles.map((p) => p.id)).size !== profiles.length) fail();
   if (v.activeId !== null && !profiles.some((p) => p.id === v.activeId)) fail();
@@ -438,7 +438,6 @@ export default function Composer({state}){
     accent: '#f59542',
   },
   limits: {
-    profiles: 32,
     uiSize: [12, 20],
     messageSize: [12, 28],
     codeSize: [11, 24],

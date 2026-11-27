@@ -2893,7 +2893,6 @@
     "errors": {
       "appearance_invalid": "Sprawdź kolory, nazwy czcionek i dozwolone rozmiary.",
       "appearance_conflict": "Ten wygląd został zmieniony w innym miejscu. Odśwież przed zapisaniem.",
-      "appearance_limit": "Możesz zapisać maksymalnie 32 wyglądy.",
       "appearance_image_invalid": "Wybierz obsługiwany obraz o rozmiarze do 8 MB.",
       "appearance_image_not_found": "Obraz jest niedostępny. Prześlij go ponownie.",
       "appearance_active_requires_apply": "Zmiany w aktywnym wyglądzie muszą zostać zapisane i zastosowane."

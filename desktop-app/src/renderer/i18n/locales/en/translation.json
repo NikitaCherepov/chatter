@@ -248,7 +248,6 @@
     "appearance_directory_overlap": "Choose a directory outside the current theme folder.",
     "appearance_desktop_upgrade_required": "Update the desktop app to use local themes.",
     "appearance_conflict": "This appearance changed elsewhere. Refresh before saving.",
-    "appearance_limit": "You can save up to 32 appearances.",
     "appearance_image_invalid": "Choose a supported image up to 8 MB.",
     "appearance_image_not_found": "The image is unavailable. Upload it again.",
     "appearance_active_requires_apply": "Changes to the active appearance must be saved and applied."

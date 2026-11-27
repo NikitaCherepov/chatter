@@ -2884,7 +2884,6 @@
     "errors": {
       "appearance_invalid": "Comprueba los colores, los nombres de fuente y los tamaños permitidos.",
       "appearance_conflict": "Esta apariencia se ha modificado en otro lugar. Actualiza antes de guardar.",
-      "appearance_limit": "Puedes guardar hasta 32 apariencias.",
       "appearance_image_invalid": "Elige una imagen compatible de hasta 8 MB.",
       "appearance_image_not_found": "La imagen no está disponible. Vuelve a subirla.",
       "appearance_active_requires_apply": "Los cambios en la apariencia activa deben guardarse y aplicarse."

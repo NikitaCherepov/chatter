@@ -5,6 +5,7 @@ import {CHAT_SDK_TYPES,CHAT_STORE_TYPES,CHAT_SDK_UI_EXPORTS} from './theme-chat-
 import {EFFECTS_SDK_TYPES,EFFECTS_CONTRACT_TYPES} from './theme-effects-sdk-declarations';
 import {STORAGE_SDK_TYPES,STORAGE_CONTRACT_TYPES} from './theme-storage-sdk-declarations';
 import {AI_SDK_TYPES,AI_CONTRACT_TYPES} from './theme-ai-sdk-declarations';
+import {CHAT_SETTINGS_SDK_TYPES} from './theme-chat-settings-sdk-declarations';
 import {THEME_CHAT_STARTER} from './theme-chat-sdk-examples';
 import {THEME_EFFECTS_EXAMPLES} from './theme-effects-documentation';
 import {THEME_DND_EXAMPLES} from './theme-dnd-documentation';
@@ -273,7 +274,6 @@ export class LocalAppearanceStore {
       value.revision < 0 ||
       !value.records ||
       Array.isArray(value.records) ||
-      Object.keys(value.records).length > 32 ||
       (value.activeId !== null && !validId(value.activeId))
     )
       throw new Error('appearance_index_invalid');
@@ -347,7 +347,7 @@ export class LocalAppearanceStore {
           withFileTypes: true,
         })) {
           if (item.name.startsWith('.') || item.name === 'node_modules') continue;
-          if (++visited > 2048) throw new Error('appearance_limit');
+          if (++visited > 2048) throw new Error('appearance_project_limit');
           const name = folder ? folder + '/' + item.name : item.name;
           if (item.isSymbolicLink()) throw new Error('appearance_symlink_not_allowed');
           if (item.isDirectory()) {
@@ -437,6 +437,7 @@ export class LocalAppearanceStore {
       this.write(directory+'/theme-storage-sdk.d.ts',STORAGE_SDK_TYPES);
       this.write(directory+'/theme-storage-types.d.ts',STORAGE_CONTRACT_TYPES);
       this.write(directory+'/ai-sdk.d.ts',AI_SDK_TYPES);
+      this.write(directory+'/chat-settings-sdk.d.ts',CHAT_SETTINGS_SDK_TYPES);
       this.write(directory+'/theme-ai-types.d.ts',AI_CONTRACT_TYPES);
       this.write(
         directory + '/tsconfig.json',
@@ -523,7 +524,6 @@ export class LocalAppearanceStore {
         const previous = record.previous ? '.saved/' + id + '/' + path.basename(record.previous) : undefined;
         if (previous) copyProject(record.previous!, previous, id);
         if (!index.records[id]) {
-          if (Object.keys(index.records).length >= 32) { index.migrationErrors.push(id + ': appearance_limit'); continue; }
           index.records[id] = { current, ...(previous ? { previous } : {}) };
         }
       }
@@ -559,7 +559,6 @@ export class LocalAppearanceStore {
         if (Object.prototype.hasOwnProperty.call(images, profile.background.image))
           profile.background.image = images[profile.background.image];
         if (index.records[profile.id]) continue;
-        if (Object.keys(index.records).length >= 32) throw new Error('appearance_limit');
         index.records[profile.id] = { current: this.snapshot(profile) };
         this.ensureDraft(profile);
       } catch (error) {
@@ -685,7 +684,7 @@ export class LocalAppearanceStore {
           size = fs.statSync(target).size;
         total += size;
         if (total > APPEARANCE_ASSET_LIMITS.archiveBytes || Object.keys(files).length >= 1024)
-          throw new Error('appearance_limit');
+          throw new Error('appearance_asset_limit');
         files[file] = fs.readFileSync(target);
       }
     };
@@ -768,7 +767,6 @@ export class LocalAppearanceStore {
     if ((current?.revision ?? 0) !== profile.revision) throw new Error('appearance_conflict');
     if (index.activeId === profile.id && !apply)
       throw new Error('appearance_active_requires_apply');
-    if (!previous && Object.keys(index.records).length >= 32) throw new Error('appearance_limit');
     const published = { ...profile, revision: (current?.revision ?? 0) + 1 };
     const snapshot = this.snapshot(published);
     index.records[profile.id] = {
@@ -873,6 +871,7 @@ export class LocalAppearanceStore {
     this.write('theme-storage-sdk.d.ts',STORAGE_SDK_TYPES);
     this.write('theme-storage-types.d.ts',STORAGE_CONTRACT_TYPES);
     this.write('ai-sdk.d.ts',AI_SDK_TYPES);
+    this.write('chat-settings-sdk.d.ts',CHAT_SETTINGS_SDK_TYPES);
     this.write('theme-ai-types.d.ts',AI_CONTRACT_TYPES);
     this.write('theme-effects-types.d.ts',EFFECTS_CONTRACT_TYPES);
   }
@@ -926,7 +925,7 @@ export type ThemeState = {
   scopeId?:string;
   chats: {id:number;title:string;folderId:number|null;updatedAt:number;isOwner:boolean|null;botHidden:boolean;actions:ChatMenuAction[]}[];
   folders: {id:number;name:string;count:number;actions:('rename'|'delete')[]}[];
-  library:{busy:boolean;operation:string|null;error:string|null;canCreateFolder:boolean;limits:{chatTitle:number;folderName:number}};
+  library:{busy:boolean;operation:string|null;error:string|null;canCreateFolder:boolean;filters?:ChatLibraryFilters;filterOptions?:{prompts:{id:number;name:string}[];models:string[]};limits:{chatTitle:number;folderName:number}};
   sections: {folderId:number|null;total:number;loaded:number;hasMore:boolean;loading:boolean}[];
   view:'home'|'conversation';activeChatId:number|null;query:string;loading:boolean;
   messages:Message[];
@@ -974,7 +973,7 @@ export interface ThemeAPI {
   subscribe(callback:(state:ThemeState)=>void,options?:{navigation?:boolean;confirmations?:boolean}):()=>void;
   openChat(id:number):void;newChat():void;showHome():void;openConversation():void;
   sendMessage(text:string):boolean;stopGeneration():void;loadOlderMessages():void;
-  loadMore(folderId:number|null):void;search(query:string):void;attachFiles():boolean;openLibrary():void;openSettings(sectionId?:string,target?:string):boolean;
+  loadMore(folderId:number|null):void;search(query:string,filters?:ChatLibraryFilters):void;attachFiles():boolean;openLibrary():void;openSettings(sectionId?:string,target?:string):boolean;
   copyMessage(id:number):boolean;downloadMessageDocx(id:number):boolean;sendMessageToTelegram(id:number):boolean;
   forkFromMessage(id:number):boolean;editMessage(id:number,text:string,expectedVariantIndex?:number):boolean;openMessageEditor(id:number):boolean;deleteMessage(id:number):boolean;
   regenerateMessage(id:number,hint?:string):boolean;requestRegenerationHint(id:number):boolean;
@@ -983,10 +982,15 @@ export interface ThemeAPI {
   setConfirmationField(id:string,fieldId:string,value:string|boolean):boolean;
   runConfirmationAction(id:string,actionId:string,revision:number,comment?:string):boolean;
 }
+export type ChatLibraryFilters={promptId?:number|null;model?:string|null;hasFiles?:boolean;hasImages?:boolean};
 declare global {interface Window {chatter:ThemeAPI}}
 `;
 
 const appearanceUIDeclarations = `declare module '@chatter/ui' {
+  export const useChatSettings:typeof import('./chat-settings-sdk').useChatSettings;
+  export type SettingsChatPreferences=import('./chatter').SettingsChatPreferences;
+  export type SettingsChatConfiguration=import('./chatter').SettingsChatConfiguration;
+  export type SettingsChatMemory=import('./chatter').SettingsChatMemory;
   export const useAgent:typeof import('./ai-sdk').useAgent;
   export const useImageGenerator:typeof import('./ai-sdk').useImageGenerator;
   export type ThemeAgentOptions=import('./theme-ai-types').ThemeAgentOptions;

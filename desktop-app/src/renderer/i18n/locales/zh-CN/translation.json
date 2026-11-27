@@ -2884,7 +2884,6 @@
     "errors": {
       "appearance_invalid": "请检查颜色、字体名称和允许的尺寸。",
       "appearance_conflict": "此外观已在其他地方更改。保存前请刷新。",
-      "appearance_limit": "最多可保存 32 个外观。",
       "appearance_image_invalid": "请选择支持的图片，大小不超过 8 MB。",
       "appearance_image_not_found": "图片不可用。请重新上传。",
       "appearance_active_requires_apply": "必须保存并应用对当前外观的更改。"

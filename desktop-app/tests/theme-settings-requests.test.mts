@@ -73,6 +73,7 @@ vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL('../src/renderer/l
   if (name === './memory-settings-service') return memory;
   if (name === './intuition-service') return intuitionModule.exports;
   if (name === './theme-profile-settings') return {createThemeProfileRequests:()=>({})}; // Covered by theme-profile-settings.test.mts.
+  if (name === './theme-chat-settings') return {createChatSettingsRequests:()=>()=>{throw new Error('unexpected chat operation');}}; // Covered by chat-settings.test.mts.
   if (name === './memory-queries') return { memoryPageUrl: (path: string, params: any) => path + '?' + new URLSearchParams(params), computeMemoryProjection: async () => ({ points: [{ id: 'record-1', position: [0, 1, 2] }], spaces: 1 }) };
   if (name === './appearance-schema') return schema;
   if (name === './appearance-runtime') return { previewAppearance: (profile: any) => changes.push(['preview', profile?.id ?? null]) };

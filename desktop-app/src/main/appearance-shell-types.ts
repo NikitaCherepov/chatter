@@ -18,7 +18,7 @@ type AppearanceNavigationAction =
   | { type: 'sendMessage'; chatId: number; text: string }
   | { type: 'stopGeneration' | 'loadOlderMessages'; chatId: number }
   | { type: 'loadMore'; folderId: number | null }
-  | { type: 'search'; query: string };
+  | { type: 'search'; query: string;filters?:AppearanceChatFilters };
 export type AppearanceMessageActionName = 'copy' | 'downloadDocx' | 'sendTelegram' | 'fork' | 'edit' | 'delete' | 'regenerate' | 'regenerateHint' | 'speak' | 'activateVariant';
 export type AppearanceMessageAction = {
   type: 'messageAction'; chatId: number; messageId: number; variantIndex: number;
@@ -89,6 +89,16 @@ export type AppearanceMessageContent = {
   attachments: { url: string; name: string; filename: string; mimeType: string; sizeBytes: number }[];
 };
 
+export type AppearanceChatFilters = {promptId?:number|null;model?:string|null;hasFiles?:boolean;hasImages?:boolean};
+export function parseAppearanceChatFilters(value:unknown):AppearanceChatFilters|null {
+  if(!value||typeof value!=='object'||Array.isArray(value))return null;
+  const p=value as AppearanceChatFilters;
+  if(Object.keys(p).some(key=>!['promptId','model','hasFiles','hasImages'].includes(key))
+    ||p.promptId!==undefined&&p.promptId!==null&&(!Number.isSafeInteger(p.promptId)||p.promptId===0)
+    ||p.model!==undefined&&p.model!==null&&(typeof p.model!=='string'||p.model.length>200)
+    ||p.hasFiles!==undefined&&typeof p.hasFiles!=='boolean'||p.hasImages!==undefined&&typeof p.hasImages!=='boolean')return null;
+  return p;
+}
 export type AppearanceShellState = {
   themeEffects?:ThemeEffectsPreferences;
   themeAudio?:ThemeAudioState;
@@ -97,6 +107,7 @@ export type AppearanceShellState = {
     isOwner?: boolean | null; botHidden?: boolean; actions?: AppearanceChatMenuActionName[] }>;
   folders: Array<{ id: number; name: string; count: number; actions?: Exclude<AppearanceFolderMenuActionName, 'create'>[] }>;
   library?: { busy: boolean; operation: string | null; error: string | null; canCreateFolder: boolean;
+    filters?:AppearanceChatFilters;filterOptions?:{prompts:{id:number;name:string}[];models:string[]};
     limits: { chatTitle: number; folderName: number } };
   sections: Array<{
     folderId: number | null;
@@ -205,8 +216,9 @@ export function parseAppearanceShellAction(value: unknown): AppearanceShellActio
       (Number.isSafeInteger(input.folderId) && Number(input.folderId) > 0))
   )
     return { type: 'loadMore', folderId: input.folderId as number | null };
-  if (input.type === 'search' && typeof input.query === 'string' && input.query.length <= 200)
-    return { type: 'search', query: input.query };
+  if (input.type === 'search' && typeof input.query === 'string' && input.query.length <= 200
+      &&(input.filters===undefined||parseAppearanceChatFilters(input.filters)))
+    return { type: 'search', query: input.query,...(input.filters===undefined?{}:{filters:parseAppearanceChatFilters(input.filters)!}) };
   if (Number.isSafeInteger(input.chatId) && Number(input.chatId) > 0) {
     if (input.type === 'voiceAction' && ['start', 'stop', 'cancel'].includes(String(input.action)))
       return { type: 'voiceAction', chatId: Number(input.chatId), action: input.action as 'start' | 'stop' | 'cancel' };

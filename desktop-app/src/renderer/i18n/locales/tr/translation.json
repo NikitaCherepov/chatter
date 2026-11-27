@@ -2893,7 +2893,6 @@
     "errors": {
       "appearance_invalid": "Renkleri, yazı tipi adlarını ve izin verilen boyutları kontrol edin.",
       "appearance_conflict": "Bu görünüm başka bir yerde değiştirildi. Kaydetmeden önce yenileyin.",
-      "appearance_limit": "En fazla 32 görünüm kaydedebilirsiniz.",
       "appearance_image_invalid": "8 MB'a kadar desteklenen bir görsel seçin.",
       "appearance_image_not_found": "Görsel kullanılamıyor. Lütfen yeniden yükleyin.",
       "appearance_active_requires_apply": "Etkin görünümdeki değişiklikler kaydedilip uygulanmalıdır."

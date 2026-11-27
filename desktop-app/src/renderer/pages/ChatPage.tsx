@@ -1652,6 +1652,7 @@ export function ChatPage() {
   useEffect(() => { if (confirmationComposer.comment && !document.querySelector('[data-confirmation-expanded]')) textareaRef.current?.focus(); }, [confirmationComposer.comment?.id]);
 
   const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const searchRequestRef=useRef<{sequence:number;abort?:AbortController}>({sequence:0});
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<api.ChatSearchResult[]>([]);
   const [searchLoading, setSearchLoading] = useState(false);
@@ -4770,7 +4771,17 @@ export function ChatPage() {
     };
   }, [activeChatId, chatFindOpen, chatFindQuery, jumpToCurrentChatMessage]);
 
-  const handleSearchChange = useCallback((value: string) => {
+  const handleSearchChange = useCallback((value: string,patch?:import('../../main/appearance-shell-types').AppearanceChatFilters) => {
+    const filters=getCurrentChatFilters();
+    if(patch){
+      if('promptId' in patch){filters.promptId=patch.promptId??undefined;setDemoPromptFilter(patch.promptId==null?'all':String(patch.promptId));}
+      if('model' in patch){filters.model=patch.model?.trim()||undefined;setDemoModelFilter(patch.model?.trim()||'all');}
+      if(patch.hasFiles!==undefined){filters.hasFiles=patch.hasFiles;setDemoFilesFilter(patch.hasFiles);}
+      if(patch.hasImages!==undefined){filters.hasImages=patch.hasImages;setDemoImagesFilter(patch.hasImages);}
+    }
+    searchRequestRef.current.abort?.abort();
+    const sequence=++searchRequestRef.current.sequence;
+    const abort=new AbortController();searchRequestRef.current.abort=abort;
     setSearchQuery(value);
     if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
 
@@ -4780,21 +4791,27 @@ export function ChatPage() {
       return;
     }
 
+    setSearchResults([]);
     setSearchLoading(true);
     searchDebounceRef.current = setTimeout(async () => {
       try {
-        const res = await api.searchChats(value.trim());
+        const res = await api.searchChats(value.trim(),20,filters,abort.signal);
+        if(sequence!==searchRequestRef.current.sequence)return;
         setSearchResults(res.results);
       } catch (err) {
+        if(sequence!==searchRequestRef.current.sequence||abort.signal.aborted)return;
         console.error('Search failed:', err);
         setSearchResults([]);
       } finally {
-        setSearchLoading(false);
+        if(sequence===searchRequestRef.current.sequence)setSearchLoading(false);
       }
     }, 300);
-  }, []);
+  }, [getCurrentChatFilters]);
+
+  useEffect(()=>{handleSearchChange(searchQuery);return()=>{searchRequestRef.current.abort?.abort();++searchRequestRef.current.sequence;};},[handleSearchChange,user?.id,api.API_BASE]);
 
   const handleSearchClear = useCallback(() => {
+    searchRequestRef.current.abort?.abort();++searchRequestRef.current.sequence;
     if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
     setSearchQuery('');
     setSearchResults([]);
@@ -8594,6 +8611,7 @@ export function ChatPage() {
       }),
       folders: chatFolders.map(folder => ({ id: folder.id, name: folder.name, count: folder.chat_count, actions: ['rename', 'delete'] as ('rename'|'delete')[] })),
       library: { busy: libraryBusy, operation: libraryStatus.scope === libraryScope && libraryStatus.epoch === libraryEpochRef.current ? libraryStatus.operation : null,
+        filters:{promptId:demoPromptFilter==='all'?null:Number(demoPromptFilter),model:demoModelFilter==='all'?null:demoModelFilter,hasFiles:demoFilesFilter,hasImages:demoImagesFilter},filterOptions:chatFilterOptions,
         error: libraryStatus.scope === libraryScope && libraryStatus.epoch === libraryEpochRef.current ? libraryStatus.error : null, canCreateFolder: Boolean(user?.id), limits: { chatTitle: 120, folderName: 80 } },
       sections: [
         ...chatFolders.map(folder => ({ folderId: folder.id, key: `folder:${folder.id}` as ChatSectionKey })),
@@ -8680,7 +8698,7 @@ export function ChatPage() {
     searchLoading, loadingChats, locale, appearanceProfile, appearanceTheme, shellView, t,
     appearanceShell?.scope === 'workspace' ? messages : null, loadingMessages, hasMoreMessages, loadingOlderMessages, sending,
     attachedImages, attachedDocuments, preparingAttachments, attachmentError, maxImageCount, maxImageBytes, pendingAttachmentId, confirmationComposer.comment, ttsPlayback, shellConfirmations,
-    libraryBusy, libraryStatus, libraryScope, user?.id, user?.telegram_linked, roomCharacters, otherRoomHumans.length, forking, switchingVariantId, streamingMsgId,
+    libraryBusy, libraryStatus, libraryScope,chatFilterOptions,demoPromptFilter,demoModelFilter,demoFilesFilter,demoImagesFilter, user?.id, user?.telegram_linked, roomCharacters, otherRoomHumans.length, forking, switchingVariantId, streamingMsgId,
     modelsCatalog, modelsLoading, modelBusy, modelError, preferredModel, reasoningLevel, availableLevels, selectedContextLimit, autoSupportsVision, user?.plan, modelScope,
     contextTokens, showTokens, voiceRequesting, isRecording, isTranscribing, voiceError, voiceTranscript, composerScope, themeSettings.state,themeEffectsBridge.preferences,themeEffectsBridge.audio]);
   const handleShellAction = (action: AppearanceShellAction) => {
@@ -8830,7 +8848,7 @@ export function ChatPage() {
     else if (action.type === 'attachFiles') { void chooseComposerAttachments(); }
     else if (action.type === 'newChat') void handleCreateChat();
     else if (action.type === 'loadMore') void loadChatSection(action.folderId);
-    else if (action.type === 'search') handleSearchChange(action.query);
+    else if (action.type === 'search') handleSearchChange(action.query,action.filters);
     else if (action.type === 'openSettings') {
       const target = action.sectionId ? nativeSettingsTarget(action.sectionId, action.target, user?.is_admin === 1 || user?.role === 'admin', key => t(key)) : null;
       if (action.sectionId && !target) return;

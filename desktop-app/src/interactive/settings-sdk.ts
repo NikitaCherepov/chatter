@@ -562,33 +562,35 @@ export function useChatCreation() {
     startPrompt:(id:number,options:Omit<SettingsChatCreation,'promptId'>={})=>task.run('startPrompt',()=>api.startPromptChat({id,...options}))};
 }
 
-export function usePersonaInstructions(id: number) {
+function useInstructionEditor(id: number,scope:'persona'|'chat') {
   const library = usePersonas(),
-    api = useSettingsApi('personas');
+    baseApi = useSettingsApi('personas');
+  const api=React.useMemo(()=>scope==='persona'?baseApi:new Proxy(baseApi,{get(target,method){const fn=(target as any)[method];return (params:object={})=>fn({...params,scope:'chat'});}}),[baseApi,scope]);
+  const key=scope+':'+id;
   const models = useSettingsResource('personas', 'listGenerationModels');
   const resource = useSettingsQuery(
     'personas',
-    'instructions:' + id,
+    'instructions:' + key,
     () => api.getPersonaInstructions({ id }),
-    library.items.some((item) => item.id === id),
+    scope==='chat'||library.items.some((item) => item.id === id),
   );
   const action = useSettingsTask<{ survey: SettingsPersonaSurvey } | SettingsPersonaInstructions>(
     'personas',
-    'survey-action:' + id,
+    'survey-action:' + key,
   );
   const form = useSettingsForm(
     'personas',
-    'instructions:' + id,
-    resource.data ? { text: resource.data.text } : undefined,
+    'instructions:' + key,
+    resource.data ? { text: resource.data.text,mode:resource.data.mode } : undefined,
     async (draft) => {
-      const result = await api.savePersonaInstructions({ id, text: draft.text });
+      const result = await api.savePersonaInstructions({ id, text: draft.text,mode:draft.mode });
       resource.receive(result);
-      return { text: result.text };
+      return { text: result.text,mode:result.mode };
     },
     (draft) => (draft.text.length > 12000 ? { text: 'bad_user_instructions' } : {}),
   );
   const [selectedId, setSelectedId] = React.useState<string>();
-  React.useEffect(() => setSelectedId(undefined), [id]);
+  React.useEffect(() => setSelectedId(undefined), [id,scope]);
   const selected = resource.data?.surveys.find((survey) => survey.id === selectedId);
   const receive = (value: { survey: SettingsPersonaSurvey } | SettingsPersonaInstructions) => {
     if ('survey' in value) {
@@ -605,7 +607,7 @@ export function usePersonaInstructions(id: number) {
   };
   const answers = useSettingsForm<Record<string, SettingsSurveyAnswer>>(
     'personas',
-    'survey-answers:' + selectedId,
+    'survey-answers:' + key+':'+selectedId,
     selected ? (selected.answers ?? {}) : undefined,
     async (value) => {
       if (!selected) throw new Error('survey_not_found');
@@ -616,7 +618,7 @@ export function usePersonaInstructions(id: number) {
   );
   const proposal = useSettingsForm(
     'personas',
-    'survey-proposal:' + selectedId,
+    'survey-proposal:' + key+':'+selectedId,
     selected?.draft != null ? { text: selected.applied_text ?? selected.draft } : undefined,
     async (value) => {
       if (!selected) throw new Error('survey_not_found');
@@ -710,6 +712,9 @@ export function usePersonaInstructions(id: number) {
       run('delete', () => api.deletePersonaSurvey({ id, surveyId, removeApplied, confirmed })),
   };
 }
+
+export function usePersonaInstructions(id:number){return useInstructionEditor(id,'persona');}
+export function useChatInstructions(chatId:number){return useInstructionEditor(chatId,'chat');}
 
 export function useProfileAvatar(section: 'prompt' | 'personas', id: number) {
   const api = useSettingsApi(section);
@@ -959,34 +964,34 @@ export function usePromptEditor(id: number | null) {
   };
 }
 
-export function useIntuitionEditor() {
+export function useIntuitionEditor(chatId?:number) {
   const api = useSettingsApi('intuition'),
-    resource = useSettingsResource('intuition', 'getIntuitionConfig'),
+    resource = useSettingsResource('intuition', 'getIntuitionConfig',chatId===undefined?{}:{chatId}),
     generation = useSettingsTask<{ questions: SettingsIntuitionQuestion[] }>(
       'intuition',
-      'proposal',
+      'proposal:'+(chatId??'global'),
     );
   const form = useSettingsForm(
     'intuition',
-    'config',
+    'config:'+(chatId??'global'),
     resource.data?.settings,
     async (settings) => {
-      const result = await api.saveIntuitionConfig({ settings });
+      const result = await api.saveIntuitionConfig({ settings,...(chatId===undefined?{}:{chatId}) });
       resource.receive(result);
       return result.settings;
     },
-    (settings) => (validGlobalIntuitionSettings(settings) ? {} : { questions: 'settings_invalid' }),
+    (settings) => (validGlobalIntuitionSettings(settings,chatId!==undefined) ? {} : { questions: 'settings_invalid' }),
   );
-  const questions = form.draft?.questions ?? resource.data?.defaults ?? [];
+  const questions = form.draft?.questions ?? resource.data?.inherited?.questions ?? resource.data?.defaults ?? [];
   return {
     ...form,
     loading: resource.loading,
     error: form.error ?? resource.error ?? generation.error,
     config: resource.data,
-    questions: form.draft?.questions ?? resource.data?.defaults ?? [],
+    questions,
     proposal: generation.data?.questions,
-    suggest: (brief = '') =>
-      generation.run('suggest', () => api.suggestIntuitionQuestions({ brief })),
+    suggest: (brief = '',includeHistory=false) =>
+      generation.run('suggest', () => api.suggestIntuitionQuestions({ brief,...(chatId===undefined?{}:{chatId,includeHistory}) })),
     useProposal: () => {
       if (generation.data) {
         form.set('questions', generation.data.questions);

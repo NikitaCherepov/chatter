@@ -144,6 +144,8 @@ let state = {
     error: null,
     operation: null,
     canCreateFolder: true,
+    filters:{promptId:null,model:null,hasFiles:false,hasImages:false},
+    filterOptions:{prompts:[{id:7,name:'Character'}],models:['Model']},
     limits: { chatTitle: 120, folderName: 80 },
   },
   query: '',
@@ -259,7 +261,7 @@ app
             })),
           };
         if (action.type === 'confirmationAction') state = { ...state, confirmations: [] };
-        if (action.type === 'search') state = { ...state, query: action.query };
+        if (action.type === 'search') state = { ...state, query: action.query,library:{...state.library,filters:{...state.library.filters,...action.filters}} };
         if (action.type === 'chatMenuAction' && action.action === 'rename')
           state = {
             ...state,
@@ -332,6 +334,16 @@ app
         true,
       );
     await until(async () => await js('!!window.sdk&&!!document.querySelector("#text-a")'));
+    assert.equal(await js('window.sdk.library.filterOptions.models[0]'),'Model');
+    assert.equal(await js('window.sdk.library.setFilters({hasImages:true,model:"Model"})'),true);
+    await until(async()=>await js('window.sdk.library.filters.hasImages===true&&window.sdk.library.filters.model==="Model"'));
+    await js('window.sdk.library.search("documents",{hasFiles:true})');
+    await until(async()=>await js('window.sdk.library.query==="documents"&&window.sdk.library.filters.hasFiles===true'));
+    assert.equal(await js('window.sdk.library.filters.hasImages'),true,'partial filter patches preserve existing fields');
+    await js('window.sdk.library.resetFilters()');
+    await until(async()=>await js('window.sdk.library.filters.hasImages===false&&window.sdk.library.filters.model===null'));
+    assert.equal(await js('window.sdk.library.query'),'documents','resetting filters preserves query');
+    await js('window.sdk.library.search("")');
     assert.equal(
       await text('#timeline'),
       '10,summary,11',

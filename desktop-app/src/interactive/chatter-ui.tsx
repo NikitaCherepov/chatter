@@ -9,10 +9,13 @@ import { useImage } from './chat-sdk';
 export {useChatterState} from './chatter-state';
 export {useSettingsSection,useSettingsApi,useSettingsTask,useSettingsResource,useSettingsAction,useSettingsForm,useSettingsQuery,usePersonaEditor,usePromptEditor,useIntuitionEditor,usePersonas,usePrompts,useChatCreation,usePersonaInstructions,useProfileAvatar} from './settings-sdk';
 export {useComposer,useVoice,useSpeech,useModels,useConversation,useMessage,useMessageEditor,useImage,useImageViewer,useDocument,useDocumentPage,useDocumentViewer,useConfirmations,useConfirmation,useChatLibrary,useChatMenu,useFolderMenu,useChatEditor,useFolderEditor} from './chat-sdk';
-export type {ChatMessage,ChatMessageAction,ChatReasoningLevel,ChatDocument,ChatDocumentPage,ChatResult,MessageActionInput} from './chat-sdk';
+export type {ChatMessage,ChatMessageAction,ChatReasoningLevel,ChatDocument,ChatDocumentPage,ChatResult,MessageActionInput,ChatLibraryFilters} from './chat-sdk';
 export {useThemeEffects,useThemeAudio,assetSource} from './effects-sdk';
 export {useThemeStorage} from './theme-storage-sdk';
 export {useAgent,useImageGenerator} from './ai-sdk';
+export {useChatSettings} from './chat-settings-sdk';
+export {useChatInstructions} from './settings-sdk';
+export type {SettingsChatPreferences,SettingsChatConfiguration,SettingsChatMemory} from './chat-settings-sdk';
 export type {ThemeAgentOptions,ThemeImageOptions,ThemeAgentResult,ThemeGeneratedImage,ThemeAiEvent} from './ai-sdk';
 export type {ThemeStorageValue,ThemeStorageMeta} from './theme-storage-sdk';
 

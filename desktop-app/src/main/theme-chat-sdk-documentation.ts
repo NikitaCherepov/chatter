@@ -105,6 +105,15 @@ review is an explicit optional native fallback.
 useChatLibrary returns chats/folders/groups, activeChatId/query/loading/busy/error/limits,
 bindSearch/search, open/newChat/home/loadMore(folderId), openNative/openNativeConversation.
 Search and pagination reuse native filtering/cursors; do not filter only the loaded prefix.
+The same hook also accepts {filters:{promptId,model,hasFiles,hasImages}}. It exposes filters,
+filterOptions{prompts,models}, setFilters(patch) and resetFilters(). search(query,patch?) can
+change query and filters together. Patches merge; null clears promptId/model, false clears
+flags. resetFilters keeps the text query. model is a name from filterOptions.models, not a
+model catalog ID. All filters combine with AND on chats, including text search on the server
+before limiting results. Short queries (<3 characters) show the filtered ordinary library.
+Native and custom interfaces share filter state. Hook options apply on mount/prop changes;
+do not derive them from each render's new object identity. See docs/chat-settings.md for
+per-chat preferences; library filters do not change conversation settings.
 groups contains the host totals/loading flags and loaded chats. useChatMenu(id)/useFolderMenu(id)
 provide localized available items and scoped operations: chat rename/download/move/setBotHidden/
 remove/leave; folder rename/remove. remove/leave require explicit confirmed:true after a real user

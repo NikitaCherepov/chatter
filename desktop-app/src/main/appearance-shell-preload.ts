@@ -364,7 +364,7 @@ contextBridge.exposeInMainWorld('chatter', {
     send({ type: 'openSettings', ...(sectionId === undefined ? {} : { sectionId }), ...(target === undefined ? {} : { target }) }); return true;
   },
   loadMore: (folderId: number | null) => send({ type: 'loadMore', folderId }),
-  search: (query: string) => send({ type: 'search', query }),
+  search: (query: string,filters?:import('./appearance-shell-types').AppearanceChatFilters) => send({ type: 'search', query,...(filters===undefined?{}:{filters}) }),
   copyMessage: (id: number) => messageAction(id, 'copy'),
   downloadMessageDocx: (id: number) => messageAction(id, 'downloadDocx'),
   sendMessageToTelegram: (id: number) => messageAction(id, 'sendTelegram'),

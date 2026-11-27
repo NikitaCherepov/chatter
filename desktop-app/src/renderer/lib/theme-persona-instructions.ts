@@ -3,6 +3,7 @@ import { validateQuestionnaireAnswers, parseQuestionnaire } from './message-ques
 import type { ThemeSettingsSectionAdapter } from './theme-settings-controller';
 
 type Context = {
+  scope?:'persona'|'chat';
   requirePersona: (id: number) => void;
   validateModel: (id: unknown) => void;
   changed: (id: number, guard: () => void, signal: AbortSignal) => Promise<void>;
@@ -11,17 +12,18 @@ type Handler = NonNullable<ThemeSettingsSectionAdapter['request']>;
 
 /** Uses the native instruction/survey service, including its compare-and-save and apply guards. */
 export function createPersonaInstructionRequests(context: Context): Handler {
+  const scope=context.scope??'persona';
   const known = new Map<number, instructions.PlayerInstructions>();
-  const target = (id: number) => ({ scope: 'persona' as const, target_id: id });
+  const target = (id: number) => ({ scope, target_id: id });
   const publicSurvey = (
     survey: instructions.PlayerSurvey,
     id: number,
   ): instructions.PlayerSurvey => {
-    if (survey.scope !== 'persona' || survey.target_id !== id)
+    if (survey.scope !== scope || survey.target_id !== id)
       throw new Error('settings_entity_unavailable');
     return {
       id: survey.id,
-      scope: 'persona',
+      scope,
       target_id: id,
       questionnaire: parseQuestionnaire(survey.questionnaire),
       answers: survey.answers,
@@ -69,7 +71,7 @@ export function createPersonaInstructionRequests(context: Context): Handler {
         await instructions.savePlayerInstructions(
           target(id),
           String(params.text),
-          'both',
+          scope==='chat'?(params.mode as instructions.InstructionsMode??data.mode):'both',
           data.text,
         );
       } else if (operation === 'createPersonaSurvey') {
@@ -77,11 +79,11 @@ export function createPersonaInstructionRequests(context: Context): Handler {
         const result = await instructions.createPlayerSurvey(
           target(id),
           String(params.brief ?? ''),
-          false,
+          scope==='chat'&&params.includeHistory===true,
           params.currentText === undefined ? data.text : String(params.currentText),
           params.modelId as string | null | undefined,
           params.personalize === true,
-          params.includePrompt === true,
+          params.includePrompt===undefined?scope==='chat':params.includePrompt===true,
           Number(params.questionCount ?? 10),
         );
         return remember(result.survey);

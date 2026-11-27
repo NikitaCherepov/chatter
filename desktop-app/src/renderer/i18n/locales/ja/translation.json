@@ -2884,7 +2884,6 @@
     "errors": {
       "appearance_invalid": "色、フォント名、許可されているサイズを確認してください。",
       "appearance_conflict": "この外観は別の場所で変更されました。保存する前に更新してください。",
-      "appearance_limit": "保存できる外観は最大32件です。",
       "appearance_image_invalid": "8 MB 以下のサポート対象画像を選択してください。",
       "appearance_image_not_found": "画像を利用できません。もう一度アップロードしてください。",
       "appearance_active_requires_apply": "有効な外観への変更は保存して適用する必要があります。"

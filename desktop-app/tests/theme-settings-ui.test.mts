@@ -32,6 +32,15 @@ export const apiFetch=async(url,options={})=>{
   if(url.endsWith('/password')&&payload.new_password!=='new-fixture-password')throw new Error('bad_password_length');
   return {ok:true,...(url.endsWith('/login')?{login:payload.new_login.toLowerCase()}: {})};
  }
+ const chatParts=url.split('/');const chatMatch=chatParts.length===6&&chatParts[3]==='chats'&&['memory-settings','prompt-settings'].includes(chatParts[5])?[url,chatParts[4],chatParts[5]]:null;
+ if(chatMatch){
+  const id=Number(chatMatch[1]);window.chatMemory??={};window.chatPrompts??={};window.chatWrites??=[];
+  window.chatMemory[id]??={memory_mode:'general',write_target:'general',message_search_scope:'all',roleplay_mode:0,prompt_injection_protection:'automatic',automatic_memory_mode:'automatic',memory_result_limit:null,persona_override_id:null,general_space_id:1,chat_space_id:id+100};
+  window.chatPrompts[id]??={prompt_id:null,room_enabled:id===30};
+  const value=chatMatch[2]==='memory-settings'?window.chatMemory[id]:window.chatPrompts[id];
+  if(options.method==='PATCH'){window.chatWrites.push({id,payload});Object.assign(value,payload);}
+  return {settings:structuredClone(value)};
+ }
  if(url==='/api/v1/memory/status')return {configured:true};
  if(url.startsWith('/api/v1/player-instructions?'))return structuredClone(window.instructions);
  if(url==='/api/v1/player-instructions'&&options.method==='PATCH'){
@@ -167,9 +176,10 @@ app.whenReady().then(async()=>{
   return send(channel,payload);
  };
  id=manager.create(host.webContents,{language:'tsx',source:'',dark:false,errorLabel:'failed',bridge:'appearance-chat-list-v1',project:{entry:'App.tsx',files:{
-  'App.tsx':"import React from 'react';import Section from './components/Section';import AccountSecurity from './components/AccountSecurity';import SdkProbe from './components/SdkProbe';import {useChatterState} from '@chatter/ui';export default function App(){const state=useChatterState();const [section,setSection]=React.useState('');const [sdk,setSdk]=React.useState(false);window.sdkToggle=setSdk;return <main>{['app','voice','account','limits','agents','memory','browser','intuition','prompt','personas'].map(id=><button key={id} id={id==='app'?'open':'open-'+id} onClick={()=>{window.chatter.openSettingsSection(id);setSection(id);}}>{id}</button>)}<input id='search' onChange={event=>window.chatter.searchSettings(event.target.value)}/><output id='search-result'>{state?.settings?.results[0]?.fieldId}</output>{section&&<Section key={section} sectionId={section}/>}{section==='account'&&<AccountSecurity/>}{sdk&&<SdkProbe/>}</main>}",
+  'App.tsx':"import React from 'react';import Section from './components/Section';import AccountSecurity from './components/AccountSecurity';import SdkProbe from './components/SdkProbe';import ChatProbe from './components/ChatProbe';import {useChatterState} from '@chatter/ui';export default function App(){const state=useChatterState();const [section,setSection]=React.useState('');const [sdk,setSdk]=React.useState(false);const [chatProbe,setChatProbe]=React.useState(false);window.chatProbeToggle=setChatProbe;window.sdkToggle=setSdk;return <main>{['app','voice','account','limits','agents','memory','browser','intuition','prompt','personas'].map(id=><button key={id} id={id==='app'?'open':'open-'+id} onClick={()=>{window.chatter.openSettingsSection(id);setSection(id);}}>{id}</button>)}<input id='search' onChange={event=>window.chatter.searchSettings(event.target.value)}/><output id='search-result'>{state?.settings?.results[0]?.fieldId}</output>{section&&<Section key={section} sectionId={section}/>}{section==='account'&&<AccountSecurity/>}{sdk&&<SdkProbe/>}{sdk&&chatProbe&&<ChatProbe/>}</main>}",
   'components/Field.tsx':THEME_SETTINGS_EXAMPLES['Field.tsx'],'components/Section.tsx':THEME_SETTINGS_EXAMPLES['Section.tsx'],
   'components/AccountSecurity.tsx':THEME_SETTINGS_EXAMPLES['AccountSecurity.tsx'],
+  'components/ChatProbe.tsx':"import React from 'react';import {useChatSettings} from '@chatter/ui';export default function ChatProbe(){const [id,setId]=React.useState(10);const a=useChatSettings(id),b=useChatSettings(id);window.chatProbeId=setId;return <section id='chat-probe'><output id='chat-ready'>{String(a.ready)}</output><output id='chat-id'>{id}</output><output id='chat-a'>{a.memory.draft?.memory_mode}</output><output id='chat-b'>{b.memory.draft?.memory_mode}</output><output id='chat-readonly'>{String(a.prompt.readOnly)}</output><select id='chat-limit' {...a.memory.bind('memory_result_limit')}><option value=''>Automatic</option><option value='3'>3</option></select><select id='chat-prompt' {...a.prompt.bind('promptId')}><option value=''>Automatic</option><option value='-1001'>Custom</option></select><button id='chat-edit' disabled={!a.ready} onClick={()=>a.memory.set('memory_mode','chat')}>Edit</button><button id='chat-save' disabled={!a.memory.canSave} onClick={()=>void a.memory.save()}>Save</button><button id='chat-prompt-edit' onClick={()=>a.prompt.set('promptId',-1001)}>Character</button><button id='chat-prompt-save' disabled={!a.prompt.canSave} onClick={()=>void a.prompt.save()}>Save character</button><output id='chat-error'>{a.error}</output></section>}",
   'components/SdkProbe.tsx':"import React from 'react';import {usePersonaEditor,useIntuitionEditor,useSettingsSection,useProfileAvatar} from '@chatter/ui';export default function SdkProbe(){const avatar=useProfileAvatar('personas',1);const a=usePersonaEditor(1),b=usePersonaEditor(1),i=useIntuitionEditor(),voice=useSettingsSection('voice'),section=useSettingsSection('personas');window.sdkReload=section.reload;return <section id='sdk-probe'><button id='sdk-choose-avatar' disabled={avatar.loading||avatar.busy} onClick={()=>void avatar.choose()}>Choose avatar</button><button id='sdk-save-avatar' disabled={!avatar.canSave||avatar.busy} onClick={()=>void avatar.save()}>Save avatar</button><button id='sdk-discard-avatar' onClick={avatar.discard}>Discard avatar</button><output id='sdk-avatar-source'>{avatar.source}</output><output id='sdk-avatar-error'>{avatar.error}</output><input id='sdk-name-a' {...a.bind('name')}/><input id='sdk-name-b' {...b.bind('name')}/><button id='sdk-save-persona' disabled={!a.canSave} onClick={()=>void a.save()}>Save persona</button><input id='sdk-history' type='number' {...i.bind('historyMessages')}/><button id='sdk-save-intuition' disabled={!i.canSave} onClick={()=>void i.save()}>Save intuition</button><output id='sdk-error'>{a.error||i.error}</output><output id='sdk-can-reload'>{String(section.canReload)}</output><output id='sdk-voice'>{voice.ready?'ready':'loading'}</output></section>}",
  }}});
  theme=host.contentView.children.at(-1).children[0].webContents;
@@ -349,6 +359,26 @@ app.whenReady().then(async()=>{
  await input('sdk-history','');assert.equal(await js('document.getElementById("sdk-save-intuition").disabled'),true,'empty numeric draft is invalid, never silently null/default');
  await input('sdk-history','4');await until(async()=>await js('!document.getElementById("sdk-save-intuition").disabled'));await click('sdk-save-intuition');await until(async()=>await host.webContents.executeJavaScript('window.intuition.settings.historyMessages')===4);
  assert.ok(settings.editors.voice&&settings.editors.personas&&settings.editors.intuition,'independent sessions coexist');
+
+ await js('window.chatProbeToggle(true)');
+ await until(async()=>await js('document.getElementById("chat-ready")?.textContent')==='true');
+ assert.equal(await host.webContents.executeJavaScript('window.chatWrites.length'),0,'mount never saves chat settings');
+ await click('chat-edit');await until(async()=>await js('document.getElementById("chat-b").textContent')==='chat');
+ assert.equal(await host.webContents.executeJavaScript('window.chatWrites.length'),0,'shared draft edits are local');
+ await js('window.chatProbeId(20)');await until(async()=>await js('document.getElementById("chat-a").textContent')==='general');
+ await js('window.chatProbeId(10)');await until(async()=>await js('document.getElementById("chat-a").textContent')==='chat');
+ await js('(()=>{const el=document.getElementById("chat-limit");el.value="3";el.dispatchEvent(new Event("change",{bubbles:true}));})()');
+ await until(async()=>await js('!document.getElementById("chat-save").disabled'));await click('chat-save');
+ await until(async()=>await host.webContents.executeJavaScript('window.chatMemory[10].memory_mode')==='chat');
+ assert.equal(await host.webContents.executeJavaScript('window.chatMemory[20].memory_mode'),'general');
+ assert.equal(await host.webContents.executeJavaScript('window.chatMemory[10].memory_result_limit'),3,'nullable select writes a number');
+ await js('(()=>{const el=document.getElementById("chat-prompt");el.value="-1001";el.dispatchEvent(new Event("change",{bubbles:true}));})()');await until(async()=>await js('!document.getElementById("chat-prompt-save").disabled'));await click('chat-prompt-save');
+ await until(async()=>await host.webContents.executeJavaScript('window.chatPrompts[10].prompt_id')===-1001);
+ await js('window.chatProbeId(30)');await until(async()=>await js('document.getElementById("chat-ready").textContent')==='true');
+ assert.equal(await js('document.getElementById("chat-readonly").textContent'),'true');
+ assert.equal(await js('document.getElementById("chat-prompt").disabled'),true,'room selector binding is read-only');
+ assert.equal(await js('document.getElementById("chat-error").textContent'),'');
+
  await js('window.sdkToggle(false)');
  await host.webContents.executeJavaScript('window.account.name="Stale account read";window.delayAccountRead=new Promise(resolve=>{window.finishAccountRead=resolve});void 0');
  await click('open-account');await until(()=>settings.editor?.sectionId==='account');await js('window.chatter.reloadSettingsSection("account")');await until(()=>settings.editor.loading);

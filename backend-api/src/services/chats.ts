@@ -2963,7 +2963,7 @@ export type SearchResult = {
   rank: number;
 };
 
-export const searchUserChats = (userId: number, query: string, limit = 20): SearchResult[] => {
+export const searchUserChats = (userId: number, query: string, limit = 20,filters:ChatListFilters={}): SearchResult[] => {
   // Sanitize: strip FTS5 special chars, keep word chars + cyrillic
   const safeQuery = query.replace(/[^\w\sа-яА-ЯёЁ]/g, ' ').trim();
   if (safeQuery.length < 3) return [];
@@ -2973,6 +2973,7 @@ export const searchUserChats = (userId: number, query: string, limit = 20): Sear
 
   // Use MATCH with prefix search (trailing *) for partial word matches
   const ftsQuery = safeQuery.split(/\s+/).filter(Boolean).map(w => `${w}*`).join(' ');
+  const filtered=buildUserChatFilter(userId,filters);
 
   // Step 1: get distinct chat_ids sorted by the latest message in each chat.
   // Relevance is still used below to choose the best matching snippet.
@@ -2994,10 +2995,11 @@ export const searchUserChats = (userId: number, query: string, limit = 20): Sear
       ), '') AS last_message_at
     FROM messages_fts
     WHERE user_id = ? AND messages_fts MATCH ?
+      AND chat_id IN (SELECT uc.id FROM user_chats uc WHERE ${filtered.where})
     GROUP BY chat_id
     ORDER BY last_message_at DESC, chat_id DESC
     LIMIT ?
-  `).all(userId, ftsQuery, safeLimit) as Array<{
+  `).all(userId, ftsQuery, ...filtered.params, safeLimit) as Array<{
     chat_id: number;
     best_rank: number;
     last_message_at: string;

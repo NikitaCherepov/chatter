@@ -2884,7 +2884,6 @@
     "errors": {
       "appearance_invalid": "Überprüfen Sie Farben, Schriftnamen und zulässige Größen.",
       "appearance_conflict": "Dieses Erscheinungsbild wurde an anderer Stelle geändert. Aktualisieren Sie vor dem Speichern.",
-      "appearance_limit": "Sie können bis zu 32 Erscheinungsbilder speichern.",
       "appearance_image_invalid": "Wählen Sie ein unterstütztes Bild mit bis zu 8 MB.",
       "appearance_image_not_found": "Das Bild ist nicht verfügbar. Bitte erneut hochladen.",
       "appearance_active_requires_apply": "Änderungen am aktiven Erscheinungsbild müssen gespeichert und angewendet werden."

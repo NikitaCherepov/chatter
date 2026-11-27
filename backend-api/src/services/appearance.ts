@@ -59,7 +59,6 @@ export function changeAppearance(userId: number, command: any): AppearanceSettin
       if ((old?.revision ?? 0) !== profile.revision) throw new Error('appearance_conflict');
       if (old?.id === state.activeId && !command.apply)
         throw new Error('appearance_active_requires_apply');
-      if (!old && state.profiles.length >= 32) throw new Error('appearance_limit');
       profile.revision = (old?.revision ?? 0) + 1;
       state.profiles = old
         ? state.profiles.map((p) => (p.id === profile.id ? profile : p))

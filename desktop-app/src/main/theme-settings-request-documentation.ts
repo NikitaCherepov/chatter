@@ -6,6 +6,9 @@ export type SettingsPromptLibrary={prompts:SettingsBuiltinPrompt[];custom_prompt
 export type SettingsPromptInput={name:string;description?:string;content:string};
 export type SettingsChatImage={promptId:number}|{personaId:number}|{url:string};
 export type SettingsChatCreation={title?:string;promptId?:number|null;personaId?:number|null;open?:boolean;firstMessage?:{content?:string;images?:SettingsChatImage[]}|null};
+export type SettingsChatPreferences={memory_mode:'off'|'general'|'chat'|'both';write_target:'general'|'chat';message_search_scope:'all'|'current';roleplay_mode:0|1;prompt_injection_protection:'automatic'|'enabled'|'disabled';automatic_memory_mode:'automatic'|'enabled'|'disabled';memory_result_limit:number|null;persona_override_id:number|null};
+export type SettingsChatMemory=SettingsChatPreferences&{general_space_id:number;chat_space_id:number|null;effective?:{automaticMemory:boolean;resultLimit:number;inheritedResultLimit:number;inheritedAutomaticMemory:boolean}};
+export type SettingsChatConfiguration={chatId:number;settings:SettingsChatMemory;prompt:{prompt_id:number|null;room_enabled:boolean;effective_prompt?:{id:number;name:string;image_url:string|null}|null};prompts:{id:number;name:string;description:string;imageUrl:string|null}[];personas:{id:number;name:string;description:string;primary:boolean;active:boolean;imageUrl:string|null}[]};
 export type SettingsCreatedChat={chatId:number;messageId:number|null};
 export type SettingsPersona={id:number;name:string;description:string;coreMemory:string;userInstructions:string;imageUrl:string|null;allowCoreMemoryUpdate:boolean;primary:boolean;active:boolean};
 export type SettingsPersonaInput={name:string;description:string;coreMemory:string;userInstructions?:string;allowCoreMemoryUpdate:boolean};
@@ -17,10 +20,11 @@ export type SettingsPromptSections={description:string;personality:string;scenar
 export type SettingsGenerationModels={models:{id:string;name:string}[];selectedId:string|null};
 export type SettingsSurveyAnswer=string|string[]|{other:string;selected?:string[]};
 export type SettingsSurveyQuestion={id:string;label:string;type:'single'|'multiple'|'text'|'textarea';required:boolean;options?:string[];allowOther?:true;image?:{url:string;alt:string}};
-export type SettingsPersonaSurvey={id:string;scope:'persona';target_id:number;questionnaire:{id:string;title:string;questions:SettingsSurveyQuestion[]};answers:Record<string,SettingsSurveyAnswer>|null;draft:string|null;applied_text:string|null;created_at:number;include_history:boolean;personalize:boolean;model_id:string|null};
+export type SettingsPersonaSurvey={id:string;scope:'persona'|'chat';target_id:number;questionnaire:{id:string;title:string;questions:SettingsSurveyQuestion[]};answers:Record<string,SettingsSurveyAnswer>|null;draft:string|null;applied_text:string|null;created_at:number;include_history:boolean;personalize:boolean;model_id:string|null};
+export type SettingsInstructionTarget={id:number;scope?:'persona'|'chat'};
 export type SettingsPersonaInstructions={text:string;enabled:boolean;mode:'both'|'persona'|'chat'|'off';surveys:SettingsPersonaSurvey[]};
 export type SettingsIntuitionQuestion={id:string;name:string;question:string;enabled:boolean};
-export type SettingsIntuitionSettings={mode:'enabled'|'disabled';historyMessages:number|null;questions:SettingsIntuitionQuestion[]|null};
+export type SettingsIntuitionSettings={mode:'inherit'|'enabled'|'disabled';historyMessages:number|null;questions:SettingsIntuitionQuestion[]|null};
 export type SettingsIntuitionConfig={settings:SettingsIntuitionSettings;available:boolean;defaults:SettingsIntuitionQuestion[];effective:{enabled:boolean;historyMessages:number;questions:SettingsIntuitionQuestion[]};inherited?:{historyMessages:number;questions:SettingsIntuitionQuestion[]}};
 export type SettingsMemorySpace={id:number;name:string;kind:'general';is_default:number;is_primary:number};
 export type SettingsMemoryRecord={id:string;memory_space_id:number;text:string;source:string;updated_at:number};
@@ -55,14 +59,14 @@ export type SettingsRequestContract={
   listGenerationModels:{params:{};result:SettingsGenerationModels};
   chooseProfileImage:{params:{};result:SettingsProfileImage|null};
   cropProfileImage:{params:SettingsProfileImage&{crop:SettingsProfileCrop;outputSize?:number};result:SettingsCroppedProfileImage};
-  getPersonaInstructions:{params:{id:number};result:SettingsPersonaInstructions};
-  savePersonaInstructions:{params:{id:number;text:string};result:SettingsPersonaInstructions};
-  createPersonaSurvey:{params:{id:number;brief?:string;currentText?:string;questionCount?:number;includePrompt?:boolean;personalize?:boolean;modelId?:string|null};result:{survey:SettingsPersonaSurvey}};
-  answerPersonaSurvey:{params:{id:number;surveyId:string;answers:Record<string,SettingsSurveyAnswer>};result:{survey:SettingsPersonaSurvey}};
-  regeneratePersonaSurvey:{params:{id:number;surveyId:string};result:{survey:SettingsPersonaSurvey}};
-  followUpPersonaSurvey:{params:{id:number;surveyId:string;brief?:string};result:{survey:SettingsPersonaSurvey}};
-  applyPersonaSurvey:{params:{id:number;surveyId:string;text:string};result:SettingsPersonaInstructions};
-  deletePersonaSurvey:{params:{id:number;surveyId:string;removeApplied:boolean;confirmed:true};result:SettingsPersonaInstructions};
+  getPersonaInstructions:{params:SettingsInstructionTarget;result:SettingsPersonaInstructions};
+  savePersonaInstructions:{params:SettingsInstructionTarget&{text:string;mode?:'both'|'persona'|'chat'|'off'};result:SettingsPersonaInstructions};
+  createPersonaSurvey:{params:SettingsInstructionTarget&{brief?:string;currentText?:string;questionCount?:number;includePrompt?:boolean;includeHistory?:boolean;personalize?:boolean;modelId?:string|null};result:{survey:SettingsPersonaSurvey}};
+  answerPersonaSurvey:{params:SettingsInstructionTarget&{surveyId:string;answers:Record<string,SettingsSurveyAnswer>};result:{survey:SettingsPersonaSurvey}};
+  regeneratePersonaSurvey:{params:SettingsInstructionTarget&{surveyId:string};result:{survey:SettingsPersonaSurvey}};
+  followUpPersonaSurvey:{params:SettingsInstructionTarget&{surveyId:string;brief?:string};result:{survey:SettingsPersonaSurvey}};
+  applyPersonaSurvey:{params:SettingsInstructionTarget&{surveyId:string;text:string};result:SettingsPersonaInstructions};
+  deletePersonaSurvey:{params:SettingsInstructionTarget&{surveyId:string;removeApplied:boolean;confirmed:true};result:SettingsPersonaInstructions};
   listPersonas:{params:{};result:SettingsPersonaLibrary};
   getPersona:{params:{id:number};result:{persona:SettingsPersona}};
   createPersona:{params:SettingsPersonaInput;result:SettingsPersonaLibrary&{createdId:number}};
@@ -74,9 +78,9 @@ export type SettingsRequestContract={
   deletePersonaImage:{params:{id:number};result:SettingsPersonaLibrary};
  };
  intuition:{
-  getIntuitionConfig:{params:{};result:SettingsIntuitionConfig};
-  saveIntuitionConfig:{params:{settings:SettingsIntuitionSettings};result:SettingsIntuitionConfig};
-  suggestIntuitionQuestions:{params:{brief:string};result:{questions:SettingsIntuitionQuestion[]}};
+  getIntuitionConfig:{params:{chatId?:number};result:SettingsIntuitionConfig};
+  saveIntuitionConfig:{params:{settings:SettingsIntuitionSettings;chatId?:number};result:SettingsIntuitionConfig};
+  suggestIntuitionQuestions:{params:{brief:string;chatId?:number;includeHistory?:boolean};result:{questions:SettingsIntuitionQuestion[]}};
  };
  account:{
   getAccount:{params:{};result:{name:string|null;username:string|null;login:string|null;plan:string;role:string;canChangeCredentials:boolean;timezoneOffset:number|null;timezoneConfirmed:boolean;passwordRules:{minLength:number;maxLength:number};loginRules:{minLength:number;maxLength:number;pattern:string;caseInsensitive:boolean}}};
@@ -84,6 +88,9 @@ export type SettingsRequestContract={
   changeLogin:{params:{currentPassword:string;newLogin:string};result:{ok:boolean;login:string;reauthenticationRequired:true}};
  };
  memory:{
+  getChatSettings:{params:{chatId:number};result:SettingsChatConfiguration};
+  saveChatSettings:{params:{chatId:number;settings:SettingsChatPreferences};result:{settings:SettingsChatMemory}};
+  saveChatPrompt:{params:{chatId:number;promptId:number|null};result:{settings:SettingsChatConfiguration['prompt']}};
   getMemoryStatus:{params:{};result:{configured:boolean}};
   listSpaces:{params:{};result:{spaces:SettingsMemorySpace[]}};
   createSpace:{params:{name:string};result:{space:SettingsMemorySpace;spaces:SettingsMemorySpace[]}};

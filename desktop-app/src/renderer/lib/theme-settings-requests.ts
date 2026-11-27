@@ -5,6 +5,7 @@ import type { SettingsTranslate } from './settings-fields';
 import * as api from './api';
 import * as memory from './memory-settings-service';
 import {createThemeProfileRequests} from './theme-profile-settings';
+import {createChatSettingsRequests} from './theme-chat-settings';
 import {getIntuition,saveIntuition,suggestIntuition,type IntuitionConfig,type IntuitionSettings} from './intuition-service';
 import { computeMemoryProjection, memoryPageUrl } from './memory-queries';
 import type { MemoryRecord } from '../components/MemoryRecordsPanel';
@@ -21,7 +22,8 @@ export function createThemeSettingsRequests(context: Context): Record<string, Re
   const { client, base, userId, current, t } = context;
   const knownSpaces = new Map<number, memory.MemorySpace>(), knownRecords = new Map<string, MemoryRecord>();
   let observedThemeRevision: number | null = null;
-  let observedIntuitionRevision:number|null=null;
+  const observedIntuitionRevisions=new Map<number|undefined,number>();
+  const chatSettings=createChatSettingsRequests(context);
   const publicIntuition=({revision,...config}:IntuitionConfig)=>config;
   const publicSpace = ({ id, name, kind, is_default, is_primary }: memory.MemorySpace) => ({ id, name, kind, is_default, is_primary });
   const publicRecord = ({ id, memory_space_id, text, source, updated_at }: MemoryRecord) => ({ id, memory_space_id, text, source, updated_at });
@@ -41,25 +43,27 @@ export function createThemeSettingsRequests(context: Context): Record<string, Re
     intuition:section('intuition',async(operation,params,operationCurrent,signal)=>{
       const guard=safe(operationCurrent);guard();
       const prefix=['intuition',base,userId];
-      const key=[...prefix,'global'];
+      const chatId=params.chatId as number|undefined;
+      const key=[...prefix,chatId??'global'];
       if(operation==='getIntuitionConfig'){
-        const config=await client.fetchQuery({queryKey:key,queryFn:()=>getIntuition(undefined,signal),staleTime:0});
-        guard();observedIntuitionRevision=config.revision;
+        const config=await client.fetchQuery({queryKey:key,queryFn:()=>getIntuition(chatId,signal),staleTime:0});
+        guard();observedIntuitionRevisions.set(chatId,config.revision);
         return {result:publicIntuition(config)};
       }
       if(operation==='suggestIntuitionQuestions'){
-        const result=await suggestIntuition(undefined,String(params.brief),false,signal);
+        const result=await suggestIntuition(chatId,String(params.brief),chatId!==undefined&&params.includeHistory===true,signal);
         guard();return {result};
       }
       if(operation!=='saveIntuitionConfig')throw new Error('settings_bad_request');
-      if(observedIntuitionRevision===null)throw new Error('settings_read_required');
+      const observedIntuitionRevision=observedIntuitionRevisions.get(chatId);
+      if(observedIntuitionRevision===undefined)throw new Error('settings_read_required');
       const settings=params.settings as IntuitionSettings;
       let config:IntuitionConfig;
       try {
-        config=await saveIntuition(undefined,{mode:settings.mode,historyMessages:settings.historyMessages,
+        config=await saveIntuition(chatId,{mode:settings.mode,historyMessages:settings.historyMessages,
           questions:settings.questions?.map(({id,name,question,enabled})=>({id,name,question,enabled}))??null},observedIntuitionRevision);
       }catch(error:any){
-        if((error?.data?.error??error?.message)==='intuition_settings_changed')observedIntuitionRevision=null;
+        if((error?.data?.error??error?.message)==='intuition_settings_changed')observedIntuitionRevisions.delete(chatId);
         throw error;
       }
       // Refresh the shared native cache even when the initiating editor closes after submission.
@@ -67,7 +71,7 @@ export function createThemeSettingsRequests(context: Context): Record<string, Re
         client.setQueryData(key,config);
         await client.invalidateQueries({queryKey:prefix,refetchType:'active'});
       }
-      guard();observedIntuitionRevision=config.revision;
+      guard();observedIntuitionRevisions.set(chatId,config.revision);
       return {result:publicIntuition(config)};
     }),
     account: section('account', async (operation, params, operationCurrent) => {
@@ -95,6 +99,7 @@ export function createThemeSettingsRequests(context: Context): Record<string, Re
     }),
     memory: section('memory', async (operation, params, operationCurrent, signal) => {
       const guard = safe(operationCurrent); guard();
+      if(['getChatSettings','saveChatSettings','saveChatPrompt'].includes(operation))return chatSettings(operation,params,operationCurrent,signal);
       const loadSpaces = async () => { guard(); const result = await memory.listMemorySpaces(signal); guard(); knownSpaces.clear();
         result.spaces.filter(space => space.kind === 'general').forEach(space => knownSpaces.set(space.id, publicSpace(space)));
         return { spaces: [...knownSpaces.values()] }; };

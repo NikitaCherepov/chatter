@@ -150,6 +150,8 @@ export function createThemeProfileRequests(context: Context): Record<string, Ada
       personas = items;
     },
   });
+  const chatInstructionRequests=createPersonaInstructionRequests({scope:'chat',requirePersona:()=>{},validateModel,
+    changed:async(id,guard)=>{if(current()){await client.invalidateQueries({queryKey:['memory',base,userId]});if(current())window.dispatchEvent(new CustomEvent('chatter:chat-persona-changed',{detail:{chatId:id}}));}guard();}});
   const shared = async (operation: string, params: Record<string, unknown>, guard: () => void) => {
     if (operation === 'chooseProfileImage') {
       const selection = await window.electronAPI.pickAttachmentFiles('profile-image');
@@ -325,7 +327,7 @@ export function createThemeProfileRequests(context: Context): Record<string, Ada
           operation === 'savePersonaInstructions' ||
           operation.endsWith('PersonaSurvey')
         )
-          return instructionRequests(
+          return (params.scope==='chat'?chatInstructionRequests:instructionRequests)(
             operation,
             params,
             () => {

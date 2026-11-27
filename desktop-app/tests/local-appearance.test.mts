@@ -14,6 +14,30 @@ try {
   const directory = path.join(temporary, 'themes');
   const store = new LocalAppearanceStore(directory);
   const budgetStore = new LocalAppearanceStore(path.join(temporary, 'project-budget'));
+  const sourceLibrary = new LocalAppearanceStore(path.join(temporary, 'many-source'));
+  const targetLibrary = new LocalAppearanceStore(path.join(temporary, 'many-target'));
+  const manyProfiles = Array.from({length:40},(_,i)=>newAppearance('library-'+i));
+  assert.equal(sourceLibrary.migrate({version:1,revision:0,activeId:null,profiles:manyProfiles}).appearance.profiles.length,40);
+  targetLibrary.migrate({version:1,revision:0,activeId:null,profiles:[newAppearance('existing')]});
+  targetLibrary.importLegacyWorkspace(sourceLibrary.directory);
+  assert.equal(targetLibrary.load().appearance.profiles.length,41,'workspace merge retains all themes beyond the former limit');
+  assert.deepEqual(targetLibrary.load().workspace.migrationErrors,[]);
+  const manyApplied=targetLibrary.save(newAppearance('beyond-limit'),true);
+  assert.equal(manyApplied.appearance.profiles.length,42);
+  assert.equal(manyApplied.appearance.activeId,'beyond-limit');
+  const importedTheme=targetLibrary.importBundle(targetLibrary.exportBundle('beyond-limit'));
+  const importedApplied=targetLibrary.save({...importedTheme,id:'imported-beyond-limit',revision:0},true);
+  assert.equal(importedApplied.appearance.profiles.length,43,'ZIP import can be saved/applied beyond the former limit');
+  const reopenedLibrary=new LocalAppearanceStore(targetLibrary.directory).load();
+  assert.equal(reopenedLibrary.appearance.profiles.length,43,'indexes above 32 themes survive reopening');
+  assert.equal(reopenedLibrary.appearance.activeId,'imported-beyond-limit');
+  for(const mirror of ['../src/main/appearance-schema.ts','../src/renderer/lib/appearance-schema.ts']){
+    const contract=require(mirror);
+    assert.equal(contract.parseAppearanceSettings(reopenedLibrary.appearance).profiles.length,43);
+    assert.equal('profiles' in contract.APPEARANCE_CAPABILITIES.limits,false,'handbook does not advertise a collection cap');
+    assert.throws(()=>contract.parseAppearanceSettings({...reopenedLibrary.appearance,profiles:[manyProfiles[0],manyProfiles[0]]}),/appearance_invalid/,'duplicate IDs remain invalid');
+  }
+  console.log('PASS: unlimited theme count across migration, workspace merge, save/apply, ZIP import, index reload and both desktop schemas');
   const unicodeSource = '/*' + 'я'.repeat(250000) + '*/';
   budgetStore.writeDraft({ ...newAppearance('large-project'), shell: { version: 1, language: 'tsx', scope: 'workspace', entry: 'App.tsx',
     files: { 'App.tsx': 'export default function App(){return <main/>}', 'styles.css': unicodeSource } } });
@@ -66,6 +90,10 @@ try {
     [path.join(virtualRoot,'theme-storage-sdk.d.ts'),fs.readFileSync(path.join(directory,'theme-storage-sdk.d.ts'),'utf8')],
     [path.join(virtualRoot,'theme-storage-types.d.ts'),fs.readFileSync(path.join(directory,'theme-storage-types.d.ts'),'utf8')],
     [path.join(virtualRoot,'ai-sdk.d.ts'),fs.readFileSync(path.join(directory,'ai-sdk.d.ts'),'utf8')],
+    [path.join(virtualRoot,'chat-settings-sdk.d.ts'),fs.readFileSync(path.join(directory,'chat-settings-sdk.d.ts'),'utf8')],
+    [path.join(virtualRoot,'ChatSettings.tsx'),'import React from "react";import {useChatSettings,useChatInstructions,useIntuitionEditor,useChatLibrary} from "@chatter/ui";export function ChatSettings(){const chat=useChatSettings(10),instructions=useChatInstructions(10),intuition=useIntuitionEditor(10),library=useChatLibrary({filters:{hasImages:true}});return <button onClick={async()=>{chat.memory.set("memory_mode","chat");await chat.memory.save();chat.prompt.set("promptId",null);await chat.prompt.save();instructions.set("mode","off");await instructions.save();intuition.set("mode","inherit");await intuition.suggest("Signals",true);library.setFilters({promptId:null,model:"Model",hasFiles:false});library.search("hello",{hasImages:true});}}>{chat.ready?"Ready":"Loading"}</button>}'],
+    [path.join(virtualRoot,'chat-settings-sdk.d.ts'),fs.readFileSync(path.join(directory,'chat-settings-sdk.d.ts'),'utf8')],
+    [path.join(virtualRoot,'ChatSettings.tsx'),'import React from "react";import {useChatSettings,useChatInstructions,useIntuitionEditor,useChatLibrary} from "@chatter/ui";export function ChatSettings(){const chat=useChatSettings(10),instructions=useChatInstructions(10),intuition=useIntuitionEditor(10),library=useChatLibrary({filters:{hasImages:true}});return <button onClick={async()=>{chat.memory.set("memory_mode","chat");await chat.memory.save();chat.prompt.set("promptId",null);await chat.prompt.save();instructions.set("mode","off");await instructions.save();intuition.set("mode","inherit");await intuition.suggest("Signals",true);library.setFilters({promptId:null,model:"Model",hasFiles:false});library.search("hello",{hasImages:true});}}>{chat.ready?"Ready":"Loading"}</button>}'],
     [path.join(virtualRoot,'theme-ai-types.d.ts'),fs.readFileSync(path.join(directory,'theme-ai-types.d.ts'),'utf8')],
     [path.join(virtualRoot,'AI.tsx'),'import React from "react";import {useAgent,useImageGenerator} from "@chatter/ui";export function AI(){const agent=useAgent(),images=useImageGenerator();return <button onClick={async()=>{const r=await agent.run({input:"Biography",reasoningLevel:"low"});if(r.ok)await images.generate({prompt:r.value.text});agent.stop();images.stop();}}>{agent.text}{images.image&&<img src={images.image.preview.source}/>}</button>}'],
     [path.join(virtualRoot,'Storage.tsx'),'import React from "react";import {useThemeStorage} from "@chatter/ui";export function Storage(){const [count,setCount,storage]=useThemeStorage("count",0);const load=()=>window.chatter.requestThemeStorage({operation:"read"});return <button disabled={!storage.ready} onClick={()=>{setCount(n=>n+1);void storage.flush();void load();}}>{count}</button>}'],
