@@ -228,6 +228,7 @@ class SettingsEditorController {
     const generation = this.generation,
       current = () =>
         !this.disposed &&
+        !abort.signal.aborted &&
         generation === this.generation &&
         this.state.editor?.id === request.editorId;
     if (mutation) this.update({ busy: true, error: null });
@@ -276,6 +277,12 @@ class SettingsEditorController {
     this.requests.forEach((request) => request.abort());
     this.requests.clear();
   }
+  cancelRequest = (id:string) => {
+    const pending=this.requests.get(id);
+    if(!pending)return;
+    pending.abort();
+    if(this.state.editor?.busy)this.update({busy:false});
+  };
   private cancelOperation() {
     this.operation?.abort.abort();
     this.operation = null;
@@ -477,6 +484,7 @@ export class ThemeSettingsController {
     this.pending.delete(id);
     section?.completeRequest(id);
   };
+  cancelRequest = (id:string) => { this.pending.get(id)?.cancelRequest(id); };
   configure(catalog: Options['catalog']) {
     this.options = { ...this.options, catalog };
     this.state = { ...this.state, ...catalog };

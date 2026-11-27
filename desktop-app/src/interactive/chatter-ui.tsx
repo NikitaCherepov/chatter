@@ -12,6 +12,8 @@ export {useComposer,useVoice,useSpeech,useModels,useConversation,useMessage,useM
 export type {ChatMessage,ChatMessageAction,ChatReasoningLevel,ChatDocument,ChatDocumentPage,ChatResult,MessageActionInput} from './chat-sdk';
 export {useThemeEffects,useThemeAudio,assetSource} from './effects-sdk';
 export {useThemeStorage} from './theme-storage-sdk';
+export {useAgent,useImageGenerator} from './ai-sdk';
+export type {ThemeAgentOptions,ThemeImageOptions,ThemeAgentResult,ThemeGeneratedImage,ThemeAiEvent} from './ai-sdk';
 export type {ThemeStorageValue,ThemeStorageMeta} from './theme-storage-sdk';
 
 const style = document.createElement('style');

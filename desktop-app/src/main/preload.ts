@@ -24,6 +24,13 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.invoke('interactive-preview:appearance-image', id, requestId, url),
   appearanceDocumentResult: (id: string, requestId: string, result: unknown, error?: string) =>
     ipcRenderer.invoke('interactive-preview:appearance-document', id, requestId, result, error),
+  appearanceDocumentProgress: (id: string, requestId: string, event: import('./theme-ai-types').ThemeAiEvent) =>
+    ipcRenderer.invoke('interactive-preview:appearance-progress', id, requestId, event),
+  onAppearanceRequestCancel: (callback: (event: {id:string;request:AppearanceBridgeRequest}) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, event: {id:string;request:AppearanceBridgeRequest}) => callback(event);
+    ipcRenderer.on('interactive-preview:appearance-cancel',listener);
+    return () => ipcRenderer.removeListener('interactive-preview:appearance-cancel',listener);
+  },
   onAppearanceDocumentRequest: (callback: (event: { id: string; request: AppearanceBridgeRequest }) => void) => {
     const listener = (_event: Electron.IpcRendererEvent, event: { id: string; request: AppearanceBridgeRequest }) => callback(event);
     ipcRenderer.on('interactive-preview:appearance-document', listener);

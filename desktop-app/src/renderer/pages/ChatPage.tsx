@@ -3,6 +3,7 @@ import { ChatWorkspaceBar, ChatWorkspaceTabs } from '../components/ChatWorkspace
 import { ChatLayoutConfirmation, ChatLayoutPreviewBar, type ChatLayoutProposal } from '../components/ChatLayoutPanel';
 import { useChatLayouts } from '../lib/chat-layout-service';
 import { useThemeSettings } from '../lib/use-theme-settings';
+import {executeThemeAi} from '../lib/theme-ai';
 import {useThemeEffectsBridge} from '../lib/use-theme-effects';
 import { nativeSettingsTarget } from '../lib/settings-catalog';
 import { CHAT_LAYOUT_SIDEBAR_WIDTH, DEFAULT_CHAT_LAYOUT, parseChatLayoutProfile, type ChatLayoutProfile } from '../lib/chat-layout-schema';
@@ -8841,7 +8842,8 @@ export function ChatPage() {
       if (tabsEnabled) setLibraryOpen(true);
     }
   };
-  const readShellDocument = async (request: AppearanceBridgeRequest) => {
+  const readShellDocument = async (request: AppearanceBridgeRequest,context:import('../../main/theme-ai-types').ThemeRequestContext) => {
+    if(request.method==='ai') return executeThemeAi(request,context);
     if (request.method === 'settings') return themeSettings.request(request);
     if (messagesChatIdRef.current !== request.chatId || activeChatIdRef.current !== request.chatId || !canReadAppearanceDocument(shellState, request))
       throw new Error('attachment_scope_changed');
@@ -8871,6 +8873,7 @@ export function ChatPage() {
           onRetry={()=>setShellOpen(true)}
           visible={shellVisible} onAction={handleShellAction} onClose={() => setShellOpen(false)}
           onReadDocument={readShellDocument} resolvePendingImage={resolvePendingImage} onVisibility={themeEffectsBridge.setVisible}
+          onCancelRequest={themeSettings.cancelRequest}
           onRequestComplete={request => { if (request.method === 'settings') themeSettings.completeRequest(request.requestId); }}
           onFailure={retained => {
             if(!retained)setShellOpen(false);

@@ -9,6 +9,7 @@ import {THEME_EFFECTS_GUIDE} from './theme-effects-documentation';
 import {THEME_DND_GUIDE} from './theme-dnd-documentation';
 import {THEME_STORAGE_GUIDE} from './theme-storage-documentation';
 import {THEME_CHARACTER_CHATS_GUIDE} from './theme-character-chats-documentation';
+import {THEME_AI_GUIDE} from './theme-ai-documentation';
 
 export const THEME_README = `# Local Chatter themes
 
@@ -21,7 +22,7 @@ export const THEME_README = `# Local Chatter themes
 5. Read chatter.d.ts for signatures/state and the relevant guide below. suggest_appearance({id}) validates and offers preview; checkOnly:true only checks. Only the user applies changes. Draft edits refresh an open preview; cancel retains the draft and never changes the active theme.
 6. Add/update README.md beside theme.json to explain this theme's idea, files, controls and limitations. It is saved/exported with the theme but is not runtime code. See docs/theme-files.md.
 
-Available API features are not a mandatory UI checklist: choose what suits this theme. See docs/runtime.md, "Choosing features".
+API features are optional; choose what suits the theme. See docs/runtime.md, "Choosing features".
 
 ## Build with reuse
 
@@ -30,7 +31,7 @@ Keep generation and maintenance small by reusing code as you write it:
 - Use the existing SDK for supported behavior before writing loading, draft, save or error-handling logic yourself. For React settings start with docs/settings-sdk.md.
 - When the same structure serves the same purpose in two places, extract one theme-owned component and import it. Repeated fields, cards, dialogs and groups such as a form hint with Save/Discard buttons should share their markup; pass differences as props or children. Visual similarity alone does not require an abstraction.
 - MUST centralize colors and font families/sizes as CSS variables in global.css (import once). Use var(...) in components, inline styles and SVG; literals only in token definitions. Reuse CSS base classes/modifiers. See docs/styling.md.
-- Split larger themes by responsibility: the entry composes imported panels, editors and shared components. Small themes need no fixed structure.
+- Split larger themes by responsibility: the entry composes imported panels, editors and shared components.
 - Reuse preserves the theme's own markup, style and animations. Do not simplify its design or replace cards with tables just to reduce code size. Bundled UI components remain optional.
 
 ## Guides
@@ -46,10 +47,11 @@ Keep generation and maintenance small by reusing code as you write it:
 - docs/session.md: model selection, context/token indicators and voice recording/transcription.
 - docs/settings-sdk.md: start here for settings; headless editors, shared drafts, typed operations and queries.
 - docs/settings.md: catalog/search, field descriptors and the lower-level bridge.
-- docs/settings-operations.md: account security forms, memory spaces/records/map, quotas, agents and theme management.
+- docs/settings-operations.md: account security, memory, quotas, agents and themes.
 - docs/settings-intuition.md: intuition preferences, editable questions and generated suggestions.
 - docs/settings-profiles.md: prompt libraries, generation, personas and their avatars.
 - docs/character-chats.md: chat creation, prompt/persona binding and text/photo openings.
+- docs/ai.md: streaming runAgent, image generation, cancellation and generated media.
 - docs/settings-instructions.md: persona instructions and the complete questionnaire workflow.
 - docs/settings-profile-images.md: custom avatar pickers, previews and cropping without native modals.
 - docs/media.md: images, full-resolution viewers, documents and outgoing attachments.
@@ -95,6 +97,7 @@ rules for each screen. Your own layout and component markup remain unrestricted.
   'effects.md':THEME_EFFECTS_GUIDE,
   'storage.md':THEME_STORAGE_GUIDE,
   'character-chats.md':THEME_CHARACTER_CHATS_GUIDE,
+  'ai.md':THEME_AI_GUIDE,
   'chat-sdk.md': CHAT_SDK_GUIDE,
   'settings-sdk.md': `# Settings SDK: behavior without markup
 

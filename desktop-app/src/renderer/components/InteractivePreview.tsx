@@ -8,13 +8,15 @@ import s from './InteractivePreview.module.scss';
 import { appearanceImageRequestAllowed } from '../lib/appearance-media';
 import { resolveImageUrl } from '../lib/api';
 import { fileToBase64 } from '../lib/attachment-files';
+import type {ThemeRequestContext} from '../../main/theme-ai-types';
 
 type AppearanceBridge = {
   state: AppearanceShellState;
   onAction: (action: AppearanceShellAction) => void;
   onClose: () => void;
   onFailure: (failure:InteractiveFailure) => void;
-  onReadDocument?: (request: AppearanceBridgeRequest) => Promise<unknown>;
+  onReadDocument?: (request: AppearanceBridgeRequest, context:ThemeRequestContext) => Promise<unknown>;
+  onCancelRequest?: (requestId:string) => void;
   onRequestComplete?: (request: AppearanceBridgeRequest) => void;
   resolvePendingImage?: (id: string) => string | null;
   onVisibility?:(visible:boolean)=>void;
@@ -125,18 +127,32 @@ export function InteractivePreview({ source, language, visible, appearance, proj
         await api.appearanceImageResult(request.id, request.requestId, url).catch(() => {});
       })();
     }) : () => {};
+    const requests = new Map<string,AbortController>();
+    const unsubscribeCancel = bridge ? api.onAppearanceRequestCancel?.(event => {
+      if (event.id !== id.current) return;
+      requests.get(event.request.requestId)?.abort();
+      if (event.request.method === 'settings') appearanceRef.current?.onCancelRequest?.(event.request.requestId);
+    }) : undefined;
     const unsubscribeDocuments = bridge ? api.onAppearanceDocumentRequest(event => {
       if (event.id !== id.current) return;
+      const abort = new AbortController();
+      requests.set(event.request.requestId,abort);
       void (async () => {
         let result: unknown, error: string | undefined;
         try {
           const shell = appearanceRef.current;
-          if (!shell?.onReadDocument || !canReadAppearanceRequest(shell.state, event.request)) throw new Error(event.request.method === 'settings' ? 'settings_scope_changed' : 'attachment_scope_changed');
-          result = await shell.onReadDocument(event.request);
-        } catch (reason: any) { error = event.request.method === 'settings'
+          if (!shell?.onReadDocument || !canReadAppearanceRequest(shell.state, event.request)) throw new Error(event.request.method === 'ai' ? 'ai_scope_changed' : event.request.method === 'settings' ? 'settings_scope_changed' : 'attachment_scope_changed');
+          result = await shell.onReadDocument(event.request,{signal:abort.signal,onProgress:progress => {
+            if (abort.signal.aborted || disposed) return;
+            for(let start=0;start<progress.text.length;start+=16000)
+              void api.appearanceDocumentProgress?.(event.id,event.request.requestId,{...progress,text:progress.text.slice(start,start+16000)}).catch(()=>{});
+          }});
+        } catch (reason: any) { error = event.request.method === 'ai'
+          ? abort.signal.aborted ? 'ai_canceled' : String(reason?.message??'ai_failed').slice(0,500)
+          : event.request.method === 'settings'
           ? typeof reason?.message === 'string' && /^[a-z][a-z0-9_]{0,100}$/.test(reason.message) ? reason.message : 'settings_operation_failed'
           : reason?.message?.startsWith('attachment_') ? reason.message : 'attachment_preview_failed'; }
-        finally { if (event.request.method === 'settings') event.request.params = {}; }
+        finally { requests.delete(event.request.requestId); if (event.request.method === 'settings'||event.request.method==='ai') event.request.params = {}; }
         await api.appearanceDocumentResult(event.id, event.request.requestId, result, error).catch(() => {});
         appearanceRef.current?.onRequestComplete?.(event.request);
       })();
@@ -154,7 +170,8 @@ export function InteractivePreview({ source, language, visible, appearance, proj
         if (!disposed) failed('load',String(error?.message??error).slice(0,500),typeof error?.stack==='string'?error.stack.slice(0,4000):undefined);
       });
     return () => {
-      disposed = true; unsubscribe(); unsubscribeActions(); unsubscribeImages(); unsubscribeDocuments();
+      disposed = true; unsubscribe(); unsubscribeActions(); unsubscribeImages(); unsubscribeDocuments(); unsubscribeCancel?.();
+      requests.forEach((abort,requestId)=>{abort.abort();appearanceRef.current?.onCancelRequest?.(requestId);});requests.clear();
       appearanceRef.current?.onVisibility?.(false);
       if (id.current) { void api.interactiveStop(id.current).catch(() => {}); id.current = null; }
     };

@@ -150,7 +150,7 @@ present your own confirmation and pass confirmed:true from the final user handle
 another request before calling a gesture-required operation: load choices in advance. No request
 can target a different section, stale editor or unlisted operation. Mutations serialize with field
 saves; field drafts are retained and are not implicitly saved by a request. Up to four requests
-may be in flight; timeout is 120 seconds and each result is limited to 16 MiB of serialized JSON.
+may be in flight; timeout is 10 minutes and each result is limited to 16 MiB of serialized JSON.
 Saving/reloading/switching the editor cancels obsolete
 reads. cancelSettingsRequests(sectionId) explicitly cancels pending reads without discarding
 preference drafts; it is unavailable during a mutation/save. Pending Promises reject with

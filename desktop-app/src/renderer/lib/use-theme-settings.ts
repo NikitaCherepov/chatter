@@ -102,5 +102,5 @@ export function useThemeSettings(themeId: string | null, onAuthInvalidated?: () 
     events.forEach(event => window.addEventListener(event, refresh));
     return () => { events.forEach(event => window.removeEventListener(event, refresh)); };
   }, [controller]);
-  return { state, handle: controller.handle.bind(controller), request: controller.request.bind(controller), completeRequest: controller.completeRequest };
+  return { state, handle: controller.handle.bind(controller), request: controller.request.bind(controller), completeRequest: controller.completeRequest, cancelRequest:controller.cancelRequest };
 }

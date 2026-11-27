@@ -4,6 +4,7 @@ import {SETTINGS_SDK_TYPES,SETTINGS_STORE_TYPES,SETTINGS_SDK_UI_EXPORTS} from '.
 import {CHAT_SDK_TYPES,CHAT_STORE_TYPES,CHAT_SDK_UI_EXPORTS} from './theme-chat-sdk-declarations';
 import {EFFECTS_SDK_TYPES,EFFECTS_CONTRACT_TYPES} from './theme-effects-sdk-declarations';
 import {STORAGE_SDK_TYPES,STORAGE_CONTRACT_TYPES} from './theme-storage-sdk-declarations';
+import {AI_SDK_TYPES,AI_CONTRACT_TYPES} from './theme-ai-sdk-declarations';
 import {THEME_CHAT_STARTER} from './theme-chat-sdk-examples';
 import {THEME_EFFECTS_EXAMPLES} from './theme-effects-documentation';
 import {THEME_DND_EXAMPLES} from './theme-dnd-documentation';
@@ -435,6 +436,8 @@ export class LocalAppearanceStore {
       this.write(directory+'/theme-effects-types.d.ts',EFFECTS_CONTRACT_TYPES);
       this.write(directory+'/theme-storage-sdk.d.ts',STORAGE_SDK_TYPES);
       this.write(directory+'/theme-storage-types.d.ts',STORAGE_CONTRACT_TYPES);
+      this.write(directory+'/ai-sdk.d.ts',AI_SDK_TYPES);
+      this.write(directory+'/theme-ai-types.d.ts',AI_CONTRACT_TYPES);
       this.write(
         directory + '/tsconfig.json',
         JSON.stringify(
@@ -869,6 +872,8 @@ export class LocalAppearanceStore {
     this.write('effects-sdk.d.ts',EFFECTS_SDK_TYPES);
     this.write('theme-storage-sdk.d.ts',STORAGE_SDK_TYPES);
     this.write('theme-storage-types.d.ts',STORAGE_CONTRACT_TYPES);
+    this.write('ai-sdk.d.ts',AI_SDK_TYPES);
+    this.write('theme-ai-types.d.ts',AI_CONTRACT_TYPES);
     this.write('theme-effects-types.d.ts',EFFECTS_CONTRACT_TYPES);
   }
   private installLibraryTypes(){
@@ -934,6 +939,9 @@ export type ThemeState = {
   locale:string;dark:boolean;palette:{background:string;text:string;accent:string;surface:string};labels:Labels;
 };
 export interface ThemeAPI {
+  runAgent(options:import('./theme-ai-types').ThemeAgentOptions,onProgress?:(event:import('./theme-ai-types').ThemeAiEvent)=>void,key?:string):Promise<import('./theme-ai-types').ThemeAgentResult>;
+  generateImage(options:import('./theme-ai-types').ThemeImageOptions,onProgress?:(event:import('./theme-ai-types').ThemeAiEvent)=>void,key?:string):Promise<import('./theme-ai-types').ThemeGeneratedImage>;
+  cancelAiRequest(key:string):boolean;
   assetSource(path:string):string;
   requestThemeStorage(request:import('./theme-storage-types').ThemeStorageRequest):Promise<import('./theme-storage-types').ThemeStorageSnapshot>;
   subscribeThemeStorage(listener:(snapshot:import('./theme-storage-types').ThemeStorageSnapshot)=>void):()=>void;
@@ -979,6 +987,13 @@ declare global {interface Window {chatter:ThemeAPI}}
 `;
 
 const appearanceUIDeclarations = `declare module '@chatter/ui' {
+  export const useAgent:typeof import('./ai-sdk').useAgent;
+  export const useImageGenerator:typeof import('./ai-sdk').useImageGenerator;
+  export type ThemeAgentOptions=import('./theme-ai-types').ThemeAgentOptions;
+  export type ThemeImageOptions=import('./theme-ai-types').ThemeImageOptions;
+  export type ThemeAgentResult=import('./theme-ai-types').ThemeAgentResult;
+  export type ThemeGeneratedImage=import('./theme-ai-types').ThemeGeneratedImage;
+  export type ThemeAiEvent=import('./theme-ai-types').ThemeAiEvent;
   export const useThemeEffects:typeof import('./effects-sdk').useThemeEffects;
   export const useThemeStorage:typeof import('./theme-storage-sdk').useThemeStorage;
   export type ThemeStorageMeta=import('./theme-storage-sdk').ThemeStorageMeta;

@@ -221,7 +221,7 @@ export function onBackendRestored(callback: () => void) {
   };
 }
 
-export async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
+export async function apiFetchResponse(path: string, options: RequestInit = {}): Promise<Response> {
   const tokens = loadTokens();
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -255,7 +255,7 @@ export async function apiFetch<T>(path: string, options: RequestInit = {}): Prom
         if (retry.status === 401) clearTokens();
         throw new ApiError(retry.status, body.error || 'unknown_error', body);
       }
-      return retry.json();
+      return retry;
     }
     clearTokens();
     throw new ApiError(401, 'session_expired');
@@ -266,8 +266,10 @@ export async function apiFetch<T>(path: string, options: RequestInit = {}): Prom
     throw new ApiError(res.status, body.error || 'unknown_error', body);
   }
 
-  return res.json();
+  return res;
 }
+
+export async function apiFetch<T>(path:string,options:RequestInit={}):Promise<T>{return (await apiFetchResponse(path,options)).json();}
 
 export class ApiError extends Error {
   constructor(
@@ -2225,10 +2227,11 @@ export async function generatePrompt(data: {
   current_content?: string;
   detail?: 'minimal' | 'medium' | 'detailed' | 'none';
   preferred_model?: string;
-}): Promise<{ generated_prompt: string }> {
+}, signal?:AbortSignal): Promise<{ generated_prompt: string }> {
   return apiFetch('/api/v1/prompts/generate', {
     method: 'POST',
     body: JSON.stringify(data),
+    signal,
   });
 }
 

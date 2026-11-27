@@ -240,7 +240,7 @@ export function createThemeProfileRequests(context: Context): Record<string, Ada
             current_content: params.currentContent as string | undefined,
             detail: params.detail as 'minimal' | 'medium' | 'detailed' | 'none' | undefined,
             preferred_model: params.modelId as string | undefined,
-          });
+          }, signal);
           guard();
           return { result: { generated_prompt: result.generated_prompt } };
         }

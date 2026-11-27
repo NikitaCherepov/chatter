@@ -181,6 +181,10 @@ ipcMain.handle('interactive-preview:appearance-document', (event, id: string, re
   assertTrustedIpcSender(event);
   interactivePreviews.resolveAppearanceDocument(event.sender, id, requestId, result, error);
 });
+ipcMain.handle('interactive-preview:appearance-progress', (event, id: string, requestId: string, progress: import('./theme-ai-types').ThemeAiEvent) => {
+  assertTrustedIpcSender(event);
+  interactivePreviews.progressAppearanceDocument(event.sender,id,requestId,progress);
+});
 ipcMain.handle('interactive-preview:stop', (event, id: string) => {
   assertTrustedIpcSender(event);
   interactivePreviews.stop(event.sender, id);

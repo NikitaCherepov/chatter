@@ -2,6 +2,9 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type { AppearanceShellState, AppearanceDocumentRequest, AppearanceBridgeRequest } from './appearance-shell-types';
 import type { ThemeStorageRequest, ThemeStorageSnapshot } from './theme-storage-types';
+import type {ThemeAiEvent,ThemeAgentOptions,ThemeImageOptions,ThemeAgentResult,ThemeGeneratedImage} from './theme-ai-types';
+// Sandboxed preloads cannot require local modules; keep in sync with theme-ai-types.
+const THEME_AI_TIMEOUT_MS = 600000;
 
 const storageListeners = new Set<(snapshot: ThemeStorageSnapshot) => void>();
 let storageSequence = 0;
@@ -49,7 +52,25 @@ const listeners = new Set<(state: AppearanceShellState) => void>();
 let confirmationSubscribers = 0;
 let navigationSubscribers = 0;
 let documentSequence = 0;
-const documentRequests = new Map<string, { request: AppearanceBridgeRequest; resolve: (value: unknown) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>();
+const documentRequests = new Map<string, { request: AppearanceBridgeRequest; resolve: (value: any) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout>; onProgress?:(event:ThemeAiEvent)=>void }>();
+ipcRenderer.on('appearance-shell:progress',(_event,reply:{requestId:string;event:ThemeAiEvent})=>{
+  const pending=documentRequests.get(reply.requestId);if(pending?.request.method==='ai')try{pending.onProgress?.(reply.event);}catch{}
+});
+function cancelAiRequest(requestId:string){
+  const pending=documentRequests.get(requestId);if(pending?.request.method!=='ai')return false;
+  documentRequests.delete(requestId);clearTimeout(pending.timer);ipcRenderer.send('appearance-shell:cancel-request',requestId);pending.reject(new Error('ai_canceled'));return true;
+}
+function aiRequest(operation:'runAgent'|'generateImage',params:object,onProgress?: (event:ThemeAiEvent)=>void,key?:string):Promise<any>{
+  if(!state?.scopeId||documentRequests.size>=4)return Promise.reject(new Error('ai_unavailable'));
+  const requestId=key??'ai-'+ ++documentSequence;
+  if(typeof requestId!=='string'||!/^[-a-zA-Z0-9_]{1,100}$/.test(requestId)||documentRequests.has(requestId))return Promise.reject(new Error('ai_invalid_request'));
+  let checked:Record<string,unknown>;try{const text=JSON.stringify(params);if(text.length>2*1024*1024)throw Error();checked=JSON.parse(text);}catch{return Promise.reject(new Error('ai_invalid_request'));}
+  const request={method:'ai' as const,operation,params:checked,requestId,scopeId:state.scopeId};
+  return new Promise((resolve,reject)=>{
+    const timer=setTimeout(()=>{documentRequests.delete(requestId);ipcRenderer.send('appearance-shell:cancel-request',requestId);reject(new Error('ai_timeout'));},THEME_AI_TIMEOUT_MS);
+    documentRequests.set(requestId,{request,resolve,reject,timer,onProgress});ipcRenderer.send('appearance-shell:request',request);
+  });
+}
 ipcRenderer.on('appearance-shell:result', (_event, reply: { requestId: string; result?: unknown; error?: string }) => {
   const pending = documentRequests.get(reply.requestId); if (!pending) return;
   clearTimeout(pending.timer); documentRequests.delete(reply.requestId);
@@ -61,6 +82,10 @@ ipcRenderer.on('appearance-shell:state', (_event, next: AppearanceShellState) =>
   notifyEnvironment();
   for (const [id, pending] of documentRequests) {
     const request = pending.request;
+    if(request.method==='ai'){
+      if(request.scopeId!==next.scopeId){clearTimeout(pending.timer);documentRequests.delete(id);ipcRenderer.send('appearance-shell:cancel-request',id);pending.reject(new Error('ai_scope_changed'));}
+      continue;
+    }
     if (request.method === 'settings') {
       const editor=next.settings?.editors?.[request.sectionId]??next.settings?.editor;
       if (editor?.id !== request.editorId || editor.sectionId !== request.sectionId) {
@@ -203,6 +228,9 @@ const settingsAction = (action: 'open'|'openSession' | 'edit' | 'save' | 'discar
   send({ type: 'settingsAction', action, sectionId, editorId: editor.id, ...(action === 'edit' ? { fieldId, value } : action === 'run' ? { actionId: fieldId } : {}) }); return true;
 };
 contextBridge.exposeInMainWorld('chatter', {
+  runAgent:(params:ThemeAgentOptions,onProgress?:(event:ThemeAiEvent)=>void,key?:string):Promise<ThemeAgentResult>=>aiRequest('runAgent',params,onProgress,key),
+  generateImage:(params:ThemeImageOptions,onProgress?:(event:ThemeAiEvent)=>void,key?:string):Promise<ThemeGeneratedImage>=>aiRequest('generateImage',params,onProgress,key),
+  cancelAiRequest,
   assetSource,
   getThemeEnvironment:environment,
   subscribeThemeEnvironment:(listener:(value:unknown)=>void)=>{environmentListeners.add(listener);listener(environment());return()=>{environmentListeners.delete(listener);};},
@@ -227,7 +255,7 @@ contextBridge.exposeInMainWorld('chatter', {
     const requestId = String(++documentSequence);
     const metadata = { requestId, method: 'settings' as const, sectionId, editorId: editor.id, operation };
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => { documentRequests.delete(requestId); reject(new Error('settings_request_timeout')); }, 120000);
+      const timer = setTimeout(() => { documentRequests.delete(requestId); ipcRenderer.send('appearance-shell:cancel-request', requestId); reject(new Error('settings_request_timeout')); }, THEME_AI_TIMEOUT_MS);
       documentRequests.set(requestId, { request: { ...metadata, params: {} }, resolve, reject, timer });
       try { ipcRenderer.send('appearance-shell:request', { ...metadata, params: parameters }); }
       catch { clearTimeout(timer); documentRequests.delete(requestId); reject(new Error('settings_bad_request')); }

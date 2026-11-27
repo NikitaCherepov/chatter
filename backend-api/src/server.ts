@@ -130,6 +130,7 @@ import { attachMediaAsset, deleteMediaAssetIfUnreferenced, detachImageUrlFromEnt
 import { importCharacterCard, listCharacterCardPromptSummaries, MAX_CHARACTER_CARD_BYTES, parseCharacterCard, toCharacterCardPreview } from './services/character-card-import.js';
 import { createConfiguredChat, parseChatCreationOptions, startPromptChat } from './services/chat-creation.js';
 import { createUserPromptWithSelection } from './services/prompts.js';
+import { registerThemeAiRoutes } from './services/theme-ai.js';
 import { importSillyTavernPersonas, previewSillyTavernPersonas } from './services/persona-import.js';
 import { importSillyTavernChats, previewSillyTavernChats } from './services/sillytavern-chat-import.js';
 import { canUserReadRegisteredImage } from './services/media-access.js';
@@ -4268,7 +4269,9 @@ app.put('/api/v1/prompts/custom', (req: AuthedRequest, res) => {
 });
 
 // AI prompt generation — uses user's preferred model (or auto PRO)
+registerThemeAiRoutes(app,accountIdFromRequest);
 app.post('/api/v1/prompts/generate', async (req: AuthedRequest, res) => {
+  res.setTimeout(600000);
   const userId = accountIdFromRequest(req);
   const instruction = `${req.body?.instruction || ''}`.trim();
   const currentContent = `${req.body?.current_content || ''}`;
@@ -4293,6 +4296,9 @@ app.post('/api/v1/prompts/generate', async (req: AuthedRequest, res) => {
   const userPrompt = hasExisting
     ? translateForLanguage(user?.language, 'confirmations.promptGenUserEdit', { instruction, currentContent })
     : translateForLanguage(user?.language, 'confirmations.promptGenUserNew', { instruction });
+
+  const cancel=new AbortController(),close=()=>cancel.abort();
+  const deadline=setTimeout(()=>cancel.abort(),600000);res.once('close',close);
 
   try {
     const requestedModelId = typeof req.body?.preferred_model === 'string' ? req.body.preferred_model.trim() : '';
@@ -4319,7 +4325,7 @@ app.post('/api/v1/prompts/generate', async (req: AuthedRequest, res) => {
         { role: 'user', content: userPrompt },
       ],
       max_tokens: 25000,
-    }, manualModel);
+    }, manualModel, cancel.signal);
     chargeUtilityAiCompletion({
       userId,
       route: 'utility:prompt-generation',
@@ -4340,12 +4346,13 @@ app.post('/api/v1/prompts/generate', async (req: AuthedRequest, res) => {
     }
     return res.json({ generated_prompt: generated.trim() });
   } catch (err: any) {
+    if(cancel.signal.aborted&&res.destroyed)return;
     console.error('[prompts/generate]', formatSafeError(err));
     if (err?.message === 'quota_exceeded') {
       return res.status(429).json(buildLocalizedAiError(err, userId));
     }
     return res.status(500).json({ error: 'ai_call_failed' });
-  }
+  }finally{clearTimeout(deadline);res.removeListener('close',close);}
 });
 
 // ── Internal: Telegram Link Verify (bot) ──────────────────────────────────

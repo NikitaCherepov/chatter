@@ -20,7 +20,7 @@ const normalizeAspectRatio = (value: unknown, allowed?: readonly string[]): Imag
     : 'auto';
 };
 
-const postJson = async (url: string, body: unknown, apiKey: string): Promise<any> => {
+const postJson = async (url: string, body: unknown, apiKey: string, signal?:AbortSignal): Promise<any> => {
   const response = await fetch(url, {
     method: 'POST',
     headers: {
@@ -28,7 +28,7 @@ const postJson = async (url: string, body: unknown, apiKey: string): Promise<any
       'Content-Type': 'application/json',
     },
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(360_000),
+    signal: signal?AbortSignal.any([signal,AbortSignal.timeout(360_000)]):AbortSignal.timeout(360_000),
   });
 
   const responseData = await response.json() as any;
@@ -79,6 +79,7 @@ const generateOpenRouter = async (
   prompt: string,
   inputImages: Array<{ base64: string; mimeType: string }> | undefined,
   aspectRatio: ImageAspectRatio,
+  signal?:AbortSignal,
 ): Promise<ImageGenResult | ImageGenError> => {
   const { apiKey, baseUrl, model } = settings.openrouter;
   if (!apiKey) {
@@ -105,6 +106,7 @@ const generateOpenRouter = async (
     `${baseUrl}/images`,
     body,
     apiKey,
+    signal,
   );
 
   const base64Data = responseData?.data?.[0]?.b64_json;
@@ -124,6 +126,7 @@ export const runImageGeneration = async (
   prompt: string,
   inputImages?: Array<{ base64: string; mimeType: string }>,
   aspectRatioRaw: unknown = 'auto',
+  signal?:AbortSignal,
 ): Promise<ImageGenResult | ImageGenError> => {
   const settings = getImageGenerationSettings();
   if (!settings.enabled) {
@@ -149,10 +152,10 @@ export const runImageGeneration = async (
     let result: ImageGenResult | ImageGenError;
     switch (settings.provider) {
       case 'openrouter':
-        result = await generateOpenRouter(settings, trimmedPrompt, inputImages, aspectRatio);
+        result = await generateOpenRouter(settings, trimmedPrompt, inputImages, aspectRatio, signal);
         break;
       case 'cloudflare':
-        result = await generateCloudflare(settings, trimmedPrompt, inputImages, aspectRatio);
+        result = await generateCloudflare(settings, trimmedPrompt, inputImages, aspectRatio, signal);
         break;
       default:
         return { ok: false, error: `Unknown image generation provider: ${settings.provider}` };

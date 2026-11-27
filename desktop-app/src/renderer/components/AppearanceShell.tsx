@@ -47,6 +47,7 @@ export function AppearanceShell({
   onFailure,
   onReadDocument,
   onRequestComplete,
+  onCancelRequest,
   resolvePendingImage,
   onVisibility,
   onRetry,
@@ -58,7 +59,8 @@ export function AppearanceShell({
   onAction: (action: AppearanceShellAction) => void;
   onClose: () => void;
   onFailure: (retained?: boolean) => void;
-  onReadDocument?: (request: AppearanceBridgeRequest) => Promise<unknown>;
+  onReadDocument?: (request: AppearanceBridgeRequest,context:import('../../main/theme-ai-types').ThemeRequestContext) => Promise<unknown>;
+  onCancelRequest?: (requestId:string) => void;
   onRequestComplete?: (request: AppearanceBridgeRequest) => void;
   resolvePendingImage?: (id: string) => string | null;
   onVisibility?: (visible: boolean) => void;
@@ -228,6 +230,7 @@ export function AppearanceShell({
               onFailure: (info) => failed(slot.key, info),
               onReady: () => ready(slot.key),
               onReadDocument,
+              onCancelRequest,
               onRequestComplete,
               resolvePendingImage,
               onVisibility: (value) => {
