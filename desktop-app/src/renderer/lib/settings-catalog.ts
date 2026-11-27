@@ -10,7 +10,7 @@ export function settingsCatalog(t: (key: string) => string, isAdmin: boolean): P
     sections: SETTINGS_GROUPS.flatMap(group => group.sections.filter(section => isAdmin || section !== 'admin')
       .map(section => ({ id: section, groupId: group.id, label: t(settingsSectionKey(section)),
         mode: section === 'prompt' || section === 'personas' ? 'hybrid' as const
-          : section === 'app' || section in SECTION_SETTING_KEYS ? 'fields' as const : 'native' as const }))) };
+          : section === 'app' || section in SECTION_SETTING_KEYS ? 'fields' as const : section in SETTINGS_REQUESTS?'hybrid' as const:'native' as const }))) };
 }
 export function themeSettingsSearch(query: string, t: (key: string) => string, isAdmin: boolean): ThemeSettingsState['results'] {
   const headings: SettingsSearchEntry[] = SETTINGS_GROUPS.flatMap(group => group.sections.map(section => ({ section, key: settingsSectionKey(section) })));
@@ -23,7 +23,7 @@ export function themeSettingsSearch(query: string, t: (key: string) => string, i
     .map(result => { const fieldId = Object.entries(fieldKeys[result.section] ?? {}).find(([, key]) => key === result.key)?.[0] ?? null;
       return { sectionId: result.section, key: result.key, title: result.title, sectionTitle: result.sectionTitle,
         fieldId, operationId: Object.entries(SETTINGS_REQUESTS[result.section] ?? {}).find(([, operation]) => operation.key === result.key)?.[0] ?? null,
-        native: !(result.section in fieldKeys) }; });
+        native: !(result.section in fieldKeys)&&!(result.section in SETTINGS_REQUESTS) }; });
 }
 export function nativeSettingsTarget(sectionId: string, target: string | undefined, isAdmin: boolean, t: (key: string) => string) {
   if (!SETTINGS_GROUPS.some(group => group.sections.some(section => section === sectionId)) || sectionId === 'admin' && !isAdmin) return null;

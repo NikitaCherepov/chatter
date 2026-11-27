@@ -36,6 +36,7 @@ export type ThemeSettingsSectionAdapter = {
     params: Record<string, unknown>,
     current: () => boolean,
     signal: AbortSignal,
+    progress?:(value:import('../../main/settings-shell-types').SettingsProgress)=>void,
   ) => Promise<{ result: unknown; afterReply?: () => void }>;
 };
 type Options = {
@@ -141,7 +142,7 @@ class SettingsEditorController {
     if (action.action === 'cancelRequests') {
       this.cancelRequests();
       this.generation++;
-      this.update({ error: null });
+      this.update({ error: null,busy:false,progress:null });
       return true;
     }
     this.cancelOperation();
@@ -238,6 +239,7 @@ class SettingsEditorController {
         request.params,
         current,
         abort.signal,
+        progress=>{if(current())this.update({progress});},
       );
       if (!current()) {
         outcome.afterReply?.();
@@ -246,6 +248,7 @@ class SettingsEditorController {
       if (outcome.afterReply) this.completions.set(request.requestId, outcome.afterReply);
       return outcome.result;
     } catch (error: any) {
+      if(abort.signal.aborted)throw new Error(this.disposed||generation!==this.generation||this.state.editor?.id!==request.editorId?'settings_scope_changed':'settings_request_canceled');
       if (current()) this.update({ error: this.options.error('action') });
       const code = error?.code ?? error?.data?.error ?? error?.message;
       if (
@@ -270,7 +273,7 @@ class SettingsEditorController {
       );
     } finally {
       this.requests.delete(request.requestId);
-      if (mutation && current()) this.update({ busy: false });
+      if (mutation && current()) this.update({ busy: false,progress:null });
     }
   }
   private cancelRequests() {
@@ -281,7 +284,7 @@ class SettingsEditorController {
     const pending=this.requests.get(id);
     if(!pending)return;
     pending.abort();
-    if(this.state.editor?.busy)this.update({busy:false});
+    if(this.state.editor?.busy)this.update({busy:false,progress:null});
   };
   private cancelOperation() {
     this.operation?.abort.abort();

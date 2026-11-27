@@ -1,3 +1,8 @@
+import {createCoreSettingsRequests} from './settings-core-requests';
+import {createAutomationSettingsRequests} from './settings-automation-requests';
+import {createConnectionSettingsRequests} from './settings-connections-requests';
+import {createImportSettingsRequests} from './settings-import-requests';
+import type {IntegrationContext} from './settings-integration-context';
 import type { QueryClient } from '@tanstack/react-query';
 import { settingsOperations } from '../../main/settings-request-types';
 import type { ThemeSettingsSectionAdapter } from './theme-settings-controller';
@@ -15,7 +20,7 @@ import { previewAppearance } from './appearance-runtime';
 import { validateAppearanceCode } from './appearance-validation';
 import type { LocalAppearanceSnapshot } from '../../main/local-appearance';
 
-type Context = { client: QueryClient; base: string; userId: number | undefined; current: () => boolean; t: SettingsTranslate;
+type Context = IntegrationContext & { client: QueryClient; base: string; userId: number | undefined; current: () => boolean; t: SettingsTranslate;
   locale: () => string; reauthenticate: () => void; legacyAppearance?: () => unknown;chatCreated?:(id:number,open?:boolean)=>void };
 type RequestAdapter = Pick<ThemeSettingsSectionAdapter, 'requests' | 'request'>;
 export function createThemeSettingsRequests(context: Context): Record<string, RequestAdapter> {
@@ -39,6 +44,7 @@ export function createThemeSettingsRequests(context: Context): Record<string, Re
     profiles: data.appearance.profiles.map(({ id, name, revision }) => ({ id, name, revision })), workspace: data.workspace });
   const decode = (value: string) => Uint8Array.from(atob(value), character => character.charCodeAt(0));
   return {
+    ...Object.fromEntries(Object.entries({...createCoreSettingsRequests(context),...createAutomationSettingsRequests(context),...createConnectionSettingsRequests(context),...createImportSettingsRequests(context)}).map(([id,handler])=>[id,section(id,handler)])),
     ...createThemeProfileRequests(context),
     intuition:section('intuition',async(operation,params,operationCurrent,signal)=>{
       const guard=safe(operationCurrent);guard();

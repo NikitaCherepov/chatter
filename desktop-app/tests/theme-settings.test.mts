@@ -116,7 +116,8 @@ assert.equal(exposed.runSettingsAction('app', 'fixture'), false, 'settings opera
 active = true; assert.equal(exposed.runSettingsAction('app', 'fixture'), true); assert.equal(parse(sent.at(-1)[1]).actionId, 'fixture');
 assert.equal(allowed(state, parse(sent.at(-1)[1])), true); assert.equal(exposed.runSettingsAction('app', 'invented'), false); active = false;
 assert.equal(exposed.searchSettings('zoom'), true); assert.equal(parse(sent.at(-1)[1]).query, 'zoom');
-assert.equal(exposed.openSettingsSection('models'), false);
+assert.equal(exposed.openSettingsSection('models'), true, 'models now has a custom SDK section');
+assert.equal(exposed.openSettingsSection('invented'),false);
 assert.equal(exposed.setSettingValue('app', 'showTokens', false), true);
 const edit = parse(sent.at(-1)[1]); assert.equal(allowed({ ...state, settings: f.controller.getState() }, edit), true); await f.controller.handle(edit); update();
 assert.equal(exposed.saveSettingsSection('app'), false, 'persisting requires a genuine gesture'); active = true;

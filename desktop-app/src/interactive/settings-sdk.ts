@@ -142,6 +142,7 @@ export type SettingsSectionController = {
   links: Editor['links'];
   actions: Editor['actions'];
   requests: Editor['requests'];
+  progress: Editor['progress'];
   editorId: string | undefined;
   field: (id: string) => ThemeSettingField | undefined;
   bind: (id: string) => Record<string, any>;
@@ -204,6 +205,7 @@ export function useSettingsSection(id: string): SettingsSectionController {
     links: editor?.links ?? [],
     actions: editor?.actions ?? [],
     requests: editor?.requests ?? [],
+    progress: editor?.progress ?? null,
     editorId: editor?.id,
     field: (key) => editor?.fields.find((field) => field.id === key),
     set,

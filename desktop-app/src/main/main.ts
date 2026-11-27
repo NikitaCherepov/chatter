@@ -141,23 +141,78 @@ protocol.registerSchemesAsPrivileged([
 const interactivePreviews = new InteractivePreviews(undefined,(owner,url)=>themeStore(owner).readAsset(url), new ThemeStorage(path.join(app.getPath('userData'), 'theme-state')));
 const attachmentPicker = new AttachmentPicker();
 const attachmentPickerOwners = new Set<number>();
-ipcMain.handle('composer:pick-files', async (event, kind?: 'profile-image') => {
-  assertTrustedIpcSender(event);
-  if (kind !== undefined && kind !== 'profile-image') throw new Error('attachment_picker_invalid');
-  const owner = BrowserWindow.fromWebContents(event.sender);
-  const ownerId = event.sender.id;
-  if (!attachmentPickerOwners.has(ownerId)) {
-    attachmentPickerOwners.add(ownerId);
-    event.sender.once('destroyed', () => { attachmentPicker.release(ownerId); attachmentPickerOwners.delete(ownerId); });
-  }
-  return attachmentPicker.choose(event.sender.id, async () => {
-    const options: OpenDialogOptions = kind === 'profile-image'
-      ? { properties: ['openFile'], filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif'] }] }
-      : { properties: ['openFile', 'multiSelections'] };
-    const result = owner ? await dialog.showOpenDialog(owner, options) : await dialog.showOpenDialog(options);
-    return result.canceled ? [] : result.filePaths;
-  });
-});
+ipcMain.handle(
+  'composer:pick-files',
+  async (
+    event,
+    kind?:
+      | 'profile-image'
+      | 'import-character'
+      | 'import-personas'
+      | 'import-chats'
+      | 'import-backup',
+  ) => {
+    assertTrustedIpcSender(event);
+    if (
+      kind !== undefined &&
+      ![
+        'profile-image',
+        'import-character',
+        'import-personas',
+        'import-chats',
+        'import-backup',
+      ].includes(kind)
+    )
+      throw new Error('attachment_picker_invalid');
+    const owner = BrowserWindow.fromWebContents(event.sender);
+    const ownerId = event.sender.id;
+    if (!attachmentPickerOwners.has(ownerId)) {
+      attachmentPickerOwners.add(ownerId);
+      event.sender.once('destroyed', () => {
+        attachmentPicker.release(ownerId);
+        attachmentPickerOwners.delete(ownerId);
+      });
+    }
+    return attachmentPicker.choose(
+      event.sender.id,
+      async () => {
+        const options: OpenDialogOptions =
+          kind === 'profile-image'
+            ? {
+                properties: ['openFile'],
+                filters: [
+                  { name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif'] },
+                ],
+              }
+            : kind?.startsWith('import-')
+              ? {
+                  properties:
+                    kind === 'import-chats' ? ['openFile', 'multiSelections'] : ['openFile'],
+                  filters: [
+                    {
+                      name: 'Import',
+                      extensions:
+                        kind === 'import-backup'
+                          ? ['zip']
+                          : kind === 'import-character'
+                            ? ['json', 'png']
+                            : kind === 'import-chats'
+                              ? ['jsonl']
+                              : ['json'],
+                    },
+                  ],
+                }
+              : { properties: ['openFile', 'multiSelections'] };
+        const result = owner
+          ? await dialog.showOpenDialog(owner, options)
+          : await dialog.showOpenDialog(options);
+        return result.canceled ? [] : result.filePaths;
+      },
+      kind === 'import-backup' ? 256 * 1024 * 1024 : 50 * 1024 * 1024,
+    );
+  },
+);
+
 ipcMain.handle('composer:read-picked-file', (event, id: string, index: number) => { assertTrustedIpcSender(event); return attachmentPicker.read(event.sender.id, id, index); });
 ipcMain.handle('composer:release-picked-files', (event, id: string) => { assertTrustedIpcSender(event); attachmentPicker.release(event.sender.id, id); });
 

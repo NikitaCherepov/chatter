@@ -10,9 +10,10 @@ import { APP_SETTINGS_CHANGED, readLocalAppSettings, saveAppLanguage, saveAppLoc
 import { settingsReads } from './settings-service';
 import { createThemeSettingsSections } from './theme-settings-sections';
 import { createThemeSettingsRequests } from './theme-settings-requests';
+import type {ChatLayoutProfile} from './chat-layout-schema';
 import type { ThemeSettingsSectionAdapter } from './theme-settings-controller';
 
-export function useThemeSettings(themeId: string | null, onAuthInvalidated?: () => void, onChatCreated?:(id:number,open?:boolean)=>void) {
+export function useThemeSettings(themeId: string | null, onAuthInvalidated?: () => void, onChatCreated?:(id:number,open?:boolean)=>void, onLayoutPreview?:(profile?:ChatLayoutProfile)=>void) {
   const { user, setUser, logout } = useAuth();
   const queryClient = useQueryClient();
   const { t, i18n } = useTranslation();
@@ -20,8 +21,8 @@ export function useThemeSettings(themeId: string | null, onAuthInvalidated?: () 
   const scope = JSON.stringify([api.API_BASE, user?.id, isAdmin, themeId]);
   const owner = useRef({ scope, epoch: 0, mounted: true });
   if (owner.current.scope !== scope) owner.current = { scope, epoch: owner.current.epoch + 1, mounted: true };
-  const live = useRef({ t, isAdmin, locale: i18n.resolvedLanguage || i18n.language, base: api.API_BASE, userId: user?.id, legacyAppearance: user?.ui_settings?.appearance, reauthenticate: onAuthInvalidated ?? logout,chatCreated:onChatCreated });
-  live.current = { t, isAdmin, locale: i18n.resolvedLanguage || i18n.language, base: api.API_BASE, userId: user?.id, legacyAppearance: user?.ui_settings?.appearance, reauthenticate: onAuthInvalidated ?? logout,chatCreated:onChatCreated };
+  const live = useRef({ t, isAdmin, locale: i18n.resolvedLanguage || i18n.language, base: api.API_BASE, userId: user?.id, legacyAppearance: user?.ui_settings?.appearance, reauthenticate: onAuthInvalidated ?? logout,chatCreated:onChatCreated,layoutPreview:onLayoutPreview });
+  live.current = { t, isAdmin, locale: i18n.resolvedLanguage || i18n.language, base: api.API_BASE, userId: user?.id, legacyAppearance: user?.ui_settings?.appearance, reauthenticate: onAuthInvalidated ?? logout,chatCreated:onChatCreated,layoutPreview:onLayoutPreview };
   const controller = useMemo(() => {
     const epoch = owner.current.epoch, userId = user?.id, base = api.API_BASE;
     const current = () => owner.current.mounted && owner.current.epoch === epoch;
@@ -35,11 +36,14 @@ export function useThemeSettings(themeId: string | null, onAuthInvalidated?: () 
       });
     };
     const requests = createThemeSettingsRequests({ client: queryClient, base, userId, current, t: (key, options) => String(live.current.t(key, options)),
+      isAdmin,accountChanged:patchUser,layoutPreview:profile=>{if(current())live.current.layoutPreview?.(profile);},
       locale: () => live.current.locale, legacyAppearance: () => live.current.legacyAppearance,
       chatCreated:(id,open)=>{if(current())live.current.chatCreated?.(id,open);},
       reauthenticate: () => { if (live.current.base === base && live.current.userId === userId) live.current.reauthenticate?.(); } });
-    const withRequests = (sections: Record<string, ThemeSettingsSectionAdapter>) => Object.fromEntries(Object.entries(sections).map(([id, section]) =>
-      [id, requests[id] ? { ...section, ...requests[id] } : section]));
+    const withRequests = (sections: Record<string, ThemeSettingsSectionAdapter>) => {
+      const empty:ThemeSettingsSectionAdapter={fields:()=>[],groups:()=>[],links:()=>[],read:async()=>({}),write:async()=>{throw new Error('settings_field_unavailable');}};
+      return Object.fromEntries([...new Set([...Object.keys(sections),...Object.keys(requests)])].map(id=>[id,{...(sections[id]??empty),...requests[id]}]));
+    };
     return new ThemeSettingsController({
       catalog: settingsCatalog(live.current.t, isAdmin),
       search: query => themeSettingsSearch(query, live.current.t, isAdmin),

@@ -25,4 +25,6 @@ let finish!: (files: string[]) => void;
 const pending = picker.choose(1, () => new Promise(resolve => { finish = resolve; }));
 picker.release(1); finish([file]);
 assert.equal((await pending).canceled, true, 'destroyed/cancelled owners cannot regain selected-file access');
+const small=await picker.choose(3,async()=>[file],2);await assert.rejects(picker.read(3,small.selectionId,0),/attachment_source_too_large/);
+const large=await picker.choose(3,async()=>[file],1024);assert.equal(Buffer.from(await picker.read(3,large.selectionId,0)).toString(),'Changed after selection');picker.release(3);
 console.log('PASS: exact user-selected file tickets, byte reads, owner isolation, changed files, release and cancellation races');

@@ -1,3 +1,4 @@
+export * from './settings-integrations-sdk';
 import React, { useMemo } from 'react';
 import type { Components, ExtraProps } from 'react-markdown';
 import type { AppearanceShellState } from '../main/appearance-shell-types';

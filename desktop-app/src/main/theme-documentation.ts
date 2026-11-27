@@ -1,3 +1,4 @@
+import {SETTINGS_INTEGRATION_GUIDES} from './theme-settings-integrations-documentation';
 import { APPEARANCE_LABEL_KEYS } from './appearance-shell-types';
 
 // Handbook index and focused guides. API signatures live in chatter.d.ts.
@@ -27,9 +28,9 @@ API features are optional; choose what suits the theme. See docs/runtime.md, "Ch
 
 ## Build with reuse
 
-Keep generation and maintenance small by reusing code as you write it:
+Reuse code while writing it:
 
-- Use the existing SDK for supported behavior before writing loading, draft, save or error-handling logic yourself. For React settings start with docs/settings-sdk.md.
+- Use the existing SDK for supported behavior before writing loading, draft, save or error-handling logic yourself. See docs/settings-sdk.md.
 - When the same structure serves the same purpose in two places, extract one theme-owned component and import it. Repeated fields, cards, dialogs and groups such as a form hint with Save/Discard buttons should share their markup; pass differences as props or children. Visual similarity alone does not require an abstraction.
 - MUST centralize colors and font families/sizes as CSS variables in global.css (import once). Use var(...) in components, inline styles and SVG; literals only in token definitions. Reuse CSS base classes/modifiers. See docs/styling.md.
 - Split larger themes by responsibility: the entry composes imported panels, editors and shared components.
@@ -37,7 +38,7 @@ Keep generation and maintenance small by reusing code as you write it:
 
 ## Guides
 
-- docs/theme-files.md: per-theme README.md, persistence and portable theme files.
+- docs/theme-files.md: README.md and portable files.
 - docs/storage.md: useThemeStorage, persistent per-theme variables and HTML storage API.
 - docs/effects.md: Three/Fiber/Drei, Motion/GSAP, local assets, sound/music and lifecycle.
 - docs/drag-and-drop.md: dnd-kit, sortable lists, drag handles, keyboard input and app actions.
@@ -49,18 +50,19 @@ Keep generation and maintenance small by reusing code as you write it:
 - docs/chat-settings.md: per-chat preferences, character/persona, intuition and instructions.
 - docs/settings-sdk.md: headless editors, shared drafts, typed operations and queries.
 - docs/settings.md: catalog/search, field descriptors and the lower-level bridge.
-- docs/settings-operations.md: account security, memory, quotas, agents and themes.
+- docs/settings-integrations.md: all sections; automation, connections and import guides.
+- docs/settings-operations.md: account, memory, quotas, agents and themes.
 - docs/settings-intuition.md: intuition preferences, editable questions and generated suggestions.
 - docs/settings-profiles.md: prompt libraries, generation, personas and their avatars.
 - docs/character-chats.md: chat creation, prompt/persona binding and text/photo openings.
 - docs/ai.md: streaming runAgent, image generation, cancellation and generated media.
 - docs/settings-instructions.md: persona instructions and the complete questionnaire workflow.
 - docs/settings-profile-images.md: custom avatar pickers, previews and cropping without native modals.
-- docs/media.md: images, full-resolution viewers, documents and outgoing attachments.
+- docs/media.md: images, viewers, documents and attachments.
 - docs/confirmations.md: custom confirmation UI, fields, decisions and native fallback.
 - docs/appearance.json: ordinary appearance fields, allowed values and ranges.
 - chatter.d.ts: bridge signatures and ThemeState. chatter-ui.d.ts: headless SDK and optional components.
-- templates/component/ and templates/html/: complete file-based examples. template.json: ordinary theme.
+- templates/component/ and templates/html/: examples. template.json: ordinary theme.
 
 ## Project rules and limits
 
@@ -72,6 +74,7 @@ Local raster backgrounds use assets/image.png (PNG/JPEG/WebP/GIF, up to 8 MiB); 
 `;
 
 export const THEME_GUIDES: Record<string, string> = {
+  ...SETTINGS_INTEGRATION_GUIDES,
   'styling.md': `# Shared theme styling
 
 MUST define palette and typography in global.css and reuse them in every component. Import it
@@ -380,8 +383,8 @@ settings_entity_changed means preserve the draft, explicitly reload and reconcil
 This preflight is not an atomic server revision lock. Loading/busy/errors and late results must
 be handled by your form, just like other settings operations. Generation does not overwrite drafts.
 
-Imports remain outside these operations. editor.links points to the native data/import section;
-open it only at the user's request with openSettings(link.sectionId,link.target). Ordinary library,
+Character/persona/chat/backup imports use useDataImport() or the data operations in
+settings-import.md. editor.links also offers an optional native import fallback. Ordinary library,
 instruction, survey and image operations stay in the theme; startPromptChat normally navigates
 to the created chat. No other operation automatically opens or replaces the interface.
 `,
@@ -427,10 +430,10 @@ Settings are optional API capabilities, not a mandatory modal or layout. Build a
 drawer, command interface or only the controls your theme needs. getSettingsSections() and
 state.settings.sections return the same localized catalog. state.settings.groups provides group
 labels. Section IDs are stable; labels change with the app's language. Admin sections are omitted
-for non-admin accounts. mode is native (native contents), fields (custom field API) or hybrid
-(custom fields plus explicitly listed native editors). Currently app, account, limits, agents,
-memory, voice, browser, intuition, prompt and personas provide custom fields or operations; other sections are native. Never infer
-that a section is editable just because it is in the catalog.
+for non-admin accounts. mode is native (explicit native fallback), fields (custom scalar fields) or hybrid
+(custom structured operations, optionally with scalar fields). Every current section has a custom
+API; billing remains an unavailable placeholder matching the native app. See settings-integrations.md
+for the complete controller map. A section's presence is not permission to invoke every request.
 
 ## Search and opening
 

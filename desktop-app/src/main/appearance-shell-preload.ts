@@ -214,7 +214,7 @@ const settingsAction = (action: 'open'|'openSession' | 'edit' | 'save' | 'discar
     send({ type: 'settingsAction', action, sectionId }); return true;
   }
   if(action==='openSession'){send({type:'settingsAction',action,sectionId});return true;}
-  if (!editor || editor.sectionId !== sectionId || editor.busy || editor.loading) return false;
+  if (!editor || editor.sectionId !== sectionId || action!=='cancelRequests'&&(editor.busy || editor.loading)) return false;
   if (action === 'save' && (!navigator.userActivation.isActive || !editor.dirty || editor.fields.some(field => field.error))) return false;
   if (action === 'run' && (!navigator.userActivation.isActive || !editor.actions?.some(command => command.id === fieldId && !command.disabled))) return false;
   if (action === 'reload' && editor.dirty) return false;

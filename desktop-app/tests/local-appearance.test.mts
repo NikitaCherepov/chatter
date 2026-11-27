@@ -79,6 +79,7 @@ try {
   // Editor declarations must resolve the bundled component API, not only runtime syntax.
   const virtualRoot = path.resolve('desktop-app/.theme-typecheck');
   const virtualFiles = new Map([
+    ...['settings-integrations-sdk.d.ts','settings-integrations-contract.d.ts','settings-import-types.d.ts','local-mcp-spec.d.ts'].map(name=>[path.join(virtualRoot,name),fs.readFileSync(path.join(directory,name),'utf8')]),
     [path.join(virtualRoot, 'chatter.d.ts'), fs.readFileSync(path.join(directory, 'chatter.d.ts'), 'utf8')],
     [path.join(virtualRoot, 'chatter-ui.d.ts'), fs.readFileSync(path.join(directory, 'chatter-ui.d.ts'), 'utf8')],
     [path.join(virtualRoot,'settings-sdk.d.ts'),fs.readFileSync(path.join(directory,'settings-sdk.d.ts'),'utf8')],

@@ -127,7 +127,7 @@ export type SettingsRequestContract={
   exportTheme:{params:{id:string};result:{canceled:boolean}};
   storeThemeImage:{params:{base64:string};result:{image:string}};
  };
-};
+}&import('./settings-integrations-contract').SettingsIntegrationsContract;
 export type SettingsRequestParameters<S extends keyof SettingsRequestContract,O extends keyof SettingsRequestContract[S]>=SettingsRequestContract[S][O] extends {params:infer P}?keyof P extends never?[params?:P]:[params:P]:never;
 export type SettingsRequestResult<S extends keyof SettingsRequestContract,O extends keyof SettingsRequestContract[S]>=SettingsRequestContract[S][O] extends {result:infer R}?R:never;
 `;
@@ -139,6 +139,7 @@ draft lifecycles without prescribing markup. This guide describes the underlying
 
 The structured intuition editor is documented in settings-intuition.md.
 Prompt libraries and personas are documented in settings-profiles.md.
+For the complete section/controller map use settings-integrations.md; imports have settings-import.md.
 
 Open the desired section with openSettingsSection(id), then wait for editor.loading=false.
 editor.requests advertises operations: id, localized label, mutation, requiresGesture and

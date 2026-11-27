@@ -4,9 +4,9 @@ import * as path from 'node:path';
 
 /** File access is limited to the exact selection made in the system picker. Paths never enter a theme. */
 export class AttachmentPicker {
-  private selections = new Map<number, { id: string; expires: number; files: { path: string; size: number; modified: number }[] }>();
-  async choose(owner: number, choose: () => Promise<string[]>) {
-    const selection = { id: randomUUID(), expires: Date.now() + 5 * 60 * 1000, files: [] as { path: string; size: number; modified: number }[] };
+  private selections = new Map<number, { id: string; expires: number; maxBytes:number; files: { path: string; size: number; modified: number }[] }>();
+  async choose(owner: number, choose: () => Promise<string[]>, maxBytes=50*1024*1024) {
+    const selection = { id: randomUUID(), expires: Date.now() + 5 * 60 * 1000, maxBytes, files: [] as { path: string; size: number; modified: number }[] };
     this.selections.set(owner, selection);
     const paths = await choose();
     if (this.selections.get(owner) !== selection) return { canceled: true, files: [] };
@@ -25,7 +25,7 @@ export class AttachmentPicker {
     try {
       const stat = await handle.stat();
       // Same raw-image ceiling as prepareImageForUpload. Documents have a tighter preparation limit.
-      if (stat.size > 50 * 1024 * 1024) throw new Error('attachment_source_too_large');
+      if (stat.size > selection.maxBytes) throw new Error('attachment_source_too_large');
       if (!stat.isFile() || stat.size !== file.size || stat.mtimeMs !== file.modified) throw new Error('attachment_file_changed');
       const bytes = Buffer.alloc(file.size); let offset = 0;
       while (offset < bytes.length) { const chunk = await handle.read(bytes, offset, bytes.length - offset, offset); if (!chunk.bytesRead) break; offset += chunk.bytesRead; }

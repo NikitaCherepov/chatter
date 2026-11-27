@@ -1,3 +1,4 @@
+import {SETTINGS_INTEGRATIONS_SDK_TYPES,SETTINGS_INTEGRATIONS_CONTRACT_TYPES,SETTINGS_IMPORT_TYPES,SETTINGS_LOCAL_MCP_TYPES,SETTINGS_INTEGRATIONS_UI_EXPORTS} from './theme-settings-integrations-sdk-declarations';
 import { APPEARANCE_LABEL_KEYS } from './appearance-shell-types';
 import { THEME_README, THEME_GUIDES, THEME_SETTINGS_EXAMPLES, THEME_CHAT_SDK_EXAMPLES } from './theme-documentation';
 import {SETTINGS_SDK_TYPES,SETTINGS_STORE_TYPES,SETTINGS_SDK_UI_EXPORTS} from './theme-settings-sdk-declarations';
@@ -438,6 +439,10 @@ export class LocalAppearanceStore {
       this.write(directory+'/theme-storage-types.d.ts',STORAGE_CONTRACT_TYPES);
       this.write(directory+'/ai-sdk.d.ts',AI_SDK_TYPES);
       this.write(directory+'/chat-settings-sdk.d.ts',CHAT_SETTINGS_SDK_TYPES);
+      this.write(directory+'/settings-integrations-sdk.d.ts',SETTINGS_INTEGRATIONS_SDK_TYPES);
+      this.write(directory+'/settings-integrations-contract.d.ts',SETTINGS_INTEGRATIONS_CONTRACT_TYPES);
+      this.write(directory+'/settings-import-types.d.ts',SETTINGS_IMPORT_TYPES);
+      this.write(directory+'/local-mcp-spec.d.ts',SETTINGS_LOCAL_MCP_TYPES);
       this.write(directory+'/theme-ai-types.d.ts',AI_CONTRACT_TYPES);
       this.write(
         directory + '/tsconfig.json',
@@ -872,6 +877,10 @@ export class LocalAppearanceStore {
     this.write('theme-storage-types.d.ts',STORAGE_CONTRACT_TYPES);
     this.write('ai-sdk.d.ts',AI_SDK_TYPES);
     this.write('chat-settings-sdk.d.ts',CHAT_SETTINGS_SDK_TYPES);
+    this.write('settings-integrations-sdk.d.ts',SETTINGS_INTEGRATIONS_SDK_TYPES);
+    this.write('settings-integrations-contract.d.ts',SETTINGS_INTEGRATIONS_CONTRACT_TYPES);
+    this.write('settings-import-types.d.ts',SETTINGS_IMPORT_TYPES);
+    this.write('local-mcp-spec.d.ts',SETTINGS_LOCAL_MCP_TYPES);
     this.write('theme-ai-types.d.ts',AI_CONTRACT_TYPES);
     this.write('theme-effects-types.d.ts',EFFECTS_CONTRACT_TYPES);
   }
@@ -906,7 +915,7 @@ export type SettingValue=string|number|boolean;
 export type SettingsField={id:string;groupId:string;label:string;help:string;type:'select'|'toggle'|'number'|'time'|'text';value:SettingValue;savedValue:SettingValue;dirty:boolean;error:string|null;visible:boolean;options?:{value:string;label:string;disabled?:boolean}[];min?:number;max?:number;step?:number;maxLength?:number};
 export type SettingsSection={id:string;groupId:string;label:string;mode:'native'|'hybrid'|'fields'};
 export type SettingsSearchResult={sectionId:string;key:string;title:string;sectionTitle:string;fieldId:string|null;operationId:string|null;native:boolean};
-export type SettingsState={scopeId?:string;groups:{id:string;label:string}[];sections:SettingsSection[];query:string;results:SettingsSearchResult[];hasMoreResults:boolean;editors?:Record<string,NonNullable<SettingsState['editor']>>;editor:{id:string;sectionId:string;loading:boolean;busy:boolean;dirty:boolean;error:string|null;fields:SettingsField[];groups:{id:string;label:string}[];actions:{id:string;label:string;disabled:boolean;active:boolean}[];requests:SettingsRequestDescriptor[];links:{id:string;label:string;sectionId:string;target:string}[]}|null};
+export type SettingsState={scopeId?:string;groups:{id:string;label:string}[];sections:SettingsSection[];query:string;results:SettingsSearchResult[];hasMoreResults:boolean;editors?:Record<string,NonNullable<SettingsState['editor']>>;editor:{id:string;sectionId:string;loading:boolean;busy:boolean;dirty:boolean;error:string|null;progress?:{phase:string;message?:string;done?:number;total?:number}|null;fields:SettingsField[];groups:{id:string;label:string}[];actions:{id:string;label:string;disabled:boolean;active:boolean}[];requests:SettingsRequestDescriptor[];links:{id:string;label:string;sectionId:string;target:string}[]}|null};
 ${SETTINGS_REQUEST_DECLARATIONS}
 export type Message={timelineIndex:number|null;archived:boolean;id:number;role:string;content:string;createdAt:number;streaming:boolean;reasoningContent:string;workLog:WorkLogStep[];toolStatus:string|null;variantIndex:number;variantCount:number;actions:MessageAction[];editableContent?:string;info:MessageInfo;images:{url:string;type:'user_photo'|'generated'|'external'}[];attachments:{url:string;name:string;filename:string;mimeType:string;sizeBytes:number}[]};
 export type MessageContent=Pick<Message,'content'|'reasoningContent'|'workLog'|'toolStatus'|'streaming'|'images'|'attachments'>;
@@ -1005,6 +1014,7 @@ const appearanceUIDeclarations = `declare module '@chatter/ui' {
   export const useThemeAudio:typeof import('./effects-sdk').useThemeAudio;
   export const assetSource:typeof import('./effects-sdk').assetSource;
 ${SETTINGS_SDK_UI_EXPORTS}
+${SETTINGS_INTEGRATIONS_UI_EXPORTS}
 ${CHAT_SDK_UI_EXPORTS}
   export type ImageTarget={chatId:number;messageId:number;variantIndex:number;url:string;source:string;alt:string};
   export type AttachmentTarget={chatId:number;messageId:number;variantIndex:number;index:number;url:string;name:string;mimeType:string;sizeBytes:number};

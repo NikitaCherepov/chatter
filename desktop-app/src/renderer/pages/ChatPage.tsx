@@ -1111,6 +1111,7 @@ export function ChatPage() {
   }, [appearanceShell?.entry, appearanceShell?.files, appearanceShell?.language, appearanceShell?.scope, user?.id, api.API_BASE]);
   const navigate = useNavigate();
   const layouts = useChatLayouts();
+  const [layoutPreview, setLayoutPreview] = useState<{ profile: ChatLayoutProfile; proposalId?: string }>();
   const themeSettings = useThemeSettings(appearanceShell ? appearanceProfile?.id ?? 'preview' : null, () => {
     setShowSettings(false); logout(); navigate('/login', { replace: true });
   },(chatId,open)=>{
@@ -1119,8 +1120,7 @@ export function ChatPage() {
       await loadChats();if(scope!==libraryScopeRef.current||epoch!==libraryEpochRef.current)return;
       if(open!==false)await selectChat(chatId);
     })().catch(error=>{if(scope===libraryScopeRef.current&&epoch===libraryEpochRef.current)toast.error(error.message);});
-  });
-  const [layoutPreview, setLayoutPreview] = useState<{ profile: ChatLayoutProfile; proposalId?: string }>();
+  },profile=>setLayoutPreview(profile?{profile}:undefined));
   const [layoutEditorDraft, setLayoutEditorDraft] = useState<ChatLayoutProfile>();
   const activeLayout = layouts.state?.profiles.find(profile => profile.id === layouts.state?.activeId);
   const layout = layoutPreview?.profile ?? activeLayout ?? DEFAULT_CHAT_LAYOUT;

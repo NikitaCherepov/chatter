@@ -6,11 +6,12 @@ export type ThemeSettingField = { id: string; groupId: string; label: string; he
 export type ThemeSettingsSection = { id: string; groupId: string; label: string; mode: 'native' | 'hybrid' | 'fields' };
 export type ThemeSettingsSearchResult = { sectionId: string; key: string; title: string; sectionTitle: string; fieldId: string | null; operationId: string | null; native: boolean };
 export type ThemeSettingCommand = { id: string; label: string; disabled: boolean; active: boolean };
+export type SettingsProgress={phase:string;message?:string;done?:number;total?:number};
 export type ThemeSettingsState = {
   scopeId?:string;
   groups: { id: string; label: string }[]; sections: ThemeSettingsSection[];
   query: string; results: ThemeSettingsSearchResult[]; hasMoreResults: boolean;
-  editor: { id: string; sectionId: string; loading: boolean; busy: boolean; dirty: boolean; error: string | null;
+  editor: { id: string; sectionId: string; loading: boolean; busy: boolean; dirty: boolean; error: string | null;progress?:SettingsProgress|null;
     fields: ThemeSettingField[]; groups: { id: string; label: string }[];
     actions: ThemeSettingCommand[];
     requests: SettingsOperation[];
@@ -47,6 +48,7 @@ export function canUseThemeSettings(state: ThemeSettingsState | undefined, actio
   if(action.action==='openSession')return true;
   const editor = action.action==='open'?state.editor:state.editors?.[action.sectionId]??state.editor;
   if (action.action === 'open') return !editor?.busy && (!editor?.dirty || editor.sectionId === action.sectionId);
+  if(action.action==='cancelRequests')return !!editor&&editor.id===action.editorId&&editor.sectionId===action.sectionId;
   if (!('editorId' in action)||!editor || editor.id !== action.editorId || editor.sectionId !== action.sectionId || editor.loading || editor.busy) return false;
   if (action.action === 'edit') return editor.fields.some(field => field.id === action.fieldId);
   if (action.action === 'run') return editor.actions?.some(command => command.id === action.actionId && !command.disabled) ?? false;

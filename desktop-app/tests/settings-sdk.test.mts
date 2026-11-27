@@ -14,7 +14,7 @@ assert.equal(
     .split('\n')
     .slice(1)
     .join('\n'),
-  SETTINGS_REQUEST_DECLARATIONS,
+  SETTINGS_REQUEST_DECLARATIONS.replaceAll("'./settings-integrations-contract'","'../main/settings-integrations-contract'"),
   'SDK operations and handbook have one generated contract',
 );
 let current = true,

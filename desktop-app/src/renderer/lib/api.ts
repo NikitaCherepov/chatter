@@ -1990,84 +1990,29 @@ export type CustomPromptInfo = {
   character_card?: { first_message_present: boolean } | null;
 };
 
-export type CharacterCardPreview = {
-  source_format: 'json' | 'png';
-  spec: 'v1' | 'v2' | 'v3';
-  spec_version: string | null;
-  name: string;
-  description: string;
-  content: string;
-  sections: { description: string; personality: string; scenario: string; examples: string; other: string };
-  has_avatar: boolean;
-  avatar_data_url: string | null;
-  first_message_present: boolean;
-  alternate_greetings_count: number;
-  group_greetings_count: number;
-  has_character_book: boolean;
-  asset_count: number;
-  warnings: string[];
-};
+export type {
+  CharacterCardPreview,
+  CharacterCardFile,
+  PersonaImportEntry,
+  PersonaImportPreview,
+  SillyTavernChatFile,
+  SillyTavernChatPreview,
+  SillyTavernBackupPreview,
+  SillyTavernBackupImportResult,
+} from '../../main/settings-import-types';
+import type {
+  CharacterCardPreview,
+  CharacterCardFile,
+  PersonaImportPreview,
+  SillyTavernChatFile,
+  SillyTavernChatPreview,
+  SillyTavernBackupPreview,
+  SillyTavernBackupImportResult,
+} from '../../main/settings-import-types';
 
-export type CharacterCardFile = { file_name: string; mime_type: string; base64: string };
-
-export type PersonaImportEntry = {
-  key: string;
-  name: string;
-  description: string;
-  core_memory: string;
-  is_default: boolean;
-  exists: boolean;
-};
-
-export type PersonaImportPreview = {
-  entries: PersonaImportEntry[];
-  count: number;
-  create_count: number;
-  update_count: number;
-  default_name: string | null;
-  warnings: string[];
-};
-
-export type SillyTavernChatFile = { file_name: string; base64: string };
-export type SillyTavernChatPreview = {
-  file_name: string;
-  title: string;
-  character_name: string;
-  user_name: string;
-  message_count: number;
-  user_message_count: number;
-  assistant_message_count: number;
-  matched_prompt_id: number | null;
-  matched_prompt_name: string | null;
-  matched_persona_id: number | null;
-  matched_persona_name: string | null;
-  already_imported_chat_id: number | null;
-  warnings: string[];
-};
-
-export type SillyTavernBackupPreview = {
-  groups: { count: number; history_count: number; create_count: number; existing_count: number; missing_cards: number };
-  characters: { count: number; create_count: number; existing_count: number; names: string[] };
-  personas: { count: number; create_count: number; update_count: number; avatar_count: number };
-  chats: { count: number; create_count: number; existing_count: number; message_count: number };
-  chat_memory: { chat_count: number; message_count: number };
-  media: { images: number; files: number; missing: number; bytes: number };
-  storage?: { available_bytes: number; required_bytes: number; sufficient: boolean };
-  ignored: { group_chats: number; worlds: number; other: number };
-  warnings: string[];
-};
-
-export type SillyTavernBackupImportResult = {
-  groups: { created: number; existing: number };
-  characters: { created: number; existing: number };
-  personas: { created: number; updated: number; avatars: number; avatar_errors: number };
-  chats: { created: number; existing: number; message_count: number; chat_ids: number[] };
-  chat_memory: { detected: number; indexed: number; messages_indexed: number; messages_skipped: number; errors: number };
-  media: { images: number; files: number; missing: number; errors: number };
-  warnings: string[];
-};
-
-export async function previewSillyTavernBackup(data: Blob): Promise<{ import_id: string; preview: SillyTavernBackupPreview }> {
+export async function previewSillyTavernBackup(
+  data: Blob,
+): Promise<{ import_id: string; preview: SillyTavernBackupPreview }> {
   return apiFetch('/api/v1/data/import/sillytavern/backup/preview', {
     method: 'POST',
     headers: { 'Content-Type': 'application/zip' },
@@ -2075,26 +2020,63 @@ export async function previewSillyTavernBackup(data: Blob): Promise<{ import_id:
   });
 }
 
-export type BackupImportProgress = { status: 'ready' | 'running' | 'complete' | 'failed' | 'cancelled'; stage: string; done: number; total: number; result?: SillyTavernBackupImportResult; error?: string };
+export type BackupImportProgress = {
+  status: 'ready' | 'running' | 'complete' | 'failed' | 'cancelled';
+  stage: string;
+  done: number;
+  total: number;
+  result?: SillyTavernBackupImportResult;
+  error?: string;
+};
 export async function cancelSillyTavernBackup(importId: string) {
-  await apiFetch('/api/v1/data/import/sillytavern/backup/' + encodeURIComponent(importId), { method: 'DELETE' });
+  await apiFetch('/api/v1/data/import/sillytavern/backup/' + encodeURIComponent(importId), {
+    method: 'DELETE',
+  });
 }
-export async function importSillyTavernBackup(importId: string, onProgress?: (progress: BackupImportProgress) => void): Promise<{ result: SillyTavernBackupImportResult }> {
+function backupImportDelay(signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    signal?.throwIfAborted();
+    const cancel = () => {
+      clearTimeout(timer);
+      reject(signal?.reason ?? new Error('settings_request_canceled'));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', cancel);
+      resolve();
+    }, 2000);
+    signal?.addEventListener('abort', cancel, { once: true });
+  });
+}
+export async function importSillyTavernBackup(
+  importId: string,
+  onProgress?: (progress: BackupImportProgress) => void,
+  signal?: AbortSignal,
+): Promise<{ result: SillyTavernBackupImportResult }> {
   const url = '/api/v1/data/import/sillytavern/backup/' + encodeURIComponent(importId);
-  let progress = await apiFetch(url) as BackupImportProgress;
-  if (progress.status === 'ready') await apiFetch('/api/v1/data/import/sillytavern/backup', { method: 'POST', body: JSON.stringify({ import_id: importId }) });
+  let progress = (await apiFetch(url, { signal })) as BackupImportProgress;
+  if (progress.status === 'ready')
+    await apiFetch('/api/v1/data/import/sillytavern/backup', {
+      method: 'POST',
+      body: JSON.stringify({ import_id: importId }),
+      signal,
+    });
   let failures = 0;
   while (true) {
-    try { progress = await apiFetch(url) as BackupImportProgress; failures = 0; }
-    catch (error) {
+    signal?.throwIfAborted();
+    try {
+      progress = (await apiFetch(url, { signal })) as BackupImportProgress;
+      failures = 0;
+    } catch (error) {
+      signal?.throwIfAborted();
       if (++failures >= 10) throw error;
-      await new Promise(resolve => setTimeout(resolve, 2000));
+      await backupImportDelay(signal);
       continue;
     }
     onProgress?.(progress);
     if (progress.status === 'complete' && progress.result) return { result: progress.result };
-    if (progress.status === 'failed' || progress.status === 'cancelled') throw new Error(progress.error || 'sillytavern_backup_import_failed');
-    await new Promise(resolve => setTimeout(resolve, 2000));
+    if (progress.status === 'failed' || progress.status === 'cancelled')
+      throw new Error(progress.error || 'sillytavern_backup_import_failed');
+    await backupImportDelay(signal);
   }
 }
 

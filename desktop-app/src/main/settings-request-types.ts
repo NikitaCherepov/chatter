@@ -1,9 +1,11 @@
 import type { ThemeSettingsState } from './settings-shell-types';
+import {SETTINGS_INTEGRATIONS,validateSettingsIntegration} from './settings-integrations-contract';
 
 export type SettingsOperation = { id: string; label: string; mutation: boolean; requiresGesture: boolean; requiresConfirmation: boolean };
 export type ThemeSettingsRequest = { requestId: string; method: 'settings'; sectionId: string; editorId: string; operation: string; params: Record<string, unknown> };
 // One allowlist is shared by IPC validation and the trusted section handlers.
 export const SETTINGS_REQUESTS: Record<string, Record<string, { key: string; mutation?: boolean; gesture?: boolean; confirm?: boolean }>> = {
+  ...SETTINGS_INTEGRATIONS,
   account: { getAccount: { key: 'settings.sections.account' }, changePassword: { key: 'settings.account.changePassword', mutation: true }, changeLogin: { key: 'settings.account.changeLogin', mutation: true } },
   memory: {
     getChatSettings:{key:'settings.sections.memory'},saveChatSettings:{key:'common.save',mutation:true},saveChatPrompt:{key:'common.save',mutation:true},
@@ -114,6 +116,7 @@ export function validChatPreferences(value:unknown):boolean {
 export function parseSettingsRequest(value: unknown): ThemeSettingsRequest | null {
   if (!object(value) || value.method !== 'settings' || !text(value.requestId, 100) || !themeId(value.editorId)
       || typeof value.sectionId !== 'string' || typeof value.operation !== 'string') return null;
+  if(!Object.prototype.hasOwnProperty.call(SETTINGS_REQUESTS,value.sectionId)||!Object.prototype.hasOwnProperty.call(SETTINGS_REQUESTS[value.sectionId],value.operation))return null;
   const definition = SETTINGS_REQUESTS[value.sectionId]?.[value.operation];
   if (!definition || !object(value.params)) return null;
   const p = value.params, op = value.operation;
@@ -124,6 +127,10 @@ export function parseSettingsRequest(value: unknown): ThemeSettingsRequest | nul
   // Serialize once to reject cycles, unsupported objects and oversized input before any operation.
   try { if (JSON.stringify(p).length > (op==='importTheme'&&p.format==='zip'?129*1024*1024:['storeThemeImage','setPromptImage','setPersonaImage','cropProfileImage'].includes(op) ? 17 * 1024 * 1024 : 2 * 1024 * 1024)) return null; } catch { return null; }
   let valid = false;
+  if(SETTINGS_INTEGRATIONS[value.sectionId as keyof typeof SETTINGS_INTEGRATIONS]){
+    if(!validateSettingsIntegration(value.sectionId,op,p))return null;
+    return {method:'settings',requestId:value.requestId as string,sectionId:value.sectionId,editorId:value.editorId as string,operation:op,params:p};
+  }
   const promptId=Number.isSafeInteger(p.id) && (Number(p.id)>0 || Number(p.id)<=-1000 || p.id===-1);
   const customPromptId=promptId && Number(p.id)<=-1000;
   if(op==='chooseProfileImage') valid=Object.keys(p).length===0;

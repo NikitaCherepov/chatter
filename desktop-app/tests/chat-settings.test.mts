@@ -311,6 +311,10 @@ const intuitionApi = {
 };
 const { createThemeSettingsRequests } = load('../src/renderer/lib/theme-settings-requests.ts', {
   '../../main/settings-request-types': { settingsOperations: () => [] },
+  './settings-core-requests':{createCoreSettingsRequests:()=>({})},
+  './settings-automation-requests':{createAutomationSettingsRequests:()=>({})},
+  './settings-connections-requests':{createConnectionSettingsRequests:()=>({})},
+  './settings-import-requests':{createImportSettingsRequests:()=>({})},
   './theme-profile-settings': { createThemeProfileRequests: () => ({}) },
   './theme-chat-settings': { createChatSettingsRequests: () => () => {} },
   './api': {},

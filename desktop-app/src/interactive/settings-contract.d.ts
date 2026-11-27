@@ -128,6 +128,6 @@ export type SettingsRequestContract={
   exportTheme:{params:{id:string};result:{canceled:boolean}};
   storeThemeImage:{params:{base64:string};result:{image:string}};
  };
-};
+}&import('../main/settings-integrations-contract').SettingsIntegrationsContract;
 export type SettingsRequestParameters<S extends keyof SettingsRequestContract,O extends keyof SettingsRequestContract[S]>=SettingsRequestContract[S][O] extends {params:infer P}?keyof P extends never?[params?:P]:[params:P]:never;
 export type SettingsRequestResult<S extends keyof SettingsRequestContract,O extends keyof SettingsRequestContract[S]>=SettingsRequestContract[S][O] extends {result:infer R}?R:never;

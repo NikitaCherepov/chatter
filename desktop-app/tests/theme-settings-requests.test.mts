@@ -68,6 +68,7 @@ const module: any = { exports: {} };
 vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL('../src/renderer/lib/theme-settings-requests.ts', import.meta.url), 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText, { exports: module.exports, AbortController, atob, Uint8Array, crypto: { randomUUID }, window: { electronAPI: { saveFile: async (name: string, bytes: ArrayBuffer) => { calls.push(['saveFile', name, bytes.byteLength]); return { canceled: false }; } } }, require: (name: string) => {
+  if (['./settings-core-requests','./settings-automation-requests','./settings-connections-requests','./settings-import-requests'].includes(name))return new Proxy({}, {get:()=>()=>({})}); // Covered end-to-end by settings-integrations.test.mts.
   if (name === './api') return api;
   if (name.endsWith('settings-request-types')) return { settingsOperations };
   if (name === './memory-settings-service') return memory;
