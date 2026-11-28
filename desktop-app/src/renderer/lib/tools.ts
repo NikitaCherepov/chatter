@@ -24,6 +24,20 @@ type ToolsPanelState = {
 type Listener = (state: ToolsPanelState) => void;
 
 const listeners = new Set<Listener>();
+const toolListeners = new Set<() => void>();
+let toolVersion = 0;
+export const subscribeToolInstances = (listener: () => void) => {
+  toolListeners.add(listener);
+  return () => {
+    toolListeners.delete(listener);
+  };
+};
+export const toolInstancesVersion = () => toolVersion;
+const notifyToolInstances = () => {
+  toolVersion++;
+  toolListeners.forEach((listener) => listener());
+};
+
 let currentState: ToolsPanelState = { isOpen: false, openTools: [] };
 
 export function getToolsPanelState(): ToolsPanelState {
@@ -33,6 +47,7 @@ export function getToolsPanelState(): ToolsPanelState {
 export function setToolsPanelState(patch: Partial<ToolsPanelState>) {
   currentState = { ...currentState, ...patch };
   listeners.forEach((fn) => fn(getToolsPanelState()));
+  notifyToolInstances();
 }
 
 export function subscribeToolsPanel(fn: Listener): () => void {
@@ -104,11 +119,13 @@ export function toggleToolsPanel() {
 
 // ── Tool Layout Mode ─────────────────────────────────────────────────────
 
-export type LayoutMode = 'sidebar' | 'fullscreen' | 'floating' | 'external';
+export type LayoutMode = 'sidebar' | 'fullscreen' | 'floating' | 'external'|'theme';
 
 export type ToolLayoutState = {
   mode: LayoutMode;
   floatingPos: { x: number; y: number };
+  minimized?:boolean;
+  chatId?:number|null;
 };
 
 type LayoutListener = (state: ToolLayoutState) => void;
@@ -127,6 +144,7 @@ export function setToolLayout(toolId: ToolId, patch: Partial<ToolLayoutState>) {
     next.floatingPos = { ...current.floatingPos, ...patch.floatingPos };
   }
   layoutState.set(toolId, next);
+  notifyToolInstances();
   layoutListeners.get(toolId)?.forEach(fn => fn(next));
 }
 
@@ -282,23 +300,50 @@ export function subscribeMapData(fn: MapDataListener): () => void {
 
 // ── Widget State Queries (bot reads widget state) ─────────────────────────
 
-const NOTEBOOK_DRAFT_STORAGE_KEY = 'chatter_tool_notebook_draft';
-let notebookDraftState: { title: string; content: string; isOpen: boolean } = (() => {
+type NotebookDraft = {
+  title: string;
+  content: string;
+  isOpen: boolean;
+  editId?: number | null;
+  originalTitle?: string;
+  originalContent?: string;
+};
+const emptyNotebook = (): NotebookDraft => ({ title: '', content: '', isOpen: false });
+function notebookDraftKey() {
   try {
-    return JSON.parse(localStorage.getItem(NOTEBOOK_DRAFT_STORAGE_KEY) || 'null')
-      || { title: '', content: '', isOpen: false };
+    const user = JSON.parse(localStorage.getItem('chatter_user') || 'null'),
+      server = JSON.parse(localStorage.getItem('chatter_server_connection') || 'null');
+    return (
+      'chatter_tool_notebook_draft:' + JSON.stringify([server?.apiBase ?? '', user?.id ?? null])
+    );
   } catch {
-    return { title: '', content: '', isOpen: false };
+    return 'chatter_tool_notebook_draft:anonymous';
   }
-})();
-
-export function setNotebookDraftState(state: { title: string; content: string; isOpen: boolean }) {
-  notebookDraftState = state;
-  try { localStorage.setItem(NOTEBOOK_DRAFT_STORAGE_KEY, JSON.stringify(state)); } catch {}
 }
-
-export function getNotebookDraftState() {
-  return { ...notebookDraftState };
+let notebookDraftState = emptyNotebook(),
+  notebookScope = '';
+export function setNotebookDraftState(state: NotebookDraft) {
+  notebookDraftState = state;
+  notebookScope = notebookDraftKey();
+  try {
+    localStorage.setItem(notebookScope, JSON.stringify(state));
+  } catch {}
+}
+export function getNotebookDraftState(): NotebookDraft {
+  const scope = notebookDraftKey();
+  try {
+    let text = localStorage.getItem(scope);
+    if (!text && !localStorage.getItem('chatter_tool_notebook_draft_migrated')) {
+      text = localStorage.getItem('chatter_tool_notebook_draft');
+      if (text) {
+        localStorage.setItem(scope, text);
+        localStorage.setItem('chatter_tool_notebook_draft_migrated', scope);
+      }
+    }
+    const saved = JSON.parse(text || 'null');
+    if (saved && typeof saved.title === 'string' && typeof saved.content === 'string') return saved;
+  } catch {}
+  return scope === notebookScope ? { ...notebookDraftState } : emptyNotebook();
 }
 
 // ── Handle incoming desktop_action from bot ───────────────────────────────

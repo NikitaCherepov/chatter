@@ -1,3 +1,4 @@
+import {parseToolAction,canUseToolAction,type ThemeToolAction,type ThemeToolsState} from './tool-surfaces-types';
 export const APPEARANCE_LABEL_KEYS = ["newChat", "allChats", "settings", "search", "loadMore", "loading", "empty", "workLog", "reasoning", "download", "image", "imageLoadFailed", "copy", "downloadDocx", "sendTelegram", "save", "cancel", "fork", "edit", "delete", "regenerate", "regenerateHint", "speak", "pauseSpeech", "resumeSpeech", "stopSpeech", "reviewConfirmation", "previousVariant", "nextVariant", "renameChat", "moveChat", "hideFromBot", "showInBot", "leaveChat", "createFolder", "renameFolder", "deleteFolder", "unfiled"] as const;
 import { parseThemeSettingsAction, canUseThemeSettings, type ThemeSettingsAction, type ThemeSettingsState, type NativeSettingsAction } from './settings-shell-types';
 import { parseSettingsRequest, settingsRequestScope } from './settings-request-types';
@@ -68,7 +69,7 @@ export type AppearanceDocumentPreview = { kind: 'pdf' | 'docx' | 'spreadsheet' |
 export type AppearanceDocumentPage = { source: string; width: number; height: number; page: number; pageCount: number };
 export type AppearanceComposerAction = { type: 'composerAction'; chatId: number; action: 'choose' | 'remove' | 'clear'; id?: string };
 export type AppearancePasteAction = { type: 'pasteAttachments'; chatId: number; files: { name: string; type: string; bytes: ArrayBuffer | null }[] };
-export type AppearanceShellAction = AppearanceNavigationAction | AppearanceMessageAction | AppearanceSpeechAction | AppearanceReviewAction
+export type AppearanceShellAction = ThemeToolAction | AppearanceNavigationAction | AppearanceMessageAction | AppearanceSpeechAction | AppearanceReviewAction
   | ThemeAudioAction | {type:'themePreferences';patch:Partial<ThemeEffectsPreferences>}
   | AppearanceConfirmationRequest | AppearanceContentAction | AppearanceComposerAction | AppearancePasteAction | AppearanceChatMenuAction | AppearanceFolderMenuAction | AppearanceVoiceAction | AppearanceModelAction | ThemeSettingsAction | NativeSettingsAction
   | { type: 'confirmationPresentation'; custom: boolean };
@@ -125,6 +126,7 @@ export type AppearanceShellState = {
   context?: AppearanceContext;
   voice?: AppearanceVoice;
   settings?: ThemeSettingsState;
+  tools?:ThemeToolsState;
   speech: { messageId: number | null; status: 'idle' | 'loading' | 'playing' | 'paused' };
   confirmations: AppearanceConfirmation[];
   messagesLoading: boolean;
@@ -165,6 +167,7 @@ export function parseAppearanceShellAction(value: unknown): AppearanceShellActio
   const input = value as Record<string, unknown>;
   if(input.type==='themeAudio')return parseThemeAudioAction(input);
   if(input.type==='themePreferences'){const patch=parseThemeEffectsPatch(input.patch);return patch?{type:'themePreferences',patch}:null;}
+  if(input.type==='toolAction')return parseToolAction(input);
   if (input.type === 'settingsAction') return parseThemeSettingsAction(input);
   if (input.type === 'openSettings') {
     if (input.sectionId === undefined && input.target === undefined) return { type: 'openSettings' };
@@ -276,6 +279,7 @@ export function parseAppearanceShellAction(value: unknown): AppearanceShellActio
 
 export function canRunAppearanceAction(state: AppearanceShellState, action: AppearanceShellAction): boolean {
   if(action.type==='themeAudio'||action.type==='themePreferences')return !!state.themeEffects;
+  if(action.type==='toolAction')return canUseToolAction(state.tools,action);
   if (action.type === 'settingsAction') return canUseThemeSettings(state.settings, action);
   if (action.type === 'openSettings') return !action.sectionId || Boolean(state.settings?.sections.some(section => section.id === action.sectionId));
   if (action.type === 'selectModel') return Boolean(state.models && !state.models.loading && !state.models.busy

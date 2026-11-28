@@ -1,3 +1,5 @@
+import {TOOL_SURFACES_EXAMPLES} from './theme-tool-surfaces-documentation';
+import {TOOL_SURFACES_SDK_TYPES,TOOL_SURFACES_TYPES,TOOL_SURFACES_UI_EXPORTS} from './theme-tool-surfaces-sdk-declarations';
 import {SETTINGS_INTEGRATIONS_SDK_TYPES,SETTINGS_INTEGRATIONS_CONTRACT_TYPES,SETTINGS_IMPORT_TYPES,SETTINGS_LOCAL_MCP_TYPES,SETTINGS_INTEGRATIONS_UI_EXPORTS} from './theme-settings-integrations-sdk-declarations';
 import { APPEARANCE_LABEL_KEYS } from './appearance-shell-types';
 import { THEME_README, THEME_GUIDES, THEME_SETTINGS_EXAMPLES, THEME_CHAT_SDK_EXAMPLES } from './theme-documentation';
@@ -439,6 +441,7 @@ export class LocalAppearanceStore {
       this.write(directory+'/theme-storage-types.d.ts',STORAGE_CONTRACT_TYPES);
       this.write(directory+'/ai-sdk.d.ts',AI_SDK_TYPES);
       this.write(directory+'/chat-settings-sdk.d.ts',CHAT_SETTINGS_SDK_TYPES);
+      this.write(directory+'/tool-surfaces-sdk.d.ts',TOOL_SURFACES_SDK_TYPES);this.write(directory+'/tool-surfaces-types.d.ts',TOOL_SURFACES_TYPES);
       this.write(directory+'/settings-integrations-sdk.d.ts',SETTINGS_INTEGRATIONS_SDK_TYPES);
       this.write(directory+'/settings-integrations-contract.d.ts',SETTINGS_INTEGRATIONS_CONTRACT_TYPES);
       this.write(directory+'/settings-import-types.d.ts',SETTINGS_IMPORT_TYPES);
@@ -847,6 +850,7 @@ export class LocalAppearanceStore {
     this.installLibraryTypes();
     this.write('THEMES.md', THEME_README);
     this.ensureDirectory('docs');
+    for(const [name,text]of Object.entries(TOOL_SURFACES_EXAMPLES))this.write('examples/tools/'+name,text);
     for (const [name, text] of Object.entries(THEME_GUIDES)) this.write('docs/' + name, text);
     for (const [name, text] of Object.entries(THEME_SETTINGS_EXAMPLES)) this.write('examples/settings/' + name, text);
     for (const [name, text] of Object.entries(THEME_CHAT_SDK_EXAMPLES)) this.write('examples/chat/' + name, text);
@@ -877,6 +881,7 @@ export class LocalAppearanceStore {
     this.write('theme-storage-types.d.ts',STORAGE_CONTRACT_TYPES);
     this.write('ai-sdk.d.ts',AI_SDK_TYPES);
     this.write('chat-settings-sdk.d.ts',CHAT_SETTINGS_SDK_TYPES);
+    this.write('tool-surfaces-sdk.d.ts',TOOL_SURFACES_SDK_TYPES);this.write('tool-surfaces-types.d.ts',TOOL_SURFACES_TYPES);
     this.write('settings-integrations-sdk.d.ts',SETTINGS_INTEGRATIONS_SDK_TYPES);
     this.write('settings-integrations-contract.d.ts',SETTINGS_INTEGRATIONS_CONTRACT_TYPES);
     this.write('settings-import-types.d.ts',SETTINGS_IMPORT_TYPES);
@@ -939,6 +944,7 @@ export type ThemeState = {
   view:'home'|'conversation';activeChatId:number|null;query:string;loading:boolean;
   messages:Message[];
   models:Models;context:Context;voice:Voice;
+  tools?:import('./tool-surfaces-types').ThemeToolsState;
   settings:SettingsState;
   speech:{messageId:number|null;status:'idle'|'loading'|'playing'|'paused'};
   confirmations:Confirmation[];
@@ -953,6 +959,15 @@ export interface ThemeAPI {
   assetSource(path:string):string;
   requestThemeStorage(request:import('./theme-storage-types').ThemeStorageRequest):Promise<import('./theme-storage-types').ThemeStorageSnapshot>;
   subscribeThemeStorage(listener:(snapshot:import('./theme-storage-types').ThemeStorageSnapshot)=>void):()=>void;
+  getToolsState():import('./tool-surfaces-types').ThemeToolsState|undefined;
+  openTool(id:import('./tool-surfaces-types').ToolKind,options?:{presentation?:'theme'|'native'|'external'}):boolean;
+  closeTool(id:import('./tool-surfaces-types').ToolKind):boolean;
+  minimizeTool(id:import('./tool-surfaces-types').ToolKind):boolean;
+  restoreTool(id:import('./tool-surfaces-types').ToolKind):boolean;
+  focusTool(id:import('./tool-surfaces-types').ToolKind):boolean;
+  placeToolSurface(placement:import('./tool-surfaces-types').ThemeToolPlacement):boolean;
+  getToolSurface(id:string):{id:string;ready:boolean;error?:string}|undefined;
+  subscribeToolSurfaces(listener:()=>void):()=>void;
   getThemeEnvironment():{visible:boolean;scopeId?:string;preferences?:import('./theme-effects-types').ThemeEffectsPreferences;audio?:import('./theme-effects-types').ThemeAudioState};
   subscribeThemeEnvironment(listener:(environment:ReturnType<ThemeAPI['getThemeEnvironment']>)=>void):()=>void;
   setThemeEffectsPreferences(patch:Partial<import('./theme-effects-types').ThemeEffectsPreferences>):boolean;
@@ -1014,6 +1029,7 @@ const appearanceUIDeclarations = `declare module '@chatter/ui' {
   export const useThemeAudio:typeof import('./effects-sdk').useThemeAudio;
   export const assetSource:typeof import('./effects-sdk').assetSource;
 ${SETTINGS_SDK_UI_EXPORTS}
+${TOOL_SURFACES_UI_EXPORTS}
 ${SETTINGS_INTEGRATIONS_UI_EXPORTS}
 ${CHAT_SDK_UI_EXPORTS}
   export type ImageTarget={chatId:number;messageId:number;variantIndex:number;url:string;source:string;alt:string};

@@ -6,6 +6,25 @@ import {
   type ThemeStorageRequest,
 } from '../main/theme-storage-types';
 type Update = { key: string; update: unknown | ((value: any) => unknown); remove?: boolean };
+
+// Values cross the bridge as JSON copies; reference equality alone cannot detect unchanged data.
+function sameValue(left: ThemeStorageValue, right: ThemeStorageValue): boolean {
+  if (left === right) return true;
+  if (!left || !right || typeof left !== 'object' || typeof right !== 'object') return false;
+  if (Array.isArray(left) !== Array.isArray(right)) return false;
+  const keys = Object.keys(left);
+  return (
+    keys.length === Object.keys(right).length &&
+    keys.every(
+      (key) =>
+        Object.prototype.hasOwnProperty.call(right, key) &&
+        sameValue(
+          (left as Record<string, ThemeStorageValue>)[key],
+          (right as Record<string, ThemeStorageValue>)[key],
+        ),
+    )
+  );
+}
 type Bridge = {
   requestThemeStorage(request: ThemeStorageRequest): Promise<ThemeStorageSnapshot>;
   subscribeThemeStorage(listener: (snapshot: ThemeStorageSnapshot) => void): () => void;
@@ -77,7 +96,33 @@ export class ThemeStorageClient {
         }
       }
     }
-    this.state = { ...this.state, ...patch, dirty: this.pending.length > 0, values };
+    const previous = this.state;
+    for (const key of Object.keys(values)) {
+      const saved = this.value(key, previous.values);
+      if (sameValue(saved, values[key])) values[key] = saved;
+    }
+    const unchanged =
+      Object.keys(values).length === Object.keys(previous.values).length &&
+      Object.keys(values).every(
+        (key) =>
+          Object.prototype.hasOwnProperty.call(previous.values, key) &&
+          previous.values[key] === values[key],
+      );
+    const next = {
+      ...previous,
+      ...patch,
+      dirty: this.pending.length > 0,
+      values: unchanged ? previous.values : values,
+    };
+    if (
+      next.values === previous.values &&
+      next.ready === previous.ready &&
+      next.saving === previous.saving &&
+      next.dirty === previous.dirty &&
+      next.error === previous.error
+    )
+      return;
+    this.state = next;
     this.listeners.forEach((listener) => listener());
   }
   private error(error: unknown) {
@@ -135,7 +180,19 @@ export class ThemeStorageClient {
         update: remove || typeof update === 'function' ? update : cloneThemeStorageValue(update),
         remove,
       };
-      this.apply(this.value(key, this.state.values), operation);
+      const current = this.value(key, this.state.values);
+      const next = this.apply(current, operation);
+      // Before hydration a seemingly equal edit may change the saved value when rebased.
+      // Reset still removes an explicitly stored key even when it equals its fallback.
+      if (
+        this.state.ready &&
+        (remove
+          ? !Object.prototype.hasOwnProperty.call(this.state.values, key)
+          : sameValue(current, next))
+      ) {
+        if (this.state.error !== null) this.publish({ error: null });
+        return;
+      }
       this.pending.push(operation);
       this.publish({ error: null });
       clearTimeout(this.timer);

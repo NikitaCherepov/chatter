@@ -19,6 +19,9 @@ affects an expensive mount or animation. An edit made before hydration is reappl
 data rather than replacing it with the fallback. Components using the same key share state
 and should provide the same initial value; the first default for a key wins within a renderer.
 Treat returned objects immutably. Use stable keys, not a new key on each frame/message.
+After hydration, setters skip unchanged JSON values (including value => value) without queuing
+a write or notifying consumers. Unchanged values retain their references across updates to
+other keys, save acknowledgements and reloads, so derived layouts can safely use them as deps.
 
 Writes coalesce over 100 ms and are serialized. Functional updates rebase after a conflict;
 errors remain visible in storage.error and pending edits stay in memory for flush/reload.

@@ -1,3 +1,5 @@
+export {useTools,useToolWindow,useToolViewport,ToolViewport} from './tool-surfaces-sdk';
+export type {ToolKind,ToolInstance,ThemeToolsState} from './tool-surfaces-sdk';
 export * from './settings-integrations-sdk';
 import React, { useMemo } from 'react';
 import type { Components, ExtraProps } from 'react-markdown';

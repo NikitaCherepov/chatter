@@ -1,3 +1,4 @@
+import {useThemeToolSurfaces} from '../lib/theme-tool-surfaces';
 import { useChatWorkspace } from '../lib/chat-workspace';
 import { ChatWorkspaceBar, ChatWorkspaceTabs } from '../components/ChatWorkspaceTabs';
 import { ChatLayoutConfirmation, ChatLayoutPreviewBar, type ChatLayoutProposal } from '../components/ChatLayoutPanel';
@@ -8582,6 +8583,7 @@ export function ChatPage() {
   })));
   const shellConfirmations = useMemo<AppearanceShellState['confirmations']>(() => JSON.parse(shellConfirmationsJSON), [shellConfirmationsJSON]);
   const themeEffectsBridge=useThemeEffectsBridge(themeSettings.state.scopeId,appearanceShell?.assets,ttsPlayback.status==='playing'||ttsPlayback.status==='loading');
+  const toolSurfaces=useThemeToolSurfaces(JSON.stringify([api.API_BASE,user?.id??null]),activeChatId,!!appearanceShell&&shellOpen,t);
   const shellState = useMemo<AppearanceShellState>(() => {
     const palette = appearanceProfile?.[appearanceTheme];
     const conversationReady = !!activeChatId && messagesChatIdRef.current === activeChatId && !loadingMessages;
@@ -8656,7 +8658,7 @@ export function ChatPage() {
           totalTokens: tokens.latest_total_tokens, cacheHitTokens: tokens.latest_cache_hit_tokens, cacheMissTokens: tokens.latest_cache_miss_tokens, reasoningTokens: tokens.latest_reasoning_tokens } : null },
       voice: { status: voiceStatus, canStart: Boolean(canCompose && voiceStatus === 'idle'), error: voiceError,
         transcript: voiceTranscript?.epoch === composerScopeRef.current.epoch ? { id: voiceTranscript.id, text: voiceTranscript.text } : null },
-      settings: themeSettings.state,
+      settings: themeSettings.state,tools:toolSurfaces.state,
       confirmations: shellConfirmations,
       messagesLoading: loadingMessages || messagesChatIdRef.current !== activeChatId,
       hasOlderMessages: hasMoreMessages, olderMessagesLoading: loadingOlderMessages,
@@ -8700,8 +8702,9 @@ export function ChatPage() {
     attachedImages, attachedDocuments, preparingAttachments, attachmentError, maxImageCount, maxImageBytes, pendingAttachmentId, confirmationComposer.comment, ttsPlayback, shellConfirmations,
     libraryBusy, libraryStatus, libraryScope,chatFilterOptions,demoPromptFilter,demoModelFilter,demoFilesFilter,demoImagesFilter, user?.id, user?.telegram_linked, roomCharacters, otherRoomHumans.length, forking, switchingVariantId, streamingMsgId,
     modelsCatalog, modelsLoading, modelBusy, modelError, preferredModel, reasoningLevel, availableLevels, selectedContextLimit, autoSupportsVision, user?.plan, modelScope,
-    contextTokens, showTokens, voiceRequesting, isRecording, isTranscribing, voiceError, voiceTranscript, composerScope, themeSettings.state,themeEffectsBridge.preferences,themeEffectsBridge.audio]);
+    contextTokens, showTokens, voiceRequesting, isRecording, isTranscribing, voiceError, voiceTranscript, composerScope, themeSettings.state,toolSurfaces.state,themeEffectsBridge.preferences,themeEffectsBridge.audio]);
   const handleShellAction = (action: AppearanceShellAction) => {
+    if(action.type==='toolAction'){if(appearanceShell&&canRunAppearanceAction(shellState,action))void toolSurfaces.handle(action).catch(error=>toast.error(error.message));return;}
     if(action.type==='themeAudio'||action.type==='themePreferences'){if(appearanceShell&&canRunAppearanceAction(shellState,action))themeEffectsBridge.handle(action);return;}
     if (action.type === 'settingsAction') {
       if (appearanceShell && canRunAppearanceAction(shellState, action)) void themeSettings.handle(action);

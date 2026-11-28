@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, WebContentsView, type DownloadItem, type Rectangle, type WebContents, type WebFrameMain } from 'electron';
+import { app, BrowserWindow, dialog, WebContentsView, type DownloadItem, type Rectangle, type WebContents, type WebFrameMain, type View } from 'electron';
 import path from 'node:path';
 import { showBrowserCursor, hideBrowserCursor } from './browser-cursor';
 import { BrowserVisualSession } from './browser-visual';
@@ -49,6 +49,7 @@ export type ChatterBrowserOptions = {
   partition?: string;
   backgroundSize?: { width: number; height: number };
   onStateChange?: (state: BrowserState) => void;
+  onFocus?: (layoutOwner: string) => void;
   blockDownloads?: boolean;
   blockPrivateNetwork?: boolean;
   clearStorageOnDestroy?: boolean;
@@ -329,6 +330,7 @@ function browserAcceptLanguage(): string {
 export class ChatterBrowser {
   private host: BrowserWindow;
   private readonly view: WebContentsView;
+  private viewParent:View;
   private visible = false;
   private activeLayoutOwner = '';
   private nextLayoutOwnerRank = 0;
@@ -417,6 +419,7 @@ export class ChatterBrowser {
     });
 
     host.contentView.addChildView(this.view);
+    this.viewParent=host.contentView;
     if (options.backgroundSize) {
       this.view.setBounds({
         x: 0,
@@ -428,6 +431,7 @@ export class ChatterBrowser {
     this.view.setVisible(false);
 
     const contents = this.view.webContents;
+    contents.on('focus', () => options.onFocus?.(this.activeLayoutOwner));
     const browserSession = contents.session;
 
     const defaultUA = browserSession.getUserAgent();
@@ -523,11 +527,15 @@ export class ChatterBrowser {
     this.identity = null;
   }
 
-  private attachToHost(host: BrowserWindow): void {
-    if (host === this.host || host.isDestroyed()) return;
-    if (!this.host.isDestroyed()) this.host.contentView.removeChildView(this.view);
-    host.contentView.addChildView(this.view);
-    this.host = host;
+  private attachToHost(host:BrowserWindow,parent:View=host.contentView):void{
+    if(host.isDestroyed()||host===this.host&&this.viewParent===parent)return;
+    if(!this.host.isDestroyed())this.viewParent.removeChildView(this.view);
+    parent.addChildView(this.view);this.host=host;this.viewParent=parent;
+  }
+  releaseSurface(parent:View,host:BrowserWindow){if(this.viewParent===parent)this.moveToHost(host);}
+  placeSurface(host:BrowserWindow,parent:View,bounds:Rectangle,ownerId:string,visible:boolean){
+    this.setVisible(visible,undefined,ownerId,host,parent);
+    if(this.activeLayoutOwner===ownerId&&visible)this.view.setBounds(bounds);
   }
 
   moveToHost(host: BrowserWindow): void {
@@ -587,7 +595,7 @@ export class ChatterBrowser {
     };
   }
 
-  setVisible(visible: boolean, bounds?: Rectangle, ownerId?: string, host?: BrowserWindow): BrowserState {
+  setVisible(visible: boolean, bounds?: Rectangle, ownerId?: string, host?: BrowserWindow,parent?:View): BrowserState {
     const owner = `${ownerId || ''}`.trim();
     if (owner) {
       let rank = this.layoutOwnerRanks.get(owner);
@@ -607,7 +615,7 @@ export class ChatterBrowser {
       }
     }
 
-    if (visible && host) this.attachToHost(host);
+    if (visible && host) this.attachToHost(host,parent);
     this.visible = visible;
     if (bounds) this.setBounds(bounds);
     this.view.setVisible(visible);

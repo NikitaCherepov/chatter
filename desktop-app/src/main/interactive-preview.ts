@@ -1,3 +1,5 @@
+import { parseToolPlacement, type ThemeToolPlacement } from './tool-surfaces-types';
+import type { ThemeToolHosts } from './theme-tool-hosts';
 import { BrowserWindow, session, net, View, WebContentsView, type WebContents, type Session } from 'electron';
 import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
@@ -13,6 +15,7 @@ import {THEME_AI_TIMEOUT_MS,type ThemeAiEvent} from './theme-ai-types';
 
 type Entry = {
   id: string; host: BrowserWindow; owner: WebContents; clip: View; view: WebContentsView;
+  toolPlacements:Map<string,ThemeToolPlacement>;
   visible: boolean; timer?: ReturnType<typeof setInterval>; deadline?: ReturnType<typeof setTimeout>;
   runtimeVisible?:boolean;
   ready?:boolean;
@@ -31,7 +34,7 @@ type Entry = {
 export class InteractivePreviews {
   private entries = new Map<string, Entry>();
   private runtime: string | null = null;
-  constructor(private runtimeFile = path.join(__dirname, '../interactive/runtime.js'),private readAsset?:(owner:WebContents,url:string)=>{data:Uint8Array;mimeType:string}, private storage?: ThemeStorage) {}
+  constructor(private runtimeFile = path.join(__dirname, '../interactive/runtime.js'),private readAsset?:(owner:WebContents,url:string)=>{data:Uint8Array;mimeType:string}, private storage?: ThemeStorage,private tools?:ThemeToolHosts) {}
 
   create(owner: WebContents, raw: unknown): string {
     const input = validateInteractiveInput(raw);
@@ -99,7 +102,7 @@ export class InteractivePreviews {
     host.contentView.addChildView(clip);
     clip.setVisible(false);
     const gone = () => this.remove(id);
-    const entry: Entry = { id, host, owner, clip, view, isolated, visible: false,
+    const entry: Entry = { id, host, owner, clip, view, isolated, visible: false,toolPlacements:new Map(),
       imageRequests: new Map(), imageLoads: new Set(), documentRequests: new Map(),
       cleanup: () => { owner.removeListener('destroyed', gone); } };
     if (input.bridge) entry.appearance = { window: Date.now(), count: 0 };
@@ -125,6 +128,16 @@ export class InteractivePreviews {
     contents.on('will-attach-webview', event => event.preventDefault());
     contents.on('ipc-message', (event, channel, value) => {
       if (!entry.appearance || event.senderFrame !== contents.mainFrame || !this.entries.has(id)) return;
+      if (channel === 'appearance-shell:tool-place') {
+        const placement = parseToolPlacement(value);
+        const tools = entry.appearance.state?.tools;
+        if (placement && placement.scopeId === tools?.scopeId
+            && tools.instances.some(instance => instance.id === placement.id && instance.presentation === 'theme')) {
+          entry.toolPlacements.set(placement.id, placement);
+          this.syncTools(entry);
+        }
+        return;
+      }
       if(channel==='appearance-shell:cancel-request'){
         const pending=typeof value==='string'?entry.documentRequests.get(value):undefined;
         if(pending)this.resolveAppearanceDocument(owner,id,value,null,pending.request.method==='ai'?'ai_canceled':'settings_request_canceled');
@@ -259,6 +272,15 @@ export class InteractivePreviews {
     return id;
   }
 
+  toolFocused(key: string, id: string) {
+    const entry = this.entries.get(key);
+    if (entry?.visible && !entry.owner.isDestroyed()
+        && entry.appearance?.state?.tools?.instances.some(item => item.id === id && !item.minimized))
+      entry.owner.send('interactive-preview:appearance-action', {
+        id: key, action: { type: 'toolAction', action: 'focus', id },
+      });
+  }
+
   place(owner: WebContents, payload: InteractivePlacement): void {
     const entry = this.entries.get(payload?.id);
     if (!entry || entry.owner !== owner) return;
@@ -274,12 +296,13 @@ export class InteractivePreviews {
     entry.visible = !!payload.visible && width > 0 && height > 0 && b.width > 0 && b.height > 0;
     entry.clip.setVisible(entry.visible);
     this.notifyVisibility(entry);
-    if (!entry.visible) return;
+    if (!entry.visible){this.tools?.hide(entry.id);return;}
     entry.clip.setBounds({ x, y, width, height });
     entry.view.setBounds({ x: Math.round(b.x * factor) - x, y: Math.round(b.y * factor) - y,
       width: Math.max(1, Math.min(5000, Math.round(b.width * factor))),
       height: Math.max(1, Math.min(8192, Math.round(b.height * factor))) });
     entry.view.webContents.setZoomFactor(factor);
+    this.syncTools(entry);
   }
 
   updateAppearanceState(owner: WebContents, id: string, state: AppearanceShellState): void {
@@ -288,7 +311,16 @@ export class InteractivePreviews {
         || !Array.isArray(state.sections)) return;
     const resetLegacyNavigation = entry.appearance.state?.view === 'conversation'
       && state.view === 'home' && !entry.appearance.handlesNavigation;
+    const toolsChanged = JSON.stringify(entry.appearance.state?.tools) !== JSON.stringify(state.tools);
+    if (entry.appearance.state?.tools?.scopeId !== state.tools?.scopeId) {
+      this.tools?.release(entry.id);
+      entry.toolPlacements.clear();
+    }
     entry.appearance.state = state;
+    if (toolsChanged) {
+      this.tools?.reconcile(entry.id, state.tools);
+      this.syncTools(entry);
+    }
     for (const [requestId, pending] of entry.documentRequests) if (!canReadAppearanceRequest(state, pending.request))
       this.resolveAppearanceDocument(owner, id, requestId, null, pending.request.method === 'ai' ? 'ai_scope_changed' : pending.request.method === 'settings' ? 'settings_scope_changed' : 'attachment_scope_changed');
     for (const pending of entry.imageRequests.values()) {
@@ -303,9 +335,37 @@ export class InteractivePreviews {
       entry.view.webContents.send('appearance-shell:state', state);
   }
 
+  private syncTools(entry: Entry) {
+    const state = entry.appearance?.state?.tools;
+    if (!state || !this.tools) return;
+    const factor = entry.owner.getZoomFactor();
+    const viewport = entry.view.getBounds(), clip = entry.clip.getBounds();
+    for (const [id, placement] of entry.toolPlacements) {
+      if (!state.instances.some(instance => instance.id === id)) {
+        entry.toolPlacements.delete(id);
+        continue;
+      }
+      const bounds = {
+        x: viewport.x + placement.bounds.x * factor,
+        y: viewport.y + placement.bounds.y * factor,
+        width: placement.bounds.width * factor,
+        height: placement.bounds.height * factor,
+      };
+      const x = Math.max(0, viewport.x + placement.clip.x * factor);
+      const y = Math.max(0, viewport.y + placement.clip.y * factor);
+      const right = Math.min(clip.width, viewport.x + (placement.clip.x + placement.clip.width) * factor);
+      const bottom = Math.min(clip.height, viewport.y + (placement.clip.y + placement.clip.height) * factor);
+      this.tools.place(entry.id, entry.view.webContents, entry.host, entry.clip, state, {
+        scopeId: state.scopeId, id: placement.id, bounds,
+        clip: { x, y, width: Math.max(0, right - x), height: Math.max(0, bottom - y) },
+        visible: placement.visible && entry.visible && entry.host.isVisible() && !entry.host.isMinimized(),
+      }, factor);
+    }
+  }
   private notifyVisibility(entry:Entry,force=false){
     const visible=entry.visible&&entry.host.isVisible()&&!entry.host.isMinimized();
     if(!force&&entry.runtimeVisible===visible)return;entry.runtimeVisible=visible;
+    if(visible)this.syncTools(entry);else this.tools?.hide(entry.id);
     if(!entry.view.webContents.isDestroyed())entry.view.webContents.send('appearance-shell:visibility',visible);
     if(entry.appearance&&!entry.view.webContents.isLoading())this.emit(entry,'ready',{visible});
   }
@@ -414,6 +474,7 @@ export class InteractivePreviews {
     const entry = this.entries.get(id);
     if (!entry) return;
     this.entries.delete(id);
+    this.tools?.release(id);
     for (const pending of entry.imageRequests.values()) { pending.controller.abort(); pending.resolve(null); }
     for (const pending of entry.documentRequests.values()) {
       clearTimeout(pending.timer);

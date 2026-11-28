@@ -11,8 +11,23 @@ const desktop = path.resolve(fileURLToPath(new URL('..', import.meta.url))),
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'chatter-storage-ui-'));
 const theme = `import React from 'react';import {useThemeStorage} from '@chatter/ui';
 function Reader(){const [value]=useThemeStorage('count',0);return <output id="second">{value}</output>}
+function DesktopFolders(){
+ const [stored,setFolders,storage]=useThemeStorage('desktop.folders',[]);
+ const [positions,setPositions]=useThemeStorage('desktop.positions',{});
+ const folders=React.useMemo(()=>stored.map(folder=>({...folder})),[stored]);
+ window.layoutRenders=(window.layoutRenders||0)+1;
+ if(window.layoutRenders>100)throw Error('layout update loop');
+ React.useEffect(()=>{if(!storage.ready)return;setPositions(current=>{
+  const next={...current};let changed=false;
+  for(const folder of folders)if(!next[folder.id]){next[folder.id]={x:10,y:20};changed=true;}
+  return changed?next:current;
+ });},[folders,storage.ready,setPositions]);
+ return <section><output id="folders">{folders.length}</output><output id="positions">{Object.keys(positions).length}</output>
+ <button id="folder-add" onClick={()=>setFolders(previous=>[...previous,{id:'folder-'+previous.length,name:'Folder',items:[]}])}>Create folder</button></section>;
+}
 export default function App(){const [count,setCount,storage]=useThemeStorage('count',0);window.flushStorage=storage.flush;
 return <main style={{padding:60}}><output id="count">{storage.ready?count:'loading'}</output><Reader/>
+<DesktopFolders/>
 <button id="add" onClick={()=>setCount(value=>value+1)}>Add</button><button id="reset" onClick={storage.reset}>Reset</button>
 <output id="error">{storage.error}</output><output id="dirty">{String(storage.dirty)}</output></main>}`;
 fs.writeFileSync(
@@ -55,6 +70,12 @@ await until(()=>theme('document.querySelector("#count")?.textContent==="7"'));as
 assert.equal(await theme('(()=>{try{localStorage.setItem("x","y");return false}catch{return true}})()'),true,'raw localStorage remains isolated');
 // Persistence must work without gesture tokens (e.g. after a drag or an effect).
 async function click(selector){await theme('document.querySelector('+JSON.stringify(selector)+').click()');}
+// A new folder changes a derived desktop layout. Returning its unchanged positions must settle.
+await click('#folder-add');await until(()=>theme('document.querySelector("#positions")?.textContent==="1"'));await theme('window.flushStorage()');
+await click('#folder-add');await until(()=>theme('document.querySelector("#positions")?.textContent==="2"'));await theme('window.flushStorage()');
+await sleep(200);assert.equal(store.read('alpha').values['desktop.folders'].length,2);
+assert.equal(Object.keys(store.read('alpha').values['desktop.positions']).length,2);
+assert.ok(await theme('window.layoutRenders<40'),'folder/layout effects settle instead of hanging the renderer');
 await click('#add');await until(()=>theme('document.querySelector("#second").textContent==="8"'));assert.equal(await theme('window.flushStorage()'),true);
 assert.equal(new ThemeStorage(directory).read('alpha').values.count,8);
 await js('window.setThemeId("beta")');await until(()=>active()?.id!==first.id&&active());await until(()=>theme('document.querySelector("#count")?.textContent==="0"'));
@@ -73,7 +94,7 @@ store.request('alpha',{operation:'set',key:'count',value:20},'other-renderer');a
 await theme('chatter.requestThemeStorage({operation:"set",key:"spoof",value:1,themeId:"beta"})');assert.equal(store.read('alpha').values.spoof,1);assert.equal(store.read('beta').values.spoof,undefined,'theme code cannot choose a different namespace');
 await click('#reset');await theme('window.flushStorage()');await until(()=>theme('document.querySelector("#count")?.textContent==="0"'));assert.equal(store.read('alpha').values.count,undefined);
 assert.equal(await js('window.themeFailed||false'),false);
-console.log('PASS: real hook/preload/host persistence, shared consumers, identical-shell theme isolation, renderer restart, HTML reads, staged-write rejection, committed updates, namespace spoof protection and reset');
+console.log('PASS: real hook/preload/host persistence, desktop folder/layout no-op feedback, shared consumers, identical-shell theme isolation, renderer restart, HTML reads, staged-write rejection, committed updates, namespace spoof protection and reset');
 }).catch(async error=>{console.error(error);for(const entry of manager?.entries.values()??[]){console.error('entry',entry.id,entry.visible,entry.ready,await entry.view.webContents.executeJavaScript('({html:document.body.innerHTML.slice(0,1800),error:document.querySelector("#error")?.textContent})').catch(()=>null));}process.exitCode=1}).finally(()=>{manager?.destroy();host?.destroy();app.exit(process.exitCode??0)});`,
 );
 try {

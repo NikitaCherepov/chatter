@@ -1,6 +1,7 @@
 /// <reference lib="dom" />
+import type {ThemeToolPlacement} from './tool-surfaces-types';
 import { contextBridge, ipcRenderer } from 'electron';
-import type { AppearanceShellState, AppearanceDocumentRequest, AppearanceBridgeRequest } from './appearance-shell-types';
+import type { AppearanceShellState, AppearanceShellAction, AppearanceDocumentRequest, AppearanceBridgeRequest } from './appearance-shell-types';
 import type { ThemeStorageRequest, ThemeStorageSnapshot } from './theme-storage-types';
 import type {ThemeAiEvent,ThemeAgentOptions,ThemeImageOptions,ThemeAgentResult,ThemeGeneratedImage} from './theme-ai-types';
 // Sandboxed preloads cannot require local modules; keep in sync with theme-ai-types.
@@ -77,6 +78,8 @@ ipcRenderer.on('appearance-shell:result', (_event, reply: { requestId: string; r
   if (reply.error) pending.reject(new Error(reply.error)); else pending.resolve(reply.result);
 });
 ipcRenderer.on('appearance-shell:state', (_event, next: AppearanceShellState) => {
+  if(state?.tools?.scopeId!==next.tools?.scopeId){toolStatuses.clear();toolStatusListeners.forEach(listener=>listener());}
+  for(const id of toolStatuses.keys())if(!next.tools?.instances.some(item=>item.id===id&&item.presentation==='theme')){toolStatuses.delete(id);toolStatusListeners.forEach(listener=>listener());}
   if (next.activeChatId !== state?.activeChatId) { pasteEpoch++; currentPaste = undefined; }
   state = next;
   notifyEnvironment();
@@ -227,7 +230,50 @@ const settingsAction = (action: 'open'|'openSession' | 'edit' | 'save' | 'discar
       || typeof value === 'number' && Number.isFinite(value) || typeof value === 'string' && value.length <= 500))) return false;
   send({ type: 'settingsAction', action, sectionId, editorId: editor.id, ...(action === 'edit' ? { fieldId, value } : action === 'run' ? { actionId: fieldId } : {}) }); return true;
 };
+type ToolStatus = { id: string; ready: boolean; error?: string };
+const toolStatuses = new Map<string, ToolStatus>(),
+  toolStatusListeners = new Set<() => void>();
+ipcRenderer.on(
+  'appearance-shell:tool-status',
+  (_event, value: { toolId: string; ready: boolean; error?: string }) => {
+    if (!state?.tools?.instances.some((item) => item.id === value.toolId)) return;
+    toolStatuses.set(value.toolId, { id: value.toolId, ready: value.ready, error: value.error });
+    toolStatusListeners.forEach((listener) => listener());
+  },
+);
+const toolAction = (
+  action: 'open' | 'close' | 'minimize' | 'restore' | 'focus',
+  id: string,
+  presentation?: 'theme' | 'native' | 'external',
+) => {
+  if (!navigator.userActivation.isActive || !state?.tools) return false;
+  const tool = state.tools.catalog.find((tool) => tool.id === id);
+  if (
+    action === 'open'
+      ? !tool?.available || (presentation === 'theme' && !tool.embedded)
+      : !state.tools.instances.some(
+          (item) => item.id === id && (action !== 'minimize' || item.presentation === 'theme'),
+        )
+  )
+    return false;
+  send({
+    type: 'toolAction',
+    action,
+    ...(action === 'open' ? { toolId: id, ...(presentation ? { presentation } : {}) } : { id }),
+  } as AppearanceShellAction);
+  return true;
+};
+
 contextBridge.exposeInMainWorld('chatter', {
+  getToolsState:()=>state?.tools,
+  openTool:(id:string,options?:{presentation?:'theme'|'native'|'external'})=>toolAction('open',id,options?.presentation),
+  closeTool:(id:string)=>toolAction('close',id),minimizeTool:(id:string)=>toolAction('minimize',id),restoreTool:(id:string)=>toolAction('restore',id),focusTool:(id:string)=>toolAction('focus',id),
+  getToolSurface:(id:string)=>toolStatuses.get(id),
+  subscribeToolSurfaces:(listener:()=>void)=>{toolStatusListeners.add(listener);return()=>{toolStatusListeners.delete(listener);};},
+  placeToolSurface:(placement:ThemeToolPlacement)=>{
+   if(placement.scopeId!==state?.tools?.scopeId||!state?.tools?.instances.some(item=>item.id===placement.id&&item.presentation==='theme'))return false;
+   ipcRenderer.send('appearance-shell:tool-place',placement);return true;
+  },
   runAgent:(params:ThemeAgentOptions,onProgress?:(event:ThemeAiEvent)=>void,key?:string):Promise<ThemeAgentResult>=>aiRequest('runAgent',params,onProgress,key),
   generateImage:(params:ThemeImageOptions,onProgress?:(event:ThemeAiEvent)=>void,key?:string):Promise<ThemeGeneratedImage>=>aiRequest('generateImage',params,onProgress,key),
   cancelAiRequest,

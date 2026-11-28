@@ -17,6 +17,133 @@ const deferred = <T,>() => {
 };
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
+function sdkFixture(values: ThemeStorageSnapshot['values'] = {}) {
+  let snapshot: ThemeStorageSnapshot = { revision: 1, values: structuredClone(values) };
+  let notify: ((snapshot: ThemeStorageSnapshot) => void) | undefined;
+  const writes: any[] = [];
+  const client = new ThemeStorageClient(() => ({
+    subscribeThemeStorage: (listener) => {
+      notify = listener;
+      return () => {};
+    },
+    requestThemeStorage: async (request) => {
+      if (request.operation === 'read') return structuredClone(snapshot);
+      writes.push(structuredClone(request));
+      if (request.revision !== snapshot.revision) throw Error('theme_storage_conflict');
+      const next = { ...snapshot.values };
+      if (request.operation === 'remove') delete next[request.key];
+      else next[request.key] = request.value;
+      snapshot = { revision: snapshot.revision + 1, values: next };
+      return structuredClone(snapshot);
+    },
+  }));
+  return {
+    client,
+    writes,
+    read: () => snapshot,
+    external: (next: ThemeStorageSnapshot['values']) => {
+      snapshot = { revision: snapshot.revision + 1, values: structuredClone(next) };
+      notify?.(structuredClone(snapshot));
+    },
+  };
+}
+
+test('unchanged hydrated setters do not notify, queue writes or recreate pending folder data', async () => {
+  const { client, writes } = sdkFixture();
+  client.defaultValue('positions', {});
+  client.defaultValue('folders', []);
+  let notifications = 0;
+  const off = client.subscribe(() => notifications++);
+  await client.reload();
+  const initial = client.getSnapshot();
+  const before = notifications;
+  client.set('positions', (value) => value);
+  client.set('positions', {});
+  assert.equal(client.getSnapshot(), initial, 'empty derived layouts are a true no-op');
+  assert.equal(notifications, before);
+  assert.equal(initial.dirty, false);
+
+  client.set('folders', [{ id: 'new', name: 'Folder', items: [] }]);
+  const pending = client.getSnapshot();
+  const afterFolder = notifications;
+  for (let render = 0; render < 10; render++) client.set('positions', (value) => value);
+  client.set('folders', [{ items: [], name: 'Folder', id: 'new' }]);
+  assert.equal(client.getSnapshot(), pending);
+  assert.equal(client.getSnapshot().values.folders, pending.values.folders);
+  assert.equal(notifications, afterFolder, 'layout effects cannot form an update loop');
+  await client.flush();
+  assert.deepEqual(
+    writes.map((request) => request.key),
+    ['folders'],
+  );
+  off();
+});
+
+test('unchanged values retain identity across other keys, save metadata, bridge copies and reloads', async () => {
+  const fixture = sdkFixture({ folders: [{ id: 'one', items: [] }], positions: { one: { x: 0 } } });
+  const { client } = fixture;
+  const off = client.subscribe(() => {});
+  await client.reload();
+  const folders = client.getSnapshot().values.folders;
+  client.set('positions', { one: { x: 10 } });
+  const positions = client.getSnapshot().values.positions;
+  assert.equal(client.getSnapshot().values.folders, folders);
+  await client.flush();
+  assert.equal(client.getSnapshot().values.folders, folders);
+  assert.equal(client.getSnapshot().values.positions, positions);
+  const saved = client.getSnapshot();
+  await client.reload();
+  assert.equal(client.getSnapshot(), saved, 'an identical bridge snapshot does not rerender');
+  fixture.external({ ...fixture.read().values, tab: 'notes' });
+  assert.equal(client.getSnapshot().values.folders, folders);
+  assert.equal(client.getSnapshot().values.positions, positions);
+  fixture.external({ ...fixture.read().values, folders: [{ id: 'two', items: [] }] });
+  assert.notEqual(client.getSnapshot().values.folders, folders, 'real updates remain visible');
+  off();
+});
+
+test('edits equal to a fallback before hydration still rebase onto the saved value', async () => {
+  for (const update of [(value: number) => value * 2, 0]) {
+    const initial = deferred<ThemeStorageSnapshot>();
+    let saved = 10;
+    const client = new ThemeStorageClient(() => ({
+      subscribeThemeStorage: () => () => {},
+      requestThemeStorage: async (request) => {
+        if (request.operation === 'read') return initial.promise;
+        saved = request.value as number;
+        return { revision: 2, values: { count: saved } };
+      },
+    }));
+    client.defaultValue('count', 0);
+    const off = client.subscribe(() => {});
+    client.set('count', update);
+    initial.resolve({ revision: 1, values: { count: 10 } });
+    await client.reload();
+    const expected = typeof update === 'function' ? 20 : 0;
+    assert.equal(client.getSnapshot().values.count, expected);
+    await client.flush();
+    assert.equal(saved, expected);
+    off();
+  }
+});
+
+test('reset removes an explicitly saved fallback and an absent-key reset is a no-op', async () => {
+  const { client, writes, read } = sdkFixture({ positions: {} });
+  client.defaultValue('positions', {});
+  const off = client.subscribe(() => {});
+  await client.reload();
+  client.set('positions', null, true);
+  await client.flush();
+  assert.equal('positions' in read().values, false);
+  const saved = client.getSnapshot();
+  client.set('positions', null, true);
+  assert.equal(client.getSnapshot(), saved);
+  await client.flush();
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].operation, 'remove');
+  off();
+});
+
 test('atomic device storage survives restart, isolates themes and rejects invalid/corrupt data', () => {
   const directory = temporary();
   try {

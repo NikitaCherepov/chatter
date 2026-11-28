@@ -1,3 +1,4 @@
+import {TOOL_SURFACES_GUIDE} from './theme-tool-surfaces-documentation';
 import {SETTINGS_INTEGRATION_GUIDES} from './theme-settings-integrations-documentation';
 import { APPEARANCE_LABEL_KEYS } from './appearance-shell-types';
 
@@ -43,7 +44,8 @@ Reuse code while writing it:
 - docs/effects.md: Three/Fiber/Drei, Motion/GSAP, local assets, sound/music and lifecycle.
 - docs/drag-and-drop.md: dnd-kit, sortable lists, drag handles, keyboard input and app actions.
 - docs/chat-sdk.md: React chats, library, composer, models, messages, media and confirmations.
-- docs/library.md: chat/folder menus, available operations and custom forms.
+- docs/tool-surfaces.md: tool catalog, windows and native content slots.
+- docs/library.md: chat/folder menus and actions.
 - docs/runtime.md: state/useChatterState, navigation, isolation and user actions.
 - docs/messages.md: content, streaming, workLog, tools, message actions, variants and speech.
 - docs/session.md: model selection, context/token indicators and voice recording/transcription.
@@ -74,6 +76,7 @@ Local raster backgrounds use assets/image.png (PNG/JPEG/WebP/GIF, up to 8 MiB); 
 `;
 
 export const THEME_GUIDES: Record<string, string> = {
+  'tool-surfaces.md':TOOL_SURFACES_GUIDE,
   ...SETTINGS_INTEGRATION_GUIDES,
   'styling.md': `# Shared theme styling
 

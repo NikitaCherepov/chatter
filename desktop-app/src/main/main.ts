@@ -1,3 +1,5 @@
+import {ThemeToolHosts} from './theme-tool-hosts';
+import {TOOL_CATALOG} from './tool-surfaces-types';
 import { app, BrowserWindow, clipboard, desktopCapturer, dialog, ipcMain, Menu, Notification, protocol, screen, session, shell, Tray, type OpenDialogOptions } from 'electron';
 import { autoUpdater } from 'electron-updater';
 import { ThemeStorage } from './theme-storage';
@@ -138,7 +140,15 @@ protocol.registerSchemesAsPrivileged([
   { scheme: INTERACTIVE_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI:true, corsEnabled:true } },
   { scheme: 'chatter-theme', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
 ]);
-const interactivePreviews = new InteractivePreviews(undefined,(owner,url)=>themeStore(owner).readAsset(url), new ThemeStorage(path.join(app.getPath('userData'), 'theme-state')));
+const themeToolHosts = new ThemeToolHosts({
+  focus: (key, id) => interactivePreviews.toolFocused(key, id),
+  browser: toolId => toolId === 'youtube-music' ? youtubeMusicBrowser : chatterBrowser,
+  openExternal: url => openExternalHttpUrl(url),
+  load: (contents, query) => !app.isPackaged
+    ? contents.loadURL('http://localhost:5173/?' + new URLSearchParams(query))
+    : contents.loadFile(getRendererEntryPath(), { query }),
+});
+const interactivePreviews = new InteractivePreviews(undefined,(owner,url)=>themeStore(owner).readAsset(url), new ThemeStorage(path.join(app.getPath('userData'), 'theme-state')),themeToolHosts);
 const attachmentPicker = new AttachmentPicker();
 const attachmentPickerOwners = new Set<number>();
 ipcMain.handle(
@@ -1288,7 +1298,7 @@ function isTrustedRendererUrl(rawUrl: string): boolean {
 
 function isTrustedIpcSender(event: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent): boolean {
   const senderFrame = event.senderFrame;
-  const belongsToAppWindow = event.sender === mainWindow?.webContents
+  const belongsToAppWindow = themeToolHosts.trusted(event.sender)||event.sender === mainWindow?.webContents
     || [...detachedToolWindows.values()].some((window) => !window.isDestroyed() && event.sender === window.webContents);
   return belongsToAppWindow
     && senderFrame !== null
@@ -1305,7 +1315,7 @@ function assertTrustedIpcSender(event: Electron.IpcMainInvokeEvent): void {
 const textMenuActions = new WeakMap<Electron.WebContents, Set<TextMenuAction>>();
 app.on('web-contents-created', (_event, contents) => {
   contents.on('context-menu', (event, params) => {
-    const belongsToApp = contents === mainWindow?.webContents
+    const belongsToApp = themeToolHosts.trusted(contents)||contents === mainWindow?.webContents
       || [...detachedToolWindows.values()].some(window => !window.isDestroyed() && window.webContents === contents);
     if (!belongsToApp || !isTrustedRendererUrl(contents.getURL())) return;
     const items = getTextMenuItems(params);
@@ -1426,22 +1436,22 @@ ipcMain.handle('notifications:dismiss', (event, id: unknown) => {
   dismissDesktopNotification(id.trim());
 });
 
+function openExternalHttpUrl(rawUrl: string) {
+  try {
+    const url = new URL(rawUrl);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
+    void shell.openExternal(url.href).catch(error => {
+      console.error('Failed to open external URL:', error);
+    });
+  } catch {
+    // Ignore malformed URLs.
+  }
+}
+
 function createWindow() {
   const isDev = !app.isPackaged;
   const rendererEntryPath = getRendererEntryPath();
   let savedZoomLevel = readZoomLevel(app.getPath('userData'));
-
-  const openExternalHttpUrl = (rawUrl: string) => {
-    try {
-      const url = new URL(rawUrl);
-      if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
-      void shell.openExternal(url.toString()).catch((err) => {
-        console.error('[navigation] failed to open external URL:', err);
-      });
-    } catch {
-      // Ignore malformed URLs.
-    }
-  };
 
   mainWindow = new BrowserWindow({
     width: 1000,
@@ -1468,11 +1478,17 @@ function createWindow() {
   });
 
   chatterBrowser = new ChatterBrowser(mainWindow, {
-    onStateChange: scheduleChatterBrowserRegistrySync,
+    onFocus: owner => themeToolHosts.browserFocused(owner),
+    onStateChange: state => {
+      scheduleChatterBrowserRegistrySync();
+      themeToolHosts.broadcast('browser:state', state);
+    },
   });
   youtubeMusicBrowser = new ChatterBrowser(mainWindow, {
     homeUrl: 'https://music.youtube.com/',
     stateChannel: 'youtube-music:state',
+    onFocus: owner => themeToolHosts.browserFocused(owner),
+    onStateChange: state => themeToolHosts.broadcast('youtube-music:state', state),
   });
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
@@ -1563,6 +1579,8 @@ function createWindow() {
   }) => {
     assertTrustedIpcSender(event);
     if (!chatterBrowser) throw new Error('browser_unavailable');
+    const embedded = themeToolHosts.placeBrowser(event.sender, payload);
+    if (embedded) return embedded;
     const host = BrowserWindow.fromWebContents(event.sender) || undefined;
     return chatterBrowser.setVisible(payload?.visible === true, payload?.bounds, payload?.ownerId, host);
   });
@@ -1842,6 +1860,8 @@ function createWindow() {
   }) => {
     assertTrustedIpcSender(event);
     if (!youtubeMusicBrowser) throw new Error('youtube_music_unavailable');
+    const embedded = themeToolHosts.placeBrowser(event.sender, payload, 'youtube-music');
+    if (embedded) return embedded;
     const host = BrowserWindow.fromWebContents(event.sender) || undefined;
     return youtubeMusicBrowser.setVisible(payload?.visible === true, payload?.bounds, payload?.ownerId, host);
   });
@@ -1860,17 +1880,7 @@ function createWindow() {
   });
 
   // ── Detached tool windows ────────────────────────────────────────────────
-  const detachableToolIds = new Set([
-    'notebook',
-    'tasks',
-    'map',
-    'gallery',
-    'documents',
-    'browser',
-    'youtube-music',
-    'json-extractor',
-    'newspapers',
-  ]);
+  const detachableToolIds=new Set<string>(TOOL_CATALOG.map(tool=>tool.id));
 
   ipcMain.handle('tool-window:open', async (event, payload: {
     toolId?: string;

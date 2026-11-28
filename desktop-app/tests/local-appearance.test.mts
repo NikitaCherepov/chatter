@@ -79,7 +79,7 @@ try {
   // Editor declarations must resolve the bundled component API, not only runtime syntax.
   const virtualRoot = path.resolve('desktop-app/.theme-typecheck');
   const virtualFiles = new Map([
-    ...['settings-integrations-sdk.d.ts','settings-integrations-contract.d.ts','settings-import-types.d.ts','local-mcp-spec.d.ts'].map(name=>[path.join(virtualRoot,name),fs.readFileSync(path.join(directory,name),'utf8')]),
+    ...['tool-surfaces-sdk.d.ts','tool-surfaces-types.d.ts','settings-integrations-sdk.d.ts','settings-integrations-contract.d.ts','settings-import-types.d.ts','local-mcp-spec.d.ts'].map(name=>[path.join(virtualRoot,name),fs.readFileSync(path.join(directory,name),'utf8')]),
     [path.join(virtualRoot, 'chatter.d.ts'), fs.readFileSync(path.join(directory, 'chatter.d.ts'), 'utf8')],
     [path.join(virtualRoot, 'chatter-ui.d.ts'), fs.readFileSync(path.join(directory, 'chatter-ui.d.ts'), 'utf8')],
     [path.join(virtualRoot,'settings-sdk.d.ts'),fs.readFileSync(path.join(directory,'settings-sdk.d.ts'),'utf8')],
@@ -115,6 +115,10 @@ try {
   const originalDirectoryExists = compilerHost.directoryExists;
   compilerHost.directoryExists = (file: string) => path.normalize(file) === virtualRoot || path.normalize(file) === path.join(virtualRoot, 'components') || originalDirectoryExists?.(file) || false;
   for(const name of fs.readdirSync(path.join(directory,'examples/chat')))virtualFiles.set(path.join(virtualRoot,'components',name),fs.readFileSync(path.join(directory,'examples/chat',name),'utf8'));
+  assert.ok(store.readDocumentation().includes('docs/tool-surfaces.md'));
+  assert.ok(fs.readFileSync(path.join(directory, 'docs/tool-surfaces.md'), 'utf8').includes('multiple:false'));
+  for (const name of ['ToolDesktop.tsx', 'ToolFrame.tsx'])
+    virtualFiles.set(path.join(virtualRoot, 'components', name), fs.readFileSync(path.join(directory, 'examples/tools', name), 'utf8'));
   const editorProgram = ts.createProgram([...virtualFiles.keys()], compilerOptions, compilerHost);
   assert.deepEqual(ts.getPreEmitDiagnostics(editorProgram).filter((item: any) => item.category === ts.DiagnosticCategory.Error)
     .map((item: any) => ts.flattenDiagnosticMessageText(item.messageText, '\n')), [], 'generated @chatter/ui declarations type-check with the real React API');

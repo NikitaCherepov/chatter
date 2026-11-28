@@ -33,11 +33,11 @@ export function NotebookTool({ contentMax }: Props) {
   const [searchQuery, setSearchQuery] = useState('');
 
   // Editor state
-  const [editId, setEditId] = useState<number | null>(null);
+  const [editId, setEditId] = useState<number | null>(initialDraftRef.current.editId??null);
   const [title, setTitle] = useState(initialDraftRef.current.title);
   const [content, setContent] = useState(initialDraftRef.current.content);
-  const [originalTitle, setOriginalTitle] = useState('');
-  const [originalContent, setOriginalContent] = useState('');
+  const [originalTitle, setOriginalTitle] = useState(initialDraftRef.current.originalTitle??'');
+  const [originalContent, setOriginalContent] = useState(initialDraftRef.current.originalContent??'');
 
   const isEditing = editId !== null;
   const isDirty = title.trim() !== originalTitle.trim() || content.trim() !== originalContent.trim();
@@ -106,9 +106,9 @@ export function NotebookTool({ contentMax }: Props) {
     setNotebookDraftState({
       title,
       content,
-      isOpen: view === 'editor',
+      isOpen: view === 'editor',editId,originalTitle,originalContent,
     });
-  }, [title, content, view]);
+  }, [title, content, view,editId,originalTitle,originalContent]);
 
   const openEditor = (note?: api.NoteDto) => {
     if (note) {

@@ -1,3 +1,4 @@
+import {TOOL_CATALOG} from '../../main/tool-surfaces-types';
 import React, { useCallback, useEffect, useLayoutEffect, useState, useMemo, useRef, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
@@ -111,63 +112,25 @@ const TOOL_ICON_NEWSPAPERS = (
   </svg>
 );
 
-const buildTools = (contentMax: number, t: (key: string) => string): ToolEntry[] => [
-  {
-    id: 'notebook',
-    title: t('tools.panel.notebook'),
-    description: t('tools.panel.notes'),
-    icon: TOOL_ICON_NOTEBOOK,
-    contentMax,
-  },
-  {
-    id: 'tasks',
-    title: t('tools.panel.tasks'),
-    description: t('tools.panel.scheduled'),
-    icon: TOOL_ICON_TASKS,
-  },
-  {
-    id: 'map',
-    title: t('tools.panel.map'),
-    description: t('tools.panel.placesRoutes'),
-    icon: TOOL_ICON_MAP,
-  },
-  {
-    id: 'gallery',
-    title: t('tools.panel.gallery'),
-    description: t('tools.panel.chatPhotos'),
-    icon: TOOL_ICON_GALLERY,
-  },
-  {
-    id: 'documents',
-    title: t('tools.panel.documents'),
-    description: t('tools.panel.chatFiles'),
-    icon: TOOL_ICON_DOCUMENTS,
-  },
-  {
-    id: 'browser',
-    title: t('tools.panel.browser'),
-    description: t('tools.panel.webPages'),
-    icon: TOOL_ICON_BROWSER,
-  },
-  {
-    id: 'youtube-music',
-    title: t('tools.panel.youtubeMusic'),
-    description: t('tools.panel.youtubeMusicDescription'),
-    icon: TOOL_ICON_YOUTUBE_MUSIC,
-  },
-  {
-    id: 'json-extractor',
-    title: t('tools.panel.jsonExtractor'),
-    description: t('tools.panel.jsonExtractorDescription'),
-    icon: TOOL_ICON_JSON_EXTRACTOR,
-  },
-  {
-    id: 'newspapers',
-    title: t('tools.panel.newspapers'),
-    description: t('tools.panel.newspapersDescription'),
-    icon: TOOL_ICON_NEWSPAPERS,
-  },
-];
+const toolIcons: Record<string, React.ReactNode> = {
+  notebook: TOOL_ICON_NOTEBOOK,
+  tasks: TOOL_ICON_TASKS,
+  map: TOOL_ICON_MAP,
+  gallery: TOOL_ICON_GALLERY,
+  documents: TOOL_ICON_DOCUMENTS,
+  browser: TOOL_ICON_BROWSER,
+  'youtube-music': TOOL_ICON_YOUTUBE_MUSIC,
+  'json-extractor': TOOL_ICON_JSON_EXTRACTOR,
+  newspapers: TOOL_ICON_NEWSPAPERS,
+};
+const buildTools = (contentMax: number, t: (key: string) => string): ToolEntry[] =>
+  TOOL_CATALOG.map((tool) => ({
+    id: tool.id,
+    title: t(tool.title),
+    description: t(tool.description),
+    icon: toolIcons[tool.id],
+    ...(tool.id === 'notebook' ? { contentMax } : {}),
+  }));
 
 // ── Component ────────────────────────────────────────────────────────────
 
