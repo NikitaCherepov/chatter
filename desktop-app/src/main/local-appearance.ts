@@ -8,6 +8,7 @@ import {CHAT_SDK_TYPES,CHAT_STORE_TYPES,CHAT_SDK_UI_EXPORTS} from './theme-chat-
 import {EFFECTS_SDK_TYPES,EFFECTS_CONTRACT_TYPES} from './theme-effects-sdk-declarations';
 import {STORAGE_SDK_TYPES,STORAGE_CONTRACT_TYPES} from './theme-storage-sdk-declarations';
 import {AI_SDK_TYPES,AI_CONTRACT_TYPES} from './theme-ai-sdk-declarations';
+import {CUSTOM_TOOLS_TYPES} from './theme-custom-tools-declarations';
 import {CHAT_SETTINGS_SDK_TYPES} from './theme-chat-settings-sdk-declarations';
 import {THEME_CHAT_STARTER} from './theme-chat-sdk-examples';
 import {THEME_EFFECTS_EXAMPLES} from './theme-effects-documentation';
@@ -440,6 +441,7 @@ export class LocalAppearanceStore {
       this.write(directory+'/theme-storage-sdk.d.ts',STORAGE_SDK_TYPES);
       this.write(directory+'/theme-storage-types.d.ts',STORAGE_CONTRACT_TYPES);
       this.write(directory+'/ai-sdk.d.ts',AI_SDK_TYPES);
+      this.write(directory+'/custom-tools-sdk.d.ts',CUSTOM_TOOLS_TYPES);
       this.write(directory+'/chat-settings-sdk.d.ts',CHAT_SETTINGS_SDK_TYPES);
       this.write(directory+'/tool-surfaces-sdk.d.ts',TOOL_SURFACES_SDK_TYPES);this.write(directory+'/tool-surfaces-types.d.ts',TOOL_SURFACES_TYPES);
       this.write(directory+'/settings-integrations-sdk.d.ts',SETTINGS_INTEGRATIONS_SDK_TYPES);
@@ -880,6 +882,7 @@ export class LocalAppearanceStore {
     this.write('theme-storage-sdk.d.ts',STORAGE_SDK_TYPES);
     this.write('theme-storage-types.d.ts',STORAGE_CONTRACT_TYPES);
     this.write('ai-sdk.d.ts',AI_SDK_TYPES);
+    this.write('custom-tools-sdk.d.ts',CUSTOM_TOOLS_TYPES);
     this.write('chat-settings-sdk.d.ts',CHAT_SETTINGS_SDK_TYPES);
     this.write('tool-surfaces-sdk.d.ts',TOOL_SURFACES_SDK_TYPES);this.write('tool-surfaces-types.d.ts',TOOL_SURFACES_TYPES);
     this.write('settings-integrations-sdk.d.ts',SETTINGS_INTEGRATIONS_SDK_TYPES);
@@ -1012,6 +1015,8 @@ declare global {interface Window {chatter:ThemeAPI}}
 `;
 
 const appearanceUIDeclarations = `declare module '@chatter/ui' {
+  export const useThemeTools:typeof import('./custom-tools-sdk').useThemeTools;
+  export type ThemeTool=import('./custom-tools-sdk').ThemeTool;
   export const useChatSettings:typeof import('./chat-settings-sdk').useChatSettings;
   export const useChatRoom:typeof import('./chat-settings-sdk').useChatRoom;
   export const useRoomInvites:typeof import('./chat-settings-sdk').useRoomInvites;

@@ -1,3 +1,4 @@
+import {listThemeTools,callThemeTool} from './theme-tools.js';
 import type { Tool } from './types.js';
 import { readChatContextTool } from './chats/read-chat-context.js';
 import { searchChatHistoryTool } from './chats/search-chat-history.js';
@@ -33,12 +34,14 @@ export const toolRegistry: Readonly<Record<string, Tool>> = {
   newspapers_list: newspapersListTool,
   newspaper_issue_contents: newspaperIssueContentsTool,
   read_newspaper_item: readNewspaperItemTool,
+  list_theme_tools:listThemeTools,
+  call_theme_tool:callThemeTool,
   get_theme_docs: getThemeDocsTool,
   suggest_appearance: suggestAppearanceTool,
 };
 
 // Desktop tools share dispatch with server tools but are advertised only when Desktop is available.
-const desktopTools = [getThemeDocsTool, suggestAppearanceTool];
+const desktopTools = [getThemeDocsTool, suggestAppearanceTool,listThemeTools,callThemeTool];
 export const desktopToolDefinitions = desktopTools.map(tool => tool.definition);
 export const modularToolDefinitions = Object.values(toolRegistry)
   .filter(tool => !desktopTools.includes(tool))

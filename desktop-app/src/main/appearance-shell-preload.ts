@@ -31,6 +31,19 @@ const requestThemeStorage = (request: ThemeStorageRequest): Promise<ThemeStorage
 });
 
 // This preload exposes only the appearance navigator contract in its isolated renderer.
+let toolHandler:((name:string,args:any,context:any)=>unknown)|undefined;
+let toolRegistration:string|undefined;
+const toolCalls=new Map<string,AbortController>();
+ipcRenderer.on('appearance-shell:custom-tool-cancel',(_event,id:string)=>{toolCalls.get(id)?.abort();toolCalls.delete(id);void toolHandler?.('',{},{id,cancelled:true});});
+ipcRenderer.on('appearance-shell:custom-tool-call',async(_event,call:any)=>{
+ const controller=new AbortController();toolCalls.set(call.id,controller);
+ try {
+  if(!toolHandler||call.registrationId!==toolRegistration)throw Error('theme_tool_unavailable');
+  const result=await toolHandler(call.name,call.args,{chatId:call.chatId,id:call.id});
+  if(!controller.signal.aborted)ipcRenderer.send('appearance-shell:custom-tool-result',{id:call.id,result:result??null});
+ }catch(error:any){if(!controller.signal.aborted)ipcRenderer.send('appearance-shell:custom-tool-result',{id:call.id,error:String(error?.message||'theme_tool_failed').slice(0,500)});}
+ finally{toolCalls.delete(call.id);}
+});
 let state: AppearanceShellState | undefined;
 let runtimeReady=false;
 const reportReady=()=>{if(runtimeReady)return;runtimeReady=true;ipcRenderer.send('appearance-shell:ready');};
@@ -280,6 +293,13 @@ contextBridge.exposeInMainWorld('chatter', {
   assetSource,
   getThemeEnvironment:environment,
   subscribeThemeEnvironment:(listener:(value:unknown)=>void)=>{environmentListeners.add(listener);listener(environment());return()=>{environmentListeners.delete(listener);};},
+  registerTools:(definitions:unknown,handler:(name:string,args:any,context:any)=>unknown)=>{
+    const registrationId=crypto.randomUUID();toolRegistration=registrationId;toolHandler=handler;
+    ipcRenderer.send('appearance-shell:custom-tools',{registrationId,definitions});
+    return ()=>{if(toolRegistration!==registrationId)return;toolRegistration=undefined;toolHandler=undefined;
+      for(const call of toolCalls.values())call.abort();toolCalls.clear();
+      ipcRenderer.send('appearance-shell:custom-tools',{registrationId,definitions:[]});};
+  },
   requestThemeStorage,
   subscribeThemeStorage: (listener: (snapshot: ThemeStorageSnapshot) => void) => { storageListeners.add(listener); return () => { storageListeners.delete(listener); }; },
   setThemeEffectsPreferences:(patch:unknown)=>{if(!navigator.userActivation.isActive||!state?.themeEffects)return false;send({type:'themePreferences',patch});return true;},

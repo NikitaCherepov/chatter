@@ -234,6 +234,7 @@ ipcMain.handle('interactive-preview:place', (event, placement: InteractivePlacem
   assertTrustedIpcSender(event);
   interactivePreviews.place(event.sender, placement);
 });
+ipcMain.handle('theme-tools:request',(event,payload)=>{assertTrustedIpcSender(event);return interactivePreviews.requestCustomTool(event.sender,payload);});
 ipcMain.handle('interactive-preview:appearance-state', (event, id: string, state: AppearanceShellState) => {
   assertTrustedIpcSender(event);
   interactivePreviews.updateAppearanceState(event.sender, id, state);

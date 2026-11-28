@@ -33,6 +33,34 @@ type Entry = {
 /** One non-persistent session and renderer per preview. No preload, IPC or browser-tool reuse. */
 export class InteractivePreviews {
   private entries = new Map<string, Entry>();
+  private customTools=new Map<string,{registrationId:string;definitions:any[]}>();
+  private customCalls=new Map<string,{entryId:string;resolve:(value:unknown)=>void;reject:(error:Error)=>void;timer:ReturnType<typeof setTimeout>}>();
+  async requestCustomTool(owner:WebContents,payload:any):Promise<unknown>{
+    if(!payload||!Number.isSafeInteger(payload.chatId)||payload.chatId<=0)throw Error('theme_tool_chat_required');
+    const candidates=[...this.entries.values()].filter(entry=>entry.owner===owner&&entry.visible&&entry.runtimeVisible&&entry.ready&&entry.appearance?.state?.activeChatId===payload.chatId&&entry.appearance?.state?.scopeId);
+    if(candidates.length!==1)throw Error('theme_tools_unavailable');
+    const entry=candidates[0],registration=this.customTools.get(entry.id);
+    if(!registration)throw Error('theme_tools_unavailable');
+    if(payload.action==='list')return {registrationId:registration.registrationId,tools:registration.definitions};
+    if(payload.action!=='call'||payload.registrationId!==registration.registrationId||!registration.definitions.some(tool=>tool.name===payload.name))throw Error('theme_tool_unavailable');
+    if(this.customCalls.size>=16)throw Error('theme_tools_busy');
+    const id=randomUUID(),scope=entry.appearance!.state!.scopeId;
+    return new Promise((resolve,reject)=>{
+      const timer=setTimeout(()=>{this.customCalls.delete(id);if(!entry.view.webContents.isDestroyed())entry.view.webContents.send('appearance-shell:custom-tool-cancel',id);reject(Error('theme_tool_timeout'));},30000);
+      this.customCalls.set(id,{entryId:entry.id,timer,reject,resolve:value=>{
+        if(!entry.visible||entry.appearance?.state?.scopeId!==scope||entry.appearance?.state?.activeChatId!==payload.chatId||this.customTools.get(entry.id)?.registrationId!==registration.registrationId)reject(Error('theme_tool_scope_changed'));
+        else resolve(value);
+      }});
+      entry.view.webContents.send('appearance-shell:custom-tool-call',{id,registrationId:registration.registrationId,name:payload.name,args:payload.args,chatId:payload.chatId});
+    });
+  }
+  private cancelCustomTools(entryId:string){
+    const entry=this.entries.get(entryId);
+    for(const [id,pending] of this.customCalls)if(pending.entryId===entryId){
+      clearTimeout(pending.timer);this.customCalls.delete(id);pending.reject(Error('theme_tool_scope_changed'));
+      if(entry&&!entry.view.webContents.isDestroyed())entry.view.webContents.send('appearance-shell:custom-tool-cancel',id);
+    }
+  }
   private runtime: string | null = null;
   constructor(private runtimeFile = path.join(__dirname, '../interactive/runtime.js'),private readAsset?:(owner:WebContents,url:string)=>{data:Uint8Array;mimeType:string}, private storage?: ThemeStorage,private tools?:ThemeToolHosts) {}
 
@@ -142,6 +170,21 @@ export class InteractivePreviews {
         const pending=typeof value==='string'?entry.documentRequests.get(value):undefined;
         if(pending)this.resolveAppearanceDocument(owner,id,value,null,pending.request.method==='ai'?'ai_canceled':'settings_request_canceled');
         return;
+      }
+      if(channel==='appearance-shell:custom-tools'){
+        if(typeof value?.registrationId!=='string'||value.registrationId.length>80||!Array.isArray(value.definitions)||value.definitions.length>64)return;
+        if(value.definitions.length===0){this.cancelCustomTools(id);if(this.customTools.get(id)?.registrationId===value.registrationId)this.customTools.delete(id);return;}
+        if(JSON.stringify(value.definitions).length>64000||new Set(value.definitions.map((tool:any)=>tool?.name)).size!==value.definitions.length)return;
+        if(!value.definitions.every((tool:any)=>/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/.test(tool?.name)&&typeof tool.description==='string'&&tool.description.length<=2000&&tool.parameters?.type==='object'))return;
+        this.cancelCustomTools(id);
+        this.customTools.set(id,{registrationId:value.registrationId,definitions:value.definitions.map(({name,description,parameters}:any)=>({name,description,parameters}))});return;
+      }
+      if(channel==='appearance-shell:custom-tool-result'){
+        const pending=this.customCalls.get(value?.id);if(!pending||pending.entryId!==id)return;
+        this.customCalls.delete(value.id);clearTimeout(pending.timer);
+        if(value.error)pending.reject(Error(String(value.error).slice(0,500)));
+        else if(JSON.stringify(value.result??null).length>64000)pending.reject(Error('theme_tool_result_too_large'));
+        else pending.resolve(value.result??null);return;
       }
       if (channel === 'appearance-shell:storage') {
         if (typeof value?.requestId !== 'string' || value.requestId.length > 100) return;
@@ -316,6 +359,7 @@ export class InteractivePreviews {
       this.tools?.release(entry.id);
       entry.toolPlacements.clear();
     }
+    if(entry.appearance.state?.scopeId!==state.scopeId||entry.appearance.state?.activeChatId!==state.activeChatId)this.cancelCustomTools(id);
     entry.appearance.state = state;
     if (toolsChanged) {
       this.tools?.reconcile(entry.id, state.tools);
@@ -365,6 +409,7 @@ export class InteractivePreviews {
   private notifyVisibility(entry:Entry,force=false){
     const visible=entry.visible&&entry.host.isVisible()&&!entry.host.isMinimized();
     if(!force&&entry.runtimeVisible===visible)return;entry.runtimeVisible=visible;
+    if(!visible)this.cancelCustomTools(entry.id);
     if(visible)this.syncTools(entry);else this.tools?.hide(entry.id);
     if(!entry.view.webContents.isDestroyed())entry.view.webContents.send('appearance-shell:visibility',visible);
     if(entry.appearance&&!entry.view.webContents.isLoading())this.emit(entry,'ready',{visible});
@@ -474,6 +519,8 @@ export class InteractivePreviews {
     const entry = this.entries.get(id);
     if (!entry) return;
     this.entries.delete(id);
+    this.customTools.delete(id);
+    for(const [requestId,pending] of this.customCalls)if(pending.entryId===id){clearTimeout(pending.timer);pending.reject(Error('theme_tool_unavailable'));this.customCalls.delete(requestId);}
     this.tools?.release(id);
     for (const pending of entry.imageRequests.values()) { pending.controller.abort(); pending.resolve(null); }
     for (const pending of entry.documentRequests.values()) {

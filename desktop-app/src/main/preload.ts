@@ -10,6 +10,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   readPickedAttachment: (id: string, index: number) => ipcRenderer.invoke('composer:read-picked-file', id, index),
   releasePickedAttachments: (id: string) => ipcRenderer.invoke('composer:release-picked-files', id),
   interactiveCreate: (input: InteractiveInput) => ipcRenderer.invoke('interactive-preview:create', input),
+  customThemeTool: (payload:unknown)=>ipcRenderer.invoke('theme-tools:request',payload),
   localAppearance: (payload: unknown) => ipcRenderer.invoke('themes:manage', payload),
   onLocalAppearanceChanged: (callback: () => void) => {
     const listener = () => callback();

@@ -1770,6 +1770,9 @@ async function handleExecuteIpc(msg: { request_id: string; ipc_type: string; pay
         if (ws !== requestSocket || requestSocket?.readyState !== WebSocket.OPEN) throw new Error('appearance_scope_changed');
         wsCallbacks.onDesktopAction?.({ action: 'suggest_appearance', value: { proposal_id: crypto.randomUUID(), profile, local_draft: profile.id } });
       } : undefined);
+    } else if(ipc_type==='theme_tool'){
+      result=await (window.electronAPI as any)?.customThemeTool(payload);
+      if(ws!==requestSocket)throw Error('theme_tool_scope_changed');
     } else if(ipc_type==='mcp_control'){
       if(!window.electronAPI?.localMcpControl)throw new Error('mcp_desktop_upgrade_required');
       localMcpRequests.add(request_id);

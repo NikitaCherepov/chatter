@@ -1,3 +1,4 @@
+import {CUSTOM_TOOLS_GUIDE} from './theme-custom-tools-documentation';
 import {THEME_ROOMS_GUIDE} from './theme-room-documentation';
 import {TOOL_SURFACES_GUIDE} from './theme-tool-surfaces-documentation';
 import {SETTINGS_INTEGRATION_GUIDES} from './theme-settings-integrations-documentation';
@@ -50,6 +51,7 @@ Reuse code while writing it:
 - docs/runtime.md: state/useChatterState, navigation, isolation and user actions.
 - docs/messages.md: content, streaming, workLog, tools, message actions, variants and speech.
 - docs/session.md: model selection, context/token indicators and voice recording/transcription.
+- docs/custom-tools.md: register custom scene/state tools callable by the model.
 - docs/rooms.md: native shared rooms, agents and turn control.
 - docs/chat-settings.md: per-chat preferences, character/persona, intuition and instructions.
 - docs/settings-sdk.md: headless editors, shared drafts, typed operations and queries.
@@ -78,6 +80,7 @@ Local raster backgrounds use assets/image.png (PNG/JPEG/WebP/GIF, up to 8 MiB); 
 `;
 
 export const THEME_GUIDES: Record<string, string> = {
+ 'custom-tools.md':CUSTOM_TOOLS_GUIDE,
  'rooms.md':THEME_ROOMS_GUIDE,
   'tool-surfaces.md':TOOL_SURFACES_GUIDE,
   ...SETTINGS_INTEGRATION_GUIDES,
