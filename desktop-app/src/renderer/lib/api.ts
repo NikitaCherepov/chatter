@@ -670,8 +670,8 @@ export type RoomInviteInfo = {
 };
 
 /** Build a chatter:// deep link like the existing server connection link. */
-export function buildRoomInviteLink(invite: RoomInvite): string {
-  const serverBase = (typeof API_BASE === 'string' ? API_BASE : '').replace(/\/+$/, '');
+export function buildRoomInviteLink(invite: RoomInvite, apiBase = API_BASE): string {
+  const serverBase = (typeof apiBase === 'string' ? apiBase : '').replace(/\/+$/, '');
   return `chatter://join-room?server=${encodeURIComponent(serverBase)}&token=${encodeURIComponent(invite.token)}`;
 }
 

@@ -120,12 +120,13 @@ export type AppearanceShellState = {
   view: 'home' | 'conversation';
   activeChatId: number | null;
   messages: Array<AppearanceMessageContent & { id: number; role: string; createdAt: number;
-    timelineIndex?:number|null; archived?:boolean;
+    timelineIndex?:number|null; archived?:boolean; agentId?:number|null; agentName?:string|null; authorId?:number|null; authorName?:string|null; isOwn?:boolean;
     variantIndex: number; variantCount: number; actions: AppearanceMessageActionName[]; editableContent?: string; info?: AppearanceMessageInfo }>;
   models?: AppearanceModels;
   context?: AppearanceContext;
   voice?: AppearanceVoice;
   settings?: ThemeSettingsState;
+  room?:import('../interactive/settings-contract').SettingsChatRoom;
   tools?:ThemeToolsState;
   speech: { messageId: number | null; status: 'idle' | 'loading' | 'playing' | 'paused' };
   confirmations: AppearanceConfirmation[];

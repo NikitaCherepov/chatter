@@ -922,7 +922,7 @@ export type SettingsSection={id:string;groupId:string;label:string;mode:'native'
 export type SettingsSearchResult={sectionId:string;key:string;title:string;sectionTitle:string;fieldId:string|null;operationId:string|null;native:boolean};
 export type SettingsState={scopeId?:string;groups:{id:string;label:string}[];sections:SettingsSection[];query:string;results:SettingsSearchResult[];hasMoreResults:boolean;editors?:Record<string,NonNullable<SettingsState['editor']>>;editor:{id:string;sectionId:string;loading:boolean;busy:boolean;dirty:boolean;error:string|null;progress?:{phase:string;message?:string;done?:number;total?:number}|null;fields:SettingsField[];groups:{id:string;label:string}[];actions:{id:string;label:string;disabled:boolean;active:boolean}[];requests:SettingsRequestDescriptor[];links:{id:string;label:string;sectionId:string;target:string}[]}|null};
 ${SETTINGS_REQUEST_DECLARATIONS}
-export type Message={timelineIndex:number|null;archived:boolean;id:number;role:string;content:string;createdAt:number;streaming:boolean;reasoningContent:string;workLog:WorkLogStep[];toolStatus:string|null;variantIndex:number;variantCount:number;actions:MessageAction[];editableContent?:string;info:MessageInfo;images:{url:string;type:'user_photo'|'generated'|'external'}[];attachments:{url:string;name:string;filename:string;mimeType:string;sizeBytes:number}[]};
+export type Message={timelineIndex:number|null;archived:boolean;agentId?:number|null;agentName?:string|null;authorId?:number|null;authorName?:string|null;isOwn?:boolean;id:number;role:string;content:string;createdAt:number;streaming:boolean;reasoningContent:string;workLog:WorkLogStep[];toolStatus:string|null;variantIndex:number;variantCount:number;actions:MessageAction[];editableContent?:string;info:MessageInfo;images:{url:string;type:'user_photo'|'generated'|'external'}[];attachments:{url:string;name:string;filename:string;mimeType:string;sizeBytes:number}[]};
 export type MessageContent=Pick<Message,'content'|'reasoningContent'|'workLog'|'toolStatus'|'streaming'|'images'|'attachments'>;
 export type ConfirmationNode={type:'text'|'code'|'markdown'|'json'|'email';text:string}|{type:'diff';before:string;after:string}|{type:'group';label?:string;children:ConfirmationNode[]}|{type:'field';fieldId:string}|{type:'action';actionId:string};
 export type ConfirmationField={id:string;label:string;type:string;value:string|boolean;disabled:boolean;options?:{value:string;label:string}[]};
@@ -944,6 +944,7 @@ export type ThemeState = {
   view:'home'|'conversation';activeChatId:number|null;query:string;loading:boolean;
   messages:Message[];
   models:Models;context:Context;voice:Voice;
+  room?:SettingsChatRoom;
   tools?:import('./tool-surfaces-types').ThemeToolsState;
   settings:SettingsState;
   speech:{messageId:number|null;status:'idle'|'loading'|'playing'|'paused'};
@@ -1012,6 +1013,15 @@ declare global {interface Window {chatter:ThemeAPI}}
 
 const appearanceUIDeclarations = `declare module '@chatter/ui' {
   export const useChatSettings:typeof import('./chat-settings-sdk').useChatSettings;
+  export const useChatRoom:typeof import('./chat-settings-sdk').useChatRoom;
+  export const useRoomInvites:typeof import('./chat-settings-sdk').useRoomInvites;
+  export const useRoomInvitation:typeof import('./chat-settings-sdk').useRoomInvitation;
+  export type SettingsChatRoom=import('./chatter').SettingsChatRoom;
+  export type SettingsRoomAgent=import('./chatter').SettingsRoomAgent;
+  export type SettingsRoomPatch=import('./chatter').SettingsRoomPatch;
+  export type SettingsRoomAgentPatch=import('./chatter').SettingsRoomAgentPatch;
+  export type SettingsRoomInvite=import('./chatter').SettingsRoomInvite;
+  export type SettingsRoomInviteInfo=import('./chatter').SettingsRoomInviteInfo;
   export type SettingsChatPreferences=import('./chatter').SettingsChatPreferences;
   export type SettingsChatConfiguration=import('./chatter').SettingsChatConfiguration;
   export type SettingsChatMemory=import('./chatter').SettingsChatMemory;

@@ -317,6 +317,7 @@ const { createThemeSettingsRequests } = load('../src/renderer/lib/theme-settings
   './settings-import-requests':{createImportSettingsRequests:()=>({})},
   './theme-profile-settings': { createThemeProfileRequests: () => ({}) },
   './theme-chat-settings': { createChatSettingsRequests: () => () => {} },
+  './theme-room-requests': { createChatRoomRequests: () => () => {} },
   './api': {},
   './memory-settings-service': {},
   './intuition-service': intuitionApi,

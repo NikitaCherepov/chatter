@@ -10,6 +10,12 @@ export type SettingsChatCreation={title?:string;promptId?:number|null;personaId?
 export type SettingsChatPreferences={memory_mode:'off'|'general'|'chat'|'both';write_target:'general'|'chat';message_search_scope:'all'|'current';roleplay_mode:0|1;prompt_injection_protection:'automatic'|'enabled'|'disabled';automatic_memory_mode:'automatic'|'enabled'|'disabled';memory_result_limit:number|null;persona_override_id:number|null};
 export type SettingsChatMemory=SettingsChatPreferences&{general_space_id:number;chat_space_id:number|null;effective?:{automaticMemory:boolean;resultLimit:number;inheritedResultLimit:number;inheritedAutomaticMemory:boolean}};
 export type SettingsChatConfiguration={chatId:number;settings:SettingsChatMemory;prompt:{prompt_id:number|null;room_enabled:boolean;effective_prompt?:{id:number;name:string;image_url:string|null}|null};prompts:{id:number;name:string;description:string;imageUrl:string|null}[];personas:{id:number;name:string;description:string;primary:boolean;active:boolean;imageUrl:string|null}[]};
+export type SettingsRoomAgent={id:number;name:string;source_prompt_id:number|null;ownerUserId:number;sortOrder:number;access:'private'|'shared';prompt_content?:string;canEdit:boolean;canRun:boolean};
+export type SettingsChatRoom={chatId:number;enabled:boolean;response_mode:'manual'|'round';auto_respond:boolean;next_agent_id:number|null;canManage:boolean;canLeave:boolean;agents:SettingsRoomAgent[];members:{user_id:number;name:string|null;role:'admin'|'member';isSelf:boolean;canRemove:boolean;response_mode:'manual'|'round';auto_respond:boolean;next_agent_id:number|null;sort_order:number;joined_at:string}[]};
+export type SettingsRoomInvite={token:string;chatId:number;createdBy:number;createdAt:number;expiresAt:number|null;link:string};
+export type SettingsRoomInviteInfo={chatId:number;title:string;inviterName:string|null};
+export type SettingsRoomPatch={response_mode?:'manual'|'round';auto_respond?:boolean;next_agent_id?:number|null};
+export type SettingsRoomAgentPatch={name?:string;prompt_content?:string;access?:'private'|'shared'};
 export type SettingsCreatedChat={chatId:number;messageId:number|null};
 export type SettingsPersona={id:number;name:string;description:string;coreMemory:string;userInstructions:string;imageUrl:string|null;allowCoreMemoryUpdate:boolean;primary:boolean;active:boolean};
 export type SettingsPersonaInput={name:string;description:string;coreMemory:string;userInstructions?:string;allowCoreMemoryUpdate:boolean};
@@ -89,6 +95,25 @@ export type SettingsRequestContract={
   changeLogin:{params:{currentPassword:string;newLogin:string};result:{ok:boolean;login:string;reauthenticationRequired:true}};
  };
  memory:{
+  getChatRoom:{params:{chatId:number};result:{chatId:number;room:SettingsChatRoom}};
+  getRoomInviteInfo:{params:{invite:string};result:SettingsRoomInviteInfo};
+  joinRoomInvite:{params:{invite:string;confirmed:true;open?:boolean};result:{chatId:number;room:SettingsChatRoom}};
+  listRoomInvites:{params:{chatId:number};result:{chatId:number;invites:SettingsRoomInvite[]}};
+  createRoomInvite:{params:{chatId:number};result:{chatId:number;invite:SettingsRoomInvite;invites:SettingsRoomInvite[]}};
+  revokeRoomInvite:{params:{chatId:number;token:string;confirmed:true};result:{chatId:number;invites:SettingsRoomInvite[]}};
+  removeRoomMember:{params:{chatId:number;userId:number;confirmed:true};result:{chatId:number;room:SettingsChatRoom}};
+  orderRoomAgents:{params:{chatId:number;ids:number[]};result:{chatId:number;room:SettingsChatRoom}};
+  orderRoomMembers:{params:{chatId:number;ids:number[]};result:{chatId:number;room:SettingsChatRoom}};
+  leaveChatRoom:{params:{chatId:number;confirmed:true};result:{ok:true;chatId:number}};
+  deleteChatRoom:{params:{chatId:number;confirmed:true};result:{chatId:number;room:SettingsChatRoom}};
+
+  createChatRoom:{params:{chatId:number};result:{chatId:number;room:SettingsChatRoom}};
+  addRoomAgent:{params:{chatId:number;promptId:number;name?:string};result:{chatId:number;room:SettingsChatRoom}};
+  updateRoomAgent:{params:{chatId:number;agentId:number;fields:SettingsRoomAgentPatch};result:{chatId:number;room:SettingsChatRoom}};
+  removeRoomAgent:{params:{chatId:number;agentId:number;confirmed:true};result:{chatId:number;room:SettingsChatRoom}};
+  configureChatRoom:{params:{chatId:number;settings:SettingsRoomPatch};result:{chatId:number;room:SettingsChatRoom}};
+  runRoomAgents:{params:{chatId:number;agentIds:number[]};result:{ok:boolean}};
+
   getChatSettings:{params:{chatId:number};result:SettingsChatConfiguration};
   saveChatSettings:{params:{chatId:number;settings:SettingsChatPreferences};result:{settings:SettingsChatMemory}};
   saveChatPrompt:{params:{chatId:number;promptId:number|null};result:{settings:SettingsChatConfiguration['prompt']}};

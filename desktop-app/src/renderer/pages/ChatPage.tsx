@@ -1,3 +1,4 @@
+import {publicChatRoom} from '../lib/theme-room-requests';
 import {useThemeToolSurfaces} from '../lib/theme-tool-surfaces';
 import { useChatWorkspace } from '../lib/chat-workspace';
 import { ChatWorkspaceBar, ChatWorkspaceTabs } from '../components/ChatWorkspaceTabs';
@@ -1586,6 +1587,16 @@ export function ChatPage() {
     setRoomMembers(room.members ?? []);
     setNextRoomParticipant(room.next_agent_id ?? room.agents[0]?.id ?? null);
   }, []);
+  useEffect(() => {
+    const changed=(event:Event)=>{const detail=(event as CustomEvent<{chatId:number;room?:api.ChatRoom;left?:boolean;membershipChanged?:boolean}>).detail;
+      if(detail?.membershipChanged)void libraryReloadRef.current?.();
+      if(detail?.chatId===activeChatIdRef.current){
+        if(detail.left){setActiveChatId(null);setMessages([]);setRoomOpen(false);}
+        else if(detail.room)applyRoom(detail.room);
+      }};
+    window.addEventListener('chatter:chat-room-changed',changed);
+    return ()=>window.removeEventListener('chatter:chat-room-changed',changed);
+  },[applyRoom,user?.id,api.API_BASE]);
   useEffect(() => {
     let cancelled = false;
     setAddParticipantKind(null);
@@ -8629,6 +8640,10 @@ export function ChatPage() {
       view: shellView, activeChatId, query: searchQuery,
       messages: appearanceShell?.scope === 'workspace' && messagesChatIdRef.current === activeChatId ? messages.map(message => ({
         id: message.id, role: message.role, createdAt: message.created_at,
+        agentId:message.agent_id??null,agentName:message.prompt_name??null,
+        authorId:message.role==='user'?message.user_id??null:null,
+        authorName:message.role==='user'?(roomMembers.find(member=>member.user_id===message.user_id)?.name??(message.user_id===user?.id?user?.name:null)??null):null,
+        isOwn:message.role==='user'&&(!message.user_id||message.user_id===user?.id),
         timelineIndex: message.timeline_index ?? null, archived: Boolean(message.archived),
         info: appearanceMessageInfo(message),
         ...appearanceMessageContent(message, sending && message.id === streamingMsgId,
@@ -8659,6 +8674,7 @@ export function ChatPage() {
       voice: { status: voiceStatus, canStart: Boolean(canCompose && voiceStatus === 'idle'), error: voiceError,
         transcript: voiceTranscript?.epoch === composerScopeRef.current.epoch ? { id: voiceTranscript.id, text: voiceTranscript.text } : null },
       settings: themeSettings.state,tools:toolSurfaces.state,
+      room:activeChatId&&!roomLoading?publicChatRoom({enabled:roomCreated,response_mode:roomMode,auto_respond:roomAutoRespond,next_agent_id:nextRoomParticipant,agents:roomCharacters,members:roomMembers},activeChatId,user?.id):undefined,
       confirmations: shellConfirmations,
       messagesLoading: loadingMessages || messagesChatIdRef.current !== activeChatId,
       hasOlderMessages: hasMoreMessages, olderMessagesLoading: loadingOlderMessages,
@@ -8700,7 +8716,7 @@ export function ChatPage() {
     searchLoading, loadingChats, locale, appearanceProfile, appearanceTheme, shellView, t,
     appearanceShell?.scope === 'workspace' ? messages : null, loadingMessages, hasMoreMessages, loadingOlderMessages, sending,
     attachedImages, attachedDocuments, preparingAttachments, attachmentError, maxImageCount, maxImageBytes, pendingAttachmentId, confirmationComposer.comment, ttsPlayback, shellConfirmations,
-    libraryBusy, libraryStatus, libraryScope,chatFilterOptions,demoPromptFilter,demoModelFilter,demoFilesFilter,demoImagesFilter, user?.id, user?.telegram_linked, roomCharacters, otherRoomHumans.length, forking, switchingVariantId, streamingMsgId,
+    libraryBusy, libraryStatus, libraryScope,chatFilterOptions,demoPromptFilter,demoModelFilter,demoFilesFilter,demoImagesFilter, user?.id, user?.name, user?.telegram_linked, roomCharacters,roomCreated,roomMode,roomAutoRespond,nextRoomParticipant,roomMembers,roomLoading, otherRoomHumans.length, forking, switchingVariantId, streamingMsgId,
     modelsCatalog, modelsLoading, modelBusy, modelError, preferredModel, reasoningLevel, availableLevels, selectedContextLimit, autoSupportsVision, user?.plan, modelScope,
     contextTokens, showTokens, voiceRequesting, isRecording, isTranscribing, voiceError, voiceTranscript, composerScope, themeSettings.state,toolSurfaces.state,themeEffectsBridge.preferences,themeEffectsBridge.audio]);
   const handleShellAction = (action: AppearanceShellAction) => {

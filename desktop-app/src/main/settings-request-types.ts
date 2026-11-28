@@ -8,6 +8,25 @@ export const SETTINGS_REQUESTS: Record<string, Record<string, { key: string; mut
   ...SETTINGS_INTEGRATIONS,
   account: { getAccount: { key: 'settings.sections.account' }, changePassword: { key: 'settings.account.changePassword', mutation: true }, changeLogin: { key: 'settings.account.changeLogin', mutation: true } },
   memory: {
+    getChatRoom:{key:'chat.room.open'},
+    getRoomInviteInfo:{key:'chat.room.open'},
+    joinRoomInvite:{key:'chat.room.open',mutation:true,confirm:true},
+    listRoomInvites:{key:'chat.room.open'},
+    createRoomInvite:{key:'chat.room.open',mutation:true},
+    revokeRoomInvite:{key:'common.delete',mutation:true,confirm:true},
+    removeRoomMember:{key:'common.delete',mutation:true,confirm:true},
+    leaveChatRoom:{key:'chat.room.leave',mutation:true,confirm:true},
+    deleteChatRoom:{key:'common.delete',mutation:true,confirm:true},
+    orderRoomAgents:{key:'common.save',mutation:true},
+    orderRoomMembers:{key:'common.save',mutation:true},
+
+    createChatRoom:{key:'chat.room.createRoom',mutation:true,gesture:false},
+    addRoomAgent:{key:'chat.room.open',mutation:true,gesture:false},
+    updateRoomAgent:{key:'common.save',mutation:true,gesture:false},
+    removeRoomAgent:{key:'common.delete',mutation:true,confirm:true},
+    configureChatRoom:{key:'common.save',mutation:true,gesture:false},
+    runRoomAgents:{key:'common.send',mutation:true},
+
     getChatSettings:{key:'settings.sections.memory'},saveChatSettings:{key:'common.save',mutation:true},saveChatPrompt:{key:'common.save',mutation:true},
     getMemoryStatus: { key: 'memorySetupNotice.title' },
     listSpaces: { key: 'chat.memory.globalSettings.spaceLabel' }, createSpace: { key: 'chat.memory.globalSettings.createSpaceAction', mutation: true },
@@ -158,6 +177,17 @@ export function parseSettingsRequest(value: unknown): ThemeSettingsRequest | nul
   else if(op==='activatePersona'||op==='deletePersona'||op==='getPersonaImageSource') valid=positive(p.id);
   else if(['setPromptImage','setPersonaImage','deletePromptImage','deletePersonaImage'].includes(op)) valid=(op.includes('Prompt')?customPromptId:positive(p.id))
     && (!op.startsWith('set')||profileImage(p));
+  else if(['getRoomInviteInfo','joinRoomInvite'].includes(op))valid=text(p.invite,4096)&&(op!=='joinRoomInvite'||p.confirmed===true&&(p.open===undefined||typeof p.open==='boolean'));
+  else if(['listRoomInvites','createRoomInvite','leaveChatRoom','deleteChatRoom'].includes(op))valid=positive(p.chatId);
+  else if(op==='removeRoomMember')valid=positive(p.chatId)&&positive(p.userId);
+  else if(op==='revokeRoomInvite')valid=positive(p.chatId)&&typeof p.token==='string'&&/^[a-f0-9]{16,128}$/i.test(p.token);
+  else if(['orderRoomAgents','orderRoomMembers'].includes(op))valid=positive(p.chatId)&&Array.isArray(p.ids)&&p.ids.every(positive)&&new Set(p.ids).size===p.ids.length;
+  else if(['getChatRoom','createChatRoom'].includes(op))valid=positive(p.chatId);
+  else if(op==='addRoomAgent')valid=positive(p.chatId)&&Number.isSafeInteger(p.promptId)&&p.promptId!==0&&(p.name===undefined||text(p.name,100));
+  else if(op==='removeRoomAgent')valid=positive(p.chatId)&&positive(p.agentId)&&p.confirmed===true;
+  else if(op==='updateRoomAgent')valid=positive(p.chatId)&&positive(p.agentId)&&object(p.fields)&&Object.keys(p.fields).length>0&&Object.keys(p.fields).every(key=>['name','prompt_content','access'].includes(key))&&(p.fields.name===undefined||text(p.fields.name,100))&&(p.fields.prompt_content===undefined||text(p.fields.prompt_content,2*1024*1024))&&(p.fields.access===undefined||['private','shared'].includes(String(p.fields.access)));
+  else if(op==='configureChatRoom')valid=positive(p.chatId)&&object(p.settings)&&Object.keys(p.settings).length>0&&Object.keys(p.settings).every(key=>['response_mode','auto_respond','next_agent_id'].includes(key))&&(p.settings.response_mode===undefined||['manual','round'].includes(String(p.settings.response_mode)))&&(p.settings.auto_respond===undefined||typeof p.settings.auto_respond==='boolean')&&(p.settings.next_agent_id===undefined||p.settings.next_agent_id===null||positive(p.settings.next_agent_id));
+  else if(op==='runRoomAgents')valid=positive(p.chatId)&&Array.isArray(p.agentIds)&&p.agentIds.length>0&&p.agentIds.length<=64&&p.agentIds.every(positive)&&new Set(p.agentIds).size===p.agentIds.length;
   else if(op==='getChatSettings')valid=positive(p.chatId);
   else if(op==='saveChatSettings')valid=positive(p.chatId)&&validChatPreferences(p.settings);
   else if(op==='saveChatPrompt')valid=positive(p.chatId)&&(p.promptId===null||Number.isSafeInteger(p.promptId)&&p.promptId!==0);

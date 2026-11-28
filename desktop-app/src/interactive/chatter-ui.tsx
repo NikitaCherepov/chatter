@@ -16,9 +16,9 @@ export type {ChatMessage,ChatMessageAction,ChatReasoningLevel,ChatDocument,ChatD
 export {useThemeEffects,useThemeAudio,assetSource} from './effects-sdk';
 export {useThemeStorage} from './theme-storage-sdk';
 export {useAgent,useImageGenerator} from './ai-sdk';
-export {useChatSettings} from './chat-settings-sdk';
+export {useChatSettings,useChatRoom,useRoomInvites,useRoomInvitation} from './chat-settings-sdk';
 export {useChatInstructions} from './settings-sdk';
-export type {SettingsChatPreferences,SettingsChatConfiguration,SettingsChatMemory} from './chat-settings-sdk';
+export type {SettingsChatPreferences,SettingsChatConfiguration,SettingsChatMemory,SettingsChatRoom,SettingsRoomAgent,SettingsRoomPatch,SettingsRoomAgentPatch} from './chat-settings-sdk';
 export type {ThemeAgentOptions,ThemeImageOptions,ThemeAgentResult,ThemeGeneratedImage,ThemeAiEvent} from './ai-sdk';
 export type {ThemeStorageValue,ThemeStorageMeta} from './theme-storage-sdk';
 

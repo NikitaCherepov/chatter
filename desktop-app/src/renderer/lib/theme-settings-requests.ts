@@ -10,6 +10,7 @@ import type { SettingsTranslate } from './settings-fields';
 import * as api from './api';
 import * as memory from './memory-settings-service';
 import {createThemeProfileRequests} from './theme-profile-settings';
+import {createChatRoomRequests} from './theme-room-requests';
 import {createChatSettingsRequests} from './theme-chat-settings';
 import {getIntuition,saveIntuition,suggestIntuition,type IntuitionConfig,type IntuitionSettings} from './intuition-service';
 import { computeMemoryProjection, memoryPageUrl } from './memory-queries';
@@ -29,6 +30,7 @@ export function createThemeSettingsRequests(context: Context): Record<string, Re
   let observedThemeRevision: number | null = null;
   const observedIntuitionRevisions=new Map<number|undefined,number>();
   const chatSettings=createChatSettingsRequests(context);
+  const chatRoom=createChatRoomRequests(context);
   const publicIntuition=({revision,...config}:IntuitionConfig)=>config;
   const publicSpace = ({ id, name, kind, is_default, is_primary }: memory.MemorySpace) => ({ id, name, kind, is_default, is_primary });
   const publicRecord = ({ id, memory_space_id, text, source, updated_at }: MemoryRecord) => ({ id, memory_space_id, text, source, updated_at });
@@ -105,6 +107,7 @@ export function createThemeSettingsRequests(context: Context): Record<string, Re
     }),
     memory: section('memory', async (operation, params, operationCurrent, signal) => {
       const guard = safe(operationCurrent); guard();
+      if(['getRoomInviteInfo','joinRoomInvite','listRoomInvites','createRoomInvite','revokeRoomInvite','removeRoomMember','leaveChatRoom','deleteChatRoom','orderRoomAgents','orderRoomMembers','getChatRoom','createChatRoom','addRoomAgent','updateRoomAgent','removeRoomAgent','configureChatRoom','runRoomAgents'].includes(operation))return chatRoom(operation,params,operationCurrent,signal);
       if(['getChatSettings','saveChatSettings','saveChatPrompt'].includes(operation))return chatSettings(operation,params,operationCurrent,signal);
       const loadSpaces = async () => { guard(); const result = await memory.listMemorySpaces(signal); guard(); knownSpaces.clear();
         result.spaces.filter(space => space.kind === 'general').forEach(space => knownSpaces.set(space.id, publicSpace(space)));
