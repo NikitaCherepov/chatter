@@ -1,3 +1,5 @@
+export type ThemeDecisionOptions={input:unknown;questions:{id:string;question:string}[]};
+export type ThemeDecisionResult={model:string;answers:{id:string;probability:number}[];inputTokens:number;outputTokens:number;elapsedMs:number};
 export const THEME_AI_TIMEOUT_MS = 600000;
 export type ThemeAgentOptions = {
   systemPrompt?: string;
@@ -30,7 +32,7 @@ export type ThemeAiRequest = {
   method: 'ai';
   requestId: string;
   scopeId: string;
-  operation: 'runAgent' | 'generateImage';
+  operation: 'runAgent' | 'generateImage' | 'runDecision';
   params: Record<string, unknown>;
 };
 export type ThemeRequestContext = {
@@ -75,6 +77,8 @@ export function parseThemeAiRequest(value: unknown): ThemeAiRequest | null {
       (p.tools !== undefined && (!Array.isArray(p.tools) || p.tools.length !== 0))
     )
       return null;
+  } else if(input.operation === 'runDecision') {
+    if(p.input===undefined||JSON.stringify(p.input).length>120000||!Array.isArray(p.questions)||!p.questions.length||p.questions.length>20||new Set(p.questions.map((q:any)=>q?.id)).size!==p.questions.length||p.questions.some((q:any)=>!q||typeof q.id!=='string'||!/^[a-z][a-z0-9_]{0,63}$/.test(q.id)||!text(q.question,1000)))return null;
   } else if (input.operation === 'generateImage') {
     if (
       !text(p.prompt, 20000) ||

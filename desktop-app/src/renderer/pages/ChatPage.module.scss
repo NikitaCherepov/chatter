@@ -658,9 +658,12 @@
 }
 
 .roomTurnBar {
+  min-width: 0;
+  flex-wrap: wrap;
   min-height: 48px;
-  padding: calc(8px * var(--appearance-density, 1)) 10%;
-  border-top: 1px solid var(--border-light);
+  padding: calc(10px * var(--appearance-density, 1)) 6%;
+  border-bottom: 1px solid var(--border-light);
+  background: var(--bg-secondary);
   display: flex;
   align-items: center;
   gap: calc(12px * var(--appearance-density, 1));
@@ -669,9 +672,11 @@
 
 .roomTurnLabel { color: var(--text-muted); font-size: calc(11px * var(--appearance-ui-scale, 1)); white-space: nowrap; }
 .roomTurnParticipants,
-.roomRoundOrder { min-width: 0; display: flex; align-items: center; gap: calc(6px * var(--appearance-density, 1)); }
+.roomRoundOrder { flex: 1; overflow-x: auto; scrollbar-width: thin; min-width: 0; display: flex; align-items: center; gap: calc(6px * var(--appearance-density, 1)); }
 
 .roomTurnParticipant {
+  flex-shrink: 0;
+  white-space: nowrap;
   height: 30px;
   padding: 0 calc(9px * var(--appearance-density, 1)) 0 calc(5px * var(--appearance-density, 1));
   border: 1px solid var(--border-light);
@@ -696,7 +701,7 @@
   color: var(--text-muted);
   font-size: calc(11px * var(--appearance-ui-scale, 1));
 
-  span { display: inline-flex; align-items: center; gap: calc(4px * var(--appearance-density, 1)); white-space: nowrap; }
+  span { flex-shrink: 0; display: inline-flex; align-items: center; gap: calc(4px * var(--appearance-density, 1)); white-space: nowrap; }
 
   b {
     width: 18px;
@@ -1627,6 +1632,10 @@
   margin-left: auto;
   min-width: 0;
   .chatFindTrigger { margin-left: 0; }
+}
+
+.chatTopBarCompact + .roomTurnBar {
+  padding-inline: calc(16px * var(--appearance-density, 1));
 }
 
 .chatTopBarCompact {
@@ -3577,3 +3586,5 @@
   .composerWithConfirmations .inputArea { background: transparent; }
   .composerReview > section { background: transparent; }
 }
+
+.roomCommandDescription { color: var(--text-secondary); font-size: calc(12px * var(--appearance-ui-scale, 1)); margin: 0 0 8px; overflow-wrap: anywhere; }

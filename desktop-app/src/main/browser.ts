@@ -1919,15 +1919,15 @@ export class ChatterBrowser {
           throw new Error('youtube_music_volume_out_of_range');
         }
         const changed = await this.executeInBrowserWorld<boolean>(`(() => {
-          const media = document.querySelector('video, audio');
-          if (!(media instanceof HTMLMediaElement)) return false;
+          const player = document.querySelector('#movie_player');
           const action = ${JSON.stringify(musicAction)};
+          if (!player || typeof player.setVolume !== 'function') return false;
           if (action === 'set_volume') {
-            media.volume = ${JSON.stringify(Number.isFinite(volume) ? volume / 100 : 0)};
-            if (media.volume > 0) media.muted = false;
-          } else {
-            media.muted = action === 'mute';
-          }
+            player.setVolume(${JSON.stringify(Number.isFinite(volume) ? volume : 0)});
+            if (${JSON.stringify(volume > 0)} && typeof player.unMute === 'function') player.unMute();
+          } else if(action === 'mute' && typeof player.mute === 'function') player.mute();
+          else if(action === 'unmute' && typeof player.unMute === 'function') player.unMute();
+          else return false;
           return true;
         })()`);
         if (!changed) throw new Error('youtube_music_control_unavailable');

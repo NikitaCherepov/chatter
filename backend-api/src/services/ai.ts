@@ -2924,12 +2924,13 @@ Sudo and confirmation rules:
             type: 'number',
             description: 'Server ID (get from list_devops_servers if not known).'
           },
+          description: { type: 'string', maxLength: 400, description: 'Briefly explain the purpose and expected effect of this command in the user language. One short sentence, not the command itself.' },
           command: {
             type: 'string',
             description: 'Command to run on the server (e.g. "ls -la /var/log" or "pm2 status").'
           }
         },
-        required: ['server_id', 'command']
+        required: ['server_id', 'command', 'description']
       }
     }
   };
@@ -2951,6 +2952,7 @@ Important: unknown or potentially dangerous commands require user confirmation o
       parameters: {
         type: 'object',
         properties: {
+          description: {type:'string',maxLength:400,description:'Briefly explain the purpose and expected effect in the user language. One short sentence, not the command itself.'},
           command: {
             type: 'string',
             description: 'Command to run on the user\'s PC (e.g. "dir C:\\Users", "tasklist", "ipconfig").'
@@ -2960,7 +2962,7 @@ Important: unknown or potentially dangerous commands require user confirmation o
             description: 'Set to true ONLY if opening a UI application (like notepad, browser) where you do not need to read the console output. Default is false.'
           }
         },
-        required: ['command']
+        required: ['command', 'description']
       }
     }
   };
@@ -5271,6 +5273,8 @@ If the task is a description, return a detailed text response.`
   // ── DevOps: execute SSH command (with HitL confirmation) ────────────────────
 
   if (toolName === 'execute_ssh_command') {
+    const description=typeof parsed.description==='string'?parsed.description.trim().slice(0,400):'';
+    if(description)await subagentExtra?.onToolStatus?.(description);
     const serverId: number | undefined = typeof parsed.server_id === 'number' ? parsed.server_id : undefined;
     const command: string = typeof parsed.command === 'string' ? parsed.command.trim() : '';
 
@@ -5325,7 +5329,7 @@ If the task is a description, return a detailed text response.`
       type: 'desktop_action',
       action: 'devops_confirmation',
       target: String(serverId),
-      value: { confirmation_id: confirmationId, server_name: server.name, server_id: serverId, host: server.host, command, needs_sudo_password: needsSudoPasswordPrompt, assessment }
+      value: { confirmation_id: confirmationId, server_name: server.name, server_id: serverId, host: server.host, command, description, needs_sudo_password: needsSudoPasswordPrompt, assessment }
     };
 
     let devopsSent = false;
@@ -5377,6 +5381,8 @@ If the task is a description, return a detailed text response.`
   // ── PC Command: execute on user's desktop (with HitL confirmation) ────────
 
   if (toolName === 'execute_pc_command') {
+    const description=typeof parsed.description==='string'?parsed.description.trim().slice(0,400):'';
+    if(description)await subagentExtra?.onToolStatus?.(description);
     const command: string = typeof parsed.command === 'string' ? parsed.command.trim() : '';
     const background = parsed.background === true;
     if (!command) return JSON.stringify({ status: 'error', message: 'command is required' });
@@ -5465,7 +5471,7 @@ If the task is a description, return a detailed text response.`
 
     const confirmationAction: DesktopActionPayload = {
       action: 'pc_command_confirmation',
-      value: { confirmation_id: confirmationId, command, background, assessment }
+      value: { confirmation_id: confirmationId, command, description, background, assessment }
     };
 
     let sent = false;

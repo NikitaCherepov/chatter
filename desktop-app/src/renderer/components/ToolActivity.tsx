@@ -32,8 +32,13 @@ function ActionRow({ row }: { row: Activity }) {
   const failed = row.status === 'error';
   return <AnimatedDetails className={`${s.action} ${failed ? s.failed : row.confirmed ? s.confirmed : ''}`} summary={<>
       <Icon kind={row.kind} />
-      <span className={s.label}>{failed ? t('toolActivity.failed', { action: label }) : label}</span>
-      {row.target && <span className={s.target} title={row.target}>{row.target}</span>}
+      <span className={s.caption}>
+        <span className={s.heading}>
+          <span className={s.label}>{failed ? t('toolActivity.failed', { action: label }) : label}</span>
+          {row.target && <span className={s.target} title={row.target}>{row.target}</span>}
+        </span>
+        {row.description && <span className={s.description}>{row.description}</span>}
+      </span>
       <span className={s.status} title={row.call.running ? undefined : t(`toolActivity.${row.status}`)}>
         {row.call.running ? <span className={s.spinner} /> : row.status === 'returned' ? '✓' : failed ? '!' : '·'}
       </span>

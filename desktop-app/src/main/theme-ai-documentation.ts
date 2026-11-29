@@ -74,4 +74,22 @@ per view (shared with settings/documents), scopes them to the current account/se
 and cancels work when the view is destroyed. Hidden staging views cannot start generation.
 See ai-sdk.d.ts and theme-ai-types.d.ts for exact signatures. Settings requests including
 generatePrompt also have a 10-minute deadline; timeout/cancellation now aborts the HTTP call.
+
+## Predicate decisions
+
+const decision = useDecision(); // from @chatter/ui
+const result = await decision.run({input:'A guest waves at the bartender',questions:[
+ {id:'greeting',question:'Is the guest greeting the bartender?'}
+]});
+if(result.ok && result.value.answers[0].probability > 0.8) showGreeting();
+// decision.probabilities.greeting, ready/running/result/error, stop(), clear()
+
+This calls the server-configured Decision model, not the conversation model. Each probability
+is independently in [0,1]; answers need not sum to one. No automatic random sampling or action
+execution. Use your own thresholds or sampling if appropriate. Supply 1-20 unique question IDs
+(lowercase letters/digits/underscore, starts with a letter), max 64 characters; question max 1000
+characters; JSON input max 120000 characters. Calls share the existing AI request cancellation
+and scope ownership. They consume normal quota and may return decision_unavailable when the
+server has no configured Decision provider. Never use inference to bypass SDK permissions or
+approvals. Start explicitly, not on every render; debounce event-driven classification.
 `;

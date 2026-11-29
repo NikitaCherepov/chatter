@@ -211,3 +211,11 @@ controller.dispose();
 console.log(
   'PASS: fragmented UTF-8/CRLF SSE, errors/interrupted stream/abort, request validation, actual sandbox preload progress/cancel/scope cleanup and ten-minute fake-clock deadline',
 );
+
+const decisionRequest={method:'ai',operation:'runDecision',requestId:'d',scopeId:'scope',params:{input:'Guest',questions:[{id:'hello',question:'Greeting?'}]}};
+assert(parseThemeAiRequest(decisionRequest));
+for(const questions of [[],[null],[{id:'Bad ID',question:'x'}],[{id:'hello',question:''}],[{id:'a',question:'x'},{id:'a',question:'x'}]])assert.equal(parseThemeAiRequest({...decisionRequest,params:{...decisionRequest.params,questions}}),null);
+const deciding=bridge.runDecision(decisionRequest.params,undefined,'decision');
+listeners.get('appearance-shell:result')!({}, {requestId:'decision',result:{model:'decision',answers:[{id:'hello',probability:0.9}],inputTokens:1,outputTokens:1,elapsedMs:2}});
+assert.equal((await deciding).answers[0].probability,0.9);
+console.log('PASS: decision request validation and isolated preload probability results');

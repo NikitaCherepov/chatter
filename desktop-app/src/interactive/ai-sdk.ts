@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useChatterState } from './chatter-state';
 import type { SettingsResult } from './settings-store';
 import type {
+  ThemeDecisionOptions,
+  ThemeDecisionResult,
   ThemeAgentOptions,
   ThemeImageOptions,
   ThemeAgentResult,
@@ -9,6 +11,8 @@ import type {
   ThemeAiEvent,
 } from '../main/theme-ai-types';
 export type {
+  ThemeDecisionOptions,
+  ThemeDecisionResult,
   ThemeAgentOptions,
   ThemeImageOptions,
   ThemeAgentResult,
@@ -33,7 +37,7 @@ const empty = <T>(): Snapshot<T> => ({
   error: null,
 });
 let sequence = 0;
-function useAiOperation<P, T>(method: 'runAgent' | 'generateImage') {
+function useAiOperation<P, T>(method: 'runAgent' | 'generateImage' | 'runDecision') {
   const scope = useChatterState()?.scopeId;
   const [state, setState] = useState<Snapshot<T>>(empty);
   const latest = useRef(state),
@@ -146,4 +150,10 @@ export function useImageGenerator() {
     'generateImage',
   );
   return { ...state, image: result, generate: run };
+}
+
+/** Explicit predicate inference; probabilities are independent, not a normalized choice. */
+export function useDecision(){
+ const decision=useAiOperation<ThemeDecisionOptions,ThemeDecisionResult>('runDecision');
+ return {...decision,probabilities:Object.fromEntries(decision.result?.answers.map(answer=>[answer.id,answer.probability])??[])};
 }

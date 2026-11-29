@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';import vm from 'node:vm';
+const source=fs.readFileSync(new URL('../src/main/browser.ts',import.meta.url),'utf8');
+const start=source.indexOf('const changed = await this.executeInBrowserWorld<boolean>',source.indexOf("if (musicAction === 'set_volume'"));
+const script=source.slice(start).match(/<boolean>\(`([\s\S]*?)`\)/)![1];
+const build=new Function('musicAction','volume','return `'+script+'`;');
+let volume=35,muted=false;
+const player={setVolume:(v:number)=>{volume=v;},mute:()=>{muted=true;},unMute:()=>{muted=false;}};
+const context={document:{querySelector:(selector:string)=>{assert.equal(selector,'#movie_player');return player;}}};
+assert.equal(vm.runInNewContext(build('set_volume',17),context),true);assert.equal(volume,17);
+vm.runInNewContext(build('mute',NaN),context);assert.equal(muted,true);
+vm.runInNewContext(build('unmute',NaN),context);assert.equal(muted,false);assert.equal(volume,17);
+vm.runInNewContext(build('set_volume',0),context);assert.equal(volume,0);
+assert.equal(vm.runInNewContext(build('set_volume',50),{document:{querySelector:()=>null}}),false);
+console.log('PASS: music volume/mute use YouTube player state; missing player reports failure');

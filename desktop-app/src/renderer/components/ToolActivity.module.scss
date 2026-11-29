@@ -8,6 +8,9 @@
   &:hover { background: var(--bg-modal-hover); }
   > svg { flex-shrink: 0; color: var(--text-secondary); }
 }
+.caption { min-width: 0; display: flex; flex-direction: column; gap: calc(3px * var(--appearance-density, 1)); }
+.heading { min-width: 0; display: flex; align-items: baseline; gap: calc(8px * var(--appearance-density, 1)); }
+.description { max-width: 64ch; white-space: normal; overflow-wrap: anywhere; color: var(--text-secondary); font-size: calc(11px * var(--appearance-ui-scale, 1)); line-height: 1.5; }
 .label { min-width: 0; overflow-wrap: anywhere; font-weight: 500; }
 .target { display: block; min-width: 0; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); }
 .status { flex-shrink: 0; color: var(--text-muted); }

@@ -1,3 +1,4 @@
+import {runDecision} from './decision-runner.js';
 import type express from 'express';
 import fs from 'node:fs';
 import sharp from 'sharp';
@@ -154,8 +155,19 @@ export async function generateThemeImage(
 export function registerThemeAiRoutes(
   app: ReturnType<typeof express>,
   accountId: (req: any) => number,
-  deps: { agent?: typeof runThemeAgent; image?: typeof generateThemeImage } = {},
+  deps: { agent?: typeof runThemeAgent; image?: typeof generateThemeImage;decision?: typeof runDecision } = {},
 ) {
+  app.post('/api/v1/ai/decision',async(req,res)=>{
+    const controller=new AbortController(),close=()=>controller.abort();
+    res.once('close',close);
+    try{
+      const body=req.body;
+      if(!body||body.input===undefined||!Array.isArray(body.questions)||body.questions.some((q:any)=>!q||typeof q.id!=='string'||typeof q.question!=='string'))throw Error('decision_invalid_questions');
+      const result=await(deps.decision??runDecision)({userId:accountId(req),purpose:'theme',input:body.input,questions:body.questions,signal:controller.signal});
+      if(!res.destroyed)res.json(result);
+    }catch(error:any){if(!res.destroyed)res.status(422).json({error:controller.signal.aborted?'ai_canceled':error?.message??'decision_failed'});}
+    finally{res.removeListener('close',close);}
+  });
   app.post('/api/v1/ai/run-agent', async (req, res) => {
     res.setTimeout(600000);
     let input: AgentInput;

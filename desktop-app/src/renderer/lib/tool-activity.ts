@@ -2,7 +2,7 @@ import type { ToolCall } from './api';
 
 export type ActivityKind = 'search' | 'note' | 'file' | 'terminal' | 'browser' | 'clock' | 'avatar' | 'tool';
 export type ToolActivity = {
-  call: ToolCall; kind: ActivityKind; target: string; confirmed: boolean;
+  call: ToolCall; kind: ActivityKind; target: string; description?: string; confirmed: boolean;
   status: 'error' | 'returned' | 'unknown'; internal: boolean;
 };
 
@@ -44,7 +44,9 @@ export function describeToolCall(call: ToolCall): ToolActivity {
   const confirmed = name === 'save_note' && !failed && /^Note saved:\s*#\d+/i.test(text);
   const target = [args.title, (name === 'suggest_appearance' || name === 'suggest_chat_layout') ? args.profile?.name : undefined, args.query, args.url, args.path, args.file_path, args.filename, args.command, args.target, args.agent]
     .find(value => typeof value === 'string' && value.trim()) ?? '';
-  return { call, kind, confirmed, target: String(target).slice(0, 240), internal,
+  const description = ['execute_pc_command','execute_ssh_command'].includes(name) && typeof args.description === 'string'
+    ? args.description.trim().slice(0,400) : '';
+  return { call, kind, confirmed, description, target: String(target).slice(0, 240), internal,
     status: failed ? 'error' : text ? 'returned' : 'unknown' };
 }
 

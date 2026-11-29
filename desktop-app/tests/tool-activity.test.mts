@@ -22,3 +22,15 @@ assert.equal(groups.visible.at(-1).status,'error','an internal error is never hi
 assert.equal(groups.more.length,4);
 assert.equal(groups.internal.length,1);
 console.log('PASS: tool labels, explicit confirmation, malformed arguments, truncated errors, overflow and internal calls');
+
+for(const name of ['execute_pc_command','execute_ssh_command']){
+ for(const running of [true,false]){
+  const args={command:'echo ok',description:'  Проверяю доступность сервера  '};
+  const row=describeToolCall({name,running,arguments:running?args:JSON.stringify(args),result_preview:running?undefined:'{"status":"success"}'});
+  assert.equal(row.description,'Проверяю доступность сервера');assert.equal(row.target,'echo ok');
+ }
+ assert.equal(describeToolCall({name,arguments:{description:null}}).description,'');
+ assert.equal(describeToolCall({name,arguments:{description:'x'.repeat(500)}}).description.length,400);
+}
+assert.equal(describeToolCall({name:'search_web',arguments:{description:'Unrelated',query:'test'}}).description,'');
+console.log('PASS: command intent survives streaming, persisted JSON arguments and malformed/legacy descriptions');

@@ -74,7 +74,7 @@ function cancelAiRequest(requestId:string){
   const pending=documentRequests.get(requestId);if(pending?.request.method!=='ai')return false;
   documentRequests.delete(requestId);clearTimeout(pending.timer);ipcRenderer.send('appearance-shell:cancel-request',requestId);pending.reject(new Error('ai_canceled'));return true;
 }
-function aiRequest(operation:'runAgent'|'generateImage',params:object,onProgress?: (event:ThemeAiEvent)=>void,key?:string):Promise<any>{
+function aiRequest(operation:'runAgent'|'generateImage'|'runDecision',params:object,onProgress?: (event:ThemeAiEvent)=>void,key?:string):Promise<any>{
   if(!state?.scopeId||documentRequests.size>=4)return Promise.reject(new Error('ai_unavailable'));
   const requestId=key??'ai-'+ ++documentSequence;
   if(typeof requestId!=='string'||!/^[-a-zA-Z0-9_]{1,100}$/.test(requestId)||documentRequests.has(requestId))return Promise.reject(new Error('ai_invalid_request'));
@@ -289,6 +289,7 @@ contextBridge.exposeInMainWorld('chatter', {
   },
   runAgent:(params:ThemeAgentOptions,onProgress?:(event:ThemeAiEvent)=>void,key?:string):Promise<ThemeAgentResult>=>aiRequest('runAgent',params,onProgress,key),
   generateImage:(params:ThemeImageOptions,onProgress?:(event:ThemeAiEvent)=>void,key?:string):Promise<ThemeGeneratedImage>=>aiRequest('generateImage',params,onProgress,key),
+  runDecision:(params:import('./theme-ai-types').ThemeDecisionOptions,onProgress?:(event:ThemeAiEvent)=>void,key?:string):Promise<import('./theme-ai-types').ThemeDecisionResult>=>aiRequest('runDecision',params,onProgress,key),
   cancelAiRequest,
   assetSource,
   getThemeEnvironment:environment,

@@ -1711,11 +1711,11 @@ export function ChatPage() {
   const [ttsPlayback, setTtsPlayback] = useState<TtsPlaybackState>(ttsGetPlaybackState);
   const [pendingMacros, setPendingMacros] = useState<Array<{ title: string; description?: string; commands: string[] }>>([]);
   const [pendingChatLinks, setPendingChatLinks] = useState<Array<{ chat_id: number; title: string }>>([]);
-  const [devopsConfirmations, setDevopsConfirmations] = useState<Array<{ confirmation_id: string; server_name: string; server_id: number; host: string; command: string; assessment?: CommandAssessmentData | null; needs_sudo_password?: boolean; sudo_password?: string; save_sudo_password?: boolean; needs_new_password?: boolean; new_password?: string; new_username?: string; _reviewing?: boolean; _verdict?: string }>>([]);
+  const [devopsConfirmations, setDevopsConfirmations] = useState<Array<{ confirmation_id: string; server_name: string; server_id: number; host: string; command: string; description?: string; assessment?: CommandAssessmentData | null; needs_sudo_password?: boolean; sudo_password?: string; save_sudo_password?: boolean; needs_new_password?: boolean; new_password?: string; new_username?: string; _reviewing?: boolean; _verdict?: string }>>([]);
   const [pendingRunbooks, setPendingRunbooks] = useState<Array<{ id: string; title: string; content: string; commands: string[]; _reviewing?: boolean; _verdict?: string }>>([]);
   const [pendingCredsUpdates, setPendingCredsUpdates] = useState<Array<{ confirmation_id?: string; server_id: number; server_name: string; current_username: string; new_username: string; reason: string; use_ssh_key: boolean; remove_password: boolean }>>([]);
   const [mcpConfirmations,setMcpConfirmations]=useState<McpConfirmation[]>([]);
-  const [pcCommandConfirmations, setPcCommandConfirmations] = useState<Array<{ confirmation_id: string; command: string; assessment?: CommandAssessmentData | null; _reviewing?: boolean; _verdict?: string }>>([]);
+  const [pcCommandConfirmations, setPcCommandConfirmations] = useState<Array<{ confirmation_id: string; command: string; description?: string; assessment?: CommandAssessmentData | null; _reviewing?: boolean; _verdict?: string }>>([]);
   const [browserActionConfirmations, setBrowserActionConfirmations] = useState<Array<{ confirmation_id: string; action_type: 'open' | 'click' | 'fill' | 'press_key'; description: string; url?: string; text?: string; key?: 'Enter' | 'Space'; origin?: string; target_element?: { tag?: string; role?: string; text?: string; href?: string; inputType?: string; placeholder?: string; sensitive?: boolean } }>>([]);
   const [browserDownloadConfirmations, setBrowserDownloadConfirmations] = useState<Array<{ confirmation_id: string; download_id: string; filename: string; url: string; mime_type?: string; total_bytes?: number; origin?: string | null }>>([]);
   const confirmationSubmissionsRef = useRef(new Set<string>());
@@ -2741,7 +2741,7 @@ export function ChatPage() {
       }
     }
     if (action.action === 'devops_confirmation' && action.value) {
-      const val = action.value as { confirmation_id?: string; server_name?: string; server_id?: number; host?: string; command?: string; assessment?: CommandAssessmentData | null; needs_sudo_password?: boolean; needs_new_password?: boolean; new_username?: string };
+      const val = action.value as { confirmation_id?: string; server_name?: string; server_id?: number; host?: string; command?: string; description?: string; assessment?: CommandAssessmentData | null; needs_sudo_password?: boolean; needs_new_password?: boolean; new_username?: string };
       if (val.confirmation_id && val.command) {
         setDevopsConfirmations(prev => {
           if (prev.some(c => c.confirmation_id === val.confirmation_id)) return prev;
@@ -2751,6 +2751,7 @@ export function ChatPage() {
             server_id: val.server_id || 0,
             host: val.host || '',
             command: val.command!,
+            description: typeof val.description==='string'?val.description.slice(0,400):undefined,
             assessment: val.assessment,
             needs_sudo_password: Boolean(val.needs_sudo_password),
             needs_new_password: Boolean(val.needs_new_password),
@@ -2794,13 +2795,14 @@ export function ChatPage() {
       if(val.confirmation_id&&val.target)setMcpConfirmations(previous=>previous.some(item=>item.confirmation_id===val.confirmation_id)?previous:[...previous,val]);
     }
     if (action.action === 'pc_command_confirmation' && action.value) {
-      const val = action.value as { confirmation_id?: string; command?: string; assessment?: CommandAssessmentData | null };
+      const val = action.value as { confirmation_id?: string; command?: string; description?: string; assessment?: CommandAssessmentData | null };
       if (val.confirmation_id && val.command) {
         setPcCommandConfirmations(prev => {
           if (prev.some(c => c.confirmation_id === val.confirmation_id)) return prev;
           return [...prev, {
             confirmation_id: val.confirmation_id!,
             command: val.command!,
+            description: typeof val.description==='string'?val.description.slice(0,400):undefined,
             assessment: val.assessment,
           }];
         });
@@ -5833,6 +5835,7 @@ export function ChatPage() {
                     >
                       {conf._reviewing ? t('chat.confirm.reviewing') : t('chat.confirm.review')}
                     </button></>}><div className={s.suggestMacroName}>{conf.server_name}</div><div style={{ fontSize: 'calc(11px * var(--appearance-ui-scale, 1))', color: 'var(--text-muted)', marginBottom: '6px' }}>{conf.host}</div><div className={s.suggestMacroCommands}>
+                    {conf.description && <p className={s.roomCommandDescription}>{conf.description}</p>}
                     <code className={s.suggestMacroCmd}>{conf.command}</code>
                   </div>{conf.assessment && <CommandAssessment assessment={conf.assessment} />}{conf.needs_new_password && (
                     <div style={{ marginTop: '8px', marginBottom: conf.needs_sudo_password ? '0' : '8px' }}>
@@ -6123,6 +6126,7 @@ export function ChatPage() {
                     >
                       {conf._reviewing ? t('chat.confirm.reviewing') : t('chat.confirm.review')}
                     </button></>}><div className={s.suggestMacroCommands}>
+                    {conf.description && <p className={s.roomCommandDescription}>{conf.description}</p>}
                     <code className={s.suggestMacroCmd}>{conf.command}</code>
                   </div>{conf.assessment && <CommandAssessment assessment={conf.assessment} />}{conf._verdict && (
                     <div style={{ fontSize: 'calc(12px * var(--appearance-ui-scale, 1))', color: 'var(--text-muted)', padding: 'calc(8px * var(--appearance-density, 1))', background: 'var(--bg-modal-hover)', borderRadius: 'var(--appearance-radius, 6px)', marginTop: '6px' }}><MarkdownRenderer content={conf._verdict} /></div>
@@ -7286,6 +7290,60 @@ export function ChatPage() {
               )}
               </div>
             </div>
+            {/* Room turn controls */}
+            {roomCreated && controllableRoomAgents.length > 0 && <div className={s.roomTurnBar}>
+              {roomMode === 'manual' ? (
+                <>
+                  <span className={s.roomTurnLabel}>{t('chat.room.whoRespondsNext')}</span>
+                  <div className={s.roomTurnParticipants}>
+                    {controllableRoomAgents.map((participant) => (
+                      <button
+                        key={participant.id}
+                        type="button"
+                        className={`${s.roomTurnParticipant} ${nextRoomParticipant === participant.id ? s.roomTurnParticipantActive : ''}`}
+                        onClick={() => void updateRoomSettings({ next_agent_id: participant.id })}
+                      >
+                        <span className={`${s.roomTurnAvatar} ${getRoomAvatarClass(participant.id)}`}>{getRoomInitial(participant.name)}</span>
+                        <span>{participant.name}</span>
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    className={s.roomActionButton}
+                    disabled={sending}
+                    onClick={() => void runRoomAgentSequence([
+                      controllableRoomAgents.some((participant) => participant.id === nextRoomParticipant)
+                        ? nextRoomParticipant!
+                        : controllableRoomAgents[0].id,
+                    ])}
+                  >
+                    {t('chat.room.reply')}
+                  </button>
+                </>
+              ) : (
+                <>
+                  <span className={s.roomTurnLabel}>{t('chat.room.roundOrder')}</span>
+                  <div className={s.roomRoundOrder}>
+                    {controllableRoomAgents.map((participant, index) => (
+                      <React.Fragment key={participant.id}>
+                        {index > 0 && <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="m9 18 6-6-6-6" /></svg>}
+                        <span><b>{index + 1}</b> {participant.name}</span>
+                      </React.Fragment>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    className={s.roomActionButton}
+                    disabled={sending}
+                    onClick={() => void runRoomAgentSequence(controllableRoomAgents.map((participant) => participant.id))}
+                  >
+                    {t('chat.room.startSequence')}
+                  </button>
+                </>
+              )}
+            </div>}
+
             <ChatMessagesScroll
               ref={messagesScrollRef}
               className={s.messages}
@@ -7896,60 +7954,6 @@ export function ChatPage() {
                 )}
               </div>
             )}
-
-            {/* Group room turn controls (UI prototype only) */}
-            {roomCreated && controllableRoomAgents.length > 0 && <div className={s.roomTurnBar}>
-              {roomMode === 'manual' ? (
-                <>
-                  <span className={s.roomTurnLabel}>{t('chat.room.whoRespondsNext')}</span>
-                  <div className={s.roomTurnParticipants}>
-                    {controllableRoomAgents.map((participant) => (
-                      <button
-                        key={participant.id}
-                        type="button"
-                        className={`${s.roomTurnParticipant} ${nextRoomParticipant === participant.id ? s.roomTurnParticipantActive : ''}`}
-                        onClick={() => void updateRoomSettings({ next_agent_id: participant.id })}
-                      >
-                        <span className={`${s.roomTurnAvatar} ${getRoomAvatarClass(participant.id)}`}>{getRoomInitial(participant.name)}</span>
-                        <span>{participant.name}</span>
-                      </button>
-                    ))}
-                  </div>
-                  <button
-                    type="button"
-                    className={s.roomActionButton}
-                    disabled={sending}
-                    onClick={() => void runRoomAgentSequence([
-                      controllableRoomAgents.some((participant) => participant.id === nextRoomParticipant)
-                        ? nextRoomParticipant!
-                        : controllableRoomAgents[0].id,
-                    ])}
-                  >
-                    {t('chat.room.reply')}
-                  </button>
-                </>
-              ) : (
-                <>
-                  <span className={s.roomTurnLabel}>{t('chat.room.roundOrder')}</span>
-                  <div className={s.roomRoundOrder}>
-                    {controllableRoomAgents.map((participant, index) => (
-                      <React.Fragment key={participant.id}>
-                        {index > 0 && <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="m9 18 6-6-6-6" /></svg>}
-                        <span><b>{index + 1}</b> {participant.name}</span>
-                      </React.Fragment>
-                    ))}
-                  </div>
-                  <button
-                    type="button"
-                    className={s.roomActionButton}
-                    disabled={sending}
-                    onClick={() => void runRoomAgentSequence(controllableRoomAgents.map((participant) => participant.id))}
-                  >
-                    {t('chat.room.startSequence')}
-                  </button>
-                </>
-              )}
-            </div>}
 
             <ChatComposerDock compact={compactComposer} mode={layout.composer}>
             <div className={`${s.composerWrap} ${compactComposer ? s.composerWrapCompact : ''}`}>

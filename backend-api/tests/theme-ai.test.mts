@@ -149,10 +149,14 @@ try {
       return { text: 'Привет 🌟', aborted: signal.aborted, usage: null };
     },
     image: async () => image,
+    decision: async(params)=>{assert.equal(params.userId,301);assert.equal(params.purpose,'theme');assert.equal(params.questions[0].id,'greeting');return {model:'test-decision',answers:[{id:'greeting',probability:0.87}],inputTokens:2,outputTokens:1,elapsedMs:5};},
   });
   server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const base = 'http://127.0.0.1:' + server.address().port;
+  const decided=await fetch(base+'/api/v1/ai/decision',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({input:'Hello',questions:[{id:'greeting',question:'Greeting?'}]})});
+  assert.equal(decided.status,200);assert.equal((await decided.json()).answers[0].probability,0.87);
+  const invalidDecision=await fetch(base+'/api/v1/ai/decision',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({input:'Hello',questions:[null]})});assert.equal(invalidDecision.status,422);
   const bad = await fetch(base + '/api/v1/ai/run-agent', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

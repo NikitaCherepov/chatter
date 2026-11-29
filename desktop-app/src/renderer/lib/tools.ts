@@ -550,6 +550,7 @@ export type DevopsConfirmationPayload = {
   server_id: number;
   host: string;
   command: string;
+  description?: string;
 };
 
 type DevopsConfirmationListener = (payload: DevopsConfirmationPayload) => void;
@@ -616,6 +617,7 @@ export function emitSuggestServerCredsUpdate(payload: SuggestServerCredsUpdatePa
 export type PcCommandConfirmationPayload = {
   confirmation_id: string;
   command: string;
+  description?: string;
 };
 
 type PcCommandConfirmationListener = (payload: PcCommandConfirmationPayload) => void;

@@ -957,6 +957,7 @@ export type ThemeState = {
   locale:string;dark:boolean;palette:{background:string;text:string;accent:string;surface:string};labels:Labels;
 };
 export interface ThemeAPI {
+  runDecision(options:import('./theme-ai-types').ThemeDecisionOptions,onProgress?:(event:import('./theme-ai-types').ThemeAiEvent)=>void,key?:string):Promise<import('./theme-ai-types').ThemeDecisionResult>;
   runAgent(options:import('./theme-ai-types').ThemeAgentOptions,onProgress?:(event:import('./theme-ai-types').ThemeAiEvent)=>void,key?:string):Promise<import('./theme-ai-types').ThemeAgentResult>;
   generateImage(options:import('./theme-ai-types').ThemeImageOptions,onProgress?:(event:import('./theme-ai-types').ThemeAiEvent)=>void,key?:string):Promise<import('./theme-ai-types').ThemeGeneratedImage>;
   cancelAiRequest(key:string):boolean;
@@ -1030,6 +1031,9 @@ const appearanceUIDeclarations = `declare module '@chatter/ui' {
   export type SettingsChatPreferences=import('./chatter').SettingsChatPreferences;
   export type SettingsChatConfiguration=import('./chatter').SettingsChatConfiguration;
   export type SettingsChatMemory=import('./chatter').SettingsChatMemory;
+  export const useDecision:typeof import('./ai-sdk').useDecision;
+  export type ThemeDecisionOptions=import('./theme-ai-types').ThemeDecisionOptions;
+  export type ThemeDecisionResult=import('./theme-ai-types').ThemeDecisionResult;
   export const useAgent:typeof import('./ai-sdk').useAgent;
   export const useImageGenerator:typeof import('./ai-sdk').useImageGenerator;
   export type ThemeAgentOptions=import('./theme-ai-types').ThemeAgentOptions;
