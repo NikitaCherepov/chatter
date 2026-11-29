@@ -37,7 +37,7 @@ const shellOrder = pageSource.match(/\{layout\.chatSide === 'right'\s*\? \[tools
 assert.ok(shellOrder);
 const workspaceBar = pageSource.slice(pageSource.indexOf("        {(tabsEnabled || layout.tools === 'toolbar')"), pageSource.indexOf('        {layoutPreview && (', pageSource.indexOf('  const conversation = (')));
 assert.ok(workspaceBar.includes('<ChatWorkspaceTabs') && workspaceBar.includes('<ToolsToolbar'));
-const workspaceTitle = pageSource.slice(pageSource.indexOf('  const activeChatTitle ='), pageSource.indexOf('  const [libraryOpen,'));
+const workspaceTitle = pageSource.slice(pageSource.indexOf('  const viewChatTitle ='), pageSource.indexOf('  const [libraryOpen,'));
 assert.ok(workspaceTitle.includes('workspace.tabs.find'));
 const libraryState = pageSource.slice(pageSource.indexOf('  const [libraryOpen,'), pageSource.indexOf('  const [effectivePersonaImageUrl,'));
 const libraryFrameStart = pageSource.indexOf('      <motion.aside key="chat-list"');
@@ -258,6 +258,8 @@ function LayoutFixture({initialEditor=true}){
  const active=layouts.state?.profiles.find(item=>item.id===layouts.state.activeId);
  const layout=preview?.profile??active??DEFAULT_CHAT_LAYOUT;
  const [activeChatId,setActiveChatId]=useState(window.testActiveChat??101);
+ const viewChatId=activeChatId,setViewChatId=setActiveChatId;
+ const desktopView={viewId:'fixture',focus:()=>{},isFocused:()=>true};
  const [chats,setVisibleChats]=useState(testChats);
  window.filterWorkspaceChats=()=>setVisibleChats(testChats.slice(0,1));
  const tabsEnabled=layout.chatSide==='top';
@@ -265,7 +267,7 @@ function LayoutFixture({initialEditor=true}){
  window.shellReturnState={open:shellOpen,view:shellView,activeChatId,libraryOpen};
  const workspace=useChatWorkspace('fixture:'+window.testAccount,activeChatId,chats,tabsEnabled);
  ${workspaceTitle}
- window.workspaceChatTitle=activeChatTitle;
+ window.workspaceChatTitle=viewChatTitle;
  const setRoomOpen=()=>{};
  const selectChat=id=>{setActiveChatId(id);window.testActiveChat=id;if(libraryOpen)closeChatLibrary();};
  const closeWorkspaceTab=id=>{

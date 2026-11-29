@@ -228,6 +228,7 @@ const runSteps = async (
         owner_user_id: step.ownerUserId,
         initiator_user_id: step.initiatorUserId,
         is_voice: Boolean(step.options?.isVoice),
+        ...(step.options?.clientViewId?{view_id:step.options.clientViewId}:{}),
         result,
       });
       if (result.aborted) break;

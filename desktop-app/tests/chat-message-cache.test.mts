@@ -38,7 +38,7 @@ let calls = 0, historyCalls = 0, errors = 0;
 const no = () => {};
 cache.remember(10, [first]); cache.receiveVariants(10, [first, second]);
 const context: any = {
-  ChatMessageCache, messageCache: cache, activeChatId: 10, activeChatIdRef: { current: 10 }, sending: false,
+  ChatMessageCache, messageCache: cache, viewChatId: 10, viewChatIdRef: { current: 10 }, sending: false,
   variantSwitchBusyRef: { current: false }, messagesRef: { current: state }, ttsPlayingId: null,
   setMessages: (update: any) => { state = typeof update === 'function' ? update(state) : update; context.messagesRef.current = state; },
   setSwitchingVariantId: no, setOpenReasoningId: no, setOpenToolCallsId: no, setOpenSubagentsId: no, ttsStop: no,
@@ -63,7 +63,7 @@ reject!(new Error('Save failed')); await flight;
 assert.equal(state[0].content, 'Second', 'failure rolls the visible message back');
 assert.equal(errors, 1);
 flight = context.activate(20, 0);
-context.activeChatIdRef.current = 11; state = [{ ...first, id: 99, content: 'Other chat' }];
+context.viewChatIdRef.current = 11; state = [{ ...first, id: 99, content: 'Other chat' }];
 reject!(new Error('Save failed after navigation')); await flight;
 assert.equal(state[0].content, 'Other chat', 'rollback must never change another chat');
 assert.equal(cache.read(10)?.messages[0].content, 'Second', 'background rollback restores the original chat cache');
@@ -73,10 +73,11 @@ const loadStart = page.indexOf('  const loadMessages = useCallback(');
 const loadEnd = page.indexOf('\n\n  useEffect(() => api.onBackendRestored', loadStart);
 assert.ok(loadStart > 0 && loadEnd > loadStart);
 const loadCode = ts.transpileModule(page.slice(loadStart, loadEnd).replace('const loadMessages =', 'globalThis.loadMessages ='), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
-context.activeChatIdRef.current = 10;
+context.viewChatIdRef.current = 10;
 context.messagesChatIdRef = { current: 11 };
 context.suppressNextMessageAutoScrollRef = { current: false };
 context.pendingMessageJumpRef = { current: null };
+context.setViewChatId=no;context.workspace={removeTab:no};
 context.setLoadingMessages = no; context.setContextSummary = no; context.setCharBudget = no; context.setHasMoreMessages = no;
 context.getRenderPerfBudget = () => 10000; context.getRenderPerfStep = () => 1000;
 context.MESSAGE_PAGE_SIZE = 50; context.MESSAGE_JUMP_PAGE_SIZE = 100;
@@ -99,7 +100,7 @@ const sendStart = apiSource.indexOf('export async function sendChatTrigger(');
 const sendEnd = apiSource.indexOf('\n// ', sendStart);
 let finishActivation: (value: any) => void;
 const sent: string[] = [];
-const transport: any = { API_BASE: 'server-a', WebSocket: { OPEN: 1 }, ws: { readyState: 1, send: (text: string) => sent.push(text) },
+const transport: any = { captureDesktopRequestScope:()=>()=>true, API_BASE: 'server-a', WebSocket: { OPEN: 1 }, ws: { readyState: 1, send: (text: string) => sent.push(text) },
   apiFetch: () => new Promise(resolve => { finishActivation = resolve; }), console, sendChatTriggerSSE: () => { throw new Error('unexpected fallback'); } };
 const transportCode = apiSource.slice(activationStart, activationEnd).replace('export async function activateMessageVariant', 'async function activateMessageVariant')
   + apiSource.slice(sendStart, sendEnd).replace('export async function sendChatTrigger', 'async function sendChatTrigger')

@@ -512,13 +512,13 @@ export const moveUserChatToFolder = (userId: number, chatId: number, folderId: n
   return true;
 };
 
-export const createUserChat = (userId: number, title: string) => {
+export const createUserChat = (userId: number, title: string, activate = true) => {
   const language = (db.prepare('SELECT language FROM users WHERE id = ?').get(userId) as { language: string | null } | undefined)?.language;
   const chatCount = (db.prepare('SELECT COUNT(*) AS count FROM user_chats WHERE user_id = ?').get(userId) as { count: number }).count;
   const normalized = (title || '').trim() || formatAutomaticChatTitle(language, chatCount + 1);
   const result = createChat(userId, normalized.slice(0, 120));
   const chatId = Number(result.lastInsertRowid);
-  db.prepare('UPDATE users SET active_chat_id = ? WHERE id = ?').run(chatId, userId);
+  if (activate) db.prepare('UPDATE users SET active_chat_id = ? WHERE id = ?').run(chatId, userId);
   return chatId;
 };
 
@@ -616,7 +616,8 @@ export const forkChat = (
   userId: number,
   sourceChatId: number,
   fromMessageId: number,
-  customTitle?: string
+  customTitle?: string,
+  activate = true
 ): { chat_id: number; forked_messages: number; anchor_timeline_index: number } | null => {
   // Verify the source chat belongs to the user.
   const sourceChat = db.prepare(`
@@ -650,8 +651,8 @@ export const forkChat = (
     : buildForkTitle(sourceChat.title, userLanguage);
 
   const tx = db.transaction(() => {
-    // 1. Create the new chat and activate it.
-    const newChatId = createUserChat(userId, title);
+    // 1. Create the branch; desktop navigation does not change Telegram selection.
+    const newChatId = createUserChat(userId, title, activate);
 
     // A room branch needs its own agents: message.agent_id values cannot keep
     // pointing at agents that belong to the source chat. Copy both active and

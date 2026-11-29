@@ -16,8 +16,9 @@ export async function loadChatSidebar(
   filters: ChatListFilters,
   previous: ChatSectionPages = {},
   isCurrent: () => boolean = () => true,
+  selectedChatId?:number|null,
 ): Promise<ChatSidebarSnapshot | null> {
-  const metadata = await source.getChatFolders(filters, CHAT_LIST_PAGE_SIZE);
+  const metadata = await source.getChatFolders(filters, CHAT_LIST_PAGE_SIZE,selectedChatId);
   if (!isCurrent()) return null;
   const previews = new Map<ChatSectionKey, ChatInfo[]>();
   for (const chat of metadata.chat_previews ?? []) {

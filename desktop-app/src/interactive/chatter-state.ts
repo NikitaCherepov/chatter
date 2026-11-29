@@ -29,8 +29,8 @@ function updateSubscription() {
   const previous = unsubscribe;
   // Register the replacement first: unchanged capabilities must not briefly turn off.
   unsubscribe = bridge.subscribe((state: AppearanceShellState) => {
-    snapshot = state;
-    updateChatState(state);
+    snapshot = state.conversation?state:{...state,conversation:{viewId:'main',chatId:state.activeChatId}};
+    updateChatState(snapshot);
     updateSettingsScope(state.settings);
     for (const listener of listeners) listener.notify();
   }, options);

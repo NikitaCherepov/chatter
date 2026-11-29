@@ -97,7 +97,7 @@ const context:any={
   chatListScopeRef:{current:JSON.stringify(['server-a',1,{}])},sectionPagingRef:paging,
   activityRevisionRef:{current:0},pendingActivityRef:{current:new Map()},
   setChats:apply('chats'),setChatFolders:apply('folders'),setUnfiledChatCount:apply('unfiled'),
-  setActivityDays:apply('activity'),setLoadingChats:apply('loading'),setActiveChatId:apply('selected'),
+  setActivityDays:apply('activity'),setLoadingChats:apply('loading'),setViewChatId:apply('selected'),desktopView:{initialize:()=>{throw Error('refresh cannot replace an initialized desktop selection');}},viewChatIdRef:{current:777},
   setChatFilterOptions:apply('options'),updateSectionPaging:(value:any)=>{paging.current=value;},
   console:{error:()=>{}},
 };

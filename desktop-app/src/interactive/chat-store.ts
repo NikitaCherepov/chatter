@@ -6,7 +6,9 @@ let scope: string | undefined;
 const stores = new Map<string, { dispose(): void }>();
 
 export function chatScope(state = snapshot): string | undefined {
-  return state ? (state.scopeId ?? state.settings?.scopeId ?? 'runtime') : undefined;
+  if(!state)return undefined;
+  const owner=state.scopeId??state.settings?.scopeId??'runtime',viewId=state.conversation?.viewId??'main';
+  return viewId==='main'?owner:JSON.stringify([owner,viewId]);
 }
 export const chatSnapshot = () => snapshot;
 export function chatCurrent(owner: string | undefined, chatId?: number | null) {
@@ -14,7 +16,7 @@ export function chatCurrent(owner: string | undefined, chatId?: number | null) {
     owner !== undefined &&
     owner === scope &&
     !!snapshot &&
-    (chatId === undefined || (chatId !== null && snapshot.activeChatId === chatId))
+    (chatId === undefined || (chatId !== null && snapshot.conversation?.chatId === chatId))
   );
 }
 export function updateChatState(state: AppearanceShellState) {
@@ -27,7 +29,7 @@ export function updateChatState(state: AppearanceShellState) {
     previewScope = next;
     scope = next;
   }
-  snapshot = state;
+  snapshot = state.conversation?state:{...state,conversation:{viewId:'main',chatId:state.activeChatId}};
 }
 export function chatStore<T extends { dispose(): void }>(key: string, create: () => T): T {
   if (!stores.has(key)) stores.set(key, create());

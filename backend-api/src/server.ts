@@ -2158,7 +2158,7 @@ app.get('/api/v1/chats', (req: AuthedRequest, res) => {
   };
   const chats = listUserChats(userId, limit, offset, filters);
   const total = countUserChats(userId, filters);
-  const activeChatId = ensureActiveChat(userId);
+  const activeChatId = req.query.client === 'desktop' ? null : ensureActiveChat(userId);
   const safeLimit = Math.max(1, Math.min(100, Number.isFinite(limit) ? limit : 50));
   const safeOffset = Math.max(0, Number.isFinite(offset) ? offset : 0);
   res.json({ chats, active_chat_id: activeChatId, total, limit: safeLimit, offset: safeOffset });
@@ -2188,12 +2188,15 @@ app.get('/api/v1/chat-folders', (req: AuthedRequest, res) => {
     promptId, modelName: modelName || undefined,
     hasFiles: req.query.has_files === '1', hasImages: req.query.has_images === '1',
   };
-  const activeChatId = ensureActiveChat(userId);
+  const desktop = req.query.client === 'desktop';
+  const selected = req.query.chat_id === undefined ? null : Number(req.query.chat_id);
+  if (selected !== null && (!Number.isSafeInteger(selected) || selected <= 0)) return res.status(400).json({error:'bad_chat_id'});
+  const activeChatId = desktop ? selected : ensureActiveChat(userId);
   return res.json({
     ...listChatFolders(userId, filters),
     unfiled_activity_days: getUnfiledActivityCounts(userId, filters, timeZone),
     active_chat_id: activeChatId,
-    active_chat: getUserChatListItem(userId, activeChatId) || null,
+    active_chat: activeChatId ? getUserChatListItem(userId, activeChatId) || null : null,
     ...(previewLimit === undefined ? {} : { chat_previews: listUserChatPreviews(userId, previewLimit, filters) }),
   });
 });
@@ -2574,7 +2577,7 @@ app.post('/api/v1/chats/:id/fork', async (req: AuthedRequest, res) => {
   if (readerIds && readerIds.length > 1) {
     return res.status(403).json({ error: 'fork_not_allowed_in_shared_room' });
   }
-  const result = forkChat(userId, sourceChatId, fromMessageId, title);
+  const result = forkChat(userId, sourceChatId, fromMessageId, title, req.body?.activate !== false);
   if (!result) return res.status(404).json({ error: 'chat_or_message_not_found' });
   const { anchor_timeline_index, ...forkResult } = result;
   try {
@@ -3054,7 +3057,8 @@ app.post('/api/v1/chat/send', async (req: AuthedRequest, res) => {
   const userId = accountIdFromRequest(req);
   const text = `${req.body?.text || ''}`;
   const chatIdRaw = req.body?.chat_id;
-  const chatId = Number.isFinite(Number(chatIdRaw)) ? Math.floor(Number(chatIdRaw)) : undefined;
+  const chatId = typeof chatIdRaw === 'number' && Number.isSafeInteger(chatIdRaw) && chatIdRaw > 0 ? chatIdRaw : undefined;
+  if (req.body?.is_desktop && chatId === undefined && !req.body?.newspaper_context) return res.status(400).json({error:'chat_id_required'});
 
   // Parse optional images array
   const imagesRaw: Array<any> = Array.isArray(req.body?.images) ? req.body.images : [];
@@ -3194,6 +3198,7 @@ app.post('/api/v1/chat/send', async (req: AuthedRequest, res) => {
     };
 
     const commonOptions = {
+      clientViewId:typeof req.body.view_id==='string'?req.body.view_id.slice(0,200):undefined,
       ...(images.length > 0 ? { images } : {}),
       userImages: savedUserImages,
       ...(savedUserAttachments ? { userAttachments: savedUserAttachments } : {}),
@@ -3226,6 +3231,7 @@ app.post('/api/v1/chat/send', async (req: AuthedRequest, res) => {
       writeEvent({
         // Use server-normalized labels/answers for room readers as well.
         type: 'chat_user_message_saved',
+        view_id:typeof req.body.view_id==='string'?req.body.view_id.slice(0,200):undefined,
         questionnaire_response: result.user_questionnaire_response,
         chat_id: targetChatId,
         message_id: result.user_message_id ?? null,
@@ -3235,6 +3241,7 @@ app.post('/api/v1/chat/send', async (req: AuthedRequest, res) => {
       res.end();
       broadcastToChat(targetChatId, {
         type: 'room_user_message',
+        view_id:typeof req.body.view_id==='string'?req.body.view_id.slice(0,200):undefined,
         questionnaire_response: result.user_questionnaire_response,
         chat_id: targetChatId,
         message_id: result.user_message_id ?? null,
@@ -3249,7 +3256,7 @@ app.post('/api/v1/chat/send', async (req: AuthedRequest, res) => {
         userId,
         result.user_questionnaire_response ? questionnaireAnswerText(result.user_questionnaire_response.questionnaire, result.user_questionnaire_response.answers) : text,
         (payload) => broadcastToChat(targetChatId, payload),
-        { isVoice },
+        { isVoice,clientViewId:typeof req.body.view_id==='string'?req.body.view_id.slice(0,200):undefined },
       );
       return;
     }
@@ -3654,7 +3661,7 @@ app.get('/api/v1/tasks', (req: AuthedRequest, res) => {
 
 app.get('/api/v1/tasks/options', (req: AuthedRequest, res) => {
   const userId = accountIdFromRequest(req);
-  const activeChatId = ensureActiveChat(userId);
+  const activeChatId = req.query.client==='desktop'?null:ensureActiveChat(userId);
   return res.json({
     active_chat_id: activeChatId,
     chats: listTaskTargetChats(userId),
@@ -8480,6 +8487,9 @@ setInterval(() => {
 // ── WS chat_send handler ────────────────────────────────────────────────────
 
 async function handleWsChatSend(client: WsClient, msg: any) {
+  if ((!Number.isSafeInteger(msg.chat_id) || msg.chat_id <= 0) && !msg.newspaper_context) {
+    client.ws.send(JSON.stringify({type:'error',error:'chat_id_required'})); return;
+  }
   const { text, chat_id, images, documents, display_manifest, is_voice, preferred_model, regenerate_hint, regenerate_from_history } = msg;
   const userId = client.accountId;
   const requestedAgentId = msg.agent_id === undefined ? undefined : Number(msg.agent_id);
@@ -8650,7 +8660,7 @@ async function handleWsChatSend(client: WsClient, msg: any) {
     const rawUserRecord = getUserById(userId);
     const targetChatId = newspaperContext
       ? getOrCreateNewspaperChat(userId)
-      : (Number.isFinite(chat_id) && chat_id > 0 ? chat_id : ensureActiveChat(userId));
+      : chat_id;
     resolvedChatId = targetChatId;
 
     // Newspaper reader context rows must land BEFORE the queued run reads the
@@ -8660,6 +8670,7 @@ async function handleWsChatSend(client: WsClient, msg: any) {
     }
 
     const commonOptions = {
+      clientViewId:typeof msg.view_id==='string'?msg.view_id.slice(0,200):undefined,
       ...(parsedImages.length > 0 ? { images: parsedImages } : {}),
       userImages: savedUserImages,
       ...(savedUserAttachments ? { userAttachments: savedUserAttachments } : {}),
@@ -8695,6 +8706,7 @@ async function handleWsChatSend(client: WsClient, msg: any) {
       // bubble); other members get room_user_message below.
       sendWsJson({
         type: 'chat_user_message_saved',
+        view_id:typeof msg.view_id==='string'?msg.view_id.slice(0,200):undefined,
         questionnaire_response: result.user_questionnaire_response,
         chat_id: targetChatId,
         message_id: result.user_message_id ?? null,
@@ -8703,6 +8715,7 @@ async function handleWsChatSend(client: WsClient, msg: any) {
       });
       broadcastToChat(targetChatId, {
         type: 'room_user_message',
+        view_id:typeof msg.view_id==='string'?msg.view_id.slice(0,200):undefined,
         questionnaire_response: result.user_questionnaire_response,
         chat_id: targetChatId,
         message_id: result.user_message_id ?? null,
@@ -8717,7 +8730,7 @@ async function handleWsChatSend(client: WsClient, msg: any) {
         userId,
         result.user_questionnaire_response ? questionnaireAnswerText(result.user_questionnaire_response.questionnaire, result.user_questionnaire_response.answers) : text,
         (payload) => broadcastToChat(targetChatId, payload),
-        { isVoice: Boolean(is_voice) },
+        { isVoice: Boolean(is_voice),clientViewId:typeof msg.view_id==='string'?msg.view_id.slice(0,200):undefined },
       );
       return;
     }

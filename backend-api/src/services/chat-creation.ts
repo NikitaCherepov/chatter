@@ -120,12 +120,10 @@ export async function createConfiguredChat(userId: number, options: ChatCreation
     }
   ).active_chat_id;
   const chatId = db.transaction(() => {
-    const id = createUserChat(userId, options.title ?? '');
+    const id = createUserChat(userId, options.title ?? '', options.activate !== false);
     if (options.promptId !== undefined) updateChatPromptSettings(userId, id, options.promptId);
     if (options.personaId !== undefined)
       updateChatMemorySettings(userId, id, { persona_override_id: options.personaId });
-    if (options.activate === false)
-      db.prepare('UPDATE users SET active_chat_id = ? WHERE id = ?').run(previousActive, userId);
     return id;
   })();
   try {

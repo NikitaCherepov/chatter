@@ -216,6 +216,7 @@ app
     const send = host.webContents.send.bind(host.webContents);
     host.webContents.send = (channel, payload) => {
       if (channel === 'interactive-preview:appearance-action') {
+        if(payload.id!==id)return send(channel,payload);
         const action = payload.action;
         actions.push(action);
         if (action.type === 'selectModel')
@@ -526,6 +527,25 @@ app
       'false',
       'reasoning alone must not produce an empty bubble',
     );
+    // Two SDK roots on one owner use explicit view/chat bindings, including when legacy aliases disagree.
+    host.setOpacity(0);host.showInactive();
+    const secondSource=`import React from 'react';import {useConversation,useComposer} from '@chatter/ui';export default function App(){const c=useConversation(),f=useComposer();window.viewForm=f;return <><output id="binding">{c.viewId+':'+c.chatId}</output><input id="draft" {...f.bind()}/><button id="send" onClick={()=>f.send()}>Send</button></>}`;
+    const secondId=manager.create(host.webContents,{language:'tsx',source:secondSource,dark:false,errorLabel:'failed',bridge:'appearance-chat-list-v1'});
+    const second=manager.entries.get(secondId).view.webContents;
+    const secondState={...state,conversation:{viewId:'right',chatId:2},activeChatId:999,messages:[],sending:false,canSend:true,attachmentCount:0,composer:{...state.composer,items:[],busy:false},voice:{...state.voice,transcript:null}};
+    manager.updateAppearanceState(host.webContents,secondId,secondState);
+    await until(()=>second.executeJavaScript('document.querySelector("#binding")?.textContent==="right:2"'));
+    await second.executeJavaScript('window.viewForm.setText("Second view draft");void 0');
+    await until(()=>second.executeJavaScript('document.querySelector("#draft").value==="Second view draft"'));
+    state={...state,conversation:{viewId:'left',chatId:1},activeChatId:999,sending:false,canSend:true};push();
+    await until(()=>js('window.sdk.chat.viewId==="left"&&window.sdk.chat.chatId===1'));
+    await input('#text-a','First view draft');
+    assert.equal(await second.executeJavaScript('document.querySelector("#draft").value'),'Second view draft');
+    let secondSend;const observe=(event,channel,payload)=>{if(channel==='appearance-shell:action'&&payload?.type==='sendMessage')secondSend=payload;};second.on('ipc-message',observe);
+    await second.executeJavaScript('document.querySelector("#send").click()',true);
+    await until(()=>!!secondSend);assert.equal(secondSend.chatId,2);assert.equal(secondSend.text,'Second view draft');
+    assert.equal(await js('document.querySelector("#text-a").value'),'First view draft');
+    second.removeListener('ipc-message',observe);manager.stop(host.webContents,secondId);
     console.log(
       'PASS: real headless SDK shared drafts/remounts/transcripts, model+reasoning controls, message edits/conflicts/variants, document dedup/PDF paging/stale viewers, full image retry, confirmation revisions, library forms and account isolation',
     );

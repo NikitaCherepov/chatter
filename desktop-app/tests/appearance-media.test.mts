@@ -98,7 +98,7 @@ const dispatch = page.slice(page.indexOf('  const handleShellAction ='), page.in
 const calls: any[] = [];
 const context: any = { canRunAppearanceAction, appearanceContentReferences, appearanceMessageContent, allowedAppearanceImage,
   appearanceMessageActions, canEditChatMessage, shellState: state, appearanceShell: { scope: 'workspace' },
-  activeChatIdRef: { current: 5 }, messagesChatIdRef: { current: 5 }, messagesRef: { current: [raw] },
+  viewChatIdRef: { current: 5 }, messagesChatIdRef: { current: 5 }, messagesRef: { current: [raw] },
   resolveImageUrl: (url: string) => 'authenticated:' + url, parseMessageLink: (url: string) => url.startsWith('chat:') ? { kind: 'chat', chatId: 9, messageId: 12 } : null,
   openMessageImage: (...args: any[]) => calls.push(['image', ...args]), handleDownloadImage: (...args: any[]) => calls.push(['download', ...args]),
   handleOpenEmailAttachment: (...args: any[]) => calls.push(['attachment', ...args]), openMessageLink: (...args: any[]) => calls.push(['link', ...args]),

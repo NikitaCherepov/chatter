@@ -45,6 +45,7 @@ ipcRenderer.on('appearance-shell:custom-tool-call',async(_event,call:any)=>{
  finally{toolCalls.delete(call.id);}
 });
 let state: AppearanceShellState | undefined;
+const conversation=(value:AppearanceShellState|undefined=state)=>value?.conversation??{viewId:'main',chatId:value?.activeChatId??null};
 let runtimeReady=false;
 const reportReady=()=>{if(runtimeReady)return;runtimeReady=true;ipcRenderer.send('appearance-shell:ready');};
 let runtimeVisible=false;
@@ -93,7 +94,7 @@ ipcRenderer.on('appearance-shell:result', (_event, reply: { requestId: string; r
 ipcRenderer.on('appearance-shell:state', (_event, next: AppearanceShellState) => {
   if(state?.tools?.scopeId!==next.tools?.scopeId){toolStatuses.clear();toolStatusListeners.forEach(listener=>listener());}
   for(const id of toolStatuses.keys())if(!next.tools?.instances.some(item=>item.id===id&&item.presentation==='theme')){toolStatuses.delete(id);toolStatusListeners.forEach(listener=>listener());}
-  if (next.activeChatId !== state?.activeChatId) { pasteEpoch++; currentPaste = undefined; }
+  if (conversation(next).chatId !== conversation().chatId) { pasteEpoch++; currentPaste = undefined; }
   state = next;
   notifyEnvironment();
   for (const [id, pending] of documentRequests) {
@@ -110,7 +111,7 @@ ipcRenderer.on('appearance-shell:state', (_event, next: AppearanceShellState) =>
       continue;
     }
     const file = next.messages.find(message => message.id === request.messageId && message.variantIndex === request.variantIndex)?.attachments?.[request.index];
-    if (next.activeChatId !== request.chatId || file?.url !== request.url) {
+    if (conversation(next).chatId !== request.chatId || file?.url !== request.url) {
       clearTimeout(pending.timer); documentRequests.delete(id); pending.reject(new Error('attachment_scope_changed'));
     }
   }
@@ -141,40 +142,40 @@ const messageAction = (messageId: number, action: string, extra: Record<string, 
   if (!navigator.userActivation.isActive) return false;
   const message = state?.messages.find(message => message.id === messageId);
   if (!message?.actions.includes(action as any)) return false;
-  send({ type: 'messageAction', chatId: state!.activeChatId, messageId, variantIndex: message.variantIndex, action, ...extra });
+  send({ type: 'messageAction', chatId: conversation().chatId, messageId, variantIndex: message.variantIndex, action, ...extra });
   return true;
 };
 const speechAction = (action: string) => {
   if (!navigator.userActivation.isActive || !state?.speech?.messageId) return false;
   if (action === 'pause' && state.speech.status === 'paused') return false;
   if (action === 'resume' && state.speech.status !== 'paused') return false;
-  send({ type: 'speechAction', chatId: state.activeChatId, action });
+  send({ type: 'speechAction', chatId: conversation().chatId, action });
   return true;
 };
 const voiceAction = (action: 'start' | 'stop' | 'cancel') => {
   const voice = state?.voice;
-  if (!navigator.userActivation.isActive || !state?.activeChatId || !voice || pasteBusy) return false;
+  if (!navigator.userActivation.isActive || !conversation().chatId || !voice || pasteBusy) return false;
   if (action === 'start' ? !voice.canStart : action === 'stop' ? voice.status !== 'recording' : voice.status === 'idle') return false;
-  send({ type: 'voiceAction', chatId: state.activeChatId, action }); return true;
+  send({ type: 'voiceAction', chatId: conversation().chatId, action }); return true;
 };
 const contentAction = (messageId: number, action: string, extra: Record<string, unknown>) => {
   const message = state?.messages.find(message => message.id === messageId);
   if (!navigator.userActivation.isActive || !message) return false;
-  send({ type: 'contentAction', chatId: state!.activeChatId, messageId, variantIndex: message.variantIndex, action, ...extra });
+  send({ type: 'contentAction', chatId: conversation().chatId, messageId, variantIndex: message.variantIndex, action, ...extra });
   return true;
 };
 const imageSource = (messageId: number, source: string, width: number) => {
   const message = state?.messages.find(message => message.id === messageId);
-  if (!message || !state?.activeChatId || typeof source !== 'string' || !source || source.length > 8192) return '';
+  if (!message || !conversation().chatId || typeof source !== 'string' || !source || source.length > 8192) return '';
   const url = new URL('/_image', location.href);
-  url.search = new URLSearchParams({ chatId: String(state.activeChatId), messageId: String(messageId), variantIndex: String(message.variantIndex),
+  url.search = new URLSearchParams({ chatId: String(conversation().chatId), messageId: String(messageId), variantIndex: String(message.variantIndex),
     url: source, width: String(width) }).toString();
   return url.href;
 };
 const composerAction = (action: 'choose' | 'remove' | 'clear', id?: string) => {
-  if (!navigator.userActivation.isActive || !state?.activeChatId || state.sending || state.composer?.busy || pasteBusy) return false;
+  if (!navigator.userActivation.isActive || !state || !conversation().chatId || state.sending || state.composer?.busy || pasteBusy) return false;
   if (action === 'choose' ? !state.canSend : action === 'clear' ? !state.composer?.items.length : !state.composer?.items.some(item => item.id === id)) return false;
-  send({ type: 'composerAction', chatId: state.activeChatId, action, ...(id ? { id } : {}) }); return true;
+  send({ type: 'composerAction', chatId: conversation().chatId, action, ...(id ? { id } : {}) }); return true;
 };
 // Capture files in the isolated world. Do not expose arbitrary clipboard reads, paths or File objects.
 window.addEventListener('paste', event => {
@@ -189,16 +190,16 @@ window.addEventListener('paste', event => {
 const attachPastedFiles = () => {
   const paste = currentPaste;
   if (!paste || !paste.event.eventPhase || paste.claimed || paste.epoch !== pasteEpoch || pasteBusy
-      || !state?.activeChatId || !state.canSend || state.sending || state.composer?.busy) return false;
+      || !state || !conversation().chatId || !state.canSend || state.sending || state.composer?.busy) return false;
   paste.claimed = true; pasteBusy = true;
-  const chatId = state.activeChatId;
+  const chatId = conversation().chatId;
   // Bound the transport, matching the existing raw-image ceiling. Oversized/unreadable files
   // travel as failed reads so the usual composer error is visible instead of a silent failure.
   void (async () => {
     const files = [];
     let total = 0;
     for (const file of paste.files.slice(0, 256)) {
-      if (paste.epoch !== pasteEpoch || state?.activeChatId !== chatId) return;
+      if (paste.epoch !== pasteEpoch || conversation().chatId !== chatId) return;
       let bytes: ArrayBuffer | null = null;
       if (file.size <= 50 * 1024 * 1024 - total) {
         total += file.size;
@@ -206,16 +207,17 @@ const attachPastedFiles = () => {
       }
       files.push({ name: file.name, type: file.type, bytes });
     }
-    if (paste.epoch === pasteEpoch && state?.activeChatId === chatId)
+    if (paste.epoch === pasteEpoch && conversation().chatId === chatId)
       ipcRenderer.send('appearance-shell:paste', { chatId, files });
   })().finally(() => { pasteBusy = false; });
   return true;
 };
 const documentRequest = (method: AppearanceDocumentRequest['method'], messageId: number, index: number, page?: number, width?: number) => {
+  const chatId=conversation().chatId;
   const message = state?.messages.find(message => message.id === messageId), file = message?.attachments?.[index];
-  if (!state?.activeChatId || !message || !file?.url || messageId <= 0 || !Number.isSafeInteger(index) || index < 0 || documentRequests.size >= 4)
+  if (!chatId || !message || !file?.url || messageId <= 0 || !Number.isSafeInteger(index) || index < 0 || documentRequests.size >= 4)
     return Promise.reject(new Error('attachment_request_unavailable'));
-  const request: AppearanceDocumentRequest = { requestId: String(++documentSequence), method, chatId: state.activeChatId,
+  const request: AppearanceDocumentRequest = { requestId: String(++documentSequence), method, chatId,
     messageId, variantIndex: message.variantIndex, index, url: file.url, ...(method === 'renderAttachmentPage' ? { page, width } : {}) };
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => { documentRequests.delete(request.requestId); reject(new Error('attachment_request_timeout')); }, 30000);
@@ -386,9 +388,9 @@ contextBridge.exposeInMainWorld('chatter', {
   removePendingAttachment: (id: string) => composerAction('remove', id),
   clearPendingAttachments: () => composerAction('clear'),
   pendingAttachmentSource: (id: string) => {
-    if (!state?.activeChatId || !state.composer?.items.some(item => item.id === id && item.kind === 'image')) return '';
+    if (!state || !conversation().chatId || !state.composer?.items.some(item => item.id === id && item.kind === 'image')) return '';
     const url = new URL('/_image', location.href);
-    url.search = new URLSearchParams({ chatId: String(state.activeChatId), messageId: '0', variantIndex: '0', pendingId: id, url: 'pending:' + id, width: '560' }).toString();
+    url.search = new URLSearchParams({ chatId: String(conversation().chatId), messageId: '0', variantIndex: '0', pendingId: id, url: 'pending:' + id, width: '560' }).toString();
     return url.href;
   },
   openImage: (id: number, url: string) => contentAction(id, 'openImage', { url }),
@@ -416,11 +418,11 @@ contextBridge.exposeInMainWorld('chatter', {
   newChat: () => send({ type: 'newChat' }),
   sendMessage: (text: string) => {
     if (!navigator.userActivation.isActive || !state?.canSend || pasteBusy || typeof text !== 'string' || text.length > 100000 || !text.trim() && !state.attachmentCount) return false;
-    send({ type: 'sendMessage', chatId: state.activeChatId, text });
+    send({ type: 'sendMessage', chatId: conversation().chatId, text });
     return true;
   },
-  stopGeneration: () => send({ type: 'stopGeneration', chatId: state?.activeChatId }),
-  loadOlderMessages: () => send({ type: 'loadOlderMessages', chatId: state?.activeChatId }),
+  stopGeneration: () => send({ type: 'stopGeneration', chatId: conversation().chatId }),
+  loadOlderMessages: () => send({ type: 'loadOlderMessages', chatId: conversation().chatId }),
   openConversation: () => send({ type: 'openConversation' }),
   showHome: () => send({ type: 'home' }),
   attachFiles: () => composerAction('choose'),

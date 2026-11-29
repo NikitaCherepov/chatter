@@ -36,7 +36,7 @@ function openImage(messageId: number, url: string, alt: string, onImageClick?: (
   const snapshot=getChatterSnapshot();
   const message = snapshot?.messages.find(message => message.id === messageId);
   const source = api()?.fullImageSource(messageId, url);
-  if (message && source && snapshot?.activeChatId != null) onImageClick({ chatId: snapshot.activeChatId,
+  if (message && source && snapshot?.conversation?.chatId != null) onImageClick({ chatId: snapshot.conversation?.chatId,
     messageId, variantIndex: message.variantIndex, url, source, alt });
 }
 
@@ -95,7 +95,7 @@ export function Attachments({ message, className = '', onAttachmentClick }: { me
   const state = useChatterState();
   return <div className={'chatter-attachments ' + className}>{(message.attachments ?? []).map((file, index) =>
     <div className="chatter-attachment" key={file.url + index}><button type="button" onClick={() => {
-      if (onAttachmentClick && state?.activeChatId != null) onAttachmentClick({ chatId: state.activeChatId,
+      if (onAttachmentClick && state?.conversation?.chatId != null) onAttachmentClick({ chatId: state.conversation?.chatId,
         messageId: message.id, variantIndex: message.variantIndex, index, ...file });
       else api()?.openAttachment(message.id, index);
     }}>

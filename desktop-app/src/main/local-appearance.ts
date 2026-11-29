@@ -944,7 +944,7 @@ export type ThemeState = {
   folders: {id:number;name:string;count:number;actions:('rename'|'delete')[]}[];
   library:{busy:boolean;operation:string|null;error:string|null;canCreateFolder:boolean;filters?:ChatLibraryFilters;filterOptions?:{prompts:{id:number;name:string}[];models:string[]};limits:{chatTitle:number;folderName:number}};
   sections: {folderId:number|null;total:number;loaded:number;hasMore:boolean;loading:boolean}[];
-  view:'home'|'conversation';activeChatId:number|null;query:string;loading:boolean;
+  view:'home'|'conversation';conversation?:{viewId:string;chatId:number|null};/** @deprecated Use conversation.chatId. */activeChatId:number|null;query:string;loading:boolean;
   messages:Message[];
   models:Models;context:Context;voice:Voice;
   room?:SettingsChatRoom;

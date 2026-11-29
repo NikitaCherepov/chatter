@@ -208,7 +208,7 @@ vm.runInNewContext(
           },
           useEffect: () => {},
         };
-      if (name === './chatter-state') return { useChatterState: () => state };
+      if (name === './chatter-state') return { useChatterState: () => ({...state,conversation:{viewId:'main',chatId:state.activeChatId}}) };
       if (name === '../main/settings-request-types') return {};
       if (name === './settings-sdk')
         return {

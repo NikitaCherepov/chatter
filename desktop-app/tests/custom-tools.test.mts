@@ -32,7 +32,7 @@ assert.equal(signal.aborted,false);
 await handler('',{},{id:'r',cancelled:true});
 assert.equal(signal.aborted,true);assert.equal(await running,'aborted');
 cleanup();assert.equal(disposed,true);
-const main=load('../src/main/interactive-preview.ts',{'node:path':require('node:path'),'node:crypto':require('node:crypto')});
+const main=load('../src/main/interactive-preview.ts',{'./appearance-shell-types':require('../src/main/appearance-shell-types.ts'),'node:path':require('node:path'),'node:crypto':require('node:crypto')});
 const host=new main.InteractivePreviews('unused'),owner={};
 let sent:any;
 const entry={id:'entry',owner,visible:true,runtimeVisible:true,ready:true,appearance:{state:{scopeId:'account',activeChatId:12}},view:{webContents:{send:(channel:any,call:any)=>{sent={channel,call};},isDestroyed:()=>false}}};

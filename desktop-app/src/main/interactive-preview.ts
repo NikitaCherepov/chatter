@@ -1,3 +1,4 @@
+import {appearanceConversation} from './appearance-shell-types';
 import { parseToolPlacement, type ThemeToolPlacement } from './tool-surfaces-types';
 import type { ThemeToolHosts } from './theme-tool-hosts';
 import { BrowserWindow, session, net, View, WebContentsView, type WebContents, type Session } from 'electron';
@@ -37,7 +38,7 @@ export class InteractivePreviews {
   private customCalls=new Map<string,{entryId:string;resolve:(value:unknown)=>void;reject:(error:Error)=>void;timer:ReturnType<typeof setTimeout>}>();
   async requestCustomTool(owner:WebContents,payload:any):Promise<unknown>{
     if(!payload||!Number.isSafeInteger(payload.chatId)||payload.chatId<=0)throw Error('theme_tool_chat_required');
-    const candidates=[...this.entries.values()].filter(entry=>entry.owner===owner&&entry.visible&&entry.runtimeVisible&&entry.ready&&entry.appearance?.state?.activeChatId===payload.chatId&&entry.appearance?.state?.scopeId);
+    const candidates=[...this.entries.values()].filter(entry=>entry.owner===owner&&entry.visible&&entry.runtimeVisible&&entry.ready&&entry.appearance?.state&&appearanceConversation(entry.appearance.state).chatId===payload.chatId&&entry.appearance?.state?.scopeId);
     if(candidates.length!==1)throw Error('theme_tools_unavailable');
     const entry=candidates[0],registration=this.customTools.get(entry.id);
     if(!registration)throw Error('theme_tools_unavailable');
@@ -48,7 +49,7 @@ export class InteractivePreviews {
     return new Promise((resolve,reject)=>{
       const timer=setTimeout(()=>{this.customCalls.delete(id);if(!entry.view.webContents.isDestroyed())entry.view.webContents.send('appearance-shell:custom-tool-cancel',id);reject(Error('theme_tool_timeout'));},30000);
       this.customCalls.set(id,{entryId:entry.id,timer,reject,resolve:value=>{
-        if(!entry.visible||entry.appearance?.state?.scopeId!==scope||entry.appearance?.state?.activeChatId!==payload.chatId||this.customTools.get(entry.id)?.registrationId!==registration.registrationId)reject(Error('theme_tool_scope_changed'));
+        if(!entry.visible||entry.appearance?.state?.scopeId!==scope||(!entry.appearance?.state||appearanceConversation(entry.appearance.state).chatId!==payload.chatId)||this.customTools.get(entry.id)?.registrationId!==registration.registrationId)reject(Error('theme_tool_scope_changed'));
         else resolve(value);
       }});
       entry.view.webContents.send('appearance-shell:custom-tool-call',{id,registrationId:registration.registrationId,name:payload.name,args:payload.args,chatId:payload.chatId});
@@ -149,6 +150,7 @@ export class InteractivePreviews {
     host.on('show',visibility);host.on('hide',visibility);host.on('minimize',visibility);host.on('restore',visibility);
     const cleanup=entry.cleanup;entry.cleanup=()=>{cleanup();host.removeListener('show',visibility);host.removeListener('hide',visibility);host.removeListener('minimize',visibility);host.removeListener('restore',visibility);};
     contents.setWebRTCIPHandlingPolicy('disable_non_proxied_udp');
+    contents.on('focus',()=>{if(entry.visible&&!owner.isDestroyed())owner.send('interactive-preview:appearance-action',{id,action:{type:'focusView'}});});
     contents.setWindowOpenHandler(() => ({ action: 'deny' }));
     contents.on('will-navigate', event => event.preventDefault());
     contents.on('will-frame-navigate', event => event.preventDefault());
@@ -270,7 +272,7 @@ export class InteractivePreviews {
       if (Date.now() - bridge.window >= 1000) { bridge.window = Date.now(); bridge.count = 0; }
       if (++bridge.count > 60) return;
       if (action.type === 'openChat' && !bridge.state.chats.some(chat => chat.id === action.id)) return;
-      if ('chatId' in action && action.chatId !== bridge.state.activeChatId) return;
+      if ('chatId' in action && action.chatId !== appearanceConversation(bridge.state).chatId) return;
       if (action.type === 'sendMessage' && !bridge.state.canSend) return;
       if (action.type === 'loadMore' && !bridge.state.sections.some(section =>
           section.folderId === action.folderId && section.hasMore && !section.loading)) return;
@@ -359,7 +361,7 @@ export class InteractivePreviews {
       this.tools?.release(entry.id);
       entry.toolPlacements.clear();
     }
-    if(entry.appearance.state?.scopeId!==state.scopeId||entry.appearance.state?.activeChatId!==state.activeChatId)this.cancelCustomTools(id);
+    if(entry.appearance.state?.scopeId!==state.scopeId||(!entry.appearance.state||appearanceConversation(entry.appearance.state).chatId!==appearanceConversation(state).chatId||appearanceConversation(entry.appearance.state).viewId!==appearanceConversation(state).viewId))this.cancelCustomTools(id);
     entry.appearance.state = state;
     if (toolsChanged) {
       this.tools?.reconcile(entry.id, state.tools);
@@ -448,7 +450,7 @@ export class InteractivePreviews {
 
   private imageScopeCurrent(entry: Entry, request: AppearanceImageRequest): boolean {
     const state = entry.appearance?.state;
-    return state?.activeChatId === request.chatId && (request.pendingId
+    return !!state && appearanceConversation(state).chatId === request.chatId && (request.pendingId
       ? Boolean(state.composer?.items.some(item => item.id === request.pendingId && item.kind === 'image'))
       : Boolean(state.messages.some(message => message.id === request.messageId && message.variantIndex === request.variantIndex)));
   }

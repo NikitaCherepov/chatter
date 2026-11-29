@@ -248,7 +248,7 @@ export function createThemeProfileRequests(context: Context): Record<string, Ada
         }
         if (operation === 'createChat' || operation === 'startPromptChat') {
           const options: api.CreateChatOptions = {title:params.title as string|undefined,promptId:params.promptId as number|null|undefined,
-            personaId:params.personaId as number|null|undefined,firstMessage:params.firstMessage as api.CreateChatOptions['firstMessage'],activate:params.open!==false};
+            personaId:params.personaId as number|null|undefined,firstMessage:params.firstMessage as api.CreateChatOptions['firstMessage'],activate:false};
           const result = operation === 'createChat' ? await api.createChat(options) : await api.startCharacterCardChat(Number(params.id), options);
           guard();
           return {result:{chatId:result.chat_id,messageId:result.message_id??null},afterReply:()=>{if(current())context.chatCreated?.(result.chat_id,params.open!==false);}};

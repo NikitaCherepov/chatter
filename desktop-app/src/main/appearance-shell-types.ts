@@ -14,6 +14,7 @@ export type AppearanceFolderMenuAction = { type: 'folderMenuAction'; id: number 
 export type AppearanceMenuItem = { id: string; label: string; disabled: boolean; dangerous: boolean; requiresConfirmation: boolean };
 
 type AppearanceNavigationAction =
+  | { type: 'focusView' } // Native host focus notification, not a theme-dispatched command.
   | { type: 'openChat'; id: number }
   | { type: 'newChat' | 'openLibrary' | 'openConversation' | 'attachFiles' | 'home' }
   | { type: 'sendMessage'; chatId: number; text: string }
@@ -118,6 +119,8 @@ export type AppearanceShellState = {
     loading: boolean;
   }>;
   view: 'home' | 'conversation';
+  conversation?: {viewId:string;chatId:number|null};
+  /** @deprecated Read-only alias for legacy themes; not an account-wide target. */
   activeChatId: number | null;
   messages: Array<AppearanceMessageContent & { id: number; role: string; createdAt: number;
     timelineIndex?:number|null; archived?:boolean; agentId?:number|null; agentName?:string|null; authorId?:number|null; authorName?:string|null; isOwn?:boolean;
@@ -298,7 +301,7 @@ export function canRunAppearanceAction(state: AppearanceShellState, action: Appe
     ? action.id === null && state.library?.canCreateFolder === true
     : Boolean(state.folders.find(folder => folder.id === action.id)?.actions?.includes(action.action))
       && (action.action !== 'delete' || action.confirmed === true));
-  if ('chatId' in action && action.chatId !== state.activeChatId) return false;
+  if ('chatId' in action && action.chatId !== appearanceConversation(state).chatId) return false;
   if (action.type === 'voiceAction') return Boolean(state.voice && (action.action === 'start' ? state.voice.canStart
     : action.action === 'stop' ? state.voice.status === 'recording' : state.voice.status !== 'idle'));
   if (action.type === 'sendMessage') return state.canSend && Boolean(action.text.trim() || state.attachmentCount);
@@ -341,7 +344,7 @@ export function parseAppearanceDocumentRequest(value: unknown): AppearanceDocume
     index: input.index, url: input.url, ...(input.method === 'renderAttachmentPage' ? { page: input.page, width: input.width } : {}) };
 }
 export function canReadAppearanceDocument(state: AppearanceShellState, request: AppearanceDocumentRequest): boolean {
-  return state.activeChatId === request.chatId && Boolean(state.messages.find(message => message.id === request.messageId
+  return appearanceConversation(state).chatId === request.chatId && Boolean(state.messages.find(message => message.id === request.messageId
     && message.variantIndex === request.variantIndex)?.attachments?.[request.index]?.url === request.url);
 }
 export function parseAppearanceBridgeRequest(value: unknown): AppearanceBridgeRequest | null {
@@ -349,4 +352,9 @@ export function parseAppearanceBridgeRequest(value: unknown): AppearanceBridgeRe
 }
 export function canReadAppearanceRequest(state: AppearanceShellState, request: AppearanceBridgeRequest): boolean {
   return request.method === 'ai' ? request.scopeId===state.scopeId : request.method === 'settings' ? settingsRequestScope(state.settings, request) : canReadAppearanceDocument(state, request);
+}
+
+/** Resolve this view's explicit conversation; legacy fixtures/themes remain readable. */
+export function appearanceConversation(state:Pick<AppearanceShellState,'conversation'|'activeChatId'>){
+ return state.conversation??{viewId:'main',chatId:state.activeChatId};
 }

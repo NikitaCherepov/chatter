@@ -119,7 +119,7 @@ const messageAt = (id: number | null | undefined) =>
   chatSnapshot()?.messages.find((message) => message.id === id);
 function messageOwner(state: State | undefined, message: ChatMessage | undefined) {
   const owner = chatScope(state),
-    chatId = state?.activeChatId,
+    chatId = state?.conversation?.chatId,
     id = message?.id,
     variant = message?.variantIndex;
   return () =>
@@ -144,7 +144,7 @@ export function useComposer({
 }: { submitOnEnter?: boolean; voiceTranscript?: boolean } = {}) {
   const state = useChatterState(),
     owner = chatScope(state),
-    chatId = state?.activeChatId;
+    chatId = state?.conversation?.chatId;
   const draft = React.useMemo(
     () =>
       chatStore('composer:' + chatId, () => new ComposerStore(() => chatCurrent(owner, chatId))),
@@ -232,7 +232,7 @@ export function useComposer({
 export function useVoice() {
   const state = useChatterState(),
     owner = chatScope(state),
-    chatId = state?.activeChatId;
+    chatId = state?.conversation?.chatId;
   const current = () => chatCurrent(owner, chatId);
   return {
     status: state?.voice?.status ?? 'idle',
@@ -247,7 +247,7 @@ export function useVoice() {
 export function useSpeech() {
   const state = useChatterState(),
     owner = chatScope(state),
-    chatId = state?.activeChatId;
+    chatId = state?.conversation?.chatId;
   const current = () => chatCurrent(owner, chatId);
   return {
     messageId: state?.speech?.messageId ?? null,
@@ -307,11 +307,12 @@ export function useModels() {
 export function useConversation({ navigation = false }: { navigation?: boolean } = {}) {
   const state = useChatterState({ navigation }),
     owner = chatScope(state),
-    chatId = state?.activeChatId;
+    chatId = state?.conversation?.chatId;
   const context = state?.context;
   return {
     ready: !!state,
     chatId: chatId ?? null,
+    viewId: state?.conversation?.viewId ?? 'main',
     view: state?.view ?? 'home',
     messages: state?.messages ?? [],
     timeline: React.useMemo(
@@ -526,7 +527,7 @@ export function useMessageEditor(id: number) {
     message = state?.messages.find((item) => item.id === id),
     current = messageOwner(state, message);
   return useTextForm(
-    'message-edit:' + state?.activeChatId + ':' + id + ':' + message?.variantIndex,
+    'message-edit:' + state?.conversation?.chatId + ':' + id + ':' + message?.variantIndex,
     message?.editableContent ?? message?.content,
     () => current() && !!messageAt(id)?.actions.includes('edit'),
     (text) => bridge().editMessage(id, text, message!.variantIndex),
@@ -545,7 +546,7 @@ export function useImage(
   const identity =
     chatScope(state) +
     ':' +
-    state?.activeChatId +
+    state?.conversation?.chatId +
     ':' +
     messageId +
     ':' +
@@ -615,15 +616,15 @@ export function useImageViewer() {
     open: (messageId: number, url: string, alt = '') => {
       const message = messageAt(messageId);
       if (
-        !state?.activeChatId ||
-        !chatCurrent(owner, state.activeChatId) ||
+        !state?.conversation?.chatId ||
+        !chatCurrent(owner, state.conversation?.chatId) ||
         !message ||
         !bridge().fullImageSource(messageId, url)
       )
         return false;
       setTarget({
         owner: chatScope(state),
-        chatId: state.activeChatId,
+        chatId: state.conversation?.chatId,
         messageId,
         variant: message.variantIndex,
         url,
@@ -682,7 +683,7 @@ export function useDocument(
     messageAt(messageId)?.attachments[index!]?.url === file.url;
   const resource = usePreviewResource<ChatDocument>(
     'document:' +
-      state?.activeChatId +
+      state?.conversation?.chatId +
       ':' +
       messageId +
       ':' +
@@ -724,7 +725,7 @@ export function useDocumentPage(
     page <= 100000;
   return usePreviewResource<ChatDocumentPage>(
     'page:' +
-      state?.activeChatId +
+      state?.conversation?.chatId +
       ':' +
       messageId +
       ':' +
@@ -780,8 +781,8 @@ export function useDocumentViewer() {
       const message = messageAt(messageId),
         file = message?.attachments[index];
       if (
-        !state?.activeChatId ||
-        !chatCurrent(owner, state.activeChatId) ||
+        !state?.conversation?.chatId ||
+        !chatCurrent(owner, state.conversation?.chatId) ||
         messageId <= 0 ||
         !message ||
         !file
@@ -789,7 +790,7 @@ export function useDocumentViewer() {
         return false;
       setTarget({
         owner: chatScope(state),
-        chatId: state.activeChatId,
+        chatId: state.conversation?.chatId,
         messageId,
         variant: message.variantIndex,
         index,
@@ -929,7 +930,9 @@ export function useChatLibrary({ navigation = false, filters:requestedFilters }:
     ready: !!state,
     chats,
     folders,
-    activeChatId: state?.activeChatId ?? null,
+    focusedChatId: state?.conversation?.chatId ?? null,
+    /** @deprecated Navigation alias; use focusedChatId. */
+    activeChatId: state?.conversation?.chatId ?? null,
     query: state?.query ?? '',
     filters,
     filterOptions:state?.library?.filterOptions??{prompts:[],models:[]},

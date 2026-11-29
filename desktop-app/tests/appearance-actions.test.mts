@@ -77,7 +77,7 @@ const page = fs.readFileSync(new URL('../src/renderer/pages/ChatPage.tsx', impor
 const dispatch = page.slice(page.indexOf('  const handleShellAction ='), page.indexOf('  const shellVisible ='));
 const calls: any[] = [], errors: any[] = [];
 const context: any = { canRunAppearanceAction, shellState: state, appearanceShell: { scope: 'workspace' },
-  activeChatIdRef: { current: 5 }, messagesChatIdRef: { current: 5 }, messagesRef: { current: [{ ...message, variant_index: 1 }] },
+  viewChatIdRef: { current: 5 }, messagesChatIdRef: { current: 5 }, messagesRef: { current: [{ ...message, variant_index: 1 }] },
   shellMessageActionsPending: { current: new Set() }, ttsPlayback: { messageId: null, status: 'idle' },
   messageSpeechText: (msg: any) => msg.content, messagesScrollRef: { current: { scrollToMessage: (id: number) => calls.push(['scroll', id]) } },
   requestAnimationFrame: (fn: any) => fn(), toast: { error: (error: any) => errors.push(error) },
@@ -161,3 +161,7 @@ assert.equal(canRunAppearanceAction(fullState, parseAppearanceShellAction(sent.a
 assert.equal(parseAppearanceShellAction({ type: 'confirmationAction', id: 'request-1', actionId: 'missing', revision: -1 }), null);
 assert.equal(canRunAppearanceAction({ ...fullState, confirmations: [{ ...fullCard, busy: true }] }, { type: 'confirmationAction', id: 'request-1', actionId: 'primary-0', revision: 8 }), false);
 console.log('PASS: theme action permissions, stale variants/chat rejection, user-gesture bridge, native message handlers and confirmation review routing');
+
+const bound={...state,activeChatId:999,conversation:{viewId:'left',chatId:5}};
+assert.equal(canRunAppearanceAction(bound,{type:'sendMessage',chatId:999,text:'wrong'}),false);
+assert.equal(canRunAppearanceAction(bound,{type:'sendMessage',chatId:5,text:'right'}),canRunAppearanceAction(state,{type:'sendMessage',chatId:5,text:'right'}),'explicit view binding is authoritative over the legacy alias');

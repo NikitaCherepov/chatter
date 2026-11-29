@@ -26,7 +26,7 @@ export type {
 /** Shared per-chat drafts; no modal, automatic save or global prompt/persona changes. */
 export function useChatSettings(chatId?: number | null) {
   const state = useChatterState(),
-    id = chatId === undefined ? (state?.activeChatId ?? null) : chatId;
+    id = chatId === undefined ? (state?.conversation?.chatId ?? null) : chatId;
   const api = useSettingsApi('memory');
   const resource = useSettingsQuery(
     'memory',
@@ -112,7 +112,7 @@ export function useChatSettings(chatId?: number | null) {
 /** Native shared rooms, participants and turns; theme-authored markup only. */
 export function useChatRoom(chatId?: number | null) {
   const state = useChatterState(),
-    id = chatId === undefined ? (state?.activeChatId ?? null) : chatId;
+    id = chatId === undefined ? (state?.conversation?.chatId ?? null) : chatId;
   const api = useSettingsApi('memory');
   const resource = useSettingsQuery(
     'memory',
@@ -132,7 +132,7 @@ export function useChatRoom(chatId?: number | null) {
   live.current = { id, scope: state?.scopeId };
   const scope = state?.scopeId;
   const current = () => id !== null && live.current.id === id && live.current.scope === scope;
-  const native = state?.activeChatId === id ? state.room : undefined;
+  const native = state?.conversation?.chatId === id ? state.room : undefined;
   const nativeKey = JSON.stringify(native);
   React.useEffect(() => {
     if (native && native.chatId === id) resource.receive({ chatId: id!, room: native });

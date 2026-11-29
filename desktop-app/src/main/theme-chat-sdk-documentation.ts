@@ -102,7 +102,7 @@ nothing is approved automatically. Pending field changes are shared: bind shows 
 busy/waiting disables decisions until the host echoes it. An old callback cannot approve in that gap.
 review is an explicit optional native fallback.
 
-useChatLibrary returns chats/folders/groups, activeChatId/query/loading/busy/error/limits,
+useChatLibrary returns chats/folders/groups, focusedChatId/query/loading/busy/error/limits (activeChatId is a deprecated navigation alias),
 bindSearch/search, open/newChat/home/loadMore(folderId), openNative/openNativeConversation.
 Search and pagination reuse native filtering/cursors; do not filter only the loaded prefix.
 The same hook also accepts {filters:{promptId,model,hasFiles,hasImages}}. It exposes filters,

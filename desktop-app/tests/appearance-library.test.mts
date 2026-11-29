@@ -88,13 +88,13 @@ const c: any = { canRunAppearanceAction: allowed, shellState: state, appearanceS
   t:(key:string)=>key, toast:{error:(message:any)=>errors.push(message),success:()=>{}}, console,
   chats:[{id:1,title:'Owner',folder_id:null,is_owner:true,bot_hidden:false},{id:2,title:'Room',folder_id:10,is_owner:false}],
   chatFolders:[{id:10,name:'Folder',chat_count:1}],searchResults:[{chat_id:1,chat_title:'Owner',folder_id:null}],
-  activeChatIdRef:{current:1}, messages:[], shellView:'conversation', unfiledChatCount:1,
+  viewChatIdRef:{current:1}, messages:[], shellView:'conversation', unfiledChatCount:1,
   sectionPagingRef:{current:{unfiled:{offset:1,total:1,hasMore:false,loading:false},'folder:10':{offset:1,total:1,hasMore:false,loading:false}}},
   demoRenamingFolderId:null,
   setLibraryStatus:(value:any)=>{statuses.push(value);c.status=value;},
   setChats:(fn:any)=>{c.chats=typeof fn==='function'?fn(c.chats):fn;},setChatFolders:(fn:any)=>{c.chatFolders=typeof fn==='function'?fn(c.chatFolders):fn;},
   setSearchResults:(fn:any)=>{c.searchResults=typeof fn==='function'?fn(c.searchResults):fn;},setUnfiledChatCount:(fn:any)=>{c.unfiledChatCount=typeof fn==='function'?fn(c.unfiledChatCount):fn;},
-  setActiveChatId:(id:any)=>{c.activeChatIdRef.current=id;}, setMessages:(value:any)=>{c.messages=value;},setShellView:(value:any)=>{c.shellView=value;},
+  setViewChatId:(id:any)=>{c.viewChatIdRef.current=id;}, setMessages:(value:any)=>{c.messages=value;},setShellView:(value:any)=>{c.shellView=value;},
   workspace:{removeTab:(id:any)=>calls.push(['removeTab',id])},
   updateSectionPaging:(value:any)=>{c.sectionPagingRef.current=value;},
   refreshChatListMetadata:async()=>{calls.push(['refresh']);},loadChats:async()=>{calls.push(['loadChats']);},
@@ -149,7 +149,7 @@ assert.equal(c.chats[0].title,'Pending');assert.equal(c.status.operation,null);
 assert.ok(calls.some(call=>call[0]==='reloadCurrent'));
 await op.removeSidebarChat(2,true);assert.ok(calls.some(call=>call[0]==='leaveRoom'&&call[1]===2));
 assert.equal(c.chats.some((chat:any)=>chat.id===2),false);
-await op.removeSidebarChat(1,false);assert.equal(c.activeChatIdRef.current,null);assert.equal(c.shellView,'home');
+await op.removeSidebarChat(1,false);assert.equal(c.viewChatIdRef.current,null);assert.equal(c.shellView,'home');
 assert.equal(c.chats.length,0);assert.equal(c.unfiledChatCount,0);
 // Dispatcher routes to the same shared handlers and does not request native menus.
 c.chats=[{id:1,title:'Owner',is_owner:true,folder_id:null}]; c.shellState=state;

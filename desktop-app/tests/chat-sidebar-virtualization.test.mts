@@ -51,7 +51,7 @@ function pageJsx(marker: string, tag: string): string {
 }
 const plainChat = pageJsx('chatDragHandle', 'DemoDraggableChat');
 const searchMarkup = pageJsx('searchResults.map', 'div');
-const plainSearchRow = pageJsx('result.chat_id === activeChatId', 'div')
+const plainSearchRow = pageJsx('result.chat_id === viewChatId', 'div')
   .replace('<div', '<div key={result.chat_id}');
 const plainSearchMarkup = searchMarkup.replace(pageJsx('revision={result}', 'VirtualRow'), plainSearchRow);
 
@@ -88,6 +88,7 @@ function Sidebar() {
     id: index + 1, name:'Папка ' + (index + 1), chat_count: chats.filter(chat => chat.folder_id === index + 1).length,
   })), [chats]);
   const [activeChatId, setActiveChatId] = useState(1);
+  const viewChatId=activeChatId;
   const [searching, setSearching] = useState(false);
   const searchQuery = 'search';
   const searchLoading = false;

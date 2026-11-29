@@ -1,3 +1,4 @@
+import {useDesktopChatView,useDesktopChatValue} from '../lib/desktop-chat-view';
 import {publicChatRoom} from '../lib/theme-room-requests';
 import {useThemeToolSurfaces} from '../lib/theme-tool-surfaces';
 import { useChatWorkspace } from '../lib/chat-workspace';
@@ -1079,7 +1080,11 @@ const MessageItem = React.memo(function MessageItem({
   );
 });
 
-export function ChatPage() {
+export function ChatPage({viewId='main'}:{viewId?:string}={}) {
+  const {user}=useAuth();
+  return <DesktopChatPage key={JSON.stringify([api.API_BASE,user?.id??null,viewId])} viewId={viewId}/>;
+}
+function DesktopChatPage({viewId}:{viewId:string}) {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage || i18n.language;
   const { user, setUser, logout } = useAuth();
@@ -1268,11 +1273,12 @@ export function ChatPage() {
     chatsRef.current = next;
     setChats(next);
   }, []);
-  const [activeChatId, setActiveChatId] = useState<number | null>(null);
+  const desktopView=useDesktopChatView(JSON.stringify([api.API_BASE,user?.id??null]),viewId);
+  const viewChatId=desktopView.chatId,setViewChatId=desktopView.select;
   const tabsEnabled = layout.chatSide === 'top';
-  const workspace = useChatWorkspace(JSON.stringify([api.API_BASE, user?.id ?? null]), activeChatId, chats, tabsEnabled);
-  const activeChatTitle = chats.find(chat => chat.id === activeChatId)?.title
-    || (tabsEnabled ? workspace.tabs.find(tab => tab.id === activeChatId)?.title : undefined);
+  const workspace = useChatWorkspace(JSON.stringify(viewId==='main'?[api.API_BASE,user?.id??null]:[api.API_BASE,user?.id??null,viewId]), viewChatId, chats, tabsEnabled);
+  const viewChatTitle = chats.find(chat => chat.id === viewChatId)?.title
+    || (tabsEnabled ? workspace.tabs.find(tab => tab.id === viewChatId)?.title : undefined);
   const [libraryOpen, setLibraryOpen] = useState(false);
   const chatSidebarRef = useRef<HTMLElement>(null);
   const libraryTrigger = useRef<HTMLButtonElement>(null);
@@ -1295,8 +1301,8 @@ export function ChatPage() {
     if (libraryOpen && tabsEnabled) librarySearch.current?.focus({ preventScroll: true });
   }, [libraryOpen, tabsEnabled]);
   const [effectivePersonaImageUrl, setEffectivePersonaImageUrl] = useState<string | null>(null);
-  const activeChatIdRef = useRef<number | null>(activeChatId);
-  activeChatIdRef.current = activeChatId;
+  const viewChatIdRef = useRef<number | null>(viewChatId);
+  viewChatIdRef.current = viewChatId;
   const chatSelectionVersionRef = useRef(0);
 
   // Chats with a server-side room queue currently running (used to keep the
@@ -1312,6 +1318,7 @@ export function ChatPage() {
   // Watchdog timers per chat: if the server never picks up a send (no ack /
   // start / queue events), roll the optimistic UI back so the composer does
   // not hang in `sending` forever.
+  const voiceReplyChatsRef=useRef(new Set<number>());
   const sendWatchdogTimersRef = useRef(new Map<number, ReturnType<typeof setTimeout>>());
   const clearSendWatchdog = useCallback((chatId: number) => {
     const timer = sendWatchdogTimersRef.current.get(chatId);
@@ -1320,43 +1327,14 @@ export function ChatPage() {
       sendWatchdogTimersRef.current.delete(chatId);
     }
   }, []);
-  const armSendWatchdog = useCallback((chatId: number) => {
-    clearSendWatchdog(chatId);
-    sendWatchdogTimersRef.current.set(chatId, setTimeout(() => {
-      sendWatchdogTimersRef.current.delete(chatId);
-      // Queued behind an active run for this chat — wait another cycle.
-      if (roomEventAgentMsgIds.current.has(chatId) || roomStreamChatIdsRef.current.has(chatId)) {
-        armSendWatchdog(chatId);
-        return;
-      }
-      const pendingTempId = pendingUserMessageIdByChatRef.current.get(chatId);
-      pendingUserMessageIdByChatRef.current.delete(chatId);
-      roomStreamChatIdsRef.current.delete(chatId);
-      if (pendingTempId !== undefined) {
-        setMessages((prev) => prev.filter((message) => message.id !== pendingTempId));
-      }
-      setSending(false);
-      setShowTyping(false);
-      setStreamingMsgId(null);
-      setStreamingState('done');
-      const regeneration = regeneratingMessageRef.current;
-      if (regeneration?.chatId === chatId) {
-        setMessages((prev) => prev.some((message) => message.id === regeneration.message.id)
-          ? prev
-          : [...prev, regeneration.message]);
-        regeneratingMessageRef.current = null;
-      }
-      toast.error(t('chat.connectionLostBeforeSend'));
-    }, 25000));
-  }, [clearSendWatchdog, t]);
   const { unreadByChat, incrementUnread, markAsRead, getUnread } = useUnreadChats();
-  const [messages, setMessages] = useState<ChatPageMessage[]>([]);
+  const [messages, setMessages] = useDesktopChatValue<ChatPageMessage[]>(desktopView,"messages",()=>([]));
   const messagesRef = useRef<api.Message[]>(messages);
   messagesRef.current = messages;
-  const [switchingVariantId, setSwitchingVariantId] = useState<number | null>(null);
+  const [switchingVariantId, setSwitchingVariantId] = useDesktopChatValue<number | null>(desktopView,"switchingVariantId",()=>(null));
   const queryClient = useQueryClient();
-  const chatPromptKey = useChatPromptKey(activeChatId);
-  const { data: cachedPromptSettings } = useChatPromptSettings(activeChatId);
+  const chatPromptKey = useChatPromptKey(viewChatId);
+  const { data: cachedPromptSettings } = useChatPromptSettings(viewChatId);
   const expectedPrompt = !cachedPromptSettings?.settings.room_enabled
     ? cachedPromptSettings?.settings.effective_prompt : null;
   const expectedTypingIdentity = useMemo(() => expectedPrompt
@@ -1373,12 +1351,12 @@ export function ChatPage() {
   useEffect(() => {
     let cancelled = false;
     const loadPersona = async () => {
-      if (!activeChatId) {
+      if (!viewChatId) {
         setEffectivePersonaImageUrl(null);
         return;
       }
       try {
-        const result = await api.apiFetch<{ persona: { image_url: string | null } }>(`/api/v1/chats/${activeChatId}/persona`);
+        const result = await api.apiFetch<{ persona: { image_url: string | null } }>(`/api/v1/chats/${viewChatId}/persona`);
         if (!cancelled) setEffectivePersonaImageUrl(result.persona.image_url || null);
       } catch {
         if (!cancelled) setEffectivePersonaImageUrl(null);
@@ -1387,7 +1365,7 @@ export function ChatPage() {
     void loadPersona();
     const refresh = (event?: Event) => {
       const changedChatId = (event as CustomEvent<{ chatId?: number }> | undefined)?.detail?.chatId;
-      if (changedChatId === undefined || changedChatId === activeChatId) void loadPersona();
+      if (changedChatId === undefined || changedChatId === viewChatId) void loadPersona();
     };
     window.addEventListener('chatter:personas-changed', refresh);
     window.addEventListener('chatter:chat-persona-changed', refresh);
@@ -1396,66 +1374,96 @@ export function ChatPage() {
       window.removeEventListener('chatter:personas-changed', refresh);
       window.removeEventListener('chatter:chat-persona-changed', refresh);
     };
-  }, [activeChatId]);
-  const [input, setInput] = useState('');
-  const [sending, setSending] = useState(false);
-  const [showTyping, setShowTyping] = useState(false);
-  const [typingIdentity, setTypingIdentity] = useState<{ name: string; imageUrl: string | null } | null>(null);
+  }, [viewChatId]);
+  const [input, setInput] = useDesktopChatValue(desktopView,'input',()=> '',undefined,true);
+  const [sending, setSending] = useDesktopChatValue(desktopView,"sending",()=>(false));
+  const [showTyping, setShowTyping] = useDesktopChatValue(desktopView,"showTyping",()=>(false));
+  const [typingIdentity, setTypingIdentity] = useDesktopChatValue<{ name: string; imageUrl: string | null } | null>(desktopView,"typingIdentity",()=>(null));
   /**
    * Стриминг-стейт. Храним и в ref (для чтения в колбеках без stale closure),
    * и в state (для ре-рендера UI).
    */
   const streamingStateRef = useRef<'idle' | 'reasoning' | 'content' | 'done'>('idle');
   const streamingMsgIdRef = useRef<number | null>(null);
-  const [streamingState, setStreamingStateRaw] = useState<'idle' | 'reasoning' | 'content' | 'done'>('idle');
-  const [streamingMsgId, setStreamingMsgIdRaw] = useState<number | null>(null);
+  const [streamingState, setStreamingStateRaw] = useDesktopChatValue<'idle' | 'reasoning' | 'content' | 'done'>(desktopView,"streamingState",()=>('idle'));
+  const [streamingMsgId, setStreamingMsgIdRaw] = useDesktopChatValue<number | null>(desktopView,"streamingMsgId",()=>(null));
 
   const setStreamingState = useCallback((s: 'idle' | 'reasoning' | 'content' | 'done' | ((prev: 'idle' | 'reasoning' | 'content' | 'done') => 'idle' | 'reasoning' | 'content' | 'done')) => {
     if (typeof s === 'function') {
       setStreamingStateRaw((prev) => {
         const next = s(prev);
-        streamingStateRef.current = next;
+        if(viewChatIdRef.current===viewChatId) streamingStateRef.current = next;
         return next;
       });
     } else {
-      streamingStateRef.current = s;
+      if(viewChatIdRef.current===viewChatId) streamingStateRef.current = s;
       setStreamingStateRaw(s);
     }
-  }, []);
+  }, [setStreamingStateRaw]);
 
   const setStreamingMsgId = useCallback((id: number | null) => {
-    streamingMsgIdRef.current = id;
+    if(viewChatIdRef.current===viewChatId) streamingMsgIdRef.current = id;
     setStreamingMsgIdRaw(id);
-  }, []);
-  const [loadingMessages, setLoadingMessages] = useState(false);
-  useMessageArrival(messages,activeChatId,!loadingMessages);
-  const [loadingOlderMessages, setLoadingOlderMessages] = useState(false);
-  const [olderMessagesError, setOlderMessagesError] = useState(false);
+  }, [setStreamingMsgIdRaw]);
+  const armSendWatchdog = useCallback((chatId: number) => {
+    clearSendWatchdog(chatId);
+    sendWatchdogTimersRef.current.set(chatId, setTimeout(() => {
+      sendWatchdogTimersRef.current.delete(chatId);
+      // Queued behind an active run for this chat — wait another cycle.
+      if (roomEventAgentMsgIds.current.has(chatId) || roomStreamChatIdsRef.current.has(chatId)) {
+        armSendWatchdog(chatId);
+        return;
+      }
+      const pendingTempId = pendingUserMessageIdByChatRef.current.get(chatId);
+      pendingUserMessageIdByChatRef.current.delete(chatId);
+      roomStreamChatIdsRef.current.delete(chatId);
+      if(viewChatIdRef.current!==chatId)return;
+      if (pendingTempId !== undefined) {
+        setMessages((prev) => prev.filter((message) => message.id !== pendingTempId));
+      }
+      setSending(false);
+      setShowTyping(false);
+      setStreamingMsgId(null);
+      setStreamingState('done');
+      const regeneration = regeneratingMessageRef.current;
+      if (regeneration?.chatId === chatId) {
+        setMessages((prev) => prev.some((message) => message.id === regeneration.message.id)
+          ? prev
+          : [...prev, regeneration.message]);
+        regeneratingMessageRef.current = null;
+      }
+      toast.error(t('chat.connectionLostBeforeSend'));
+    }, 25000));
+  }, [clearSendWatchdog, t, setMessages, setSending, setShowTyping, setStreamingMsgId, setStreamingState]);
+  const [loadingMessages, setLoadingMessages] = useDesktopChatValue(desktopView,"loadingMessages",()=>(false));
+  useMessageArrival(messages,viewChatId,!loadingMessages);
+  const [loadingOlderMessages, setLoadingOlderMessages] = useDesktopChatValue(desktopView,"loadingOlderMessages",()=>(false));
+  const [olderMessagesError, setOlderMessagesError] = useDesktopChatValue(desktopView,"olderMessagesError",()=>(false));
   const olderMessagesRequestRef = useRef<object | null>(null);
   useLayoutEffect(() => {
     olderMessagesRequestRef.current = null;
     setLoadingOlderMessages(false);
     setOlderMessagesError(false);
     return () => { olderMessagesRequestRef.current = null; };
-  }, [activeChatId]);
-  const [hasMoreMessages, setHasMoreMessages] = useState(false);
+  }, [viewChatId, setLoadingOlderMessages, setOlderMessagesError]);
+  const [hasMoreMessages, setHasMoreMessages] = useDesktopChatValue(desktopView,"hasMoreMessages",()=>(false));
   /**
    * Бюджет символов для ленивого рендеринга ленты.
    * Базовое значение берётся из настроек (low / medium / high).
    * При прокрутке к началу бюджет увеличивается порциями.
    * Сбрасывается при смене чата.
    */
-  const [charBudget, setCharBudget] = useState(() => getRenderPerfBudget());
+  const [charBudget, setCharBudget] = useDesktopChatValue(desktopView,"charBudget",() => getRenderPerfBudget());
   const [loadingChats, setLoadingChats] = useState(false);
   const [sectionPaging, setSectionPaging] = useState<Record<ChatSectionKey, ChatSectionPaging>>({} as Record<ChatSectionKey, ChatSectionPaging>);
   const sectionPagingRef = useRef<Record<ChatSectionKey, ChatSectionPaging>>({} as Record<ChatSectionKey, ChatSectionPaging>);
   const chatListGenerationRef = useRef(0);
   const chatListScopeRef = useRef<string | null>(null);
-  const [showAttachModal, setShowAttachModal] = useState(false);
-  const [attachedImages, setAttachedImages] = useState<ImageItem[]>([]);
-  const [attachedDocuments, setAttachedDocuments] = useState<DocumentItem[]>([]);
+  const [showAttachModal, setShowAttachModal] = useDesktopChatValue(desktopView,'attach-modal',()=>false);
+  const [attachedImages, setAttachedImages] = useDesktopChatValue<ImageItem[]>(desktopView,'images',()=>[],items=>items.forEach(image=>URL.revokeObjectURL(image.preview)),true);
+  const [attachedDocuments, setAttachedDocuments] = useDesktopChatValue<DocumentItem[]>(desktopView,'documents',()=>[],undefined,true);
   const [preparingAttachments, setPreparingAttachments] = useState(false);
-  const [attachmentError, setAttachmentError] = useState<string | null>(null);
+  const [attachmentError, setAttachmentError] = useDesktopChatValue<string|null>(desktopView,'attachment-error',()=>null,undefined,true);
   const composerBusyRef = useRef(false);
   const composerMountedRef = useRef(true);
   const pendingAttachmentIds = useRef(new WeakMap<object, string>());
@@ -1516,12 +1524,12 @@ export function ChatPage() {
   const [demoFilesFilter, setDemoFilesFilter] = useState(false);
   const [demoImagesFilter, setDemoImagesFilter] = useState(false);
   const [roomOpen, setRoomOpen] = useState(false);
-  const [roomCreated, setRoomCreated] = useState(false);
-  const [roomLoading, setRoomLoading] = useState(false);
-  const [roomSaving, setRoomSaving] = useState(false);
-  const [roomMode, setRoomMode] = useState<'manual' | 'round'>('manual');
-  const [nextRoomParticipant, setNextRoomParticipant] = useState<number | null>(null);
-  const [roomAutoRespond, setRoomAutoRespond] = useState(true);
+  const [roomCreated, setRoomCreated] = useDesktopChatValue(desktopView,"roomCreated",()=>(false));
+  const [roomLoading, setRoomLoading] = useDesktopChatValue(desktopView,"roomLoading",()=>(false));
+  const [roomSaving, setRoomSaving] = useDesktopChatValue(desktopView,"roomSaving",()=>(false));
+  const [roomMode, setRoomMode] = useDesktopChatValue<'manual' | 'round'>(desktopView,"roomMode",()=>('manual'));
+  const [nextRoomParticipant, setNextRoomParticipant] = useDesktopChatValue<number | null>(desktopView,"nextRoomParticipant",()=>(null));
+  const [roomAutoRespond, setRoomAutoRespond] = useDesktopChatValue(desktopView,"roomAutoRespond",()=>(true));
   const [draggingRoomParticipantId, setDraggingRoomParticipantId] = useState<number | null>(null);
   const [draggingRoomMemberId, setDraggingRoomMemberId] = useState<number | null>(null);
   const [draggingRoomParticipantSize, setDraggingRoomParticipantSize] = useState<{ width: number; height: number } | null>(null);
@@ -1529,8 +1537,8 @@ export function ChatPage() {
   const [changingRoomParticipantPromptId, setChangingRoomParticipantPromptId] = useState<number | null>(null);
   const [renamingRoomParticipantId, setRenamingRoomParticipantId] = useState<number | null>(null);
   const [renamingRoomParticipantName, setRenamingRoomParticipantName] = useState('');
-  const [roomCharacters, setRoomCharacters] = useState<api.ChatAgent[]>([]);
-  const [roomMembers, setRoomMembers] = useState<api.ChatMember[]>([]);
+  const [roomCharacters, setRoomCharacters] = useDesktopChatValue<api.ChatAgent[]>(desktopView,"roomCharacters",()=>([]));
+  const [roomMembers, setRoomMembers] = useDesktopChatValue<api.ChatMember[]>(desktopView,"roomMembers",()=>([]));
   const [addParticipantKind, setAddParticipantKind] = useState<'choose' | 'bot' | 'human' | null>(null);
   const [inviteLink, setInviteLink] = useState<string | null>(null);
   const [inviteCopied, setInviteCopied] = useState(false);
@@ -1586,17 +1594,17 @@ export function ChatPage() {
     setRoomCharacters(room.agents);
     setRoomMembers(room.members ?? []);
     setNextRoomParticipant(room.next_agent_id ?? room.agents[0]?.id ?? null);
-  }, []);
+  }, [setRoomCreated, setRoomMode, setNextRoomParticipant, setRoomAutoRespond, setRoomCharacters, setRoomMembers]);
   useEffect(() => {
     const changed=(event:Event)=>{const detail=(event as CustomEvent<{chatId:number;room?:api.ChatRoom;left?:boolean;membershipChanged?:boolean}>).detail;
       if(detail?.membershipChanged)void libraryReloadRef.current?.();
-      if(detail?.chatId===activeChatIdRef.current){
-        if(detail.left){setActiveChatId(null);setMessages([]);setRoomOpen(false);}
+      if(detail?.chatId===viewChatIdRef.current){
+        if(detail.left){setViewChatId(null);setMessages([]);setRoomOpen(false);}
         else if(detail.room)applyRoom(detail.room);
       }};
     window.addEventListener('chatter:chat-room-changed',changed);
     return ()=>window.removeEventListener('chatter:chat-room-changed',changed);
-  },[applyRoom,user?.id,api.API_BASE]);
+  },[applyRoom, user?.id, api.API_BASE, setViewChatId, setMessages]);
   useEffect(() => {
     let cancelled = false;
     setAddParticipantKind(null);
@@ -1605,13 +1613,13 @@ export function ChatPage() {
     setRenamingRoomParticipantId(null);
     setRenamingRoomParticipantName('');
     setRoomSaving(false);
-    if (!activeChatId) {
+    if (!viewChatId) {
       applyRoom({ enabled: false, response_mode: 'manual', auto_respond: true, next_agent_id: null, agents: [], members: [] });
       return () => { cancelled = true; };
     }
     applyRoom({ enabled: false, response_mode: 'manual', auto_respond: true, next_agent_id: null, agents: [], members: [] });
     setRoomLoading(true);
-    void api.getChatRoom(activeChatId)
+    void api.getChatRoom(viewChatId)
       .then(({ room }) => {
         if (!cancelled) applyRoom(room);
       })
@@ -1623,7 +1631,7 @@ export function ChatPage() {
         if (!cancelled) setRoomLoading(false);
       });
     return () => { cancelled = true; };
-  }, [activeChatId, applyRoom]);
+  }, [viewChatId, applyRoom, setRoomLoading, setRoomSaving]);
   useEffect(() => {
     if ((addParticipantKind !== 'bot' && changingRoomParticipantPromptId === null) || roomPrompts.length > 0) return;
     let cancelled = false;
@@ -1648,14 +1656,14 @@ export function ChatPage() {
   const [highlightedMessageQuery, setHighlightedMessageQuery] = useState('');
   const [messageJumpVersion, setMessageJumpVersion] = useState(0);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const confirmationComposer = useConfirmationComposer(activeChatId);
+  const confirmationComposer = useConfirmationComposer(viewChatId);
   const confirmationArrivalRef = useRef(new Map<string, number>());
   const [appearanceProposals,setAppearanceProposals]=useState<AppearanceProposal[]>([]);
   const [layoutProposals, setLayoutProposals] = useState<ChatLayoutProposal[]>([]);
   useEffect(() => {
     setAppearanceProposals([]);
     setLayoutProposals([]);
-  }, [activeChatId, user?.id]);
+  }, [viewChatId, user?.id]);
 
   const resolveLayoutProposal = (id: string) => {
     setLayoutProposals(items => items.filter(item => item.proposal_id !== id));
@@ -1754,7 +1762,7 @@ export function ChatPage() {
   const [regenHintText, setRegenHintText] = useState('');
   const [openReasoningId, setOpenReasoningId] = useState<number | null>(null);
   const [openToolCallsId, setOpenToolCallsId] = useState<number | null>(null);
-  const [contextTokens, setContextTokens] = useState<api.ChatContextTokens | null>(null);
+  const [contextTokens, setContextTokens] = useDesktopChatValue<api.ChatContextTokens | null>(desktopView,"contextTokens",()=>(null));
   const contextTokensEpochRef = useRef<number | null>(null);
   const cachePercent = contextTokens && contextTokens.latest_prompt_tokens > 0
     ? Math.max(0, Math.min(100, Math.round(contextTokens.latest_cache_hit_tokens / contextTokens.latest_prompt_tokens * 100)))
@@ -1898,15 +1906,15 @@ export function ChatPage() {
     });
     const removeEnabled = window.electronAPI.onNotificationsEnabledChanged(setNotificationsEnabledState);
     const removeOpenChat = window.electronAPI.onNotificationOpenChat(({ chatId }) => {
-      if (!Number.isFinite(chatId)) return;
-      setActiveChatId(chatId);
-      void api.activateChat(chatId).catch(() => undefined);
+      if (!Number.isFinite(chatId)||!desktopView.isFocused()) return;
+      setViewChatId(chatId);
+
     });
     return () => {
       removeEnabled();
       removeOpenChat();
     };
-  }, [t]);
+  }, [t, setViewChatId]);
 
   const applyAvatarState = useCallback((state: SetDisplayStatePayload) => {
     currentAvatarStateRef.current = {
@@ -1962,10 +1970,10 @@ export function ChatPage() {
     [attachedImages],
   );
   const composerScopeRef = useRef({ key: '', epoch: 0 });
-  const composerScope = JSON.stringify([api.API_BASE, user?.id, activeChatId]);
+  const composerScope = JSON.stringify([api.API_BASE, user?.id, viewChatId]);
   if (composerScopeRef.current.key !== composerScope) composerScopeRef.current = { key: composerScope, epoch: composerScopeRef.current.epoch + 1 };
   const composerContextRef = useRef<{ chatId: number | null; epoch: number; sending: boolean; images: ImageItem[]; documents: DocumentItem[]; maxImageCount: number; maxImageBytes: number } | null>(null);
-  composerContextRef.current = { chatId: activeChatId, epoch: composerScopeRef.current.epoch, sending, images: attachedImages, documents: attachedDocuments, maxImageCount, maxImageBytes };
+  composerContextRef.current = { chatId: viewChatId, epoch: composerScopeRef.current.epoch, sending, images: attachedImages, documents: attachedDocuments, maxImageCount, maxImageBytes };
   useEffect(() => { composerMountedRef.current = true; return () => { composerMountedRef.current = false; }; }, []);
 
   const libraryScope = JSON.stringify([api.API_BASE, user?.id, demoPromptFilter, demoModelFilter, demoFilesFilter, demoImagesFilter]);
@@ -2044,7 +2052,7 @@ export function ChatPage() {
     try {
       const activityRevision = activityRevisionRef.current;
       const [snapshot, filterOptions] = await Promise.all([
-        loadChatSidebar(api, filters, previous, () => generation === chatListGenerationRef.current),
+        loadChatSidebar(api, filters, previous, () => generation === chatListGenerationRef.current,viewChatIdRef.current),
         api.getChatFilterOptions().catch(() => null),
       ]);
       if (!snapshot || generation !== chatListGenerationRef.current) return;
@@ -2055,8 +2063,7 @@ export function ChatPage() {
         setActivityDays(snapshot.unfiled_activity_days);
       if (filterOptions) setChatFilterOptions(filterOptions);
       updateSectionPaging(snapshot.paging as Record<ChatSectionKey, ChatSectionPaging>);
-      if (snapshot.active_chat_id && selectionVersion === chatSelectionVersionRef.current)
-        setActiveChatId(snapshot.active_chat_id);
+      if (selectionVersion === chatSelectionVersionRef.current) desktopView.initialize(snapshot.chats[0]?.id??null);
     } catch (err) {
       console.error('Failed to load chats:', err);
       if (generation === chatListGenerationRef.current) {
@@ -2069,7 +2076,7 @@ export function ChatPage() {
     } finally {
       if (generation === chatListGenerationRef.current) setLoadingChats(false);
     }
-  }, [getCurrentChatFilters, updateSectionPaging, user?.id]);
+  }, [getCurrentChatFilters, updateSectionPaging, user?.id, desktopView.initialize]);
   libraryReloadRef.current = loadChats;
 
   const loadChatSection = useCallback(async (folderId: number | null) => {
@@ -2164,13 +2171,13 @@ export function ChatPage() {
   useEffect(() => { messagesChatIdRef.current = null; }, [messageCache]);
 
   useEffect(() => {
-    if (activeChatId !== null && messagesChatIdRef.current === activeChatId && !sending) {
-      messageCache.remember(activeChatId, messages, hasMoreMessages, charBudget);
+    if (viewChatId !== null && messagesChatIdRef.current === viewChatId && !sending) {
+      messageCache.remember(viewChatId, messages, hasMoreMessages, charBudget);
     }
-  }, [activeChatId, messages, hasMoreMessages, charBudget, sending, messageCache]);
+  }, [viewChatId, messages, hasMoreMessages, charBudget, sending, messageCache]);
 
   const restoreRoomStream = (chatId: number) => {
-    if (activeChatIdRef.current !== chatId) return;
+    if (viewChatIdRef.current !== chatId) return;
     const snapshot = roomStreamBuffersRef.current.get(chatId)?.read();
     if (!snapshot) return;
     const existing = roomEventAgentMsgIds.current.get(chatId);
@@ -2198,15 +2205,15 @@ export function ChatPage() {
   };
 
   useEffect(() => {
-    if (activeChatId) {
+    if (viewChatId) {
       prevMsgCountRef.current = 0;
-      markAsRead(activeChatId);
+      markAsRead(viewChatId);
     }
     // Switching chats must not keep the previous chat's generation state
     // (otherwise a running room queue leaves `sending` stuck in the new chat).
     // But if we switch BACK into a room whose queue is still running, the
     // composer must stay blocked.
-    if (activeChatId !== null && roomStreamChatIdsRef.current.has(activeChatId)) {
+    if (viewChatId !== null && roomStreamChatIdsRef.current.has(viewChatId)) {
       setSending(true);
     } else {
       setSending(false);
@@ -2220,9 +2227,9 @@ export function ChatPage() {
     // server-side streams across chat switches (cleared on chat_queue_done).
     let request = 0, disposed = false;
     const sync = async () => {
-      if (activeChatId === null) return;
-      const chatId = activeChatId, currentRequest = ++request;
-      const valid = () => !disposed && currentRequest === request && activeChatIdRef.current === chatId;
+      if (viewChatId === null) return;
+      const chatId = viewChatId, currentRequest = ++request;
+      const valid = () => !disposed && currentRequest === request && viewChatIdRef.current === chatId;
       const beforeLoad = roomStreamRevisionRef.current.get(chatId) ?? 0;
       await loadMessages(chatId, valid);
       if (!valid()) return;
@@ -2257,7 +2264,7 @@ export function ChatPage() {
     void sync();
     const unsubscribe = api.onWebSocketConnect(() => { void sync(); });
     return () => { disposed = true; unsubscribe(); };
-  }, [activeChatId, messageCache]);
+  }, [viewChatId, messageCache, setSending, setShowTyping, setTypingIdentity]);
 
   // Register global handler for scheduler task_result events
   useEffect(() => {
@@ -2278,7 +2285,7 @@ export function ChatPage() {
         void loadChats();
       }
 
-      if (data.chat_id && data.chat_id === activeChatId) {
+      if (data.chat_id && data.chat_id === viewChatId) {
         // Task belongs to currently open chat — reload messages from DB
         loadMessages(data.chat_id);
       } else if (data.chat_id) {
@@ -2286,7 +2293,7 @@ export function ChatPage() {
         incrementUnread(data.chat_id);
       }
     });
-  }, [activeChatId, loadChats, showNativeNotification, t, promoteChat]);
+  }, [viewChatId, loadChats, showNativeNotification, t, promoteChat]);
 
   // External clients write into the same backend chat. Refresh the open
   // conversation when their user message and final answer are persisted.
@@ -2298,18 +2305,18 @@ export function ChatPage() {
       // Preserve discovery of new/external chats not loaded in this client yet.
       void loadChats();
     }
-    if (data.chat_id === activeChatId) {
+    if (data.chat_id === viewChatId) {
       void loadMessages(data.chat_id);
     } else if (data.phase === 'assistant') {
       incrementUnread(data.chat_id);
     }
-  }), [activeChatId, loadChats, promoteChat]);
+  }), [viewChatId, loadChats, promoteChat]);
 
   const refreshContextTokens = useCallback(async (chatId: number) => {
     const epoch = composerScopeRef.current.epoch;
     try {
       const tokens = await api.getChatContextTokens(chatId);
-      if (activeChatIdRef.current !== chatId || composerScopeRef.current.epoch !== epoch || !composerMountedRef.current) return;
+      if (viewChatIdRef.current !== chatId || composerScopeRef.current.epoch !== epoch || !composerMountedRef.current) return;
       contextTokensEpochRef.current = epoch;
       setContextTokens(tokens);
       const summary = tokens.context_summary ?? null;
@@ -2317,12 +2324,12 @@ export function ChatPage() {
     } catch (err) {
       console.error('Failed to load context tokens:', err);
     }
-  }, []);
-  useEffect(() => { setContextTokens(null); setContextSummary(null); }, [composerScope]);
+  }, [setContextTokens]);
+  useEffect(() => { setContextTokens(null); setContextSummary(null); }, [composerScope, setContextTokens]);
 
   const loadMessages = useCallback(async (chatId: number, isCurrent: () => boolean = () => true) => {
     const cached = messageCache.read(chatId);
-    if (isCurrent() && activeChatIdRef.current === chatId && messagesChatIdRef.current !== chatId) {
+    if (isCurrent() && viewChatIdRef.current === chatId && messagesChatIdRef.current !== chatId) {
       messagesChatIdRef.current = chatId;
       suppressNextMessageAutoScrollRef.current = true;
       setMessages(cached ? messageCache.project(chatId, cached.messages) : []);
@@ -2347,7 +2354,7 @@ export function ChatPage() {
       // The messages endpoint pages by descending ID, with each page returned oldest first.
       while (
         (pendingJump
-          ? isCurrent() && activeChatIdRef.current === chatId
+          ? isCurrent() && viewChatIdRef.current === chatId
             && pendingMessageJumpRef.current === pendingJump && loadedMessages[0]?.id > pendingJump.messageId
           : loadedMessages.length < (cached?.messages.length ?? 0))
         && lastBatchSize === pageSize
@@ -2359,7 +2366,7 @@ export function ChatPage() {
       }
 
       if (pendingJump && pendingMessageJumpRef.current === pendingJump
-        && isCurrent() && activeChatIdRef.current === chatId) {
+        && isCurrent() && viewChatIdRef.current === chatId) {
         const targetIndex = loadedMessages.findIndex(message => message.id === pendingJump.messageId);
         if (targetIndex >= 0) {
           const charsThroughTarget = loadedMessages
@@ -2376,7 +2383,7 @@ export function ChatPage() {
       messageCache.receiveVariants(chatId, variants);
       loadedMessages = messageCache.project(chatId, loadedMessages);
       messageCache.remember(chatId, loadedMessages, lastBatchSize === pageSize);
-      if (!isCurrent() || activeChatIdRef.current !== chatId) return;
+      if (!isCurrent() || viewChatIdRef.current !== chatId) return;
       messagesChatIdRef.current = chatId;
       suppressNextMessageAutoScrollRef.current = true;
       setMessages(loadedMessages);
@@ -2384,25 +2391,26 @@ export function ChatPage() {
       refreshContextTokens(chatId);
     } catch (err) {
       console.error('Failed to load messages:', err);
+      if(err instanceof api.ApiError && [403,404].includes(err.status)&&isCurrent()&&viewChatIdRef.current===chatId){workspace.removeTab(chatId);setViewChatId(null);setMessages([]);}
     } finally {
-      if (isCurrent() && activeChatIdRef.current === chatId) setLoadingMessages(false);
+      if (isCurrent() && viewChatIdRef.current === chatId) setLoadingMessages(false);
     }
-  }, [refreshContextTokens, messageCache]);
+  }, [refreshContextTokens, messageCache, setViewChatId, setMessages, setLoadingMessages, setHasMoreMessages, setCharBudget]);
 
   useEffect(() => api.onBackendRestored(() => {
     void loadChats();
     void loadModelConfiguration();
-    const chatId = activeChatIdRef.current;
+    const chatId = viewChatIdRef.current;
     if (chatId !== null) void loadMessages(chatId);
   }), [loadChats, loadMessages, loadModelConfiguration]);
 
   const loadOlderMessages = useCallback(async () => {
-    if (!activeChatId || loadingMessages || loadingOlderMessages || !hasMoreMessages
-      || olderMessagesRequestRef.current || messagesChatIdRef.current !== activeChatId) return;
-    const chatId = activeChatId;
+    if (!viewChatId || loadingMessages || loadingOlderMessages || !hasMoreMessages
+      || olderMessagesRequestRef.current || messagesChatIdRef.current !== viewChatId) return;
+    const chatId = viewChatId;
     const request = {};
     olderMessagesRequestRef.current = request;
-    const isCurrent = () => olderMessagesRequestRef.current === request && activeChatIdRef.current === chatId;
+    const isCurrent = () => olderMessagesRequestRef.current === request && viewChatIdRef.current === chatId;
     setLoadingOlderMessages(true);
     setOlderMessagesError(false);
     try {
@@ -2429,7 +2437,7 @@ export function ChatPage() {
         setLoadingOlderMessages(false);
       }
     }
-  }, [activeChatId, loadingMessages, loadingOlderMessages, hasMoreMessages, messages.length]);
+  }, [viewChatId, loadingMessages, loadingOlderMessages, hasMoreMessages, messages.length, setMessages, setLoadingOlderMessages, setOlderMessagesError, setHasMoreMessages, setCharBudget]);
 
   /**
    * Срез сообщений для DOM-рендера. Идём с конца (свежие) к началу (старые):
@@ -2473,7 +2481,7 @@ export function ChatPage() {
 
   useLayoutEffect(() => {
     const pendingJump = pendingMessageJumpRef.current;
-    if (!pendingJump || pendingJump.chatId !== activeChatId) return;
+    if (!pendingJump || pendingJump.chatId !== viewChatId) return;
     if (!visibleMessages.some(message => message.id === pendingJump.messageId)) return;
     if (!messagesScrollRef.current?.scrollToMessage(pendingJump.messageId)) return;
 
@@ -2487,7 +2495,7 @@ export function ChatPage() {
       setHighlightedMessageQuery('');
       searchHighlightTimerRef.current = null;
     }, 2400);
-  }, [activeChatId, messageJumpVersion, visibleMessages]);
+  }, [viewChatId, messageJumpVersion, visibleMessages]);
 
   /** How many messages are hidden (not rendered in DOM) beyond visibleMessages. */
   const hiddenMessagesCount = displayMessages.length - visibleMessages.length;
@@ -2503,43 +2511,38 @@ export function ChatPage() {
     } else {
       void loadOlderMessages();
     }
-  }, [displayMessages, hiddenMessagesCount, loadOlderMessages]);
+  }, [displayMessages, hiddenMessagesCount, loadOlderMessages, setCharBudget]);
 
   const selectChat = async (chatId: number) => {
     if (appearanceShell?.scope !== 'workspace') setShellOpen(false);
     if (appearanceShell) setShellView('conversation');
     const selectionScope = libraryScopeRef.current, selectionEpoch = libraryEpochRef.current;
     const version = ++chatSelectionVersionRef.current;
-    setActiveChatId(chatId);
+    setViewChatId(chatId);
     if (libraryOpen) closeChatLibrary();
     try {
-      await api.activateChat(chatId);
-      if (appearanceShell && selectionScope === libraryScopeRef.current && selectionEpoch === libraryEpochRef.current && chatSelectionVersionRef.current === version
-          && typeof chats.find(chat => chat.id === chatId)?.is_owner !== 'boolean') {
-        try {
-          const metadata = await api.getChatFolders(getCurrentChatFilters());
-          if (selectionScope === libraryScopeRef.current && selectionEpoch === libraryEpochRef.current && chatSelectionVersionRef.current === version && metadata.active_chat?.id === chatId)
-            setChats(previous => previous.map(chat => chat.id === chatId ? { ...chat, ...metadata.active_chat! } : chat));
-        } catch { /* Keep summary actions unavailable until real metadata arrives. */ }
-      }
+      const metadata = await api.getChatFolders(getCurrentChatFilters(),undefined,chatId);
+      if(!metadata.active_chat)throw new api.ApiError(404,'chat_not_found');
+      if (selectionScope === libraryScopeRef.current && selectionEpoch === libraryEpochRef.current && chatSelectionVersionRef.current === version)
+        setChats(previous=>{const item=metadata.active_chat!;return previous.some(chat=>chat.id===item.id)?previous.map(chat=>chat.id===item.id?{...chat,...item}:chat):[item,...previous];});
     } catch (error) {
       if (error instanceof api.ApiError && (error.status === 404 || error.status === 403)) {
         workspace.removeTab(chatId);
-        if (chatSelectionVersionRef.current === version) setActiveChatId(null);
+        if (chatSelectionVersionRef.current === version) setViewChatId(null);
       }
     }
   };
 
   const closeWorkspaceTab = (chatId: number) => {
     workspace.removeTab(chatId);
-    if (chatId !== activeChatId) return;
+    if (chatId !== viewChatId) return;
     const index = workspace.tabs.findIndex(tab => tab.id === chatId);
     const neighbor = workspace.tabs[index + 1] ?? workspace.tabs[index - 1];
     if (neighbor) {
       void selectChat(neighbor.id);
     } else {
       chatSelectionVersionRef.current++;
-      setActiveChatId(null);
+      setViewChatId(null);
     }
   };
 
@@ -2589,14 +2592,14 @@ export function ChatPage() {
       if (removed) URL.revokeObjectURL(removed.preview);
       return prev.filter((_, i) => i !== index);
     });
-  }, []);
+  }, [setAttachedImages]);
 
   const clearAttachedImages = useCallback(() => {
     setAttachedImages((prev) => {
       prev.forEach((img) => URL.revokeObjectURL(img.preview));
       return [];
     });
-  }, []);
+  }, [setAttachedImages]);
 
   const notifyConfirmationAction = useCallback((action: api.DesktopActionPayload) => {
     const value = action.value as Record<string, unknown> | undefined;
@@ -2673,13 +2676,13 @@ export function ChatPage() {
         ? t('chat.desktopNotifications.sensitiveTitle')
         : t('chat.desktopNotifications.commandTitle'),
       body: `${cleanNotificationText(body, 300)}\n\n${warning}`,
-      chatId: activeChatId ?? undefined,
+      chatId: viewChatId ?? undefined,
       confirmationId,
       sensitive,
       reviewOnly,
       actions: notificationActions,
     });
-  }, [activeChatId, notificationActions, showNativeNotification, t]);
+  }, [viewChatId, notificationActions, showNativeNotification, t]);
 
   const handleIncomingDesktopAction = useCallback((action: api.DesktopActionPayload) => {
     const incomingConfirmationId = (action.value as { confirmation_id?: string } | undefined)?.confirmation_id;
@@ -3190,19 +3193,19 @@ export function ChatPage() {
   // streams room_agent_* events to every room reader, so the initiator's UI
   // is driven by the same onRoomEvent handler as everyone else's.
   const runRoomAgentSequence = useCallback(async (agentIds: number[]) => {
-    if (!activeChatId || agentIds.length === 0) return;
+    if (!viewChatId || agentIds.length === 0) return;
     setSending(true);
     try {
       // The server enqueues and returns immediately; the run itself streams
       // via chat_agent_* events. Do NOT reset `sending` here — chat_queue_done
       // owns the reset (otherwise the stop button disappears mid-run).
-      await api.runRoomAgents(activeChatId, agentIds);
+      await api.runRoomAgents(viewChatId, agentIds);
     } catch (error) {
       console.error('Failed to run room agents:', error);
       toast.error(t('auth.error.generic'));
       setSending(false);
     }
-  }, [activeChatId, t]);
+  }, [viewChatId, t, setSending]);
 
   // Server-driven room responses (auto / @mentions): stream agent replies
   // generated by the backend into the open chat, for senders and other room
@@ -3217,7 +3220,7 @@ export function ChatPage() {
     promptImageUrl: string | null;
   }>());
   useEffect(() => {
-    return api.onRoomEvent((event) => {
+    return api.subscribeRoomEvents((event) => {
       // The newspaper reader's temporary chat is invisible to the main UI: no
       // unread badges, no native notifications, no stream bookkeeping. The
       // reader consumes its events through api.subscribeRoomEvents().
@@ -3273,6 +3276,7 @@ export function ChatPage() {
         roomStreamChatIdsRef.current.delete(event.chat_id);
       }
 
+      if(event.type==='chat_queue_done'||event.type==='chat_agent_error')voiceReplyChatsRef.current.delete(event.chat_id);
       if (event.type === 'chat_agent_done' && event.result?.preferred_model_reset) {
         setPreferredModel(null);
         const notice = event.result.model_fallback_notice;
@@ -3292,6 +3296,8 @@ export function ChatPage() {
       if (
         event.type === 'chat_agent_done'
         && event.is_voice
+        && voiceReplyChatsRef.current.has(event.chat_id)
+        && (!event.view_id||event.view_id===desktopView.viewId)
         && event.initiator_user_id === user?.id
         && event.result?.message_id
         && event.result?.final_reply_text
@@ -3310,7 +3316,7 @@ export function ChatPage() {
         messageCache.receiveVariants(event.chat_id, event.result?.message_variants ?? []);
         messageCache.changed(event.chat_id);
       }
-      if (event.chat_id !== activeChatIdRef.current) {
+      if (event.chat_id !== viewChatIdRef.current) {
         // Background run finished in another chat: light the unread badge
         // (same as scheduled tasks) and push a native notification with the
         // bot's reply preview. Aborted runs with nothing saved are ignored.
@@ -3329,14 +3335,14 @@ export function ChatPage() {
           // Someone joined or left — refresh the room (members + shared agents).
           void api.getChatRoom(event.chat_id)
             .then(({ room }) => {
-              if (activeChatIdRef.current === event.chat_id) applyRoom(room);
+              if (viewChatIdRef.current === event.chat_id) applyRoom(room);
             })
             .catch((error) => console.error('Failed to refresh room members:', error));
           break;
         }
         case 'room_user_message': {
-          if (event.sender_user_id === user?.id) return;
-          setMessages((prev) => [...prev, {
+          if (event.sender_user_id === user?.id && (!event.view_id||event.view_id===desktopView.viewId) && pendingUserMessageIdByChatRef.current.has(event.chat_id)) return;
+          setMessages((prev) => event.message_id&&prev.some(message=>message.id===event.message_id)?prev:[...prev, {
             id: event.message_id ?? -(Date.now()),
             ...(typeof event.timeline_index === 'number' ? { timeline_index: event.timeline_index } : {}),
             role: 'user',
@@ -3350,8 +3356,17 @@ export function ChatPage() {
           break;
         }
         case 'chat_user_message_saved': {
-          const tempId = pendingUserMessageIdByChatRef.current.get(event.chat_id);
-          if (tempId === undefined) break;
+          const tempId = event.view_id&&event.view_id!==desktopView.viewId?undefined:pendingUserMessageIdByChatRef.current.get(event.chat_id);
+          if (tempId === undefined) {
+            // Another view of the same account has no optimistic bubble to acknowledge.
+            if(event.message_id && typeof event.text==='string')setMessages(previous=>previous.some(message=>message.id===event.message_id)?previous:[...previous,{
+              id:event.message_id!,role:'user',user_id:event.sender_user_id??user?.id,content:event.text!,created_at:Math.floor(Date.now()/1000),
+              ...(typeof event.timeline_index==='number'?{timeline_index:event.timeline_index}:{}),
+              ...(event.images?{images:event.images}:{}),...(event.attachments?{attachments:event.attachments}:{}),
+              ...(event.questionnaire_response?{questionnaire_response:event.questionnaire_response}:{}),
+            }]);
+            break;
+          }
           pendingUserMessageIdByChatRef.current.delete(event.chat_id);
           const messageId = event.message_id ?? tempId;
           const images = event.images;
@@ -3361,12 +3376,10 @@ export function ChatPage() {
           break;
         }
         case 'room_message_deleted': {
-          if (event.initiator_user_id === user?.id) return;
           setMessages((prev) => prev.filter((message) => message.id !== event.message_id));
           break;
         }
         case 'room_message_edited': {
-          if (event.initiator_user_id === user?.id) return;
           setMessages((prev) => prev.map((message) => message.id === event.message_id
             ? { ...message, content: event.content }
             : message));
@@ -3627,24 +3640,13 @@ export function ChatPage() {
         }
       }
     });
-  }, [user?.id, notifyAssistantResponse, refreshContextTokens, t, clearSendWatchdog, applyAvatarState, promoteChat, messageCache]);
+  }, [user?.id, notifyAssistantResponse, refreshContextTokens, t, clearSendWatchdog, applyAvatarState, promoteChat, messageCache, setMessages, setSending, setShowTyping, setTypingIdentity]);
 
   const handleSend = useCallback(async (textOverride?: string) => {
     const text = (textOverride ?? input).trim();
     const hasImages = attachedImages.length > 0;
     const hasDocuments = attachedDocuments.length > 0;
-    if ((!text && !hasImages && !hasDocuments) || sending || composerBusyRef.current || manualVoiceRef.current.pending) return;
-
-    const isVoice = isVoiceInputRef.current;
-    isVoiceInputRef.current = false;
-
-    setInput('');
-    setSending(true);
-    setTypingIdentity(roomCreated ? null : expectedTypingIdentity);
-    setShowTyping(true);
-
-    // Dice Roll Mode: запускаем анимацию сразу при отправке
-    if (diceRollEnabled) startDiceRollAnimation();
+    if (!viewChatId || (!text && !hasImages && !hasDocuments) || sending || composerBusyRef.current || manualVoiceRef.current.pending) return;
 
     const imagesToSend = attachedImages.map((img) => ({
       base64: img.base64,
@@ -3660,6 +3662,17 @@ export function ChatPage() {
       }));
       return;
     }
+
+    const isVoice = isVoiceInputRef.current;
+    isVoiceInputRef.current = false;
+
+    setInput('');
+    setSending(true);
+    setTypingIdentity(roomCreated ? null : expectedTypingIdentity);
+    setShowTyping(true);
+
+    // Dice Roll Mode: запускаем анимацию сразу при отправке
+    if (diceRollEnabled) startDiceRollAnimation();
 
     const documentsToSend = attachedDocuments.map((doc) => ({
       base64: doc.base64,
@@ -3684,16 +3697,17 @@ export function ChatPage() {
     };
 
     setMessages((prev) => [...prev, tempUserMsg]);
-    if (activeChatId) promoteChat(activeChatId, false);
+    if (viewChatId) promoteChat(viewChatId, false);
 
     // Unified trigger: rooms persist user_only; single chat runs a default step.
     // Streaming is handled entirely by the onRoomEvent handler.
-    if (activeChatId) {
-      pendingUserMessageIdByChatRef.current.set(activeChatId, tempUserMsg.id);
-      armSendWatchdog(activeChatId);
-      const delivered = await api.sendChatTrigger({
+    if (viewChatId) {
+      pendingUserMessageIdByChatRef.current.set(viewChatId, tempUserMsg.id);
+      armSendWatchdog(viewChatId);
+      if(isVoice)voiceReplyChatsRef.current.add(viewChatId);
+      const delivered = await api.sendChatTrigger({viewId:desktopView.viewId,
         text: text || ' ',
-        chatId: activeChatId,
+        chatId: viewChatId,
         images: imagesToSend.length > 0 ? imagesToSend : undefined,
         documents: documentsToSend.length > 0 ? documentsToSend : undefined,
         displayManifest: getAvatarManifest(),
@@ -3704,8 +3718,8 @@ export function ChatPage() {
         userOnly: roomCreated,
       });
       if (!delivered) {
-        const previous = pendingActivityRef.current.get(activeChatId);
-        pendingActivityRef.current.delete(activeChatId);
+        const previous = pendingActivityRef.current.get(viewChatId);
+        pendingActivityRef.current.delete(viewChatId);
         if (previous) {
           activityRevisionRef.current++;
           const now = Math.floor(Date.now() / 1000);
@@ -3714,8 +3728,8 @@ export function ChatPage() {
           void loadChats();
         }
         // The trigger never reached the server — roll the optimistic UI back.
-        clearSendWatchdog(activeChatId);
-        pendingUserMessageIdByChatRef.current.delete(activeChatId);
+        clearSendWatchdog(viewChatId);
+        pendingUserMessageIdByChatRef.current.delete(viewChatId);
         setMessages((prev) => prev.filter((message) => message.id !== tempUserMsg.id));
         setSending(false);
         setShowTyping(false);
@@ -3726,11 +3740,11 @@ export function ChatPage() {
     }
     return;
 
-  }, [expectedTypingIdentity, input, sending, activeChatId, attachedImages, attachedDocuments, attachedImageBytes, maxImageBytes, maxImageCount, preferredModel, handleIncomingDesktopAction, diceRollEnabled, startDiceRollAnimation, finishDiceRoll, diceStatus, diceMode, applyAvatarState, t, roomCreated, armSendWatchdog, clearSendWatchdog]);
+  }, [expectedTypingIdentity, input, sending, viewChatId, attachedImages, attachedDocuments, attachedImageBytes, maxImageBytes, maxImageCount, preferredModel, handleIncomingDesktopAction, diceRollEnabled, startDiceRollAnimation, finishDiceRoll, diceStatus, diceMode, applyAvatarState, t, roomCreated, armSendWatchdog, clearSendWatchdog, setInput, setAttachedImages, setAttachedDocuments, setMessages, setSending, setShowTyping, setTypingIdentity]);
 
   const handleQuestionnaireSubmit = useCallback(async (submission: QuestionnaireSubmission) => {
-    if (!activeChatId || sending) throw new Error('chat_busy');
-    const chatId = activeChatId;
+    if (!viewChatId || sending) throw new Error('chat_busy');
+    const chatId = viewChatId;
     const form = JSON.parse(submission.schema);
     const response = { ...submission, questionnaire: form };
     const tempId = -Date.now();
@@ -3741,7 +3755,7 @@ export function ChatPage() {
     setSending(true); setShowTyping(true); setTypingIdentity(roomCreated ? null : expectedTypingIdentity);
     armSendWatchdog(chatId);
     try {
-      await api.sendQuestionnaireTrigger({ text, chatId, questionnaire_submission: submission,
+      await api.sendQuestionnaireTrigger({ viewId:desktopView.viewId, text, chatId, questionnaire_submission: submission,
         displayManifest: getAvatarManifest(), currentDisplayState: currentAvatarStateRef.current,
         preferredModel, userOnly: roomCreated });
     } catch (error) {
@@ -3751,14 +3765,14 @@ export function ChatPage() {
         && m.questionnaire_response.source_variant_index === submission.source_variant_index && m.questionnaire_response.form_id === submission.form_id && m.questionnaire_response.schema === submission.schema);
       pendingUserMessageIdByChatRef.current.delete(chatId);
       clearSendWatchdog(chatId);
-      if (activeChatIdRef.current === chatId) {
+      if (viewChatIdRef.current === chatId) {
         setMessages(prev => persisted ? prev.some(m => m.id === persisted.id) ? prev.filter(m => m.id !== tempId)
           : prev.map(m => m.id === tempId ? persisted : m) : prev.filter(m => m.id !== tempId));
         setSending(false); setShowTyping(false);
       }
       if (!persisted) throw error;
     }
-  }, [expectedTypingIdentity, activeChatId, sending, user?.id, preferredModel, roomCreated, armSendWatchdog, clearSendWatchdog, promoteChat, loadChats]);
+  }, [expectedTypingIdentity, viewChatId, sending, user?.id, preferredModel, roomCreated, armSendWatchdog, clearSendWatchdog, promoteChat, loadChats, setMessages, setSending, setShowTyping, setTypingIdentity]);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (confirmationComposer.comment && e.key === 'Escape') { e.preventDefault(); confirmationComposer.cancel(); return; }
@@ -3836,7 +3850,7 @@ export function ChatPage() {
       if (current()) { cancelRecording(); console.error('[voice] Microphone access denied:', err);
         const error = t('chat.toasts.microphoneDenied'); setVoiceError(error); toast.error(error); }
     }
-  }, [cancelRecording, t]);
+  }, [cancelRecording, t, setInput]);
 
   const stopRecording = useCallback(() => {
     if (mediaRecorderRef.current && mediaRecorderRef.current.state === 'recording') {
@@ -3899,7 +3913,7 @@ export function ChatPage() {
     if (result.error) {
       toast.error(t(result.error.key, result.error.values));
     }
-  }, [attachedImageBytes, attachedImages.length, maxImageBytes, maxImageCount, sending, t]);
+  }, [attachedImageBytes, attachedImages.length, maxImageBytes, maxImageCount, sending, t, setAttachedImages, setAttachedDocuments]);
 
   const handleAttachFromModal = useCallback((items: { images: ImageItem[]; documents: DocumentItem[] }) => {
     if (items.images.length > 0) {
@@ -3921,7 +3935,7 @@ export function ChatPage() {
       setAttachedDocuments((prev) => [...prev, ...items.documents]);
     }
     setShowAttachModal(false);
-  }, [maxImageBytes, maxImageCount]);
+  }, [maxImageBytes, maxImageCount, setAttachedImages, setAttachedDocuments, setShowAttachModal]);
 
   const chooseComposerAttachments = useCallback(async (pastedFiles?: File[] | { name: string; type: string; bytes: ArrayBuffer | null }[]) => {
     const origin = composerContextRef.current;
@@ -3967,7 +3981,7 @@ export function ChatPage() {
       if (selectionId) await window.electronAPI.releasePickedAttachments(selectionId).catch(() => {});
       composerBusyRef.current = false; if (composerMountedRef.current) setPreparingAttachments(false);
     }
-  }, [handleAttachFromModal, t]);
+  }, [handleAttachFromModal, t, setAttachmentError]);
 
   const handlePaste = useCallback((event: React.ClipboardEvent) => {
     const files = Array.from(event.clipboardData.files);
@@ -3977,7 +3991,7 @@ export function ChatPage() {
   }, [chooseComposerAttachments, sending]);
 
   const handleDeleteAttachment = useCallback(async (messageId: number, filename: string) => {
-    if (!activeChatId) return;
+    if (!viewChatId) return;
     setViewerAttachment(current => current?.filename === filename ? null : current);
     // Optimistic: remove from UI immediately
     setMessages(prev => prev.map(m => {
@@ -3985,21 +3999,22 @@ export function ChatPage() {
       return { ...m, attachments: m.attachments.filter(a => a.filename !== filename) };
     }));
     try {
-      const res = await api.deleteAttachment(activeChatId, messageId, filename);
+      const res = await api.deleteAttachment(viewChatId, messageId, filename);
       if (typeof res.token_count === 'number') {
         setMessages(prev => prev.map(m => m.id === messageId ? { ...m, token_count: res.token_count } : m));
       }
     } catch {
       toast.error(t('chat.toasts.fileDeleteFailed'));
       // Reload to restore
-      const data = await api.getMessages(activeChatId);
+      const data = await api.getMessages(viewChatId);
       setMessages(data.messages);
     }
-  }, [activeChatId]);
+  }, [viewChatId, setMessages]);
 
   useEffect(() => {
     if (!viewerAttachment) return;
     const handleKeyDown = (event: KeyboardEvent) => {
+      if(!desktopView.isFocused())return;
       if (event.key === 'Escape') setViewerAttachment(null);
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -4105,8 +4120,8 @@ export function ChatPage() {
           });
         }
       }
-      if (activeChatIdRef.current === chatId) {
-        setActiveChatId(null);
+      if (viewChatIdRef.current === chatId) {
+        setViewChatId(null);
         setMessages([]);
         setShellView('home');
       }
@@ -4170,12 +4185,12 @@ export function ChatPage() {
   }, []);
 
   const handleDeleteMessage = async (messageId: number) => {
-    if (!activeChatId) return;
+    if (!viewChatId) return;
     closeMsgMenu();
     const snapshot = [...messages];
     setMessages(prev => prev.filter(m => m.id !== messageId));
     try {
-      await api.deleteMessage(activeChatId, messageId);
+      await api.deleteMessage(viewChatId, messageId);
     } catch (err) {
       console.error('Failed to delete message:', err);
       setMessages(snapshot);
@@ -4191,7 +4206,7 @@ export function ChatPage() {
   };
 
   const handleSaveEdit = useCallback(async (messageId: number, text?: string) => {
-    const chatId = activeChatIdRef.current;
+    const chatId = viewChatIdRef.current;
     if (!chatId || (text === undefined && editingMsgId !== messageId)) return;
     const trimmed = (text ?? editingText).trim();
     if (!trimmed) return;
@@ -4204,15 +4219,15 @@ export function ChatPage() {
     setEditingText('');
     try {
       const result = await api.editMessage(chatId, messageId, trimmed);
-      if (activeChatIdRef.current === chatId && typeof result.token_count === 'number') {
+      if (viewChatIdRef.current === chatId && typeof result.token_count === 'number') {
         setMessages(prev => prev.map(m => m.id === messageId && (m.variant_index ?? 0) === variantIndex && m.content === trimmed ? { ...m, token_count: result.token_count } : m));
       }
     } catch (err) {
       console.error('Failed to edit message:', err);
-      if (activeChatIdRef.current === chatId)
+      if (viewChatIdRef.current === chatId)
         setMessages(prev => prev.map(m => m.id === messageId && (m.variant_index ?? 0) === variantIndex && m.content === trimmed ? { ...m, content: oldContent } : m));
     }
-  }, [editingMsgId, editingText, user?.id]);
+  }, [editingMsgId, editingText, user?.id, setMessages]);
 
   const handleCancelEdit = useCallback(() => {
     setEditingMsgId(null);
@@ -4223,10 +4238,10 @@ export function ChatPage() {
 
   const handleForkFromMessage = async (messageId: number) => {
     closeMsgMenu();
-    if (!activeChatId || forking) return;
+    if (!viewChatId || forking) return;
     setForking(true);
     try {
-      const res = await api.forkChatFromMessage(activeChatId, messageId);
+      const res = await api.forkChatFromMessage(viewChatId, messageId);
       await loadChats();
       selectChat(res.chat_id);
     } catch (err: any) {
@@ -4240,7 +4255,7 @@ export function ChatPage() {
   };
 
   const handleRegenerate = useCallback(async (assistantMsgId: number) => {
-    if (!activeChatId || sending) return;
+    if (!viewChatId || sending) return;
     const idx = messages.findIndex(m => m.id === assistantMsgId);
     if (idx < 0) return;
     const responseAgentId = messages[idx].agent_id ?? undefined;
@@ -4256,18 +4271,18 @@ export function ChatPage() {
 
     // Keep the persisted response visible while its text contracts. The
     // active UI projection is removed only when replacement streaming starts.
-    regeneratingMessageRef.current = { chatId: activeChatId, message: messages[idx] };
+    regeneratingMessageRef.current = { chatId: viewChatId, message: messages[idx] };
 
     setSending(true);
     setTypingIdentity(null);
     setShowTyping(false);
 
     // Room bot regenerate: run through the unified chat-runner (agent step).
-    armSendWatchdog(activeChatId);
+    armSendWatchdog(viewChatId);
     if (responseAgentId !== undefined) {
-      const delivered = await api.sendChatTrigger({
+      const delivered = await api.sendChatTrigger({viewId:desktopView.viewId,
         text: userText,
-        chatId: activeChatId,
+        chatId: viewChatId,
         preferredModel,
         skip_user_history: true,
         regenerate_from_history: true,
@@ -4276,7 +4291,7 @@ export function ChatPage() {
         agentId: responseAgentId,
       });
       if (!delivered) {
-        clearSendWatchdog(activeChatId);
+        clearSendWatchdog(viewChatId);
         setSending(false);
         setShowTyping(false);
         const regeneration = regeneratingMessageRef.current;
@@ -4288,9 +4303,9 @@ export function ChatPage() {
     }
 
     // Single chat regenerate: unified default step.
-    const delivered = await api.sendChatTrigger({
+    const delivered = await api.sendChatTrigger({viewId:desktopView.viewId,
       text: userText,
-      chatId: activeChatId,
+      chatId: viewChatId,
       preferredModel,
       skip_user_history: true,
       regenerate_from_history: true,
@@ -4298,7 +4313,7 @@ export function ChatPage() {
       dice_mode: diceMode,
     });
     if (!delivered) {
-      clearSendWatchdog(activeChatId);
+      clearSendWatchdog(viewChatId);
       setSending(false);
       setShowTyping(false);
       const regeneration = regeneratingMessageRef.current;
@@ -4307,10 +4322,10 @@ export function ChatPage() {
       toast.error(t('chat.connectionLostBeforeSend'));
     }
     return;
-  }, [activeChatId, sending, messages, preferredModel, handleIncomingDesktopAction, diceRollEnabled, startDiceRollAnimation, finishDiceRoll, diceMode, applyAvatarState, t, armSendWatchdog, clearSendWatchdog]);
+  }, [viewChatId, sending, messages, preferredModel, handleIncomingDesktopAction, diceRollEnabled, startDiceRollAnimation, finishDiceRoll, diceMode, applyAvatarState, t, armSendWatchdog, clearSendWatchdog, setMessages, setSending, setShowTyping, setTypingIdentity]);
 
   const handleRegenerateWithHint = useCallback(async (assistantMsgId: number, hint: string) => {
-    if (!activeChatId || sending || !hint.trim()) return;
+    if (!viewChatId || sending || !hint.trim()) return;
     setRegenHintMsgId(null);
     setRegenHintText('');
     const idx = messages.findIndex(m => m.id === assistantMsgId);
@@ -4325,18 +4340,18 @@ export function ChatPage() {
     }
     if (!userText) return;
 
-    regeneratingMessageRef.current = { chatId: activeChatId, message: messages[idx] };
+    regeneratingMessageRef.current = { chatId: viewChatId, message: messages[idx] };
 
     setSending(true);
     setTypingIdentity(null);
     setShowTyping(false);
 
     // Room bot regenerate: run through the unified chat-runner (agent step).
-    armSendWatchdog(activeChatId);
+    armSendWatchdog(viewChatId);
     if (responseAgentId !== undefined) {
-      const delivered = await api.sendChatTrigger({
+      const delivered = await api.sendChatTrigger({viewId:desktopView.viewId,
         text: userText,
-        chatId: activeChatId,
+        chatId: viewChatId,
         preferredModel,
         regenerate_hint: hint.trim(),
         skip_user_history: true,
@@ -4346,7 +4361,7 @@ export function ChatPage() {
         agentId: responseAgentId,
       });
       if (!delivered) {
-        clearSendWatchdog(activeChatId);
+        clearSendWatchdog(viewChatId);
         setSending(false);
         setShowTyping(false);
         const regeneration = regeneratingMessageRef.current;
@@ -4358,9 +4373,9 @@ export function ChatPage() {
     }
 
     // Single chat regenerate-with-hint: unified default step.
-    const delivered = await api.sendChatTrigger({
+    const delivered = await api.sendChatTrigger({viewId:desktopView.viewId,
       text: userText,
-      chatId: activeChatId,
+      chatId: viewChatId,
       preferredModel,
       regenerate_hint: hint.trim(),
       skip_user_history: true,
@@ -4369,7 +4384,7 @@ export function ChatPage() {
       dice_mode: diceMode,
     });
     if (!delivered) {
-      clearSendWatchdog(activeChatId);
+      clearSendWatchdog(viewChatId);
       setSending(false);
       setShowTyping(false);
       const regeneration = regeneratingMessageRef.current;
@@ -4378,11 +4393,11 @@ export function ChatPage() {
       toast.error(t('chat.connectionLostBeforeSend'));
     }
     return;
-  }, [activeChatId, sending, messages, preferredModel, handleIncomingDesktopAction, diceRollEnabled, startDiceRollAnimation, finishDiceRoll, diceMode, applyAvatarState, t, armSendWatchdog, clearSendWatchdog]);
+  }, [viewChatId, sending, messages, preferredModel, handleIncomingDesktopAction, diceRollEnabled, startDiceRollAnimation, finishDiceRoll, diceMode, applyAvatarState, t, armSendWatchdog, clearSendWatchdog, setMessages, setSending, setShowTyping, setTypingIdentity]);
 
   const handleActivateVariant = useCallback(async (messageId: number, variantIndex: number) => {
-    if (!activeChatId || variantSwitchBusyRef.current || sending || variantIndex < 0) return;
-    const chatId = activeChatId;
+    if (!viewChatId || variantSwitchBusyRef.current || sending || variantIndex < 0) return;
+    const chatId = viewChatId;
     const previous = messagesRef.current.find(message => message.id === messageId);
     if (!previous || previous.variant_index === variantIndex) return;
     variantSwitchBusyRef.current = true;
@@ -4396,29 +4411,29 @@ export function ChatPage() {
         messageCache.receiveVariants(chatId, result.variants ?? []);
         selection = messageCache.begin(chatId, previous, variantIndex);
       }
-      if (selection && activeChatIdRef.current === chatId) {
+      if (selection && viewChatIdRef.current === chatId) {
         setMessages(prev => prev.map(item => item.id === messageId ? selection!.next : item));
       }
       if (ttsPlayingId === messageId) ttsStop();
       setOpenReasoningId(null); setOpenToolCallsId(null);
       const { message } = await api.activateMessageVariant(chatId, messageId, variantIndex);
       if (!selection && !message) {
-        await loadMessages(chatId, () => activeChatIdRef.current === chatId);
+        await loadMessages(chatId, () => viewChatIdRef.current === chatId);
       } else {
         const confirmed = selection ? messageCache.finish(selection, true, message) : message;
-        if (confirmed && activeChatIdRef.current === chatId) setMessages(prev => prev.map(item => item.id === messageId ? confirmed : item));
+        if (confirmed && viewChatIdRef.current === chatId) setMessages(prev => prev.map(item => item.id === messageId ? confirmed : item));
       }
-      if (activeChatIdRef.current === chatId) refreshContextTokens(chatId);
+      if (viewChatIdRef.current === chatId) refreshContextTokens(chatId);
     } catch (error) {
       const restored = selection ? messageCache.finish(selection, false) : undefined;
-      if (restored && activeChatIdRef.current === chatId) setMessages(prev => prev.map(item => item.id === messageId ? restored : item));
+      if (restored && viewChatIdRef.current === chatId) setMessages(prev => prev.map(item => item.id === messageId ? restored : item));
       console.error('Failed to activate message variant:', error);
       toast.error(t('chat.message.variantSwitchFailed'));
     } finally {
       variantSwitchBusyRef.current = false;
       setSwitchingVariantId(null);
     }
-  }, [activeChatId, sending, ttsPlayingId, refreshContextTokens, t, messageCache, loadMessages]);
+  }, [viewChatId, sending, ttsPlayingId, refreshContextTokens, t, messageCache, loadMessages, setMessages, setSwitchingVariantId]);
 
   const handleCopyMessage = useCallback((messageId: number) => {
     const msg = messagesRef.current.find(m => m.id === messageId);
@@ -4590,7 +4605,7 @@ export function ChatPage() {
       speechRecorderRef.current?.stop();
       speechRecorderRef.current = null;
     };
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [setInput]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Start/stop the ONNX listener + microphone stream reactively
   useEffect(() => {
@@ -4656,7 +4671,7 @@ export function ChatPage() {
   }, []);
 
   const openChatFind = useCallback(() => {
-    if (activeChatIdRef.current === null) return;
+    if (viewChatIdRef.current === null) return;
     setChatFindOpen(true);
     requestAnimationFrame(() => {
       chatFindInputRef.current?.focus();
@@ -4665,7 +4680,7 @@ export function ChatPage() {
   }, []);
 
   const jumpToCurrentChatMessage = useCallback((messageId: number, onMissing?: () => void) => {
-    const chatId = activeChatIdRef.current;
+    const chatId = viewChatIdRef.current;
     if (chatId === null) return;
 
     pendingMessageJumpRef.current = { chatId, messageId, onMissing };
@@ -4684,7 +4699,7 @@ export function ChatPage() {
       .reduce((sum, message) => sum + (message.content?.length ?? 0), 0);
     setCharBudget(current => Math.max(current, charsThroughTarget + getRenderPerfStep()));
     setMessageJumpVersion(current => current + 1);
-  }, [loadMessages]);
+  }, [loadMessages, setCharBudget]);
 
   const openMessageLink = useCallback(async (link: MessageLink) => {
     if (link.kind === 'file') {
@@ -4693,7 +4708,7 @@ export function ChatPage() {
       return;
     }
 
-    const originChatId = activeChatIdRef.current;
+    const originChatId = viewChatIdRef.current;
     const request = ++chatSelectionVersionRef.current;
     const onMissing = () => toast.error(t('chat.messageLinks.messageUnavailable'));
     if (originChatId === link.chatId) {
@@ -4701,18 +4716,18 @@ export function ChatPage() {
       return;
     }
 
-    const isCurrent = () => request === chatSelectionVersionRef.current && activeChatIdRef.current === originChatId;
+    const isCurrent = () => request === chatSelectionVersionRef.current && viewChatIdRef.current === originChatId;
     try {
-      await api.activateChat(link.chatId);
+      await api.getChatFolders({},undefined,link.chatId);
       if (!isCurrent()) return;
       pendingMessageJumpRef.current = link.messageId === undefined
         ? null
         : { chatId: link.chatId, messageId: link.messageId, onMissing };
-      setActiveChatId(link.chatId);
+      setViewChatId(link.chatId);
     } catch {
       if (isCurrent()) toast.error(t('chat.messageLinks.chatUnavailable'));
     }
-  }, [jumpToCurrentChatMessage, t]);
+  }, [jumpToCurrentChatMessage, t, setViewChatId]);
 
   const navigateChatFind = useCallback((direction: 1 | -1) => {
     if (!chatFindResults.length) return;
@@ -4725,8 +4740,9 @@ export function ChatPage() {
 
   useEffect(() => {
     const handleFindShortcut = (event: KeyboardEvent) => {
+      if(!desktopView.isFocused())return;
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') {
-        if (activeChatIdRef.current === null) return;
+        if (viewChatIdRef.current === null) return;
         event.preventDefault();
         event.stopPropagation();
         openChatFind();
@@ -4744,12 +4760,12 @@ export function ChatPage() {
 
   useEffect(() => {
     closeChatFind();
-  }, [activeChatId, closeChatFind]);
+  }, [viewChatId, closeChatFind]);
 
   useEffect(() => {
     if (chatFindDebounceRef.current) clearTimeout(chatFindDebounceRef.current);
     const query = chatFindQuery.trim();
-    const chatId = activeChatId;
+    const chatId = viewChatId;
     const requestId = ++chatFindRequestRef.current;
 
     if (!chatFindOpen || chatId === null || !query) {
@@ -4765,7 +4781,7 @@ export function ChatPage() {
     chatFindDebounceRef.current = setTimeout(async () => {
       try {
         const response = await api.searchCurrentChatMessages(chatId, query);
-        if (requestId !== chatFindRequestRef.current || activeChatIdRef.current !== chatId) return;
+        if (requestId !== chatFindRequestRef.current || viewChatIdRef.current !== chatId) return;
         setChatFindResults(response.results);
         const firstResult = response.results[0];
         setChatFindIndex(firstResult ? 0 : -1);
@@ -4783,7 +4799,7 @@ export function ChatPage() {
     return () => {
       if (chatFindDebounceRef.current) clearTimeout(chatFindDebounceRef.current);
     };
-  }, [activeChatId, chatFindOpen, chatFindQuery, jumpToCurrentChatMessage]);
+  }, [viewChatId, chatFindOpen, chatFindQuery, jumpToCurrentChatMessage]);
 
   const handleSearchChange = useCallback((value: string,patch?:import('../../main/appearance-shell-types').AppearanceChatFilters) => {
     const filters=getCurrentChatFilters();
@@ -4907,7 +4923,7 @@ export function ChatPage() {
     } finally {
       setDeletingImage(false);
     }
-  }, []);
+  }, [setMessages]);
 
   const handleToggleReasoning = useCallback((messageId: number) => {
     setOpenReasoningId((current) => current === messageId ? null : messageId);
@@ -4946,11 +4962,11 @@ export function ChatPage() {
 
   const renderSidebarChat = (chat: api.ChatInfo, nested = false) => (
     <VirtualRow key={chat.id} id={`chat-${chat.id}`} revision={chat} className={s.sidebarVirtualRow}
-      keepMounted={chat.id === activeChatId || chat.id === renamingChatId
+      keepMounted={chat.id === viewChatId || chat.id === renamingChatId
         || chat.id === contextMenuChatId || chat.id === demoDraggingChatId}>
     {() => <DemoDraggableChat chatId={chat.id}>
       {(dragHandleProps) => <div
-        className={`${s.chatItem} ${nested ? s.chatItemNested : ''} ${chat.id === activeChatId ? s.chatItemActive : ''}`}
+        className={`${s.chatItem} ${nested ? s.chatItemNested : ''} ${chat.id === viewChatId ? s.chatItemActive : ''}`}
         onClick={() => {
           if (renamingChatId === chat.id) return;
           selectChat(chat.id);
@@ -5197,8 +5213,8 @@ export function ChatPage() {
   const getRoomInitial = (name: string) => name.trim().charAt(0).toUpperCase() || 'C';
 
   const removeRoomCharacter = async (participantId: number) => {
-    if (!activeChatId || roomSaving) return;
-    const chatId = activeChatId;
+    if (!viewChatId || roomSaving) return;
+    const chatId = viewChatId;
     const previousCharacters = roomCharacters;
     const previousNextParticipant = nextRoomParticipant;
     const nextCharacters = previousCharacters.filter((participant) => participant.id !== participantId);
@@ -5208,32 +5224,32 @@ export function ChatPage() {
     setRoomSaving(true);
     try {
       const { room } = await api.removeChatAgent(chatId, participantId);
-      if (activeChatIdRef.current === chatId) applyRoom(room);
+      if (viewChatIdRef.current === chatId) applyRoom(room);
     } catch (error) {
       console.error('Failed to remove chat agent:', error);
-      if (activeChatIdRef.current === chatId) {
+      if (viewChatIdRef.current === chatId) {
         setRoomCharacters(previousCharacters);
         setNextRoomParticipant(previousNextParticipant);
         toast.error(t('auth.error.generic'));
       }
     } finally {
-      if (activeChatIdRef.current === chatId) setRoomSaving(false);
+      if (viewChatIdRef.current === chatId) setRoomSaving(false);
     }
   };
 
   const addRoomCharacter = async (promptId: number) => {
-    if (!activeChatId || roomSaving) return;
-    const chatId = activeChatId;
+    if (!viewChatId || roomSaving) return;
+    const chatId = viewChatId;
     setAddParticipantKind(null);
     setRoomSaving(true);
     try {
       const { room } = await api.addChatAgent(chatId, promptId);
-      if (activeChatIdRef.current === chatId) applyRoom(room);
+      if (viewChatIdRef.current === chatId) applyRoom(room);
     } catch (error) {
       console.error('Failed to add chat agent:', error);
-      if (activeChatIdRef.current === chatId) toast.error(t('auth.error.generic'));
+      if (viewChatIdRef.current === chatId) toast.error(t('auth.error.generic'));
     } finally {
-      if (activeChatIdRef.current === chatId) setRoomSaving(false);
+      if (viewChatIdRef.current === chatId) setRoomSaving(false);
     }
   };
 
@@ -5244,8 +5260,8 @@ export function ChatPage() {
   };
 
   const finishRoomCharacterRename = async () => {
-    if (!activeChatId || !renamingRoomParticipantId || roomSaving) return;
-    const chatId = activeChatId;
+    if (!viewChatId || !renamingRoomParticipantId || roomSaving) return;
+    const chatId = viewChatId;
     const participantId = renamingRoomParticipantId;
     const nextName = renamingRoomParticipantName.trim();
     setRenamingRoomParticipantId(null);
@@ -5254,12 +5270,12 @@ export function ChatPage() {
     setRoomSaving(true);
     try {
       const { room } = await api.updateChatAgent(chatId, participantId, { name: nextName });
-      if (activeChatIdRef.current === chatId) applyRoom(room);
+      if (viewChatIdRef.current === chatId) applyRoom(room);
     } catch (error) {
       console.error('Failed to rename chat agent:', error);
-      if (activeChatIdRef.current === chatId) toast.error(t('auth.error.generic'));
+      if (viewChatIdRef.current === chatId) toast.error(t('auth.error.generic'));
     } finally {
-      if (activeChatIdRef.current === chatId) setRoomSaving(false);
+      if (viewChatIdRef.current === chatId) setRoomSaving(false);
     }
   };
 
@@ -5270,19 +5286,19 @@ export function ChatPage() {
   };
 
   const changeRoomCharacterPrompt = async (promptId: number) => {
-    if (!activeChatId || changingRoomParticipantPromptId === null || roomSaving) return;
-    const chatId = activeChatId;
+    if (!viewChatId || changingRoomParticipantPromptId === null || roomSaving) return;
+    const chatId = viewChatId;
     const participantId = changingRoomParticipantPromptId;
     setChangingRoomParticipantPromptId(null);
     setRoomSaving(true);
     try {
       const { room } = await api.updateChatAgent(chatId, participantId, { prompt_id: promptId });
-      if (activeChatIdRef.current === chatId) applyRoom(room);
+      if (viewChatIdRef.current === chatId) applyRoom(room);
     } catch (error) {
       console.error('Failed to change chat agent prompt:', error);
-      if (activeChatIdRef.current === chatId) toast.error(t('auth.error.generic'));
+      if (viewChatIdRef.current === chatId) toast.error(t('auth.error.generic'));
     } finally {
-      if (activeChatIdRef.current === chatId) setRoomSaving(false);
+      if (viewChatIdRef.current === chatId) setRoomSaving(false);
     }
   };
 
@@ -5290,8 +5306,8 @@ export function ChatPage() {
     setDraggingRoomParticipantId(null);
     setDraggingRoomMemberId(null);
     setDraggingRoomParticipantSize(null);
-    if (!activeChatId) return;
-    const chatId = activeChatId;
+    if (!viewChatId) return;
+    const chatId = viewChatId;
 
     // Dragging a MEMBER (person) — primary queue order.
     if (active.data.current?.kind === 'member') {
@@ -5308,11 +5324,11 @@ export function ChatPage() {
       setRoomMembers(next);
       void api.reorderChatMembers(chatId, next.map((member) => member.user_id))
         .then(({ room }) => {
-          if (activeChatIdRef.current === chatId) applyRoom(room);
+          if (viewChatIdRef.current === chatId) applyRoom(room);
         })
         .catch((error) => {
           console.error('Failed to reorder chat members:', error);
-          if (activeChatIdRef.current === chatId) {
+          if (viewChatIdRef.current === chatId) {
             setRoomMembers(previousMembers);
             toast.error(t('auth.error.generic'));
           }
@@ -5334,11 +5350,11 @@ export function ChatPage() {
     setRoomCharacters(next);
     void api.reorderChatAgents(chatId, next.map((participant) => participant.id))
       .then(({ room }) => {
-        if (activeChatIdRef.current === chatId) applyRoom(room);
+        if (viewChatIdRef.current === chatId) applyRoom(room);
       })
       .catch((error) => {
         console.error('Failed to reorder chat agents:', error);
-        if (activeChatIdRef.current === chatId) {
+        if (viewChatIdRef.current === chatId) {
           setRoomCharacters(previousCharacters);
           toast.error(t('auth.error.generic'));
         }
@@ -5346,49 +5362,49 @@ export function ChatPage() {
   };
 
   const createRoom = async () => {
-    if (!activeChatId || roomSaving) return;
-    const chatId = activeChatId;
+    if (!viewChatId || roomSaving) return;
+    const chatId = viewChatId;
     setRoomSaving(true);
     try {
       const { room } = await api.createChatRoom(chatId);
       void queryClient.invalidateQueries({ queryKey: chatPromptKey });
-      if (activeChatIdRef.current === chatId) applyRoom(room);
+      if (viewChatIdRef.current === chatId) applyRoom(room);
     } catch (error) {
       console.error('Failed to create chat room:', error);
-      if (activeChatIdRef.current === chatId) toast.error(t('auth.error.generic'));
+      if (viewChatIdRef.current === chatId) toast.error(t('auth.error.generic'));
     } finally {
-      if (activeChatIdRef.current === chatId) setRoomSaving(false);
+      if (viewChatIdRef.current === chatId) setRoomSaving(false);
     }
   };
 
   const deleteRoom = async () => {
-    if (!activeChatId || roomSaving) return;
+    if (!viewChatId || roomSaving) return;
     if (roomCharacters.length > 0) {
       toast.info(t('chat.room.removeAgentsBeforeDelete'));
       return;
     }
-    const chatId = activeChatId;
+    const chatId = viewChatId;
     setRoomSaving(true);
     try {
       const { room } = await api.deleteChatRoom(chatId);
       void queryClient.invalidateQueries({ queryKey: chatPromptKey });
-      if (activeChatIdRef.current === chatId) {
+      if (viewChatIdRef.current === chatId) {
         applyRoom(room);
         setRoomOpen(false);
       }
     } catch (error) {
       console.error('Failed to delete chat room:', error);
-      if (activeChatIdRef.current === chatId) toast.error(t('auth.error.generic'));
+      if (viewChatIdRef.current === chatId) toast.error(t('auth.error.generic'));
     } finally {
-      if (activeChatIdRef.current === chatId) setRoomSaving(false);
+      if (viewChatIdRef.current === chatId) setRoomSaving(false);
     }
   };
 
   const updateRoomSettings = async (
     patch: { response_mode?: 'manual' | 'round'; auto_respond?: boolean; next_agent_id?: number | null },
   ) => {
-    if (!activeChatId || roomSaving) return;
-    const chatId = activeChatId;
+    if (!viewChatId || roomSaving) return;
+    const chatId = viewChatId;
     const previous = {
       response_mode: roomMode,
       auto_respond: roomAutoRespond,
@@ -5400,25 +5416,25 @@ export function ChatPage() {
     setRoomSaving(true);
     try {
       const { room } = await api.updateChatRoomSettings(chatId, patch);
-      if (activeChatIdRef.current === chatId) applyRoom(room);
+      if (viewChatIdRef.current === chatId) applyRoom(room);
     } catch (error) {
       console.error('Failed to update chat room settings:', error);
-      if (activeChatIdRef.current === chatId) {
+      if (viewChatIdRef.current === chatId) {
         setRoomMode(previous.response_mode);
         setRoomAutoRespond(previous.auto_respond);
         setNextRoomParticipant(previous.next_agent_id);
         toast.error(t('auth.error.generic'));
       }
     } finally {
-      if (activeChatIdRef.current === chatId) setRoomSaving(false);
+      if (viewChatIdRef.current === chatId) setRoomSaving(false);
     }
   };
 
   const createInviteLink = async () => {
-    if (!activeChatId || roomSaving) return;
+    if (!viewChatId || roomSaving) return;
     setRoomSaving(true);
     try {
-      const { invite } = await api.createRoomInvite(activeChatId);
+      const { invite } = await api.createRoomInvite(viewChatId);
       setInviteCopied(false);
       setInviteLink(api.buildRoomInviteLink(invite));
     } catch (error) {
@@ -5430,28 +5446,28 @@ export function ChatPage() {
   };
 
   const toggleRoomCharacterAccess = async (participant: api.ChatAgent) => {
-    if (!activeChatId || roomSaving) return;
-    const chatId = activeChatId;
+    if (!viewChatId || roomSaving) return;
+    const chatId = viewChatId;
     const next = participant.access === 'shared' ? 'private' : 'shared';
     setRoomSaving(true);
     try {
       const { room } = await api.updateChatAgent(chatId, participant.id, { access: next });
-      if (activeChatIdRef.current === chatId) applyRoom(room);
+      if (viewChatIdRef.current === chatId) applyRoom(room);
     } catch (error) {
       console.error('Failed to toggle agent access:', error);
       toast.error(t('auth.error.generic'));
     } finally {
-      if (activeChatIdRef.current === chatId) setRoomSaving(false);
+      if (viewChatIdRef.current === chatId) setRoomSaving(false);
     }
   };
 
   const leaveRoom = async () => {
-    if (!activeChatId || roomSaving) return;
-    const chatId = activeChatId;
+    if (!viewChatId || roomSaving) return;
+    const chatId = viewChatId;
     setRoomSaving(true);
     try {
       await api.leaveRoom(chatId);
-      if (activeChatIdRef.current === chatId) {
+      if (viewChatIdRef.current === chatId) {
         applyRoom({ enabled: false, response_mode: 'manual', auto_respond: true, next_agent_id: null, agents: [], members: [] });
         setRoomOpen(false);
       }
@@ -5460,7 +5476,7 @@ export function ChatPage() {
       console.error('Failed to leave room:', error);
       toast.error(t('auth.error.generic'));
     } finally {
-      if (activeChatIdRef.current === chatId) setRoomSaving(false);
+      if (viewChatIdRef.current === chatId) setRoomSaving(false);
     }
   };
 
@@ -5489,17 +5505,17 @@ export function ChatPage() {
   };
 
   const toggleRoomInvites = async () => {
-    if (!activeChatId) return;
+    if (!viewChatId) return;
     setRoomInvitesOpen(true);
-    void refreshRoomInvites(activeChatId);
+    void refreshRoomInvites(viewChatId);
   };
 
   const createInviteFromModal = async () => {
-    if (!activeChatId || roomSaving) return;
+    if (!viewChatId || roomSaving) return;
     setRoomSaving(true);
     try {
-      await api.createRoomInvite(activeChatId);
-      await refreshRoomInvites(activeChatId);
+      await api.createRoomInvite(viewChatId);
+      await refreshRoomInvites(viewChatId);
     } catch (error) {
       console.error('Failed to create room invite:', error);
       toast.error(t('auth.error.generic'));
@@ -5509,9 +5525,9 @@ export function ChatPage() {
   };
 
   const revokeInvite = async (token: string) => {
-    if (!activeChatId) return;
+    if (!viewChatId) return;
     try {
-      await api.revokeRoomInvite(activeChatId, token);
+      await api.revokeRoomInvite(viewChatId, token);
       setRoomInvites((prev) => prev.filter((invite) => invite.token !== token));
     } catch (error) {
       console.error('Failed to revoke invite:', error);
@@ -5528,19 +5544,19 @@ export function ChatPage() {
   };
 
   const removeRoomMemberAction = async (memberUserId: number) => {
-    if (!activeChatId || roomSaving) return;
-    const chatId = activeChatId;
+    if (!viewChatId || roomSaving) return;
+    const chatId = viewChatId;
     setRoomMemberMenuId(null);
     setRoomSaving(true);
     try {
       await api.removeRoomMember(chatId, memberUserId);
       const { room } = await api.getChatRoom(chatId);
-      if (activeChatIdRef.current === chatId) applyRoom(room);
+      if (viewChatIdRef.current === chatId) applyRoom(room);
     } catch (error) {
       console.error('Failed to remove room member:', error);
       toast.error(t('auth.error.generic'));
     } finally {
-      if (activeChatIdRef.current === chatId) setRoomSaving(false);
+      if (viewChatIdRef.current === chatId) setRoomSaving(false);
     }
   };
 
@@ -5698,8 +5714,8 @@ export function ChatPage() {
           </svg>}
           actions={<>
             <button type="button" className={s.suggestMacroSaveBtn} onClick={() => {
-              setActiveChatId(link.chat_id);
-              void api.activateChat(link.chat_id).catch(() => {});
+              setViewChatId(link.chat_id);
+
               dismiss();
             }}>{t('chat.chatLink.open')}</button>
             <button type="button" className={s.suggestMacroDismissBtn} onClick={dismiss}>{t('common.reject')}</button>
@@ -6678,7 +6694,7 @@ export function ChatPage() {
                 <VirtualRow key={`${result.chat_id}-${result.message_id}`} id={`search-${result.chat_id}-${result.message_id}`}
                   revision={result}>
                 {() => <div
-                  className={`${s.chatItem} ${result.chat_id === activeChatId ? s.chatItemActive : ''}`}
+                  className={`${s.chatItem} ${result.chat_id === viewChatId ? s.chatItemActive : ''}`}
                   onClick={() => {
                     setChats(prev => prev.some(chat => chat.id === result.chat_id)
                       ? prev
@@ -6689,7 +6705,7 @@ export function ChatPage() {
                       query: searchQuery.trim(),
                     };
                     setHighlightedMessageId(null);
-                    if (result.chat_id === activeChatId) {
+                    if (result.chat_id === viewChatId) {
                       if (libraryOpen) closeChatLibrary();
                       void loadMessages(result.chat_id);
                     } else void selectChat(result.chat_id);
@@ -6820,7 +6836,7 @@ export function ChatPage() {
           <DragOverlay zIndex={10001} dropAnimation={{ duration: 150, easing: 'ease-out' }}>
             {demoDraggingChat && (
               <div
-                className={`${s.chatItem} ${demoDraggingChat.folder_id !== null ? s.chatItemNested : ''} ${demoDraggingChat.id === activeChatId ? s.chatItemActive : ''} ${s.demoChatDragOverlay}`}
+                className={`${s.chatItem} ${demoDraggingChat.folder_id !== null ? s.chatItemNested : ''} ${demoDraggingChat.id === viewChatId ? s.chatItemActive : ''} ${s.demoChatDragOverlay}`}
                 style={demoDraggingChatSize || undefined}
               >
                 <div className={s.chatItemRow}>
@@ -7036,7 +7052,7 @@ export function ChatPage() {
         {(tabsEnabled || layout.tools === 'toolbar') && (
           <ChatWorkspaceBar>
             {tabsEnabled && (
-              <ChatWorkspaceTabs tabs={workspace.tabs} activeId={activeChatId}
+              <ChatWorkspaceTabs tabs={workspace.tabs} activeId={viewChatId}
                 libraryOpen={libraryOpen} libraryTrigger={libraryTrigger}
                 onToggleLibrary={() => setLibraryOpen(open => !open)}
                 onSelect={id => void selectChat(id)} onClose={closeWorkspaceTab}
@@ -7044,7 +7060,7 @@ export function ChatPage() {
             )}
             {layout.tools === 'toolbar' && (
               <ToolsToolbar favorites={workspace.tools} onFavorite={workspace.setFavorite}
-                activeChatId={activeChatId} onOpen={() => setRoomOpen(false)} />
+                activeChatId={viewChatId} onOpen={() => setRoomOpen(false)} />
             )}
           </ChatWorkspaceBar>
         )}
@@ -7064,7 +7080,7 @@ export function ChatPage() {
             }}
           />
         )}
-        {!activeChatId ? (
+        {!viewChatId ? (
           <div className={s.emptyState}>
             {toolsTrigger && <div className={s.emptyToolsTrigger}>{toolsTrigger}</div>}
             <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="var(--accent-icon-placeholder)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
@@ -7144,8 +7160,8 @@ export function ChatPage() {
               )}
             </AnimatePresence>
             <div className={`${s.chatTopBar} ${compactTopBar ? s.chatTopBarCompact : ''}`}>
-                <h1 className={s.chatTitle} title={activeChatTitle}>{activeChatTitle || t('chat.sidebar.chats')}</h1>
-              <ModelSettingsPopover key={activeChatId} className={s.modelSettings}
+                <h1 className={s.chatTitle} title={viewChatTitle}>{viewChatTitle || t('chat.sidebar.chats')}</h1>
+              <ModelSettingsPopover key={viewChatId} className={s.modelSettings}
                 label={modelsCatalog.find(model => model.id === preferredModel)?.name || t('chat.reasoning.auto')}>
               <div className={s.modelControls}>
               <div className={s.modelSelector}>
@@ -7252,7 +7268,7 @@ export function ChatPage() {
                   </>
                 )}
               </button>
-              <MemoryPopover chatId={activeChatId} compactTrigger preferredModel={preferredModel} />
+              <MemoryPopover chatId={viewChatId} compactTrigger preferredModel={preferredModel} />
               {showTokens && layout.headerDetails === 'full' && contextTokens && (
                 <div
                   className={s.contextTokensCompact}
@@ -7348,12 +7364,12 @@ export function ChatPage() {
               ref={messagesScrollRef}
               className={s.messages}
               contentClassName={s.messagesContent}
-              resetKey={activeChatId}
+              resetKey={viewChatId}
               virtualize
               onReachStart={!loadingMessages && !loadingOlderMessages && !olderMessagesError
                 && (hiddenMessagesCount > 0 || hasMoreMessages) ? showMoreHidden : undefined}
               positionScope={`${api.API_BASE}:${user?.id ?? ''}`}
-              ready={activeChatId !== null && messagesChatIdRef.current === activeChatId && !loadingMessages}
+              ready={viewChatId !== null && messagesChatIdRef.current === viewChatId && !loadingMessages}
             >
               {loadingMessages && (
                 <div className={s.loadingRow}>{t('chat.messages.loading')}</div>
@@ -7402,7 +7418,7 @@ export function ChatPage() {
                 <MessageItem
                   msg={msg}
                   questionnaire={msg.role === 'assistant' ? {
-                    scope: JSON.stringify([api.API_BASE, user?.id, activeChatId]),
+                    scope: JSON.stringify([api.API_BASE, user?.id, viewChatId]),
                     messageId: msg.id, variantIndex: msg.variant_index ?? 0, content: msg.content,
                     disabled: sending || switchingVariantId !== null || msg.id <= 0,
                     responses: messages.filter(m => m.id > 0 && m.role === 'user' && m.user_id === user?.id && m.questionnaire_response).map(m => m.questionnaire_response!),
@@ -7416,7 +7432,7 @@ export function ChatPage() {
                   isLastAssistant={msg.id === lastAssistantId}
                   isLiveAvatar={msg.id === liveAvatarMessageId}
                   avatarState={currentAvatarStateRef.current}
-                  chatId={activeChatId}
+                  chatId={viewChatId}
                   canRegenerate={canRegenerateMessage(msg)}
                   isTtsPlaying={ttsPlayingId === msg.id}
                   isReasoningOpen={openReasoningId === msg.id}
@@ -7426,7 +7442,7 @@ export function ChatPage() {
                   isEditing={editingMsgId === msg.id}
                   isRegenerating={Boolean(
                     sending
-                    && regeneratingMessageRef.current?.chatId === activeChatId
+                    && regeneratingMessageRef.current?.chatId === viewChatId
                     && regeneratingMessageRef.current.message.id === msg.id
                   )}
                   searchHighlightQuery={
@@ -7775,7 +7791,7 @@ export function ChatPage() {
                       pixelated={!typingIdentity?.imageUrl}
                       live={liveAvatarMessageId === null}
                       thinking={sending && !typingIdentity?.imageUrl}
-                      chatId={activeChatId}
+                      chatId={viewChatId}
                       state={currentAvatarStateRef.current}
                       alt={typingIdentity?.name || 'Chatter'}
                     />
@@ -8065,7 +8081,7 @@ export function ChatPage() {
                 </svg>
               )}
 
-              <BackgroundActivityManager chatId={activeChatId} />
+              <BackgroundActivityManager chatId={viewChatId} />
               <div
                 className={s.composerInputSlot}
                 onDragEnter={(event) => {
@@ -8118,7 +8134,7 @@ export function ChatPage() {
                 <svg
                   className={s.sendIcon}
                   onClick={() => {
-                    if (activeChatId !== null) api.stopRoomStream(activeChatId);
+                    if (viewChatId !== null) api.stopRoomStream(viewChatId);
                   }}
                   viewBox="0 0 24 24" fill="var(--accent-icon-light)" stroke="none"
                 >
@@ -8191,7 +8207,7 @@ export function ChatPage() {
                   <button
                     type="button"
                     className={s.roomCreateButton}
-                    disabled={!activeChatId || roomSaving}
+                    disabled={!viewChatId || roomSaving}
                     onClick={() => void createRoom()}
                   >
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
@@ -8584,7 +8600,7 @@ export function ChatPage() {
   );
   const toolsSidebar = (
     <ToolsPanel key="tools" placement={layout.tools} side={layout.chatSide === 'right' ? 'left' : 'right'}
-      plan={user?.plan || 'free'} isAdmin={user?.is_admin || 0} activeChatId={activeChatId}
+      plan={user?.plan || 'free'} isAdmin={user?.is_admin || 0} activeChatId={viewChatId}
       onImageClick={(src, msgId, url) => {
         setViewerImageSrc(src);
         setViewerImageMsgId(msgId ?? null);
@@ -8598,10 +8614,10 @@ export function ChatPage() {
   })));
   const shellConfirmations = useMemo<AppearanceShellState['confirmations']>(() => JSON.parse(shellConfirmationsJSON), [shellConfirmationsJSON]);
   const themeEffectsBridge=useThemeEffectsBridge(themeSettings.state.scopeId,appearanceShell?.assets,ttsPlayback.status==='playing'||ttsPlayback.status==='loading');
-  const toolSurfaces=useThemeToolSurfaces(JSON.stringify([api.API_BASE,user?.id??null]),activeChatId,!!appearanceShell&&shellOpen,t);
+  const toolSurfaces=useThemeToolSurfaces(JSON.stringify([api.API_BASE,user?.id??null]),viewChatId,!!appearanceShell&&shellOpen,t);
   const shellState = useMemo<AppearanceShellState>(() => {
     const palette = appearanceProfile?.[appearanceTheme];
-    const conversationReady = !!activeChatId && messagesChatIdRef.current === activeChatId && !loadingMessages;
+    const conversationReady = !!viewChatId && messagesChatIdRef.current === viewChatId && !loadingMessages;
     const canCompose = conversationReady && !sending && !preparingAttachments && !confirmationComposer.comment;
     const voiceStatus = voiceRequesting ? 'requesting' : isRecording ? 'recording' : isTranscribing ? 'transcribing' : 'idle';
     const modelsCurrent = modelCatalogEpochRef.current === modelScopeRef.current.epoch;
@@ -8641,8 +8657,8 @@ export function ChatPage() {
           loading: paging?.loading ?? false,
         };
       }),
-      view: shellView, activeChatId, query: searchQuery,
-      messages: appearanceShell?.scope === 'workspace' && messagesChatIdRef.current === activeChatId ? messages.map(message => ({
+      view: shellView, conversation:{viewId:desktopView.viewId,chatId:viewChatId}, activeChatId:viewChatId, query: searchQuery,
+      messages: appearanceShell?.scope === 'workspace' && messagesChatIdRef.current === viewChatId ? messages.map(message => ({
         id: message.id, role: message.role, createdAt: message.created_at,
         agentId:message.agent_id??null,agentName:message.prompt_name??null,
         authorId:message.role==='user'?message.user_id??null:null,
@@ -8658,7 +8674,7 @@ export function ChatPage() {
           canEdit: canEditChatMessage(message, user?.id), canRegenerate: canRegenerateMessage(message),
           canFork: otherRoomHumans.length === 0, canTelegram: Boolean(user?.telegram_linked) }),
       })) : [],
-      speech: messagesChatIdRef.current === activeChatId && messages.some(message => message.id === ttsPlayback.messageId) ? ttsPlayback : { messageId: null, status: 'idle' },
+      speech: messagesChatIdRef.current === viewChatId && messages.some(message => message.id === ttsPlayback.messageId) ? ttsPlayback : { messageId: null, status: 'idle' },
       models: { loading: modelsLoading || !modelsCurrent, busy: modelsCurrent && modelBusy, error: modelsCurrent ? modelError : null, selectedId: modelsCurrent ? preferredModel : null,
         automaticLabel: t('chat.reasoning.auto'), automaticSupportsVision: modelsCurrent && (user?.plan === 'pro' ? autoSupportsVision.pro : autoSupportsVision.lite),
         contextLimit: configuredLimit,
@@ -8678,9 +8694,9 @@ export function ChatPage() {
       voice: { status: voiceStatus, canStart: Boolean(canCompose && voiceStatus === 'idle'), error: voiceError,
         transcript: voiceTranscript?.epoch === composerScopeRef.current.epoch ? { id: voiceTranscript.id, text: voiceTranscript.text } : null },
       settings: themeSettings.state,tools:toolSurfaces.state,
-      room:activeChatId&&!roomLoading?publicChatRoom({enabled:roomCreated,response_mode:roomMode,auto_respond:roomAutoRespond,next_agent_id:nextRoomParticipant,agents:roomCharacters,members:roomMembers},activeChatId,user?.id):undefined,
+      room:viewChatId&&!roomLoading?publicChatRoom({enabled:roomCreated,response_mode:roomMode,auto_respond:roomAutoRespond,next_agent_id:nextRoomParticipant,agents:roomCharacters,members:roomMembers},viewChatId,user?.id):undefined,
       confirmations: shellConfirmations,
-      messagesLoading: loadingMessages || messagesChatIdRef.current !== activeChatId,
+      messagesLoading: loadingMessages || messagesChatIdRef.current !== viewChatId,
       hasOlderMessages: hasMoreMessages, olderMessagesLoading: loadingOlderMessages,
       sending,
       canSend: Boolean(canCompose && voiceStatus === 'idle'),
@@ -8716,14 +8732,15 @@ export function ChatPage() {
         unfiled: t('chat.sidebar.folders.unfiled'),
       },
     };
-  }, [chats, chatFolders, sectionPaging, activeChatId, searchQuery, searchResults,
+  }, [chats, chatFolders, sectionPaging, viewChatId, searchQuery, searchResults,
     searchLoading, loadingChats, locale, appearanceProfile, appearanceTheme, shellView, t,
-    appearanceShell?.scope === 'workspace' ? messages : null, loadingMessages, hasMoreMessages, loadingOlderMessages, sending,
+    desktopView.viewId, appearanceShell?.scope === 'workspace' ? messages : null, loadingMessages, hasMoreMessages, loadingOlderMessages, sending,
     attachedImages, attachedDocuments, preparingAttachments, attachmentError, maxImageCount, maxImageBytes, pendingAttachmentId, confirmationComposer.comment, ttsPlayback, shellConfirmations,
     libraryBusy, libraryStatus, libraryScope,chatFilterOptions,demoPromptFilter,demoModelFilter,demoFilesFilter,demoImagesFilter, user?.id, user?.name, user?.telegram_linked, roomCharacters,roomCreated,roomMode,roomAutoRespond,nextRoomParticipant,roomMembers,roomLoading, otherRoomHumans.length, forking, switchingVariantId, streamingMsgId,
     modelsCatalog, modelsLoading, modelBusy, modelError, preferredModel, reasoningLevel, availableLevels, selectedContextLimit, autoSupportsVision, user?.plan, modelScope,
     contextTokens, showTokens, voiceRequesting, isRecording, isTranscribing, voiceError, voiceTranscript, composerScope, themeSettings.state,toolSurfaces.state,themeEffectsBridge.preferences,themeEffectsBridge.audio]);
   const handleShellAction = (action: AppearanceShellAction) => {
+    if(action.type==='focusView'){desktopView.focus();return;}
     if(action.type==='toolAction'){if(appearanceShell&&canRunAppearanceAction(shellState,action))void toolSurfaces.handle(action).catch(error=>toast.error(error.message));return;}
     if(action.type==='themeAudio'||action.type==='themePreferences'){if(appearanceShell&&canRunAppearanceAction(shellState,action))themeEffectsBridge.handle(action);return;}
     if (action.type === 'settingsAction') {
@@ -8758,10 +8775,10 @@ export function ChatPage() {
       else if (action.action === 'rename') void renameSidebarFolder(action.id!, action.name!);
       else if (action.confirmed) void deleteDemoFolder(action.id!);
     } else if (action.type === 'pasteAttachments') {
-      if (appearanceShell?.scope === 'workspace' && action.chatId === activeChatIdRef.current
+      if (appearanceShell?.scope === 'workspace' && action.chatId === viewChatIdRef.current
           && canRunAppearanceAction(shellState, action)) void chooseComposerAttachments(action.files);
     } else if (action.type === 'composerAction') {
-      if (appearanceShell?.scope !== 'workspace' || action.chatId !== activeChatIdRef.current
+      if (appearanceShell?.scope !== 'workspace' || action.chatId !== viewChatIdRef.current
           || composerBusyRef.current || !canRunAppearanceAction(shellState, action)) return;
       if (action.action === 'choose') { void chooseComposerAttachments(); return; }
       setAttachedImages(images => images.filter(image => {
@@ -8772,7 +8789,7 @@ export function ChatPage() {
       setAttachedDocuments(files => action.action === 'clear' ? [] : files.filter(file => pendingAttachmentId(file) !== action.id));
       setAttachmentError(null);
     } else if (action.type === 'contentAction') {
-      if (appearanceShell?.scope !== 'workspace' || action.chatId !== activeChatIdRef.current
+      if (appearanceShell?.scope !== 'workspace' || action.chatId !== viewChatIdRef.current
           || messagesChatIdRef.current !== action.chatId || !canRunAppearanceAction(shellState, action)) return;
       const original = messagesRef.current.find(message => message.id === action.messageId && (message.variant_index ?? 0) === action.variantIndex);
       const displayed = shellState.messages.find(message => message.id === action.messageId && message.variantIndex === action.variantIndex);
@@ -8812,11 +8829,11 @@ export function ChatPage() {
       setShellConfirmationRequest({ id: action.id });
       setShellOpen(false);
     } else if (action.type === 'speechAction') {
-      if (action.chatId !== activeChatIdRef.current || !canRunAppearanceAction(shellState, action)) return;
+      if (action.chatId !== viewChatIdRef.current || !canRunAppearanceAction(shellState, action)) return;
       const result = action.action === 'pause' ? ttsPause() : action.action === 'resume' ? ttsResume() : ttsStop();
       void result.catch(error => toast.error(error.message));
     } else if (action.type === 'messageAction') {
-      if (appearanceShell?.scope !== 'workspace' || action.chatId !== activeChatIdRef.current
+      if (appearanceShell?.scope !== 'workspace' || action.chatId !== viewChatIdRef.current
           || messagesChatIdRef.current !== action.chatId || !canRunAppearanceAction(shellState, action)) return;
       const message = messagesRef.current.find(message => message.id === action.messageId);
       if (!message || (message.variant_index ?? 0) !== action.variantIndex) return;
@@ -8843,7 +8860,7 @@ export function ChatPage() {
           if (ttsPlayback.messageId === message.id) { if (ttsPlayback.status === 'paused') await ttsResume(); return; }
           const text = messageSpeechText(message);
           ttsSpeak(message.id, text, text !== message.content && !message.audio?.source_text ? null : message.audio,
-            (id, audio) => { if (activeChatIdRef.current === action.chatId) setMessages(previous => previous.map(item => item.id === id ? { ...item, audio } : item)); });
+            (id, audio) => { if (viewChatIdRef.current === action.chatId) setMessages(previous => previous.map(item => item.id === id ? { ...item, audio } : item)); });
         }
       };
       void run().catch(error => toast.error(error.message)).finally(() => shellMessageActionsPending.current.delete(pendingKey));
@@ -8859,14 +8876,14 @@ export function ChatPage() {
       ]);
       void selectChat(action.id);
     } else if (action.type === 'sendMessage') {
-      if (appearanceShell?.scope !== 'workspace' || action.chatId !== activeChatIdRef.current
+      if (appearanceShell?.scope !== 'workspace' || action.chatId !== viewChatIdRef.current
           || !shellState.canSend || shellSendPending.current) return;
       shellSendPending.current = true;
       void handleSend(action.text).finally(() => { shellSendPending.current = false; });
     } else if (action.type === 'stopGeneration') {
-      if (action.chatId === activeChatIdRef.current) api.stopRoomStream(action.chatId);
+      if (action.chatId === viewChatIdRef.current) api.stopRoomStream(action.chatId);
     } else if (action.type === 'loadOlderMessages') {
-      if (action.chatId === activeChatIdRef.current) void loadOlderMessages();
+      if (action.chatId === viewChatIdRef.current) void loadOlderMessages();
     } else if (action.type === 'openConversation') setShellOpen(false);
     else if (action.type === 'attachFiles') { void chooseComposerAttachments(); }
     else if (action.type === 'newChat') void handleCreateChat();
@@ -8886,7 +8903,7 @@ export function ChatPage() {
   const readShellDocument = async (request: AppearanceBridgeRequest,context:import('../../main/theme-ai-types').ThemeRequestContext) => {
     if(request.method==='ai') return executeThemeAi(request,context);
     if (request.method === 'settings') return themeSettings.request(request);
-    if (messagesChatIdRef.current !== request.chatId || activeChatIdRef.current !== request.chatId || !canReadAppearanceDocument(shellState, request))
+    if (messagesChatIdRef.current !== request.chatId || viewChatIdRef.current !== request.chatId || !canReadAppearanceDocument(shellState, request))
       throw new Error('attachment_scope_changed');
     const message = messagesRef.current.find(message => message.id === request.messageId && (message.variant_index ?? 0) === request.variantIndex);
     const file = message?.attachments?.[request.index];
@@ -8904,7 +8921,7 @@ export function ChatPage() {
       card.type !== AppearanceConfirmation && card.type !== ChatLayoutConfirmation)));
 
   return (
-    <div className={s.layout} data-shell-open={shellVisible} data-layout-side={layout.chatSide} data-layout-column={layout.column}
+    <div className={s.layout} data-chat-view={viewId} onPointerDownCapture={desktopView.focus} onFocusCapture={desktopView.focus} data-shell-open={shellVisible} data-layout-side={layout.chatSide} data-layout-column={layout.column}
       data-layout-density={layout.chatList} data-layout-messages={layout.messages}
       data-layout-custom={Boolean(activeLayout || layoutPreview)}
     >

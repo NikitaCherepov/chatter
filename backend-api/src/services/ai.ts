@@ -2013,7 +2013,8 @@ const formatTasksList = (tasks: ReturnType<typeof listTasks>, timezoneOffset: nu
  *  the user and not be room-enabled. Returns an error string for the model. */
 const resolveTaskTargetArgs = (
   userId: number,
-  parsed: Record<string, any>
+  parsed: Record<string, any>,
+  originChatId?:number
 ): { ok: true; targetMode: TaskTargetMode; targetChatId: number | null } | { ok: false; error: string } => {
   const targetMode = `${parsed.target_mode || 'chat'}` as TaskTargetMode;
   if (!['chat', 'new_chat'].includes(targetMode)) {
@@ -2027,7 +2028,8 @@ const resolveTaskTargetArgs = (
   }
   const raw = parsed.target_chat_id;
   if (raw === undefined || raw === null || raw === 'current_chat') {
-    const activeChatId = ensureActiveChat(userId);
+    if(originChatId!==undefined&&(!Number.isSafeInteger(originChatId)||originChatId<=0))return {ok:false,error:'Error: No originating chat. Specify target_chat_id or target_mode=new_chat.'};
+    const activeChatId = originChatId ?? ensureActiveChat(userId);
     const active = db.prepare('SELECT room_enabled FROM user_chats WHERE id = ?')
       .get(activeChatId) as { room_enabled: number } | undefined;
     if (active?.room_enabled) {
@@ -2234,8 +2236,8 @@ export const toolDefinitions = [
           execute_at: { type: 'number', description: 'Legacy field: Unix timestamp in seconds. Use only if local_time/delay_seconds are not suitable.' },
           task_type: { type: 'string', enum: ['message', 'smart_home', 'ai_instruction'], description: 'message - reminder, smart_home - smart home command, ai_instruction - schedule AI instruction execution (web search, email check, data analysis, etc. — AI will call the needed tools itself).' },
           payload: { type: 'string', description: 'For message: reminder text. For smart_home: JSON string with device_id and action (on, off, set_color, set_brightness, or Zigbee set_property with property and value). For ai_instruction: a concise, self-contained instruction describing what to do and when the user wants an update, e.g. "Check for new messages from Alex; notify me only if there are any." No empty-answer rules, output format, or completion-tool instructions are needed in the task text.' },
-          target_mode: { type: 'string', enum: ['chat', 'new_chat'], description: 'Where to deliver the result. chat (default) uses target_chat_id; "current_chat" selects the active personal chat at creation time. new_chat delivers into a fresh personal chat. Silent AI runs do not create a chat.' },
-          target_chat_id: { anyOf: [{ type: 'number' }, { type: 'string', enum: ['current_chat'] }], description: 'Target chat for target_mode=chat ONLY: a chat ID of the user\'s own personal chat, or the literal string "current_chat" (default) - substituted with the active chat ID right away. Must be null/omitted for new_chat. Shared rooms and other users\' chats are forbidden (the tool will return an error).' },
+          target_mode: { type: 'string', enum: ['chat', 'new_chat'], description: 'Where to deliver the result. chat (default) uses target_chat_id; "current_chat" uses the personal chat that originated this tool call. new_chat delivers into a fresh personal chat. Silent AI runs do not create a chat.' },
+          target_chat_id: { anyOf: [{ type: 'number' }, { type: 'string', enum: ['current_chat'] }], description: 'Target chat for target_mode=chat ONLY: a chat ID of the user\'s own personal chat, or the literal string "current_chat" (default) - bound to the originating conversation ID right away. Must be null/omitted for new_chat. Shared rooms and other users\' chats are forbidden (the tool will return an error).' },
           recurrence_type: { type: 'string', enum: ['once', 'daily', 'weekly'], description: 'Schedule type: once - one time, daily - every day, weekly - every week.' },
           recurrence_weekday: { type: 'number', description: 'Day of week for weekly: 1=Monday ... 7=Sunday.' },
           notify_mode: { type: 'string', enum: ['always', 'never', 'on_error'], description: 'Default (omit): reminders and smart home tasks report each run; AI tasks follow the notification conditions in payload. always delivers reportable results; never suppresses notifications; on_error reports failed runs only. Put conditions such as "only if new messages arrive" in payload.' },
@@ -4094,7 +4096,7 @@ export const runTool = async (user: UserRecord, timezoneOffset: number, toolName
     const notifyMode = parsed.notify_mode == null ? null : `${parsed.notify_mode}` as TaskNotifyMode | null;
     if (notifyMode !== null && !['always', 'never', 'on_error'].includes(notifyMode)) return 'Error: Invalid notify_mode';
 
-    const target = resolveTaskTargetArgs(user.id, parsed);
+    const target = resolveTaskTargetArgs(user.id, parsed, subagentExtra?.chatId);
     if (target.ok === false) return target.error;
 
     // Tool whitelist — ai_instruction only.
@@ -4198,7 +4200,7 @@ export const runTool = async (user: UserRecord, timezoneOffset: number, toolName
 
     // Delivery target.
     if (parsed.target_mode !== undefined || parsed.target_chat_id !== undefined) {
-      const target = resolveTaskTargetArgs(user.id, parsed);
+      const target = resolveTaskTargetArgs(user.id, parsed, subagentExtra?.chatId);
       if (target.ok === false) return target.error;
       fields.target_mode = target.targetMode;
       fields.target_chat_id = target.targetChatId;
@@ -7084,6 +7086,7 @@ const getToolUserMessage = (language: unknown, toolName: string, argsRaw: string
 };
 export const sendMessageThroughAi = (...args: Parameters<typeof sendMessageThroughAiInternal>): Promise<AiSendResult> => {
   const [userId, , targetChatId, options] = args;
+  if(options?.isDesktop&&!options?.scheduledTask&&(!Number.isSafeInteger(targetChatId)||!targetChatId||targetChatId<=0))return Promise.reject(Error('chat_id_required'));
   const owner = getUserById(userId);
   if (!owner) return Promise.reject(new Error('user_not_found'));
   if (owner.status !== 'approved' && owner.is_admin !== 1) return Promise.reject(new Error('user_not_approved'));
@@ -7115,6 +7118,7 @@ const sendMessageThroughAiInternal = async (
     displayManifest?: { moods?: string[]; reactions?: string[] } | null;
     currentDisplayState?: DisplayStatePayload | null;
     isDesktop?: boolean;
+    clientViewId?:string;
     isVoice?: boolean;
     diceRollMode?: boolean;
     diceRollForceValue?: number;
@@ -7128,7 +7132,7 @@ const sendMessageThroughAiInternal = async (
     onToolStatus?: (text: string) => Promise<void> | void;
     onMapUpdate?: (data: MapUpdatePayload) => Promise<void> | void;
     onDiceRoll?: (roll: number) => Promise<void> | void;
-    onUserMessageSaved?: (data: { message_id: number; timeline_index?: number; images?: Array<{ url: string; type: 'user_photo' }>; questionnaire_response?: QuestionnaireResponse }) => Promise<void> | void;
+    onUserMessageSaved?: (data: { message_id: number; view_id?:string; text?:string; sender_user_id?:number; attachments?:MessageAttachment[]; timeline_index?: number; images?: Array<{ url: string; type: 'user_photo' }>; questionnaire_response?: QuestionnaireResponse }) => Promise<void> | void;
     /** Стрим токенов контента в реальном времени (уже оттроттлено в streamAndAssemble). */
     onStreamToken?: (text: string) => Promise<void> | void;
     /** Стрим reasoning-токенов в реальном времени. */
@@ -7842,6 +7846,9 @@ const sendMessageThroughAiInternal = async (
     if (options?.onUserMessageSaved) {
       await Promise.resolve(options.onUserMessageSaved({
         message_id: userMessageId,
+        text: userTextForHistory, sender_user_id:userId,
+        ...(options.clientViewId?{view_id:options.clientViewId}:{}),
+        ...(userMessageAttachments ? {attachments:userMessageAttachments}:{}),
         ...(questionnaireResponse ? { questionnaire_response: questionnaireResponse } : {}),
         ...(typeof userMessageCursor === 'number' ? { timeline_index: userMessageCursor } : {}),
         ...(userMessageImages ? { images: userMessageImages } : {}),

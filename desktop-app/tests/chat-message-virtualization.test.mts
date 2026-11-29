@@ -53,11 +53,11 @@ function AutoHistoryApp() {
   const initialItems = () => Array.from({ length: short ? 8 : 24 }, (_, index) =>
     short ? { id: index + 1, content: 'Короткое сообщение' } : makeItem(index + 1));
   const [messages, setMessages] = useState(initialItems);
-  const [activeChatId, setActiveChatId] = useState(1);
-  const activeChatIdRef = useRef(activeChatId);
-  activeChatIdRef.current = activeChatId;
-  const messagesChatIdRef = useRef(activeChatId);
-  messagesChatIdRef.current = activeChatId;
+  const [viewChatId, setViewChatId] = useState(1);
+  const viewChatIdRef = useRef(viewChatId);
+  viewChatIdRef.current = viewChatId;
+  const messagesChatIdRef = useRef(viewChatId);
+  messagesChatIdRef.current = viewChatId;
   const [loadingMessages, setLoadingMessages] = useState(false);
   const [loadingOlderMessages, setLoadingOlderMessages] = useState(false);
   const [olderMessagesError, setOlderMessagesError] = useState(false);
@@ -78,12 +78,12 @@ function AutoHistoryApp() {
   const showMoreHidden = ${pageSnippet('showMoreHidden')};
   const messagesScrollRef = scroller;
   ${pageEffect('if (suppressNextMessageAutoScrollRef.current)')};
-  window.historyState = { chatId: activeChatId, visible: visibleMessages.length, total: messages.length,
+  window.historyState = { chatId: viewChatId, visible: visibleMessages.length, total: messages.length,
     hidden: hiddenMessagesCount, loading: loadingOlderMessages, error: olderMessagesError, ready: !loadingMessages };
   window.retryOlder = loadOlderMessages;
   window.historyReady = (ready) => flushSync(() => setLoadingMessages(!ready));
   window.switchHistory = (id) => flushSync(() => {
-    setActiveChatId(id);
+    setViewChatId(id);
     setMessages(initialItems());
     setCharBudget(2000);
     setHasMoreMessages(true);
@@ -96,7 +96,7 @@ function AutoHistoryApp() {
       ({ id: -count + index, content: short ? 'Раннее сообщение' : makeItem(-count + index).content })) });
   };
   return <ChatMessagesScroll ref={scroller} className={s.messages} contentClassName={s.messagesContent}
-    resetKey={activeChatId} positionScope="auto-fixture" ready={!loadingMessages} virtualize
+    resetKey={viewChatId} positionScope="auto-fixture" ready={!loadingMessages} virtualize
     onReachStart={!loadingMessages && !loadingOlderMessages && !olderMessagesError
       && (hiddenMessagesCount > 0 || hasMoreMessages) ? showMoreHidden : undefined}>
     {(loadingOlderMessages || olderMessagesError) && <div className={s.loadingRow} role="status">
