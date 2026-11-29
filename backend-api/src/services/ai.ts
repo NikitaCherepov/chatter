@@ -3206,19 +3206,19 @@ const buildListMonitorsTool = () => {
   };
 };
 
-/** Build capture_screen tool — captures screenshot, sends to vision model with purpose */
+/** Capture a screen for direct image input or the existing text-only vision fallback. */
 const buildCaptureScreenTool = () => {
   return {
     type: 'function' as const,
     function: {
       name: 'capture_screen',
-      description: 'Takes a screenshot and analyzes it. Returns a description or normalized coordinates (0.0-1.0) for execute_visual_click. Never use it as a fallback for browser_control unless the user explicitly asks for a screen capture.',
+      description: 'Takes a screenshot. You automatically receive the image itself when you support image input, or a text analysis otherwise. For execute_visual_click use normalized coordinates (0.0-1.0) and the returned display_id. Never use it as a fallback for browser_control unless the user explicitly asks for a screen capture.',
       parameters: {
         type: 'object',
         properties: {
           purpose: {
             type: 'string',
-            description: 'Task for the vision model (e.g.: "Find button X", "Describe open windows").'
+            description: 'What to find or inspect in the screenshot (e.g.: "Find button X", "Describe open windows").'
           },
           display_id: {
             type: 'string',
@@ -4864,7 +4864,26 @@ export const runTool = async (user: UserRecord, timezoneOffset: number, toolName
         return JSON.stringify({ status: 'error', message: 'Failed to process screenshots.' });
       }
 
-      // 3. Send each screenshot to vision model with purpose
+      // Same direct-image side channel used by describe_image; never serialize image bytes into tool text.
+      if (subagentExtra?.currentModelSupportsVision) {
+        const sink = subagentExtra.directImageSink;
+        if (!sink) return JSON.stringify({ status: 'error', message: 'Image input is unavailable in this run.' });
+        throwIfAborted(signal);
+        for (const cap of captures) sink.items.push({
+          base64: cap.compressed_b64,
+          mimeType: 'image/jpeg',
+          question: `Screen ${cap.name} (display_id: ${cap.display_id}). ${purpose}\nFor clicks return normalized coordinates (0.0-1.0), top-left (0,0), bottom-right (1,1).`,
+        });
+        return JSON.stringify({
+          status: 'loaded_for_direct_view', images_loaded: captures.length,
+          displays: displays.filter((d:any)=>captures.some(cap=>cap.display_id===d.display_id))
+            .map((d:any)=>({display_id:d.display_id,name:d.name,bounds:d.bounds})),
+          message: 'Screenshots are attached for direct inspection. Use the labeled display_id and normalized coordinates for execute_visual_click.',
+        });
+      }
+
+      // 3. A text-only model receives the existing tracked vision analysis.
+
       const visionResults: any[] = [];
       for (const cap of captures) {
         try {
