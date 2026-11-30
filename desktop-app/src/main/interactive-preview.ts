@@ -5,7 +5,7 @@ import { BrowserWindow, session, net, View, WebContentsView, type WebContents, t
 import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { INTERACTIVE_CSP, INTERACTIVE_SCHEME, interactiveDocument, validateInteractiveInput } from './interactive-document';
+import { interactiveContentSecurityPolicy, INTERACTIVE_SCHEME, interactiveDocument, validateInteractiveInput } from './interactive-document';
 import type { InteractivePlacement, InteractiveStatus } from './interactive-types';
 import { parseAppearanceShellAction, canRunAppearanceAction, parseAppearanceBridgeRequest, canReadAppearanceRequest, parseAppearancePaste,
   type AppearanceShellState, type AppearanceImageRequest, type AppearanceBridgeRequest } from './appearance-shell-types';
@@ -114,7 +114,7 @@ export class InteractivePreviews {
       } });
       return new Response(request.url === url ? document : '', {
       status: request.url === url ? 200 : 403,
-      headers: { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': INTERACTIVE_CSP,
+      headers: { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': interactiveContentSecurityPolicy(input),
         'X-DNS-Prefetch-Control': 'off', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff',
         'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), clipboard-read=(), clipboard-write=(), display-capture=(), usb=(), serial=(), bluetooth=()' },
       });

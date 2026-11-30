@@ -66,7 +66,7 @@ export const prepareContextSummary = async (params: {
   const cached = getMatchingContextSummary(params.userId, params.chatId, cacheKey);
   if (cached) return { summary: cached, usageCalls: [] };
 
-  const summaryMaxTokens = Math.max(384, Math.min(4096, Math.floor(params.contextLimit * 0.12)));
+  const summaryMaxTokens = Math.max(384, Math.floor(params.contextLimit * 0.12));
   const summaryModelSettings = enforceContextSummaryModelSettings(
     params.modelSettings,
     summaryMaxTokens,
@@ -131,7 +131,7 @@ export async function summarizeContextMessages(
     if (key === 'image_url') return '[Image attached in earlier conversation]';
     return value;
   });
-  const maxTokens = Math.max(128, Math.min(4096, Math.floor(params.contextLimit * 0.08)));
+  const maxTokens = Math.max(128, Math.floor(params.contextLimit * 0.08));
   // Bound transport size in characters; this is not a local token measurement.
   // The summary request has its own provider usage, separate from the main context.
   const chunkSize = Math.max(128, Math.floor(params.contextLimit * 0.8) - maxTokens * 4 - 1000);
@@ -196,7 +196,7 @@ export const prepareRoomContextSummary = async (params: {
   );
   if (!source) return { summary: existing, usageCalls: [] };
 
-  const summaryMaxTokens = Math.max(384, Math.min(4096, Math.floor(params.contextLimit * 0.12)));
+  const summaryMaxTokens = Math.max(384, Math.floor(params.contextLimit * 0.12));
   const summaryModelSettings = enforceContextSummaryModelSettings(
     params.modelSettings,
     summaryMaxTokens,

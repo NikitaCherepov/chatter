@@ -15,7 +15,7 @@ package roots are supported; GSAP plugin subpaths and other package subpaths are
 Editor declarations are installed once in types/node_modules and linked from generated project
 tsconfig.json. They do not count as theme source or travel in exported themes.
 
-Three/Drei features requiring network downloads, external fonts, workers or remote decoders are
+Three/Drei features requiring network downloads, external fonts or remote decoders are
 unavailable. Prefer procedural geometry, Stars/Float and local, uncompressed GLB files; for
 useGLTF disable Draco with its second argument false. Use local HDR textures instead of remote
 environment presets. Do not assume every upstream helper works inside this isolated runtime.
@@ -23,6 +23,17 @@ Uncompressed GLB models may contain embedded PNG/JPEG textures: the loader's loc
 URLs work directly; do not extract and reassign those textures. Relative texture paths also
 work when the referenced files are registered under assets/ beside the model. Remote texture
 URLs and Draco/KTX2 worker decoders still require unsupported external resources.
+
+## Local theme workers
+
+Installed shell themes (themeId + project + appearance bridge) may create classic Workers from
+local blob URLs. Ordinary message snippets keep worker-src none. Workers have no DOM, preload,
+Electron or Node access; existing offline session/network rules still apply. General remote
+worker URLs, package installation and external decoder resources remain unavailable.
+A theme owns its worker API, lifecycle and error handling. Stop workers on disposal/account/chat
+change, revoke blob URLs, bound tasks/results and terminate code that does not yield. Simulation
+can use the theme's frame clock; raw JavaScript timers are not automatically paused by the app.
+Never execute dynamically generated module code in the UI thread.
 
 ## Local assets
 

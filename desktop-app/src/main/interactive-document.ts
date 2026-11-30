@@ -14,6 +14,14 @@ export const INTERACTIVE_CSP = [
   "base-uri 'none'", "form-action 'none'",
 ].join('; ');
 
+/** Only installed theme shells may create local blob workers; snippets keep workers disabled. */
+export function interactiveContentSecurityPolicy(input: InteractiveInput): string {
+  return input.themeId && input.project && input.bridge === 'appearance-chat-list-v1'
+    ? INTERACTIVE_CSP.replace("worker-src 'none'", "worker-src blob:")
+    : INTERACTIVE_CSP;
+}
+
+
 /** Runs before model HTML; optional appearance access is provided only by its narrow isolated preload. */
 const lockdown = `(() => {
   const deny = () => { throw new Error('Unavailable in isolated preview'); };

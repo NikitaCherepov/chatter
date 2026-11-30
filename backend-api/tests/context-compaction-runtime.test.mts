@@ -319,6 +319,35 @@ try {
   }, magnusClient);
   assert.equal(requests.at(-1).model, magnus.model);
   assert.equal(requests.at(-1).max_tokens, 16_384);
+  // All three summary entrypoints may request more than 4096 output tokens.
+  // Exercise the real agent/completion transport rather than duplicating budget arithmetic.
+  const summaryAgent = await import('../src/services/context-summary-agent.js');
+  const summaryParams = {
+    userId: 81, chatId: await create(), contextLimit: 128000,
+    preferredModel: model.uniqueId, preferredModelDisplayName: 'Context model',
+    reasoningLevel: null, modelSettings: null,
+  };
+  requests.length = 0;
+  await summaryAgent.summarizeContextMessages(summaryParams, [{role:'user',content:'Keep the earlier decision.'}]);
+  assert.equal(requests.at(-1).max_tokens, 10240, 'mid-turn recap has no fixed 4096 output cap');
+
+  db.prepare('UPDATE chat_messages SET archived=1 WHERE chat_id=?').run(summaryParams.chatId);
+  await summaryAgent.prepareContextSummary(summaryParams);
+  assert.equal(requests.at(-1).max_tokens, 15360, 'archived-history recap has no fixed 4096 output cap');
+
+  const roomSummaryChat = await create();
+  db.prepare("INSERT INTO users(id,name,status) VALUES(82,'Room reader','approved')").run();
+  db.prepare('UPDATE user_chats SET room_enabled=1 WHERE id=?').run(roomSummaryChat);
+  db.prepare('INSERT INTO chat_members(chat_id,user_id) VALUES(?,82)').run(roomSummaryChat);
+  await summaryAgent.prepareRoomContextSummary({
+    storageUserId:81, billingUserId:81, chatId:roomSummaryChat,
+    throughTimelineIndex:2, contextLimit:128000,
+    preferredModel:model.uniqueId, preferredModelDisplayName:'Context model',
+    reasoningLevel:null, modelSettings:null,
+  });
+  assert.equal(requests.at(-1).max_tokens, 15360, 'room recap has no fixed 4096 output cap');
+  assert.equal(summaries.getContextSummary(81, roomSummaryChat)?.content.startsWith('FACTUAL RECAP'), true);
+
   console.log(
     'PASS: main loop, provider usage, context compaction, overflow retry, preserved history, and model output limits',
   );
