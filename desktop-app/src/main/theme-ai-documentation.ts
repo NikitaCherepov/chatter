@@ -2,7 +2,9 @@ export const THEME_AI_GUIDE = `# AI generation in themes
 
 Use useAgent and useImageGenerator from @chatter/ui. These are headless controllers: your
 theme owns the controls, progress display, result rendering and placement. Call them from a
-user action, never automatically on mount/render. Generations use the account's configured
+user action or user-requested/enabled automation (timers, events, scenario decisions); a new
+click is not required for every cycle. Do not start incidental requests on every render or
+merely because a view mounted. Generations use the account's configured
 providers, access rules and quota/billing. Availability depends on server configuration.
 Both the backend and desktop must support this API. The request deadline is 10 minutes;
 an upstream provider may have its own earlier deadline. No network credentials enter the theme.
@@ -75,6 +77,18 @@ and cancels work when the view is destroyed. Hidden staging views cannot start g
 See ai-sdk.d.ts and theme-ai-types.d.ts for exact signatures. Settings requests including
 generatePrompt also have a 10-minute deadline; timeout/cancellation now aborts the HTTP call.
 
+## Automation and local mechanics
+
+The shell may orchestrate user-enabled timer/event-driven AI decisions with useDecision,
+useAgent or the lower-level chatter.runDecision/runAgent APIs. Keep a loop's calls sequential,
+handle failures and stop scheduling when disabled or disposed. Respect simulation pause and
+visibility when those are part of the theme's behavior; raw JavaScript timers do not do this
+for you. Independent runAgent does not inherit conversation history and runs without tools: supply
+its input explicitly, select an intent from the result and dispatch local code yourself.
+A custom module Worker does not receive React hooks or window.chatter automatically; its
+mechanics and any bridge to the shell are authored by the theme. No external scheduler is
+required for local routines. See that theme's own module guide for its actual execution API.
+
 ## Predicate decisions
 
 const decision = useDecision(); // from @chatter/ui
@@ -85,11 +99,11 @@ if(result.ok && result.value.answers[0].probability > 0.8) showGreeting();
 // decision.probabilities.greeting, ready/running/result/error, stop(), clear()
 
 This calls the server-configured Decision model, not the conversation model. Each probability
-is independently in [0,1]; answers need not sum to one. No automatic random sampling or action
-execution. Use your own thresholds or sampling if appropriate. Supply 1-20 unique question IDs
+is independently in [0,1]; answers need not sum to one. The SDK returns probabilities; the theme
+authors sampling, thresholds and action execution, including in its enabled automation. Supply 1-20 unique question IDs
 (lowercase letters/digits/underscore, starts with a letter), max 64 characters; question max 1000
 characters; JSON input max 120000 characters. Calls share the existing AI request cancellation
 and scope ownership. They consume normal quota and may return decision_unavailable when the
 server has no configured Decision provider. Never use inference to bypass SDK permissions or
-approvals. Start explicitly, not on every render; debounce event-driven classification.
+approvals. Start from a user action or enabled automation, not on every render; debounce event-driven classification.
 `;
