@@ -43,6 +43,60 @@ function pageEffect(marker: string): string {
   assert.ok(result, 'ChatPage effect not found: ' + marker);
   return result;
 }
+// Reuse the production editor and its lifecycle, not a simplified textarea.
+let editorJsx: string | undefined;
+function findEditor(node: any) {
+  if (ts.isJsxElement(node) && node.openingElement.attributes.getText(pageAst).includes('className={s.editWrap}')) {
+    editorJsx = node.getText(pageAst);
+  }
+  ts.forEachChild(node, findEditor);
+}
+findEditor(pageAst);
+assert.ok(editorJsx, 'ChatPage message editor not found');
+const editFixture = String.raw`
+function EditHistoryApp() {
+  const [messages, setMessages] = useState(() => Array.from({length: 40}, (_, n) =>
+    ({...(n < 30 ? makeItem(n + 1) : {id: n + 1, content: 'Короткое сообщение ' + (n + 1)}), role: 'user', user_id: 1})));
+  const [editingMsgId, setEditingMsgId] = useState(null);
+  const [editingText, setEditingText] = useState('');
+  const messagesScrollRef = scroller;
+  const closeMsgMenu = () => {};
+  const viewChatIdRef = useRef(1);
+  const messagesRef = useRef(messages);
+  messagesRef.current = messages;
+  const user = {id: 1};
+  const api = {async editMessage(chatId, id, text) {
+    window.savedEdit = {chatId, id, text};
+    return {token_count: 7};
+  }};
+  const handleSaveEdit = ${pageSnippet('handleSaveEdit')};
+  const handleStartEdit = ${pageSnippet('handleStartEdit')};
+  const handleCancelEdit = ${pageSnippet('handleCancelEdit')};
+  const onSetEditingText = setEditingText;
+  const onCancelEdit = handleCancelEdit;
+  const onSaveEdit = handleSaveEdit;
+  return <ChatMessagesScroll ref={scroller} className={s.messages} contentClassName={s.messagesContent}
+    resetKey={1} positionScope="edit-fixture" virtualize>
+    {messages.map(msg => <VirtualMessage key={msg.id} id={msg.id} revision={msg} keepMounted={msg.id === editingMsgId}>
+      <div className={s.messageGroup} data-message-id={msg.id}>
+        <div className={s.metaRow}>Vega</div>
+        <button data-edit={msg.id} onClick={() => handleStartEdit(msg.id)}>Редактировать</button>
+        {msg.id === editingMsgId ? <Editor msg={msg} editingText={editingText}
+          onSetEditingText={onSetEditingText} onSaveEdit={onSaveEdit} onCancelEdit={onCancelEdit}/> :
+          <MarkdownRenderer content={msg.content} deferOffscreen/>}
+      </div>
+    </VirtualMessage>)}
+  </ChatMessagesScroll>;
+}
+function Editor({msg, editingText, onSetEditingText, onSaveEdit, onCancelEdit}) {
+  const isEditing = true;
+  const t = (key) => key;
+  const editTextareaRef = useRef(null);
+  ${pageEffect('const editor = editTextareaRef.current;')};
+  ${pageEffect('editTextareaRef.current?.focus')};
+  return ${editorJsx};
+}
+`;
 const autoFixture = String.raw`
 const MESSAGE_PAGE_SIZE = 50;
 const MIN_VISIBLE_MESSAGES = 8;
@@ -117,6 +171,7 @@ import { I18nextProvider } from 'react-i18next';
 import { ChatMessagesScroll } from ${modulePath('components/ChatMessagesScroll.tsx')};
 import { VirtualMessage } from ${modulePath('components/VirtualMessage.tsx')};
 import { MarkdownRenderer } from ${modulePath('components/MarkdownRenderer.tsx')};
+import { canEditChatMessage } from ${modulePath('lib/appearance-message-actions.ts')};
 import ru from ${modulePath('i18n/locales/ru/translation.json')};
 import s from ${modulePath('pages/ChatPage.module.scss')};
 import ${modulePath('global.scss')};
@@ -218,6 +273,7 @@ function App() {
   );
 }
 ${autoFixture}
+${editFixture}
 const i18n = createInstance();
 i18n
   .init({
@@ -228,7 +284,7 @@ i18n
   .then(() => {
     window.historyRequests = [];
     window.historyResponses = [];
-    createRoot(document.getElementById('root')).render(location.hash.startsWith('#auto') ? <AutoHistoryApp /> : <App />);
+    createRoot(document.getElementById('root')).render(location.hash.startsWith('#auto') ? <AutoHistoryApp /> : location.hash === '#edit' ? <EditHistoryApp /> : <App />);
     window.fixtureReady = true;
   });
 `;
@@ -279,7 +335,7 @@ app
       await win.loadURL('about:blank');
       await win.loadFile(path.join(__dirname, 'renderer/index.html'), { hash });
       await until(
-        'window.fixtureReady && (location.hash.startsWith("#auto") ? !!window.historyState : location.hash === "#baseline" ? document.querySelectorAll("[data-message-id]").length === 60 : document.querySelectorAll("[data-virtual-row-id]").length === 60)',
+        'window.fixtureReady && (location.hash.startsWith("#auto") ? !!window.historyState : location.hash === "#edit" ? document.querySelectorAll("[data-virtual-row-id]").length === 40 : location.hash === "#baseline" ? document.querySelectorAll("[data-message-id]").length === 60 : document.querySelectorAll("[data-virtual-row-id]").length === 60)',
       );
       await sleep(200);
     };
@@ -423,6 +479,38 @@ app
         ')<=2',
     );
     assert.deepEqual(errors, []);
+
+    // Editing must neither focus-scroll nor keep following the tail during layout changes.
+    await load('edit');
+    for (const id of [35, 40, 15]) {
+      if (id === 15) await js('window.scroller.current.scrollToMessage(15,{immediate:true})');
+      else await js('window.scroller.current.scrollTo("end",{immediate:true})');
+      await until('!!Array.from(document.querySelectorAll("[data-message-id]")).find(e=>e.dataset.messageId==="' + id + '")');
+      await sleep(100);
+      const messageTop = 'Array.from(document.querySelectorAll("[data-message-id]")).find(e=>e.dataset.messageId==="' + id + '").getBoundingClientRect().top';
+      const before = await js(messageTop);
+      await js('Array.from(document.querySelectorAll("[data-edit]")).find(e=>e.dataset.edit==="' + id + '").click()');
+      await until('document.activeElement?.tagName === "TEXTAREA"');
+      await sleep(150);
+      assert.ok(Math.abs(await js(messageTop) - before) <= 2, 'opening editor must keep message ' + id + ' in place');
+      const editor = await js('(()=>{const e=document.querySelector("textarea");return {top:e.getBoundingClientRect().top,bottom:e.getBoundingClientRect().bottom,scroll:e.scrollHeight,height:e.clientHeight}})()');
+      assert.ok(editor.top < 700 && editor.bottom > 0, 'editor must stay visible');
+      if (id === 15) assert.ok(editor.scroll > editor.height, 'long editor uses its own scroll');
+      if (id === 35) {
+        await wc.insertText('Правка ');
+        await js('document.querySelector("textarea").dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",ctrlKey:true,bubbles:true}))');
+        await until('window.savedEdit?.id === 35 && !document.querySelector("textarea")');
+        const saved = await js('window.savedEdit');
+        assert.equal(saved.chatId, 1);
+        assert.ok(saved.text.includes('Правка'), 'typed edit must reach the save API');
+      } else {
+        await js('document.querySelector("textarea").dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}))');
+      }
+      await until('!document.querySelector("textarea")');
+      await sleep(150);
+      assert.ok(Math.abs(await js(messageTop) - before) <= 2, 'saving or cancelling editor must preserve reading position');
+    }
+    console.log('PASS: classic message editing preserves position in history and at the bottom, focuses editor without scrolling, keeps long text scrollable and restores position on save/cancel');
 
     // Automatic cached batches, then a single remote request near the top.
     await load('auto');

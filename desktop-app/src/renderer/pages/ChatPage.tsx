@@ -615,6 +615,19 @@ const MessageItem = React.memo(function MessageItem({
   const locale = i18n.resolvedLanguage || i18n.language;
   const messageGroupRef = useRef<HTMLDivElement>(null);
   const messageWidthRef = useRef<number>();
+  const editTextareaRef = useRef<HTMLTextAreaElement>(null);
+
+  useLayoutEffect(() => {
+    const editor = editTextareaRef.current;
+    if (!editor) return;
+    editor.style.height = 'auto';
+    editor.style.height = `${editor.scrollHeight}px`;
+  }, [isEditing, editingText]);
+
+  useLayoutEffect(() => {
+    // Focus the editor without asking Chromium to scroll the message history.
+    if (isEditing) editTextareaRef.current?.focus({ preventScroll: true });
+  }, [isEditing]);
 
   useLayoutEffect(() => {
     const element = messageGroupRef.current;
@@ -989,13 +1002,7 @@ const MessageItem = React.memo(function MessageItem({
                 className={s.editTextarea}
                 value={editingText}
                 onChange={(e) => onSetEditingText(e.target.value)}
-                autoFocus
-                ref={(el) => {
-                  if (el) {
-                    el.style.height = 'auto';
-                    el.style.height = `${el.scrollHeight}px`;
-                  }
-                }}
+                ref={editTextareaRef}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
                     e.preventDefault();
@@ -4201,6 +4208,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     closeMsgMenu();
     const msg = messages.find(m => m.id === messageId);
     if (!msg) return;
+    messagesScrollRef.current?.preservePosition();
     setEditingMsgId(messageId);
     setEditingText(msg.content);
   };
@@ -4214,6 +4222,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     if (!msg || !canEditChatMessage(msg, user?.id) || msg.questionnaire_response) return;
     const variantIndex = msg.variant_index ?? 0;
     const oldContent = msg.content;
+    messagesScrollRef.current?.preservePosition();
     setMessages(prev => prev.map(m => m.id === messageId ? { ...m, content: trimmed } : m));
     setEditingMsgId(null);
     setEditingText('');
@@ -4230,6 +4239,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   }, [editingMsgId, editingText, user?.id, setMessages]);
 
   const handleCancelEdit = useCallback(() => {
+    messagesScrollRef.current?.preservePosition();
     setEditingMsgId(null);
     setEditingText('');
   }, []);

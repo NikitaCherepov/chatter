@@ -21,6 +21,7 @@ export type ChatMessagesScrollMetrics = {
 
 export type ChatMessagesScrollHandle = {
   getMetrics: () => ChatMessagesScrollMetrics | null;
+  preservePosition: () => void;
   scrollTo: (target: number | 'end', options?: { immediate?: boolean }) => void;
   scrollToMessage: (messageId: number, options?: { immediate?: boolean }) => boolean;
 };
@@ -60,12 +61,12 @@ export const ChatMessagesScroll = forwardRef<ChatMessagesScrollHandle, Props>(fu
   const positionKey = resetKey === null ? null : `${positionScope}:${resetKey}`;
   const viewport = useVirtualRows(wrapperRef, positionKey, ready && virtualize);
   const jumpVersionRef = useRef(0);
-  const readPosition = useCallback((wrapper: HTMLDivElement): SavedPosition => {
+  const readPosition = useCallback((wrapper: HTMLDivElement, includeBottomAnchor = false): SavedPosition => {
     const position: SavedPosition = {
       top: wrapper.scrollTop,
       bottom: wrapper.scrollHeight - wrapper.clientHeight - wrapper.scrollTop <= 4,
     };
-    if (!virtualize || position.bottom) return position;
+    if (!virtualize || (position.bottom && !includeBottomAnchor)) return position;
     const top = wrapper.getBoundingClientRect().top;
     for (const row of contentRef.current?.querySelectorAll<HTMLElement>('[data-virtual-row-id]') ?? []) {
       const element = row.querySelector<HTMLElement>('[data-message-id]') ?? row;
@@ -80,6 +81,12 @@ export const ChatMessagesScroll = forwardRef<ChatMessagesScrollHandle, Props>(fu
     }
     return position;
   }, [virtualize]);
+
+  const preservePosition = useCallback(() => {
+    const wrapper = wrapperRef.current;
+    if (!wrapper || positionKey === null || restoredKeyRef.current !== positionKey) return;
+    positionsRef.current.set(positionKey, { ...readPosition(wrapper, true), bottom: false });
+  }, [positionKey, readPosition]);
 
   useLayoutEffect(() => {
     const wrapper = wrapperRef.current;
@@ -173,6 +180,7 @@ export const ChatMessagesScroll = forwardRef<ChatMessagesScrollHandle, Props>(fu
   }, [resetKey]);
 
   useImperativeHandle(ref, () => ({
+    preservePosition,
     getMetrics: () => {
       const wrapper = wrapperRef.current;
       return wrapper
@@ -227,9 +235,7 @@ export const ChatMessagesScroll = forwardRef<ChatMessagesScrollHandle, Props>(fu
       // Run before the toggle changes layout and before ResizeObserver sees its animation.
       const target = event.target;
       if (!(target instanceof Element) || !target.closest('summary, button[aria-expanded]')) return;
-      const wrapper = wrapperRef.current;
-      if (!wrapper || positionKey === null || restoredKeyRef.current !== positionKey) return;
-      positionsRef.current.set(positionKey, { ...readPosition(wrapper), bottom: false });
+      preservePosition();
     }} onScroll={() => {
       const wrapper = wrapperRef.current;
       if (!wrapper || !ready || positionKey === null || restoredKeyRef.current !== positionKey) return;
