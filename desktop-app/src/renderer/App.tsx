@@ -1,7 +1,7 @@
 import { AppearanceController } from './components/AppearanceController';
 import React, { useEffect, useRef, useState, useMemo, useCallback } from 'react';
 import { HashRouter, Routes, Route, Navigate } from 'react-router-dom';
-import { Toaster } from 'sonner';
+import { NotificationHost } from './components/NotificationHost';
 import { AnimatePresence } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 import { AuthPage } from './pages/AuthPage';
@@ -97,7 +97,7 @@ export function App() {
           </HashRouter>
         </div>
       </div>
-      <Toaster position="top-right" richColors closeButton offset={52} theme={resolvedTheme} />
+      <NotificationHost theme={resolvedTheme} />
       <AnnouncementOverlay />
       <UpdateListener />
     </AuthProvider>

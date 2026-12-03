@@ -1,3 +1,5 @@
+export {useNotifications} from './notifications-sdk';
+export type {ThemeNotification,ThemeNotificationsState} from './notifications-sdk';
 export {useTools,useToolWindow,useToolViewport,ToolViewport} from './tool-surfaces-sdk';
 export type {ToolKind,ToolInstance,ThemeToolsState} from './tool-surfaces-sdk';
 export * from './settings-integrations-sdk';
@@ -73,11 +75,7 @@ export function Markdown({ messageId, content, className = '', style, components
     },
     ...components,
   }), [messageId, components, state?.labels.copy, onImageClick]);
-  const palette = state?.palette;
-  const tokens = { '--text-body': palette?.text ?? 'inherit', '--text-primary': palette?.text ?? 'inherit',
-    '--bg-primary': 'transparent', '--bg-bubble': palette?.surface ?? 'transparent', '--bg-secondary': palette?.surface ?? 'transparent',
-    '--accent': palette?.accent ?? 'currentColor', '--border-light': 'color-mix(in srgb, currentColor 20%, transparent)',
-    '--appearance-message-size': '1em', '--appearance-line-height': 'inherit', ...style } as React.CSSProperties;
+  const tokens = { '--appearance-message-size': '1em', '--appearance-line-height': 'inherit', ...style } as React.CSSProperties;
   return <div className={'chatter-markdown ' + className} style={tokens} data-theme={state?.dark ? 'dark' : 'light'}>
     <MessageMarkdown content={content} components={defaults}/>
   </div>;

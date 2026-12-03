@@ -1,3 +1,4 @@
+import {themeNotifications} from './NotificationHost';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { InteractivePreview } from './InteractivePreview';
@@ -68,12 +69,20 @@ export function AppearanceShell({
   theme?: AppearanceFailureTheme;
 }) {
   const { t } = useTranslation();
+  const notificationOwner=useRef({});
+  const notificationSnapshot=useSyncExternalStore(themeNotifications.subscribe,themeNotifications.getSnapshot);
+  const [recoveryHint,setRecoveryHint]=useState(false);
+  useEffect(()=>{
+    if(!visible){setRecoveryHint(false);return;}
+    setRecoveryHint(true);const timer=setTimeout(()=>setRecoveryHint(false),12000);return()=>clearTimeout(timer);
+  },[visible,theme?.id]);
   type Slot = {
     key: number;
     shell: Shell;
     project: { entry: string; files: Shell['files']; assets: Shell['assets'] };
     ready: boolean;
     confirmations: boolean;
+    notifications:boolean;
     theme?: AppearanceFailureTheme;
   };
   const sequence = useRef(0);
@@ -83,6 +92,7 @@ export function AppearanceShell({
     project: { entry: value.entry, files: value.files, assets: value.assets },
     ready: false,
     confirmations: false,
+    notifications:false,
     theme,
   });
   type FailureState = { key: number; report: AppearanceFailureReport };
@@ -99,6 +109,10 @@ export function AppearanceShell({
   const active = slots.find((slot) => slot.ready) ?? slots[0];
   const activeKey = useRef(active?.key);
   activeKey.current = active?.key;
+  useEffect(()=>{
+    themeNotifications.claim(notificationOwner.current,visible&&!!active?.ready&&active.notifications&&(!failure||failure.report.retained));
+    return()=>themeNotifications.claim(notificationOwner.current,false);
+  },[visible,active?.key,active?.ready,active?.notifications,failure?.report.at]);
   const requested = useRef(shell);
   const requestedThemeId = useRef(theme?.id);
   useEffect(() => {
@@ -134,6 +148,7 @@ export function AppearanceShell({
     recordFailure(null);
     setAppearancePreviewError('', 'runtime');
     onAction({ type: 'confirmationPresentation', custom: slot.confirmations });
+    themeNotifications.claim(notificationOwner.current,visible&&slot.notifications);
   };
   const failed = (key: number, info: InteractiveFailure) => {
     const slot = slotsRef.current.find((item) => item.key === key);
@@ -209,6 +224,12 @@ export function AppearanceShell({
             </button>
           </div>
         </header>
+        {recoveryHint&&<div className={s.recoveryHint} data-appearance-recovery-hint role="status">
+          <span>{t('appearance.recoveryHint')}</span>
+          <button type="button" onClick={onClose}>{t('appearance.shellNative')}</button>
+          <button type="button" onClick={()=>onAction({type:'openSettings'})}>{t('settings.title')}</button>
+          <button type="button" aria-label={t('common.close')} onClick={()=>setRecoveryHint(false)}>×</button>
+        </div>}
         {visible && notice}
         {slots.map((slot) => (
           <InteractivePreview
@@ -219,8 +240,14 @@ export function AppearanceShell({
             language={slot.shell.language}
             visible={visible && slot.key === active?.key}
             appearance={{
-              state,
+              state:{...state,notifications:notificationSnapshot.state},
               onAction: (action) => {
+                if(action.type==='notificationPresentation'){
+                  slot.notifications=action.custom;
+                  if(slot.key===activeKey.current)themeNotifications.claim(notificationOwner.current,visible&&action.custom);
+                  return;
+                }
+                if(action.type==='notificationAction'){if(slot.key===activeKey.current&&visible)themeNotifications.execute(action);return;}
                 if (action.type === 'confirmationPresentation') slot.confirmations = action.custom;
                 if (activeKey.current === slot.key) onAction(action);
               },

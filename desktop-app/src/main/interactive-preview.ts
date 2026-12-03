@@ -250,6 +250,7 @@ export class InteractivePreviews {
         owner.send('interactive-preview:appearance-document', { id, request });
         return;
       }
+      if(channel==='appearance-shell:notifications'){if(!owner.isDestroyed())owner.send('interactive-preview:appearance-action',{id,action:{type:'notificationPresentation',custom:value===true}});return;}
       if (channel === 'appearance-shell:navigation') {
         entry.appearance.handlesNavigation = value === true;
         return;

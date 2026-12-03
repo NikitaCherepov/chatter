@@ -47,3 +47,11 @@
     }
   }
 }
+
+.recoveryHint {
+  display:flex;align-items:center;gap:8px;flex-wrap:wrap;flex-shrink:0;
+  padding:10px 14px;border-bottom:1px solid var(--border-light);background:var(--bg-primary);
+  font-size:calc(12px * var(--appearance-ui-scale,1));
+  >span{flex:1;min-width:180px;color:var(--text-muted)}
+  button{font:inherit;color:var(--text-primary);background:var(--bg-secondary);border:1px solid var(--border-light);border-radius:var(--appearance-radius,6px);padding:5px 9px;cursor:pointer}
+}

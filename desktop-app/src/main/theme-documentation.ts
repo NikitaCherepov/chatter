@@ -1,3 +1,4 @@
+import {THEME_NOTIFICATIONS_GUIDE} from './theme-notifications-documentation';
 import {DESKTOP_SESSIONS_GUIDE} from './theme-desktop-sessions-documentation';
 import {CUSTOM_TOOLS_GUIDE} from './theme-custom-tools-documentation';
 import {THEME_ROOMS_GUIDE} from './theme-room-documentation';
@@ -21,9 +22,9 @@ export const THEME_README = `# Local Chatter themes
 
 ## Start here
 
-1. Work only in .drafts/<theme-id> using ordinary file tools. .saved and .state.json belong to the app. The folder name and theme.json id must match. Do not increment revision.
+1. Work only in .drafts/<theme-id> using ordinary file tools. .saved and .state.json belong to the app. Folder name and manifest id must match; do not increment revision.
 2. Ordinary styling needs only theme.json. Copy template.json for palettes, fonts, geometry, materials, background and motion. Fields/ranges are in docs/appearance.json.
-3. For a custom UI copy templates/component/ (React) or templates/html/ into a new draft, then change the manifest id/name. These are working examples, not mandatory layouts.
+3. For a custom UI copy templates/component/ (React) or templates/html/ into a new draft, then change the manifest id/name. Layouts remain your own.
 4. On disk the only shell format is {version:1,language:"tsx",scope:"workspace",entry:"App.tsx"} (or language:"html",entry:"index.html"). Source lives in files beside the manifest. Do not put source, sourceFile or files inside the on-disk manifest. The app assembles files internally. There is no legacy inline-source format.
 5. Read chatter.d.ts for signatures/state and the relevant guide below. suggest_appearance({id}) validates and offers preview; checkOnly:true only checks. Only the user applies changes. Draft edits refresh an open preview; cancel retains the draft and never changes the active theme.
 6. Add/update README.md beside theme.json to explain this theme's idea, files, controls and limitations. It is saved/exported with the theme but is not runtime code. See docs/theme-files.md.
@@ -37,51 +38,55 @@ Reuse code while writing it:
 - Use the existing SDK for supported behavior before writing loading, draft, save or error-handling logic yourself. See docs/settings-sdk.md.
 - When the same structure serves the same purpose in two places, extract one theme-owned component and import it. Repeated fields, cards, dialogs and groups such as a form hint with Save/Discard buttons should share their markup; pass differences as props or children. Visual similarity alone does not require an abstraction.
 - MUST centralize colors and font families/sizes as CSS variables in global.css (import once). Use var(...) in components, inline styles and SVG; literals only in token definitions. Reuse CSS base classes/modifiers. See docs/styling.md.
+- If rendering chat messages, style their text, inline/fenced code, links, images/gallery controls, attachments and media errors/viewers coherently with the theme. Test text-only, media-only and mixed messages. See docs/media.md.
+- Include an obvious return to the ordinary interface: useChatLibrary().openNativeConversation() or chatter.openConversation() from a button. Ctrl/Cmd+Alt+Backspace is independent recovery; the host header also remains available.
 - Split larger themes by responsibility: the entry composes imported panels, editors and shared components.
 - Reuse preserves the theme's own markup, style and animations. Do not simplify its design or replace cards with tables just to reduce code size. Bundled UI components remain optional.
 
 ## Guides
 
-- docs/theme-files.md: README.md and portable files.
-- docs/storage.md: useThemeStorage, persistent per-theme variables and HTML storage API.
-- docs/effects.md: Three/Fiber/Drei, Motion/GSAP, local assets, sound/music and lifecycle.
-- docs/drag-and-drop.md: dnd-kit, sortable lists, drag handles, keyboard input and app actions.
-- docs/chat-sdk.md: React chats, library, composer, models, messages, media and confirmations.
-- docs/tool-surfaces.md: tool catalog, windows and native content slots.
-- docs/library.md: chat/folder menus and actions.
-- docs/runtime.md: state/useChatterState, navigation, isolation and user actions.
+- docs/notifications.md: internal notification data, actions and custom rendering.
+- docs/theme-files.md: portable sources and README.
+- docs/storage.md: persistent theme variables.
+- docs/effects.md: 3D, animation, assets and audio.
+- docs/drag-and-drop.md: dnd-kit and sortable lists.
+- docs/chat-sdk.md: chat, composer, models and media.
+- docs/tool-surfaces.md: tool catalog and native content slots.
+- docs/library.md: chat and folder menus.
+- docs/runtime.md: state, navigation and isolation.
 - docs/messages.md: content, streaming, workLog, tools, message actions, variants and speech.
-- docs/session.md: model selection, context/token indicators and voice recording/transcription.
-- docs/custom-tools.md: register custom scene/state tools callable by the model.
-- docs/desktop-sessions.md: explicit chat/view ownership and desktop/Telegram navigation isolation.
-- docs/rooms.md: native shared rooms, agents and turn control.
-- docs/chat-settings.md: per-chat preferences, character/persona, intuition and instructions.
-- docs/settings-sdk.md: headless editors, shared drafts, typed operations and queries.
-- docs/settings.md: catalog/search, field descriptors and the lower-level bridge.
-- docs/settings-integrations.md: all sections; automation, connections and import guides.
-- docs/settings-operations.md: account, memory, quotas, agents and themes.
-- docs/settings-intuition.md: intuition preferences, editable questions and generated suggestions.
-- docs/settings-profiles.md: prompt libraries, generation, personas and their avatars.
-- docs/character-chats.md: chat creation, prompt/persona binding and text/photo openings.
-- docs/ai.md: streaming runAgent, image generation, cancellation and generated media.
-- docs/settings-instructions.md: persona instructions and the complete questionnaire workflow.
-- docs/settings-profile-images.md: custom avatar pickers, previews and cropping without native modals.
+- docs/session.md: context, models and voice.
+- docs/custom-tools.md: tools callable by the model.
+- docs/desktop-sessions.md: chat/view ownership.
+- docs/rooms.md: shared rooms, agents and turns.
+- docs/chat-settings.md: per-chat preferences.
+- docs/settings-sdk.md: headless settings editors.
+- docs/settings.md: catalog and lower-level bridge.
+- docs/settings-integrations.md: automation, connections and import.
+- docs/settings-operations.md: account, memory, quotas and themes.
+- docs/settings-intuition.md: intuition questions.
+- docs/settings-profiles.md: prompts, personas and avatars.
+- docs/character-chats.md: character binding and openings.
+- docs/ai.md: streaming agents and images.
+- docs/settings-instructions.md: questionnaire workflow.
+- docs/settings-profile-images.md: avatar pickers and cropping.
 - docs/media.md: images, viewers, documents and attachments.
-- docs/confirmations.md: custom confirmation UI, fields, decisions and native fallback.
-- docs/appearance.json: ordinary appearance fields, allowed values and ranges.
+- docs/confirmations.md: decisions and native fallback.
+- docs/appearance.json: appearance fields and ranges.
 - chatter.d.ts: bridge signatures and ThemeState. chatter-ui.d.ts: headless SDK and optional components.
 - templates/component/ and templates/html/: examples. template.json: ordinary theme.
 
 ## Project rules and limits
 
-Each shell project may contain up to 256 runtime files and 500,000 source characters TOTAL, not per file. These limits apply independently to each theme. Every discovered runtime file counts, even if not imported. A project with 13 runtime files has 243 file slots left; splitting code does not change the total character budget.
+Per theme: 256 runtime files and 500,000 source characters TOTAL, including unused files. Splitting code does not change this total. See docs/theme-files.md.
 
-The app discovers .ts/.tsx/.js/.jsx/.css/.json/.html recursively (depth up to 8). theme.json, tsconfig.json, .d.ts, node_modules and hidden directories are excluded. TSX entries default-export a React component. Relative imports, index imports, JS-to-TS resolution and @/ project-root aliases are supported in React projects. HTML uses normal relative script/link references to its own JS/CSS files; browser modules need explicit filenames. General network access stays blocked.
+Runtime extensions: .ts/.tsx/.js/.jsx/.css/.json/.html (depth 8); theme.json, tsconfig.json, .d.ts, node_modules and hidden folders are excluded. React supports relative/index imports, JS-to-TS resolution and @/ aliases; the entry default-exports a component. HTML uses relative scripts/styles with explicit filenames. General network access is blocked.
 
 Local raster backgrounds use assets/image.png (PNG/JPEG/WebP/GIF, up to 8 MiB); HTTPS background links remain external. Shell assets have separate budgets; see docs/effects.md. ZIP import/export supports the full project plus service files/assets (up to 1024 file entries and 96 MiB total). Generated code need not fit into one file.
 `;
 
 export const THEME_GUIDES: Record<string, string> = {
+ 'notifications.md':THEME_NOTIFICATIONS_GUIDE,
  'desktop-sessions.md':DESKTOP_SESSIONS_GUIDE,
  'custom-tools.md':CUSTOM_TOOLS_GUIDE,
  'rooms.md':THEME_ROOMS_GUIDE,
@@ -792,10 +797,20 @@ Design your own interface from these data and the functions below: markup, place
 animations belong to the theme. No component or card layout is mandatory. Optional helpers from
 @chatter/ui are <MessageImages message={message}/>, <Attachments message={message}/> and <Markdown
 messageId={message.id} content={message.content}/>; use them only if you want their markup. Keep
-media-only messages visible. Components accept className; Image and Markdown also accept style.
+media-only messages visible. Components accept className; Image and Markdown also accept style. Markdown inherits text colors from the theme/container; explicit style overrides remain yours.
 Public hooks chatter-markdown, chatter-message-images, chatter-attachments, chatter-attachment,
 chatter-code and chatter-image-error can be styled. Markdown accepts component overrides; a
 replacement owns the behavior it replaces.
+
+## Visual integration
+
+For messages your theme chooses to display, style the actual content as well as its bubble: body text,
+links, inline/fenced code and copy controls, tables, image/gallery captions and buttons, attachments,
+loading/error/retry and full-size viewers. Cover user/assistant, media-only and mixed messages.
+The optional helpers supply transport/behavior and baseline markup; their default appearance is not
+a complete design. Reuse shared theme CSS tokens and classes; avoid per-message hard-coded colors.
+Scoped selectors such as .my-message .chatter-message-images or .chatter-attachment let you style
+helpers without changing their markup. For complete control use the headless media hooks/functions.
 
 ## Optional Markdown
 
@@ -986,16 +1001,17 @@ make new APIs available: consult chatter.d.ts for what this desktop version actu
 The starter is an example, not a completeness requirement. Describe intentional omissions in
 the theme README when helpful. For a feature you do offer, respect its permissions, availability,
 busy/error states and user gestures. Capability ownership is separate: navigation:true requires
-working navigation; confirmations:true requires rendering every pending confirmation. Leave
-those flags false when relying on native handling. See the corresponding guides.
+working navigation; confirmations:true requires rendering every pending confirmation; notifications:true
+requires rendering the full notification queue (docs/notifications.md). Leave ownership flags false
+when relying on native handling. See the corresponding guides.
 
 ## Subscriptions and state
 
-window.chatter.subscribe(callback, {navigation:true, confirmations:true}) immediately supplies the latest ThemeState, keeps it current and returns an unsubscribe function. Use navigation:true when the theme handles home/conversation routing. Use confirmations:true only when it renders every pending confirmation (see confirmations.md). Both options default to false.
+window.chatter.subscribe(callback, {navigation:true, confirmations:true}) immediately supplies the latest ThemeState, keeps it current and returns an unsubscribe function. Use navigation:true when the theme handles home/conversation routing. Use confirmations:true only when it renders every pending confirmation (see confirmations.md). Use notifications:true only when rendering the full internal notification queue (docs/notifications.md). All options default to false.
 
 Optional useChatterState(options?) from @chatter/ui returns ThemeState | undefined. In the shell root use useChatterState({navigation:true, confirmations:true}) when you render custom navigation and all confirmations. Other components can call useChatterState() with no options. Defaults are false. Active hook consumers share one state subscription; their options are combined, so an ordinary consumer never disables another consumer's capabilities. Unmounting or changing options releases only that consumer's request. Direct chatter.subscribe subscriptions are counted too. No additional explicit subscription is needed when using the hook. Handle undefined while loading. Keep a navigation owner mounted across home/conversation routes; keep confirmations:true mounted only while your theme renders all pending cards.
 
-Read chatter.d.ts for all state fields and function signatures. State includes chats, folders, library operation status, pagination sections, activeChatId, view, search query/loading, locale, dark, palette, localized labels, messages, message-history loading flags, sending, canSend, attachmentCount, composer, models, context, voice, speech, settings and confirmations. Message history is a loaded window; loadOlderMessages() loads earlier pages.
+Read chatter.d.ts for all state fields and function signatures. State includes chats, folders, library operation status, pagination sections, activeChatId, view, search query/loading, locale, dark, palette, localized labels, messages, message-history loading flags, sending, canSend, attachmentCount, composer, models, context, voice, speech, settings, confirmations and notifications. Message history is a loaded window; loadOlderMessages() loads earlier pages.
 
 ## Localized labels
 

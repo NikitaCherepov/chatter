@@ -223,7 +223,7 @@ export function InteractivePreview({ source, language, visible, appearance, proj
           && node.getClientRects().length && getComputedStyle(node).visibility !== 'hidden' && getComputedStyle(node).display !== 'none');
         // Native WebContentsView sits above DOM z-index. Yield its surface while a
         // foreground menu/tooltip overlaps it; never stop/recreate the running UI.
-        const covered = [...document.querySelectorAll<HTMLElement>('[data-native-overlay], [role="menu"], [role="listbox"], [role="tooltip"]')].some(layer => {
+        const covered = [...document.querySelectorAll<HTMLElement>('[data-native-overlay], [data-sonner-toast], [role="menu"], [role="listbox"], [role="tooltip"]')].some(layer => {
           if (layer.contains(element) || element.contains(layer) || layer.closest('[aria-hidden="true"]')) return false;
           if (!layer.getClientRects().length) return false;
           // Menus left behind the immersive dialog must not hide its preview.

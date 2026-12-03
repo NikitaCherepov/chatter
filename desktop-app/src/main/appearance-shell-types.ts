@@ -4,6 +4,7 @@ import { parseThemeSettingsAction, canUseThemeSettings, type ThemeSettingsAction
 import { parseSettingsRequest, settingsRequestScope } from './settings-request-types';
 import {parseThemeAudioAction,parseThemeEffectsPatch,type ThemeAudioAction,type ThemeAudioState,type ThemeEffectsPreferences} from './theme-effects-types';
 import {parseThemeAiRequest,type ThemeAiRequest} from './theme-ai-types';
+import type {ThemeNotificationAction,ThemeNotificationsState} from './theme-notifications-types';
 export type AppearanceLabelKey = typeof APPEARANCE_LABEL_KEYS[number];
 export type AppearanceLabels = Record<AppearanceLabelKey, string> & Partial<Record<string, string>>;
 export type AppearanceChatMenuActionName = 'rename' | 'downloadDocx' | 'move' | 'setBotHidden' | 'delete' | 'leave';
@@ -73,6 +74,7 @@ export type AppearancePasteAction = { type: 'pasteAttachments'; chatId: number; 
 export type AppearanceShellAction = ThemeToolAction | AppearanceNavigationAction | AppearanceMessageAction | AppearanceSpeechAction | AppearanceReviewAction
   | ThemeAudioAction | {type:'themePreferences';patch:Partial<ThemeEffectsPreferences>}
   | AppearanceConfirmationRequest | AppearanceContentAction | AppearanceComposerAction | AppearancePasteAction | AppearanceChatMenuAction | AppearanceFolderMenuAction | AppearanceVoiceAction | AppearanceModelAction | ThemeSettingsAction | NativeSettingsAction
+  | ThemeNotificationAction | {type:'notificationPresentation';custom:boolean}
   | { type: 'confirmationPresentation'; custom: boolean };
 
 export type AppearanceToolCall = {
@@ -102,6 +104,7 @@ export function parseAppearanceChatFilters(value:unknown):AppearanceChatFilters|
   return p;
 }
 export type AppearanceShellState = {
+  notifications?:ThemeNotificationsState;
   themeEffects?:ThemeEffectsPreferences;
   themeAudio?:ThemeAudioState;
   scopeId?: string;
@@ -169,6 +172,11 @@ export function parseAppearancePaste(value: unknown): AppearancePasteAction | nu
 export function parseAppearanceShellAction(value: unknown): AppearanceShellAction | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const input = value as Record<string, unknown>;
+  if(input.type==='notificationPresentation')return typeof input.custom==='boolean'?{type:'notificationPresentation',custom:input.custom}:null;
+  if(input.type==='notificationAction'){
+    if(typeof input.scopeId!=='string'||input.scopeId.length>2000||typeof input.id!=='string'||input.id.length>256||!Number.isSafeInteger(input.revision)||Number(input.revision)<0||!['dismiss','action','cancel'].includes(String(input.action)))return null;
+    return {type:'notificationAction',scopeId:input.scopeId,id:input.id,revision:Number(input.revision),action:input.action as 'dismiss'|'action'|'cancel'};
+  }
   if(input.type==='themeAudio')return parseThemeAudioAction(input);
   if(input.type==='themePreferences'){const patch=parseThemeEffectsPatch(input.patch);return patch?{type:'themePreferences',patch}:null;}
   if(input.type==='toolAction')return parseToolAction(input);
@@ -282,6 +290,8 @@ export function parseAppearanceShellAction(value: unknown): AppearanceShellActio
 }
 
 export function canRunAppearanceAction(state: AppearanceShellState, action: AppearanceShellAction): boolean {
+  if(action.type==='notificationPresentation')return true;
+  if(action.type==='notificationAction'){const item=state.notifications?.items.find(n=>n.id===action.id&&n.revision===action.revision);return !!item&&state.notifications?.scopeId===action.scopeId&&(action.action==='dismiss'?item.dismissible:item.actions.some(a=>a.id===action.action));}
   if(action.type==='themeAudio'||action.type==='themePreferences')return !!state.themeEffects;
   if(action.type==='toolAction')return canUseToolAction(state.tools,action);
   if (action.type === 'settingsAction') return canUseThemeSettings(state.settings, action);

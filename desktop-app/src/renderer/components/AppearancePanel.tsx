@@ -21,6 +21,7 @@ import {
   getAppearancePreview,
   previewAppearance,
 } from '../lib/appearance-runtime';
+import { APPEARANCE_ASSET_LIMITS } from '../../main/appearance-project';
 import { appearanceColors, materialColors } from '../lib/appearance-colors';
 import { resolveAuthenticatedAssetUrl } from '../lib/api';
 import { Select } from './Select';
@@ -178,7 +179,7 @@ export function AppearancePanel({ initialDraft, onShellPreview }: {
   const importProfile = async (file: File) => {
     await run(async () => {
       if (file.name.toLowerCase().endsWith('.zip')) {
-        if (file.size > 12 * 1024 * 1024) throw new Error('appearance_invalid');
+        if (file.size > APPEARANCE_ASSET_LIMITS.archiveBytes) throw new Error('appearance_invalid');
         open(await query.manage('import-bundle', { data: new Uint8Array(await file.arrayBuffer()) }));
         return;
       }
@@ -326,7 +327,7 @@ export function AppearancePanel({ initialDraft, onShellPreview }: {
         </button>
         <button
           className={a.saveBtn}
-          disabled={query.saving || state.profiles.length >= 32}
+          disabled={query.saving}
           onClick={() =>
             open({ ...newAppearance(crypto.randomUUID()), name: t('appearance.newName') })
           }
@@ -437,7 +438,7 @@ export function AppearancePanel({ initialDraft, onShellPreview }: {
               </button>
               <button
                 className={a.cancelBtn}
-                disabled={query.saving || state.profiles.length >= 32}
+                disabled={query.saving}
                 onClick={() => duplicate(profile)}
               >
                 {t('appearance.copy')}

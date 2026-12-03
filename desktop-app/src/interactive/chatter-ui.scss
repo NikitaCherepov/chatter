@@ -1,8 +1,8 @@
 .chatter-markdown { min-width: 0; overflow-wrap: anywhere; }
-.chatter-markdown a { color: var(--accent); cursor: pointer; }
+.chatter-markdown a { color: var(--accent, currentColor); cursor: pointer; }
 .chatter-markdown code { font-family: var(--appearance-code-font, monospace); }
-.chatter-code { border: 1px solid var(--border-light); border-radius: var(--appearance-radius, 8px); overflow: hidden; margin: .75em 0; }
-.chatter-code header { display: flex; justify-content: space-between; align-items: center; padding: .35em .75em; background: var(--bg-bubble); }
+.chatter-code { border: 1px solid var(--border-light, color-mix(in srgb, currentColor 20%, transparent)); border-radius: var(--appearance-radius, 8px); overflow: hidden; margin: .75em 0; }
+.chatter-code header { display: flex; justify-content: space-between; align-items: center; padding: .35em .75em; background: var(--bg-bubble, color-mix(in srgb, currentColor 8%, transparent)); }
 .chatter-code pre { overflow-x: auto; white-space: pre; padding: .75em; margin: 0; }
 .chatter-message-images { display: flex; gap: 12px; flex-wrap: wrap; }
 .chatter-message-images:empty, .chatter-attachments:empty { display: none; }

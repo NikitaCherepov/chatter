@@ -8,6 +8,7 @@ import {CHAT_SDK_TYPES,CHAT_STORE_TYPES,CHAT_SDK_UI_EXPORTS} from './theme-chat-
 import {EFFECTS_SDK_TYPES,EFFECTS_CONTRACT_TYPES} from './theme-effects-sdk-declarations';
 import {STORAGE_SDK_TYPES,STORAGE_CONTRACT_TYPES} from './theme-storage-sdk-declarations';
 import {AI_SDK_TYPES,AI_CONTRACT_TYPES} from './theme-ai-sdk-declarations';
+import {NOTIFICATIONS_SDK_TYPES,NOTIFICATIONS_CONTRACT_TYPES,NOTIFICATIONS_UI_EXPORTS} from './theme-notifications-sdk-declarations';
 import {CUSTOM_TOOLS_TYPES} from './theme-custom-tools-declarations';
 import {CHAT_SETTINGS_SDK_TYPES} from './theme-chat-settings-sdk-declarations';
 import {THEME_CHAT_STARTER} from './theme-chat-sdk-examples';
@@ -442,6 +443,8 @@ export class LocalAppearanceStore {
       this.write(directory+'/theme-storage-types.d.ts',STORAGE_CONTRACT_TYPES);
       this.write(directory+'/ai-sdk.d.ts',AI_SDK_TYPES);
       this.write(directory+'/custom-tools-sdk.d.ts',CUSTOM_TOOLS_TYPES);
+      this.write(directory+'/notifications-sdk.d.ts',NOTIFICATIONS_SDK_TYPES);
+      this.write(directory+'/theme-notifications-types.d.ts',NOTIFICATIONS_CONTRACT_TYPES);
       this.write(directory+'/chat-settings-sdk.d.ts',CHAT_SETTINGS_SDK_TYPES);
       this.write(directory+'/tool-surfaces-sdk.d.ts',TOOL_SURFACES_SDK_TYPES);this.write(directory+'/tool-surfaces-types.d.ts',TOOL_SURFACES_TYPES);
       this.write(directory+'/settings-integrations-sdk.d.ts',SETTINGS_INTEGRATIONS_SDK_TYPES);
@@ -883,6 +886,8 @@ export class LocalAppearanceStore {
     this.write('theme-storage-types.d.ts',STORAGE_CONTRACT_TYPES);
     this.write('ai-sdk.d.ts',AI_SDK_TYPES);
     this.write('custom-tools-sdk.d.ts',CUSTOM_TOOLS_TYPES);
+    this.write('notifications-sdk.d.ts',NOTIFICATIONS_SDK_TYPES);
+    this.write('theme-notifications-types.d.ts',NOTIFICATIONS_CONTRACT_TYPES);
     this.write('chat-settings-sdk.d.ts',CHAT_SETTINGS_SDK_TYPES);
     this.write('tool-surfaces-sdk.d.ts',TOOL_SURFACES_SDK_TYPES);this.write('tool-surfaces-types.d.ts',TOOL_SURFACES_TYPES);
     this.write('settings-integrations-sdk.d.ts',SETTINGS_INTEGRATIONS_SDK_TYPES);
@@ -937,6 +942,7 @@ export type ChatMenuAction='rename'|'downloadDocx'|'move'|'setBotHidden'|'delete
 export type FolderMenuAction='create'|'rename'|'delete';
 export type MenuItem={id:string;label:string;disabled:boolean;dangerous:boolean;requiresConfirmation:boolean};
 export type ThemeState = {
+  notifications?:import('./theme-notifications-types').ThemeNotificationsState;
   themeEffects?:import('./theme-effects-types').ThemeEffectsPreferences;
   themeAudio?:import('./theme-effects-types').ThemeAudioState;
   scopeId?:string;
@@ -957,6 +963,7 @@ export type ThemeState = {
   locale:string;dark:boolean;palette:{background:string;text:string;accent:string;surface:string};labels:Labels;
 };
 export interface ThemeAPI {
+  notificationAction(id:string,revision:number,action:'dismiss'|'action'|'cancel'):boolean;
   runDecision(options:import('./theme-ai-types').ThemeDecisionOptions,onProgress?:(event:import('./theme-ai-types').ThemeAiEvent)=>void,key?:string):Promise<import('./theme-ai-types').ThemeDecisionResult>;
   runAgent(options:import('./theme-ai-types').ThemeAgentOptions,onProgress?:(event:import('./theme-ai-types').ThemeAiEvent)=>void,key?:string):Promise<import('./theme-ai-types').ThemeAgentResult>;
   generateImage(options:import('./theme-ai-types').ThemeImageOptions,onProgress?:(event:import('./theme-ai-types').ThemeAiEvent)=>void,key?:string):Promise<import('./theme-ai-types').ThemeGeneratedImage>;
@@ -999,7 +1006,7 @@ export interface ThemeAPI {
   openImage(messageId:number,url:string):boolean;downloadImage(messageId:number,url:string):boolean;
   openAttachment(messageId:number,index:number):boolean;downloadAttachment(messageId:number,index:number):boolean;
   openLink(messageId:number,url:string):boolean;copyText(messageId:number,text:string):boolean;
-  subscribe(callback:(state:ThemeState)=>void,options?:{navigation?:boolean;confirmations?:boolean}):()=>void;
+  subscribe(callback:(state:ThemeState)=>void,options?:{navigation?:boolean;confirmations?:boolean;notifications?:boolean}):()=>void;
   openChat(id:number):void;newChat():void;showHome():void;openConversation():void;
   sendMessage(text:string):boolean;stopGeneration():void;loadOlderMessages():void;
   loadMore(folderId:number|null):void;search(query:string,filters?:ChatLibraryFilters):void;attachFiles():boolean;openLibrary():void;openSettings(sectionId?:string,target?:string):boolean;
@@ -1051,9 +1058,10 @@ ${SETTINGS_SDK_UI_EXPORTS}
 ${TOOL_SURFACES_UI_EXPORTS}
 ${SETTINGS_INTEGRATIONS_UI_EXPORTS}
 ${CHAT_SDK_UI_EXPORTS}
+${NOTIFICATIONS_UI_EXPORTS}
   export type ImageTarget={chatId:number;messageId:number;variantIndex:number;url:string;source:string;alt:string};
   export type AttachmentTarget={chatId:number;messageId:number;variantIndex:number;index:number;url:string;name:string;mimeType:string;sizeBytes:number};
-  export type ChatterStateOptions={navigation?:boolean;confirmations?:boolean};
+  export type ChatterStateOptions={navigation?:boolean;confirmations?:boolean;notifications?:boolean};
   export function useChatterState(options?:ChatterStateOptions):import('./chatter').ThemeState|undefined;
   export function Markdown(props:{messageId:number;content:string;className?:string;style?:import('react').CSSProperties;components?:import('react-markdown').Components;onImageClick?:(image:ImageTarget)=>void}):import('react').ReactElement;
   export function Image(props:{messageId:number;url:string;alt?:string;className?:string;style?:import('react').CSSProperties;fullSize?:boolean;onImageClick?:(image:ImageTarget)=>void}):import('react').ReactElement;

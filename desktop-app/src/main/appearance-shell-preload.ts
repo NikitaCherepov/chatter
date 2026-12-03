@@ -65,6 +65,7 @@ let pasteBusy = false;
 let currentPaste: { event: ClipboardEvent; files: File[]; epoch: number; claimed: boolean } | undefined;
 const listeners = new Set<(state: AppearanceShellState) => void>();
 let confirmationSubscribers = 0;
+let notificationSubscribers = 0;
 let navigationSubscribers = 0;
 let documentSequence = 0;
 const documentRequests = new Map<string, { request: AppearanceBridgeRequest; resolve: (value: any) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout>; onProgress?:(event:ThemeAiEvent)=>void }>();
@@ -280,6 +281,12 @@ const toolAction = (
 };
 
 contextBridge.exposeInMainWorld('chatter', {
+  notificationAction:(id:string,revision:number,action:'dismiss'|'action'|'cancel')=>{
+    const notifications=state?.notifications,item=notifications?.items.find(n=>n.id===id&&n.revision===revision);
+    if(!item||!notifications||!['dismiss','action','cancel'].includes(action))return false;
+    if(action==='dismiss'?!item.dismissible:!navigator.userActivation.isActive||!item.actions.some(a=>a.id===action))return false;
+    send({type:'notificationAction',scopeId:notifications.scopeId,id,revision,action});return true;
+  },
   getToolsState:()=>state?.tools,
   openTool:(id:string,options?:{presentation?:'theme'|'native'|'external'})=>toolAction('open',id,options?.presentation),
   closeTool:(id:string)=>toolAction('close',id),minimizeTool:(id:string)=>toolAction('minimize',id),restoreTool:(id:string)=>toolAction('restore',id),focusTool:(id:string)=>toolAction('focus',id),
@@ -399,10 +406,11 @@ contextBridge.exposeInMainWorld('chatter', {
   downloadAttachment: (id: number, index: number) => contentAction(id, 'downloadAttachment', { index }),
   openLink: (id: number, url: string) => contentAction(id, 'openLink', { url }),
   copyText: (id: number, text: string) => contentAction(id, 'copyText', { text }),
-  subscribe: (listener: (state: AppearanceShellState) => void, options?: { navigation?: boolean; confirmations?: boolean }) => {
-    const navigation = options?.navigation === true, confirmations = options?.confirmations === true;
+  subscribe: (listener: (state: AppearanceShellState) => void, options?: { navigation?: boolean; confirmations?: boolean;notifications?:boolean }) => {
+    const navigation = options?.navigation === true, confirmations = options?.confirmations === true, notifications=options?.notifications===true;
     if (navigation && ++navigationSubscribers === 1) ipcRenderer.send('appearance-shell:navigation', true);
     if (confirmations && ++confirmationSubscribers === 1) ipcRenderer.send('appearance-shell:confirmations', true);
+    if(notifications&&++notificationSubscribers===1)ipcRenderer.send('appearance-shell:notifications',true);
     listeners.add(listener);
     if (state) listener(state);
     let subscribed = true;
@@ -410,6 +418,7 @@ contextBridge.exposeInMainWorld('chatter', {
       if (!subscribed) return;
       subscribed = false;
       listeners.delete(listener);
+      if(notifications&&--notificationSubscribers===0)ipcRenderer.send('appearance-shell:notifications',false);
       if (navigation && --navigationSubscribers === 0) ipcRenderer.send('appearance-shell:navigation', false);
       if (confirmations && --confirmationSubscribers === 0) ipcRenderer.send('appearance-shell:confirmations', false);
     };

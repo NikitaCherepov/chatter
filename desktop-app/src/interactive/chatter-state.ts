@@ -2,7 +2,7 @@ import { useRef, useLayoutEffect, useCallback, useSyncExternalStore } from 'reac
 import type { AppearanceShellState } from '../main/appearance-shell-types';
 import { updateSettingsScope } from './settings-sdk';
 import { updateChatState } from './chat-store';
-export type ChatterStateOptions = { navigation?: boolean; confirmations?: boolean };
+export type ChatterStateOptions = { navigation?: boolean; confirmations?: boolean; notifications?: boolean };
 let snapshot: AppearanceShellState | undefined, unsubscribe: (() => void) | undefined;
 let subscribedOptions: ChatterStateOptions | undefined;
 const listeners = new Set<{ notify: () => void; options: { current: ChatterStateOptions } }>();
@@ -17,11 +17,12 @@ function updateSubscription() {
   const options = {
     navigation: [...listeners].some((item) => item.options.current.navigation),
     confirmations: [...listeners].some((item) => item.options.current.confirmations),
+    notifications: [...listeners].some((item) => item.options.current.notifications),
   };
   if (
     unsubscribe &&
     subscribedOptions?.navigation === options.navigation &&
-    subscribedOptions.confirmations === options.confirmations
+    subscribedOptions.confirmations === options.confirmations && subscribedOptions.notifications === options.notifications
   )
     return;
   const bridge = (window as any).chatter;
@@ -48,12 +49,13 @@ function subscribe(notify: () => void, options: { current: ChatterStateOptions }
 export function useChatterState({
   navigation = false,
   confirmations = false,
+  notifications = false,
 }: ChatterStateOptions = {}) {
-  const options = useRef({ navigation, confirmations });
+  const options = useRef({ navigation, confirmations, notifications });
   useLayoutEffect(() => {
-    options.current = { navigation, confirmations };
+    options.current = { navigation, confirmations, notifications };
     updateSubscription();
-  }, [navigation, confirmations]);
+  }, [navigation, confirmations, notifications]);
   const subscribeWithOptions = useCallback((notify: () => void) => subscribe(notify, options), []);
   return useSyncExternalStore(subscribeWithOptions, () => snapshot);
 }
