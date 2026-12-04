@@ -19,6 +19,7 @@ export function registerPlayerInstructionRoutes(
 ) {
   const handle = (fn: (req: any) => any) => async (req: any, res: any) => {
     try {
+      res.setTimeout(600000);
       res.json(await fn(req));
     } catch (error: any) {
       const knownErrors = new Set([
@@ -40,12 +41,15 @@ export function registerPlayerInstructionRoutes(
         'model_not_available',
         'survey_context_too_large',
         'empty_survey_response',
+        'survey_timeout',
       ]);
       // Do not expose upstream URLs, credentials or provider response bodies.
       const code = knownErrors.has(error?.message) ? error.message : 'player_instructions_failed';
       res
         .status(
-          code.endsWith('_not_found')
+          code === 'survey_timeout'
+            ? 504
+            : code.endsWith('_not_found')
             ? 404
             : ['instructions_changed', 'survey_busy', 'survey_already_answered'].includes(code)
               ? 409

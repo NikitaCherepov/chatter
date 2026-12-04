@@ -469,6 +469,21 @@ try {
       })),
     /empty_survey_response/,
   );
+  const originalTimeout = AbortSignal.timeout;
+  try {
+    const deadline = new AbortController();
+    AbortSignal.timeout = (milliseconds) => {
+      assert.equal(milliseconds, 600000, 'questionnaire allows ten minutes for model reasoning and output');
+      return deadline.signal;
+    };
+    await assert.rejects(() => runPreferenceAgent(81, null, 'System', '{}', {}, async p => {
+      deadline.abort(new DOMException('Deadline reached', 'TimeoutError'));
+      return { ...(await fakeRunner(p)), aborted: true };
+    }), /survey_timeout/);
+    await assert.rejects(() => runPreferenceAgent(81, null, 'System', '{}', {}, async () => {
+      throw new DOMException('Deadline reached', 'TimeoutError');
+    }), /survey_timeout/);
+  } finally { AbortSignal.timeout = originalTimeout; }
   // Exercise the real runAgent -> runSubagent path with a fake provider, never a paid call.
   const { initSubagentRunner } = await import('../src/services/subagents/runner.js');
   db.prepare('UPDATE users SET is_admin = 1 WHERE id = 81').run();

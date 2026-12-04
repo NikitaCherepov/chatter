@@ -101,6 +101,7 @@ function PlayerSurveyModal({ target, modelId, currentText, onApplied, onClose }:
   const generationError = (error: unknown) => {
     const code = error instanceof Error ? error.message : '';
     return t(code.includes('quota_exceeded') ? 'playerInstructions.quotaError'
+      : code.includes('survey_timeout') ? 'playerInstructions.timeoutError'
       : code.includes('survey_context_too_large') ? 'playerInstructions.contextError'
       : code.includes('model_not_available') ? 'playerInstructions.modelError'
       : code.includes('survey_busy') ? 'playerInstructions.busyError' : 'playerInstructions.generationFailed');

@@ -29,11 +29,16 @@ export async function runPreferenceAgent(userId: number, modelId: string | null,
     + tools.reduce((sum, tool) => sum + countMessageTokens('system', JSON.stringify(tool.definition)), 0);
   if (inputTokens > contextLimit) throw new Error('survey_context_too_large');
   const runner = run ?? (await import('./agent-runner.js')).runAgent;
+  const signal = AbortSignal.timeout(600000);
   const result = await runner({
     userId, name: options.stage === 'instructions' ? 'preference_instructions' : 'preference_questionnaire',
     systemPrompt, input, preferredModel: modelId, tools, maxLoops: personalize ? 16 : 1,
-    maxTokens: null, signal: AbortSignal.timeout(120000),
+    maxTokens: null, signal,
+  }).catch(error => {
+    if (signal.aborted) throw new Error('survey_timeout');
+    throw error;
   });
+  if (signal.aborted) throw new Error('survey_timeout');
   if (result.aborted) throw new Error('survey_aborted');
   if (typeof result.finalText !== 'string' || !result.finalText.trim()) throw new Error('empty_survey_response');
   // Preserve the actual read results, not reasoning or an invented model summary.
