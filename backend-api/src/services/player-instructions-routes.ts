@@ -7,6 +7,7 @@ import {
   createPlayerSurvey,
   answerPlayerSurvey,
   regeneratePlayerSurvey,
+  retakePlayerSurvey,
   followUpPlayerSurvey,
   applyPlayerSurvey,
   deletePlayerSurvey,
@@ -90,6 +91,10 @@ export function registerPlayerInstructionRoutes(
     handle(async (req) => ({
       survey: await answerPlayerSurvey(accountId(req), String(req.params.id), req.body?.answers),
     })),
+  );
+  app.post(
+    '/api/v1/player-instructions/surveys/:id/retake',
+    handle((req) => ({ survey: retakePlayerSurvey(accountId(req), String(req.params.id)) })),
   );
   app.post(
     '/api/v1/player-instructions/surveys/:id/regenerate',

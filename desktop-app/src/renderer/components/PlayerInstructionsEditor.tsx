@@ -4,9 +4,10 @@ import { useTranslation } from 'react-i18next';
 import * as prefs from '../lib/player-instructions-api';
 import { API_BASE } from '../lib/api';
 import { useAuth } from '../lib/auth';
-import type { QuestionnaireAnswers } from '../lib/message-questionnaires';
+import { formatQuestionnaireAnswer, type QuestionnaireAnswers } from '../lib/message-questionnaires';
 import { QuestionnaireCard } from './Questionnaire';
 import Checkbox from './Checkbox';
+import { MessageImage } from './MessageImage';
 import { Select } from './Select';
 import { AnimatePresence, motion } from 'framer-motion';
 import s from './PlayerInstructionsEditor.module.scss';
@@ -123,6 +124,7 @@ function PlayerSurveyModal({ target, modelId, currentText, onApplied, onClose }:
     document.addEventListener('keydown', keyDown, true);
     return () => { document.removeEventListener('keydown', keyDown, true); if (previous?.isConnected) previous.focus(); };
   }, []);
+  const draftApplied = selected?.applied_text != null && selected.applied_text === draft.trim();
   const completeAnswers = async (answers: QuestionnaireAnswers) => {
     if (!selected) return;
     setBusy(true); setError('');
@@ -138,7 +140,6 @@ function PlayerSurveyModal({ target, modelId, currentText, onApplied, onClose }:
   return createPortal(<motion.div className={s.overlay} initial={{opacity:0}} animate={{opacity:1}} exit={{opacity:0}} transition={{duration:.15}} data-native-overlay onMouseDown={event => { event.stopPropagation(); if (event.target === event.currentTarget) onClose(); }} onPointerDown={event => event.stopPropagation()}>
     <motion.div className={s.modal} initial={{opacity:0,y:16}} animate={{opacity:1,y:0}} exit={{opacity:0,y:16}} transition={{duration:.2,ease:'easeOut'}} ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={titleId}>
       <header><h3 id={titleId}>{t(target.scope === 'persona' ? 'playerInstructions.surveyGeneral' : 'playerInstructions.surveyChat')}</h3><button className={`${settingsStyles.closeBtn} ${s.closeButton}`} type="button" aria-label={t('common.close')} onClick={onClose}>×</button></header>
-      <small>{t('playerInstructions.surveyHelp')}</small>
       {error && <p role="alert">{error}</p>}
       {!selected ? <>
         <label className={s.label}>{t('playerInstructions.brief')}<textarea rows={3} maxLength={2000} value={brief} disabled={busy} onChange={e => setBrief(e.target.value)} placeholder={t('playerInstructions.briefPlaceholder')} /></label>
@@ -162,9 +163,23 @@ function PlayerSurveyModal({ target, modelId, currentText, onApplied, onClose }:
         }}>{t(busy ? 'playerInstructions.generating' : 'playerInstructions.generate')}</button>
         {!!surveys.length && <section className={s.history}><h4>{t('playerInstructions.history')}</h4>{surveys.map(survey => <button className={`${settingsStyles.cancelBtn} ${s.historyButton}`} key={survey.id} type="button" disabled={busy} onClick={() => select(survey)}>{survey.questionnaire.title} · {new Date(survey.created_at * 1000).toLocaleDateString()} {survey.applied_text !== null ? '✓' : ''}</button>)}</section>}
       </> : <>
-        <div className={s.actions}><button className={settingsStyles.cancelBtn} type="button" disabled={busy} onClick={() => select(null)}>{t('playerInstructions.allSurveys')}</button>
-          <button className={settingsStyles.cancelBtn} type="button" disabled={busy} onClick={() => setReview(value => !value)}>{t(review ? 'playerInstructions.draft' : 'playerInstructions.review')}</button>
-          <button className={settingsStyles.cancelBtn} type="button" disabled={busy} onClick={() => setDeleting(value => !value)}>{t('common.delete')}</button></div>
+        <div className={s.surveyToolbar}>
+          <button className={settingsStyles.cancelBtn} type="button" disabled={busy} onClick={() => select(null)}>← {t('playerInstructions.allSurveys')}</button>
+          <button className={`${settingsStyles.cancelBtn} ${s.deleteButton}`} type="button" disabled={busy} aria-expanded={deleting} onClick={() => setDeleting(value => !value)}>{t('common.delete')}</button>
+        </div>
+        <section className={s.surveyHeading}>
+          <div><h4>{selected.questionnaire.title}</h4><small>{new Date(selected.created_at * 1000).toLocaleDateString()}</small></div>
+          <span className={s.status} data-applied={draftApplied}>{t(draftApplied ? 'playerInstructions.statusApplied' : selected.draft !== null ? 'playerInstructions.statusDraft' : selected.answers ? 'playerInstructions.statusAnswered' : 'playerInstructions.statusPending')}</span>
+        </section>
+        {(selected.brief || selected.follow_up_request) && <details className={s.requestDetails}>
+          <summary>{t('playerInstructions.originalRequest')}</summary>
+          {selected.brief && <p>{selected.brief}</p>}
+          {selected.follow_up_request && <><strong>{t('playerInstructions.followUpBrief')}</strong><p>{selected.follow_up_request}</p></>}
+        </details>}
+        {selected.answers && <nav className={s.viewTabs} aria-label={t('playerInstructions.views')}>
+          <button className={settingsStyles.cancelBtn} type="button" aria-pressed={!review} disabled={busy} onClick={() => setReview(false)}>{t('playerInstructions.instructionTab')}</button>
+          <button className={settingsStyles.cancelBtn} type="button" aria-pressed={review} disabled={busy} onClick={() => setReview(true)}>{t('playerInstructions.answersTab', { count: selected.questionnaire.questions.length })}</button>
+        </nav>}
         {deleting && <section className={s.deletePanel}>
           <p>{t('playerInstructions.deleteHelp')}</p>
           {selected.applied_text !== null && <Checkbox checked={removeApplied} onChange={setRemoveApplied} label={t('playerInstructions.restorePrevious')} />}
@@ -175,29 +190,40 @@ function PlayerSurveyModal({ target, modelId, currentText, onApplied, onClose }:
             finally { setBusy(false); }
           }}>{t('common.delete')}</button><button className={settingsStyles.cancelBtn} type="button" disabled={busy} onClick={() => setDeleting(false)}>{t('common.cancel')}</button></div>
         </section>}
-        {selected.draft !== null && !review ? <>
-          <label className={s.label}>{t('playerInstructions.draft')}<textarea rows={10} maxLength={12000} value={draft} disabled={busy} onChange={e => setDraft(e.target.value)} /></label>
-          <small>{t('playerInstructions.applyHelp')}</small>
-          <button className={settingsStyles.cancelBtn} type="button" disabled={busy} onClick={async () => {
+        {selected.draft !== null && !review ? <section className={s.resultPanel}>
+          <label className={s.label}>{t('playerInstructions.draft')}<textarea className={s.draftText} rows={12} maxLength={12000} value={draft} disabled={busy} onChange={e => setDraft(e.target.value)} /></label>
+          <small>{t('playerInstructions.draftHelp')}</small>
+          <div className={s.resultActions}>
+          <button className={settingsStyles.saveBtn} type="button" disabled={busy || draftApplied} onClick={async () => {
+            setBusy(true); setError('');
+            try { const result = await prefs.applyPlayerSurvey(selected.id, draft); onApplied(result); setDraft(result.text); setSelected({ ...selected, draft: result.text, applied_text: result.text }); await refresh(); }
+            catch (e) { setError(t(e instanceof Error && e.message.includes('instructions_changed') ? 'playerInstructions.changed' : 'playerInstructions.saveFailed')); }
+            finally { setBusy(false); }
+          }}>{t(draftApplied ? 'playerInstructions.statusApplied' : busy ? 'common.saving' : 'playerInstructions.apply')}</button>
+          <button className={settingsStyles.cancelBtn} type="button" title={t('playerInstructions.regenerateHelp')} disabled={busy} onClick={async () => {
             setBusy(true); setError('');
             try { const result = await prefs.regeneratePlayerSurvey(selected.id); select(result.survey); await refresh(); }
             catch (e) { setError(generationError(e)); }
             finally { setBusy(false); }
           }}>{t('playerInstructions.regenerate')}</button>
-          <small>{t('playerInstructions.regenerateHelp')}</small>
-          <button className={settingsStyles.saveBtn} type="button" disabled={busy} onClick={async () => {
-            setBusy(true); setError('');
-            try { const result = await prefs.applyPlayerSurvey(selected.id, draft); onApplied(result); setSelected({ ...selected, applied_text: result.text }); await refresh(); }
-            catch (e) { setError(t(e instanceof Error && e.message.includes('instructions_changed') ? 'playerInstructions.changed' : 'playerInstructions.saveFailed')); }
-            finally { setBusy(false); }
-          }}>{t(busy ? 'common.saving' : 'playerInstructions.apply')}</button>
-          {selected.applied_text === draft.trim() && <p role="status">{t('playerInstructions.applied')}</p>}
-        </> : <>
-          <QuestionnaireCard key={selected.id} form={selected.questionnaire} storageKey={`chatter:player-survey:${JSON.stringify([API_BASE, user?.id, selected.id])}`} disabled={busy} submitted={selected.answers || undefined} onSubmit={completeAnswers} />
+          </div>
+        </section> : selected.answers && review ? <section className={s.answerList} aria-label={t('playerInstructions.review')}>
+          <ol>{selected.questionnaire.questions.map(question => <li key={question.id}>
+            <strong>{question.label}</strong>
+            {question.image && <MessageImage src={question.image.url} alt={question.image.alt} />}
+            <p>{formatQuestionnaireAnswer(selected.answers![question.id])}</p>
+          </li>)}</ol>
+        </section> : <>
+          {!selected.answers && <QuestionnaireCard key={selected.id} form={selected.questionnaire} storageKey={`chatter:player-survey:${JSON.stringify([API_BASE, user?.id, selected.id])}`} disabled={busy} submitted={selected.answers || undefined} onSubmit={completeAnswers} />}
+          {selected.answers && selected.draft === null && <p>{t('playerInstructions.noDraft')}</p>}
           {selected.answers && selected.draft === null && <button className={settingsStyles.cancelBtn} type="button" disabled={busy} onClick={() => void completeAnswers(selected.answers!).catch(() => {})}>{t(busy ? 'playerInstructions.generating' : 'playerInstructions.retryDraft')}</button>}
         </>}
-        {selected.answers && <>
-          {!followUpOpen ? <button className={settingsStyles.saveBtn} type="button" disabled={busy} onClick={() => setFollowUpOpen(true)}>{t('playerInstructions.followUp')}</button> : <>
+        {selected.answers && <section className={s.nextSteps}>
+          <h4>{t('playerInstructions.nextSteps')}</h4>
+          <div className={s.nextStepGrid}>
+          <div className={s.nextStep}>
+          <h4>{t('playerInstructions.followUp')}</h4><small>{t('playerInstructions.followUpShortHelp')}</small>
+          {!followUpOpen ? <button className={settingsStyles.cancelBtn} type="button" disabled={busy} onClick={() => setFollowUpOpen(true)}>{t('playerInstructions.startFollowUp')}</button> : <>
           <label className={s.label}>{t('playerInstructions.followUpBrief')}
             <textarea rows={3} maxLength={2000} value={followUpBrief} disabled={busy} autoFocus onChange={e => setFollowUpBrief(e.target.value)} placeholder={t('playerInstructions.followUpBriefPlaceholder')} />
           </label>
@@ -211,9 +237,20 @@ function PlayerSurveyModal({ target, modelId, currentText, onApplied, onClose }:
           <button className={settingsStyles.cancelBtn} type="button" disabled={busy} onClick={() => setFollowUpOpen(false)}>{t('common.cancel')}</button>
           </div>
           </>}
-          <small>{t('playerInstructions.followUpHelp')}</small>
-        </>}
+          </div>
+          <div className={s.nextStep}>
+            <h4>{t('playerInstructions.retake')}</h4><small>{t('playerInstructions.retakeHelp')}</small>
+            <button className={settingsStyles.cancelBtn} type="button" disabled={busy} onClick={async () => {
+              setBusy(true); setError('');
+              try { const result = await prefs.retakePlayerSurvey(selected.id); select(result.survey); await refresh(); }
+              catch { setError(t('playerInstructions.saveFailed')); }
+              finally { setBusy(false); }
+            }}>{t('playerInstructions.retake')}</button>
+          </div>
+          </div>
+        </section>}
       </>}
+      <details className={s.serviceNote}><summary>{t('playerInstructions.generationInfo')}</summary><p>{t('playerInstructions.surveyHelp')}</p></details>
       {busy && <p role="status">{t('playerInstructions.generating')}</p>}
     </motion.div>
   </motion.div>, document.body);

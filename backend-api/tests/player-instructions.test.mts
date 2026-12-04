@@ -117,8 +117,9 @@ try {
       createUserPrompt(81, 'Global assistant', 'Global', 'Global selected prompt').lastInsertRowid,
     ),
   );
+  const characterPrompt = 'Character detail. '.repeat(1200) + 'Full prompt ending';
   const localId = toUserPromptSelectedId(
-    Number(createUserPrompt(81, 'Chat assistant', 'Local', 'Chat-specific prompt').lastInsertRowid),
+    Number(createUserPrompt(81, 'Chat assistant', 'Local', characterPrompt).lastInsertRowid),
   );
   db.prepare('UPDATE users SET selected_prompt_id=? WHERE id=81').run(globalId);
   chats.updateChatPromptSettings(81, chatId, localId);
@@ -128,7 +129,7 @@ try {
   assert.deepEqual(generalWithPrompt.input.history, []);
   assert.equal(
     prefs.surveyInput(81, target, { include_prompt: true }).input.character?.content,
-    'Chat-specific prompt',
+    characterPrompt,
   );
   assert.equal(
     'character' in prefs.surveyInput(81, target, { include_prompt: false }).input,
@@ -408,6 +409,7 @@ try {
   });
   assert.equal(configs[0].preferredModel, 'chosen-model');
   assert.equal(configs[0].maxLoops, 1);
+  assert.equal(configs[0].maxTokens, null, 'questionnaires explicitly omit the output cap');
   assert.deepEqual(configs[0].tools, []);
   await runPreferenceAgent(81, 'chosen-model', 'System', '{}', { personalize: true }, fakeRunner);
   assert.equal(configs[1].maxLoops, 16);
@@ -431,16 +433,26 @@ try {
     fakeRunner,
   );
   assert.deepEqual(configs[2].tools, []);
+  assert.equal(configs[2].maxTokens, null, 'instruction generation also omits the output cap');
   assert.doesNotMatch(configs[2].systemPrompt, /explicitly enabled personalization/);
   const previousContext = db
     .prepare('SELECT max_context_tokens FROM users WHERE id=81')
     .get().max_context_tokens;
   db.prepare('UPDATE users SET max_context_tokens=1000 WHERE id=81').run();
+  const { countMessageTokens } = await import('../src/services/tokenizer.js');
+  const nearLimitInput = 'word '.repeat(700);
+  const nearLimitTokens = countMessageTokens('system', 'System') + countMessageTokens('user', `Задача: ${nearLimitInput}`);
+  assert.ok(nearLimitTokens > 667 && nearLimitTokens <= 1000);
+  await runPreferenceAgent(81, null, 'System', nearLimitInput, {}, fakeRunner);
   await assert.rejects(
     () => runPreferenceAgent(81, null, 'System', 'word '.repeat(3000), {}, fakeRunner),
     /survey_context_too_large/,
   );
   db.prepare('UPDATE users SET max_context_tokens=? WHERE id=81').run(previousContext);
+  const longResponse = 'x'.repeat(100001);
+  assert.equal((await runPreferenceAgent(81, null, 'System', '{}', {}, async (p) => ({
+    ...(await fakeRunner(p)), finalText: longResponse,
+  }))).text, longResponse, 'long model responses are not rejected by an arbitrary character cap');
   await assert.rejects(
     () =>
       runPreferenceAgent(81, null, 'System', '{}', {}, async (p) => ({
@@ -508,6 +520,7 @@ try {
     'real runner executes tools and then asks for final result',
   );
   assert.equal(providerRequests[0].tools.length, 5);
+  assert.ok(providerRequests.every(request => !('max_tokens' in request)), 'no output cap reaches the completion transport, including tool continuation');
   assert.ok(
     providerRequests[1].messages.some(
       (message: any) => message.role === 'tool' && message.content.includes('chat_id:'),
@@ -517,6 +530,12 @@ try {
   await runPreferenceAgent(81, null, 'Return instructions', '{}', { stage: 'instructions' });
   assert.equal(providerRequests.length, 1);
   assert.equal(providerRequests[0].tools, undefined, 'plain stage does not advertise tools');
+  assert.ok(!('max_tokens' in providerRequests[0]), 'instruction completion has no output cap');
+  const { runAgent } = await import('../src/services/agent-runner.js');
+  await runAgent({ userId: 81, name: 'default-budget', systemPrompt: 'System', input: '{}', preferredModel: null });
+  assert.equal(providerRequests.at(-1).max_tokens, 8192, 'other callers keep their default budget');
+  await runAgent({ userId: 81, name: 'explicit-budget', systemPrompt: 'System', input: '{}', preferredModel: null, maxTokens: 12345 });
+  assert.equal(providerRequests.at(-1).max_tokens, 12345, 'explicit budgets remain supported');
   step = 0;
   providerRequests.length = 0;
   const integratedSurvey = await prefs.createPlayerSurvey(81, {

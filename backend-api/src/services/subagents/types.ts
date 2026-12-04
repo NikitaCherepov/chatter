@@ -113,6 +113,6 @@ export interface SubagentConfig {
   sharedTools?: string[];
   /** Maximum agent-loop iterations for this subagent. */
   maxLoops: number;
-  /** Maximum output tokens for each model completion in this agent loop. */
-  maxTokens?: number;
+  /** Maximum output tokens per completion. null omits the limit; undefined defaults to 8192. */
+  maxTokens?: number | null;
 }

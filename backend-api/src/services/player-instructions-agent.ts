@@ -25,18 +25,17 @@ export async function runPreferenceAgent(userId: number, modelId: string | null,
   }
   const systemPrompt = system + (personalize ? '\n\n' + personalizationPrompt : '');
   const contextLimit = resolveMaxContextTokens(user, modelId ? getModelOverride(modelId)?.context_length ?? null : null);
-  const maxTokens = Math.min(8192, Math.floor(contextLimit / 3));
   const inputTokens = countMessageTokens('system', systemPrompt) + countMessageTokens('user', `Задача: ${input}`)
     + tools.reduce((sum, tool) => sum + countMessageTokens('system', JSON.stringify(tool.definition)), 0);
-  if (inputTokens + maxTokens > contextLimit) throw new Error('survey_context_too_large');
+  if (inputTokens > contextLimit) throw new Error('survey_context_too_large');
   const runner = run ?? (await import('./agent-runner.js')).runAgent;
   const result = await runner({
     userId, name: options.stage === 'instructions' ? 'preference_instructions' : 'preference_questionnaire',
     systemPrompt, input, preferredModel: modelId, tools, maxLoops: personalize ? 16 : 1,
-    maxTokens, signal: AbortSignal.timeout(120000),
+    maxTokens: null, signal: AbortSignal.timeout(120000),
   });
   if (result.aborted) throw new Error('survey_aborted');
-  if (typeof result.finalText !== 'string' || !result.finalText.trim() || result.finalText.length > 100000) throw new Error('empty_survey_response');
+  if (typeof result.finalText !== 'string' || !result.finalText.trim()) throw new Error('empty_survey_response');
   // Preserve the actual read results, not reasoning or an invented model summary.
   const allowedTools = new Set(tools.map(tool => tool.definition.function.name));
   return { text: result.finalText.trim(), toolCalls: result.toolCalls.filter(call => allowedTools.has(call.tool)) };

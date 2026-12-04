@@ -8,7 +8,7 @@ import { resolvePromptForUser } from './prompts.js';
 import type { UserInstructionsMode } from './player-instructions-prompt.js';
 
 export type InstructionTarget = { scope: 'persona' | 'chat'; target_id: number };
-export type PlayerSurvey = InstructionTarget & { id: string; questionnaire: Questionnaire; answers: QuestionnaireAnswers | null; draft: string | null; applied_text: string | null; created_at: number; include_history: boolean; personalize: boolean; model_id: string | null };
+export type PlayerSurvey = InstructionTarget & { id: string; brief: string; follow_up_request: string; questionnaire: Questionnaire; answers: QuestionnaireAnswers | null; draft: string | null; applied_text: string | null; created_at: number; include_history: boolean; personalize: boolean; model_id: string | null };
 type SurveyRow = InstructionTarget & { id: string; user_id: number; chat_id: number | null; model_id: string | null; brief: string; include_history: number; base_instructions: string; input_json: string; questionnaire_json: string; answers_json: string | null; draft: string | null; applied_text: string | null; created_at: number };
 type Complete = (userId: number, modelId: string | null, system: string, input: string, options?: PreferenceAgentOptions) => Promise<string | PreferenceAgentResult>;
 const defaultComplete: Complete = runPreferenceAgent;
@@ -48,6 +48,7 @@ const dto = (row: SurveyRow): PlayerSurvey => ({
   id: row.id, scope: row.scope, target_id: row.target_id, questionnaire: JSON.parse(row.questionnaire_json),
   answers: row.answers_json ? JSON.parse(row.answers_json) : null, draft: row.draft, applied_text: row.applied_text,
   created_at: row.created_at, include_history: row.include_history === 1, model_id: row.model_id,
+  brief: row.brief, follow_up_request: JSON.parse(row.input_json).follow_up_request || '',
   personalize: JSON.parse(row.input_json).personalize === true,
 });
 function ownedSurvey(userId: number, id: string): SurveyRow {
@@ -89,7 +90,7 @@ export function surveyInput(userId: number, target: InstructionTarget, options: 
   return { chatId, base: current.text, input: {
     scope: target.scope, language: user.language || 'en', request: options.brief || '', question_count: questionCount,
     persona: { name: persona.name, description: persona.description },
-    ...(prompt ? { character: { name: prompt.name, content: prompt.content.slice(0, 16000) } } : {}),
+    ...(prompt ? { character: { name: prompt.name, content: prompt.content } } : {}),
     existing_instructions: options.current_text === undefined ? current.text : normalizeUserInstructions(options.current_text),
     general_instructions: target.scope === 'chat' ? persona.user_instructions : '', history,
   } };
@@ -156,6 +157,18 @@ export async function followUpPlayerSurvey(userId: number, id: string, complete:
         current.text, JSON.stringify(input), JSON.stringify(form), getNowUnix());
     return dto(ownedSurvey(userId, nextId));
   });
+}
+
+/** Repeat the saved questions with fresh answers; keep the original result intact. */
+export function retakePlayerSurvey(userId: number, id: string): PlayerSurvey {
+  const source = ownedSurvey(userId, id);
+  const current = getPlayerInstructions(userId, source);
+  const context = { ...JSON.parse(source.input_json), existing_instructions: current.text };
+  const nextId = randomUUID();
+  db.prepare(`INSERT INTO player_instruction_surveys (id,user_id,scope,target_id,chat_id,model_id,brief,include_history,base_instructions,input_json,questionnaire_json,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`)
+    .run(nextId, userId, source.scope, source.target_id, source.chat_id, source.model_id, source.brief, source.include_history,
+      current.text, JSON.stringify(context), source.questionnaire_json, getNowUnix());
+  return dto(ownedSurvey(userId, nextId));
 }
 
 export async function answerPlayerSurvey(userId: number, id: string, rawAnswers: unknown, complete: Complete = defaultComplete, regenerate = false): Promise<PlayerSurvey> {

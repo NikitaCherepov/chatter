@@ -19,9 +19,11 @@ try {
   prefs.setPlayerInstructions(91,target,'Active instructions');
   const form = {id:'initial',title:'Initial questions',questions:[{id:'style',type:'text',label:'Preferred style?'}]};
   const extraForm = {id:'extra',title:'Clarifications',questions:[{id:'examples',type:'text',label:'Which examples?'}]};
-  const parent = await prefs.createPlayerSurvey(91,{...target,model_id:'chosen-model',question_count:5,include_history:true,personalize:true},async()=>({
+  const parent = await prefs.createPlayerSurvey(91,{...target,brief:'Focus on dialogue style',model_id:'chosen-model',question_count:5,include_history:true,personalize:true},async()=>({
     text:JSON.stringify(form),toolCalls:[{tool:'read_memory',args:{memory_id:'example'},result:'Explicit user preference from memory'}],
   }));
+  assert.equal(parent.brief,'Focus on dialogue style');
+  assert.equal(parent.follow_up_request,'');
   await assert.rejects(()=>prefs.followUpPlayerSurvey(91,parent.id,async()=>JSON.stringify(extraForm)),/survey_not_answered/);
   await assert.rejects(()=>prefs.followUpPlayerSurvey(92,parent.id,async()=>JSON.stringify(extraForm)),/survey_not_found/);
   await prefs.answerPlayerSurvey(91,parent.id,{style:'Concise'},async()=> 'First draft');
@@ -35,6 +37,8 @@ try {
   assert.equal(calls[0].input.follow_up_request,'More about examples');
   assert.match(calls[0].system,/prioritize the topics the user explicitly asks/);
   assert.notEqual(follow.id,parent.id);
+  assert.equal(follow.brief,parent.brief);
+  assert.equal(follow.follow_up_request,'More about examples');
   assert.equal(follow.answers,null);
   assert.equal(follow.draft,null);
   assert.equal(calls[0].model,'chosen-model');
@@ -71,6 +75,27 @@ try {
   release();await pending;
   prefs.applyPlayerSurvey(91,follow.id,'Combined draft');
   assert.equal(prefs.getPlayerInstructions(91,target).text,'Combined draft');
+  const beforeRetake = prefs.listPlayerSurveys(91,target);
+  assert.throws(()=>prefs.retakePlayerSurvey(92,follow.id),/survey_not_found/);
+  const repeated = prefs.retakePlayerSurvey(91,follow.id);
+  assert.notEqual(repeated.id,follow.id);
+  assert.deepEqual(repeated.questionnaire,follow.questionnaire);
+  assert.equal(repeated.brief,parent.brief);
+  assert.equal(repeated.follow_up_request,'More about examples');
+  assert.equal(repeated.answers,null);
+  assert.equal(repeated.draft,null);
+  assert.equal(repeated.applied_text,null);
+  assert.equal(repeated.model_id,'chosen-model');
+  assert.equal(prefs.listPlayerSurveys(91,target).length,beforeRetake.length+1);
+  assert.deepEqual(prefs.listPlayerSurveys(91,target).find(item=>item.id===follow.id),beforeRetake.find(item=>item.id===follow.id));
+  await prefs.answerPlayerSurvey(91,repeated.id,{examples:'Different examples'},async(_u,_m,_s,input)=>{
+    const context=JSON.parse(input);
+    assert.equal(context.request,'Focus on dialogue style');
+    assert.equal(context.existing_instructions,'Combined draft');
+    assert.match(context.answers,/Different examples/);
+    return 'Repeated draft';
+  });
+  assert.equal(prefs.getPlayerInstructions(91,target).text,'Combined draft','retaking and drafting never applies instructions');
   prefs.deletePlayerSurvey(91,parent.id);
   assert.equal(prefs.listPlayerSurveys(91,target).find(s=>s.id===next.id)?.questionnaire.title,'Clarifications','later rounds are independent saved snapshots');
   console.log('follow-up questions: ownership, original context, all rounds, explicit apply, failures and concurrency passed');

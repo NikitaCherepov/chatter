@@ -3,6 +3,8 @@ import type { Questionnaire, QuestionnaireAnswers } from './message-questionnair
 export type InstructionTarget = { scope: 'persona' | 'chat'; target_id: number };
 export type PlayerSurvey = InstructionTarget & {
   id: string;
+  brief?: string;
+  follow_up_request?: string;
   questionnaire: Questionnaire;
   answers: QuestionnaireAnswers | null;
   draft: string | null;
@@ -57,6 +59,8 @@ export const answerPlayerSurvey = (id: string, answers: QuestionnaireAnswers) =>
     method: 'POST',
     body: JSON.stringify({ answers }),
   });
+export const retakePlayerSurvey = (id: string) =>
+  apiFetch<{ survey: PlayerSurvey }>(`/api/v1/player-instructions/surveys/${id}/retake`, { method: 'POST' });
 export const regeneratePlayerSurvey = (id: string) =>
   apiFetch<{ survey: PlayerSurvey }>(`/api/v1/player-instructions/surveys/${id}/regenerate`, {
     method: 'POST',
