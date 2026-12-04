@@ -1,5 +1,5 @@
 {
-  "decision": {
+  "decision": {"provider":"Provider","apiFormat":"API format","apiFormatHelp":"Select the format supported by your endpoint. Celeris supports OpenAI Decisions; TypeSafe-compatible APIs use System One.","catalogHelp":"Choose an API key, then search the live OpenRouter Decision catalog. Model prices are filled automatically.","outputPrice":"Output price per million tokens (USD)",
     "connectionTitle": "Connection",
     "parametersTitle": "Request settings",
     "title": "Decision",

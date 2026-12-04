@@ -5,18 +5,22 @@ import { api } from '../../../lib/api';
 import type { ApiKey } from '../../../lib/types';
 import { FormField } from '../../ui/FormField/FormField';
 import { Input } from '../../ui/Input/Input';
+import { OpenRouterModelInput, PresetModelInput } from '../../ui/ModelInput';
 import { Select } from '../../ui/Select/Select';
 import { Toggle } from '../../ui/Toggle/Toggle';
 import { IntegrationDetailPage } from './IntegrationDetailPage';
 import styles from './IntegrationsPage.module.css';
 
 type Settings = {
+  provider: 'custom' | 'openrouter' | 'google';
+  apiFormat: 'openai' | 'systemone';
   enabled: boolean;
   baseUrl: string;
   model: string;
   apiKeyId: number | null;
   timeoutMs: number;
   inputPricePerMillion: number;
+  outputPricePerMillion: number;
   hasApiKey: boolean;
 };
 export function DecisionPage({ onBack }: { onBack: () => void }) {
@@ -51,7 +55,7 @@ export function DecisionPage({ onBack }: { onBack: () => void }) {
       onBack={onBack}
       saving={busy}
       saveState={state}
-      saveDisabled={!draft || !changed}
+      saveDisabled={!draft || !changed || !draft.baseUrl.trim() || !draft.model.trim() || (draft.enabled && !draft.apiKeyId)}
       onSave={async (event) => {
         event.preventDefault();
         if (!draft || busy) return;
@@ -85,16 +89,34 @@ export function DecisionPage({ onBack }: { onBack: () => void }) {
                 disabled={busy}
                 onChange={(enabled) => setDraft({ ...draft, enabled })}
               />
+              <FormField label={t('decision.provider')}>
+                <Select value={draft.provider} disabled={busy} options={[
+                  { value: 'openrouter', label: 'OpenRouter' },
+                  { value: 'google', label: 'Google' },
+                  { value: 'custom', label: t('models.billing.customProvider') },
+                ]} onChange={value => {
+                  if (value === draft.provider) return;
+                  const provider = value as Settings['provider'];
+                  setDraft({ ...draft, provider, apiKeyId: null,
+                    baseUrl: provider === 'openrouter' ? 'https://openrouter.ai/api/v1'
+                      : provider === 'google' ? 'https://generativelanguage.googleapis.com/v1beta' : '',
+                    model: provider === 'google' ? 'gemini-decision-1' : '',
+                    inputPricePerMillion: provider === 'google' ? 0.1 : 0,
+                    outputPricePerMillion: 0,
+                  });
+                }} />
+              </FormField>
+              {draft.provider === 'custom' && <FormField label={t('decision.apiFormat')} hint={t('decision.apiFormatHelp')}>
+                <Select value={draft.apiFormat} disabled={busy} options={[
+                  { value: 'openai', label: 'OpenAI Decisions (predicate)' },
+                  { value: 'systemone', label: 'System One (noul)' },
+                ]} onChange={value => setDraft({ ...draft, apiFormat: value as Settings['apiFormat'] })} />
+              </FormField>}
               <FormField label={t('decision.url')}>
                 <Input
+                  type="url" disabled={busy} readOnly={draft.provider !== 'custom'}
                   value={draft.baseUrl}
                   onChange={(e) => setDraft({ ...draft, baseUrl: e.target.value })}
-                />
-              </FormField>
-              <FormField label={t('decision.model')}>
-                <Input
-                  value={draft.model}
-                  onChange={(e) => setDraft({ ...draft, model: e.target.value })}
                 />
               </FormField>
               <FormField label={t('decision.key')}>
@@ -109,6 +131,22 @@ export function DecisionPage({ onBack }: { onBack: () => void }) {
                     setDraft({ ...draft, apiKeyId: value ? Number(value) : null })
                   }
                 />
+              </FormField>
+              <FormField label={t('decision.model')} hint={draft.provider === 'openrouter' ? t('decision.catalogHelp') : undefined}>
+                {draft.provider === 'openrouter' ? <OpenRouterModelInput
+                  key={`${draft.provider}:${draft.apiKeyId}`} value={draft.model} catalog="decisions" apiKeyId={draft.apiKeyId}
+                  onSelect={(model, prices) => setDraft({ ...draft, model,
+                    inputPricePerMillion: prices?.inputPricePerMillion ?? 0,
+                    outputPricePerMillion: prices?.outputPricePerMillion ?? 0,
+                  })}
+                /> : draft.provider === 'google' ? <PresetModelInput key="google" value={draft.model}
+                  presets={[{ id: 'gemini-decision-1', name: 'Gemini Decision 1', prices: {
+                    inputPricePerMillion: 0.1, outputPricePerMillion: 0, cacheReadPricePerMillion: null,
+                  } }]} onSelect={(model, prices) => setDraft({ ...draft, model,
+                    inputPricePerMillion: prices?.inputPricePerMillion ?? draft.inputPricePerMillion,
+                    outputPricePerMillion: prices?.outputPricePerMillion ?? draft.outputPricePerMillion,
+                  })}
+                /> : <Input value={draft.model} disabled={busy} onChange={e => setDraft({ ...draft, model: e.target.value })} />}
               </FormField>
             </div>
           </section>
@@ -137,6 +175,10 @@ export function DecisionPage({ onBack }: { onBack: () => void }) {
                       setDraft({ ...draft, inputPricePerMillion: Number(e.target.value) })
                     }
                   />
+                </FormField>
+                <FormField label={t('decision.outputPrice')}>
+                  <Input type="number" min={0} step="0.001" value={draft.outputPricePerMillion}
+                    disabled={busy} onChange={e => setDraft({ ...draft, outputPricePerMillion: Number(e.target.value) })} />
                 </FormField>
               </div>
               <div className={styles.createKeyActions}>

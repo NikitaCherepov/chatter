@@ -14,7 +14,7 @@ import {
 
 type Props = {
   value: string;
-  catalog?: 'chat' | 'embeddings' | 'rerank' | 'transcription';
+  catalog?: 'chat' | 'embeddings' | 'rerank' | 'transcription' | 'decisions';
   apiKeyId?: number | null;
   onSelect: (
     modelId: string,
@@ -61,7 +61,8 @@ export function OpenRouterModelInput({ value, onSelect, catalog = 'chat', apiKey
           ? 'embedding-models'
           : catalog === 'rerank'
             ? 'rerank-models'
-            : catalog === 'transcription' ? 'transcription-models' : 'models';
+            : catalog === 'transcription' ? 'transcription-models'
+              : catalog === 'decisions' ? 'decision-models' : 'models';
         const data = await api<{ data?: ApiModel[] }>(
           `/api/openrouter/${modelEndpoint}?${params.toString()}`
         );

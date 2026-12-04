@@ -2546,6 +2546,17 @@ async function listOpenRouterRerankModels(query, apiKeyId) {
   return { ...payload, data };
 }
 
+async function listOpenRouterDecisionModels(query, apiKeyId) {
+  const payload = await openRouterAuthenticatedFetch('/models?output_modalities=decisions', apiKeyId);
+  const needle = `${query || ''}`.trim().toLowerCase();
+  const models = Array.isArray(payload?.data) ? payload.data : [];
+  const data = models.filter(model =>
+    Array.isArray(model?.architecture?.output_modalities)
+    && model.architecture.output_modalities.includes('decisions')
+    && (!needle || `${model?.id || ''} ${model?.name || ''}`.toLowerCase().includes(needle)));
+  return { ...payload, data };
+}
+
 async function listOpenRouterTranscriptionModels(query, apiKeyId) {
   const payload = await openRouterAuthenticatedFetch('/models?output_modalities=transcription', apiKeyId);
   const needle = `${query || ''}`.trim().toLowerCase();
@@ -3428,6 +3439,16 @@ async function handleRequest(req, res) {
       return sendJson(res, 200, await listOpenRouterRerankModels(query, apiKeyId));
     } catch (error) {
       return sendJson(res, 502, { error: error.message || 'openrouter_rerank_models_failed' });
+    }
+  }
+
+  if (req.method === 'GET' && pathname === '/api/openrouter/decision-models') {
+    const query = `${url.searchParams.get('q') || ''}`.trim();
+    const apiKeyId = url.searchParams.get('apiKeyId');
+    try {
+      return sendJson(res, 200, await listOpenRouterDecisionModels(query, apiKeyId));
+    } catch (error) {
+      return sendJson(res, 502, { error: error.message || 'openrouter_decision_models_failed' });
     }
   }
 

@@ -1,5 +1,5 @@
 {
-  "decision": {
+  "decision": {"provider":"Провайдер","apiFormat":"Формат API","apiFormatHelp":"Выберите формат вашего сервиса. Celeris поддерживает OpenAI Decisions, TypeSafe-совместимые API — System One.","catalogHelp":"Выберите API-ключ, затем найдите модель в актуальном каталоге Decision OpenRouter. Цены подставятся автоматически.","outputPrice":"Цена миллиона выходных токенов (USD)",
     "connectionTitle": "Подключение",
     "parametersTitle": "Параметры запросов",
     "title": "Decision",
