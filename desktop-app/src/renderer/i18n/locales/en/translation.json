@@ -1131,6 +1131,30 @@
       "preview": "Preview changes"
     },
     "voice": {
+      "catalog": {
+        "language": "Voice language",
+        "allLanguages": "All languages",
+        "gender": "Voice type",
+        "allGenders": "All voice types",
+        "tone": "Voice character",
+        "allTones": "Any character",
+        "toneHint": "Character filters use voice descriptions; they do not change the delivery.",
+        "count": "{{shown}} of {{total}} voices",
+        "clear": "Clear filters",
+        "genders": {
+          "masculine": "Masculine",
+          "feminine": "Feminine",
+          "gender_neutral": "Gender neutral"
+        },
+        "tones": {
+          "warm": "Warm",
+          "calm": "Calm",
+          "energetic": "Energetic",
+          "deep": "Deep",
+          "soft": "Soft",
+          "expressive": "Expressive"
+        }
+      },
       "activation": {
         "title": "Voice activation",
         "enabled": "Respond to a wake word",
@@ -1358,6 +1382,9 @@
       "close": "Close search"
     },
     "message": {
+      "regenerateSpeech": "Regenerate audio with the selected voice",
+      "playSpeech": "Play saved audio",
+      "speechFailed": "Could not generate speech",
       "actionsSummary": "Actions · {{count}}",
       "you": "You",
       "archivedSuffix": " · archived",

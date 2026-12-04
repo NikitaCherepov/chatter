@@ -118,7 +118,7 @@ Bot message voiceover — three models, unified state, smooth transitions.
 |---|---|---|
 | **Piper** (default) | Local `piper.exe` via IPC → WAV → Web Audio API | Discovered from installed `.onnx.json` files; the default build uses Ruslan and Irina (ru), HFC Male and HFC Female (en-US) |
 | **Built-in (Chromium)** | `window.speechSynthesis` — Windows system voices | All OS voices |
-| **Cartesia (cloud)** | Backend proxy → Cartesia.ai API → MP3 → Web Audio API | Voices matching the backend's supported interface languages, loaded from the server |
+| **Cartesia (cloud)** | Backend proxy → Cartesia.ai API → MP3 → Web Audio API | All available provider voices, with language and voice-character filters |
 
 ### Architecture
 

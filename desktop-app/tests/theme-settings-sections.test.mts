@@ -21,7 +21,7 @@ let previewSignal: AbortSignal | null = null, previewFailure = false;
 let user = { id: 4, name: 'Before', timezone_offset: null as number | null, timezone_confirmed: false };
 let contextTokens = 20000, attachmentTokens = 15000, agentModel: string | null = 'smart', reasoning: string | null = 'high';
 let modelCatalog = [{ id: 'smart', name: 'Smart', reasoning_levels: ['high'] }, { id: 'simple', name: 'Simple', reasoning_levels: [] }];
-const voices = [{ id: 'piper', name: 'Piper', voices: [{ id: 'ru', name: 'Ruslan', lang: 'ru' }] },
+const voices = [{ id: 'piper', name: 'Piper', voices: [{ id: 'ru', name: 'Ruslan', lang: 'ru', gender:'masculine', description:'Warm voice',tagline:'Warm guide' }] },
   { id: 'builtin', name: 'Builtin', voices: [{ id: 'en', name: 'English', lang: 'en' }] }];
 const api = {
   patchMemoryPreferences: async (patch: any) => { writes.push(['memory', patch]); memory = { ...memory, ...patch }; return { preferences: { ...memory } }; },
@@ -86,6 +86,9 @@ assert.equal(ui.browser_confirm_open, false); assert.equal(ui.browser_confirm_cl
 assert.ok(field('autoFill').help.includes(t('settings.browser.sensitiveFieldsNote')));
 
 const beforeVoice = writes.length; await action('open', 'voice'); assert.equal(writes.length, beforeVoice);
+const voiceOption=field('voiceId').options.find((option:any)=>option.value==='ru');
+assert.equal(voiceOption.language,'ru');assert.equal(voiceOption.gender,'masculine');
+assert.equal(voiceOption.description,'Warm voice');assert.equal(voiceOption.tagline,'Warm guide');
 const preview = action('run', 'voice', { actionId: 'previewVoice' });
 assert.equal(controller.getState().editor.actions.find((item: any) => item.id === 'previewVoice').active, true);
 assert.equal(await action('run', 'voice', { actionId: 'arbitrary' }), false);

@@ -62,6 +62,7 @@ type Bridge = {
   forkFromMessage(id: number): boolean;
   deleteMessage(id: number): boolean;
   speakMessage(id: number): boolean;
+  regenerateSpeech(id: number): boolean;
   editMessage(id: number, text: string, variant?: number): boolean;
   regenerateMessage(id: number, hint?: string): boolean;
   activateMessageVariant(id: number, index: number): boolean;
@@ -135,6 +136,7 @@ const actionLabels: Record<ChatMessageAction, string> = {
   regenerate: 'regenerate',
   regenerateHint: 'regenerateHint',
   speak: 'speak',
+  regenerateSpeech: 'regenerateSpeech',
   activateVariant: 'nextVariant',
 };
 
@@ -379,6 +381,8 @@ export function useMessage(id: number) {
           input.index < (message?.variantCount ?? 0) &&
           api.activateMessageVariant(id, input.index)
         );
+      case 'regenerateSpeech':
+        return api.regenerateSpeech(id);
       case 'speak':
         return state?.speech?.messageId === id && state.speech.status === 'playing'
           ? api.pauseSpeech()

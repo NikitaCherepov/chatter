@@ -1,3 +1,4 @@
+import { MessageSpeechActions } from '../components/MessageSpeechActions';
 import {useDesktopChatView,useDesktopChatValue} from '../lib/desktop-chat-view';
 import {publicChatRoom} from '../lib/theme-room-requests';
 import {useThemeToolSurfaces} from '../lib/theme-tool-surfaces';
@@ -97,7 +98,7 @@ import { openTool, handleDesktopAction, dispatchMapData, emitSuggestMacro, setTo
 import { createSpeechRecorder } from '../lib/speechRecorder';
 import { startWakeWordAudioStream, stopWakeWordAudioStream } from '../lib/wakeWordAudio';
 import { getWakeWordConfig, getWakeWordEnabled } from '../lib/wakeWordToggle';
-import { ttsSpeak, ttsPause, ttsResume, ttsStop, ttsSubscribe, ttsGetPlaybackState, type TtsPlaybackState, playSfx } from '../lib/tts';
+import { getTtsSettings, ttsSpeak, ttsPause, ttsResume, ttsStop, ttsSubscribe, ttsGetPlaybackState, type TtsPlaybackState, playSfx } from '../lib/tts';
 import { getSpeechRecognitionLanguage } from '../lib/speechRecognition';
 import { transcribeRecordedAudio } from '../lib/transcription';
 import { getRenderPerfBudget, getRenderPerfStep } from '../lib/renderPerf';
@@ -725,30 +726,10 @@ const MessageItem = React.memo(function MessageItem({
     return () => animation.stop();
   }, [activeVariantIndex, isRegenerating, msg.content, msg.role]);
 
-  const speakAction = (
-<button
-          className={`${s.playBtn} ${isTtsPlaying ? s.playBtnPlaying : ''}`}
-          onClick={(e) => {
-            e.stopPropagation();
-            ttsSpeak(msg.id, messageSpeechText(msg),
-              messageSpeechText(msg) !== msg.content && !msg.audio?.source_text ? null : msg.audio, (id, audio) => {
-              onSetMessages(prev => prev.map(m => m.id === id ? { ...m, audio } : m));
-            });
-          }}
-          title={isTtsPlaying ? t('chat.message.stopSpeaking') : t('chat.message.speak')}
-        >
-          {isTtsPlaying ? (
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor">
-              <rect x="6" y="4" width="4" height="16" rx="1" />
-              <rect x="14" y="4" width="4" height="16" rx="1" />
-            </svg>
-          ) : (
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor">
-              <polygon points="5 3 19 12 5 21 5 3" />
-            </svg>
-          )}
-        </button>
-  );
+  const speakAction = <MessageSpeechActions message={msg} playing={isTtsPlaying}
+    disabled={msg.id <= 0 || isGenerating} className={s.playBtn} playingClassName={s.playBtnPlaying}
+    onGenerated={(id, audio) => onSetMessages(previous => previous.map(item => item.id === id
+      && (item.variant_index ?? 0) === (msg.variant_index ?? 0) ? { ...item, audio } : item))}/>;
   const regenerateActions = (<>
 {isLastAssistant && canRegenerate && (
           <>
@@ -8682,6 +8663,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
         ...(canEditChatMessage(message, user?.id) && !message.questionnaire_response ? { editableContent: message.content } : {}),
         actions: appearanceMessageActions(message, { sending, forking, switchingVariant: switchingVariantId !== null,
           canEdit: canEditChatMessage(message, user?.id), canRegenerate: canRegenerateMessage(message),
+          canRegenerateSpeech: getTtsSettings().modelId === 'cartesia' && Boolean(message.audio?.url) && ttsPlayback.messageId !== message.id,
           canFork: otherRoomHumans.length === 0, canTelegram: Boolean(user?.telegram_linked) }),
       })) : [],
       speech: messagesChatIdRef.current === viewChatId && messages.some(message => message.id === ttsPlayback.messageId) ? ttsPlayback : { messageId: null, status: 'idle' },
@@ -8733,7 +8715,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
         save: t('common.save'), cancel: t('common.cancel'),
         fork: t('chat.message.createBranch'), edit: t('common.edit'), delete: t('common.delete'),
         regenerate: t('chat.message.regenerate'), regenerateHint: t('chat.message.regenerateWithHint'),
-        speak: t('chat.message.speak'), pauseSpeech: t('appearance.pauseSpeech'), resumeSpeech: t('appearance.resumeSpeech'),
+        speak: t('chat.message.speak'), regenerateSpeech: t('chat.message.regenerateSpeech'), pauseSpeech: t('appearance.pauseSpeech'), resumeSpeech: t('appearance.resumeSpeech'),
         stopSpeech: t('chat.message.stopSpeaking'), reviewConfirmation: t('appearance.reviewConfirmation'),
         previousVariant: t('chat.message.previousVariant'), nextVariant: t('chat.message.nextVariant'),
         renameChat: t('chat.sidebar.rename'), moveChat: t('chat.sidebar.folders.moveTo'),
@@ -8866,11 +8848,13 @@ function DesktopChatPage({viewId}:{viewId:string}) {
           if (action.hint !== undefined) await handleRegenerateWithHint(message.id, action.hint);
           else await handleRegenerate(message.id);
         } else if (action.action === 'activateVariant') await handleActivateVariant(message.id, action.index!);
-        else if (action.action === 'speak') {
-          if (ttsPlayback.messageId === message.id) { if (ttsPlayback.status === 'paused') await ttsResume(); return; }
+        else if (action.action === 'speak' || action.action === 'regenerateSpeech') {
+          if (action.action === 'regenerateSpeech' && (getTtsSettings().modelId !== 'cartesia' || !message.audio?.url)) return;
+          if (action.action === 'speak' && ttsPlayback.messageId === message.id) { if (ttsPlayback.status === 'paused') await ttsResume(); return; }
           const text = messageSpeechText(message);
           ttsSpeak(message.id, text, text !== message.content && !message.audio?.source_text ? null : message.audio,
-            (id, audio) => { if (viewChatIdRef.current === action.chatId) setMessages(previous => previous.map(item => item.id === id ? { ...item, audio } : item)); });
+            (id, audio) => { if (viewChatIdRef.current === action.chatId) setMessages(previous => previous.map(item => item.id === id && (item.variant_index ?? 0) === action.variantIndex ? { ...item, audio } : item)); },
+            { regenerate: action.action === 'regenerateSpeech', onError: () => toast.error(t('chat.message.speechFailed')) });
         }
       };
       void run().catch(error => toast.error(error.message)).finally(() => shellMessageActionsPending.current.delete(pendingKey));

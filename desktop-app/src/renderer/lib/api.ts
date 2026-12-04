@@ -3034,6 +3034,9 @@ export type RemoteTtsVoice = {
   description?: string;
   language?: string;
   gender?: string;
+  tagline?: string;
+  country?: string;
+  accents?: Array<{ accent: string; locale: string; is_native: boolean }>;
 };
 
 export type RemoteTtsProvider = {

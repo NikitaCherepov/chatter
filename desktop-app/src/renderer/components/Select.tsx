@@ -31,6 +31,7 @@ export type SelectOption = {
   value: string;
   label: string;
   hint?: string;
+  searchText?: string;
   badge?: SelectBadge;
   meta?: SelectOptionMeta;
   disabled?: boolean;
@@ -76,7 +77,7 @@ export function Select({
     const q = search.toLowerCase().trim();
     if (!q) return options;
     return options.filter(
-      (o) => o.label.toLowerCase().includes(q) || (o.hint?.toLowerCase().includes(q) ?? false)
+      (o) => [o.label,o.hint,o.searchText].some(text => text?.toLocaleLowerCase().includes(q))
     );
   }, [search, options, searchable]);
 
@@ -226,7 +227,7 @@ export function Select({
         disabled={disabled}
         type="button"
       >
-        {selectedOption ? (
+        {selectedOption || displayLabel ? (
           <span className={s.triggerContent}>
             {displayLabel ?? selectedLabel}
           </span>

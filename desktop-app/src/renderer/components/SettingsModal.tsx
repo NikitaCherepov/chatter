@@ -31,6 +31,7 @@ import {
 } from '../lib/speechRecognition';
 import { WakeWordSettings } from './WakeWordSettings';
 import voiceStyles from './VoiceSettings.module.scss';
+import { TtsVoicePicker } from './TtsVoicePicker';
 import { getRenderPerfLevel, type RenderPerfLevel } from '../lib/renderPerf';
 import { getThemePreference, getThemeSchedule, type ThemePreference } from '../lib/theme';
 import { parsePromptSections, serializePromptSections, type PromptSectionKey, type PromptSections } from '../lib/promptSections';
@@ -1634,14 +1635,6 @@ export function SettingsModal({
 
   // ── Voice handlers ──
 
-  const voiceOptions: SelectOption[] = useMemo(() => {
-    return getVoicesForModel(ttsSettings.modelId).map((v) => ({
-      value: v.id,
-      label: v.name,
-      hint: v.lang,
-    }));
-  }, [ttsSettings.modelId, ttsModels]);
-
   const modelOptions: SelectOption[] = useMemo(() => {
     return ttsModels.map((m) => ({
       value: m.id,
@@ -2416,23 +2409,12 @@ export function SettingsModal({
                 />
               </div>
 
-              <div className={s.fieldGroup}>
+              <div className={s.fieldGroup} style={{gridColumn:'1 / -1'}}>
                 <label className={s.fieldLabel}>{t('settings.sections.voice')}</label>
-                <div className={s.voiceRow}>
-                  <div className={s.voiceSelect}>
-                    {selectedVoiceListLoading ? (
-                      <div style={{ color: 'var(--text-muted)', fontSize: 'calc(13px * var(--appearance-ui-scale, 1))', padding: 'calc(8px * var(--appearance-density, 1)) 0' }}>{t('settings.voice.loadingVoices')}</div>
-                    ) : (
-                      <Select
-                        options={voiceOptions}
-                        value={ttsSettings.voiceId}
-                        onChange={handleVoiceChange}
-                        placeholder={t('settings.voice.voicePlaceholder')}
-                        searchable
-                        maxVisibleItems={6}
-                      />
-                    )}
-                  </div>
+                {selectedVoiceListLoading ? (
+                  <p className={voiceStyles.hint}>{t('settings.voice.loadingVoices')}</p>
+                ) : <TtsVoicePicker key={ttsSettings.modelId}
+                  voices={getVoicesForModel(ttsSettings.modelId)} value={ttsSettings.voiceId} onChange={handleVoiceChange}>
                   <button
                     className={`${s.previewBtn} ${previewPlaying ? s.previewBtnPlaying : ''}`}
                     onClick={handlePreview}
@@ -2445,7 +2427,7 @@ export function SettingsModal({
                       <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
                     </svg>
                   </button>
-                </div>
+                </TtsVoicePicker>}
               </div>
 
               <div className={s.fieldGroup}>

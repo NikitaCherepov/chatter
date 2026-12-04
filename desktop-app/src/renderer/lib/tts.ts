@@ -27,6 +27,11 @@ export interface TtsVoice {
   id: string;
   name: string;
   lang: string;
+  description?: string;
+  tagline?: string;
+  gender?: string;
+  country?: string;
+  accents?: Array<{ accent: string; locale: string; is_native: boolean }>;
 }
 
 export interface TtsModel {
@@ -120,7 +125,9 @@ export async function fetchRemoteTtsProviders(forceRefresh = false): Promise<Tts
           voices: provider.voices.map(voice => ({
             id: voice.id,
             name: voice.name,
-            lang: voice.language || 'en',
+            lang: voice.language || voice.accents?.find(accent => accent.is_native)?.locale || '',
+            description: voice.description, tagline: voice.tagline, gender: voice.gender,
+            country: voice.country, accents: voice.accents,
           })),
         }))
         .filter(provider => provider.voices.length > 0);
@@ -303,6 +310,7 @@ async function cartesiaSpeak(
   text: string,
   existingAudio: MessageAudio | null | undefined,
   onAudioGenerated?: (messageId: number, audio: MessageAudio) => void,
+  onError?: (error: Error) => void,
 ): Promise<void> {
   const ticket = ++generationTicket;
   provider = 'buffer'; paused = false; ready = false; playbackStatus = 'loading';
@@ -344,6 +352,7 @@ async function cartesiaSpeak(
     }
   } catch (err) {
     console.error('[TTS:cartesia] error:', err);
+    if (ticket === generationTicket) onError?.(err instanceof Error ? err : new Error(String(err)));
     if (ticket === generationTicket && playingId === messageId) {
       playingId = null;
       notify();
@@ -358,8 +367,9 @@ export function ttsSpeak(
   rawText: string,
   audio?: MessageAudio | null,
   onAudioGenerated?: (messageId: number, audio: MessageAudio) => void,
+  options?: { regenerate?: boolean; onError?: (error: Error) => void },
 ): void {
-  if (playingId === messageId) {
+  if (playingId === messageId && !options?.regenerate) {
     ttsStop();
     return;
   }
@@ -378,7 +388,7 @@ export function ttsSpeak(
 
   if (settings.modelId === 'cartesia') {
     // Cartesia is async — fire and forget
-    cartesiaSpeak(messageId, text, audio, onAudioGenerated);
+    cartesiaSpeak(messageId, text, options?.regenerate ? null : audio, onAudioGenerated, options?.onError);
     return;
   }
 

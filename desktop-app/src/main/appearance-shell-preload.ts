@@ -457,6 +457,7 @@ contextBridge.exposeInMainWorld('chatter', {
   requestRegenerationHint: (id: number) => messageAction(id, 'regenerateHint'),
   activateMessageVariant: (id: number, index: number) => messageAction(id, 'activateVariant', { index }),
   speakMessage: (id: number) => messageAction(id, 'speak'),
+  regenerateSpeech: (id: number) => messageAction(id, 'regenerateSpeech'),
   pauseSpeech: () => speechAction('pause'),
   resumeSpeech: () => speechAction('resume'),
   stopSpeech: () => speechAction('stop'),

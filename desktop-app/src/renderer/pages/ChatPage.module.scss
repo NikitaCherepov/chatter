@@ -1986,6 +1986,8 @@
     background-color: var(--bg-modal-hover);
   }
 
+  &:disabled { opacity: .4; cursor: default; }
+
   &Playing {
     color: var(--accent-icon);
   }

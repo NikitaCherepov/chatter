@@ -152,7 +152,7 @@ import {
   updateExtractionItem,
 } from './services/document-extractor.js';
 import { resolveAudioFile, saveTtsAudio } from './services/audio-storage.js';
-import { isCartesiaConfigured, fetchCartesiaVoices, generateTtsAudio } from './services/tts-cartesia.js';
+import { isCartesiaConfigured, fetchCartesiaVoices, generateTtsAudio, type CartesiaVoice } from './services/tts-cartesia.js';
 import type { DesktopActionPayload, UserRecord } from './types.js';
 import {
   getAccountIdByTelegramId,
@@ -3321,25 +3321,12 @@ app.get('/api/v1/tts/providers', async (_req: AuthedRequest, res) => {
   const providers: Array<{
     id: string;
     name: string;
-    voices: Array<{
-      id: string;
-      name: string;
-      description?: string;
-      language?: string;
-      gender?: string;
-    }>;
+    voices: CartesiaVoice[];
   }> = [];
 
   if (isCartesiaConfigured()) {
     try {
-      const allVoices = await fetchCartesiaVoices();
-      const supportedLanguageBases = new Set(
-        SUPPORTED_LANGUAGES.map(language => language.toLowerCase().split('-')[0]),
-      );
-      const voices = allVoices.filter(voice => {
-        const languageBase = `${voice.language || ''}`.trim().toLowerCase().replace(/_/g, '-').split('-')[0];
-        return supportedLanguageBases.has(languageBase);
-      });
+      const voices = await fetchCartesiaVoices();
 
       if (voices.length > 0) {
         providers.push({ id: 'cartesia', name: 'Cartesia', voices });

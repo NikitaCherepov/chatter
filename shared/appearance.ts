@@ -284,7 +284,7 @@ export function parseAppearanceProfile(value: unknown): AppearanceProfile {
 }
 export function parseAppearanceSettings(value: unknown): AppearanceSettings {
   const v = keys(value, ['version', 'revision', 'activeId', 'profiles']);
-  if (v.version !== 1 || !Array.isArray(v.profiles) || v.profiles.length > 32) fail();
+  if (v.version !== 1 || !Array.isArray(v.profiles)) fail();
   const profiles: AppearanceProfile[] = v.profiles.map(parseAppearanceProfile);
   if (new Set(profiles.map((p) => p.id)).size !== profiles.length) fail();
   if (v.activeId !== null && !profiles.some((p) => p.id === v.activeId)) fail();
@@ -394,6 +394,7 @@ export default function MessageActions({message,state}){
   const [editor,setEditor]=React.useState(null),[hint,setHint]=React.useState(null);
   const calls={copy:()=>api.copyMessage(id),downloadDocx:()=>api.downloadMessageDocx(id),sendTelegram:()=>api.sendMessageToTelegram(id),fork:()=>api.forkFromMessage(id),
     edit:()=>setEditor({text:message.editableContent??message.content,variantIndex:message.variantIndex}),delete:()=>api.deleteMessage(id),regenerate:()=>api.regenerateMessage(id),regenerateHint:()=>setHint(''),
+    regenerateSpeech:()=>api.regenerateSpeech(id),
     speak:()=>current?speech.status==='paused'?api.resumeSpeech():api.pauseSpeech():api.speakMessage(id)};
   const label=action=>current&&action==='speak'?state.labels[speech.status==='paused'?'resumeSpeech':'pauseSpeech']:state.labels[action];
   return <footer className="message-actions">{actions.filter(action=>calls[action]).map(action=><button type="button" key={action} onClick={calls[action]} aria-label={label(action)}>{label(action)}</button>)}
@@ -438,7 +439,6 @@ export default function Composer({state}){
     accent: '#f59542',
   },
   limits: {
-    profiles: 32,
     uiSize: [12, 20],
     messageSize: [12, 28],
     codeSize: [11, 24],

@@ -1,5 +1,5 @@
 import type { QueryClient } from '@tanstack/react-query';
-import type { SettingValue } from '../../main/settings-shell-types';
+import type { SettingValue, ThemeSettingField } from '../../main/settings-shell-types';
 import type { ThemeSettingsSectionAdapter } from './theme-settings-controller';
 import type { SettingsTranslate } from './settings-fields';
 import { settingsFields } from './settings-fields';
@@ -30,9 +30,9 @@ export function createThemeSettingsSections(context: Context): Record<string, Th
   let contextCap = 0;
   let memoryDefault = 0;
   let agentModels: api.ModelCatalogEntry[] = [], autoReasoning: api.ReasoningLevel[] = [];
-  const voiceOptions = (model: SettingValue) => voices.find(item => item.id === model)?.voices.map(voice => ({ value: voice.id, label: `${voice.name} (${voice.lang})` })) ?? [];
+  const voiceOptions = (model: SettingValue) => voices.find(item => item.id === model)?.voices.map(voice => ({ value: voice.id, label: `${voice.name} (${voice.lang})`, language: voice.lang, gender: voice.gender, description: voice.description, tagline: voice.tagline })) ?? [];
   const agentReasoning = (model: SettingValue) => model ? agentModels.find(item => item.id === model)?.reasoning_levels ?? [] : autoReasoning;
-  const keepUnavailable = (options: { value: string; label: string; disabled?: boolean }[], saved: SettingValue) =>
+  const keepUnavailable = (options: NonNullable<ThemeSettingField['options']>, saved: SettingValue) =>
     typeof saved === 'string' && !options.some(option => option.value === saved) ? [...options, { value: saved, label: saved || '—', disabled: true }] : options;
   return {
     ...Object.fromEntries(['prompt','personas'].map(section=>[section,{

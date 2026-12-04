@@ -912,7 +912,7 @@ export class LocalAppearanceStore {
   }
 }
 
-const appearanceDeclarations = `export type MessageAction = 'copy'|'downloadDocx'|'sendTelegram'|'fork'|'edit'|'delete'|'regenerate'|'regenerateHint'|'speak'|'activateVariant';
+const appearanceDeclarations = `export type MessageAction = 'copy'|'downloadDocx'|'sendTelegram'|'fork'|'edit'|'delete'|'regenerate'|'regenerateHint'|'speak'|'regenerateSpeech'|'activateVariant';
 export type ToolCall={id?:string;name:string;label:string;kind:'search'|'note'|'file'|'terminal'|'browser'|'clock'|'avatar'|'tool';target:string;status:'running'|'error'|'returned'|'unknown';internal:boolean;confirmed:boolean;arguments:unknown;resultPreview?:string;children:ToolCall[]};
 export type WorkLogStep={type:'message'|'activity';text:string}|{type:'tool';call:ToolCall};
 export type DocumentPreview={kind:'pdf'|'docx'|'spreadsheet'|'text'|'unsupported';name:string;mimeType:string;sizeBytes:number;text:string;html?:string;pageCount?:number};
@@ -925,7 +925,7 @@ export type ContextSummary={kind:"summary";title:string;content:string;throughTi
 export type Context={summary:ContextSummary|null;source:"provider"|"local"|null;measurementStale:boolean;showTokens:boolean;limit:number|null;tokens:number|null;cachePercent:number|null;messagesTokens:number|null;reasoningTokens:number|null;systemPromptTokens:number|null;activeMessages:number|null;archivedMessages:number|null;latest:(TokenUsage&{modelName:string|null})|null};
 export type Voice={status:'idle'|'requesting'|'recording'|'transcribing';canStart:boolean;error:string|null;transcript:{id:number;text:string}|null};
 export type SettingValue=string|number|boolean;
-export type SettingsField={id:string;groupId:string;label:string;help:string;type:'select'|'toggle'|'number'|'time'|'text';value:SettingValue;savedValue:SettingValue;dirty:boolean;error:string|null;visible:boolean;options?:{value:string;label:string;disabled?:boolean}[];min?:number;max?:number;step?:number;maxLength?:number};
+export type SettingsField={id:string;groupId:string;label:string;help:string;type:'select'|'toggle'|'number'|'time'|'text';value:SettingValue;savedValue:SettingValue;dirty:boolean;error:string|null;visible:boolean;options?:{value:string;label:string;disabled?:boolean;language?:string;gender?:string;description?:string;tagline?:string}[];min?:number;max?:number;step?:number;maxLength?:number};
 export type SettingsSection={id:string;groupId:string;label:string;mode:'native'|'hybrid'|'fields'};
 export type SettingsSearchResult={sectionId:string;key:string;title:string;sectionTitle:string;fieldId:string|null;operationId:string|null;native:boolean};
 export type SettingsState={scopeId?:string;groups:{id:string;label:string}[];sections:SettingsSection[];query:string;results:SettingsSearchResult[];hasMoreResults:boolean;editors?:Record<string,NonNullable<SettingsState['editor']>>;editor:{id:string;sectionId:string;loading:boolean;busy:boolean;dirty:boolean;error:string|null;progress?:{phase:string;message?:string;done?:number;total?:number}|null;fields:SettingsField[];groups:{id:string;label:string}[];actions:{id:string;label:string;disabled:boolean;active:boolean}[];requests:SettingsRequestDescriptor[];links:{id:string;label:string;sectionId:string;target:string}[]}|null};
@@ -1013,7 +1013,7 @@ export interface ThemeAPI {
   copyMessage(id:number):boolean;downloadMessageDocx(id:number):boolean;sendMessageToTelegram(id:number):boolean;
   forkFromMessage(id:number):boolean;editMessage(id:number,text:string,expectedVariantIndex?:number):boolean;openMessageEditor(id:number):boolean;deleteMessage(id:number):boolean;
   regenerateMessage(id:number,hint?:string):boolean;requestRegenerationHint(id:number):boolean;
-  activateMessageVariant(id:number,index:number):boolean;speakMessage(id:number):boolean;
+  activateMessageVariant(id:number,index:number):boolean;speakMessage(id:number):boolean;regenerateSpeech(id:number):boolean;
   pauseSpeech():boolean;resumeSpeech():boolean;stopSpeech():boolean;reviewConfirmation(id:string):boolean;
   setConfirmationField(id:string,fieldId:string,value:string|boolean):boolean;
   runConfirmationAction(id:string,actionId:string,revision:number,comment?:string):boolean;

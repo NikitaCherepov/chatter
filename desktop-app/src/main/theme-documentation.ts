@@ -517,6 +517,9 @@ active/disabled/error in your UI. Do not invent action IDs or invoke them from r
   plays the draft engine/voice/volume without saving; stopPreview stops it. Supported preview
   engines are Piper, builtin and Cartesia. Unavailable/unsupported choices disable the action.
   Late generated audio after cancellation is ignored. No microphone is used for preview.
+  voiceId field options include optional language, gender, tagline and description metadata.
+  Themes may filter/search these options locally; filters must not change the saved voice.
+  Character discovery can use descriptions; it does not set synthesis emotion or delivery.
 - account: name and timezone (UTC offsets in hours, including quarter hours). An unconfirmed
   timezone is the disabled saved value auto; choosing an explicit offset confirms it on Save.
   Password/login forms use separate requestSettings operations; credentials are never settings fields.
@@ -697,6 +700,10 @@ variant and permissions.
 state.speech has messageId and status idle/loading/playing/paused. pauseSpeech(), resumeSpeech() and
 stopSpeech() control the current chat speech without generating audio again. speakMessage(id)
 resumes that message if paused.
+
+regenerateSpeech(id) explicitly replaces a saved take using the currently selected Cartesia voice,
+then plays it. This action is advertised only when available; useMessage(id).run('regenerateSpeech')
+is the headless SDK equivalent. The previous audio is retained if generation fails.
 
 ## Optional message information
 

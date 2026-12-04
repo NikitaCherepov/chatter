@@ -118,7 +118,7 @@ Main process повторяет openWakeWord pipeline:
 |---|---|---|
 | **Piper** (по умолчанию) | Локальный `piper.exe` через IPC → WAV → Web Audio API | Автоматически читаются из `.onnx.json`; в стандартной сборке — Ruslan и Irina (ru), HFC Male и HFC Female (en-US) |
 | **Встроенный (Chromium)** | `window.speechSynthesis` — системные голоса Windows | Все голоса ОС |
-| **Cartesia (облачная)** | Backend-прокси → Cartesia.ai API → MP3 → Web Audio API | Голоса для поддерживаемых backend языков интерфейса, подгружаются с сервера |
+| **Cartesia (облачная)** | Backend-прокси → Cartesia.ai API → MP3 → Web Audio API | Все доступные голоса провайдера с фильтрами языка и характера звучания |
 
 ### Архитектура
 

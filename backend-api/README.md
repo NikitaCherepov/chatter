@@ -194,7 +194,7 @@ Cloud voiceover via Cartesia.ai. The API key lives only on the server — client
 
 | Endpoint | Method | Description |
 |---|---|---|
-| `/api/v1/tts/voices` | GET | List of voices (en, ru, de, fr) for the selector |
+| `/api/v1/tts/providers` | GET | All available voices with language, description and gender metadata |
 | `/api/v1/tts/generate` | POST | Generate audio + bind to a message |
 | `/api/v1/tts/preview` | GET | Voice preview (cached in `tts_voice_previews`) |
 | `/api/v1/audio/:filename` | GET | Serve audio file (owner-only) |

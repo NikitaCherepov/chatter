@@ -1,5 +1,5 @@
 import {parseToolAction,canUseToolAction,type ThemeToolAction,type ThemeToolsState} from './tool-surfaces-types';
-export const APPEARANCE_LABEL_KEYS = ["newChat", "allChats", "settings", "search", "loadMore", "loading", "empty", "workLog", "reasoning", "download", "image", "imageLoadFailed", "copy", "downloadDocx", "sendTelegram", "save", "cancel", "fork", "edit", "delete", "regenerate", "regenerateHint", "speak", "pauseSpeech", "resumeSpeech", "stopSpeech", "reviewConfirmation", "previousVariant", "nextVariant", "renameChat", "moveChat", "hideFromBot", "showInBot", "leaveChat", "createFolder", "renameFolder", "deleteFolder", "unfiled"] as const;
+export const APPEARANCE_LABEL_KEYS = ["newChat", "allChats", "settings", "search", "loadMore", "loading", "empty", "workLog", "reasoning", "download", "image", "imageLoadFailed", "copy", "downloadDocx", "sendTelegram", "save", "cancel", "fork", "edit", "delete", "regenerate", "regenerateHint", "speak", "regenerateSpeech", "pauseSpeech", "resumeSpeech", "stopSpeech", "reviewConfirmation", "previousVariant", "nextVariant", "renameChat", "moveChat", "hideFromBot", "showInBot", "leaveChat", "createFolder", "renameFolder", "deleteFolder", "unfiled"] as const;
 import { parseThemeSettingsAction, canUseThemeSettings, type ThemeSettingsAction, type ThemeSettingsState, type NativeSettingsAction } from './settings-shell-types';
 import { parseSettingsRequest, settingsRequestScope } from './settings-request-types';
 import {parseThemeAudioAction,parseThemeEffectsPatch,type ThemeAudioAction,type ThemeAudioState,type ThemeEffectsPreferences} from './theme-effects-types';
@@ -22,7 +22,7 @@ type AppearanceNavigationAction =
   | { type: 'stopGeneration' | 'loadOlderMessages'; chatId: number }
   | { type: 'loadMore'; folderId: number | null }
   | { type: 'search'; query: string;filters?:AppearanceChatFilters };
-export type AppearanceMessageActionName = 'copy' | 'downloadDocx' | 'sendTelegram' | 'fork' | 'edit' | 'delete' | 'regenerate' | 'regenerateHint' | 'speak' | 'activateVariant';
+export type AppearanceMessageActionName = 'copy' | 'downloadDocx' | 'sendTelegram' | 'fork' | 'edit' | 'delete' | 'regenerate' | 'regenerateHint' | 'speak' | 'regenerateSpeech' | 'activateVariant';
 export type AppearanceMessageAction = {
   type: 'messageAction'; chatId: number; messageId: number; variantIndex: number;
   action: AppearanceMessageActionName; hint?: string; index?: number; text?: string; nativeEditor?: boolean;
@@ -257,7 +257,7 @@ export function parseAppearanceShellAction(value: unknown): AppearanceShellActio
       return { type: 'speechAction', chatId: Number(input.chatId), action: input.action as AppearanceSpeechAction['action'] };
     if (input.type === 'messageAction' && Number.isSafeInteger(input.messageId) && Number(input.messageId) > 0
         && Number.isSafeInteger(input.variantIndex) && Number(input.variantIndex) >= 0
-        && ['copy', 'downloadDocx', 'sendTelegram', 'fork', 'edit', 'delete', 'regenerate', 'regenerateHint', 'speak', 'activateVariant'].includes(String(input.action))) {
+        && ['copy', 'downloadDocx', 'sendTelegram', 'fork', 'edit', 'delete', 'regenerate', 'regenerateHint', 'speak', 'regenerateSpeech', 'activateVariant'].includes(String(input.action))) {
       if (input.hint !== undefined && (typeof input.hint !== 'string' || input.hint.length > 10000 || !input.hint.trim())) return null;
       if (input.action === 'activateVariant' && (!Number.isSafeInteger(input.index) || Number(input.index) < 0)) return null;
       if (input.text !== undefined && (input.action !== 'edit' || typeof input.text !== 'string' || !input.text.trim() || input.text.length > 100000)) return null;

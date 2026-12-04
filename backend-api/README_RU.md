@@ -58,7 +58,7 @@ Authorization: Bearer {OPENROUTER_API_KEY}
 
 | Эндпоинт | Метод | Описание |
 |---|---|---|
-| `/api/v1/tts/voices` | GET | Список голосов (en, ru, de, fr) для селектора |
+| `/api/v1/tts/providers` | GET | Все доступные голоса с языком, описанием и типом голоса |
 | `/api/v1/tts/generate` | POST | Генерация аудио + привязка к сообщению |
 | `/api/v1/tts/preview` | GET | Превью голоса (кешируется в `tts_voice_previews`) |
 | `/api/v1/audio/:filename` | GET | Отдача аудиофайла (owner-only) |

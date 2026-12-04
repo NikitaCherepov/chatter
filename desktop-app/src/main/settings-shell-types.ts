@@ -2,7 +2,7 @@ export type SettingValue = string | number | boolean;
 import type { SettingsOperation } from './settings-request-types';
 export type ThemeSettingField = { id: string; groupId: string; label: string; help: string; type: 'select' | 'toggle' | 'number' | 'time' | 'text';
   value: SettingValue; savedValue: SettingValue; dirty: boolean; error: string | null; visible: boolean;
-  options?: { value: string; label: string; disabled?: boolean }[]; min?: number; max?: number; step?: number; maxLength?: number };
+  options?: { value: string; label: string; disabled?: boolean; language?: string; gender?: string; description?: string; tagline?: string }[]; min?: number; max?: number; step?: number; maxLength?: number };
 export type ThemeSettingsSection = { id: string; groupId: string; label: string; mode: 'native' | 'hybrid' | 'fields' };
 export type ThemeSettingsSearchResult = { sectionId: string; key: string; title: string; sectionTitle: string; fieldId: string | null; operationId: string | null; native: boolean };
 export type ThemeSettingCommand = { id: string; label: string; disabled: boolean; active: boolean };

@@ -29,6 +29,9 @@ export type CartesiaVoice = {
   description?: string;
   language?: string;
   gender?: string;
+  tagline?: string;
+  country?: string;
+  accents?: Array<{ accent: string; locale: string; is_native: boolean }>;
 };
 
 export async function fetchCartesiaVoices(language?: string): Promise<CartesiaVoice[]> {
@@ -56,7 +59,7 @@ export async function fetchCartesiaVoices(language?: string): Promise<CartesiaVo
     }
 
     const data = await res.json() as {
-      data: Array<{ id: string; name: string; description?: string; language?: string; gender?: string }>;
+      data: CartesiaVoice[];
       has_more: boolean;
       next_page?: string;
     };
@@ -68,6 +71,9 @@ export async function fetchCartesiaVoices(language?: string): Promise<CartesiaVo
         description: v.description,
         language: v.language,
         gender: v.gender,
+        tagline: v.tagline,
+        country: v.country,
+        accents: v.accents,
       });
       startingAfter = v.id;
     }

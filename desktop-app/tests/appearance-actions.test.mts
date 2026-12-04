@@ -11,7 +11,8 @@ const { projectConfirmation } = require('../src/renderer/lib/confirmation-projec
 
 const options = { sending: false, forking: false, switchingVariant: false, canEdit: true, canRegenerate: true, canFork: true, canTelegram: true };
 const message = { id: 10, role: 'assistant', content: 'Answer', variant_count: 3 };
-const actions = appearanceMessageActions(message, options);
+const actions = appearanceMessageActions(message, {...options,canRegenerateSpeech:true});
+assert(!appearanceMessageActions(message,options).includes('regenerateSpeech'),'speech regeneration is offered only for saved Cartesia audio');
 assert.equal(canEditChatMessage({ user_id: 2 }, 1), false);
 assert.equal(canEditChatMessage({ user_id: 1 }, 1), true);
 assert.equal(canEditChatMessage({ user_id: null }, 1), true);
@@ -46,10 +47,12 @@ vm.runInNewContext(ts.transpileModule(preload, { compilerOptions: { target: ts.S
 });
 listeners.get('appearance-shell:state')({}, state);
 assert.equal(api.copyMessage(10), false, 'mount effects cannot invoke message actions');
+assert.equal(api.regenerateSpeech(10),false,'automatic effects cannot spend tokens regenerating audio');
 assert.equal(api.reviewConfirmation('request-1'), false);
 assert.deepEqual(sent, []);
 activated = true;
 for (const [method, args, name] of [
+  ['regenerateSpeech', [10], 'regenerateSpeech'],
   ['copyMessage', [10], 'copy'], ['downloadMessageDocx', [10], 'downloadDocx'], ['sendMessageToTelegram', [10], 'sendTelegram'],
   ['forkFromMessage', [10], 'fork'], ['editMessage', [10, 'Edited source', 1], 'edit'], ['deleteMessage', [10], 'delete'],
   ['regenerateMessage', [10, 'Rewrite'], 'regenerate'], ['requestRegenerationHint', [10], 'regenerateHint'],
@@ -77,8 +80,9 @@ const page = fs.readFileSync(new URL('../src/renderer/pages/ChatPage.tsx', impor
 const dispatch = page.slice(page.indexOf('  const handleShellAction ='), page.indexOf('  const shellVisible ='));
 const calls: any[] = [], errors: any[] = [];
 const context: any = { canRunAppearanceAction, shellState: state, appearanceShell: { scope: 'workspace' },
-  viewChatIdRef: { current: 5 }, messagesChatIdRef: { current: 5 }, messagesRef: { current: [{ ...message, variant_index: 1 }] },
+  viewChatIdRef: { current: 5 }, messagesChatIdRef: { current: 5 }, messagesRef: { current: [{ ...message, variant_index: 1, audio:{url:'/saved.mp3'} }] },
   shellMessageActionsPending: { current: new Set() }, ttsPlayback: { messageId: null, status: 'idle' },
+  getTtsSettings:()=>({modelId:'cartesia'}),
   messageSpeechText: (msg: any) => msg.content, messagesScrollRef: { current: { scrollToMessage: (id: number) => calls.push(['scroll', id]) } },
   requestAnimationFrame: (fn: any) => fn(), toast: { error: (error: any) => errors.push(error) },
 };
@@ -90,11 +94,12 @@ vm.createContext(context);
 vm.runInContext(ts.transpileModule(dispatch + '\nglobalThis.dispatch=handleShellAction;', { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, context);
 for (const [name, handler] of [['copy', 'handleCopyMessage'], ['downloadDocx', 'handleDownloadDocx'], ['sendTelegram', 'handleSendToTelegram'],
   ['fork', 'handleForkFromMessage'], ['delete', 'handleDeleteMessage'], ['edit', 'handleSaveEdit'], ['regenerate', 'handleRegenerateWithHint'],
-  ['activateVariant', 'handleActivateVariant'], ['speak', 'ttsSpeak']]) {
+  ['activateVariant', 'handleActivateVariant'], ['speak', 'ttsSpeak'], ['regenerateSpeech','ttsSpeak']]) {
   calls.length = 0;
   context.dispatch({ ...action, action: name, index: 2, ...(name === 'edit' ? { text: 'Updated source' } : {}) });
   await new Promise(resolve => setImmediate(resolve));
   assert.ok(calls.some(call => call[0] === handler && call[1] === 10), name + ' delegates to the native handler');
+  if (name === 'regenerateSpeech') assert.equal(calls.find(call=>call[0]==='ttsSpeak')[5].regenerate,true);
   if (name === 'edit') assert.equal(calls.some(call => call[0] === 'setShellOpen'), false, 'saving text keeps the custom shell visible');
 }
 calls.length = 0;

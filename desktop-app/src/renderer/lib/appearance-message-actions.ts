@@ -6,12 +6,15 @@ export function canEditChatMessage(message: { user_id?: number | null } | undefi
 
 export function appearanceMessageActions(
   message: { id: number; role: string; content: string; questionnaire_response?: unknown; variant_count?: number },
-  options: { sending: boolean; forking: boolean; switchingVariant: boolean; canEdit: boolean; canRegenerate: boolean; canFork: boolean; canTelegram: boolean },
+  options: { sending: boolean; forking: boolean; switchingVariant: boolean; canEdit: boolean; canRegenerate: boolean; canFork: boolean; canTelegram: boolean; canRegenerateSpeech?: boolean },
 ): AppearanceMessageActionName[] {
   // Temporary streaming rows are not persisted message targets.
   if (!Number.isSafeInteger(message.id) || message.id <= 0) return [];
   const actions: AppearanceMessageActionName[] = ['copy', 'downloadDocx'];
-  if (message.content.trim()) actions.push('speak');
+  if (message.content.trim()) {
+    actions.push('speak');
+    if (options.canRegenerateSpeech) actions.push('regenerateSpeech');
+  }
   if (options.canTelegram) actions.push('sendTelegram');
   if (options.canFork && !options.forking) actions.push('fork');
   if (options.canEdit) {
