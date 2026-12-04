@@ -190,8 +190,11 @@ User's instruction: ${JSON.stringify(instruction)}`;
   return result;
 };
 
-// Smart home reports failures as error strings, not exceptions.
-const SMART_HOME_ERROR_RE = /^(Tool error|MQTT error):/;
+// Yandex returns structured per-device results; older Zigbee results are text.
+const smartHomeFailed = (result: string): boolean => {
+  try { return JSON.parse(result)?.status !== 'success'; }
+  catch { return !/^(Success:|OK$)/i.test(result); }
+};
 
 /**
  * Finishes a task run. One-shot tasks are closed ('done' on success, 'error'
@@ -271,7 +274,7 @@ export const runScheduledTask = async (
         successMessage = translateForLanguage(language, 'tasks.reminder', { text: task.payload });
       } else if (task.task_type === 'smart_home') {
         const result = await runSmartHomeControl(task.user_id, JSON.parse(task.payload) as SmartHomeArgs);
-        if (SMART_HOME_ERROR_RE.test(result)) throw new Error(result);
+        if (smartHomeFailed(result)) throw new Error(result);
         successMessage = translateForLanguage(language, 'tasks.smartHomeDone', { result });
       }
       await appendChatMessage(task.user_id, resolvedChatId!, 'assistant', successMessage);

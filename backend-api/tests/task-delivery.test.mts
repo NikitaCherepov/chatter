@@ -15,7 +15,7 @@ const { parseTaskCompletion } = await import('../src/services/task-completion.js
 db.prepare("INSERT INTO users (id, name, status, language) VALUES (81, 'Task owner', 'approved', 'en')").run();
 const pushed: any[] = [];
 let decision: any = { notify_user: false, message: '' }, fail = false, calls = 0;
-let expectedContext: number | undefined;
+let expectedContext: number | undefined, homeResult='OK';
 const countChats = () => (db.prepare('SELECT COUNT(*) AS n FROM user_chats WHERE user_id = 81').get() as any).n;
 const countMessages = () => (db.prepare('SELECT COUNT(*) AS n FROM chat_messages WHERE user_id = 81').get() as any).n;
 const source = fs.readFileSync(new URL('../src/services/scheduler.ts', import.meta.url), 'utf8').replace(/^import .*;\r?$/gm, '');
@@ -24,7 +24,7 @@ const sandbox: any = { exports: {}, process, db, ...chats, ...tasks, parseTaskCo
   translateForLanguage: (_lang: any, key: string, data: any = {}) => `${key}: ${data.text ?? data.error ?? ''}`,
   isDesktopOnline: () => true, sendToDesktop: (_id: number, message: any) => pushed.push(message),
   getTelegramIdentityForAccount: () => null, sendTelegramMessage: () => { throw new Error('unexpected Telegram'); },
-  runSmartHomeControl: async () => 'OK',
+  runSmartHomeControl: async () => homeResult,
   sendMessageThroughAi: async (_userId: number, prompt: string, chatId: number | undefined, options: any) => {
     calls++;
     assert.equal(chatId, expectedContext);
@@ -89,6 +89,15 @@ const homeId = tasks.createTask(81, Math.floor(Date.now() / 1000), 'smart_home',
 result = await run({ ...tasks.getUserTaskById(81, homeId)!, user_id: 81 });
 assert.equal(result.ok, true); assert.equal(result.delivered, false);
 assert.equal(countMessages(), ordinaryMessages + 2, 'ordinary tasks retain history even when smart-home notifications are disabled');
+for(const status of ['partial','error','unconfirmed']){
+  homeResult=JSON.stringify({status,provider:'yandex',results:[]});
+  const id=tasks.createTask(81,Math.floor(Date.now()/1000),'smart_home','{}','once',null,0,'never','chat',targetId);
+  const failed=await run({...tasks.getUserTaskById(81,id)!,user_id:81});
+  assert.equal(failed.ok,false,'a scheduled '+status+' result is not reported as success');
+}
+homeResult=JSON.stringify({status:'success',provider:'yandex',results:[{status:'DONE'}]});
+const confirmedId=tasks.createTask(81,Math.floor(Date.now()/1000),'smart_home','{}','once',null,0,'never','chat',targetId);
+assert.equal((await run({...tasks.getUserTaskById(81,confirmedId)!,user_id:81})).ok,true);
 assert.ok(calls >= 10);
 db.close();
 for (const suffix of ['', '-wal', '-shm']) { try { fs.unlinkSync(dbPath + suffix); } catch {} }

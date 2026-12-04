@@ -1170,28 +1170,17 @@ Most tools are available both from desktop and from Telegram via SSE streaming. 
 
 ### Smart Home
 
-Architecture: DB-driven, provider-agnostic (Yandex is currently implemented, foundation laid for Zigbee2MQTT).
+Yandex Home is driven by the provider's actual capabilities. Zigbee2MQTT keeps its existing writable-property API.
 
-**Two AI tools:**
-- `get_smart_devices` — returns a JSON array of devices from the DB (`id`, `name`, `room`, `type`, `capabilities`). AI calls this first.
-- `control_smart_home` — controls a device by `device_id` (obtained from `get_smart_devices`). Actions: `on`, `off`, `set_color`, `set_brightness`.
+- `get_smart_devices()` refreshes the Yandex catalog and returns devices and groups, full capability parameters/states, sensor properties, timestamps and a derived `commands` list with value schemas. Individual group members remain addressable. Failed refreshes return clearly marked cached data and the actual error.
+- `get_smart_devices({device_id})` reads fresh device/group state. Measured humidity is a read-only property; target humidity and fan modes are separate capabilities.
+- `control_smart_home({device_id,action:"set_capability",capability:"range",instance:"humidity",value:"50"})` executes an advertised command. Use exact instances and enum values from discovery; numeric values must respect the reported range/step. Relative-only functions require `relative:true`. Values use JSON text for numbers, booleans and objects; string modes may be plain text.
+- Power/color/brightness aliases remain compatible with existing tasks. Each Yandex control validates fresh metadata; it never substitutes brightness for another range or adds an implicit power command. Groups use Yandex's group endpoint.
+- Results distinguish `success`, `partial`, `error` and `unconfirmed`, preserving request IDs and per-device errors. Only complete `DONE` results count as success, including in scheduled tasks. Successful/partial operations attempt a state readback; unavailable readback is reported separately. Physical commands are never retried automatically.
 
-**Flow:** `get_smart_devices()` → AI selects a device → `control_smart_home({ device_id, action })` → `POST api.iot.yandex.net/v1.0/devices/actions`.
+The existing encrypted OAuth connection and account-scoped `smart_devices` storage are reused. An additive `provider_data` column retains provider descriptors/snapshots. Old IDs remain stable; metadata is populated on the next discovery/state read. The desktop device-list API retains its string capability names and adds optional detailed metadata. Existing connection/sync endpoints are unchanged.
 
-**DB tables:**
-- `smart_home_settings` — provider OAuth token (AES-256-CBC encryption via `ENCRYPTION_KEY`), `synced_at`.
-- `smart_devices` — flat list of devices: groups and individual devices. Groups take priority — devices inside groups are not duplicated. Fields: `id` (`yandex_group_*` / `yandex_device_*`), `name`, `room_name`, `provider`, `is_group`, `target_ids` (JSON array of real UUIDs for the API), `capabilities`.
-
-**API endpoints:**
-- `GET /api/v1/smart-home/settings` — status (whether token exists, `synced_at`)
-- `GET /api/v1/smart-home/devices` — device list
-- `POST /api/v1/smart-home/token` — save token `{ token }`
-- `DELETE /api/v1/smart-home/token` — delete token + devices
-- `POST /api/v1/smart-home/sync` — sync with Yandex (request `/user/info` → parse → upsert to DB)
-
-**Sync:** the parser takes Yandex groups as priority entities. Devices that are part of groups are not added separately — this prevents duplication for the AI.
-
-**AI routing:** Smart Home goes through the LITE router (cheap-route `SMART_HOME`), doesn't require a PRO model.
+Protocol reference: https://yandex.ru/dev/dialogs/smart-home/doc/en/concepts/platform-protocol
 
 ### Feature Flags (tool restrictions)
 

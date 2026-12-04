@@ -1,3 +1,17 @@
+import {
+  requestYandex,
+  yandexSnapshot,
+  yandexCommands,
+  buildYandexAction,
+  yandexActionResults,
+  yandexCapabilityName,
+  yandexMemberIds,
+  yandexErrorDetails,
+  YandexHomeError,
+  type YandexEntity,
+  type YandexFeature,
+  type YandexCommand,
+} from './yandex-home.js';
 import crypto from 'node:crypto';
 import { db, getNowUnix } from '../db.js';
 import { getEncryptionKey } from '../utils/encryption.js';
@@ -57,6 +71,7 @@ db.exec(`
     capabilities TEXT NOT NULL DEFAULT '[]',
     target_ids TEXT NOT NULL DEFAULT '[]',
     writable_properties TEXT NOT NULL DEFAULT '[]',
+    provider_data TEXT NOT NULL DEFAULT '{}',
     created_at INTEGER NOT NULL,
     PRIMARY KEY (user_id, id)
   )
@@ -67,11 +82,15 @@ if (!smartDeviceColumns.some(column => column.name === 'writable_properties')) {
   db.exec("ALTER TABLE smart_devices ADD COLUMN writable_properties TEXT NOT NULL DEFAULT '[]'");
 }
 
+if (!smartDeviceColumns.some(column => column.name === 'provider_data')) {
+  db.exec("ALTER TABLE smart_devices ADD COLUMN provider_data TEXT NOT NULL DEFAULT '{}'");
+}
+
 db.exec('CREATE INDEX IF NOT EXISTS idx_smart_devices_user ON smart_devices(user_id)');
 
 // ── Types ───────────────────────────────────────────────────────────────────
 
-export type SmartHomeAction = 'on' | 'off' | 'set_color' | 'set_brightness' | 'set_property';
+export type SmartHomeAction = 'on' | 'off' | 'set_color' | 'set_brightness' | 'set_property' | 'set_capability';
 
 export type SmartHomeArgs = {
   device_id?: string;
@@ -79,6 +98,9 @@ export type SmartHomeArgs = {
   color?: string;
   brightness?: number;
   property?: string;
+  capability?: string;
+  instance?: string;
+  relative?: boolean;
   value?: unknown;
 };
 
@@ -90,6 +112,12 @@ export type SmartDeviceDto = {
   is_group: boolean;
   type: string | null;
   capabilities: string[];
+  capability_details?: YandexFeature[];
+  properties?: YandexFeature[];
+  commands?: YandexCommand[];
+  state?: string;
+  observed_at?: number;
+  members?: string[];
 };
 
 export type SmartHomeSettingsDto = {
@@ -110,6 +138,7 @@ type SmartDeviceRow = {
   capabilities: string;
   target_ids: string;
   writable_properties: string;
+  provider_data: string;
   created_at: number;
 };
 
@@ -189,27 +218,8 @@ const parseColorToHsv = (value: string) => {
 
 // ── Yandex data parser ──────────────────────────────────────────────────────
 
-type YandexCapability = {
-  type: string;
-  parameters?: any;
-  state?: any;
-};
-
-type YandexDevice = {
-  id: string;
-  name: string;
-  type: string;
-  room?: string;
-  capabilities?: YandexCapability[];
-};
-
-type YandexGroup = {
-  id: string;
-  name: string;
-  type: string;
-  devices: string[];
-  capabilities?: YandexCapability[];
-};
+type YandexDevice = YandexEntity;
+type YandexGroup = YandexEntity;
 
 type YandexRoom = {
   id: string;
@@ -233,6 +243,7 @@ type ParsedDevice = {
   type: string | null;
   capabilities: string;
   target_ids: string;
+  provider_data: string;
 };
 
 /** Strip "devices.capabilities." prefix → short name */
@@ -240,12 +251,10 @@ const capShort = (type: string): string => type.replace('devices.capabilities.',
 
 /**
  * Parse Yandex /user/info response into flat device list.
- * Groups take priority — devices already inside a group are skipped as standalone.
+ * Keep groups and every individual device, with explicit membership and full descriptors.
  */
 function parseYandexData(userId: number, data: YandexInfoResponse): ParsedDevice[] {
   const entities: ParsedDevice[] = [];
-  const now = getNowUnix();
-
   // room_id → room_name
   const roomMap = new Map<string, string>();
   for (const r of data.rooms || []) roomMap.set(r.id, r.name);
@@ -254,15 +263,10 @@ function parseYandexData(userId: number, data: YandexInfoResponse): ParsedDevice
   const deviceMap = new Map<string, YandexDevice>();
   for (const d of data.devices || []) deviceMap.set(d.id, d);
 
-  // Track UUIDs already inside groups (to skip standalone)
-  const groupedDeviceIds = new Set<string>();
-
-  // 1. Groups first (e.g. "Свет" containing 3 lamps)
+  // Groups remain independently addressable.
   for (const g of data.groups || []) {
-    for (const id of g.devices || []) groupedDeviceIds.add(id);
-
     // Resolve room from first member device
-    const firstDevice = deviceMap.get(g.devices?.[0] || '');
+    const firstDevice = deviceMap.get(yandexMemberIds(g)[0] || '');
     const roomName = firstDevice?.room ? roomMap.get(firstDevice.room) || null : null;
 
     const caps = (g.capabilities || []).map(c => capShort(c.type));
@@ -276,14 +280,13 @@ function parseYandexData(userId: number, data: YandexInfoResponse): ParsedDevice
       native_id: g.id,
       type: g.type || null,
       capabilities: JSON.stringify(caps),
-      target_ids: JSON.stringify(g.devices || []),
+      target_ids: JSON.stringify(yandexMemberIds(g)),
+      provider_data: JSON.stringify(yandexSnapshot(g)),
     });
   }
 
-  // 2. Standalone devices not in any group (e.g. "Увлажнитель")
+  // Individual devices remain visible even when they belong to groups.
   for (const d of data.devices || []) {
-    if (groupedDeviceIds.has(d.id)) continue;
-
     const roomName = d.room ? roomMap.get(d.room) || null : null;
     const caps = (d.capabilities || []).map(c => capShort(c.type));
 
@@ -297,6 +300,7 @@ function parseYandexData(userId: number, data: YandexInfoResponse): ParsedDevice
       type: d.type || null,
       capabilities: JSON.stringify(caps),
       target_ids: JSON.stringify([d.id]),
+      provider_data: JSON.stringify(yandexSnapshot({...d,groups:(data.groups||[]).filter(g=>yandexMemberIds(g).includes(d.id)).map(g=>g.id)})),
     });
   }
 
@@ -399,6 +403,33 @@ export const syncZigbeeDevices = async (userId: number): Promise<{ synced: numbe
 };
 // ── Device CRUD ─────────────────────────────────────────────────────────────
 
+const storedYandex = (row: SmartDeviceRow): YandexEntity | null => {
+  try {
+    const data = JSON.parse(row.provider_data || '{}');
+    return data.id === row.native_id && Array.isArray(data.capabilities) ? data : null;
+  } catch {
+    return null;
+  }
+};
+const yandexDto = (
+  row: SmartDeviceRow,
+): Pick<
+  SmartDeviceDto,
+  'capability_details' | 'properties' | 'commands' | 'state' | 'observed_at' | 'members'
+> & { groups?: string[] } => {
+  const data = storedYandex(row);
+  if (!data) return {};
+  return {
+    capability_details: data.capabilities,
+    properties: data.properties ?? [],
+    commands: yandexCommands(data.capabilities),
+    state: data.state,
+    observed_at: data.observed_at,
+    ...(row.is_group
+      ? { members: yandexMemberIds(data).map((id) => 'yandex_device_' + id) }
+      : { groups: (data.groups ?? []).map((id) => 'yandex_group_' + id) }),
+  };
+};
 const rowToDto = (row: SmartDeviceRow): SmartDeviceDto => ({
   id: row.id,
   name: row.name,
@@ -407,40 +438,100 @@ const rowToDto = (row: SmartDeviceRow): SmartDeviceDto => ({
   is_group: row.is_group === 1,
   type: row.type,
   capabilities: JSON.parse(row.capabilities || '[]'),
+  ...(row.provider === 'yandex' ? yandexDto(row) : {}),
 });
 
 export const listSmartDevices = (userId: number): SmartDeviceDto[] => {
-  const rows = db.prepare(`SELECT * FROM smart_devices WHERE user_id = ? ORDER BY name COLLATE NOCASE`)
+  const rows = db
+    .prepare(`SELECT * FROM smart_devices WHERE user_id = ? ORDER BY name COLLATE NOCASE`)
     .all(userId) as SmartDeviceRow[];
   return rows.map(rowToDto);
 };
 
 /** Compact JSON for AI tool response (get_smart_devices) */
-export const listSmartDevicesForAi = (userId: number): string => {
-  const devices = db.prepare(`SELECT * FROM smart_devices WHERE user_id = ? ORDER BY name COLLATE NOCASE`)
-    .all(userId) as SmartDeviceRow[];
-  if (!devices.length) return 'No devices found. Ask the user to configure a provider and sync devices in settings.';
-  const compact = devices.map(d => {
-    let writableProperties: ZigbeeWritableProperty[] = [];
-    if (d.provider === 'zigbee') {
+export const listSmartDevicesForAi = async (userId: number, deviceId?: string): Promise<string> => {
+  if (deviceId !== undefined) {
+    if (typeof deviceId !== 'string' || !deviceId.trim())
+      return JSON.stringify({
+        status: 'error',
+        error: { code: 'device_id_required', message: 'Use an exact ID from get_smart_devices.' },
+      });
+    const row = findDeviceById(userId, deviceId.trim());
+    if (!row)
+      return JSON.stringify({
+        status: 'error',
+        error: {
+          code: 'device_not_found',
+          message: 'Call get_smart_devices without device_id to discover devices.',
+        },
+      });
+    if (row.provider === 'yandex') {
       try {
-        const parsed = JSON.parse(d.writable_properties || '[]');
-        if (Array.isArray(parsed)) writableProperties = parsed;
-      } catch {
-        writableProperties = [];
+        await refreshYandexDevice(userId, row);
+        const current = findDeviceById(userId, row.id);
+        return JSON.stringify({ status: 'success', device: deviceForAi(current), stale: false });
+      } catch (error) {
+        return JSON.stringify({
+          status: 'error',
+          error: yandexErrorDetails(error),
+          device: deviceForAi(row),
+          stale: true,
+        });
       }
     }
-    return {
-      id: d.id,
-      name: d.name,
-      room: d.room_name,
-      provider: d.provider,
-      type: d.type,
-      capabilities: JSON.parse(d.capabilities || '[]'),
-      ...(writableProperties.length ? { writable_properties: writableProperties } : {}),
-    };
+    return JSON.stringify({
+      status: 'success',
+      device: deviceForAi(row),
+      note: 'Zigbee state reading is not implemented; these are catalog descriptors.',
+    });
+  }
+  let refresh: unknown = { status: 'not_configured' },
+    stale = true;
+  if (getYandexToken(userId)) {
+    try {
+      await syncSmartHomeDevices(userId, 'yandex');
+      refresh = { status: 'success' };
+      stale = false;
+    } catch (error) {
+      refresh = { status: 'error', error: yandexErrorDetails(error) };
+    }
+  }
+  const rows = db
+    .prepare('SELECT * FROM smart_devices WHERE user_id = ? ORDER BY name COLLATE NOCASE')
+    .all(userId) as SmartDeviceRow[];
+  return JSON.stringify({
+    devices: rows.map((row) => ({
+      ...deviceForAi(row),
+      ...(row.provider === 'yandex' ? { stale } : {}),
+    })),
+    yandex_refresh: refresh,
   });
-  return JSON.stringify(compact, null, 2);
+};
+const deviceForAi = (row: SmartDeviceRow) => {
+  if (row.provider === 'yandex') {
+    const { capability_details, ...dto } = yandexDto(row);
+    return {
+      id: row.id,
+      name: row.name,
+      room: row.room_name,
+      provider: row.provider,
+      is_group: !!row.is_group,
+      type: row.type,
+      ...dto,
+      capabilities: capability_details ?? [],
+      ...(storedYandex(row) ? {} : { descriptor_status: 'refresh_required' }),
+    };
+  }
+  return {
+    id: row.id,
+    name: row.name,
+    room: row.room_name,
+    provider: row.provider,
+    is_group: !!row.is_group,
+    type: row.type,
+    capabilities: JSON.parse(row.capabilities || '[]'),
+    writable_properties: JSON.parse(row.writable_properties || '[]'),
+  };
 };
 
 // ── Sync dispatcher ──────────────────────────────────────────────────────────
@@ -454,27 +545,21 @@ export const syncSmartHomeDevices = async (userId: number, provider: string = 'y
   const token = getYandexToken(userId);
   if (!token) throw new Error('no_token');
 
-  const response = await fetch('https://api.iot.yandex.net/v1.0/user/info', {
-    headers: { Authorization: `Bearer ${token}` },
-  });
-
-  if (!response.ok) {
-    const raw = await response.text().catch(() => '');
-    throw new Error(`yandex_api_${response.status}: ${raw || 'empty'}`);
-  }
-
-  const data = await response.json() as YandexInfoResponse;
+  const data=await requestYandex(token,'user/info') as YandexInfoResponse;
+  if(!Array.isArray(data.devices)||!Array.isArray(data.groups)||!Array.isArray(data.rooms))
+    throw new YandexHomeError('invalid_catalog','Yandex returned an incomplete device catalog.');
+  if(getYandexToken(userId)!==token)throw new YandexHomeError('credentials_changed','Yandex credentials changed during discovery.');
   const parsed = parseYandexData(userId, data);
 
   const tx = db.transaction(() => {
     db.prepare(`DELETE FROM smart_devices WHERE user_id = ? AND provider = 'yandex'`).run(userId);
     const now = getNowUnix();
     const insert = db.prepare(`
-      INSERT INTO smart_devices (id, user_id, name, room_name, provider, is_group, native_id, type, capabilities, target_ids, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO smart_devices (id, user_id, name, room_name, provider, is_group, native_id, type, capabilities, target_ids, provider_data, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
     for (const d of parsed) {
-      insert.run(d.id, userId, d.name, d.room_name, d.provider, d.is_group, d.native_id, d.type, d.capabilities, d.target_ids, now);
+      insert.run(d.id, userId, d.name, d.room_name, d.provider, d.is_group, d.native_id, d.type, d.capabilities, d.target_ids, d.provider_data, now);
     }
     db.prepare(`UPDATE smart_home_settings SET synced_at = ? WHERE user_id = ? AND provider = 'yandex'`)
       .run(now, userId);
@@ -496,6 +581,8 @@ export const runSmartHomeControl = async (userId: number, args: SmartHomeArgs): 
 
   const device = findDeviceById(userId, deviceId);
   if (!device) return `Error: device with id "${deviceId}" not found. Run sync in settings.`;
+
+  if(device.provider==='yandex')return runYandexControl(userId,device,args);
 
   const action = args.action;
   if (!action || !['on', 'off', 'set_color', 'set_brightness', 'set_property'].includes(action)) {
@@ -570,83 +657,126 @@ export const runSmartHomeControl = async (userId: number, args: SmartHomeArgs): 
     return `Success: "${device.name}" → ${actionText}.`;
   }
 
-  // ── Yandex: HTTP API ──
-  const token = getYandexToken(userId);
-  if (!token) return 'Error: Yandex token not configured. Add it in settings.';
-
-  const onOffPayload = (value: boolean) => ({
-    type: 'devices.capabilities.on_off',
-    state: { instance: 'on', value }
-  });
-  const colorPayload = (hsv: { h: number; s: number; v: number }) => ({
-    type: 'devices.capabilities.color_setting',
-    state: { instance: 'hsv', value: hsv }
-  });
-  const brightnessPayload = (value: number) => ({
-    type: 'devices.capabilities.range',
-    state: { instance: 'brightness', value }
-  });
-
-  let actionsPayload: any[] = [];
-  let brightnessValue: number | null = null;
-
-  if (action === 'on') actionsPayload = [onOffPayload(true)];
-  if (action === 'off') actionsPayload = [onOffPayload(false)];
-  if (action === 'set_color') {
-    if (!args.color) return 'Tool error: color parameter required for set_color.';
-    const hsv = parseColorToHsv(args.color);
-    if (hsv === null) return `Tool error: could not parse color "${args.color}".`;
-    actionsPayload = [onOffPayload(true), colorPayload(hsv)];
-  }
-  if (action === 'set_brightness') {
-    if (args.brightness === undefined) return 'Tool error: brightness parameter required for set_brightness.';
-    let br = Number(args.brightness);
-    if (Number.isNaN(br)) br = 100;
-    if (br < 1) br = 1;
-    if (br > 100) br = 100;
-    brightnessValue = br;
-    actionsPayload = [onOffPayload(true), brightnessPayload(br)];
-  }
-
-  const targetIds: string[] = JSON.parse(device.target_ids);
-  const devicesPayload = targetIds.map(id => ({ id, actions: actionsPayload }));
-
-  try {
-    const response = await fetch('https://api.iot.yandex.net/v1.0/devices/actions', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${token}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({ devices: devicesPayload })
-    });
-
-    const raw = await response.text();
-    let data: any = {};
-    try { data = raw ? JSON.parse(raw) : {}; } catch { data = { raw }; }
-
-    if (!response.ok) return `Yandex API error (${response.status}): ${raw || 'empty response'}`;
-
-    const resultDevices = Array.isArray(data?.devices) ? data.devices : [];
-    const failed = resultDevices.filter((d: any) =>
-      Array.isArray(d?.capabilities) &&
-      d.capabilities.some((cap: any) => cap?.state?.action_result?.status === 'ERROR')
-    );
-
-    if (failed.length) {
-      const failedIds = failed.map((d: any) => d?.id).filter(Boolean).join(', ');
-      return `Command partially completed. Error on devices: ${failedIds || 'unknown'}.`;
-    }
-
-    const actionText = action === 'on'
-      ? 'turned on'
-      : action === 'off'
-        ? 'turned off'
-        : action === 'set_color'
-          ? `color changed to ${args.color}`
-          : `brightness set to ${brightnessValue ?? args.brightness}%`;
-    return `Success: "${device.name}" → ${actionText}.`;
-  } catch (err: any) {
-    return `Smart home control error: ${err?.message || String(err)}`;
-  }
+  return 'Tool error: unsupported smart home provider.';
 };
+
+async function refreshYandexDevice(
+  userId: number,
+  row: SmartDeviceRow,
+  token = getYandexToken(userId),
+): Promise<YandexEntity> {
+  if (!token) throw new YandexHomeError('no_token', 'Yandex token is not configured.');
+  const data = (await requestYandex(
+    token,
+    (row.is_group ? 'groups/' : 'devices/') + encodeURIComponent(row.native_id),
+  )) as YandexEntity;
+  if (
+    data.id !== row.native_id ||
+    !Array.isArray(data.capabilities) ||
+    (row.is_group && !Array.isArray(data.devices))
+  )
+    throw new YandexHomeError(
+      'invalid_device_response',
+      'Yandex returned incomplete or mismatched device data.',
+    );
+  if (getYandexToken(userId) !== token)
+    throw new YandexHomeError(
+      'credentials_changed',
+      'Yandex credentials changed during the request.',
+    );
+  const snapshot = yandexSnapshot(data);
+  db.prepare(
+    'UPDATE smart_devices SET provider_data = ?, capabilities = ?, target_ids = ? WHERE user_id = ? AND id = ?',
+  ).run(
+    JSON.stringify(snapshot),
+    JSON.stringify(snapshot.capabilities.map((cap) => capShort(cap.type))),
+    JSON.stringify(row.is_group ? yandexMemberIds(snapshot) : [snapshot.id]),
+    userId,
+    row.id,
+  );
+  return snapshot;
+}
+
+async function runYandexControl(
+  userId: number,
+  device: SmartDeviceRow,
+  args: SmartHomeArgs,
+): Promise<string> {
+  const target = { id: device.id, name: device.name, is_group: !!device.is_group };
+  let entity: YandexEntity;
+  try {
+    const token = getYandexToken(userId);
+    entity = await refreshYandexDevice(userId, device, token);
+    if (entity.state === 'offline')
+      throw new YandexHomeError('device_offline', 'Yandex reports this device or group offline.');
+    const caps = entity.capabilities;
+    let input: Parameters<typeof buildYandexAction>[1];
+    if (args.action === 'on' || args.action === 'off')
+      input = { capability: 'on_off', instance: 'on', value: args.action === 'on' };
+    else if (args.action === 'set_brightness')
+      input = { capability: 'range', instance: 'brightness', value: args.brightness };
+    else if (args.action === 'set_color') {
+      const hsv = typeof args.color === 'string' ? parseColorToHsv(args.color) : null;
+      if (!hsv)
+        throw new YandexHomeError('invalid_value', 'Use a supported color name or #RRGGBB.');
+      const model = caps.find((cap) => yandexCapabilityName(cap.type) === 'color_setting')
+        ?.parameters?.color_model;
+      if (model === 'rgb') {
+        const normalized = COLOR_NAME_TO_HEX[args.color.trim().toLowerCase()] ?? args.color;
+        input = {
+          capability: 'color_setting',
+          instance: 'rgb',
+          value: parseInt(normalized.replace('#', '').replace(/\s/g, ''), 16),
+        };
+      } else input = { capability: 'color_setting', instance: 'hsv', value: hsv };
+    } else if (args.action === 'set_capability')
+      input = {
+        capability: args.capability,
+        instance: args.instance,
+        value: args.value,
+        relative: args.relative,
+      };
+    else
+      throw new YandexHomeError(
+        'unsupported_action',
+        'For Yandex use set_capability with a capability, instance and value from commands.',
+      );
+    const action = buildYandexAction(caps, input),
+      targets = device.is_group ? yandexMemberIds(entity) : [device.native_id];
+    if (!targets.length)
+      throw new YandexHomeError('empty_group', 'This group has no target devices.');
+    const result = await requestYandex(
+      token,
+      device.is_group
+        ? 'groups/' + encodeURIComponent(device.native_id) + '/actions'
+        : 'devices/actions',
+      device.is_group
+        ? { actions: [action] }
+        : { devices: [{ id: device.native_id, actions: [action] }] },
+    );
+    const summary = yandexActionResults(result, targets, [action]);
+    const output: Record<string, unknown> = {
+      ...summary,
+      provider: 'yandex',
+      device: target,
+      requested_actions: [action],
+      confirmation: 'provider_action_result',
+    };
+    if (summary.status === 'success' || summary.status === 'partial') {
+      try {
+        output.state_after = await refreshYandexDevice(userId, device, token);
+      } catch (error) {
+        output.observation_error = yandexErrorDetails(error);
+      }
+    }
+    return JSON.stringify(output);
+  } catch (error) {
+    return JSON.stringify({
+      status: 'error',
+      provider: 'yandex',
+      device: target,
+      error: yandexErrorDetails(error),
+      ...(entity ? { available_commands: yandexCommands(entity.capabilities) } : {}),
+    });
+  }
+}

@@ -2178,10 +2178,10 @@ export const toolDefinitions = [
     type: 'function',
     function: {
       name: 'get_smart_devices',
-      description: 'Returns a list of all user smart home devices with their IDs, names, rooms, and capabilities. CALL FIRST if you do not know the exact device_id of the device.',
+      description: 'Discovers smart home devices and groups. For Yandex returns actual capability descriptors, commands with value schemas, sensor properties, reported states and timestamps. Pass device_id to read fresh state for one device/group. Read commands before control; measured humidity in properties is distinct from a target setpoint in range capabilities. Never infer missing measurements, mode names or failure causes.',
       parameters: {
         type: 'object',
-        properties: {}
+        properties: { device_id: { type: 'string', description: 'Optional exact device/group ID from this tool. Omit to discover all devices; provide to read current state.' } }
       }
     }
   },
@@ -2189,7 +2189,7 @@ export const toolDefinitions = [
     type: 'function',
     function: {
       name: 'control_smart_home',
-      description: 'Controls a smart home device by its device_id. First call get_smart_devices. For Zigbee properties not covered by the standard actions, use set_property with an exact property from writable_properties.',
+      description: 'Controls an owned smart home device/group. Read get_smart_devices first. For Yandex use set_capability with an exact capability and instance from commands, and a value matching its schema. Validation uses fresh device metadata. Report success only when status is success; partial/error/unconfirmed are not full success. Preserve returned error codes and do not guess causes or retry physical actions automatically. Zigbee set_property remains available for writable_properties.',
       parameters: {
         type: 'object',
         properties: {
@@ -2199,8 +2199,8 @@ export const toolDefinitions = [
           },
           action: {
             type: 'string',
-            enum: ['on', 'off', 'set_color', 'set_brightness', 'set_property'],
-            description: 'Standard actions control power, color, or brightness. set_property controls any writable Zigbee2MQTT property listed by get_smart_devices.'
+            enum: ['on', 'off', 'set_color', 'set_brightness', 'set_property', 'set_capability'],
+            description: 'set_capability controls advertised Yandex functions (humidity, fan speed, modes, toggles, colors, etc.). on/off/set_color/set_brightness are compatible shortcuts and still validate actual support. set_property is for Zigbee only.'
           },
           color: {
             type: 'string',
@@ -2208,15 +2208,18 @@ export const toolDefinitions = [
           },
           brightness: {
             type: 'number',
-            description: 'Brightness level from 1 to 100. Used only with action=set_brightness.'
+            description: 'Brightness for set_brightness. Use the actual advertised range; invalid values are rejected, not clamped.'
           },
+          capability: { type: 'string', description: 'For set_capability: exact capability from commands, such as range, mode, toggle or color_setting.' },
+          instance: { type: 'string', description: 'For set_capability: exact command instance, such as humidity or backlight. Never substitute brightness for humidity.' },
+          relative: { type: 'boolean', description: 'For range only: true means a relative change. Required for commands marked relative_only.' },
           property: {
             type: 'string',
             description: 'Exact Zigbee property from writable_properties. Used only with action=set_property.'
           },
           value: {
             type: 'string',
-            description: 'Value for set_property. Use plain text for text/enum values and JSON text for numbers, booleans, objects, or arrays, e.g. 22, heat, true, or {"x":0.4,"y":0.3}.'
+            description: 'Value for set_capability or Zigbee set_property. Plain text for string/enum values; JSON text for numbers, booleans or objects, e.g. 50, auto, true, or {"h":120,"s":100,"v":80}. Match the advertised schema, units, range and step.'
           }
         },
         required: ['device_id', 'action']
@@ -2235,7 +2238,7 @@ export const toolDefinitions = [
           delay_seconds: { type: 'number', description: 'Delay in seconds from now, e.g. 60.' },
           execute_at: { type: 'number', description: 'Legacy field: Unix timestamp in seconds. Use only if local_time/delay_seconds are not suitable.' },
           task_type: { type: 'string', enum: ['message', 'smart_home', 'ai_instruction'], description: 'message - reminder, smart_home - smart home command, ai_instruction - schedule AI instruction execution (web search, email check, data analysis, etc. — AI will call the needed tools itself).' },
-          payload: { type: 'string', description: 'For message: reminder text. For smart_home: JSON string with device_id and action (on, off, set_color, set_brightness, or Zigbee set_property with property and value). For ai_instruction: a concise, self-contained instruction describing what to do and when the user wants an update, e.g. "Check for new messages from Alex; notify me only if there are any." No empty-answer rules, output format, or completion-tool instructions are needed in the task text.' },
+          payload: { type: 'string', description: 'For message: reminder text. For smart_home: JSON string with device_id and action (Yandex set_capability with capability, instance and value; compatible on/off/set_color/set_brightness; Zigbee set_property with property and value). For ai_instruction: a concise, self-contained instruction describing what to do and when the user wants an update, e.g. "Check for new messages from Alex; notify me only if there are any." No empty-answer rules, output format, or completion-tool instructions are needed in the task text.' },
           target_mode: { type: 'string', enum: ['chat', 'new_chat'], description: 'Where to deliver the result. chat (default) uses target_chat_id; "current_chat" uses the personal chat that originated this tool call. new_chat delivers into a fresh personal chat. Silent AI runs do not create a chat.' },
           target_chat_id: { anyOf: [{ type: 'number' }, { type: 'string', enum: ['current_chat'] }], description: 'Target chat for target_mode=chat ONLY: a chat ID of the user\'s own personal chat, or the literal string "current_chat" (default) - bound to the originating conversation ID right away. Must be null/omitted for new_chat. Shared rooms and other users\' chats are forbidden (the tool will return an error).' },
           recurrence_type: { type: 'string', enum: ['once', 'daily', 'weekly'], description: 'Schedule type: once - one time, daily - every day, weekly - every week.' },
@@ -4064,7 +4067,7 @@ export const runTool = async (user: UserRecord, timezoneOffset: number, toolName
     return searchChatAttachment(user.id, attachmentUrl, query, Number(parsed.max_results) || 5, context);
   }
 
-  if (toolName === 'get_smart_devices') return listSmartDevicesForAi(user.id);
+  if (toolName === 'get_smart_devices') return listSmartDevicesForAi(user.id, parsed.device_id);
   if (toolName === 'control_smart_home') return runSmartHomeControl(user.id, parsed as SmartHomeArgs);
   if (toolName === 'set_user_timezone') return runSetUserTimezone(user.id, parsed as SetTimezoneArgs);
   if (toolName === 'random_roll') return runRandomRoll(parsed);
