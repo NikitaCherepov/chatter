@@ -924,6 +924,32 @@ export const forkChat = (
       db.prepare('UPDATE chat_memory_settings SET user_instructions = ?, use_user_instructions = ?, user_instructions_mode = ?, persona_override_id = ? WHERE user_id = ? AND chat_id = ?')
         .run(sourceInstructions.user_instructions, sourceInstructions.use_user_instructions, sourceInstructions.user_instructions_mode, sourceInstructions.persona_override_id, userId, newChatId);
     }
+    // Surveys are private account settings, copied independently of the message anchor.
+    // New ids isolate answers/drafts and the desktop's questionnaire draft storage.
+    const sourceSurveys = db.prepare(`
+      SELECT id, input_json FROM player_instruction_surveys
+      WHERE user_id = ? AND scope = 'chat' AND target_id = ?
+      ORDER BY created_at ASC, rowid ASC
+    `).all(userId, sourceChatId) as Array<{ id: string; input_json: string }>;
+    const surveyIds = new Map(sourceSurveys.map(survey => [survey.id, crypto.randomUUID()]));
+    const copySurvey = db.prepare(`
+      INSERT INTO player_instruction_surveys (
+        id, user_id, scope, target_id, chat_id, model_id, brief, include_history,
+        base_instructions, input_json, questionnaire_json, answers_json, draft, applied_text, created_at
+      ) SELECT ?, user_id, scope, ?, ?, model_id, brief, include_history,
+        base_instructions, ?, questionnaire_json, answers_json, draft, applied_text, created_at
+      FROM player_instruction_surveys WHERE id = ? AND user_id = ?
+    `);
+    for (const survey of sourceSurveys) {
+      const input = JSON.parse(survey.input_json);
+      if (typeof input.parent_survey_id === 'string') {
+        const parentId = surveyIds.get(input.parent_survey_id);
+        if (parentId) input.parent_survey_id = parentId;
+        else delete input.parent_survey_id;
+      }
+      copySurvey.run(surveyIds.get(survey.id), newChatId, newChatId, JSON.stringify(input), survey.id, userId);
+    }
+
     // 3. Bump the new chat's updated_at.
     db.prepare('UPDATE user_chats SET updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ?')
       .run(newChatId, userId);
