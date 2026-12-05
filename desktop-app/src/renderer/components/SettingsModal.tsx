@@ -3,6 +3,7 @@ import {UtilityGeneration} from './UtilityGeneration';
 import { ChatLayoutPanel } from './ChatLayoutPanel';
 import type { ChatLayoutProfile } from '../lib/chat-layout-schema';
 import type { ChatLayouts } from '../lib/chat-layout-service';
+import {WidgetsPanel} from './WidgetsPanel';
 import { AppearancePanel } from './AppearancePanel';
 import {ThemeEffectsControls} from './ThemeEffectsControls';
 import type { AppearanceProfile } from '../lib/appearance-schema';
@@ -2574,6 +2575,7 @@ export function SettingsModal({
             </div>
           )}
 
+          {section === 'widgets' && <WidgetsPanel onArrange={onClose}/>}
           {section === 'app' && (
             <div className={s.panel}>
               <div className={s.panelTitle}>{t('settings.sections.app')}</div>

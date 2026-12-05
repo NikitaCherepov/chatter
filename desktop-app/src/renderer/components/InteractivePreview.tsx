@@ -21,15 +21,19 @@ type AppearanceBridge = {
   resolvePendingImage?: (id: string) => string | null;
   onVisibility?:(visible:boolean)=>void;
   onReady?:()=>void;
+  onHover?:(hovered:boolean)=>void;
+  clipElement?:()=>Element|null;
+  onCaptureReady?:(capture:(()=>Promise<string|null>)|null)=>void;
 };
 
-export function InteractivePreview({ source, language, visible, appearance, project, themeId }: {
+export function InteractivePreview({ source, language, visible, appearance, project, themeId, sample = false }: {
   source: string;
   language: InteractiveLanguage;
   visible: boolean;
   appearance?: AppearanceBridge;
   project?: AppearanceProject;
   themeId?: string;
+  sample?: boolean;
 }) {
   const { t } = useTranslation();
   const appearanceRef = useRef(appearance);
@@ -50,6 +54,7 @@ export function InteractivePreview({ source, language, visible, appearance, proj
   const [expanded, setExpanded] = useState(false);
   const errorLabel = t('interactivePreview.error');
   const available = typeof window.electronAPI?.interactiveCreate === 'function';
+  const startVisible=Boolean(bridge)||seen;
 
   useEffect(() => {
     if (!slot.current) return;
@@ -61,7 +66,7 @@ export function InteractivePreview({ source, language, visible, appearance, proj
   }, []);
 
   useEffect(() => {
-    if (!available || (!seen&&!bridge) || stopped) return;
+    if (!available || !startVisible || stopped) return;
     let disposed = false;
     setPhase('loading');
     // Capabilities belong to this running preview. A parent refresh must not
@@ -81,6 +86,7 @@ export function InteractivePreview({ source, language, visible, appearance, proj
       setPhase('failed');appearanceRef.current?.onFailure(failure);
     };
     const applyStatus = (status: InteractiveStatus) => {
+      if(status.hovered!==undefined)appearanceRef.current?.onHover?.(status.hovered);
       if(status.visible!==undefined)appearanceRef.current?.onVisibility?.(status.visible);
       setPhase(status.phase);
       if (status.confirmations !== undefined)
@@ -157,10 +163,11 @@ export function InteractivePreview({ source, language, visible, appearance, proj
         appearanceRef.current?.onRequestComplete?.(event.request);
       })();
     }) : () => {};
-    void api.interactiveCreate({ source, language, project, dark: document.documentElement.dataset.theme === 'dark', errorLabel, bridge, themeId })
+    void api.interactiveCreate({ source, language, project, dark: document.documentElement.dataset.theme === 'dark', errorLabel, bridge, themeId, sample })
       .then(created => {
         if (disposed) { void api.interactiveStop(created); return; }
         id.current = created;
+        appearanceRef.current?.onCaptureReady?.(()=>api.interactiveSnapshot?.(created)??Promise.resolve(null));
         if (appearanceRef.current)
           void api.appearanceShellState(created, appearanceRef.current.state).catch(() => {});
         const pending = pendingStatuses.get(created);
@@ -170,12 +177,12 @@ export function InteractivePreview({ source, language, visible, appearance, proj
         if (!disposed) failed('load',String(error?.message??error).slice(0,500),typeof error?.stack==='string'?error.stack.slice(0,4000):undefined);
       });
     return () => {
-      disposed = true; unsubscribe(); unsubscribeActions(); unsubscribeImages(); unsubscribeDocuments(); unsubscribeCancel?.();
+      disposed = true; appearanceRef.current?.onCaptureReady?.(null);unsubscribe(); unsubscribeActions(); unsubscribeImages(); unsubscribeDocuments(); unsubscribeCancel?.();
       requests.forEach((abort,requestId)=>{abort.abort();appearanceRef.current?.onCancelRequest?.(requestId);});requests.clear();
       appearanceRef.current?.onVisibility?.(false);
       if (id.current) { void api.interactiveStop(id.current).catch(() => {}); id.current = null; }
     };
-  }, [available, seen, stopped, source, project, language, errorLabel, run, bridge, themeId]);
+  }, [available, startVisible, stopped, source, project, language, errorLabel, run, bridge, themeId, sample]);
 
   useEffect(() => {
     if (appearance && id.current)
@@ -214,12 +221,12 @@ export function InteractivePreview({ source, language, visible, appearance, proj
         const rect = element.getBoundingClientRect();
         let left = Math.max(0, rect.left), top = Math.max(40, rect.top);
         let right = Math.min(innerWidth, rect.right), bottom = Math.min(innerHeight, rect.bottom);
-        for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+        for (let parent = appearanceRef.current?.clipElement?.()?.parentElement??element.parentElement; parent; parent = parent.parentElement) {
           const style = getComputedStyle(parent), bounds = parent.getBoundingClientRect();
           if (/(auto|scroll|hidden|clip)/.test(style.overflowX)) { left = Math.max(left, bounds.left); right = Math.min(right, bounds.right); }
           if (/(auto|scroll|hidden|clip)/.test(style.overflowY)) { top = Math.max(top, bounds.top); bottom = Math.min(bottom, bounds.bottom); }
         }
-        const modal = [...document.querySelectorAll<HTMLElement>('[aria-modal="true"]')].some(node => node !== overlay.current
+        const modal = [...document.querySelectorAll<HTMLElement>('[aria-modal="true"]')].some(node => node !== overlay.current && !node.contains(element)
           && node.getClientRects().length && getComputedStyle(node).visibility !== 'hidden' && getComputedStyle(node).display !== 'none');
         // Native WebContentsView sits above DOM z-index. Yield its surface while a
         // foreground menu/tooltip overlaps it; never stop/recreate the running UI.

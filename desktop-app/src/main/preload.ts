@@ -11,12 +11,16 @@ contextBridge.exposeInMainWorld('electronAPI', {
   releasePickedAttachments: (id: string) => ipcRenderer.invoke('composer:release-picked-files', id),
   interactiveCreate: (input: InteractiveInput) => ipcRenderer.invoke('interactive-preview:create', input),
   customThemeTool: (payload:unknown)=>ipcRenderer.invoke('theme-tools:request',payload),
+  localWidgets:(payload:unknown)=>ipcRenderer.invoke('widgets:manage',payload),
+  widgetStorageId:(scope:string,id:string)=>ipcRenderer.invoke('widgets:storage-id',scope,id),
+  onWidgetsChanged:(callback:()=>void)=>{const listener=()=>callback();ipcRenderer.on('widgets:changed',listener);return()=>ipcRenderer.removeListener('widgets:changed',listener);},
   localAppearance: (payload: unknown) => ipcRenderer.invoke('themes:manage', payload),
   onLocalAppearanceChanged: (callback: () => void) => {
     const listener = () => callback();
     ipcRenderer.on('themes:changed', listener);
     return () => ipcRenderer.removeListener('themes:changed', listener);
   },
+  interactiveSnapshot:(id:string)=>ipcRenderer.invoke('interactive-preview:snapshot',id),
   interactivePlace: (placement: InteractivePlacement) => ipcRenderer.invoke('interactive-preview:place', placement),
   interactiveStop: (id: string) => ipcRenderer.invoke('interactive-preview:stop', id),
   appearanceShellState: (id: string, state: AppearanceShellState) =>

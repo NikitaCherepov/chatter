@@ -83,6 +83,8 @@ Per theme: 256 runtime files and 500,000 source characters TOTAL, including unus
 Runtime extensions: .ts/.tsx/.js/.jsx/.css/.json/.html (depth 8); theme.json, tsconfig.json, .d.ts, node_modules and hidden folders are excluded. React supports relative/index imports, JS-to-TS resolution and @/ aliases; the entry default-exports a component. HTML uses relative scripts/styles with explicit filenames. General network access is blocked.
 
 Local raster backgrounds use assets/image.png (PNG/JPEG/WebP/GIF, up to 8 MiB); HTTPS background links remain external. Shell assets have separate budgets; see docs/effects.md. ZIP import/export supports the full project plus service files/assets (up to 1024 file entries and 96 MiB total). Generated code need not fit into one file.
+
+- Application tools without an LLM intermediary: [docs/runtime-tools.md](docs/runtime-tools.md). Live catalog, original tool arguments, existing approvals; hooks work in themes and widgets.
 `;
 
 export const THEME_GUIDES: Record<string, string> = {

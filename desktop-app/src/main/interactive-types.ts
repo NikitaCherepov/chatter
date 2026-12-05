@@ -8,6 +8,7 @@ export type InteractiveStatus = {
   reset?: boolean;
   confirmations?: boolean;
   visible?: boolean;
+  hovered?: boolean;
   reason?: 'render'|'unresponsive'|'renderer-gone'|'watchdog'|'startup-timeout'|'load';
   detail?:string;
   stack?:string;
@@ -24,6 +25,8 @@ export type InteractiveInput = {
   errorLabel: string;
   bridge?: 'appearance-chat-list-v1';
   themeId?: string;
+  /** Local read-only gallery: no tools, settings, actions or persistent writes. */
+  sample?: boolean;
   project?: AppearanceProject;
 };
 export type InteractivePlacement = {

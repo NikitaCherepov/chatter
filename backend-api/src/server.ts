@@ -34,6 +34,7 @@ import { listMapPins, getMapPinById, createMapPin, updateMapPin, deleteMapPin } 
 import { sendMessageThroughAi, generateAdminOutreach, callLiteAi, ensureUtilityAiQuota, chargeUtilityAiCompletion, getModelsCatalog, getAutoReasoningLevels, getAutoVisionSupport, abortChatGeneration, abortUserGenerations, beginActiveHitlWait, endActiveHitlWait, getUpdateState, setUpdatePrepare, forceAbortActiveGenerations, clearUpdatePrepare, resolveManualModel } from './services/ai.js';
 import { initSubagentRunner } from './services/subagents/runner.js';
 import { listSubagentCatalog, validateSubagentCatalogMetadata } from './services/subagents/registry.js';
+import {registerRuntimeServices} from './services/runtime-services.js';
 import { utilityAiStream } from './services/utility-ai-stream.js';
 import { runCompletion, runTool, throwIfAborted, withAbort, toolDefinitions, normalizeTokenUsage, getTaskAllowedToolNames, buildDescribeImageTool, modelSupportsVision } from './services/ai.js';
 import { listMacros, getMacroById, getEnabledMacros, createMacro, updateMacro, deleteMacro } from './services/macros.js';
@@ -4267,6 +4268,7 @@ app.put('/api/v1/prompts/custom', (req: AuthedRequest, res) => {
 
 // AI prompt generation — uses user's preferred model (or auto PRO)
 registerThemeAiRoutes(app,accountIdFromRequest);
+registerRuntimeServices(app,accountIdFromRequest);
 app.post('/api/v1/prompts/generate', async (req: AuthedRequest, res) => {
   const stream = utilityAiStream(req, res);
   res.setTimeout(600000);

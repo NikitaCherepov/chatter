@@ -78,6 +78,19 @@ function cancelSettingsRequest(requestId:string){
   ipcRenderer.send('appearance-shell:cancel-request',requestId);
   pending.reject(new Error('settings_request_canceled'));return true;
 }
+function cancelServiceRequest(requestId:string){
+  const pending=documentRequests.get(requestId);if(pending?.request.method!=='service')return false;
+  documentRequests.delete(requestId);clearTimeout(pending.timer);ipcRenderer.send('appearance-shell:cancel-request',requestId);pending.reject(new Error('runtime_canceled'));return true;
+}
+function serviceRequest(operation:string,params:object={},key?:string):Promise<any>{
+  if(!state?.scopeId||documentRequests.size>=4)return Promise.reject(new Error('runtime_unavailable'));
+  if(typeof operation!=='string'||!/^[a-zA-Z0-9_.-]{1,128}$/.test(operation))return Promise.reject(new Error('runtime_bad_params'));
+  const requestId=key??'service-'+ ++documentSequence;
+  if(typeof requestId!=='string'||!/^[-a-zA-Z0-9_]{1,100}$/.test(requestId)||documentRequests.has(requestId))return Promise.reject(new Error('runtime_bad_params'));
+  let checked;try{const encoded=JSON.stringify(params);if(encoded.length>65536)throw Error();checked=JSON.parse(encoded);if(!checked||typeof checked!=='object'||Array.isArray(checked))throw Error();}catch{return Promise.reject(new Error('runtime_bad_params'));}
+  const request={method:'service' as const,operation:operation as import('./runtime-services-types').RuntimeOperation,params:checked,scopeId:state.scopeId,requestId};
+  return new Promise((resolve,reject)=>{const timer=setTimeout(()=>{documentRequests.delete(requestId);ipcRenderer.send('appearance-shell:cancel-request',requestId);reject(new Error('runtime_timeout'));},600000);documentRequests.set(requestId,{request,resolve,reject,timer});ipcRenderer.send('appearance-shell:request',request);});
+}
 function cancelAiRequest(requestId:string){
   const pending=documentRequests.get(requestId);if(pending?.request.method!=='ai')return false;
   documentRequests.delete(requestId);clearTimeout(pending.timer);ipcRenderer.send('appearance-shell:cancel-request',requestId);pending.reject(new Error('ai_canceled'));return true;
@@ -106,6 +119,7 @@ ipcRenderer.on('appearance-shell:state', (_event, next: AppearanceShellState) =>
   notifyEnvironment();
   for (const [id, pending] of documentRequests) {
     const request = pending.request;
+    if(request.method==='service'){if(request.scopeId!==next.scopeId){clearTimeout(pending.timer);documentRequests.delete(id);ipcRenderer.send('appearance-shell:cancel-request',id);pending.reject(new Error('runtime_scope_changed'));}continue;}
     if(request.method==='ai'){
       if(request.scopeId!==next.scopeId){clearTimeout(pending.timer);documentRequests.delete(id);ipcRenderer.send('appearance-shell:cancel-request',id);pending.reject(new Error('ai_scope_changed'));}
       continue;
@@ -306,6 +320,8 @@ contextBridge.exposeInMainWorld('chatter', {
   generateImage:(params:ThemeImageOptions,onProgress?:(event:ThemeAiEvent)=>void,key?:string):Promise<ThemeGeneratedImage>=>aiRequest('generateImage',params,onProgress,key),
   runDecision:(params:import('./theme-ai-types').ThemeDecisionOptions,onProgress?:(event:ThemeAiEvent)=>void,key?:string):Promise<import('./theme-ai-types').ThemeDecisionResult>=>aiRequest('runDecision',params,onProgress,key),
   cancelAiRequest,
+  callService:serviceRequest,cancelServiceRequest,
+  tools:{list:()=>serviceRequest('tools.list'),call:serviceRequest,cancel:cancelServiceRequest},
   assetSource,
   getThemeEnvironment:environment,
   subscribeThemeEnvironment:(listener:(value:unknown)=>void)=>{environmentListeners.add(listener);listener(environment());return()=>{environmentListeners.delete(listener);};},
@@ -509,3 +525,9 @@ window.addEventListener('keydown', event => {
     if (!modal && !event.defaultPrevented) ipcRenderer.send('appearance-shell:escape');
   }, 0);
 }, true);
+
+let widgetPointerInside=false;
+const reportWidgetPointer=(inside:boolean)=>{if(widgetPointerInside===inside)return;widgetPointerInside=inside;ipcRenderer.send('appearance-shell:hover',inside);};
+document.addEventListener('pointerover',()=>reportWidgetPointer(true),true);
+document.addEventListener('pointerout',event=>{if(!event.relatedTarget)reportWidgetPointer(false);},true);
+window.addEventListener('blur',()=>reportWidgetPointer(false));

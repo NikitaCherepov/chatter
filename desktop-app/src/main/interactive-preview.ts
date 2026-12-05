@@ -1,3 +1,4 @@
+import {InteractiveSample} from './interactive-sample';
 import {appearanceConversation} from './appearance-shell-types';
 import { parseToolPlacement, type ThemeToolPlacement } from './tool-surfaces-types';
 import type { ThemeToolHosts } from './theme-tool-hosts';
@@ -67,9 +68,11 @@ export class InteractivePreviews {
 
   create(owner: WebContents, raw: unknown): string {
     const input = validateInteractiveInput(raw);
+    const sample=input.sample?new InteractiveSample(input.project?.files['widget.json']):null;
     const host = BrowserWindow.fromWebContents(owner);
     if (!host) throw new Error('Preview owner unavailable');
-    if (this.entries.size >= 4) {
+    // Managed shells/widgets are persistent application surfaces, not transient message previews.
+    if (!input.bridge && [...this.entries.values()].filter(entry=>!entry.appearance).length >= 4) {
       const idle = [...this.entries.values()].find(entry => !entry.visible && !entry.appearance);
       if (!idle) throw new Error('Too many active previews');
       this.remove(idle.id, 'stopped');
@@ -107,7 +110,7 @@ export class InteractivePreviews {
         catch{return new Response('',{status:404});}
       }
       if (input.bridge && resource.hostname === id && resource.pathname === '/_image' && request.method === 'GET')
-        return this.loadAppearanceImage(id, resource);
+        return sample?new Response('',{status:403}):this.loadAppearanceImage(id, resource);
       if (request.method === 'GET' && projectResource(resource)) return new Response(input.project!.files[resource.pathname.slice(1)], { headers: {
         'Content-Type': resource.pathname.endsWith('.css') ? 'text/css; charset=utf-8' : 'text/javascript; charset=utf-8',
         'Access-Control-Allow-Origin': '*', 'X-Content-Type-Options': 'nosniff',
@@ -138,7 +141,7 @@ export class InteractivePreviews {
     this.entries.set(id, entry);
     owner.once('destroyed', gone);
     const contents = view.webContents;
-    if (input.themeId && this.storage) {
+    if (!sample && input.themeId && this.storage) {
       const unsubscribe = this.storage.subscribe(input.themeId, (snapshot, origin) => {
         if (origin !== id && !contents.isDestroyed()) contents.send('appearance-shell:storage-changed', snapshot);
       });
@@ -158,6 +161,11 @@ export class InteractivePreviews {
     contents.on('will-attach-webview', event => event.preventDefault());
     contents.on('ipc-message', (event, channel, value) => {
       if (!entry.appearance || event.senderFrame !== contents.mainFrame || !this.entries.has(id)) return;
+      if(sample&&!['appearance-shell:ready','appearance-shell:failed','appearance-shell:diagnostic'].includes(channel)){
+        const reply=sample.handle(channel,value);if(reply)contents.send(reply.channel,reply.value);
+        return;
+      }
+      if(channel==='appearance-shell:hover'){if(typeof value==='boolean')this.emit(entry,'ready',{hovered:value&&entry.visible});return;}
       if (channel === 'appearance-shell:tool-place') {
         const placement = parseToolPlacement(value);
         const tools = entry.appearance.state?.tools;
@@ -170,7 +178,7 @@ export class InteractivePreviews {
       }
       if(channel==='appearance-shell:cancel-request'){
         const pending=typeof value==='string'?entry.documentRequests.get(value):undefined;
-        if(pending)this.resolveAppearanceDocument(owner,id,value,null,pending.request.method==='ai'?'ai_canceled':'settings_request_canceled');
+        if(pending)this.resolveAppearanceDocument(owner,id,value,null,pending.request.method==='service'?'runtime_canceled':pending.request.method==='ai'?'ai_canceled':'settings_request_canceled');
         return;
       }
       if(channel==='appearance-shell:custom-tools'){
@@ -234,9 +242,9 @@ export class InteractivePreviews {
         if(!request&&value?.method==='ai'&&typeof value.requestId==='string'&&value.requestId.length<=100){contents.send('appearance-shell:result',{requestId:value.requestId,error:'ai_invalid_request'});return;}
         if (!request || !entry.appearance.state || !canReadAppearanceRequest(entry.appearance.state, request)
             || request.method === 'settings' && !canRequestSettings(entry.appearance.state.settings, request)
-            || request.method === 'ai' && !entry.visible
+            || (request.method === 'ai'||request.method==='service') && !entry.visible
             || entry.documentRequests.has(request.requestId) || entry.documentRequests.size >= 4) {
-          if (request) contents.send('appearance-shell:result', { requestId: request.requestId, error: request.method === 'ai'?'ai_unavailable':request.method === 'settings' ? 'settings_request_unavailable' : 'attachment_request_unavailable' });
+          if (request) contents.send('appearance-shell:result', { requestId: request.requestId, error: request.method==='service'?'runtime_unavailable':request.method === 'ai'?'ai_unavailable':request.method === 'settings' ? 'settings_request_unavailable' : 'attachment_request_unavailable' });
           return;
         }
         if (request.method === 'settings') {
@@ -244,9 +252,9 @@ export class InteractivePreviews {
           if (Date.now() - bridge.window >= 1000) { bridge.window = Date.now(); bridge.count = 0; }
           if (++bridge.count > 60) { contents.send('appearance-shell:result', { requestId: request.requestId, error: 'settings_request_unavailable' }); return; }
         }
-        const requestId = request.requestId, settings = request.method === 'settings',ai=request.method==='ai';
-        const timer = setTimeout(() => this.resolveAppearanceDocument(owner, id, requestId, null, ai?'ai_timeout':settings ? 'settings_request_timeout' : 'attachment_request_timeout'), settings||ai ? THEME_AI_TIMEOUT_MS : 30000);
-        entry.documentRequests.set(requestId, { request: settings||ai ? { ...request, params: {} } : request, timer });
+        const requestId = request.requestId, settings = request.method === 'settings',ai=request.method==='ai',service=request.method==='service';
+        const timer = setTimeout(() => this.resolveAppearanceDocument(owner, id, requestId, null, service?'runtime_timeout':ai?'ai_timeout':settings ? 'settings_request_timeout' : 'attachment_request_timeout'), settings||ai||service ? THEME_AI_TIMEOUT_MS : 30000);
+        entry.documentRequests.set(requestId, { request: settings||ai||service ? { ...request, params: {} } : request, timer });
         owner.send('interactive-preview:appearance-document', { id, request });
         return;
       }
@@ -369,7 +377,7 @@ export class InteractivePreviews {
       this.syncTools(entry);
     }
     for (const [requestId, pending] of entry.documentRequests) if (!canReadAppearanceRequest(state, pending.request))
-      this.resolveAppearanceDocument(owner, id, requestId, null, pending.request.method === 'ai' ? 'ai_scope_changed' : pending.request.method === 'settings' ? 'settings_scope_changed' : 'attachment_scope_changed');
+      this.resolveAppearanceDocument(owner, id, requestId, null, pending.request.method==='service'?'runtime_scope_changed':pending.request.method === 'ai' ? 'ai_scope_changed' : pending.request.method === 'settings' ? 'settings_scope_changed' : 'attachment_scope_changed');
     for (const pending of entry.imageRequests.values()) {
       if (!this.imageScopeCurrent(entry, pending.request)) { pending.controller.abort(); pending.resolve(null); }
     }
@@ -418,6 +426,15 @@ export class InteractivePreviews {
     if(entry.appearance&&!entry.view.webContents.isLoading())this.emit(entry,'ready',{visible});
   }
 
+  /** Snapshot only the caller's own widget surface for its drag preview. */
+  async snapshot(owner:WebContents,id:string):Promise<string|null>{
+    const entry=this.entries.get(id);
+    if(!entry||entry.owner!==owner||!entry.visible||entry.view.webContents.isDestroyed())return null;
+    const scope=entry.appearance?.state?.scopeId;
+    const image=await entry.view.webContents.capturePage();
+    if(this.entries.get(id)!==entry||entry.owner!==owner||entry.appearance?.state?.scopeId!==scope||entry.view.webContents.isDestroyed())return null;
+    return image.resize({width:Math.min(480,image.getSize().width)}).toDataURL();
+  }
   stop(owner: WebContents, id: string): void {
     if (this.entries.get(id)?.owner === owner) this.remove(id, 'stopped');
   }
@@ -434,8 +451,8 @@ export class InteractivePreviews {
     const entry = this.entries.get(id), pending = entry?.documentRequests.get(requestId);
     if (!entry || entry.owner !== owner || !pending) return;
     clearTimeout(pending.timer); entry.documentRequests.delete(requestId);
-    if(error&&['ai_canceled','ai_scope_changed','ai_timeout','settings_request_timeout','settings_request_canceled','settings_scope_changed'].includes(error)&&!entry.owner.isDestroyed())entry.owner.send('interactive-preview:appearance-cancel',{id,request:pending.request});
-    if (!entry.appearance?.state || !canReadAppearanceRequest(entry.appearance.state, pending.request)) error = pending.request.method==='ai'?'ai_scope_changed':pending.request.method === 'settings' ? 'settings_scope_changed' : 'attachment_scope_changed';
+    if(error&&['runtime_canceled','runtime_scope_changed','runtime_timeout','ai_canceled','ai_scope_changed','ai_timeout','settings_request_timeout','settings_request_canceled','settings_scope_changed'].includes(error)&&!entry.owner.isDestroyed())entry.owner.send('interactive-preview:appearance-cancel',{id,request:pending.request});
+    if (!entry.appearance?.state || !canReadAppearanceRequest(entry.appearance.state, pending.request)) error = pending.request.method==='service'?'runtime_scope_changed':pending.request.method==='ai'?'ai_scope_changed':pending.request.method === 'settings' ? 'settings_scope_changed' : 'attachment_scope_changed';
     if (!error && JSON.stringify(result)?.length > 16 * 1024 * 1024) error = pending.request.method === 'settings' ? 'settings_result_too_large' : 'attachment_preview_too_large';
     if (!entry.view.webContents.isDestroyed()) entry.view.webContents.send('appearance-shell:result', {
       requestId, ...(error ? { error } : { result }),
@@ -510,7 +527,7 @@ export class InteractivePreviews {
 
   destroy(): void { for (const id of [...this.entries.keys()]) this.remove(id); }
 
-  private emit(entry: Entry, phase: InteractiveStatus['phase'], detail: Pick<InteractiveStatus, 'escape' | 'reset' | 'confirmations' | 'visible'|'reason'|'detail'|'stack'> = {}): void {
+  private emit(entry: Entry, phase: InteractiveStatus['phase'], detail: Pick<InteractiveStatus, 'escape' | 'reset' | 'confirmations' | 'visible'|'hovered'|'reason'|'detail'|'stack'> = {}): void {
     if (!entry.owner.isDestroyed()) entry.owner.send('interactive-preview:status', {
       id: entry.id, phase:phase==='ready'&&entry.appearance&&!entry.ready?'loading':phase,
       // A load-time visibility event may not reach the owner. Ready must carry a complete snapshot.

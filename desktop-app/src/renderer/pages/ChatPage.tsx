@@ -1,3 +1,4 @@
+import {OPEN_WIDGET_SETTINGS_EVENT} from '../lib/widget-arrangement';
 import { MessageSpeechActions } from '../components/MessageSpeechActions';
 import {useDesktopChatView,useDesktopChatValue} from '../lib/desktop-chat-view';
 import {publicChatRoom} from '../lib/theme-room-requests';
@@ -1682,6 +1683,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   }, [appearancePreview?.id, Boolean(appearancePreview)]);
   const [settingsTarget, setSettingsTarget] = useState<ReturnType<typeof nativeSettingsTarget>>(null);
   useEffect(() => { if (!showSettings) setSettingsTarget(null); }, [showSettings]);
+  useEffect(()=>{const open=()=>{if(!desktopView.isFocused())return;setSettingsTarget(nativeSettingsTarget('widgets',undefined,user?.is_admin===1||user?.role==='admin',t));setShowSettings(true);};window.addEventListener(OPEN_WIDGET_SETTINGS_EVENT,open);return()=>window.removeEventListener(OPEN_WIDGET_SETTINGS_EVENT,open);},[desktopView.focus,t]);
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
   const [notificationsEnabled, setNotificationsEnabledState] = useState(true);
   const [viewerImageSrc, setViewerImageSrc] = useState<string | null>(null);
@@ -7155,7 +7157,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
               )}
             </AnimatePresence>
             <div className={`${s.chatTopBar} ${compactTopBar ? s.chatTopBarCompact : ''}`}>
-                <h1 className={s.chatTitle} title={viewChatTitle}>{viewChatTitle || t('chat.sidebar.chats')}</h1>
+                <div className={s.headerIdentity}><h1 className={s.chatTitle} title={viewChatTitle}>{viewChatTitle || t('chat.sidebar.chats')}</h1><div className={s.headerWidgetSpace} data-widget-dock="top"/></div>
               <ModelSettingsPopover key={viewChatId} className={s.modelSettings}
                 label={modelsCatalog.find(model => model.id === preferredModel)?.name || t('chat.reasoning.auto')}>
               <div className={s.modelControls}>
@@ -8899,6 +8901,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     }
   };
   const readShellDocument = async (request: AppearanceBridgeRequest,context:import('../../main/theme-ai-types').ThemeRequestContext) => {
+    if(request.method==='service')return (await import('../lib/runtime-services')).executeRuntimeService(request,context.signal,{chatId:shellState.activeChatId??undefined});
     if(request.method==='ai') return executeThemeAi(request,context);
     if (request.method === 'settings') return themeSettings.request(request,context.onProgress);
     if (messagesChatIdRef.current !== request.chatId || viewChatIdRef.current !== request.chatId || !canReadAppearanceDocument(shellState, request))

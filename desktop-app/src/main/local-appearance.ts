@@ -1,3 +1,5 @@
+import {RUNTIME_TOOLS_GUIDE} from './runtime-tools-documentation';
+import {RUNTIME_SDK_TYPES,RUNTIME_SERVICES_TYPES,RUNTIME_SDK_UI_EXPORTS} from './runtime-sdk-declarations';
 import {TOOL_SURFACES_EXAMPLES} from './theme-tool-surfaces-documentation';
 import {TOOL_SURFACES_SDK_TYPES,TOOL_SURFACES_TYPES,TOOL_SURFACES_UI_EXPORTS} from './theme-tool-surfaces-sdk-declarations';
 import {SETTINGS_INTEGRATIONS_SDK_TYPES,SETTINGS_INTEGRATIONS_CONTRACT_TYPES,SETTINGS_IMPORT_TYPES,SETTINGS_LOCAL_MCP_TYPES,SETTINGS_INTEGRATIONS_UI_EXPORTS} from './theme-settings-integrations-sdk-declarations';
@@ -433,6 +435,8 @@ export class LocalAppearanceStore {
     if (profile.shell?.language === 'tsx') {
       this.write(directory + '/chatter.d.ts', appearanceDeclarations);
       this.write(directory + '/chatter-ui.d.ts', appearanceUIDeclarations);
+      this.write(directory+'/runtime-sdk.d.ts',RUNTIME_SDK_TYPES);
+      this.write(directory+'/runtime-services-types.d.ts',RUNTIME_SERVICES_TYPES);
       this.write(directory+'/settings-sdk.d.ts',SETTINGS_SDK_TYPES);
       this.write(directory+'/settings-store.d.ts',SETTINGS_STORE_TYPES);
       this.write(directory+'/chat-sdk.d.ts',CHAT_SDK_TYPES);
@@ -855,6 +859,7 @@ export class LocalAppearanceStore {
     this.installLibraryTypes();
     this.write('THEMES.md', THEME_README);
     this.ensureDirectory('docs');
+    this.write('docs/runtime-tools.md', RUNTIME_TOOLS_GUIDE);
     for(const [name,text]of Object.entries(TOOL_SURFACES_EXAMPLES))this.write('examples/tools/'+name,text);
     for (const [name, text] of Object.entries(THEME_GUIDES)) this.write('docs/' + name, text);
     for (const [name, text] of Object.entries(THEME_SETTINGS_EXAMPLES)) this.write('examples/settings/' + name, text);
@@ -877,6 +882,8 @@ export class LocalAppearanceStore {
     this.write('template.json', JSON.stringify(newAppearance('my-theme'), null, 2) + '\n');
     this.write('chatter.d.ts', appearanceDeclarations);
     this.write('chatter-ui.d.ts', appearanceUIDeclarations);
+    this.write('runtime-sdk.d.ts',RUNTIME_SDK_TYPES);
+    this.write('runtime-services-types.d.ts',RUNTIME_SERVICES_TYPES);
     this.write('settings-sdk.d.ts',SETTINGS_SDK_TYPES);
     this.write('settings-store.d.ts',SETTINGS_STORE_TYPES);
     this.write('chat-sdk.d.ts',CHAT_SDK_TYPES);
@@ -945,6 +952,7 @@ export type ThemeState = {
   notifications?:import('./theme-notifications-types').ThemeNotificationsState;
   themeEffects?:import('./theme-effects-types').ThemeEffectsPreferences;
   themeAudio?:import('./theme-effects-types').ThemeAudioState;
+  widget?:{instanceId:string;projectId:string;layout:{placement:string;width:number;height:number};palette:Record<string,string>};
   scopeId?:string;
   chats: {id:number;title:string;folderId:number|null;updatedAt:number;isOwner:boolean|null;botHidden:boolean;actions:ChatMenuAction[]}[];
   folders: {id:number;name:string;count:number;actions:('rename'|'delete')[]}[];
@@ -967,6 +975,9 @@ export interface ThemeAPI {
   runDecision(options:import('./theme-ai-types').ThemeDecisionOptions,onProgress?:(event:import('./theme-ai-types').ThemeAiEvent)=>void,key?:string):Promise<import('./theme-ai-types').ThemeDecisionResult>;
   runAgent(options:import('./theme-ai-types').ThemeAgentOptions,onProgress?:(event:import('./theme-ai-types').ThemeAiEvent)=>void,key?:string):Promise<import('./theme-ai-types').ThemeAgentResult>;
   generateImage(options:import('./theme-ai-types').ThemeImageOptions,onProgress?:(event:import('./theme-ai-types').ThemeAiEvent)=>void,key?:string):Promise<import('./theme-ai-types').ThemeGeneratedImage>;
+  tools:{list():Promise<{tools:import('./runtime-services-types').RuntimeToolDefinition[]}>;call(operation:string,params?:Record<string,unknown>,key?:string):Promise<any>;cancel(requestId:string):boolean};
+    callService(operation:string,params?:Record<string,unknown>,requestId?:string):Promise<unknown>;
+  cancelServiceRequest(requestId:string):boolean;
   cancelAiRequest(key:string):boolean;
   assetSource(path:string):string;
   requestThemeStorage(request:import('./theme-storage-types').ThemeStorageRequest):Promise<import('./theme-storage-types').ThemeStorageSnapshot>;
@@ -1065,6 +1076,7 @@ ${NOTIFICATIONS_UI_EXPORTS}
   export type AttachmentTarget={chatId:number;messageId:number;variantIndex:number;index:number;url:string;name:string;mimeType:string;sizeBytes:number};
   export type ChatterStateOptions={navigation?:boolean;confirmations?:boolean;notifications?:boolean};
   export function useChatterState(options?:ChatterStateOptions):import('./chatter').ThemeState|undefined;
+${RUNTIME_SDK_UI_EXPORTS}
   export function Markdown(props:{messageId:number;content:string;className?:string;style?:import('react').CSSProperties;components?:import('react-markdown').Components;onImageClick?:(image:ImageTarget)=>void}):import('react').ReactElement;
   export function Image(props:{messageId:number;url:string;alt?:string;className?:string;style?:import('react').CSSProperties;fullSize?:boolean;onImageClick?:(image:ImageTarget)=>void}):import('react').ReactElement;
   export function MessageImages(props:{message:Pick<import('./chatter').Message,'id'|'images'>;className?:string;onImageClick?:(image:ImageTarget)=>void}):import('react').ReactElement;

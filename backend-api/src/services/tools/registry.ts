@@ -9,6 +9,7 @@ import { readMemoryTool } from './memory/read-memory.js';
 import { readWebpageTool } from './web/read-webpage.js';
 import { searchWebTool } from './web/search-web.js';
 import { newspaperIssueContentsTool, newspapersListTool, readNewspaperItemTool } from './newspapers.js';
+import {getWidgetDocsTool} from './widgets.js';
 import { getThemeDocsTool, suggestAppearanceTool } from './appearance.js';
 
 export {
@@ -37,11 +38,12 @@ export const toolRegistry: Readonly<Record<string, Tool>> = {
   list_theme_tools:listThemeTools,
   call_theme_tool:callThemeTool,
   get_theme_docs: getThemeDocsTool,
+  get_widget_docs:getWidgetDocsTool,
   suggest_appearance: suggestAppearanceTool,
 };
 
 // Desktop tools share dispatch with server tools but are advertised only when Desktop is available.
-const desktopTools = [getThemeDocsTool, suggestAppearanceTool,listThemeTools,callThemeTool];
+const desktopTools = [getWidgetDocsTool,getThemeDocsTool, suggestAppearanceTool,listThemeTools,callThemeTool];
 export const desktopToolDefinitions = desktopTools.map(tool => tool.definition);
 export const modularToolDefinitions = Object.values(toolRegistry)
   .filter(tool => !desktopTools.includes(tool))

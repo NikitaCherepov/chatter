@@ -2,7 +2,10 @@
   position: absolute;
   z-index: 30;
   bottom: 0;
-  --composer-inset: max(var(--chat-layout-inset, 10%), calc((100% - var(--chat-layout-column, 200vw)) / 2));
+  --composer-inset: max(
+    var(--chat-layout-inset, 10%),
+    calc((100% - var(--chat-layout-column, 200vw)) / 2)
+  );
   left: var(--composer-inset);
   right: var(--composer-inset);
   display: flex;
@@ -23,4 +26,25 @@
   inset: auto;
   margin-inline: var(--composer-inset);
   flex-shrink: 0;
+}
+
+// The side surfaces occupy only the gutters already reserved by the composer.
+.widgetSide {
+  position: absolute;
+  top: 12px;
+  bottom: 32px;
+  min-height: 0;
+  pointer-events: auto;
+}
+.widgetLeft {
+  right: calc(100% + 8px);
+  width: var(--widget-gutter-left, 0px);
+}
+.widgetRight {
+  left: calc(100% + 8px);
+  width: var(--widget-gutter-right, 0px);
+}
+.dock[data-widget-left='hidden'] .widgetLeft,
+.dock[data-widget-right='hidden'] .widgetRight {
+  display: none;
 }

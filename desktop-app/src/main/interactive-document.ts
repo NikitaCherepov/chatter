@@ -48,6 +48,7 @@ export function validateInteractiveInput(value: unknown): InteractiveInput {
   if (!input || !['interactive', 'jsx', 'tsx', 'html'].includes(input.language ?? '')
     || typeof input.source !== 'string' || input.source.length > MAX_INTERACTIVE_SOURCE
     || typeof input.dark !== 'boolean' || typeof input.errorLabel !== 'string' || input.errorLabel.length > 200
+    || (input.sample !== undefined && (typeof input.sample !== 'boolean' || input.sample && input.bridge !== 'appearance-chat-list-v1'))
     || (input.bridge !== undefined && input.bridge !== 'appearance-chat-list-v1')
     || (input.themeId !== undefined && (input.bridge !== 'appearance-chat-list-v1' || !validThemeStorageId(input.themeId)))) {
     throw new Error('Invalid interactive preview');

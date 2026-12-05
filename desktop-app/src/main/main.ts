@@ -1,3 +1,4 @@
+import {WidgetStore} from './widgets';
 import {ThemeToolHosts} from './theme-tool-hosts';
 import {TOOL_CATALOG} from './tool-surfaces-types';
 import { app, BrowserWindow, clipboard, desktopCapturer, dialog, ipcMain, Menu, Notification, protocol, screen, session, shell, Tray, type OpenDialogOptions } from 'electron';
@@ -52,6 +53,13 @@ function themeStore(owner: Electron.WebContents) {
   owner.once('destroyed', () => { close(); if (localAppearanceStore === entry) localAppearanceStore = undefined; });
   return store;
 }
+let localWidgets:WidgetStore|undefined;
+function widgetStore(owner:Electron.WebContents){
+  if(!localWidgets){localWidgets=new WidgetStore(path.join(app.getPath('userData'),'widgets'),path.join(app.getPath('userData'),'widget-state'));const store=localWidgets;const close=store.projects.watch(()=>{if(!owner.isDestroyed())owner.send('widgets:changed');});owner.once('destroyed',()=>{close();if(localWidgets===store)localWidgets=undefined;});}
+  return localWidgets;
+}
+ipcMain.handle('widgets:manage',(event,payload:any)=>{assertTrustedIpcSender(event);return widgetStore(event.sender).manage(payload?.scope,payload);});
+ipcMain.handle('widgets:storage-id',(event,scope:string,id:string)=>{assertTrustedIpcSender(event);return widgetStore(event.sender).storageId(scope,id);});
 ipcMain.handle('themes:manage', async (event, payload: any) => {
   assertTrustedIpcSender(event);
   const store = themeStore(event.sender);
@@ -148,7 +156,7 @@ const themeToolHosts = new ThemeToolHosts({
     ? contents.loadURL('http://localhost:5173/?' + new URLSearchParams(query))
     : contents.loadFile(getRendererEntryPath(), { query }),
 });
-const interactivePreviews = new InteractivePreviews(undefined,(owner,url)=>themeStore(owner).readAsset(url), new ThemeStorage(path.join(app.getPath('userData'), 'theme-state')),themeToolHosts);
+const interactivePreviews = new InteractivePreviews(undefined,(owner,url)=>{try{return themeStore(owner).readAsset(url);}catch{return widgetStore(owner).projects.readAsset(url);}}, new ThemeStorage(path.join(app.getPath('userData'), 'theme-state')),themeToolHosts);
 const attachmentPicker = new AttachmentPicker();
 const attachmentPickerOwners = new Set<number>();
 ipcMain.handle(
@@ -230,6 +238,7 @@ ipcMain.handle('interactive-preview:create', (event, input: unknown) => {
   assertTrustedIpcSender(event);
   return interactivePreviews.create(event.sender, input);
 });
+ipcMain.handle('interactive-preview:snapshot',(event,id:string)=>{assertTrustedIpcSender(event);return interactivePreviews.snapshot(event.sender,id);});
 ipcMain.handle('interactive-preview:place', (event, placement: InteractivePlacement) => {
   assertTrustedIpcSender(event);
   interactivePreviews.place(event.sender, placement);
@@ -3408,7 +3417,7 @@ if (!hasSingleInstanceLock) {
     loadNotificationSettings();
     loadBrowserRuntimeSettings();
     loadTrustedServerOrigin();
-    protocol.handle('chatter-theme', request => appearanceImageResponse(request, host => localAppearanceStore?.store.assetHost === host ? localAppearanceStore.store : undefined));
+    protocol.handle('chatter-theme', request => appearanceImageResponse(request, host => localAppearanceStore?.store.assetHost === host ? localAppearanceStore.store : localWidgets?.projects.assetHost===host?localWidgets.projects:undefined));
     setupContentSecurityPolicy();
     if (process.platform !== 'darwin') {
       Menu.setApplicationMenu(null);

@@ -3750,6 +3750,154 @@ const serverOnlyToolBuilders = [
   buildDescribeImageTool,
 ];
 
+/** Shared by conversations and direct SDK tool calls. */
+export function getDisabledToolNames(flags?: import('./chat-roleplay.js').ToolRestrictionFlags | null, avatarControlEnabled = false) {
+  // ── Feature flags → disabled tools ──
+  const disabledToolSet = new Set<string>();
+  if (flags?.disable_memory_write) {
+    disabledToolSet.add('save_to_cold_memory');
+    disabledToolSet.add('delete_from_cold_memory');
+    disabledToolSet.add('save_note');
+    disabledToolSet.add('delete_note');
+  }
+  // PC commands: disables only execute_pc_command
+  if (flags?.disable_pc_commands) {
+    disabledToolSet.add('execute_pc_command');
+    disabledToolSet.add('get_file_info');
+    disabledToolSet.add('read_file');
+    disabledToolSet.add('search_file_keywords');
+    disabledToolSet.add('write_file');
+    disabledToolSet.add('edit_file_lines');
+    disabledToolSet.add('list_monitors');
+    disabledToolSet.add('capture_screen');
+    disabledToolSet.add('execute_visual_click');
+    disabledToolSet.add('capture_webcam');
+  }
+  // Lite: disables dangerous, оставляет read-only
+  if (flags?.disable_pc_control_lite) {
+    disabledToolSet.add('execute_ssh_command');
+    disabledToolSet.add('list_devops_servers');
+    disabledToolSet.add('list_devops_runbooks');
+    disabledToolSet.add('read_devops_runbook');
+    disabledToolSet.add('suggest_devops_runbook');
+    disabledToolSet.add('install_ssh_public_key');
+    disabledToolSet.add('suggest_server_creds_update');
+    disabledToolSet.add('create_server_user');
+    disabledToolSet.add('change_server_user_password');
+    disabledToolSet.add('execute_macro');
+    disabledToolSet.add('suggest_macro');
+    disabledToolSet.add('list_my_macros');
+    disabledToolSet.add('send_email');
+    disabledToolSet.add('schedule_task');
+    disabledToolSet.add('update_my_task');
+    disabledToolSet.add('delete_my_task');
+  }
+  // Full block: all desktop + control
+  if (flags?.disable_pc_control_full) {
+    // Everything from lite
+    disabledToolSet.add('execute_ssh_command');
+    disabledToolSet.add('execute_pc_command');
+    disabledToolSet.add('get_file_info');
+    disabledToolSet.add('read_file');
+    disabledToolSet.add('search_file_keywords');
+    disabledToolSet.add('write_file');
+    disabledToolSet.add('edit_file_lines');
+    disabledToolSet.add('suggest_devops_runbook');
+    disabledToolSet.add('install_ssh_public_key');
+    disabledToolSet.add('suggest_server_creds_update');
+    disabledToolSet.add('create_server_user');
+    disabledToolSet.add('change_server_user_password');
+    disabledToolSet.add('execute_macro');
+    disabledToolSet.add('suggest_macro');
+    disabledToolSet.add('list_my_macros');
+    disabledToolSet.add('send_email');
+    disabledToolSet.add('schedule_task');
+    disabledToolSet.add('update_my_task');
+    disabledToolSet.add('delete_my_task');
+    // Plus read-only desktop
+    disabledToolSet.add('control_smart_home');
+    disabledToolSet.add('get_smart_devices');
+    disabledToolSet.add('list_mail_accounts');
+    disabledToolSet.add('check_emails');
+    disabledToolSet.add('read_email_content');
+    disabledToolSet.add('read_email_attachment');
+    disabledToolSet.add('get_my_tasks');
+    disabledToolSet.add('list_monitors');
+    disabledToolSet.add('capture_screen');
+    disabledToolSet.add('execute_visual_click');
+    disabledToolSet.add('capture_webcam');
+    disabledToolSet.add('desktop_action');
+    disabledToolSet.add('map_control');
+    disabledToolSet.add('get_map_pins');
+    disabledToolSet.add('find_transit_route');
+    disabledToolSet.add('search_nearby');
+    disabledToolSet.add('list_devops_servers');
+    disabledToolSet.add('list_devops_runbooks');
+    disabledToolSet.add('read_devops_runbook');
+    disabledToolSet.add('browser_control');
+    disabledToolSet.add('youtube_music_control');
+  }
+  if (flags?.disable_internet) {
+    disabledToolSet.add('search_web');
+    disabledToolSet.add('google_ai');
+    disabledToolSet.add('read_webpage');
+    disabledToolSet.add('generate_image');
+    disabledToolSet.add('create_pixel_image');
+    disabledToolSet.add('browser_control');
+    disabledToolSet.add('youtube_music_control');
+  }
+  if (flags?.disable_personal) {
+    disabledToolSet.add('update_core_memory');
+    disabledToolSet.add('search_cold_memory');
+    disabledToolSet.add('read_memory');
+    disabledToolSet.add('save_to_cold_memory');
+    disabledToolSet.add('delete_from_cold_memory');
+    disabledToolSet.add('save_note');
+    disabledToolSet.add('list_my_notes');
+    disabledToolSet.add('read_note');
+    disabledToolSet.add('delete_note');
+    disabledToolSet.add('schedule_task');
+    disabledToolSet.add('get_my_tasks');
+    disabledToolSet.add('update_my_task');
+    disabledToolSet.add('delete_my_task');
+  }
+  if (flags?.disable_specialized_subagents) {
+    disabledToolSet.add('invoke_subagent');
+  }
+  if (flags?.disable_adhoc_subagents) {
+    disabledToolSet.add('spawn_subagent');
+  }
+  if (!avatarControlEnabled) {
+    disabledToolSet.add('get_avatar_state');
+    disabledToolSet.add('set_display_state');
+  }
+  return disabledToolSet;
+}
+
+/** Base catalog; specialized/ad-hoc agents are added by the conversation runner. */
+export function getAvailableToolDefinitions(userId: number, options: {
+  desktop?: boolean; supportsVision?: boolean; avatar?: boolean; displayManifest?: {moods?: string[]; reactions?: string[]} | null;
+  flags?: import('./chat-roleplay.js').ToolRestrictionFlags | null;
+  mcpSearch?: boolean; agents?: boolean;
+} = {}): any[] {
+  const disabled = getDisabledToolNames(options.flags, options.avatar);
+  const defs = [
+    ...(options.avatar ? toolDefinitions : withoutAvatarTools(toolDefinitions)),
+    ...(options.avatar ? [buildDisplayStateTool(options.displayManifest)] : []),
+    ...serverOnlyToolBuilders.filter(build => build !== buildBrowserControlTool).map(build => build()),
+    buildBrowserControlTool(!!options.supportsVision),
+    ...(options.desktop ? [...desktopToolDefinitions, ...buildChatLayoutTools(), buildDesktopActionTool()] : []),
+    ...(!options.flags?.disable_internet ? getMcpDefinitions(userId, options.mcpSearch) : []),
+    buildListMyMacrosTool(), buildExecuteMacroTool(), buildExploreFsTool(), buildSuggestMacroTool(),
+  ];
+  if (options.agents) {
+    const specialized = buildInvokeSubagentTool();
+    if (specialized) defs.push(specialized);
+    defs.push(buildSpawnSubagentTool(defs));
+  }
+  return [...new Map(defs.filter(tool => !disabled.has(tool.function.name)).map(tool => [tool.function.name, tool])).values()];
+}
+
 let taskAllowedToolNamesCache: string[] | null = null;
 
 /**
@@ -7978,125 +8126,7 @@ const sendMessageThroughAiInternal = async (
     ? `\n\n[PINNED MACROS]\nUser has frequently used macros: ${pinnedMacros.map(m => `"${m.title}"`).join(', ')}. If the user's request clearly matches the purpose of one of them — call list_my_macros to check details, then execute_macro to run it.`
     : '';
 
-  // ── Feature flags → disabled tools ──
-  const disabledToolSet = new Set<string>();
-  if (flags?.disable_memory_write) {
-    disabledToolSet.add('save_to_cold_memory');
-    disabledToolSet.add('delete_from_cold_memory');
-    disabledToolSet.add('save_note');
-    disabledToolSet.add('delete_note');
-  }
-  // PC commands: disables only execute_pc_command
-  if (flags?.disable_pc_commands) {
-    disabledToolSet.add('execute_pc_command');
-    disabledToolSet.add('get_file_info');
-    disabledToolSet.add('read_file');
-    disabledToolSet.add('search_file_keywords');
-    disabledToolSet.add('write_file');
-    disabledToolSet.add('edit_file_lines');
-    disabledToolSet.add('list_monitors');
-    disabledToolSet.add('capture_screen');
-    disabledToolSet.add('execute_visual_click');
-    disabledToolSet.add('capture_webcam');
-  }
-  // Lite: disables dangerous, оставляет read-only
-  if (flags?.disable_pc_control_lite) {
-    disabledToolSet.add('execute_ssh_command');
-    disabledToolSet.add('list_devops_servers');
-    disabledToolSet.add('list_devops_runbooks');
-    disabledToolSet.add('read_devops_runbook');
-    disabledToolSet.add('suggest_devops_runbook');
-    disabledToolSet.add('install_ssh_public_key');
-    disabledToolSet.add('suggest_server_creds_update');
-    disabledToolSet.add('create_server_user');
-    disabledToolSet.add('change_server_user_password');
-    disabledToolSet.add('execute_macro');
-    disabledToolSet.add('suggest_macro');
-    disabledToolSet.add('list_my_macros');
-    disabledToolSet.add('send_email');
-    disabledToolSet.add('schedule_task');
-    disabledToolSet.add('update_my_task');
-    disabledToolSet.add('delete_my_task');
-  }
-  // Full block: all desktop + control
-  if (flags?.disable_pc_control_full) {
-    // Everything from lite
-    disabledToolSet.add('execute_ssh_command');
-    disabledToolSet.add('execute_pc_command');
-    disabledToolSet.add('get_file_info');
-    disabledToolSet.add('read_file');
-    disabledToolSet.add('search_file_keywords');
-    disabledToolSet.add('write_file');
-    disabledToolSet.add('edit_file_lines');
-    disabledToolSet.add('suggest_devops_runbook');
-    disabledToolSet.add('install_ssh_public_key');
-    disabledToolSet.add('suggest_server_creds_update');
-    disabledToolSet.add('create_server_user');
-    disabledToolSet.add('change_server_user_password');
-    disabledToolSet.add('execute_macro');
-    disabledToolSet.add('suggest_macro');
-    disabledToolSet.add('list_my_macros');
-    disabledToolSet.add('send_email');
-    disabledToolSet.add('schedule_task');
-    disabledToolSet.add('update_my_task');
-    disabledToolSet.add('delete_my_task');
-    // Plus read-only desktop
-    disabledToolSet.add('control_smart_home');
-    disabledToolSet.add('get_smart_devices');
-    disabledToolSet.add('list_mail_accounts');
-    disabledToolSet.add('check_emails');
-    disabledToolSet.add('read_email_content');
-    disabledToolSet.add('read_email_attachment');
-    disabledToolSet.add('get_my_tasks');
-    disabledToolSet.add('list_monitors');
-    disabledToolSet.add('capture_screen');
-    disabledToolSet.add('execute_visual_click');
-    disabledToolSet.add('capture_webcam');
-    disabledToolSet.add('desktop_action');
-    disabledToolSet.add('map_control');
-    disabledToolSet.add('get_map_pins');
-    disabledToolSet.add('find_transit_route');
-    disabledToolSet.add('search_nearby');
-    disabledToolSet.add('list_devops_servers');
-    disabledToolSet.add('list_devops_runbooks');
-    disabledToolSet.add('read_devops_runbook');
-    disabledToolSet.add('browser_control');
-    disabledToolSet.add('youtube_music_control');
-  }
-  if (flags?.disable_internet) {
-    disabledToolSet.add('search_web');
-    disabledToolSet.add('google_ai');
-    disabledToolSet.add('read_webpage');
-    disabledToolSet.add('generate_image');
-    disabledToolSet.add('create_pixel_image');
-    disabledToolSet.add('browser_control');
-    disabledToolSet.add('youtube_music_control');
-  }
-  if (flags?.disable_personal) {
-    disabledToolSet.add('update_core_memory');
-    disabledToolSet.add('search_cold_memory');
-    disabledToolSet.add('read_memory');
-    disabledToolSet.add('save_to_cold_memory');
-    disabledToolSet.add('delete_from_cold_memory');
-    disabledToolSet.add('save_note');
-    disabledToolSet.add('list_my_notes');
-    disabledToolSet.add('read_note');
-    disabledToolSet.add('delete_note');
-    disabledToolSet.add('schedule_task');
-    disabledToolSet.add('get_my_tasks');
-    disabledToolSet.add('update_my_task');
-    disabledToolSet.add('delete_my_task');
-  }
-  if (flags?.disable_specialized_subagents) {
-    disabledToolSet.add('invoke_subagent');
-  }
-  if (flags?.disable_adhoc_subagents) {
-    disabledToolSet.add('spawn_subagent');
-  }
-  if (!avatarControlEnabled) {
-    disabledToolSet.add('get_avatar_state');
-    disabledToolSet.add('set_display_state');
-  }
+  const disabledToolSet = getDisabledToolNames(flags, avatarControlEnabled);
   if (disabledToolSet.size > 0) {
     console.log(`[feature-flags] user=${userId} disabled tools: ${[...disabledToolSet].join(', ')}`);
   }
@@ -8134,30 +8164,13 @@ const sendMessageThroughAiInternal = async (
   let executionMode: 'pro' | 'lite' | 'vision-pro' | 'vision-lite' = 'pro';
   const subagentTool = options?.isDesktop ? buildInvokeSubagentTool() : null;
   // Tools that work from the server (SSH, maps, DevOps DB, PC command via WS) — available to ALL clients
-  const serverOnlyTools = [
-    ...serverOnlyToolBuilders.filter(build => build !== buildBrowserControlTool).map(build => build()),
-    buildBrowserControlTool(currentModelSupportsVision),
-  ];
-  // UI actions can originate from any client (Telegram, future messengers, Desktop).
-  // Expose them whenever the request itself comes from Desktop or Desktop is online.
   const desktopUiAvailable = Boolean(options?.isDesktop || isDesktopOnline(userId) || (toolUser !== user && isDesktopOnline(toolUser.id)));
-  const desktopOnlyTools = desktopUiAvailable ? [
-    ...desktopToolDefinitions,
-    ...buildChatLayoutTools(),
-    buildDesktopActionTool(),
-  ] : [];
-  // Build spawn_subagent AFTER we know all available tools (including serverOnlyTools, desktopOnlyTools, etc.)
-  // so the model can see and grant the full set.
-  const baseToolDefinitions = avatarControlEnabled
-    ? [...toolDefinitions]
-    : withoutAvatarTools(toolDefinitions);
-  const allBaseToolDefs = [
-    ...baseToolDefinitions,
-    ...(avatarControlEnabled ? [buildDisplayStateTool(options?.displayManifest)] : []),
-    ...serverOnlyTools,
-    ...desktopOnlyTools,
-    ...(!flags?.disable_internet ? getMcpDefinitions(toolUser.id, options?.allowedTools?.includes(mcpSearchName)) : []),
-  ];
+  const baseToolDefinitions = avatarControlEnabled ? [...toolDefinitions] : withoutAvatarTools(toolDefinitions);
+  const allBaseToolDefs = getAvailableToolDefinitions(toolUser.id, {
+    desktop: desktopUiAvailable, supportsVision: currentModelSupportsVision, avatar: avatarControlEnabled,
+    displayManifest: options?.displayManifest, flags,
+    mcpSearch: options?.allowedTools?.includes(mcpSearchName),
+  });
   const spawnSubagentTool = options?.isDesktop ? buildSpawnSubagentTool(allBaseToolDefs) : null;
   // Background task whitelist: intersect the built set with the task's allowed
   // tools. Applied AFTER the feature-flag filter, so a task can only narrow
@@ -8174,10 +8187,6 @@ const sendMessageThroughAiInternal = async (
         ...allBaseToolDefs,
         ...(subagentTool ? [subagentTool] : []),
         ...(spawnSubagentTool ? [spawnSubagentTool] : []),
-        buildListMyMacrosTool(),
-        buildExecuteMacroTool(),
-        buildExploreFsTool(),
-        buildSuggestMacroTool(),
       ].filter(t => !disabledToolSet.has(t?.function?.name || '')) as any[])
     : [];
 

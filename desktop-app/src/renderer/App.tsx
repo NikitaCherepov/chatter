@@ -1,3 +1,4 @@
+import {WidgetsHost} from './components/WidgetsHost';
 import { AppearanceController } from './components/AppearanceController';
 import React, { useEffect, useRef, useState, useMemo, useCallback } from 'react';
 import { HashRouter, Routes, Route, Navigate } from 'react-router-dom';
@@ -67,6 +68,7 @@ export function App() {
   return (
     <AuthProvider>
       <AppearanceController />
+      <WidgetsHost />
       <div className={s.appShell}>
         <CustomTitleBar />
         <div className={s.appContent}>

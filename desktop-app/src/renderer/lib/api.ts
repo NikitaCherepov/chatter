@@ -1751,7 +1751,7 @@ async function handleExecuteIpc(msg: { request_id: string; ipc_type: string; pay
   const { request_id, ipc_type, payload } = msg;
   const requestSocket = ws;
   const scopedMcp = ipc_type === 'mcp_control' && ['install', 'read_settings', 'update_settings'].includes(payload?.action);
-  const scopedAppearance = ipc_type === 'appearance_workspace';
+  const scopedAppearance = ipc_type === 'appearance_workspace'||ipc_type==='widget_workspace';
   const stopProgress = (ipc_type === 'mcp_control' || ipc_type === 'google_ai' || (ipc_type === 'browser_control' && payload?.action === 'fill'))
     ? window.electronAPI?.onBrowserInputProgress?.(progress => {
         if (progress.request_id === request_id && ws === requestSocket && requestSocket?.readyState === WebSocket.OPEN) {
@@ -1774,7 +1774,11 @@ async function handleExecuteIpc(msg: { request_id: string; ipc_type: string; pay
       hasElectronApi: Boolean((window as any).electronAPI),
     });
 
-    if (scopedAppearance) {
+    if(ipc_type==='widget_workspace'){
+      if(payload?.action!=='docs')throw Error('widget_bad_command');
+      const me=await fetchMe();if(ws!==requestSocket)throw Error('widget_scope_changed');
+      result=await window.electronAPI.localWidgets({action:'docs',scope:JSON.stringify([API_BASE,me.id])});
+    } else if (scopedAppearance) {
       const service = await import('./appearance-service');
       result = await service.executeAppearanceWorkspace(payload, wsCallbacks.onDesktopAction ? profile => {
         if (ws !== requestSocket || requestSocket?.readyState !== WebSocket.OPEN) throw new Error('appearance_scope_changed');

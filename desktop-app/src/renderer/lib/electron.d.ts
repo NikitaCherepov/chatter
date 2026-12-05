@@ -11,8 +11,12 @@ declare global {
       readPickedAttachment: (id: string, index: number) => Promise<ArrayBuffer>;
       releasePickedAttachments: (id: string) => Promise<void>;
       interactiveCreate: (input: InteractiveInput) => Promise<string>;
+      localWidgets:(payload:unknown)=>Promise<any>;
+      widgetStorageId:(scope:string,id:string)=>Promise<string>;
+      onWidgetsChanged:(callback:()=>void)=>()=>void;
       localAppearance: (payload: unknown) => Promise<any>;
       onLocalAppearanceChanged: (callback: () => void) => () => void;
+      interactiveSnapshot:(id:string)=>Promise<string|null>;
       interactivePlace: (placement: InteractivePlacement) => Promise<void>;
       interactiveStop: (id: string) => Promise<void>;
       appearanceShellState: (id: string, state: AppearanceShellState) => Promise<void>;

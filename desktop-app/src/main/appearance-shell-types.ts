@@ -3,6 +3,7 @@ export const APPEARANCE_LABEL_KEYS = ["newChat", "allChats", "settings", "search
 import { parseThemeSettingsAction, canUseThemeSettings, type ThemeSettingsAction, type ThemeSettingsState, type NativeSettingsAction } from './settings-shell-types';
 import { parseSettingsRequest, settingsRequestScope } from './settings-request-types';
 import {parseThemeAudioAction,parseThemeEffectsPatch,type ThemeAudioAction,type ThemeAudioState,type ThemeEffectsPreferences} from './theme-effects-types';
+import {parseRuntimeRequest,type RuntimeRequest} from './runtime-services-types';
 import {parseThemeAiRequest,type ThemeAiRequest} from './theme-ai-types';
 import type {ThemeNotificationAction,ThemeNotificationsState} from './theme-notifications-types';
 export type AppearanceLabelKey = typeof APPEARANCE_LABEL_KEYS[number];
@@ -65,7 +66,7 @@ export type AppearanceContentAction = { type: 'contentAction'; chatId: number; m
 export type AppearanceImageRequest = { id: string; requestId: string; chatId: number; messageId: number; variantIndex: number; url: string; width: number; pendingId?: string };
 export type AppearanceDocumentRequest = { requestId: string; method: 'readAttachment' | 'renderAttachmentPage'; chatId: number; messageId: number;
   variantIndex: number; index: number; url: string; page?: number; width?: number };
-export type AppearanceBridgeRequest = AppearanceDocumentRequest | import('./settings-request-types').ThemeSettingsRequest | ThemeAiRequest;
+export type AppearanceBridgeRequest = AppearanceDocumentRequest | import('./settings-request-types').ThemeSettingsRequest | ThemeAiRequest | RuntimeRequest;
 export type AppearanceDocumentPreview = { kind: 'pdf' | 'docx' | 'spreadsheet' | 'text' | 'unsupported'; name: string; mimeType: string; sizeBytes: number;
   text: string; html?: string; pageCount?: number };
 export type AppearanceDocumentPage = { source: string; width: number; height: number; page: number; pageCount: number };
@@ -106,6 +107,7 @@ export function parseAppearanceChatFilters(value:unknown):AppearanceChatFilters|
   return p;
 }
 export type AppearanceShellState = {
+  widget?:{instanceId:string;projectId:string;layout:{placement:string;width:number;height:number};palette:Record<string,string>};
   notifications?:ThemeNotificationsState;
   themeEffects?:ThemeEffectsPreferences;
   themeAudio?:ThemeAudioState;
@@ -360,10 +362,10 @@ export function canReadAppearanceDocument(state: AppearanceShellState, request: 
     && message.variantIndex === request.variantIndex)?.attachments?.[request.index]?.url === request.url);
 }
 export function parseAppearanceBridgeRequest(value: unknown): AppearanceBridgeRequest | null {
-  return (value as any)?.method === 'ai' ? parseThemeAiRequest(value) : (value as any)?.method === 'settings' ? parseSettingsRequest(value) : parseAppearanceDocumentRequest(value);
+  return (value as any)?.method === 'service' ? parseRuntimeRequest(value) : (value as any)?.method === 'ai' ? parseThemeAiRequest(value) : (value as any)?.method === 'settings' ? parseSettingsRequest(value) : parseAppearanceDocumentRequest(value);
 }
 export function canReadAppearanceRequest(state: AppearanceShellState, request: AppearanceBridgeRequest): boolean {
-  return request.method === 'ai' ? request.scopeId===state.scopeId : request.method === 'settings' ? settingsRequestScope(state.settings, request) : canReadAppearanceDocument(state, request);
+  return request.method === 'ai'||request.method==='service' ? request.scopeId===state.scopeId : request.method === 'settings' ? settingsRequestScope(state.settings, request) : canReadAppearanceDocument(state, request);
 }
 
 /** Resolve this view's explicit conversation; legacy fixtures/themes remain readable. */

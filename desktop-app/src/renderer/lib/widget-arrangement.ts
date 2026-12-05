@@ -1,0 +1,79 @@
+export const WIDGET_ARRANGEMENT_EVENT = 'chatter:widget-arrangement';
+export const WIDGET_ARRANGEMENT_STATE_EVENT = 'chatter:widget-arrangement-state';
+export const OPEN_WIDGET_SETTINGS_EVENT = 'chatter:open-widget-settings';
+let active = false;
+export function widgetArrangementActive() {
+  return active;
+}
+export function setWidgetArrangement(value: boolean) {
+  active = value;
+  window.dispatchEvent(new CustomEvent(WIDGET_ARRANGEMENT_EVENT, { detail: value }));
+}
+export function reportWidgetArrangement(value: boolean) {
+  active = value;
+  window.dispatchEvent(new CustomEvent(WIDGET_ARRANGEMENT_STATE_EVENT, { detail: value }));
+}
+/** Prefer a pointed-at item to its parent dock, then magnetize nearby native slots. */
+export function widgetCollisionTargets(
+  pointer: { x: number; y: number } | null,
+  rects: Array<{ id: string | number; left: number; right: number; top: number; bottom: number }>,
+) {
+  if (!pointer) return [];
+  const inside = rects.filter(
+    (r) =>
+      pointer.x >= r.left && pointer.x <= r.right && pointer.y >= r.top && pointer.y <= r.bottom,
+  );
+  const items = inside.filter((r) => String(r.id).startsWith('dock-item-'));
+  const exact = items.length ? items : inside;
+  if (exact.length)
+    return exact
+      .sort(
+        (a, b) => (a.right - a.left) * (a.bottom - a.top) - (b.right - b.left) * (b.bottom - b.top),
+      )
+      .map((r) => ({ id: r.id }));
+  return rects
+    .filter(
+      (r) =>
+        String(r.id).startsWith('dock-') &&
+        !String(r.id).startsWith('dock-item-') &&
+        pointer.x >= r.left - 12 &&
+        pointer.x <= r.right + 12 &&
+        pointer.y >= r.top - 22 &&
+        pointer.y <= r.bottom + 22,
+    )
+    .sort(
+      (a, b) =>
+        Math.abs(pointer.y - (a.top + a.bottom) / 2) - Math.abs(pointer.y - (b.top + b.bottom) / 2),
+    )
+    .map((r) => ({ id: r.id }));
+}
+
+export type HeaderWidget = { id: string; width: number; dockPosition?: number };
+/** Preserve normalized positions while fitting neighbours into the existing header. */
+export function layoutHeaderWidgets(items: HeaderWidget[], available: number) {
+  const width = Math.max(0, available),
+    gap = Math.min(8, width / Math.max(1, items.length * 3));
+  const ordered = items
+    .map((item, index) => ({ ...item, index }))
+    .sort((a, b) => (a.dockPosition ?? 0.5) - (b.dockPosition ?? 0.5) || a.index - b.index);
+  const preferred = ordered.map((item) => Math.min(240, Math.max(48, item.width)));
+  const scale = Math.min(
+    1,
+    Math.max(0, width - gap * Math.max(0, items.length - 1)) /
+      (preferred.reduce((a, b) => a + b, 0) || 1),
+  );
+  let cursor = 0;
+  const result = ordered.map((item, index) => {
+    const itemWidth = preferred[index] * scale;
+    const wanted = (item.dockPosition ?? 0.5) * width - itemWidth / 2;
+    const left = Math.max(cursor, Math.min(width - itemWidth, Math.max(0, wanted)));
+    cursor = left + itemWidth + gap;
+    return { id: item.id, left, width: itemWidth };
+  });
+  let edge = width;
+  for (let index = result.length - 1; index >= 0; index--) {
+    result[index].left = Math.max(0, Math.min(result[index].left, edge - result[index].width));
+    edge = result[index].left - gap;
+  }
+  return result;
+}

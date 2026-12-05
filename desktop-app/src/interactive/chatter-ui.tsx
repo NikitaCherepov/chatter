@@ -1,3 +1,4 @@
+export {useRuntimeAction,useRuntimeResource,useTool,useToolResource,useToolCatalog,useClock,useWidget} from './runtime-sdk';
 export {useNotifications} from './notifications-sdk';
 export type {ThemeNotification,ThemeNotificationsState} from './notifications-sdk';
 export {useTools,useToolWindow,useToolViewport,ToolViewport} from './tool-surfaces-sdk';
