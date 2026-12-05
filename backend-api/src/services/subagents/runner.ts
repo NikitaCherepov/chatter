@@ -473,8 +473,8 @@ export async function runSubagent(params: RunSubagentParams): Promise<SubagentRe
         // Execute a directly imported tool handler.
         try {
           const parsedArgs = JSON.parse(argsRaw);
-          // Inject subagent context (server_id, api_token, port, etc.) into ctx
-          const ctxForTool = { ...ctx, subagentContext: context };
+          // Inject subagent context and the executing model’s image capabilities.
+          const ctxForTool = { ...ctx, subagentContext: context, currentModelSupportsVision: supportsVision, directImageSink };
           toolContent = await _withAbort(
             directTool.handler(parsedArgs, ctxForTool),
             ctx.signal,
@@ -525,10 +525,8 @@ export async function runSubagent(params: RunSubagentParams): Promise<SubagentRe
                 onDesktopAction: ctx.onDesktopAction,
                 onVisionUsageCall: ctx.onVisionUsageCall,
                 availableToolDefs: ctx.runtimeToolDefs,
-                ...(toolName === 'describe_image' && {
-                  currentModelSupportsVision: supportsVision,
-                  directImageSink,
-                }),
+                currentModelSupportsVision: supportsVision,
+                directImageSink,
               },
             ),
             ctx.signal,

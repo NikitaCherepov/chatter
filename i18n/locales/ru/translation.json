@@ -781,7 +781,7 @@
     "expired": "⌛ Запрос на загрузку истёк.",
     "failed": "Не удалось обработать загрузку."
   },
-  "generated": {
+  "generated": {"screenCaptureConfirmation":"Снимок рабочего стола\n\nМонитор: {{display}}\nЗадача: {{purpose}}\n\nРазрешить скриншот?","screenCaptureConfirmationPlain":"Снимок рабочего стола\n\nМонитор: {{display}}\nЗадача: {{purpose}}\n\nРазрешить скриншот?","screenCaptureAllDisplays":"Все мониторы","allowScreenCaptureButton":"Разрешить скриншот",
     "freePlanButton": "FREE ({{value}}k tokens, web {{free}})",
     "standardPlanButton": "STANDART ({{value}}k tokens, web {{standart}})",
     "proPlanButton": "PRO ({{value}}k tokens, web {{pro}})",

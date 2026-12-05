@@ -1,4 +1,4 @@
-﻿import { Markup, Telegraf } from 'telegraf';
+import { Markup, Telegraf } from 'telegraf';
 import type { Context } from 'telegraf';
 import * as dotenv from 'dotenv';
 import crypto from 'crypto';
@@ -6575,14 +6575,16 @@ const processUserTextThroughAi = async (
                         }
                     }
                 }
-                if (action?.action === 'webcam_capture_confirmation' && action?.value?.confirmation_id) {
+                if ((action?.action === 'webcam_capture_confirmation' || action?.action === 'screen_capture_confirmation') && action?.value?.confirmation_id) {
                     const confirmationId = action.value.confirmation_id;
-                    const purpose = action.value.purpose || ctx.t('desktopActions.webcam.defaultPurpose');
+                    const screenCapture = action.action === 'screen_capture_confirmation';
+                    const purpose = action.value.purpose || (screenCapture ? '' : ctx.t('desktopActions.webcam.defaultPurpose'));
+                    const display = action.value.display_id || ctx.t('generated.screenCaptureAllDisplays');
                     const cameraName = action.value.camera_name || 'default';
 
                     const keyboard = Markup.inlineKeyboard([
                         [
-                            Markup.button.callback(ctx.t('generated.allowPhotoButton'), `pcconfirm:allow:${confirmationId}`),
+                            Markup.button.callback(ctx.t(screenCapture ? 'generated.allowScreenCaptureButton' : 'generated.allowPhotoButton'), `pcconfirm:allow:${confirmationId}`),
                             Markup.button.callback(ctx.t('admin.buttons.reject'), `pcconfirm:reject:${confirmationId}`),
                         ],
                         [
@@ -6596,12 +6598,12 @@ const processUserTextThroughAi = async (
                     });
                     try {
                         await ctx.reply(
-                            ctx.t('generated.webcamCaptureConfirmation', { cameraName: cameraName, purpose: purpose }),
+                            ctx.t(screenCapture ? 'generated.screenCaptureConfirmation' : 'generated.webcamCaptureConfirmation', { cameraName, purpose, display }),
                             { parse_mode: 'Markdown', ...keyboard }
                         );
                     } catch {
                         try {
-                            await ctx.reply(ctx.t('generated.webcamCaptureConfirmationPlain', { cameraName: cameraName, purpose: purpose }), keyboard);
+                            await ctx.reply(ctx.t(screenCapture ? 'generated.screenCaptureConfirmationPlain' : 'generated.webcamCaptureConfirmationPlain', { cameraName, purpose, display }), keyboard);
                         } catch {
                             // ignore
                         }

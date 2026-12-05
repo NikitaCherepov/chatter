@@ -12,7 +12,7 @@ import { IntegrationDetailPage } from './IntegrationDetailPage';
 import styles from './IntegrationsPage.module.css';
 
 type Settings = {
-  provider: 'custom' | 'openrouter' | 'google';
+  provider: 'custom' | 'openrouter' | 'google' | 'celeris';
   apiFormat: 'openai' | 'systemone';
   enabled: boolean;
   baseUrl: string;
@@ -91,17 +91,21 @@ export function DecisionPage({ onBack }: { onBack: () => void }) {
               />
               <FormField label={t('decision.provider')}>
                 <Select value={draft.provider} disabled={busy} options={[
+                  { value: 'celeris', label: 'Celeris' },
                   { value: 'openrouter', label: 'OpenRouter' },
                   { value: 'google', label: 'Google' },
                   { value: 'custom', label: t('models.billing.customProvider') },
                 ]} onChange={value => {
                   if (value === draft.provider) return;
                   const provider = value as Settings['provider'];
+                  setState('');
                   setDraft({ ...draft, provider, apiKeyId: null,
+                    apiFormat: provider === 'celeris' ? 'openai' : draft.apiFormat,
                     baseUrl: provider === 'openrouter' ? 'https://openrouter.ai/api/v1'
-                      : provider === 'google' ? 'https://generativelanguage.googleapis.com/v1beta' : '',
-                    model: provider === 'google' ? 'gemini-decision-1' : '',
-                    inputPricePerMillion: provider === 'google' ? 0.1 : 0,
+                      : provider === 'google' ? 'https://generativelanguage.googleapis.com/v1beta'
+                      : provider === 'celeris' ? 'https://inference.celeris.ai/celeris-1-decision/v1' : '',
+                    model: provider === 'google' ? 'gemini-decision-1' : provider === 'celeris' ? 'celeris-1.1-decision' : '',
+                    inputPricePerMillion: provider === 'google' ? 0.1 : provider === 'celeris' ? 0.004 : 0,
                     outputPricePerMillion: 0,
                   });
                 }} />
@@ -139,9 +143,10 @@ export function DecisionPage({ onBack }: { onBack: () => void }) {
                     inputPricePerMillion: prices?.inputPricePerMillion ?? 0,
                     outputPricePerMillion: prices?.outputPricePerMillion ?? 0,
                   })}
-                /> : draft.provider === 'google' ? <PresetModelInput key="google" value={draft.model}
-                  presets={[{ id: 'gemini-decision-1', name: 'Gemini Decision 1', prices: {
-                    inputPricePerMillion: 0.1, outputPricePerMillion: 0, cacheReadPricePerMillion: null,
+                /> : draft.provider === 'google' || draft.provider === 'celeris' ? <PresetModelInput key={draft.provider} value={draft.model}
+                  presets={[{ id: draft.provider === 'celeris' ? 'celeris-1.1-decision' : 'gemini-decision-1',
+                    name: draft.provider === 'celeris' ? 'Celeris 1.1 Decision' : 'Gemini Decision 1', prices: {
+                    inputPricePerMillion: draft.provider === 'celeris' ? 0.004 : 0.1, outputPricePerMillion: 0, cacheReadPricePerMillion: null,
                   } }]} onSelect={(model, prices) => setDraft({ ...draft, model,
                     inputPricePerMillion: prices?.inputPricePerMillion ?? draft.inputPricePerMillion,
                     outputPricePerMillion: prices?.outputPricePerMillion ?? draft.outputPricePerMillion,

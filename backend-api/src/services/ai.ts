@@ -3164,21 +3164,20 @@ const buildCaptureWebcamTool = () => {
     type: 'function' as const,
     function: {
       name: 'capture_webcam',
-      description: `Takes a photo with the user's webcam and sends it to a vision model for analysis.
+      description: `Takes a photo with the user's webcam after user confirmation. You automatically receive the image itself when you support image input, or a text analysis otherwise.
 Use when:
 - User asks to take a photo of the room / check the camera
 - Need to see what's happening in the room
 - Need to check who's home
 
-In the purpose parameter, specify a clear task for the vision model.
-You'll receive a text description of what the camera sees.
+In the purpose parameter, specify what to inspect in the photo. Image delivery is automatic; there is no mode to choose.
 If the camera is not found — return an error.`,
       parameters: {
         type: 'object',
         properties: {
           purpose: {
             type: 'string',
-            description: 'Task for the vision model. E.g.: "Describe what the camera sees" or "Is there anyone in the room" or "What is on the table".'
+            description: 'What to inspect in the photo. E.g.: "Describe what the camera sees" or "Is there anyone in the room" or "What is on the table".'
           },
           camera_name: {
             type: 'string',
@@ -3217,7 +3216,7 @@ const buildCaptureScreenTool = () => {
     type: 'function' as const,
     function: {
       name: 'capture_screen',
-      description: 'Takes a screenshot. You automatically receive the image itself when you support image input, or a text analysis otherwise. For execute_visual_click use normalized coordinates (0.0-1.0) and the returned display_id. Never use it as a fallback for browser_control unless the user explicitly asks for a screen capture.',
+      description: 'Takes a screenshot after user confirmation. You automatically receive the image itself when you support image input, or a text analysis otherwise. For execute_visual_click use normalized coordinates (0.0-1.0) and the returned display_id. Never use it as a fallback for browser_control unless the user explicitly asks for a screen capture.',
       parameters: {
         type: 'object',
         properties: {
@@ -4785,7 +4784,7 @@ export const runTool = async (user: UserRecord, timezoneOffset: number, toolName
       return JSON.stringify({ status: 'error', message: 'Desktop client is offline.' });
     }
     try {
-      const result = await sendIpcToDesktop(user.id, 'capture_screen', {}, 15000, signal);
+      const result = await sendIpcToDesktop(user.id, 'list_monitors', {}, 15000, signal);
       const displays: any[] = result.displays || [];
       const monitors = displays.map((d: any) => ({
         display_id: d.display_id,
@@ -4809,9 +4808,29 @@ export const runTool = async (user: UserRecord, timezoneOffset: number, toolName
     if (!isDesktopOnline(user.id)) {
       return JSON.stringify({ status: 'error', message: 'Desktop client is offline. Screenshot is impossible — ask the user to launch the app.' });
     }
+    if (autoRejectHitl) return JSON.stringify({ status: 'rejected', message: 'Task is running in auto-mode. Screen capture confirmation was automatically rejected.' });
+    const { randomUUID } = await import('node:crypto');
+    const { registerPendingPcConfirmation, deletePendingPcConfirmation } = await import('./pc-command-confirmations.js');
+    const confirmationId = randomUUID();
+    const confirmationPromise = new Promise<any>((resolve, reject) => {
+      registerPendingPcConfirmation(confirmationId, {
+        userId: user.id, kind: 'screen_capture', label: `Screen capture: ${purpose}`,
+        payload: { ipcType: 'capture_screen', ipcPayload: {} }, resolve, reject, createdAt: Date.now(),
+      });
+    });
     try {
-      // 1. Capture screenshots from desktop
-      const result = await sendIpcToDesktop(user.id, 'capture_screen', {}, 30000, signal);
+      const action: DesktopActionPayload = { action: 'screen_capture_confirmation', value: {
+        confirmation_id: confirmationId, purpose, display_id: requestedDisplayId,
+      } };
+      let sent = false;
+      if (subagentExtra?.onDesktopAction) {
+        await subagentExtra.onDesktopAction(action);
+        sent = true;
+        if (isDesktopOnline(user.id)) sendToDesktop(user.id, { type: 'desktop_action', ...action });
+      } else sent = sendToDesktop(user.id, { type: 'desktop_action', ...action });
+      if (!sent) return JSON.stringify({ status: 'error', message: 'Failed to deliver confirmation. No client is available.' });
+      // The shared approval endpoint captures once and resolves with its IPC result.
+      const result = await waitForHitlConfirmation(user.id, withAbort(confirmationPromise, signal));
       let displays: any[] = result.displays || [];
       if (displays.length === 0) {
         return JSON.stringify({ status: 'error', message: 'Failed to capture monitor screenshots.' });
@@ -4935,7 +4954,12 @@ If the task is a description, return a detailed text response.`
         message: `Screenshots taken and analyzed. Use coordinates from vision_results for execute_visual_click if a click is needed.`,
       });
     } catch (err: any) {
+      if (signal?.aborted) throw err;
+      if (err?.message?.startsWith('rejected_by_user')) return JSON.stringify(withRejectionComment({ status: 'rejected', message: 'User rejected screen capture.' }, err));
+      if (err?.message === 'confirmation_expired') return JSON.stringify({ status: 'timeout', message: 'Screen capture confirmation expired.' });
       return JSON.stringify({ status: 'error', message: `Screenshot error: ${err.message}` });
+    } finally {
+      deletePendingPcConfirmation(confirmationId);
     }
   }
 
@@ -5049,7 +5073,23 @@ If the task is a description, return a detailed text response.`
         }
       }
 
-      // Send to vision model
+      // Same image side channel as describe_image and capture_screen.
+      if (subagentExtra?.currentModelSupportsVision) {
+        const sink = subagentExtra.directImageSink;
+        if (!sink) return JSON.stringify({ status: 'error', message: 'Image input is unavailable in this run.' });
+        throwIfAborted(signal);
+        sink.items.push({
+          base64: compressedB64, mimeType: 'image/jpeg',
+          question: `Webcam photo (camera: ${captureResult.camera || 'default'}). ${purpose}`,
+        });
+        return JSON.stringify({
+          status: 'loaded_for_direct_view', images_loaded: 1,
+          camera: captureResult.camera || 'default',
+          message: 'Webcam photo is attached for direct inspection.',
+        });
+      }
+
+      // Text-only models receive the existing tracked vision analysis.
       const visionMessages = [
         {
           role: 'system',

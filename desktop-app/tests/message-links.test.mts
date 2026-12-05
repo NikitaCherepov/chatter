@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, parse } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -31,8 +31,10 @@ try {
   ]) {
     assert.equal(parseMessageLink(invalid), undefined, invalid);
   }
+  assert.equal(await getMessageFilePath(pathToFileURL(directory).href), directory, 'folders use the same local link handler');
+  assert.equal(await getMessageFilePath(pathToFileURL(parse(directory).root).href), parse(directory).root, 'drive roots are folders too');
   for (const unavailable of [
-    pathToFileURL(directory).href, pathToFileURL(join(directory, 'missing.txt')).href,
+    pathToFileURL(join(directory, 'missing.txt')).href,
     'file://example.com/share/test.txt', 'file:////example.com/share/test.txt',
     url + '?query', url + '#fragment', url + '%00', url + '%2F', url + '%FF', 123,
     ...(process.platform === 'win32' ? [url + ':stream'] : []),
@@ -52,6 +54,9 @@ try {
     children: prepareMessageAccents(children),
   }));
   assert.match(render(markdown), /href="chat:123"/);
+  const folderHref = render(`[Folder](<file:${directory.replace(/\\/g, '/')}>)`).match(/href="([^"]+)"/)?.[1];
+  assert.ok(folderHref);
+  assert.equal(await getMessageFilePath(folderHref), directory, 'literal folder Markdown survives the full parser/validator chain');
   assert.match(render(markdown), /href="chat:123#456"/);
   assert.ok(render(markdown).includes(`href="${url}"`));
   assert.doesNotMatch(render(`![File](${url}) [Script](javascript:alert%281%29)`), /file:\/\/\/|javascript:/);

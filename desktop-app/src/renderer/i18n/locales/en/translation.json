@@ -1690,6 +1690,7 @@
       "allowFolderSession": "Allow folder for session",
       "allowFolderSessionHint": "Choose a folder and automatically approve future file writes and edits inside it until the app is closed"
     },
+    "screenCapture": {"title": "Screen capture", "defaultTask": "Inspect the screen", "allDisplays": "All monitors", "displayValue": "Monitor: {{display}}", "captured": "Screenshot captured"},
     "webcam": {
       "title": "Webcam photo",
       "camera": "Camera:",

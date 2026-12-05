@@ -19,10 +19,18 @@ try {
   db.prepare('INSERT INTO system_settings(key,value_json,updated_at) VALUES (?,?,?)').run(
     'decision_settings_v1', JSON.stringify({ enabled: true, apiKeyId, model: 'celeris-1.1-decision' }), Date.now());
   const legacy = getDecisionSettings();
-  assert.equal(legacy.provider, 'custom');
+  assert.equal(legacy.provider, 'celeris');
   assert.equal(legacy.apiFormat, 'openai');
   assert.equal(legacy.outputPricePerMillion, 0);
+  assert.equal(setDecisionSettings({ provider: 'custom' }).provider, 'celeris');
+  assert.equal(getDecisionSettings().provider, 'celeris', 'existing Celeris Other API settings are recognized');
+  const otherUrl = 'https://other.example/v1';
+  db.prepare('UPDATE system_settings SET value_json=? WHERE key=?').run(
+    JSON.stringify({ enabled: true, apiKeyId, baseUrl: otherUrl, model: 'other-model' }), 'decision_settings_v1');
+  assert.equal(getDecisionSettings().provider, 'custom', 'unrelated old custom endpoints retain their protocol');
+  setDecisionSettings(legacy);
   const cases = [
+    { provider: 'celeris', apiFormat: 'systemone', baseUrl: 'https://inference.celeris.ai/celeris-1-decision/v1', suffix: '/v1/decisions' },
     { provider: 'custom', apiFormat: 'openai', baseUrl: 'https://inference.celeris.ai/celeris-1-decision/v1', suffix: '/v1/decisions' },
     { provider: 'custom', apiFormat: 'systemone', baseUrl: 'https://typesafe.example/v1', suffix: '/v1/systemone' },
     { provider: 'openrouter', apiFormat: 'openai', baseUrl: 'https://openrouter.ai/api/v1', suffix: '/api/alpha/decisions' },
@@ -30,7 +38,7 @@ try {
   ] as const;
   for (const testCase of cases) {
     const settings = { ...legacy, ...testCase, model: 'fixture-model', inputPricePerMillion: 0.1, outputPricePerMillion: 0.2 };
-    const openai = settings.provider === 'custom' && settings.apiFormat === 'openai';
+    const openai = settings.provider === 'celeris' || (settings.provider === 'custom' && settings.apiFormat === 'openai');
     const google = settings.provider === 'google';
     const data: any = {
       answers: openai ? [{ type: 'predicate', name: 'wait', probability: 0.2 }, { type: 'predicate', name: 'greet', probability: 0.8 }]
@@ -82,7 +90,7 @@ try {
   assert.throws(() => setDecisionSettings({ provider: 'unknown' }), /decision_invalid_settings/);
   assert.throws(() => setDecisionSettings({ apiFormat: 'chat' }), /decision_invalid_settings/);
   assert.throws(() => setDecisionSettings({ outputPricePerMillion: -1 }), /decision_invalid_settings/);
-  const saved = setDecisionSettings({ provider: 'google', baseUrl: cases[3].baseUrl, model: 'gemini-decision-1' });
+  const saved = setDecisionSettings({ provider: 'google', baseUrl: cases.find(entry => entry.provider === 'google')!.baseUrl, model: 'gemini-decision-1' });
   assert.equal(saved.provider, 'google');
   assert.equal(getDecisionSettings().apiKeyId, apiKeyId);
   const controller = new AbortController(); controller.abort();

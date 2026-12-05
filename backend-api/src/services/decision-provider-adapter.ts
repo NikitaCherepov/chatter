@@ -5,7 +5,7 @@ import type { DecisionQuestion } from './decision-runner.js';
 export function buildDecisionRequest(settings: DecisionSettings, secret: string, input: unknown, questions: DecisionQuestion[]) {
   const root = settings.baseUrl.replace(/\/+$/, '');
   const text = typeof input === 'string' ? input : JSON.stringify(input);
-  const openai = settings.provider === 'custom' && settings.apiFormat === 'openai';
+  const openai = settings.provider === 'celeris' || (settings.provider === 'custom' && settings.apiFormat === 'openai');
   const suffix = settings.provider === 'openrouter' ? '/decisions'
     : settings.provider === 'custom' && !openai ? '/systemone' : '/decisions';
   // OpenRouter accepts the normal /api/v1 base URL but serves Decisions under /api/alpha.
@@ -29,7 +29,7 @@ export function buildDecisionRequest(settings: DecisionSettings, secret: string,
 const tokenCount = (value: unknown) => Number.isSafeInteger(value) && (value as number) >= 0 ? value as number : 0;
 
 export function parseDecisionResponse(settings: DecisionSettings, data: any, questions: DecisionQuestion[]) {
-  const openai = settings.provider === 'custom' && settings.apiFormat === 'openai';
+  const openai = settings.provider === 'celeris' || (settings.provider === 'custom' && settings.apiFormat === 'openai');
   const raw = data?.answers;
   if (openai
     ? !Array.isArray(raw) || raw.length !== questions.length || new Set(raw.map((a: any) => a?.name)).size !== raw.length

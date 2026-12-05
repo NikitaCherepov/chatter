@@ -644,7 +644,7 @@
     "expired": "⌛ Download request expired.",
     "failed": "Could not process the download."
   },
-  "generated": {
+  "generated": {"screenCaptureConfirmation":"Screen capture\n\nMonitor: {{display}}\nTask: {{purpose}}\n\nAllow screenshot?","screenCaptureConfirmationPlain":"Screen capture\n\nMonitor: {{display}}\nTask: {{purpose}}\n\nAllow screenshot?","screenCaptureAllDisplays":"All monitors","allowScreenCaptureButton":"Allow screenshot",
     "freePlanButton": "FREE ({{value}}k tokens, web {{free}})",
     "standardPlanButton": "STANDART ({{value}}k tokens, web {{standart}})",
     "proPlanButton": "PRO ({{value}}k tokens, web {{pro}})",

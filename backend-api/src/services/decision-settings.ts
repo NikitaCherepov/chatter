@@ -2,7 +2,7 @@ import { db } from '../db.js';
 import { modelApiKey } from './model-settings.js';
 
 export type DecisionSettings = {
-  provider: 'custom' | 'openrouter' | 'google';
+  provider: 'custom' | 'openrouter' | 'google' | 'celeris';
   apiFormat: 'openai' | 'systemone';
   enabled: boolean;
   baseUrl: string;
@@ -14,7 +14,7 @@ export type DecisionSettings = {
 };
 const key = 'decision_settings_v1';
 const defaults: DecisionSettings = {
-  provider: 'custom',
+  provider: 'celeris',
   apiFormat: 'openai',
   enabled: false,
   baseUrl: 'https://inference.celeris.ai/celeris-1-decision/v1',
@@ -27,7 +27,15 @@ const defaults: DecisionSettings = {
 export function getDecisionSettings(): DecisionSettings {
   const row = db.prepare('SELECT value_json FROM system_settings WHERE key = ?').get(key) as
     { value_json: string } | undefined;
-  return row ? { ...defaults, ...JSON.parse(row.value_json) } : { ...defaults };
+  if (!row) return { ...defaults };
+  const stored = JSON.parse(row.value_json);
+  const settings: DecisionSettings = { ...defaults, ...stored };
+  // Recognize the existing Celeris connection without changing its key, model or prices.
+  const celerisUrl = settings.baseUrl.replace(/\/+$/, '').replace(/\/decisions$/, '');
+  if (!stored.provider || (stored.provider === 'custom' && settings.apiFormat === 'openai')) {
+    settings.provider = celerisUrl === defaults.baseUrl ? 'celeris' : (stored.provider ?? 'custom');
+  }
+  return settings;
 }
 export function decisionPublicSettings() {
   const settings = getDecisionSettings();
@@ -37,7 +45,7 @@ export function setDecisionSettings(raw: any) {
   const next = { ...getDecisionSettings(), ...raw };
   const url = new URL(next.baseUrl);
   if (
-    !['custom', 'openrouter', 'google'].includes(next.provider) ||
+    !['custom', 'openrouter', 'google', 'celeris'].includes(next.provider) ||
     !['openai', 'systemone'].includes(next.apiFormat) ||
     !['https:', 'http:'].includes(url.protocol) ||
     url.username ||
@@ -61,7 +69,7 @@ export function setDecisionSettings(raw: any) {
     throw new Error('decision_invalid_settings');
   const settings: DecisionSettings = {
     provider: next.provider,
-    apiFormat: next.apiFormat,
+    apiFormat: next.provider === 'celeris' ? 'openai' : next.apiFormat,
     enabled: next.enabled,
     baseUrl: url.href.replace(/\/$/, ''),
     model: next.model.trim(),

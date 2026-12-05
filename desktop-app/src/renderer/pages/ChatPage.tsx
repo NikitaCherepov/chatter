@@ -1720,7 +1720,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   const [editFileLinesConfirmations, setEditFileLinesConfirmations] = useState<Array<{ confirmation_id: string; file_path: string; start_line: number; end_line: number; old_content_preview?: string; new_content_preview?: string }>>([]);
   const autoApprovingFileIdsRef = useRef(new Set<string>());
   const autoApprovedFileIdsRef = useRef(new Set<string>());
-  const [webcamCaptureConfirmations, setWebcamCaptureConfirmations] = useState<Array<{ confirmation_id: string; purpose: string; camera_name: string }>>([]);
+  const [webcamCaptureConfirmations, setWebcamCaptureConfirmations] = useState<Array<{ confirmation_id: string; purpose: string; camera_name: string; capture_type?: 'screen'; display_id?: string }>>([]);
   const [emailConfirmations, setEmailConfirmations] = useState<Array<{
     confirmation_id: string;
     from: string;
@@ -2625,6 +2625,10 @@ function DesktopChatPage({viewId}:{viewId:string}) {
       case 'edit_file_lines_confirmation':
         body = String(value?.file_path || '');
         break;
+      case 'screen_capture_confirmation':
+        body = t('chat.screenCapture.title');
+        sensitive = true;
+        break;
       case 'webcam_capture_confirmation':
         body = t('chat.desktopNotifications.cameraAccess');
         sensitive = true;
@@ -2943,14 +2947,15 @@ function DesktopChatPage({viewId}:{viewId:string}) {
       }
     }
 
-    if (action.action === 'webcam_capture_confirmation' && action.value) {
-      const val = action.value as { confirmation_id?: string; purpose?: string; camera_name?: string };
+    if ((action.action === 'webcam_capture_confirmation' || action.action === 'screen_capture_confirmation') && action.value) {
+      const val = action.value as { confirmation_id?: string; purpose?: string; camera_name?: string; display_id?: string };
       if (val.confirmation_id) {
         setWebcamCaptureConfirmations(prev => {
           if (prev.some(c => c.confirmation_id === val.confirmation_id)) return prev;
           return [...prev, {
             confirmation_id: val.confirmation_id!,
-            purpose: val.purpose || t('chat.webcam.defaultTask'),
+            purpose: val.purpose || t(action.action === 'screen_capture_confirmation' ? 'chat.screenCapture.defaultTask' : 'chat.webcam.defaultTask'),
+            ...(action.action === 'screen_capture_confirmation' ? { capture_type: 'screen' as const, display_id: val.display_id || '' } : {}),
             camera_name: val.camera_name || 'default',
           }];
         });
@@ -6274,9 +6279,8 @@ function DesktopChatPage({viewId}:{viewId:string}) {
                   /></ConfirmationCard>
               )),
 ...webcamCaptureConfirmations.map((conf, confIdx) => (
-                <ConfirmationCard key={conf.confirmation_id} id={conf.confirmation_id} title={t('chat.webcam.title')} summary={conf.camera_name} icon={<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--accent-icon)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                      <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
-                      <circle cx="12" cy="13" r="4"/>
+                <ConfirmationCard key={conf.confirmation_id} id={conf.confirmation_id} title={t(conf.capture_type === 'screen' ? 'chat.screenCapture.title' : 'chat.webcam.title')} summary={conf.capture_type === 'screen' ? conf.display_id || t('chat.screenCapture.allDisplays') : conf.camera_name} icon={<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--accent-icon)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                      <>{conf.capture_type === 'screen' ? <><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></> : <><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></>}</>
                     </svg>}
  actions={<><button
                       className={s.suggestMacroSaveBtn}
@@ -6286,7 +6290,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
                             method: 'POST',
                             body: JSON.stringify({ confirmation_id: conf.confirmation_id, approved: true }),
                           });
-                          toast.success(t('chat.toasts.photoCaptured'));
+                          toast.success(t(conf.capture_type === 'screen' ? 'chat.screenCapture.captured' : 'chat.toasts.photoCaptured'));
                           setWebcamCaptureConfirmations(prev => prev.filter(c => c.confirmation_id !== conf.confirmation_id));
                         } catch {
                           toast.error(t('chat.toasts.captureFailed'));
@@ -6307,7 +6311,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
                         setWebcamCaptureConfirmations(prev => prev.filter(c => c.confirmation_id !== conf.confirmation_id));
                       }}
                     /></>}  ><div className={s.suggestMacroCommands}>
-                    <code className={s.suggestMacroCmd}>{t('chat.webcam.cameraValue', { camera: conf.camera_name })}</code>
+                    <code className={s.suggestMacroCmd}>{conf.capture_type === 'screen' ? t('chat.screenCapture.displayValue', { display: conf.display_id || t('chat.screenCapture.allDisplays') }) : t('chat.webcam.cameraValue', { camera: conf.camera_name })}</code>
                   </div><div style={{ fontSize: 'calc(12px * var(--appearance-ui-scale, 1))', color: 'var(--text-muted)', marginTop: '4px' }}>
                     {t('chat.webcam.taskValue', { task: conf.purpose })}
                   </div></ConfirmationCard>

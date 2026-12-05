@@ -514,7 +514,7 @@ export function handleDesktopAction(action: { action: string; target?: string; v
 
   // ── Webcam Capture confirmation ──
 
-  if (a === 'webcam_capture_confirmation') {
+  if (a === 'webcam_capture_confirmation' || a === 'screen_capture_confirmation') {
     // Handled by ChatPage via the webcamCaptureConfirmation callback
     // Renders a confirmation card: [Approve] [Reject]
     return;

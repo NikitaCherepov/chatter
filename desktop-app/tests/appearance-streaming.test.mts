@@ -49,6 +49,12 @@ assert.equal(final.workLog[1].call.status, 'error');
 const persisted = appearanceMessageContent({ ...buffer.read(), role: 'assistant' }, false, labels);
 assert.deepEqual(persisted, final, 'history/restored messages use the same projection as the completed stream');
 
+assert.equal(persisted.hasSpeech, false);
+for (const audio of [undefined, null, {}, { url: '' }]) {
+  assert.equal(appearanceMessageContent({ role: 'assistant', content: 'Answer', audio }, false, labels).hasSpeech, false);
+}
+assert.equal(appearanceMessageContent({ role: 'assistant', content: 'Answer', audio: { url: '/audio/saved.mp3' } }, false, labels).hasSpeech, true);
+
 // Legacy data uses the exact same fallback as native WorkLog, without duplicating calls.
 const legacy = appearanceMessageContent({ role: 'assistant', content: 'Checking\n\nDone', intermediate_messages: ['Checking'],
   tool_calls: [{ name: 'custom_mcp_tool', arguments: 'raw args' }, { ...call, running: false, result_preview: 'data' }] }, false, labels);
@@ -91,6 +97,7 @@ const mapping = page.slice(mappingStart, page.indexOf('})) : [],', mappingStart)
 const context: any = { appearanceMessageContent, appearanceMessageActions, appearanceMessageInfo, canEditChatMessage,
   messages: [{ ...buffer.read(), role: 'assistant', id: -1, created_at: 0 }, { role: 'assistant', id: 4, content: 'Earlier answer', created_at: 0 }],
   sending: true, streamingMsgId: -1, user: { id: 1 }, forking: false, switchingVariantId: null, otherRoomHumans: [], canRegenerateMessage: () => true,
+  getTtsSettings: () => ({ modelId: 'cartesia' }), ttsPlayback: { messageId: null, status: 'idle' },
   t: (key: string, options: any) => labels(options.defaultValue) };
 vm.createContext(context);
 vm.runInContext(ts.transpileModule('globalThis.mapped=' + mapping, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, context);

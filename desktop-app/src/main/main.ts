@@ -2887,6 +2887,14 @@ function redactApiKeys(content: string): string {
 
   // ── Visual Control: capture screen (all monitors) ──
 
+  ipcMain.handle('list-monitors', event => {
+    assertTrustedIpcSender(event);
+    return { displays: screen.getAllDisplays().map(display => ({
+      display_id: String(display.id), name: display.label || String(display.id),
+      bounds: display.bounds, scale_factor: display.scaleFactor,
+    })) };
+  });
+
   ipcMain.handle('capture-screen', async (event) => {
     assertTrustedIpcSender(event);
     const sources = await desktopCapturer.getSources({
@@ -2905,7 +2913,7 @@ function redactApiKeys(content: string): string {
       const base64 = pngBuffer.toString('base64');
 
       return {
-        display_id: source.display_id || String(source.id),
+        display_id: source.display_id || String(display.id),
         name: source.name,
         bounds: {
           x: display.bounds.x,

@@ -421,6 +421,7 @@ export function useMessage(id: number) {
     info: message?.info,
     can,
     run,
+    hasSpeech: message?.hasSpeech ?? false,
     speechStatus: state?.speech?.messageId === id ? state.speech.status : ('idle' as const),
     actions: (message?.actions ?? []).map((action) => ({
       id: action,
@@ -451,6 +452,7 @@ export function useMessage(id: number) {
     regenerate: (hint?: string) =>
       run(hint === undefined ? 'regenerate' : 'regenerateHint', { hint }),
     speak: () => run('speak'),
+    regenerateSpeech: () => run('regenerateSpeech'),
     stopSpeech: () =>
       current() && chatSnapshot()?.speech?.messageId === id && bridge().stopSpeech(),
     copyText: (text: string) => current() && bridge().copyText(id, text),

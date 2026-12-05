@@ -12,7 +12,7 @@
 
 import { sendToDesktop } from '../ws-clients.js';
 
-export type PendingActionKind = 'mcp_action' | 'pc_command' | 'file_action' | 'webcam_capture' | 'browser_action' | 'browser_download';
+export type PendingActionKind = 'mcp_action' | 'pc_command' | 'file_action' | 'screen_capture' | 'webcam_capture' | 'browser_action' | 'browser_download';
 
 type ExecutePayload = {
   ipcType: 'execute_commands';
@@ -23,6 +23,8 @@ type FileActionPayload = {
   ipcType: 'read_file' | 'write_file' | 'edit_file_lines' | 'search_file_keywords';
   ipcPayload: { file_path: string; start_line?: number; max_lines?: number; line_numbers?: boolean; content?: string; mode?: 'overwrite' | 'append'; end_line?: number; new_content?: string; expected_content?: string; expected_file_version?: string; query?: string; max_matches?: number };
 };
+
+type ScreenCapturePayload = { ipcType: 'capture_screen'; ipcPayload: Record<string, never> };
 
 type WebcamCapturePayload = {
   ipcType: 'capture_webcam';
@@ -50,7 +52,7 @@ type BrowserActionPayload = {
 };
 
 type McpActionPayload={ipcType:'mcp';ipcPayload:{connection_id?:number;operation:'tool'|'resource'|'install'|'install_config'|'authorize'|'config_read'|'config_update';target:string;arguments:unknown}};
-type ActionPayload = McpActionPayload | ExecutePayload | FileActionPayload | WebcamCapturePayload | BrowserActionPayload;
+type ActionPayload = McpActionPayload | ExecutePayload | FileActionPayload | ScreenCapturePayload | WebcamCapturePayload | BrowserActionPayload;
 
 export type PendingPcCommandConfirmation = {
   userId: number;

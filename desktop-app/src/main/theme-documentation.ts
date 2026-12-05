@@ -697,13 +697,20 @@ variant and permissions.
 
 ## Speech
 
+message.hasSpeech (also useMessage(id).hasSpeech) is true when the current message variant has
+a saved speech recording. It is independent of playback status, selected voice engine and available
+actions. Use it to distinguish Generate from Play; do not infer saved audio from
+can('regenerateSpeech'), which also depends on whether regeneration is currently allowed.
+
 state.speech has messageId and status idle/loading/playing/paused. pauseSpeech(), resumeSpeech() and
 stopSpeech() control the current chat speech without generating audio again. speakMessage(id)
 resumes that message if paused.
 
 regenerateSpeech(id) explicitly replaces a saved take using the currently selected Cartesia voice,
-then plays it. This action is advertised only when available; useMessage(id).run('regenerateSpeech')
-is the headless SDK equivalent. The previous audio is retained if generation fails.
+then plays it. This action is advertised only when available. In the headless SDK use
+const message = useMessage(id); message.regenerateSpeech(); guard its button with
+message.can('regenerateSpeech') or render message.actions. The generic
+message.run('regenerateSpeech') also works. The previous audio is retained if generation fails.
 
 ## Optional message information
 

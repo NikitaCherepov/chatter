@@ -89,6 +89,8 @@ export type AppearanceWorkLogStep = { type: 'message' | 'activity'; text: string
 export type AppearanceMessageContent = {
   content: string; reasoningContent: string; workLog: AppearanceWorkLogStep[];
   toolStatus: string | null; streaming: boolean;
+  /** Whether this message has a saved speech recording, independently of playback/actions. */
+  hasSpeech: boolean;
   images: { url: string; type: 'user_photo' | 'generated' | 'external' }[];
   attachments: { url: string; name: string; filename: string; mimeType: string; sizeBytes: number }[];
 };
