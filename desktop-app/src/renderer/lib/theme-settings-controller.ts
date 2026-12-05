@@ -37,6 +37,7 @@ export type ThemeSettingsSectionAdapter = {
     current: () => boolean,
     signal: AbortSignal,
     progress?:(value:import('../../main/settings-shell-types').SettingsProgress)=>void,
+    generation?:(event:import('../../main/theme-ai-types').ThemeAiEvent)=>void,
   ) => Promise<{ result: unknown; afterReply?: () => void }>;
 };
 type Options = {
@@ -204,7 +205,7 @@ class SettingsEditorController {
     this.completions.delete(requestId);
     complete?.();
   };
-  async request(raw: ThemeSettingsRequest): Promise<unknown> {
+  async request(raw: ThemeSettingsRequest, onProgress?:(event:import('../../main/theme-ai-types').ThemeAiEvent)=>void): Promise<unknown> {
     const request = parseSettingsRequest(raw);
     if (
       this.disposed ||
@@ -240,6 +241,7 @@ class SettingsEditorController {
         current,
         abort.signal,
         progress=>{if(current())this.update({progress});},
+        onProgress ? event=>{if(current())onProgress(event);} : undefined,
       );
       if (!current()) {
         outcome.afterReply?.();
@@ -461,7 +463,7 @@ export class ThemeSettingsController {
       this.releaseReads(section);
     return section?.handle(action) ?? false;
   }
-  async request(raw: ThemeSettingsRequest) {
+  async request(raw: ThemeSettingsRequest, onProgress?:(event:import('../../main/theme-ai-types').ThemeAiEvent)=>void) {
     if (
       this.disposed ||
       this.inFlight.size >= 4 ||
@@ -474,7 +476,7 @@ export class ThemeSettingsController {
     this.pending.set(raw.requestId, section);
     this.inFlight.add(raw.requestId);
     try {
-      return await section.request(raw);
+      return await section.request(raw,onProgress);
     } catch (error) {
       this.pending.delete(raw.requestId);
       throw error;

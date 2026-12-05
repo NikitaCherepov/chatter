@@ -34,7 +34,7 @@ reasoningLevel is optional. maxTokens
 is an optional output ceiling (256..65536), still subject to provider/model capabilities.
 This version runs without tools: omit tools or use []. It cannot execute file/system tools.
 For persistence or a new character chat, deliberately use the prompt/chat SDK after success;
-see docs/character-chats.md. Existing generatePrompt remains a final-result settings operation.
+see docs/character-chats.md. Prompt and instruction SDK editors expose streaming and stop via their generation controller; see docs/settings-sdk.md. Their existing final result shapes remain unchanged.
 
 ## Generate an image
 

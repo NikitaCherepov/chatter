@@ -70,8 +70,14 @@ let navigationSubscribers = 0;
 let documentSequence = 0;
 const documentRequests = new Map<string, { request: AppearanceBridgeRequest; resolve: (value: any) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout>; onProgress?:(event:ThemeAiEvent)=>void }>();
 ipcRenderer.on('appearance-shell:progress',(_event,reply:{requestId:string;event:ThemeAiEvent})=>{
-  const pending=documentRequests.get(reply.requestId);if(pending?.request.method==='ai')try{pending.onProgress?.(reply.event);}catch{}
+  const pending=documentRequests.get(reply.requestId);if(pending?.request.method==='ai'||pending?.request.method==='settings')try{pending.onProgress?.(reply.event);}catch{}
 });
+function cancelSettingsRequest(requestId:string){
+  const pending=documentRequests.get(requestId);if(pending?.request.method!=='settings')return false;
+  documentRequests.delete(requestId);clearTimeout(pending.timer);
+  ipcRenderer.send('appearance-shell:cancel-request',requestId);
+  pending.reject(new Error('settings_request_canceled'));return true;
+}
 function cancelAiRequest(requestId:string){
   const pending=documentRequests.get(requestId);if(pending?.request.method!=='ai')return false;
   documentRequests.delete(requestId);clearTimeout(pending.timer);ipcRenderer.send('appearance-shell:cancel-request',requestId);pending.reject(new Error('ai_canceled'));return true;
@@ -318,7 +324,7 @@ contextBridge.exposeInMainWorld('chatter', {
     if(['musicPlay','musicResume'].includes(action)&&!navigator.userActivation.isActive)return false;
     send({...options,type:'themeAudio',action});return true;
   },
-  requestSettings: (sectionId: string, operation: string, params: Record<string, unknown> = {}) => {
+  requestSettings: (sectionId: string, operation: string, params: Record<string, unknown> = {}, onProgress?:(event:ThemeAiEvent)=>void, key?:string) => {
     const editor = state?.settings?.editors?.[sectionId]??state?.settings?.editor, descriptor = editor?.requests?.find(item => item.id === operation);
     const createsUnselectedPrompt = sectionId === 'prompt' && operation === 'createPrompt' && params?.select === false;
     if (!editor || editor.sectionId !== sectionId || editor.loading || editor.busy || !descriptor || documentRequests.size >= 4
@@ -328,11 +334,12 @@ contextBridge.exposeInMainWorld('chatter', {
     try { if (!params || typeof params !== 'object' || Array.isArray(params)) throw new Error();
       const encoded = JSON.stringify(params); if (encoded.length > 17 * 1024 * 1024) throw new Error(); parameters = JSON.parse(encoded); }
     catch { return Promise.reject(new Error('settings_bad_request')); }
-    const requestId = String(++documentSequence);
+    const requestId = key ?? String(++documentSequence);
+    if(typeof requestId!=='string'||!/^[-a-zA-Z0-9_]{1,100}$/.test(requestId)||documentRequests.has(requestId))return Promise.reject(new Error('settings_bad_request'));
     const metadata = { requestId, method: 'settings' as const, sectionId, editorId: editor.id, operation };
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => { documentRequests.delete(requestId); ipcRenderer.send('appearance-shell:cancel-request', requestId); reject(new Error('settings_request_timeout')); }, THEME_AI_TIMEOUT_MS);
-      documentRequests.set(requestId, { request: { ...metadata, params: {} }, resolve, reject, timer });
+      documentRequests.set(requestId, { request: { ...metadata, params: {} }, resolve, reject, timer, onProgress });
       try { ipcRenderer.send('appearance-shell:request', { ...metadata, params: parameters }); }
       catch { clearTimeout(timer); documentRequests.delete(requestId); reject(new Error('settings_bad_request')); }
     });
@@ -349,6 +356,7 @@ contextBridge.exposeInMainWorld('chatter', {
   discardSettingsSection: (sectionId: string) => settingsAction('discard', sectionId),
   reloadSettingsSection: (sectionId: string) => settingsAction('reload', sectionId),
   runSettingsAction: (sectionId: string, actionId: string) => settingsAction('run', sectionId, actionId),
+  cancelSettingsRequest,
   cancelSettingsRequests: (sectionId: string) => settingsAction('cancelRequests', sectionId),
   selectModel: (id: string | null) => {
     if (!navigator.userActivation.isActive || !state?.models || state.models.loading || state.models.busy

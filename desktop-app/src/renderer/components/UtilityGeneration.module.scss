@@ -1,25 +1,168 @@
 .progress {
-  margin-block: 1rem;
-  padding: 1rem;
-  border: 1px solid var(--border-light);
-  border-radius: var(--appearance-radius, 8px);
-  color: var(--text-primary);
-  background: var(--bg-primary);
+  --generation-font: calc(13px * var(--appearance-ui-scale, 1));
+  --generation-gap: calc(12px * var(--appearance-density, 1));
+  --generation-small: calc(12px * var(--appearance-ui-scale, 1));
+  margin-block: calc(16px * var(--appearance-density, 1));
+  padding-block: var(--generation-gap);
+  border-block-start: 1px solid var(--border-light);
+  color: var(--text-body);
+  font: inherit;
+  font-size: var(--generation-font);
+  min-width: 0;
+  animation: appear 0.2s ease-out;
 }
-.header {
+.header,
+.identity,
+.stop,
+.dots {
   display: flex;
   align-items: center;
+}
+.header {
   justify-content: space-between;
-  gap: 0.75rem;
+  gap: var(--generation-gap);
 }
-.progress details {
-  margin-top: 0.75rem;
+.identity {
+  gap: var(--generation-gap);
+  min-width: 0;
+  color: var(--accent);
+  font-size: var(--generation-font);
+  line-height: 1.5;
+  font-weight: 500;
 }
-.progress pre {
-  max-height: 16rem;
-  overflow: auto;
+.stop {
+  flex-shrink: 0;
+  gap: calc(7px * var(--appearance-density, 1));
+  padding: calc(6px * var(--appearance-density, 1)) calc(10px * var(--appearance-density, 1));
+  font-size: var(--generation-small);
+  color: var(--text-muted);
+  border-color: transparent;
+  background: transparent;
+  &:hover {
+    color: var(--text-primary);
+    border-color: var(--border-light);
+    background: var(--bg-modal-hover);
+  }
+  &:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+  }
+}
+.dots {
+  gap: 3px;
+  padding-block: 4px;
+  flex-shrink: 0;
+  i {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: currentColor;
+    animation: bounce 1.2s ease-in-out infinite;
+    &:nth-child(2) {
+      animation-delay: 0.16s;
+    }
+    &:nth-child(3) {
+      animation-delay: 0.32s;
+    }
+  }
+}
+.stoppedMark {
+  font-size: var(--generation-small);
+  color: var(--text-hint);
+}
+.hint,
+.activity {
+  margin: calc(8px * var(--appearance-density, 1)) 0 0;
+  font-size: var(--generation-small);
+  line-height: 1.6;
+  color: var(--text-muted);
+}
+.output {
+  margin-block-start: var(--generation-gap);
+  padding-inline-start: var(--generation-gap);
+  border-inline-start: 2px solid color-mix(in srgb, var(--accent) 25%, transparent);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  line-height: 1.75;
+}
+.cursor {
+  display: inline-block;
+  height: 1em;
+  width: 2px;
+  margin-inline-start: 3px;
+  vertical-align: -0.1em;
+  background: var(--accent);
+  animation: blink 1s steps(2, start) infinite;
+}
+.details {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: calc(20px * var(--appearance-density, 1));
+  margin-block-start: var(--generation-gap);
+}
+.details details {
+  width: 100%;
+  color: var(--text-muted);
+  font-size: var(--generation-small);
+}
+.details summary {
+  width: fit-content;
+  cursor: pointer;
+  padding-block: calc(4px * var(--appearance-density, 1));
+  &:hover {
+    color: var(--text-primary);
+  }
+  &:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+  }
+}
+.detailText {
+  margin: calc(8px * var(--appearance-density, 1)) 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.7;
   font: inherit;
-  color: inherit;
+}
+@keyframes bounce {
+  0%,
+  70%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.4;
+  }
+  35% {
+    transform: translateY(-3px);
+    opacity: 1;
+  }
+}
+@keyframes blink {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes appear {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .progress,
+  .dots i,
+  .cursor {
+    animation: none;
+  }
+}
+@media (max-width: 420px) {
+  .header {
+    align-items: flex-start;
+  }
+  .identity {
+    line-height: 1.5;
+  }
 }

@@ -182,12 +182,15 @@ can finish on their original server after closing; a stale result never updates 
 - useChatCreation: create/startPrompt with per-chat prompt/persona, optional greeting/photos and background creation; see character-chats.md.
 - usePersonaEditor(id|null) / usePromptEditor(id|null): editable profile forms. createdId identifies
   a successfully created entry. Prompt creation selects it; persona creation does not. Prompt
+  generation exposes running/text/reasoning/status/error/stop(); streamed text is an unfinished preview.
   generate returns a separate proposal; useProposal copies it into the local draft only. Its
   sections/sectionKeys/setSection support the native advanced editor format without extra requests.
 - useIntuitionEditor: config/questions, addQuestion/updateQuestion/removeQuestion/useDefaults,
   suggest, proposal and useProposal. Stable question ids, defaults and save behavior are handled.
 - usePersonaInstructions(id): saved instruction form, surveys, selected/select, answers form,
   proposal form, create, regenerate, followUp, apply and remove(surveyId,removeApplied,true).
+  generation exposes running/text/reasoning/status/error/stop() during create, answers.submit, regenerate and followUp.
+  useChatInstructions(chatId) exposes the same generation API for chat-scoped surveys.
   create accepts the same optional choices as createPersonaSurvey. answers.submit invokes the
   native answer validator/generator; apply is the final explicit instruction change. Failed AI
   stages reload stored survey state without discarding local text. Read settings-instructions.md
@@ -195,6 +198,21 @@ can finish on their original server after closing; a stale result never updates 
 - useProfileAvatar(section,id): source/choose()/pick(file)/crop(rect,outputSize?)/save/remove/discard.
   Call choose from a user click to open the host image picker. Cancel keeps the draft unchanged.
   A picker and cropper can have any markup. Picking/cropping does not upload; save is explicit.
+
+Minimal generation markup (style, layout and labels belong to the theme):
+\`\`\`tsx
+const editor = usePromptEditor(promptId);
+// User handler: editor.generate(instruction, {modelId});
+// Render these fields wherever you want; no built-in modal is opened.
+{editor.generation.running && <button onClick={editor.generation.stop}>Stop</button>}
+<pre>{editor.generation.text}</pre>
+// Keep reasoning collapsed by default. After success, editor.proposal is separate;
+// editor.useProposal() copies it into the editable local draft, and save persists it.
+\`\`\`
+The same generation fields are available on usePersonaInstructions and useChatInstructions.
+Questionnaire chunks are technical JSON, not an already usable question list. Render the
+validated selected.questionnaire only after create/followUp succeeds. Stop keeps saved answers
+and earlier drafts; if answer generation was stopped, reload/retry from the stored answers.
 
 Examples/settings are copyable markup patterns using these controllers. They do not automatically
 mount in your theme and are not a feature checklist. A persona profile editor excludes its separate
@@ -268,7 +286,7 @@ listGenerationModels returns allowed id/name pairs and the preferred selectedId.
 passing an explicit modelId. Omit modelId to use the server preference; null explicitly chooses
 automatic selection for surveys. Subsequent stages use the survey's saved model and evidence.
 Generation operations require a direct user gesture, can consume quota and store surveys/answers;
-they never replace active instructions. An already submitted request can finish after closing.
+they never replace active instructions. Generation is canceled when its owning SDK editor unmounts or changes entity/account. Saved answers and previous drafts remain intact; cancellation is not a rollback of completed writes.
 
 ## Questions, answers and review
 

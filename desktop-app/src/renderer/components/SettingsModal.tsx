@@ -2149,15 +2149,15 @@ export function SettingsModal({
                                     onChange={setAiDetail}
                                   />
                                 </div>
-                                <button
+                                {!aiGenerating && <button
                                   className={s.saveBtn}
                                   onClick={handleAiGenerate}
                                   disabled={aiGenerating || !aiInstruction.trim()}
                                   style={{ marginTop: '8px' }}
                                   type="button"
                                 >
-                                  {aiGenerating ? t('settings.prompt.generating') : t('settings.prompt.generate')}
-                                </button>
+                                  {t('settings.prompt.generate')}
+                                </button>}
 
                                 <UtilityGeneration generation={promptGeneration} />
 

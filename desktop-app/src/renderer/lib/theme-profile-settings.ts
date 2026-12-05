@@ -217,7 +217,7 @@ export function createThemeProfileRequests(context: Context): Record<string, Ada
   return {
     prompt: {
       requests: () => settingsOperations('prompt', t),
-      request: async (operation, params, operationCurrent, signal) => {
+      request: async (operation, params, operationCurrent, signal, _progress, generation) => {
         const guard = scoped(operationCurrent);
         guard();
         const common = await shared(operation, params, guard);
@@ -242,7 +242,7 @@ export function createThemeProfileRequests(context: Context): Record<string, Ada
             current_content: params.currentContent as string | undefined,
             detail: params.detail as 'minimal' | 'medium' | 'detailed' | 'none' | undefined,
             preferred_model: params.modelId as string | undefined,
-          }, signal);
+          }, signal, generation);
           guard();
           return { result: { generated_prompt: result.generated_prompt } };
         }
@@ -316,7 +316,7 @@ export function createThemeProfileRequests(context: Context): Record<string, Ada
     },
     personas: {
       requests: () => settingsOperations('personas', t),
-      request: async (operation, params, operationCurrent, signal) => {
+      request: async (operation, params, operationCurrent, signal, _progress, generation) => {
         const guard = scoped(operationCurrent);
         guard();
         const common = await shared(operation, params, guard);
@@ -335,6 +335,8 @@ export function createThemeProfileRequests(context: Context): Record<string, Ada
               return true;
             },
             signal,
+            _progress,
+            generation,
           );
         if (operation === 'listPersonas') {
           const items = await readPersonas(signal);

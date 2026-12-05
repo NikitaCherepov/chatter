@@ -7,7 +7,7 @@ import { useAuth } from '../lib/auth';
 import { formatQuestionnaireAnswer, type QuestionnaireAnswers } from '../lib/message-questionnaires';
 import { QuestionnaireCard } from './Questionnaire';
 import {useUtilityGeneration,isGenerationCanceled} from '../lib/use-utility-generation';
-import {UtilityGeneration} from './UtilityGeneration';
+import {UtilityGeneration, type GenerationKind} from './UtilityGeneration';
 import Checkbox from './Checkbox';
 import { MessageImage } from './MessageImage';
 import { Select } from './Select';
@@ -95,6 +95,7 @@ function PlayerSurveyModal({ target, modelId, currentText, onApplied, onClose }:
   const [draft, setDraft] = useState('');
   const [review, setReview] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [generationKind, setGenerationKind] = useState<GenerationKind>('questionnaire');
   const generation = useUtilityGeneration(JSON.stringify([API_BASE,user?.id,target.scope,target.target_id]));
   const [error, setError] = useState('');
   const [deleting, setDeleting] = useState(false);
@@ -131,6 +132,7 @@ function PlayerSurveyModal({ target, modelId, currentText, onApplied, onClose }:
   const draftApplied = selected?.applied_text != null && selected.applied_text === draft.trim();
   const completeAnswers = async (answers: QuestionnaireAnswers) => {
     if (!selected) return;
+    setGenerationKind('instructions');
     setBusy(true); setError('');
     try { const result = await generation.run(options => prefs.answerPlayerSurvey(selected.id, answers, options)); select(result.survey); await refresh(); }
     catch (e) {
@@ -145,7 +147,7 @@ function PlayerSurveyModal({ target, modelId, currentText, onApplied, onClose }:
     <motion.div className={s.modal} initial={{opacity:0,y:16}} animate={{opacity:1,y:0}} exit={{opacity:0,y:16}} transition={{duration:.2,ease:'easeOut'}} ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={titleId}>
       <header><h3 id={titleId}>{t(target.scope === 'persona' ? 'playerInstructions.surveyGeneral' : 'playerInstructions.surveyChat')}</h3><button className={`${settingsStyles.closeBtn} ${s.closeButton}`} type="button" aria-label={t('common.close')} onClick={onClose}>×</button></header>
       {error && <p role="alert">{error}</p>}
-      <UtilityGeneration generation={generation} />
+      <UtilityGeneration generation={generation} kind={generationKind} />
       {!selected ? <>
         <label className={s.label}>{t('playerInstructions.brief')}<textarea rows={3} maxLength={2000} value={brief} disabled={busy} onChange={e => setBrief(e.target.value)} placeholder={t('playerInstructions.briefPlaceholder')} /></label>
         <label className={s.label}>{t('playerInstructions.questionCount')}
@@ -162,10 +164,11 @@ function PlayerSurveyModal({ target, modelId, currentText, onApplied, onClose }:
         <small>{t('playerInstructions.personalizeHelp')}</small>
         <button className={settingsStyles.saveBtn} type="button" disabled={busy || !validQuestionCount} onClick={async () => {
           setBusy(true); setError('');
+          setGenerationKind('questionnaire');
           try { const result = await generation.run(options => prefs.createPlayerSurvey(target, brief, includeHistory, currentText, modelId, personalize, includePrompt, Number(questionCount), options)); select(result.survey); await refresh(); }
           catch (e) { if (!isGenerationCanceled(e)) setError(generationError(e)); }
           finally { setBusy(false); }
-        }}>{t(busy ? 'playerInstructions.generating' : 'playerInstructions.generate')}</button>
+        }}>{t('playerInstructions.generate')}</button>
         {!!surveys.length && <section className={s.history}><h4>{t('playerInstructions.history')}</h4>{surveys.map(survey => <button className={`${settingsStyles.cancelBtn} ${s.historyButton}`} key={survey.id} type="button" disabled={busy} onClick={() => select(survey)}>{survey.questionnaire.title} · {new Date(survey.created_at * 1000).toLocaleDateString()} {survey.applied_text !== null ? '✓' : ''}</button>)}</section>}
       </> : <>
         <div className={s.surveyToolbar}>
@@ -207,7 +210,8 @@ function PlayerSurveyModal({ target, modelId, currentText, onApplied, onClose }:
           }}>{t(draftApplied ? 'playerInstructions.statusApplied' : busy ? 'common.saving' : 'playerInstructions.apply')}</button>
           <button className={settingsStyles.cancelBtn} type="button" title={t('playerInstructions.regenerateHelp')} disabled={busy} onClick={async () => {
             setBusy(true); setError('');
-            try { const result = await generation.run(options => prefs.regeneratePlayerSurvey(selected.id, options)); select(result.survey); await refresh(); }
+            setGenerationKind('instructions');
+          try { const result = await generation.run(options => prefs.regeneratePlayerSurvey(selected.id, options)); select(result.survey); await refresh(); }
             catch (e) { if (!isGenerationCanceled(e)) setError(generationError(e)); }
             finally { setBusy(false); }
           }}>{t('playerInstructions.regenerate')}</button>
@@ -235,7 +239,8 @@ function PlayerSurveyModal({ target, modelId, currentText, onApplied, onClose }:
           <div className={s.actions}>
           <button className={settingsStyles.saveBtn} type="button" disabled={busy} onClick={async () => {
             setBusy(true); setError('');
-            try { const result = await generation.run(options => prefs.followUpPlayerSurvey(selected.id, followUpBrief, options)); select(result.survey); await refresh(); }
+            setGenerationKind('questionnaire');
+          try { const result = await generation.run(options => prefs.followUpPlayerSurvey(selected.id, followUpBrief, options)); select(result.survey); await refresh(); }
             catch (e) { if (!isGenerationCanceled(e)) setError(generationError(e)); }
             finally { setBusy(false); }
           }}>{t('playerInstructions.startFollowUp')}</button>

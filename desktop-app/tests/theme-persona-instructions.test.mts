@@ -127,7 +127,10 @@ const apiFetch = async (path: string, options: any = {}) => {
 const service: any = { exports: {} };
 vm.runInNewContext(compile('../src/renderer/lib/player-instructions-api.ts'), {
   exports: service.exports,
-  require: () => ({ apiFetch }),
+  require: () => ({ apiFetch, generateUtility: async (path:string,body:unknown,options:any) => {
+    options?.onProgress({type:'text',text:'Streaming preview'});
+    return apiFetch(path,{method:'POST',body:JSON.stringify(body),signal:options?.signal});
+  } }),
 });
 const module: any = { exports: {} };
 vm.runInNewContext(compile('../src/renderer/lib/theme-persona-instructions.ts'), {

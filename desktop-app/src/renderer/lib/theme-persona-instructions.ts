@@ -47,7 +47,8 @@ export function createPersonaInstructionRequests(context: Context): Handler {
     known.set(id, data);
     return data;
   };
-  return async (operation, params, current, signal) => {
+  return async (operation, params, current, signal, _progress, generation) => {
+    const options = {signal,onProgress: generation ?? (()=>{})};
     const guard = () => {
       if (!current()) throw new Error('settings_scope_changed');
     };
@@ -85,6 +86,7 @@ export function createPersonaInstructionRequests(context: Context): Handler {
           params.personalize === true,
           params.includePrompt===undefined?scope==='chat':params.includePrompt===true,
           Number(params.questionCount ?? 10),
+          options,
         );
         return remember(result.survey);
       } else {
@@ -92,13 +94,13 @@ export function createPersonaInstructionRequests(context: Context): Handler {
         if (!survey) throw new Error('settings_entity_unavailable');
         if (operation === 'answerPersonaSurvey') {
           const answers = validateQuestionnaireAnswers(survey.questionnaire, params.answers);
-          return remember((await instructions.answerPlayerSurvey(survey.id, answers)).survey);
+          return remember((await instructions.answerPlayerSurvey(survey.id, answers, options)).survey);
         }
         if (operation === 'regeneratePersonaSurvey')
-          return remember((await instructions.regeneratePlayerSurvey(survey.id)).survey);
+          return remember((await instructions.regeneratePlayerSurvey(survey.id, options)).survey);
         if (operation === 'followUpPersonaSurvey')
           return remember(
-            (await instructions.followUpPlayerSurvey(survey.id, String(params.brief ?? ''))).survey,
+            (await instructions.followUpPlayerSurvey(survey.id, String(params.brief ?? ''), options)).survey,
           );
         if (operation === 'applyPersonaSurvey')
           await instructions.applyPlayerSurvey(survey.id, String(params.text));

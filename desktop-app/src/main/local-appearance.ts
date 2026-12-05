@@ -985,10 +985,12 @@ export interface ThemeAPI {
   setThemeEffectsPreferences(patch:Partial<import('./theme-effects-types').ThemeEffectsPreferences>):boolean;
   themeAudio(action:import('./theme-effects-types').ThemeAudioAction['action'],options?:Omit<import('./theme-effects-types').ThemeAudioAction,'type'|'action'>):boolean;
   requestSettings<S extends keyof SettingsRequestContract,O extends keyof SettingsRequestContract[S]>(sectionId:S,operation:O,...args:SettingsRequestParameters<S,O>):Promise<SettingsRequestResult<S,O>>;
+  requestSettings<S extends keyof SettingsRequestContract,O extends keyof SettingsRequestContract[S]>(sectionId:S,operation:O,params:SettingsRequestParameters<S,O>[0],onProgress?:(event:{type:'text'|'reasoning'|'status';text:string})=>void,key?:string):Promise<SettingsRequestResult<S,O>>;
   getSettingsSections():SettingsSection[];searchSettings(query:string):boolean;openSettingsSection(sectionId:string):boolean;openSettingsSession(sectionId:string):boolean;
   setSettingValue(sectionId:string,fieldId:string,value:SettingValue):boolean;saveSettingsSection(sectionId:string):boolean;
   discardSettingsSection(sectionId:string):boolean;reloadSettingsSection(sectionId:string):boolean;
   runSettingsAction(sectionId:string,actionId:string):boolean;
+  cancelSettingsRequest(requestId:string):boolean;
   cancelSettingsRequests(sectionId:string):boolean;
   selectModel(id:string|null):boolean;
   selectReasoning(level:ReasoningLevel|null):boolean;

@@ -2722,11 +2722,19 @@
     }
   },
   "utilityGeneration": {
-  "title": "Generation progress",
-  "running": "Generating…",
-  "stopped": "Generation stopped. The unfinished result was not applied.",
-  "stop": "Stop",
-  "reasoning": "Reasoning",
-  "output": "Model output · in progress"
-}
+    "title": "Generation progress",
+    "running": "Generating…",
+    "stopped": "Generation stopped. The unfinished result was not applied.",
+    "stop": "Stop",
+    "reasoning": "Reasoning",
+    "output": "Model output · in progress",
+    "prompt": "Writing your prompt",
+    "questionnaire": "Preparing questions",
+    "instructions": "Drafting your instructions",
+    "stoppedShort": "Generation stopped",
+    "stoppedHelp": "Your previous result is preserved. You can try again.",
+    "waitingHint": "The text will start appearing here shortly.",
+    "questionsHint": "Preparing questions for your request. The finished questionnaire will appear here.",
+    "technicalDetails": "Technical details"
+  }
 }

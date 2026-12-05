@@ -31,7 +31,8 @@ export type { SettingsResult } from './settings-store';
 export type SettingsSectionId = keyof SettingsRequestContract | 'voice' | 'browser';
 type Editor = NonNullable<ThemeSettingsState['editor']>;
 type Bridge = {
-  requestSettings: (section: string, operation: string, params?: object) => Promise<any>;
+  requestSettings: (section: string, operation: string, params?: object,onProgress?:(event:SettingsGenerationEvent)=>void,key?:string) => Promise<any>;
+  cancelSettingsRequest:(key:string)=>boolean;
   openSettingsSession: (section: string) => boolean;
   setSettingValue: (section: string, key: string, value: unknown) => boolean;
   saveSettingsSection: (section: string) => boolean;
@@ -273,6 +274,119 @@ export function useSettingsApi<S extends keyof SettingsRequestContract>(
       }),
     [section, owner],
   );
+}
+
+export type SettingsGenerationEvent = { type: 'text' | 'reasoning' | 'status'; text: string };
+export type SettingsGeneration = {
+  running: boolean;
+  text: string;
+  reasoning: string;
+  status: string;
+  error: string | null;
+  stop: () => void;
+};
+let generationSequence = 0;
+/** Owned by an editor/entity; uses the existing targeted settings request channel. */
+function useSettingsGeneration(section: keyof SettingsRequestContract, key: string) {
+  const session = useSettingsSection(section),
+    owner = session.editorId;
+  const accountScope = useChatterState()?.scopeId;
+  const scope = keyOf([accountScope, owner, key]);
+  const currentScope = React.useRef(scope);
+  currentScope.current = scope;
+  const active = React.useRef<{ id: string; scope: string } | null>(null);
+  const mounted = React.useRef(true);
+  const initial = () => ({
+    running: false,
+    text: '',
+    reasoning: '',
+    status: 'idle',
+    error: null as string | null,
+  });
+  const [snapshot, setSnapshot] = React.useState(initial),
+    latest = React.useRef(snapshot);
+  const timer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const publish = React.useCallback((next: ReturnType<typeof initial>, immediate = false) => {
+    latest.current = next;
+    if (immediate) {
+      if (timer.current) clearTimeout(timer.current);
+      timer.current = null;
+      if (mounted.current) setSnapshot(next);
+    } else if (!timer.current)
+      timer.current = setTimeout(() => {
+        timer.current = null;
+        if (mounted.current) setSnapshot(latest.current);
+      }, 32);
+  }, []);
+  const stop = React.useCallback(() => {
+    const job = active.current;
+    if (!job) return;
+    active.current = null;
+    bridge().cancelSettingsRequest(job.id);
+    publish({ ...latest.current, running: false, status: 'canceled', error: null }, true);
+  }, [publish]);
+  React.useEffect(() => {
+    mounted.current = true;
+    publish(initial(), true);
+    return () => {
+      mounted.current = false;
+      stop();
+      if (timer.current) clearTimeout(timer.current);
+      timer.current = null;
+    };
+  }, [scope, stop, publish]);
+  const run = async <T,>(operation: string, params: object): Promise<T> => {
+    if (!owner || liveEditors[section]?.id !== owner || liveEditors[section]?.loading)
+      throw new Error('settings_scope_changed');
+    if (active.current) throw new Error('settings_busy');
+    const job = { id: 'settings-generation-' + ++generationSequence, scope };
+    active.current = job;
+    const valid = () =>
+      mounted.current && active.current === job && currentScope.current === job.scope;
+    publish({ ...initial(), running: true, status: 'running' }, true);
+    try {
+      // Do not defer: prompt generation requires the initiating user gesture.
+      const result = await bridge().requestSettings(
+        section,
+        operation,
+        params,
+        (event) => {
+          if (!valid()) return;
+          const next = { ...latest.current };
+          if (event.type === 'text') next.text += event.text;
+          else if (event.type === 'reasoning') next.reasoning += event.text;
+          else next.status = event.text;
+          publish(next);
+        },
+        job.id,
+      );
+      if (!valid()) throw new Error('settings_request_canceled');
+      active.current = null;
+      const final =
+        result?.generated_prompt ??
+        (['answerPersonaSurvey', 'regeneratePersonaSurvey'].includes(operation)
+          ? result?.survey?.draft
+          : undefined);
+      publish(
+        {
+          ...latest.current,
+          ...(typeof final === 'string' ? { text: final } : {}),
+          running: false,
+          status: 'done',
+        },
+        true,
+      );
+      return result as T;
+    } catch (error) {
+      if (valid()) {
+        active.current = null;
+        const code = error instanceof Error ? error.message : 'settings_operation_failed';
+        publish({ ...latest.current, running: false, status: 'error', error: code }, true);
+      }
+      throw error;
+    }
+  };
+  return { run, state: { ...snapshot, stop } satisfies SettingsGeneration };
 }
 
 export type SettingsTaskController<T> = {
@@ -592,6 +706,8 @@ function useInstructionEditor(id: number,scope:'persona'|'chat') {
     (draft) => (draft.text.length > 12000 ? { text: 'bad_user_instructions' } : {}),
   );
   const [selectedId, setSelectedId] = React.useState<string>();
+  const stream=useSettingsGeneration('personas',key+':'+(selectedId??'new'));
+  const generate=(operation:string,params:object)=>stream.run<{survey:SettingsPersonaSurvey}>(operation,{...params,scope});
   React.useEffect(() => setSelectedId(undefined), [id,scope]);
   const selected = resource.data?.surveys.find((survey) => survey.id === selectedId);
   const receive = (value: { survey: SettingsPersonaSurvey } | SettingsPersonaInstructions) => {
@@ -613,7 +729,7 @@ function useInstructionEditor(id: number,scope:'persona'|'chat') {
     selected ? (selected.answers ?? {}) : undefined,
     async (value) => {
       if (!selected) throw new Error('survey_not_found');
-      const result = await api.answerPersonaSurvey({ id, surveyId: selected.id, answers: value });
+      const result = await generate('answerPersonaSurvey',{ id, surveyId: selected.id, answers: value });
       receive(result);
       return result.survey.answers ?? value;
     },
@@ -653,7 +769,7 @@ function useInstructionEditor(id: number,scope:'persona'|'chat') {
   const submitAnswers = () =>
     selected
       ? run('answer', () =>
-          api.answerPersonaSurvey({ id, surveyId: selected.id, answers: answers.draft ?? {} }),
+          generate('answerPersonaSurvey',{ id, surveyId: selected.id, answers: answers.draft ?? {} }),
         )
       : Promise.resolve({ ok: false, error: 'survey_not_found' } as const);
   return {
@@ -661,6 +777,7 @@ function useInstructionEditor(id: number,scope:'persona'|'chat') {
     loading: library.loading || resource.loading,
     busy: form.busy || action.busy,
     error: form.error ?? action.error ?? resource.error ?? library.error,
+    generation: stream.state,
     surveys: resource.data?.surveys ?? [],
     selected,
     select: setSelectedId,
@@ -696,7 +813,7 @@ function useInstructionEditor(id: number,scope:'persona'|'chat') {
       > = {},
     ) =>
       run('create', () =>
-        api.createPersonaSurvey({
+        generate('createPersonaSurvey',{
           ...options,
           id,
           currentText: options.currentText ?? form.draft?.text,
@@ -704,11 +821,11 @@ function useInstructionEditor(id: number,scope:'persona'|'chat') {
       ),
     regenerate: () =>
       selected
-        ? run('regenerate', () => api.regeneratePersonaSurvey({ id, surveyId: selected.id }))
+        ? run('regenerate', () => generate('regeneratePersonaSurvey',{ id, surveyId: selected.id }))
         : Promise.resolve({ ok: false, error: 'survey_not_found' } as const),
     followUp: (brief = '') =>
       selected
-        ? run('follow-up', () => api.followUpPersonaSurvey({ id, surveyId: selected.id, brief }))
+        ? run('follow-up', () => generate('followUpPersonaSurvey',{ id, surveyId: selected.id, brief }))
         : Promise.resolve({ ok: false, error: 'survey_not_found' } as const),
     remove: (surveyId: string, removeApplied: boolean, confirmed: true) =>
       run('delete', () => api.deletePersonaSurvey({ id, surveyId, removeApplied, confirmed })),
@@ -892,6 +1009,7 @@ export function usePersonaEditor(id: number | null): SettingsForm<PersonaDraft> 
 }
 
 export function usePromptEditor(id: number | null) {
+  const stream=useSettingsGeneration('prompt','proposal:'+id);
   const api = useSettingsApi('prompt'),
     library = useSettingsResource('prompt', 'listPrompts');
   const models = useSettingsResource('prompt', 'listGenerationModels');
@@ -928,6 +1046,7 @@ export function usePromptEditor(id: number | null) {
   );
   return {
     ...form,
+    busy: form.busy || generation.busy,
     loading: library.loading,
     error:
       form.error ??
@@ -954,8 +1073,9 @@ export function usePromptEditor(id: number | null) {
       options?: { detail?: 'minimal' | 'medium' | 'detailed' | 'none'; modelId?: string },
     ) =>
       generation.run('generate', () =>
-        api.generatePrompt({ instruction, currentContent: form.draft?.content, ...options }),
+        stream.run<{generated_prompt:string}>('generatePrompt',{ instruction, currentContent: form.draft?.content, ...options }),
       ),
+    generation:stream.state,
     proposal: generation.data?.generated_prompt,
     useProposal: () => {
       if (generation.data) {

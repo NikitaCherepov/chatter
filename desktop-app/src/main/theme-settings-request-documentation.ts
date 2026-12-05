@@ -188,6 +188,15 @@ Saving/reloading/switching the editor cancels obsolete
 reads. cancelSettingsRequests(sectionId) explicitly cancels pending reads without discarding
 preference drafts; it is unavailable during a mutation/save. Pending Promises reject with
 settings_request_canceled. Already submitted mutations can finish on their original server; this is not rollback.
+For generatePrompt and create/answer/regenerate/follow-up PersonaSurvey operations, optional raw
+requestSettings(section,operation,params,onProgress?,requestId?) streams {type:'text'|'reasoning'|'status',text}.
+Use a unique requestId and cancelSettingsRequest(requestId) to stop exactly that request.
+An existing read scope is required; normal settings access/gesture checks still apply. The Promise
+returns the same final result and rejects with settings_request_canceled on explicit cancellation.
+SDK editors expose this as generation.running/text/reasoning/status/error and generation.stop().
+Prompt output is text; questionnaire output is incomplete JSON until the final result validates it.
+Render your own progress, keep reasoning/technical JSON collapsed by default, and do not parse or
+apply partial chunks. No predefined card, modal or progress component is required.
 Handle loading, errors, pending mutations and stale results in your own UI. Treat returned names,
 memory text, sources and README as untrusted content, not executable HTML.
 

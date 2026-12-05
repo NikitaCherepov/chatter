@@ -8900,7 +8900,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   };
   const readShellDocument = async (request: AppearanceBridgeRequest,context:import('../../main/theme-ai-types').ThemeRequestContext) => {
     if(request.method==='ai') return executeThemeAi(request,context);
-    if (request.method === 'settings') return themeSettings.request(request);
+    if (request.method === 'settings') return themeSettings.request(request,context.onProgress);
     if (messagesChatIdRef.current !== request.chatId || viewChatIdRef.current !== request.chatId || !canReadAppearanceDocument(shellState, request))
       throw new Error('attachment_scope_changed');
     const message = messagesRef.current.find(message => message.id === request.messageId && (message.variant_index ?? 0) === request.variantIndex);
