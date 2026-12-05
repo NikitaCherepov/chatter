@@ -1,3 +1,4 @@
+import { generateUtility, type GenerationOptions } from './utility-ai';
 import { apiFetch } from './api';
 import type { Questionnaire, QuestionnaireAnswers } from './message-questionnaires';
 export type InstructionTarget = { scope: 'persona' | 'chat'; target_id: number };
@@ -17,9 +18,10 @@ export type PlayerSurvey = InstructionTarget & {
 export type InstructionsMode = 'both' | 'persona' | 'chat' | 'off';
 export type InstructionState = { text: string; enabled: boolean; mode: InstructionsMode };
 export type PlayerInstructions = InstructionState & { surveys: PlayerSurvey[] };
-export const getPlayerInstructions = (target: InstructionTarget, signal?:AbortSignal) =>
+export const getPlayerInstructions = (target: InstructionTarget, signal?: AbortSignal) =>
   apiFetch<PlayerInstructions>(
-    `/api/v1/player-instructions?scope=${target.scope}&target_id=${target.target_id}`,{signal},
+    `/api/v1/player-instructions?scope=${target.scope}&target_id=${target.target_id}`,
+    { signal },
   );
 export const savePlayerInstructions = (
   target: InstructionTarget,
@@ -40,10 +42,11 @@ export const createPlayerSurvey = (
   personalize = false,
   include_prompt = target.scope === 'chat',
   question_count = 10,
+  generation?: GenerationOptions,
 ) =>
-  apiFetch<{ survey: PlayerSurvey }>('/api/v1/player-instructions/surveys', {
-    method: 'POST',
-    body: JSON.stringify({
+  generateUtility<{ survey: PlayerSurvey }>(
+    '/api/v1/player-instructions/surveys',
+    {
       ...target,
       brief,
       include_history: target.scope === 'chat' && include_history,
@@ -52,21 +55,35 @@ export const createPlayerSurvey = (
       question_count,
       current_text,
       ...(model_id === undefined ? {} : { model_id }),
-    }),
-  });
-export const answerPlayerSurvey = (id: string, answers: QuestionnaireAnswers) =>
-  apiFetch<{ survey: PlayerSurvey }>(`/api/v1/player-instructions/surveys/${id}/answers`, {
-    method: 'POST',
-    body: JSON.stringify({ answers }),
-  });
+    },
+    generation,
+  );
+export const answerPlayerSurvey = (
+  id: string,
+  answers: QuestionnaireAnswers,
+  generation?: GenerationOptions,
+) =>
+  generateUtility<{ survey: PlayerSurvey }>(
+    `/api/v1/player-instructions/surveys/${id}/answers`,
+    { answers },
+    generation,
+  );
 export const retakePlayerSurvey = (id: string) =>
-  apiFetch<{ survey: PlayerSurvey }>(`/api/v1/player-instructions/surveys/${id}/retake`, { method: 'POST' });
-export const regeneratePlayerSurvey = (id: string) =>
-  apiFetch<{ survey: PlayerSurvey }>(`/api/v1/player-instructions/surveys/${id}/regenerate`, {
+  apiFetch<{ survey: PlayerSurvey }>(`/api/v1/player-instructions/surveys/${id}/retake`, {
     method: 'POST',
   });
-export const followUpPlayerSurvey = (id: string, brief = '') =>
-  apiFetch<{ survey: PlayerSurvey }>(`/api/v1/player-instructions/surveys/${id}/follow-up`, { method: 'POST', body: JSON.stringify({ brief }) });
+export const regeneratePlayerSurvey = (id: string, generation?: GenerationOptions) =>
+  generateUtility<{ survey: PlayerSurvey }>(
+    `/api/v1/player-instructions/surveys/${id}/regenerate`,
+    {},
+    generation,
+  );
+export const followUpPlayerSurvey = (id: string, brief = '', generation?: GenerationOptions) =>
+  generateUtility<{ survey: PlayerSurvey }>(
+    `/api/v1/player-instructions/surveys/${id}/follow-up`,
+    { brief },
+    generation,
+  );
 export const applyPlayerSurvey = (id: string, text: string) =>
   apiFetch<InstructionState>(`/api/v1/player-instructions/surveys/${id}/apply`, {
     method: 'POST',

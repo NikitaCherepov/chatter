@@ -1,3 +1,5 @@
+import {useUtilityGeneration,isGenerationCanceled} from '../lib/use-utility-generation';
+import {UtilityGeneration} from './UtilityGeneration';
 import { ChatLayoutPanel } from './ChatLayoutPanel';
 import type { ChatLayoutProfile } from '../lib/chat-layout-schema';
 import type { ChatLayouts } from '../lib/chat-layout-service';
@@ -234,6 +236,7 @@ export function SettingsModal({
   const [aiInstruction, setAiInstruction] = useState('');
   const [aiDetail, setAiDetail] = useState<string>('medium');
   const [aiGenerating, setAiGenerating] = useState(false);
+  const promptGeneration = useUtilityGeneration(JSON.stringify([appScope, section, selectedPromptId]));
   const [aiGenerated, setAiGenerated] = useState<string | null>(null);
   const [aiPreferredModel, setAiPreferredModel] = useState<string | null>(null);
 
@@ -1573,14 +1576,15 @@ export function SettingsModal({
     setAiGenerating(true);
     setAiGenerated(null);
     try {
-      const res = await api.generatePrompt({
+      const res = await promptGeneration.run(({signal,onProgress}) => api.generatePrompt({
         instruction,
         current_content: customContent,
         detail: aiDetail as 'minimal' | 'medium' | 'detailed' | 'none',
         preferred_model: aiPreferredModel || undefined,
-      });
+      },signal,onProgress));
       setAiGenerated(res.generated_prompt);
     } catch (err) {
+      if (isGenerationCanceled(err)) return;
       console.error('AI prompt generation failed:', err);
       toast.error(api.getApiErrorMessage(err, t('settings.toasts.promptGenerateFailed')));
     } finally {
@@ -2154,6 +2158,8 @@ export function SettingsModal({
                                 >
                                   {aiGenerating ? t('settings.prompt.generating') : t('settings.prompt.generate')}
                                 </button>
+
+                                <UtilityGeneration generation={promptGeneration} />
 
                                 {/* Diff preview */}
                                 {aiDiff && (

@@ -2229,7 +2229,11 @@ export async function generatePrompt(data: {
   current_content?: string;
   detail?: 'minimal' | 'medium' | 'detailed' | 'none';
   preferred_model?: string;
-}, signal?:AbortSignal): Promise<{ generated_prompt: string }> {
+}, signal?:AbortSignal, onProgress?: import('./utility-ai').GenerationOptions['onProgress']): Promise<{ generated_prompt: string }> {
+  if (signal && onProgress) {
+    const {generateUtility} = await import('./utility-ai');
+    return generateUtility('/api/v1/prompts/generate', data, {signal,onProgress});
+  }
   return apiFetch('/api/v1/prompts/generate', {
     method: 'POST',
     body: JSON.stringify(data),

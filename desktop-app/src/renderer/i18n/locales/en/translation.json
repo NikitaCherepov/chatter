@@ -2720,5 +2720,13 @@
         "body": "### 1. Response modes\n\nRooms have two modes:\n\n- **Round** — bots respond in a set order.\n- **Manual** — you choose which bot responds at any given moment.\n\n### 2. Auto-responses\n\nThe \"Respond immediately\" option makes the bot react to every new message:\n\n- your messages;\n- messages from other participants (if the bot is shared).\n\n### 3. Bot access for other participants\n\nTo let a bot respond to other room members, make it shared:\n\n1. Hover over the bot.\n2. Click the three-dot button.\n3. Select \"Share with members\".\n\nNote: using the bot will consume **your** quotas and use **your** selected model.\n\n### 4. Data security\n\nIf another user asks your bot to perform an action (for example:\n\n- run a command on a computer;\n- check email;\n- search an archive),\n\nit will use **their own** environment:\n\n- their computer;\n- their email;\n- their archives.\n\nEven though they are using your bot.\n\nThis is done for security.\n\nAt the same time, the bot's hot memory remains accessible to them.\n\n### 5. Bot memory and owner privacy\n\nWhen using a shared bot, it still has access to the owner's short-term memory: for example, name, age, close people, and workplace. The bot may use or mention this information in conversation. Only add such a bot to rooms with people you trust.\n\nThe owner's archives, email, files, computer, and other personal integrations are not shared with participants."
       }
     }
-  }
+  },
+  "utilityGeneration": {
+  "title": "Generation progress",
+  "running": "Generating…",
+  "stopped": "Generation stopped. The unfinished result was not applied.",
+  "stop": "Stop",
+  "reasoning": "Reasoning",
+  "output": "Model output · in progress"
+}
 }

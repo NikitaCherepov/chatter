@@ -1,12 +1,15 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
-import { Area, Bar, CartesianGrid, ComposedChart, Line, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Area, Bar, Cell, CartesianGrid, ComposedChart, Line, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { CHART_COLORS, parseMessageChart, type MessageChart as ChartData, type ChartColor } from '../lib/message-accents';
 import frame from './MessageDiagram.module.scss';
 import s from './MessageChart.module.scss';
 
-const colors: Record<ChartColor, string> = { blue: '#60a5fa', green: '#34d399', purple: '#a78bfa', orange: '#fbbf24', red: '#f87171', cyan: '#22d3ee', neutral: '#94a3b8', pink: '#f472b6' };
+const colors: Record<ChartColor, string> = { blue: '#60a5fa', green: '#34d399', purple: '#a78bfa', orange: '#fbbf24', red: '#f87171', cyan: '#22d3ee', neutral: '#94a3b8', pink: '#f472b6', accent: 'var(--accent, var(--color-accent, #60a5fa))' };
+
+// Keep the automatic palette stable; accent is an explicit theme-aware choice.
+const automaticColors = CHART_COLORS.filter(color => color !== 'accent');
 
 export default function MessageChart({ source, closed }: { source: string; closed: boolean }) {
   const { t } = useTranslation();
@@ -30,7 +33,7 @@ function Chart({ chart, source }: { chart: ChartData; source: string }) {
   const rows = useMemo(() => chart.labels.map((label, i) => Object.fromEntries([
     ['label', label], ...chart.series.map((series, j) => [`v${j}`, series.values[i]]),
   ])), [chart]);
-  const slices = useMemo(() => chart.labels.map((name, i) => ({ name, value: chart.series[0].values[i]!, fill: colors[CHART_COLORS[i % CHART_COLORS.length]], index: i })).filter(v => !hidden.includes(v.index)), [chart, hidden]);
+  const slices = useMemo(() => chart.labels.map((name, i) => ({ name, value: chart.series[0].values[i]!, fill: colors[chart.series[0].colors?.[i] ?? automaticColors[i % automaticColors.length]], index: i })).filter(v => !hidden.includes(v.index)), [chart, hidden]);
   useEffect(() => {
     if (!expanded) return;
     const previous = document.body.style.overflow;
@@ -47,7 +50,7 @@ function Chart({ chart, source }: { chart: ChartData; source: string }) {
     window.addEventListener('keydown', keydown, true);
     return () => { document.body.style.overflow = previous; window.removeEventListener('keydown', keydown, true); expandButton.current?.focus({ preventScroll: true }); };
   }, [expanded]);
-  const legend = polar ? chart.labels.map((name, i) => ({ name, color: colors[CHART_COLORS[i % CHART_COLORS.length]] })) : chart.series.map(series => ({ name: series.name, color: colors[series.color] }));
+  const legend = polar ? chart.labels.map((name, i) => ({ name, color: colors[chart.series[0].colors?.[i] ?? automaticColors[i % automaticColors.length]] })) : chart.series.map(series => ({ name: series.name, color: colors[series.color] }));
   const table = <div className={s.table} tabIndex={0}><table><caption>{title}{chart.unit ? ` (${chart.unit})` : ''}</caption><thead><tr><th scope="col">{chart.xLabel || t('chart.category')}</th>{chart.series.map((series, i) => <th scope="col" key={i}>{series.name}</th>)}</tr></thead><tbody>{chart.labels.map((label, i) => <tr key={i}><th scope="row">{label}</th>{chart.series.map((series, j) => <td key={j}>{valueText(series.values[i])}</td>)}</tr>)}</tbody></table></div>;
   const picture = (large = false) => <div className={`${s.picture} ${large ? s.large : ''}`}>
     {(chart.yLabel || chart.unit) && !polar && <p className={s.axis}>{chart.yLabel}{chart.unit ? ` (${chart.unit})` : ''}</p>}
@@ -63,7 +66,7 @@ function Chart({ chart, source }: { chart: ChartData; source: string }) {
           <Tooltip contentStyle={{ background: 'var(--bg-primary, #101923)', border: '1px solid var(--border-light, #334155)', borderRadius: 8, color: 'var(--text-primary, #e2e8f0)', whiteSpace: 'normal', overflowWrap: 'anywhere', maxWidth: 280 }} formatter={value => valueText(Number(value))} />
           {chart.series.map((series, i) => {
             const common = { dataKey: `v${i}`, name: series.name, stroke: colors[series.color], fill: colors[series.color], hide: hidden.includes(i), isAnimationActive: false };
-            return chart.type === 'bar' ? <Bar key={i} {...common} stackId={chart.stacked ? 'values' : undefined} maxBarSize={56} />
+            return chart.type === 'bar' ? <Bar key={i} {...common} stackId={chart.stacked ? 'values' : undefined} maxBarSize={56}>{series.colors?.map((color, index) => <Cell key={index} fill={colors[color]} stroke={colors[color]} />)}</Bar>
               : chart.type === 'area' ? <Area key={i} {...common} type="linear" fillOpacity={.18} strokeWidth={2} stackId={chart.stacked ? 'values' : undefined} connectNulls={false} />
               : <Line key={i} {...common} type="linear" strokeWidth={2} dot={chart.labels.length <= 60 ? { r: 3 } : false} activeDot={{ r: 5 }} connectNulls={false} />;
           })}

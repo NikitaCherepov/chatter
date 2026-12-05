@@ -1,0 +1,25 @@
+.progress {
+  margin-block: 1rem;
+  padding: 1rem;
+  border: 1px solid var(--border-light);
+  border-radius: var(--appearance-radius, 8px);
+  color: var(--text-primary);
+  background: var(--bg-primary);
+}
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+.progress details {
+  margin-top: 0.75rem;
+}
+.progress pre {
+  max-height: 16rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
+  color: inherit;
+}

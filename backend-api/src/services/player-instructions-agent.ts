@@ -3,7 +3,7 @@ import { getModelOverride } from './token-quota.js';
 import { countMessageTokens } from './tokenizer.js';
 import type { RunAgentParams, RunAgentResult } from './agent-runner.js';
 
-export type PreferenceAgentOptions = { personalize?: boolean; stage?: 'questionnaire' | 'instructions' };
+export type PreferenceAgentOptions = { personalize?: boolean; stage?: 'questionnaire' | 'instructions'; signal?: AbortSignal; onProgress?: (event: {type: 'text' | 'reasoning' | 'status'; text: string}) => void };
 export type PreferenceAgentResult = { text: string; toolCalls: RunAgentResult['toolCalls'] };
 type Runner = (params: RunAgentParams) => Promise<RunAgentResult>;
 
@@ -29,16 +29,21 @@ export async function runPreferenceAgent(userId: number, modelId: string | null,
     + tools.reduce((sum, tool) => sum + countMessageTokens('system', JSON.stringify(tool.definition)), 0);
   if (inputTokens > contextLimit) throw new Error('survey_context_too_large');
   const runner = run ?? (await import('./agent-runner.js')).runAgent;
-  const signal = AbortSignal.timeout(600000);
+  const deadline = AbortSignal.timeout(600000);
+  const signal = options.signal ? AbortSignal.any([options.signal, deadline]) : deadline;
+  if (signal.aborted) throw new Error(options.signal?.aborted ? 'survey_aborted' : 'survey_timeout');
   const result = await runner({
     userId, name: options.stage === 'instructions' ? 'preference_instructions' : 'preference_questionnaire',
     systemPrompt, input, preferredModel: modelId, tools, maxLoops: personalize ? 16 : 1,
     maxTokens: null, signal,
+    onStreamToken: options.onProgress ? text => options.onProgress!({type:'text',text}) : undefined,
+    onReasoningStream: options.onProgress ? text => options.onProgress!({type:'reasoning',text}) : undefined,
+    onToolStatus: options.onProgress ? text => options.onProgress!({type:'status',text}) : undefined,
   }).catch(error => {
-    if (signal.aborted) throw new Error('survey_timeout');
+    if (signal.aborted) throw new Error(options.signal?.aborted ? 'survey_aborted' : 'survey_timeout');
     throw error;
   });
-  if (signal.aborted) throw new Error('survey_timeout');
+  if (signal.aborted) throw new Error(options.signal?.aborted ? 'survey_aborted' : 'survey_timeout');
   if (result.aborted) throw new Error('survey_aborted');
   if (typeof result.finalText !== 'string' || !result.finalText.trim()) throw new Error('empty_survey_response');
   // Preserve the actual read results, not reasoning or an invented model summary.

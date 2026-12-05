@@ -86,12 +86,12 @@ export function diagramToText(diagram: MessageDiagram): string {
     ...diagram.edges.map(e => `${nodes.get(e.from)!.title} → ${nodes.get(e.to)!.title}${e.label ? ' (' + e.label + ')' : ''}`), diagram.caption].filter(Boolean).join('\n');
 }
 
-export const CHART_COLORS = ['blue', 'green', 'purple', 'orange', 'red', 'cyan', 'neutral', 'pink'] as const;
+export const CHART_COLORS = ['blue', 'green', 'purple', 'orange', 'red', 'cyan', 'neutral', 'pink', 'accent'] as const;
 export type ChartColor = typeof CHART_COLORS[number];
 export type MessageChart = {
   type: 'line' | 'bar' | 'area' | 'pie' | 'donut'; title?: string; caption?: string;
   xLabel?: string; yLabel?: string; unit?: string; stacked: boolean;
-  labels: string[]; series: Array<{ name: string; color: ChartColor; values: Array<number | null> }>;
+  labels: string[]; series: Array<{ name: string; color: ChartColor; colors?: ChartColor[]; values: Array<number | null> }>;
 };
 
 /** Only bounded data. Never pass arbitrary model options or property names to Recharts. */
@@ -116,17 +116,21 @@ export function parseMessageChart(source: string): MessageChart {
   if (!Array.isArray(raw.series) || !raw.series.length || raw.series.length > (polar ? 1 : 8)) return fail();
   const names = new Set<string>();
   const series = raw.series.map((value, i) => {
-    const item = object(value, ['name', 'color', 'values']);
+    const item = object(value, ['name', 'color', 'colors', 'values']);
     const name = string(item.name, 80), color = item.color ?? CHART_COLORS[i];
     if (names.has(name) || !CHART_COLORS.includes(color as ChartColor)) return fail();
     names.add(name);
+    const pointColors = item.colors;
+    if (pointColors !== undefined && (!['bar', 'pie', 'donut'].includes(type as string)
+      || !Array.isArray(pointColors) || pointColors.length !== labels.length
+      || pointColors.some(c => !CHART_COLORS.includes(c)))) return fail();
     if (!Array.isArray(item.values) || item.values.length !== labels.length) return fail();
     const values = item.values.map(v => {
       if (v === null && !polar) return null;
       return typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= 1e15 && (!polar || v >= 0) ? v : fail();
     });
     if (!values.some(v => v !== null && (!polar || v > 0))) return fail();
-    return { name, color: color as ChartColor, values };
+    return { name, color: color as ChartColor, values, ...(pointColors === undefined ? {} : { colors: pointColors as ChartColor[] }) };
   });
   return { type: type as MessageChart['type'], stacked, labels, series,
     ...(raw.title === undefined ? {} : { title: string(raw.title, 200) }),

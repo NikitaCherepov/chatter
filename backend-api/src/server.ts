@@ -34,6 +34,7 @@ import { listMapPins, getMapPinById, createMapPin, updateMapPin, deleteMapPin } 
 import { sendMessageThroughAi, generateAdminOutreach, callLiteAi, ensureUtilityAiQuota, chargeUtilityAiCompletion, getModelsCatalog, getAutoReasoningLevels, getAutoVisionSupport, abortChatGeneration, abortUserGenerations, beginActiveHitlWait, endActiveHitlWait, getUpdateState, setUpdatePrepare, forceAbortActiveGenerations, clearUpdatePrepare, resolveManualModel } from './services/ai.js';
 import { initSubagentRunner } from './services/subagents/runner.js';
 import { listSubagentCatalog, validateSubagentCatalogMetadata } from './services/subagents/registry.js';
+import { utilityAiStream } from './services/utility-ai-stream.js';
 import { runCompletion, runTool, throwIfAborted, withAbort, toolDefinitions, normalizeTokenUsage, getTaskAllowedToolNames, buildDescribeImageTool, modelSupportsVision } from './services/ai.js';
 import { listMacros, getMacroById, getEnabledMacros, createMacro, updateMacro, deleteMacro } from './services/macros.js';
 import { listServers, getServerById, createServer, updateServer, deleteServer, listPolicies, createPolicy, deletePolicy, isAutoApproved, serverHasSudoPassword, listRunbooks, getRunbookById, createRunbook, updateRunbook, deleteRunbook, attachRunbookToServer, listSshKeys, createSshKey, deleteSshKey, buildInstallKeyScript, getSshPublicKey, listPublicRunbooks, getPublicRunbookById, createPublicRunbook, updatePublicRunbook, deletePublicRunbook } from './services/devops.js';
@@ -4267,6 +4268,7 @@ app.put('/api/v1/prompts/custom', (req: AuthedRequest, res) => {
 // AI prompt generation — uses user's preferred model (or auto PRO)
 registerThemeAiRoutes(app,accountIdFromRequest);
 app.post('/api/v1/prompts/generate', async (req: AuthedRequest, res) => {
+  const stream = utilityAiStream(req, res);
   res.setTimeout(600000);
   const userId = accountIdFromRequest(req);
   const instruction = `${req.body?.instruction || ''}`.trim();
@@ -4315,13 +4317,17 @@ app.post('/api/v1/prompts/generate', async (req: AuthedRequest, res) => {
     }
 
     ensureUtilityAiQuota(userId, manualModel?.id || null, 'pro');
+    stream.send({type:'status',text:'running'});
     const result = await runCompletion('pro', {
       messages: [
         { role: 'system', content: systemPrompt },
         { role: 'user', content: userPrompt },
       ],
       max_tokens: 25000,
-    }, manualModel, cancel.signal);
+    }, manualModel, cancel.signal, undefined, undefined, stream.enabled ? {
+      onToken: text => { stream.send({type:'text',text}); },
+      onReasoningToken: text => { stream.send({type:'reasoning',text}); },
+    } : undefined);
     chargeUtilityAiCompletion({
       userId,
       route: 'utility:prompt-generation',
@@ -4338,17 +4344,19 @@ app.post('/api/v1/prompts/generate', async (req: AuthedRequest, res) => {
 
     const generated = result.response?.choices?.[0]?.message?.content;
     if (typeof generated !== 'string' || !generated.trim()) {
-      return res.status(500).json({ error: 'empty_ai_response' });
+      return stream.error('empty_ai_response', 500);
     }
-    return res.json({ generated_prompt: generated.trim() });
+    cancel.signal.throwIfAborted();
+    return stream.done({ generated_prompt: generated.trim() });
   } catch (err: any) {
     if(cancel.signal.aborted&&res.destroyed)return;
     console.error('[prompts/generate]', formatSafeError(err));
     if (err?.message === 'quota_exceeded') {
+      if (stream.enabled) return stream.error('quota_exceeded', 429);
       return res.status(429).json(buildLocalizedAiError(err, userId));
     }
-    return res.status(500).json({ error: 'ai_call_failed' });
-  }finally{clearTimeout(deadline);res.removeListener('close',close);}
+    return stream.error(cancel.signal.aborted ? 'ai_canceled' : 'ai_call_failed', 500);
+  }finally{stream.dispose();clearTimeout(deadline);res.removeListener('close',close);}
 });
 
 // ── Internal: Telegram Link Verify (bot) ──────────────────────────────────
