@@ -6,7 +6,7 @@ import type { AppearanceProject } from '../lib/appearance-project';
 import { canReadAppearanceRequest, type AppearanceShellAction, type AppearanceShellState, type AppearanceBridgeRequest } from '../../main/appearance-shell-types';
 import s from './InteractivePreview.module.scss';
 import { appearanceImageRequestAllowed } from '../lib/appearance-media';
-import { resolveImageUrl } from '../lib/api';
+import { captureDesktopRequestScope, onRuntimeResourceUpdate, resolveImageUrl } from '../lib/api';
 import { fileToBase64 } from '../lib/attachment-files';
 import type {ThemeRequestContext} from '../../main/theme-ai-types';
 
@@ -133,6 +133,12 @@ export function InteractivePreview({ source, language, visible, appearance, proj
         await api.appearanceImageResult(request.id, request.requestId, url).catch(() => {});
       })();
     }) : () => {};
+    const ownsRuntimeSession = captureDesktopRequestScope();
+    const unsubscribeResources = bridge && !sample ? onRuntimeResourceUpdate(event => {
+      const scopeId = appearanceRef.current?.state.scopeId;
+      if (id.current && scopeId)
+        void api.appearanceRuntimeResource?.(id.current, scopeId, event).catch(() => {});
+    }) : undefined;
     const requests = new Map<string,AbortController>();
     const unsubscribeCancel = bridge ? api.onAppearanceRequestCancel?.(event => {
       if (event.id !== id.current) return;
@@ -147,13 +153,17 @@ export function InteractivePreview({ source, language, visible, appearance, proj
         let result: unknown, error: string | undefined;
         try {
           const shell = appearanceRef.current;
+          if (event.request.method === 'service' && !ownsRuntimeSession()) throw Error('runtime_scope_changed');
           if (!shell?.onReadDocument || !canReadAppearanceRequest(shell.state, event.request)) throw new Error(event.request.method === 'ai' ? 'ai_scope_changed' : event.request.method === 'settings' ? 'settings_scope_changed' : 'attachment_scope_changed');
           result = await shell.onReadDocument(event.request,{signal:abort.signal,onProgress:progress => {
             if (abort.signal.aborted || disposed) return;
             for(let start=0;start<progress.text.length;start+=16000)
               void api.appearanceDocumentProgress?.(event.id,event.request.requestId,{...progress,text:progress.text.slice(start,start+16000)}).catch(()=>{});
           }});
-        } catch (reason: any) { error = event.request.method === 'ai'
+          if (event.request.method === 'service' && !ownsRuntimeSession()) throw Error('runtime_scope_changed');
+        } catch (reason: any) { error = event.request.method === 'service'
+          ? abort.signal.aborted ? 'runtime_canceled' : String(reason?.message ?? 'runtime_service_failed').slice(0, 500)
+          : event.request.method === 'ai'
           ? abort.signal.aborted ? 'ai_canceled' : String(reason?.message??'ai_failed').slice(0,500)
           : event.request.method === 'settings'
           ? typeof reason?.message === 'string' && /^[a-z][a-z0-9_]{0,100}$/.test(reason.message) ? reason.message : 'settings_operation_failed'
@@ -178,6 +188,7 @@ export function InteractivePreview({ source, language, visible, appearance, proj
       });
     return () => {
       disposed = true; appearanceRef.current?.onCaptureReady?.(null);unsubscribe(); unsubscribeActions(); unsubscribeImages(); unsubscribeDocuments(); unsubscribeCancel?.();
+      unsubscribeResources?.();
       requests.forEach((abort,requestId)=>{abort.abort();appearanceRef.current?.onCancelRequest?.(requestId);});requests.clear();
       appearanceRef.current?.onVisibility?.(false);
       if (id.current) { void api.interactiveStop(id.current).catch(() => {}); id.current = null; }
@@ -218,6 +229,10 @@ export function InteractivePreview({ source, language, visible, appearance, proj
     const sync = () => {
       const element = expanded && visible ? expandedSlot.current : slot.current, previewId = id.current;
       if (element && previewId) {
+        if (!visible && last === previewId + ':hidden') {
+          frame = requestAnimationFrame(sync);
+          return;
+        }
         const rect = element.getBoundingClientRect();
         let left = Math.max(0, rect.left), top = Math.max(40, rect.top);
         let right = Math.min(innerWidth, rect.right), bottom = Math.min(innerHeight, rect.bottom);
@@ -247,7 +262,9 @@ export function InteractivePreview({ source, language, visible, appearance, proj
             && right > left && bottom > top && element.getClientRects().length > 0,
           bounds: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
           clip: { x: left, y: top, width: Math.max(0, right - left), height: Math.max(0, bottom - top) } };
-        const key = JSON.stringify(placement) + devicePixelRatio;
+        // Hidden native surfaces need one visibility update, not per-frame geometry IPC
+        // while their host animates a cached image. Reveal sends the final full bounds.
+        const key = placement.visible ? JSON.stringify(placement) + devicePixelRatio : previewId + ':hidden';
         if (key !== last) { last = key; void window.electronAPI.interactivePlace(placement).catch(() => {}); }
       }
       frame = requestAnimationFrame(sync);

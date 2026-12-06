@@ -47,7 +47,7 @@ const sandbox: any = {
     latest_prompt_tokens: 9000,
     latest_cache_hit_tokens: 4500,
   },
-  appearanceShell: { scope: 'workspace' },
+  workspaceContent: true,
   appearanceContextSummary,
   t: () => 'Summary of earlier conversation',
 };
@@ -77,7 +77,7 @@ assert.equal(
   'scope-cleared token state cannot expose the previous chat recap',
 );
 sandbox.tokens = { context_summary: summary };
-sandbox.appearanceShell = { scope: 'navigator' };
+sandbox.workspaceContent = false;
 run();
 assert.equal(
   sandbox.projected.summary,

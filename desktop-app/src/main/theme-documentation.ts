@@ -47,6 +47,7 @@ Reuse code while writing it:
 
 - docs/notifications.md: internal notification data, actions and custom rendering.
 - docs/theme-files.md: portable sources and README.
+- docs/ui-components.md: optional native controls and widget layouts.
 - docs/storage.md: persistent theme variables.
 - docs/effects.md: 3D, animation, assets and audio.
 - docs/drag-and-drop.md: dnd-kit and sortable lists.
@@ -88,6 +89,33 @@ Local raster backgrounds use assets/image.png (PNG/JPEG/WebP/GIF, up to 8 MiB); 
 `;
 
 export const THEME_GUIDES: Record<string, string> = {
+ 'ui-components.md': `# Optional Chatter UI components
+
+Import Button, Toggle, Select, WidgetSurface, WidgetRow, WidgetMetric and WidgetSlider from @chatter/ui. They reuse Chatter control styles, typography, theme colors, density and radius. Custom JSX and CSS can use the same theme tokens.
+
+Use WidgetSurface with an optional title, icon and actions such as a power switch. Pass readings as children and interactive controls such as a slider and mode picker in the controls slot. The surface adapts spacing and layout to available widget placement. WidgetRow groups children. WidgetMetric takes a label, value and optional unit.
+
+Button accepts primary, secondary and ghost variants, a busy state and ordinary button props. Toggle takes a label, checked state and onCheckedChange callback. Set hideLabel for a compact switch that keeps its accessible name. WidgetSlider takes a label, min, max, value and optional step and displayValue. Pass stepButtons with decreaseLabel, increaseLabel and onStep to offer step buttons when space allows.
+
+Use Select for a mode or other set of named choices. Provide options with value and label, the current value, onChange and ariaLabel. Optional hints and disabled choices appear in the same Chatter menu. Select uses a compact trigger in the header and its menu can extend outside an embedded widget. Set searchable when the list is long.
+
+\`\`\`tsx
+import {Select, Toggle, WidgetMetric, WidgetRow, WidgetSurface} from '@chatter/ui';
+
+<WidgetSurface
+  title="Увлажнитель"
+  actions={<Toggle label="Питание" checked={on} onCheckedChange={setOn} />}
+  controls={<Select ariaLabel="Режим работы" options={modes} value={mode} onChange={setMode} />}
+>
+  <WidgetRow>
+    <WidgetMetric label="Влажность" value={humidity} unit="%" />
+    <WidgetMetric label="Температура" value={temperature} unit="°C" />
+  </WidgetRow>
+</WidgetSurface>
+\`\`\`
+
+A widget body normally needs only body{margin:0;padding:0}. WidgetSurface supplies its inner spacing. Floating widgets automatically fit content height at the preferred width. Header and composer sizes come from the host. For geometry see WIDGETS.md. Full signatures are in ui-components.d.ts, ui-primitives.d.ts and select-control.d.ts.
+`,
  'notifications.md':THEME_NOTIFICATIONS_GUIDE,
  'desktop-sessions.md':DESKTOP_SESSIONS_GUIDE,
  'custom-tools.md':CUSTOM_TOOLS_GUIDE,

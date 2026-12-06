@@ -5,6 +5,20 @@ import type { InteractiveInput, InteractivePlacement, InteractiveStatus } from '
 import type { AppearanceShellEvent, AppearanceShellState, AppearanceImageRequest, AppearanceBridgeRequest } from './appearance-shell-types';
 
 contextBridge.exposeInMainWorld('electronAPI', {
+  onEmbeddedWidgetVisibility: (callback: (event: {token:string;visible:boolean}) => void) => { const listener = (_event: unknown, value: any) => callback(value); ipcRenderer.on('widgets:visibility', listener); return () => ipcRenderer.removeListener('widgets:visibility', listener); },
+  sendWidgetNativeCommand: (token: string, command: import('./widget-native-tools-types').WidgetNativeCommand) =>
+    ipcRenderer.invoke('widgets:native-command', token, command),
+  onWidgetNativeEvent: (callback: (event: import('./widget-native-tools-types').WidgetNativeEvent) => void) => {
+    const listener = (_event: unknown, value: import('./widget-native-tools-types').WidgetNativeEvent) => callback(value);
+    ipcRenderer.on('widgets:native-event', listener);
+    return () => ipcRenderer.removeListener('widgets:native-event', listener);
+  },
+  prepareEmbeddedWidget: (payload: unknown) => ipcRenderer.invoke('widgets:prepare-dom', payload),
+  embeddedWidgetStorage: (token: string, request: unknown) => ipcRenderer.invoke('widgets:dom-storage', token, request),
+  releaseEmbeddedWidget: (token: string) => ipcRenderer.invoke('widgets:release-dom', token),
+  onEmbeddedWidgetStorage: (callback: (event: any) => void) => { const listener = (_event: unknown, value: any) => callback(value); ipcRenderer.on('widgets:storage-changed', listener); return () => ipcRenderer.removeListener('widgets:storage-changed', listener); },
+  rendererRecoveryState: () => ipcRenderer.invoke('renderer:recovery-state'),
+  rendererRecoveryEnable: () => ipcRenderer.invoke('renderer:recovery-enable'),
   writeClipboardText: (text: string) => ipcRenderer.invoke('clipboard:write-text', text),
   pickAttachmentFiles: (kind?: 'profile-image'|'import-character'|'import-personas'|'import-chats'|'import-backup') => ipcRenderer.invoke('composer:pick-files', kind),
   readPickedAttachment: (id: string, index: number) => ipcRenderer.invoke('composer:read-picked-file', id, index),
@@ -23,6 +37,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   interactiveSnapshot:(id:string)=>ipcRenderer.invoke('interactive-preview:snapshot',id),
   interactivePlace: (placement: InteractivePlacement) => ipcRenderer.invoke('interactive-preview:place', placement),
   interactiveStop: (id: string) => ipcRenderer.invoke('interactive-preview:stop', id),
+  appearanceRuntimeResource: (id: string, scopeId: string, event: import('./runtime-services-types').RuntimeResourceEvent) =>
+    ipcRenderer.invoke('interactive-preview:runtime-resource', id, scopeId, event),
   appearanceShellState: (id: string, state: AppearanceShellState) =>
     ipcRenderer.invoke('interactive-preview:appearance-state', id, state),
   appearanceImageResult: (id: string, requestId: string, url: string | null) =>

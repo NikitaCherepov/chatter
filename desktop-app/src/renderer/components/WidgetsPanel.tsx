@@ -6,8 +6,6 @@ import {
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useWidgets } from '../lib/widgets';
-import type { AppearanceProfile } from '../lib/appearance-schema';
-import { WidgetSample } from './WidgetSample';
 import { Icon } from './Icon';
 import { Select } from './Select';
 import a from './SettingsModal.module.scss';
@@ -17,13 +15,8 @@ export function WidgetsPanel({onArrange}:{onArrange?:()=>void}={}) {
   const { t } = useTranslation(),
     widgets = useWidgets();
   const [selected, setSelected] = useState(''),
-    [profile, setProfile] = useState<AppearanceProfile>(),
-    [loading, setLoading] = useState(false),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
-    [sampleError, setSampleError] = useState(''),
-    [mode, setMode] = useState<'standard' | 'header' | 'side'>('standard'),
-    [refresh, reload] = useState(0),
     [arranging, setArranging] = useState(widgetArrangementActive);
   useEffect(() => {
     const changed = (event: Event) => setArranging((event as CustomEvent<boolean>).detail);
@@ -35,28 +28,6 @@ export function WidgetsPanel({onArrange}:{onArrange?:()=>void}={}) {
   const selectedId = projects.some((p) => p.id === selected) ? selected : projects[0]?.id;
   const project = projects.find((p) => p.id === selectedId),
     installed = instances.filter((i) => i.projectId === selectedId);
-  useEffect(() => {
-    if (!selectedId) return;
-    let disposed = false;
-    setLoading(true);
-    setProfile(undefined);
-    setError('');
-    setSampleError('');
-    window.electronAPI
-      .localWidgets({ action: 'read-draft', id: selectedId, scope: widgets.scope })
-      .then((value) => {
-        if (!disposed) setProfile(value);
-      })
-      .catch((e) => {
-        if (!disposed) setError(e.message);
-      })
-      .finally(() => {
-        if (!disposed) setLoading(false);
-      });
-    return () => {
-      disposed = true;
-    };
-  }, [selectedId, widgets.scope, widgets.dataUpdatedAt, refresh]);
   async function run(action: string, params: object) {
     setBusy(true);
     setError('');
@@ -68,40 +39,11 @@ export function WidgetsPanel({onArrange}:{onArrange?:()=>void}={}) {
       setBusy(false);
     }
   }
-  async function reloadList() {
-    setError('');
-    try {
-      await widgets.refetch();
-      reload((n) => n + 1);
-    } catch (e: any) {
-      setError(e.message);
-    }
-  }
   return (
     <section className={`${a.panel} ${s.panel}`}>
       <header className={s.header}>
-        <div>
-          <h2 className={a.panelTitle}>{t('widgets.title')}</h2>
-          <p className={shared.hint}>{t('widgets.galleryHelp')}</p>
-        </div>
-        <button
-          className={`${a.cancelBtn} ${s.iconButton}`}
-          title={t('widgets.refresh')}
-          aria-label={t('widgets.refresh')}
-          onClick={() => void reloadList()}
-          disabled={widgets.isFetching || busy}
-        >
-          <svg
-            width="16"
-            height="16"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.6"
-          >
-            <path d="M20 7v5h-5M4 17v-5h5M5 8a7 7 0 0 1 12-3l3 4M4 15l3 4a7 7 0 0 0 12-3" />
-          </svg>
-        </button>
+        <h2 className={a.panelTitle}>{t('widgets.title')}</h2>
+        <p className={shared.hint}>{t('widgets.galleryHelp')}</p>
       </header>
       {(error || widgets.error) && (
         <p className={s.error} role="alert">
@@ -169,52 +111,13 @@ export function WidgetsPanel({onArrange}:{onArrange?:()=>void}={}) {
         <div className={s.inspector}>
           {project ? (
             <>
-              <div className={s.previewHeading}>
-                <div>
-                  <h3>{project.name}</h3>
-                  <span className={s.previewLabel}>
-                    <i />
-                    {t('widgets.livePreview')}
-                  </span>
-                </div>
-                <div className={s.modes} aria-label={t('widgets.previewSize')}>
-                  {(['standard', 'header', 'side'] as const).map((value) => (
-                    <button
-                      key={value}
-                      aria-pressed={mode === value}
-                      onClick={() => setMode(value)}
-                    >
-                      {t('widgets.' + value)}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <div className={s.stage} data-mode={mode} aria-label={t('widgets.livePreview')}>
-                {loading ? (
-                  <span className={shared.hint}>{t('common.loading')}</span>
-                ) : profile?.shell && !sampleError ? (
-                  <WidgetSample
-                    key={selectedId + ':' + refresh + ':' + widgets.dataUpdatedAt}
-                    profile={profile}
-                    mode={mode}
-                    onFailure={setSampleError}
-                  />
-                ) : (
-                  <div className={s.previewError}>
-                    <Icon name="code" />
-                    <p>{sampleError || project.error || t('widgets.previewUnavailable')}</p>
-                  </div>
-                )}
-              </div>
-              <p className={s.sampleNote}>
-                <Icon name="shield" size={14} />
-                {t('widgets.sampleNote')}
-              </p>
+              <h3 className={s.projectHeading}>{project.name}</h3>
+              {project.error && <p className={s.error} role="alert">{project.error}</p>}
               <div className={s.addBar}>
                 <p>{t('widgets.placementHelp')}</p>
                 <button
                   className={a.saveBtn}
-                  disabled={busy || loading || !!project.error || !profile?.shell}
+                  disabled={busy || !!project.error}
                   onClick={() => void run('install', { projectId: selectedId })}
                 >
                   <span aria-hidden="true">＋</span> {t('widgets.add')}
@@ -252,6 +155,10 @@ export function WidgetsPanel({onArrange}:{onArrange?:()=>void}={}) {
                       >
                         {instance.collapsed ? '+' : '−'}
                       </button>
+                      {instance.sizing === 'fixed' && <button className={a.cancelBtn}
+                        disabled={busy} onClick={() => void run('layout', { id: instance.id, patch: { sizing: 'content' } })}>
+                        {t('widgets.fitContent')}
+                      </button>}
                       <div className={s.placement}>
                         <Select
                           value={instance.placement}
@@ -284,13 +191,6 @@ export function WidgetsPanel({onArrange}:{onArrange?:()=>void}={}) {
                       </button>
                     </div>
                   ))}
-                  <button
-                    className={`${a.cancelBtn} ${s.update}`}
-                    disabled={busy || loading || !!project.error}
-                    onClick={() => void run('install', { projectId: selectedId, updateOnly: true })}
-                  >
-                    {t('widgets.update')}
-                  </button>
                 </div>
               )}
             </>

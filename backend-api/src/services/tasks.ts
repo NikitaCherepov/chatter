@@ -17,6 +17,54 @@ export const completeTaskRun = (id: number, result: {
   result.chatId, Number(result.delivered), result.error, id,
 );
 
+type LatestTaskRun = {
+  id: number;
+  status: 'done' | 'error';
+  started_at: number;
+  finished_at: number;
+  error: string | null;
+};
+type SuccessfulTaskRun = Pick<LatestTaskRun, 'id' | 'finished_at'> & { result_text: string };
+export type TaskResult = {
+  task_id: number;
+  task_status: TaskStatus;
+  next_run_at: number | null;
+  latest_run: LatestTaskRun | null;
+  last_success: SuccessfulTaskRun | null;
+};
+
+/** Read the real execution journal of an existing task owned by this account. */
+export function getTaskResult(userId: number, taskId: number): TaskResult | null {
+  const task = db.prepare('SELECT status, execute_at FROM tasks WHERE user_id = ? AND id = ?')
+    .get(userId, taskId) as { status: TaskStatus; execute_at: number } | undefined;
+  if (!task) return null;
+  const finishedRuns = 'FROM task_runs WHERE task_id = ? AND user_id = ? AND is_test = 0 AND finished_at IS NOT NULL';
+  const newest = 'ORDER BY finished_at DESC, id DESC LIMIT 1';
+  const latest = db.prepare(`
+    SELECT id, status, started_at, finished_at, error, result_text
+    ${finishedRuns} AND status IN ('done', 'error') ${newest}
+  `).get(taskId, userId) as (LatestTaskRun & { result_text: string }) | undefined;
+  let latestRun: LatestTaskRun | null = null;
+  let lastSuccess: SuccessfulTaskRun | null = null;
+  if (latest) {
+    const { result_text, ...metadata } = latest;
+    latestRun = metadata;
+    lastSuccess = latest.status === 'done'
+      ? { id: latest.id, finished_at: latest.finished_at, result_text }
+      : (db.prepare(`
+          SELECT id, finished_at, result_text
+          ${finishedRuns} AND status = 'done' ${newest}
+        `).get(taskId, userId) as SuccessfulTaskRun | undefined) ?? null;
+  }
+  return {
+    task_id: taskId,
+    task_status: task.status,
+    next_run_at: task.status === 'pending' ? task.execute_at : null,
+    latest_run: latestRun,
+    last_success: lastSuccess,
+  };
+}
+
 const TASK_COLUMNS = `
   t.id, t.execute_at, t.task_type, t.payload, t.status,
   t.recurrence_type, t.recurrence_weekday, t.timezone_offset,

@@ -4,13 +4,19 @@ import {
   type ThemeToolsState,
   type ThemeToolPlacement,
   type ToolRect,
+  type ToolKind,
 } from './tool-surfaces-types';
 import type { ChatterBrowser } from './browser';
 type BrowserToolId = 'browser' | 'youtube-music';
+type ToolStatus = { id: string; toolId: ToolKind; ready: boolean; error?: string };
 type Host = {
   id: string;
   key: string;
-  toolId: string;
+  toolId: ToolKind;
+  surface: 'shell' | 'widget';
+  requested: boolean;
+  blocked: boolean;
+  onStatus?: (status: ToolStatus) => void;
   scope: string;
   owner: WebContents;
   parent: View;
@@ -34,7 +40,7 @@ export class ThemeToolHosts {
       load: (contents: WebContents, query: Record<string, string>) => Promise<void>;
       browser: (toolId: BrowserToolId) => ChatterBrowser | null | undefined;
       openExternal: (url: string) => void;
-      focus?: (key: string, id: string) => void;
+      focus?: (key: string, id: ToolKind) => void;
     },
   ) {}
   trusted(contents: WebContents) {
@@ -53,6 +59,8 @@ export class ThemeToolHosts {
     state: ThemeToolsState,
     p: ThemeToolPlacement,
     factor: number,
+    onStatus?: (status: ToolStatus) => void,
+    surface: Host['surface'] = 'shell',
   ) {
     const instance = state.instances.find(
       (item) => item.id === p.id && item.presentation === 'theme',
@@ -84,6 +92,10 @@ export class ThemeToolHosts {
         id,
         key,
         toolId: p.id,
+        surface,
+        requested: false,
+        blocked: false,
+        onStatus,
         scope: state.scopeId,
         owner,
         parent,
@@ -104,7 +116,7 @@ export class ThemeToolHosts {
       });
       view.webContents.on('will-navigate', (event) => event.preventDefault());
       const created = entry;
-      view.webContents.on('focus', () => this.options.focus?.(key, p.id));
+      view.webContents.on('focus', () => { if (created.visible) this.options.focus?.(key, p.id); });
       view.webContents.on('did-finish-load', () => {
         if (this.hosts.get(id) !== created) return;
         created.ready = true;
@@ -125,7 +137,7 @@ export class ThemeToolHosts {
     entry.factor = factor;
     const c = p.clip,
       b = p.bounds;
-    entry.visible = p.visible && !instance.minimized && c.width > 0 && c.height > 0;
+    entry.requested = p.visible && !instance.minimized && c.width > 0 && c.height > 0;
     entry.clipSize = {
       width: Math.max(0, Math.round(c.width)),
       height: Math.max(0, Math.round(c.height)),
@@ -139,23 +151,46 @@ export class ThemeToolHosts {
     entry.clip.setBounds({ x: Math.round(c.x), y: Math.round(c.y), ...entry.clipSize });
     entry.view.setBounds(entry.offset);
     entry.view.webContents.setZoomFactor(factor);
-    entry.clip.setVisible(entry.visible);
-    this.syncBrowser(entry);
+    this.syncVisibility(entry.host, entry.toolId);
     // Keep native contents in the same front-to-back order as their theme-owned frames.
     for (const item of state.instances.slice().sort((a, b) => a.order - b.order)) {
       const mounted = this.hosts.get(key + ':' + item.id);
       if (mounted) parent.addChildView(mounted.clip);
     }
   }
+  // A native tool instance has one active viewport per window. A shell keeps
+  // its viewport while visible; otherwise the first mounted widget takes over.
+  private syncVisibility(host: BrowserWindow, toolId: ToolKind) {
+    const entries = [...this.hosts.values()].filter(entry => entry.host === host && entry.toolId === toolId);
+    const winner = entries.find(entry => entry.requested && entry.surface === 'shell')
+      ?? entries.find(entry => entry.requested);
+    for (const entry of entries) {
+      if (entry === winner) continue;
+      entry.visible = false;
+      entry.clip.setVisible(false);
+      this.syncBrowser(entry);
+      const blocked = entry.requested;
+      if (entry.blocked !== blocked) {
+        entry.blocked = blocked;
+        this.status(entry);
+      }
+    }
+    if (winner) {
+      winner.visible = true;
+      winner.clip.setVisible(true);
+      this.syncBrowser(winner);
+      if (winner.blocked) {
+        winner.blocked = false;
+        this.status(winner);
+      }
+    }
+  }
   private status(entry: Host, error?: string) {
-    if (this.hosts.get(entry.id) !== entry) return;
-    if (!entry.owner.isDestroyed())
-      entry.owner.send('appearance-shell:tool-status', {
-        id: entry.id,
-        toolId: entry.toolId,
-        ready: error ? false : entry.ready,
-        error,
-      });
+    if (this.hosts.get(entry.id) !== entry || entry.owner.isDestroyed()) return;
+    const code = error ?? (entry.blocked ? 'tool_slot_busy' : undefined);
+    const status = { id: entry.id, toolId: entry.toolId, ready: !code && entry.ready, error: code };
+    if (entry.onStatus) entry.onStatus(status);
+    else entry.owner.send('appearance-shell:tool-status', status);
   }
   private browser(entry: Host) {
     return entry.toolId === 'browser' || entry.toolId === 'youtube-music'
@@ -235,24 +270,23 @@ export class ThemeToolHosts {
         !state ||
         entry.scope !== state.scopeId ||
         !instance ||
+        !state.catalog.some(tool => tool.id === entry.toolId && tool.available && tool.embedded) ||
         entry.chatId !== instance.chatId
       ) {
         this.remove(id);
         continue;
       }
       if (instance.minimized) {
-        entry.visible = false;
-        entry.clip.setVisible(false);
-        this.syncBrowser(entry);
+        entry.requested = false;
+        this.syncVisibility(entry.host, entry.toolId);
       }
     }
   }
   hide(key: string) {
     for (const [id, entry] of this.hosts)
       if (id.startsWith(key + ':')) {
-        entry.visible = false;
-        entry.clip.setVisible(false);
-        this.syncBrowser(entry);
+        entry.requested = false;
+        this.syncVisibility(entry.host, entry.toolId);
       }
   }
   release(key: string) {
@@ -268,5 +302,6 @@ export class ThemeToolHosts {
     entry.parent.removeChildView(entry.clip);
     if (!entry.view.webContents.isDestroyed())
       entry.view.webContents.close({ waitForBeforeUnload: false });
+    this.syncVisibility(entry.host, entry.toolId);
   }
 }

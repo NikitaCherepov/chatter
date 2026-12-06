@@ -1,3 +1,4 @@
+@use '../styles/controls';
 @use '../styles/appearance';
 .overlay {
   position: fixed;
@@ -407,27 +408,7 @@
   }
 }
 
-.saveBtn {
-  padding: calc(8px * var(--appearance-density, 1)) calc(20px * var(--appearance-density, 1));
-  border-radius: var(--appearance-radius, 6px);
-  border: none;
-  background-color: var(--accent);
-  color: var(--accent-contrast);
-  font-size: calc(13px * var(--appearance-ui-scale, 1));
-  font-weight: 500;
-  cursor: pointer;
-  transition: opacity 0.15s;
-  align-self: flex-start;
-
-  &:hover {
-    opacity: 0.85;
-  }
-
-  &:disabled {
-    opacity: 0.4;
-    cursor: default;
-  }
-}
+.saveBtn { @include controls.primary-button; }
 
 // ====== PROMPT PANEL ======
 
@@ -936,21 +917,7 @@
   gap: calc(10px * var(--appearance-density, 1));
 }
 
-.cancelBtn {
-  padding: calc(8px * var(--appearance-density, 1)) calc(16px * var(--appearance-density, 1));
-  border-radius: var(--appearance-radius, 6px);
-  border: 1px solid var(--border-input);
-  background: none;
-  color: var(--text-secondary);
-  font-size: calc(13px * var(--appearance-ui-scale, 1));
-  font-weight: 500;
-  cursor: pointer;
-  transition: background-color 0.1s;
-
-  &:hover {
-    background-color: var(--bg-modal-hover);
-  }
-}
+.cancelBtn { @include controls.secondary-button; }
 
 .explainOverlay {
   position: fixed;

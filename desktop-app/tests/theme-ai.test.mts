@@ -67,6 +67,12 @@ assert.equal(
   }),
   null,
 );
+for (const options of [{ maxLoops: 3 }, { scope: 'account' }]) {
+  assert.equal(parseThemeAiRequest({
+    method: 'ai', operation: 'runAgent', requestId: 'a', scopeId: 'scope',
+    params: { input: 'x', ...options },
+  }), null, 'raw text stream does not accept tool executor options');
+}
 
 // Execute the actual sandbox preload with a fake clock; no ten-minute sleep or Electron dependency.
 const listeners = new Map<string, Function>(),

@@ -1,3 +1,4 @@
+import { useRendererRecovery } from './RendererRecovery';
 import {themeNotifications} from './NotificationHost';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -24,7 +25,9 @@ function subscribeAppearance(listener: () => void) {
   return () => window.removeEventListener(APPEARANCE_STYLE_EVENT, listener);
 }
 export function useCurrentAppearance() {
-  return useSyncExternalStore(subscribeAppearance, currentAppearance);
+  const appearance = useSyncExternalStore(subscribeAppearance, currentAppearance);
+  const recovery = useRendererRecovery();
+  return recovery.ready && !recovery.safeMode ? appearance : null;
 }
 function subscribeTheme(listener: () => void) {
   window.addEventListener(THEME_CHANGE_EVENT, listener);

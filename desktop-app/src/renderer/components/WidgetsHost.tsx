@@ -1,162 +1,199 @@
+import type { WidgetWorkspace } from '../lib/widget-workspace';
+import { themeNotifications } from './NotificationHost';
+import { useRendererRecovery } from './RendererRecovery';
 import {
   widgetCollisionTargets,
+  widgetDragInstances,
+  WIDGET_DRAG_SIZE,
+  type WidgetBounds,
   layoutHeaderWidgets,
   WIDGET_ARRANGEMENT_EVENT,
   OPEN_WIDGET_SETTINGS_EVENT,
   reportWidgetArrangement,
   setWidgetArrangement,
   widgetArrangementActive,
-} from '../lib/widget-arrangement';
-import { widgetFont, widgetShellState } from '../lib/widget-shell-state';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+} from "../lib/widget-arrangement";
+import { createWidgetMotion } from "../lib/widget-motion";
+import { widgetFont, widgetShellState } from "../lib/widget-shell-state";
+import React, {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { createPortal } from "react-dom";
 import {
   AnimatePresence,
   motion,
-  useMotionValue,
-  useSpring,
-  useTransform,
   useReducedMotion,
+  useMotionValue,
   type MotionValue,
-  useMotionValueEvent,
-} from 'framer-motion';
+} from "framer-motion";
 import {
   DndContext,
-  DragOverlay,
   PointerSensor,
   KeyboardSensor,
   useSensor,
   useSensors,
   closestCenter,
-  MeasuringStrategy,
   useDraggable,
   useDroppable,
   type DragEndEvent,
-} from '@dnd-kit/core';
-import { useTranslation } from 'react-i18next';
-import { InteractivePreview } from './InteractivePreview';
-import { useWidgets } from '../lib/widgets';
-import { useAuth } from '../lib/auth';
-import { executeRuntimeService } from '../lib/runtime-services';
-import { THEME_CHANGE_EVENT } from '../lib/theme';
-import { APPEARANCE_STYLE_EVENT } from '../lib/appearance-runtime';
-import type { WidgetInstance } from '../../main/widgets';
-import type { AppearanceProfile } from '../lib/appearance-schema';
-import type { AppearanceShellState } from '../../main/appearance-shell-types';
-import s from './WidgetsHost.module.scss';
+} from "@dnd-kit/core";
+import { useTranslation } from "react-i18next";
+import { EmbeddedWidget } from "./EmbeddedWidget";
+import { useWidgets } from "../lib/widgets";
+import { useAuth } from "../lib/auth";
+import { THEME_CHANGE_EVENT } from "../lib/theme";
+import { APPEARANCE_STYLE_EVENT } from "../lib/appearance-runtime";
+import type { WidgetInstance } from "../../main/widgets";
+import type { AppearanceProfile } from "../lib/appearance-schema";
+import type { AppearanceShellState } from "../../main/appearance-shell-types";
+import s from "./WidgetsHost.module.scss";
 
-export function WidgetsHost() {
+type WidgetHostProps = { bridge?: WidgetWorkspace; widgets?: ReturnType<typeof useWidgets> };
+const WorkspaceContext = React.createContext<WidgetWorkspace | undefined>(undefined);
+
+export function WidgetsHost({ bridge, widgets }: WidgetHostProps = {}) {
+  const recovery = useRendererRecovery();
+  if (!recovery.ready || recovery.safeMode) return null;
+  return <WorkspaceContext.Provider value={bridge}>
+    {widgets ? <WidgetsHostContent widgets={widgets} /> : <StandaloneWidgetsHost />}
+  </WorkspaceContext.Provider>;
+}
+function StandaloneWidgetsHost() {
+  const widgets = useWidgets();
+  return <WidgetsHostContent widgets={widgets} />;
+}
+function WidgetsHostContent({ widgets }: { widgets: ReturnType<typeof useWidgets> }) {
   const { user } = useAuth();
-  const widgets = useWidgets(),
-    { t } = useTranslation();
+  const { t } = useTranslation();
   const [editing, setEditing] = useState(widgetArrangementActive),
-    [dragging, setDragging] = useState(false),
-    [error, setError] = useState(''),
-    [over, setOver] = useState<{ placement: string; beforeId?: string } | null>(null),
+    [error, setError] = useState(""),
+    [over, setOver] = useState<{ placement: string; beforeId?: string } | null>(
+      null,
+    ),
     [dragged, setDragged] = useState<WidgetInstance | null>(null),
     [slots, setSlots] = useState<Record<string, Element | null>>({});
   const instances = widgets.data?.instances ?? [];
   const anchors = useRef(new Map<string, HTMLElement>());
-  const pointerX = useMotionValue(0),
-    snapshots = useRef(new Map<string, string>()),
-    [dragImage, setDragImage] = useState<string | null>(null),
-    [dragWidth, setDragWidth] = useState(240);
+  const startPoint = useRef({ x: 0, y: 0 });
+  const dragPoint = useMotionValue({ x: 0, y: 0 });
+  const dragging = !!dragged;
+  const previewInstances = widgetDragInstances(
+    instances,
+    dragged?.id,
+    over,
+    startPoint.current,
+  );
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
     useSensor(KeyboardSensor),
   );
   useEffect(() => {
-    const toggle = (event: Event) => setEditing((event as CustomEvent<boolean>).detail === true);
+    const toggle = (event: Event) =>
+      setEditing((event as CustomEvent<boolean>).detail === true);
     const escape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setEditing(false);
+      if (event.key === "Escape") setEditing(false);
     };
     window.addEventListener(WIDGET_ARRANGEMENT_EVENT, toggle);
-    window.addEventListener('keydown', escape);
+    window.addEventListener("keydown", escape);
     return () => {
       window.removeEventListener(WIDGET_ARRANGEMENT_EVENT, toggle);
-      window.removeEventListener('keydown', escape);
+      window.removeEventListener("keydown", escape);
     };
   }, []);
   useEffect(() => reportWidgetArrangement(editing), [editing]);
   useEffect(() => {
-    snapshots.current.clear();
-    setDragImage(null);
+    setDragged(null);
+    setOver(null);
   }, [widgets.scope]);
   const change = (id: string, patch: object) =>
-    void widgets.command('layout', { id, patch }).catch((e) => setError(String(e)));
+    void widgets
+      .command("layout", { id, patch })
+      .catch((e) => setError(String(e)));
   useEffect(() => {
     const update = () => {
       const choose = (name: string) =>
-        Array.from(document.querySelectorAll('[data-widget-dock="' + name + '"]')).find(
-          (node) => node.getClientRects().length > 0,
-        ) ?? null;
+        Array.from(
+          document.querySelectorAll('[data-widget-dock="' + name + '"]'),
+        ).find((node) => node.getClientRects().length > 0) ?? null;
       const next = Object.fromEntries(
-        ['top', 'composer-left', 'composer-right'].map((name) => [name, choose(name)]),
+        ["top", "composer-left", "composer-right"].map((name) => [
+          name,
+          choose(name),
+        ]),
       );
-      setSlots((old) => (Object.keys(next).every((key) => old[key] === next[key]) ? old : next));
+      setSlots((old) =>
+        Object.keys(next).every((key) => old[key] === next[key]) ? old : next,
+      );
     };
     update();
     const observer = new MutationObserver(update);
     observer.observe(document.body, { childList: true, subtree: true });
-    window.addEventListener('resize', update);
+    window.addEventListener("resize", update);
     return () => {
       observer.disconnect();
-      window.removeEventListener('resize', update);
+      window.removeEventListener("resize", update);
     };
   }, []);
   const dragEnd = (event: DragEndEvent) => {
-    setDragging(false);
     setDragged(null);
     setOver(null);
     const instance = instances.find((i) => i.id === event.active.id);
     if (!instance) return;
     const target = event.over?.data.current;
+    const center = {
+      x: startPoint.current.x + event.delta.x,
+      y: startPoint.current.y + event.delta.y,
+    };
+    const header =
+      target?.placement === "top" ? slots.top?.getBoundingClientRect() : null;
+    const beforeId =
+      target?.beforeId === instance.id ? over?.beforeId : target?.beforeId;
     if (target?.placement) {
       change(instance.id, {
         placement: target.placement,
-        ...(target.placement === 'top' && slots.top
+        ...(header
           ? {
               dockPosition: Math.max(
                 0,
                 Math.min(
                   1,
-                  (pointerX.get() - slots.top.getBoundingClientRect().left) /
-                    Math.max(1, slots.top.getBoundingClientRect().width),
+                  (center.x - header.left) / Math.max(1, header.width),
                 ),
               ),
             }
           : {}),
-        ...(target.placement !== 'top' && target.beforeId ? { beforeId: target.beforeId } : {}),
+        ...(target.placement !== "top" && beforeId ? { beforeId } : {}),
       });
       return;
     }
-    const rect = event.active.rect.current.initial;
     change(instance.id, {
-      placement: 'floating',
-      x: (rect?.left ?? instance.x) + event.delta.x,
-      y: (rect?.top ?? instance.y) + event.delta.y,
+      placement: "floating",
+      x: Math.max(0, center.x - instance.width / 2),
+      y: Math.max(42, center.y - instance.height / 2),
     });
   };
   const render = (items: WidgetInstance[]) =>
     items.map((instance) => {
-      const profile = widgets.data?.profiles.find((p) => p.id === instance.projectId);
+      const profile = widgets.data?.profiles.find(
+        (p) => p.id === instance.projectId,
+      );
       return (
         profile && (
           <WidgetWindow
-            key={widgets.scope + ':' + instance.id}
+            key={widgets.scope + ":" + instance.id}
             instance={instance}
             profile={profile}
             scope={widgets.scope}
             anchors={anchors.current}
             editing={editing}
             dragging={dragging}
-            onSnapshot={(url) => {
-              snapshots.current.set(widgets.scope + ':' + instance.id, url);
-            }}
+            dragMotion={instance.id === dragged?.id ? dragPoint : undefined}
             change={(patch) => change(instance.id, patch)}
-            remove={() =>
-              void widgets.command('remove', { id: instance.id }).catch((e) => setError(String(e)))
-            }
           />
         )
       );
@@ -171,8 +208,11 @@ export function WidgetsHost() {
           else anchors.current.delete(instance.id);
         }}
         style={
-          instance.placement === 'panel'
-            ? { width: instance.width, height: instance.collapsed ? 36 : instance.height }
+          instance.placement === "panel"
+            ? {
+                width: instance.width,
+                height: instance.collapsed ? 36 : instance.sizing === "fixed" ? instance.height : `var(--widget-content-height, ${instance.height}px)`,
+              }
             : undefined
         }
       />
@@ -182,10 +222,11 @@ export function WidgetsHost() {
     <DndContext
       key={widgets.scope}
       sensors={sensors}
-      measuring={{ droppable: { strategy: MeasuringStrategy.Always } }}
       collisionDetection={(args) => {
         const enabled = new Set(
-          args.droppableContainers.filter((item) => !item.disabled).map((item) => item.id),
+          args.droppableContainers
+            .filter((item) => !item.disabled)
+            .map((item) => item.id),
         );
         const targets = widgetCollisionTargets(
           args.pointerCoordinates,
@@ -193,73 +234,74 @@ export function WidgetsHost() {
             .filter(([id]) => enabled.has(id))
             .map(([id, r]) => ({ id, ...r })),
         );
-        return targets.length ? targets : args.pointerCoordinates ? [] : closestCenter(args);
+        return targets.length
+          ? targets
+          : args.pointerCoordinates
+            ? []
+            : closestCenter(args);
       }}
       onDragMove={(event) => {
-        const rect = event.active.rect.current.initial;
-        if (rect) pointerX.set(rect.left + rect.width / 2 + event.delta.x);
+        dragPoint.set({
+          x: startPoint.current.x + event.delta.x,
+          y: startPoint.current.y + event.delta.y,
+        });
       }}
       onDragStart={(event) => {
         const instance = instances.find((item) => item.id === event.active.id);
         if (!instance) return;
+        const rect = document
+          .getElementById("widget-surface-" + instance.id)
+          ?.getBoundingClientRect();
+        if (!rect) return;
+        const pointer = event.activatorEvent as PointerEvent;
+        startPoint.current =
+          typeof pointer.clientX === "number"
+            ? { x: pointer.clientX, y: pointer.clientY }
+            : { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+        dragPoint.set(startPoint.current);
         setDragged(instance);
-        setDragging(true);
-        setDragImage(snapshots.current.get(widgets.scope + ':' + String(event.active.id)) ?? null);
-        const rect = event.active.rect.current.initial;
-        if (rect) {
-          pointerX.set(rect.left + rect.width / 2);
-          setDragWidth(rect.width);
-        }
       }}
       onDragOver={(event) => {
         const data = event.over?.data.current;
-        setOver(data?.placement ? { placement: data.placement, beforeId: data.beforeId } : null);
+        setOver((previous) => {
+          if (!data?.placement) return null;
+          if (
+            data.beforeId === event.active.id &&
+            previous?.placement === data.placement
+          )
+            return previous;
+          return { placement: data.placement, beforeId: data.beforeId };
+        });
       }}
       onDragCancel={() => {
-        setDragging(false);
         setDragged(null);
         setOver(null);
       }}
       onDragEnd={dragEnd}
     >
-      {render(instances)}
+      {render(previewInstances)}
       <aside className={s.panel}>
-        {renderAnchors(instances.filter((i) => i.placement === 'panel'))}
+        {renderAnchors(previewInstances.filter((i) => i.placement === "panel"))}
       </aside>
-      {(['top', 'composer-left', 'composer-right'] as const).map(
+      {(["top", "composer-left", "composer-right"] as const).map(
         (placement) =>
           slots[placement] &&
           createPortal(
             <WidgetDock
               placement={placement}
               editing={dragging}
-              pointerX={pointerX}
               hovering={over?.placement === placement}
-              ghost={dragged}
-              beforeId={over?.beforeId}
-              items={instances.filter((i) => i.placement === placement)}
+              activeId={dragged?.id}
+              point={dragPoint}
+              items={previewInstances.filter((i) => i.placement === placement)}
               render={renderAnchors}
             />,
             slots[placement]!,
             placement,
           ),
       )}
-      <DragOverlay
-        dropAnimation={{ duration: 220, easing: 'cubic-bezier(.2,.8,.2,1)' }}
-        zIndex={200}
-      >
-        {dragged && (
-          <div className={s.dragPreview} style={{ width: dragWidth }}>
-            {dragImage ? (
-              <img src={dragImage} alt="" draggable={false} />
-            ) : (
-              <span>{dragged.name}</span>
-            )}
-          </div>
-        )}
-      </DragOverlay>
       {error && (
-        <div className={s.error} role="alert" onClick={() => setError('')}>
+        <div className={s.error} role="alert" onClick={() => setError("")}>
           {error}
         </div>
       )}
@@ -274,8 +316,7 @@ function WidgetWindow({
   editing,
   dragging,
   change,
-  remove,
-  onSnapshot,
+  dragMotion,
   anchors,
 }: {
   instance: WidgetInstance;
@@ -284,24 +325,30 @@ function WidgetWindow({
   editing: boolean;
   dragging: boolean;
   change: (patch: object) => void;
-  remove: () => void;
-  onSnapshot: (url: string) => void;
+  dragMotion?: MotionValue<{ x: number; y: number }>;
   anchors: Map<string, HTMLElement>;
 }) {
   const { t } = useTranslation(),
     box = useRef<HTMLElement | null>(null),
     toolbarBox = useRef<HTMLDivElement | null>(null),
     contentBox = useRef<HTMLDivElement | null>(null),
-    [storageId, setStorageId] = useState<string>(),
-    [error, setError] = useState(''),
+    [error, setError] = useState(""),
+    [contentHeight, setContentHeight] = useState<number>(),
     [revision, restart] = useState(0),
-    [viewport, setViewport] = useState({ width: window.innerWidth, height: window.innerHeight }),
+    [viewport, setViewport] = useState({
+      width: window.innerWidth,
+      height: window.innerHeight,
+    }),
     [palette, setPalette] = useState<Record<string, string>>({}),
-    [measured, setMeasured] = useState({ width: instance.width, height: instance.height });
-  const inline = ['top', 'composer-left', 'composer-right'].includes(instance.placement);
+    [measured, setMeasured] = useState({
+      width: instance.width,
+      height: instance.height,
+    });
+  const inline = ["top", "composer-left", "composer-right"].includes(
+    instance.placement,
+  );
   const [hovered, setHovered] = useState(false),
-    [thumbnail, setThumbnail] = useState<string | null>(null),
-    lastCapture = useRef(0),
+    hoverSources = useRef({ surface: false, toolbar: false, native: false }),
     [anchorBounds, setAnchorBounds] = useState<{
       left: number;
       top: number;
@@ -309,61 +356,69 @@ function WidgetWindow({
       height: number;
     } | null>(null),
     [toolbar, setToolbar] = useState({ top: 0, left: 0 }),
-    leave = useRef<ReturnType<typeof setTimeout>>(),
-    capture = useRef<(() => Promise<string | null>) | null>(null);
-  const hover = (value: boolean) => {
+    leave = useRef<ReturnType<typeof setTimeout>>();
+  const [settling, setSettling] = useState(false);
+  const positionToolbar = useCallback(() => {
+    const bounds = box.current?.getBoundingClientRect();
+    if (!bounds) return;
+    const toolbarWidth = toolbarBox.current?.offsetWidth ?? 112;
+    const toolbarHeight = toolbarBox.current?.offsetHeight ?? 28;
+    // The toolbar must clear the whole column of native views in a side dock.
+    const leftSide = instance.placement === "composer-left";
+    const rightSide = instance.placement === "composer-right";
+    const left = leftSide
+      ? bounds.right + 4
+      : rightSide
+        ? bounds.left - toolbarWidth - 4
+        : bounds.right - toolbarWidth;
+    const top =
+      leftSide || rightSide
+        ? bounds.top + (bounds.height - toolbarHeight) / 2
+        : bounds.top >= 80
+          ? bounds.top - toolbarHeight - 4
+          : bounds.bottom + 4;
+    const next = {
+      left: Math.max(8, Math.min(innerWidth - toolbarWidth - 8, left)),
+      top: Math.max(4, Math.min(innerHeight - toolbarHeight - 4, top)),
+    };
+    setToolbar((old) =>
+      old.top === next.top && old.left === next.left ? old : next,
+    );
+  }, [instance.placement]);
+  const hover = (
+    value: boolean,
+    source: "surface" | "toolbar" | "native" = "surface",
+  ) => {
+    hoverSources.current[source] = value;
     clearTimeout(leave.current);
-    if (!value) {
+    if (!Object.values(hoverSources.current).some(Boolean)) {
       leave.current = setTimeout(() => setHovered(false), 180);
       return;
     }
-    const bounds = box.current?.getBoundingClientRect();
-    if (bounds)
-      setToolbar({
-        top: bounds.top >= 80 ? bounds.top - 32 : bounds.bottom + 4,
-        left: Math.min(innerWidth - (toolbarBox.current?.offsetWidth ?? 112) - 8, Math.max(8, bounds.right - (toolbarBox.current?.offsetWidth ?? 112))),
-      });
+    if (dragging || settling) return;
+    positionToolbar();
     setHovered(true);
-    if (Date.now() - lastCapture.current > 1000) {
-      lastCapture.current = Date.now();
-      void capture
-        .current?.()
-        .then((url) => {
-          if (url) {
-            setThumbnail(url);
-            onSnapshot(url);
-          }
-        })
-        .catch(() => {});
-    }
+
   };
   useEffect(() => () => clearTimeout(leave.current), []);
-  useEffect(() => {
-    if (!editing && !hovered) return;
-    const update = () => {
-      const bounds = box.current?.getBoundingClientRect();
-      if (bounds)
-        setToolbar({
-          top: bounds.top >= 80 ? bounds.top - 32 : bounds.bottom + 4,
-          left: Math.min(innerWidth - (toolbarBox.current?.offsetWidth ?? 112) - 8, Math.max(8, bounds.right - (toolbarBox.current?.offsetWidth ?? 112))),
-        });
-    };
-    const frame = requestAnimationFrame(update);
-    window.addEventListener('resize', update);
-    return () => {
-      cancelAnimationFrame(frame);
-      window.removeEventListener('resize', update);
-    };
+  useLayoutEffect(() => {
+    if (dragging || settling || (!editing && !hovered)) return;
+    positionToolbar();
+    window.addEventListener("resize", positionToolbar);
+    return () => window.removeEventListener("resize", positionToolbar);
   }, [
+    positionToolbar,
     editing,
     hovered,
     instance.x,
     instance.y,
     instance.placement,
     dragging,
+    settling,
     anchorBounds?.left,
     anchorBounds?.top,
     anchorBounds?.width,
+    anchorBounds?.height,
   ]);
   useEffect(() => {
     const node = contentBox.current;
@@ -374,193 +429,250 @@ function WidgetWindow({
         width: Math.round(entry.contentRect.width),
         height: Math.round(entry.contentRect.height),
       };
-      setMeasured((old) => (old.width === next.width && old.height === next.height ? old : next));
+      setMeasured((old) =>
+        old.width === next.width && old.height === next.height ? old : next,
+      );
     });
     observer.observe(node);
     return () => observer.disconnect();
   }, [instance.collapsed]);
-  const drag = useDraggable({
-    id: instance.id,
-    disabled: false,
-  });
-  useEffect(() => {
-    let current = true;
-    void window.electronAPI
-      .widgetStorageId(scope, instance.id)
-      .then((id) => {
-        if (current) setStorageId(id);
-      })
-      .catch((reason) => {
-        if (current) setError(String(reason));
-      });
-    return () => {
-      current = false;
-    };
-  }, [scope, instance.id]);
   useEffect(() => {
     const update = () => {
       setViewport({ width: innerWidth, height: innerHeight });
       const style = getComputedStyle(document.documentElement);
       setPalette(
         Object.fromEntries(
-          ['--bg-primary', '--text-primary', '--text-muted', '--accent', '--border-light']
+          [
+            "--bg-primary",
+            "--text-primary",
+            "--text-muted",
+            "--accent",
+            "--border-light",
+            "--bg-secondary",
+            "--bg-input",
+            "--bg-modal-hover",
+            "--text-secondary",
+            "--border-medium",
+            "--border-input",
+            "--accent-contrast",
+            "--accent-icon",
+            "--appearance-radius",
+            "--appearance-ui-scale",
+            "--appearance-density",
+          ]
             .map((key) => [
               key,
-              style.getPropertyValue(inline && key === '--bg-primary' ? '--bg-secondary' : key),
+              style.getPropertyValue(
+                inline && key === "--bg-primary" ? "--bg-secondary" : key,
+              ),
             ])
-            .concat([['--font-ui', widgetFont()]]),
+            .concat([["--font-ui", widgetFont()]]),
         ),
       );
     };
     update();
-    window.addEventListener('resize', update);
+    window.addEventListener("resize", update);
     window.addEventListener(THEME_CHANGE_EVENT, update);
     window.addEventListener(APPEARANCE_STYLE_EVENT, update);
     return () => {
-      window.removeEventListener('resize', update);
+      window.removeEventListener("resize", update);
       window.removeEventListener(THEME_CHANGE_EVENT, update);
       window.removeEventListener(APPEARANCE_STYLE_EVENT, update);
     };
   }, [inline]);
-  const docked = instance.placement !== 'floating',
-    visible = !instance.collapsed && !dragging && (!docked || !!anchorBounds);
-  useEffect(() => {
+  const docked = instance.placement !== "floating";
+  const freeDrag = !!dragMotion && !docked;
+  const visible = !instance.collapsed;
+  useLayoutEffect(() => {
     if (!docked) {
       setAnchorBounds(null);
       return;
     }
     let frame = 0;
+    let previous: WidgetBounds | null | undefined;
     const measure = () => {
-      const anchor = anchors.get(instance.id),
-        rect = anchor?.getBoundingClientRect();
-      if (rect && anchor?.getClientRects().length && rect.width > 0 && rect.height > 0) {
-        const next = { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
-        setAnchorBounds((previous) =>
-          previous &&
-          Object.keys(next).every(
-            (key) => previous[key as keyof typeof next] === next[key as keyof typeof next],
-          )
-            ? previous
-            : next,
-        );
-      } else setAnchorBounds((previous) => (previous === null ? previous : null));
+      const rect = anchors.get(instance.id)?.getBoundingClientRect();
+      if (rect && rect.width > 0 && rect.height > 0) {
+        if (
+          !previous ||
+          rect.left !== previous.left ||
+          rect.top !== previous.top ||
+          rect.width !== previous.width ||
+          rect.height !== previous.height
+        ) {
+          previous = {
+            left: rect.left,
+            top: rect.top,
+            width: rect.width,
+            height: rect.height,
+          };
+          setAnchorBounds(previous);
+        }
+      } else if (previous !== null) {
+        previous = null;
+        setAnchorBounds(null);
+      }
       frame = requestAnimationFrame(measure);
     };
     measure();
     return () => cancelAnimationFrame(frame);
-  }, [anchors, instance.id, docked, instance.placement]);
+  }, [anchors, instance.id, docked, instance.placement, !!dragMotion]);
+  const fitContent = !inline && instance.sizing !== 'fixed';
+  const desiredHeight = fitContent && contentHeight !== undefined ? contentHeight + 2 : instance.height;
+  useLayoutEffect(() => {
+    if (instance.placement === 'panel' && fitContent) anchors.get(instance.id)?.style.setProperty('--widget-content-height', Math.max(32, Math.min(desiredHeight, viewport.height - 140)) + 'px');
+  }, [anchors, instance.id, instance.placement, fitContent, desiredHeight, viewport.height]);
   const width = Math.min(instance.width, Math.max(180, viewport.width - 32)),
-    height = Math.min(instance.height, Math.max(100, viewport.height - 140));
-  const x = Math.min(instance.x, Math.max(0, viewport.width - width - 16)),
-    y = Math.max(42, Math.min(instance.y, Math.max(42, viewport.height - height - 16)));
+    height = Math.min(Math.max(32, desiredHeight), Math.max(32, viewport.height - 140));
+  const x = Math.max(
+      0,
+      Math.min(instance.x, Math.max(0, viewport.width - width - 16)),
+    ),
+    y = Math.max(
+      42,
+      Math.min(instance.y, Math.max(42, viewport.height - height - 16)),
+    );
+  const anchor = docked ? anchorBounds : null;
+  const base = anchor ?? {
+    left: x,
+    top: y,
+    width,
+    height: instance.collapsed ? 36 : height,
+    ...(freeDrag ? WIDGET_DRAG_SIZE : {}),
+  };
+  const reduced = useReducedMotion();
+  const movement = useRef<ReturnType<typeof createWidgetMotion>>();
+  useLayoutEffect(() => {
+    if (!box.current) return;
+    movement.current = createWidgetMotion(box.current, base, () =>
+      setSettling(false),
+    );
+    return () => movement.current?.stop();
+  }, []);
+  useLayoutEffect(() => {
+    const move = () => {
+      const center = dragMotion?.get();
+      const target =
+        !anchor && center
+          ? {
+              ...base,
+              left: center.x - base.width / 2,
+              top: Math.max(40, center.y - base.height / 2),
+            }
+          : base;
+      return (
+        movement.current?.move(base, target, !!reduced, !!dragMotion) ?? false
+      );
+    };
+    setSettling(move());
+    if (dragMotion && !anchor) return dragMotion.on("change", move);
+  }, [
+    dragMotion,
+    !!anchor,
+    base.left,
+    base.top,
+    base.width,
+    base.height,
+    reduced,
+  ]);
+  const moving = dragging || settling;
+  const bridge = React.useContext(WorkspaceContext);
+  const notifications = React.useSyncExternalStore(themeNotifications.subscribe, themeNotifications.getSnapshot).state;
   const state: AppearanceShellState = useMemo(
-    () => widgetShellState(scope, instance, measured, palette),
-    [scope, instance.id, instance.projectId, instance.placement, measured, palette],
+    () => widgetShellState(scope, instance, freeDrag ? WIDGET_DRAG_SIZE : measured, palette, bridge?.state, notifications),
+    [
+      scope,
+      instance.id,
+      instance.projectId,
+      instance.placement,
+      instance.sizing,
+      freeDrag,
+      bridge?.state,
+      notifications,
+      measured,
+      palette,
+    ],
   );
   const body = profile.shell;
   // Layout/query updates must resize the existing view, not restart its code or polling.
   const project = useMemo(
-    () => (body ? { entry: body.entry, files: body.files, assets: body.assets } : undefined),
+    () =>
+      body
+        ? { entry: body.entry, files: body.files, assets: body.assets }
+        : undefined,
     [profile.id, profile.revision],
   );
-  useEffect(() => setError(''), [profile.revision]);
+  useEffect(() => setError(""), [profile.revision]);
   return (
     <>
       <section
-        ref={(node) => {
-          box.current = node;
-          drag.setNodeRef(node);
-        }}
-        className={`${s.window} ${docked ? s.docked : ''} ${inline ? s.inline : ''}`}
+        ref={box}
+        className={`${s.window} ${docked ? s.docked : ""} ${inline ? s.inline : ""}`}
+        id={"widget-surface-" + instance.id}
+        data-widget-instance={instance.id}
+        data-widget-presentation="live"
+        data-widget-held={!!dragMotion}
+        data-widget-free-drag={freeDrag || undefined}
         data-editing={editing || hovered}
         onPointerEnter={() => hover(true)}
         onPointerLeave={() => hover(false)}
-        style={
-          docked
-            ? {
-                display: anchorBounds ? 'flex' : 'none',
-                opacity: drag.isDragging ? 0 : 1,
-                left: anchorBounds?.left ?? 0,
-                top: anchorBounds?.top ?? 0,
-                width: anchorBounds?.width ?? 0,
-                height: anchorBounds?.height ?? 0,
-              }
-            : {
-                opacity: drag.isDragging ? 0 : 1,
-                left: x,
-                top: y,
-                width: inline ? '100%' : width,
-                height: inline ? '100%' : instance.collapsed ? 'auto' : height,
-                resize: (editing || hovered) && !instance.collapsed ? 'both' : 'none',
-              }
-        }
+        style={{
+          display: docked && !anchorBounds && !dragMotion ? "none" : "flex",
+          ...base,
+          zIndex: dragMotion ? 180 : undefined,
+          borderRadius: dragMotion && !inline ? 14 : undefined,
+          resize:
+            !moving &&
+            (editing || hovered) &&
+            !docked &&
+            !instance.collapsed
+              ? "both"
+              : "none",
+        }}
         onPointerUp={() => {
-          if ((editing || hovered) && !inline && box.current && !instance.collapsed) {
+          if (
+            !moving &&
+            (editing || hovered) &&
+            !docked &&
+            box.current &&
+            !instance.collapsed
+          ) {
             const rect = box.current.getBoundingClientRect();
-            if (Math.abs(rect.width - width) > 1 || Math.abs(rect.height - height) > 1)
-              change({ width: rect.width, height: rect.height });
+            if (
+              Math.abs(rect.width - width) > 1 ||
+              Math.abs(rect.height - height) > 1
+            )
+              change({ width: rect.width, height: rect.height, sizing: "fixed" });
           }
         }}
       >
         {!instance.collapsed && (
           <div ref={contentBox} className={s.content}>
-            {dragging && thumbnail && (
-              <img className={s.frozen} src={thumbnail} alt="" draggable={false} />
-            )}
             {error ? (
               <div role="alert">
                 <p>{error}</p>
                 <button
                   onClick={() => {
-                    setError('');
+                    setError("");
                     restart((n) => n + 1);
                   }}
                 >
-                  {t('widgets.restart')}
+                  {t("widgets.restart")}
                 </button>
               </div>
             ) : (
-              body &&
-              storageId && (
-                <InteractivePreview
-                  key={profile.revision + ':' + revision}
-                  source=""
-                  language={body.language}
+              body && project && (
+                <EmbeddedWidget
+                  key={profile.revision + ":" + revision}
+                  scope={scope}
+                  instanceId={instance.id}
                   project={project}
-                  themeId={storageId}
+                  state={state}
+                  bridge={bridge}
                   visible={visible}
-                  appearance={{
-                    state,
-                    clipElement: () => anchors.get(instance.id) ?? null,
-                    onHover: hover,
-                    onReady: () => {
-                      setTimeout(() => {
-                        if (Date.now() - lastCapture.current > 1000) {
-                          lastCapture.current = Date.now();
-                          void capture
-                            .current?.()
-                            .then((url) => {
-                              if (url) {
-                                setThumbnail(url);
-                                onSnapshot(url);
-                              }
-                            })
-                            .catch(() => {});
-                        }
-                      }, 60);
-                    },
-                    onCaptureReady: (fn) => {
-                      capture.current = fn;
-                    },
-                    onAction: () => {},
-                    onClose: () =>
-                      editing ? setWidgetArrangement(false) : change({ collapsed: true }),
-                    onFailure: (failure) => setError(failure.detail ?? failure.reason),
-                    onReadDocument: (request, context) => {
-                      if (request.method !== 'service') throw Error('widget_service_unavailable');
-                      return executeRuntimeService(request, context.signal);
-                    },
-                  }}
+                  onFailure={setError}
+                  fitContent={fitContent}
+                  onContentHeight={setContentHeight}
                 />
               )
             )}
@@ -569,58 +681,48 @@ function WidgetWindow({
       </section>
       {createPortal(
         <AnimatePresence>
-          {(!docked || !!anchorBounds) && (hovered || editing || drag.isDragging) && (
-            <motion.div
-              key={instance.id}
-              ref={toolbarBox}
-              data-native-overlay
-              className={s.hoverToolbar}
-              style={{ ...toolbar, pointerEvents: dragging ? 'none' : 'auto' }}
-              initial={{ opacity: 0, y: 3 }}
-              animate={{ opacity: dragging ? 0 : 1, y: 0 }}
-              exit={{ opacity: 0, y: 3 }}
-              transition={{ duration: 0.12 }}
-              onPointerEnter={() => hover(true)}
-              onPointerLeave={() => hover(false)}
-            >
-              <button
-                ref={drag.setActivatorNodeRef}
-                {...drag.listeners}
-                {...drag.attributes}
-                className={s.grip}
-                aria-label={t('widgets.drag')}
-                title={t('widgets.drag')}
+          {(!docked || !!anchorBounds || !!dragMotion) &&
+            (hovered || editing || !!dragMotion) && (
+              <motion.div
+                key={instance.id}
+                ref={toolbarBox}
+                data-native-overlay={dragging || settling ? undefined : true}
+                className={s.hoverToolbar}
+                style={{
+                  ...toolbar,
+                  pointerEvents: dragging || settling ? "none" : "auto",
+                }}
+                initial={{ opacity: 0, y: 3 }}
+                animate={{ opacity: dragging || settling ? 0 : 1, y: 0 }}
+                exit={{ opacity: 0, y: 3 }}
+                transition={{ duration: 0.12 }}
+                onPointerEnter={() => hover(true, "toolbar")}
+                onPointerLeave={() => hover(false, "toolbar")}
               >
-                <svg width="14" height="14" viewBox="0 0 18 18" fill="currentColor">
-                  <circle cx="6" cy="4" r="1" />
-                  <circle cx="12" cy="4" r="1" />
-                  <circle cx="6" cy="9" r="1" />
-                  <circle cx="12" cy="9" r="1" />
-                  <circle cx="6" cy="14" r="1" />
-                  <circle cx="12" cy="14" r="1" />
-                </svg>
-              </button>
-              <span>{instance.name}</span>
-              <button
-                aria-label={t('widgets.configure')}
-                title={t('widgets.configure')}
-                onClick={() => window.dispatchEvent(new Event(OPEN_WIDGET_SETTINGS_EVENT))}
-              >
-                <svg
-                  width="14"
-                  height="14"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.6"
+                <WidgetGrip id={instance.id} label={t("widgets.drag")} />
+                <span>{instance.name}</span>
+                <button
+                  aria-label={t("widgets.configure")}
+                  title={t("widgets.configure")}
+                  onClick={() =>
+                    window.dispatchEvent(new Event(OPEN_WIDGET_SETTINGS_EVENT))
+                  }
                 >
-                  <path d="M4 7h16M4 17h16" />
-                  <circle cx="8" cy="7" r="3" fill="var(--bg-primary)" />
-                  <circle cx="16" cy="17" r="3" fill="var(--bg-primary)" />
-                </svg>
-              </button>
-            </motion.div>
-          )}
+                  <svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.6"
+                  >
+                    <path d="M4 7h16M4 17h16" />
+                    <circle cx="8" cy="7" r="3" fill="var(--bg-primary)" />
+                    <circle cx="16" cy="17" r="3" fill="var(--bg-primary)" />
+                  </svg>
+                </button>
+              </motion.div>
+            )}
         </AnimatePresence>,
         document.body,
       )}
@@ -628,165 +730,162 @@ function WidgetWindow({
   );
 }
 
+// The sensor measures the stationary grip. Its deltas stay independent of the
+// size and position of the animated surface, including during keyboard drags.
+function WidgetGrip({ id, label }: { id: string; label: string }) {
+  const { setNodeRef, setActivatorNodeRef, listeners, attributes } =
+    useDraggable({ id });
+  const register = useCallback(
+    (node: HTMLButtonElement | null) => {
+      setNodeRef(node);
+      setActivatorNodeRef(node);
+    },
+    [setNodeRef, setActivatorNodeRef],
+  );
+  return (
+    <button
+      ref={register}
+      {...listeners}
+      {...attributes}
+      className={s.grip}
+      aria-label={label}
+      title={label}
+    >
+      <svg width="14" height="14" viewBox="0 0 18 18" fill="currentColor">
+        <circle cx="6" cy="4" r="1" />
+        <circle cx="12" cy="4" r="1" />
+        <circle cx="6" cy="9" r="1" />
+        <circle cx="12" cy="9" r="1" />
+        <circle cx="6" cy="14" r="1" />
+        <circle cx="12" cy="14" r="1" />
+      </svg>
+    </button>
+  );
+}
+
 function WidgetDock({
   placement,
-  pointerX,
   editing,
   hovering,
-  ghost,
-  beforeId,
+  activeId,
+  point,
   items,
   render,
 }: {
-  placement: 'top' | 'composer-left' | 'composer-right';
-  pointerX: MotionValue<number>;
+  placement: "top" | "composer-left" | "composer-right";
   editing: boolean;
   hovering: boolean;
-  ghost: WidgetInstance | null;
-  beforeId?: string;
+  activeId?: string;
+  point: MotionValue<{ x: number; y: number }>;
   items: WidgetInstance[];
   render: (items: WidgetInstance[]) => React.ReactNode;
 }) {
-  const drop = useDroppable({ id: 'dock-' + placement, data: { placement } }),
-    { t } = useTranslation();
-  const reduced = useReducedMotion();
-  const node = useRef<HTMLDivElement | null>(null);
-  const bubbleWidth = Math.min(ghost?.width ?? 160, 200);
-  const markerX = useSpring(
-    useTransform(pointerX, (value) =>
-      Math.max(
-        0,
-        Math.min(
-          (node.current?.clientWidth ?? 0) - bubbleWidth,
-          value - (node.current?.getBoundingClientRect().left ?? 0) - bubbleWidth / 2,
-        ),
-      ),
-    ),
-    { stiffness: 420, damping: 36, mass: 0.45 },
-  );
-  const [available, setAvailable] = useState(0),
-    [hoverPosition, setHoverPosition] = useState(0);
+  const drop = useDroppable({ id: "dock-" + placement, data: { placement } });
+  const reduced = useReducedMotion(),
+    node = useRef<HTMLDivElement | null>(null);
+  const [available, setAvailable] = useState(0);
   useEffect(() => {
     const element = node.current;
     if (!element) return;
-    const observer = new ResizeObserver(([entry]) => setAvailable(entry.contentRect.width));
+    const observer = new ResizeObserver(([entry]) =>
+      setAvailable(entry.contentRect.width),
+    );
     observer.observe(element);
     setAvailable(element.clientWidth);
     return () => observer.disconnect();
   }, []);
-  useMotionValueEvent(pointerX, 'change', (value) => {
-    if (placement === 'top' && hovering && node.current)
-      setHoverPosition(
-        Math.max(
-          0,
-          Math.min(
-            1,
-            (value - node.current.getBoundingClientRect().left) /
-              Math.max(1, node.current.clientWidth),
-          ),
-        ),
-      );
-  });
-  useEffect(() => {
-    if (placement === 'top' && hovering && node.current)
-      setHoverPosition(
-        Math.max(
-          0,
-          Math.min(
-            1,
-            (pointerX.get() - node.current.getBoundingClientRect().left) /
-              Math.max(1, node.current.clientWidth),
-          ),
-        ),
-      );
-  }, [hovering]);
-  const headerItems = items;
-  const headerLayout = layoutHeaderWidgets(
-    [
-      ...headerItems.filter((item) => !hovering || item.id !== ghost?.id),
-      ...(hovering && ghost ? [{ ...ghost, dockPosition: hoverPosition }] : []),
-    ],
-    available,
-  );
-  const active = items.length > 0 || editing;
-  const placeholder = hovering && ghost && ghost.id !== beforeId && (
-    <motion.div
-      layout
-      className={s.placeholder}
-      style={{ width: placement === 'top' ? Math.min(ghost.width, 180) : '100%' }}
-    >
-      <span aria-hidden="true">+</span>
-    </motion.div>
-  );
+  const [offset, setOffset] = useState(0);
+  useLayoutEffect(() => {
+    const element = node.current;
+    if (!hovering || !element) return;
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      const rect = element.getBoundingClientRect();
+      const { x, y } = point.get();
+      const value =
+        placement === "top"
+          ? (x - rect.left) / Math.max(1, rect.width)
+          : (y - rect.top) / Math.max(1, rect.height);
+      setOffset(Math.max(0, Math.min(1, value)));
+    };
+    update();
+    const unsubscribe = point.on("change", () => {
+      if (!frame) frame = requestAnimationFrame(update);
+    });
+    return () => {
+      unsubscribe();
+      cancelAnimationFrame(frame);
+    };
+  }, [point, hovering, placement, available]);
+  const positions =
+    placement === "top"
+      ? layoutHeaderWidgets(
+          hovering
+            ? items.map((item) =>
+                item.id === activeId ? { ...item, dockPosition: offset } : item,
+              )
+            : items,
+          available,
+        )
+      : [];
+  const activePosition = positions.find((item) => item.id === activeId);
   return (
-    <motion.div
+    <div
       ref={(element) => {
         node.current = element;
         drop.setNodeRef(element);
       }}
-      className={`${s.dock} ${placement === 'top' ? s.headerDock : s.sideDock} ${hovering ? s.dockOver : ''}`}
-      data-dock-active={active}
-      initial={false}
-      animate={{
-        opacity: active ? 1 : 0,
-      }}
-      transition={reduced ? { duration: 0 } : { type: 'spring', stiffness: 340, damping: 32 }}
+      className={`${s.dock} ${placement === "top" ? s.headerDock : s.sideDock}`}
+      data-dock-active={items.length > 0 || editing}
     >
-      <motion.div
+      <motion.svg
         aria-hidden="true"
         className={s.dockBulge}
-        style={{
-          x: placement === 'top' ? markerX : 0,
-          width: placement === 'top' ? bubbleWidth : '100%',
-        }}
+        viewBox={placement === "top" ? "0 0 320 24" : "0 0 100 200"}
+        preserveAspectRatio="none"
         initial={false}
-        animate={{ opacity: hovering ? 0.95 : 0, scaleY: hovering ? 1 : 0.4 }}
+        animate={{
+          x: placement === "top" ? (activePosition?.left ?? 0) - 24 : 0,
+          width:
+            placement === "top" ? (activePosition?.width ?? 160) + 48 : "100%",
+          ...(placement !== "top" && {
+            top: `${Math.max(0, Math.min(0.45, offset - 0.275)) * 100}%`,
+          }),
+          opacity: hovering ? 1 : 0,
+          scaleY: hovering ? 1 : 0,
+        }}
         transition={
-          reduced ? { duration: 0 } : { type: 'spring', stiffness: 380, damping: 28, mass: 0.6 }
+          reduced
+            ? { duration: 0 }
+            : { type: "spring", stiffness: 440, damping: 32, mass: 0.55 }
         }
-      />
-      {placement === 'top' ? (
-        headerLayout.map((position) => {
-          const item = headerItems.find((item) => item.id === position.id);
-          return item ? (
-            <DockTarget key={item.id} id={item.id} placement={placement} position={position}>
-              {render([item])}
-              {hovering && item.id === ghost?.id && (
-                <div className={s.landingInPlace} aria-hidden="true">
-                  +
-                </div>
-              )}
-            </DockTarget>
-          ) : (
-            <motion.div
-              key={'landing-' + position.id}
-              className={s.headerPlaceholder}
-              initial={false}
-              animate={{ x: position.left, width: position.width }}
-              transition={
-                reduced
-                  ? { duration: 0 }
-                  : { type: 'spring', stiffness: 420, damping: 34, mass: 0.45 }
-              }
-            >
-              <span aria-hidden="true">+</span>
-            </motion.div>
-          );
-        })
-      ) : (
-        <>
-          {items.map((item) => (
-            <React.Fragment key={item.id}>
-              {beforeId === item.id && placeholder}
-              <DockTarget id={item.id} placement={placement}>
-                {render([item])}
-              </DockTarget>
-            </React.Fragment>
-          ))}
-          {(!beforeId || !items.some((item) => item.id === beforeId)) && placeholder}
-        </>
-      )}
-    </motion.div>
+      >
+        <path
+          d={
+            placement === "top"
+              ? "M0 0H320C278 0 286 24 240 24H80C34 24 42 0 0 0Z"
+              : placement === "composer-left"
+                ? "M112 0C112 32 0 20 0 70V130C0 180 112 168 112 200Z"
+                : "M-12 0C-12 32 100 20 100 70V130C100 180 -12 168 -12 200Z"
+          }
+        />
+      </motion.svg>
+      {items.map((item) => (
+        <DockTarget
+          key={item.id}
+          id={item.id}
+          placement={placement}
+          position={
+            placement === "top"
+              ? positions.find((p) => p.id === item.id)
+              : undefined
+          }
+        >
+          {render([item])}
+        </DockTarget>
+      ))}
+    </div>
   );
 }
 function DockTarget({
@@ -801,21 +900,27 @@ function DockTarget({
   children: React.ReactNode;
 }) {
   const drop = useDroppable({
-    id: 'dock-item-' + id,
-    disabled: placement === 'top',
+    id: "dock-item-" + id,
+    disabled: placement === "top",
     data: { placement, beforeId: id },
   });
-  const reduced = useReducedMotion();
   return (
-    <motion.div
-      layout={!reduced}
+    <div
       ref={drop.setNodeRef}
-      transition={reduced ? { duration: 0 } : { type: 'spring', stiffness: 340, damping: 32 }}
       className={s.dockItem}
-      style={position ? { position: 'absolute', top: 0, bottom: 0, left: 0 } : undefined}
-      animate={position ? { x: position.left, width: position.width } : undefined}
+      style={
+        position
+          ? {
+              position: "absolute",
+              top: 0,
+              bottom: 0,
+              left: position.left,
+              width: position.width,
+            }
+          : undefined
+      }
     >
       {children}
-    </motion.div>
+    </div>
   );
 }

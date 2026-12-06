@@ -50,7 +50,48 @@ try {
     before,
     'invalid update keeps the installed version',
   );
+  const watch = () => {
+    let close: () => void;
+    return new Promise<void>((resolve, reject) => {
+      const timeout = setTimeout(() => {
+        close();
+        reject(Error('Widget change was not delivered'));
+      }, 5_000);
+      close = store.watch(() => {
+        clearTimeout(timeout);
+        close();
+        resolve();
+      });
+    });
+  };
+  const layouts = result.instances;
+  const beforeFix = watch();
+  fs.writeFileSync(file, 'export default function App() { return null; } // valid update');
+  await beforeFix;
+  const revised = store.load('account-a');
+  assert.equal(revised.profiles[0].revision, before + 1);
+  assert.match(revised.profiles[0].shell.files['App.tsx'], /valid update/);
+  assert.deepEqual(revised.instances, layouts, 'updates keep each instance and its layout');
+  assert.equal(store.storageId('account-a', first.id), widgetStorageId('account-a', first.id));
+  const unchanged = watch();
+  fs.writeFileSync(file, revised.profiles[0].shell.files['App.tsx']);
+  await unchanged;
+  assert.equal(store.load('account-a').profiles[0].revision, before + 1, 'same content does not republish');
+  const invalid = watch();
+  fs.writeFileSync(file, 'export default function App( {');
+  await invalid;
+  assert.equal(store.load('account-a').profiles[0].revision, before + 1);
+  assert.match(store.load('account-a').projects.find((item: any) => item.id === 'clock').error, /widget_build_failed/);
+  fs.writeFileSync(file, 'export default function App() { return null; } // closed app');
+  const clockDir = path.dirname(file);
+  fs.writeFileSync(path.join(clockDir, 'ai-sdk.d.ts'), '// obsolete generated declarations');
+  fs.writeFileSync(path.join(clockDir, 'author.d.ts'), 'export type Local = number;');
   const restored = new WidgetStore(root, state);
+  assert.equal(fs.readFileSync(path.join(clockDir, 'ai-sdk.d.ts'), 'utf8'), fs.readFileSync(path.join(root, 'ai-sdk.d.ts'), 'utf8'));
+  assert.equal(fs.readFileSync(path.join(clockDir, 'author.d.ts'), 'utf8'), 'export type Local = number;');
+  assert.equal(restored.load('account-a').profiles[0].revision, before + 2, 'startup finds a valid offline edit');
+  assert.match(restored.load('account-a').profiles[0].shell.files['App.tsx'], /closed app/);
+  assert.equal(restored.load('account-a').profiles.length, 1, 'watching leaves new draft projects uninstalled');
   assert.equal(restored.load('account-a').instances[0].id, second.id, 'layout survives restart');
   restored.manage('account-a', { action: 'remove', id: first.id });
   assert.equal(restored.load('account-a').instances.length, 1);
@@ -58,10 +99,47 @@ try {
   const docs = restored.manage('account-a', { action: 'docs' });
   assert(!('profiles' in docs.workspace), 'discovery returns metadata, not entire source files');
   assert.match(docs.readme, /docs\/runtime-tools.md/);
+  const [manifest, source, settings] = Array.from(
+    docs.readme.matchAll(/\`\`\`(?:json|tsx)\n([\s\S]*?)\n\`\`\`/g),
+    (match: RegExpMatchArray) => match[1],
+  );
+  const starter = JSON.parse(manifest);
+  restored.projects.writeDraft({
+    ...starter,
+    shell: { ...starter.shell, files: { 'App.tsx': source, 'widget.json': settings } },
+  });
+  const fromGuide = restored.manage('starter', { action: 'install', projectId: starter.id });
+  assert.equal(fromGuide.instances[0].sizing, 'content');
+  assert.equal(fromGuide.instances[0].width, 280);
+  const aiExample = Array.from(docs.readme.matchAll(/```tsx\n([\s\S]*?)\n```/g), (match: RegExpMatchArray) => match[1])
+    .find(source => source.includes('agent.run('));
+  assert.ok(aiExample, 'widget guide includes a complete agent example');
+  restored.projects.writeDraft({
+    ...starter,
+    id: 'example-agent',
+    name: 'Writing exercise',
+    shell: { ...starter.shell, files: { 'App.tsx': aiExample } },
+  });
+  assert.equal(restored.manage('agent-starter', { action: 'install', projectId: 'example-agent' }).instances.length, 1);
+  const taskResultExample = Array.from(docs.readme.matchAll(/```tsx\n([\s\S]*?)\n```/g), (match: RegExpMatchArray) => match[1])
+    .find(source => source.includes('get_task_result'));
+  assert.ok(taskResultExample, 'get_widget_docs includes a complete task result component');
+  restored.projects.writeDraft({
+    ...starter,
+    id: 'example-task-result',
+    shell: { ...starter.shell, files: { 'App.tsx': taskResultExample } },
+  });
+  assert.equal(restored.manage('task-result-starter', { action: 'install', projectId: 'example-task-result' }).instances.length, 1);
+  assert.match(docs.readme, /schedule_task/);
+
+
   assert.match(fs.readFileSync(path.join(root,'docs/runtime-tools.md'),'utf8'), /useToolResource/);
   assert.throws(() => restored.manage('account-a', { action: 'read-draft', id: '../escape' }));
   const home = restored.manage('account-b', { action: 'install', projectId: 'smart-home' });
   assert.equal(home.instances.length, 1, 'smart-home example compiles and installs');
+  const homeSource = home.profiles.find((item: any) => item.id === 'smart-home').shell.files['App.tsx'];
+  assert.match(homeSource, /controls=\{<Select\b/);
+  assert.doesNotMatch(homeSource, /<select\b/);
   for(const placement of ['composer-left','composer-right','top']){
     restored.manage('account-a',{action:'layout',id:second.id,patch:{placement}});
     assert.equal(new WidgetStore(root,state).load('account-a').instances[0].placement,placement,'embedded placements survive restart');
@@ -71,6 +149,16 @@ try {
   const {ThemeStorage}=require('../src/main/theme-storage.ts');
   new ThemeStorage(state).request(widgetStorageId('legacy','layout'),{operation:'set',key:'instances',value:[{...second,placement:'bottom'}]});
   assert.equal(restored.load('legacy').instances[0].placement,'composer-left','legacy lower strips migrate to an existing composer gutter');
+  const fit = restored.manage('sizing-test', {action:'install',projectId:'smart-home'}).instances[0];
+  assert.equal(fit.sizing,'content');
+  restored.manage('sizing-test',{action:'layout',id:fit.id,patch:{height:48,sizing:'fixed'}});
+  const fixed = new WidgetStore(root,state).load('sizing-test').instances[0];
+  assert.equal(fixed.sizing,'fixed');assert.equal(fixed.height,48);
+  restored.manage('sizing-test',{action:'layout',id:fit.id,patch:{sizing:'content'}});
+  assert.equal(new WidgetStore(root,state).load('sizing-test').instances[0].sizing,'content');
+  assert.throws(()=>restored.manage('sizing-test',{action:'layout',id:fit.id,patch:{sizing:'invalid'}}));
+  assert.ok(fs.existsSync(path.join(root,'ui-components.d.ts')));
+  assert.ok(fs.existsSync(path.join(root,'docs/ui-components.md')));
   console.log(
     'PASS widgets: shared projects, independent/account-scoped instances, layout/reorder persistence, invalid-update retention, metadata-only docs and path guards',
   );

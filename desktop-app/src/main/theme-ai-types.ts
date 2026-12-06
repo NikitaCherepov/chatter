@@ -1,18 +1,29 @@
 export type ThemeDecisionOptions={input:unknown;questions:{id:string;question:string}[]};
 export type ThemeDecisionResult={model:string;answers:{id:string;probability:number}[];inputTokens:number;outputTokens:number;elapsedMs:number};
 export const THEME_AI_TIMEOUT_MS = 600000;
-export type ThemeAgentOptions = {
+export type ThemeTextAgentOptions = {
   systemPrompt?: string;
   input: string;
   name?: string;
   modelId?: string | null;
   reasoningLevel?: 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'auto' | null;
   maxTokens?: number;
-  tools?: never[];
+  tools?: readonly [];
+};
+export type ThemeAgentOptions = Omit<ThemeTextAgentOptions, 'tools'> & {
+  tools?: readonly string[];
+  maxLoops?: number;
+  scope?: 'account' | 'chat';
 };
 export type ThemeImageOptions = { prompt: string; aspectRatio?: string; references?: string[] };
 export type ThemeAiEvent = { type: 'text' | 'reasoning' | 'status'; text: string };
-export type ThemeAgentResult = { text: string; aborted: boolean; usage: unknown | null };
+export type ThemeAgentResult = {
+  text: string;
+  aborted: boolean;
+  usage: unknown | null;
+  toolsGranted?: string[];
+  toolsRejected?: string[];
+};
 export type ThemeGeneratedImage = {
   assetId: number;
   url: string;
@@ -74,7 +85,9 @@ export function parseThemeAiRequest(value: unknown): ThemeAiRequest | null {
         (!Number.isInteger(p.maxTokens) ||
           Number(p.maxTokens) < 256 ||
           Number(p.maxTokens) > 65536)) ||
-      (p.tools !== undefined && (!Array.isArray(p.tools) || p.tools.length !== 0))
+      (p.tools !== undefined && (!Array.isArray(p.tools) || p.tools.length !== 0)) ||
+      p.maxLoops !== undefined ||
+      p.scope !== undefined
     )
       return null;
   } else if(input.operation === 'runDecision') {

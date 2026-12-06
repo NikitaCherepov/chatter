@@ -1,4 +1,4 @@
-import {WidgetsHost} from './components/WidgetsHost';
+import { RendererRecoveryProvider, useRendererRecovery } from './components/RendererRecovery';
 import { AppearanceController } from './components/AppearanceController';
 import React, { useEffect, useRef, useState, useMemo, useCallback } from 'react';
 import { HashRouter, Routes, Route, Navigate } from 'react-router-dom';
@@ -55,6 +55,10 @@ function ChangePasswordRoute() {
 }
 
 export function App() {
+  return <RendererRecoveryProvider><AppContent /></RendererRecoveryProvider>;
+}
+function AppContent() {
+  const recovery = useRendererRecovery();
   const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>(() => getResolvedTheme());
 
   useEffect(() => {
@@ -67,8 +71,7 @@ export function App() {
 
   return (
     <AuthProvider>
-      <AppearanceController />
-      <WidgetsHost />
+      {recovery.ready && !recovery.safeMode && <AppearanceController />}
       <div className={s.appShell}>
         <CustomTitleBar />
         <div className={s.appContent}>

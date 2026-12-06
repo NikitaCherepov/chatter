@@ -1,0 +1,179 @@
+@use '../styles/controls';
+
+@mixin controls-hidden-label {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.button {
+  display: inline-flex; align-items: center; justify-content: center; gap: .5em;
+  font-family: inherit; line-height: 1.4; max-width: 100%;
+  &:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+  &:disabled { opacity: .4; cursor: default; }
+}
+.primary { @include controls.primary-button; }
+.secondary { @include controls.secondary-button; }
+.ghost { @include controls.secondary-button; border-color: transparent; }
+.toggle {
+  display: inline-flex; align-items: center; gap: .5em; cursor: pointer;
+  color: var(--text-secondary); font-size: calc(12px * var(--appearance-ui-scale, 1));
+  input { appearance: none; flex: 0 0 auto; width: 28px; height: 17px; margin: 0;
+    border: 1px solid var(--border-medium); border-radius: 999px; background: var(--bg-input);
+    cursor: inherit; transition: background .15s;
+    &::before { content: ''; display: block; width: 11px; height: 11px; margin: 2px;
+      border-radius: 50%; background: var(--text-muted); transition: transform .15s; }
+    &:checked { background: var(--accent); border-color: var(--accent); }
+    &:checked::before { transform: translateX(11px); background: var(--accent-contrast); }
+    &:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+  }
+  &:has(input:disabled) { opacity: .4; cursor: default; }
+}
+.surface {
+  --widget-gap: calc(12px * var(--appearance-density, 1));
+  container: widgetSurface / inline-size;
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--widget-gap); min-width: 0;
+  padding: calc(12px * var(--appearance-density, 1)); color: var(--text-primary);
+  font: var(--font-ui, 400 14px/1.5 system-ui);
+}
+.heading, .identity, .actions, .row { display: flex; align-items: center; gap: var(--widget-gap, 12px); min-width: 0; }
+.heading { justify-content: space-between; }
+.actions { margin-inline-start: auto; }
+.identity { flex: 1; strong { font-size: calc(12px * var(--appearance-ui-scale, 1)); font-weight: 600; overflow-wrap: anywhere; } }
+.icon { display: grid; place-items: center; color: var(--accent-icon, var(--accent)); }
+.body, .controls { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--widget-gap); }
+.row { flex-wrap: wrap; }
+.metric { display: grid; gap: 2px; min-width: 0; }
+.value { font-size: calc(22px * var(--appearance-ui-scale, 1)); line-height: 1.2; font-weight: 600; font-variant-numeric: tabular-nums; }
+.unit { font-size: .6em; margin-inline-start: .2em; color: var(--text-muted); font-weight: 400; }
+.label { font-size: calc(11px * var(--appearance-ui-scale, 1)); color: var(--text-muted); line-height: 1.4; }
+.surface[data-widget-layout='horizontal'] {
+  --widget-gap: .4em;
+  display: flex;
+  align-items: center;
+  min-block-size: 100%;
+  padding: 0 .25em;
+  .heading { order: 2; flex: none; }
+  .heading:not(:has(.actions)), .identity, .label { display: none; }
+  .body, .row { display: flex; align-items: center; flex-wrap: nowrap; }
+  .metric { flex: none; }
+  .value { font-size: 1em; white-space: nowrap; }
+  .controls, .body > .sliderGroup, .row > .sliderGroup { flex: 1 0 4.25em; }
+  .body { flex: 1 0 auto; }
+  &[data-has-controls] .body { flex: 0 0 auto; }
+  .button { align-self: center; padding: .12em .5em; }
+  .toggle > span { @include controls-hidden-label; }
+  .sliderLabel { @include controls-hidden-label; }
+  .sliderControl { gap: 3px; padding-inline: 1px; }
+  .sliderInput { block-size: 20px; }
+  .button.sliderStep { min-inline-size: 18px; padding: 0 2px; }
+}
+// Fit as many complete readings as the primary control leaves room for.
+.surface[data-widget-layout='horizontal'][data-has-controls] .body:has(> .row:only-child):not(:has(.row > :not(.metric))) {
+  flex-shrink: 1;
+  .row {
+    flex-wrap: wrap;
+    align-content: flex-start;
+    max-block-size: 1.4em;
+    overflow: hidden;
+  }
+}
+@container widgetSurface (width < 7.5rem) {
+  .surface[data-widget-layout='horizontal'][data-has-controls] .body:has(> .row:only-child):not(:has(.row > :not(.metric))) { display: none; }
+}
+.surface[data-widget-layout='vertical'] {
+  --widget-gap: .45em;
+  padding: .4em;
+  .heading, .actions, .row { flex-wrap: wrap; }
+  .actions { margin-inline-start: auto; }
+  .row { align-items: baseline; }
+  .identity { gap: .3em; }
+  .value { font-size: 1.15em; }
+  .controls { order: 1; }
+  .body { order: 2; }
+}
+@container widgetSurface (width < 8rem) {
+  .surface[data-widget-layout='vertical'] {
+    .heading { flex-direction: column; flex-wrap: nowrap; align-items: stretch; max-inline-size: 100%; }
+    .actions { margin-inline-start: 0; justify-content: flex-start; }
+    .identity { flex: none; }
+    .identity strong { min-inline-size: 0; max-inline-size: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    .toggle > span { @include controls-hidden-label; }
+  }
+}
+@container widgetViewport (max-height: 9rem) {
+  :host(:not([data-fit-content])) .surface[data-widget-layout='vertical'] {
+    .heading:not(:has(.actions)), .identity, .label { display: none; }
+    .sliderLabel, .toggle > span { @include controls-hidden-label; }
+    .sliderInput { block-size: 20px; }
+  }
+}
+.spinner { width: .9em; height: .9em; border: 2px solid currentColor; border-right-color: transparent;
+  border-radius: 50%; animation: spin .7s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media(prefers-reduced-motion: reduce) { .spinner { animation: none; } .toggle input, .toggle input::before { transition: none; } }
+
+.visuallyHidden { @include controls-hidden-label; }
+
+.sliderGroup {
+  display: grid;
+  container: widgetSlider / inline-size;
+  min-inline-size: 0;
+  gap: 4px;
+}
+
+.sliderLabel {
+  color: var(--text-muted);
+  font-size: calc(11px * var(--appearance-ui-scale, 1));
+  overflow-wrap: anywhere;
+}
+
+.sliderControl {
+  display: flex;
+  align-items: center;
+  min-inline-size: 0;
+  gap: 6px;
+  padding-inline: 5px;
+  border: 1px solid var(--border-light);
+  border-radius: var(--appearance-radius, 6px);
+  background: var(--bg-input);
+}
+
+.sliderInput {
+  @include controls.range-input;
+  flex: 1 1 0;
+  inline-size: 0;
+  min-inline-size: 14px;
+  block-size: 28px;
+  margin: 0;
+}
+
+.sliderValue {
+  flex: none;
+  color: var(--text-secondary);
+  font-size: calc(11px * var(--appearance-ui-scale, 1));
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.button.sliderStep {
+  flex: none;
+  align-self: stretch;
+  min-inline-size: 24px;
+  padding: 0 2px;
+  border-color: transparent;
+  line-height: 1;
+}
+
+.sliderGroup[data-compact] {
+  .sliderControl { gap: 3px; padding-inline: 1px; }
+  .sliderInput { block-size: 20px; }
+  .button.sliderStep { min-inline-size: 18px; }
+}
+
+@container widgetSlider (width < 7rem) {
+  .button.sliderStep { display: none; }
+}

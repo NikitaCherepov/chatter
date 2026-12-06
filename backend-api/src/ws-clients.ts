@@ -220,6 +220,13 @@ export function sendToDesktop(userId: number, data: any): boolean {
   }
 }
 
+/** Refresh matching live reads for the authenticated account's desktop. */
+export function emitResourceChanged(
+  userId: number, operation: string, params: Record<string, unknown> = {},
+): boolean {
+  return sendToDesktop(userId, { type: 'resource_changed', operation, params });
+}
+
 /** Register a WS client under its canonical account ID. */
 export function registerWsClient(client: WsClient) {
   wsClients.set(client.accountId, client);

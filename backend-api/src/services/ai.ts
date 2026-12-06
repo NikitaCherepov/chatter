@@ -462,6 +462,33 @@ export const resolveManualModel = (modelId: string, isAdmin = false, userId?: nu
   return model;
 };
 
+export function resolveSubagentModelPolicy(user: Pick<UserRecord, 'id' | 'is_admin' | 'role' | 'subagent_mode' | 'subagent_reasoning_level'>): {
+  manualModel: ManualModelEntry | undefined;
+  subagentMode: 'auto' | 'manual';
+  subagentReasoningLevel: ReasoningLevel | null;
+  modelSelectionReset: boolean;
+} {
+  const modelId = user.subagent_mode && user.subagent_mode !== 'auto' ? user.subagent_mode : null;
+  const manualModel = modelId ? MANUAL_MODELS_MAP.get(modelId) : undefined;
+  const actor = currentModelActor() ?? { userId: user.id, isAdmin: user.is_admin === 1 || user.role === 'admin' };
+  if (manualModel && !canUseModel(manualModel.id, actor, manualModel.client)) {
+    throw new Error('model_access_denied');
+  }
+  const modelSelectionReset = modelId !== null && manualModel === undefined;
+  if (modelSelectionReset) {
+    // Keep a newer selection made concurrently from another client.
+    db.prepare("UPDATE users SET subagent_mode = 'auto' WHERE id = ? AND subagent_mode = ?")
+      .run(user.id, modelId);
+    console.warn(`[ai] subagent_model "${modelId}" not found in MODELS_MANUAL, falling back to auto`);
+  }
+  return {
+    manualModel,
+    subagentMode: manualModel ? 'manual' : 'auto',
+    subagentReasoningLevel: (user.subagent_reasoning_level || null) as ReasoningLevel | null,
+    modelSelectionReset,
+  };
+}
+
 /** Vision-флаги для auto-роутинга (PRO / LITE). */
 export const getAutoVisionSupport = () => ({
   pro: PRO_MODEL_SUPPORTS_VISION,
@@ -2235,6 +2262,7 @@ export const toolDefinitions = [
         type: 'object',
         properties: {
           local_time: { type: 'string', description: 'User local time in HH:MM format, e.g. 02:07.' },
+          response_format: { type: 'string', enum: ['text', 'json'], description: 'Use json to receive {task_id, next_run_at} on success. next_run_at is Unix seconds.' },
           delay_seconds: { type: 'number', description: 'Delay in seconds from now, e.g. 60.' },
           execute_at: { type: 'number', description: 'Legacy field: Unix timestamp in seconds. Use only if local_time/delay_seconds are not suitable.' },
           task_type: { type: 'string', enum: ['message', 'smart_home', 'ai_instruction'], description: 'message - reminder, smart_home - smart home command, ai_instruction - schedule AI instruction execution (web search, email check, data analysis, etc. — AI will call the needed tools itself).' },
@@ -2274,6 +2302,7 @@ export const toolDefinitions = [
       parameters: {
         type: 'object',
         properties: {
+          response_format: { type: 'string', enum: ['text', 'json'], description: 'Use json to receive a tasks array with IDs and task details.' },
           status: { type: 'string', enum: ['pending', 'done', 'error', 'all'], description: 'Filter by task status.' },
           limit: { type: 'number', description: 'How many tasks to return, from 1 to 50.' }
         }
@@ -3822,6 +3851,7 @@ export function getDisabledToolNames(flags?: import('./chat-roleplay.js').ToolRe
     disabledToolSet.add('read_email_content');
     disabledToolSet.add('read_email_attachment');
     disabledToolSet.add('get_my_tasks');
+    disabledToolSet.add('get_task_result');
     disabledToolSet.add('list_monitors');
     disabledToolSet.add('capture_screen');
     disabledToolSet.add('execute_visual_click');
@@ -3858,6 +3888,7 @@ export function getDisabledToolNames(flags?: import('./chat-roleplay.js').ToolRe
     disabledToolSet.add('delete_note');
     disabledToolSet.add('schedule_task');
     disabledToolSet.add('get_my_tasks');
+    disabledToolSet.add('get_task_result');
     disabledToolSet.add('update_my_task');
     disabledToolSet.add('delete_my_task');
   }
@@ -4226,7 +4257,8 @@ export const runTool = async (user: UserRecord, timezoneOffset: number, toolName
   if (toolName === 'get_my_tasks') {
     const status = ['pending', 'done', 'error', 'all'].includes(`${parsed.status || ''}`) ? parsed.status : 'pending';
     const limit = Number.isFinite(Number(parsed.limit)) ? Number(parsed.limit) : 20;
-    return formatTasksList(listTasks(user.id, limit, status), timezoneOffset, 'No tasks found.');
+    const tasks = listTasks(user.id, limit, status);
+    return parsed.response_format === 'json' ? JSON.stringify({ tasks }) : formatTasksList(tasks, timezoneOffset, 'No tasks found.');
   }
 
   if (toolName === 'schedule_task') {
@@ -4265,7 +4297,7 @@ export const runTool = async (user: UserRecord, timezoneOffset: number, toolName
     if (taskType === 'smart_home') payload = JSON.stringify(JSON.parse(payload) as SmartHomeArgs);
 
     const executeAt = computeExecuteAtFromScheduleArgs(parsed, timezoneOffset, recurrenceType, recurrenceWeekday);
-    createTask(
+    const taskId = createTask(
       user.id, executeAt, taskType, payload,
       recurrenceType, recurrenceType === 'weekly' ? recurrenceWeekday : null, timezoneOffset,
       notifyMode,
@@ -4273,6 +4305,7 @@ export const runTool = async (user: UserRecord, timezoneOffset: number, toolName
       true,
       allowedTools,
     );
+    if (parsed.response_format === 'json') return JSON.stringify({ task_id: taskId, next_run_at: executeAt });
     const planned = formatUnixForTimezone(executeAt, timezoneOffset);
     const notifyInfo = notifyMode === null
       ? (taskType === 'ai_instruction' ? 'AI decides' : 'always')
@@ -7446,20 +7479,12 @@ const sendMessageThroughAiInternal = async (
   // Auto routes are expected to support tools. Manual models can explicitly
   // disable them (OpenRouter capability is detected by the admin panel).
   const currentModelSupportsTools = manualModel?.supportsTools !== false;
-  const subagentModelId = user.subagent_mode && user.subagent_mode !== 'auto' ? user.subagent_mode : null;
-  if (subagentModelId && MANUAL_MODELS_MAP.has(subagentModelId)) assertModelAccess(subagentModelId, MANUAL_MODELS_MAP.get(subagentModelId)!.client);
-  const subagentManualModel = subagentModelId ? resolveManualModel(subagentModelId, isAdmin) : undefined;
-  if (subagentModelId && !subagentManualModel) {
-    modelSelectionReset = true;
-    db.prepare("UPDATE users SET subagent_mode = 'auto' WHERE id = ? AND subagent_mode = ?")
-      .run(userId, subagentModelId);
-    console.warn(`[ai] subagent_model "${subagentModelId}" not found in MODELS_MANUAL, falling back to auto`);
-  }
-  const subagentMode: 'auto' | 'manual' = subagentManualModel ? 'manual' : 'auto';
+  const subagentPolicy = resolveSubagentModelPolicy(user);
+  const { manualModel: subagentManualModel, subagentMode, subagentReasoningLevel } = subagentPolicy;
+  modelSelectionReset ||= subagentPolicy.modelSelectionReset;
 
   // Резолв reasoning level: из options (явный запрос) или из профиля юзера
   const reasoningLevel: ReasoningLevel | null = options?.reasoningLevel ?? (user as any).reasoning_level ?? null;
-  const subagentReasoningLevel: ReasoningLevel | null = ((user as any).subagent_reasoning_level || null) as ReasoningLevel | null;
 
   // Resolve model settings: per-model generation settings (temperature, penalties, etc.).
   // Applied only for manual model (preferred_model). In lite mode and when falling back to auto — ignored.

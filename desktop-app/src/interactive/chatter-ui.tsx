@@ -1,3 +1,4 @@
+export * from './ui-components';
 export {useRuntimeAction,useRuntimeResource,useTool,useToolResource,useToolCatalog,useClock,useWidget} from './runtime-sdk';
 export {useNotifications} from './notifications-sdk';
 export type {ThemeNotification,ThemeNotificationsState} from './notifications-sdk';
@@ -24,7 +25,7 @@ export {useAgent,useImageGenerator,useDecision} from './ai-sdk';
 export {useChatSettings,useChatRoom,useRoomInvites,useRoomInvitation} from './chat-settings-sdk';
 export {useChatInstructions} from './settings-sdk';
 export type {SettingsChatPreferences,SettingsChatConfiguration,SettingsChatMemory,SettingsChatRoom,SettingsRoomAgent,SettingsRoomPatch,SettingsRoomAgentPatch} from './chat-settings-sdk';
-export type {ThemeAgentOptions,ThemeImageOptions,ThemeAgentResult,ThemeGeneratedImage,ThemeAiEvent} from './ai-sdk';
+export type {ThemeAgentOptions,ThemeTextAgentOptions,ThemeImageOptions,ThemeAgentResult,ThemeGeneratedImage,ThemeAiEvent} from './ai-sdk';
 export type {ThemeStorageValue,ThemeStorageMeta} from './theme-storage-sdk';
 
 const style = document.createElement('style');
@@ -36,11 +37,20 @@ export type ImageTarget = { chatId: number; messageId: number; variantIndex: num
 export type AttachmentTarget = { chatId: number; messageId: number; variantIndex: number; index: number; url: string; name: string; mimeType: string; sizeBytes: number };
 function openImage(messageId: number, url: string, alt: string, onImageClick?: (image: ImageTarget) => void) {
   if (!onImageClick) { api()?.openImage(messageId, url); return; }
-  const snapshot=getChatterSnapshot();
+  const snapshot = getChatterSnapshot();
   const message = snapshot?.messages.find(message => message.id === messageId);
-  const source = api()?.fullImageSource(messageId, url);
-  if (message && source && snapshot?.conversation?.chatId != null) onImageClick({ chatId: snapshot.conversation?.chatId,
-    messageId, variantIndex: message.variantIndex, url, source, alt });
+  const chatId = snapshot?.conversation?.chatId;
+  if (!message || chatId == null) return;
+  const chatter = api();
+  const direct = chatter?.fullImageSource(messageId, url);
+  const show = (source: string) => {
+    const current = getChatterSnapshot();
+    if (!source || current?.scopeId !== snapshot.scopeId || current?.conversation?.chatId !== chatId
+      || current.messages.find(item => item.id === messageId)?.variantIndex !== message.variantIndex) return;
+    onImageClick({ chatId, messageId, variantIndex: message.variantIndex, url, source, alt });
+  };
+  if (direct) show(direct);
+  else void chatter?.waitForFullImageSource?.(messageId, url).then(show);
 }
 
 export function Image({ messageId, url, alt = '', className, style, fullSize = false, onImageClick }: {

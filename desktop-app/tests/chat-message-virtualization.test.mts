@@ -59,6 +59,7 @@ function EditHistoryApp() {
     ({...(n < 30 ? makeItem(n + 1) : {id: n + 1, content: 'Короткое сообщение ' + (n + 1)}), role: 'user', user_id: 1})));
   const [editingMsgId, setEditingMsgId] = useState(null);
   const [editingText, setEditingText] = useState('');
+  window.replaceLastEditMessage = content => setMessages(prev => prev.map(m => m.id === 40 ? {...m, content} : m));
   const messagesScrollRef = scroller;
   const closeMsgMenu = () => {};
   const viewChatIdRef = useRef(1);
@@ -510,6 +511,32 @@ app
       await sleep(150);
       assert.ok(Math.abs(await js(messageTop) - before) <= 2, 'saving or cancelling editor must preserve reading position');
     }
+    // A formatted last answer can shrink below the viewport when edited.
+    // At the exact bottom Chromium otherwise clamps scrollTop and rearms bottom pinning.
+    await js('window.replaceLastEditMessage(Array.from({length:12},(_,i)=>"Paragraph "+i+"\\n\\n").join(""))');
+    await sleep(100);
+    await js('window.scroller.current.scrollTo("end",{immediate:true})');
+    await sleep(100);
+    const lastTop = 'document.querySelector("[data-message-id=\\"40\\"]").getBoundingClientRect().top';
+    const lastBefore = await js(lastTop);
+    await js('document.querySelector("[data-edit=\\"40\\"]").click()');
+    await until('!!document.querySelector("textarea")');
+    await sleep(120);
+    assert.ok(Math.abs(await js(lastTop) - Math.max(0,lastBefore)) <= 2, 'a shrinking last editor must keep its anchor, including when scroll was at the exact bottom');
+    await js('document.querySelector("textarea").dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}))');
+    await until('!document.querySelector("textarea")');
+    await sleep(120);
+    assert.ok(Math.abs(await js(lastTop) - Math.max(0,lastBefore)) <= 2, 'cancelling the last editor must not rearm bottom following');
+    await js('document.querySelector("[data-edit=\\"40\\"]").click()');
+    await until('!!document.querySelector("textarea")');
+    await js('document.querySelector("textarea").select()');
+    await wc.insertText('Короткая правка');
+    await js('document.querySelector("textarea").dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",ctrlKey:true,bubbles:true}))');
+    await until('!document.querySelector("textarea")');
+    await sleep(120);
+    assert.ok(Math.abs(await js(lastTop) - Math.max(0,lastBefore)) <= 2, 'saving a shorter last message must preserve the editor anchor');
+    await js('document.querySelector("[data-chat-messages]").dispatchEvent(new WheelEvent("wheel",{deltaY:-40,bubbles:true}))');
+    assert.equal(await js('document.querySelector("[data-chat-messages] > div").style.minHeight'),'', 'normal scrolling releases the temporary edit range');
     console.log('PASS: classic message editing preserves position in history and at the bottom, focuses editor without scrolling, keeps long text scrollable and restores position on save/cancel');
 
     // Automatic cached batches, then a single remote request near the top.

@@ -1,7 +1,7 @@
 export const TOOL_SURFACES_GUIDE = `# Tool catalog, instances and native content slots
 
 Start with useTools() from @chatter/ui. This is the UI tool catalog (not AI workLog/tool calls).
-The same registry supplies the ordinary tools panel, detached native windows and theme API.
+The same registry supplies the ordinary tools panel, detached native windows, shells and widgets.
 Read tool-surfaces-sdk.d.ts and tool-surfaces-types.d.ts for types. Optional working example:
 examples/tools/ToolDesktop.tsx with ToolFrame.tsx and global.css; import it from your entry.
 
@@ -37,7 +37,9 @@ Use useToolViewport(id,{enabled?:boolean}) and attach ref to a nonzero-sized DIV
 ref, instance, ready, error and covered. ToolViewport is an optional DIV helper using that hook;
 its HTML attributes/style/classes/children are yours. It does not provide a window, toolbar,
 loading indicator or layout. Give every content slot explicit usable width/height via CSS.
-Mount at most one live slot per singleton instance. Moving/resizing/hiding the same slot keeps
+Mount at most one live slot per singleton instance in your surface. The desktop displays one
+viewport per tool per window: a visible shell slot takes priority, otherwise the first available
+widget slot is shown. Competing slots report tool_slot_busy. Moving/resizing/hiding the same slot keeps
 the native component and browser page alive. Unmounting a slot hides it; close() releases it.
 
 const tools=useTools();
@@ -58,8 +60,8 @@ Native tool data and pixels are separate from the isolated theme DOM.
 
 ## Geometry, menus and visibility
 
-Slots follow scroll/resize/zoom and clip to overflow ancestors, the theme viewport and host bounds.
-They hide with the shell (settings, native overlays, app minimize) and return on restore. The app
+Slots follow scroll/resize/zoom and clip to overflow ancestors, the owning viewport and host bounds.
+They hide with their shell or widget and return when its slot is visible again. The app
 owns native stacking/focus; CSS z-index alone cannot put DOM over Electron child views.
 
 Spread frameProps on each outer tool frame. Mark your own other overlays with

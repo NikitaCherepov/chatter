@@ -6,7 +6,7 @@ import { parseTaskCompletion } from './task-completion.js';
 import { sendMessageThroughAi } from './ai.js';
 import { db } from '../db.js';
 import { fetchAndSaveCurrencyRates } from './currency.js';
-import { sendToDesktop, isDesktopOnline } from '../ws-clients.js';
+import { sendToDesktop, isDesktopOnline, emitResourceChanged } from '../ws-clients.js';
 import { sendTelegramMessage } from './telegram-send.js';
 import { getTelegramIdentityForAccount } from './accounts.js';
 import { ensureUserMonthlyUsageWindow, resetExpiredMonthlyUsageWindows } from './monthly-usage.js';
@@ -175,9 +175,10 @@ const runScheduledAiInstructionTask = async (
   const language = getUserById(task.user_id)?.language;
   if (!instruction) throw new Error(translateForLanguage(language, 'tasks.emptyInstruction'));
   const aiTask = `[SCHEDULED TASK]: Execute this user's scheduled instruction, using tools if needed.
-When the work is complete, call finish_task on its own to provide the delivery decision.
-If there is an update that meets the user's conditions, set notify_user=true and put it in message, in the user's language.
-Otherwise set notify_user=false and message="". Progress text and tool results stay in the internal execution history.
+When the work is complete, call finish_task on its own with the final result and a separate delivery decision.
+Put the result the user requested in message, in the user's language, even when the run should stay silent.
+Set notify_user=true only for an update that meets the user's notification conditions. Set notify_user=false for a silent run.
+Use message="" only for a silent run without a result the user requested. Keep progress text and raw tool transcripts in the internal run history.
 
 User's instruction: ${JSON.stringify(instruction)}`;
   const result = await sendMessageThroughAi(task.user_id, aiTask, taskContextChat(task), {
@@ -248,6 +249,14 @@ export const runScheduledTask = async (
   let notifyUser: boolean | null = null;
   let aiResult: AiSendResult | undefined;
   let successMessage = '';
+  const persist = (summary: TaskRunSummary) => {
+    const saved = completeTaskRun(runId, { ...summary, notifyUser, trace: aiResult?.task_trace, usage: aiResult?.message_usage });
+    if (advanceSchedule && saved.changes > 0) {
+      emitResourceChanged(task.user_id, 'get_task_result', { task_id: task.id });
+    }
+    return summary;
+  };
+
   const resolveDelivery = async () => {
     const target = resolveTaskChat(task, task.task_type === 'ai_instruction' ? extractInstructionText(task.payload) : task.payload);
     resolvedChatId = target.chatId;
@@ -296,8 +305,7 @@ export const runScheduledTask = async (
     if (advanceSchedule) finishTaskRun(task, true);
     const summary = { ok: true, chatId: resolvedChatId, chatTitle: chatTitleById(resolvedChatId), isNewChat: resolvedIsNewChat,
       roomRedirect, resultText: successMessage, delivered, error: null };
-    completeTaskRun(runId, { ...summary, notifyUser, trace: aiResult?.task_trace, usage: aiResult?.message_usage });
-    return summary;
+    return persist(summary);
   } catch (err) {
     console.error(`[${tag}] task #${task.id} failed:`, err);
     const detail = err instanceof Error ? err.message : String(err);
@@ -314,8 +322,7 @@ export const runScheduledTask = async (
     if (advanceSchedule) finishTaskRun(task, false);
     const summary = { ok: false, chatId: resolvedChatId, chatTitle: chatTitleById(resolvedChatId), isNewChat: resolvedIsNewChat,
       roomRedirect, resultText: '', delivered: errorDelivered, error: detail };
-    completeTaskRun(runId, { ...summary, notifyUser, trace: aiResult?.task_trace, usage: aiResult?.message_usage });
-    return summary;
+    return persist(summary);
   }
 };
 

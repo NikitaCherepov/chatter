@@ -107,7 +107,7 @@ export function parseAppearanceChatFilters(value:unknown):AppearanceChatFilters|
   return p;
 }
 export type AppearanceShellState = {
-  widget?:{instanceId:string;projectId:string;layout:{placement:string;width:number;height:number};palette:Record<string,string>};
+  widget?:{instanceId:string;projectId:string;layout:{placement:string;width:number;height:number;sizing?:'content'|'fixed'};palette:Record<string,string>};
   notifications?:ThemeNotificationsState;
   themeEffects?:ThemeEffectsPreferences;
   themeAudio?:ThemeAudioState;

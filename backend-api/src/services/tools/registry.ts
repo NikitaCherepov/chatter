@@ -10,6 +10,7 @@ import { readWebpageTool } from './web/read-webpage.js';
 import { searchWebTool } from './web/search-web.js';
 import { newspaperIssueContentsTool, newspapersListTool, readNewspaperItemTool } from './newspapers.js';
 import {getWidgetDocsTool} from './widgets.js';
+import { getTaskResultTool } from './task-result.js';
 import { getThemeDocsTool, suggestAppearanceTool } from './appearance.js';
 
 export {
@@ -39,6 +40,7 @@ export const toolRegistry: Readonly<Record<string, Tool>> = {
   call_theme_tool:callThemeTool,
   get_theme_docs: getThemeDocsTool,
   get_widget_docs:getWidgetDocsTool,
+  get_task_result: getTaskResultTool,
   suggest_appearance: suggestAppearanceTool,
 };
 

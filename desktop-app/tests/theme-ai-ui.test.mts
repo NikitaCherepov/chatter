@@ -9,8 +9,8 @@ const require = createRequire(import.meta.url),
   desktop = path.resolve(fileURLToPath(new URL('..', import.meta.url))),
   { build } = require('vite');
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'chatter-ai-ui-'));
-const theme = `import React from 'react';import {useAgent,useImageGenerator,useDecision} from '@chatter/ui';
-function Panel(){const a=useAgent(),i=useImageGenerator(),d=useDecision();return <><button id="run" onClick={()=>a.run({input:'test'})}>Run</button><button id="stop" onClick={a.stop}>Stop</button><button id="image" onClick={()=>i.generate({prompt:'test'})}>Image</button><output id="text">{a.text}</output><output id="reasoning">{a.reasoning}</output><output id="running">{String(a.running)}</output><output id="error">{a.error}</output><output id="done">{a.result?.text}</output><output id="picture">{i.image?.url}</output><button id="decision" onClick={()=>d.run({input:"Hello",questions:[{id:"greeting",question:"Greeting?"}]})}>Decide</button><output id="probability">{d.probabilities.greeting}</output></>}
+const theme = `import React from 'react';import {useAgent,useImageGenerator,useDecision,useChatterState} from '@chatter/ui';
+function Panel(){const a=useAgent(),i=useImageGenerator(),d=useDecision(),toolAbort=React.useRef(),chat=useChatterState();return <><output id="chat">{chat?.activeChatId??"home"}</output><button id="tool" onClick={()=>{toolAbort.current=new AbortController();void a.run({input:"fixture task",tools:["get_smart_devices"],maxLoops:3},toolAbort.current.signal);}}>Run with tools</button><button id="abort-tool" onClick={()=>toolAbort.current?.abort()}>Abort tool run</button><button id="run" onClick={()=>a.run({input:'test'})}>Run</button><button id="stop" onClick={a.stop}>Stop</button><button id="image" onClick={()=>i.generate({prompt:'test'})}>Image</button><output id="text">{a.text}</output><output id="reasoning">{a.reasoning}</output><output id="running">{String(a.running)}</output><output id="error">{a.error}</output><output id="done">{a.result?.text}</output><output id="picture">{i.image?.url}</output><button id="decision" onClick={()=>d.run({input:"Hello",questions:[{id:"greeting",question:"Greeting?"}]})}>Decide</button><output id="probability">{d.probabilities.greeting}</output></>}
 export default function App(){const [show,setShow]=React.useState(true);return <React.StrictMode><button id="toggle" onClick={()=>setShow(v=>!v)}>Toggle</button>{show&&<Panel/>}</React.StrictMode>}`;
 const sourcePath = (value: string) =>
   JSON.stringify(path.join(desktop, value).replaceAll('\\', '/'));
@@ -23,9 +23,12 @@ fs.writeFileSync(
   `
 import React from 'react';import {createRoot} from 'react-dom/client';import {AppearanceShell} from ${sourcePath('src/renderer/components/AppearanceShell.tsx')};
 import {readThemeAgentStream} from ${sourcePath('src/renderer/lib/theme-ai-stream.ts')};
-let calls=0;window.requests=[];window.cancels=0;window.unmountCancels=0;window.cancelSettings=[];
+let calls=0;window.requests=[];window.cancels=0;window.unmountCancels=0;window.cancelSettings=[];window.toolRuns=[];window.toolRunCancels=0;
 const shell={version:1,scope:'workspace',language:'tsx',entry:'App.tsx',files:{'App.tsx':${JSON.stringify(theme)}}};
 async function read(request,context){window.requests.push(request.operation);if(request.method==='settings')return new Promise((resolve,reject)=>context.signal.addEventListener('abort',()=>reject(new Error('settings_request_canceled')),{once:true}));
+ if(request.method==='service'&&request.operation==='spawn_subagent'){window.toolRuns.push(request.params);
+  return new Promise((resolve,reject)=>{window.finishTool=()=>resolve({status:'success',answer:'Tool answer',tools_granted:['get_smart_devices'],tools_rejected:[],subagentTrace:{usage:{outputTokens:7}}});
+  context.signal.addEventListener('abort',()=>{window.toolRunCancels++;reject(new Error('runtime_canceled'));},{once:true});});}
  if(request.operation==='runDecision')return {model:'test',answers:[{id:'greeting',probability:0.87}],inputTokens:1,outputTokens:1,elapsedMs:1};
  if(request.operation==='generateImage')return {assetId:1,url:'/api/v1/images/generated.png',mimeType:'image/png',width:4,height:4,promptUsed:'test',preview:{source:'data:image/webp;base64,AA==',base64:'AA==',mimeType:'image/webp',width:4,height:4}};
  const index=++calls,encoder=new TextEncoder();
@@ -35,7 +38,7 @@ async function read(request,context){window.requests.push(request.operation);if(
  context.signal.addEventListener('abort',()=>{clearTimeout(timer);window.cancels++;},{once:true});}});
  return readThemeAgentStream(body,context.onProgress,context.signal);
 }
-function App(){const [scope,setScope]=React.useState('scope-a');window.changeScope=()=>setScope('scope-b');return <div style={{position:'absolute',inset:'40px 0 0'}}><AppearanceShell theme={{id:'fixture',name:'fixture',revision:1}} shell={shell} visible={true} state={{scopeId:scope,chats:[],folders:[],sections:[],messages:[],view:'home',activeChatId:null,confirmations:[]}} onReadDocument={read} onCancelRequest={id=>window.cancelSettings.push(id)} onAction={()=>{}} onClose={()=>{}} onFailure={()=>{window.themeFailed=true}}/></div>};createRoot(document.getElementById('root')).render(<App/>);`,
+function App(){const [scope,setScope]=React.useState('scope-a'),[chatId,setChatId]=React.useState(17);window.changeScope=()=>setScope('scope-b');window.changeChat=setChatId;return <div style={{position:'absolute',inset:'40px 0 0'}}><AppearanceShell theme={{id:'fixture',name:'fixture',revision:1}} shell={shell} visible={true} state={{scopeId:scope,chats:[],folders:[],sections:[],messages:[],view:chatId?'conversation':'home',activeChatId:chatId,confirmations:[]}} onReadDocument={read} onCancelRequest={id=>window.cancelSettings.push(id)} onAction={()=>{}} onClose={()=>{}} onFailure={()=>{window.themeFailed=true}}/></div>};createRoot(document.getElementById('root')).render(<App/>);`,
 );
 fs.writeFileSync(
   path.join(directory, 'preload.cjs'),
@@ -58,6 +61,10 @@ const theme=s=>active().view.webContents.executeJavaScript(s),click=s=>theme('do
 await until(()=>theme('!!document.querySelector("#run")'));assert.equal(await js('window.requests.length'),0,'mount never generates');
 await click('#run');await until(()=>theme('document.querySelector("#text").textContent==="Hello"'));assert.equal(await theme('document.querySelector("#running").textContent'),'true');assert.equal(await theme('document.querySelector("#reasoning").textContent'),'Idea');
 await click('#run');assert.equal(await js('window.requests.length'),1,'busy guard blocks duplicate jobs');await js('window.finishAgent()');await until(()=>theme('document.querySelector("#done").textContent==="Hello done"'));
+await click('#tool');await until(()=>js('window.toolRuns.length===1'));assert.deepEqual(await js('window.toolRuns[0]'),{task:'fixture task',tools:['get_smart_devices'],max_loops:3});await js('window.finishTool()');await until(()=>theme('document.querySelector("#done").textContent==="Tool answer"'));
+await click('#tool');await until(()=>js('window.toolRuns.length===2'));await click('#abort-tool');await until(()=>js('window.toolRunCancels===1'));assert.equal(await theme('document.querySelector("#error").textContent'),'ai_canceled');
+await js('window.changeChat(null)');await until(()=>theme('document.querySelector("#chat").textContent==="home"'));
+await click('#tool');await until(()=>theme('document.querySelector("#error").textContent==="runtime_chat_scope_unavailable"'));assert.equal(await js('window.toolRuns.length'),2);
 await click('#image');await until(()=>theme('document.querySelector("#picture").textContent==="/api/v1/images/generated.png"'));
 await click('#decision');await until(()=>theme('document.querySelector("#probability").textContent==="0.87"'));
 await click('#run');await until(()=>theme('document.querySelector("#text").textContent==="Hello"'));await click('#stop');await until(()=>js('window.cancels===1'));assert.equal(await theme('document.querySelector("#error").textContent'),'ai_canceled');assert.equal(await theme('document.querySelector("#text").textContent'),'Hello');

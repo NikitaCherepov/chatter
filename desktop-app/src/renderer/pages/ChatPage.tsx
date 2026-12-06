@@ -8,7 +8,11 @@ import { ChatWorkspaceBar, ChatWorkspaceTabs } from '../components/ChatWorkspace
 import { ChatLayoutConfirmation, ChatLayoutPreviewBar, type ChatLayoutProposal } from '../components/ChatLayoutPanel';
 import { useChatLayouts } from '../lib/chat-layout-service';
 import { useThemeSettings } from '../lib/use-theme-settings';
-import {executeThemeAi} from '../lib/theme-ai';
+import {createPortal} from 'react-dom';
+import {WidgetsHost} from '../components/WidgetsHost';
+import {useRendererRecovery} from '../components/RendererRecovery';
+import {useWidgets} from '../lib/widgets';
+import {readRuntimeRequest} from '../lib/widget-workspace';
 import {useThemeEffectsBridge} from '../lib/use-theme-effects';
 import { nativeSettingsTarget } from '../lib/settings-catalog';
 import { CHAT_LAYOUT_SIDEBAR_WIDTH, DEFAULT_CHAT_LAYOUT, parseChatLayoutProfile, type ChatLayoutProfile } from '../lib/chat-layout-schema';
@@ -1081,6 +1085,10 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   const appearancePreview = useSyncExternalStore(subscribeAppearancePreview, getAppearancePreview);
   const appearanceTheme = useAppearanceShellTheme();
   const appearanceShell = appearanceProfile?.shell;
+  const recovery = useRendererRecovery();
+  const widgets = useWidgets(recovery.ready && !recovery.safeMode);
+  const hasWidgets = recovery.ready && !recovery.safeMode && !!widgets.data?.instances.length;
+  const workspaceContent = appearanceShell?.scope === 'workspace' || hasWidgets;
   const [shellOpen, setShellOpen] = useState(Boolean(appearanceShell));
   const [shellHandlesConfirmations, setShellHandlesConfirmations] = useState(false);
   const [shellConfirmationRequest, setShellConfirmationRequest] = useState<{ id: string } | null>(null);
@@ -4196,7 +4204,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     closeMsgMenu();
     const msg = messages.find(m => m.id === messageId);
     if (!msg) return;
-    messagesScrollRef.current?.preservePosition();
+    messagesScrollRef.current?.preservePosition(messageId);
     setEditingMsgId(messageId);
     setEditingText(msg.content);
   };
@@ -4210,7 +4218,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     if (!msg || !canEditChatMessage(msg, user?.id) || msg.questionnaire_response) return;
     const variantIndex = msg.variant_index ?? 0;
     const oldContent = msg.content;
-    messagesScrollRef.current?.preservePosition();
+    messagesScrollRef.current?.preservePosition(messageId);
     setMessages(prev => prev.map(m => m.id === messageId ? { ...m, content: trimmed } : m));
     setEditingMsgId(null);
     setEditingText('');
@@ -4227,10 +4235,10 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   }, [editingMsgId, editingText, user?.id, setMessages]);
 
   const handleCancelEdit = useCallback(() => {
-    messagesScrollRef.current?.preservePosition();
+    messagesScrollRef.current?.preservePosition(editingMsgId ?? undefined);
     setEditingMsgId(null);
     setEditingText('');
-  }, []);
+  }, [editingMsgId]);
 
   const [forking, setForking] = useState(false);
 
@@ -8021,7 +8029,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
             <div className={`${s.composerBody} ${confirmationCards.length ? s.composerWithConfirmations : ''}`}>
             <div className={s.composerReview}>
             <ConfirmationQueue items={confirmationCards} order={confirmationArrivalRef.current} composer={confirmationComposer} request={shellConfirmationRequest}
-              bridge={appearanceShell && shellHandlesConfirmations ? confirmationBridge.api : undefined} custom={customConfirmationRendering} />
+              bridge={hasWidgets || (appearanceShell && shellHandlesConfirmations) ? confirmationBridge.api : undefined} custom={customConfirmationRendering} />
             <ConfirmationCommentInput composer={confirmationComposer} />
             </div>
             <div className={s.inputArea}>
@@ -8611,7 +8619,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   })));
   const shellConfirmations = useMemo<AppearanceShellState['confirmations']>(() => JSON.parse(shellConfirmationsJSON), [shellConfirmationsJSON]);
   const themeEffectsBridge=useThemeEffectsBridge(themeSettings.state.scopeId,appearanceShell?.assets,ttsPlayback.status==='playing'||ttsPlayback.status==='loading');
-  const toolSurfaces=useThemeToolSurfaces(JSON.stringify([api.API_BASE,user?.id??null]),viewChatId,!!appearanceShell&&shellOpen,t);
+  const toolSurfaces=useThemeToolSurfaces(JSON.stringify([api.API_BASE,user?.id??null]),viewChatId,(!!appearanceShell&&shellOpen)||hasWidgets,t);
   const shellState = useMemo<AppearanceShellState>(() => {
     const palette = appearanceProfile?.[appearanceTheme];
     const conversationReady = !!viewChatId && messagesChatIdRef.current === viewChatId && !loadingMessages;
@@ -8655,7 +8663,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
         };
       }),
       view: shellView, conversation:{viewId:desktopView.viewId,chatId:viewChatId}, activeChatId:viewChatId, query: searchQuery,
-      messages: appearanceShell?.scope === 'workspace' && messagesChatIdRef.current === viewChatId ? messages.map(message => ({
+      messages: workspaceContent && messagesChatIdRef.current === viewChatId ? messages.map(message => ({
         id: message.id, role: message.role, createdAt: message.created_at,
         agentId:message.agent_id??null,agentName:message.prompt_name??null,
         authorId:message.role==='user'?message.user_id??null:null,
@@ -8683,7 +8691,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
           averageTokensPerSecond: model.avg_tokens_per_second ?? null, intelligenceTier: model.intel_tier ?? null, priceTier: model.price_tier ?? null })) },
       context: { showTokens, limit: contextLimit, tokens: tokens?.current_context_tokens ?? null,
         source:tokens?.context_source??null,measurementStale:tokens?.context_measurement_stale??false,
-        summary:appearanceShell?.scope==='workspace'?appearanceContextSummary(tokens?.context_summary,t('chat.contextSummary.title')):null,
+        summary:workspaceContent?appearanceContextSummary(tokens?.context_summary,t('chat.contextSummary.title')):null,
         cachePercent: tokens && tokens.latest_prompt_tokens > 0 ? Math.max(0, Math.min(100, Math.round(tokens.latest_cache_hit_tokens / tokens.latest_prompt_tokens * 100))) : null,
         messagesTokens: tokens?.messages_tokens ?? null, reasoningTokens: tokens?.reasoning_tokens ?? null,
         systemPromptTokens: tokens?.system_prompt_tokens ?? null, activeMessages: tokens?.active_messages ?? null, archivedMessages: tokens?.archived_messages ?? null,
@@ -8732,36 +8740,38 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     };
   }, [chats, chatFolders, sectionPaging, viewChatId, searchQuery, searchResults,
     searchLoading, loadingChats, locale, appearanceProfile, appearanceTheme, shellView, t,
-    desktopView.viewId, appearanceShell?.scope === 'workspace' ? messages : null, loadingMessages, hasMoreMessages, loadingOlderMessages, sending,
+    desktopView.viewId, workspaceContent, workspaceContent ? messages : null, loadingMessages, hasMoreMessages, loadingOlderMessages, sending,
     attachedImages, attachedDocuments, preparingAttachments, attachmentError, maxImageCount, maxImageBytes, pendingAttachmentId, confirmationComposer.comment, ttsPlayback, shellConfirmations,
     libraryBusy, libraryStatus, libraryScope,chatFilterOptions,demoPromptFilter,demoModelFilter,demoFilesFilter,demoImagesFilter, user?.id, user?.name, user?.telegram_linked, roomCharacters,roomCreated,roomMode,roomAutoRespond,nextRoomParticipant,roomMembers,roomLoading, otherRoomHumans.length, forking, switchingVariantId, streamingMsgId,
     modelsCatalog, modelsLoading, modelBusy, modelError, preferredModel, reasoningLevel, availableLevels, selectedContextLimit, autoSupportsVision, user?.plan, modelScope,
     contextTokens, showTokens, voiceRequesting, isRecording, isTranscribing, voiceError, voiceTranscript, composerScope, themeSettings.state,toolSurfaces.state,themeEffectsBridge.preferences,themeEffectsBridge.audio]);
-  const handleShellAction = (action: AppearanceShellAction) => {
+  const handleShellAction = (action: AppearanceShellAction, fromWidget = false) => {
+    const workspaceActions = fromWidget || appearanceShell?.scope === 'workspace';
+    if (fromWidget && !appearanceShell && action.type === 'home') action = { type: 'openLibrary' };
     if(action.type==='focusView'){desktopView.focus();return;}
-    if(action.type==='toolAction'){if(appearanceShell&&canRunAppearanceAction(shellState,action))void toolSurfaces.handle(action).catch(error=>toast.error(error.message));return;}
-    if(action.type==='themeAudio'||action.type==='themePreferences'){if(appearanceShell&&canRunAppearanceAction(shellState,action))themeEffectsBridge.handle(action);return;}
+    if(action.type==='toolAction'){if((fromWidget || appearanceShell)&&canRunAppearanceAction(shellState,action))void toolSurfaces.handle(action).catch(error=>toast.error(error.message));return;}
+    if(action.type==='themeAudio'||action.type==='themePreferences'){if((fromWidget || appearanceShell)&&canRunAppearanceAction(shellState,action))themeEffectsBridge.handle(action);return;}
     if (action.type === 'settingsAction') {
-      if (appearanceShell && canRunAppearanceAction(shellState, action)) void themeSettings.handle(action);
+      if ((fromWidget || appearanceShell) && canRunAppearanceAction(shellState, action)) void themeSettings.handle(action);
       return;
     }
     if (action.type === 'selectModel') {
-      if (appearanceShell && canRunAppearanceAction(shellState, action)) void selectPreferredModel(action.id);
+      if ((fromWidget || appearanceShell) && canRunAppearanceAction(shellState, action)) void selectPreferredModel(action.id);
       return;
     }
     if (action.type === 'selectReasoning') {
-      if (appearanceShell && canRunAppearanceAction(shellState, action)) void selectReasoningLevel(action.level);
+      if ((fromWidget || appearanceShell) && canRunAppearanceAction(shellState, action)) void selectReasoningLevel(action.level);
       return;
     }
     if (action.type === 'voiceAction') {
-      if (appearanceShell?.scope !== 'workspace' || !canRunAppearanceAction(shellState, action)) return;
+      if (!workspaceActions || !canRunAppearanceAction(shellState, action)) return;
       if (action.action === 'start') void startRecording('theme');
       else if (action.action === 'stop') stopRecording();
       else cancelRecording();
       return;
     }
     if (action.type === 'chatMenuAction' || action.type === 'folderMenuAction') {
-      if (!appearanceShell || !canRunAppearanceAction(shellState, action)) return;
+      if ((!fromWidget && !appearanceShell) || !canRunAppearanceAction(shellState, action)) return;
       if (action.type === 'chatMenuAction') {
         if (!chats.some(chat => chat.id === action.id)) return;
         if (action.action === 'rename') void renameSidebarChat(action.id, action.title!);
@@ -8773,10 +8783,10 @@ function DesktopChatPage({viewId}:{viewId:string}) {
       else if (action.action === 'rename') void renameSidebarFolder(action.id!, action.name!);
       else if (action.confirmed) void deleteDemoFolder(action.id!);
     } else if (action.type === 'pasteAttachments') {
-      if (appearanceShell?.scope === 'workspace' && action.chatId === viewChatIdRef.current
+      if (workspaceActions && action.chatId === viewChatIdRef.current
           && canRunAppearanceAction(shellState, action)) void chooseComposerAttachments(action.files);
     } else if (action.type === 'composerAction') {
-      if (appearanceShell?.scope !== 'workspace' || action.chatId !== viewChatIdRef.current
+      if (!workspaceActions || action.chatId !== viewChatIdRef.current
           || composerBusyRef.current || !canRunAppearanceAction(shellState, action)) return;
       if (action.action === 'choose') { void chooseComposerAttachments(); return; }
       setAttachedImages(images => images.filter(image => {
@@ -8787,7 +8797,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
       setAttachedDocuments(files => action.action === 'clear' ? [] : files.filter(file => pendingAttachmentId(file) !== action.id));
       setAttachmentError(null);
     } else if (action.type === 'contentAction') {
-      if (appearanceShell?.scope !== 'workspace' || action.chatId !== viewChatIdRef.current
+      if (!workspaceActions || action.chatId !== viewChatIdRef.current
           || messagesChatIdRef.current !== action.chatId || !canRunAppearanceAction(shellState, action)) return;
       const original = messagesRef.current.find(message => message.id === action.messageId && (message.variant_index ?? 0) === action.variantIndex);
       const displayed = shellState.messages.find(message => message.id === action.messageId && message.variantIndex === action.variantIndex);
@@ -8831,7 +8841,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
       const result = action.action === 'pause' ? ttsPause() : action.action === 'resume' ? ttsResume() : ttsStop();
       void result.catch(error => toast.error(error.message));
     } else if (action.type === 'messageAction') {
-      if (appearanceShell?.scope !== 'workspace' || action.chatId !== viewChatIdRef.current
+      if (!workspaceActions || action.chatId !== viewChatIdRef.current
           || messagesChatIdRef.current !== action.chatId || !canRunAppearanceAction(shellState, action)) return;
       const message = messagesRef.current.find(message => message.id === action.messageId);
       if (!message || (message.variant_index ?? 0) !== action.variantIndex) return;
@@ -8876,7 +8886,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
       ]);
       void selectChat(action.id);
     } else if (action.type === 'sendMessage') {
-      if (appearanceShell?.scope !== 'workspace' || action.chatId !== viewChatIdRef.current
+      if (!workspaceActions || action.chatId !== viewChatIdRef.current
           || !shellState.canSend || shellSendPending.current) return;
       shellSendPending.current = true;
       void handleSend(action.text).finally(() => { shellSendPending.current = false; });
@@ -8884,7 +8894,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
       if (action.chatId === viewChatIdRef.current) api.stopRoomStream(action.chatId);
     } else if (action.type === 'loadOlderMessages') {
       if (action.chatId === viewChatIdRef.current) void loadOlderMessages();
-    } else if (action.type === 'openConversation') setShellOpen(false);
+    } else if (action.type === 'openConversation') { setShellOpen(false); if (fromWidget && libraryOpen) closeChatLibrary(); }
     else if (action.type === 'attachFiles') { void chooseComposerAttachments(); }
     else if (action.type === 'newChat') void handleCreateChat();
     else if (action.type === 'loadMore') void loadChatSection(action.folderId);
@@ -8900,9 +8910,8 @@ function DesktopChatPage({viewId}:{viewId:string}) {
       if (tabsEnabled) setLibraryOpen(true);
     }
   };
-  const readShellDocument = async (request: AppearanceBridgeRequest,context:import('../../main/theme-ai-types').ThemeRequestContext) => {
-    if(request.method==='service')return (await import('../lib/runtime-services')).executeRuntimeService(request,context.signal,{chatId:shellState.activeChatId??undefined});
-    if(request.method==='ai') return executeThemeAi(request,context);
+  const readShellDocument = async (request: AppearanceBridgeRequest, context: import('../../main/theme-ai-types').ThemeRequestContext, surface: 'shell' | 'widget' = 'shell') => {
+    if (request.method === 'service' || request.method === 'ai') return readRuntimeRequest(request, context, shellState.activeChatId, surface);
     if (request.method === 'settings') return themeSettings.request(request,context.onProgress);
     if (messagesChatIdRef.current !== request.chatId || viewChatIdRef.current !== request.chatId || !canReadAppearanceDocument(shellState, request))
       throw new Error('attachment_scope_changed');
@@ -8921,13 +8930,27 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     && !showAttachModal && !nativeConfirmationRequired && (shellHandlesConfirmations || !confirmationCards.some(card =>
       card.type !== AppearanceConfirmation && card.type !== ChatLayoutConfirmation)));
 
+  const widgetView = shellVisible ? shellView : viewChatId && !libraryOpen ? 'conversation' : 'home';
+  const widgetState = useMemo<AppearanceShellState>(() =>
+    widgetView === shellState.view ? shellState : { ...shellState, view: widgetView }, [shellState, widgetView]);
+
   return (
     <div className={s.layout} data-chat-view={viewId} onPointerDownCapture={desktopView.focus} onFocusCapture={desktopView.focus} data-shell-open={shellVisible} data-layout-side={layout.chatSide} data-layout-column={layout.column}
       data-layout-density={layout.chatList} data-layout-messages={layout.messages}
       data-layout-custom={Boolean(activeLayout || layoutPreview)}
     >
+      {hasWidgets && createPortal(<WidgetsHost widgets={widgets} bridge={{
+        state: widgetState,
+        onAction: action => handleShellAction(action, true),
+        onRequest: (request, context) => readShellDocument(request, context, 'widget'),
+        onCancelRequest: themeSettings.cancelRequest,
+        onRequestComplete: request => { if (request.method === 'settings') themeSettings.completeRequest(request.requestId); },
+        resolvePendingImage,
+      }} />, document.body)}
       {appearanceShell && (
-        <AppearanceShell key={`${api.API_BASE}:${user?.id}`} shell={appearanceShell} state={shellState}
+        <AppearanceShell key={`${api.API_BASE}:${user?.id}`} shell={appearanceShell} state={hasWidgets && appearanceShell.scope !== 'workspace'
+          ? { ...shellState, messages: [], context: shellState.context && { ...shellState.context, summary: null } }
+          : shellState}
           theme={appearanceProfile?{id:appearanceProfile.id,name:appearanceProfile.name,revision:appearanceProfile.revision}:undefined}
           onRetry={()=>setShellOpen(true)}
           visible={shellVisible} onAction={handleShellAction} onClose={() => setShellOpen(false)}

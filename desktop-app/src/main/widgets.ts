@@ -3,8 +3,8 @@ import * as path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { LocalAppearanceStore } from './local-appearance';
 import { newAppearance, type AppearanceProfile } from './appearance-schema';
-import * as ts from 'typescript';
-import { compileAppearanceProject } from './appearance-project';
+import { isDeepStrictEqual } from 'node:util';
+import { buildEmbeddedWidget } from './embedded-widgets';
 import { ThemeStorage } from './theme-storage';
 export type WidgetInstance = {
   id: string;
@@ -17,6 +17,7 @@ export type WidgetInstance = {
   collapsed: boolean;
   placement: 'floating' | 'panel' | 'top' | 'composer-left' | 'composer-right';
   chrome?: 'standard' | 'minimal';
+  sizing?: 'content' | 'fixed';
   dockPosition?:number;
 };
 export type WidgetSnapshot = {
@@ -33,34 +34,149 @@ export const widgetStorageId = (scope: string, id: string) =>
     .slice(0, 40);
 const validId = (id: unknown): id is string =>
   typeof id === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(id);
-const css = `:root{--space:12px;--radius:8px}body{padding:var(--space);font:var(--font-ui,14px/1.5 system-ui);background:var(--bg-primary);color:var(--text-primary)}h2{font-size:inherit;margin:0 0 var(--space)}button,select{padding:8px;border:1px solid var(--border-light);border-radius:var(--radius);background:var(--bg-primary);color:inherit}button{cursor:pointer}main{display:grid;gap:var(--space)}button:disabled{opacity:.5}.big{font-size:2.5em;font-variant-numeric:tabular-nums;white-space:nowrap;letter-spacing:-.03em}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}@media(max-width:160px){.compact{grid-template-columns:1fr}.big{font-size:1.5em}.compact .readings{gap:4px}.compact .readings>div{min-width:0}.compact .controls{flex-wrap:wrap}}@media(max-height:64px){body{padding:0 6px}main{gap:0}.big{font-size:1.3em}small{display:none}.compact .device{display:none}.compact .readings b{font-size:1em}.compact .controls{display:none}}@media(max-height:150px){body{padding:6px 12px}main{gap:4px}.big{font-size:1.75em}}small{color:var(--text-muted)}.device,.readings,.controls{display:flex;align-items:center;gap:8px}.device{justify-content:space-between}.readings{flex-wrap:wrap}.readings>div{display:grid;min-width:70px}.readings b{font-size:1.4em;font-variant-numeric:tabular-nums}.compact{grid-template-columns:1fr auto;gap:4px 10px}.compact .device{grid-column:1/-1}.compact .device strong{font-size:.85em}.compact small{font-size:.75em}.compact .readings b{font-size:1.2em}.compact .controls button{padding:3px 6px}@media(max-height:64px){body{padding:0 6px}.big{font-size:1.3em}.compact .readings b{font-size:1em}.compact{gap:0 6px}}@media(max-width:160px){body{padding:6px}.big{font-size:clamp(14px,18vw,22px)}}`;
-const clock = `import React from 'react';import {useClock,useWidget} from '@chatter/ui';import './styles.css';export default function App(){const now=useClock(),widget=useWidget(),narrow=(widget?.layout.width??280)<160;return <main><time className="big">{now.toLocaleTimeString(undefined,narrow?{hour:"2-digit",minute:"2-digit"}:undefined)}</time><small>{now.toLocaleDateString(undefined,{weekday:'long',day:'numeric',month:'long'})}</small></main>}`;
-const home = `import React from 'react';
-import {useRuntimeResource,useRuntimeAction,useThemeStorage,useWidget} from '@chatter/ui';
-import './styles.css';
-const labels:Record<string,string>={humidity:'Влажность',temperature:'Температура',on:'Питание'};
-export default function App(){
- const [id,setId]=useThemeStorage('deviceId','');
- const compact=['top','bottom','composer-left','composer-right'].includes(useWidget()?.layout.placement??'');
- const list=useRuntimeResource<any>('get_smart_devices',{}, {enabled:!id});
- const state=useRuntimeResource<any>('get_smart_devices',{device_id:id},{enabled:!!id,intervalMs:60000});
- const action=useRuntimeAction<any>('control_smart_home'),data=state.data,device=data?.device;
- const capabilities=Array.isArray(device?.capabilities)?device.capabilities:[];
- const features=[...(device?.properties??[]),...capabilities.filter((f:any)=>typeof f==='object')];
- const readings=features.filter((f:any)=>f.state&&['number','string','boolean'].includes(typeof f.state.value));
- const power=capabilities.some((f:any)=>typeof f==='string'?f.includes('on_off'):f.type?.endsWith('.on_off'));
- async function control(value:string){const result=await action.run({device_id:id,action:value});if(result.ok)state.refresh();}
- return <main className={compact?'compact':''}>{!id?<><small>Выберите устройство</small><select value="" onChange={e=>setId(e.target.value)}><option value="">Устройство…</option>{(list.data?.devices??[]).map((d:any)=><option key={d.id} value={d.id}>{d.name}</option>)}</select></>:<>
- <div className="device"><strong>{device?.name??'Умный дом'}</strong><button title="Выбрать другое устройство" onClick={()=>setId('')}>⌄</button></div>
- <div className="readings">{readings.map((f:any,i:number)=><div key={i}><small>{labels[f.state.instance]??f.state.instance}</small><b>{typeof f.state.value==='boolean'?(f.state.value?'Вкл':'Выкл'):String(f.state.value)}{f.parameters?.unit==='unit.percent'?'%':f.parameters?.unit?.includes('celsius')?' °C':''}</b></div>)}</div>
- {state.loading&&<small>Обновляем показания…</small>}{data?.stale&&<small>Нет свежих данных</small>}
- {power&&<div className="controls"><button disabled={action.running} onClick={()=>control('on')}>Вкл</button><button disabled={action.running} onClick={()=>control('off')}>Выкл</button></div>}
- {!compact&&<details><summary>Подробности</summary><pre>{JSON.stringify(device??data??{},null,2)}</pre></details>}
- </>}{(state.error||list.error||action.error||data?.status==='error')&&<small role="alert">{state.error||list.error||action.error||data?.error?.message||'Не удалось обновить устройство'}</small>}{action.data&&<small>{action.data.status==='error'?(action.data.error?.message??'Ошибка устройства'):action.data.message??'Команда отправлена'}</small>}</main>;
-}`;
+const builtinWidgets = [
+  {
+    id: 'clock',
+    name: 'Часы',
+    defaultSize: { width: 280, height: 160 },
+    legacyDrafts: ['2b9fc84fe7b68ac6a8e16def87e9edf443db58ad4f7da609e160bb24e791fad1'],
+    source: `import React from 'react';
+import { useClock, useWidget, WidgetMetric, WidgetRow, WidgetSurface } from '@chatter/ui';
+
+export default function App() {
+  const now = useClock();
+  const layout = useWidget()?.layout;
+  const width = layout?.width ?? 280;
+  const compact = width < 180 || layout?.placement === 'top';
+  const time = now.toLocaleTimeString(undefined, {
+    hour: '2-digit',
+    minute: '2-digit',
+    ...(compact ? {} : { second: '2-digit' }),
+  });
+  const date = now.toLocaleDateString(undefined, {
+    weekday: compact ? 'short' : 'long',
+    day: 'numeric',
+    month: 'short',
+  });
+
+  return (
+    <WidgetSurface aria-label="Часы">
+      <WidgetRow>
+        <WidgetMetric label="Время" value={<time dateTime={now.toISOString()}>{time}</time>} />
+        {width >= 180 && <WidgetMetric label="Дата" value={date} />}
+      </WidgetRow>
+    </WidgetSurface>
+  );
+}
+`,
+  },
+  {
+    id: 'smart-home',
+    name: 'Умный дом',
+    defaultSize: { width: 340, height: 300 },
+    legacyDrafts: [
+      '5ce91653beff21eeddb20ea039f74fe46fa2f82f83f33406009e395c2e1d4d40',
+      'e9ed3b861631a1b82d9ad559fcdf508f3457bb36bce4b6fed442b34b73a12548',
+      'ef5cec7f597ee5d884fc586a70da0b64d60ad2e2578f76f1ceec38da0fd00722',
+    ],
+    source: `import React from 'react';
+import {
+  Button, Select, Toggle, WidgetMetric, WidgetRow, WidgetSurface,
+  useRuntimeAction, useRuntimeResource, useThemeStorage, useWidget,
+} from '@chatter/ui';
+
+type Reading = {
+  type: string;
+  state?: { instance: string; value: boolean | number | string };
+  parameters?: { unit?: string };
+};
+type DeviceOption = { id: string; name: string };
+type Device = DeviceOption & { capabilities?: (Reading | string)[]; properties?: Reading[] };
+type ToolStatus = { status?: string; error?: { message?: string } };
+const labels: Record<string, string> = { humidity: 'Влажность', temperature: 'Температура' };
+
+export default function App() {
+  const [id, setId, storage] = useThemeStorage('deviceId', '');
+  const layout = useWidget()?.layout;
+  const inHeader = layout?.placement === 'top';
+  const short = inHeader || (layout?.sizing === 'fixed' && layout.height > 0 && layout.height <= 64 && layout.width >= 180);
+  const width = layout?.width ?? 340;
+  const catalog = useRuntimeResource<{ devices?: DeviceOption[] }>('get_smart_devices', {}, { scope: 'account' });
+  const state = useRuntimeResource<ToolStatus & { device?: Device; stale?: boolean }>(
+    'get_smart_devices', { device_id: id }, { scope: 'account', enabled: Boolean(id) && storage.ready, intervalMs: 60000 },
+  );
+  const action = useRuntimeAction<ToolStatus | string>('control_smart_home', { scope: 'account' });
+  const device = state.data?.device?.id === id ? state.data.device : undefined;
+  const capabilities = device?.capabilities ?? [];
+  const power = capabilities.find(item => (typeof item === 'string' ? item : item.type).endsWith('on_off'));
+  const isOn = typeof power === 'object' && typeof power.state?.value === 'boolean' ? power.state.value : undefined;
+  const readings = [
+    ...(device?.properties ?? []),
+    ...capabilities.filter((item): item is Reading => typeof item === 'object' && item !== power),
+  ].filter(item => item.state);
+  const devices = catalog.data?.devices ?? [];
+  const options = devices.map(item => ({ value: item.id, label: item.name }));
+  if (device && !options.some(item => item.value === id)) options.push({ value: id, label: device.name });
+
+  async function setPower(next: boolean) {
+    const result = await action.run({ device_id: id, action: next ? 'on' : 'off' });
+    if (result.ok && (typeof result.value === 'string'
+      ? result.value.startsWith('Success:') : result.value?.status === 'success')) state.refresh();
+  }
+
+  const feedback = action.error
+    || (typeof action.data === 'string' && !action.data.startsWith('Success:') ? action.data : undefined)
+    || (action.data && typeof action.data === 'object' && action.data.status && action.data.status !== 'success'
+      ? action.data.error?.message ?? 'Команда не подтверждена' : undefined)
+    || state.error || state.data?.error?.message || catalog.error;
+  const visibleReadings = short
+    ? readings.slice(0, width >= 340 ? 2 : power && width < 240 ? 0 : 1)
+    : readings;
+
+  return (
+    <WidgetSurface
+      aria-label="Умный дом"
+      controls={<Select ariaLabel="Устройство" value={id} onChange={setId} options={options}
+        placeholder={catalog.loading ? 'Загрузка…' : 'Устройство'} disabled={!storage.ready || !options.length} />}
+      actions={power && (isOn === undefined
+        ? <WidgetRow>
+            <Button disabled={action.running} aria-label="Включить устройство" onClick={() => void setPower(true)}>Вкл</Button>
+            <Button disabled={action.running} aria-label="Выключить устройство" onClick={() => void setPower(false)}>Выкл</Button>
+          </WidgetRow>
+        : <Toggle label="Питание" hideLabel={short} disabled={action.running}
+            checked={isOn} onCheckedChange={next => void setPower(next)} />)}
+    >
+      {visibleReadings.length > 0 && <WidgetRow>{visibleReadings.map((item, index) => {
+        const { instance, value } = item.state!;
+        const unit = item.parameters?.unit;
+        return <WidgetMetric key={item.type + instance + index} label={labels[instance] ?? instance}
+          value={typeof value === 'boolean' ? (value ? 'Да' : 'Нет') : value}
+          unit={unit === 'unit.percent' ? '%' : unit?.includes('celsius') ? '°C' : undefined} />;
+      })}</WidgetRow>}
+      {feedback && <small role="alert">{feedback}</small>}
+      {!short && !feedback && state.data?.stale && <small>Показания устарели</small>}
+      {!short && !id && !catalog.loading && !feedback && !options.length && <small>Устройства не найдены</small>}
+    </WidgetSurface>
+  );
+}
+`,
+  },
+];
+
+const builtinDraftFiles = ['App.tsx', 'README.md', 'styles.css', 'theme.json', 'widget.json'];
+
+function widgetManifest(id: string, name: string) {
+  return {
+    ...newAppearance(id),
+    name,
+    shell: { version: 1, scope: 'workspace', language: 'tsx', entry: 'App.tsx' } as const,
+  };
+}
+
 export class WidgetStore {
   readonly projects: LocalAppearanceStore;
   private readonly preferences: ThemeStorage;
+  private readonly failedUpdates = new Map<string, { profile: AppearanceProfile; error: string }>();
   constructor(
     readonly directory: string,
     stateDirectory: string,
@@ -68,34 +184,97 @@ export class WidgetStore {
     this.projects = new LocalAppearanceStore(directory);
     this.preferences = new ThemeStorage(stateDirectory);
     this.writeDocs();
-    for (const [id, name, source] of [
-      ['clock', 'Часы', clock],
-      ['smart-home', 'Умный дом', home],
-    ]) {
+    for (const widget of builtinWidgets) {
+      const { id, name, defaultSize, source } = widget;
       const location = path.join(directory, '.drafts', id);
-      if (fs.existsSync(location)) continue;
-      const profile = newAppearance(id);
-      profile.name = name;
-      profile.readme =
-        '# ' +
-        name +
-        '\n\nExample widget. Chatter owns its outer window, placement and size. Uses the shared @chatter/ui SDK. Read ../../WIDGETS.md before editing.';
-      profile.shell = {
-        version: 1,
-        scope: 'workspace',
-        language: 'tsx',
-        entry: 'App.tsx',
-        files: {
-          'App.tsx': source,
-          'styles.css': css,
-          'widget.json': JSON.stringify({
-            defaultSize: { width: id === 'clock' ? 280 : 340, height: id === 'clock' ? 160 : 300 },
-            ...(id==='smart-home'?{preview:{"storage": {"deviceId": "sample-humidifier"}, "tools": {"get_smart_devices": {"device": {"id": "sample-humidifier", "name": "Увлажнитель", "capabilities": [{"type": "devices.capabilities.on_off", "state": {"instance": "on", "value": true}}], "properties": [{"state": {"instance": "humidity", "value": 47}, "parameters": {"unit": "unit.percent"}}, {"state": {"instance": "temperature", "value": 22}, "parameters": {"unit": "unit.temperature.celsius"}}]}, "devices": [{"id": "sample-humidifier", "name": "Увлажнитель", "capabilities": [{"type": "devices.capabilities.on_off", "state": {"instance": "on", "value": true}}], "properties": [{"state": {"instance": "humidity", "value": 47}, "parameters": {"unit": "unit.percent"}}, {"state": {"instance": "temperature", "value": 22}, "parameters": {"unit": "unit.temperature.celsius"}}]}]}}}}:{}),
-          }),
+      if (fs.existsSync(location)) {
+        this.upgradeBuiltinDraft(widget, location);
+        continue;
+      }
+      const profile = widgetManifest(id, name);
+      this.projects.writeDraft({
+        ...profile,
+        readme: '# ' + name + '\n\nChatter widget using @chatter/ui. See ../../WIDGETS.md.',
+        shell: {
+          ...profile.shell,
+          files: {
+            'App.tsx': source,
+            'widget.json': JSON.stringify({ defaultSize }),
+          },
         },
-      };
-      this.projects.writeDraft(profile);
+      });
     }
+    this.refreshInstalledProjects();
+  }
+  private upgradeBuiltinDraft(widget: (typeof builtinWidgets)[number], directory: string) {
+    try {
+      const { shell } = this.projects.readDraft(widget.id);
+      if (!shell || shell.assets) return;
+      if (Object.keys(shell.files).some(file => !builtinDraftFiles.includes(file))) return;
+      const contents = builtinDraftFiles.map(file => {
+        const source = path.join(directory, file);
+        if (file === 'styles.css' && !fs.existsSync(source)) return null;
+        const stat = fs.lstatSync(source);
+        if (!stat.isFile() || stat.size > 64 * 1024) throw Error('widget_draft_modified');
+        return fs.readFileSync(source, 'utf8').replace(/\r\n/g, '\n');
+      });
+      const fingerprint = createHash('sha256').update(JSON.stringify(contents)).digest('hex');
+      if (!widget.legacyDrafts.includes(fingerprint)) return;
+      // Replace the known sample entry atomically and leave every other file in place.
+      const entry = path.join(directory, 'App.tsx');
+      const pending = path.join(directory, '.builtin-' + randomUUID());
+      try {
+        fs.writeFileSync(pending, widget.source, { flag: 'wx' });
+        if (fs.readFileSync(entry, 'utf8').replace(/\r\n/g, '\n') === contents[0])
+          fs.renameSync(pending, entry);
+      } finally {
+        fs.rmSync(pending, { force: true });
+      }
+    } catch {
+      // A custom, incomplete, or inaccessible draft is never replaced.
+    }
+  }
+  private validateProject(profile: AppearanceProfile) {
+    if (!profile.shell) throw Error('widget_shell_required');
+    buildEmbeddedWidget({
+      entry: profile.shell.entry,
+      files: profile.shell.files,
+      assets: profile.shell.assets,
+    });
+  }
+  private refreshInstalledProjects() {
+    for (const installed of this.projects.load().appearance.profiles) {
+      try {
+        const draft = this.projects.readDraft(installed.id);
+        if (isDeepStrictEqual(draft, installed)) {
+          this.failedUpdates.delete(installed.id);
+          continue;
+        }
+        if (isDeepStrictEqual(draft, this.failedUpdates.get(installed.id)?.profile)) continue;
+        try {
+          this.validateProject(draft);
+        } catch (error) {
+          this.failedUpdates.set(installed.id, { profile: draft, error: (error as Error).message });
+          continue;
+        }
+        // An external editor can replace a file while compilation is in progress.
+        if (!isDeepStrictEqual(draft, this.projects.readDraft(installed.id))) continue;
+        this.projects.save(draft, false);
+        this.failedUpdates.delete(installed.id);
+      } catch {
+        // A missing or partially written draft leaves the installed snapshot in place.
+      }
+    }
+  }
+  watch(callback: () => void) {
+    return this.projects.watch(() => {
+      try {
+        this.refreshInstalledProjects();
+      } catch (error) {
+        console.error('Unable to refresh installed widgets', error);
+      }
+      callback();
+    });
   }
   private scope(scope: unknown) {
     if (typeof scope !== 'string' || !scope || scope.length > 1000)
@@ -115,19 +294,25 @@ export class WidgetStore {
   }
   load(scope: string): WidgetSnapshot {
     const snapshot = this.projects.load(),
-      catalog = new Map(
+      catalog = new Map<string, WidgetSnapshot['projects'][number]>(
         snapshot.appearance.profiles.map((p) => [p.id, { id: p.id, name: p.name }]),
       );
     for (const draft of snapshot.workspace.drafts) {
       try {
         const p = this.projects.readDraft(draft.id);
-        catalog.set(p.id, { id: p.id, name: p.name });
+        const failed = this.failedUpdates.get(p.id);
+        const error = !p.shell
+          ? 'widget_shell_required'
+          : failed && isDeepStrictEqual(p, failed.profile)
+            ? failed.error
+            : undefined;
+        catalog.set(p.id, { id: p.id, name: p.name, error });
       } catch (error: any) {
         catalog.set(draft.id, {
           id: draft.id,
           name: draft.id,
           error: String(error.message),
-        } as any);
+        });
       }
     }
     return {
@@ -150,22 +335,18 @@ export class WidgetStore {
     if (command?.action === 'read-draft') return this.projects.readDraft(command.id);
     if (command?.action === 'install') {
       const profile = this.projects.readDraft(command.projectId);
-      if (!profile.shell) throw Error('widget_shell_required');
-      if (profile.shell.language !== 'html') {
-        const compiled = compileAppearanceProject(
-          { entry: profile.shell.entry, files: profile.shell.files },
-          ts,
-        );
-        if (compiled.diagnostics.length)
-          throw Error(
-            'widget_build_failed: ' + compiled.diagnostics.map((item) => item.message).join('; '),
-          );
+      const installed = this.projects.load().appearance.profiles.find((item) => item.id === profile.id);
+      if (!isDeepStrictEqual(profile, installed)) {
+        this.validateProject(profile);
+        this.projects.save(profile, false);
       }
-      this.projects.save(profile, false);
+      this.failedUpdates.delete(profile.id);
       if (command.updateOnly) return this.load(scope);
-      let size: any = {};
+      let size: any = {}, sizing: 'content' | 'fixed' = 'content';
       try {
-        size = JSON.parse(profile.shell.files?.['widget.json'] ?? '{}').defaultSize ?? {};
+        const config = JSON.parse(profile.shell?.files['widget.json'] ?? '{}');
+        size = config.defaultSize ?? {};
+        sizing = config.sizing === 'fixed' ? 'fixed' : 'content';
       } catch {}
       const instances = this.instances(scope);
       instances.push({
@@ -180,8 +361,9 @@ export class WidgetStore {
             : 340,
         height:
           typeof size.height === 'number' && Number.isFinite(size.height)
-            ? Math.max(100, size.height)
+            ? Math.max(32, size.height)
             : 300,
+        sizing,
         collapsed: false,
         placement: 'floating',
       });
@@ -203,9 +385,13 @@ export class WidgetStore {
             field === 'width'
               ? Math.max(180, patch[field])
               : field === 'height'
-                ? Math.max(100, patch[field])
+                ? Math.max(32, patch[field])
                 : Math.max(0, patch[field]);
         }
+      if (patch.sizing !== undefined) {
+        if (patch.sizing !== 'content' && patch.sizing !== 'fixed') throw Error('widget_invalid_layout');
+        instance.sizing = patch.sizing;
+      }
       if (typeof patch.collapsed === 'boolean') instance.collapsed = patch.collapsed;
       if(patch.dockPosition!==undefined){if(typeof patch.dockPosition!=='number'||!Number.isFinite(patch.dockPosition))throw Error('widget_invalid_layout');instance.dockPosition=Math.max(0,Math.min(1,patch.dockPosition));}
       if (['floating', 'panel', 'top', 'composer-left', 'composer-right'].includes(patch.placement))
@@ -236,27 +422,124 @@ export class WidgetStore {
       path.join(this.directory, 'WIDGETS.md'),
       `# Chatter widgets
 
-Widgets use the existing isolated shell engine. Write a project in .drafts/<id>, then the user adds it in Settings → Widgets. No preview/proposal tool is needed. The app owns title bars, open/collapse, placement, resizing and removal. Author CONTENT ONLY; do not build a second outer window.
+Write the widget's React content in .drafts/<id>. Add a new project from Settings → Widgets. Installed projects use the shared @chatter/ui SDK and scope their CSS to the widget. Chatter supplies placement, sizing, collapse, dragging and removal. Widget code runs as trusted local application code.
 
-Use theme.json with the SAME manifest/file format described in THEMES.md; shell.entry points to App.tsx (or shell.language html and entry index.html). Do not edit .saved, .state.json, or layout/state storage. Projects and per-instance layout/state are separate; a project can have multiple instances. Import @chatter/ui and share components/styles. Keep README.md in each project.
+## Pick the behavior the user asked for
 
-Shared SDK and exact types: chatter.d.ts, settings-sdk.d.ts, ai-sdk.d.ts, docs/*.md. The shared tool API is available to both widgets and full shell themes.
+- Read account data with useToolResource. Use refresh() for a manual reread, intervalMs for polling, or live:true when the server publishes changes for that resource. Use scope:'chat' for operations that belong to the current conversation.
+- For a user action, invoke useTool(name).run(args). For on-demand model work, use useAgent().run({input, tools, maxLoops}). To delegate to a registered specialist, call useTool('invoke_subagent') with its agent name and task. Check the tool catalog for permissions, available names and schemas.
+- Use useThemeStorage for widget preferences and local data needed after reopening. If the work must continue with Desktop closed, configure a server task once and read its result by task ID.
 
-## Application tools
-Read docs/runtime-tools.md for the shared tool catalog, hooks, original argument schemas and confirmation behavior. This is the same API as full themes; no widget-specific service adapters.
-useWidget() returns instanceId/projectId/layout {placement,width,height}; use this or CSS media queries to adapt the content to a short dock. The host owns all geometry; do not draw your own outer window. useThemeStorage is scoped to EACH widget instance and account.
+## Copyable starter
 
-## Lifetime and automation
-These hooks run while the interface is mounted/visible. Collapsing/hiding stops resource polling. There is NO always-on/server script runner or Python executor in this first version. Do not promise work while Chatter is closed. Widgets do not automatically enable LLM jobs, shell tools, or persistent automation. Full shell themes can combine their existing AI hooks explicitly.
+Create a folder such as .drafts/example-clock and add these files. Keep the manifest id equal to the folder name and give the project a user-facing name. Use JSX with a default export. To model a device picker or a toggle, see the smart-home sample in .drafts/smart-home/App.tsx.
 
-## Native design
-Use CSS variables --bg-primary, --text-primary, --text-muted, --accent, --border-light and --font-ui; the host supplies them. The host can render content floating, in a side panel, inline in the existing header (top), or in the existing left/right composer gutters (composer-left/composer-right). No extra docking rows are added. Embedded content has no window chrome; width/height come from available space. Narrow layouts hide unavailable gutters; the user can relocate widgets in Settings.  Dragging, animated insertion, reordering and persistence are handled by Chatter. Keep content fluid; avoid fixed outer sizes. Optional widget.json may set {defaultSize:{width:340,height:300}}. The host exposes a small drag/settings toolbar on hover. The persistent arrangement mode is in Settings → Widgets; Escape exits it. There is no global widget launcher. Moving a widget changes its bounds without restarting its renderer. Header placements keep a normalized dockPosition; available width is shared with neighbours using animated insertion. Project limits and asset/import rules are inherited unchanged from THEMES.md.
+theme.json
+\`\`\`json
+${JSON.stringify(widgetManifest('example-clock', 'Часы'), null, 2)}
+\`\`\`
 
-## Gallery samples
-The gallery renders your actual project in a disposable sandbox. It never calls real tools, AI, settings, or persistent storage. Optional widget.json preview:{storage:{key:value},tools:{tool_name:sampleResult}} provides illustrative content. Without samples, tools return null and your normal empty state is shown. These values are examples, never live readings.
+App.tsx
+\`\`\`tsx
+${builtinWidgets[0].source.trimEnd()}
+\`\`\`
+
+Optional widget.json
+\`\`\`json
+{ "defaultSize": { "width": 280 }, "sizing": "content" }
+\`\`\`
+
+## Layout and controls
+
+- Start with WidgetSurface, WidgetRow and WidgetMetric from @chatter/ui. Put the primary input in WidgetSurface controls and compact actions such as Toggle in actions. The heading title and icon are optional.
+- Use Select for choice lists, Button for actions, Toggle for confirmed binary state, and WidgetSlider for ranges. Label controls, including when a short layout hides a visible label. Native controls use the app's typography, colors and focus styles automatically. Share these components across placements and use widget CSS only for project-specific presentation.
+- In the header (top), keep the primary controls in a short horizontal strip. In the composer gutters (composer-left and composer-right), stack groups and let the controls fill the available width. In floating and side-panel views, expand details when space allows. Preserve the primary picker, slider or action at narrow widths. A range can keep its keyboard-operable input and readable value while dropping optional step buttons. Hide secondary labels or readings first.
+- WidgetSurface picks a layout using current placement and width. For custom content read useWidget()?.layout, which gives placement, width, height, and effective sizing (content or fixed), or use CSS container queries. Keep placement and viewport changes live. During a free drag the same mounted component gets a fixed 240 × 48 layout; use the compact horizontal arrangement here. Hovering over a dock uses its own placement and dimensions.
+- Floating and side-panel widgets normally use content sizing and grow with content up to the available space. Keep the body in normal document flow. Use widget.json sizing:"fixed" with defaultSize.width and defaultSize.height for a canvas, game, or other UI that needs a stable viewport. Docks have host-managed heights. The header uses defaultSize.width when space allows. A short floating widget with fixed sizing can use the horizontal layout as well. Manually resizing an instance switches it to fixed sizing. Settings can restore content sizing.
+
+## SDK and files
+
+Read [the component reference](docs/ui-components.md) and the generated chatter-ui.d.ts for the shared controls. useChatterState() and useConversation() read workspace and active conversation context. The shared chat and settings controllers use the app's normal permissions, scope checks and action guards. A widget can display useNotifications() and useConfirmations() data while Chatter handles its native notification and approval UI.
+
+Register tools the model can call with useThemeTools. See [custom tools](docs/custom-tools.md). Place an existing native tool in the widget with ToolViewport. See [native tool surfaces](docs/tool-surfaces.md). For widget-local sound or music, use useThemeAudio with project assets and the app's shared effect preferences. See [effects and audio](docs/effects.md).
+
+### Direct tools and local state
+
+Use useToolCatalog() to look up original tool names and argument schemas. useTool(name).run(args) performs an action. useToolResource(name,args,{enabled,intervalMs}) refreshes a read while visible. For a tool that works on the open conversation, pass {scope:'chat'} to its hook. This binds the call to that conversation and its restrictions. Account-level tool permissions and standard confirmations apply to global widgets. Shell tools default to the current chat. useRuntimeAction and useRuntimeResource are aliases. run returns {ok:true,value} or {ok:false,error}; check the tool-specific status inside value. [Tool reference](docs/runtime-tools.md)
+
+useThemeStorage(key, initial) returns [value, setValue, meta] for JSON saved locally in this widget instance and account. Wait for meta.ready before acting on a saved selection or deciding that data is missing. To cache a local lookup across launches, save its successful value, query inputs and timestamp together; choose the refresh policy the user requested. A server-owned resource already has an authoritative source and can be reread on mount.
+
+### AI inside a widget
+
+useAgent() runs an independent text request using the account's model access and quota. Supply the input and any system instructions explicitly. Render the streamed agent.text and agent.status immediately; agent.reasoning is an optional provider stream. Use agent.stop() to cancel the current request and keep partial output, or agent.clear() to cancel and reset the display. Start requests from a user action or an explicitly enabled routine.
+
+\`\`\`tsx
+import React from 'react';
+import { Button, WidgetSurface, useAgent } from '@chatter/ui';
+
+export default function App() {
+  const agent = useAgent();
+  return (
+    <WidgetSurface actions={agent.running && <Button onClick={agent.stop}>Stop</Button>}
+      controls={<Button disabled={!agent.ready || agent.running}
+        onClick={() => void agent.run({
+          input: 'Suggest one idea for a short creative writing exercise.',
+          systemPrompt: 'Reply in two sentences.',
+          maxTokens: 512,
+        })}>Suggest an exercise</Button>}>
+      <div aria-busy={agent.running}>{agent.text}</div>
+      {agent.error && agent.error !== 'ai_canceled' && <small role="alert">{agent.error}</small>}
+    </WidgetSurface>
+  );
+}
+\`\`\`
+
+agent.run(options, signal?) returns {ok:true,value:{text,aborted,usage}} or {ok:false,error}. For a text-only request you can set name, modelId, reasoningLevel and maxTokens and display streamed text and reasoning. For an agent that needs tools, pass tools (names from the available catalog) and optionally maxLoops (1–50, default 20). Tool runs follow the runtime tool permissions and confirmations and deliver the answer on completion. See docs/ai.md for supported options. One hook runs one request at a time; stop() cancels it.
+
+For predicate probabilities use useDecision().run({input,questions}) with questions as [{id,question}]. For owned images use useImageGenerator().generate({prompt,aspectRatio,references}) and display image.preview.source. These controllers also expose stop() and clear(). [The AI guide](docs/ai.md) and ai-sdk.d.ts define their results, status fields and provider limits.
+
+### Displaying a background task
+
+Use schedule_task once during setup when the work should run on the server. With response_format:"json", a successful call returns task_id and next_run_at (Unix seconds). Keep the ID with useThemeStorage, or choose an existing task from get_my_tasks({response_format:"json"}). A regular chat can use target_chat_id "current_chat" in its own personal conversation. A global widget that sets up delivery supplies a specific personal chat ID or uses target_mode "new_chat". Use get_my_tasks and update_my_task when editing an existing schedule. For a widget-only AI result, choose task_type "ai_instruction", notify_mode "never" and describe the result to save in payload. The scheduler records the final result without posting a chat message. last_success contains the latest successful output even when a later run failed; latest_run reports that failure.
+
+The following component reads the current result and lets the user choose a different task. live:true rereads after a matching server change or reconnection. refresh() reads the result again. Scheduling, executing a task and sending a message are separate actions.
+
+\`\`\`tsx
+import React from 'react';
+import { Button, Select, WidgetSurface, useThemeStorage, useToolResource } from '@chatter/ui';
+
+type Tasks = { tasks: { id: number; payload: string }[] };
+type Result = {
+  error?: string;
+  latest_run?: { status: 'done' | 'error'; error: string | null } | null;
+  last_success?: { result_text: string } | null;
+};
+
+export default function App() {
+  const [id, setId, storage] = useThemeStorage('taskId', '');
+  const list = useToolResource<Tasks>('get_my_tasks', { status: 'all', limit: 50, response_format: 'json' });
+  const result = useToolResource<Result>('get_task_result', { task_id: Number(id) }, {
+    enabled: storage.ready && Boolean(id), live: true,
+  });
+  const options = (list.data?.tasks ?? []).map(task => ({ value: String(task.id), label: task.payload }));
+  const error = result.error || result.data?.error || result.data?.latest_run?.error || list.error;
+  return (
+    <WidgetSurface controls={<Select ariaLabel="Задача" placeholder="Выберите задачу"
+      options={options} value={id} onChange={setId} disabled={!storage.ready || !options.length} />}
+      actions={<Button disabled={!id || result.running} onClick={result.refresh}>Обновить</Button>}>
+      {result.data?.last_success && <div>{result.data.last_success.result_text}</div>}
+      {error && <small role="alert">{error}</small>}
+      {result.data?.latest_run === null && <small>Задача ещё не выполнялась</small>}
+      {!list.loading && !list.error && !options.length && <small>Сохранённых задач нет</small>}
+    </WidgetSurface>
+  );
+}
+\`\`\`
+
+THEMES.md documents the manifest, allowed imports, project limits and local assets. Keep project files and README.md in .drafts/<id>. Chatter manages .saved, .state.json and widget instance storage. HTML projects use shell.language html and an index.html entry when needed.
 
 ## Editing
-Changes stay in the draft until the user clicks Update. Update/Add compile first; invalid drafts keep the installed version intact. A runtime error stays within its own widget and offers restart/remove.
+Changes to installed projects apply automatically after Chatter validates the draft. Invalid or incomplete drafts keep the current installed version. New projects are added in Settings → Widgets. A runtime error stays within its own widget and offers restart/remove.
 `,
     );
   }

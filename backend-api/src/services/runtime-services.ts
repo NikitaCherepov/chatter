@@ -6,6 +6,7 @@ import {
   runCompletion,
   normalizeTokenUsage,
   ensureUtilityAiQuota,
+  resolveSubagentModelPolicy,
 } from './ai.js';
 import { getEnabledMacros } from './macros.js';
 import { sendToDesktop } from '../ws-clients.js';
@@ -14,7 +15,8 @@ import { applyRoleplayRestrictions, isRoleplayToolAllowed } from './chat-rolepla
 import { getChatMemorySettings } from './memory-foundation.js';
 import { withModelActor } from './model-access.js';
 import { withChatGptActor } from './chatgpt-connections.js';
-import { chargeTokens } from './token-quota.js';
+import { getPlanLimits } from './plan-limits.js';
+import { chargeTokens, checkQuota, isModelFree } from './token-quota.js';
 import type { DirectToolImage } from './tools/image-input.js';
 import type { TokenUsageCall, DesktopActionPayload, MapUpdatePayload } from '../types.js';
 
@@ -77,6 +79,14 @@ export async function callRuntimeTool(
     mapUpdate: { value: MapUpdatePayload | null } = { value: null };
   return withModelActor({ userId, isAdmin }, () =>
     withChatGptActor(isAdmin, async () => {
+      signal.throwIfAborted();
+      const subagentPolicy = name === 'spawn_subagent' || name === 'invoke_subagent'
+        ? resolveSubagentModelPolicy(user)
+        : undefined;
+      if (subagentPolicy) ensureUtilityAiQuota(userId, subagentPolicy.manualModel?.id, 'pro');
+      const shouldStopForQuota = subagentPolicy ? (latestUsage: TokenUsageCall) =>
+        !isModelFree(latestUsage.uniqueId || latestUsage.model) &&
+        !checkQuota(userId, user.is_admin === 1, getPlanLimits(user.plan).billing_mode).ok : undefined;
       const result = await runTool(
         user,
         Number(user.timezone_offset) || 0,
@@ -103,9 +113,13 @@ export async function callRuntimeTool(
         signal,
         {
           chatId,
+          manualModel: subagentPolicy?.manualModel,
+          subagentMode: subagentPolicy?.subagentMode,
+          subagentReasoningLevel: subagentPolicy?.subagentReasoningLevel,
           availableToolDefs: defs,
           onVisionUsageCall: charge,
           onSubagentUsageCall: (_name, usage) => charge(usage),
+          shouldStopForQuota,
           currentModelSupportsVision: true,
           directImageSink: directImages,
         },
@@ -176,7 +190,8 @@ export function registerRuntimeServices(
           .status(400)
           .json({
             error:
-              error?.message?.startsWith('runtime_') || error?.message === 'user_not_approved'
+              error?.message?.startsWith('runtime_') || error?.message === 'user_not_approved' ||
+                error?.message === 'model_access_denied' || error?.message === 'quota_exceeded'
                 ? error.message
                 : 'runtime_tool_failed',
           });

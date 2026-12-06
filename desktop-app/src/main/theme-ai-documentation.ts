@@ -1,7 +1,7 @@
-export const THEME_AI_GUIDE = `# AI generation in themes
+export const THEME_AI_GUIDE = `# AI generation in themes and widgets
 
 Use useAgent and useImageGenerator from @chatter/ui. These are headless controllers: your
-theme owns the controls, progress display, result rendering and placement. Call them from a
+theme or widget owns the controls, progress display, result rendering and placement. Call them from a
 user action or user-requested/enabled automation (timers, events, scenario decisions); a new
 click is not required for every cycle. Do not start incidental requests on every render or
 merely because a view mounted. Generations use the account's configured
@@ -23,6 +23,7 @@ if (answer.ok) console.log(answer.value.text);
 text and reasoning accumulate while streaming; result contains text, aborted and usage after
 completion. run returns SettingsResult<ThemeAgentResult> ({ok:true,value} or {ok:false,error}).
 One hook runs one job at a time; repeated clicks return ai_busy. Each hook owns its output.
+Pass an AbortSignal as the second argument to run(options, signal) to cancel that call only.
 stop preserves partial output. Unmounting or changing server/account/theme scope cancels the
 job; late results never enter a different scope. clear cancels and clears local output.
 
@@ -32,9 +33,47 @@ and systemPrompt explicitly. Omit modelId to use the account's preferred model (
 null explicitly requests auto routing. An explicit model must be available to this account.
 reasoningLevel is optional. maxTokens
 is an optional output ceiling (256..65536), still subject to provider/model capabilities.
-This version runs without tools: omit tools or use []. It cannot execute file/system tools.
+Omit tools or use [] to run the streaming, tool-free agent.
 For persistence or a new character chat, deliberately use the prompt/chat SDK after success;
 see docs/character-chats.md. Prompt and instruction SDK editors expose streaming and stop via their generation controller; see docs/settings-sdk.md. Their existing final result shapes remain unchanged.
+
+## Agent with tools
+
+Pass a nonempty array of tool names and optionally maxLoops (1–50, default 20):
+
+const controller = new AbortController();
+const outcome = await agent.run({
+  input:'Look up the current humidity using the authorized device-reading tool.',
+  tools:['get_smart_devices'], maxLoops:3,
+}, controller.signal);
+
+The SDK uses the same spawn_subagent executor and account quotas, eligible tool catalog, feature
+flags and approvals as an ordinary tool invocation. Installed widgets default to account
+scope; pass scope:'chat' to apply the current conversation's permissions. Themes use chat
+scope. A chat-scoped run is canceled if its conversation changes.
+
+The tool executor returns the final answer and usage with toolsGranted and toolsRejected,
+without incremental text or reasoning. Recursive agent tools are rejected. The executor
+uses the saved subagent model and reasoning setting, with the same model access checks
+and automatic fallback for removed models as subagents launched from chat. The request
+does not accept name, modelId, reasoningLevel or maxTokens; supplying
+one returns ai_tool_option_unavailable with the option name. systemPrompt has a limit of
+16,384 characters, and the complete tool request must fit the normal runtime payload limit.
+maxLoops and scope apply only when the options include tool names.
+
+## Registered specialist
+
+Both widgets and shells can call a specialist with the ordinary runtime tool hook:
+
+const specialist = useTool('invoke_subagent');
+// Inside a user action, with agentName selected from the current catalog:
+const outcome = await specialist.run({agent: agentName, task: instruction});
+
+useToolCatalog() provides the allowed names in the invoke_subagent tool's
+function.parameters.properties.agent.enum. The specialist supplies its own prompt, tools
+and iteration limits. It uses the account's subagent model and reasoning preferences.
+Choose useAgent().run({input, tools, maxLoops}) when the caller should set the tool list
+and iteration budget. Both follow the permissions of the selected runtime scope.
 
 ## Generate an image
 
@@ -64,30 +103,35 @@ later discarded; canceling is best effort and does not undo completed provider w
 ## HTML / lower-level API
 
 const key = 'character-biography'; // unique among this view's pending requests
-const result = await chatter.runAgent({input:'Write a biography'}, event => {
+const pending = chatter.runAgent({input:'Write a biography'}, event => {
   // event.type: text | reasoning | status; event.text is a delta for text/reasoning.
 }, key);
+// Wire this to a Stop control while pending is still running.
+const stop = () => chatter.cancelAiRequest(key);
+const result = await pending; // Rejects with ai_canceled if stopped.
 const image = await chatter.generateImage({prompt:'A portrait'}, undefined, 'portrait');
-chatter.cancelAiRequest(key);
 
 Raw methods return the result directly and reject on errors. Supply a request key to cancel
 them; use unique keys for simultaneous jobs. The bridge accepts at most four pending requests
 per view (shared with settings/documents), scopes them to the current account/server/theme,
 and cancels work when the view is destroyed. Hidden staging views cannot start generation.
+The raw chatter.runAgent method supports streaming generation without tools. Use the React
+useAgent controller for tool-backed runs, or call spawn_subagent through the runtime tool API.
 See ai-sdk.d.ts and theme-ai-types.d.ts for exact signatures. Settings requests including
 generatePrompt also have a 10-minute deadline; timeout/cancellation now aborts the HTTP call.
 
 ## Automation and local mechanics
 
-The shell may orchestrate user-enabled timer/event-driven AI decisions with useDecision,
+A mounted shell or widget may orchestrate user-enabled timer or event-driven AI decisions with useDecision,
 useAgent or the lower-level chatter.runDecision/runAgent APIs. Keep a loop's calls sequential,
 handle failures and stop scheduling when disabled or disposed. Respect simulation pause and
 visibility when those are part of the theme's behavior; raw JavaScript timers do not do this
-for you. Independent runAgent does not inherit conversation history and runs without tools: supply
-its input explicitly, select an intent from the result and dispatch local code yourself.
+for you. Independent runAgent does not inherit conversation history; supply its input
+explicitly. Omit tools for pure generation, or pass eligible tools through the React useAgent
+controller when a task needs them.
 A custom module Worker does not receive React hooks or window.chatter automatically; its
 mechanics and any bridge to the shell are authored by the theme. No external scheduler is
-required for local routines. See that theme's own module guide for its actual execution API.
+required for local routines. Use the server's schedule_task tool for explicitly configured execution and delivery when Desktop is closed. See WIDGETS.md in the widget workspace for the distinction.
 
 ## Predicate decisions
 

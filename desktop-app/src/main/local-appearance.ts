@@ -1,3 +1,4 @@
+import {UI_COMPONENT_TYPES,UI_PRIMITIVE_TYPES,SELECT_CONTROL_TYPES,UI_COMPONENT_EXPORTS} from './ui-components-declarations';
 import {RUNTIME_TOOLS_GUIDE} from './runtime-tools-documentation';
 import {RUNTIME_SDK_TYPES,RUNTIME_SERVICES_TYPES,RUNTIME_SDK_UI_EXPORTS} from './runtime-sdk-declarations';
 import {TOOL_SURFACES_EXAMPLES} from './theme-tool-surfaces-documentation';
@@ -433,29 +434,7 @@ export class LocalAppearanceStore {
     }
     this.write(directory + '/theme.json', JSON.stringify(manifest, null, 2) + '\n');
     if (profile.shell?.language === 'tsx') {
-      this.write(directory + '/chatter.d.ts', appearanceDeclarations);
-      this.write(directory + '/chatter-ui.d.ts', appearanceUIDeclarations);
-      this.write(directory+'/runtime-sdk.d.ts',RUNTIME_SDK_TYPES);
-      this.write(directory+'/runtime-services-types.d.ts',RUNTIME_SERVICES_TYPES);
-      this.write(directory+'/settings-sdk.d.ts',SETTINGS_SDK_TYPES);
-      this.write(directory+'/settings-store.d.ts',SETTINGS_STORE_TYPES);
-      this.write(directory+'/chat-sdk.d.ts',CHAT_SDK_TYPES);
-      this.write(directory+'/chat-store.d.ts',CHAT_STORE_TYPES);
-      this.write(directory+'/effects-sdk.d.ts',EFFECTS_SDK_TYPES);
-      this.write(directory+'/theme-effects-types.d.ts',EFFECTS_CONTRACT_TYPES);
-      this.write(directory+'/theme-storage-sdk.d.ts',STORAGE_SDK_TYPES);
-      this.write(directory+'/theme-storage-types.d.ts',STORAGE_CONTRACT_TYPES);
-      this.write(directory+'/ai-sdk.d.ts',AI_SDK_TYPES);
-      this.write(directory+'/custom-tools-sdk.d.ts',CUSTOM_TOOLS_TYPES);
-      this.write(directory+'/notifications-sdk.d.ts',NOTIFICATIONS_SDK_TYPES);
-      this.write(directory+'/theme-notifications-types.d.ts',NOTIFICATIONS_CONTRACT_TYPES);
-      this.write(directory+'/chat-settings-sdk.d.ts',CHAT_SETTINGS_SDK_TYPES);
-      this.write(directory+'/tool-surfaces-sdk.d.ts',TOOL_SURFACES_SDK_TYPES);this.write(directory+'/tool-surfaces-types.d.ts',TOOL_SURFACES_TYPES);
-      this.write(directory+'/settings-integrations-sdk.d.ts',SETTINGS_INTEGRATIONS_SDK_TYPES);
-      this.write(directory+'/settings-integrations-contract.d.ts',SETTINGS_INTEGRATIONS_CONTRACT_TYPES);
-      this.write(directory+'/settings-import-types.d.ts',SETTINGS_IMPORT_TYPES);
-      this.write(directory+'/local-mcp-spec.d.ts',SETTINGS_LOCAL_MCP_TYPES);
-      this.write(directory+'/theme-ai-types.d.ts',AI_CONTRACT_TYPES);
+      this.writeSdkDeclarations(directory);
       this.write(
         directory + '/tsconfig.json',
         JSON.stringify(
@@ -880,29 +859,58 @@ export class LocalAppearanceStore {
       shell: APPEARANCE_CAPABILITIES.shell.template as AppearanceProfile['shell'],
     });
     this.write('template.json', JSON.stringify(newAppearance('my-theme'), null, 2) + '\n');
-    this.write('chatter.d.ts', appearanceDeclarations);
-    this.write('chatter-ui.d.ts', appearanceUIDeclarations);
-    this.write('runtime-sdk.d.ts',RUNTIME_SDK_TYPES);
-    this.write('runtime-services-types.d.ts',RUNTIME_SERVICES_TYPES);
-    this.write('settings-sdk.d.ts',SETTINGS_SDK_TYPES);
-    this.write('settings-store.d.ts',SETTINGS_STORE_TYPES);
-    this.write('chat-sdk.d.ts',CHAT_SDK_TYPES);
-    this.write('chat-store.d.ts',CHAT_STORE_TYPES);
-    this.write('effects-sdk.d.ts',EFFECTS_SDK_TYPES);
-    this.write('theme-storage-sdk.d.ts',STORAGE_SDK_TYPES);
-    this.write('theme-storage-types.d.ts',STORAGE_CONTRACT_TYPES);
-    this.write('ai-sdk.d.ts',AI_SDK_TYPES);
-    this.write('custom-tools-sdk.d.ts',CUSTOM_TOOLS_TYPES);
-    this.write('notifications-sdk.d.ts',NOTIFICATIONS_SDK_TYPES);
-    this.write('theme-notifications-types.d.ts',NOTIFICATIONS_CONTRACT_TYPES);
-    this.write('chat-settings-sdk.d.ts',CHAT_SETTINGS_SDK_TYPES);
-    this.write('tool-surfaces-sdk.d.ts',TOOL_SURFACES_SDK_TYPES);this.write('tool-surfaces-types.d.ts',TOOL_SURFACES_TYPES);
-    this.write('settings-integrations-sdk.d.ts',SETTINGS_INTEGRATIONS_SDK_TYPES);
-    this.write('settings-integrations-contract.d.ts',SETTINGS_INTEGRATIONS_CONTRACT_TYPES);
-    this.write('settings-import-types.d.ts',SETTINGS_IMPORT_TYPES);
-    this.write('local-mcp-spec.d.ts',SETTINGS_LOCAL_MCP_TYPES);
-    this.write('theme-ai-types.d.ts',AI_CONTRACT_TYPES);
-    this.write('theme-effects-types.d.ts',EFFECTS_CONTRACT_TYPES);
+    this.writeSdkDeclarations('');
+    this.refreshDraftDeclarations();
+  }
+  private writeSdkDeclarations(directory: string) {
+    const files: Record<string, string> = {
+      'chatter.d.ts': appearanceDeclarations,
+      'chatter-ui.d.ts': appearanceUIDeclarations,
+      'runtime-sdk.d.ts': RUNTIME_SDK_TYPES,
+      'ui-components.d.ts': UI_COMPONENT_TYPES,
+      'ui-primitives.d.ts': UI_PRIMITIVE_TYPES,
+      'select-control.d.ts': SELECT_CONTROL_TYPES,
+      'runtime-services-types.d.ts': RUNTIME_SERVICES_TYPES,
+      'settings-sdk.d.ts': SETTINGS_SDK_TYPES,
+      'settings-store.d.ts': SETTINGS_STORE_TYPES,
+      'chat-sdk.d.ts': CHAT_SDK_TYPES,
+      'chat-store.d.ts': CHAT_STORE_TYPES,
+      'effects-sdk.d.ts': EFFECTS_SDK_TYPES,
+      'theme-storage-sdk.d.ts': STORAGE_SDK_TYPES,
+      'theme-storage-types.d.ts': STORAGE_CONTRACT_TYPES,
+      'ai-sdk.d.ts': AI_SDK_TYPES,
+      'custom-tools-sdk.d.ts': CUSTOM_TOOLS_TYPES,
+      'notifications-sdk.d.ts': NOTIFICATIONS_SDK_TYPES,
+      'theme-notifications-types.d.ts': NOTIFICATIONS_CONTRACT_TYPES,
+      'chat-settings-sdk.d.ts': CHAT_SETTINGS_SDK_TYPES,
+      'tool-surfaces-sdk.d.ts': TOOL_SURFACES_SDK_TYPES,
+      'tool-surfaces-types.d.ts': TOOL_SURFACES_TYPES,
+      'settings-integrations-sdk.d.ts': SETTINGS_INTEGRATIONS_SDK_TYPES,
+      'settings-integrations-contract.d.ts': SETTINGS_INTEGRATIONS_CONTRACT_TYPES,
+      'settings-import-types.d.ts': SETTINGS_IMPORT_TYPES,
+      'local-mcp-spec.d.ts': SETTINGS_LOCAL_MCP_TYPES,
+      'theme-ai-types.d.ts': AI_CONTRACT_TYPES,
+      'theme-effects-types.d.ts': EFFECTS_CONTRACT_TYPES,
+    };
+    for (const [name, source] of Object.entries(files)) {
+      const file = path.posix.join(directory, name);
+      const target = this.location(file);
+      if (fs.existsSync(target) && fs.statSync(target).size === Buffer.byteLength(source)
+        && fs.readFileSync(target, 'utf8') === source) continue;
+      this.write(file, source);
+    }
+  }
+  private refreshDraftDeclarations() {
+    for (const entry of fs.readdirSync(this.location('.drafts'), { withFileTypes: true })) {
+      if (!entry.isDirectory() || !validId(entry.name)) continue;
+      const directory = this.draft(entry.name);
+      try {
+        const manifest = JSON.parse(this.read(directory + '/theme.json'));
+        if (manifest.shell?.language === 'tsx') this.writeSdkDeclarations(directory);
+      } catch {
+        // An external editor may still be creating this project.
+      }
+    }
   }
   private installLibraryTypes(){
     const source=[path.join(__dirname,'../theme-libraries'),path.join(__dirname,'../../dist/theme-libraries')].find(folder=>fs.existsSync(path.join(folder,'types.zip')));
@@ -952,7 +960,7 @@ export type ThemeState = {
   notifications?:import('./theme-notifications-types').ThemeNotificationsState;
   themeEffects?:import('./theme-effects-types').ThemeEffectsPreferences;
   themeAudio?:import('./theme-effects-types').ThemeAudioState;
-  widget?:{instanceId:string;projectId:string;layout:{placement:string;width:number;height:number};palette:Record<string,string>};
+  widget?:{instanceId:string;projectId:string;layout:{placement:string;width:number;height:number;sizing?:'content'|'fixed'};palette:Record<string,string>};
   scopeId?:string;
   chats: {id:number;title:string;folderId:number|null;updatedAt:number;isOwner:boolean|null;botHidden:boolean;actions:ChatMenuAction[]}[];
   folders: {id:number;name:string;count:number;actions:('rename'|'delete')[]}[];
@@ -973,7 +981,7 @@ export type ThemeState = {
 export interface ThemeAPI {
   notificationAction(id:string,revision:number,action:'dismiss'|'action'|'cancel'):boolean;
   runDecision(options:import('./theme-ai-types').ThemeDecisionOptions,onProgress?:(event:import('./theme-ai-types').ThemeAiEvent)=>void,key?:string):Promise<import('./theme-ai-types').ThemeDecisionResult>;
-  runAgent(options:import('./theme-ai-types').ThemeAgentOptions,onProgress?:(event:import('./theme-ai-types').ThemeAiEvent)=>void,key?:string):Promise<import('./theme-ai-types').ThemeAgentResult>;
+  runAgent(options:import('./theme-ai-types').ThemeTextAgentOptions,onProgress?:(event:import('./theme-ai-types').ThemeAiEvent)=>void,key?:string):Promise<import('./theme-ai-types').ThemeAgentResult>;
   generateImage(options:import('./theme-ai-types').ThemeImageOptions,onProgress?:(event:import('./theme-ai-types').ThemeAiEvent)=>void,key?:string):Promise<import('./theme-ai-types').ThemeGeneratedImage>;
   tools:{list():Promise<{tools:import('./runtime-services-types').RuntimeToolDefinition[]}>;call(operation:string,params?:Record<string,unknown>,key?:string):Promise<any>;cancel(requestId:string):boolean};
     callService(operation:string,params?:Record<string,unknown>,requestId?:string):Promise<unknown>;
@@ -1057,6 +1065,7 @@ const appearanceUIDeclarations = `declare module '@chatter/ui' {
   export const useAgent:typeof import('./ai-sdk').useAgent;
   export const useImageGenerator:typeof import('./ai-sdk').useImageGenerator;
   export type ThemeAgentOptions=import('./theme-ai-types').ThemeAgentOptions;
+  export type ThemeTextAgentOptions=import('./theme-ai-types').ThemeTextAgentOptions;
   export type ThemeImageOptions=import('./theme-ai-types').ThemeImageOptions;
   export type ThemeAgentResult=import('./theme-ai-types').ThemeAgentResult;
   export type ThemeGeneratedImage=import('./theme-ai-types').ThemeGeneratedImage;
@@ -1077,6 +1086,7 @@ ${NOTIFICATIONS_UI_EXPORTS}
   export type ChatterStateOptions={navigation?:boolean;confirmations?:boolean;notifications?:boolean};
   export function useChatterState(options?:ChatterStateOptions):import('./chatter').ThemeState|undefined;
 ${RUNTIME_SDK_UI_EXPORTS}
+${UI_COMPONENT_EXPORTS}
   export function Markdown(props:{messageId:number;content:string;className?:string;style?:import('react').CSSProperties;components?:import('react-markdown').Components;onImageClick?:(image:ImageTarget)=>void}):import('react').ReactElement;
   export function Image(props:{messageId:number;url:string;alt?:string;className?:string;style?:import('react').CSSProperties;fullSize?:boolean;onImageClick?:(image:ImageTarget)=>void}):import('react').ReactElement;
   export function MessageImages(props:{message:Pick<import('./chatter').Message,'id'|'images'>;className?:string;onImageClick?:(image:ImageTarget)=>void}):import('react').ReactElement;

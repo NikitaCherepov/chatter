@@ -14,6 +14,7 @@ export type {
   ThemeDecisionOptions,
   ThemeDecisionResult,
   ThemeAgentOptions,
+  ThemeTextAgentOptions,
   ThemeImageOptions,
   ThemeAgentResult,
   ThemeGeneratedImage,
@@ -21,6 +22,7 @@ export type {
 } from '../main/theme-ai-types';
 
 type Snapshot<T> = {
+  conversation?: string;
   running: boolean;
   text: string;
   reasoning: string;
@@ -36,18 +38,82 @@ const empty = <T>(): Snapshot<T> => ({
   result: null,
   error: null,
 });
+
+type ToolAgentResult = {
+  result?: unknown;
+  status?: string;
+  message?: string;
+  answer?: unknown;
+  aborted?: boolean;
+  subagentTrace?: { usage?: unknown };
+  tools_granted?: unknown;
+  tools_rejected?: unknown;
+};
+
+async function runToolAgent(
+  params: ThemeAgentOptions,
+  call: (operation: string, args: Record<string, unknown>, id: string, scope: 'account' | 'chat') => Promise<unknown>,
+  id: string,
+  scope: 'account' | 'chat',
+): Promise<ThemeAgentResult> {
+  for (const option of ['name', 'modelId', 'reasoningLevel', 'maxTokens'] as const) {
+    if (params[option] !== undefined) throw Error('ai_tool_option_unavailable:' + option);
+  }
+  const { input, systemPrompt, tools, maxLoops } = params;
+  if (
+    typeof input !== 'string' || !input.trim() ||
+    (systemPrompt !== undefined && (typeof systemPrompt !== 'string' || systemPrompt.length > 16384)) ||
+    !tools?.every(name => typeof name === 'string' && /^[a-zA-Z0-9_.-]{1,128}$/.test(name)) ||
+    (maxLoops !== undefined && (!Number.isInteger(maxLoops) || maxLoops < 1 || maxLoops > 50))
+  ) throw Error('ai_invalid_request');
+  if (tools.includes('spawn_subagent') || tools.includes('invoke_subagent')) {
+    throw Error('ai_recursive_agent_unavailable');
+  }
+  const output = await call('spawn_subagent', {
+    task: input,
+    system_prompt: systemPrompt,
+    tools: [...new Set(tools)],
+    max_loops: maxLoops,
+  }, id, scope) as ToolAgentResult | null;
+  const reply = (output?.result ?? output) as ToolAgentResult | null;
+  if (reply?.status === 'error') throw Error(
+    typeof reply.message === 'string' ? reply.message : 'ai_tools_failed',
+  );
+  if (reply?.status !== 'success' || typeof reply.answer !== 'string') {
+    throw Error('ai_invalid_response');
+  }
+  const names = (value: unknown) =>
+    Array.isArray(value) ? value.filter((name): name is string => typeof name === 'string') : [];
+  return {
+    text: reply.answer,
+    aborted: reply.aborted === true,
+    usage: reply.subagentTrace?.usage ?? null,
+    toolsGranted: names(reply.tools_granted),
+    toolsRejected: names(reply.tools_rejected),
+  };
+}
+
 let sequence = 0;
 function useAiOperation<P, T>(method: 'runAgent' | 'generateImage' | 'runDecision') {
-  const scope = useChatterState()?.scopeId;
+  const appearance = useChatterState();
+  const scope = appearance?.scopeId;
+  const widget = !!appearance?.widget;
+  const conversation = JSON.stringify([
+    appearance?.conversation?.viewId ?? 'main',
+    appearance?.conversation ? appearance.conversation.chatId : appearance?.activeChatId ?? null,
+  ]);
   const [state, setState] = useState<Snapshot<T>>(empty);
   const latest = useRef(state),
     active = useRef<{
-      key: string;
-      scope: string;
+      conversation?: string;
+      cancel: () => void;
+      detach: () => void;
       resolve: (value: SettingsResult<T>) => void;
     } | null>(null);
   const currentScope = useRef(scope);
   currentScope.current = scope;
+  const currentConversation = useRef(conversation);
+  currentConversation.current = conversation;
   const mounted = useRef(true),
     timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const publish = useCallback((value: Snapshot<T>, immediate = false) => {
@@ -66,7 +132,8 @@ function useAiOperation<P, T>(method: 'runAgent' | 'generateImage' | 'runDecisio
     const job = active.current;
     if (!job) return;
     active.current = null;
-    (window as any).chatter?.cancelAiRequest(job.key);
+    job.detach();
+    job.cancel();
     job.resolve({ ok: false, error: 'ai_canceled' });
     publish({ ...latest.current, running: false, status: 'canceled', error: 'ai_canceled' }, true);
   }, [publish]);
@@ -80,19 +147,42 @@ function useAiOperation<P, T>(method: 'runAgent' | 'generateImage' | 'runDecisio
       timer.current = null;
     };
   }, [scope, stop, publish]);
+  useEffect(() => {
+    if (active.current?.conversation !== undefined && active.current.conversation !== conversation) stop();
+    if (latest.current.conversation !== undefined && latest.current.conversation !== conversation) {
+      publish(empty<T>(), true);
+    }
+  }, [conversation, stop, publish]);
   const run = useCallback(
-    (params: P): Promise<SettingsResult<T>> => {
+    (params: P, signal?: AbortSignal): Promise<SettingsResult<T>> => {
       const bridge = (window as any).chatter;
-      if (!scope || !bridge?.[method])
+      if (signal?.aborted || !mounted.current || currentScope.current !== scope) {
+        return Promise.resolve({ ok: false, error: 'ai_canceled' });
+      }
+      const options = method === 'runAgent' ? params as ThemeAgentOptions | null : null;
+      const usesTools = Array.isArray(options?.tools) && options.tools.length > 0;
+      const toolScope = options?.scope ?? (widget ? 'account' : 'chat');
+      if (!scope || typeof (usesTools ? bridge?.callService : bridge?.[method]) !== 'function') {
         return Promise.resolve({ ok: false, error: 'ai_unavailable' });
+      }
       if (active.current) return Promise.resolve({ ok: false, error: 'ai_busy' });
       const key = 'ai-sdk-' + ++sequence;
-      publish({ ...empty<T>(), running: true, status: 'running' }, true);
+      const ownsConversation = usesTools && toolScope === 'chat' ? currentConversation.current : undefined;
+      publish({ ...empty<T>(), conversation: ownsConversation, running: true, status: 'running' }, true);
       return new Promise((resolve) => {
-        const job = { key, scope, resolve };
+        const abort = () => { if (active.current === job) stop(); };
+        const job = {
+          conversation: ownsConversation,
+          cancel: () => usesTools ? bridge.cancelServiceRequest(key) : bridge.cancelAiRequest(key),
+          detach: () => signal?.removeEventListener('abort', abort),
+          resolve,
+        };
         active.current = job;
+        signal?.addEventListener('abort', abort, { once: true });
+        if (signal?.aborted) { abort(); return; }
         const current = () =>
-          mounted.current && active.current === job && currentScope.current === scope;
+          mounted.current && active.current === job && currentScope.current === scope &&
+          (job.conversation === undefined || job.conversation === currentConversation.current);
         const progress = (event: ThemeAiEvent) => {
           if (!current()) return;
           const next = { ...latest.current };
@@ -104,11 +194,18 @@ function useAiOperation<P, T>(method: 'runAgent' | 'generateImage' | 'runDecisio
         void Promise.resolve()
           .then(() => {
             if (!current()) throw new Error('ai_canceled');
+            if (usesTools && options) {
+              if (toolScope !== 'chat' && toolScope !== 'account') throw Error('ai_invalid_request');
+              if (toolScope === 'account' && !widget) throw Error('runtime_account_scope_unavailable');
+              return runToolAgent(options, (operation, args, requestId, context) =>
+                bridge.callService(operation, args, requestId, context), key, toolScope) as Promise<T>;
+            }
             return bridge[method](params, progress, key) as Promise<T>;
           })
           .then((result) => {
             if (!current()) return;
             active.current = null;
+            job.detach();
             publish(
               {
                 ...latest.current,
@@ -124,23 +221,30 @@ function useAiOperation<P, T>(method: 'runAgent' | 'generateImage' | 'runDecisio
           })
           .catch((reason) => {
             if (!current()) return;
+            if (usesTools && reason?.message === 'runtime_canceled') {
+              stop();
+              return;
+            }
             active.current = null;
+            job.detach();
             const error = String(reason?.message ?? 'ai_failed');
             publish({ ...latest.current, running: false, status: 'error', error }, true);
             resolve({ ok: false, error });
           });
       });
     },
-    [scope, method, publish],
+    [scope, widget, method, publish, stop],
   );
   const clear = useCallback(() => {
     stop();
     publish(empty<T>(), true);
   }, [stop, publish]);
-  return { ...state, ready: !!scope, run, stop, clear };
+  const { running, text, reasoning, status, result, error } =
+    state.conversation === undefined || state.conversation === conversation ? state : empty<T>();
+  return { running, text, reasoning, status, result, error, ready: !!scope, run, stop, clear };
 }
 
-/** Independent text/reasoning generation. Starts only when run() is called. */
+/** Independent generation. Pass tool names to run an authorized ad-hoc subagent. */
 export function useAgent() {
   return useAiOperation<ThemeAgentOptions, ThemeAgentResult>('runAgent');
 }

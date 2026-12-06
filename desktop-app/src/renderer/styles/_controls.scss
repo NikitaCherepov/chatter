@@ -1,0 +1,76 @@
+// Shared by the native settings UI and the optional public SDK controls.
+@mixin primary-button {
+  padding: calc(8px * var(--appearance-density, 1)) calc(20px * var(--appearance-density, 1));
+  border-radius: var(--appearance-radius, 6px);
+  border: none;
+  background-color: var(--accent);
+  color: var(--accent-contrast);
+  font-size: calc(13px * var(--appearance-ui-scale, 1));
+  font-weight: 500;
+  cursor: pointer;
+  transition: opacity .15s;
+  align-self: flex-start;
+  &:hover { opacity: .85; }
+  &:disabled { opacity: .4; cursor: default; }
+}
+@mixin secondary-button {
+  padding: calc(8px * var(--appearance-density, 1)) calc(16px * var(--appearance-density, 1));
+  border-radius: var(--appearance-radius, 6px);
+  border: 1px solid var(--border-input);
+  background: none;
+  color: var(--text-secondary);
+  font-size: calc(13px * var(--appearance-ui-scale, 1));
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color .1s;
+  &:hover { background-color: var(--bg-modal-hover); }
+}
+
+// Native range control shared by Settings and the SDK.
+@mixin range-input {
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+
+  &:disabled {
+    opacity: .4;
+    cursor: not-allowed;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+  }
+
+  &::-webkit-slider-runnable-track {
+    height: 4px;
+    background: var(--border-medium);
+    border-radius: var(--appearance-radius, 2px);
+  }
+
+  &::-webkit-slider-thumb {
+    appearance: none;
+    width: 14px;
+    height: 14px;
+    margin-top: -5px;
+    border-radius: 50%;
+    background: var(--accent);
+    transition: transform .1s;
+
+    &:hover { transform: scale(1.2); }
+  }
+
+  &::-moz-range-track {
+    height: 4px;
+    background: var(--border-medium);
+    border-radius: var(--appearance-radius, 2px);
+  }
+
+  &::-moz-range-thumb {
+    width: 14px;
+    height: 14px;
+    border: 0;
+    border-radius: 50%;
+    background: var(--accent);
+  }
+}

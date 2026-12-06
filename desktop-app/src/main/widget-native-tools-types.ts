@@ -1,0 +1,16 @@
+import type { ThemeToolsState, ToolKind } from './tool-surfaces-types';
+
+export type WidgetNativeContext = {
+  scopeId: string;
+  viewId: string;
+  chatId: number | null;
+  visible: boolean;
+  tools?: ThemeToolsState;
+};
+export type WidgetNativeEvent =
+  | { token: string; channel: 'appearance-shell:custom-tool-call' | 'appearance-shell:custom-tool-cancel' | 'appearance-shell:tool-status'; value: unknown }
+  | { token: string; channel: 'tool-focus'; value: ToolKind };
+export type WidgetNativeCommand =
+  | { channel: 'context'; value: WidgetNativeContext | null }
+  | { channel: 'appearance-shell:custom-tools' | 'appearance-shell:custom-tool-result' | 'appearance-shell:tool-place'; value: unknown };
+

@@ -1,3 +1,7 @@
+import { dispatchCustomTool } from './custom-tool-registration';
+import { WidgetNativeTools, WIDGET_TOOL_KEY } from './widget-native-tools';
+import type { WidgetNativeCommand } from './widget-native-tools-types';
+import { EmbeddedWidgets, EMBEDDED_WIDGET_SCHEME } from './embedded-widgets';
 import {WidgetStore} from './widgets';
 import {ThemeToolHosts} from './theme-tool-hosts';
 import {TOOL_CATALOG} from './tool-surfaces-types';
@@ -53,9 +57,21 @@ function themeStore(owner: Electron.WebContents) {
   owner.once('destroyed', () => { close(); if (localAppearanceStore === entry) localAppearanceStore = undefined; });
   return store;
 }
+// Main UI watchdog is disabled pending a reliable responsiveness probe.
+const disabledRendererRecoveryState = { safeMode: false, reason: null, recoveredAt: null };
+ipcMain.handle('renderer:recovery-state', event => {
+  assertTrustedIpcSender(event);
+  if (event.sender !== mainWindow?.webContents) throw Error('renderer_recovery_unavailable');
+  return { ...disabledRendererRecoveryState };
+});
+ipcMain.handle('renderer:recovery-enable', event => {
+  assertTrustedIpcSender(event);
+  if (event.sender !== mainWindow?.webContents) throw Error('renderer_recovery_unavailable');
+  return { ...disabledRendererRecoveryState };
+});
 let localWidgets:WidgetStore|undefined;
 function widgetStore(owner:Electron.WebContents){
-  if(!localWidgets){localWidgets=new WidgetStore(path.join(app.getPath('userData'),'widgets'),path.join(app.getPath('userData'),'widget-state'));const store=localWidgets;const close=store.projects.watch(()=>{if(!owner.isDestroyed())owner.send('widgets:changed');});owner.once('destroyed',()=>{close();if(localWidgets===store)localWidgets=undefined;});}
+  if(!localWidgets){localWidgets=new WidgetStore(path.join(app.getPath('userData'),'widgets'),path.join(app.getPath('userData'),'widget-state'));const store=localWidgets;const close=store.watch(()=>{if(!owner.isDestroyed())owner.send('widgets:changed');});owner.once('destroyed',()=>{close();if(localWidgets===store)localWidgets=undefined;});}
   return localWidgets;
 }
 ipcMain.handle('widgets:manage',(event,payload:any)=>{assertTrustedIpcSender(event);return widgetStore(event.sender).manage(payload?.scope,payload);});
@@ -145,18 +161,42 @@ ipcMain.handle('mcp:cancel',(event,requestId:string)=>{
 });
 const execFileAsync = util.promisify(execFile);
 protocol.registerSchemesAsPrivileged([
+  { scheme: EMBEDDED_WIDGET_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
   { scheme: INTERACTIVE_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI:true, corsEnabled:true } },
   { scheme: 'chatter-theme', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
 ]);
 const themeToolHosts = new ThemeToolHosts({
-  focus: (key, id) => interactivePreviews.toolFocused(key, id),
+  focus: (key, id) => {
+    if (key.startsWith(WIDGET_TOOL_KEY)) widgetNativeTools.focus(key, id);
+    else interactivePreviews.toolFocused(key, id);
+  },
   browser: toolId => toolId === 'youtube-music' ? youtubeMusicBrowser : chatterBrowser,
   openExternal: url => openExternalHttpUrl(url),
   load: (contents, query) => !app.isPackaged
     ? contents.loadURL('http://localhost:5173/?' + new URLSearchParams(query))
     : contents.loadFile(getRendererEntryPath(), { query }),
 });
-const interactivePreviews = new InteractivePreviews(undefined,(owner,url)=>{try{return themeStore(owner).readAsset(url);}catch{return widgetStore(owner).projects.readAsset(url);}}, new ThemeStorage(path.join(app.getPath('userData'), 'theme-state')),themeToolHosts);
+const themeStorage = new ThemeStorage(path.join(app.getPath('userData'), 'theme-state'));
+const widgetNativeTools = new WidgetNativeTools(themeToolHosts);
+const embeddedWidgets = new EmbeddedWidgets(themeStorage,
+  url => widgetStore(mainWindow!.webContents).projects.readAsset(url), widgetNativeTools);
+const interactivePreviews = new InteractivePreviews(undefined,(owner,url)=>{try{return themeStore(owner).readAsset(url);}catch{return widgetStore(owner).projects.readAsset(url);}}, themeStorage,themeToolHosts);
+ipcMain.handle('widgets:prepare-dom', (event, payload: any) => {
+  assertTrustedIpcSender(event);
+  const store = widgetStore(event.sender);
+  const storageId = store.storageId(payload?.scope, payload?.instanceId);
+  const snapshot = store.load(payload.scope);
+  const instance = snapshot.instances.find(item => item.id === payload.instanceId)!;
+  const profile = snapshot.profiles.find(item => item.id === instance.projectId);
+  if (!profile?.shell) throw Error('widget_shell_required');
+  return embeddedWidgets.prepare(event.sender, { entry: profile.shell.entry, files: profile.shell.files, assets: profile.shell.assets }, storageId, { scope: payload.scope, instanceId: instance.id });
+});
+ipcMain.handle('widgets:native-command', (event, token: string, command: WidgetNativeCommand) => {
+  assertTrustedIpcSender(event);
+  widgetNativeTools.message(event.sender, token, command);
+});
+ipcMain.handle('widgets:dom-storage', (event, token: string, request: any) => { assertTrustedIpcSender(event); return embeddedWidgets.storageRequest(event.sender, token, request); });
+ipcMain.handle('widgets:release-dom', (event, token: string) => { assertTrustedIpcSender(event); embeddedWidgets.release(event.sender, token); });
 const attachmentPicker = new AttachmentPicker();
 const attachmentPickerOwners = new Set<number>();
 ipcMain.handle(
@@ -243,7 +283,18 @@ ipcMain.handle('interactive-preview:place', (event, placement: InteractivePlacem
   assertTrustedIpcSender(event);
   interactivePreviews.place(event.sender, placement);
 });
-ipcMain.handle('theme-tools:request',(event,payload)=>{assertTrustedIpcSender(event);return interactivePreviews.requestCustomTool(event.sender,payload);});
+ipcMain.handle('theme-tools:request', (event, payload) => {
+  assertTrustedIpcSender(event);
+  const chatId = payload?.chatId;
+  if (!Number.isSafeInteger(chatId) || chatId <= 0) throw Error('theme_tool_chat_required');
+  const shell = interactivePreviews.customToolSource(event.sender, chatId);
+  const widgets = widgetNativeTools.sources(event.sender, chatId);
+  return dispatchCustomTool(shell ? [shell, ...widgets] : widgets, chatId, payload);
+});
+ipcMain.handle('interactive-preview:runtime-resource', (event, id: string, scopeId: string, notice: unknown) => {
+  assertTrustedIpcSender(event);
+  interactivePreviews.forwardRuntimeResource(event.sender, id, scopeId, notice);
+});
 ipcMain.handle('interactive-preview:appearance-state', (event, id: string, state: AppearanceShellState) => {
   assertTrustedIpcSender(event);
   interactivePreviews.updateAppearanceState(event.sender, id, state);
@@ -1528,6 +1579,15 @@ function createWindow() {
     }
   });
 
+  const widgetWindow = mainWindow;
+  const widgetContents = widgetWindow.webContents;
+  const syncWidgetVisibility = () => embeddedWidgets.setVisibility(widgetContents, widgetWindow.isVisible() && !widgetWindow.isMinimized());
+  widgetWindow.on('show', syncWidgetVisibility).on('hide', syncWidgetVisibility).on('minimize', syncWidgetVisibility).on('restore', syncWidgetVisibility);
+  syncWidgetVisibility();
+  widgetWindow.once('closed', () => {
+    widgetWindow.removeListener('show', syncWidgetVisibility).removeListener('hide', syncWidgetVisibility).removeListener('minimize', syncWidgetVisibility).removeListener('restore', syncWidgetVisibility);
+    embeddedWidgets.releaseOwner(widgetContents);
+  });
   if (isDev) {
     mainWindow.loadURL('http://localhost:5173');
     mainWindow.webContents.openDevTools();
@@ -3219,16 +3279,16 @@ function setupContentSecurityPolicy(): void {
           'http://127.0.0.1:3050',
           'ws://127.0.0.1:3050',
     ];
-    const connectSources = ["'self'", ...serverCspSources(), ...developmentSources];
+    const connectSources = ["'self'", EMBEDDED_WIDGET_SCHEME + ":", "data:", "blob:", ...serverCspSources(), ...developmentSources];
     const scriptSources = [
-      "'self'",
+      "'self'", EMBEDDED_WIDGET_SCHEME + ":",
       ...(!app.isPackaged ? ["'unsafe-eval'", "'unsafe-inline'"] : []),
     ];
     const imageSources = [
       "'self'",
       'data:',
       'blob:',
-      'chatter-theme:',
+      'chatter-theme:', EMBEDDED_WIDGET_SCHEME + ':',
       // Markdown messages may include external HTTPS images. This does not
       // grant remote scripts, frames, media or fetch requests any new access.
       'https:',
@@ -3241,9 +3301,9 @@ function setupContentSecurityPolicy(): void {
       "default-src 'self'",
       `script-src ${scriptSources.join(' ')}`,
       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-      "font-src 'self' data: https://fonts.gstatic.com",
+      `font-src 'self' data: chatter-theme: ${EMBEDDED_WIDGET_SCHEME}: https://fonts.gstatic.com`,
       `img-src ${imageSources.join(' ')}`,
-      `media-src ${["'self'", 'data:', 'blob:', ...serverCspSources().filter((source) => source.startsWith('http'))].join(' ')}`,
+      `media-src ${["'self'", 'data:', 'blob:', EMBEDDED_WIDGET_SCHEME + ":", ...serverCspSources().filter((source) => source.startsWith('http'))].join(' ')}`,
       `connect-src ${connectSources.join(' ')}`,
       "worker-src 'self' blob:",
       "object-src 'none'",
@@ -3417,6 +3477,7 @@ if (!hasSingleInstanceLock) {
     loadNotificationSettings();
     loadBrowserRuntimeSettings();
     loadTrustedServerOrigin();
+    protocol.handle(EMBEDDED_WIDGET_SCHEME, request => embeddedWidgets.response(request.url));
     protocol.handle('chatter-theme', request => appearanceImageResponse(request, host => localAppearanceStore?.store.assetHost === host ? localAppearanceStore.store : localWidgets?.projects.assetHost===host?localWidgets.projects:undefined));
     setupContentSecurityPolicy();
     if (process.platform !== 'darwin') {

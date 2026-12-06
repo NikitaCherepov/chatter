@@ -65,6 +65,18 @@ try {
   assert.equal((await request('not_a_tool')).status, 400);
   assert.equal((await request('get_user_time', [])).status, 400);
   assert.throws(() => runtimeToolCatalog(82), /user_not_approved/);
+  const rp = (await createConfiguredChat(81, {})).chatId;
+  const { updateChatMemorySettings } = await import('../src/services/memory-foundation.js');
+  updateChatMemorySettings(81, rp, { roleplay_mode: 1 });
+  const roleplay = (await (await request('tools.list', {}, { chatId: rp })).json()).tools;
+  assert(roleplay.some((t: any) => t.function.name === 'read_chat_context'));
+  for (const operation of ['get_smart_devices', 'control_smart_home']) {
+    assert(!roleplay.some((t: any) => t.function.name === operation));
+    const denied = await request(operation, {}, { chatId: rp });
+    assert.equal(denied.status, 400);
+    assert.deepEqual(await denied.json(), { error: 'runtime_tool_unavailable' });
+    assert(runtimeToolCatalog(81).some(t => t.function.name === operation));
+  }
   const other = (await createConfiguredChat(83, {})).chatId;
   assert.throws(() => runtimeToolCatalog(81, other), /runtime_chat_unavailable/);
   assert.equal((await request('get_user_time', {}, { chatId: other })).status, 400);

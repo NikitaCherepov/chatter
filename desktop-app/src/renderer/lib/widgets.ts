@@ -2,7 +2,6 @@ import { useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from './auth';
 import { API_BASE } from './api';
-import { validateAppearanceCode } from './appearance-validation';
 import type { WidgetSnapshot } from '../../main/widgets';
 const commandVersions = new Map<string, number>();
 /** Use the existing shared query cache so a drop is visible before disk IPC completes. */
@@ -22,6 +21,7 @@ export function applyWidgetLayout(
     'collapsed',
     'placement',
     'chrome',
+    'sizing',
     'dockPosition',
   ] as const)
     if (patch[field] !== undefined) (instance as any)[field] = patch[field];
@@ -41,7 +41,7 @@ export function applyWidgetLayout(
   }
   return { ...snapshot, instances };
 }
-export function useWidgets() {
+export function useWidgets(enabled = true) {
   const { user } = useAuth(),
     client = useQueryClient(),
     scope = JSON.stringify([API_BASE, user?.id]),
@@ -51,25 +51,16 @@ export function useWidgets() {
   const query = useQuery({
     queryKey: key,
     queryFn: load,
-    enabled: !!user && !!window.electronAPI?.localWidgets,
+    enabled: enabled && !!user && !!window.electronAPI?.localWidgets,
   });
   useEffect(
-    () =>
-      window.electronAPI?.onWidgetsChanged(() => {
+    () => enabled ?
+      window.electronAPI?.onWidgetsChanged?.(() => {
         void client.invalidateQueries({ queryKey: ['widgets'] });
-      }),
-    [client],
+      }) : undefined,
+    [client, enabled],
   );
   const command = async (action: string, params: object = {}) => {
-    if (action === 'install') {
-      const draft = await window.electronAPI.localWidgets({
-        action: 'read-draft',
-        scope,
-        ...params,
-        id: (params as any).projectId,
-      });
-      await validateAppearanceCode(draft);
-    }
     const version = (commandVersions.get(scope) ?? 0) + 1;
     commandVersions.set(scope, version);
     const previous = client.getQueryData<WidgetSnapshot>(key);

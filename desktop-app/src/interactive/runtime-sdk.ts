@@ -1,113 +1,174 @@
 import * as React from 'react';
 import { useChatterState } from './chatter-state';
 import { useThemeEffects } from './effects-sdk';
-import { type RuntimeOperation } from '../main/runtime-services-types';
+import { matchesRuntimeResource, type RuntimeOperation, type RuntimeResourceEvent, type RuntimeServiceContext } from '../main/runtime-services-types';
 export type { RuntimeOperation } from '../main/runtime-services-types';
 let sequence = 0;
+
+export type RuntimeToolOptions = { scope?: RuntimeServiceContext };
+export type RuntimeToolResourceOptions = RuntimeToolOptions & { intervalMs?: number; enabled?: boolean; live?: boolean };
 /** Any live Chatter tool, using its original JSON arguments and existing tool approval settings. */
-function useRuntimeCall<T = unknown>(operation: RuntimeOperation, identity: string) {
-  const scope = useChatterState()?.scopeId,
-    token = JSON.stringify([scope, operation, identity]),
-    owner = React.useRef(token);
+function useRuntimeCall<T = unknown>(operation: RuntimeOperation, identity: string, requestedScope?: RuntimeServiceContext) {
+  const appearance = useChatterState();
+  const scope = appearance?.scopeId;
+  const conversation = appearance?.conversation;
+  const widget = Boolean(appearance?.widget);
+  const context = requestedScope ?? (widget ? 'account' : 'chat');
+  const viewId = context === 'account' ? null : conversation?.viewId ?? 'main';
+  const chatId = context === 'account' ? null : conversation ? conversation.chatId : appearance?.activeChatId ?? null;
+  const token = React.useMemo(() => Symbol(), [scope, viewId, chatId, widget, operation, identity, context, requestedScope]);
+  const owner = React.useRef(token);
   owner.current = token;
+  const mounted = React.useRef(true);
+  const active = React.useRef<{ id: string; token: symbol; detachSignal: () => void } | null>(null);
   const [state, setState] = React.useState({
+    token,
     running: false,
     data: undefined as T | undefined,
     error: null as string | null,
   });
-  const active = React.useRef<string | null>(null),
-    mounted = React.useRef(true);
+
   const stop = React.useCallback(() => {
-    const id = active.current;
+    const current = active.current;
+    if (current?.token !== token) return;
     active.current = null;
-    if (id) {
-      (window as any).chatter.cancelServiceRequest(id);
-      if (mounted.current) setState((s) => ({ ...s, running: false, error: null }));
+    current.detachSignal();
+    (window as any).chatter.cancelServiceRequest(current.id);
+    if (mounted.current && owner.current === token) {
+      setState(previous => previous.token === token ? { ...previous, running: false, error: null } : previous);
     }
-  }, []);
+  }, [token]);
+
   React.useEffect(() => {
     mounted.current = true;
-    setState({ running: false, data: undefined, error: null });
     return () => {
       mounted.current = false;
       stop();
     };
-  }, [token, stop]);
+  }, [stop]);
+
   const run = React.useCallback(
-    async (params: Record<string, unknown> = {}) => {
-      if (active.current) return { ok: false as const, error: 'runtime_busy' };
+    async (params: Record<string, unknown> = {}, signal?: AbortSignal) => {
+      if (signal?.aborted || !mounted.current || owner.current !== token) return { ok: false as const, error: 'runtime_canceled' };
       if (!scope) return { ok: false as const, error: 'runtime_unavailable' };
+      const previous = active.current;
+      if (previous?.token === token) return { ok: false as const, error: 'runtime_busy' };
+      if (previous) {
+        previous.detachSignal();
+        (window as any).chatter.cancelServiceRequest(previous.id);
+      }
+
       const id = 'runtime-sdk-' + ++sequence;
-      active.current = id;
-      setState((s) => ({ ...s, running: true, error: null }));
+      const onAbort = () => { if (active.current === request) stop(); };
+      const request = { id, token, detachSignal: () => signal?.removeEventListener('abort', onAbort) };
+      active.current = request;
+      signal?.addEventListener('abort', onAbort, { once: true });
+      setState(current => ({
+        token,
+        running: true,
+        data: current.token === token ? current.data : undefined,
+        error: null,
+      }));
+      const ownsRequest = () => active.current === request && owner.current === token && mounted.current;
       try {
-        const data = (await (window as any).chatter.callService(operation, params, id)) as T;
-        if (active.current !== id || owner.current !== token || !mounted.current)
-          return { ok: false as const, error: 'runtime_canceled' };
-        setState({ running: false, data, error: null });
+        const data = (await (window as any).chatter.callService(operation, params, id, requestedScope)) as T;
+        if (!ownsRequest()) return { ok: false as const, error: 'runtime_canceled' };
+        setState({ token, running: false, data, error: null });
         return { ok: true as const, value: data };
       } catch (reason: any) {
+        if (!ownsRequest()) return { ok: false as const, error: 'runtime_canceled' };
         const error = String(reason?.message ?? 'runtime_service_failed');
-        if (active.current === id && mounted.current && owner.current === token)
-          setState((s) => ({ ...s, running: false, error }));
+        setState(current => ({ ...current, running: false, error }));
         return { ok: false as const, error };
       } finally {
-        if (active.current === id) active.current = null;
+        request.detachSignal();
+        if (active.current === request) active.current = null;
       }
     },
-    [operation, scope, token],
+    [operation, scope, token, requestedScope, stop],
   );
-  return { ...state, run, stop };
+
+  const current = state.token === token;
+  return { data: current ? state.data : undefined, error: current ? state.error : null, running: current && state.running, run, stop };
 }
-export function useRuntimeAction<T = unknown>(operation: RuntimeOperation) {
-  return useRuntimeCall<T>(operation, '');
+export function useRuntimeAction<T = unknown>(operation: RuntimeOperation, options: RuntimeToolOptions = {}) {
+  return useRuntimeCall<T>(operation, '', options.scope);
 }
 export function useRuntimeResource<T = unknown>(
   operation: RuntimeOperation,
   params: Record<string, unknown> = {},
-  options: { intervalMs?: number; enabled?: boolean } = {},
+  options: RuntimeToolResourceOptions = {},
 ) {
   const key = JSON.stringify(params),
-    action = useRuntimeCall<T>(operation, key),
+    action = useRuntimeCall<T>(operation, key, options.scope),
     visible = useThemeEffects().visible;
-  const [paused, setPaused] = React.useState(false),
-    [revision, reload] = React.useReducer((n) => n + 1, 0);
+  const [paused, setPaused] = React.useState(false);
+  const refreshCurrent = React.useRef<(() => void) | null>(null);
+  const [revision, retry] = React.useReducer((n) => n + 1, 0);
   React.useEffect(() => {
     if (paused || options.enabled === false || !visible) return;
-    let disposed = false,
-      timer: ReturnType<typeof setTimeout> | undefined;
-    const update = async () => {
-      await action.run(JSON.parse(key));
-      if (!disposed && Number.isFinite(options.intervalMs) && Number(options.intervalMs) > 0)
-        timer = setTimeout(update, Number(options.intervalMs));
-    };
-    void update();
+    const query = JSON.parse(key) as Record<string, unknown>;
+    let disposed = false;
+    let reading = false;
+    let readAgain = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    function clearTimer() {
+      if (timer !== undefined) clearTimeout(timer);
+      timer = undefined;
+    }
+    function schedule(delay: number) {
+      clearTimer();
+      timer = setTimeout(refresh, delay);
+    }
+    function refresh() {
+      if (disposed) return;
+      clearTimer();
+      if (reading) {
+        readAgain = true;
+        return;
+      }
+      reading = true;
+      void action.run(query).finally(() => {
+        reading = false;
+        if (disposed) return;
+        if (readAgain) {
+          readAgain = false;
+          schedule(0);
+        } else if (options.intervalMs !== undefined && Number.isFinite(options.intervalMs) && options.intervalMs > 0) {
+          schedule(options.intervalMs);
+        }
+      });
+    }
+
+    const unsubscribe = options.live ? (window as any).chatter?.subscribeRuntimeResources?.((event: RuntimeResourceEvent) => {
+      if (disposed || !matchesRuntimeResource(event, operation, query)) return;
+      if (reading) readAgain = true;
+      else schedule(0);
+    }) : undefined;
+    refreshCurrent.current = refresh;
+    refresh();
     return () => {
       disposed = true;
-      if (timer) clearTimeout(timer);
+      refreshCurrent.current = null;
+      unsubscribe?.();
+      clearTimer();
       action.stop();
     };
   }, [
-    paused,
-    operation,
-    key,
-    options.enabled,
-    options.intervalMs,
-    visible,
-    revision,
-    action.run,
-    action.stop,
+    paused, operation, key, options.enabled, options.intervalMs, options.live,
+    visible, revision, action.run, action.stop,
   ]);
   return {
     ...action,
-    error: action.error,
     stop: () => {
       setPaused(true);
       action.stop();
     },
     refresh: () => {
       setPaused(false);
-      reload();
+      if (refreshCurrent.current) refreshCurrent.current();
+      else retry();
     },
     loading: action.running && action.data === undefined,
   };
@@ -134,10 +195,10 @@ export function useWidget() {
 }
 
 /** The live catalog includes original descriptions and argument schemas. */
-export function useToolCatalog() {
+export function useToolCatalog(options: RuntimeToolOptions = {}) {
   return useRuntimeResource<{
     tools: import('../main/runtime-services-types').RuntimeToolDefinition[];
-  }>('tools.list');
+  }>('tools.list', {}, options);
 }
 export const useTool = useRuntimeAction;
 export const useToolResource = useRuntimeResource;

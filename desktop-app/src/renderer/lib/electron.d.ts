@@ -6,6 +6,15 @@ export {};
 declare global {
   interface Window {
     electronAPI: {
+      onEmbeddedWidgetVisibility: (callback:(event:{token:string;visible:boolean})=>void)=>()=>void;
+      sendWidgetNativeCommand: (token: string, command: import('../../main/widget-native-tools-types').WidgetNativeCommand) => Promise<void>;
+      onWidgetNativeEvent: (callback: (event: import('../../main/widget-native-tools-types').WidgetNativeEvent) => void) => () => void;
+      prepareEmbeddedWidget: (payload: { scope?: string; instanceId?: string }) => Promise<{token: string; nativeToken?: string; url: string; assetBase: string; hostVisible: boolean; imports: string[]; assets: Record<string,string>}>;
+      embeddedWidgetStorage: (token: string, request: import('../../main/theme-storage-types').ThemeStorageRequest) => Promise<import('../../main/theme-storage-types').ThemeStorageSnapshot>;
+      releaseEmbeddedWidget: (token: string) => Promise<void>;
+      onEmbeddedWidgetStorage: (callback: (event: {token:string;snapshot:import('../../main/theme-storage-types').ThemeStorageSnapshot})=>void)=>()=>void;
+      rendererRecoveryState: () => Promise<import('../../main/renderer-recovery').RendererRecoveryState>;
+      rendererRecoveryEnable: () => Promise<import('../../main/renderer-recovery').RendererRecoveryState>;
       writeClipboardText: (text: string) => Promise<void>;
       pickAttachmentFiles: (kind?: 'profile-image'|'import-character'|'import-personas'|'import-chats'|'import-backup') => Promise<{ canceled: boolean; selectionId?: string; files: { index: number; name: string; size: number }[] }>;
       readPickedAttachment: (id: string, index: number) => Promise<ArrayBuffer>;
@@ -19,6 +28,7 @@ declare global {
       interactiveSnapshot:(id:string)=>Promise<string|null>;
       interactivePlace: (placement: InteractivePlacement) => Promise<void>;
       interactiveStop: (id: string) => Promise<void>;
+      appearanceRuntimeResource: (id: string, scopeId: string, event: import('../../main/runtime-services-types').RuntimeResourceEvent) => Promise<void>;
       appearanceShellState: (id: string, state: AppearanceShellState) => Promise<void>;
       appearanceImageResult: (id: string, requestId: string, url: string | null) => Promise<void>;
       appearanceDocumentResult: (id: string, requestId: string, result: unknown, error?: string) => Promise<void>;

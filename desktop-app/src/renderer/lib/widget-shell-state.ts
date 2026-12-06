@@ -5,12 +5,13 @@ import {
 import type { WidgetInstance } from '../../main/widgets';
 export function widgetShellState(
   scope: string,
-  instance: Pick<WidgetInstance, 'id' | 'projectId' | 'placement'>,
+  instance: Pick<WidgetInstance, 'id' | 'projectId' | 'placement' | 'sizing'>,
   measured: { width: number; height: number },
   palette: Record<string, string>,
+  workspace?: AppearanceShellState,
+  notifications?: AppearanceShellState['notifications'],
 ): AppearanceShellState {
-  return {
-    scopeId: scope + ':' + instance.id,
+  const base: AppearanceShellState = workspace ?? {
     chats: [],
     folders: [],
     sections: [],
@@ -50,10 +51,20 @@ export function widgetShellState(
     labels: Object.fromEntries(
       APPEARANCE_LABEL_KEYS.map((key) => [key, key]),
     ) as AppearanceShellState['labels'],
+  };
+  return {
+    ...base,
+    scopeId: JSON.stringify([scope, instance.id, workspace?.scopeId]),
+    notifications,
     widget: {
       instanceId: instance.id,
       projectId: instance.projectId,
-      layout: { placement: instance.placement, ...measured },
+      layout: {
+        placement: instance.placement,
+        ...measured,
+        sizing: instance.placement === 'floating' || instance.placement === 'panel'
+          ? instance.sizing ?? 'content' : 'fixed',
+      },
       palette,
     },
   };

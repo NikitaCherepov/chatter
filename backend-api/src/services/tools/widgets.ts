@@ -6,7 +6,7 @@ export const getWidgetDocsTool: Tool = {
     function: {
       name: 'get_widget_docs',
       description:
-        'Read the desktop widget guide, shared SDK paths, local projects and installed instances. Call before creating/editing widgets. Write files with existing file tools; the user adds widgets in Settings. Read-only; no preview tool.',
+        'Read the desktop widget guide, shared SDK paths, local projects and installed instances. Call before creating or editing widgets. The guide includes ready-to-copy React examples. Use its account-wide tools, persistent state, tool-enabled agents and live server results as appropriate. Write project files with the existing file tools. Installed widgets update automatically after validation. The user adds new widgets in Settings. Read-only.',
       parameters: { type: 'object', properties: {}, additionalProperties: false, required: [] },
     },
   },

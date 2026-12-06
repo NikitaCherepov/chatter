@@ -35,6 +35,61 @@ for (const change of [{ chatId: 6 }, { messageId: 11 }, { variantIndex: 1 }, { u
 for (const url of ['/api/v1/images/../../admin', '//evil.example/p.png', 'javascript:alert(1)', '/api/v1/attachments/../../../secret'])
   assert.equal(allowedAppearanceImage(url), false);
 
+const { createWidgetMediaSources } = require('../src/renderer/lib/widget-media.ts');
+let widgetState = { ...state, scopeId: 'account', composer: { items: [
+  { id: 'image-1', kind: 'image' },
+  { id: 'file-1', kind: 'file' },
+] } };
+const fetchImage = globalThis.fetch;
+const fetched: { url: string; options: RequestInit }[] = [];
+let mediaUpdates = 0;
+const widgetMedia = createWidgetMediaSources({
+  getState: () => widgetState,
+  onChange: () => { mediaUpdates++; },
+  resolveImageUrl: (url: string, width?: number) => 'https://server.example' + url + '?token=private&width=' + width,
+  resolvePendingImage: () => 'data:image/png;base64,AQID',
+});
+try {
+  globalThis.fetch = async (input, options = {}) => {
+    const url = String(input);
+    fetched.push({ url, options });
+    if (url.includes('attached.png')) return new Promise((_resolve, reject) => {
+      options.signal!.addEventListener('abort', () => reject(options.signal!.reason), { once: true });
+    });
+    return new Response(new Uint8Array([1, 2, 3]), { headers: { 'Content-Type': 'image/png' } });
+  };
+  assert.equal(widgetMedia.api.imageSource(10, 'https://img.example/web.png'), 'https://img.example/web.png');
+  assert.equal(widgetMedia.api.imageSource(10, 'https://evil.example/code.png'), '');
+  assert.equal(widgetMedia.api.pendingAttachmentSource('file-1'), '');
+  assert.equal(widgetMedia.api.pendingAttachmentSource('image-1'), 'data:image/png;base64,AQID');
+  assert.equal(widgetMedia.api.canResolveImageSource(10, request.url), true);
+  assert.equal(widgetMedia.api.imageSource(10, request.url, 99999), '');
+  await new Promise(resolve => setImmediate(resolve));
+  const thumbnail = widgetMedia.api.imageSource(10, request.url, 99999);
+  assert.match(thumbnail, /^blob:/);
+  assert.equal(thumbnail.includes('private'), false, 'the authenticated token stays in renderer fetch');
+  assert.deepEqual(new Uint8Array(await (await fetchImage(thumbnail)).arrayBuffer()), new Uint8Array([1, 2, 3]));
+  assert.equal(fetched[0].url.endsWith('width=1600'), true);
+  assert.equal(fetched[0].options.credentials, 'omit');
+  const full = await widgetMedia.api.waitForFullImageSource(10, request.url);
+  assert.equal(widgetMedia.api.fullImageSource(10, request.url), full);
+  assert.equal(fetched.length, 2, 'same source and size share a fetch');
+  assert.equal(fetched[1].url.endsWith('width=undefined'), true);
+  assert.equal(mediaUpdates, 2);
+  const slow = widgetMedia.api.waitForFullImageSource(10, '/api/v1/images/attached.png');
+  await new Promise(resolve => setImmediate(resolve));
+  widgetState = { ...widgetState, scopeId: 'next-account', messages: [] };
+  widgetMedia.prune();
+  assert.equal(await slow, '');
+  assert.equal(fetched[2].options.signal?.aborted, true);
+  assert.equal(widgetMedia.api.canResolveImageSource(10, request.url), false);
+  await assert.rejects(() => fetchImage(thumbnail), 'the previous account Blob URL has been revoked');
+  await assert.rejects(() => fetchImage(full), 'the full-size Blob URL has been revoked too');
+} finally {
+  widgetMedia.dispose();
+  globalThis.fetch = fetchImage;
+}
+
 let api: any, activated = false;
 const events = new Map(), windowEvents = new Map(), sent: any[] = [];
 const preload = fs.readFileSync(new URL('../src/main/appearance-shell-preload.ts', import.meta.url), 'utf8');

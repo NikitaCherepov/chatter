@@ -14,7 +14,7 @@
   font-size: calc(13px * var(--appearance-ui-scale, 1));
   transition: box-shadow 0.16s;
 }
-.window[data-editing='true'] {
+.window[data-editing="true"] {
   box-shadow:
     0 0 0 1px color-mix(in srgb, var(--accent) 25%, transparent),
     var(--shadow-dropdown);
@@ -24,9 +24,10 @@
   min-width: 0;
   min-height: 0;
   position: relative;
-  padding-bottom: 5px;
+  overflow: auto;
+  scrollbar-width: thin;
 }
-.content > [role='alert'] {
+.content > [role="alert"] {
   padding: 10px;
   overflow: auto;
   max-height: 100%;
@@ -78,7 +79,7 @@
 .inline .content {
   padding: 0;
 }
-.window.inline[data-editing='true'] {
+.window.inline[data-editing="true"] {
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 25%, transparent);
 }
 .hoverToolbar {
@@ -148,7 +149,7 @@
 .sideDock {
   flex-direction: column;
 }
-.dock[data-dock-active='false'] {
+.dock[data-dock-active="false"] {
   pointer-events: none;
 }
 .dockItem {
@@ -162,58 +163,25 @@
 .dockItem > .window {
   max-width: 100%;
 }
-.headerDock .dockItem {
-  max-width: 240px;
-}
 .dockBulge {
   position: absolute;
   z-index: -1;
-  top: -8px;
-  bottom: -12px;
   left: 0;
+  top: calc(100% + var(--widget-panel-inset, 0px) - var(--widget-header-outset, 0px) - 1px);
+  height: 20px;
+  overflow: visible;
   pointer-events: none;
-  transform-origin: 50% 25%;
-  border-radius: var(--appearance-radius, 13px);
-  background: var(--bg-secondary);
-  box-shadow:
-    0 5px 9px color-mix(in srgb, var(--accent) 10%, transparent),
-    inset 0 -1px color-mix(in srgb, var(--accent) 15%, transparent);
+  transform-origin: 50% 0;
+  fill: var(--bg-secondary);
+  filter: drop-shadow(
+    0 3px 3px color-mix(in srgb, var(--accent) 8%, transparent)
+  );
 }
-.placeholder {
-  position: relative;
-  z-index: 1;
-  flex: 0 0 auto;
-  align-self: stretch;
-  min-height: 0;
-  display: grid;
-  place-items: center;
-  border: 1px solid color-mix(in srgb, var(--accent) 18%, transparent);
-  border-radius: var(--appearance-radius, 7px);
-  color: var(--text-hint);
-  background: color-mix(in srgb, var(--accent) 4%, transparent);
-  font-size: 16px;
-}
-.dragPreview {
-  border: 1px solid var(--border-light);
-  border-radius: var(--appearance-radius, 10px);
-  overflow: hidden;
-  box-shadow: var(--shadow-modal);
-  background: var(--bg-primary);
-  color: var(--text-primary);
-  transform: rotate(-1deg);
-  pointer-events: none;
-}
-.dragPreview img {
-  width: 100%;
-  height: auto;
-  max-height: 220px;
-  object-fit: contain;
-  display: block;
-}
-.dragPreview > span {
-  display: block;
-  padding: 18px;
-  font-size: calc(13px * var(--appearance-ui-scale, 1));
+.sideDock .dockBulge {
+  top: 0;
+  height: 55%;
+  fill: var(--bg-input);
+  transform-origin: 50% 50%;
 }
 .error {
   position: fixed;
@@ -232,40 +200,9 @@
 @media (prefers-reduced-motion: reduce) {
   .window,
   .dockItem,
-  .dockBulge,
-  .placeholder {
+  .dockBulge {
     transition: none !important;
   }
-}
-
-.headerPlaceholder {
-  position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  z-index: 1;
-  display: grid;
-  place-items: center;
-  pointer-events: none;
-  border-radius: var(--appearance-radius, 7px);
-  background: color-mix(in srgb, var(--accent) 4%, transparent);
-  color: var(--text-hint);
-  font-size: 16px;
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 12%, transparent);
-}
-
-.frozen {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: fill;
-  pointer-events: none;
-}
-
-.headerDock .dockBulge {
-  top: calc(-1 * var(--widget-panel-inset, 0px) - 1px);
-  bottom: calc(-1 * var(--widget-panel-inset, 0px) - 10px);
 }
 
 .anchor {
@@ -277,15 +214,13 @@
   max-width: 100%;
   flex-shrink: 0;
 }
-.landingInPlace {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
+.window[data-widget-held="true"] {
   pointer-events: none;
-  border-radius: var(--appearance-radius, 7px);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 12%, transparent);
-  background: color-mix(in srgb, var(--accent) 4%, transparent);
-  color: var(--text-hint);
-  font-size: 16px;
+  box-shadow: var(--shadow-modal);
+}
+.window[data-widget-free-drag="true"] {
+  border: 0;
+}
+.window.inline[data-widget-held="true"] {
+  box-shadow: none;
 }

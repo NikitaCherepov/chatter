@@ -3595,6 +3595,13 @@
 .headerIdentity {grid-column:1;grid-row:1;display:flex;align-items:center;gap:calc(16px * var(--appearance-density,1));min-width:0;align-self:stretch;
  .chatTitle{flex:0 1 auto;}
  &:has([data-dock-active='true']) .chatTitle{max-width:45%;}}
-.headerWidgetSpace {flex:1;min-width:0;align-self:stretch;}
+// Let inline controls use the space around the title without increasing the header height.
+.headerWidgetSpace {
+  --widget-header-outset: calc(var(--widget-panel-inset, 0px) / 2);
+  flex: 1;
+  min-width: 0;
+  align-self: stretch;
+  margin-block: calc(0px - var(--widget-header-outset));
+}
 
 .chatTopBar {--widget-panel-inset:calc(18px * var(--appearance-density,1));}.chatTopBarCompact{--widget-panel-inset:calc(12px * var(--appearance-density,1));}

@@ -1,3 +1,5 @@
+import { boundedCustomToolJson, parseCustomToolRegistration, type CustomToolRegistration, type CustomToolSource } from './custom-tool-registration';
+import { parseRuntimeResourceEvent } from './runtime-services-types';
 import {InteractiveSample} from './interactive-sample';
 import {appearanceConversation} from './appearance-shell-types';
 import { parseToolPlacement, type ThemeToolPlacement } from './tool-surfaces-types';
@@ -21,6 +23,7 @@ type Entry = {
   visible: boolean; timer?: ReturnType<typeof setInterval>; deadline?: ReturnType<typeof setTimeout>;
   runtimeVisible?:boolean;
   ready?:boolean;
+  sample?: boolean;
   failureDetail?:string;
   failureStack?:string;
   isolated: Session;
@@ -35,11 +38,29 @@ type Entry = {
 /** One non-persistent session and renderer per preview. No preload, IPC or browser-tool reuse. */
 export class InteractivePreviews {
   private entries = new Map<string, Entry>();
-  private customTools=new Map<string,{registrationId:string;definitions:any[]}>();
+  private customTools=new Map<string,CustomToolRegistration>();
   private customCalls=new Map<string,{entryId:string;resolve:(value:unknown)=>void;reject:(error:Error)=>void;timer:ReturnType<typeof setTimeout>}>();
+  customToolSource(owner: WebContents, chatId: number): CustomToolSource | undefined {
+    const active = this.activeCustomToolEntries(owner, chatId);
+    if (active.length !== 1) return;
+    const entry = active[0];
+    const registration = this.customTools.get(entry.id);
+    if (!registration) return;
+    return {
+      key: entry.id + ':' + entry.appearance?.state?.scopeId,
+      registration,
+      call: (name, args) => this.requestCustomTool(owner, {
+        action: 'call', registrationId: registration.registrationId, chatId, name, args,
+      }),
+    };
+  }
+  private activeCustomToolEntries(owner: WebContents, chatId: number) {
+    return [...this.entries.values()].filter(entry => entry.owner === owner && entry.visible && entry.runtimeVisible
+      && entry.ready && entry.appearance?.state?.scopeId && appearanceConversation(entry.appearance.state).chatId === chatId);
+  }
   async requestCustomTool(owner:WebContents,payload:any):Promise<unknown>{
     if(!payload||!Number.isSafeInteger(payload.chatId)||payload.chatId<=0)throw Error('theme_tool_chat_required');
-    const candidates=[...this.entries.values()].filter(entry=>entry.owner===owner&&entry.visible&&entry.runtimeVisible&&entry.ready&&entry.appearance?.state&&appearanceConversation(entry.appearance.state).chatId===payload.chatId&&entry.appearance?.state?.scopeId);
+    const candidates=this.activeCustomToolEntries(owner,payload.chatId);
     if(candidates.length!==1)throw Error('theme_tools_unavailable');
     const entry=candidates[0],registration=this.customTools.get(entry.id);
     if(!registration)throw Error('theme_tools_unavailable');
@@ -134,7 +155,7 @@ export class InteractivePreviews {
     host.contentView.addChildView(clip);
     clip.setVisible(false);
     const gone = () => this.remove(id);
-    const entry: Entry = { id, host, owner, clip, view, isolated, visible: false,toolPlacements:new Map(),
+    const entry: Entry = { id, sample: !!sample, host, owner, clip, view, isolated, visible: false,toolPlacements:new Map(),
       imageRequests: new Map(), imageLoads: new Set(), documentRequests: new Map(),
       cleanup: () => { owner.removeListener('destroyed', gone); } };
     if (input.bridge) entry.appearance = { window: Date.now(), count: 0 };
@@ -182,18 +203,19 @@ export class InteractivePreviews {
         return;
       }
       if(channel==='appearance-shell:custom-tools'){
-        if(typeof value?.registrationId!=='string'||value.registrationId.length>80||!Array.isArray(value.definitions)||value.definitions.length>64)return;
-        if(value.definitions.length===0){this.cancelCustomTools(id);if(this.customTools.get(id)?.registrationId===value.registrationId)this.customTools.delete(id);return;}
-        if(JSON.stringify(value.definitions).length>64000||new Set(value.definitions.map((tool:any)=>tool?.name)).size!==value.definitions.length)return;
-        if(!value.definitions.every((tool:any)=>/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/.test(tool?.name)&&typeof tool.description==='string'&&tool.description.length<=2000&&tool.parameters?.type==='object'))return;
+        const registration = parseCustomToolRegistration(value);
+        if (!registration || (!registration.definitions.length
+          && this.customTools.get(id)?.registrationId !== registration.registrationId)) return;
         this.cancelCustomTools(id);
-        this.customTools.set(id,{registrationId:value.registrationId,definitions:value.definitions.map(({name,description,parameters}:any)=>({name,description,parameters}))});return;
+        if (registration.definitions.length) this.customTools.set(id, registration);
+        else this.customTools.delete(id);
+        return;
       }
       if(channel==='appearance-shell:custom-tool-result'){
         const pending=this.customCalls.get(value?.id);if(!pending||pending.entryId!==id)return;
         this.customCalls.delete(value.id);clearTimeout(pending.timer);
         if(value.error)pending.reject(Error(String(value.error).slice(0,500)));
-        else if(JSON.stringify(value.result??null).length>64000)pending.reject(Error('theme_tool_result_too_large'));
+        else if(!boundedCustomToolJson(value.result??null))pending.reject(Error('theme_tool_result_too_large'));
         else pending.resolve(value.result??null);return;
       }
       if (channel === 'appearance-shell:storage') {
@@ -359,6 +381,14 @@ export class InteractivePreviews {
     this.syncTools(entry);
   }
 
+  forwardRuntimeResource(owner: WebContents, id: string, scopeId: string, raw: unknown) {
+    const entry = this.entries.get(id);
+    if (!scopeId || !entry || entry.owner !== owner || entry.sample || !entry.visible || !entry.host.isVisible() || entry.host.isMinimized()
+      || entry.appearance?.state?.scopeId !== scopeId || entry.view.webContents.isDestroyed()) return;
+    const event = parseRuntimeResourceEvent(raw);
+    if (event) entry.view.webContents.send('appearance-shell:runtime-resource', { scopeId, event });
+  }
+
   updateAppearanceState(owner: WebContents, id: string, state: AppearanceShellState): void {
     const entry = this.entries.get(id);
     if (!entry?.appearance || entry.owner !== owner || !state || !Array.isArray(state.chats)
@@ -434,6 +464,10 @@ export class InteractivePreviews {
     const image=await entry.view.webContents.capturePage();
     if(this.entries.get(id)!==entry||entry.owner!==owner||entry.appearance?.state?.scopeId!==scope||entry.view.webContents.isDestroyed())return null;
     return image.resize({width:Math.min(480,image.getSize().width)}).toDataURL();
+  }
+  /** A host reload keeps WebContents identity; remove orphaned theme/widget views explicitly. */
+  stopOwner(owner: WebContents): void {
+    for (const [id, entry] of this.entries) if (entry.owner === owner) this.remove(id, 'stopped');
   }
   stop(owner: WebContents, id: string): void {
     if (this.entries.get(id)?.owner === owner) this.remove(id, 'stopped');

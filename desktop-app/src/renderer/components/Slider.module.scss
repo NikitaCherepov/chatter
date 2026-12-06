@@ -1,3 +1,5 @@
+@use '../styles/controls';
+
 // Slider component styles
 
 // Numeric mode:  Название | ═══●═══ значение
@@ -28,45 +30,12 @@
 }
 
 .input {
-  -webkit-appearance: none;
-  appearance: none;
+  @include controls.range-input;
   flex: 1;
   min-width: 60px;
   height: 4px;
-  background: var(--border-medium);
-  border-radius: var(--appearance-radius, 2px);
-  outline: none;
-  cursor: pointer;
-
-  &:disabled {
-    opacity: 0.4;
-    cursor: not-allowed;
-  }
-
-  &::-webkit-slider-thumb {
-    -webkit-appearance: none;
-    appearance: none;
-    width: 14px;
-    height: 14px;
-    border-radius: 50%;
-    background: var(--accent);
-    cursor: pointer;
-    transition: transform 0.1s;
-
-    &:hover {
-      transform: scale(1.2);
-    }
-  }
-
-  &::-moz-range-thumb {
-    width: 14px;
-    height: 14px;
-    border-radius: 50%;
-    background: var(--accent);
-    cursor: pointer;
-    border: none;
-  }
 }
+
 
 .value {
   font-size: calc(12px * var(--appearance-ui-scale, 1));

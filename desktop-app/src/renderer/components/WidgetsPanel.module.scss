@@ -3,10 +3,6 @@
   min-width: 0;
 }
 .header {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 16px;
   h2 {
     margin-bottom: 6px;
   }
@@ -111,97 +107,10 @@
   min-width: 0;
   padding: 20px;
 }
-.previewHeading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-  margin-bottom: 16px;
-  h3 {
-    margin: 0 0 6px;
-    font-size: calc(14px * var(--appearance-ui-scale, 1));
-    font-weight: 600;
-  }
-}
-.previewLabel {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--text-muted);
-  font-size: calc(10px * var(--appearance-ui-scale, 1));
-  i {
-    width: 5px;
-    height: 5px;
-    border-radius: 50%;
-    background: var(--accent);
-  }
-}
-.modes {
-  display: flex;
-  gap: 2px;
-  padding: 3px;
-  background: var(--bg-input);
-  border-radius: var(--appearance-radius, 7px);
-  button {
-    border: 0;
-    border-radius: var(--appearance-radius, 5px);
-    padding: 5px 8px;
-    color: var(--text-muted);
-    font: inherit;
-    font-size: calc(10px * var(--appearance-ui-scale, 1));
-    background: transparent;
-    cursor: pointer;
-    &[aria-pressed='true'] {
-      background: var(--bg-primary);
-      color: var(--text-primary);
-    }
-  }
-}
-.stage {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 270px;
-  padding: 20px;
-  background-color: var(--bg-secondary);
-  background-image: radial-gradient(var(--border-light) 0.7px, transparent 0.7px);
-  background-size: 14px 14px;
-  border: 1px solid var(--border-light);
-  border-radius: var(--appearance-radius, 8px);
-  overflow: hidden;
-}
-.sampleFrame {
-  width: 340px;
-  max-width: 100%;
-  height: 220px;
-  min-width: 0;
-  display: flex;
-  background: var(--bg-primary);
-  border: 1px solid var(--border-light);
-  border-radius: var(--appearance-radius, 9px);
-  overflow: hidden;
-  box-shadow: var(--shadow-dropdown);
-  transition:
-    height 0.2s,
-    width 0.2s;
-  &[data-mode='header'] {
-    width: 100%;
-    height: 38px;
-  }
-}
-.sampleNote {
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
-  color: var(--text-muted);
-  font-size: calc(10px * var(--appearance-ui-scale, 1));
-  line-height: 1.6;
-  margin: 10px 0 20px;
-  svg {
-    margin-top: 2px;
-    flex-shrink: 0;
-  }
+.projectHeading {
+  margin: 0 0 16px;
+  font-size: calc(14px * var(--appearance-ui-scale, 1));
+  font-weight: 600;
 }
 .addBar {
   display: flex;
@@ -239,9 +148,6 @@
   width: 135px;
   font-size: calc(11px * var(--appearance-ui-scale, 1));
 }
-.update {
-  margin-top: 10px;
-}
 .files {
   color: var(--text-muted);
   font-size: calc(11px * var(--appearance-ui-scale, 1));
@@ -260,8 +166,7 @@
     overflow-wrap: anywhere;
   }
 }
-.empty,
-.previewError {
+.empty {
   display: grid;
   place-items: center;
   align-content: center;
@@ -270,10 +175,6 @@
   color: var(--text-muted);
   text-align: center;
   font-size: calc(12px * var(--appearance-ui-scale, 1));
-}
-.previewError p {
-  max-width: 45ch;
-  overflow-wrap: anywhere;
 }
 .error {
   white-space: pre-wrap;
@@ -292,9 +193,6 @@
   .project {
     padding: 10px 6px;
     gap: 7px;
-  }
-  .stage {
-    padding: 12px;
   }
   .placement {
     width: 110px;
@@ -332,15 +230,9 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .project,
-  .sampleFrame {
+  .project {
     transition: none;
   }
-}
-
-.sampleFrame[data-mode='side'] {
-  width: 110px;
-  height: 180px;
 }
 
 .arrangeRow{display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-size:calc(11px * var(--appearance-ui-scale,1));color:var(--text-muted);}

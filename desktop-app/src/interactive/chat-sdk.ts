@@ -70,6 +70,7 @@ type Bridge = {
   downloadImage(id: number, url: string): boolean;
   imageSource(id: number, url: string, width?: number): string;
   fullImageSource(id: number, url: string): string;
+  canResolveImageSource?(messageId: number, url: string): boolean;
   openAttachment(id: number, index: number): boolean;
   downloadAttachment(id: number, index: number): boolean;
   openLink(id: number, url: string): boolean;
@@ -565,15 +566,11 @@ export function useImage(
     width;
   const [failure, setFailure] = React.useState<string>(),
     [retry, setRetry] = React.useState(0);
-  const source = React.useMemo(
-    () =>
-      messageId !== null && url && message
-        ? fullSize
-          ? bridge().fullImageSource(messageId, url)
-          : bridge().imageSource(messageId, url, width)
-        : '',
-    [identity],
-  );
+  const source = messageId !== null && url && message
+    ? fullSize
+      ? bridge().fullImageSource(messageId, url)
+      : bridge().imageSource(messageId, url, width)
+    : '';
   const failed = failure === identity;
   return {
     source,
@@ -625,7 +622,7 @@ export function useImageViewer() {
         !state?.conversation?.chatId ||
         !chatCurrent(owner, state.conversation?.chatId) ||
         !message ||
-        !bridge().fullImageSource(messageId, url)
+        !(bridge().canResolveImageSource?.(messageId, url) ?? Boolean(bridge().fullImageSource(messageId, url)))
       )
         return false;
       setTarget({

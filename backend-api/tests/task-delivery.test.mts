@@ -13,7 +13,7 @@ const chats = await import('../src/services/chats.js');
 const tasks = await import('../src/services/tasks.js');
 const { parseTaskCompletion } = await import('../src/services/task-completion.js');
 db.prepare("INSERT INTO users (id, name, status, language) VALUES (81, 'Task owner', 'approved', 'en')").run();
-const pushed: any[] = [];
+const pushed: any[] = [], invalidations: any[] = [];
 let decision: any = { notify_user: false, message: '' }, fail = false, calls = 0;
 let expectedContext: number | undefined, homeResult='OK';
 const countChats = () => (db.prepare('SELECT COUNT(*) AS n FROM user_chats WHERE user_id = 81').get() as any).n;
@@ -22,7 +22,17 @@ const source = fs.readFileSync(new URL('../src/services/scheduler.ts', import.me
 const sandbox: any = { exports: {}, process, db, ...chats, ...tasks, parseTaskCompletion,
   console: { error: () => {}, log: () => {}, warn: () => {} },
   translateForLanguage: (_lang: any, key: string, data: any = {}) => `${key}: ${data.text ?? data.error ?? ''}`,
-  isDesktopOnline: () => true, sendToDesktop: (_id: number, message: any) => pushed.push(message),
+  isDesktopOnline: () => true,
+  sendToDesktop: (_userId: number, message: any) => pushed.push(message),
+  emitResourceChanged: (userId: number, operation: string, params: { task_id: number }) => {
+    assert.equal(userId, 81, 'invalidation is sent only to the owner');
+    assert.equal(operation, 'get_task_result');
+    assert.deepEqual(Object.keys(params), ['task_id']);
+    const stored = tasks.getTaskResult(userId, params.task_id);
+    assert.ok(stored?.latest_run?.finished_at, 'terminal journal row is committed before the WS hint');
+    invalidations.push({ taskId: params.task_id, status: stored.latest_run.status });
+    return true;
+  },
   getTelegramIdentityForAccount: () => null, sendTelegramMessage: () => { throw new Error('unexpected Telegram'); },
   runSmartHomeControl: async () => homeResult,
   sendMessageThroughAi: async (_userId: number, prompt: string, chatId: number | undefined, options: any) => {
@@ -39,7 +49,13 @@ const sandbox: any = { exports: {}, process, db, ...chats, ...tasks, parseTaskCo
 };
 vm.createContext(sandbox);
 vm.runInContext(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, sandbox);
-const run = sandbox.exports.runScheduledTask;
+const run = async (task: any, options?: { advanceSchedule?: boolean }) => {
+  const before = invalidations.length;
+  const result = await sandbox.exports.runScheduledTask(task, options);
+  if (options?.advanceSchedule === false) assert.equal(invalidations.length, before, 'test runs never invalidate real results');
+  else assert.deepEqual(invalidations.slice(before), [{ taskId: task.id, status: result.ok ? 'done' : 'error' }]);
+  return result;
+};
 const makeTask = (mode: any = null, targetMode: any = 'new_chat', target: number | null = null, recurrence: any = 'once') => {
   const id = tasks.createTask(81, Math.floor(Date.now() / 1000), 'ai_instruction', 'Only report when there is news', recurrence, null, 0, mode, targetMode, target, true, []);
   return { ...tasks.getUserTaskById(81, id)!, user_id: 81 };
@@ -52,6 +68,11 @@ let log = db.prepare('SELECT * FROM task_runs ORDER BY id DESC LIMIT 1').get() a
 assert.equal(log.status, 'done'); assert.equal(log.notify_user, 0); assert.equal(log.chat_id, null);
 assert.ok(log.trace_json.includes('Checking')); assert.ok(log.usage_json.includes('7'));
 assert.equal(tasks.getUserTaskById(81, task.id)!.status, 'done');
+decision = { notify_user: false, message: 'A final result with no requested delivery' };
+task = makeTask(); result = await run(task);
+assert.equal(result.ok, true); assert.equal(result.delivered, false); assert.equal(result.chatId, null);
+assert.equal(tasks.getTaskResult(81, task.id)?.last_success?.result_text, decision.message);
+assert.equal(countChats(), 0); assert.equal(countMessages(), 0); assert.equal(pushed.length, 0);
 decision = { notify_user: true, message: 'There is news' };
 task = makeTask(); result = await run(task);
 assert.equal(result.delivered, true); assert.equal(countChats(), 1); assert.equal(countMessages(), 2);
@@ -101,4 +122,4 @@ assert.equal((await run({...tasks.getUserTaskById(81,confirmedId)!,user_id:81}))
 assert.ok(calls >= 10);
 db.close();
 for (const suffix of ['', '-wal', '-shm']) { try { fs.unlinkSync(dbPath + suffix); } catch {} }
-console.log('PASS: actual scheduler and DB, explicit notify decision, no silent chats/messages/pushes, journal, modes, context, errors, recurring and test runs');
+console.log('PASS: actual scheduler and DB, explicit notify decision, no silent messages or notifications, WS invalidation independent of delivery, journal, modes, context, errors, recurring and test runs');

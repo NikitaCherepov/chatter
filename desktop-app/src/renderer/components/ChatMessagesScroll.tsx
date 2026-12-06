@@ -21,7 +21,7 @@ export type ChatMessagesScrollMetrics = {
 
 export type ChatMessagesScrollHandle = {
   getMetrics: () => ChatMessagesScrollMetrics | null;
-  preservePosition: () => void;
+  preservePosition: (messageId?: number) => void;
   scrollTo: (target: number | 'end', options?: { immediate?: boolean }) => void;
   scrollToMessage: (messageId: number, options?: { immediate?: boolean }) => boolean;
 };
@@ -82,15 +82,30 @@ export const ChatMessagesScroll = forwardRef<ChatMessagesScrollHandle, Props>(fu
     return position;
   }, [virtualize]);
 
-  const preservePosition = useCallback(() => {
+  const preservePosition = useCallback((messageId?: number) => {
     const wrapper = wrapperRef.current;
     if (!wrapper || positionKey === null || restoredKeyRef.current !== positionKey) return;
-    positionsRef.current.set(positionKey, { ...readPosition(wrapper, true), bottom: false });
+    const saved = { ...readPosition(wrapper, true), bottom: false };
+    const content = contentRef.current;
+    if (messageId !== undefined && content) {
+      // Replacing a tall last message with a shorter editor can clamp scrollTop
+      // before ResizeObserver runs. Retain the old scroll range until the user moves.
+      content.style.minHeight = content.offsetHeight + 'px';
+      const row = content.querySelector<HTMLElement>('[data-virtual-row-id="' + messageId + '"]');
+      const element = row?.querySelector<HTMLElement>('[data-message-id]') ?? row;
+      if (row && element) saved.anchor = {
+        messageId: String(messageId),
+        offset: Math.max(0, element.getBoundingClientRect().top - wrapper.getBoundingClientRect().top),
+        bodyOffset: element.getBoundingClientRect().top - row.getBoundingClientRect().top,
+      };
+    }
+    positionsRef.current.set(positionKey, saved);
   }, [positionKey, readPosition]);
 
   useLayoutEffect(() => {
     const wrapper = wrapperRef.current;
     if (restoredKeyRef.current !== positionKey) {
+      if (contentRef.current) contentRef.current.style.minHeight = '';
       restoredKeyRef.current = null;
       jumpVersionRef.current++;
     }
@@ -101,6 +116,45 @@ export const ChatMessagesScroll = forwardRef<ChatMessagesScrollHandle, Props>(fu
     positionsRef.current.set(positionKey, { ...readPosition(wrapper), bottom: !saved || saved.bottom });
     if (positionsRef.current.size > 100) positionsRef.current.delete(positionsRef.current.keys().next().value!);
   }, [positionKey, ready, children, readPosition]);
+
+  useLayoutEffect(() => {
+    const wrapper = wrapperRef.current, content = contentRef.current;
+    if (!wrapper || !content || !ready || positionKey === null) return;
+    const saved = positionsRef.current.get(positionKey);
+    if (!saved?.anchor || saved.bottom || !content.style.minHeight) return;
+    const row = content.querySelector<HTMLElement>('[data-virtual-row-id="' + saved.anchor.messageId + '"]');
+    const element = row?.querySelector<HTMLElement>('[data-message-id]') ?? row;
+    if (!element) return;
+    const delta = element.getBoundingClientRect().top - wrapper.getBoundingClientRect().top - saved.anchor.offset;
+    if (Math.abs(delta) >= .5) wrapper.scrollTop += delta;
+    positionsRef.current.set(positionKey, { ...saved, top: wrapper.scrollTop });
+  }, [children, positionKey, ready]);
+
+  // User navigation releases the temporary edit range; browser layout scrolls do not.
+  useEffect(() => {
+    const wrapper = wrapperRef.current;
+    if (!wrapper) return;
+    const release = () => { if (contentRef.current) contentRef.current.style.minHeight = ''; };
+    const wheel = (event: Event) => {
+      if (event.target instanceof Element && event.target.closest('textarea,input,[contenteditable]')) return;
+      release();
+    };
+    const pointer = (event: Event) => { if (event.target === wrapper) release(); };
+    const key = (event: KeyboardEvent) => {
+      if (event.target instanceof Element && event.target.closest('textarea,input,[contenteditable]')) return;
+      if (['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' '].includes(event.key)) release();
+    };
+    wrapper.addEventListener('wheel', wheel, { passive: true });
+    wrapper.addEventListener('touchstart', wheel, { passive: true });
+    wrapper.addEventListener('keydown', key);
+    wrapper.addEventListener('pointerdown', pointer);
+    return () => {
+      wrapper.removeEventListener('wheel', wheel);
+      wrapper.removeEventListener('touchstart', wheel);
+      wrapper.removeEventListener('keydown', key);
+      wrapper.removeEventListener('pointerdown', pointer);
+    };
+  }, []);
 
   // Images and background history refreshes can change height after restoration.
   // Keep a chat that was left at the bottom pinned there without animating.
@@ -189,6 +243,7 @@ export const ChatMessagesScroll = forwardRef<ChatMessagesScrollHandle, Props>(fu
     },
     scrollTo: (target, options) => {
       jumpVersionRef.current++;
+      if (contentRef.current) contentRef.current.style.minHeight = '';
       const wrapper = wrapperRef.current;
       if (!wrapper) return;
       const lenis = lenisRef.current;
@@ -207,6 +262,7 @@ export const ChatMessagesScroll = forwardRef<ChatMessagesScrollHandle, Props>(fu
       const wrapper = wrapperRef.current;
       const content = contentRef.current;
       if (!wrapper || !content) return false;
+      content.style.minHeight = '';
       const version = ++jumpVersionRef.current;
       const scroll = () => {
         if (version !== jumpVersionRef.current) return;

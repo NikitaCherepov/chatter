@@ -1,3 +1,4 @@
+import { createRuntimeResourceEvents } from './runtime-resource-events';
 import type { AppearanceSettings } from './appearance-schema';
 const DEFAULT_API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:3050';
 const CONNECTION_KEY = 'chatter_server_connection';
@@ -97,7 +98,7 @@ type User = {
 
 const TOKEN_KEY = 'chatter_tokens';
 let desktopSessionEpoch=0;
-function captureDesktopRequestScope(){
+export function captureDesktopRequestScope(){
  const identity=()=>{try{const value=loadTokens()?.access_token?.split('.')[1];if(!value)return null;const claims=JSON.parse(atob(value.replace(/-/g,'+').replace(/_/g,'/')));return JSON.stringify([claims.sub,claims.ver]);}catch{return null;}};
  const base=API_BASE,epoch=desktopSessionEpoch,owner=identity();
  return ()=>base===API_BASE&&epoch===desktopSessionEpoch&&owner===identity();
@@ -1031,6 +1032,8 @@ export type StreamCallbacks = {
 // ---------- WebSocket ----------
 
 let ws: WebSocket | null = null;
+const resourceEvents = createRuntimeResourceEvents(captureDesktopRequestScope);
+export const onRuntimeResourceUpdate = resourceEvents.subscribe;
 const pendingBrowserDownloadEvents = new Map<string, Record<string, unknown>>();
 let browserDownloadBridgeInitialized = false;
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
@@ -1315,8 +1318,11 @@ export function initWebSocket(callbacks?: WsCallbacks) {
   const wsBase = API_BASE.replace(/^http/, 'ws');
   const socket = new WebSocket(`${wsBase}/ws?token=${tokens.access_token}`);
   ws = socket;
+  const receiveResourceEvent = resourceEvents.connect(() => ws === socket);
 
   socket.onopen = () => {
+    if (ws !== socket) return;
+    try { socket.send(JSON.stringify({ type: 'ping' })); } catch { /* socket already closed */ }
     reconnectDelay = 1000;
     console.log('[ws] connected');
     scheduleWebSocketTokenRefresh(socket);
@@ -1332,6 +1338,9 @@ export function initWebSocket(callbacks?: WsCallbacks) {
       const msg = JSON.parse(ev.data as string);
 
       switch (msg.type) {
+        case 'resource_changed':
+          receiveResourceEvent(msg);
+          break;
         case 'task_result': {const data={chat_id:msg.chat_id,text:msg.text,is_new_chat:msg.is_new_chat};wsCallbacks.onTaskResult?.(data);notifySubscribers(taskResultSubscribers,data);break;}
         case 'newspaper_run_updated': wsCallbacks.onNewspaperRunEvent?.(msg.run); break;
         case 'model_catalog_updated': wsCallbacks.onModelCatalogUpdated?.(); break;
@@ -1445,7 +1454,7 @@ export function initWebSocket(callbacks?: WsCallbacks) {
             socket.send(JSON.stringify({ type: 'pong', t: msg.t || Date.now() }));
           }
           break;
-        case 'pong': break;
+        case 'pong': receiveResourceEvent(msg); break;
       }
     } catch { /* ignore malformed JSON */ }
   };
