@@ -177,11 +177,51 @@ let provider: 'builtin' | 'buffer' = 'builtin';
 /** Generation ticket — incremented on every stop, so stale generation results are discarded. */
 let generationTicket = 0;
 const listeners = new Set<Listener>();
+const levelListeners = new Set<() => void>();
+let levelTimer: ReturnType<typeof setInterval> | undefined;
+let playbackLevel: number | null = null;
+
+function publishPlaybackLevel(level: number | null) {
+  if (level === playbackLevel) return;
+  playbackLevel = level;
+  for (const listener of [...levelListeners]) listener();
+}
+
+function syncPlaybackMeter() {
+  const active = levelListeners.size > 0 && provider === 'buffer' && playbackStatus === 'playing';
+  if (!active) {
+    if (levelTimer !== undefined) clearInterval(levelTimer);
+    levelTimer = undefined;
+    publishPlaybackLevel(null);
+    return;
+  }
+  if (levelTimer !== undefined) return;
+  const sample = () => {
+    const level = audioManager.readPlaybackLevel();
+    publishPlaybackLevel(level === null ? null : Math.round(level * 100) / 100);
+  };
+  levelTimer = setInterval(sample, 80);
+  sample();
+}
+
+export function ttsGetPlaybackLevel(messageId: number): number | null {
+  return playbackStatus === 'playing' && playingId === messageId ? playbackLevel : null;
+}
+
+export function ttsSubscribePlaybackLevel(listener: () => void) {
+  levelListeners.add(listener);
+  syncPlaybackMeter();
+  return () => {
+    levelListeners.delete(listener);
+    syncPlaybackMeter();
+  };
+}
 
 function notify() {
   if (playingId === null) { playbackStatus = 'idle'; paused = false; ready = false; }
   const state = ttsGetPlaybackState();
   listeners.forEach((fn) => fn(playingId, state));
+  syncPlaybackMeter();
 }
 export function ttsGetPlaybackState(): TtsPlaybackState { return { messageId: playingId, status: playbackStatus }; }
 export async function ttsPause(): Promise<void> {
@@ -287,7 +327,7 @@ async function piperSpeak(messageId: number, text: string): Promise<void> {
     // playBuffer awaits until audio physically finishes
     if (paused) await audioManager.pause();
     if (ticket !== generationTicket) return;
-    await audioManager.playBuffer(raw, settings.volume, false, () => { if (ticket === generationTicket) playbackStarted(); }, () => paused);
+    await audioManager.playBuffer(raw, settings.volume, false, () => { if (ticket === generationTicket) playbackStarted(); }, () => paused, true);
 
     // Check ticket again — stop may have been called during playback
     if (ticket === generationTicket && playingId === messageId) {
@@ -344,7 +384,7 @@ async function cartesiaSpeak(
 
     if (paused) await audioManager.pause();
     if (ticket !== generationTicket) return;
-    await audioManager.playBuffer(audioBuffer, settings.volume, false, () => { if (ticket === generationTicket) playbackStarted(); }, () => paused);
+    await audioManager.playBuffer(audioBuffer, settings.volume, false, () => { if (ticket === generationTicket) playbackStarted(); }, () => paused, true);
 
     if (ticket === generationTicket && playingId === messageId) {
       playingId = null;

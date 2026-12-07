@@ -960,7 +960,7 @@ export type ThemeState = {
   notifications?:import('./theme-notifications-types').ThemeNotificationsState;
   themeEffects?:import('./theme-effects-types').ThemeEffectsPreferences;
   themeAudio?:import('./theme-effects-types').ThemeAudioState;
-  widget?:{instanceId:string;projectId:string;layout:{placement:string;width:number;height:number;sizing?:'content'|'fixed'};palette:Record<string,string>};
+  widget?:{instanceId:string;projectId:string;layout:{placement:string;width:number;height:number;sizing?:'content'|'fixed';shape:'auto'|'horizontal'|'vertical'|'square'};palette:Record<string,string>};
   scopeId?:string;
   chats: {id:number;title:string;folderId:number|null;updatedAt:number;isOwner:boolean|null;botHidden:boolean;actions:ChatMenuAction[]}[];
   folders: {id:number;name:string;count:number;actions:('rename'|'delete')[]}[];
@@ -972,7 +972,7 @@ export type ThemeState = {
   room?:SettingsChatRoom;
   tools?:import('./tool-surfaces-types').ThemeToolsState;
   settings:SettingsState;
-  speech:{messageId:number|null;status:'idle'|'loading'|'playing'|'paused'};
+  speech:{messageId:number|null;status:'idle'|'loading'|'playing'|'paused';canControl?:boolean};
   confirmations:Confirmation[];
   messagesLoading:boolean;hasOlderMessages:boolean;olderMessagesLoading:boolean;sending:boolean;canSend:boolean;attachmentCount:number;
   composer:{busy:boolean;error:string|null;items:{id:string;kind:'image'|'document';name:string;mimeType:string;sizeBytes:number}[];limits:{maxImageCount:number;maxImageBytes:number;maxDocumentBytes:number;imageFormats:string[];documentExtensions:string[]}};
@@ -1035,6 +1035,7 @@ export interface ThemeAPI {
   forkFromMessage(id:number):boolean;editMessage(id:number,text:string,expectedVariantIndex?:number):boolean;openMessageEditor(id:number):boolean;deleteMessage(id:number):boolean;
   regenerateMessage(id:number,hint?:string):boolean;requestRegenerationHint(id:number):boolean;
   activateMessageVariant(id:number,index:number):boolean;speakMessage(id:number):boolean;regenerateSpeech(id:number):boolean;
+  getSpeechLevel(messageId:number):number|null;subscribeSpeechLevel(listener:()=>void):()=>void;
   pauseSpeech():boolean;resumeSpeech():boolean;stopSpeech():boolean;reviewConfirmation(id:string):boolean;
   setConfirmationField(id:string,fieldId:string,value:string|boolean):boolean;
   runConfirmationAction(id:string,actionId:string,revision:number,comment?:string):boolean;

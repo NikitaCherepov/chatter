@@ -93,6 +93,50 @@ export const THEME_GUIDES: Record<string, string> = {
 
 Import Button, Toggle, Select, WidgetSurface, WidgetRow, WidgetMetric and WidgetSlider from @chatter/ui. They reuse Chatter control styles, typography, theme colors, density and radius. Custom JSX and CSS can use the same theme tokens.
 
+
+## Theme variables
+
+For a widget that matches Chatter, use the SDK components and the host variables below. Chatter supplies their current values to the widget automatically and updates them when the theme changes. Use this reference for the widget's theme colors, fonts and geometry.
+
+| Variable | Use |
+| --- | --- |
+| \`--bg-primary\` | Widget background supplied by the host. |
+| \`--bg-secondary\` | Secondary surfaces and nested panels. |
+| \`--bg-input\` | Input and control backgrounds. |
+| \`--bg-modal-hover\` | Hovered menu items and controls. |
+| \`--text-primary\` | Main readable text. |
+| \`--text-secondary\` | Supporting text and labels. |
+| \`--text-muted\` | Subdued or disabled text. |
+| \`--accent\` | Primary actions, active state and focus accents. |
+| \`--accent-contrast\` | Text and icons on an accent background. |
+| \`--accent-icon\` | Accent-colored icons. |
+| \`--border-light\` | Subtle borders and separators. |
+| \`--border-input\` | Input and control borders. |
+| \`--border-medium\` | Stronger borders. |
+| \`--font-ui\` | Complete CSS font shorthand. Apply with font: var(--font-ui). |
+| \`--appearance-radius\` | Border-radius length, such as 8px. |
+| \`--appearance-ui-scale\` | Unitless UI size multiplier. |
+| \`--appearance-density\` | Unitless spacing multiplier. |
+
+Example CSS for custom content matching Chatter:
+
+\`\`\`css
+.widget-panel {
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font: var(--font-ui);
+  border: 1px solid var(--border-light);
+  border-radius: var(--appearance-radius, 8px);
+  padding: calc(12px * var(--appearance-density, 1));
+}
+.widget-panel__label { color: var(--text-secondary); }
+.widget-panel__status { color: var(--accent-icon); }
+\`\`\`
+
+WidgetSurface already provides its own spacing. Use the example for a custom container. Keep application colors in the host variables so they follow the active light or dark theme. For a user-requested custom palette, define project-owned variables in global.css and read useChatterState()?.dark to choose its light or dark values.
+
+## Components
+
 Use WidgetSurface with an optional title, icon and actions such as a power switch. Pass readings as children and interactive controls such as a slider and mode picker in the controls slot. The surface adapts spacing and layout to available widget placement. WidgetRow groups children. WidgetMetric takes a label, value and optional unit.
 
 Button accepts primary, secondary and ghost variants, a busy state and ordinary button props. Toggle takes a label, checked state and onCheckedChange callback. Set hideLabel for a compact switch that keeps its accessible name. WidgetSlider takes a label, min, max, value and optional step and displayValue. Pass stepButtons with decreaseLabel, increaseLabel and onStep to offer step buttons when space allows.

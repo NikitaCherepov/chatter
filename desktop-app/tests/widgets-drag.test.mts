@@ -4,8 +4,17 @@ import vm from "node:vm";
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url),
   ts = require("typescript");
-const { widgetCollisionTargets, layoutHeaderWidgets } =
+const { widgetCollisionTargets, layoutHeaderWidgets, widgetPlacementOptions } =
   await import("../src/renderer/lib/widget-arrangement.ts");
+assert.deepEqual(widgetPlacementOptions("win32").slice(-3), ["desktop", "taskbar", "tray"]);
+assert.deepEqual(widgetPlacementOptions("linux"), ["floating", "panel", "top", "composer-left", "composer-right"]);
+const { resolveWidgetShapeSize } = await import("../src/main/widget-shape.ts");
+const preferred = { width: 320, height: 180 };
+assert.deepEqual(resolveWidgetShapeSize(preferred), preferred);
+assert.deepEqual(resolveWidgetShapeSize(preferred, "horizontal"), { width: 320, height: 48 });
+assert.deepEqual(resolveWidgetShapeSize(preferred, "vertical"), { width: 180, height: 112 });
+assert.deepEqual(resolveWidgetShapeSize(preferred, "square", { width: 240, height: 120 }), { width: 240, height: 120 });
+assert.deepEqual(resolveWidgetShapeSize(preferred, "vertical", { width: 120, height: 250 }), { width: 120, height: 112 });
 const rects = [
   { id: "dock-top", left: 100, right: 500, top: 40, bottom: 80 },
   { id: "dock-item-one", left: 120, right: 200, top: 40, bottom: 80 },

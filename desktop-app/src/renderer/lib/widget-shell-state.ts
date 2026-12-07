@@ -5,7 +5,7 @@ import {
 import type { WidgetInstance } from '../../main/widgets';
 export function widgetShellState(
   scope: string,
-  instance: Pick<WidgetInstance, 'id' | 'projectId' | 'placement' | 'sizing'>,
+  instance: Pick<WidgetInstance, 'id' | 'projectId' | 'placement' | 'sizing' | 'shape'>,
   measured: { width: number; height: number },
   palette: Record<string, string>,
   workspace?: AppearanceShellState,
@@ -62,7 +62,8 @@ export function widgetShellState(
       layout: {
         placement: instance.placement,
         ...measured,
-        sizing: instance.placement === 'floating' || instance.placement === 'panel'
+        shape: instance.shape ?? 'auto',
+        sizing: (!instance.shape || instance.shape === 'auto') && ['floating', 'panel', 'desktop', 'taskbar', 'tray'].includes(instance.placement)
           ? instance.sizing ?? 'content' : 'fixed',
       },
       palette,

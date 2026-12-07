@@ -11,14 +11,17 @@ const style = document.createElement('style');
 style.textContent = styles + '\n' + selectStyles;
 document.head.append(style);
 
-/** Optional native styling. Pass layout explicitly or let placement choose it. */
+/** Optional native styling. Pass layout explicitly or let placement and shape choose it. */
 export function WidgetSurface(props: WidgetSurfaceProps) {
   const widget = useWidget();
   const placement = widget?.layout.placement;
+  const shape = widget?.layout.shape;
   const short = widget?.layout.sizing === 'fixed' && widget.layout.height > 0 && widget.layout.height <= 64 && widget.layout.width >= 180;
   const layout = props.layout ?? (placement === 'top' || short ? 'horizontal'
-    : placement === 'composer-left' || placement === 'composer-right' || (widget?.layout.width ?? 340) < 180
-      ? 'vertical' : 'card');
+    : placement === 'composer-left' || placement === 'composer-right' ? 'vertical'
+      : shape === 'horizontal' || shape === 'vertical' ? shape
+        : shape === 'square' ? 'card'
+          : (widget?.layout.width ?? 340) < 180 ? 'vertical' : 'card');
   return <Surface {...props} layout={layout} />;
 }
 

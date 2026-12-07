@@ -1,8 +1,13 @@
+import { NativeWidgetWindows, nativeWidgetWindowOptions, taskbarWidgetAppId } from './native-widget-windows';
+import { parseRuntimeResourceEvent } from './runtime-services-types';
 import { dispatchCustomTool } from './custom-tool-registration';
 import { WidgetNativeTools, WIDGET_TOOL_KEY } from './widget-native-tools';
 import type { WidgetNativeCommand } from './widget-native-tools-types';
 import { EmbeddedWidgets, EMBEDDED_WIDGET_SCHEME } from './embedded-widgets';
-import {WidgetStore} from './widgets';
+import { WidgetStore, widgetStorageId, type WidgetInstance } from './widgets';
+import { createWidgetTrayIcon } from './widget-tray-icon';
+import { widgetPlacementOptions } from './widget-placements';
+import { WIDGET_SHAPES, type WidgetShape } from './widget-shape';
 import {ThemeToolHosts} from './theme-tool-hosts';
 import {TOOL_CATALOG} from './tool-surfaces-types';
 import { app, BrowserWindow, clipboard, desktopCapturer, dialog, ipcMain, Menu, Notification, protocol, screen, session, shell, Tray, type OpenDialogOptions } from 'electron';
@@ -70,11 +75,34 @@ ipcMain.handle('renderer:recovery-enable', event => {
   return { ...disabledRendererRecoveryState };
 });
 let localWidgets:WidgetStore|undefined;
-function widgetStore(owner:Electron.WebContents){
-  if(!localWidgets){localWidgets=new WidgetStore(path.join(app.getPath('userData'),'widgets'),path.join(app.getPath('userData'),'widget-state'));const store=localWidgets;const close=store.watch(()=>{if(!owner.isDestroyed())owner.send('widgets:changed');});owner.once('destroyed',()=>{close();if(localWidgets===store)localWidgets=undefined;});}
+let nativeWidgetScope: string | null = null;
+function widgetStore(owner: Electron.WebContents) {
+  if (!localWidgets) {
+    const store = new WidgetStore(path.join(app.getPath('userData'), 'widgets'), path.join(app.getPath('userData'), 'widget-state'));
+    localWidgets = store;
+    const close = store.watch(() => {
+      if (!owner.isDestroyed()) owner.send('widgets:changed');
+      refreshNativeWidgetWindows(store);
+    });
+    owner.once('destroyed', () => {
+      close();
+      if (localWidgets !== store) return;
+      localWidgets = undefined;
+      nativeWidgetScope = null;
+      nativeWidgets.sync(null);
+      syncWidgetTrayIcons([]);
+    });
+  }
   return localWidgets;
 }
-ipcMain.handle('widgets:manage',(event,payload:any)=>{assertTrustedIpcSender(event);return widgetStore(event.sender).manage(payload?.scope,payload);});
+ipcMain.handle('widgets:manage', (event, payload: any) => {
+  assertTrustedIpcSender(event);
+  const store = widgetStore(event.sender);
+  const result = store.manage(payload?.scope, payload);
+  if (payload?.scope === nativeWidgetScope && ['install', 'layout', 'remove'].includes(payload?.action))
+    refreshNativeWidgetWindows(store);
+  return result;
+});
 ipcMain.handle('widgets:storage-id',(event,scope:string,id:string)=>{assertTrustedIpcSender(event);return widgetStore(event.sender).storageId(scope,id);});
 ipcMain.handle('themes:manage', async (event, payload: any) => {
   assertTrustedIpcSender(event);
@@ -180,13 +208,229 @@ const themeStorage = new ThemeStorage(path.join(app.getPath('userData'), 'theme-
 const widgetNativeTools = new WidgetNativeTools(themeToolHosts);
 const embeddedWidgets = new EmbeddedWidgets(themeStorage,
   url => widgetStore(mainWindow!.webContents).projects.readAsset(url), widgetNativeTools);
+const nativeWidgetLayout = new ThemeStorage(path.join(app.getPath('userData'), 'widget-state'));
+const nativeWidgets = new NativeWidgetWindows({
+  create: (placement, bounds, scope, item) => {
+    const window = new BrowserWindow({
+      ...bounds,
+      show: false,
+      frame: false,
+      transparent: true,
+      backgroundColor: '#00000000',
+      hasShadow: false,
+      ...nativeWidgetWindowOptions(placement),
+      ...(item ? { title: item.name } : {}),
+      icon: getAppIconPath(),
+      maximizable: false,
+      fullscreenable: false,
+      webPreferences: {
+        preload: path.join(__dirname, 'native-widget-preload.js'),
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+      },
+    });
+    if (placement === 'desktop' && item) {
+      window.on('close', event => {
+        if (isQuitting || !nativeWidgets.allows(window.webContents, scope, item.id)) return;
+        event.preventDefault();
+        setImmediate(() => {
+          if (!window.isDestroyed() && !isQuitting) hideDesktopWidget(window.webContents);
+        });
+      });
+    }
+    if (placement === 'taskbar' && item) {
+      window.setAppDetails({
+        appId: taskbarWidgetAppId(widgetStorageId(scope, item.id)),
+        appIconPath: getAppIconPath(),
+      });
+      window.on('close', event => {
+        if (isQuitting) return;
+        event.preventDefault();
+        window.minimize();
+      });
+    }
+    window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    window.webContents.on('will-navigate', event => event.preventDefault());
+    return window;
+  },
+  load: window => app.isPackaged
+    ? window.loadFile(getRendererEntryPath(), { query: { nativeWidget: '1' } })
+    : window.loadURL('http://localhost:5173/?nativeWidget=1'),
+  workArea: anchor => anchor && anchor.width > 0
+    ? screen.getDisplayMatching(anchor).workArea : screen.getPrimaryDisplay().workArea,
+  readBounds: (scope, id) => {
+    try {
+      const bounds = nativeWidgetLayout.read(widgetStorageId(scope, 'native:' + id)).values.bounds;
+      if (!bounds || typeof bounds !== 'object' || Array.isArray(bounds)) return;
+      const { x, y, width, height, manualSize } = bounds;
+      if ([x, y, width, height].every(value => typeof value === 'number' && Number.isFinite(value))
+        && Number(width) > 0 && Number(height) > 0)
+        return { x: Number(x), y: Number(y), width: Number(width), height: Number(height), manualSize: manualSize === true };
+    } catch (error) { console.warn('[widgets] reading native geometry failed', error); }
+  },
+  saveBounds: (scope, id, { x, y, width, height, manualSize }) => {
+    try {
+      nativeWidgetLayout.request(widgetStorageId(scope, 'native:' + id), { operation: 'set', key: 'bounds', value: { x, y, width, height, ...(manualSize && { manualSize: true }) } });
+    } catch (error) { console.warn('[widgets] saving native geometry failed', error); }
+  },
+  setVisible: (contents, visible) => embeddedWidgets.setVisibility(contents, visible),
+  release: contents => embeddedWidgets.releaseOwner(contents),
+});
+
+function refreshNativeWidgetWindows(store: WidgetStore) {
+  if (!nativeWidgetScope) return;
+  try {
+    const snapshot = store.load(nativeWidgetScope);
+    nativeWidgets.sync(nativeWidgetScope, snapshot);
+    syncWidgetTrayIcons(snapshot.instances);
+  } catch (error) {
+    nativeWidgets.sync(null);
+    syncWidgetTrayIcons([]);
+    console.warn('[widgets] native widget snapshot unavailable', error);
+  }
+}
+
+function assertNativeWidgetSender(event: Electron.IpcMainInvokeEvent) {
+  if (!nativeWidgets.owns(event.sender) || !event.senderFrame || event.senderFrame !== event.sender.mainFrame
+    || !isTrustedRendererUrl(event.senderFrame.url)) throw Error('untrusted_widget_sender');
+}
+
+function assertWidgetRuntimeSender(event: Electron.IpcMainInvokeEvent) {
+  if (nativeWidgets.owns(event.sender)) assertNativeWidgetSender(event);
+  else assertTrustedIpcSender(event);
+}
+
+ipcMain.handle('widgets:sync-native', (event, scope: string | null) => {
+  assertTrustedIpcSender(event);
+  if (event.sender !== mainWindow?.webContents
+    || (scope !== null && (typeof scope !== 'string' || !scope || scope.length > 1000))) throw Error('widget_scope_required');
+  if (process.platform !== 'win32') return;
+  nativeWidgetScope = scope;
+  if (scope) refreshNativeWidgetWindows(widgetStore(event.sender));
+  else {
+    nativeWidgets.sync(null);
+    syncWidgetTrayIcons([]);
+  }
+});
+ipcMain.handle('widgets:native-state', event => {
+  assertNativeWidgetSender(event);
+  return nativeWidgets.state(event.sender);
+});
+ipcMain.handle('widgets:native-move', (event, position: unknown) => {
+  assertNativeWidgetSender(event);
+  nativeWidgets.move(event.sender, position);
+});
+ipcMain.handle('widgets:native-resize', (event, size: unknown) => {
+  assertNativeWidgetSender(event);
+  nativeWidgets.resize(event.sender, size);
+});
+function useNativeWidgetContentSize(sender: Electron.WebContents, id?: string) {
+  const state = nativeWidgets.state(sender);
+  const instance = id ? state?.instances.find(item => item.id === id) : state?.instances[0];
+  if (!state || !instance || !mainWindow || mainWindow.isDestroyed()) return;
+  nativeWidgets.resetManualSize(sender);
+  if ((!instance.shape || instance.shape === 'auto') && instance.sizing !== 'fixed') return;
+  const store = widgetStore(mainWindow.webContents);
+  store.manage(state.scope, { action: 'layout', id: instance.id, patch: { shape: 'auto', sizing: 'content' } });
+  mainWindow.webContents.send('widgets:changed');
+  refreshNativeWidgetWindows(store);
+}
+ipcMain.handle('widgets:native-reset-size', event => {
+  assertNativeWidgetSender(event);
+  useNativeWidgetContentSize(event.sender);
+});
+ipcMain.handle('widgets:native-fit-content', (event, size: unknown) => {
+  assertNativeWidgetSender(event);
+  nativeWidgets.fitContent(event.sender, size);
+});
+function hideDesktopWidget(sender: Electron.WebContents) {
+  const state = nativeWidgets.state(sender);
+  const instance = state?.placement === 'desktop' ? state.instances[0] : undefined;
+  if (instance && state && mainWindow && !mainWindow.isDestroyed()) {
+    const store = widgetStore(mainWindow.webContents);
+    store.manage(state.scope, { action: 'layout', id: instance.id, patch: { collapsed: true } });
+    mainWindow.webContents.send('widgets:changed');
+    refreshNativeWidgetWindows(store);
+  }
+}
+function closeNativeWidget(sender: Electron.WebContents) {
+  const state = nativeWidgets.state(sender);
+  if (state?.placement === 'desktop') hideDesktopWidget(sender);
+  else if (state?.placement === 'taskbar') BrowserWindow.fromWebContents(sender)?.minimize();
+  else BrowserWindow.fromWebContents(sender)?.destroy();
+}
+ipcMain.handle('widgets:native-close', event => {
+  assertNativeWidgetSender(event);
+  closeNativeWidget(event.sender);
+});
+ipcMain.handle('widgets:native-placement', (event, id: string, labels: Record<string, string>) => {
+  assertNativeWidgetSender(event);
+  const state = nativeWidgets.state(event.sender);
+  const owner = BrowserWindow.fromWebContents(event.sender);
+  if (!state || !owner || !nativeWidgets.allows(event.sender, state.scope, id)) throw Error('widget_not_found');
+  const sender = event.sender;
+  const instance = state.instances.find(item => item.id === id)!;
+  const label = (key: string) => typeof labels?.[key] === 'string' ? labels[key].slice(0, 100) : key;
+  const change = (patch: { shape: WidgetShape } | { placement: WidgetInstance['placement']; collapsed: false }) => {
+    if (!mainWindow || mainWindow.isDestroyed() || sender.isDestroyed()
+      || !nativeWidgets.allows(sender, state.scope, id)) return;
+    const store = widgetStore(mainWindow.webContents);
+    store.manage(state.scope, { action: 'layout', id, patch });
+    mainWindow.webContents.send('widgets:changed');
+    refreshNativeWidgetWindows(store);
+    if ('placement' in patch && !['desktop', 'tray', 'taskbar'].includes(patch.placement)) showMainWindow();
+  };
+  Menu.buildFromTemplate([
+    ...WIDGET_SHAPES.map(shape => ({
+      label: label(shape), type: 'radio' as const, checked: (instance.shape ?? 'auto') === shape,
+      click: () => {
+        if (shape === 'auto') {
+          useNativeWidgetContentSize(sender, id);
+          return;
+        }
+        nativeWidgets.resetManualSize(sender);
+        if ((instance.shape ?? 'auto') !== shape || state.manualSize) change({ shape });
+      },
+    })),
+    { type: 'separator' },
+    { label: label('placement'), submenu: widgetPlacementOptions(process.platform).map(placement => ({
+      label: label(placement), type: 'radio' as const, checked: state.placement === placement,
+      click: () => { if (placement !== state.placement) change({ placement, collapsed: false }); },
+    })) },
+    ...(state.placement === 'tray' ? [] : [
+      { type: 'separator' as const },
+      { label: label('close'), click: () => {
+        if (!sender.isDestroyed() && nativeWidgets.allows(sender, state.scope, id)) closeNativeWidget(sender);
+      } },
+    ]),
+  ]).popup({ window: owner });
+});
+ipcMain.handle('widgets:native-speech', (event, scope: string, value: unknown) => {
+  assertTrustedIpcSender(event);
+  if (event.sender === mainWindow?.webContents && nativeWidgetScope && scope === nativeWidgetScope)
+    nativeWidgets.publishSpeech(scope, value);
+});
+ipcMain.handle('widgets:native-resource', (event, raw: unknown) => {
+  assertTrustedIpcSender(event);
+  if (event.sender !== mainWindow?.webContents || !nativeWidgetScope) return;
+  const resource = (raw as { type?: unknown } | null)?.type === 'connected'
+    ? { type: 'connected' } : parseRuntimeResourceEvent(raw);
+  if (resource) nativeWidgets.publish('widgets:native-resource', resource);
+});
+
 const interactivePreviews = new InteractivePreviews(undefined,(owner,url)=>{try{return themeStore(owner).readAsset(url);}catch{return widgetStore(owner).projects.readAsset(url);}}, themeStorage,themeToolHosts);
 ipcMain.handle('widgets:prepare-dom', (event, payload: any) => {
-  assertTrustedIpcSender(event);
+  assertWidgetRuntimeSender(event);
+  const native = nativeWidgets.owns(event.sender);
+  if (native && !nativeWidgets.allows(event.sender, payload?.scope, payload?.instanceId))
+    throw Error('widget_not_found');
   const store = widgetStore(event.sender);
   const storageId = store.storageId(payload?.scope, payload?.instanceId);
   const snapshot = store.load(payload.scope);
   const instance = snapshot.instances.find(item => item.id === payload.instanceId)!;
+  if (!native && process.platform === 'win32' && (instance.placement === 'desktop' || instance.placement === 'tray' || instance.placement === 'taskbar'))
+    throw Error('widget_not_found');
   const profile = snapshot.profiles.find(item => item.id === instance.projectId);
   if (!profile?.shell) throw Error('widget_shell_required');
   return embeddedWidgets.prepare(event.sender, { entry: profile.shell.entry, files: profile.shell.files, assets: profile.shell.assets }, storageId, { scope: payload.scope, instanceId: instance.id });
@@ -195,8 +439,8 @@ ipcMain.handle('widgets:native-command', (event, token: string, command: WidgetN
   assertTrustedIpcSender(event);
   widgetNativeTools.message(event.sender, token, command);
 });
-ipcMain.handle('widgets:dom-storage', (event, token: string, request: any) => { assertTrustedIpcSender(event); return embeddedWidgets.storageRequest(event.sender, token, request); });
-ipcMain.handle('widgets:release-dom', (event, token: string) => { assertTrustedIpcSender(event); embeddedWidgets.release(event.sender, token); });
+ipcMain.handle('widgets:dom-storage', (event, token: string, request: any) => { assertWidgetRuntimeSender(event); return embeddedWidgets.storageRequest(event.sender, token, request); });
+ipcMain.handle('widgets:release-dom', (event, token: string) => { assertWidgetRuntimeSender(event); embeddedWidgets.release(event.sender, token); });
 const attachmentPicker = new AttachmentPicker();
 const attachmentPickerOwners = new Set<number>();
 ipcMain.handle(
@@ -290,6 +534,10 @@ ipcMain.handle('theme-tools:request', (event, payload) => {
   const shell = interactivePreviews.customToolSource(event.sender, chatId);
   const widgets = widgetNativeTools.sources(event.sender, chatId);
   return dispatchCustomTool(shell ? [shell, ...widgets] : widgets, chatId, payload);
+});
+ipcMain.handle('interactive-preview:speech-level', (event, id: string, sample: import('./appearance-shell-types').AppearanceSpeechLevel) => {
+  assertTrustedIpcSender(event);
+  interactivePreviews.forwardSpeechLevel(event.sender, id, sample);
 });
 ipcMain.handle('interactive-preview:runtime-resource', (event, id: string, scopeId: string, notice: unknown) => {
   assertTrustedIpcSender(event);
@@ -643,6 +891,33 @@ type QueuedBrowserChallenge = { browser: ChatterBrowser; title: string; onClosed
 const queuedBrowserChallenges: QueuedBrowserChallenge[] = [];
 const detachedToolWindows = new Map<string, BrowserWindow>();
 let tray: Tray | null = null;
+const widgetTrayIcons = new Map<string, { icon: Tray; name: string }>();
+
+function syncWidgetTrayIcons(instances: WidgetInstance[]) {
+  const assigned = instances.filter(item => item.placement === 'tray' && !item.collapsed);
+  let changed = false;
+  for (const [id, entry] of widgetTrayIcons) {
+    if (assigned.some(item => item.id === id)) continue;
+    entry.icon.destroy();
+    widgetTrayIcons.delete(id);
+    changed = true;
+  }
+  for (const item of assigned) {
+    let entry = widgetTrayIcons.get(item.id);
+    if (!entry) {
+      const icon = createWidgetTrayIcon(item.id, item.projectId, (bounds, id) => nativeWidgets.toggleTray(bounds, id));
+      entry = { icon, name: '' };
+      widgetTrayIcons.set(item.id, entry);
+      changed = true;
+    }
+    if (entry.name !== item.name) {
+      entry.name = item.name;
+      entry.icon.setToolTip(item.name + ' · Chatter');
+      changed = true;
+    }
+  }
+  if (changed) rebuildTrayMenu();
+}
 let isQuitting = false;
 let notificationsEnabled = true;
 const shownNotificationIds = new Set<string>();
@@ -1079,6 +1354,9 @@ function rebuildTrayMenu() {
   if (!tray) return;
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: trayLabels.open, click: () => showMainWindow() },
+    ...Array.from(widgetTrayIcons, ([id, entry]) => ({
+      label: entry.name, click: () => nativeWidgets.toggleTray(tray?.getBounds(), id),
+    })),
     {
       label: trayLabels.notifications,
       type: 'checkbox',
@@ -1128,7 +1406,9 @@ function createTray() {
   if (tray) return;
   tray = new Tray(getAppIconPath());
   tray.setToolTip('Chatter');
-  tray.on('click', () => showMainWindow());
+  tray.on('click', (_event, bounds) => {
+    if (!nativeWidgets.toggleTray(bounds)) showMainWindow();
+  });
   rebuildTrayMenu();
 }
 
@@ -3494,6 +3774,7 @@ if (!hasSingleInstanceLock) {
   app.on('before-quit', () => {
     isQuitting = true;
     interactivePreviews.destroy();
+    syncWidgetTrayIcons([]);
     for (const job of activeVideoConversions.values()) {
       job.cancel();
     }

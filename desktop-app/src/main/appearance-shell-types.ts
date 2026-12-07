@@ -106,8 +106,23 @@ export function parseAppearanceChatFilters(value:unknown):AppearanceChatFilters|
     ||p.hasFiles!==undefined&&typeof p.hasFiles!=='boolean'||p.hasImages!==undefined&&typeof p.hasImages!=='boolean')return null;
   return p;
 }
+export type AppearanceSpeechLevel = {
+  scopeId: string;
+  viewId: string;
+  chatId: number;
+  messageId: number;
+  level: number;
+};
+
+export function canReadAppearanceSpeechLevel(state: AppearanceShellState, sample: AppearanceSpeechLevel) {
+  const conversation = appearanceConversation(state);
+  return Boolean(state.scopeId && state.scopeId === sample.scopeId && conversation.viewId === sample.viewId
+    && conversation.chatId === sample.chatId && state.speech?.status === 'playing'
+    && state.speech.messageId === sample.messageId && Number.isFinite(sample.level) && sample.level >= 0 && sample.level <= 1);
+}
+
 export type AppearanceShellState = {
-  widget?:{instanceId:string;projectId:string;layout:{placement:string;width:number;height:number;sizing?:'content'|'fixed'};palette:Record<string,string>};
+  widget?:{instanceId:string;projectId:string;layout:{placement:string;width:number;height:number;sizing?:'content'|'fixed';shape:'auto'|'horizontal'|'vertical'|'square'};palette:Record<string,string>};
   notifications?:ThemeNotificationsState;
   themeEffects?:ThemeEffectsPreferences;
   themeAudio?:ThemeAudioState;
@@ -138,7 +153,7 @@ export type AppearanceShellState = {
   settings?: ThemeSettingsState;
   room?:import('../interactive/settings-contract').SettingsChatRoom;
   tools?:ThemeToolsState;
-  speech: { messageId: number | null; status: 'idle' | 'loading' | 'playing' | 'paused' };
+  speech: { messageId: number | null; status: 'idle' | 'loading' | 'playing' | 'paused'; canControl?: boolean };
   confirmations: AppearanceConfirmation[];
   messagesLoading: boolean;
   hasOlderMessages: boolean;
@@ -340,7 +355,7 @@ export function canRunAppearanceAction(state: AppearanceShellState, action: Appe
       && card.actions.some(item => item.id === action.actionId && !item.disabled && (!item.comment || Boolean(action.comment?.trim())));
     return card.fields.some(item => item.id === action.fieldId && !item.disabled);
   }
-  if (action.type === 'speechAction') return state.speech?.messageId != null
+  if (action.type === 'speechAction') return state.speech?.messageId != null && state.speech.canControl !== false
     && (action.action === 'stop' || (action.action === 'resume' ? state.speech.status === 'paused' : state.speech.status !== 'paused'));
   return true;
 }

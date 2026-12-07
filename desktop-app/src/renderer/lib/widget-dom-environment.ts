@@ -1,5 +1,103 @@
+const intrinsicBlockValues: Record<string, string> = {
+  "height": "auto",
+  "block-size": "auto",
+  "min-height": "0px",
+  "min-block-size": "0px",
+  "max-height": "none",
+  "max-block-size": "none",
+};
+const viewportLength = /(?:\d|\))(?:(?:s|l|d)?v[hwib]|(?:s|l|d)?v(?:min|max)|cq[hwib]|cq(?:min|max))\b/i;
+
+type WidgetContentSize = { width: number; height: number };
+type ContentMeasureOptions = {
+  enabled: boolean;
+  onContentHeight?: (height: number) => void;
+  onContentSize?: (size: WidgetContentSize) => void;
+};
+
+/** Measure the live tree without changing its query viewport or remounting the widget. */
+export function observeWidgetContentSize(
+  host: HTMLElement,
+  shadow: ShadowRoot,
+  body: HTMLElement,
+  options: () => ContentMeasureOptions,
+) {
+  let frame = 0;
+  let lastHeight: number | undefined;
+  let lastSize: WidgetContentSize | undefined;
+  const schedule = () => {
+    const { enabled, onContentHeight, onContentSize } = options();
+    if (!enabled || !onContentHeight) lastHeight = undefined;
+    if (!enabled || !onContentSize) lastSize = undefined;
+    if (enabled && (onContentHeight || onContentSize) && !frame)
+      frame = requestAnimationFrame(measure);
+  };
+  const mutations = new MutationObserver(schedule);
+  const observeMutations = () => mutations.observe(shadow, {
+    subtree: true,
+    childList: true,
+    characterData: true,
+    attributes: true,
+  });
+  function measure() {
+    frame = 0;
+    const { enabled, onContentHeight, onContentSize } = options();
+    if (!enabled || (!onContentHeight && !onContentSize) || !host.clientWidth || !body.hasChildNodes()) return;
+    const inlineOverrides: { node: HTMLElement | SVGElement; style: string }[] = [];
+    let height: number;
+    let width: number | undefined;
+    // Exclude transient inline overrides from DOM observation.
+    mutations.disconnect();
+    try {
+      for (const node of body.querySelectorAll("[style]")) {
+        if (!(node instanceof HTMLElement || node instanceof SVGElement)) continue;
+        const style = node.getAttribute("style")!;
+        const properties = Object.entries(intrinsicBlockValues).filter(([property]) =>
+          viewportLength.test(node.style.getPropertyValue(property)));
+        if (!properties.length) continue;
+        inlineOverrides.push({ node, style });
+        for (const [property, value] of properties) node.style.setProperty(property, value, "important");
+      }
+      host.setAttribute("data-measuring-content", "height");
+      height = body.offsetHeight;
+      if (onContentSize) {
+        host.setAttribute("data-measuring-content", "size");
+        width = body.offsetWidth;
+      }
+    } finally {
+      host.removeAttribute("data-measuring-content");
+      for (const { node, style } of inlineOverrides) node.setAttribute("style", style);
+      observeMutations();
+    }
+    if (onContentHeight && height !== lastHeight) {
+      lastHeight = height;
+      onContentHeight(height);
+    }
+    if (onContentSize && width !== undefined && (lastSize?.width !== width || lastSize.height !== height)) {
+      lastSize = { width, height };
+      onContentSize({ ...lastSize });
+    }
+  }
+  const observer = new ResizeObserver(schedule);
+  observer.observe(body);
+  observer.observe(host);
+  observeMutations();
+  shadow.addEventListener("load", schedule, true);
+  document.fonts.addEventListener("loadingdone", schedule);
+  return {
+    schedule,
+    close() {
+      observer.disconnect();
+      mutations.disconnect();
+      cancelAnimationFrame(frame);
+      shadow.removeEventListener("load", schedule, true);
+      document.fonts.removeEventListener("loadingdone", schedule);
+    },
+  };
+}
+
 /** Presentation scoping, not a JavaScript security boundary. Widgets are trusted local code. */
-export function widgetCss(source: string): string {
+export function widgetCss(source: string, intrinsic = false): string {
   const sheet = new CSSStyleSheet();
   sheet.replaceSync(source);
   const rules = (items: CSSRuleList): string =>
@@ -14,6 +112,13 @@ export function widgetCss(source: string): string {
                 prefix + (name === "body" ? ".widget-body" : ":host"),
             )
             .replace(/:host\s+:host/g, ":host");
+          for (const property of intrinsic ? Object.keys(intrinsicBlockValues) : []) {
+            const value = style.style.getPropertyValue(property);
+            if (viewportLength.test(value)) {
+              style.style.setProperty(property, "var(--widget-intrinsic-" + property + ", " + value + ")",
+                style.style.getPropertyPriority(property));
+            }
+          }
           return selectors + "{" + style.style.cssText + "}";
         }
         if (rule.type === CSSRule.MEDIA_RULE) {
@@ -54,6 +159,7 @@ export function createWidgetEnvironment(
   url: string,
   assets: Record<string, string>,
   fail: (error: unknown) => void,
+  intrinsic = false,
 ) {
   const cleanups: (() => void)[] = [],
     timeouts = new Set<number>(),
@@ -107,13 +213,13 @@ export function createWidgetEnvironment(
     };
   const style = (text: string) => {
     const node = document.createElement("style");
-    node.textContent = widgetCss(text);
+    node.textContent = widgetCss(text, intrinsic);
     shadow.append(node);
     return node;
   };
   const append = (node: Node) => {
     if (node instanceof HTMLStyleElement)
-      node.textContent = widgetCss(node.textContent ?? "");
+      node.textContent = widgetCss(node.textContent ?? "", intrinsic);
     shadow.append(node);
     return node;
   };
@@ -255,7 +361,10 @@ export function createWidgetEnvironment(
   });
   observer.observe(body);
   style(
-    ":host{display:block;width:100%;height:100%;min-width:0;min-height:0;container:widgetViewport / size;overflow:auto;scrollbar-width:thin;overscroll-behavior:contain}.widget-body{height:100%;min-width:0;box-sizing:border-box;font:var(--font-ui,14px/1.5 system-ui);color:var(--text-primary);background:var(--bg-primary)}*,*::before,*::after{box-sizing:border-box}button,input,textarea,select{font:inherit}:host([data-fit-content]) .widget-body{height:auto;min-height:0;display:flow-root}",
+    ":host([data-measuring-content]){" + Object.entries(intrinsicBlockValues).map(([property, value]) => "--widget-intrinsic-" + property + ":" + value).join(";") + "}" +
+    ":host([data-measuring-content]) .widget-body{height:auto!important;min-height:0!important;max-height:none!important}" +
+    ":host([data-measuring-content=\"size\"]) .widget-body{width:max-content!important;min-width:0!important;max-width:none!important}" +
+    ":host{display:block;width:100%;height:100%;min-width:0;min-height:0;container:widgetViewport / size;overflow:auto;scrollbar-width:thin;overscroll-behavior:contain}.widget-body{height:100%;min-width:0;box-sizing:border-box;font:var(--font-ui,14px/1.5 system-ui);color:var(--text-primary);background:var(--bg-primary)}*,*::before,*::after{box-sizing:border-box}button,input,textarea,select{font:inherit}:host([data-fit-content]) .widget-body{height:auto;min-height:0;display:flow-root}:host([data-fill-shape]) .widget-body > :only-child{min-block-size:100%}",
   );
   return {
     window: scopedWindow as any,

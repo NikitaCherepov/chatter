@@ -2,6 +2,7 @@ export const WIDGET_ARRANGEMENT_EVENT = "chatter:widget-arrangement";
 export const WIDGET_ARRANGEMENT_STATE_EVENT =
   "chatter:widget-arrangement-state";
 export const OPEN_WIDGET_SETTINGS_EVENT = "chatter:open-widget-settings";
+export { WIDGET_DOCKS, widgetPlacementOptions, type WidgetPlacementOption } from '../../main/widget-placements';
 let active = false;
 export function widgetArrangementActive() {
   return active;

@@ -95,6 +95,7 @@ type Props = {
   onClose: () => void;
   initialSection?: Section;
   initialTarget?: SettingsSearchResult;
+  widgetProjectId?: string;
   chatLayouts: ChatLayouts;
   initialLayoutDraft?: ChatLayoutProfile;
   onLayoutPreview: (profile: ChatLayoutProfile) => void;
@@ -155,7 +156,7 @@ const modalVariants = {
 
 
 export function SettingsModal({
-  onClose, chatLayouts, initialLayoutDraft, onLayoutPreview, initialAppearanceDraft, onAppearancePreview, initialSection, initialTarget,
+  onClose, chatLayouts, initialLayoutDraft, onLayoutPreview, initialAppearanceDraft, onAppearancePreview, initialSection, initialTarget, widgetProjectId,
   onAccountChanged, onChatCreated, onAuthInvalidated, onAskMcpHelp,
 }: Props) {
   const { user, setUser } = useAuth();
@@ -2575,7 +2576,7 @@ export function SettingsModal({
             </div>
           )}
 
-          {section === 'widgets' && <WidgetsPanel onArrange={onClose}/>}
+          {section === 'widgets' && <WidgetsPanel key={widgetProjectId} initialProjectId={widgetProjectId} onArrange={onClose}/>}
           {section === 'app' && (
             <div className={s.panel}>
               <div className={s.panelTitle}>{t('settings.sections.app')}</div>

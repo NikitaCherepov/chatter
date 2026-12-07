@@ -1,4 +1,5 @@
 import {OPEN_WIDGET_SETTINGS_EVENT} from '../lib/widget-arrangement';
+import { useNativeWidgetSpeechPublisher } from '../lib/native-widget-speech';
 import { MessageSpeechActions } from '../components/MessageSpeechActions';
 import {useDesktopChatView,useDesktopChatValue} from '../lib/desktop-chat-view';
 import {publicChatRoom} from '../lib/theme-room-requests';
@@ -1689,9 +1690,19 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     setShellView('home');
     setShellOpen(Boolean(appearancePreview.shell));
   }, [appearancePreview?.id, Boolean(appearancePreview)]);
-  const [settingsTarget, setSettingsTarget] = useState<ReturnType<typeof nativeSettingsTarget>>(null);
+  const [settingsTarget, setSettingsTarget] = useState<(NonNullable<ReturnType<typeof nativeSettingsTarget>> & {widgetProjectId?: string}) | null>(null);
   useEffect(() => { if (!showSettings) setSettingsTarget(null); }, [showSettings]);
-  useEffect(()=>{const open=()=>{if(!desktopView.isFocused())return;setSettingsTarget(nativeSettingsTarget('widgets',undefined,user?.is_admin===1||user?.role==='admin',t));setShowSettings(true);};window.addEventListener(OPEN_WIDGET_SETTINGS_EVENT,open);return()=>window.removeEventListener(OPEN_WIDGET_SETTINGS_EVENT,open);},[desktopView.focus,t]);
+  useEffect(() => {
+    const open = (event: Event) => {
+      if (!desktopView.isFocused()) return;
+      const target = nativeSettingsTarget('widgets', undefined, user?.is_admin === 1 || user?.role === 'admin', t);
+      if (!target) return;
+      setSettingsTarget({ ...target, widgetProjectId: (event as CustomEvent<{projectId?: string}>).detail?.projectId });
+      setShowSettings(true);
+    };
+    window.addEventListener(OPEN_WIDGET_SETTINGS_EVENT, open);
+    return () => window.removeEventListener(OPEN_WIDGET_SETTINGS_EVENT, open);
+  }, [desktopView.focus, user?.is_admin, user?.role, t]);
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
   const [notificationsEnabled, setNotificationsEnabledState] = useState(true);
   const [viewerImageSrc, setViewerImageSrc] = useState<string | null>(null);
@@ -7274,10 +7285,10 @@ function DesktopChatPage({viewId}:{viewId:string}) {
                 )}
               </button>
               <MemoryPopover chatId={viewChatId} compactTrigger preferredModel={preferredModel} />
-              {showTokens && layout.headerDetails === 'full' && contextTokens && (
+              {showTokens && layout.headerDetails === 'full' && (
                 <div
                   className={s.contextTokensCompact}
-                  title={contextTokens.latest_total_tokens > 0
+                  title={!contextTokens ? undefined : contextTokens.latest_total_tokens > 0
                     ? t('chat.context.providerTooltip', {
                         input: contextTokens.latest_prompt_tokens.toLocaleString(locale),
                         cacheHit: contextTokens.latest_cache_hit_tokens.toLocaleString(locale),
@@ -7294,19 +7305,17 @@ function DesktopChatPage({viewId}:{viewId:string}) {
                       })}
                 >
                   <span className={s.contextTokensValue}>
-                    {contextTokens.current_context_tokens.toLocaleString(locale)}
+                    {contextTokens?.current_context_tokens.toLocaleString(locale) ?? '—'}
                   </span>
                   <span className={s.contextTokensLabel}> tk</span>
-                  {cachePercent !== null && (
-                    <span className={s.contextCacheTokens}>
-                      <span>{t('chat.context.cache')}</span>
-                      <span className={s.contextCacheTrack} role="progressbar" aria-label={t('chat.context.cache')}
-                        aria-valuemin={0} aria-valuemax={100} aria-valuenow={cachePercent}>
-                        <span style={{ width: `${cachePercent}%` }} />
-                      </span>
-                      <span className={s.contextCachePercent}>{cachePercent}%</span>
+                  <span className={s.contextCacheTokens}>
+                    <span>{t('chat.context.cache')}</span>
+                    <span className={s.contextCacheTrack} role="progressbar" aria-label={t('chat.context.cache')}
+                      aria-valuemin={0} aria-valuemax={100} aria-valuenow={cachePercent ?? undefined}>
+                      <span style={{ width: `${cachePercent ?? 0}%` }} />
                     </span>
-                  )}
+                    <span className={s.contextCachePercent}>{cachePercent ?? '—'}%</span>
+                  </span>
                 </div>
               )}
               </div>
@@ -8745,6 +8754,9 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     libraryBusy, libraryStatus, libraryScope,chatFilterOptions,demoPromptFilter,demoModelFilter,demoFilesFilter,demoImagesFilter, user?.id, user?.name, user?.telegram_linked, roomCharacters,roomCreated,roomMode,roomAutoRespond,nextRoomParticipant,roomMembers,roomLoading, otherRoomHumans.length, forking, switchingVariantId, streamingMsgId,
     modelsCatalog, modelsLoading, modelBusy, modelError, preferredModel, reasoningLevel, availableLevels, selectedContextLimit, autoSupportsVision, user?.plan, modelScope,
     contextTokens, showTokens, voiceRequesting, isRecording, isTranscribing, voiceError, voiceTranscript, composerScope, themeSettings.state,toolSurfaces.state,themeEffectsBridge.preferences,themeEffectsBridge.audio]);
+  const hasExternalWidget = hasWidgets && widgets.data?.instances.some(instance => !instance.collapsed
+    && (instance.placement === 'desktop' || instance.placement === 'tray' || instance.placement === 'taskbar'));
+  useNativeWidgetSpeechPublisher(desktopView.scope, shellState, viewId === 'main' && Boolean(user && hasExternalWidget));
   const handleShellAction = (action: AppearanceShellAction, fromWidget = false) => {
     const workspaceActions = fromWidget || appearanceShell?.scope === 'workspace';
     if (fromWidget && !appearanceShell && action.type === 'home') action = { type: 'openLibrary' };
@@ -8939,7 +8951,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
       data-layout-density={layout.chatList} data-layout-messages={layout.messages}
       data-layout-custom={Boolean(activeLayout || layoutPreview)}
     >
-      {hasWidgets && createPortal(<WidgetsHost widgets={widgets} bridge={{
+      {hasWidgets && createPortal(<WidgetsHost loadWidgets={false} bridge={{
         state: widgetState,
         onAction: action => handleShellAction(action, true),
         onRequest: (request, context) => readShellDocument(request, context, 'widget'),
@@ -8972,6 +8984,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
             key="settings-modal"
             initialSection={settingsTarget?.section}
             initialTarget={settingsTarget?.result}
+            widgetProjectId={settingsTarget?.widgetProjectId}
             chatLayouts={layouts}
             initialAppearanceDraft={appearanceEditorDraft}
             onAppearancePreview={profile => {

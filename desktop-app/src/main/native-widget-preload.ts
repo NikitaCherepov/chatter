@@ -1,0 +1,27 @@
+import { contextBridge, ipcRenderer } from 'electron';
+
+function subscribe<T>(channel: string, callback: (event: T) => void) {
+  const listener = (_event: unknown, value: T) => callback(value);
+  ipcRenderer.on(channel, listener);
+  return () => ipcRenderer.removeListener(channel, listener);
+}
+
+contextBridge.exposeInMainWorld('electronAPI', {
+  platform: process.platform,
+  nativeWidgetState: () => ipcRenderer.invoke('widgets:native-state'),
+  onNativeWidgetStateChanged: (callback: () => void) => subscribe('widgets:native-state-changed', callback),
+  chooseNativeWidgetPlacement: (id: string, labels: Record<string,string>) => ipcRenderer.invoke('widgets:native-placement', id, labels),
+  moveNativeWidget: (position: { x: number; y: number }) => ipcRenderer.invoke('widgets:native-move', position),
+  resizeNativeWidget: (size: unknown) => ipcRenderer.invoke('widgets:native-resize', size),
+  resetNativeWidgetSize: () => ipcRenderer.invoke('widgets:native-reset-size'),
+  fitNativeWidgetContent: (size: { width?: number; height: number }) => ipcRenderer.invoke('widgets:native-fit-content', size),
+  closeNativeWidget: () => ipcRenderer.invoke('widgets:native-close'),
+  prepareEmbeddedWidget: (payload: unknown) => ipcRenderer.invoke('widgets:prepare-dom', payload),
+  embeddedWidgetStorage: (token: string, request: unknown) => ipcRenderer.invoke('widgets:dom-storage', token, request),
+  releaseEmbeddedWidget: (token: string) => ipcRenderer.invoke('widgets:release-dom', token),
+  onEmbeddedWidgetStorage: (callback: (event: unknown) => void) => subscribe('widgets:storage-changed', callback),
+  onEmbeddedWidgetVisibility: (callback: (event: unknown) => void) => subscribe('widgets:visibility', callback),
+  onNativeWidgetSpeech: (callback: (event: import('./native-widget-windows').NativeWidgetSpeechUpdate) => void) =>
+    subscribe('widgets:native-speech', callback),
+  onNativeWidgetResource: (callback: (event: unknown) => void) => subscribe('widgets:native-resource', callback),
+});

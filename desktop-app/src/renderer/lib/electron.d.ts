@@ -20,6 +20,19 @@ declare global {
       readPickedAttachment: (id: string, index: number) => Promise<ArrayBuffer>;
       releasePickedAttachments: (id: string) => Promise<void>;
       interactiveCreate: (input: InteractiveInput) => Promise<string>;
+      syncNativeWidgets: (scope: string | null) => Promise<void>;
+      publishNativeWidgetSpeech: (scope: string, value: import('../../main/native-widget-windows').NativeWidgetSpeechContext | null) => Promise<void>;
+      onNativeWidgetSpeech: (callback: (event: import('../../main/native-widget-windows').NativeWidgetSpeechUpdate) => void) => () => void;
+      publishNativeWidgetResource: (event: import('../../main/runtime-services-types').RuntimeResourceEvent) => Promise<void>;
+      nativeWidgetState: () => Promise<import('../../main/native-widget-windows').NativeWidgetState | null>;
+      onNativeWidgetStateChanged: (callback: () => void) => () => void;
+      onNativeWidgetResource: (callback: (event: import('../../main/runtime-services-types').RuntimeResourceEvent) => void) => () => void;
+      chooseNativeWidgetPlacement: (id: string, labels: Record<string,string>) => Promise<void>;
+    moveNativeWidget: (position: { x: number; y: number }) => Promise<void>;
+      resizeNativeWidget: (size: { width: number; height: number; edge?: string }) => Promise<void>;
+      resetNativeWidgetSize: () => Promise<void>;
+      fitNativeWidgetContent: (size: { width?: number; height: number }) => Promise<void>;
+      closeNativeWidget: () => Promise<void>;
       localWidgets:(payload:unknown)=>Promise<any>;
       widgetStorageId:(scope:string,id:string)=>Promise<string>;
       onWidgetsChanged:(callback:()=>void)=>()=>void;
@@ -28,6 +41,7 @@ declare global {
       interactiveSnapshot:(id:string)=>Promise<string|null>;
       interactivePlace: (placement: InteractivePlacement) => Promise<void>;
       interactiveStop: (id: string) => Promise<void>;
+      appearanceSpeechLevel: (id: string, sample: import('../../main/appearance-shell-types').AppearanceSpeechLevel) => Promise<void>;
       appearanceRuntimeResource: (id: string, scopeId: string, event: import('../../main/runtime-services-types').RuntimeResourceEvent) => Promise<void>;
       appearanceShellState: (id: string, state: AppearanceShellState) => Promise<void>;
       appearanceImageResult: (id: string, requestId: string, url: string | null) => Promise<void>;

@@ -2584,7 +2584,7 @@
   user-select: none;
   cursor: help;
   flex-shrink: 0;
-  .contextTokensValue { color: inherit; font-weight: 400; }
+  .contextTokensValue { color: inherit; font-weight: 400; min-inline-size: 8ch; text-align: end; font-variant-numeric: tabular-nums; }
 }
 
 .contextTokensValue,
@@ -3531,7 +3531,7 @@
   background: var(--border-light);
   > span { display: block; height: 100%; border-radius: inherit; background: var(--accent-icon); }
 }
-.contextCachePercent { font-variant-numeric: tabular-nums; }
+.contextCachePercent { inline-size: calc(3ch + 1em); text-align: end; font-variant-numeric: tabular-nums; }
 
 .composerWithConfirmations {
   min-width: 0;
@@ -3592,9 +3592,20 @@
 .roomCommandDescription { color: var(--text-secondary); font-size: calc(12px * var(--appearance-ui-scale, 1)); margin: 0 0 8px; overflow-wrap: anywhere; }
 
 // Inline widgets share the existing first header cell; no additional chat row.
-.headerIdentity {grid-column:1;grid-row:1;display:flex;align-items:center;gap:calc(16px * var(--appearance-density,1));min-width:0;align-self:stretch;
- .chatTitle{flex:0 1 auto;}
- &:has([data-dock-active='true']) .chatTitle{max-width:45%;}}
+.headerIdentity {
+  grid-column: 1;
+  grid-row: 1;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  align-self: stretch;
+
+  &:has([data-dock-active='true']) {
+    gap: calc(16px * var(--appearance-density, 1));
+    // Keep the dock's coordinate space independent of the current chat title.
+    .chatTitle { flex: 0 0 min(35%, 14em); }
+  }
+}
 // Let inline controls use the space around the title without increasing the header height.
 .headerWidgetSpace {
   --widget-header-outset: calc(var(--widget-panel-inset, 0px) / 2);

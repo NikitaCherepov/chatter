@@ -42,7 +42,7 @@ not retroactively change the acceptance boolean; the host still serializes actua
 useVoice exposes status/canStart/error/transcript and start/stop/cancel using the native microphone
 lifecycle. useComposer inserts completed transcripts once per shared draft, including across
 multiple consumers/remounts, without sending. voiceTranscript:false enables manual handling.
-useSpeech exposes messageId/status and pause/resume/stop; it reuses the existing audio engine.
+useSpeech exposes messageId, status and canControl with pause, resume and stop. useSpeechLevel(messageId?) returns post-volume RMS from 0 to 1 for the current conversation. Omit messageId to read its active speech. It returns null while idle, paused, loading or when the provider does not expose audio samples, including the system voice. Widgets on the Windows desktop, taskbar and tray can read speech status and level from the current conversation in the main Chatter window. Use pause, resume and stop in the main Chatter window.
 
 ## Models, reasoning and context
 

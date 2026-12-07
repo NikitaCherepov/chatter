@@ -42,3 +42,9 @@
 
 .shortcut { color: var(--text-muted); font-size: calc(11px * var(--appearance-ui-scale, 1)); white-space: nowrap; }
 .separator { height: 1px; margin: 4px 5px; background: var(--border-light); }
+
+.groupLabel {
+  padding: 4px 10px;
+  color: var(--text-muted);
+  font-size: calc(11px * var(--appearance-ui-scale, 1));
+}

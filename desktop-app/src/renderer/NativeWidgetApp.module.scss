@@ -1,0 +1,141 @@
+:global(html[data-native-widget]),
+:global(html[data-native-widget] body),
+:global(html[data-native-widget] #root) {
+  background: transparent;
+}
+
+.window {
+  block-size: 100dvh;
+  position: relative;
+  box-sizing: border-box;
+  overflow: hidden;
+  color: var(--text-primary);
+}
+
+.widgets {
+  block-size: 100%;
+  min-inline-size: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+
+  // This window owns scrolling. An embedded widget can still intentionally use
+  // a scrollable list inside its body, but won't have its usual second host scrollbar.
+  :global([data-embedded-widget]) {
+    overflow: visible;
+    overscroll-behavior: auto;
+  }
+}
+
+.window:not([data-fit-content]) {
+  .list, .item, .widget { block-size: 100%; }
+}
+
+.item { position: relative; }
+.window[data-placement='tray'] .item + .item { border-block-start: 1px solid var(--border-light); }
+.controls {
+  position: absolute;
+  z-index: 1;
+  inset-block-start: 3px;
+  inset-inline-start: calc(50% + 14px);
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  padding: 1px;
+  border-radius: 6px;
+  border: 1px solid var(--border-light);
+  background: var(--bg-secondary);
+  opacity: 0;
+  pointer-events: none;
+}
+.item:hover .controls, .item:focus-within .controls {
+  opacity: 1;
+  pointer-events: auto;
+}
+.window[data-resizing] .controls {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.drag {
+  -webkit-app-region: no-drag;
+  --grip-opacity: 0;
+  cursor: grab;
+  .item:hover &, &[data-moving] { --grip-opacity: 1; }
+  touch-action: none;
+  &[data-moving] { cursor: grabbing; }
+  // Vite can refresh this renderer while main/preload still run the previous version.
+  &[data-native-drag] { -webkit-app-region: drag; }
+  position: absolute;
+  z-index: 1;
+  inset-block-start: 5px;
+  inset-inline-start: 50%;
+  transform: translateX(-50%);
+  inline-size: 44px;
+  block-size: 14px;
+  user-select: none;
+
+  &::after {
+    opacity: var(--grip-opacity);
+    content: '';
+    position: absolute;
+    inset-block-start: 2px;
+    inset-inline-start: 50%;
+    transform: translateX(-50%);
+    inline-size: 24px;
+    block-size: 3px;
+    border-radius: 2px;
+    background: rgba(145, 151, 160, .68);
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, .12);
+  }
+}
+
+.close, .return, .resize {
+  -webkit-app-region: no-drag;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+  inline-size: 24px;
+  block-size: 22px;
+  font: inherit;
+  &:hover, &:focus-visible { background: var(--bg-modal-hover); }
+}
+
+.resize {
+  position: absolute;
+  z-index: 2;
+  touch-action: none;
+  opacity: 0;
+  &[data-resize-edge='n'], &[data-resize-edge='s'] {
+    inset-inline: 6px;
+    inline-size: auto;
+    block-size: 5px;
+    cursor: ns-resize;
+  }
+  &[data-resize-edge='n'] { inset-block-start: 0; }
+  &[data-resize-edge='s'] { inset-block-end: 0; }
+  &[data-resize-edge='e'], &[data-resize-edge='w'] {
+    inset-block: 6px;
+    inline-size: 5px;
+    block-size: auto;
+    cursor: ew-resize;
+  }
+  &[data-resize-edge='e'] { inset-inline-end: 0; }
+  &[data-resize-edge='w'] { inset-inline-start: 0; }
+  &[data-resize-edge='se'] {
+    inset-block-end: 0;
+    inset-inline-end: 0;
+    inline-size: 17px;
+    block-size: 17px;
+    opacity: .55;
+    cursor: nwse-resize;
+    &:hover, &:focus-visible { opacity: 1; }
+  }
+}
+.error { padding: 12px; color: var(--error); overflow-wrap: anywhere; }

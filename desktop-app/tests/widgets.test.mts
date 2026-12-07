@@ -140,7 +140,7 @@ try {
   const homeSource = home.profiles.find((item: any) => item.id === 'smart-home').shell.files['App.tsx'];
   assert.match(homeSource, /controls=\{<Select\b/);
   assert.doesNotMatch(homeSource, /<select\b/);
-  for(const placement of ['composer-left','composer-right','top']){
+  for(const placement of ['composer-left','composer-right','top','desktop','tray','taskbar']){
     restored.manage('account-a',{action:'layout',id:second.id,patch:{placement}});
     assert.equal(new WidgetStore(root,state).load('account-a').instances[0].placement,placement,'embedded placements survive restart');
   }
@@ -151,6 +151,13 @@ try {
   assert.equal(restored.load('legacy').instances[0].placement,'composer-left','legacy lower strips migrate to an existing composer gutter');
   const fit = restored.manage('sizing-test', {action:'install',projectId:'smart-home'}).instances[0];
   assert.equal(fit.sizing,'content');
+  assert.equal(fit.shape ?? 'auto', 'auto');
+  restored.manage('sizing-test',{action:'layout',id:fit.id,patch:{shape:'vertical'}});
+  const shaped = new WidgetStore(root,state).load('sizing-test').instances[0];
+  assert.deepEqual(shaped, {...fit, shape:'vertical'});
+  assert.throws(()=>restored.manage('sizing-test',{action:'layout',id:fit.id,patch:{shape:'round'}}), /widget_invalid_layout/);
+  restored.manage('sizing-test',{action:'layout',id:fit.id,patch:{shape:'auto'}});
+  assert.equal(new WidgetStore(root,state).load('sizing-test').instances[0].shape, 'auto');
   restored.manage('sizing-test',{action:'layout',id:fit.id,patch:{height:48,sizing:'fixed'}});
   const fixed = new WidgetStore(root,state).load('sizing-test').instances[0];
   assert.equal(fixed.sizing,'fixed');assert.equal(fixed.height,48);

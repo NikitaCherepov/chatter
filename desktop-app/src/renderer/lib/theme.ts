@@ -89,6 +89,13 @@ export function initializeTheme(): void {
   if (systemThemeListenerInitialized) return;
 
   systemThemeListenerInitialized = true;
+  window.addEventListener('storage', event => {
+    if (event.storageArea !== localStorage
+      || (event.key !== null && event.key !== STORAGE_KEY && event.key !== SCHEDULE_KEY)) return;
+    if (event.key === null || event.key === STORAGE_KEY) sessionPreference = undefined;
+    if (event.key === null || event.key === SCHEDULE_KEY) sessionSchedule = undefined;
+    applyTheme(getThemePreference());
+  });
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
     if (getThemePreference() === 'system') applyTheme('system');
   });

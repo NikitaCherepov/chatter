@@ -6,6 +6,7 @@ import { newAppearance, type AppearanceProfile } from './appearance-schema';
 import { isDeepStrictEqual } from 'node:util';
 import { buildEmbeddedWidget } from './embedded-widgets';
 import { ThemeStorage } from './theme-storage';
+import { WIDGET_SHAPES, type WidgetShape } from './widget-shape';
 export type WidgetInstance = {
   id: string;
   projectId: string;
@@ -15,9 +16,10 @@ export type WidgetInstance = {
   width: number;
   height: number;
   collapsed: boolean;
-  placement: 'floating' | 'panel' | 'top' | 'composer-left' | 'composer-right';
+  placement: 'floating' | 'panel' | 'top' | 'composer-left' | 'composer-right' | 'desktop' | 'tray' | 'taskbar';
   chrome?: 'standard' | 'minimal';
   sizing?: 'content' | 'fixed';
+  shape?: WidgetShape;
   dockPosition?:number;
 };
 export type WidgetSnapshot = {
@@ -392,9 +394,13 @@ export class WidgetStore {
         if (patch.sizing !== 'content' && patch.sizing !== 'fixed') throw Error('widget_invalid_layout');
         instance.sizing = patch.sizing;
       }
+      if (patch.shape !== undefined) {
+        if (!WIDGET_SHAPES.includes(patch.shape)) throw Error('widget_invalid_layout');
+        instance.shape = patch.shape;
+      }
       if (typeof patch.collapsed === 'boolean') instance.collapsed = patch.collapsed;
       if(patch.dockPosition!==undefined){if(typeof patch.dockPosition!=='number'||!Number.isFinite(patch.dockPosition))throw Error('widget_invalid_layout');instance.dockPosition=Math.max(0,Math.min(1,patch.dockPosition));}
-      if (['floating', 'panel', 'top', 'composer-left', 'composer-right'].includes(patch.placement))
+      if (['floating', 'panel', 'top', 'composer-left', 'composer-right', 'desktop', 'tray', 'taskbar'].includes(patch.placement))
         instance.placement = patch.placement;
       if (['standard', 'minimal'].includes(patch.chrome)) instance.chrome = patch.chrome;
       instances[index] = instance;
@@ -430,6 +436,12 @@ Write the widget's React content in .drafts/<id>. Add a new project from Setting
 - For a user action, invoke useTool(name).run(args). For on-demand model work, use useAgent().run({input, tools, maxLoops}). To delegate to a registered specialist, call useTool('invoke_subagent') with its agent name and task. Check the tool catalog for permissions, available names and schemas.
 - Use useThemeStorage for widget preferences and local data needed after reopening. If the work must continue with Desktop closed, configure a server task once and read its result by task ID.
 
+## Organize widget components
+
+A simple widget such as the clock below can live in one App.tsx. For a complex widget, split the UI by responsibility. Keep App.tsx focused on composing the layout and import the panels and controls it uses from components/.
+
+When the same control or group appears in several layouts, implement it once and pass values, actions and optional details as props or children. For example, a humidifier can use one TargetHumidity control in both the header strip and the floating panel. Read the device state once in their common parent and pass the same value and change handler to the control. Use CSS to rearrange shared components when only their placement changes.
+
 ## Copyable starter
 
 Create a folder such as .drafts/example-clock and add these files. Keep the manifest id equal to the folder name and give the project a user-facing name. Use JSX with a default export. To model a device picker or a toggle, see the smart-home sample in .drafts/smart-home/App.tsx.
@@ -451,15 +463,32 @@ Optional widget.json
 
 ## Layout and controls
 
+To match Chatter's design, use the shared controls below and the theme variables supplied by the host. Custom CSS can use var(--bg-primary), var(--text-primary), var(--accent) and font:var(--font-ui). See [the complete variable list and CSS example](docs/ui-components.md#theme-variables) for supported names and their purpose. These values follow Chatter's current light or dark theme.
+
 - Start with WidgetSurface, WidgetRow and WidgetMetric from @chatter/ui. Put the primary input in WidgetSurface controls and compact actions such as Toggle in actions. The heading title and icon are optional.
 - Use Select for choice lists, Button for actions, Toggle for confirmed binary state, and WidgetSlider for ranges. Label controls, including when a short layout hides a visible label. Native controls use the app's typography, colors and focus styles automatically. Share these components across placements and use widget CSS only for project-specific presentation.
-- In the header (top), keep the primary controls in a short horizontal strip. In the composer gutters (composer-left and composer-right), stack groups and let the controls fill the available width. In floating and side-panel views, expand details when space allows. Preserve the primary picker, slider or action at narrow widths. A range can keep its keyboard-operable input and readable value while dropping optional step buttons. Hide secondary labels or readings first.
-- WidgetSurface picks a layout using current placement and width. For custom content read useWidget()?.layout, which gives placement, width, height, and effective sizing (content or fixed), or use CSS container queries. Keep placement and viewport changes live. During a free drag the same mounted component gets a fixed 240 × 48 layout; use the compact horizontal arrangement here. Hovering over a dock uses its own placement and dimensions.
-- Floating and side-panel widgets normally use content sizing and grow with content up to the available space. Keep the body in normal document flow. Use widget.json sizing:"fixed" with defaultSize.width and defaultSize.height for a canvas, game, or other UI that needs a stable viewport. Docks have host-managed heights. The header uses defaultSize.width when space allows. A short floating widget with fixed sizing can use the horizontal layout as well. Manually resizing an instance switches it to fixed sizing. Settings can restore content sizing.
+Design the widget for the three sizes already used in Chatter. Reuse its data and controls, and choose how much detail fits the available space.
+
+| Size | Typical space | Content |
+| --- | --- | --- |
+| Strip | About 240–360 px wide and 40–64 px high, usually in the header | One row with the main reading and primary control. |
+| Full card | About 280–420 px wide and 180–400 px high, with height growing with content | Readings, controls, labels and useful details. This is the default size. |
+| Mini | About 100–200 px wide and 64–140 px high, usually beside the composer | The main reading and primary action. Group controls tightly and hide secondary details first. |
+
+These dimensions are examples. Always use the actual available width and height, and keep the primary picker, slider or action usable in every presentation. Mini means a small amount of space and a compact composition. A range can keep its keyboard-operable input and readable value while dropping optional step buttons.
+
+- WidgetSurface adapts to the host layout. For custom content read useWidget()?.layout.width, height and placement, or use CSS container queries. Keep viewport changes live. For a fixed viewport, the available width and height determine which arrangement fits. The existing shape hint is also available for custom layouts.
+- The same widget can also open in an external window, using the full card by default. Share its entry, components and SDK data. A user can request a different design.
+- During a free drag, the same mounted component gets a 240 × 48 viewport. Use the strip presentation there. Docking restores the presentation for the available space.
+- Moving between windows can remount the React tree. Save durable values with useThemeStorage. If an action needs to finish saving before the widget closes, await meta.flush() and check its boolean result.
+- With layout.sizing === 'content', keep the body in normal document flow and choose the arrangement from width and placement. The host measures the height of the rendered content. Use height breakpoints when layout.sizing === 'fixed'.
+- widget.json defaultSize gives the preferred initial size. Use sizing:"content" for normal widgets and sizing:"fixed" for a canvas, game or other UI needing a stable viewport. Chatter handles movement and resizing.
 
 ## SDK and files
 
 Read [the component reference](docs/ui-components.md) and the generated chatter-ui.d.ts for the shared controls. useChatterState() and useConversation() read workspace and active conversation context. The shared chat and settings controllers use the app's normal permissions, scope checks and action guards. A widget can display useNotifications() and useConfirmations() data while Chatter handles its native notification and approval UI.
+
+For a speech indicator, read useSpeech().status and useSpeechLevel(messageId?) from @chatter/ui. Desktop, taskbar and tray widgets follow the current conversation in the main Chatter window. Render a resting state for null, including with a system voice that provides no audio samples. A silent sample can be zero. Pause, resume and stop are available in the main Chatter window. See [chat SDK](docs/chat-sdk.md).
 
 Register tools the model can call with useThemeTools. See [custom tools](docs/custom-tools.md). Place an existing native tool in the widget with ToolViewport. See [native tool surfaces](docs/tool-surfaces.md). For widget-local sound or music, use useThemeAudio with project assets and the app's shared effect preferences. See [effects and audio](docs/effects.md).
 

@@ -1,14 +1,16 @@
 import { useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
-import { getTtsSettings, ttsSpeak } from '../lib/tts';
+import { getTtsSettings, ttsGetPlaybackLevel, ttsSpeak, ttsSubscribePlaybackLevel } from '../lib/tts';
 import type { Message, MessageAudio } from '../lib/api';
 import { messageSpeechText } from '../lib/work-log-content';
+import s from './MessageSpeechActions.module.scss';
 
 const subscribeSettings = (listener: () => void) => {
   window.addEventListener('chatter-voice-settings-changed', listener);
   return () => window.removeEventListener('chatter-voice-settings-changed', listener);
 };
+const inactive = () => () => {};
 const selectedModel = () => getTtsSettings().modelId;
 const icon = { width: 12, height: 12, viewBox: '0 0 24 24', 'aria-hidden': true } as const;
 
@@ -19,6 +21,8 @@ export function MessageSpeechActions({ message, playing, disabled, className, pl
 }) {
   const { t } = useTranslation();
   const model = useSyncExternalStore(subscribeSettings, selectedModel);
+  const level = useSyncExternalStore(playing ? ttsSubscribePlaybackLevel : inactive,
+    () => playing ? ttsGetPlaybackLevel(message.id) : null);
   const run = (regenerate = false) => {
     const text = messageSpeechText(message);
     ttsSpeak(message.id, text, text !== message.content && !message.audio?.source_text ? null : message.audio,
@@ -26,10 +30,12 @@ export function MessageSpeechActions({ message, playing, disabled, className, pl
   };
   const label = playing ? t('chat.message.stopSpeaking') : message.audio?.url ? t('chat.message.playSpeech') : t('chat.message.speak');
   return <>
-    <button type="button" className={`${className} ${playing ? playingClassName : ''}`} title={label} aria-label={label}
+    <button type="button" className={`${className} ${s.button} ${playing ? playingClassName : ''}`} title={label} aria-label={label}
       disabled={disabled} onClick={event => { event.stopPropagation(); run(); }}>
       {playing ? <svg {...icon} fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>
         : <svg {...icon} fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>}
+      {level !== null && <span className={s.meter} aria-hidden="true"
+        style={{ transform: "scaleX(" + (.15 + Math.sqrt(level) * .85) + ")" }} />}
     </button>
     {message.audio?.url && model === 'cartesia' && <button type="button" className={className}
       title={t('chat.message.regenerateSpeech')} aria-label={t('chat.message.regenerateSpeech')}

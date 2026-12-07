@@ -1,3 +1,5 @@
+import { WIDGET_SHAPES } from "../../main/widget-shape";
+import { widgetPlacementOptions } from "../lib/widget-arrangement";
 import {
   WIDGET_ARRANGEMENT_STATE_EVENT,
   widgetArrangementActive,
@@ -11,10 +13,10 @@ import { Select } from './Select';
 import a from './SettingsModal.module.scss';
 import shared from './AppearancePanel.module.scss';
 import s from './WidgetsPanel.module.scss';
-export function WidgetsPanel({onArrange}:{onArrange?:()=>void}={}) {
+export function WidgetsPanel({onArrange, initialProjectId}:{onArrange?:()=>void; initialProjectId?:string}={}) {
   const { t } = useTranslation(),
     widgets = useWidgets();
-  const [selected, setSelected] = useState(''),
+  const [selected, setSelected] = useState(initialProjectId ?? ''),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
     [arranging, setArranging] = useState(widgetArrangementActive);
@@ -73,7 +75,8 @@ export function WidgetsPanel({onArrange}:{onArrange?:()=>void}={}) {
             <p className={shared.hint}>{t('common.loading')}</p>
           ) : (
             projects.map((item) => {
-              const count = instances.filter((i) => i.projectId === item.id).length;
+              const saved = instances.filter(i => i.projectId === item.id);
+              const count = saved.filter(i => !i.collapsed).length;
               return (
                 <button
                   key={item.id}
@@ -96,7 +99,7 @@ export function WidgetsPanel({onArrange}:{onArrange?:()=>void}={}) {
                   <span className={s.projectInfo}>
                     <strong>{item.name}</strong>
                     <small>
-                      {count ? t('widgets.instanceCount', { count }) : t('widgets.readyToAdd')}
+                      {saved.length ? t('widgets.instanceCount', { count }) : t('widgets.readyToAdd')}
                     </small>
                   </span>
                   <span className={s.chevron}>›</span>
@@ -139,12 +142,12 @@ export function WidgetsPanel({onArrange}:{onArrange?:()=>void}={}) {
                           {instance.name}
                           {installed.length > 1 ? ' · ' + (index + 1) : ''}
                         </strong>
-                        <small>{t('widgets.' + (instance.collapsed ? 'hidden' : 'visible'))}</small>
+                        <small>{t(instance.collapsed ? 'widgets.hidden' : 'widgets.place.' + instance.placement)}</small>
                       </div>
                       <button
                         className={`${a.cancelBtn} ${s.iconButton}`}
-                        title={t('widgets.collapse')}
-                        aria-label={t('widgets.collapse')}
+                        title={t(instance.collapsed ? 'widgets.showInstance' : 'widgets.hideInstance')}
+                        aria-label={t(instance.collapsed ? 'widgets.showInstance' : 'widgets.hideInstance')}
                         disabled={busy}
                         onClick={() =>
                           void run('layout', {
@@ -155,19 +158,27 @@ export function WidgetsPanel({onArrange}:{onArrange?:()=>void}={}) {
                       >
                         {instance.collapsed ? '+' : '−'}
                       </button>
-                      {instance.sizing === 'fixed' && <button className={a.cancelBtn}
+                      {instance.sizing === 'fixed' && (!instance.shape || instance.shape === 'auto') && <button className={a.cancelBtn}
                         disabled={busy} onClick={() => void run('layout', { id: instance.id, patch: { sizing: 'content' } })}>
                         {t('widgets.fitContent')}
                       </button>}
                       <div className={s.placement}>
                         <Select
+                          ariaLabel={t("widgets.placement")}
                           value={instance.placement}
                           onChange={(value) =>
                             void run('layout', { id: instance.id, patch: { placement: value } })
                           }
-                          options={(
-                            ['floating', 'panel', 'top', 'composer-left', 'composer-right'] as const
-                          ).map((value) => ({ value, label: t('widgets.place.' + value) }))}
+                          options={widgetPlacementOptions(window.electronAPI.platform).map((value) => ({ value, label: t('widgets.place.' + value) }))}
+                          disabled={busy}
+                        />
+                      </div>
+                      <div className={s.placement}>
+                        <Select
+                          ariaLabel={t("widgets.shape")}
+                          value={instance.shape ?? "auto"}
+                          onChange={(shape) => void run("layout", { id: instance.id, patch: { shape } })}
+                          options={WIDGET_SHAPES.map(value => ({ value, label: t("widgets.shapes." + value) }))}
                           disabled={busy}
                         />
                       </div>

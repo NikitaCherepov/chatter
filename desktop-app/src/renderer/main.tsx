@@ -15,7 +15,13 @@ async function bootstrap() {
   const rootEl = document.getElementById('root');
   if (rootEl) {
     const root = createRoot(rootEl);
-    const isToolWindow = new URLSearchParams(window.location.search).has('toolWindow');
+    const query = new URLSearchParams(window.location.search);
+    if (query.has('nativeWidget')) {
+      const { NativeWidgetApp } = await import('./NativeWidgetApp');
+      root.render(<NativeWidgetApp />);
+      return;
+    }
+    const isToolWindow = query.has('toolWindow');
     root.render(
       <QueryProvider>
         {isToolWindow ? <ToolWindowApp /> : <App />}

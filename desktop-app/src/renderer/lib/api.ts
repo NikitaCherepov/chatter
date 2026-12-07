@@ -1034,6 +1034,7 @@ export type StreamCallbacks = {
 let ws: WebSocket | null = null;
 const resourceEvents = createRuntimeResourceEvents(captureDesktopRequestScope);
 export const onRuntimeResourceUpdate = resourceEvents.subscribe;
+export const receiveNativeWidgetResource = resourceEvents.relay;
 const pendingBrowserDownloadEvents = new Map<string, Record<string, unknown>>();
 let browserDownloadBridgeInitialized = false;
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null;

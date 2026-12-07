@@ -14,6 +14,9 @@
   font-size: calc(13px * var(--appearance-ui-scale, 1));
   transition: box-shadow 0.16s;
 }
+.window[data-widget-fit-content] {
+  background: transparent;
+}
 .window[data-editing="true"] {
   box-shadow:
     0 0 0 1px color-mix(in srgb, var(--accent) 25%, transparent),
@@ -92,11 +95,54 @@
   max-width: 180px;
   padding: 3px 4px;
   border: 1px solid var(--border-light);
-  border-radius: var(--appearance-radius, 7px);
-  background: var(--bg-primary);
+  --grip-radius: min(9px, var(--appearance-radius, 9px));
+  background: var(--bg-secondary, var(--bg-primary));
   color: var(--text-secondary);
-  box-shadow: var(--shadow-dropdown);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 8%);
   font-size: calc(10px * var(--appearance-ui-scale, 1));
+}
+.hoverToolbar[data-edge="top"] { border-radius: var(--grip-radius) var(--grip-radius) 0 0; border-bottom: 0; }
+.hoverToolbar[data-edge="bottom"] { border-radius: 0 0 var(--grip-radius) var(--grip-radius); border-top: 0; }
+.hoverToolbar[data-edge="left"] { border-radius: var(--grip-radius) 0 0 var(--grip-radius); border-right: 0; }
+.hoverToolbar[data-edge="right"] { border-radius: 0 var(--grip-radius) var(--grip-radius) 0; border-left: 0; }
+.hoverToolbar[data-compact] {
+  box-sizing: border-box;
+  width: 38px;
+  height: 24px;
+  padding: 0;
+  gap: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+
+  // Keep the pointer target larger than the visible tab.
+  &::before {
+    content: "";
+    position: absolute;
+    inset: 5px 1px 0;
+    pointer-events: none;
+    border: 1px solid var(--border-light);
+    border-radius: inherit;
+    background: var(--bg-secondary, var(--bg-primary));
+  }
+  &[data-edge="top"]::before { border-bottom: 0; }
+  &[data-edge="bottom"]::before { inset: 0 1px 5px; border-top: 0; }
+  &[data-edge="left"], &[data-edge="right"] { width: 24px; height: 38px; }
+  &[data-edge="left"]::before { inset: 1px 0 1px 5px; border-right: 0; }
+  &[data-edge="right"]::before { inset: 1px 5px 1px 0; border-left: 0; }
+
+  .grip {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    border-radius: inherit;
+    background: transparent;
+  }
+  &[data-edge="top"] .grip { padding-top: 5px; }
+  &[data-edge="bottom"] .grip { padding-bottom: 5px; }
+  &[data-edge="left"] .grip { padding-left: 5px; }
+  &[data-edge="right"] .grip { padding-right: 5px; }
+  &[data-edge="left"] i, &[data-edge="right"] i { transform: rotate(90deg); }
 }
 .hoverToolbar span {
   overflow: hidden;
@@ -128,8 +174,17 @@
 .hoverToolbar .grip {
   cursor: grab;
   touch-action: none;
+  i {
+    width: 14px;
+    height: 5px;
+    box-sizing: border-box;
+    border-block: 1.5px solid currentColor;
+    border-radius: 1px;
+    pointer-events: none;
+  }
+  &:hover, &:focus-visible { color: var(--accent); }
 }
-.grip:active {
+.hoverToolbar .grip:active {
   cursor: grabbing;
 }
 .dock {

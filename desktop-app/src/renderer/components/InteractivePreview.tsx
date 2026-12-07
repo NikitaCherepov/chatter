@@ -5,6 +5,8 @@ import type { InteractiveLanguage, InteractiveStatus,InteractiveFailure } from '
 import type { AppearanceProject } from '../lib/appearance-project';
 import { canReadAppearanceRequest, type AppearanceShellAction, type AppearanceShellState, type AppearanceBridgeRequest } from '../../main/appearance-shell-types';
 import s from './InteractivePreview.module.scss';
+import { appearanceSpeechLevel } from '../lib/appearance-speech';
+import { ttsSubscribePlaybackLevel } from '../lib/tts';
 import { appearanceImageRequestAllowed } from '../lib/appearance-media';
 import { captureDesktopRequestScope, onRuntimeResourceUpdate, resolveImageUrl } from '../lib/api';
 import { fileToBase64 } from '../lib/attachment-files';
@@ -45,6 +47,7 @@ export function InteractivePreview({ source, language, visible, appearance, proj
   const expandButton = useRef<HTMLButtonElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const id = useRef<string | null>(null);
+  const publishSpeechLevel = useRef<(() => void) | undefined>(undefined);
   const recovery=useRef({at:0,count:0});
   const hasBeenReady=useRef(false);
   const [seen, setSeen] = useState(false);
@@ -88,6 +91,7 @@ export function InteractivePreview({ source, language, visible, appearance, proj
     const applyStatus = (status: InteractiveStatus) => {
       if(status.hovered!==undefined)appearanceRef.current?.onHover?.(status.hovered);
       if(status.visible!==undefined)appearanceRef.current?.onVisibility?.(status.visible);
+      if(status.visible)publishSpeechLevel.current?.();
       setPhase(status.phase);
       if (status.confirmations !== undefined)
         appearanceRef.current?.onAction({ type: 'confirmationPresentation', custom: status.confirmations });
@@ -134,6 +138,13 @@ export function InteractivePreview({ source, language, visible, appearance, proj
       })();
     }) : () => {};
     const ownsRuntimeSession = captureDesktopRequestScope();
+    const publishSpeech = () => {
+      if (!id.current || !ownsRuntimeSession()) return;
+      const sample = appearanceSpeechLevel(appearanceRef.current?.state);
+      if (sample) void api.appearanceSpeechLevel?.(id.current, sample).catch(() => {});
+    };
+    const unsubscribeSpeech = bridge && !sample ? ttsSubscribePlaybackLevel(publishSpeech) : undefined;
+    publishSpeechLevel.current = unsubscribeSpeech ? publishSpeech : undefined;
     const unsubscribeResources = bridge && !sample ? onRuntimeResourceUpdate(event => {
       const scopeId = appearanceRef.current?.state.scopeId;
       if (id.current && scopeId)
@@ -189,6 +200,8 @@ export function InteractivePreview({ source, language, visible, appearance, proj
     return () => {
       disposed = true; appearanceRef.current?.onCaptureReady?.(null);unsubscribe(); unsubscribeActions(); unsubscribeImages(); unsubscribeDocuments(); unsubscribeCancel?.();
       unsubscribeResources?.();
+      unsubscribeSpeech?.();
+      publishSpeechLevel.current = undefined;
       requests.forEach((abort,requestId)=>{abort.abort();appearanceRef.current?.onCancelRequest?.(requestId);});requests.clear();
       appearanceRef.current?.onVisibility?.(false);
       if (id.current) { void api.interactiveStop(id.current).catch(() => {}); id.current = null; }
@@ -197,7 +210,7 @@ export function InteractivePreview({ source, language, visible, appearance, proj
 
   useEffect(() => {
     if (appearance && id.current)
-      void window.electronAPI.appearanceShellState(id.current, appearance.state).catch(() => {});
+      void window.electronAPI.appearanceShellState(id.current, appearance.state).then(() => publishSpeechLevel.current?.()).catch(() => {});
   }, [appearance?.state, phase]);
 
   useEffect(() => {

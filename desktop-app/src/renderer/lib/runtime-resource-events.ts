@@ -20,6 +20,13 @@ export function createRuntimeResourceEvents(captureSession: () => () => boolean)
       listeners.add(scoped);
       return () => { listeners.delete(scoped); };
     },
+    relay(raw: unknown) {
+      if ((raw as { type?: unknown } | null)?.type === 'connected') publish({ type: 'connected' });
+      else {
+        const event = parseRuntimeResourceEvent(raw);
+        if (event) publish(event);
+      }
+    },
     connect(isCurrentSocket: () => boolean) {
       const currentSession = captureSession();
       let confirmed = false;

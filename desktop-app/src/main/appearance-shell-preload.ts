@@ -2,7 +2,7 @@
 import type { RuntimeResourceEvent } from './runtime-services-types';
 import type {ThemeToolPlacement} from './tool-surfaces-types';
 import { contextBridge, ipcRenderer } from 'electron';
-import type { AppearanceShellState, AppearanceShellAction, AppearanceDocumentRequest, AppearanceBridgeRequest } from './appearance-shell-types';
+import type { AppearanceSpeechLevel, AppearanceShellState, AppearanceShellAction, AppearanceDocumentRequest, AppearanceBridgeRequest } from './appearance-shell-types';
 import type { ThemeStorageRequest, ThemeStorageSnapshot } from './theme-storage-types';
 import type {ThemeAiEvent,ThemeTextAgentOptions,ThemeImageOptions,ThemeAgentResult,ThemeGeneratedImage} from './theme-ai-types';
 // Sandboxed preloads cannot require local modules; keep in sync with theme-ai-types.
@@ -67,6 +67,19 @@ let currentPaste: { event: ClipboardEvent; files: File[]; epoch: number; claimed
 const listeners = new Set<(state: AppearanceShellState) => void>();
 let confirmationSubscribers = 0;
 let notificationSubscribers = 0;
+let speechLevel: AppearanceSpeechLevel | undefined;
+const speechLevelListeners = new Set<() => void>();
+function ownsSpeechLevel(sample: AppearanceSpeechLevel) {
+  const { viewId, chatId } = conversation();
+  return Boolean(state?.scopeId && state.scopeId === sample.scopeId && viewId === sample.viewId && chatId === sample.chatId
+    && state.speech?.status === 'playing' && state.speech.messageId === sample.messageId
+    && Number.isFinite(sample.level) && sample.level >= 0 && sample.level <= 1);
+}
+ipcRenderer.on('appearance-shell:speech-level', (_event, sample: AppearanceSpeechLevel) => {
+  if (!sample || !ownsSpeechLevel(sample) || speechLevel?.level === sample.level) return;
+  speechLevel = sample;
+  speechLevelListeners.forEach(listener => listener());
+});
 let navigationSubscribers = 0;
 let documentSequence = 0;
 const resourceListeners = new Set<(notice: RuntimeResourceEvent) => void>();
@@ -132,6 +145,10 @@ ipcRenderer.on('appearance-shell:state', (_event, next: AppearanceShellState) =>
   for(const id of toolStatuses.keys())if(!next.tools?.instances.some(item=>item.id===id&&item.presentation==='theme')){toolStatuses.delete(id);toolStatusListeners.forEach(listener=>listener());}
   if (conversation(next).chatId !== conversation().chatId) { pasteEpoch++; currentPaste = undefined; }
   state = next;
+  if (speechLevel && !ownsSpeechLevel(speechLevel)) {
+    speechLevel = undefined;
+    speechLevelListeners.forEach(listener => listener());
+  }
   notifyEnvironment();
   for (const [id, pending] of documentRequests) {
     const request = pending.request;
@@ -192,7 +209,7 @@ const messageAction = (messageId: number, action: string, extra: Record<string, 
   return true;
 };
 const speechAction = (action: string) => {
-  if (!navigator.userActivation.isActive || !state?.speech?.messageId) return false;
+  if (!navigator.userActivation.isActive || !state?.speech?.messageId || state.speech.canControl === false) return false;
   if (action === 'pause' && state.speech.status === 'paused') return false;
   if (action === 'resume' && state.speech.status !== 'paused') return false;
   send({ type: 'speechAction', chatId: conversation().chatId, action });
@@ -511,6 +528,11 @@ contextBridge.exposeInMainWorld('chatter', {
   activateMessageVariant: (id: number, index: number) => messageAction(id, 'activateVariant', { index }),
   speakMessage: (id: number) => messageAction(id, 'speak'),
   regenerateSpeech: (id: number) => messageAction(id, 'regenerateSpeech'),
+  getSpeechLevel: (messageId: number) => speechLevel?.messageId === messageId && ownsSpeechLevel(speechLevel) ? speechLevel.level : null,
+  subscribeSpeechLevel: (listener: () => void) => {
+    speechLevelListeners.add(listener);
+    return () => { speechLevelListeners.delete(listener); };
+  },
   pauseSpeech: () => speechAction('pause'),
   resumeSpeech: () => speechAction('resume'),
   stopSpeech: () => speechAction('stop'),

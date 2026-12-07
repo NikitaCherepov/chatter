@@ -6,12 +6,14 @@ import { createWidgetSdk } from "virtual:widget-sdk";
 import type { AppearanceProject } from "../lib/appearance-project";
 import type { AppearanceShellState } from "../../main/appearance-shell-types";
 import { createWidgetWorkspaceBridge, readRuntimeRequest, type WidgetWorkspace } from "../lib/widget-workspace";
+import { appearanceSpeechLevel, type WidgetSpeechSource } from '../lib/appearance-speech';
+import { ttsSubscribePlaybackLevel } from '../lib/tts';
 import { createWidgetMediaSources } from "../lib/widget-media";
 import { captureDesktopRequestScope, onRuntimeResourceUpdate, resolveImageUrl } from "../lib/api";
 import { useWidgetEffectsBridge } from "../lib/use-theme-effects";
 import { createWidgetNativeTools } from "../lib/widget-native-tools";
 import { themeNotifications } from "./NotificationHost";
-import { createWidgetEnvironment } from "../lib/widget-dom-environment";
+import { createWidgetEnvironment, observeWidgetContentSize } from "../lib/widget-dom-environment";
 
 const libraries: Record<string, () => Promise<any>> = {
   "react-markdown": () => import("react-markdown"),
@@ -47,11 +49,14 @@ export function EmbeddedWidget(props: {
   instanceId?: string;
   project: AppearanceProject;
   state: AppearanceShellState;
+  speechSource?: WidgetSpeechSource;
   bridge?: WidgetWorkspace;
   visible: boolean;
   onFailure: (message: string) => void;
   fitContent?: boolean;
+  fillShape?: boolean;
   onContentHeight?: (height: number) => void;
+  onContentSize?: (size: { width: number; height: number }) => void;
 }) {
   const host = React.useRef<HTMLDivElement>(null);
   const [assets, setAssets] = React.useState<{ base: string; files: Record<string, string> }>();
@@ -66,6 +71,7 @@ export function EmbeddedWidget(props: {
   const runtime = React.useRef<{
     emit: (channel: string, value: unknown) => void;
     measure: () => void;
+    publishSpeechLevel: () => void;
     refresh: () => void;
   }>();
   React.useEffect(() => {
@@ -76,14 +82,35 @@ export function EmbeddedWidget(props: {
     const body = document.createElement("div");
     body.className = "widget-body";
     shadow.append(body);
+    let contentMeasure: ReturnType<typeof observeWidgetContentSize> | undefined;
     let measureFrame = 0;
-    const measure = () => {
-      measureFrame = 0;
-      if (current.current.fitContent) current.current.onContentHeight?.(Math.ceil(body.offsetHeight));
+    const scheduleMeasure = () => {
+      if (current.current.onContentSize) {
+        contentObserver.disconnect();
+        contentMeasure ??= observeWidgetContentSize(element, shadow, body, () => ({
+          enabled: !!current.current.fitContent && current.current.visible,
+          onContentHeight: current.current.onContentHeight,
+          onContentSize: current.current.onContentSize,
+        }));
+        contentMeasure.schedule();
+        return;
+      }
+      if (contentMeasure) {
+        contentMeasure.close();
+        contentMeasure = undefined;
+        contentObserver.observe(body);
+      }
+      if (!measureFrame) measureFrame = requestAnimationFrame(() => {
+        measureFrame = 0;
+        if (current.current.fitContent && !current.current.onContentSize)
+          current.current.onContentHeight?.(Math.ceil(body.offsetHeight));
+      });
     };
-    const scheduleMeasure = () => { if (!measureFrame) measureFrame = requestAnimationFrame(measure); };
-    const contentObserver = new ResizeObserver(scheduleMeasure);
-    contentObserver.observe(body);
+    const contentObserver = new ResizeObserver(() => {
+      if (!current.current.onContentSize) scheduleMeasure();
+    });
+    if (current.current.onContentSize) scheduleMeasure();
+    else contentObserver.observe(body);
     let disposed = false,
       token: string | undefined;
     let environment: ReturnType<typeof createWidgetEnvironment> | undefined,
@@ -107,6 +134,14 @@ export function EmbeddedWidget(props: {
       for (const listener of subscribers) listener({}, payload);
     };
     const ownsRuntimeSession = captureDesktopRequestScope();
+    const speechSource = props.speechSource;
+    const publishSpeechLevel = () => {
+      const { state, visible } = current.current;
+      if (!hostVisible || !visible || !ownsRuntimeSession()) return;
+      const sample = speechSource ? speechSource.sample(state) : appearanceSpeechLevel(state);
+      if (sample) emit('appearance-shell:speech-level', sample);
+    };
+    const unsubscribeSpeech = (speechSource?.subscribe ?? ttsSubscribePlaybackLevel)(publishSpeechLevel);
     const unsubscribeResources = onRuntimeResourceUpdate(event => {
       const { state, visible } = current.current;
       if (hostVisible && visible && state.scopeId) emit('appearance-shell:runtime-resource', { scopeId: state.scopeId, event });
@@ -168,6 +203,7 @@ export function EmbeddedWidget(props: {
     };
     runtime.current = {
       measure: scheduleMeasure,
+      publishSpeechLevel,
       refresh,
       emit: (channel, value) =>
         emit(
@@ -206,6 +242,7 @@ export function EmbeddedWidget(props: {
               "appearance-shell:visibility",
               hostVisible && current.current.visible,
             );
+            publishSpeechLevel();
           }
         },
       );
@@ -216,6 +253,7 @@ export function EmbeddedWidget(props: {
         prepared.assetBase,
         prepared.assets,
         fail,
+        !!current.current.onContentSize,
       );
       const bridge = {
         contextBridge: {
@@ -294,18 +332,21 @@ export function EmbeddedWidget(props: {
         shadow.dispatchEvent(new Event("DOMContentLoaded"));
       }
       emit("appearance-shell:state", current.current.state);
+      publishSpeechLevel();
       emit(
         "appearance-shell:visibility",
         hostVisible && current.current.visible,
       );
     })().catch(fail);
     return () => {
+      contentMeasure?.close();
       contentObserver.disconnect();
       cancelAnimationFrame(measureFrame);
       environment?.dispose();
       disposed = true;
       workspace.dispose();
       unsubscribeResources();
+      unsubscribeSpeech();
       nativeTools?.dispose();
       media.dispose();
       unsubscribe?.();
@@ -315,7 +356,7 @@ export function EmbeddedWidget(props: {
         void window.electronAPI.releaseEmbeddedWidget(token).catch(() => {});
       runtime.current = undefined;
     };
-  }, [props.scope, props.instanceId, props.project]);
+  }, [props.scope, props.instanceId, props.project, props.speechSource]);
   React.useEffect(() => {
     for (const [key, value] of Object.entries(
       state.widget?.palette ?? {},
@@ -323,10 +364,11 @@ export function EmbeddedWidget(props: {
       host.current?.style.setProperty(key, value);
     runtime.current?.refresh();
     runtime.current?.emit("appearance-shell:state", state);
+    runtime.current?.publishSpeechLevel();
   }, [state]);
-  React.useLayoutEffect(() => { runtime.current?.measure(); }, [props.fitContent]);
+  React.useLayoutEffect(() => { runtime.current?.measure(); }, [props.fitContent, props.visible, !!props.onContentHeight, !!props.onContentSize]);
   React.useEffect(
-    () => { runtime.current?.refresh(); runtime.current?.emit("appearance-shell:visibility", props.visible); },
+    () => { runtime.current?.refresh(); runtime.current?.emit("appearance-shell:visibility", props.visible); runtime.current?.publishSpeechLevel(); },
     [props.visible],
   );
   return (
@@ -335,6 +377,7 @@ export function EmbeddedWidget(props: {
         ref={host}
         data-embedded-widget
         data-fit-content={props.fitContent || undefined}
+        data-fill-shape={props.fillShape || undefined}
         style={{ width: "100%", height: "100%", minWidth: 0, minHeight: 0 }}
       />
       {content}

@@ -53,6 +53,8 @@ type Bridge = {
   startVoiceRecording(): boolean;
   stopVoiceRecording(): boolean;
   cancelVoiceRecording(): boolean;
+  getSpeechLevel?(messageId: number): number | null;
+  subscribeSpeechLevel?(listener: () => void): () => void;
   pauseSpeech(): boolean;
   resumeSpeech(): boolean;
   stopSpeech(): boolean;
@@ -255,11 +257,22 @@ export function useSpeech() {
   return {
     messageId: state?.speech?.messageId ?? null,
     status: state?.speech?.status ?? 'idle',
+    canControl: state?.speech?.messageId != null && state.speech.canControl !== false,
     pause: () => current() && bridge().pauseSpeech(),
     resume: () => current() && bridge().resumeSpeech(),
     stop: () => current() && bridge().stopSpeech(),
   };
 }
+const subscribeSpeechLevel = (listener: () => void) => bridge()?.subscribeSpeechLevel?.(listener) ?? (() => {});
+
+/** Post-volume speech RMS for this conversation. Null when inactive or when PCM is unavailable. */
+export function useSpeechLevel(messageId?: number) {
+  const speech = useChatterState()?.speech;
+  const id = speech?.status === 'playing' && (messageId === undefined || speech.messageId === messageId)
+    ? speech.messageId : null;
+  return React.useSyncExternalStore(subscribeSpeechLevel, () => id === null ? null : bridge()?.getSpeechLevel?.(id) ?? null);
+}
+
 export function useModels() {
   const state = useChatterState(),
     owner = chatScope(state),

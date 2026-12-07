@@ -1,7 +1,7 @@
 import { boundedCustomToolJson, parseCustomToolRegistration, type CustomToolRegistration, type CustomToolSource } from './custom-tool-registration';
 import { parseRuntimeResourceEvent } from './runtime-services-types';
 import {InteractiveSample} from './interactive-sample';
-import {appearanceConversation} from './appearance-shell-types';
+import { appearanceConversation, canReadAppearanceSpeechLevel, type AppearanceSpeechLevel } from './appearance-shell-types';
 import { parseToolPlacement, type ThemeToolPlacement } from './tool-surfaces-types';
 import type { ThemeToolHosts } from './theme-tool-hosts';
 import { BrowserWindow, session, net, View, WebContentsView, type WebContents, type Session } from 'electron';
@@ -379,6 +379,14 @@ export class InteractivePreviews {
       height: Math.max(1, Math.min(8192, Math.round(b.height * factor))) });
     entry.view.webContents.setZoomFactor(factor);
     this.syncTools(entry);
+  }
+
+  forwardSpeechLevel(owner: WebContents, id: string, sample: AppearanceSpeechLevel) {
+    const entry = this.entries.get(id);
+    const state = entry?.appearance?.state;
+    if (!state || !entry || entry.owner !== owner || entry.sample || !entry.runtimeVisible || !sample
+      || entry.view.webContents.isDestroyed() || !canReadAppearanceSpeechLevel(state, sample)) return;
+    entry.view.webContents.send('appearance-shell:speech-level', sample);
   }
 
   forwardRuntimeResource(owner: WebContents, id: string, scopeId: string, raw: unknown) {

@@ -13,6 +13,8 @@ class ChatterAudioManager {
   private ctx: AudioContext | null = null;
   private currentSource: AudioBufferSourceNode | null = null;
   private gainNode: GainNode | null = null;
+  private analyser: AnalyserNode | null = null;
+  private readonly samples = new Float32Array(512);
   private nextStartTime = 0;
   private paused = false;
   private playbackTicket = 0;
@@ -52,6 +54,7 @@ class ChatterAudioManager {
 
     this.currentSource = null;
     this.gainNode = null;
+    this.analyser = null;
     this.nextStartTime = 0;
 
     await new Promise<void>((resolve) => setTimeout(resolve, fadeTimeMs));
@@ -65,7 +68,7 @@ class ChatterAudioManager {
    * @param volume  Master volume 0..1
    * @param isChain If true, queue after previous phrase (gapless playback)
    */
-  async playBuffer(buffer: ArrayBuffer, volume: number, isChain = false, onStart?: () => void, shouldPause?: () => boolean) {
+  async playBuffer(buffer: ArrayBuffer, volume: number, isChain = false, onStart?: () => void, shouldPause?: () => boolean, measureLevel = false) {
     const ticket = ++this.playbackTicket;
     this.init();
     const ctx = this.ctx!;
@@ -95,6 +98,13 @@ class ChatterAudioManager {
 
     source.connect(gain);
     gain.connect(ctx.destination);
+    this.analyser = null;
+    if (measureLevel && typeof ctx.createAnalyser === 'function') {
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = this.samples.length;
+      gain.connect(analyser);
+      this.analyser = analyser;
+    }
 
     this.currentSource = source;
     this.gainNode = gain;
@@ -103,12 +113,25 @@ class ChatterAudioManager {
     // Return a Promise that resolves only when audio physically finishes
     return new Promise<void>((resolve) => {
       source.onended = () => {
-        if (this.currentSource === source) { this.currentSource = null; this.gainNode = null; }
+        if (this.currentSource === source) {
+          this.currentSource = null;
+          this.gainNode = null;
+          this.analyser = null;
+        }
         resolve();
       };
       source.start(startTime);
       onStart?.();
     });
+  }
+
+  /** RMS of the current post-volume audio. No signal is available while stopped or paused. */
+  readPlaybackLevel() {
+    if (!this.analyser || this.paused || this.ctx?.state !== 'running') return null;
+    this.analyser.getFloatTimeDomainData(this.samples);
+    let energy = 0;
+    for (const sample of this.samples) energy += sample * sample;
+    return Math.min(1, Math.sqrt(energy / this.samples.length));
   }
 
   /** Hard stop (no fade). */
@@ -117,6 +140,7 @@ class ChatterAudioManager {
     try { this.currentSource?.stop(); } catch { /* ignore */ }
     this.currentSource = null;
     this.gainNode = null;
+    this.analyser = null;
     this.nextStartTime = 0;
     this.paused = false;
     if (this.ctx?.state === 'suspended') void this.ctx.resume();

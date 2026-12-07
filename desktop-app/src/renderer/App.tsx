@@ -71,6 +71,7 @@ function AppContent() {
 
   return (
     <AuthProvider>
+      <NativeWidgetSession ready={recovery.ready} safeMode={recovery.safeMode} />
       {recovery.ready && !recovery.safeMode && <AppearanceController />}
       <div className={s.appShell}>
         <CustomTitleBar />
@@ -107,6 +108,26 @@ function AppContent() {
       <UpdateListener />
     </AuthProvider>
   );
+}
+
+function NativeWidgetSession({ ready, safeMode }: { ready: boolean; safeMode: boolean }) {
+  const { user, initialized } = useAuth();
+  const scope = user && !user.must_change_password && !safeMode
+    ? JSON.stringify([api.API_BASE, user.id])
+    : null;
+  useEffect(() => {
+    if (initialized && ready) {
+      void window.electronAPI?.syncNativeWidgets?.(scope)?.catch(error => console.warn('Widget session sync failed', error));
+    }
+  }, [initialized, ready, scope]);
+  useEffect(() => {
+    if (initialized && ready && scope) {
+      return api.onRuntimeResourceUpdate(event => {
+        void window.electronAPI?.publishNativeWidgetResource?.(event)?.catch(error => console.warn('Widget resource relay failed', error));
+      });
+    }
+  }, [initialized, ready, scope]);
+  return null;
 }
 
 /** Shows announcements (welcome, feature releases) the user hasn't seen yet.
