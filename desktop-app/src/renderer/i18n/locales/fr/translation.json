@@ -296,6 +296,7 @@
     },
     "title": "Paramètres",
     "sections": {
+      "themes": "Thèmes",
       "browser": "Navigateur",
       "account": "Compte",
       "memory": "Mémoire",
@@ -624,7 +625,7 @@
     },
     "app": {
       "interfaceLanguage": "Langue de l'interface",
-      "theme": "Thème",
+      "theme": "Mode de couleur",
       "themeSystem": "Système",
       "themeLight": "Clair",
       "themeDark": "Sombre",

@@ -662,14 +662,26 @@ export class LocalAppearanceStore {
     }
     return this.load();
   }
-  exportBundle(id: string): Uint8Array {
+  exportBundle(id: string, options: { allowDraft?: boolean } = {}): Uint8Array {
     if (!validId(id)) throw new Error('appearance_invalid');
     const record = this.index().records[id];
-    if (!record) throw new Error('appearance_not_found');
+    if (record) return this.packDirectory(record.current);
+    if (!options.allowDraft) throw new Error('appearance_not_found');
+    const profile = this.readDraft(id);
+    // Export only project sources and assets, even if the working folder also contains private files.
+    const staging = '.exports/' + randomUUID();
+    try {
+      this.writeProject(staging, profile);
+      return this.packDirectory(staging);
+    } finally {
+      fs.rmSync(this.location(staging), { recursive: true, force: true });
+    }
+  }
+  private packDirectory(directory: string): Uint8Array {
     const files: Record<string, Uint8Array> = {};
     let total = 0;
     const walk = (folder: string) => {
-      for (const item of fs.readdirSync(this.location(record.current + '/' + folder), {
+      for (const item of fs.readdirSync(this.location(directory + '/' + folder), {
         withFileTypes: true,
       })) {
         const file = folder ? folder + '/' + item.name : item.name;
@@ -678,7 +690,7 @@ export class LocalAppearanceStore {
           walk(file);
           continue;
         }
-        const target = this.location(record.current + '/' + file),
+        const target = this.location(directory + '/' + file),
           size = fs.statSync(target).size;
         total += size;
         if (total > APPEARANCE_ASSET_LIMITS.archiveBytes || Object.keys(files).length >= 1024)
@@ -689,7 +701,10 @@ export class LocalAppearanceStore {
     walk('');
     return zipSync(files, { level: 6 });
   }
-  importBundle(data: Uint8Array): AppearanceProfile {
+  importBundle(data: Uint8Array, options: {
+    keepAvailableId?: boolean;
+    prepareDraft?: (profile: AppearanceProfile) => void;
+  } = {}): AppearanceProfile {
     if (!(data instanceof Uint8Array) || data.length > APPEARANCE_ASSET_LIMITS.archiveBytes)
       throw new Error('appearance_invalid');
     let total = 0,
@@ -731,7 +746,9 @@ export class LocalAppearanceStore {
         fs.writeFileSync(target, content);
       }
       const profile = this.readProject(staging);
-      profile.id = randomUUID();
+      options.prepareDraft?.(profile);
+      if (!options.keepAvailableId || this.index().records[profile.id] || fs.existsSync(this.location(this.draft(profile.id))))
+        profile.id = randomUUID();
       profile.revision = 0;
       this.writeDraft(profile);
       return profile;

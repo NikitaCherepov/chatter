@@ -6,6 +6,8 @@ import { parseToolPlacement, type ThemeToolPlacement } from './tool-surfaces-typ
 import type { ThemeToolHosts } from './theme-tool-hosts';
 import { BrowserWindow, session, net, View, WebContentsView, type WebContents, type Session } from 'electron';
 import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
+import type { AppearanceProject } from './appearance-project';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { interactiveContentSecurityPolicy, INTERACTIVE_SCHEME, interactiveDocument, validateInteractiveInput } from './interactive-document';
@@ -24,6 +26,7 @@ type Entry = {
   runtimeVisible?:boolean;
   ready?:boolean;
   sample?: boolean;
+  thumbnail?: { mode: 'light' | 'dark'; project: import('./appearance-project').AppearanceProject; key: string };
   failureDetail?:string;
   failureStack?:string;
   isolated: Session;
@@ -90,8 +93,8 @@ export class InteractivePreviews {
   create(owner: WebContents, raw: unknown): string {
     const input = validateInteractiveInput(raw);
     const sample=input.sample?new InteractiveSample(input.project?.files['widget.json']):null;
-    const host = BrowserWindow.fromWebContents(owner);
-    if (!host) throw new Error('Preview owner unavailable');
+    const ownerWindow = BrowserWindow.fromWebContents(owner);
+    if (!ownerWindow) throw new Error('Preview owner unavailable');
     // Managed shells/widgets are persistent application surfaces, not transient message previews.
     if (!input.bridge && [...this.entries.values()].filter(entry=>!entry.appearance).length >= 4) {
       const idle = [...this.entries.values()].find(entry => !entry.visible && !entry.appearance);
@@ -144,21 +147,34 @@ export class InteractivePreviews {
       });
     });
     const clip = new View();
+    const viewport = { x: 0, y: 0, width: 900, height: 540 };
+    const host = input.galleryOnly ? new BrowserWindow({
+      show: false, frame: false, skipTaskbar: true, useContentSize: true,
+      width: viewport.width, height: viewport.height,
+      webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
+    }) : ownerWindow;
     const view = new WebContentsView({ webPreferences: {
       session: isolated, sandbox: true, contextIsolation: true, nodeIntegration: false,
       nodeIntegrationInSubFrames: false, nodeIntegrationInWorker: false, webSecurity: true,
       webviewTag: false, allowRunningInsecureContent: false, navigateOnDragDrop: false, spellcheck: false,
+      ...(input.galleryOnly ? { backgroundThrottling: false } : {}),
       ...(input.bridge === 'appearance-chat-list-v1'
         ? { preload: path.join(__dirname, 'appearance-shell-preload.js') } : {}),
     } });
     clip.addChildView(view);
     host.contentView.addChildView(clip);
-    clip.setVisible(false);
+    if (input.galleryOnly) {
+      clip.setBounds(viewport);
+      view.setBounds(viewport);
+      view.webContents.setZoomFactor(1);
+    }
+    clip.setVisible(Boolean(input.galleryOnly));
     const gone = () => this.remove(id);
     const entry: Entry = { id, sample: !!sample, host, owner, clip, view, isolated, visible: false,toolPlacements:new Map(),
       imageRequests: new Map(), imageLoads: new Set(), documentRequests: new Map(),
       cleanup: () => { owner.removeListener('destroyed', gone); } };
     if (input.bridge) entry.appearance = { window: Date.now(), count: 0 };
+    if (input.galleryOnly) entry.thumbnail = { mode: input.dark ? 'dark' : 'light', project: input.project!, key: input.thumbnailKey! };
     this.entries.set(id, entry);
     owner.once('destroyed', gone);
     const contents = view.webContents;
@@ -359,7 +375,7 @@ export class InteractivePreviews {
 
   place(owner: WebContents, payload: InteractivePlacement): void {
     const entry = this.entries.get(payload?.id);
-    if (!entry || entry.owner !== owner) return;
+    if (!entry || entry.thumbnail || entry.owner !== owner) return;
     const values = [...Object.values(payload.bounds ?? {}), ...Object.values(payload.clip ?? {})];
     if (values.length !== 8 || values.some(value => typeof value !== 'number' || !Number.isFinite(value))) return;
     const factor = owner.getZoomFactor();
@@ -456,12 +472,45 @@ export class InteractivePreviews {
     }
   }
   private notifyVisibility(entry:Entry,force=false){
-    const visible=entry.visible&&entry.host.isVisible()&&!entry.host.isMinimized();
+    const visible=Boolean(entry.thumbnail)||entry.visible&&entry.host.isVisible()&&!entry.host.isMinimized();
     if(!force&&entry.runtimeVisible===visible)return;entry.runtimeVisible=visible;
     if(!visible)this.cancelCustomTools(entry.id);
     if(visible)this.syncTools(entry);else this.tools?.hide(entry.id);
     if(!entry.view.webContents.isDestroyed())entry.view.webContents.send('appearance-shell:visibility',visible);
     if(entry.appearance&&!entry.view.webContents.isLoading())this.emit(entry,'ready',{visible});
+  }
+
+  /** Persist pixels only from the isolated gallery sample prepared for this profile. */
+  async snapshotThumbnail(owner: WebContents, id: string, key: string, mode: 'light' | 'dark', project?: AppearanceProject): Promise<Buffer | null> {
+    const entry = this.entries.get(id);
+    if (!entry || !entry.thumbnail || !entry.sample || entry.owner !== owner || !entry.ready || !project
+      || entry.thumbnail.key !== key || entry.thumbnail.mode !== mode
+      || !isDeepStrictEqual(entry.thumbnail.project, project)) return null;
+    const contents = entry.view.webContents;
+    const current = () => this.entries.get(id) === entry && !owner.isDestroyed() && !contents.isDestroyed();
+    if (!current()) return null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let expired = false;
+    try {
+      return await Promise.race([
+        (async () => {
+          // Hidden gallery windows can suspend requestAnimationFrame even with throttling disabled.
+          // Resolve local assets and flush layout, then let capturePage request a compositor frame.
+          await contents.executeJavaScriptInIsolatedWorld(999, [{ code: 'Promise.all([document.fonts.ready, ...Array.from(document.images, image => image.decode().catch(() => {}))]).then(() => document.documentElement.offsetWidth)' }]);
+          if (expired || !current()) return null;
+          let image = await contents.capturePage(undefined, { stayHidden: true });
+          // On Windows a hidden WebContentsView may return an empty first frame as its compositor starts.
+          while (image.isEmpty() && !expired && current()) {
+            await new Promise(resolve => setTimeout(resolve, 80));
+            if (expired || !current()) return null;
+            image = await contents.capturePage(undefined, { stayHidden: true });
+          }
+          if (expired || !current() || image.isEmpty()) return null;
+          return image.resize({ width: Math.min(640, image.getSize().width) }).toJPEG(82);
+        })(),
+        new Promise<null>(resolve => { timer = setTimeout(() => { expired = true; resolve(null); }, 4000); }),
+      ]);
+    } finally { clearTimeout(timer); }
   }
 
   /** Snapshot only the caller's own widget surface for its drag preview. */
@@ -593,6 +642,7 @@ export class InteractivePreviews {
     entry.cleanup();
     if (phase) this.emit(entry, phase,{reason,detail:entry.failureDetail,stack:entry.failureStack});
     if (!entry.host.isDestroyed()) entry.host.contentView.removeChildView(entry.clip);
+    if (entry.thumbnail && !entry.host.isDestroyed()) entry.host.destroy();
     const contents = entry.view.webContents;
     const isolated = entry.isolated;
     if (!contents.isDestroyed()) {

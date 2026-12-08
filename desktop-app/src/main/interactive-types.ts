@@ -27,6 +27,8 @@ export type InteractiveInput = {
   themeId?: string;
   /** Local read-only gallery: no tools, settings, actions or persistent writes. */
   sample?: boolean;
+  galleryOnly?: boolean;
+  thumbnailKey?: string;
   project?: AppearanceProject;
 };
 export type InteractivePlacement = {

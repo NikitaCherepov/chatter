@@ -1,4 +1,6 @@
 [
+  { "section": "widgets", "key": "widgets.importZip" },
+  { "section": "widgets", "key": "widgets.exportZip", "relatedKeys": ["widgets.title", "widgets.exportInstalled"] },
   { "section": "autoConfirmation", "key": "autoConfirmation.title", "relatedKeys": ["autoConfirmation.description", "autoConfirmation.strictness", "autoConfirmation.override"] },
   { "section": "intuition", "key": "intuition.title", "relatedKeys": ["intuition.description", "intuition.history"] },
   {
@@ -102,7 +104,17 @@
     "key": "settings.app.interfaceLanguage"
   },
   {
-    "section": "app",
+    "section": "themes",
+    "key": "appearance.title",
+    "relatedKeys": ["appearance.preview", "appearance.import", "appearance.export"]
+  },
+  {
+    "section": "themes",
+    "key": "themeEffects.title",
+    "relatedKeys": ["themeEffects.enabled", "themeEffects.soundEnabled", "themeEffects.musicEnabled", "themeEffects.intensity", "themeEffects.soundVolume", "themeEffects.musicVolume"]
+  },
+  {
+    "section": "themes",
     "key": "settings.app.theme",
     "relatedKeys": ["settings.app.themeSystem", "settings.app.themeLight", "settings.app.themeDark", "settings.app.themeSchedule", "settings.app.themeLightFrom", "settings.app.themeDarkFrom"]
   },

@@ -33,6 +33,12 @@ assert.equal(find('квоты').find((item: any) => item.key === 'quota.title')?
 
 assert.equal(find('компоновка')[0]?.section, 'chatLayout');
 assert.equal(find('chat layout', en)[0]?.section, 'chatLayout');
+assert.equal(find('темы')[0]?.section, 'themes');
+assert.equal(find('по расписанию').find((item: any) => item.key === 'settings.app.theme')?.section, 'themes');
+assert.equal(find('импорт оформления').find((item: any) => item.key === 'appearance.title')?.section, 'themes');
+assert.equal(find('темы')[0]?.section, 'themes');
+assert.equal(find('по расписанию').find((item: any) => item.key === 'settings.app.theme')?.section, 'themes');
+assert.equal(find('импорт оформления').find((item: any) => item.key === 'appearance.title')?.section, 'themes');
 assert.equal(find('масштаб')[0].key, 'settings.app.zoom');
 assert.equal(find('scale', en)[0].key, 'settings.app.zoom');
 assert.equal(find('Whisper', en)[0].key, 'settings.voice.recognitionSource');

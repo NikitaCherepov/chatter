@@ -296,6 +296,7 @@
     },
     "title": "設定",
     "sections": {
+      "themes": "テーマ",
       "browser": "ブラウザ",
       "account": "アカウント",
       "memory": "メモリ",
@@ -624,7 +625,7 @@
     },
     "app": {
       "interfaceLanguage": "インターフェース言語",
-      "theme": "テーマ",
+      "theme": "カラーモード",
       "themeSystem": "システム",
       "themeLight": "ライト",
       "themeDark": "ダーク",

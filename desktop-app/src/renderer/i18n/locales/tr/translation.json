@@ -776,6 +776,7 @@
     },
     "title": "Ayarlar",
     "sections": {
+      "themes": "Temalar",
       "browser": "Tarayıcı",
       "account": "Hesap",
       "memory": "Bellek",
@@ -1127,7 +1128,7 @@
     },
     "app": {
       "interfaceLanguage": "Arayüz dili",
-      "theme": "Tema",
+      "theme": "Renk modu",
       "themeSystem": "Sistem",
       "themeLight": "Açık",
       "themeDark": "Koyu",

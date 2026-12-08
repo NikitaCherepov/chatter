@@ -2,6 +2,7 @@ import { useEffect, useState, type ComponentProps } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ConfirmationCard } from './ConfirmationCard';
 import { AppearanceSample } from './AppearancePanel';
+import { ThemeCover } from './ThemeCover';
 import { useAppearance } from '../lib/appearance-service';
 import {
   APPEARANCE_APPLIED_EVENT,
@@ -98,7 +99,7 @@ export function AppearanceConfirmation({
     >
       <div className={styles.section}>
         <strong>{proposal.profile.name}</strong>
-        <AppearanceSample profile={proposal.profile} />
+        <ThemeCover profile={proposal.profile}><AppearanceSample profile={proposal.profile} /></ThemeCover>
         <p className={styles.hint}>{t('appearance.proposalHelp')}</p>
         {error && (
           <p role="alert" className={styles.error}>

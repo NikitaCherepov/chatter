@@ -1,4 +1,6 @@
-import { memo, useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { AnimatedCollapse } from './AnimatedDisclosure';
+import menuStyle from './TextContextMenu.module.scss';
 import { useTranslation } from 'react-i18next';
 import { useAppearance } from '../lib/appearance-service';
 import {
@@ -27,6 +29,8 @@ import { resolveAuthenticatedAssetUrl } from '../lib/api';
 import { Select } from './Select';
 import Slider from './Slider';
 import { AppearanceShellEditor } from './AppearanceShellEditor';
+import { ThemeCover } from './ThemeCover';
+import { VirtualRow } from './VirtualRows';
 import { validateAppearanceCode as validateShell } from '../lib/appearance-validation';
 import a from './SettingsModal.module.scss';
 import s from './AppearancePanel.module.scss';
@@ -51,6 +55,112 @@ function selectedMotionPreset(motion: AppearanceMotion): MotionPreset | 'custom'
 }
 
 const STANDARD_SAMPLE = newAppearance();
+function LibrarySection({ title, badge, warning, children }: {
+  title: string; badge?: number; warning?: boolean; children: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  return <section className={s.disclosure}>
+    <button type="button" className={s.disclosureToggle} aria-expanded={open} aria-controls={id}
+      onClick={() => setOpen(value => !value)}>
+      {title}{!!badge && <span className={warning ? s.issueCount : s.count}>{badge}</span>}
+    </button>
+    <div id={id}><AnimatedCollapse open={open}>{children}</AnimatedCollapse></div>
+  </section>;
+}
+
+function ThemeActions({ label, children }: { label: string; children: () => ReactNode }) {
+  const id = useId();
+  const menu = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const [visited, setVisited] = useState(false);
+  useEffect(() => {
+    const element = menu.current!;
+    function beforeToggle(event: Event) {
+      const opening = (event as ToggleEvent).newState === 'open';
+      if (opening) setVisited(true);
+      setOpen(opening);
+    }
+    element.addEventListener('beforetoggle', beforeToggle);
+    return () => element.removeEventListener('beforetoggle', beforeToggle);
+  }, []);
+  useLayoutEffect(() => {
+    if (!open || !trigger.current || !menu.current) return;
+    const element = menu.current;
+    const anchor = trigger.current.getBoundingClientRect();
+    const margin = 8, gap = 4;
+    const below = window.innerHeight - anchor.bottom - margin - gap;
+    const above = anchor.top - margin - gap;
+    element.style.maxHeight = '';
+    const flip = element.offsetHeight > below && above > below;
+    element.style.maxHeight = Math.max(0, flip ? above : below) + 'px';
+    element.style.left = Math.max(margin, Math.min(anchor.right - element.offsetWidth, window.innerWidth - element.offsetWidth - margin)) + 'px';
+    element.style.top = (flip ? anchor.top - element.offsetHeight - gap : anchor.bottom + gap) + 'px';
+    element.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true });
+    const dismiss = (event: Event) => { if (!event.composedPath().includes(element)) element.hidePopover(); };
+    window.addEventListener('resize', dismiss);
+    window.addEventListener('scroll', dismiss, true);
+    return () => {
+      window.removeEventListener('resize', dismiss);
+      window.removeEventListener('scroll', dismiss, true);
+    };
+  }, [open]);
+  function close() {
+    menu.current?.hidePopover();
+    trigger.current?.focus({ preventScroll: true });
+  }
+  return <>
+    <button ref={trigger} type="button" className={s.moreButton} title={label} aria-label={label}
+      aria-controls={id} aria-expanded={open} {...{ popovertarget: id }}>
+      <svg viewBox="0 0 20 20" width="18" height="18" fill="currentColor" aria-hidden="true">
+        <circle cx="4" cy="10" r="1.5" /><circle cx="10" cy="10" r="1.5" /><circle cx="16" cy="10" r="1.5" />
+      </svg>
+    </button>
+    <div ref={menu} id={id} {...{ popover: 'auto' }} data-native-overlay role="group" aria-label={label}
+      className={`${menuStyle.menu} ${s.extraActions}`} onClick={event => {
+        if ((event.target as Element).closest('button')) close();
+      }} onKeyDown={event => {
+        if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); }
+      }}>
+      {visited && children()}
+    </div>
+  </>;
+}
+
+function DraftList({ drafts, profiles, onPreview, onFiles }: {
+  drafts: { id: string }[]; profiles: AppearanceProfile[]; onPreview: (id: string) => void; onFiles: (id: string) => void;
+}) {
+  const { t } = useTranslation();
+  const [search, setSearch] = useState('');
+  const term = search.trim().toLocaleLowerCase();
+  const names = new Map(profiles.map(profile => [profile.id, profile.name]));
+  const visible = drafts.filter(({ id }) =>
+    !term || [id, names.get(id)].some(value => value?.toLocaleLowerCase().includes(term)));
+  return <div className={s.draftContent}>
+    {(drafts.length > 8 || search) && <input className={a.fieldInput} type="search" value={search}
+      aria-label={t('appearance.localDrafts') + ' · ' + t('common.search')} placeholder={t('common.searchPlaceholder')}
+      onChange={event => setSearch(event.target.value)} />}
+    <div className={s.draftList}>
+      {visible.map(({ id }) => <div key={id} className={s.draftRow}>
+        <button type="button" className={s.draftPreview} title={t('appearance.preview') + ' · ' + id}
+          aria-label={t('appearance.preview') + ' · ' + (names.get(id) ?? id)} onClick={() => onPreview(id)}>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+            <path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" />
+          </svg>
+          <span>{names.get(id) ?? id}</span>
+        </button>
+        <button type="button" className={s.rowIcon} title={t('appearance.openFiles')}
+          aria-label={t('appearance.openFiles') + ' · ' + (names.get(id) ?? id)} onClick={() => onFiles(id)}>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+            <path d="M3 19V5h6l2 3h10v11H3Z" strokeLinejoin="round" />
+          </svg>
+        </button>
+      </div>)}
+      {!visible.length && <p className={s.hint}>{t('common.nothingFound')}</p>}
+    </div>
+  </div>;
+}
 export const AppearanceSample = memo(function AppearanceSample({
   profile,
 }: {
@@ -311,6 +421,8 @@ export function AppearancePanel({ initialDraft, onShellPreview }: {
         {error && <p role="alert" className={s.error}>{error}</p>}
       </div>
     );
+  const diskDrafts = query.workspace?.drafts ?? [];
+  const fileIssues = [...(query.workspace?.migrationErrors ?? []), ...(query.workspace?.issues ?? [])];
   return (
     <section className={s.section}>
       <div className={s.heading}>
@@ -322,54 +434,54 @@ export function AppearancePanel({ initialDraft, onShellPreview }: {
             if (file) void importProfile(file);
             event.target.value = '';
           }} />
-        <button type="button" className={a.cancelBtn} onClick={() => importFile.current?.click()}>
-          {t('appearance.import')}
-        </button>
-        <button
-          className={a.saveBtn}
-          disabled={query.saving}
-          onClick={() =>
-            open({ ...newAppearance(crypto.randomUUID()), name: t('appearance.newName') })
-          }
-        >
-          {t('appearance.create')}
-        </button>
+        <div className={s.actions}>
+          <button type="button" className={a.cancelBtn} onClick={() => importFile.current?.click()}>
+            {t('appearance.import')}
+          </button>
+          <button
+            className={a.saveBtn}
+            disabled={query.saving}
+            onClick={() =>
+              open({ ...newAppearance(crypto.randomUUID()), name: t('appearance.newName') })
+            }
+          >
+            {t('appearance.create')}
+          </button>
+        </div>
       </div>
       <p className={s.hint}>
         {t('appearance.help')} {t('appearance.recoveryHint')}
       </p>
-      <div className={s.card}>
-        <div className={s.name}>{t('appearance.localDirectory')}</div>
-        {query.workspace && <code className={s.localPath}>{query.workspace.directory}</code>}
-        <p className={s.hint}>{t('appearance.localHelp')}</p>
-        {query.workspace && !query.workspace.migrationComplete && <div className={s.actions}>
-          <span className={s.hint}>{t('appearance.migrationPending')}</span>
-          <button type="button" className={a.cancelBtn} onClick={() => void query.refetch()}>{t('appearance.retryMigration')}</button>
-        </div>}
-        <div className={s.actions}>
-          <button type="button" className={a.cancelBtn} onClick={() => void run(() => query.manage('open'))}>{t('appearance.openDirectory')}</button>
-          <button type="button" className={a.cancelBtn} onClick={() => void run(() => query.manage('choose-directory'))}>{t('appearance.chooseDirectory')}</button>
-          <button type="button" className={a.cancelBtn} onClick={() => void run(async () => {
-            const id = 'theme-' + Date.now().toString(36);
-            await query.manage('prepare', { id, project: true });
-            await query.manage('open', { id });
-          })}>{t('appearance.createProject')}</button>
+      <div className={s.utilities}>
+        <div data-theme-files><LibrarySection title={t('appearance.localDirectory')} badge={fileIssues.length} warning>
+        <div className={s.fileContent}>
+          {query.workspace && <code className={s.localPath}>{query.workspace.directory}</code>}
+          <p className={s.hint}>{t('appearance.localHelp')}</p>
+          {query.workspace && !query.workspace.migrationComplete && <div className={s.actions}>
+            <span className={s.hint}>{t('appearance.migrationPending')}</span>
+            <button type="button" className={a.cancelBtn} onClick={() => void query.refetch()}>{t('appearance.retryMigration')}</button>
+          </div>}
+          <div className={s.actions}>
+            <button type="button" className={a.cancelBtn} onClick={() => void run(() => query.manage('open'))}>{t('appearance.openDirectory')}</button>
+            <button type="button" className={a.cancelBtn} onClick={() => void run(() => query.manage('choose-directory'))}>{t('appearance.chooseDirectory')}</button>
+            <button type="button" className={a.cancelBtn} onClick={() => void run(async () => {
+              const id = 'theme-' + Date.now().toString(36);
+              await query.manage('prepare', { id, project: true });
+              await query.manage('open', { id });
+            })}>{t('appearance.createProject')}</button>
+          </div>
+          {fileIssues.length > 0 && <p role="alert" className={s.error}>{t('appearance.migrationNotice')}<br />{fileIssues.join('\n')}</p>}
         </div>
-        {query.isError && <p className={s.error} role="alert">{t('appearance.localReadFailed')}</p>}
-        {query.workspace && [...query.workspace.migrationErrors, ...query.workspace.issues].length > 0 &&
-          <p role="alert" className={s.error}>{t('appearance.migrationNotice')}<br />{[...query.workspace.migrationErrors, ...query.workspace.issues].join('\n')}</p>}
+        </LibrarySection></div>
+        {diskDrafts.length > 0 && <div data-theme-drafts><LibrarySection title={t('appearance.localDrafts')} badge={diskDrafts.length}>
+          <DraftList drafts={diskDrafts} profiles={state.profiles}
+            onPreview={id => void run(async () => {
+              const profile = await query.previewDraft(id);
+              if (profile.shell) onShellPreview?.(profile);
+            })}
+            onFiles={id => void run(() => query.manage('open', { id }))} />
+        </LibrarySection></div>}
       </div>
-      {Boolean(query.workspace?.drafts.length) && <details className={s.card}>
-        <summary>{t('appearance.localDrafts')} · {query.workspace!.drafts.length}</summary>
-        {query.workspace!.drafts.map(item => <div key={item.id} className={s.actions}>
-          <span>{state.profiles.find(profile => profile.id === item.id)?.name ?? item.id}</span>
-          <button type="button" className={a.cancelBtn} onClick={() => void run(async () => {
-            const profile = await query.previewDraft(item.id);
-            if (profile.shell) onShellPreview?.(profile);
-          })}>{t('appearance.preview')}</button>
-          <button type="button" className={a.cancelBtn} onClick={() => void run(() => query.manage('open', { id: item.id }))}>{t('appearance.openFiles')}</button>
-        </div>)}
-      </details>}
       {error && !draft && (
         <p role="alert" className={s.error}>
           {error}
@@ -377,7 +489,7 @@ export function AppearancePanel({ initialDraft, onShellPreview }: {
       )}
       <div className={s.grid}>
         <article className={s.card} data-active={!state.activeId}>
-          <AppearanceSample profile={STANDARD_SAMPLE} />
+          <ThemeCover profile={STANDARD_SAMPLE}><AppearanceSample profile={STANDARD_SAMPLE} /></ThemeCover>
           <div className={s.name}>
             {t('appearance.standard')}
             {!state.activeId && <small>{t('appearance.active')}</small>}
@@ -398,8 +510,9 @@ export function AppearancePanel({ initialDraft, onShellPreview }: {
           </div>
         </article>
         {state.profiles.map((profile) => (
-          <article className={s.card} key={profile.id} data-active={state.activeId === profile.id}>
-            <AppearanceSample profile={profile} />
+          <VirtualRow key={profile.id} id={profile.id} revision={profile}>
+          {() => <article className={s.card} data-active={state.activeId === profile.id}>
+            <ThemeCover profile={profile}><AppearanceSample profile={profile} /></ThemeCover>
             <div className={s.name}>
               {profile.name}
               {state.activeId === profile.id && <small>{t('appearance.active')}</small>}
@@ -424,42 +537,45 @@ export function AppearancePanel({ initialDraft, onShellPreview }: {
               <button className={a.cancelBtn} disabled={query.saving} onClick={() => open(profile)}>
                 {t('appearance.edit')}
               </button>
-              <button type="button" className={a.cancelBtn} onClick={() => void run(async () => {
-                await query.manage('prepare', { id: profile.id });
-                await query.manage('open', { id: profile.id });
-              })}>{t('appearance.openFiles')}</button>
-              {query.workspace?.profiles.find(item => item.id === profile.id)?.hasPrevious &&
-                <button type="button" className={a.cancelBtn} disabled={query.saving} onClick={() => void run(async () => {
-                  await query.change({ action: 'rollback', id: profile.id, revision: state.revision });
-                  previewAppearance(null);
-                })}>{t('appearance.previousVersion')}</button>}
-              <button type="button" className={a.cancelBtn} onClick={() => void run(() => exportProfile(profile))}>
-                {t('appearance.export')}
-              </button>
-              <button
-                className={a.cancelBtn}
-                disabled={query.saving}
-                onClick={() => duplicate(profile)}
-              >
-                {t('appearance.copy')}
-              </button>
-              <button
-                className={a.cancelBtn}
-                disabled={query.saving}
-                onClick={() =>
-                  void run(async () => {
-                    await query.change({
-                      action: 'delete',
-                      id: profile.id,
-                      revision: state.revision,
-                    });
-                  })
-                }
-              >
-                {t('common.delete')}
-              </button>
+              <ThemeActions label={t('common.actions') + ' · ' + profile.name}>{() => <>
+                <button type="button" className={menuStyle.item} onClick={() => void run(async () => {
+                  await query.manage('prepare', { id: profile.id });
+                  await query.manage('open', { id: profile.id });
+                })}>{t('appearance.openFiles')}</button>
+                {query.workspace?.profiles.find(item => item.id === profile.id)?.hasPrevious &&
+                  <button type="button" className={menuStyle.item} disabled={query.saving} onClick={() => void run(async () => {
+                    await query.change({ action: 'rollback', id: profile.id, revision: state.revision });
+                    previewAppearance(null);
+                  })}>{t('appearance.previousVersion')}</button>}
+                <button type="button" className={menuStyle.item} onClick={() => void run(() => exportProfile(profile))}>
+                  {t('appearance.export')}
+                </button>
+                <button
+                  className={menuStyle.item}
+                  disabled={query.saving}
+                  onClick={() => duplicate(profile)}
+                >
+                  {t('appearance.copy')}
+                </button>
+                <button
+                  className={menuStyle.item}
+                  disabled={query.saving}
+                  onClick={() =>
+                    void run(async () => {
+                      await query.change({
+                        action: 'delete',
+                        id: profile.id,
+                        revision: state.revision,
+                      });
+                    })
+                  }
+                >
+                  {t('common.delete')}
+                </button>
+              </>}</ThemeActions>
             </div>
-          </article>
+          </article>}
+          </VirtualRow>
         ))}
       </div>
       {draft && (

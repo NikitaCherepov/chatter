@@ -36,6 +36,7 @@ const ICONS: Record<SettingsSection, string> = {
   restrictions: 'M12 2l9 4v6c0 5-9 10-9 10S3 17 3 12V6z M9 12l2 2 4-4',
   billing: 'M3 4h18v16H3z M3 9h18 M7 16h4',
   app: 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
+  themes: 'M12 3a9 9 0 1 0 0 18h1a2 2 0 0 0 1-3.7 1.5 1.5 0 0 1 1-2.8h2.5a4 4 0 0 0 4-4C21 6.3 17 3 12 3z M7.5 10h.01 M10 7h.01 M14 7h.01 M17 10h.01',
   chatLayout: 'M3 4h18v16H3z M9 4v16m0-11h12',
   admin: 'M12 2l9 4v6c0 5-9 10-9 10S3 17 3 12V6z M9 12h6M12 9v6',
   widgets:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',

@@ -37,6 +37,8 @@ import { ChatterBrowser, type BrowserControlPayload, type BrowserSearchPayload, 
 import { buildBrowserIdentity } from './browser-identity';
 import { BrowserPreviewSession, type BrowserPreviewPayload, type BrowserPreviewSource } from './browser-preview';
 import { InteractivePreviews } from './interactive-preview';
+import { ThemeThumbnailCache, thumbnailIdentity } from './theme-thumbnail-cache';
+import { thumbnailPreviewInput } from './theme-thumbnail-input';
 import { AttachmentPicker } from './attachment-picker';
 import { INTERACTIVE_SCHEME } from './interactive-document';
 import type { InteractivePlacement } from './interactive-types';
@@ -113,10 +115,21 @@ ipcMain.handle('widgets:manage', (event, payload: any) => {
   return result;
 });
 ipcMain.handle('widgets:storage-id',(event,scope:string,id:string)=>{assertTrustedIpcSender(event);return widgetStore(event.sender).storageId(scope,id);});
+const themeThumbnails = new ThemeThumbnailCache(path.join(app.getPath('userData'), 'theme-thumbnails'));
 ipcMain.handle('themes:manage', async (event, payload: any) => {
   assertTrustedIpcSender(event);
   const store = themeStore(event.sender);
   switch (payload?.action) {
+    case 'read-thumbnail': {
+      const { key } = thumbnailIdentity(payload.profile, payload.mode);
+      return { key, image: themeThumbnails.read(key) };
+    }
+    case 'capture-thumbnail': {
+      const { key, mode, profile } = thumbnailIdentity(payload.profile, payload.mode);
+      const expected = thumbnailPreviewInput(profile, mode);
+      const bytes = await interactivePreviews.snapshotThumbnail(event.sender, payload.previewId, key, mode, expected.project);
+      return bytes && themeThumbnails.write(key, bytes);
+    }
     case 'load': return store.load();
     case 'docs': return { readme: store.readDocumentation(), desktopVersion: app.getVersion(), workspace: store.load().workspace };
     case 'migrate': return store.migrate(payload.legacy, payload.images, payload.imageErrors);
@@ -2438,6 +2451,8 @@ function createWindow() {
     const filters: Electron.FileFilter[] = [];
     if (imageExts.includes(ext)) {
       filters.push({ name: 'Images', extensions: [ext] });
+    } else if (ext === 'zip') {
+      filters.push({ name: 'ZIP', extensions: ['zip'] });
     } else if (docExts.includes(ext)) {
       filters.push({ name: 'Documents', extensions: [ext] });
     } else {

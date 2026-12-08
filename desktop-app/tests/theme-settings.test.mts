@@ -41,6 +41,7 @@ assert.equal(themeSettingsSearch('PRIVATE_VALUE', t, false).length, 0);
 assert.equal(nativeSettingsTarget('admin', undefined, false, t), null);
 assert.equal(nativeSettingsTarget('account', 'arbitrary_script', false, t), null);
 assert.equal(nativeSettingsTarget('app', 'appearance.title', false, t).result.title, t('appearance.title'));
+assert.equal(nativeSettingsTarget('app', 'appearance.title', false, t).section, 'themes');
 
 function fixture() {
   const values: any = { language: 'system', theme: 'light', lightFrom: '07:00', darkFrom: '21:00', zoom: 100, renderPerf: 'low', showTokens: true, diceRoll: false,

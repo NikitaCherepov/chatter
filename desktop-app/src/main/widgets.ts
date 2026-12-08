@@ -342,6 +342,23 @@ export class WidgetStore {
       };
     }
     if (command?.action === 'read-draft') return this.projects.readDraft(command.id);
+    if (command?.action === 'export-bundle')
+      return this.projects.exportBundle(command.projectId, { allowDraft: true });
+    if (command?.action === 'import-bundle') {
+      const profile = this.projects.importBundle(command.data, {
+        keepAvailableId: true,
+        prepareDraft: project => {
+          this.validateProject(project);
+          const names = new Set(this.load(scope).projects.map(item => item.name));
+          const base = project.name;
+          for (let copy = 2; names.has(project.name); copy++) {
+            const suffix = ' (' + copy + ')';
+            project.name = base.slice(0, 80 - suffix.length).trimEnd() + suffix;
+          }
+        },
+      });
+      return { projectId: profile.id };
+    }
     if (command?.action === 'preview') return this.preview(command.projectId);
     if (command?.action === 'delete-project') {
       const id = command.projectId;

@@ -5,7 +5,8 @@ import {
   widgetArrangementActive,
   setWidgetArrangement,
 } from '../lib/widget-arrangement';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { APPEARANCE_ASSET_LIMITS } from '../../main/appearance-project';
 import { useTranslation } from 'react-i18next';
 import { useWidgets } from '../lib/widgets';
 import { openWidgetPreview } from '../lib/widget-preview';
@@ -34,21 +35,46 @@ export function WidgetsPanel({onArrange, initialProjectId}:{onArrange?:()=>void;
   const selectedId = projects.some((p) => p.id === selected) ? selected : projects[0]?.id;
   const project = projects.find((p) => p.id === selectedId),
     installed = instances.filter((i) => i.projectId === selectedId);
-  async function run(action: string, params: object) {
+  const fileInput = useRef<HTMLInputElement>(null);
+  async function perform(operation: () => Promise<unknown>) {
     setBusy(true);
     setError('');
     try {
-      await widgets.command(action, params);
+      await operation();
     } catch (e: any) {
       setError(e.message);
     } finally {
       setBusy(false);
     }
   }
+  const run = (action: string, params: object) => perform(() => widgets.command(action, params));
+  const importFile = (file: File) => perform(async () => {
+    if (file.size > APPEARANCE_ASSET_LIMITS.archiveBytes)
+      throw new Error(t('widgets.archiveTooLarge', { size: APPEARANCE_ASSET_LIMITS.archiveBytes / 1024 ** 2 }));
+    try {
+      const id = await widgets.importBundle(new Uint8Array(await file.arrayBuffer()));
+      setSelected(id);
+    } catch (error) {
+      console.error('Widget import failed', error);
+      throw new Error(t('widgets.importFailed'));
+    }
+  });
+  const exportFile = (projectId: string) => perform(async () => {
+    const bytes = await window.electronAPI.localWidgets({ action: 'export-bundle', scope: widgets.scope, projectId });
+    await window.electronAPI.saveFile(projectId + '.zip', new Uint8Array(bytes).buffer);
+  });
   return (
     <section className={`${a.panel} ${s.panel}`}>
       <header className={s.header}>
-        <h2 className={a.panelTitle}>{t('widgets.title')}</h2>
+        <div className={s.headerRow}>
+          <h2 className={a.panelTitle}>{t('widgets.title')}</h2>
+          <Button disabled={busy} onClick={() => fileInput.current?.click()}>{t('widgets.importZip')}</Button>
+          <input ref={fileInput} hidden type="file" accept=".zip,application/zip" onChange={event => {
+            const file = event.currentTarget.files?.[0];
+            event.currentTarget.value = '';
+            if (file) void importFile(file);
+          }} />
+        </div>
         <p className={shared.hint}>{t('widgets.galleryHelp')}</p>
       </header>
       {(error || widgets.error) && (
@@ -128,6 +154,10 @@ export function WidgetsPanel({onArrange, initialProjectId}:{onArrange?:()=>void;
                     onClick={() => openWidgetPreview({ projectId: project.id, scope: widgets.scope })}>
                     {t(project.pending ? 'widgets.preview.reviewUpdate' : 'appearance.preview')}
                   </Button>}
+                  <Button variant="ghost" className={s.previewButton} disabled={busy}
+                    onClick={() => void exportFile(project.id)}>
+                    {t(project.installed && project.pending ? 'widgets.exportInstalled' : 'widgets.exportZip')}
+                  </Button>
                   <Button variant="ghost" className={s.previewButton} disabled={busy}
                     onClick={() => setDeleting({ id: project.id, name: project.name })}>
                     {t('common.delete')}

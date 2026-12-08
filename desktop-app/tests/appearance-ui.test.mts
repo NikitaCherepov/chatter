@@ -341,7 +341,7 @@ function QueueFixture(){
 function NativeImageFixture(){
  const [enabled,setEnabled]=useState(false),[open,setOpen]=useState(false);
  window.showNativeImageFixture=()=>{setEnabled(true);setOpen(true);};window.hideNativeImageFixture=()=>setEnabled(false);
- window.hasBlockingNativeModal=()=>{const overlay={current:null};${modalCheck}return modal;};
+ window.hasBlockingNativeModal=()=>{const overlay={current:null},element=document.querySelector('#native-image-fixture [data-appearance-shell]');${modalCheck}return modal;};
  if(!enabled)return null;
  return <div id="native-image-fixture" className={chat.layout} data-shell-open="true" style={{position:'fixed',inset:0,zIndex:9000,'--titlebar-height':'0px'}}>
   <section data-appearance-shell>Custom shell stays mounted</section><main data-native-chat>Native conversation</main>
@@ -695,8 +695,9 @@ app.whenReady().then(async()=>{
  assert.equal(await js('window.testDb[1].profiles[0].shell.files["styles.css"]'),'main { color: blue; }');
  assert.equal(await js('window.testDb[1].profiles[0].shell.entry'),'App.tsx');
  assert.equal(await js('window.testDb[1].activeId'),null);
- await js('document.querySelector("#panel-fixture details summary").click()');
- await js('window.clickText("Предпросмотр")');
+ await js('document.querySelector("#panel-fixture [data-theme-drafts] button[aria-expanded]").click()');
+ await until('!!document.querySelector("#panel-fixture [data-theme-drafts] button[aria-label^=Предпросмотр]")');
+ await js('document.querySelector("#panel-fixture [data-theme-drafts] button[aria-label^=Предпросмотр]").click()');
  await until('window.peekThemePreview()?.id===window.testDb[1].profiles[0].id');
  await js('(()=>{const id=window.testDb[1].profiles[0].id;window.localDrafts[1][id].shell.files["styles.css"]="main { color: red; }";window.emitThemeChange();})()');
  await until('window.peekThemePreview()?.shell.files["styles.css"]==="main { color: red; }"');
@@ -732,6 +733,8 @@ app.whenReady().then(async()=>{
  await sleep(100);
  assert.equal(await js('window.peekThemePreview()'),null,'file edits after cancellation must not reopen a preview');
  assert.equal(await js('window.serverAppearanceWrites??0'),0);
+ await js('document.querySelector("#panel-fixture [data-theme-files] button[aria-expanded]").click()');
+ await until('[...document.querySelectorAll("[data-theme-files] button")].some(el=>el.textContent==="Выбрать другой каталог"&&el.getBoundingClientRect().height>0)');
  await js('window.clickText("Выбрать другой каталог")');
  await until('document.querySelector("#panel-fixture").textContent.includes("C:/ChosenThemes/1")');
  assert.equal(await js('window.testDb[1].activeId'),null,'moving the theme directory does not activate a theme');

@@ -776,6 +776,7 @@
     },
     "title": "Impostazioni",
     "sections": {
+      "themes": "Temi",
       "browser": "Browser",
       "account": "Account",
       "memory": "Memoria",
@@ -1104,7 +1105,7 @@
     },
     "app": {
       "interfaceLanguage": "Lingua dell'interfaccia",
-      "theme": "Tema",
+      "theme": "Modalità colore",
       "themeSystem": "Sistema",
       "themeLight": "Chiaro",
       "themeDark": "Scuro",

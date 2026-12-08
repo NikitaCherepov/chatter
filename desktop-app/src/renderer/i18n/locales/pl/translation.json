@@ -776,6 +776,7 @@
     },
     "title": "Ustawienia",
     "sections": {
+      "themes": "Motywy",
       "browser": "Przeglądarka",
       "account": "Konto",
       "memory": "Pamięć",
@@ -1104,7 +1105,7 @@
     },
     "app": {
       "interfaceLanguage": "Język interfejsu",
-      "theme": "Motyw",
+      "theme": "Tryb kolorów",
       "themeSystem": "Systemowy",
       "themeLight": "Jasny",
       "themeDark": "Ciemny",

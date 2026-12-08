@@ -296,6 +296,7 @@
     },
     "title": "Einstellungen",
     "sections": {
+      "themes": "Designs",
       "browser": "Browser",
       "account": "Konto",
       "memory": "Speicher",
@@ -624,7 +625,7 @@
     },
     "app": {
       "interfaceLanguage": "Sprache der Benutzeroberfläche",
-      "theme": "Design",
+      "theme": "Farbmodus",
       "themeSystem": "System",
       "themeLight": "Hell",
       "themeDark": "Dunkel",

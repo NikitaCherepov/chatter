@@ -776,6 +776,7 @@
     },
     "title": "설정",
     "sections": {
+      "themes": "테마",
       "browser": "브라우저",
       "account": "계정",
       "memory": "메모리",
@@ -1104,7 +1105,7 @@
     },
     "app": {
       "interfaceLanguage": "인터페이스 언어",
-      "theme": "테마",
+      "theme": "색상 모드",
       "themeSystem": "시스템",
       "themeLight": "라이트",
       "themeDark": "다크",

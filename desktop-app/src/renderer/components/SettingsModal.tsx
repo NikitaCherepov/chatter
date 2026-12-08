@@ -5,6 +5,7 @@ import type { ChatLayoutProfile } from '../lib/chat-layout-schema';
 import type { ChatLayouts } from '../lib/chat-layout-service';
 import {WidgetsPanel} from './WidgetsPanel';
 import { AppearancePanel } from './AppearancePanel';
+import { useVirtualRows, VirtualRowsContext } from './VirtualRows';
 import {ThemeEffectsControls} from './ThemeEffectsControls';
 import type { AppearanceProfile } from '../lib/appearance-schema';
 import { useSettingsQueries } from '../lib/useSettingsQueries';
@@ -155,6 +156,14 @@ const modalVariants = {
 };
 
 
+function ThemesPanel({ children }: { children: React.ReactNode }) {
+  const scroller = useRef<HTMLDivElement>(null);
+  const viewport = useVirtualRows(scroller, 'themes', true);
+  return <div ref={scroller} className={s.panel}>
+    <VirtualRowsContext.Provider value={viewport}>{children}</VirtualRowsContext.Provider>
+  </div>;
+}
+
 export function SettingsModal({
   onClose, chatLayouts, initialLayoutDraft, onLayoutPreview, initialAppearanceDraft, onAppearancePreview, initialSection, initialTarget, widgetProjectId,
   onAccountChanged, onChatCreated, onAuthInvalidated, onAskMcpHelp,
@@ -163,15 +172,16 @@ export function SettingsModal({
   const queryClient = useQueryClient();
   const isAdmin = user?.is_admin === 1 || user?.role === 'admin';
   const { t, i18n } = useTranslation();
-  const [section, setSection] = useState<Section>(initialLayoutDraft ? 'chatLayout' : initialAppearanceDraft ? 'app' : initialSection === 'admin' && !isAdmin ? 'account' : initialSection ?? 'account');
+  const [section, setSection] = useState<Section>(initialLayoutDraft ? 'chatLayout' : initialAppearanceDraft ? 'themes' : initialSection === 'admin' && !isAdmin ? 'account' : initialSection ?? 'account');
   const { panelRef, selectTarget, unavailable } = useSettingsSearchTarget(section);
   const appScope = JSON.stringify([api.API_BASE, user?.id]);
   const appScopeRef = useRef<string | null>(appScope); appScopeRef.current = appScope;
   useEffect(() => { appScopeRef.current = appScope; return () => { appScopeRef.current = null; }; }, [appScope]);
   useEffect(() => {
+    if (initialAppearanceDraft || initialLayoutDraft) return;
     if (!initialSection || initialSection === 'admin' && !isAdmin) return;
     setSection(initialSection); selectTarget(initialTarget);
-  }, [initialSection, initialTarget, isAdmin]);
+  }, [initialAppearanceDraft, initialLayoutDraft, initialSection, initialTarget, isAdmin]);
 
   // Account
   const [nameValue, setNameValue] = useState('');
@@ -2577,6 +2587,49 @@ export function SettingsModal({
           )}
 
           {section === 'widgets' && <WidgetsPanel key={widgetProjectId} initialProjectId={widgetProjectId} onArrange={onClose}/>}
+          {section === 'themes' && (
+            <ThemesPanel>
+              <div className={s.panelTitle}>{t('settings.sections.themes')}</div>
+              <div className={s.fieldGroup}>
+                <label className={s.fieldLabel}>{t('settings.app.theme')}</label>
+                <div className={appLayout.themes} role="group" aria-label={t('settings.app.theme')}>
+                  {themeOptions.map(option => (
+                    <button type="button" key={option.value} aria-pressed={themePreference === option.value}
+                      onClick={() => handleThemeChange(option.value)}>
+                      <span className={appLayout.preview} data-mode={option.value} aria-hidden="true"><i /><i /></span>
+                      <span>{option.label}</span>
+                    </button>
+                  ))}
+                </div>
+                {themePreference === 'schedule' && (
+                  <>
+                    <div className={appLayout.themeHours}>
+                      {(['light', 'dark'] as const).map(mode => {
+                        const label = t(mode === 'light' ? 'settings.app.themeLightFrom' : 'settings.app.themeDarkFrom');
+                        return (
+                          <div key={mode} className={appLayout.themeTime} role="group" aria-label={label}>
+                            <span className={s.fieldLabel}>{label}</span>
+                            <TimePicker value={themeSchedule[mode]}
+                              hourLabel={t('settings.app.themeHour')}
+                              minuteLabel={t('settings.app.themeMinute')}
+                              onChange={value => {
+                                const next = { ...themeSchedule, [mode]: value };
+                                setThemeScheduleState(next);
+                                saveAppLocalSetting(mode === 'light' ? 'lightFrom' : 'darkFrom', value);
+                              }} />
+                          </div>
+                        );
+                      })}
+                    </div>
+                    <p className={appLayout.hint}>{t('settings.app.themeScheduleHelp')}</p>
+                  </>
+                )}
+              </div>
+
+              <AppearancePanel initialDraft={initialAppearanceDraft} onShellPreview={onAppearancePreview} />
+              <ThemeEffectsControls />
+            </ThemesPanel>
+          )}
           {section === 'app' && (
             <div className={s.panel}>
               <div className={s.panelTitle}>{t('settings.sections.app')}</div>
@@ -2593,43 +2646,6 @@ export function SettingsModal({
                   />
                 </div>
 
-                <div className={s.fieldGroup}>
-                  <label className={s.fieldLabel}>{t('settings.app.theme')}</label>
-                  <div className={appLayout.themes} role="group" aria-label={t('settings.app.theme')}>
-                    {themeOptions.map(option => (
-                      <button type="button" key={option.value} aria-pressed={themePreference === option.value}
-                        onClick={() => handleThemeChange(option.value)}>
-                        <span className={appLayout.preview} data-mode={option.value} aria-hidden="true"><i /><i /></span>
-                        <span>{option.label}</span>
-                      </button>
-                    ))}
-                  </div>
-                  {themePreference === 'schedule' && (
-                    <>
-                      <div className={appLayout.themeHours}>
-                        {(['light', 'dark'] as const).map(mode => {
-                          const label = t(mode === 'light' ? 'settings.app.themeLightFrom' : 'settings.app.themeDarkFrom');
-                          return (
-                            <div key={mode} className={appLayout.themeTime} role="group" aria-label={label}>
-                              <span className={s.fieldLabel}>{label}</span>
-                              <TimePicker value={themeSchedule[mode]}
-                                hourLabel={t('settings.app.themeHour')}
-                                minuteLabel={t('settings.app.themeMinute')}
-                                onChange={value => {
-                                  const next = { ...themeSchedule, [mode]: value };
-                                  setThemeScheduleState(next);
-                                  saveAppLocalSetting(mode === 'light' ? 'lightFrom' : 'darkFrom', value);
-                                }} />
-                            </div>
-                          );
-                        })}
-                      </div>
-                      <p className={appLayout.hint}>{t('settings.app.themeScheduleHelp')}</p>
-                    </>
-                  )}
-                </div>
-
-                <AppearancePanel initialDraft={initialAppearanceDraft} onShellPreview={onAppearancePreview} />
                 <div className={s.fieldGroup}>
                   <label className={s.fieldLabel}>{t('settings.app.zoom')}</label>
                   <div className={s.zoomControl}>
@@ -2667,7 +2683,6 @@ export function SettingsModal({
                 </div>
 
               </section>
-              <ThemeEffectsControls/>
               <section className={settingsRows.group}>
                 <h3>{t('settings.app.layout.chat')}</h3>
                 <div className={s.fieldGroup}>

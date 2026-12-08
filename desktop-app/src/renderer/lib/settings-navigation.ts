@@ -25,6 +25,7 @@ export type SettingsSection =
   | 'restrictions'
   | 'agents'
   | 'models'
+  | 'themes'
   | 'widgets'
   | 'about';
 
@@ -36,7 +37,7 @@ export const SETTINGS_GROUPS: { id: string; sections: SettingsSection[] }[] = [
     sections: ['autoConfirmation', 'macros', 'runbooks', 'pc', 'browser', 'mcp', 'servers', 'sshkeys', 'mail', 'smart_home'],
   },
   { id: 'access', sections: ['data', 'billing'] },
-  { id: 'application', sections: ['app', 'widgets', 'chatLayout', 'admin', 'about'] },
+  { id: 'application', sections: ['app', 'themes', 'widgets', 'chatLayout', 'admin', 'about'] },
 ];
 
 export function settingsSectionKey(section: SettingsSection): string {

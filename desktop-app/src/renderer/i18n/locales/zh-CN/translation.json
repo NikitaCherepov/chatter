@@ -296,6 +296,7 @@
     },
     "title": "设置",
     "sections": {
+      "themes": "主题",
       "browser": "浏览器",
       "account": "账户",
       "memory": "记忆",
@@ -624,7 +625,7 @@
     },
     "app": {
       "interfaceLanguage": "界面语言",
-      "theme": "主题",
+      "theme": "颜色模式",
       "themeSystem": "跟随系统",
       "themeLight": "浅色",
       "themeDark": "深色",

@@ -776,6 +776,7 @@
     },
     "title": "Nastavení",
     "sections": {
+      "themes": "Motivy",
       "browser": "Prohlížeč",
       "account": "Účet",
       "memory": "Paměť",
@@ -1127,7 +1128,7 @@
     },
     "app": {
       "interfaceLanguage": "Jazyk rozhraní",
-      "theme": "Motiv",
+      "theme": "Barevný režim",
       "themeSystem": "Systém",
       "themeLight": "Světlý",
       "themeDark": "Tmavý",

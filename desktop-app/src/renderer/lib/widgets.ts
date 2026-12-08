@@ -88,5 +88,11 @@ export function useWidgets(enabled = true) {
       throw error;
     }
   };
-  return { ...query, scope, command };
+  const importBundle = async (data: Uint8Array): Promise<string> => {
+    const result: { projectId: string } =
+      await window.electronAPI.localWidgets({ action: 'import-bundle', scope, data });
+    await client.invalidateQueries({ queryKey: ['widgets'] });
+    return result.projectId;
+  };
+  return { ...query, scope, command, importBundle };
 }
