@@ -1,5 +1,6 @@
 import { NativeWidgetWindows, nativeWidgetWindowOptions, taskbarWidgetAppId } from './native-widget-windows';
 import { readLocalImage } from './local-image';
+import { WidgetCaptures, widgetCaptureWindowOptions } from './widget-capture';
 import { parseRuntimeResourceEvent } from './runtime-services-types';
 import { dispatchCustomTool } from './custom-tool-registration';
 import { WidgetNativeTools, WIDGET_TOOL_KEY } from './widget-native-tools';
@@ -99,6 +100,7 @@ function widgetStore(owner: Electron.WebContents) {
 ipcMain.handle('widgets:manage', (event, payload: any) => {
   assertTrustedIpcSender(event);
   const store = widgetStore(event.sender);
+  if (payload?.action === 'capture') return widgetCaptures.capture(event.sender, payload);
   if (payload?.action === 'close-preview') {
     closeWidgetPreviewStorage(event.sender, payload.session);
     return { status: 'closed' };
@@ -215,6 +217,27 @@ const themeStorage = new ThemeStorage(path.join(app.getPath('userData'), 'theme-
 const widgetNativeTools = new WidgetNativeTools(themeToolHosts);
 const embeddedWidgets = new EmbeddedWidgets(themeStorage,
   url => widgetStore(mainWindow!.webContents).projects.readAsset(url), widgetNativeTools);
+const widgetCaptures = new WidgetCaptures({
+  embedded: embeddedWidgets, storage: themeStorage, store: widgetStore,
+  create: (width, height) => {
+    const window = new BrowserWindow(widgetCaptureWindowOptions(width, height, path.join(__dirname, 'widget-capture-preload.js')));
+    window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    window.webContents.on('will-navigate', event => event.preventDefault());
+    return window;
+  },
+  load: window => app.isPackaged ? window.loadFile(getRendererEntryPath(), { query: { widgetCapture: '1' } })
+    : window.loadURL('http://localhost:5173/?widgetCapture=1'),
+});
+function assertWidgetCaptureSender(event: Electron.IpcMainInvokeEvent) {
+  if (!widgetCaptures.owns(event.sender) || event.senderFrame !== event.sender.mainFrame || !isTrustedRendererUrl(event.senderFrame.url)) throw Error('untrusted_widget_sender');
+}
+ipcMain.handle('widgets:capture-state', event => { assertWidgetCaptureSender(event); return widgetCaptures.state(event.sender); });
+ipcMain.handle('widgets:capture-ready', (event, sequence: number, error?: string) => { assertWidgetCaptureSender(event); widgetCaptures.ready(event.sender, sequence, error); });
+ipcMain.handle('widgets:capture-request', (event, request: any) => { assertWidgetCaptureSender(event); return widgetCaptures.request(event.sender, request); });
+ipcMain.handle('widgets:capture-cancel-request', (event, id: string) => { assertWidgetCaptureSender(event); widgetCaptures.cancelRequest(event.sender, id); });
+ipcMain.handle('widgets:capture-action', (event, action: unknown) => { assertWidgetCaptureSender(event); widgetCaptures.action(event.sender, action); });
+ipcMain.handle('widgets:capture-reply', (event, payload: unknown) => { assertTrustedIpcSender(event); widgetCaptures.reply(event.sender, payload); });
+ipcMain.handle('widgets:capture-cancel', (event, id?: string) => { assertTrustedIpcSender(event); widgetCaptures.cancel(event.sender, id); });
 const nativeWidgetLayout = new ThemeStorage(path.join(app.getPath('userData'), 'widget-state'));
 const nativeWidgets = new NativeWidgetWindows({
   create: (placement, bounds, scope, item) => {
@@ -304,7 +327,8 @@ function assertNativeWidgetSender(event: Electron.IpcMainInvokeEvent) {
 }
 
 function assertWidgetRuntimeSender(event: Electron.IpcMainInvokeEvent) {
-  if (nativeWidgets.owns(event.sender)) assertNativeWidgetSender(event);
+  if (widgetCaptures.owns(event.sender)) assertWidgetCaptureSender(event);
+  else if (nativeWidgets.owns(event.sender)) assertNativeWidgetSender(event);
   else assertTrustedIpcSender(event);
 }
 
@@ -437,6 +461,7 @@ function closeWidgetPreviewStorage(owner: Electron.WebContents, session?: string
 }
 ipcMain.handle('widgets:prepare-dom', (event, payload: any) => {
   assertWidgetRuntimeSender(event);
+  if (widgetCaptures.owns(event.sender)) return widgetCaptures.prepare(event.sender, payload);
   const native = nativeWidgets.owns(event.sender);
   if (payload?.preview) {
     assertTrustedIpcSender(event);

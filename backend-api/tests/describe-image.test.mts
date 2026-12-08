@@ -10,6 +10,7 @@ process.env.API_DB_PATH = path.join(tempDir, 'test.db');
 process.env.UPLOADS_DIR = path.join(tempDir, 'uploads');
 process.env.ENCRYPTION_KEY = 'describe-image-test-key';
 
+const { imageToolSchema } = await import('../src/services/tools/images/tool-schema.js');
 const { buildDescribeImageTool, describeImageTool } = await import('../src/services/tools/images/describe-image.js');
 const { getModularTool } = await import('../src/services/tools/registry.js');
 const { db } = await import('../src/db.js');
@@ -53,14 +54,14 @@ try {
   assert.deepEqual(directImageSink.items, [{
     base64: png.toString('base64'),
     mimeType: 'image/png',
-    question: args.question,
+    question: 'Image',
     localUrl: result.image_url,
   }]);
 
   const oldArgs = { question: 'Inspect the stored photo', image_url: result.image_url, mode: 'description' };
   const stored = JSON.parse(await describeImageTool.handler(oldArgs, visionContext));
   assert.equal(stored.status, 'loaded_for_direct_view', stored.message);
-  assert.equal(directImageSink.items[1].question, oldArgs.question);
+  assert.equal(directImageSink.items[1].question, 'Image');
   assert.equal(downloads, 1, 'a stored image URL should not trigger a network request');
 
   for (const invalidArgs of [{}, { question: 'Read the text' }]) {
@@ -126,7 +127,7 @@ try {
       runCompletion: async (_mode, payload) => {
         completions++;
         if (completions === 1) {
-          assert.deepEqual(payload.tools, [definition]);
+          assert.deepEqual(payload.tools, [imageToolSchema(definition, supportsVision)]);
           return { response: { choices: [{ message: {
             content: null,
             tool_calls: ['first', 'second'].map(id => ({
@@ -141,7 +142,7 @@ try {
         if (supportsVision) {
           assert.deepEqual(messages.slice(-3).map(message => message.role), ['tool', 'tool', 'user']);
           assert.deepEqual(messages.at(-1)?.content, [
-            { type: 'text', text: `Image 1: ${oldArgs.question}\nImage 2: ${oldArgs.question}` },
+            { type: 'text', text: 'Image 1: Image\nImage 2: Image' },
             imagePart,
             imagePart,
           ]);
@@ -166,7 +167,7 @@ try {
         maxLoops: 4,
       },
       task: 'Inspect the stored photo',
-      ctx: { ...context, isDesktop: false },
+      ctx: { ...context, isDesktop: false, runtimeToolDefs: [imageToolSchema(definition, !supportsVision)] },
     });
     assert.equal(response.answer, 'Image inspected');
     assert.equal(response.toolCallsHistory.length, 2);
@@ -218,13 +219,13 @@ try {
       allowedTools: ['describe_image'],
     });
     assert.equal(requests.length, 2);
-    assert.deepEqual(requests[0].tools, [definition]);
+    assert.deepEqual(requests[0].tools, [imageToolSchema(definition, supportsVision)]);
     assert.equal(helperCalls - previousHelperCalls, supportsVision ? 0 : 1);
     const input = requests[1].messages.at(-1);
     if (supportsVision) {
       assert.equal(input.role, 'user');
       assert.deepEqual(input.content, [
-        { type: 'text', text: `Image 1: ${oldArgs.question}` },
+        { type: 'text', text: 'Image 1: Image' },
         imagePart,
       ]);
     } else {

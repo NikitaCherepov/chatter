@@ -12,7 +12,8 @@ const { db } = await import('../src/db.js');
 const { wsClients } = await import('../src/ws-clients.js');
 const { suggestWidgetTool } = await import('../src/services/tools/widgets.js');
 const { describeImageTool } = await import('../src/services/tools/images/describe-image.js');
-const { runTool } = await import('../src/services/ai.js');
+const { imageToolSchema } = await import('../src/services/tools/images/tool-schema.js');
+const { runTool, getAvailableToolDefinitions } = await import('../src/services/ai.js');
 const { getUserById } = await import('../src/services/chats.js');
 const { updatePcCommandsSettings } = await import('../src/services/pc-commands.js');
 const { getPendingPcConfirmation, deletePendingPcConfirmation } = await import('../src/services/pc-command-confirmations.js');
@@ -49,6 +50,22 @@ const context = { userId: 81, timezoneOffset: 0, currentModelSupportsVision: tru
     return { response: { choices: [{ message: { content: 'Checked the layout' } }] } };
   } };
 try {
+  for (const supportsVision of [true, false]) {
+    const definitions = getAvailableToolDefinitions(81, { desktop: true, supportsVision });
+    for (const name of ['describe_image', 'suggest_widget']) {
+      const schema = definitions.find(tool => tool.function.name === name).function.parameters;
+      assert.equal('question' in schema.properties, !supportsVision, name + ' schema must match this model');
+      assert.equal(schema.required.includes('question'), !supportsVision && name === 'describe_image');
+    }
+  }
+  const visionDefinition = imageToolSchema(suggestWidgetTool.definition, true);
+  assert.ok(!('question' in visionDefinition.function.parameters.properties));
+  assert.ok('question' in imageToolSchema(visionDefinition, false).function.parameters.properties, 'non-vision subagent restores the helper schema');
+  const directWithoutQuestion = JSON.parse(await describeImageTool.handler({ file_path: 'C:/Pictures/photo.png' }, {
+    ...context, readLocalImage: async () => ({ image_base64: png, mime_type: 'image/png' }),
+  }));
+  assert.equal(directWithoutQuestion.status, 'loaded_for_direct_view');
+  sink.items.length = 0;
   const result = JSON.parse(await suggestWidgetTool.handler({ id: 'clock', checkOnly: true, screenshots: 'all' }, context));
   assert.equal(result.status, 'valid'); assert.equal(result.inspection.images_loaded, 4);
   assert.equal(sink.items.length, 4); assert.equal(helperCalls, 0);

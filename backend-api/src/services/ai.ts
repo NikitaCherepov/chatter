@@ -1,4 +1,5 @@
 import { readDesktopFile } from './desktop-file-read.js';
+import { imageToolSchema } from './tools/images/tool-schema.js';
 import { getChatLayouts } from './chat-layout.js';
 import { CHAT_LAYOUT_CAPABILITIES, parseChatLayoutProfile } from './chat-layout-schema.js';
 ﻿import { browserInputTimeout, usesHumanBrowserTyping } from './browser-input-timeout.js';
@@ -3927,7 +3928,7 @@ export function getAvailableToolDefinitions(userId: number, options: {
     if (specialized) defs.push(specialized);
     defs.push(buildSpawnSubagentTool(defs));
   }
-  return [...new Map(defs.filter(tool => !disabled.has(tool.function.name)).map(tool => [tool.function.name, tool])).values()];
+  return [...new Map(defs.filter(tool => !disabled.has(tool.function.name)).map(tool => [tool.function.name, imageToolSchema(tool, !!options.supportsVision)])).values()];
 }
 
 let taskAllowedToolNamesCache: string[] | null = null;

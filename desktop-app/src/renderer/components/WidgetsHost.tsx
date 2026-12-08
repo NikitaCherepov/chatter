@@ -57,6 +57,7 @@ import type { AppearanceProfile } from "../lib/appearance-schema";
 import type { AppearanceShellState } from "../../main/appearance-shell-types";
 import s from "./WidgetsHost.module.scss";
 import { WidgetPreviewController } from "./WidgetPreview";
+import { WidgetCaptureController } from './WidgetCaptureController';
 import { WidgetWorkspaceContext } from "../lib/widget-workspace-context";
 
 type WidgetHostProps = { bridge?: WidgetWorkspace; loadWidgets?: boolean };
@@ -69,6 +70,7 @@ export function WidgetsHost({ bridge, loadWidgets = true }: WidgetHostProps = {}
   return <WidgetWorkspaceContext.Provider value={bridge}>
     {hasEmbedded && <WidgetsHostContent loadWidgets={false} />}
     <WidgetPreviewController />
+    <WidgetCaptureController />
   </WidgetWorkspaceContext.Provider>;
 }
 function WidgetsHostContent({ loadWidgets }: { loadWidgets: boolean }) {

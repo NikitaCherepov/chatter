@@ -34,6 +34,16 @@ declare global {
       fitNativeWidgetContent: (size: { width?: number; height: number }) => Promise<void>;
       closeNativeWidget: () => Promise<void>;
       localWidgets:(payload:unknown)=>Promise<any>;
+      cancelWidgetCapture: (id?: string) => Promise<void>;
+      widgetCaptureReply: (payload: unknown) => Promise<void>;
+      onWidgetCaptureWorkspace: (callback: (payload: { id: string; channel: string; value?: any; state?: import('../../main/appearance-shell-types').AppearanceShellState }) => void) => () => void;
+      widgetCaptureState: () => Promise<import('../../main/widget-capture').WidgetCaptureState>;
+      onWidgetCaptureState: (callback: () => void) => () => void;
+      widgetCaptureReady: (sequence: number, error?: string) => Promise<void>;
+      widgetCaptureRequest: (request: import('../../main/appearance-shell-types').AppearanceBridgeRequest) => Promise<unknown>;
+      widgetCaptureCancelRequest: (id: string) => Promise<void>;
+      widgetCaptureAction: (action: unknown) => Promise<void>;
+      onWidgetCaptureProgress: (callback: (payload: { requestId: string; event: import('../../main/theme-ai-types').ThemeAiEvent }) => void) => () => void;
       widgetStorageId:(scope:string,id:string)=>Promise<string>;
       onWidgetsChanged:(callback:()=>void)=>()=>void;
       localAppearance: (payload: unknown) => Promise<any>;

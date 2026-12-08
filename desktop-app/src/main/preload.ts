@@ -30,6 +30,13 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.invoke('widgets:native-speech', scope, value),
   publishNativeWidgetResource: (event: unknown) => ipcRenderer.invoke('widgets:native-resource', event),
   localWidgets:(payload:unknown)=>ipcRenderer.invoke('widgets:manage',payload),
+  cancelWidgetCapture: (id?: string) => ipcRenderer.invoke('widgets:capture-cancel', id),
+  widgetCaptureReply: (payload: unknown) => ipcRenderer.invoke('widgets:capture-reply', payload),
+  onWidgetCaptureWorkspace: (callback: (payload: unknown) => void) => {
+    const listener = (_event: unknown, payload: unknown) => callback(payload);
+    ipcRenderer.on('widgets:capture-workspace', listener);
+    return () => ipcRenderer.removeListener('widgets:capture-workspace', listener);
+  },
   widgetStorageId:(scope:string,id:string)=>ipcRenderer.invoke('widgets:storage-id',scope,id),
   onWidgetsChanged:(callback:()=>void)=>{const listener=()=>callback();ipcRenderer.on('widgets:changed',listener);return()=>ipcRenderer.removeListener('widgets:changed',listener);},
   localAppearance: (payload: unknown) => ipcRenderer.invoke('themes:manage', payload),

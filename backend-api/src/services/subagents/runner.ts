@@ -17,6 +17,7 @@ import { setMaxListeners } from 'events';
 import { separateCommandAssessment, toolContentForModel } from '../command-assessment-result.js';
 import type { ActionAssessment } from '../action-assessment.js';
 import { buildToolImageMessage, type DirectToolImage } from '../tools/image-input.js';
+import { imageToolSchema } from '../tools/images/tool-schema.js';
 import { getSubagent, RegisteredSubagent } from './registry.js';
 import { hasBackendTranslation, translateForLanguage } from '../../i18n/index.js';
 import type { MessageUsage, NormalizedTokenUsage, TokenUsageCall } from '../../types.js';
@@ -267,7 +268,7 @@ export async function runSubagent(params: RunSubagentParams): Promise<SubagentRe
     (t: any) => sharedToolNames.includes(t?.function?.name || '')
   );
 
-  const allToolDefs = [...directToolDefs, ...sharedToolDefs];
+  const allToolDefs = [...directToolDefs, ...sharedToolDefs].map(definition => imageToolSchema(definition, supportsVision));
 
   const directToolsMap = new Map(directTools.map(t => [t.definition.function.name, t]));
 

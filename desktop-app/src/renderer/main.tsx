@@ -16,6 +16,11 @@ async function bootstrap() {
   if (rootEl) {
     const root = createRoot(rootEl);
     const query = new URLSearchParams(window.location.search);
+    if (query.has('widgetCapture')) {
+      const { WidgetCaptureApp } = await import('./WidgetCaptureApp');
+      root.render(<WidgetCaptureApp />);
+      return;
+    }
     if (query.has('nativeWidget')) {
       const { NativeWidgetApp } = await import('./NativeWidgetApp');
       root.render(<NativeWidgetApp />);

@@ -6,7 +6,7 @@ export const buildDescribeImageTool = (): ToolDefinition => ({
   type: 'function',
   function: {
     name: 'describe_image',
-    description: 'Inspect an image from a web URL, chat history, or an absolute file_path on the connected user PC. Local images use the same permission/confirmation as read_file. Receive pixels directly with vision-capable models, otherwise analysis by the configured vision helper. image_mode can explicitly select direct or description. DO NOT call if the image is already visible in your context.',
+    description: 'Inspect an image from a web URL, chat history, or an absolute file_path on the connected user PC. Local images use the same permission/confirmation as read_file. Vision-capable models receive pixels directly to continue the current task; otherwise the configured vision helper returns an analysis. DO NOT call if the image is already visible in your context.',
     parameters: {
       type: 'object',
       properties: {
@@ -37,7 +37,8 @@ export const describeImageTool: Tool = {
     if (args.image_mode !== undefined && !['auto', 'direct', 'description'].includes(args.image_mode)) return JSON.stringify({ status: 'error', message: 'invalid_image_mode' });
     if (args.image_mode === 'direct' && (!context.currentModelSupportsVision || !context.directImageSink)) return JSON.stringify({ status: 'error', message: 'direct_image_view_unavailable' });
 
-    if (!question) return JSON.stringify({ status: 'error', message: 'question is required — specify what you need to know about the image.' });
+    const direct = args.image_mode !== 'description' && context.currentModelSupportsVision;
+    if (!direct && !question) return JSON.stringify({ status: 'error', message: 'question is required for the vision helper.' });
 
     try {
       type ImgData = { base64: string; mimeType: string };
@@ -63,7 +64,7 @@ export const describeImageTool: Tool = {
       if (imagesToAnalyze.length === 0) {
         return JSON.stringify({ status: 'error', message: 'Image is unavailable. It may have been deleted or not yet saved.' });
       }
-      const result = await inspectImages(imagesToAnalyze.map(image => ({ ...image, localUrl })), question, args.image_mode, context);
+      const result = await inspectImages(imagesToAnalyze.map(image => ({ ...image, localUrl })), direct ? '' : question, args.image_mode, context);
       return JSON.stringify({ ...result,
         ...(result.status === 'loaded_for_direct_view' ? { image_url: localUrl ?? imageUrl ?? null } : {}), ...(filePath ? { file_path: filePath } : {}) });
     } catch (err: any) {

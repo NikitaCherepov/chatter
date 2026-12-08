@@ -25,7 +25,7 @@ export async function inspectImages(images: InspectionImage[], question: string,
   const instruction = question;
   if (direct) {
     context.directImageSink!.items.push(...normalized.map(image => ({ base64: image.base64, mimeType: image.mimeType,
-      ...(image.localUrl ? { localUrl: image.localUrl } : {}), question: [image.label, instruction].filter(Boolean).join('\n') })));
+      ...(image.localUrl ? { localUrl: image.localUrl } : {}), question: image.label ?? 'Image' })));
     return { status: 'loaded_for_direct_view', images_loaded: images.length };
   }
   const response = await context.runVisionCompletion!({ messages: [

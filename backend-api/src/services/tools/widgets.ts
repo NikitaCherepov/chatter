@@ -36,7 +36,7 @@ export const suggestWidgetTool: Tool = {
     type: 'function',
     function: {
       name: 'suggest_widget',
-      description: 'Validate or propose a local widget draft by folder ID. checkOnly:true returns diagnostics without a proposal. Add screenshots:"all" or a preset (mini, strip, compact, full) to render and inspect the real preview in current Chatter theme. Pixels go directly to a vision-capable model, otherwise the configured vision helper analyzes them. Use question to specify what to check. Snapshots are point-in-time views, not proof all data has loaded. No draft is applied. Installed widgets keep their last applied version until user acceptance.',
+      description: 'Validate or propose a local widget draft by folder ID. checkOnly:true returns diagnostics without a proposal. Add screenshots:"all" or a preset (mini, strip, compact, full) to render an isolated widget instance in the current Chatter theme without opening the user preview. Pixels go directly to a vision-capable model, otherwise the configured vision helper analyzes them. Snapshots are point-in-time views, not proof all data has loaded. No draft is applied. Installed widgets keep their last applied version until user acceptance.',
       parameters: { type: 'object', properties: {
         id: { type: 'string', description: 'Folder name under the widget workspace .drafts directory.' },
         checkOnly: { type: 'boolean' },
