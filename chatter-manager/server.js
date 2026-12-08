@@ -2307,6 +2307,8 @@ async function controlService(service, action) {
   if (!config) throw new Error('unknown_service');
   if (!['start', 'stop', 'restart'].includes(action)) throw new Error('unknown_service_action');
   const profileArgs = config.profile ? ['--profile', config.profile] : [];
+  const changedSettings = {};
+  let hasVoiceToken;
   if (service === 'voice' && action !== 'restart') {
     const enabled = action === 'start';
     const backendEnv = parseEnv(BACKEND_ENV_FILE);
@@ -2316,6 +2318,7 @@ async function controlService(service, action) {
     backendEnv.VOICE_TRANSCRIBE_URL = enabled ? 'http://voice:3030/api/voice' : '';
     backendEnv.VOICE_TRANSCRIBE_TOKEN = enabled ? voiceToken : '';
     voiceEnv.VOICE_TRANSCRIBE_TOKEN = voiceToken;
+    hasVoiceToken = Boolean(voiceToken);
     writeEnv(BACKEND_ENV_FILE, backendEnv);
     writeEnv(VOICE_ENV_FILE, voiceEnv);
   }
@@ -2335,13 +2338,15 @@ async function controlService(service, action) {
   if (action !== 'restart') {
     const running = action === 'start';
     const settings = loadSettings();
-    if (service === 'telegram-bot') settings.telegramEnabled = running;
-    if (service === 'webapp-notes') settings.notesEnabled = running;
-    if (service === 'voice') settings.voiceMode = running ? 'local' : 'off';
+    if (service === 'telegram-bot') changedSettings.telegramEnabled = running;
+    if (service === 'webapp-notes') changedSettings.notesEnabled = running;
+    if (service === 'voice') changedSettings.voiceMode = running ? 'local' : 'off';
+    Object.assign(settings, changedSettings);
     settings.updatedAt = new Date().toISOString();
     atomicWrite(SETTINGS_FILE, `${JSON.stringify(settings, null, 2)}\n`);
   }
-  return { ok: true, service, action };
+  if (hasVoiceToken !== undefined) changedSettings.hasVoiceToken = hasVoiceToken;
+  return { ok: true, service, action, changedSettings };
 }
 
 function redactLogLine(line) {

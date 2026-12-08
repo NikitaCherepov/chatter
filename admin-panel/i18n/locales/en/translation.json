@@ -164,6 +164,8 @@
     "updatesAfterApply": "Updates after applying settings",
     "refresh": "Refresh",
     "actionError": "Action failed: {{error}}",
+    "statusUnconfirmed": "The command for {{name}} completed. Its status could not be confirmed yet. Select Refresh to check again.",
+    "refreshFailed": "Some overview data could not be refreshed.",
     "quickSetup": {
       "title": "First Launch",
       "description": "Complete the steps below — the bot won't work without the required ones"
@@ -217,6 +219,7 @@
       "keysSummary": "{{count}} of 3 core keys saved"
     },
     "serviceCard": {
+      "checking": "Checking status…",
       "restart": "Restart {{name}}",
       "stop": "Stop {{name}}",
       "start": "Start {{name}}",
@@ -235,6 +238,7 @@
     "sectionReady": "Section ready",
     "savingSettings": "Saving settings and starting containers…",
     "settingsApplied": "Settings applied.",
+    "settingsAppliedRefreshPending": "Settings applied. Updated information is temporarily unavailable.",
     "changedRelogin": "Changed. Log in again.",
     "coefficientLoadError": "Failed to load coefficients",
     "coefficientSaved": "Coefficient saved",
