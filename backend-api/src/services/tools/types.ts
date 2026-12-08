@@ -31,6 +31,8 @@ export interface ToolContext {
   generatedImages?: Array<{ image_base64: string; image_url?: string; prompt_used: string }>;
   userImages?: Array<{ base64: string; mimeType: string }>;
   currentModelSupportsVision?: boolean;
+  /** Shares read_file's PC permission; never reads a path on the server. */
+  readLocalImage?: (filePath: string) => Promise<{ image_base64: string; mime_type: string }>;
   directImageSink?: { items: DirectToolImage[] };
   runVisionCompletion?: (request: Record<string, unknown>) => Promise<{
     response?: { choices?: Array<{ message?: { content?: string | null } }> };

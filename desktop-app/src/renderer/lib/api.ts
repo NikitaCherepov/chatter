@@ -1448,6 +1448,8 @@ export function initWebSocket(callbacks?: WsCallbacks) {
             (window as any).electronAPI?.cancelBrowserControl?.(msg.request_id).catch(console.error);
           } else if (msg.ipc_type === 'read_webpage') {
             (window as any).electronAPI?.cancelWebPageRead().catch(console.error);
+          } else if (msg.ipc_type === 'widget_workspace') {
+            widgetCaptureRequests.get(msg.request_id)?.abort();
           }
           break;
         case 'ping':
@@ -1474,6 +1476,7 @@ export function initWebSocket(callbacks?: WsCallbacks) {
     }
     if (wasCurrentSocket) {
       for(const id of localMcpRequests)void window.electronAPI?.cancelLocalMcp?.(id);
+      for (const controller of widgetCaptureRequests.values()) controller.abort();
       wsCallbacks.onDisconnect?.();
     }
 
@@ -1756,12 +1759,14 @@ async function sendChatTriggerSSE(payload: {
 // ── Handle execute_ipc from server ──
 
 const googleAiRequestChats = new Map<string, number | undefined>();
+const widgetCaptureRequests = new Map<string, AbortController>();
 
 async function handleExecuteIpc(msg: { request_id: string; ipc_type: string; payload: any }) {
   const { request_id, ipc_type, payload } = msg;
   const requestSocket = ws;
   const scopedMcp = ipc_type === 'mcp_control' && ['install', 'read_settings', 'update_settings'].includes(payload?.action);
   const scopedAppearance = ipc_type === 'appearance_workspace'||ipc_type==='widget_workspace';
+  const scopedImageRead = ipc_type === 'read_file' && payload?.format === 'image';
   const stopProgress = (ipc_type === 'mcp_control' || ipc_type === 'google_ai' || (ipc_type === 'browser_control' && payload?.action === 'fill'))
     ? window.electronAPI?.onBrowserInputProgress?.(progress => {
         if (progress.request_id === request_id && ws === requestSocket && requestSocket?.readyState === WebSocket.OPEN) {
@@ -1793,6 +1798,18 @@ async function handleExecuteIpc(msg: { request_id: string; ipc_type: string; pay
       else {
         const preview = await window.electronAPI.localWidgets({ action: 'preview', scope, projectId: payload.id });
         if (ws !== requestSocket) throw Error('widget_scope_changed');
+        let inspection: any;
+        if (payload.screenshots !== undefined) {
+          const { captureWidgetPreview } = await import('./widget-preview');
+          const controller = new AbortController();
+          widgetCaptureRequests.set(request_id, controller);
+          inspection = await captureWidgetPreview({ scope, projectId: preview.profile.id }, payload.screenshots, payload.wait_ms,
+            () => ws === requestSocket && requestSocket?.readyState === WebSocket.OPEN, controller.signal);
+          if (inspection.version !== preview.version) throw Error('widget_draft_changed');
+          const current = await window.electronAPI.localWidgets({ action: 'preview', scope, projectId: payload.id });
+          if (current.version !== preview.version) throw Error('widget_draft_changed');
+          if (ws !== requestSocket) throw Error('widget_scope_changed');
+        }
         if (payload.checkOnly === true) result = { status: 'valid', id: preview.profile.id, name: preview.profile.name };
         else {
           if (!wsCallbacks.onDesktopAction) throw Error('widget_desktop_not_ready');
@@ -1800,6 +1817,7 @@ async function handleExecuteIpc(msg: { request_id: string; ipc_type: string; pay
             name: preview.profile.name, version: preview.version, scope } });
           result = { status: 'proposed', id: preview.profile.id, name: preview.profile.name, message: 'Sent for user preview and explicit application. Files remain a draft.' };
         }
+        if (inspection) Object.assign(result, { version: preview.version, captures: inspection.captures });
       }
     } else if (scopedAppearance) {
       const service = await import('./appearance-service');
@@ -1943,7 +1961,7 @@ async function handleExecuteIpc(msg: { request_id: string; ipc_type: string; pay
       resultPreview: typeof result === 'string' ? result.slice(0, 500) : undefined,
       wsReadyState: ws?.readyState,
     });
-    if((scopedMcp||scopedAppearance)&&(ws!==requestSocket||requestSocket?.readyState!==WebSocket.OPEN))return;
+    if((scopedMcp||scopedAppearance||scopedImageRead)&&(ws!==requestSocket||requestSocket?.readyState!==WebSocket.OPEN))return;
     ws?.send(JSON.stringify({ type: 'ipc_result', request_id, data: result }));
     console.log('[ipc] renderer ipc_result sent', { requestId: request_id });
   } catch (err: any) {
@@ -1956,13 +1974,14 @@ async function handleExecuteIpc(msg: { request_id: string; ipc_type: string; pay
     const ipcErrorMessage = err?.message || String(err);
     const mcpErrorCode = (ipc_type === 'mcp_control' || ipc_type === 'mcp_permission')
       ? /(?:^|Error: )(mcp_[a-z_]+)$/.exec(ipcErrorMessage)?.[1] : undefined;
-    if((scopedMcp||scopedAppearance)&&(ws!==requestSocket||requestSocket?.readyState!==WebSocket.OPEN))return;
+    if((scopedMcp||scopedAppearance||scopedImageRead)&&(ws!==requestSocket||requestSocket?.readyState!==WebSocket.OPEN))return;
     ws?.send(JSON.stringify({ type: 'ipc_result', request_id, error: mcpErrorCode || ipcErrorMessage }));
     console.log('[ipc] renderer ipc_result error sent', { requestId: request_id });
   } finally {
     stopProgress?.();
     googleAiRequestChats.delete(request_id);
     localMcpRequests.delete(request_id);
+    widgetCaptureRequests.delete(request_id);
   }
 }
 

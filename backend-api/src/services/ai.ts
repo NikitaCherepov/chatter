@@ -1,3 +1,4 @@
+import { readDesktopFile } from './desktop-file-read.js';
 import { getChatLayouts } from './chat-layout.js';
 import { CHAT_LAYOUT_CAPABILITIES, parseChatLayoutProfile } from './chat-layout-schema.js';
 ﻿import { browserInputTimeout, usesHumanBrowserTyping } from './browser-input-timeout.js';
@@ -4158,6 +4159,15 @@ export const runTool = async (user: UserRecord, timezoneOffset: number, toolName
       userImages,
       currentModelSupportsVision: subagentExtra?.currentModelSupportsVision,
       directImageSink: subagentExtra?.directImageSink,
+      readLocalImage: subagentExtra?.availableToolDefs?.some(tool => tool.function?.name === 'read_file')
+        ? async filePath => {
+          const { getPcCommandsSettings } = await import('./pc-commands.js');
+          return readDesktopFile(user.id, { file_path: filePath, format: 'image' }, {
+            allowWithoutConfirmation: getPcCommandsSettings(user.id).file_read_enabled,
+            autoRejectHitl, signal, onDesktopAction: subagentExtra?.onDesktopAction,
+            waitForApproval: promise => waitForHitlConfirmation(user.id, promise),
+          });
+        } : undefined,
       runVisionCompletion: runTrackedVisionCompletion,
     });
   }
@@ -5806,87 +5816,19 @@ If the task is a description, return a detailed text response.`
       });
     };
 
-    // Desktop must be online
-    if (!isDesktopOnline(user.id)) {
-      return JSON.stringify({ status: 'error', message: 'Desktop client is offline. Cannot read file — ask the user to launch the app.' });
-    }
-
-    // Check if reads without confirmation are allowed
     const { getPcCommandsSettings } = await import('./pc-commands.js');
-    const settings = getPcCommandsSettings(user.id);
-
-    if (settings.file_read_enabled) {
-      // Execute immediately via WS IPC
-      try {
-        const result = await sendIpcToDesktop(user.id, 'read_file', { file_path: filePath, start_line: startLine, max_lines: maxLines, line_numbers: lineNumbers }, 30000, signal);
-        return await buildReadSuccess(result);
-      } catch (err: any) {
-        return JSON.stringify({ status: 'error', message: `File read error: ${err?.message || String(err)}`, file_path: filePath });
-      }
-    }
-
-    // Auto-reject in scheduler mode
-    if (autoRejectHitl) return JSON.stringify({ status: 'rejected', message: 'Task is running in auto-mode. File read confirmation was automatically rejected.', file_path: filePath });
-
-    // Needs user confirmation — same HitL flow as pc_command
-    const { randomUUID } = await import('node:crypto');
-    const confirmationId = randomUUID();
-
-    const { registerPendingPcConfirmation, deletePendingPcConfirmation } = await import('./pc-command-confirmations.js');
-    const confirmationPromise = new Promise<any>((resolve, reject) => {
-      registerPendingPcConfirmation(confirmationId, {
-        userId: user.id,
-        kind: 'file_action',
-        label: `read: ${filePath}`,
-        payload: { ipcType: 'read_file', ipcPayload: { file_path: filePath, start_line: startLine, max_lines: maxLines, line_numbers: lineNumbers } },
-        resolve,
-        reject,
-        createdAt: Date.now()
+    try {
+      const result = await readDesktopFile(user.id, { file_path: filePath, start_line: startLine, max_lines: maxLines, line_numbers: lineNumbers }, {
+        allowWithoutConfirmation: getPcCommandsSettings(user.id).file_read_enabled,
+        autoRejectHitl, signal, onDesktopAction: subagentExtra?.onDesktopAction,
+        waitForApproval: promise => waitForHitlConfirmation(user.id, promise),
       });
-    });
-
-    const confirmationAction: DesktopActionPayload = {
-      action: 'file_action_confirmation',
-      value: {
-        confirmation_id: confirmationId,
-        action_type: 'read',
-        file_path: filePath,
-        start_line: startLine,
-        max_lines: maxLines,
-      }
-    };
-
-    let sent = false;
-    try {
-      if (subagentExtra?.onDesktopAction) {
-        await subagentExtra.onDesktopAction(confirmationAction);
-        sent = true;
-        if (isDesktopOnline(user.id)) {
-          sendToDesktop(user.id, { type: 'desktop_action', ...confirmationAction });
-        }
-      } else {
-        sent = sendToDesktop(user.id, { type: 'desktop_action', ...confirmationAction });
-      }
-    } catch (err) {
-      console.error('[read_file] failed to send confirmation action:', err);
-    }
-
-    if (!sent) {
-      deletePendingPcConfirmation(confirmationId);
-      return JSON.stringify({ status: 'error', message: 'Failed to deliver confirmation. No client is available.', file_path: filePath });
-    }
-
-    try {
-      const result = await waitForHitlConfirmation(user.id, confirmationPromise);
       return await buildReadSuccess(result);
     } catch (err: any) {
-      if (err?.message?.startsWith('rejected_by_user')) {
+      if (err?.message?.startsWith('rejected_by_user'))
         return JSON.stringify(withRejectionComment({ status: 'rejected', message: 'User rejected file read.', file_path: filePath }, err));
-      }
-      if (err?.message === 'confirmation_expired') {
-        return JSON.stringify({ status: 'timeout', message: 'Confirmation wait time expired (5 minutes).', file_path: filePath });
-      }
-      return JSON.stringify({ status: 'error', message: `File read error: ${err?.message || String(err)}`, file_path: filePath });
+      return JSON.stringify({ status: err?.message === 'file_read_confirmation_required' ? 'rejected' : err?.message === 'confirmation_expired' ? 'timeout' : 'error',
+        message: err?.message || String(err), file_path: filePath });
     }
   }
 

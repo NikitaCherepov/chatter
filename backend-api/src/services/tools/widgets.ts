@@ -1,5 +1,6 @@
 import { sendIpcToDesktop } from '../../ws-clients.js';
 import type { Tool } from './types.js';
+import { inspectImages } from './images/inspect-images.js';
 export const getWidgetDocsTool: Tool = {
   definition: {
     type: 'function',
@@ -35,19 +36,40 @@ export const suggestWidgetTool: Tool = {
     type: 'function',
     function: {
       name: 'suggest_widget',
-      description: 'Validate or propose a local widget draft by folder ID. checkOnly:true returns build diagnostics without a proposal. The user can preview four sizes and apply it. Installed widgets keep their last applied version until the user accepts the draft.',
+      description: 'Validate or propose a local widget draft by folder ID. checkOnly:true returns diagnostics without a proposal. Add screenshots:"all" or a preset (mini, strip, compact, full) to render and inspect the real preview in current Chatter theme. Pixels go directly to a vision-capable model, otherwise the configured vision helper analyzes them. Use question to specify what to check. Snapshots are point-in-time views, not proof all data has loaded. No draft is applied. Installed widgets keep their last applied version until user acceptance.',
       parameters: { type: 'object', properties: {
         id: { type: 'string', description: 'Folder name under the widget workspace .drafts directory.' },
         checkOnly: { type: 'boolean' },
+        screenshots: { type: 'string', enum: ['all', 'mini', 'strip', 'compact', 'full'] },
+        question: { type: 'string', description: 'What to inspect in the screenshots: e.g. clipping, readability, primary controls.' },
+        image_mode: { type: 'string', enum: ['auto', 'direct', 'description'] },
+        wait_ms: { type: 'integer', minimum: 0, maximum: 5000, description: 'Wait after each size change for async data/animations. Default 800 ms.' },
       }, required: ['id'], additionalProperties: false },
     },
   },
   handler: async (args, context) => {
     if (typeof args.id !== 'string' || !/^[a-zA-Z0-9_-]{1,64}$/.test(args.id) || args.profile !== undefined || args.files !== undefined)
       return JSON.stringify({ error: 'widget_invalid', message: 'Edit the local draft files and submit only the folder id.' });
+    if (args.screenshots !== undefined && !['all', 'mini', 'strip', 'compact', 'full'].includes(args.screenshots)) return JSON.stringify({ error: 'widget_invalid_capture_size' });
+    if (args.image_mode !== undefined && !['auto', 'direct', 'description'].includes(args.image_mode)) return JSON.stringify({ error: 'invalid_image_mode' });
+    if (args.image_mode === 'direct' && (!context.currentModelSupportsVision || !context.directImageSink)) return JSON.stringify({ error: 'direct_image_view_unavailable' });
+    if (args.wait_ms !== undefined && (!Number.isInteger(args.wait_ms) || args.wait_ms < 0 || args.wait_ms > 5000)) return JSON.stringify({ error: 'widget_invalid_wait' });
     try {
-      return JSON.stringify(await sendIpcToDesktop(context.userId, 'widget_workspace',
-        { action: 'preview', id: args.id, checkOnly: args.checkOnly === true }, 30000, context.signal));
+      const result = await sendIpcToDesktop(context.userId, 'widget_workspace',
+        { action: 'preview', id: args.id, checkOnly: args.checkOnly === true, screenshots: args.screenshots, wait_ms: args.wait_ms }, args.screenshots ? 60000 : 30000, context.signal);
+      if (!result.captures) {
+        if (args.screenshots) throw Error('widget_screenshots_unavailable');
+        return JSON.stringify(result);
+      }
+      const { captures, ...metadata } = result;
+      const expected = args.screenshots === 'all' ? ['mini', 'strip', 'compact', 'full'] : [args.screenshots];
+      if (!Array.isArray(captures) || captures.length !== expected.length || captures.some((capture: any, i: number) =>
+        capture.preset !== expected[i] || capture.mime_type !== 'image/png' || !Number.isInteger(capture.width) || !Number.isInteger(capture.height)
+        || capture.width < 1 || capture.height < 1 || capture.width > 2048 || capture.height > 2048)) throw Error('widget_invalid_screenshots');
+      const inspection = await inspectImages(captures.map((capture: any) => ({ base64: capture.screenshot_base64, mimeType: capture.mime_type,
+        label: `Widget ${args.id}: ${capture.preset}, ${capture.width}×${capture.height}` })),
+        typeof args.question === 'string' && args.question.trim() ? args.question.trim() : 'Check each widget size for clipping, readable text, layout and reachable primary controls.', args.image_mode, context);
+      return JSON.stringify({ ...metadata, inspection, screenshots: captures.map(({ screenshot_base64, ...capture }: any) => capture) });
     } catch (error: any) {
       return JSON.stringify({ error: error?.message || 'widget_desktop_unavailable', message: 'Unable to preview the widget draft. Check the returned error and the Desktop connection.' });
     }

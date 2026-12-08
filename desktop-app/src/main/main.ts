@@ -1,4 +1,5 @@
 import { NativeWidgetWindows, nativeWidgetWindowOptions, taskbarWidgetAppId } from './native-widget-windows';
+import { readLocalImage } from './local-image';
 import { parseRuntimeResourceEvent } from './runtime-services-types';
 import { dispatchCustomTool } from './custom-tool-registration';
 import { WidgetNativeTools, WIDGET_TOOL_KEY } from './widget-native-tools';
@@ -3028,10 +3029,12 @@ function redactApiKeys(content: string): string {
   return content.replace(REDACT_API_KEY_RE, '<Api_Key>');
 }
 
-  ipcMain.handle('read-file', async (event, payload: { file_path: string; start_line?: number; max_lines?: number; line_numbers?: boolean }) => {
+  ipcMain.handle('read-file', async (event, payload: { file_path: string; format?: 'image'; start_line?: number; max_lines?: number; line_numbers?: boolean }) => {
     assertTrustedIpcSender(event);
     const filePath = typeof payload?.file_path === 'string' ? payload.file_path.trim() : '';
     if (!filePath) throw new Error('file_path_required');
+
+    if (payload.format === 'image') return readLocalImage(filePath);
 
     const startLine = typeof payload?.start_line === 'number' && payload.start_line > 0 ? Math.floor(payload.start_line) : 1;
     const maxLines = typeof payload?.max_lines === 'number' && payload.max_lines > 0 ? Math.min(Math.floor(payload.max_lines), 2000) : 500;

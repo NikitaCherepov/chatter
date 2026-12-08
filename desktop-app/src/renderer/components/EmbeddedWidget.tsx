@@ -54,6 +54,7 @@ export function EmbeddedWidget(props: {
   bridge?: WidgetWorkspace;
   visible: boolean;
   onFailure: (message: string) => void;
+  onReady?: () => void;
   fitContent?: boolean;
   fillShape?: boolean;
   onContentHeight?: (height: number) => void;
@@ -69,6 +70,8 @@ export function EmbeddedWidget(props: {
   const current = React.useRef({ ...props, state, effects });
   current.current = { ...props, state, effects };
   const [content, setContent] = React.useState<React.ReactPortal | null>(null);
+  const [ready, setReady] = React.useState(false);
+  React.useEffect(() => { if (ready) current.current.onReady?.(); }, [ready, content]);
   const runtime = React.useRef<{
     emit: (channel: string, value: unknown) => void;
     measure: () => void;
@@ -79,6 +82,7 @@ export function EmbeddedWidget(props: {
     const element = host.current!;
     const shadow = element.shadowRoot ?? element.attachShadow({ mode: "open" });
     setContent(null);
+    setReady(false);
     shadow.replaceChildren();
     const body = document.createElement("div");
     body.className = "widget-body";
@@ -339,6 +343,7 @@ export function EmbeddedWidget(props: {
         "appearance-shell:visibility",
         hostVisible && current.current.visible,
       );
+      setReady(true);
     })().catch(fail);
     return () => {
       contentMeasure?.close();

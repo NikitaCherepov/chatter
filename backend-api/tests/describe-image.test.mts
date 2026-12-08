@@ -21,9 +21,9 @@ const originalFetch = globalThis.fetch;
 
 try {
   const definition = buildDescribeImageTool();
-  assert.deepEqual(definition.function.parameters.required, ['question', 'image_url']);
-  assert.deepEqual(Object.keys(definition.function.parameters.properties), ['question', 'image_url']);
-  assert.match(definition.function.description, /DO NOT call this tool if the image is already visible/);
+  assert.deepEqual(definition.function.parameters.required, ['question']);
+  assert.deepEqual(Object.keys(definition.function.parameters.properties), ['question', 'image_url', 'file_path', 'image_mode']);
+  assert.match(definition.function.description, /DO NOT call if the image is already visible/);
   assert.equal(getModularTool('describe_image'), describeImageTool);
 
   db.prepare("INSERT INTO users (id, name, status, plan, is_admin) VALUES (1, 'Owner', 'approved', 'free', 1)").run();

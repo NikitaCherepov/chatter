@@ -1,11 +1,12 @@
 import { materializeAssetInput } from '../../response-attachments.js';
 import type { Tool, ToolDefinition } from '../types.js';
+import { inspectImages } from './inspect-images.js';
 
 export const buildDescribeImageTool = (): ToolDefinition => ({
   type: 'function',
   function: {
     name: 'describe_image',
-    description: 'Inspect an image from a web URL, a user photo, or chat history. You automatically receive the image itself when you support image input, or a text analysis otherwise. DO NOT call this tool if the image is already visible in your context.',
+    description: 'Inspect an image from a web URL, chat history, or an absolute file_path on the connected user PC. Local images use the same permission/confirmation as read_file. Receive pixels directly with vision-capable models, otherwise analysis by the configured vision helper. image_mode can explicitly select direct or description. DO NOT call if the image is already visible in your context.',
     parameters: {
       type: 'object',
       properties: {
@@ -17,8 +18,11 @@ export const buildDescribeImageTool = (): ToolDefinition => ({
           type: 'string',
           description: 'Exact public URL or stored relative /api/v1/images/... URL of the image to analyze.',
         },
+        file_path: { type: 'string', description: 'Absolute image path on the user PC. Use instead of image_url; do not run a shell command to read it.' },
+        image_mode: { type: 'string', enum: ['auto', 'direct', 'description'] },
       },
-      required: ['question', 'image_url'],
+      required: ['question'],
+      additionalProperties: false,
     },
   },
 });
@@ -28,6 +32,10 @@ export const describeImageTool: Tool = {
   handler: async (args, context) => {
     const question: string = typeof args.question === 'string' ? args.question.trim() : '';
     const imageUrl: string | undefined = typeof args.image_url === 'string' ? args.image_url.trim() || undefined : undefined;
+    const filePath = typeof args.file_path === 'string' ? args.file_path.trim() : '';
+    if (filePath && imageUrl) return JSON.stringify({ status: 'error', message: 'Specify file_path or image_url, not both.' });
+    if (args.image_mode !== undefined && !['auto', 'direct', 'description'].includes(args.image_mode)) return JSON.stringify({ status: 'error', message: 'invalid_image_mode' });
+    if (args.image_mode === 'direct' && (!context.currentModelSupportsVision || !context.directImageSink)) return JSON.stringify({ status: 'error', message: 'direct_image_view_unavailable' });
 
     if (!question) return JSON.stringify({ status: 'error', message: 'question is required — specify what you need to know about the image.' });
 
@@ -36,7 +44,11 @@ export const describeImageTool: Tool = {
       let imagesToAnalyze: ImgData[] = [];
 
       let localUrl: string | undefined;
-      if (imageUrl) {
+      if (filePath) {
+        if (!context.readLocalImage) throw Error('local_image_read_unavailable');
+        const image = await context.readLocalImage(filePath);
+        imagesToAnalyze = [{ base64: image.image_base64, mimeType: image.mime_type }];
+      } else if (imageUrl) {
         const materialized = await materializeAssetInput(context.userId, { url: imageUrl, retention: 'temporary' });
         if (materialized.kind !== 'image') {
           return JSON.stringify({ status: 'error', message: 'The supplied reference is not an image.' });
@@ -51,58 +63,15 @@ export const describeImageTool: Tool = {
       if (imagesToAnalyze.length === 0) {
         return JSON.stringify({ status: 'error', message: 'Image is unavailable. It may have been deleted or not yet saved.' });
       }
-      imagesToAnalyze = await Promise.all(imagesToAnalyze.map(async image => {
-        if (image.mimeType !== 'image/gif') return image;
-        const sharp = (await import('sharp')).default;
-        const firstFrame = await sharp(Buffer.from(image.base64, 'base64'), { failOn: 'none' })
-          .webp({ quality: 85 })
-          .toBuffer();
-        return { base64: firstFrame.toString('base64'), mimeType: 'image/webp' };
-      }));
-
-      if (context.currentModelSupportsVision) {
-        const { directImageSink } = context;
-        if (!directImageSink) {
-          return JSON.stringify({ status: 'error', message: 'Image input is unavailable in this run.' });
-        }
-        for (const image of imagesToAnalyze) {
-          directImageSink.items.push({ ...image, question, localUrl });
-        }
-        return JSON.stringify({
-          status: 'loaded_for_direct_view',
-          images_loaded: imagesToAnalyze.length,
-          image_url: localUrl ?? imageUrl ?? null,
-        });
-      }
-
-      if (!context.runVisionCompletion) {
-        return JSON.stringify({ status: 'error', message: 'Image analysis is unavailable in this run.' });
-      }
-      const visionResponse = await context.runVisionCompletion({
-        messages: [
-          {
-            role: 'system',
-            content: "You are a vision analyst. Analyze the user's image(s) and complete the requested task. Respond in the user's language. Be detailed and precise.",
-          },
-          {
-            role: 'user',
-            content: [
-              { type: 'text', text: question },
-              ...imagesToAnalyze.map(image => ({
-                type: 'image_url',
-                image_url: { url: `data:${image.mimeType};base64,${image.base64}` },
-              })),
-            ],
-          },
-        ],
-        max_tokens: 2000,
-      });
-      return JSON.stringify({
-        status: 'success',
-        images_analyzed: imagesToAnalyze.length,
-        vision_result: visionResponse.response?.choices?.[0]?.message?.content || '',
-      });
+      const result = await inspectImages(imagesToAnalyze.map(image => ({ ...image, localUrl })), question, args.image_mode, context);
+      return JSON.stringify({ ...result,
+        ...(result.status === 'loaded_for_direct_view' ? { image_url: localUrl ?? imageUrl ?? null } : {}), ...(filePath ? { file_path: filePath } : {}) });
     } catch (err: any) {
+      const message = err?.message || String(err);
+      if (message.startsWith('rejected_by_user')) return JSON.stringify({ status: 'rejected', message: 'User rejected local image access.',
+        ...(message.includes(':') ? { user_comment: message.slice(message.indexOf(':') + 1).trim() } : {}) });
+      if (message === 'file_read_confirmation_required') return JSON.stringify({ status: 'rejected', message: 'Local image access requires user confirmation; unavailable in this background run.' });
+      if (message === 'operation_cancelled') return JSON.stringify({ status: 'cancelled', message: 'Local image access was cancelled.' });
       return JSON.stringify({ status: 'error', message: `Image analysis error: ${err?.message || String(err)}` });
     }
   },
