@@ -111,6 +111,19 @@ export type WidgetBounds = {
   width: number;
   height: number;
 };
+/** Add a visible shoulder around a side-dock item while keeping it inside the chat. */
+export function widgetSideBulgeBounds(item: WidgetBounds, area: WidgetBounds): WidgetBounds {
+  const minimumLeft = area.left + 8;
+  const minimumTop = area.top + 8;
+  const maximumRight = Math.max(minimumLeft, area.left + area.width - 8);
+  const maximumBottom = Math.max(minimumTop, area.top + area.height - 8);
+  const left = Math.max(minimumLeft, Math.min(maximumRight, item.left - 8));
+  const top = Math.max(minimumTop, Math.min(maximumBottom, item.top - 20));
+  const right = Math.max(left, Math.min(maximumRight, item.left + item.width + 8));
+  const bottom = Math.max(top, Math.min(maximumBottom, item.top + item.height + 20));
+  return { left, top, width: right - left, height: bottom - top };
+}
+
 export const WIDGET_DRAG_SIZE = { width: 240, height: 48 } as const;
 
 /** Preview changes only layout; the project, instance id and running surface stay the same. */

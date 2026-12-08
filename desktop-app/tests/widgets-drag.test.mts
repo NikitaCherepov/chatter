@@ -4,7 +4,7 @@ import vm from "node:vm";
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url),
   ts = require("typescript");
-const { widgetCollisionTargets, layoutHeaderWidgets, widgetPlacementOptions } =
+const { widgetCollisionTargets, layoutHeaderWidgets, widgetPlacementOptions, widgetSideBulgeBounds } =
   await import("../src/renderer/lib/widget-arrangement.ts");
 assert.deepEqual(widgetPlacementOptions("win32").slice(-3), ["desktop", "taskbar", "tray"]);
 assert.deepEqual(widgetPlacementOptions("linux"), ["floating", "panel", "top", "composer-left", "composer-right"]);
@@ -15,6 +15,19 @@ assert.deepEqual(resolveWidgetShapeSize(preferred, "horizontal"), { width: 320, 
 assert.deepEqual(resolveWidgetShapeSize(preferred, "vertical"), { width: 180, height: 112 });
 assert.deepEqual(resolveWidgetShapeSize(preferred, "square", { width: 240, height: 120 }), { width: 240, height: 120 });
 assert.deepEqual(resolveWidgetShapeSize(preferred, "vertical", { width: 120, height: 250 }), { width: 120, height: 112 });
+const chatArea = { left: 200, top: 40, width: 800, height: 600 };
+const sideItem = { left: 208, top: 400, width: 180, height: 112 };
+assert.deepEqual(widgetSideBulgeBounds(sideItem, chatArea), { left: 208, top: 380, width: 188, height: 152 });
+for (const item of [
+  sideItem,
+  { left: 815, top: 550, width: 180, height: 112 },
+  { left: 190, top: 30, width: 120, height: 80 },
+]) {
+  const bulge = widgetSideBulgeBounds(item, chatArea);
+  assert(bulge.left >= chatArea.left && bulge.top >= chatArea.top);
+  assert(bulge.left + bulge.width <= chatArea.left + chatArea.width);
+  assert(bulge.top + bulge.height <= chatArea.top + chatArea.height);
+}
 const rects = [
   { id: "dock-top", left: 100, right: 500, top: 40, bottom: 80 },
   { id: "dock-item-one", left: 120, right: 200, top: 40, bottom: 80 },

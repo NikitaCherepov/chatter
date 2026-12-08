@@ -3,6 +3,7 @@ import { themeNotifications } from './NotificationHost';
 import { useRendererRecovery } from './RendererRecovery';
 import {
   widgetCollisionTargets,
+  widgetSideBulgeBounds,
   widgetDragInstances,
   WIDGET_DOCKS,
   WIDGET_DRAG_SIZE,
@@ -872,6 +873,7 @@ function WidgetDock({
     return () => observer.disconnect();
   }, []);
   const [offset, setOffset] = useState(0);
+  const [sideBulge, setSideBulge] = useState<WidgetBounds | null>(null);
   useLayoutEffect(() => {
     const element = node.current;
     if (!hovering || !element) return;
@@ -879,22 +881,38 @@ function WidgetDock({
     const update = () => {
       frame = 0;
       const rect = element.getBoundingClientRect();
-      const { x, y } = point.get();
-      const value =
-        placement === "top"
-          ? (x - rect.left) / Math.max(1, rect.width)
-          : (y - rect.top) / Math.max(1, rect.height);
+      if (placement !== "top") {
+        const target = Array.from(element.children).find(
+          child => (child as HTMLElement).dataset.widgetDockItem === activeId,
+        );
+        const item = target?.getBoundingClientRect() ?? rect;
+        const chat = element.closest("[data-chat-composer-dock]")?.parentElement?.getBoundingClientRect();
+        const area = chat ?? { left: 0, top: 0, width: innerWidth, height: innerHeight };
+        const bounds = widgetSideBulgeBounds(item, area);
+        const next = { ...bounds, left: bounds.left - rect.left, top: bounds.top - rect.top };
+        setSideBulge(previous => previous && Object.keys(next).every(
+          key => previous[key as keyof WidgetBounds] === next[key as keyof WidgetBounds],
+        ) ? previous : next);
+        return;
+      }
+      const { x } = point.get();
+      const value = (x - rect.left) / Math.max(1, rect.width);
       setOffset(Math.max(0, Math.min(1, value)));
     };
     update();
     const unsubscribe = point.on("change", () => {
       if (!frame) frame = requestAnimationFrame(update);
     });
+    const observer = new ResizeObserver(update);
+    observer.observe(element);
+    window.addEventListener("resize", update);
     return () => {
       unsubscribe();
+      observer.disconnect();
+      window.removeEventListener("resize", update);
       cancelAnimationFrame(frame);
     };
-  }, [point, hovering, placement, available]);
+  }, [point, hovering, placement, available, activeId, items]);
   const positions =
     placement === "top"
       ? layoutHeaderWidgets(
@@ -916,38 +934,48 @@ function WidgetDock({
       className={`${s.dock} ${placement === "top" ? s.headerDock : s.sideDock}`}
       data-dock-active={items.length > 0 || editing}
     >
-      <motion.svg
-        aria-hidden="true"
-        className={s.dockBulge}
-        viewBox={placement === "top" ? "0 0 320 24" : "0 0 100 200"}
-        preserveAspectRatio="none"
-        initial={false}
-        animate={{
-          x: placement === "top" ? (activePosition?.left ?? 0) - 24 : 0,
-          width:
-            placement === "top" ? (activePosition?.width ?? 160) + 48 : "100%",
-          ...(placement !== "top" && {
-            top: `${Math.max(0, Math.min(0.45, offset - 0.275)) * 100}%`,
-          }),
-          opacity: hovering ? 1 : 0,
-          scaleY: hovering ? 1 : 0,
-        }}
-        transition={
-          reduced
-            ? { duration: 0 }
-            : { type: "spring", stiffness: 440, damping: 32, mass: 0.55 }
-        }
-      >
-        <path
-          d={
-            placement === "top"
-              ? "M0 0H320C278 0 286 24 240 24H80C34 24 42 0 0 0Z"
-              : placement === "composer-left"
-                ? "M112 0C112 32 0 20 0 70V130C0 180 112 168 112 200Z"
-                : "M-12 0C-12 32 100 20 100 70V130C100 180 -12 168 -12 200Z"
-          }
-        />
-      </motion.svg>
+      {placement === "top" ? (
+        <motion.svg
+          data-widget-bulge
+          aria-hidden="true"
+          className={s.dockBulge}
+          viewBox="0 0 320 24"
+          preserveAspectRatio="none"
+          initial={false}
+          animate={{
+            x: (activePosition?.left ?? 0) - 24,
+            width: (activePosition?.width ?? 160) + 48,
+            opacity: hovering ? 1 : 0,
+            scaleY: hovering ? 1 : 0,
+          }}
+          transition={reduced ? { duration: 0 } : { type: "spring", stiffness: 440, damping: 32, mass: 0.55 }}
+        >
+          <path d="M0 0H320C278 0 286 24 240 24H80C34 24 42 0 0 0Z" />
+        </motion.svg>
+      ) : (
+        <motion.div
+          data-widget-bulge
+          aria-hidden="true"
+          className={s.dockBulge}
+          style={sideBulge ? {
+            left: sideBulge.left,
+            top: sideBulge.top,
+            width: sideBulge.width,
+            height: sideBulge.height,
+            transformOrigin: placement === "composer-left" ? "100% 50%" : "0% 50%",
+          } : undefined}
+          initial={false}
+          animate={{ opacity: hovering && sideBulge ? 1 : 0, scaleX: hovering ? 1 : 0 }}
+          transition={reduced ? { duration: 0 } : { duration: 0.16, ease: "easeOut" }}
+        >
+          <svg viewBox="0 0 100 200" preserveAspectRatio="none">
+            <path d={placement === "composer-left"
+              ? "M100 0C88 0 86 8 72 8H12Q0 8 0 26V174Q0 192 12 192H72C86 192 88 200 100 200Z"
+              : "M0 0C12 0 14 8 28 8H88Q100 8 100 26V174Q100 192 88 192H28C14 192 12 200 0 200Z"}
+            />
+          </svg>
+        </motion.div>
+      )}
       {items.map((item) => (
         <DockTarget
           key={item.id}
@@ -985,6 +1013,7 @@ function DockTarget({
     <div
       ref={drop.setNodeRef}
       className={s.dockItem}
+      data-widget-dock-item={id}
       style={
         position
           ? {
