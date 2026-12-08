@@ -108,7 +108,7 @@ ipcMain.handle('widgets:manage', (event, payload: any) => {
   const result = store.manage(payload?.scope, payload);
   if (payload?.scope === nativeWidgetScope && payload?.action === 'layout' && payload?.patch?.shape !== undefined)
     nativeWidgets.resetInstanceSize(payload.scope, payload.id, payload.patch.shape);
-  if (payload?.scope === nativeWidgetScope && ['install', 'apply', 'layout', 'remove'].includes(payload?.action))
+  if (payload?.action === 'delete-project' || payload?.scope === nativeWidgetScope && ['install', 'apply', 'layout', 'remove'].includes(payload?.action))
     refreshNativeWidgetWindows(store);
   return result;
 });
@@ -348,6 +348,18 @@ ipcMain.handle('widgets:native-state', event => {
   assertNativeWidgetSender(event);
   return nativeWidgets.state(event.sender);
 });
+ipcMain.handle('widgets:native-review-update', (event, id: string) => {
+  assertNativeWidgetSender(event);
+  const state = nativeWidgets.state(event.sender);
+  if (!state || !nativeWidgets.allows(event.sender, state.scope, id) || !mainWindow || mainWindow.isDestroyed()) throw Error('widget_not_found');
+  const instance = state.instances.find(item => item.id === id)!;
+  const snapshot = widgetStore(mainWindow.webContents).load(state.scope);
+  if (!snapshot.projects.some(project => project.id === instance.projectId && project.pending)) return;
+  showMainWindow();
+  if (state.placement === 'tray') BrowserWindow.fromWebContents(event.sender)?.hide();
+  mainWindow.webContents.send('widgets:preview-open', { scope: state.scope, projectId: instance.projectId });
+});
+
 ipcMain.handle('widgets:native-move', (event, position: unknown) => {
   assertNativeWidgetSender(event);
   nativeWidgets.move(event.sender, position);
@@ -431,6 +443,15 @@ ipcMain.handle('widgets:native-placement', (event, id: string, labels: Record<st
         if (!sender.isDestroyed() && nativeWidgets.allows(sender, state.scope, id)) closeNativeWidget(sender);
       } },
     ]),
+    { type: 'separator' },
+    { label: label('remove'), click: () => {
+      if (!mainWindow || mainWindow.isDestroyed() || sender.isDestroyed()
+        || !nativeWidgets.allows(sender, state.scope, id)) return;
+      const store = widgetStore(mainWindow.webContents);
+      store.manage(state.scope, { action: 'remove', id });
+      mainWindow.webContents.send('widgets:changed');
+      refreshNativeWidgetWindows(store);
+    } },
   ]).popup({ window: owner });
 });
 ipcMain.handle('widgets:native-speech', (event, scope: string, value: unknown) => {

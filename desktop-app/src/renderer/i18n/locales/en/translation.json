@@ -2787,6 +2787,8 @@
   "add": "Add to screen",
   "instances": "Added instances",
   "remove": "Remove from screen",
+  "deleteProjectTitle": "Delete “{{name}}”?",
+  "deleteProjectHelp": "The widget will be removed from the library and all Chatter screens on this computer.",
   "arrange": "Arrange",
   "done": "Done",
   "collapse": "Collapse / expand",

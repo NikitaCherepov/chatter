@@ -9,6 +9,7 @@ function subscribe<T>(channel: string, callback: (event: T) => void) {
 contextBridge.exposeInMainWorld('electronAPI', {
   platform: process.platform,
   nativeWidgetState: () => ipcRenderer.invoke('widgets:native-state'),
+  reviewNativeWidgetUpdate: (id: string) => ipcRenderer.invoke('widgets:native-review-update', id),
   onNativeWidgetStateChanged: (callback: () => void) => subscribe('widgets:native-state-changed', callback),
   chooseNativeWidgetPlacement: (id: string, labels: Record<string,string>) => ipcRenderer.invoke('widgets:native-placement', id, labels),
   moveNativeWidget: (position: { x: number; y: number }) => ipcRenderer.invoke('widgets:native-move', position),

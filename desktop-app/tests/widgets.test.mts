@@ -207,6 +207,39 @@ try {
   assert.match(docs.readme,/Chatter owns the rectangle/);
   assert.ok(fs.existsSync(path.join(root,'ui-components.d.ts')));
   assert.ok(fs.existsSync(path.join(root,'docs/ui-components.md')));
+  const deletionRoot = path.join(directory, 'deletion-projects');
+  const deletionState = path.join(directory, 'deletion-state');
+  const deletions = new WidgetStore(deletionRoot, deletionState);
+  const keptDraft = { ...deletions.projects.readDraft('clock'), id: 'kept', name: 'Keep me' };
+  deletions.projects.writeDraft(keptDraft);
+  const kept = deletions.manage('account-a', { action: 'install', projectId: 'kept' }).instances[0];
+  deletions.manage('account-a', { action: 'install', projectId: 'clock' });
+  const otherAccount = deletions.manage('account-b', { action: 'install', projectId: 'clock' }).instances[0];
+  const deleted = deletions.manage('account-a', { action: 'delete-project', projectId: 'clock' });
+  assert(!deleted.projects.some((item:any) => item.id === 'clock'));
+  assert(!deleted.profiles.some((item:any) => item.id === 'clock'));
+  assert.deepEqual(deleted.instances, [kept], 'deleting a project preserves other widgets');
+  assert.equal(deletions.load('account-b').instances.length, 0, 'global library deletion removes other account instances too');
+  assert.throws(() => deletions.storageId('account-b', otherAccount.id), /widget_not_found/);
+  assert(!fs.existsSync(path.join(deletionRoot, '.drafts/clock')));
+  assert(fs.readdirSync(path.join(deletionRoot, '.trash')).some(file => file.startsWith('clock-')), 'source uses the existing theme trash');
+  const restarted = new WidgetStore(deletionRoot, deletionState);
+  assert(!restarted.load('account-a').projects.some((item:any) => item.id === 'clock'), 'deleted builtins do not reappear after restart');
+  assert.deepEqual(restarted.load('account-a').instances, [kept]);
+  // Draft-only and broken projects must be deletable without compiling or publishing them.
+  restarted.projects.writeDraft({ ...keptDraft, id: 'broken' });
+  fs.writeFileSync(path.join(deletionRoot, '.drafts/broken/theme.json'), '{');
+  restarted.manage('account-a', { action: 'delete-project', projectId: 'broken' });
+  restarted.manage('account-a', { action: 'delete-project', projectId: 'smart-home' });
+  assert.deepEqual(restarted.load('account-a').projects.map((item:any) => item.id), ['kept']);
+  assert.throws(() => restarted.manage('account-a', { action: 'delete-project', projectId: '../kept' }), /widget_not_found/);
+  assert.throws(() => restarted.manage('account-a', { action: 'delete-project', projectId: 'missing' }), /appearance_not_found/);
+  // An author can intentionally create a new project with the same id later.
+  restarted.projects.writeDraft({ ...keptDraft, id: 'clock' });
+  const recreated = restarted.manage('account-b', { action: 'install', projectId: 'clock' });
+  assert.equal(recreated.instances.length, 1);
+  assert.notEqual(recreated.instances[0].id, otherAccount.id, 'old removed instances never resurrect');
+  console.log('PASS library deletion: installed, draft-only, broken, all account layouts, restart, path guards and recreation');
   console.log(
     'PASS widgets: shared projects, independent/account-scoped instances, layout/reorder persistence, invalid-update retention, metadata-only docs and path guards',
   );

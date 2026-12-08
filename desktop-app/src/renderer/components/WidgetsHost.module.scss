@@ -19,6 +19,22 @@
     0 0 0 1px color-mix(in srgb, var(--accent) 25%, transparent),
     var(--shadow-dropdown);
 }
+.window[data-widget-update]::after {
+  content: '';
+  position: absolute;
+  z-index: 2;
+  top: 2px;
+  left: calc(50% - 2.5px);
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 1px var(--bg-primary);
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+.window[data-widget-hovered]::after { opacity: 0; }
+.hoverToolbar button[data-widget-update-button] { color: var(--accent); }
 .content {
   flex: 1;
   min-width: 0;

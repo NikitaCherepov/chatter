@@ -201,6 +201,7 @@ export class WidgetStore {
         this.upgradeBuiltinDraft(widget, location);
         continue;
       }
+      if (this.projects.wasDeleted(id)) continue;
       const profile = widgetManifest(id, name);
       this.projects.writeDraft({
         ...profile,
@@ -342,6 +343,27 @@ export class WidgetStore {
     }
     if (command?.action === 'read-draft') return this.projects.readDraft(command.id);
     if (command?.action === 'preview') return this.preview(command.projectId);
+    if (command?.action === 'delete-project') {
+      const id = command.projectId;
+      if (!validId(id)) throw Error('widget_not_found');
+      const snapshot = this.projects.load();
+      // The library is shared by local accounts; remove its instances from every layout.
+      const layouts = fs.existsSync(this.preferences.directory)
+        ? fs.readdirSync(this.preferences.directory).filter(file => /^widget-[a-f0-9]{40}\.json$/.test(file)).map(file => {
+          const storageId = file.slice(0, -5);
+          return { storageId, instances: this.preferences.read(storageId).values.instances };
+        }) : [];
+      this.projects.change({ action: 'delete', id, revision: snapshot.appearance.revision });
+      for (const layout of layouts) {
+        if (!Array.isArray(layout.instances)) continue;
+        const remaining = layout.instances.filter(item => !item || typeof item !== 'object' || Array.isArray(item) || item.projectId !== id);
+        if (remaining.length !== layout.instances.length)
+          this.preferences.request(layout.storageId, { operation: 'set', key: 'instances', value: remaining });
+      }
+      this.checkedDrafts.delete(id);
+      this.failedUpdates.delete(id);
+      return this.load(scope);
+    }
     if (command?.action === 'install' || command?.action === 'apply') {
       const saved = this.projects.load().appearance.profiles.find(item => item.id === command.projectId);
       const profile = command.installedOnly && saved ? saved : this.projects.readDraft(command.projectId);
@@ -523,7 +545,7 @@ For a collection, use a flex column filling the assigned height, a nonshrinking 
 
 Call suggest_widget({id}) after creating or updating a draft. Use checkOnly:true for build diagnostics without showing a proposal. Only the user applies the draft. The installed widget continues using the last applied version. Open preview refreshes when draft files change; its size controls and resize handle let the user try the different rectangles.
 
-To inspect the rendered draft yourself, call suggest_widget({id, checkOnly:true, screenshots:"all"}). Use screenshots:"mini", "strip", "compact" or "full" for one size. Chatter renders a separate hidden instance using the actual DOM widget renderer, current theme and shared SDK; it captures the whole widget viewport. The user's window, zoom, manual preview and installed preferences are untouched. No terminal, localhost server or custom script is needed. Vision-capable models receive the images directly; their tool schema has no question parameter. For non-vision models, question specifies the task for the configured vision helper. wait_ms (0–5000, default 800) allows time for data/animations; a snapshot may still show loading. Build/runtime errors and cancellation return diagnostics. Capture never applies the draft. Real SDK requests use the same workspace controllers and permissions as visible widgets. After checking, call suggest_widget({id}) to offer the draft to the user.
+To inspect the rendered draft yourself, call suggest_widget({id, screenshots:"all"}). Use screenshots:"mini", "strip", "compact" or "full" for one size. Chatter renders a separate hidden instance using the actual DOM widget renderer, current theme and shared SDK; it captures the whole widget viewport. The user's window, zoom, manual preview and installed preferences are untouched. No terminal, localhost server or custom script is needed. Vision-capable models receive the images directly; their tool schema has no question parameter. For non-vision models, question specifies the task for the configured vision helper. wait_ms (0–5000, default 800) allows time for data/animations; a snapshot may still show loading. Build/runtime errors and cancellation return diagnostics. A screenshots request only inspects the draft: it never sends a proposal, even when checkOnly is omitted or false, and never applies it. Real SDK requests use the same workspace controllers and permissions as visible widgets. After checking, call suggest_widget({id}) to offer the draft to the user.
 
 Keep the useful content and primary action available at the four example sizes and at wide shallow sizes. Use the same entry and SDK components for the preview and installed widget. Preview preferences are isolated from installed instance preferences. Normal tool permissions and confirmations still apply to real actions in the preview.
 

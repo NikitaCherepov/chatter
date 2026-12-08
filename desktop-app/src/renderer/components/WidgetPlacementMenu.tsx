@@ -7,13 +7,14 @@ import { WIDGET_SHAPES, type WidgetShape } from "../../main/widget-shape";
 
 export type WidgetMenuAnchor = { x: number; y: number; target: HTMLElement };
 
-export function WidgetPlacementMenu({ anchor, placement, shape, onChange, onShape, onSettings, onClose }: {
+export function WidgetPlacementMenu({ anchor, placement, shape, onChange, onShape, onSettings, onRemove, onClose }: {
   anchor: WidgetMenuAnchor;
   placement: string;
   shape: WidgetShape;
   onShape: (shape: WidgetShape) => void;
   onChange: (placement: WidgetPlacementOption) => void;
   onSettings: () => void;
+  onRemove: () => void;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -95,6 +96,11 @@ export function WidgetPlacementMenu({ anchor, placement, shape, onChange, onShap
         onClose();
         onSettings();
       }}>{t("widgets.configure")}</button>
+      <div className={s.separator} role="separator" />
+      <button type="button" role="menuitem" tabIndex={-1} className={s.item} onClick={() => {
+        onClose();
+        onRemove();
+      }}>{t("widgets.remove")}</button>
     </div>,
     document.body,
   );

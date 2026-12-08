@@ -12,6 +12,7 @@ import { openWidgetPreview } from '../lib/widget-preview';
 import { Icon } from './Icon';
 import { Button } from './UiPrimitives';
 import { Select } from './Select';
+import { ConfirmDialog } from './ConfirmDialog';
 import a from './SettingsModal.module.scss';
 import shared from './AppearancePanel.module.scss';
 import s from './WidgetsPanel.module.scss';
@@ -21,6 +22,7 @@ export function WidgetsPanel({onArrange, initialProjectId}:{onArrange?:()=>void;
   const [selected, setSelected] = useState(initialProjectId ?? ''),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
+    [deleting, setDeleting] = useState<{ id: string; name: string } | null>(null),
     [arranging, setArranging] = useState(widgetArrangementActive);
   useEffect(() => {
     const changed = (event: Event) => setArranging((event as CustomEvent<boolean>).detail);
@@ -121,10 +123,16 @@ export function WidgetsPanel({onArrange, initialProjectId}:{onArrange?:()=>void;
                   <h3 className={s.projectHeading}>{project.name}</h3>
                   {project.installed && project.pending && <span className={s.updateBadge}>{t('widgets.preview.update')}</span>}
                 </div>
-                {project.installed && <Button variant="ghost" className={s.previewButton} disabled={busy}
-                  onClick={() => openWidgetPreview({ projectId: project.id, scope: widgets.scope })}>
-                  {t(project.pending ? 'widgets.preview.reviewUpdate' : 'appearance.preview')}
-                </Button>}
+                <div className={s.projectActions}>
+                  {project.installed && <Button variant="ghost" className={s.previewButton} disabled={busy}
+                    onClick={() => openWidgetPreview({ projectId: project.id, scope: widgets.scope })}>
+                    {t(project.pending ? 'widgets.preview.reviewUpdate' : 'appearance.preview')}
+                  </Button>}
+                  <Button variant="ghost" className={s.previewButton} disabled={busy}
+                    onClick={() => setDeleting({ id: project.id, name: project.name })}>
+                    {t('common.delete')}
+                  </Button>
+                </div>
               </div>
               {project.error && <p className={s.error} role="alert">{project.error}</p>}
               <div className={s.addBar}>
@@ -228,6 +236,17 @@ export function WidgetsPanel({onArrange, initialProjectId}:{onArrange?:()=>void;
         <p>{t('widgets.filesHelp')}</p>
         <code>{widgets.data?.directory}</code>
       </details>
+      {deleting && <ConfirmDialog open
+        title={t('widgets.deleteProjectTitle', { name: deleting.name })}
+        text={t('widgets.deleteProjectHelp')}
+        confirmDisabled={busy}
+        onCancel={() => { if (!busy) setDeleting(null); }}
+        onConfirm={() => {
+          const target = deleting;
+          setDeleting(null);
+          void run('delete-project', { projectId: target.id });
+        }}
+      />}
     </section>
   );
 }

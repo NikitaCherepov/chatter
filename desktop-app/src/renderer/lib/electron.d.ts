@@ -25,6 +25,8 @@ declare global {
       onNativeWidgetSpeech: (callback: (event: import('../../main/native-widget-windows').NativeWidgetSpeechUpdate) => void) => () => void;
       publishNativeWidgetResource: (event: import('../../main/runtime-services-types').RuntimeResourceEvent) => Promise<void>;
       nativeWidgetState: () => Promise<import('../../main/native-widget-windows').NativeWidgetState | null>;
+      reviewNativeWidgetUpdate: (id: string) => Promise<void>;
+      onWidgetPreviewOpen: (callback: (target: { scope: string; projectId: string }) => void) => () => void;
       onNativeWidgetStateChanged: (callback: () => void) => () => void;
       onNativeWidgetResource: (callback: (event: import('../../main/runtime-services-types').RuntimeResourceEvent) => void) => () => void;
       chooseNativeWidgetPlacement: (id: string, labels: Record<string,string>) => Promise<void>;

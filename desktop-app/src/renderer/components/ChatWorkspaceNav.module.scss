@@ -1,7 +1,6 @@
 @use '../styles/appearance';
 
 .bar {
-  @include appearance.scope(panel);
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -120,7 +119,6 @@
 }
 
 .toolMenu {
-  @include appearance.scope(panel);
   position: absolute;
   z-index: 62;
   inset-block-start: calc(100% + 5px);
@@ -145,4 +143,8 @@
 
   .action { flex: 1; min-width: 0; justify-content: flex-start; white-space: normal; text-align: start; }
   .iconButton { width: 32px; height: 32px; }
+}
+
+:global([data-appearance-panels]) {
+  .bar, .toolMenu { @include appearance.scope(panel); }
 }

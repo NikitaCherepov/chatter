@@ -36,7 +36,7 @@ export const suggestWidgetTool: Tool = {
     type: 'function',
     function: {
       name: 'suggest_widget',
-      description: 'Validate or propose a local widget draft by folder ID. checkOnly:true returns diagnostics without a proposal. Add screenshots:"all" or a preset (mini, strip, compact, full) to render an isolated widget instance in the current Chatter theme without opening the user preview. Pixels go directly to a vision-capable model, otherwise the configured vision helper analyzes them. Snapshots are point-in-time views, not proof all data has loaded. No draft is applied. Installed widgets keep their last applied version until user acceptance.',
+      description: 'Validate or propose a local widget draft by folder ID. checkOnly:true returns diagnostics without a proposal. Add screenshots:"all" or a preset (mini, strip, compact, full) to render an isolated widget instance in the current Chatter theme without opening the user preview. Requesting screenshots only inspects the draft and NEVER sends a proposal, regardless of checkOnly. After inspection call again without screenshots or checkOnly to offer the draft for user application. Pixels go directly to a vision-capable model, otherwise the configured vision helper analyzes them. Snapshots are point-in-time views, not proof all data has loaded. No draft is applied. Installed widgets keep their last applied version until user acceptance.',
       parameters: { type: 'object', properties: {
         id: { type: 'string', description: 'Folder name under the widget workspace .drafts directory.' },
         checkOnly: { type: 'boolean' },
@@ -56,7 +56,7 @@ export const suggestWidgetTool: Tool = {
     if (args.wait_ms !== undefined && (!Number.isInteger(args.wait_ms) || args.wait_ms < 0 || args.wait_ms > 5000)) return JSON.stringify({ error: 'widget_invalid_wait' });
     try {
       const result = await sendIpcToDesktop(context.userId, 'widget_workspace',
-        { action: 'preview', id: args.id, checkOnly: args.checkOnly === true, screenshots: args.screenshots, wait_ms: args.wait_ms }, args.screenshots ? 60000 : 30000, context.signal);
+        { action: 'preview', id: args.id, checkOnly: args.screenshots !== undefined || args.checkOnly === true, screenshots: args.screenshots, wait_ms: args.wait_ms }, args.screenshots ? 60000 : 30000, context.signal);
       if (!result.captures) {
         if (args.screenshots) throw Error('widget_screenshots_unavailable');
         return JSON.stringify(result);

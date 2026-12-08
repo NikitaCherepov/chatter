@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import type { NativeWidgetSpeechContext, NativeWidgetSpeechUpdate, NativeWidgetState } from '../main/native-widget-windows';
 import type { WidgetInstance, WidgetSnapshot } from '../main/widgets';
 import { EmbeddedWidget } from './components/EmbeddedWidget';
+import { WidgetUpdateButton } from './components/WidgetUpdateButton';
 import { createNativeWidgetSpeechFeed } from './lib/native-widget-speech';
 import type { WidgetSpeechSource } from './lib/appearance-speech';
 import { widgetFont, widgetShellState } from './lib/widget-shell-state';
@@ -24,6 +25,7 @@ export function NativeWidgetApp() {
   const openPlacementMenu = (id: string) => void window.electronAPI.chooseNativeWidgetPlacement(id, Object.fromEntries([
     ['placement', t('widgets.placement')],
     ['close', t(state?.placement === 'taskbar' ? 'widgets.minimize' : 'common.close')],
+    ['remove', t('widgets.remove')],
     ...WIDGET_SHAPES.map(key => [key, t('widgets.shapes.' + key)]),
     ...widgetPlacementOptions(window.electronAPI.platform).map(key => [key, t('widgets.place.' + key)]),
   ]));
@@ -67,7 +69,8 @@ export function NativeWidgetApp() {
         <div className={s.list}>
           {state.instances.map(instance => {
             const profile = state.profiles.find(item => item.id === instance.projectId);
-            return profile?.shell && <div key={instance.id} className={s.item} aria-label={instance.name}
+            const pending = state.projects?.some(project => project.id === instance.projectId && project.pending);
+            return profile?.shell && <div key={instance.id} className={s.item} aria-label={instance.name} data-widget-update={pending || undefined}
               style={grouped ? { height: resolveWidgetShapeSize(instance, instance.shape).height } : undefined}
               tabIndex={0}
               onContextMenu={event => {
@@ -83,8 +86,10 @@ export function NativeWidgetApp() {
               <NativeWidget instance={instance} profile={profile} scope={state.scope}
                 speech={speech?.scope === state.scope ? speech.value : null} speechSource={speechSource} />
               {state.placement !== 'tray' && <MoveWidget nativeDrag={!state.supportsWindowMove || typeof window.electronAPI.moveNativeWidget !== 'function'} />}
+              {pending && state.placement !== 'tray' && <WidgetUpdateButton className={s.update} onClick={() => void window.electronAPI.reviewNativeWidgetUpdate(instance.id)} />}
               {state.placement === 'tray' && <div className={s.controls}>
                 <PlacementButton onClick={() => openPlacementMenu(instance.id)} />
+                {pending && <WidgetUpdateButton onClick={() => void window.electronAPI.reviewNativeWidgetUpdate(instance.id)} />}
                 {instance.id === state.instances[0].id && <button className={s.close} type="button"
                   aria-label={t('common.close')}
                   onClick={() => void window.electronAPI.closeNativeWidget().catch(() => {})}>

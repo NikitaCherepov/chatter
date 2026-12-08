@@ -15,6 +15,9 @@ const sizes = WIDGET_PRESETS;
 export function WidgetPreviewController() {
   const target = useSyncExternalStore(subscribeWidgetPreview, getWidgetPreview);
   const widgets = useWidgets(false);
+  useEffect(() => window.electronAPI.onWidgetPreviewOpen?.(next => {
+    if (next.scope === widgets.scope) openWidgetPreview(next);
+  }), [widgets.scope]);
   useEffect(() => {
     if (target && target.scope !== widgets.scope) openWidgetPreview(null);
   }, [target, widgets.scope]);

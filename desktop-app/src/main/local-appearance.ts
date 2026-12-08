@@ -63,6 +63,7 @@ type Index = {
   migrationComplete: boolean;
   migrationErrors: string[];
   importedWorkspaces?: string[];
+  deletedIds?: string[];
 };
 const validId = (id: unknown): id is string =>
   typeof id === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(id);
@@ -282,7 +283,8 @@ export class LocalAppearanceStore {
       value.revision < 0 ||
       !value.records ||
       Array.isArray(value.records) ||
-      (value.activeId !== null && !validId(value.activeId))
+      (value.activeId !== null && !validId(value.activeId)) ||
+      (value.deletedIds !== undefined && (!Array.isArray(value.deletedIds) || value.deletedIds.some(id => !validId(id))))
     )
       throw new Error('appearance_index_invalid');
     for (const [id, record] of Object.entries(value.records)) {
@@ -795,11 +797,13 @@ export class LocalAppearanceStore {
         throw new Error('appearance_not_found');
       index.activeId = command.id;
     } else if (command.action === 'delete') {
-      if (!validId(command.id) || !index.records[command.id])
+      if (!validId(command.id)) throw new Error('appearance_not_found');
+      const draft = this.draft(command.id);
+      if (!index.records[command.id] && !fs.existsSync(this.location(draft)))
         throw new Error('appearance_not_found');
       delete index.records[command.id];
+      index.deletedIds = [...new Set([...(index.deletedIds ?? []), command.id])];
       if (index.activeId === command.id) index.activeId = null;
-      const draft = this.draft(command.id);
       if (fs.existsSync(this.location(draft))) {
         this.ensureDirectory('.trash');
         fs.renameSync(
@@ -818,6 +822,9 @@ export class LocalAppearanceStore {
     index.revision++;
     this.commit(index);
     return this.load();
+  }
+  wasDeleted(id: string): boolean {
+    return this.index().deletedIds?.includes(id) ?? false;
   }
   watch(callback: () => void) {
     let timeout: ReturnType<typeof setTimeout> | undefined;

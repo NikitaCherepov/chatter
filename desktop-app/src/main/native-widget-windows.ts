@@ -16,6 +16,7 @@ export type NativeWidgetState = {
   placement: 'desktop' | 'tray' | 'taskbar';
   instances: WidgetInstance[];
   profiles: WidgetSnapshot['profiles'];
+  projects?: WidgetSnapshot['projects'];
   speech?: NativeWidgetSpeechUpdate;
   manualSize?: boolean;
   supportsWindowMove?: boolean;
@@ -133,6 +134,7 @@ export class NativeWidgetWindows {
       scope: this.scope, placement: host.placement, instances: host.manualSize ? instances.map(item => ({ ...item, shape: 'auto', sizing: 'fixed' })) : instances, speech: this.speech, manualSize: host.manualSize,
       supportsWindowMove: true,
       profiles: this.snapshot.profiles.filter(profile => instances.some(item => item.projectId === profile.id)),
+      projects: this.snapshot.projects.filter(project => instances.some(item => item.projectId === project.id)),
     };
   }
 

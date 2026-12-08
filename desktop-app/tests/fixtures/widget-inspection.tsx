@@ -5,14 +5,13 @@ import i18next from 'i18next';
 import { initReactI18next } from 'react-i18next';
 import translations from '../../src/renderer/i18n/locales/ru/translation.json';
 import '../../src/renderer/global.scss';
-import { WidgetPreviewController } from '../../src/renderer/components/WidgetPreview';
 import { captureWidgetPreview, openWidgetPreview } from '../../src/renderer/lib/widget-preview';
 import { useWidgets } from '../../src/renderer/lib/widgets';
 import { initializeTheme } from '../../src/renderer/lib/theme';
 import { WidgetCaptureApp } from '../../src/renderer/WidgetCaptureApp';
-import { WidgetCaptureController } from '../../src/renderer/components/WidgetCaptureController';
-import { WidgetWorkspaceContext } from '../../src/renderer/lib/widget-workspace-context';
 import { widgetShellState } from '../../src/renderer/lib/widget-shell-state';
+import { WidgetsHost } from '../../src/renderer/components/WidgetsHost';
+import { NativeWidgetApp } from '../../src/renderer/NativeWidgetApp';
 initializeTheme();
 await i18next.use(initReactI18next).init({ lng: 'ru', resources: { ru: { translation: translations } } });
 function Fixture() {
@@ -28,6 +27,6 @@ function Fixture() {
       close: () => openWidgetPreview(null),
     };
   }, [widgets.scope]);
-  return <WidgetWorkspaceContext.Provider value={bridge}><WidgetPreviewController /><WidgetCaptureController /></WidgetWorkspaceContext.Provider>;
+  return <WidgetsHost bridge={bridge} />;
 }
-createRoot(document.getElementById('root')!).render(location.search.includes('widgetCapture') ? <WidgetCaptureApp /> : <QueryClientProvider client={new QueryClient()}><Fixture /></QueryClientProvider>);
+createRoot(document.getElementById('root')!).render(location.search.includes('widgetCapture') ? <WidgetCaptureApp /> : location.search.includes('nativeWidget') ? <NativeWidgetApp /> : <QueryClientProvider client={new QueryClient()}><Fixture /></QueryClientProvider>);

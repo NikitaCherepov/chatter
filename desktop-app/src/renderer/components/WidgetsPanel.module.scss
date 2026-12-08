@@ -1,6 +1,8 @@
 .panel {
   gap: calc(18px * var(--appearance-density, 1));
   min-width: 0;
+  // The settings panel owns scrolling; its sections must keep their content height.
+  > * { flex-shrink: 0; }
 }
 .header {
   h2 {
@@ -116,6 +118,7 @@
   margin-bottom: 16px;
 }
 .projectTitle { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; min-width: 0; }
+.projectActions { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
 .previewButton {
   flex: none;
   background: transparent;

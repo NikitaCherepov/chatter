@@ -57,6 +57,8 @@ import type { AppearanceProfile } from "../lib/appearance-schema";
 import type { AppearanceShellState } from "../../main/appearance-shell-types";
 import s from "./WidgetsHost.module.scss";
 import { WidgetPreviewController } from "./WidgetPreview";
+import { WidgetUpdateButton } from './WidgetUpdateButton';
+import { openWidgetPreview } from '../lib/widget-preview';
 import { WidgetCaptureController } from './WidgetCaptureController';
 import { WidgetWorkspaceContext } from "../lib/widget-workspace-context";
 
@@ -203,12 +205,14 @@ function WidgetsHostContent({ loadWidgets }: { loadWidgets: boolean }) {
             key={widgets.scope + ":" + instance.id}
             instance={instance}
             profile={profile}
+            pending={widgets.data?.projects.some(project => project.id === instance.projectId && project.pending) ?? false}
             scope={widgets.scope}
             anchors={anchors.current}
             editing={editing}
             dragging={dragging}
             dragMotion={instance.id === dragged?.id ? dragPoint : undefined}
             change={(patch) => change(instance.id, patch)}
+            onRemove={() => { void widgets.command('remove', { id: instance.id }).catch(e => setError(String(e))); }}
           />
         )
       );
@@ -324,19 +328,23 @@ function WidgetsHostContent({ loadWidgets }: { loadWidgets: boolean }) {
 function WidgetWindow({
   instance,
   profile,
+  pending,
   scope,
   editing,
   dragging,
   change,
+  onRemove,
   dragMotion,
   anchors,
 }: {
   instance: WidgetInstance;
   profile: AppearanceProfile;
+  pending: boolean;
   scope: string;
   editing: boolean;
   dragging: boolean;
   change: (patch: object) => void;
+  onRemove: () => void;
   dragMotion?: MotionValue<{ x: number; y: number }>;
   anchors: Map<string, HTMLElement>;
 }) {
@@ -449,6 +457,7 @@ function WidgetWindow({
     toolbar.edge,
     editing,
     hovered,
+    pending,
     instance.x,
     instance.y,
     instance.placement,
@@ -651,6 +660,8 @@ function WidgetWindow({
         data-widget-presentation="live"
         data-widget-held={!!dragMotion}
         data-widget-free-drag={freeDrag || undefined}
+        data-widget-update={pending && !moving || undefined}
+        data-widget-hovered={hovered || editing || undefined}
         data-editing={editing}
         onPointerEnter={() => hover(true)}
         onPointerLeave={() => hover(false)}
@@ -732,6 +743,7 @@ function WidgetWindow({
         onShape={shape => change({ shape })}
         onChange={placement => change({ placement })}
         onSettings={openSettings}
+        onRemove={onRemove}
         onClose={closeMenu}
       />}
       {createPortal(
@@ -744,7 +756,7 @@ function WidgetWindow({
                 data-native-overlay={dragging || settling ? undefined : true}
                 className={s.hoverToolbar}
                 data-edge={toolbar.edge}
-                data-compact={!editing && !canMoveToDesktop || undefined}
+                data-compact={!editing && !canMoveToDesktop && !pending || undefined}
                 style={{
                   top: toolbar.top,
                   left: toolbar.left,
@@ -764,6 +776,7 @@ function WidgetWindow({
                 onPointerLeave={() => hover(false, "toolbar")}
               >
                 <WidgetGrip id={instance.id} label={t("widgets.drag")} />
+                {pending && <WidgetUpdateButton onClick={() => openWidgetPreview({ scope, projectId: instance.projectId })} />}
                 {canMoveToDesktop && <button
                   type="button"
                   aria-label={t("widgets.moveToDesktop")}

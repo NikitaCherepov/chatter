@@ -1810,7 +1810,7 @@ async function handleExecuteIpc(msg: { request_id: string; ipc_type: string; pay
           if (current.version !== preview.version) throw Error('widget_draft_changed');
           if (ws !== requestSocket) throw Error('widget_scope_changed');
         }
-        if (payload.checkOnly === true) result = { status: 'valid', id: preview.profile.id, name: preview.profile.name };
+        if (payload.screenshots !== undefined || payload.checkOnly === true) result = { status: 'valid', id: preview.profile.id, name: preview.profile.name };
         else {
           if (!wsCallbacks.onDesktopAction) throw Error('widget_desktop_not_ready');
           wsCallbacks.onDesktopAction({ action: 'suggest_widget', value: { proposal_id: crypto.randomUUID(), projectId: preview.profile.id,

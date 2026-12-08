@@ -31,6 +31,44 @@
 .window[data-grouped] .list { block-size: auto; }
 
 .item { position: relative; }
+.item[data-widget-update]::after {
+  content: '';
+  position: absolute;
+  z-index: 2;
+  top: 2px;
+  left: calc(50% - 2.5px);
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 1px var(--bg-primary);
+  pointer-events: none;
+}
+.item[data-widget-update]:hover::after, .item[data-widget-update]:focus-within::after { opacity: 0; }
+.update {
+  -webkit-app-region: no-drag;
+  position: absolute;
+  z-index: 2;
+  top: 3px;
+  left: clamp(0px, calc(50% + 24px), calc(100% - 24px));
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: var(--bg-secondary);
+  color: var(--accent);
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 160ms ease;
+  .item:hover &, .item:focus-within & { opacity: 1; pointer-events: auto; }
+  &:hover { background: var(--bg-input); }
+  &:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .window[data-resizing] & { opacity: 0; pointer-events: none; }
+}
 .window[data-placement='tray'] .item + .item { border-block-start: 1px solid var(--border-light); }
 .controls {
   position: absolute;
@@ -91,7 +129,7 @@
   }
 }
 
-.close, .return, .resize {
+.close, .return, .resize, .controls [data-widget-update-button] {
   -webkit-app-region: no-drag;
   display: grid;
   place-items: center;
@@ -106,6 +144,7 @@
   font: inherit;
   &:hover, &:focus-visible { background: var(--bg-modal-hover); }
 }
+.controls [data-widget-update-button] { color: var(--accent); }
 
 .resize {
   position: absolute;
@@ -142,4 +181,5 @@
 
 @media (prefers-reduced-motion: reduce) {
   .drag::after { transition: none; }
+  .update { transition: none; }
 }

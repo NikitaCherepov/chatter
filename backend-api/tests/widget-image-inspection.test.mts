@@ -21,6 +21,7 @@ const { getPendingPcConfirmation, deletePendingPcConfirmation } = await import('
 const png = (await sharp({ create: { width: 8, height: 6, channels: 3, background: 'red' } }).png().toBuffer()).toString('base64');
 const captures = ['mini', 'strip', 'compact', 'full'].map(preset => ({ preset, width: 8, height: 6, mime_type: 'image/png', screenshot_base64: png }));
 let reads = 0, requests = 0, helperCalls = 0;
+let lastWidgetPayload: any;
 let screenshotResponse: any = { status: 'valid', version: 'fixture', captures };
 let lastConfirmation: string | undefined;
 let onCard: (() => void) | undefined;
@@ -29,6 +30,7 @@ const client: any = { accountId: 81, connectionId: 'fixture', lastPongAt: Date.n
     const packet = JSON.parse(raw);
     if (packet.type === 'execute_ipc') {
       requests++;
+      if (packet.ipc_type === 'widget_workspace') lastWidgetPayload = packet.payload;
       const result = packet.ipc_type === 'widget_workspace' ? screenshotResponse : (() => {
         assert.equal(packet.ipc_type, 'read_file'); reads++;
         assert.equal(packet.payload.file_path, 'C:/Pictures/photo.png');
@@ -71,6 +73,17 @@ try {
   assert.equal(sink.items.length, 4); assert.equal(helperCalls, 0);
   assert.ok(sink.items[0].question.includes('mini'));
   assert.ok(!JSON.stringify(result).includes(png), 'pixels never appear in textual results');
+  for (const checkOnly of [undefined, false, true]) {
+    await suggestWidgetTool.handler({ id: 'clock', screenshots: 'all', ...(checkOnly === undefined ? {} : { checkOnly }) }, context);
+    assert.equal(lastWidgetPayload.checkOnly, true, 'screenshots must never trigger the proposal branch, even with checkOnly omitted or false');
+  }
+  const savedScreenshotResponse = screenshotResponse;
+  screenshotResponse = { status: 'valid' };
+  await suggestWidgetTool.handler({ id: 'clock' }, context);
+  assert.equal(lastWidgetPayload.checkOnly, false, 'a separate proposal call keeps working');
+  await suggestWidgetTool.handler({ id: 'clock', checkOnly: true }, context);
+  assert.equal(lastWidgetPayload.checkOnly, true, 'build-only validation stays read-only');
+  screenshotResponse = savedScreenshotResponse;
   const helper = JSON.parse(await suggestWidgetTool.handler({ id: 'clock', screenshots: 'all', image_mode: 'description' }, context));
   assert.equal(helper.inspection.vision_result, 'Checked the layout'); assert.equal(helperCalls, 1);
   const fallback = JSON.parse(await suggestWidgetTool.handler({ id: 'clock', screenshots: 'all' }, { ...context, currentModelSupportsVision: false }));
