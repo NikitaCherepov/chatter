@@ -115,7 +115,7 @@ app.whenReady().then(async () => {
   const bounds = { x: area.x + 100, y: area.y + 110, width: 260, height: 180 };
   if (reopening) {
     assert.equal(desktop.getBounds().width, bounds.width, 'shaped startup projects stored Auto width');
-    assert.equal(desktop.getBounds().height, 130, 'shaped startup projects aspect ratio');
+    assert.equal(desktop.getBounds().height, bounds.height, 'saved manual height survives a preset hint');
     manager.sync('account', snapshot);
     assert.deepEqual(desktop.getBounds(), bounds, 'Auto geometry survives a fresh Electron process');
 
@@ -137,7 +137,7 @@ app.whenReady().then(async () => {
   assert.equal(taskbarA.isMinimized(), true);
   taskbarA.restore();
   await waitForWindow(taskbarA);
-  assert.equal(taskbarA.getBounds().height, measuredWhileMinimized, 'pending measurements apply on taskbar restore');
+  assert.equal(taskbarA.getBounds().height, 120, 'content measurements never resize a restored window');
   assert.equal(taskbarB.isMinimized(), true, 'taskbar widgets restore independently');
   assert.ok(visibility.some(([id, visible]) => id === taskbarA.webContents.id && visible), 'SDK visibility resumes on restore');
   taskbarA.minimize();
@@ -149,11 +149,11 @@ app.whenReady().then(async () => {
   manager.fitContent(taskbarB.webContents, { width: 260, height: 280 });
   assert.deepEqual(taskbarB.getBounds(), fixedBounds, 'fixed dimensions ignore intrinsic measurements');
   await fit(desktop, 236, 340);
-  assert.deepEqual([desktop.getBounds().width, desktop.getBounds().height], [340, 236], 'desktop grows with both content axes');
+  assert.deepEqual([desktop.getBounds().width, desktop.getBounds().height], [220, 120], 'content reports cannot grow the host');
   await fit(desktop, 92, 96);
-  assert.deepEqual([desktop.getBounds().width, desktop.getBounds().height], [96, 92], 'compact content shrinks both axes');
+  assert.deepEqual([desktop.getBounds().width, desktop.getBounds().height], [220, 120], 'compact content cannot shrink the host');
   await fit(desktop, area.height * 2, area.width * 2);
-  assert.deepEqual(desktop.getBounds(), area, 'content bounds clamp to the work area');
+  assert.deepEqual([desktop.getBounds().width, desktop.getBounds().height], [220,120], 'oversized content reports are ignored');
   await resize(desktop, { width: 250, height: 140, edge: 'e' });
   assert.deepEqual([desktop.getBounds().width, desktop.getBounds().height], [250, 140], 'manual sizing pins both axes');
   assert.equal((await desktopContents.executeJavaScript('window.electronAPI.nativeWidgetState()')).manualSize, true);
@@ -165,13 +165,13 @@ app.whenReady().then(async () => {
   assert.equal(desktop.getBounds().x + desktop.getBounds().width, movedEast, 'left resize holds the opposite edge');
   await reset(desktop);
   await fit(desktop, 140, 250);
-  assert.equal(desktop.getBounds().width, 250, 'double-click reset allows automatic fitting again');
+  assert.equal(desktop.getBounds().width, 320, 'double-click resets to the host full preset');
   manager.resize(taskbarB.webContents, { width: 250, height: 140 });
   assert.equal(taskbarB.getBounds().width, 250);
   assert.equal(taskbarB.getBounds().height, 140, 'fixed window resizes both axes');
   manager.sync('account', withShape('horizontal'));
   const shaped = desktop.getBounds();
-  assert.equal(shaped.width, 250);
+  assert.equal(shaped.width, 280);
   assert.equal(shaped.height, 48, 'strip uses the header presentation height');
   await fit(desktop, 220);
   assert.deepEqual(desktop.getBounds(), shaped, 'explicit shape ignores content measurements');
@@ -188,15 +188,21 @@ app.whenReady().then(async () => {
   await fit(desktop, 140, 250);
   manager.sync('account', withShape('vertical'));
   const vertical = desktop.getBounds();
-  assert.deepEqual([vertical.width, vertical.height], [180, 112], 'mini uses a compact composer-sized viewport');
+  assert.deepEqual([vertical.width, vertical.height], [180, 120], 'compact preset matches the preview rectangle');
   manager.sync('account', snapshot);
-  assert.equal(desktop.getBounds().width, 250, 'returning to Auto restores natural width');
+  assert.equal(desktop.getBounds().width, 220, 'returning to full restores the instance rectangle');
+  manager.sync('account',withShape('mini'));
+  assert.deepEqual([desktop.getBounds().width,desktop.getBounds().height],[96,72],'smallest preset matches preview');
+  manager.sync('account',snapshot);
+  await resize(desktop, {width:900,height:700});
+  assert.equal(desktop.getBounds().width,Math.min(area.width,900),'full manual size has no 480px cap');
+  await resize(desktop, {width:bounds.width,height:bounds.height});
   desktop.setBounds(bounds);
   await delay(180);
-  assert.deepEqual(state.read('account-desktop-widget').values.bounds, bounds);
+  assert.deepEqual(state.read('account-desktop-widget').values.bounds, {...bounds,manualSize:true});
   manager.sync('account', withShape('horizontal'));
   await delay(180);
-  assert.deepEqual(state.read('account-desktop-widget').values.bounds, bounds, 'persistence retains Auto dimensions while shaped');
+  assert.deepEqual(state.read('account-desktop-widget').values.bounds, {...bounds,manualSize:true}, 'persistence retains Auto dimensions while shaped');
 
   assert.equal(manager.toggleTray({x:area.x + area.width - 20,y:area.y + area.height - 30,width:18,height:18}), true);
   const tray = windows[3];
@@ -204,7 +210,7 @@ app.whenReady().then(async () => {
   assert.equal((await tray.webContents.executeJavaScript('window.electronAPI.nativeWidgetState()')).instances[0].id, 'tray-widget');
   const trayBottom = tray.getBounds().y + tray.getBounds().height;
   await fit(tray, 160);
-  assert.equal(tray.getBounds().height, 160);
+  assert.equal(tray.getBounds().height, 120);
   assert.equal(tray.getBounds().y + tray.getBounds().height, trayBottom, 'tray remains anchored while fitting');
   await tray.webContents.executeJavaScript('window.electronAPI.onNativeWidgetResource(event => window.lastResource = event); true');
   manager.publish('widgets:native-resource', { type:'resource_changed', operation:'get_task_result', params:{task_id:5} });
@@ -246,7 +252,7 @@ app.whenReady().then(async () => {
   manager.sync(null);
   fs.writeFileSync(path.join(__dirname, 'app-ids.json'), JSON.stringify(appIds.slice(0, 2)));
   fs.writeFileSync(path.join(__dirname, 'verified.txt'),
-    'PASS real Electron native windows: scoped narrow preload, tray relay/focus/toggle, desktop geometry restore, taskbar minimize/restore and stable app IDs, two-axis content grow/shrink/clamp, manual lock and reset, fixed bounds, transparent corners, scoped resize and fixed aspect ratio, signout cleanup');
+    'PASS real Electron native windows: scoped narrow preload, tray relay/focus/toggle, desktop geometry restore, taskbar minimize/restore and stable app IDs, host-owned bounds ignore content, four presets, manual sizing and reset, transparent corners and scoped resize, signout cleanup');
   clearTimeout(deadline);
   app.exit(0);
 }).catch(error => { console.error(error); app.exit(1); });

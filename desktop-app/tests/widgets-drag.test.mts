@@ -11,10 +11,10 @@ assert.deepEqual(widgetPlacementOptions("linux"), ["floating", "panel", "top", "
 const { resolveWidgetShapeSize } = await import("../src/main/widget-shape.ts");
 const preferred = { width: 320, height: 180 };
 assert.deepEqual(resolveWidgetShapeSize(preferred), preferred);
-assert.deepEqual(resolveWidgetShapeSize(preferred, "horizontal"), { width: 320, height: 48 });
-assert.deepEqual(resolveWidgetShapeSize(preferred, "vertical"), { width: 180, height: 112 });
+assert.deepEqual(resolveWidgetShapeSize(preferred, "horizontal"), { width: 280, height: 48 });
+assert.deepEqual(resolveWidgetShapeSize(preferred, "vertical"), { width: 180, height: 120 });
 assert.deepEqual(resolveWidgetShapeSize(preferred, "square", { width: 240, height: 120 }), { width: 240, height: 120 });
-assert.deepEqual(resolveWidgetShapeSize(preferred, "vertical", { width: 120, height: 250 }), { width: 120, height: 112 });
+assert.deepEqual(resolveWidgetShapeSize(preferred, "vertical", { width: 120, height: 250 }), { width: 120, height: 120 });
 const chatArea = { left: 200, top: 40, width: 800, height: 600 };
 const sideItem = { left: 208, top: 400, width: 180, height: 112 };
 assert.deepEqual(widgetSideBulgeBounds(sideItem, chatArea), { left: 208, top: 380, width: 188, height: 152 });
@@ -331,7 +331,7 @@ assert.equal(preview[0].width, instance.width, "a dock negotiates its own size")
 for (const placement of ["floating", "top", "composer-left", "panel"]) {
   const saved = { ...instance, placement, sizing: "content" };
   const [held] = widgetDragInstances([saved], saved.id, null, { x: 400, y: 200 });
-  assert.deepEqual([held.placement, held.width, held.height, held.sizing], ["floating", 240, 48, "fixed"]);
+  assert.deepEqual([held.placement, held.width, held.height, held.sizing], ["floating", 280, 48, "fixed"]);
   const [released] = widgetDragInstances([saved], undefined, null, { x: 400, y: 200 });
   assert.equal(released, saved);
   assert.deepEqual([released.width, released.height, released.sizing], [280, 160, "content"]);
@@ -361,7 +361,7 @@ assert.deepEqual(widgetJellyDeformation(0, 0, true), {
   rotate: 0,
 });
 console.log(
-  "PASS jelly presentation: one instance, standard 240 × 48 pickup geometry, safe deformation, rest/reduced-motion targets and responsive docking",
+  "PASS jelly presentation: one instance, standard 280 × 48 pickup geometry, safe deformation, rest/reduced-motion targets and responsive docking",
 );
 
 // Drive the real spring with a controllable display clock, including a retarget

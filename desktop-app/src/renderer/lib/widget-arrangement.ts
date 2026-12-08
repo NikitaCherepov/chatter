@@ -1,3 +1,4 @@
+import { widgetPreset } from '../../main/widget-shape';
 export const WIDGET_ARRANGEMENT_EVENT = "chatter:widget-arrangement";
 export const WIDGET_ARRANGEMENT_STATE_EVENT =
   "chatter:widget-arrangement-state";
@@ -124,7 +125,7 @@ export function widgetSideBulgeBounds(item: WidgetBounds, area: WidgetBounds): W
   return { left, top, width: right - left, height: bottom - top };
 }
 
-export const WIDGET_DRAG_SIZE = { width: 240, height: 48 } as const;
+export const WIDGET_DRAG_SIZE = { width: widgetPreset('horizontal').width, height: widgetPreset('horizontal').height };
 
 /** Preview changes only layout; the project, instance id and running surface stay the same. */
 export function widgetDragInstances<

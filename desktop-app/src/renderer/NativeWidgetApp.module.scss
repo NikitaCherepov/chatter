@@ -27,9 +27,8 @@
   }
 }
 
-.window:not([data-fit-content]) {
-  .list, .item, .widget { block-size: 100%; }
-}
+.list, .item, .widget { block-size: 100%; }
+.window[data-grouped] .list { block-size: auto; }
 
 .item { position: relative; }
 .window[data-placement='tray'] .item + .item { border-block-start: 1px solid var(--border-light); }

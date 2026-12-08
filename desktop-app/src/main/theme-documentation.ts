@@ -137,7 +137,7 @@ WidgetSurface already provides its own spacing. Use the example for a custom con
 
 ## Components
 
-Use WidgetSurface with an optional title, icon and actions such as a power switch. Pass readings as children and interactive controls such as a slider and mode picker in the controls slot. The surface adapts spacing and layout to available widget placement. WidgetRow groups children. WidgetMetric takes a label, value and optional unit. For custom content, cover the four example sizes in WIDGETS.md, including the intermediate compact card around 180 × 120 and the much smaller mini around 96 × 72. Choose detail using the actual width and height of the slot, including wide shallow slots such as 196 × 64. Preserve the main reading/item and useful action in the small view; a collection preview needs a way to reach the other loaded items. Follow WIDGETS.md, "Interaction and overflow", for list scrolling, navigation and detail views.
+Use WidgetSurface with an optional title, icon and actions such as a power switch. Pass readings as children and interactive controls such as a slider and mode picker in the controls slot. The surface supplies native styling and a simple arrangement based on available width and height. It does not resize the host or generate alternate contents. WidgetRow groups children. WidgetMetric takes a label, value and optional unit. For custom content, cover the four example sizes in WIDGETS.md, including the intermediate compact card around 180 × 120 and the much smaller mini around 96 × 72. Choose detail using the actual width and height of the slot, including wide shallow slots such as 196 × 64. Preserve the main reading/item and useful action in the small view; a collection preview needs a way to reach the other loaded items. Follow WIDGETS.md, "Interaction and overflow", for list scrolling, navigation and detail views.
 
 Button accepts primary, secondary and ghost variants, a busy state and ordinary button props. Toggle takes a label, checked state and onCheckedChange callback. Set hideLabel for a compact switch that keeps its accessible name. WidgetSlider takes a label, min, max, value and optional step and displayValue. Pass stepButtons with decreaseLabel, increaseLabel and onStep to offer step buttons when space allows.
 
@@ -158,7 +158,7 @@ import {Select, Toggle, WidgetMetric, WidgetRow, WidgetSurface} from '@chatter/u
 </WidgetSurface>
 \`\`\`
 
-A widget body normally needs only body{margin:0;padding:0}. WidgetSurface supplies its inner spacing. Floating widgets automatically fit content height at the preferred width. Header and composer sizes come from the host. For geometry see WIDGETS.md. Full signatures are in ui-components.d.ts, ui-primitives.d.ts and select-control.d.ts.
+A widget body normally needs only body{margin:0;padding:0}. WidgetSurface supplies its inner spacing. Chatter assigns widget width and height in every placement. Fill that rectangle with flex/grid and responsive CSS; contents never resize the host. The four size presets and detailed BEM/component guidelines are in WIDGETS.md. For geometry see WIDGETS.md. Full signatures are in ui-components.d.ts, ui-primitives.d.ts and select-control.d.ts.
 `,
  'notifications.md':THEME_NOTIFICATIONS_GUIDE,
  'desktop-sessions.md':DESKTOP_SESSIONS_GUIDE,

@@ -122,7 +122,7 @@ export function canReadAppearanceSpeechLevel(state: AppearanceShellState, sample
 }
 
 export type AppearanceShellState = {
-  widget?:{instanceId:string;projectId:string;layout:{placement:string;width:number;height:number;sizing?:'content'|'fixed';shape:'auto'|'horizontal'|'vertical'|'square'};palette:Record<string,string>};
+  widget?:{instanceId:string;projectId:string;layout:{placement:string;width:number;height:number;sizing?:'content'|'fixed';shape:'auto'|'horizontal'|'vertical'|'square'|'mini'};palette:Record<string,string>};
   notifications?:ThemeNotificationsState;
   themeEffects?:ThemeEffectsPreferences;
   themeAudio?:ThemeAudioState;

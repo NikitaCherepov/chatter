@@ -169,10 +169,6 @@ export function WidgetsPanel({onArrange, initialProjectId}:{onArrange?:()=>void;
                       >
                         {instance.collapsed ? '+' : '−'}
                       </button>
-                      {instance.sizing === 'fixed' && (!instance.shape || instance.shape === 'auto') && <button className={a.cancelBtn}
-                        disabled={busy} onClick={() => void run('layout', { id: instance.id, patch: { sizing: 'content' } })}>
-                        {t('widgets.fitContent')}
-                      </button>}
                       <div className={s.placement}>
                         <Select
                           ariaLabel={t("widgets.placement")}

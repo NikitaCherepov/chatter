@@ -10,24 +10,15 @@ import { THEME_CHANGE_EVENT } from './lib/theme';
 import { receiveNativeWidgetResource } from './lib/api';
 import s from './NativeWidgetApp.module.scss';
 import { widgetPlacementOptions } from '../main/widget-placements';
-import { WIDGET_SHAPES } from '../main/widget-shape';
+import { WIDGET_SHAPES, resolveWidgetShapeSize } from '../main/widget-shape';
 
 export function NativeWidgetApp() {
   const [state, setState] = useState<NativeWidgetState | null>(null);
   const [speech, setSpeech] = useState<NativeWidgetSpeechUpdate | undefined>(undefined);
   const speechFeed = useMemo(createNativeWidgetSpeechFeed, []);
-  const list = useRef<HTMLDivElement>(null);
-  const viewport = useRef<HTMLDivElement>(null);
   const [resizing, setResizing] = useState(false);
-  const [preferredWidth, setPreferredWidth] = useState<number>();
-  const [viewportHeight, setViewportHeight] = useState<number>();
   const scope = state?.scope;
-  const first = state?.instances[0];
-  const manualSize = state?.manualSize === true;
   const grouped = state?.placement === 'tray' && state.instances.length > 1;
-  const fitWindow = !!first && !manualSize && (state.placement === 'tray'
-    ? state.instances.length > 1 || !first.shape || first.shape === 'auto'
-    : fitsWidgetContent(first));
   const speechSource = useMemo(() => scope ? speechFeed.source(scope) : undefined, [speechFeed, scope]);
   const { t } = useTranslation();
   const openPlacementMenu = (id: string) => void window.electronAPI.chooseNativeWidgetPlacement(id, Object.fromEntries([
@@ -36,9 +27,6 @@ export function NativeWidgetApp() {
     ...WIDGET_SHAPES.map(key => [key, t('widgets.shapes.' + key)]),
     ...widgetPlacementOptions(window.electronAPI.platform).map(key => [key, t('widgets.place.' + key)]),
   ]));
-  const reportContentSize = useCallback(({ width }: { width: number; height: number }) => {
-    setPreferredWidth(Math.ceil(width));
-  }, []);
   useEffect(() => {
     let current = true, sequence = 0;
     const receiveSpeech = (update: NativeWidgetSpeechUpdate | undefined) => {
@@ -69,34 +57,18 @@ export function NativeWidgetApp() {
     return () => { current = false; unsubscribe(); unsubscribeResource(); unsubscribeSpeech?.(); };
   }, [speechFeed]);
   useLayoutEffect(() => {
-    const contents = list.current, frame = viewport.current;
-    if (!contents || !frame) return;
-    let height = 0;
-    const observer = new ResizeObserver(() => {
-      const available = frame.clientHeight;
-      if (available > 0) setViewportHeight(available);
-      if (!fitWindow || resizing) return;
-      const next = Math.ceil(contents.getBoundingClientRect().height);
-      if (next === height) return;
-      height = next;
-      void window.electronAPI.fitNativeWidgetContent({ height: next, width: grouped ? undefined : preferredWidth }).catch(() => {});
-    });
-    observer.observe(contents);
-    observer.observe(frame);
-    return () => observer.disconnect();
-  }, [fitWindow, grouped, preferredWidth, resizing, state?.placement, scope]);
-  useLayoutEffect(() => {
     document.documentElement.setAttribute('data-native-widget', '');
     return () => document.documentElement.removeAttribute('data-native-widget');
   }, []);
   if (!state) return null;
   return (
-    <main className={s.window} data-placement={state.placement} data-fit-content={fitWindow || undefined} data-grouped={grouped || undefined} data-resizing={resizing || undefined}>
-      <div ref={viewport} className={s.widgets}>
-        <div ref={list} className={s.list}>
+    <main className={s.window} data-placement={state.placement} data-grouped={grouped || undefined} data-resizing={resizing || undefined}>
+      <div className={s.widgets}>
+        <div className={s.list}>
           {state.instances.map(instance => {
             const profile = state.profiles.find(item => item.id === instance.projectId);
             return profile?.shell && <div key={instance.id} className={s.item} aria-label={instance.name}
+              style={grouped ? { height: resolveWidgetShapeSize(instance, instance.shape).height } : undefined}
               tabIndex={0}
               onContextMenu={event => {
                 if (event.defaultPrevented) return;
@@ -108,8 +80,7 @@ export function NativeWidgetApp() {
                 event.preventDefault();
                 openPlacementMenu(instance.id);
               }}>
-              <NativeWidget instance={instance} profile={profile} scope={state.scope} viewportHeight={viewportHeight}
-                manualSize={manualSize} onContentSize={grouped ? undefined : reportContentSize}
+              <NativeWidget instance={instance} profile={profile} scope={state.scope}
                 speech={speech?.scope === state.scope ? speech.value : null} speechSource={speechSource} />
               {state.placement !== 'tray' && <MoveWidget nativeDrag={!state.supportsWindowMove || typeof window.electronAPI.moveNativeWidget !== 'function'} />}
               {state.placement === 'tray' && <div className={s.controls}>
@@ -172,21 +143,17 @@ function PlacementButton({ onClick }: { onClick: () => void }) {
   </button>;
 }
 
-function NativeWidget({ instance, profile, scope, viewportHeight, speech, speechSource, manualSize, onContentSize }: {
+function NativeWidget({ instance, profile, scope, speech, speechSource }: {
   instance: WidgetInstance;
   profile: WidgetSnapshot['profiles'][number];
   scope: string;
-  viewportHeight?: number;
   speech: NativeWidgetSpeechContext | null;
   speechSource?: WidgetSpeechSource;
-  manualSize: boolean;
-  onContentSize?: (size: { width: number; height: number }) => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: instance.width, height: instance.height });
   const [palette, setPalette] = useState<Record<string, string>>({});
   const [failure, setFailure] = useState('');
-  const [contentHeight, setContentHeight] = useState<number>();
   const { t } = useTranslation();
   useLayoutEffect(() => {
     const node = ref.current;
@@ -212,33 +179,22 @@ function NativeWidget({ instance, profile, scope, viewportHeight, speech, speech
   }, []);
   useEffect(() => setFailure(''), [profile.revision]);
   const state = useMemo(() => {
-    const height = Math.min(size.height, viewportHeight ?? size.height);
-    const base = widgetShellState(scope, manualSize ? { ...instance, sizing: 'fixed' } : instance, { width: size.width, height }, palette);
+    const base = widgetShellState(scope, instance, size, palette);
     return speech ? { ...base, activeChatId: speech.chatId,
       conversation: { chatId: speech.chatId, viewId: speech.viewId }, speech: { ...speech.speech, canControl: false } } : base;
-  }, [scope, instance, size, viewportHeight, palette, speech, manualSize]);
+  }, [scope, instance, size, palette, speech]);
   const project = useMemo(() => {
     const { entry, files, assets } = profile.shell!;
     return { entry, files, assets };
   }, [profile.id, profile.revision]);
-  // Manual resizing releases the window ratio while preserving the chosen content layout.
-  const fixedShape = !!instance.shape && instance.shape !== 'auto';
-  const fitContent = !manualSize && fitsWidgetContent(instance);
-  const height = fitContent ? Math.max(32, contentHeight ?? instance.height)
-    : instance.placement === 'tray' && !fixedShape ? instance.height : undefined;
   return (
-    <section ref={ref} className={s.widget}
-      data-widget-shape={fixedShape ? instance.shape : undefined} style={height === undefined ? undefined : { blockSize: height }}>
+    <section ref={ref} className={s.widget}>
       {failure
         ? <div className={s.error} role="alert">{failure}<button type="button" onClick={() => setFailure('')}>{t('common.retry')}</button></div>
         : <EmbeddedWidget scope={scope} instanceId={instance.id} project={project} state={state} speechSource={speechSource}
-            visible fitContent={fitContent} fillShape={fixedShape} onContentSize={size => { setContentHeight(size.height); onContentSize?.(size); }} onFailure={setFailure} />}
+            visible fillShape onFailure={setFailure} />}
     </section>
   );
-}
-
-function fitsWidgetContent(instance: WidgetInstance) {
-  return instance.sizing !== 'fixed' && (instance.shape === undefined || instance.shape === 'auto');
 }
 
 const RESIZE_EDGES = ['n', 'e', 's', 'w', 'se'] as const;

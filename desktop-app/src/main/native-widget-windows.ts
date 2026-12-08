@@ -1,7 +1,7 @@
 import type { BrowserWindow, Rectangle, WebContents } from 'electron';
 import type { AppearanceShellState } from './appearance-shell-types';
 import type { WidgetInstance, WidgetSnapshot } from './widgets';
-import { resolveWidgetShapeSize } from './widget-shape';
+import { resolveWidgetShapeSize, normalizeWidgetShape, widgetPreset, WIDGET_MIN_SIZE } from './widget-shape';
 
 export type NativeWidgetSpeechContext = {
   viewId: string;
@@ -22,9 +22,8 @@ export type NativeWidgetState = {
 };
 
 type NativeBounds = Rectangle & { manualSize?: boolean };
-type NativeContentSize = { width?: number; height: number };
 
-type Host = { window: BrowserWindow; placement: NativeWidgetState['placement']; id?: string; trayInstanceId?: string; contentSize?: NativeContentSize; manualSize?: boolean; appliedShape: NonNullable<WidgetInstance['shape']>; autoSize: { width: number; height: number } };
+type Host = { window: BrowserWindow; placement: NativeWidgetState['placement']; id?: string; trayInstanceId?: string; manualSize?: boolean; appliedLayout?: string; appliedShape: NonNullable<WidgetInstance['shape']>; autoSize: { width: number; height: number } };
 
 export function nativeWidgetWindowOptions(placement: NativeWidgetState['placement']) {
   return {
@@ -79,8 +78,8 @@ export class NativeWidgetWindows {
         const saved = this.options.readBounds(scope!, item.id);
         const area = this.options.workArea(saved);
         const autoSize = {
-          width: Math.max(52, saved?.width ?? item.width),
-          height: Math.max(32, saved?.height ?? item.height),
+          width: Math.max(WIDGET_MIN_SIZE.width, (saved?.manualSize ? saved.width : undefined) ?? item.width),
+          height: Math.max(WIDGET_MIN_SIZE.height, (saved?.manualSize ? saved.height : undefined) ?? item.height),
         };
         const size = resolveWidgetShapeSize(autoSize, saved?.manualSize ? 'auto' : item.shape, area);
         const width = Math.round(size.width), height = Math.round(size.height);
@@ -131,7 +130,7 @@ export class NativeWidgetWindows {
     if (!host || !this.scope || !this.snapshot) return null;
     const instances = this.instances(host);
     return {
-      scope: this.scope, placement: host.placement, instances, speech: this.speech, manualSize: host.manualSize,
+      scope: this.scope, placement: host.placement, instances: host.manualSize ? instances.map(item => ({ ...item, shape: 'auto', sizing: 'fixed' })) : instances, speech: this.speech, manualSize: host.manualSize,
       supportsWindowMove: true,
       profiles: this.snapshot.profiles.filter(profile => instances.some(item => item.projectId === profile.id)),
     };
@@ -161,30 +160,43 @@ export class NativeWidgetWindows {
     if (!host.manualSize) {
       host.manualSize = true;
       host.appliedShape = 'auto';
-      host.contentSize = undefined;
       host.window.webContents.send('widgets:native-state-changed');
     }
     const edge = (raw as { edge?: unknown }).edge;
-    this.applySize(host, { width: Math.max(52, size.width), height: Math.max(32, size.height) }, 'auto',
+    this.applySize(host, { width: Math.max(WIDGET_MIN_SIZE.width, size.width), height: Math.max(WIDGET_MIN_SIZE.height, size.height) }, 'auto',
       typeof edge === 'string' ? edge : undefined);
   }
 
-  resetManualSize(contents: WebContents) {
+  resetInstanceSize(scope: string, id: string, shape: WidgetInstance['shape']) {
+    if (scope !== this.scope) return;
+    const host = this.hosts().find(item => this.instances(item).some(instance => instance.id === id));
+    if (host) this.resetManualSize(host.window.webContents, shape);
+  }
+
+  resetManualSize(contents: WebContents, shape?: WidgetInstance['shape']) {
     const host = this.hosts().find(item => item.window.webContents === contents);
-    if (!host?.manualSize || host.window.isDestroyed()) return;
+    if (!host || host.window.isDestroyed()) return;
+    const selected = normalizeWidgetShape(shape ?? (host.manualSize ? 'auto' : this.instances(host)[0]?.shape));
     host.manualSize = false;
-    this.options.saveBounds(this.scope!, host.id!, { ...host.window.getBounds(), ...host.autoSize });
+    host.appliedShape = selected;
+    host.appliedLayout = undefined;
+    const preset = widgetPreset(selected);
+    host.autoSize = { width: preset.width, height: preset.height };
+    this.applySize(host, host.autoSize, selected);
+    if (host.id) this.options.saveBounds(this.scope!, host.id, { ...host.window.getBounds(), manualSize: false });
     host.window.webContents.send('widgets:native-state-changed');
   }
 
   private applyShape(host: Host, shape: WidgetInstance['shape'] = 'auto') {
-    if (host.manualSize || host.appliedShape === shape || host.window.isMinimized()) return;
-    if (host.appliedShape === 'auto') {
-      const { width, height } = host.window.getBounds();
-      host.autoSize = { width, height };
-    }
+    shape = normalizeWidgetShape(shape);
+    const instance = this.instances(host)[0];
+    const size = instance ? { width: instance.width, height: instance.height } : host.autoSize;
+    const key = shape + ':' + size.width + ':' + size.height;
+    if (host.manualSize || host.appliedLayout === key || host.window.isMinimized()) return;
     host.appliedShape = shape;
-    this.applySize(host, host.autoSize, shape);
+    host.appliedLayout = key;
+    host.autoSize = size;
+    this.applySize(host, size, shape);
   }
 
   private applySize(host: Host, size: { width: number; height: number }, shape: WidgetInstance['shape'], edge?: string) {
@@ -199,31 +211,8 @@ export class NativeWidgetWindows {
       host.window.setBounds({ x, y, width, height });
   }
 
-  fitContent(contents: WebContents, raw: unknown) {
-    const size = raw as NativeContentSize | undefined;
-    if (!size || !Number.isFinite(size.height) || size.height <= 0
-      || (size.width !== undefined && (!Number.isFinite(size.width) || size.width <= 0))) return;
-    const host = this.hosts().find(item => item.window.webContents === contents);
-    if (!host || !this.canFitContent(host)) return;
-    host.contentSize = size;
-    this.applyContentSize(host);
-  }
-
-  private canFitContent(host: Host) {
-    const instances = this.instances(host);
-    return !host.manualSize && instances.length > 0 && !(instances.length === 1 && instances[0].shape && instances[0].shape !== 'auto')
-      && (host.placement === 'tray' || instances[0].sizing !== 'fixed');
-  }
-
-  private applyContentSize(host: Host) {
-    const { window, contentSize } = host;
-    if (!contentSize || window.isDestroyed() || window.isMinimized() || !this.canFitContent(host)) return;
-    const tray = host.placement === 'tray';
-    this.applySize(host, {
-      width: contentSize.width === undefined ? window.getBounds().width : Math.max(52, Math.ceil(contentSize.width)),
-      height: Math.max(32, Math.ceil(contentSize.height)),
-    }, 'auto', tray ? 'nw' : undefined);
-  }
+  /** Ignore obsolete content-size reports from an older renderer. Geometry belongs to the host. */
+  fitContent(_contents: WebContents, _raw: unknown) {}
 
   publishSpeech(scope: string, raw: unknown) {
     if (scope !== this.scope) return;
@@ -284,7 +273,6 @@ export class NativeWidgetWindows {
     window.on('restore', () => {
       const instance = this.instances(host)[0];
       if (instance) this.applyShape(host, instance.shape);
-      this.applyContentSize(host);
       syncVisibility();
     });
     syncVisibility();

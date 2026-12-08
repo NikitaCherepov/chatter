@@ -6,16 +6,12 @@ import { useWidgets } from '../lib/widgets';
 import { widgetFont, widgetShellState } from '../lib/widget-shell-state';
 import { THEME_CHANGE_EVENT } from '../lib/theme';
 import { getWidgetPreview, openWidgetPreview, readWidgetPreview, subscribeWidgetPreview, widgetApplied, type WidgetPreviewTarget } from '../lib/widget-preview';
+import { WIDGET_PRESETS, DEFAULT_WIDGET_SIZE } from '../../main/widget-shape';
 import type { WidgetDraftPreview } from '../../main/widgets';
 import { Button } from './UiPrimitives';
 import s from './WidgetPreview.module.scss';
 
-const sizes = [
-  { id: 'full', width: 320, height: 240, placement: 'floating' },
-  { id: 'strip', width: 280, height: 48, placement: 'top' },
-  { id: 'mini', width: 96, height: 72, placement: 'composer-left' },
-  { id: 'compact', width: 180, height: 120, placement: 'composer-left' },
-] as const;
+const sizes = WIDGET_PRESETS;
 export function WidgetPreviewController() {
   const target = useSyncExternalStore(subscribeWidgetPreview, getWidgetPreview);
   const widgets = useWidgets(false);
@@ -34,9 +30,10 @@ function WidgetPreview({ target }: { target: WidgetPreviewTarget }) {
   const [error, setError] = useState(''), [failure, setFailure] = useState('');
   const [busy, setBusy] = useState(false), [loading, setLoading] = useState(true);
   const [preset, setPreset] = useState<string>('full');
-  const [size, setSize] = useState({ width: 320, height: 240 });
+  const [size, setSize] = useState({ width: DEFAULT_WIDGET_SIZE.width as number, height: DEFAULT_WIDGET_SIZE.height as number });
   const [palette, setPalette] = useState<Record<string, string>>({});
-  const placement = sizes.find(item => item.id === preset)?.placement ?? 'floating';
+  const selected = sizes.find(item => item.id === preset) ?? DEFAULT_WIDGET_SIZE;
+  const placement = 'floating' as const;
   useLayoutEffect(() => { dialog.current?.showModal(); }, []);
   useEffect(() => {
     let current = true, sequence = 0;
@@ -76,14 +73,14 @@ function WidgetPreview({ target }: { target: WidgetPreviewTarget }) {
     read(); window.addEventListener(THEME_CHANGE_EVENT, read);
     return () => window.removeEventListener(THEME_CHANGE_EVENT, read);
   }, []);
-  const instance = useMemo(() => ({ id: 'preview-' + session, projectId: target.projectId, placement, sizing: 'fixed' as const, shape: 'auto' as const }), [session, target.projectId, placement]);
+  const instance = useMemo(() => ({ id: 'preview-' + session, projectId: target.projectId, placement, sizing: 'fixed' as const, shape: selected.shape }), [session, target.projectId, selected.shape]);
   const state = useMemo(() => widgetShellState(target.scope, instance, size, palette, bridge?.state), [target.scope, instance, size, palette, bridge?.state]);
   const project = useMemo(() => draft?.profile.shell && ({ entry: draft.profile.shell.entry, files: draft.profile.shell.files, assets: draft.profile.shell.assets }), [draft?.version]);
   async function apply() {
     if (!draft || loading || error || failure || busy) return;
     setBusy(true); setError('');
     try {
-      await widgets.command('apply', { projectId: target.projectId, version: draft.version });
+      await widgets.command('apply', { projectId: target.projectId, version: draft.version, initialLayout: { ...size, shape: size.width === selected.width && size.height === selected.height ? selected.shape : 'auto' } });
       widgetApplied(target); openWidgetPreview(null);
     } catch (e: any) { setError(e.message); }
     finally { setBusy(false); }
@@ -99,9 +96,9 @@ function WidgetPreview({ target }: { target: WidgetPreviewTarget }) {
       }}>{t('widgets.preview.' + item.id)}</Button>)}
       <span>{size.width} × {size.height}</span>
     </div>
-    <div className={s.stage}><div ref={frame} className={s.frame} style={{ width: 320, height: 240 }}>
+    <div className={s.stage}><div ref={frame} className={s.frame} style={{ width: DEFAULT_WIDGET_SIZE.width, height: DEFAULT_WIDGET_SIZE.height }}>
       {project && draft && !failure && <EmbeddedWidget scope={target.scope} instanceId={instance.id} project={project} state={state}
-        bridge={bridge} visible preview={{ projectId: target.projectId, version: draft.version, session }} onFailure={setFailure} />}
+        bridge={bridge} visible fillShape preview={{ projectId: target.projectId, version: draft.version, session }} onFailure={setFailure} />}
     </div></div>
     {(error || failure) && <p className={s.error} role="alert">{error || failure}</p>}
     <footer className={s.footer}><Button onClick={() => openWidgetPreview(null)} disabled={busy}>{t('common.cancel')}</Button>

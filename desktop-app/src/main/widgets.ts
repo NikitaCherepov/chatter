@@ -6,7 +6,7 @@ import { newAppearance, type AppearanceProfile } from './appearance-schema';
 import { isDeepStrictEqual } from 'node:util';
 import { buildEmbeddedWidget } from './embedded-widgets';
 import { ThemeStorage } from './theme-storage';
-import { WIDGET_SHAPES, type WidgetShape } from './widget-shape';
+import { WIDGET_SHAPES, WIDGET_MIN_SIZE, DEFAULT_WIDGET_SIZE, normalizeWidgetShape, widgetPreset, type WidgetShape } from './widget-shape';
 export type WidgetInstance = {
   id: string;
   projectId: string;
@@ -289,7 +289,7 @@ export class WidgetStore {
   }
   private instances(scope: string): WidgetInstance[] {
     const value = this.preferences.read(this.scope(scope)).values.instances;
-    return Array.isArray(value) ? (value as unknown as WidgetInstance[]).map(item=>({...item,placement:(item.placement as string)==='bottom'?'composer-left':item.placement})) : [];
+    return Array.isArray(value) ? (value as unknown as WidgetInstance[]).map(item=>({...item,sizing:'fixed' as const,shape:normalizeWidgetShape(item.shape),placement:(item.placement as string)==='bottom'?'composer-left':item.placement})) : [];
   }
   private save(scope: string, instances: WidgetInstance[]) {
     this.preferences.request(this.scope(scope), {
@@ -355,12 +355,12 @@ export class WidgetStore {
       }
       this.failedUpdates.delete(profile.id);
       if (command.updateOnly || command.action === 'apply' && this.instances(scope).some(item => item.projectId === profile.id)) return this.load(scope);
-      let size: any = {}, sizing: 'content' | 'fixed' = 'content';
-      try {
-        const config = JSON.parse(profile.shell?.files['widget.json'] ?? '{}');
-        size = config.defaultSize ?? {};
-        sizing = config.sizing === 'fixed' ? 'fixed' : 'content';
-      } catch {}
+      const initial = command.initialLayout ?? DEFAULT_WIDGET_SIZE;
+      const shape = normalizeWidgetShape(WIDGET_SHAPES.includes(initial.shape) ? initial.shape : 'auto');
+      const size = {
+        width: typeof initial.width === 'number' && Number.isFinite(initial.width) ? Math.max(WIDGET_MIN_SIZE.width, initial.width) : DEFAULT_WIDGET_SIZE.width,
+        height: typeof initial.height === 'number' && Number.isFinite(initial.height) ? Math.max(WIDGET_MIN_SIZE.height, initial.height) : DEFAULT_WIDGET_SIZE.height,
+      };
       const instances = this.instances(scope);
       instances.push({
         id: randomUUID(),
@@ -368,15 +368,10 @@ export class WidgetStore {
         name: profile.name,
         x: 360 + (instances.length % 5) * 24,
         y: 150 + (instances.length % 5) * 24,
-        width:
-          typeof size.width === 'number' && Number.isFinite(size.width)
-            ? Math.max(180, size.width)
-            : 340,
-        height:
-          typeof size.height === 'number' && Number.isFinite(size.height)
-            ? Math.max(32, size.height)
-            : 300,
-        sizing,
+        width: size.width,
+        height: size.height,
+        sizing: 'fixed',
+        shape,
         collapsed: false,
         placement: 'floating',
       });
@@ -396,18 +391,21 @@ export class WidgetStore {
             throw Error('widget_invalid_layout');
           instance[field] =
             field === 'width'
-              ? Math.max(180, patch[field])
+              ? Math.max(WIDGET_MIN_SIZE.width, patch[field])
               : field === 'height'
-                ? Math.max(32, patch[field])
+                ? Math.max(WIDGET_MIN_SIZE.height, patch[field])
                 : Math.max(0, patch[field]);
         }
       if (patch.sizing !== undefined) {
         if (patch.sizing !== 'content' && patch.sizing !== 'fixed') throw Error('widget_invalid_layout');
-        instance.sizing = patch.sizing;
+        instance.sizing = 'fixed';
       }
       if (patch.shape !== undefined) {
-        if (!WIDGET_SHAPES.includes(patch.shape)) throw Error('widget_invalid_layout');
-        instance.shape = patch.shape;
+        if (patch.shape !== 'square' && !WIDGET_SHAPES.includes(patch.shape)) throw Error('widget_invalid_layout');
+        instance.shape = normalizeWidgetShape(patch.shape);
+        const preset = widgetPreset(instance.shape);
+        if (patch.width === undefined) instance.width = preset.width;
+        if (patch.height === undefined) instance.height = preset.height;
       }
       if (typeof patch.collapsed === 'boolean') instance.collapsed = patch.collapsed;
       if(patch.dockPosition!==undefined){if(typeof patch.dockPosition!=='number'||!Number.isFinite(patch.dockPosition))throw Error('widget_invalid_layout');instance.dockPosition=Math.max(0,Math.min(1,patch.dockPosition));}
@@ -447,11 +445,13 @@ Write the widget's React content in .drafts/<id>. Call suggest_widget({id}) when
 - For a user action, invoke useTool(name).run(args). For on-demand model work, use useAgent().run({input, tools, maxLoops}). To delegate to a registered specialist, call useTool('invoke_subagent') with its agent name and task. Check the tool catalog for permissions, available names and schemas.
 - Use useThemeStorage for widget preferences and local data needed after reopening. If the work must continue with Desktop closed, configure a server task once and read its result by task ID.
 
-## Organize widget components
+## Responsive structure and reuse
 
-A simple widget such as the clock below can live in one App.tsx. For a complex widget, split the UI by responsibility. Keep App.tsx focused on composing the layout and import the panels and controls it uses from components/.
+A simple clock can stay in one App.tsx. Split a complex widget by responsibility: App.tsx composes imported components and owns shared data/actions; components/ contains reusable readings, controls, item rows and detail panels. Keep parsing, formatting and non-UI helpers in lib/. Put shared theme tokens and base styles in global.css and import it once.
 
-When the same control or group appears in several layouts, implement it once and pass values, actions and optional details as props or children. For example, a humidifier can use one TargetHumidity control in both the header strip and the floating panel. Read the device state once in their common parent and pass the same value and change handler to the control. Use CSS to rearrange shared components when only their placement changes.
+Use the existing @chatter/ui SDK for data, storage, tools and agents. Read each resource in the nearest common parent and pass values, callbacks and optional details to children. A resize changes presentation, not the resource identity: do not restart agents, duplicate polling or create separate data controllers for each layout. Reuse the same control or group across arrangements. Do not extract components merely because two unrelated things look similar.
+
+Use flexbox or grid for responsive layout. Prefer gap, wrapping, minmax(0,1fr), flexible tracks and min-width:0/min-height:0 over fixed offsets and absolutely positioned content. Use project-scoped BEM classes, for example .device-card, .device-card__reading, .device-card__controls and .device-card--busy. Keep colors, fonts and spacing tokens in one stylesheet and reuse classes/modifiers. Do not override host controls globally. SDK controls remain optional for custom visuals; their behavior and the host theme tokens can still be reused.
 
 ## Copyable starter
 
@@ -467,56 +467,57 @@ App.tsx
 ${builtinWidgets[0].source.trimEnd()}
 \`\`\`
 
-Optional widget.json
-\`\`\`json
-{ "defaultSize": { "width": 280 }, "sizing": "content" }
-\`\`\`
-
 ## Layout and controls
 
 To match Chatter's design, use the shared controls below and the theme variables supplied by the host. Custom CSS can use var(--bg-primary), var(--text-primary), var(--accent) and font:var(--font-ui). See [the complete variable list and CSS example](docs/ui-components.md#theme-variables) for supported names and their purpose. These values follow Chatter's current light or dark theme.
 
 - Start with WidgetSurface, WidgetRow and WidgetMetric from @chatter/ui. Put the primary input in WidgetSurface controls and compact actions such as Toggle in actions. The heading title and icon are optional.
 - Use Select for choice lists, Button for actions, Toggle for confirmed binary state, and WidgetSlider for ranges. Label controls, including when a short layout hides a visible label. Native controls use the app's typography, colors and focus styles automatically. Share these components across placements and use widget CSS only for project-specific presentation.
-Design the widget for four example rectangles used in Chatter. Reuse its data and controls, and choose how much detail fits the actual available space.
+Chatter owns the rectangle. The widget fills the available width and height and adapts its contents with responsive CSS. The host never resizes a widget to match its rendered contents. There is no mandatory full/mini renderer, no need to ask the host for a format, and no need to make separate apps for the four sizes.
 
-| Size | Typical space | Content |
+The same four host presets are used in settings, window menus and preview:
+
+| Size | Starting rectangle | Design guidance |
 | --- | --- | --- |
-| Strip | About 240–360 px wide and 40–64 px high, usually in the header; for example 280 × 48 | One row with the main reading and primary control. |
-| Full card | About 280–420 px wide and 180–400 px high, with height growing with content; for example 320 × 240 | Readings, controls, labels and useful details. This is the default size. |
-| Mini | A small or shallow slot, for example 96 × 72 or a wider 196 × 64 | A useful main reading or item preview and its primary action. Choose by both width and height. |
-| Compact card | About 160–240 px wide and 100–180 px high; for example 180 × 120 | An intermediate card, roughly half the full card's width and height. Keep the primary reading, primary action and a useful control group, such as a slider or stepper. Add a secondary reading when it fits. |
+| Mini | 96 × 72 px | Main useful reading/item and its primary action. Keep labels short. |
+| Strip | 280 × 48 px | One horizontal row, concise readings and controls. |
+| Compact | 180 × 120 px | Small card with the primary reading and a useful control group. |
+| Full | 320 × 240 px initially | Full card with details and navigation. The user can enlarge it freely; there is no widget-specific maximum. |
 
-These dimensions are examples. Always use the actual available width and height, and keep the primary picker, slider or action usable in every size. The lower composer area can provide either a compact card or a mini rectangle, depending on the gutter, window dimensions and other widgets. Both composer-left and composer-right can receive either size. A wide but shallow slot is still small: width alone does not make it a full or compact card.
+These are starting rectangles and approximate design targets, not exact CSS breakpoints. Users can stretch widgets and the available screen or dock can constrain the rectangle. Support intermediate sizes, including a wide shallow 196 × 64 slot. Judge space by both width and height. Keep essential actions available as labels and secondary details are reduced.
 
-Handle the intermediate rectangle explicitly in the widget's responsive design. At about 180 × 120, use a compact arrangement of shared controls with useful details. Reserve the minimal reading-and-action arrangement for the genuinely tiny rectangle. Evaluate both width and available height as the host resizes or rearranges widgets. A range can keep its keyboard-operable input and readable value while dropping optional step buttons.
+Use flex/grid and responsive container queries to rearrange the same components. Widget CSS media queries are scoped to the widget viewport; the named widgetViewport size container is also available. For example:
 
-- WidgetSurface adapts to the host layout. For custom content read useWidget()?.layout.width, height and placement, or use CSS container queries. Keep viewport changes live. For a fixed viewport, the available width and height determine which arrangement fits. The existing shape hint is also available for custom layouts.
-- The same widget can also open in an external window, using the full card by default. Share its entry, components and SDK data. A user can request a different design.
-- During a free drag, the same mounted component gets a 240 × 48 viewport. Use the strip presentation there. Docking restores the presentation for the available space.
-- Moving between windows can remount the React tree. Save durable values with useThemeStorage. If an action needs to finish saving before the widget closes, await meta.flush() and check its boolean result.
-- With layout.sizing === 'content', keep the body in normal document flow and choose the arrangement from width and placement. The host measures the height of the rendered content. Use height breakpoints when layout.sizing === 'fixed'.
-- widget.json defaultSize gives the preferred initial size. Use sizing:"content" for normal widgets and sizing:"fixed" for a canvas, game or other UI needing a stable viewport. Chatter handles movement and resizing.
+\`\`\`css
+.device-card { display:flex; flex-direction:column; inline-size:100%; block-size:100%; min-inline-size:0; min-block-size:0; gap:8px; }
+.device-card__body { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; flex:1; min-block-size:0; }
+.device-card__controls { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+@container widgetViewport (max-height: 64px) and (min-width: 200px) {
+  .device-card { flex-direction:row; align-items:center; }
+  .device-card__body { display:flex; align-items:center; }
+}
+@container widgetViewport (max-width: 140px) {
+  .device-card__body { grid-template-columns:minmax(0,1fr); }
+  .device-card__secondary { display:none; }
+}
+\`\`\`
+
+- useWidget()?.layout.width and height are read-only actual geometry when JS needs it. Render responsively from those values or CSS queries. Old shape/placement fields remain compatibility metadata, not separate renderers you must implement.
+- Do not derive a desired outer size from content or send geometry requests. Legacy widget.json defaultSize/sizing do not control the host rectangle; new widgets start with Chatter's full preset. The SDK reports fixed sizing.
+- Fill the assigned rectangle. A long list/body gets its own flexible scroll region; it must not grow or shrink the host. WidgetSurface supplies native styling and simple layout helpers; custom content still needs responsive CSS.
+- The same entry and SDK work inside Chatter and in an external widget window. Users choose placement and size. Do not branch into a different data implementation for an external window.
+- During a free drag, Chatter supplies the strip rectangle; the same mounted component adapts to it. Moving between windows can remount the tree, so durable values belong in useThemeStorage. Await meta.flush() when an action must finish saving before closing.
 
 ## Interaction and overflow
 
 - Decide the useful job of each size before writing it. A smaller widget should preserve the main reading or item and the action the user needs. A status badge, refresh control and total count alone are appropriate only when they fulfil the requested purpose. Remove secondary labels and decoration before removing the useful content.
 - For a collection, keep every loaded item reachable. In a small preview, show one item with labelled Previous/Next controls and its position among the loaded items. In a full card, normally render the loaded list in a scrollable region. Slicing the array silently is not scrolling. If data is paginated, distinguish loaded items, total items and the current page; a total count is not an unread count unless the source says so.
-- Give the actual scrolling region min-height:0 and overflow-y:auto inside a bounded flex/grid layout. Keep headers and primary actions outside it. Avoid competing outer and inner scrollbars. In content sizing, bound a long list so it can scroll instead of growing the window indefinitely.
+- Give the actual scrolling region min-height:0 and overflow-y:auto inside a bounded flex/grid layout. Keep headers and primary actions outside it. Avoid competing outer and inner scrollbars. Keep the list bounded by the assigned rectangle; content must never change the host size.
 - Controls with the same role in one toolbar should use the same box size and aligned centers. A compact account/device badge can be a single initial with a full-name tooltip and accessible name. Give it a fixed flex basis so it cannot stretch into an empty button. Do not duplicate the initial beside the same name. Keep Select addresses/labels on one line with ellipsis and keep its trigger proportional to adjacent controls.
 - Make icon actions recognizable and label them with title and aria-label. Refresh rereads data; Previous/Next changes the displayed item; Expand/Collapse changes the content view. These are distinct actions. Preserve the selected item when returning from its details. Disable navigation at the ends or make wrapping explicit.
 - Chatter does not automatically expand arbitrary custom content into a reader. Implement the detail view and an obvious Back/Close action. A dialog or popover may escape the embedded card inside the current application window, but cannot extend beyond a separate Windows window or resize it automatically. Provide a usable reader for that window's available space rather than assuming it has the main chat viewport.
 
-For example, a bounded collection can use this CSS structure with the same shared row component in its preview and list:
-
-\`\`\`css
-.collection { display:flex; flex-direction:column; min-height:0; height:100%; }
-.collection__toolbar { display:flex; align-items:center; flex:none; gap:6px; }
-.collection__list { flex:1; min-height:0; overflow-y:auto; }
-/* Set data-content from layout.sizing === "content" in your JSX. */
-.collection[data-content] { height:auto; }
-.collection[data-content] .collection__list { flex:none; max-height:300px; }
-\`\`\`
+For a collection, use a flex column filling the assigned height, a nonshrinking toolbar, and a body with flex:1, min-height:0 and overflow-y:auto. Share its row component with the small item preview. Do not silently discard items to make them fit.
 
 ## Preview and apply
 
@@ -608,7 +609,7 @@ export default function App() {
 THEMES.md documents the manifest, allowed imports, project limits and local assets. Keep project files and README.md in .drafts/<id>. Chatter manages .saved, .state.json and widget instance storage. HTML projects use shell.language html and an index.html entry when needed.
 
 ## Editing
-Draft edits refresh an open preview but never publish automatically. suggest_widget({id}) offers Preview and Apply; Settings → Widgets also shows pending updates. Apply publishes the reviewed version to installed instances, keeping their placement, size and saved preferences. A changed draft must be reviewed again before it can be applied. Invalid or incomplete drafts keep the current installed version. A runtime error stays within its own widget and offers restart/remove.
+Draft edits refresh an open preview but never publish automatically. suggest_widget({id}) offers Preview and Apply; Settings → Widgets also shows pending updates. Apply publishes the reviewed version to installed instances, keeping their placement, size and saved preferences. A newly added widget starts with the rectangle selected in preview (Full by default). A changed draft must be reviewed again before it can be applied. Invalid or incomplete drafts keep the current installed version. A runtime error stays within its own widget and offers restart/remove.
 `,
     );
   }

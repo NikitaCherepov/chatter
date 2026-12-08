@@ -115,20 +115,28 @@ try {
   const docs = restored.manage('account-a', { action: 'docs' });
   assert(!('profiles' in docs.workspace), 'discovery returns metadata, not entire source files');
   assert.match(docs.readme, /docs\/runtime-tools.md/);
-  const [manifest, source, settings] = Array.from(
+  const [manifest, source] = Array.from(
     docs.readme.matchAll(/\`\`\`(?:json|tsx)\n([\s\S]*?)\n\`\`\`/g),
     (match: RegExpMatchArray) => match[1],
   );
   const starter = JSON.parse(manifest);
   restored.projects.writeDraft({
     ...starter,
-    shell: { ...starter.shell, files: { 'App.tsx': source, 'widget.json': settings } },
+    shell: { ...starter.shell, files: { 'App.tsx': source } },
   });
   const initial = restored.preview(starter.id);
   const fromGuide = restored.manage('starter', { action: 'apply', projectId: starter.id, version: initial.version });
   assert.equal(fromGuide.instances.length, 1, 'applying a new project creates its first instance');
-  assert.equal(fromGuide.instances[0].sizing, 'content');
-  assert.equal(fromGuide.instances[0].width, 280);
+  assert.equal(fromGuide.instances[0].sizing, 'fixed');
+  assert.equal(fromGuide.instances[0].width, 320);
+  restored.projects.writeDraft({ ...starter, id:'preview-mini', shell:{ ...starter.shell, files:{'App.tsx':source} } });
+  const miniDraft = restored.preview('preview-mini');
+  const miniInstance = restored.manage('mini-preview',{action:'apply',projectId:'preview-mini',version:miniDraft.version,
+    initialLayout:{shape:'mini',width:96,height:72}}).instances[0];
+  assert.deepEqual([miniInstance.width,miniInstance.height,miniInstance.shape,miniInstance.sizing],[96,72,'mini','fixed']);
+  const sameMini = restored.manage('mini-preview',{action:'apply',projectId:'preview-mini',version:miniDraft.version,
+    initialLayout:{shape:'auto',width:900,height:600}}).instances[0];
+  assert.deepEqual(sameMini,miniInstance,'preview testing does not change geometry of installed instances');
   const aiExample = Array.from(docs.readme.matchAll(/```tsx\n([\s\S]*?)\n```/g), (match: RegExpMatchArray) => match[1])
     .find(source => source.includes('agent.run('));
   assert.ok(aiExample, 'widget guide includes a complete agent example');
@@ -170,11 +178,11 @@ try {
   new ThemeStorage(state).request(widgetStorageId('legacy','layout'),{operation:'set',key:'instances',value:[{...second,placement:'bottom'}]});
   assert.equal(restored.load('legacy').instances[0].placement,'composer-left','legacy lower strips migrate to an existing composer gutter');
   const fit = restored.manage('sizing-test', {action:'install',projectId:'smart-home'}).instances[0];
-  assert.equal(fit.sizing,'content');
+  assert.equal(fit.sizing,'fixed');
   assert.equal(fit.shape ?? 'auto', 'auto');
   restored.manage('sizing-test',{action:'layout',id:fit.id,patch:{shape:'vertical'}});
   const shaped = new WidgetStore(root,state).load('sizing-test').instances[0];
-  assert.deepEqual(shaped, {...fit, shape:'vertical'});
+  assert.deepEqual(shaped, {...fit, shape:'vertical', width:180, height:120});
   assert.throws(()=>restored.manage('sizing-test',{action:'layout',id:fit.id,patch:{shape:'round'}}), /widget_invalid_layout/);
   restored.manage('sizing-test',{action:'layout',id:fit.id,patch:{shape:'auto'}});
   assert.equal(new WidgetStore(root,state).load('sizing-test').instances[0].shape, 'auto');
@@ -182,8 +190,21 @@ try {
   const fixed = new WidgetStore(root,state).load('sizing-test').instances[0];
   assert.equal(fixed.sizing,'fixed');assert.equal(fixed.height,48);
   restored.manage('sizing-test',{action:'layout',id:fit.id,patch:{sizing:'content'}});
-  assert.equal(new WidgetStore(root,state).load('sizing-test').instances[0].sizing,'content');
+  assert.equal(new WidgetStore(root,state).load('sizing-test').instances[0].sizing,'fixed','legacy content sizing no longer controls geometry');
   assert.throws(()=>restored.manage('sizing-test',{action:'layout',id:fit.id,patch:{sizing:'invalid'}}));
+  const { WIDGET_PRESETS, resolveWidgetShapeSize } = require('../src/main/widget-shape.ts');
+  assert.equal(WIDGET_PRESETS.length, 4);
+  for (const preset of WIDGET_PRESETS) {
+    const snapshot = restored.manage('sizing-test', {action:'layout',id:fit.id,patch:{shape:preset.shape}});
+    const instance = snapshot.instances.find((item:any)=>item.id===fit.id);
+    assert.deepEqual([instance.width,instance.height],[preset.width,preset.height]);
+    assert.deepEqual(resolveWidgetShapeSize(instance,preset.shape),{width:preset.width,height:preset.height});
+  }
+  assert.deepEqual(resolveWidgetShapeSize({width:1400,height:1000},'auto'),{width:1400,height:1000},'full has no artificial maximum');
+  const custom = restored.manage('sizing-test',{action:'layout',id:fit.id,patch:{shape:'auto',width:740,height:540}}).instances[0];
+  assert.deepEqual([custom.width,custom.height],[740,540]);
+  assert.match(docs.readme,/BEM/);
+  assert.match(docs.readme,/Chatter owns the rectangle/);
   assert.ok(fs.existsSync(path.join(root,'ui-components.d.ts')));
   assert.ok(fs.existsSync(path.join(root,'docs/ui-components.md')));
   console.log(

@@ -2747,11 +2747,11 @@
     "technicalDetails": "Technical details"
   },
 "widgets":{
-  "resizeNative": "Resize widget",
+  "resizeNative": "Drag the edge to resize. Double-click to reset the size.",
   "minimize": "Minimize",
   "returnToChat": "Return to chat",
   "shape": "Widget size",
-  "shapes": { "auto": "Auto", "horizontal": "Strip", "vertical": "Mini", "square": "Full" },
+  "shapes": {"auto": "Full", "horizontal": "Strip", "vertical": "Compact", "mini": "Mini"},
   "moveToDesktop": "Move to desktop",
 "drag": "Drag widget",
   "configure": "Widget settings",

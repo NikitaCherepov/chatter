@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from './auth';
 import { API_BASE } from './api';
+import { normalizeWidgetShape, widgetPreset } from '../../main/widget-shape';
 import type { WidgetSnapshot } from '../../main/widgets';
 const commandVersions = new Map<string, number>();
 /** Use the existing shared query cache so a drop is visible before disk IPC completes. */
@@ -22,9 +23,17 @@ export function applyWidgetLayout(
     'placement',
     'chrome',
     'sizing',
+    'shape',
     'dockPosition',
   ] as const)
     if (patch[field] !== undefined) (instance as any)[field] = patch[field];
+  instance.sizing = 'fixed';
+  if (patch.shape !== undefined) {
+    instance.shape = normalizeWidgetShape(patch.shape as any);
+    const preset = widgetPreset(instance.shape);
+    if (patch.width === undefined) instance.width = preset.width;
+    if (patch.height === undefined) instance.height = preset.height;
+  }
   const instances = [...snapshot.instances];
   instances[index] = instance;
   if (

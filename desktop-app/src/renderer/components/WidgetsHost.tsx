@@ -16,7 +16,7 @@ import {
   widgetArrangementActive,
 } from "../lib/widget-arrangement";
 import { createWidgetMotion } from "../lib/widget-motion";
-import { resolveWidgetShapeSize } from "../../main/widget-shape";
+import { resolveWidgetShapeSize, WIDGET_MIN_SIZE } from "../../main/widget-shape";
 import { widgetFont, widgetShellState } from "../lib/widget-shell-state";
 import React, {
   useCallback,
@@ -206,16 +206,13 @@ function WidgetsHostContent({ loadWidgets }: { loadWidgets: boolean }) {
             editing={editing}
             dragging={dragging}
             dragMotion={instance.id === dragged?.id ? dragPoint : undefined}
-            contentPickup={instance.id === dragged?.id && dragged.sizing !== "fixed" && (!dragged.shape || dragged.shape === "auto")}
             change={(patch) => change(instance.id, patch)}
           />
         )
       );
     });
   const renderAnchors = (items: WidgetInstance[]) => items.map((instance) => {
-    const shaped = instance.shape && instance.shape !== "auto";
     const size = resolveWidgetShapeSize(instance, instance.shape);
-    const ratio = size.width / size.height;
     return <div
       key={instance.id}
       className={s.anchor}
@@ -224,9 +221,8 @@ function WidgetsHostContent({ loadWidgets }: { loadWidgets: boolean }) {
         else anchors.current.delete(instance.id);
       }}
       style={instance.placement === "panel" ? {
-        width: shaped ? `min(${size.width}px, max(32px, 100vw - 116px), max(32px, 100vh - 140px) * ${ratio})` : size.width,
-        aspectRatio: shaped ? ratio : undefined,
-        height: instance.collapsed ? 36 : shaped ? "auto" : instance.sizing === "fixed" ? size.height : `var(--widget-content-height, ${size.height}px)`,
+        width: `min(${size.width}px, max(64px, 100vw - 116px))`,
+        height: instance.collapsed ? 36 : `min(${size.height}px, max(40px, 100vh - 140px))`,
       } : undefined}
     />;
   });
@@ -332,7 +328,6 @@ function WidgetWindow({
   change,
   dragMotion,
   anchors,
-  contentPickup,
 }: {
   instance: WidgetInstance;
   profile: AppearanceProfile;
@@ -342,14 +337,12 @@ function WidgetWindow({
   change: (patch: object) => void;
   dragMotion?: MotionValue<{ x: number; y: number }>;
   anchors: Map<string, HTMLElement>;
-  contentPickup: boolean;
 }) {
   const { t } = useTranslation(),
     box = useRef<HTMLElement | null>(null),
     toolbarBox = useRef<HTMLDivElement | null>(null),
     contentBox = useRef<HTMLDivElement | null>(null),
     [error, setError] = useState(""),
-    [contentHeight, setContentHeight] = useState<number>(),
     [revision, restart] = useState(0),
     [viewport, setViewport] = useState({
       width: window.innerWidth,
@@ -562,16 +555,9 @@ function WidgetWindow({
     measure();
     return () => cancelAnimationFrame(frame);
   }, [anchors, instance.id, docked, instance.placement]);
-  const shaped = !!instance.shape && instance.shape !== 'auto';
-  const fitContent = freeDrag ? contentPickup : !inline && !shaped && instance.sizing !== 'fixed';
-  const measuredHeight = fitContent && contentHeight ? contentHeight + (freeDrag ? 0 : 2) : undefined;
-  const desiredHeight = measuredHeight ?? instance.height;
-  useLayoutEffect(() => {
-    if (instance.placement === 'panel' && fitContent) anchors.get(instance.id)?.style.setProperty('--widget-content-height', Math.max(32, Math.min(desiredHeight, viewport.height - 140)) + 'px');
-  }, [anchors, instance.id, instance.placement, fitContent, desiredHeight, viewport.height]);
-  const { width, height } = resolveWidgetShapeSize({ width: instance.width, height: Math.max(32, desiredHeight) }, instance.shape, {
-    width: Math.max(shaped ? 32 : 180, viewport.width - 32),
-    height: Math.max(32, viewport.height - 140),
+  const { width, height } = resolveWidgetShapeSize(instance, instance.shape, {
+    width: Math.max(WIDGET_MIN_SIZE.width, viewport.width - 32),
+    height: Math.max(WIDGET_MIN_SIZE.height, viewport.height - 140),
   });
   const x = Math.max(
       0,
@@ -587,7 +573,7 @@ function WidgetWindow({
     top: y,
     width,
     height: instance.collapsed ? 36 : height,
-    ...(freeDrag ? { width: WIDGET_DRAG_SIZE.width, height: Math.min(WIDGET_DRAG_SIZE.height, measuredHeight ?? WIDGET_DRAG_SIZE.height) } : {}),
+    ...(freeDrag ? { width: WIDGET_DRAG_SIZE.width, height: WIDGET_DRAG_SIZE.height } : {}),
   };
   const reduced = useReducedMotion();
   const movement = useRef<ReturnType<typeof createWidgetMotion>>();
@@ -663,7 +649,6 @@ function WidgetWindow({
         data-widget-presentation="live"
         data-widget-held={!!dragMotion}
         data-widget-free-drag={freeDrag || undefined}
-        data-widget-fit-content={fitContent || undefined}
         data-editing={editing}
         onPointerEnter={() => hover(true)}
         onPointerLeave={() => hover(false)}
@@ -679,14 +664,12 @@ function WidgetWindow({
         style={{
           display: docked && !anchorBounds && !dragMotion ? "none" : "flex",
           ...base,
-          minWidth: shaped && !inline ? 0 : undefined,
-          minHeight: shaped && !inline ? 0 : undefined,
           zIndex: dragMotion ? 180 : undefined,
           borderRadius: dragMotion && !inline ? 14 : undefined,
           resize:
             !moving &&
             (editing || hovered) &&
-            !docked && !shaped &&
+            !docked &&
             !instance.collapsed
               ? "both"
               : "none",
@@ -695,7 +678,7 @@ function WidgetWindow({
           if (
             !moving &&
             (editing || hovered) &&
-            !docked && !shaped &&
+            !docked &&
             box.current &&
             !instance.collapsed
           ) {
@@ -704,7 +687,7 @@ function WidgetWindow({
               Math.abs(rect.width - width) > 1 ||
               Math.abs(rect.height - height) > 1
             )
-              change({ width: rect.width, height: rect.height, sizing: "fixed" });
+              change({ width: rect.width, height: rect.height, sizing: "fixed", shape: "auto" });
           }
         }}
       >
@@ -733,8 +716,7 @@ function WidgetWindow({
                   bridge={bridge}
                   visible={visible}
                   onFailure={setError}
-                  fitContent={fitContent}
-                  onContentHeight={setContentHeight}
+                  fillShape
                 />
               )
             )}

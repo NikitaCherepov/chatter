@@ -63,8 +63,7 @@ export function widgetShellState(
         placement: instance.placement,
         ...measured,
         shape: instance.shape ?? 'auto',
-        sizing: (!instance.shape || instance.shape === 'auto') && ['floating', 'panel', 'desktop', 'taskbar', 'tray'].includes(instance.placement)
-          ? instance.sizing ?? 'content' : 'fixed',
+        sizing: 'fixed',
       },
       palette,
     },

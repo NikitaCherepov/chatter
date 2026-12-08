@@ -7,7 +7,7 @@ import { EmbeddedWidgets, EMBEDDED_WIDGET_SCHEME } from './embedded-widgets';
 import { WidgetStore, widgetStorageId, type WidgetInstance } from './widgets';
 import { createWidgetTrayIcon } from './widget-tray-icon';
 import { widgetPlacementOptions } from './widget-placements';
-import { WIDGET_SHAPES, type WidgetShape } from './widget-shape';
+import { WIDGET_SHAPES, normalizeWidgetShape, widgetPreset, type WidgetShape } from './widget-shape';
 import {ThemeToolHosts} from './theme-tool-hosts';
 import {TOOL_CATALOG} from './tool-surfaces-types';
 import { app, BrowserWindow, clipboard, desktopCapturer, dialog, ipcMain, Menu, Notification, protocol, screen, session, shell, Tray, type OpenDialogOptions } from 'electron';
@@ -103,6 +103,8 @@ ipcMain.handle('widgets:manage', (event, payload: any) => {
     return { status: 'closed' };
   }
   const result = store.manage(payload?.scope, payload);
+  if (payload?.scope === nativeWidgetScope && payload?.action === 'layout' && payload?.patch?.shape !== undefined)
+    nativeWidgets.resetInstanceSize(payload.scope, payload.id, payload.patch.shape);
   if (payload?.scope === nativeWidgetScope && ['install', 'apply', 'layout', 'remove'].includes(payload?.action))
     refreshNativeWidgetWindows(store);
   return result;
@@ -329,20 +331,20 @@ ipcMain.handle('widgets:native-resize', (event, size: unknown) => {
   assertNativeWidgetSender(event);
   nativeWidgets.resize(event.sender, size);
 });
-function useNativeWidgetContentSize(sender: Electron.WebContents, id?: string) {
+function resetNativeWidgetSize(sender: Electron.WebContents, id?: string) {
   const state = nativeWidgets.state(sender);
   const instance = id ? state?.instances.find(item => item.id === id) : state?.instances[0];
   if (!state || !instance || !mainWindow || mainWindow.isDestroyed()) return;
-  nativeWidgets.resetManualSize(sender);
-  if ((!instance.shape || instance.shape === 'auto') && instance.sizing !== 'fixed') return;
+  const shape = normalizeWidgetShape(instance.shape);
+  nativeWidgets.resetManualSize(sender, shape);
   const store = widgetStore(mainWindow.webContents);
-  store.manage(state.scope, { action: 'layout', id: instance.id, patch: { shape: 'auto', sizing: 'content' } });
+  store.manage(state.scope, { action: 'layout', id: instance.id, patch: { shape, sizing: 'fixed' } });
   mainWindow.webContents.send('widgets:changed');
   refreshNativeWidgetWindows(store);
 }
 ipcMain.handle('widgets:native-reset-size', event => {
   assertNativeWidgetSender(event);
-  useNativeWidgetContentSize(event.sender);
+  resetNativeWidgetSize(event.sender);
 });
 ipcMain.handle('widgets:native-fit-content', (event, size: unknown) => {
   assertNativeWidgetSender(event);
@@ -389,12 +391,8 @@ ipcMain.handle('widgets:native-placement', (event, id: string, labels: Record<st
     ...WIDGET_SHAPES.map(shape => ({
       label: label(shape), type: 'radio' as const, checked: (instance.shape ?? 'auto') === shape,
       click: () => {
-        if (shape === 'auto') {
-          useNativeWidgetContentSize(sender, id);
-          return;
-        }
-        nativeWidgets.resetManualSize(sender);
-        if ((instance.shape ?? 'auto') !== shape || state.manualSize) change({ shape });
+        nativeWidgets.resetManualSize(sender, shape);
+        change({ shape });
       },
     })),
     { type: 'separator' },

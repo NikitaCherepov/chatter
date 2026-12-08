@@ -14,14 +14,9 @@ document.head.append(style);
 /** Optional native styling. Pass layout explicitly or let placement and shape choose it. */
 export function WidgetSurface(props: WidgetSurfaceProps) {
   const widget = useWidget();
-  const placement = widget?.layout.placement;
-  const shape = widget?.layout.shape;
-  const short = widget?.layout.sizing === 'fixed' && widget.layout.height > 0 && widget.layout.height <= 64 && widget.layout.width >= 180;
-  const layout = props.layout ?? (placement === 'top' || short ? 'horizontal'
-    : placement === 'composer-left' || placement === 'composer-right' ? 'vertical'
-      : shape === 'horizontal' || shape === 'vertical' ? shape
-        : shape === 'square' ? 'card'
-          : (widget?.layout.width ?? 340) < 180 ? 'vertical' : 'card');
+  const width = widget?.layout.width ?? 320;
+  const height = widget?.layout.height ?? 240;
+  const layout = props.layout ?? (height <= 64 && width >= 180 ? 'horizontal' : width < 140 ? 'vertical' : 'card');
   return <Surface {...props} layout={layout} />;
 }
 
