@@ -68,8 +68,15 @@ try {
   const beforeFix = watch();
   fs.writeFileSync(file, 'export default function App() { return null; } // valid update');
   await beforeFix;
-  const revised = store.load('account-a');
+  assert.equal(store.load('account-a').profiles[0].revision, before, 'valid edits remain a draft');
+  assert.equal(store.load('account-a').projects.find((item: any) => item.id === 'clock').pending, true);
+  const preview = store.manage('account-a', { action: 'preview', projectId: 'clock' });
+  assert.match(preview.profile.shell.files['App.tsx'], /valid update/);
+  assert.equal(store.load('account-a').profiles[0].revision, before, 'preview never publishes');
+  assert.throws(() => store.manage('account-a', { action: 'apply', projectId: 'clock', version: 'old' }), /widget_draft_changed/);
+  const revised = store.manage('account-a', { action: 'apply', projectId: 'clock', version: preview.version });
   assert.equal(revised.profiles[0].revision, before + 1);
+  assert.equal(revised.projects.find((item: any) => item.id === 'clock').pending, false);
   assert.match(revised.profiles[0].shell.files['App.tsx'], /valid update/);
   assert.deepEqual(revised.instances, layouts, 'updates keep each instance and its layout');
   assert.equal(store.storageId('account-a', first.id), widgetStorageId('account-a', first.id));
@@ -89,8 +96,17 @@ try {
   const restored = new WidgetStore(root, state);
   assert.equal(fs.readFileSync(path.join(clockDir, 'ai-sdk.d.ts'), 'utf8'), fs.readFileSync(path.join(root, 'ai-sdk.d.ts'), 'utf8'));
   assert.equal(fs.readFileSync(path.join(clockDir, 'author.d.ts'), 'utf8'), 'export type Local = number;');
-  assert.equal(restored.load('account-a').profiles[0].revision, before + 2, 'startup finds a valid offline edit');
-  assert.match(restored.load('account-a').profiles[0].shell.files['App.tsx'], /closed app/);
+  assert.equal(restored.load('account-a').profiles[0].revision, before + 1, 'startup keeps last applied version');
+  assert.match(restored.load('account-a').profiles[0].shell.files['App.tsx'], /valid update/);
+  const stale = restored.preview('clock');
+  fs.writeFileSync(file, 'export default function App() { return null; } // newer than preview');
+  assert.throws(() => restored.manage('account-a', { action: 'apply', projectId: 'clock', version: stale.version }), /widget_draft_changed/);
+  assert.equal(restored.load('account-a').profiles[0].revision, before + 1, 'stale apply keeps active snapshot');
+  const latest = restored.preview('clock');
+  const applied = restored.manage('account-a', { action: 'apply', projectId: 'clock', version: latest.version });
+  assert.equal(applied.profiles[0].revision, before + 2);
+  assert.equal(applied.instances.length, layouts.length, 'applying an update does not add an instance');
+  assert.deepEqual(applied.instances, layouts, 'apply preserves instance geometry and identity');
   assert.equal(restored.load('account-a').profiles.length, 1, 'watching leaves new draft projects uninstalled');
   assert.equal(restored.load('account-a').instances[0].id, second.id, 'layout survives restart');
   restored.manage('account-a', { action: 'remove', id: first.id });
@@ -108,7 +124,9 @@ try {
     ...starter,
     shell: { ...starter.shell, files: { 'App.tsx': source, 'widget.json': settings } },
   });
-  const fromGuide = restored.manage('starter', { action: 'install', projectId: starter.id });
+  const initial = restored.preview(starter.id);
+  const fromGuide = restored.manage('starter', { action: 'apply', projectId: starter.id, version: initial.version });
+  assert.equal(fromGuide.instances.length, 1, 'applying a new project creates its first instance');
   assert.equal(fromGuide.instances[0].sizing, 'content');
   assert.equal(fromGuide.instances[0].width, 280);
   const aiExample = Array.from(docs.readme.matchAll(/```tsx\n([\s\S]*?)\n```/g), (match: RegExpMatchArray) => match[1])
@@ -131,6 +149,8 @@ try {
   });
   assert.equal(restored.manage('task-result-starter', { action: 'install', projectId: 'example-task-result' }).instances.length, 1);
   assert.match(docs.readme, /schedule_task/);
+  assert.match(docs.readme, /suggest_widget/);
+  assert.doesNotMatch(docs.readme, /There is currently no built-in widget visual-test/);
 
 
   assert.match(fs.readFileSync(path.join(root,'docs/runtime-tools.md'),'utf8'), /useToolResource/);

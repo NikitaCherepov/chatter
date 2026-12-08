@@ -24,10 +24,17 @@ export type WidgetInstance = {
 };
 export type WidgetSnapshot = {
   directory: string;
-  projects: Array<{ id: string; name: string; error?: string }>;
+  projects: Array<{ id: string; name: string; error?: string; pending?: boolean; installed?: boolean }>;
   instances: WidgetInstance[];
   profiles: AppearanceProfile[];
 };
+export type WidgetDraftPreview = { profile: AppearanceProfile; version: string };
+function draftVersion(profile: AppearanceProfile): string {
+  const canonical = (value: any): any => Array.isArray(value) ? value.map(canonical)
+    : value && typeof value === 'object' ? Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical(value[key])])) : value;
+  const { revision, ...content } = profile;
+  return createHash('sha256').update(JSON.stringify(canonical(content))).digest('hex');
+}
 export const widgetStorageId = (scope: string, id: string) =>
   'widget-' +
   createHash('sha256')
@@ -178,6 +185,7 @@ function widgetManifest(id: string, name: string) {
 export class WidgetStore {
   readonly projects: LocalAppearanceStore;
   private readonly preferences: ThemeStorage;
+  private readonly checkedDrafts = new Map<string, AppearanceProfile>();
   private readonly failedUpdates = new Map<string, { profile: AppearanceProfile; error: string }>();
   constructor(
     readonly directory: string,
@@ -206,7 +214,7 @@ export class WidgetStore {
         },
       });
     }
-    this.refreshInstalledProjects();
+    this.inspectDrafts();
   }
   private upgradeBuiltinDraft(widget: (typeof builtinWidgets)[number], directory: string) {
     try {
@@ -244,34 +252,30 @@ export class WidgetStore {
       assets: profile.shell.assets,
     });
   }
-  private refreshInstalledProjects() {
-    for (const installed of this.projects.load().appearance.profiles) {
+  private inspectDrafts() {
+    for (const draft of this.projects.load().workspace.drafts) {
       try {
-        const draft = this.projects.readDraft(installed.id);
-        if (isDeepStrictEqual(draft, installed)) {
-          this.failedUpdates.delete(installed.id);
-          continue;
-        }
-        if (isDeepStrictEqual(draft, this.failedUpdates.get(installed.id)?.profile)) continue;
+        const profile = this.projects.readDraft(draft.id);
+        if (isDeepStrictEqual(profile, this.checkedDrafts.get(draft.id))) continue;
+        this.checkedDrafts.set(draft.id, profile);
         try {
-          this.validateProject(draft);
+          this.validateProject(profile);
+          this.failedUpdates.delete(draft.id);
         } catch (error) {
-          this.failedUpdates.set(installed.id, { profile: draft, error: (error as Error).message });
-          continue;
+          this.failedUpdates.set(draft.id, { profile, error: (error as Error).message });
         }
-        // An external editor can replace a file while compilation is in progress.
-        if (!isDeepStrictEqual(draft, this.projects.readDraft(installed.id))) continue;
-        this.projects.save(draft, false);
-        this.failedUpdates.delete(installed.id);
-      } catch {
-        // A missing or partially written draft leaves the installed snapshot in place.
-      }
+      } catch { /* load() reports incomplete drafts without replacing the saved version. */ }
     }
+  }
+  preview(id: string): WidgetDraftPreview {
+    const profile = this.projects.readDraft(id);
+    this.validateProject(profile);
+    return { profile, version: draftVersion(profile) };
   }
   watch(callback: () => void) {
     return this.projects.watch(() => {
       try {
-        this.refreshInstalledProjects();
+        this.inspectDrafts();
       } catch (error) {
         console.error('Unable to refresh installed widgets', error);
       }
@@ -297,7 +301,7 @@ export class WidgetStore {
   load(scope: string): WidgetSnapshot {
     const snapshot = this.projects.load(),
       catalog = new Map<string, WidgetSnapshot['projects'][number]>(
-        snapshot.appearance.profiles.map((p) => [p.id, { id: p.id, name: p.name }]),
+        snapshot.appearance.profiles.map((p) => [p.id, { id: p.id, name: p.name, installed: true, pending: false }]),
       );
     for (const draft of snapshot.workspace.drafts) {
       try {
@@ -308,7 +312,9 @@ export class WidgetStore {
           : failed && isDeepStrictEqual(p, failed.profile)
             ? failed.error
             : undefined;
-        catalog.set(p.id, { id: p.id, name: p.name, error });
+        const saved = snapshot.appearance.profiles.find(item => item.id === p.id);
+        catalog.set(p.id, { id: p.id, name: p.name, error, installed: !!saved,
+          pending: !saved || draftVersion(p) !== draftVersion(saved) });
       } catch (error: any) {
         catalog.set(draft.id, {
           id: draft.id,
@@ -335,15 +341,20 @@ export class WidgetStore {
       };
     }
     if (command?.action === 'read-draft') return this.projects.readDraft(command.id);
-    if (command?.action === 'install') {
-      const profile = this.projects.readDraft(command.projectId);
+    if (command?.action === 'preview') return this.preview(command.projectId);
+    if (command?.action === 'install' || command?.action === 'apply') {
+      const saved = this.projects.load().appearance.profiles.find(item => item.id === command.projectId);
+      const profile = command.installedOnly && saved ? saved : this.projects.readDraft(command.projectId);
+      if (command.action === 'apply' && command.version !== draftVersion(profile)) throw Error('widget_draft_changed');
       const installed = this.projects.load().appearance.profiles.find((item) => item.id === profile.id);
       if (!isDeepStrictEqual(profile, installed)) {
         this.validateProject(profile);
+        if (command.action === 'apply' && draftVersion(this.projects.readDraft(profile.id)) !== command.version)
+          throw Error('widget_draft_changed');
         this.projects.save(profile, false);
       }
       this.failedUpdates.delete(profile.id);
-      if (command.updateOnly) return this.load(scope);
+      if (command.updateOnly || command.action === 'apply' && this.instances(scope).some(item => item.projectId === profile.id)) return this.load(scope);
       let size: any = {}, sizing: 'content' | 'fixed' = 'content';
       try {
         const config = JSON.parse(profile.shell?.files['widget.json'] ?? '{}');
@@ -428,7 +439,7 @@ export class WidgetStore {
       path.join(this.directory, 'WIDGETS.md'),
       `# Chatter widgets
 
-Write the widget's React content in .drafts/<id>. Add a new project from Settings → Widgets. Installed projects use the shared @chatter/ui SDK and scope their CSS to the widget. Chatter supplies placement, sizing, collapse, dragging and removal. Widget code runs as trusted local application code.
+Write the widget's React content in .drafts/<id>. Call suggest_widget({id}) when a draft is ready for user preview and application. New projects can also be added from Settings → Widgets. Installed projects use the shared @chatter/ui SDK and scope their CSS to the widget. Chatter supplies placement, sizing, dragging and removal. Widget code owns its content, navigation and any expand/collapse action inside that content. Widget code runs as trusted local application code.
 
 ## Pick the behavior the user asked for
 
@@ -467,15 +478,18 @@ To match Chatter's design, use the shared controls below and the theme variables
 
 - Start with WidgetSurface, WidgetRow and WidgetMetric from @chatter/ui. Put the primary input in WidgetSurface controls and compact actions such as Toggle in actions. The heading title and icon are optional.
 - Use Select for choice lists, Button for actions, Toggle for confirmed binary state, and WidgetSlider for ranges. Label controls, including when a short layout hides a visible label. Native controls use the app's typography, colors and focus styles automatically. Share these components across placements and use widget CSS only for project-specific presentation.
-Design the widget for the three sizes already used in Chatter. Reuse its data and controls, and choose how much detail fits the available space.
+Design the widget for four example rectangles used in Chatter. Reuse its data and controls, and choose how much detail fits the actual available space.
 
 | Size | Typical space | Content |
 | --- | --- | --- |
-| Strip | About 240–360 px wide and 40–64 px high, usually in the header | One row with the main reading and primary control. |
-| Full card | About 280–420 px wide and 180–400 px high, with height growing with content | Readings, controls, labels and useful details. This is the default size. |
-| Mini | About 100–200 px wide and 64–140 px high, usually beside the composer | The main reading and primary action. Group controls tightly and hide secondary details first. |
+| Strip | About 240–360 px wide and 40–64 px high, usually in the header; for example 280 × 48 | One row with the main reading and primary control. |
+| Full card | About 280–420 px wide and 180–400 px high, with height growing with content; for example 320 × 240 | Readings, controls, labels and useful details. This is the default size. |
+| Mini | A small or shallow slot, for example 96 × 72 or a wider 196 × 64 | A useful main reading or item preview and its primary action. Choose by both width and height. |
+| Compact card | About 160–240 px wide and 100–180 px high; for example 180 × 120 | An intermediate card, roughly half the full card's width and height. Keep the primary reading, primary action and a useful control group, such as a slider or stepper. Add a secondary reading when it fits. |
 
-These dimensions are examples. Always use the actual available width and height, and keep the primary picker, slider or action usable in every presentation. Mini means a small amount of space and a compact composition. A range can keep its keyboard-operable input and readable value while dropping optional step buttons.
+These dimensions are examples. Always use the actual available width and height, and keep the primary picker, slider or action usable in every size. The lower composer area can provide either a compact card or a mini rectangle, depending on the gutter, window dimensions and other widgets. Both composer-left and composer-right can receive either size. A wide but shallow slot is still small: width alone does not make it a full or compact card.
+
+Handle the intermediate rectangle explicitly in the widget's responsive design. At about 180 × 120, use a compact arrangement of shared controls with useful details. Reserve the minimal reading-and-action arrangement for the genuinely tiny rectangle. Evaluate both width and available height as the host resizes or rearranges widgets. A range can keep its keyboard-operable input and readable value while dropping optional step buttons.
 
 - WidgetSurface adapts to the host layout. For custom content read useWidget()?.layout.width, height and placement, or use CSS container queries. Keep viewport changes live. For a fixed viewport, the available width and height determine which arrangement fits. The existing shape hint is also available for custom layouts.
 - The same widget can also open in an external window, using the full card by default. Share its entry, components and SDK data. A user can request a different design.
@@ -483,6 +497,32 @@ These dimensions are examples. Always use the actual available width and height,
 - Moving between windows can remount the React tree. Save durable values with useThemeStorage. If an action needs to finish saving before the widget closes, await meta.flush() and check its boolean result.
 - With layout.sizing === 'content', keep the body in normal document flow and choose the arrangement from width and placement. The host measures the height of the rendered content. Use height breakpoints when layout.sizing === 'fixed'.
 - widget.json defaultSize gives the preferred initial size. Use sizing:"content" for normal widgets and sizing:"fixed" for a canvas, game or other UI needing a stable viewport. Chatter handles movement and resizing.
+
+## Interaction and overflow
+
+- Decide the useful job of each size before writing it. A smaller widget should preserve the main reading or item and the action the user needs. A status badge, refresh control and total count alone are appropriate only when they fulfil the requested purpose. Remove secondary labels and decoration before removing the useful content.
+- For a collection, keep every loaded item reachable. In a small preview, show one item with labelled Previous/Next controls and its position among the loaded items. In a full card, normally render the loaded list in a scrollable region. Slicing the array silently is not scrolling. If data is paginated, distinguish loaded items, total items and the current page; a total count is not an unread count unless the source says so.
+- Give the actual scrolling region min-height:0 and overflow-y:auto inside a bounded flex/grid layout. Keep headers and primary actions outside it. Avoid competing outer and inner scrollbars. In content sizing, bound a long list so it can scroll instead of growing the window indefinitely.
+- Controls with the same role in one toolbar should use the same box size and aligned centers. A compact account/device badge can be a single initial with a full-name tooltip and accessible name. Give it a fixed flex basis so it cannot stretch into an empty button. Do not duplicate the initial beside the same name. Keep Select addresses/labels on one line with ellipsis and keep its trigger proportional to adjacent controls.
+- Make icon actions recognizable and label them with title and aria-label. Refresh rereads data; Previous/Next changes the displayed item; Expand/Collapse changes the content view. These are distinct actions. Preserve the selected item when returning from its details. Disable navigation at the ends or make wrapping explicit.
+- Chatter does not automatically expand arbitrary custom content into a reader. Implement the detail view and an obvious Back/Close action. A dialog or popover may escape the embedded card inside the current application window, but cannot extend beyond a separate Windows window or resize it automatically. Provide a usable reader for that window's available space rather than assuming it has the main chat viewport.
+
+For example, a bounded collection can use this CSS structure with the same shared row component in its preview and list:
+
+\`\`\`css
+.collection { display:flex; flex-direction:column; min-height:0; height:100%; }
+.collection__toolbar { display:flex; align-items:center; flex:none; gap:6px; }
+.collection__list { flex:1; min-height:0; overflow-y:auto; }
+/* Set data-content from layout.sizing === "content" in your JSX. */
+.collection[data-content] { height:auto; }
+.collection[data-content] .collection__list { flex:none; max-height:300px; }
+\`\`\`
+
+## Preview and apply
+
+Call suggest_widget({id}) after creating or updating a draft. Use checkOnly:true for build diagnostics without showing a proposal. Only the user applies the draft. The installed widget continues using the last applied version. Open preview refreshes when draft files change; its size controls and resize handle let the user try the different rectangles.
+
+Keep the useful content and primary action available at the four example sizes and at wide shallow sizes. Use the same entry and SDK components for the preview and installed widget. Preview preferences are isolated from installed instance preferences. Normal tool permissions and confirmations still apply to real actions in the preview.
 
 ## SDK and files
 
@@ -568,7 +608,7 @@ export default function App() {
 THEMES.md documents the manifest, allowed imports, project limits and local assets. Keep project files and README.md in .drafts/<id>. Chatter manages .saved, .state.json and widget instance storage. HTML projects use shell.language html and an index.html entry when needed.
 
 ## Editing
-Changes to installed projects apply automatically after Chatter validates the draft. Invalid or incomplete drafts keep the current installed version. New projects are added in Settings → Widgets. A runtime error stays within its own widget and offers restart/remove.
+Draft edits refresh an open preview but never publish automatically. suggest_widget({id}) offers Preview and Apply; Settings → Widgets also shows pending updates. Apply publishes the reviewed version to installed instances, keeping their placement, size and saved preferences. A changed draft must be reviewed again before it can be applied. Invalid or incomplete drafts keep the current installed version. A runtime error stays within its own widget and offers restart/remove.
 `,
     );
   }

@@ -107,8 +107,31 @@
   min-width: 0;
   padding: 20px;
 }
+.projectHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-bottom: 16px;
+}
+.projectTitle { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; min-width: 0; }
+.previewButton {
+  flex: none;
+  background: transparent;
+  padding: 5px 8px;
+  font-size: calc(12px * var(--appearance-ui-scale, 1));
+}
+.updateBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: calc(10px * var(--appearance-ui-scale, 1));
+  color: var(--text-secondary);
+  &::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: var(--accent-icon, var(--accent)); }
+}
 .projectHeading {
-  margin: 0 0 16px;
+  margin: 0;
   font-size: calc(14px * var(--appearance-ui-scale, 1));
   font-weight: 600;
 }

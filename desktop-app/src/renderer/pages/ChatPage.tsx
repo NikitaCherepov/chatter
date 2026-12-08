@@ -18,6 +18,8 @@ import {useThemeEffectsBridge} from '../lib/use-theme-effects';
 import { nativeSettingsTarget } from '../lib/settings-catalog';
 import { CHAT_LAYOUT_SIDEBAR_WIDTH, DEFAULT_CHAT_LAYOUT, parseChatLayoutProfile, type ChatLayoutProfile } from '../lib/chat-layout-schema';
 import { ChatComposerDock } from '../components/ChatComposerDock';
+import { WidgetConfirmation } from '../components/WidgetConfirmation';
+import type { WidgetProposal } from '../lib/widget-preview';
 import { AppearanceConfirmation, type AppearanceProposal } from '../components/AppearanceConfirmation';
 import { AppearanceShell, useCurrentAppearance, useAppearanceShellTheme } from '../components/AppearanceShell';
 import { canRunAppearanceAction, canReadAppearanceDocument, type AppearanceBridgeRequest, type AppearanceShellAction, type AppearanceShellState } from '../../main/appearance-shell-types';
@@ -531,6 +533,7 @@ type MessageItemProps = {
   searchHighlightQuery: string;
   streamingState: 'idle' | 'reasoning' | 'content' | 'done';
   editingText: string;
+  editingWidth?: number;
   sending: boolean;
   regenHintText: string;
   showTokens: boolean;
@@ -592,6 +595,7 @@ const MessageItem = React.memo(function MessageItem({
   searchHighlightQuery,
   streamingState,
   editingText,
+  editingWidth,
   sending,
   regenHintText,
   showTokens,
@@ -620,8 +624,6 @@ const MessageItem = React.memo(function MessageItem({
 }: MessageItemProps) {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage || i18n.language;
-  const messageGroupRef = useRef<HTMLDivElement>(null);
-  const messageWidthRef = useRef<number>();
   const editTextareaRef = useRef<HTMLTextAreaElement>(null);
 
   useLayoutEffect(() => {
@@ -635,16 +637,6 @@ const MessageItem = React.memo(function MessageItem({
     // Focus the editor without asking Chromium to scroll the message history.
     if (isEditing) editTextareaRef.current?.focus({ preventScroll: true });
   }, [isEditing]);
-
-  useLayoutEffect(() => {
-    const element = messageGroupRef.current;
-    if (!element || msg.role !== 'user' || !isOwnUser || isEditing) return;
-    const rememberWidth = () => { messageWidthRef.current = element.getBoundingClientRect().width; };
-    rememberWidth();
-    const observer = new ResizeObserver(rememberWidth);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [msg.id, msg.role, isOwnUser, isEditing]);
 
   const intuition = msg.streamingIntuition ?? msg.usage?.intuition;
   const reasoningOpen = isReasoningOpen;
@@ -851,8 +843,8 @@ const MessageItem = React.memo(function MessageItem({
   return (
     <div
       className={`${s.messageGroup} ${msg.role === 'user' && isOwnUser ? s.messageGroupUser : msg.role === 'assistant' ? s.messageGroupAssistant : ''} ${reasoningOpen || isToolCallsOpen || isRegenHintOpen ? s.messageGroupRaised : ''} ${msg.archived ? s.messageArchived : ''}`}
-      ref={messageGroupRef}
-      style={msg.role === 'user' && isOwnUser && isEditing ? { width: messageWidthRef.current } : undefined}
+      data-editing={isEditing || undefined}
+      style={msg.role === 'user' && isOwnUser && isEditing ? { width: editingWidth } : undefined}
       data-message-id={msg.id}
     >
       <div className={s.messageLayout}>
@@ -1554,6 +1546,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   const msgMenuTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [editingMsgId, setEditingMsgId] = useState<number | null>(null);
   const [editingText, setEditingText] = useState('');
+  const [editingWidth, setEditingWidth] = useState<number>();
   const [renamingChatId, setRenamingChatId] = useState<number | null>(null);
   const [renamingTitle, setRenamingTitle] = useState('');
   const [deletingChatId, setDeletingChatId] = useState<number | null>(null);
@@ -1657,9 +1650,11 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   const confirmationComposer = useConfirmationComposer(viewChatId);
   const confirmationArrivalRef = useRef(new Map<string, number>());
   const [appearanceProposals,setAppearanceProposals]=useState<AppearanceProposal[]>([]);
+  const [widgetProposals, setWidgetProposals] = useState<WidgetProposal[]>([]);
   const [layoutProposals, setLayoutProposals] = useState<ChatLayoutProposal[]>([]);
   useEffect(() => {
     setAppearanceProposals([]);
+    setWidgetProposals([]);
     setLayoutProposals([]);
   }, [viewChatId, user?.id]);
 
@@ -2739,6 +2734,13 @@ function DesktopChatPage({viewId}:{viewId:string}) {
         setLayoutProposals(items => items.some(item => item.proposal_id === value.proposal_id)
           ? items : [...items, { proposal_id: value.proposal_id, profile }]);
       } catch { /* Ignore invalid payloads from an incompatible server. */ }
+      return;
+    }
+    if (action.action === 'suggest_widget' && action.value) {
+      const value = action.value as WidgetProposal;
+      if (typeof value.proposal_id !== 'string' || typeof value.projectId !== 'string' || typeof value.version !== 'string' || typeof value.scope !== 'string') return;
+      if (!confirmationArrivalRef.current.has(value.proposal_id)) confirmationArrivalRef.current.set(value.proposal_id, confirmationArrivalRef.current.size);
+      setWidgetProposals(items => [...items.filter(item => item.projectId !== value.projectId || item.scope !== value.scope), value]);
       return;
     }
     if(action.action==='suggest_appearance'&&action.value){
@@ -4215,6 +4217,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     closeMsgMenu();
     const msg = messages.find(m => m.id === messageId);
     if (!msg) return;
+    setEditingWidth(messagesScrollRef.current?.getMessageWidth(messageId));
     messagesScrollRef.current?.preservePosition(messageId);
     setEditingMsgId(messageId);
     setEditingText(msg.content);
@@ -5625,6 +5628,8 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     )),
     // Keep the proposal for cancel/restore, but remove both its native dialog
     // and projected theme card while the user is trying the proposed interface.
+    ...widgetProposals.map(proposal => <WidgetConfirmation key={proposal.proposal_id} proposal={proposal}
+      onResolved={() => setWidgetProposals(items => items.filter(item => item.proposal_id !== proposal.proposal_id))} />),
     ...appearanceProposals.filter(proposal => proposal.profile.id !== appearancePreview?.id)
       .map(proposal=><AppearanceConfirmation key={proposal.proposal_id} proposal={proposal} onResolved={()=>setAppearanceProposals(items=>items.filter(item=>item.proposal_id!==proposal.proposal_id))}/>),
     ...pendingRunbooks.map(rb => (
@@ -7470,6 +7475,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
                   }
                   streamingState={msg.id === streamingMsgId ? streamingState : 'idle'}
                   editingText={editingMsgId === msg.id ? editingText : ''}
+                  editingWidth={editingMsgId === msg.id ? editingWidth : undefined}
                   sending={sending}
                   regenHintText={regenHintMsgId === msg.id ? regenHintText : ''}
                   showTokens={showTokens}
@@ -8940,7 +8946,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   };
   const shellVisible = Boolean(appearanceShell && shellOpen && !showSettings && !libraryOpen
     && !showAttachModal && !nativeConfirmationRequired && (shellHandlesConfirmations || !confirmationCards.some(card =>
-      card.type !== AppearanceConfirmation && card.type !== ChatLayoutConfirmation)));
+      card.type !== AppearanceConfirmation && card.type !== WidgetConfirmation && card.type !== ChatLayoutConfirmation)));
 
   const widgetView = shellVisible ? shellView : viewChatId && !libraryOpen ? 'conversation' : 'home';
   const widgetState = useMemo<AppearanceShellState>(() =>
@@ -8951,7 +8957,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
       data-layout-density={layout.chatList} data-layout-messages={layout.messages}
       data-layout-custom={Boolean(activeLayout || layoutPreview)}
     >
-      {hasWidgets && createPortal(<WidgetsHost loadWidgets={false} bridge={{
+      {createPortal(<WidgetsHost loadWidgets={false} bridge={{
         state: widgetState,
         onAction: action => handleShellAction(action, true),
         onRequest: (request, context) => readShellDocument(request, context, 'widget'),

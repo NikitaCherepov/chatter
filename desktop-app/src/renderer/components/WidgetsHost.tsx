@@ -56,16 +56,20 @@ import type { WidgetInstance } from "../../main/widgets";
 import type { AppearanceProfile } from "../lib/appearance-schema";
 import type { AppearanceShellState } from "../../main/appearance-shell-types";
 import s from "./WidgetsHost.module.scss";
+import { WidgetPreviewController } from "./WidgetPreview";
+import { WidgetWorkspaceContext } from "../lib/widget-workspace-context";
 
 type WidgetHostProps = { bridge?: WidgetWorkspace; loadWidgets?: boolean };
-const WorkspaceContext = React.createContext<WidgetWorkspace | undefined>(undefined);
 
 export function WidgetsHost({ bridge, loadWidgets = true }: WidgetHostProps = {}) {
   const recovery = useRendererRecovery();
+  const widgets = useWidgets(loadWidgets && recovery.ready && !recovery.safeMode);
   if (!recovery.ready || recovery.safeMode) return null;
-  return <WorkspaceContext.Provider value={bridge}>
-    <WidgetsHostContent loadWidgets={loadWidgets} />
-  </WorkspaceContext.Provider>;
+  const hasEmbedded = widgets.data?.instances.some(item => !['desktop', 'tray', 'taskbar'].includes(item.placement));
+  return <WidgetWorkspaceContext.Provider value={bridge}>
+    {hasEmbedded && <WidgetsHostContent loadWidgets={false} />}
+    <WidgetPreviewController />
+  </WidgetWorkspaceContext.Provider>;
 }
 function WidgetsHostContent({ loadWidgets }: { loadWidgets: boolean }) {
   // Read the optimistic layout in the same render that removes the drag preview.
@@ -621,7 +625,7 @@ function WidgetWindow({
     reduced,
   ]);
   const moving = dragging || settling;
-  const bridge = React.useContext(WorkspaceContext);
+  const bridge = React.useContext(WidgetWorkspaceContext);
   const notifications = React.useSyncExternalStore(themeNotifications.subscribe, themeNotifications.getSnapshot).state;
   const state: AppearanceShellState = useMemo(
     () => widgetShellState(scope, freeDrag ? { ...instance, shape: "auto", sizing: "fixed" } : instance, freeDrag ? WIDGET_DRAG_SIZE : measured, palette, bridge?.state, notifications),

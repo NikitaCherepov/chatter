@@ -315,7 +315,7 @@ try {
     ).outputText,
     context,
   );
-  assert.equal(context.definitions.length, 2);
+  assert.equal(context.definitions.filter((item: any) => ['get_theme_docs', 'suggest_appearance'].includes(item.function.name)).length, 2);
   assert.equal(modularToolDefinitions.some(tool => desktopToolDefinitions.includes(tool)), false, 'desktop tools must not become generic server tools');
   const docsTool = context.definitions.find((item: any) => item.function.name === 'get_theme_docs').function;
   const proposalTool = context.definitions.find((item: any) => item.function.name === 'suggest_appearance').function;
@@ -387,6 +387,15 @@ try {
   assert.equal(JSON.parse(await context.tool('suggest_appearance', { id: 'local-theme' })).error, 'desktop_not_connected');
   assert.deepEqual(getAppearance(101), before, 'local theme tools never read, save or apply database themes');
   context.appearanceOffline = false;
+  const widgetTool = context.definitions.find((item: any) => item.function.name === 'suggest_widget').function;
+  assert.deepEqual(widgetTool.parameters.required, ['id']);
+  assert.equal(widgetTool.parameters.properties.apply, undefined, 'bot cannot apply a widget');
+  assert.equal(JSON.parse(await context.tool('suggest_widget', { id: 'clock' })).status, 'proposed');
+  assert.deepEqual(JSON.parse(JSON.stringify(context.appearanceIpc.at(-1))), { userId: 101, type: 'widget_workspace', payload: { action: 'preview', id: 'clock', checkOnly: false } });
+  assert.equal(JSON.parse(await context.tool('suggest_widget', { id: 'clock', checkOnly: true })).status, 'valid');
+  assert.equal(JSON.parse(await context.tool('suggest_widget', { id: '../escape' })).error, 'widget_invalid');
+  assert.equal(JSON.parse(await context.tool('suggest_widget', { id: 'clock', files: {} })).error, 'widget_invalid');
+  assert.deepEqual(getAppearance(101), before, 'widget proposals do not apply themes');
   context.desktopActionSink = { value: null };
   const caps = schema.APPEARANCE_CAPABILITIES;
   for (const motion of Object.values(caps.motion.presets)) {

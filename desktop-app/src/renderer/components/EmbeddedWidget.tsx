@@ -47,6 +47,7 @@ class WidgetErrorBoundary extends React.Component<
 export function EmbeddedWidget(props: {
   scope?: string;
   instanceId?: string;
+  preview?: { projectId: string; version: string; session: string };
   project: AppearanceProject;
   state: AppearanceShellState;
   speechSource?: WidgetSpeechSource;
@@ -217,6 +218,7 @@ export function EmbeddedWidget(props: {
       const prepared = await window.electronAPI.prepareEmbeddedWidget({
         scope: props.scope,
         instanceId: props.instanceId,
+        preview: props.preview,
       });
       token = prepared.token;
       hostVisible = prepared.hostVisible;
@@ -356,7 +358,7 @@ export function EmbeddedWidget(props: {
         void window.electronAPI.releaseEmbeddedWidget(token).catch(() => {});
       runtime.current = undefined;
     };
-  }, [props.scope, props.instanceId, props.project, props.speechSource]);
+  }, [props.scope, props.instanceId, props.project, props.speechSource, props.preview?.version]);
   React.useEffect(() => {
     for (const [key, value] of Object.entries(
       state.widget?.palette ?? {},

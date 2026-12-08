@@ -21,6 +21,7 @@ export type ChatMessagesScrollMetrics = {
 
 export type ChatMessagesScrollHandle = {
   getMetrics: () => ChatMessagesScrollMetrics | null;
+  getMessageWidth: (messageId: number) => number | undefined;
   preservePosition: (messageId?: number) => void;
   scrollTo: (target: number | 'end', options?: { immediate?: boolean }) => void;
   scrollToMessage: (messageId: number, options?: { immediate?: boolean }) => boolean;
@@ -235,6 +236,11 @@ export const ChatMessagesScroll = forwardRef<ChatMessagesScrollHandle, Props>(fu
 
   useImperativeHandle(ref, () => ({
     preservePosition,
+    getMessageWidth: messageId => {
+      const row = contentRef.current?.querySelector<HTMLElement>('[data-virtual-row-id="' + messageId + '"]');
+      const element = row?.querySelector<HTMLElement>('[data-message-id]') ?? row;
+      return element?.getBoundingClientRect().width || undefined;
+    },
     getMetrics: () => {
       const wrapper = wrapperRef.current;
       return wrapper

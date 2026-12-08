@@ -56,9 +56,10 @@ assert.ok(editorJsx, 'ChatPage message editor not found');
 const editFixture = String.raw`
 function EditHistoryApp() {
   const [messages, setMessages] = useState(() => Array.from({length: 40}, (_, n) =>
-    ({...(n < 30 ? makeItem(n + 1) : {id: n + 1, content: 'Короткое сообщение ' + (n + 1)}), role: 'user', user_id: 1})));
+    ({...(n < 30 ? makeItem(n + 1) : {id: n + 1, content: n === 35 ? 'Ок' : 'Короткое сообщение ' + (n + 1)}), role: 'user', user_id: 1})));
   const [editingMsgId, setEditingMsgId] = useState(null);
   const [editingText, setEditingText] = useState('');
+  const [editingWidth, setEditingWidth] = useState();
   window.replaceLastEditMessage = content => setMessages(prev => prev.map(m => m.id === 40 ? {...m, content} : m));
   const messagesScrollRef = scroller;
   const closeMsgMenu = () => {};
@@ -79,12 +80,18 @@ function EditHistoryApp() {
   return <ChatMessagesScroll ref={scroller} className={s.messages} contentClassName={s.messagesContent}
     resetKey={1} positionScope="edit-fixture" virtualize>
     {messages.map(msg => <VirtualMessage key={msg.id} id={msg.id} revision={msg} keepMounted={msg.id === editingMsgId}>
-      <div className={s.messageGroup} data-message-id={msg.id}>
-        <div className={s.metaRow}>Vega</div>
-        <button data-edit={msg.id} onClick={() => handleStartEdit(msg.id)}>Редактировать</button>
-        {msg.id === editingMsgId ? <Editor msg={msg} editingText={editingText}
-          onSetEditingText={onSetEditingText} onSaveEdit={onSaveEdit} onCancelEdit={onCancelEdit}/> :
-          <MarkdownRenderer content={msg.content} deferOffscreen/>}
+      <div className={s.messageGroup + ' ' + s.messageGroupUser} data-message-id={msg.id}
+        data-editing={msg.id === editingMsgId || undefined}
+        style={msg.id === editingMsgId ? {width:editingWidth} : undefined}>
+        <div className={s.messageLayout}><div className={s.messageColumn}>
+          <div className={s.metaRow}>Vega</div>
+          <button data-edit={msg.id} onClick={() => handleStartEdit(msg.id)}>Редактировать</button>
+          <div className={s.bubbleWrap}><div className={s.bubbleUser}>
+            {msg.id === editingMsgId ? <Editor msg={msg} editingText={editingText}
+              onSetEditingText={onSetEditingText} onSaveEdit={onSaveEdit} onCancelEdit={onCancelEdit}/> :
+              <div className={s.bubbleTextPlain}>{msg.content}</div>}
+          </div></div>
+        </div></div>
       </div>
     </VirtualMessage>)}
   </ChatMessagesScroll>;
@@ -483,19 +490,22 @@ app
 
     // Editing must neither focus-scroll nor keep following the tail during layout changes.
     await load('edit');
-    for (const id of [35, 40, 15]) {
-      if (id === 15) await js('window.scroller.current.scrollToMessage(15,{immediate:true})');
+    for (const id of [35, 36, 40, 15]) {
+      if (id !== 40) await js('window.scroller.current.scrollToMessage('+id+',{immediate:true})');
       else await js('window.scroller.current.scrollTo("end",{immediate:true})');
       await until('!!Array.from(document.querySelectorAll("[data-message-id]")).find(e=>e.dataset.messageId==="' + id + '")');
       await sleep(100);
       const messageTop = 'Array.from(document.querySelectorAll("[data-message-id]")).find(e=>e.dataset.messageId==="' + id + '").getBoundingClientRect().top';
       const before = await js(messageTop);
+      const beforeWidth = await js('Array.from(document.querySelectorAll("[data-message-id]")).find(e=>e.dataset.messageId==="' + id + '").getBoundingClientRect().width');
       await js('Array.from(document.querySelectorAll("[data-edit]")).find(e=>e.dataset.edit==="' + id + '").click()');
       await until('document.activeElement?.tagName === "TEXTAREA"');
       await sleep(150);
       assert.ok(Math.abs(await js(messageTop) - before) <= 2, 'opening editor must keep message ' + id + ' in place');
-      const editor = await js('(()=>{const e=document.querySelector("textarea");return {top:e.getBoundingClientRect().top,bottom:e.getBoundingClientRect().bottom,scroll:e.scrollHeight,height:e.clientHeight}})()');
+      const editor = await js('(()=>{const e=document.querySelector("textarea");return {top:e.getBoundingClientRect().top,bottom:e.getBoundingClientRect().bottom,scroll:e.scrollHeight,height:e.clientHeight,width:e.getBoundingClientRect().width,messageWidth:e.closest("[data-message-id]").getBoundingClientRect().width,actionsFit:[...e.parentElement.querySelectorAll("button")].every(b=>b.getBoundingClientRect().right<=e.parentElement.getBoundingClientRect().right+1)}})()');
       assert.ok(editor.top < 700 && editor.bottom > 0, 'editor must stay visible');
+      assert.ok(Math.abs(editor.messageWidth-beforeWidth)<=1, 'editor must preserve the exact original message width');
+      assert.ok(editor.actionsFit,'editor actions fit even a very short message');
       if (id === 15) assert.ok(editor.scroll > editor.height, 'long editor uses its own scroll');
       if (id === 35) {
         await wc.insertText('Правка ');
@@ -511,7 +521,7 @@ app
       await sleep(150);
       assert.ok(Math.abs(await js(messageTop) - before) <= 2, 'saving or cancelling editor must preserve reading position');
     }
-    // A formatted last answer can shrink below the viewport when edited.
+    // A long last user message can shrink below the viewport when edited.
     // At the exact bottom Chromium otherwise clamps scrollTop and rearms bottom pinning.
     await js('window.replaceLastEditMessage(Array.from({length:12},(_,i)=>"Paragraph "+i+"\\n\\n").join(""))');
     await sleep(100);

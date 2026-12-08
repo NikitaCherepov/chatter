@@ -976,9 +976,9 @@ export async function sendChatMessage(text: string, chatId: number, images?: Cha
 // ---------- SSE Streaming (fallback, kept for reference) ----------
 
 export type DesktopActionPayload = {
-  action: 'open_widget' | 'close_widget' | 'set_widget_data' | 'open_note' | 'read_widget_state' | 'toggle_panel' | 'execute_macro' | 'suggest_macro' | 'suggest_appearance' | 'suggest_chat_layout' | 'devops_confirmation' | 'suggest_devops_runbook' | 'suggest_server_creds_update' | 'mcp_confirmation' | 'mcp_install_progress' | 'pc_command_confirmation' | 'confirmation_resolved' | 'browser_action_confirmation' | 'browser_action_confirmation_resolved' | 'browser_download_confirmation' | 'browser_download_confirmation_resolved' | 'file_action_confirmation' | 'edit_file_lines_confirmation' | 'email_confirmation' | 'chat_title_update' | 'screen_capture_confirmation' | 'webcam_capture_confirmation' | 'suggest_chat_link';
+  action: 'open_widget' | 'close_widget' | 'set_widget_data' | 'open_note' | 'read_widget_state' | 'toggle_panel' | 'execute_macro' | 'suggest_macro' | 'suggest_appearance' | 'suggest_widget' | 'suggest_chat_layout' | 'devops_confirmation' | 'suggest_devops_runbook' | 'suggest_server_creds_update' | 'mcp_confirmation' | 'mcp_install_progress' | 'pc_command_confirmation' | 'confirmation_resolved' | 'browser_action_confirmation' | 'browser_action_confirmation_resolved' | 'browser_download_confirmation' | 'browser_download_confirmation_resolved' | 'file_action_confirmation' | 'edit_file_lines_confirmation' | 'email_confirmation' | 'chat_title_update' | 'screen_capture_confirmation' | 'webcam_capture_confirmation' | 'suggest_chat_link';
   target?: string;
-  value?: { proposal_id?: string; profile?: import('./appearance-schema').AppearanceProfile | import('./chat-layout-schema').ChatLayoutProfile; local_draft?: string; title?: string; content?: string; note_id?: number; macro_name?: string; target_path?: string; description?: string; commands?: string[]; confirmation_id?: string; server_name?: string; server_id?: number; host?: string; command?: string; current_username?: string; new_username?: string; reason?: string; use_ssh_key?: boolean; remove_password?: boolean; chat_id?: number; from?: string; to?: string; subject?: string; body?: string; purpose?: string; camera_name?: string };
+  value?: { projectId?: string; scope?: string; name?: string; version?: string; proposal_id?: string; profile?: import('./appearance-schema').AppearanceProfile | import('./chat-layout-schema').ChatLayoutProfile; local_draft?: string; title?: string; content?: string; note_id?: number; macro_name?: string; target_path?: string; description?: string; commands?: string[]; confirmation_id?: string; server_name?: string; server_id?: number; host?: string; command?: string; current_username?: string; new_username?: string; reason?: string; use_ssh_key?: boolean; remove_password?: boolean; chat_id?: number; from?: string; to?: string; subject?: string; body?: string; purpose?: string; camera_name?: string };
 };
 
 export type TransitStop = {
@@ -1785,9 +1785,22 @@ async function handleExecuteIpc(msg: { request_id: string; ipc_type: string; pay
     });
 
     if(ipc_type==='widget_workspace'){
-      if(payload?.action!=='docs')throw Error('widget_bad_command');
-      const me=await fetchMe();if(ws!==requestSocket)throw Error('widget_scope_changed');
-      result=await window.electronAPI.localWidgets({action:'docs',scope:JSON.stringify([API_BASE,me.id])});
+      if (!['docs', 'preview'].includes(payload?.action)) throw Error('widget_bad_command');
+      const me = await fetchMe();
+      if (ws !== requestSocket) throw Error('widget_scope_changed');
+      const scope = JSON.stringify([API_BASE, me.id]);
+      if (payload.action === 'docs') result = await window.electronAPI.localWidgets({ action: 'docs', scope });
+      else {
+        const preview = await window.electronAPI.localWidgets({ action: 'preview', scope, projectId: payload.id });
+        if (ws !== requestSocket) throw Error('widget_scope_changed');
+        if (payload.checkOnly === true) result = { status: 'valid', id: preview.profile.id, name: preview.profile.name };
+        else {
+          if (!wsCallbacks.onDesktopAction) throw Error('widget_desktop_not_ready');
+          wsCallbacks.onDesktopAction({ action: 'suggest_widget', value: { proposal_id: crypto.randomUUID(), projectId: preview.profile.id,
+            name: preview.profile.name, version: preview.version, scope } });
+          result = { status: 'proposed', id: preview.profile.id, name: preview.profile.name, message: 'Sent for user preview and explicit application. Files remain a draft.' };
+        }
+      }
     } else if (scopedAppearance) {
       const service = await import('./appearance-service');
       result = await service.executeAppearanceWorkspace(payload, wsCallbacks.onDesktopAction ? profile => {

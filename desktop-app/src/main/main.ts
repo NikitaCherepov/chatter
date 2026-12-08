@@ -98,8 +98,12 @@ function widgetStore(owner: Electron.WebContents) {
 ipcMain.handle('widgets:manage', (event, payload: any) => {
   assertTrustedIpcSender(event);
   const store = widgetStore(event.sender);
+  if (payload?.action === 'close-preview') {
+    closeWidgetPreviewStorage(event.sender, payload.session);
+    return { status: 'closed' };
+  }
   const result = store.manage(payload?.scope, payload);
-  if (payload?.scope === nativeWidgetScope && ['install', 'layout', 'remove'].includes(payload?.action))
+  if (payload?.scope === nativeWidgetScope && ['install', 'apply', 'layout', 'remove'].includes(payload?.action))
     refreshNativeWidgetWindows(store);
   return result;
 });
@@ -420,9 +424,49 @@ ipcMain.handle('widgets:native-resource', (event, raw: unknown) => {
 });
 
 const interactivePreviews = new InteractivePreviews(undefined,(owner,url)=>{try{return themeStore(owner).readAsset(url);}catch{return widgetStore(owner).projects.readAsset(url);}}, themeStorage,themeToolHosts);
+// Preview state uses the same storage implementation in a disposable namespace.
+const widgetPreviewStores = new Map<string, { storage: ThemeStorage; id: string; owner: Electron.WebContents; tokens: Set<string> }>();
+let widgetPreviewDirectory: string | undefined;
+const widgetPreviewOwners = new WeakSet<Electron.WebContents>();
+function closeWidgetPreviewStorage(owner: Electron.WebContents, session?: string) {
+  for (const [key, entry] of widgetPreviewStores) {
+    if (entry.owner !== owner || session && key !== owner.id + ':' + session) continue;
+    widgetPreviewStores.delete(key);
+    for (const token of entry.tokens) embeddedWidgets.release(owner, token);
+    try { fs.unlinkSync(path.join(entry.storage.directory, entry.id + '.json')); } catch {}
+  }
+}
 ipcMain.handle('widgets:prepare-dom', (event, payload: any) => {
   assertWidgetRuntimeSender(event);
   const native = nativeWidgets.owns(event.sender);
+  if (payload?.preview) {
+    assertTrustedIpcSender(event);
+    if (native || !/^[a-f0-9-]{36}$/.test(payload.preview.session)) throw Error('widget_invalid_preview');
+    const store = widgetStore(event.sender);
+    const snapshot = store.load(payload.scope);
+    const preview = store.preview(payload.preview.projectId);
+    if (preview.version !== payload.preview.version) throw Error('widget_draft_changed');
+    const key = event.sender.id + ':' + payload.preview.session;
+    let local = widgetPreviewStores.get(key);
+    if (!local) {
+      widgetPreviewDirectory ??= fs.mkdtempSync(path.join(app.getPath('temp'), 'chatter-widget-preview-'));
+      const storage = new ThemeStorage(widgetPreviewDirectory);
+      const id = widgetStorageId(payload.scope, 'preview-' + payload.preview.session);
+      const existing = snapshot.instances.find(item => item.projectId === preview.profile.id);
+      if (existing) for (const [name, value] of Object.entries(themeStorage.read(store.storageId(payload.scope, existing.id)).values))
+        storage.request(id, { operation: 'set', key: name, value });
+      local = { storage, id, owner: event.sender, tokens: new Set() };
+      widgetPreviewStores.set(key, local);
+      if (!widgetPreviewOwners.has(event.sender)) {
+        widgetPreviewOwners.add(event.sender);
+        event.sender.once('destroyed', () => closeWidgetPreviewStorage(event.sender));
+      }
+    }
+    const prepared = embeddedWidgets.prepare(event.sender, preview.profile.shell!, local.id,
+      { scope: payload.scope, instanceId: payload.instanceId }, local.storage);
+    local.tokens.add(prepared.token);
+    return prepared;
+  }
   if (native && !nativeWidgets.allows(event.sender, payload?.scope, payload?.instanceId))
     throw Error('widget_not_found');
   const store = widgetStore(event.sender);

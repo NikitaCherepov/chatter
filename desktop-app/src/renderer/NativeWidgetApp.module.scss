@@ -78,6 +78,7 @@
 
   &::after {
     opacity: var(--grip-opacity);
+    transition: opacity 160ms ease;
     content: '';
     position: absolute;
     inset-block-start: 2px;
@@ -139,3 +140,7 @@
   }
 }
 .error { padding: 12px; color: var(--error); overflow-wrap: anywhere; }
+
+@media (prefers-reduced-motion: reduce) {
+  .drag::after { transition: none; }
+}

@@ -8,7 +8,9 @@ import {
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useWidgets } from '../lib/widgets';
+import { openWidgetPreview } from '../lib/widget-preview';
 import { Icon } from './Icon';
+import { Button } from './UiPrimitives';
 import { Select } from './Select';
 import a from './SettingsModal.module.scss';
 import shared from './AppearancePanel.module.scss';
@@ -99,7 +101,7 @@ export function WidgetsPanel({onArrange, initialProjectId}:{onArrange?:()=>void;
                   <span className={s.projectInfo}>
                     <strong>{item.name}</strong>
                     <small>
-                      {saved.length ? t('widgets.instanceCount', { count }) : t('widgets.readyToAdd')}
+                      {item.installed && item.pending ? t('widgets.preview.update') : saved.length ? t('widgets.instanceCount', { count }) : t('widgets.readyToAdd')}
                     </small>
                   </span>
                   <span className={s.chevron}>›</span>
@@ -114,16 +116,25 @@ export function WidgetsPanel({onArrange, initialProjectId}:{onArrange?:()=>void;
         <div className={s.inspector}>
           {project ? (
             <>
-              <h3 className={s.projectHeading}>{project.name}</h3>
+              <div className={s.projectHeader}>
+                <div className={s.projectTitle}>
+                  <h3 className={s.projectHeading}>{project.name}</h3>
+                  {project.installed && project.pending && <span className={s.updateBadge}>{t('widgets.preview.update')}</span>}
+                </div>
+                {project.installed && <Button variant="ghost" className={s.previewButton} disabled={busy}
+                  onClick={() => openWidgetPreview({ projectId: project.id, scope: widgets.scope })}>
+                  {t(project.pending ? 'widgets.preview.reviewUpdate' : 'appearance.preview')}
+                </Button>}
+              </div>
               {project.error && <p className={s.error} role="alert">{project.error}</p>}
               <div className={s.addBar}>
                 <p>{t('widgets.placementHelp')}</p>
                 <button
                   className={a.saveBtn}
-                  disabled={busy || !!project.error}
-                  onClick={() => void run('install', { projectId: selectedId })}
+                  disabled={busy || (!project.installed && !!project.error)}
+                  onClick={() => project.installed ? void run('install', { projectId: selectedId, installedOnly: true }) : openWidgetPreview({ projectId: project.id, scope: widgets.scope })}
                 >
-                  <span aria-hidden="true">＋</span> {t('widgets.add')}
+                  {project.installed ? <><span aria-hidden="true">＋</span> {t('widgets.add')}</> : t('appearance.preview')}
                 </button>
               </div>
               {installed.length > 0 && (

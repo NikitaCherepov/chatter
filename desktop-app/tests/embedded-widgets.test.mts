@@ -135,6 +135,13 @@ assert.match(value.html, /Hello/);
 handler?.call({}, {});
 assert.equal(scoped.clicked, 3);
 
+// Previews use the same storage engine, with a separate backing namespace.
+const previewStorage = new ThemeStorage(path.join(directory, 'preview'));
+const isolated = manager.prepare(a, project, 'test-a', undefined, previewStorage);
+manager.storageRequest(a, isolated.token, { operation: 'set', key: 'previewOnly', value: true });
+assert.equal(manager.storageRequest(a, isolated.token, { operation: 'read' }).values.previewOnly, true);
+assert.equal(new ThemeStorage(directory).read('test-a').values.previewOnly, undefined);
+manager.release(a, isolated.token);
 manager.releaseOwner(a);
 console.log(
   "PASS embedded modules: executable without eval, CSS imports, HTML, owner/instance storage isolation, notifications and navigation cleanup",

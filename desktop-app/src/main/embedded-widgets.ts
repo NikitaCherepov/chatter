@@ -18,6 +18,7 @@ type Entry = {
   code: string;
   hash: string;
   storageId?: string;
+  storage: ThemeStorage;
   nativeToken?: string;
   unsubscribe?: () => void;
 };
@@ -145,7 +146,7 @@ export class EmbeddedWidgets {
     private readAsset: (url: string) => { data: Uint8Array; mimeType: string },
     private nativeTools?: WidgetNativeTools,
   ) {}
-  prepare(owner: WebContents, project: AppearanceProject, storageId?: string, identity?: { scope: string; instanceId: string }) {
+  prepare(owner: WebContents, project: AppearanceProject, storageId?: string, identity?: { scope: string; instanceId: string }, storage = this.storage) {
     const built = buildEmbeddedWidget(project);
     const { code, imports } = built;
     const token = randomUUID().replace(/-/g, "");
@@ -159,11 +160,12 @@ export class EmbeddedWidgets {
       hash,
       project: built.project,
       storageId,
+      storage,
     };
     this.entries.set(token, entry);
     if (nativeToken && identity) this.nativeTools?.attach(owner, nativeToken, this.visibility.get(owner) ?? true, identity);
     if (storageId)
-      entry.unsubscribe = this.storage.subscribe(storageId, (snapshot) => {
+      entry.unsubscribe = storage.subscribe(storageId, (snapshot) => {
         if (!owner.isDestroyed())
           owner.send("widgets:storage-changed", { token, snapshot });
       });
@@ -202,7 +204,7 @@ export class EmbeddedWidgets {
     const entry = this.entries.get(token);
     if (!entry || entry.owner !== owner || !entry.storageId)
       throw Error("widget_storage_unavailable");
-    return this.storage.request(entry.storageId, request, token);
+    return entry.storage.request(entry.storageId, request, token);
   }
   release(owner: WebContents, token: string) {
     const entry = this.entries.get(token);

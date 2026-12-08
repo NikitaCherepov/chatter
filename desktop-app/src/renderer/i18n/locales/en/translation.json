@@ -2758,7 +2758,7 @@
   "editArrangement": "Edit arrangement",
   "finishArrangement": "Finish arranging",
   "dragHelp": "Or hover any widget and drag its handle. Escape ends arrangement mode.",
-"galleryHelp": "Choose a widget to add to your workspace or manage its installed instances.",
+"galleryHelp": "Create and place widgets. Preview draft changes before applying them.",
   "library": "Library",
   "readyToAdd": "Ready to add",
   "instanceCount": "Active: {{count}}",
@@ -2770,7 +2770,7 @@
   "noProjects": "Your widgets will appear here.",
   "selectWidget": "Choose a widget from the library",
   "projectFiles": "Widget files",
-  "filesHelp": "Your assistant can create and edit projects in this folder. Changes to installed widgets apply automatically.",
+  "filesHelp": "The bot edits drafts in this folder. Preview and apply updates when you are ready.",
   "place": {
     "floating": "Floating",
     "panel": "Right panel",
@@ -2791,6 +2791,19 @@
   "done": "Done",
   "collapse": "Collapse / expand",
   "placement": "Change placement",
-  "chrome":"Show / hide title bar","dropHere":"Drop a widget here","restart": "Restart"
-}
+  "chrome":"Show / hide title bar","dropHere":"Drop a widget here","restart": "Restart",
+    "preview": {
+      "title": "Widget preview",
+      "help": "Try sizes and controls. Draft edits appear here automatically.",
+      "sizes": "Widget size",
+      "full": "Full card",
+      "strip": "Strip",
+      "mini": "Mini",
+      "compact": "Compact",
+      "proposal": "Widget update",
+      "proposalHelp": "A draft is ready. Preview it or apply it to the widget.",
+      "update": "Update available",
+      "reviewUpdate": "Review update"
+    }
+  }
 }
