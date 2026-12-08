@@ -1,80 +1,64 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { coverOptions, warmThemeCovers } from '../lib/theme-thumbnail';
 import { useTranslation } from 'react-i18next';
 import type { AppearanceProfile } from '../lib/appearance-schema';
-import { getResolvedTheme, THEME_CHANGE_EVENT, type ResolvedTheme } from '../lib/theme';
+import { getResolvedTheme, THEME_CHANGE_EVENT } from '../lib/theme';
 import s from './ThemeCover.module.scss';
 
-// Each capture creates a renderer. Let visible cards share one capture slot.
-let captureQueue: Promise<void> = Promise.resolve();
-const images = new WeakMap<AppearanceProfile, Partial<Record<ResolvedTheme, string>>>();
 const subscribeMode = (listener: () => void) => {
   window.addEventListener(THEME_CHANGE_EVENT, listener);
   return () => window.removeEventListener(THEME_CHANGE_EVENT, listener);
 };
 
-export function ThemeCover({ profile, children }: { profile: AppearanceProfile; children: ReactNode }) {
+function canLoadCovers() {
+  return !!window.electronAPI?.interactiveCreate && !!window.electronAPI?.localAppearance;
+}
+
+export function useWarmThemeCovers(profiles: AppearanceProfile[], standard: AppearanceProfile) {
+  const client = useQueryClient();
+  const mode = useSyncExternalStore(subscribeMode, getResolvedTheme);
+  useEffect(() => {
+    if (!canLoadCovers()) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      void warmThemeCovers(client, [standard, ...profiles], mode, controller.signal);
+    }, 0);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [client, profiles, standard, mode]);
+}
+
+type CoverProps = { profile: AppearanceProfile; children: ReactNode };
+export function ThemeCover(props: CoverProps) {
+  if (!canLoadCovers()) return <div className={s.cover}>{props.children}</div>;
+  return <CachedCover {...props} />;
+}
+
+function CachedCover({ profile, children }: CoverProps) {
   const { t } = useTranslation();
   const root = useRef<HTMLDivElement>(null);
-  const [visible, setVisible] = useState(false);
-  const [refresh, setRefresh] = useState(0);
-  const requestedRefresh = useRef(0);
-  const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [nearby, setNearby] = useState(false);
   const mode = useSyncExternalStore(subscribeMode, getResolvedTheme);
-  const image = images.get(profile)?.[mode];
-  const available = !!window.electronAPI?.interactiveCreate && !!window.electronAPI?.localAppearance;
-
+  const client = useQueryClient();
+  const query = useQuery({ ...coverOptions(profile, mode), enabled: nearby });
   useEffect(() => {
-    const element = root.current;
-    if (!element || !available) return;
-    const observer = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting));
-    observer.observe(element);
+    if (!root.current) return;
+    const observer = new IntersectionObserver(([entry]) => setNearby(entry.isIntersecting), { rootMargin: '320px 0px' });
+    observer.observe(root.current);
     return () => observer.disconnect();
-  }, [available]);
-
-  useEffect(() => {
-    if (!available || !visible) return;
-    let active = true;
-    const force = refresh !== requestedRefresh.current;
-    setFailed(false);
-    if (!force && images.get(profile)?.[mode]) {
-      setBusy(false);
-      return;
-    }
-    setBusy(true);
-    const load = async () => {
-      if (!active) return;
-      requestedRefresh.current = refresh;
-      try {
-        if (force || !images.get(profile)?.[mode]) {
-          const { loadThemeThumbnail } = await import('../lib/theme-thumbnail');
-          if (!active) return;
-          const thumbnail = await loadThemeThumbnail(profile, mode, force);
-          const cached = images.get(profile) ?? {};
-          cached[mode] = thumbnail;
-          images.set(profile, cached);
-        }
-      } catch {
-        if (active) setFailed(true);
-      } finally {
-        if (active) setBusy(false);
-      }
-    };
-    captureQueue = captureQueue.then(load, load);
-    return () => { active = false; };
-  }, [available, profile, mode, visible, refresh]);
-
+  }, []);
+  const image = nearby && query.data;
   return <div ref={root} className={s.cover}>
     {image ? <img src={image} alt={t('appearance.coverAlt', { name: profile.name })} decoding="async" />
-      : (visible || !available) && children}
-    {available && <button className={s.refresh} type="button" disabled={busy}
-      title={t(failed ? 'appearance.coverRetry' : 'appearance.coverRefresh')}
-      aria-label={t(failed ? 'appearance.coverRetry' : 'appearance.coverRefresh')}
-      onClick={() => setRefresh(n => n + 1)}>
+      : nearby && children}
+    <button className={s.refresh} type="button" disabled={query.isFetching}
+      title={t(query.isError ? 'appearance.coverRetry' : 'appearance.coverRefresh')}
+      aria-label={t(query.isError ? 'appearance.coverRetry' : 'appearance.coverRefresh')}
+      onClick={() => { void client.prefetchQuery(coverOptions(profile, mode, true)); }}>
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
         strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <path d="M20 5v5h-5M20 10a8 8 0 1 0 0 5" />
       </svg>
-    </button>}
+    </button>
   </div>;
 }

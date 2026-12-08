@@ -8,7 +8,7 @@ import {
   type AppearanceProfile,
 } from './appearance-schema';
 import { validateAppearanceCode } from './appearance-validation';
-import { previewAppearance } from './appearance-runtime';
+import { previewAppearance, queueShellReturnHint } from './appearance-runtime';
 import type { AppearanceWorkspace, LocalAppearanceSnapshot } from '../../main/local-appearance';
 export type AppearanceCommand =
   | { action: 'save'; profile: AppearanceProfile; apply: boolean }
@@ -96,7 +96,12 @@ export async function updateAppearance(
   command: AppearanceCommand,
 ): Promise<LocalAppearanceSnapshot> {
   if (command.action === 'save' && command.apply) await validateAppearanceCode(command.profile);
-  return localAppearance('change', { command });
+  const snapshot: LocalAppearanceSnapshot = await localAppearance('change', { command });
+  if (command.action === 'activate' || (command.action === 'save' && command.apply)
+      || (command.action === 'rollback' && command.id === snapshot.appearance.activeId)) {
+    queueShellReturnHint(snapshot.appearance);
+  }
+  return snapshot;
 }
 export async function readLocalDraft(id: string) {
   const profile = parseAppearanceProfile(await localAppearance('read-draft', { id }));

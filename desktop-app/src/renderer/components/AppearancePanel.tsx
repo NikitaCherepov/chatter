@@ -29,7 +29,7 @@ import { resolveAuthenticatedAssetUrl } from '../lib/api';
 import { Select } from './Select';
 import Slider from './Slider';
 import { AppearanceShellEditor } from './AppearanceShellEditor';
-import { ThemeCover } from './ThemeCover';
+import { ThemeCover, useWarmThemeCovers } from './ThemeCover';
 import { VirtualRow } from './VirtualRows';
 import { validateAppearanceCode as validateShell } from '../lib/appearance-validation';
 import a from './SettingsModal.module.scss';
@@ -234,6 +234,7 @@ export function AppearancePanel({ initialDraft, onShellPreview }: {
   const { t } = useTranslation(),
     query = useAppearance(),
     state = query.data ?? DEFAULT_APPEARANCE;
+  useWarmThemeCovers(state.profiles, STANDARD_SAMPLE);
   const [draft, setDraft] = useState<AppearanceProfile | null>(() => initialDraft ? structuredClone(initialDraft) : null),
     [error, setError] = useState(''),
     [uploading, setUploading] = useState(false);

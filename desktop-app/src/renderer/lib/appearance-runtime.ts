@@ -145,6 +145,20 @@ export function animateMessageArrival(
 }
 
 export const APPEARANCE_APPLIED_EVENT = 'chatter-appearance-applied';
+// A successful application may finish while Settings is still covering the shell.
+export const SHELL_RETURN_HINT_EVENT = 'chatter-shell-return-hint';
+type ShellApplication = Pick<AppearanceProfile, 'id' | 'revision'>;
+let pendingShellReturn: ShellApplication | null = null;
+export function queueShellReturnHint(settings: AppearanceSettings) {
+  const profile = settings.profiles.find(item => item.id === settings.activeId);
+  pendingShellReturn = profile?.shell ? { id: profile.id, revision: profile.revision } : null;
+  window.dispatchEvent(new Event(SHELL_RETURN_HINT_EVENT));
+}
+export function takeShellReturnHint(theme: ShellApplication) {
+  if (pendingShellReturn?.id !== theme.id || pendingShellReturn.revision !== theme.revision) return false;
+  pendingShellReturn = null;
+  return true;
+}
 export function finishAppearancePreview(profile: AppearanceProfile) {
   previewAppearance(null);
   window.dispatchEvent(

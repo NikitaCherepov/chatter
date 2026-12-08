@@ -1,12 +1,82 @@
+import { queryOptions, type QueryClient } from '@tanstack/react-query';
 import type { AppearanceProfile } from '../../main/appearance-schema';
 import type { InteractiveStatus } from '../../main/interactive-types';
 import { thumbnailDemoState } from '../../main/theme-thumbnail-demo';
 import { thumbnailPreviewInput, type ThemeThumbnailMode } from '../../main/theme-thumbnail-input';
 
-export async function loadThemeThumbnail(profile: AppearanceProfile, mode: ThemeThumbnailMode, refresh = false): Promise<string> {
+// Drafts may share the saved profile's id and revision while their source differs.
+// React Query shares the same profile instance between the gallery and its cards.
+const profileKeys = new WeakMap<AppearanceProfile, number>();
+let sequence = 0;
+function coverKey(profile: AppearanceProfile, mode: ThemeThumbnailMode) {
+  let key = profileKeys.get(profile);
+  if (key === undefined) {
+    key = ++sequence;
+    profileKeys.set(profile, key);
+  }
+  return ['theme-cover', key, mode] as const;
+}
+
+async function lookup(profile: AppearanceProfile, mode: ThemeThumbnailMode): Promise<{ key: string; image: string | null }> {
+  return window.electronAPI.localAppearance({ action: 'read-thumbnail', profile, mode });
+}
+
+let captureSlot: Promise<void> = Promise.resolve();
+function enqueueCapture(profile: AppearanceProfile, mode: ThemeThumbnailMode, key: string, signal: AbortSignal) {
+  const result = captureSlot.then(() => {
+    signal.throwIfAborted();
+    return capture(profile, mode, key);
+  });
+  captureSlot = result.then(() => {}, () => {});
+  return result;
+}
+
+export function coverOptions(profile: AppearanceProfile, mode: ThemeThumbnailMode, refresh = false) {
+  return queryOptions({
+    queryKey: coverKey(profile, mode),
+    networkMode: 'always',
+    staleTime: refresh ? 0 : Infinity,
+    gcTime: 30 * 60_000,
+    retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    queryFn: async ({ signal }) => {
+      const { key, image } = await lookup(profile, mode);
+      return image && !refresh ? image : enqueueCapture(profile, mode, key, signal);
+    },
+  });
+}
+
+export async function warmThemeCovers(client: QueryClient, profiles: AppearanceProfile[], mode: ThemeThumbnailMode, signal: AbortSignal) {
+  const missing: { profile: AppearanceProfile; key: string }[] = [];
+  const needsCover = (profile: AppearanceProfile) => {
+    const state = client.getQueryState(coverKey(profile, mode));
+    return !state?.data && state?.fetchStatus !== 'fetching';
+  };
+  // Warm disk hits before creating any background renderers. Mounted cards
+  // can independently read or capture while this scan is in progress.
+  for (let i = 0; i < profiles.length && !signal.aborted; i += 4) {
+    await Promise.allSettled(profiles.slice(i, i + 4).map(async profile => {
+      if (!needsCover(profile)) return;
+      const { key, image } = await lookup(profile, mode);
+      if (signal.aborted || !needsCover(profile)) return;
+      if (image) client.setQueryData(coverKey(profile, mode), image);
+      else missing.push({ profile, key });
+    }));
+  }
+  // Submit just one background capture at a time so visible requests can go next.
+  for (const { profile, key } of missing) {
+    if (signal.aborted) return;
+    if (!needsCover(profile)) continue;
+    await client.prefetchQuery({
+      ...coverOptions(profile, mode),
+      queryFn: ({ signal: querySignal }) => enqueueCapture(profile, mode, key, querySignal),
+    });
+  }
+}
+
+async function capture(profile: AppearanceProfile, mode: ThemeThumbnailMode, key: string): Promise<string> {
   const api = window.electronAPI;
-  const { key, image } = await api.localAppearance({ action: 'read-thumbnail', profile, mode });
-  if (image && !refresh) return image;
   let id: string | undefined;
   let settle: (status: InteractiveStatus) => void = () => {};
   const initial = new Map<string, InteractiveStatus>();

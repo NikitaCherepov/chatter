@@ -128,6 +128,7 @@
     "shellDeleteFile": "Delete file",
     "shellMakeProject": "Split into files",
     "shellProjectHelp": "Components, styles and JSON are stored with the appearance. Use relative imports. The entry file must export a default React component.",
+    "shellReturnChat": "Return to standard chat",
     "shellNative": "Standard interface",
     "shellLoadMore": "Load more",
     "shellFailed": "The custom navigator stopped. The standard interface is available.",

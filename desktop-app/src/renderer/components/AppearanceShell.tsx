@@ -9,6 +9,9 @@ import type { InteractiveFailure } from '../../main/interactive-types';
 import {
   APPEARANCE_STYLE_EVENT,
   currentAppearance,
+  getAppearancePreview,
+  SHELL_RETURN_HINT_EVENT,
+  takeShellReturnHint,
   setAppearancePreviewError,
 } from '../lib/appearance-runtime';
 import { getResolvedTheme, THEME_CHANGE_EVENT } from '../lib/theme';
@@ -40,6 +43,29 @@ function sameFiles(a: Record<string, string> | undefined, b: Record<string, stri
 }
 export function useAppearanceShellTheme() {
   return useSyncExternalStore(subscribeTheme, getResolvedTheme);
+}
+
+function ShellReturnHint({ theme, onClose }: { theme: AppearanceFailureTheme; onClose: () => void }) {
+  const { t } = useTranslation();
+  const [sequence, setSequence] = useState(0);
+  const [dismissed, setDismissed] = useState(0);
+  const { id, revision } = theme;
+  useEffect(() => {
+    const show = () => {
+      if (takeShellReturnHint({ id, revision })) setSequence(previous => previous + 1);
+    };
+    show();
+    window.addEventListener(SHELL_RETURN_HINT_EVENT, show);
+    return () => window.removeEventListener(SHELL_RETURN_HINT_EVENT, show);
+  }, [id, revision]);
+  if (sequence === dismissed) return null;
+  return (
+    <button key={sequence} type="button" className={s.returnHint} data-appearance-recovery-hint
+      onClick={onClose} onAnimationEnd={() => setDismissed(sequence)}>
+      {t('appearance.shellReturnChat', { defaultValue: t('appearance.shellNative') })}
+      <kbd>{/Mac/i.test(navigator.platform) ? '⌘' : 'Ctrl'} + Alt + Backspace</kbd>
+    </button>
+  );
 }
 
 export function AppearanceShell({
@@ -74,11 +100,6 @@ export function AppearanceShell({
   const { t } = useTranslation();
   const notificationOwner=useRef({});
   const notificationSnapshot=useSyncExternalStore(themeNotifications.subscribe,themeNotifications.getSnapshot);
-  const [recoveryHint,setRecoveryHint]=useState(false);
-  useEffect(()=>{
-    if(!visible){setRecoveryHint(false);return;}
-    setRecoveryHint(true);const timer=setTimeout(()=>setRecoveryHint(false),12000);return()=>clearTimeout(timer);
-  },[visible,theme?.id]);
   type Slot = {
     key: number;
     shell: Shell;
@@ -207,32 +228,6 @@ export function AppearanceShell({
         data-appearance-shell
         aria-label={t('appearance.shellTitle')}
       >
-        <header className={s.toolbar}>
-          {state.view === 'conversation' ? (
-            <button type="button" onClick={() => onAction({ type: 'home' })}>
-              {t('appearance.shellHome')}
-            </button>
-          ) : (
-            <span>{t('chatWorkspace.allChats')}</span>
-          )}
-          <div>
-            <button type="button" onClick={() => onAction({ type: 'openLibrary' })}>
-              {t('appearance.shellLibrary')}
-            </button>
-            <button type="button" onClick={() => onAction({ type: 'openSettings' })}>
-              {t('settings.title')}
-            </button>
-            <button type="button" onClick={onClose}>
-              {t('appearance.shellNative')}
-            </button>
-          </div>
-        </header>
-        {recoveryHint&&<div className={s.recoveryHint} data-appearance-recovery-hint role="status">
-          <span>{t('appearance.recoveryHint')}</span>
-          <button type="button" onClick={onClose}>{t('appearance.shellNative')}</button>
-          <button type="button" onClick={()=>onAction({type:'openSettings'})}>{t('settings.title')}</button>
-          <button type="button" aria-label={t('common.close')} onClick={()=>setRecoveryHint(false)}>×</button>
-        </div>}
         {visible && notice}
         {slots.map((slot) => (
           <InteractivePreview
@@ -269,6 +264,9 @@ export function AppearanceShell({
             }}
           />
         ))}
+        {visible && active?.ready && active.theme?.id === theme?.id && theme && !failure && !getAppearancePreview() && (
+          <ShellReturnHint key={JSON.stringify([active.key, theme.id, theme.revision])} theme={theme} onClose={onClose} />
+        )}
       </section>
       {!visible && notice}
     </>

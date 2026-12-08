@@ -8,6 +8,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { createSecretRotation } = require('./secret-rotation');
+const { allowsControl, listenControlSocket } = require('./control-socket');
 const { containerEnvironment, assertSecretEnvironment } = require('./secret-config');
 const { createQdrantBackup, validateQdrantBackup, snapshotPattern } = require('./qdrant-backup');
 
@@ -1295,8 +1296,22 @@ function attachUpdateOperation(snapshot) {
   return { ...snapshot, operation: readUpdateState() };
 }
 
-function getServerUpdateInfo(options) {
-  return runDeploymentExclusive(() => getServerUpdateInfoUnlocked(options));
+const lastCheckFile = path.join(CONFIG_DIR, 'server-update-check.json');
+let savedCheckTime;
+let managerVersion;
+async function getServerUpdateInfo(options) {
+  const result = await runDeploymentExclusive(() => getServerUpdateInfoUnlocked(options));
+  const snapshot = serverUpdateSnapshotCache;
+  if (result.supported && snapshot && snapshot.checkedAtMs !== savedCheckTime
+      && !['queued', 'pulling', 'backup', 'restarting'].includes(result.operation.status)) {
+    try {
+      const { installedHash, latestHash, available, changedServices } = result;
+      atomicWrite(lastCheckFile, JSON.stringify({ key: snapshot.key, checkedAt: new Date(snapshot.checkedAtMs).toISOString(),
+        installedHash, latestHash, available, changedServices }));
+      savedCheckTime = snapshot.checkedAtMs;
+    } catch (error) { console.warn('[manager] could not cache update check:', error.message); }
+  }
+  return result;
 }
 
 async function launchServerUpdateHelper(targetHash, selection, rollbackSelection, updatedDeploymentFiles, targetImageId, operationId) {
@@ -2770,9 +2785,10 @@ function proxyAdminPanel(req, res) {
   req.pipe(proxy);
 }
 
-async function handleRequest(req, res) {
+async function handleRequest(req, res, localControl = false) {
   const url = new URL(req.url, 'http://localhost');
   const pathname = url.pathname;
+  if (localControl && !allowsControl(req.method, pathname)) return sendJson(res, 403, { error: 'command_not_allowed' });
   if (req.method === 'GET' && pathname === '/health') return sendJson(res, 200, { status: 'ok' });
   if (!pathname.startsWith('/api/')) return proxyAdminPanel(req, res);
   if (pathname.startsWith('/api/') && req.method !== 'GET' && !sameOrigin(req)) return sendJson(res, 403, { error: 'origin_rejected' });
@@ -2804,7 +2820,7 @@ async function handleRequest(req, res) {
     const session = getSession(req);
     return sendJson(res, session ? 200 : 401, session ? { authenticated: true, username: authConfig.username } : { authenticated: false });
   }
-  if (!pathname.startsWith('/api/') || !requireSession(req, res)) return;
+  if (!pathname.startsWith('/api/') || (!localControl && !requireSession(req, res))) return;
   if (req.method === 'GET' && pathname === '/api/security/rotation') return sendJson(res, 200, secretRotation.status());
   if (req.method === 'POST' && ['/api/security/rotation', '/api/security/rotation/recover'].includes(pathname)) {
     const body = await readJson(req);
@@ -2826,6 +2842,28 @@ async function handleRequest(req, res) {
   // Reads can also migrate legacy configuration; block all normal admin API
   // requests while env files and the DB are being switched.
   if (secretRotation.blocked()) return sendJson(res, 503, { error: 'secret_rotation_in_progress' });
+  if (req.method === 'GET' && pathname === '/api/ctl/operation') return sendJson(res, 200, readUpdateState());
+  if (req.method === 'GET' && pathname === '/api/ctl/status') {
+    const last = loadJson(lastCheckFile, null);
+    const services = await getServiceStatus();
+    if (services.some(item => item.service === 'docker' && item.state === 'error')) return sendJson(res, 503, { error: 'docker_status_unavailable' });
+    const tag = currentImageTag();
+    if (!managerVersion) {
+      // Only local Docker metadata. Opening a widget must not contact the registry.
+      const id = await runDocker(composeArgs('--profile', 'admin', 'ps', '-q', 'chatter-manager'), 10000);
+      const metadata = await runDocker(['inspect', '--format', '{{.Image}} {{index .Config.Labels "org.opencontainers.image.revision"}}', id], 10000);
+      const [image, revision] = metadata.split(/\s+/);
+      managerVersion = /^[0-9a-f]{7,64}$/i.test(revision || '') ? revision.slice(0, 7) : image.replace(/^sha256:/, '').slice(0, 12);
+    }
+    return sendJson(res, 200, { services, installedVersion: managerVersion, imageTag: tag, supported: serverUpdatesSupported(),
+      lastCheck: last?.key === currentImagePrefix() + ':' + tag ? last : null, operation: readUpdateState() });
+  }
+  if (req.method === 'GET' && pathname === '/api/ctl/logs') {
+    const service = url.searchParams.get('service');
+    if (!Object.hasOwn(LOG_SERVICES, service)) return sendJson(res, 400, { error: 'unknown_log_service' });
+    const output = await runDocker(composeArgs('--profile', '*', 'logs', '--no-color', '--timestamps', '--tail', '80', ...LOG_SERVICES[service]), 30000);
+    return sendJson(res, 200, { service, lines: output ? output.split(/\r?\n/).map(redactLogLine) : [] });
+  }
   if (req.method === 'GET' && pathname === '/api/logs/stream') {
     const service = `${url.searchParams.get('service') || 'all'}`;
     const tail = Math.min(1000, Math.max(50, Number.parseInt(url.searchParams.get('tail') || '200', 10) || 200));
@@ -3830,10 +3868,10 @@ async function handleRequest(req, res) {
   return sendJson(res, 404, { error: 'not_found' });
 }
 
-const requestHandler = (req, res) => {
+const requestHandler = (req, res, localControl = false) => {
   const track = req.url.startsWith('/api/') && !req.url.startsWith('/api/security/rotation');
   if (track) activeApiRequests++;
-  return Promise.resolve(handleRequest(req, res)).catch((error) => {
+  return Promise.resolve(handleRequest(req, res, localControl)).catch((error) => {
   console.error('[manager]', error);
   if (!res.headersSent) sendJson(res, 500, { error: error.message || 'internal_error' });
   else res.end();
@@ -3852,6 +3890,10 @@ if (process.env.ADMIN_TLS === '1') {
 server.requestTimeout = 60 * 60 * 1000;
 
 server.listen(PORT, '0.0.0.0', () => console.log(`Chatter Manager is listening on ${process.env.ADMIN_TLS === '1' ? 'https' : 'http'}://0.0.0.0:${PORT}`));
+if (process.platform === 'linux') {
+  try { listenControlSocket(CONFIG_DIR, requestHandler); }
+  catch (error) { console.error('[manager] local control socket unavailable:', error.message); }
+}
 scheduleComposeBootstrap();
 // Never reconcile/start data services ahead of interrupted rotation recovery.
 void secretRotation.recover().catch(() => { console.error('[manager] secret rotation recovery requires attention'); });

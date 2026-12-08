@@ -19,18 +19,22 @@ assert.throws(() => thumbnailIdentity(profile, '../mode'));
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'chatter-gallery-cache-'));
 try {
   const cache = new ThemeThumbnailCache(directory);
-  const jpeg = Buffer.from([255, 216, 255, 217]);
-  assert.equal(cache.read(key), null);
+  const webp = Buffer.from('UklGRiQAAABXRUJQVlA4IBgAAAAwAQCdASoBAAEAAUAiJaQAA3AA/v050AA=', 'base64');
+  assert.equal(await cache.read(key), null);
+  assert.equal(cache.write(key, Buffer.from([255, 216, 255, 217])), null);
   assert.equal(cache.write(key, Buffer.alloc(300_000)), null);
-  assert.equal(cache.write(key, jpeg), new ThemeThumbnailCache(directory).read(key));
-  assert.throws(() => cache.read('../outside'));
-  for (let i = 0; i < 130; ++i) cache.write(i.toString(16).padStart(64, '0'), jpeg);
+  const url = 'data:image/webp;base64,' + webp.toString('base64');
+  assert.equal(cache.write(key, webp), url);
+  assert.equal(await new ThemeThumbnailCache(directory).read(key), url);
+  assert.deepEqual(fs.readFileSync(path.join(directory, key + '.webp')), webp);
+  await assert.rejects(() => cache.read('../outside'));
+  for (let i = 0; i < 130; ++i) cache.write(i.toString(16).padStart(64, '0'), webp);
   assert.equal(fs.readdirSync(directory).length, 128);
 
   const owner = { isDestroyed: () => false };
   let captures = 0;
-  const image = { isEmpty: () => false, getSize: () => ({ width: 800, height: 480 }), resize: () => image, toJPEG: () => jpeg };
-  const contents = { isDestroyed: () => false, executeJavaScriptInIsolatedWorld: async () => true, capturePage: async () => { captures++; return image; } };
+  const image = { isEmpty: () => false, getSize: () => ({ width: 800, height: 480 }), resize: () => image, toDataURL: () => 'data:image/png;base64,fixture' };
+  const contents = { isDestroyed: () => false, executeJavaScriptInIsolatedWorld: async (_id: number, scripts: {code: string}[]) => scripts[0].code.includes('canvas.toDataURL') ? url : true, capturePage: async () => { captures++; return image; } };
   const previews = new InteractivePreviews();
   const entry = { owner, sample: true, ready: true, thumbnail: { key, mode: 'dark', project }, view: { webContents: contents } };
   previews.entries.set('sample', entry);
@@ -45,7 +49,7 @@ try {
   assert.equal(await capture(), null);
   assert.equal(captures, 0);
   previews.entries.set('sample', entry);
-  assert.deepEqual(await capture(), jpeg);
+  assert.deepEqual(await capture(), webp);
   contents.capturePage = async () => { previews.entries.delete('sample'); return image; };
   assert.equal(await capture(), null, 'discard capture if preview stopped during read');
   console.log('PASS theme thumbnail content identity, bounded local cache and sender/sample checks around capture');

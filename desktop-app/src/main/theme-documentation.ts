@@ -39,7 +39,7 @@ Reuse code while writing it:
 - When the same structure serves the same purpose in two places, extract one theme-owned component and import it. Repeated fields, cards, dialogs and groups such as a form hint with Save/Discard buttons should share their markup; pass differences as props or children. Visual similarity alone does not require an abstraction.
 - MUST centralize colors and font families/sizes as CSS variables in global.css (import once). Use var(...) in components, inline styles and SVG; literals only in token definitions. Reuse CSS base classes/modifiers. See docs/styling.md.
 - If rendering chat messages, style their text, inline/fenced code, links, images/gallery controls, attachments and media errors/viewers coherently with the theme. Test text-only, media-only and mixed messages. See docs/media.md.
-- Include an obvious return to the ordinary interface: useChatLibrary().openNativeConversation() or chatter.openConversation() from a button. Ctrl/Cmd+Alt+Backspace is independent recovery; the host header also remains available.
+- Include an obvious return to the ordinary interface: put a visible button in your shell that calls useChatLibrary().openNative() for the standard chat list or openNativeConversation() for the active conversation. The shell owns its navigation. Ctrl/Cmd+Alt+Backspace remains the independent recovery shortcut.
 - Split larger themes by responsibility: the entry composes imported panels, editors and shared components.
 - Reuse preserves the theme's own markup, style and animations. Do not simplify its design or replace cards with tables just to reduce code size. Bundled UI components remain optional.
 

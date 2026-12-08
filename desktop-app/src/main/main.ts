@@ -122,7 +122,7 @@ ipcMain.handle('themes:manage', async (event, payload: any) => {
   switch (payload?.action) {
     case 'read-thumbnail': {
       const { key } = thumbnailIdentity(payload.profile, payload.mode);
-      return { key, image: themeThumbnails.read(key) };
+      return { key, image: await themeThumbnails.read(key) };
     }
     case 'capture-thumbnail': {
       const { key, mode, profile } = thumbnailIdentity(payload.profile, payload.mode);

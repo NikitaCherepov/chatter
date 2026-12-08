@@ -1,0 +1,284 @@
+#!/usr/bin/python3 -I
+"""Local Chatter Manager client for SSH terminals and automation."""
+import argparse
+import http.client
+import json
+import os
+from pathlib import Path
+import socket
+import sys
+import time
+
+
+SERVICES = ("backend", "telegram-bot", "webapp-notes", "voice")
+LOG_NAMES = {"backend": "backend", "telegram-bot": "telegram", "webapp-notes": "notes",
+             "voice": "voice", "chatter-manager": "manager", "admin-panel": "admin"}
+ACTIVE = {"queued", "pulling", "backup", "restarting"}
+STAGES = {"idle": "no updates have run yet", "queued": "queued", "pulling": "pulling images",
+          "backup": "backing up", "restarting": "restarting", "complete": "complete", "failed": "failed"}
+
+
+class CommandError(Exception):
+    pass
+
+
+class Unavailable(CommandError):
+    pass
+
+
+def config_directory():
+    if os.environ.get("CHATTER_CONFIG_DIR"):
+        return Path(os.environ["CHATTER_CONFIG_DIR"])
+    try:
+        return Path(Path("/etc/chatterctl.conf").read_text().strip())
+    except FileNotFoundError:
+        return Path("/var/lib/chatter")
+
+
+class Manager(http.client.HTTPConnection):
+    def connect(self):
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.settimeout(self.timeout)
+        self.sock.connect(str(config_directory() / "run/chatterctl.sock"))
+
+
+def request(method, route, body=None):
+    conn = Manager("localhost", timeout=600)
+    try:
+        conn.request(method, route, None if body is None else json.dumps(body),
+                     {"Content-Type": "application/json"})
+        response = conn.getresponse()
+        data = json.loads(response.read())
+        if response.status >= 400:
+            raise CommandError(data.get("error", "HTTP " + str(response.status)))
+        return data
+    except PermissionError as exc:
+        raise CommandError("Permission denied. Run chatterctl with sudo.") from exc
+    except (OSError, http.client.HTTPException, ValueError) as exc:
+        raise Unavailable("Cannot reach Chatter Manager: " + str(exc)) from exc
+    finally:
+        conn.close()
+
+
+def operation():
+    try:
+        return request("GET", "/api/ctl/operation")
+    except Unavailable:
+        # The detached updater continues writing this file while replacing the manager.
+        path = config_directory() / "server-update.json"
+        if not path.is_file():
+            raise
+        return {**json.loads(path.read_text()), "lastKnown": True}
+
+
+def change(route, drain):
+    if not drain:
+        return request("POST", route, {})
+    prepare = "/api/restart/prepare"
+    if request("GET", prepare)["preparing"]:
+        raise CommandError("Restart preparation is already in progress.")
+    state = request("POST", prepare, {"action": "prepare"})
+    submitted = False
+    try:
+        deadline = time.monotonic() + 15
+        while state["activeUsers"]:
+            if time.monotonic() >= deadline:
+                raise CommandError("Requests are still active. Try again when they finish.")
+            time.sleep(1)
+            state = request("GET", prepare)
+        if not state["preparing"]:
+            raise CommandError("Restart preparation was canceled.")
+        submitted = True
+        return request("POST", route, {})
+    except (CommandError, KeyboardInterrupt) as exc:
+        # A lost reply after submission is ambiguous. Never replay the command.
+        if not submitted or not isinstance(exc, (Unavailable, KeyboardInterrupt)):
+            try:
+                request("POST", prepare, {"action": "cancel"})
+            except CommandError:
+                pass
+        raise
+
+
+def service_lines(services):
+    return [f"  {item['service']:<18} {item['state']} {item.get('health') or ''}".rstrip() for item in services]
+
+
+def describe(data):
+    if "services" in data:
+        lines = [f"Chatter · {data['imageTag']} · {data['installedVersion']}", *service_lines(data["services"])]
+        check = data.get("lastCheck")
+        if check:
+            result = "update available" if check["available"] else "up to date"
+            lines.append(f"Last checked: {check['checkedAt']} · {result}")
+        return "\n".join(lines + ["Update: " + describe(data["operation"])])
+    if "available" in data:
+        if not data["supported"]:
+            return "Registry updates are unavailable for this installation."
+        lines = [f"{data['installedHash']} → {data['latestHash']}" if data["available"] else "The server is up to date."]
+        if data["changedServices"]:
+            lines.append("Services: " + ", ".join(data["changedServices"]))
+        for entry in (data.get("changelog", {}).get("en") or []):
+            lines.append("  · " + str(entry))
+        return "\n".join(lines)
+    if "operation" in data:
+        return describe(data["operation"])
+    if "status" in data:
+        stage = STAGES.get(data["status"], data["status"])
+        details = data.get("message", "") if data["status"] == "failed" else ""
+        return " · ".join(filter(None, [stage, data.get("operationId"), details]))
+    if "lines" in data:
+        return "\n".join(data["lines"]) or "No log entries."
+    return f"{data['service']} · {data['action']} · done"
+
+
+def run(args):
+    if args == ["status"]:
+        return request("GET", "/api/ctl/status")
+    if args == ["update", "status"]:
+        return operation()
+    if args == ["update", "check"]:
+        return request("GET", "/api/server-update?refresh=1&force=1")
+    if args == ["update", "apply"]:
+        current = operation()
+        if current["status"] in ACTIVE:
+            if current.get("lastKnown"):
+                raise Unavailable("Chatter Manager is restarting. Run 'chatterctl update status' to check progress.")
+            return {"ok": True, "alreadyRunning": True, "operation": current}
+        check = request("GET", "/api/server-update")
+        if not check["supported"]:
+            raise CommandError("server_updates_not_available_for_this_installation")
+        if not check["available"]:
+            raise CommandError("server_is_already_current")
+        return change("/api/server-update", True)
+    if len(args) == 3 and args[0] == "service" and args[1] in ("start", "stop", "restart") and args[2] in SERVICES:
+        action, name = args[1:]
+        drain = (name == "backend" and action != "start") or (name == "voice" and action != "restart")
+        return change(f"/api/services/{name}/{action}", drain)
+    if len(args) == 2 and args[0] == "logs" and args[1] in LOG_NAMES:
+        return request("GET", "/api/ctl/logs?service=" + LOG_NAMES[args[1]])
+    raise CommandError("Unknown command. Run 'chatterctl help' for usage.")
+
+
+def follow(operation_id):
+    previous = None
+    disconnected = None
+    while True:
+        try:
+            current = operation()
+            if operation_id != current.get("operationId"):
+                print("The manager is now tracking a different operation.")
+                return
+            if current["status"] != previous:
+                print(describe(current), flush=True)
+                previous = current["status"]
+            if previous not in ACTIVE:
+                return
+            if not current.get("lastKnown"):
+                disconnected = None
+            elif disconnected is None:
+                disconnected = time.monotonic()
+        except Unavailable:
+            if disconnected is None:
+                print("Waiting for Chatter Manager to reconnect...", flush=True)
+                disconnected = time.monotonic()
+        if disconnected is not None and time.monotonic() - disconnected >= 120:
+            print("Run 'chatterctl update status' for the latest operation status.")
+            return
+        time.sleep(2)
+
+
+def confirm(prompt):
+    return input(prompt + " [y/N] ").strip().lower() in ("y", "yes")
+
+
+def menu():
+    while True:
+        try:
+            print("\n" + describe(run(["status"])))
+        except CommandError as exc:
+            print(str(exc), file=sys.stderr)
+        try:
+            print("\n1  Services and logs\n2  Check for updates\n3  Review and apply an update\n4  Command help\n0  Exit")
+            choice = input("> ").strip()
+            if choice == "0":
+                return
+            if choice in ("4", "help"):
+                command_parser().print_help()
+            elif choice in ("2", "3"):
+                check = run(["update", "check"])
+                print(describe(check))
+                if choice == "3" and check["available"] and confirm("Apply the server update?"):
+                    accepted = run(["update", "apply"])
+                    print(describe(accepted))
+                    follow(accepted["operation"]["operationId"])
+            elif choice == "1":
+                names = list(LOG_NAMES)
+                print("\n".join(f"{i}  {name}" for i, name in enumerate(names, 1)) + "\n0  Back")
+                index = input("> ").strip()
+                if index not in [str(i) for i in range(1, len(names) + 1)]:
+                    continue
+                name = names[int(index) - 1]
+                print("1  View logs" + ("\n2  Start\n3  Stop\n4  Restart" if name in SERVICES else "") + "\n0  Back")
+                action = input("> ").strip()
+                if action == "1":
+                    print(describe(run(["logs", name])))
+                elif name in SERVICES and action in ("2", "3", "4"):
+                    verb = {"2": "start", "3": "stop", "4": "restart"}[action]
+                    if confirm(f"{name} · {verb}?"):
+                        print(describe(run(["service", verb, name])))
+        except CommandError as exc:
+            print(str(exc), file=sys.stderr)
+        input("\nPress Enter to return to the menu ")
+
+
+def command_parser():
+    commands = f"""Commands
+  sudo chatterctl                           Open the interactive menu
+  chatterctl help                           Show this help
+  sudo chatterctl status                    Show the installed version, service status and last update check
+  sudo chatterctl update check              Check for updates
+  sudo chatterctl update apply              Start the update and print its operation ID
+  sudo chatterctl update status             Show update progress or the final result
+  sudo chatterctl service start SERVICE     Start a service
+  sudo chatterctl service stop SERVICE      Stop a service
+  sudo chatterctl service restart SERVICE   Restart a service
+  sudo chatterctl logs SERVICE              Show recent log entries
+
+Services: {", ".join(SERVICES)}.
+Logs are also available for {", ".join(name for name in LOG_NAMES if name not in SERVICES)}.
+For scripts and widgets: sudo chatterctl status --json"""
+    parser = argparse.ArgumentParser(
+        prog="chatterctl", usage="chatterctl [COMMAND] [--json]",
+        description="Manage the local Chatter server",
+        formatter_class=argparse.RawDescriptionHelpFormatter, epilog=commands)
+    parser.add_argument("--json", action="store_true", help="print the result as JSON")
+    parser.add_argument("command", nargs="*", help=argparse.SUPPRESS)
+    return parser
+
+
+def main():
+    parser = command_parser()
+    args = parser.parse_args()
+    if args.command == ["help"]:
+        parser.print_help()
+        return 0
+    try:
+        if not args.command and not args.json and sys.stdin.isatty() and sys.stdout.isatty():
+            menu()
+        else:
+            result = run(args.command or ["status"])
+            print(json.dumps(result, ensure_ascii=False) if args.json else describe(result))
+        return 0
+    except (CommandError, OSError, ValueError, EOFError) as exc:
+        if args.json:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+        else:
+            print(str(exc), file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        return 130
+
+
+if __name__ == "__main__":
+    sys.exit(main())

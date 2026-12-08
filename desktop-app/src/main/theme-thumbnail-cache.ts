@@ -5,7 +5,13 @@ import { parseAppearanceProfile } from './appearance-schema';
 
 const MAX_ENTRIES = 128;
 const MAX_BYTES = 256 * 1024;
-const cacheName = /^[a-f0-9]{64}\.jpg$/;
+const cacheName = /^[a-f0-9]{64}\.webp$/;
+
+function isWebp(bytes: Buffer) {
+  return bytes.length >= 20 && bytes.toString('ascii', 0, 4) === 'RIFF'
+    && bytes.readUInt32LE(4) === bytes.length - 8 && bytes.toString('ascii', 8, 12) === 'WEBP'
+    && ['VP8 ', 'VP8L', 'VP8X'].includes(bytes.toString('ascii', 12, 16));
+}
 
 export function thumbnailIdentity(raw: unknown, mode: unknown) {
   if (mode !== 'light' && mode !== 'dark') throw Error('appearance_invalid');
@@ -23,23 +29,23 @@ export class ThemeThumbnailCache {
   constructor(private readonly directory: string) {}
 
   private file(key: string) {
-    if (!cacheName.test(key + '.jpg')) throw Error('appearance_invalid');
-    return path.join(this.directory, key + '.jpg');
+    if (!cacheName.test(key + '.webp')) throw Error('appearance_invalid');
+    return path.join(this.directory, key + '.webp');
   }
-  read(key: string): string | null {
+  async read(key: string): Promise<string | null> {
     const file = this.file(key);
     try {
-      if (!fs.lstatSync(this.directory).isDirectory()) return null;
-      const stat = fs.lstatSync(file);
+      if (!(await fs.promises.lstat(this.directory)).isDirectory()) return null;
+      const stat = await fs.promises.lstat(file);
       if (!stat.isFile() || !stat.size || stat.size > MAX_BYTES) return null;
-      const bytes = fs.readFileSync(file);
-      if (bytes[0] !== 255 || bytes[1] !== 216) return null;
-      return 'data:image/jpeg;base64,' + bytes.toString('base64');
+      const bytes = await fs.promises.readFile(file);
+      if (!isWebp(bytes)) return null;
+      return 'data:image/webp;base64,' + bytes.toString('base64');
     } catch { return null; }
   }
   write(key: string, bytes: Buffer): string | null {
     const file = this.file(key);
-    if (!bytes.length || bytes.length > MAX_BYTES || bytes[0] !== 255 || bytes[1] !== 216) return null;
+    if (!bytes.length || bytes.length > MAX_BYTES || !isWebp(bytes)) return null;
     fs.mkdirSync(this.directory, { recursive: true });
     if (!fs.lstatSync(this.directory).isDirectory()) throw Error('appearance_invalid_path');
     const temp = path.join(this.directory, randomUUID() + '.tmp');
@@ -54,6 +60,6 @@ export class ThemeThumbnailCache {
         return { saved, time: fs.statSync(saved).mtimeMs };
       }).sort((a, b) => b.time - a.time);
     for (const { saved } of entries.slice(MAX_ENTRIES - 1)) fs.unlinkSync(saved);
-    return 'data:image/jpeg;base64,' + bytes.toString('base64');
+    return 'data:image/webp;base64,' + bytes.toString('base64');
   }
 }

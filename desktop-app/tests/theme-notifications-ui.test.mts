@@ -4,10 +4,10 @@ const desktop=path.resolve(fileURLToPath(new URL('..',import.meta.url))),require
 const directory=fs.mkdtempSync(path.join(os.tmpdir(),'chatter-notifications-ui-'));
 const module=(file:string)=>JSON.stringify(path.join(desktop,'src/renderer',file).replaceAll('\\','/'));
 fs.writeFileSync(path.join(directory,'index.html'),'<div id="root"></div><script type="module" src="/app.tsx"></script>');
-const theme=`import React from 'react';import {useNotifications,useChatterState,Markdown} from '@chatter/ui';
+const theme=`import React from 'react';import {useNotifications,useChatterState,useChatLibrary,Markdown} from '@chatter/ui';
 +function Passive(){useChatterState();return null}
-+export default function App(){const [own,setOwn]=React.useState(true);const notifications=useNotifications({render:own});return <main>
-+<Passive/><button id="ownership" onClick={()=>setOwn(v=>!v)}>Toggle notifications</button>
++export default function App(){const [own,setOwn]=React.useState(true);const notifications=useNotifications({render:own});const library=useChatLibrary();return <main>
++<Passive/><button id="native-chat" onClick={()=>library.openNativeConversation()}>Ordinary chat</button><button id="ownership" onClick={()=>setOwn(v=>!v)}>Toggle notifications</button>
 +<div id="custom-message" style={{color:'#a9dfbf'}}><Markdown messageId={1} content={'Readable **text** and \\u0060inline\\u0060'}/></div>
 +{own&&<aside id="notifications">{notifications.items.map(n=><article key={n.id} data-notification={n.id}><strong>{n.title}</strong><p>{n.description}</p>{n.actions.map(a=><button key={a.id} data-notification-action={a.id} onClick={a.run}>{a.label}</button>)}{n.dismissible&&<button data-notification-dismiss onClick={n.dismiss}>Close</button>}</article>)}</aside>}
 +</main>}`.replace(/^\+/gm,'');
@@ -19,6 +19,8 @@ import {AuthProvider} from ${module('lib/auth.tsx')};
 import i18n from 'i18next';import {initReactI18next} from 'react-i18next';
 import translations from ${module('i18n/locales/ru/translation.json')};
 i18n.use(initReactI18next).init({lng:'ru',resources:{ru:{translation:translations}},interpolation:{escapeValue:false},initImmediate:false});
+import {queueShellReturnHint} from ${module('lib/appearance-runtime.ts')};
+window.applyShell=()=>queueShellReturnHint({activeId:'notifications-fixture',profiles:[{id:'notifications-fixture',revision:1,shell}]});
 window.testAction=0;window.testDismiss=0;window.hostActions=[];window.notify=(id,duration=10000)=>toast.success('Saved '+id,{id,duration,description:'Host notification',action:{label:'Open',onClick:()=>window.testAction++},onDismiss:()=>{if(id==='dismiss')window.testDismiss++}});
 window.rich=()=>toast.custom(()=> <div style={{height:220}}>Rich fallback</div>,{id:'rich',duration:10000});window.removeRich=()=>toast.dismiss('rich');window.notificationSnapshot=themeNotifications.getSnapshot;
 const shell={version:1,language:'tsx',scope:'workspace',entry:'App.tsx',files:{'App.tsx':${JSON.stringify(theme)}}};
@@ -46,7 +48,8 @@ app.whenReady().then(async()=>{
  // Explicit Electron userGesture exercises the real bridge without focusing the user's desktop.
  const click=async(selector)=>{await view.executeJavaScript('document.querySelector('+JSON.stringify(selector)+').click()',true);await sleep(80);};
  await until(()=>active().view.getBounds().height>100,'view placed');
- assert(await js('!!document.querySelector("[data-appearance-recovery-hint]")'),'entry recovery buttons visible');
+ const assertShellTop=async()=>{assert.equal(await js('!!document.querySelector("[data-appearance-shell] > header, [data-appearance-recovery-hint]")'),false);assert.equal(active().clip.getBounds().y + active().view.getBounds().y,await js('document.querySelector("[data-appearance-shell]").getBoundingClientRect().top'));};
+ await assertShellTop();
  assert.equal(await theme('getComputedStyle(document.querySelector("#custom-message .chatter-markdown>div")).color'),'rgb(169, 223, 191)','Markdown inherits theme text instead of ordinary palette');
  assert.equal(await theme('getComputedStyle(document.querySelector("#custom-message code")).color'),'rgb(169, 223, 191)','inline code inherits theme color');
  await js('window.notify("action")');
@@ -57,14 +60,39 @@ app.whenReady().then(async()=>{
  assert.equal(await js('window.testAction'),1);
  await js('window.notify("dismiss")');await until(()=>theme('document.querySelectorAll("[data-notification]").length===1'),'dismiss candidate');await click('[data-notification-dismiss]');await until(()=>js('window.testDismiss===1'),'onDismiss preserved');
  await js('window.notify("expiry",180)');await until(()=>theme('document.querySelector("#notifications")?.textContent.includes("Saved expiry")'),'short toast shown');await until(()=>theme('document.querySelectorAll("[data-notification]").length===0'),'native expiry remains active while hidden');
- console.log('PASS: actual Sonner -> isolated SDK renderer, actions/dismissal/expiry, inherited text/code colors and recovery controls');
+ console.log('PASS: actual Sonner -> isolated SDK renderer, actions/dismissal/expiry, inherited text/code colors and full-height shell');
  await click('#ownership');await until(()=>js('!window.notificationSnapshot().custom'),'native fallback');
  await js('window.notify("native")');await until(()=>js('getComputedStyle(document.querySelector("[data-sonner-toaster]")).visibility==="visible"'),'native toast restored');
  await click('#ownership');await until(()=>js('window.notificationSnapshot().custom'),'custom owner restored');
  await js('window.rich()');await until(()=>js('!window.notificationSnapshot().custom'),'rich JSX fallback');await until(()=>!active(),'rich fallback stays above the native shell surface');assert.equal(await theme('document.querySelectorAll("[data-notification]").length'),0);
  await js('window.removeRich()');await until(()=>js('window.notificationSnapshot().custom'),'custom restored after rich toast');await until(()=>active(),'shell surface restored after native notification');
- await js('window.setVisible(false)');await until(()=>js('!window.notificationSnapshot().custom'),'hidden theme releases ownership');await js('window.setVisible(true)');await until(()=>active(),'theme returned');
- await until(()=>js('!!document.querySelector("[data-appearance-recovery-hint]")'),'reentry recovery controls');
+ await click('#native-chat');await until(()=>js('window.hostActions.some(a=>a.type==="openConversation")'),'theme button opens native conversation');await until(()=>js('!window.notificationSnapshot().custom'),'hidden theme releases ownership');await js('window.setVisible(true)');await until(()=>active(),'theme returned');
+ await assertShellTop();
+ await js('window.setVisible(false)');await until(()=>!active(),'shell hidden behind settings');
+ await js('window.applyShell()');const hint='[data-appearance-recovery-hint]';
+ const hasHint=()=>js('!!document.querySelector("'+hint+'")');
+ assert.equal(await hasHint(),false);
+ await js('window.setVisible(true)');await until(hasHint,'first visible shell after apply');
+ const bounds=()=>js('document.querySelector("'+hint+'").getBoundingClientRect().top');
+ await until(async()=>active() && active().clip.getBounds().y + active().clip.getBounds().height <= await bounds(),'hint outside native view');
+ // Give the hidden fixture keyboard focus without activating a desktop window.
+ host.webContents.debugger.attach();
+ await host.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled',{enabled:true});
+ await js('document.querySelector("'+hint+'").focus()');
+ assert.equal(await js('getComputedStyle(document.activeElement).animationPlayState'),'paused','focused hint pauses its lifetime');
+ await sleep(6300);
+ assert(await hasHint(),'keyboard focus pauses timeout');
+ await js('document.querySelector("'+hint+'").blur()');await until(async()=>!await hasHint(),'hint fades');
+ await js('window.setVisible(false)');await until(()=>!active(),'left shell');
+ await js('window.setVisible(true)');await until(()=>active(),'returned without applying');await assertShellTop();
+ await js('window.applyShell()');await until(hasHint,'explicit reapplication');
+ const point=await js('(()=>{const r=document.querySelector("'+hint+'").getBoundingClientRect();return {x:Math.floor(r.x+r.width/2),y:Math.floor(r.y+r.height/2)}})()');
+ host.webContents.sendInputEvent({type:'mouseMove',...point});
+ await until(()=>js('getComputedStyle(document.querySelector("'+hint+'")).animationPlayState==="paused"'),'pointer pauses hint');
+ await js('document.querySelector("'+hint+'").click()');await until(()=>!active(),'hint opens ordinary chat');
+ await js('window.setVisible(true)');await until(()=>active(),'theme returned after hint click');
+ await assertShellTop();
+ host.webContents.debugger.detach();
  view=active().view.webContents;
  view.sendInputEvent({type:'keyDown',keyCode:'Backspace',modifiers:['control','alt']});view.sendInputEvent({type:'keyUp',keyCode:'Backspace',modifiers:['control','alt']});
  await until(()=>!active(),'independent emergency shortcut');
