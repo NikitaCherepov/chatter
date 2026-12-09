@@ -4,22 +4,29 @@ import vm from 'node:vm';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const ts = require('../node_modules/typescript');
-const { RoomStreamBuffer } = require('../src/renderer/lib/room-stream-buffer.ts');
+const { RoomStreamBuffer, interruptedMessage } = require('../src/renderer/lib/room-stream-buffer.ts');
 const { ChatStreamBuffer } = require('../../backend-api/src/services/chat-stream-buffer.ts');
 // Exercise the actual page effect/handler with controllable HTTP timing, no model calls.
 const page = fs.readFileSync(new URL('../src/renderer/pages/ChatPage.tsx', import.meta.url),'utf8').replace(/\r\n/g,'\n');
-const restoreStart = page.indexOf('  const restoreRoomStream =');
-const effectEnd = page.indexOf('  }, [activeChatId, messageCache]);',restoreStart) + '  }, [activeChatId, messageCache]);'.length;
-const handlerMarker = page.indexOf('return api.onRoomEvent((event) =>');
-const handlerStart = page.lastIndexOf('  useEffect(() => {',handlerMarker);
-const handlerEnd = page.indexOf('\n\n  const handleSend',handlerStart);
-assert.ok(restoreStart>0 && effectEnd>restoreStart && handlerStart>0 && handlerEnd>handlerStart);
-const code = ts.transpileModule('(()=>{'+page.slice(restoreStart,effectEnd)+page.slice(handlerStart,handlerEnd)+'})()', {compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
+const ast=ts.createSourceFile('ChatPage.tsx',page,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
+const snippets: string[]=[];
+function find(node:any) {
+  if (ts.isVariableStatement(node) && node.declarationList.declarations.some((decl:any)=>decl.name.getText(ast)==='restoreRoomStream')) snippets.push(node.getText(ast));
+  if (ts.isExpressionStatement(node) && ts.isCallExpression(node.expression) && node.expression.expression.getText(ast)==='useEffect') {
+    const text=node.getText(ast);
+    if (text.includes('const status = await api.getRoomStreamStatus') || text.includes('return api.subscribeRoomEvents((event) =>')) snippets.push(text);
+  }
+  ts.forEachChild(node,find);
+}
+find(ast);
+assert.equal(snippets.length,3,'extract the actual restore function, sync effect and stream handler');
+const code=ts.transpileModule('(()=>{'+snippets.join('\n')+'})()',{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
 const ref = (current:any) => ({current});
 let cleanups:Array<()=>void> = [], onEvent:any, onConnect:any, state:any, saved:any[] = [], status:any, load:any;
 const no = () => {};
 const context:any = {
-  RoomStreamBuffer, activeChatId:1, activeChatIdRef:ref(1), user:{id:1},
+  desktopView:{viewId:'main'},voiceReplyChatsRef:ref(new Set()),pendingActivityRef:ref(new Map()),loadChats:no,
+  RoomStreamBuffer, interruptedMessage, viewChatId:1, viewChatIdRef:ref(1), user:{id:1},
   messageCache:{receiveVariants:no, changed:no, accept:no}, variantSwitchBusyRef:ref(false),
   suppressNextMessageAutoScrollRef:ref(false),
   roomStreamBuffersRef:ref(new Map()), roomStreamRevisionRef:ref(new Map()), roomStreamChatIdsRef:ref(new Set()),
@@ -29,14 +36,14 @@ const context:any = {
   setSending:(v:any)=>{state.sending=v;},setShowTyping:(v:any)=>{state.typing=v;},setTypingIdentity:no,
   setStreamingState:(v:any)=>{state.phase=typeof v==='function'?v(state.phase):v;},setStreamingMsgId:(v:any)=>{state.streamId=v;},
   toast:{error:no,info:no},
-  loadMessages:async (id:number,valid=()=>true)=>{const rows=await load(id);if(valid()&&context.activeChatIdRef.current===id)state.messages=rows;},
+  loadMessages:async (id:number,valid=()=>true)=>{const rows=await load(id);if(valid()&&context.viewChatIdRef.current===id)state.messages=rows;},
   api:{isNewspaperChat:()=>false,getRoomStreamStatus:async()=>await status(),
-    onWebSocketConnect:(fn:any)=>{onConnect=fn;return no;},onRoomEvent:(fn:any)=>{onEvent=fn;return no;}},
+    onWebSocketConnect:(fn:any)=>{onConnect=fn;return no;},subscribeRoomEvents:(fn:any)=>{onEvent=fn;return no;}},
   useEffect:(fn:any)=>{const cleanup=fn();if(cleanup)cleanups.push(cleanup);}, Date, console,
 };
 vm.createContext(context);
 const tick = async()=>{for(let i=0;i<12;i++)await Promise.resolve();};
-const mount = (id:number)=>{for(const cleanup of cleanups)cleanup();cleanups=[];context.activeChatId=id;context.activeChatIdRef.current=id;vm.runInContext(code,context);};
+const mount = (id:number)=>{for(const cleanup of cleanups)cleanup();cleanups=[];context.viewChatId=id;context.viewChatIdRef.current=id;vm.runInContext(code,context);};
 const emit=(event:any)=>onEvent({...event,chat_id:1});
 const start={type:'chat_agent_start',chat_id:1,agent_id:null,prompt_name:'Bot'};
 state={messages:[],sending:false}; load=async()=>saved.slice(); status=async()=>({active:false,stream:null});
@@ -142,5 +149,18 @@ emit(noIntuitionServer.event({ type: 'chat_agent_reasoning', text: 'Reasoning' }
 assert.equal(activityMessage().streamingIntuition, undefined, 'a new response does not inherit a previous score');
 assert.equal(activityMessage().usage?.intuition, undefined);
 
+// A real terminal error must retain the partial text and work log.
+const broken = new ChatStreamBuffer(start);
+emit(broken.snapshot());
+emit(broken.event({type:'chat_agent_token',text:'Keep this partial answer'}));
+emit(broken.event({type:'chat_tool_status',text:'Writing a file',call:{id:'write',name:'write_file',running:true}}));
+const interruptedId=state.streamId;
+emit(broken.event({type:'chat_agent_error',error:'ws_disconnected'}));
+const interrupted=state.messages.find((message:any)=>message.id===interruptedId);
+assert.ok(interrupted,'a terminal error must not delete the assistant bubble');
+assert.equal(interrupted.content,'Keep this partial answer');
+assert.equal(interrupted.work_log[0].call.name,'write_file');
+assert.ok(interrupted.stream_error);assert.equal(state.sending,false);
+assert.equal(interrupted.work_log[0].call.running,false,'interrupted tools must stop spinning');
 for(const cleanup of cleanups)cleanup();
-console.log('PASS: actual ChatPage switching, background text, racing status/tokens, completion during status/history, late join, reconnect and regeneration');
+console.log('PASS: actual ChatPage switching, background text, racing status/tokens, completion during status/history, late join, reconnect, regeneration and interrupted response preservation');

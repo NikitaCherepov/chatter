@@ -55,7 +55,7 @@ import { ChatMessagesScroll, type ChatMessagesScrollHandle } from '../components
 import { useAuth } from '../lib/auth';
 import { useUnreadChats } from '../lib/useUnreadChats';
 import * as api from '../lib/api';
-import { RoomStreamBuffer } from '../lib/room-stream-buffer';
+import { RoomStreamBuffer, interruptedMessage } from '../lib/room-stream-buffer';
 import { promoteChatInFolder } from '../lib/chat-list-order';
 import { loadChatSidebar, CHAT_LIST_PAGE_SIZE, type ChatSectionKey, type ChatSectionPaging } from '../lib/chat-sidebar-service';
 import { groupChatsByActivity, activityDay, moveActivityCount, activityGroupCounts } from '../lib/chat-date-groups';
@@ -859,6 +859,7 @@ const MessageItem = React.memo(function MessageItem({
           alt={msg.role === 'user' ? (authorName ?? t('chat.message.you')) : (msg.prompt_name || 'Chatter')}
         />
         <div className={s.messageColumn}>
+          {msg.stream_error && <div className={s.interruptedMessage} role="status">{msg.stream_error}</div>}
       <div className={s.metaRow}>
         <div className={s.metaRowLeft}>
         <span className={s.messageIdentity}><span className={s.assistantName}>{msg.role === 'user' ? (authorName ?? t('chat.message.you')) : (msg.prompt_name || 'Chatter')}</span><time dateTime={new Date(msg.created_at * 1000).toISOString()} title={fullMessageDate(msg.created_at, locale)}>{messageClock(msg.created_at, locale)}</time>{msg.archived ? t('chat.message.archivedSuffix') : ''}</span>
@@ -1073,6 +1074,16 @@ export function ChatPage({viewId='main'}:{viewId?:string}={}) {
 function DesktopChatPage({viewId}:{viewId:string}) {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage || i18n.language;
+  const connection = useSyncExternalStore(api.onWebSocketConnectionState, api.getWebSocketConnectionState);
+  useEffect(() => {
+    const id = 'desktop-websocket-reconnect';
+    if (connection.status === 'reconnecting') {
+      toast.loading(t('chat.desktopConnection.waiting', { attempt: connection.attempt, total: connection.maxAttempts }), { id, duration: Infinity });
+    } else if (connection.status === 'failed') {
+      toast.error(t('chat.desktopConnection.failed'), { id, duration: Infinity,
+        action: { label: t('chat.desktopConnection.retry'), onClick: api.reconnectWebSocket } });
+    } else { toast.dismiss(id); }
+  }, [connection, t]);
   const { user, setUser, logout } = useAuth();
   const appearanceProfile = useCurrentAppearance();
   const appearancePreview = useSyncExternalStore(subscribeAppearancePreview, getAppearancePreview);
@@ -1399,6 +1410,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     clearSendWatchdog(chatId);
     sendWatchdogTimersRef.current.set(chatId, setTimeout(() => {
       sendWatchdogTimersRef.current.delete(chatId);
+      if (['reconnecting', 'connecting'].includes(api.getWebSocketConnectionState().status)) { armSendWatchdog(chatId); return; }
       // Queued behind an active run for this chat — wait another cycle.
       if (roomEventAgentMsgIds.current.has(chatId) || roomStreamChatIdsRef.current.has(chatId)) {
         armSendWatchdog(chatId);
@@ -1425,6 +1437,15 @@ function DesktopChatPage({viewId}:{viewId:string}) {
       toast.error(t('chat.connectionLostBeforeSend'));
     }, 25000));
   }, [clearSendWatchdog, t, setMessages, setSending, setShowTyping, setStreamingMsgId, setStreamingState]);
+  useEffect(() => {
+    if (connection.status !== 'failed' || viewChatId === null) return;
+    clearSendWatchdog(viewChatId);
+    const stream = roomEventAgentMsgIds.current.get(viewChatId);
+    if (!stream && !roomStreamChatIdsRef.current.has(viewChatId)) return;
+    if (stream) setMessages(previous => previous.map(message => message.id === stream.tempId
+      ? interruptedMessage(message, t('chat.desktopConnection.failed')) : message));
+    setSending(false); setShowTyping(false); setStreamingMsgId(null); setStreamingState('done');
+  }, [connection.status, viewChatId, t, clearSendWatchdog, setMessages, setSending, setShowTyping, setStreamingMsgId, setStreamingState]);
   const [loadingMessages, setLoadingMessages] = useDesktopChatValue(desktopView,"loadingMessages",()=>(false));
   useMessageArrival(messages,viewChatId,!loadingMessages);
   const [loadingOlderMessages, setLoadingOlderMessages] = useDesktopChatValue(desktopView,"loadingOlderMessages",()=>(false));
@@ -2405,7 +2426,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     void loadChats();
     void loadModelConfiguration();
     const chatId = viewChatIdRef.current;
-    if (chatId !== null) void loadMessages(chatId);
+    if (chatId !== null) void loadMessages(chatId).then(() => restoreRoomStream(chatId));
   }), [loadChats, loadMessages, loadModelConfiguration]);
 
   const loadOlderMessages = useCallback(async () => {
@@ -3254,6 +3275,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
       // Any server event for this chat proves the trigger was picked up —
       // disarm the send watchdog.
       clearSendWatchdog(event.chat_id);
+      const failedSnapshot = event.type === 'chat_agent_error' ? roomStreamBuffersRef.current.get(event.chat_id)?.read() : null;
       if (event.type === 'chat_agent_start' && event.stream_id
         && roomStreamBuffersRef.current.get(event.chat_id)?.streamId === event.stream_id
         && (roomStreamBuffersRef.current.get(event.chat_id)?.read()?.sequence ?? 0) > 0) return;
@@ -3547,7 +3569,9 @@ function DesktopChatPage({viewId}:{viewId:string}) {
           // bubble instead of replacing it with an empty id=0 message.
           if (res.aborted && !res.message_id) {
             if (tempId !== undefined) {
-              setMessages((prev) => prev.filter((message) => message.id !== tempId));
+              setMessages((prev) => res.connection_error
+                ? prev.map(message => message.id === tempId ? interruptedMessage(message, res.connection_error) : message)
+                : prev.filter((message) => message.id !== tempId));
             }
             const regeneration = regeneratingMessageRef.current;
             if (regeneration?.chatId === event.chat_id) {
@@ -3576,6 +3600,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
             role: 'assistant',
             user_id: event.owner_user_id,
             content: res.reply_text ?? '',
+            ...(res.connection_error && !res.reply_text?.includes(res.connection_error) ? { stream_error: res.connection_error } : {}),
             created_at: Math.floor(Date.now() / 1000),
             reasoning_content: res.reasoning_content ?? null,
             tool_calls: res.tool_calls ?? null,
@@ -3626,7 +3651,18 @@ function DesktopChatPage({viewId}:{viewId:string}) {
           const stream = roomEventAgentMsgIds.current.get(event.chat_id);
           roomEventAgentMsgIds.current.delete(event.chat_id);
           if (stream) {
-            setMessages((prev) => prev.filter((message) => message.id !== stream.tempId));
+            const error = event.message ?? t('chat.room.agentError', { error: event.error });
+            setMessages((prev) => {
+              const existing = prev.find(message => message.id === stream.tempId);
+              const partial: ChatPageMessage = interruptedMessage({ ...(existing ?? {
+                id: stream.tempId, role: 'assistant', content: failedSnapshot?.content ?? '',
+                reasoning_content: failedSnapshot?.reasoning_content ?? null,
+                work_log: failedSnapshot?.work_log, intermediate_messages: failedSnapshot?.intermediate_messages,
+                created_at: failedSnapshot?.created_at ?? Math.floor(Date.now() / 1000),
+                prompt_name: stream.promptName, prompt_image_url: stream.promptImageUrl,
+              }) }, error);
+              return existing ? prev.map(message => message.id === stream.tempId ? partial : message) : [...prev, partial];
+            });
           }
           const regeneration = regeneratingMessageRef.current;
           if (regeneration?.chatId === event.chat_id) {

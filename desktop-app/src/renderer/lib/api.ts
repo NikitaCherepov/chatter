@@ -255,7 +255,7 @@ export async function apiFetchResponse(path: string, options: RequestInit = {}):
     if (refreshed) {
       saveTokens(refreshed);
       // Reconnect WebSocket with new token
-      reconnectWebSocket();
+      reconnectAuthenticatedWebSocket();
       headers['Authorization'] = `Bearer ${refreshed.access_token}`;
       const retry = await fetchWithRecovery(`${API_BASE}${path}`, { ...options, headers });
       if (!retry.ok) {
@@ -440,6 +440,7 @@ export type Message = {
   tool_calls?: ToolCall[] | null;
   /** Transient current activity; never persisted as answer text. */
   tool_status?: string | null;
+  stream_error?: string;
   intermediate_messages?: string[];
   work_log?: WorkLogStep[];
   images?: MessageImage[] | null;
@@ -1040,8 +1041,61 @@ let browserDownloadBridgeInitialized = false;
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 let wsTokenRefreshTimer: ReturnType<typeof setTimeout> | null = null;
 let wsAuthRefreshAckTimer: ReturnType<typeof setTimeout> | null = null;
-let reconnectDelay = 1000;
-const MAX_RECONNECT_DELAY = 30000;
+const WS_RECONNECT_ATTEMPTS = 5;
+const WS_RECONNECT_DELAY_MS = 5_000;
+const WS_CONNECT_TIMEOUT_MS = 5_000;
+let reconnectAttempt = 0, reconnectEpoch = 0;
+let wsConnectTimer: ReturnType<typeof setTimeout> | null = null;
+let wsLivenessTimer: ReturnType<typeof setTimeout> | null = null;
+export type WebSocketConnectionState = { status: 'idle' | 'connecting' | 'connected' | 'reconnecting' | 'failed'; attempt: number; maxAttempts: number };
+let wsConnectionState: WebSocketConnectionState = { status: 'idle', attempt: 0, maxAttempts: WS_RECONNECT_ATTEMPTS };
+const wsConnectionListeners = new Set<() => void>();
+export const getWebSocketConnectionState = () => wsConnectionState;
+export const onWebSocketConnectionState = (listener: () => void) => { wsConnectionListeners.add(listener); return () => { wsConnectionListeners.delete(listener); }; };
+function publishWsConnection(status: WebSocketConnectionState['status'], attempt = reconnectAttempt) {
+  wsConnectionState = { status, attempt, maxAttempts: WS_RECONNECT_ATTEMPTS };
+  for (const listener of [...wsConnectionListeners]) { try { listener(); } catch {} }
+}
+function scheduleWsReconnect(refresh = false) {
+  if (reconnectTimer || wsConnectionState.status === 'failed') return;
+  if (reconnectAttempt >= WS_RECONNECT_ATTEMPTS) { publishWsConnection('failed'); return; }
+  reconnectAttempt++;
+  publishWsConnection('reconnecting');
+  const epoch = reconnectEpoch;
+  reconnectTimer = setTimeout(() => {
+    reconnectTimer = null;
+    void (async () => {
+      if (epoch !== reconnectEpoch) return;
+      if (refresh) {
+        let timeout: ReturnType<typeof setTimeout> | undefined;
+        let refreshed = false;
+        try { refreshed = await Promise.race([refreshWebSocketAccessToken(), new Promise<boolean>(resolve => { timeout = setTimeout(() => resolve(false), WS_CONNECT_TIMEOUT_MS); })]); }
+        catch {} finally { clearTimeout(timeout); }
+        if (epoch !== reconnectEpoch) return;
+        if (!refreshed) { scheduleWsReconnect(true); return; }
+      }
+      initWebSocket();
+    })();
+  }, WS_RECONNECT_DELAY_MS);
+}
+
+// Only results are replayed after reconnect; execute_ipc is never replayed.
+const ipcResultOutbox = new Map<string, { payload: Record<string, unknown>; current: () => boolean; timer: ReturnType<typeof setTimeout> }>();
+function acknowledgeIpcResult(id: string) { const result = ipcResultOutbox.get(id); if (result) clearTimeout(result.timer); ipcResultOutbox.delete(id); }
+function flushIpcResults() {
+  if (!ws || ws.readyState !== WebSocket.OPEN) return;
+  for (const [id, result] of ipcResultOutbox) {
+    if (!result.current()) { acknowledgeIpcResult(id); continue; }
+    try { ws.send(JSON.stringify(result.payload)); } catch { break; }
+  }
+}
+function queueIpcResult(payload: Record<string, unknown> & { request_id: string }, current: () => boolean) {
+  if (!current()) return;
+  acknowledgeIpcResult(payload.request_id);
+  while (ipcResultOutbox.size >= 100) acknowledgeIpcResult(ipcResultOutbox.keys().next().value!);
+  ipcResultOutbox.set(payload.request_id, { payload, current, timer: setTimeout(() => acknowledgeIpcResult(payload.request_id), 120_000) });
+  flushIpcResults();
+}
 let wsTokenRefreshPromise: Promise<boolean> | null = null;
 
 export type RoomEvent = { stream_id?: string; sequence?: number; content?: string; reasoning_content?: string; created_at?: number; regenerate_message_id?: number | null } & (
@@ -1199,7 +1253,7 @@ const scheduleWebSocketTokenRefresh = (socket: WebSocket) => {
       if (refreshed) {
         const accessToken = loadTokens()?.access_token;
         if (!accessToken || socket.readyState !== WebSocket.OPEN) {
-          reconnectWebSocket();
+          reconnectAuthenticatedWebSocket();
           return;
         }
 
@@ -1208,10 +1262,10 @@ const scheduleWebSocketTokenRefresh = (socket: WebSocket) => {
           if (wsAuthRefreshAckTimer) clearTimeout(wsAuthRefreshAckTimer);
           wsAuthRefreshAckTimer = setTimeout(() => {
             wsAuthRefreshAckTimer = null;
-            if (ws === socket) reconnectWebSocket();
+            if (ws === socket) reconnectAuthenticatedWebSocket();
           }, 10_000);
         } catch {
-          reconnectWebSocket();
+          reconnectAuthenticatedWebSocket();
         }
         return;
       }
@@ -1307,6 +1361,7 @@ export function onMcpOAuthCompleted(callback: (connectionId: number) => void) {
 export function initWebSocket(callbacks?: WsCallbacks) {
   if (callbacks) wsCallbacks = { ...wsCallbacks, ...callbacks };
   ensureBrowserDownloadBridge();
+  if (wsConnectionState.status === 'failed') return;
 
   // Already connecting or open — skip
   if (ws && (ws.readyState === WebSocket.CONNECTING || ws.readyState === WebSocket.OPEN)) {
@@ -1319,12 +1374,16 @@ export function initWebSocket(callbacks?: WsCallbacks) {
   const wsBase = API_BASE.replace(/^http/, 'ws');
   const socket = new WebSocket(`${wsBase}/ws?token=${tokens.access_token}`);
   ws = socket;
+  if (!reconnectAttempt) publishWsConnection('connecting');
+  wsConnectTimer = setTimeout(() => { if (ws === socket && socket.readyState === WebSocket.CONNECTING) socket.close(); }, WS_CONNECT_TIMEOUT_MS);
+  const touchSocket = () => { if (wsLivenessTimer) clearTimeout(wsLivenessTimer); wsLivenessTimer = setTimeout(() => { if (ws === socket) socket.close(); }, 90_000); };
   const receiveResourceEvent = resourceEvents.connect(() => ws === socket);
 
   socket.onopen = () => {
     if (ws !== socket) return;
     try { socket.send(JSON.stringify({ type: 'ping' })); } catch { /* socket already closed */ }
-    reconnectDelay = 1000;
+    if (wsConnectTimer) clearTimeout(wsConnectTimer); wsConnectTimer = null;
+    publishWsConnection('connected'); touchSocket(); flushIpcResults();
     console.log('[ws] connected');
     scheduleWebSocketTokenRefresh(socket);
     wsCallbacks.onConnect?.();notifySubscribers(connectionSubscribers);
@@ -1335,10 +1394,14 @@ export function initWebSocket(callbacks?: WsCallbacks) {
 
   socket.onmessage = (ev) => {
     if(ws!==socket)return;
+    touchSocket();
     try {
       const msg = JSON.parse(ev.data as string);
 
       switch (msg.type) {
+        case 'ipc_result_ack':
+          if (typeof msg.request_id === 'string') acknowledgeIpcResult(msg.request_id);
+          break;
         case 'resource_changed':
           receiveResourceEvent(msg);
           break;
@@ -1399,12 +1462,12 @@ export function initWebSocket(callbacks?: WsCallbacks) {
           void refreshWebSocketAccessToken().then((refreshed) => {
             if (ws !== socket) return;
             if (!refreshed) {
-              reconnectWebSocket();
+              reconnectAuthenticatedWebSocket();
               return;
             }
             const accessToken = loadTokens()?.access_token;
             if (!accessToken || socket.readyState !== WebSocket.OPEN) {
-              reconnectWebSocket();
+              reconnectAuthenticatedWebSocket();
               return;
             }
             try {
@@ -1412,10 +1475,10 @@ export function initWebSocket(callbacks?: WsCallbacks) {
               if (wsAuthRefreshAckTimer) clearTimeout(wsAuthRefreshAckTimer);
               wsAuthRefreshAckTimer = setTimeout(() => {
                 wsAuthRefreshAckTimer = null;
-                if (ws === socket) reconnectWebSocket();
+                if (ws === socket) reconnectAuthenticatedWebSocket();
               }, 10_000);
             } catch {
-              reconnectWebSocket();
+              reconnectAuthenticatedWebSocket();
             }
           });
           break;
@@ -1457,7 +1520,7 @@ export function initWebSocket(callbacks?: WsCallbacks) {
             socket.send(JSON.stringify({ type: 'pong', t: msg.t || Date.now() }));
           }
           break;
-        case 'pong': receiveResourceEvent(msg); break;
+        case 'pong': reconnectAttempt = 0; receiveResourceEvent(msg); break;
       }
     } catch { /* ignore malformed JSON */ }
   };
@@ -1480,32 +1543,11 @@ export function initWebSocket(callbacks?: WsCallbacks) {
       wsCallbacks.onDisconnect?.();
     }
 
-    // 4001 means that the access token is no longer valid (usually expired).
-    // Refresh it before reconnecting, otherwise every retry would reuse the same token.
-    if (wasCurrentSocket && ev.code === 4001) {
-      const delay = reconnectDelay;
-      reconnectDelay = Math.min(reconnectDelay * 2, MAX_RECONNECT_DELAY);
-      reconnectTimer = setTimeout(() => {
-        reconnectTimer = null;
-        void refreshWebSocketAccessToken().then((refreshed) => {
-          if (!refreshed) {
-            console.warn('[ws] token refresh failed; waiting for the next authenticated HTTP request');
-            return;
-          }
-          reconnectDelay = 1000;
-          initWebSocket();
-        });
-      }, delay);
-      return;
-    }
-
-    // Auto-reconnect if not intentional close and not replaced by a newer connection
-    if (wasCurrentSocket && ev.code !== 1000 && ev.code !== 4002) {
-      reconnectTimer = setTimeout(() => {
-        reconnectTimer = null;
-        reconnectDelay = Math.min(reconnectDelay * 2, MAX_RECONNECT_DELAY);
-        initWebSocket();
-      }, reconnectDelay);
+    if (wasCurrentSocket) {
+      if (wsConnectTimer) clearTimeout(wsConnectTimer); wsConnectTimer = null;
+      if (wsLivenessTimer) clearTimeout(wsLivenessTimer); wsLivenessTimer = null;
+      if (ev.code === 4002) publishWsConnection('failed');
+      else scheduleWsReconnect(ev.code === 4001);
     }
   };
 
@@ -1515,6 +1557,9 @@ export function initWebSocket(callbacks?: WsCallbacks) {
 }
 
 export function closeWebSocket() {
+  reconnectEpoch++; reconnectAttempt = 0; publishWsConnection('idle');
+  if (wsConnectTimer) clearTimeout(wsConnectTimer); wsConnectTimer = null;
+  if (wsLivenessTimer) clearTimeout(wsLivenessTimer); wsLivenessTimer = null;
   if (reconnectTimer) clearTimeout(reconnectTimer);
   if (wsTokenRefreshTimer) clearTimeout(wsTokenRefreshTimer);
   if (wsAuthRefreshAckTimer) clearTimeout(wsAuthRefreshAckTimer);
@@ -1527,7 +1572,16 @@ export function closeWebSocket() {
 
 export function reconnectWebSocket() {
   closeWebSocket();
-  reconnectDelay = 1000;
+  initWebSocket();
+}
+
+// Token maintenance must not silently restart an exhausted user-visible budget.
+function reconnectAuthenticatedWebSocket() {
+  if (wsConnectionState.status === 'failed') return;
+  const attempt = reconnectAttempt;
+  closeWebSocket();
+  reconnectAttempt = attempt;
+  if (attempt) publishWsConnection('reconnecting');
   initWebSocket();
 }
 
@@ -1764,13 +1818,15 @@ const widgetCaptureRequests = new Map<string, AbortController>();
 async function handleExecuteIpc(msg: { request_id: string; ipc_type: string; payload: any }) {
   const { request_id, ipc_type, payload } = msg;
   const requestSocket = ws;
+  const currentRequest = captureDesktopRequestScope();
   const scopedMcp = ipc_type === 'mcp_control' && ['install', 'read_settings', 'update_settings'].includes(payload?.action);
   const scopedAppearance = ipc_type === 'appearance_workspace'||ipc_type==='widget_workspace';
   const scopedImageRead = ipc_type === 'read_file' && payload?.format === 'image';
   const stopProgress = (ipc_type === 'mcp_control' || ipc_type === 'google_ai' || (ipc_type === 'browser_control' && payload?.action === 'fill'))
     ? window.electronAPI?.onBrowserInputProgress?.(progress => {
-        if (progress.request_id === request_id && ws === requestSocket && requestSocket?.readyState === WebSocket.OPEN) {
-          requestSocket.send(JSON.stringify({ type: 'ipc_progress', ...progress }));
+        const socket = ws;
+        if (progress.request_id === request_id && currentRequest() && socket?.readyState === WebSocket.OPEN) {
+          socket.send(JSON.stringify({ type: 'ipc_progress', ...progress }));
         }
       })
     : undefined;
@@ -1961,8 +2017,7 @@ async function handleExecuteIpc(msg: { request_id: string; ipc_type: string; pay
       resultPreview: typeof result === 'string' ? result.slice(0, 500) : undefined,
       wsReadyState: ws?.readyState,
     });
-    if((scopedMcp||scopedAppearance||scopedImageRead)&&(ws!==requestSocket||requestSocket?.readyState!==WebSocket.OPEN))return;
-    ws?.send(JSON.stringify({ type: 'ipc_result', request_id, data: result }));
+    queueIpcResult({ type: 'ipc_result', request_id, data: result }, currentRequest);
     console.log('[ipc] renderer ipc_result sent', { requestId: request_id });
   } catch (err: any) {
     console.error('[ipc] renderer error', {
@@ -1974,8 +2029,7 @@ async function handleExecuteIpc(msg: { request_id: string; ipc_type: string; pay
     const ipcErrorMessage = err?.message || String(err);
     const mcpErrorCode = (ipc_type === 'mcp_control' || ipc_type === 'mcp_permission')
       ? /(?:^|Error: )(mcp_[a-z_]+)$/.exec(ipcErrorMessage)?.[1] : undefined;
-    if((scopedMcp||scopedAppearance||scopedImageRead)&&(ws!==requestSocket||requestSocket?.readyState!==WebSocket.OPEN))return;
-    ws?.send(JSON.stringify({ type: 'ipc_result', request_id, error: mcpErrorCode || ipcErrorMessage }));
+    queueIpcResult({ type: 'ipc_result', request_id, error: mcpErrorCode || ipcErrorMessage }, currentRequest);
     console.log('[ipc] renderer ipc_result error sent', { requestId: request_id });
   } finally {
     stopProgress?.();

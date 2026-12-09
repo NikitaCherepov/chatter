@@ -167,5 +167,10 @@
   "context": {
     "compacting": "Summarizing earlier context…",
     "paused": "_⚠ Context summary failed. Completed actions and the original history were retained; generation paused._"
+  },
+  "desktopConnection": {
+    "waiting": "Waiting for the PC to reconnect — attempt {{attempt}} of {{total}}.",
+    "failed": "Could not reconnect to the PC. Work stopped; the received response has been kept.",
+    "restored": "PC connection restored. Continuing."
   }
 }

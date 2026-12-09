@@ -21,7 +21,7 @@ import { getEncryptionKey } from './utils/encryption.js';
 
 import dotenv from 'dotenv';
 import { WebSocketServer, WebSocket } from 'ws';
-import { wsClients, registerWsClient, unregisterWsClient, isDesktopOnline, sendIpcToDesktop, sendToDesktop, WS_HEARTBEAT_GRACE_MS, WS_HEARTBEAT_INTERVAL_MS, type WsClient } from './ws-clients.js';
+import { wsClients, registerWsClient, unregisterWsClient, handleIpcResult, isDesktopOnline, sendIpcToDesktop, sendToDesktop, WS_HEARTBEAT_GRACE_MS, WS_HEARTBEAT_INTERVAL_MS, type WsClient } from './ws-clients.js';
 import { adminMiddleware, authMiddleware, issueAuthTokens, makePasswordHash, refreshAccessToken, validateTelegramInitData, verifyPassword, verifyToken, verifyTokenIgnoreExpiry, type AuthedRequest } from './auth.js';
 import { getUnfiledActivityCounts, getChatMessageVariants, activateChatMessageVariant, activateUserChat, bindChatMessageTelegramMeta, clearAllUserMessages, clearUserChatMessages, countUserChats, createPasswordAccount, createOrUpdateUserForApiRegistration, createUserChat, deleteUserHistoryByRole, deleteUserHistoryMessage, ensureActiveChat, forkChat, getPasswordAccountByLogin, getChatMessages, getChatMedia, getAllUserMedia, getRecentUserHistory, getUserById, getUserChatById, getUserChatListItem, listUserChats, listUserChatPreviews, promoteTemporaryChat, upsertUserFromTelegram, setUserTimezone, updateUserPrompt, selectUserCustomPrompt, updateUserCustomPrompt, resetUsersPromptIfDeleted, resetDailyMessageCounters, upsertTelegramUser, createPendingTelegramUser, updateUserStatus, updateUserRole, updateUserName, updateUserTelegramUsername, removeUser, getAllUsers, getUsersCount, getUsersPage, getPendingUsersCount, getPendingUsersPage, getBannedUsersCount, getBannedUsersPage, syncAllUsersPlanLimits, resetUserWeeklyUsage, resetAllUsersWeeklyUsage, updateUserWeeklyCostQuota, revokeUserAuthTokens, generateLinkCode, verifyLinkCode, getLinkCodeForUser, generatePasswordResetCode, verifyPasswordResetCode, signPasswordResetToken, verifyPasswordResetToken, adminApplyGeneratedPassword, renameUserChat, deleteUserChat, deleteUserMessage, editUserMessage, searchUserChats, searchCurrentChatMessages, updateChatMessageAudio, getChatContextTokens, resolveMaxContextTokens, updateUserMaxContextTokens, getChatAttachments, deleteMessageAttachment, deleteMessageImage, resolveAttachmentMaxTokens, updateUserAttachmentMaxTokens, setChatBotHidden, listChatFolders, createChatFolder, renameChatFolder, deleteChatFolder, moveUserChatToFolder, listChatFilterOptions, listStaleTemporaryChats, touchUserChat, getChatPromptSettings, updateChatPromptSettings } from './services/chats.js';
 import { createNote, countNotes, deleteNote, getNoteById, getNoteStats, getNoteStatsForUsers, listNotes, updateNoteContent } from './services/notes.js';
@@ -8250,11 +8250,7 @@ wss.on('connection', (ws, req) => {
   const existing = wsClients.get(accountId);
   if (existing) {
     unregisterWsClient(existing);
-    for (const [, pending] of existing.pendingIpc) {
-      clearTimeout(pending.timer);
-      pending.reject(new Error('ws_replaced'));
-    }
-    existing.pendingIpc.clear();
+    // Pending requests remain keyed by request ID and transfer to the new socket.
     existing.ws.removeAllListeners();
     existing.ws.close(4002, 'replaced');
   }
@@ -8382,11 +8378,7 @@ wss.on('connection', (ws, req) => {
     // Check if this socket was already superseded by a newer connection.
     const wasAlreadyReplaced = wsClients.get(accountId) !== client;
     unregisterWsClient(client);
-    // Reject all pending IPC requests
-    for (const [, pending] of client.pendingIpc) {
-      clearTimeout(pending.timer);
-      pending.reject(new Error('ws_disconnected'));
-    }
+    // unregisterWsClient suspends pending IPC while the desktop reconnects.
     const reasonStr = reason?.toString() || '';
     const replacement = wsClients.get(accountId);
     console.log('[ws] account disconnected', {
@@ -8770,26 +8762,3 @@ async function handleWsChatSend(client: WsClient, msg: any) {
   }
 }
 // ── WS ipc_result handler ────────────────────────────────────────────────────
-
-function handleIpcResult(client: WsClient, msg: any) {
-  const { request_id, data, error } = msg;
-  const pending = client.pendingIpc.get(request_id);
-  console.log('[ipc] ipc_result received', {
-    accountId: client.accountId,
-    requestId: request_id,
-    hasPending: Boolean(pending),
-    hasError: Boolean(error),
-    dataType: typeof data,
-    dataPreview: typeof data === 'string' ? data.slice(0, 300) : undefined,
-  });
-  if (!pending) return;
-
-  clearTimeout(pending.timer);
-  client.pendingIpc.delete(request_id);
-
-  if (error) {
-    pending.reject(new Error(error));
-  } else {
-    pending.resolve(data);
-  }
-}

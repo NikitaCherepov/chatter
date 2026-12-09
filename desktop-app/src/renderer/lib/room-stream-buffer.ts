@@ -59,3 +59,12 @@ export class RoomStreamBuffer {
     }
   }
 }
+
+/** Keep an interrupted response readable without leaving tools spinning. */
+export function interruptedMessage<T extends Pick<import('./api').Message, 'tool_calls' | 'work_log' | 'tool_status'>>(message: T, error: string): T & { stream_error: string } {
+  const stop = (call: import('./api').ToolCall): import('./api').ToolCall => ({ ...call, running: false,
+    ...(call.agent_tools ? { agent_tools: call.agent_tools.map(stop) } : {}) });
+  return { ...message, stream_error: error, tool_status: null,
+    tool_calls: message.tool_calls?.map(stop),
+    work_log: message.work_log?.map(step => step.type === 'tool' ? { ...step, call: stop(step.call) } : step) };
+}

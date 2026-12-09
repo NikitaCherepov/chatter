@@ -3624,3 +3624,12 @@
 }
 
 .chatTopBar {--widget-panel-inset:calc(18px * var(--appearance-density,1));}.chatTopBarCompact{--widget-panel-inset:calc(12px * var(--appearance-density,1));}
+
+.interruptedMessage {
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+  line-height: 1.45;
+  border-inline-start: 2px solid var(--border-color);
+  padding-inline-start: 10px;
+  margin-block: 4px 8px;
+}

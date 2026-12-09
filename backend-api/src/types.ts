@@ -335,6 +335,7 @@ export type GeneratedImage = {
 };
 
 export type AiSendResult = {
+  connection_error?: string;
   task_result?: import('./services/task-completion.js').TaskCompletion;
   task_trace?: unknown[];
   reply_text: string;

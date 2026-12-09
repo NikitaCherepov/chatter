@@ -43,7 +43,7 @@ import { getChatMemorySettings, resolvePersonaForChat } from './memory-foundatio
 import { applyRoleplayRestrictions, isRoleplayToolAllowed } from './chat-roleplay.js';
 import { wrapUntrustedContent } from './web-reader.js';
 import { withPromptInjectionProtection, resolvePromptInjectionProtection, prepareProtectionMessages } from './prompt-injection-protection.js';
-import { sendIpcToDesktop, isDesktopOnline, sendToDesktop } from '../ws-clients.js';
+import { sendIpcToDesktop, isDesktopOnline, sendToDesktop, waitForDesktop, withDesktopConnectionContext } from '../ws-clients.js';
 import { waitForNoPendingPcConfirmations } from './pc-command-confirmations.js';
 import { findTransitRoute, searchNearby } from './transit.js';
 import { getCurrencyRates, formatRateForAi } from './currency.js';
@@ -4106,8 +4106,9 @@ const getTaskByUserAndId = (userId: number, taskId: number) => db.prepare(`
 
 type AgentToolActivity = { id: string; name: string; arguments: string; running: boolean; result_preview?: string; assessment?: ActionAssessment };
 
-export const runTool = async (user: UserRecord, timezoneOffset: number, toolName: string, argsRaw: string, aiCall: (requestPayload: Record<string, unknown>) => Promise<CompletionMeta>, generatedImages?: Array<{ image_base64: string; image_url?: string; prompt_used: string }>, displayStateSink?: { value: DisplayStatePayload | null }, desktopActionSink?: { value: DesktopActionPayload | null }, mapUpdateSink?: { value: MapUpdatePayload | null }, activeMacros?: Array<{ id: number; title: string; description?: string; commands: string[]; pinned?: boolean; return_output?: boolean }>, signal?: AbortSignal, subagentExtra?: { onToolActivity?: (call: AgentToolActivity) => Promise<void> | void; chatId?: number; originMessageCursor?: number; manualModel?: any; subagentMode?: 'auto' | 'manual'; subagentReasoningLevel?: ReasoningLevel | null; onToolStatus?: (text: string) => Promise<void> | void; onDesktopAction?: (action: any) => Promise<void> | void; displayManifest?: { moods?: string[]; reactions?: string[] } | null; currentDisplayState?: DisplayStatePayload | null; avatarControlEnabled?: boolean; onSubagentTrace?: (trace: any) => void; onSubagentUsageCall?: (agentName: string, usage: TokenUsageCall) => void; onVisionUsageCall?: (usage: TokenUsageCall) => void; shouldStopForQuota?: (usage: TokenUsageCall) => boolean; availableToolDefs?: any[]; attachmentReadContext?: AttachmentReadContext; responseFileSink?: ResponseFileSink; currentModelSupportsVision?: boolean; directImageSink?: { items: DirectToolImage[] } }, autoRejectHitl?: boolean, userImages?: Array<{ base64: string; mimeType: string }>, billingUserId?: number) => {
+const runToolImplementation = async (user: UserRecord, timezoneOffset: number, toolName: string, argsRaw: string, aiCall: (requestPayload: Record<string, unknown>) => Promise<CompletionMeta>, generatedImages?: Array<{ image_base64: string; image_url?: string; prompt_used: string }>, displayStateSink?: { value: DisplayStatePayload | null }, desktopActionSink?: { value: DesktopActionPayload | null }, mapUpdateSink?: { value: MapUpdatePayload | null }, activeMacros?: Array<{ id: number; title: string; description?: string; commands: string[]; pinned?: boolean; return_output?: boolean }>, signal?: AbortSignal, subagentExtra?: { onDesktopUnavailable?: (error: Error) => void; onToolActivity?: (call: AgentToolActivity) => Promise<void> | void; chatId?: number; originMessageCursor?: number; manualModel?: any; subagentMode?: 'auto' | 'manual'; subagentReasoningLevel?: ReasoningLevel | null; onToolStatus?: (text: string) => Promise<void> | void; onDesktopAction?: (action: any) => Promise<void> | void; displayManifest?: { moods?: string[]; reactions?: string[] } | null; currentDisplayState?: DisplayStatePayload | null; avatarControlEnabled?: boolean; onSubagentTrace?: (trace: any) => void; onSubagentUsageCall?: (agentName: string, usage: TokenUsageCall) => void; onVisionUsageCall?: (usage: TokenUsageCall) => void; shouldStopForQuota?: (usage: TokenUsageCall) => boolean; availableToolDefs?: any[]; attachmentReadContext?: AttachmentReadContext; responseFileSink?: ResponseFileSink; currentModelSupportsVision?: boolean; directImageSink?: { items: DirectToolImage[] } }, autoRejectHitl?: boolean, userImages?: Array<{ base64: string; mimeType: string }>, billingUserId?: number) => {
   throwIfAborted(signal);
+  const desktopReady = async () => { await waitForDesktop(user.id, signal); return true; };
   const parsed = JSON.parse(argsRaw || '{}');
   // Room runs: `user` is the INITIATOR (data privacy: their servers, desktop,
   // notes…), while COSTS (web-search quota, image generation) are billed to
@@ -4191,9 +4192,7 @@ export const runTool = async (user: UserRecord, timezoneOffset: number, toolName
     const message = `${parsed.message || ''}`.trim();
     if (action === 'ask' && !message) return 'Tool error: google_ai requires a message for action=ask.';
     if (message.length > 8_000) return 'Tool error: google_ai message is too long (maximum 8000 characters).';
-    if (!isDesktopOnline(user.id)) {
-      return 'Tool error: Google AI Mode requires the user\'s connected Chatter Desktop.';
-    }
+    await desktopReady();
     try {
       const result = await sendIpcToDesktop(user.id, 'google_ai', {
         action,
@@ -4895,7 +4894,7 @@ export const runTool = async (user: UserRecord, timezoneOffset: number, toolName
 
     // If macro requires output — must have desktop online via WS
     if (matchedMacro.return_output) {
-      if (isDesktopOnline(user.id)) {
+      if (await desktopReady()) {
         try {
           const result = await sendIpcToDesktop(user.id, 'execute_commands', { commands: matchedMacro.commands }, 30000, signal);
           const safeOutput = String(result || '').slice(-3000);
@@ -4929,8 +4928,8 @@ export const runTool = async (user: UserRecord, timezoneOffset: number, toolName
       return JSON.stringify({ status: 'error', message: 'File system scanning is disabled in "PC Control" settings. Ask the user to enable the "Allow AI to scan file system" checkbox.' });
     }
 
-    // If desktop is connected via WS — wait for result
-    if (isDesktopOnline(user.id)) {
+    // Wait for the desktop before requesting its directory listing.
+    if (await desktopReady()) {
       try {
         const result = await sendIpcToDesktop(user.id, 'read_directory', { target_path: targetPath }, 30000, signal);
         return JSON.stringify({ status: 'success', entries: result, target_path: targetPath });
@@ -4957,9 +4956,7 @@ export const runTool = async (user: UserRecord, timezoneOffset: number, toolName
       return JSON.stringify({ status: 'error', message: 'File system scanning is disabled in "PC Control" settings. Ask the user to enable the "Allow AI to scan file system" checkbox.' });
     }
 
-    if (!isDesktopOnline(user.id)) {
-      return JSON.stringify({ status: 'error', message: 'Desktop client is offline. Cannot get file info — ask the user to launch the app.' });
-    }
+    await desktopReady();
 
     try {
       const result = await sendIpcToDesktop(user.id, 'get_file_info', { file_path: filePath, include_line_count: includeLineCount }, 30000, signal);
@@ -4972,9 +4969,7 @@ export const runTool = async (user: UserRecord, timezoneOffset: number, toolName
   // ── Visual Control: list monitors (no screenshots, cheap) ─────────────────
 
   if (toolName === 'list_monitors') {
-    if (!isDesktopOnline(user.id)) {
-      return JSON.stringify({ status: 'error', message: 'Desktop client is offline.' });
-    }
+    await desktopReady();
     try {
       const result = await sendIpcToDesktop(user.id, 'list_monitors', {}, 15000, signal);
       const displays: any[] = result.displays || [];
@@ -4997,9 +4992,7 @@ export const runTool = async (user: UserRecord, timezoneOffset: number, toolName
 
     const requestedDisplayId: string = typeof parsed.display_id === 'string' ? parsed.display_id.trim() : '';
 
-    if (!isDesktopOnline(user.id)) {
-      return JSON.stringify({ status: 'error', message: 'Desktop client is offline. Screenshot is impossible — ask the user to launch the app.' });
-    }
+    await desktopReady();
     if (autoRejectHitl) return JSON.stringify({ status: 'rejected', message: 'Task is running in auto-mode. Screen capture confirmation was automatically rejected.' });
     const { randomUUID } = await import('node:crypto');
     const { registerPendingPcConfirmation, deletePendingPcConfirmation } = await import('./pc-command-confirmations.js');
@@ -5162,9 +5155,7 @@ If the task is a description, return a detailed text response.`
     const purpose: string = typeof parsed.purpose === 'string' ? parsed.purpose.trim() : 'Describe what the camera sees';
     const cameraName: string | undefined = typeof parsed.camera_name === 'string' ? parsed.camera_name.trim() || undefined : undefined;
 
-    if (!isDesktopOnline(user.id)) {
-      return JSON.stringify({ status: 'error', message: 'Desktop client is offline. Webcam capture is impossible — ask the user to launch the app.' });
-    }
+    await desktopReady();
 
     // Auto-reject in scheduler mode
     if (autoRejectHitl) return JSON.stringify({ status: 'rejected', message: 'Task is running in auto-mode. Webcam capture confirmation was automatically rejected.' });
@@ -5341,9 +5332,7 @@ If the task is a description, return a detailed text response.`
       return JSON.stringify({ status: 'error', message: 'Coordinates must be in range 0.0–1.0' });
     }
 
-    if (!isDesktopOnline(user.id)) {
-      return JSON.stringify({ status: 'error', message: 'Desktop client is offline. Click is impossible.' });
-    }
+    await desktopReady();
 
     // Needs user confirmation — HitL
     // Take a fresh screenshot and draw a targeting circle for the confirmation card
@@ -5663,9 +5652,7 @@ If the task is a description, return a detailed text response.`
     }
 
     // Desktop must be online
-    if (!isDesktopOnline(user.id)) {
-      return JSON.stringify({ status: 'error', message: 'Desktop client is offline. Cannot execute command on PC — ask the user to launch the app.' });
-    }
+    await desktopReady();
 
     // Check auto-approve: settings + policies
     const { getPcCommandsSettings, isPcCommandAutoApproved } = await import('./pc-commands.js');
@@ -5843,9 +5830,7 @@ If the task is a description, return a detailed text response.`
 
     const maxMatches = typeof parsed.max_matches === 'number' && parsed.max_matches > 0 ? Math.min(Math.floor(parsed.max_matches), 500) : 100;
 
-    if (!isDesktopOnline(user.id)) {
-      return JSON.stringify({ status: 'error', message: 'Desktop client is offline. Cannot search file — ask the user to launch the app.' });
-    }
+    await desktopReady();
 
     const { getPcCommandsSettings } = await import('./pc-commands.js');
     const settings = getPcCommandsSettings(user.id);
@@ -5965,9 +5950,7 @@ If the task is a description, return a detailed text response.`
     }
 
     // Desktop must be online
-    if (!isDesktopOnline(user.id)) {
-      return JSON.stringify({ status: 'error', message: 'Desktop client is offline. Cannot write file — ask the user to launch the app.' });
-    }
+    await desktopReady();
 
     // Auto-reject in scheduler mode
     if (autoRejectHitl) return JSON.stringify({ status: 'rejected', message: 'Task is running in auto-mode. File write confirmation was automatically rejected.', file_path: filePath });
@@ -6076,9 +6059,7 @@ If the task is a description, return a detailed text response.`
     }
 
     // Desktop must be online
-    if (!isDesktopOnline(user.id)) {
-      return JSON.stringify({ status: 'error', message: 'Desktop client is offline. File editing is impossible.' });
-    }
+    await desktopReady();
 
     pruneFileReadSnapshots();
     const snapshot = fileReadSnapshots.get(snapshotId);
@@ -6644,9 +6625,7 @@ If the task is a description, return a detailed text response.`
     if (!allowedActions.has(action)) {
       return JSON.stringify({ status: 'error', message: 'Unknown browser action.' });
     }
-    if (!isDesktopOnline(user.id)) {
-      return JSON.stringify({ status: 'error', message: 'Desktop client is offline. Ask the user to launch Chatter Desktop.' });
-    }
+    await desktopReady();
 
     const url = typeof parsed.url === 'string' ? parsed.url.trim() : undefined;
     const ref = typeof parsed.ref === 'string' ? parsed.ref.trim() : undefined;
@@ -6888,9 +6867,7 @@ If the task is a description, return a detailed text response.`
     if (action === 'set_volume' && (!Number.isInteger(volume) || volume < 0 || volume > 100)) {
       return JSON.stringify({ status: 'error', message: 'volume must be an integer from 0 to 100.' });
     }
-    if (!isDesktopOnline(user.id)) {
-      return JSON.stringify({ status: 'error', message: 'Desktop client is offline. Ask the user to launch Chatter Desktop.' });
-    }
+    await desktopReady();
 
     if (action === 'show') {
       sendToDesktop(user.id, { type: 'desktop_action', action: 'open_widget', target: 'youtube-music' });
@@ -7153,6 +7130,16 @@ If the task is a description, return a detailed text response.`
 
   return `Error: unknown tool ${toolName}`;
 };
+
+/** Scope every nested PC request to this tool invocation and its UI progress. */
+export const runTool: typeof runToolImplementation = (...args) => {
+  const [user] = args, extra = args[11];
+  return withDesktopConnectionContext(user.id, progress => {
+    const key = progress.status === 'waiting' ? 'desktopConnection.waiting' : progress.status === 'failed' ? 'desktopConnection.failed' : 'desktopConnection.restored';
+    void Promise.resolve(extra?.onToolStatus?.(translateForLanguage(user.language, key, { attempt: progress.attempt, total: progress.maxAttempts }))).catch(() => {});
+  }, error => extra?.onDesktopUnavailable?.(error), () => runToolImplementation(...args));
+};
+
 
 const getToolUserMessage = (language: unknown, toolName: string, argsRaw: string) => {
   const mcpName=toolName.match(/^mcp_\d+_([a-zA-Z0-9_-]+)_[a-f0-9]{8}$/);
@@ -7477,6 +7464,7 @@ const sendMessageThroughAiInternal = async (
 
   let intuitionSnapshot: IntuitionSnapshot | null = null;
   const abortController = new AbortController();
+  let desktopConnectionFailure: string | undefined;
   if (!options?.isBackgroundTask) {
     activeGenerations.set(currentGenerationKey, abortController);
   }
@@ -8725,6 +8713,7 @@ const runOneToolCall = async (toolCall: any, emitStatus = true): Promise<Execute
             await safeOnToolCall({ ...liveCall, agent_tools: [...agentTools.values()] });
           } : undefined,
           onToolStatus: safeOnToolStatus,
+          onDesktopUnavailable: () => { desktopConnectionFailure = translateForLanguage(user.language, 'desktopConnection.failed'); abortController.abort(); },
           onDesktopAction: safeOnDesktopAction,
           onSubagentUsageCall: (agentName: string, usage: TokenUsageCall) => {
             subagentUsageCalls.push({ ...usage, agentName });
@@ -9022,6 +9011,10 @@ if (taskCompletion) {
     ? Math.floor(Number(options?.assistantTelegramChatId))
     : null;
   // Save full history to DB, даже если она ушла через коллбэк
+  if (desktopConnectionFailure) {
+    fullDbHistory = [fullDbHistory || (answer !== FALLBACK_ANSWER ? answer : ''), streamContentBuffer, desktopConnectionFailure].filter(Boolean).join('\n\n');
+    answer = fullDbHistory;
+  }
   const textToSave = fullDbHistory || answer;
   const reasoningContent = reasoningParts.length > 0 ? reasoningParts.join('\n\n').trim() : null;
   // Collect generated image URLs for assistant message
@@ -9125,6 +9118,7 @@ if (taskCompletion) {
     ...(options?.scheduledTask ? { task_result: taskCompletion, task_trace: iterations } : {}),
     final_reply_text: finalReplyText,
     ...(applyAborted ? { aborted: true } : {}),
+    ...(desktopConnectionFailure ? { connection_error: desktopConnectionFailure } : {}),
     reasoning_content: reasoningContent,
     chat_id: chatId,
     message_id: assistantMessageId,
@@ -9170,16 +9164,18 @@ if (taskCompletion) {
       // Generation stopped by user — soft abort.
       // Сохраняем всё что бот успел сделать (tool_calls, промежуточный текст, reasoning)
       // как обычное assistant-сообщение с пометкой aborted: true.
-      console.log(`[AI] Generation paused (${err?.contextCompaction?'context compaction':'user cancellation'}), user ${userId} (soft-save)`);
+      console.log(`[AI] Generation paused (${desktopConnectionFailure?'PC connection lost':err?.contextCompaction?'context compaction':'user cancellation'}), user ${userId} (soft-save)`);
 
-      const stopNotice=err?.contextCompaction ? translateForLanguage(user.language,'context.paused') : '_⏹ Generation stopped by user_';
+      const stopNotice=desktopConnectionFailure || (err?.contextCompaction ? translateForLanguage(user.language,'context.paused') : '_⏹ Generation stopped by user_');
       const partialContent = streamContentBuffer || fullDbHistory;
       const abortedAnswer = answer && answer !== FALLBACK_ANSWER
         ? answer + '\n\n'+stopNotice
         : (partialContent
            ? partialContent + '\n\n'+stopNotice
            : (err?.contextCompaction || toolUserMessages.length > 0 ? stopNotice : ''));
-      const abortedDbText = fullDbHistory || streamContentBuffer || abortedAnswer;
+      const abortedDbText = desktopConnectionFailure
+        ? [fullDbHistory, streamContentBuffer || (!fullDbHistory ? answer : ''), desktopConnectionFailure].filter(Boolean).join('\n\n')
+        : fullDbHistory || streamContentBuffer || abortedAnswer;
       const abortedReasoning = reasoningParts.length > 0
         ? reasoningParts.join('\n\n').trim()
         : (streamReasoningBuffer.trim() || null);
@@ -9242,6 +9238,7 @@ if (taskCompletion) {
         response_images: abortedImages.length > 0 ? abortedImages : undefined,
         response_attachments: responseFileSink.attachments.length > 0 ? responseFileSink.attachments : undefined,
         aborted: true,
+        ...(desktopConnectionFailure ? { connection_error: desktopConnectionFailure } : {}),
         tool_calls: toolCallsHistory.length > 0 ? toolCallsHistory : undefined,
         subagents: subagentTraces.length > 0 ? subagentTraces : undefined,
         usage: {

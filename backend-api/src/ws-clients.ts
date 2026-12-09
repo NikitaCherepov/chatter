@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { WebSocket } from 'ws';
 
 // ── WebSocket client registry ──────────────────────────────────────────────────
@@ -8,7 +9,7 @@ export type WsClient = {
   ws: WebSocket;
   accessToken: string;
   accountId: number;
-  pendingIpc: Map<string, { resolve: (data: any) => void; reject: (err: Error) => void; timer: ReturnType<typeof setTimeout>; progress?: (sequence: unknown, phase?: unknown) => void }>;
+  pendingIpc: Map<string, { resolve: (data: any) => void; reject: (err: Error) => void; timer: ReturnType<typeof setTimeout>; progress?: (sequence: unknown, phase?: unknown) => void; disconnected?: () => void }>;
   connectionId: string;
   connectedAt: number;
   lastMessageAt: number;
@@ -41,6 +42,55 @@ export function notifyMcpSettingsUpdated(userId?: number, resyncLocal = false, o
 export const WS_HEARTBEAT_INTERVAL_MS = 25_000;
 export const WS_HEARTBEAT_GRACE_MS = 75_000;
 
+export const DESKTOP_RECONNECT_ATTEMPTS = 5;
+export const DESKTOP_RECONNECT_INTERVAL_MS = 10_000;
+export type DesktopReconnectProgress = { status: 'waiting' | 'connected' | 'failed'; attempt: number; maxAttempts: number };
+type DesktopConnectionContext = { userId: number; progress?: (value: DesktopReconnectProgress) => void; failure: { error?: Error; notify?: (error: Error) => void } };
+const desktopContext = new AsyncLocalStorage<DesktopConnectionContext>();
+const desktopWaiters = new Map<number, Set<() => void>>();
+const disconnectedIpc = new Map<number, WsClient['pendingIpc']>();
+export const isDesktopReconnectError = (error: unknown) => error instanceof Error && error.message === 'desktop_reconnect_exhausted';
+
+export async function withDesktopConnectionContext<T>(userId: number, progress: DesktopConnectionContext['progress'], failure: (error: Error) => void, action: () => Promise<T>): Promise<T> {
+  const parent = desktopContext.getStore();
+  const context: DesktopConnectionContext = { userId, progress, failure: parent?.userId === userId ? parent.failure : { notify: failure } };
+  const value = await desktopContext.run(context, action);
+  if (context.failure.error) throw context.failure.error;
+  return value;
+}
+
+/** Wait only for availability. An already sent command is NEVER sent again. */
+export function waitForDesktop(userId: number, signal?: AbortSignal, context = desktopContext.getStore()): Promise<void> {
+  const available = () => { const client = wsClients.get(userId); return !!client && client.ws.readyState === WebSocket.OPEN && Date.now() - client.lastPongAt <= WS_HEARTBEAT_GRACE_MS; };
+  if (signal?.aborted) return Promise.reject(new DOMException('The user aborted a request.', 'AbortError'));
+  if (available()) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    let attempt = 1, timer: ReturnType<typeof setTimeout>, finished = false;
+    const listeners = desktopWaiters.get(userId) ?? new Set<() => void>();
+    desktopWaiters.set(userId, listeners);
+    const report = (status: DesktopReconnectProgress['status']) => { try { context?.progress?.({ status, attempt, maxAttempts: DESKTOP_RECONNECT_ATTEMPTS }); } catch {} };
+    const cleanup = () => { clearTimeout(timer); listeners.delete(check); if (!listeners.size) desktopWaiters.delete(userId); signal?.removeEventListener('abort', abort); };
+    const complete = (error?: Error) => { if (finished) return; finished = true; cleanup(); error ? reject(error) : resolve(); };
+    const abort = () => complete(new DOMException('The user aborted a request.', 'AbortError'));
+    const check = () => { if (!available() || finished) return; report('connected'); complete(); };
+    const retry = () => {
+      if (available()) { check(); return; }
+      if (attempt === DESKTOP_RECONNECT_ATTEMPTS) {
+        report('failed');
+        const error = new Error('desktop_reconnect_exhausted');
+        // Finish the wait before notifying an owner that may abort the run.
+        complete(error);
+        if (context?.userId === userId && !context.failure.error) { context.failure.error = error; context.failure.notify?.(error); }
+        return;
+      }
+      attempt++; report('waiting'); timer = setTimeout(retry, DESKTOP_RECONNECT_INTERVAL_MS);
+    };
+    listeners.add(check); signal?.addEventListener('abort', abort, { once: true });
+    report('waiting'); timer = setTimeout(retry, DESKTOP_RECONNECT_INTERVAL_MS);
+    check();
+  });
+}
+
 const wsStateName = (state: number): string => {
   if (state === WebSocket.CONNECTING) return 'CONNECTING';
   if (state === WebSocket.OPEN) return 'OPEN';
@@ -49,25 +99,13 @@ const wsStateName = (state: number): string => {
   return `UNKNOWN(${state})`;
 };
 
-export function sendIpcToDesktop(userId: number, ipcType: string, payload: any, timeoutMs = 30000, signal?: AbortSignal, onProgress?: (phase?: unknown) => void): Promise<any> {
-  const client = wsClients.get(userId);
-  if (!client) {
-    throw new Error('desktop_not_connected');
+export async function sendIpcToDesktop(userId: number, ipcType: string, payload: any, timeoutMs = 30000, signal?: AbortSignal, onProgress?: (phase?: unknown) => void): Promise<any> {
+  const context = desktopContext.getStore();
+  let client = wsClients.get(userId);
+  if (!client || client.ws.readyState !== WebSocket.OPEN || Date.now() - client.lastPongAt > WS_HEARTBEAT_GRACE_MS) {
+    await waitForDesktop(userId, signal, context);
+    client = wsClients.get(userId)!;
   }
-  if (client.ws.readyState !== WebSocket.OPEN) {
-    throw new Error('desktop_not_connected');
-  }
-  const now = Date.now();
-  if (now - client.lastPongAt > WS_HEARTBEAT_GRACE_MS) {
-    console.warn('[ipc] refusing stale desktop ws', {
-      userId,
-      connectionId: client.connectionId,
-      lastPongAgeMs: now - client.lastPongAt,
-      lastMessageAgeMs: now - client.lastMessageAt,
-    });
-    throw new Error('desktop_connection_stale');
-  }
-
   // Если уже отменено — не отправляем вообще
   if (signal?.aborted) throw new DOMException('The user aborted a request.', 'AbortError');
 
@@ -89,11 +127,15 @@ export function sendIpcToDesktop(userId: number, ipcType: string, payload: any, 
       }
     };
 
-    const expiresAt = Date.now() + timeoutMs + 60_000;
+    let expiresAt = Date.now() + timeoutMs + 60_000;
+    let settled = false, reconnecting = false;
+    let deadline = Date.now() + timeoutMs;
+    let reconnectAbort: AbortController | undefined;
+    const cleanup = () => { settled = true; reconnectAbort?.abort(); signal?.removeEventListener('abort', onAbort); clearTimeout(timer); if (!client.pendingIpc.size) disconnectedIpc.delete(userId); };
     let sequence = 0;
     const onTimeout = () => {
       client.pendingIpc.delete(requestId);
-      signal?.removeEventListener('abort', onAbort);
+      cleanup();
       cancelDesktopIpc('timeout');
       console.warn('[ipc] timeout waiting for desktop result', {
         userId,
@@ -109,8 +151,8 @@ export function sendIpcToDesktop(userId: number, ipcType: string, payload: any, 
     // Если сигнал отмены прийдёт пока ждём — чистим pending и режектим
     const onAbort = () => {
       client.pendingIpc.delete(requestId);
+      cleanup();
       cancelDesktopIpc('abort');
-      clearTimeout(timer);
       console.warn('[ipc] aborted before desktop result', { userId, requestId, ipcType });
       reject(new DOMException('The user aborted a request.', 'AbortError'));
     };
@@ -118,8 +160,7 @@ export function sendIpcToDesktop(userId: number, ipcType: string, payload: any, 
 
     client.pendingIpc.set(requestId, {
       resolve: (data: any) => {
-        signal?.removeEventListener('abort', onAbort);
-        clearTimeout(timer);
+        client.pendingIpc.delete(requestId); cleanup();
         console.log('[ipc] desktop result resolved', {
           userId,
           requestId,
@@ -130,8 +171,7 @@ export function sendIpcToDesktop(userId: number, ipcType: string, payload: any, 
         resolve(data);
       },
       reject: (err: Error) => {
-        signal?.removeEventListener('abort', onAbort);
-        clearTimeout(timer);
+        client.pendingIpc.delete(requestId); cleanup();
         const message = ipcType === 'mcp_control'
           ? /^(mcp_[a-z_]+)(?:\r?\n|$)/.exec(err.message)?.[1] || 'mcp_request_failed'
           : err.message;
@@ -139,6 +179,26 @@ export function sendIpcToDesktop(userId: number, ipcType: string, payload: any, 
         reject(err);
       },
       timer,
+      disconnected: () => {
+        if (settled || reconnecting) return;
+        reconnecting = true;
+        clearTimeout(timer);
+        const lostAt = Date.now(), remaining = Math.max(1, deadline - lostAt);
+        reconnectAbort = new AbortController();
+        void waitForDesktop(userId, reconnectAbort.signal, context).then(() => {
+          if (settled) return;
+          client = wsClients.get(userId)!;
+          reconnecting = false;
+          expiresAt += Date.now() - lostAt;
+          deadline = Date.now() + remaining;
+          timer = setTimeout(onTimeout, remaining);
+          const pending = client.pendingIpc.get(requestId); if (pending) pending.timer = timer;
+        }, error => {
+          if (settled) return;
+          const pending = client.pendingIpc.get(requestId);
+          if (pending) pending.reject(error);
+        });
+      },
       progress: (next: unknown, phase?: unknown) => {
         if (!((ipcType === 'browser_control' && payload?.action === 'fill') || ipcType === 'google_ai' || ipcType === 'mcp_control')) return;
         if (payload?.human_typing === false || !Number.isSafeInteger(next) || Number(next) <= sequence) return;
@@ -147,10 +207,13 @@ export function sendIpcToDesktop(userId: number, ipcType: string, payload: any, 
         try { void Promise.resolve(onProgress?.(phase)).catch(()=>{}); } catch {}
         clearTimeout(timer);
         const remaining = ipcType === 'mcp_control' && payload?.action !== 'install' ? timeoutMs : expiresAt - Date.now();
-        timer = setTimeout(onTimeout, Math.max(0, Math.min(ipcType === 'mcp_control' ? timeoutMs : ipcType === 'google_ai' ? 120_000 : 30_000, remaining)));
+        const extension = Math.max(0, Math.min(ipcType === 'mcp_control' ? timeoutMs : ipcType === 'google_ai' ? 120_000 : 30_000, remaining));
+        deadline = Date.now() + extension;
+        timer = setTimeout(onTimeout, extension);
         client.pendingIpc.get(requestId)!.timer = timer;
       },
     });
+    const sentClient = client;
     try {
       console.log('[ipc] sending execute_ipc to desktop', {
         userId,
@@ -169,16 +232,14 @@ export function sendIpcToDesktop(userId: number, ipcType: string, payload: any, 
           console.log('[ipc] execute_ipc write complete', { userId, requestId, ipcType });
           return;
         }
-        client.pendingIpc.delete(requestId);
-        signal?.removeEventListener('abort', onAbort);
-        clearTimeout(timer);
-        console.error('[ipc] execute_ipc write failed', { userId, requestId, ipcType, error: err.message });
-        reject(err);
+        console.warn('[ipc] execute_ipc transport interrupted; waiting for its result', { userId, requestId, ipcType });
+        unregisterWsClient(sentClient);
+        // Delivery may already have happened. Do not send the action a second time.
+        sentClient.ws.terminate();
       });
     } catch (err: any) {
       client.pendingIpc.delete(requestId);
-      signal?.removeEventListener('abort', onAbort);
-      clearTimeout(timer);
+      cleanup();
       console.error('[ipc] execute_ipc send threw', { userId, requestId, ipcType, error: err?.message || String(err) });
       reject(err instanceof Error ? err : new Error(String(err)));
     }
@@ -229,12 +290,44 @@ export function emitResourceChanged(
 
 /** Register a WS client under its canonical account ID. */
 export function registerWsClient(client: WsClient) {
+  const pending = disconnectedIpc.get(client.accountId);
+  if (pending) { client.pendingIpc = pending; disconnectedIpc.delete(client.accountId); }
   wsClients.set(client.accountId, client);
+  for (const ready of [...(desktopWaiters.get(client.accountId) ?? [])]) ready();
 }
 
 /** Unregister a WS client. Only removes if the stored client matches. */
 export function unregisterWsClient(client: WsClient) {
   if (wsClients.get(client.accountId) === client) {
     wsClients.delete(client.accountId);
+    if (client.pendingIpc.size) disconnectedIpc.set(client.accountId, client.pendingIpc);
+    for (const pending of [...client.pendingIpc.values()]) {
+      if (pending.disconnected) pending.disconnected(); else pending.reject(new Error('ws_disconnected'));
+    }
+  }
+}
+
+// Resolve the same pending request after socket replacement; acknowledge duplicate results.
+export function handleIpcResult(client: WsClient, msg: any) {
+  const { request_id, data, error } = msg;
+  const pending = client.pendingIpc.get(request_id);
+  console.log('[ipc] ipc_result received', {
+    accountId: client.accountId,
+    requestId: request_id,
+    hasPending: Boolean(pending),
+    hasError: Boolean(error),
+    dataType: typeof data,
+    dataPreview: typeof data === 'string' ? data.slice(0, 300) : undefined,
+  });
+  try { client.ws.send(JSON.stringify({ type: 'ipc_result_ack', request_id })); } catch {}
+  if (!pending) return;
+
+  clearTimeout(pending.timer);
+  client.pendingIpc.delete(request_id);
+
+  if (error) {
+    pending.reject(new Error(error));
+  } else {
+    pending.resolve(data);
   }
 }

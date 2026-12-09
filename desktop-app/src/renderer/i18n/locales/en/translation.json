@@ -1464,6 +1464,11 @@
     },
     "generationStopped": "_⏹ Generation stopped_",
     "connectionLostBeforeSend": "The connection closed before the server accepted the message. Please send it again.",
+      "desktopConnection": {
+        "waiting": "Reconnecting — attempt {{attempt}} of {{total}}…",
+        "failed": "Connection to the server was lost. The response received so far stays in the chat.",
+        "retry": "Reconnect"
+      },
     "attachmentPreview": {
       "open": "Open attachment",
       "loadFailed": "Could not display this document. You can still download it.",
