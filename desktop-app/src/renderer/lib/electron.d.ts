@@ -76,6 +76,7 @@ declare global {
       setWindowsStartup: (enabled: boolean) => Promise<boolean>;
       apiBaseUrl: string;
       appVersion: string;
+      getInstallationLanguage: () => Promise<string | null>;
       getSystemLanguages: () => Promise<string[]>;
       setTitleBarOverlay: (colors: { color: string; symbolColor: string }) => Promise<void>;
       capturePageRegion: (bounds: BrowserBounds) => Promise<{ dataUrl: string }>;

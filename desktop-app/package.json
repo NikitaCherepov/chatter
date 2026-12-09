@@ -138,7 +138,9 @@
     },
     "nsis": {
       "oneClick": false,
-      "allowToChangeInstallationDirectory": true,
+      "allowToChangeInstallationDirectory": false,
+      "include": "build/installer.nsh",
+      "installerLanguages": ["en_US", "ru_RU"],
       "artifactName": "${productName}-Setup-${version}.${ext}"
     },
     "publish": [

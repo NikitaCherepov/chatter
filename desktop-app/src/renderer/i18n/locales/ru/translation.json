@@ -2853,5 +2853,38 @@
       "update": "Есть обновление",
       "reviewUpdate": "Посмотреть обновление"
     }
+  },
+  "installer": {
+    "optionsTitle": "Установка Chatter",
+    "optionsHelp": "Всё готово. Осталось выбрать параметры.",
+    "scopeText": "Установить для",
+    "user": "Только для меня",
+    "all": "Всех пользователей",
+    "folderText": "Папка установки",
+    "browse": "Изменить",
+    "startupText": "Открывать Chatter при входе в Windows",
+    "shortcutText": "Создать ярлык на рабочем столе",
+    "folderError": "Укажите папку установки.",
+    "startupError": "Не удалось изменить автозагрузку Windows. Попробуйте ещё раз в настройках Chatter.",
+    "installing": "Устанавливаем Chatter",
+    "wait": "Это займёт немного времени.",
+    "ready": "Chatter готов к работе",
+    "complete": "Установка завершена.",
+    "launchText": "Запустить Chatter",
+    "stepOptions": "Параметры",
+    "stepInstall": "Установка",
+    "stepFinish": "Готово",
+    "windows": "Приложение для Windows",
+    "caption": "Установка {{productName}}",
+    "stepLanguage": "Язык",
+    "languageLabel": "Язык",
+    "languageTitle": "Выберите язык",
+    "languageHelp": "На этом языке будут установщик и первый запуск Chatter. Позже язык можно изменить в настройках.",
+    "languageError": "Не удалось сохранить начальный язык. Его можно выбрать в настройках Chatter.",
+    "nextLabel": "Далее",
+    "backLabel": "Назад",
+    "cancelLabel": "Отмена",
+    "installLabel": "Установить",
+    "finishLabel": "Готово"
   }
 }

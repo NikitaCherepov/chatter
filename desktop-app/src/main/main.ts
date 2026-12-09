@@ -1817,6 +1817,19 @@ ipcMain.on('get-app-version', (event) => {
   event.returnValue = app.getVersion();
 });
 
+ipcMain.handle('i18n:get-installation-language', event => {
+  assertTrustedIpcSender(event);
+  try {
+    const file = path.join(app.getPath('userData'), 'installer-settings.json');
+    const info = fs.statSync(file);
+    if (!info.isFile() || info.size > 1024) return null;
+    const { language } = JSON.parse(fs.readFileSync(file, 'utf8'));
+    return typeof language === 'string' && language.length <= 16 ? language : null;
+  } catch {
+    return null;
+  }
+});
+
 ipcMain.handle('i18n:get-system-languages', (event) => {
   assertTrustedIpcSender(event);
   const languages = [

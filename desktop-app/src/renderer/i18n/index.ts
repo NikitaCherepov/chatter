@@ -43,7 +43,7 @@ const resources: any = {
 
 async function loadRemainingLocales(): Promise<void> {
   const tasks = SUPPORTED_LANGUAGE_CODES
-    .filter((lang) => lang !== DEFAULT_LANGUAGE)
+    .filter((lang) => !i18n.hasResourceBundle(lang, 'translation'))
     .map(async (lang) => {
       try {
         const mod = await import(`./locales/${lang}/translation.json`);
@@ -108,11 +108,31 @@ function syncDocumentLanguage(language: string): void {
 }
 
 export async function initializeI18n() {
-  const preference = getLanguagePreference();
+  let preference = getLanguagePreference();
+  try {
+    const stored = localStorage.getItem(LANGUAGE_PREFERENCE_STORAGE_KEY);
+    if (!stored || !isLanguagePreference(stored)) {
+      const initial = normalizeSupportedLanguage(await window.electronAPI?.getInstallationLanguage?.());
+      if (initial) {
+        localStorage.setItem(LANGUAGE_PREFERENCE_STORAGE_KEY, initial);
+        preference = initial;
+      }
+    }
+  } catch {
+    // Existing/system language remains available if the installer default cannot be read.
+  }
   const systemLanguage = await detectSystemLanguage();
   const language = preference === 'system' ? systemLanguage : preference;
 
   if (!i18n.isInitialized) {
+    if (language !== DEFAULT_LANGUAGE) {
+      try {
+        const mod = await import(`./locales/${language}/translation.json`);
+        resources[language] = { translation: mod.default ?? mod };
+      } catch {
+        // Keep the default translations if a generated locale is unavailable.
+      }
+    }
     await i18n
       .use(initReactI18next)
       .init({

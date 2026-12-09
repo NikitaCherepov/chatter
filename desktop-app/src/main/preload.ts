@@ -111,6 +111,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   setWindowsStartup: (enabled: boolean): Promise<boolean> => ipcRenderer.invoke('app:set-windows-startup', enabled),
   appVersion: ipcRenderer.sendSync('get-app-version'),
 
+  getInstallationLanguage: (): Promise<string | null> =>
+    ipcRenderer.invoke('i18n:get-installation-language'),
+
   getSystemLanguages: () =>
     ipcRenderer.invoke('i18n:get-system-languages'),
 

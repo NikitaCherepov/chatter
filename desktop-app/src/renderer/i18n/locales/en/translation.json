@@ -2821,5 +2821,38 @@
       "update": "Update available",
       "reviewUpdate": "Review update"
     }
+  },
+  "installer": {
+    "optionsTitle": "Install Chatter",
+    "optionsHelp": "Everything is ready. Choose your preferences.",
+    "scopeText": "Install for",
+    "user": "Just me",
+    "all": "All users",
+    "folderText": "Installation folder",
+    "browse": "Change",
+    "startupText": "Open Chatter when I sign in to Windows",
+    "shortcutText": "Create a desktop shortcut",
+    "folderError": "Choose an installation folder.",
+    "startupError": "Windows startup could not be changed. You can try again in Chatter Settings.",
+    "installing": "Installing Chatter",
+    "wait": "This will only take a moment.",
+    "ready": "Chatter is ready",
+    "complete": "Installation complete.",
+    "launchText": "Launch Chatter",
+    "stepOptions": "Options",
+    "stepInstall": "Installation",
+    "stepFinish": "Finish",
+    "windows": "Desktop app for Windows",
+    "caption": "{{productName}} Setup",
+    "stepLanguage": "Language",
+    "languageLabel": "Language",
+    "languageTitle": "Choose your language",
+    "languageHelp": "This language will be used for setup and the first launch of Chatter. You can change it later in Settings.",
+    "languageError": "The initial language could not be saved. You can choose it in Chatter Settings.",
+    "nextLabel": "Next",
+    "backLabel": "Back",
+    "cancelLabel": "Cancel",
+    "installLabel": "Install",
+    "finishLabel": "Finish"
   }
 }
