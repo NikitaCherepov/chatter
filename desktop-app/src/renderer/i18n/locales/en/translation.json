@@ -2859,5 +2859,10 @@
     "cancelLabel": "Cancel",
     "installLabel": "Install",
     "finishLabel": "Finish"
+  },
+  "themePackages": {
+    "title": "Additional libraries",
+    "allow": "Allow downloading additional libraries",
+    "help": "Themes and widgets can use extra browser libraries from npm. Chatter prepares and caches them before previewing. Built-in libraries are always available. Turning this off keeps already prepared projects working."
   }
 }

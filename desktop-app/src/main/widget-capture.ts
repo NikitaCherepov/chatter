@@ -48,7 +48,7 @@ export class WidgetCaptures {
   prepare(contents: WebContents, payload: any) {
     const job = this.job(contents);
     if (payload?.scope !== job.state.scope || payload?.instanceId !== job.state.state.widget?.instanceId) throw Error('widget_capture_unavailable');
-    return this.options.embedded.prepare(contents, job.state.project, job.storageId, undefined, job.storage);
+    return this.options.embedded.prepareAsync(contents, job.state.project, job.storageId, undefined, job.storage);
   }
   ready(contents: WebContents, sequence: number, error?: string) {
     const job = this.job(contents);

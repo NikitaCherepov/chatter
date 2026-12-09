@@ -7,6 +7,7 @@ import {WidgetsPanel} from './WidgetsPanel';
 import { AppearancePanel } from './AppearancePanel';
 import { useVirtualRows, VirtualRowsContext } from './VirtualRows';
 import {ThemeEffectsControls} from './ThemeEffectsControls';
+import { ThemePackagesSetting } from './ThemePackagesSetting';
 import type { AppearanceProfile } from '../lib/appearance-schema';
 import { useSettingsQueries } from '../lib/useSettingsQueries';
 import appLayout from './AppSettings.module.scss';
@@ -2676,6 +2677,7 @@ export function SettingsModal({
               </div>
 
               <AppearancePanel initialDraft={initialAppearanceDraft} onShellPreview={onAppearancePreview} />
+              <ThemePackagesSetting />
               <ThemeEffectsControls />
             </ThemesPanel>
           )}

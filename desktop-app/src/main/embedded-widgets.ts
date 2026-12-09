@@ -23,7 +23,7 @@ type Entry = {
   unsubscribe?: () => void;
 };
 
-export function buildEmbeddedWidget(project: AppearanceProject) {
+export function buildEmbeddedWidget(project: AppearanceProject, packages?: import('./appearance-packages').AppearancePackageBundle) {
   const result = compileAppearanceProject(project, ts);
   if (result.diagnostics.length)
     throw Error(
@@ -112,13 +112,15 @@ export function buildEmbeddedWidget(project: AppearanceProject) {
       const setTimeout=window.setTimeout,clearTimeout=window.clearTimeout,setInterval=window.setInterval,clearInterval=window.clearInterval;
       const requestAnimationFrame=(fn)=>window.requestAnimationFrame(fn),cancelAnimationFrame=(id)=>window.cancelAnimationFrame(id);
       const React=external.module('react').default??external.module('react');
+      const packages={exports:{}};
+      ${packages ? `(function(require,module,exports){${packages.code}\n})(name=>external.module(name),packages,packages.exports);external.style(${JSON.stringify(packages.css)});` : ''}
       const modules={${functions}},cache=new Map(),resolutions=${JSON.stringify(resolutions)},files=${JSON.stringify(result.project.files)};
       function load(file){
         if(cache.has(file))return cache.get(file).exports;
         const module={exports:{}};cache.set(file,module);
         if(file.endsWith('.css'))external.style(files[file]);
         else if(file.endsWith('.json'))module.exports=JSON.parse(files[file]);
-        else modules[file](request=>{const target=resolutions[file]?.[request];if(!target)throw Error('widget_import_unavailable: '+request);return target in files?load(target):external.module(target)},module,module.exports);
+        else modules[file](request=>{const target=resolutions[file]?.[request];if(!target)throw Error('widget_import_unavailable: '+request);return target in files?load(target):(Object.prototype.hasOwnProperty.call(packages.exports,target)?packages.exports[target]:external.module(target))},module,module.exports);
         return module.exports;
       }
       return {Component:load(${JSON.stringify(result.project.entry)}).default};
@@ -131,6 +133,10 @@ export function buildEmbeddedWidget(project: AppearanceProject) {
     } catch (error) {
       throw Error("widget_build_failed: " + project.entry + " " + (error as Error).message);
     }
+  }
+  if (packages) {
+    for (const name of packages.imports) imports.delete(name);
+    for (const match of packages.code.matchAll(/\brequire\(["']([^"']+)["']\)/g)) imports.add(match[1]);
   }
   return { code, imports: [...imports], project: result.project };
 }
@@ -145,9 +151,15 @@ export class EmbeddedWidgets {
     private storage: ThemeStorage,
     private readAsset: (url: string) => { data: Uint8Array; mimeType: string },
     private nativeTools?: WidgetNativeTools,
+    private preparePackages?: (project: AppearanceProject) => Promise<import('./appearance-packages').AppearancePackageBundle | undefined>,
   ) {}
-  prepare(owner: WebContents, project: AppearanceProject, storageId?: string, identity?: { scope: string; instanceId: string }, storage = this.storage) {
-    const built = buildEmbeddedWidget(project);
+  async prepareAsync(owner: WebContents, project: AppearanceProject, storageId?: string, identity?: { scope: string; instanceId: string }, storage = this.storage) {
+    const packages = await this.preparePackages?.(project);
+    if (owner.isDestroyed()) throw Error('widget_owner_unavailable');
+    return this.prepare(owner, project, storageId, identity, storage, packages);
+  }
+  prepare(owner: WebContents, project: AppearanceProject, storageId?: string, identity?: { scope: string; instanceId: string }, storage = this.storage, packages?: import('./appearance-packages').AppearancePackageBundle) {
+    const built = buildEmbeddedWidget(project, packages);
     const { code, imports } = built;
     const token = randomUUID().replace(/-/g, "");
     const hash = createHash("sha256").update(code).digest("hex");

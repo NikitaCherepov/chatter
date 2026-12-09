@@ -25,11 +25,11 @@ const service = fs.readFileSync(new URL('../src/renderer/lib/appearance-service.
 const local = service.slice(service.indexOf('export async function localAppearance('), service.indexOf('export async function fetchAppearance('));
 const workspace = service.slice(service.indexOf('export async function executeAppearanceWorkspace('), service.indexOf('export function useAppearance('));
 let draft: any = { ...newAppearance('test'), shell: { version: 1, language: 'tsx', scope: 'workspace', ...tooLarge } };
-const context: any = { exports: {}, parseAppearanceProfile, validateAppearanceCode, Object, Error,
+const context: any = { appearancePackages: {prepare: async () => undefined}, exports: {}, parseAppearanceProfile, validateAppearanceCode, Object, Error,
   store: { readDraft: () => parseAppearanceProfile(draft) },
   window: { electronAPI: { localAppearance: (payload: any) => context.readFromMain(payload) } } };
 vm.createContext(context);
-vm.runInContext(ts.transpileModule('function readFromMain(payload){switch("read-draft"){' + readCase + '}}\n' + local + workspace,
+vm.runInContext(ts.transpileModule('async function readFromMain(payload){switch("read-draft"){' + readCase + '}}\n' + local + workspace,
   { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText, context);
 const rejected = await context.executeAppearanceWorkspace({ action: 'preview', id: 'test', checkOnly: true });
 assert.equal(rejected.error, 'appearance_project_limit');

@@ -635,6 +635,11 @@ export class LocalAppearanceStore {
       },
     };
   }
+  writeDependencyLock(id: string, project: import('./appearance-project').AppearanceProject, lock: string) {
+    const current = this.readDraft(id);
+    if (JSON.stringify(current.shell?.files) !== JSON.stringify(project.files)) throw Error('appearance_draft_changed');
+    if (project.files['package-lock.json'] !== lock) this.write(this.draft(id) + '/package-lock.json', lock);
+  }
   readDraft(id: string): AppearanceProfile {
     const profile = this.readProject(this.draft(id));
     if (profile.id !== id) throw new Error('appearance_id_mismatch');
@@ -964,6 +969,8 @@ export type ContextSummary={kind:"summary";title:string;content:string;throughTi
 export type Context={summary:ContextSummary|null;source:"provider"|"local"|null;measurementStale:boolean;showTokens:boolean;limit:number|null;tokens:number|null;cachePercent:number|null;messagesTokens:number|null;reasoningTokens:number|null;systemPromptTokens:number|null;activeMessages:number|null;archivedMessages:number|null;latest:(TokenUsage&{modelName:string|null})|null};
 export type DiceMode='normal'|'always_one'|'always_twenty';
 export type DiceStatus='idle'|'rolling'|'success'|'crit'|'fail'|'crit_fail';
+export type AppearanceDiceMode=DiceMode;
+export type AppearanceDiceStatus=DiceStatus;
 export type Dice={enabled:boolean;mode:DiceMode;status:DiceStatus;value:number|null;canControl?:boolean};
 export type Voice={status:'idle'|'requesting'|'recording'|'transcribing';canStart:boolean;error:string|null;transcript:{id:number;text:string}|null};
 export type SettingValue=string|number|boolean;

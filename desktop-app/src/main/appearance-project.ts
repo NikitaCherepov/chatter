@@ -24,7 +24,7 @@ export type AppearanceCodeDiagnostic = {
   message: string;
 };
 export const APPEARANCE_PROJECT_LIMITS = { files: 256, sourceLength: 500_000 } as const;
-export const APPEARANCE_PROJECT_MODULES = ['react', 'react-markdown', 'remark-gfm', '@chatter/ui',
+export const APPEARANCE_PROJECT_MODULES = ['react', 'react-dom', 'react-dom/client', 'react/jsx-runtime', 'react/jsx-dev-runtime', 'react-markdown', 'remark-gfm', '@chatter/ui',
   'three','@react-three/fiber','@react-three/drei','framer-motion','gsap',
   '@dnd-kit/core','@dnd-kit/sortable','@dnd-kit/modifiers','@dnd-kit/utilities'] as const;
 const own = (object: object, key: string) => Object.prototype.hasOwnProperty.call(object, key);
@@ -73,6 +73,33 @@ export function parseAppearanceProject(value: unknown): AppearanceProject {
   return { entry: project.entry, files: Object.fromEntries(files), ...(project.assets?{assets:{...project.assets}}:{}) };
 }
 
+/** npm packages are declared in the ordinary project manifest, never executable install commands. */
+export function appearanceDependencies(project: AppearanceProject): Record<string, string> {
+  const source = project.files['package.json'];
+  if (!source) return {};
+  let manifest: any;
+  try { manifest = JSON.parse(source); } catch { throw Error('Invalid package.json'); }
+  if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) throw Error('Invalid package.json');
+  const dependencies = manifest.dependencies ?? {};
+  if (!dependencies || typeof dependencies !== 'object' || Array.isArray(dependencies) || Object.keys(dependencies).length > 24)
+    throw Error('Declare at most 24 browser libraries in package.json dependencies.');
+  for (const [name, version] of Object.entries(dependencies)) {
+    if (!/^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/.test(name)
+      || ['__proto__', 'constructor', 'prototype'].includes(name)
+      || name === 'react-dom' || (APPEARANCE_PROJECT_MODULES as readonly string[]).includes(name)
+      || name.startsWith('@chatter/') || name === 'react')
+      throw Error('Invalid package or bundled module override: ' + name);
+    if (typeof version !== 'string' || !/^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?$/.test(version))
+      throw Error('Use an exact registry version in package.json: ' + name);
+  }
+  return Object.fromEntries(Object.entries(dependencies).sort(([a], [b]) => a.localeCompare(b))) as Record<string, string>;
+}
+export function isAppearancePackageImport(project: AppearanceProject, request: string): boolean {
+  const name = request.startsWith('@') ? request.split('/').slice(0, 2).join('/') : request.split('/')[0];
+  return Object.prototype.hasOwnProperty.call(appearanceDependencies(project), name)
+    && request.split('/').every(part => /^[a-zA-Z0-9_@.-]+$/.test(part) && part !== '.' && part !== '..');
+}
+
 /** Resolve only files supplied in the profile. Never consult disk or the network. */
 export function resolveAppearanceImport(
   project: AppearanceProject,
@@ -81,7 +108,7 @@ export function resolveAppearanceImport(
 ): string {
   const rooted = request.startsWith('@/');
   if (!rooted && !request.startsWith('./') && !request.startsWith('../')) {
-    if ((APPEARANCE_PROJECT_MODULES as readonly string[]).includes(request)) return request;
+    if ((APPEARANCE_PROJECT_MODULES as readonly string[]).includes(request) || isAppearancePackageImport(project, request)) return request;
     throw new Error(`Unsupported module: ${request}`);
   }
   const segments = rooted ? [] : from.split('/').slice(0, -1);
@@ -119,6 +146,7 @@ export function resolveAppearanceImport(
 /** Syntax and imports only. Model code is never executed during validation. */
 export function compileAppearanceProject(value: AppearanceProject, ts: typeof TypeScript) {
   const project = parseAppearanceProject(value);
+  appearanceDependencies(project);
   const diagnostics: AppearanceCodeDiagnostic[] = [];
   const compiled: Record<string, string> = {};
   for (const [file, source] of Object.entries(project.files)) {

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { mock } from 'node:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -383,8 +384,15 @@ try {
   assert.deepEqual(JSON.parse(JSON.stringify(context.appearanceIpc.at(-1))), { userId: 101, type: 'appearance_workspace', payload: { action: 'docs' } });
   assert.equal(context.desktopActionSink?.value, proposalBeforeDocs, 'reading docs never proposes a theme');
   context.appearanceOffline = true;
-  assert.equal(JSON.parse(await context.tool('get_theme_docs', {})).error, 'desktop_not_connected');
-  assert.equal(JSON.parse(await context.tool('suggest_appearance', { id: 'local-theme' })).error, 'desktop_not_connected');
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const offline = Promise.all([context.tool('get_theme_docs', {}), context.tool('suggest_appearance', { id: 'local-theme' })]);
+    await new Promise(resolve => setImmediate(resolve));
+    for (let attempt = 0; attempt < 5; attempt++) { mock.timers.tick(10_000); await new Promise(resolve => setImmediate(resolve)); }
+    const results = (await offline).map(value => JSON.parse(value));
+    assert.deepEqual(results.map(value => value.error), ['desktop_reconnect_exhausted', 'desktop_reconnect_exhausted']);
+    assert.ok(results.every(value => value.message.includes('Connect Chatter Desktop')));
+  } finally { mock.timers.reset(); }
   assert.deepEqual(getAppearance(101), before, 'local theme tools never read, save or apply database themes');
   context.appearanceOffline = false;
   const widgetTool = context.definitions.find((item: any) => item.function.name === 'suggest_widget').function;

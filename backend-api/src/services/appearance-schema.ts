@@ -298,7 +298,7 @@ export function parseAppearanceSettings(value: unknown): AppearanceSettings {
 export const APPEARANCE_CAPABILITIES = {
   shell: {
     project: {
-      description: 'A shell is a file project with entry and files. On disk theme.json stores entry and the app discovers files; files is assembled internally. HTML entries end in .html; React entries use JS/TS/JSX/TSX. All files stay inside one theme. Relative imports support TSX, TS, JSX, JS, CSS (side effects) and JSON. No package installation, disk or network access.',
+      description: 'A shell is a file project with entry and files. On disk theme.json stores entry and the app discovers files; files is assembled internally. HTML entries end in .html; React entries use JS/TS/JSX/TSX. All files stay inside one theme. Relative imports support TSX, TS, JSX, JS, CSS (side effects) and JSON. Extra browser packages may be declared in package.json with exact versions; Chatter prepares them when downloads are allowed. The running shell has no package installation, disk or network access. See docs/packages.md.',
       limits: APPEARANCE_PROJECT_LIMITS,
       modules: APPEARANCE_PROJECT_MODULES,
       template: { version: 1, language: 'tsx', scope: 'workspace', entry: 'App.tsx', files: {

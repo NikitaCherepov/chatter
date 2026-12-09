@@ -90,7 +90,7 @@ export class InteractivePreviews {
   private runtime: string | null = null;
   constructor(private runtimeFile = path.join(__dirname, '../interactive/runtime.js'),private readAsset?:(owner:WebContents,url:string)=>{data:Uint8Array;mimeType:string}, private storage?: ThemeStorage,private tools?:ThemeToolHosts) {}
 
-  create(owner: WebContents, raw: unknown): string {
+  create(owner: WebContents, raw: unknown, packages?: import('./appearance-packages').AppearancePackageBundle): string {
     const input = validateInteractiveInput(raw);
     const sample=input.sample?new InteractiveSample(input.project?.files['widget.json']):null;
     const ownerWindow = BrowserWindow.fromWebContents(owner);
@@ -121,7 +121,7 @@ export class InteractivePreviews {
         && resource.hostname === id && resource.pathname === '/_image');
       callback({ cancel: details.method !== 'GET' || !(image || assetResource(resource) || libraryResource(resource) || projectResource(resource) || details.url === url && details.resourceType === 'mainFrame') });
     });
-    const document = interactiveDocument(input, this.runtime ?? '');
+    const document = interactiveDocument(input, this.runtime ?? '', packages);
     isolated.protocol.handle(INTERACTIVE_SCHEME, request => {
       const resource = new URL(request.url);
       if(request.method==='GET'&&assetResource(resource)&&this.readAsset){

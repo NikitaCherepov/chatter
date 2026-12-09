@@ -1,7 +1,7 @@
 import { defineConfig } from 'vite';
 import * as path from 'node:path';
 
-// Compiler and React ship locally; no CDN or runtime package installs.
+// Compiler and React ship locally. Extra packages are prepared by main before rendering.
 export default defineConfig({
   build: {
     outDir: 'dist/interactive', emptyOutDir: true, minify: true,

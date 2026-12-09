@@ -288,6 +288,8 @@ export function EmbeddedWidget(props: {
       const modules = new Map<string, any>([
         ["react", { ...React, default: React, __esModule: true }],
         ["@chatter/ui", sdk],
+        ["react-dom", ReactDOM], ["react-dom/client", ReactDOMClient],
+        ["react/jsx-runtime", ReactJSX], ["react/jsx-dev-runtime", { ...ReactJSX, jsxDEV: ReactJSX.jsx }],
       ]);
       await Promise.all(
         prepared.imports.map(async (name: string) => {

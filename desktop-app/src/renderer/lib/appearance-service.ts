@@ -124,7 +124,7 @@ export async function executeAppearanceWorkspace(
 ) {
   if (payload.action === 'docs') {
     const documentation = await localAppearance('docs');
-    return { readme: documentation.readme, desktopVersion: documentation.desktopVersion,
+    return { readme: documentation.readme, packages: documentation.packages, desktopVersion: documentation.desktopVersion,
       state: summarizeLocalAppearance(documentation.workspace) };
   }
   let profile: AppearanceProfile;

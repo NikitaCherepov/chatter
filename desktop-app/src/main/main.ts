@@ -37,10 +37,11 @@ import { ChatterBrowser, type BrowserControlPayload, type BrowserSearchPayload, 
 import { buildBrowserIdentity } from './browser-identity';
 import { BrowserPreviewSession, type BrowserPreviewPayload, type BrowserPreviewSource } from './browser-preview';
 import { InteractivePreviews } from './interactive-preview';
+import { AppearancePackages } from './appearance-packages';
 import { ThemeThumbnailCache, thumbnailIdentity } from './theme-thumbnail-cache';
 import { thumbnailPreviewInput } from './theme-thumbnail-input';
 import { AttachmentPicker } from './attachment-picker';
-import { INTERACTIVE_SCHEME } from './interactive-document';
+import { INTERACTIVE_SCHEME, validateInteractiveInput } from './interactive-document';
 import type { InteractivePlacement } from './interactive-types';
 import type { AppearanceShellState } from './appearance-shell-types';
 import { LocalAppearanceStore, openAppearanceWorkspace, saveAppearanceLocation, copyAppearanceWorkspace, appearanceImageResponse } from './local-appearance';
@@ -49,6 +50,8 @@ import {
   type ActiveBackgroundActivityPreview,
   type BackgroundActivitySnapshot,
 } from './background-activity-registry';
+
+const appearancePackages = new AppearancePackages(path.join(app.getPath('userData'), 'appearance-packages'), path.join(app.getPath('userData'), 'mcp'));
 
 let localMcp:LocalMcpManager|undefined;
 ipcMain.handle('clipboard:write-text', (event, text: unknown) => {
@@ -99,13 +102,23 @@ function widgetStore(owner: Electron.WebContents) {
   }
   return localWidgets;
 }
-ipcMain.handle('widgets:manage', (event, payload: any) => {
+ipcMain.handle('widgets:manage', async (event, payload: any) => {
   assertTrustedIpcSender(event);
   const store = widgetStore(event.sender);
   if (payload?.action === 'capture') return widgetCaptures.capture(event.sender, payload);
   if (payload?.action === 'close-preview') {
     closeWidgetPreviewStorage(event.sender, payload.session);
     return { status: 'closed' };
+  }
+  if (payload?.action === 'docs') return { ...store.manage(payload.scope, payload), packages: await appearancePackages.settings() };
+  if (['read-draft', 'preview', 'install', 'apply'].includes(payload?.action)) {
+    const id = payload.action === 'read-draft' ? payload.id : payload.projectId;
+    const profile = payload.installedOnly ? store.load(payload.scope).profiles.find(item => item.id === id) : store.projects.readDraft(id);
+    if (profile?.shell) {
+      const bundle = await appearancePackages.prepare(profile.shell);
+      if (bundle && !payload.installedOnly && payload.action !== 'apply')
+        store.projects.writeDependencyLock(id, profile.shell, bundle.lock);
+    }
   }
   const result = store.manage(payload?.scope, payload);
   if (payload?.scope === nativeWidgetScope && payload?.action === 'layout' && payload?.patch?.shape !== undefined)
@@ -131,15 +144,26 @@ ipcMain.handle('themes:manage', async (event, payload: any) => {
       return bytes && themeThumbnails.write(key, bytes);
     }
     case 'load': return store.load();
-    case 'docs': return { readme: store.readDocumentation(), desktopVersion: app.getVersion(), workspace: store.load().workspace };
+    case 'package-settings': return appearancePackages.settings();
+    case 'set-package-settings': return appearancePackages.setDownloadsAllowed(payload.downloadsAllowed);
+    case 'prepare-packages': { try { const bundle = await appearancePackages.prepare(payload.project); return { lock: bundle?.lock }; } catch (error: any) { return { error: error.message, diagnostics: error.diagnostics }; } }
+    case 'docs': return { readme: store.readDocumentation(), packages: await appearancePackages.settings(), desktopVersion: app.getVersion(), workspace: store.load().workspace };
     case 'migrate': return store.migrate(payload.legacy, payload.images, payload.imageErrors);
     case 'image': return { image: store.importImage(payload.base64) };
     case 'asset': {const result=store.readAsset(payload.url);return {data:new Uint8Array(result.data).buffer,mimeType:result.mimeType};}
     case 'export-bundle': return store.exportBundle(payload.id);
     case 'import-bundle': return store.importBundle(payload.data);
-    case 'change': return store.change(payload.command);
+    case 'change': {
+      const command = payload.command;
+      const profile = command?.action === 'save' ? command.profile : command?.action === 'activate' ? store.load().appearance.profiles.find(item => item.id === command.id) : undefined;
+      if (profile?.shell) { const bundle = await appearancePackages.prepare(profile.shell); if (bundle && command.action === 'save') profile.shell.files['package-lock.json'] = bundle.lock; }
+      return store.change(command);
+    }
     case 'read-draft': {
-      try { return store.readDraft(payload.id); }
+      try { const profile = store.readDraft(payload.id);
+        const bundle = profile.shell && await appearancePackages.prepare(profile.shell);
+        if (bundle) { store.writeDependencyLock(payload.id, profile.shell!, bundle.lock); profile.shell!.files['package-lock.json'] = bundle.lock; }
+        return profile; }
       catch (error: any) { return { error: error?.message || 'appearance_invalid', diagnostics: error?.diagnostics }; }
     }
     case 'write-draft': return store.writeDraft(payload.profile);
@@ -229,7 +253,7 @@ const themeToolHosts = new ThemeToolHosts({
 const themeStorage = new ThemeStorage(path.join(app.getPath('userData'), 'theme-state'));
 const widgetNativeTools = new WidgetNativeTools(themeToolHosts);
 const embeddedWidgets = new EmbeddedWidgets(themeStorage,
-  url => widgetStore(mainWindow!.webContents).projects.readAsset(url), widgetNativeTools);
+  url => widgetStore(mainWindow!.webContents).projects.readAsset(url), widgetNativeTools, project => appearancePackages.prepare(project));
 const widgetCaptures = new WidgetCaptures({
   embedded: embeddedWidgets, storage: themeStorage, store: widgetStore,
   create: (width, height) => {
@@ -493,7 +517,7 @@ function closeWidgetPreviewStorage(owner: Electron.WebContents, session?: string
     try { fs.unlinkSync(path.join(entry.storage.directory, entry.id + '.json')); } catch {}
   }
 }
-ipcMain.handle('widgets:prepare-dom', (event, payload: any) => {
+ipcMain.handle('widgets:prepare-dom', async (event, payload: any) => {
   assertWidgetRuntimeSender(event);
   if (widgetCaptures.owns(event.sender)) return widgetCaptures.prepare(event.sender, payload);
   const native = nativeWidgets.owns(event.sender);
@@ -520,7 +544,7 @@ ipcMain.handle('widgets:prepare-dom', (event, payload: any) => {
         event.sender.once('destroyed', () => closeWidgetPreviewStorage(event.sender));
       }
     }
-    const prepared = embeddedWidgets.prepare(event.sender, preview.profile.shell!, local.id,
+    const prepared = await embeddedWidgets.prepareAsync(event.sender, preview.profile.shell!, local.id,
       { scope: payload.scope, instanceId: payload.instanceId }, local.storage);
     local.tokens.add(prepared.token);
     return prepared;
@@ -535,7 +559,7 @@ ipcMain.handle('widgets:prepare-dom', (event, payload: any) => {
     throw Error('widget_not_found');
   const profile = snapshot.profiles.find(item => item.id === instance.projectId);
   if (!profile?.shell) throw Error('widget_shell_required');
-  return embeddedWidgets.prepare(event.sender, { entry: profile.shell.entry, files: profile.shell.files, assets: profile.shell.assets }, storageId, { scope: payload.scope, instanceId: instance.id });
+  return embeddedWidgets.prepareAsync(event.sender, { entry: profile.shell.entry, files: profile.shell.files, assets: profile.shell.assets }, storageId, { scope: payload.scope, instanceId: instance.id });
 });
 ipcMain.handle('widgets:native-command', (event, token: string, command: WidgetNativeCommand) => {
   assertTrustedIpcSender(event);
@@ -620,9 +644,12 @@ ipcMain.handle(
 ipcMain.handle('composer:read-picked-file', (event, id: string, index: number) => { assertTrustedIpcSender(event); return attachmentPicker.read(event.sender.id, id, index); });
 ipcMain.handle('composer:release-picked-files', (event, id: string) => { assertTrustedIpcSender(event); attachmentPicker.release(event.sender.id, id); });
 
-ipcMain.handle('interactive-preview:create', (event, input: unknown) => {
+ipcMain.handle('interactive-preview:create', async (event, raw: unknown) => {
   assertTrustedIpcSender(event);
-  return interactivePreviews.create(event.sender, input);
+  const input = validateInteractiveInput(raw);
+  const packages = input.project && await appearancePackages.prepare(input.project);
+  if (event.sender.isDestroyed()) throw Error('Preview owner unavailable');
+  return interactivePreviews.create(event.sender, input, packages || undefined);
 });
 ipcMain.handle('interactive-preview:snapshot',(event,id:string)=>{assertTrustedIpcSender(event);return interactivePreviews.snapshot(event.sender,id);});
 ipcMain.handle('interactive-preview:place', (event, placement: InteractivePlacement) => {

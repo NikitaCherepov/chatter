@@ -7,7 +7,7 @@ export const getWidgetDocsTool: Tool = {
     function: {
       name: 'get_widget_docs',
       description:
-        'Read the desktop widget guide, shared SDK paths, local projects and installed instances. Call before creating or editing widgets. The guide includes ready-to-copy React examples. Use its account-wide tools, persistent state, tool-enabled agents and live server results as appropriate. Write project files with the existing file tools. Draft edits update an open preview. suggest_widget offers the draft for explicit user application. The user adds new widgets in Settings. Read-only.',
+        'Read the desktop widget guide, shared SDK paths, local projects and installed instances. Includes built-in imports and the additional-library download policy. Call before creating or editing widgets. The guide includes ready-to-copy React examples. Use its account-wide tools, persistent state, tool-enabled agents and live server results as appropriate. Write project files with the existing file tools. Draft edits update an open preview. suggest_widget offers the draft for explicit user application. The user adds new widgets in Settings. Read-only.',
       parameters: { type: 'object', properties: {}, additionalProperties: false, required: [] },
     },
   },
@@ -56,7 +56,7 @@ export const suggestWidgetTool: Tool = {
     if (args.wait_ms !== undefined && (!Number.isInteger(args.wait_ms) || args.wait_ms < 0 || args.wait_ms > 5000)) return JSON.stringify({ error: 'widget_invalid_wait' });
     try {
       const result = await sendIpcToDesktop(context.userId, 'widget_workspace',
-        { action: 'preview', id: args.id, checkOnly: args.screenshots !== undefined || args.checkOnly === true, screenshots: args.screenshots, wait_ms: args.wait_ms }, args.screenshots ? 60000 : 30000, context.signal);
+        { action: 'preview', id: args.id, checkOnly: args.screenshots !== undefined || args.checkOnly === true, screenshots: args.screenshots, wait_ms: args.wait_ms }, 600_000, context.signal);
       if (!result.captures) {
         if (args.screenshots) throw Error('widget_screenshots_unavailable');
         return JSON.stringify(result);

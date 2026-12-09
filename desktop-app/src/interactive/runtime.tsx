@@ -1,4 +1,7 @@
 import * as React from 'react';
+import * as ReactDOM from 'react-dom';
+import * as ReactDOMClient from 'react-dom/client';
+import * as ReactJSX from 'react/jsx-runtime';
 import { createRoot } from 'react-dom/client';
 import * as ts from 'typescript';
 import ReactMarkdown from 'react-markdown';
@@ -35,7 +38,13 @@ function Ready({children}:React.PropsWithChildren){
   return <>{children}</>;
 }
 async function start() {
+  let packages: Record<string, any> = {};
   const bundledRequire = (name: string) => {
+    if (Object.prototype.hasOwnProperty.call(packages, name)) return packages[name];
+    if (name === 'react-dom') return ReactDOM;
+    if (name === 'react-dom/client') return ReactDOMClient;
+    if (name === 'react/jsx-runtime') return ReactJSX;
+    if (name === 'react/jsx-dev-runtime') return { ...ReactJSX, jsxDEV: ReactJSX.jsx };
     if (name === 'react') return React;
     if (name === 'react-markdown') return { default: ReactMarkdown, __esModule: true };
     if (name === 'remark-gfm') return { default: remarkGfm, __esModule: true };
@@ -47,7 +56,15 @@ async function start() {
   if (payload.project) {
     const { project, compiled, diagnostics } = compileAppearanceProject(payload.project, ts);
     if (diagnostics.length) throw new Error(JSON.stringify(diagnostics));
-    await loadThemeLibraries(Object.values(compiled));
+    await loadThemeLibraries([...Object.values(compiled), payload.packages?.code ?? '']);
+    if (payload.packages) {
+      const module = { exports: {} };
+      new Function('require', 'module', 'exports', payload.packages.code)(bundledRequire, module, module.exports);
+      packages = module.exports;
+      if (payload.packages.css) {
+        const style = document.createElement('style'); style.textContent = payload.packages.css; document.head.append(style);
+      }
+    }
     syncThemeEffectsRuntime();
     const cache = new Map<string, { exports: any }>();
     const load = (file: string): any => {

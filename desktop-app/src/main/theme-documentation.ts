@@ -13,6 +13,7 @@ import { CHAT_SDK_GUIDE } from './theme-chat-sdk-documentation';
 import { THEME_CHAT_EXAMPLES } from './theme-chat-sdk-examples';
 import {THEME_EFFECTS_GUIDE} from './theme-effects-documentation';
 import {THEME_DND_GUIDE} from './theme-dnd-documentation';
+import { THEME_PACKAGES_GUIDE } from './theme-packages-documentation';
 import {THEME_STORAGE_GUIDE} from './theme-storage-documentation';
 import {THEME_CHARACTER_CHATS_GUIDE} from './theme-character-chats-documentation';
 import {THEME_AI_GUIDE} from './theme-ai-documentation';
@@ -49,6 +50,7 @@ Reuse code while writing it:
 - docs/theme-files.md: portable sources and README.
 - docs/ui-components.md: optional native controls and widget layouts.
 - docs/storage.md: persistent theme variables.
+- docs/packages.md: extra npm libraries.
 - docs/effects.md: 3D, animation, assets and audio.
 - docs/drag-and-drop.md: dnd-kit and sortable lists.
 - docs/chat-sdk.md: chat, composer, models and media.
@@ -89,6 +91,7 @@ Local raster backgrounds use assets/image.png (PNG/JPEG/WebP/GIF, up to 8 MiB); 
 `;
 
 export const THEME_GUIDES: Record<string, string> = {
+  'packages.md': THEME_PACKAGES_GUIDE,
  'ui-components.md': `# Optional Chatter UI components
 
 Import Button, Toggle, Select, WidgetSurface, WidgetRow, WidgetMetric and WidgetSlider from @chatter/ui. They reuse Chatter control styles, typography, theme colors, density and radius. Custom JSX and CSS can use the same theme tokens.
@@ -1142,7 +1145,7 @@ The theme owns markup, layout, styles and animations. Bundled @chatter/ui compon
 
 Keep input focus, draft text, selection and scroll position across state updates. Respect prefers-reduced-motion. Close custom media selections when chat/message/variant changes. To close your own overlay on Escape, handle keydown and preventDefault; unconsumed Escape navigates home. Ctrl/Cmd+Alt+Backspace always remains host recovery.
 
-The isolated shell has no general network, filesystem, package installation or electronAPI access. Use the bridge for app actions and media. React, react-markdown, remark-gfm and @chatter/ui are bundled; optional graphics/animation packages are listed in effects.md. chatter-ui.d.ts describes optional components and callback types.
+The isolated shell has no general network, filesystem, package installation or electronAPI access. Use the bridge for app actions and media. React, react-markdown, remark-gfm and @chatter/ui are bundled; optional graphics/animation packages are listed in effects.md. For host-prepared additional browser libraries and download policy see packages.md. chatter-ui.d.ts describes optional components and callback types.
 
 `,
 };

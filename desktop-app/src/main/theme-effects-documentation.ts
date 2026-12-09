@@ -9,7 +9,8 @@ components, not a mandatory layout.
 React projects may import three, @react-three/fiber, @react-three/drei, framer-motion and gsap.
 For bundled dnd-kit packages and drag/sort behavior see drag-and-drop.md.
 docs/libraries.json gives the exact installed versions. Imports load optional local bundles;
-React is shared with the shell. No npm installation or arbitrary package/CDN imports are allowed.
+React is shared with the shell. Additional browser libraries can be declared in package.json
+when the user allows downloads; see packages.md. Direct CDN imports are unavailable.
 Use named imports (Canvas/useFrame, Float/Stars, motion/AnimatePresence, gsap). Only the listed
 package roots are supported; GSAP plugin subpaths and other package subpaths are not supported.
 Editor declarations are installed once in types/node_modules and linked from generated project

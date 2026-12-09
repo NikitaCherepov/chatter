@@ -9,12 +9,12 @@ async function runAppearanceTool(toolName: string, parsed: Record<string, any>, 
     return JSON.stringify({ error: 'appearance_invalid' });
   try {
     const result = await sendIpcToDesktop(context.userId, 'appearance_workspace', docs
-      ? { action: 'docs' } : { action: 'preview', id: parsed.id, checkOnly: parsed.checkOnly === true }, 30000, context.signal);
+      ? { action: 'docs' } : { action: 'preview', id: parsed.id, checkOnly: parsed.checkOnly === true }, docs ? 30000 : 600_000, context.signal);
     return JSON.stringify(result);
   } catch (error: any) {
     const code = error?.message || 'desktop_offline';
     const message = code === 'appearance_desktop_upgrade_required' ? 'Update Chatter Desktop to use local themes.'
-      : ['desktop_not_connected', 'desktop_offline', 'desktop_connection_stale', 'ws_disconnected'].includes(code) ? 'Connect Chatter Desktop and retry the request.'
+      : ['desktop_not_connected', 'desktop_offline', 'desktop_connection_stale', 'ws_disconnected', 'desktop_reconnect_exhausted'].includes(code) ? 'Connect Chatter Desktop and retry the request.'
       : code === 'ipc_timeout' ? 'The desktop did not respond in time. Check its connection and retry.'
       : error?.name === 'AbortError' ? 'The theme request was cancelled.'
       : code.startsWith('appearance_') ? 'The desktop rejected the theme draft. Check its diagnostics and the current project limits in get_theme_docs; restarting the app does not repair an invalid draft.'
@@ -28,7 +28,7 @@ export const getThemeDocsTool: Tool = {
     type: 'function',
     function: {
       name: 'get_theme_docs',
-      description: 'Get documentation for creating and editing desktop themes, plus current state: theme directory, active theme, saved themes and drafts. Call before working on themes. Read-only.',
+      description: 'Get documentation for creating and editing desktop themes, plus current state: theme directory, active theme, saved themes and drafts. Includes built-in library imports and the current additional-library download policy. Call before working on themes. Read-only.',
       parameters: { type: 'object', properties: {}, additionalProperties: false, required: [] },
     },
   },
@@ -40,7 +40,7 @@ export const suggestAppearanceTool: Tool = {
     type: 'function',
     function: {
       name: 'suggest_appearance',
-      description: 'Validate or preview a desktop theme draft by its folder ID. Use checkOnly:true for diagnostics without a preview. get_theme_docs provides documentation and current state. Applying a theme requires user confirmation.',
+      description: 'Validate or preview a desktop theme draft by its folder ID. Use checkOnly:true for diagnostics without a preview. Declared browser libraries are prepared when downloads are allowed; first preparation may take a few minutes. get_theme_docs provides documentation and current state. Applying a theme requires user confirmation.',
       parameters: {
         type: 'object',
         properties: {
