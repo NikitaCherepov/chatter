@@ -170,3 +170,26 @@ console.log('PASS: theme action permissions, stale variants/chat rejection, user
 const bound={...state,activeChatId:999,conversation:{viewId:'left',chatId:5}};
 assert.equal(canRunAppearanceAction(bound,{type:'sendMessage',chatId:999,text:'wrong'}),false);
 assert.equal(canRunAppearanceAction(bound,{type:'sendMessage',chatId:5,text:'right'}),canRunAppearanceAction(state,{type:'sendMessage',chatId:5,text:'right'}),'explicit view binding is authoritative over the legacy alias');
+
+// Dice uses the same guarded bridge and rejects unavailable or malformed modes.
+const diceState = { ...state, dice: { enabled: true, mode: 'normal', value: 20, status: 'crit' } };
+for (const mode of ['normal', 'always_one', 'always_twenty']) {
+  const command = { type: 'setDiceMode', mode };
+  assert.deepEqual(parseAppearanceShellAction(command), command);
+  assert.equal(canRunAppearanceAction(diceState, command), true);
+}
+for (const mode of [null, 20, 'random', ['normal'], {}, 'always_20'])
+  assert.equal(parseAppearanceShellAction({ type: 'setDiceMode', mode }), null);
+listeners.get('appearance-shell:state')({}, diceState);
+activated = false;
+assert.equal(api.setDiceMode('always_one'), false, 'mount effects must not change dice preferences');
+activated = true;
+assert.equal(api.setDiceMode('always_twenty'), true);
+assert.equal(sent.at(-1)[1].mode, 'always_twenty');
+for (const patch of [{ enabled: false }, { canControl: false }]) {
+  const unavailable = { ...diceState, dice: { ...diceState.dice, ...patch } };
+  listeners.get('appearance-shell:state')({}, unavailable);
+  assert.equal(api.setDiceMode('always_one'), false);
+  assert.equal(canRunAppearanceAction(unavailable, { type: 'setDiceMode', mode: 'always_one' }), false);
+}
+console.log('PASS: dice mode validation, user activation and disabled/read-only guards');

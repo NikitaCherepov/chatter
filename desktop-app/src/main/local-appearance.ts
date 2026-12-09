@@ -962,6 +962,9 @@ export type ReasoningLevel='none'|'minimal'|'low'|'medium'|'high'|'xhigh';
 export type Models={loading:boolean;busy:boolean;error:string|null;selectedId:string|null;automaticLabel:string;automaticSupportsVision:boolean;contextLimit:number|null;reasoning?:{label:string;selectedLevel:ReasoningLevel|null;options:{value:ReasoningLevel|null;label:string;disabled?:boolean}[]};items:{id:string;name:string;description:string;supportsVision:boolean;isFree:boolean;contextLength:number|null;averageTokensPerSecond:number|null;intelligenceTier:number|null;priceTier:number|null}[]};
 export type ContextSummary={kind:"summary";title:string;content:string;throughTimelineIndex:number;sourceMessageCount:number;tokenCount:number;contextLimit:number;modelName:string|null;providerName:string|null;updatedAt:number};
 export type Context={summary:ContextSummary|null;source:"provider"|"local"|null;measurementStale:boolean;showTokens:boolean;limit:number|null;tokens:number|null;cachePercent:number|null;messagesTokens:number|null;reasoningTokens:number|null;systemPromptTokens:number|null;activeMessages:number|null;archivedMessages:number|null;latest:(TokenUsage&{modelName:string|null})|null};
+export type DiceMode='normal'|'always_one'|'always_twenty';
+export type DiceStatus='idle'|'rolling'|'success'|'crit'|'fail'|'crit_fail';
+export type Dice={enabled:boolean;mode:DiceMode;status:DiceStatus;value:number|null;canControl?:boolean};
 export type Voice={status:'idle'|'requesting'|'recording'|'transcribing';canStart:boolean;error:string|null;transcript:{id:number;text:string}|null};
 export type SettingValue=string|number|boolean;
 export type SettingsField={id:string;groupId:string;label:string;help:string;type:'select'|'toggle'|'number'|'time'|'text';value:SettingValue;savedValue:SettingValue;dirty:boolean;error:string|null;visible:boolean;options?:{value:string;label:string;disabled?:boolean;language?:string;gender?:string;description?:string;tagline?:string}[];min?:number;max?:number;step?:number;maxLength?:number};
@@ -992,7 +995,7 @@ export type ThemeState = {
   sections: {folderId:number|null;total:number;loaded:number;hasMore:boolean;loading:boolean}[];
   view:'home'|'conversation';conversation?:{viewId:string;chatId:number|null};/** @deprecated Use conversation.chatId. */activeChatId:number|null;query:string;loading:boolean;
   messages:Message[];
-  models:Models;context:Context;voice:Voice;
+  models:Models;context:Context;voice:Voice;dice?:Dice;
   room?:SettingsChatRoom;
   tools?:import('./tool-surfaces-types').ThemeToolsState;
   settings:SettingsState;
@@ -1035,6 +1038,7 @@ export interface ThemeAPI {
   runSettingsAction(sectionId:string,actionId:string):boolean;
   cancelSettingsRequest(requestId:string):boolean;
   cancelSettingsRequests(sectionId:string):boolean;
+  setDiceMode(mode:DiceMode):boolean;
   selectModel(id:string|null):boolean;
   selectReasoning(level:ReasoningLevel|null):boolean;
   startVoiceRecording():boolean;stopVoiceRecording():boolean;cancelVoiceRecording():boolean;

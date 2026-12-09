@@ -78,6 +78,7 @@ let state = {
       ],
     },
   },
+  dice: { enabled: true, mode: 'normal', status: 'idle', value: null },
   voice: { status: 'idle', canStart: true, error: null, transcript: null },
   speech: { messageId: 10, status: 'playing' },
   context: {
@@ -166,16 +167,17 @@ let state = {
   },
 };
 const source = `import React from 'react';
-import {useChatterState,useComposer,useModels,useConversation,useVoice,useSpeech,useMessage,useMessageEditor,useImageViewer,useDocumentViewer,useDocument,useConfirmations,useConfirmation,useChatLibrary,useChatMenu,useChatEditor,useFolderEditor} from '@chatter/ui';
+import {useDice,useChatterState,useComposer,useModels,useConversation,useVoice,useSpeech,useMessage,useMessageEditor,useImageViewer,useDocumentViewer,useDocument,useConfirmations,useConfirmation,useChatLibrary,useChatMenu,useChatEditor,useFolderEditor} from '@chatter/ui';
 function Composer({id}){const form=useComposer();window['composer'+id]=form;return <section><textarea id={'text-'+id} {...form.bind()}/><button id={'send-'+id} disabled={!form.canSend} onClick={()=>form.send()}>Send</button></section>;}
 function Card({id}){const card=useConfirmation(id);window.card=card;return <section><input id='approval-field' type='checkbox' {...card.bind('allow')}/><button id='approve' onClick={()=>card.run('approve','Reviewed')}>Approve</button></section>;}
 export default function App(){
- const chat=useConversation({navigation:true}),models=useModels(),voice=useVoice(),speech=useSpeech(),item=useMessage(10),edit=useMessageEditor(10),
+ const dice=useDice(),chat=useConversation({navigation:true}),models=useModels(),voice=useVoice(),speech=useSpeech(),item=useMessage(10),edit=useMessageEditor(10),
    image=useImageViewer(),document=useDocumentViewer(),a=useDocument(10,0,{enabled:false}),b=useDocument(10,0,{enabled:false}),
    confirmations=useConfirmations(),library=useChatLibrary(),menu=useChatMenu(1),rename=useChatEditor(1),folder=useFolderEditor(null),pending=useMessage(-1),state=useChatterState();
- const [composers,setComposers]=React.useState(true);window.sdk={chat,models,voice,speech,item,edit,image,document,library,menu,rename,folder};
+ const [composers,setComposers]=React.useState(true);window.sdk={dice,chat,models,voice,speech,item,edit,image,document,library,menu,rename,folder};
  window.readDocs=()=>Promise.all([a.read(),b.read()]);window.setComposers=setComposers;
  return <main>
+ <button id="dice" disabled={!dice.canControl} onClick={dice.cycleMode}>d20</button>
  {composers&&<><Composer id='a'/><Composer id='b'/></>}
  <select id='model' {...models.bind()}>{models.options.map(option=><option key={option.value} value={option.value}>{option.label}</option>)}</select>
  <select id='reasoning' {...models.reasoning.bind()}>{models.reasoning.options.map(option=><option key={option.value??'auto'} value={option.value??''}>{option.label}</option>)}</select>
@@ -219,6 +221,7 @@ app
         if(payload.id!==id)return send(channel,payload);
         const action = payload.action;
         actions.push(action);
+        if (action.type === 'setDiceMode') state = { ...state, dice: { ...state.dice, mode: action.mode, value: null, status: 'idle' } };
         if (action.type === 'selectModel')
           state = { ...state, models: { ...state.models, selectedId: action.id } };
         if (action.type === 'selectReasoning')
@@ -335,6 +338,30 @@ app
         true,
       );
     await until(async () => await js('!!window.sdk&&!!document.querySelector("#text-a")'));
+    assert.equal(await js('window.sdk.dice.ready'), true);
+    assert.equal(await js('window.sdk.dice.value'), null);
+    assert.equal(await js('window.chatter.setDiceMode("invalid")'), false);
+    for (const mode of ['always_one', 'always_twenty', 'normal']) {
+      await click('#dice');
+      await until(async () => await js('window.sdk.dice.mode') === mode);
+      assert.equal(actions.at(-1).type, 'setDiceMode');
+      assert.equal(actions.at(-1).mode, mode);
+    }
+    state = { ...state, dice: { ...state.dice, status: 'rolling', value: 7 } }; push();
+    await until(async () => await js('window.sdk.dice.rolling'));
+    assert.equal(await js('window.sdk.dice.value'), 7);
+    state = { ...state, dice: { ...state.dice, status: 'crit', value: 20 } }; push();
+    await until(async () => await js('window.sdk.dice.status') === 'crit');
+    assert.equal(await js('window.sdk.dice.value'), 20);
+    assert.equal(await js('window.sdk.dice.rolling'), false);
+    assert.equal(await js('typeof window.sdk.dice.roll'), 'undefined');
+    state = { ...state, dice: { ...state.dice, canControl: false } }; push();
+    await until(async () => await js('!window.sdk.dice.canControl'));
+    assert.equal(await contents.executeJavaScript('window.chatter.setDiceMode("always_one")', true), false);
+    state = { ...state, dice: { ...state.dice, canControl: true, enabled: false } }; push();
+    await until(async () => await js('!window.sdk.dice.enabled'));
+    assert.equal(await contents.executeJavaScript('window.chatter.setDiceMode("always_twenty")', true), false);
+    state = { ...state, dice: { enabled: true, mode: 'normal', status: 'idle', value: null } }; push();
     assert.equal(await js('window.sdk.library.filterOptions.models[0]'),'Model');
     assert.equal(await js('window.sdk.library.setFilters({hasImages:true,model:"Model"})'),true);
     await until(async()=>await js('window.sdk.library.filters.hasImages===true&&window.sdk.library.filters.model==="Model"'));
@@ -547,7 +574,7 @@ app
     assert.equal(await js('document.querySelector("#text-a").value'),'First view draft');
     second.removeListener('ipc-message',observe);manager.stop(host.webContents,secondId);
     console.log(
-      'PASS: real headless SDK shared drafts/remounts/transcripts, model+reasoning controls, message edits/conflicts/variants, document dedup/PDF paging/stale viewers, full image retry, confirmation revisions, library forms and account isolation',
+      'PASS: real headless SDK dice state/modes/read-only controls, shared drafts/remounts/transcripts, model+reasoning controls, message edits/conflicts/variants, document dedup/PDF paging/stale viewers, full image retry, confirmation revisions, library forms and account isolation',
     );
   })
   .catch((error) => {

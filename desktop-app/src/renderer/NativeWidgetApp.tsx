@@ -36,7 +36,9 @@ export function NativeWidgetApp() {
       setSpeech(previous => {
         const old = previous?.value, next = update.value;
         return previous?.scope === update.scope && old?.chatId === next?.chatId && old?.viewId === next?.viewId
-          && old?.speech.status === next?.speech.status && old?.speech.messageId === next?.speech.messageId ? previous : update;
+          && old?.speech.status === next?.speech.status && old?.speech.messageId === next?.speech.messageId
+          && old?.dice?.enabled === next?.dice?.enabled && old?.dice?.mode === next?.dice?.mode
+          && old?.dice?.value === next?.dice?.value && old?.dice?.status === next?.dice?.status ? previous : update;
       });
     };
     const reload = () => {
@@ -186,7 +188,8 @@ function NativeWidget({ instance, profile, scope, speech, speechSource }: {
   const state = useMemo(() => {
     const base = widgetShellState(scope, instance, size, palette);
     return speech ? { ...base, activeChatId: speech.chatId,
-      conversation: { chatId: speech.chatId, viewId: speech.viewId }, speech: { ...speech.speech, canControl: false } } : base;
+      conversation: { chatId: speech.chatId, viewId: speech.viewId }, speech: { ...speech.speech, canControl: false },
+      dice: speech.dice ? { ...speech.dice, canControl: false } : undefined } : base;
   }, [scope, instance, size, palette, speech]);
   const project = useMemo(() => {
     const { entry, files, assets } = profile.shell!;

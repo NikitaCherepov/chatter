@@ -39,6 +39,10 @@ export type AppearanceConfirmationRequest = { type: 'confirmationAction'; id: st
   | { type: 'confirmationField'; id: string; fieldId: string; value: string | boolean };
 export type AppearanceSpeechAction = { type: 'speechAction'; chatId: number; action: 'pause' | 'resume' | 'stop' };
 export type AppearanceVoiceAction = { type: 'voiceAction'; chatId: number; action: 'start' | 'stop' | 'cancel' };
+export type AppearanceDiceMode = 'normal' | 'always_one' | 'always_twenty';
+export type AppearanceDiceStatus = 'idle' | 'rolling' | 'success' | 'crit' | 'fail' | 'crit_fail';
+export type AppearanceDice = { enabled: boolean; mode: AppearanceDiceMode; status: AppearanceDiceStatus; value: number | null; canControl?: boolean };
+export type AppearanceDiceAction = { type: 'setDiceMode'; mode: AppearanceDiceMode };
 export type AppearanceReasoningLevel = 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh';
 export type AppearanceModelAction = { type: 'selectModel'; id: string | null }
   | { type: 'selectReasoning'; level: AppearanceReasoningLevel | null };
@@ -74,7 +78,7 @@ export type AppearanceComposerAction = { type: 'composerAction'; chatId: number;
 export type AppearancePasteAction = { type: 'pasteAttachments'; chatId: number; files: { name: string; type: string; bytes: ArrayBuffer | null }[] };
 export type AppearanceShellAction = ThemeToolAction | AppearanceNavigationAction | AppearanceMessageAction | AppearanceSpeechAction | AppearanceReviewAction
   | ThemeAudioAction | {type:'themePreferences';patch:Partial<ThemeEffectsPreferences>}
-  | AppearanceConfirmationRequest | AppearanceContentAction | AppearanceComposerAction | AppearancePasteAction | AppearanceChatMenuAction | AppearanceFolderMenuAction | AppearanceVoiceAction | AppearanceModelAction | ThemeSettingsAction | NativeSettingsAction
+  | AppearanceConfirmationRequest | AppearanceContentAction | AppearanceComposerAction | AppearancePasteAction | AppearanceChatMenuAction | AppearanceFolderMenuAction | AppearanceVoiceAction | AppearanceModelAction | AppearanceDiceAction | ThemeSettingsAction | NativeSettingsAction
   | ThemeNotificationAction | {type:'notificationPresentation';custom:boolean}
   | { type: 'confirmationPresentation'; custom: boolean };
 
@@ -150,6 +154,7 @@ export type AppearanceShellState = {
   models?: AppearanceModels;
   context?: AppearanceContext;
   voice?: AppearanceVoice;
+  dice?: AppearanceDice;
   settings?: ThemeSettingsState;
   room?:import('../interactive/settings-contract').SettingsChatRoom;
   tools?:ThemeToolsState;
@@ -207,6 +212,8 @@ export function parseAppearanceShellAction(value: unknown): AppearanceShellActio
     return { type: 'openSettings', sectionId: input.sectionId, ...(input.target ? { target: input.target as string } : {}) };
   }
   const validId = (value: unknown) => Number.isSafeInteger(value) && Number(value) > 0;
+  if (input.type === 'setDiceMode' && typeof input.mode === 'string' && ['normal', 'always_one', 'always_twenty'].includes(input.mode))
+    return { type: 'setDiceMode', mode: input.mode as AppearanceDiceMode };
   if (input.type === 'selectModel' && (input.id === null || typeof input.id === 'string' && input.id.length > 0 && input.id.length <= 500))
     return { type: 'selectModel', id: input.id as string | null };
   if (input.type === 'selectReasoning' && (input.level === null || typeof input.level === 'string' && ['none','minimal','low','medium','high','xhigh'].includes(input.level)))
@@ -315,6 +322,8 @@ export function canRunAppearanceAction(state: AppearanceShellState, action: Appe
   if(action.type==='toolAction')return canUseToolAction(state.tools,action);
   if (action.type === 'settingsAction') return canUseThemeSettings(state.settings, action);
   if (action.type === 'openSettings') return !action.sectionId || Boolean(state.settings?.sections.some(section => section.id === action.sectionId));
+  if (action.type === 'setDiceMode') return Boolean(state.dice?.enabled && state.dice.canControl !== false
+    && ['normal', 'always_one', 'always_twenty'].includes(action.mode));
   if (action.type === 'selectModel') return Boolean(state.models && !state.models.loading && !state.models.busy
     && (action.id === null || state.models.items.some(model => model.id === action.id)));
   if (action.type === 'selectReasoning') return Boolean(state.models && !state.models.loading && !state.models.busy

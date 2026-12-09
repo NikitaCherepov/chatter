@@ -430,6 +430,11 @@ contextBridge.exposeInMainWorld('chatter', {
         || !state.models.reasoning?.options.some(option => option.value === level && !option.disabled)) return false;
     send({ type: 'selectReasoning', level }); return true;
   },
+  setDiceMode: (mode: 'normal' | 'always_one' | 'always_twenty') => {
+    if (!navigator.userActivation.isActive || !state?.dice?.enabled || state.dice.canControl === false
+        || !['normal', 'always_one', 'always_twenty'].includes(mode)) return false;
+    send({ type: 'setDiceMode', mode }); return true;
+  },
   startVoiceRecording: () => voiceAction('start'),
   stopVoiceRecording: () => voiceAction('stop'),
   cancelVoiceRecording: () => voiceAction('cancel'),

@@ -44,6 +44,21 @@ lifecycle. useComposer inserts completed transcripts once per shared draft, incl
 multiple consumers/remounts, without sending. voiceTranscript:false enables manual handling.
 useSpeech exposes messageId, status and canControl with pause, resume and stop. useSpeechLevel(messageId?) returns post-volume RMS from 0 to 1 for the current conversation. Omit messageId to read its active speech. It returns null while idle, paused, loading or when the provider does not expose audio samples, including the system voice. Widgets on the Windows desktop, taskbar and tray can read speech status and level from the current conversation in the main Chatter window. Use pause, resume and stop in the main Chatter window.
 
+## Dice (d20)
+
+useDice() reads the SAME native d20 state: ready, enabled, value, status, rolling, mode and canControl.
+mode is 'normal' (random), 'always_one' or 'always_twenty'. setMode(mode) and cycleMode() reuse the
+native selector and saved preference. Call them in a user event, and disable controls when
+canControl is false. Changing mode resets the displayed result exactly like the native button.
+status is 'idle', 'rolling', 'success', 'crit', 'fail' or 'crit_fail'. value is null before a roll;
+while rolling it is an animated intermediate value. Only a completed status is the server result.
+Sending/regenerating a chat message triggers the existing roll when enabled. There is NO separate
+roll() action, local final randomizer or second dice timer to create. Do not send a message on mount.
+Desktop/taskbar/tray widgets can read the main window's current conversation dice. Their controls
+are read-only (canControl:false); mode changes are available inside the main Chatter window.
+Example: const dice=useDice(); <button disabled={!dice.canControl} onClick={dice.cycleMode}>
+  {dice.rolling?'…':dice.value??'d20'} · {dice.mode}</button>
+
 ## Models, reasoning and context
 
 useModels returns items/options/selectedId/selected, loading/busy/error, automaticSupportsVision,

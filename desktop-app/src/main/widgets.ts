@@ -570,6 +570,8 @@ Keep the useful content and primary action available at the four example sizes a
 
 Read [the component reference](docs/ui-components.md) and the generated chatter-ui.d.ts for the shared controls. useChatterState() and useConversation() read workspace and active conversation context. The shared chat and settings controllers use the app's normal permissions, scope checks and action guards. A widget can display useNotifications() and useConfirmations() data while Chatter handles its native notification and approval UI.
 
+For a d20 indicator, use useDice() from @chatter/ui for enabled/value/status/rolling/mode and setMode()/cycleMode(). It reuses the native chat roll and selector; no independent roll action exists. See docs/chat-sdk.md for states and availability.
+
 For a speech indicator, read useSpeech().status and useSpeechLevel(messageId?) from @chatter/ui. Desktop, taskbar and tray widgets follow the current conversation in the main Chatter window. Render a resting state for null, including with a system voice that provides no audio samples. A silent sample can be zero. Pause, resume and stop are available in the main Chatter window. See [chat SDK](docs/chat-sdk.md).
 
 Register tools the model can call with useThemeTools. See [custom tools](docs/custom-tools.md). Place an existing native tool in the widget with ToolViewport. See [native tool surfaces](docs/tool-surfaces.md). For widget-local sound or music, use useThemeAudio with project assets and the app's shared effect preferences. See [effects and audio](docs/effects.md).

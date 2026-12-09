@@ -3130,18 +3130,18 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   }), []);
 
   // ── Dice Roll: переключение режима кубика по клику (normal → always_one → always_twenty → normal) ──
-  const cycleDiceMode = useCallback(() => {
+  const changeDiceMode = useCallback((next: 'normal' | 'always_one' | 'always_twenty') => {
     if (diceAnimTimer.current) { clearTimeout(diceAnimTimer.current); diceAnimTimer.current = null; }
     setDiceRolling(false);
     setDiceValue(null);
     setDiceStatus('idle');
     try { sessionStorage.removeItem('chatter_dice_roll'); } catch { /* ignore */ }
-    setDiceMode((prev) => {
-      const next = prev === 'normal' ? 'always_one' : prev === 'always_one' ? 'always_twenty' : 'normal';
-      try { localStorage.setItem('chatter_dice_mode', next); } catch { /* ignore */ }
-      return next;
-    });
+    setDiceMode(next);
+    try { localStorage.setItem('chatter_dice_mode', next); } catch { /* ignore */ }
   }, []);
+  const cycleDiceMode = useCallback(() => {
+    changeDiceMode(diceMode === 'normal' ? 'always_one' : diceMode === 'always_one' ? 'always_twenty' : 'normal');
+  }, [changeDiceMode, diceMode]);
 
   // ── Dice Roll: запуск анимации (быстрые случайные числа → замедление → фиксация) ──
   const startDiceRollAnimation = useCallback(() => {
@@ -8714,6 +8714,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
           totalTokens: tokens.latest_total_tokens, cacheHitTokens: tokens.latest_cache_hit_tokens, cacheMissTokens: tokens.latest_cache_miss_tokens, reasoningTokens: tokens.latest_reasoning_tokens } : null },
       voice: { status: voiceStatus, canStart: Boolean(canCompose && voiceStatus === 'idle'), error: voiceError,
         transcript: voiceTranscript?.epoch === composerScopeRef.current.epoch ? { id: voiceTranscript.id, text: voiceTranscript.text } : null },
+      dice: { enabled: diceRollEnabled, mode: diceMode, value: diceValue, status: diceStatus, canControl: true },
       settings: themeSettings.state,tools:toolSurfaces.state,
       room:viewChatId&&!roomLoading?publicChatRoom({enabled:roomCreated,response_mode:roomMode,auto_respond:roomAutoRespond,next_agent_id:nextRoomParticipant,agents:roomCharacters,members:roomMembers},viewChatId,user?.id):undefined,
       confirmations: shellConfirmations,
@@ -8759,7 +8760,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     attachedImages, attachedDocuments, preparingAttachments, attachmentError, maxImageCount, maxImageBytes, pendingAttachmentId, confirmationComposer.comment, ttsPlayback, shellConfirmations,
     libraryBusy, libraryStatus, libraryScope,chatFilterOptions,demoPromptFilter,demoModelFilter,demoFilesFilter,demoImagesFilter, user?.id, user?.name, user?.telegram_linked, roomCharacters,roomCreated,roomMode,roomAutoRespond,nextRoomParticipant,roomMembers,roomLoading, otherRoomHumans.length, forking, switchingVariantId, streamingMsgId,
     modelsCatalog, modelsLoading, modelBusy, modelError, preferredModel, reasoningLevel, availableLevels, selectedContextLimit, autoSupportsVision, user?.plan, modelScope,
-    contextTokens, showTokens, voiceRequesting, isRecording, isTranscribing, voiceError, voiceTranscript, composerScope, themeSettings.state,toolSurfaces.state,themeEffectsBridge.preferences,themeEffectsBridge.audio]);
+    diceRollEnabled, diceMode, diceValue, diceStatus, contextTokens, showTokens, voiceRequesting, isRecording, isTranscribing, voiceError, voiceTranscript, composerScope, themeSettings.state,toolSurfaces.state,themeEffectsBridge.preferences,themeEffectsBridge.audio]);
   const hasExternalWidget = hasWidgets && widgets.data?.instances.some(instance => !instance.collapsed
     && (instance.placement === 'desktop' || instance.placement === 'tray' || instance.placement === 'taskbar'));
   useNativeWidgetSpeechPublisher(desktopView.scope, shellState, viewId === 'main' && Boolean(user && hasExternalWidget));
@@ -8771,6 +8772,10 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     if(action.type==='themeAudio'||action.type==='themePreferences'){if((fromWidget || appearanceShell)&&canRunAppearanceAction(shellState,action))themeEffectsBridge.handle(action);return;}
     if (action.type === 'settingsAction') {
       if ((fromWidget || appearanceShell) && canRunAppearanceAction(shellState, action)) void themeSettings.handle(action);
+      return;
+    }
+    if (action.type === 'setDiceMode') {
+      if ((fromWidget || appearanceShell) && canRunAppearanceAction(shellState, action)) changeDiceMode(action.mode);
       return;
     }
     if (action.type === 'selectModel') {

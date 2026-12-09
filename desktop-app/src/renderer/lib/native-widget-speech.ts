@@ -8,8 +8,9 @@ import { ttsGetPlaybackLevel, ttsSubscribePlaybackLevel } from './tts';
 export function useNativeWidgetSpeechPublisher(scope: string, state: AppearanceShellState, enabled: boolean) {
   const { chatId, viewId } = appearanceConversation(state);
   const { messageId, status } = state.speech;
-  const current = useRef({ chatId, viewId, messageId, status });
-  current.current = { chatId, viewId, messageId, status };
+  const dice = state.dice;
+  const current = useRef({ chatId, viewId, messageId, status, dice });
+  current.current = { chatId, viewId, messageId, status, dice };
   const publishCurrent = useRef<(() => void) | undefined>(undefined);
   useEffect(() => {
     const send = window.electronAPI?.publishNativeWidgetSpeech;
@@ -18,9 +19,9 @@ export function useNativeWidgetSpeechPublisher(scope: string, state: AppearanceS
     let last = "";
     function publish() {
       if (!ownsScope()) return;
-      const { chatId, viewId, messageId, status } = current.current;
+      const { chatId, viewId, messageId, status, dice } = current.current;
       const value: NativeWidgetSpeechContext | null = chatId === null ? null : {
-        chatId, viewId, speech: { messageId, status },
+        chatId, viewId, speech: { messageId, status }, dice,
         level: messageId !== null && status === 'playing' ? ttsGetPlaybackLevel(messageId) : null,
       };
       const key = JSON.stringify(value);
@@ -36,7 +37,7 @@ export function useNativeWidgetSpeechPublisher(scope: string, state: AppearanceS
       if (ownsScope()) void send(scope, null).catch(() => {});
     };
   }, [enabled, scope]);
-  useEffect(() => { publishCurrent.current?.(); }, [enabled, scope, chatId, viewId, messageId, status]);
+  useEffect(() => { publishCurrent.current?.(); }, [enabled, scope, chatId, viewId, messageId, status, dice?.enabled, dice?.mode, dice?.value, dice?.status]);
 }
 
 export function createNativeWidgetSpeechFeed() {

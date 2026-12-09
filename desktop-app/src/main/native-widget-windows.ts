@@ -7,6 +7,7 @@ export type NativeWidgetSpeechContext = {
   viewId: string;
   chatId: number;
   speech: AppearanceShellState['speech'];
+  dice?: AppearanceShellState['dice'];
   level: number | null;
 };
 export type NativeWidgetSpeechUpdate = { scope: string; revision: number; value: NativeWidgetSpeechContext | null };
@@ -227,7 +228,12 @@ export class NativeWidgetWindows {
       const { messageId, status } = next.speech;
       if (status === 'idle' ? messageId !== null : !Number.isSafeInteger(messageId) || messageId! <= 0) return;
       if (next.level !== null && (status !== 'playing' || !Number.isFinite(next.level) || next.level < 0 || next.level > 1)) return;
-      value = { viewId: next.viewId, chatId: next.chatId, speech: { messageId, status }, level: next.level };
+      if (next.dice && (typeof next.dice.enabled !== 'boolean'
+        || !['normal', 'always_one', 'always_twenty'].includes(next.dice.mode)
+        || !['idle', 'rolling', 'success', 'crit', 'fail', 'crit_fail'].includes(next.dice.status)
+        || next.dice.value !== null && (!Number.isInteger(next.dice.value) || next.dice.value < 1 || next.dice.value > 20))) return;
+      value = { viewId: next.viewId, chatId: next.chatId, speech: { messageId, status }, level: next.level,
+        ...(next.dice ? { dice: { enabled: next.dice.enabled, mode: next.dice.mode, status: next.dice.status, value: next.dice.value, canControl: false } } : {}) };
     }
     this.speech = { scope, revision: ++this.speechRevision, value };
     this.publish('widgets:native-speech', this.speech);

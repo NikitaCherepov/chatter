@@ -21,6 +21,8 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const fs = require('node:fs');
 const { app, BrowserWindow, ipcMain, screen } = require('electron');
+// Report startup failures instead of leaving a hidden Electron error dialog.
+process.on('uncaughtException', error => { console.error(error); app.exit(1); });
 const { NativeWidgetWindows, nativeWidgetWindowOptions, taskbarWidgetAppId } = require('./native-widget-windows');
 const { ThemeStorage } = require('./theme-storage');
 app.setPath('userData', path.join(__dirname, 'app'));
@@ -55,7 +57,8 @@ app.whenReady().then(async () => {
     load: window => window.loadFile(path.join(__dirname, 'index.html')),
     workArea: anchor => anchor ? screen.getDisplayMatching(anchor).workArea : screen.getPrimaryDisplay().workArea,
     readBounds: (scope, id) => state.read(scope + '-' + id).values.bounds,
-    saveBounds: (scope, id, bounds) => state.request(scope + '-' + id, { operation: 'set', key: 'bounds', value: bounds }),
+    saveBounds: (scope, id, { x, y, width, height, manualSize }) => state.request(scope + '-' + id,
+      { operation: 'set', key: 'bounds', value: { x, y, width, height, ...(manualSize && { manualSize: true }) } }),
     setVisible: (contents, visible) => visibility.push([contents.id, visible]),
     release: contents => releases.push(contents),
   };
@@ -88,7 +91,7 @@ app.whenReady().then(async () => {
   const widget = (id, placement, sizing) => ({ id, projectId: id, name: id, placement, sizing, x: 60, y: 60, width: 220, height: 120, collapsed: false });
   const snapshot = { instances: [widget('desktop-widget', 'desktop'), widget('taskbar-a', 'taskbar', 'content'), widget('taskbar-b', 'taskbar', 'fixed'),
     widget('tray-widget', 'tray'), widget('ordinary', 'floating')],
-    profiles: ['desktop-widget', 'taskbar-a', 'taskbar-b', 'tray-widget', 'ordinary'].map(id => ({ id })) };
+    projects: [], profiles: ['desktop-widget', 'taskbar-a', 'taskbar-b', 'tray-widget', 'ordinary'].map(id => ({ id })) };
   const waitForWindow = async (window, minimized = false) => {
     for (let i = 0; i < 120; i++) {
       if (!window.webContents.isLoadingMainFrame() && window.isMinimized() === minimized
@@ -109,6 +112,20 @@ app.whenReady().then(async () => {
   assert.equal(manager.allows(desktopContents, 'account', 'desktop-widget'), true);
   assert.equal(manager.allows(desktopContents, 'other-account', 'desktop-widget'), false);
   assert.equal(manager.allows(desktopContents, 'account', 'tray-widget'), false);
+  const diceContext = { viewId: 'main', chatId: 7, speech: { messageId: null, status: 'idle' }, level: null,
+    dice: { enabled: true, mode: 'always_twenty', value: 20, status: 'crit', canControl: true } };
+  manager.publishSpeech('account', diceContext);
+  const diceUpdate = manager.state(desktopContents).speech;
+  assert.deepEqual(diceUpdate.value.dice, { ...diceContext.dice, canControl: false });
+  for (const patch of [{ value: 21 }, { value: 0 }, { value: 1.5 }, { mode: 'invalid' }, { status: 'invalid' }]) {
+    manager.publishSpeech('account', { ...diceContext, dice: { ...diceContext.dice, ...patch } });
+    assert.equal(manager.state(desktopContents).speech.revision, diceUpdate.revision, 'malformed dice context is rejected');
+  }
+  manager.publishSpeech('another-account', { ...diceContext, dice: { ...diceContext.dice, value: 1 } });
+  assert.equal(manager.state(desktopContents).speech.revision, diceUpdate.revision, 'other accounts cannot publish dice');
+  manager.publishSpeech('account', { ...diceContext, dice: { ...diceContext.dice, value: 1, status: 'crit_fail' } });
+  assert.equal(manager.state(desktopContents).speech.value.dice.value, 1);
+
   const [taskbarA, taskbarB] = windows.slice(1, 3);
   await Promise.all([waitForWindow(taskbarA, true), waitForWindow(taskbarB, true)]);
   const area = screen.getPrimaryDisplay().workArea;
@@ -232,10 +249,10 @@ app.whenReady().then(async () => {
   assert.deepEqual(restored.getBounds(), bounds, 'persistent geometry survives recreation');
   if (process.platform === 'win32') assert.deepEqual(appIds.slice(2), appIds.slice(0, 2));
   assert.ok(visibility.some(([, visible]) => visible));
-  manager.sync('other-account', { profiles: [], instances: [] });
+  manager.sync('other-account', { projects: [], profiles: [], instances: [] });
   assert.equal(restored.isDestroyed(), true);
   const firstTrayId = require('node:crypto').randomUUID();
-  manager.sync('tray-account', { instances: [widget(firstTrayId, 'tray'), widget('two', 'tray')], profiles: [] });
+  manager.sync('tray-account', { instances: [widget(firstTrayId, 'tray'), widget('two', 'tray')], projects: [], profiles: [] });
   assert.equal(manager.toggleTray(undefined, 'unknown'), false);
   const icon = require('./widget-tray-icon').createWidgetTrayIcon(firstTrayId, 'fixture', (bounds, id) => manager.toggleTray(bounds, id));
   assert.equal(icon.isDestroyed(), false);

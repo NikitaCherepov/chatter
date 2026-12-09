@@ -18,6 +18,8 @@ type State = AppearanceShellState;
 export type ChatMessage = State['messages'][number];
 export type ChatLibraryFilters = import('../main/appearance-shell-types').AppearanceChatFilters;
 export type ChatMessageAction = ChatMessage['actions'][number];
+export type ChatDiceMode = NonNullable<State['dice']>['mode'];
+export type ChatDiceStatus = NonNullable<State['dice']>['status'];
 export type ChatReasoningLevel = NonNullable<
   NonNullable<State['models']>['reasoning']
 >['selectedLevel'];
@@ -48,6 +50,7 @@ type Bridge = {
   removePendingAttachment(id: string): boolean;
   clearPendingAttachments(): boolean;
   pendingAttachmentSource(id: string): string;
+  setDiceMode(mode: ChatDiceMode): boolean;
   selectModel(id: string | null): boolean;
   selectReasoning(level: ChatReasoningLevel): boolean;
   startVoiceRecording(): boolean;
@@ -271,6 +274,26 @@ export function useSpeechLevel(messageId?: number) {
   const id = speech?.status === 'playing' && (messageId === undefined || speech.messageId === messageId)
     ? speech.messageId : null;
   return React.useSyncExternalStore(subscribeSpeechLevel, () => id === null ? null : bridge()?.getSpeechLevel?.(id) ?? null);
+}
+
+/** Native d20 state. Results come from the chat run; this hook never rolls locally. */
+export function useDice() {
+  const state = useChatterState(), owner = chatScope(state), dice = state?.dice;
+  const setMode = (mode: ChatDiceMode) => chatCurrent(owner) && bridge().setDiceMode(mode);
+  return {
+    ready: !!dice,
+    enabled: dice?.enabled ?? false,
+    value: dice?.value ?? null,
+    status: dice?.status ?? 'idle',
+    rolling: dice?.status === 'rolling',
+    mode: dice?.mode ?? 'normal',
+    canControl: !!dice?.enabled && dice.canControl !== false,
+    setMode,
+    cycleMode: () => {
+      const mode = chatSnapshot()?.dice?.mode;
+      return setMode(mode === 'normal' ? 'always_one' : mode === 'always_one' ? 'always_twenty' : 'normal');
+    },
+  };
 }
 
 export function useModels() {
