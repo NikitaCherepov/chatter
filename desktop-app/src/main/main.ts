@@ -9,7 +9,7 @@ import { EmbeddedWidgets, EMBEDDED_WIDGET_SCHEME } from './embedded-widgets';
 import { WidgetStore, widgetStorageId, type WidgetInstance } from './widgets';
 import { createWidgetTrayIcon } from './widget-tray-icon';
 import { widgetPlacementOptions } from './widget-placements';
-import { WIDGET_SHAPES, normalizeWidgetShape, widgetPreset, type WidgetShape } from './widget-shape';
+import { WIDGET_PRESETS, WIDGET_SHAPES, normalizeWidgetShape, widgetPreset, type WidgetShape } from './widget-shape';
 import {ThemeToolHosts} from './theme-tool-hosts';
 import {TOOL_CATALOG} from './tool-surfaces-types';
 import { app, BrowserWindow, clipboard, desktopCapturer, dialog, ipcMain, Menu, Notification, protocol, screen, session, shell, Tray, type OpenDialogOptions } from 'electron';
@@ -40,6 +40,9 @@ import { InteractivePreviews } from './interactive-preview';
 import { AppearancePackages } from './appearance-packages';
 import { ThemeThumbnailCache, thumbnailIdentity } from './theme-thumbnail-cache';
 import { thumbnailPreviewInput } from './theme-thumbnail-input';
+import { thumbnailDemoState } from './theme-thumbnail-demo';
+import { UiInspections, inspectionSize } from './ui-inspection';
+import { createHash } from 'node:crypto';
 import { AttachmentPicker } from './attachment-picker';
 import { INTERACTIVE_SCHEME, validateInteractiveInput } from './interactive-document';
 import type { InteractivePlacement } from './interactive-types';
@@ -264,6 +267,55 @@ const widgetCaptures = new WidgetCaptures({
   },
   load: window => app.isPackaged ? window.loadFile(getRendererEntryPath(), { query: { widgetCapture: '1' } })
     : window.loadURL('http://localhost:5173/?widgetCapture=1'),
+});
+const uiInspections = new UiInspections(async (owner, scope, input, signal) => {
+  const widget = input.surface === 'widget';
+  const store = widget ? widgetStore(owner).projects : themeStore(owner);
+  const profile = store.readDraft(input.id);
+  const mode = input.dark === true ? 'dark' : 'light';
+  const versionOf = () => createHash('sha256').update(JSON.stringify(store.readDraft(input.id))).digest('hex');
+  const version = versionOf();
+  const current = () => { try { return versionOf() === version; } catch { return false; } };
+  const preset = WIDGET_PRESETS.find(item => item.id === input.preset) ?? WIDGET_PRESETS[3];
+  const size = inspectionSize(input, widget ? preset : { width: 1100, height: 760 });
+  const state = { ...thumbnailDemoState(profile, mode), canSend: true };
+  if (widget) {
+    if (!profile.shell) throw Error('widget_shell_required');
+    const palette = input.palette;
+    if (!palette || typeof palette !== 'object' || Object.keys(palette).length > 512
+      || Object.entries(palette).some(([key, value]) => !/^--[a-zA-Z0-9_-]+$/.test(key) || typeof value !== 'string' || value.length > 2000)) throw Error('ui_invalid_palette');
+    state.widget = { instanceId: 'inspect-' + input.request_id, projectId: profile.id,
+      layout: { placement: 'floating', ...size, shape: preset.shape, sizing: 'fixed' }, palette };
+    const draft = widgetStore(owner).preview(input.id);
+    if (signal.aborted) throw Error('ui_cancelled');
+    const cancel = () => widgetCaptures.cancel(owner, input.request_id);
+    signal.addEventListener('abort', cancel, { once: true });
+    try {
+      const view = await widgetCaptures.openInspection(owner, { id: input.request_id, scope, projectId: input.id, version: draft.version,
+        screenshots: preset.id, waitMs: 0, state });
+      try { await view.resize(size.width, size.height, preset.id); } catch (error) { await view.close(); throw error; }
+      return { view, ...size, version, current };
+    } finally { signal.removeEventListener('abort', cancel); }
+  }
+  const preview = thumbnailPreviewInput(profile, mode);
+  const packages = await appearancePackages.prepare(preview.project);
+  if (signal.aborted || owner.isDestroyed()) throw Error('ui_cancelled');
+  const id = interactivePreviews.create(owner, { ...preview, galleryOnly: undefined }, packages, size);
+  const view = interactivePreviews.inspectionView(owner, id);
+  interactivePreviews.updateAppearanceState(owner, id, state);
+  try {
+    const deadline = Date.now() + 15000;
+    while (!view.ready()) {
+      if (signal.aborted) throw Error('ui_cancelled');
+      if (view.contents.isDestroyed() || Date.now() > deadline) throw Error(view.failure?.() || 'ui_renderer_not_ready');
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+  } catch (error) { await view.close(); throw error; }
+  return { view, ...size, version, current };
+});
+ipcMain.handle('ui-inspection:command', (event, scope: string, input: any) => {
+  assertTrustedIpcSender(event);
+  return uiInspections.command(event.sender, scope, input);
 });
 function assertWidgetCaptureSender(event: Electron.IpcMainInvokeEvent) {
   if (!widgetCaptures.owns(event.sender) || event.senderFrame !== event.sender.mainFrame || !isTrustedRendererUrl(event.senderFrame.url)) throw Error('untrusted_widget_sender');

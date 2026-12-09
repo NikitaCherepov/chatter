@@ -19,6 +19,18 @@ export class InteractiveSample {
       this.snapshot = { revision: 0, values: {} };
     }
   }
+  action(state: import('./appearance-shell-types').AppearanceShellState, action: any) {
+    if (action?.type === 'openChat' && state.chats.some(chat => chat.id === action.id))
+      return { ...state, view: 'conversation' as const, activeChatId: action.id, conversation: { viewId: 'main', chatId: action.id } };
+    if (action?.type === 'home') return { ...state, view: 'home' as const, activeChatId: null, conversation: { viewId: 'main', chatId: null } };
+    if (action?.type === 'search' && typeof action.query === 'string') return { ...state, query: action.query };
+    if (action?.type === 'sendMessage' && typeof action.text === 'string' && action.text.trim()) {
+      const last = state.messages.at(-1);
+      if (last) return { ...state, messages: [...state.messages, { ...last, id: Math.max(...state.messages.map(item => item.id), 0) + 1,
+        role: 'user', content: action.text, createdAt: Date.now(), isOwn: true }] };
+    }
+    return state;
+  }
   handle(channel: string, value: any): { channel: string; value: unknown } | undefined {
     if (channel === 'appearance-shell:request')
       return {

@@ -5,12 +5,15 @@ import * as path from 'node:path';
 import type { BrowserWindow, WebContents, Session } from 'electron';
 import { EmbeddedWidgets, EMBEDDED_WIDGET_SCHEME } from './embedded-widgets';
 import { ThemeStorage } from './theme-storage';
+import { InteractiveSample } from './interactive-sample';
+import { cloneThemeStorageValue } from './theme-storage-types';
+import type { InspectionSurface } from './ui-inspection';
 import { WIDGET_PRESETS } from './widget-shape';
 import { WidgetStore } from './widgets';
 import type { AppearanceBridgeRequest, AppearanceShellState } from './appearance-shell-types';
 
 export type WidgetCaptureState = {
-  id: string; scope: string; version: string; sequence: number; preset: typeof WIDGET_PRESETS[number];
+  id: string; scope: string; version: string; sequence: number; preset: Omit<typeof WIDGET_PRESETS[number], 'width' | 'height'> & { width: number; height: number };
   project: NonNullable<ReturnType<WidgetStore['preview']>['profile']['shell']>;
   state: AppearanceShellState;
 };
@@ -25,6 +28,7 @@ type Pending = { resolve: (value: unknown) => void; reject: (error: Error) => vo
 type Job = {
   id: string; owner: WebContents; window: BrowserWindow; state: WidgetCaptureState;
   storage: ThemeStorage; directory: string; storageId: string;
+  failure?: string; sample?: InteractiveSample; actions: unknown[];
   ready?: Pending; requests: Map<string, Pending>; cancel: (error: Error) => void;
 };
 
@@ -53,12 +57,16 @@ export class WidgetCaptures {
   ready(contents: WebContents, sequence: number, error?: string) {
     const job = this.job(contents);
     if (job.state.sequence !== sequence) return;
-    if (error) job.cancel(Error(String(error).slice(0, 1000)));
+    if (error) { job.failure = String(error).slice(0, 1000); job.cancel(Error(job.failure)); }
     else job.ready?.resolve(undefined);
   }
   request(contents: WebContents, request: AppearanceBridgeRequest) {
     const job = this.job(contents);
     if (!request || typeof request.requestId !== 'string' || job.requests.has(request.requestId) || job.requests.size >= 4) throw Error('widget_capture_request_invalid');
+    if (job.sample) {
+      const reply = job.sample.handle('appearance-shell:request', request)?.value as any;
+      return reply?.error ? Promise.reject(Error(reply.error)) : Promise.resolve(reply?.result);
+    }
     return new Promise<unknown>((resolve, reject) => {
       job.requests.set(request.requestId, { resolve, reject });
       job.owner.send('widgets:capture-workspace', { id: job.id, state: job.state.state, channel: 'request', value: request });
@@ -82,12 +90,24 @@ export class WidgetCaptures {
   }
   action(contents: WebContents, action: unknown) {
     const job = this.job(contents);
+    if (job.sample) { if (job.actions.length < 50) job.actions.push(action); return; }
     job.owner.send('widgets:capture-workspace', { id: job.id, state: job.state.state, channel: 'action', value: action });
   }
   cancel(owner: WebContents, id?: string) {
     for (const job of this.jobs.values()) if (job.owner === owner && (id === undefined || job.id === id)) job.cancel(Error('widget_capture_cancelled'));
   }
-  async capture(owner: WebContents, input: { id: string; scope: string; projectId: string; version: string; screenshots: string; waitMs: number; state: AppearanceShellState }) {
+  async openInspection(owner: WebContents, input: Parameters<WidgetCaptures['capture']>[1]): Promise<InspectionSurface> {
+    let deliver!: (view: InspectionSurface) => void, reject!: (error: Error) => void, release!: () => void;
+    const opened = new Promise<InspectionSurface>((resolve, failed) => { deliver = resolve; reject = failed; });
+    const released = new Promise<void>(resolve => { release = resolve; });
+    const running = this.capture(owner, { ...input, sample: true }, async surface => {
+      deliver({ ...surface, close: async () => { release(); await running; } });
+      await released;
+    });
+    void running.catch(error => { reject(error); });
+    return opened;
+  }
+  async capture(owner: WebContents, input: { id: string; scope: string; projectId: string; version: string; screenshots: string; waitMs: number; state: AppearanceShellState; sample?: boolean }, inspect?: (surface: InspectionSurface) => Promise<void>) {
     if (this.jobs.size) throw Error('widget_capture_busy');
     if (!/^[a-f0-9-]{36}$/.test(input.id)) throw Error('widget_capture_invalid');
     const presets = input.screenshots === 'all' ? [...WIDGET_PRESETS] : WIDGET_PRESETS.filter(item => item.id === input.screenshots);
@@ -100,7 +120,7 @@ export class WidgetCaptures {
     let window: BrowserWindow;
     try {
       const installed = store.load(input.scope).instances.find(item => item.projectId === input.projectId);
-      if (installed) for (const [key, value] of Object.entries(this.options.storage.read(store.storageId(input.scope, installed.id)).values))
+      if (installed && !input.sample) for (const [key, value] of Object.entries(this.options.storage.read(store.storageId(input.scope, installed.id)).values))
         storage.request(storageId, { operation: 'set', key, value });
       window = this.options.create(presets[0].width, presets[0].height);
     } catch (error) { fs.rmSync(directory, { recursive: true, force: true }); throw error; }
@@ -109,14 +129,18 @@ export class WidgetCaptures {
     void cancelled.catch(() => {});
     const job: Job = { id: input.id, owner, window, state: { id: input.id, scope: input.scope, version: draft.version,
       sequence: 0, preset: presets[0], project: draft.profile.shell!, state: input.state }, storage, directory, storageId,
-      requests: new Map(), cancel: rejectCancelled };
+      requests: new Map(), actions: [], sample: input.sample ? new InteractiveSample(draft.profile.shell!.files['widget.json']) : undefined, cancel: rejectCancelled };
+    if (job.sample) {
+      const reply = job.sample.handle('appearance-shell:storage', { request: { operation: 'read' } })?.value as any;
+      for (const [key, value] of Object.entries(reply?.snapshot?.values ?? {})) storage.request(storageId, { operation: 'set', key, value: cloneThemeStorageValue(value) });
+    }
     this.jobs.set(job.id, job);
     const closed = () => job.cancel(Error('widget_capture_cancelled'));
     const failed = () => job.cancel(Error('widget_capture_renderer_failed'));
     const ownerNavigated = (_event: unknown, _url: string, inPlace: boolean, mainFrame: boolean) => { if (mainFrame && !inPlace) closed(); };
     owner.once('destroyed', closed); owner.on('did-start-navigation', ownerNavigated);
-    window.once('closed', closed); window.webContents.once('render-process-gone', failed);
-    const timeout = setTimeout(() => job.cancel(Error('widget_capture_timeout')), 40000);
+    window.once('closed', closed); window.webContents.once('render-process-gone', failed); window.webContents.once('unresponsive', failed);
+    const timeout = setTimeout(() => job.cancel(Error('widget_capture_timeout')), inspect ? 600_000 : 40000);
     const wait = <T>(promise: Promise<T>) => Promise.race([promise, cancelled]);
     try {
       const session = window.webContents.session;
@@ -138,6 +162,19 @@ export class WidgetCaptures {
           window.webContents.send('widgets:capture-state');
         }
         await wait(ready);
+        if (inspect) {
+          await wait(inspect({ contents: window.webContents, failure: () => job.failure, actions: () => job.actions,
+            close: () => {},
+            resize: async (width, height, presetId) => {
+              const nextReady = new Promise((resolve, reject) => { job.ready = { resolve, reject }; });
+              const shape = WIDGET_PRESETS.find(item => item.id === presetId)?.shape ?? 'auto';
+              job.state = { ...job.state, sequence: job.state.sequence + 1, preset: { ...job.state.preset, width, height, shape } };
+              window.setContentSize(width, height); window.webContents.send('widgets:capture-state');
+              await wait(nextReady);
+            },
+          }));
+          return { version: draft.version, captures: [] };
+        }
         await wait(new Promise(resolve => setTimeout(resolve, input.waitMs)));
         const image = await wait(window.webContents.capturePage());
         const [width, height] = window.getContentSize();

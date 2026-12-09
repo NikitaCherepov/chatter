@@ -48,6 +48,7 @@ declare global {
       onWidgetCaptureProgress: (callback: (payload: { requestId: string; event: import('../../main/theme-ai-types').ThemeAiEvent }) => void) => () => void;
       widgetStorageId:(scope:string,id:string)=>Promise<string>;
       onWidgetsChanged:(callback:()=>void)=>()=>void;
+      inspectUi: (scope: string, payload: unknown) => Promise<any>;
       localAppearance: (payload: unknown) => Promise<any>;
       onLocalAppearanceChanged: (callback: () => void) => () => void;
       interactiveSnapshot:(id:string)=>Promise<string|null>;

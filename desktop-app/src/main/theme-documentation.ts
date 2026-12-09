@@ -14,6 +14,7 @@ import { THEME_CHAT_EXAMPLES } from './theme-chat-sdk-examples';
 import {THEME_EFFECTS_GUIDE} from './theme-effects-documentation';
 import {THEME_DND_GUIDE} from './theme-dnd-documentation';
 import { THEME_PACKAGES_GUIDE } from './theme-packages-documentation';
+import { UI_TESTING_GUIDE } from './theme-ui-testing-documentation';
 import {THEME_STORAGE_GUIDE} from './theme-storage-documentation';
 import {THEME_CHARACTER_CHATS_GUIDE} from './theme-character-chats-documentation';
 import {THEME_AI_GUIDE} from './theme-ai-documentation';
@@ -30,7 +31,7 @@ export const THEME_README = `# Local Chatter themes
 5. Read chatter.d.ts for signatures/state and the relevant guide below. suggest_appearance({id}) validates and offers preview; checkOnly:true only checks. Only the user applies changes. Draft edits refresh an open preview; cancel retains the draft and never changes the active theme.
 6. Add/update README.md beside theme.json to explain this theme's idea, files, controls and limitations. It is saved/exported with the theme but is not runtime code. See docs/theme-files.md.
 
-API features are optional; choose what suits the theme. See docs/runtime.md, "Choosing features".
+SDK features are optional; see docs/runtime.md.
 
 ## Build with reuse
 
@@ -51,6 +52,7 @@ Reuse code while writing it:
 - docs/ui-components.md: optional native controls and widget layouts.
 - docs/storage.md: persistent theme variables.
 - docs/packages.md: extra npm libraries.
+- docs/testing-ui.md: inspect_ui checks.
 - docs/effects.md: 3D, animation, assets and audio.
 - docs/drag-and-drop.md: dnd-kit and sortable lists.
 - docs/chat-sdk.md: chat, composer, models and media.
@@ -92,6 +94,7 @@ Local raster backgrounds use assets/image.png (PNG/JPEG/WebP/GIF, up to 8 MiB); 
 
 export const THEME_GUIDES: Record<string, string> = {
   'packages.md': THEME_PACKAGES_GUIDE,
+  'testing-ui.md': UI_TESTING_GUIDE,
  'ui-components.md': `# Optional Chatter UI components
 
 Import Button, Toggle, Select, WidgetSurface, WidgetRow, WidgetMetric and WidgetSlider from @chatter/ui. They reuse Chatter control styles, typography, theme colors, density and radius. Custom JSX and CSS can use the same theme tokens.

@@ -11,6 +11,7 @@ import { searchWebTool } from './web/search-web.js';
 import { newspaperIssueContentsTool, newspapersListTool, readNewspaperItemTool } from './newspapers.js';
 import {getWidgetDocsTool, suggestWidgetTool} from './widgets.js';
 import { getTaskResultTool } from './task-result.js';
+import { inspectUiTool } from './inspect-ui.js';
 import { getThemeDocsTool, suggestAppearanceTool } from './appearance.js';
 
 export {
@@ -40,13 +41,14 @@ export const toolRegistry: Readonly<Record<string, Tool>> = {
   call_theme_tool:callThemeTool,
   get_theme_docs: getThemeDocsTool,
   get_widget_docs:getWidgetDocsTool,
+  inspect_ui: inspectUiTool,
   suggest_widget: suggestWidgetTool,
   get_task_result: getTaskResultTool,
   suggest_appearance: suggestAppearanceTool,
 };
 
 // Desktop tools share dispatch with server tools but are advertised only when Desktop is available.
-const desktopTools = [getWidgetDocsTool,suggestWidgetTool,getThemeDocsTool, suggestAppearanceTool,listThemeTools,callThemeTool];
+const desktopTools = [inspectUiTool,getWidgetDocsTool,suggestWidgetTool,getThemeDocsTool, suggestAppearanceTool,listThemeTools,callThemeTool];
 export const desktopToolDefinitions = desktopTools.map(tool => tool.definition);
 export const modularToolDefinitions = Object.values(toolRegistry)
   .filter(tool => !desktopTools.includes(tool))

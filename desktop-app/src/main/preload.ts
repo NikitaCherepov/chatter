@@ -45,6 +45,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
   widgetStorageId:(scope:string,id:string)=>ipcRenderer.invoke('widgets:storage-id',scope,id),
   onWidgetsChanged:(callback:()=>void)=>{const listener=()=>callback();ipcRenderer.on('widgets:changed',listener);return()=>ipcRenderer.removeListener('widgets:changed',listener);},
+  inspectUi: (scope: string, payload: unknown) => ipcRenderer.invoke('ui-inspection:command', scope, payload),
   localAppearance: (payload: unknown) => ipcRenderer.invoke('themes:manage', payload),
   onLocalAppearanceChanged: (callback: () => void) => {
     const listener = () => callback();

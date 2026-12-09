@@ -1,3 +1,4 @@
+import { capturePreviewFrame } from './preview-capture';
 import { boundedCustomToolJson, parseCustomToolRegistration, type CustomToolRegistration, type CustomToolSource } from './custom-tool-registration';
 import { parseRuntimeResourceEvent } from './runtime-services-types';
 import {InteractiveSample} from './interactive-sample';
@@ -26,6 +27,8 @@ type Entry = {
   runtimeVisible?:boolean;
   ready?:boolean;
   sample?: boolean;
+  inspection?: boolean;
+  sampleActions?: unknown[];
   thumbnail?: { mode: 'light' | 'dark'; project: import('./appearance-project').AppearanceProject; key: string };
   failureDetail?:string;
   failureStack?:string;
@@ -90,8 +93,9 @@ export class InteractivePreviews {
   private runtime: string | null = null;
   constructor(private runtimeFile = path.join(__dirname, '../interactive/runtime.js'),private readAsset?:(owner:WebContents,url:string)=>{data:Uint8Array;mimeType:string}, private storage?: ThemeStorage,private tools?:ThemeToolHosts) {}
 
-  create(owner: WebContents, raw: unknown, packages?: import('./appearance-packages').AppearancePackageBundle): string {
+  create(owner: WebContents, raw: unknown, packages?: import('./appearance-packages').AppearancePackageBundle, inspectionSize?: { width: number; height: number }): string {
     const input = validateInteractiveInput(raw);
+    if (inspectionSize && !input.sample) throw Error('ui_sample_required');
     const sample=input.sample?new InteractiveSample(input.project?.files['widget.json']):null;
     const ownerWindow = BrowserWindow.fromWebContents(owner);
     if (!ownerWindow) throw new Error('Preview owner unavailable');
@@ -147,8 +151,8 @@ export class InteractivePreviews {
       });
     });
     const clip = new View();
-    const viewport = { x: 0, y: 0, width: 900, height: 540 };
-    const host = input.galleryOnly ? new BrowserWindow({
+    const viewport = { x: 0, y: 0, width: 900, height: 540, ...inspectionSize };
+    const host = input.galleryOnly || inspectionSize ? new BrowserWindow({
       show: false, frame: false, skipTaskbar: true, useContentSize: true,
       width: viewport.width, height: viewport.height,
       webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
@@ -157,20 +161,20 @@ export class InteractivePreviews {
       session: isolated, sandbox: true, contextIsolation: true, nodeIntegration: false,
       nodeIntegrationInSubFrames: false, nodeIntegrationInWorker: false, webSecurity: true,
       webviewTag: false, allowRunningInsecureContent: false, navigateOnDragDrop: false, spellcheck: false,
-      ...(input.galleryOnly ? { backgroundThrottling: false } : {}),
+      ...(input.galleryOnly || inspectionSize ? { backgroundThrottling: false } : {}),
       ...(input.bridge === 'appearance-chat-list-v1'
         ? { preload: path.join(__dirname, 'appearance-shell-preload.js') } : {}),
     } });
     clip.addChildView(view);
     host.contentView.addChildView(clip);
-    if (input.galleryOnly) {
+    if (input.galleryOnly || inspectionSize) {
       clip.setBounds(viewport);
       view.setBounds(viewport);
       view.webContents.setZoomFactor(1);
     }
-    clip.setVisible(Boolean(input.galleryOnly));
+    clip.setVisible(Boolean(input.galleryOnly || inspectionSize));
     const gone = () => this.remove(id);
-    const entry: Entry = { id, sample: !!sample, host, owner, clip, view, isolated, visible: false,toolPlacements:new Map(),
+    const entry: Entry = { id, inspection: Boolean(inspectionSize), sampleActions: inspectionSize ? [] : undefined, sample: !!sample, host, owner, clip, view, isolated, visible: false,toolPlacements:new Map(),
       imageRequests: new Map(), imageLoads: new Set(), documentRequests: new Map(),
       cleanup: () => { owner.removeListener('destroyed', gone); } };
     if (input.bridge) entry.appearance = { window: Date.now(), count: 0 };
@@ -199,6 +203,13 @@ export class InteractivePreviews {
     contents.on('ipc-message', (event, channel, value) => {
       if (!entry.appearance || event.senderFrame !== contents.mainFrame || !this.entries.has(id)) return;
       if(sample&&!['appearance-shell:ready','appearance-shell:failed','appearance-shell:diagnostic'].includes(channel)){
+        if (entry.inspection && channel === 'appearance-shell:action' && entry.appearance?.state) {
+          const action = parseAppearanceShellAction(value);
+          if (action) {
+            if (entry.sampleActions!.length < 50) entry.sampleActions!.push(action);
+            const state = sample.action(entry.appearance.state, action); entry.appearance.state = state; contents.send('appearance-shell:state', state);
+          }
+        }
         const reply=sample.handle(channel,value);if(reply)contents.send(reply.channel,reply.value);
         return;
       }
@@ -472,7 +483,7 @@ export class InteractivePreviews {
     }
   }
   private notifyVisibility(entry:Entry,force=false){
-    const visible=Boolean(entry.thumbnail)||entry.visible&&entry.host.isVisible()&&!entry.host.isMinimized();
+    const visible=Boolean(entry.thumbnail || entry.inspection)||entry.visible&&entry.host.isVisible()&&!entry.host.isMinimized();
     if(!force&&entry.runtimeVisible===visible)return;entry.runtimeVisible=visible;
     if(!visible)this.cancelCustomTools(entry.id);
     if(visible)this.syncTools(entry);else this.tools?.hide(entry.id);
@@ -480,6 +491,16 @@ export class InteractivePreviews {
     if(entry.appearance&&!entry.view.webContents.isLoading())this.emit(entry,'ready',{visible});
   }
 
+  inspectionView(owner: WebContents, id: string): import('./ui-inspection').InspectionSurface & { ready: () => boolean } {
+    const entry = this.entries.get(id);
+    if (!entry?.inspection || entry.owner !== owner) throw Error('ui_session_not_found');
+    return { contents: entry.view.webContents, ready: () => Boolean(entry.ready),
+      failure: () => entry.failureDetail, actions: () => entry.sampleActions ?? [],
+      resize: async (width, height) => { entry.host.setContentSize(width, height); const bounds = { x: 0, y: 0, width, height };
+        entry.clip.setBounds(bounds); entry.view.setBounds(bounds); },
+      close: () => { this.remove(id); },
+    };
+  }
   /** Persist pixels only from the isolated gallery sample prepared for this profile. */
   async snapshotThumbnail(owner: WebContents, id: string, key: string, mode: 'light' | 'dark', project?: AppearanceProject): Promise<Buffer | null> {
     const entry = this.entries.get(id);
@@ -498,14 +519,8 @@ export class InteractivePreviews {
           // Resolve local assets and flush layout, then let capturePage request a compositor frame.
           await contents.executeJavaScriptInIsolatedWorld(999, [{ code: 'Promise.all([document.fonts.ready, ...Array.from(document.images, image => image.decode().catch(() => {}))]).then(() => document.documentElement.offsetWidth)' }]);
           if (expired || !current()) return null;
-          let image = await contents.capturePage(undefined, { stayHidden: true });
-          // On Windows a hidden WebContentsView may return an empty first frame as its compositor starts.
-          while (image.isEmpty() && !expired && current()) {
-            await new Promise(resolve => setTimeout(resolve, 80));
-            if (expired || !current()) return null;
-            image = await contents.capturePage(undefined, { stayHidden: true });
-          }
-          if (expired || !current() || image.isEmpty()) return null;
+          const image = await capturePreviewFrame(contents, () => !expired && current());
+          if (!image || expired || !current()) return null;
           // Chromium encodes the compositor frame in the existing isolated sample.
           const png = image.resize({ width: Math.min(640, image.getSize().width) }).toDataURL();
           const encoded = await contents.executeJavaScriptInIsolatedWorld(999, [{ code: `(async () => {
@@ -656,7 +671,7 @@ export class InteractivePreviews {
     entry.cleanup();
     if (phase) this.emit(entry, phase,{reason,detail:entry.failureDetail,stack:entry.failureStack});
     if (!entry.host.isDestroyed()) entry.host.contentView.removeChildView(entry.clip);
-    if (entry.thumbnail && !entry.host.isDestroyed()) entry.host.destroy();
+    if ((entry.thumbnail || entry.inspection) && !entry.host.isDestroyed()) entry.host.destroy();
     const contents = entry.view.webContents;
     const isolated = entry.isolated;
     if (!contents.isDestroyed()) {

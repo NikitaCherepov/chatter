@@ -1511,7 +1511,7 @@ export function initWebSocket(callbacks?: WsCallbacks) {
             (window as any).electronAPI?.cancelBrowserControl?.(msg.request_id).catch(console.error);
           } else if (msg.ipc_type === 'read_webpage') {
             (window as any).electronAPI?.cancelWebPageRead().catch(console.error);
-          } else if (msg.ipc_type === 'widget_workspace') {
+          } else if (msg.ipc_type === 'widget_workspace' || msg.ipc_type === 'ui_inspection') {
             widgetCaptureRequests.get(msg.request_id)?.abort();
           }
           break;
@@ -1820,7 +1820,7 @@ async function handleExecuteIpc(msg: { request_id: string; ipc_type: string; pay
   const requestSocket = ws;
   const currentRequest = captureDesktopRequestScope();
   const scopedMcp = ipc_type === 'mcp_control' && ['install', 'read_settings', 'update_settings'].includes(payload?.action);
-  const scopedAppearance = ipc_type === 'appearance_workspace'||ipc_type==='widget_workspace';
+  const scopedAppearance = ipc_type === 'appearance_workspace'||ipc_type==='widget_workspace'||ipc_type==='ui_inspection';
   const scopedImageRead = ipc_type === 'read_file' && payload?.format === 'image';
   const stopProgress = (ipc_type === 'mcp_control' || ipc_type === 'google_ai' || (ipc_type === 'browser_control' && payload?.action === 'fill'))
     ? window.electronAPI?.onBrowserInputProgress?.(progress => {
@@ -1845,7 +1845,27 @@ async function handleExecuteIpc(msg: { request_id: string; ipc_type: string; pay
       hasElectronApi: Boolean((window as any).electronAPI),
     });
 
-    if(ipc_type==='widget_workspace'){
+    if (ipc_type === 'ui_inspection') {
+      const requestId = crypto.randomUUID();
+      const controller = new AbortController(); widgetCaptureRequests.set(request_id, controller);
+      let scope: string | undefined;
+      const abort = () => { if (scope) void window.electronAPI.inspectUi(scope, { action: 'cancel', request_id: requestId }); };
+      controller.signal.addEventListener('abort', abort, { once: true });
+      try {
+        const me = await fetchMe();
+        if (!currentRequest() || controller.signal.aborted) throw Error('ui_scope_changed');
+        scope = JSON.stringify([API_BASE, me.id]);
+        const css = getComputedStyle(document.documentElement);
+        const palette = Object.fromEntries([...css].filter(key => key.startsWith('--')).map(key => [key, css.getPropertyValue(key)]));
+        const { widgetFont } = await import('./widget-shell-state'); palette['--font-ui'] = widgetFont();
+        result = await window.electronAPI.inspectUi(scope, { ...payload, request_id: requestId, palette,
+          dark: payload.dark ?? document.documentElement.dataset.theme === 'dark' });
+        if (!currentRequest() || controller.signal.aborted) {
+          if (result?.session_id) void window.electronAPI.inspectUi(scope, { action: 'close', session_id: result.session_id });
+          throw Error('ui_scope_changed');
+        }
+      } finally { controller.signal.removeEventListener('abort', abort); }
+    } else if(ipc_type==='widget_workspace'){
       if (!['docs', 'preview'].includes(payload?.action)) throw Error('widget_bad_command');
       const me = await fetchMe();
       if (ws !== requestSocket) throw Error('widget_scope_changed');
