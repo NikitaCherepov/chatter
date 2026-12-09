@@ -624,6 +624,10 @@
       "noParameters": "Aucun paramètre de génération n'est disponible pour ce modèle."
     },
     "app": {
+      "startup": "Démarrage",
+      "startAtLogin": "Ouvrir Chatter à la connexion à Windows",
+      "startupInstalledOnly": "Disponible dans l’application installée.",
+      "startupError": "Impossible d’accéder aux paramètres de démarrage de Windows.",
       "interfaceLanguage": "Langue de l'interface",
       "theme": "Mode de couleur",
       "themeSystem": "Système",

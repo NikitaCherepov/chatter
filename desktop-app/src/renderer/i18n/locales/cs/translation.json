@@ -1127,6 +1127,10 @@
       "noParameters": "Pro tento model nejsou nejsou k dispozici parametry generování."
     },
     "app": {
+      "startup": "Automatické spuštění",
+      "startAtLogin": "Spustit Chatter při přihlášení do Windows",
+      "startupInstalledOnly": "Dostupné v nainstalované aplikaci.",
+      "startupError": "Nastavení spouštění ve Windows se nepodařilo otevřít.",
       "interfaceLanguage": "Jazyk rozhraní",
       "theme": "Barevný režim",
       "themeSystem": "Systém",

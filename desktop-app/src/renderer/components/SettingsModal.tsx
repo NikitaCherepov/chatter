@@ -14,7 +14,7 @@ import settingsRows from './RestrictionsSettings.module.scss';
 import switchStyles from './MemoryPopover.module.scss';
 import { useFeatureFlags } from '../lib/useFeatureFlags';
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 import { diffLines } from 'diff';
@@ -155,6 +155,52 @@ const modalVariants = {
   exit: { opacity: 0, y: 16, transition: { duration: 0.15 } },
 };
 
+
+const windowsStartupKey = ['windows-startup'] as const;
+
+function WindowsStartupSetting() {
+  const { t } = useTranslation();
+  const client = useQueryClient();
+  const startup = useQuery({
+    queryKey: windowsStartupKey,
+    queryFn: () => window.electronAPI.getWindowsStartup(),
+    networkMode: 'always',
+    retry: false,
+  });
+  const change = useMutation({
+    mutationFn: (enabled: boolean) => window.electronAPI.setWindowsStartup(enabled),
+    networkMode: 'always',
+    onSuccess: enabled => client.setQueryData(windowsStartupKey, enabled),
+    onError: () => {
+      toast.error(t('settings.app.startupError'));
+      void startup.refetch();
+    },
+  });
+  const { refetch } = startup;
+  useEffect(() => {
+    const refresh = () => { void refetch(); };
+    window.addEventListener('focus', refresh);
+    return () => window.removeEventListener('focus', refresh);
+  }, [refetch]);
+  return (
+    <section className={settingsRows.group}>
+      <h3>{t('settings.app.startup')}</h3>
+      <div className={settingsRows.row}>
+        <div className={settingsRows.text}>
+          <label htmlFor="app-start-at-login" className={settingsRows.label}>{t('settings.app.startAtLogin')}</label>
+          {startup.data === null && <p>{t('settings.app.startupInstalledOnly')}</p>}
+          {startup.isError && <p role="alert">{t('settings.app.startupError')}{' '}
+            <button type="button" className={settingsRows.details} onClick={() => void refetch()}>{t('common.tryAgain')}</button>
+          </p>}
+        </div>
+        <button id="app-start-at-login" type="button" role="switch" aria-checked={startup.data === true}
+          className={`${switchStyles.toggle} ${startup.data ? switchStyles.toggleActive : ''}`}
+          disabled={typeof startup.data !== 'boolean' || startup.isError || change.isPending}
+          onClick={() => change.mutate(!startup.data)}><span /></button>
+      </div>
+    </section>
+  );
+}
 
 function ThemesPanel({ children }: { children: React.ReactNode }) {
   const scroller = useRef<HTMLDivElement>(null);
@@ -1763,7 +1809,10 @@ export function SettingsModal({
 
         <div className={s.body}>
           <SettingsNavigation section={section} isAdmin={isAdmin}
-            searchEntries={agentCatalogQuery.data?.agents.map(agent => ({ section: 'agents' as const, key: `subagent:${agent.id}`, label: agent.name, relatedText: [agent.description] }))} onSelect={(next, result) => {
+            searchEntries={[
+              ...(window.electronAPI?.platform === 'win32' ? [{ section: 'app' as const, key: 'settings.app.startAtLogin', relatedKeys: ['settings.app.startup'] }] : []),
+              ...(agentCatalogQuery.data?.agents.map(agent => ({ section: 'agents' as const, key: `subagent:${agent.id}`, label: agent.name, relatedText: [agent.description] })) ?? []),
+            ]} onSelect={(next, result) => {
             setSection(next);
             selectTarget(result);
           }} />
@@ -2633,6 +2682,7 @@ export function SettingsModal({
           {section === 'app' && (
             <div className={s.panel}>
               <div className={s.panelTitle}>{t('settings.sections.app')}</div>
+              {window.electronAPI?.platform === 'win32' && <WindowsStartupSetting />}
               <section className={settingsRows.group}>
                 <h3>{t('settings.app.layout.appearance')}</h3>
 

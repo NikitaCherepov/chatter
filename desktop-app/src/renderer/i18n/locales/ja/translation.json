@@ -624,6 +624,10 @@
       "noParameters": "このモデルでは利用可能な生成パラメータはありません。"
     },
     "app": {
+      "startup": "スタートアップ",
+      "startAtLogin": "Windows にサインインしたときに Chatter を開く",
+      "startupInstalledOnly": "インストール済みのアプリで利用できます。",
+      "startupError": "Windows のスタートアップ設定にアクセスできませんでした。",
       "interfaceLanguage": "インターフェース言語",
       "theme": "カラーモード",
       "themeSystem": "システム",

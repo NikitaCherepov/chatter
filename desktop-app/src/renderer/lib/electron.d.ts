@@ -72,6 +72,8 @@ declare global {
       localMcpControl: (payload:unknown)=>Promise<any>;
       cancelLocalMcp: (requestId:string)=>Promise<void>;
       platform: string;
+      getWindowsStartup: () => Promise<boolean | null>;
+      setWindowsStartup: (enabled: boolean) => Promise<boolean>;
       apiBaseUrl: string;
       appVersion: string;
       getSystemLanguages: () => Promise<string[]>;

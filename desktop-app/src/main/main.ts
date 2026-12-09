@@ -1755,6 +1755,27 @@ function assertTrustedIpcSender(event: Electron.IpcMainInvokeEvent): void {
   throw new Error('untrusted_ipc_sender');
 }
 
+// Only the packaged executable can start independently of the development server.
+const windowsStartupName = 'Chatter';
+function startsAtWindowsLogin() {
+  return app.getLoginItemSettings().launchItems.some(item =>
+    item.name === windowsStartupName && item.scope === 'user' && item.enabled);
+}
+ipcMain.handle('app:get-windows-startup', event => {
+  assertTrustedIpcSender(event);
+  return process.platform === 'win32' && app.isPackaged ? startsAtWindowsLogin() : null;
+});
+ipcMain.handle('app:set-windows-startup', (event, enabled: boolean) => {
+  assertTrustedIpcSender(event);
+  if (process.platform !== 'win32' || !app.isPackaged || typeof enabled !== 'boolean') {
+    throw new Error('windows_startup_unavailable');
+  }
+  app.setLoginItemSettings({ name: windowsStartupName, openAtLogin: enabled, enabled });
+  const actual = startsAtWindowsLogin();
+  if (actual !== enabled) throw new Error('windows_startup_change_failed');
+  return actual;
+});
+
 const textMenuActions = new WeakMap<Electron.WebContents, Set<TextMenuAction>>();
 app.on('web-contents-created', (_event, contents) => {
   contents.on('context-menu', (event, params) => {

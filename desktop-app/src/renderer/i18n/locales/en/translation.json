@@ -1288,6 +1288,10 @@
         "desktopReader": "Read pages using the browser on this PC",
         "desktopReaderHelp": "Allows reading pages with the browser on this computer. When off, another configured reader may be used."
       },
+      "startup": "Startup",
+      "startAtLogin": "Open Chatter when I sign in to Windows",
+      "startupInstalledOnly": "Available in the installed app.",
+      "startupError": "Could not access Windows startup settings.",
       "interfaceLanguage": "Interface language",
       "theme": "Color mode",
       "themeHour": "Hours",

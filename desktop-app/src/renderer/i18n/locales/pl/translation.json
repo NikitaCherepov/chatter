@@ -1104,6 +1104,10 @@
       "noParameters": "Brak parametrów generowania dla tego modelu."
     },
     "app": {
+      "startup": "Autostart",
+      "startAtLogin": "Otwieraj Chatter po zalogowaniu do systemu Windows",
+      "startupInstalledOnly": "Dostępne w zainstalowanej aplikacji.",
+      "startupError": "Nie udało się uzyskać dostępu do ustawień autostartu systemu Windows.",
       "interfaceLanguage": "Język interfejsu",
       "theme": "Tryb kolorów",
       "themeSystem": "Systemowy",

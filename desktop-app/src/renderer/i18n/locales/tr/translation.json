@@ -1127,6 +1127,10 @@
       "noParameters": "Bu model için mevcut bir üretim parametresi bulunmuyor."
     },
     "app": {
+      "startup": "Başlangıç",
+      "startAtLogin": "Windows oturumu açıldığında Chatter’ı aç",
+      "startupInstalledOnly": "Yüklü uygulamada kullanılabilir.",
+      "startupError": "Windows başlangıç ayarlarına erişilemedi.",
       "interfaceLanguage": "Arayüz dili",
       "theme": "Renk modu",
       "themeSystem": "Sistem",

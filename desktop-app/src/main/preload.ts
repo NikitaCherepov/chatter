@@ -107,6 +107,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   localMcpControl: (payload:unknown)=>ipcRenderer.invoke('mcp:control',payload),
   cancelLocalMcp: (requestId:string)=>ipcRenderer.invoke('mcp:cancel',requestId),
   platform: process.platform,
+  getWindowsStartup: (): Promise<boolean | null> => ipcRenderer.invoke('app:get-windows-startup'),
+  setWindowsStartup: (enabled: boolean): Promise<boolean> => ipcRenderer.invoke('app:set-windows-startup', enabled),
   appVersion: ipcRenderer.sendSync('get-app-version'),
 
   getSystemLanguages: () =>

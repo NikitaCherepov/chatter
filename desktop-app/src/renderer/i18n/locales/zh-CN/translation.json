@@ -624,6 +624,10 @@
       "noParameters": "此模型没有可用的生成参数。"
     },
     "app": {
+      "startup": "自动启动",
+      "startAtLogin": "登录 Windows 时打开 Chatter",
+      "startupInstalledOnly": "可在已安装的应用中使用。",
+      "startupError": "无法访问 Windows 启动设置。",
       "interfaceLanguage": "界面语言",
       "theme": "颜色模式",
       "themeSystem": "跟随系统",

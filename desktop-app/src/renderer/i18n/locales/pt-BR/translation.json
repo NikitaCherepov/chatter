@@ -624,6 +624,10 @@
       "noParameters": "Nenhum parâmetro de geração disponível para este modelo."
     },
     "app": {
+      "startup": "Inicialização",
+      "startAtLogin": "Abrir o Chatter ao entrar no Windows",
+      "startupInstalledOnly": "Disponível no aplicativo instalado.",
+      "startupError": "Não foi possível acessar as configurações de inicialização do Windows.",
       "interfaceLanguage": "Idioma da interface",
       "theme": "Modo de cor",
       "themeSystem": "Sistema",
