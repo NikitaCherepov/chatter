@@ -31,23 +31,28 @@ FunctionEnd
 Function ChatterWriteLanguage
   StrCpy $3 ""
   SetShellVarContext current
-  ${IfNot} ${FileExists} "$APPDATA\${APP_PACKAGE_NAME}\installer-settings.json"
-    CreateDirectory "$APPDATA\${APP_PACKAGE_NAME}"
-    ClearErrors
-    GetTempFileName $4 "$APPDATA\${APP_PACKAGE_NAME}"
-    FileOpen $5 "$4" w
+  ; Interactive installs refresh this first-launch default. The application
+  ; preserves its existing language preference, and silent updates skip this hook.
+  CreateDirectory "$APPDATA\${APP_PACKAGE_NAME}"
+  ClearErrors
+  GetTempFileName $4 "$APPDATA\${APP_PACKAGE_NAME}"
+  FileOpen $5 "$4" w
+  ${If} ${Errors}
+    StrCpy $3 "error"
+  ${Else}
+    FileWrite $5 '{"language":"$2"}'
     ${If} ${Errors}
       StrCpy $3 "error"
-    ${Else}
-      FileWrite $5 '{"language":"$2"}'
-      FileClose $5
-      Rename "$4" "$APPDATA\${APP_PACKAGE_NAME}\installer-settings.json"
-      ${If} ${Errors}
+    ${EndIf}
+    FileClose $5
+    ${If} $3 != "error"
+      System::Call 'kernel32::MoveFileEx(t "$4", t "$APPDATA\${APP_PACKAGE_NAME}\installer-settings.json", i 1) i.r0'
+      ${If} $0 == 0
         StrCpy $3 "error"
       ${EndIf}
     ${EndIf}
-    Delete "$4"
   ${EndIf}
+  Delete "$4"
   ${If} $installMode == "all"
     SetShellVarContext all
   ${EndIf}
@@ -134,6 +139,7 @@ Var ChatterLaunch
 !macroend
 !macro customPageAfterChangeDir
   !define MUI_PAGE_CUSTOMFUNCTION_SHOW ChatterProgress
+  !define MUI_PAGE_CUSTOMFUNCTION_LEAVE ChatterInstalled
 !macroend
 !macro customFinishPage
   Page custom ChatterFinish ChatterFinishLeave
@@ -219,6 +225,8 @@ Function ChatterPrimaryButton
 FunctionEnd
 
 Function ChatterGuiInit
+  ; Keep the completed installation page until the user presses Next.
+  SetAutoClose false
   CreateFont $ChatterFont "Segoe UI" 9
   CreateFont $ChatterTitleFont "Segoe UI" 17 600
   CreateFont $ChatterBrandFont "Segoe UI" 20 600
@@ -231,7 +239,16 @@ Function ChatterGuiInit
   IntOp $R0 $R0 / 2
   IntOp $R1 $1 + $3
   IntOp $R1 $R1 / 2
-  !insertmacro ChatterMove $HWNDPARENT 0 0 456 320
+  ; Size the client area first, then include the native title bar and borders.
+  System::Call '*$9(i 0, i 0, i 456, i 320)'
+  System::Call 'user32::MapDialogRect(p $HWNDPARENT, p r9)'
+  System::Call 'user32::GetWindowLong(p $HWNDPARENT, i ${GWL_STYLE}) i.r4'
+  System::Call 'user32::GetWindowLong(p $HWNDPARENT, i ${GWL_EXSTYLE}) i.r5'
+  System::Call 'user32::AdjustWindowRectEx(p r9, i r4, i 0, i r5)'
+  System::Call '*$9(i .r0, i .r1, i .r2, i .r3)'
+  IntOp $2 $2 - $0
+  IntOp $3 $3 - $1
+  System::Call 'user32::SetWindowPos(p $HWNDPARENT, p 0, i 0, i 0, i r2, i r3, i 0x16)'
   System::Call 'user32::GetWindowRect(p $HWNDPARENT, p r9)'
   System::Call '*$9(i .r0, i .r1, i .r2, i .r3)'
   System::Free $9
@@ -331,9 +348,9 @@ Function ChatterLanguage
   StrCpy $ChatterLanguageTitleControl $0
   !insertmacro ChatterLabel 20 58 294 44 "$ChatterLanguageHelp" $ChatterFont 3D5A7A
   StrCpy $ChatterLanguageHelpControl $0
-  !insertmacro ChatterLabel 20 98 290 15 "$ChatterLanguageLabel" $ChatterFont 0F1D30
+  !insertmacro ChatterLabel 20 110 290 16 "$ChatterLanguageLabel" $ChatterFont 0F1D30
   StrCpy $ChatterLanguageLabelControl $0
-  ${NSD_CreateDropList} 20u 119u 290u 190u ""
+  ${NSD_CreateDropList} 20u 132u 290u 190u ""
   Pop $ChatterLanguageSelect
   SendMessage $ChatterLanguageSelect ${WM_SETFONT} $ChatterFont 1
   Call ChatterAddLanguages
@@ -472,13 +489,16 @@ FunctionEnd
 
 Function ChatterOptionsLeave
   Call ChatterRememberOptions
-  ClearErrors
-  GetFullPathName $ChatterPath "$ChatterPath"
+  ; NSIS GetFullPathName requires the directory to exist. The Win32 API also
+  ; normalizes new destinations, which the install section creates later.
+  System::Call 'kernel32::GetFullPathName(t "$ChatterPath", i ${NSIS_MAX_STRLEN}, t .r3, p 0) i.r4'
+  StrCpy $ChatterPath $3
   ${GetRoot} "$ChatterPath" $0
   StrLen $1 $ChatterPath
   StrLen $2 $0
   IntOp $2 $2 + 1
-  ${If} ${Errors}
+  ${If} $4 == 0
+  ${OrIf} $4 >= ${NSIS_MAX_STRLEN}
   ${OrIf} $0 == ""
   ${OrIf} $1 <= $2
     MessageBox MB_OK|MB_ICONEXCLAMATION "$ChatterFolderError"
@@ -517,6 +537,15 @@ Function ChatterProgress
   !insertmacro ChatterMove $0 20 55 294 20
   SendMessage $0 ${WM_SETFONT} $ChatterFont 1
   SetCtlColors $0 3D5A7A FFFFFF
+FunctionEnd
+
+; Instfiles invokes its leave callback when installation ends, before Next.
+Function ChatterInstalled
+  IfAbort done
+  GetDlgItem $0 $HWNDPARENT 1
+  SendMessage $0 ${WM_SETTEXT} 0 "STR:$ChatterNextLabel"
+  Call ChatterPrimaryButton
+  done:
 FunctionEnd
 
 Function ChatterFinish
