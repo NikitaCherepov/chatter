@@ -1707,7 +1707,7 @@ export function SettingsModal({
 
   const selectedVoiceListLoading = ttsSettings.modelId === 'piper'
     ? piperLoading
-    : !['piper', 'builtin'].includes(ttsSettings.modelId) && remoteProvidersQuery.isPending;
+    : !['piper', 'builtin', 'chimera'].includes(ttsSettings.modelId) && remoteProvidersQuery.isPending;
 
   const handleModelChange = (modelId: string) => {
     const voices = getVoicesForModel(modelId);
@@ -2473,7 +2473,7 @@ export function SettingsModal({
                   value={ttsSettings.modelId}
                   onChange={handleModelChange}
                   placeholder={t('settings.voice.modelPlaceholder')}
-                  disabled={!piperVoicesReady || !remoteProvidersReady}
+                  disabled={modelOptions.length === 0}
                 />
               </div>
 

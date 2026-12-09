@@ -1,3 +1,5 @@
+import { PiperSpeech } from './piper-speech';
+import { ChimeraSpeech } from './chimera-speech';
 import { NativeWidgetWindows, nativeWidgetWindowOptions, taskbarWidgetAppId } from './native-widget-windows';
 import { readLocalImage } from './local-image';
 import { WidgetCaptures, widgetCaptureWindowOptions } from './widget-capture';
@@ -2716,67 +2718,29 @@ function createWindow() {
     getWakewordService().processAudioChunk(buffer);
   });
 
-  // ── IPC: tts:generate (text → piper.exe → WAV buffer) ──────────────────
+  const chimeraPath = path.join(path.dirname(getPiperDir()), 'chimera', 'chimera.exe');
+  const chimera = new ChimeraSpeech(chimeraPath);
+  const piper = new PiperSpeech(path.join(getPiperDir(), 'piper.exe'), voice => resolvePiperModel(getPiperVoicesDir(), voice));
+  app.once('before-quit', () => { chimera.close(); piper.close(); });
+  ipcMain.on('tts:chimera-available', event => {
+    event.returnValue = isTrustedIpcSender(event) && process.platform === 'win32' && fs.existsSync(chimeraPath);
+  });
+  const localSpeech = (engine: string) => {
+    if (engine === 'piper') return piper;
+    if (engine === 'chimera') return chimera;
+    throw Error('unknown_speech_engine');
+  };
+  ipcMain.handle('tts:local-pull', (event, engine, id, start) => {
+    assertTrustedIpcSender(event);
+    return localSpeech(engine).pull(event.sender, id, start);
+  });
+  ipcMain.handle('tts:local-stop', (event, engine, id) => {
+    assertTrustedIpcSender(event);
+    localSpeech(engine).stop(event.sender, id);
+  });
   ipcMain.handle('tts:list-piper-voices', (event) => {
     assertTrustedIpcSender(event);
     return listPiperVoices();
-  });
-
-  ipcMain.handle('tts:generate', async (event, text: string, voiceId?: string) => {
-    assertTrustedIpcSender(event);
-    const piperDir = getPiperDir();
-
-    const piperExe = path.join(piperDir, 'piper.exe');
-    if (!fs.existsSync(piperExe)) {
-      console.error('[tts:piper] piper.exe not found at:', piperExe);
-      return null;
-    }
-
-    const voicesDir = getPiperVoicesDir();
-
-    if (!fs.existsSync(voicesDir)) {
-      console.error('[tts:piper] voices dir not found at:', voicesDir);
-      return null;
-    }
-
-    const modelFile = resolvePiperModel(voicesDir, voiceId);
-
-    if (!modelFile) {
-      console.error('[tts:piper] no valid .onnx voice model found in:', voicesDir);
-      return null;
-    }
-
-    console.log('[tts:piper] using voice model:', modelFile);
-
-    const outPath = path.join(os.tmpdir(), `chatter_tts_${Date.now()}.wav`);
-
-    return new Promise((resolve) => {
-      const piper = spawn(piperExe, ['-m', modelFile, '-f', outPath], {
-        cwd: piperDir,
-        windowsHide: true,
-      });
-
-      piper.stdin.write(text + '\n');
-      piper.stdin.end();
-
-      piper.on('close', (code) => {
-        if (code === 0 && fs.existsSync(outPath)) {
-          const buffer = fs.readFileSync(outPath);
-          try { fs.unlinkSync(outPath); } catch { /* ignore */ }
-          resolve(buffer);
-        } else {
-          console.error(`[tts:piper] exited with code ${code}`);
-          try { fs.unlinkSync(outPath); } catch { /* ignore */ }
-          resolve(null);
-        }
-      });
-
-      piper.on('error', (err) => {
-        console.error('[tts:piper] process error:', err);
-        try { fs.unlinkSync(outPath); } catch { /* ignore */ }
-        resolve(null);
-      });
-    });
   });
 
   // ── IPC: get sounds path ────────────────────────────────────────────────

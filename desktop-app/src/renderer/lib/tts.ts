@@ -3,7 +3,7 @@
  *
  * Architecture:
  *   - TTS models: abstraction layer. Supports:
- *     1. "piper"    — local Piper TTS via Electron IPC → piper.exe → WAV → Web Audio API
+ *     1. "piper" and "chimera" — local streaming PCM via Electron IPC → Web Audio API
  *     2. "builtin"  — Chromium SpeechSynthesis (0 deps)
  *     3. "cartesia" — Cartesia.ai cloud TTS via backend proxy → MP3 → Web Audio API
  *   - Each model has its own list of voices.
@@ -13,6 +13,7 @@
  * Single global state — only one utterance plays at a time.
  */
 
+import { voiceLanguageLabel } from './tts-voices';
 import { audioManager } from './audioManager';
 import i18n from '../i18n';
 import { generateTts, fetchAudioBuffer } from './api';
@@ -118,7 +119,7 @@ export async function fetchRemoteTtsProviders(forceRefresh = false): Promise<Tts
       const { fetchTtsProviders } = await import('./api');
       const { providers } = await fetchTtsProviders();
       cachedRemoteTtsModels = providers
-        .filter(provider => provider.id && provider.name && !['piper', 'builtin'].includes(provider.id))
+        .filter(provider => provider.id && provider.name && !['piper', 'builtin', 'chimera'].includes(provider.id))
         .map(provider => ({
           id: provider.id,
           name: provider.name,
@@ -159,6 +160,10 @@ export function getTtsModels(): TtsModel[] {
         : [{ id: '__default', name: i18n.t('tts.defaultVoice'), lang: 'ru-RU' }],
     },
   ];
+  if (window.electronAPI?.chimeraAvailable?.()) {
+    localModels.push({ id: 'chimera', name: i18n.t('tts.chimera'), voices: ['ru', 'en'].flatMap(lang =>
+      ['male', 'female'].map(body => ({ id: `${lang}-${body}`, name: `${voiceLanguageLabel(lang, i18n.resolvedLanguage || i18n.language)} · ${i18n.t(`tts.chimeraVoice.${body}`)}`, lang, gender: body }))) });
+  }
   return [...localModels, ...(cachedRemoteTtsModels || [])];
 }
 
@@ -287,60 +292,57 @@ function getPreviewText(language: string): string {
 
 // ── Stop all playback ──────────────────────────────────────────────────
 
+type LocalEngine = 'piper' | 'chimera';
+let localStream: { id: string; engine: LocalEngine } | null = null;
+
+function cancelLocalSpeech() {
+  const stream = localStream;
+  localStream = null;
+  if (stream) void window.electronAPI.localSpeechStop(stream.engine, stream.id).catch(() => {});
+}
+
+async function playLocalSpeech(engine: LocalEngine, text: string, voice: string, volume: number, onStart?: () => void, shouldPause?: () => boolean) {
+  const id = crypto.randomUUID();
+  localStream = { engine, id };
+  let start: { voice: string; text: string } | undefined = { voice, text };
+  try {
+    await audioManager.playPcmStream(() => {
+      if (localStream?.id !== id) return Promise.resolve(null);
+      const block = window.electronAPI.localSpeechPull(engine, id, start);
+      start = undefined;
+      return block;
+    }, volume, onStart, shouldPause);
+  } finally {
+    if (localStream?.id === id) cancelLocalSpeech();
+  }
+}
+
+async function speakLocal(engine: LocalEngine, messageId: number, text: string, settings: TtsSettings, onError?: (error: Error) => void) {
+  const ticket = ++generationTicket;
+  provider = 'buffer'; ready = false; paused = false; playbackStatus = 'loading';
+  playingId = messageId;
+  notify();
+  try {
+    await audioManager.stopWithFade(150);
+    if (generationTicket !== ticket) return;
+    await playLocalSpeech(engine, text, settings.voiceId, settings.volume, playbackStarted, () => paused);
+  } catch (error) {
+    if (generationTicket === ticket) {
+      console.error('[TTS:' + engine + ']', error);
+      onError?.(error instanceof Error ? error : Error(String(error)));
+    }
+  } finally {
+    if (ticket === generationTicket) { playingId = null; notify(); }
+  }
+}
+
 export async function ttsStop(): Promise<void> {
+  cancelLocalSpeech();
   generationTicket++; // invalidate any in-flight generation
   playingId = null;
   notify();
   speechSynthesis.cancel();
   await audioManager.stopWithFade(150);
-}
-
-// ── Piper: generate via IPC and play ───────────────────────────────────
-
-async function piperSpeak(messageId: number, text: string): Promise<void> {
-  // Capture ticket — if stop() is called during generation, ticket will differ
-  const ticket = ++generationTicket;
-  provider = 'buffer'; paused = false; ready = false; playbackStatus = 'loading';
-  playingId = messageId;
-  notify();
-  await audioManager.stopWithFade(150);
-  if (ticket !== generationTicket) return;
-
-  const settings = loadSettings();
-
-  try {
-    const buffer = await window.electronAPI.ttsGenerate(text, settings.voiceId);
-
-    // Generation was cancelled while we waited for IPC
-    if (ticket !== generationTicket) return;
-
-    if (!buffer) {
-      if (playingId === messageId) { playingId = null; notify(); }
-      return;
-    }
-
-    // Electron IPC returns Uint8Array, but decodeAudioData needs ArrayBuffer
-    const raw = buffer instanceof ArrayBuffer
-      ? buffer
-      : new Uint8Array(buffer as unknown as Iterable<number>).buffer as ArrayBuffer;
-
-    // playBuffer awaits until audio physically finishes
-    if (paused) await audioManager.pause();
-    if (ticket !== generationTicket) return;
-    await audioManager.playBuffer(raw, settings.volume, false, () => { if (ticket === generationTicket) playbackStarted(); }, () => paused, true);
-
-    // Check ticket again — stop may have been called during playback
-    if (ticket === generationTicket && playingId === messageId) {
-      playingId = null;
-      notify();
-    }
-  } catch (err) {
-    console.error('[TTS:piper] error:', err);
-    if (ticket === generationTicket && playingId === messageId) {
-      playingId = null;
-      notify();
-    }
-  }
 }
 
 // ── Cartesia: generate via backend API and play ────────────────────────
@@ -419,10 +421,11 @@ export function ttsSpeak(
 
   const settings = loadSettings();
 
+  if (previewPlaying) stopPreviewPlayback();
+  cancelLocalSpeech();
   speechSynthesis.cancel();
-  if (settings.modelId === 'piper') {
-    // Piper is async — fire and forget
-    piperSpeak(messageId, text);
+  if (settings.modelId === 'chimera' || settings.modelId === 'piper') {
+    void speakLocal(settings.modelId, messageId, text, settings, options?.onError);
     return;
   }
 
@@ -485,6 +488,7 @@ let previewTicket = 0;
 let finishBuiltinPreview: (() => void) | null = null;
 
 function stopPreviewPlayback(): void {
+  if (previewPlaying) cancelLocalSpeech();
   previewTicket++;
   finishBuiltinPreview?.(); finishBuiltinPreview = null;
   speechSynthesis.cancel();
@@ -493,6 +497,7 @@ function stopPreviewPlayback(): void {
 }
 
 export async function ttsPreview(modelId: string, voiceId: string, options?: { volume?: number; signal?: AbortSignal; throwOnError?: boolean }): Promise<void> {
+  if (playingId !== null) void ttsStop();
   stopPreviewPlayback();
   if (options?.signal?.aborted) return;
   const ticket = previewTicket;
@@ -502,18 +507,8 @@ export async function ttsPreview(modelId: string, voiceId: string, options?: { v
   previewPlaying = true;
   const volume = Math.max(0, Math.min(1, options?.volume ?? loadSettings().volume));
   try {
-    if (modelId === 'piper') {
-      const text = getPreviewText(getVoiceLanguage(modelId, voiceId));
-      const buffer = await window.electronAPI.ttsGenerate(text, voiceId);
-      if (!current()) return;
-      if (!buffer) throw new Error('tts_preview_empty');
-
-      // Electron IPC returns Uint8Array, but decodeAudioData needs ArrayBuffer
-      const raw = buffer instanceof ArrayBuffer
-        ? buffer
-        : new Uint8Array(buffer as unknown as Iterable<number>).buffer as ArrayBuffer;
-
-      await audioManager.playBuffer(raw, volume);
+    if (modelId === 'chimera' || modelId === 'piper') {
+      await playLocalSpeech(modelId, getPreviewText(getVoiceLanguage(modelId, voiceId)), voiceId, volume);
       return;
     }
     if (modelId === 'cartesia') {

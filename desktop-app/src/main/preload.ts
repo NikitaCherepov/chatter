@@ -4,7 +4,12 @@ import type { TextMenuAction, TextMenuItem } from './text-context-menu';
 import type { InteractiveInput, InteractivePlacement, InteractiveStatus } from './interactive-types';
 import type { AppearanceShellEvent, AppearanceShellState, AppearanceImageRequest, AppearanceBridgeRequest } from './appearance-shell-types';
 
+let hasChimera: boolean | undefined;
 contextBridge.exposeInMainWorld('electronAPI', {
+  chimeraAvailable: () => hasChimera ??= Boolean(ipcRenderer.sendSync('tts:chimera-available')),
+  localSpeechPull: (engine: 'piper' | 'chimera', id: string, start?: { voice: string; text: string }) =>
+    ipcRenderer.invoke('tts:local-pull', engine, id, start),
+  localSpeechStop: (engine: 'piper' | 'chimera', id: string) => ipcRenderer.invoke('tts:local-stop', engine, id),
   onEmbeddedWidgetVisibility: (callback: (event: {token:string;visible:boolean}) => void) => { const listener = (_event: unknown, value: any) => callback(value); ipcRenderer.on('widgets:visibility', listener); return () => ipcRenderer.removeListener('widgets:visibility', listener); },
   sendWidgetNativeCommand: (token: string, command: import('./widget-native-tools-types').WidgetNativeCommand) =>
     ipcRenderer.invoke('widgets:native-command', token, command),
@@ -308,9 +313,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // TTS: generate audio via Piper (local TTS engine)
   listPiperVoices: () =>
     ipcRenderer.invoke('tts:list-piper-voices'),
-
-  ttsGenerate: (text: string, voiceId?: string) =>
-    ipcRenderer.invoke('tts:generate', text, voiceId),
 
   // Get path to sounds directory
   getSoundsPath: () =>

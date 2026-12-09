@@ -22,6 +22,7 @@ export const API_BASE='fixture';
 export const getUiSettings=async()=>{const user=window.testAccount;if(window.delaySettingsRead)await window.delaySettingsRead;return {settings:structuredClone(window.ui[user])};};
 export const setUiSettings=async patch=>{const user=window.testAccount;window.uiWrites.push({user,patch});if(window.failSettingsSave){window.failSettingsSave=false;throw new Error('fixture failure');}window.ui[user]={...window.ui[user],...patch};return {settings:structuredClone(window.ui[user]),ok:true};};
 export const setUserLanguage=async language=>{window.languageWrites.push({user:window.testAccount,language});return {ok:true,language};};
+export const apiFetchResponse=async(url,options)=>Response.json(await apiFetch(url,options));
 export const apiFetch=async(url,options={})=>{
  const payload=options.body?JSON.parse(options.body):{};
  if(url==='/api/v1/user/password'||url==='/api/v1/user/login'){
@@ -133,7 +134,7 @@ function App(){const [user,setUser]=useState({id:1,name:'fixture',role:'user',is
 }
 initializeI18n().then(()=>{createRoot(document.getElementById('root')).render(<React.StrictMode><QueryClientProvider client={client}><I18nextProvider i18n={i18n}><App/></I18nextProvider></QueryClientProvider></React.StrictMode>);});
 `;
-const preload = "const {contextBridge,ipcRenderer}=require('electron');let browser={concurrency:2,searchEnabled:true,readerEnabled:true};contextBridge.exposeInMainWorld('electronAPI',{pickAttachmentFiles:kind=>ipcRenderer.invoke('composer:pick-files',kind),readPickedAttachment:(id,index)=>ipcRenderer.invoke('composer:read-picked-file',id,index),releasePickedAttachments:id=>ipcRenderer.invoke('composer:release-picked-files',id),getSystemLanguages:async()=>['en'],listPiperVoices:async()=>[{id:'ruslan',name:'Ruslan',lang:'ru'}],ttsGenerate:()=>ipcRenderer.invoke('fixture:tts'),localAppearance:payload=>ipcRenderer.invoke('fixture:appearance',payload),saveFile:async()=>({canceled:true}),replySettings:(id,requestId,result,error)=>ipcRenderer.invoke('fixture:settings-reply',id,requestId,result,error),getDesktopBrowserSettings:async()=>browser,setDesktopBrowserSettings:async value=>{browser=value;return browser;},getZoomLevel:()=>ipcRenderer.invoke('fixture:zoom'),setZoomLevel:value=>ipcRenderer.invoke('fixture:zoom',value),publishSettings:state=>ipcRenderer.send('fixture:settings',state)});";
+const preload = "const {contextBridge,ipcRenderer}=require('electron');let browser={concurrency:2,searchEnabled:true,readerEnabled:true};contextBridge.exposeInMainWorld('electronAPI',{pickAttachmentFiles:kind=>ipcRenderer.invoke('composer:pick-files',kind),readPickedAttachment:(id,index)=>ipcRenderer.invoke('composer:read-picked-file',id,index),releasePickedAttachments:id=>ipcRenderer.invoke('composer:release-picked-files',id),getSystemLanguages:async()=>['en'],listPiperVoices:async()=>[{id:'ruslan',name:'Ruslan',lang:'ru'}],localSpeechPull:()=>ipcRenderer.invoke('fixture:tts'),localSpeechStop:async()=>{},localAppearance:payload=>ipcRenderer.invoke('fixture:appearance',payload),saveFile:async()=>({canceled:true}),replySettings:(id,requestId,result,error)=>ipcRenderer.invoke('fixture:settings-reply',id,requestId,result,error),getDesktopBrowserSettings:async()=>browser,setDesktopBrowserSettings:async value=>{browser=value;return browser;},getZoomLevel:()=>ipcRenderer.invoke('fixture:zoom'),setZoomLevel:value=>ipcRenderer.invoke('fixture:zoom',value),publishSettings:state=>ipcRenderer.send('fixture:settings',state)});";
 const electron = String.raw`
 const assert=require('node:assert/strict'),path=require('node:path');
 const {app,BrowserWindow,protocol,ipcMain}=require('electron');
@@ -395,7 +396,10 @@ app.whenReady().then(async()=>{
 `;
 try {
   await build({ configFile: false, root: desktop, logLevel: 'error', plugins: [{ name: 'theme-settings-fixture', enforce: 'pre',
-    resolveId(id: string) {
+    resolveId(id: string, importer?: string) {
+      if (importer === '\0fixture-api' && id.startsWith('./')) {
+        return this.resolve(id, path.join(desktop, 'src/renderer/lib/api.ts'));
+      }
       if (id === 'fixture-auth' || id.endsWith('/lib/auth') || id === './auth') return '\0fixture-auth';
       if (id === 'fixture-api' || id.endsWith('/lib/api') || id === './api') return '\0fixture-api';
       if (id === 'settings-fixture.tsx') return '\0settings-fixture.tsx';

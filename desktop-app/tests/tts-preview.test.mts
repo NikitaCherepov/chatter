@@ -5,17 +5,18 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url), ts = require('typescript');
 const module: any = { exports: {} }, stored = new Map<string, string>(), audio: any[] = [];
 const utterances: any[] = [];
+let streamTicket = 0;
 let generate = async () => new ArrayBuffer(8), remote = async () => ({ audio_url: '/fixture' });
 stored.set('chatter_tts_settings', JSON.stringify({ modelId: 'piper', voiceId: 'ru', volume: .3, sfxVolume: .3 }));
 const initial = stored.get('chatter_tts_settings');
 vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL('../src/renderer/lib/tts.ts', import.meta.url), 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-}).outputText, { exports: module.exports, ArrayBuffer, Uint8Array, Event, console: { error() {} },
+}).outputText, { exports: module.exports, crypto, ArrayBuffer, Uint8Array, Event, console: { error() {} },
   localStorage: { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => stored.set(key, value) },
-  window: { electronAPI: { ttsGenerate: () => generate(), listPiperVoices: async () => [{ id: 'ru', name: 'Ru', lang: 'ru' }] }, dispatchEvent() {} },
+  window: { electronAPI: { localSpeechStop: async () => {}, localSpeechPull: async () => ({ bytes: new Uint8Array(await generate()), sampleRate: 22050 }), listPiperVoices: async () => [{ id: 'ru', name: 'Ru', lang: 'ru' }] }, dispatchEvent() {} },
   speechSynthesis: { cancel() {}, getVoices: () => [], addEventListener() {}, speak: (utterance: any) => utterances.push(utterance) },
   SpeechSynthesisUtterance: class { constructor(public text: string) {} },
-  require: (name: string) => name === './audioManager' ? { audioManager: { abort() {}, stopWithFade: async () => {}, playBuffer: async (_buffer: unknown, volume: number) => { audio.push(volume); } } }
+  require: (name: string) => name === './audioManager' ? { audioManager: { abort() { streamTicket++; }, playPcmStream: async (read: Function, volume: number) => { const ticket = streamTicket; await read(); if (ticket === streamTicket) audio.push(volume); }, stopWithFade: async () => {}, playBuffer: async (_buffer: unknown, volume: number) => { audio.push(volume); } } }
     : name.endsWith('/i18n') ? { default: { language: 'en', resolvedLanguage: 'en', t: (key: string) => key, getFixedT: () => () => 'Preview' } }
     : { fetchTtsVoicePreview: () => remote(), fetchAudioBuffer: async () => new ArrayBuffer(8) },
 });

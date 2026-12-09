@@ -2700,6 +2700,8 @@
     }
   },
   "tts": {
+    "chimera": "Chimera (local)",
+    "chimeraVoice": { "male": "Male", "female": "Female" },
     "piper": "Piper (local)",
     "builtin": "Built-in (Chromium)",
     "defaultVoice": "Default",

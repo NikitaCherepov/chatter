@@ -88,7 +88,7 @@ export function createThemeSettingsSections(context: Context): Record<string, Th
       links: () => [],
       actions: (draft, saved, running) => [
         { id: 'previewVoice', label: t('settings.voice.preview'), active: running === 'previewVoice',
-          disabled: Boolean(running) || !['piper', 'builtin', 'cartesia'].includes(String(draft.modelId))
+          disabled: Boolean(running) || !['piper', 'builtin', 'chimera', 'cartesia'].includes(String(draft.modelId))
             || !voiceOptions(draft.modelId).some(voice => voice.value === draft.voiceId)
             || settingsFields([{ id: 'volume', key: keys.voice.volume, type: 'number', groupId: 'synthesis', min: 0, max: 1, step: 0.05 }], draft, saved, t).some(field => field.error) },
         { id: 'stopPreview', label: t('interactivePreview.stop'), active: false, disabled: running !== 'previewVoice' },
@@ -104,7 +104,7 @@ export function createThemeSettingsSections(context: Context): Record<string, Th
         const [, remote, status] = await Promise.allSettled([fetchPiperVoiceList(), fetchRemoteTtsProviders(true), api.fetchTranscriptionStatus()]);
         guard();
         // A failed server must not disable local controls or leak a previous server's cached providers.
-        voices = [...getTtsModels().filter(model => model.id === 'piper' || model.id === 'builtin'), ...(remote.status === 'fulfilled' ? remote.value : [])];
+        voices = [...getTtsModels().filter(model => ['piper', 'builtin', 'chimera'].includes(model.id)), ...(remote.status === 'fulfilled' ? remote.value : [])];
         serverRecognition = status.status === 'fulfilled' && status.value.available;
         const wake = getWakeWordConfig();
         return { ...getTtsSettings(), recognitionSource: getSpeechRecognitionSource(), recognitionLanguage: getSpeechRecognitionLanguage(),

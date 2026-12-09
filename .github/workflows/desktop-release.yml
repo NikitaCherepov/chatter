@@ -61,7 +61,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: desktop-app/models
-          key: desktop-resources-${{ runner.os }}-${{ hashFiles('desktop-app/scripts/prepare-release-resources.ps1', 'desktop-app/scripts/download-default-piper-voices.ps1') }}
+          key: desktop-resources-${{ runner.os }}-${{ hashFiles('desktop-app/scripts/prepare-release-resources.ps1', 'desktop-app/scripts/download-default-piper-voices.ps1', 'desktop-app/scripts/prepare-chimera.ps1', 'desktop-app/native/chimera/speech.patch') }}
 
       - name: Prepare Whisper and Piper resources
         shell: powershell

@@ -143,8 +143,10 @@ declare global {
       stopWakeWord: () => Promise<{ ok: boolean; alreadyStopped?: boolean }>;
       sendWakeWordAudioChunk: (buffer: ArrayBuffer) => void;
       onWakeWordDetected: (callback: (payload: unknown) => void) => () => void;
+      chimeraAvailable: () => boolean;
+      localSpeechPull: (engine: 'piper' | 'chimera', id: string, start?: { voice: string; text: string }) => Promise<{ bytes: Uint8Array; sampleRate: number } | null>;
+      localSpeechStop: (engine: 'piper' | 'chimera', id: string) => Promise<void>;
       listPiperVoices: () => Promise<Array<{ id: string; name: string; lang: string }>>;
-      ttsGenerate: (text: string, voiceId?: string) => Promise<ArrayBuffer | null>;
       getSoundsPath: () => Promise<string>;
       readSoundFile: (fileName: string) => Promise<ArrayBuffer | Uint8Array | null>;
       executeCommands: (commands: string[], options?: { background?: boolean }) => Promise<string>;

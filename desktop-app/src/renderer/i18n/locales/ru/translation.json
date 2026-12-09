@@ -2732,6 +2732,8 @@
     }
   },
   "tts": {
+    "chimera": "Chimera (локальный)",
+    "chimeraVoice": { "male": "Мужской", "female": "Женский" },
     "piper": "Piper (локальный)",
     "builtin": "Встроенный (Chromium)",
     "defaultVoice": "По умолчанию",

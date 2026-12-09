@@ -16,12 +16,13 @@ class TestAudioContext {
   resume() { this.state = 'running'; return Promise.resolve(); }
   suspend() { this.state = 'suspended'; return Promise.resolve(); }
   decodeAudioData() { return decoding?.promise ?? Promise.resolve({ duration: 1 }); }
+  createBuffer(_channels: number, length: number, rate: number) { return { duration: length / rate, getChannelData: () => new Float32Array(length) }; }
   createBufferSource() {
-    const node: any = { connect() {}, start() { node.started = true; }, stop() { queueMicrotask(() => node.onended?.()); } };
+    const node: any = { disconnect() {}, connect() {}, start() { node.started = true; }, stop() { queueMicrotask(() => node.onended?.()); } };
     sources.push(node); return node;
   }
-  createAnalyser() { return { fftSize: 0, getFloatTimeDomainData: (samples: Float32Array) => samples.fill(amplitude) }; }
-  createGain() { return { connect() {}, gain: { value: 1, cancelScheduledValues() {}, setValueAtTime() {}, linearRampToValueAtTime() {} } }; }
+  createAnalyser() { return { disconnect() {}, fftSize: 0, getFloatTimeDomainData: (samples: Float32Array) => samples.fill(amplitude) }; }
+  createGain() { return { disconnect() {}, connect() {}, gain: { value: 1, cancelScheduledValues() {}, setValueAtTime() {}, linearRampToValueAtTime() {} } }; }
 }
 const timers = {
   setTimeout: (fn: any) => { queueMicrotask(fn); return 1; },
@@ -39,9 +40,9 @@ const speech: any = { getVoices: () => [], addEventListener() {}, cancel() { spe
 const exports: any = {};
 vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL('../src/renderer/lib/tts.ts', import.meta.url), 'utf8'),
   { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText, {
-  exports, console, ArrayBuffer, ...timers, speechSynthesis: speech, SpeechSynthesisUtterance: class { constructor(public text: string) {} },
+  exports, console, crypto, ArrayBuffer, ...timers, speechSynthesis: speech, SpeechSynthesisUtterance: class { constructor(public text: string) {} },
   localStorage: { getItem: () => JSON.stringify(settings) },
-  window: { electronAPI: { ttsGenerate: () => { const request = deferred(); generated.push(request); return request.promise; } } },
+  window: { electronAPI: { localSpeechStop: async () => {}, localSpeechPull: (_engine: string, _id: string, start?: object) => { if (!start) return Promise.resolve(null); const request = deferred(); generated.push(request); return request.promise; } } },
   require: (name: string) => name.includes('audioManager') ? audioExports : name.includes('i18n') ? { default: { t: (key: string) => key, language: 'en' } }
     : { generateTts: () => { const request = deferred(); remote.push(request); return request.promise; }, fetchAudioBuffer: async () => new ArrayBuffer(1) },
 });
@@ -54,7 +55,7 @@ assert.equal(exports.ttsGetPlaybackLevel(1), null);
 assert.equal(intervals.size, 0);
 await exports.ttsPause();
 assert.equal(state().status, 'paused');
-generated[0].resolve(new ArrayBuffer(1)); await flush();
+generated[0].resolve({bytes: new Uint8Array(2), sampleRate: 22050}); await flush();
 assert.equal(contexts[0].state, 'suspended', 'pause during generation is retained when audio becomes ready');
 assert.equal(state().status, 'paused');
 const firstSource = sources.at(-1);
@@ -79,11 +80,12 @@ assert.equal(intervals.size, 0);
 
 exports.ttsSpeak(2, 'Cancelled'); await flush(); await exports.ttsStop();
 const count = sources.length;
-generated[1].resolve(new ArrayBuffer(1)); await flush();
+generated[1].resolve({bytes: new Uint8Array(2), sampleRate: 22050}); await flush();
 assert.equal(sources.length, count, 'a cancelled generation cannot start later');
 assert.equal(state().status, 'idle');
 decoding = deferred();
-exports.ttsSpeak(3, 'Decode'); await flush(); generated[2].resolve(new ArrayBuffer(1)); await flush();
+settings = { ...settings, modelId: 'cartesia' };
+exports.ttsSpeak(3, 'Decode', {url:'/decode.mp3'}); await flush();
 await exports.ttsStop(); decoding.resolve({ duration: 1 }); await flush(); decoding = undefined;
 assert.equal(sources.length, count, 'stop during audio decoding also invalidates playback');
 
