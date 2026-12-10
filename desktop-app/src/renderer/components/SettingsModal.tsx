@@ -26,14 +26,7 @@ import { PromptCatalog, PromptSelection } from './PromptCatalog';
 import promptStyles from './PromptCatalog.module.scss';
 import { getTtsModels, getTtsSettings, setTtsSettings, ttsPreview, ttsStopPreview, getVoicesForModel, fetchRemoteTtsProviders, fetchPiperVoiceList } from '../lib/tts';
 import type { TtsSettings } from '../lib/tts';
-import {
-  getSpeechRecognitionLanguage,
-  getSpeechRecognitionSource,
-  setSpeechRecognitionLanguage,
-  setSpeechRecognitionSource,
-  type SpeechRecognitionLanguage,
-  type SpeechRecognitionSource,
-} from '../lib/speechRecognition';
+import { DictationSettings } from './DictationSettings';
 import { WakeWordSettings } from './WakeWordSettings';
 import voiceStyles from './VoiceSettings.module.scss';
 import { TtsVoicePicker } from './TtsVoicePicker';
@@ -311,55 +304,6 @@ export function SettingsModal({
   const [piperLoading, setPiperLoading] = useState(false);
   const [piperVoicesReady, setPiperVoicesReady] = useState(false);
   const [remoteProvidersReady, setRemoteProvidersReady] = useState(false);
-  const [recognitionLanguage, setRecognitionLanguage] = useState<SpeechRecognitionLanguage>(
-    () => getSpeechRecognitionLanguage(),
-  );
-  const [recognitionSource, setRecognitionSourceState] = useState<SpeechRecognitionSource>(
-    () => getSpeechRecognitionSource(),
-  );
-
-  const recognitionLanguageOptions = useMemo<SelectOption[]>(() => [
-    { value: 'auto', label: t('settings.voice.recognitionAuto') },
-    ...SUPPORTED_LANGUAGES.map((language) => ({ value: language, label: getLanguageDisplayName(language) })),
-  ], [i18n.language, t]);
-
-  const transcriptionStatusQuery = useQuery({
-    queryKey: ['transcription', 'status'],
-    queryFn: api.fetchTranscriptionStatus,
-    enabled: section === 'voice',
-    staleTime: 30_000,
-  });
-
-  const gigaInstall = useMutation({
-    mutationFn: () => window.electronAPI.installGigaPackage(),
-    onSuccess: () => { void queryClient.invalidateQueries({ queryKey: ['gigaam-package'] }); },
-    onError: (error: Error) => toast.error(t('settings.voice.gigaInstallFailed'), { description: error.message }),
-  });
-  const gigaStatus = useQuery({
-    queryKey: ['gigaam-package'],
-    queryFn: () => window.electronAPI.gigaPackageStatus(),
-    enabled: section === 'voice' && Boolean(window.electronAPI?.gigaPackageStatus),
-    refetchInterval: query => gigaInstall.isPending || query.state.data?.downloading ? 750 : false,
-  });
-  const gigaDownloading = gigaInstall.isPending || gigaStatus.data?.downloading;
-  const recognitionSourceOptions = useMemo<SelectOption[]>(() => [
-    {
-      value: 'local',
-      label: t('settings.voice.recognitionSourceLocal'),
-      hint: t('settings.voice.recognitionSourceLocalHint'),
-    },
-    {
-      value: 'gigaam', label: t('settings.voice.gigaLocal'), disabled: !gigaStatus.data?.installed,
-    },
-    {
-      value: 'server',
-      label: t('settings.voice.recognitionSourceServer'),
-      hint: transcriptionStatusQuery.data?.available
-        ? t('settings.voice.recognitionSourceServerReady', { model: transcriptionStatusQuery.data.model })
-        : t('settings.voice.recognitionSourceServerUnavailable'),
-      disabled: !transcriptionStatusQuery.data?.available,
-    },
-  ], [transcriptionStatusQuery.data, gigaStatus.data?.installed, t]);
 
   const remoteProvidersQuery = useQuery({
     queryKey: ['tts', 'remote-providers'],
@@ -1744,18 +1688,6 @@ export function SettingsModal({
     setPreviewPlaying(false);
   };
 
-  const handleRecognitionLanguageChange = (language: string) => {
-    const nextLanguage = language as SpeechRecognitionLanguage;
-    setRecognitionLanguage(nextLanguage);
-    setSpeechRecognitionLanguage(nextLanguage);
-  };
-
-  const handleRecognitionSourceChange = (source: string) => {
-    if (source !== 'local' && source !== 'server' && source !== 'gigaam') return;
-    setRecognitionSourceState(source);
-    setSpeechRecognitionSource(source);
-  };
-
   const handleVolumeChange = (volume: number) => {
     const newSettings = { ...ttsSettings, volume };
     setTtsSettingsState(newSettings);
@@ -2449,41 +2381,7 @@ export function SettingsModal({
               <div className={s.panelTitle}>{t('settings.sections.voice')}</div>
 
               <WakeWordSettings />
-              <section className={voiceStyles.block}>
-              <h3>{t('settings.voice.recognitionTitle')}</h3>
-              <div className={voiceStyles.grid}>
-              <div className={s.fieldGroup}>
-                <label className={s.fieldLabel}>{t('settings.voice.recognitionSource')}</label>
-                <Select
-                  options={recognitionSourceOptions}
-                  value={recognitionSource}
-                  onChange={handleRecognitionSourceChange}
-                />
-                <div className={s.voiceHint}>{t('settings.voice.recognitionSourceHint')}</div>
-                {gigaStatus.data && !gigaStatus.data.installed && (
-                  <button type="button" className={s.cancelBtn} disabled={gigaDownloading} onClick={() => gigaInstall.mutate()}>
-                    {gigaDownloading ? t('settings.voice.gigaProgress', {
-                      percent: Math.floor(100 * gigaStatus.data.received / gigaStatus.data.total),
-                    }) : t('settings.voice.gigaInstall')}
-                  </button>
-                )}
-              </div>
-              <div className={s.fieldGroup}>
-                <label className={s.fieldLabel}>{t('settings.voice.recognitionLanguage')}</label>
-                <Select
-                  options={recognitionLanguageOptions}
-                  value={recognitionSource === 'gigaam' ? 'ru' : recognitionLanguage}
-                  disabled={recognitionSource === 'gigaam'}
-                  onChange={handleRecognitionLanguageChange}
-                  placeholder={t('settings.voice.recognitionAuto')}
-                  searchable
-                  maxVisibleItems={6}
-                />
-                <div className={s.voiceHint}>{t(recognitionSource === 'gigaam' ? 'settings.voice.gigaLanguage' : 'settings.voice.recognitionHint')}</div>
-              </div>
-
-              </div>
-              </section>
+              <DictationSettings />
               <section className={voiceStyles.block}>
               <h3>{t('settings.voice.synthesisTitle')}</h3>
               <div className={voiceStyles.grid}>

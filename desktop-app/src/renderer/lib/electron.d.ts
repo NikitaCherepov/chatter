@@ -136,8 +136,8 @@ declare global {
       saveFile: (fileName: string, data: ArrayBuffer) => Promise<{ canceled: boolean; filePath?: string }>;
       setZoomLevel: (level: number) => Promise<void>;
       getZoomLevel: () => Promise<number>;
-      gigaPackageStatus: () => Promise<{ installed: boolean; downloading: boolean; received: number; total: number }>;
-      installGigaPackage: () => Promise<void>;
+      speechModelStatus: () => Promise<import('../../main/speech-models').SpeechModelStatuses>;
+      speechModelAction: (id: import('../../main/speech-models').OptionalSpeechModel, action: import('../../main/speech-models').SpeechModelAction) => Promise<void>;
       streamWhisper: (id: string, op: 'start' | 'chunk' | 'finish' | 'cancel', language?: string, data?: ArrayBuffer, engine?: string) => Promise<string | null>;
       setWhisperRecording: (active: boolean) => Promise<void>;
       transcribeAudio: (arrayBuffer: ArrayBuffer, language?: string, engine?: string) => Promise<string>;

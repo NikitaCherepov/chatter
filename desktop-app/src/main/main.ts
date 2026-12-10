@@ -1,5 +1,5 @@
 import { StreamingDictation } from './streaming-dictation';
-import { GigaPackage } from './gigaam-package';
+import { SpeechModels, type OptionalSpeechModel, type SpeechModelAction, type SpeechModelId } from './speech-models';
 import { GigaDictationPool } from './gigaam-dictation';
 import { LocalWhisper } from './local-whisper';
 import { PiperSpeech } from './piper-speech';
@@ -902,14 +902,8 @@ function getWakewordService() {
   return wakewordService;
 }
 
-// Dynamic model path: dev vs packaged
-const getModelPath = () => {
-  return requireExistingPath('whisper model', [
-    app.isPackaged
-      ? path.join(process.resourcesPath, 'models', 'ggml-small.bin')
-      : path.join(__dirname, '..', '..', 'models', 'ggml-small.bin'),
-  ]);
-};
+const bundledModelsPath = () => app.isPackaged
+  ? path.join(process.resourcesPath, 'models') : path.join(__dirname, '..', '..', 'models');
 
 // Dynamic whisper.exe path: dev vs packaged
 const getWhisperExePath = () => {
@@ -2627,27 +2621,53 @@ function createWindow() {
   });
 
   let localWhisper: LocalWhisper | undefined;
-  const gigaPackage = new GigaPackage(path.join(app.getPath('userData'), 'speech-models'),
-    (url, options) => session.defaultSession.fetch(url, options));
-  const giga = new GigaDictationPool(gigaPackage.directory);
-  app.once('before-quit', () => giga.close());
-  ipcMain.handle('gigaam:status', event => { assertTrustedIpcSender(event); return gigaPackage.status(); });
-  ipcMain.handle('gigaam:install', event => { assertTrustedIpcSender(event); return gigaPackage.install(); });
+  const speechModels = new SpeechModels(path.join(app.getPath('userData'), 'speech-models'), bundledModelsPath(),
+    (url, options) => session.defaultSession.fetch(url, { ...options, credentials: 'omit', cache: 'no-store' }));
+  const giga = new GigaDictationPool(speechModels.directory('gigaam'));
+  const multilingual = new GigaDictationPool(speechModels.directory('gigaam-multi'), true);
+  const whisperModelPath = path.join(speechModels.directory('local'), 'ggml-small.bin');
+  app.once('before-quit', () => { speechModels.close(); giga.close(); multilingual.close(); });
+  const whisperRuntimeAvailable = () => process.platform === 'win32' && fs.existsSync(path.join(bundledModelsPath(), 'whisper-server.exe'));
+  ipcMain.handle('speech-models:status', event => {
+    assertTrustedIpcSender(event);
+    const status = speechModels.status();
+    status.local.runtimeAvailable = whisperRuntimeAvailable();
+    return status;
+  });
+  ipcMain.handle('speech-models:change', (event, id: OptionalSpeechModel, action: SpeechModelAction) => {
+    assertTrustedIpcSender(event);
+    if (id === 'local' && action === 'install' && !whisperRuntimeAvailable()) throw new Error('speech_runtime_unavailable');
+    return speechModels.change(id, action, () => {
+      if (id === 'local') { localWhisper?.close(); localWhisper = undefined; }
+      else multilingual.close();
+    });
+  });
   const getLocalWhisper = () => {
     if (localWhisper) return localWhisper;
-    const model = getModelPath();
-    const executable = path.join(path.dirname(model), 'whisper-server.exe');
-    if (fs.existsSync(executable)) localWhisper = new LocalWhisper(executable, model);
+    const executable = path.join(bundledModelsPath(), 'whisper-server.exe');
+    if (fs.existsSync(executable)) localWhisper = new LocalWhisper(executable, whisperModelPath);
     return localWhisper;
   };
   app.once('before-quit', () => localWhisper?.close());
   ipcMain.handle('whisper:recording', (event, active) => {
     assertTrustedIpcSender(event);
-    if (active === true) getLocalWhisper()?.setRecording(event.sender, true);
+    if (active === true && speechModels.available('local')) getLocalWhisper()?.setRecording(event.sender, true);
     else localWhisper?.setRecording(event.sender, false);
   });
 
   const dictations = new Map<number, { id: string; session: Pick<StreamingDictation, 'write' | 'finish' | 'cancel'>; close: () => void }>();
+  const selectedModel = (engine: unknown): SpeechModelId => {
+    if (engine === undefined || engine === 'gigaam') return 'gigaam';
+    if (engine === 'local' || engine === 'gigaam-multi') return engine;
+    throw new Error('invalid_speech_model');
+  };
+  const startSession = (model: SpeechModelId, language?: string) => {
+    const ffmpegPath = getFfmpegPath();
+    if (model === 'gigaam') return giga.start(ffmpegPath);
+    if (model === 'gigaam-multi') return multilingual.start(ffmpegPath, language);
+    const whisper = getLocalWhisper();
+    return whisper && new StreamingDictation(ffmpegPath, whisper, normalizeWhisperLanguage(language));
+  };
   app.once('before-quit', () => { for (const item of dictations.values()) item.close(); });
   ipcMain.handle('whisper:stream', async (event, id: string, op: string, language?: string, data?: ArrayBuffer, engine?: string) => {
     assertTrustedIpcSender(event);
@@ -2656,17 +2676,18 @@ function createWindow() {
     if (typeof id !== 'string' || id.length > 64) throw new Error('invalid_dictation_id');
     if (op === 'start') {
       item?.close();
-      const worker = engine === 'gigaam' ? undefined : getLocalWhisper();
-      const session = engine === 'gigaam' ? giga.start(getFfmpegPath())
-        : worker && new StreamingDictation(getFfmpegPath(), worker, normalizeWhisperLanguage(language));
-      if (!session) return null;
+      const model = selectedModel(engine);
+      const release = speechModels.retain(model);
+      let session;
+      try { session = startSession(model, language); } catch (error) { release(); throw error; }
+      if (!session) { release(); return null; }
       const navigate = (_event: unknown, _url: string, inPlace: boolean, main: boolean) => { if (main && !inPlace) close(); };
       const close = () => {
         if (dictations.get(key)?.session !== session) return;
         dictations.delete(key);
         owner.removeListener('destroyed', close);
         owner.removeListener('did-start-navigation', navigate);
-        session.cancel();
+        try { session.cancel(); } finally { release(); }
       };
       dictations.set(key, { id, session, close });
       owner.once('destroyed', close);
@@ -2690,12 +2711,15 @@ function createWindow() {
 
   ipcMain.handle('transcribe-audio', async (event, arrayBuffer: ArrayBuffer, language: string = 'auto', engine?: string) => {
     assertTrustedIpcSender(event);
-    if (engine === 'gigaam') {
-      const session = giga.start(getFfmpegPath());
+    const model = selectedModel(engine);
+    const release = speechModels.retain(model);
+    if (model !== 'local') {
+      let session;
+      try { session = startSession(model, language)!; } catch (error) { release(); throw error; }
       const cancel = () => session.cancel();
       event.sender.once('destroyed', cancel);
       try { await session.write(arrayBuffer); return await session.finish(); }
-      finally { event.sender.removeListener('destroyed', cancel); cancel(); }
+      finally { event.sender.removeListener('destroyed', cancel); try { cancel(); } finally { release(); } }
     }
     const tempDir = os.tmpdir();
     const requestId = randomUUID();
@@ -2732,12 +2756,11 @@ function createWindow() {
         }
       }
       const whisperExe = getWhisperExePath();
-      const modelPath = getModelPath();
 
       console.log('[transcribe] 3. Running whisper.exe:', whisperExe, `(language: ${whisperLanguage})`);
 
       await execFileAsync(whisperExe, [
-        '-m', modelPath,
+        '-m', whisperModelPath,
         '-f', outputPath,
         '-l', whisperLanguage,
         '-otxt',
@@ -2756,6 +2779,7 @@ function createWindow() {
       try { fs.unlinkSync(outputPath); } catch { /* ignore */ }
       const txtFilePath = `${outputPath}.txt`;
       try { fs.unlinkSync(txtFilePath); } catch { /* ignore */ }
+      release();
     }
   });
 

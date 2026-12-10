@@ -1,5 +1,6 @@
 param(
-  [switch]$Force
+  [switch]$Force,
+  [string]$GigaAmArchive
 )
 
 $ErrorActionPreference = 'Stop'
@@ -48,6 +49,12 @@ function Find-WhisperCli {
 }
 
 try {
+  $gigaAmArguments = @()
+  if ($Force) { $gigaAmArguments += '--force' }
+  if ($GigaAmArchive) { $gigaAmArguments += @('--archive', $GigaAmArchive) }
+  & node (Join-Path $PSScriptRoot 'prepare-gigaam.cjs') @gigaAmArguments
+  if ($LASTEXITCODE -ne 0) { throw 'Bundled GigaAM model preparation failed.' }
+
   $whisperExe = Find-WhisperCli -Directory $modelsDirectory
   $whisperServer = Join-Path $modelsDirectory 'whisper-server.exe'
   if ($Force -or -not $whisperExe -or -not (Test-Path -LiteralPath $whisperServer)) {
@@ -85,13 +92,6 @@ try {
     throw "The selected Whisper CLI failed its startup check: $whisperExe"
   }
 
-  $whisperModel = Join-Path $modelsDirectory 'ggml-small.bin'
-  if ($Force -or -not (Test-Path -LiteralPath $whisperModel)) {
-    Download-File `
-      -Url 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin?download=true' `
-      -Destination $whisperModel
-  }
-
   $piperDirectory = Join-Path $modelsDirectory 'piper'
   $piperExe = Join-Path $piperDirectory 'piper.exe'
   if ($Force -or -not (Test-Path -LiteralPath $piperExe)) {
@@ -116,7 +116,6 @@ try {
   $requiredFiles = @(
     $whisperExe,
     $whisperServer,
-    $whisperModel,
     $piperExe,
     (Join-Path $modelsDirectory 'piper-voices\ruslan\ru_RU-ruslan-medium.onnx'),
     (Join-Path $modelsDirectory 'piper-voices\irina\ru_RU-irina-medium.onnx'),

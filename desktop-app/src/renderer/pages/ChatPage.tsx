@@ -3865,7 +3865,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     if (!current()) return '';
     if (text != null) return text;
     const buffer = await blob.arrayBuffer();
-    return current() ? transcribeRecordedAudio(buffer, getSpeechRecognitionLanguage(), session?.source) : '';
+    return current() ? transcribeRecordedAudio(buffer, session?.language ?? getSpeechRecognitionLanguage(), session?.source) : '';
   }, []);
   const cancelRecording = useCallback(() => {
     cancelVoiceStream();

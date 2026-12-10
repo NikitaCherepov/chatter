@@ -286,8 +286,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.invoke('get-zoom-level'),
 
   // Voice transcription: send audio buffer → get text back
-  gigaPackageStatus: () => ipcRenderer.invoke('gigaam:status'),
-  installGigaPackage: () => ipcRenderer.invoke('gigaam:install'),
+  speechModelStatus: () => ipcRenderer.invoke('speech-models:status'),
+  speechModelAction: (id: import('./speech-models').OptionalSpeechModel, action: import('./speech-models').SpeechModelAction) =>
+    ipcRenderer.invoke('speech-models:change', id, action),
   streamWhisper: (id: string, op: string, language?: string, data?: ArrayBuffer, engine?: string) =>
     ipcRenderer.invoke('whisper:stream', id, op, language, data, engine),
   setWhisperRecording: (active: boolean) => ipcRenderer.invoke('whisper:recording', active),

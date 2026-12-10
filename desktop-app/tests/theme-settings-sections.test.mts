@@ -16,8 +16,9 @@ let browser = { concurrency: 2, searchEnabled: true, readerEnabled: true };
 let memory = { automatic_memory: false, result_limit: null as number | null, admin_result_limit: 7, effective_result_limit: 7 };
 let ui = { show_tokens: true, browser_confirm_open: true, browser_confirm_click: true, browser_confirm_fill: true, browser_human_typing: true };
 let tts = { modelId: 'piper', voiceId: 'ru', volume: 0.3, sfxVolume: 0.3 };
-let recognitionSource = 'local', recognitionLanguage = 'auto';
-let gigaInstalled = false;
+let recognitionSource = 'local';
+const recognitionLanguages: Record<string, string> = { local: 'ja', 'gigaam-multi': 'fr' };
+let gigaInstalled = false, multiInstalled = false, multiRuntimeAvailable = true;
 let previewSignal: AbortSignal | null = null, previewFailure = false;
 let user = { id: 4, name: 'Before', timezone_offset: null as number | null, timezone_confirmed: false };
 let contextTokens = 20000, attachmentTokens = 15000, agentModel: string | null = 'smart', reasoning: string | null = 'high';
@@ -46,7 +47,8 @@ const module: any = { exports: {} };
 vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL('../src/renderer/lib/theme-settings-sections.ts', import.meta.url), 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText, { exports: module.exports, window: { electronAPI: {
-  gigaPackageStatus: async () => ({ installed: gigaInstalled }),
+  speechModelStatus: async () => ({ gigaam: { installed: gigaInstalled }, local: { installed: true },
+    'gigaam-multi': { installed: multiInstalled, runtimeAvailable: multiRuntimeAvailable } }),
   getDesktopBrowserSettings: async () => ({ ...browser }), setDesktopBrowserSettings: async (value: any) => { writes.push(['browser', value]); browser = value; return { ...browser }; },
 } }, require: (name: string) => {
   if (name === './api') return api;
@@ -54,15 +56,17 @@ vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL('../src/renderer/l
   if (name === './settings-fields') return { settingsFields };
   if (name === './settings-field-keys') return { SECTION_SETTING_KEYS };
   if (name === './app-settings') return { saveAppUiSettings: async (patch: any) => { writes.push(['ui', patch]); ui = { ...ui, ...patch }; return { settings: { ...ui } }; } };
-  if (name.endsWith('/i18n')) return { SUPPORTED_LANGUAGES: ['en', 'ru'], getLanguageDisplayName: (value: string) => value };
+  if (name.endsWith('/i18n')) return { default: { resolvedLanguage: 'en' } };
   if (name === './tts') return { fetchPiperVoiceList: async () => [], fetchRemoteTtsProviders: async () => { if (offline) throw new Error('offline'); return []; }, getTtsModels: () => voices,
     getTtsSettings: () => ({ ...tts }), setTtsSettings: (value: any) => { writes.push(['tts', { ...value }]); tts = value; },
     ttsStopPreview: () => {}, ttsPreview: async (_model: string, _voice: string, options: any) => {
       if (previewFailure) throw new Error('preview failure'); previewSignal = options.signal;
       await new Promise<void>(resolve => options.signal.addEventListener('abort', () => resolve(), { once: true }));
     } };
-  if (name === './speechRecognition') return { getSpeechRecognitionLanguage: () => recognitionLanguage, getSpeechRecognitionSource: () => recognitionSource,
-    setSpeechRecognitionLanguage: (value: string) => { recognitionLanguage = value; writes.push(['language', value]); },
+  if (name === './speechRecognition') return {
+    getDictationLanguageOptions: (source: string) => ({ local: ['ja', 'ru'], 'gigaam-multi': ['fr', 'kk'], server: ['ru'] }[source as 'local'] ?? []).map(value => ({ value, label: value })),
+    getSpeechRecognitionLanguage: (source = recognitionSource) => recognitionLanguages[source] ?? 'auto', getSpeechRecognitionSource: () => recognitionSource,
+    setSpeechRecognitionLanguage: (value: string, source = recognitionSource) => { recognitionLanguages[source] = value; writes.push(['language', source, value]); },
     setSpeechRecognitionSource: (value: string) => { recognitionSource = value; writes.push(['source', value]); } };
   if (name.endsWith('/wakeword-config')) return { WAKE_WORD_CHOICES };
   if (name === './wakeWordToggle') return { getWakeWordEnabled: () => wakeEnabled, getWakeWordConfig: () => wake,
@@ -108,7 +112,24 @@ gigaInstalled = true; await action('reload', 'voice');
 await edit('voice', 'recognitionSource', 'gigaam');
 assert.equal(await action('save', 'voice'), true);
 assert.equal(recognitionSource, 'gigaam');
-await edit('voice', 'recognitionSource', 'local'); await action('save', 'voice');
+assert.equal(field('recognitionLanguage').visible, false);
+const multiOption = () => field('recognitionSource').options.find((option: any) => option.value === 'gigaam-multi');
+assert.equal(multiOption().disabled, true, 'multilingual package needs to be installed');
+multiInstalled = true; multiRuntimeAvailable = false; await action('reload', 'voice');
+assert.equal(multiOption().disabled, true, 'multilingual package needs its runtime');
+multiRuntimeAvailable = true; await action('reload', 'voice');
+await edit('voice', 'recognitionSource', 'gigaam-multi');
+assert.equal(field('recognitionLanguage').value, 'fr');
+assert.equal(field('recognitionLanguage').options.some((option: any) => option.value === 'kk'), true);
+assert.equal(field('recognitionLanguage').options.some((option: any) => option.value === 'ja'), false);
+await edit('voice', 'recognitionLanguage', 'kk');
+assert.equal(await action('save', 'voice'), true);
+assert.equal(recognitionSource, 'gigaam-multi');
+assert.equal(recognitionLanguages['gigaam-multi'], 'kk');
+await edit('voice', 'recognitionSource', 'local');
+assert.equal(field('recognitionLanguage').value, 'ja');
+await action('save', 'voice');
+assert.equal(recognitionLanguages.local, 'ja');
 await edit('voice', 'modelId', 'builtin'); assert.equal(field('voiceId').value, 'en'); assert.equal(tts.modelId, 'piper');
 await action('save', 'voice'); assert.equal(tts.modelId, 'builtin'); assert.equal(tts.voiceId, 'en');
 assert.ok(writes.filter(([id]) => id === 'tts').every(([, value]) => value.modelId === 'builtin' && value.voiceId === 'en'), 'never save an incompatible model/voice pair');

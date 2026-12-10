@@ -6,9 +6,11 @@ import { settingsFields } from './settings-fields';
 import { SECTION_SETTING_KEYS as keys } from './settings-field-keys';
 import * as api from './api';
 import { settingsReads } from './settings-service';
-import { getLanguageDisplayName, SUPPORTED_LANGUAGES } from '../i18n';
+import i18n from '../i18n';
+import type { SpeechModelStatuses } from '../../main/speech-models';
 import { fetchPiperVoiceList, fetchRemoteTtsProviders, getTtsModels, getTtsSettings, setTtsSettings, ttsPreview, ttsStopPreview, type TtsModel } from './tts';
-import { getSpeechRecognitionLanguage, getSpeechRecognitionSource, setSpeechRecognitionLanguage, setSpeechRecognitionSource, type SpeechRecognitionLanguage } from './speechRecognition';
+import { getDictationLanguageOptions, getSpeechRecognitionLanguage, getSpeechRecognitionSource, setSpeechRecognitionLanguage,
+  setSpeechRecognitionSource, type SpeechRecognitionSource } from './speechRecognition';
 import { WAKE_WORD_CHOICES } from '../../main/wakeword-config';
 import { getWakeWordEnabled, getWakeWordConfig, setWakeWordEnabled, setWakeWordConfig } from './wakeWordToggle';
 import { saveAppUiSettings } from './app-settings';
@@ -26,7 +28,10 @@ export function createThemeSettingsSections(context: Context): Record<string, Th
   };
   const cache = (key: string, value: unknown) => { if (current()) client.setQueryData(['settings', base, userId, key], value); };
   const group = (id: string, key: string) => ({ id, label: t(key) });
-  let voices: TtsModel[] = [], serverRecognition = false, gigaInstalled = false;
+  let voices: TtsModel[] = [], serverRecognition = false;
+  let speechModels: SpeechModelStatuses | undefined;
+  const modelAvailable = (source: 'gigaam' | 'gigaam-multi' | 'local') =>
+    speechModels?.[source]?.installed === true && speechModels[source].runtimeAvailable !== false;
   let contextCap = 0;
   let memoryDefault = 0;
   let agentModels: api.ModelCatalogEntry[] = [], autoReasoning: api.ReasoningLevel[] = [];
@@ -99,15 +104,16 @@ export function createThemeSettingsSections(context: Context): Record<string, Th
         if (id !== 'previewVoice') throw new Error('invalid_setting_action');
         await ttsPreview(String(draft.modelId), String(draft.voiceId), { volume: Number(draft.volume), signal, throwOnError: true });
       },
+      refreshAfterSave: true,
       read: async () => {
         guard();
-        const [, remote, status, giga] = await Promise.allSettled([fetchPiperVoiceList(), fetchRemoteTtsProviders(true),
-          api.fetchTranscriptionStatus(), window.electronAPI?.gigaPackageStatus?.()]);
+        const [, remote, status, models] = await Promise.allSettled([fetchPiperVoiceList(), fetchRemoteTtsProviders(true),
+          api.fetchTranscriptionStatus(), window.electronAPI?.speechModelStatus?.()]);
         guard();
         // A failed server must not disable local controls or leak a previous server's cached providers.
         voices = [...getTtsModels().filter(model => ['piper', 'builtin', 'chimera'].includes(model.id)), ...(remote.status === 'fulfilled' ? remote.value : [])];
         serverRecognition = status.status === 'fulfilled' && status.value.available;
-        gigaInstalled = giga.status === 'fulfilled' && giga.value?.installed === true;
+        speechModels = models.status === 'fulfilled' ? models.value : undefined;
         const wake = getWakeWordConfig();
         return { ...getTtsSettings(), recognitionSource: getSpeechRecognitionSource(), recognitionLanguage: getSpeechRecognitionLanguage(),
           wakeEnabled: getWakeWordEnabled(), wakeSensitivity: wake.sensitivity,
@@ -121,27 +127,38 @@ export function createThemeSettingsSections(context: Context): Record<string, Th
           validate: (value: SettingValue) => typeof value === 'boolean' && (draft.wakeEnabled !== true || WAKE_WORD_CHOICES.some(item => draft[`wake_${item.id}`] === true)) })),
         { id: 'recognitionSource', key: keys.voice.recognitionSource, type: 'select', groupId: 'recognition',
           help: t('settings.voice.recognitionSourceHint') + (serverRecognition ? '' : ' ' + t('settings.voice.recognitionSourceServerUnavailable')), options: [
-            { value: 'local', label: t('settings.voice.recognitionSourceLocal') },
-            { value: 'gigaam', label: t('settings.voice.gigaLocal'), disabled: !gigaInstalled },
+            { value: 'gigaam', label: t('settings.voice.dictationGigaBilingual'), disabled: !modelAvailable('gigaam') },
+            { value: 'gigaam-multi', label: t('settings.voice.dictationGigaMultilingual'), disabled: !modelAvailable('gigaam-multi') },
+            { value: 'local', label: t('settings.voice.dictationWhisper'), disabled: !modelAvailable('local') },
             { value: 'server', label: t('settings.voice.recognitionSourceServer'), disabled: !serverRecognition },
           ] },
-        { id: 'recognitionLanguage', key: keys.voice.recognitionLanguage, type: 'select', groupId: 'recognition', visible: draft.recognitionSource !== 'gigaam', options: keepUnavailable([
-          { value: 'auto', label: t('settings.voice.recognitionAuto') }, ...SUPPORTED_LANGUAGES.map(value => ({ value, label: getLanguageDisplayName(value) })),
-        ], saved.recognitionLanguage) },
+        { id: 'recognitionLanguage', key: keys.voice.recognitionLanguage, type: 'select', groupId: 'recognition', visible: draft.recognitionSource !== 'gigaam', options: [
+          { value: 'auto', label: t('settings.voice.recognitionAuto') },
+          ...getDictationLanguageOptions(draft.recognitionSource as SpeechRecognitionSource, i18n.resolvedLanguage ?? i18n.language),
+        ] },
         { id: 'modelId', key: keys.voice.modelId, type: 'select', groupId: 'synthesis', options: keepUnavailable(voices.map(model => ({ value: model.id, label: model.name, disabled: !model.voices.length })), saved.modelId) },
         { id: 'voiceId', key: keys.voice.voiceId, type: 'select', groupId: 'synthesis', options: draft.modelId === saved.modelId ? keepUnavailable(voiceOptions(draft.modelId), saved.voiceId) : voiceOptions(draft.modelId) },
         ...(['volume', 'sfxVolume'] as const).map(id => ({ id, key: keys.voice[id], type: 'number' as const, groupId: 'synthesis', min: 0, max: 1, step: 0.05 })),
       ], draft, saved, t),
-      edit: (draft, id, value) => id === 'modelId' ? { ...draft, modelId: value,
-        voiceId: voiceOptions(value).some(voice => voice.value === draft.voiceId) ? draft.voiceId : voiceOptions(value)[0]?.value ?? '' } : { ...draft, [id]: value },
+      edit: (draft, id, value) => {
+        if (id === 'modelId') return { ...draft, modelId: value,
+          voiceId: voiceOptions(value).some(voice => voice.value === draft.voiceId) ? draft.voiceId : voiceOptions(value)[0]?.value ?? '' };
+        if (id === 'recognitionSource' && value !== draft.recognitionSource) return { ...draft, recognitionSource: value,
+          recognitionLanguage: getSpeechRecognitionLanguage(value as SpeechRecognitionSource) };
+        return { ...draft, [id]: value };
+      },
       write: async (id, value, active, draft) => {
         guard(); if (!active()) throw new Error('settings_scope_changed');
         if (id === 'wakeEnabled' || id === 'wakeSensitivity' || id.startsWith('wake_')) {
           if (id !== 'wakeEnabled' || value === true) setWakeWordConfig({ sensitivity: Number(draft.wakeSensitivity), words: WAKE_WORD_CHOICES.filter(word => draft[`wake_${word.id}`] === true).map(word => word.id) });
           if (id === 'wakeEnabled') setWakeWordEnabled(value === true);
         }
-        else if (id === 'recognitionSource') setSpeechRecognitionSource(value as ReturnType<typeof getSpeechRecognitionSource>);
-        else if (id === 'recognitionLanguage') setSpeechRecognitionLanguage(value as SpeechRecognitionLanguage);
+        else if (id === 'recognitionSource' || id === 'recognitionLanguage') {
+          const source = draft.recognitionSource as SpeechRecognitionSource;
+          const language = String(draft.recognitionLanguage);
+          if (getSpeechRecognitionLanguage(source) !== language) setSpeechRecognitionLanguage(language, source);
+          if (id === 'recognitionSource') setSpeechRecognitionSource(source);
+        }
         else {
           const settings = getTtsSettings();
           if (id === 'modelId' || id === 'voiceId') setTtsSettings({ ...settings, modelId: String(draft.modelId), voiceId: String(draft.voiceId) });

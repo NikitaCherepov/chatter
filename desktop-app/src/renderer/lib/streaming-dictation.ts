@@ -17,6 +17,7 @@ export function startStreamingDictation(language: string, show: (text: string) =
   };
   return {
     source,
+    language,
     cancel,
     push(blob: Blob) {
       queue = queue.then(async () => {

@@ -1,0 +1,46 @@
+{
+  "gigaam": {
+    "directory": "gigaam",
+    "archive": "tar",
+    "url": "https://huggingface.co/Tdhdcd/gigaam-v4-rnnt-stream-int8-onnx/resolve/8bfa195d60dac36259ad86d1a5ac0e2d9e1a0bad/gigaam-v4-rnnt-stream-int8.tar",
+    "bytes": 250695680,
+    "sha256": "819f8f3bf414c6316543119b3658c8d30d5eac038205f961d08c19518ade13a5",
+    "files": {
+      "frontend.onnx": 3228802,
+      "step.onnx": 240140760,
+      "decoder.onnx": 4599970,
+      "joint.onnx": 2712938,
+      "pieces.txt": 5961
+    },
+    "fileHashes": {
+      "frontend.onnx": "5fd2b06f0a83b1206d88b2a32c5785bcdf261005cc176aa65b74c4d94ca3ac84",
+      "step.onnx": "edbf6dea84cdf5fc769026db8ea2ed9cdb095c30b06d9543576d8e7b28596d30",
+      "decoder.onnx": "087ea392f825547ecc707e37f091d31ab211ec3ca2ee23dd86298d07621d4545",
+      "joint.onnx": "4964b0a350f35c78da1d100705b83fe05dfdf95e8535b970192985385f366ed7",
+      "pieces.txt": "73b3f2e0d0eca5d15cf153d5611108ac8f3552926c2c58df16679ec6829a2c3d"
+    }
+  },
+  "local": {
+    "directory": "whisper-small",
+    "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/c521a4b02f422512d734391fdf08bb08c0862f68/ggml-small.bin",
+    "bytes": 487601967,
+    "sha256": "1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b",
+    "files": {
+      "ggml-small.bin": 487601967
+    }
+  },
+  "gigaam-multi": {
+    "directory": "gigaam-multilingual-v2",
+    "archive": "tar",
+    "url": "https://huggingface.co/Tdhdcd/gigaam-multilingual-v2-rnnt-stream-int8-onnx/resolve/286bde65b08e42a7219a9c46b0dc4f7636703fa1/gigaam-multilingual-v2-rnnt-stream-int8.tar",
+    "bytes": 801853440,
+    "sha256": "006c5ea1cc30d14e89745f9395b5ee6fcd4b0bf0296dad5d4f2750b95ee55e96",
+    "files": {
+      "frontend.onnx": 8688958,
+      "step.onnx": 777795412,
+      "decoder.onnx": 8442532,
+      "joint.onnx": 6895188,
+      "pieces.txt": 21370
+    }
+  }
+}

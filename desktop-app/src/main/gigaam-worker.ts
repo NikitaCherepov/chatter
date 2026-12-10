@@ -8,8 +8,8 @@ port.on('message', async ({ data }) => {
   try {
     let text = '';
     if (data.op === 'start') {
-      model ??= await loadGigaModel(process.argv[2]);
-      recognizer = new GigaRecognizer(model);
+      model ??= await loadGigaModel(process.argv[2], process.argv[3] === 'multilingual');
+      recognizer = new GigaRecognizer(model, data.language);
     } else {
       if (!recognizer) throw new Error('dictation_closed');
       text = await recognizer.push(Buffer.from(data.bytes ?? []), data.op === 'finish');

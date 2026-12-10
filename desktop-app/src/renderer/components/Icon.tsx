@@ -1,6 +1,10 @@
 import React from 'react';
 
 const PATHS = {
+  download: 'M12 3v12m-5-5 5 5 5-5 M4 16v4h16v-4',
+  trash: 'M3 6h18 M9 6V3h6v3 M6 6l1 15h10l1-15 M10 10v7 M14 10v7',
+  check: 'm4 12 5 5L20 6',
+  close: 'm6 6 12 12 M18 6 6 18',
   mail: 'M3 4h18v16H3z M3 5l9 7 9-7',
   shield: 'M12 3l8 3v6c0 5-8 9-8 9s-8-4-8-9V6z M8 12l3 3 5-6',
   user: 'M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M4 21v-2a8 8 0 0 1 16 0v2',

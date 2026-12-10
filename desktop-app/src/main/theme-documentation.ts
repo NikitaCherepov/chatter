@@ -604,13 +604,19 @@ active/disabled/error in your UI. Do not invent action IDs or invoke them from r
 ## Connected sections
 
 - app: language, theme, lightFrom, darkFrom, zoom, renderPerf, showTokens, diceRoll.
-- voice: recognitionSource (local Whisper, optional gigaam for Russian, or server), recognitionLanguage, modelId, voiceId, volume and
-  sfxVolume (0..1), wakeEnabled, wakeSensitivity (0..100), and wake_<word-id> toggles for available
+- voice: recognitionSource (gigaam for bundled Russian/English, gigaam-multi for downloadable
+  GigaAM Multilingual, local for downloadable Whisper Small, or server), recognitionLanguage,
+  modelId, voiceId, volume and sfxVolume (0..1), wakeEnabled, wakeSensitivity (0..100), and
+  wake_<word-id> toggles for available
   activation names/phrases. The activation group must retain at least one phrase when enabled.
   Enabling on Save starts the same native listener; simply reading/editing fields never requests
   the microphone. Changing modelId updates voiceId and its options in the draft; submit the
   resulting state, do not retain your own old voice list. Unavailable saved choices remain
-  visible but cannot be newly selected. Loading a section never changes the saved voice.
+  visible but cannot be newly selected. Install downloadable models in native voice settings
+  before selecting them in a custom shell. Changing recognitionSource updates the draft language
+  and its options. Read the field's visible flag and options, since each model has its own
+  language preference and bundled GigaAM detects Russian or English automatically. Loading a
+  section never changes the saved voice.
   A failed remote voice/transcription catalog leaves local controls available. previewVoice
   plays the draft engine/voice/volume without saving; stopPreview stops it. Supported preview
   engines are Piper, builtin and Cartesia. Unavailable/unsupported choices disable the action.
