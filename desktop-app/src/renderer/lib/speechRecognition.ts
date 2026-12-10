@@ -4,7 +4,7 @@ const STORAGE_KEY = 'chatter_speech_recognition_language';
 const SOURCE_STORAGE_KEY = 'chatter_speech_recognition_source';
 
 export type SpeechRecognitionLanguage = 'auto' | SupportedLanguage;
-export type SpeechRecognitionSource = 'local' | 'server';
+export type SpeechRecognitionSource = 'local' | 'gigaam' | 'server';
 
 export function getSpeechRecognitionLanguage(): SpeechRecognitionLanguage {
   try {
@@ -25,7 +25,8 @@ export function setSpeechRecognitionLanguage(language: SpeechRecognitionLanguage
 
 export function getSpeechRecognitionSource(): SpeechRecognitionSource {
   try {
-    return localStorage.getItem(SOURCE_STORAGE_KEY) === 'server' ? 'server' : 'local';
+    const saved = localStorage.getItem(SOURCE_STORAGE_KEY);
+    return saved === 'server' || saved === 'gigaam' ? saved : 'local';
   } catch {
     return 'local';
   }

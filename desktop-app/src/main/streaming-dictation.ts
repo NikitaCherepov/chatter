@@ -1,6 +1,12 @@
 import { spawn } from 'node:child_process';
 import type { LocalWhisper } from './local-whisper';
 
+export function decodeDictation(ffmpeg: string) {
+  return spawn(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-probesize', '4096',
+    '-analyzeduration', '0', '-protocol_whitelist', 'pipe', '-i', 'pipe:0', '-vn', '-ac', '1', '-ar', '16000',
+    '-f', 's16le', '-flush_packets', '1', 'pipe:1'], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] as const });
+}
+
 // Byte offsets in mono, 16-bit, 16 kHz PCM. Every cut and the last sample use this same clock.
 const bytesPerSecond = 32_000;
 const frameBytes = bytesPerSecond / 50;
@@ -72,9 +78,7 @@ export class StreamingDictation {
   private readonly decoded: Promise<boolean>;
 
   constructor(ffmpeg: string, private readonly whisper: Pick<LocalWhisper, 'segment'>, private readonly language: string) {
-    this.decoder = spawn(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-probesize', '4096',
-      '-analyzeduration', '0', '-protocol_whitelist', 'pipe', '-i', 'pipe:0', '-vn', '-ac', '1', '-ar', '16000',
-      '-f', 's16le', '-flush_packets', '1', 'pipe:1'], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
+    this.decoder = decodeDictation(ffmpeg);
     this.decoded = new Promise(resolve => {
       this.decoder.once('error', () => { this.failed = true; resolve(false); });
       this.decoder.once('close', code => { if (code !== 0) this.failed = true; resolve(code === 0); });

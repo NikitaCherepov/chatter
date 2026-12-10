@@ -16,8 +16,8 @@ export async function transcribeRecordedAudio(
   language: string,
   source = getSpeechRecognitionSource(),
 ): Promise<string> {
-  if (source === 'local') {
-    return window.electronAPI.transcribeAudio(arrayBuffer, language);
+  if (source !== 'server') {
+    return window.electronAPI.transcribeAudio(arrayBuffer, language, source);
   }
   const wav = await window.electronAPI.prepareAudioWav(arrayBuffer);
   const result = await transcribeAudioOnServer(arrayBufferToBase64(wav), language);

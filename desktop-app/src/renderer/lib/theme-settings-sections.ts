@@ -26,7 +26,7 @@ export function createThemeSettingsSections(context: Context): Record<string, Th
   };
   const cache = (key: string, value: unknown) => { if (current()) client.setQueryData(['settings', base, userId, key], value); };
   const group = (id: string, key: string) => ({ id, label: t(key) });
-  let voices: TtsModel[] = [], serverRecognition = false;
+  let voices: TtsModel[] = [], serverRecognition = false, gigaInstalled = false;
   let contextCap = 0;
   let memoryDefault = 0;
   let agentModels: api.ModelCatalogEntry[] = [], autoReasoning: api.ReasoningLevel[] = [];
@@ -101,11 +101,13 @@ export function createThemeSettingsSections(context: Context): Record<string, Th
       },
       read: async () => {
         guard();
-        const [, remote, status] = await Promise.allSettled([fetchPiperVoiceList(), fetchRemoteTtsProviders(true), api.fetchTranscriptionStatus()]);
+        const [, remote, status, giga] = await Promise.allSettled([fetchPiperVoiceList(), fetchRemoteTtsProviders(true),
+          api.fetchTranscriptionStatus(), window.electronAPI?.gigaPackageStatus?.()]);
         guard();
         // A failed server must not disable local controls or leak a previous server's cached providers.
         voices = [...getTtsModels().filter(model => ['piper', 'builtin', 'chimera'].includes(model.id)), ...(remote.status === 'fulfilled' ? remote.value : [])];
         serverRecognition = status.status === 'fulfilled' && status.value.available;
+        gigaInstalled = giga.status === 'fulfilled' && giga.value?.installed === true;
         const wake = getWakeWordConfig();
         return { ...getTtsSettings(), recognitionSource: getSpeechRecognitionSource(), recognitionLanguage: getSpeechRecognitionLanguage(),
           wakeEnabled: getWakeWordEnabled(), wakeSensitivity: wake.sensitivity,
@@ -120,9 +122,10 @@ export function createThemeSettingsSections(context: Context): Record<string, Th
         { id: 'recognitionSource', key: keys.voice.recognitionSource, type: 'select', groupId: 'recognition',
           help: t('settings.voice.recognitionSourceHint') + (serverRecognition ? '' : ' ' + t('settings.voice.recognitionSourceServerUnavailable')), options: [
             { value: 'local', label: t('settings.voice.recognitionSourceLocal') },
+            { value: 'gigaam', label: t('settings.voice.gigaLocal'), disabled: !gigaInstalled },
             { value: 'server', label: t('settings.voice.recognitionSourceServer'), disabled: !serverRecognition },
           ] },
-        { id: 'recognitionLanguage', key: keys.voice.recognitionLanguage, type: 'select', groupId: 'recognition', options: keepUnavailable([
+        { id: 'recognitionLanguage', key: keys.voice.recognitionLanguage, type: 'select', groupId: 'recognition', visible: draft.recognitionSource !== 'gigaam', options: keepUnavailable([
           { value: 'auto', label: t('settings.voice.recognitionAuto') }, ...SUPPORTED_LANGUAGES.map(value => ({ value, label: getLanguageDisplayName(value) })),
         ], saved.recognitionLanguage) },
         { id: 'modelId', key: keys.voice.modelId, type: 'select', groupId: 'synthesis', options: keepUnavailable(voices.map(model => ({ value: model.id, label: model.name, disabled: !model.voices.length })), saved.modelId) },
@@ -137,7 +140,7 @@ export function createThemeSettingsSections(context: Context): Record<string, Th
           if (id !== 'wakeEnabled' || value === true) setWakeWordConfig({ sensitivity: Number(draft.wakeSensitivity), words: WAKE_WORD_CHOICES.filter(word => draft[`wake_${word.id}`] === true).map(word => word.id) });
           if (id === 'wakeEnabled') setWakeWordEnabled(value === true);
         }
-        else if (id === 'recognitionSource') setSpeechRecognitionSource(value as 'local' | 'server');
+        else if (id === 'recognitionSource') setSpeechRecognitionSource(value as ReturnType<typeof getSpeechRecognitionSource>);
         else if (id === 'recognitionLanguage') setSpeechRecognitionLanguage(value as SpeechRecognitionLanguage);
         else {
           const settings = getTtsSettings();

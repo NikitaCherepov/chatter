@@ -604,7 +604,7 @@ active/disabled/error in your UI. Do not invent action IDs or invoke them from r
 ## Connected sections
 
 - app: language, theme, lightFrom, darkFrom, zoom, renderPerf, showTokens, diceRoll.
-- voice: recognitionSource (local/server), recognitionLanguage, modelId, voiceId, volume and
+- voice: recognitionSource (local Whisper, optional gigaam for Russian, or server), recognitionLanguage, modelId, voiceId, volume and
   sfxVolume (0..1), wakeEnabled, wakeSensitivity (0..100), and wake_<word-id> toggles for available
   activation names/phrases. The activation group must retain at least one phrase when enabled.
   Enabling on Save starts the same native listener; simply reading/editing fields never requests

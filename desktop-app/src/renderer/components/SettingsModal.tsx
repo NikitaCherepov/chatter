@@ -330,11 +330,26 @@ export function SettingsModal({
     staleTime: 30_000,
   });
 
+  const gigaInstall = useMutation({
+    mutationFn: () => window.electronAPI.installGigaPackage(),
+    onSuccess: () => { void queryClient.invalidateQueries({ queryKey: ['gigaam-package'] }); },
+    onError: (error: Error) => toast.error(t('settings.voice.gigaInstallFailed'), { description: error.message }),
+  });
+  const gigaStatus = useQuery({
+    queryKey: ['gigaam-package'],
+    queryFn: () => window.electronAPI.gigaPackageStatus(),
+    enabled: section === 'voice' && Boolean(window.electronAPI?.gigaPackageStatus),
+    refetchInterval: query => gigaInstall.isPending || query.state.data?.downloading ? 750 : false,
+  });
+  const gigaDownloading = gigaInstall.isPending || gigaStatus.data?.downloading;
   const recognitionSourceOptions = useMemo<SelectOption[]>(() => [
     {
       value: 'local',
       label: t('settings.voice.recognitionSourceLocal'),
       hint: t('settings.voice.recognitionSourceLocalHint'),
+    },
+    {
+      value: 'gigaam', label: t('settings.voice.gigaLocal'), disabled: !gigaStatus.data?.installed,
     },
     {
       value: 'server',
@@ -344,7 +359,7 @@ export function SettingsModal({
         : t('settings.voice.recognitionSourceServerUnavailable'),
       disabled: !transcriptionStatusQuery.data?.available,
     },
-  ], [transcriptionStatusQuery.data, t]);
+  ], [transcriptionStatusQuery.data, gigaStatus.data?.installed, t]);
 
   const remoteProvidersQuery = useQuery({
     queryKey: ['tts', 'remote-providers'],
@@ -1736,7 +1751,7 @@ export function SettingsModal({
   };
 
   const handleRecognitionSourceChange = (source: string) => {
-    if (source !== 'local' && source !== 'server') return;
+    if (source !== 'local' && source !== 'server' && source !== 'gigaam') return;
     setRecognitionSourceState(source);
     setSpeechRecognitionSource(source);
   };
@@ -2443,21 +2458,28 @@ export function SettingsModal({
                   options={recognitionSourceOptions}
                   value={recognitionSource}
                   onChange={handleRecognitionSourceChange}
-                  disabled={transcriptionStatusQuery.isPending}
                 />
                 <div className={s.voiceHint}>{t('settings.voice.recognitionSourceHint')}</div>
+                {gigaStatus.data && !gigaStatus.data.installed && (
+                  <button type="button" className={s.cancelBtn} disabled={gigaDownloading} onClick={() => gigaInstall.mutate()}>
+                    {gigaDownloading ? t('settings.voice.gigaProgress', {
+                      percent: Math.floor(100 * gigaStatus.data.received / gigaStatus.data.total),
+                    }) : t('settings.voice.gigaInstall')}
+                  </button>
+                )}
               </div>
               <div className={s.fieldGroup}>
                 <label className={s.fieldLabel}>{t('settings.voice.recognitionLanguage')}</label>
                 <Select
                   options={recognitionLanguageOptions}
-                  value={recognitionLanguage}
+                  value={recognitionSource === 'gigaam' ? 'ru' : recognitionLanguage}
+                  disabled={recognitionSource === 'gigaam'}
                   onChange={handleRecognitionLanguageChange}
                   placeholder={t('settings.voice.recognitionAuto')}
                   searchable
                   maxVisibleItems={6}
                 />
-                <div className={s.voiceHint}>{t('settings.voice.recognitionHint')}</div>
+                <div className={s.voiceHint}>{t(recognitionSource === 'gigaam' ? 'settings.voice.gigaLanguage' : 'settings.voice.recognitionHint')}</div>
               </div>
 
               </div>

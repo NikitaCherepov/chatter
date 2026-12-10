@@ -17,6 +17,7 @@ let memory = { automatic_memory: false, result_limit: null as number | null, adm
 let ui = { show_tokens: true, browser_confirm_open: true, browser_confirm_click: true, browser_confirm_fill: true, browser_human_typing: true };
 let tts = { modelId: 'piper', voiceId: 'ru', volume: 0.3, sfxVolume: 0.3 };
 let recognitionSource = 'local', recognitionLanguage = 'auto';
+let gigaInstalled = false;
 let previewSignal: AbortSignal | null = null, previewFailure = false;
 let user = { id: 4, name: 'Before', timezone_offset: null as number | null, timezone_confirmed: false };
 let contextTokens = 20000, attachmentTokens = 15000, agentModel: string | null = 'smart', reasoning: string | null = 'high';
@@ -45,6 +46,7 @@ const module: any = { exports: {} };
 vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL('../src/renderer/lib/theme-settings-sections.ts', import.meta.url), 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText, { exports: module.exports, window: { electronAPI: {
+  gigaPackageStatus: async () => ({ installed: gigaInstalled }),
   getDesktopBrowserSettings: async () => ({ ...browser }), setDesktopBrowserSettings: async (value: any) => { writes.push(['browser', value]); browser = value; return { ...browser }; },
 } }, require: (name: string) => {
   if (name === './api') return api;
@@ -101,6 +103,12 @@ assert.ok(field('wake_alexa').error); assert.equal(await action('save', 'voice')
 await edit('voice', 'wake_hey_jarvis', true); await action('save', 'voice'); assert.equal(wakeEnabled, true); assert.equal(wake.words.join(','), 'hey_jarvis');
 assert.equal(writes.find(([id]) => id === 'wakeEnabled')[1], true);
 assert.equal(field('recognitionSource').options.find((option: any) => option.value === 'server').disabled, false);
+assert.equal(field('recognitionSource').options.find((option: any) => option.value === 'gigaam').disabled, true);
+gigaInstalled = true; await action('reload', 'voice');
+await edit('voice', 'recognitionSource', 'gigaam');
+assert.equal(await action('save', 'voice'), true);
+assert.equal(recognitionSource, 'gigaam');
+await edit('voice', 'recognitionSource', 'local'); await action('save', 'voice');
 await edit('voice', 'modelId', 'builtin'); assert.equal(field('voiceId').value, 'en'); assert.equal(tts.modelId, 'piper');
 await action('save', 'voice'); assert.equal(tts.modelId, 'builtin'); assert.equal(tts.voiceId, 'en');
 assert.ok(writes.filter(([id]) => id === 'tts').every(([, value]) => value.modelId === 'builtin' && value.voiceId === 'en'), 'never save an incompatible model/voice pair');

@@ -3,11 +3,12 @@ import { getSpeechRecognitionSource } from './speechRecognition';
 // Feed ordered pieces of the same MediaRecorder file. Only its first piece contains the WebM header.
 export function startStreamingDictation(language: string, show: (text: string) => void) {
   const api = window.electronAPI;
-  if (getSpeechRecognitionSource() !== 'local' || !api?.streamWhisper) return;
+  const source = getSpeechRecognitionSource();
+  if (source === 'server' || !api?.streamWhisper) return;
   const id = crypto.randomUUID();
   let active = true;
   let previous = '';
-  let queue = api.streamWhisper(id, 'start', language).then(result => { if (result === null) active = false; })
+  let queue = api.streamWhisper(id, 'start', language, undefined, source).then(result => { if (result === null) active = false; })
     .catch(() => { active = false; });
   const cancel = () => {
     if (!active) return;
@@ -15,6 +16,7 @@ export function startStreamingDictation(language: string, show: (text: string) =
     void api.streamWhisper(id, 'cancel').catch(() => {});
   };
   return {
+    source,
     cancel,
     push(blob: Blob) {
       queue = queue.then(async () => {

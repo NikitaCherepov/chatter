@@ -136,9 +136,11 @@ declare global {
       saveFile: (fileName: string, data: ArrayBuffer) => Promise<{ canceled: boolean; filePath?: string }>;
       setZoomLevel: (level: number) => Promise<void>;
       getZoomLevel: () => Promise<number>;
-      streamWhisper: (id: string, op: 'start' | 'chunk' | 'finish' | 'cancel', language?: string, data?: ArrayBuffer) => Promise<string | null>;
+      gigaPackageStatus: () => Promise<{ installed: boolean; downloading: boolean; received: number; total: number }>;
+      installGigaPackage: () => Promise<void>;
+      streamWhisper: (id: string, op: 'start' | 'chunk' | 'finish' | 'cancel', language?: string, data?: ArrayBuffer, engine?: string) => Promise<string | null>;
       setWhisperRecording: (active: boolean) => Promise<void>;
-      transcribeAudio: (arrayBuffer: ArrayBuffer, language?: string) => Promise<string>;
+      transcribeAudio: (arrayBuffer: ArrayBuffer, language?: string, engine?: string) => Promise<string>;
       prepareAudioWav: (arrayBuffer: ArrayBuffer) => Promise<ArrayBuffer>;
       configureWakeWord: (config: import('../../main/wakeword-config').WakeWordConfig) => Promise<{ ok: boolean }>;
       startWakeWord: (config?: import('../../main/wakeword-config').WakeWordConfig) => Promise<{ ok: boolean; alreadyRunning?: boolean; error?: string }>;
