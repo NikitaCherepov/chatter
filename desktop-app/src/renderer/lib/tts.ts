@@ -13,7 +13,7 @@
  * Single global state — only one utterance plays at a time.
  */
 
-import { DEFAULT_LOCAL_VOICE, LOCAL_SPEECH_MODELS, isLocalSpeechId, type LocalSpeechId, type LocalSpeechModelInfo } from '../../main/local-speech-catalog';
+import { DEFAULT_LOCAL_VOICE, LOCAL_SPEECH_MODELS, isLocalSpeechId, synthesisProcess, type LocalSpeechProcessId, type LocalSpeechId, type LocalSpeechModelInfo } from '../../main/local-speech-catalog';
 import { voiceLanguageLabel } from './tts-voices';
 import { audioManager } from './audioManager';
 import i18n from '../i18n';
@@ -364,38 +364,41 @@ function getPreviewText(language: string): string {
 // ── Stop all playback ──────────────────────────────────────────────────
 
 export const isLocalSpeechEngine = isLocalSpeechId;
-let localStream: { id: string; engine: LocalSpeechId } | null = null;
+const localStreams = new Map<LocalSpeechProcessId, string>();
 
 function cancelLocalSpeech() {
-  const stream = localStream;
-  localStream = null;
-  if (stream) void window.electronAPI.localSpeechStop(stream.engine, stream.id).catch(() => {});
+  for (const [engine, id] of localStreams) void window.electronAPI.localSpeechStop(engine, id).catch(() => {});
+  localStreams.clear();
 }
 
 export async function unloadSpeechProcess(engine: string, pid: number): Promise<void> {
-  const stream = localStream;
+  const process = engine as LocalSpeechProcessId;
+  const stream = localStreams.get(process);
   const result = await window.electronAPI.stopSpeechProcess(engine, pid);
   // The player can still have PCM queued after the worker finishes synthesizing.
-  if (!result.stopped || !stream || stream !== localStream || stream.engine !== engine) return;
+  if (!result.stopped || !stream || stream !== localStreams.get(process)) return;
   if (previewPlaying) ttsStopPreview();
   else await ttsStop();
 }
 
 type SpeechPcm = { bytes: Uint8Array; sampleRate: number };
 
-async function* localSpeechFrames(engine: LocalSpeechId, text: string, voice: string): AsyncGenerator<SpeechPcm, void> {
+async function* localSpeechFrames(engine: LocalSpeechProcessId, text: string, voice: string): AsyncGenerator<SpeechPcm, void> {
   const id = crypto.randomUUID();
-  localStream = { engine, id };
+  localStreams.set(engine, id);
   let start: { voice: string; text: string } | undefined = { voice, text };
   try {
-    while (localStream?.id === id) {
+    while (localStreams.get(engine) === id) {
       const block = await window.electronAPI.localSpeechPull(engine, id, start);
-      if (!block || localStream?.id !== id) return;
+      if (!block || localStreams.get(engine) !== id) return;
       start = undefined;
       yield block;
     }
   } finally {
-    if (localStream?.id === id) cancelLocalSpeech();
+    if (localStreams.get(engine) === id) {
+      localStreams.delete(engine);
+      void window.electronAPI.localSpeechStop(engine, id).catch(() => {});
+    }
   }
 }
 
@@ -558,6 +561,7 @@ export function createLiveSpeechPlayback(liveId: string, onError?: () => void) {
   const server = isServerSpeechModel(model);
   const local = isLocalSpeechEngine(model);
   const language = server ? getVoiceLanguage(model, settings.voiceId) : '';
+  let parallel: boolean | undefined = local && synthesisProcess(model, 1) !== model ? undefined : false;
   let stopped = false;
   let cancelled = false;
   let started = false;
@@ -690,13 +694,14 @@ export function createLiveSpeechPlayback(liveId: string, onError?: () => void) {
     // even while paused. Text farther ahead stays cheap and cancellable.
     for (const [index, phrase] of pcmParts.slice(0, 2).entries()) {
       if (phrase.reader) continue;
-      if (index && !pcmParts[index - 1].canFollow) break;
+      if (phrase.part > 0 && parallel === undefined) break;
+      if (index && !parallel && !pcmParts[index - 1].canFollow) break;
       const allowNext = () => {
         if (phrase.canFollow) return;
         phrase.canFollow = true;
         preparePcm();
       };
-      const frames = local ? localSpeechFrames(model, phrase.text, settings.voiceId)
+      const frames = local ? localSpeechFrames(parallel ? synthesisProcess(model, phrase.part) : model, phrase.text, settings.voiceId)
         : serverPhrase(phrase.part, phrase.text, allowNext);
       phrase.reader = new ReadableStream<SpeechPcm>({
         async pull(controller) {
@@ -723,6 +728,12 @@ export function createLiveSpeechPlayback(liveId: string, onError?: () => void) {
   const playPcm = async () => {
     await readyToPlay;
     pcmActive = true;
+    if (parallel === undefined && local && current() && !stopped) {
+      void window.electronAPI.allowParallelSpeech(model).catch(() => false).then(allowed => {
+        parallel = allowed;
+        preparePcm();
+      });
+    }
     preparePcm();
     const read = async (discard: boolean) => {
       while (!cancelled && scopeCurrent() && (discard || current())) {

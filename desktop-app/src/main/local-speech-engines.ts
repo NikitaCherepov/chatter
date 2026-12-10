@@ -4,9 +4,10 @@ import { ChimeraSpeech } from './chimera-speech';
 import { KittenSpeech } from './kitten-speech';
 import { PiperSpeech } from './piper-speech';
 import { listPiperVoices, resolvePiperModel } from './piper-voices';
-import { LOCAL_SPEECH_MODELS, type LocalSpeechDefinition, type LocalSpeechModelInfo, type LocalSpeechVoice } from './local-speech-catalog';
+import { LOCAL_SPEECH_MODELS, synthesisProcess, type LocalSpeechDefinition, type LocalSpeechId, type LocalSpeechModelInfo, type LocalSpeechVoice } from './local-speech-catalog';
 import type { LocalSpeech } from './local-speech';
 import type { SpeechModels } from './speech-models';
+import { measureSpeechHeadroom } from './speech-capacity';
 
 interface LocalSpeechDriver {
   engine: LocalSpeech;
@@ -39,13 +40,22 @@ function createDriver(model: LocalSpeechDefinition, bundledDir: string, packages
 }
 
 export function createLocalSpeechEngines(bundledDir: string, packages: SpeechModels,
-  onProcessChange: (model: LocalSpeechDefinition, engine: LocalSpeech) => void) {
+  onProcessChange: (id: string, title: string, engine: LocalSpeech) => void, capacity = measureSpeechHeadroom) {
   const engines = new Map<string, LocalSpeech>();
+  const processModels = new Map<string, LocalSpeechId>();
   const drivers = LOCAL_SPEECH_MODELS.map(model => {
     const driver = createDriver(model, bundledDir, packages);
     const engine = driver.engine;
-    engine.onProcessChange = () => onProcessChange(model, engine);
+    engine.onProcessChange = () => onProcessChange(model.id, model.name, engine);
     engines.set(model.id, engine);
+    processModels.set(model.id, model.id);
+    const secondId = synthesisProcess(model.id, 1);
+    if (secondId !== model.id) {
+      const second = createDriver(model, bundledDir, packages).engine;
+      second.onProcessChange = () => onProcessChange(secondId, model.name + ' · 2', second);
+      engines.set(secondId, second);
+      processModels.set(secondId, model.id);
+    }
     return { id: model.id, driver };
   });
 
@@ -61,5 +71,26 @@ export function createLocalSpeechEngines(bundledDir: string, packages: SpeechMod
     });
   }
 
-  return { engines, listModels };
+  async function allowParallel(model: LocalSpeechId) {
+    const secondary = synthesisProcess(model, 1);
+    if (model === secondary) return false;
+    const allowed = await capacity();
+    if (!allowed) engines.get(secondary)?.closeIfIdle();
+    return allowed;
+  }
+
+  const lifecycle = new Map(LOCAL_SPEECH_MODELS.map(model => {
+    const workers = [...engines].filter(([id]) => processModels.get(id) === model.id).map(([, engine]) => engine);
+    let generation = 0;
+    return [model.id, {
+      async warm(voice: string) {
+        const request = ++generation;
+        await Promise.all([workers[0].warm(voice), workers[1] && allowParallel(model.id).then(allowed => {
+          if (allowed && request === generation) return workers[1].warm(voice);
+        })]);
+      },
+      close() { generation++; for (const engine of workers) engine.close(); },
+    }] as const;
+  }));
+  return { engines, processModels, lifecycle, listModels, allowParallel };
 }

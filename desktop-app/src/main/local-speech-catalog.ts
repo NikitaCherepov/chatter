@@ -31,6 +31,10 @@ export const LOCAL_SPEECH_MODELS = [
 
 export type LocalSpeechDefinition = typeof LOCAL_SPEECH_MODELS[number];
 export type LocalSpeechId = LocalSpeechDefinition['id'];
+export type LocalSpeechProcessId = LocalSpeechId | 'kitten:2';
+export function synthesisProcess(model: LocalSpeechId, part: number): LocalSpeechProcessId {
+  return model === 'kitten' && part % 2 === 1 ? 'kitten:2' : model;
+}
 export const DEFAULT_LOCAL_VOICE = { modelId: 'piper', voiceId: 'ruslan' } as const satisfies { modelId: LocalSpeechId; voiceId: string };
 export interface LocalSpeechModelInfo { id: LocalSpeechId; voices: LocalSpeechVoice[] }
 

@@ -1,12 +1,13 @@
 import type { InteractiveInput, InteractivePlacement, InteractiveStatus } from '../../main/interactive-types';
 import type { AppearanceShellEvent, AppearanceShellState } from '../../main/appearance-shell-types';
 import type { LocalMcpInstallPhase } from '../../main/local-mcp-spec';
-import type { LocalSpeechId, DownloadableSpeechId, LocalSpeechModelInfo } from '../../main/local-speech-catalog';
+import type { LocalSpeechProcessId, DownloadableSpeechId, LocalSpeechModelInfo } from '../../main/local-speech-catalog';
 export {};
 
 declare global {
   interface Window {
     electronAPI: {
+      allowParallelSpeech: (model: LocalSpeechProcessId) => Promise<boolean>;
       onEmbeddedWidgetVisibility: (callback:(event:{token:string;visible:boolean})=>void)=>()=>void;
       sendWidgetNativeCommand: (token: string, command: import('../../main/widget-native-tools-types').WidgetNativeCommand) => Promise<void>;
       onWidgetNativeEvent: (callback: (event: import('../../main/widget-native-tools-types').WidgetNativeEvent) => void) => () => void;
@@ -163,8 +164,8 @@ declare global {
       configureSpeechWarmup: (config: import('../../main/speech-warmup').SpeechWarmupSettings) => Promise<void>;
       localVoicePackageStatus: (modelId: DownloadableSpeechId) => Promise<import('../../main/speech-models').SpeechModelStatus>;
       localVoicePackageAction: (modelId: DownloadableSpeechId, action: import('../../main/speech-models').SpeechModelAction) => Promise<void>;
-      localSpeechPull: (engine: LocalSpeechId, id: string, start?: { voice: string; text: string }) => Promise<{ bytes: Uint8Array; sampleRate: number } | null>;
-      localSpeechStop: (engine: LocalSpeechId, id: string) => Promise<void>;
+      localSpeechPull: (engine: LocalSpeechProcessId, id: string, start?: { voice: string; text: string }) => Promise<{ bytes: Uint8Array; sampleRate: number } | null>;
+      localSpeechStop: (engine: LocalSpeechProcessId, id: string) => Promise<void>;
       getSoundsPath: () => Promise<string>;
       readSoundFile: (fileName: string) => Promise<ArrayBuffer | Uint8Array | null>;
       executeCommands: (commands: string[], options?: { background?: boolean }) => Promise<string>;

@@ -3,17 +3,18 @@ import type { LocalMcpInstallPhase } from './local-mcp-spec';
 import type { TextMenuAction, TextMenuItem } from './text-context-menu';
 import type { InteractiveInput, InteractivePlacement, InteractiveStatus } from './interactive-types';
 import type { AppearanceShellEvent, AppearanceShellState, AppearanceImageRequest, AppearanceBridgeRequest } from './appearance-shell-types';
-import type { LocalSpeechId, DownloadableSpeechId } from './local-speech-catalog';
+import type { LocalSpeechProcessId, DownloadableSpeechId } from './local-speech-catalog';
 
 contextBridge.exposeInMainWorld('electronAPI', {
   configureSpeechWarmup: (settings: import('./speech-warmup').SpeechWarmupSettings) =>
     ipcRenderer.invoke('tts:configure-warmup', settings),
   listLocalSpeechModels: () => ipcRenderer.invoke('tts:list-local-models'),
+  allowParallelSpeech: (model: LocalSpeechProcessId) => ipcRenderer.invoke('tts:allow-parallel', model),
   localVoicePackageStatus: (id: DownloadableSpeechId) => ipcRenderer.invoke('tts:local-package-status', id),
   localVoicePackageAction: (id: DownloadableSpeechId, action: import('./speech-models').SpeechModelAction) => ipcRenderer.invoke('tts:local-package-change', id, action),
-  localSpeechPull: (engine: LocalSpeechId, id: string, start?: { voice: string; text: string }) =>
+  localSpeechPull: (engine: LocalSpeechProcessId, id: string, start?: { voice: string; text: string }) =>
     ipcRenderer.invoke('tts:local-pull', engine, id, start),
-  localSpeechStop: (engine: LocalSpeechId, id: string) => ipcRenderer.invoke('tts:local-stop', engine, id),
+  localSpeechStop: (engine: LocalSpeechProcessId, id: string) => ipcRenderer.invoke('tts:local-stop', engine, id),
   onEmbeddedWidgetVisibility: (callback: (event: {token:string;visible:boolean}) => void) => { const listener = (_event: unknown, value: any) => callback(value); ipcRenderer.on('widgets:visibility', listener); return () => ipcRenderer.removeListener('widgets:visibility', listener); },
   sendWidgetNativeCommand: (token: string, command: import('./widget-native-tools-types').WidgetNativeCommand) =>
     ipcRenderer.invoke('widgets:native-command', token, command),

@@ -10,6 +10,15 @@ const { downloadableSpeechModel, DOWNLOADABLE_SPEECH_IDS } = require('../src/mai
 const { createLocalSpeechEngines } = require('../src/main/local-speech-engines.ts');
 const { SpeechModels } = require('../src/main/speech-models.ts');
 const manifest = require('../src/main/speech-model-manifest.json');
+const { hasSpeechHeadroom } = require('../src/main/speech-capacity.ts');
+
+test('parallel speech requires both CPU and memory headroom', () => {
+  const GiB = 1024 ** 3;
+  assert.equal(hasSpeechHeadroom(4, 8 * GiB, 1), false);
+  assert.equal(hasSpeechHeadroom(8, GiB, 1), false);
+  assert.equal(hasSpeechHeadroom(8, 8 * GiB, 0.25), false);
+  assert.equal(hasSpeechHeadroom(8, 8 * GiB, 0.5), true);
+});
 
 test('each driver discovers its own voices without starting workers or blocking other drivers', t => {
   const dir = mkdtempSync(join(tmpdir(), 'chatter-voice-catalog-'));

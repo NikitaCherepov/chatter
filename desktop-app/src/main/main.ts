@@ -2922,10 +2922,14 @@ function createWindow() {
     session.detector?.process(new Int16Array(buffer));
   });
 
-  const { engines: speechEngines, listModels } = createLocalSpeechEngines(bundledModelsPath(), speechModels,
-    (model, engine) => backgroundActivityRegistry.setSpeechProcess(model.id, model.name, engine.processId, () => engine.close()));
-  const warmup = new SpeechWarmup(speechEngines);
-  const closeSpeechEngines = () => { for (const engine of speechEngines.values()) engine.close(); };
+  const { engines: speechEngines, processModels, lifecycle, listModels, allowParallel } = createLocalSpeechEngines(bundledModelsPath(), speechModels,
+    (id, title, engine) => backgroundActivityRegistry.setSpeechProcess(id, title, engine.processId, () => engine.close()));
+  const warmup = new SpeechWarmup(lifecycle);
+  ipcMain.handle('tts:allow-parallel', (event, model) => {
+    assertTrustedIpcSender(event);
+    return allowParallel(model);
+  });
+  const closeSpeechEngines = () => { for (const model of lifecycle.values()) model.close(); };
   mainWindow.once('closed', closeSpeechEngines);
   app.once('before-quit', closeSpeechEngines);
   ipcMain.handle('tts:configure-warmup', (event, settings: SpeechWarmupSettings) => {
@@ -2940,7 +2944,7 @@ function createWindow() {
   ipcMain.handle('tts:local-package-change', (event, id: unknown, action: SpeechModelAction) => {
     assertTrustedIpcSender(event);
     const model = downloadableSpeechModel(id);
-    return speechModels.change(model.packageId, action, () => speechEngines.get(model.id)!.close());
+    return speechModels.change(model.packageId, action, () => lifecycle.get(model.id)!.close());
   });
   const localSpeech = (engine: string) => {
     const speech = speechEngines.get(engine);
@@ -2951,12 +2955,12 @@ function createWindow() {
     assertTrustedIpcSender(event);
     const speech = localSpeech(engine);
     const block = await speech.pull(event.sender, id, start);
-    if (!block && !warmup.shouldRetain(engine)) speech.close();
+    if (!block && !warmup.shouldRetain(processModels.get(engine)!)) speech.close();
     return block;
   });
   ipcMain.handle('tts:local-stop', (event, engine, id) => {
     assertTrustedIpcSender(event);
-    localSpeech(engine).stop(event.sender, id, !warmup.shouldRetain(engine));
+    localSpeech(engine).stop(event.sender, id, !warmup.shouldRetain(processModels.get(engine)!));
   });
   ipcMain.handle('tts:list-local-models', (event) => {
     assertTrustedIpcSender(event);

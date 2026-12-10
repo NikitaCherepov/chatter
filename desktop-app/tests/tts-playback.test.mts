@@ -35,6 +35,7 @@ vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL('../src/renderer/l
   { exports: audioExports, window: { AudioContext: TestAudioContext }, ...timers });
 const generated: any[] = [], remote: any[] = [], nativeEngines: string[] = [], liveSaves: any[] = [], fetchedAudio: string[] = [];
 const localRemainder: {bytes: Uint8Array; sampleRate: number}[] = [];
+let parallelCapacity = Promise.resolve(true);
 let requestScope = 'server-a/account-a';
 let apiBase = 'https://server-a.invalid';
 const rendererLocale = { t: (key: string) => key, language: 'en' };
@@ -47,7 +48,7 @@ vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL('../src/renderer/l
   { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText, {
   exports, console, crypto, ArrayBuffer, ReadableStream, AbortController, ...timers, speechSynthesis: speech, SpeechSynthesisUtterance: class { constructor(public text: string) {} },
   localStorage: { getItem: () => JSON.stringify(settings), setItem: (_key: string, value: string) => { settings = JSON.parse(value); } }, Event,
-  window: { dispatchEvent() {}, electronAPI: { localSpeechStop: async () => {}, localSpeechPull: (engine: string, _id: string, start?: object) => { if (!start) return Promise.resolve(localRemainder.shift() ?? null); nativeEngines.push(engine); const request = deferred(); generated.push(request); return request.promise; } } },
+  window: { dispatchEvent() {}, electronAPI: { allowParallelSpeech: () => parallelCapacity, localSpeechStop: async () => {}, localSpeechPull: (engine: string, _id: string, start?: object) => { if (!start) return Promise.resolve(localRemainder.shift() ?? null); nativeEngines.push(engine); const request = deferred(); generated.push(request); return request.promise; } } },
   require: (name: string) => name.endsWith('/local-speech-catalog') ? require('../src/main/local-speech-catalog.ts') : name.includes('audioManager') ? audioExports : name.includes('i18n') ? { default: rendererLocale }
     : { get API_BASE() { return apiBase; }, captureDesktopRequestScope: () => { const captured = requestScope; const base = apiBase; return () => requestScope === captured && apiBase === base; }, fetchTtsProviders: async () => ({ providers: [
       { id:'future', name:'Future', streamedAudio:true, voices:[{id:'alt',name:'Alt',language:'de'}] },
@@ -476,6 +477,44 @@ await flush();
 assert.equal(remote.length, stopStart + 2, 'cancelling an active lookahead cannot launch the third request');
 
 // Fill all three player slots, so a player-driven IPC loop could not reach the end of phrase one.
+settings = { ...settings, modelId: 'kitten' };
+{
+  const turn = exports.createLiveSpeechPlayback('interrupt-parallel-synthesis');
+  const first = generated.length;
+  const sounds = sources.length;
+  for (const phrase of ['First.', 'Second.', 'Third.']) turn.enqueue(phrase);
+  await flush();
+  assert.equal(generated.length, first + 2);
+  generated[first + 1].resolve(pcm);
+  await flush();
+  assert.equal(sources.length, sounds, 'second phrase cannot overtake the first');
+  turn.stop();
+  generated[first].resolve(pcm);
+  await flush();
+  assert.equal(sources.length, sounds, 'interrupted phrases must not play');
+  assert.equal(generated.length, first + 2, 'third phrase must not start after interruption');
+}
+
+// Each engine can prepare the next phrase even with a full playback buffer.
+{
+  const probe = deferred();
+  parallelCapacity = probe.promise;
+  const turn = exports.createLiveSpeechPlayback('low-headroom');
+  const first = generated.length;
+  turn.enqueue('First.'); turn.enqueue('Second.');
+  await flush();
+  assert.equal(generated.length, first + 1, 'first phrase starts during capacity measurement');
+  probe.resolve(false);
+  await flush();
+  assert.equal(generated.length, first + 1);
+  generated[first].resolve(pcm);
+  await flush();
+  assert.deepEqual(nativeEngines.slice(-2), ['kitten', 'kitten']);
+  turn.stop();
+  generated[first + 1].resolve(pcm);
+  await flush();
+  parallelCapacity = Promise.resolve(true);
+}
 for (const engine of ['piper', 'chimera', 'kitten', 'kitten-nano', 'kitten-pico']) {
   settings = { ...settings, modelId: engine };
   const first = generated.length;
@@ -484,7 +523,8 @@ for (const engine of ['piper', 'chimera', 'kitten', 'kitten-nano', 'kitten-pico'
   turn.enqueue('One.'); turn.enqueue('Two.'); turn.enqueue('Three.');
   const complete = turn.finish(23, 'One. Two. Three.', [0, 1, 2]);
   await flush();
-  assert.equal(generated.length, first + 1, 'a local engine must never overlap synthesis jobs');
+  assert.equal(generated.length, first + (engine === 'kitten' ? 2 : 1));
+  if (engine === 'kitten') assert.deepEqual(nativeEngines.slice(-2), ['kitten', 'kitten:2']);
   localRemainder.push(pcm, pcm, pcm, pcm);
   generated[first].resolve(pcm);
   await flush();

@@ -80,6 +80,10 @@ export abstract class LocalSpeech {
     void stream?.blocks.return(undefined).catch(() => {});
   }
 
+  closeIfIdle() {
+    if (!this.stream && !this.warming && !this.draining) this.close();
+  }
+
   private interrupt() {
     const stream = this.stream;
     if (!stream) return;
