@@ -181,6 +181,7 @@ export type MessageAttachment = {
 
 export type MessageAudio = {
   source_text?: string;
+  language?: string;
   url: string;
   tts_type: string;
   voice_id: string;

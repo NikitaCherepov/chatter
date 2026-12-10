@@ -5,7 +5,7 @@
  *   - TTS models: abstraction layer. Supports:
  *     1. Native engines — local streaming PCM via Electron IPC → Web Audio API
  *     2. "builtin"  — Chromium SpeechSynthesis (0 deps)
- *     3. "cartesia" — Cartesia.ai cloud TTS via backend proxy → MP3 → Web Audio API
+ *     3. Server engines — streaming PCM or saved audio via backend → Web Audio API
  *   - Each model has its own list of voices.
  *   - User selection (model + voice + volume) persisted in localStorage.
  *   - Piper + Cartesia playback use ChatterAudioManager for smooth fade-in/fade-out.
@@ -17,8 +17,8 @@ import { DEFAULT_LOCAL_VOICE, LOCAL_SPEECH_MODELS, isLocalSpeechId, type LocalSp
 import { voiceLanguageLabel } from './tts-voices';
 import { audioManager } from './audioManager';
 import i18n from '../i18n';
-import { generateTts, fetchAudioBuffer } from './api';
-import type { MessageAudio } from './api';
+import { API_BASE, captureDesktopRequestScope, fetchAudioBuffer, finishServerTtsStream, streamServerTts } from './api';
+import type { ServerTtsStreamRequest, MessageAudio } from './api';
 
 export type TtsPlaybackState = { messageId: number | null; status: 'idle' | 'loading' | 'playing' | 'paused' };
 type Listener = (playingId: number | null, state: TtsPlaybackState) => void;
@@ -40,6 +40,7 @@ export interface TtsModel {
   id: string;
   name: string;
   voices: TtsVoice[];
+  streamedAudio?: boolean;
 }
 
 // ── Config ──────────────────────────────────────────────────────────────
@@ -54,11 +55,14 @@ export interface TtsSettings {
   warmOnStartup: boolean;
 }
 
+type ServerVoiceSelection = { base: string; modelId: string; voiceId: string; lang: string };
+type StoredTtsSettings = TtsSettings & { serverVoice?: ServerVoiceSelection };
+
 const DEFAULT_TTS_SETTINGS: TtsSettings = {
   ...DEFAULT_LOCAL_VOICE, volume: 0.3, sfxVolume: 0.3, warmOnStartup: false,
 };
 
-function loadSettings(): TtsSettings {
+function loadSettings(): StoredTtsSettings {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
@@ -69,8 +73,20 @@ function loadSettings(): TtsSettings {
   return { ...DEFAULT_TTS_SETTINGS };
 }
 
+function selectedServerVoice(settings = loadSettings()): ServerVoiceSelection | undefined {
+  const voice = settings.serverVoice;
+  if (voice?.base === API_BASE && voice?.modelId === settings.modelId && voice?.voiceId === settings.voiceId
+    && typeof voice.lang === 'string') return voice;
+}
+
 function saveSettings(s: TtsSettings): void {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(s));
+  const model = remoteTtsModels().find(model => model.id === s.modelId);
+  const voice = model?.voices.find(voice => voice.id === s.voiceId);
+  const previous = selectedServerVoice();
+  const serverVoice = voice && (model?.streamedAudio || s.modelId === 'cartesia')
+    ? { base: API_BASE, modelId: s.modelId, voiceId: s.voiceId, lang: voice.lang }
+    : previous?.modelId === s.modelId && previous.voiceId === s.voiceId ? previous : undefined;
+  localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...s, serverVoice }));
 }
 
 // ── Model registry ──────────────────────────────────────────────────────
@@ -128,21 +144,31 @@ export function fetchLocalTtsModels(): Promise<TtsModel[]> {
 // ── Remote TTS providers (fetched dynamically from backend) ─────────────
 
 let cachedRemoteTtsModels: TtsModel[] | null = null;
-let remoteProvidersFetchPromise: Promise<TtsModel[]> | null = null;
+let remoteModelsScope: (() => boolean) | undefined;
+let remoteProvidersFetch: { scope: () => boolean; done: Promise<TtsModel[]> } | undefined;
+
+function remoteTtsModels(): TtsModel[] {
+  return remoteModelsScope?.() ? cachedRemoteTtsModels ?? [] : [];
+}
 
 export async function fetchRemoteTtsProviders(forceRefresh = false): Promise<TtsModel[]> {
-  if (!forceRefresh && cachedRemoteTtsModels) return cachedRemoteTtsModels;
-  if (remoteProvidersFetchPromise) return remoteProvidersFetchPromise;
+  if (!forceRefresh && cachedRemoteTtsModels && remoteModelsScope?.()) return cachedRemoteTtsModels;
+  if (remoteProvidersFetch?.scope()) return remoteProvidersFetch.done;
 
-  remoteProvidersFetchPromise = (async () => {
+  const scope = captureDesktopRequestScope();
+  const done = (async () => {
     try {
       const { fetchTtsProviders } = await import('./api');
-      const { providers } = await fetchTtsProviders();
+      if (!scope()) return [];
+      const { providers } = await fetchTtsProviders(scope);
+      if (!scope()) return [];
+      remoteModelsScope = scope;
       cachedRemoteTtsModels = providers
         .filter(provider => provider.id && provider.name && !isLocalTtsModel(provider.id))
         .map(provider => ({
           id: provider.id,
           name: provider.name,
+          streamedAudio: provider.streamedAudio,
           voices: provider.voices.map(voice => ({
             id: voice.id,
             name: voice.name,
@@ -157,15 +183,21 @@ export async function fetchRemoteTtsProviders(forceRefresh = false): Promise<Tts
       console.error('[TTS] failed to fetch remote providers:', err);
       throw err;
     } finally {
-      remoteProvidersFetchPromise = null;
+      if (remoteProvidersFetch?.scope === scope) remoteProvidersFetch = undefined;
     }
   })();
 
-  return remoteProvidersFetchPromise;
+  remoteProvidersFetch = { scope, done };
+  return done;
 }
 
 export function isLocalTtsModel(modelId: string): boolean {
   return modelId === 'builtin' || isLocalSpeechEngine(modelId);
+}
+
+export function isServerSpeechModel(id: string): boolean {
+  return !isLocalTtsModel(id) && (id === 'cartesia' || selectedServerVoice()?.modelId === id
+    || remoteTtsModels().some(model => model.id === id && model.streamedAudio === true));
 }
 
 export function getTtsModels(): TtsModel[] {
@@ -179,7 +211,7 @@ export function getTtsModels(): TtsModel[] {
       : [{ id: '__default', name: i18n.t('tts.defaultVoice'), lang: 'ru-RU' }],
   };
   return [...localModels.filter(model => model.id === DEFAULT_LOCAL_VOICE.modelId), builtin,
-    ...localModels.filter(model => model.id !== DEFAULT_LOCAL_VOICE.modelId), ...(cachedRemoteTtsModels || [])];
+    ...localModels.filter(model => model.id !== DEFAULT_LOCAL_VOICE.modelId), ...remoteTtsModels()];
 }
 
 export function getVoicesForModel(modelId: string): TtsVoice[] {
@@ -190,10 +222,20 @@ export function getVoicesForModel(modelId: string): TtsVoice[] {
 // ── Playback state ──────────────────────────────────────────────────────
 
 let playingId: number | null = null;
+let playbackScopeCurrent = () => true;
 let playbackStatus: TtsPlaybackState['status'] = 'idle';
 let paused = false;
 let ready = false;
 let provider: 'builtin' | 'buffer' = 'builtin';
+type LiveSpeechOwner = { silence: () => void };
+let livePlayback: LiveSpeechOwner | null = null;
+let livePlaybackTail = Promise.resolve();
+const livePlaybackQueue = new Set<LiveSpeechOwner>();
+
+function silenceLivePlayback() {
+  livePlayback = null;
+  for (const owner of livePlaybackQueue) owner.silence();
+}
 /** Generation ticket — incremented on every stop, so stale generation results are discarded. */
 let generationTicket = 0;
 const listeners = new Set<Listener>();
@@ -238,20 +280,20 @@ export function ttsSubscribePlaybackLevel(listener: () => void) {
 }
 
 function notify() {
-  if (playingId === null) { playbackStatus = 'idle'; paused = false; ready = false; }
+  if (playingId === null && !livePlayback) { playbackStatus = 'idle'; paused = false; ready = false; }
   const state = ttsGetPlaybackState();
   listeners.forEach((fn) => fn(playingId, state));
   syncPlaybackMeter();
 }
 export function ttsGetPlaybackState(): TtsPlaybackState { return { messageId: playingId, status: playbackStatus }; }
 export async function ttsPause(): Promise<void> {
-  if (playingId === null || paused) return;
+  if ((playingId === null && !livePlayback) || paused) return;
   paused = true; playbackStatus = 'paused'; notify();
   if (provider === 'builtin') speechSynthesis.pause();
   else if (ready) await audioManager.pause();
 }
 export async function ttsResume(): Promise<void> {
-  if (playingId === null || !paused) return;
+  if ((playingId === null && !livePlayback) || !paused) return;
   paused = false; playbackStatus = ready ? 'playing' : 'loading'; notify();
   if (provider === 'builtin') speechSynthesis.resume();
   else await audioManager.resume();
@@ -270,7 +312,7 @@ export function ttsIsPlaying(): number | null {
 
 // ── Text cleaning ──────────────────────────────────────────────────────
 
-function cleanText(raw: string): string {
+export function cleanText(raw: string): string {
   let t = raw;
   t = t.replace(/!\[[^\]]*\]\([^)]*\)/g, '');
   t = t.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1');
@@ -278,7 +320,8 @@ function cleanText(raw: string): string {
   t = t.replace(/```[\s\S]*?```/g, '');
   t = t.replace(/`([^`]+)`/g, '$1');
   t = t.replace(/^#{1,6}\s+/gm, '');
-  t = t.replace(/\n{2,}/g, '. ').replace(/\n/g, ' ').replace(/\s+/g, ' ').trim();
+  t = t.replace(/([.!?…。！？]["»”’)\]]*)[ \t]*\n(?:[ \t]*\n)+/gu, '$1 ')
+    .replace(/\n{2,}/g, '. ').replace(/\n/g, ' ').replace(/\s+/g, ' ').trim();
   return t;
 }
 
@@ -288,7 +331,14 @@ function normalizeVoiceLanguage(language: string | undefined): string {
 
 function getVoiceLanguage(modelId: string, voiceId: string): string {
   const voice = getVoicesForModel(modelId).find((item) => item.id === voiceId);
-  return normalizeVoiceLanguage(voice?.lang);
+  if (voice?.lang) return normalizeVoiceLanguage(voice.lang);
+  const persisted = selectedServerVoice();
+  if (persisted?.modelId === modelId && persisted.voiceId === voiceId && persisted.lang) {
+    return normalizeVoiceLanguage(persisted.lang);
+  }
+  return isServerSpeechModel(modelId)
+    ? normalizeVoiceLanguage(i18n.resolvedLanguage || i18n.language).split('-')[0]
+    : 'en';
 }
 
 function getPreviewText(language: string): string {
@@ -325,24 +375,37 @@ export async function unloadSpeechProcess(engine: string, pid: number): Promise<
   else await ttsStop();
 }
 
-async function playLocalSpeech(engine: LocalSpeechId, text: string, voice: string, volume: number, onStart?: () => void, shouldPause?: () => boolean) {
+type SpeechPcm = { bytes: Uint8Array; sampleRate: number };
+
+async function* localSpeechFrames(engine: LocalSpeechId, text: string, voice: string): AsyncGenerator<SpeechPcm, void> {
   const id = crypto.randomUUID();
   localStream = { engine, id };
   let start: { voice: string; text: string } | undefined = { voice, text };
   try {
-    await audioManager.playPcmStream(() => {
-      if (localStream?.id !== id) return Promise.resolve(null);
-      const block = window.electronAPI.localSpeechPull(engine, id, start);
+    while (localStream?.id === id) {
+      const block = await window.electronAPI.localSpeechPull(engine, id, start);
+      if (!block || localStream?.id !== id) return;
       start = undefined;
-      return block;
-    }, volume, onStart, shouldPause);
+      yield block;
+    }
   } finally {
     if (localStream?.id === id) cancelLocalSpeech();
   }
 }
 
+async function playLocalSpeech(engine: LocalSpeechId, text: string, voice: string, volume: number, onStart?: () => void, shouldPause?: () => boolean) {
+  const frames = localSpeechFrames(engine, text, voice);
+  try {
+    await audioManager.playPcmStream(async () => {
+      const frame = await frames.next();
+      return frame.done ? null : frame.value;
+    }, volume, onStart, shouldPause);
+  } finally { await frames.return(); }
+}
+
 async function speakLocal(engine: LocalSpeechId, messageId: number, text: string, settings: TtsSettings, onError?: (error: Error) => void) {
   const ticket = ++generationTicket;
+  playbackScopeCurrent = captureDesktopRequestScope();
   provider = 'buffer'; ready = false; paused = false; playbackStatus = 'loading';
   playingId = messageId;
   notify();
@@ -360,7 +423,12 @@ async function speakLocal(engine: LocalSpeechId, messageId: number, text: string
   }
 }
 
-export async function ttsStop(): Promise<void> {
+export function ttsStop(): Promise<void> {
+  silenceLivePlayback();
+  return stopCurrentAudio();
+}
+
+async function stopCurrentAudio() {
   cancelLocalSpeech();
   generationTicket++; // invalidate any in-flight generation
   playingId = null;
@@ -371,59 +439,269 @@ export async function ttsStop(): Promise<void> {
 
 // ── Cartesia: generate via backend API and play ────────────────────────
 
-async function cartesiaSpeak(
+async function playSavedSpeech(url: string, volume: number, current: () => boolean) {
+  const audio = await fetchAudioBuffer(url);
+  if (!current()) return;
+  await audioManager.playBuffer(audio, volume, false, () => { if (current()) playbackStarted(); }, () => paused, true);
+}
+
+async function playServerSpeechRequest(request: ServerTtsStreamRequest, volume: number, current: () => boolean,
+  scopeCurrent: () => boolean, onAudio?: (audio: MessageAudio) => void) {
+  const frames = streamServerTts(request, scopeCurrent);
+  let receivedAudio = false;
+  let ended = false;
+  let saved: MessageAudio | undefined;
+  const read = async () => {
+    if (ended) return null;
+    if (!scopeCurrent()) {
+      ended = true;
+      await frames.return(undefined);
+      return null;
+    }
+    try {
+      const frame = await frames.next();
+      if (!scopeCurrent()) {
+        ended = true;
+        await frames.return(undefined);
+        return null;
+      }
+      if (!frame.done) {
+        receivedAudio = true;
+        return frame.value;
+      }
+      ended = true;
+      saved = frame.value;
+      if (saved && scopeCurrent()) onAudio?.(saved);
+      return null;
+    } catch (error) {
+      ended = true;
+      throw error;
+    }
+  };
+  try {
+    if (current()) await audioManager.playPcmStream(read, volume, () => { if (current()) playbackStarted(); }, () => paused);
+  } finally {
+    // Playback and a requested take have separate lifetimes. Drain after mute or replacement
+    // so the server can complete the take and report its saved audio without buffering it here.
+    while (!ended && await read()) { /* discard PCM */ }
+  }
+  if (!receivedAudio && saved?.url && current()) await playSavedSpeech(saved.url, volume, current);
+}
+
+const latestServerSpeechRequest = new Map<number, number>();
+const liveFinalizations = new Map<string, { scopeCurrent: () => boolean; done: Promise<MessageAudio | undefined> }>();
+const finalizationKey = (messageId: number, text: string) => JSON.stringify([messageId, text]);
+
+async function speakServer(
   messageId: number,
   text: string,
+  settings: TtsSettings,
   existingAudio: MessageAudio | null | undefined,
+  options: { regenerate?: boolean; messageContent?: string; onError?: (error: Error) => void },
   onAudioGenerated?: (messageId: number, audio: MessageAudio) => void,
-  onError?: (error: Error) => void,
 ): Promise<void> {
   const ticket = ++generationTicket;
+  const scopeCurrent = captureDesktopRequestScope();
+  playbackScopeCurrent = scopeCurrent;
+  const current = () => scopeCurrent() && ticket === generationTicket;
+  const finalization = liveFinalizations.get(finalizationKey(messageId, text));
   provider = 'buffer'; paused = false; ready = false; playbackStatus = 'loading';
   playingId = messageId;
   notify();
-  await audioManager.stopWithFade(150);
-  if (ticket !== generationTicket) return;
-
-  const settings = loadSettings();
-
+  latestServerSpeechRequest.set(messageId, ticket);
   try {
-    let audioBuffer: ArrayBuffer;
-    let generatedAudio: MessageAudio | null = null;
-
-    if (existingAudio?.url && (!existingAudio.source_text || existingAudio.source_text === text)) {
-      // Audio already generated — just download and play
-      audioBuffer = await fetchAudioBuffer(existingAudio.url);
+    await audioManager.stopWithFade(150);
+    if (finalization?.scopeCurrent()) {
+      const audio = await finalization.done;
+      if (!current()) return;
+      if (!options.regenerate && audio?.url) {
+        await playSavedSpeech(audio.url, settings.volume, current);
+        return;
+      }
+    }
+    if (!scopeCurrent()) return;
+    if (existingAudio?.url && !options.regenerate && (!existingAudio.source_text || existingAudio.source_text === text)) {
+      if (current()) await playSavedSpeech(existingAudio.url, settings.volume, current);
     } else {
-      // Generate new audio via backend
-      const language = getVoiceLanguage('cartesia', settings.voiceId);
-      const result = await generateTts(text, settings.voiceId, language, messageId);
-      if (ticket !== generationTicket) return;
-
-      generatedAudio = { url: result.audio_url, tts_type: result.tts_type, voice_id: result.voice_id, source_text: text };
-      onAudioGenerated?.(messageId, generatedAudio);
-
-      audioBuffer = await fetchAudioBuffer(result.audio_url);
+      await playServerSpeechRequest({ provider: settings.modelId, text, voice_id: settings.voiceId,
+        language: getVoiceLanguage(settings.modelId, settings.voiceId),
+        message_id: messageId, message_content: options.messageContent, regenerate: options.regenerate }, settings.volume, current, scopeCurrent, audio => {
+        if (latestServerSpeechRequest.get(messageId) === ticket) onAudioGenerated?.(messageId, audio);
+      });
     }
-
-    if (ticket !== generationTicket) return;
-
-    if (paused) await audioManager.pause();
-    if (ticket !== generationTicket) return;
-    await audioManager.playBuffer(audioBuffer, settings.volume, false, () => { if (ticket === generationTicket) playbackStarted(); }, () => paused, true);
-
-    if (ticket === generationTicket && playingId === messageId) {
-      playingId = null;
-      notify();
+  } catch (error) {
+    if (current()) {
+      console.error('[TTS:' + settings.modelId + ']', error);
+      options.onError?.(error instanceof Error ? error : new Error(String(error)));
     }
-  } catch (err) {
-    console.error('[TTS:cartesia] error:', err);
-    if (ticket === generationTicket) onError?.(err instanceof Error ? err : new Error(String(err)));
-    if (ticket === generationTicket && playingId === messageId) {
-      playingId = null;
-      notify();
-    }
+  } finally {
+    if (latestServerSpeechRequest.get(messageId) === ticket) latestServerSpeechRequest.delete(messageId);
+    if (ticket === generationTicket) { playingId = null; notify(); }
   }
+}
+
+export function createLiveSpeechPlayback(liveId: string) {
+  const scopeCurrent = captureDesktopRequestScope();
+  const settings = loadSettings();
+  const model = settings.modelId;
+  const server = isServerSpeechModel(model);
+  const local = isLocalSpeechEngine(model);
+  const language = server ? getVoiceLanguage(model, settings.voiceId) : '';
+  let stopped = false;
+  let cancelled = false;
+  let started = false;
+  let sealed = false;
+  let partIndex = 0;
+  let readyToPlay = Promise.resolve();
+  let queued = Promise.resolve();
+  let finishing: Promise<MessageAudio | undefined> | undefined;
+  let finishBuiltin: (() => void) | undefined;
+  let releasePlayback: (() => void) | undefined;
+  let completedMessageId: number | null = null;
+  let wakeReader: (() => void) | undefined;
+  const pcmParts: { part: number; text: string }[] = [];
+  const wake = () => { wakeReader?.(); wakeReader = undefined; };
+  const submitted = new Set<number>();
+  const release = () => {
+    livePlaybackQueue.delete(owner);
+    releasePlayback?.();
+  };
+  const owner: LiveSpeechOwner = { silence: () => {
+    stopped = true;
+    wake();
+    finishBuiltin?.();
+    release();
+  } };
+  const current = () => scopeCurrent() && livePlayback === owner;
+  const start = () => {
+    started = true;
+    const predecessor = livePlaybackTail;
+    const released = new Promise<void>(resolve => { releasePlayback = resolve; });
+    livePlaybackQueue.add(owner);
+    livePlaybackTail = predecessor.then(() => released);
+    readyToPlay = predecessor.then(async () => {
+      if (stopped || !scopeCurrent()) { owner.silence(); return; }
+      if (previewPlaying) stopPreviewPlayback();
+      const stopPrevious = stopCurrentAudio();
+      livePlayback = owner;
+      playbackScopeCurrent = scopeCurrent;
+      playingId = completedMessageId;
+      provider = local || server ? 'buffer' : 'builtin';
+      ready = false;
+      playbackStatus = 'loading';
+      notify();
+      await stopPrevious;
+    });
+  };
+  const playBuiltin = (text: string) => new Promise<void>(resolve => {
+    const utterance = new SpeechSynthesisUtterance(text);
+    const voice = pickBuiltinVoice(settings.voiceId);
+    if (voice) utterance.voice = voice;
+    utterance.lang = voice?.lang || i18n.resolvedLanguage || i18n.language || 'en';
+    utterance.volume = settings.volume;
+    const finish = () => { finishBuiltin = undefined; resolve(); };
+    finishBuiltin = finish;
+    utterance.onstart = () => { if (current()) playbackStarted(); };
+    utterance.onend = finish;
+    utterance.onerror = finish;
+    speechSynthesis.speak(utterance);
+  });
+
+  let pcmStarted = false;
+  const playPcm = async () => {
+    await readyToPlay;
+    let source: AsyncGenerator<SpeechPcm, MessageAudio | void> | undefined;
+    let activePart = -1;
+    const read = async (discard: boolean): Promise<SpeechPcm | null> => {
+      while (!cancelled && scopeCurrent() && (discard || current())) {
+        if (!source) {
+          const next = pcmParts.shift();
+          if (!next) {
+            if (sealed) return null;
+            await new Promise<void>(resolve => { wakeReader = resolve; });
+            continue;
+          }
+          activePart = next.part;
+          if (local) source = localSpeechFrames(model, next.text, settings.voiceId);
+          else source = streamServerTts({ provider: model, text: next.text, voice_id: settings.voiceId, language,
+            live_id: liveId, part: next.part }, scopeCurrent);
+        }
+        try {
+          const frame = await source.next();
+          if (!scopeCurrent()) return null;
+          if (!frame.done) return frame.value;
+          submitted.add(activePart);
+        } catch (error) {
+          if (!cancelled && scopeCurrent() && (server || current())) console.error('[TTS] live speech:', error);
+        }
+        source = undefined;
+      }
+      return null;
+    };
+    try {
+      if (current()) await audioManager.playPcmStream(() => read(false), settings.volume,
+        () => { if (current()) playbackStarted(); }, () => paused);
+    } finally {
+      if (server) while (await read(true)) { /* discard PCM after mute */ }
+      await source?.return(undefined);
+    }
+  };
+
+  return {
+    enqueue(rawPhrase: string): number {
+      const text = cleanText(rawPhrase);
+      if (cancelled || !scopeCurrent() || !text || sealed || (server && partIndex >= 128)) return -1;
+      const part = partIndex++;
+      if (!started && !stopped) start();
+      if (local || server) {
+        pcmParts.push({ part, text });
+        wake();
+        if (!pcmStarted) {
+          pcmStarted = true;
+          queued = playPcm().catch(error => { console.error('[TTS] live playback:', error); });
+        }
+      } else {
+        queued = queued.then(async () => {
+          await readyToPlay;
+          if (current()) await playBuiltin(text);
+        });
+      }
+      return part;
+    },
+    finish(messageId: number, finalRawText: string, finalParts: number[], messageContent?: string): Promise<MessageAudio | undefined> {
+      if (finishing) return finishing;
+      sealed = true;
+      wake();
+      completedMessageId = messageId;
+      if (current()) { playingId = messageId; notify(); }
+      const text = cleanText(finalRawText);
+      const parts = [...finalParts];
+      const canSave = !cancelled && server && Boolean(text) && parts.length > 0 && scopeCurrent();
+      const key = finalizationKey(messageId, text);
+      finishing = queued.then(async () => {
+        if (livePlayback === owner) { livePlayback = null; playingId = null; notify(); }
+        release();
+        if (!canSave || !scopeCurrent() || parts.some(part => !submitted.has(part))) return;
+        const audio = await finishServerTtsStream(liveId, messageId, text, parts, messageContent, scopeCurrent);
+        if (scopeCurrent()) return audio;
+      }).catch(error => {
+        if (scopeCurrent()) console.error('[TTS] could not save live speech:', error);
+        return undefined;
+      }).finally(() => {
+        if (liveFinalizations.get(key)?.done === finishing) liveFinalizations.delete(key);
+      });
+      if (canSave) liveFinalizations.set(key, { scopeCurrent, done: finishing });
+      return finishing;
+    },
+    stop() {
+      if (!finishing) cancelled = true;
+      if (livePlayback === owner) {
+        livePlayback = null;
+        owner.silence();
+        void stopCurrentAudio();
+      } else owner.silence();
+    },
+  };
 }
 
 // ── Core speak ─────────────────────────────────────────────────────────
@@ -433,9 +711,9 @@ export function ttsSpeak(
   rawText: string,
   audio?: MessageAudio | null,
   onAudioGenerated?: (messageId: number, audio: MessageAudio) => void,
-  options?: { regenerate?: boolean; onError?: (error: Error) => void },
+  options?: { regenerate?: boolean; messageContent?: string; onError?: (error: Error) => void },
 ): void {
-  if (playingId === messageId && !options?.regenerate) {
+  if (playingId === messageId && playbackScopeCurrent() && !options?.regenerate) {
     ttsStop();
     return;
   }
@@ -446,6 +724,7 @@ export function ttsSpeak(
   const settings = loadSettings();
 
   if (previewPlaying) stopPreviewPlayback();
+  silenceLivePlayback();
   cancelLocalSpeech();
   speechSynthesis.cancel();
   if (isLocalSpeechEngine(settings.modelId)) {
@@ -453,15 +732,15 @@ export function ttsSpeak(
     return;
   }
 
-  if (settings.modelId === 'cartesia') {
-    // Cartesia is async — fire and forget
-    cartesiaSpeak(messageId, text, options?.regenerate ? null : audio, onAudioGenerated, options?.onError);
+  if (isServerSpeechModel(settings.modelId)) {
+    void speakServer(messageId, text, settings, audio, options ?? {}, onAudioGenerated);
     return;
   }
 
   // Builtin (SpeechSynthesis) — synchronous API
   audioManager.abort();
   const ticket = ++generationTicket;
+  playbackScopeCurrent = captureDesktopRequestScope();
   provider = 'builtin'; paused = false; ready = false; playbackStatus = 'loading';
 
   const utterance = new SpeechSynthesisUtterance(text);
@@ -521,7 +800,7 @@ function stopPreviewPlayback(): void {
 }
 
 export async function ttsPreview(modelId: string, voiceId: string, options?: { volume?: number; signal?: AbortSignal; throwOnError?: boolean }): Promise<void> {
-  if (playingId !== null) void ttsStop();
+  if (playingId !== null || livePlayback) void ttsStop();
   stopPreviewPlayback();
   if (options?.signal?.aborted) return;
   const ticket = previewTicket;
@@ -620,7 +899,8 @@ export async function playSfx(filename: string): Promise<void> {
 // ── Settings helpers ───────────────────────────────────────────────────
 
 export function getTtsSettings(): TtsSettings {
-  return loadSettings();
+  const { serverVoice: _serverVoice, ...settings } = loadSettings();
+  return settings;
 }
 
 let warmupSyncStarted = false;

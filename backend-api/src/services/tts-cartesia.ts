@@ -6,6 +6,8 @@
  */
 
 import dotenv from 'dotenv';
+import { CartesiaLiveSpeech } from './cartesia-live.js';
+import type { TtsProvider } from './tts-stream.js';
 dotenv.config();
 
 const CARTESIA_API_KEY = process.env.CARTESIA_API_KEY || '';
@@ -91,19 +93,11 @@ export type GenerateTtsResult = {
   contentType: string;
 };
 
-export async function generateTtsAudio(
-  text: string,
-  voiceId: string,
-  language: string = 'ru',
-): Promise<GenerateTtsResult> {
-  const body = {
-    model_id: DEFAULT_MODEL,
-    transcript: text,
-    voice: { mode: 'id', id: voiceId },
-    output_format: { container: 'mp3', sample_rate: 44100 },
-    language,
-  };
+type CartesiaOutput =
+  | { container: 'mp3'; sample_rate: 44100 }
+  | { container: 'raw'; encoding: 'pcm_s16le'; sample_rate: 24000 };
 
+async function requestTts(text: string, voiceId: string, language: string, output: CartesiaOutput, signal?: AbortSignal) {
   const res = await fetch(`${CARTESIA_BASE_URL}/tts/bytes`, {
     method: 'POST',
     headers: {
@@ -111,14 +105,48 @@ export async function generateTtsAudio(
       'Cartesia-Version': CARTESIA_VERSION,
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify(body),
+    signal,
+    body: JSON.stringify({
+      model_id: DEFAULT_MODEL,
+      transcript: text,
+      voice: { mode: 'id', id: voiceId },
+      output_format: output,
+      language,
+    }),
   });
-
   if (!res.ok) {
-    const errBody = await res.text().catch(() => '');
-    throw new Error(`Cartesia TTS API error: ${res.status} ${errBody}`);
+    const body = await res.text().catch(() => '');
+    throw new Error(`Cartesia TTS API error: ${res.status} ${body}`);
   }
+  return res;
+}
 
+export const cartesiaStreamingProvider: TtsProvider = {
+  available: isCartesiaConfigured,
+  sampleRate: 24000,
+  async *stream({ text, voiceId, language }, signal) {
+    const result = await requestTts(text, voiceId, language, { container: 'raw', encoding: 'pcm_s16le', sample_rate: 24000 }, signal);
+    if (!result.body) throw new Error('Empty Cartesia stream');
+    const reader = result.body.getReader();
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) return;
+        yield value;
+      }
+    } finally { await reader.cancel().catch(() => {}); }
+  },
+  createLive: ({ voiceId, language }) => new CartesiaLiveSpeech({
+    apiKey: CARTESIA_API_KEY, version: CARTESIA_VERSION, model: DEFAULT_MODEL, voice: voiceId, language,
+  }),
+};
+
+export async function generateTtsAudio(
+  text: string,
+  voiceId: string,
+  language: string = 'ru',
+): Promise<GenerateTtsResult> {
+  const res = await requestTts(text, voiceId, language, { container: 'mp3', sample_rate: 44100 });
   const arrayBuffer = await res.arrayBuffer();
   return {
     audioBuffer: Buffer.from(arrayBuffer),

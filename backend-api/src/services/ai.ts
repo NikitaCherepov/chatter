@@ -7274,6 +7274,7 @@ const sendMessageThroughAiInternal = async (
     isDesktop?: boolean;
     clientViewId?:string;
     isVoice?: boolean;
+    voiceRequestId?: string;
     diceRollMode?: boolean;
     diceRollForceValue?: number;
     onDesktopAction?: (action: DesktopActionPayload) => Promise<void> | void;
@@ -8074,9 +8075,11 @@ const sendMessageThroughAiInternal = async (
     ? `\n\n[DYNAMIC CONTEXT]\nCurrent user time is available via the get_user_time tool. Do not guess current date/time: call get_user_time when it matters for answering or scheduling.${avatarControlEnabled ? '\nCurrent pixel avatar state is available via the get_avatar_state tool. To change emotions, use set_display_state.' : ''}`
     : '';
   const avatarPromptHint = currentModelSupportsTools && avatarControlEnabled && options?.displayManifest ? AVATAR_PROMPT_HINT : '';
-  const voicePromptHint = options?.isVoice ? `\n\nSTRICTLY, MANDATORY RIGHT NOW, OBLIGATORY!!! follow:\n1. Answer as BRIEFLY as possible. as BRIEF and natural as possible, like in spoken dialogue.\n2. NO long lists, Markdown tables or code blocks, unless directly asked.\n3. Use conversational style. as BRIEF and COMFORTABLE as possible for listening and substantive. 4. Replace symbols with words: Replace any technical symbols, abbreviations and units of measurement with their full verbal names.
-   - Forbidden: "%", "°C", "m/s", "km/h", "$", "rub."
-   - Must write: "percent", "degrees Celsius", "meters per second", "kilometers per hour", "dollars", "rubles".` : '';
+  const voicePromptHint = options?.isVoice ? `[VOICE REPLY]
+Write concise, natural speech in the user's language. Start with a short, complete sentence that directly addresses the request, then give any necessary detail in short sentences. Use words for symbols and units. Avoid long lists, tables and code blocks unless the user asks for them.
+Before using a tool, briefly tell the user what you are going to do in ordinary assistant text. One spoken introduction covers a group of related calls.
+
+` : '';
   const pinnedMacros = options?.activeMacros?.filter(m => m.pinned) ?? [];
   const pinnedHint = pinnedMacros.length > 0
     ? `\n\n[PINNED MACROS]\nUser has frequently used macros: ${pinnedMacros.map(m => `"${m.title}"`).join(', ')}. If the user's request clearly matches the purpose of one of them — call list_my_macros to check details, then execute_macro to run it.`

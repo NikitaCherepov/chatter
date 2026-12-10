@@ -229,7 +229,13 @@ export function onBackendRestored(callback: () => void) {
   };
 }
 
-export async function apiFetchResponse(path: string, options: RequestInit = {}): Promise<Response> {
+export async function apiFetchResponse(path: string, options: RequestInit = {}, scopeCurrent?: () => boolean): Promise<Response> {
+  const guard = (response?: Response) => {
+    if (!scopeCurrent || scopeCurrent()) return;
+    void response?.body?.cancel().catch(() => {});
+    throw new Error('api_scope_changed');
+  };
+  guard();
   const tokens = loadTokens();
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -243,6 +249,7 @@ export async function apiFetchResponse(path: string, options: RequestInit = {}):
   if (connection?.key) headers['X-Chatter-Server-Key'] = connection.key;
 
   const res = await fetchWithRecovery(`${API_BASE}${path}`, { ...options, headers });
+  guard(res);
 
   const refreshExcludedPaths = new Set([
     '/api/v1/auth/login',
@@ -252,14 +259,17 @@ export async function apiFetchResponse(path: string, options: RequestInit = {}):
 
   if (res.status === 401 && tokens?.refresh_token && !refreshExcludedPaths.has(path)) {
     const refreshed = await refreshToken(tokens.refresh_token);
+    guard();
     if (refreshed) {
       saveTokens(refreshed);
       // Reconnect WebSocket with new token
       reconnectAuthenticatedWebSocket();
       headers['Authorization'] = `Bearer ${refreshed.access_token}`;
       const retry = await fetchWithRecovery(`${API_BASE}${path}`, { ...options, headers });
+      guard(retry);
       if (!retry.ok) {
         const body = await retry.json().catch(() => ({}));
+        guard();
         if (retry.status === 401) clearTokens();
         throw new ApiError(retry.status, body.error || 'unknown_error', body);
       }
@@ -277,7 +287,7 @@ export async function apiFetchResponse(path: string, options: RequestInit = {}):
   return res;
 }
 
-export async function apiFetch<T>(path:string,options:RequestInit={}):Promise<T>{return (await apiFetchResponse(path,options)).json();}
+export async function apiFetch<T>(path:string,options:RequestInit={},scopeCurrent?:()=>boolean):Promise<T>{return (await apiFetchResponse(path,options,scopeCurrent)).json();}
 
 export class ApiError extends Error {
   constructor(
@@ -1100,11 +1110,11 @@ let wsTokenRefreshPromise: Promise<boolean> | null = null;
 
 export type RoomEvent = { stream_id?: string; sequence?: number; content?: string; reasoning_content?: string; created_at?: number; regenerate_message_id?: number | null } & (
   | { type: 'room_user_message'; chat_id: number; message_id: number | null; timeline_index?: number; sender_user_id: number; text: string; view_id?:string; images?: MessageImage[]; attachments?: MessageAttachment[]; questionnaire_response?: import('./message-questionnaires').QuestionnaireResponse }
-  | { type: 'chat_agent_start'; chat_id: number; agent_id: number | null; agent_name: string; owner_user_id: number; reason: 'mention' | 'auto' | 'manual'; prompt_id?: number | null; prompt_name?: string | null; prompt_image_url?: string | null }
+  | { type: 'chat_agent_start'; chat_id: number; agent_id: number | null; agent_name: string; owner_user_id: number; initiator_user_id?: number; is_voice?: boolean; view_id?: string; voice_request_id?: string; speech_text?: string; intermediate_messages?: string[]; reason: 'mention' | 'auto' | 'manual'; prompt_id?: number | null; prompt_name?: string | null; prompt_image_url?: string | null }
   | { type: 'chat_agent_token'; chat_id: number; agent_id: number | null; text: string }
   | { type: 'chat_agent_reasoning'; chat_id: number; agent_id: number | null; text: string }
-  | { type: 'chat_agent_done'; chat_id: number; agent_id: number | null; owner_user_id: number; initiator_user_id: number; is_voice?: boolean; view_id?:string; result: any }
-  | { type: 'chat_agent_error'; chat_id: number; agent_id: number | null; error: string; message?: string }
+  | { type: 'chat_agent_done'; chat_id: number; agent_id: number | null; owner_user_id: number; initiator_user_id: number; is_voice?: boolean; view_id?:string; voice_request_id?: string; result: any }
+  | { type: 'chat_agent_error'; chat_id: number; agent_id: number | null; initiator_user_id?: number; is_voice?: boolean; view_id?: string; voice_request_id?: string; error: string; message?: string }
   | { type: 'room_message_variant_changed'; chat_id: number; message: Message; initiator_user_id: number }
   | { type: 'chat_intermediate'; chat_id: number; text: string }
   | { type: 'chat_tool_status'; chat_id: number; text: string; call?: ToolCall }
@@ -1604,6 +1614,7 @@ export async function sendChatTrigger(input: {
   displayManifest?: { moods: string[]; reactions: string[] };
   currentDisplayState?: DisplayStatePayload | null;
   isVoice?: boolean;
+  voiceRequestId?: string;
   preferredModel?: string | null;
   regenerate_hint?: string;
   skip_user_history?: boolean;
@@ -1629,6 +1640,7 @@ export async function sendChatTrigger(input: {
     if (payload.displayManifest) msg.display_manifest = payload.displayManifest;
     if (payload.currentDisplayState) msg.current_display_state = payload.currentDisplayState;
     if (payload.isVoice) msg.is_voice = true;
+    if (payload.voiceRequestId) msg.voice_request_id = payload.voiceRequestId;
     if (payload.preferredModel) msg.preferred_model = payload.preferredModel;
     if (payload.regenerate_hint) msg.regenerate_hint = payload.regenerate_hint;
     if (payload.skip_user_history) msg.skip_user_history = true;
@@ -1696,6 +1708,7 @@ async function sendChatTriggerSSE(payload: {
   displayManifest?: { moods: string[]; reactions: string[] };
   currentDisplayState?: DisplayStatePayload | null;
   isVoice?: boolean;
+  voiceRequestId?: string;
   preferredModel?: string | null;
   regenerate_hint?: string;
   skip_user_history?: boolean;
@@ -1722,6 +1735,7 @@ async function sendChatTriggerSSE(payload: {
     if (payload.displayManifest) body.display_manifest = payload.displayManifest;
     if (payload.currentDisplayState) body.current_display_state = payload.currentDisplayState;
     if (payload.isVoice) body.is_voice = true;
+    if (payload.voiceRequestId) body.voice_request_id = payload.voiceRequestId;
     if (payload.preferredModel) body.preferred_model = payload.preferredModel;
     if (payload.regenerate_hint) body.regenerate_hint = payload.regenerate_hint;
     if (payload.skip_user_history) body.skip_user_history = true;
@@ -1795,7 +1809,8 @@ async function sendChatTriggerSSE(payload: {
       } catch (err: any) {
         console.warn('[sse] unified chat stream failed mid-stream:', err?.message || String(err));
         if (sseChatId && scopeCurrent()) {
-          dispatchRoomEvent({ type: 'chat_agent_error', chat_id: sseChatId, agent_id: null, error: 'connection_lost' });
+          dispatchRoomEvent({ type: 'chat_agent_error', chat_id: sseChatId, agent_id: null, error: 'connection_lost',
+            is_voice: payload.isVoice, view_id: payload.viewId, voice_request_id: payload.voiceRequestId });
         }
       }
     })();
@@ -3169,10 +3184,11 @@ export type RemoteTtsProvider = {
   id: string;
   name: string;
   voices: RemoteTtsVoice[];
+  streamedAudio?: boolean;
 };
 
-export async function fetchTtsProviders(): Promise<{ providers: RemoteTtsProvider[] }> {
-  return apiFetch('/api/v1/tts/providers');
+export async function fetchTtsProviders(scopeCurrent?: () => boolean): Promise<{ providers: RemoteTtsProvider[] }> {
+  return apiFetch('/api/v1/tts/providers', {}, scopeCurrent);
 }
 
 export type TranscriptionStatus = {
@@ -3205,24 +3221,65 @@ export async function fetchTtsVoicePreview(
   return apiFetch(`/api/v1/tts/preview?${params.toString()}`);
 }
 
-export type TtsGenerateResponse = {
-  audio_url: string;
-  tts_type: string;
+export interface ServerTtsStreamRequest {
+  provider: string;
   voice_id: string;
-};
+  language: string;
+  text: string;
+  message_id?: number;
+  message_content?: string;
+  regenerate?: boolean;
+  live_id?: string;
+  part?: number;
+}
 
-export async function generateTts(
-  text: string,
-  voiceId: string,
-  language: string = 'ru',
-  messageId?: number,
-): Promise<TtsGenerateResponse> {
-  const body: Record<string, unknown> = { text, voice_id: voiceId, language };
-  if (messageId) body.message_id = messageId;
-  return apiFetch('/api/v1/tts/generate', {
+export async function* streamServerTts(request: ServerTtsStreamRequest, scopeCurrent?: () => boolean): AsyncGenerator<
+  { bytes: Uint8Array; sampleRate: number }, MessageAudio | undefined
+> {
+  const response = await apiFetchResponse('/api/v1/tts/stream', {
     method: 'POST',
-    body: JSON.stringify(body),
-  });
+    body: JSON.stringify(request),
+  }, scopeCurrent);
+  if (!response.body) throw new Error('tts_stream_missing_body');
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let pending = '';
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      pending += decoder.decode(value, { stream: !done });
+      if (done && pending) pending += '\n';
+      let newline = pending.indexOf('\n');
+      while (newline !== -1) {
+        const line = pending.slice(0, newline).trim();
+        pending = pending.slice(newline + 1);
+        newline = pending.indexOf('\n');
+        if (!line) continue;
+        const frame = JSON.parse(line);
+        if (frame.type === 'error') throw new Error(frame.error || 'tts_stream_error');
+        if (frame.type === 'done') return frame.audio;
+        if (frame.type !== 'audio' || typeof frame.data !== 'string' || !Number.isInteger(frame.sample_rate)
+            || frame.sample_rate < 8_000 || frame.sample_rate > 96_000) throw new Error('tts_stream_invalid_frame');
+        const bytes = Uint8Array.from(atob(frame.data), char => char.charCodeAt(0));
+        if (bytes.length === 0 || bytes.length % 2 !== 0) throw new Error('tts_stream_invalid_audio');
+        yield { bytes, sampleRate: frame.sample_rate };
+      }
+      if (pending.length > 2_000_000) throw new Error('tts_stream_invalid_frame');
+      if (done) throw new Error('tts_stream_incomplete');
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+}
+
+export async function finishServerTtsStream(liveId: string, messageId: number, text: string, parts: number[],
+  messageContent?: string, scopeCurrent?: () => boolean): Promise<MessageAudio> {
+  const { audio } = await apiFetch<{ audio: MessageAudio }>('/api/v1/tts/stream/finish', {
+    method: 'POST',
+    body: JSON.stringify({ live_id: liveId, message_id: messageId, text, parts, message_content: messageContent }),
+  }, scopeCurrent);
+  return audio;
 }
 
 /**

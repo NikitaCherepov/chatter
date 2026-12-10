@@ -9,6 +9,7 @@ export class ChatStreamBuffer {
       stream_id: randomUUID(),
       sequence: 0,
       content: '',
+      ...(start.is_voice === true ? { speech_text: '' } : {}),
       reasoning_content: '',
       tool_status: null,
       intermediate_messages: [],
@@ -32,9 +33,13 @@ export class ChatStreamBuffer {
     }
     else if (['chat_agent_token', 'chat_agent_reasoning', 'chat_intermediate'].includes(String(payload.type))) {
       this.data.tool_status = null;
-      if (payload.type === 'chat_agent_token') this.data.content = String(this.data.content) + text;
+      if (payload.type === 'chat_agent_token') {
+        this.data.content = String(this.data.content) + text;
+        if (typeof this.data.speech_text === 'string') this.data.speech_text += text;
+      }
       else if (payload.type === 'chat_agent_reasoning') this.data.reasoning_content = String(this.data.reasoning_content) + text;
       else {
+        if (typeof this.data.speech_text === 'string') this.data.speech_text = '';
         this.data.content = typeof payload.content === 'string' ? payload.content
           : this.data.content ? `${this.data.content}\n\n${text}` : text;
         if (text.trim()) {

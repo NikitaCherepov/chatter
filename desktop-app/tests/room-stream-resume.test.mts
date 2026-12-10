@@ -4,6 +4,7 @@ import vm from 'node:vm';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const ts = require('../node_modules/typescript');
+const { LiveVoiceReply, matchesVoiceOrigin } = require('../src/renderer/lib/live-voice-reply.ts');
 const { RoomStreamBuffer, interruptedMessage } = require('../src/renderer/lib/room-stream-buffer.ts');
 const { ChatStreamBuffer } = require('../../backend-api/src/services/chat-stream-buffer.ts');
 // Exercise the actual page effect/handler with controllable HTTP timing, no model calls.
@@ -11,7 +12,7 @@ const page = fs.readFileSync(new URL('../src/renderer/pages/ChatPage.tsx', impor
 const ast=ts.createSourceFile('ChatPage.tsx',page,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
 const snippets: string[]=[];
 function find(node:any) {
-  if (ts.isVariableStatement(node) && node.declarationList.declarations.some((decl:any)=>decl.name.getText(ast)==='restoreRoomStream')) snippets.push(node.getText(ast));
+  if (ts.isVariableStatement(node) && node.declarationList.declarations.some((decl:any)=>['restoreRoomStream','syncLiveVoice','cancelVoiceReply','createVoiceReply'].includes(decl.name.getText(ast)))) snippets.push(node.getText(ast));
   if (ts.isExpressionStatement(node) && ts.isCallExpression(node.expression) && node.expression.expression.getText(ast)==='useEffect') {
     const text=node.getText(ast);
     if (text.includes('const status = await api.getRoomStreamStatus') || text.includes('return api.subscribeRoomEvents((event) =>')) snippets.push(text);
@@ -19,15 +20,35 @@ function find(node:any) {
   ts.forEachChild(node,find);
 }
 find(ast);
-assert.equal(snippets.length,3,'extract the actual restore function, sync effect and stream handler');
-const code=ts.transpileModule('(()=>{'+snippets.join('\n')+'})()',{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
+assert.equal(snippets.length,6,'extract actual stream lifecycle and voice reply callbacks');
+const code=ts.transpileModule('(()=>{'+snippets.join('\n')+';globalThis.cancelVoiceForTest=cancelVoiceReply;})()',{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
+const ttsSource = ts.createSourceFile('tts.ts',fs.readFileSync(new URL('../src/renderer/lib/tts.ts',import.meta.url),'utf8'),ts.ScriptTarget.Latest,true);
+const cleaner = ttsSource.statements.find((node: any) => ts.isFunctionDeclaration(node) && node.name?.text === 'cleanText');
+assert.ok(cleaner,'use the same normalization that TTS uses for final-only persistence');
+const cleanText = vm.runInNewContext(ts.transpileModule('('+cleaner.getText(ttsSource).replace(/^export /,'')+')',{}).outputText);
 const ref = (current:any) => ({current});
 let cleanups:Array<()=>void> = [], onEvent:any, onConnect:any, state:any, saved:any[] = [], status:any, load:any;
 const no = () => {};
+type TestPlayback = { phrases: string[]; stopped: boolean; done?: { id: number; text: string; parts: number[]; content?: string } };
+const playback = new Map<string, TestPlayback>();
+const legacySpoken: number[] = [];
+const cachedAudio = { url: '/voice.wav', tts_type: 'cartesia', voice_id: 'test', source_text: 'Вот ответ. Последняя часть без точки' };
 const context:any = {
-  desktopView:{viewId:'main'},voiceReplyChatsRef:ref(new Set()),pendingActivityRef:ref(new Map()),loadChats:no,
+  desktopView:{viewId:'main'},voiceRequests:ref(new Map()),liveVoice:ref(undefined),audibleVoice:ref(undefined),legacyVoiceMessage:ref(undefined),pendingActivityRef:ref(new Map()),loadChats:no,
+  LiveVoiceReply, matchesVoiceOrigin, composerMountedRef:ref(true),
+  cleanText,
+  createLiveSpeechPlayback:(id:string)=>{
+    const work: TestPlayback = {phrases:[],stopped:false};
+    playback.set(id,work);
+    return {
+      enqueue:(phrase:string)=>work.phrases.push(phrase)-1,
+      finish:async (messageId:number,text:string,parts:number[],content?:string)=>{work.done={id:messageId,text,parts:[...parts],content};return cachedAudio;},
+      stop:()=>{work.stopped=true;},
+    };
+  },
+  ttsSpeak:(id:number)=>legacySpoken.push(id), ttsGetPlaybackState:()=>({messageId:null}), ttsStop:no,
   RoomStreamBuffer, interruptedMessage, viewChatId:1, viewChatIdRef:ref(1), user:{id:1},
-  messageCache:{receiveVariants:no, changed:no, accept:no}, variantSwitchBusyRef:ref(false),
+  messageCache:{receiveVariants:no, changed:no, accept:no, read:()=>({messages:state.messages})}, variantSwitchBusyRef:ref(false),
   suppressNextMessageAutoScrollRef:ref(false),
   roomStreamBuffersRef:ref(new Map()), roomStreamRevisionRef:ref(new Map()), roomStreamChatIdsRef:ref(new Set()),
   roomEventAgentMsgIds:ref(new Map()), pendingUserMessageIdByChatRef:ref(new Map()), regeneratingMessageRef:ref(null),prevMsgCountRef:ref(0),
@@ -39,8 +60,10 @@ const context:any = {
   loadMessages:async (id:number,valid=()=>true)=>{const rows=await load(id);if(valid()&&context.viewChatIdRef.current===id)state.messages=rows;},
   api:{isNewspaperChat:()=>false,getRoomStreamStatus:async()=>await status(),
     onWebSocketConnect:(fn:any)=>{onConnect=fn;return no;},subscribeRoomEvents:(fn:any)=>{onEvent=fn;return no;}},
+  useCallback:(fn:any)=>fn,
   useEffect:(fn:any)=>{const cleanup=fn();if(cleanup)cleanups.push(cleanup);}, Date, console,
 };
+context.messageCacheRef=ref(context.messageCache);
 vm.createContext(context);
 const tick = async()=>{for(let i=0;i<12;i++)await Promise.resolve();};
 const mount = (id:number)=>{for(const cleanup of cleanups)cleanup();cleanups=[];context.viewChatId=id;context.viewChatIdRef.current=id;vm.runInContext(code,context);};
@@ -162,5 +185,94 @@ assert.equal(interrupted.content,'Keep this partial answer');
 assert.equal(interrupted.work_log[0].call.name,'write_file');
 assert.ok(interrupted.stream_error);assert.equal(state.sending,false);
 assert.equal(interrupted.work_log[0].call.running,false,'interrupted tools must stop spinning');
+const origin = { is_voice:true, initiator_user_id:1, view_id:'main', voice_request_id:'local-request' };
+context.voiceRequests.current.set(1,{id:'local-request',completed:new Set()});
+const wrong = new ChatStreamBuffer({...start,...origin,view_id:'another-view'});
+emit(wrong.snapshot());
+emit(wrong.event({type:'chat_agent_token',text:'Wrong window.'}));
+const foreignUser = new ChatStreamBuffer({...start,...origin,initiator_user_id:2});
+emit(foreignUser.snapshot());
+emit(foreignUser.event({type:'chat_agent_token',text:'Wrong user.'}));
+const otherRequest = new ChatStreamBuffer({...start,...origin,voice_request_id:'different-request'});
+emit(otherRequest.snapshot());
+emit(otherRequest.event({type:'chat_agent_token',text:'Wrong request.'}));
+assert.equal(playback.size,0);
+
+const voiced = new ChatStreamBuffer({...start,...origin});
+const liveId = voiced.snapshot().stream_id;
+emit(voiced.snapshot());
+emit(voiced.event({type:'chat_agent_token',text:'Да. Сейчас узнаю'}));
+assert.deepEqual(playback.get(liveId)!.phrases,['Да.'],'the first short sentence plays before the response is complete');
+emit(voiced.event({type:'chat_agent_reasoning',text:'Private reasoning.'}));
+emit(voiced.event({type:'chat_tool_status',text:'Private tooling.'}));
+assert.deepEqual(playback.get(liveId)!.phrases,['Да.']);
+const commit = voiced.event({type:'chat_intermediate',text:'Да. Сейчас узнаю',content:'Да. Сейчас узнаю'});
+emit(commit); emit(commit);
+assert.deepEqual(playback.get(liveId)!.phrases,['Да.','Сейчас узнаю'],'one public preface is spoken once');
+voiced.event({type:'chat_agent_token',text:'\n\nВот ответ. Последняя часть'});
+const missed = voiced.snapshot();
+status=async()=>({active:true,stream:missed});
+saved=state.messages.filter((message:any)=>message.id>0);
+onConnect(); await tick();
+assert.deepEqual(playback.get(liveId)!.phrases,['Да.','Сейчас узнаю','Вот ответ.'],'HTTP catch-up speaks only missed public text');
+emit(voiced.event({type:'chat_agent_token',text:' без точки'}));
+const done=voiced.event({type:'chat_agent_done',...origin,result:{message_id:92,reply_text:'Да. Сейчас узнаю\n\nВот ответ. Последняя часть без точки',final_reply_text:'Вот ответ. Последняя часть без точки',intermediate_messages:['Да. Сейчас узнаю']}});
+emit(done); await tick(); emit(done); await tick();
+assert.deepEqual(playback.get(liveId)!.phrases,['Да.','Сейчас узнаю','Вот ответ.','Последняя часть без точки']);
+assert.deepEqual(playback.get(liveId)!.done,{id:92,text:'Вот ответ. Последняя часть без точки',parts:[2,3],content:done.result.reply_text},'only final text indices are attached');
+assert.deepEqual(state.messages.find((message:any)=>message.id===92)?.audio,cachedAudio,'duplicate completion preserves the audio for this variant');
+emit({type:'chat_queue_done'});
+assert.equal(playback.get(liveId)!.stopped,false,'queue completion leaves final audio playing');
+assert.equal(context.voiceRequests.current.has(1),false);
+context.voiceRequests.current.set(1,{id:'local-request',completed:new Set()});
+const waitingForNextAgent = new ChatStreamBuffer({...start,...origin});
+emit(waitingForNextAgent.snapshot());
+assert.equal(playback.get(liveId)!.stopped,false,'an idle next agent does not interrupt final audio');
+context.cancelVoiceForTest(1);
+assert.equal(playback.get(liveId)!.stopped,true,'cancellation still stops the prior audible reply while a new reply waits');
+
+context.voiceRequests.current.set(1,{id:'old-server',completed:new Set()});
+const legacy = {type:'chat_agent_done',is_voice:true,initiator_user_id:1,view_id:'main',result:{message_id:93,reply_text:'Legacy.',final_reply_text:'Legacy.'}};
+emit(legacy); emit(legacy);
+assert.deepEqual(legacySpoken,[93],'older compatible servers retain one-shot voice playback');
+
+context.voiceRequests.current.set(1,{id:'local-request',completed:new Set()});
+const aborted = new ChatStreamBuffer({...start,...origin});
+emit(aborted.snapshot()); emit(aborted.event({type:'chat_agent_token',text:'Playing before abort.'}));
+emit(aborted.event({type:'chat_agent_done',...origin,result:{aborted:true,message_id:94,reply_text:'Partial',final_reply_text:''}}));
+assert.equal(playback.get(aborted.snapshot().stream_id)!.stopped,true);
+assert.equal(playback.get(aborted.snapshot().stream_id)!.done,undefined);
+
+context.voiceRequests.current.set(1,{id:'local-request',completed:new Set()});
+const buffered = new ChatStreamBuffer({...start,...origin});
+emit(buffered.event({type:'chat_agent_done',...origin,result:{message_id:97,reply_text:'Ответ без токенов',final_reply_text:'Ответ без токенов'}}));
+await tick();
+const bufferedWork = playback.get(buffered.snapshot().stream_id)!;
+assert.deepEqual(bufferedWork.phrases,['Ответ без токенов'],'an authoritative done event recovers nonstreaming answers');
+assert.deepEqual(bufferedWork.done!.parts,[0]);
+
+context.voiceRequests.current.set(1,{id:'local-request',completed:new Set()});
+const sseVoice = new ChatStreamBuffer({...start,...origin});
+emit(sseVoice.snapshot());
+emit(sseVoice.event({type:'chat_agent_token',text:'Первые слова.'}));
+emit({type:'chat_agent_error',is_voice:true,view_id:'main',voice_request_id:'local-request',error:'connection_lost'});
+assert.equal(playback.get(sseVoice.snapshot().stream_id)!.stopped,true,'the fallback transport can cancel only its own voice reply');
+
+const paragraphs = new LiveVoiceReply('paragraphs',context.createLiveSpeechPlayback,cleanText);
+paragraphs.update({sequence:1,speech_text:'Тепло.'});
+paragraphs.update({sequence:2,speech_text:'Тепло.\n\nЯсно. Остаток'});
+await paragraphs.finish(95,'Тепло.\n\nЯсно. Остаток');
+const paragraphAudio = playback.get('paragraphs')!;
+assert.deepEqual(paragraphAudio.phrases,['Тепло.','Ясно.','Остаток']);
+assert.equal(paragraphAudio.done!.parts.map(index=>paragraphAudio.phrases[index]).join(' '),cleanText(paragraphAudio.done!.text));
+
+const chinese = new LiveVoiceReply('chinese',context.createLiveSpeechPlayback,cleanText);
+chinese.update({sequence:1,speech_text:'你好。'});
+assert.deepEqual(playback.get('chinese')!.phrases,['你好。'],'full-width punctuation flushes without waiting for whitespace');
+chinese.update({sequence:2,speech_text:'你好。再见！'});
+await chinese.finish(96,'你好。再见！');
+assert.deepEqual(playback.get('chinese')!.phrases,['你好。','再见！']);
+assert.deepEqual(playback.get('chinese')!.done!.parts,[0,1]);
+
 for(const cleanup of cleanups)cleanup();
-console.log('PASS: actual ChatPage switching, background text, racing status/tokens, completion during status/history, late join, reconnect, regeneration and interrupted response preservation');
+console.log('PASS: actual ChatPage switching, background text, racing status/tokens, completion during status/history, late join, reconnect, regeneration, interrupted responses, scoped live voice and final-only audio');

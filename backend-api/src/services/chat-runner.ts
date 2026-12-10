@@ -129,6 +129,11 @@ const runSteps = async (
       // prompt was concurrently changed or deleted.
     }
 
+    const voice = {
+      is_voice: Boolean(step.options?.isVoice),
+      ...(step.options?.clientViewId ? { view_id: step.options.clientViewId } : {}),
+      ...(step.options?.voiceRequestId ? { voice_request_id: step.options.voiceRequestId } : {}),
+    };
     const start = {
       type: 'chat_agent_start',
       chat_id: chatId,
@@ -137,6 +142,7 @@ const runSteps = async (
       owner_user_id: step.ownerUserId,
       initiator_user_id: step.initiatorUserId,
       reason,
+      ...voice,
       prompt_id: promptId,
       prompt_name: promptName,
       prompt_image_url: promptImageUrl,
@@ -227,8 +233,7 @@ const runSteps = async (
         agent_id: agentId,
         owner_user_id: step.ownerUserId,
         initiator_user_id: step.initiatorUserId,
-        is_voice: Boolean(step.options?.isVoice),
-        ...(step.options?.clientViewId?{view_id:step.options.clientViewId}:{}),
+        ...voice,
         result,
       });
       if (result.aborted) break;
@@ -242,6 +247,8 @@ const runSteps = async (
         type: 'chat_agent_error',
         chat_id: chatId,
         agent_id: agentId,
+        initiator_user_id: step.initiatorUserId,
+        ...voice,
         error: err?.message || 'generation_failed',
       });
     }

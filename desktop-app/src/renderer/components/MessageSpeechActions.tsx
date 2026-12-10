@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
-import { getTtsSettings, ttsGetPlaybackLevel, ttsSpeak, ttsSubscribePlaybackLevel } from '../lib/tts';
+import { getTtsSettings, isServerSpeechModel, ttsGetPlaybackLevel, ttsSpeak, ttsSubscribePlaybackLevel } from '../lib/tts';
 import type { Message, MessageAudio } from '../lib/api';
 import { messageSpeechText } from '../lib/work-log-content';
 import s from './MessageSpeechActions.module.scss';
@@ -26,7 +26,7 @@ export function MessageSpeechActions({ message, playing, disabled, className, pl
   const run = (regenerate = false) => {
     const text = messageSpeechText(message);
     ttsSpeak(message.id, text, text !== message.content && !message.audio?.source_text ? null : message.audio,
-      onGenerated, { regenerate, onError: () => toast.error(t('chat.message.speechFailed')) });
+      onGenerated, { regenerate, messageContent: message.content, onError: () => toast.error(t('chat.message.speechFailed')) });
   };
   const label = playing ? t('chat.message.stopSpeaking') : message.audio?.url ? t('chat.message.playSpeech') : t('chat.message.speak');
   return <>
@@ -37,7 +37,7 @@ export function MessageSpeechActions({ message, playing, disabled, className, pl
       {level !== null && <span className={s.meter} aria-hidden="true"
         style={{ transform: "scaleX(" + (.15 + Math.sqrt(level) * .85) + ")" }} />}
     </button>
-    {message.audio?.url && model === 'cartesia' && <button type="button" className={className}
+    {message.audio?.url && isServerSpeechModel(model) && <button type="button" className={className}
       title={t('chat.message.regenerateSpeech')} aria-label={t('chat.message.regenerateSpeech')}
       disabled={disabled || playing} onClick={event => { event.stopPropagation(); run(true); }}>
       <svg {...icon} fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">

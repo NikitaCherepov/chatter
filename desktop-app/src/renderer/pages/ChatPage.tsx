@@ -55,7 +55,8 @@ import { ChatMessagesScroll, type ChatMessagesScrollHandle } from '../components
 import { useAuth } from '../lib/auth';
 import { useUnreadChats } from '../lib/useUnreadChats';
 import * as api from '../lib/api';
-import { RoomStreamBuffer, interruptedMessage } from '../lib/room-stream-buffer';
+import { RoomStreamBuffer, interruptedMessage, type RoomStreamSnapshot } from '../lib/room-stream-buffer';
+import { LiveVoiceReply, matchesVoiceOrigin } from '../lib/live-voice-reply';
 import { promoteChatInFolder } from '../lib/chat-list-order';
 import { loadChatSidebar, CHAT_LIST_PAGE_SIZE, type ChatSectionKey, type ChatSectionPaging } from '../lib/chat-sidebar-service';
 import { groupChatsByActivity, activityDay, moveActivityCount, activityGroupCounts } from '../lib/chat-date-groups';
@@ -106,7 +107,7 @@ import { openTool, handleDesktopAction, dispatchMapData, emitSuggestMacro, setTo
 import { createSpeechRecorder } from '../lib/speechRecorder';
 import { startWakeWordAudioStream, stopWakeWordAudioStream } from '../lib/wakeWordAudio';
 import { getWakeWordConfig, getWakeWordEnabled } from '../lib/wakeWordToggle';
-import { getTtsSettings, ttsSpeak, ttsPause, ttsResume, ttsStop, ttsSubscribe, ttsGetPlaybackState, type TtsPlaybackState, playSfx } from '../lib/tts';
+import { cleanText, createLiveSpeechPlayback, getTtsSettings, isServerSpeechModel, ttsSpeak, ttsPause, ttsResume, ttsStop, ttsSubscribe, ttsGetPlaybackState, type TtsPlaybackState, playSfx } from '../lib/tts';
 import { getSpeechRecognitionLanguage, getSpeechRecognitionSource } from '../lib/speechRecognition';
 import { startStreamingDictation } from '../lib/streaming-dictation';
 import { transcribeRecordedAudio } from '../lib/transcription';
@@ -1320,7 +1321,50 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   // Watchdog timers per chat: if the server never picks up a send (no ack /
   // start / queue events), roll the optimistic UI back so the composer does
   // not hang in `sending` forever.
-  const voiceReplyChatsRef=useRef(new Set<number>());
+  const voiceRequests = useRef(new Map<number, { id: string; completed: Set<string> }>());
+  const liveVoice = useRef<{ chatId: number; reply: LiveVoiceReply; finished: boolean }>();
+  const audibleVoice = useRef<{ chatId: number; reply: LiveVoiceReply }>();
+  const legacyVoiceMessage = useRef<{ chatId: number; messageId: number }>();
+  const cancelVoiceReply = useCallback((chatId?: number) => {
+    if (chatId === undefined) voiceRequests.current.clear();
+    else voiceRequests.current.delete(chatId);
+    const current = liveVoice.current;
+    const audible = audibleVoice.current;
+    if (current && (chatId === undefined || current.chatId === chatId)) {
+      current.reply.stop();
+      liveVoice.current = undefined;
+    }
+    if (audible && (chatId === undefined || audible.chatId === chatId)) {
+      if (audible.reply !== current?.reply) audible.reply.stop();
+      audibleVoice.current = undefined;
+    }
+    const legacy = legacyVoiceMessage.current;
+    if (legacy && (chatId === undefined || chatId === legacy.chatId)) {
+      if (ttsGetPlaybackState().messageId === legacy.messageId) void ttsStop();
+      legacyVoiceMessage.current = undefined;
+    }
+  }, []);
+  useEffect(() => () => cancelVoiceReply(), [api.API_BASE, user?.id, desktopView.viewId, viewChatId, cancelVoiceReply]);
+  const createVoiceReply = useCallback((chatId: number, streamId: string) => {
+    const reply = new LiveVoiceReply(streamId, id => {
+      audibleVoice.current = { chatId, reply };
+      return createLiveSpeechPlayback(id);
+    }, cleanText);
+    return reply;
+  }, []);
+  const syncLiveVoice = useCallback((chatId: number, snapshot: RoomStreamSnapshot | null | undefined) => {
+    if (!snapshot || typeof snapshot.speech_text !== 'string' || viewChatIdRef.current !== chatId) return;
+    const request = voiceRequests.current.get(chatId);
+    if (!matchesVoiceOrigin(snapshot, user?.id, desktopView.viewId, request?.id)
+      || request?.completed.has(snapshot.stream_id)) return;
+    let active = liveVoice.current;
+    if (active?.reply.streamId !== snapshot.stream_id) {
+      if (active && !active.finished) active.reply.stop();
+      active = { chatId, reply: createVoiceReply(chatId, snapshot.stream_id), finished: false };
+      liveVoice.current = active;
+    }
+    active.reply.update({ ...snapshot, speech_text: snapshot.speech_text });
+  }, [createVoiceReply, desktopView.viewId, user?.id]);
   const sendWatchdogTimersRef = useRef(new Map<number, ReturnType<typeof setTimeout>>());
   const clearSendWatchdog = useCallback((chatId: number) => {
     const timer = sendWatchdogTimersRef.current.get(chatId);
@@ -1347,6 +1391,8 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     image.src = api.resolveAuthenticatedAssetUrl(expectedPrompt.image_url, { width: 128 });
   }, [expectedPrompt?.image_url]);
   const messageCache = useMemo(() => new ChatMessageCache(queryClient, [api.API_BASE, user?.id ?? null]), [queryClient, api.API_BASE, user?.id]);
+  const messageCacheRef = useRef(messageCache);
+  messageCacheRef.current = messageCache;
   const messagesChatIdRef = useRef<number | null>(null);
   const variantSwitchBusyRef = useRef(false);
 
@@ -1417,6 +1463,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
         armSendWatchdog(chatId);
         return;
       }
+      cancelVoiceReply(chatId);
       const pendingTempId = pendingUserMessageIdByChatRef.current.get(chatId);
       pendingUserMessageIdByChatRef.current.delete(chatId);
       roomStreamChatIdsRef.current.delete(chatId);
@@ -1437,16 +1484,17 @@ function DesktopChatPage({viewId}:{viewId:string}) {
       }
       toast.error(t('chat.connectionLostBeforeSend'));
     }, 25000));
-  }, [clearSendWatchdog, t, setMessages, setSending, setShowTyping, setStreamingMsgId, setStreamingState]);
+  }, [cancelVoiceReply, clearSendWatchdog, t, setMessages, setSending, setShowTyping, setStreamingMsgId, setStreamingState]);
   useEffect(() => {
     if (connection.status !== 'failed' || viewChatId === null) return;
+    cancelVoiceReply(viewChatId);
     clearSendWatchdog(viewChatId);
     const stream = roomEventAgentMsgIds.current.get(viewChatId);
     if (!stream && !roomStreamChatIdsRef.current.has(viewChatId)) return;
     if (stream) setMessages(previous => previous.map(message => message.id === stream.tempId
       ? interruptedMessage(message, t('chat.desktopConnection.failed')) : message));
     setSending(false); setShowTyping(false); setStreamingMsgId(null); setStreamingState('done');
-  }, [connection.status, viewChatId, t, clearSendWatchdog, setMessages, setSending, setShowTyping, setStreamingMsgId, setStreamingState]);
+  }, [connection.status, viewChatId, t, cancelVoiceReply, clearSendWatchdog, setMessages, setSending, setShowTyping, setStreamingMsgId, setStreamingState]);
   const [loadingMessages, setLoadingMessages] = useDesktopChatValue(desktopView,"loadingMessages",()=>(false));
   useMessageArrival(messages,viewChatId,!loadingMessages);
   const [loadingOlderMessages, setLoadingOlderMessages] = useDesktopChatValue(desktopView,"loadingOlderMessages",()=>(false));
@@ -2279,10 +2327,12 @@ function DesktopChatPage({viewId}:{viewId:string}) {
           const buffer = cached?.streamId === status.stream.stream_id ? cached : new RoomStreamBuffer(status.stream.stream_id);
           buffer.restore(status.stream);
           roomStreamBuffersRef.current.set(chatId, buffer);
+          syncLiveVoice(chatId, buffer.read());
           restoreRoomStream(chatId);
         } else if (!changed) {
           setSending(status.active);
           if (!status.active) {
+            if (liveVoice.current?.chatId === chatId && !liveVoice.current.finished) cancelVoiceReply(chatId);
             roomStreamBuffersRef.current.delete(chatId);
             roomEventAgentMsgIds.current.delete(chatId);
             roomStreamChatIdsRef.current.delete(chatId);
@@ -2299,7 +2349,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     void sync();
     const unsubscribe = api.onWebSocketConnect(() => { void sync(); });
     return () => { disposed = true; unsubscribe(); };
-  }, [viewChatId, messageCache, setSending, setShowTyping, setTypingIdentity]);
+  }, [viewChatId, messageCache, cancelVoiceReply, syncLiveVoice, setSending, setShowTyping, setTypingIdentity]);
 
   // Register global handler for scheduler task_result events
   useEffect(() => {
@@ -3294,7 +3344,10 @@ function DesktopChatPage({viewId}:{viewId:string}) {
       }
       if (event.stream_id && event.type === 'chat_agent_start') {
         const buffer = new RoomStreamBuffer(event.stream_id);
-        buffer.restore({ stream_id: event.stream_id, sequence: 0, content: '', reasoning_content: '',
+        buffer.restore({ stream_id: event.stream_id, sequence: event.sequence ?? 0, content: event.content ?? '',
+          reasoning_content: event.reasoning_content ?? '', intermediate_messages: event.intermediate_messages,
+          is_voice: event.is_voice, initiator_user_id: event.initiator_user_id, view_id: event.view_id,
+          voice_request_id: event.voice_request_id, speech_text: event.speech_text,
           agent_id: event.agent_id, prompt_id: event.prompt_id, prompt_name: event.prompt_name,
           prompt_image_url: event.prompt_image_url, created_at: event.created_at ?? Math.floor(Date.now() / 1000), regenerate_message_id: event.regenerate_message_id });
         roomStreamBuffersRef.current.set(event.chat_id, buffer);
@@ -3324,7 +3377,17 @@ function DesktopChatPage({viewId}:{viewId:string}) {
         roomStreamChatIdsRef.current.delete(event.chat_id);
       }
 
-      if(event.type==='chat_queue_done'||event.type==='chat_agent_error')voiceReplyChatsRef.current.delete(event.chat_id);
+      if (event.type === 'chat_queue_done') {
+        voiceRequests.current.delete(event.chat_id);
+        if (liveVoice.current?.chatId === event.chat_id && !liveVoice.current.finished) cancelVoiceReply(event.chat_id);
+      } else if (event.type === 'chat_agent_error' && (
+        (event.stream_id && liveVoice.current?.reply.streamId === event.stream_id)
+        || matchesVoiceOrigin(event, user?.id, desktopView.viewId, voiceRequests.current.get(event.chat_id)?.id)
+        || (event.error === 'connection_lost' && event.is_voice && event.view_id === desktopView.viewId
+          && event.voice_request_id && event.voice_request_id === voiceRequests.current.get(event.chat_id)?.id)
+      )) {
+        cancelVoiceReply(event.chat_id);
+      }
       if (event.type === 'chat_agent_done' && event.result?.preferred_model_reset) {
         setPreferredModel(null);
         const notice = event.result.model_fallback_notice;
@@ -3337,20 +3400,6 @@ function DesktopChatPage({viewId}:{viewId:string}) {
             chatId: event.chat_id,
           });
         }
-      }
-
-      // Voice-triggered replies are broadcast to every room participant, but
-      // automatic TTS must run only on the desktop that initiated the request.
-      if (
-        event.type === 'chat_agent_done'
-        && event.is_voice
-        && voiceReplyChatsRef.current.has(event.chat_id)
-        && (!event.view_id||event.view_id===desktopView.viewId)
-        && event.initiator_user_id === user?.id
-        && event.result?.message_id
-        && event.result?.final_reply_text
-      ) {
-        ttsSpeak(event.result.message_id, event.result.final_reply_text);
       }
 
       if (['room_user_message', 'chat_user_message_saved', 'room_message_edited', 'room_message_deleted'].includes(event.type)) {
@@ -3378,6 +3427,10 @@ function DesktopChatPage({viewId}:{viewId:string}) {
         return;
       }
       const accumulatedStream = roomStreamBuffersRef.current.get(event.chat_id)?.read();
+      if (accumulatedStream && event.stream_id === accumulatedStream.stream_id
+        && (event.type === 'chat_agent_start' || Number.isSafeInteger(event.sequence))) {
+        syncLiveVoice(event.chat_id, accumulatedStream);
+      }
       switch (event.type) {
         case 'room_members_updated': {
           // Someone joined or left — refresh the room (members + shared agents).
@@ -3575,6 +3628,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
           roomEventAgentMsgIds.current.delete(event.chat_id);
           const tempId = stream?.tempId;
           const res = event.result ?? {};
+          if (res.aborted && liveVoice.current && liveVoice.current.reply.streamId === event.stream_id) cancelVoiceReply(event.chat_id);
           // Stopped by a participant with nothing saved — drop the temp
           // bubble instead of replacing it with an empty id=0 message.
           if (res.aborted && !res.message_id) {
@@ -3631,7 +3685,35 @@ function DesktopChatPage({viewId}:{viewId:string}) {
             ...(typeof res.token_count === 'number' ? { token_count: res.token_count } : {}),
             ...(typeof res.reasoning_tokens === 'number' ? { reasoning_tokens: res.reasoning_tokens } : {}),
           };
+          const cachedFinal = messageCache.read(event.chat_id)?.messages.find(message => message.id === finalMessage.id
+            && (message.variant_index ?? 0) === finalMessage.variant_index && message.content === finalMessage.content);
+          if (cachedFinal?.audio) finalMessage.audio = cachedFinal.audio;
           messageCache.accept(event.chat_id, finalMessage);
+          const request = voiceRequests.current.get(event.chat_id);
+          const voiceKey = event.stream_id ?? `${res.message_id}:${finalMessage.variant_index}`;
+          if (!res.aborted && request && res.message_id && typeof res.final_reply_text === 'string'
+            && matchesVoiceOrigin(event, user?.id, desktopView.viewId, request.id) && !request.completed.has(voiceKey)) {
+            request.completed.add(voiceKey);
+            const currentVoice = liveVoice.current;
+            if (event.stream_id && (event.voice_request_id || currentVoice?.reply.streamId === event.stream_id)) {
+              if (currentVoice && currentVoice.reply.streamId !== event.stream_id && !currentVoice.finished) currentVoice.reply.stop();
+              const reply = currentVoice?.reply.streamId === event.stream_id ? currentVoice.reply
+                : createVoiceReply(event.chat_id, event.stream_id);
+              liveVoice.current = { chatId: event.chat_id, reply, finished: true };
+              const intermediates = Array.isArray(res.intermediate_messages) ? res.intermediate_messages.filter((text: unknown): text is string => typeof text === 'string') : [];
+              void reply.finish(finalMessage.id, res.final_reply_text, intermediates, finalMessage.content).then(audio => {
+                if (!audio || !composerMountedRef.current || messageCacheRef.current !== messageCache) return;
+                const sameVariant = (message: api.Message) => message.id === finalMessage.id
+                  && (message.variant_index ?? 0) === finalMessage.variant_index && message.content === finalMessage.content;
+                const cached = messageCache.read(event.chat_id)?.messages.find(sameVariant);
+                if (cached) messageCache.accept(event.chat_id, { ...cached, audio });
+                if (viewChatIdRef.current === event.chat_id) setMessages(prev => prev.map(message => sameVariant(message) ? { ...message, audio } : message));
+              }).catch(error => console.warn('[TTS] live speech save failed', error));
+            } else if (res.final_reply_text.trim()) {
+              legacyVoiceMessage.current = { chatId: event.chat_id, messageId: finalMessage.id };
+              ttsSpeak(finalMessage.id, res.final_reply_text);
+            }
+          }
           setMessages((prev) => {
             const withoutTemp = tempId === undefined ? prev : prev.filter((message) => message.id !== tempId);
             return withoutTemp.some((message) => message.id === finalMessage.id)
@@ -3702,7 +3784,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
         }
       }
     });
-  }, [user?.id, notifyAssistantResponse, refreshContextTokens, t, clearSendWatchdog, applyAvatarState, promoteChat, messageCache, setMessages, setSending, setShowTyping, setTypingIdentity]);
+  }, [user?.id, desktopView.viewId, notifyAssistantResponse, refreshContextTokens, t, cancelVoiceReply, createVoiceReply, syncLiveVoice, clearSendWatchdog, applyAvatarState, promoteChat, messageCache, setMessages, setSending, setShowTyping, setTypingIdentity]);
 
   const handleSend = useCallback(async (textOverride?: string) => {
     const text = (textOverride ?? input).trim();
@@ -3766,8 +3848,13 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     if (viewChatId) {
       pendingUserMessageIdByChatRef.current.set(viewChatId, tempUserMsg.id);
       armSendWatchdog(viewChatId);
-      if(isVoice)voiceReplyChatsRef.current.add(viewChatId);
+      const voiceRequestId = isVoice ? crypto.randomUUID() : undefined;
+      if (voiceRequestId) {
+        cancelVoiceReply(viewChatId);
+        voiceRequests.current.set(viewChatId, { id: voiceRequestId, completed: new Set() });
+      }
       const delivered = await api.sendChatTrigger({viewId:desktopView.viewId,
+        voiceRequestId,
         text: text || ' ',
         chatId: viewChatId,
         images: imagesToSend.length > 0 ? imagesToSend : undefined,
@@ -3778,8 +3865,9 @@ function DesktopChatPage({viewId}:{viewId:string}) {
         preferredModel,
         dice_mode: diceMode,
         userOnly: roomCreated,
-      });
+      }).catch(() => false);
       if (!delivered) {
+        if (voiceRequestId && voiceRequests.current.get(viewChatId)?.id === voiceRequestId) cancelVoiceReply(viewChatId);
         const previous = pendingActivityRef.current.get(viewChatId);
         pendingActivityRef.current.delete(viewChatId);
         if (previous) {
@@ -3802,7 +3890,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     }
     return;
 
-  }, [expectedTypingIdentity, input, sending, viewChatId, attachedImages, attachedDocuments, attachedImageBytes, maxImageBytes, maxImageCount, preferredModel, handleIncomingDesktopAction, diceRollEnabled, startDiceRollAnimation, finishDiceRoll, diceStatus, diceMode, applyAvatarState, t, roomCreated, armSendWatchdog, clearSendWatchdog, setInput, setAttachedImages, setAttachedDocuments, setMessages, setSending, setShowTyping, setTypingIdentity]);
+  }, [expectedTypingIdentity, input, sending, viewChatId, desktopView.viewId, cancelVoiceReply, attachedImages, attachedDocuments, attachedImageBytes, maxImageBytes, maxImageCount, preferredModel, handleIncomingDesktopAction, diceRollEnabled, startDiceRollAnimation, finishDiceRoll, diceStatus, diceMode, applyAvatarState, t, roomCreated, armSendWatchdog, clearSendWatchdog, setInput, setAttachedImages, setAttachedDocuments, setMessages, setSending, setShowTyping, setTypingIdentity]);
 
   const handleQuestionnaireSubmit = useCallback(async (submission: QuestionnaireSubmission) => {
     if (!viewChatId || sending) throw new Error('chat_busy');
@@ -8229,7 +8317,10 @@ function DesktopChatPage({viewId}:{viewId:string}) {
                 <svg
                   className={s.sendIcon}
                   onClick={() => {
-                    if (viewChatId !== null) api.stopRoomStream(viewChatId);
+                    if (viewChatId !== null) {
+                      cancelVoiceReply(viewChatId);
+                      api.stopRoomStream(viewChatId);
+                    }
                   }}
                   viewBox="0 0 24 24" fill="var(--accent-icon-light)" stroke="none"
                 >
@@ -8767,7 +8858,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
         ...(canEditChatMessage(message, user?.id) && !message.questionnaire_response ? { editableContent: message.content } : {}),
         actions: appearanceMessageActions(message, { sending, forking, switchingVariant: switchingVariantId !== null,
           canEdit: canEditChatMessage(message, user?.id), canRegenerate: canRegenerateMessage(message),
-          canRegenerateSpeech: getTtsSettings().modelId === 'cartesia' && Boolean(message.audio?.url) && ttsPlayback.messageId !== message.id,
+          canRegenerateSpeech: isServerSpeechModel(getTtsSettings().modelId) && Boolean(message.audio?.url) && ttsPlayback.messageId !== message.id,
           canFork: otherRoomHumans.length === 0, canTelegram: Boolean(user?.telegram_linked) }),
       })) : [],
       speech: messagesChatIdRef.current === viewChatId && messages.some(message => message.id === ttsPlayback.messageId) ? ttsPlayback : { messageId: null, status: 'idle' },
@@ -8964,12 +9055,12 @@ function DesktopChatPage({viewId}:{viewId:string}) {
           else await handleRegenerate(message.id);
         } else if (action.action === 'activateVariant') await handleActivateVariant(message.id, action.index!);
         else if (action.action === 'speak' || action.action === 'regenerateSpeech') {
-          if (action.action === 'regenerateSpeech' && (getTtsSettings().modelId !== 'cartesia' || !message.audio?.url)) return;
+          if (action.action === 'regenerateSpeech' && (!isServerSpeechModel(getTtsSettings().modelId) || !message.audio?.url)) return;
           if (action.action === 'speak' && ttsPlayback.messageId === message.id) { if (ttsPlayback.status === 'paused') await ttsResume(); return; }
           const text = messageSpeechText(message);
           ttsSpeak(message.id, text, text !== message.content && !message.audio?.source_text ? null : message.audio,
             (id, audio) => { if (viewChatIdRef.current === action.chatId) setMessages(previous => previous.map(item => item.id === id && (item.variant_index ?? 0) === action.variantIndex ? { ...item, audio } : item)); },
-            { regenerate: action.action === 'regenerateSpeech', onError: () => toast.error(t('chat.message.speechFailed')) });
+            { regenerate: action.action === 'regenerateSpeech', messageContent: message.content, onError: () => toast.error(t('chat.message.speechFailed')) });
         }
       };
       void run().catch(error => toast.error(error.message)).finally(() => shellMessageActionsPending.current.delete(pendingKey));
@@ -8990,7 +9081,10 @@ function DesktopChatPage({viewId}:{viewId:string}) {
       shellSendPending.current = true;
       void handleSend(action.text).finally(() => { shellSendPending.current = false; });
     } else if (action.type === 'stopGeneration') {
-      if (action.chatId === viewChatIdRef.current) api.stopRoomStream(action.chatId);
+      if (action.chatId === viewChatIdRef.current) {
+        cancelVoiceReply(action.chatId);
+        api.stopRoomStream(action.chatId);
+      }
     } else if (action.type === 'loadOlderMessages') {
       if (action.chatId === viewChatIdRef.current) void loadOlderMessages();
     } else if (action.type === 'openConversation') { setShellOpen(false); if (fromWidget && libraryOpen) closeChatLibrary(); }

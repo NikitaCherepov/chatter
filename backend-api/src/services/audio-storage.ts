@@ -29,13 +29,14 @@ export type SavedAudio = {
   url: string;       // relative URL: /api/v1/audio/abc123.mp3
   filename: string;  // abc123.mp3
 };
+export type TtsAudioSource = Buffer | { path: string };
 
 /**
  * Save a TTS-generated audio buffer to disk.
  * Returns the relative URL and filename.
  */
 export const saveTtsAudio = async (
-  buffer: Buffer,
+  source: TtsAudioSource,
   ext: string = '.mp3'
 ): Promise<SavedAudio> => {
   ensureAudioDir();
@@ -44,7 +45,13 @@ export const saveTtsAudio = async (
   const filename = `${id}${ext}`;
   const filepath = path.join(AUDIO_DIR, filename);
 
-  await fs.promises.writeFile(filepath, buffer);
+  try {
+    if (Buffer.isBuffer(source)) await fs.promises.writeFile(filepath, source);
+    else await fs.promises.copyFile(source.path, filepath);
+  } catch (error) {
+    await fs.promises.rm(filepath, { force: true }).catch(() => {});
+    throw error;
+  }
 
   return { url: `/api/v1/audio/${filename}`, filename };
 };

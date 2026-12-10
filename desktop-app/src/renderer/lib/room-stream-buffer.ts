@@ -1,6 +1,7 @@
 export type RoomStreamSnapshot = {
   stream_id: string; sequence: number; content: string; reasoning_content: string; tool_status?: string | null; intermediate_messages?: string[]; work_log?: import('./api').WorkLogStep[];
   intuition?: import('./api').MessageUsage['intuition'];
+  is_voice?: boolean; initiator_user_id?: number; view_id?: string; voice_request_id?: string; speech_text?: string;
   agent_id: number | null; prompt_id?: number | null; prompt_name?: string | null;
   prompt_image_url?: string | null; created_at: number; regenerate_message_id?: number | null;
 };
@@ -44,9 +45,12 @@ export class RoomStreamBuffer {
       }
       else {
         next.tool_status = null;
-        if (event.type === 'chat_agent_token') next.content += text;
-        else if (event.type === 'chat_agent_reasoning') next.reasoning_content += text;
-        else {
+        if (event.type === 'chat_agent_token') {
+          next.content += text;
+          if (typeof next.speech_text === 'string') next.speech_text += text;
+        } else if (event.type === 'chat_agent_reasoning') next.reasoning_content += text;
+        else if (event.type === 'chat_intermediate') {
+          if (typeof next.speech_text === 'string') next.speech_text = '';
           next.content = typeof event.content === 'string' ? event.content
             : next.content ? `${next.content}\n\n${text}` : text;
           if (text.trim()) {

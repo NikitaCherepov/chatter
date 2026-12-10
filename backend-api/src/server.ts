@@ -17,6 +17,7 @@ import { refreshConfiguredModels } from './services/ai.js';
 import { withModelActor } from './services/model-access.js';
 import fs from 'fs';
 import crypto from 'node:crypto';
+import { once } from 'node:events';
 import { getEncryptionKey } from './utils/encryption.js';
 
 import dotenv from 'dotenv';
@@ -154,7 +155,9 @@ import {
   updateExtractionItem,
 } from './services/document-extractor.js';
 import { resolveAudioFile, saveTtsAudio } from './services/audio-storage.js';
-import { isCartesiaConfigured, fetchCartesiaVoices, generateTtsAudio, type CartesiaVoice } from './services/tts-cartesia.js';
+import { cartesiaStreamingProvider, isCartesiaConfigured, fetchCartesiaVoices, generateTtsAudio } from './services/tts-cartesia.js';
+import { TtsStreamError, TtsStreams, type TtsProvider } from './services/tts-stream.js';
+import type { MessageAudio } from './types.js';
 import type { DesktopActionPayload, UserRecord } from './types.js';
 import {
   getAccountIdByTelegramId,
@@ -3151,6 +3154,7 @@ app.post('/api/v1/chat/send', async (req: AuthedRequest, res) => {
   const currentDisplayState = req.body?.current_display_state ?? null;
   const isDesktop = Boolean(req.body?.is_desktop);
   const isVoice = Boolean(req.body?.is_voice);
+  const voiceRequestId = isVoice && typeof req.body?.voice_request_id === 'string' ? req.body.voice_request_id.slice(0, 100) : undefined;
   const agentId = req.body?.agent_id === undefined ? undefined : Number(req.body.agent_id);
   if (agentId !== undefined && (!Number.isSafeInteger(agentId) || agentId <= 0)) {
     return res.status(400).json({ error: 'bad_agent_id' });
@@ -3207,6 +3211,7 @@ app.post('/api/v1/chat/send', async (req: AuthedRequest, res) => {
       displayManifest,
       currentDisplayState,
       isVoice,
+      voiceRequestId,
       activeMacros: enabledMacros,
       preferredModel: req.body?.preferred_model || undefined,
       countAsUserMessage: req.body?.count_as_user_message !== false,
@@ -3258,7 +3263,7 @@ app.post('/api/v1/chat/send', async (req: AuthedRequest, res) => {
         userId,
         result.user_questionnaire_response ? questionnaireAnswerText(result.user_questionnaire_response.questionnaire, result.user_questionnaire_response.answers) : text,
         (payload) => broadcastToChat(targetChatId, payload),
-        { isVoice,clientViewId:typeof req.body.view_id==='string'?req.body.view_id.slice(0,200):undefined },
+        { isVoice,voiceRequestId,clientViewId:typeof req.body.view_id==='string'?req.body.view_id.slice(0,200):undefined },
       );
       return;
     }
@@ -3319,26 +3324,109 @@ app.post('/api/v1/chat/stop', authMiddleware, (req: AuthedRequest, res) => {
 
 // ── TTS (Cartesia cloud) ────────────────────────────────────────────────
 
-app.get('/api/v1/tts/providers', async (_req: AuthedRequest, res) => {
-  const providers: Array<{
-    id: string;
-    name: string;
-    voices: CartesiaVoice[];
-  }> = [];
-
-  if (isCartesiaConfigured()) {
-    try {
-      const voices = await fetchCartesiaVoices();
-
-      if (voices.length > 0) {
-        providers.push({ id: 'cartesia', name: 'Cartesia', voices });
-      }
-    } catch (err: any) {
-      console.error('[tts/providers] failed to load Cartesia:', err.message);
-    }
+function readTtsMessage(userId: number, messageId: number) {
+  const message = db.prepare(`
+    SELECT m.user_id, m.chat_id, m.content, m.active_variant_index, m.archived_at,
+           COALESCE(a.audio, CASE WHEN m.user_id = ? THEN m.audio END) AS audio
+    FROM chat_messages m
+    LEFT JOIN chat_message_audio a ON a.message_id = m.id AND a.user_id = ?
+    WHERE m.id = ?
+  `).get(userId, userId, messageId) as { user_id: number; chat_id: number; content: string; active_variant_index: number;
+    archived_at: string | null; audio: string | null } | undefined;
+  if (!message || (message.user_id !== userId && !canReadChatMessages(userId, message.chat_id))) {
+    throw new TtsStreamError(403, 'access_denied');
   }
+  const version = crypto.createHash('sha256').update(JSON.stringify([
+    message.chat_id, message.user_id, message.active_variant_index, message.archived_at, message.content,
+  ])).digest('hex');
+  let audio: MessageAudio | undefined;
+  try {
+    const saved = message.audio ? JSON.parse(message.audio) as MessageAudio : undefined;
+    if (typeof saved?.url === 'string' && /^\/api\/v1\/audio\/[a-f0-9]+\.(?:mp3|wav)$/i.test(saved.url) &&
+      resolveAudioFile(path.basename(saved.url))) audio = saved;
+  } catch { /* Treat unavailable or malformed legacy audio as missing. */ }
+  return { version, content: message.content, audio };
+}
 
-  return res.json({ providers });
+// Discovery and synthesis use the same registered adapters.
+const serverVoiceProviders = new Map<string, TtsProvider & {
+  name: string;
+  voices(): Promise<Array<{ id: string; name: string; language?: string }>>;
+}>([
+  ['cartesia', { ...cartesiaStreamingProvider, name: 'Cartesia', voices: fetchCartesiaVoices }],
+]);
+
+const ttsStreams = new TtsStreams({
+  providers: serverVoiceProviders,
+  readMessage: readTtsMessage,
+  async saveMessage(userId, messageId, version, audio, wave) {
+    const validate = () => {
+      if (readTtsMessage(userId, messageId).version !== version) throw new TtsStreamError(409, 'tts_message_changed');
+    };
+    validate();
+    const saved = await saveTtsAudio(wave, '.wav');
+    try {
+      validate();
+      const messageAudio = { ...audio, url: saved.url };
+      updateChatMessageAudio(userId, messageId, messageAudio);
+      return messageAudio;
+    } catch (error) {
+      const filename = resolveAudioFile(saved.filename);
+      if (filename) await fs.promises.rm(filename, { force: true }).catch(() => {});
+      throw error;
+    }
+  },
+  onError: error => console.error('[tts/stream]', error instanceof Error ? error.message : error),
+});
+
+app.post('/api/v1/tts/stream', async (req: AuthedRequest, res) => {
+  const connection = new AbortController();
+  const cancel = () => connection.abort();
+  const deadline = setTimeout(() => res.destroy(), 15 * 60_000).unref();
+  res.once('close', cancel);
+  try {
+    const frames = ttsStreams.open(accountIdFromRequest(req), req.body, connection.signal);
+    res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders();
+    for await (const frame of frames) {
+      if (connection.signal.aborted) return;
+      if (!res.write(JSON.stringify(frame) + '\n')) await once(res, 'drain', { signal: connection.signal });
+    }
+    if (!connection.signal.aborted) res.end();
+  } catch (error) {
+    if (connection.signal.aborted) return;
+    const code = error instanceof TtsStreamError ? error.message : 'tts_generation_error';
+    if (!res.headersSent) res.status(error instanceof TtsStreamError ? error.status : 500).json({ error: code });
+    else res.end(JSON.stringify({ type: 'error', error: code }) + '\n');
+  } finally {
+    clearTimeout(deadline);
+    res.removeListener('close', cancel);
+  }
+});
+
+app.post('/api/v1/tts/stream/finish', async (req: AuthedRequest, res) => {
+  try {
+    return res.json({ audio: await ttsStreams.finish(accountIdFromRequest(req), req.body) });
+  } catch (error) {
+    return res.status(error instanceof TtsStreamError ? error.status : 500)
+      .json({ error: error instanceof TtsStreamError ? error.message : 'tts_generation_error' });
+  }
+});
+
+app.get('/api/v1/tts/providers', async (_req: AuthedRequest, res) => {
+  const entries = await Promise.all(Array.from(serverVoiceProviders, async ([id, provider]) => {
+    if (!provider.available()) return null;
+    try {
+      const voices = await provider.voices();
+      return voices.length ? { id, name: provider.name, voices, streamedAudio: true } : null;
+    } catch (error) {
+      console.error('[tts/providers] failed to load', id, error instanceof Error ? error.message : error);
+      return null;
+    }
+  }));
+  return res.json({ providers: entries.filter(Boolean) });
 });
 
 // Generate TTS audio and bind to message
@@ -8480,6 +8568,7 @@ async function handleWsChatSend(client: WsClient, msg: any) {
     client.ws.send(JSON.stringify({type:'error',error:'chat_id_required'})); return;
   }
   const { text, chat_id, images, documents, display_manifest, is_voice, preferred_model, regenerate_hint, regenerate_from_history } = msg;
+  const voiceRequestId = is_voice && typeof msg.voice_request_id === 'string' ? msg.voice_request_id.slice(0, 100) : undefined;
   const userId = client.accountId;
   const requestedAgentId = msg.agent_id === undefined ? undefined : Number(msg.agent_id);
   if (requestedAgentId !== undefined && (!Number.isSafeInteger(requestedAgentId) || requestedAgentId <= 0)) {
@@ -8666,6 +8755,7 @@ async function handleWsChatSend(client: WsClient, msg: any) {
       displayManifest: display_manifest,
       currentDisplayState: msg.current_display_state ?? null,
       isVoice: Boolean(is_voice),
+      voiceRequestId,
       activeMacros: enabledMacros,
       preferredModel: preferred_model || undefined,
       countAsUserMessage: msg.count_as_user_message !== false,
@@ -8719,7 +8809,7 @@ async function handleWsChatSend(client: WsClient, msg: any) {
         userId,
         result.user_questionnaire_response ? questionnaireAnswerText(result.user_questionnaire_response.questionnaire, result.user_questionnaire_response.answers) : text,
         (payload) => broadcastToChat(targetChatId, payload),
-        { isVoice: Boolean(is_voice),clientViewId:typeof msg.view_id==='string'?msg.view_id.slice(0,200):undefined },
+        { isVoice: Boolean(is_voice),voiceRequestId,clientViewId:typeof msg.view_id==='string'?msg.view_id.slice(0,200):undefined },
       );
       return;
     }

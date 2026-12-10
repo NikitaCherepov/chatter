@@ -48,7 +48,7 @@ vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL('../src/renderer/l
     : name.endsWith('/i18n') ? { default: i18n }
     : name.endsWith('/local-speech-catalog') ? speechCatalog
     : name === './tts-voices' ? require('../src/renderer/lib/tts-voices.ts')
-    : { fetchTtsProviders: async () => ({ providers: remoteProviders }), fetchTtsVoicePreview: () => remote(), fetchAudioBuffer: async () => new ArrayBuffer(8) },
+    : { captureDesktopRequestScope: () => () => true, fetchTtsProviders: async () => ({ providers: remoteProviders }), fetchTtsVoicePreview: () => remote(), fetchAudioBuffer: async () => new ArrayBuffer(8) },
 });
 const { ttsPreview, ttsStopPreview, ttsIsPreviewPlaying, setTtsSettings } = module.exports;
 const { fetchLocalTtsModels, fetchRemoteTtsProviders, getTtsModels } = module.exports;
