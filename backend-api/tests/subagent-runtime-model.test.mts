@@ -12,6 +12,7 @@ for (const key of ['TIMEWEB_API_KEY', 'TIMEWEB_LITE_API_KEY', 'TIMEWEB_VISION_AP
   process.env[key] = '';
 }
 
+type VoiceRequest = { tools?: Array<{ function: { name: string } }>; messages: Array<{ content: string }> };
 const chatRequests: unknown[] = [];
 const server = http.createServer(async (req, res) => {
   let data = '';
@@ -124,6 +125,19 @@ try {
     () => ai.resolveSubagentModelPolicy(getUserById(81)!)), /model_access_denied/,
   'room model access uses the actor, not the owner whose preference is read');
 
+  db.prepare('UPDATE users SET feature_flags = ? WHERE id = 81').run(JSON.stringify({ disable_adhoc_subagents: true }));
+  const beforeAccountRestriction = chatRequests.length;
+  await ai.sendMessageThroughAi(81, 'Continue after a report', chatId, {
+    isDesktop: true, isVoice: true, conversationMode: true, skipHistory: true, skipUserHistory: true, countAsUserMessage: false,
+  });
+  const followup = chatRequests.slice(beforeAccountRestriction) as VoiceRequest[];
+  assert.ok(followup.length > 0);
+  for (const call of followup) {
+    assert.equal(call.tools?.length ?? 0, 0);
+    assert.match(call.messages[0].content, /ad-hoc subagents are disabled in the account settings/);
+  }
+  db.prepare('UPDATE users SET feature_flags = ? WHERE id = 81').run('{}');
+
   updateChatMemorySettings(81, chatId, { roleplay_mode: 1 });
   for (const [tool, params] of [['spawn_subagent', spawn], ['invoke_subagent', invoke]] as const) {
     await assert.rejects(callRuntimeTool(81, tool, params, signal(), chatId), /runtime_tool_unavailable/);
@@ -132,13 +146,12 @@ try {
   await ai.sendMessageThroughAi(81, 'Restricted voice request', chatId, {
     isDesktop: true, isVoice: true, conversationMode: true, skipHistory: true, skipUserHistory: true, countAsUserMessage: false,
   });
-  const restrictedVoiceCalls = chatRequests.slice(beforeRestrictedVoice) as Array<{
-    tools?: Array<{ function: { name: string } }>; messages: Array<{ content: string }>;
-  }>;
+  const restrictedVoiceCalls = chatRequests.slice(beforeRestrictedVoice) as VoiceRequest[];
   assert.ok(restrictedVoiceCalls.length > 0);
   for (const call of restrictedVoiceCalls) {
     assert.ok(!call.tools?.some(tool => /^(spawn|clarify|cancel)_subagent$/.test(tool.function.name)));
-    assert.ok(call.messages[0].content.includes('background work is unavailable'));
+    assert.ok(call.messages[0].content.includes('background work is unavailable because roleplay mode'));
+    assert.ok(call.messages[0].content.includes('[CONVERSATION MODE]'));
   }
   assert.equal(selections.length, 3, 'restricted chat cannot trigger the subagent');
 

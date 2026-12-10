@@ -8,8 +8,10 @@ export type ConversationAudioEvent = TurnPhase & { id: string; generation: numbe
 
 const FRAME_MS = SILERO_FRAME_SAMPLES * 1000 / VAD_SAMPLE_RATE;
 const SEMANTIC_PAUSE_MS = 240;
-const SILERO_FALLBACK_PAUSE_MS = 880;
-const MAX_PAUSE_MS = 1600;
+// Start inference early, but allow a breath before committing a user message.
+const MIN_END_SILENCE_MS = 640;
+const SILERO_FALLBACK_PAUSE_MS = 1120;
+const MAX_PAUSE_MS = 2000;
 const TURN_MODEL = 'smart-turn-v3.2-cpu.onnx';
 const ONNX_OPTIONS: ort.InferenceSession.SessionOptions = {
   executionProviders: ['cpu'],
@@ -124,7 +126,7 @@ export class ConversationTurnDetector {
         this.silenceMs = 0;
         this.complete = false;
       }
-      if (!this.speaking && this.onsetFrames >= 2) {
+      if (!this.speaking && this.onsetFrames >= 3) {
         this.speaking = true;
         this.notify({ phase: 'speech' });
       }
@@ -135,7 +137,7 @@ export class ConversationTurnDetector {
 
     this.silenceMs += FRAME_MS;
     const timeout = this.models.hasTurnModel ? MAX_PAUSE_MS : SILERO_FALLBACK_PAUSE_MS;
-    if (this.complete || this.silenceMs >= timeout) {
+    if ((this.complete && this.silenceMs >= MIN_END_SILENCE_MS) || this.silenceMs >= timeout) {
       this.notify({ phase: 'endpoint', silenceMs: this.silenceMs });
       this.speaking = false;
       this.silenceMs = 0;

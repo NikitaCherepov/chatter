@@ -40,7 +40,7 @@ import { VectorMemoryService } from './vector-memory.js';
 import { AUTOMATIC_MEMORY_HINT, retrieveAutomaticMemory } from './automatic-memory.js';
 import { resolveMemoryPreferences } from './memory-preferences.js';
 import { getChatMemorySettings, resolvePersonaForChat } from './memory-foundation.js';
-import { applyRoleplayRestrictions, isRoleplayToolAllowed } from './chat-roleplay.js';
+import { applyRoleplayRestrictions, isRoleplayToolAllowed, parseFeatureFlags } from './chat-roleplay.js';
 import { wrapUntrustedContent } from './web-reader.js';
 import { withPromptInjectionProtection, resolvePromptInjectionProtection, prepareProtectionMessages } from './prompt-injection-protection.js';
 import { sendIpcToDesktop, isDesktopOnline, sendToDesktop, waitForDesktop, withDesktopConnectionContext } from '../ws-clients.js';
@@ -57,7 +57,7 @@ import type { RunSubagentParams } from './subagents/runner.js';
 import type { SubagentTraceEntry } from './subagents/types.js';
 import type { ConversationReport } from './conversation-chat.js';
 import { conversationPlayback, type ConversationPlayback } from './conversation-playback.js';
-import { CONVERSATION_MODE_PROMPT, CONVERSATION_WORKER_PROMPT, getConversationWorkerTools } from './tools/conversation-work.js';
+import { conversationModePrompt, CONVERSATION_WORKER_PROMPT, getConversationWorkerTools } from './tools/conversation-work.js';
 import { backgroundSubagentControlTools, backgroundSubagentStatusTool, subagentToolNames } from './tools/background-subagents.js';
 import { hasBackendTranslation, translateForLanguage } from '../i18n/index.js';
 import { readChatAttachment, searchChatAttachment, type AttachmentReadContext } from './chat-attachments.js';
@@ -8256,7 +8256,9 @@ const sendMessageThroughAiInternal = async (
     roleplay_mode: 0, use_user_instructions: 1, user_instructions: '', user_instructions_mode: 'both' as const, memory_mode: 'general' as const,
   };
   const roleplayMode = chatMemorySettings.roleplay_mode === 1;
-  const flags = applyRoleplayRestrictions(options?.featureFlags, roleplayMode);
+  const conversationMode = Boolean(options?.conversationMode && !options.scheduledTask);
+  // A speaker turn triggered by a completed subagent has no incoming desktop request.
+  const flags = applyRoleplayRestrictions(options?.featureFlags ?? (conversationMode ? parseFeatureFlags(toolUser) : undefined), roleplayMode);
   const isGuestMode = Boolean(flags?.disable_personal);
   const promptUser = user;
   const resolvedPrompt = isGuestMode || responseAgent ? null : resolvePromptForChat(promptUser, chatId);
@@ -8265,13 +8267,12 @@ const sendMessageThroughAiInternal = async (
   responsePromptImageUrl = getUserPromptImageBySelectedId(responseAgent?.owner_user_id ?? userId, responsePromptId);
   const avatarControlEnabled = avatarControlAllowed(flags, responsePromptImageUrl);
   const timezone = Number.isFinite(Number(user.timezone_offset)) ? Number(user.timezone_offset) : 5;
-  const conversationMode = Boolean(options?.conversationMode && !options.scheduledTask);
   const usesOrdinaryChatTools = currentModelSupportsTools && !conversationMode;
   const dynamicContextToolHint = usesOrdinaryChatTools && !roleplayMode
     ? `\n\n[DYNAMIC CONTEXT]\nCurrent user time is available via the get_user_time tool. Do not guess current date/time: call get_user_time when it matters for answering or scheduling.${avatarControlEnabled ? '\nCurrent pixel avatar state is available via the get_avatar_state tool. To change emotions, use set_display_state.' : ''}`
     : '';
   const avatarPromptHint = usesOrdinaryChatTools && avatarControlEnabled && options?.displayManifest ? AVATAR_PROMPT_HINT : '';
-  const voicePromptHint = options?.isVoice ? `[VOICE REPLY]
+  const voicePromptHint = options?.isVoice && !conversationMode ? `[VOICE REPLY]
 Write concise, natural speech in the user's language. Start with a short, complete sentence that directly addresses the request, then give any necessary detail in short sentences. Use words for symbols and units. Avoid long lists, tables and code blocks unless the user asks for them.
 Before using a tool, briefly tell the user what you are going to do in ordinary assistant text. One spoken introduction covers a group of related calls.
 
@@ -8313,11 +8314,14 @@ Before using a tool, briefly tell the user what you are going to do in ordinary 
   const playerInstructions = !isGuestMode && chatMemorySettings.use_user_instructions === 1
     ? buildPlayerInstructions(activePersona?.persona.user_instructions || '', chatMemorySettings.user_instructions || '', chatMemorySettings.user_instructions_mode) : '';
   const includeIntuitionHint = !isGuestMode && getIntuitionSettings(toolUser.id, chatId).effective.enabled;
-  const canDelegateConversationWork = currentModelSupportsTools && Boolean(options?.isDesktop)
-    && !disabledToolSet.has('spawn_subagent') && isRoleplayToolAllowed('spawn_subagent', roleplayMode);
-  const conversationPrompt = canDelegateConversationWork ? CONVERSATION_MODE_PROMPT
-    : '\nRespond naturally to the user. If asked to perform an action that requires tools, explain that background work is unavailable in this conversation.';
-  const proSystemPrompt = `${voicePromptHint}${buildSystemPrompt(`${roomIdentityPrompt}${promptContent}`, activePersona?.persona.name || toolUser.name || 'User', coreMemoryForPrompt, usesOrdinaryChatTools, undefined, includeIntuitionHint)}${playerInstructions}${pinnedHintForPrompt}${dynamicContextToolHint}${avatarPromptHint}${conversationMode ? conversationPrompt : ''}`;
+  let delegationBlocker: string | undefined;
+  if (!isRoleplayToolAllowed('spawn_subagent', roleplayMode)) delegationBlocker = 'roleplay mode restricts subagents in this chat';
+  else if (disabledToolSet.has('spawn_subagent')) delegationBlocker = 'ad-hoc subagents are disabled in the account settings';
+  else if (!currentModelSupportsTools) delegationBlocker = 'the selected model does not support tool calls';
+  else if (!options?.isDesktop) delegationBlocker = 'this connection does not support desktop delegation';
+  const canDelegateConversationWork = !delegationBlocker;
+  const conversationPrompt = conversationMode ? conversationModePrompt(delegationBlocker) : '';
+  const proSystemPrompt = `${voicePromptHint}${buildSystemPrompt(`${roomIdentityPrompt}${promptContent}`, activePersona?.persona.name || toolUser.name || 'User', coreMemoryForPrompt, usesOrdinaryChatTools, undefined, includeIntuitionHint)}${playerInstructions}${pinnedHintForPrompt}${dynamicContextToolHint}${avatarPromptHint}${conversationPrompt}`;
 
   // executionMode больше не переключается на vision-pro/lite при наличии фото.
   let executionMode: 'pro' | 'lite' | 'vision-pro' | 'vision-lite' = 'pro';

@@ -237,6 +237,12 @@ try {
     }
     if (body.messages.at(-1).role === 'tool') return talk('Checking.');
     const currentText = String(body.messages.at(-1).content);
+    if (currentText.includes('Check the clock')) {
+      assert.match(body.messages[0].content, /talking with the user live, by voice/);
+      const delegate = body.tools.find((tool: any) => tool.function.name === 'spawn_subagent').function;
+      assert.doesNotMatch(delegate.description, /\bget_user_time\b/);
+      assert.deepEqual(Object.keys(delegate.parameters.properties), ['task']);
+    }
     if (currentText.includes('Second question')) return talk('Second answer.');
     if (currentText.includes('[Private conversation context]')) {
       assert.deepEqual(tools, ['spawn_subagent', 'clarify_subagent', 'cancel_subagent']);

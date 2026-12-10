@@ -172,6 +172,7 @@ import { normalizeSupportedLanguage, SUPPORTED_LANGUAGES } from './i18n/language
 import { translateForLanguage } from './i18n/index.js';
 import { ownsPersonalChat } from './services/chats.js';
 import { conversationOptions, conversationWorkerReportsReady, deliverConversationWorkerResult, endConversationWork } from './services/conversation-chat.js';
+import { parseFeatureFlags } from './services/chat-roleplay.js';
 import { associateServerAccessKeyUser, createServerAccessKey, getLastServerAccessKeyForUser, isServerAccessKeyGateEnabled, listServerAccessKeys, revokeServerAccessKey, validateServerAccessKey } from './services/server-access-keys.js';
 import { addChatAgent, canReadChatMessages, createChatRoom, createChatRoomInvite, deleteChatRoom, getChatAgentForResponse, getChatRoom, getChatRoomInviteInfo, joinChatRoomByInvite, leaveChatRoom, listChatReaderUserIds, listChatRoomInvites, removeChatAgent, removeChatRoomMember, revokeChatRoomInvite, reorderChatAgents, reorderChatMembers, updateChatAgent, updateChatRoomSettings } from './services/chat-rooms.js';
 import { runChatSteps, hasActiveChatRun, getChatRunStatus, enqueuePendingChatMessage, getPendingChatMessages,
@@ -998,12 +999,6 @@ app.post('/api/v1/auth/register', (req, res) => {
     user: toAuthUserDto(user)
   });
 });
-
-const parseFeatureFlags = (user: UserRecord): Record<string, boolean> => {
-  try {
-    return JSON.parse(user.feature_flags || '{}');
-  } catch { return {}; }
-};
 
 /** UI settings: configurable display options stored per-user. */
 export const parseUiSettings = (user: UserRecord): {
