@@ -33,7 +33,7 @@ const audioExports: any = {};
 vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL('../src/renderer/lib/audioManager.ts', import.meta.url), 'utf8'),
   { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText,
   { exports: audioExports, window: { AudioContext: TestAudioContext }, ...timers });
-const generated: any[] = [], remote: any[] = [];
+const generated: any[] = [], remote: any[] = [], nativeEngines: string[] = [];
 let settings = { modelId: 'piper', voiceId: 'test', volume: 1 };
 const speech: any = { getVoices: () => [], addEventListener() {}, cancel() { speech.cancels = (speech.cancels ?? 0) + 1; },
   pause() { speech.paused = true; }, resume() { speech.paused = false; }, speak(utterance: any) { speech.utterance = utterance; utterance.onstart?.(); } };
@@ -42,8 +42,8 @@ vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL('../src/renderer/l
   { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText, {
   exports, console, crypto, ArrayBuffer, ...timers, speechSynthesis: speech, SpeechSynthesisUtterance: class { constructor(public text: string) {} },
   localStorage: { getItem: () => JSON.stringify(settings) },
-  window: { electronAPI: { localSpeechStop: async () => {}, localSpeechPull: (_engine: string, _id: string, start?: object) => { if (!start) return Promise.resolve(null); const request = deferred(); generated.push(request); return request.promise; } } },
-  require: (name: string) => name.includes('audioManager') ? audioExports : name.includes('i18n') ? { default: { t: (key: string) => key, language: 'en' } }
+  window: { electronAPI: { localSpeechStop: async () => {}, localSpeechPull: (engine: string, _id: string, start?: object) => { if (!start) return Promise.resolve(null); nativeEngines.push(engine); const request = deferred(); generated.push(request); return request.promise; } } },
+  require: (name: string) => name.endsWith('/local-speech-catalog') ? require('../src/main/local-speech-catalog.ts') : name.includes('audioManager') ? audioExports : name.includes('i18n') ? { default: { t: (key: string) => key, language: 'en' } }
     : { generateTts: () => { const request = deferred(); remote.push(request); return request.promise; }, fetchAudioBuffer: async () => new ArrayBuffer(1) },
 });
 const state = () => JSON.parse(JSON.stringify(exports.ttsGetPlaybackState()));
@@ -78,10 +78,12 @@ firstSource.onended(); await flush(); assert.equal(state().status, 'idle');
 assert.equal(exports.ttsGetPlaybackLevel(1), null);
 assert.equal(intervals.size, 0);
 
+settings = { ...settings, modelId: 'kitten-nano' };
 exports.ttsSpeak(2, 'Cancelled'); await flush(); await exports.ttsStop();
 const count = sources.length;
 generated[1].resolve({bytes: new Uint8Array(2), sampleRate: 22050}); await flush();
 assert.equal(sources.length, count, 'a cancelled generation cannot start later');
+assert.deepEqual(nativeEngines, ['piper', 'kitten-nano']);
 assert.equal(state().status, 'idle');
 decoding = deferred();
 settings = { ...settings, modelId: 'cartesia' };

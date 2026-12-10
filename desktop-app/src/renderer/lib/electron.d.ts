@@ -1,6 +1,7 @@
 import type { InteractiveInput, InteractivePlacement, InteractiveStatus } from '../../main/interactive-types';
 import type { AppearanceShellEvent, AppearanceShellState } from '../../main/appearance-shell-types';
 import type { LocalMcpInstallPhase } from '../../main/local-mcp-spec';
+import type { LocalSpeechId, DownloadableSpeechId, LocalSpeechModelInfo } from '../../main/local-speech-catalog';
 export {};
 
 declare global {
@@ -116,6 +117,8 @@ declare global {
       removeBackgroundActivity: (id: string) => Promise<{ activeChatId: number | null; activities: BackgroundActivitySnapshot[] }>;
       openBrowserSession: (id: string) => Promise<{ opened: boolean }>;
       stopBrowserSession: (id: string) => Promise<{ stopped: boolean }>;
+      getSpeechProcessMemory: () => Promise<Record<number, number>>;
+      stopSpeechProcess: (engine: string, pid: number) => Promise<{ stopped: boolean }>;
       onBackgroundActivitiesChanged: (callback: (payload: { activeChatId: number | null; activities: BackgroundActivitySnapshot[] }) => void) => () => void;
       onBrowserInputProgress: (callback: (payload: { request_id: string; sequence: number }) => void) => () => void;
       onBrowserState: (callback: (payload: BrowserState) => void) => () => void;
@@ -147,10 +150,12 @@ declare global {
       stopWakeWord: () => Promise<{ ok: boolean; alreadyStopped?: boolean }>;
       sendWakeWordAudioChunk: (buffer: ArrayBuffer) => void;
       onWakeWordDetected: (callback: (payload: unknown) => void) => () => void;
-      chimeraAvailable: () => boolean;
-      localSpeechPull: (engine: 'piper' | 'chimera', id: string, start?: { voice: string; text: string }) => Promise<{ bytes: Uint8Array; sampleRate: number } | null>;
-      localSpeechStop: (engine: 'piper' | 'chimera', id: string) => Promise<void>;
-      listPiperVoices: () => Promise<Array<{ id: string; name: string; lang: string }>>;
+      listLocalSpeechModels: () => Promise<LocalSpeechModelInfo[]>;
+      configureSpeechWarmup: (config: import('../../main/speech-warmup').SpeechWarmupSettings) => Promise<void>;
+      localVoicePackageStatus: (modelId: DownloadableSpeechId) => Promise<import('../../main/speech-models').SpeechModelStatus>;
+      localVoicePackageAction: (modelId: DownloadableSpeechId, action: import('../../main/speech-models').SpeechModelAction) => Promise<void>;
+      localSpeechPull: (engine: LocalSpeechId, id: string, start?: { voice: string; text: string }) => Promise<{ bytes: Uint8Array; sampleRate: number } | null>;
+      localSpeechStop: (engine: LocalSpeechId, id: string) => Promise<void>;
       getSoundsPath: () => Promise<string>;
       readSoundFile: (fileName: string) => Promise<ArrayBuffer | Uint8Array | null>;
       executeCommands: (commands: string[], options?: { background?: boolean }) => Promise<string>;
@@ -214,7 +219,7 @@ type BackgroundActivitySnapshot = {
   chatId: number | null;
   title: string;
   status: 'working' | 'idle' | 'challenge';
-  openTarget: { type: 'browser_session'; sessionId: string } | { type: 'app_tool'; toolId: string; title?: string };
+  openTarget: import('../../main/background-activity-registry').BackgroundActivityOpenTarget;
   image?: string;
   updatedAt: number;
 };

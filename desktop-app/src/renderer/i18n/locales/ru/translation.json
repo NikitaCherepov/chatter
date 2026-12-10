@@ -1202,6 +1202,14 @@
       "recognitionLanguage": "Язык распознавания",
       "recognitionAuto": "Автоматическое определение",
       "recognitionHint": "Автоопределение удобно. Выберите конкретный язык для более быстрого и надёжного распознавания коротких фраз.",
+      "localVoicePackageHint": "После загрузки модель работает без интернета.",
+      "localVoiceManageInNative": "Управление локальными моделями в настройках голоса",
+      "localVoiceInstallFailed": "Не удалось скачать модель озвучки",
+      "localVoiceCancelFailed": "Не удалось отменить загрузку модели",
+      "localVoiceModelInUse": "Остановите озвучку, чтобы удалить эту модель.",
+      "localVoiceRemoveFailed": "Не удалось удалить модель озвучки",
+      "warmOnStartup": "Подготавливать голос при запуске",
+      "warmOnStartupHelp": "Chatter загрузит выбранный локальный голос при запуске. Если выключить, голос загрузится при первом воспроизведении и останется готовым к следующим.",
       "synthesisTitle": "Озвучка",
       "model": "Модель озвучки",
       "modelPlaceholder": "Выберите модель...",
@@ -1844,6 +1852,7 @@
     },
     "activityManager": {
       "empty": "Здесь появятся фоновые задачи этого чата.",
+      "processMemory": "Собственная оперативная память процесса. Примерно столько освободится при выгрузке.",
       "working": "Выполняется",
       "idle": "Ожидает",
       "challenge": "Нужна проверка",
@@ -2763,6 +2772,9 @@
     }
   },
   "tts": {
+    "kitten": "Kitten Mini · RU / EN",
+    "kitten-nano": "Kitten Nano · RU / EN",
+    "kitten-pico": "Kitten Pico · RU / EN",
     "chimera": "Chimera (локальный)",
     "chimeraVoice": { "male": "Мужской", "female": "Женский" },
     "piper": "Piper (локальный)",

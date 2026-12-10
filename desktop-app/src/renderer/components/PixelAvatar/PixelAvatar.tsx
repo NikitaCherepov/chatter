@@ -6,6 +6,7 @@ import { getGifDurationMs } from './gifDuration';
 import type { SetDisplayStatePayload } from './schema';
 import { resolveImageUrl } from '../../lib/api';
 import { openToolInLastLayout } from '../../lib/tools';
+import type { BackgroundActivity, BackgroundActivitySnapshot } from '../../../main/background-activity-registry';
 import s from './PixelAvatar.module.scss';
 
 // ── Blink config ────────────────────────────────────────────────────────────
@@ -41,14 +42,8 @@ function cacheMood(mood: BaseMood) {
 
 // ── Component ───────────────────────────────────────────────────────────────
 
-type BackgroundActivityView = {
-  id: string;
-  chatId: number | null;
-  title: string;
-  status: 'working' | 'idle' | 'challenge';
-  openTarget: { type: 'browser_session'; sessionId: string } | { type: 'app_tool'; toolId: string; title?: string };
-  image?: string;
-  updatedAt: number;
+type BackgroundActivityView = BackgroundActivity & {
+  openTarget: Exclude<BackgroundActivity['openTarget'], { type: 'speech_process' }>;
 };
 
 type PixelAvatarProps = {
@@ -252,8 +247,11 @@ export function PixelAvatar({ chatId = null, dockAlign = 'end', fallbackImageUrl
     setSessionDockExpanded(false);
 
     if (!AVATAR_PREVIEWS_ENABLED) return;
-    const applySnapshot = (snapshot: { activeChatId: number | null; activities: BackgroundActivityView[] }) => {
-      if (snapshot.activeChatId === chatId) setBackgroundActivities(snapshot.activities);
+    const applySnapshot = (snapshot: BackgroundActivitySnapshot) => {
+      if (snapshot.activeChatId === chatId) {
+        setBackgroundActivities(snapshot.activities.filter((activity): activity is BackgroundActivityView =>
+          activity.openTarget.type !== 'speech_process'));
+      }
     };
     const unsubscribe = window.electronAPI?.onBackgroundActivitiesChanged?.(applySnapshot);
     void window.electronAPI?.setActiveBackgroundChat?.(chatId).then(applySnapshot).catch(() => {});

@@ -3,7 +3,7 @@
  *
  * Architecture:
  *   - TTS models: abstraction layer. Supports:
- *     1. "piper" and "chimera" — local streaming PCM via Electron IPC → Web Audio API
+ *     1. Native engines — local streaming PCM via Electron IPC → Web Audio API
  *     2. "builtin"  — Chromium SpeechSynthesis (0 deps)
  *     3. "cartesia" — Cartesia.ai cloud TTS via backend proxy → MP3 → Web Audio API
  *   - Each model has its own list of voices.
@@ -13,6 +13,7 @@
  * Single global state — only one utterance plays at a time.
  */
 
+import { DEFAULT_LOCAL_VOICE, LOCAL_SPEECH_MODELS, isLocalSpeechId, type LocalSpeechId, type LocalSpeechModelInfo } from '../../main/local-speech-catalog';
 import { voiceLanguageLabel } from './tts-voices';
 import { audioManager } from './audioManager';
 import i18n from '../i18n';
@@ -50,17 +51,22 @@ export interface TtsSettings {
   voiceId: string;
   volume: number;
   sfxVolume: number;
+  warmOnStartup: boolean;
 }
+
+const DEFAULT_TTS_SETTINGS: TtsSettings = {
+  ...DEFAULT_LOCAL_VOICE, volume: 0.3, sfxVolume: 0.3, warmOnStartup: false,
+};
 
 function loadSettings(): TtsSettings {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      return { ...{ modelId: 'piper', voiceId: 'ruslan', volume: 0.3, sfxVolume: 0.3 }, ...parsed };
+      return { ...DEFAULT_TTS_SETTINGS, ...parsed, warmOnStartup: parsed?.warmOnStartup === true };
     }
   } catch {}
-  return { modelId: 'piper', voiceId: 'ruslan', volume: 0.3, sfxVolume: 0.3 };
+  return { ...DEFAULT_TTS_SETTINGS };
 }
 
 function saveSettings(s: TtsSettings): void {
@@ -82,27 +88,41 @@ function getBuiltinVoices(): TtsVoice[] {
   return cachedBuiltinVoices!;
 }
 
-let cachedPiperVoices: TtsVoice[] | null = null;
-let piperFetchPromise: Promise<TtsVoice[]> | null = null;
+let cachedLocalSpeechModels: LocalSpeechModelInfo[] | null = null;
+let localModelsFetchPromise: Promise<TtsModel[]> | null = null;
 
-export async function fetchPiperVoiceList(): Promise<TtsVoice[]> {
-  if (cachedPiperVoices) return cachedPiperVoices;
-  if (piperFetchPromise) return piperFetchPromise;
+function getLocalTtsModels(models = cachedLocalSpeechModels): TtsModel[] {
+  return LOCAL_SPEECH_MODELS.flatMap(descriptor => {
+    const model = models?.find(info => info.id === descriptor.id);
+    if (!model && descriptor.id !== DEFAULT_LOCAL_VOICE.modelId) return [];
+    const voices = (model?.voices ?? []).map(({ nameKey, ...voice }) => ({
+      ...voice,
+      name: nameKey
+        ? `${voiceLanguageLabel(voice.lang, i18n.resolvedLanguage || i18n.language)} · ${i18n.t(nameKey, { defaultValue: voice.name })}`
+        : voice.name,
+    }));
+    return [{ id: descriptor.id, name: i18n.t(descriptor.labelKey, { defaultValue: descriptor.name }), voices }];
+  });
+}
 
-  piperFetchPromise = window.electronAPI.listPiperVoices()
-    .then((voices) => {
-      cachedPiperVoices = Array.isArray(voices) ? voices : [];
-      return cachedPiperVoices;
+export function fetchLocalTtsModels(): Promise<TtsModel[]> {
+  if (localModelsFetchPromise) return localModelsFetchPromise;
+  if (!window.electronAPI?.listLocalSpeechModels) return Promise.resolve(getLocalTtsModels());
+
+  localModelsFetchPromise = Promise.resolve().then(() => window.electronAPI.listLocalSpeechModels())
+    .then(models => {
+      if (!Array.isArray(models)) throw new Error('Invalid local speech catalog');
+      const catalog = getLocalTtsModels(models);
+      cachedLocalSpeechModels = models;
+      return catalog;
     })
-    .catch((error) => {
-      console.error('[TTS:piper] failed to list voices:', error);
-      return [];
+    .catch(error => {
+      console.error('[TTS] failed to list local models:', error);
+      return getLocalTtsModels();
     })
-    .finally(() => {
-      piperFetchPromise = null;
-    });
+    .finally(() => { localModelsFetchPromise = null; });
 
-  return piperFetchPromise;
+  return localModelsFetchPromise;
 }
 
 // ── Remote TTS providers (fetched dynamically from backend) ─────────────
@@ -119,7 +139,7 @@ export async function fetchRemoteTtsProviders(forceRefresh = false): Promise<Tts
       const { fetchTtsProviders } = await import('./api');
       const { providers } = await fetchTtsProviders();
       cachedRemoteTtsModels = providers
-        .filter(provider => provider.id && provider.name && !['piper', 'builtin', 'chimera'].includes(provider.id))
+        .filter(provider => provider.id && provider.name && !isLocalTtsModel(provider.id))
         .map(provider => ({
           id: provider.id,
           name: provider.name,
@@ -144,27 +164,22 @@ export async function fetchRemoteTtsProviders(forceRefresh = false): Promise<Tts
   return remoteProvidersFetchPromise;
 }
 
+export function isLocalTtsModel(modelId: string): boolean {
+  return modelId === 'builtin' || isLocalSpeechEngine(modelId);
+}
+
 export function getTtsModels(): TtsModel[] {
   const builtinVoices = getBuiltinVoices();
-  const localModels: TtsModel[] = [
-    {
-      id: 'piper',
-      name: i18n.t('tts.piper'),
-      voices: cachedPiperVoices || [],
-    },
-    {
-      id: 'builtin',
-      name: i18n.t('tts.builtin'),
-      voices: builtinVoices.length > 0
-        ? builtinVoices
-        : [{ id: '__default', name: i18n.t('tts.defaultVoice'), lang: 'ru-RU' }],
-    },
-  ];
-  if (window.electronAPI?.chimeraAvailable?.()) {
-    localModels.push({ id: 'chimera', name: i18n.t('tts.chimera'), voices: ['ru', 'en'].flatMap(lang =>
-      ['male', 'female'].map(body => ({ id: `${lang}-${body}`, name: `${voiceLanguageLabel(lang, i18n.resolvedLanguage || i18n.language)} · ${i18n.t(`tts.chimeraVoice.${body}`)}`, lang, gender: body }))) });
-  }
-  return [...localModels, ...(cachedRemoteTtsModels || [])];
+  const localModels = getLocalTtsModels();
+  const builtin = {
+    id: 'builtin',
+    name: i18n.t('tts.builtin'),
+    voices: builtinVoices.length > 0
+      ? builtinVoices
+      : [{ id: '__default', name: i18n.t('tts.defaultVoice'), lang: 'ru-RU' }],
+  };
+  return [...localModels.filter(model => model.id === DEFAULT_LOCAL_VOICE.modelId), builtin,
+    ...localModels.filter(model => model.id !== DEFAULT_LOCAL_VOICE.modelId), ...(cachedRemoteTtsModels || [])];
 }
 
 export function getVoicesForModel(modelId: string): TtsVoice[] {
@@ -292,8 +307,8 @@ function getPreviewText(language: string): string {
 
 // ── Stop all playback ──────────────────────────────────────────────────
 
-type LocalEngine = 'piper' | 'chimera';
-let localStream: { id: string; engine: LocalEngine } | null = null;
+export const isLocalSpeechEngine = isLocalSpeechId;
+let localStream: { id: string; engine: LocalSpeechId } | null = null;
 
 function cancelLocalSpeech() {
   const stream = localStream;
@@ -301,7 +316,16 @@ function cancelLocalSpeech() {
   if (stream) void window.electronAPI.localSpeechStop(stream.engine, stream.id).catch(() => {});
 }
 
-async function playLocalSpeech(engine: LocalEngine, text: string, voice: string, volume: number, onStart?: () => void, shouldPause?: () => boolean) {
+export async function unloadSpeechProcess(engine: string, pid: number): Promise<void> {
+  const stream = localStream;
+  const result = await window.electronAPI.stopSpeechProcess(engine, pid);
+  // The player can still have PCM queued after the worker finishes synthesizing.
+  if (!result.stopped || !stream || stream !== localStream || stream.engine !== engine) return;
+  if (previewPlaying) ttsStopPreview();
+  else await ttsStop();
+}
+
+async function playLocalSpeech(engine: LocalSpeechId, text: string, voice: string, volume: number, onStart?: () => void, shouldPause?: () => boolean) {
   const id = crypto.randomUUID();
   localStream = { engine, id };
   let start: { voice: string; text: string } | undefined = { voice, text };
@@ -317,7 +341,7 @@ async function playLocalSpeech(engine: LocalEngine, text: string, voice: string,
   }
 }
 
-async function speakLocal(engine: LocalEngine, messageId: number, text: string, settings: TtsSettings, onError?: (error: Error) => void) {
+async function speakLocal(engine: LocalSpeechId, messageId: number, text: string, settings: TtsSettings, onError?: (error: Error) => void) {
   const ticket = ++generationTicket;
   provider = 'buffer'; ready = false; paused = false; playbackStatus = 'loading';
   playingId = messageId;
@@ -424,7 +448,7 @@ export function ttsSpeak(
   if (previewPlaying) stopPreviewPlayback();
   cancelLocalSpeech();
   speechSynthesis.cancel();
-  if (settings.modelId === 'chimera' || settings.modelId === 'piper') {
+  if (isLocalSpeechEngine(settings.modelId)) {
     void speakLocal(settings.modelId, messageId, text, settings, options?.onError);
     return;
   }
@@ -507,7 +531,11 @@ export async function ttsPreview(modelId: string, voiceId: string, options?: { v
   previewPlaying = true;
   const volume = Math.max(0, Math.min(1, options?.volume ?? loadSettings().volume));
   try {
-    if (modelId === 'chimera' || modelId === 'piper') {
+    if (isLocalSpeechEngine(modelId)) {
+      if (!cachedLocalSpeechModels) {
+        await fetchLocalTtsModels();
+        if (!current()) return;
+      }
       await playLocalSpeech(modelId, getPreviewText(getVoiceLanguage(modelId, voiceId)), voiceId, volume);
       return;
     }
@@ -595,10 +623,36 @@ export function getTtsSettings(): TtsSettings {
   return loadSettings();
 }
 
+let warmupSyncStarted = false;
+
+/** The primary renderer owns the shared engine configuration. */
+export function initializeSpeechWarmupSync(): void {
+  if (warmupSyncStarted || typeof window.electronAPI?.configureSpeechWarmup !== 'function') return;
+  warmupSyncStarted = true;
+  let previous: Parameters<Window['electronAPI']['configureSpeechWarmup']>[0] | undefined;
+  const sync = () => {
+    const { modelId: engine, voiceId: voice, warmOnStartup } = loadSettings();
+    if (previous?.engine === engine && previous.voice === voice && previous.warmOnStartup === warmOnStartup) return;
+    previous = { engine, voice, warmOnStartup };
+    void window.electronAPI.configureSpeechWarmup(previous).catch(error => console.warn('[TTS] warmup configuration failed:', error));
+  };
+  window.addEventListener('chatter-voice-settings-changed', sync);
+  window.addEventListener('storage', (event) => {
+    if (event.storageArea === localStorage && (event.key === STORAGE_KEY || event.key === null)) sync();
+  });
+  sync();
+}
+
 export function setTtsSettings(s: TtsSettings): void {
+  const previous = loadSettings();
   saveSettings(s);
-  if (previewPlaying) ttsStopPreview();
-  ttsStop();
+  const onlyWarmupChanged = previous.warmOnStartup !== s.warmOnStartup
+    && previous.modelId === s.modelId && previous.voiceId === s.voiceId
+    && previous.volume === s.volume && previous.sfxVolume === s.sfxVolume;
+  if (!onlyWarmupChanged) {
+    if (previewPlaying) ttsStopPreview();
+    void ttsStop();
+  }
   window.dispatchEvent(new Event('chatter-voice-settings-changed'));
 }
 

@@ -606,7 +606,7 @@ active/disabled/error in your UI. Do not invent action IDs or invoke them from r
 - app: language, theme, lightFrom, darkFrom, zoom, renderPerf, showTokens, diceRoll.
 - voice: recognitionSource (gigaam for bundled Russian/English, gigaam-multi for downloadable
   GigaAM Multilingual, local for downloadable Whisper Small, or server), recognitionLanguage,
-  modelId, voiceId, volume and sfxVolume (0..1), wakeEnabled, wakeSensitivity (0..100), and
+  modelId, voiceId, warmOnStartup, volume and sfxVolume (0..1), wakeEnabled, wakeSensitivity (0..100), and
   wake_<word-id> toggles for available
   activation names/phrases. The activation group must retain at least one phrase when enabled.
   Enabling on Save starts the same native listener; simply reading/editing fields never requests
@@ -619,8 +619,15 @@ active/disabled/error in your UI. Do not invent action IDs or invoke them from r
   section never changes the saved voice.
   A failed remote voice/transcription catalog leaves local controls available. previewVoice
   plays the draft engine/voice/volume without saving; stopPreview stops it. Supported preview
-  engines are Piper, builtin and Cartesia. Unavailable/unsupported choices disable the action.
+  engines include Piper, Chimera, builtin, Cartesia, and installed local packages such
+  as the Kitten variants.
+  Kitten Mini keeps modelId kitten, and Nano and Pico use kitten-nano and kitten-pico.
+  Every local speech package has its own download and voice list. Follow the voice
+  section's link to manage available downloads in native settings. Check the preview
+  action's availability for the selected engine and voice.
   Late generated audio after cancellation is ignored. No microphone is used for preview.
+  warmOnStartup is visible for local speech engines and defaults to off. When off, the voice
+  loads on its first playback and remains available for later playback.
   voiceId field options include optional language, gender, tagline and description metadata.
   Themes may filter/search these options locally; filters must not change the saved voice.
   Character discovery can use descriptions; it does not set synthesis emotion or delivery.

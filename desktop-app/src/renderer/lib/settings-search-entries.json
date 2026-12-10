@@ -89,6 +89,11 @@
   },
   {
     "section": "voice",
+    "key": "settings.voice.warmOnStartup",
+    "relatedKeys": ["settings.voice.warmOnStartupHelp"]
+  },
+  {
+    "section": "voice",
     "key": "settings.voice.speechVolume"
   },
   {

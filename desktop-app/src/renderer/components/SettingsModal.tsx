@@ -15,7 +15,7 @@ import settingsRows from './RestrictionsSettings.module.scss';
 import switchStyles from './MemoryPopover.module.scss';
 import { useFeatureFlags } from '../lib/useFeatureFlags';
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { queryOptions, useMutation, useMutationState, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 import { diffLines } from 'diff';
@@ -24,9 +24,12 @@ import { useAuth } from '../lib/auth';
 import * as api from '../lib/api';
 import { PromptCatalog, PromptSelection } from './PromptCatalog';
 import promptStyles from './PromptCatalog.module.scss';
-import { getTtsModels, getTtsSettings, setTtsSettings, ttsPreview, ttsStopPreview, getVoicesForModel, fetchRemoteTtsProviders, fetchPiperVoiceList } from '../lib/tts';
-import type { TtsSettings } from '../lib/tts';
+import { getTtsModels, getTtsSettings, isLocalSpeechEngine, isLocalTtsModel, setTtsSettings, ttsPreview, getVoicesForModel, fetchRemoteTtsProviders, fetchLocalTtsModels } from '../lib/tts';
+import type { TtsModel, TtsSettings } from '../lib/tts';
+import { DEFAULT_LOCAL_VOICE, DOWNLOADABLE_SPEECH_IDS, isDownloadableSpeechId, type DownloadableSpeechId } from '../../main/local-speech-catalog';
+import type { SpeechModelStatus } from '../../main/speech-models';
 import { DictationSettings } from './DictationSettings';
+import { ModelActionButton } from './ModelActionButton';
 import { WakeWordSettings } from './WakeWordSettings';
 import voiceStyles from './VoiceSettings.module.scss';
 import { TtsVoicePicker } from './TtsVoicePicker';
@@ -204,6 +207,21 @@ function ThemesPanel({ children }: { children: React.ReactNode }) {
   </div>;
 }
 
+type LocalVoicePackageAction = { modelId: DownloadableSpeechId } & (
+  { action: 'install'; activeAtStart: string } | { action: 'cancel' | 'remove' }
+);
+
+const localVoicePackageActionKey = ['tts', 'local-voice-package-action'] as const;
+const localVoiceStatusKey = (modelId: DownloadableSpeechId) => ['tts', 'local-voice-package', modelId] as const;
+
+function findTtsFallback(models: TtsModel[]): { modelId: string; voiceId: string } | undefined {
+  const model = models.find(item => item.id === DEFAULT_LOCAL_VOICE.modelId && item.voices.length > 0)
+    ?? models.find(item => item.id === 'builtin' && item.voices.length > 0);
+  if (!model) return;
+  const voice = model.voices.find(item => model.id === DEFAULT_LOCAL_VOICE.modelId && item.id === DEFAULT_LOCAL_VOICE.voiceId) ?? model.voices[0];
+  return { modelId: model.id, voiceId: voice.id };
+}
+
 export function SettingsModal({
   onClose, chatLayouts, initialLayoutDraft, onLayoutPreview, initialAppearanceDraft, onAppearancePreview, initialSection, initialTarget, widgetProjectId,
   onAccountChanged, onChatCreated, onAuthInvalidated, onAskMcpHelp,
@@ -301,9 +319,84 @@ export function SettingsModal({
   const [ttsModels, setTtsModels] = useState(() => getTtsModels());
   const [ttsSettings, setTtsSettingsState] = useState<TtsSettings>(() => getTtsSettings());
   const [previewPlaying, setPreviewPlaying] = useState(false);
-  const [piperLoading, setPiperLoading] = useState(false);
-  const [piperVoicesReady, setPiperVoicesReady] = useState(false);
+  const previewRequest = useRef<AbortController | null>(null);
+  const [localVoicesLoading, setLocalVoicesLoading] = useState(false);
+  const [localVoicesReady, setLocalVoicesReady] = useState(false);
   const [remoteProvidersReady, setRemoteProvidersReady] = useState(false);
+  const [localVoicePreview, setLocalVoicePreview] = useState<DownloadableSpeechId | null>(null);
+  const localVoicePreviewRef = useRef<DownloadableSpeechId | null>(null);
+  const pendingLocalVoiceActions = useMutationState({
+    filters: { mutationKey: localVoicePackageActionKey, status: 'pending' },
+    select: mutation => mutation.state.variables as LocalVoicePackageAction,
+  });
+  const localVoiceStatuses = useQueries({
+    queries: DOWNLOADABLE_SPEECH_IDS.map(modelId => queryOptions({
+      queryKey: localVoiceStatusKey(modelId),
+      queryFn: () => window.electronAPI.localVoicePackageStatus(modelId),
+      enabled: section === 'voice' && typeof window.electronAPI?.localVoicePackageStatus === 'function',
+      networkMode: 'always',
+      refetchInterval: query => query.state.data?.downloading
+        || pendingLocalVoiceActions.some(item => item.modelId === modelId && item.action === 'install') ? 750 : false,
+    })),
+  });
+
+  const localModelIsUsable = useCallback((modelId: string): boolean => {
+    if (!isDownloadableSpeechId(modelId)) return true;
+    const status = queryClient.getQueryData<SpeechModelStatus>(localVoiceStatusKey(modelId));
+    const removing = queryClient.isMutating({
+      mutationKey: localVoicePackageActionKey,
+      predicate: mutation => {
+        const item = mutation.state.variables as LocalVoicePackageAction | undefined;
+        return item?.modelId === modelId && item.action === 'remove';
+      },
+    }) > 0;
+    return status?.installed === true && status.runtimeAvailable !== false && !removing;
+  }, [queryClient]);
+
+  const localVoicePackage = useMutation({
+    mutationKey: localVoicePackageActionKey,
+    mutationFn: ({ action, modelId }: LocalVoicePackageAction) => window.electronAPI.localVoicePackageAction(modelId, action),
+    networkMode: 'always',
+    onSuccess: (_, item) => {
+      if (item.action === 'cancel') return;
+      const current = getTtsSettings();
+      if (item.action === 'install') {
+        if (localVoicePreviewRef.current === item.modelId && current.modelId === item.activeAtStart) applyTtsModel(item.modelId);
+        return;
+      }
+      if (item.action !== 'remove' || current.modelId !== item.modelId) return;
+      const fallback = findTtsFallback(getTtsModels());
+      if (fallback) setTtsSettings({ ...current, ...fallback });
+    },
+    onError: (error: Error, { action }) => {
+      if (error.message.includes('speech_download_cancelled')) return;
+      const key = error.message.includes('speech_model_in_use') ? 'localVoiceModelInUse'
+        : action === 'install' ? 'localVoiceInstallFailed' : action === 'remove' ? 'localVoiceRemoveFailed' : 'localVoiceCancelFailed';
+      toast.error(t(`settings.voice.${key}`), { description: error.message });
+    },
+    onSettled: async (_, __, { modelId }) => {
+      await queryClient.invalidateQueries({ queryKey: localVoiceStatusKey(modelId) });
+      window.dispatchEvent(new Event('chatter-local-voice-packages-changed'));
+    },
+  });
+
+  useEffect(() => {
+    const sync = () => setTtsSettingsState(getTtsSettings());
+    window.addEventListener('chatter-voice-settings-changed', sync);
+    return () => window.removeEventListener('chatter-voice-settings-changed', sync);
+  }, []);
+
+  useEffect(() => {
+    if (section !== 'voice') {
+      setLocalVoicePreview(null);
+      setPreviewPlaying(false);
+    }
+    return () => {
+      localVoicePreviewRef.current = null;
+      previewRequest.current?.abort();
+      previewRequest.current = null;
+    };
+  }, [section]);
 
   const remoteProvidersQuery = useQuery({
     queryKey: ['tts', 'remote-providers'],
@@ -313,53 +406,45 @@ export function SettingsModal({
     gcTime: Infinity,
   });
 
+  const currentLocalModelReady = localModelIsUsable(ttsSettings.modelId);
   const syncAvailableTtsModels = useCallback(() => {
     const models = getTtsModels();
     setTtsModels(models);
-    setTtsSettingsState(current => {
-      const selectedModel = models.find(model => model.id === current.modelId);
-      const selectedVoiceExists = selectedModel?.voices.some(voice => voice.id === current.voiceId) ?? false;
-      if (selectedVoiceExists) return current;
+    const current = getTtsSettings();
+    const selectedModel = models.find(model => model.id === current.modelId);
+    if (selectedModel?.voices.some(voice => voice.id === current.voiceId)) return;
+    if (isLocalSpeechEngine(current.modelId) && (!selectedModel?.voices.length || !localModelIsUsable(current.modelId))) return;
 
-      const fallbackModel = selectedModel && selectedModel.voices.length > 0
-        ? selectedModel
-        : models.find(model => model.id === 'piper' && model.voices.length > 0)
-          || models.find(model => model.id === 'builtin' && model.voices.length > 0);
-      if (!fallbackModel) return current;
+    const fallback = selectedModel?.voices.length
+      ? { modelId: selectedModel.id, voiceId: selectedModel.voices[0].id }
+      : findTtsFallback(models);
+    if (fallback) setTtsSettings({ ...current, ...fallback });
+  }, [localModelIsUsable]);
 
-      const fallbackVoice = fallbackModel.id === 'piper'
-        ? fallbackModel.voices.find(voice => voice.id === 'ruslan') || fallbackModel.voices[0]
-        : fallbackModel.voices[0];
-      const nextSettings = {
-        ...current,
-        modelId: fallbackModel.id,
-        voiceId: fallbackVoice.id,
-      };
-      setTtsSettings(nextSettings);
-      return nextSettings;
-    });
-  }, []);
-
-  // Refresh local Piper voices when voice settings open.
+  // Refresh the native voice catalog when voice settings open.
   useEffect(() => {
-    if (section !== 'voice') return;
+    if (section !== 'voice') {
+      setLocalVoicesReady(false);
+      return;
+    }
 
     let cancelled = false;
     setTtsModels(getTtsModels());
-    setPiperLoading(true);
+    setLocalVoicesLoading(true);
 
-    void fetchPiperVoiceList()
+    void fetchLocalTtsModels()
+      .catch(() => undefined)
       .then(() => {
         if (cancelled) return;
         setTtsModels(getTtsModels());
-        setPiperVoicesReady(true);
+        setLocalVoicesReady(true);
       })
-      .finally(() => { if (!cancelled) setPiperLoading(false); });
+      .finally(() => { if (!cancelled) setLocalVoicesLoading(false); });
 
     return () => {
       cancelled = true;
     };
-  }, [section, syncAvailableTtsModels]);
+  }, [section]);
 
   useEffect(() => {
     if (section !== 'voice' || !remoteProvidersQuery.data) return;
@@ -368,10 +453,11 @@ export function SettingsModal({
   }, [remoteProvidersQuery.data, section]);
 
   useEffect(() => {
-    if (section !== 'voice' || !piperVoicesReady || !remoteProvidersReady) return;
+    if (section !== 'voice' || !localVoicesReady || !remoteProvidersReady) return;
     syncAvailableTtsModels();
   }, [
-    piperVoicesReady,
+    currentLocalModelReady,
+    localVoicesReady,
     remoteProvidersReady,
     section,
     syncAvailableTtsModels,
@@ -1657,28 +1743,74 @@ export function SettingsModal({
 
   // ── Voice handlers ──
 
-  const modelOptions: SelectOption[] = useMemo(() => {
-    return ttsModels.map((m) => ({
-      value: m.id,
-      label: m.name,
-    }));
-  }, [ttsModels]);
+  const modelOptions: SelectOption[] = ttsModels.map(({ id, name, voices }) => {
+    const isDownloadable = isDownloadableSpeechId(id);
+    const status = isDownloadable ? localVoiceStatuses[DOWNLOADABLE_SPEECH_IDS.indexOf(id)].data : undefined;
+    const downloading = status?.downloading
+      || pendingLocalVoiceActions.some(item => item.modelId === id && item.action === 'install');
+    return {
+      value: id,
+      label: name,
+      hint: isDownloadable ? t(status?.runtimeAvailable === false ? 'settings.voice.dictationRuntimeUnavailable' : 'settings.voice.localVoicePackageHint') : undefined,
+      disabled: status?.runtimeAvailable === false || (!isDownloadable && isLocalSpeechEngine(id) && voices.length === 0),
+      badge: isDownloadable && (status || downloading) ? {
+        color: status?.runtimeAvailable === false ? 'warning' : status?.installed ? 'success' : 'info',
+        text: t(status?.runtimeAvailable === false ? 'settings.voice.dictationUnavailable' : downloading ? 'settings.voice.dictationDownloading'
+          : status?.installed ? 'settings.voice.dictationInstalled' : 'settings.voice.dictationDownloadRequired'),
+      } : undefined,
+    };
+  });
 
-  const selectedVoiceListLoading = ttsSettings.modelId === 'piper'
-    ? piperLoading
-    : !['piper', 'builtin', 'chimera'].includes(ttsSettings.modelId) && remoteProvidersQuery.isPending;
+  const selectedVoiceListLoading = isLocalSpeechEngine(ttsSettings.modelId)
+    ? localVoicesLoading
+    : !isLocalTtsModel(ttsSettings.modelId) && remoteProvidersQuery.isPending;
 
-  const handleModelChange = (modelId: string) => {
+  const shownTtsModel = localVoicePreview ?? ttsSettings.modelId;
+  const selectedLocalVoiceId = isDownloadableSpeechId(shownTtsModel) ? shownTtsModel : null;
+  const localVoiceStatus = selectedLocalVoiceId ? localVoiceStatuses[DOWNLOADABLE_SPEECH_IDS.indexOf(selectedLocalVoiceId)] : undefined;
+  const selectedLocalVoice = localVoiceStatus?.data;
+  const localVoiceUnavailable = selectedLocalVoice?.runtimeAvailable === false;
+  const localVoiceInstalled = selectedLocalVoice?.installed === true && !localVoiceUnavailable;
+  const localVoiceDownloading = selectedLocalVoice?.downloading
+    || pendingLocalVoiceActions.some(item => item.modelId === selectedLocalVoiceId && item.action === 'install');
+  const localVoiceManaging = pendingLocalVoiceActions.some(item => item.modelId === selectedLocalVoiceId && item.action !== 'install');
+  const currentVoiceSelectable = !selectedLocalVoiceId || (localVoiceInstalled && !localVoicePreview && !localVoiceManaging);
+  const localVoicePercent = selectedLocalVoice?.total
+    ? Math.min(100, Math.floor(100 * selectedLocalVoice.received / selectedLocalVoice.total))
+    : null;
+  const localVoiceSize = selectedLocalVoice?.total
+    ? new Intl.NumberFormat(i18n.resolvedLanguage, { style: 'unit', unit: 'megabyte', maximumFractionDigits: 0 })
+      .format(selectedLocalVoice.total / 1_000_000)
+    : null;
+
+  const applyTtsModel = (modelId: string) => {
     const voices = getVoicesForModel(modelId);
+    if (isLocalSpeechEngine(modelId) && voices.length === 0) return;
+    localVoicePreviewRef.current = null;
+    setLocalVoicePreview(null);
+    const current = getTtsSettings();
+    const matchingVoice = isLocalSpeechEngine(modelId) && isLocalSpeechEngine(current.modelId)
+      ? voices.find(voice => voice.id === current.voiceId) : undefined;
     const newSettings: TtsSettings = {
+      ...current,
       modelId,
-      voiceId: voices.length > 0 ? voices[0].id : '',
-      volume: ttsSettings.volume,
-      sfxVolume: ttsSettings.sfxVolume,
+      voiceId: matchingVoice?.id ?? voices[0]?.id ?? '',
     };
     setTtsSettingsState(newSettings);
     setTtsSettings(newSettings);
     setPreviewPlaying(false);
+  };
+
+  const handleModelChange = (modelId: string) => {
+    previewRequest.current?.abort();
+    previewRequest.current = null;
+    setPreviewPlaying(false);
+    if (isDownloadableSpeechId(modelId) && !localModelIsUsable(modelId)) {
+      localVoicePreviewRef.current = modelId;
+      setLocalVoicePreview(modelId);
+      return;
+    }
+    applyTtsModel(modelId);
   };
 
   const handleVoiceChange = (voiceId: string) => {
@@ -1701,16 +1833,17 @@ export function SettingsModal({
   };
 
   const handlePreview = () => {
-    ttsStopPreview();
-    setPreviewPlaying(false);
-    setTimeout(() => {
-      setPreviewPlaying(true);
-      ttsPreview(ttsSettings.modelId, ttsSettings.voiceId).finally(() => {
+    previewRequest.current?.abort();
+    const request = new AbortController();
+    previewRequest.current = request;
+    const { modelId, voiceId } = getTtsSettings();
+    setPreviewPlaying(true);
+    void ttsPreview(modelId, voiceId, { signal: request.signal }).finally(() => {
+      if (previewRequest.current === request) {
+        previewRequest.current = null;
         setPreviewPlaying(false);
-      });
-      // Safety net: auto-reset after 15s (first cartesia generation can be slow)
-      setTimeout(() => setPreviewPlaying(false), 15000);
-    }, 50);
+      }
+    });
   };
 
   const selectedPersona = personas.find(persona => persona.id === selectedPersonaId);
@@ -2388,16 +2521,52 @@ export function SettingsModal({
 
               <div className={s.fieldGroup}>
                 <label className={s.fieldLabel}>{t('settings.voice.model')}</label>
-                <Select
-                  options={modelOptions}
-                  value={ttsSettings.modelId}
-                  onChange={handleModelChange}
-                  placeholder={t('settings.voice.modelPlaceholder')}
-                  disabled={modelOptions.length === 0}
-                />
+                <div className={voiceStyles.modelRow}>
+                  <Select
+                    className={voiceStyles.modelSelect}
+                    options={modelOptions}
+                    value={shownTtsModel}
+                    onChange={handleModelChange}
+                    ariaLabel={t('settings.voice.model')}
+                    placeholder={t('settings.voice.modelPlaceholder')}
+                    disabled={modelOptions.length === 0}
+                  />
+                  {selectedLocalVoiceId && !localVoiceUnavailable && (selectedLocalVoice || localVoiceDownloading) && (
+                    <div className={voiceStyles.modelActions}>
+                      {localVoiceDownloading ? <>
+                        <span className={voiceStyles.modelProgress} role="status" aria-label={t('settings.voice.dictationDownloading')}>
+                          {localVoicePercent === null ? '…' : `${localVoicePercent}%`}
+                        </span>
+                        <ModelActionButton icon="close" label={t('settings.voice.dictationCancelDownload')}
+                          disabled={!selectedLocalVoice?.downloading || localVoiceManaging}
+                          onClick={() => localVoicePackage.mutate({ action: 'cancel', modelId: selectedLocalVoiceId })} />
+                      </> : localVoiceInstalled ? <>
+                        {localVoicePreview && <ModelActionButton icon="check" label={t('settings.voice.dictationUseModel')}
+                          onClick={() => applyTtsModel(selectedLocalVoiceId)} />}
+                        {!selectedLocalVoice?.bundled && <ModelActionButton icon="trash" label={t('settings.voice.dictationRemoveDownload')}
+                          disabled={localVoiceManaging} onClick={() => localVoicePackage.mutate({ action: 'remove', modelId: selectedLocalVoiceId })} />}
+                      </> : (
+                        <ModelActionButton icon="download" caption={localVoiceSize ?? undefined}
+                          label={localVoiceSize ? t('settings.voice.dictationDownloadWithSize', { size: localVoiceSize }) : t('settings.voice.dictationDownload')}
+                          disabled={localVoiceManaging}
+                          onClick={() => localVoicePackage.mutate({ action: 'install', modelId: selectedLocalVoiceId, activeAtStart: getTtsSettings().modelId })} />
+                      )}
+                    </div>
+                  )}
+                </div>
+                {selectedLocalVoiceId && (
+                  <div className={voiceStyles.hint}>
+                    {localVoicePreview && ttsSettings.modelId !== localVoicePreview
+                      ? t('settings.voice.dictationCurrentlyUsing', { model: ttsModels.find(model => model.id === ttsSettings.modelId)?.name ?? ttsSettings.modelId })
+                      : t(localVoiceUnavailable ? 'settings.voice.dictationRuntimeUnavailable' : 'settings.voice.localVoicePackageHint')}
+                  </div>
+                )}
+                {selectedLocalVoiceId && localVoiceStatus?.isError && !selectedLocalVoice && (
+                  <div className={voiceStyles.hint} role="status">{t('settings.voice.dictationStatusFailed')}</div>
+                )}
               </div>
 
-              <div className={s.fieldGroup} style={{gridColumn:'1 / -1'}}>
+              {currentVoiceSelectable && <div className={s.fieldGroup} style={{gridColumn:'1 / -1'}}>
                 <label className={s.fieldLabel}>{t('settings.sections.voice')}</label>
                 {selectedVoiceListLoading ? (
                   <p className={voiceStyles.hint}>{t('settings.voice.loadingVoices')}</p>
@@ -2416,7 +2585,24 @@ export function SettingsModal({
                     </svg>
                   </button>
                 </TtsVoicePicker>}
-              </div>
+              </div>}
+
+              {currentVoiceSelectable && isLocalSpeechEngine(ttsSettings.modelId) && (
+                <div className={s.fieldGroup} style={{ gridColumn: '1 / -1' }}>
+                  <div className={settingsRows.row}>
+                    <div className={settingsRows.text}>
+                      <span id="voice-warmup-label" className={settingsRows.label}>{t('settings.voice.warmOnStartup')}</span>
+                      <p id="voice-warmup-help">{t('settings.voice.warmOnStartupHelp')}</p>
+                    </div>
+                    <button type="button" role="switch" aria-labelledby="voice-warmup-label" aria-describedby="voice-warmup-help"
+                      aria-checked={ttsSettings.warmOnStartup} className={`${switchStyles.toggle} ${ttsSettings.warmOnStartup ? switchStyles.toggleActive : ''}`}
+                      onClick={() => {
+                        const current = getTtsSettings();
+                        setTtsSettings({ ...current, warmOnStartup: !current.warmOnStartup });
+                      }}><span /></button>
+                  </div>
+                </div>
+              )}
 
               <div className={s.fieldGroup}>
                 <label className={s.fieldLabel}>{t('settings.voice.speechVolume')}</label>

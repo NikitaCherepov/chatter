@@ -8,7 +8,8 @@ import * as api from './api';
 import { settingsReads } from './settings-service';
 import i18n from '../i18n';
 import type { SpeechModelStatuses } from '../../main/speech-models';
-import { fetchPiperVoiceList, fetchRemoteTtsProviders, getTtsModels, getTtsSettings, setTtsSettings, ttsPreview, ttsStopPreview, type TtsModel } from './tts';
+import { isDownloadableSpeechId, type DownloadableSpeechId } from '../../main/local-speech-catalog';
+import { fetchLocalTtsModels, fetchRemoteTtsProviders, getTtsModels, getTtsSettings, isLocalSpeechEngine, isLocalTtsModel, setTtsSettings, ttsPreview, ttsStopPreview, type TtsModel } from './tts';
 import { getDictationLanguageOptions, getSpeechRecognitionLanguage, getSpeechRecognitionSource, setSpeechRecognitionLanguage,
   setSpeechRecognitionSource, type SpeechRecognitionSource } from './speechRecognition';
 import { WAKE_WORD_CHOICES } from '../../main/wakeword-config';
@@ -30,12 +31,24 @@ export function createThemeSettingsSections(context: Context): Record<string, Th
   const group = (id: string, key: string) => ({ id, label: t(key) });
   let voices: TtsModel[] = [], serverRecognition = false;
   let speechModels: SpeechModelStatuses | undefined;
+  let localVoicePackages = new Set<DownloadableSpeechId>();
+  const installedVoicePackages = new Set<DownloadableSpeechId>();
+  const checkVoicePackageInstalled = async (id: DownloadableSpeechId) => {
+    const status = await window.electronAPI?.localVoicePackageStatus?.(id);
+    return status?.installed === true && status.runtimeAvailable !== false;
+  };
+  const voicePackageAvailable = (id: string) => !isDownloadableSpeechId(id) || installedVoicePackages.has(id);
+  const requireVoicePackage = async (id: DownloadableSpeechId) => {
+    if (!localVoicePackages.has(id) || !(await checkVoicePackageInstalled(id))) {
+      throw new Error('speech_model_not_installed');
+    }
+  };
   const modelAvailable = (source: 'gigaam' | 'gigaam-multi' | 'local') =>
     speechModels?.[source]?.installed === true && speechModels[source].runtimeAvailable !== false;
   let contextCap = 0;
   let memoryDefault = 0;
   let agentModels: api.ModelCatalogEntry[] = [], autoReasoning: api.ReasoningLevel[] = [];
-  const voiceOptions = (model: SettingValue) => voices.find(item => item.id === model)?.voices.map(voice => ({ value: voice.id, label: `${voice.name} (${voice.lang})`, language: voice.lang, gender: voice.gender, description: voice.description, tagline: voice.tagline })) ?? [];
+  const voiceOptions = (model: SettingValue) => voices.find(item => item.id === model && voicePackageAvailable(item.id))?.voices.map(voice => ({ value: voice.id, label: `${voice.name} (${voice.lang})`, language: voice.lang, gender: voice.gender, description: voice.description, tagline: voice.tagline })) ?? [];
   const agentReasoning = (model: SettingValue) => model ? agentModels.find(item => item.id === model)?.reasoning_levels ?? [] : autoReasoning;
   const keepUnavailable = (options: NonNullable<ThemeSettingField['options']>, saved: SettingValue) =>
     typeof saved === 'string' && !options.some(option => option.value === saved) ? [...options, { value: saved, label: saved || '—', disabled: true }] : options;
@@ -90,10 +103,12 @@ export function createThemeSettingsSections(context: Context): Record<string, Th
     },
     voice: {
       groups: () => [group('activation', 'settings.voice.activation.title'), group('recognition', 'settings.voice.recognitionTitle'), group('synthesis', 'settings.voice.synthesisTitle')],
-      links: () => [],
+      links: () => installedVoicePackages.size < localVoicePackages.size && typeof window.electronAPI?.localVoicePackageStatus === 'function'
+        ? [{ id: 'downloadKitten', sectionId: 'voice', target: keys.voice.modelId, label: t('settings.voice.localVoiceManageInNative') }]
+        : [],
       actions: (draft, saved, running) => [
         { id: 'previewVoice', label: t('settings.voice.preview'), active: running === 'previewVoice',
-          disabled: Boolean(running) || !['piper', 'builtin', 'chimera', 'cartesia'].includes(String(draft.modelId))
+          disabled: Boolean(running) || !(isLocalTtsModel(String(draft.modelId)) || draft.modelId === 'cartesia')
             || !voiceOptions(draft.modelId).some(voice => voice.value === draft.voiceId)
             || settingsFields([{ id: 'volume', key: keys.voice.volume, type: 'number', groupId: 'synthesis', min: 0, max: 1, step: 0.05 }], draft, saved, t).some(field => field.error) },
         { id: 'stopPreview', label: t('interactivePreview.stop'), active: false, disabled: running !== 'previewVoice' },
@@ -102,16 +117,27 @@ export function createThemeSettingsSections(context: Context): Record<string, Th
         guard();
         if (id === 'stopPreview') { ttsStopPreview(); return; }
         if (id !== 'previewVoice') throw new Error('invalid_setting_action');
+        if (isDownloadableSpeechId(draft.modelId)) await requireVoicePackage(draft.modelId);
+        guard();
         await ttsPreview(String(draft.modelId), String(draft.voiceId), { volume: Number(draft.volume), signal, throwOnError: true });
       },
       refreshAfterSave: true,
       read: async () => {
         guard();
-        const [, remote, status, models] = await Promise.allSettled([fetchPiperVoiceList(), fetchRemoteTtsProviders(true),
+        const [local, remote, status, models] = await Promise.allSettled([fetchLocalTtsModels(), fetchRemoteTtsProviders(true),
           api.fetchTranscriptionStatus(), window.electronAPI?.speechModelStatus?.()]);
         guard();
+        const localVoices = local.status === 'fulfilled' ? local.value : [];
+        const packages = localVoices.map(model => model.id).filter(isDownloadableSpeechId);
+        const packageStatuses = await Promise.allSettled(packages.map(checkVoicePackageInstalled));
+        guard();
         // A failed server must not disable local controls or leak a previous server's cached providers.
-        voices = [...getTtsModels().filter(model => ['piper', 'builtin', 'chimera'].includes(model.id)), ...(remote.status === 'fulfilled' ? remote.value : [])];
+        voices = [...getTtsModels().filter(model => isLocalTtsModel(model.id)), ...(remote.status === 'fulfilled' ? remote.value : [])];
+        localVoicePackages = new Set(packages);
+        installedVoicePackages.clear();
+        packageStatuses.forEach((result, index) => {
+          if (result.status === 'fulfilled' && result.value) installedVoicePackages.add(packages[index]);
+        });
         serverRecognition = status.status === 'fulfilled' && status.value.available;
         speechModels = models.status === 'fulfilled' ? models.value : undefined;
         const wake = getWakeWordConfig();
@@ -136,8 +162,11 @@ export function createThemeSettingsSections(context: Context): Record<string, Th
           { value: 'auto', label: t('settings.voice.recognitionAuto') },
           ...getDictationLanguageOptions(draft.recognitionSource as SpeechRecognitionSource, i18n.resolvedLanguage ?? i18n.language),
         ] },
-        { id: 'modelId', key: keys.voice.modelId, type: 'select', groupId: 'synthesis', options: keepUnavailable(voices.map(model => ({ value: model.id, label: model.name, disabled: !model.voices.length })), saved.modelId) },
+        { id: 'modelId', key: keys.voice.modelId, type: 'select', groupId: 'synthesis', options: keepUnavailable(voices.map(model => ({ value: model.id, label: model.name,
+          disabled: !model.voices.length || !voicePackageAvailable(model.id) })), saved.modelId) },
         { id: 'voiceId', key: keys.voice.voiceId, type: 'select', groupId: 'synthesis', options: draft.modelId === saved.modelId ? keepUnavailable(voiceOptions(draft.modelId), saved.voiceId) : voiceOptions(draft.modelId) },
+        { id: 'warmOnStartup', key: keys.voice.warmOnStartup, type: 'toggle', groupId: 'synthesis',
+          visible: isLocalSpeechEngine(String(draft.modelId)), help: t('settings.voice.warmOnStartupHelp') },
         ...(['volume', 'sfxVolume'] as const).map(id => ({ id, key: keys.voice[id], type: 'number' as const, groupId: 'synthesis', min: 0, max: 1, step: 0.05 })),
       ], draft, saved, t),
       edit: (draft, id, value) => {
@@ -161,7 +190,14 @@ export function createThemeSettingsSections(context: Context): Record<string, Th
         }
         else {
           const settings = getTtsSettings();
-          if (id === 'modelId' || id === 'voiceId') setTtsSettings({ ...settings, modelId: String(draft.modelId), voiceId: String(draft.voiceId) });
+          if (id === 'modelId' || id === 'voiceId') {
+            if (isDownloadableSpeechId(draft.modelId)) {
+              await requireVoicePackage(draft.modelId);
+              guard(); if (!active()) throw new Error('settings_scope_changed');
+            }
+            setTtsSettings({ ...getTtsSettings(), modelId: String(draft.modelId), voiceId: String(draft.voiceId) });
+          }
+          else if (id === 'warmOnStartup' && typeof value === 'boolean') setTtsSettings({ ...settings, warmOnStartup: value });
           else if (id === 'volume' || id === 'sfxVolume') setTtsSettings({ ...settings, [id]: Number(value) });
           else throw new Error('invalid_setting_field');
         }

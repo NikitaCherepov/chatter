@@ -27,8 +27,10 @@
     "@dnd-kit/modifiers": "^9.0.0",
     "@dnd-kit/sortable": "10.0.0",
     "@dnd-kit/utilities": "^3.2.2",
+    "@echogarden/espeak-ng-emscripten": "0.3.5",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@nut-tree-fork/nut-js": "^4.2.6",
+    "@pipedog/espeak-ng": "0.11.0",
     "@radix-ui/react-tooltip": "^1.2.16",
     "@react-three/drei": "^9.122.0",
     "@react-three/fiber": "^8.18.0",
@@ -41,6 +43,7 @@
     "dotenv": "^17.4.2",
     "electron-updater": "^6.8.9",
     "elkjs": "0.12.0",
+    "esbuild": "0.21.5",
     "fflate": "^0.8.3",
     "ffmpeg-static": "^5.3.0",
     "file-saver": "^2.0.5",
@@ -69,8 +72,7 @@
     "remark-gfm": "^4.0.1",
     "sonner": "^2.0.7",
     "three": "^0.170.0",
-    "typescript": "^5.5.0",
-    "esbuild": "0.21.5"
+    "typescript": "^5.5.0"
   },
   "devDependencies": {
     "@electron/fuses": "^1.8.0",
@@ -98,6 +100,7 @@
     "asarUnpack": [
       "node_modules/ffmpeg-static/**/*",
       "node_modules/onnxruntime-node/**/*",
+      "node_modules/@echogarden/espeak-ng-emscripten/**/*",
       "node_modules/@esbuild/**/*",
       "node_modules/esbuild/**/*"
     ],
@@ -113,6 +116,7 @@
           "!ggml-small.bin",
           "!whisper-small/**/*",
           "!gigaam-multilingual-v2/**/*",
+          "!kitten-tts-2-*/**/*",
           "!.gigaam-*/**/*",
           "!vosk.tar.gz",
           "!vosk-model-small-ru/**/*",
@@ -139,6 +143,26 @@
         "to": "models/gigaam/LICENSE.txt"
       },
       {
+        "from": "scripts/kitten-LICENSE.txt",
+        "to": "licenses/KittenTTS-2.txt"
+      },
+      {
+        "from": "node_modules/@pipedog/espeak-ng/LICENSE",
+        "to": "licenses/Pipedog-eSpeak.txt"
+      },
+      {
+        "from": "node_modules/@pipedog/espeak-ng/NOTICE",
+        "to": "licenses/Pipedog-eSpeak-NOTICE.txt"
+      },
+      {
+        "from": "node_modules/@echogarden/espeak-ng-emscripten/COPYING",
+        "to": "licenses/eSpeak-NG-GPL-3.0.txt"
+      },
+      {
+        "from": "node_modules/@echogarden/espeak-ng-emscripten/README.md",
+        "to": "licenses/eSpeak-NG-source.md"
+      },
+      {
         "from": "build/icon.ico",
         "to": "icon.ico"
       }
@@ -154,7 +178,10 @@
       "oneClick": false,
       "allowToChangeInstallationDirectory": false,
       "include": "build/installer.nsh",
-      "installerLanguages": ["en_US", "ru_RU"],
+      "installerLanguages": [
+        "en_US",
+        "ru_RU"
+      ],
       "artifactName": "${productName}-Setup-${version}.${ext}"
     },
     "publish": [

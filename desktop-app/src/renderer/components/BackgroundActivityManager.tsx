@@ -1,16 +1,15 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { openToolInLastLayout } from '../lib/tools';
-import type { BackgroundActivityInput } from '../lib/backgroundActivities';
+import { unloadSpeechProcess } from '../lib/tts';
+import type { BackgroundActivity as Activity, BackgroundActivitySnapshot as Snapshot } from '../../main/background-activity-registry';
 import s from './BackgroundActivityManager.module.scss';
 
-type Activity = BackgroundActivityInput;
-type Snapshot = { activeChatId: number | null; activities: Activity[] };
-
 export function BackgroundActivityManager({ chatId }: { chatId: number | null }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const panelId = useId();
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -19,6 +18,20 @@ export function BackgroundActivityManager({ chatId }: { chatId: number | null })
   const [activities, setActivities] = useState<Activity[]>([]);
   const [stopping, setStopping] = useState<string[]>([]);
   const label = t('chat.composer.activityManager');
+  const pids = open ? activities.flatMap(({ openTarget }) =>
+    openTarget.type === 'speech_process' ? [openTarget.pid] : []).sort((a, b) => a - b) : [];
+  const memory = useQuery({
+    queryKey: ['speech-process-memory', pids],
+    queryFn: () => window.electronAPI.getSpeechProcessMemory(),
+    enabled: pids.length > 0,
+    networkMode: 'always',
+    refetchInterval: 5000,
+    gcTime: 0,
+    retry: false,
+  });
+  const megabytes = useMemo(() => new Intl.NumberFormat(i18n.resolvedLanguage, {
+    style: 'unit', unit: 'megabyte', maximumFractionDigits: 0,
+  }), [i18n.resolvedLanguage]);
 
   useEffect(() => {
     let disposed = false;
@@ -67,7 +80,7 @@ export function BackgroundActivityManager({ chatId }: { chatId: number | null })
           title: activity.openTarget.title || activity.title || activity.openTarget.toolId,
           activeChatId: chatId,
         });
-      } else {
+      } else if (activity.openTarget.type === 'browser_session') {
         await window.electronAPI.openBrowserSession(activity.openTarget.sessionId);
       }
       setOpen(false);
@@ -76,10 +89,15 @@ export function BackgroundActivityManager({ chatId }: { chatId: number | null })
     }
   };
   const stopActivity = async (activity: Activity) => {
-    if (activity.openTarget.type !== 'browser_session') return;
+    const target = activity.openTarget;
+    if (target.type === 'app_tool') return;
     setStopping(ids => [...ids, activity.id]);
     try {
-      await window.electronAPI.stopBrowserSession(activity.openTarget.sessionId);
+      if (target.type === 'speech_process') {
+        await unloadSpeechProcess(target.engine, target.pid);
+      } else {
+        await window.electronAPI.stopBrowserSession(target.sessionId);
+      }
     } catch {
       toast.error(t('chat.activityManager.actionFailed'));
     } finally {
@@ -101,22 +119,37 @@ export function BackgroundActivityManager({ chatId }: { chatId: number | null })
         exit={{ opacity: 0, y: reduceMotion ? 0 : 6 }} transition={{ duration: reduceMotion ? 0 : .16 }}>
         <div className={s.heading}>{label}<span>{activities.length}</span></div>
         {activities.length === 0 ? <p className={s.empty}>{t('chat.activityManager.empty')}</p> :
-          <div className={s.list}>{activities.map(activity => <div key={activity.id} className={s.row}>
-            <button type="button" className={s.activity} onClick={() => void openActivity(activity)}>
+          <div className={s.list}>{activities.map(activity => {
+            const process = activity.openTarget.type === 'speech_process' ? activity.openTarget : undefined;
+            const bytes = process && !memory.isError ? memory.data?.[process.pid] : undefined;
+            const content = <>
               <span className={s.thumbnail}>{activity.image
                 ? <img src={activity.image} alt="" draggable={false} />
                 : activity.title.slice(0, 1).toUpperCase()}</span>
               <span className={s.meta}>
                 <span className={s.title} title={activity.title}>{activity.title}</span>
-                <span className={`${s.status} ${s[activity.status]}`}><i />{t(`chat.activityManager.${activity.status}`)}</span>
+                <span className={`${s.status} ${s[activity.status]}`}>
+                  <i />{process ? `PID ${process.pid}` : t(`chat.activityManager.${activity.status}`)}
+                </span>
               </span>
-              <span aria-hidden="true">↗</span>
-            </button>
-            {activity.openTarget.type === 'browser_session' && <button type="button" className={s.stop}
-              disabled={stopping.includes(activity.id)} onClick={() => void stopActivity(activity)}
-              aria-label={t('chat.activityManager.stop', { title: activity.title })}
-              title={t('chat.activityManager.stop', { title: activity.title })}>✕</button>}
-          </div>)}</div>}
+            </>;
+            return <div key={activity.id} className={s.row}>
+              {process
+                ? <div className={`${s.activity} ${s.process}`}>
+                    {content}
+                    <span className={s.memory} title={t('chat.activityManager.processMemory')}>
+                      {bytes !== undefined ? megabytes.format(bytes / 1_000_000) : memory.isPending ? '…' : '—'}
+                    </span>
+                  </div>
+                : <button type="button" className={s.activity} onClick={() => void openActivity(activity)}>
+                  {content}<span aria-hidden="true">↗</span>
+                </button>}
+              {activity.openTarget.type !== 'app_tool' && <button type="button" className={s.stop}
+                disabled={stopping.includes(activity.id)} onClick={() => void stopActivity(activity)}
+                aria-label={t('chat.activityManager.stop', { title: activity.title })}
+                title={t('chat.activityManager.stop', { title: activity.title })}>✕</button>}
+            </div>;
+          })}</div>}
       </motion.section>}
     </AnimatePresence>
   </div>;

@@ -2,7 +2,8 @@ export type BackgroundActivityStatus = 'working' | 'idle' | 'challenge';
 
 export type BackgroundActivityOpenTarget =
   | { type: 'browser_session'; sessionId: string }
-  | { type: 'app_tool'; toolId: string; title?: string };
+  | { type: 'app_tool'; toolId: string; title?: string }
+  | { type: 'speech_process'; engine: string; pid: number };
 
 export type BackgroundActivity = {
   id: string;
@@ -34,9 +35,19 @@ type BackgroundActivityRegistryOptions = {
 const normalizeChatId = (chatId: unknown): number | null => (
   Number.isInteger(chatId) && Number(chatId) > 0 ? Number(chatId) : null
 );
+const speechProcessPrefix = 'speech-process:';
+
+export function isSpeechProcessActivityId(id: string): boolean {
+  return id.startsWith(speechProcessPrefix);
+}
 
 export class BackgroundActivityRegistry {
   private readonly activities = new Map<string, BackgroundActivity>();
+  private readonly speechProcesses = new Map<string, {
+    activity: BackgroundActivity;
+    pid: number;
+    stop: () => void;
+  }>();
   private activeChatId: number | null = null;
 
   constructor(private readonly options: BackgroundActivityRegistryOptions) {}
@@ -48,6 +59,33 @@ export class BackgroundActivityRegistry {
 
   get(id: string): BackgroundActivity | undefined {
     return this.activities.get(id);
+  }
+
+  setSpeechProcess(engine: string, title: string, pid: number | undefined, stop: () => void): void {
+    if (pid === undefined) {
+      if (this.speechProcesses.delete(engine)) this.emit(false);
+      return;
+    }
+    this.speechProcesses.set(engine, {
+      pid,
+      stop,
+      activity: {
+        id: speechProcessPrefix + engine, chatId: null, title, status: 'working',
+        openTarget: { type: 'speech_process', engine, pid }, updatedAt: Date.now(),
+      },
+    });
+    this.emit(false);
+  }
+
+  speechProcessIds(): number[] {
+    return Array.from(this.speechProcesses.values(), ({ pid }) => pid);
+  }
+
+  stopSpeechProcess(engine: string, pid: number): { stopped: boolean } {
+    const process = this.speechProcesses.get(engine);
+    if (!process || process.pid !== pid) return { stopped: false };
+    process.stop();
+    return { stopped: true };
   }
 
   upsert(activity: Omit<BackgroundActivity, 'updatedAt'> & { updatedAt?: number }): BackgroundActivitySnapshot {
@@ -87,16 +125,17 @@ export class BackgroundActivityRegistry {
   snapshot(): BackgroundActivitySnapshot {
     return {
       activeChatId: this.activeChatId,
-      activities: [...this.activities.values()]
+      activities: [...this.activities.values(), ...Array.from(this.speechProcesses.values(), ({ activity }) => activity)]
         .filter((activity) => activity.chatId === null || activity.chatId === this.activeChatId)
         .sort((left, right) => right.updatedAt - left.updatedAt),
     };
   }
 
-  private emit(): BackgroundActivitySnapshot {
+  private emit(includePreview = true): BackgroundActivitySnapshot {
     const snapshot = this.snapshot();
     this.options.emitState(snapshot);
-    const active = snapshot.activities.find((activity) => activity.status === 'working');
+    if (!includePreview) return snapshot;
+    const active = snapshot.activities.find((activity) => activity.status === 'working' && activity.openTarget.type !== 'speech_process');
     this.options.emitActivePreview(active
       ? { active: true, activityId: active.id, chatId: active.chatId, image: active.image }
       : { active: false, chatId: this.activeChatId });

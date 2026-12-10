@@ -18,11 +18,22 @@ const bundledFile = 'bundled model';
 const sha256 = (data: string | Buffer) => createHash('sha256').update(data).digest('hex');
 type Download = ConstructorParameters<typeof SpeechModels>[2];
 
+function kittenSpec(id: string) {
+  return {
+    directory: id, url: `https://example.test/${id}/`, bytes: 8,
+    files: { 'model.onnx': 5, 'g2p/dictionary': 3 },
+    fileHashes: { 'model.onnx': sha256('model'), 'g2p/dictionary': sha256('abc') },
+  };
+}
+
 async function fixture(t: TestContext, download: Download, archive = Buffer.alloc(0)) {
   const tmp = await fs.mkdtemp(join(tmpdir(), 'chatter-speech-models-test-'));
   const root = join(tmp, 'optional');
   const bundled = join(tmp, 'bundled');
   const models = new SpeechModels(root, bundled, download, {
+    kitten: kittenSpec('kitten'),
+    'kitten-nano': kittenSpec('kitten-nano'),
+    'kitten-pico': kittenSpec('kitten-pico'),
     gigaam: {
       directory: 'gigaam', url: 'https://example.test/bundled',
       bytes: bundledFile.length, sha256: sha256(bundledFile), files: { 'step.onnx': bundledFile.length },
@@ -86,6 +97,29 @@ test('cancellation reports progress, clears staging and allows retry', { timeout
   assert.equal(models.available('local'), true);
 });
 
+test('a multi-file voice package only becomes selectable when every file verifies', async t => {
+  let dictionary = 'bad';
+  const { root, models } = await fixture(t, async url => {
+    if (url === 'https://example.test/kitten/model.onnx') return new Response('model');
+    assert.equal(url, 'https://example.test/kitten/g2p/dictionary');
+    assert.equal(models.packageStatus('kitten').received, 5);
+    assert.equal(models.available('kitten'), false);
+    return new Response(dictionary);
+  });
+  await assert.rejects(models.change('kitten', 'install'), /checksum/);
+  assert.deepEqual(await fs.readdir(root), []);
+  dictionary = 'abc';
+  await models.change('kitten', 'install');
+  assert.equal(await fs.readFile(join(models.directory('kitten'), 'g2p/dictionary'), 'utf8'), dictionary);
+  assert.equal(models.packageStatus('kitten').installed, true);
+  assert.equal('kitten' in models.status(), false);
+  const release = models.retain('kitten');
+  await assert.rejects(models.change('kitten', 'remove'), /speech_model_in_use/);
+  release();
+  await models.change('kitten', 'remove');
+  assert.equal(models.available('kitten'), false);
+});
+
 test('a same-size corrupt download errors without persisting any files', async t => {
   const { models, root } = await fixture(t, async () => new Response('!'.repeat(raw.length)));
   await assert.rejects(models.change('local', 'install'), /Model checksum mismatch/);
@@ -143,4 +177,24 @@ test('bundled model is available from resources and rejects lifecycle changes', 
     await assert.rejects(models.change(invalidOptionalId, action), /invalid_speech_model/);
   }
   assert.equal(await fs.readFile(join(directory, 'step.onnx'), 'utf8'), bundledFile);
+});
+
+test('Kitten variants verify and install independent packages with nested files', async t => {
+  const requested: string[] = [];
+  const { models } = await fixture(t, async url => {
+    requested.push(new URL(url).pathname);
+    return new Response(url.endsWith('/model.onnx') ? 'model' : 'abc');
+  });
+  const ids = ['kitten', 'kitten-nano', 'kitten-pico'] as const;
+  for (const id of ids) {
+    await models.change(id, 'install');
+    assert.equal(models.packageStatus(id).total, 8);
+    assert.equal(await fs.readFile(join(models.directory(id), 'g2p', 'dictionary'), 'utf8'), 'abc');
+  }
+  assert.deepEqual(requested, ids.flatMap(id => [`/${id}/model.onnx`, `/${id}/g2p/dictionary`]));
+  await models.change('kitten-nano', 'remove');
+  assert.equal(models.available('kitten-nano'), false);
+  assert.equal(models.available('kitten'), true);
+  assert.equal(models.available('kitten-pico'), true);
+  assert.deepEqual(Object.keys(models.status()), ['gigaam', 'local', 'gigaam-multi']);
 });

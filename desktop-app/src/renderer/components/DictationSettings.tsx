@@ -12,8 +12,7 @@ import {
   type SpeechRecognitionLanguage,
 } from '../lib/speechRecognition';
 import { Select, type SelectOption } from './Select';
-import { Icon } from './Icon';
-import { Tooltip } from './Tooltip';
+import { ModelActionButton } from './ModelActionButton';
 import s from './SettingsModal.module.scss';
 import voiceStyles from './VoiceSettings.module.scss';
 
@@ -31,23 +30,6 @@ const modelLabels = {
 
 function isDownloadable(source: string): source is DownloadableModel {
   return source === 'local' || source === 'gigaam-multi';
-}
-
-function ModelActionButton({ icon, label, caption, disabled, onClick }: {
-  icon: 'download' | 'trash' | 'check' | 'close';
-  label: string;
-  caption?: string;
-  disabled?: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <Tooltip content={label}>
-      <button type="button" className={voiceStyles.modelAction} aria-label={label} disabled={disabled} onClick={onClick}>
-        <Icon name={icon} size={16} />
-        {caption && <span>{caption}</span>}
-      </button>
-    </Tooltip>
-  );
 }
 
 export function DictationSettings() {

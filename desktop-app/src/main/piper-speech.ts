@@ -1,25 +1,8 @@
-/// <reference lib="es2022.intl" />
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { createServer, type Socket } from 'node:net';
 import { dirname } from 'node:path';
-import { LocalSpeech, type PcmBlock, type SpeechRequest } from './local-speech';
-
-function* phrases(text: string) {
-  const segments = new Intl.Segmenter(undefined, { granularity: 'sentence' }).segment(text);
-  for (const { segment } of segments) {
-    let rest = segment.trim();
-    while (rest.length > 240) {
-      const prefix = rest.slice(0, 240);
-      const boundary = prefix.match(/[\s,;:][^\s,;:]*$/)?.index;
-      let end = boundary !== undefined && boundary >= 80 ? boundary + 1 : 240;
-      if (/[\uD800-\uDBFF]/.test(rest[end - 1])) end--;
-      yield rest.slice(0, end);
-      rest = rest.slice(end).trimStart();
-    }
-    if (rest) yield rest;
-  }
-}
+import { LocalSpeech, speechPhrases, type PcmBlock, type SpeechRequest } from './local-speech';
 
 // Piper writes one canonical mono PCM16 WAV per JSON request. A private pipe
 // gives each phrase an explicit end and preserves binary data on Windows.
@@ -40,11 +23,20 @@ export class PiperSpeech extends LocalSpeech {
 
   constructor(private readonly executable: string, private readonly resolveModel: (voice: string) => string | null) { super(); }
 
+  get processId() { return this.worker?.child.pid; }
+
+  protected async prepare(voice: string) {
+    const model = this.resolveModel(voice);
+    if (!model) throw Error('piper_voice_unavailable');
+    unpack(await this.render(this.process(model), '1.'));
+  }
+
   protected shutdown() {
     this.cancelPhrase?.(new Error('piper_interrupted'));
     const worker = this.worker;
     this.worker = undefined;
     worker?.child.kill();
+    this.processChanged();
   }
 
   private process(model: string) {
@@ -54,21 +46,24 @@ export class PiperSpeech extends LocalSpeech {
       cwd: dirname(this.executable), windowsHide: true, stdio: 'pipe',
     });
     this.worker = { model, child };
+    this.processChanged();
     child.stdout.resume(); // The CLI prints the output path after each phrase.
     let detail = '';
     child.stderr.setEncoding('utf8').on('data', data => { detail = (detail + data).slice(-600); });
     const fail = (error: Error) => {
       if (this.worker?.child !== child) return;
       this.cancelPhrase?.(error);
-      this.close();
+      this.shutdown();
     };
     child.on('error', fail);
     child.stdin.on('error', fail);
-    child.on('close', () => fail(new Error(detail.trim() || 'piper_closed')));
+    child.once('exit', () => fail(new Error(detail.trim() || 'piper_closed')));
+    child.once('spawn', () => { if (this.worker?.child === child) this.processChanged(); });
     return child;
   }
 
   private render(child: ChildProcessWithoutNullStreams, text: string): Promise<Buffer> {
+    if (this.worker?.child !== child) return Promise.reject(Error('piper_closed'));
     return new Promise((resolve, reject) => {
       const pipe = '\\\\.\\pipe\\chatter-piper-' + randomUUID();
       let socket: Socket | undefined;
@@ -109,7 +104,7 @@ export class PiperSpeech extends LocalSpeech {
     const model = this.resolveModel(voice);
     if (!model) throw Error('piper_voice_unavailable');
     const child = this.process(model);
-    for (const phrase of phrases(text)) {
+    for (const phrase of speechPhrases(text)) {
       const block = unpack(await this.render(child, phrase));
       if (block.bytes.length) yield block;
     }

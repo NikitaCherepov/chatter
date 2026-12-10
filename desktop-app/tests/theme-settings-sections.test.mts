@@ -6,6 +6,13 @@ const require = createRequire(import.meta.url), ts = require('typescript');
 const { ThemeSettingsController } = require('../src/renderer/lib/theme-settings-controller.ts');
 const { settingsFields } = require('../src/renderer/lib/settings-fields.ts');
 const { SECTION_SETTING_KEYS } = require('../src/renderer/lib/settings-field-keys.ts');
+const kittenVoices = require('../src/main/kitten-voices.ts');
+const { KITTEN_MODEL_IDS, KITTEN_MODEL_VOICES } = kittenVoices;
+const speechCatalog = require('../src/main/local-speech-catalog.ts');
+const fixturePackageId = 'fixture-local-package';
+const isDownloadableSpeechId = (id: unknown) => id === fixturePackageId || speechCatalog.isDownloadableSpeechId(id);
+const installedVoicePackages = new Set<string>();
+const queriedVoicePackages = new Set<string>();
 const { WAKE_WORD_CHOICES } = require('../src/main/wakeword-config.ts');
 const en = require('../src/renderer/i18n/locales/en/translation.json');
 const t = (key: string) => key.split('.').reduce((value: any, part: string) => value?.[part], en) ?? key;
@@ -15,16 +22,20 @@ let wakeEnabled = false, wake = { words: ['alexa'], sensitivity: 50 };
 let browser = { concurrency: 2, searchEnabled: true, readerEnabled: true };
 let memory = { automatic_memory: false, result_limit: null as number | null, admin_result_limit: 7, effective_result_limit: 7 };
 let ui = { show_tokens: true, browser_confirm_open: true, browser_confirm_click: true, browser_confirm_fill: true, browser_human_typing: true };
-let tts = { modelId: 'piper', voiceId: 'ru', volume: 0.3, sfxVolume: 0.3 };
+let tts = { modelId: 'piper', voiceId: 'ru', volume: 0.3, sfxVolume: 0.3, warmOnStartup: false };
 let recognitionSource = 'local';
 const recognitionLanguages: Record<string, string> = { local: 'ja', 'gigaam-multi': 'fr' };
 let gigaInstalled = false, multiInstalled = false, multiRuntimeAvailable = true;
+let previewedVoice: [string, string] | undefined;
 let previewSignal: AbortSignal | null = null, previewFailure = false;
 let user = { id: 4, name: 'Before', timezone_offset: null as number | null, timezone_confirmed: false };
 let contextTokens = 20000, attachmentTokens = 15000, agentModel: string | null = 'smart', reasoning: string | null = 'high';
 let modelCatalog = [{ id: 'smart', name: 'Smart', reasoning_levels: ['high'] }, { id: 'simple', name: 'Simple', reasoning_levels: [] }];
-const voices = [{ id: 'piper', name: 'Piper', voices: [{ id: 'ru', name: 'Ruslan', lang: 'ru', gender:'masculine', description:'Warm voice',tagline:'Warm guide' }] },
-  { id: 'builtin', name: 'Builtin', voices: [{ id: 'en', name: 'English', lang: 'en' }] }];
+let voices = [{ id: 'piper', name: 'Piper', voices: [{ id: 'ru', name: 'Ruslan', lang: 'ru', gender:'masculine', description:'Warm voice',tagline:'Warm guide' }] },
+  { id: 'builtin', name: 'Builtin', voices: [{ id: 'en', name: 'English', lang: 'en' }] },
+  { id: 'chimera', name: 'Chimera', voices: [{ id: 'ru-female', name: 'Russian', lang: 'ru' }] },
+  { id: fixturePackageId, name: 'Local package', voices: [{ id: 'fixture-ru', name: 'Russian', lang: 'ru' }] },
+  ...KITTEN_MODEL_IDS.map((id: string) => ({ id, name: t('tts.' + id), voices: KITTEN_MODEL_VOICES[id] }))];
 const api = {
   patchMemoryPreferences: async (patch: any) => { writes.push(['memory', patch]); memory = { ...memory, ...patch }; return { preferences: { ...memory } }; },
   fetchTranscriptionStatus: async () => ({ available }), fetchMe: async () => ({ ...user }),
@@ -47,6 +58,10 @@ const module: any = { exports: {} };
 vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL('../src/renderer/lib/theme-settings-sections.ts', import.meta.url), 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText, { exports: module.exports, window: { electronAPI: {
+  localVoicePackageStatus: async (id: string) => {
+    queriedVoicePackages.add(id);
+    return { installed: installedVoicePackages.has(id) };
+  },
   speechModelStatus: async () => ({ gigaam: { installed: gigaInstalled }, local: { installed: true },
     'gigaam-multi': { installed: multiInstalled, runtimeAvailable: multiRuntimeAvailable } }),
   getDesktopBrowserSettings: async () => ({ ...browser }), setDesktopBrowserSettings: async (value: any) => { writes.push(['browser', value]); browser = value; return { ...browser }; },
@@ -57,10 +72,12 @@ vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL('../src/renderer/l
   if (name === './settings-field-keys') return { SECTION_SETTING_KEYS };
   if (name === './app-settings') return { saveAppUiSettings: async (patch: any) => { writes.push(['ui', patch]); ui = { ...ui, ...patch }; return { settings: { ...ui } }; } };
   if (name.endsWith('/i18n')) return { default: { resolvedLanguage: 'en' } };
-  if (name === './tts') return { fetchPiperVoiceList: async () => [], fetchRemoteTtsProviders: async () => { if (offline) throw new Error('offline'); return []; }, getTtsModels: () => voices,
+  if (name === './tts') return { fetchLocalTtsModels: async () => voices.filter(model => model.id !== 'builtin'), fetchRemoteTtsProviders: async () => { if (offline) throw new Error('offline'); return []; }, getTtsModels: () => voices,
+    isLocalTtsModel: (id: string) => voices.some(model => model.id === id),
+    isLocalSpeechEngine: (id: string) => speechCatalog.isLocalSpeechId(id) || id === fixturePackageId,
     getTtsSettings: () => ({ ...tts }), setTtsSettings: (value: any) => { writes.push(['tts', { ...value }]); tts = value; },
     ttsStopPreview: () => {}, ttsPreview: async (_model: string, _voice: string, options: any) => {
-      if (previewFailure) throw new Error('preview failure'); previewSignal = options.signal;
+      if (previewFailure) throw new Error('preview failure'); previewSignal = options.signal; previewedVoice = [_model, _voice];
       await new Promise<void>(resolve => options.signal.addEventListener('abort', () => resolve(), { once: true }));
     } };
   if (name === './speechRecognition') return {
@@ -68,6 +85,7 @@ vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL('../src/renderer/l
     getSpeechRecognitionLanguage: (source = recognitionSource) => recognitionLanguages[source] ?? 'auto', getSpeechRecognitionSource: () => recognitionSource,
     setSpeechRecognitionLanguage: (value: string, source = recognitionSource) => { recognitionLanguages[source] = value; writes.push(['language', source, value]); },
     setSpeechRecognitionSource: (value: string) => { recognitionSource = value; writes.push(['source', value]); } };
+  if (name.endsWith('/local-speech-catalog')) return { ...speechCatalog, isDownloadableSpeechId };
   if (name.endsWith('/wakeword-config')) return { WAKE_WORD_CHOICES };
   if (name === './wakeWordToggle') return { getWakeWordEnabled: () => wakeEnabled, getWakeWordConfig: () => wake,
     setWakeWordEnabled: (value: boolean) => { writes.push(['wakeEnabled', value]); wakeEnabled = value; },
@@ -141,6 +159,67 @@ tts.modelId = 'removed-provider'; tts.voiceId = 'removed-voice'; await action('r
 assert.equal(field('modelId').value, 'removed-provider'); assert.equal(field('modelId').error, null);
 await edit('voice', 'sfxVolume', 0.5); await action('save', 'voice'); assert.equal(tts.sfxVolume, 0.5); assert.equal(tts.modelId, 'removed-provider', 'reading/volume changes do not replace unavailable saved voices');
 offline = true; await action('reload', 'voice'); await edit('voice', 'volume', 0.4); assert.equal(await action('save', 'voice'), true); assert.equal(tts.volume, 0.4, 'local voice settings work when the remote catalog fails');
+
+const kittenOption = (id: string) => field('modelId').options.find((option: any) => option.value === id);
+for (const id of KITTEN_MODEL_IDS) assert.equal(kittenOption(id).disabled, true, id + ' is unavailable before its package is installed');
+assert.equal(kittenOption('chimera').disabled, false, 'available bundled engines do not need a package');
+assert.equal(kittenOption(fixturePackageId).disabled, true, 'package gating applies beyond Kitten');
+const manageLink = () => controller.getState().editor.links.find((link: any) => link.id === 'downloadKitten');
+assert.equal(manageLink().label, t('settings.voice.localVoiceManageInNative'));
+installedVoicePackages.add('kitten');
+installedVoicePackages.add('kitten-nano');
+await action('reload', 'voice');
+assert.equal(kittenOption('kitten').disabled, false);
+assert.equal(kittenOption('kitten-nano').disabled, false);
+assert.equal(kittenOption('kitten-pico').disabled, true);
+await edit('voice', 'modelId', 'kitten-nano');
+assert.equal(field('voiceId').value, KITTEN_MODEL_VOICES['kitten-nano'][0].id);
+assert.equal(field('voiceId').options.some((option: any) => option.value === 'en:frank'), false);
+const nanoPreview = action('run', 'voice', { actionId: 'previewVoice' });
+await new Promise<void>(resolve => setImmediate(resolve));
+assert.deepEqual([...previewedVoice!], ['kitten-nano', KITTEN_MODEL_VOICES['kitten-nano'][0].id]);
+await action('run', 'voice', { actionId: 'stopPreview' });
+await nanoPreview;
+await action('save', 'voice'); assert.equal(tts.modelId, 'kitten-nano');
+installedVoicePackages.add('kitten-pico'); await action('reload', 'voice');
+assert.equal(kittenOption('kitten-pico').disabled, false);
+await edit('voice', 'modelId', 'kitten-pico');
+assert.equal(field('voiceId').options.some((option: any) => option.value === 'en:frank'), true);
+installedVoicePackages.delete('kitten-pico');
+assert.equal(await action('save', 'voice'), false, 'a stale draft cannot enable an independently removed variant');
+assert.equal(tts.modelId, 'kitten-nano'); await action('discard', 'voice');
+installedVoicePackages.add(fixturePackageId); await action('reload', 'voice');
+await edit('voice', 'modelId', fixturePackageId);
+assert.equal(field('voiceId').value, 'fixture-ru');
+installedVoicePackages.delete(fixturePackageId);
+assert.equal(await action('run', 'voice', { actionId: 'previewVoice' }), false, 'preview rechecks the selected package');
+assert.equal(await action('save', 'voice'), false, 'a downloadable engine cannot be saved after removal');
+await action('discard', 'voice');
+
+const originalCatalog = voices;
+voices = voices.filter(model => ![fixturePackageId, 'kitten-pico'].includes(model.id));
+queriedVoicePackages.clear();
+await action('reload', 'voice');
+assert.equal(manageLink(), undefined, 'absent runtime packages do not prompt downloads');
+assert.deepEqual([...queriedVoicePackages], ['kitten', 'kitten-nano']);
+voices = originalCatalog;
+installedVoicePackages.delete('kitten-nano');
+await action('reload', 'voice');
+assert.equal(field('modelId').value, 'kitten-nano', 'a removed saved package stays selected');
+assert.equal(field('voiceId').value, KITTEN_MODEL_VOICES['kitten-nano'][0].id);
+assert.equal(field('modelId').error, null);
+assert.equal(controller.getState().editor.actions.find((item: any) => item.id === 'previewVoice').disabled, true);
+await edit('voice', 'sfxVolume', 0.6); assert.equal(await action('save', 'voice'), true);
+assert.equal(tts.modelId, 'kitten-nano');
+installedVoicePackages.add('kitten-nano'); await action('reload', 'voice');
+assert.equal(field('warmOnStartup').visible, true);
+assert.equal(field('warmOnStartup').value, false);
+await edit('voice', 'warmOnStartup', true);
+assert.equal(tts.warmOnStartup, false);
+await action('save', 'voice'); assert.equal(tts.warmOnStartup, true);
+await edit('voice', 'modelId', 'builtin');
+assert.equal(field('warmOnStartup').visible, false);
+await action('save', 'voice'); assert.equal(tts.warmOnStartup, true);
 
 await action('open', 'account'); assert.equal(field('name').type, 'text'); assert.equal(field('timezone').value, 'auto');
 await edit('account', 'name', '  After  '); await edit('account', 'timezone', '5.75');

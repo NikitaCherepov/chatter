@@ -1223,6 +1223,14 @@
       "recognitionLanguage": "Recognition language",
       "recognitionAuto": "Automatic detection",
       "recognitionHint": "Automatic detection is convenient. Choose a specific language for faster and more reliable recognition of short phrases.",
+      "localVoicePackageHint": "Runs offline after the model is downloaded.",
+      "localVoiceManageInNative": "Manage local models in voice settings",
+      "localVoiceInstallFailed": "Could not download the voice model",
+      "localVoiceCancelFailed": "Could not cancel the model download",
+      "localVoiceModelInUse": "Stop speech playback before removing this model.",
+      "localVoiceRemoveFailed": "Could not remove the voice model",
+      "warmOnStartup": "Prepare voice on startup",
+      "warmOnStartupHelp": "Load the selected local voice when Chatter starts. When off, Chatter loads it on first use and keeps it ready for later playback.",
       "synthesisTitle": "Speech synthesis",
       "model": "Speech model",
       "modelPlaceholder": "Select a model...",
@@ -1825,6 +1833,7 @@
     },
     "activityManager": {
       "empty": "Background activities for this chat will appear here.",
+      "processMemory": "Private resident memory. Approximately this much RAM will be freed when the engine is unloaded.",
       "working": "Working",
       "idle": "Idle",
       "challenge": "Needs attention",
@@ -2731,6 +2740,9 @@
     }
   },
   "tts": {
+    "kitten": "Kitten Mini · RU / EN",
+    "kitten-nano": "Kitten Nano · RU / EN",
+    "kitten-pico": "Kitten Pico · RU / EN",
     "chimera": "Chimera (local)",
     "chimeraVoice": { "male": "Male", "female": "Female" },
     "piper": "Piper (local)",

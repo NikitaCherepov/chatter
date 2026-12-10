@@ -1,0 +1,54 @@
+import { KITTEN_MODEL_IDS, KITTEN_MODEL_VOICES, type KittenModelId } from './kitten-voices';
+
+export interface LocalSpeechVoice {
+  id: string;
+  name: string;
+  lang: string;
+  gender?: string;
+  description?: string;
+  nameKey?: string;
+}
+
+const chimeraVoices = ['ru', 'en'].flatMap(lang =>
+  ['male', 'female'].map(body => ({
+    id: `${lang}-${body}`, lang, name: body === 'male' ? 'Male' : 'Female',
+    gender: body === 'male' ? 'masculine' : 'feminine', nameKey: `tts.chimeraVoice.${body}`,
+  })),
+);
+
+const kittenNames: Record<KittenModelId, string> = {
+  kitten: 'Kitten Mini', 'kitten-nano': 'Kitten Nano', 'kitten-pico': 'Kitten Pico',
+};
+
+export const LOCAL_SPEECH_MODELS = [
+  { id: 'piper', name: 'Piper', labelKey: 'tts.piper', driver: 'piper' },
+  { id: 'chimera', name: 'Chimera', labelKey: 'tts.chimera', driver: 'chimera', voices: chimeraVoices },
+  ...KITTEN_MODEL_IDS.map(id => ({
+    id, name: kittenNames[id], labelKey: `tts.${id}`, driver: 'kitten' as const,
+    packageId: id, voices: KITTEN_MODEL_VOICES[id],
+  })),
+] as const;
+
+export type LocalSpeechDefinition = typeof LOCAL_SPEECH_MODELS[number];
+export type LocalSpeechId = LocalSpeechDefinition['id'];
+export const DEFAULT_LOCAL_VOICE = { modelId: 'piper', voiceId: 'ruslan' } as const satisfies { modelId: LocalSpeechId; voiceId: string };
+export interface LocalSpeechModelInfo { id: LocalSpeechId; voices: LocalSpeechVoice[] }
+
+const downloadable = LOCAL_SPEECH_MODELS.filter(model => 'packageId' in model);
+export type DownloadableSpeechId = typeof downloadable[number]['id'];
+export const DOWNLOADABLE_SPEECH_IDS = downloadable.map(model => model.id);
+
+export function isLocalSpeechId(id: unknown): id is LocalSpeechId {
+  return LOCAL_SPEECH_MODELS.some(model => model.id === id);
+}
+
+export function isDownloadableSpeechId(id: unknown): id is DownloadableSpeechId {
+  return downloadable.some(model => model.id === id);
+}
+
+export function downloadableSpeechModel(id: unknown) {
+  const model = downloadable.find(model => model.id === id);
+  if (!model) throw Error('invalid_speech_model');
+  return model;
+}
+

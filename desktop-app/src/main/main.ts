@@ -2,8 +2,10 @@ import { StreamingDictation } from './streaming-dictation';
 import { SpeechModels, type OptionalSpeechModel, type SpeechModelAction, type SpeechModelId } from './speech-models';
 import { GigaDictationPool } from './gigaam-dictation';
 import { LocalWhisper } from './local-whisper';
-import { PiperSpeech } from './piper-speech';
-import { ChimeraSpeech } from './chimera-speech';
+import { createLocalSpeechEngines } from './local-speech-engines';
+import { SpeechWarmup, type SpeechWarmupSettings } from './speech-warmup';
+import { speechProcessMemory } from './speech-process-memory';
+import { downloadableSpeechModel } from './local-speech-catalog';
 import { NativeWidgetWindows, nativeWidgetWindowOptions, taskbarWidgetAppId } from './native-widget-windows';
 import { readLocalImage } from './local-image';
 import { WidgetCaptures, widgetCaptureWindowOptions } from './widget-capture';
@@ -56,6 +58,7 @@ import type { AppearanceShellState } from './appearance-shell-types';
 import { LocalAppearanceStore, openAppearanceWorkspace, saveAppearanceLocation, copyAppearanceWorkspace, appearanceImageResponse } from './local-appearance';
 import {
   BackgroundActivityRegistry,
+  isSpeechProcessActivityId,
   type ActiveBackgroundActivityPreview,
   type BackgroundActivitySnapshot,
 } from './background-activity-registry';
@@ -936,95 +939,6 @@ if (envPath) {
   dotenv.config({ path: envPath });
 } else {
   console.warn('[env] .env file not found');
-}
-
-const getPiperDir = () => {
-  return app.isPackaged
-    ? path.join(process.resourcesPath, 'models', 'piper')
-    : path.join(__dirname, '..', '..', 'models', 'piper');
-};
-
-const getPiperVoicesDir = () => {
-  return app.isPackaged
-    ? path.join(process.resourcesPath, 'models', 'piper-voices')
-    : path.join(__dirname, '..', '..', 'models', 'piper-voices');
-};
-
-function findPiperModelInFolder(folderPath: string) {
-  if (!fs.existsSync(folderPath) || !fs.statSync(folderPath).isDirectory()) return null;
-
-  const files = fs.readdirSync(folderPath).filter((file) => file.endsWith('.onnx'));
-  for (const file of files) {
-    const modelFile = path.join(folderPath, file);
-    const configFile = `${modelFile}.json`;
-    if (!fs.existsSync(configFile)) {
-      console.error('[tts:piper] config not found for model:', modelFile);
-      continue;
-    }
-    if (fs.statSync(configFile).size === 0) {
-      console.error('[tts:piper] config is empty for model:', modelFile);
-      continue;
-    }
-    return modelFile;
-  }
-
-  return null;
-}
-
-function resolvePiperModel(voicesDir: string, voiceId?: string) {
-  if (voiceId && /^[a-z0-9_-]+$/i.test(voiceId)) {
-    const selected = findPiperModelInFolder(path.join(voicesDir, voiceId));
-    if (selected) return selected;
-
-    console.warn('[tts:piper] selected voice is unavailable; falling back:', voiceId);
-  }
-
-  const defaultModel = findPiperModelInFolder(path.join(voicesDir, 'ruslan'));
-  if (defaultModel) return defaultModel;
-
-  const voiceFolders = fs.readdirSync(voicesDir).sort();
-  for (const folder of voiceFolders) {
-    const modelFile = findPiperModelInFolder(path.join(voicesDir, folder));
-    if (modelFile) return modelFile;
-  }
-
-  return null;
-}
-
-function listPiperVoices() {
-  const voicesDir = getPiperVoicesDir();
-  if (!fs.existsSync(voicesDir)) return [];
-
-  return fs.readdirSync(voicesDir, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory() && /^[a-z0-9_-]+$/i.test(entry.name))
-    .sort((a, b) => a.name.localeCompare(b.name))
-    .flatMap((entry) => {
-      const modelFile = findPiperModelInFolder(path.join(voicesDir, entry.name));
-      if (!modelFile) return [];
-
-      try {
-        const config = JSON.parse(fs.readFileSync(`${modelFile}.json`, 'utf8')) as {
-          dataset?: string;
-          language?: { code?: string; name_english?: string };
-        };
-        const dataset = `${config.dataset || entry.name}`.trim();
-        const name = dataset
-          .split(/[_-]+/)
-          .filter(Boolean)
-          .map((part) => part.toLowerCase() === 'hfc'
-            ? 'HFC'
-            : part.charAt(0).toUpperCase() + part.slice(1))
-          .join(' ') || entry.name;
-        return [{
-          id: entry.name,
-          name,
-          lang: `${config.language?.code || 'und'}`.replace(/_/g, '-'),
-        }];
-      } catch (error) {
-        console.error('[tts:piper] failed to read voice config:', modelFile, error);
-        return [];
-      }
-    });
 }
 
 function normalizeWhisperLanguage(value: unknown) {
@@ -2302,7 +2216,7 @@ function createWindow() {
     const title = `${payload?.title || ''}`.trim().slice(0, 160);
     const status = payload?.status;
     const target = payload?.openTarget;
-    if (!id || !title) throw new Error('invalid_background_activity');
+    if (!id || !title || isSpeechProcessActivityId(id)) throw new Error('invalid_background_activity');
     if (status !== 'working' && status !== 'idle' && status !== 'challenge') {
       throw new Error('invalid_background_activity_status');
     }
@@ -2334,8 +2248,18 @@ function createWindow() {
   ipcMain.handle('background-activities:remove', (event, payload: { id?: string }) => {
     assertTrustedIpcSender(event);
     const id = `${payload?.id || ''}`.trim().slice(0, 160);
-    if (!id) throw new Error('invalid_background_activity');
+    if (!id || isSpeechProcessActivityId(id)) throw new Error('invalid_background_activity');
     return backgroundActivityRegistry.remove(id);
+  });
+
+  ipcMain.handle('background-activities:speech-memory', event => {
+    assertTrustedIpcSender(event);
+    return speechProcessMemory(backgroundActivityRegistry.speechProcessIds());
+  });
+
+  ipcMain.handle('background-activities:stop-speech', (event, payload: { engine: string; pid: number }) => {
+    assertTrustedIpcSender(event);
+    return backgroundActivityRegistry.stopSpeechProcess(payload?.engine, payload?.pid);
   });
 
   ipcMain.handle('browser-sessions:open', (event, payload: { id?: string }) => {
@@ -2636,6 +2560,7 @@ function createWindow() {
   });
   ipcMain.handle('speech-models:change', (event, id: OptionalSpeechModel, action: SpeechModelAction) => {
     assertTrustedIpcSender(event);
+    if (id !== 'local' && id !== 'gigaam-multi') throw new Error('invalid_speech_model');
     if (id === 'local' && action === 'install' && !whisperRuntimeAvailable()) throw new Error('speech_runtime_unavailable');
     return speechModels.change(id, action, () => {
       if (id === 'local') { localWhisper?.close(); localWhisper = undefined; }
@@ -2814,29 +2739,45 @@ function createWindow() {
     getWakewordService().processAudioChunk(buffer);
   });
 
-  const chimeraPath = path.join(path.dirname(getPiperDir()), 'chimera', 'chimera.exe');
-  const chimera = new ChimeraSpeech(chimeraPath);
-  const piper = new PiperSpeech(path.join(getPiperDir(), 'piper.exe'), voice => resolvePiperModel(getPiperVoicesDir(), voice));
-  app.once('before-quit', () => { chimera.close(); piper.close(); });
-  ipcMain.on('tts:chimera-available', event => {
-    event.returnValue = isTrustedIpcSender(event) && process.platform === 'win32' && fs.existsSync(chimeraPath);
+  const { engines: speechEngines, listModels } = createLocalSpeechEngines(bundledModelsPath(), speechModels,
+    (model, engine) => backgroundActivityRegistry.setSpeechProcess(model.id, model.name, engine.processId, () => engine.close()));
+  const warmup = new SpeechWarmup(speechEngines);
+  const closeSpeechEngines = () => { for (const engine of speechEngines.values()) engine.close(); };
+  mainWindow.once('closed', closeSpeechEngines);
+  app.once('before-quit', closeSpeechEngines);
+  ipcMain.handle('tts:configure-warmup', (event, settings: SpeechWarmupSettings) => {
+    assertTrustedIpcSender(event);
+    if (event.sender !== mainWindow?.webContents) throw Error('untrusted_ipc_sender');
+    return warmup.configure(settings);
+  });
+  ipcMain.handle('tts:local-package-status', (event, id: unknown) => {
+    assertTrustedIpcSender(event);
+    return speechModels.packageStatus(downloadableSpeechModel(id).packageId);
+  });
+  ipcMain.handle('tts:local-package-change', (event, id: unknown, action: SpeechModelAction) => {
+    assertTrustedIpcSender(event);
+    const model = downloadableSpeechModel(id);
+    return speechModels.change(model.packageId, action, () => speechEngines.get(model.id)!.close());
   });
   const localSpeech = (engine: string) => {
-    if (engine === 'piper') return piper;
-    if (engine === 'chimera') return chimera;
-    throw Error('unknown_speech_engine');
+    const speech = speechEngines.get(engine);
+    if (!speech) throw Error('unknown_speech_engine');
+    return speech;
   };
-  ipcMain.handle('tts:local-pull', (event, engine, id, start) => {
+  ipcMain.handle('tts:local-pull', async (event, engine, id, start) => {
     assertTrustedIpcSender(event);
-    return localSpeech(engine).pull(event.sender, id, start);
+    const speech = localSpeech(engine);
+    const block = await speech.pull(event.sender, id, start);
+    if (!block && !warmup.shouldRetain(engine)) speech.close();
+    return block;
   });
   ipcMain.handle('tts:local-stop', (event, engine, id) => {
     assertTrustedIpcSender(event);
-    localSpeech(engine).stop(event.sender, id);
+    localSpeech(engine).stop(event.sender, id, !warmup.shouldRetain(engine));
   });
-  ipcMain.handle('tts:list-piper-voices', (event) => {
+  ipcMain.handle('tts:list-local-models', (event) => {
     assertTrustedIpcSender(event);
-    return listPiperVoices();
+    return listModels();
   });
 
   // ── IPC: get sounds path ────────────────────────────────────────────────

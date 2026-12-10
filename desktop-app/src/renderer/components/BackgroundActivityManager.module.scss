@@ -36,6 +36,8 @@
   &:focus-visible { outline: 2px solid var(--accent-icon); outline-offset: -2px; border-radius: var(--appearance-radius, 8px); }
 }
 .activity { flex: 1; min-width: 0; display: flex; align-items: center; gap: calc(10px * var(--appearance-density, 1)); padding: calc(8px * var(--appearance-density, 1)) calc(4px * var(--appearance-density, 1)); text-align: left; }
+.process { cursor: default; }
+.memory { flex-shrink: 0; white-space: nowrap; color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .thumbnail { width: 42px; height: 36px; flex-shrink: 0; overflow: hidden; display: grid; place-items: center; border: 1px solid var(--border-light); border-radius: var(--appearance-radius, 6px); color: var(--text-muted); img { width: 100%; height: 100%; object-fit: cover; } }
 .meta { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: calc(4px * var(--appearance-density, 1)); }
 .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -134,7 +134,7 @@ function App(){const [user,setUser]=useState({id:1,name:'fixture',role:'user',is
 }
 initializeI18n().then(()=>{createRoot(document.getElementById('root')).render(<React.StrictMode><QueryClientProvider client={client}><I18nextProvider i18n={i18n}><App/></I18nextProvider></QueryClientProvider></React.StrictMode>);});
 `;
-const preload = "const {contextBridge,ipcRenderer}=require('electron');let browser={concurrency:2,searchEnabled:true,readerEnabled:true};contextBridge.exposeInMainWorld('electronAPI',{pickAttachmentFiles:kind=>ipcRenderer.invoke('composer:pick-files',kind),readPickedAttachment:(id,index)=>ipcRenderer.invoke('composer:read-picked-file',id,index),releasePickedAttachments:id=>ipcRenderer.invoke('composer:release-picked-files',id),getSystemLanguages:async()=>['en'],listPiperVoices:async()=>[{id:'ruslan',name:'Ruslan',lang:'ru'}],localSpeechPull:()=>ipcRenderer.invoke('fixture:tts'),localSpeechStop:async()=>{},localAppearance:payload=>ipcRenderer.invoke('fixture:appearance',payload),saveFile:async()=>({canceled:true}),replySettings:(id,requestId,result,error)=>ipcRenderer.invoke('fixture:settings-reply',id,requestId,result,error),getDesktopBrowserSettings:async()=>browser,setDesktopBrowserSettings:async value=>{browser=value;return browser;},getZoomLevel:()=>ipcRenderer.invoke('fixture:zoom'),setZoomLevel:value=>ipcRenderer.invoke('fixture:zoom',value),publishSettings:state=>ipcRenderer.send('fixture:settings',state)});";
+const preload = "const {contextBridge,ipcRenderer}=require('electron');let browser={concurrency:2,searchEnabled:true,readerEnabled:true};contextBridge.exposeInMainWorld('electronAPI',{pickAttachmentFiles:kind=>ipcRenderer.invoke('composer:pick-files',kind),readPickedAttachment:(id,index)=>ipcRenderer.invoke('composer:read-picked-file',id,index),releasePickedAttachments:id=>ipcRenderer.invoke('composer:release-picked-files',id),getSystemLanguages:async()=>['en'],listLocalSpeechModels:async()=>[{id:'piper',voices:[{id:'ruslan',name:'Ruslan',lang:'ru'}]},{id:'kitten-nano',voices:[{id:'ru:olga',name:'Olga',lang:'ru'}]}],localVoicePackageStatus:id=>ipcRenderer.invoke('fixture:voice-package-status',id),localSpeechPull:()=>ipcRenderer.invoke('fixture:tts'),localSpeechStop:async()=>{},localAppearance:payload=>ipcRenderer.invoke('fixture:appearance',payload),saveFile:async()=>({canceled:true}),replySettings:(id,requestId,result,error)=>ipcRenderer.invoke('fixture:settings-reply',id,requestId,result,error),getDesktopBrowserSettings:async()=>browser,setDesktopBrowserSettings:async value=>{browser=value;return browser;},getZoomLevel:()=>ipcRenderer.invoke('fixture:zoom'),setZoomLevel:value=>ipcRenderer.invoke('fixture:zoom',value),publishSettings:state=>ipcRenderer.send('fixture:settings',state)});";
 const electron = String.raw`
 const assert=require('node:assert/strict'),path=require('node:path');
 const {app,BrowserWindow,protocol,ipcMain}=require('electron');
@@ -160,6 +160,8 @@ const base={chats:[],folders:[],sections:[],activeChatId:1,view:'conversation',m
 const push=()=>{if(id&&settings)manager.updateAppearanceState(host.webContents,id,{...base,settings});};
 ipcMain.handle('fixture:zoom',(_event,value)=>{if(value!==undefined)zoom=value;return zoom;});
 ipcMain.handle('fixture:tts',()=>{previewRequests++;return new Promise(resolve=>{finishPreview=resolve;});});
+let nanoInstalled=false;
+ipcMain.handle('fixture:voice-package-status',(_event,id)=>{assert.equal(id,'kitten-nano');return {installed:nanoInstalled};});
 ipcMain.handle('fixture:settings-reply',(_event,previewId,requestId,result,error)=>manager.resolveAppearanceDocument(host.webContents,previewId,requestId,result,error));
 ipcMain.handle('fixture:appearance',(_event,payload)=>{if(payload.action==='load')return structuredClone(themeSnapshot);if(payload.action==='write-draft'){drafts[payload.profile.id]=payload.profile;if(!themeSnapshot.workspace.drafts.some(item=>item.id===payload.profile.id))themeSnapshot.workspace.drafts.push({id:payload.profile.id,directory:__dirname+'/.drafts/'+payload.profile.id});return {written:true};}if(payload.action==='read-draft')return drafts[payload.id];throw new Error('Unexpected fixture appearance operation');});
 ipcMain.on('fixture:settings',(event,state)=>{if(event.sender===host?.webContents){settings=state;push();}});
@@ -218,8 +220,14 @@ app.whenReady().then(async()=>{
  assert.equal(settings.sections.find(section=>section.id==='app').label,'Приложение');
  await input('setting-app-theme','schedule');await until(()=>settings.editor.fields.find(field=>field.id==='darkFrom').visible);assert.equal(await js('!!document.querySelector("[data-setting=darkFrom] input")'),true);
  await named('Discard');await until(()=>!settings.editor.dirty);
- await click('open-voice');await until(()=>settings.editor?.sectionId==='voice'&&settings.editor.fields.length===14);
+ await click('open-voice');await until(()=>settings.editor?.sectionId==='voice'&&!settings.editor.loading&&settings.editor.fields.some(field=>field.id==='voiceId'));
  assert.equal(settings.editor.fields.find(field=>field.id==='voiceId').value,'ruslan');
+ const nanoVoiceOption=()=>settings.editor?.fields.find(field=>field.id==='modelId')?.options.find(option=>option.value==='kitten-nano');
+ assert.equal(nanoVoiceOption().disabled,true);
+ nanoInstalled=true;
+ await host.webContents.executeJavaScript('window.dispatchEvent(new Event("chatter-local-voice-packages-changed"))');
+ await until(()=>nanoVoiceOption()?.disabled===false);
+ assert.equal(settings.editor.fields.find(field=>field.id==='modelId').value,'piper');
  await theme.executeJavaScript('document.querySelector("[data-settings-action=previewVoice]").click()',true);
  await until(()=>previewRequests===1&&settings.editor.actions.some(action=>action.id==='previewVoice'&&action.active));
  assert.equal(await host.webContents.executeJavaScript('JSON.parse(localStorage.getItem("chatter_tts_settings")).modelId'),'piper');

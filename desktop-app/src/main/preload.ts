@@ -3,13 +3,17 @@ import type { LocalMcpInstallPhase } from './local-mcp-spec';
 import type { TextMenuAction, TextMenuItem } from './text-context-menu';
 import type { InteractiveInput, InteractivePlacement, InteractiveStatus } from './interactive-types';
 import type { AppearanceShellEvent, AppearanceShellState, AppearanceImageRequest, AppearanceBridgeRequest } from './appearance-shell-types';
+import type { LocalSpeechId, DownloadableSpeechId } from './local-speech-catalog';
 
-let hasChimera: boolean | undefined;
 contextBridge.exposeInMainWorld('electronAPI', {
-  chimeraAvailable: () => hasChimera ??= Boolean(ipcRenderer.sendSync('tts:chimera-available')),
-  localSpeechPull: (engine: 'piper' | 'chimera', id: string, start?: { voice: string; text: string }) =>
+  configureSpeechWarmup: (settings: import('./speech-warmup').SpeechWarmupSettings) =>
+    ipcRenderer.invoke('tts:configure-warmup', settings),
+  listLocalSpeechModels: () => ipcRenderer.invoke('tts:list-local-models'),
+  localVoicePackageStatus: (id: DownloadableSpeechId) => ipcRenderer.invoke('tts:local-package-status', id),
+  localVoicePackageAction: (id: DownloadableSpeechId, action: import('./speech-models').SpeechModelAction) => ipcRenderer.invoke('tts:local-package-change', id, action),
+  localSpeechPull: (engine: LocalSpeechId, id: string, start?: { voice: string; text: string }) =>
     ipcRenderer.invoke('tts:local-pull', engine, id, start),
-  localSpeechStop: (engine: 'piper' | 'chimera', id: string) => ipcRenderer.invoke('tts:local-stop', engine, id),
+  localSpeechStop: (engine: LocalSpeechId, id: string) => ipcRenderer.invoke('tts:local-stop', engine, id),
   onEmbeddedWidgetVisibility: (callback: (event: {token:string;visible:boolean}) => void) => { const listener = (_event: unknown, value: any) => callback(value); ipcRenderer.on('widgets:visibility', listener); return () => ipcRenderer.removeListener('widgets:visibility', listener); },
   sendWidgetNativeCommand: (token: string, command: import('./widget-native-tools-types').WidgetNativeCommand) =>
     ipcRenderer.invoke('widgets:native-command', token, command),
@@ -207,6 +211,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.invoke('browser-sessions:open', { id }),
   stopBrowserSession: (id: string) =>
     ipcRenderer.invoke('browser-sessions:stop', { id }),
+  getSpeechProcessMemory: () => ipcRenderer.invoke('background-activities:speech-memory'),
+  stopSpeechProcess: (engine: string, pid: number) =>
+    ipcRenderer.invoke('background-activities:stop-speech', { engine, pid }),
   onBackgroundActivitiesChanged: (callback: (payload: unknown) => void) => {
     const handler = (_event: Electron.IpcRendererEvent, payload: unknown) => callback(payload);
     ipcRenderer.on('background-activities:changed', handler);
@@ -315,10 +322,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('wakeword:detected', handler);
     return () => ipcRenderer.removeListener('wakeword:detected', handler);
   },
-
-  // TTS: generate audio via Piper (local TTS engine)
-  listPiperVoices: () =>
-    ipcRenderer.invoke('tts:list-piper-voices'),
 
   // Get path to sounds directory
   getSoundsPath: () =>
