@@ -77,6 +77,11 @@
   },
   {
     "section": "voice",
+    "key": "settings.voice.dictationWarmOnStartup",
+    "relatedKeys": ["settings.voice.dictationWarmOnStartupHelp"]
+  },
+  {
+    "section": "voice",
     "key": "settings.voice.synthesisTitle"
   },
   {

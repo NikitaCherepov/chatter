@@ -139,10 +139,14 @@ declare global {
       saveFile: (fileName: string, data: ArrayBuffer) => Promise<{ canceled: boolean; filePath?: string }>;
       setZoomLevel: (level: number) => Promise<void>;
       getZoomLevel: () => Promise<number>;
+      configureDictationWarmup: (settings: import('../../main/dictation-warmup').DictationWarmupSettings) => Promise<void>;
+      prewarmSpeechRecognition: (engine: import('../../main/speech-models').SpeechModelId) => Promise<void>;
       speechModelStatus: () => Promise<import('../../main/speech-models').SpeechModelStatuses>;
       speechModelAction: (id: import('../../main/speech-models').OptionalSpeechModel, action: import('../../main/speech-models').SpeechModelAction) => Promise<void>;
       streamWhisper: (id: string, op: 'start' | 'chunk' | 'finish' | 'cancel', language?: string, data?: ArrayBuffer, engine?: string) => Promise<string | null>;
-      setWhisperRecording: (active: boolean) => Promise<void>;
+      setWhisperRecording: (active: boolean, engine?: string) => Promise<void>;
+      transcribeIncomingVoice: (id: string, audioBase64: string, preferences: import('../../main/incoming-voice').IncomingVoicePreference[]) => Promise<{ text: string }>;
+      cancelIncomingVoice: (id: string) => Promise<void>;
       transcribeAudio: (arrayBuffer: ArrayBuffer, language?: string, engine?: string) => Promise<string>;
       prepareAudioWav: (arrayBuffer: ArrayBuffer) => Promise<ArrayBuffer>;
       configureWakeWord: (config: import('../../main/wakeword-config').WakeWordConfig) => Promise<{ ok: boolean }>;

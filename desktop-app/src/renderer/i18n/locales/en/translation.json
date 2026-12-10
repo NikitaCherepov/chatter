@@ -1181,6 +1181,8 @@
         "sensitive": "Easier to activate",
         "sensitivityHelp": "Higher sensitivity picks up wake words more easily, but may cause more false activations. 50% is the previous setting."
       },
+      "dictationWarmOnStartup": "Prepare dictation on startup",
+      "dictationWarmOnStartupHelp": "Load the selected local model when Chatter starts. When off, Chatter prepares it when you start recording or say a wake word.",
       "recognitionTitle": "Voice recognition",
       "recognitionSource": "Dictation model",
       "dictationWhisper": "Whisper Small · 99 languages",

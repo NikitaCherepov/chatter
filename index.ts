@@ -7350,15 +7350,23 @@ const processUserVoiceThroughAi = async (ctx: any) => {
         }
     } catch (error) {
         console.error('Ошибка работы с голосовым:', formatSafeError(error));
+        const code = axios.isAxiosError(error) ? error.response?.data?.error : undefined;
+        const errorText = code === 'voice_desktop_offline' ? ctx.t('generated.voiceDesktopOffline')
+            : code === 'voice_desktop_timeout' ? ctx.t('generated.voiceDesktopTimeout')
+            : code === 'voice_desktop_busy' ? ctx.t('generated.voiceDesktopBusy')
+            : code === 'voice_desktop_cancelled' ? ctx.t('generated.voiceDesktopInterrupted')
+            : code === 'voice_desktop_audio_too_long' ? ctx.t('generated.voiceDesktopTooLong')
+            : code === 'voice_desktop_unavailable' ? ctx.t('generated.voiceDesktopUnavailable')
+            : ctx.t('generated.transcriptionServerError');
         try {
             await ctx.telegram.editMessageText(
                 chatId,
                 processingMsg.message_id,
                 undefined,
-                ctx.t('generated.transcriptionServerError')
+                errorText
             );
         } catch {
-            await ctx.reply(ctx.t('generated.transcriptionServerError'));
+            await ctx.reply(errorText);
         }
     }
 };

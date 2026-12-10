@@ -25,6 +25,8 @@ export class LocalWhisper {
   private owners = new Map<WebContents, () => void>();
   private active = 0;
   private idle?: ReturnType<typeof setTimeout>;
+  private pinned = false;
+  private retireAfterRecording = false;
 
   constructor(private readonly executable: string, private readonly model: string, private readonly idleMs = 90_000) {}
 
@@ -47,10 +49,24 @@ export class LocalWhisper {
     void this.ensureReady().catch(error => console.warn('[whisper] prewarm:', error.message));
   }
 
+  async warm(persistent: boolean) {
+    this.pinned ||= persistent;
+    this.retireAfterRecording = false;
+    try { await this.ensureReady(); }
+    finally { this.scheduleIdle(); }
+  }
+
+  releaseWarm() {
+    this.pinned = false;
+    this.retireAfterRecording = true;
+    this.scheduleIdle();
+  }
+
   private scheduleIdle() {
     clearTimeout(this.idle);
-    if (this.worker && !this.active && !this.owners.size)
-      this.idle = setTimeout(() => this.stopWorker(), this.idleMs);
+    if (!this.worker || this.active || this.owners.size) return;
+    if (this.retireAfterRecording) this.stopWorker();
+    else if (!this.pinned) this.idle = setTimeout(() => this.stopWorker(), this.idleMs);
   }
 
   private stopWorker() {
@@ -62,6 +78,8 @@ export class LocalWhisper {
   }
 
   close() {
+    this.pinned = false;
+    this.retireAfterRecording = false;
     for (const detach of this.owners.values()) detach();
     this.stopWorker();
   }
@@ -114,8 +132,8 @@ export class LocalWhisper {
     }
   }
 
-  async transcribe(wav: Uint8Array, language: string) {
-    return (await this.request(wav, language)).text;
+  async transcribe(wav: Uint8Array, language: string, signal?: AbortSignal) {
+    return (await this.request(wav, language, signal)).text;
   }
 
   segment(wav: Uint8Array, language: string, signal: AbortSignal, settled: boolean) {

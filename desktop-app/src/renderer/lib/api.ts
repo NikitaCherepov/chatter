@@ -1,5 +1,7 @@
 import { createRuntimeResourceEvents } from './runtime-resource-events';
 import type { AppearanceSettings } from './appearance-schema';
+import { MAX_INCOMING_VOICE_BASE64 } from '../../main/voice-transcription-contract';
+import type { SpeechRecognitionSource } from './speechRecognition';
 const DEFAULT_API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:3050';
 const CONNECTION_KEY = 'chatter_server_connection';
 
@@ -64,6 +66,8 @@ export type UiSettings = {
   browser_confirm_click?: boolean;
   browser_confirm_fill?: boolean;
   browser_human_typing?: boolean;
+  voice_recognition_source?: SpeechRecognitionSource;
+  voice_recognition_language?: string;
 };
 
 type User = {
@@ -1400,6 +1404,10 @@ export function initWebSocket(callbacks?: WsCallbacks) {
     wsCallbacks.onMcpSettingsUpdated?.();
     void syncLocalMcp(socket).catch(error=>console.warn('[mcp] sync failed',error?.message));
     flushBrowserDownloadEvents(socket);
+    const current = captureDesktopRequestScope();
+    void import('./speechRecognition').then(module => {
+      if (current() && ws === socket) module.syncIncomingVoicePreference();
+    }).catch(() => {});
   };
 
   socket.onmessage = (ev) => {
@@ -1496,7 +1504,7 @@ export function initWebSocket(callbacks?: WsCallbacks) {
           console.log('[ws] execute_ipc received', {
             requestId: msg.request_id,
             ipcType: msg.ipc_type,
-            payloadPreview: msg.ipc_type === 'mcp_control' ? JSON.stringify({action:msg.payload?.action,tool:msg.payload?.tool}) : msg.ipc_type === 'google_ai'
+            payloadPreview: msg.ipc_type === 'transcribe_voice' ? '[voice audio]' : msg.ipc_type === 'mcp_control' ? JSON.stringify({action:msg.payload?.action,tool:msg.payload?.tool}) : msg.ipc_type === 'google_ai'
               ? JSON.stringify({
                   action: msg.payload?.action,
                   messageLength: typeof msg.payload?.message === 'string' ? msg.payload.message.length : 0,
@@ -1511,7 +1519,9 @@ export function initWebSocket(callbacks?: WsCallbacks) {
             ipcType: msg.ipc_type,
             reason: msg.reason,
           });
-          if (msg.ipc_type === 'convert_video') {
+          if (msg.ipc_type === 'transcribe_voice' && typeof msg.request_id === 'string') {
+            cancelIncomingVoiceRequest(incomingVoiceRequests.get(msg.request_id));
+          } else if (msg.ipc_type === 'convert_video') {
             (window as any).electronAPI?.cancelVideoConversion(msg.request_id).catch(console.error);
           } else if (msg.ipc_type === 'google_ai') {
             (window as any).electronAPI?.cancelGoogleAi(googleAiRequestChats.get(msg.request_id)).catch(console.error);
@@ -1538,6 +1548,7 @@ export function initWebSocket(callbacks?: WsCallbacks) {
   socket.onclose = (ev) => {
     console.warn('[ws] closed', { code: ev.code, reason: ev.reason });
     const wasCurrentSocket = ws === socket;
+    for (const request of incomingVoiceRequests.values()) if (request.socket === socket) cancelIncomingVoiceRequest(request);
     if (wasCurrentSocket) ws = null;
     if (wasCurrentSocket && wsTokenRefreshTimer) {
       clearTimeout(wsTokenRefreshTimer);
@@ -1830,6 +1841,15 @@ async function sendChatTriggerSSE(payload: {
 const googleAiRequestChats = new Map<string, number | undefined>();
 const widgetCaptureRequests = new Map<string, AbortController>();
 
+type IncomingVoiceRequest = { id: string; socket: WebSocket | null; cancelled: boolean };
+const incomingVoiceRequests = new Map<string, IncomingVoiceRequest>();
+
+function cancelIncomingVoiceRequest(request?: IncomingVoiceRequest) {
+  if (!request || request.cancelled) return;
+  request.cancelled = true;
+  void window.electronAPI.cancelIncomingVoice(request.id).catch(() => {});
+}
+
 async function handleExecuteIpc(msg: { request_id: string; ipc_type: string; payload: any }) {
   const { request_id, ipc_type, payload } = msg;
   const requestSocket = ws;
@@ -1846,12 +1866,13 @@ async function handleExecuteIpc(msg: { request_id: string; ipc_type: string; pay
       })
     : undefined;
 
+  let incomingVoiceRequest: IncomingVoiceRequest | undefined;
   try {
     let result: any;
     console.log('[ipc] renderer start', {
       requestId: request_id,
       ipcType: ipc_type,
-      payloadPreview: ipc_type === 'mcp_control' ? JSON.stringify({action:payload?.action,tool:payload?.tool}) : ipc_type === 'google_ai'
+      payloadPreview: ipc_type === 'transcribe_voice' ? '[voice audio]' : ipc_type === 'mcp_control' ? JSON.stringify({action:payload?.action,tool:payload?.tool}) : ipc_type === 'google_ai'
         ? JSON.stringify({
             action: payload?.action,
             messageLength: typeof payload?.message === 'string' ? payload.message.length : 0,
@@ -1860,7 +1881,19 @@ async function handleExecuteIpc(msg: { request_id: string; ipc_type: string; pay
       hasElectronApi: Boolean((window as any).electronAPI),
     });
 
-    if (ipc_type === 'ui_inspection') {
+    if (ipc_type === 'transcribe_voice') {
+      if (typeof window.electronAPI?.transcribeIncomingVoice !== 'function') throw Error('voice_desktop_unavailable');
+      const audio = payload?.audio_base64;
+      if (typeof audio !== 'string' || !audio.length || audio.length > MAX_INCOMING_VOICE_BASE64) throw Error('voice_desktop_invalid_audio');
+      if (incomingVoiceRequests.has(request_id)) return;
+      const request = { id: crypto.randomUUID(), socket: requestSocket, cancelled: false };
+      incomingVoiceRequest = request;
+      incomingVoiceRequests.set(request_id, request);
+      const { getIncomingVoicePreferences } = await import('./speechRecognition');
+      if (!currentRequest() || request.cancelled) throw Error('voice_desktop_cancelled');
+      result = await window.electronAPI.transcribeIncomingVoice(request.id, audio, getIncomingVoicePreferences());
+      if (request.cancelled) throw Error('voice_desktop_cancelled');
+    } else if (ipc_type === 'ui_inspection') {
       const requestId = crypto.randomUUID();
       const controller = new AbortController(); widgetCaptureRequests.set(request_id, controller);
       let scope: string | undefined;
@@ -2064,13 +2097,16 @@ async function handleExecuteIpc(msg: { request_id: string; ipc_type: string; pay
     const ipcErrorMessage = err?.message || String(err);
     const mcpErrorCode = (ipc_type === 'mcp_control' || ipc_type === 'mcp_permission')
       ? /(?:^|Error: )(mcp_[a-z_]+)$/.exec(ipcErrorMessage)?.[1] : undefined;
-    queueIpcResult({ type: 'ipc_result', request_id, error: mcpErrorCode || ipcErrorMessage }, currentRequest);
+    const voiceError = ipc_type === 'transcribe_voice'
+      ? /(?:^|Error: )(voice_desktop_[a-z_]+)$/.exec(ipcErrorMessage)?.[1] || 'voice_desktop_unavailable' : undefined;
+    queueIpcResult({ type: 'ipc_result', request_id, error: voiceError || mcpErrorCode || ipcErrorMessage }, currentRequest);
     console.log('[ipc] renderer ipc_result error sent', { requestId: request_id });
   } finally {
     stopProgress?.();
     googleAiRequestChats.delete(request_id);
     localMcpRequests.delete(request_id);
     widgetCaptureRequests.delete(request_id);
+    if (incomingVoiceRequest && incomingVoiceRequests.get(request_id) === incomingVoiceRequest) incomingVoiceRequests.delete(request_id);
   }
 }
 
@@ -2885,16 +2921,16 @@ export async function setFeatureFlags(flags: Partial<FeatureFlags>): Promise<{ o
 
 // ---------- UI settings ----------
 
-export async function getUiSettings(): Promise<{ settings: UiSettings }> {
-  return apiFetch('/api/v1/user/ui-settings');
+export async function getUiSettings(scopeCurrent?: () => boolean): Promise<{ settings: UiSettings }> {
+  return apiFetch('/api/v1/user/ui-settings', {}, scopeCurrent);
 }
 
-export async function setUiSettings(settings: Partial<UiSettings>): Promise<{ ok: boolean; settings: UiSettings }> {
+export async function setUiSettings(settings: Partial<UiSettings>, scopeCurrent?: () => boolean): Promise<{ ok: boolean; settings: UiSettings }> {
   return apiFetch('/api/v1/user/ui-settings', {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ settings }),
-  });
+  }, scopeCurrent);
 }
 
 // ---------- Interface language ----------

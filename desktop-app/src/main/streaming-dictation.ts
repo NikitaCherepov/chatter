@@ -14,7 +14,7 @@ const pauseFrames = 20; // 400 ms at 20 ms per frame
 const speechRms = 75;
 const maxWindow = 16 * bytesPerSecond;
 
-function wav(pcm: Buffer) {
+export function encodeDictationWav(pcm: Buffer) {
   const b = Buffer.allocUnsafe(44 + pcm.length);
   b.write('RIFF'); b.writeUInt32LE(36 + pcm.length, 4); b.write('WAVEfmt ', 8);
   b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22);
@@ -137,7 +137,7 @@ export class StreamingDictation {
     let result;
     try {
       const signal = preview ? AbortSignal.any([preview.signal, this.abort.signal]) : this.abort.signal;
-      result = await this.whisper.segment(wav(bytes), this.language, signal, Boolean(cut || whole));
+      result = await this.whisper.segment(encodeDictationWav(bytes), this.language, signal, Boolean(cut || whole));
     } catch (error) {
       if (preview?.signal.aborted) return;
       throw error;

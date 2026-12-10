@@ -38,7 +38,7 @@ A Telegram user can continue the same chats and control their PC while Desktop i
  - **admin-panel** — management of models, keys, users, limits, backups, and server state.
  - **chatter-manager** — connects the admin panel to Docker, allowing you to start, stop, and update components.
  - **webapp-notes** — Telegram mini-app for notes.
- - **voice-service** — optional Telegram-only service: transcribes incoming voice messages and automatically voices Chatter's reply when the user sends a voice message.
+ - **voice-service** — optional server service for speech recognition and spoken replies.
 
 All server components run in separate Docker containers and are linked via Docker Compose. So you can keep only what you actually need.
 
@@ -178,7 +178,7 @@ You can always see if someone has shared your key, and you can revoke it at any 
  24. Most features are accessible from Telegram with a convenient menu and inline buttons.
  25. Control your smart home and turn on lights on a schedule. Yandex integration is available; Zigbee support is currently experimental and needs further testing.
  26. Attach documents and photos even to a model without vision (when a vision-model is set up separately). Documents no longer have to fill the context immediately: the assistant can inspect their metadata, read them in parts, and search their contents. Desktop also includes built-in previews for common document formats.
- 27. Transcribe voice messages from Telegram! (requires a powerful server with at least 2 cores, 2 GB RAM, and voice-api enabled)
+ 27. Transcribe incoming Telegram voice messages with the dictation model on your connected Chatter desktop. To transcribe while your PC is offline, configure server transcription and select it in your voice settings.
  28. Add multiple AI characters to one chat for solo role-playing, discussions, or collaborative tasks. Manually choose who responds next, or let the bots answer in sequence.
  29. Invite other people and friends into a shared room. Each participant can bring their own bot or interact with bots that other participants have made available.
  30. Organize chats into folders and filter them by prompt, model, files, or images.

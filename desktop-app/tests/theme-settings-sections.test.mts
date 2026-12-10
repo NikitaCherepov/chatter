@@ -23,7 +23,7 @@ let browser = { concurrency: 2, searchEnabled: true, readerEnabled: true };
 let memory = { automatic_memory: false, result_limit: null as number | null, admin_result_limit: 7, effective_result_limit: 7 };
 let ui = { show_tokens: true, browser_confirm_open: true, browser_confirm_click: true, browser_confirm_fill: true, browser_human_typing: true };
 let tts = { modelId: 'piper', voiceId: 'ru', volume: 0.3, sfxVolume: 0.3, warmOnStartup: false };
-let recognitionSource = 'local';
+let recognitionSource = 'local', dictationWarmOnStartup = false;
 const recognitionLanguages: Record<string, string> = { local: 'ja', 'gigaam-multi': 'fr' };
 let gigaInstalled = false, multiInstalled = false, multiRuntimeAvailable = true;
 let previewedVoice: [string, string] | undefined;
@@ -81,6 +81,8 @@ vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL('../src/renderer/l
       await new Promise<void>(resolve => options.signal.addEventListener('abort', () => resolve(), { once: true }));
     } };
   if (name === './speechRecognition') return {
+    getDictationWarmOnStartup: () => dictationWarmOnStartup,
+    setDictationWarmOnStartup: (enabled: boolean) => { dictationWarmOnStartup = enabled; },
     getDictationLanguageOptions: (source: string) => ({ local: ['ja', 'ru'], 'gigaam-multi': ['fr', 'kk'], server: ['ru'] }[source as 'local'] ?? []).map(value => ({ value, label: value })),
     getSpeechRecognitionLanguage: (source = recognitionSource) => recognitionLanguages[source] ?? 'auto', getSpeechRecognitionSource: () => recognitionSource,
     setSpeechRecognitionLanguage: (value: string, source = recognitionSource) => { recognitionLanguages[source] = value; writes.push(['language', source, value]); },
@@ -148,6 +150,15 @@ await edit('voice', 'recognitionSource', 'local');
 assert.equal(field('recognitionLanguage').value, 'ja');
 await action('save', 'voice');
 assert.equal(recognitionLanguages.local, 'ja');
+assert.equal(field('dictationWarmOnStartup').visible, true);
+assert.equal(field('dictationWarmOnStartup').value, false);
+await edit('voice', 'dictationWarmOnStartup', true);
+assert.equal(dictationWarmOnStartup, false);
+await action('save', 'voice');
+assert.equal(dictationWarmOnStartup, true);
+await edit('voice', 'recognitionSource', 'server');
+assert.equal(field('dictationWarmOnStartup').visible, false);
+await action('discard', 'voice');
 await edit('voice', 'modelId', 'builtin'); assert.equal(field('voiceId').value, 'en'); assert.equal(tts.modelId, 'piper');
 await action('save', 'voice'); assert.equal(tts.modelId, 'builtin'); assert.equal(tts.voiceId, 'en');
 assert.ok(writes.filter(([id]) => id === 'tts').every(([, value]) => value.modelId === 'builtin' && value.voiceId === 'en'), 'never save an incompatible model/voice pair');

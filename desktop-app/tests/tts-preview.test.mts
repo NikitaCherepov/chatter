@@ -169,12 +169,13 @@ const rendererEntry = ts.transpileModule(fs.readFileSync(new URL('../src/rendere
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
 }).outputText;
 for (const [search, expected] of [['', 1], ['?toolWindow=1', 0], ['?nativeWidget=1', 0], ['?widgetCapture=1', 0]] as const) {
-  let starts = 0;
+  let starts = 0, dictationStarts = 0;
   vm.runInNewContext(rendererEntry, {
     exports: {}, URLSearchParams, window: { location: { search } },
     document: { getElementById: () => ({}) },
     require: (name: string) => {
       if (name === './lib/tts') return { initializeSpeechWarmupSync: () => { starts++; } };
+      if (name === './lib/speechRecognition') return { initializeDictationWarmupSync: () => { dictationStarts++; } };
       if (name === './i18n') return { initializeI18n: async () => {} };
       if (name === './lib/theme') return { initializeTheme: () => {} };
       if (name === 'react-dom/client') return { createRoot: () => ({ render() {} }) };
@@ -184,5 +185,6 @@ for (const [search, expected] of [['', 1], ['?toolWindow=1', 0], ['?nativeWidget
   });
   await new Promise<void>(resolve => setImmediate(resolve));
   assert.equal(starts, expected, 'main renderer startup warmup ownership: ' + search);
+  assert.equal(dictationStarts, expected, 'main renderer dictation warmup ownership: ' + search);
 }
 console.log('PASS: shared TTS preview draft volume, explicit stop/abort, no saved writes, builtin completion/errors, stale local/remote generation suppression, independent preview tickets and cancellation on setting changes');

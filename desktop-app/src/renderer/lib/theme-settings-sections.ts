@@ -10,7 +10,7 @@ import i18n from '../i18n';
 import type { SpeechModelStatuses } from '../../main/speech-models';
 import { isDownloadableSpeechId, type DownloadableSpeechId } from '../../main/local-speech-catalog';
 import { fetchLocalTtsModels, fetchRemoteTtsProviders, getTtsModels, getTtsSettings, isLocalSpeechEngine, isLocalTtsModel, setTtsSettings, ttsPreview, ttsStopPreview, type TtsModel } from './tts';
-import { getDictationLanguageOptions, getSpeechRecognitionLanguage, getSpeechRecognitionSource, setSpeechRecognitionLanguage,
+import { getDictationLanguageOptions, getDictationWarmOnStartup, setDictationWarmOnStartup, getSpeechRecognitionLanguage, getSpeechRecognitionSource, setSpeechRecognitionLanguage,
   setSpeechRecognitionSource, type SpeechRecognitionSource } from './speechRecognition';
 import { WAKE_WORD_CHOICES } from '../../main/wakeword-config';
 import { getWakeWordEnabled, getWakeWordConfig, setWakeWordEnabled, setWakeWordConfig } from './wakeWordToggle';
@@ -142,7 +142,7 @@ export function createThemeSettingsSections(context: Context): Record<string, Th
         speechModels = models.status === 'fulfilled' ? models.value : undefined;
         const wake = getWakeWordConfig();
         return { ...getTtsSettings(), recognitionSource: getSpeechRecognitionSource(), recognitionLanguage: getSpeechRecognitionLanguage(),
-          wakeEnabled: getWakeWordEnabled(), wakeSensitivity: wake.sensitivity,
+          dictationWarmOnStartup: getDictationWarmOnStartup(), wakeEnabled: getWakeWordEnabled(), wakeSensitivity: wake.sensitivity,
           ...Object.fromEntries(WAKE_WORD_CHOICES.map(word => [`wake_${word.id}`, wake.words.includes(word.id)])) };
       },
       fields: (draft, saved) => settingsFields([
@@ -162,6 +162,8 @@ export function createThemeSettingsSections(context: Context): Record<string, Th
           { value: 'auto', label: t('settings.voice.recognitionAuto') },
           ...getDictationLanguageOptions(draft.recognitionSource as SpeechRecognitionSource, i18n.resolvedLanguage ?? i18n.language),
         ] },
+        { id: 'dictationWarmOnStartup', key: keys.voice.dictationWarmOnStartup, type: 'toggle', groupId: 'recognition',
+          visible: draft.recognitionSource !== 'server', help: t('settings.voice.dictationWarmOnStartupHelp') },
         { id: 'modelId', key: keys.voice.modelId, type: 'select', groupId: 'synthesis', options: keepUnavailable(voices.map(model => ({ value: model.id, label: model.name,
           disabled: !model.voices.length || !voicePackageAvailable(model.id) })), saved.modelId) },
         { id: 'voiceId', key: keys.voice.voiceId, type: 'select', groupId: 'synthesis', options: draft.modelId === saved.modelId ? keepUnavailable(voiceOptions(draft.modelId), saved.voiceId) : voiceOptions(draft.modelId) },
@@ -188,6 +190,7 @@ export function createThemeSettingsSections(context: Context): Record<string, Th
           if (getSpeechRecognitionLanguage(source) !== language) setSpeechRecognitionLanguage(language, source);
           if (id === 'recognitionSource') setSpeechRecognitionSource(source);
         }
+        else if (id === 'dictationWarmOnStartup' && typeof value === 'boolean') setDictationWarmOnStartup(value);
         else {
           const settings = getTtsSettings();
           if (id === 'modelId' || id === 'voiceId') {

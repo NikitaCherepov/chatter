@@ -108,7 +108,7 @@ import { createSpeechRecorder } from '../lib/speechRecorder';
 import { startWakeWordAudioStream, stopWakeWordAudioStream } from '../lib/wakeWordAudio';
 import { getWakeWordConfig, getWakeWordEnabled } from '../lib/wakeWordToggle';
 import { cleanText, createLiveSpeechPlayback, getTtsSettings, isServerSpeechModel, ttsSpeak, ttsPause, ttsResume, ttsStop, ttsSubscribe, ttsGetPlaybackState, type TtsPlaybackState, playSfx } from '../lib/tts';
-import { getSpeechRecognitionLanguage, getSpeechRecognitionSource } from '../lib/speechRecognition';
+import { getSpeechRecognitionLanguage, getSpeechRecognitionSource, prewarmSpeechRecognition } from '../lib/speechRecognition';
 import { startStreamingDictation } from '../lib/streaming-dictation';
 import { transcribeRecordedAudio } from '../lib/transcription';
 import { getRenderPerfBudget, getRenderPerfStep } from '../lib/renderPerf';
@@ -1538,8 +1538,9 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   const [isTranscribing, setIsTranscribing] = useState(false);
   const voiceInputActive = isRecording || isTranscribing;
   useEffect(() => {
-    if (!voiceInputActive || getSpeechRecognitionSource() !== 'local') return;
-    const mark = (active: boolean) => { void window.electronAPI?.setWhisperRecording?.(active).catch(error => console.warn('[whisper] recording:', error)); };
+    if (!voiceInputActive) return;
+    const source = getSpeechRecognitionSource();
+    const mark = (active: boolean) => { void window.electronAPI?.setWhisperRecording?.(active, source).catch(error => console.warn('[speech] recording:', error)); };
     mark(true);
     return () => mark(false);
   }, [voiceInputActive]);
@@ -3974,6 +3975,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   const startRecording = useCallback(async (destination: 'native' | 'theme' = 'native') => {
     const busy = voiceBusyRef.current;
     if (manualVoiceRef.current.pending || busy.isRecording || busy.isTranscribing || busy.voiceRequesting || busy.sending || speechRecorderRef.current) return;
+    prewarmSpeechRecognition();
     const id = ++manualVoiceRef.current.id, epoch = composerScopeRef.current.epoch;
     manualVoiceRef.current.pending = true; setVoiceRequesting(true); setVoiceError(null); setVoiceTranscript(null);
     const current = () => composerMountedRef.current && manualVoiceRef.current.id === id && composerScopeRef.current.epoch === epoch;
@@ -4719,6 +4721,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     const unsubscribe = window.electronAPI.onWakeWordDetected(async () => {
       const busy = voiceBusyRef.current;
       if (busy.isRecording || busy.isTranscribing || busy.voiceRequesting || manualVoiceRef.current.pending || busy.sending || speechRecorderRef.current) return;
+      prewarmSpeechRecognition();
       const session = ++wakeVoiceSessionRef.current;
       const isCurrent = () => wakeVoiceSessionRef.current === session;
       void playSfx('Voice Recording Sound.mp3');

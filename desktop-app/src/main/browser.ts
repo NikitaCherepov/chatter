@@ -177,9 +177,14 @@ const YOUTUBE_MUSIC_MEDIA = `(() => {
   const media = Array.from(document.querySelectorAll('video, audio'));
   const inPlayer = media.filter(el => el.closest('#movie_player, ytmusic-player'));
   const playing = el => !el.paused && !el.ended;
-  return inPlayer.find(playing) || media.find(playing) || inPlayer.find(el => el.currentSrc)
-    || inPlayer[0] || media.find(el => el.currentSrc) || media[0];
+  const loaded = el => el.readyState > 0 || el.currentSrc || el.srcObject;
+  return inPlayer.find(playing) || media.find(playing) || inPlayer.find(loaded)
+    || media.find(loaded) || inPlayer[0] || media[0];
 })()`;
+// MediaSession is optional and can still say "none" while the track is playing.
+const YOUTUBE_MUSIC_PLAYBACK_STATE = `(media && (!media.paused || media.readyState > 0)
+  ? (media.paused || media.ended ? 'paused' : 'playing')
+  : navigator.mediaSession?.playbackState || 'none')`;
 const WEB_READER_REDIRECT_WAIT_MS = 12_000;
 const WEB_READER_POLL_INTERVAL_MS = 250;
 const WEB_READER_CHALLENGE_WAIT_MS = 45_000;
@@ -1870,6 +1875,16 @@ export class ChatterBrowser {
       throw new Error('youtube_music_action_required');
     }
 
+    // A status check must not stop navigation or disturb an ongoing player action.
+    if (musicAction === 'get_state') {
+      if (this.view.webContents.isCrashed()) throw new Error('youtube_music_renderer_crashed');
+      if (!this.isYouTubeMusicPage()) {
+        if (this.initialNavigationPromise) return { status: 'loading', action: musicAction };
+        throw new Error('youtube_music_not_open');
+      }
+      return { status: 'success', action: musicAction, ...(await this.readYouTubeMusicState(true)) };
+    }
+
     if (this.interactionInProgress) this.abortInteraction();
     this.interactionInProgress = true;
     this.explicitNavigationRequested = true;
@@ -1916,9 +1931,6 @@ export class ChatterBrowser {
 
       if (!this.isYouTubeMusicPage()) {
         throw new Error('youtube_music_not_open');
-      }
-      if (musicAction === 'get_state') {
-        return { status: 'success', action: musicAction, ...(await this.readYouTubeMusicState()) };
       }
 
       if (musicAction === 'set_volume' || musicAction === 'mute' || musicAction === 'unmute') {
@@ -1968,28 +1980,43 @@ export class ChatterBrowser {
         return { status: 'success', action: musicAction, ...state };
       }
 
-      const result = await this.executeInBrowserWorld<{ clicked: boolean; already?: boolean; playback_state?: string }>(`(() => {
+      const result = await this.executeInBrowserWorld<{ clicked: boolean; already?: boolean; mediaChanged?: boolean; expected?: string }>(`(() => {
         const action = ${JSON.stringify(musicAction)};
-        const playbackState = navigator.mediaSession?.playbackState || 'none';
+        const media = ${YOUTUBE_MUSIC_MEDIA};
+        const playbackState = ${YOUTUBE_MUSIC_PLAYBACK_STATE};
         const playerBar = document.querySelector('ytmusic-player-bar');
-        if (!playerBar) return { clicked: false, playback_state: playbackState };
-        if (action === 'play' && playbackState === 'playing') return { clicked: false, already: true, playback_state: playbackState };
-        if (action === 'pause' && playbackState === 'paused') return { clicked: false, already: true, playback_state: playbackState };
-        if (action === 'pause' && playbackState === 'none') return { clicked: false, playback_state: playbackState };
+        const expected = action === 'play' ? 'playing' : action === 'pause' ? 'paused'
+          : action === 'toggle_play_pause' && playbackState !== 'none' ? (playbackState === 'playing' ? 'paused' : 'playing') : undefined;
+        if (expected === playbackState) return { clicked: false, already: true };
+        if (action === 'pause' && playbackState === 'none') return { clicked: false };
 
         const selector = action === 'next'
           ? '.next-button'
           : action === 'previous'
             ? '.previous-button'
             : '.play-pause-button';
-        const button = playerBar.querySelector(selector);
-        if (!(button instanceof HTMLElement)) return { clicked: false, playback_state: playbackState };
-        button.click();
-        return { clicked: true, playback_state: playbackState };
+        const button = playerBar?.querySelector(selector);
+        if (button instanceof HTMLElement) {
+          button.click();
+          return { clicked: true, expected };
+        }
+        if (!expected || !media) return { clicked: false };
+        if (expected === 'paused') media.pause();
+        else void media.play().catch(() => {});
+        return { clicked: false, mediaChanged: true, expected };
       })()`);
-      if (!result.clicked && !result.already) throw new Error('youtube_music_control_unavailable');
-      await new Promise(resolve => setTimeout(resolve, 350));
-      return { status: 'success', action: musicAction, ...result, ...(await this.readYouTubeMusicState()) };
+      if (!result.clicked && !result.already && !result.mediaChanged) throw new Error('youtube_music_control_unavailable');
+      if (!result.already) await new Promise(resolve => setTimeout(resolve, 350));
+      let state = await this.readYouTubeMusicState();
+      if (result.expected) {
+        const deadline = Date.now() + 2000;
+        while (state.playback_state !== result.expected && Date.now() < deadline) {
+          await new Promise(resolve => setTimeout(resolve, 150));
+          state = await this.readYouTubeMusicState();
+        }
+        if (state.playback_state !== result.expected) throw new Error('youtube_music_playback_not_applied');
+      }
+      return { status: 'success', action: musicAction, clicked: result.clicked, already: result.already, ...state };
     } finally {
       this.interactionInProgress = false;
     }
@@ -2003,13 +2030,14 @@ export class ChatterBrowser {
     }
   }
 
-  private async readYouTubeMusicState(): Promise<{
+  private async readYouTubeMusicState(inspectIssue = false): Promise<{
     url: string;
     track: string | null;
     artist: string | null;
     album: string | null;
     artwork_url: string | null;
     playback_state: string;
+    playback_issue?: { kind: 'player_error' | 'confirmation_dialog' | 'media_error'; message?: string; code?: number };
     volume_percent: number | null;
     muted: boolean | null;
   }> {
@@ -2023,13 +2051,29 @@ export class ChatterBrowser {
       const text = (selector) => playerBar?.querySelector(selector)?.textContent?.trim() || null;
       const artwork = metadata?.artwork;
       const media = ${YOUTUBE_MUSIC_MEDIA};
+      const readIssue = () => {
+        if (!${inspectIssue} || location.origin !== ${JSON.stringify(YOUTUBE_MUSIC_ORIGIN)}) return;
+        const visibleText = selector => {
+          for (const el of document.querySelectorAll(selector)) {
+            if (!el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) || !el.getClientRects().length) continue;
+            const text = el.innerText?.trim().slice(0, 400);
+            if (text) return text;
+          }
+        };
+        const error = visibleText('.ytp-error-content-wrap, ytmusic-player-error-message-renderer, yt-playability-error-supported-renderers');
+        if (error) return { kind: 'player_error', message: error };
+        const prompt = visibleText('ytmusic-you-there-renderer, yt-confirm-dialog-renderer, ytmusic-confirm-dialog-renderer');
+        if (prompt) return { kind: 'confirmation_dialog', message: prompt };
+        if (media?.error) return { kind: 'media_error', code: media.error.code };
+      };
       return {
         url: location.href,
         track: metadata?.title || text('.title'),
         artist: metadata?.artist || text('.byline'),
         album: metadata?.album || null,
         artwork_url: Array.isArray(artwork) && artwork.length ? artwork[artwork.length - 1]?.src || null : null,
-        playback_state: navigator.mediaSession?.playbackState || 'none',
+        playback_state: ${YOUTUBE_MUSIC_PLAYBACK_STATE},
+        playback_issue: readIssue(),
         volume_percent: media instanceof HTMLMediaElement ? Math.round(media.volume * 100) : null,
         muted: media instanceof HTMLMediaElement ? media.muted : null,
       };

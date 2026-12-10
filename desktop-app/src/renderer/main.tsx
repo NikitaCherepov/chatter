@@ -6,6 +6,7 @@ import { ToolWindowApp } from './ToolWindowApp';
 import { initializeI18n } from './i18n';
 import { initializeTheme } from './lib/theme';
 import { initializeSpeechWarmupSync } from './lib/tts';
+import { initializeDictationWarmupSync } from './lib/speechRecognition';
 import { QueryProvider } from './lib/QueryProvider';
 import { TextContextMenu } from './components/TextContextMenu';
 
@@ -28,7 +29,10 @@ async function bootstrap() {
       return;
     }
     const isToolWindow = query.has('toolWindow');
-    if (!isToolWindow) initializeSpeechWarmupSync();
+    if (!isToolWindow) {
+      initializeSpeechWarmupSync();
+      initializeDictationWarmupSync();
+    }
     root.render(
       <QueryProvider>
         {isToolWindow ? <ToolWindowApp /> : <App />}

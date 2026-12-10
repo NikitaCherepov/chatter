@@ -5,6 +5,7 @@ export const SECTION_SETTING_KEYS: Record<string, Record<string, string>> = {
   intuition: {}, // Structured forms use requestSettings rather than scalar field IDs.
   prompt: {}, personas: {},
   voice: { recognitionSource: 'settings.voice.recognitionSource', recognitionLanguage: 'settings.voice.recognitionLanguage',
+    dictationWarmOnStartup: 'settings.voice.dictationWarmOnStartup',
     modelId: 'settings.voice.model', voiceId: 'settings.voice.voicePlaceholder', volume: 'settings.voice.speechVolume', sfxVolume: 'settings.voice.effectsVolume',
     warmOnStartup: 'settings.voice.warmOnStartup',
     wakeEnabled: 'settings.voice.activation.enabled', wakeSensitivity: 'settings.voice.activation.sensitivity',

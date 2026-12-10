@@ -66,6 +66,7 @@ import {
 import { getOpenRouterMonitoredModels } from './services/ai.js';
 import { saveParsedChatAttachment } from './services/chat-attachments.js';
 import { runVoiceTurn } from './services/voice.js';
+import { isMessengerVoiceLanguage, isMessengerVoiceSource, MessengerTranscriptionError, messengerVoiceSettings, type MessengerVoiceSource } from './services/messenger-transcription.js';
 import { getTranscriptionStatus, transcribeAudio } from './services/transcription.js';
 import {
   getTranscriptionApiKeyUsage,
@@ -872,21 +873,19 @@ app.post('/internal/messages/bind-telegram', internalAuth, (req, res) => {
 });
 
 app.post('/internal/voice/turn', internalAuth, async (req, res) => {
-  // Also allowed when the Transcription integration is enabled (no voice-api container needed).
-  if (!BACKEND_VOICE_API_ENABLED && !getTranscriptionSettings().enabled) {
-    return res.status(503).json({ error: 'backend_voice_api_disabled' });
-  }
-
   const userId = resolveInternalAccountId(req.body?.user_id);
-  const audioBase64 = `${req.body?.audio_base64 || ''}`;
-  const mimeType = `${req.body?.mime_type || 'audio/ogg'}`;
+  const audioBase64: unknown = req.body?.audio_base64;
+  const requestedMime: unknown = req.body?.mime_type;
+  const mimeType = typeof requestedMime === 'string' && requestedMime.length <= 120 &&
+    /^(?:(?:audio|video)\/[a-z\d.+-]+|application\/(?:ogg|octet-stream))(?:;[^\r\n]+)?$/i.test(requestedMime)
+    ? requestedMime : 'audio/ogg';
   const chatIdRaw = req.body?.chat_id;
-  const chatId = Number.isFinite(Number(chatIdRaw)) ? Math.floor(Number(chatIdRaw)) : undefined;
-  const transcriptionLanguage = `${req.body?.language || ''}`.trim() || null;
+  const chatId = chatIdRaw === undefined || chatIdRaw === null ? undefined : Number(chatIdRaw);
+  const transcriptionLanguage = isMessengerVoiceLanguage(req.body?.language) ? req.body.language : null;
   const optionsRaw = req.body?.options || {};
 
   if (!Number.isFinite(userId) || userId <= 0) return res.status(400).json({ error: 'bad_user_id' });
-  if (!audioBase64.trim()) return res.status(400).json({ error: 'empty_audio' });
+  if (chatId !== undefined && (!Number.isSafeInteger(chatId) || chatId <= 0)) return res.status(400).json({ error: 'bad_chat_id' });
 
   try {
     const result = await runVoiceTurn(
@@ -898,11 +897,13 @@ app.post('/internal/voice/turn', internalAuth, async (req, res) => {
         userTelegramChatId: Number.isFinite(Number(optionsRaw.userTelegramChatId)) ? Math.floor(Number(optionsRaw.userTelegramChatId)) : null,
         userTelegramMessageId: Number.isFinite(Number(optionsRaw.userTelegramMessageId)) ? Math.floor(Number(optionsRaw.userTelegramMessageId)) : null,
         assistantTelegramChatId: Number.isFinite(Number(optionsRaw.assistantTelegramChatId)) ? Math.floor(Number(optionsRaw.assistantTelegramChatId)) : null,
-        transcriptionLanguage
+        transcriptionLanguage,
+        legacyVoiceEnabled: BACKEND_VOICE_API_ENABLED,
       }
     );
     return res.json(result);
   } catch (err: any) {
+    if (err instanceof MessengerTranscriptionError) return res.status(err.status).json({ error: err.message });
     const code = `${err?.message || 'voice_turn_failed'}`;
     if (code === 'user_not_approved') return res.status(403).json({ error: code });
     if (code === 'empty_audio') return res.status(400).json({ error: code });
@@ -1002,6 +1003,8 @@ export const parseUiSettings = (user: UserRecord): {
   show_tokens?: boolean;
   dice_roll_enabled?: boolean;
   seen_announcements?: string[];
+  voice_recognition_source?: MessengerVoiceSource;
+  voice_recognition_language?: string;
   browser_confirm_open: boolean;
   browser_confirm_click: boolean;
   browser_confirm_fill: boolean;
@@ -1013,6 +1016,7 @@ export const parseUiSettings = (user: UserRecord): {
     return {
       appearance: appearanceFromJson(user.ui_settings),
       chat_layout: chatLayout,
+      ...messengerVoiceSettings(parsed),
       ...(typeof parsed.show_tokens === 'boolean' ? { show_tokens: parsed.show_tokens } : {}),
       ...(typeof parsed.dice_roll_enabled === 'boolean' ? { dice_roll_enabled: parsed.dice_roll_enabled } : {}),
       ...(Array.isArray(parsed.seen_announcements) && parsed.seen_announcements.every((id: unknown) => typeof id === 'string')
@@ -6744,9 +6748,11 @@ const VALID_UI_KEYS = [
   'browser_confirm_click',
   'browser_confirm_fill',
   'browser_human_typing',
+  'voice_recognition_source',
+  'voice_recognition_language',
 ] as const;
 
-type UiSettingValue = boolean | string[] | AppearanceSettings | ChatLayoutSettings;
+type UiSettingValue = boolean | string | string[] | AppearanceSettings | ChatLayoutSettings;
 
 /** Преобразует dice_mode из body запроса в форсированное значение d20. */
 const resolveDiceForceValue = (mode: unknown): number | undefined => {
@@ -6758,6 +6764,8 @@ const resolveDiceForceValue = (mode: unknown): number | undefined => {
 const isValidUiValue = (key: string, value: unknown): value is UiSettingValue => {
   if (key === 'appearance') {try{parseAppearanceSettings(value);return true;}catch{return false;}}
   if (key === 'chat_layout') { try { parseChatLayoutSettings(value); return true; } catch { return false; } }
+  if (key === 'voice_recognition_source') return isMessengerVoiceSource(value);
+  if (key === 'voice_recognition_language') return isMessengerVoiceLanguage(value);
   if (key === 'seen_announcements') {
     return Array.isArray(value) && value.every((v: unknown) => typeof v === 'string');
   }
@@ -8173,9 +8181,9 @@ const server = app.listen(PORT, () => {
     console.warn('[plan-limits] seed failed:', formatSafeError(err));
   }
   if (BACKEND_VOICE_API_ENABLED) {
-    console.log('[backend-voice] enabled (BACKEND_VOICE_API_ENABLED=1), endpoint: POST /internal/voice/turn');
+    console.log('[backend-voice] legacy voice service enabled for POST /internal/voice/turn');
   } else {
-    console.log('[backend-voice] disabled (BACKEND_VOICE_API_ENABLED != 1)');
+    console.log('[backend-voice] legacy voice service disabled; desktop and configured transcription integration remain available');
   }
   console.log('[backend-photo] endpoint enabled: POST /internal/photo/analyze');
   if (BACKEND_VECTOR_MEMORY_API_ENABLED) {

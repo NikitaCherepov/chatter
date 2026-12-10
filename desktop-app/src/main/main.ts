@@ -1,9 +1,11 @@
 import { StreamingDictation } from './streaming-dictation';
+import { IncomingVoice, decodeIncomingVoiceWav, MAX_INCOMING_VOICE_PCM } from './incoming-voice';
 import { SpeechModels, type OptionalSpeechModel, type SpeechModelAction, type SpeechModelId } from './speech-models';
 import { GigaDictationPool } from './gigaam-dictation';
 import { LocalWhisper } from './local-whisper';
 import { createLocalSpeechEngines } from './local-speech-engines';
 import { SpeechWarmup, type SpeechWarmupSettings } from './speech-warmup';
+import { DictationWarmup, type DictationWarmupSettings } from './dictation-warmup';
 import { speechProcessMemory } from './speech-process-memory';
 import { downloadableSpeechModel } from './local-speech-catalog';
 import { NativeWidgetWindows, nativeWidgetWindowOptions, taskbarWidgetAppId } from './native-widget-windows';
@@ -1956,6 +1958,7 @@ function createWindow() {
   });
   youtubeMusicBrowser = new ChatterBrowser(mainWindow, {
     homeUrl: 'https://music.youtube.com/',
+    backgroundSize: { width: 1280, height: 900 },
     stateChannel: 'youtube-music:state',
     onFocus: owner => themeToolHosts.browserFocused(owner),
     onStateChange: state => themeToolHosts.broadcast('youtube-music:state', state),
@@ -2574,13 +2577,112 @@ function createWindow() {
     return localWhisper;
   };
   app.once('before-quit', () => localWhisper?.close());
-  ipcMain.handle('whisper:recording', (event, active) => {
+  const dictationWarmup = new DictationWarmup({
+    gigaam: {
+      prepare: async persistent => { if (speechModels.available('gigaam')) await giga.warm(persistent); },
+      release: () => giga.releaseWarm(),
+    },
+    'gigaam-multi': {
+      prepare: async persistent => { if (speechModels.available('gigaam-multi')) await multilingual.warm(persistent); },
+      release: () => multilingual.releaseWarm(),
+    },
+    local: {
+      prepare: async persistent => {
+        if (whisperRuntimeAvailable() && speechModels.available('local')) await getLocalWhisper()?.warm(persistent);
+      },
+      release: () => localWhisper?.releaseWarm(),
+    },
+  });
+  mainWindow.once('closed', () => dictationWarmup.reset());
+  ipcMain.handle('asr:configure-warmup', (event, settings: DictationWarmupSettings) => {
     assertTrustedIpcSender(event);
-    if (active === true && speechModels.available('local')) getLocalWhisper()?.setRecording(event.sender, true);
-    else localWhisper?.setRecording(event.sender, false);
+    if (event.sender !== mainWindow?.webContents) throw Error('untrusted_ipc_sender');
+    return dictationWarmup.configure(settings);
+  });
+  ipcMain.handle('asr:prewarm', (event, engine: unknown) => {
+    assertTrustedIpcSender(event);
+    return dictationWarmup.enter(engine);
   });
 
+  const recordingOwners = new Map<Electron.WebContents, () => void>();
   const dictations = new Map<number, { id: string; session: Pick<StreamingDictation, 'write' | 'finish' | 'cancel'>; close: () => void }>();
+  let foregroundRecognition = 0;
+  const incomingVoice = new IncomingVoice({
+    busy: () => recordingOwners.size > 0 || dictations.size > 0 || foregroundRecognition > 0,
+    available: model => speechModels.available(model) && (model !== 'local' || whisperRuntimeAvailable()),
+    async transcribe(audio, { engine, language }, signal) {
+      const release = speechModels.retain(engine);
+      try {
+        const ffmpegPath = getFfmpegPath();
+        if (engine === 'local') {
+          const wav = await decodeIncomingVoiceWav(ffmpegPath, audio, signal);
+          signal.throwIfAborted();
+          const whisper = getLocalWhisper();
+          if (!whisper) throw Error('voice_desktop_unavailable');
+          // Aborting HTTP alone does not interrupt native Whisper inference. Retire this
+          // worker before foreground recording starts, so it never waits on the old job.
+          const cancel = () => {
+            if (localWhisper !== whisper) return;
+            localWhisper = undefined;
+            whisper.close();
+          };
+          signal.addEventListener('abort', cancel, { once: true });
+          try { return await whisper.transcribe(wav, normalizeWhisperLanguage(language), signal); }
+          finally { signal.removeEventListener('abort', cancel); }
+        }
+        const pool = engine === 'gigaam' ? giga : multilingual;
+        const recognition = pool.start(ffmpegPath, language, MAX_INCOMING_VOICE_PCM);
+        const cancel = () => recognition.cancel();
+        signal.addEventListener('abort', cancel, { once: true });
+        try {
+          await recognition.write(audio);
+          return await recognition.finish();
+        } finally {
+          signal.removeEventListener('abort', cancel);
+          cancel();
+        }
+      } finally { release(); }
+    },
+  });
+  app.once('before-quit', () => incomingVoice.cancel());
+  ipcMain.handle('voice:transcribe-incoming', async (event, id: unknown, audio: unknown, preferences: unknown) => {
+    assertTrustedIpcSender(event);
+    if (event.sender !== mainWindow?.webContents) throw Error('voice_desktop_unavailable');
+    const owner = event.sender;
+    if (typeof id !== 'string') throw Error('voice_desktop_invalid_request');
+    const cancel = () => incomingVoice.cancel(owner.id, id);
+    const navigate = (_event: unknown, _url: string, inPlace: boolean, main: boolean) => { if (main && !inPlace) cancel(); };
+    owner.once('destroyed', cancel);
+    owner.on('did-start-navigation', navigate);
+    try { return await incomingVoice.run(owner.id, id, audio, preferences); }
+    finally {
+      owner.removeListener('destroyed', cancel);
+      owner.removeListener('did-start-navigation', navigate);
+    }
+  });
+  ipcMain.handle('voice:cancel-incoming', (event, id: unknown) => {
+    assertTrustedIpcSender(event);
+    if (event.sender === mainWindow?.webContents && typeof id === 'string') incomingVoice.cancel(event.sender.id, id);
+  });
+  ipcMain.handle('whisper:recording', (event, active: unknown, engine: unknown = 'local') => {
+    assertTrustedIpcSender(event);
+    const owner = event.sender;
+    if (active !== true) { recordingOwners.get(owner)?.(); return; }
+    incomingVoice.cancel();
+    if (recordingOwners.has(owner)) return;
+    const detach = () => {
+      recordingOwners.delete(owner);
+      owner.removeListener('destroyed', detach);
+      owner.removeListener('did-start-navigation', navigate);
+      localWhisper?.setRecording(owner, false);
+    };
+    const navigate = (_event: unknown, _url: string, inPlace: boolean, main: boolean) => { if (main && !inPlace) detach(); };
+    recordingOwners.set(owner, detach);
+    owner.once('destroyed', detach);
+    owner.on('did-start-navigation', navigate);
+    if (engine === 'local' && speechModels.available('local')) getLocalWhisper()?.setRecording(owner, true);
+  });
+
   const selectedModel = (engine: unknown): SpeechModelId => {
     if (engine === undefined || engine === 'gigaam') return 'gigaam';
     if (engine === 'local' || engine === 'gigaam-multi') return engine;
@@ -2600,6 +2702,7 @@ function createWindow() {
     const item = dictations.get(key);
     if (typeof id !== 'string' || id.length > 64) throw new Error('invalid_dictation_id');
     if (op === 'start') {
+      incomingVoice.cancel();
       item?.close();
       const model = selectedModel(engine);
       const release = speechModels.retain(model);
@@ -2637,75 +2740,77 @@ function createWindow() {
   ipcMain.handle('transcribe-audio', async (event, arrayBuffer: ArrayBuffer, language: string = 'auto', engine?: string) => {
     assertTrustedIpcSender(event);
     const model = selectedModel(engine);
+    incomingVoice.cancel();
     const release = speechModels.retain(model);
-    if (model !== 'local') {
-      let session;
-      try { session = startSession(model, language)!; } catch (error) { release(); throw error; }
-      const cancel = () => session.cancel();
-      event.sender.once('destroyed', cancel);
-      try { await session.write(arrayBuffer); return await session.finish(); }
-      finally { event.sender.removeListener('destroyed', cancel); try { cancel(); } finally { release(); } }
-    }
-    const tempDir = os.tmpdir();
-    const requestId = randomUUID();
-    const inputPath = path.join(tempDir, `voice_input_${requestId}.webm`);
-    const outputPath = path.join(tempDir, `voice_output_${requestId}.wav`);
-
+    foregroundRecognition++;
     try {
-      // 1. Save raw webm from browser
-      console.log('[transcribe] 1. Saving webm, size:', arrayBuffer.byteLength);
-      fs.writeFileSync(inputPath, Buffer.from(arrayBuffer));
-
-      // 2. Convert to 16kHz mono wav
-      console.log('[transcribe] 2. Converting to wav...');
-      await new Promise<void>((resolve, reject) => {
-        ffmpeg(inputPath)
-          .outputOptions([
-            '-ar 16000',
-            '-ac 1',
-            '-c:a pcm_s16le',
-          ])
-          .save(outputPath)
-          .on('end', resolve)
-          .on('error', reject);
-      });
-
-      const whisperLanguage = normalizeWhisperLanguage(language);
-      const worker = getLocalWhisper();
-      if (worker) {
-        try {
-          return await worker.transcribe(await fs.promises.readFile(outputPath), whisperLanguage);
-        } catch (error) {
-          if (isQuitting) throw error;
-          console.warn('[transcribe] Local worker unavailable, retrying via CLI:', error);
-        }
+      if (model !== 'local') {
+        const session = startSession(model, language)!;
+        const cancel = () => session.cancel();
+        event.sender.once('destroyed', cancel);
+        try { await session.write(arrayBuffer); return await session.finish(); }
+        finally { event.sender.removeListener('destroyed', cancel); cancel(); }
       }
-      const whisperExe = getWhisperExePath();
+      const tempDir = os.tmpdir();
+      const requestId = randomUUID();
+      const inputPath = path.join(tempDir, `voice_input_${requestId}.webm`);
+      const outputPath = path.join(tempDir, `voice_output_${requestId}.wav`);
 
-      console.log('[transcribe] 3. Running whisper.exe:', whisperExe, `(language: ${whisperLanguage})`);
+      try {
+        // 1. Save raw webm from browser
+        console.log('[transcribe] 1. Saving webm, size:', arrayBuffer.byteLength);
+        fs.writeFileSync(inputPath, Buffer.from(arrayBuffer));
 
-      await execFileAsync(whisperExe, [
-        '-m', whisperModelPath,
-        '-f', outputPath,
-        '-l', whisperLanguage,
-        '-otxt',
-      ], {
-        cwd: path.dirname(whisperExe),
-        windowsHide: true,
-      });
+        // 2. Convert to 16kHz mono wav
+        console.log('[transcribe] 2. Converting to wav...');
+        await new Promise<void>((resolve, reject) => {
+          ffmpeg(inputPath)
+            .outputOptions([
+              '-ar 16000',
+              '-ac 1',
+              '-c:a pcm_s16le',
+            ])
+            .save(outputPath)
+            .on('end', resolve)
+            .on('error', reject);
+        });
 
-      // whisper creates {outputPath}.txt
-      const txtFilePath = `${outputPath}.txt`;
-      const fullText = fs.readFileSync(txtFilePath, 'utf-8').trim();
+        const whisperLanguage = normalizeWhisperLanguage(language);
+        const worker = getLocalWhisper();
+        if (worker) {
+          try {
+            return await worker.transcribe(await fs.promises.readFile(outputPath), whisperLanguage);
+          } catch (error) {
+            if (isQuitting) throw error;
+            console.warn('[transcribe] Local worker unavailable, retrying via CLI:', error);
+          }
+        }
+        const whisperExe = getWhisperExePath();
 
-      return fullText;
-    } finally {
-      try { fs.unlinkSync(inputPath); } catch { /* ignore */ }
-      try { fs.unlinkSync(outputPath); } catch { /* ignore */ }
-      const txtFilePath = `${outputPath}.txt`;
-      try { fs.unlinkSync(txtFilePath); } catch { /* ignore */ }
-      release();
-    }
+        console.log('[transcribe] 3. Running whisper.exe:', whisperExe, `(language: ${whisperLanguage})`);
+
+        await execFileAsync(whisperExe, [
+          '-m', whisperModelPath,
+          '-f', outputPath,
+          '-l', whisperLanguage,
+          '-otxt',
+        ], {
+          cwd: path.dirname(whisperExe),
+          windowsHide: true,
+        });
+
+        // whisper creates {outputPath}.txt
+        const txtFilePath = `${outputPath}.txt`;
+        const fullText = fs.readFileSync(txtFilePath, 'utf-8').trim();
+
+        return fullText;
+      } finally {
+        try { fs.unlinkSync(inputPath); } catch { /* ignore */ }
+        try { fs.unlinkSync(outputPath); } catch { /* ignore */ }
+        const txtFilePath = `${outputPath}.txt`;
+        try { fs.unlinkSync(txtFilePath); } catch { /* ignore */ }
+      }
+    } finally { foregroundRecognition--; release(); }
   });
 
   // ── IPC: wakeword start/stop ─────────────────────────────────────────────

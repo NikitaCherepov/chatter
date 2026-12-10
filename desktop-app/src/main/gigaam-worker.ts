@@ -7,9 +7,9 @@ let recognizer: GigaRecognizer | undefined;
 port.on('message', async ({ data }) => {
   try {
     let text = '';
-    if (data.op === 'start') {
+    if (data.op === 'start' || data.op === 'warm') {
       model ??= await loadGigaModel(process.argv[2], process.argv[3] === 'multilingual');
-      recognizer = new GigaRecognizer(model, data.language);
+      if (data.op === 'start') recognizer = new GigaRecognizer(model, data.language);
     } else {
       if (!recognizer) throw new Error('dictation_closed');
       text = await recognizer.push(Buffer.from(data.bytes ?? []), data.op === 'finish');

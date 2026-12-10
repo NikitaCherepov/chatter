@@ -67,7 +67,6 @@ dotenv.config();
 
 const FALLBACK_ANSWER = `Hey, I'm stuck. Try again?`;
 const MAX_TOOL_LOOPS = 2000;
-const MAX_TOOL_LOOPS_VOICE = 10;
 const MAX_PARALLEL_SPAWN_SUBAGENTS = 3;
 const TOOL_RESULT_PREVIEW_MAX = 250;
 const SCREENSHOT_MAX_WIDTH = 1920;
@@ -8447,7 +8446,6 @@ User request: "${text}"`;
   }
 
   let loop = 0;
-  const effectiveMaxLoops = options?.isVoice ? MAX_TOOL_LOOPS_VOICE : MAX_TOOL_LOOPS;
   const toolOutputsForFallback: string[] = [];
   const displayStateSink: { value: DisplayStatePayload | null } = { value: null };
   const desktopActionSink: { value: DesktopActionPayload | null } = { value: null };
@@ -8458,7 +8456,7 @@ User request: "${text}"`;
   let modelFallbackNoticeSent = modelSelectionReset;
   let quotaFinalizationIssued = false;
 
-  while (loop < effectiveMaxLoops) {
+  while (loop < MAX_TOOL_LOOPS) {
     loop += 1;
     await withAbort(waitForNoPendingPcConfirmations(userId), abortController.signal);
     await compactForContext();
@@ -8477,7 +8475,7 @@ User request: "${text}"`;
     }
 
     // Hint when approaching limit — nudge the model to wrap up
-    if (!finalizeForQuota && loop === effectiveMaxLoops - 1) {
+    if (!finalizeForQuota && loop === MAX_TOOL_LOOPS - 1) {
       currentMessages.push({
         role: 'system',
         content: options?.scheduledTask
@@ -8954,7 +8952,7 @@ if (taskCompletion) {
   // If we exited the while loop without break, the model still wants to call tools.
   // Inject a message telling it to answer now, then do one final completion.
   if (options?.scheduledTask && !taskCompletion) throw new Error('task_finish_required');
-  if (loop >= effectiveMaxLoops && !finalAnswer && !options?.scheduledTask) {
+  if (loop >= MAX_TOOL_LOOPS && !finalAnswer && !options?.scheduledTask) {
     currentMessages.push({
       role: 'system',
       content: 'Tool call limit exhausted. Do NOT call any more tools. Formulate the final answer to the user right now based on available data.'

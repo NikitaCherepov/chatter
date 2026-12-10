@@ -9,7 +9,7 @@ export type WsClient = {
   ws: WebSocket;
   accessToken: string;
   accountId: number;
-  pendingIpc: Map<string, { resolve: (data: any) => void; reject: (err: Error) => void; timer: ReturnType<typeof setTimeout>; progress?: (sequence: unknown, phase?: unknown) => void; disconnected?: () => void }>;
+  pendingIpc: Map<string, { resolve: (data: any) => void; reject: (err: Error) => void; timer: ReturnType<typeof setTimeout>; progress?: (sequence: unknown, phase?: unknown) => void; disconnected?: () => void; privatePayload?: boolean }>;
   connectionId: string;
   connectedAt: number;
   lastMessageAt: number;
@@ -110,6 +110,7 @@ export async function sendIpcToDesktop(userId: number, ipcType: string, payload:
   if (signal?.aborted) throw new DOMException('The user aborted a request.', 'AbortError');
 
   const requestId = crypto.randomUUID();
+  const privatePayload = ipcType === 'transcribe_voice';
   return new Promise((resolve, reject) => {
     const cancelDesktopIpc = (reason: 'abort' | 'timeout') => {
       if (client.ws.readyState !== WebSocket.OPEN) return;
@@ -159,6 +160,7 @@ export async function sendIpcToDesktop(userId: number, ipcType: string, payload:
     signal?.addEventListener('abort', onAbort, { once: true });
 
     client.pendingIpc.set(requestId, {
+      privatePayload,
       resolve: (data: any) => {
         client.pendingIpc.delete(requestId); cleanup();
         console.log('[ipc] desktop result resolved', {
@@ -166,7 +168,7 @@ export async function sendIpcToDesktop(userId: number, ipcType: string, payload:
           requestId,
           ipcType,
           resultType: typeof data,
-          resultPreview: typeof data === 'string' ? data.slice(0, 300) : undefined,
+          resultPreview: !privatePayload && typeof data === 'string' ? data.slice(0, 300) : undefined,
         });
         resolve(data);
       },
@@ -175,7 +177,7 @@ export async function sendIpcToDesktop(userId: number, ipcType: string, payload:
         const message = ipcType === 'mcp_control'
           ? /^(mcp_[a-z_]+)(?:\r?\n|$)/.exec(err.message)?.[1] || 'mcp_request_failed'
           : err.message;
-        console.warn('[ipc] desktop result rejected', { userId, requestId, ipcType, error: message });
+        console.warn('[ipc] desktop result rejected', { userId, requestId, ipcType, error: privatePayload ? undefined : message });
         reject(err);
       },
       timer,
@@ -225,7 +227,7 @@ export async function sendIpcToDesktop(userId: number, ipcType: string, payload:
         connectionId: client.connectionId,
         lastPongAgeMs: Date.now() - client.lastPongAt,
         pendingIpcCount: client.pendingIpc.size,
-        payloadPreview: JSON.stringify(ipcType==='mcp_control'?{action:payload?.action,tool:payload?.tool,local_id:payload?.local_id}:payload).slice(0,500),
+        payloadPreview: privatePayload ? undefined : JSON.stringify(ipcType==='mcp_control'?{action:payload?.action,tool:payload?.tool,local_id:payload?.local_id}:payload).slice(0,500),
       });
       client.ws.send(JSON.stringify({ type: 'execute_ipc', request_id: requestId, ipc_type: ipcType, payload }), (err) => {
         if (!err) {
@@ -317,7 +319,7 @@ export function handleIpcResult(client: WsClient, msg: any) {
     hasPending: Boolean(pending),
     hasError: Boolean(error),
     dataType: typeof data,
-    dataPreview: typeof data === 'string' ? data.slice(0, 300) : undefined,
+    dataPreview: pending && !pending.privatePayload && typeof data === 'string' ? data.slice(0, 300) : undefined,
   });
   try { client.ws.send(JSON.stringify({ type: 'ipc_result_ack', request_id })); } catch {}
   if (!pending) return;

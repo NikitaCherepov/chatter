@@ -605,7 +605,7 @@ active/disabled/error in your UI. Do not invent action IDs or invoke them from r
 
 - app: language, theme, lightFrom, darkFrom, zoom, renderPerf, showTokens, diceRoll.
 - voice: recognitionSource (gigaam for bundled Russian/English, gigaam-multi for downloadable
-  GigaAM Multilingual, local for downloadable Whisper Small, or server), recognitionLanguage,
+  GigaAM Multilingual, local for downloadable Whisper Small, or server), recognitionLanguage, dictationWarmOnStartup,
   modelId, voiceId, warmOnStartup, volume and sfxVolume (0..1), wakeEnabled, wakeSensitivity (0..100), and
   wake_<word-id> toggles for available
   activation names/phrases. The activation group must retain at least one phrase when enabled.
@@ -615,8 +615,10 @@ active/disabled/error in your UI. Do not invent action IDs or invoke them from r
   visible but cannot be newly selected. Install downloadable models in native voice settings
   before selecting them in a custom shell. Changing recognitionSource updates the draft language
   and its options. Read the field's visible flag and options, since each model has its own
-  language preference and bundled GigaAM detects Russian or English automatically. Loading a
-  section never changes the saved voice.
+  language preference and bundled GigaAM detects Russian or English automatically. The local
+  dictationWarmOnStartup toggle defaults to off. Dictation also prepares its model when the
+  user starts recording or a wake word is detected. Preparing the model requires no microphone.
+  Loading a section never changes the saved voice.
   A failed remote voice/transcription catalog leaves local controls available. previewVoice
   plays the draft engine/voice/volume without saving; stopPreview stops it. Supported preview
   engines include Piper, Chimera, builtin, Cartesia, and installed local packages such

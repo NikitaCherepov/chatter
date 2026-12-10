@@ -293,14 +293,20 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.invoke('get-zoom-level'),
 
   // Voice transcription: send audio buffer → get text back
+  configureDictationWarmup: (settings: import('./dictation-warmup').DictationWarmupSettings) =>
+    ipcRenderer.invoke('asr:configure-warmup', settings),
+  prewarmSpeechRecognition: (engine: import('./speech-models').SpeechModelId) => ipcRenderer.invoke('asr:prewarm', engine),
   speechModelStatus: () => ipcRenderer.invoke('speech-models:status'),
   speechModelAction: (id: import('./speech-models').OptionalSpeechModel, action: import('./speech-models').SpeechModelAction) =>
     ipcRenderer.invoke('speech-models:change', id, action),
   streamWhisper: (id: string, op: string, language?: string, data?: ArrayBuffer, engine?: string) =>
     ipcRenderer.invoke('whisper:stream', id, op, language, data, engine),
-  setWhisperRecording: (active: boolean) => ipcRenderer.invoke('whisper:recording', active),
+  setWhisperRecording: (active: boolean, engine?: string) => ipcRenderer.invoke('whisper:recording', active, engine),
   transcribeAudio: (arrayBuffer: ArrayBuffer, language: string = 'auto', engine?: string) =>
     ipcRenderer.invoke('transcribe-audio', arrayBuffer, language, engine),
+  transcribeIncomingVoice: (id: string, audioBase64: string, preferences: import('./incoming-voice').IncomingVoicePreference[]) =>
+    ipcRenderer.invoke('voice:transcribe-incoming', id, audioBase64, preferences),
+  cancelIncomingVoice: (id: string) => ipcRenderer.invoke('voice:cancel-incoming', id),
   prepareAudioWav: (arrayBuffer: ArrayBuffer) =>
     ipcRenderer.invoke('prepare-audio-wav', arrayBuffer),
 

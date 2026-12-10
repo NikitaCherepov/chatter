@@ -5,6 +5,8 @@ import { toast } from 'sonner';
 import { fetchTranscriptionStatus } from '../lib/api';
 import {
   getDictationLanguageOptions,
+  getDictationWarmOnStartup,
+  setDictationWarmOnStartup,
   getSpeechRecognitionLanguage,
   getSpeechRecognitionSource,
   setSpeechRecognitionLanguage,
@@ -15,6 +17,7 @@ import { Select, type SelectOption } from './Select';
 import { ModelActionButton } from './ModelActionButton';
 import s from './SettingsModal.module.scss';
 import voiceStyles from './VoiceSettings.module.scss';
+import toggleStyles from './MemoryPopover.module.scss';
 
 type DownloadableModel = 'local' | 'gigaam-multi';
 type ModelAction = 'cancel' | 'remove';
@@ -37,6 +40,7 @@ export function DictationSettings() {
   const queryClient = useQueryClient();
   const [language, setLanguage] = useState(() => getSpeechRecognitionLanguage());
   const [source, setSource] = useState(getSpeechRecognitionSource);
+  const [warmOnStartup, setWarmOnStartup] = useState(getDictationWarmOnStartup);
   const [preview, setPreview] = useState<DownloadableModel | null>(null);
   const previewRef = useRef(preview);
 
@@ -44,6 +48,7 @@ export function DictationSettings() {
     const sync = () => {
       setLanguage(getSpeechRecognitionLanguage());
       setSource(getSpeechRecognitionSource());
+      setWarmOnStartup(getDictationWarmOnStartup());
     };
     window.addEventListener('chatter-voice-settings-changed', sync);
     return () => window.removeEventListener('chatter-voice-settings-changed', sync);
@@ -240,6 +245,18 @@ export function DictationSettings() {
           />
           {canChooseLanguage && <div className={voiceStyles.hint}>{t('settings.voice.recognitionHint')}</div>}
         </div>
+        {!preview && source !== 'server' && (
+          <div className={s.fieldGroup} style={{ gridColumn: '1 / -1' }}>
+            <div className={voiceStyles.activationToggle}>
+              <span id="dictation-warmup-label">{t('settings.voice.dictationWarmOnStartup')}</span>
+              <button type="button" role="switch" aria-checked={warmOnStartup} aria-labelledby="dictation-warmup-label"
+                aria-describedby="dictation-warmup-help"
+                className={`${toggleStyles.toggle} ${warmOnStartup ? toggleStyles.toggleActive : ''}`}
+                onClick={() => setDictationWarmOnStartup(!getDictationWarmOnStartup())}><span /></button>
+            </div>
+            <p id="dictation-warmup-help" className={voiceStyles.hint}>{t('settings.voice.dictationWarmOnStartupHelp')}</p>
+          </div>
+        )}
       </div>
     </section>
   );

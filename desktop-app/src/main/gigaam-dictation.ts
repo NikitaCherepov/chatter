@@ -22,7 +22,7 @@ class GigaWorker {
     this.pending?.reject(new Error('GigaAM process stopped'));
     this.pending = undefined;
   }
-  request(op: 'start' | 'push' | 'finish', bytes?: Buffer, language?: string) {
+  request(op: 'warm' | 'start' | 'push' | 'finish', bytes?: Buffer, language?: string) {
     return new Promise<string>((resolve, reject) => {
       if (this.dead || this.pending) throw new Error('GigaAM worker unavailable');
       this.pending = { resolve, reject };
@@ -33,45 +33,95 @@ class GigaWorker {
 }
 
 export class GigaDictationPool {
-  private idle?: GigaWorker;
+  private idle?: { worker: GigaWorker; ready: Promise<unknown> };
   private timer?: NodeJS.Timeout;
   private workers = new Set<GigaWorker>();
+  private pinned = false;
+  private retireAfterRecording = false;
+
   constructor(private directory: string, private multilingual = false) {}
-  close() {
-    clearTimeout(this.timer);
-    for (const worker of this.workers) worker.stop();
-    this.workers.clear(); this.idle = undefined;
+
+  private discard(worker: GigaWorker) {
+    this.workers.delete(worker);
+    worker.stop();
   }
-  start(ffmpeg: string, language = 'auto') {
+
+  private clearIdle() {
     clearTimeout(this.timer);
-    const worker = this.idle && !this.idle.dead ? this.idle : new GigaWorker(this.directory, this.multilingual);
-    if (this.idle?.dead) this.workers.delete(this.idle);
+    const idle = this.idle;
+    this.idle = undefined;
+    if (idle) this.discard(idle.worker);
+  }
+
+  private scheduleIdle() {
+    clearTimeout(this.timer);
+    if (!this.pinned && this.idle) this.timer = setTimeout(() => this.clearIdle(), 90_000);
+  }
+
+  async warm(persistent: boolean) {
+    this.pinned ||= persistent;
+    this.retireAfterRecording = false;
+    if (this.idle?.worker.dead) this.clearIdle();
+    if (!this.idle && !this.workers.size) {
+      const worker = new GigaWorker(this.directory, this.multilingual);
+      this.workers.add(worker);
+      const ready = worker.request('warm');
+      this.idle = { worker, ready };
+      void ready.catch(() => { if (this.idle?.worker === worker) this.clearIdle(); });
+    }
+    await this.idle?.ready;
+    this.scheduleIdle();
+  }
+
+  releaseWarm() {
+    this.pinned = false;
+    this.retireAfterRecording = true;
+    this.clearIdle();
+  }
+
+  close() {
+    this.releaseWarm();
+    for (const worker of this.workers) this.discard(worker);
+  }
+
+  start(ffmpeg: string, language = 'auto', maxPcmBytes = Infinity) {
+    clearTimeout(this.timer);
+    if (this.idle?.worker.dead) this.clearIdle();
+    const warmed = this.idle;
+    const worker = warmed?.worker ?? new GigaWorker(this.directory, this.multilingual);
     this.idle = undefined;
     this.workers.add(worker);
-    const decoder = decodeDictation(ffmpeg);
+    let decoder: ReturnType<typeof decodeDictation>;
+    try { decoder = decodeDictation(ffmpeg); }
+    catch (error) { this.discard(worker); throw error; }
     const closed = new Promise<boolean>(resolve => {
       decoder.once('error', () => resolve(false));
       decoder.once('close', code => resolve(code === 0));
     });
     decoder.stdin.on('error', () => {}); // write callbacks also receive pipe errors
     let partial = '', released = false;
-    const discard = () => { this.workers.delete(worker); worker.stop(); };
     const cancel = () => {
       if (released) return;
       released = true;
-      decoder.kill(); discard();
+      decoder.kill(); this.discard(worker);
     };
     const run = (async () => {
+      await warmed?.ready;
       await worker.request('start', undefined, language);
-      for await (const chunk of decoder.stdout) partial = await worker.request('push', chunk as Buffer);
+      let pcmBytes = 0;
+      for await (const chunk of decoder.stdout) {
+        pcmBytes += chunk.length;
+        if (pcmBytes > maxPcmBytes) throw Error('voice_desktop_audio_too_long');
+        partial = await worker.request('push', chunk as Buffer);
+      }
       if (!await closed) throw new Error('Audio decoding failed');
       return worker.request('finish');
     })();
     void run.catch(cancel);
     return {
-      async write(data: ArrayBuffer) {
+      async write(data: ArrayBuffer | Buffer) {
         if (released) throw new Error('dictation_closed');
-        await new Promise<void>((resolve, reject) => decoder.stdin.write(Buffer.from(data), err => err ? reject(err) : resolve()));
+        await new Promise<void>((resolve, reject) => decoder.stdin.write(Buffer.isBuffer(data) ? data : Buffer.from(data), err => err ? reject(err) : resolve()));
         return partial;
       },
       finish: async () => {
@@ -79,10 +129,10 @@ export class GigaDictationPool {
         const text = await run;
         if (!released) {
           released = true;
-          if (this.idle) discard();
+          if (this.idle || this.retireAfterRecording || worker.dead) this.discard(worker);
           else {
-            this.idle = worker;
-            this.timer = setTimeout(() => { this.idle = undefined; discard(); }, 90_000);
+            this.idle = { worker, ready: Promise.resolve() };
+            this.scheduleIdle();
           }
         }
         return text;
