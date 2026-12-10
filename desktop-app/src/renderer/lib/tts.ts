@@ -562,7 +562,18 @@ export function createLiveSpeechPlayback(liveId: string, onError?: () => void) {
   let releasePlayback: (() => void) | undefined;
   let completedMessageId: number | null = null;
   let wakeReader: (() => void) | undefined;
-  const pcmParts: { part: number; text: string }[] = [];
+  type QueuedPhrase = {
+    part: number;
+    text: string;
+    reader?: ReadableStreamDefaultReader<SpeechPcm>;
+    canFollow?: boolean;
+    delivered?: boolean;
+    playingBlocks: number;
+  };
+  const pcmParts: QueuedPhrase[] = [];
+  const transport = new AbortController();
+  let pcmActive = false;
+  let draining = false;
   const wake = () => { wakeReader?.(); wakeReader = undefined; };
   const submitted = new Set<number>();
   const release = () => {
@@ -571,6 +582,8 @@ export function createLiveSpeechPlayback(liveId: string, onError?: () => void) {
   };
   const owner: LiveSpeechOwner = { silence: () => {
     stopped = true;
+    if (cancelled || local) cancelPrepared();
+    else preparePcm();
     wake();
     finishBuiltin?.();
     release();
@@ -611,40 +624,84 @@ export function createLiveSpeechPlayback(liveId: string, onError?: () => void) {
   });
 
   let pcmStarted = false;
-  async function* serverPhrase(part: number, text: string) {
+  async function* serverPhrase(part: number, text: string, onOpen: () => void) {
     const request = { provider: model, text, voice_id: settings.voiceId, language, live_id: liveId, part };
+    const options = { onOpen, signal: transport.signal };
     try {
-      yield* streamServerTts(request, scopeCurrent);
+      yield* streamServerTts(request, scopeCurrent, options);
     } catch (error) {
       const code = (error as { message?: string } | null)?.message;
-      if (cancelled || !scopeCurrent() || !['tts_generation_error', 'tts_invalid_audio', 'tts_stream_incomplete'].includes(code ?? '')) throw error;
+      if (cancelled || transport.signal.aborted || !scopeCurrent() || !['tts_generation_error', 'tts_invalid_audio', 'tts_stream_incomplete'].includes(code ?? '')) throw error;
       // The failed part is missing from the server recording. Recover the whole
       // phrase under the same index before reading anything else from the queue.
-      yield* streamServerTts({ ...request, recover_phrase: true }, scopeCurrent);
+      yield* streamServerTts({ ...request, recover_phrase: true }, scopeCurrent, options);
     }
+  }
+  function cancelPrepared() {
+    pcmActive = false;
+    transport.abort();
+    for (const phrase of pcmParts) void phrase.reader?.cancel().catch(() => {});
+    pcmParts.length = 0;
+    wake();
+  }
+
+  function preparePcm() {
+    if (!pcmActive || cancelled || !scopeCurrent() || (local && stopped)) return;
+    while (pcmParts[0]?.delivered && (stopped || draining || pcmParts[0].playingBlocks === 0)) pcmParts.shift();
+    // Keep only the audible phrase and its immediate successor in synthesis,
+    // even while paused. Text farther ahead stays cheap and cancellable.
+    for (const [index, phrase] of pcmParts.slice(0, 2).entries()) {
+      if (phrase.reader) continue;
+      if (index && !pcmParts[index - 1].canFollow) break;
+      const allowNext = () => {
+        if (phrase.canFollow) return;
+        phrase.canFollow = true;
+        preparePcm();
+      };
+      const frames = local ? localSpeechFrames(model, phrase.text, settings.voiceId)
+        : serverPhrase(phrase.part, phrase.text, allowNext);
+      phrase.reader = new ReadableStream<SpeechPcm>({
+        async pull(controller) {
+          if (!scopeCurrent() || transport.signal.aborted) {
+            controller.close();
+            await frames.return(undefined);
+            return;
+          }
+          const frame = await frames.next();
+          if (transport.signal.aborted) return;
+          if (frame.done) {
+            submitted.add(phrase.part);
+            controller.close();
+            // A local worker has one synthesis stream. Reuse it as soon as it
+            // finishes producing PCM, independently of physical playback.
+            allowNext();
+          } else controller.enqueue(frame.value);
+        },
+        async cancel() { await frames.return(undefined); },
+      }, { highWaterMark: 3, size: block => block.bytes.byteLength / (2 * block.sampleRate) }).getReader();
+    }
+    wake();
   }
   const playPcm = async () => {
     await readyToPlay;
-    let source: AsyncGenerator<SpeechPcm, MessageAudio | void> | undefined;
-    let activePart = -1;
-    const read = async (discard: boolean): Promise<SpeechPcm | null> => {
+    pcmActive = true;
+    preparePcm();
+    const read = async (discard: boolean) => {
       while (!cancelled && scopeCurrent() && (discard || current())) {
-        if (!source) {
-          const next = pcmParts.shift();
-          if (!next) {
-            if (sealed) return null;
-            await new Promise<void>(resolve => { wakeReader = resolve; });
-            continue;
-          }
-          activePart = next.part;
-          if (local) source = localSpeechFrames(model, next.text, settings.voiceId);
-          else source = serverPhrase(next.part, next.text);
+        const phrase = pcmParts.find(item => !item.delivered);
+        if (!phrase?.reader) {
+          if (!phrase && sealed) return null;
+          await new Promise<void>(resolve => { wakeReader = resolve; });
+          continue;
         }
         try {
-          const frame = await source.next();
+          const frame = await phrase.reader.read();
           if (!scopeCurrent()) return null;
-          if (!frame.done) return frame.value;
-          submitted.add(activePart);
+          if (!frame.done) {
+            if (discard || stopped) continue;
+            phrase.playingBlocks++;
+            return { ...frame.value, onEnded: () => { phrase.playingBlocks--; preparePcm(); } };
+          }
         } catch (error) {
           if (!cancelled && scopeCurrent() && (server || current())) console.error('[TTS] live speech:', error);
           if (server) {
@@ -653,7 +710,9 @@ export function createLiveSpeechPlayback(liveId: string, onError?: () => void) {
             return null;
           }
         }
-        source = undefined;
+        phrase.delivered = true;
+        phrase.canFollow = true;
+        preparePcm();
       }
       return null;
     };
@@ -661,8 +720,13 @@ export function createLiveSpeechPlayback(liveId: string, onError?: () => void) {
       if (current()) await audioManager.playPcmStream(() => read(false), settings.volume,
         () => { if (current()) playbackStarted(); }, () => paused);
     } finally {
-      if (server) while (await read(true)) { /* discard PCM after mute */ }
-      await source?.return(undefined);
+      try {
+        if (server) {
+          draining = true;
+          preparePcm();
+          await read(true); // Drain through the final phrase without playing it.
+        }
+      } finally { cancelPrepared(); }
     }
   };
 
@@ -673,7 +737,8 @@ export function createLiveSpeechPlayback(liveId: string, onError?: () => void) {
       const part = partIndex++;
       if (!started && !stopped) start();
       if (local || server) {
-        pcmParts.push({ part, text });
+        pcmParts.push({ part, text, playingBlocks: 0 });
+        preparePcm();
         wake();
         if (!pcmStarted) {
           pcmStarted = true;

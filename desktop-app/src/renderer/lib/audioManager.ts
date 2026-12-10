@@ -131,7 +131,7 @@ class ChatterAudioManager {
   }
 
   /** Pull mono PCM at most three blocks ahead, including while the context is paused. */
-  async playPcmStream(read: () => Promise<{ bytes: Uint8Array; sampleRate: number } | null>, volume: number, onStart?: () => void, shouldPause?: () => boolean) {
+  async playPcmStream(read: () => Promise<{ bytes: Uint8Array; sampleRate: number; onEnded?: () => void } | null>, volume: number, onStart?: () => void, shouldPause?: () => boolean) {
     this.init();
     const ctx = this.ctx!;
     const gain = ctx.createGain();
@@ -179,7 +179,7 @@ class ChatterAudioManager {
         let finish!: () => void;
         const done = new Promise<void>(resolve => { finish = resolve; });
         queued.set(source, { done, finish });
-        source.onended = () => { queued.delete(source); source.disconnect(); finish(); };
+        source.onended = () => { queued.delete(source); source.disconnect(); finish(); block.onEnded?.(); };
         next = Math.max(next, ctx.currentTime);
         source.start(next);
         next += buffer.duration;

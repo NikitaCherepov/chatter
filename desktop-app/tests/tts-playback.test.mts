@@ -34,6 +34,7 @@ vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL('../src/renderer/l
   { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText,
   { exports: audioExports, window: { AudioContext: TestAudioContext }, ...timers });
 const generated: any[] = [], remote: any[] = [], nativeEngines: string[] = [], liveSaves: any[] = [], fetchedAudio: string[] = [];
+const localRemainder: {bytes: Uint8Array; sampleRate: number}[] = [];
 let requestScope = 'server-a/account-a';
 let apiBase = 'https://server-a.invalid';
 const rendererLocale = { t: (key: string) => key, language: 'en' };
@@ -44,16 +45,17 @@ const speech: any = { getVoices: () => [], addEventListener() {}, cancel() { spe
 const exports: any = {};
 vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL('../src/renderer/lib/tts.ts', import.meta.url), 'utf8'),
   { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText, {
-  exports, console, crypto, ArrayBuffer, ...timers, speechSynthesis: speech, SpeechSynthesisUtterance: class { constructor(public text: string) {} },
+  exports, console, crypto, ArrayBuffer, ReadableStream, AbortController, ...timers, speechSynthesis: speech, SpeechSynthesisUtterance: class { constructor(public text: string) {} },
   localStorage: { getItem: () => JSON.stringify(settings), setItem: (_key: string, value: string) => { settings = JSON.parse(value); } }, Event,
-  window: { dispatchEvent() {}, electronAPI: { localSpeechStop: async () => {}, localSpeechPull: (engine: string, _id: string, start?: object) => { if (!start) return Promise.resolve(null); nativeEngines.push(engine); const request = deferred(); generated.push(request); return request.promise; } } },
+  window: { dispatchEvent() {}, electronAPI: { localSpeechStop: async () => {}, localSpeechPull: (engine: string, _id: string, start?: object) => { if (!start) return Promise.resolve(localRemainder.shift() ?? null); nativeEngines.push(engine); const request = deferred(); generated.push(request); return request.promise; } } },
   require: (name: string) => name.endsWith('/local-speech-catalog') ? require('../src/main/local-speech-catalog.ts') : name.includes('audioManager') ? audioExports : name.includes('i18n') ? { default: rendererLocale }
     : { get API_BASE() { return apiBase; }, captureDesktopRequestScope: () => { const captured = requestScope; const base = apiBase; return () => requestScope === captured && apiBase === base; }, fetchTtsProviders: async () => ({ providers: [
       { id:'future', name:'Future', streamedAudio:true, voices:[{id:'alt',name:'Alt',language:'de'}] },
       { id:'legacy', name:'Legacy', voices:[{id:'alt',name:'Alt',language:'de'}] },
-    ] }), streamServerTts: async function* (body: object) {
-      const request = deferred(); remote.push({ ...request, body });
+    ] }), streamServerTts: async function* (body: object, _scope?: unknown, options?: {onOpen?: () => void; signal?: AbortSignal}) {
+      const request = deferred(); remote.push({ ...request, body, options });
       const result = await request.promise;
+      options?.onOpen?.();
       if (result.block) yield result.block;
       return result.done ? await result.done : result.audio;
     }, finishServerTtsStream: async (id: string, messageId: number, text: string, parts: number[], messageContent?: string) => {
@@ -374,6 +376,78 @@ for (const recover of [true, false]) {
 }
 
 const apiSource=fs.readFileSync(new URL('../src/renderer/lib/api.ts',import.meta.url),'utf8');
+// An acknowledged first request allows early submission, even before its first PCM block.
+const early = exports.createLiveSpeechPlayback('lookahead');
+const remoteStart = remote.length;
+const sourceStart = sources.length;
+early.enqueue('One.');
+await flush();
+remote[remoteStart].options.onOpen();
+early.enqueue('Two.');
+early.enqueue('Three.');
+const earlyDone = early.finish(22, 'One. Two. Three.', [0, 1, 2]);
+await flush();
+assert.deepEqual(remote.slice(remoteStart).map(r => r.body.part), [0, 1]);
+const pcm = { bytes: new Uint8Array(4800), sampleRate: 24000 };
+remote[remoteStart + 1].resolve({block: pcm});
+await flush();
+assert.equal(sources.length, sourceStart, 'a ready second phrase cannot overtake the first');
+remote[remoteStart].resolve({block: pcm});
+await flush();
+await exports.ttsPause();
+assert.equal(remote.length, remoteStart + 2, 'only one future phrase can synthesize while paused');
+assert.equal(state().status, 'paused');
+await exports.ttsResume();
+sources[sourceStart].onended();
+await flush();
+assert.equal(remote[remoteStart + 2].body.part, 2);
+remote[remoteStart + 2].resolve({block: pcm});
+await flush();
+sources[sourceStart + 1].onended();
+sources[sourceStart + 2].onended();
+assert.equal((await earlyDone).url, '/live.mp3');
+
+const stopAhead = exports.createLiveSpeechPlayback('cancel-lookahead');
+const stopStart = remote.length;
+stopAhead.enqueue('First.'); stopAhead.enqueue('Next.'); stopAhead.enqueue('Last.');
+await flush();
+remote[stopStart].options.onOpen();
+await flush();
+assert.equal(remote.length, stopStart + 2);
+stopAhead.stop();
+for (const request of remote.slice(stopStart)) {
+  assert.equal(request.options.signal.aborted, true);
+  request.resolve({});
+}
+await flush();
+assert.equal(remote.length, stopStart + 2, 'cancelling an active lookahead cannot launch the third request');
+
+// Fill all three player slots, so a player-driven IPC loop could not reach the end of phrase one.
+for (const engine of ['piper', 'chimera', 'kitten', 'kitten-nano', 'kitten-pico']) {
+  settings = { ...settings, modelId: engine };
+  const first = generated.length;
+  const sounds = sources.length;
+  const turn = exports.createLiveSpeechPlayback(engine + '-ahead');
+  turn.enqueue('One.'); turn.enqueue('Two.'); turn.enqueue('Three.');
+  const complete = turn.finish(23, 'One. Two. Three.', [0, 1, 2]);
+  await flush();
+  assert.equal(generated.length, first + 1, 'a local engine must never overlap synthesis jobs');
+  localRemainder.push(pcm, pcm, pcm, pcm);
+  generated[first].resolve(pcm);
+  await flush();
+  assert.equal(sources.length, sounds + 3);
+  assert.equal(generated.length, first + 2, engine + ' prepares the successor before any queued sound ends');
+  generated[first + 1].resolve(pcm);
+  await flush();
+  assert.equal(generated.length, first + 2);
+  for (let i = 0; i < 5; i++) { sources[sounds + i].onended(); await flush(); }
+  assert.equal(generated.length, first + 3);
+  generated[first + 2].resolve(pcm);
+  await flush();
+  sources[sounds + 5].onended(); sources[sounds + 6].onended();
+  await complete;
+}
+settings = { ...settings, modelId: 'cartesia' };
 const apiAudio=apiSource.slice(apiSource.indexOf('export interface ServerTtsStreamRequest'),apiSource.indexOf('/**\n * Download audio file'));
 const apiExports:any={};
 const httpCalls:any[]=[];

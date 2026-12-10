@@ -208,10 +208,12 @@ test('a live phrase interrupted mid-audio recovers via the regular stream and is
   const failed = await collect(streams.open(1, request));
   assert.equal(failed[0].type, 'audio');
   assert.equal(failed.at(-1)?.type, 'error');
+  const following = collect(streams.open(1, { ...request, part: 1, text: 'Ветер.' }));
+  assert.throws(() => streams.open(1, { ...request, text: 'Чужой текст.', recover_phrase: true }), /tts_part_text_changed/);
   const recovered = await collect(streams.open(1, { ...request, recover_phrase: true }));
   assert.equal(recovered.at(-1)?.type, 'done');
   assert.deepEqual(await collect(streams.open(1, request)), recovered);
-  await collect(streams.open(1, { ...request, part: 1, text: 'Ветер.' }));
+  await following;
   await streams.finish(1, { live_id, message_id: 20, parts: [0, 1], text: 'Небо. Ветер.' });
   assert.deepEqual(normal, ['Небо.']);
   assert.deepEqual(live, ['Небо.', 'Ветер.']);

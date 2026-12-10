@@ -172,6 +172,14 @@ const MAX_BROWSER_FRAMES = 20;
 const BROWSER_WORLD_ID = 1004;
 const DOWNLOAD_CONFIRMATION_TTL_MS = 5 * 60 * 1000;
 const YOUTUBE_MUSIC_ORIGIN = 'https://music.youtube.com';
+// An ad or a preroll may coexist with a paused copy of the track.
+const YOUTUBE_MUSIC_MEDIA = `(() => {
+  const media = Array.from(document.querySelectorAll('video, audio'));
+  const inPlayer = media.filter(el => el.closest('#movie_player, ytmusic-player'));
+  const playing = el => !el.paused && !el.ended;
+  return inPlayer.find(playing) || media.find(playing) || inPlayer.find(el => el.currentSrc)
+    || inPlayer[0] || media.find(el => el.currentSrc) || media[0];
+})()`;
 const WEB_READER_REDIRECT_WAIT_MS = 12_000;
 const WEB_READER_POLL_INTERVAL_MS = 250;
 const WEB_READER_CHALLENGE_WAIT_MS = 45_000;
@@ -1918,21 +1926,46 @@ export class ChatterBrowser {
         if (musicAction === 'set_volume' && (!Number.isFinite(volume) || volume < 0 || volume > 100)) {
           throw new Error('youtube_music_volume_out_of_range');
         }
-        const changed = await this.executeInBrowserWorld<boolean>(`(() => {
+        // YouTube defines these methods in its own JS world. Only send a fixed
+        // player operation there, so the site's volume slider and preference follow.
+        const applied = await this.view.webContents.executeJavaScript(`(() => {
+          if (location.origin !== ${JSON.stringify(YOUTUBE_MUSIC_ORIGIN)}) return false;
           const player = document.querySelector('#movie_player');
           const action = ${JSON.stringify(musicAction)};
-          if (!player || typeof player.setVolume !== 'function') return false;
-          if (action === 'set_volume') {
+          if (action === 'set_volume' && typeof player?.setVolume === 'function') {
             player.setVolume(${JSON.stringify(Number.isFinite(volume) ? volume : 0)});
             if (${JSON.stringify(volume > 0)} && typeof player.unMute === 'function') player.unMute();
-          } else if(action === 'mute' && typeof player.mute === 'function') player.mute();
-          else if(action === 'unmute' && typeof player.unMute === 'function') player.unMute();
+          } else if (action === 'mute' && typeof player?.mute === 'function') player.mute();
+          else if (action === 'unmute' && typeof player?.unMute === 'function') player.unMute();
           else return false;
+          return true;
+        })()`, true).catch(() => false);
+        const matches = (state: Awaited<ReturnType<ChatterBrowser['readYouTubeMusicState']>>) =>
+          musicAction === 'set_volume'
+            ? state.volume_percent === Math.round(volume) && (volume === 0 || state.muted === false)
+            : state.muted === (musicAction === 'mute');
+        if (applied) {
+          await new Promise(resolve => setTimeout(resolve, 100));
+          const state = await this.readYouTubeMusicState();
+          if (matches(state)) return { status: 'success', action: musicAction, ...state };
+        }
+
+        const changed = await this.executeInBrowserWorld<boolean>(`(() => {
+          if (location.origin !== ${JSON.stringify(YOUTUBE_MUSIC_ORIGIN)}) return false;
+          const media = ${YOUTUBE_MUSIC_MEDIA};
+          if (!media) return false;
+          const action = ${JSON.stringify(musicAction)};
+          if (action === 'set_volume') {
+            media.volume = ${JSON.stringify(Number.isFinite(volume) ? volume / 100 : 0)};
+            if (media.volume > 0) media.muted = false;
+          } else media.muted = action === 'mute';
           return true;
         })()`);
         if (!changed) throw new Error('youtube_music_control_unavailable');
         await new Promise(resolve => setTimeout(resolve, 100));
-        return { status: 'success', action: musicAction, ...(await this.readYouTubeMusicState()) };
+        const state = await this.readYouTubeMusicState();
+        if (!matches(state)) throw new Error('youtube_music_volume_not_applied');
+        return { status: 'success', action: musicAction, ...state };
       }
 
       const result = await this.executeInBrowserWorld<{ clicked: boolean; already?: boolean; playback_state?: string }>(`(() => {
@@ -1989,7 +2022,7 @@ export class ChatterBrowser {
       const playerBar = document.querySelector('ytmusic-player-bar');
       const text = (selector) => playerBar?.querySelector(selector)?.textContent?.trim() || null;
       const artwork = metadata?.artwork;
-      const media = document.querySelector('video, audio');
+      const media = ${YOUTUBE_MUSIC_MEDIA};
       return {
         url: location.href,
         track: metadata?.title || text('.title'),

@@ -173,6 +173,7 @@ type LiveSession = {
   userId: number;
   request: Omit<SpeechRequest, 'text'>;
   parts: Map<number, { text: string; job: AudioJob }>;
+  failedParts: Map<number, string>;
   chars: number;
   bytes: number;
   active: number;
@@ -306,7 +307,7 @@ export class TtsStreams {
       throw new TtsStreamError(429, 'tts_live_limit');
     }
     const { provider, voiceId, language } = request;
-    const session: LiveSession = { userId, request: { provider, voiceId, language }, parts: new Map(), chars: 0, bytes: 0, active: 0 };
+    const session: LiveSession = { userId, request: { provider, voiceId, language }, parts: new Map(), failedParts: new Map(), chars: 0, bytes: 0, active: 0 };
     this.live.set(key, session);
     this.keepLive(key, session);
     return session;
@@ -324,8 +325,13 @@ export class TtsStreams {
       return old.job;
     }
     if (session.finish) throw new TtsStreamError(409, 'tts_live_finalized');
-    if ([...session.parts.keys()].some(part => part > index)) throw new TtsStreamError(409, 'tts_part_out_of_order');
-    if (session.chars + request.text.length > maxText) throw new TtsStreamError(413, 'text_too_long');
+    const failedText = session.failedParts.get(index);
+    if (failedText !== undefined && failedText !== request.text) throw new TtsStreamError(409, 'tts_part_text_changed');
+    // A following phrase may already be queued when its predecessor needs recovery.
+    if (!(recoverPhrase && failedText !== undefined) && [...session.parts.keys()].some(part => part > index)) {
+      throw new TtsStreamError(409, 'tts_part_out_of_order');
+    }
+    if (failedText === undefined && session.chars + request.text.length > maxText) throw new TtsStreamError(413, 'text_too_long');
     let job: AudioJob;
     try { job = this.startJob(userId, provider, request, undefined, session, undefined, recoverPhrase); }
     catch (error) {
@@ -334,11 +340,12 @@ export class TtsStreams {
     }
     session.queue = job.completed;
     session.parts.set(index, { text: request.text, job });
-    session.chars += request.text.length;
+    session.failedParts.delete(index);
+    if (failedText === undefined) session.chars += request.text.length;
     this.keepLive(key, session);
     void job.completed.catch(() => {
       session.parts.delete(index);
-      session.chars -= request.text.length;
+      session.failedParts.set(index, request.text);
     });
     return job;
   }

@@ -3234,14 +3234,17 @@ export interface ServerTtsStreamRequest {
   recover_phrase?: boolean;
 }
 
-export async function* streamServerTts(request: ServerTtsStreamRequest, scopeCurrent?: () => boolean): AsyncGenerator<
+export async function* streamServerTts(request: ServerTtsStreamRequest, scopeCurrent?: () => boolean,
+  options?: { onOpen?: () => void; signal?: AbortSignal }): AsyncGenerator<
   { bytes: Uint8Array; sampleRate: number }, MessageAudio | undefined
 > {
   const response = await apiFetchResponse('/api/v1/tts/stream', {
     method: 'POST',
     body: JSON.stringify(request),
+    signal: options?.signal,
   }, scopeCurrent);
   if (!response.body) throw new Error('tts_stream_missing_body');
+  options?.onOpen?.();
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let pending = '';
