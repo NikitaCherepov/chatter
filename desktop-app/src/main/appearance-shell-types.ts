@@ -57,7 +57,7 @@ export type AppearanceModels = { loading: boolean; busy: boolean; error: string 
   items: { id: string; name: string; description: string; supportsVision: boolean; isFree: boolean; contextLength: number | null;
     averageTokensPerSecond: number | null; intelligenceTier: number | null; priceTier: number | null }[] };
 export type AppearanceVoice = { status: 'idle' | 'requesting' | 'recording' | 'transcribing'; canStart: boolean; error: string | null;
-  transcript: { id: number; text: string } | null };
+  partialText?: string; transcript: { id: number; text: string } | null };
 export type AppearanceContext = { showTokens: boolean; limit: number | null; tokens: number | null; cachePercent: number | null;
   source?: 'provider' | 'local' | null; measurementStale?: boolean; summary?: AppearanceContextSummary | null;
   messagesTokens: number | null; reasoningTokens: number | null; systemPromptTokens: number | null; activeMessages: number | null; archivedMessages: number | null;

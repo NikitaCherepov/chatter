@@ -107,7 +107,8 @@ import { createSpeechRecorder } from '../lib/speechRecorder';
 import { startWakeWordAudioStream, stopWakeWordAudioStream } from '../lib/wakeWordAudio';
 import { getWakeWordConfig, getWakeWordEnabled } from '../lib/wakeWordToggle';
 import { getTtsSettings, ttsSpeak, ttsPause, ttsResume, ttsStop, ttsSubscribe, ttsGetPlaybackState, type TtsPlaybackState, playSfx } from '../lib/tts';
-import { getSpeechRecognitionLanguage } from '../lib/speechRecognition';
+import { getSpeechRecognitionLanguage, getSpeechRecognitionSource } from '../lib/speechRecognition';
+import { startStreamingDictation } from '../lib/streaming-dictation';
 import { transcribeRecordedAudio } from '../lib/transcription';
 import { getRenderPerfBudget, getRenderPerfStep } from '../lib/renderPerf';
 import { saveImageFile } from '../lib/saveImageFile';
@@ -1487,9 +1488,18 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   const [contextMenuChatId, setContextMenuChatId] = useState<number | null>(null);
   const [isRecording, setIsRecording] = useState(false);
   const [isTranscribing, setIsTranscribing] = useState(false);
+  const voiceInputActive = isRecording || isTranscribing;
+  useEffect(() => {
+    if (!voiceInputActive || getSpeechRecognitionSource() !== 'local') return;
+    const mark = (active: boolean) => { void window.electronAPI?.setWhisperRecording?.(active).catch(error => console.warn('[whisper] recording:', error)); };
+    mark(true);
+    return () => mark(false);
+  }, [voiceInputActive]);
   const [voiceRequesting, setVoiceRequesting] = useState(false);
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const [voiceTranscript, setVoiceTranscript] = useState<{ id: number; text: string; epoch: number } | null>(null);
+  const [voicePartial, setVoicePartial] = useState('');
+  const voiceStreamRef = useRef<ReturnType<typeof startStreamingDictation>>();
   const manualVoiceRef = useRef({ id: 0, pending: false });
   const recordingStreamRef = useRef<MediaStream | null>(null);
   const speechRecorderRef = useRef<ReturnType<typeof createSpeechRecorder> | null>(null);
@@ -3836,7 +3846,29 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   handleSendRef.current = handleSend;
 
   // ── Voice recording ───────────────────────────────────────────────────
+  const cancelVoiceStream = useCallback(() => {
+    voiceStreamRef.current?.cancel();
+    voiceStreamRef.current = undefined;
+    setVoicePartial('');
+  }, []);
+  const beginVoiceStream = useCallback((current: () => boolean) => {
+    voiceStreamRef.current = startStreamingDictation(getSpeechRecognitionLanguage(), text => {
+      if (current()) setVoicePartial(text);
+    });
+    // Deliver roughly two Opus packets at a time so a completed pause reaches Whisper promptly.
+    return voiceStreamRef.current ? 120 : undefined;
+  }, []);
+  const finishVoiceRecording = useCallback(async (blob: Blob, current: () => boolean) => {
+    const session = voiceStreamRef.current;
+    const text = await session?.finish();
+    if (voiceStreamRef.current === session) voiceStreamRef.current = undefined;
+    if (!current()) return '';
+    if (text != null) return text;
+    const buffer = await blob.arrayBuffer();
+    return current() ? transcribeRecordedAudio(buffer, getSpeechRecognitionLanguage(), session ? 'local' : undefined) : '';
+  }, []);
   const cancelRecording = useCallback(() => {
+    cancelVoiceStream();
     manualVoiceRef.current.id++; manualVoiceRef.current.pending = false;
     wakeVoiceSessionRef.current++; isVoiceInputRef.current = false;
     const recorder = mediaRecorderRef.current; mediaRecorderRef.current = null;
@@ -3845,7 +3877,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     recordingStreamRef.current?.getTracks().forEach(track => track.stop()); recordingStreamRef.current = null;
     speechRecorderRef.current?.stop(); speechRecorderRef.current = null;
     setVoiceRequesting(false); setIsRecording(false); setIsTranscribing(false);
-  }, []);
+  }, [cancelVoiceStream]);
   useEffect(() => {
     setVoiceError(null); setVoiceTranscript(null);
     return () => { cancelRecording(); };
@@ -3866,7 +3898,10 @@ function DesktopChatPage({viewId}:{viewId:string}) {
       const chunks: Blob[] = [];
 
       mediaRecorder.ondataavailable = (e) => {
-        if (current() && e.data.size > 0) chunks.push(e.data);
+        if (current() && e.data.size > 0) {
+          chunks.push(e.data);
+          voiceStreamRef.current?.push(e.data);
+        }
       };
 
       mediaRecorder.onstop = async () => {
@@ -3876,9 +3911,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
         setIsRecording(false); setIsTranscribing(true);
         try {
           const blob = new Blob(chunks, { type: mediaRecorder.mimeType || 'audio/webm' });
-          const arrayBuffer = await blob.arrayBuffer();
-          if (!current()) return;
-          const text = await transcribeRecordedAudio(arrayBuffer, getSpeechRecognitionLanguage());
+          const text = await finishVoiceRecording(blob, current);
           if (!current()) return;
           if (text) {
             if (destination === 'theme') setVoiceTranscript({ id, text, epoch });
@@ -3888,7 +3921,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
           if (current()) { console.error('[voice] Transcription failed:', err);
             const error = t('chat.toasts.speechRecognitionFailed'); setVoiceError(error); toast.error(error); }
         } finally {
-          if (current()) { manualVoiceRef.current.pending = false; mediaRecorderRef.current = null; setIsTranscribing(false); }
+          if (current()) { manualVoiceRef.current.pending = false; mediaRecorderRef.current = null; setVoicePartial(''); setIsTranscribing(false); }
         }
       };
       mediaRecorder.onerror = () => {
@@ -3896,13 +3929,13 @@ function DesktopChatPage({viewId}:{viewId:string}) {
         cancelRecording(); const error = t('chat.toasts.voiceRecordingFailed'); setVoiceError(error); toast.error(error);
       };
 
-      mediaRecorder.start();
+      mediaRecorder.start(beginVoiceStream(current));
       setVoiceRequesting(false); setIsRecording(true);
     } catch (err) {
       if (current()) { cancelRecording(); console.error('[voice] Microphone access denied:', err);
         const error = t('chat.toasts.microphoneDenied'); setVoiceError(error); toast.error(error); }
     }
-  }, [cancelRecording, t, setInput]);
+  }, [beginVoiceStream, finishVoiceRecording, cancelRecording, t, setInput]);
 
   const stopRecording = useCallback(() => {
     if (mediaRecorderRef.current && mediaRecorderRef.current.state === 'recording') {
@@ -4604,15 +4637,18 @@ function DesktopChatPage({viewId}:{viewId:string}) {
       const recorder = createSpeechRecorder({
         silenceDelayMs: 900,
         harkThreshold: -55,
-        onSpeechStart: () => { if (isCurrent()) setIsRecording(true); },
+        onSpeechStart: () => {
+          if (!isCurrent()) return;
+          setIsRecording(true);
+          return beginVoiceStream(isCurrent);
+        },
+        onAudioChunk: blob => { if (isCurrent()) voiceStreamRef.current?.push(blob); },
         onSpeechEnd: async audioBlob => {
           if (!isCurrent()) return;
           setIsRecording(false);
           setIsTranscribing(true);
           try {
-            const arrayBuffer = await audioBlob.arrayBuffer();
-            if (!isCurrent()) return;
-            const text = await transcribeRecordedAudio(arrayBuffer, getSpeechRecognitionLanguage());
+            const text = await finishVoiceRecording(audioBlob, isCurrent);
             if (!isCurrent() || !text) return;
             if (!voiceBusyRef.current.sending) {
               isVoiceInputRef.current = true;
@@ -4633,18 +4669,19 @@ function DesktopChatPage({viewId}:{viewId:string}) {
           } finally {
             recorder.stop();
             if (isCurrent()) {
-              setIsTranscribing(false);
+              setVoicePartial(''); setIsTranscribing(false);
               speechRecorderRef.current = null;
             }
           }
         },
         onNoSpeech: () => {
           recorder.stop();
-          if (isCurrent()) { setIsRecording(false); speechRecorderRef.current = null; }
+          if (isCurrent()) { cancelVoiceStream(); setIsRecording(false); speechRecorderRef.current = null; }
         },
         onError: error => {
           recorder.stop();
           if (isCurrent()) {
+            cancelVoiceStream();
             console.error('[speech] Recorder error:', error);
             toast.error(t('chat.toasts.voiceRecordingFailed'));
             speechRecorderRef.current = null;
@@ -4658,10 +4695,11 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     return () => {
       unsubscribe();
       wakeVoiceSessionRef.current += 1;
+      if (speechRecorderRef.current) cancelVoiceStream();
       speechRecorderRef.current?.stop();
       speechRecorderRef.current = null;
     };
-  }, [setInput]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [beginVoiceStream, finishVoiceRecording, cancelVoiceStream, setInput]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Start/stop the ONNX listener + microphone stream reactively
   useEffect(() => {
@@ -8164,6 +8202,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
                   if (!confirmationComposer.comment) void handleDroppedFiles(event.dataTransfer.files);
                 }}
               >
+                {voicePartial && <output className={s.voicePartial} aria-live="polite">{voicePartial}</output>}
                 <textarea
                   ref={textareaRef}
                   className={s.textarea}
@@ -8749,6 +8788,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
         latest: tokens ? { modelName: tokens.latest_model_name, promptTokens: tokens.latest_prompt_tokens, completionTokens: tokens.latest_completion_tokens,
           totalTokens: tokens.latest_total_tokens, cacheHitTokens: tokens.latest_cache_hit_tokens, cacheMissTokens: tokens.latest_cache_miss_tokens, reasoningTokens: tokens.latest_reasoning_tokens } : null },
       voice: { status: voiceStatus, canStart: Boolean(canCompose && voiceStatus === 'idle'), error: voiceError,
+        partialText: voicePartial,
         transcript: voiceTranscript?.epoch === composerScopeRef.current.epoch ? { id: voiceTranscript.id, text: voiceTranscript.text } : null },
       dice: { enabled: diceRollEnabled, mode: diceMode, value: diceValue, status: diceStatus, canControl: true },
       settings: themeSettings.state,tools:toolSurfaces.state,
@@ -8796,7 +8836,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     attachedImages, attachedDocuments, preparingAttachments, attachmentError, maxImageCount, maxImageBytes, pendingAttachmentId, confirmationComposer.comment, ttsPlayback, shellConfirmations,
     libraryBusy, libraryStatus, libraryScope,chatFilterOptions,demoPromptFilter,demoModelFilter,demoFilesFilter,demoImagesFilter, user?.id, user?.name, user?.telegram_linked, roomCharacters,roomCreated,roomMode,roomAutoRespond,nextRoomParticipant,roomMembers,roomLoading, otherRoomHumans.length, forking, switchingVariantId, streamingMsgId,
     modelsCatalog, modelsLoading, modelBusy, modelError, preferredModel, reasoningLevel, availableLevels, selectedContextLimit, autoSupportsVision, user?.plan, modelScope,
-    diceRollEnabled, diceMode, diceValue, diceStatus, contextTokens, showTokens, voiceRequesting, isRecording, isTranscribing, voiceError, voiceTranscript, composerScope, themeSettings.state,toolSurfaces.state,themeEffectsBridge.preferences,themeEffectsBridge.audio]);
+    diceRollEnabled, diceMode, diceValue, diceStatus, contextTokens, showTokens, voiceRequesting, isRecording, isTranscribing, voiceError, voiceTranscript, voicePartial, composerScope, themeSettings.state,toolSurfaces.state,themeEffectsBridge.preferences,themeEffectsBridge.audio]);
   const hasExternalWidget = hasWidgets && widgets.data?.instances.some(instance => !instance.collapsed
     && (instance.placement === 'desktop' || instance.placement === 'tray' || instance.placement === 'taskbar'));
   useNativeWidgetSpeechPublisher(desktopView.scope, shellState, viewId === 'main' && Boolean(user && hasExternalWidget));

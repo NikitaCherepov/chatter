@@ -2721,7 +2721,15 @@
   padding-left: calc(32px * var(--appearance-density, 1));
 }
 
+.voicePartial {
+  color: var(--text-secondary);
+  font-size: 0.9em;
+  overflow-wrap: anywhere;
+  padding: 0.25em 0.5em;
+}
+
 .composerInputSlot {
+  &:has(.voicePartial) { flex-direction: column; }
   position: relative;
   flex: 1;
   min-width: 0;

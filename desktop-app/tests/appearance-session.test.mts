@@ -59,7 +59,7 @@ console.log('PASS: model/voice genuine gestures, allowlists and states, stale-ch
 
 const page = fs.readFileSync(new URL('../src/renderer/pages/ChatPage.tsx', import.meta.url), 'utf8');
 const between = (start: string, end: string) => page.slice(page.indexOf(start), page.indexOf(end, page.indexOf(start)));
-const voiceSource = between('  const cancelRecording =', '  const toggleRecording =');
+const voiceSource = between('  const cancelVoiceStream =', '  const toggleRecording =');
 function voiceFixture({ permission, recognition = async () => 'recognized words' }: { permission?: () => Promise<any>; recognition?: () => Promise<string> } = {}) {
   const result: any = { input: 'existing', transcript: null, recording: false, transcribing: false, requesting: false, error: null, tracksStopped: 0, instances: [] };
   const manualVoiceRef = { current: { id: 0, pending: false } }, composerScopeRef = { current: { epoch: 1 } };
@@ -71,7 +71,14 @@ function voiceFixture({ permission, recognition = async () => 'recognized words'
     start() { this.state = 'recording'; }
     stop() { this.state = 'inactive'; this.ondataavailable?.({ data: new Blob(['audio']) }); this.completion = Promise.resolve(this.onstop?.()); }
   }
-  const context: any = { Blob, MediaRecorder: Recorder, console,
+  const context: any = { voiceStreamRef: { current: undefined },
+    setVoicePartial: (text: string) => { result.partial = text; },
+    startStreamingDictation(_language: string, show: (text: string) => void) {
+      result.showPartial = show;
+      return { push() {}, cancel() { result.previewStopped = true; },
+        async finish() { result.previewStopped = true; return result.streamResult ?? null; } };
+    },
+    Blob, MediaRecorder: Recorder, console,
     navigator: { mediaDevices: { getUserMedia: permission ?? (async () => stream) } },
     useCallback: (fn: any) => fn, useEffect() {}, composerScope: 'scope', manualVoiceRef, composerScopeRef,
     composerMountedRef: { current: true }, recordingStreamRef: { current: null }, mediaRecorderRef: { current: null },
@@ -89,11 +96,20 @@ function voiceFixture({ permission, recognition = async () => 'recognized words'
 }
 const native = voiceFixture(); await native.start(); assert.equal(native.result.recording, true);
 await native.start(); assert.equal(native.result.instances.length, 1, 'double start cannot open a second stream');
+native.result.showPartial('provisional');
+assert.equal(native.result.partial, 'provisional'); assert.equal(native.result.input, 'existing');
 native.stop(); await native.result.instances[0].completion;
+assert.equal(native.result.partial, ''); assert.equal(native.result.previewStopped, true);
 assert.equal(native.result.input, 'existing recognized words'); assert.equal(native.result.transcript, null); assert.equal(native.result.tracksStopped, 1);
 const theme = voiceFixture(); await theme.start('theme'); theme.stop(); await theme.result.instances[0].completion;
 assert.equal(theme.result.input, 'existing'); assert.equal(theme.result.transcript.text, 'recognized words'); assert.equal(theme.result.transcribing, false);
+const streamed = voiceFixture({ recognition: async () => { throw new Error('unexpected complete recording pass'); } });
+await streamed.start(); streamed.result.streamResult = 'settled prefix and final words';
+streamed.stop(); await streamed.result.instances[0].completion;
+assert.equal(streamed.result.input, 'existing settled prefix and final words');
+assert.equal(streamed.result.error, null);
 const canceled = voiceFixture(); await canceled.start('theme'); canceled.cancel();
+canceled.result.showPartial('late preview'); assert.equal(canceled.result.partial, '');
 assert.equal(canceled.result.tracksStopped, 1); assert.equal(canceled.result.transcript, null); assert.equal(canceled.result.recording, false);
 let finishPermission!: (stream: any) => void;
 const pending = voiceFixture({ permission: () => new Promise(resolve => { finishPermission = resolve; }) });

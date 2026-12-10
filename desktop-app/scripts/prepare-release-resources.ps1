@@ -49,7 +49,8 @@ function Find-WhisperCli {
 
 try {
   $whisperExe = Find-WhisperCli -Directory $modelsDirectory
-  if ($Force -or -not $whisperExe) {
+  $whisperServer = Join-Path $modelsDirectory 'whisper-server.exe'
+  if ($Force -or -not $whisperExe -or -not (Test-Path -LiteralPath $whisperServer)) {
     $archive = Join-Path $tempDirectory 'whisper.zip'
     $expanded = Join-Path $tempDirectory 'whisper'
     Download-File `
@@ -62,6 +63,7 @@ try {
 
     $whisperExe = Join-Path $modelsDirectory $sourceExe.Name
     Copy-Item -LiteralPath $sourceExe.FullName -Destination $whisperExe -Force
+    Copy-Item -LiteralPath (Join-Path $sourceExe.Directory.FullName 'whisper-server.exe') -Destination $whisperServer -Force
     Get-ChildItem -LiteralPath $sourceExe.Directory.FullName -Filter '*.dll' -File |
       Copy-Item -Destination $modelsDirectory -Force
   } else {
@@ -113,6 +115,7 @@ try {
 
   $requiredFiles = @(
     $whisperExe,
+    $whisperServer,
     $whisperModel,
     $piperExe,
     (Join-Path $modelsDirectory 'piper-voices\ruslan\ru_RU-ruslan-medium.onnx'),

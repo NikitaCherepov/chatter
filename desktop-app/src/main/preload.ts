@@ -286,6 +286,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.invoke('get-zoom-level'),
 
   // Voice transcription: send audio buffer → get text back
+  streamWhisper: (id: string, op: string, language?: string, data?: ArrayBuffer) =>
+    ipcRenderer.invoke('whisper:stream', id, op, language, data),
+  setWhisperRecording: (active: boolean) => ipcRenderer.invoke('whisper:recording', active),
   transcribeAudio: (arrayBuffer: ArrayBuffer, language: string = 'auto') =>
     ipcRenderer.invoke('transcribe-audio', arrayBuffer, language),
   prepareAudioWav: (arrayBuffer: ArrayBuffer) =>

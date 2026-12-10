@@ -14,8 +14,9 @@ const arrayBufferToBase64 = (buffer: ArrayBuffer): string => {
 export async function transcribeRecordedAudio(
   arrayBuffer: ArrayBuffer,
   language: string,
+  source = getSpeechRecognitionSource(),
 ): Promise<string> {
-  if (getSpeechRecognitionSource() === 'local') {
+  if (source === 'local') {
     return window.electronAPI.transcribeAudio(arrayBuffer, language);
   }
   const wav = await window.electronAPI.prepareAudioWav(arrayBuffer);

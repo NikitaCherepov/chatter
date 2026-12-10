@@ -1,3 +1,5 @@
+import { StreamingDictation } from './streaming-dictation';
+import { LocalWhisper } from './local-whisper';
 import { PiperSpeech } from './piper-speech';
 import { ChimeraSpeech } from './chimera-speech';
 import { NativeWidgetWindows, nativeWidgetWindowOptions, taskbarWidgetAppId } from './native-widget-windows';
@@ -44,7 +46,7 @@ import { ThemeThumbnailCache, thumbnailIdentity } from './theme-thumbnail-cache'
 import { thumbnailPreviewInput } from './theme-thumbnail-input';
 import { thumbnailDemoState } from './theme-thumbnail-demo';
 import { UiInspections, inspectionSize } from './ui-inspection';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { AttachmentPicker } from './attachment-picker';
 import { INTERACTIVE_SCHEME, validateInteractiveInput } from './interactive-document';
 import type { InteractivePlacement } from './interactive-types';
@@ -2622,11 +2624,67 @@ function createWindow() {
     }
   });
 
+  let localWhisper: LocalWhisper | undefined;
+  const getLocalWhisper = () => {
+    if (localWhisper) return localWhisper;
+    const model = getModelPath();
+    const executable = path.join(path.dirname(model), 'whisper-server.exe');
+    if (fs.existsSync(executable)) localWhisper = new LocalWhisper(executable, model);
+    return localWhisper;
+  };
+  app.once('before-quit', () => localWhisper?.close());
+  ipcMain.handle('whisper:recording', (event, active) => {
+    assertTrustedIpcSender(event);
+    if (active === true) getLocalWhisper()?.setRecording(event.sender, true);
+    else localWhisper?.setRecording(event.sender, false);
+  });
+
+  const dictations = new Map<number, { id: string; session: StreamingDictation; close: () => void }>();
+  app.once('before-quit', () => { for (const item of dictations.values()) item.close(); });
+  ipcMain.handle('whisper:stream', async (event, id: string, op: string, language?: string, data?: ArrayBuffer) => {
+    assertTrustedIpcSender(event);
+    const owner = event.sender, key = owner.id;
+    const item = dictations.get(key);
+    if (typeof id !== 'string' || id.length > 64) throw new Error('invalid_dictation_id');
+    if (op === 'start') {
+      item?.close();
+      const worker = getLocalWhisper();
+      if (!worker) return null;
+      const session = new StreamingDictation(getFfmpegPath(), worker, normalizeWhisperLanguage(language));
+      const navigate = (_event: unknown, _url: string, inPlace: boolean, main: boolean) => { if (main && !inPlace) close(); };
+      const close = () => {
+        if (dictations.get(key)?.session !== session) return;
+        dictations.delete(key);
+        owner.removeListener('destroyed', close);
+        owner.removeListener('did-start-navigation', navigate);
+        session.cancel();
+      };
+      dictations.set(key, { id, session, close });
+      owner.once('destroyed', close);
+      owner.on('did-start-navigation', navigate);
+      return '';
+    }
+    if (!item || item.id !== id) return null;
+    try {
+      if (op === 'chunk' && data instanceof ArrayBuffer && data.byteLength <= 4 * 1024 * 1024)
+        return await item.session.write(data);
+      if (op === 'finish') return await item.session.finish();
+      return null;
+    } catch (error) {
+      if (dictations.get(key) === item) console.warn('[whisper] Streaming unavailable:', error);
+      item.close();
+      return null;
+    } finally {
+      if (op !== 'chunk') item.close();
+    }
+  });
+
   ipcMain.handle('transcribe-audio', async (event, arrayBuffer: ArrayBuffer, language: string = 'auto') => {
     assertTrustedIpcSender(event);
     const tempDir = os.tmpdir();
-    const inputPath = path.join(tempDir, `voice_input_${Date.now()}.webm`);
-    const outputPath = path.join(tempDir, `voice_output_${Date.now()}.wav`);
+    const requestId = randomUUID();
+    const inputPath = path.join(tempDir, `voice_input_${requestId}.webm`);
+    const outputPath = path.join(tempDir, `voice_output_${requestId}.wav`);
 
     try {
       // 1. Save raw webm from browser
@@ -2647,10 +2705,18 @@ function createWindow() {
           .on('error', reject);
       });
 
-      // 3. Run whisper.exe directly
+      const whisperLanguage = normalizeWhisperLanguage(language);
+      const worker = getLocalWhisper();
+      if (worker) {
+        try {
+          return await worker.transcribe(await fs.promises.readFile(outputPath), whisperLanguage);
+        } catch (error) {
+          if (isQuitting) throw error;
+          console.warn('[transcribe] Local worker unavailable, retrying via CLI:', error);
+        }
+      }
       const whisperExe = getWhisperExePath();
       const modelPath = getModelPath();
-      const whisperLanguage = normalizeWhisperLanguage(language);
 
       console.log('[transcribe] 3. Running whisper.exe:', whisperExe, `(language: ${whisperLanguage})`);
 
@@ -2668,22 +2734,12 @@ function createWindow() {
       const txtFilePath = `${outputPath}.txt`;
       const fullText = fs.readFileSync(txtFilePath, 'utf-8').trim();
 
-      // 4. Clean up
-      fs.unlinkSync(inputPath);
-      fs.unlinkSync(outputPath);
-      if (fs.existsSync(txtFilePath)) {
-        fs.unlinkSync(txtFilePath);
-      }
-
-      console.log('[transcribe] 4. Success:', fullText);
       return fullText;
-    } catch (error) {
-      console.error('[transcribe-audio] Error:', error);
+    } finally {
       try { fs.unlinkSync(inputPath); } catch { /* ignore */ }
       try { fs.unlinkSync(outputPath); } catch { /* ignore */ }
       const txtFilePath = `${outputPath}.txt`;
       try { fs.unlinkSync(txtFilePath); } catch { /* ignore */ }
-      throw error;
     }
   });
 

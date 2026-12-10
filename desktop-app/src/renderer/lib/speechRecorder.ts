@@ -6,7 +6,8 @@ type SpeechRecorderOptions = {
   harkInterval?: number;
   maxRecordingMs?: number;
   mimeType?: string;
-  onSpeechStart?: () => void;
+  onSpeechStart?: () => number | undefined | void;
+  onAudioChunk?: (blob: Blob) => void;
   onSpeechEnd?: (audioBlob: Blob) => void | Promise<void>;
   /** Called when recording stopped without detecting any speech (timeout) */
   onNoSpeech?: () => void;
@@ -89,6 +90,7 @@ export function createSpeechRecorder(
     mediaRecorder.ondataavailable = (event) => {
       if (event.data.size > 0) {
         chunks.push(event.data);
+        if (active) options.onAudioChunk?.(event.data);
       }
     };
 
@@ -112,9 +114,8 @@ export function createSpeechRecorder(
       }
     };
 
-    mediaRecorder.start();
-
-    onSpeechStart?.();
+    const timeslice = onSpeechStart?.();
+    mediaRecorder.start(timeslice || undefined);
   };
 
   const start = async () => {
