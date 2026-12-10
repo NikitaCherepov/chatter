@@ -22,6 +22,7 @@ const pending = new Map();
 const outputs: any[] = [];
 const context: any = { exports: {}, console, Buffer, toolName: 'capture_webcam', parsed: { purpose: 'What is on the desk?', camera_name: 'Desk camera' },
   user: { id: 1 }, signal: undefined, autoRejectHitl: false, generatedImages: outputs,
+  desktopReady: async () => true,
   throwIfAborted: (signal?: AbortSignal) => signal?.throwIfAborted(), isDesktopOnline: () => true,
   sendToDesktop: () => { notifications++; return true; },
   waitForHitlConfirmation: async () => { approvals++; if (denied) throw Error('rejected_by_user'); return { approved: true }; },

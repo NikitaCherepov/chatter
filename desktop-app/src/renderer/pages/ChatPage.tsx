@@ -31,7 +31,7 @@ import { RUNBOOK_COMMAND_TOOLS_ENABLED } from '../lib/runbook-ui';
 import { Icon } from '../components/Icon';
 import React, { useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo, useSyncExternalStore } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { ChatMessageCache } from '../lib/chat-message-cache';
+import { ChatMessageCache, withSubagentTrace } from '../lib/chat-message-cache';
 import { useChatPromptKey, useChatPromptSettings } from '../lib/chat-prompt-queries';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
@@ -105,6 +105,7 @@ import { MemoryPopover } from '../components/MemoryPopover';
 import { ModelSettingsPopover } from '../components/ModelSettingsPopover';
 import { openTool, handleDesktopAction, dispatchMapData, emitSuggestMacro, setToolsPanelState } from '../lib/tools';
 import { createSpeechRecorder } from '../lib/speechRecorder';
+import { ConversationSession } from '../lib/conversation-session';
 import { startWakeWordAudioStream, stopWakeWordAudioStream } from '../lib/wakeWordAudio';
 import { getWakeWordConfig, getWakeWordEnabled } from '../lib/wakeWordToggle';
 import { cleanText, createLiveSpeechPlayback, getTtsSettings, isServerSpeechModel, ttsSpeak, ttsPause, ttsResume, ttsStop, ttsSubscribe, ttsGetPlaybackState, type TtsPlaybackState, playSfx } from '../lib/tts';
@@ -837,7 +838,10 @@ const MessageItem = React.memo(function MessageItem({
       )}
     </div>
   );
-  const workContent = splitWorkContent(displayedVariantContent, msg.intermediate_messages);
+  const interruptedVoice = msg.usage?.conversation_interrupted;
+  const workContent = interruptedVoice
+    ? { answer: interruptedVoice.heard_text, messages: [] }
+    : splitWorkContent(displayedVariantContent, msg.intermediate_messages);
   const answer = isGenerating ? '' : workContent.answer;
   const hasAnswerBody = Boolean(answer.trim() || msg.images?.length || msg.attachments?.length || isEditing);
   const showReasoningDots = (isStreamingReasoning || isRegenerating) && !displayedVariantContent && !msg.tool_status;
@@ -861,7 +865,9 @@ const MessageItem = React.memo(function MessageItem({
           alt={msg.role === 'user' ? (authorName ?? t('chat.message.you')) : (msg.prompt_name || 'Chatter')}
         />
         <div className={s.messageColumn}>
-          {msg.stream_error && <div className={s.interruptedMessage} role="status">{msg.stream_error}</div>}
+          {(msg.stream_error || interruptedVoice) && <div className={s.interruptedMessage} role="status">
+            {msg.stream_error || t('chat.composer.conversationInterrupted')}
+          </div>}
       <div className={s.metaRow}>
         <div className={s.metaRowLeft}>
         <span className={s.messageIdentity}><span className={s.assistantName}>{msg.role === 'user' ? (authorName ?? t('chat.message.you')) : (msg.prompt_name || 'Chatter')}</span><time dateTime={new Date(msg.created_at * 1000).toISOString()} title={fullMessageDate(msg.created_at, locale)}>{messageClock(msg.created_at, locale)}</time>{msg.archived ? t('chat.message.archivedSuffix') : ''}</span>
@@ -886,7 +892,7 @@ const MessageItem = React.memo(function MessageItem({
       {msg.role === 'assistant' && <WorkLog
         key={`${msg.id}:${activeVariantIndex}`}
         messages={workContent.messages}
-        entries={msg.work_log}
+        entries={interruptedVoice ? msg.work_log?.filter(entry => entry.type !== 'message') : msg.work_log}
         calls={msg.tool_calls}
         subagents={msg.subagents}
         showTokens={showTokens}
@@ -1364,6 +1370,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
       audibleVoice.current = { chatId, reply };
       return createLiveSpeechPlayback(id, () => toast.error(t('chat.message.speechFailed')));
     }, cleanText);
+    if (conversationRef.current?.chatId === chatId) conversationRef.current.holdIfSpeaking(reply);
     return reply;
   }, [t]);
   const syncLiveVoice = useCallback((chatId: number, snapshot: RoomStreamSnapshot | null | undefined) => {
@@ -1567,6 +1574,11 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   const recordingStreamRef = useRef<MediaStream | null>(null);
   const speechRecorderRef = useRef<ReturnType<typeof createSpeechRecorder> | null>(null);
   const wakeVoiceSessionRef = useRef(0);
+  const [conversationActive, setConversationActive] = useState(false);
+  const conversationRef = useRef<ConversationSession>();
+  const [conversationMuted, setConversationMuted] = useState(false);
+  const [conversationTurns, setConversationTurns] = useState<Array<{ id: string; text: string; streamId?: string; playback?: api.ConversationPlayback; failed?: boolean }>>([]);
+  const [workerReady, setWorkerReady] = useState<string[]>([]);
   const voiceBusyRef = useRef({ isRecording, isTranscribing, sending, voiceRequesting });
   voiceBusyRef.current = { isRecording, isTranscribing, sending, voiceRequesting };
   // ── Dice Roll Mode (d20) ──
@@ -1951,8 +1963,6 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     };
   }, [loadModelConfiguration]);
 
-  // Ref flag: when true, the next handleSend() call originated from voice input (wake word)
-  const isVoiceInputRef = useRef(false);
   const currentAvatarStateRef = useRef<SetDisplayStatePayload | null>(null);
 
   const beginConfirmationSubmission = useCallback((confirmationId: string) => {
@@ -2290,7 +2300,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     setSending(true);
     setStreamingMsgId(tempId);
     setStreamingState(snapshot.content ? 'content' : snapshot.reasoning_content ? 'reasoning' : 'idle');
-    const hasActivity = Boolean(snapshot.content || snapshot.reasoning_content || snapshot.tool_status || snapshot.work_log?.length || snapshot.intuition);
+    const hasActivity = Boolean(snapshot.content || snapshot.reasoning_content || snapshot.tool_status || snapshot.work_log?.length || snapshot.subagents?.length || snapshot.intuition);
     setShowTyping(!hasActivity);
     setTypingIdentity(hasActivity ? null : { name: snapshot.prompt_name || 'Chatter', imageUrl: snapshot.prompt_image_url ?? null });
     if (!hasActivity) return;
@@ -2300,7 +2310,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
       return [...messages, { id: tempId, role: 'assistant', content: snapshot.content, reasoning_content: snapshot.reasoning_content || null, tool_status: snapshot.tool_status, intermediate_messages: snapshot.intermediate_messages, work_log: snapshot.work_log,
         created_at: snapshot.created_at, agent_id: snapshot.agent_id, prompt_id: snapshot.prompt_id ?? null,
         prompt_name: snapshot.prompt_name ?? null, prompt_image_url: snapshot.prompt_image_url ?? null,
-        streamingIntuition: snapshot.intuition }];
+        streamingIntuition: snapshot.intuition, subagents: snapshot.subagents }];
     });
   };
 
@@ -2337,8 +2347,15 @@ function DesktopChatPage({viewId}:{viewId:string}) {
       restoreRoomStream(chatId);
       const beforeStatus = roomStreamRevisionRef.current.get(chatId) ?? 0;
       try {
-        const status = await api.getRoomStreamStatus(chatId);
+        const voiceSession = conversationRef.current;
+        const workerRevision = voiceSession?.workerRevision;
+        const status = await api.getRoomStreamStatus(chatId, desktopView.viewId);
         if (!valid()) return;
+        if (voiceSession?.chatId === chatId && conversationRef.current === voiceSession && workerRevision === voiceSession.workerRevision) {
+          const reports = status.conversation_worker_reports_ready ?? (status.conversation_worker_ready ? [status.conversation_worker_ready] : []);
+          if (!status.active) voiceSession.delivery = undefined;
+          setWorkerReady(reports.filter(report => !report.view_id || report.view_id === desktopView.viewId).map(report => report.worker_id));
+        }
         const changed = beforeStatus !== (roomStreamRevisionRef.current.get(chatId) ?? 0);
         const cached = roomStreamBuffersRef.current.get(chatId);
         if (status.stream && (!changed || cached?.streamId === status.stream.stream_id)) {
@@ -3338,6 +3355,27 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   useEffect(() => {
     return api.subscribeRoomEvents((event) => {
       if (event.type === 'chat_pending_messages_changed') return;
+      if (event.type === 'chat_conversation_worker_ready' || event.type === 'chat_conversation_worker_consumed'
+          || event.type === 'chat_conversation_worker_delivery' || event.type === 'chat_conversation_worker_delivery_failed') {
+        const session = conversationRef.current;
+        if (!session || session.chatId !== event.chat_id) return;
+        session.workerRevision++;
+        if (event.type === 'chat_conversation_worker_ready') {
+          if (event.owner_user_id !== user?.id || (event.view_id && event.view_id !== desktopView.viewId)) return;
+          setWorkerReady(ids => ids.includes(event.worker_id) ? ids : [...ids, event.worker_id]);
+        } else if (event.type === 'chat_conversation_worker_consumed' || event.type === 'chat_conversation_worker_delivery_failed') {
+          if (session.delivery?.workerId === event.worker_id) session.delivery = undefined;
+          setWorkerReady(ids => ids.filter(id => id !== event.worker_id));
+        } else if (event.view_id === desktopView.viewId && session.delivery?.requestId === event.voice_request_id) {
+          if (event.status === 'missing') {
+            session.delivery = undefined;
+            setWorkerReady(ids => ids.filter(id => id !== event.worker_id));
+          }
+          if (event.status !== 'started' && voiceRequests.current.get(event.chat_id)?.id === event.voice_request_id)
+            voiceRequests.current.delete(event.chat_id);
+        }
+        return;
+      }
       // The newspaper reader's temporary chat is invisible to the main UI: no
       // unread badges, no native notifications, no stream bookkeeping. The
       // reader consumes its events through api.subscribeRoomEvents().
@@ -3368,10 +3406,11 @@ function DesktopChatPage({viewId}:{viewId:string}) {
           reasoning_content: event.reasoning_content ?? '', intermediate_messages: event.intermediate_messages,
           is_voice: event.is_voice, initiator_user_id: event.initiator_user_id, view_id: event.view_id,
           voice_request_id: event.voice_request_id, speech_text: event.speech_text,
+          conversation_worker_result: event.conversation_worker_result,
           agent_id: event.agent_id, prompt_id: event.prompt_id, prompt_name: event.prompt_name,
           prompt_image_url: event.prompt_image_url, can_queue_messages: event.can_queue_messages, created_at: event.created_at ?? Math.floor(Date.now() / 1000), regenerate_message_id: event.regenerate_message_id });
         roomStreamBuffersRef.current.set(event.chat_id, buffer);
-      } else if (event.stream_id && ['chat_agent_token', 'chat_agent_reasoning', 'chat_intermediate', 'chat_tool_status', 'chat_intuition'].includes(event.type)) {
+      } else if (event.stream_id && ['chat_agent_token', 'chat_agent_reasoning', 'chat_intermediate', 'chat_tool_status', 'chat_intuition', 'chat_subagent_trace'].includes(event.type)) {
         let buffer = roomStreamBuffersRef.current.get(event.chat_id);
         if (!buffer || buffer.streamId !== event.stream_id) {
           buffer = new RoomStreamBuffer(event.stream_id);
@@ -3395,6 +3434,11 @@ function DesktopChatPage({viewId}:{viewId:string}) {
       } else if (event.type === 'chat_queue_done') {
         roomEventAgentMsgIds.current.delete(event.chat_id);
         roomStreamChatIdsRef.current.delete(event.chat_id);
+        const session = conversationRef.current;
+        if (session?.chatId === event.chat_id && session.delivery) {
+          session.delivery = undefined;
+          setWorkerReady(ids => [...ids]);
+        }
       }
 
       if (event.type === 'chat_queue_done') {
@@ -3428,6 +3472,13 @@ function DesktopChatPage({viewId}:{viewId:string}) {
       if (event.type === 'room_message_variant_changed') {
         // Our own acknowledgement must not replace an optimistic selection.
         if (!(variantSwitchBusyRef.current && event.initiator_user_id === user?.id)) messageCache.accept(event.chat_id, event.message);
+      }
+      if (event.type === 'chat_conversation_playback_interrupted') {
+        messageCache.receiveVariants(event.chat_id, [event.message]);
+        if (!variantSwitchBusyRef.current) messageCache.accept(event.chat_id, event.message);
+      }
+      if (event.type === 'chat_subagent_trace' && event.message_id !== undefined) {
+        messageCache.updateSubagentTrace(event.chat_id, event.message_id, event.variant_index ?? 0, event.trace);
       }
       if (event.type === 'chat_agent_done') {
         messageCache.receiveVariants(event.chat_id, event.result?.message_variants ?? []);
@@ -3512,6 +3563,21 @@ function DesktopChatPage({viewId}:{viewId:string}) {
           setMessages((prev) => prev.map((message) => message.id === event.message_id
             ? { ...message, content: event.content }
             : message));
+          break;
+        }
+        case 'chat_subagent_trace': {
+          const stream = roomEventAgentMsgIds.current.get(event.chat_id);
+          const id = event.message_id ?? (stream?.streamId === event.stream_id ? stream?.tempId : undefined);
+          if (id !== undefined) {
+            setMessages(prev => prev.map(message => message.id === id
+              && (event.message_id === undefined || (message.variant_index ?? 0) === (event.variant_index ?? 0))
+              ? { ...message, subagents: withSubagentTrace(message.subagents, event.trace) } : message));
+          }
+          break;
+        }
+        case 'chat_conversation_playback_interrupted': {
+          setMessages(prev => prev.map(message => message.id === event.message.id
+            && (message.variant_index ?? 0) === (event.message.variant_index ?? 0) ? event.message : message));
           break;
         }
         case 'room_message_variant_changed': {
@@ -3832,18 +3898,18 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     };
   }, [attachedImages, attachedDocuments, attachedImageBytes, maxImageBytes, maxImageCount, t]);
 
-  const handleSend = useCallback(async (textOverride?: string) => {
+  const handleSend = useCallback(async (textOverride?: string, voice?: 'wake-word' | 'conversation', playback?: api.ConversationPlayback) => {
     const text = (textOverride ?? input).trim();
-    const hasImages = attachedImages.length > 0;
-    const hasDocuments = attachedDocuments.length > 0;
-    if (!viewChatId || (!text && !hasImages && !hasDocuments) || sending || composerBusyRef.current || manualVoiceRef.current.pending) return;
-    const attachments = prepareComposerAttachments();
+    const conversation = voice === 'conversation';
+    const hasImages = !conversation && attachedImages.length > 0;
+    const hasDocuments = !conversation && attachedDocuments.length > 0;
+    if (!viewChatId || (!text && !hasImages && !hasDocuments) || sending
+      || (!conversation && composerBusyRef.current) || manualVoiceRef.current.pending) return;
+    const attachments = conversation ? {} : prepareComposerAttachments();
     if (!attachments) return;
 
-    const isVoice = isVoiceInputRef.current;
-    isVoiceInputRef.current = false;
-
-    setInput('');
+    const isVoice = voice !== undefined;
+    if (!conversation) setInput('');
     setSending(true);
     setTypingIdentity(roomCreated ? null : expectedTypingIdentity);
     setShowTyping(true);
@@ -3852,8 +3918,10 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     if (diceRollEnabled) startDiceRollAnimation();
 
     // Clear attached images and documents immediately
-    setAttachedImages([]);
-    setAttachedDocuments([]);
+    if (!conversation) {
+      setAttachedImages([]);
+      setAttachedDocuments([]);
+    }
 
     const displayText = text || (hasImages ? '[Image]' : '') || (hasDocuments ? '[Document]' : '');
     // Build temporary images for user message (preview URLs from attached files)
@@ -3889,6 +3957,8 @@ function DesktopChatPage({viewId}:{viewId:string}) {
         displayManifest: getAvatarManifest(),
         currentDisplayState: currentAvatarStateRef.current,
         isVoice,
+        conversation_mode: conversation,
+        conversation_playback: playback,
         preferredModel,
         dice_mode: diceMode,
         userOnly: roomCreated,
@@ -3913,9 +3983,10 @@ function DesktopChatPage({viewId}:{viewId:string}) {
         setStreamingState('done');
         setStreamingMsgId(null);
         toast.error(t('chat.connectionLostBeforeSend'));
+        return false;
       }
     }
-    return;
+    return true;
 
   }, [expectedTypingIdentity, input, sending, viewChatId, desktopView.viewId, cancelVoiceReply, attachedImages, attachedDocuments, prepareComposerAttachments, preferredModel, handleIncomingDesktopAction, diceRollEnabled, startDiceRollAnimation, finishDiceRoll, diceStatus, diceMode, applyAvatarState, t, roomCreated, armSendWatchdog, clearSendWatchdog, setInput, setAttachedImages, setAttachedDocuments, setMessages, setSending, setShowTyping, setTypingIdentity]);
 
@@ -4103,14 +4174,25 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   const cancelRecording = useCallback(() => {
     cancelVoiceStream();
     manualVoiceRef.current.id++; manualVoiceRef.current.pending = false;
-    wakeVoiceSessionRef.current++; isVoiceInputRef.current = false;
+    wakeVoiceSessionRef.current++;
+    const conversation = conversationRef.current;
+    if (conversation) {
+      conversationRef.current = undefined;
+      conversation.releaseMicrophone();
+      cancelVoiceReply(conversation.chatId);
+      setConversationActive(false);
+      setConversationTurns([]);
+      setWorkerReady([]);
+      setConversationMuted(false);
+      api.endConversation(conversation.chatId, desktopView.viewId);
+    }
     const recorder = mediaRecorderRef.current; mediaRecorderRef.current = null;
     if (recorder) { recorder.onstop = null; recorder.ondataavailable = null; recorder.onerror = null;
       if (recorder.state !== 'inactive') recorder.stop(); }
     recordingStreamRef.current?.getTracks().forEach(track => track.stop()); recordingStreamRef.current = null;
     speechRecorderRef.current?.stop(); speechRecorderRef.current = null;
     setVoiceRequesting(false); setIsRecording(false); setIsTranscribing(false);
-  }, [cancelVoiceStream]);
+  }, [cancelVoiceStream, cancelVoiceReply, desktopView.viewId]);
   useEffect(() => {
     setVoiceError(null); setVoiceTranscript(null);
     return () => { cancelRecording(); };
@@ -4192,6 +4274,186 @@ function DesktopChatPage({viewId}:{viewId:string}) {
       startRecording();
     }
   }, [isRecording, voiceRequesting, cancelRecording, startRecording, stopRecording]);
+
+  const toggleConversation = () => {
+    if (conversationRef.current) {
+      cancelRecording();
+      return;
+    }
+    const busy = voiceBusyRef.current;
+    if (!viewChatId || roomCreated || roomLoading || confirmationComposer.comment || busy.sending
+      || busy.isRecording || busy.isTranscribing || busy.voiceRequesting || manualVoiceRef.current.pending
+      || speechRecorderRef.current) return;
+
+    prewarmSpeechRecognition();
+    const conversation = new ConversationSession(viewChatId, composerScopeRef.current.epoch);
+    const current = () => conversationRef.current === conversation && composerScopeRef.current.epoch === conversation.epoch
+      && composerMountedRef.current;
+    conversation.claimMicrophone(cancelRecording);
+    conversationRef.current = conversation;
+    setConversationActive(true);
+    setVoiceRequesting(true);
+    const recorder = createSpeechRecorder({
+      waitForSpeech: true,
+      conversationTurn: true,
+      harkInterval: 30,
+      maxRecordingMs: 60_000,
+      onVoiceActivity: () => {
+        if (!current()) return;
+        const stream = roomStreamBuffersRef.current.get(conversation.chatId)?.read();
+        const audible = audibleVoice.current;
+        const phase = audible?.chatId === conversation.chatId ? audible.reply.playbackPhase() : 'idle';
+        const live = liveVoice.current;
+        const reply = phase !== 'idle' ? audible?.reply : live?.chatId === conversation.chatId && !live.finished ? live.reply : undefined;
+        conversation.detected(stream?.can_queue_messages ? stream.stream_id : undefined, reply, phase === 'playing');
+        if (live?.chatId === conversation.chatId) conversation.holdIfSpeaking(live.reply);
+        setIsRecording(true);
+      },
+      onSpeechStart: () => {
+        if (!current()) return;
+        conversation.beginTranscription();
+        setIsRecording(true);
+        return beginVoiceStream(current);
+      },
+      onAudioChunk: blob => { if (current()) voiceStreamRef.current?.push(blob); },
+      onSpeechEnd: async blob => {
+        if (!current()) return;
+        setIsRecording(false);
+        setIsTranscribing(true);
+        try {
+          const text = (await finishVoiceRecording(blob, current)).trim();
+          if (current() && !conversation.muted && conversation.speaking) {
+            const stream = roomStreamBuffersRef.current.get(conversation.chatId)?.read();
+            const turn = conversation.finish(text, stream?.can_queue_messages ? stream.stream_id : undefined);
+            if (turn) {
+              cancelVoiceReply(conversation.chatId);
+              setConversationTurns(turns => [...turns, turn]);
+            }
+          }
+        } catch (error) {
+          if (current()) {
+            console.error('[voice] Transcription failed:', error);
+            toast.error(t('chat.toasts.speechRecognitionFailed'));
+          }
+        } finally {
+          if (current()) {
+            conversation.releaseTurn();
+            cancelVoiceStream();
+            setIsTranscribing(false);
+          }
+        }
+      },
+      onNoSpeech: () => {
+        if (!current()) return;
+        conversation.releaseTurn();
+        cancelVoiceStream();
+        setIsRecording(false);
+      },
+      onError: error => {
+        if (!current()) return;
+        cancelRecording();
+        console.error('[voice] Conversation recorder failed:', error);
+        toast.error(t('chat.toasts.voiceRecordingFailed'));
+      },
+    });
+    speechRecorderRef.current = recorder;
+    void recorder.start().then(() => { if (current()) setVoiceRequesting(false); });
+  };
+
+  useEffect(() => {
+    if (conversationRef.current && (roomCreated || roomLoading)) cancelRecording();
+  }, [roomCreated, roomLoading, cancelRecording]);
+
+  useEffect(() => {
+    const conversation = conversationRef.current;
+    if (!conversationActive || !conversation || conversation.epoch !== composerScopeRef.current.epoch
+      || conversation.speaking || conversation.sendingTurn || isRecording || isTranscribing || roomCreated
+      || confirmationComposer.comment) return;
+
+    const turn = conversationTurns[0];
+    if (turn && !turn.failed && (turn.streamId || !sending)) {
+      conversation.sendingTurn = true;
+      const run = async () => {
+        let replacement: typeof turn | undefined;
+        try {
+          if (turn.streamId) {
+            voiceRequests.current.set(conversation.chatId, { id: turn.id, completed: new Set() });
+            await api.createChatFollowup({
+              requestId: turn.id, streamId: turn.streamId, mode: 'interrupt', text: turn.text,
+              chatId: conversation.chatId, viewId: desktopView.viewId, isVoice: true, conversation_mode: true, conversation_playback: turn.playback,
+              voiceRequestId: turn.id, preferredModel, displayManifest: getAvatarManifest(),
+              currentDisplayState: currentAvatarStateRef.current, dice_mode: diceMode,
+            });
+          } else if (!await handleSend(turn.text, 'conversation', turn.playback)) {
+            replacement = { ...turn, failed: true };
+          }
+        } catch (error) {
+          if (voiceRequests.current.get(conversation.chatId)?.id === turn.id) cancelVoiceReply(conversation.chatId);
+          if (error instanceof api.ApiError && error.code === 'chat_run_finished') {
+            replacement = { ...turn, streamId: undefined };
+          } else {
+            // An uncertain response can be retried under the same request ID.
+            replacement = { ...turn, failed: true };
+            if (conversationRef.current === conversation) toast.error(t('chat.connectionLostBeforeSend'));
+          }
+        } finally {
+          conversation.sendingTurn = false;
+          if (conversationRef.current === conversation) {
+            setConversationTurns(turns => turns.flatMap(item => item.id === turn.id ? replacement ? [replacement] : [] : [item]));
+          }
+        }
+      };
+      void run();
+      return;
+    }
+
+    const workerId = workerReady[0];
+    if (turn || sending || !workerId || conversation.delivery || ttsGetPlaybackState().status !== 'idle') return;
+    const requestId = crypto.randomUUID();
+    if (api.deliverConversationWorker(conversation.chatId, desktopView.viewId, workerId, requestId, preferredModel)) {
+      conversation.delivery = { workerId, requestId };
+      voiceRequests.current.set(conversation.chatId, { id: requestId, completed: new Set() });
+    }
+  }, [conversationActive, conversationTurns, workerReady, isRecording, isTranscribing, sending, roomCreated,
+    confirmationComposer.comment, ttsPlayback.status, handleSend, desktopView.viewId, preferredModel, diceMode, cancelVoiceReply, t]);
+
+  const toggleConversationMic = useCallback(() => {
+    const session = conversationRef.current;
+    if (!session) return;
+    session.muted = !session.muted;
+    setConversationMuted(session.muted);
+    speechRecorderRef.current?.setMuted?.(session.muted);
+    if (session.muted) {
+      session.discardCaptures();
+      cancelVoiceStream();
+      setIsRecording(false);
+    }
+  }, [cancelVoiceStream]);
+  const conversationStatus = t(voiceRequesting ? 'chat.composer.callConnecting'
+    : conversationMuted ? 'chat.composer.callMuted'
+    : isRecording ? 'chat.composer.callListening'
+    : isTranscribing ? 'chat.composer.callTranscribing'
+    : ttsPlayback.status === 'playing' ? 'chat.composer.callSpeaking'
+    : sending ? 'chat.composer.callThinking' : 'chat.composer.callListening');
+  const micLabel = t(conversationMuted ? 'chat.composer.callUnmute' : 'chat.composer.callMute');
+  const endLabel = t('chat.composer.callEnd');
+  const openLabel = t('chat.composer.callOpen');
+  useEffect(() => {
+    if (!conversationActive || !viewChatId) return;
+    void window.electronAPI.setVoiceTray?.(desktopView.viewId, {
+      chatId: viewChatId, status: conversationStatus, micAction: micLabel, endAction: endLabel, openAction: openLabel,
+    });
+  }, [conversationActive, viewChatId, conversationStatus, micLabel, endLabel, openLabel, desktopView.viewId]);
+  useEffect(() => {
+    if (!conversationActive) return;
+    const unsubscribe = window.electronAPI.onVoiceTrayAction?.(event => {
+      if (event.viewId !== desktopView.viewId) return;
+      if (event.action === 'open') desktopView.focus();
+      else if (event.action === 'end') cancelRecording();
+      else toggleConversationMic();
+    });
+    return () => { unsubscribe?.(); void window.electronAPI.setVoiceTray?.(desktopView.viewId, null); };
+  }, [conversationActive, desktopView.viewId, toggleConversationMic, cancelRecording]);
 
   useEffect(() => {
     const containsFiles = (event: DragEvent) => Array.from(event.dataTransfer?.types ?? []).includes('Files');
@@ -4886,12 +5148,11 @@ function DesktopChatPage({viewId}:{viewId:string}) {
             const text = await finishVoiceRecording(audioBlob, isCurrent);
             if (!isCurrent() || !text) return;
             if (!voiceBusyRef.current.sending) {
-              isVoiceInputRef.current = true;
               setInput(text);
               setTimeout(() => {
                 if (!isCurrent()) return;
                 void playSfx('voice_end.mp3');
-                handleSendRef.current();
+                void handleSendRef.current(text, 'wake-word');
               }, 0);
             } else {
               setInput(prev => prev ? `${prev} ${text}` : text);
@@ -8357,10 +8618,21 @@ function DesktopChatPage({viewId}:{viewId:string}) {
             <ConfirmationCommentInput composer={confirmationComposer} />
             </div>
             <div className={s.inputArea}>
-              {!roomCreated && !confirmationComposer.comment && displayFollowups.length > 0 && (
+              {!roomCreated && !confirmationComposer.comment && (displayFollowups.length > 0 || conversationTurns.length > 0) && (
                 <section className={s.followupQueue} aria-label={t('chat.composer.queuePending')}>
                   <div className={s.followupQueueTitle}><Icon name="queue" size={15} />{t('chat.composer.queuePending')}</div>
                   <ul className={s.followupQueueList}>
+                    {conversationTurns.map(turn => (
+                      <li key={turn.id} className={s.followupQueueItem}>
+                        <div className={s.followupQueueText}>{turn.text}</div>
+                        {turn.failed && <div className={s.followupQueueActions}>
+                          <FollowupAction icon="check" label={t('common.retry')}
+                            onClick={() => setConversationTurns(turns => turns.map(item => item.id === turn.id ? { ...item, failed: false } : item))} />
+                          <FollowupAction icon="close" label={t('common.close')}
+                            onClick={() => setConversationTurns(turns => turns.filter(item => item.id !== turn.id))} />
+                        </div>}
+                      </li>
+                    ))}
                     {displayFollowups.map(item => (
                       <li key={item.id} className={s.followupQueueItem}>
                         {editingFollowup?.id === item.id ? (
@@ -8430,6 +8702,17 @@ function DesktopChatPage({viewId}:{viewId:string}) {
                   </ul>
                 </section>
               )}
+              {conversationActive && !confirmationComposer.comment ? (
+                <div className={s.conversationBar}>
+                  <Icon name="voice" size={22} />
+                  <div className={s.conversationCaption}>
+                    <strong role="status">{conversationStatus}</strong>
+                    {voicePartial && <output>{voicePartial}</output>}
+                  </div>
+                  <FollowupAction icon={conversationMuted ? 'micOff' : 'mic'} label={micLabel} onClick={toggleConversationMic} />
+                  <FollowupAction icon="hangUp" label={endLabel} onClick={cancelRecording} />
+                </div>
+              ) : <>
               {/* Dice Roll Mode: круглый кубик d20 слева от иконки файлов */}
               {diceRollEnabled && (
                 <div
@@ -8562,9 +8845,25 @@ function DesktopChatPage({viewId}:{viewId:string}) {
                 </button>
               )}
 
+              {(conversationActive || (!roomCreated && !roomLoading && !confirmationComposer.comment)) && (
+                <button
+                  type="button"
+                  className={s.conversationIcon}
+                  title={t('chat.composer.voiceConversation')}
+                  aria-label={t('chat.composer.voiceConversation')}
+                  aria-pressed={conversationActive}
+                  disabled={!conversationActive && (sending || voiceRequesting || isRecording || isTranscribing)}
+                  onClick={toggleConversation}
+                >
+                  <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                    strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M3 10v4m4-8v12m5-16v20m5-16v12m4-8v4" />
+                  </svg>
+                </button>
+              )}
               <svg
                 className={isTranscribing || voiceRequesting ? s.micIconTranscribing : isRecording ? s.micIconRecording : s.micIcon}
-                onClick={confirmationComposer.comment || (isTranscribing && !speechRecorderRef.current) ? undefined : toggleRecording}
+                onClick={conversationActive || confirmationComposer.comment || (isTranscribing && !speechRecorderRef.current) ? undefined : toggleRecording}
                 viewBox="0 0 24 24"
                 fill="none"
                 stroke={isRecording ? '#e53935' : isTranscribing || voiceRequesting ? 'var(--accent)' : 'var(--accent-icon-light)'}
@@ -8577,10 +8876,11 @@ function DesktopChatPage({viewId}:{viewId:string}) {
                 <line x1="12" y1="19" x2="12" y2="23" />
                 <line x1="8" y1="23" x2="16" y2="23" />
               </svg>
+              </>}
             </div>
             </div>
             <div className={s.composerFootnote}>
-              <span>{t('chat.composer.keyboardHint', { defaultValue: 'Enter to send · Shift + Enter for a new line' })}</span>
+              <span>{conversationActive ? '' : t('chat.composer.keyboardHint', { defaultValue: 'Enter to send · Shift + Enter for a new line' })}</span>
               <QuotaWidget variant="caption" />
             </div>
             </div>
@@ -9347,6 +9647,10 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   const shellVisible = Boolean(appearanceShell && shellOpen && !showSettings && !libraryOpen
     && !showAttachModal && !nativeConfirmationRequired && (shellHandlesConfirmations || !confirmationCards.some(card =>
       card.type !== AppearanceConfirmation && card.type !== WidgetConfirmation && card.type !== ChatLayoutConfirmation)));
+
+  useEffect(() => {
+    if (shellVisible && conversationRef.current) cancelRecording();
+  }, [shellVisible, cancelRecording]);
 
   const widgetView = shellVisible ? shellView : viewChatId && !libraryOpen ? 'conversation' : 'home';
   const widgetState = useMemo<AppearanceShellState>(() =>

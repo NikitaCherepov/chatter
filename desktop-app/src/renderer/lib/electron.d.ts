@@ -154,6 +154,11 @@ declare global {
       stopWakeWord: () => Promise<{ ok: boolean; alreadyStopped?: boolean }>;
       sendWakeWordAudioChunk: (buffer: ArrayBuffer) => void;
       onWakeWordDetected: (callback: (payload: unknown) => void) => () => void;
+      startConversationTurnAudio: (id: string) => Promise<void>;
+      resetConversationTurnAudio: (id: string, generation: number) => void;
+      stopConversationTurnAudio: (id: string) => void;
+      sendConversationTurnAudio: (id: string, generation: number, buffer: ArrayBuffer) => void;
+      onConversationTurnAudio: (callback: (payload: import('../../main/conversation-turn').ConversationAudioEvent) => void) => () => void;
       listLocalSpeechModels: () => Promise<LocalSpeechModelInfo[]>;
       configureSpeechWarmup: (config: import('../../main/speech-warmup').SpeechWarmupSettings) => Promise<void>;
       localVoicePackageStatus: (modelId: DownloadableSpeechId) => Promise<import('../../main/speech-models').SpeechModelStatus>;
@@ -177,6 +182,8 @@ declare global {
       readSshKeys: () => Promise<{ name: string; filename: string; publicKey?: string; privateKey?: string }[]>;
       getNotificationsEnabled: () => Promise<boolean>;
       setNotificationsEnabled: (enabled: boolean) => Promise<boolean>;
+      setVoiceTray: (viewId: string, value: { chatId: number; status: string; micAction: string; endAction: string; openAction: string } | null) => Promise<void>;
+      onVoiceTrayAction: (callback: (data: {viewId: string; action: 'mute' | 'end' | 'open'}) => void) => () => void;
       setNotificationLabels: (labels: { open: string; notifications: string; quit: string; searchVerification: string }) => Promise<void>;
       showDesktopNotification: (payload: {
         id: string;

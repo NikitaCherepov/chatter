@@ -227,7 +227,7 @@ let playbackStatus: TtsPlaybackState['status'] = 'idle';
 let paused = false;
 let ready = false;
 let provider: 'builtin' | 'buffer' = 'builtin';
-type LiveSpeechOwner = { silence: () => void };
+type LiveSpeechOwner = { silence: () => void; isHeld: () => boolean };
 let livePlayback: LiveSpeechOwner | null = null;
 let livePlaybackTail = Promise.resolve();
 const livePlaybackQueue = new Set<LiveSpeechOwner>();
@@ -286,19 +286,22 @@ function notify() {
   syncPlaybackMeter();
 }
 export function ttsGetPlaybackState(): TtsPlaybackState { return { messageId: playingId, status: playbackStatus }; }
+const playbackPaused = () => paused || livePlayback?.isHeld() === true;
 export async function ttsPause(): Promise<void> {
   if ((playingId === null && !livePlayback) || paused) return;
   paused = true; playbackStatus = 'paused'; notify();
   if (provider === 'builtin') speechSynthesis.pause();
-  else if (ready) await audioManager.pause();
+  else if (ready || livePlayback) await audioManager.pause();
 }
 export async function ttsResume(): Promise<void> {
   if ((playingId === null && !livePlayback) || !paused) return;
-  paused = false; playbackStatus = ready ? 'playing' : 'loading'; notify();
+  paused = false;
+  if (livePlayback?.isHeld()) return;
+  playbackStatus = ready ? 'playing' : 'loading'; notify();
   if (provider === 'builtin') speechSynthesis.resume();
   else await audioManager.resume();
 }
-function playbackStarted() { ready = true; playbackStatus = paused ? 'paused' : 'playing'; notify(); }
+function playbackStarted() { ready = true; playbackStatus = playbackPaused() ? 'paused' : 'playing'; notify(); }
 
 export function ttsSubscribe(fn: Listener): () => void {
   listeners.add(fn);
@@ -431,12 +434,17 @@ export function ttsStop(): Promise<void> {
   return stopCurrentAudio();
 }
 
+function cancelBuiltinSpeech() {
+  speechSynthesis.cancel();
+  if (speechSynthesis.paused) speechSynthesis.resume();
+}
+
 async function stopCurrentAudio() {
   cancelLocalSpeech();
   generationTicket++; // invalidate any in-flight generation
   playingId = null;
   notify();
-  speechSynthesis.cancel();
+  cancelBuiltinSpeech();
   await audioManager.stopWithFade(150);
 }
 
@@ -554,6 +562,8 @@ export function createLiveSpeechPlayback(liveId: string, onError?: () => void) {
   let cancelled = false;
   let started = false;
   let sealed = false;
+  let held = false;
+  const playedPhrases: string[] = [];
   let partIndex = 0;
   let readyToPlay = Promise.resolve();
   let queued = Promise.resolve();
@@ -568,6 +578,8 @@ export function createLiveSpeechPlayback(liveId: string, onError?: () => void) {
     reader?: ReadableStreamDefaultReader<SpeechPcm>;
     canFollow?: boolean;
     delivered?: boolean;
+    complete?: boolean;
+    playedBlock?: boolean;
     playingBlocks: number;
   };
   const pcmParts: QueuedPhrase[] = [];
@@ -580,7 +592,7 @@ export function createLiveSpeechPlayback(liveId: string, onError?: () => void) {
     livePlaybackQueue.delete(owner);
     releasePlayback?.();
   };
-  const owner: LiveSpeechOwner = { silence: () => {
+  const owner: LiveSpeechOwner = { isHeld: () => held, silence: () => {
     stopped = true;
     if (cancelled || local) cancelPrepared();
     else preparePcm();
@@ -589,6 +601,23 @@ export function createLiveSpeechPlayback(liveId: string, onError?: () => void) {
     release();
   } };
   const current = () => scopeCurrent() && livePlayback === owner;
+  const applyHold = async () => {
+    if (!current() || stopped) return;
+    const shouldPause = playbackPaused();
+    playbackStatus = shouldPause ? 'paused' : ready ? 'playing' : 'loading';
+    notify();
+    if (provider === 'builtin') {
+      if (shouldPause) speechSynthesis.pause();
+      else speechSynthesis.resume();
+    } else if (shouldPause) await audioManager.pause();
+    else await audioManager.resume();
+  };
+  const setHeld = (value: boolean) => {
+    if (held === value || stopped) return;
+    held = value;
+    if (!paused) void applyHold().catch(error => console.error('[TTS] live speech pause:', error));
+    wake();
+  };
   const start = () => {
     started = true;
     const predecessor = livePlaybackTail;
@@ -604,9 +633,10 @@ export function createLiveSpeechPlayback(liveId: string, onError?: () => void) {
       playingId = completedMessageId;
       provider = local || server ? 'buffer' : 'builtin';
       ready = false;
-      playbackStatus = 'loading';
+      playbackStatus = held ? 'paused' : 'loading';
       notify();
       await stopPrevious;
+      if (held) await applyHold();
     });
   };
   const playBuiltin = (text: string) => new Promise<void>(resolve => {
@@ -618,7 +648,10 @@ export function createLiveSpeechPlayback(liveId: string, onError?: () => void) {
     const finish = () => { finishBuiltin = undefined; resolve(); };
     finishBuiltin = finish;
     utterance.onstart = () => { if (current()) playbackStarted(); };
-    utterance.onend = finish;
+    utterance.onend = () => {
+      if (!stopped && current() && settings.volume > 0) playedPhrases.push(text);
+      finish();
+    };
     utterance.onerror = finish;
     speechSynthesis.speak(utterance);
   });
@@ -647,7 +680,12 @@ export function createLiveSpeechPlayback(liveId: string, onError?: () => void) {
 
   function preparePcm() {
     if (!pcmActive || cancelled || !scopeCurrent() || (local && stopped)) return;
-    while (pcmParts[0]?.delivered && (stopped || draining || pcmParts[0].playingBlocks === 0)) pcmParts.shift();
+    while (pcmParts[0]?.delivered && (stopped || draining || pcmParts[0].playingBlocks === 0)) {
+      const phrase = pcmParts.shift()!;
+      if (!stopped && !draining && current() && phrase.complete && phrase.playedBlock && settings.volume > 0) {
+        playedPhrases.push(phrase.text);
+      }
+    }
     // Keep only the audible phrase and its immediate successor in synthesis,
     // even while paused. Text farther ahead stays cheap and cancellable.
     for (const [index, phrase] of pcmParts.slice(0, 2).entries()) {
@@ -700,8 +738,13 @@ export function createLiveSpeechPlayback(liveId: string, onError?: () => void) {
           if (!frame.done) {
             if (discard || stopped) continue;
             phrase.playingBlocks++;
-            return { ...frame.value, onEnded: () => { phrase.playingBlocks--; preparePcm(); } };
+            return { ...frame.value, onEnded: () => {
+              phrase.playingBlocks--;
+              phrase.playedBlock = true;
+              preparePcm();
+            } };
           }
+          phrase.complete = true;
         } catch (error) {
           if (!cancelled && scopeCurrent() && (server || current())) console.error('[TTS] live speech:', error);
           if (server) {
@@ -718,7 +761,7 @@ export function createLiveSpeechPlayback(liveId: string, onError?: () => void) {
     };
     try {
       if (current()) await audioManager.playPcmStream(() => read(false), settings.volume,
-        () => { if (current()) playbackStarted(); }, () => paused);
+        () => { if (current()) playbackStarted(); }, playbackPaused);
     } finally {
       try {
         if (server) {
@@ -731,6 +774,11 @@ export function createLiveSpeechPlayback(liveId: string, onError?: () => void) {
   };
 
   return {
+    hold: () => setHeld(true),
+    resume: () => setHeld(false),
+    getPlayedText: () => playedPhrases.join(' '),
+    playbackPhase: () => !stopped && current() && playbackStatus === 'playing' ? 'playing' as const
+      : livePlaybackQueue.has(owner) && !stopped ? 'pending' as const : 'idle' as const,
     enqueue(rawPhrase: string): number {
       const text = cleanText(rawPhrase);
       if (cancelled || !scopeCurrent() || !text || sealed || (server && partIndex >= 128)) return -1;
@@ -747,6 +795,7 @@ export function createLiveSpeechPlayback(liveId: string, onError?: () => void) {
       } else {
         queued = queued.then(async () => {
           await readyToPlay;
+          while (held && current() && !stopped) await new Promise<void>(resolve => { wakeReader = resolve; });
           if (current()) await playBuiltin(text);
         });
       }
@@ -810,7 +859,7 @@ export function ttsSpeak(
   if (previewPlaying) stopPreviewPlayback();
   silenceLivePlayback();
   cancelLocalSpeech();
-  speechSynthesis.cancel();
+  cancelBuiltinSpeech();
   if (isLocalSpeechEngine(settings.modelId)) {
     void speakLocal(settings.modelId, messageId, text, settings, options?.onError);
     return;

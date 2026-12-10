@@ -207,6 +207,7 @@ export type TokenUsageCall = NormalizedTokenUsage & {
 };
 
 export type MessageUsage = {
+  conversation_interrupted?: { heard_text: string };
   intuition?: import('./services/intuition.js').IntuitionSnapshot | null;
   latest: NormalizedTokenUsage;
   aggregate: NormalizedTokenUsage;
@@ -395,6 +396,7 @@ export type AiSendResult = {
   model_name?: string | null;
   provider_name?: string | null;
   message_usage?: MessageUsage | null;
+  message_variants?: MessageDto[];
   variant_index?: number;
   variant_count?: number;
   /** Результат броска d20 (1..20) в режиме Dice Roll Mode, иначе отсутствует. */

@@ -11,6 +11,7 @@
  */
 
 import { sendToDesktop } from '../ws-clients.js';
+import { stopWatchingConfirmationAbort, watchConfirmationAbort } from './confirmation-abort.js';
 
 export type PendingActionKind = 'mcp_action' | 'pc_command' | 'file_action' | 'screen_capture' | 'webcam_capture' | 'browser_action' | 'browser_download';
 
@@ -56,6 +57,7 @@ type ActionPayload = McpActionPayload | ExecutePayload | FileActionPayload | Scr
 
 export type PendingPcCommandConfirmation = {
   userId: number;
+  signal?: AbortSignal;
   /** What kind of action this confirmation represents. */
   kind: PendingActionKind;
   /** Human-readable label for logs (command text, file path, etc.). */
@@ -88,8 +90,10 @@ const notifyIfUserHasNoPending = (userId: number) => {
   for (const resolve of waiters) resolve();
 };
 
-export const registerPendingPcConfirmation = (id: string, pending: PendingPcCommandConfirmation) => {
+export const registerPendingPcConfirmation = (id: string, pending: PendingPcCommandConfirmation, signal?: AbortSignal) => {
+  pending.signal = signal;
   pendingConfirmations.set(id, pending);
+  watchConfirmationAbort(id, pending, signal, deletePendingPcConfirmation);
 };
 
 export const getPendingPcConfirmation = (id: string): PendingPcCommandConfirmation | undefined => {
@@ -99,7 +103,10 @@ export const getPendingPcConfirmation = (id: string): PendingPcCommandConfirmati
 export const deletePendingPcConfirmation = (id: string): boolean => {
   const pending = pendingConfirmations.get(id);
   const deleted = pendingConfirmations.delete(id);
-  if (deleted && pending) notifyIfUserHasNoPending(pending.userId);
+  if (deleted && pending) {
+    stopWatchingConfirmationAbort(pending);
+    notifyIfUserHasNoPending(pending.userId);
+  }
   return deleted;
 };
 
@@ -121,14 +128,13 @@ const cleanupTimer=setInterval(() => {
   for (const [id, pending] of pendingConfirmations) {
     if (now - pending.createdAt > 5 * 60 * 1000) {
       pending.reject(new Error('confirmation_expired'));
-      pendingConfirmations.delete(id);
+      deletePendingPcConfirmation(id);
       pending.onExpired?.();
       sendToDesktop(pending.userId, {
         type: 'desktop_action',
         action: 'confirmation_resolved',
         value: { confirmation_id: id, status: 'expired' },
       });
-      notifyIfUserHasNoPending(pending.userId);
     }
   }
 }, 30_000);

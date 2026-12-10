@@ -398,6 +398,7 @@ export type TokenUsageCall = NormalizedTokenUsage & {
 };
 
 export type MessageUsage = {
+  conversation_interrupted?: { heard_text: string };
   intuition?: import('./intuition-service').IntuitionSnapshot | null;
   latest: NormalizedTokenUsage;
   aggregate: NormalizedTokenUsage;
@@ -431,6 +432,10 @@ export type SubagentIteration = {
 };
 
 export type SubagentTrace = {
+  tool_call_id?: string;
+  subagent_id?: string;
+  background_status?: 'running' | 'completed' | 'failed' | 'cancelled';
+  current_tools?: ToolCall[];
   task: string;
   system_prompt: string;
   tools: string[];
@@ -673,8 +678,24 @@ export async function getRoomRunStatus(chatId: number): Promise<boolean> {
   return Boolean((res as any)?.active);
 }
 
-export async function getRoomStreamStatus(chatId: number): Promise<{ active: boolean; stream: import('./room-stream-buffer').RoomStreamSnapshot | null }> {
-  return apiFetch(`/api/v1/chats/${chatId}/room/status`);
+type ConversationWorkerEvent = { chat_id: number; worker_id: string; view_id?: string; owner_user_id: number };
+export type ConversationWorkerReady = ConversationWorkerEvent & { type: 'chat_conversation_worker_ready'; task?: string };
+export type ConversationPlayback = { stream_id: string; heard_text: string };
+export function endConversation(chatId: number, viewId: string) {
+  if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'chat_conversation_end', chat_id: chatId, view_id: viewId }));
+}
+export function deliverConversationWorker(chatId: number, viewId: string, workerId: string, voiceRequestId: string, preferredModel?: string | null) {
+  if (ws?.readyState !== WebSocket.OPEN) return false;
+  try {
+    ws.send(JSON.stringify({ type: 'chat_conversation_worker_deliver', chat_id: chatId, view_id: viewId, worker_id: workerId, voice_request_id: voiceRequestId, preferred_model: preferredModel }));
+    return true;
+  } catch { return false; }
+}
+export async function getRoomStreamStatus(chatId: number, viewId?: string): Promise<{
+  active: boolean; stream: import('./room-stream-buffer').RoomStreamSnapshot | null;
+  conversation_worker_ready?: ConversationWorkerReady; conversation_worker_reports_ready?: ConversationWorkerReady[];
+}> {
+  return apiFetch(`/api/v1/chats/${chatId}/room/status` + (viewId ? '?view_id=' + encodeURIComponent(viewId) : ''));
 }
 
 export type ChatFollowup = { id: string; text: string };
@@ -1155,12 +1176,18 @@ let wsTokenRefreshPromise: Promise<boolean> | null = null;
 
 export type RoomEvent = { stream_id?: string; sequence?: number; can_queue_messages?: boolean; content?: string; reasoning_content?: string; created_at?: number; regenerate_message_id?: number | null } & (
   | { type: 'room_user_message'; chat_id: number; message_id: number | null; timeline_index?: number; sender_user_id: number; text: string; view_id?:string; images?: MessageImage[]; attachments?: MessageAttachment[]; questionnaire_response?: import('./message-questionnaires').QuestionnaireResponse }
-  | { type: 'chat_agent_start'; chat_id: number; agent_id: number | null; agent_name: string; owner_user_id: number; initiator_user_id?: number; is_voice?: boolean; view_id?: string; voice_request_id?: string; speech_text?: string; intermediate_messages?: string[]; reason: 'mention' | 'auto' | 'manual'; prompt_id?: number | null; prompt_name?: string | null; prompt_image_url?: string | null }
+  | { type: 'chat_agent_start'; chat_id: number; agent_id: number | null; agent_name: string; owner_user_id: number; initiator_user_id?: number; is_voice?: boolean; view_id?: string; voice_request_id?: string; speech_text?: string; intermediate_messages?: string[]; conversation_worker_result?: boolean; reason: 'mention' | 'auto' | 'manual'; prompt_id?: number | null; prompt_name?: string | null; prompt_image_url?: string | null }
+  | ConversationWorkerReady
+  | { type: 'chat_conversation_worker_delivery_failed'; chat_id: number; worker_id: string; owner_user_id: number; view_id?: string }
+  | { type: 'chat_conversation_worker_consumed'; chat_id: number; worker_id: string; owner_user_id: number }
+  | { type: 'chat_conversation_worker_delivery'; chat_id: number; worker_id: string; view_id: string; voice_request_id: string; status: 'started' | 'busy' | 'missing' }
   | { type: 'chat_agent_token'; chat_id: number; agent_id: number | null; text: string }
   | { type: 'chat_agent_reasoning'; chat_id: number; agent_id: number | null; text: string }
-  | { type: 'chat_agent_done'; chat_id: number; agent_id: number | null; owner_user_id: number; initiator_user_id: number; is_voice?: boolean; view_id?:string; voice_request_id?: string; result: any }
+  | { type: 'chat_agent_done'; chat_id: number; agent_id: number | null; owner_user_id: number; initiator_user_id: number; is_voice?: boolean; view_id?:string; voice_request_id?: string; conversation_worker_result?: boolean; result: any }
   | { type: 'chat_agent_error'; chat_id: number; agent_id: number | null; initiator_user_id?: number; is_voice?: boolean; view_id?: string; voice_request_id?: string; error: string; message?: string }
   | { type: 'room_message_variant_changed'; chat_id: number; message: Message; initiator_user_id: number }
+  | { type: 'chat_conversation_playback_interrupted'; chat_id: number; message: Message }
+  | { type: 'chat_subagent_trace'; chat_id: number; message_id?: number; variant_index?: number; trace: SubagentTrace }
   | { type: 'chat_intermediate'; chat_id: number; text: string }
   | { type: 'chat_tool_status'; chat_id: number; text: string; call?: ToolCall }
   | { type: 'chat_intuition'; chat_id: number; agent_id: number | null; snapshot: import('./intuition-service').IntuitionSnapshot | null }
@@ -1478,6 +1505,12 @@ export function initWebSocket(callbacks?: WsCallbacks) {
         case 'mcp_local_synced':
           window.dispatchEvent(new CustomEvent('mcp-local-sync',{detail:{error:msg.error||null}}));
           break;
+        case 'chat_conversation_worker_ready':
+        case 'chat_conversation_playback_interrupted':
+        case 'chat_subagent_trace':
+        case 'chat_conversation_worker_delivery_failed':
+        case 'chat_conversation_worker_consumed':
+        case 'chat_conversation_worker_delivery':
         case 'chat_agent_start':
         case 'chat_agent_token':
         case 'chat_agent_reasoning':
@@ -1670,6 +1703,8 @@ type ChatTriggerInput = {
   displayManifest?: { moods: string[]; reactions: string[] };
   currentDisplayState?: DisplayStatePayload | null;
   isVoice?: boolean;
+  conversation_mode?: boolean;
+  conversation_playback?: ConversationPlayback;
   voiceRequestId?: string;
   preferredModel?: string | null;
   regenerate_hint?: string;
@@ -1693,6 +1728,10 @@ function serializeChatTrigger(payload: Omit<ChatTriggerInput, 'chatId'> & { chat
   if (payload.displayManifest) msg.display_manifest = payload.displayManifest;
   if (payload.currentDisplayState) msg.current_display_state = payload.currentDisplayState;
   if (payload.isVoice) msg.is_voice = true;
+  if (payload.conversation_mode) {
+    msg.conversation_mode = true;
+    if (payload.conversation_playback) msg.conversation_playback = payload.conversation_playback;
+  }
   if (payload.voiceRequestId) msg.voice_request_id = payload.voiceRequestId;
   if (payload.preferredModel) msg.preferred_model = payload.preferredModel;
   if (payload.regenerate_hint) msg.regenerate_hint = payload.regenerate_hint;

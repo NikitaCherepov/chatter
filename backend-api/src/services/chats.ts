@@ -178,6 +178,11 @@ export const getUserChatById = (userId: number, chatId: number) => db.prepare(`
   WHERE user_id = ? AND id = ?
 `).get(userId, chatId) as { id: number; user_id: number; title: string; created_at: string; updated_at: string } | undefined;
 
+export const ownsPersonalChat = (userId: number, chatId: number): boolean =>
+  Number.isSafeInteger(chatId) && chatId > 0 && Boolean(db.prepare(
+    'SELECT 1 FROM user_chats WHERE id = ? AND user_id = ? AND COALESCE(room_enabled, 0) = 0',
+  ).get(chatId, userId));
+
 export const ensureActiveChat = (userId: number) => {
   const user = db.prepare('SELECT active_chat_id, language FROM users WHERE id = ?').get(userId) as { active_chat_id: number | null; language: string | null } | undefined;
 
@@ -1386,7 +1391,13 @@ export const getChatMessages = (userId: number, chatId: number, limit = 20, offs
   return rows.reverse().map(messageRowToDto);
 };
 
+function conversationInterruption(usageJson: string | null): MessageUsage['conversation_interrupted'] {
+  if (!usageJson) return;
+  try { return (JSON.parse(usageJson) as MessageUsage | null)?.conversation_interrupted; } catch { return; }
+}
+
 const messageRowToDto = (row: any): MessageDto => {
+    const interrupted = conversationInterruption(row.usage_json);
     let parsedImages: MessageImage[] | null = null;
     if (row.images) {
       try { parsedImages = JSON.parse(row.images); } catch { parsedImages = null; }
@@ -1443,17 +1454,17 @@ const messageRowToDto = (row: any): MessageDto => {
       timeline_index: row.timeline_index,
       user_id: row.user_id,
       role: row.role,
-      content: row.content,
+      content: interrupted?.heard_text ?? row.content,
       questionnaire_response: (() => {
         try { return JSON.parse((row as typeof row & { questionnaire_response: string | null }).questionnaire_response || 'null'); } catch { return null; }
       })(),
       reasoning_content: row.reasoning_content,
       tool_calls: parsedToolCalls,
-      intermediate_messages: intermediateMessages,
-      work_log: workLog,
+      intermediate_messages: interrupted ? [] : intermediateMessages,
+      work_log: interrupted ? workLog.filter(step => step.type !== 'message') : workLog,
       images: parsedImages,
       attachments: parsedAttachments,
-      audio: parsedAudio,
+      audio: interrupted ? null : parsedAudio,
       telegram_chat_id: row.telegram_chat_id,
       telegram_message_id: row.telegram_message_id,
       created_at: toUnix(row.created_at),
@@ -1499,6 +1510,43 @@ export const getChatMessageVariants = (userId: number, chatId: number, messageId
     viewer_audio: null,
   }));
 };
+
+export function markConversationPlaybackInterrupted(userId: number, chatId: number, message: MessageDto, heardText: string): MessageDto | undefined {
+  if (!ownsPersonalChat(userId, chatId) || !message.usage) return;
+  const variant = message.variant_index ?? 0;
+  const usage = JSON.stringify({ ...message.usage, conversation_interrupted: { heard_text: heardText } });
+  const changed = db.transaction(() => {
+    const updated = db.prepare(`UPDATE chat_messages SET usage_json = ?
+      WHERE id = ? AND chat_id = ? AND user_id = ? AND role = 'assistant'
+        AND active_variant_index = ? AND content = ?`)
+      .run(usage, message.id, chatId, userId, variant, message.content);
+    if (!updated.changes) return false;
+    db.prepare(`UPDATE chat_message_variants SET usage_json = ?
+      WHERE message_id = ? AND variant_index = ? AND content = ?`)
+      .run(usage, message.id, variant, message.content);
+    return true;
+  })();
+  if (changed) return getChatMessages(userId, chatId, 100, 0).find(item => item.id === message.id);
+}
+
+export function updateChatSubagentTrace(
+  userId: number, chatId: number, id: number, variant: number, trace: import('./subagents/types.js').SubagentTraceEntry,
+): boolean {
+  if (!trace.tool_call_id) return false;
+  return db.transaction(() => {
+    const row = db.prepare(`SELECT v.subagents_json FROM chat_message_variants v JOIN chat_messages m ON m.id = v.message_id
+      WHERE m.id = ? AND m.chat_id = ? AND m.user_id = ? AND m.role = 'assistant' AND v.variant_index = ?`)
+      .get(id, chatId, userId, variant) as { subagents_json: string | null } | undefined;
+    if (!row) return false;
+    const traces = JSON.parse(row.subagents_json || '[]') as import('./subagents/types.js').SubagentTraceEntry[];
+    const serialized = JSON.stringify([...traces.filter(item => item.tool_call_id !== trace.tool_call_id), trace]);
+    db.prepare('UPDATE chat_message_variants SET subagents_json = ? WHERE message_id = ? AND variant_index = ?')
+      .run(serialized, id, variant);
+    db.prepare('UPDATE chat_messages SET subagents_json = ? WHERE id = ? AND active_variant_index = ?')
+      .run(serialized, id, variant);
+    return true;
+  })();
+}
 
 /** Resolve against the current source variant; repeat inside the insertion transaction. */
 export function resolveQuestionnaireSubmission(userId: number, chatId: number, value: unknown): QuestionnaireResponse {
@@ -1918,9 +1966,13 @@ export const getChatMessageOwner = (messageId: number): number | null => {
  * Используется в sendMessageThroughAi для добавления токенов в AiSendResult,
  * чтобы клиент получил их в `done` событии без повторного запроса.
  */
-export const getMessageTokens = (messageId: number): { token_count: number; reasoning_tokens: number } => {
-  const row = db.prepare('SELECT token_count, reasoning_tokens FROM chat_messages WHERE id = ?').get(messageId) as { token_count: number; reasoning_tokens: number } | undefined;
-  return { token_count: row?.token_count ?? 0, reasoning_tokens: row?.reasoning_tokens ?? 0 };
+export const getMessageTokens = (messageId: number) => {
+  const row = db.prepare('SELECT token_count, reasoning_tokens, timeline_index FROM chat_messages WHERE id = ?')
+    .get(messageId) as { token_count: number; reasoning_tokens: number; timeline_index: number } | undefined;
+  return {
+    token_count: row?.token_count ?? 0, reasoning_tokens: row?.reasoning_tokens ?? 0,
+    ...(typeof row?.timeline_index === 'number' ? { message_timeline_index: row.timeline_index } : {}),
+  };
 };
 
 export type ChatMediaItem = {
@@ -2044,7 +2096,7 @@ export const getAllUserMedia = (userId: number, limit = 100, offset = 0): ChatMe
  *
  * Возвращает массив сообщений {role, content?, tool_calls?, tool_call_id?, name?}.
  */
-function expandAssistantMessage(content: string, toolCallsJson: string | null): any[] {
+function expandAssistantMessage(content: string, toolCallsJson: string | null, interrupted = false): any[] {
   // Нет tool_calls — обычное текстовое сообщение
   let parsed: any = null;
   if (toolCallsJson) {
@@ -2073,7 +2125,7 @@ function expandAssistantMessage(content: string, toolCallsJson: string | null): 
     if (hasToolCalls) {
       messages.push({
         role: 'assistant',
-        content: iter.content && iter.content.length > 0 ? iter.content : null,
+        content: !interrupted && iter.content && iter.content.length > 0 ? iter.content : null,
         tool_calls: iter.tool_calls.map(tc => ({
           id: tc.id ?? `call_${iter.step}_${tc.name}`,
           type: 'function',
@@ -2098,7 +2150,7 @@ function expandAssistantMessage(content: string, toolCallsJson: string | null): 
       }
     }
 
-    if (!hasToolCalls) {
+    if (!hasToolCalls && !interrupted) {
       // Для финальной итерации берём content из колонки БД — он может быть
       // отредактирован пользователем через editUserMessage (обновляется только
       // chat_messages.content, не tool_calls_json). Колонка также единственный
@@ -2114,6 +2166,7 @@ function expandAssistantMessage(content: string, toolCallsJson: string | null): 
     }
   }
 
+  if (interrupted && content) messages.push({ role: 'assistant', content });
   return messages;
 }
 
@@ -2388,7 +2441,8 @@ export const getHistoryForAi = (
       }
       continue;
     }
-    const expanded = expandAssistantMessage(row.content, row.tool_calls_json);
+    const interrupted = conversationInterruption(row.usage_json);
+    const expanded = expandAssistantMessage(interrupted?.heard_text ?? row.content, row.tool_calls_json, Boolean(interrupted));
 
     // Assistant images (скриншоты, generate_image) не добавляются в AI-контекст.
     // image_url в role: 'assistant' не поддерживается многими провайдерами,

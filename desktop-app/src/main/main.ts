@@ -38,6 +38,7 @@ import util from 'util';
 import ffmpeg from 'fluent-ffmpeg';
 import ffmpegStatic from 'ffmpeg-static';
 import { WakeWordOnnxService } from './wakeword';
+import { ConversationTurnDetector, ConversationTurnModels } from './conversation-turn';
 import { connectChatGptOnDesktop } from './chatgpt-auth';
 import { getTextMenuItems, type TextMenuAction } from './text-context-menu';
 import { editFileLines } from './file-edit';
@@ -1447,9 +1448,36 @@ function showMainWindow(chatId?: number) {
   }
 }
 
+type VoiceTrayState = { viewId: string; chatId: number; status: string; micAction: string; endAction: string; openAction: string };
+let voiceTray: VoiceTrayState | undefined;
+
+ipcMain.handle('voice:tray-state', (event, viewId: string, value: VoiceTrayState | null) => {
+  assertTrustedIpcSender(event);
+  if (event.sender !== mainWindow?.webContents || typeof viewId !== 'string') return;
+  if (value === null) {
+    if (voiceTray?.viewId !== viewId) return;
+    voiceTray = undefined;
+  } else {
+    if (!value || !Number.isSafeInteger(value.chatId) || ![value.status, value.micAction, value.endAction, value.openAction]
+      .every(label => typeof label === 'string' && label.length > 0 && label.length <= 120)) return;
+    voiceTray = { ...value, viewId };
+  }
+  rebuildTrayMenu();
+});
+
 function rebuildTrayMenu() {
   if (!tray) return;
+  const voice = voiceTray;
+  const signalVoice = (action: 'mute' | 'end' | 'open') => mainWindow?.webContents.send('voice:tray-action', { viewId: voice?.viewId, action });
+  tray.setToolTip(voice ? 'Chatter · ' + voice.status : 'Chatter');
   tray.setContextMenu(Menu.buildFromTemplate([
+    ...(voice ? [
+      { label: voice.status, enabled: false },
+      { label: voice.openAction, click: () => { showMainWindow(); signalVoice('open'); } },
+      { label: voice.micAction, click: () => signalVoice('mute') },
+      { label: voice.endAction, click: () => signalVoice('end') },
+      { type: 'separator' as const },
+    ] : []),
     { label: trayLabels.open, click: () => showMainWindow() },
     ...Array.from(widgetTrayIcons, ([id, entry]) => ({
       label: entry.name, click: () => nativeWidgets.toggleTray(tray?.getBounds(), id),
@@ -2017,6 +2045,10 @@ function createWindow() {
     isQuitting = true;
   });
 
+  const clearVoiceTray = () => { if (voiceTray) { voiceTray = undefined; rebuildTrayMenu(); } };
+  mainWindow.webContents.on('did-start-navigation', (_event, _url, inPlace, isMainFrame) => { if (isMainFrame && !inPlace) clearVoiceTray(); });
+  mainWindow.webContents.on('render-process-gone', clearVoiceTray);
+  mainWindow.once('closed', clearVoiceTray);
   mainWindow.on('focus', closeConfirmationNotificationWindows);
 
   mainWindow.on('closed', () => {
@@ -2842,6 +2874,52 @@ function createWindow() {
       return;
     }
     getWakewordService().processAudioChunk(buffer);
+  });
+
+  let turnModels: ConversationTurnModels | undefined;
+  let conversationAudio: { id: string; generation: number; detector?: ConversationTurnDetector } | undefined;
+  const owner = mainWindow.webContents;
+  const disposeConversationAudio = () => {
+    conversationAudio?.detector?.stop();
+    conversationAudio = undefined;
+  };
+  owner.on('render-process-gone', disposeConversationAudio);
+  owner.once('destroyed', disposeConversationAudio);
+
+  const resetTurnDetector = async (session: NonNullable<typeof conversationAudio>, generation: number) => {
+    session.detector?.stop();
+    session.detector = undefined;
+    session.generation = generation;
+    turnModels ??= new ConversationTurnModels(getWakewordModelsDir());
+    const models = turnModels;
+    const vad = await models.createVad();
+    if (conversationAudio !== session || session.generation !== generation) return;
+    session.detector = new ConversationTurnDetector(vad, models, result => {
+      if (!owner.isDestroyed()) owner.send('conversation-turn:event', { ...result, id: session.id, generation });
+    });
+  };
+  ipcMain.handle('conversation-turn:start', async (event, id: unknown) => {
+    assertTrustedIpcSender(event);
+    if (event.sender !== owner || typeof id !== 'string' || id.length !== 36) throw Error('invalid_conversation_audio');
+    disposeConversationAudio();
+    const session = { id, generation: 0 };
+    conversationAudio = session;
+    await resetTurnDetector(session, 0);
+  });
+  ipcMain.on('conversation-turn:reset', (event, id: unknown, generation: unknown) => {
+    const session = conversationAudio;
+    if (!isTrustedIpcSender(event) || event.sender !== owner || !session || session.id !== id
+      || typeof generation !== 'number' || !Number.isSafeInteger(generation) || generation <= session.generation) return;
+    void resetTurnDetector(session, generation).catch(error => console.warn('[conversation-turn] reset failed:', error));
+  });
+  ipcMain.on('conversation-turn:stop', (event, id: unknown) => {
+    if (isTrustedIpcSender(event) && event.sender === owner && conversationAudio?.id === id) disposeConversationAudio();
+  });
+  ipcMain.on('conversation-turn:pcm', (event, id: unknown, generation: unknown, buffer: unknown) => {
+    const session = conversationAudio;
+    if (!isTrustedIpcSender(event) || event.sender !== owner || !session || session.id !== id
+      || session.generation !== generation || !(buffer instanceof ArrayBuffer) || buffer.byteLength !== 2048) return;
+    session.detector?.process(new Int16Array(buffer));
   });
 
   const { engines: speechEngines, listModels } = createLocalSpeechEngines(bundledModelsPath(), speechModels,

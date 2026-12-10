@@ -27,19 +27,25 @@ console.log('PASS: desktop list/folder/task reads do not create or select Telegr
 // Exercise the real HTTP handler and the lifetime of an already-open fallback response.
 const queued: any[] = [];
 const streams = new Map<number, Set<Function>>();
+const broadcast: { id: number; event: any }[] = [];
 const userId = 7, chatId = 2;
 const streamId = 'c0d80000-0000-4000-8000-000000000001';
 const requestId = 'c0d80000-0000-4000-8000-000000000002';
 let emitCurrent: (payload: any) => void = () => { throw Error('missing running turn'); };
 Object.assign(shared, {
+  conversationOptions: (_owner: number, _chat: number, _view: string, _request: string, _emit: Function) => ({ conversationMode: true }),
   ownsPersonalChat: (owner: number, id: number) => owner === userId && id === chatId,
   isQueueId: (value: string) => value === streamId || value === requestId,
   MAX_IMAGE_ATTACHMENTS_PER_REQUEST: 3, MAX_IMAGE_ATTACHMENTS_TOTAL_BYTES: 100,
   getUserById: () => ({}), getEnabledMacros: () => [], parseFeatureFlags: () => ({}),
   parseUiSettings: () => ({}), resolveDiceForceValue: () => undefined, parseNewspaperChatView: () => null,
   isRoomChat: () => false, personalChatStreams: streams,
+  getChatAgentForResponse: () => ({ owner_user_id: userId, name: 'Room assistant' }),
   runChatSteps: async (_id: number, _steps: any[], emit: typeof emitCurrent) => { emitCurrent = emit; },
-  broadcastToChat: (id: number, event: any) => streams.get(id)?.forEach(listener => listener(event, JSON.stringify(event))),
+  broadcastToChat: (id: number, event: any) => {
+    broadcast.push({ id, event });
+    streams.get(id)?.forEach(listener => listener(event, JSON.stringify(event)));
+  },
   enqueuePendingChatMessage: (id: number, step: any, emit: typeof emitCurrent, request: string, stream: string, mode: string) => {
     queued.push({ id, step, emit, request, stream, mode });
     return { id: request, text: step.prompt };
@@ -55,7 +61,8 @@ await send({ body }, { ...response(), setHeader() {}, on(_event: string, fn: () 
 assert.equal(closed, false, 'the fallback response can carry subsequent runs');
 for (const delivery of ['next', 'interrupt']) {
   const ack = response();
-  await send({ body: { ...body, text: 'Next message', delivery, request_id: requestId, stream_id: streamId } }, ack);
+  await send({ body: { ...body, text: 'Next message', delivery, request_id: requestId, stream_id: streamId,
+    is_voice: true, conversation_mode: true, voice_request_id: 'spoken-followup' } }, ack);
   assert.equal(ack.code, 202);
   const accepted = queued.at(-1);
   assert.equal(accepted.mode, delivery === 'next' ? 'queue' : 'now');
@@ -64,6 +71,9 @@ for (const delivery of ['next', 'interrupt']) {
   assert.equal(accepted.step.ownerUserId, userId);
   assert.equal(accepted.step.options.preferredModel, body.preferred_model);
   assert.equal(accepted.step.options.clientViewId, body.view_id);
+  assert.equal(accepted.step.options.isVoice, true);
+  assert.equal(accepted.step.options.conversationMode, true);
+  assert.equal(accepted.step.options.voiceRequestId, 'spoken-followup');
 }
 emitCurrent({ type: 'chat_agent_done' });
 queued[1].emit({ type: 'chat_user_message_saved' });
@@ -76,3 +86,22 @@ await send({ body: { ...body, chat_id: 3, delivery: 'interrupt' } }, denied);
 assert.equal(denied.code, 404);
 assert.equal(queued.length, 2);
 console.log('PASS: ordinary HTTP send queues or interrupts with the original chat settings; private SSE follows the queue until idle');
+
+for (const request of [{ ...body, agent_id: 14 }, { ...body, is_desktop: false }]) {
+  const writes: string[] = [];
+  const fallback = { ...response(), writableEnded: false, setHeader() {},
+    write(line: string) { writes.push(line); }, end() { this.writableEnded = true; } };
+  await send({ body: request }, fallback);
+  assert.equal(fallback.writableEnded, true);
+  const before = broadcast.length;
+  const priorWrites = writes.length;
+  emitCurrent({ type: 'chat_subagent_trace', stream_id: streamId, trace: { background_status: 'running' } });
+  emitCurrent({ type: 'chat_agent_token', text: 'Obsolete run token' });
+  assert.equal(broadcast.length, before, 'transient events stay scoped to the original HTTP stream');
+  const event = { type: 'chat_subagent_trace', chat_id: chatId, message_id: 18, variant_index: 1,
+    trace: { tool_call_id: 'call-1', background_status: 'completed' } };
+  emitCurrent(event);
+  assert.equal(writes.length, priorWrites, 'a persisted trace cannot write to closed SSE');
+  assert.deepEqual(broadcast.slice(before), [{ id: chatId, event }]);
+}
+console.log('PASS: persisted subagent traces outlive SSE-only sends for default and explicit agents');

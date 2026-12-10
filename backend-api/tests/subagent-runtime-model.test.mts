@@ -128,6 +128,18 @@ try {
   for (const [tool, params] of [['spawn_subagent', spawn], ['invoke_subagent', invoke]] as const) {
     await assert.rejects(callRuntimeTool(81, tool, params, signal(), chatId), /runtime_tool_unavailable/);
   }
+  const beforeRestrictedVoice = chatRequests.length;
+  await ai.sendMessageThroughAi(81, 'Restricted voice request', chatId, {
+    isDesktop: true, isVoice: true, conversationMode: true, skipHistory: true, skipUserHistory: true, countAsUserMessage: false,
+  });
+  const restrictedVoiceCalls = chatRequests.slice(beforeRestrictedVoice) as Array<{
+    tools?: Array<{ function: { name: string } }>; messages: Array<{ content: string }>;
+  }>;
+  assert.ok(restrictedVoiceCalls.length > 0);
+  for (const call of restrictedVoiceCalls) {
+    assert.ok(!call.tools?.some(tool => /^(spawn|clarify|cancel)_subagent$/.test(tool.function.name)));
+    assert.ok(call.messages[0].content.includes('background work is unavailable'));
+  }
   assert.equal(selections.length, 3, 'restricted chat cannot trigger the subagent');
 
   setPreference(81, 'removed-model', 'auto');
@@ -147,6 +159,25 @@ try {
   abort.abort();
   await assert.rejects(callRuntimeTool(81, 'spawn_subagent', spawn, abort.signal), { name: 'AbortError' });
   assert.equal(selections.length, 5);
+  setPreference(81, 'subagent-manual', 'high');
+  const background = await callRuntimeTool(81, 'invoke_subagent', { ...invoke, background: true }, signal()) as { status: string; subagent_id: string };
+  assert.equal(background.status, 'started');
+  const args = { subagent_id: background.subagent_id };
+  assert.deepEqual(await callRuntimeTool(82, 'get_subagent_status', args, signal()), { status: 'missing' });
+  await assert.rejects(callRuntimeTool(81, 'get_subagent_status', args, signal(), chatId), /runtime_tool_unavailable/);
+  updateChatMemorySettings(81, chatId, { roleplay_mode: 0 });
+  assert.deepEqual(await callRuntimeTool(81, 'get_subagent_status', args, signal(), chatId), { status: 'missing' });
+  const deadline = AbortSignal.timeout(2_000);
+  let backgroundStatus = await callRuntimeTool(81, 'get_subagent_status', args, signal()) as { status: string; answer?: string };
+  while (backgroundStatus.status === 'working') {
+    deadline.throwIfAborted();
+    await new Promise(resolve => setImmediate(resolve));
+    backgroundStatus = await callRuntimeTool(81, 'get_subagent_status', args, signal()) as typeof backgroundStatus;
+  }
+  assert.equal(backgroundStatus.status, 'completed');
+  assert.equal(backgroundStatus.answer, 'Subagent fixture answer');
+  assert.deepEqual(selections.at(-1), { model: 'subagent-manual', reasoning: 'high', actor: 81 });
+
   const quotaUser = 83;
   const now = Math.floor(Date.now() / 1000);
   db.prepare(`INSERT INTO users (id,name,status,weekly_tokens_quota,weekly_tokens_used,weekly_window_started_at)

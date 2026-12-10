@@ -54,6 +54,7 @@ type SubagentExtra = {
   availableToolDefs?: any[];
   currentModelSupportsVision?: boolean;
   directImageSink?: { items: DirectToolImage[] };
+  attachmentReadContext?: SubagentContext['attachmentReadContext'];
 };
 
 type RunToolFn = (
@@ -71,6 +72,7 @@ type RunToolFn = (
   subagentExtra?: SubagentExtra,
   autoRejectHitl?: boolean,
   userImages?: Array<{ base64: string; mimeType: string }>,
+  billingUserId?: number,
 ) => Promise<string>;
 
 /**
@@ -142,6 +144,8 @@ export interface RunSubagentParams {
   context?: Record<string, any>;
   /** Execution context (userId, desktop, etc.). */
   ctx: SubagentContext;
+  /** Drain follow-up instructions queued while a background subagent is running. */
+  takeClarifications?: () => string[];
 }
 
 /**
@@ -163,7 +167,8 @@ function resolveMode(ctx: SubagentContext): 'pro' {
  * This function is called from the main agent's `runTool` handler for `invoke_subagent`.
  */
 export async function runSubagent(params: RunSubagentParams): Promise<SubagentResult> {
-  const { agentName, agent: directAgent, task, context, ctx } = params;
+  const { agentName, agent: directAgent, task, context, ctx, takeClarifications } = params;
+  const deliverBufferedAction = ctx.onBufferedDesktopAction ?? ctx.onDesktopAction;
 
   if (!_runCompletion || !_runTool) {
     throw new Error('Subagent runner not initialised. Call initSubagentRunner() first.');
@@ -261,12 +266,13 @@ export async function runSubagent(params: RunSubagentParams): Promise<SubagentRe
   const sharedToolNames = agent.sharedTools || [];
   // Resolve shared tool definitions: prefer runtime defs (includes serverOnlyTools, desktopOnlyTools, etc.),
   // fall back to the static _toolDefinitions if runtime defs weren't provided.
-  const sharedToolSource = (ctx.runtimeToolDefs && ctx.runtimeToolDefs.length > 0)
-    ? ctx.runtimeToolDefs
+  const sharedToolSource = (ctx.restrictSharedTools || ctx.runtimeToolDefs?.length)
+    ? ctx.runtimeToolDefs ?? []
     : (_toolDefinitions as unknown as any[]);
   const sharedToolDefs = sharedToolSource.filter(
     (t: any) => sharedToolNames.includes(t?.function?.name || '')
   );
+  const permittedSharedToolNames = new Set(sharedToolDefs.map(tool => tool.function.name));
 
   const allToolDefs = [...directToolDefs, ...sharedToolDefs].map(definition => imageToolSchema(definition, supportsVision));
 
@@ -282,6 +288,13 @@ export async function runSubagent(params: RunSubagentParams): Promise<SubagentRe
     { role: 'system', content: agent.systemPrompt },
     { role: 'user', content: userMessageParts.join('\n\n') },
   ];
+  const appendClarifications = () => {
+    const clarifications = takeClarifications?.() ?? [];
+    for (const clarification of clarifications) {
+      messages.push({ role: 'user', content: clarification });
+    }
+    return clarifications.length > 0;
+  };
 
   // 4. Agent loop
   const toolCallsHistory: SubagentResult['toolCallsHistory'] = [];
@@ -293,6 +306,7 @@ export async function runSubagent(params: RunSubagentParams): Promise<SubagentRe
   try {
   for (let loop = 0; loop < maxLoops; loop++) {
     _throwIfAborted(ctx.signal);
+    appendClarifications();
 
     const latestUsage = usageCalls[usageCalls.length - 1];
     const finalizeForQuota = !quotaFinalizationIssued
@@ -330,6 +344,13 @@ export async function runSubagent(params: RunSubagentParams): Promise<SubagentRe
       trackedCompletion(requestPayload),
       ctx.signal,
     );
+    _throwIfAborted(ctx.signal);
+
+    // Let the model reconsider any proposed tools or final answer after a clarification.
+    if (appendClarifications()) {
+      if (finalizeForQuota) quotaFinalizationIssued = false;
+      continue;
+    }
 
     const response = completion?.response;
     const message = response?.choices?.[0]?.message;
@@ -417,6 +438,7 @@ export async function runSubagent(params: RunSubagentParams): Promise<SubagentRe
         if (ctx.onToolStatus) {
           try { await ctx.onToolStatus(statusMsg); } catch {}
         }
+        _throwIfAborted(ctx.signal);
 
         let toolContent: string;
         try {
@@ -468,6 +490,7 @@ export async function runSubagent(params: RunSubagentParams): Promise<SubagentRe
       if (ctx.onToolStatus) {
         try { await ctx.onToolStatus(statusMsg); } catch {}
       }
+      _throwIfAborted(ctx.signal);
 
       const directTool = directToolsMap.get(toolName);
       if (directTool) {
@@ -485,7 +508,7 @@ export async function runSubagent(params: RunSubagentParams): Promise<SubagentRe
           console.warn(`[subagent:${resolvedAgentName}] direct tool "${toolName}" error:`, err?.message || err);
           toolContent = JSON.stringify({ status: 'error', message: err?.message || String(err) });
         }
-      } else if (sharedToolNames.includes(toolName)) {
+      } else if (ctx.restrictSharedTools ? permittedSharedToolNames.has(toolName) : sharedToolNames.includes(toolName)) {
         // Shared tool — delegate to the main agent's runTool
         // This ensures auto-approve policies, HitL confirmations, sudo passwords, etc.
         // Pass the full canonical account record for plan checks and feature flags.
@@ -509,7 +532,7 @@ export async function runSubagent(params: RunSubagentParams): Promise<SubagentRe
               undefined, // displayStateSink
               ctx.desktopActionSink, // desktopActionSink — for tools that still write to it
               undefined, // mapUpdateSink
-              undefined, // activeMacros
+              ctx.activeMacros,
               ctx.signal,
               // subagentExtra — forwards the internal context into runTool.
               // This routes the HitL confirmation card to the channel that
@@ -528,7 +551,14 @@ export async function runSubagent(params: RunSubagentParams): Promise<SubagentRe
                 availableToolDefs: ctx.runtimeToolDefs,
                 currentModelSupportsVision: supportsVision,
                 directImageSink,
+                attachmentReadContext: ctx.attachmentReadContext && {
+                  ...ctx.attachmentReadContext,
+                  getLatestPromptTokens: () => usageCalls.at(-1)?.prompt_tokens,
+                },
               },
+              ctx.autoRejectHitl,
+              ctx.userImages,
+              ctx.billingUser?.id,
             ),
             ctx.signal,
           );
@@ -542,8 +572,8 @@ export async function runSubagent(params: RunSubagentParams): Promise<SubagentRe
         // sink (legacy branch without subagentExtra.onDesktopAction). If the value
         // is unchanged, the card has already been sent from inside _runTool via
         // subagentExtra.onDesktopAction — re-sending would duplicate it in chat.
-        if (ctx.desktopActionSink?.value && ctx.desktopActionSink.value !== sinkBefore && ctx.onDesktopAction) {
-          await ctx.onDesktopAction(ctx.desktopActionSink.value);
+        if (ctx.desktopActionSink?.value && ctx.desktopActionSink.value !== sinkBefore && deliverBufferedAction) {
+          await deliverBufferedAction(ctx.desktopActionSink.value);
           ctx.desktopActionSink.value = null;
         }
       } else {
@@ -583,8 +613,8 @@ export async function runSubagent(params: RunSubagentParams): Promise<SubagentRe
       });
 
       // Dispatch desktop action if shared tool produced one
-      if (ctx.desktopActionSink?.value && ctx.onDesktopAction) {
-        await ctx.onDesktopAction(ctx.desktopActionSink.value);
+      if (ctx.desktopActionSink?.value && deliverBufferedAction) {
+        await deliverBufferedAction(ctx.desktopActionSink.value);
         ctx.desktopActionSink.value = null;
       }
     }

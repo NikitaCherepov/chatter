@@ -24,6 +24,7 @@ const requests: any[] = [];
 const partialReply = 'The first build check is complete.';
 let onFirstInterruptedRequest: (() => void) | undefined;
 let heldResponseFinished = false;
+let conversationReply: ((body: any) => Promise<any>) | undefined;
 const upstream = http.createServer(async (req, res) => {
   let data = '';
   for await (const chunk of req) data += chunk;
@@ -66,7 +67,7 @@ const upstream = http.createServer(async (req, res) => {
     res.on('close', () => clearTimeout(timer));
     return;
   }
-  const message = summary
+  const message = conversationReply ? await conversationReply(body) : summary
     ? {
         role: 'assistant',
         content:
@@ -199,6 +200,102 @@ try {
     requests.length = 0;
   };
   const timeline = (chatId: number) => chats.getChatMessages(81, chatId).map(m => [m.role, m.content]);
+
+  // Hold a real subagent provider call open while another spoken turn uses the
+  // same chat. Only the model is simulated; the queue, tools and SQLite are real.
+  const { conversationOptions, conversationWorkerReady, deliverConversationWorkerResult, endConversationWork } = await import('../src/services/conversation-chat.js');
+  const talkChat = await create();
+  const events: any[] = [];
+  const latch = () => {
+    let resolve!: () => void;
+    const promise = new Promise<void>(done => { resolve = done; });
+    return { promise, resolve };
+  };
+  const { promise: workerEntered, resolve: markEntered } = latch();
+  const { promise: releaseWorker, resolve: finishWorker } = latch();
+  const { promise: reportSaved, resolve: markSaved } = latch();
+  const { promise: reportReady, resolve: markReady } = latch();
+  const onEvent = (e: Record<string, unknown>) => {
+    events.push(e);
+    if (e.type === 'chat_agent_done' && e.conversation_worker_result) markSaved();
+    if (e.type === 'chat_conversation_worker_ready') markReady();
+  };
+  const speak = (prompt: string, voiceId: string, playback?: { stream_id: string; heard_text: string }) => runChatSteps(talkChat, [{
+    ...step(prompt), options: { ...options, isVoice: true, clientViewId: 'desk', voiceRequestId: voiceId,
+      ...conversationOptions(81, talkChat, 'desk', onEvent, playback) },
+  }], onEvent);
+  const talk = (content: string) => ({ role: 'assistant', content });
+  let exposedWorkerTools: string[] | undefined;
+  mode = 'conversation';
+  conversationReply = async body => {
+    const tools = (body.tools ?? []).map((t: any) => t.function.name);
+    if (!tools.includes('spawn_subagent')) {
+      exposedWorkerTools = tools;
+      markEntered();
+      await releaseWorker;
+      return talk('The check is complete.');
+    }
+    if (body.messages.at(-1).role === 'tool') return talk('Checking.');
+    const currentText = String(body.messages.at(-1).content);
+    if (currentText.includes('Second question')) return talk('Second answer.');
+    if (currentText.includes('[Private conversation context]')) {
+      assert.deepEqual(tools, ['spawn_subagent', 'clarify_subagent', 'cancel_subagent']);
+      assert.ok(currentText.includes('The check is complete.'));
+      assert.ok(body.messages.some((m: any) => m.content === 'Second question'));
+      if (currentText.includes('I could not hear that')) {
+        assert.ok(currentText.includes('"heard_text":""'));
+        return talk('The clock check finished.');
+      }
+      return talk('I finished checking the clock.');
+    }
+    return { role: 'assistant', content: '', tool_calls: [
+      { id: 'delegate', type: 'function', function: { name: 'spawn_subagent', arguments: JSON.stringify({ task: 'Check the clock.' }) } },
+    ] };
+  };
+  const timeout = AbortSignal.timeout(15_000);
+  const timedOut = new Promise<never>((_, reject) => timeout.addEventListener('abort', () => reject(new Error('conversation test timed out')), { once: true }));
+  try {
+    await Promise.race([Promise.all([speak('Check the clock', 'one'), workerEntered]), timedOut]);
+    assert.deepEqual(exposedWorkerTools, ['get_user_time']);
+    await Promise.race([speak('Second question', 'two'), timedOut]);
+    assert.deepEqual(timeline(talkChat).slice(2), [
+      ['user', 'Check the clock'], ['assistant', 'Checking.'], ['user', 'Second question'], ['assistant', 'Second answer.'],
+    ]);
+  } finally {
+    finishWorker();
+  }
+  await Promise.race([reportReady, timedOut]);
+  assert.deepEqual(timeline(talkChat).slice(6), [], 'ready reports stay private until the desktop requests a speaker turn');
+  const workerReady = conversationWorkerReady(81, talkChat, 'desk');
+  assert.ok(workerReady?.worker_id);
+  assert.equal(conversationWorkerReady(81, talkChat, 'another-view'), undefined);
+  assert.equal(deliverConversationWorkerResult(82, talkChat, workerReady.worker_id, 'desk', 'three', onEvent, 'context-model'), 'missing');
+  assert.equal(deliverConversationWorkerResult(81, talkChat, workerReady.worker_id, 'another-view', 'three', onEvent, 'context-model'), 'missing');
+  assert.equal(deliverConversationWorkerResult(81, talkChat, workerReady.worker_id, 'desk', 'three', onEvent, 'context-model'), 'started');
+  assert.equal(deliverConversationWorkerResult(81, talkChat, workerReady.worker_id, 'desk', 'duplicate', onEvent, 'context-model'), 'busy');
+  await Promise.race([reportSaved, timedOut]);
+  assert.equal(conversationWorkerReady(81, talkChat, 'desk'), undefined);
+  assert.deepEqual(timeline(talkChat).slice(6), [['assistant', 'I finished checking the clock.']]);
+  const reports = events.filter(e => e.type === 'chat_agent_done' && e.conversation_worker_result);
+  assert.equal(reports.length, 1);
+  assert.equal(reports[0].view_id, 'desk');
+  assert.equal(reports[0].voice_request_id, 'three');
+  await Promise.race([speak('I could not hear that', 'four', { stream_id: reports[0].stream_id, heard_text: '' }), timedOut]);
+  assert.ok(events.some(e => e.type === 'chat_conversation_playback_interrupted' && e.message.content === ''));
+  assert.equal(timeline(talkChat).at(-1)?.[1], 'The clock check finished.');
+  conversationReply = undefined;
+  assert.throws(() => conversationOptions(82, talkChat, 'desk', onEvent), /personal_chat/);
+  const nextTalk = conversationOptions(81, talkChat, 'desk', onEvent);
+  nextTalk.onConversationWorkerResult({ subagentId: 'failed-attempt', status: 'failed', error: 'test' });
+  nextTalk.onConversationReportDeliveryFailed(nextTalk.getConversationReports());
+  assert.equal(conversationWorkerReady(81, talkChat, 'desk'), undefined, 'failed narration is suppressed for automatic delivery');
+  assert.equal(nextTalk.getConversationReports().length, 1, 'a normal voice turn may still retry the report');
+  endConversationWork(81, talkChat, 'another-view');
+  assert.ok(nextTalk.isConversationActive());
+  endConversationWork(81, talkChat, 'desk');
+  assert.equal(nextTalk.isConversationActive(), false);
+  assert.equal(nextTalk.getConversationReports().length, 0);
+  console.log('PASS: scoped worker handoff, current speaker context, and recovery of a report interrupted before playback');
 
   const queuedChat = await create();
   prepareInterruption('interrupt-text');

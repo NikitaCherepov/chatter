@@ -1,12 +1,15 @@
+import { withSubagentTrace } from './chat-message-cache';
+
 export type RoomStreamSnapshot = {
+  subagents?: import('./api').SubagentTrace[];
   can_queue_messages?: boolean;
   stream_id: string; sequence: number; content: string; reasoning_content: string; tool_status?: string | null; intermediate_messages?: string[]; work_log?: import('./api').WorkLogStep[];
   intuition?: import('./api').MessageUsage['intuition'];
-  is_voice?: boolean; initiator_user_id?: number; view_id?: string; voice_request_id?: string; speech_text?: string;
+  is_voice?: boolean; initiator_user_id?: number; view_id?: string; voice_request_id?: string; speech_text?: string; conversation_worker_result?: boolean;
   agent_id: number | null; prompt_id?: number | null; prompt_name?: string | null;
   prompt_image_url?: string | null; created_at: number; regenerate_message_id?: number | null;
 };
-type Delta = { stream_id?: string; sequence?: number; type: string; text?: string; content?: string; call?: import('./api').ToolCall; snapshot?: unknown };
+type Delta = { stream_id?: string; sequence?: number; type: string; text?: string; content?: string; call?: import('./api').ToolCall; snapshot?: unknown; trace?: import('./api').SubagentTrace };
 
 /** Events newer than an HTTP snapshot are replayed once, in server order. */
 export class RoomStreamBuffer {
@@ -43,6 +46,9 @@ export class RoomStreamBuffer {
       }
       else if (event.type === 'chat_intuition') {
         next.intuition = (event.snapshot ?? null) as RoomStreamSnapshot['intuition'];
+      }
+      else if (event.type === 'chat_subagent_trace' && event.trace) {
+        next.subagents = withSubagentTrace(next.subagents, event.trace);
       }
       else {
         next.tool_status = null;

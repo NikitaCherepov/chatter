@@ -11,10 +11,12 @@ const { ChatStreamBuffer } = require('../../backend-api/src/services/chat-stream
 const page = fs.readFileSync(new URL('../src/renderer/pages/ChatPage.tsx', import.meta.url),'utf8').replace(/\r\n/g,'\n');
 const ast=ts.createSourceFile('ChatPage.tsx',page,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
 const snippets: string[]=[];
+let conversationDelivery = '';
 function find(node:any) {
   if (ts.isVariableStatement(node) && node.declarationList.declarations.some((decl:any)=>['restoreRoomStream','syncLiveVoice','cancelVoiceReply','createVoiceReply'].includes(decl.name.getText(ast)))) snippets.push(node.getText(ast));
   if (ts.isExpressionStatement(node) && ts.isCallExpression(node.expression) && node.expression.expression.getText(ast)==='useEffect') {
     const text=node.getText(ast);
+    if (text.includes('const turn = conversationTurns[0];')) conversationDelivery = text;
     if (text.includes('const status = await api.getRoomStreamStatus') || text.includes('return api.subscribeRoomEvents((event) =>')) snippets.push(text);
   }
   ts.forEachChild(node,find);
@@ -32,6 +34,7 @@ const no = () => {};
 type TestPlayback = { phrases: string[]; stopped: boolean; done?: { id: number; text: string; parts: number[]; content?: string } };
 const playback = new Map<string, TestPlayback>();
 const legacySpoken: number[] = [];
+let workerReady: string[] = [];
 const cachedAudio = { url: '/voice.wav', tts_type: 'cartesia', voice_id: 'test', source_text: 'Вот ответ. Последняя часть без точки' };
 const queueStart = page.indexOf('  const [followupState,');
 const queueEnd = page.indexOf('  // Keep handleSend in ref', queueStart);
@@ -42,6 +45,8 @@ const queueCode = ts.transpileModule('(()=>{const {input,attachedImages,attached
 const context:any = {
   desktopView:{viewId:'main'},voiceRequests:ref(new Map()),liveVoice:ref(undefined),audibleVoice:ref(undefined),legacyVoiceMessage:ref(undefined),pendingActivityRef:ref(new Map()),loadChats:no,
   LiveVoiceReply, matchesVoiceOrigin, composerMountedRef:ref(true),
+  conversationRef:ref(undefined), composerScopeRef:ref({epoch:1}),
+  setWorkerReady:(update:any)=>{workerReady=typeof update==='function'?update(workerReady):update;},
   cleanText,
   createLiveSpeechPlayback:(id:string)=>{
     const work: TestPlayback = {phrases:[],stopped:false};
@@ -347,6 +352,71 @@ emit(sseVoice.snapshot());
 emit(sseVoice.event({type:'chat_agent_token',text:'Первые слова.'}));
 emit({type:'chat_agent_error',is_voice:true,view_id:'main',voice_request_id:'local-request',error:'connection_lost'});
 assert.equal(playback.get(sseVoice.snapshot().stream_id)!.stopped,true,'the fallback transport can cancel only its own voice reply');
+
+// Work arriving while the user is speaking stays private and can be consumed by their next turn.
+const ready = {type:'chat_conversation_worker_ready',...origin, worker_id:'worker-1',owner_user_id:context.user.id};
+const beforeReady = state.messages.length;
+emit(ready);
+assert.equal(workerReady.length,0);
+context.conversationRef.current = {chatId:1,epoch:1,speaking:true};
+emit({...ready,view_id:'side'});
+assert.equal(workerReady.length,0);
+emit(ready); emit(ready);
+assert.deepEqual([...workerReady],['worker-1']);
+assert.equal(state.messages.length,beforeReady);
+emit({...ready,type:'chat_conversation_worker_consumed'});
+assert.equal(workerReady.length,0);
+
+assert.ok(conversationDelivery,'extract actual conversation delivery effect');
+const deliveryCode = ts.transpileModule(conversationDelivery, {compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
+class ApiError extends Error {
+  constructor(readonly code: string) { super(code); }
+}
+const followupRequests: any[] = [];
+const directSends: any[][] = [];
+let rejectInterrupt!: (error: Error) => void;
+const delivery: any = {
+  conversationActive:true, conversationRef:ref({chatId:1,epoch:1,speaking:false,sendingTurn:false}),
+  composerScopeRef:ref({epoch:1}), isRecording:false, isTranscribing:false, roomCreated:false, confirmationComposer:{},
+  sending:true, conversationTurns:[{id:'utterance-1',text:'Reflect this',streamId:'previous-stream'}], workerReady:['worker-1'],
+  ttsPlayback:{status:'idle'}, legacyVoiceMessage:ref(undefined), desktopView:{viewId:'main'}, preferredModel:null,
+  getAvatarManifest:no, currentAvatarStateRef:ref(null), diceMode:'normal', voiceRequests:ref(new Map()),
+  handleSend:async (...args:any[])=>{directSends.push(args);return true;}, cancelVoiceReply:no,
+  t:(key:string)=>key, toast:{error:no}, useEffect:(effect:()=>void)=>effect(),
+  api:{ApiError,createChatFollowup:(request:any)=>{
+    followupRequests.push(request);
+    assert.equal(delivery.voiceRequests.current.get(1)?.id,'utterance-1','voice routing is registered before acceptance');
+    return new Promise((_resolve,reject)=>{rejectInterrupt=reject;});
+  }},
+  setConversationTurns:(update:any)=>{delivery.conversationTurns=update(delivery.conversationTurns);},
+  ttsGetPlaybackState:()=>({status:'idle'}),
+};
+vm.runInNewContext(deliveryCode,delivery);
+vm.runInNewContext(deliveryCode,delivery);
+assert.equal(followupRequests.length,1,'an in-flight utterance cannot be sent twice');
+assert.equal(followupRequests[0].streamId,'previous-stream');
+assert.equal(followupRequests[0].mode,'interrupt');
+assert.equal(followupRequests[0].conversation_mode,true);
+rejectInterrupt(new ApiError('chat_run_finished'));
+await tick();
+assert.equal(delivery.conversationTurns[0].streamId,undefined,'an already-ended stream safely falls back to ordinary send');
+vm.runInNewContext(deliveryCode,delivery);
+assert.equal(directSends.length,0,'wait for a busy chat before the ordinary send');
+delivery.sending=false;
+vm.runInNewContext(deliveryCode,delivery);
+await tick();
+assert.deepEqual(directSends,[['Reflect this','conversation',undefined]]);
+assert.equal(delivery.conversationTurns.length,0);
+const deliveries: any[] = [];
+delivery.api.deliverConversationWorker = (...args: any[]) => { deliveries.push(args); return true; };
+delivery.crypto = crypto;
+delivery.conversationRef.current.speaking = true;
+vm.runInNewContext(deliveryCode,delivery);
+assert.equal(deliveries.length,0);
+delivery.conversationRef.current.speaking = false;
+vm.runInNewContext(deliveryCode,delivery);
+vm.runInNewContext(deliveryCode,delivery);
+assert.equal(deliveries.length,1,'request one speaker response after the user yields');
 
 const paragraphs = new LiveVoiceReply('paragraphs',context.createLiveSpeechPlayback,cleanText);
 paragraphs.update({sequence:1,speech_text:'Тепло.'});

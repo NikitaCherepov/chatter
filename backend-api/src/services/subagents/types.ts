@@ -7,6 +7,7 @@
 
 import type { MessageUsage, TokenUsageCall } from '../../types.js';
 import type { ActionAssessment } from '../action-assessment.js';
+import type { AttachmentReadContext } from '../chat-attachments.js';
 import type { Tool, ToolContext } from '../tools/types.js';
 
 export type { ToolDefinition } from '../tools/types.js';
@@ -18,10 +19,15 @@ export type SubagentTool = Tool<SubagentContext>;
 export interface SubagentContext extends ToolContext {
   onToolActivity?: (call: { id: string; name: string; arguments: string; running: boolean; result_preview?: string; assessment?: ActionAssessment }) => Promise<void> | void;
   isDesktop: boolean;
+  activeMacros?: Array<{ id: number; title: string; description?: string; commands: string[]; pinned?: boolean; return_output?: boolean }>;
+  autoRejectHitl?: boolean;
+  attachmentReadContext?: AttachmentReadContext;
   /** Sink for pushing desktop actions (confirmation cards, etc.) out of band. */
   desktopActionSink?: { value: any | null };
   /** Callback the runner calls when a desktop_action is produced by a shared tool. */
   onDesktopAction?: (action: any) => Promise<void> | void;
+  /** Deliver legacy actions that a tool leaves in the sink without sending itself. */
+  onBufferedDesktopAction?: (action: any) => Promise<void> | void;
   /** Broadcast tool status to the client (SSE / WS), same as onToolStatus in the main agent. */
   onToolStatus?: (text: string) => Promise<void> | void;
   /** User's preferred model (from manual model selection), passed through from the main agent. */
@@ -43,6 +49,8 @@ export interface SubagentContext extends ToolContext {
   /** Full runtime tool definitions from the main agent (executionTools), used to resolve shared tools
    *  that aren't in the static toolDefinitions array (e.g. serverOnlyTools, desktopOnlyTools). */
   runtimeToolDefs?: any[];
+  /** Require named shared tools to be present in the caller's runtime allowlist. */
+  restrictSharedTools?: boolean;
   /** Reports every provider completion so the parent request can charge quota accurately. */
   onUsageCall?: (agentName: string, usage: TokenUsageCall) => void;
   /** Reports auxiliary vision-model calls separately from the subagent model. */
@@ -66,6 +74,10 @@ export interface SubagentIteration {
 
 /** Trace entry for ad-hoc subagent — stored in messages.subagents_json for UI display. */
 export interface SubagentTraceEntry {
+  subagent_id?: string;
+  tool_call_id?: string;
+  background_status?: 'running' | 'completed' | 'failed' | 'cancelled';
+  current_tools?: Array<{ id: string; name: string; arguments: string; running: boolean }>;
   task: string;
   system_prompt: string;
   tools: string[];

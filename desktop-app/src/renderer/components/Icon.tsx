@@ -1,6 +1,10 @@
 import React from 'react';
 
 const PATHS = {
+  voice: 'M3 10v4 M7 6v12 M12 2v20 M17 6v12 M21 10v4',
+  mic: 'M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0z M5 11a7 7 0 0 0 14 0 M12 18v4 M9 22h6',
+  micOff: 'm3 3 18 18 M9 9v3a3 3 0 0 0 4 3 M10 3a3 3 0 0 1 5 2v5 M5 11a7 7 0 0 0 12 5 M19 11v1 M12 18v4 M9 22h6',
+  hangUp: 'M3 11c5-5 13-5 18 0 1 1 1 2 0 3l-2 2-4-2v-3a13 13 0 0 0-6 0v3l-4 2-2-2c-1-1-1-2 0-3z',
   queue: 'M3 6h16 M3 12h12 M3 18h8 M18 14v8 M14 18h8',
   sendNow: 'M4 19v-5a4 4 0 0 1 4-4h12 M14 4l6 6-6 6',
   edit: 'm14 5 5 5 M4 20l5-1L21 7a2 2 0 0 0-5-5L4 15z',

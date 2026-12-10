@@ -4,6 +4,7 @@
     "oauthSuccessHelp": "You can close this tab and return to Chatter. The connection updates automatically."
   },
   "chat": {
+    "workerFailed": "I couldn't finish the background task.",
     "defaultTitle": "Chat {{number}}",
     "hitlWaitingConfirmation": "I am waiting for your response to the confirmation card above. Press \"Allow\", \"Deny\", or \"Deny with comment\" — and I will continue that request.",
     "stopStopped": "Stopped",

@@ -17,16 +17,12 @@ export async function readDesktopFile(userId: number, payload: DesktopFileRead, 
     return sendIpcToDesktop(userId, 'read_file', payload, 30000, options.signal);
   if (options.autoRejectHitl) throw Error('file_read_confirmation_required');
   const id = randomUUID();
-  let rejectPending!: (error: Error) => void;
   const result = new Promise<any>((resolve, reject) => {
-    rejectPending = reject;
     registerPendingPcConfirmation(id, { userId, kind: 'file_action', label: `read: ${payload.file_path}`,
-      payload: { ipcType: 'read_file', ipcPayload: payload }, resolve, reject, createdAt: Date.now() });
+      payload: { ipcType: 'read_file', ipcPayload: payload }, resolve, reject, createdAt: Date.now() }, options.signal);
   });
   // An abort can arrive while an asynchronous action sink is still delivering the card.
   void result.catch(() => {});
-  const abort = () => rejectPending(Error('operation_cancelled'));
-  options.signal?.addEventListener('abort', abort, { once: true });
   try {
     const action: DesktopActionPayload = { action: 'file_action_confirmation', value: {
       confirmation_id: id, action_type: 'read', file_path: payload.file_path,
@@ -34,14 +30,11 @@ export async function readDesktopFile(userId: number, payload: DesktopFileRead, 
     } };
     if (options.onDesktopAction) {
       await options.onDesktopAction(action);
+      options.signal?.throwIfAborted();
       if (isDesktopOnline(userId)) sendToDesktop(userId, { type: 'desktop_action', ...action });
     } else if (!sendToDesktop(userId, { type: 'desktop_action', ...action })) throw Error('confirmation_delivery_failed');
     return await options.waitForApproval(result);
   } finally {
-    options.signal?.removeEventListener('abort', abort);
-    const removed = deletePendingPcConfirmation(id);
-    if (removed && options.signal?.aborted) sendToDesktop(userId, {
-      type: 'desktop_action', action: 'confirmation_resolved', value: { confirmation_id: id, status: 'rejected' },
-    });
+    deletePendingPcConfirmation(id);
   }
 }

@@ -4,6 +4,7 @@
  */
 
 import { sendToDesktop } from '../ws-clients.js';
+import { stopWatchingConfirmationAbort, watchConfirmationAbort } from './confirmation-abort.js';
 
 export type PendingDevopsConfirmation = {
   userId: number;
@@ -19,8 +20,9 @@ export type PendingDevopsConfirmation = {
 
 const pendingConfirmations = new Map<string, PendingDevopsConfirmation>();
 
-export const registerPendingConfirmation = (id: string, pending: PendingDevopsConfirmation) => {
+export const registerPendingConfirmation = (id: string, pending: PendingDevopsConfirmation, signal?: AbortSignal) => {
   pendingConfirmations.set(id, pending);
+  watchConfirmationAbort(id, pending, signal, deletePendingConfirmation);
 };
 
 export const getPendingConfirmation = (id: string): PendingDevopsConfirmation | undefined => {
@@ -28,6 +30,9 @@ export const getPendingConfirmation = (id: string): PendingDevopsConfirmation | 
 };
 
 export const deletePendingConfirmation = (id: string): boolean => {
+  const pending = pendingConfirmations.get(id);
+  if (!pending) return false;
+  stopWatchingConfirmationAbort(pending);
   return pendingConfirmations.delete(id);
 };
 
@@ -37,7 +42,7 @@ setInterval(() => {
   for (const [id, pending] of pendingConfirmations) {
     if (now - pending.createdAt > 5 * 60 * 1000) {
       pending.reject(new Error('confirmation_expired'));
-      pendingConfirmations.delete(id);
+      deletePendingConfirmation(id);
       sendToDesktop(pending.userId, {
         type: 'desktop_action',
         action: 'confirmation_resolved',

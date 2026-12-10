@@ -49,6 +49,10 @@ export class ChatStreamBuffer {
       }
     } else if (payload.type === 'chat_intuition') {
       this.data.intuition = payload.snapshot ?? null;
+    } else if (payload.type === 'chat_subagent_trace') {
+      const trace = payload.trace as import('./subagents/types.js').SubagentTraceEntry;
+      const previous = (this.data.subagents ?? []) as import('./subagents/types.js').SubagentTraceEntry[];
+      this.data.subagents = [...previous.filter(item => item.tool_call_id !== trace.tool_call_id), trace];
     } else return { ...payload, stream_id: this.data.stream_id };
     this.data.sequence = Number(this.data.sequence) + 1;
     return { ...payload, stream_id: this.data.stream_id, sequence: this.data.sequence };

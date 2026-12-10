@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
-const { splitWorkContent, messageSpeechText } = require('../src/renderer/lib/work-log-content.ts');
+const { splitWorkContent, messageSpeechText, workLogSubagents } = require('../src/renderer/lib/work-log-content.ts');
 const { getIntermediateMessages, getWorkLog } = require('../../backend-api/src/services/intermediate-messages.ts');
 const steps = [
   {step:1,content:'I will search.',tool_calls:[{name:'search_web'}]},
@@ -39,3 +39,20 @@ assert.equal(messageSpeechText({role:'assistant',content:full,intermediate_messa
 assert.equal(messageSpeechText({role:'assistant',content:'Only intermediate',intermediate_messages:['Only intermediate']}),'');
 assert.equal(messageSpeechText({role:'user',content:full,intermediate_messages:messages}),full);
 console.log('PASS: manual speech uses only final assistant text and preserves user messages');
+
+const firstCall = { type:'tool', call:{ id:'a', name:'spawn_subagent', arguments:{ task:'Repeated task' } } };
+const secondCall = { type:'tool', call:{ id:'b', name:'invoke_subagent', arguments:'{"task":"Repeated task"}' } };
+const legacyTrace = { task:'Repeated task', answer:'Legacy answer' };
+const exactTrace = { task:'Repeated task', tool_call_id:'b', answer:'Exact answer' };
+const legacy = workLogSubagents([firstCall], [legacyTrace]);
+assert.equal(legacy.rows[0].trace, legacyTrace);
+assert.equal(legacy.unmatched.size, 0, 'a matched legacy trace renders only once');
+const ambiguous = workLogSubagents([firstCall, secondCall], [legacyTrace]);
+assert.deepEqual(ambiguous.rows.map((row:any) => row.trace), [undefined, undefined]);
+assert.equal(ambiguous.unmatched.size, 1, 'an ambiguous legacy trace renders standalone');
+const mixed = workLogSubagents([firstCall, secondCall], [legacyTrace, exactTrace]);
+assert.deepEqual(mixed.rows.map((row:any) => row.trace), [legacyTrace, exactTrace]);
+assert.equal(mixed.unmatched.size, 0, 'an exact call ID removes ambiguity for the remaining legacy call');
+const unrelated = workLogSubagents([firstCall], [exactTrace]);
+assert.equal(unrelated.rows[0].trace, undefined, 'a known call ID never falls back to matching the task text');
+console.log('PASS: exact subagent call IDs, unique legacy matching and standalone ambiguous traces');

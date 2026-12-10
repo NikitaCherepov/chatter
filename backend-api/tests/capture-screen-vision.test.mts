@@ -11,6 +11,7 @@ let visionCalls=0, captureCalls=0, denied=false, delivered=0;
 const pending=new Map();
 const outputs:any[]=[];
 const context:any={exports:{},console,Buffer,toolName:'capture_screen',parsed:{purpose:'Find the button'},user:{id:1},signal:undefined,
+ desktopReady:async()=>true,
  SCREENSHOT_MAX_WIDTH:1920,SCREENSHOT_MAX_HEIGHT:1080,SCREENSHOT_QUALITY:80,
  throwIfAborted:()=>{},isDesktopOnline:()=>true,autoRejectHitl:false,withAbort:async(p:any)=>p,withRejectionComment:(value:any)=>value,
  sendToDesktop:(_user:any,packet:any)=>{assert.equal(packet.action,'screen_capture_confirmation');delivered++;return true;},

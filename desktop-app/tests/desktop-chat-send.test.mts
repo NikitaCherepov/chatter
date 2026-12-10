@@ -50,6 +50,7 @@ resolve();
 assert.equal(await send, true);
 assert.equal(sent[0].chat_id, 1);
 assert.equal(sent[0].view_id, 'left');
+assert.equal('conversation_mode' in sent[0], false);
 pending.set(
   2,
   new Promise<void>((done) => {
@@ -62,6 +63,15 @@ resolve();
 await assert.rejects(old, /chat_scope_changed/);
 assert.equal(sent.length, 1);
 await assert.rejects(exports.sendChatTrigger({ text: 'No implicit target' }), /chat_id_required/);
+
+scope = true;
+assert.equal(await exports.sendChatTrigger({
+  chatId: 1, viewId: 'left', text: 'Voice turn', isVoice: true,
+  voiceRequestId: 'voice-request', conversation_mode: true,
+}), true);
+assert.equal(sent[1].conversation_mode, true);
+assert.equal(sent[1].is_voice, true);
+assert.equal(sent[1].voice_request_id, 'voice-request');
 console.log(
   'PASS: desktop send captures its chat/view before await, rejects account changes and never falls back to an implicit chat',
 );

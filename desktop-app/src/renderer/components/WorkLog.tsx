@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { SubagentTrace, ToolCall, WorkLogStep } from '../lib/api';
 import { describeToolCall } from '../lib/tool-activity';
-import { workLogSteps } from '../lib/work-log-content';
+import { workLogSteps, workLogSubagents } from '../lib/work-log-content';
 import { MarkdownRenderer } from './MarkdownRenderer';
 import { Icon } from './Icon';
 import { ToolActivityCall } from './ToolActivity';
@@ -18,18 +18,7 @@ export function WorkLog({ messages, entries, calls, subagents, showTokens, curre
   const [open, setOpen] = useState(false);
   useEffect(() => { if (!generating) setOpen(false); }, [generating]);
   const steps = workLogSteps(messages, entries, calls);
-  const unmatched = new Set(subagents ?? []);
-  const rows = steps.map(step => {
-    if (step.type !== 'tool' || !['invoke_subagent', 'spawn_subagent'].includes(step.call.name)) return { step };
-    let args = step.call.arguments;
-    if (typeof args === 'string') {
-      try { args = JSON.parse(args); } catch { return { step }; }
-    }
-    const candidates = [...unmatched].filter(trace => trace.task === args?.task?.trim?.());
-    const trace = candidates.length === 1 ? candidates[0] : undefined;
-    if (trace) unmatched.delete(trace);
-    return { step, trace, task: typeof args?.task === 'string' ? args.task : '', agentName: typeof args?.agent === 'string' ? args.agent : undefined };
-  });
+  const { rows, unmatched } = workLogSubagents(steps, subagents ?? []);
   const actionCount = steps.filter(step => step.type !== 'message').length + unmatched.size;
   const errorCount = steps.filter(step => step.type === 'tool' && describeToolCall(step.call).status === 'error').length;
   if (!steps.length && !unmatched.size && !current && !draft) return null;
@@ -44,7 +33,7 @@ export function WorkLog({ messages, entries, calls, subagents, showTokens, curre
         {step.type === 'tool' && (trace || task !== undefined && (step.call.running || step.call.agent_tools?.length)) ? <AgentWork trace={trace} agentName={agentName} showTokens={showTokens} call={step.call} task={task} /> : step.type === 'tool' ? <ToolActivityCall call={step.call} />
           : step.type === 'message' ? <MarkdownRenderer content={step.text} onImageClick={onImageClick} deferOffscreen />
           : <div className={s.status}>{generating && current === step.text && index === steps.length - 1 && <span className={s.spinner} />}<span>{step.text}</span></div>}
-      </div>)}{[...unmatched].map((trace, index) => <AgentWork key={index} trace={trace} showTokens={showTokens} />)}{generating && draft && <div className={s.entry}><MarkdownRenderer content={draft} onImageClick={onImageClick} /></div>}
+      </div>)}{[...unmatched].map((trace, index) => <AgentWork key={trace.tool_call_id ?? index} trace={trace} showTokens={showTokens} />)}{generating && draft && <div className={s.entry}><MarkdownRenderer content={draft} onImageClick={onImageClick} /></div>}
       {generating && current && !steps.some(step=>step.type==='tool'&&step.call.running) && steps.at(-1)?.type !== 'activity' && <div className={s.status} role="status"><span className={s.spinner}/>{current}</div>}</div>
     </AnimatedDetails>
 
@@ -58,7 +47,7 @@ function AgentWork({ trace, agentName, showTokens, call, task }: {
   const [open, setOpen] = useState(false);
   const count = trace?.iterations?.reduce((total, iteration) => total + (iteration.tool_calls?.length ?? 0), 0) ?? 0;
 
-  const tools = call?.agent_tools ?? [];
+  const tools = trace?.current_tools ?? call?.agent_tools ?? [];
   const current = tools.filter(tool => tool.running);
 
   return <div className={s.agentRow}><div className={s.agent}>
@@ -66,11 +55,11 @@ function AgentWork({ trace, agentName, showTokens, call, task }: {
       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="m9 5 7 7-7 7" /></svg>
       <Icon name="agent" size={16} />
       <strong>{agentName?.replace(/_/g, ' ') || t('toolActivity.names.spawn_subagent')}</strong>
-      <span className={s.count}>{call?.running ? <span className={s.spinner} /> : <>{trace?.aborted ? t('chat.message.interruptedSuffix') : describeToolCall(call ?? { name: '', arguments: {} }).status === 'error' ? '!' : '✓'} · {t('workLog.actions', { count: trace ? count : tools.length })}</>}</span>
+      <span className={s.count}>{call?.running || trace?.background_status === 'running' ? <span className={s.spinner} /> : <>{trace?.aborted || trace?.background_status === 'cancelled' ? t('chat.message.interruptedSuffix') : trace?.background_status === 'failed' || describeToolCall(call ?? { name: '', arguments: {} }).status === 'error' ? '!' : '✓'} · {t('workLog.actions', { count: trace ? count : tools.length })}</>}</span>
     </>}>
       <div className={s.entries}>
         <div><strong>{t('chat.message.task')}</strong><MarkdownRenderer content={trace?.task || task || ''} /></div>
-        {!trace && tools.map(tool => <ToolActivityCall key={tool.id} call={tool} />)}
+        {(!trace || trace.background_status === 'running') && tools.map(tool => <ToolActivityCall key={tool.id} call={tool} />)}
         {trace?.iterations?.map((iteration, index) => <div className={s.agentSteps} key={index}>
           {iteration.content && !iteration.is_final && iteration.content !== trace.answer && <MarkdownRenderer content={iteration.content} />}
           {iteration.tool_calls?.map((call, callIndex) => {

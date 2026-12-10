@@ -329,6 +329,17 @@ contextBridge.exposeInMainWorld('electronAPI', {
     return () => ipcRenderer.removeListener('wakeword:detected', handler);
   },
 
+  startConversationTurnAudio: (id: string) => ipcRenderer.invoke('conversation-turn:start', id),
+  resetConversationTurnAudio: (id: string, generation: number) => ipcRenderer.send('conversation-turn:reset', id, generation),
+  stopConversationTurnAudio: (id: string) => ipcRenderer.send('conversation-turn:stop', id),
+  sendConversationTurnAudio: (id: string, generation: number, buffer: ArrayBuffer) =>
+    ipcRenderer.send('conversation-turn:pcm', id, generation, buffer),
+  onConversationTurnAudio: (callback: (payload: import('./conversation-turn').ConversationAudioEvent) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, payload: import('./conversation-turn').ConversationAudioEvent) => callback(payload);
+    ipcRenderer.on('conversation-turn:event', handler);
+    return () => ipcRenderer.removeListener('conversation-turn:event', handler);
+  },
+
   // Get path to sounds directory
   getSoundsPath: () =>
     ipcRenderer.invoke('get-sounds-path'),
@@ -405,6 +416,13 @@ contextBridge.exposeInMainWorld('electronAPI', {
   setNotificationsEnabled: (enabled: boolean) =>
     ipcRenderer.invoke('notifications:set-enabled', enabled),
 
+  setVoiceTray: (viewId: string, value: { chatId: number; status: string; micAction: string; endAction: string; openAction: string } | null) =>
+    ipcRenderer.invoke('voice:tray-state', viewId, value),
+  onVoiceTrayAction: (callback: (data: {viewId: string; action: 'mute' | 'end' | 'open'}) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, data: Parameters<typeof callback>[0]) => callback(data);
+    ipcRenderer.on('voice:tray-action', listener);
+    return () => { ipcRenderer.removeListener('voice:tray-action', listener); };
+  },
   setNotificationLabels: (labels: { open: string; notifications: string; quit: string; searchVerification: string }) =>
     ipcRenderer.invoke('notifications:set-labels', labels),
 

@@ -170,6 +170,8 @@ import {
 } from './services/accounts.js';
 import { normalizeSupportedLanguage, SUPPORTED_LANGUAGES } from './i18n/languages.js';
 import { translateForLanguage } from './i18n/index.js';
+import { ownsPersonalChat } from './services/chats.js';
+import { conversationOptions, conversationWorkerReportsReady, deliverConversationWorkerResult, endConversationWork } from './services/conversation-chat.js';
 import { associateServerAccessKeyUser, createServerAccessKey, getLastServerAccessKeyForUser, isServerAccessKeyGateEnabled, listServerAccessKeys, revokeServerAccessKey, validateServerAccessKey } from './services/server-access-keys.js';
 import { addChatAgent, canReadChatMessages, createChatRoom, createChatRoomInvite, deleteChatRoom, getChatAgentForResponse, getChatRoom, getChatRoomInviteInfo, joinChatRoomByInvite, leaveChatRoom, listChatReaderUserIds, listChatRoomInvites, removeChatAgent, removeChatRoomMember, revokeChatRoomInvite, reorderChatAgents, reorderChatMembers, updateChatAgent, updateChatRoomSettings } from './services/chat-rooms.js';
 import { runChatSteps, hasActiveChatRun, getChatRunStatus, enqueuePendingChatMessage, getPendingChatMessages,
@@ -2571,14 +2573,17 @@ app.get('/api/v1/chats/:id/room/status', (req: AuthedRequest, res) => {
   const chatId = Number.parseInt(req.params.id, 10);
   if (!Number.isSafeInteger(chatId) || chatId <= 0) return res.status(400).json({ error: 'bad_chat_id' });
   if (!canReadChatMessages(userId, chatId)) return res.status(404).json({ error: 'chat_not_found' });
-  return res.set('Cache-Control', 'no-store').json(getChatRunStatus(chatId));
+  const viewId = typeof req.query.view_id === 'string' ? req.query.view_id : undefined;
+  const readyReports = conversationWorkerReportsReady(userId, chatId, viewId);
+  return res.set('Cache-Control', 'no-store').json({
+    ...getChatRunStatus(chatId),
+    conversation_worker_ready: readyReports[0],
+    ...(readyReports.length ? { conversation_worker_reports_ready: readyReports } : {}),
+  });
 });
 
 const isQueueId = (id: unknown): id is string =>
   typeof id === 'string' && /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(id);
-const ownsPersonalChat = (userId: number, chatId: number) =>
-  Number.isSafeInteger(chatId) && chatId > 0 && Boolean(getUserChatById(userId, chatId)) && !isRoomChat(chatId);
-
 function pendingChatError(res: { status: (code: number) => { json: (body: { error: string }) => unknown } }, error: unknown) {
   if (error instanceof Error && ['chat_run_finished', 'pending_message_not_found', 'pending_message_changed', 'followup_conflict'].includes(error.message)) {
     return res.status(409).json({ error: error.message });
@@ -3260,11 +3265,17 @@ app.post('/api/v1/chat/send', async (req: AuthedRequest, res) => {
     }
 
     const writeEvent = (payload: Record<string, unknown>) => {
-      if (!res.destroyed && !res.writableEnded) res.write(`data: ${JSON.stringify(payload)}\n\n`);
+      if (!res.destroyed && !res.writableEnded) {
+        res.write(`data: ${JSON.stringify(payload)}\n\n`);
+      } else if (payload.type === 'chat_subagent_trace' && typeof payload.message_id === 'number') {
+        broadcastToChat(targetChatId, payload);
+      }
     };
 
     const commonOptions = {
       clientViewId:typeof req.body.view_id==='string'?req.body.view_id.slice(0,200):undefined,
+      ...(isDesktop && req.body.conversation_mode === true && agentId === undefined
+        ? conversationOptions(userId, targetChatId, req.body.view_id, event => broadcastToChat(targetChatId, event), req.body.conversation_playback) : {}),
       ...(images.length > 0 ? { images } : {}),
       userImages: savedUserImages,
       ...(savedUserAttachments ? { userAttachments: savedUserAttachments } : {}),
@@ -7913,7 +7924,7 @@ app.post('/api/v1/pc-commands/approve', async (req: AuthedRequest, res: any) => 
         action: 'grant_site_permission',
         permission_action: browserPermissionGrant.action,
         origin: browserPermissionGrant.origin,
-      }, 15000);
+      }, 15000, pending.signal);
     }
     console.log('[pc_action] approved, executing via desktop ipc', {
       userId,
@@ -7926,7 +7937,7 @@ app.post('/api/v1/pc-commands/approve', async (req: AuthedRequest, res: any) => 
       : pending.payload.ipcType === 'execute_commands' ? 150000 : 60000;
     const result = pending.kind==='mcp_action'
       ? await pending.execute!({remember:req.body?.remember_mcp===true})
-      : await sendIpcToDesktop(userId, pending.payload.ipcType, pending.payload.ipcPayload, browserInputTimeout(pending.payload.ipcType, pending.payload.ipcPayload, ipcTimeout));
+      : await sendIpcToDesktop(userId, pending.payload.ipcType, pending.payload.ipcPayload, browserInputTimeout(pending.payload.ipcType, pending.payload.ipcPayload, ipcTimeout), pending.signal);
     console.log('[pc_action] desktop ipc completed', {
       userId,
       confirmationId,
@@ -8010,6 +8021,7 @@ app.post('/internal/pc-commands/approve', internalAuth, async (req, res) => {
           'grant_session_write_workspace',
           { file_path: filePath },
           15000,
+          pending.signal,
         );
       } catch (error: any) {
         workspace = { granted: false, reason: error?.message || 'workspace_grant_failed' };
@@ -8020,7 +8032,7 @@ app.post('/internal/pc-commands/approve', internalAuth, async (req, res) => {
         action: 'grant_site_permission',
         permission_action: browserPermissionGrant.action,
         origin: browserPermissionGrant.origin,
-      }, 15000);
+      }, 15000, pending.signal);
     }
     const ipcTimeout = pending.kind === 'browser_download'
       ? 270000
@@ -8030,7 +8042,7 @@ app.post('/internal/pc-commands/approve', internalAuth, async (req, res) => {
       : pending.payload.ipcPayload;
     const result = pending.kind==='mcp_action'
       ? await pending.execute!({remember:req.body?.remember_mcp===true})
-      : await sendIpcToDesktop(pending.userId, pending.payload.ipcType, ipcPayload, browserInputTimeout(pending.payload.ipcType, ipcPayload, ipcTimeout));
+      : await sendIpcToDesktop(pending.userId, pending.payload.ipcType, ipcPayload, browserInputTimeout(pending.payload.ipcType, ipcPayload, ipcTimeout), pending.signal);
     pending.resolve(result);
     const resolvedStatus = pending.kind === 'browser_download'
       && result && typeof result === 'object' && result.status === 'cancelled'
@@ -8092,7 +8104,7 @@ app.post('/internal/visual-click/approve', internalAuth, async (req, res) => {
       pending.userId,
       'visual_click',
       { display_id: pending.display_id, x: pending.x, y: pending.y, button: pending.button },
-      15000
+      15000, pending.signal,
     );
     pending.resolve(result);
     notifyConfirmationResolved(userId, confirmationId, 'executed');
@@ -8525,6 +8537,21 @@ wss.on('connection', (ws, req) => {
 
       if (msg.type === 'chat_send') {
         await handleWsChatSend(client, msg);
+      } else if (msg.type === 'chat_conversation_worker_deliver') {
+        const { chat_id, worker_id, view_id, voice_request_id } = msg;
+        if (!Number.isSafeInteger(chat_id) || chat_id <= 0 || !isQueueId(worker_id)
+          || typeof view_id !== 'string' || !view_id || view_id.length > 200
+          || typeof voice_request_id !== 'string' || !voice_request_id || voice_request_id.length > 100) return;
+        const status = deliverConversationWorkerResult(
+          client.accountId, chat_id, worker_id, view_id, voice_request_id, event => broadcastToChat(chat_id, event),
+          typeof msg.preferred_model === 'string' ? msg.preferred_model.slice(0, 200) : undefined,
+        );
+        ws.send(JSON.stringify({ type: 'chat_conversation_worker_delivery', chat_id, worker_id, view_id, voice_request_id, status }));
+      } else if (msg.type === 'chat_conversation_end') {
+        const { chat_id, view_id } = msg;
+        if (Number.isSafeInteger(chat_id) && chat_id > 0 && typeof view_id === 'string' && view_id && view_id.length <= 200) {
+          endConversationWork(client.accountId, chat_id, view_id);
+        }
       } else if (msg.type === 'room_stop') {
         const chatId = Number(msg.chat_id);
         if (Number.isSafeInteger(chatId) && chatId > 0 && canReadChatMessages(client.accountId, chatId)) {
@@ -8848,6 +8875,8 @@ async function handleWsChatSend(client: WsClient, msg: any) {
 
     const commonOptions = {
       clientViewId:typeof msg.view_id==='string'?msg.view_id.slice(0,200):undefined,
+      ...(msg.conversation_mode === true && requestedAgentId === undefined
+        ? conversationOptions(userId, targetChatId, msg.view_id, event => broadcastToChat(targetChatId, event), msg.conversation_playback) : {}),
       ...(parsedImages.length > 0 ? { images: parsedImages } : {}),
       userImages: savedUserImages,
       ...(savedUserAttachments ? { userAttachments: savedUserAttachments } : {}),

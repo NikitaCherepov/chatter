@@ -1,11 +1,15 @@
 import hark from 'hark';
+import { createConversationSpeechRecorder } from './conversationSpeechRecorder.ts';
 
-type SpeechRecorderOptions = {
+export type SpeechRecorderOptions = {
   silenceDelayMs?: number;
   harkThreshold?: number;
   harkInterval?: number;
   maxRecordingMs?: number;
   mimeType?: string;
+  waitForSpeech?: boolean;
+  conversationTurn?: boolean;
+  onVoiceActivity?: () => void;
   onSpeechStart?: () => number | undefined | void;
   onAudioChunk?: (blob: Blob) => void;
   onSpeechEnd?: (audioBlob: Blob) => void | Promise<void>;
@@ -15,21 +19,25 @@ type SpeechRecorderOptions = {
   onError?: (error: unknown) => void;
 };
 
-type SpeechRecorderController = {
+export type SpeechRecorderController = {
   start: () => Promise<void>;
   stop: () => void;
   isActive: () => boolean;
+  setMuted?: (muted: boolean) => void;
 };
 
 export function createSpeechRecorder(
   options: SpeechRecorderOptions = {},
 ): SpeechRecorderController {
+  if (options.conversationTurn) return createConversationSpeechRecorder(options);
+
   const {
     silenceDelayMs = 900,
     harkThreshold = -55,
     harkInterval = 100,
     maxRecordingMs = 8000,
     mimeType = 'audio/webm',
+    waitForSpeech = false,
     onSpeechStart,
     onSpeechEnd,
     onNoSpeech,
@@ -46,6 +54,7 @@ export function createSpeechRecorder(
   let maxRecordingTimer: ReturnType<typeof setTimeout> | null = null;
   let active = false;
   let hadSpeech = false;
+  let processing = false;
 
   const clearSilenceTimer = () => {
     if (silenceTimer) {
@@ -69,6 +78,7 @@ export function createSpeechRecorder(
     // Cancel max recording timer — recording is stopping for another reason
     clearMaxRecordingTimer();
 
+    if (waitForSpeech) processing = true;
     mediaRecorder.stop();
   };
 
@@ -99,6 +109,7 @@ export function createSpeechRecorder(
       // No speech detected — skip transcription, notify caller
       if (!hadSpeech) {
         chunks = [];
+        processing = false;
         onNoSpeech?.();
         return;
       }
@@ -109,13 +120,34 @@ export function createSpeechRecorder(
 
       chunks = [];
 
-      if (audioBlob.size > 0) {
-        await onSpeechEnd?.(audioBlob);
+      processing = true;
+      try {
+        if (audioBlob.size > 0) await onSpeechEnd?.(audioBlob);
+        else onNoSpeech?.();
+      } finally {
+        processing = false;
       }
     };
 
     const timeslice = onSpeechStart?.();
     mediaRecorder.start(timeslice || undefined);
+  };
+
+  const detectSpeech = () => {
+    hadSpeech = true;
+    clearSilenceTimer();
+    if (!waitForSpeech) {
+      clearMaxRecordingTimer();
+      return;
+    }
+    if (processing || mediaRecorder?.state === 'recording') return;
+    try {
+      startCurrentRecording();
+      maxRecordingTimer = setTimeout(stopCurrentRecording, maxRecordingMs);
+    } catch (error) {
+      stop();
+      onError?.(error);
+    }
   };
 
   const start = async () => {
@@ -139,18 +171,13 @@ export function createSpeechRecorder(
         return;
       }
 
-      // Start MediaRecorder IMMEDIATELY — no waiting for hark.
-      // Wake word already confirmed the user is speaking.
-      startCurrentRecording();
+      // A wake word already confirms the user wants to record.
+      if (!waitForSpeech) {
+        startCurrentRecording();
+        maxRecordingTimer = setTimeout(stopCurrentRecording, maxRecordingMs);
+      }
 
-      // Hard limit: force stop if recording runs too long
-      // (e.g. user said wake word but stayed silent)
-      maxRecordingTimer = setTimeout(() => {
-        console.log('[speechRecorder] max recording time reached, stopping');
-        stopCurrentRecording();
-      }, maxRecordingMs);
-
-      // hark runs in parallel, only used for silence detection (auto-stop)
+      // Hark detects the start and end of conversation turns.
       speechEvents = hark(stream, {
         threshold: harkThreshold,
         interval: harkInterval,
@@ -161,14 +188,10 @@ export function createSpeechRecorder(
       let gracePeriod = true;
       setTimeout(() => { gracePeriod = false; }, 1500);
 
-      speechEvents.on('speaking', () => {
-        hadSpeech = true;
-        clearSilenceTimer();
-        clearMaxRecordingTimer();
-      });
+      speechEvents.on('speaking', detectSpeech);
 
       speechEvents.on('stopped_speaking', () => {
-        if (gracePeriod) return;
+        if (waitForSpeech ? mediaRecorder?.state !== 'recording' : gracePeriod) return;
 
         clearSilenceTimer();
 
@@ -182,7 +205,7 @@ export function createSpeechRecorder(
       });
     } catch (error) {
       if (!active) return;
-      active = false;
+      stop();
       onError?.(error);
     }
   };

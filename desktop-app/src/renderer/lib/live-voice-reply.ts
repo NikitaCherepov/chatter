@@ -12,6 +12,10 @@ type Playback = {
   enqueue: (text: string) => number;
   finish: (messageId: number, finalRawText: string, finalParts: number[], messageContent?: string) => Promise<MessageAudio | undefined>;
   stop: () => void;
+  playbackPhase?: () => 'playing' | 'pending' | 'idle';
+  hold?: () => void;
+  resume?: () => void;
+  getPlayedText?: () => string;
 };
 
 type Part = { index: number; end: number };
@@ -50,6 +54,7 @@ export class LiveVoiceReply {
   private consumed = '';
   private parts: Part[] = [];
   private ended = false;
+  private held = false;
 
   constructor(readonly streamId: string, private readonly startPlayback: (id: string) => Playback,
     private readonly normalize: (text: string) => string) {}
@@ -75,6 +80,22 @@ export class LiveVoiceReply {
     this.playback?.stop();
   }
 
+  hold(): void {
+    this.held = true;
+    this.playback?.hold?.();
+  }
+
+  resume(): void {
+    this.held = false;
+    this.playback?.resume?.();
+  }
+
+  playbackPhase() { return this.playback?.playbackPhase?.() ?? 'idle'; }
+
+  getPlayedText(): string {
+    return this.playback?.getPlayedText?.() ?? '';
+  }
+
   private addIntermediates(messages: string[]): void {
     for (; this.intermediateCount < messages.length; this.intermediateCount++) {
       this.consume(messages[this.intermediateCount], true);
@@ -98,7 +119,10 @@ export class LiveVoiceReply {
       const phrase = text.slice(start, end).trim();
       this.consumed = text.slice(0, end);
       if (!hasSpeech(phrase)) continue;
-      this.playback ??= this.startPlayback(this.streamId);
+      if (!this.playback) {
+        this.playback = this.startPlayback(this.streamId);
+        if (this.held) this.playback.hold?.();
+      }
       const index = this.playback.enqueue(phrase);
       if (index >= 0) {
         this.partCount++;

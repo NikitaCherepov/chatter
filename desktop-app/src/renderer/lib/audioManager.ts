@@ -201,6 +201,7 @@ class ChatterAudioManager {
 
   /** Hard stop (no fade). */
   abort() {
+    const shouldResume = this.paused || this.ctx?.state === 'suspended';
     this.stopStream?.();
     this.playbackTicket++;
     try { this.currentSource?.stop(); } catch { /* ignore */ }
@@ -209,7 +210,7 @@ class ChatterAudioManager {
     this.analyser = null;
     this.nextStartTime = 0;
     this.paused = false;
-    if (this.ctx?.state === 'suspended') void this.ctx.resume();
+    if (shouldResume) void this.ctx?.resume();
   }
   async pause() { this.paused = true; await this.ctx?.suspend(); }
   async resume() { this.paused = false; await this.ctx?.resume(); }

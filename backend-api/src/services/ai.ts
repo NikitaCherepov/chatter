@@ -23,7 +23,7 @@ import { Readable } from 'node:stream';
 import { resolveQuestionnaireSubmission } from './chats.js';
 import { questionnaireAnswerText, type QuestionnaireSubmission, type QuestionnaireResponse } from './message-questionnaires.js';
 import type { AiSendResult, DesktopActionPayload, DisplayStatePayload, MapUpdatePayload, TaskNotifyMode, TaskRecurrenceType, TaskTargetMode, TaskType, UserPlan, UserRecord, MessageAttachment, MessageImage, MessageUsage, NormalizedTokenUsage, TokenUsageCall } from '../types.js';
-import { getChatMessageVariants, appendChatMessage, ensureActiveChat, getHistoryForAi, getMessageTokens, getMessageVariantState, getUserById, renameUserChat, resolveMaxContextTokens, resolveAttachmentMaxTokens, injectAttachments, setUserTimezone, isMultiUserRoomChat, planRoomHistorySummary, getChatContextTokens, resolvePromptForChat } from './chats.js';
+import { getChatMessageVariants, appendChatMessage, updateChatSubagentTrace, ensureActiveChat, getHistoryForAi, getMessageTokens, getMessageVariantState, getUserById, renameUserChat, resolveMaxContextTokens, resolveAttachmentMaxTokens, injectAttachments, setUserTimezone, isMultiUserRoomChat, planRoomHistorySummary, getChatContextTokens, resolvePromptForChat } from './chats.js';
 import { calculateChargedTokens, checkQuota, chargeTokens, getModelOverride, getPricingSnapshot, calculateEstimatedCostUsd, isModelFree } from './token-quota.js';
 import { recordModelTps, setKnownModelStatsFilter } from './model-stats.js';
 import { registerMonitoredModelsProvider, isProviderMissingError, attemptRuntimeProviderSwitch } from './openrouter-monitor.js';
@@ -51,7 +51,14 @@ import { getIntermediateMessages, getWorkLog } from './intermediate-messages.js'
 import { getWebToolStatus } from './web-tool-status.js';
 import { db } from '../db.js';
 import { countTokens } from './tokenizer.js';
-import { listSubagentNames, buildSubagentListDescription, getSubagent } from './subagents/registry.js';
+import { listSubagentNames, buildSubagentListDescription, getSubagent, buildAdhocSubagent } from './subagents/registry.js';
+import { cancelBackgroundSubagent, clarifyBackgroundSubagent, getBackgroundSubagentStatus, startBackgroundSubagent, type BackgroundSubagentResult, type BackgroundSubagentScope } from './subagents/background.js';
+import type { RunSubagentParams } from './subagents/runner.js';
+import type { SubagentTraceEntry } from './subagents/types.js';
+import type { ConversationReport } from './conversation-chat.js';
+import { conversationPlayback, type ConversationPlayback } from './conversation-playback.js';
+import { CONVERSATION_MODE_PROMPT, CONVERSATION_WORKER_PROMPT, getConversationWorkerTools } from './tools/conversation-work.js';
+import { backgroundSubagentControlTools, backgroundSubagentStatusTool, subagentToolNames } from './tools/background-subagents.js';
 import { hasBackendTranslation, translateForLanguage } from '../i18n/index.js';
 import { readChatAttachment, searchChatAttachment, type AttachmentReadContext } from './chat-attachments.js';
 import { attachFileToResponse, materializeAssetInput, type ResponseFileSink } from './response-attachments.js';
@@ -3698,6 +3705,10 @@ const buildInvokeSubagentTool = () => {
             type: 'object',
             description: 'Additional data for the subagent (JSON object with context)',
           },
+          background: {
+            type: 'boolean',
+            description: 'Return a subagent_id immediately and continue the task in the background. Defaults to false.',
+          },
         },
         required: ['agent', 'task'],
       },
@@ -3713,14 +3724,28 @@ const buildInvokeSubagentTool = () => {
  * brand new subagent on the fly. The main agent specifies exactly which tools the
  * subagent can use, what its system prompt is, and how many iterations it may take.
  */
-const buildSpawnSubagentTool = (availableToolDefs?: any[]): any => {
+const buildSpawnSubagentTool = (availableToolDefs?: any[], conversation = false): any => {
   // Build a list of all available tool names (excluding recursive spawning).
   // If availableToolDefs (the full runtime executionTools) is provided, use it;
   // otherwise fall back to the static toolDefinitions array.
   const source = availableToolDefs || toolDefinitions;
   const availableToolNames = source
     .map((t: any) => t?.function?.name)
-    .filter((n: string | undefined) => n && n !== 'spawn_subagent' && n !== 'invoke_subagent');
+    .filter((n: string | undefined) => n && !subagentToolNames.has(n));
+
+  if (conversation) return {
+    type: 'function',
+    function: {
+      name: 'spawn_subagent',
+      description: 'Start a background subagent for a concrete task that needs tools or extended work. Returns immediately with its status and id.',
+      parameters: {
+        type: 'object',
+        properties: { task: { type: 'string', description: 'Self-contained task with the relevant details and constraints.' } },
+        required: ['task'],
+        additionalProperties: false,
+      },
+    },
+  };
 
   return {
     type: 'function' as const,
@@ -3751,6 +3776,10 @@ const buildSpawnSubagentTool = (availableToolDefs?: any[]): any => {
           max_loops: {
             type: 'number',
             description: 'Maximum loop iterations for the subagent (1–50, default 20)',
+          },
+          background: {
+            type: 'boolean',
+            description: 'Return a subagent_id immediately and continue the task in the background. Defaults to false.',
           },
         },
         required: ['task'],
@@ -3926,6 +3955,7 @@ export function getAvailableToolDefinitions(userId: number, options: {
     const specialized = buildInvokeSubagentTool();
     if (specialized) defs.push(specialized);
     defs.push(buildSpawnSubagentTool(defs));
+    defs.push(...backgroundSubagentControlTools, backgroundSubagentStatusTool);
   }
   return [...new Map(defs.filter(tool => !disabled.has(tool.function.name)).map(tool => [tool.function.name, imageToolSchema(tool, !!options.supportsVision)])).values()];
 }
@@ -4105,7 +4135,21 @@ const getTaskByUserAndId = (userId: number, taskId: number) => db.prepare(`
 
 type AgentToolActivity = { id: string; name: string; arguments: string; running: boolean; result_preview?: string; assessment?: ActionAssessment };
 
-const runToolImplementation = async (user: UserRecord, timezoneOffset: number, toolName: string, argsRaw: string, aiCall: (requestPayload: Record<string, unknown>) => Promise<CompletionMeta>, generatedImages?: Array<{ image_base64: string; image_url?: string; prompt_used: string }>, displayStateSink?: { value: DisplayStatePayload | null }, desktopActionSink?: { value: DesktopActionPayload | null }, mapUpdateSink?: { value: MapUpdatePayload | null }, activeMacros?: Array<{ id: number; title: string; description?: string; commands: string[]; pinned?: boolean; return_output?: boolean }>, signal?: AbortSignal, subagentExtra?: { onDesktopUnavailable?: (error: Error) => void; onToolActivity?: (call: AgentToolActivity) => Promise<void> | void; chatId?: number; originMessageCursor?: number; manualModel?: any; subagentMode?: 'auto' | 'manual'; subagentReasoningLevel?: ReasoningLevel | null; onToolStatus?: (text: string) => Promise<void> | void; onDesktopAction?: (action: any) => Promise<void> | void; displayManifest?: { moods?: string[]; reactions?: string[] } | null; currentDisplayState?: DisplayStatePayload | null; avatarControlEnabled?: boolean; onSubagentTrace?: (trace: any) => void; onSubagentUsageCall?: (agentName: string, usage: TokenUsageCall) => void; onVisionUsageCall?: (usage: TokenUsageCall) => void; shouldStopForQuota?: (usage: TokenUsageCall) => boolean; availableToolDefs?: any[]; attachmentReadContext?: AttachmentReadContext; responseFileSink?: ResponseFileSink; currentModelSupportsVision?: boolean; directImageSink?: { items: DirectToolImage[] } }, autoRejectHitl?: boolean, userImages?: Array<{ base64: string; mimeType: string }>, billingUserId?: number) => {
+type BackgroundToolContext = {
+  toolCallId?: string;
+  background?: {
+    viewId?: string;
+    namespace?: string;
+    force?: boolean;
+    defaultSharedTools?: boolean;
+    spawnPrompt?: string;
+    context?: Record<string, any>;
+    onResult?: (result: BackgroundSubagentResult) => void | Promise<void>;
+  };
+  onBackgroundSubagentTrace?: (trace: SubagentTraceEntry) => void | Promise<void>;
+};
+
+const runToolImplementation = async (user: UserRecord, timezoneOffset: number, toolName: string, argsRaw: string, aiCall: (requestPayload: Record<string, unknown>) => Promise<CompletionMeta>, generatedImages?: Array<{ image_base64: string; image_url?: string; prompt_used: string }>, displayStateSink?: { value: DisplayStatePayload | null }, desktopActionSink?: { value: DesktopActionPayload | null }, mapUpdateSink?: { value: MapUpdatePayload | null }, activeMacros?: Array<{ id: number; title: string; description?: string; commands: string[]; pinned?: boolean; return_output?: boolean }>, signal?: AbortSignal, subagentExtra?: BackgroundToolContext & { onDesktopUnavailable?: (error: Error) => void; onToolActivity?: (call: AgentToolActivity) => Promise<void> | void; chatId?: number; originMessageCursor?: number; manualModel?: any; subagentMode?: 'auto' | 'manual'; subagentReasoningLevel?: ReasoningLevel | null; onToolStatus?: (text: string) => Promise<void> | void; onDesktopAction?: (action: any) => Promise<void> | void; displayManifest?: { moods?: string[]; reactions?: string[] } | null; currentDisplayState?: DisplayStatePayload | null; avatarControlEnabled?: boolean; onSubagentTrace?: (trace: any) => void; onSubagentUsageCall?: (agentName: string, usage: TokenUsageCall) => void; onVisionUsageCall?: (usage: TokenUsageCall) => void; shouldStopForQuota?: (usage: TokenUsageCall) => boolean; availableToolDefs?: any[]; attachmentReadContext?: AttachmentReadContext; responseFileSink?: ResponseFileSink; currentModelSupportsVision?: boolean; directImageSink?: { items: DirectToolImage[] } }, autoRejectHitl?: boolean, userImages?: Array<{ base64: string; mimeType: string }>, billingUserId?: number) => {
   throwIfAborted(signal);
   const desktopReady = async () => { await waitForDesktop(user.id, signal); return true; };
   const parsed = JSON.parse(argsRaw || '{}');
@@ -4115,6 +4159,85 @@ const runToolImplementation = async (user: UserRecord, timezoneOffset: number, t
   const billingUser = billingUserId !== undefined && billingUserId !== user.id
     ? (getUserById(billingUserId) ?? user)
     : user;
+  const background = subagentExtra?.background;
+  const subagentScope: BackgroundSubagentScope = {
+    userId: user.id, chatId: subagentExtra?.chatId, viewId: background?.viewId, namespace: background?.namespace,
+  };
+  const detached = background?.force === true || parsed?.background === true;
+  const runDetached = (params: RunSubagentParams, systemPrompt: string, tools: string[]) => {
+    const charge = (route: string, usage: TokenUsageCall) => chargeTokens({
+      userId: billingUser.id, chatId: subagentScope.chatId, route,
+      modelId: usage.uniqueId || usage.model || null, modelName: usage.model, providerName: usage.provider,
+      promptTokens: usage.prompt_tokens, completionTokens: usage.completion_tokens, totalTokens: usage.total_tokens,
+      cacheHitTokens: usage.cache_hit_tokens, cacheMissTokens: usage.cache_miss_tokens, reasoningTokens: usage.reasoning_tokens,
+      upstreamProviderSlug: usage.upstreamProviderSlug, actualCostUsd: sumCallsCostUsd([usage]) || null,
+    });
+    const deliverDesktopAction = (action: DesktopActionPayload) => {
+      if (!sendToDesktop(user.id, { type: 'desktop_action', ...action })) throw new Error('desktop_not_connected');
+    };
+    const isAdmin = billingUser.is_admin === 1 || billingUser.role === 'admin';
+    const { ctx } = params;
+    let activeId: string | undefined;
+    const currentTools = new Map<string, AgentToolActivity>();
+    const traceBase = { task: params.task, system_prompt: systemPrompt.slice(0, 2000), tools };
+    const publishRunning = async () => {
+      if (!activeId) return;
+      try {
+        await subagentExtra?.onBackgroundSubagentTrace?.({
+          ...traceBase, subagent_id: activeId, tool_call_id: subagentExtra.toolCallId,
+          background_status: 'running', current_tools: [...currentTools.values()],
+          tools_used: [], answer: '', summary: '', iterations: [],
+        });
+      } catch (error) {
+        console.warn('[subagent] background activity notification failed:', error);
+      }
+    };
+    const started = startBackgroundSubagent(subagentScope, {
+      ...params,
+      context: background?.context ?? params.context,
+      ctx: {
+        ...ctx, billingUser, activeMacros, userImages, autoRejectHitl,
+        onDesktopAction: undefined,
+        onBufferedDesktopAction: deliverDesktopAction,
+        restrictSharedTools: true,
+        onToolActivity: subagentExtra?.onBackgroundSubagentTrace ? async call => {
+          if (currentTools.size >= 8 && !currentTools.has(call.id)) currentTools.delete(currentTools.keys().next().value!);
+          currentTools.set(call.id, { id: call.id, name: call.name, arguments: '', running: call.running });
+          await publishRunning();
+        } : undefined,
+        onToolStatus: undefined, onSubagentTrace: undefined,
+        attachmentReadContext: subagentExtra?.attachmentReadContext,
+        onUsageCall: (name, usage) => { charge(`subagent:${name}`, usage); },
+        onVisionUsageCall: usage => { charge('subagent:vision', usage); },
+        shouldStopForQuota: usage => !isAdmin
+          && !calculateChargedTokens(usage.total_tokens, usage.uniqueId || usage.model).isFree
+          && !checkQuota(billingUser.id, isAdmin, getPlanLimits(billingUser.plan).billing_mode).ok,
+      },
+    }, {
+      singleActive: background?.force,
+      retainResult: !background?.force,
+      async onResult(outcome) {
+        const result = 'result' in outcome ? outcome.result : undefined;
+        try {
+          await subagentExtra?.onBackgroundSubagentTrace?.({
+            ...traceBase,
+            subagent_id: outcome.subagentId, tool_call_id: subagentExtra.toolCallId,
+            tools_used: result?.toolCallsHistory.map(call => call.tool) ?? [],
+            answer: result?.answer ?? '', summary: result?.summary ?? '',
+            aborted: outcome.status === 'cancelled', iterations: result?.iterations ?? [],
+            usage: result?.usage ?? null, background_status: outcome.status,
+          });
+        } finally {
+          await background?.onResult?.(outcome);
+        }
+      },
+    });
+    if (started.status === 'started') {
+      activeId = started.subagent_id;
+      void publishRunning();
+    }
+    return JSON.stringify(started);
+  };
   const runTrackedVisionCompletion = async (requestPayload: Record<string, unknown>) => {
     const completion = await runCompletion('vision-pro', requestPayload, undefined, signal);
     const normalized = normalizeTokenUsage(completion.response?.usage);
@@ -4588,7 +4711,7 @@ const runToolImplementation = async (user: UserRecord, timezoneOffset: number, t
           resolve,
           reject,
           createdAt: Date.now()
-        });
+        }, signal);
       });
       return typeof result === 'string' ? result : JSON.stringify({ status: 'success', message: 'Email sent.', to, subject });
     } catch (err: any) {
@@ -5000,8 +5123,11 @@ const runToolImplementation = async (user: UserRecord, timezoneOffset: number, t
       registerPendingPcConfirmation(confirmationId, {
         userId: user.id, kind: 'screen_capture', label: `Screen capture: ${purpose}`,
         payload: { ipcType: 'capture_screen', ipcPayload: {} }, resolve, reject, createdAt: Date.now(),
-      });
+      }, signal);
     });
+    // Cancellation can arrive before an asynchronous action callback finishes.
+    void confirmationPromise.catch(() => {});
+    if (signal?.aborted) return await confirmationPromise;
     try {
       const action: DesktopActionPayload = { action: 'screen_capture_confirmation', value: {
         confirmation_id: confirmationId, purpose, display_id: requestedDisplayId,
@@ -5173,8 +5299,11 @@ If the task is a description, return a detailed text response.`
         resolve,
         reject,
         createdAt: Date.now()
-      });
+      }, signal);
     });
+    // Cancellation can arrive before an asynchronous action callback finishes.
+    void confirmationPromise.catch(() => {});
+    if (signal?.aborted) return await confirmationPromise;
 
     const confirmationAction: DesktopActionPayload = {
       action: 'webcam_capture_confirmation',
@@ -5401,8 +5530,11 @@ If the task is a description, return a detailed text response.`
         resolve,
         reject,
         createdAt: Date.now(),
-      });
+      }, signal);
     });
+    // Cancellation can arrive before an asynchronous action callback finishes.
+    void confirmationPromise.catch(() => {});
+    if (signal?.aborted) return await confirmationPromise;
 
     const confirmationAction: DesktopActionPayload = {
       action: 'visual_click_confirmation' as any,
@@ -5599,7 +5731,7 @@ If the task is a description, return a detailed text response.`
           resolve,
           reject,
           createdAt: Date.now()
-        });
+        }, signal);
       });
 
       return sshCommandResult({
@@ -5708,8 +5840,11 @@ If the task is a description, return a detailed text response.`
         resolve,
         reject,
         createdAt: Date.now()
-      });
+      }, signal);
     });
+    // Cancellation can arrive before an asynchronous action callback finishes.
+    void confirmationPromise.catch(() => {});
+    if (signal?.aborted) return await confirmationPromise;
 
     const confirmationAction: DesktopActionPayload = {
       action: 'pc_command_confirmation',
@@ -5862,8 +5997,11 @@ If the task is a description, return a detailed text response.`
         resolve,
         reject,
         createdAt: Date.now()
-      });
+      }, signal);
     });
+    // Cancellation can arrive before an asynchronous action callback finishes.
+    void confirmationPromise.catch(() => {});
+    if (signal?.aborted) return await confirmationPromise;
 
     const confirmationAction: DesktopActionPayload = {
       action: 'file_action_confirmation',
@@ -5968,8 +6106,11 @@ If the task is a description, return a detailed text response.`
         resolve,
         reject,
         createdAt: Date.now()
-      });
+      }, signal);
     });
+    // Cancellation can arrive before an asynchronous action callback finishes.
+    void confirmationPromise.catch(() => {});
+    if (signal?.aborted) return await confirmationPromise;
 
     // Build a short preview for the confirmation card
     const contentPreview = content.slice(0, 2000);
@@ -6129,8 +6270,11 @@ If the task is a description, return a detailed text response.`
         resolve,
         reject,
         createdAt: Date.now()
-      });
+      }, signal);
     });
+    // Cancellation can arrive before an asynchronous action callback finishes.
+    void confirmationPromise.catch(() => {});
+    if (signal?.aborted) return await confirmationPromise;
 
     const confirmationAction: DesktopActionPayload = {
       action: 'edit_file_lines_confirmation',
@@ -6399,7 +6543,7 @@ If the task is a description, return a detailed text response.`
           resolve,
           reject,
           createdAt: Date.now()
-        });
+        }, signal);
       });
 
       return JSON.stringify({
@@ -6502,7 +6646,7 @@ If the task is a description, return a detailed text response.`
           resolve,
           reject,
           createdAt: Date.now()
-        });
+        }, signal);
       });
 
       return JSON.stringify({
@@ -6603,7 +6747,7 @@ If the task is a description, return a detailed text response.`
           resolve,
           reject,
           createdAt: Date.now()
-        });
+        }, signal);
       });
 
       return JSON.stringify({ status: 'success', message: `Credentials for "${server.name}" updated.`, result });
@@ -6793,8 +6937,11 @@ If the task is a description, return a detailed text response.`
           });
         },
         createdAt: Date.now(),
-      });
+      }, signal);
     });
+    // Cancellation can arrive before an asynchronous action callback finishes.
+    void confirmationPromise.catch(() => {});
+    if (signal?.aborted) return await confirmationPromise;
 
     const confirmationAction: DesktopActionPayload = {
       action: 'browser_action_confirmation',
@@ -6928,6 +7075,16 @@ If the task is a description, return a detailed text response.`
     return parts.join('\n');
   }
 
+  if (toolName === 'clarify_subagent' || toolName === 'cancel_subagent' || toolName === 'get_subagent_status') {
+    const id = typeof parsed?.subagent_id === 'string' ? parsed.subagent_id.trim() : undefined;
+    if (parsed?.subagent_id !== undefined && !id) return JSON.stringify({ status: 'invalid' });
+    if (toolName === 'clarify_subagent') {
+      return JSON.stringify(clarifyBackgroundSubagent(subagentScope, typeof parsed?.clarification === 'string' ? parsed.clarification : '', id));
+    }
+    if (toolName === 'cancel_subagent') return JSON.stringify(cancelBackgroundSubagent(subagentScope, id));
+    return JSON.stringify(id ? getBackgroundSubagentStatus(subagentScope, id) : { status: 'invalid' });
+  }
+
   // --- invoke_subagent (desktop-only, delegates to a specialized subagent) ---
   if (toolName === 'invoke_subagent') {
     const agentName: string = typeof parsed.agent === 'string' ? parsed.agent.trim() : '';
@@ -6939,7 +7096,7 @@ If the task is a description, return a detailed text response.`
 
     try {
       const { runSubagent } = await import('./subagents/runner.js');
-      const result = await runSubagent({
+      const params: RunSubagentParams = {
         agentName,
         task,
         context: contextData,
@@ -6964,16 +7121,18 @@ If the task is a description, return a detailed text response.`
           shouldStopForQuota: subagentExtra?.shouldStopForQuota,
           runtimeToolDefs: subagentExtra?.availableToolDefs,
         },
-      });
-
+      };
       const registeredAgent = getSubagent(agentName);
+      const agentTools = [
+        ...(registeredAgent.tools || []).map(tool => tool.definition.function.name),
+        ...(registeredAgent.sharedTools || []),
+      ];
+      if (detached) return runDetached(params, registeredAgent.systemPrompt, agentTools);
+      const result = await runSubagent(params);
       const subagentTrace = {
         task,
         system_prompt: registeredAgent.systemPrompt.slice(0, 2000),
-        tools: [
-          ...(registeredAgent.tools || []).map(tool => tool.definition.function.name),
-          ...(registeredAgent.sharedTools || []),
-        ],
+        tools: agentTools,
         tools_used: result.toolCallsHistory.map(t => t.tool),
         answer: result.answer,
         summary: result.summary,
@@ -7013,22 +7172,23 @@ If the task is a description, return a detailed text response.`
     if (!task) return JSON.stringify({ status: 'error', message: 'task (task description) is required' });
 
     // If the bot didn't provide a prompt — use the default
-    const effectivePrompt = systemPrompt || 'You are a specialized AI assistant. Complete the assigned task using the tools provided to you. Act sequentially and efficiently.';
+    const effectivePrompt = background?.spawnPrompt || systemPrompt || 'You are a specialized AI assistant. Complete the assigned task using the tools provided to you. Act sequentially and efficiently.';
 
     // Validate tools against the known tool set — reject unknown names early.
     // Use availableToolDefs (full runtime set) if provided, otherwise fall back to toolDefinitions.
     const runtimeDefs = subagentExtra?.availableToolDefs;
-    const runtimeNames = (runtimeDefs && runtimeDefs.length > 0)
+    const runtimeNames = (runtimeDefs && (runtimeDefs.length > 0 || detached))
       ? runtimeDefs.map((t: any) => t?.function?.name).filter(Boolean)
       : null;
     const knownToolNames = new Set(
       runtimeNames || toolDefinitions.map((t: any) => t?.function?.name).filter(Boolean)
     );
     // Deny recursive spawning (already excluded by availableToolDefs, but double-check for fallback).
-    knownToolNames.delete('spawn_subagent');
-    knownToolNames.delete('invoke_subagent');
+    for (const name of subagentToolNames) knownToolNames.delete(name);
 
-    const validTools = requestedTools.filter(t => knownToolNames.has(t));
+    const validTools = background?.defaultSharedTools && requestedTools.length === 0
+      ? [...knownToolNames]
+      : requestedTools.filter(t => knownToolNames.has(t));
     const rejectedTools = requestedTools.filter(t => !knownToolNames.has(t));
     if (requestedTools.length > 0 && validTools.length === 0) {
       return JSON.stringify({
@@ -7047,7 +7207,7 @@ If the task is a description, return a detailed text response.`
         maxLoops: requestedMaxLoops,
       });
 
-      const result = await runSubagent({
+      const params: RunSubagentParams = {
         agent,
         task,
         ctx: {
@@ -7071,7 +7231,9 @@ If the task is a description, return a detailed text response.`
           shouldStopForQuota: subagentExtra?.shouldStopForQuota,
           runtimeToolDefs: subagentExtra?.availableToolDefs,
         },
-      });
+      };
+      if (detached) return runDetached(params, effectivePrompt, validTools);
+      const result = await runSubagent(params);
 
       const subagentTrace = {
         task,
@@ -7260,6 +7422,11 @@ const sendMessageThroughAiInternal = async (
   targetChatId?: number,
   options?: {
     forcePro?: boolean;
+    conversationMode?: boolean;
+    isConversationActive?: () => boolean;
+    conversationReports?: ConversationReport[];
+    conversationPlayback?: ConversationPlayback;
+    onConversationWorkerResult?: (report: BackgroundSubagentResult) => void | Promise<void>;
     countAsUserMessage?: boolean;
     skipHistory?: boolean;
     skipUserHistory?: boolean;
@@ -7283,6 +7450,7 @@ const sendMessageThroughAiInternal = async (
     onIntermediateMessage?: (text: string, accumulatedContent: string) => Promise<void> | void;
     onStateChange?: (state: DisplayStatePayload) => Promise<void> | void;
     onToolCall?: (call: { id: string; name: string; arguments: any; result_preview?: string; assessment?: ActionAssessment; running: boolean; agent_tools?: AgentToolActivity[] }) => Promise<void> | void;
+    onBackgroundSubagentTrace?: (update: { message_id?: number; variant_index?: number; trace: SubagentTraceEntry }) => void;
     onToolStatus?: (text: string) => Promise<void> | void;
     onMapUpdate?: (data: MapUpdatePayload) => Promise<void> | void;
     onDiceRoll?: (roll: number) => Promise<void> | void;
@@ -7825,23 +7993,35 @@ const sendMessageThroughAiInternal = async (
 
   // Subagent traces — full trace ad-hoc субагентов для отдельного UI-блока.
   // Not sent to AI context, только для отображения в сообщении.
-  const subagentTraces: Array<{
-    task: string;
-    system_prompt: string;
-    tools: string[];
-    tools_used: string[];
-    answer: string;
-    summary: string;
-    aborted?: boolean;
-    usage?: MessageUsage | null;
-    iterations: Array<{
-      step: number;
-      content: string;
-      tool_calls: Array<{ id?: string; name: string; arguments: any }>;
-      results: Array<{ id?: string; name: string; content: string; assessment?: ActionAssessment }>;
-      is_final?: boolean;
-    }>;
-  }> = [];
+  const subagentTraces: SubagentTraceEntry[] = [];
+  const detachedTraces = new Map<string, SubagentTraceEntry>();
+  let traceParent: { message_id: number; variant_index: number } | undefined;
+  const notifyBackgroundTrace = (trace: SubagentTraceEntry, persist = true) => {
+    try {
+      if (traceParent && persist
+          && !updateChatSubagentTrace(userId, chatId, traceParent.message_id, traceParent.variant_index, trace)) return;
+      const update = { ...traceParent, trace };
+      if (options?.onBackgroundSubagentTrace) options.onBackgroundSubagentTrace(update);
+      else if (traceParent) sendToDesktop(userId, { type: 'chat_subagent_trace', chat_id: chatId, ...update });
+    } catch (error) {
+      console.warn('[AI] Could not update detached subagent trace:', error);
+    }
+  };
+  const acceptBackgroundTrace = (trace: SubagentTraceEntry) => {
+    if (!trace.tool_call_id || options?.skipHistory) return;
+    const previous = detachedTraces.get(trace.tool_call_id);
+    if (trace.background_status === 'running' && previous && previous.background_status !== 'running') return;
+    detachedTraces.set(trace.tool_call_id, trace);
+    const index = previous ? subagentTraces.indexOf(previous) : -1;
+    if (index >= 0) subagentTraces[index] = trace;
+    else subagentTraces.push(trace);
+    notifyBackgroundTrace(trace, trace.background_status !== 'running' || previous?.background_status !== 'running');
+  };
+  const bindBackgroundTraceParent = (messageId: number) => {
+    if (!messageId) return;
+    traceParent = { message_id: messageId, variant_index: getMessageVariantState(messageId).variant_index };
+    for (const trace of detachedTraces.values()) notifyBackgroundTrace(trace);
+  };
 
   try {
   if (options?.scheduledTask && (!options.isBackgroundTask || !options.skipHistory)) throw new Error('invalid_task_execution');
@@ -8085,10 +8265,12 @@ const sendMessageThroughAiInternal = async (
   responsePromptImageUrl = getUserPromptImageBySelectedId(responseAgent?.owner_user_id ?? userId, responsePromptId);
   const avatarControlEnabled = avatarControlAllowed(flags, responsePromptImageUrl);
   const timezone = Number.isFinite(Number(user.timezone_offset)) ? Number(user.timezone_offset) : 5;
-  const dynamicContextToolHint = currentModelSupportsTools && !roleplayMode
+  const conversationMode = Boolean(options?.conversationMode && !options.scheduledTask);
+  const usesOrdinaryChatTools = currentModelSupportsTools && !conversationMode;
+  const dynamicContextToolHint = usesOrdinaryChatTools && !roleplayMode
     ? `\n\n[DYNAMIC CONTEXT]\nCurrent user time is available via the get_user_time tool. Do not guess current date/time: call get_user_time when it matters for answering or scheduling.${avatarControlEnabled ? '\nCurrent pixel avatar state is available via the get_avatar_state tool. To change emotions, use set_display_state.' : ''}`
     : '';
-  const avatarPromptHint = currentModelSupportsTools && avatarControlEnabled && options?.displayManifest ? AVATAR_PROMPT_HINT : '';
+  const avatarPromptHint = usesOrdinaryChatTools && avatarControlEnabled && options?.displayManifest ? AVATAR_PROMPT_HINT : '';
   const voicePromptHint = options?.isVoice ? `[VOICE REPLY]
 Write concise, natural speech in the user's language. Start with a short, complete sentence that directly addresses the request, then give any necessary detail in short sentences. Use words for symbols and units. Avoid long lists, tables and code blocks unless the user asks for them.
 Before using a tool, briefly tell the user what you are going to do in ordinary assistant text. One spoken introduction covers a group of related calls.
@@ -8131,7 +8313,11 @@ Before using a tool, briefly tell the user what you are going to do in ordinary 
   const playerInstructions = !isGuestMode && chatMemorySettings.use_user_instructions === 1
     ? buildPlayerInstructions(activePersona?.persona.user_instructions || '', chatMemorySettings.user_instructions || '', chatMemorySettings.user_instructions_mode) : '';
   const includeIntuitionHint = !isGuestMode && getIntuitionSettings(toolUser.id, chatId).effective.enabled;
-  const proSystemPrompt = `${voicePromptHint}${buildSystemPrompt(`${roomIdentityPrompt}${promptContent}`, activePersona?.persona.name || toolUser.name || 'User', coreMemoryForPrompt, currentModelSupportsTools, undefined, includeIntuitionHint)}${playerInstructions}${pinnedHintForPrompt}${dynamicContextToolHint}${avatarPromptHint}`;
+  const canDelegateConversationWork = currentModelSupportsTools && Boolean(options?.isDesktop)
+    && !disabledToolSet.has('spawn_subagent') && isRoleplayToolAllowed('spawn_subagent', roleplayMode);
+  const conversationPrompt = canDelegateConversationWork ? CONVERSATION_MODE_PROMPT
+    : '\nRespond naturally to the user. If asked to perform an action that requires tools, explain that background work is unavailable in this conversation.';
+  const proSystemPrompt = `${voicePromptHint}${buildSystemPrompt(`${roomIdentityPrompt}${promptContent}`, activePersona?.persona.name || toolUser.name || 'User', coreMemoryForPrompt, usesOrdinaryChatTools, undefined, includeIntuitionHint)}${playerInstructions}${pinnedHintForPrompt}${dynamicContextToolHint}${avatarPromptHint}${conversationMode ? conversationPrompt : ''}`;
 
   // executionMode больше не переключается на vision-pro/lite при наличии фото.
   let executionMode: 'pro' | 'lite' | 'vision-pro' | 'vision-lite' = 'pro';
@@ -8155,13 +8341,18 @@ Before using a tool, briefly tell the user what you are going to do in ordinary 
       && isRoleplayToolAllowed(toolName, roleplayMode);
   });
 
-  let executionTools: any[] = currentModelSupportsTools
+  const ordinaryChatTools: any[] = currentModelSupportsTools
     ? applyAllowedToolsFilter([
         ...allBaseToolDefs,
         ...(subagentTool ? [subagentTool] : []),
         ...(spawnSubagentTool ? [spawnSubagentTool] : []),
+        ...(options?.isDesktop ? [...backgroundSubagentControlTools, backgroundSubagentStatusTool] : []),
       ].filter(t => !disabledToolSet.has(t?.function?.name || '')) as any[])
     : [];
+
+  let executionTools = conversationMode
+    ? canDelegateConversationWork ? [buildSpawnSubagentTool(undefined, true), ...backgroundSubagentControlTools] : []
+    : ordinaryChatTools;
 
   if (options?.scheduledTask) {
     if (!currentModelSupportsTools) throw new Error('task_model_requires_tools');
@@ -8172,7 +8363,7 @@ Before using a tool, briefly tell the user what you are going to do in ordinary 
   let executionHistory = history;
   let executionSystemPrompt = proSystemPrompt;
 //LEGACY
-if (!forceProRoute && !isRegeneratingFromHistory && LITE_ROUTER_ENABLED && !manualModel) {
+if (!conversationMode && !forceProRoute && !isRegeneratingFromHistory && LITE_ROUTER_ENABLED && !manualModel) {
   const routerPrompt = `You are a request router. Your goal is to determine the request category. ANYTHING that doesn't fit the request type, or falls outside your available categories, redirect to PRO. Even if it's profanity or simple conversation.
 Return ONLY ONE WORD from the list below.
 
@@ -8292,6 +8483,16 @@ User request: "${text}"`;
           }))
         ]
       : (text + (imageMarker ? '\n' + imageMarker : ''));
+
+  if (conversationMode && (options?.conversationReports?.length || options?.conversationPlayback)) {
+    const privateContext = '\n\n[Private conversation context]\n' + JSON.stringify({
+      worker_reports: options?.conversationReports?.length ? options.conversationReports : undefined,
+      interrupted_playback: options?.conversationPlayback,
+    });
+    userMessageContent = typeof userMessageContent === 'string'
+      ? userMessageContent + privateContext
+      : [...userMessageContent, { type: 'text', text: privateContext }];
+  }
 
   // Append regeneration hint to the current request (not saved to DB).
   if (options?.regenerateHint) {
@@ -8442,7 +8643,7 @@ User request: "${text}"`;
     }
   }
 
-  if (!isGuestMode && !options?.skipHistory && !options?.scheduledTask) {
+  if (!isGuestMode && !options?.skipHistory && !options?.scheduledTask && !(conversationMode && options.skipUserHistory && options.conversationReports?.length)) {
     const previous = requestedRegenerateFromHistory && options?.regenerateMessageId
       ? getChatMessageVariants(userId, chatId, options.regenerateMessageId).find(m => m.usage?.intuition?.status === 'ready')?.usage?.intuition
       : null;
@@ -8480,7 +8681,7 @@ User request: "${text}"`;
 
   while (loop < MAX_TOOL_LOOPS) {
     loop += 1;
-    await withAbort(waitForNoPendingPcConfirmations(userId), generationSignal);
+    if (!conversationMode) await withAbort(waitForNoPendingPcConfirmations(userId), generationSignal);
     await compactForContext();
 
     const latestUsage = latestRequestUsage;
@@ -8649,7 +8850,7 @@ User request: "${text}"`;
         currentMessages.push({ role: 'user', content: 'Finish this run by calling finish_task alone with notify_user and message. Ordinary text or an empty answer does not complete the task.' });
         continue;
       }
-      await withAbort(waitForNoPendingPcConfirmations(userId), abortController.signal);
+      if (!conversationMode) await withAbort(waitForNoPendingPcConfirmations(userId), abortController.signal);
       const finishReason = response?.choices?.[0]?.finish_reason;
 
       // Form response на выход из функции
@@ -8705,7 +8906,12 @@ const runOneToolCall = async (toolCall: any, emitStatus = true): Promise<Execute
   let toolContent = '';
   const directImageSink: { items: DirectToolImage[] } = { items: [] };
   try {
-    if (options?.scheduledTask && toolName === 'finish_task') {
+    if (conversationMode && options?.isConversationActive?.() === false) {
+      toolContent = JSON.stringify({ status: 'conversation_ended' });
+    } else if ((conversationMode || subagentToolNames.has(toolName))
+        && (finalizeForQuota || !executionTools.some(definition => definition.function.name === toolName))) {
+      toolContent = `Tool "${toolName}" is unavailable in this run.`;
+    } else if (options?.scheduledTask && toolName === 'finish_task') {
       if (message.tool_calls.length !== 1) throw new Error('finish_task_must_be_called_alone');
       taskCompletion = parseTaskCompletion(toolCall.function?.arguments);
       toolContent = 'Scheduled run completed.';
@@ -8727,6 +8933,17 @@ const runOneToolCall = async (toolCall: any, emitStatus = true): Promise<Execute
         abortController.signal,
         {
           chatId: chatId || undefined,
+          background: conversationMode ? {
+            namespace: 'conversation',
+            viewId: options?.clientViewId,
+            force: true,
+            defaultSharedTools: true,
+            spawnPrompt: CONVERSATION_WORKER_PROMPT,
+            context: { user_request: text, ...(hasAttachments ? { attachments: options?.userAttachments } : {}) },
+            onResult: options?.onConversationWorkerResult,
+          } : { viewId: options?.clientViewId },
+          toolCallId: liveCall.id,
+          onBackgroundSubagentTrace: acceptBackgroundTrace,
           originMessageCursor: userMessageCursor,
           manualModel: subagentManualModel,
           subagentMode,
@@ -8750,10 +8967,9 @@ const runOneToolCall = async (toolCall: any, emitStatus = true): Promise<Execute
           displayManifest: avatarControlEnabled ? options?.displayManifest : null,
           currentDisplayState: avatarControlEnabled ? options?.currentDisplayState : null,
           avatarControlEnabled,
-          availableToolDefs: executionTools.filter(
+          availableToolDefs: (conversationMode ? getConversationWorkerTools(ordinaryChatTools) : executionTools).filter(
             (t: any) => t?.function?.name
-              && t.function.name !== 'spawn_subagent'
-              && t.function.name !== 'invoke_subagent'
+              && !subagentToolNames.has(t.function.name)
               && t.function.name !== 'attach_file_to_response'
               && t.function.name !== 'finish_task'
           ).map((t: any) => t.function.name === 'browser_control' ? buildBrowserControlTool(false) : t),
@@ -8836,14 +9052,14 @@ const applyExecutedToolCall = (executed: ExecutedToolCall) => {
     content: modelContent
   });
 
-  if (toolContent.trim()) {
+  if (toolContent.trim() && !conversationMode) {
     toolOutputsForFallback.push(modelContent.trim());
   }
   if (toolName === 'spawn_subagent' || toolName === 'invoke_subagent') {
     try {
       const parsed = JSON.parse(toolContent);
       if (parsed?.subagentTrace && typeof parsed.subagentTrace === 'object') {
-        subagentTraces.push(parsed.subagentTrace);
+        subagentTraces.push({ ...parsed.subagentTrace, tool_call_id: toolCall.id });
       }
     } catch {}
   }
@@ -8885,7 +9101,7 @@ for (let toolCallIndex = 0; toolCallIndex < toolCalls.length; toolCallIndex += 1
   const toolCall = toolCalls[toolCallIndex];
   const toolName = `${toolCall.function?.name || ''}`;
 
-  if (toolName === 'escalate_to_pro') {
+  if (!conversationMode && toolName === 'escalate_to_pro') {
     let originalQuery = text;
 
     try {
@@ -8917,7 +9133,7 @@ for (let toolCallIndex = 0; toolCallIndex < toolCalls.length; toolCallIndex += 1
     break;
   }
 
-  if (toolName === 'spawn_subagent') {
+  if (!conversationMode && toolName === 'spawn_subagent') {
     const batch = [toolCall];
     while (toolCallIndex + 1 < toolCalls.length) {
       const nextToolCall = toolCalls[toolCallIndex + 1];
@@ -9094,6 +9310,7 @@ if (taskCompletion) {
           regenerateMessageId: options?.regenerateMessageId,
         }
       );
+  bindBackgroundTraceParent(assistantMessageId);
   const assistantMessageCursor = assistantMessageId > 0
     ? (db.prepare(`
         SELECT timeline_index FROM chat_messages
@@ -9194,6 +9411,8 @@ if (taskCompletion) {
   } catch (err: any) {
     const finishedEarly = Boolean(finishEarlySignal?.aborted) && !abortController.signal.aborted;
     if (finishedEarly || isAbortError(err) || err?.contextCompaction) {
+      const interruption = finishedEarly && options?.conversationMode
+        ? conversationPlayback(finishEarlySignal?.reason) : undefined;
       // Generation stopped by user — soft abort.
       // Сохраняем всё что бот успел сделать (tool_calls, промежуточный текст, reasoning)
       // как обычное assistant-сообщение с пометкой aborted: true.
@@ -9203,14 +9422,14 @@ if (taskCompletion) {
       const partialContent = finishedEarly
         ? [fullDbHistory.trim(), streamContentBuffer.trim()].filter(Boolean).join('\n\n')
         : streamContentBuffer || fullDbHistory;
-      const abortedAnswer = finishedEarly ? partialContent : answer && answer !== FALLBACK_ANSWER
+      const abortedAnswer = interruption?.heard_text ?? (finishedEarly ? partialContent : answer && answer !== FALLBACK_ANSWER
         ? answer + '\n\n'+stopNotice
         : (partialContent
            ? partialContent + '\n\n'+stopNotice
-           : (err?.contextCompaction || toolUserMessages.length > 0 ? stopNotice : ''));
-      const abortedDbText = finishedEarly ? partialContent : desktopConnectionFailure
+           : (err?.contextCompaction || toolUserMessages.length > 0 ? stopNotice : '')));
+      const abortedDbText = interruption?.heard_text ?? (finishedEarly ? partialContent : desktopConnectionFailure
         ? [fullDbHistory, streamContentBuffer || (!fullDbHistory ? answer : ''), desktopConnectionFailure].filter(Boolean).join('\n\n')
-        : fullDbHistory || streamContentBuffer || abortedAnswer;
+        : fullDbHistory || streamContentBuffer || abortedAnswer);
       const abortedReasoning = finishedEarly
         ? [...reasoningParts, streamReasoningBuffer].map(part => part.trim()).filter(Boolean).join('\n\n') || null
         : reasoningParts.length > 0
@@ -9223,8 +9442,9 @@ if (taskCompletion) {
       const abortedSubagentsJson = subagentTraces.length > 0 ? JSON.stringify(subagentTraces) : null;
       const abortedAggregateUsage = sumTokenUsage(usageCalls);
       const abortedLatestUsage = tokenUsageWithoutCallMeta(usageCalls[usageCalls.length - 1]);
-      const abortedMessageUsage: MessageUsage | null = usageCalls.length > 0 || intuitionSnapshot
-        ? { latest: abortedLatestUsage, aggregate: abortedAggregateUsage, calls: usageCalls, context_window: savedContextWindow, intuition: intuitionSnapshot, perf: buildUsagePerf(abortedAggregateUsage.completion_tokens) }
+      const abortedMessageUsage: MessageUsage | null = usageCalls.length > 0 || intuitionSnapshot || interruption
+        ? { latest: abortedLatestUsage, aggregate: abortedAggregateUsage, calls: usageCalls, context_window: savedContextWindow, intuition: intuitionSnapshot, perf: buildUsagePerf(abortedAggregateUsage.completion_tokens),
+            ...(interruption ? { conversation_interrupted: { heard_text: interruption.heard_text } } : {}) }
         : null;
       const abortedModelName = usedProvider === 'manual' && selectedManualModelName
         ? selectedManualModelName
@@ -9235,7 +9455,7 @@ if (taskCompletion) {
       ];
 
       let abortedMessageId = 0;
-      const hasPartialAnswer = Boolean(abortedDbText || abortedReasoning || iterations.length || abortedImages.length
+      const hasPartialAnswer = Boolean(interruption || abortedDbText || abortedReasoning || iterations.length || abortedImages.length
         || responseFileSink.attachments.length || subagentTraces.length);
       if (!options?.skipHistory && (!finishedEarly || hasPartialAnswer)) {
         try {
@@ -9257,6 +9477,7 @@ if (taskCompletion) {
               regenerateMessageId: options?.regenerateMessageId,
             }
           );
+          bindBackgroundTraceParent(abortedMessageId);
           persistContextCompaction?.(abortedMessageId, finishedEarly);
           notifyDesktopChatUpdated('assistant', abortedMessageId);
         } catch (saveErr) {
