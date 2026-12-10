@@ -376,7 +376,7 @@ const followupRequests: any[] = [];
 const directSends: any[][] = [];
 let rejectInterrupt!: (error: Error) => void;
 const delivery: any = {
-  conversationActive:true, conversationRef:ref({chatId:1,epoch:1,speaking:false,sendingTurn:false}),
+  conversationActive:true, conversationRef:ref({chatId:1,epoch:1,speaking:false}),
   composerScopeRef:ref({epoch:1}), isRecording:false, isTranscribing:false, roomCreated:false, confirmationComposer:{},
   sending:true, conversationTurns:[{id:'utterance-1',text:'Reflect this',streamId:'previous-stream'}], workerReady:['worker-1'],
   ttsPlayback:{status:'idle'}, legacyVoiceMessage:ref(undefined), desktopView:{viewId:'main'}, preferredModel:null,
@@ -403,10 +403,15 @@ assert.equal(delivery.conversationTurns[0].streamId,undefined,'an already-ended 
 vm.runInNewContext(deliveryCode,delivery);
 assert.equal(directSends.length,0,'wait for a busy chat before the ordinary send');
 delivery.sending=false;
+const submittedHead = delivery.conversationTurns;
 vm.runInNewContext(deliveryCode,delivery);
 await tick();
 assert.deepEqual(directSends,[['Reflect this','conversation',undefined]]);
 assert.equal(delivery.conversationTurns.length,0);
+delivery.conversationTurns = submittedHead;
+vm.runInNewContext(deliveryCode,delivery);
+assert.equal(directSends.length,1,'a render with the previous queue head cannot resend an accepted utterance');
+delivery.conversationTurns = [];
 const deliveries: any[] = [];
 delivery.api.deliverConversationWorker = (...args: any[]) => { deliveries.push(args); return true; };
 delivery.crypto = crypto;
@@ -414,6 +419,10 @@ delivery.conversationRef.current.speaking = true;
 vm.runInNewContext(deliveryCode,delivery);
 assert.equal(deliveries.length,0);
 delivery.conversationRef.current.speaking = false;
+delivery.ttsPlayback = {status:'playing'};
+vm.runInNewContext(deliveryCode,delivery);
+assert.equal(deliveries.length,0,'wait for the previous reply to finish speaking');
+delivery.ttsPlayback = {status:'idle'};
 vm.runInNewContext(deliveryCode,delivery);
 vm.runInNewContext(deliveryCode,delivery);
 assert.equal(deliveries.length,1,'request one speaker response after the user yields');

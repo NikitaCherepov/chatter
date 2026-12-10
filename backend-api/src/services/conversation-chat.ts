@@ -47,26 +47,34 @@ export function conversationOptions(userId: number, chatId: number, viewId: unkn
   const key = viewKey(userId, chatId, clientViewId);
   const view = activeViews.get(key) ?? { active: true };
   if (clientViewId) activeViews.set(key, view);
+  const interruptedReports = new Set<string>();
   return {
     conversationMode: true,
     conversationPlayback: conversationPlayback(playback),
     isConversationActive: () => view.active,
-    getConversationReports(): ConversationReport[] {
+    getConversationReports(workerId?: string): ConversationReport[] {
       if (!view.active || !ownsPersonalChat(userId, chatId)) return [];
       return (pendingReports.get(chatId) ?? [])
         .filter(report => report.view_id === clientViewId)
+        // A fresh report has its own speaker turn. An unrelated utterance must
+        // not acknowledge it just because the speaker successfully answered.
+        .filter(report => workerId !== undefined ? report.worker_id === workerId
+          : report.deliveryFailed || interruptedReports.has(report.worker_id))
         .map(({ worker_id, status, report }) => ({ worker_id, status, report }));
     },
     onConversationReportsInterrupted(reports: ConversationReport[]) {
       if (!view.active || !ownsPersonalChat(userId, chatId)) return;
       const current = pendingReports.get(chatId) ?? [];
-      const pendingIds = new Set(current.map(report => report.worker_id));
+      const restored: PendingReport[] = [];
       for (const report of reports) {
-        if (!pendingIds.has(report.worker_id)) {
-          current.push({ ...report, view_id: clientViewId, deliveryFailed: true });
-        }
+        interruptedReports.add(report.worker_id);
+        if (current.some(item => item.worker_id === report.worker_id)) continue;
+        const pending = { ...report, view_id: clientViewId };
+        current.push(pending);
+        restored.push(pending);
       }
       pendingReports.set(chatId, current);
+      for (const report of restored) emit(readyEvent(userId, chatId, report));
     },
     onConversationReportsConsumed(reports: ConversationReport[]) {
       const current = pendingReports.get(chatId);
@@ -122,7 +130,7 @@ export function deliverConversationWorkerResult(
     kind: 'worker-result', ownerUserId: userId, initiatorUserId: userId,
     options: {
       ...options,
-      getConversationReports: () => options.getConversationReports().filter(report => report.worker_id === workerId),
+      getConversationReports: () => options.getConversationReports(workerId),
       isVoice: true, clientViewId: viewId, voiceRequestId, preferredModel, skipUserHistory: true, countAsUserMessage: false,
     },
   }], emit);

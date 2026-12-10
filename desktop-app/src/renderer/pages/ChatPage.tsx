@@ -4367,12 +4367,15 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   useEffect(() => {
     const conversation = conversationRef.current;
     if (!conversationActive || !conversation || conversation.epoch !== composerScopeRef.current.epoch
-      || conversation.speaking || conversation.sendingTurn || isRecording || isTranscribing || roomCreated
+      || conversation.speaking || isRecording || isTranscribing || roomCreated
       || confirmationComposer.comment) return;
 
     const turn = conversationTurns[0];
+    if (turn && turn === conversation.submittedTurn) return;
+    if (!turn) conversation.submittedTurn = undefined;
     if (turn && !turn.failed && (turn.streamId || !sending)) {
-      conversation.sendingTurn = true;
+      // Keep this queue item claimed until React commits its removal or replacement.
+      conversation.submittedTurn = turn;
       const run = async () => {
         let replacement: typeof turn | undefined;
         try {
@@ -4397,7 +4400,6 @@ function DesktopChatPage({viewId}:{viewId:string}) {
             if (conversationRef.current === conversation) toast.error(t('chat.connectionLostBeforeSend'));
           }
         } finally {
-          conversation.sendingTurn = false;
           if (conversationRef.current === conversation) {
             setConversationTurns(turns => turns.flatMap(item => item.id === turn.id ? replacement ? [replacement] : [] : [item]));
           }
@@ -4408,7 +4410,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     }
 
     const workerId = workerReady[0];
-    if (turn || sending || !workerId || conversation.delivery || ttsGetPlaybackState().status !== 'idle') return;
+    if (turn || sending || !workerId || conversation.delivery || ttsPlayback.status !== 'idle') return;
     const requestId = crypto.randomUUID();
     if (api.deliverConversationWorker(conversation.chatId, desktopView.viewId, workerId, requestId, preferredModel)) {
       conversation.delivery = { workerId, requestId };

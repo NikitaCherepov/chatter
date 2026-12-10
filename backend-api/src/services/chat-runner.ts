@@ -320,7 +320,7 @@ const runSteps = async (
       );
       if (!result.aborted && result.message_id && conversationReports.length) {
         step.options?.onConversationReportsConsumed?.(conversationReports);
-      } else if (step.kind === 'worker-result') {
+      } else if (step.kind === 'worker-result' && !finish?.signal.aborted) {
         step.options.onConversationReportDeliveryFailed?.(conversationReports);
       }
       if (!result.aborted && step.options?.conversationMode && voice.is_voice && step.options.clientViewId) {
@@ -345,7 +345,7 @@ const runSteps = async (
       });
       if (result.aborted) break;
     } catch (err: any) {
-      if (step.kind === 'worker-result') step.options.onConversationReportDeliveryFailed?.(conversationReports);
+      if (step.kind === 'worker-result' && !finish?.signal.aborted) step.options.onConversationReportDeliveryFailed?.(conversationReports);
       console.error('[chat-runner] generation failed', {
         chatId,
         agentId,

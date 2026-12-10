@@ -244,6 +244,7 @@ try {
       assert.deepEqual(Object.keys(delegate.parameters.properties), ['task']);
     }
     if (currentText.includes('Second question')) return talk('Second answer.');
+    if (currentText.startsWith('Oh.')) return talk('I will let you know.');
     if (currentText.includes('[Private conversation context]')) {
       assert.deepEqual(tools, ['spawn_subagent', 'clarify_subagent', 'cancel_subagent']);
       assert.ok(currentText.includes('The check is complete.'));
@@ -274,6 +275,9 @@ try {
   assert.deepEqual(timeline(talkChat).slice(6), [], 'ready reports stay private until the desktop requests a speaker turn');
   const workerReady = conversationWorkerReady(81, talkChat, 'desk');
   assert.ok(workerReady?.worker_id);
+  await speak('Oh.', 'interjection');
+  assert.equal(conversationWorkerReady(81, talkChat, 'desk')?.worker_id, workerReady.worker_id,
+    'an incidental user turn cannot silently consume the ready report');
   assert.equal(conversationWorkerReady(81, talkChat, 'another-view'), undefined);
   assert.equal(deliverConversationWorkerResult(82, talkChat, workerReady.worker_id, 'desk', 'three', onEvent, 'context-model'), 'missing');
   assert.equal(deliverConversationWorkerResult(81, talkChat, workerReady.worker_id, 'another-view', 'three', onEvent, 'context-model'), 'missing');
@@ -281,7 +285,9 @@ try {
   assert.equal(deliverConversationWorkerResult(81, talkChat, workerReady.worker_id, 'desk', 'duplicate', onEvent, 'context-model'), 'busy');
   await Promise.race([reportSaved, timedOut]);
   assert.equal(conversationWorkerReady(81, talkChat, 'desk'), undefined);
-  assert.deepEqual(timeline(talkChat).slice(6), [['assistant', 'I finished checking the clock.']]);
+  assert.deepEqual(timeline(talkChat).slice(6), [
+    ['user', 'Oh.'], ['assistant', 'I will let you know.'], ['assistant', 'I finished checking the clock.'],
+  ]);
   const reports = events.filter(e => e.type === 'chat_agent_done' && e.conversation_worker_result);
   assert.equal(reports.length, 1);
   assert.equal(reports[0].view_id, 'desk');
@@ -293,7 +299,7 @@ try {
   assert.throws(() => conversationOptions(82, talkChat, 'desk', onEvent), /personal_chat/);
   const nextTalk = conversationOptions(81, talkChat, 'desk', onEvent);
   nextTalk.onConversationWorkerResult({ subagentId: 'failed-attempt', status: 'failed', error: 'test' });
-  nextTalk.onConversationReportDeliveryFailed(nextTalk.getConversationReports());
+  nextTalk.onConversationReportDeliveryFailed(nextTalk.getConversationReports('failed-attempt'));
   assert.equal(conversationWorkerReady(81, talkChat, 'desk'), undefined, 'failed narration is suppressed for automatic delivery');
   assert.equal(nextTalk.getConversationReports().length, 1, 'a normal voice turn may still retry the report');
   endConversationWork(81, talkChat, 'another-view');

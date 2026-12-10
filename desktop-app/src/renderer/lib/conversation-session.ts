@@ -20,7 +20,7 @@ export class ConversationSession {
   }
   speaking = false;
   muted = false;
-  sendingTurn = false;
+  submittedTurn?: { id: string };
   workerRevision = 0;
   delivery?: { workerId: string; requestId: string };
   private held = new Set<Reply>();
