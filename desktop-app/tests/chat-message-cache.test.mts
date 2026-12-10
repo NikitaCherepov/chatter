@@ -102,7 +102,8 @@ let finishActivation: (value: any) => void;
 const sent: string[] = [];
 const transport: any = { captureDesktopRequestScope:()=>()=>true, API_BASE: 'server-a', WebSocket: { OPEN: 1 }, ws: { readyState: 1, send: (text: string) => sent.push(text) },
   apiFetch: () => new Promise(resolve => { finishActivation = resolve; }), console, sendChatTriggerSSE: () => { throw new Error('unexpected fallback'); } };
-const transportCode = apiSource.slice(activationStart, activationEnd).replace('export async function activateMessageVariant', 'async function activateMessageVariant')
+const serializerStart = apiSource.indexOf('function serializeChatTrigger(');
+const transportCode = apiSource.slice(serializerStart, sendStart) + apiSource.slice(activationStart, activationEnd).replace('export async function activateMessageVariant', 'async function activateMessageVariant')
   + apiSource.slice(sendStart, sendEnd).replace('export async function sendChatTrigger', 'async function sendChatTrigger')
   + '\nglobalThis.activate=activateMessageVariant;globalThis.send=sendChatTrigger;';
 vm.createContext(transport); vm.runInContext(ts.transpileModule(transportCode, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, transport);

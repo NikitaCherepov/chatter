@@ -172,7 +172,8 @@ import { normalizeSupportedLanguage, SUPPORTED_LANGUAGES } from './i18n/language
 import { translateForLanguage } from './i18n/index.js';
 import { associateServerAccessKeyUser, createServerAccessKey, getLastServerAccessKeyForUser, isServerAccessKeyGateEnabled, listServerAccessKeys, revokeServerAccessKey, validateServerAccessKey } from './services/server-access-keys.js';
 import { addChatAgent, canReadChatMessages, createChatRoom, createChatRoomInvite, deleteChatRoom, getChatAgentForResponse, getChatRoom, getChatRoomInviteInfo, joinChatRoomByInvite, leaveChatRoom, listChatReaderUserIds, listChatRoomInvites, removeChatAgent, removeChatRoomMember, revokeChatRoomInvite, reorderChatAgents, reorderChatMembers, updateChatAgent, updateChatRoomSettings } from './services/chat-rooms.js';
-import { runChatSteps, hasActiveChatRun, getChatRunStatus } from './services/chat-runner.js';
+import { runChatSteps, hasActiveChatRun, getChatRunStatus, enqueuePendingChatMessage, getPendingChatMessages,
+  editPendingChatMessage, removePendingChatMessage, promotePendingChatMessage } from './services/chat-runner.js';
 import { questionnaireAnswerText } from './services/message-questionnaires.js';
 import { registerIntuitionRoutes } from './services/intuition-routes.js';
 import { registerAutoConfirmationRoutes } from './services/auto-confirmation-routes.js';
@@ -181,10 +182,16 @@ import { runDecision } from './services/decision-runner.js';
 import { registerPlayerInstructionRoutes } from './services/player-instructions-routes.js';
 import { isRoomChat, runRoomAgents, runRoomResponseQueue, stopRoomQueue } from './services/room-runner.js';
 
-/** Fire-and-forget WS broadcast to every chat reader (owner for single, owner+members for rooms). */
+// A personal desktop chat opened through the HTTP fallback follows the same
+// run events until its queue drains, including messages accepted mid-reply.
+type ChatEventSink = (event: Record<string, unknown>, data: string) => void;
+const personalChatStreams = new Map<number, Set<ChatEventSink>>();
+
 const broadcastToChat = (chatId: number, payload: Record<string, unknown>) => {
   const readerIds = listChatReaderUserIds(chatId) || [];
-  const data = JSON.stringify(payload);
+  const subscribers = personalChatStreams.get(chatId);
+  const data = JSON.stringify(subscribers?.size ? { ...payload, also_sse: true } : payload);
+  subscribers?.forEach(write => write(payload, data));
   for (const readerId of readerIds) {
     const client = wsClients.get(readerId);
     if (client?.ws.readyState === WebSocket.OPEN) {
@@ -2567,6 +2574,52 @@ app.get('/api/v1/chats/:id/room/status', (req: AuthedRequest, res) => {
   return res.set('Cache-Control', 'no-store').json(getChatRunStatus(chatId));
 });
 
+const isQueueId = (id: unknown): id is string =>
+  typeof id === 'string' && /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(id);
+const ownsPersonalChat = (userId: number, chatId: number) =>
+  Number.isSafeInteger(chatId) && chatId > 0 && Boolean(getUserChatById(userId, chatId)) && !isRoomChat(chatId);
+
+function pendingChatError(res: { status: (code: number) => { json: (body: { error: string }) => unknown } }, error: unknown) {
+  if (error instanceof Error && ['chat_run_finished', 'pending_message_not_found', 'pending_message_changed', 'followup_conflict'].includes(error.message)) {
+    return res.status(409).json({ error: error.message });
+  }
+  console.error('[chat/queue]', formatSafeError(error));
+  return res.status(500).json({ error: 'chat_followup_failed' });
+}
+
+app.use('/api/v1/chats/:id/followups', (req: AuthedRequest, res, next) => {
+  if (!ownsPersonalChat(accountIdFromRequest(req), Number(req.params.id))) return res.status(404).json({ error: 'chat_not_found' });
+  next();
+});
+
+app.get('/api/v1/chats/:id/followups', (req: AuthedRequest, res) => {
+  return res.set('Cache-Control', 'no-store').json(getPendingChatMessages(Number(req.params.id), accountIdFromRequest(req)));
+});
+
+app.patch('/api/v1/chats/:id/followups/:requestId', (req: AuthedRequest, res) => {
+  const { text, expected_text } = req.body ?? {};
+  if (typeof text !== 'string' || !text.trim() || typeof expected_text !== 'string') return res.status(400).json({ error: 'invalid_followup' });
+  try {
+    editPendingChatMessage(Number(req.params.id), accountIdFromRequest(req), req.params.requestId, text.trim(), expected_text);
+    return res.json({ ok: true });
+  } catch (error) { return pendingChatError(res, error); }
+});
+
+app.delete('/api/v1/chats/:id/followups/:requestId', (req: AuthedRequest, res) => {
+  try {
+    removePendingChatMessage(Number(req.params.id), accountIdFromRequest(req), req.params.requestId);
+    return res.json({ ok: true });
+  } catch (error) { return pendingChatError(res, error); }
+});
+
+app.post('/api/v1/chats/:id/followups/:requestId/interrupt', (req: AuthedRequest, res) => {
+  if (!isQueueId(req.body?.stream_id)) return res.status(400).json({ error: 'invalid_followup' });
+  try {
+    promotePendingChatMessage(Number(req.params.id), accountIdFromRequest(req), req.params.requestId, req.body.stream_id);
+    return res.json({ ok: true });
+  } catch (error) { return pendingChatError(res, error); }
+});
+
 app.post('/api/v1/chats/:id/fork', async (req: AuthedRequest, res) => {
   const userId = accountIdFromRequest(req);
   const sourceChatId = Number.parseInt(req.params.id, 10);
@@ -3068,6 +3121,16 @@ app.post('/api/v1/chat/send', async (req: AuthedRequest, res) => {
   const chatIdRaw = req.body?.chat_id;
   const chatId = typeof chatIdRaw === 'number' && Number.isSafeInteger(chatIdRaw) && chatIdRaw > 0 ? chatIdRaw : undefined;
   if (req.body?.is_desktop && chatId === undefined && !req.body?.newspaper_context) return res.status(400).json({error:'chat_id_required'});
+  const delivery = req.body?.delivery;
+  if (delivery !== undefined) {
+    if (!chatId || !ownsPersonalChat(userId, chatId)) return res.status(404).json({ error: 'chat_not_found' });
+    if (!['next', 'interrupt'].includes(delivery) || !isQueueId(req.body.request_id) || !isQueueId(req.body.stream_id)
+      || !req.body.is_desktop || req.body.user_only || req.body.agent_id !== undefined || req.body.newspaper_context
+      || req.body.skip_user_history || req.body.regenerate_from_history || req.body.regenerate_message_id
+      || req.body.regenerate_hint || req.body.questionnaire_submission || req.body.count_as_user_message === false) {
+      return res.status(400).json({ error: 'invalid_followup' });
+    }
+  }
 
   // Parse optional images array
   const imagesRaw: Array<any> = Array.isArray(req.body?.images) ? req.body.images : [];
@@ -3183,13 +3246,6 @@ app.post('/api/v1/chat/send', async (req: AuthedRequest, res) => {
   // block so error events carry the correct chat_id.
   let resolvedChatId: number | null = Number.isFinite(chatId) && chatId > 0 ? chatId : null;
 
-  // SSE-заголовки
-  res.setHeader('Content-Type', 'text/event-stream');
-  res.setHeader('Cache-Control', 'no-cache');
-  res.setHeader('Connection', 'keep-alive');
-  res.setHeader('X-Accel-Buffering', 'no'); // отключаем буферизацию nginx
-  res.write(': connected\n\n');
-
   try {
     const rawUserRecord = getUserById(userId);
     const targetChatId = newspaperContext
@@ -3204,7 +3260,7 @@ app.post('/api/v1/chat/send', async (req: AuthedRequest, res) => {
     }
 
     const writeEvent = (payload: Record<string, unknown>) => {
-      res.write(`data: ${JSON.stringify(payload)}\n\n`);
+      if (!res.destroyed && !res.writableEnded) res.write(`data: ${JSON.stringify(payload)}\n\n`);
     };
 
     const commonOptions = {
@@ -3230,6 +3286,23 @@ app.post('/api/v1/chat/send', async (req: AuthedRequest, res) => {
       diceRollMode: Boolean(parseUiSettings(rawUserRecord ?? getUserById(userId)).dice_roll_enabled),
       ...(() => { const fv = resolveDiceForceValue(req.body?.dice_mode); return fv !== undefined ? { diceRollForceValue: fv } : {}; })(),
     };
+
+    if (delivery !== undefined) {
+      if (typeof req.body.text !== 'string' || (!text.trim() && !images.length && !savedUserAttachments?.length)) {
+        return res.status(400).json({ error: 'empty_text' });
+      }
+      const message = enqueuePendingChatMessage(targetChatId, {
+        kind: 'default', ownerUserId: userId, initiatorUserId: userId, prompt: text.trim(), options: commonOptions,
+      }, event => broadcastToChat(targetChatId, event), req.body.request_id, req.body.stream_id,
+      delivery === 'interrupt' ? 'now' : 'queue');
+      return res.status(202).json(message);
+    }
+
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.write(': connected\n\n');
 
     // Rooms: user_only persists the human message; the server then runs the queue.
     if (req.body?.user_only && isRoomChat(targetChatId)) {
@@ -3273,11 +3346,27 @@ app.post('/api/v1/chat/send', async (req: AuthedRequest, res) => {
     }
 
     if (agentId === undefined) {
+      const personalStream = isDesktop && ownsPersonalChat(userId, targetChatId);
+      if (personalStream) {
+        const subscribers = personalChatStreams.get(targetChatId) ?? new Set<ChatEventSink>();
+        const sink: ChatEventSink = (event, data) => {
+          if (res.destroyed || res.writableEnded) return;
+          res.write(`data: ${data}\n\n`);
+          if (event.type === 'chat_queue_done') res.end();
+        };
+        subscribers.add(sink);
+        personalChatStreams.set(targetChatId, subscribers);
+        res.on('close', () => {
+          subscribers.delete(sink);
+          if (!subscribers.size) personalChatStreams.delete(targetChatId);
+        });
+      }
       await runChatSteps(
         targetChatId,
         [{ kind: 'default', ownerUserId: userId, initiatorUserId: userId, prompt: `${text || ''}`.trim() || ' ', options: commonOptions }],
-        writeEvent,
+        personalStream ? event => broadcastToChat(targetChatId, event) : writeEvent,
       );
+      if (personalStream) return; // chat_queue_done closes every subscribed response.
     } else {
       const agent = getChatAgentForResponse(userId, targetChatId, agentId);
       await runChatSteps(
@@ -3288,7 +3377,9 @@ app.post('/api/v1/chat/send', async (req: AuthedRequest, res) => {
     }
     res.end();
   } catch (err: any) {
+    if (delivery !== undefined) return pendingChatError(res, err);
     const payload = buildLocalizedAiError(err, userId);
+    if (!res.headersSent) return res.status(500).json(payload ?? { error: 'chat_send_failed' });
     res.write(`data: ${JSON.stringify({ type: 'chat_agent_error', chat_id: resolvedChatId, agent_id: null, error: payload?.error || 'chat_send_failed', message: payload?.message })}\n\n`);
     res.end();
   }

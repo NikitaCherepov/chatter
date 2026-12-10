@@ -7328,6 +7328,8 @@ const sendMessageThroughAiInternal = async (
     notifyDesktopChatUpdates?: boolean;
     /** External signal (e.g. room queue stop) that aborts this generation. */
     externalAbortSignal?: AbortSignal;
+    /** Finish at the next safe model boundary while allowing started tools to settle. */
+    finishEarlySignal?: AbortSignal;
     /** Room runs: who triggered the generation (button / message / @mention /
      *  regenerate). Billing + model stay on `userId` (the bot owner), but ALL
      *  tools in runTool execute under the initiator's account (their servers,
@@ -7472,6 +7474,9 @@ const sendMessageThroughAiInternal = async (
   // Wire an external abort signal (e.g. a room queue being stopped) into this
   // generation's own controller so all downstream checks abort together.
   const externalAbortHandler = () => abortController.abort();
+  const finishEarlySignal = options?.finishEarlySignal;
+  const generationSignal = finishEarlySignal
+    ? AbortSignal.any([abortController.signal, finishEarlySignal]) : abortController.signal;
   if (options?.externalAbortSignal) {
     if (options.externalAbortSignal.aborted) {
       abortController.abort();
@@ -7527,6 +7532,7 @@ const sendMessageThroughAiInternal = async (
   };
   const streamCallbacks: StreamCallbacks = {
     onToken: (t) => {
+      if (finishEarlySignal?.aborted) return;
       const now = performance.now();
       if (!perfMetrics.firstTokenAt) perfMetrics.firstTokenAt = now;
       if (!perfMetrics.callFirstTokenAt) perfMetrics.callFirstTokenAt = now;
@@ -7538,6 +7544,7 @@ const sendMessageThroughAiInternal = async (
     },
     onReasoningToken: options?.onReasoningStream
       ? (t) => {
+          if (finishEarlySignal?.aborted) return;
           const now = performance.now();
           if (!perfMetrics.firstTokenAt) perfMetrics.firstTokenAt = now;
           if (!perfMetrics.callFirstTokenAt) perfMetrics.callFirstTokenAt = now;
@@ -7546,6 +7553,7 @@ const sendMessageThroughAiInternal = async (
           Promise.resolve(options.onReasoningStream!(t)).catch(e => console.warn('[stream onReasoningToken]', e));
         }
       : (t) => {
+          if (finishEarlySignal?.aborted) return;
           const now = performance.now();
           if (!perfMetrics.firstTokenAt) perfMetrics.firstTokenAt = now;
           if (!perfMetrics.callFirstTokenAt) perfMetrics.callFirstTokenAt = now;
@@ -7603,7 +7611,7 @@ const sendMessageThroughAiInternal = async (
   // the actual confirmation flow uses sendToDesktop() / WS IPC separately.
   const safeOnDesktopAction = safeUiCallback(options?.onDesktopAction, 'onDesktopAction');
 
-  let persistContextCompaction: ((messageId:number)=>void) | null = null;
+  let persistContextCompaction: ((messageId: number, finishedEarly?: boolean) => void) | null = null;
   let latestMainUsage: NormalizedTokenUsage | undefined;
   let savedContextWindow: MessageUsage['context_window'] | undefined;
   let chatId = 0;
@@ -7884,13 +7892,17 @@ const sendMessageThroughAiInternal = async (
   const roomHistoryAfterTimelineIndex = 0;
   const roomHistoryThroughTimelineIndex: number | undefined = undefined;
   let activeContextSummary: ContextSummaryDto | null = requestedRegenerateFromHistory ? null : getContextSummary(contextOwnerId,chatId);
-  if (chatId && !multiUserRoom && !requestedRegenerateFromHistory && !getContextSnapshot(userId,chatId)) {
+  if (chatId && !multiUserRoom && !requestedRegenerateFromHistory && !generationSignal.aborted && !getContextSnapshot(userId,chatId)) {
     const {prepareContextSummary} = await import('./context-summary-agent.js');
-    const prepared = await prepareContextSummary({userId,chatId,contextLimit:maxContextTokens,
-      preferredModel:preferredModelId,preferredModelDisplayName:selectedManualModelName,reasoningLevel,
-      modelSettings:resolvedModelSettings,signal:abortController.signal});
-    activeContextSummary=prepared.summary;
-    subagentUsageCalls.push(...prepared.usageCalls);
+    try {
+      const prepared = await prepareContextSummary({userId,chatId,contextLimit:maxContextTokens,
+        preferredModel:preferredModelId,preferredModelDisplayName:selectedManualModelName,reasoningLevel,
+        modelSettings:resolvedModelSettings,signal:generationSignal});
+      activeContextSummary=prepared.summary;
+      subagentUsageCalls.push(...prepared.usageCalls);
+    } catch (error) {
+      if (!finishEarlySignal?.aborted || abortController.signal.aborted) throw error;
+    }
   }
   const contextHistory: ContextHistory = {origins:[],checkpoints:[]};
   const attachmentBudgetState = { remaining: attachmentMaxTokens };
@@ -7923,6 +7935,7 @@ const sendMessageThroughAiInternal = async (
   }
   const automaticChatTitlePromise = (
     !options?.userOnly
+    && !finishEarlySignal?.aborted
     && !requestedRegenerateFromHistory
     && !options?.skipHistory
     && !options?.skipUserHistory
@@ -8005,6 +8018,8 @@ const sendMessageThroughAiInternal = async (
     }
     notifyDesktopChatUpdated('user', userMessageId);
   }
+
+  finishEarlySignal?.throwIfAborted();
 
   if (options?.userOnly) {
     if (automaticChatTitlePromise) {
@@ -8205,7 +8220,7 @@ User request: "${text}"`;
         temperature: 0,
         max_tokens: 8,
         thinking: { type: 'disabled' }
-      }, undefined, abortController.signal, 'none');
+      }, undefined, generationSignal, 'none');
 
       recordCompletionUsage(routed);
 
@@ -8341,7 +8356,7 @@ User request: "${text}"`;
         const {summarizeContextMessages}=await import('./context-summary-agent.js');
         try {
           const result=await summarizeContextMessages({userId,chatId,contextLimit:maxContextTokens,preferredModel:preferredModelId,
-            preferredModelDisplayName:selectedManualModelName,reasoningLevel,modelSettings:resolvedModelSettings,signal:abortController.signal},source);
+            preferredModelDisplayName:selectedManualModelName,reasoningLevel,modelSettings:resolvedModelSettings,signal:generationSignal},source);
           subagentUsageCalls.push(...result.usageCalls);
           const last=result.usageCalls.at(-1);
           if(last) latestRequestUsage=last; // Quota accounting includes auxiliary calls; the context tracker does not.
@@ -8373,22 +8388,28 @@ User request: "${text}"`;
       afterTokens:contextWindowTokens(usage)!};
   };
   const runMainCompletion = async(payload:Record<string,unknown>) => {
+    generationSignal.throwIfAborted();
     await compactForContext();
     for(let attempt=0;;attempt++) {
+      generationSignal.throwIfAborted();
       const before=currentMessages.length;
       try {
-        const result=await runCompletion(executionMode,{...payload,messages:currentMessages},manualModel,abortController.signal,
+        const result=await runCompletion(executionMode,{...payload,messages:currentMessages},manualModel,generationSignal,
           executionMode==='lite'?'none':reasoningLevel,executionMode==='lite'?null:resolvedModelSettings,streamCallbacks);
         recordMainContext(result,before);
         return result;
       } catch(error) {
-        if (!isContextOverflow(error)||abortController.signal.aborted) throw error;
+        if (!isContextOverflow(error)||generationSignal.aborted) throw error;
         if (attempt>=1) { (error as any).contextCompaction=true;throw error; }
         if (!await compactForContext(true)) { (error as any).contextCompaction=true;throw error; }
       }
     }
   };
-  persistContextCompaction=(messageId) => {
+  persistContextCompaction=(messageId, finishedEarly) => {
+    if (finishedEarly) {
+      if (options?.regenerateMessageId) deleteContextSummary(contextOwnerId, chatId);
+      return;
+    }
     if (requestedRegenerateFromHistory && !compactedContent && messageId) deleteContextSummary(contextOwnerId,chatId);
     // A cheap route deliberately omits chat history; it must never publish a
     // chat-wide summary or archive rows that were not part of its request.
@@ -8411,9 +8432,9 @@ User request: "${text}"`;
       userId: toolUser.id, billingUserId: user.id, chatId: chatId || undefined,
       resultLimit: memoryPreferences.resultLimit,
       query: regenerateUserMessage?.content || text,
-      signal: abortController.signal,
+      signal: generationSignal,
     });
-    abortController.signal.throwIfAborted();
+    generationSignal.throwIfAborted();
     if (archive) {
       const current = currentMessages[currentMessages.length - 1];
       current.content = typeof current.content === 'string' ? `${current.content}\n\n${archive}`
@@ -8432,8 +8453,9 @@ User request: "${text}"`;
         ? history.slice(0, Math.max(0, lastHumanIndex)) : history,
       currentMessage: regenerateUserMessage?.content ?? (options?.skipUserHistory
         ? history[lastHumanIndex]?.content ?? text : text),
-      signal: abortController.signal, previous,
+      signal: generationSignal, previous,
     });
+    generationSignal.throwIfAborted();
     const hint = intuitionHint(intuitionSnapshot);
     if (hint) {
       const current = currentMessages[currentMessages.length - 1];
@@ -8458,7 +8480,7 @@ User request: "${text}"`;
 
   while (loop < MAX_TOOL_LOOPS) {
     loop += 1;
-    await withAbort(waitForNoPendingPcConfirmations(userId), abortController.signal);
+    await withAbort(waitForNoPendingPcConfirmations(userId), generationSignal);
     await compactForContext();
 
     const latestUsage = latestRequestUsage;
@@ -8841,7 +8863,7 @@ const runSpawnBatch = async (batch: any[]) => {
   const workerCount = Math.min(MAX_PARALLEL_SPAWN_SUBAGENTS, batch.length);
 
   await Promise.all(Array.from({ length: workerCount }, async () => {
-    while (!abortController.signal.aborted) {
+    while (!generationSignal.aborted) {
       const index = nextIndex;
       nextIndex += 1;
       if (index >= batch.length) break;
@@ -8850,14 +8872,15 @@ const runSpawnBatch = async (batch: any[]) => {
   }));
 
   for (const result of results) {
-    if (!result || abortController.signal.aborted) break;
+    if (abortController.signal.aborted) break;
+    if (!result) continue;
     applyExecutedToolCall(result);
   }
 };
 
 const toolCalls = (message.tool_calls || []).filter((tc: any) => tc.type === 'function');
 for (let toolCallIndex = 0; toolCallIndex < toolCalls.length; toolCallIndex += 1) {
-  if (abortController.signal.aborted) break;
+  if (generationSignal.aborted) break;
 
   const toolCall = toolCalls[toolCallIndex];
   const toolName = `${toolCall.function?.name || ''}`;
@@ -8930,11 +8953,19 @@ if (directImagesForNextTurn.length > 0 && !abortController.signal.aborted) {
 
 // Если были прерваны во время tool_calls — фиксируем partial-итерацию в trace
 // и переходим к soft-save вместо throw (артефакты сохраняются).
-if (abortController.signal.aborted) {
+if (generationSignal.aborted) {
+  if (finishEarlySignal?.aborted && !abortController.signal.aborted) {
+    currentIteration.tool_calls = currentIteration.tool_calls.filter(call =>
+      currentIteration.results.some(result => call.id ? result.id === call.id : result.name === call.name));
+  }
   // Save even incomplete iteration — it may contain already executed tool_results
   if (currentIteration.tool_calls.length > 0 || currentIteration.results.length > 0) {
     iterations.push(currentIteration);
+  } else if (finishEarlySignal?.aborted && currentIteration.content) {
+    currentIteration.is_final = true;
+    iterations.push(currentIteration);
   }
+  finishEarlySignal?.throwIfAborted();
   break;
 }
 
@@ -9161,25 +9192,33 @@ if (taskCompletion) {
     ...(diceRollValue !== null ? { dice_roll: diceRollValue } : {})
   };
   } catch (err: any) {
-    if (isAbortError(err) || err?.contextCompaction) {
+    const finishedEarly = Boolean(finishEarlySignal?.aborted) && !abortController.signal.aborted;
+    if (finishedEarly || isAbortError(err) || err?.contextCompaction) {
       // Generation stopped by user — soft abort.
       // Сохраняем всё что бот успел сделать (tool_calls, промежуточный текст, reasoning)
       // как обычное assistant-сообщение с пометкой aborted: true.
       console.log(`[AI] Generation paused (${desktopConnectionFailure?'PC connection lost':err?.contextCompaction?'context compaction':'user cancellation'}), user ${userId} (soft-save)`);
 
       const stopNotice=desktopConnectionFailure || (err?.contextCompaction ? translateForLanguage(user.language,'context.paused') : '_⏹ Generation stopped by user_');
-      const partialContent = streamContentBuffer || fullDbHistory;
-      const abortedAnswer = answer && answer !== FALLBACK_ANSWER
+      const partialContent = finishedEarly
+        ? [fullDbHistory.trim(), streamContentBuffer.trim()].filter(Boolean).join('\n\n')
+        : streamContentBuffer || fullDbHistory;
+      const abortedAnswer = finishedEarly ? partialContent : answer && answer !== FALLBACK_ANSWER
         ? answer + '\n\n'+stopNotice
         : (partialContent
            ? partialContent + '\n\n'+stopNotice
            : (err?.contextCompaction || toolUserMessages.length > 0 ? stopNotice : ''));
-      const abortedDbText = desktopConnectionFailure
+      const abortedDbText = finishedEarly ? partialContent : desktopConnectionFailure
         ? [fullDbHistory, streamContentBuffer || (!fullDbHistory ? answer : ''), desktopConnectionFailure].filter(Boolean).join('\n\n')
         : fullDbHistory || streamContentBuffer || abortedAnswer;
-      const abortedReasoning = reasoningParts.length > 0
+      const abortedReasoning = finishedEarly
+        ? [...reasoningParts, streamReasoningBuffer].map(part => part.trim()).filter(Boolean).join('\n\n') || null
+        : reasoningParts.length > 0
         ? reasoningParts.join('\n\n').trim()
         : (streamReasoningBuffer.trim() || null);
+      if (finishedEarly && iterations.length && streamContentBuffer.trim()) {
+        iterations.push({ step: iterations.at(-1)!.step + 1, content: streamContentBuffer.trim(), tool_calls: [], results: [], is_final: true });
+      }
       const abortedTcJson = iterations.length > 0 ? JSON.stringify(iterations) : null;
       const abortedSubagentsJson = subagentTraces.length > 0 ? JSON.stringify(subagentTraces) : null;
       const abortedAggregateUsage = sumTokenUsage(usageCalls);
@@ -9196,11 +9235,13 @@ if (taskCompletion) {
       ];
 
       let abortedMessageId = 0;
-      if (!options?.skipHistory) {
+      const hasPartialAnswer = Boolean(abortedDbText || abortedReasoning || iterations.length || abortedImages.length
+        || responseFileSink.attachments.length || subagentTraces.length);
+      if (!options?.skipHistory && (!finishedEarly || hasPartialAnswer)) {
         try {
           abortedMessageId = await appendChatMessage(
             userId, chatId, 'assistant',
-            abortedDbText || '_Generation stopped_',
+            finishedEarly ? abortedDbText : abortedDbText || '_Generation stopped_',
             assistantTelegramChatId, null,
             abortedImages.length > 0 ? abortedImages : null,
             abortedReasoning, abortedTcJson,
@@ -9216,9 +9257,10 @@ if (taskCompletion) {
               regenerateMessageId: options?.regenerateMessageId,
             }
           );
-          persistContextCompaction?.(abortedMessageId);
+          persistContextCompaction?.(abortedMessageId, finishedEarly);
           notifyDesktopChatUpdated('assistant', abortedMessageId);
         } catch (saveErr) {
+          if (finishedEarly) throw saveErr;
           console.warn(`[AI] soft-save failed:`, saveErr);
         }
       }
@@ -9226,6 +9268,13 @@ if (taskCompletion) {
       // Surface to finally for quota charge (aborted = true).
       chargeAssistantMessageId = abortedMessageId;
       chargeAborted = true;
+      const abortedMessageCursor = abortedMessageId > 0
+        ? (db.prepare('SELECT timeline_index FROM chat_messages WHERE id = ?').get(abortedMessageId) as { timeline_index: number } | undefined)?.timeline_index
+        : undefined;
+      const savedToolCalls = finishedEarly
+        ? toolCallsHistory.filter(call => iterations.some(iteration =>
+          iteration.tool_calls.some(saved => saved.id === call.id && saved.name === call.name)))
+        : toolCallsHistory;
 
       return {
         reply_text: abortedAnswer,
@@ -9235,12 +9284,14 @@ if (taskCompletion) {
         chat_id: chatId,
         message_id: abortedMessageId,
         user_message_id: userMessageId,
+        ...(typeof abortedMessageCursor === 'number' ? { message_timeline_index: abortedMessageCursor } : {}),
+        ...(typeof userMessageCursor === 'number' ? { user_message_timeline_index: userMessageCursor } : {}),
         user_message_images: options?.userImages?.length ? options.userImages : undefined,
         response_images: abortedImages.length > 0 ? abortedImages : undefined,
         response_attachments: responseFileSink.attachments.length > 0 ? responseFileSink.attachments : undefined,
         aborted: true,
         ...(desktopConnectionFailure ? { connection_error: desktopConnectionFailure } : {}),
-        tool_calls: toolCallsHistory.length > 0 ? toolCallsHistory : undefined,
+        tool_calls: savedToolCalls.length ? savedToolCalls : undefined,
         subagents: subagentTraces.length > 0 ? subagentTraces : undefined,
         usage: {
           tokens_used: abortedAggregateUsage.total_tokens || totalTokens,

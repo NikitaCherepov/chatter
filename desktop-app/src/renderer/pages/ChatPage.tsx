@@ -1069,6 +1069,20 @@ const MessageItem = React.memo(function MessageItem({
   );
 });
 
+function FollowupAction({ icon, label, showLabel, disabled, onClick }: {
+  icon: string; label: string; showLabel?: boolean; disabled?: boolean; onClick: () => void;
+}) {
+  return (
+    <Tooltip content={label}>
+      <button type="button" className={`${s.iconBtn} ${s.followupAction}${showLabel ? ' ' + s.followupLabeledAction : ''}`}
+        aria-label={label} disabled={disabled} onClick={onClick}>
+        <Icon name={icon} size={16} />
+        {showLabel && <span>{label}</span>}
+      </button>
+    </Tooltip>
+  );
+}
+
 export function ChatPage({viewId='main'}:{viewId?:string}={}) {
   const {user}=useAuth();
   return <DesktopChatPage key={JSON.stringify([api.API_BASE,user?.id??null,viewId])} viewId={viewId}/>;
@@ -2056,8 +2070,10 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   const composerScopeRef = useRef({ key: '', epoch: 0 });
   const composerScope = JSON.stringify([api.API_BASE, user?.id, viewChatId]);
   if (composerScopeRef.current.key !== composerScope) composerScopeRef.current = { key: composerScope, epoch: composerScopeRef.current.epoch + 1 };
-  const composerContextRef = useRef<{ chatId: number | null; epoch: number; sending: boolean; images: ImageItem[]; documents: DocumentItem[]; maxImageCount: number; maxImageBytes: number } | null>(null);
-  composerContextRef.current = { chatId: viewChatId, epoch: composerScopeRef.current.epoch, sending, images: attachedImages, documents: attachedDocuments, maxImageCount, maxImageBytes };
+  const activeReply = viewChatId ? roomStreamBuffersRef.current.get(viewChatId)?.read() : null;
+  const attachmentsBlocked = sending && (roomCreated || activeReply?.can_queue_messages !== true);
+  const composerContextRef = useRef<{ chatId: number | null; epoch: number; attachmentsBlocked: boolean; images: ImageItem[]; documents: DocumentItem[]; maxImageCount: number; maxImageBytes: number } | null>(null);
+  composerContextRef.current = { chatId: viewChatId, epoch: composerScopeRef.current.epoch, attachmentsBlocked, images: attachedImages, documents: attachedDocuments, maxImageCount, maxImageBytes };
   useEffect(() => { composerMountedRef.current = true; return () => { composerMountedRef.current = false; }; }, []);
 
   const libraryScope = JSON.stringify([api.API_BASE, user?.id, demoPromptFilter, demoModelFilter, demoFilesFilter, demoImagesFilter]);
@@ -2315,6 +2331,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
       const chatId = viewChatId, currentRequest = ++request;
       const valid = () => !disposed && currentRequest === request && viewChatIdRef.current === chatId;
       const beforeLoad = roomStreamRevisionRef.current.get(chatId) ?? 0;
+      const beforeHistory = messageCache.revision(chatId);
       await loadMessages(chatId, valid);
       if (!valid()) return;
       restoreRoomStream(chatId);
@@ -2329,7 +2346,8 @@ function DesktopChatPage({viewId}:{viewId:string}) {
           buffer.restore(status.stream);
           roomStreamBuffersRef.current.set(chatId, buffer);
           syncLiveVoice(chatId, buffer.read());
-          restoreRoomStream(chatId);
+          if (beforeHistory !== messageCache.revision(chatId)) await loadMessages(chatId, valid);
+          if (valid()) restoreRoomStream(chatId);
         } else if (!changed) {
           setSending(status.active);
           if (!status.active) {
@@ -3319,6 +3337,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   }>());
   useEffect(() => {
     return api.subscribeRoomEvents((event) => {
+      if (event.type === 'chat_pending_messages_changed') return;
       // The newspaper reader's temporary chat is invisible to the main UI: no
       // unread badges, no native notifications, no stream bookkeeping. The
       // reader consumes its events through api.subscribeRoomEvents().
@@ -3350,7 +3369,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
           is_voice: event.is_voice, initiator_user_id: event.initiator_user_id, view_id: event.view_id,
           voice_request_id: event.voice_request_id, speech_text: event.speech_text,
           agent_id: event.agent_id, prompt_id: event.prompt_id, prompt_name: event.prompt_name,
-          prompt_image_url: event.prompt_image_url, created_at: event.created_at ?? Math.floor(Date.now() / 1000), regenerate_message_id: event.regenerate_message_id });
+          prompt_image_url: event.prompt_image_url, can_queue_messages: event.can_queue_messages, created_at: event.created_at ?? Math.floor(Date.now() / 1000), regenerate_message_id: event.regenerate_message_id });
         roomStreamBuffersRef.current.set(event.chat_id, buffer);
       } else if (event.stream_id && ['chat_agent_token', 'chat_agent_reasoning', 'chat_intermediate', 'chat_tool_status', 'chat_intuition'].includes(event.type)) {
         let buffer = roomStreamBuffersRef.current.get(event.chat_id);
@@ -3458,23 +3477,31 @@ function DesktopChatPage({viewId}:{viewId:string}) {
           break;
         }
         case 'chat_user_message_saved': {
-          const tempId = event.view_id&&event.view_id!==desktopView.viewId?undefined:pendingUserMessageIdByChatRef.current.get(event.chat_id);
-          if (tempId === undefined) {
-            // Another view of the same account has no optimistic bubble to acknowledge.
-            if(event.message_id && typeof event.text==='string')setMessages(previous=>previous.some(message=>message.id===event.message_id)?previous:[...previous,{
-              id:event.message_id!,role:'user',user_id:event.sender_user_id??user?.id,content:event.text!,created_at:Math.floor(Date.now()/1000),
-              ...(typeof event.timeline_index==='number'?{timeline_index:event.timeline_index}:{}),
-              ...(event.images?{images:event.images}:{}),...(event.attachments?{attachments:event.attachments}:{}),
-              ...(event.questionnaire_response?{questionnaire_response:event.questionnaire_response}:{}),
-            }]);
-            break;
-          }
-          pendingUserMessageIdByChatRef.current.delete(event.chat_id);
+          const tempId = event.view_id && event.view_id !== desktopView.viewId
+            ? undefined : pendingUserMessageIdByChatRef.current.get(event.chat_id);
           const messageId = event.message_id ?? tempId;
-          const images = event.images;
-          setMessages((prev) => prev.map((message) => message.id === tempId
-            ? { ...message, id: messageId, ...(typeof event.timeline_index === 'number' ? { timeline_index: event.timeline_index } : {}), ...(images ? { images } : {}), ...(event.questionnaire_response ? { questionnaire_response: event.questionnaire_response } : {}) }
-            : message));
+          if (messageId === undefined) break;
+          const fields = {
+            ...(typeof event.timeline_index === 'number' ? { timeline_index: event.timeline_index } : {}),
+            ...(event.images ? { images: event.images } : {}),
+            ...(event.attachments ? { attachments: event.attachments } : {}),
+            ...(event.questionnaire_response ? { questionnaire_response: event.questionnaire_response } : {}),
+          };
+          const text = event.text;
+          setMessages(previous => {
+            if (messageId !== tempId && previous.some(message => message.id === messageId)) return previous;
+            if (tempId !== undefined && pendingUserMessageIdByChatRef.current.get(event.chat_id) === tempId) {
+              pendingUserMessageIdByChatRef.current.delete(event.chat_id);
+            }
+            if (tempId !== undefined && previous.some(message => message.id === tempId)) {
+              return previous.map(message => message.id === tempId ? { ...message, id: messageId, ...fields } : message);
+            }
+            if (typeof text !== 'string') return previous;
+            return [...previous, {
+              id: messageId, role: 'user', user_id: event.sender_user_id ?? user?.id, content: text,
+              created_at: event.created_at ?? Math.floor(Date.now() / 1000), ...fields,
+            }];
+          });
           break;
         }
         case 'room_message_deleted': {
@@ -3787,16 +3814,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     });
   }, [user?.id, desktopView.viewId, notifyAssistantResponse, refreshContextTokens, t, cancelVoiceReply, createVoiceReply, syncLiveVoice, clearSendWatchdog, applyAvatarState, promoteChat, messageCache, setMessages, setSending, setShowTyping, setTypingIdentity]);
 
-  const handleSend = useCallback(async (textOverride?: string) => {
-    const text = (textOverride ?? input).trim();
-    const hasImages = attachedImages.length > 0;
-    const hasDocuments = attachedDocuments.length > 0;
-    if (!viewChatId || (!text && !hasImages && !hasDocuments) || sending || composerBusyRef.current || manualVoiceRef.current.pending) return;
-
-    const imagesToSend = attachedImages.map((img) => ({
-      base64: img.base64,
-      mime_type: img.mime_type,
-    }));
+  const prepareComposerAttachments = useCallback(() => {
     if (attachedImages.length > maxImageCount) {
       toast.error(t('attach.error.imageLimit', { count: maxImageCount }));
       return;
@@ -3808,6 +3826,20 @@ function DesktopChatPage({viewId}:{viewId:string}) {
       return;
     }
 
+    return {
+      images: attachedImages.length ? attachedImages.map(({ base64, mime_type }) => ({ base64, mime_type })) : undefined,
+      documents: attachedDocuments.length ? attachedDocuments.map(({ base64, filename }) => ({ base64, filename })) : undefined,
+    };
+  }, [attachedImages, attachedDocuments, attachedImageBytes, maxImageBytes, maxImageCount, t]);
+
+  const handleSend = useCallback(async (textOverride?: string) => {
+    const text = (textOverride ?? input).trim();
+    const hasImages = attachedImages.length > 0;
+    const hasDocuments = attachedDocuments.length > 0;
+    if (!viewChatId || (!text && !hasImages && !hasDocuments) || sending || composerBusyRef.current || manualVoiceRef.current.pending) return;
+    const attachments = prepareComposerAttachments();
+    if (!attachments) return;
+
     const isVoice = isVoiceInputRef.current;
     isVoiceInputRef.current = false;
 
@@ -3818,11 +3850,6 @@ function DesktopChatPage({viewId}:{viewId:string}) {
 
     // Dice Roll Mode: запускаем анимацию сразу при отправке
     if (diceRollEnabled) startDiceRollAnimation();
-
-    const documentsToSend = attachedDocuments.map((doc) => ({
-      base64: doc.base64,
-      filename: doc.filename,
-    }));
 
     // Clear attached images and documents immediately
     setAttachedImages([]);
@@ -3858,8 +3885,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
         voiceRequestId,
         text: text || ' ',
         chatId: viewChatId,
-        images: imagesToSend.length > 0 ? imagesToSend : undefined,
-        documents: documentsToSend.length > 0 ? documentsToSend : undefined,
+        ...attachments,
         displayManifest: getAvatarManifest(),
         currentDisplayState: currentAvatarStateRef.current,
         isVoice,
@@ -3891,7 +3917,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     }
     return;
 
-  }, [expectedTypingIdentity, input, sending, viewChatId, desktopView.viewId, cancelVoiceReply, attachedImages, attachedDocuments, attachedImageBytes, maxImageBytes, maxImageCount, preferredModel, handleIncomingDesktopAction, diceRollEnabled, startDiceRollAnimation, finishDiceRoll, diceStatus, diceMode, applyAvatarState, t, roomCreated, armSendWatchdog, clearSendWatchdog, setInput, setAttachedImages, setAttachedDocuments, setMessages, setSending, setShowTyping, setTypingIdentity]);
+  }, [expectedTypingIdentity, input, sending, viewChatId, desktopView.viewId, cancelVoiceReply, attachedImages, attachedDocuments, prepareComposerAttachments, preferredModel, handleIncomingDesktopAction, diceRollEnabled, startDiceRollAnimation, finishDiceRoll, diceStatus, diceMode, applyAvatarState, t, roomCreated, armSendWatchdog, clearSendWatchdog, setInput, setAttachedImages, setAttachedDocuments, setMessages, setSending, setShowTyping, setTypingIdentity]);
 
   const handleQuestionnaireSubmit = useCallback(async (submission: QuestionnaireSubmission) => {
     if (!viewChatId || sending) throw new Error('chat_busy');
@@ -3925,9 +3951,127 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     }
   }, [expectedTypingIdentity, viewChatId, sending, user?.id, preferredModel, roomCreated, armSendWatchdog, clearSendWatchdog, promoteChat, loadChats, setMessages, setSending, setShowTyping, setTypingIdentity]);
 
+  const [followupState, setFollowupState] = useState<{ epoch: number; items: Awaited<ReturnType<typeof api.getChatFollowup>> }>();
+  const [followupEdit, setFollowupEdit] = useState<{ epoch: number; id: string; originalText: string; text: string; unavailable?: boolean }>();
+  const [followupBusyEpoch, setFollowupBusyEpoch] = useState<number>();
+  const followupOperation = useRef<number>();
+  const followupFetch = useRef(0);
+  const retryFollowup = useRef<{ epoch: number; text: string; streamId: string; mode: 'next' | 'interrupt'; id: string; images: ImageItem[]; documents: DocumentItem[] }>();
+  const composerEpoch = composerScopeRef.current.epoch;
+  const queuedFollowups = followupState?.epoch === composerEpoch ? followupState.items : [];
+  const editingFollowup = followupEdit?.epoch === composerEpoch ? followupEdit : undefined;
+  const editedFollowup = editingFollowup && queuedFollowups.find(item => item.id === editingFollowup.id);
+  const canSaveFollowup = !!editedFollowup && !editingFollowup?.unavailable && editedFollowup.text === editingFollowup?.originalText;
+  const displayFollowups = editingFollowup && !editedFollowup ? [editingFollowup, ...queuedFollowups] : queuedFollowups;
+  const followupBusy = followupBusyEpoch === composerEpoch;
+  const canFollowUp = !roomCreated && !confirmationComposer.comment && sending;
+  const canQueue = canFollowUp && activeReply?.can_queue_messages === true;
+  const isCurrentComposer = () => composerScopeRef.current.epoch === composerEpoch && composerMountedRef.current;
+  const focusComposer = () => { if (isCurrentComposer()) textareaRef.current?.focus(); };
+  const closeFollowupEditor = () => { setFollowupEdit(undefined); focusComposer(); };
+  const hasDraft = Boolean(input.trim() || attachedImages.length || attachedDocuments.length);
+  const sendDisabled = confirmationComposer.comment
+    ? !confirmationComposer.comment.text.trim() || confirmationComposer.busy
+    : canFollowUp ? !hasDraft || !canQueue || followupBusy : !hasDraft;
+
+  const refreshFollowups = useCallback(async () => {
+    if (!viewChatId || !user?.id || roomCreated) return;
+    const fetch = ++followupFetch.current;
+    try {
+      const items = await api.getChatFollowup(viewChatId);
+      if (!composerMountedRef.current || composerScopeRef.current.epoch !== composerEpoch || followupFetch.current !== fetch) return;
+      setFollowupState({ epoch: composerEpoch, items });
+      setFollowupEdit(edit => edit?.epoch === composerEpoch && edit.text === edit.originalText
+        && !items.some(item => item.id === edit.id && item.text === edit.originalText) ? undefined : edit);
+    } catch (error) {
+      if (!(error instanceof api.ApiError && error.status === 404)) console.debug('Failed to load queued chat messages:', error);
+    }
+  }, [composerEpoch, roomCreated, user?.id, viewChatId]);
+
+  useEffect(() => {
+    if (!viewChatId || roomCreated || !user?.id) return;
+    const unsubscribeUpdates = api.subscribeChatFollowup(({ chat_id }) => {
+      if (chat_id === viewChatId) void refreshFollowups();
+    });
+    const unsubscribeConnect = api.onWebSocketConnect(() => { void refreshFollowups(); });
+    void refreshFollowups();
+    return () => { ++followupFetch.current; unsubscribeUpdates(); unsubscribeConnect(); };
+  }, [refreshFollowups, roomCreated, user?.id, viewChatId]);
+
+  const runFollowupAction = async (action: () => Promise<void>, conflict: string) => {
+    if (followupOperation.current === composerEpoch) return;
+    followupOperation.current = composerEpoch;
+    setFollowupBusyEpoch(composerEpoch);
+    try {
+      await action();
+    } catch (error) {
+      if (isCurrentComposer()) {
+        toast.error(error instanceof api.ApiError && error.status === 409 ? conflict : t('chat.connectionLostBeforeSend'));
+      }
+    } finally {
+      if (followupOperation.current === composerEpoch) followupOperation.current = undefined;
+      if (isCurrentComposer()) {
+        setFollowupBusyEpoch(undefined);
+        void refreshFollowups();
+      }
+    }
+  };
+
+  const sendFollowup = async (mode: 'next' | 'interrupt') => {
+    const text = input.trim();
+    if (!canFollowUp || !viewChatId || !hasDraft || followupBusy || manualVoiceRef.current.pending || composerBusyRef.current) return;
+    const attachments = prepareComposerAttachments();
+    if (!attachments) return;
+    const conflict = t(mode === 'interrupt' ? 'chat.composer.interruptUnavailable' : 'chat.composer.queueNotReady');
+    if (!activeReply || !canQueue) {
+      toast.message(conflict);
+      return;
+    }
+    await runFollowupAction(async () => {
+      const streamId = activeReply.stream_id;
+      const previous = retryFollowup.current;
+      const id = previous?.epoch === composerEpoch && previous.text === text && previous.mode === mode && previous.streamId === streamId
+        && previous.images === attachedImages && previous.documents === attachedDocuments ? previous.id : crypto.randomUUID();
+      retryFollowup.current = { epoch: composerEpoch, text, streamId, mode, id, images: attachedImages, documents: attachedDocuments };
+      await api.createChatFollowup({ requestId: id, streamId, mode, text: text || ' ', chatId: viewChatId, viewId: desktopView.viewId,
+        ...attachments, preferredModel, displayManifest: getAvatarManifest(), currentDisplayState: currentAvatarStateRef.current, dice_mode: diceMode });
+      if (retryFollowup.current?.id === id) retryFollowup.current = undefined;
+      if (isCurrentComposer()) {
+        setInput(current => current === input ? '' : current);
+        if (attachedImages.length) setAttachedImages(current => current.filter(image => !attachedImages.includes(image)));
+        if (attachedDocuments.length) setAttachedDocuments(current => current.filter(document => !attachedDocuments.includes(document)));
+      }
+    }, conflict);
+  };
+
+  const saveFollowupEdit = () => {
+    if (!viewChatId || !editingFollowup || !canSaveFollowup || !editingFollowup.text.trim()) return;
+    void runFollowupAction(async () => {
+      try {
+        await api.editChatFollowup(viewChatId, editingFollowup.id, editingFollowup.text.trim(), editingFollowup.originalText);
+        setFollowupEdit(edit => edit === editingFollowup ? undefined : edit);
+        focusComposer();
+      } catch (error) {
+        if (error instanceof api.ApiError && ['pending_message_changed', 'pending_message_not_found'].includes(error.code)) {
+          setFollowupEdit(edit => edit === editingFollowup ? { ...edit, unavailable: true } : edit);
+        }
+        throw error;
+      }
+    }, t('chat.composer.queueEditUnavailable'));
+  };
+
+  const submitComposer = () => {
+    if (confirmationComposer.comment) void confirmationComposer.submit();
+    else if (canFollowUp) void sendFollowup('interrupt');
+    else if (!followupBusy) void handleSend();
+  };
+
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (confirmationComposer.comment && e.key === 'Escape') { e.preventDefault(); confirmationComposer.cancel(); return; }
-    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); if (confirmationComposer.comment) void confirmationComposer.submit(); else void handleSend(); }
+    if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return;
+    e.preventDefault();
+    if (e.repeat) return;
+    submitComposer();
   };
 
   // Keep handleSend in ref so wake word callback can call the latest version
@@ -4072,7 +4216,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   }, []);
 
   const handleDroppedFiles = useCallback(async (files: FileList) => {
-    if (sending || files.length === 0) return;
+    if (attachmentsBlocked || files.length === 0) return;
     const result = await prepareAttachmentFiles(files, {
       currentImageCount: attachedImages.length,
       maxImageCount,
@@ -4088,7 +4232,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     if (result.error) {
       toast.error(t(result.error.key, result.error.values));
     }
-  }, [attachedImageBytes, attachedImages.length, maxImageBytes, maxImageCount, sending, t, setAttachedImages, setAttachedDocuments]);
+  }, [attachedImageBytes, attachedImages.length, maxImageBytes, maxImageCount, attachmentsBlocked, t, setAttachedImages, setAttachedDocuments]);
 
   const handleAttachFromModal = useCallback((items: { images: ImageItem[]; documents: DocumentItem[] }) => {
     if (items.images.length > 0) {
@@ -4114,7 +4258,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
 
   const chooseComposerAttachments = useCallback(async (pastedFiles?: File[] | { name: string; type: string; bytes: ArrayBuffer | null }[]) => {
     const origin = composerContextRef.current;
-    if (!origin || !pastedFiles && !origin.chatId || origin.sending || composerBusyRef.current || !composerMountedRef.current) return;
+    if (!origin || !pastedFiles && !origin.chatId || origin.attachmentsBlocked || composerBusyRef.current || !composerMountedRef.current) return;
     composerBusyRef.current = true; setPreparingAttachments(true); setAttachmentError(null);
     let selectionId: string | undefined;
     const images: ImageItem[] = [], documents: DocumentItem[] = [];
@@ -4127,7 +4271,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
       if (selection.canceled || !pastedFiles && !selectionId) return;
       for (const selected of selection.files) {
         const context = composerContextRef.current;
-        if (!context || context.epoch !== origin.epoch || context.chatId !== origin.chatId || context.sending || !composerMountedRef.current) break;
+        if (!context || context.epoch !== origin.epoch || context.chatId !== origin.chatId || context.attachmentsBlocked || !composerMountedRef.current) break;
         try {
           if (selected.size > MAX_DOC_SIZE && ALLOWED_DOC_EXTENSIONS.includes(selected.name.split('.').pop()?.toLowerCase() ?? '')) {
             setAttachmentError(t('attach.error.documentTooLarge', { name: selected.name })); continue;
@@ -4149,7 +4293,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
         } catch { if (composerContextRef.current?.epoch === origin.epoch) setAttachmentError(t('attach.error.read', { name: selected.name })); }
       }
       const latest = composerContextRef.current;
-      if (latest?.epoch === origin.epoch && latest?.chatId === origin.chatId && !latest.sending && composerMountedRef.current) { handleAttachFromModal({ images, documents }); committed = true; }
+      if (latest?.epoch === origin.epoch && latest?.chatId === origin.chatId && !latest.attachmentsBlocked && composerMountedRef.current) { handleAttachFromModal({ images, documents }); committed = true; }
     } catch { if (composerContextRef.current?.epoch === origin.epoch) setAttachmentError(t('attach.error.read', { name: '' })); }
     finally {
       if (!committed) for (const image of images) URL.revokeObjectURL(image.preview);
@@ -4160,10 +4304,10 @@ function DesktopChatPage({viewId}:{viewId:string}) {
 
   const handlePaste = useCallback((event: React.ClipboardEvent) => {
     const files = Array.from(event.clipboardData.files);
-    if (!files.length || sending || composerBusyRef.current) return;
+    if (!files.length || attachmentsBlocked || composerBusyRef.current) return;
     event.preventDefault();
     void chooseComposerAttachments(files);
-  }, [chooseComposerAttachments, sending]);
+  }, [chooseComposerAttachments, attachmentsBlocked]);
 
   const handleDeleteAttachment = useCallback(async (messageId: number, filename: string) => {
     if (!viewChatId) return;
@@ -8213,6 +8357,79 @@ function DesktopChatPage({viewId}:{viewId:string}) {
             <ConfirmationCommentInput composer={confirmationComposer} />
             </div>
             <div className={s.inputArea}>
+              {!roomCreated && !confirmationComposer.comment && displayFollowups.length > 0 && (
+                <section className={s.followupQueue} aria-label={t('chat.composer.queuePending')}>
+                  <div className={s.followupQueueTitle}><Icon name="queue" size={15} />{t('chat.composer.queuePending')}</div>
+                  <ul className={s.followupQueueList}>
+                    {displayFollowups.map(item => (
+                      <li key={item.id} className={s.followupQueueItem}>
+                        {editingFollowup?.id === item.id ? (
+                          <>
+                            <textarea
+                              autoFocus
+                              className={s.followupEditor}
+                              aria-label={t('chat.composer.queueEditing')}
+                              value={editingFollowup.text}
+                              rows={2}
+                              disabled={followupBusy}
+                              readOnly={!canSaveFollowup}
+                              onChange={event => setFollowupEdit({ ...editingFollowup, text: event.target.value })}
+                              onKeyDown={event => {
+                                if (event.nativeEvent.isComposing) return;
+                                if (event.key === 'Escape') {
+                                  event.preventDefault();
+                                  closeFollowupEditor();
+                                } else if (event.key === 'Enter' && !event.shiftKey) {
+                                  event.preventDefault();
+                                  if (!event.repeat) saveFollowupEdit();
+                                }
+                              }}
+                            />
+                            {!canSaveFollowup && <div className={s.followupEditNotice} role="status">{t('chat.composer.queueEditUnavailable')}</div>}
+                            <div className={s.followupQueueActions}>
+                              {canSaveFollowup ? (
+                                <FollowupAction icon="check" label={t('chat.composer.queueSave')} disabled={followupBusy || !editingFollowup.text.trim()} onClick={saveFollowupEdit} />
+                              ) : (
+                                <FollowupAction icon="copy" label={t('common.copy')} onClick={() => {
+                                  const copied = window.electronAPI?.writeClipboardText
+                                    ? window.electronAPI.writeClipboardText(editingFollowup.text)
+                                    : navigator.clipboard.writeText(editingFollowup.text);
+                                  void copied.then(
+                                    () => toast.success(t('chat.toasts.copied')),
+                                    () => toast.error(t('chat.toasts.copyFailed')),
+                                  );
+                                }} />
+                              )}
+                              <FollowupAction icon="close" label={t(canSaveFollowup ? 'chat.composer.queueCancelEdit' : 'common.close')} disabled={followupBusy} onClick={closeFollowupEditor} />
+                            </div>
+                          </>
+                        ) : (
+                          <>
+                            <div className={s.followupQueueText}>{item.text.trim() || t('chat.composer.queueAttachments')}</div>
+                            <div className={s.followupQueueActions}>
+                              <FollowupAction icon="edit" label={t('chat.composer.queueEdit')} disabled={followupBusy || !!editingFollowup} onClick={() => setFollowupEdit({ epoch: composerEpoch, id: item.id, originalText: item.text, text: item.text })} />
+                              <FollowupAction icon="sendNow" label={t('chat.composer.queuePromote')} disabled={followupBusy || !canQueue} onClick={() => {
+                                if (!viewChatId || !activeReply || !canQueue) return;
+                                void runFollowupAction(async () => {
+                                  await api.promoteChatFollowup(viewChatId, item.id, activeReply.stream_id);
+                                  focusComposer();
+                                }, t('chat.composer.queueUnavailable'));
+                              }} />
+                              <FollowupAction icon="close" label={t('chat.composer.queueRemove')} disabled={followupBusy} onClick={() => {
+                                if (!viewChatId) return;
+                                void runFollowupAction(async () => {
+                                  await api.cancelChatFollowup(viewChatId, item.id);
+                                  focusComposer();
+                                }, t('chat.composer.queueUnavailable'));
+                              }} />
+                            </div>
+                          </>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
               {/* Dice Roll Mode: круглый кубик d20 слева от иконки файлов */}
               {diceRollEnabled && (
                 <div
@@ -8270,12 +8487,12 @@ function DesktopChatPage({viewId}:{viewId:string}) {
               <div
                 className={s.composerInputSlot}
                 onDragEnter={(event) => {
-                  if (!Array.from(event.dataTransfer.types).includes('Files') || sending || confirmationComposer.comment) return;
+                  if (!Array.from(event.dataTransfer.types).includes('Files') || attachmentsBlocked || confirmationComposer.comment) return;
                   event.preventDefault();
                   setDraggingFiles(true);
                 }}
                 onDragOver={(event) => {
-                  if (!Array.from(event.dataTransfer.types).includes('Files') || sending || confirmationComposer.comment) return;
+                  if (!Array.from(event.dataTransfer.types).includes('Files') || attachmentsBlocked || confirmationComposer.comment) return;
                   event.preventDefault();
                   event.dataTransfer.dropEffect = 'copy';
                   setDraggingFiles(true);
@@ -8303,9 +8520,9 @@ function DesktopChatPage({viewId}:{viewId:string}) {
                   onPaste={confirmationComposer.comment ? undefined : handlePaste}
                   placeholder={confirmationComposer.comment ? t('review.commentPlaceholder') : t('chat.composer.placeholder')}
                   rows={1}
-                  disabled={confirmationComposer.comment ? confirmationComposer.busy : sending && confirmationCards.length === 0}
+                  disabled={confirmationComposer.comment ? confirmationComposer.busy : sending && !canFollowUp && confirmationCards.length === 0}
                 />
-                {draggingFiles && !sending && (
+                {draggingFiles && !attachmentsBlocked && (
                   <div className={s.composerDropTarget}>
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                       <path d="M12 5v14" />
@@ -8316,28 +8533,33 @@ function DesktopChatPage({viewId}:{viewId:string}) {
                 )}
               </div>
 
-              {sending && !confirmationComposer.comment ? (
-                <svg
+              {canFollowUp && hasDraft && <div className={s.followupComposeActions}>
+                <FollowupAction icon="queue" label={t('chat.composer.queue')} showLabel disabled={!canQueue || followupBusy} onClick={() => { void sendFollowup('next'); focusComposer(); }} />
+              </div>}
+              {sending && !confirmationComposer.comment && (
+                <button
+                  type="button"
                   className={s.sendIcon}
+                  aria-label={t('chat.composer.stopResponse')}
                   onClick={() => {
                     if (viewChatId !== null) {
                       cancelVoiceReply(viewChatId);
                       api.stopRoomStream(viewChatId);
                     }
                   }}
-                  viewBox="0 0 24 24" fill="var(--accent-icon-light)" stroke="none"
                 >
-                  <rect x="6" y="6" width="12" height="12" rx="2" />
-                </svg>
-              ) : (
-              <svg
-                className={confirmationComposer.comment ? (!confirmationComposer.comment.text.trim() || confirmationComposer.busy ? s.sendIconDisabled : s.sendIcon) : (!input.trim() && attachedImages.length === 0 && attachedDocuments.length === 0 ? s.sendIconDisabled : s.sendIcon)}
-                onClick={() => { if (confirmationComposer.comment) void confirmationComposer.submit(); else if (input.trim() || attachedImages.length > 0 || attachedDocuments.length > 0) void handleSend(); }}
-                viewBox="0 0 24 24" fill="none" stroke="var(--accent-icon-light)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"
-              >
-                <line x1="22" y1="2" x2="11" y2="13" />
-                <polygon points="22 2 15 22 11 13 2 9 22 2" />
-              </svg>
+                  <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor">
+                    <rect x="6" y="6" width="12" height="12" rx="2" />
+                  </svg>
+                </button>
+              )}
+              {(!sending || confirmationComposer.comment || canFollowUp) && (
+                <button type="button" className={s.sendIcon} aria-label={t('common.send')} disabled={sendDisabled} onClick={() => { submitComposer(); focusComposer(); }}>
+                  <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <line x1="22" y1="2" x2="11" y2="13" />
+                    <polygon points="22 2 15 22 11 13 2 9 22 2" />
+                  </svg>
+                </button>
               )}
 
               <svg

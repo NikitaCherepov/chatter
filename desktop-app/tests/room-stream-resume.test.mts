@@ -33,6 +33,12 @@ type TestPlayback = { phrases: string[]; stopped: boolean; done?: { id: number; 
 const playback = new Map<string, TestPlayback>();
 const legacySpoken: number[] = [];
 const cachedAudio = { url: '/voice.wav', tts_type: 'cartesia', voice_id: 'test', source_text: 'Вот ответ. Последняя часть без точки' };
+const queueStart = page.indexOf('  const [followupState,');
+const queueEnd = page.indexOf('  // Keep handleSend in ref', queueStart);
+assert.ok(queueStart >= 0 && queueEnd > queueStart);
+const queueCode = ts.transpileModule('(()=>{const {input,attachedImages,attachedDocuments}=readDraft();'+page.slice(queueStart,queueEnd)+';return {handleKeyDown,sendFollowup,submitComposer};})()', {
+  compilerOptions:{ target:ts.ScriptTarget.ES2022, module:ts.ModuleKind.CommonJS },
+}).outputText;
 const context:any = {
   desktopView:{viewId:'main'},voiceRequests:ref(new Map()),liveVoice:ref(undefined),audibleVoice:ref(undefined),legacyVoiceMessage:ref(undefined),pendingActivityRef:ref(new Map()),loadChats:no,
   LiveVoiceReply, matchesVoiceOrigin, composerMountedRef:ref(true),
@@ -48,7 +54,7 @@ const context:any = {
   },
   ttsSpeak:(id:number)=>legacySpoken.push(id), ttsGetPlaybackState:()=>({messageId:null}), ttsStop:no,
   RoomStreamBuffer, interruptedMessage, viewChatId:1, viewChatIdRef:ref(1), user:{id:1},
-  messageCache:{receiveVariants:no, changed:no, accept:no, read:()=>({messages:state.messages})}, variantSwitchBusyRef:ref(false),
+  messageCache:{receiveVariants:no, changed:no, revision:()=>0, accept:no, read:()=>({messages:state.messages})}, variantSwitchBusyRef:ref(false),
   suppressNextMessageAutoScrollRef:ref(false),
   roomStreamBuffersRef:ref(new Map()), roomStreamRevisionRef:ref(new Map()), roomStreamChatIdsRef:ref(new Set()),
   roomEventAgentMsgIds:ref(new Map()), pendingUserMessageIdByChatRef:ref(new Map()), regeneratingMessageRef:ref(null),prevMsgCountRef:ref(0),
@@ -66,6 +72,65 @@ const context:any = {
 context.messageCacheRef=ref(context.messageCache);
 vm.createContext(context);
 const tick = async()=>{for(let i=0;i<12;i++)await Promise.resolve();};
+let pendingCreate: { resolve: () => void; reject: (error: Error) => void } | undefined;
+const queueCalls: Array<{mode:string;requestId:string;text:string}> = [];
+let regularSends=0, commentSends=0;
+const queueContext:any = {
+  input:'Write a new reply', sending:true, roomCreated:false, user:{id:1}, viewChatId:1, desktopView:{viewId:'main'},
+  confirmationComposer:{submit:()=>{commentSends++;}}, textareaRef:ref({focus:no}),
+  composerScopeRef:ref({epoch:1}), composerMountedRef:ref(true), composerBusyRef:ref(false), manualVoiceRef:ref({pending:false}),
+  activeReply:{stream_id:'run-1',can_queue_messages:true},
+  prepareComposerAttachments:()=>({ images:queueContext.attachedImages,documents:queueContext.attachedDocuments }),
+  setAttachedImages:(fn:any)=>{ queueContext.attachedImages=fn(queueContext.attachedImages); },
+  setAttachedDocuments:(fn:any)=>{ queueContext.attachedDocuments=fn(queueContext.attachedDocuments); },
+  attachedImages:[],attachedDocuments:[], preferredModel:null, diceMode:'normal', getAvatarManifest:no,
+  currentAvatarStateRef:ref(null), useState:()=>[undefined,no], useRef:ref, useCallback:(fn:any)=>fn, useEffect:no,
+  t:(key:string)=>key, toast:{error:no,message:no}, crypto, handleSend:()=>{regularSends++;},
+  api:{ ApiError:Error,getChatFollowup:async()=>[],createChatFollowup:(request:any)=>{
+    queueCalls.push(request);
+    return new Promise<void>((resolve,reject)=>{pendingCreate={resolve,reject};});
+  }},
+  readDraft:()=>queueContext, setInput:(update:any)=>{queueContext.input=update(queueContext.input);},
+};
+const composer = vm.runInNewContext(queueCode,queueContext);
+composer.handleKeyDown({key:'Enter',shiftKey:true,nativeEvent:{isComposing:false},preventDefault:no});
+composer.handleKeyDown({key:'Enter',shiftKey:false,nativeEvent:{isComposing:true},preventDefault:no});
+assert.equal(queueCalls.length,0,'multiline and IME input do not send');
+composer.handleKeyDown({key:'Enter',shiftKey:false,nativeEvent:{isComposing:false},preventDefault:no});
+composer.submitComposer();
+assert.deepEqual(queueCalls.map(call=>call.mode),['interrupt'],'Enter and the send button share a guarded immediate action');
+pendingCreate!.reject(new Error('Network failed'));
+await tick();
+assert.equal(queueContext.input,'Write a new reply','failure preserves the draft');
+composer.submitComposer();
+assert.equal(queueCalls[1].requestId,queueCalls[0].requestId,'retry reuses the same request ID');
+pendingCreate!.resolve();
+await tick();
+assert.equal(queueContext.input,'');
+queueContext.input='Queued text';
+const firstImage={base64:'prior-image'};
+const newerImage={base64:'newer-image'};
+queueContext.attachedImages=[firstImage];
+const queued = vm.runInNewContext(queueCode,queueContext).sendFollowup('next');
+assert.equal(queueCalls[2].mode,'next');
+queueContext.input='New edits while waiting';
+queueContext.attachedImages=[firstImage,newerImage];
+pendingCreate!.resolve();
+await queued;
+assert.equal(queueContext.input,'New edits while waiting');
+assert.deepEqual(Array.from(queueContext.attachedImages),[newerImage],'accepted files are removed without dropping newer files');
+const switched = vm.runInNewContext(queueCode,queueContext).sendFollowup('next');
+queueContext.composerScopeRef.current.epoch++;
+queueContext.input='Another chat draft';
+pendingCreate!.resolve();
+await switched;
+assert.equal(queueContext.input,'Another chat draft');
+queueContext.sending=false;
+vm.runInNewContext(queueCode,queueContext).submitComposer();
+assert.equal(regularSends,1,'idle chat uses ordinary send');
+queueContext.confirmationComposer.comment={text:'Review comment'};
+vm.runInNewContext(queueCode,queueContext).submitComposer();
+assert.equal(commentSends,1,'confirmation comments use their own submit action');
 const mount = (id:number)=>{for(const cleanup of cleanups)cleanup();cleanups=[];context.viewChatId=id;context.viewChatIdRef.current=id;vm.runInContext(code,context);};
 const emit=(event:any)=>onEvent({...event,chat_id:1});
 const start={type:'chat_agent_start',chat_id:1,agent_id:null,prompt_name:'Bot'};
@@ -94,6 +159,31 @@ let resolveLoad:any;load=()=>new Promise(resolve=>{resolveLoad=resolve;});mount(
 saved=[{id:88,role:'assistant',content:'Persisted'}];emit(lateServer.event({type:'chat_agent_done',owner_user_id:1,result:{message_id:88,reply_text:'Persisted'}}));emit({type:'chat_queue_done'});
 load=async()=>saved.slice();status=async()=>({active:false,stream:null});resolveLoad([]);await tick();
 assert.equal(state.messages.length,1);assert.equal(state.messages[0].id,88);assert.equal(state.sending,false);
+// An interrupted turn ends normally before the queued user message and new response begin.
+const previousServer = new ChatStreamBuffer({ ...start, can_queue_messages: true });
+emit(previousServer.snapshot());
+assert.equal(context.roomStreamBuffersRef.current.get(1).read().can_queue_messages,true);
+emit(previousServer.event({type:'chat_agent_token',text:'Shown before the interruption'}));
+emit(previousServer.event({type:'chat_agent_done',owner_user_id:1,result:{
+  aborted:true,message_id:94,message_timeline_index:2,reply_text:'Shown before the interruption',
+}}));
+const queuedServer = new ChatStreamBuffer({ ...start, can_queue_messages: true });
+emit(queuedServer.snapshot());
+const queuedUser = {type:'chat_user_message_saved',message_id:95,timeline_index:3,text:'New user message',view_id:'another-view',sender_user_id:1};
+emit(queuedServer.event(queuedUser));
+emit(queuedServer.event(queuedUser));
+emit(queuedServer.event({type:'chat_agent_token',text:'A separate answer'}));
+assert.deepEqual(Array.from(state.messages.slice(-3),(m:any)=>m.content),
+  ['Shown before the interruption','New user message','A separate answer']);
+emit(queuedServer.event({type:'chat_agent_done',owner_user_id:1,result:{message_id:96,message_timeline_index:4,reply_text:'A separate answer'}}));
+emit({type:'chat_queue_done'});
+assert.deepEqual(Array.from(state.messages.slice(-3),(m:any)=>m.id),[94,95,96]);
+const currentHistory = saved;
+saved=Array.from(state.messages,(message:any)=>({...message}));
+mount(2); await tick(); mount(1); await tick();
+assert.deepEqual(Array.from(state.messages.slice(-3),(m:any)=>m.id),[94,95,96]);
+saved=currentHistory;
+
 // Current tool status is separate, replaces previous status, and survives chat switching.
 const activityServer = new ChatStreamBuffer(start);
 emit(activityServer.snapshot());

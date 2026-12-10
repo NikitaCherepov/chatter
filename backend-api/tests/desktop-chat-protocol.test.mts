@@ -22,3 +22,57 @@ const websocket=tree.statements.find((node:any)=>ts.isFunctionDeclaration(node)&
 const exports:any={};vm.runInNewContext(ts.transpileModule(websocket.getText(tree)+';exports.send=handleWsChatSend;',{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText,{exports});
 let sent:any;await exports.send({ws:{send:(value:string)=>{sent=JSON.parse(value);}}},{text:'Hi'});assert.equal(sent.error,'chat_id_required');
 console.log('PASS: desktop list/folder/task reads do not create or select Telegram chats; HTTP/WS sends require explicit targets; legacy selection remains');
+
+// Both immediate interruptions and queued messages enter through the ordinary send route.
+// Exercise the real HTTP handler and the lifetime of an already-open fallback response.
+const queued: any[] = [];
+const streams = new Map<number, Set<Function>>();
+const userId = 7, chatId = 2;
+const streamId = 'c0d80000-0000-4000-8000-000000000001';
+const requestId = 'c0d80000-0000-4000-8000-000000000002';
+let emitCurrent: (payload: any) => void = () => { throw Error('missing running turn'); };
+Object.assign(shared, {
+  ownsPersonalChat: (owner: number, id: number) => owner === userId && id === chatId,
+  isQueueId: (value: string) => value === streamId || value === requestId,
+  MAX_IMAGE_ATTACHMENTS_PER_REQUEST: 3, MAX_IMAGE_ATTACHMENTS_TOTAL_BYTES: 100,
+  getUserById: () => ({}), getEnabledMacros: () => [], parseFeatureFlags: () => ({}),
+  parseUiSettings: () => ({}), resolveDiceForceValue: () => undefined, parseNewspaperChatView: () => null,
+  isRoomChat: () => false, personalChatStreams: streams,
+  runChatSteps: async (_id: number, _steps: any[], emit: typeof emitCurrent) => { emitCurrent = emit; },
+  broadcastToChat: (id: number, event: any) => streams.get(id)?.forEach(listener => listener(event, JSON.stringify(event))),
+  enqueuePendingChatMessage: (id: number, step: any, emit: typeof emitCurrent, request: string, stream: string, mode: string) => {
+    queued.push({ id, step, emit, request, stream, mode });
+    return { id: request, text: step.prompt };
+  },
+});
+const send = handler('/api/v1/chat/send', 'post');
+const body = { chat_id: chatId, text: 'Original request', is_desktop: true, preferred_model: 'test-model', view_id: 'main' };
+const received: any[] = [];
+let closed = false, onClose = () => {};
+await send({ body }, { ...response(), setHeader() {}, on(_event: string, fn: () => void) { onClose = fn; },
+  write(line: string) { if (line.startsWith('data: ')) received.push(JSON.parse(line.slice(6))); },
+  end() { closed = true; onClose(); } });
+assert.equal(closed, false, 'the fallback response can carry subsequent runs');
+for (const delivery of ['next', 'interrupt']) {
+  const ack = response();
+  await send({ body: { ...body, text: 'Next message', delivery, request_id: requestId, stream_id: streamId } }, ack);
+  assert.equal(ack.code, 202);
+  const accepted = queued.at(-1);
+  assert.equal(accepted.mode, delivery === 'next' ? 'queue' : 'now');
+  assert.equal(accepted.step.kind, 'default');
+  assert.equal(accepted.step.prompt, 'Next message');
+  assert.equal(accepted.step.ownerUserId, userId);
+  assert.equal(accepted.step.options.preferredModel, body.preferred_model);
+  assert.equal(accepted.step.options.clientViewId, body.view_id);
+}
+emitCurrent({ type: 'chat_agent_done' });
+queued[1].emit({ type: 'chat_user_message_saved' });
+queued[1].emit({ type: 'chat_queue_done' });
+assert.deepEqual(received.map(event => event.type), ['chat_agent_done', 'chat_user_message_saved', 'chat_queue_done']);
+assert.equal(closed, true);
+assert.equal(streams.size, 0);
+const denied = response();
+await send({ body: { ...body, chat_id: 3, delivery: 'interrupt' } }, denied);
+assert.equal(denied.code, 404);
+assert.equal(queued.length, 2);
+console.log('PASS: ordinary HTTP send queues or interrupts with the original chat settings; private SSE follows the queue until idle');

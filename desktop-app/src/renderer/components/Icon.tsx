@@ -1,6 +1,10 @@
 import React from 'react';
 
 const PATHS = {
+  queue: 'M3 6h16 M3 12h12 M3 18h8 M18 14v8 M14 18h8',
+  sendNow: 'M4 19v-5a4 4 0 0 1 4-4h12 M14 4l6 6-6 6',
+  edit: 'm14 5 5 5 M4 20l5-1L21 7a2 2 0 0 0-5-5L4 15z',
+  copy: 'M8 8h12v13H8z M15 5V3H4v13h1',
   download: 'M12 3v12m-5-5 5 5 5-5 M4 16v4h16v-4',
   trash: 'M3 6h18 M9 6V3h6v3 M6 6l1 15h10l1-15 M10 10v7 M14 10v7',
   check: 'm4 12 5 5L20 6',

@@ -1862,6 +1862,20 @@
       "actionFailed": "Не удалось выполнить действие"
     },
     "composer": {
+      "stopResponse": "Остановить ответ",
+      "queue": "В очередь",
+      "queueNotReady": "Не удалось поставить сообщение в очередь. Текст остался в поле ввода.",
+      "queuePending": "В очереди",
+      "queueEditing": "Редактирование сообщения в очереди",
+      "queueEditUnavailable": "Сообщение уже отправлено, изменено или отозвано. Можно скопировать свои правки.",
+      "queueEdit": "Редактировать",
+      "queueSave": "Сохранить",
+      "queueCancelEdit": "Отменить правки",
+      "queueRemove": "Убрать из очереди",
+      "queuePromote": "Отправить сейчас",
+      "queueUnavailable": "Сообщение уже вышло из очереди.",
+      "interruptUnavailable": "Ответ уже изменился. Черновик остался в поле ввода.",
+      "queueAttachments": "Вложения",
       "activityManager": "Диспетчер задач",
       "keyboardHint": "Enter — отправить · Shift + Enter — новая строка",
       "placeholder": "Введите сообщение..."

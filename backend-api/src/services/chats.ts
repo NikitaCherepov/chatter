@@ -2064,6 +2064,7 @@ function expandAssistantMessage(content: string, toolCallsJson: string | null): 
   }
 
   const iterations = parsed as ToolIteration[];
+  const generatedContent = iterations.map(iter => iter.content?.trim()).filter(Boolean).join('\n\n');
   const messages: any[] = [];
 
   for (const iter of iterations) {
@@ -2104,7 +2105,7 @@ function expandAssistantMessage(content: string, toolCallsJson: string | null): 
       // источник текста, если ответ провайдера целиком ушёл в reasoning:
       // тогда iter.content пуст, а восстановленный текст лежит в БД.
       const isLast = iter === iterations[iterations.length - 1];
-      const text = isLast
+      const text = isLast && content !== generatedContent
         ? (content && content.length > 0 ? content : iter.content)
         : iter.content;
       if (text && text.length > 0) {

@@ -1966,6 +1966,120 @@
   min-width: 0;
 }
 
+.followupAction {
+  color: var(--text-muted);
+  flex: none;
+  padding: 0;
+  font: inherit;
+  &:enabled:hover, &:focus-visible { color: var(--accent-icon); }
+  &:focus-visible { outline: 2px solid var(--accent-icon); outline-offset: -2px; }
+  &:disabled { opacity: .45; cursor: default; }
+}
+
+.followupQueue {
+  order: -2;
+  flex: 1 0 100%;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+  min-width: 0;
+  min-height: 0;
+  padding-bottom: calc(6px * var(--appearance-density, 1));
+  border-bottom: 1px solid var(--border-light);
+}
+
+.followupQueueTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  color: var(--text-muted);
+  font-size: calc(12px * var(--appearance-ui-scale, 1));
+}
+
+.followupQueueList {
+  width: fit-content;
+  max-width: 100%;
+  max-height: min(28vh, 220px);
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+}
+
+.followupQueueItem {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 4px 10px;
+  & + & { margin-top: 4px; }
+}
+
+.followupEditor {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 5px 8px;
+  border: 1px solid var(--border-input);
+  border-radius: var(--appearance-radius, 6px);
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font: inherit;
+  resize: vertical;
+  &:focus-visible { outline: 1px solid var(--accent-icon); outline-offset: -1px; }
+}
+
+.followupQueueText {
+  padding-block: 5px;
+  line-height: 20px;
+  color: var(--text-primary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.followupQueueActions {
+  display: flex;
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.followupEditNotice {
+  grid-column: 1 / -1;
+  color: var(--text-secondary);
+  font-size: .85em;
+}
+
+.followupQueueList:has(.followupEditor) { width: min(100%, 54ch); }
+
+.followupComposeActions {
+  display: flex;
+  align-items: center;
+  order: 2;
+  padding: 2px;
+  border: 1px solid var(--border-input);
+  border-radius: var(--appearance-radius, 9px);
+}
+
+.followupLabeledAction {
+  width: auto;
+  gap: 6px;
+  padding-inline: 8px;
+  font-size: calc(13px * var(--appearance-ui-scale, 1));
+  color: var(--text-secondary);
+}
+
+@container composer (max-width: 440px) {
+  .followupLabeledAction { width: 30px; padding: 0; }
+  .followupLabeledAction span { display: none; }
+}
+
+@container composer (max-width: 340px) {
+  .followupQueue { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .followupQueueTitle { min-height: 22px; }
+}
+
 .playBtn {
   width: 18px;
   height: 18px;
@@ -2546,6 +2660,7 @@
 }
 
 .inputArea {
+  &:has(.followupQueue, .followupComposeActions) { container: composer / inline-size; }
   position: relative;
   border: 1px solid var(--border-input);
   border-radius: var(--appearance-radius, 16px);
@@ -2562,17 +2677,16 @@
   & > :not(.composerInputSlot) { margin-bottom: 0; }
   .composerInputSlot { order: -1; flex: 1 0 100%; }
   .textarea { padding: calc(2px * var(--appearance-density, 1)) 0 calc(4px * var(--appearance-density, 1)); border: 0; background: transparent; min-height: 32px; }
-  .sendIcon, .sendIconDisabled {
-    order: 2;
+  .sendIcon {
+    order: 3;
     margin-left: 0;
     width: 38px;
     height: 38px;
     padding: calc(9px * var(--appearance-density, 1));
     border-radius: var(--appearance-radius, 12px);
     background: var(--accent);
-    stroke: var(--accent-contrast);
+    color: var(--accent-contrast);
   }
-  .sendIcon[stroke='none'] { stroke: none; fill: var(--accent-contrast); }
   .micIcon, .micIconRecording, .micIconTranscribing { order: 1; margin-left: auto; }
 }
 
@@ -2769,11 +2883,14 @@
   height: 20px;
   flex-shrink: 0;
   margin-bottom: 10px;
+  border: 0;
+  display: grid;
+  place-items: center;
   cursor: pointer;
   transition: opacity 0.15s;
 
-  &Disabled {
-    composes: sendIcon;
+  svg { width: 100%; height: 100%; }
+  &:disabled {
     cursor: default;
     opacity: 0.35;
   }

@@ -677,6 +677,47 @@ export async function getRoomStreamStatus(chatId: number): Promise<{ active: boo
   return apiFetch(`/api/v1/chats/${chatId}/room/status`);
 }
 
+export type ChatFollowup = { id: string; text: string };
+
+export function getChatFollowup(chatId: number) {
+  return apiFetch<ChatFollowup[]>(`/api/v1/chats/${chatId}/followups`, {}, captureDesktopRequestScope());
+}
+
+export async function createChatFollowup(payload: ChatTriggerInput & {
+  requestId: string; streamId: string; mode?: 'next' | 'interrupt';
+}) {
+  const scopeCurrent = captureDesktopRequestScope();
+  await pendingVariantActivations.get(variantActivationKey(payload.chatId));
+  return apiFetch<ChatFollowup>('/api/v1/chat/send', {
+    method: 'POST', body: JSON.stringify({ ...serializeChatTrigger(payload), is_desktop: true,
+      delivery: payload.mode ?? 'next', request_id: payload.requestId, stream_id: payload.streamId }),
+  }, scopeCurrent);
+}
+
+export function editChatFollowup(chatId: number, id: string, text: string, expectedText: string) {
+  return apiFetch(`/api/v1/chats/${chatId}/followups/${encodeURIComponent(id)}`, {
+    method: 'PATCH', body: JSON.stringify({ text, expected_text: expectedText }),
+  }, captureDesktopRequestScope());
+}
+
+export function cancelChatFollowup(chatId: number, id: string) {
+  return apiFetch(`/api/v1/chats/${chatId}/followups/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  }, captureDesktopRequestScope());
+}
+
+export function promoteChatFollowup(chatId: number, id: string, streamId: string) {
+  return apiFetch(`/api/v1/chats/${chatId}/followups/${encodeURIComponent(id)}/interrupt`, {
+    method: 'POST', body: JSON.stringify({ stream_id: streamId }),
+  }, captureDesktopRequestScope());
+}
+
+export function subscribeChatFollowup(listener: (event: { chat_id: number }) => void) {
+  return subscribeRoomEvents(event => {
+    if (event.type === 'chat_pending_messages_changed') listener(event);
+  });
+}
+
 // ── Room invites ───────────────────────────────────────────────────────────
 
 export type RoomInvite = {
@@ -1112,7 +1153,7 @@ function queueIpcResult(payload: Record<string, unknown> & { request_id: string 
 }
 let wsTokenRefreshPromise: Promise<boolean> | null = null;
 
-export type RoomEvent = { stream_id?: string; sequence?: number; content?: string; reasoning_content?: string; created_at?: number; regenerate_message_id?: number | null } & (
+export type RoomEvent = { stream_id?: string; sequence?: number; can_queue_messages?: boolean; content?: string; reasoning_content?: string; created_at?: number; regenerate_message_id?: number | null } & (
   | { type: 'room_user_message'; chat_id: number; message_id: number | null; timeline_index?: number; sender_user_id: number; text: string; view_id?:string; images?: MessageImage[]; attachments?: MessageAttachment[]; questionnaire_response?: import('./message-questionnaires').QuestionnaireResponse }
   | { type: 'chat_agent_start'; chat_id: number; agent_id: number | null; agent_name: string; owner_user_id: number; initiator_user_id?: number; is_voice?: boolean; view_id?: string; voice_request_id?: string; speech_text?: string; intermediate_messages?: string[]; reason: 'mention' | 'auto' | 'manual'; prompt_id?: number | null; prompt_name?: string | null; prompt_image_url?: string | null }
   | { type: 'chat_agent_token'; chat_id: number; agent_id: number | null; text: string }
@@ -1131,6 +1172,7 @@ export type RoomEvent = { stream_id?: string; sequence?: number; content?: strin
   | { type: 'room_message_deleted'; chat_id: number; message_id: number; initiator_user_id: number }
   | { type: 'room_message_edited'; chat_id: number; message_id: number; initiator_user_id: number; content: string }
   | { type: 'chat_user_message_saved'; chat_id: number; message_id: number | null; view_id?:string; text?:string; sender_user_id?:number; attachments?:MessageAttachment[]; timeline_index?: number; images?: MessageImage[]; questionnaire_response?: import('./message-questionnaires').QuestionnaireResponse }
+  | { type: 'chat_pending_messages_changed'; chat_id: number }
   | { type: 'chat_queue_done'; chat_id: number });
 
 type WsCallbacks = StreamCallbacks & {
@@ -1168,6 +1210,7 @@ const localMcpRequests=new Set<string>();
 
 // Multi-subscriber room events (newspaper reader chat etc.), filtered by chat_id.
 const roomEventSubscribers = new Set<(event: RoomEvent) => void>();
+const activeChatSse = new Map<number, () => boolean>();
 
 /** Subscribe to the unified chat event stream (chat_agent_*, room_*, chat_*).
  *  Returns an unsubscribe function. */
@@ -1454,6 +1497,8 @@ export function initWebSocket(callbacks?: WsCallbacks) {
         case 'room_message_edited':
         case 'room_message_variant_changed':
         case 'chat_queue_done':
+        case 'chat_pending_messages_changed':
+          if (msg.also_sse && activeChatSse.get(msg.chat_id)?.()) break;
           dispatchRoomEvent(msg);
           break;
         // Legacy push channel still used for unwrapped backend events,
@@ -1615,7 +1660,7 @@ export function isWsConnected(): boolean {
 /** Unified trigger. Streaming is delivered via unified chat events.
  * Resolves to false when the trigger could not be delivered at all
  * (WS send failed and the SSE fallback failed to open). */
-export async function sendChatTrigger(input: {
+type ChatTriggerInput = {
   questionnaire_submission?: import('./message-questionnaires').QuestionnaireSubmission;
   text: string;
   chatId: number;
@@ -1636,32 +1681,39 @@ export async function sendChatTrigger(input: {
   userOnly?: boolean;
   countAsUserMessage?: boolean;
   newspaperContext?: NewspaperChatContext;
-}) {
+};
+
+function serializeChatTrigger(payload: Omit<ChatTriggerInput, 'chatId'> & { chatId?: number }) {
+  const msg: Record<string, unknown> = { text: payload.text };
+  if (payload.questionnaire_submission) msg.questionnaire_submission = payload.questionnaire_submission;
+  if (payload.chatId) msg.chat_id = payload.chatId;
+  if (payload.viewId) msg.view_id = payload.viewId;
+  if (payload.images?.length) msg.images = payload.images;
+  if (payload.documents?.length) msg.documents = payload.documents;
+  if (payload.displayManifest) msg.display_manifest = payload.displayManifest;
+  if (payload.currentDisplayState) msg.current_display_state = payload.currentDisplayState;
+  if (payload.isVoice) msg.is_voice = true;
+  if (payload.voiceRequestId) msg.voice_request_id = payload.voiceRequestId;
+  if (payload.preferredModel) msg.preferred_model = payload.preferredModel;
+  if (payload.regenerate_hint) msg.regenerate_hint = payload.regenerate_hint;
+  if (payload.skip_user_history) msg.skip_user_history = true;
+  if (payload.regenerate_from_history) msg.regenerate_from_history = true;
+  if (payload.regenerate_message_id) msg.regenerate_message_id = payload.regenerate_message_id;
+  if (payload.dice_mode) msg.dice_mode = payload.dice_mode;
+  if (payload.agentId) msg.agent_id = payload.agentId;
+  if (payload.userOnly) msg.user_only = true;
+  if (payload.countAsUserMessage === false) msg.count_as_user_message = false;
+  if (payload.newspaperContext) msg.newspaper_context = payload.newspaperContext;
+  return msg;
+}
+
+export async function sendChatTrigger(input: ChatTriggerInput) {
   const payload={...input},scopeCurrent=captureDesktopRequestScope();
   if(!Number.isSafeInteger(payload.chatId)||payload.chatId<=0)throw Error('chat_id_required');
   if (payload.chatId) await pendingVariantActivations.get(variantActivationKey(payload.chatId));
   if(!scopeCurrent())throw Error('chat_scope_changed');
   if (ws && ws.readyState === WebSocket.OPEN) {
-    const msg: Record<string, unknown> = { type: 'chat_send', text: payload.text };
-    if (payload.questionnaire_submission) msg.questionnaire_submission = payload.questionnaire_submission;
-    if (payload.chatId) msg.chat_id = payload.chatId;
-    if (payload.viewId) msg.view_id = payload.viewId;
-    if (payload.images?.length) msg.images = payload.images;
-    if (payload.documents?.length) msg.documents = payload.documents;
-    if (payload.displayManifest) msg.display_manifest = payload.displayManifest;
-    if (payload.currentDisplayState) msg.current_display_state = payload.currentDisplayState;
-    if (payload.isVoice) msg.is_voice = true;
-    if (payload.voiceRequestId) msg.voice_request_id = payload.voiceRequestId;
-    if (payload.preferredModel) msg.preferred_model = payload.preferredModel;
-    if (payload.regenerate_hint) msg.regenerate_hint = payload.regenerate_hint;
-    if (payload.skip_user_history) msg.skip_user_history = true;
-    if (payload.regenerate_from_history) msg.regenerate_from_history = true;
-    if (payload.regenerate_message_id) msg.regenerate_message_id = payload.regenerate_message_id;
-    if (payload.dice_mode) msg.dice_mode = payload.dice_mode;
-    if (payload.agentId) msg.agent_id = payload.agentId;
-    if (payload.userOnly) msg.user_only = true;
-    if (payload.countAsUserMessage === false) msg.count_as_user_message = false;
-    if (payload.newspaperContext) msg.newspaper_context = payload.newspaperContext;
+    const msg = { type: 'chat_send', ...serializeChatTrigger(payload) };
     let wsSent = false;
     try {
       ws.send(JSON.stringify(msg));
@@ -1709,54 +1761,14 @@ export function stopRoomStream(chatId: number) {
 
 // ── SSE fallback (kept for when WS is not connected) ──
 
-async function sendChatTriggerSSE(payload: {
-  questionnaire_submission?: import('./message-questionnaires').QuestionnaireSubmission;
-  text: string;
-  chatId: number;
-  viewId?: string;
-  images?: ChatSendImage[];
-  documents?: ChatSendDocument[];
-  displayManifest?: { moods: string[]; reactions: string[] };
-  currentDisplayState?: DisplayStatePayload | null;
-  isVoice?: boolean;
-  voiceRequestId?: string;
-  preferredModel?: string | null;
-  regenerate_hint?: string;
-  skip_user_history?: boolean;
-  regenerate_from_history?: boolean;
-  regenerate_message_id?: number;
-  dice_mode?: 'normal' | 'always_one' | 'always_twenty';
-  agentId?: number;
-  userOnly?: boolean;
-  countAsUserMessage?: boolean;
-  newspaperContext?: NewspaperChatContext;
-}, scopeCurrent:()=>boolean=captureDesktopRequestScope()) {
+async function sendChatTriggerSSE(payload: ChatTriggerInput, scopeCurrent: () => boolean = captureDesktopRequestScope()) {
   const attempt = async (isRetry = false): Promise<boolean> => {
     if(!scopeCurrent())throw Error('chat_scope_changed');
     const tokens = loadTokens();
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     if (tokens?.access_token) headers['Authorization'] = `Bearer ${tokens.access_token}`;
 
-    const body: Record<string, unknown> = { text: payload.text, is_desktop: true };
-    if (payload.questionnaire_submission) body.questionnaire_submission = payload.questionnaire_submission;
-    if (payload.chatId) body.chat_id = payload.chatId;
-    if (payload.viewId) body.view_id = payload.viewId;
-    if (payload.images?.length) body.images = payload.images;
-    if (payload.documents?.length) body.documents = payload.documents;
-    if (payload.displayManifest) body.display_manifest = payload.displayManifest;
-    if (payload.currentDisplayState) body.current_display_state = payload.currentDisplayState;
-    if (payload.isVoice) body.is_voice = true;
-    if (payload.voiceRequestId) body.voice_request_id = payload.voiceRequestId;
-    if (payload.preferredModel) body.preferred_model = payload.preferredModel;
-    if (payload.regenerate_hint) body.regenerate_hint = payload.regenerate_hint;
-    if (payload.skip_user_history) body.skip_user_history = true;
-    if (payload.regenerate_from_history) body.regenerate_from_history = true;
-    if (payload.regenerate_message_id) body.regenerate_message_id = payload.regenerate_message_id;
-    if (payload.dice_mode) body.dice_mode = payload.dice_mode;
-    if (payload.agentId) body.agent_id = payload.agentId;
-    if (payload.userOnly) body.user_only = true;
-    if (payload.countAsUserMessage === false) body.count_as_user_message = false;
-    if (payload.newspaperContext) body.newspaper_context = payload.newspaperContext;
+    const body = { ...serializeChatTrigger(payload), is_desktop: true };
 
     const res = await fetch(`${API_BASE}/api/v1/chat/send`, {
       method: 'POST',
@@ -1784,6 +1796,7 @@ async function sendChatTriggerSSE(payload: {
     // transport failures surface as a synthetic chat_agent_error so the
     // client can reset its composer state.
     const sseChatId = payload.chatId ?? null;
+    if (sseChatId) activeChatSse.set(sseChatId, scopeCurrent);
     void (async () => {
       const reader = res.body!.getReader();
       const decoder = new TextDecoder('utf-8');
@@ -1823,6 +1836,8 @@ async function sendChatTriggerSSE(payload: {
           dispatchRoomEvent({ type: 'chat_agent_error', chat_id: sseChatId, agent_id: null, error: 'connection_lost',
             is_voice: payload.isVoice, view_id: payload.viewId, voice_request_id: payload.voiceRequestId });
         }
+      } finally {
+        if (sseChatId && activeChatSse.get(sseChatId) === scopeCurrent) activeChatSse.delete(sseChatId);
       }
     })();
     return true;

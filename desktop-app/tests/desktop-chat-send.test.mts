@@ -9,14 +9,17 @@ const source = fs.readFileSync(new URL('../src/renderer/lib/api.ts', import.meta
 const node = tree.statements.find(
   (node: any) => ts.isFunctionDeclaration(node) && node.name?.text === 'sendChatTrigger',
 );
-assert(node);
+const serializer = tree.statements.find(
+  (node: any) => ts.isFunctionDeclaration(node) && node.name?.text === 'serializeChatTrigger',
+);
+assert(node && serializer);
 let resolve: () => void = () => {},
   scope = true;
 const pending = new Map(),
   sent: any[] = [],
   exports: any = {};
 vm.runInNewContext(
-  ts.transpileModule(node.getText(tree), {
+  ts.transpileModule(serializer.getText(tree) + '\n' + node.getText(tree), {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   }).outputText,
   {

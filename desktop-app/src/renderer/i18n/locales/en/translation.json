@@ -1843,6 +1843,20 @@
       "actionFailed": "Could not complete the action"
     },
     "composer": {
+      "stopResponse": "Stop response",
+      "queue": "Queue",
+      "queueNotReady": "Couldn’t queue this message. Your draft is still here.",
+      "queuePending": "Queued",
+      "queueEditing": "Editing queued message",
+      "queueEditUnavailable": "This message has already been sent, changed or removed. You can copy your edits.",
+      "queueEdit": "Edit",
+      "queueSave": "Save",
+      "queueCancelEdit": "Discard changes",
+      "queueRemove": "Remove from queue",
+      "queuePromote": "Send now",
+      "queueUnavailable": "This message is no longer in the queue.",
+      "interruptUnavailable": "The reply has changed. Your draft is still in the composer.",
+      "queueAttachments": "Attachments",
       "activityManager": "Activity manager",
       "keyboardHint": "Enter to send · Shift + Enter for a new line",
       "placeholder": "Enter a message..."

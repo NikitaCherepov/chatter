@@ -1,4 +1,5 @@
 export type RoomStreamSnapshot = {
+  can_queue_messages?: boolean;
   stream_id: string; sequence: number; content: string; reasoning_content: string; tool_status?: string | null; intermediate_messages?: string[]; work_log?: import('./api').WorkLogStep[];
   intuition?: import('./api').MessageUsage['intuition'];
   is_voice?: boolean; initiator_user_id?: number; view_id?: string; voice_request_id?: string; speech_text?: string;

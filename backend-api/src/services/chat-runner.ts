@@ -23,6 +23,9 @@ export const AGENT_ROOM_CONTINUE_PROMPT =
 export type ChatRunEmitter = (payload: Record<string, unknown>) => void;
 
 type AiSendOptions = NonNullable<Parameters<typeof sendMessageThroughAi>[3]>;
+type DefaultChatRunStep = Extract<ChatRunStep, { kind: 'default' }>;
+type PendingMessage = { id: string; text: string };
+type PendingRequest = { originalText: string; message: PendingMessage; promotedStreamId?: string };
 
 export type ChatRunStep =
   | {
@@ -53,7 +56,9 @@ type QueuedRun = {
   steps: ChatRunStep[];
   emit: ChatRunEmitter;
   resolve: () => void;
+  pending?: { owner: number; request: PendingRequest; priority: boolean };
 };
+type PendingRun = QueuedRun & { pending: NonNullable<QueuedRun['pending']> };
 
 type ChatRunState = {
   queue: QueuedRun[];
@@ -61,9 +66,31 @@ type ChatRunState = {
   draining: boolean;
   emit: ChatRunEmitter | null;
   stream?: ChatStreamBuffer;
+  nextMessage?: { owner: number; streamId: string; finish: AbortController };
 };
 
 const chatStates = new Map<number, ChatRunState>();
+const pendingRequests = new Map<string, PendingRequest>();
+const pendingKey = (chatId: number, owner: number, id: string) => JSON.stringify([chatId, owner, id]);
+
+function finishQueuedRun(chatId: number, run: QueuedRun) {
+  run.resolve();
+  if (!run.pending) return;
+  const { owner, request } = run.pending;
+  const key = pendingKey(chatId, owner, request.message.id);
+  setTimeout(() => {
+    if (pendingRequests.get(key) === request) pendingRequests.delete(key);
+  }, 5 * 60_000).unref();
+}
+
+function notifyPendingMessagesChanged(chatId: number, run: QueuedRun) {
+  if (!run.pending) return;
+  try {
+    run.emit({ type: 'chat_pending_messages_changed', chat_id: chatId });
+  } catch (error) {
+    console.error('[chat-runner] failed to notify pending message change', { chatId, error });
+  }
+}
 
 const getChatState = (chatId: number): ChatRunState => {
   let state = chatStates.get(chatId);
@@ -87,7 +114,10 @@ export const stopChatRun = (chatId: number): boolean => {
   if (state.queue.length > 0) {
     const queued = state.queue;
     state.queue = [];
-    for (const run of queued) run.resolve();
+    for (const run of queued) {
+      finishQueuedRun(chatId, run);
+      notifyPendingMessagesChanged(chatId, run);
+    }
     stopped = true;
   }
   return stopped;
@@ -134,6 +164,9 @@ const runSteps = async (
       ...(step.options?.clientViewId ? { view_id: step.options.clientViewId } : {}),
       ...(step.options?.voiceRequestId ? { voice_request_id: step.options.voiceRequestId } : {}),
     };
+    const finish = step.kind === 'default' && !step.options?.skipHistory && !step.options?.userOnly
+      && (!step.options?.skipUserHistory || step.options?.regenerateFromHistory || step.options?.regenerateMessageId)
+      ? new AbortController() : undefined;
     const start = {
       type: 'chat_agent_start',
       chat_id: chatId,
@@ -147,13 +180,18 @@ const runSteps = async (
       prompt_name: promptName,
       prompt_image_url: promptImageUrl,
       regenerate_message_id: step.options?.regenerateMessageId ?? null,
+      ...(finish ? { can_queue_messages: true } : {}),
     };
     const buffer = new ChatStreamBuffer(start);
     const state = getChatState(chatId);
     state.stream = buffer;
+    state.nextMessage = finish ? { owner: step.ownerUserId, streamId: String(buffer.snapshot().stream_id), finish } : undefined;
     const emit: ChatRunEmitter = payload => {
       const event = buffer.event(payload);
-      if ((payload.type === 'chat_agent_done' || payload.type === 'chat_agent_error') && state.stream === buffer) state.stream = undefined;
+      if ((payload.type === 'chat_agent_done' || payload.type === 'chat_agent_error') && state.stream === buffer) {
+        state.stream = undefined;
+        state.nextMessage = undefined;
+      }
       deliver(event);
     };
     deliver(buffer.snapshot());
@@ -184,6 +222,7 @@ const runSteps = async (
           ...stepOptions,
           isDesktop: true,
           externalAbortSignal: signal,
+          finishEarlySignal: finish?.signal,
           onStreamToken: async (text) => {
             if (!text) return;
             const delta = separateNextContent ? `\n\n${text}` : text;
@@ -266,10 +305,17 @@ const drainChat = async (chatId: number): Promise<void> => {
       const controller = new AbortController();
       state.activeController = controller;
       try {
+        notifyPendingMessagesChanged(chatId, run);
         await runSteps(chatId, run.steps, run.emit, controller.signal);
+      } catch (error) {
+        console.error('[chat-runner] failed to deliver run event', { chatId, error });
       } finally {
-        if (state.activeController === controller) state.activeController = null;
-        run.resolve();
+        if (state.activeController === controller) {
+          state.activeController = null;
+          state.stream = undefined;
+          state.nextMessage = undefined;
+        }
+        finishQueuedRun(chatId, run);
       }
     }
 
@@ -281,6 +327,8 @@ const drainChat = async (chatId: number): Promise<void> => {
     state.draining = false;
     if (state.queue.length === 0 && !state.activeController) {
       chatStates.delete(chatId);
+    } else if (state.queue.length > 0) {
+      void drainChat(chatId);
     }
   }
 };
@@ -311,3 +359,89 @@ export const getChatRunStatus = (chatId: number) => ({
   active: hasActiveChatRun(chatId),
   stream: chatStates.get(chatId)?.stream?.snapshot() ?? null,
 });
+
+export function getPendingChatMessages(chatId: number, userId: number): PendingMessage[] {
+  return (chatStates.get(chatId)?.queue ?? []).flatMap(run =>
+    run.pending?.owner === userId ? [{ ...run.pending.request.message }] : []);
+}
+
+function getPendingTarget(chatId: number, userId: number, streamId: string) {
+  const state = chatStates.get(chatId);
+  const target = state?.nextMessage;
+  if (!state || !target || target.owner !== userId || target.streamId !== streamId || state.activeController?.signal.aborted) {
+    throw Error('chat_run_finished');
+  }
+  return { state, target };
+}
+
+function prioritizeRun(queue: QueuedRun[], run: PendingRun) {
+  if (run.pending.priority) return;
+  const currentIndex = queue.indexOf(run);
+  if (currentIndex >= 0) queue.splice(currentIndex, 1);
+  const firstNormal = queue.findIndex(item => !item.pending?.priority);
+  run.pending.priority = true;
+  queue.splice(firstNormal === -1 ? queue.length : firstNormal, 0, run);
+}
+
+export function enqueuePendingChatMessage(
+  chatId: number, step: DefaultChatRunStep, emit: ChatRunEmitter, id: string, streamId: string,
+  mode: 'queue' | 'now' = 'queue',
+): PendingMessage {
+  const owner = step.initiatorUserId;
+  const key = pendingKey(chatId, owner, id);
+  const existing = pendingRequests.get(key);
+  if (existing) {
+    if (existing.originalText !== step.prompt) throw Error('followup_conflict');
+    return { ...existing.message };
+  }
+  const { state, target } = getPendingTarget(chatId, owner, streamId);
+  if (step.ownerUserId !== owner) throw Error('chat_run_finished');
+  const request: PendingRequest = { originalText: step.prompt, message: { id, text: step.prompt } };
+  const run: PendingRun = { steps: [step], emit, resolve: () => {}, pending: { owner, request, priority: false } };
+  pendingRequests.set(key, request);
+  if (mode === 'now') {
+    prioritizeRun(state.queue, run);
+    request.promotedStreamId = streamId;
+    target.finish.abort();
+  } else {
+    state.queue.push(run);
+  }
+  notifyPendingMessagesChanged(chatId, run);
+  return { ...request.message };
+}
+
+function findPendingChatMessage(chatId: number, userId: number, id: string) {
+  const queue = chatStates.get(chatId)?.queue;
+  const run = queue?.find((item): item is PendingRun => item.pending?.owner === userId && item.pending.request.message.id === id);
+  if (!queue || !run) throw Error('pending_message_not_found');
+  return { queue, run, step: run.steps[0] };
+}
+
+export function editPendingChatMessage(chatId: number, userId: number, id: string, text: string, expectedText?: string) {
+  const { run, step } = findPendingChatMessage(chatId, userId, id);
+  const message = run.pending.request.message;
+  if (expectedText !== undefined && message.text !== expectedText && message.text !== text) throw Error('pending_message_changed');
+  step.prompt = text;
+  message.text = text;
+  notifyPendingMessagesChanged(chatId, run);
+  return { ...message };
+}
+
+export function removePendingChatMessage(chatId: number, userId: number, id: string) {
+  const { queue, run } = findPendingChatMessage(chatId, userId, id);
+  queue.splice(queue.indexOf(run), 1);
+  finishQueuedRun(chatId, run);
+  notifyPendingMessagesChanged(chatId, run);
+}
+
+export function promotePendingChatMessage(chatId: number, userId: number, id: string, streamId: string) {
+  const previous = pendingRequests.get(pendingKey(chatId, userId, id));
+  if (previous?.promotedStreamId === streamId) return { ...previous.message };
+  const { target } = getPendingTarget(chatId, userId, streamId);
+  const { queue, run } = findPendingChatMessage(chatId, userId, id);
+  prioritizeRun(queue, run);
+  run.pending.request.promotedStreamId = streamId;
+  target.finish.abort();
+  notifyPendingMessagesChanged(chatId, run);
+  return { ...run.pending.request.message };
+}

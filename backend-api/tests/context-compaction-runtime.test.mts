@@ -21,6 +21,9 @@ let mode = 'midturn',
   summaryCalls = 0,
   overflowed = false;
 const requests: any[] = [];
+const partialReply = 'The first build check is complete.';
+let onFirstInterruptedRequest: (() => void) | undefined;
+let heldResponseFinished = false;
 const upstream = http.createServer(async (req, res) => {
   let data = '';
   for await (const chunk of req) data += chunk;
@@ -49,6 +52,20 @@ const upstream = http.createServer(async (req, res) => {
     return;
   }
   const first = mainCalls === 1;
+  if (!summary && first && ['interrupt-text', 'interrupt-empty'].includes(mode)) {
+    res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+    res.flushHeaders();
+    if (mode === 'interrupt-text') {
+      res.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: partialReply }, finish_reason: null }] })}\n\n`);
+    }
+    onFirstInterruptedRequest?.();
+    const timer = setTimeout(() => {
+      heldResponseFinished = true;
+      res.end('data: [DONE]\n\n');
+    }, 5000);
+    res.on('close', () => clearTimeout(timer));
+    return;
+  }
   const message = summary
     ? {
         role: 'assistant',
@@ -57,7 +74,7 @@ const upstream = http.createServer(async (req, res) => {
             ? ''
             : 'FACTUAL RECAP: Inspecting the theme. Earlier requests and decisions preserved. Clock action must not be repeated.',
       }
-    : first && ['midturn', 'summary-fails', 'empty-summary'].includes(mode)
+    : first && ['midturn', 'summary-fails', 'empty-summary', 'interrupt-tool'].includes(mode)
       ? {
           role: 'assistant',
           content: 'Checking the clock before continuing.',
@@ -165,6 +182,141 @@ try {
     allowedTools: ['get_user_time'],
     autoRejectHitl: true,
   };
+  const { runChatSteps, getChatRunStatus, stopChatRun, enqueuePendingChatMessage, getPendingChatMessages,
+    editPendingChatMessage, removePendingChatMessage, promotePendingChatMessage } = await import('../src/services/chat-runner.js');
+  const step = (prompt: string) => ({ kind: 'default' as const, ownerUserId: 81, initiatorUserId: 81, prompt, options });
+  const waitForRun = async (chatId: number) => {
+    const deadline = Date.now() + 10000;
+    while (getChatRunStatus(chatId).active && Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    assert(!getChatRunStatus(chatId).active, 'chat queue should drain');
+  };
+  const prepareInterruption = (scenario: string) => {
+    mode = scenario;
+    mainCalls = 0;
+    heldResponseFinished = false;
+    requests.length = 0;
+  };
+  const timeline = (chatId: number) => chats.getChatMessages(81, chatId).map(m => [m.role, m.content]);
+
+  const queuedChat = await create();
+  prepareInterruption('interrupt-text');
+  let queuedStream = '';
+  let queueEdited = false;
+  const queueEvents: any[] = [];
+  const onQueueEvent = (event: Record<string, unknown>) => queueEvents.push(event);
+  await runChatSteps(queuedChat, [step('Check the build')], event => {
+    if (event.type === 'chat_agent_start') queuedStream = String(event.stream_id);
+    if (event.type !== 'chat_agent_token' || event.text !== partialReply || queueEdited) return;
+    queueEdited = true;
+    enqueuePendingChatMessage(queuedChat, step('Original wording'), onQueueEvent, 'keep', queuedStream);
+    enqueuePendingChatMessage(queuedChat, step('Original wording'), onQueueEvent, 'keep', queuedStream);
+    editPendingChatMessage(queuedChat, 81, 'keep', 'Separate task', 'Original wording');
+    enqueuePendingChatMessage(queuedChat, step('Withdraw this'), onQueueEvent, 'remove', queuedStream);
+    removePendingChatMessage(queuedChat, 81, 'remove');
+    enqueuePendingChatMessage(queuedChat, step('Windows only'), onQueueEvent, 'promote', queuedStream);
+    promotePendingChatMessage(queuedChat, 81, 'promote', queuedStream);
+    promotePendingChatMessage(queuedChat, 81, 'promote', queuedStream);
+  });
+  await waitForRun(queuedChat);
+  assert(queueEdited);
+  assert(!heldResponseFinished, 'promotion ends the unfinished provider response');
+  assert.equal(mainCalls, 3);
+  assert.deepEqual(timeline(queuedChat).slice(2), [
+    ['user', 'Check the build'], ['assistant', partialReply], ['user', 'Windows only'],
+    ['assistant', 'Work complete.'], ['user', 'Separate task'], ['assistant', 'Work complete.'],
+  ]);
+  assert.deepEqual(getPendingChatMessages(queuedChat, 81), []);
+  const requestAfterSplit = requests[1].messages;
+  assert.equal(requestAfterSplit.at(-2).content, partialReply);
+  assert.equal(requestAfterSplit.at(-1).content, 'Windows only');
+  assert.equal(queueEvents.filter(event => event.type === 'chat_agent_done').length, 2);
+
+  for (const withOutput of [true, false]) {
+    prepareInterruption(withOutput ? 'interrupt-text' : 'interrupt-empty');
+    const regenerateChat = await create();
+    const target = chats.getChatMessages(81, regenerateChat).at(-1)!;
+    const events: any[] = [];
+    let regenerateStream = '';
+    let enqueued = false;
+    const interrupt = () => {
+      if (enqueued) return;
+      enqueued = true;
+      enqueuePendingChatMessage(regenerateChat, step('Use the debug build'), event => events.push(event), 'regen-now', regenerateStream, 'now');
+      enqueuePendingChatMessage(regenerateChat, step('Use the debug build'), event => events.push(event), 'regen-now', regenerateStream, 'now');
+    };
+    if (!withOutput) onFirstInterruptedRequest = interrupt;
+    try {
+      await runChatSteps(regenerateChat, [{ ...step('Earlier theme requirement'), options: {
+        ...options, regenerateFromHistory: true, regenerateMessageId: target.id, skipUserHistory: true,
+      } }], event => {
+        if (event.type === 'chat_agent_start') regenerateStream = String(event.stream_id);
+        if (withOutput && event.type === 'chat_agent_token' && event.text === partialReply) interrupt();
+      });
+      await waitForRun(regenerateChat);
+    } finally {
+      onFirstInterruptedRequest = undefined;
+    }
+    assert(enqueued);
+    assert(!heldResponseFinished, 'send now ends the unfinished regeneration');
+    assert.equal(mainCalls, 2);
+    const rows = chats.getChatMessages(81, regenerateChat);
+    assert.equal(rows[1].id, target.id);
+    assert.equal(rows[1].timeline_index, target.timeline_index);
+    const expectedActive = withOutput ? partialReply : target.content;
+    assert.deepEqual(timeline(regenerateChat), [
+      ['user', 'Earlier theme requirement'], ['assistant', expectedActive],
+      ['user', 'Use the debug build'], ['assistant', 'Work complete.'],
+    ]);
+    const variants = db.prepare('SELECT content FROM chat_message_variants WHERE message_id = ? ORDER BY variant_index').all(target.id);
+    assert.deepEqual(variants, (withOutput ? [target.content, partialReply] : [target.content]).map(content => ({ content })));
+    assert.equal(requests[1].messages.at(-2).content, expectedActive);
+    assert.equal(requests[1].messages.at(-1).content, 'Use the debug build');
+    if (withOutput) assert(!requests[1].messages.some((m: any) => m.content === target.content));
+    assert.equal(events.filter(event => event.type === 'chat_agent_done').length, 1);
+  }
+
+  prepareInterruption('interrupt-tool');
+  const toolChat = await create();
+  let toolStream = '';
+  let clockStarts = 0;
+  await runChatSteps(toolChat, [step('Check the time')], event => {
+    if (event.type === 'chat_agent_start') toolStream = String(event.stream_id);
+    if (event.type !== 'chat_tool_status' || !(event.call as any)?.running || (event.call as any).name !== 'get_user_time') return;
+    clockStarts++;
+    if (clockStarts === 1) enqueuePendingChatMessage(toolChat, step('Use that result'), () => {}, 'tool-now', toolStream, 'now');
+  });
+  await waitForRun(toolChat);
+  assert.equal(clockStarts, 1);
+  assert.equal(mainCalls, 2, 'active tool finishes without another completion before the new turn');
+  const toolRows = chats.getChatMessages(81, toolChat).slice(2);
+  assert.deepEqual(toolRows.map(m => m.role), ['user', 'assistant', 'user', 'assistant']);
+  assert.equal(toolRows[1].tool_calls?.[0]?.id, 'clock-once');
+  assert(toolRows[1].tool_calls?.[0]?.result_preview);
+  assert.equal(toolRows[2].content, 'Use that result');
+  assert.equal(requests[1].messages.filter((m: any) => m.role === 'tool' && m.tool_call_id === 'clock-once').length, 1);
+
+  prepareInterruption('interrupt-text');
+  const stoppedChat = await create();
+  let stoppedStream = '';
+  let stopped = false;
+  await runChatSteps(stoppedChat, [step('Check the build')], event => {
+    if (event.type === 'chat_agent_start') stoppedStream = String(event.stream_id);
+    if (event.type !== 'chat_agent_token' || event.text !== partialReply || stopped) return;
+    enqueuePendingChatMessage(stoppedChat, step('Pending work'), () => {}, 'stop', stoppedStream);
+    stopped = stopChatRun(stoppedChat);
+  });
+  await waitForRun(stoppedChat);
+  assert(stopped);
+  assert(!heldResponseFinished, 'stop closes the unfinished provider response');
+  assert.equal(mainCalls, 1);
+  assert.deepEqual(getPendingChatMessages(stoppedChat, 81), []);
+  assert(!timeline(stoppedChat).some(([, content]) => content === 'Pending work'));
+  console.log('PASS: finish-and-send, queue mutations, regeneration, active tool and stop through SQLite and runner');
+
+  prepareInterruption('midturn');
+  summaryCalls = 0;
   const chat = await create();
   let started = 0;
   const result = await ai.sendMessageThroughAi(81, 'Continue editing the theme', chat, {
