@@ -18,6 +18,10 @@ RUN npm run build
 
 FROM node:20-bookworm-slim AS runtime
 
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ffmpeg \
+    && rm -rf /var/lib/apt/lists/*
+
 ENV NODE_ENV=production \
     BACKEND_API_PORT=3050 \
     API_DB_PATH=/data/chatter.db \

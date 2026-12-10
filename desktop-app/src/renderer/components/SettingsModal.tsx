@@ -2587,6 +2587,22 @@ export function SettingsModal({
                 </TtsVoicePicker>}
               </div>}
 
+              {ttsSettings.modelId.startsWith('openrouter:') && (
+                <div className={s.fieldGroup} style={{ gridColumn: '1 / -1' }}>
+                  <div className={settingsRows.row}>
+                    <div className={settingsRows.text}>
+                      <span id="voice-parallel-label" className={settingsRows.label}>{t('settings.voice.parallelPhrases')}</span>
+                      <p id="voice-parallel-help">{t('settings.voice.parallelPhrasesHelp')}</p>
+                    </div>
+                    <button type="button" role="switch" aria-labelledby="voice-parallel-label" aria-describedby="voice-parallel-help"
+                      aria-checked={ttsSettings.parallelPhrases} className={`${switchStyles.toggle} ${ttsSettings.parallelPhrases ? switchStyles.toggleActive : ''}`}
+                      onClick={() => {
+                        const current = getTtsSettings();
+                        setTtsSettings({ ...current, parallelPhrases: !current.parallelPhrases });
+                      }}><span /></button>
+                  </div>
+                </div>
+              )}
               {currentVoiceSelectable && isLocalSpeechEngine(ttsSettings.modelId) && (
                 <div className={s.fieldGroup} style={{ gridColumn: '1 / -1' }}>
                   <div className={settingsRows.row}>

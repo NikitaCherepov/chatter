@@ -470,7 +470,7 @@
       },
       "cloud-tts": {
         "name": "Cloud TTS",
-        "description": "Облачные голоса Cartesia",
+        "description": "Облачная озвучка через Cartesia и OpenRouter",
         "group": "Медиа"
       },
       "image-generation": {
@@ -641,11 +641,26 @@
       "statsLastFailure": "Последняя ошибка"
     },
     "cloudTts": {
-      "pageDescription": "Облачная озвучка и каталог голосов Cartesia.",
+      "pageDescription": "Облачная озвучка через Cartesia и OpenRouter.",
       "sectionTitle": "Cartesia",
       "sectionIntro": "Ключ хранится только на сервере и используется backend для получения голосов и генерации аудио.",
       "apiKeyLabel": "Cartesia API-ключ",
-      "modelLabel": "Модель"
+      "modelLabel": "Модель",
+      "provider": "Настройки провайдера",
+      "openrouterIntro": "Выберите модель озвучки, голос и сохранённый API-ключ для Chatter.",
+      "voice": "Голос",
+      "selectVoice": "Поиск голосов",
+      "noVoicesFound": "Голоса не найдены",
+      "defaultVoice": "Голос модели по умолчанию",
+      "customVoice": "Ввести ID голоса",
+      "voicePlaceholder": "ID голоса (можно оставить пустым, если у модели есть голос по умолчанию)",
+      "previewText": "Текст для прослушивания",
+      "previewSample": "Привет! Так звучит выбранный голос.",
+      "listen": "Прослушать",
+      "previewing": "Готовим аудио…",
+      "previewAuthError": "OpenRouter отклонил API-ключ. Проверьте, что выбранный ключ активен и даёт доступ к модели.",
+      "previewRateLimit": "Достигнут лимит запросов OpenRouter. Попробуйте чуть позже.",
+      "previewInvalidRequest": "OpenRouter отклонил запрос на озвучку. Проверьте, поддерживает ли модель выбранный голос, и попробуйте снова."
     },
     "imageGeneration": {
       "enabled": "Генерация изображений включена",

@@ -2722,6 +2722,7 @@ async function backendInternalRequest(pathname, options = {}) {
   const internalToken = parseEnv(BACKEND_ENV_FILE).BACKEND_INTERNAL_TOKEN || '';
   if (!internalToken) throw new Error('backend_internal_token_not_configured');
 
+  const timeout = AbortSignal.timeout(options.timeoutMs || 5000);
   const response = await fetch(new URL(pathname, BACKEND_INTERNAL_URL), {
     ...options,
     headers: {
@@ -2729,10 +2730,17 @@ async function backendInternalRequest(pathname, options = {}) {
       ...(options.body ? { 'Content-Type': 'application/json' } : {}),
       ...(options.headers || {}),
     },
-    signal: AbortSignal.timeout(options.timeoutMs || 5000),
+    signal: options.signal ? AbortSignal.any([options.signal, timeout]) : timeout,
   });
+  if (response.ok && options.responseType === 'buffer') {
+    return Buffer.from(await response.arrayBuffer());
+  }
   const body = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(body.error || `backend_http_${response.status}`);
+  if (!response.ok) {
+    throw Object.assign(new Error(body.error || `backend_http_${response.status}`), {
+      status: response.status,
+    });
+  }
   return body;
 }
 
@@ -3495,6 +3503,40 @@ async function handleRequest(req, res, localControl = false) {
     }
   }
 
+  if (req.method === 'GET' && pathname === '/api/openrouter/speech-models') {
+    try {
+      const catalogs = await Promise.allSettled([
+        openRouterFetch('/models?output_modalities=speech'),
+        openRouterFetch('/audio/speech/models'),
+      ]);
+      const data = new Map();
+      let foundCatalog = false;
+      for (const result of catalogs) {
+        if (result.status !== 'fulfilled') continue;
+        const payload = result.value;
+        const models = Array.isArray(payload) ? payload : payload?.data;
+        if (!Array.isArray(models)) continue;
+        foundCatalog = true;
+        for (const model of models) {
+          if (!model?.id) continue;
+          const speech = model.output_modalities?.find((output) => output.type === 'speech');
+          const voices = speech?.supported_parameters?.voice?.values ?? model.supported_voices;
+          data.set(model.id, {
+            id: model.id,
+            name: model.name || model.id,
+            voices: Array.isArray(voices)
+              ? voices.filter((voice) => typeof voice === 'string')
+              : data.get(model.id)?.voices ?? [],
+          });
+        }
+      }
+      if (!foundCatalog) throw new Error('invalid_openrouter_speech_catalog');
+      return sendJson(res, 200, { data: [...data.values()] });
+    } catch (error) {
+      return sendJson(res, 502, { error: error.message || 'openrouter_speech_models_failed' });
+    }
+  }
+
   if (req.method === 'GET' && pathname === '/api/openrouter/transcription-models') {
     const query = `${url.searchParams.get('q') || ''}`.trim();
     const apiKeyId = url.searchParams.get('apiKeyId');
@@ -3570,6 +3612,45 @@ async function handleRequest(req, res, localControl = false) {
       if (req.method !== 'GET') options.body = JSON.stringify(await readJson(req));
       return sendJson(res, 200, await backendInternalRequest('/internal/admin' + pathname.slice(4), options));
     } catch { return sendJson(res, 400, { error: 'decision_request_failed' }); }
+  }
+
+  if (pathname === '/api/cloud-tts/settings' && ['GET', 'PUT'].includes(req.method)) {
+    try {
+      const body = req.method === 'PUT' ? JSON.stringify(await readJson(req)) : undefined;
+      const runtime = await backendInternalRequest('/internal/admin/cloud-tts/settings', {
+        method: req.method,
+        body,
+      });
+      return sendJson(res, 200, runtime);
+    } catch (error) {
+      return sendJson(res, 502, { error: error.message || 'cloud_tts_settings_failed' });
+    }
+  }
+
+  if (req.method === 'POST' && pathname === '/api/cloud-tts/preview') {
+    const connection = new AbortController();
+    const stop = () => connection.abort();
+    res.once('close', stop);
+    try {
+      const audio = await backendInternalRequest('/internal/admin/cloud-tts/preview', {
+        method: 'POST',
+        body: JSON.stringify(await readJson(req)),
+        responseType: 'buffer',
+        timeoutMs: 65000,
+        signal: connection.signal,
+      });
+      res.writeHead(200, {
+        'Content-Type': 'audio/wav',
+        'Content-Length': audio.length,
+        'Cache-Control': 'no-store',
+      });
+      return res.end(audio);
+    } catch (error) {
+      if (connection.signal.aborted) return;
+      return sendJson(res, error.status || 502, { error: error.message || 'cloud_tts_preview_failed' });
+    } finally {
+      res.removeListener('close', stop);
+    }
   }
 
   if (pathname === '/api/transcription/settings') {

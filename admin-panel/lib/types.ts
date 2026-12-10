@@ -87,6 +87,12 @@ export type CloudTtsSettings = {
   model: string;
 };
 
+export type OpenRouterTtsSettings = {
+  apiKeyId: number | null;
+  model: string;
+  voice: string;
+};
+
 /** Allowlist for one request parameter; `default` is used when the tool call omits it. */
 export type ImageGenParamPolicy = {
   allowed: string[];

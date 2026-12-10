@@ -20,7 +20,12 @@ const i18n = {
   getFixedT: (locale: string) => () => 'Preview ' + locale,
 };
 const remoteProviders = ['builtin', ...speechCatalog.LOCAL_SPEECH_MODELS.map((item: { id: string }) => item.id), 'cartesia']
-  .map(id => ({ id, name: id, voices: [{ id: id + '-remote', name: id, language: 'en' }] }));
+  .map(id => ({ id, name: id, streamedAudio: id === 'cartesia', voices: [{ id: id + '-remote', name: id, language: 'en' }] }));
+const openRouterModel = 'openrouter:example/voice-model';
+remoteProviders.push({ id: openRouterModel, name: 'OpenRouter', streamedAudio: true,
+  voices: [{ id: '__default__', name: 'Default', language: 'ru' }] });
+const previewRequests: Array<{ request: Record<string, unknown>; signal: AbortSignal }> = [];
+let streamPreview = async (signal: AbortSignal) => new Uint8Array(8);
 const localStarts: Array<{ engine: string; voice: string; text: string }> = [];
 const localStops: string[] = [];
 let streamTicket = 0;
@@ -32,7 +37,7 @@ const testStorage = { getItem: (key: string) => stored.get(key) ?? null, setItem
 const windowEvents = new EventTarget();
 vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL('../src/renderer/lib/tts.ts', import.meta.url), 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-}).outputText, { exports: module.exports, crypto, ArrayBuffer, Uint8Array, Event, console: { error() {} },
+}).outputText, { exports: module.exports, crypto, ArrayBuffer, Uint8Array, Event, AbortController, console: { error() {} },
   localStorage: testStorage,
   window: Object.assign(windowEvents, { electronAPI: {
     configureSpeechWarmup: async (config: typeof warmupCalls[number]) => { warmupCalls.push({ ...config }); },
@@ -48,7 +53,11 @@ vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL('../src/renderer/l
     : name.endsWith('/i18n') ? { default: i18n }
     : name.endsWith('/local-speech-catalog') ? speechCatalog
     : name === './tts-voices' ? require('../src/renderer/lib/tts-voices.ts')
-    : { captureDesktopRequestScope: () => () => true, fetchTtsProviders: async () => ({ providers: remoteProviders }), fetchTtsVoicePreview: () => remote(), fetchAudioBuffer: async () => new ArrayBuffer(8) },
+    : { captureDesktopRequestScope: () => () => true, fetchTtsProviders: async () => ({ providers: remoteProviders }), fetchTtsVoicePreview: () => remote(), fetchAudioBuffer: async () => new ArrayBuffer(8),
+      async *streamServerTts(request: Record<string, unknown>, _scope: () => boolean, { signal }: { signal: AbortSignal }) {
+        previewRequests.push({ request, signal });
+        yield { bytes: await streamPreview(signal), sampleRate: 22050 };
+      } },
 });
 const { ttsPreview, ttsStopPreview, ttsIsPreviewPlaying, setTtsSettings } = module.exports;
 const { fetchLocalTtsModels, fetchRemoteTtsProviders, getTtsModels } = module.exports;
@@ -71,7 +80,7 @@ listModels = async () => { throw Error('catalog unavailable'); };
 assert.equal((await fetchLocalTtsModels()).find((model: { id: string }) => model.id === 'piper').voices[0].id, 'ru');
 assert.equal(catalogLoads, 2);
 listModels = async () => models;
-assert.equal((await fetchRemoteTtsProviders()).map((model: { id: string }) => model.id).join(','), 'cartesia');
+assert.equal((await fetchRemoteTtsProviders()).map((model: { id: string }) => model.id).join(','), `cartesia,${openRouterModel}`);
 assert.equal(getTtsModels().find((model: { id: string }) => model.id === 'piper').voices[0].id, 'ru');
 assert.equal(getTtsModels().find((model: { id: string }) => model.id === 'piper').name,
   speechCatalog.LOCAL_SPEECH_MODELS.find((descriptor: { id: string }) => descriptor.id === 'piper').name);
@@ -106,6 +115,22 @@ remote = () => new Promise(resolve => { completeRemote = resolve; });
 const remoteAbort = new AbortController(), remotePreview = ttsPreview('cartesia', 'remote', { signal: remoteAbort.signal });
 await Promise.resolve(); await Promise.resolve(); remoteAbort.abort(); completeRemote({ audio_url: '/fixture' }); await remotePreview;
 assert.equal(audio.length, beforeChange);
+await ttsPreview(openRouterModel, '__default__', { volume: .57, throwOnError: true });
+assert.deepEqual({ ...previewRequests.at(-1)!.request }, { provider: openRouterModel, voice_id: '__default__', language: 'ru', text: 'Preview ru' });
+assert.equal(audio.at(-1), .57);
+module.exports.setTtsSettings({ ...module.exports.getTtsSettings(), parallelPhrases: true });
+assert.equal(module.exports.getTtsSettings().parallelPhrases, true);
+await ttsPreview(openRouterModel, '__default__', { throwOnError: true });
+assert.equal(previewRequests.at(-1)!.request.parallel_phrases, true);
+module.exports.setTtsSettings({ ...module.exports.getTtsSettings(), parallelPhrases: false });
+assert.equal(module.exports.getTtsSettings().modelId, 'builtin');
+const beforeStreamingCancellation = audio.length;
+streamPreview = signal => new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true }));
+const pendingOpenRouterPreview = ttsPreview(openRouterModel, '__default__', { throwOnError: true });
+ttsStopPreview();
+await pendingOpenRouterPreview;
+assert.equal(previewRequests.at(-1)!.signal.aborted, true);
+assert.equal(audio.length, beforeStreamingCancellation);
 const { KITTEN_MODEL_IDS, KITTEN_MODEL_VOICES } = kittenVoices;
 generate = () => new Promise(resolve => { complete = resolve; });
 const monitored = ttsPreview('piper', 'ru');

@@ -3312,6 +3312,7 @@ export async function fetchTtsVoicePreview(
 }
 
 export interface ServerTtsStreamRequest {
+  parallel_phrases?: boolean;
   provider: string;
   voice_id: string;
   language: string;

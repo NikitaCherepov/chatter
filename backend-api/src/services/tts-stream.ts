@@ -2,7 +2,7 @@ import type { MessageAudio } from '../types.js';
 import type { TtsAudioSource } from './audio-storage.js';
 import { pcmWaveHeader, TtsPcmSpool } from './tts-pcm-spool.js';
 
-type SpeechRequest = { provider: string; voiceId: string; language: string; text: string };
+type SpeechRequest = { provider: string; voiceId: string; language: string; text: string; parallelPhrases?: boolean };
 export type TtsMessageSnapshot = { version: string; content?: string; audio?: MessageAudio };
 type LiveTtsProvider = {
   phrase: (text: string, signal: AbortSignal) => AsyncIterable<Uint8Array>;
@@ -13,6 +13,7 @@ export type TtsProvider = {
   /** All chunks are raw mono, signed 16-bit little-endian PCM at this rate. */
   sampleRate: number;
   stream: (request: SpeechRequest, signal: AbortSignal) => AsyncIterable<Uint8Array>;
+  streamParallelMessage?: (request: SpeechRequest, signal: AbortSignal) => AsyncIterable<Uint8Array>;
   /** Optional synthesis context shared between phrases in a live reply. */
   createLive?: (request: Omit<SpeechRequest, 'text'>) => LiveTtsProvider;
 };
@@ -21,7 +22,7 @@ type StreamFrame =
   | { type: 'done'; audio?: MessageAudio }
   | { type: 'error'; error: string };
 type TtsStreamOptions = {
-  providers: ReadonlyMap<string, TtsProvider>;
+  providers: Pick<ReadonlyMap<string, TtsProvider>, 'get'>;
   readMessage: (userId: number, messageId: number) => TtsMessageSnapshot;
   saveMessage: (userId: number, messageId: number, version: string, audio: Omit<MessageAudio, 'url'>, wave: TtsAudioSource) => Promise<MessageAudio>;
   onError?: (error: unknown) => void;
@@ -178,7 +179,7 @@ type LiveSession = {
   bytes: number;
   active: number;
   timer?: ReturnType<typeof setTimeout>;
-  queue?: Promise<unknown>;
+  queue: Array<Promise<unknown> | undefined>;
   providerLive?: LiveTtsProvider;
   sealed?: boolean;
   finish?: { key: string; result: Promise<MessageAudio> };
@@ -205,7 +206,7 @@ export class TtsStreams {
     this.activeJobs++;
     this.userJobs.set(userId, userCount + 1);
     if (session) session.active++;
-    const previous = session?.queue;
+    const previous = session?.queue[0];
     return new AudioJob(provider.sampleRate, async job => {
       try {
         await previous?.catch(() => {});
@@ -216,7 +217,8 @@ export class TtsStreams {
         if (!session) await job.spoolToDisk(reserved => { this.diskBytes -= reserved; });
         if (session && !recoverPhrase) session.providerLive ??= provider.createLive?.(session.request);
         const liveProvider = recoverPhrase ? undefined : session?.providerLive;
-        const stream = liveProvider?.phrase(request.text, signal) ?? provider.stream(request, signal);
+        const synthesize = !session && request.parallelPhrases && provider.streamParallelMessage || provider.stream;
+        const stream = liveProvider?.phrase(request.text, signal) ?? synthesize(request, signal);
         let carry: Buffer | undefined;
         for await (const received of stream) {
           if (session?.sealed) throw new TtsStreamError(409, 'tts_live_finalized');
@@ -296,7 +298,7 @@ export class TtsStreams {
     this.receipts.set(id, { key, audio, timer });
   }
 
-  private getLive(userId: number, key: string, request: SpeechRequest): LiveSession {
+  private getLive(userId: number, key: string, request: SpeechRequest, parallel = false): LiveSession {
     const existing = this.live.get(key);
     if (existing) {
       if (existing.request.provider !== request.provider || existing.request.language !== request.language ||
@@ -307,7 +309,8 @@ export class TtsStreams {
       throw new TtsStreamError(429, 'tts_live_limit');
     }
     const { provider, voiceId, language } = request;
-    const session: LiveSession = { userId, request: { provider, voiceId, language }, parts: new Map(), failedParts: new Map(), chars: 0, bytes: 0, active: 0 };
+    const session: LiveSession = { userId, request: { provider, voiceId, language }, parts: new Map(), failedParts: new Map(),
+      queue: parallel ? [undefined, undefined] : [undefined], chars: 0, bytes: 0, active: 0 };
     this.live.set(key, session);
     this.keepLive(key, session);
     return session;
@@ -317,7 +320,7 @@ export class TtsStreams {
     const key = `${userId}:${validLiveId(rawId)}`;
     if (!validPart(index)) throw new TtsStreamError(400, 'invalid_tts_part');
     if (this.receipts.has(key)) throw new TtsStreamError(409, 'tts_live_finalized');
-    const session = this.getLive(userId, key, request);
+    const session = this.getLive(userId, key, request, request.parallelPhrases);
     const old = session.parts.get(index);
     if (old) {
       if (normalize(old.text) !== normalize(request.text)) throw new TtsStreamError(409, 'tts_part_text_changed');
@@ -338,7 +341,8 @@ export class TtsStreams {
       if (!session.parts.size) this.releaseLive(key, session);
       throw error;
     }
-    session.queue = job.completed;
+    session.queue.shift();
+    session.queue.push(job.completed);
     session.parts.set(index, { text: request.text, job });
     session.failedParts.delete(index);
     if (failedText === undefined) session.chars += request.text.length;
@@ -357,6 +361,7 @@ export class TtsStreams {
     if (!provider) throw new TtsStreamError(400, 'invalid_tts_provider');
     const request = {
       provider: providerId,
+      parallelPhrases: params.parallel_phrases === true && !!provider.streamParallelMessage,
       voiceId: validatedText(params.voice_id, 160, 'invalid_voice_id'),
       language: validatedText(params.language ?? 'ru', 35, 'invalid_tts_language'),
       text: validatedText(params.text, maxText, 'invalid_tts_text'),

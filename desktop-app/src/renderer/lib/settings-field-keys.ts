@@ -8,6 +8,7 @@ export const SECTION_SETTING_KEYS: Record<string, Record<string, string>> = {
     dictationWarmOnStartup: 'settings.voice.dictationWarmOnStartup',
     modelId: 'settings.voice.model', voiceId: 'settings.voice.voicePlaceholder', volume: 'settings.voice.speechVolume', sfxVolume: 'settings.voice.effectsVolume',
     warmOnStartup: 'settings.voice.warmOnStartup',
+    parallelPhrases: 'settings.voice.parallelPhrases',
     wakeEnabled: 'settings.voice.activation.enabled', wakeSensitivity: 'settings.voice.activation.sensitivity',
     ...Object.fromEntries(WAKE_WORD_CHOICES.map(word => [`wake_${word.id}`, word.label])) },
   account: { name: 'settings.account.personas.accountName', timezone: 'settings.account.timezone' },

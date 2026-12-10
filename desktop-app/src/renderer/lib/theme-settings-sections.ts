@@ -9,7 +9,7 @@ import { settingsReads } from './settings-service';
 import i18n from '../i18n';
 import type { SpeechModelStatuses } from '../../main/speech-models';
 import { isDownloadableSpeechId, type DownloadableSpeechId } from '../../main/local-speech-catalog';
-import { fetchLocalTtsModels, fetchRemoteTtsProviders, getTtsModels, getTtsSettings, isLocalSpeechEngine, isLocalTtsModel, setTtsSettings, ttsPreview, ttsStopPreview, type TtsModel } from './tts';
+import { fetchLocalTtsModels, fetchRemoteTtsProviders, getTtsModels, getTtsSettings, isLocalSpeechEngine, isLocalTtsModel, isServerSpeechModel, setTtsSettings, ttsPreview, ttsStopPreview, type TtsModel } from './tts';
 import { getDictationLanguageOptions, getDictationWarmOnStartup, setDictationWarmOnStartup, getSpeechRecognitionLanguage, getSpeechRecognitionSource, setSpeechRecognitionLanguage,
   setSpeechRecognitionSource, type SpeechRecognitionSource } from './speechRecognition';
 import { WAKE_WORD_CHOICES } from '../../main/wakeword-config';
@@ -108,7 +108,7 @@ export function createThemeSettingsSections(context: Context): Record<string, Th
         : [],
       actions: (draft, saved, running) => [
         { id: 'previewVoice', label: t('settings.voice.preview'), active: running === 'previewVoice',
-          disabled: Boolean(running) || !(isLocalTtsModel(String(draft.modelId)) || draft.modelId === 'cartesia')
+          disabled: Boolean(running) || !(isLocalTtsModel(String(draft.modelId)) || isServerSpeechModel(String(draft.modelId)))
             || !voiceOptions(draft.modelId).some(voice => voice.value === draft.voiceId)
             || settingsFields([{ id: 'volume', key: keys.voice.volume, type: 'number', groupId: 'synthesis', min: 0, max: 1, step: 0.05 }], draft, saved, t).some(field => field.error) },
         { id: 'stopPreview', label: t('interactivePreview.stop'), active: false, disabled: running !== 'previewVoice' },
@@ -169,6 +169,8 @@ export function createThemeSettingsSections(context: Context): Record<string, Th
         { id: 'voiceId', key: keys.voice.voiceId, type: 'select', groupId: 'synthesis', options: draft.modelId === saved.modelId ? keepUnavailable(voiceOptions(draft.modelId), saved.voiceId) : voiceOptions(draft.modelId) },
         { id: 'warmOnStartup', key: keys.voice.warmOnStartup, type: 'toggle', groupId: 'synthesis',
           visible: isLocalSpeechEngine(String(draft.modelId)), help: t('settings.voice.warmOnStartupHelp') },
+        { id: 'parallelPhrases', key: keys.voice.parallelPhrases, type: 'toggle', groupId: 'synthesis',
+          visible: String(draft.modelId).startsWith('openrouter:'), help: t('settings.voice.parallelPhrasesHelp') },
         ...(['volume', 'sfxVolume'] as const).map(id => ({ id, key: keys.voice[id], type: 'number' as const, groupId: 'synthesis', min: 0, max: 1, step: 0.05 })),
       ], draft, saved, t),
       edit: (draft, id, value) => {
@@ -201,6 +203,7 @@ export function createThemeSettingsSections(context: Context): Record<string, Th
             setTtsSettings({ ...getTtsSettings(), modelId: String(draft.modelId), voiceId: String(draft.voiceId) });
           }
           else if (id === 'warmOnStartup' && typeof value === 'boolean') setTtsSettings({ ...settings, warmOnStartup: value });
+          else if (id === 'parallelPhrases' && typeof value === 'boolean') setTtsSettings({ ...settings, parallelPhrases: value });
           else if (id === 'volume' || id === 'sfxVolume') setTtsSettings({ ...settings, [id]: Number(value) });
           else throw new Error('invalid_setting_field');
         }

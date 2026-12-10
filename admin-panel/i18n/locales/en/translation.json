@@ -470,7 +470,7 @@
       },
       "cloud-tts": {
         "name": "Cloud TTS",
-        "description": "Cartesia cloud voices",
+        "description": "Cloud speech with Cartesia and OpenRouter",
         "group": "Media"
       },
       "image-generation": {
@@ -641,11 +641,26 @@
       "statsLastFailure": "Last failure"
     },
     "cloudTts": {
-      "pageDescription": "Cloud TTS and Cartesia voice catalog.",
+      "pageDescription": "Cloud speech synthesis with Cartesia and OpenRouter.",
       "sectionTitle": "Cartesia",
       "sectionIntro": "The key is stored server-side only and used by the backend for voice listing and audio generation.",
       "apiKeyLabel": "Cartesia API key",
-      "modelLabel": "Model"
+      "modelLabel": "Model",
+      "provider": "Provider settings",
+      "openrouterIntro": "Choose a speech model and voice for Chatter to use with a stored API key.",
+      "voice": "Voice",
+      "selectVoice": "Search voices",
+      "noVoicesFound": "No voices found",
+      "defaultVoice": "Model default",
+      "customVoice": "Enter a voice ID",
+      "voicePlaceholder": "Voice ID (optional for models with a default)",
+      "previewText": "Preview text",
+      "previewSample": "Hello! This is a sample of the selected voice.",
+      "listen": "Listen",
+      "previewing": "Generating audio…",
+      "previewAuthError": "OpenRouter rejected this API key. Check that the selected key is active and has access to the model.",
+      "previewRateLimit": "OpenRouter rate limit reached. Try again in a moment.",
+      "previewInvalidRequest": "OpenRouter rejected the speech request. Check that the model supports the selected voice and try again."
     },
     "imageGeneration": {
       "enabled": "Image generation enabled",

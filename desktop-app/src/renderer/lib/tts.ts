@@ -53,13 +53,14 @@ export interface TtsSettings {
   volume: number;
   sfxVolume: number;
   warmOnStartup: boolean;
+  parallelPhrases: boolean;
 }
 
 type ServerVoiceSelection = { base: string; modelId: string; voiceId: string; lang: string };
 type StoredTtsSettings = TtsSettings & { serverVoice?: ServerVoiceSelection };
 
 const DEFAULT_TTS_SETTINGS: TtsSettings = {
-  ...DEFAULT_LOCAL_VOICE, volume: 0.3, sfxVolume: 0.3, warmOnStartup: false,
+  ...DEFAULT_LOCAL_VOICE, volume: 0.3, sfxVolume: 0.3, warmOnStartup: false, parallelPhrases: false,
 };
 
 function loadSettings(): StoredTtsSettings {
@@ -67,7 +68,8 @@ function loadSettings(): StoredTtsSettings {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      return { ...DEFAULT_TTS_SETTINGS, ...parsed, warmOnStartup: parsed?.warmOnStartup === true };
+      return { ...DEFAULT_TTS_SETTINGS, ...parsed, warmOnStartup: parsed?.warmOnStartup === true,
+        parallelPhrases: parsed?.parallelPhrases === true };
     }
   } catch {}
   return { ...DEFAULT_TTS_SETTINGS };
@@ -459,6 +461,10 @@ async function playSavedSpeech(url: string, volume: number, current: () => boole
   await audioManager.playBuffer(audio, volume, false, () => { if (current()) playbackStarted(); }, () => paused, true);
 }
 
+function phraseOptions(model: string, settings: TtsSettings) {
+  return model.startsWith('openrouter:') && settings.parallelPhrases ? { parallel_phrases: true } : {};
+}
+
 async function playServerSpeechRequest(request: ServerTtsStreamRequest, volume: number, current: () => boolean,
   scopeCurrent: () => boolean, onAudio?: (audio: MessageAudio) => void) {
   const frames = streamServerTts(request, scopeCurrent);
@@ -538,6 +544,7 @@ async function speakServer(
       if (current()) await playSavedSpeech(existingAudio.url, settings.volume, current);
     } else {
       await playServerSpeechRequest({ provider: settings.modelId, text, voice_id: settings.voiceId,
+        ...phraseOptions(settings.modelId, settings),
         language: getVoiceLanguage(settings.modelId, settings.voiceId),
         message_id: messageId, message_content: options.messageContent, regenerate: options.regenerate }, settings.volume, current, scopeCurrent, audio => {
         if (latestServerSpeechRequest.get(messageId) === ticket) onAudioGenerated?.(messageId, audio);
@@ -662,7 +669,8 @@ export function createLiveSpeechPlayback(liveId: string, onError?: () => void) {
 
   let pcmStarted = false;
   async function* serverPhrase(part: number, text: string, onOpen: () => void) {
-    const request = { provider: model, text, voice_id: settings.voiceId, language, live_id: liveId, part };
+    const request = { provider: model, text, voice_id: settings.voiceId, language, live_id: liveId, part,
+      ...phraseOptions(model, settings) };
     const options = { onOpen, signal: transport.signal };
     try {
       yield* streamServerTts(request, scopeCurrent, options);
@@ -933,10 +941,13 @@ function pickBuiltinVoice(voiceId: string): SpeechSynthesisVoice | null {
 let previewPlaying = false;
 let previewTicket = 0;
 let finishBuiltinPreview: (() => void) | null = null;
+let serverPreview: AbortController | undefined;
 
 function stopPreviewPlayback(): void {
   if (previewPlaying) cancelLocalSpeech();
   previewTicket++;
+  serverPreview?.abort();
+  serverPreview = undefined;
   finishBuiltinPreview?.(); finishBuiltinPreview = null;
   speechSynthesis.cancel();
   audioManager.abort();
@@ -971,6 +982,27 @@ export async function ttsPreview(modelId: string, voiceId: string, options?: { v
       const audioBuffer = await fetchAudioBuffer(result.audio_url);
       if (!current()) return;
       await audioManager.playBuffer(audioBuffer, volume);
+      return;
+    }
+    if (isServerSpeechModel(modelId)) {
+      const transport = new AbortController();
+      serverPreview = transport;
+      const scopeCurrent = captureDesktopRequestScope();
+      const language = getVoiceLanguage(modelId, voiceId);
+      const frames = streamServerTts({ provider: modelId, voice_id: voiceId, language, text: getPreviewText(language),
+        ...phraseOptions(modelId, loadSettings()) },
+        scopeCurrent, { signal: transport.signal });
+      try {
+        await audioManager.playPcmStream(async () => {
+          if (!current() || !scopeCurrent()) return null;
+          const frame = await frames.next();
+          return frame.done || !current() || !scopeCurrent() ? null : frame.value;
+        }, volume);
+      } finally {
+        transport.abort();
+        if (serverPreview === transport) serverPreview = undefined;
+        await frames.return(undefined);
+      }
       return;
     }
     if (modelId !== 'builtin') throw new Error('tts_preview_unsupported');
@@ -1070,10 +1102,10 @@ export function initializeSpeechWarmupSync(): void {
 export function setTtsSettings(s: TtsSettings): void {
   const previous = loadSettings();
   saveSettings(s);
-  const onlyWarmupChanged = previous.warmOnStartup !== s.warmOnStartup
+  const onlyPreferenceChanged = (previous.warmOnStartup !== s.warmOnStartup || previous.parallelPhrases !== s.parallelPhrases)
     && previous.modelId === s.modelId && previous.voiceId === s.voiceId
     && previous.volume === s.volume && previous.sfxVolume === s.sfxVolume;
-  if (!onlyWarmupChanged) {
+  if (!onlyPreferenceChanged) {
     if (previewPlaying) ttsStopPreview();
     void ttsStop();
   }

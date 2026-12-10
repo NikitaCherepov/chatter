@@ -157,7 +157,8 @@ import {
 } from './services/document-extractor.js';
 import { resolveAudioFile, saveTtsAudio } from './services/audio-storage.js';
 import { cartesiaStreamingProvider, isCartesiaConfigured, fetchCartesiaVoices, generateTtsAudio } from './services/tts-cartesia.js';
-import { TtsStreamError, TtsStreams, type TtsProvider } from './services/tts-stream.js';
+import { pcmWave, TtsStreamError, TtsStreams, type TtsProvider } from './services/tts-stream.js';
+import { cloudTtsInput, cloudTtsProvider, getCloudTtsSettings, updateCloudTtsSettings } from './services/cloud-tts.js';
 import type { MessageAudio } from './types.js';
 import type { DesktopActionPayload, UserRecord } from './types.js';
 import {
@@ -3423,7 +3424,7 @@ app.post('/api/v1/chat/stop', authMiddleware, (req: AuthedRequest, res) => {
   return res.json(abortUserGenerations(userId) > 0 ? stoppedMessage() : noActiveMessage());
 });
 
-// ── TTS (Cartesia cloud) ────────────────────────────────────────────────
+// ── Cloud text-to-speech ───────────────────────────────────────────────
 
 function readTtsMessage(userId: number, messageId: number) {
   const message = db.prepare(`
@@ -3450,15 +3451,20 @@ function readTtsMessage(userId: number, messageId: number) {
 }
 
 // Discovery and synthesis use the same registered adapters.
-const serverVoiceProviders = new Map<string, TtsProvider & {
-  name: string;
-  voices(): Promise<Array<{ id: string; name: string; language?: string }>>;
-}>([
-  ['cartesia', { ...cartesiaStreamingProvider, name: 'Cartesia', voices: fetchCartesiaVoices }],
-]);
+function serverVoiceProviders() {
+  const providers = new Map<string, TtsProvider & {
+    name: string;
+    voices(): Promise<Array<{ id: string; name: string; language?: string }>>;
+  }>([
+    ['cartesia', { ...cartesiaStreamingProvider, name: 'Cartesia', voices: fetchCartesiaVoices }],
+  ]);
+  const openrouter = cloudTtsProvider();
+  if (openrouter) providers.set(openrouter.id, openrouter);
+  return providers;
+}
 
 const ttsStreams = new TtsStreams({
-  providers: serverVoiceProviders,
+  providers: { get: id => serverVoiceProviders().get(id) },
   readMessage: readTtsMessage,
   async saveMessage(userId, messageId, version, audio, wave) {
     const validate = () => {
@@ -3517,7 +3523,7 @@ app.post('/api/v1/tts/stream/finish', async (req: AuthedRequest, res) => {
 });
 
 app.get('/api/v1/tts/providers', async (_req: AuthedRequest, res) => {
-  const entries = await Promise.all(Array.from(serverVoiceProviders, async ([id, provider]) => {
+  const entries = await Promise.all(Array.from(serverVoiceProviders(), async ([id, provider]) => {
     if (!provider.available()) return null;
     try {
       const voices = await provider.voices();
@@ -5845,6 +5851,44 @@ app.get('/internal/admin/transcription/settings', internalAuth, (_req, res) => {
   return res.json(getTranscriptionSettings());
 });
 
+app.get('/internal/admin/cloud-tts/settings', internalAuth, (_req, res) => res.json(getCloudTtsSettings()));
+
+app.put('/internal/admin/cloud-tts/settings', internalAuth, (req, res) => {
+  try { return res.json(updateCloudTtsSettings(req.body)); }
+  catch (error) { return res.status(400).json({ error: error instanceof Error ? error.message : 'bad_cloud_tts_settings' }); }
+});
+
+app.post('/internal/admin/cloud-tts/preview', internalAuth, async (req, res) => {
+  const text = req.body?.text;
+  if (typeof text !== 'string' || !text.trim() || text.length > 300) return res.status(400).json({ error: 'invalid_tts_text' });
+  let settings;
+  try { settings = cloudTtsInput(req.body); }
+  catch (error) { return res.status(400).json({ error: error instanceof Error ? error.message : 'bad_cloud_tts_settings' }); }
+  const provider = cloudTtsProvider(settings);
+  if (!provider?.available()) return res.status(400).json({ error: 'tts_not_configured' });
+  const connection = new AbortController();
+  const stop = () => connection.abort();
+  res.once('close', stop);
+  try {
+    const blocks: Buffer[] = [];
+    let size = 0;
+    for await (const chunk of provider.stream({ provider: provider.id, voiceId: settings.voice || '__default__', language: '', text },
+      AbortSignal.any([connection.signal, AbortSignal.timeout(60000)]))) {
+      size += chunk.length;
+      if (size > 12 * 1024 * 1024) throw Error('tts_audio_too_large');
+      blocks.push(Buffer.from(chunk));
+    }
+    if (!size || size % 2) throw Error('tts_invalid_audio');
+    return res.type('audio/wav').set('Cache-Control', 'no-store').send(pcmWave(blocks, provider.sampleRate));
+  } catch (error) {
+    if (!connection.signal.aborted) {
+      console.error('[tts/admin-preview]', error instanceof Error ? error.message : 'tts_preview_error');
+      return res.status(error instanceof TtsStreamError ? error.status : 502)
+        .json({ error: error instanceof TtsStreamError ? error.message : 'tts_preview_error' });
+    }
+  } finally { res.removeListener('close', stop); }
+});
+
 app.put('/internal/admin/transcription/settings', internalAuth, (req, res) => {
   try {
     return res.json(updateTranscriptionSettings(req.body));
@@ -6422,6 +6466,7 @@ app.get('/internal/admin/api-keys/:id/used-by', internalAuth, async (req, res) =
       ...getVectorMemoryApiKeyUsage(keyId),
       ...decisionKeyUsage(keyId),
       ...getTranscriptionApiKeyUsage(keyId),
+      ...(getCloudTtsSettings().apiKeyId === keyId ? ['OpenRouter TTS'] : []),
     ])] });
   } catch (error: any) {
     res.status(500).json({ error: error.message || 'internal_error' });
@@ -6460,6 +6505,7 @@ app.delete('/internal/admin/api-keys/:id', internalAuth, async (req, res) => {
       replaceVectorMemoryApiKeyReference(keyId, replacementIdNum);
       replaceDecisionKey(keyId, replacementIdNum);
       replaceTranscriptionApiKeyReference(keyId, replacementIdNum);
+      if (getCloudTtsSettings().apiKeyId === keyId) updateCloudTtsSettings({ apiKeyId: replacementIdNum });
       replaceModelKeyReference(keyId, replacementIdNum);
       if (replacementIdNum === null) {
         db.prepare('UPDATE model_overrides SET selected_api_key_id = NULL WHERE selected_api_key_id = ?').run(keyId);
