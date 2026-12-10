@@ -3231,6 +3231,7 @@ export interface ServerTtsStreamRequest {
   regenerate?: boolean;
   live_id?: string;
   part?: number;
+  recover_phrase?: boolean;
 }
 
 export async function* streamServerTts(request: ServerTtsStreamRequest, scopeCurrent?: () => boolean): AsyncGenerator<

@@ -1348,10 +1348,10 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   const createVoiceReply = useCallback((chatId: number, streamId: string) => {
     const reply = new LiveVoiceReply(streamId, id => {
       audibleVoice.current = { chatId, reply };
-      return createLiveSpeechPlayback(id);
+      return createLiveSpeechPlayback(id, () => toast.error(t('chat.message.speechFailed')));
     }, cleanText);
     return reply;
-  }, []);
+  }, [t]);
   const syncLiveVoice = useCallback((chatId: number, snapshot: RoomStreamSnapshot | null | undefined) => {
     if (!snapshot || typeof snapshot.speech_text !== 'string' || viewChatIdRef.current !== chatId) return;
     const request = voiceRequests.current.get(chatId);

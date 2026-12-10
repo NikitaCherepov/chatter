@@ -347,6 +347,32 @@ precedingSource.onended();
 sources.at(-1).onended();
 assert.equal((await gaplessDone).url,'/live.mp3');
 
+for (const recover of [true, false]) {
+  let errors = 0;
+  const turn = exports.createLiveSpeechPlayback('interrupted-' + recover, () => { errors++; });
+  const first = remote.length;
+  turn.enqueue('Небо.');
+  turn.enqueue('Ветер.');
+  const saved = turn.finish(21, 'Небо. Ветер.', [0, 1]);
+  await flush();
+  remote[first].resolve(Promise.reject(new Error('tts_generation_error')));
+  await flush();
+  assert.deepEqual({ ...remote[first + 1].body }, { ...remote[first].body, recover_phrase: true });
+  if (recover) {
+    remote[first + 1].resolve({});
+    await flush();
+    assert.equal(remote[first + 2].body.text, 'Ветер.');
+    remote[first + 2].resolve({});
+    assert.equal((await saved).url, '/live.mp3');
+    assert.equal(errors, 0);
+  } else {
+    remote[first + 1].resolve(Promise.reject(new Error('tts_generation_error')));
+    assert.equal(await saved, undefined);
+    assert.equal(errors, 1);
+    assert.equal(remote.length, first + 2, 'permanent errors cannot silently skip into the next phrase');
+  }
+}
+
 const apiSource=fs.readFileSync(new URL('../src/renderer/lib/api.ts',import.meta.url),'utf8');
 const apiAudio=apiSource.slice(apiSource.indexOf('export interface ServerTtsStreamRequest'),apiSource.indexOf('/**\n * Download audio file'));
 const apiExports:any={};

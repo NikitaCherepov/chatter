@@ -25,6 +25,9 @@ function sentenceEnd(text: string, start: number): number {
     const end = match.index + match[0].length;
     const prefix = text.slice(start, end).trim();
     if (!hasSpeech(prefix)) continue;
+    // At the end of a token, “−11…” can still become “−11…−12”.
+    if (/^\d[.…]+$/u.test(text.slice(match.index - 1, end))
+        && /^(?:\s*[+−–-]?\s*(?:\d|$))/u.test(text.slice(end))) continue;
     // A provider can split a decimal, initial or common abbreviation at a period.
     if (match[0] === '.' && (/(?:^|\s)(?:\p{L}|Mr|Mrs|Ms|Dr|Prof|St|vs|e\.g|i\.e|т|г|ул|им)\.$/iu.test(prefix)
       || (end === text.length && /\d\.$/u.test(prefix)))) continue;

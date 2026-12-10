@@ -190,6 +190,34 @@ test('a failed live phrase releases its bytes and can be synthesized on a new co
   assert.equal(closed, 2);
 });
 
+test('a live phrase interrupted mid-audio recovers via the regular stream and is saved exactly once', async () => {
+  const normal: string[] = [];
+  const live: string[] = [];
+  const { streams, writes } = fixture(async function* ({text}) {
+    normal.push(text);
+    yield Buffer.from([8, 0, 9, 0]);
+  }, () => ({
+    async *phrase(text) {
+      live.push(text);
+      yield Buffer.from([1, 0]);
+      if (text === 'Небо.') throw new Error('test disconnect');
+    },
+    close() {},
+  }));
+  const request = { ...input, live_id, part: 0, text: 'Небо.' };
+  const failed = await collect(streams.open(1, request));
+  assert.equal(failed[0].type, 'audio');
+  assert.equal(failed.at(-1)?.type, 'error');
+  const recovered = await collect(streams.open(1, { ...request, recover_phrase: true }));
+  assert.equal(recovered.at(-1)?.type, 'done');
+  assert.deepEqual(await collect(streams.open(1, request)), recovered);
+  await collect(streams.open(1, { ...request, part: 1, text: 'Ветер.' }));
+  await streams.finish(1, { live_id, message_id: 20, parts: [0, 1], text: 'Небо. Ветер.' });
+  assert.deepEqual(normal, ['Небо.']);
+  assert.deepEqual(live, ['Небо.', 'Ветер.']);
+  assert.deepEqual(writes[0].subarray(44), Buffer.from([8, 0, 9, 0, 1, 0]));
+});
+
 test('a ten minute recording streams from disk and replays after a second subscriber joins', async () => {
   const gate = deferred();
   const bytesPerSecond = 24_000 * 2;

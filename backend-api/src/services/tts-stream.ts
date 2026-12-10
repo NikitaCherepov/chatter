@@ -197,7 +197,8 @@ export class TtsStreams {
   constructor(private readonly options: TtsStreamOptions) {}
 
   private startJob(userId: number, provider: TtsProvider, request: SpeechRequest,
-    finish?: (job: AudioJob) => Promise<MessageAudio>, session?: LiveSession, listener?: AbortSignal): AudioJob {
+    finish?: (job: AudioJob) => Promise<MessageAudio>, session?: LiveSession, listener?: AbortSignal,
+    recoverPhrase = false): AudioJob {
     const userCount = this.userJobs.get(userId) ?? 0;
     if (userCount >= 4 || this.activeJobs >= 24) throw new TtsStreamError(429, 'tts_busy');
     this.activeJobs++;
@@ -212,8 +213,9 @@ export class TtsStreams {
         const signal = listener ? AbortSignal.any([timeout, listener]) : timeout;
         signal.throwIfAborted();
         if (!session) await job.spoolToDisk(reserved => { this.diskBytes -= reserved; });
-        if (session && !session.providerLive) session.providerLive = provider.createLive?.(session.request);
-        const stream = session?.providerLive?.phrase(request.text, signal) ?? provider.stream(request, signal);
+        if (session && !recoverPhrase) session.providerLive ??= provider.createLive?.(session.request);
+        const liveProvider = recoverPhrase ? undefined : session?.providerLive;
+        const stream = liveProvider?.phrase(request.text, signal) ?? provider.stream(request, signal);
         let carry: Buffer | undefined;
         for await (const received of stream) {
           if (session?.sealed) throw new TtsStreamError(409, 'tts_live_finalized');
@@ -310,7 +312,7 @@ export class TtsStreams {
     return session;
   }
 
-  private startLive(userId: number, rawId: unknown, index: unknown, provider: TtsProvider, request: SpeechRequest): AudioJob {
+  private startLive(userId: number, rawId: unknown, index: unknown, provider: TtsProvider, request: SpeechRequest, recoverPhrase: boolean): AudioJob {
     const key = `${userId}:${validLiveId(rawId)}`;
     if (!validPart(index)) throw new TtsStreamError(400, 'invalid_tts_part');
     if (this.receipts.has(key)) throw new TtsStreamError(409, 'tts_live_finalized');
@@ -325,7 +327,7 @@ export class TtsStreams {
     if ([...session.parts.keys()].some(part => part > index)) throw new TtsStreamError(409, 'tts_part_out_of_order');
     if (session.chars + request.text.length > maxText) throw new TtsStreamError(413, 'text_too_long');
     let job: AudioJob;
-    try { job = this.startJob(userId, provider, request, undefined, session); }
+    try { job = this.startJob(userId, provider, request, undefined, session, undefined, recoverPhrase); }
     catch (error) {
       if (!session.parts.size) this.releaseLive(key, session);
       throw error;
@@ -356,7 +358,7 @@ export class TtsStreams {
     if (params.live_id !== undefined) {
       if (params.message_id !== undefined || params.regenerate === true) throw new TtsStreamError(400, 'invalid_tts_live_request');
       if (!provider.available()) throw new TtsStreamError(503, 'tts_not_configured');
-      return this.startLive(userId, params.live_id, params.part, provider, request).frames(signal);
+      return this.startLive(userId, params.live_id, params.part, provider, request, params.recover_phrase === true).frames(signal);
     }
     if (params.part !== undefined) throw new TtsStreamError(400, 'invalid_tts_part');
     if (params.message_id === undefined) {

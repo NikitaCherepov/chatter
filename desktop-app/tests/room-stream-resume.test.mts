@@ -267,6 +267,19 @@ assert.deepEqual(paragraphAudio.phrases,['Тепло.','Ясно.','Остато
 assert.equal(paragraphAudio.done!.parts.map(index=>paragraphAudio.phrases[index]).join(' '),cleanText(paragraphAudio.done!.text));
 
 const chinese = new LiveVoiceReply('chinese',context.createLiveSpeechPlayback,cleanText);
+for (const dots of ['…', '...']) {
+  const id = 'tomsk' + dots;
+  const reply = new LiveVoiceReply(id, context.createLiveSpeechPlayback, cleanText);
+  const forecast = 'Вот что выдаёт по Томску:\n\n- **Температура:** около −11' + dots + '−12 °C, по ощущениям примерно −16 °C\n'
+    + '- **Небо:** облачно, временами небольшой снег\n- **Ветер:** слабый, 0–5 км/ч\n'
+    + '- **Влажность:** высокая, 87–88%\n- **Световой день:** восход 09:42, закат 16:42.\n\nКоротко: морозно.';
+  for (let i = 1; i <= forecast.length; i++) reply.update({ sequence: i, speech_text: forecast.slice(0, i) });
+  await reply.finish(97, forecast);
+  const {phrases, done} = playback.get(id)!;
+  assert.ok(phrases.some(p => p.includes('−11' + dots + '−12 °C')), 'the whole numeric range goes into one phrase');
+  assert.ok(phrases.includes('Небо: облачно, временами небольшой снег.'), 'each list item can play independently');
+  assert.equal(done!.parts.map(i => phrases[i]).join(' '), cleanText(forecast));
+}
 chinese.update({sequence:1,speech_text:'你好。'});
 assert.deepEqual(playback.get('chinese')!.phrases,['你好。'],'full-width punctuation flushes without waiting for whitespace');
 chinese.update({sequence:2,speech_text:'你好。再见！'});

@@ -320,6 +320,9 @@ export function cleanText(raw: string): string {
   t = t.replace(/```[\s\S]*?```/g, '');
   t = t.replace(/`([^`]+)`/g, '$1');
   t = t.replace(/^#{1,6}\s+/gm, '');
+  // Give unpunctuated Markdown list items a spoken boundary before folding newlines.
+  t = t.replace(/([^\s.!?…。！？:;])[ \t]*\r?\n(?=[ \t]*[-+*][ \t]+\S)/gu, '$1.\n')
+    .replace(/^[ \t]*[-+*][ \t]+/gm, '');
   t = t.replace(/([.!?…。！？]["»”’)\]]*)[ \t]*\n(?:[ \t]*\n)+/gu, '$1 ')
     .replace(/\n{2,}/g, '. ').replace(/\n/g, ' ').replace(/\s+/g, ' ').trim();
   return t;
@@ -540,7 +543,7 @@ async function speakServer(
   }
 }
 
-export function createLiveSpeechPlayback(liveId: string) {
+export function createLiveSpeechPlayback(liveId: string, onError?: () => void) {
   const scopeCurrent = captureDesktopRequestScope();
   const settings = loadSettings();
   const model = settings.modelId;
@@ -608,6 +611,18 @@ export function createLiveSpeechPlayback(liveId: string) {
   });
 
   let pcmStarted = false;
+  async function* serverPhrase(part: number, text: string) {
+    const request = { provider: model, text, voice_id: settings.voiceId, language, live_id: liveId, part };
+    try {
+      yield* streamServerTts(request, scopeCurrent);
+    } catch (error) {
+      const code = (error as { message?: string } | null)?.message;
+      if (cancelled || !scopeCurrent() || !['tts_generation_error', 'tts_invalid_audio', 'tts_stream_incomplete'].includes(code ?? '')) throw error;
+      // The failed part is missing from the server recording. Recover the whole
+      // phrase under the same index before reading anything else from the queue.
+      yield* streamServerTts({ ...request, recover_phrase: true }, scopeCurrent);
+    }
+  }
   const playPcm = async () => {
     await readyToPlay;
     let source: AsyncGenerator<SpeechPcm, MessageAudio | void> | undefined;
@@ -623,8 +638,7 @@ export function createLiveSpeechPlayback(liveId: string) {
           }
           activePart = next.part;
           if (local) source = localSpeechFrames(model, next.text, settings.voiceId);
-          else source = streamServerTts({ provider: model, text: next.text, voice_id: settings.voiceId, language,
-            live_id: liveId, part: next.part }, scopeCurrent);
+          else source = serverPhrase(next.part, next.text);
         }
         try {
           const frame = await source.next();
@@ -633,6 +647,11 @@ export function createLiveSpeechPlayback(liveId: string) {
           submitted.add(activePart);
         } catch (error) {
           if (!cancelled && scopeCurrent() && (server || current())) console.error('[TTS] live speech:', error);
+          if (server) {
+            if (!cancelled && !stopped && current()) onError?.();
+            cancelled = true;
+            return null;
+          }
         }
         source = undefined;
       }
