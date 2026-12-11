@@ -148,9 +148,9 @@ function getServerConnectionHeaders(): Record<string, string> {
 }
 
 function notifyBackendRestored() {
-  // HTTP recovery must not close an open socket and discard in-flight IPC.
-  // initWebSocket already preserves OPEN/CONNECTING connections.
-  initWebSocket();
+  // HTTP-only renderers share this client but do not own a desktop channel.
+  // Restore an existing channel without creating one in a widget/tool context.
+  if (wsConnectionState.status !== 'idle') initWebSocket();
   for (const listener of backendRestoredListeners) {
     try { listener(); } catch (error) { console.error('[recovery] listener failed', error); }
   }
@@ -1531,6 +1531,11 @@ export function initWebSocket(callbacks?: WsCallbacks) {
         case 'room_message_variant_changed':
         case 'chat_queue_done':
         case 'chat_pending_messages_changed':
+          if (msg.type === 'chat_conversation_worker_ready') {
+            console.info('[conversation-worker] ready websocket', {
+              chatId: msg.chat_id, alsoSse: Boolean(msg.also_sse), activeSse: Boolean(activeChatSse.get(msg.chat_id)?.()),
+            });
+          }
           if (msg.also_sse && activeChatSse.get(msg.chat_id)?.()) break;
           dispatchRoomEvent(msg);
           break;
@@ -1661,7 +1666,7 @@ export function reconnectWebSocket() {
 
 // Token maintenance must not silently restart an exhausted user-visible budget.
 function reconnectAuthenticatedWebSocket() {
-  if (wsConnectionState.status === 'failed') return;
+  if (wsConnectionState.status === 'idle' || wsConnectionState.status === 'failed') return;
   const attempt = reconnectAttempt;
   closeWebSocket();
   reconnectAttempt = attempt;

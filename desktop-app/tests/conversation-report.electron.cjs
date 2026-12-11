@@ -17,6 +17,8 @@ const workerResult = 'Fixture server has 37 percent disk usage.';
 const spokenReport = 'The server disk is at 37 percent.';
 const followup = 'Tell me the number again.';
 const repeated = 'Thirty-seven percent.';
+const smallTalk = ['How is your day?', 'What are your plans for tomorrow?', 'You are doing great.'];
+const smallTalkReply = 'Thanks, the server check is still running.';
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function exerciseWindow() {
@@ -26,8 +28,9 @@ async function exerciseWindow() {
   app.setPath('userData', path.join(directory, 'profile'));
   await app.whenReady();
   const win = new BrowserWindow({ show: false, webPreferences: { backgroundThrottling: false } });
+  let auxiliary;
   win.webContents.on('console-message', (_event, _level, message) => {
-    if (message.startsWith('[fixture]')) console.log(message);
+    if (message.startsWith('[fixture]') || message.startsWith('[conversation-worker]')) console.log(message);
   });
   session.defaultSession.webRequest.onBeforeRequest((request, done) => {
     const url = new URL(request.url);
@@ -45,13 +48,24 @@ async function exerciseWindow() {
   await win.loadURL(fs.readFileSync(path.join(directory, 'url'), 'utf8'));
   const button = 'document.querySelector("button[class*=conversationIcon]")';
   await wait(button + ' && !' + button + '.disabled', 'conversation button');
+  if (scenario === 'hmr') {
+    await js('window.refreshApiModule()');
+    await wait('Number(sessionStorage.getItem("fixture-boots")) > 1 || window.fixtureApiLoads > 1', 'Vite applied the API module update');
+    await wait(button + ' && !' + button + '.disabled', 'conversation button after hot update');
+  }
   await js(button + '.click()');
   await wait('!!window.utter', 'conversation microphone started');
   const say = words => js('window.utter(' + JSON.stringify(words) + ')');
   const heard = phrase => 'window.spoken.includes(' + JSON.stringify(phrase) + ')';
   await say(task);
   await wait(heard(checking), 'speaker acknowledged the delegation');
-  if (scenario === 'interruption') {
+  if (scenario === 'ongoing') {
+    for (const [index, words] of smallTalk.entries()) {
+      await say(words);
+      await wait('window.spoken.filter(text => text === ' + JSON.stringify(smallTalkReply) + ').length === ' + (index + 1), 'speaker answered a casual turn');
+    }
+    await js('window.finishWorker()');
+  } else if (scenario === 'interruption') {
     await say(interjection);
   } else {
     await wait('window.speechEnded', 'previous reply finished playing');
@@ -60,7 +74,16 @@ async function exerciseWindow() {
       win.minimize();
       assert.ok(win.isMinimized());
     }
-    await js('window.finishWorker()');
+    if (scenario === 'auxiliary-refresh') {
+      auxiliary = new BrowserWindow({ show: false, webPreferences: { backgroundThrottling: false } });
+      const url = new URL(win.webContents.getURL());
+      url.searchParams.set('nativeWidget', '1');
+      await auxiliary.loadURL(url.toString());
+      await auxiliary.webContents.executeJavaScript('import("/lib/api.ts").then(api => api.fetchMe())');
+      await delay(500);
+      assert.equal(await js('import("/lib/api.ts").then(api => api.getWebSocketConnectionState().status)'), 'connected', 'widget token refresh must preserve the main conversation channel');
+    }
+    await js(scenario === 'reconnect-report' ? 'window.disconnectForWorker()' : 'window.finishWorker()');
   }
   await wait(heard(spokenReport), 'speaker independently announced the completed report');
   if (scenario === 'minimized') {
@@ -72,7 +95,8 @@ async function exerciseWindow() {
     await wait('document.body.innerText.includes(' + JSON.stringify(checking) + ')', 'streamed text remains visible after interruption');
   }
   assert.deepEqual(await js('window.spoken'), scenario === 'interruption'
-    ? [checking, acknowledgement, spokenReport] : [checking, spokenReport]);
+    ? [checking, acknowledgement, spokenReport] : scenario === 'ongoing'
+      ? [checking, ...smallTalk.map(() => smallTalkReply), spokenReport] : [checking, spokenReport]);
   if (scenario === 'barge-in') {
     await say('угу');
     await say('');
@@ -83,6 +107,10 @@ async function exerciseWindow() {
   if (scenario === 'interruption') {
     await win.loadURL(win.webContents.getURL());
     await wait('document.body.innerText.includes(' + JSON.stringify(checking) + ')', 'streamed text survives reloading the saved chat');
+  }
+  if (auxiliary) {
+    assert.equal(await auxiliary.webContents.executeJavaScript('import("/lib/api.ts").then(api => api.getWebSocketConnectionState().status)'), 'idle', 'an HTTP-only native widget must not take over the desktop channel');
+    auxiliary.destroy();
   }
   win.destroy();
 }
@@ -106,7 +134,21 @@ async function run(scenario, directory) {
   let releaseWorker;
   const userIsSpeaking = new Promise(resolve => { releaseWorker = resolve; });
   let workerCalls = 0, reportCalls = 0;
+  let vite;
   const upstream = http.createServer(async (req, res) => {
+    if (req.url === '/fixture/disconnect') {
+      backend('./src/ws-clients.ts').wsClients.get(81)?.ws.terminate();
+      releaseWorker();
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.end();
+      return;
+    }
+    if (req.url === '/fixture/hmr') {
+      vite.watcher.emit('change', path.join(desktop, 'src/renderer/lib/api.ts'));
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.end();
+      return;
+    }
     if (req.url === '/fixture/speaking') {
       releaseWorker();
       res.setHeader('Access-Control-Allow-Origin', '*');
@@ -123,6 +165,8 @@ async function run(scenario, directory) {
       workerCalls++;
       await userIsSpeaking;
       text = workerResult;
+    } else if (speaker && smallTalk.some(words => String(last.content).startsWith(words))) {
+      text = smallTalkReply;
     } else if (speaker && String(last.content).startsWith(interjection)) {
       // Answer the user's aside even if a buggy host piggybacks the report on it.
       text = acknowledgement;
@@ -193,7 +237,21 @@ async function run(scenario, directory) {
       return send.call(this, data);
     };
     for (const [key, value] of Object.entries(${JSON.stringify(storage)})) localStorage.setItem(key, JSON.stringify(value));
+    sessionStorage.setItem('fixture-boots', String(Number(sessionStorage.getItem('fixture-boots') || 0) + 1));
+    if (new URLSearchParams(location.search).has('nativeWidget')) {
+      const originalFetch = window.fetch.bind(window);
+      let expireFirstRequest = true;
+      window.fetch = (input, init = {}) => {
+        if (expireFirstRequest && String(input).endsWith('/api/v1/auth/me')) {
+          expireFirstRequest = false;
+          return originalFetch(input, { ...init, headers: { ...init.headers, Authorization: 'Bearer expired-fixture' } });
+        }
+        return originalFetch(input, init);
+      };
+    }
     window.spoken = [];
+    window.disconnectForWorker = () => fetch('http://127.0.0.1:${upstreamPort}/fixture/disconnect');
+    window.refreshApiModule = () => fetch('http://127.0.0.1:${upstreamPort}/fixture/hmr');
     window.finishWorker = () => fetch('http://127.0.0.1:${upstreamPort}/fixture/speaking');
     speechSynthesis.speak = utterance => {
       window.spoken.push(utterance.text);
@@ -204,7 +262,7 @@ async function run(scenario, directory) {
     window.electronAPI = new Proxy({
       authorizeServer: async apiBase => ({ apiBase }),
       getNotificationsEnabled: async () => false, setNotificationLabels() {},
-      cancelWidgetCapture() {}, showDesktopNotification() {}, setVoiceTray() {},
+      cancelWidgetCapture() {}, showDesktopNotification() {}, setVoiceTray() {}, nativeWidgetState: async () => null,
     }, { get(target,key) { return String(key).startsWith('on') ? () => () => {} : target[key]; } });
   `;
   const recorder = `
@@ -227,13 +285,14 @@ async function run(scenario, directory) {
       }; }, stop() {}, setMuted() {}, isActive() { return true; }
     }; }
   `;
-  const vite = await require('vite').createServer({
+  vite = await require('vite').createServer({
     root: path.join(desktop, 'src/renderer'), configFile: false, envDir: false, cacheDir: path.join(directory, 'vite'),
     logLevel: 'error', esbuild: { jsx: 'automatic' }, css: { preprocessorOptions: { scss: { api: 'modern-compiler' } } },
     resolve: { alias: { '@': path.join(desktop, 'src/renderer') } }, server: { host: '127.0.0.1', port: 0, fs: { allow: [repo, directory] } },
-    plugins: [require('../widget-sdk-plugin.ts').widgetSdkPlugin(), {
+    plugins: [...(scenario === 'hmr' ? [(await import('@vitejs/plugin-react')).default()] : []), require('../widget-sdk-plugin.ts').widgetSdkPlugin(), {
       name: 'conversation-test-input', enforce: 'pre',
       transform(_code, id) {
+        if (scenario === 'hmr' && id.split('?')[0].endsWith('/lib/api.ts')) return _code + '\nwindow.fixtureApiLoads = (window.fixtureApiLoads || 0) + 1;';
         if (id.endsWith('/lib/speechRecorder.ts')) return recorder;
         if (id.endsWith('/lib/streaming-dictation.ts')) return 'export function startStreamingDictation() { return { finish: async () => window.inputTranscript, cancel() {}, push() {} }; }';
       },
@@ -257,11 +316,11 @@ async function run(scenario, directory) {
       assert.equal(history.find(message => message.role === 'assistant')?.content, checking,
         'interruption preserves the text received before audio finished playing');
     }
-    const expectedUsers = scenario === 'interruption' ? [task, interjection] : scenario === 'barge-in' ? [task, followup] : [task];
+    const expectedUsers = scenario === 'interruption' ? [task, interjection] : scenario === 'barge-in' ? [task, followup] : scenario === 'ongoing' ? [task, ...smallTalk] : [task];
     assert.deepEqual(history.filter(m => m.role === 'user').map(m => m.content), expectedUsers);
     if (scenario === 'barge-in') assert.equal(history.at(-1).content, repeated);
     else assert.deepEqual(history.slice(-2).map(m => [m.role, m.content]), [
-      ['assistant', scenario === 'interruption' ? acknowledgement : checking], ['assistant', spokenReport],
+      ['assistant', scenario === 'interruption' ? acknowledgement : scenario === 'ongoing' ? smallTalkReply : checking], ['assistant', spokenReport],
     ]);
     console.log('PASS: ' + scenario + ' — speaker independently displayed and spoke the report once');
   } finally {
@@ -278,7 +337,7 @@ if (process.versions.electron) {
 } else if (process.argv[2] === '--fixture') {
   run(process.argv[3], process.argv[4]).then(() => process.exit(0), error => { console.error(error); process.exit(1); });
 } else {
-  for (const scenario of ['silence', 'interruption', 'minimized', 'barge-in']) {
+  for (const scenario of ['silence', 'interruption', 'minimized', 'barge-in', 'ongoing', 'hmr', 'auxiliary-refresh', 'reconnect-report']) {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'chatter-report-'));
     try {
       const fixture = spawnSync(process.execPath, [...process.execArgv, __filename, '--fixture', scenario, directory],

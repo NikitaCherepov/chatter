@@ -197,6 +197,12 @@ const personalChatStreams = new Map<number, Set<ChatEventSink>>();
 const broadcastToChat = (chatId: number, payload: Record<string, unknown>) => {
   const readerIds = listChatReaderUserIds(chatId) || [];
   const subscribers = personalChatStreams.get(chatId);
+  if (payload.type === 'chat_conversation_worker_ready') {
+    console.info('[conversation-worker] ready broadcast', {
+      chatId, readers: readerIds.length, sseSubscribers: subscribers?.size ?? 0,
+      openSockets: readerIds.filter(id => wsClients.get(id)?.ws.readyState === WebSocket.OPEN).length,
+    });
+  }
   const data = JSON.stringify(subscribers?.size ? { ...payload, also_sse: true } : payload);
   subscribers?.forEach(write => write(payload, data));
   for (const readerId of readerIds) {
