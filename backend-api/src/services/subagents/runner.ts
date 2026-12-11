@@ -120,7 +120,6 @@ const SUBAGENT_TOOL_RESULT_MAX = 80_000;
 
 /** Verbose-логи цикла субагентов (итерации, тексты модели, тулколлы и результаты).
  *  В проде выключены — включать локально для отладки. */
-const SUBAGENT_LOGS = true;
 
 function truncateToolResult(content: string): string {
   if (content.length > SUBAGENT_TOOL_RESULT_MAX) {
@@ -300,7 +299,6 @@ export async function runSubagent(params: RunSubagentParams): Promise<SubagentRe
   const toolCallsHistory: SubagentResult['toolCallsHistory'] = [];
   const iterations: SubagentIteration[] = [];
   const maxLoops = agent.maxLoops;
-  const debugRaw = process.env.DEBUG_AI_RAW_SUBAGENT === '1';
   let quotaFinalizationIssued = false;
 
   try {
@@ -328,7 +326,6 @@ export async function runSubagent(params: RunSubagentParams): Promise<SubagentRe
       });
     }
 
-    if (SUBAGENT_LOGS) console.log(`[subagent:${resolvedAgentName}] === loop ${loop + 1}/${maxLoops} === (messages: ${messages.length})`);
 
     // Call AI — use user's preferred model if set, otherwise agent's configured mode
     const requestPayload: Record<string, unknown> = {
@@ -355,7 +352,7 @@ export async function runSubagent(params: RunSubagentParams): Promise<SubagentRe
     const response = completion?.response;
     const message = response?.choices?.[0]?.message;
     if (!message) {
-      console.warn(`[subagent:${resolvedAgentName}] empty response from model`);
+      console.warn('[subagent] empty response from model');
       return {
         answer: 'Субагент не получил ответ от модели.',
         summary: 'Пустой ответ модели.',
@@ -363,21 +360,6 @@ export async function runSubagent(params: RunSubagentParams): Promise<SubagentRe
         iterations,
         usage: buildUsage(),
       };
-    }
-
-    // Debug: log raw model response
-    if (debugRaw) {
-      try {
-        console.log(`[subagent:${resolvedAgentName}][RAW]`, JSON.stringify(response, null, 2));
-      } catch (err) {
-        console.warn(`[subagent:${resolvedAgentName}][RAW] serialization failed:`, err);
-      }
-    }
-
-    // Log assistant text (reasoning / intermediate message)
-    if (SUBAGENT_LOGS && message.content) {
-      const text = String(message.content);
-      console.log(`[subagent:${resolvedAgentName}][text] ${text.slice(0, 2000)}`);
     }
 
     // Push assistant message to history
@@ -400,7 +382,7 @@ export async function runSubagent(params: RunSubagentParams): Promise<SubagentRe
         .map(m => m.content)
         .pop() as string | undefined;
       const content = message.content || previousContent || 'Token quota exhausted before the subagent could produce a final answer.';
-      if (SUBAGENT_LOGS) console.log(`[subagent:${resolvedAgentName}] === finished after ${loop + 1} loops, answer: ${content.slice(0, 500)}`);
+
       currentIteration.is_final = true;
       iterations.push(currentIteration);
       return {
@@ -432,7 +414,7 @@ export async function runSubagent(params: RunSubagentParams): Promise<SubagentRe
         _throwIfAborted(ctx.signal);
         const toolName = toolCall.function?.name || '';
         const argsRaw = toolCall.function?.arguments || '{}';
-        if (SUBAGENT_LOGS) console.log(`[subagent:${resolvedAgentName}][tool_call] ${toolName}(${argsRaw.slice(0, 500)})`);
+
         await reportActivity(index, toolName, argsRaw);
         const statusMsg = getToolStatusMessage(ctx.user?.language, resolvedAgentName, toolName);
         if (ctx.onToolStatus) {
@@ -450,10 +432,10 @@ export async function runSubagent(params: RunSubagentParams): Promise<SubagentRe
           );
         } catch (err: any) {
           if (_isAbortError(err)) throw err;
-          console.warn(`[subagent:${resolvedAgentName}] direct tool "${toolName}" error:`, err?.message || err);
+          console.warn('[subagent] tool execution failed');
           toolContent = JSON.stringify({ status: 'error', message: err?.message || String(err) });
         }
-        if (SUBAGENT_LOGS) console.log(`[subagent:${resolvedAgentName}][tool_result] ${toolName} -> ${toolContent.slice(0, 1000)}`);
+
         let parsedArgs: any;
         try { parsedArgs = JSON.parse(argsRaw); } catch { parsedArgs = { _raw: argsRaw }; }
         await reportActivity(index, toolName, argsRaw, toolContent);
@@ -479,8 +461,7 @@ export async function runSubagent(params: RunSubagentParams): Promise<SubagentRe
       const argsRaw = toolCall.function?.arguments || '{}';
       let toolContent: string;
 
-      // Log tool call with arguments
-      if (SUBAGENT_LOGS) console.log(`[subagent:${resolvedAgentName}][tool_call] ${toolName}(${argsRaw.slice(0, 500)})`);
+
 
       const activityIndex = currentIteration.tool_calls.length;
       await reportActivity(activityIndex, toolName, argsRaw);
@@ -505,7 +486,7 @@ export async function runSubagent(params: RunSubagentParams): Promise<SubagentRe
           );
         } catch (err: any) {
           if (_isAbortError(err)) throw err;
-          console.warn(`[subagent:${resolvedAgentName}] direct tool "${toolName}" error:`, err?.message || err);
+          console.warn('[subagent] tool execution failed');
           toolContent = JSON.stringify({ status: 'error', message: err?.message || String(err) });
         }
       } else if (ctx.restrictSharedTools ? permittedSharedToolNames.has(toolName) : sharedToolNames.includes(toolName)) {
@@ -564,7 +545,7 @@ export async function runSubagent(params: RunSubagentParams): Promise<SubagentRe
           );
         } catch (err: any) {
           if (_isAbortError(err)) throw err;
-          console.warn(`[subagent:${resolvedAgentName}] shared tool "${toolName}" error:`, err?.message || err);
+          console.warn('[subagent] tool execution failed');
           toolContent = JSON.stringify({ status: 'error', message: err?.message || String(err) });
         }
 
@@ -587,8 +568,7 @@ export async function runSubagent(params: RunSubagentParams): Promise<SubagentRe
       toolContent = separated.content;
       const assessment = separated.assessment;
 
-      // Log tool result
-      if (SUBAGENT_LOGS) console.log(`[subagent:${resolvedAgentName}][tool_result] ${toolName} -> ${toolContent.slice(0, 1000)}`);
+
 
       await reportActivity(activityIndex, toolName, argsRaw, toolContent, assessment);
 
@@ -639,7 +619,7 @@ export async function runSubagent(params: RunSubagentParams): Promise<SubagentRe
     // Soft abort: возвращаем partial-результат вместо throw,
     // чтобы основной агент получил tool_result и мог продолжить.
     if (_isAbortError(err)) {
-      if (SUBAGENT_LOGS) console.log(`[subagent:${resolvedAgentName}] aborted, returning partial result (${toolCallsHistory.length} tool calls performed)`);
+
       const partialAnswer = messages
         .filter(m => m.role === 'assistant' && typeof m.content === 'string' && m.content.trim())
         .map(m => m.content)

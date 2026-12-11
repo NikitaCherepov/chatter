@@ -85,14 +85,6 @@ export function waitForDesktop(userId: number, signal?: AbortSignal, context = d
   });
 }
 
-const wsStateName = (state: number): string => {
-  if (state === WebSocket.CONNECTING) return 'CONNECTING';
-  if (state === WebSocket.OPEN) return 'OPEN';
-  if (state === WebSocket.CLOSING) return 'CLOSING';
-  if (state === WebSocket.CLOSED) return 'CLOSED';
-  return `UNKNOWN(${state})`;
-};
-
 export async function sendIpcToDesktop(userId: number, ipcType: string, payload: any, timeoutMs = 30000, signal?: AbortSignal, onProgress?: (phase?: unknown) => void): Promise<any> {
   const context = desktopContext.getStore();
   // Если уже отменено — не отправляем вообще
@@ -115,7 +107,7 @@ export async function sendIpcToDesktop(userId: number, ipcType: string, payload:
         }));
       } catch (err: any) {
         console.warn('[ipc] failed to send cancellation to desktop', {
-          userId, requestId, ipcType, reason, error: err?.message || String(err),
+          userId, requestId, ipcType, reason, error: 'ipc_transport_failed',
         });
       }
     };
@@ -155,21 +147,11 @@ export async function sendIpcToDesktop(userId: number, ipcType: string, payload:
       privatePayload,
       resolve: (data: any) => {
         client.pendingIpc.delete(requestId); cleanup();
-        console.log('[ipc] desktop result resolved', {
-          userId,
-          requestId,
-          ipcType,
-          resultType: typeof data,
-          resultPreview: !privatePayload && typeof data === 'string' ? data.slice(0, 300) : undefined,
-        });
         resolve(data);
       },
       reject: (err: Error) => {
         client.pendingIpc.delete(requestId); cleanup();
-        const message = ipcType === 'mcp_control'
-          ? /^(mcp_[a-z_]+)(?:\r?\n|$)/.exec(err.message)?.[1] || 'mcp_request_failed'
-          : err.message;
-        console.warn('[ipc] desktop result rejected', { userId, requestId, ipcType, error: privatePayload ? undefined : message });
+        console.warn('[ipc] desktop result rejected', { userId, requestId, ipcType, error: 'desktop_execution_failed' });
         reject(err);
       },
       timer,
@@ -209,21 +191,8 @@ export async function sendIpcToDesktop(userId: number, ipcType: string, payload:
     });
     const sentClient = client;
     try {
-      console.log('[ipc] sending execute_ipc to desktop', {
-        userId,
-        requestId,
-        ipcType,
-        timeoutMs,
-        accountId: client.accountId,
-        wsState: wsStateName(client.ws.readyState),
-        connectionId: client.connectionId,
-        lastPongAgeMs: Date.now() - client.lastPongAt,
-        pendingIpcCount: client.pendingIpc.size,
-        payloadPreview: privatePayload ? undefined : JSON.stringify(ipcType==='mcp_control'?{action:payload?.action,tool:payload?.tool,local_id:payload?.local_id}:payload).slice(0,500),
-      });
       client.ws.send(JSON.stringify({ type: 'execute_ipc', request_id: requestId, ipc_type: ipcType, payload }), (err) => {
         if (!err) {
-          console.log('[ipc] execute_ipc write complete', { userId, requestId, ipcType });
           return;
         }
         console.warn('[ipc] execute_ipc transport interrupted; waiting for its result', { userId, requestId, ipcType });
@@ -234,7 +203,7 @@ export async function sendIpcToDesktop(userId: number, ipcType: string, payload:
     } catch (err: any) {
       client.pendingIpc.delete(requestId);
       cleanup();
-      console.error('[ipc] execute_ipc send threw', { userId, requestId, ipcType, error: err?.message || String(err) });
+      console.error('[ipc] execute_ipc send threw', { userId, requestId, ipcType, error: 'ipc_transport_failed' });
       reject(err instanceof Error ? err : new Error(String(err)));
     }
   });
@@ -244,7 +213,6 @@ export function isDesktopOnline(userId: number): boolean {
   const client = wsClients.get(userId);
   const now = Date.now();
   const fresh = !!client && now - client.lastPongAt <= WS_HEARTBEAT_GRACE_MS;
-  console.log(`[DEBUG] isDesktopOnline(${userId}): ${client ? 'FOUND (accountId=' + client.accountId + ', state=' + wsStateName(client.ws.readyState) + ', connectionId=' + client.connectionId + ', lastPongAgeMs=' + (now - client.lastPongAt) + ')' : 'NOT FOUND'} (wsClients keys: [${[...wsClients.keys()].join(',')}])`);
   return !!client && client.ws.readyState === WebSocket.OPEN && fresh;
 }
 
@@ -253,7 +221,6 @@ export function sendToDesktop(userId: number, data: any): boolean {
   const client = wsClients.get(userId);
   if (!client) return false;
   if (client.ws.readyState !== WebSocket.OPEN) {
-    console.log(`[DEBUG] sendToDesktop: userId=${userId} ws not open (${wsStateName(client.ws.readyState)})`);
     return false;
   }
   if (Date.now() - client.lastPongAt > WS_HEARTBEAT_GRACE_MS) {
@@ -266,11 +233,11 @@ export function sendToDesktop(userId: number, data: any): boolean {
   }
   try {
     client.ws.send(JSON.stringify(data), (err) => {
-      if (err) console.error(`[ws] sendToDesktop failed for userId=${userId}:`, err);
+      if (err) console.error(`[ws] sendToDesktop failed for userId=${userId}:`, 'ipc_transport_failed');
     });
     return true;
   } catch (err) {
-    console.error(`[ws] sendToDesktop threw for userId=${userId}:`, err);
+    console.error(`[ws] sendToDesktop threw for userId=${userId}:`, 'ipc_transport_failed');
     return false;
   }
 }
@@ -305,14 +272,6 @@ export function unregisterWsClient(client: WsClient) {
 export function handleIpcResult(client: WsClient, msg: any) {
   const { request_id, data, error } = msg;
   const pending = client.pendingIpc.get(request_id);
-  console.log('[ipc] ipc_result received', {
-    accountId: client.accountId,
-    requestId: request_id,
-    hasPending: Boolean(pending),
-    hasError: Boolean(error),
-    dataType: typeof data,
-    dataPreview: pending && !pending.privatePayload && typeof data === 'string' ? data.slice(0, 300) : undefined,
-  });
   try { client.ws.send(JSON.stringify({ type: 'ipc_result_ack', request_id })); } catch {}
   if (!pending) return;
 

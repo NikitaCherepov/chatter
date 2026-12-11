@@ -1579,24 +1579,9 @@ export function initWebSocket(callbacks?: WsCallbacks) {
           });
           break;
         case 'execute_ipc':
-          console.log('[ws] execute_ipc received', {
-            requestId: msg.request_id,
-            ipcType: msg.ipc_type,
-            payloadPreview: msg.ipc_type === 'transcribe_voice' ? '[voice audio]' : msg.ipc_type === 'mcp_control' ? JSON.stringify({action:msg.payload?.action,tool:msg.payload?.tool}) : msg.ipc_type === 'google_ai'
-              ? JSON.stringify({
-                  action: msg.payload?.action,
-                  messageLength: typeof msg.payload?.message === 'string' ? msg.payload.message.length : 0,
-                })
-              : JSON.stringify(msg.payload).slice(0, 500),
-          });
           handleExecuteIpc(msg);
           break;
         case 'cancel_ipc':
-          console.log('[ws] cancel_ipc received', {
-            requestId: msg.request_id,
-            ipcType: msg.ipc_type,
-            reason: msg.reason,
-          });
           if (msg.ipc_type === 'transcribe_voice' && typeof msg.request_id === 'string') {
             cancelIncomingVoiceRequest(incomingVoiceRequests.get(msg.request_id));
           } else if (msg.ipc_type === 'convert_video') {
@@ -1923,17 +1908,6 @@ async function handleExecuteIpc(msg: { request_id: string; ipc_type: string; pay
   let incomingVoiceRequest: IncomingVoiceRequest | undefined;
   try {
     let result: any;
-    console.log('[ipc] renderer start', {
-      requestId: request_id,
-      ipcType: ipc_type,
-      payloadPreview: ipc_type === 'transcribe_voice' ? '[voice audio]' : ipc_type === 'mcp_control' ? JSON.stringify({action:payload?.action,tool:payload?.tool}) : ipc_type === 'google_ai'
-        ? JSON.stringify({
-            action: payload?.action,
-            messageLength: typeof payload?.message === 'string' ? payload.message.length : 0,
-          })
-        : JSON.stringify(payload).slice(0, 500),
-      hasElectronApi: Boolean((window as any).electronAPI),
-    });
 
     if (ipc_type === 'transcribe_voice') {
       if (typeof window.electronAPI?.transcribeIncomingVoice !== 'function') throw Error('voice_desktop_unavailable');
@@ -2018,113 +1992,43 @@ async function handleExecuteIpc(msg: { request_id: string; ipc_type: string; pay
       result=await window.electronAPI.localMcpManage({action:'configure',scope:localMcpScope(),id:payload.local_id,patch:{approval_policy:payload.approval_policy,expected_revision:payload.config_revision}});
       void syncLocalMcp(requestSocket).catch(()=>{});
     } else if (ipc_type === 'execute_commands') {
-      console.log('[ipc] renderer invoke executeCommands', {
-        requestId: request_id,
-        commands: Array.isArray(payload.commands) ? payload.commands : undefined,
-        background: payload?.background === true,
-      });
       result = await (window as any).electronAPI?.executeCommands(payload.commands, { background: payload?.background === true });
     } else if (ipc_type === 'read_directory') {
-      console.log('[ipc] renderer invoke readDirectory', {
-        requestId: request_id,
-        targetPath: payload.target_path,
-      });
       result = await (window as any).electronAPI?.readDirectory(payload.target_path);
     } else if (ipc_type === 'convert_video') {
-      console.log('[ipc] renderer invoke convertVideo', {
-        requestId: request_id,
-        sourcePath: payload?.source_path,
-        outputPath: payload?.output_path,
-        outputFormat: payload?.output_format,
-        quality: payload?.quality,
-      });
       result = await (window as any).electronAPI?.convertVideo({ ...payload, request_id });
     } else if (ipc_type === 'get_file_info') {
-      console.log('[ipc] renderer invoke getFileInfo', {
-        requestId: request_id,
-        filePath: payload?.file_path,
-      });
       result = await (window as any).electronAPI?.getFileInfo(payload);
     } else if (ipc_type === 'list_monitors') {
       result = await (window as any).electronAPI?.listMonitors();
     } else if (ipc_type === 'capture_screen') {
-      console.log('[ipc] renderer invoke captureScreen', { requestId: request_id });
       result = await (window as any).electronAPI?.captureScreen();
     } else if (ipc_type === 'capture_webcam') {
-      console.log('[ipc] renderer invoke captureWebcam', { requestId: request_id, payload });
       result = await (window as any).electronAPI?.captureWebcam(payload);
 
     } else if (ipc_type === 'visual_click') {
-      console.log('[ipc] renderer invoke visualClick', {
-        requestId: request_id,
-        payload,
-      });
       result = await (window as any).electronAPI?.visualClick(payload);
     } else if (ipc_type === 'read_file') {
-      console.log('[ipc] renderer invoke readFile', {
-        requestId: request_id,
-        filePath: payload?.file_path,
-      });
       result = await (window as any).electronAPI?.readFile(payload);
     } else if (ipc_type === 'search_file_keywords') {
-      console.log('[ipc] renderer invoke searchFileKeywords', {
-        requestId: request_id,
-        filePath: payload?.file_path,
-        query: payload?.query,
-      });
       result = await (window as any).electronAPI?.searchFileKeywords(payload);
     } else if (ipc_type === 'write_file') {
-      console.log('[ipc] renderer invoke writeFile', {
-        requestId: request_id,
-        filePath: payload?.file_path,
-        mode: payload?.mode,
-        contentLength: typeof payload?.content === 'string' ? payload.content.length : 0,
-      });
       result = await (window as any).electronAPI?.writeFile(payload);
     } else if (ipc_type === 'edit_file_lines') {
-      console.log('[ipc] renderer invoke editFileLines', {
-        requestId: request_id,
-        filePath: payload?.file_path,
-        startLine: payload?.start_line,
-        endLine: payload?.end_line,
-        newContentLength: typeof payload?.new_content === 'string' ? payload.new_content.length : 0,
-      });
       result = await (window as any).electronAPI?.editFileLines(payload);
     } else if (ipc_type === 'grant_session_write_workspace') {
-      console.log('[ipc] renderer grant detected workspace', {
-        requestId: request_id,
-        filePath: payload?.file_path,
-      });
       result = await (window as any).electronAPI?.grantDetectedSessionWriteFolder(payload?.file_path);
     } else if (ipc_type === 'browser_control') {
-      console.log('[ipc] renderer invoke browserControl', {
-        requestId: request_id,
-        action: payload?.action,
-        ref: payload?.ref,
-        url: payload?.url,
-      });
       result = await (window as any).electronAPI?.browserControl({ ...payload, request_id });
     } else if (ipc_type === 'web_search') {
-      console.log('[ipc] renderer invoke searchWeb', {
-        requestId: request_id,
-        mode: payload?.mode,
-        page: payload?.page,
-        query: payload?.query,
-      });
       const searchWeb = (window as any).electronAPI?.searchWeb;
       if (typeof searchWeb !== 'function') throw new Error('desktop_search_unsupported');
       result = await searchWeb(payload);
     } else if (ipc_type === 'read_webpage') {
-      console.log('[ipc] renderer invoke readWebPage', { requestId: request_id, url: payload?.url });
       const readWebPage = (window as any).electronAPI?.readWebPage;
       if (typeof readWebPage !== 'function') throw new Error('desktop_web_reader_unsupported');
       result = await readWebPage(payload);
     } else if (ipc_type === 'google_ai') {
-      console.log('[ipc] renderer invoke googleAi', {
-        requestId: request_id,
-        action: payload?.action,
-        messageLength: typeof payload?.message === 'string' ? payload.message.length : 0,
-      });
       const googleAi = (window as any).electronAPI?.googleAi;
       if (typeof googleAi !== 'function') throw new Error('desktop_google_ai_unsupported');
       googleAiRequestChats.set(request_id, Number.isInteger(payload?.chat_id) ? Number(payload.chat_id) : undefined);
@@ -2133,19 +2037,12 @@ async function handleExecuteIpc(msg: { request_id: string; ipc_type: string; pay
       throw new Error(`unknown ipc_type: ${ipc_type}`);
     }
 
-    console.log('[ipc] renderer result', {
-      requestId: request_id,
-      resultType: typeof result,
-      resultPreview: typeof result === 'string' ? result.slice(0, 500) : undefined,
-      wsReadyState: ws?.readyState,
-    });
     queueIpcResult({ type: 'ipc_result', request_id, data: result }, currentRequest);
-    console.log('[ipc] renderer ipc_result sent', { requestId: request_id });
   } catch (err: any) {
     console.error('[ipc] renderer error', {
       requestId: request_id,
       ipcType: ipc_type,
-      error: err?.message || String(err),
+      error: 'ipc_execution_failed',
       wsReadyState: ws?.readyState,
     });
     const ipcErrorMessage = err?.message || String(err);
@@ -2154,7 +2051,6 @@ async function handleExecuteIpc(msg: { request_id: string; ipc_type: string; pay
     const voiceError = ipc_type === 'transcribe_voice'
       ? /(?:^|Error: )(voice_desktop_[a-z_]+)$/.exec(ipcErrorMessage)?.[1] || 'voice_desktop_unavailable' : undefined;
     queueIpcResult({ type: 'ipc_result', request_id, error: voiceError || mcpErrorCode || ipcErrorMessage }, currentRequest);
-    console.log('[ipc] renderer ipc_result error sent', { requestId: request_id });
   } finally {
     stopProgress?.();
     googleAiRequestChats.delete(request_id);

@@ -1,3 +1,4 @@
+import { redactSecrets } from './services/redact-secrets.js';
 import { getChatLayouts, changeChatLayouts } from './services/chat-layout.js';
 import { parseChatLayoutSettings, type ChatLayoutSettings } from './services/chat-layout-schema.js';
 import { appearanceFromJson, getAppearance, getLegacyAppearance, changeAppearance } from './services/appearance.js';
@@ -230,7 +231,7 @@ db.transaction(() => {
   }
 })();
 
-const formatSafeError = (error: unknown) => error instanceof Error ? error.message : String(error);
+const formatSafeError = (error: unknown) => redactSecrets(error instanceof Error ? error.message : String(error));
 
 type ExternalDesktopActionRoute = {
   deliver: (action: DesktopActionPayload) => Promise<void> | void;
@@ -7986,23 +7987,12 @@ app.post('/api/v1/pc-commands/approve', async (req: AuthedRequest, res: any) => 
         origin: browserPermissionGrant.origin,
       }, 15000, pending.signal);
     }
-    console.log('[pc_action] approved, executing via desktop ipc', {
-      userId,
-      confirmationId,
-      kind: pending.kind,
-      label: pending.label.slice(0, 500),
-    });
     const ipcTimeout = pending.kind === 'browser_download'
       ? 270000
       : pending.payload.ipcType === 'execute_commands' ? 150000 : 60000;
     const result = pending.kind==='mcp_action'
       ? await pending.execute!({remember:req.body?.remember_mcp===true})
       : await sendIpcToDesktop(userId, pending.payload.ipcType, pending.payload.ipcPayload, browserInputTimeout(pending.payload.ipcType, pending.payload.ipcPayload, ipcTimeout), pending.signal);
-    console.log('[pc_action] desktop ipc completed', {
-      userId,
-      confirmationId,
-      resultPreview: pending.kind !== 'mcp_action' && typeof result === 'string' ? result.slice(0, 500) : undefined,
-    });
     pending.resolve(result);
     const resolvedStatus = pending.kind === 'browser_download'
       && result && typeof result === 'object' && result.status === 'cancelled'
@@ -8014,7 +8004,7 @@ app.post('/api/v1/pc-commands/approve', async (req: AuthedRequest, res: any) => 
     console.error('[pc_action] desktop ipc failed', {
       userId,
       confirmationId,
-      error: err?.message || String(err),
+      error: 'pc_exec_failed',
     });
     pending.reject(err);
     notifyPcConfirmationResolved(pending, confirmationId, 'failed');

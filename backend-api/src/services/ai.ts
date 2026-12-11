@@ -1715,7 +1715,7 @@ const callLiteAiInternal = async (
   const msg = meta.response?.choices?.[0]?.message;
   const content = msg?.content;
   if (typeof content !== 'string' || !content.trim()) {
-    console.warn('[callLiteAi] empty response', { content: msg?.content, reasoning: (msg as any)?.reasoning, model: meta.modelUsed, provider: meta.providerUsed });
+    console.warn('[callLiteAi] empty response', { model: meta.modelUsed, provider: meta.providerUsed });
     throw new Error('empty_lite_response');
   }
   return content.trim();
@@ -5793,7 +5793,6 @@ If the task is a description, return a detailed text response.`
 
     // Check auto-approve: settings + policies
     const { getPcCommandsSettings, isPcCommandAutoApproved } = await import('./pc-commands.js');
-    console.log('[pc_command] checking approval policy', { userId: user.id, command: command.slice(0, 300) });
     const settings = getPcCommandsSettings(user.id);
     const policyAutoOk = isPcCommandAutoApproved(user.id, command);
     let autoOk = settings.auto_approve_all || policyAutoOk;
@@ -5803,12 +5802,6 @@ If the task is a description, return a detailed text response.`
     autoOk ||= assessment?.approved === true;
     const pcCommandResult = ({ status, ...result }: { status: string; [key: string]: unknown }) =>
       JSON.stringify({ status, ...(assessment ? { auto_confirmation: assessment } : {}), ...result });
-    console.log('[pc_command] approval policy result', {
-      userId: user.id,
-      autoApproveAll: settings.auto_approve_all,
-      policyAutoOk,
-      autoOk,
-    });
 
     if (autoOk) {
       // Execute immediately via WS IPC
@@ -5877,12 +5870,6 @@ If the task is a description, return a detailed text response.`
       console.error('[pc_command] failed to send confirmation action:', err);
     }
 
-    console.log('[pc_command] confirmation dispatch', {
-      userId: user.id,
-      confirmationId,
-      via: subagentExtra?.onDesktopAction ? 'callback+ws' : 'ws_registry',
-      sent,
-    });
 
     if (!sent) {
       deletePendingPcConfirmation(confirmationId);
