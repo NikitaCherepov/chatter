@@ -4390,7 +4390,10 @@ const runToolImplementation = async (user: UserRecord, timezoneOffset: number, t
     const status = ['pending', 'done', 'error', 'all'].includes(`${parsed.status || ''}`) ? parsed.status : 'pending';
     const limit = Number.isFinite(Number(parsed.limit)) ? Number(parsed.limit) : 20;
     const tasks = listTasks(user.id, limit, status);
-    return parsed.response_format === 'json' ? JSON.stringify({ tasks }) : formatTasksList(tasks, timezoneOffset, 'No tasks found.');
+    return parsed.response_format === 'json' ? JSON.stringify({ tasks: tasks.map(task => {
+      const when = formatUnixForTimezone(task.execute_at, task.timezone_offset ?? timezoneOffset);
+      return { ...task, local_time: when.local, timezone: when.tzLabel };
+    }) }) : formatTasksList(tasks, timezoneOffset, 'No tasks found.');
   }
 
   if (toolName === 'schedule_task') {
@@ -4437,8 +4440,8 @@ const runToolImplementation = async (user: UserRecord, timezoneOffset: number, t
       true,
       allowedTools,
     );
-    if (parsed.response_format === 'json') return JSON.stringify({ task_id: taskId, next_run_at: executeAt });
     const planned = formatUnixForTimezone(executeAt, timezoneOffset);
+    if (parsed.response_format === 'json') return JSON.stringify({ task_id: taskId, next_run_at: executeAt, local_time: planned.local, timezone: planned.tzLabel });
     const notifyInfo = notifyMode === null
       ? (taskType === 'ai_instruction' ? 'AI decides' : 'always')
       : notifyMode;
@@ -7423,6 +7426,7 @@ const sendMessageThroughAiInternal = async (
   options?: {
     forcePro?: boolean;
     conversationMode?: boolean;
+    announceWorkerReport?: boolean;
     isConversationActive?: () => boolean;
     conversationReports?: ConversationReport[];
     conversationPlayback?: ConversationPlayback;
@@ -8320,7 +8324,7 @@ Before using a tool, briefly tell the user what you are going to do in ordinary 
   else if (!currentModelSupportsTools) delegationBlocker = 'the selected model does not support tool calls';
   else if (!options?.isDesktop) delegationBlocker = 'this connection does not support desktop delegation';
   const canDelegateConversationWork = !delegationBlocker;
-  const conversationPrompt = conversationMode ? conversationModePrompt(delegationBlocker) : '';
+  const conversationPrompt = conversationMode ? conversationModePrompt(delegationBlocker, options?.announceWorkerReport) : '';
   const proSystemPrompt = `${voicePromptHint}${buildSystemPrompt(`${roomIdentityPrompt}${promptContent}`, activePersona?.persona.name || toolUser.name || 'User', coreMemoryForPrompt, usesOrdinaryChatTools, undefined, includeIntuitionHint)}${playerInstructions}${pinnedHintForPrompt}${dynamicContextToolHint}${avatarPromptHint}${conversationPrompt}`;
 
   // executionMode больше не переключается на vision-pro/lite при наличии фото.
@@ -8355,7 +8359,7 @@ Before using a tool, briefly tell the user what you are going to do in ordinary 
     : [];
 
   let executionTools = conversationMode
-    ? canDelegateConversationWork ? [buildSpawnSubagentTool(undefined, true), ...backgroundSubagentControlTools] : []
+    ? canDelegateConversationWork && !options?.announceWorkerReport ? [buildSpawnSubagentTool(undefined, true), ...backgroundSubagentControlTools] : []
     : ordinaryChatTools;
 
   if (options?.scheduledTask) {
@@ -9426,14 +9430,14 @@ if (taskCompletion) {
       const partialContent = finishedEarly
         ? [fullDbHistory.trim(), streamContentBuffer.trim()].filter(Boolean).join('\n\n')
         : streamContentBuffer || fullDbHistory;
-      const abortedAnswer = interruption?.heard_text ?? (finishedEarly ? partialContent : answer && answer !== FALLBACK_ANSWER
+      const abortedAnswer = finishedEarly ? partialContent : answer && answer !== FALLBACK_ANSWER
         ? answer + '\n\n'+stopNotice
         : (partialContent
            ? partialContent + '\n\n'+stopNotice
-           : (err?.contextCompaction || toolUserMessages.length > 0 ? stopNotice : '')));
-      const abortedDbText = interruption?.heard_text ?? (finishedEarly ? partialContent : desktopConnectionFailure
+           : (err?.contextCompaction || toolUserMessages.length > 0 ? stopNotice : ''));
+      const abortedDbText = finishedEarly ? partialContent : desktopConnectionFailure
         ? [fullDbHistory, streamContentBuffer || (!fullDbHistory ? answer : ''), desktopConnectionFailure].filter(Boolean).join('\n\n')
-        : fullDbHistory || streamContentBuffer || abortedAnswer);
+        : fullDbHistory || streamContentBuffer || abortedAnswer;
       const abortedReasoning = finishedEarly
         ? [...reasoningParts, streamReasoningBuffer].map(part => part.trim()).filter(Boolean).join('\n\n') || null
         : reasoningParts.length > 0

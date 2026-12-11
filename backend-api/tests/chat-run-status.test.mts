@@ -21,7 +21,7 @@ const context:any={module:{exports:{}},exports:{},require,AbortController,consol
   setTimeout: () => ({ unref() {} }),
   markInterrupted:(userId:number, chatId:number, message:any, heardText:string) => {
     marked.push({userId, chatId, original:message, heardText});
-    return {...message, content:heardText};
+    return {...message, usage:{...message.usage,conversation_interrupted:{heard_text:heardText}}};
   },
   sendAi:(_owner:any,prompt:any,_chat:any,options:any)=>new Promise((resolve,reject)=>{calls.push({prompt,options,resolve,reject});}),};
 context.exports=context.module.exports;vm.createContext(context);vm.runInContext(built.outputFiles[0].text,context);
@@ -109,7 +109,9 @@ for (const [viewId, heard] of [['other-view','Heard.'],['speech-view','Unrelated
   await replacement;
 }
 assert.deepEqual(marked,[{userId:1,chatId:17,original,heardText:'Heard.'}]);
-assert.equal(events.find(event=>event.type==='chat_conversation_playback_interrupted')?.message.content,'Heard.');
+const interruptedMessage=events.find(event=>event.type==='chat_conversation_playback_interrupted')?.message;
+assert.equal(interruptedMessage.content,original.content);
+assert.equal(interruptedMessage.usage.conversation_interrupted.heard_text,'Heard.');
 const detachedParent = runChatSteps(18, [step], emitPlayback);
 const traceCallback = calls.at(-1).options.onBackgroundSubagentTrace;
 const traceBase = { tool_call_id:'same-task-first', subagent_id:'background-1', task:'Identical task' };

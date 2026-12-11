@@ -839,9 +839,7 @@ const MessageItem = React.memo(function MessageItem({
     </div>
   );
   const interruptedVoice = msg.usage?.conversation_interrupted;
-  const workContent = interruptedVoice
-    ? { answer: interruptedVoice.heard_text, messages: [] }
-    : splitWorkContent(displayedVariantContent, msg.intermediate_messages);
+  const workContent = splitWorkContent(displayedVariantContent, msg.intermediate_messages);
   const answer = isGenerating ? '' : workContent.answer;
   const hasAnswerBody = Boolean(answer.trim() || msg.images?.length || msg.attachments?.length || isEditing);
   const showReasoningDots = (isStreamingReasoning || isRegenerating) && !displayedVariantContent && !msg.tool_status;
@@ -892,7 +890,7 @@ const MessageItem = React.memo(function MessageItem({
       {msg.role === 'assistant' && <WorkLog
         key={`${msg.id}:${activeVariantIndex}`}
         messages={workContent.messages}
-        entries={interruptedVoice ? msg.work_log?.filter(entry => entry.type !== 'message') : msg.work_log}
+        entries={msg.work_log}
         calls={msg.tool_calls}
         subagents={msg.subagents}
         showTokens={showTokens}
@@ -3358,6 +3356,13 @@ function DesktopChatPage({viewId}:{viewId:string}) {
       if (event.type === 'chat_conversation_worker_ready' || event.type === 'chat_conversation_worker_consumed'
           || event.type === 'chat_conversation_worker_delivery' || event.type === 'chat_conversation_worker_delivery_failed') {
         const session = conversationRef.current;
+        if (event.type === 'chat_conversation_worker_ready') {
+          console.info('[conversation-worker] ready received', {
+            chatId: event.chat_id, workerId: event.worker_id,
+            activeChatId: session?.chatId, viewId: desktopView.viewId, reportViewId: event.view_id,
+            ownerMatches: event.owner_user_id === user?.id,
+          });
+        }
         if (!session || session.chatId !== event.chat_id) return;
         session.workerRevision++;
         if (event.type === 'chat_conversation_worker_ready') {
@@ -4366,6 +4371,16 @@ function DesktopChatPage({viewId}:{viewId:string}) {
 
   useEffect(() => {
     const conversation = conversationRef.current;
+    if (workerReady.length) {
+      console.info('[conversation-worker] delivery state', {
+        chatId: conversation?.chatId, workerId: workerReady[0], active: conversationActive,
+        speaking: conversation?.speaking, isRecording, isTranscribing, sending,
+        queuedTurns: conversationTurns.length, deliveryPending: Boolean(conversation?.delivery),
+        playback: ttsPlayback.status, confirmationPending: Boolean(confirmationComposer.comment),
+        scopeMatches: conversation?.epoch === composerScopeRef.current.epoch, roomCreated,
+        connection: api.getWebSocketConnectionState().status,
+      });
+    }
     if (!conversationActive || !conversation || conversation.epoch !== composerScopeRef.current.epoch
       || conversation.speaking || isRecording || isTranscribing || roomCreated
       || confirmationComposer.comment) return;

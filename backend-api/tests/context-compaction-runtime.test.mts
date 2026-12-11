@@ -229,7 +229,7 @@ try {
   mode = 'conversation';
   conversationReply = async body => {
     const tools = (body.tools ?? []).map((t: any) => t.function.name);
-    if (!tools.includes('spawn_subagent')) {
+    if (!tools.includes('spawn_subagent') && !String(body.messages.at(-1).content).includes('[Private conversation context]')) {
       exposedWorkerTools = tools;
       markEntered();
       await releaseWorker;
@@ -249,7 +249,7 @@ try {
       return talk('I will let you know.');
     }
     if (currentText.includes('[Private conversation context]')) {
-      assert.deepEqual(tools, ['spawn_subagent', 'clarify_subagent', 'cancel_subagent']);
+      assert.deepEqual(tools, currentText.includes('I could not hear that') ? ['spawn_subagent', 'clarify_subagent', 'cancel_subagent'] : []);
       assert.ok(currentText.includes('The check is complete.'));
       assert.ok(body.messages.some((m: any) => m.content === 'Second question'));
       if (currentText.includes('I could not hear that')) {
@@ -296,7 +296,9 @@ try {
   assert.equal(reports[0].view_id, 'desk');
   assert.equal(reports[0].voice_request_id, 'three');
   await Promise.race([speak('I could not hear that', 'four', { stream_id: reports[0].stream_id, heard_text: '' }), timedOut]);
-  assert.ok(events.some(e => e.type === 'chat_conversation_playback_interrupted' && e.message.content === ''));
+  assert.ok(events.some(e => e.type === 'chat_conversation_playback_interrupted'
+    && e.message.content === 'I finished checking the clock.'
+    && e.message.usage.conversation_interrupted.heard_text === ''));
   assert.equal(timeline(talkChat).at(-1)?.[1], 'The clock check finished.');
   conversationReply = undefined;
   assert.throws(() => conversationOptions(82, talkChat, 'desk', onEvent), /personal_chat/);

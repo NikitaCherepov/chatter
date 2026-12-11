@@ -6,7 +6,7 @@ import { TtsStreamError, type TtsProvider } from './tts-stream.js';
 type ElevenLabsConfig = { apiKey: string; model: string };
 type CatalogEntry = { id: string; name: string };
 type VoicePage = {
-  voices: Array<{ voice_id: string; name?: string | null }>;
+  voices: Array<{ voice_id: string; name?: string | null; category?: string }>;
   has_more: boolean;
   next_page_token?: string | null;
 };
@@ -27,6 +27,10 @@ async function requestElevenLabs(apiKey: string, path: string, init?: RequestIni
   if (codes.some(code => ['invalid_api_key', 'invalid_api_key_format'].includes(code))) {
     throw new TtsStreamError(response.status, 'tts_elevenlabs_invalid_key');
   }
+  if (response.status === 402) {
+    const libraryVoice = codes.includes('paid_plan_required') && /library voices/i.test(body?.detail?.message ?? '');
+    throw new TtsStreamError(402, libraryVoice ? 'tts_elevenlabs_library_voice_plan' : 'tts_elevenlabs_payment_required');
+  }
   switch (response.status) {
     case 401:
       throw new TtsStreamError(response.status, 'tts_elevenlabs_auth_error');
@@ -45,6 +49,7 @@ async function requestElevenLabs(apiKey: string, path: string, init?: RequestIni
 
 export async function listElevenLabsVoices(apiKey: string): Promise<CatalogEntry[]> {
   const entries = new Map<string, CatalogEntry>();
+  const premade = new Set<string>();
   const seenTokens = new Set<string>();
   const params = new URLSearchParams({ page_size: '100', include_total_count: 'false' });
   const signal = AbortSignal.timeout(30_000);
@@ -57,10 +62,11 @@ export async function listElevenLabsVoices(apiKey: string): Promise<CatalogEntry
     for (const voice of data.voices) {
       if (typeof voice?.voice_id === 'string' && voice.voice_id) {
         const name = typeof voice.name === 'string' ? voice.name.trim() : '';
+        if (voice.category === 'premade') premade.add(voice.voice_id);
         entries.set(voice.voice_id, { id: voice.voice_id, name: name || voice.voice_id });
       }
     }
-    if (!data.has_more) return [...entries.values()];
+    if (!data.has_more) return [...entries.values()].sort((a, b) => Number(premade.has(b.id)) - Number(premade.has(a.id)));
 
     const token = data.next_page_token;
     if (typeof token !== 'string' || !token || seenTokens.has(token)) {

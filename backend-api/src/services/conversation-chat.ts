@@ -33,6 +33,7 @@ export function endConversationWork(userId: number, chatId: number, viewId: stri
   if (!ownsPersonalChat(userId, chatId)) return;
   const key = viewKey(userId, chatId, viewId);
   const view = activeViews.get(key);
+  console.info('[conversation-worker] conversation ended', { chatId, viewId, active: view?.active });
   if (view) view.active = false;
   activeViews.delete(key);
   cancelBackgroundSubagents({ userId, chatId, viewId, namespace: 'conversation' });
@@ -86,6 +87,9 @@ export function conversationOptions(userId: number, chatId: number, viewId: unkn
       if (remaining.length) pendingReports.set(chatId, remaining);
       else pendingReports.delete(chatId);
       for (const { worker_id } of current.filter(report => consumed.has(report.worker_id))) {
+        console.info('[conversation-worker] report consumed', {
+          chatId, workerId: worker_id, viewId: clientViewId, announcement: worker_id === announcedWorkerId,
+        });
         emit({ type: 'chat_conversation_worker_consumed', chat_id: chatId, owner_user_id: userId, worker_id });
       }
     },
@@ -101,7 +105,13 @@ export function conversationOptions(userId: number, chatId: number, viewId: unkn
       }
     },
     onConversationWorkerResult(result: BackgroundSubagentResult) {
-      if (result.status === 'cancelled' || !view.active || !ownsPersonalChat(userId, chatId)) return;
+      if (result.status === 'cancelled' || !view.active || !ownsPersonalChat(userId, chatId)) {
+        console.info('[conversation-worker] report ignored', {
+          chatId, workerId: result.subagentId, viewId: clientViewId,
+          status: result.status, active: view.active, ownsChat: ownsPersonalChat(userId, chatId),
+        });
+        return;
+      }
       if (result.status === 'failed') console.warn('[conversation-worker] failed', { chatId, workerId: result.subagentId });
       const report = result.status === 'completed'
         ? result.result.answer.trim() || result.result.summary.trim()
@@ -113,6 +123,7 @@ export function conversationOptions(userId: number, chatId: number, viewId: unkn
       const current = pendingReports.get(chatId) ?? [];
       current.push(pending);
       pendingReports.set(chatId, current);
+      console.info('[conversation-worker] report ready', { chatId, workerId: pending.worker_id, viewId: clientViewId });
       emit(readyEvent(userId, chatId, pending));
     },
   };

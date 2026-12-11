@@ -89,6 +89,7 @@ test('preserves useful provider errors without exposing upstream details', async
   const cases = [
     [401, 'tts_elevenlabs_auth_error'],
     [403, 'tts_elevenlabs_access_denied'],
+    [402, 'tts_elevenlabs_payment_required'],
     [429, 'tts_elevenlabs_rate_limit'],
     [404, 'tts_elevenlabs_invalid_request'],
     [422, 'tts_elevenlabs_invalid_request'],
@@ -107,6 +108,14 @@ test('preserves useful provider errors without exposing upstream details', async
       fetch.mock.restore();
     }
   }
+});
+
+test('reports the library voice subscription restriction returned by the preview API', async t => {
+  t.mock.method(globalThis, 'fetch', async () => Response.json({
+    detail: { code: 'paid_plan_required', status: 'payment_required', message: 'Free users cannot use library voices via the API.' },
+  }, { status: 402 }));
+  await assert.rejects(collect(createElevenLabsProvider(() => config).stream(request, new AbortController().signal)),
+    { status: 402, message: 'tts_elevenlabs_library_voice_plan' });
 });
 
 test('propagates a cancelled speech request to the upstream', async (t) => {

@@ -653,6 +653,8 @@
       "elevenlabsInvalidKey": "ElevenLabs сообщил, что API-ключ недействителен.",
       "elevenlabsAccessDenied": "ElevenLabs запретил доступ к этому ресурсу (HTTP 403).",
       "catalogUnavailable": "Не удалось загрузить список из ElevenLabs.",
+      "libraryVoicePlan": "На бесплатном тарифе ElevenLabs этот библиотечный голос недоступен через API. Выберите стандартный голос ElevenLabs.",
+      "paymentRequired": "ElevenLabs требует оплаты. Проверьте тариф и остаток кредитов.",
       "elevenlabsAuthError": "ElevenLabs отклонил API-ключ. Проверьте, что ключ активен и у него есть нужные разрешения.",
       "elevenlabsRateLimit": "Достигнут лимит запросов ElevenLabs. Попробуйте чуть позже.",
       "elevenlabsInvalidRequest": "ElevenLabs отклонил запрос. Проверьте выбранные модель и голос.",

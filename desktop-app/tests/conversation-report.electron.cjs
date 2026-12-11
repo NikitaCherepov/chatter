@@ -68,6 +68,9 @@ async function exerciseWindow() {
     win.restore();
   }
   await wait('document.body.innerText.includes(' + JSON.stringify(spokenReport) + ')', 'visible report');
+  if (scenario === 'interruption') {
+    await wait('document.body.innerText.includes(' + JSON.stringify(checking) + ')', 'streamed text remains visible after interruption');
+  }
   assert.deepEqual(await js('window.spoken'), scenario === 'interruption'
     ? [checking, acknowledgement, spokenReport] : [checking, spokenReport]);
   if (scenario === 'barge-in') {
@@ -76,6 +79,10 @@ async function exerciseWindow() {
     await say(followup);
     await wait(heard(repeated), 'response to interruption during report audio');
     assert.deepEqual(await js('window.spoken'), [checking, spokenReport, repeated]);
+  }
+  if (scenario === 'interruption') {
+    await win.loadURL(win.webContents.getURL());
+    await wait('document.body.innerText.includes(' + JSON.stringify(checking) + ')', 'streamed text survives reloading the saved chat');
   }
   win.destroy();
 }
@@ -121,7 +128,8 @@ async function run(scenario, directory) {
       text = acknowledgement;
     } else if (speaker && String(last.content).startsWith(followup)) {
       text = repeated;
-    } else if (speaker && String(last.content).includes(workerResult)) {
+    } else if (String(last.content).includes(workerResult)) {
+      assert.equal(body.tools?.length ?? 0, 0, 'automatic announcements cannot delegate again');
       reportCalls++;
       text = spokenReport;
     } else if (speaker && last.role === 'tool') {
@@ -245,6 +253,10 @@ async function run(scenario, directory) {
     assert.equal(workerCalls, 1);
     assert.equal(reportCalls, 1);
     const history = chats.getChatMessages(81, chatId);
+    if (scenario === 'interruption') {
+      assert.equal(history.find(message => message.role === 'assistant')?.content, checking,
+        'interruption preserves the text received before audio finished playing');
+    }
     const expectedUsers = scenario === 'interruption' ? [task, interjection] : scenario === 'barge-in' ? [task, followup] : [task];
     assert.deepEqual(history.filter(m => m.role === 'user').map(m => m.content), expectedUsers);
     if (scenario === 'barge-in') assert.equal(history.at(-1).content, repeated);

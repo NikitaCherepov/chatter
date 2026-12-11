@@ -1454,14 +1454,14 @@ const messageRowToDto = (row: any): MessageDto => {
       timeline_index: row.timeline_index,
       user_id: row.user_id,
       role: row.role,
-      content: interrupted?.heard_text ?? row.content,
+      content: row.content,
       questionnaire_response: (() => {
         try { return JSON.parse((row as typeof row & { questionnaire_response: string | null }).questionnaire_response || 'null'); } catch { return null; }
       })(),
       reasoning_content: row.reasoning_content,
       tool_calls: parsedToolCalls,
-      intermediate_messages: interrupted ? [] : intermediateMessages,
-      work_log: interrupted ? workLog.filter(step => step.type !== 'message') : workLog,
+      intermediate_messages: intermediateMessages,
+      work_log: workLog,
       images: parsedImages,
       attachments: parsedAttachments,
       audio: interrupted ? null : parsedAudio,

@@ -23,6 +23,8 @@ const PREVIEW_ERROR_KEYS: ReadonlyMap<string, string> = new Map([
   ['tts_elevenlabs_invalid_key', 'integrations.cloudTts.elevenlabsInvalidKey'],
   ['tts_elevenlabs_access_denied', 'integrations.cloudTts.elevenlabsAccessDenied'],
   ['tts_catalog_error', 'integrations.cloudTts.catalogUnavailable'],
+  ['tts_elevenlabs_library_voice_plan', 'integrations.cloudTts.libraryVoicePlan'],
+  ['tts_elevenlabs_payment_required', 'integrations.cloudTts.paymentRequired'],
   ['tts_elevenlabs_auth_error', 'integrations.cloudTts.elevenlabsAuthError'],
   ['tts_elevenlabs_rate_limit', 'integrations.cloudTts.elevenlabsRateLimit'],
   ['tts_elevenlabs_invalid_request', 'integrations.cloudTts.elevenlabsInvalidRequest'],

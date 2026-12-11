@@ -8606,6 +8606,7 @@ wss.on('connection', (ws, req) => {
           client.accountId, chat_id, worker_id, view_id, voice_request_id, event => broadcastToChat(chat_id, event),
           typeof msg.preferred_model === 'string' ? msg.preferred_model.slice(0, 200) : undefined,
         );
+        console.info('[conversation-worker] delivery request', { chatId: chat_id, workerId: worker_id, status });
         ws.send(JSON.stringify({ type: 'chat_conversation_worker_delivery', chat_id, worker_id, view_id, voice_request_id, status }));
       } else if (msg.type === 'chat_conversation_end') {
         const { chat_id, view_id } = msg;

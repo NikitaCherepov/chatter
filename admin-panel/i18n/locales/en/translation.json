@@ -653,6 +653,8 @@
       "elevenlabsInvalidKey": "ElevenLabs reported that the API key is invalid.",
       "elevenlabsAccessDenied": "ElevenLabs denied access to this resource (HTTP 403).",
       "catalogUnavailable": "Could not load this list from ElevenLabs.",
+      "libraryVoicePlan": "ElevenLabs requires a paid plan for this library voice over the API. Select a premade ElevenLabs voice.",
+      "paymentRequired": "ElevenLabs requires payment. Check your plan and credit balance.",
       "elevenlabsAuthError": "ElevenLabs rejected this API key. Check that the selected key is active and has the required permissions.",
       "elevenlabsRateLimit": "ElevenLabs rate limit reached. Try again in a moment.",
       "elevenlabsInvalidRequest": "ElevenLabs rejected the request. Check the selected model and voice.",
