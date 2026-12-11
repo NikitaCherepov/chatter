@@ -271,7 +271,6 @@ const runSteps = async (
             if (update.message_id) deliver(event);
             else if (state.stream === buffer) emit(event);
           },
-          announceWorkerReport: step.kind === 'worker-result',
           conversationReports,
           isDesktop: true,
           externalAbortSignal: signal,

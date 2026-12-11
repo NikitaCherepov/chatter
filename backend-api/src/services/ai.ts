@@ -7429,7 +7429,6 @@ const sendMessageThroughAiInternal = async (
   options?: {
     forcePro?: boolean;
     conversationMode?: boolean;
-    announceWorkerReport?: boolean;
     isConversationActive?: () => boolean;
     conversationReports?: ConversationReport[];
     conversationPlayback?: ConversationPlayback;
@@ -8326,7 +8325,7 @@ Before using a tool, briefly tell the user what you are going to do in ordinary 
   else if (!currentModelSupportsTools) delegationBlocker = 'the selected model does not support tool calls';
   else if (!options?.isDesktop) delegationBlocker = 'this connection does not support desktop delegation';
   const canDelegateConversationWork = !delegationBlocker;
-  const conversationPrompt = conversationMode ? conversationModePrompt(delegationBlocker, options?.announceWorkerReport) : '';
+  const conversationPrompt = conversationMode ? conversationModePrompt(delegationBlocker) : '';
   const proSystemPrompt = `${voicePromptHint}${buildSystemPrompt(`${roomIdentityPrompt}${promptContent}`, activePersona?.persona.name || toolUser.name || 'User', coreMemoryForPrompt, usesOrdinaryChatTools, undefined, includeIntuitionHint)}${playerInstructions}${pinnedHintForPrompt}${dynamicContextToolHint}${avatarPromptHint}${conversationPrompt}`;
 
   // executionMode больше не переключается на vision-pro/lite при наличии фото.
@@ -8361,7 +8360,7 @@ Before using a tool, briefly tell the user what you are going to do in ordinary 
     : [];
 
   let executionTools = conversationMode
-    ? canDelegateConversationWork && !options?.announceWorkerReport ? [buildSpawnSubagentTool(undefined, true), ...backgroundSubagentControlTools] : []
+    ? canDelegateConversationWork ? [buildSpawnSubagentTool(undefined, true), ...backgroundSubagentControlTools] : []
     : ordinaryChatTools;
 
   if (options?.scheduledTask) {

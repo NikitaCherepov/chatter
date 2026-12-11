@@ -229,7 +229,7 @@ try {
   mode = 'conversation';
   conversationReply = async body => {
     const tools = (body.tools ?? []).map((t: any) => t.function.name);
-    if (!tools.includes('spawn_subagent') && !String(body.messages.at(-1).content).includes('[Private conversation context]')) {
+    if (!tools.includes('spawn_subagent')) {
       exposedWorkerTools = tools;
       markEntered();
       await releaseWorker;
@@ -249,7 +249,7 @@ try {
       return talk('I will let you know.');
     }
     if (currentText.includes('[Private conversation context]')) {
-      assert.deepEqual(tools, currentText.includes('I could not hear that') ? ['spawn_subagent', 'clarify_subagent', 'cancel_subagent'] : []);
+      assert.deepEqual(tools, ['spawn_subagent', 'clarify_subagent', 'cancel_subagent']);
       assert.ok(currentText.includes('The check is complete.'));
       assert.ok(body.messages.some((m: any) => m.content === 'Second question'));
       if (currentText.includes('I could not hear that')) {

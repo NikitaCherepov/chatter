@@ -128,8 +128,8 @@ async function run(scenario, directory) {
       text = acknowledgement;
     } else if (speaker && String(last.content).startsWith(followup)) {
       text = repeated;
-    } else if (String(last.content).includes(workerResult)) {
-      assert.equal(body.tools?.length ?? 0, 0, 'automatic announcements cannot delegate again');
+    } else if (speaker && String(last.content).includes(workerResult)) {
+      assert.ok(body.tools.some(tool => tool.function.name === 'clarify_subagent'), 'speaker retains its ordinary tools when receiving a report');
       reportCalls++;
       text = spokenReport;
     } else if (speaker && last.role === 'tool') {
