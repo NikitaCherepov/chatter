@@ -43,7 +43,7 @@ import { getChatMemorySettings, resolvePersonaForChat } from './memory-foundatio
 import { applyRoleplayRestrictions, isRoleplayToolAllowed, parseFeatureFlags } from './chat-roleplay.js';
 import { wrapUntrustedContent } from './web-reader.js';
 import { withPromptInjectionProtection, resolvePromptInjectionProtection, prepareProtectionMessages } from './prompt-injection-protection.js';
-import { sendIpcToDesktop, isDesktopOnline, sendToDesktop, waitForDesktop, withDesktopConnectionContext } from '../ws-clients.js';
+import { sendIpcToDesktop, isDesktopOnline, sendToDesktop, withDesktopConnectionContext } from '../ws-clients.js';
 import { waitForNoPendingPcConfirmations } from './pc-command-confirmations.js';
 import { findTransitRoute, searchNearby } from './transit.js';
 import { getCurrencyRates, formatRateForAi } from './currency.js';
@@ -4149,9 +4149,12 @@ type BackgroundToolContext = {
   onBackgroundSubagentTrace?: (trace: SubagentTraceEntry) => void | Promise<void>;
 };
 
-const runToolImplementation = async (user: UserRecord, timezoneOffset: number, toolName: string, argsRaw: string, aiCall: (requestPayload: Record<string, unknown>) => Promise<CompletionMeta>, generatedImages?: Array<{ image_base64: string; image_url?: string; prompt_used: string }>, displayStateSink?: { value: DisplayStatePayload | null }, desktopActionSink?: { value: DesktopActionPayload | null }, mapUpdateSink?: { value: MapUpdatePayload | null }, activeMacros?: Array<{ id: number; title: string; description?: string; commands: string[]; pinned?: boolean; return_output?: boolean }>, signal?: AbortSignal, subagentExtra?: BackgroundToolContext & { onDesktopUnavailable?: (error: Error) => void; onToolActivity?: (call: AgentToolActivity) => Promise<void> | void; chatId?: number; originMessageCursor?: number; manualModel?: any; subagentMode?: 'auto' | 'manual'; subagentReasoningLevel?: ReasoningLevel | null; onToolStatus?: (text: string) => Promise<void> | void; onDesktopAction?: (action: any) => Promise<void> | void; displayManifest?: { moods?: string[]; reactions?: string[] } | null; currentDisplayState?: DisplayStatePayload | null; avatarControlEnabled?: boolean; onSubagentTrace?: (trace: any) => void; onSubagentUsageCall?: (agentName: string, usage: TokenUsageCall) => void; onVisionUsageCall?: (usage: TokenUsageCall) => void; shouldStopForQuota?: (usage: TokenUsageCall) => boolean; availableToolDefs?: any[]; attachmentReadContext?: AttachmentReadContext; responseFileSink?: ResponseFileSink; currentModelSupportsVision?: boolean; directImageSink?: { items: DirectToolImage[] } }, autoRejectHitl?: boolean, userImages?: Array<{ base64: string; mimeType: string }>, billingUserId?: number) => {
+const runToolImplementation = async (user: UserRecord, timezoneOffset: number, toolName: string, argsRaw: string, aiCall: (requestPayload: Record<string, unknown>) => Promise<CompletionMeta>, generatedImages?: Array<{ image_base64: string; image_url?: string; prompt_used: string }>, displayStateSink?: { value: DisplayStatePayload | null }, desktopActionSink?: { value: DesktopActionPayload | null }, mapUpdateSink?: { value: MapUpdatePayload | null }, activeMacros?: Array<{ id: number; title: string; description?: string; commands: string[]; pinned?: boolean; return_output?: boolean }>, signal?: AbortSignal, subagentExtra?: BackgroundToolContext & { onToolActivity?: (call: AgentToolActivity) => Promise<void> | void; chatId?: number; originMessageCursor?: number; manualModel?: any; subagentMode?: 'auto' | 'manual'; subagentReasoningLevel?: ReasoningLevel | null; onToolStatus?: (text: string) => Promise<void> | void; onDesktopAction?: (action: any) => Promise<void> | void; displayManifest?: { moods?: string[]; reactions?: string[] } | null; currentDisplayState?: DisplayStatePayload | null; avatarControlEnabled?: boolean; onSubagentTrace?: (trace: any) => void; onSubagentUsageCall?: (agentName: string, usage: TokenUsageCall) => void; onVisionUsageCall?: (usage: TokenUsageCall) => void; shouldStopForQuota?: (usage: TokenUsageCall) => boolean; availableToolDefs?: any[]; attachmentReadContext?: AttachmentReadContext; responseFileSink?: ResponseFileSink; currentModelSupportsVision?: boolean; directImageSink?: { items: DirectToolImage[] } }, autoRejectHitl?: boolean, userImages?: Array<{ base64: string; mimeType: string }>, billingUserId?: number) => {
   throwIfAborted(signal);
-  const desktopReady = async () => { await waitForDesktop(user.id, signal); return true; };
+  const desktopReady = () => {
+    if (!isDesktopOnline(user.id)) throw new Error('desktop_not_connected');
+    return true;
+  };
   const parsed = JSON.parse(argsRaw || '{}');
   // Room runs: `user` is the INITIATOR (data privacy: their servers, desktop,
   // notes…), while COSTS (web-search quota, image generation) are billed to
@@ -7301,7 +7304,7 @@ export const runTool: typeof runToolImplementation = (...args) => {
   return withDesktopConnectionContext(user.id, progress => {
     const key = progress.status === 'waiting' ? 'desktopConnection.waiting' : progress.status === 'failed' ? 'desktopConnection.failed' : 'desktopConnection.restored';
     void Promise.resolve(extra?.onToolStatus?.(translateForLanguage(user.language, key, { attempt: progress.attempt, total: progress.maxAttempts }))).catch(() => {});
-  }, error => extra?.onDesktopUnavailable?.(error), () => runToolImplementation(...args));
+  }, () => runToolImplementation(...args));
 };
 
 
@@ -7638,7 +7641,6 @@ const sendMessageThroughAiInternal = async (
 
   let intuitionSnapshot: IntuitionSnapshot | null = null;
   const abortController = new AbortController();
-  let desktopConnectionFailure: string | undefined;
   if (!options?.isBackgroundTask) {
     activeGenerations.set(currentGenerationKey, abortController);
   }
@@ -8961,7 +8963,6 @@ const runOneToolCall = async (toolCall: any, emitStatus = true): Promise<Execute
             await safeOnToolCall({ ...liveCall, agent_tools: [...agentTools.values()] });
           } : undefined,
           onToolStatus: safeOnToolStatus,
-          onDesktopUnavailable: () => { desktopConnectionFailure = translateForLanguage(user.language, 'desktopConnection.failed'); abortController.abort(); },
           onDesktopAction: safeOnDesktopAction,
           onSubagentUsageCall: (agentName: string, usage: TokenUsageCall) => {
             subagentUsageCalls.push({ ...usage, agentName });
@@ -9267,10 +9268,6 @@ if (taskCompletion) {
     ? Math.floor(Number(options?.assistantTelegramChatId))
     : null;
   // Save full history to DB, даже если она ушла через коллбэк
-  if (desktopConnectionFailure) {
-    fullDbHistory = [fullDbHistory || (answer !== FALLBACK_ANSWER ? answer : ''), streamContentBuffer, desktopConnectionFailure].filter(Boolean).join('\n\n');
-    answer = fullDbHistory;
-  }
   const textToSave = fullDbHistory || answer;
   const reasoningContent = reasoningParts.length > 0 ? reasoningParts.join('\n\n').trim() : null;
   // Collect generated image URLs for assistant message
@@ -9375,7 +9372,6 @@ if (taskCompletion) {
     ...(options?.scheduledTask ? { task_result: taskCompletion, task_trace: iterations } : {}),
     final_reply_text: finalReplyText,
     ...(applyAborted ? { aborted: true } : {}),
-    ...(desktopConnectionFailure ? { connection_error: desktopConnectionFailure } : {}),
     reasoning_content: reasoningContent,
     chat_id: chatId,
     message_id: assistantMessageId,
@@ -9424,9 +9420,9 @@ if (taskCompletion) {
       // Generation stopped by user — soft abort.
       // Сохраняем всё что бот успел сделать (tool_calls, промежуточный текст, reasoning)
       // как обычное assistant-сообщение с пометкой aborted: true.
-      console.log(`[AI] Generation paused (${desktopConnectionFailure?'PC connection lost':err?.contextCompaction?'context compaction':'user cancellation'}), user ${userId} (soft-save)`);
+      console.log(`[AI] Generation paused (${err?.contextCompaction?'context compaction':'user cancellation'}), user ${userId} (soft-save)`);
 
-      const stopNotice=desktopConnectionFailure || (err?.contextCompaction ? translateForLanguage(user.language,'context.paused') : '_⏹ Generation stopped by user_');
+      const stopNotice=err?.contextCompaction ? translateForLanguage(user.language,'context.paused') : '_⏹ Generation stopped by user_';
       const partialContent = finishedEarly
         ? [fullDbHistory.trim(), streamContentBuffer.trim()].filter(Boolean).join('\n\n')
         : streamContentBuffer || fullDbHistory;
@@ -9435,9 +9431,7 @@ if (taskCompletion) {
         : (partialContent
            ? partialContent + '\n\n'+stopNotice
            : (err?.contextCompaction || toolUserMessages.length > 0 ? stopNotice : ''));
-      const abortedDbText = finishedEarly ? partialContent : desktopConnectionFailure
-        ? [fullDbHistory, streamContentBuffer || (!fullDbHistory ? answer : ''), desktopConnectionFailure].filter(Boolean).join('\n\n')
-        : fullDbHistory || streamContentBuffer || abortedAnswer;
+      const abortedDbText = finishedEarly ? partialContent : fullDbHistory || streamContentBuffer || abortedAnswer;
       const abortedReasoning = finishedEarly
         ? [...reasoningParts, streamReasoningBuffer].map(part => part.trim()).filter(Boolean).join('\n\n') || null
         : reasoningParts.length > 0
@@ -9519,7 +9513,6 @@ if (taskCompletion) {
         response_images: abortedImages.length > 0 ? abortedImages : undefined,
         response_attachments: responseFileSink.attachments.length > 0 ? responseFileSink.attachments : undefined,
         aborted: true,
-        ...(desktopConnectionFailure ? { connection_error: desktopConnectionFailure } : {}),
         tool_calls: savedToolCalls.length ? savedToolCalls : undefined,
         subagents: subagentTraces.length > 0 ? subagentTraces : undefined,
         usage: {

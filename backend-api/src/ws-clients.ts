@@ -45,18 +45,14 @@ export const WS_HEARTBEAT_GRACE_MS = 75_000;
 export const DESKTOP_RECONNECT_ATTEMPTS = 5;
 export const DESKTOP_RECONNECT_INTERVAL_MS = 10_000;
 export type DesktopReconnectProgress = { status: 'waiting' | 'connected' | 'failed'; attempt: number; maxAttempts: number };
-type DesktopConnectionContext = { userId: number; progress?: (value: DesktopReconnectProgress) => void; failure: { error?: Error; notify?: (error: Error) => void } };
+type DesktopConnectionContext = { userId: number; progress?: (value: DesktopReconnectProgress) => void };
 const desktopContext = new AsyncLocalStorage<DesktopConnectionContext>();
 const desktopWaiters = new Map<number, Set<() => void>>();
 const disconnectedIpc = new Map<number, WsClient['pendingIpc']>();
 export const isDesktopReconnectError = (error: unknown) => error instanceof Error && error.message === 'desktop_reconnect_exhausted';
 
-export async function withDesktopConnectionContext<T>(userId: number, progress: DesktopConnectionContext['progress'], failure: (error: Error) => void, action: () => Promise<T>): Promise<T> {
-  const parent = desktopContext.getStore();
-  const context: DesktopConnectionContext = { userId, progress, failure: parent?.userId === userId ? parent.failure : { notify: failure } };
-  const value = await desktopContext.run(context, action);
-  if (context.failure.error) throw context.failure.error;
-  return value;
+export async function withDesktopConnectionContext<T>(userId: number, progress: DesktopConnectionContext['progress'], action: () => Promise<T>): Promise<T> {
+  return desktopContext.run({ userId, progress }, action);
 }
 
 /** Wait only for availability. An already sent command is NEVER sent again. */
@@ -78,9 +74,7 @@ export function waitForDesktop(userId: number, signal?: AbortSignal, context = d
       if (attempt === DESKTOP_RECONNECT_ATTEMPTS) {
         report('failed');
         const error = new Error('desktop_reconnect_exhausted');
-        // Finish the wait before notifying an owner that may abort the run.
         complete(error);
-        if (context?.userId === userId && !context.failure.error) { context.failure.error = error; context.failure.notify?.(error); }
         return;
       }
       attempt++; report('waiting'); timer = setTimeout(retry, DESKTOP_RECONNECT_INTERVAL_MS);
@@ -101,13 +95,11 @@ const wsStateName = (state: number): string => {
 
 export async function sendIpcToDesktop(userId: number, ipcType: string, payload: any, timeoutMs = 30000, signal?: AbortSignal, onProgress?: (phase?: unknown) => void): Promise<any> {
   const context = desktopContext.getStore();
-  let client = wsClients.get(userId);
-  if (!client || client.ws.readyState !== WebSocket.OPEN || Date.now() - client.lastPongAt > WS_HEARTBEAT_GRACE_MS) {
-    await waitForDesktop(userId, signal, context);
-    client = wsClients.get(userId)!;
-  }
   // Если уже отменено — не отправляем вообще
   if (signal?.aborted) throw new DOMException('The user aborted a request.', 'AbortError');
+  let client = wsClients.get(userId);
+  if (!client || client.ws.readyState !== WebSocket.OPEN) throw new Error('desktop_not_connected');
+  if (Date.now() - client.lastPongAt > WS_HEARTBEAT_GRACE_MS) throw new Error('desktop_connection_stale');
 
   const requestId = crypto.randomUUID();
   const privatePayload = ipcType === 'transcribe_voice';

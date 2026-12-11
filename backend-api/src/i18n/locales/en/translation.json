@@ -171,7 +171,7 @@
   },
   "desktopConnection": {
     "waiting": "Waiting for the PC to reconnect — attempt {{attempt}} of {{total}}.",
-    "failed": "Could not reconnect to the PC. Work stopped; the received response has been kept.",
+    "failed": "Could not reconnect to the PC. The tool result is unavailable.",
     "restored": "PC connection restored. Continuing."
   }
 }
