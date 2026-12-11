@@ -1240,7 +1240,7 @@
       "voicePlaceholder": "Select a voice...",
       "preview": "Preview",
       "parallelPhrases": "Prepare the next sentence in parallel",
-      "parallelPhrasesHelp": "Send up to two sentences to OpenRouter at once to shorten pauses during playback and conversation.",
+      "parallelPhrasesHelp": "Send up to two sentences at once to shorten pauses during playback and conversation.",
       "speechVolume": "Speech volume",
       "effectsVolume": "Sound effects volume"
     },

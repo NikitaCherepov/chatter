@@ -9,7 +9,7 @@ import { settingsReads } from './settings-service';
 import i18n from '../i18n';
 import type { SpeechModelStatuses } from '../../main/speech-models';
 import { isDownloadableSpeechId, type DownloadableSpeechId } from '../../main/local-speech-catalog';
-import { fetchLocalTtsModels, fetchRemoteTtsProviders, getTtsModels, getTtsSettings, isLocalSpeechEngine, isLocalTtsModel, isServerSpeechModel, setTtsSettings, ttsPreview, ttsStopPreview, type TtsModel } from './tts';
+import { fetchLocalTtsModels, fetchRemoteTtsProviders, getTtsModels, getTtsSettings, isLocalSpeechEngine, isLocalTtsModel, isServerSpeechModel, setTtsSettings, supportsParallelSpeech, ttsPreview, ttsStopPreview, type TtsModel } from './tts';
 import { getDictationLanguageOptions, getDictationWarmOnStartup, setDictationWarmOnStartup, getSpeechRecognitionLanguage, getSpeechRecognitionSource, setSpeechRecognitionLanguage,
   setSpeechRecognitionSource, type SpeechRecognitionSource } from './speechRecognition';
 import { WAKE_WORD_CHOICES } from '../../main/wakeword-config';
@@ -170,7 +170,7 @@ export function createThemeSettingsSections(context: Context): Record<string, Th
         { id: 'warmOnStartup', key: keys.voice.warmOnStartup, type: 'toggle', groupId: 'synthesis',
           visible: isLocalSpeechEngine(String(draft.modelId)), help: t('settings.voice.warmOnStartupHelp') },
         { id: 'parallelPhrases', key: keys.voice.parallelPhrases, type: 'toggle', groupId: 'synthesis',
-          visible: String(draft.modelId).startsWith('openrouter:'), help: t('settings.voice.parallelPhrasesHelp') },
+          visible: supportsParallelSpeech(String(draft.modelId)), help: t('settings.voice.parallelPhrasesHelp') },
         ...(['volume', 'sfxVolume'] as const).map(id => ({ id, key: keys.voice[id], type: 'number' as const, groupId: 'synthesis', min: 0, max: 1, step: 0.05 })),
       ], draft, saved, t),
       edit: (draft, id, value) => {

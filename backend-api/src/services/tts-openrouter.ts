@@ -1,8 +1,7 @@
-import { spawn } from 'node:child_process';
 import { Readable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
 import type { ReadableStream } from 'node:stream/web';
 import { MIMEType } from 'node:util';
+import { decodeTtsAudio, ttsPcmSampleRate } from './tts-audio-decode.js';
 import { TtsStreamError, type TtsProvider } from './tts-stream.js';
 
 type OpenRouterSpeechConfig = {
@@ -11,7 +10,6 @@ type OpenRouterSpeechConfig = {
   voice?: string | null;
 };
 
-const sampleRate = 24000;
 const formats = ['wav', 'mp3', 'pcm'] as const;
 
 function speechApiError(status: number) {
@@ -68,34 +66,7 @@ function pcmInputArgs(mediaType: MIMEType) {
   if (!rate || !/^\d{4,6}$/.test(rate) || Number(rate) < 8000 || Number(rate) > 192000 || !/^[1-8]$/.test(channels)) {
     throw new Error('OpenRouter returned PCM without a supported sample rate or channel count');
   }
-  return Number(rate) === sampleRate && channels === '1' ? [] : ['-f', 's16le', '-ar', rate, '-ac', channels];
-}
-
-async function* decodeAudio(input: Readable, inputArgs: string[], signal: AbortSignal) {
-  const decoder = spawn('ffmpeg', [
-    '-hide_banner', '-loglevel', 'error', '-nostdin', '-xerror', '-protocol_whitelist', 'pipe',
-    ...inputArgs, '-i', 'pipe:0', '-f', 's16le', '-ac', '1', '-ar', String(sampleRate), 'pipe:1',
-  ], { signal, windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
-  const exited = new Promise<void>((resolve, reject) => {
-    decoder.once('error', reject);
-    decoder.once('close', code => {
-      if (code === 0) resolve();
-      else reject(new Error(`OpenRouter audio decoding failed (FFmpeg exit code ${code})`));
-    });
-  });
-  const transfer = pipeline(input, decoder.stdin, { signal });
-  // Observe both outcomes immediately, even while the consumer is reading stdout.
-  void exited.catch(() => {});
-  void transfer.catch(() => {});
-  try {
-    yield* decoder.stdout as AsyncIterable<Buffer>;
-    await exited;
-    await transfer;
-  } finally {
-    decoder.kill();
-    input.destroy();
-    await Promise.allSettled([exited, transfer]);
-  }
+  return Number(rate) === ttsPcmSampleRate && channels === '1' ? [] : ['-f', 's16le', '-ar', rate, '-ac', channels];
 }
 
 export function createOpenRouterStreamingProvider(
@@ -107,7 +78,7 @@ export function createOpenRouterStreamingProvider(
       const config = getConfig();
       return Boolean(config?.apiKey && config.model);
     },
-    sampleRate,
+    sampleRate: ttsPcmSampleRate,
     async *stream({ text, voiceId }, signal) {
       const config = getConfig();
       if (!config?.apiKey || !config.model) throw new Error('OpenRouter speech is not configured');
@@ -159,7 +130,7 @@ export function createOpenRouterStreamingProvider(
         }
 
         const body = Readable.fromWeb(response.body as ReadableStream<Uint8Array>, { signal: requestSignal });
-        if (inputArgs.length) yield* decodeAudio(body, inputArgs, requestSignal);
+        if (inputArgs.length) yield* decodeTtsAudio(body, inputArgs, requestSignal, 'OpenRouter');
         else yield* body as AsyncIterable<Buffer>;
       } finally {
         controller.abort();

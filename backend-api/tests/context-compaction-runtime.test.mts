@@ -244,7 +244,10 @@ try {
       assert.deepEqual(Object.keys(delegate.parameters.properties), ['task']);
     }
     if (currentText.includes('Second question')) return talk('Second answer.');
-    if (currentText.startsWith('Oh.')) return talk('I will let you know.');
+    if (currentText.startsWith('Oh.')) {
+      assert.ok(currentText.includes('The check is complete.'), 'an ordinary voice turn sees the finished worker report before automatic narration');
+      return talk('I will let you know.');
+    }
     if (currentText.includes('[Private conversation context]')) {
       assert.deepEqual(tools, ['spawn_subagent', 'clarify_subagent', 'cancel_subagent']);
       assert.ok(currentText.includes('The check is complete.'));

@@ -56,10 +56,7 @@ export function conversationOptions(userId: number, chatId: number, viewId: unkn
       if (!view.active || !ownsPersonalChat(userId, chatId)) return [];
       return (pendingReports.get(chatId) ?? [])
         .filter(report => report.view_id === clientViewId)
-        // A fresh report has its own speaker turn. An unrelated utterance must
-        // not acknowledge it just because the speaker successfully answered.
-        .filter(report => workerId !== undefined ? report.worker_id === workerId
-          : report.deliveryFailed || interruptedReports.has(report.worker_id))
+        .filter(report => workerId === undefined || report.worker_id === workerId)
         .map(({ worker_id, status, report }) => ({ worker_id, status, report }));
     },
     onConversationReportsInterrupted(reports: ConversationReport[]) {
@@ -76,10 +73,15 @@ export function conversationOptions(userId: number, chatId: number, viewId: unkn
       pendingReports.set(chatId, current);
       for (const report of restored) emit(readyEvent(userId, chatId, report));
     },
-    onConversationReportsConsumed(reports: ConversationReport[]) {
+    onConversationReportsConsumed(reports: ConversationReport[], announcedWorkerId?: string) {
       const current = pendingReports.get(chatId);
       if (!current) return;
-      const consumed = new Set(reports.map(report => report.worker_id));
+      // Every turn can see ready results. Only a dedicated announcement or a
+      // recovery turn acknowledges delivery; a casual reply may skip the result.
+      const visible = new Set(reports.map(report => report.worker_id));
+      const consumed = new Set(current.filter(report => visible.has(report.worker_id)
+        && (report.worker_id === announcedWorkerId || report.deliveryFailed || interruptedReports.has(report.worker_id)))
+        .map(report => report.worker_id));
       const remaining = current.filter(report => !consumed.has(report.worker_id));
       if (remaining.length) pendingReports.set(chatId, remaining);
       else pendingReports.delete(chatId);
@@ -131,6 +133,7 @@ export function deliverConversationWorkerResult(
     options: {
       ...options,
       getConversationReports: () => options.getConversationReports(workerId),
+      onConversationReportsConsumed: reports => options.onConversationReportsConsumed(reports, workerId),
       isVoice: true, clientViewId: viewId, voiceRequestId, preferredModel, skipUserHistory: true, countAsUserMessage: false,
     },
   }], emit);

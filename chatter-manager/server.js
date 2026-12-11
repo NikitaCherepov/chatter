@@ -3614,10 +3614,10 @@ async function handleRequest(req, res, localControl = false) {
     } catch { return sendJson(res, 400, { error: 'decision_request_failed' }); }
   }
 
-  if (pathname === '/api/cloud-tts/settings' && ['GET', 'PUT'].includes(req.method)) {
+  if (['/api/cloud-tts/settings', '/api/elevenlabs-tts/settings'].includes(pathname) && ['GET', 'PUT'].includes(req.method)) {
     try {
       const body = req.method === 'PUT' ? JSON.stringify(await readJson(req)) : undefined;
-      const runtime = await backendInternalRequest('/internal/admin/cloud-tts/settings', {
+      const runtime = await backendInternalRequest(pathname.replace('/api/', '/internal/admin/'), {
         method: req.method,
         body,
       });
@@ -3627,12 +3627,24 @@ async function handleRequest(req, res, localControl = false) {
     }
   }
 
-  if (req.method === 'POST' && pathname === '/api/cloud-tts/preview') {
+  if (req.method === 'POST' && pathname === '/api/elevenlabs-tts/catalog') {
+    try {
+      return sendJson(res, 200, await backendInternalRequest('/internal/admin/elevenlabs-tts/catalog', {
+        method: 'POST',
+        body: JSON.stringify(await readJson(req)),
+        timeoutMs: 35000,
+      }));
+    } catch (error) {
+      return sendJson(res, error.status || 502, { error: error.message || 'elevenlabs_tts_catalog_failed' });
+    }
+  }
+
+  if (req.method === 'POST' && ['/api/cloud-tts/preview', '/api/elevenlabs-tts/preview'].includes(pathname)) {
     const connection = new AbortController();
     const stop = () => connection.abort();
     res.once('close', stop);
     try {
-      const audio = await backendInternalRequest('/internal/admin/cloud-tts/preview', {
+      const audio = await backendInternalRequest(pathname.replace('/api/', '/internal/admin/'), {
         method: 'POST',
         body: JSON.stringify(await readJson(req)),
         responseType: 'buffer',

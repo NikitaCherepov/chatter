@@ -87,7 +87,7 @@ export type CloudTtsSettings = {
   model: string;
 };
 
-export type OpenRouterTtsSettings = {
+export type VaultTtsSettings = {
   apiKeyId: number | null;
   model: string;
   voice: string;

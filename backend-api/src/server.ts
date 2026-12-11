@@ -159,6 +159,8 @@ import { resolveAudioFile, saveTtsAudio } from './services/audio-storage.js';
 import { cartesiaStreamingProvider, isCartesiaConfigured, fetchCartesiaVoices, generateTtsAudio } from './services/tts-cartesia.js';
 import { pcmWave, TtsStreamError, TtsStreams, type TtsProvider } from './services/tts-stream.js';
 import { cloudTtsInput, cloudTtsProvider, getCloudTtsSettings, updateCloudTtsSettings } from './services/cloud-tts.js';
+import { listElevenLabsModels, listElevenLabsVoices } from './services/tts-elevenlabs.js';
+import { modelApiKey } from './services/model-settings.js';
 import type { MessageAudio } from './types.js';
 import type { DesktopActionPayload, UserRecord } from './types.js';
 import {
@@ -3460,6 +3462,8 @@ function serverVoiceProviders() {
   ]);
   const openrouter = cloudTtsProvider();
   if (openrouter) providers.set(openrouter.id, openrouter);
+  const elevenlabs = cloudTtsProvider(getCloudTtsSettings('elevenlabs'), 'elevenlabs');
+  if (elevenlabs) providers.set(elevenlabs.id, elevenlabs);
   return providers;
 }
 
@@ -5851,43 +5855,62 @@ app.get('/internal/admin/transcription/settings', internalAuth, (_req, res) => {
   return res.json(getTranscriptionSettings());
 });
 
-app.get('/internal/admin/cloud-tts/settings', internalAuth, (_req, res) => res.json(getCloudTtsSettings()));
-
-app.put('/internal/admin/cloud-tts/settings', internalAuth, (req, res) => {
-  try { return res.json(updateCloudTtsSettings(req.body)); }
-  catch (error) { return res.status(400).json({ error: error instanceof Error ? error.message : 'bad_cloud_tts_settings' }); }
-});
-
-app.post('/internal/admin/cloud-tts/preview', internalAuth, async (req, res) => {
-  const text = req.body?.text;
-  if (typeof text !== 'string' || !text.trim() || text.length > 300) return res.status(400).json({ error: 'invalid_tts_text' });
-  let settings;
-  try { settings = cloudTtsInput(req.body); }
-  catch (error) { return res.status(400).json({ error: error instanceof Error ? error.message : 'bad_cloud_tts_settings' }); }
-  const provider = cloudTtsProvider(settings);
-  if (!provider?.available()) return res.status(400).json({ error: 'tts_not_configured' });
-  const connection = new AbortController();
-  const stop = () => connection.abort();
-  res.once('close', stop);
+app.post('/internal/admin/elevenlabs-tts/catalog', internalAuth, async (req, res) => {
+  const id = req.body?.apiKeyId;
+  if (!Number.isSafeInteger(id) || id <= 0) return res.status(400).json({ error: 'api_key_not_found' });
+  const key = modelApiKey(id);
+  if (!key) return res.status(400).json({ error: 'api_key_not_found' });
   try {
-    const blocks: Buffer[] = [];
-    let size = 0;
-    for await (const chunk of provider.stream({ provider: provider.id, voiceId: settings.voice || '__default__', language: '', text },
-      AbortSignal.any([connection.signal, AbortSignal.timeout(60000)]))) {
-      size += chunk.length;
-      if (size > 12 * 1024 * 1024) throw Error('tts_audio_too_large');
-      blocks.push(Buffer.from(chunk));
-    }
-    if (!size || size % 2) throw Error('tts_invalid_audio');
-    return res.type('audio/wav').set('Cache-Control', 'no-store').send(pcmWave(blocks, provider.sampleRate));
+    const [models, voices] = await Promise.all([listElevenLabsModels(key), listElevenLabsVoices(key)]);
+    return res.json({ models, voices });
   } catch (error) {
-    if (!connection.signal.aborted) {
-      console.error('[tts/admin-preview]', error instanceof Error ? error.message : 'tts_preview_error');
-      return res.status(error instanceof TtsStreamError ? error.status : 502)
-        .json({ error: error instanceof TtsStreamError ? error.message : 'tts_preview_error' });
-    }
-  } finally { res.removeListener('close', stop); }
+    return res.status(error instanceof TtsStreamError ? error.status : 502)
+      .json({ error: error instanceof TtsStreamError ? error.message : 'tts_catalog_error' });
+  }
 });
+
+for (const vendor of ['openrouter', 'elevenlabs'] as const) {
+  const base = vendor === 'openrouter' ? '/internal/admin/cloud-tts' : '/internal/admin/elevenlabs-tts';
+  app.get(base + '/settings', internalAuth, (_req, res) => res.json(getCloudTtsSettings(vendor)));
+
+  app.put(base + '/settings', internalAuth, (req, res) => {
+    try { return res.json(updateCloudTtsSettings(req.body, vendor)); }
+    catch (error) { return res.status(400).json({ error: error instanceof Error ? error.message : 'bad_cloud_tts_settings' }); }
+  });
+
+  app.post(base + '/preview', internalAuth, async (req, res) => {
+    const text = req.body?.text;
+    if (typeof text !== 'string' || !text.trim() || text.length > 300) return res.status(400).json({ error: 'invalid_tts_text' });
+    let settings;
+    try { settings = cloudTtsInput(req.body, vendor); }
+    catch (error) { return res.status(400).json({ error: error instanceof Error ? error.message : 'bad_cloud_tts_settings' }); }
+    const provider = cloudTtsProvider(settings, vendor);
+    if (!provider?.available()) return res.status(400).json({ error: 'tts_not_configured' });
+    const connection = new AbortController();
+    const stop = () => connection.abort();
+    res.once('close', stop);
+    try {
+      const blocks: Buffer[] = [];
+      let size = 0;
+      const voiceId = settings.voice || (vendor === 'elevenlabs' ? (await provider.voices())[0]?.id : '__default__');
+      if (!voiceId) return res.status(400).json({ error: 'voice_id_required' });
+      for await (const chunk of provider.stream({ provider: provider.id, voiceId, language: '', text },
+        AbortSignal.any([connection.signal, AbortSignal.timeout(60000)]))) {
+        size += chunk.length;
+        if (size > 12 * 1024 * 1024) throw Error('tts_audio_too_large');
+        blocks.push(Buffer.from(chunk));
+      }
+      if (!size || size % 2) throw Error('tts_invalid_audio');
+      return res.type('audio/wav').set('Cache-Control', 'no-store').send(pcmWave(blocks, provider.sampleRate));
+    } catch (error) {
+      if (!connection.signal.aborted) {
+        console.error('[tts/admin-preview]', error instanceof Error ? error.message : 'tts_preview_error');
+        return res.status(error instanceof TtsStreamError ? error.status : 502)
+          .json({ error: error instanceof TtsStreamError ? error.message : 'tts_preview_error' });
+      }
+    } finally { res.removeListener('close', stop); }
+  });
+}
 
 app.put('/internal/admin/transcription/settings', internalAuth, (req, res) => {
   try {
@@ -6467,6 +6490,7 @@ app.get('/internal/admin/api-keys/:id/used-by', internalAuth, async (req, res) =
       ...decisionKeyUsage(keyId),
       ...getTranscriptionApiKeyUsage(keyId),
       ...(getCloudTtsSettings().apiKeyId === keyId ? ['OpenRouter TTS'] : []),
+      ...(getCloudTtsSettings('elevenlabs').apiKeyId === keyId ? ['ElevenLabs TTS'] : []),
     ])] });
   } catch (error: any) {
     res.status(500).json({ error: error.message || 'internal_error' });
@@ -6506,6 +6530,7 @@ app.delete('/internal/admin/api-keys/:id', internalAuth, async (req, res) => {
       replaceDecisionKey(keyId, replacementIdNum);
       replaceTranscriptionApiKeyReference(keyId, replacementIdNum);
       if (getCloudTtsSettings().apiKeyId === keyId) updateCloudTtsSettings({ apiKeyId: replacementIdNum });
+      if (getCloudTtsSettings('elevenlabs').apiKeyId === keyId) updateCloudTtsSettings({ apiKeyId: replacementIdNum }, 'elevenlabs');
       replaceModelKeyReference(keyId, replacementIdNum);
       if (replacementIdNum === null) {
         db.prepare('UPDATE model_overrides SET selected_api_key_id = NULL WHERE selected_api_key_id = ?').run(keyId);

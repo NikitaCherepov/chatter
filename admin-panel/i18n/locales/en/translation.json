@@ -470,7 +470,7 @@
       },
       "cloud-tts": {
         "name": "Cloud TTS",
-        "description": "Cloud speech with Cartesia and OpenRouter",
+        "description": "Cloud speech with Cartesia, OpenRouter, and ElevenLabs",
         "group": "Media"
       },
       "image-generation": {
@@ -641,12 +641,17 @@
       "statsLastFailure": "Last failure"
     },
     "cloudTts": {
-      "pageDescription": "Cloud speech synthesis with Cartesia and OpenRouter.",
+      "pageDescription": "Cloud speech synthesis with Cartesia, OpenRouter, and ElevenLabs.",
       "sectionTitle": "Cartesia",
       "sectionIntro": "The key is stored server-side only and used by the backend for voice listing and audio generation.",
       "apiKeyLabel": "Cartesia API key",
       "modelLabel": "Model",
       "provider": "Provider settings",
+      "elevenlabsIntro": "Choose a speech model and a voice from the account linked to the stored ElevenLabs API key.",
+      "firstAccountVoice": "First voice in the account",
+      "elevenlabsAuthError": "ElevenLabs rejected this API key. Check that the selected key is active and has the required permissions.",
+      "elevenlabsRateLimit": "ElevenLabs rate limit reached. Try again in a moment.",
+      "elevenlabsInvalidRequest": "ElevenLabs rejected the request. Check the selected model and voice.",
       "openrouterIntro": "Choose a speech model and voice for Chatter to use with a stored API key.",
       "voice": "Voice",
       "selectVoice": "Search voices",

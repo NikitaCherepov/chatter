@@ -22,7 +22,7 @@ let wakeEnabled = false, wake = { words: ['alexa'], sensitivity: 50 };
 let browser = { concurrency: 2, searchEnabled: true, readerEnabled: true };
 let memory = { automatic_memory: false, result_limit: null as number | null, admin_result_limit: 7, effective_result_limit: 7 };
 let ui = { show_tokens: true, browser_confirm_open: true, browser_confirm_click: true, browser_confirm_fill: true, browser_human_typing: true };
-let tts = { modelId: 'piper', voiceId: 'ru', volume: 0.3, sfxVolume: 0.3, warmOnStartup: false };
+let tts = { modelId: 'piper', voiceId: 'ru', volume: 0.3, sfxVolume: 0.3, warmOnStartup: false, parallelPhrases: false };
 let recognitionSource = 'local', dictationWarmOnStartup = false;
 const recognitionLanguages: Record<string, string> = { local: 'ja', 'gigaam-multi': 'fr' };
 let gigaInstalled = false, multiInstalled = false, multiRuntimeAvailable = true;
@@ -73,6 +73,7 @@ vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL('../src/renderer/l
   if (name === './app-settings') return { saveAppUiSettings: async (patch: any) => { writes.push(['ui', patch]); ui = { ...ui, ...patch }; return { settings: { ...ui } }; } };
   if (name.endsWith('/i18n')) return { default: { resolvedLanguage: 'en' } };
   if (name === './tts') return { fetchLocalTtsModels: async () => voices.filter(model => model.id !== 'builtin'), fetchRemoteTtsProviders: async () => { if (offline) throw new Error('offline'); return []; }, getTtsModels: () => voices,
+    supportsParallelSpeech: () => false, isServerSpeechModel: () => false,
     isLocalTtsModel: (id: string) => voices.some(model => model.id === id),
     isLocalSpeechEngine: (id: string) => speechCatalog.isLocalSpeechId(id) || id === fixturePackageId,
     getTtsSettings: () => ({ ...tts }), setTtsSettings: (value: any) => { writes.push(['tts', { ...value }]); tts = value; },

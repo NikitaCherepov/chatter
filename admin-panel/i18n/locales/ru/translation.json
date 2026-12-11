@@ -470,7 +470,7 @@
       },
       "cloud-tts": {
         "name": "Cloud TTS",
-        "description": "Облачная озвучка через Cartesia и OpenRouter",
+        "description": "Облачная озвучка через Cartesia, OpenRouter и ElevenLabs",
         "group": "Медиа"
       },
       "image-generation": {
@@ -641,12 +641,17 @@
       "statsLastFailure": "Последняя ошибка"
     },
     "cloudTts": {
-      "pageDescription": "Облачная озвучка через Cartesia и OpenRouter.",
+      "pageDescription": "Облачная озвучка через Cartesia, OpenRouter и ElevenLabs.",
       "sectionTitle": "Cartesia",
       "sectionIntro": "Ключ хранится только на сервере и используется backend для получения голосов и генерации аудио.",
       "apiKeyLabel": "Cartesia API-ключ",
       "modelLabel": "Модель",
       "provider": "Настройки провайдера",
+      "elevenlabsIntro": "Выберите модель синтеза и голос из аккаунта, к которому привязан сохранённый ключ ElevenLabs.",
+      "firstAccountVoice": "Первый голос в аккаунте",
+      "elevenlabsAuthError": "ElevenLabs отклонил API-ключ. Проверьте, что ключ активен и у него есть нужные разрешения.",
+      "elevenlabsRateLimit": "Достигнут лимит запросов ElevenLabs. Попробуйте чуть позже.",
+      "elevenlabsInvalidRequest": "ElevenLabs отклонил запрос. Проверьте выбранные модель и голос.",
       "openrouterIntro": "Выберите модель озвучки, голос и сохранённый API-ключ для Chatter.",
       "voice": "Голос",
       "selectVoice": "Поиск голосов",

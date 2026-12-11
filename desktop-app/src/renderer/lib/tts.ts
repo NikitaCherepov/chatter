@@ -461,8 +461,12 @@ async function playSavedSpeech(url: string, volume: number, current: () => boole
   await audioManager.playBuffer(audio, volume, false, () => { if (current()) playbackStarted(); }, () => paused, true);
 }
 
+export function supportsParallelSpeech(model: string) {
+  return model.startsWith('openrouter:') || model.startsWith('elevenlabs:');
+}
+
 function phraseOptions(model: string, settings: TtsSettings) {
-  return model.startsWith('openrouter:') && settings.parallelPhrases ? { parallel_phrases: true } : {};
+  return supportsParallelSpeech(model) && settings.parallelPhrases ? { parallel_phrases: true } : {};
 }
 
 async function playServerSpeechRequest(request: ServerTtsStreamRequest, volume: number, current: () => boolean,

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { api } from '../../../lib/api';
-import type { ApiKey, CloudTtsSettings, OpenRouterTtsSettings } from '../../../lib/types';
+import type { ApiKey, CloudTtsSettings, VaultTtsSettings } from '../../../lib/types';
 import { FormField } from '../../ui/FormField/FormField';
 import { Input } from '../../ui/Input/Input';
 import { Select } from '../../ui/Select/Select';
@@ -11,14 +11,22 @@ import styles from './IntegrationsPage.module.css';
 
 const CUSTOM_MODEL = '__custom__';
 const CUSTOM_VOICE = '__custom__';
-const SETTINGS_URL = '/api/cloud-tts/settings';
+const PROVIDERS = {
+  openrouter: { name: 'OpenRouter', baseUrl: '/api/cloud-tts' },
+  elevenlabs: { name: 'ElevenLabs', baseUrl: '/api/elevenlabs-tts' },
+} as const;
 const PREVIEW_ERROR_KEYS: ReadonlyMap<string, string> = new Map([
   ['tts_openrouter_auth_error', 'integrations.cloudTts.previewAuthError'],
   ['tts_openrouter_rate_limit', 'integrations.cloudTts.previewRateLimit'],
   ['tts_openrouter_invalid_request', 'integrations.cloudTts.previewInvalidRequest'],
+  ['tts_elevenlabs_auth_error', 'integrations.cloudTts.elevenlabsAuthError'],
+  ['tts_elevenlabs_rate_limit', 'integrations.cloudTts.elevenlabsRateLimit'],
+  ['tts_elevenlabs_invalid_request', 'integrations.cloudTts.elevenlabsInvalidRequest'],
 ]);
 
-type SpeechModel = { id: string; name: string; voices: string[] };
+type CatalogItem = { id: string; name: string };
+type SpeechModel = CatalogItem & { voices: string[] };
+type ElevenLabsCatalog = { models: CatalogItem[]; voices: CatalogItem[] };
 
 export function CloudTtsPage({
   settings,
@@ -46,12 +54,13 @@ export function CloudTtsPage({
         options={[
           { value: 'cartesia', label: 'Cartesia' },
           { value: 'openrouter', label: 'OpenRouter' },
+          { value: 'elevenlabs', label: 'ElevenLabs' },
         ]}
       />
     </FormField>
   );
-  if (provider === 'openrouter') {
-    return <OpenRouterTtsPage providerSelect={providerSelect} onBack={onBack} />;
+  if (provider === 'openrouter' || provider === 'elevenlabs') {
+    return <VaultTtsPage key={provider} provider={provider} providerSelect={providerSelect} onBack={onBack} />;
   }
 
   return (
@@ -90,12 +99,19 @@ export function CloudTtsPage({
   );
 }
 
-function OpenRouterTtsPage({ providerSelect, onBack }: { providerSelect: ReactNode; onBack: () => void }) {
+function VaultTtsPage({ provider, providerSelect, onBack }: {
+  provider: keyof typeof PROVIDERS;
+  providerSelect: ReactNode;
+  onBack: () => void;
+}) {
   const { t } = useTranslation();
-  const [saved, setSaved] = useState<OpenRouterTtsSettings | null>(null);
-  const [draft, setDraft] = useState<OpenRouterTtsSettings | null>(null);
+  const { name, baseUrl } = PROVIDERS[provider];
+  const isElevenLabs = provider === 'elevenlabs';
+  const [saved, setSaved] = useState<VaultTtsSettings | null>(null);
+  const [draft, setDraft] = useState<VaultTtsSettings | null>(null);
   const [keys, setKeys] = useState<ApiKey[]>([]);
-  const [models, setModels] = useState<SpeechModel[]>([]);
+  const [openRouterModels, setOpenRouterModels] = useState<SpeechModel[]>([]);
+  const [elevenLabsCatalog, setElevenLabsCatalog] = useState<ElevenLabsCatalog | null>(null);
   const [customModel, setCustomModel] = useState(false);
   const [customVoice, setCustomVoice] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -112,7 +128,7 @@ function OpenRouterTtsPage({ providerSelect, onBack }: { providerSelect: ReactNo
     const controller = new AbortController();
     const { signal } = controller;
     void Promise.all([
-      api<OpenRouterTtsSettings>(SETTINGS_URL, { signal }),
+      api<VaultTtsSettings>(`${baseUrl}/settings`, { signal }),
       api<ApiKey[]>('/api/api-keys', { signal }),
     ]).then(([settings, apiKeys]) => {
       if (signal.aborted) return;
@@ -122,14 +138,34 @@ function OpenRouterTtsPage({ providerSelect, onBack }: { providerSelect: ReactNo
     }).catch((error: Error) => {
       if (!signal.aborted) setSaveState(error.message);
     });
-    void api<{ data: SpeechModel[] }>('/api/openrouter/speech-models', { signal })
-      .then(({ data }) => { if (!signal.aborted) setModels(data); })
-      .catch((error: Error) => { if (!signal.aborted) setCatalogError(error.message); });
+    if (!isElevenLabs) {
+      void api<{ data: SpeechModel[] }>('/api/openrouter/speech-models', { signal })
+        .then(({ data }) => { if (!signal.aborted) setOpenRouterModels(data); })
+        .catch((error: Error) => { if (!signal.aborted) setCatalogError(error.message); });
+    }
     return () => {
       controller.abort();
       previewRequest.current?.abort();
     };
-  }, []);
+  }, [baseUrl, isElevenLabs]);
+
+  const apiKeyId = draft?.apiKeyId;
+
+  useEffect(() => {
+    if (!isElevenLabs || !apiKeyId) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    void api<ElevenLabsCatalog>(`${baseUrl}/catalog`, {
+      method: 'POST',
+      body: JSON.stringify({ apiKeyId }),
+      signal,
+    }).then((catalog) => {
+      if (!signal.aborted) setElevenLabsCatalog(catalog);
+    }).catch((error: Error) => {
+      if (!signal.aborted) setCatalogError(error.message);
+    });
+    return () => controller.abort();
+  }, [apiKeyId, baseUrl, isElevenLabs]);
 
   useEffect(() => {
     const player = audioRef.current;
@@ -141,13 +177,17 @@ function OpenRouterTtsPage({ providerSelect, onBack }: { providerSelect: ReactNo
   }, [audio]);
 
   const changed = JSON.stringify(draft) !== JSON.stringify(saved);
+  const models = isElevenLabs ? elevenLabsCatalog?.models ?? [] : openRouterModels;
   const selectedModel = models.find(({ id }) => id === draft?.model);
-  const voices = selectedModel?.voices ?? [];
-  const useVoiceInput = !voices.length || customVoice || Boolean(draft?.voice && !voices.includes(draft.voice));
+  const openRouterVoices = openRouterModels.find(({ id }) => id === draft?.model)?.voices ?? [];
+  const voices = isElevenLabs
+    ? elevenLabsCatalog?.voices ?? []
+    : openRouterVoices.map((voice) => ({ id: voice, name: voice }));
+  const useVoiceInput = !voices.length || customVoice || Boolean(draft?.voice && !voices.some(({ id }) => id === draft.voice));
   const ready = Boolean(draft?.apiKeyId && draft.model.trim());
   const busy = saving || previewing;
 
-  function patchDraft(patch: Partial<OpenRouterTtsSettings>) {
+  function patchDraft(patch: Partial<VaultTtsSettings>) {
     setDraft((current) => current && { ...current, ...patch });
     setSaveState('');
     setAudio(null);
@@ -160,7 +200,7 @@ function OpenRouterTtsPage({ providerSelect, onBack }: { providerSelect: ReactNo
     setSaving(true);
     setSaveState('');
     try {
-      const settings = await api<OpenRouterTtsSettings>(SETTINGS_URL, {
+      const settings = await api<VaultTtsSettings>(`${baseUrl}/settings`, {
         method: 'PUT',
         body: JSON.stringify(draft),
       });
@@ -182,7 +222,7 @@ function OpenRouterTtsPage({ providerSelect, onBack }: { providerSelect: ReactNo
     setAudio(null);
     setPreviewError('');
     try {
-      const response = await fetch('/api/cloud-tts/preview', {
+      const response = await fetch(`${baseUrl}/preview`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -219,8 +259,8 @@ function OpenRouterTtsPage({ providerSelect, onBack }: { providerSelect: ReactNo
     >
       <section className={styles.fieldSection}>
         <div className={styles.sectionTitle}>
-          <h3>OpenRouter</h3>
-          <p>{t('integrations.cloudTts.openrouterIntro')}</p>
+          <h3>{name}</h3>
+          <p>{t(isElevenLabs ? 'integrations.cloudTts.elevenlabsIntro' : 'integrations.cloudTts.openrouterIntro')}</p>
         </div>
         <div className={styles.fields}>
           {providerSelect}
@@ -230,7 +270,16 @@ function OpenRouterTtsPage({ providerSelect, onBack }: { providerSelect: ReactNo
                 <Select
                   disabled={busy}
                   value={draft.apiKeyId ? String(draft.apiKeyId) : 'none'}
-                  onChange={(value) => patchDraft({ apiKeyId: value === 'none' ? null : Number(value) })}
+                  onChange={(value) => {
+                    const nextKeyId = value === 'none' ? null : Number(value);
+                    if (nextKeyId === apiKeyId) return;
+                    if (isElevenLabs) {
+                      setElevenLabsCatalog(null);
+                      setCatalogError('');
+                      setCustomVoice(false);
+                    }
+                    patchDraft({ apiKeyId: nextKeyId, ...(isElevenLabs ? { voice: '' } : {}) });
+                  }}
                   options={[
                     { value: 'none', label: t('security.apiKeySelectPlaceholder') },
                     ...keys.map((key) => ({ value: String(key.id), label: key.name, hint: key.key_prefix })),
@@ -249,8 +298,8 @@ function OpenRouterTtsPage({ providerSelect, onBack }: { providerSelect: ReactNo
                   onChange={(model) => {
                     setCustomModel(model === CUSTOM_MODEL);
                     if (model !== CUSTOM_MODEL && model !== draft.model) {
-                      setCustomVoice(false);
-                      patchDraft({ model, voice: '' });
+                      if (!isElevenLabs) setCustomVoice(false);
+                      patchDraft({ model, ...(isElevenLabs ? {} : { voice: '' }) });
                     }
                   }}
                   placeholder={t('models.billing.searchModelPlaceholder')}
@@ -262,12 +311,16 @@ function OpenRouterTtsPage({ providerSelect, onBack }: { providerSelect: ReactNo
                     className={styles.customModelInput}
                     disabled={busy}
                     value={draft.model}
-                    onChange={(event) => patchDraft({ model: event.target.value, voice: '' })}
-                    placeholder="provider/model"
+                    onChange={(event) => patchDraft({ model: event.target.value, ...(isElevenLabs ? {} : { voice: '' }) })}
+                    placeholder={isElevenLabs ? 'eleven_multilingual_v2' : 'provider/model'}
                     aria-label={t('integrations.imageGeneration.customModelLabel')}
                   />
                 )}
-                {catalogError && <p className={styles.checkError}>{catalogError}</p>}
+                {catalogError && (
+                  <p className={styles.checkError} role="alert">
+                    {t(PREVIEW_ERROR_KEYS.get(catalogError) ?? catalogError)}
+                  </p>
+                )}
               </FormField>
               <FormField label={t('integrations.cloudTts.voice')}>
                 {voices.length > 0 && (
@@ -276,8 +329,8 @@ function OpenRouterTtsPage({ providerSelect, onBack }: { providerSelect: ReactNo
                     disabled={busy}
                     value={useVoiceInput ? CUSTOM_VOICE : draft.voice}
                     options={[
-                      { value: '', label: t('integrations.cloudTts.defaultVoice') },
-                      ...voices.map((voice) => ({ value: voice, label: voice })),
+                      { value: '', label: t(isElevenLabs ? 'integrations.cloudTts.firstAccountVoice' : 'integrations.cloudTts.defaultVoice') },
+                      ...voices.map(({ id, name }) => ({ value: id, label: name, hint: id === name ? undefined : id })),
                       { value: CUSTOM_VOICE, label: t('integrations.cloudTts.customVoice') },
                     ]}
                     onChange={(voice) => {
@@ -295,7 +348,7 @@ function OpenRouterTtsPage({ providerSelect, onBack }: { providerSelect: ReactNo
                     disabled={busy}
                     value={draft.voice}
                     onChange={(event) => patchDraft({ voice: event.target.value })}
-                    placeholder={t('integrations.cloudTts.voicePlaceholder')}
+                    placeholder={t(isElevenLabs ? 'integrations.cloudTts.firstAccountVoice' : 'integrations.cloudTts.voicePlaceholder')}
                   />
                 )}
               </FormField>

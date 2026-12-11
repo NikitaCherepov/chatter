@@ -24,7 +24,7 @@ import { useAuth } from '../lib/auth';
 import * as api from '../lib/api';
 import { PromptCatalog, PromptSelection } from './PromptCatalog';
 import promptStyles from './PromptCatalog.module.scss';
-import { getTtsModels, getTtsSettings, isLocalSpeechEngine, isLocalTtsModel, setTtsSettings, ttsPreview, getVoicesForModel, fetchRemoteTtsProviders, fetchLocalTtsModels } from '../lib/tts';
+import { getTtsModels, getTtsSettings, isLocalSpeechEngine, isLocalTtsModel, setTtsSettings, supportsParallelSpeech, ttsPreview, getVoicesForModel, fetchRemoteTtsProviders, fetchLocalTtsModels } from '../lib/tts';
 import type { TtsModel, TtsSettings } from '../lib/tts';
 import { DEFAULT_LOCAL_VOICE, DOWNLOADABLE_SPEECH_IDS, isDownloadableSpeechId, type DownloadableSpeechId } from '../../main/local-speech-catalog';
 import type { SpeechModelStatus } from '../../main/speech-models';
@@ -2587,7 +2587,7 @@ export function SettingsModal({
                 </TtsVoicePicker>}
               </div>}
 
-              {ttsSettings.modelId.startsWith('openrouter:') && (
+              {supportsParallelSpeech(ttsSettings.modelId) && (
                 <div className={s.fieldGroup} style={{ gridColumn: '1 / -1' }}>
                   <div className={settingsRows.row}>
                     <div className={settingsRows.text}>
