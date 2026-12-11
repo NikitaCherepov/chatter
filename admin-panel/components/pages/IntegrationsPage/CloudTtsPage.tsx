@@ -19,6 +19,10 @@ const PREVIEW_ERROR_KEYS: ReadonlyMap<string, string> = new Map([
   ['tts_openrouter_auth_error', 'integrations.cloudTts.previewAuthError'],
   ['tts_openrouter_rate_limit', 'integrations.cloudTts.previewRateLimit'],
   ['tts_openrouter_invalid_request', 'integrations.cloudTts.previewInvalidRequest'],
+  ['tts_elevenlabs_permission_error', 'integrations.cloudTts.elevenlabsPermission'],
+  ['tts_elevenlabs_invalid_key', 'integrations.cloudTts.elevenlabsInvalidKey'],
+  ['tts_elevenlabs_access_denied', 'integrations.cloudTts.elevenlabsAccessDenied'],
+  ['tts_catalog_error', 'integrations.cloudTts.catalogUnavailable'],
   ['tts_elevenlabs_auth_error', 'integrations.cloudTts.elevenlabsAuthError'],
   ['tts_elevenlabs_rate_limit', 'integrations.cloudTts.elevenlabsRateLimit'],
   ['tts_elevenlabs_invalid_request', 'integrations.cloudTts.elevenlabsInvalidRequest'],
@@ -26,7 +30,7 @@ const PREVIEW_ERROR_KEYS: ReadonlyMap<string, string> = new Map([
 
 type CatalogItem = { id: string; name: string };
 type SpeechModel = CatalogItem & { voices: string[] };
-type ElevenLabsCatalog = { models: CatalogItem[]; voices: CatalogItem[] };
+type ElevenLabsCatalog = { models: CatalogItem[]; voices: CatalogItem[]; errors?: { models?: string; voices?: string } };
 
 export function CloudTtsPage({
   settings,
@@ -184,6 +188,8 @@ function VaultTtsPage({ provider, providerSelect, onBack }: {
     ? elevenLabsCatalog?.voices ?? []
     : openRouterVoices.map((voice) => ({ id: voice, name: voice }));
   const useVoiceInput = !voices.length || customVoice || Boolean(draft?.voice && !voices.some(({ id }) => id === draft.voice));
+  const modelError = catalogError || elevenLabsCatalog?.errors?.models;
+  const voiceError = elevenLabsCatalog?.errors?.voices;
   const ready = Boolean(draft?.apiKeyId && draft.model.trim());
   const busy = saving || previewing;
 
@@ -316,9 +322,9 @@ function VaultTtsPage({ provider, providerSelect, onBack }: {
                     aria-label={t('integrations.imageGeneration.customModelLabel')}
                   />
                 )}
-                {catalogError && (
+                {modelError && (
                   <p className={styles.checkError} role="alert">
-                    {t(PREVIEW_ERROR_KEYS.get(catalogError) ?? catalogError)}
+                    {t(PREVIEW_ERROR_KEYS.get(modelError) ?? modelError)}
                   </p>
                 )}
               </FormField>
@@ -351,6 +357,7 @@ function VaultTtsPage({ provider, providerSelect, onBack }: {
                     placeholder={t(isElevenLabs ? 'integrations.cloudTts.firstAccountVoice' : 'integrations.cloudTts.voicePlaceholder')}
                   />
                 )}
+                {voiceError && <p className={styles.checkError} role="alert">{t(PREVIEW_ERROR_KEYS.get(voiceError) ?? voiceError)}</p>}
               </FormField>
               <FormField label={t('integrations.cloudTts.previewText')}>
                 <div className={styles.inputWithAction}>

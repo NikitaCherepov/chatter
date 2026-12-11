@@ -159,7 +159,7 @@ import { resolveAudioFile, saveTtsAudio } from './services/audio-storage.js';
 import { cartesiaStreamingProvider, isCartesiaConfigured, fetchCartesiaVoices, generateTtsAudio } from './services/tts-cartesia.js';
 import { pcmWave, TtsStreamError, TtsStreams, type TtsProvider } from './services/tts-stream.js';
 import { cloudTtsInput, cloudTtsProvider, getCloudTtsSettings, updateCloudTtsSettings } from './services/cloud-tts.js';
-import { listElevenLabsModels, listElevenLabsVoices } from './services/tts-elevenlabs.js';
+import { elevenLabsCatalog } from './services/tts-elevenlabs.js';
 import { modelApiKey } from './services/model-settings.js';
 import type { MessageAudio } from './types.js';
 import type { DesktopActionPayload, UserRecord } from './types.js';
@@ -5860,13 +5860,7 @@ app.post('/internal/admin/elevenlabs-tts/catalog', internalAuth, async (req, res
   if (!Number.isSafeInteger(id) || id <= 0) return res.status(400).json({ error: 'api_key_not_found' });
   const key = modelApiKey(id);
   if (!key) return res.status(400).json({ error: 'api_key_not_found' });
-  try {
-    const [models, voices] = await Promise.all([listElevenLabsModels(key), listElevenLabsVoices(key)]);
-    return res.json({ models, voices });
-  } catch (error) {
-    return res.status(error instanceof TtsStreamError ? error.status : 502)
-      .json({ error: error instanceof TtsStreamError ? error.message : 'tts_catalog_error' });
-  }
+  return res.json(await elevenLabsCatalog(key));
 });
 
 for (const vendor of ['openrouter', 'elevenlabs'] as const) {

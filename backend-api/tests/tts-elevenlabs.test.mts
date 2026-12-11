@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
-const { createElevenLabsProvider, listElevenLabsModels, listElevenLabsVoices } = await import('../src/services/tts-elevenlabs.ts');
+const { createElevenLabsProvider, elevenLabsCatalog, listElevenLabsModels, listElevenLabsVoices } = await import('../src/services/tts-elevenlabs.ts');
 
 const config = { apiKey: 'fixture-key', model: 'eleven_multilingual_v2' };
 const request = { provider: 'elevenlabs', text: 'Привет!', voiceId: 'selected-voice', language: 'ru' };
@@ -43,6 +43,23 @@ test('loads named voices across pages independently for each API key', async (t)
   assert.deepEqual(calls, ['fixture-key:null', 'fixture-key:second+/=', 'other-key:null']);
 });
 
+test('a restricted key can load either half of the catalog independently', async (t) => {
+  for (const blocked of ['models', 'voices']) {
+    const fetch = t.mock.method(globalThis, 'fetch', async (url: string) => {
+      if (url.includes('/' + blocked)) return Response.json({ detail: { code: 'unauthorized', status: 'missing_permissions' } }, { status: 401 });
+      return Response.json(url.includes('/models') ? [{ model_id: 'm', can_do_text_to_speech: true }]
+        : { voices: [{ voice_id: 'v' }], has_more: false });
+    });
+    try {
+      const result = await elevenLabsCatalog(config.apiKey);
+      const other = blocked === 'voices' ? 'models' : 'voices';
+      assert.equal(result.errors[blocked as 'models' | 'voices'], 'tts_elevenlabs_permission_error');
+      assert.equal(result.errors[other], undefined);
+      assert.equal(result[other].length, 1);
+    } finally { fetch.mock.restore(); }
+  }
+});
+
 test('rejects repeated pagination tokens', async (t) => {
   const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({
     voices: [], has_more: true, next_page_token: 'same-token',
@@ -71,7 +88,7 @@ test('preserves useful provider errors without exposing upstream details', async
   const provider = createElevenLabsProvider(() => config);
   const cases = [
     [401, 'tts_elevenlabs_auth_error'],
-    [403, 'tts_elevenlabs_auth_error'],
+    [403, 'tts_elevenlabs_access_denied'],
     [429, 'tts_elevenlabs_rate_limit'],
     [404, 'tts_elevenlabs_invalid_request'],
     [422, 'tts_elevenlabs_invalid_request'],

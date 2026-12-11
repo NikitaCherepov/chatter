@@ -19,11 +19,19 @@ async function requestElevenLabs(apiKey: string, path: string, init?: RequestIni
   const response = await fetch(`${baseUrl}${path}`, { ...init, headers, redirect: 'error' });
   if (response.ok) return response;
 
-  await response.body?.cancel().catch(() => {});
+  const body = await response.json().catch(() => null);
+  const codes = [body?.detail?.code, body?.detail?.status];
+  if (codes.some(code => ['missing_permissions', 'insufficient_permissions', 'permission_denied'].includes(code))) {
+    throw new TtsStreamError(response.status, 'tts_elevenlabs_permission_error');
+  }
+  if (codes.some(code => ['invalid_api_key', 'invalid_api_key_format'].includes(code))) {
+    throw new TtsStreamError(response.status, 'tts_elevenlabs_invalid_key');
+  }
   switch (response.status) {
     case 401:
-    case 403:
       throw new TtsStreamError(response.status, 'tts_elevenlabs_auth_error');
+    case 403:
+      throw new TtsStreamError(response.status, 'tts_elevenlabs_access_denied');
     case 429:
       throw new TtsStreamError(response.status, 'tts_elevenlabs_rate_limit');
     case 400:
@@ -73,6 +81,17 @@ export async function listElevenLabsModels(apiKey: string): Promise<CatalogEntry
       id: model.model_id,
       name: (typeof model.name === 'string' && model.name.trim()) || model.model_id,
     }));
+}
+
+export async function elevenLabsCatalog(key: string) {
+  async function load(list: (key: string) => Promise<CatalogEntry[]>) {
+    try { return { items: await list(key), error: undefined }; }
+    catch (error) {
+      return { items: [], error: error instanceof TtsStreamError ? error.message : 'tts_catalog_error' };
+    }
+  }
+  const [models, voices] = await Promise.all([load(listElevenLabsModels), load(listElevenLabsVoices)]);
+  return { models: models.items, voices: voices.items, errors: { models: models.error, voices: voices.error } };
 }
 
 export function createElevenLabsProvider(getConfig: () => ElevenLabsConfig | null | undefined): TtsProvider {
