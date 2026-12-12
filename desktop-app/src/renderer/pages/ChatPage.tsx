@@ -7186,15 +7186,13 @@ function DesktopChatPage({viewId}:{viewId:string}) {
           </motion.div>
         </div>
 
-        {!sidebarCollapsed && (
-            <button className={s.sidebarNewChat} onClick={() => void handleCreateChat()} title={t('chat.sidebar.newChat')}>
-              <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-                <line x1="7" y1="1" x2="7" y2="13" />
-                <line x1="1" y1="7" x2="13" y2="7" />
-              </svg>
-              <span>{t('chat.sidebar.newChat')}</span>
-            </button>
-        )}
+        <button type="button" className={s.sidebarNewChat} onClick={() => void handleCreateChat()} title={t('chat.sidebar.newChat')}>
+          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+            <line x1="7" y1="1" x2="7" y2="13" />
+            <line x1="1" y1="7" x2="13" y2="7" />
+          </svg>
+          <span>{t('chat.sidebar.newChat')}</span>
+        </button>
 
         {/* Search input */}
         <motion.div
