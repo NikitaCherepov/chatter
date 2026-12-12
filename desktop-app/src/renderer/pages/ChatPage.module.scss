@@ -2684,7 +2684,8 @@
   &:focus-within { border-color: var(--accent-icon); }
   & > :not(.composerInputSlot) { margin-bottom: 0; }
   .composerInputSlot { order: -1; flex: 1 0 100%; }
-  .textarea { padding: calc(2px * var(--appearance-density, 1)) 0 calc(4px * var(--appearance-density, 1)); border: 0; background: transparent; min-height: 32px; }
+  .textarea, .voicePartial { padding: calc(2px * var(--appearance-density, 1)) 0 calc(4px * var(--appearance-density, 1)); }
+  .textarea { border: 0; background: transparent; min-height: 32px; }
   .sendIcon {
     order: 3;
     margin-left: 0;
@@ -2819,12 +2820,9 @@
   border: 1px solid var(--border-input);
   background-color: var(--bg-input);
   color: var(--text-body);
-  font-size: calc(14px * var(--appearance-ui-scale, 1));
   resize: none;
   outline: none;
   min-height: 42px;
-  max-height: 120px;
-  line-height: 1.5;
 
   &::placeholder {
     color: var(--text-hint);
@@ -2839,22 +2837,53 @@
   padding-left: calc(32px * var(--appearance-density, 1));
 }
 
-.voicePartial {
-  color: var(--text-secondary);
-  font-size: 0.9em;
-  overflow-wrap: anywhere;
-  padding: 0.25em 0.5em;
-}
-
 .composerInputSlot {
-  &:has(.voicePartial) { flex-direction: column; }
   position: relative;
   flex: 1;
   min-width: 0;
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
 
-  .textarea {
+  .textarea, .voicePartial {
     width: 100%;
+    font-size: calc(14px * var(--appearance-ui-scale, 1));
+    line-height: 1.5;
+  }
+
+  .textarea { grid-area: 1 / 1; max-height: 120px; }
+  .textarea:placeholder-shown:has(+ .voicePartial) {
+    caret-color: transparent;
+    &::placeholder { color: transparent; }
+    & + .voicePartial { grid-area: 1 / 1; }
+  }
+}
+
+// Keep the newest words visible even when the composer changes width.
+.voicePartial, .conversationCaption output {
+  align-self: start;
+  align-content: unsafe end;
+  max-height: 5lh;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.voicePartial {
+  @include motion.reveal(2px);
+  box-sizing: content-box;
+  color: var(--text-secondary);
+  pointer-events: none;
+
+  &::after {
+    content: '';
+    display: inline-block;
+    width: 2px;
+    height: 1em;
+    margin-left: 3px;
+    vertical-align: -0.14em;
+    background: var(--accent-icon);
+    border-radius: 2px;
+    @media (prefers-reduced-motion: no-preference) { animation: mic-pulse 1.2s ease-in-out infinite; }
   }
 }
 
@@ -2916,8 +2945,9 @@
   gap: 2px;
   min-width: 0;
   flex: 1;
+  @media (prefers-reduced-motion: no-preference) { transition: opacity 130ms ease-out; }
   strong { font-weight: 600; }
-  output { color: var(--text-muted); overflow-wrap: anywhere; }
+  output { color: var(--text-muted); }
 }
 
 .micIconRecording {
@@ -3823,4 +3853,7 @@
   }
 }
 
-.main:has(> [data-send-flight]) .textarea::placeholder { color: transparent; }
+.main:has(> [data-send-flight]) {
+  .textarea::placeholder { color: transparent; }
+  .conversationCaption { opacity: 0; transition: none; }
+}

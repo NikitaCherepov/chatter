@@ -1580,6 +1580,8 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const [voiceTranscript, setVoiceTranscript] = useState<{ id: number; text: string; epoch: number } | null>(null);
   const [voicePartial, setVoicePartial] = useState('');
+  const voicePreviewRef = useRef<HTMLOutputElement>(null);
+  const conversationCaptionRef = useRef<HTMLDivElement>(null);
   const voiceStreamRef = useRef<ReturnType<typeof startStreamingDictation>>();
   const manualVoiceRef = useRef({ id: 0, pending: false });
   const recordingStreamRef = useRef<MediaStream | null>(null);
@@ -3557,6 +3559,12 @@ function DesktopChatPage({viewId}:{viewId:string}) {
             ...(event.questionnaire_response ? { questionnaire_response: event.questionnaire_response } : {}),
           };
           const text = event.text;
+          // Interrupting a spoken reply skips the optimistic send and arrives here directly.
+          if (tempId === undefined && conversationRef.current?.chatId === event.chat_id
+            && event.view_id === desktopView.viewId && event.sender_user_id === user?.id
+            && text && !event.images?.length && !event.attachments?.length && !event.questionnaire_response) {
+            captureSendOrigin(messageId, conversationCaptionRef.current);
+          }
           setMessages(previous => {
             if (messageId !== tempId && previous.some(message => message.id === messageId)) return previous;
             if (tempId !== undefined && pendingUserMessageIdByChatRef.current.get(event.chat_id) === tempId) {
@@ -3896,7 +3904,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
         }
       }
     });
-  }, [user?.id, desktopView.viewId, notifyAssistantResponse, refreshContextTokens, t, cancelVoiceReply, createVoiceReply, syncLiveVoice, clearSendWatchdog, applyAvatarState, promoteChat, messageCache, setMessages, setSending, setShowTyping, setTypingIdentity]);
+  }, [user?.id, desktopView.viewId, captureSendOrigin, notifyAssistantResponse, refreshContextTokens, t, cancelVoiceReply, createVoiceReply, syncLiveVoice, clearSendWatchdog, applyAvatarState, promoteChat, messageCache, setMessages, setSending, setShowTyping, setTypingIdentity]);
 
   const prepareComposerAttachments = useCallback(() => {
     if (attachedImages.length > maxImageCount) {
@@ -3919,31 +3927,32 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   const handleSend = useCallback(async (textOverride?: string, voice?: 'wake-word' | 'conversation', playback?: api.ConversationPlayback) => {
     const text = (textOverride ?? input).trim();
     const conversation = voice === 'conversation';
-    const hasImages = !conversation && attachedImages.length > 0;
-    const hasDocuments = !conversation && attachedDocuments.length > 0;
+    const isVoice = voice !== undefined;
+    const keepDraft = conversation || (voice === 'wake-word' && !!input.trim());
+    const hasImages = !keepDraft && attachedImages.length > 0;
+    const hasDocuments = !keepDraft && attachedDocuments.length > 0;
     if (!viewChatId || (!text && !hasImages && !hasDocuments) || sending
       || (!conversation && composerBusyRef.current) || manualVoiceRef.current.pending) return;
-    const attachments = conversation ? {} : prepareComposerAttachments();
+    const attachments = keepDraft ? {} : prepareComposerAttachments();
     if (!attachments) return;
 
     const tempUserId = -Date.now();
-    if (textOverride === undefined && text && !hasImages && !hasDocuments) {
-      captureSendOrigin(tempUserId, textareaRef.current);
+    if ((textOverride === undefined || isVoice) && text && !hasImages && !hasDocuments) {
+      const source = conversation ? conversationCaptionRef.current
+        : isVoice ? voicePreviewRef.current ?? textareaRef.current : textareaRef.current;
+      captureSendOrigin(tempUserId, source);
     }
-    const isVoice = voice !== undefined;
-    if (!conversation) setInput('');
+    if (!keepDraft) {
+      setInput('');
+      setAttachedImages([]);
+      setAttachedDocuments([]);
+    }
     setSending(true);
     setTypingIdentity(roomCreated ? null : expectedTypingIdentity);
     setShowTyping(true);
 
     // Dice Roll Mode: запускаем анимацию сразу при отправке
     if (diceRollEnabled) startDiceRollAnimation();
-
-    // Clear attached images and documents immediately
-    if (!conversation) {
-      setAttachedImages([]);
-      setAttachedDocuments([]);
-    }
 
     const displayText = text || (hasImages ? '[Image]' : '') || (hasDocuments ? '[Document]' : '');
     // Build temporary images for user message (preview URLs from attached files)
@@ -4469,6 +4478,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     : isTranscribing ? 'chat.composer.callTranscribing'
     : ttsPlayback.status === 'playing' ? 'chat.composer.callSpeaking'
     : sending ? 'chat.composer.callThinking' : 'chat.composer.callListening');
+  const voicePreview = !confirmationComposer.comment && voiceInputActive ? voicePartial || conversationStatus : '';
   const micLabel = t(conversationMuted ? 'chat.composer.callUnmute' : 'chat.composer.callMute');
   const endLabel = t('chat.composer.callEnd');
   const openLabel = t('chat.composer.callOpen');
@@ -5130,7 +5140,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
       textareaRef.current.style.height = 'auto';
       textareaRef.current.style.height = Math.min(textareaRef.current.scrollHeight, 120) + 'px';
     }
-  }, [input, confirmationComposer.comment?.text, confirmationComposer.comment?.id]);
+  }, [input, conversationActive, confirmationComposer.comment?.text, confirmationComposer.comment?.id]);
 
   // ── PixelAvatar: system reactions + IPC bridge ────────────────────────────
 
@@ -5189,16 +5199,10 @@ function DesktopChatPage({viewId}:{viewId:string}) {
           try {
             const text = await finishVoiceRecording(audioBlob, isCurrent);
             if (!isCurrent() || !text) return;
-            if (!voiceBusyRef.current.sending) {
-              setInput(text);
-              setTimeout(() => {
-                if (!isCurrent()) return;
-                void playSfx('voice_end.mp3');
-                void handleSendRef.current(text, 'wake-word');
-              }, 0);
-            } else {
-              setInput(prev => prev ? `${prev} ${text}` : text);
-            }
+            void playSfx('voice_end.mp3');
+            void handleSendRef.current(text, 'wake-word').then(sent => {
+              if (!sent && isCurrent()) setInput(prev => prev ? `${prev} ${text}` : text);
+            });
           } catch (error) {
             if (isCurrent()) {
               console.error('[speech] Transcription failed:', error);
@@ -8776,7 +8780,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
               {conversationActive && !confirmationComposer.comment ? (
                 <div className={s.conversationBar}>
                   <Icon name="voice" size={22} />
-                  <div className={s.conversationCaption}>
+                  <div ref={conversationCaptionRef} className={s.conversationCaption}>
                     <strong role="status">{conversationStatus}</strong>
                     {voicePartial && <output>{voicePartial}</output>}
                   </div>
@@ -8827,7 +8831,6 @@ function DesktopChatPage({viewId}:{viewId:string}) {
 
               <BackgroundActivityManager chatId={viewChatId} />
               <div className={s.composerInputSlot}>
-                {voicePartial && <output className={s.voicePartial} aria-live="polite">{voicePartial}</output>}
                 <textarea
                   ref={textareaRef}
                   className={s.textarea}
@@ -8839,6 +8842,9 @@ function DesktopChatPage({viewId}:{viewId:string}) {
                   rows={1}
                   disabled={confirmationComposer.comment ? confirmationComposer.busy : sending && !canFollowUp && confirmationCards.length === 0}
                 />
+                {voicePreview && (
+                  <output ref={voicePreviewRef} className={s.voicePartial} aria-live="polite">{voicePreview}</output>
+                )}
               </div>
 
               {canFollowUp && hasDraft && <div className={s.followupComposeActions}>
