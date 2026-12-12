@@ -4478,7 +4478,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     : isTranscribing ? 'chat.composer.callTranscribing'
     : ttsPlayback.status === 'playing' ? 'chat.composer.callSpeaking'
     : sending ? 'chat.composer.callThinking' : 'chat.composer.callListening');
-  const voicePreview = !confirmationComposer.comment && voiceInputActive ? voicePartial || conversationStatus : '';
+  const voicePreview = !confirmationComposer.comment && voiceInputActive ? voicePartial.trimEnd() : '';
   const micLabel = t(conversationMuted ? 'chat.composer.callUnmute' : 'chat.composer.callMute');
   const endLabel = t('chat.composer.callEnd');
   const openLabel = t('chat.composer.callOpen');
@@ -8830,7 +8830,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
               </button>
 
               <BackgroundActivityManager chatId={viewChatId} />
-              <div className={s.composerInputSlot}>
+              <div className={s.composerInputSlot} data-preview={voicePreview ? true : undefined}>
                 <textarea
                   ref={textareaRef}
                   className={s.textarea}
@@ -8842,9 +8842,23 @@ function DesktopChatPage({viewId}:{viewId:string}) {
                   rows={1}
                   disabled={confirmationComposer.comment ? confirmationComposer.busy : sending && !canFollowUp && confirmationCards.length === 0}
                 />
-                {voicePreview && (
-                  <output ref={voicePreviewRef} className={s.voicePartial} aria-live="polite">{voicePreview}</output>
-                )}
+                <AnimatePresence>
+                  {voicePreview && (
+                    <output ref={voicePreviewRef} className={s.voicePartial} aria-live="polite">
+                      <span>
+                        {voicePreview}
+                        <motion.span className={s.voicePointer} layout="position" layoutDependency={voicePreview}
+                          initial={{ x: -18, y: 10, rotate: -14, opacity: 0 }}
+                          animate={{ x: 0, y: 0, rotate: 0, opacity: 1 }}
+                          exit={{ x: 5, y: 10, rotate: -14, opacity: 0, transition: { duration: 0.2, ease: 'easeIn' } }}
+                          transition={{ type: 'spring', stiffness: 170, damping: 21, opacity: { duration: 0.18 } }}
+                          aria-hidden="true">
+                          <Icon name="pointer" size={16} />
+                        </motion.span>
+                      </span>
+                    </output>
+                  )}
+                </AnimatePresence>
               </div>
 
               {canFollowUp && hasDraft && <div className={s.followupComposeActions}>

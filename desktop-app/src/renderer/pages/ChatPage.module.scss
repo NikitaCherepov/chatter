@@ -2684,8 +2684,8 @@
   &:focus-within { border-color: var(--accent-icon); }
   & > :not(.composerInputSlot) { margin-bottom: 0; }
   .composerInputSlot { order: -1; flex: 1 0 100%; }
-  .textarea, .voicePartial { padding: calc(2px * var(--appearance-density, 1)) 0 calc(4px * var(--appearance-density, 1)); }
-  .textarea { border: 0; background: transparent; min-height: 32px; }
+  .textarea, .voicePartial { min-height: 32px; padding: calc(2px * var(--appearance-density, 1)) 0 calc(4px * var(--appearance-density, 1)); }
+  .textarea { border: 0; background: transparent; }
   .sendIcon {
     order: 3;
     margin-left: 0;
@@ -2851,7 +2851,9 @@
   }
 
   .textarea { grid-area: 1 / 1; max-height: 120px; }
-  .textarea:placeholder-shown:has(+ .voicePartial) {
+  // During exit only the pointer remains visible, anchored to the bottom of the composer.
+  &:not([data-preview]) .voicePartial { position: absolute; bottom: 0; visibility: hidden; }
+  &[data-preview] .textarea:placeholder-shown {
     caret-color: transparent;
     &::placeholder { color: transparent; }
     & + .voicePartial { grid-area: 1 / 1; }
@@ -2859,31 +2861,36 @@
 }
 
 // Keep the newest words visible even when the composer changes width.
-.voicePartial, .conversationCaption output {
+.voicePartial > span:first-child, .conversationCaption output {
+  display: block;
   align-self: start;
   align-content: unsafe end;
   max-height: 5lh;
-  overflow: hidden;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
 
 .voicePartial {
   @include motion.reveal(2px);
-  box-sizing: content-box;
+  align-self: start;
   color: var(--text-secondary);
   pointer-events: none;
+  // Clip older lines above the preview, leaving room below for the pointer.
+  clip-path: inset(0 -16px -28px) content-box;
+}
 
-  &::after {
-    content: '';
-    display: inline-block;
-    width: 2px;
-    height: 1em;
-    margin-left: 3px;
-    vertical-align: -0.14em;
-    background: var(--accent-icon);
-    border-radius: 2px;
-    @media (prefers-reduced-motion: no-preference) { animation: mic-pulse 1.2s ease-in-out infinite; }
+.voicePointer {
+  position: absolute;
+  margin-block-start: 1lh;
+  margin-inline-start: -10px;
+  visibility: visible;
+  color: var(--accent-icon);
+
+  svg {
+    display: block;
+    rotate: 32deg;
+    fill: currentColor;
+    stroke-width: 2;
   }
 }
 
@@ -2947,7 +2954,7 @@
   flex: 1;
   @media (prefers-reduced-motion: no-preference) { transition: opacity 130ms ease-out; }
   strong { font-weight: 600; }
-  output { color: var(--text-muted); }
+  output { color: var(--text-muted); overflow: hidden; }
 }
 
 .micIconRecording {
