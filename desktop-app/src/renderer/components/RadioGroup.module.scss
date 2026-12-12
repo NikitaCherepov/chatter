@@ -1,3 +1,5 @@
+@use '../styles/motion';
+
 $ctrl-bg: #e8f0fe;
 $ctrl-hover: #d2e3fc;
 $ctrl-text: #1a73e8;
@@ -50,18 +52,7 @@ $ctrl-size: 30px;
   background-color: var(--appearance-control-bg, #e8f0fe);
   border-radius: var(--appearance-radius, 8px);
   box-shadow: $ctrl-shadow;
-  animation: slideUp 0.12s ease-out;
-}
-
-@keyframes slideUp {
-  from {
-    opacity: 0;
-    transform: translateY(4px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
+  @include motion.popover(bottom left, 3px);
 }
 
 .option {

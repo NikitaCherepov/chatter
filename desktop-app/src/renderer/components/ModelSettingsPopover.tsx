@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { AnimatePresence } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
+import { PopoverSurface } from './PopoverSurface';
 import s from './ModelSettingsPopover.module.scss';
 
 export function ModelSettingsPopover({ label, className, children }: {
@@ -40,7 +42,7 @@ export function ModelSettingsPopover({ label, className, children }: {
           <path d="m6 9 6 6 6-6" />
         </svg>
       </button>
-      {open && <div className={s.panel}>
+      <AnimatePresence>{open && <PopoverSurface className={s.panel}>
         <div className={s.heading}>
           <span>{t('chat.model.label')}</span>
           <button type="button" aria-label={t('common.close')} onClick={() => {
@@ -49,7 +51,7 @@ export function ModelSettingsPopover({ label, className, children }: {
           }}>×</button>
         </div>
         {children}
-      </div>}
+      </PopoverSurface>}</AnimatePresence>
     </div>
   );
 }

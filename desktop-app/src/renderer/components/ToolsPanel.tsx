@@ -1,6 +1,7 @@
 import {TOOL_CATALOG} from '../../main/tool-surfaces-types';
 import React, { useCallback, useEffect, useLayoutEffect, useState, useMemo, useRef, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
+import { PopoverSurface } from './PopoverSurface';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { toast } from 'sonner';
 import { DndContext, type DragEndEvent } from '@dnd-kit/core';
@@ -239,8 +240,8 @@ export function ToolsToolbar({ favorites, onFavorite, activeChatId, onOpen }: {
         </svg>
         {t('chatWorkspace.allTools')}
       </button>
-      {menuOpen && (
-        <div id="workspace-tool-menu" className={nav.toolMenu}>
+      <AnimatePresence>{menuOpen && (
+        <PopoverSurface id="workspace-tool-menu" className={nav.toolMenu}>
           {tools.map(tool => {
             const favorite = favorites.includes(tool.id);
             const full = !favorite && pinned.length >= MAX_TOOL_FAVORITES;
@@ -260,8 +261,8 @@ export function ToolsToolbar({ favorites, onFavorite, activeChatId, onOpen }: {
               </div>
             );
           })}
-        </div>
-      )}
+        </PopoverSurface>
+      )}</AnimatePresence>
     </nav>
   );
 }

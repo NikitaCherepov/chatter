@@ -64,6 +64,7 @@ import { DndContext, DragOverlay, closestCenter, pointerWithin, useDraggable, us
 import { createInstance } from 'i18next';
 import { I18nextProvider, useTranslation } from 'react-i18next';
 import { VirtualRow, VirtualRowsContext, useVirtualRows } from ${modulePath('components/VirtualRows.tsx')};
+import { PopoverSurface } from ${modulePath('components/PopoverSurface.tsx')};
 import { Tooltip } from ${modulePath('components/Tooltip.tsx')};
 import { groupChatsByActivity } from ${modulePath('lib/chat-date-groups.ts')};
 import ru from ${modulePath('i18n/locales/ru/translation.json')};
@@ -111,6 +112,7 @@ function Sidebar() {
   const [demoRenamingFolderId, setDemoRenamingFolderId] = useState(null);
   const [demoRenamingFolderName, setDemoRenamingFolderName] = useState('');
   const [demoFolderMenuId, setDemoFolderMenuId] = useState(null);
+  const libraryBusy = false;
   const demoFolderMenuPos = {x:0,y:0};
   const [sectionPaging, setSectionPaging] = useState({ unfiled: {hasMore:false,loading:false} });
   const [width, setWidth] = useState(300);
@@ -158,6 +160,8 @@ function Sidebar() {
   });
   window.scrollSidebar = top => { sidebarScrollRef.current.scrollTop = top === 'end' ? sidebarScrollRef.current.scrollHeight : top; };
   window.renameChat = id => flushSync(() => { setRenamingChatId(id);setRenamingTitle('Черновик имени'); });
+  window.menuFolder = id => flushSync(() => setDemoFolderMenuId(id));
+  window.folderSurface = () => document.querySelector('.' + s.demoFolderActions + ' .' + s.contextMenu);
   window.menuChat = id => flushSync(() => setContextMenuChatId(id));
   window.toggleFolder = id => flushSync(() => toggleDemoFolder(id));
   window.narrowSidebar = () => flushSync(() => setWidth(230));
@@ -229,6 +233,27 @@ app.whenReady().then(async () => {
   assert.equal(baseline.height,virtual.height,'virtual rows must preserve the original sidebar height and margins');
   assert.deepEqual(virtual.headers,baseline.headers,'folder positions must match the original layout');
   assert.ok(virtual.draggables < 45 && virtual.nodes < baseline.nodes / 4,'offscreen chat hooks and DOM must be released');
+  // The actual folder menu must become inert immediately, including during rapid reversals.
+  wc.debugger.attach('1.3');
+  const motionPreference = value => wc.debugger.sendCommand('Emulation.setEmulatedMedia',
+    {features:[{name:'prefers-reduced-motion',value}]});
+  await motionPreference('no-preference');
+  await js('window.menuFolder(1)');
+  await until('window.folderSurface() && getComputedStyle(window.folderSurface()).opacity === "1"');
+  assert.ok(await js('(()=>{const menu=window.folderSurface(); window.menuFolder(null); return menu.isConnected && menu.inert && menu.getAnimations().some(a=>a.transitionProperty==="opacity");})()'),
+    'closing must retain a non-interactive menu until the fade ends');
+  await js('window.menuFolder(1)');
+  await sleep(220);
+  assert.ok(await js('window.folderSurface() && !window.folderSurface().inert && getComputedStyle(window.folderSurface()).opacity==="1"'),
+    'completion of a cancelled exit must not remove a reopened menu');
+  await js('window.menuFolder(null)');
+  await until('!window.folderSurface()');
+  await motionPreference('reduce');
+  assert.ok(await js('(()=>{window.menuFolder(1);const menu=window.folderSurface();getComputedStyle(menu).opacity;window.menuFolder(null);return !menu.getAnimations().length;})()'),
+    'reduced motion must not animate the exit');
+  await until('!window.folderSurface()');
+  await motionPreference('no-preference');
+  wc.debugger.detach();
   await js('window.toggleFolder(1)');
   await wc.capturePage();
   await until('document.querySelectorAll("." + window.classes.demoFolderChats).length === 4');

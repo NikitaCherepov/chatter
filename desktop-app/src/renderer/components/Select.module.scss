@@ -281,7 +281,7 @@
   background: transparent;
 }
 
-.dropdown { @include motion.popover; }
+.root:not(.inline) > .dropdown { @include motion.popover; }
 @media (prefers-reduced-motion: reduce) { .triggerArrow { transition: none; } }
 
 .optionActive { @include motion.indicator; }

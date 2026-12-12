@@ -13,9 +13,19 @@ $spring: cubic-bezier(.2, .85, .3, 1.25);
   }
 }
 
-@mixin popover($origin: top center) {
+@mixin popover($origin: top center, $offset: -3px) {
   transform-origin: $origin;
-  @include reveal(var(--menu-offset, -3px), .985);
+  @include reveal(var(--menu-offset, $offset), .985);
+
+  &[inert] {
+    pointer-events: none;
+    opacity: 0;
+    @media (prefers-reduced-motion: no-preference) {
+      translate: 0 var(--menu-offset, $offset);
+      scale: .99;
+      transition: opacity 110ms ease-in, translate 110ms ease-in, scale 110ms ease-in;
+    }
+  }
 }
 
 // Let each control supply its own hover colors. Keep the glyph stationary.

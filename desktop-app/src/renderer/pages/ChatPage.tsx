@@ -1,3 +1,4 @@
+import { PopoverSurface } from '../components/PopoverSurface';
 import {OPEN_WIDGET_SETTINGS_EVENT} from '../lib/widget-arrangement';
 import { useNativeWidgetSpeechPublisher } from '../lib/native-widget-speech';
 import { MessageSpeechActions } from '../components/MessageSpeechActions';
@@ -628,6 +629,11 @@ const MessageItem = React.memo(function MessageItem({
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage || i18n.language;
   const editTextareaRef = useRef<HTMLTextAreaElement>(null);
+  const regenHintInputRef = useRef<HTMLInputElement>(null);
+
+  useLayoutEffect(() => {
+    if (isRegenHintOpen) regenHintInputRef.current?.focus({ preventScroll: true });
+  }, [isRegenHintOpen]);
 
   useLayoutEffect(() => {
     const editor = editTextareaRef.current;
@@ -739,34 +745,6 @@ const MessageItem = React.memo(function MessageItem({
                 <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
               </svg>
             </button>
-            {isRegenHintOpen && (
-              <>
-                <div className={s.regenHintOverlay} onClick={onCloseRegenHint} />
-                <div className={s.regenHintPopup}>
-                  <input
-                    className={s.regenHintInput}
-                    autoFocus
-                    placeholder={t('chat.message.regenerateHintPlaceholder')}
-                    value={regenHintText}
-                    onChange={(e) => onSetRegenHintText(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' && regenHintText.trim()) onRegenerateWithHint(msg.id, regenHintText);
-                      else if (e.key === 'Escape') onCloseRegenHint();
-                    }}
-                  />
-                  <button
-                    className={s.regenHintSend}
-                    onClick={() => { if (regenHintText.trim()) onRegenerateWithHint(msg.id, regenHintText); }}
-                    disabled={!regenHintText.trim() || sending}
-                    title={t('common.send')}
-                  >
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor">
-                      <polygon points="5 3 19 12 5 21 5 3" />
-                    </svg>
-                  </button>
-                </div>
-              </>
-            )}
               <button
                 className={`${s.playBtn} ${isRegenHintOpen ? s.regenHintActive : ''}`}
                 aria-expanded={isRegenHintOpen}
@@ -1039,6 +1017,39 @@ const MessageItem = React.memo(function MessageItem({
           {msg.role === 'assistant' && regenerateActions}
           {msg.role === 'assistant' && usageDetails}
         </>}
+        {/* Keep the popup mounted while the toolbar buttons disappear on submit. */}
+        {msg.role === 'assistant' && isLastAssistant && canRegenerate && (
+          <>
+            {isRegenHintOpen && <div className={s.regenHintOverlay} onClick={onCloseRegenHint} />}
+            <AnimatePresence>
+              {isRegenHintOpen && (
+                <PopoverSurface className={s.regenHintPopup}>
+                  <input
+                    className={s.regenHintInput}
+                    ref={regenHintInputRef}
+                    placeholder={t('chat.message.regenerateHintPlaceholder')}
+                    value={regenHintText}
+                    onChange={(e) => onSetRegenHintText(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && regenHintText.trim()) onRegenerateWithHint(msg.id, regenHintText);
+                      else if (e.key === 'Escape') onCloseRegenHint();
+                    }}
+                  />
+                  <button
+                    className={s.regenHintSend}
+                    onClick={() => { if (regenHintText.trim()) onRegenerateWithHint(msg.id, regenHintText); }}
+                    disabled={!regenHintText.trim() || sending}
+                    title={t('common.send')}
+                  >
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor">
+                      <polygon points="5 3 19 12 5 21 5 3" />
+                    </svg>
+                  </button>
+                </PopoverSurface>
+              )}
+            </AnimatePresence>
+          </>
+        )}
       </div>}
       {isLastAssistant && !isRegenerating && (msg.variant_count ?? 1) > 1 && (
         <div className={s.messageVariants} aria-label={t('chat.message.variants')}>
@@ -7392,16 +7403,16 @@ function DesktopChatPage({viewId}:{viewId:string}) {
                           <circle cx="8" cy="13" r="1.5" />
                         </svg>
                       </button>
-                      {demoFolderMenuId === folder.id && (
-                        <div
+                      <AnimatePresence>{demoFolderMenuId === folder.id && (
+                        <PopoverSurface
                           className={s.contextMenu}
                           style={{ top: demoFolderMenuPos.y, left: demoFolderMenuPos.x }}
                           onClick={(event) => event.stopPropagation()}
                         >
                           <button disabled={libraryBusy} className={s.contextMenuItem} onClick={() => startDemoFolderRename(folder.id, folder.name)}>{t('chat.sidebar.folders.rename')}</button>
                           <button disabled={libraryBusy} className={`${s.contextMenuItem} ${s.contextMenuItemDanger}`} onClick={() => deleteDemoFolder(folder.id)}>{t('chat.sidebar.folders.delete')}</button>
-                        </div>
-                      )}
+                        </PopoverSurface>
+                      )}</AnimatePresence>
                     </div>
                   </div>
                   <AnimatePresence initial={false}>
@@ -7496,8 +7507,9 @@ function DesktopChatPage({viewId}:{viewId:string}) {
         </motion.div>
 
         {/* Context menu */}
-        {contextMenuChatId !== null && !sidebarCollapsed && (
-          <div
+        <AnimatePresence>{contextMenuChatId !== null && !sidebarCollapsed && (
+          <PopoverSurface
+            key={contextMenuChatId}
             className={s.contextMenu}
             style={{ top: contextMenuPos.y, left: contextMenuPos.x }}
             onClick={(e) => e.stopPropagation()}
@@ -7586,8 +7598,8 @@ function DesktopChatPage({viewId}:{viewId:string}) {
                 {t('common.delete')}
               </button>
             )}
-          </div>
-        )}
+          </PopoverSurface>
+        )}</AnimatePresence>
 
         <div className={s.sidebarFooter}>
           <button type="button" className={s.userInfo} onClick={() => setShowSettings(true)} title={t('settings.title')} aria-label={t('settings.title')}>
@@ -8526,8 +8538,9 @@ function DesktopChatPage({viewId}:{viewId:string}) {
             </ChatMessagesScroll>
 
             {/* Message context menu */}
-            {msgMenuId !== null && (
-              <div
+            <AnimatePresence>{msgMenuId !== null && (
+              <PopoverSurface
+                key={msgMenuId}
                 className={s.contextMenu}
                 style={{ top: msgMenuPos.y, left: msgMenuPos.x }}
                 onClick={(e) => e.stopPropagation()}
@@ -8588,8 +8601,8 @@ function DesktopChatPage({viewId}:{viewId:string}) {
                     {t('common.delete')}
                   </button>
                 )}
-              </div>
-            )}
+              </PopoverSurface>
+            )}</AnimatePresence>
 
             <ChatComposerDock compact={compactComposer} mode={layout.composer}>
             <div className={`${s.composerWrap} ${compactComposer ? s.composerWrapCompact : ''}`}>
@@ -9048,19 +9061,20 @@ function DesktopChatPage({viewId}:{viewId:string}) {
                                       aria-label={t('common.actions')}
                                       onClick={(event) => {
                                         event.stopPropagation();
+                                        setRoomParticipantMenuId(null);
                                         setRoomMemberMenuId((current) => current === member.user_id ? null : member.user_id);
                                       }}
                                     >
                                       <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><circle cx="8" cy="3" r="1.4"/><circle cx="8" cy="8" r="1.4"/><circle cx="8" cy="13" r="1.4"/></svg>
                                     </button>
-                                    {roomMemberMenuId === member.user_id && (
-                                      <div className={s.roomParticipantContextMenu} onClick={(event) => event.stopPropagation()}>
+                                    <AnimatePresence>{roomMemberMenuId === member.user_id && (
+                                      <PopoverSurface className={s.roomParticipantContextMenu} onClick={(event) => event.stopPropagation()}>
                                         <button type="button" className={s.roomParticipantContextDanger} onClick={() => void removeRoomMemberAction(member.user_id)}>
                                           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="m17 8 5 5M22 8l-5 5"/></svg>
                                           {t('chat.room.removeMember')}
                                         </button>
-                                      </div>
-                                    )}
+                                      </PopoverSurface>
+                                    )}</AnimatePresence>
                                   </>
                                 )}
                               </>
@@ -9112,14 +9126,15 @@ function DesktopChatPage({viewId}:{viewId:string}) {
                                       aria-label={t('common.actions')}
                                       onClick={(event) => {
                                         event.stopPropagation();
+                                        setRoomMemberMenuId(null);
                                         setRoomParticipantMenuId((current) => current === participant.id ? null : participant.id);
                                       }}
                                     >
                                       <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><circle cx="8" cy="3" r="1.4"/><circle cx="8" cy="8" r="1.4"/><circle cx="8" cy="13" r="1.4"/></svg>
                                     </button>
                                   )}
-                                  {roomParticipantMenuId === participant.id && (
-                                    <div className={s.roomParticipantContextMenu} onClick={(event) => event.stopPropagation()}>
+                                  <AnimatePresence>{roomParticipantMenuId === participant.id && (
+                                    <PopoverSurface className={s.roomParticipantContextMenu} onClick={(event) => event.stopPropagation()}>
                                       <button type="button" onClick={() => startRoomCharacterRename(participant)}>
                                         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
                                         {t('chat.sidebar.rename')}
@@ -9138,8 +9153,8 @@ function DesktopChatPage({viewId}:{viewId:string}) {
                                         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
                                         {t('chat.room.removeParticipant')}
                                       </button>
-                                    </div>
-                                  )}
+                                    </PopoverSurface>
+                                  )}</AnimatePresence>
                                 </>
                               )}
                             </DemoDraggableRoomParticipant>
@@ -9191,11 +9206,12 @@ function DesktopChatPage({viewId}:{viewId:string}) {
                   </DragOverlay>
                 </DndContext>
                 <div className={s.roomAddParticipantWrap}>
+                  <AnimatePresence>
                   {changingRoomParticipantPromptId !== null && (() => {
                     const participant = roomCharacters.find((item) => item.id === changingRoomParticipantPromptId);
                     if (!participant) return null;
                     return (
-                      <div className={s.roomPromptPicker} onClick={(event) => event.stopPropagation()}>
+                      <PopoverSurface key="change" className={s.roomPromptPicker} onClick={(event) => event.stopPropagation()}>
                         <div className={s.roomPromptPickerTitle}>{t('chat.room.changePrompt')}</div>
                         <PromptSelector
                           options={roomPrompts}
@@ -9206,11 +9222,11 @@ function DesktopChatPage({viewId}:{viewId:string}) {
                           maxVisibleItems={5}
                           allowCreate={false}
                         />
-                      </div>
+                      </PopoverSurface>
                     );
                   })()}
                   {addParticipantKind === 'choose' && (
-                    <div className={s.roomPromptPicker} onClick={(event) => event.stopPropagation()}>
+                    <PopoverSurface key="choose" className={s.roomPromptPicker} onClick={(event) => event.stopPropagation()}>
                       <div className={s.roomPromptPickerTitle}>{t('chat.room.addParticipantKind')}</div>
                       <button type="button" className={s.roomAddKindOption} disabled={roomSaving} onClick={() => { setAddParticipantKind('bot'); }}>
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><rect x="4" y="8" width="16" height="12" rx="2"/><path d="M12 8V4M8 4h8M9 14h.01M15 14h.01"/></svg>
@@ -9222,10 +9238,10 @@ function DesktopChatPage({viewId}:{viewId:string}) {
                           {t('chat.room.addHuman')}
                         </button>
                       )}
-                    </div>
+                    </PopoverSurface>
                   )}
                   {addParticipantKind === 'bot' && (
-                    <div className={s.roomPromptPicker} onClick={(event) => event.stopPropagation()}>
+                    <PopoverSurface key="bot" className={s.roomPromptPicker} onClick={(event) => event.stopPropagation()}>
                       <div className={s.roomPromptPickerTitle}>{t('chat.room.choosePrompt')}</div>
                       <PromptSelector
                         options={roomPrompts}
@@ -9236,10 +9252,10 @@ function DesktopChatPage({viewId}:{viewId:string}) {
                         maxVisibleItems={5}
                         allowCreate={false}
                       />
-                    </div>
+                    </PopoverSurface>
                   )}
                   {inviteLink && (
-                    <div className={s.roomPromptPicker} onClick={(event) => event.stopPropagation()}>
+                    <PopoverSurface key="invite" className={s.roomPromptPicker} onClick={(event) => event.stopPropagation()}>
                       <div className={s.roomPromptPickerTitle}>{t('chat.room.inviteLinkTitle')}</div>
                       <div className={s.roomInviteLink}>{inviteLink}</div>
                       <div className={s.roomInviteActions}>
@@ -9251,8 +9267,9 @@ function DesktopChatPage({viewId}:{viewId:string}) {
                         </button>
                       </div>
                       <div className={s.roomInviteHint}>{t('chat.room.inviteHint')}</div>
-                    </div>
+                    </PopoverSurface>
                   )}
+                  </AnimatePresence>
                   <button
                     type="button"
                     className={s.roomAddParticipant}

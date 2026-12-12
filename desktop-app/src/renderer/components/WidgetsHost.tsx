@@ -736,7 +736,7 @@ function WidgetWindow({
           </div>
         )}
       </section>
-      {menu && <WidgetPlacementMenu
+      <AnimatePresence>{menu && <WidgetPlacementMenu
         anchor={menu}
         placement={instance.placement}
         shape={instance.shape ?? "auto"}
@@ -745,7 +745,7 @@ function WidgetWindow({
         onSettings={openSettings}
         onRemove={onRemove}
         onClose={closeMenu}
-      />}
+      />}</AnimatePresence>
       {createPortal(
         <AnimatePresence>
           {(!docked || !!anchorBounds || !!dragMotion) &&

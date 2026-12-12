@@ -1,5 +1,7 @@
 import React, { useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback, useId, type ReactNode } from 'react';
+import { AnimatePresence } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
+import { PopoverSurface } from './PopoverSurface';
 import s from './Select.module.scss';
 
 /** Ограниченный набор цветов бейджа — каждый берётся из CSS-переменной. */
@@ -127,6 +129,7 @@ export function SelectControl({
 
   const selectedLabel = selectedOption ? selectedOption.label : resolvedPlaceholder;
 
+  const Dropdown = inline ? 'div' : PopoverSurface;
   const useTopLayer = floating && !inline && typeof HTMLElement.prototype.showPopover === 'function';
   const close = useCallback((restoreFocus = false) => {
     setIsOpen(false);
@@ -142,7 +145,9 @@ export function SelectControl({
     if (useTopLayer && viewport) {
       // Render outside clipping while keeping the menu in the same ShadowRoot and theme.
       dropdown.setAttribute('popover', 'manual');
-      dropdown.showPopover();
+      // A quick reopen may reuse the still-visible top-layer element.
+      if (!dropdown.matches(':popover-open')) dropdown.showPopover();
+      dropdown.style.cssText = '';
 
       const anchor = root.getBoundingClientRect();
       const gap = 4;
@@ -163,18 +168,15 @@ export function SelectControl({
         dropdown.style.top = anchor.bottom + gap + 'px';
       }
       dropdown.style.maxHeight = Math.max(0, openAbove ? spaceAbove : spaceBelow) + 'px';
+    } else if (dropdown.hasAttribute('popover')) {
+      dropdown.removeAttribute('popover');
+      dropdown.style.cssText = '';
     }
 
     const enabled = Array.from(dropdown.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'));
     const selected = enabled.find(button => button.getAttribute('aria-selected') === 'true');
     const first = openDirection.current === 'last' ? enabled[enabled.length - 1] : enabled[0];
     (searchRef.current ?? selected ?? first)?.focus({ preventScroll: true });
-
-    return () => {
-      if (useTopLayer && dropdown.matches(':popover-open')) dropdown.hidePopover();
-      dropdown.removeAttribute('popover');
-      dropdown.style.cssText = '';
-    };
   }, [isOpen, useTopLayer]);
 
   useEffect(() => {
@@ -368,8 +370,8 @@ export function SelectControl({
         </span>
       </button>}
 
-      {(inline || isOpen) && (
-        <div
+      <AnimatePresence>{(inline || isOpen) && (
+        <Dropdown
           ref={dropdownRef}
           className={useTopLayer ? s.dropdown + ' ' + s.floatingDropdown : s.dropdown}
           data-native-overlay={!inline || undefined}
@@ -413,8 +415,8 @@ export function SelectControl({
               <div className={s.emptyState}>{emptyMessage ?? t('common.nothingFound')}</div>
             )}
           </div>
-        </div>
-      )}
+        </Dropdown>
+      )}</AnimatePresence>
     </div>
   );
 }

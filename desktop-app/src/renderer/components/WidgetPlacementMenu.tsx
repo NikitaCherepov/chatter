@@ -1,3 +1,5 @@
+import { useIsPresent } from "framer-motion";
+import { PopoverSurface } from "./PopoverSurface";
 import { useLayoutEffect, useRef, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
@@ -19,7 +21,9 @@ export function WidgetPlacementMenu({ anchor, placement, shape, onChange, onShap
 }) {
   const { t } = useTranslation();
   const menu = useRef<HTMLDivElement>(null);
+  const present = useIsPresent();
   useLayoutEffect(() => {
+    if (!present) return;
     const element = menu.current!;
     element.style.left = Math.max(8, Math.min(anchor.x, window.innerWidth - element.offsetWidth - 8)) + "px";
     element.style.top = Math.max(8, Math.min(anchor.y, window.innerHeight - element.offsetHeight - 8)) + "px";
@@ -33,7 +37,7 @@ export function WidgetPlacementMenu({ anchor, placement, shape, onChange, onShap
       window.removeEventListener("pointerdown", outside, true);
       window.removeEventListener("resize", onClose);
     };
-  }, [anchor, onClose]);
+  }, [anchor, onClose, present]);
   const restore = () => anchor.target.focus({ preventScroll: true });
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const items = [...event.currentTarget.querySelectorAll<HTMLButtonElement>("button")];
@@ -61,7 +65,7 @@ export function WidgetPlacementMenu({ anchor, placement, shape, onChange, onShap
     items[next].focus();
   };
   return createPortal(
-    <div ref={menu} className={s.menu} role="menu" aria-label={t("widgets.placement")}
+    <PopoverSurface ref={menu} className={s.menu} role="menu" aria-label={t("widgets.placement")}
       data-native-overlay onKeyDown={onKeyDown} onContextMenu={event => event.preventDefault()}>
       <div role="group" aria-label={t("widgets.placement")}>
         {widgetPlacementOptions(window.electronAPI.platform).map(value => (
@@ -101,7 +105,7 @@ export function WidgetPlacementMenu({ anchor, placement, shape, onChange, onShap
         onClose();
         onRemove();
       }}>{t("widgets.remove")}</button>
-    </div>,
+    </PopoverSurface>,
     document.body,
   );
 }

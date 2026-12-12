@@ -3759,7 +3759,9 @@
 .chatItemActive:not(.demoChatDragOverlay) { @include motion.indicator; }
 .chatTitle, .emptyStateText { @include motion.reveal(3px); }
 .contextMenu { @include motion.popover(top left); }
-.regenHintPopup { @include motion.popover(bottom left); }
+.regenHintPopup { @include motion.popover(bottom left, 3px); }
+.roomParticipantContextMenu { @include motion.popover(top right); }
+.roomPromptPicker { @include motion.popover(bottom center, 3px); }
 .sidebarNewChat { @include motion.press; }
 .searchIcon { transition: stroke 140ms; }
 .searchContainer:focus-within .searchIcon { stroke: var(--accent-icon); }
