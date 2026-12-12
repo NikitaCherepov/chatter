@@ -1,4 +1,4 @@
-import { backdropVariants, modalVariants } from '../lib/dialog-motion';
+import { backdropVariants, modalContentVariants, modalVariants } from '../lib/dialog-motion';
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -232,7 +232,7 @@ export function MemoryPopover({ chatId, compactTrigger = false, preferredModel }
               </button>
             </div>
           )}
-          <div key={chatId} ref={bodyRef} className={s.body}>
+          <motion.div key={chatId} ref={bodyRef} className={s.body} variants={modalContentVariants}>
           <MemorySetupNotice />
           {settings && (
             <div>
@@ -382,7 +382,7 @@ export function MemoryPopover({ chatId, compactTrigger = false, preferredModel }
               )}
             </div>
           )}
-          </div>
+          </motion.div>
           {dialog?.type === 'edit' && (
             <ConfirmDialog
               open

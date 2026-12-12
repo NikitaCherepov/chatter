@@ -1,6 +1,6 @@
-import { backdropVariants, modalVariants } from '../lib/dialog-motion';
+import { backdropVariants, modalContentVariants, modalVariants } from '../lib/dialog-motion';
 import React, { useRef, useState } from 'react';
-import { motion } from 'framer-motion';
+import { motion, useIsPresent } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 import { prepareAttachmentFiles, ALLOWED_IMAGE_FORMATS, IMAGE_FORMAT_LABELS, ALLOWED_DOC_EXTENSIONS, formatSize, type ImageItem, type DocumentItem } from '../lib/attachment-files';
 export { prepareAttachmentFiles } from '../lib/attachment-files';
@@ -25,6 +25,7 @@ export function AttachModal({
   maxTotalImageBytes,
 }: Props) {
   const { t } = useTranslation();
+  const present = useIsPresent();
   const [images, setImages] = useState<ImageItem[]>([]);
   const [documents, setDocuments] = useState<DocumentItem[]>([]);
   const [dragOver, setDragOver] = useState(false);
@@ -113,6 +114,7 @@ export function AttachModal({
   return (
     <motion.div
       className={s.overlay}
+      style={{ pointerEvents: present ? undefined : 'none' }}
       onClick={onClose}
       variants={backdropVariants}
       initial="hidden"
@@ -136,7 +138,8 @@ export function AttachModal({
 
           <h2 className={s.title}>{t('attach.title')}</h2>
 
-          <button
+          <motion.button
+            variants={modalContentVariants}
             type="button"
             className={s.dropZone}
             data-dragging={dragOver}
@@ -160,7 +163,7 @@ export function AttachModal({
             <span className={s.dropHint}>
               {t('attach.documentHint')}
             </span>
-          </button>
+          </motion.button>
 
           <input
             ref={fileInputRef}

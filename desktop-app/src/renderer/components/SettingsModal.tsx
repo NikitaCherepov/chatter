@@ -1,4 +1,4 @@
-import { backdropVariants, modalVariants } from '../lib/dialog-motion';
+import { backdropVariants, modalContentVariants, modalVariants } from '../lib/dialog-motion';
 import {useUtilityGeneration,isGenerationCanceled} from '../lib/use-utility-generation';
 import {UtilityGeneration} from './UtilityGeneration';
 import { ChatLayoutPanel } from './ChatLayoutPanel';
@@ -17,7 +17,7 @@ import switchStyles from './MemoryPopover.module.scss';
 import { useFeatureFlags } from '../lib/useFeatureFlags';
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { queryOptions, useMutation, useMutationState, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion, AnimatePresence, useIsPresent } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 import { diffLines } from 'diff';
 import { toast } from 'sonner';
@@ -219,6 +219,7 @@ export function SettingsModal({
   const queryClient = useQueryClient();
   const isAdmin = user?.is_admin === 1 || user?.role === 'admin';
   const { t, i18n } = useTranslation();
+  const present = useIsPresent();
   const [section, setSection] = useState<Section>(initialLayoutDraft ? 'chatLayout' : initialAppearanceDraft ? 'themes' : initialSection === 'admin' && !isAdmin ? 'account' : initialSection ?? 'account');
   const { panelRef, selectTarget, unavailable } = useSettingsSearchTarget(section);
   const appScope = JSON.stringify([api.API_BASE, user?.id]);
@@ -1848,7 +1849,7 @@ export function SettingsModal({
   const selectedCharacterCard = customPrompts.find(prompt => prompt.id === selectedPromptId)?.character_card;
 
   return (
-    <div className={s.overlay}>
+    <div className={s.overlay} style={{ pointerEvents: present ? undefined : 'none' }}>
       {/* Fading the wrapper changes what backdrop-filter can see during opening. */}
       <motion.div
         className={s.backdrop}
@@ -1866,7 +1867,7 @@ export function SettingsModal({
         animate="visible"
         exit="exit"
       >
-        <div className={s.header}>
+        <motion.div className={s.header} variants={modalContentVariants}>
           <span className={s.title}>{t('settings.title')}</span>
           <span className={s.versionLabel}>v{(window as any).electronAPI?.appVersion || ''}</span>
           <button className={s.closeBtn} onClick={onClose} aria-label={t('common.close')}>
@@ -1875,9 +1876,9 @@ export function SettingsModal({
               <line x1="6" y1="6" x2="18" y2="18" />
             </svg>
           </button>
-        </div>
+        </motion.div>
 
-        <div className={s.body}>
+        <motion.div className={s.body} variants={modalContentVariants}>
           <SettingsNavigation section={section} isAdmin={isAdmin}
             searchEntries={[
               ...(window.electronAPI?.platform === 'win32' ? [{ section: 'app' as const, key: 'settings.app.startAtLogin', relatedKeys: ['settings.app.startup'] }] : []),
@@ -3005,7 +3006,7 @@ export function SettingsModal({
           )}
             </div>
           </div>
-        </div>
+        </motion.div>
       </motion.div>
 
       <AnimatePresence>
