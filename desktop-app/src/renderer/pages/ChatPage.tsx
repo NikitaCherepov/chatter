@@ -1,3 +1,4 @@
+import { AnimatedCollapse } from '../components/AnimatedDisclosure';
 import { PopoverSurface } from '../components/PopoverSurface';
 import {OPEN_WIDGET_SETTINGS_EVENT} from '../lib/widget-arrangement';
 import { useNativeWidgetSpeechPublisher } from '../lib/native-widget-speech';
@@ -7115,6 +7116,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
       {t('appearance.shellReturn')}
     </button>
   ) : null;
+  const menuChat = contextMenuChatId === null ? undefined : chats.find(chat => chat.id === contextMenuChatId);
   const chatSidebar = (
       <motion.aside key="chat-list"
         id={tabsEnabled ? 'chat-library' : undefined}
@@ -7506,12 +7508,12 @@ function DesktopChatPage({viewId}:{viewId:string}) {
           </VirtualRowsContext.Provider>
         </motion.div>
 
-        {/* Context menu */}
-        <AnimatePresence>{contextMenuChatId !== null && !sidebarCollapsed && (
+        {/* Keep the menu outside panels that clip fixed descendants (e.g. backdrop-filter). */}
+        {createPortal(<AnimatePresence>{contextMenuChatId !== null && !sidebarCollapsed && (!tabsEnabled || libraryOpen) && (
           <PopoverSurface
             key={contextMenuChatId}
-            className={s.contextMenu}
-            style={{ top: contextMenuPos.y, left: contextMenuPos.x }}
+            className={`${s.contextMenu} ${s.chatActionsMenu}`}
+            style={{ '--menu-x': `${contextMenuPos.x}px`, '--menu-y': `${contextMenuPos.y}px` } as React.CSSProperties}
             onClick={(e) => e.stopPropagation()}
           >
             <button disabled={libraryBusy} className={s.contextMenuItem} onClick={() => handleStartRename(contextMenuChatId)}>
@@ -7530,39 +7532,45 @@ function DesktopChatPage({viewId}:{viewId:string}) {
               {t('chat.sidebar.downloadDocx')}
             </button>
             <div className={s.demoMoveMenuGroup}>
-              <button disabled={libraryBusy} className={s.contextMenuItem} onClick={() => setDemoMoveMenuOpen((value) => !value)}>
+              <button
+                disabled={libraryBusy}
+                className={s.contextMenuItem}
+                aria-expanded={demoMoveMenuOpen}
+                onClick={() => setDemoMoveMenuOpen((value) => !value)}
+              >
                 <FolderIcon size={14} />
                 <span>{t('chat.sidebar.folders.moveTo')}</span>
                 <svg className={`${s.demoMoveMenuChevron} ${demoMoveMenuOpen ? s.demoMoveMenuChevronOpen : ''}`} width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                   <polyline points="9 18 15 12 9 6" />
                 </svg>
               </button>
-              {demoMoveMenuOpen && (
+              <AnimatedCollapse open={demoMoveMenuOpen}>
                 <div className={s.demoMoveMenuOptions}>
                   {demoFolders.map((folder) => (
                     <button
                       disabled={libraryBusy}
                       key={folder.id}
-                      className={chats.find((chat) => chat.id === contextMenuChatId)?.folder_id === folder.id ? s.demoMoveMenuOptionActive : ''}
+                      title={folder.name}
+                      className={menuChat?.folder_id === folder.id ? s.demoMoveMenuOptionActive : ''}
                       onClick={() => void moveDemoChat(contextMenuChatId, folder.id)}
                     >
                       <span>{folder.name}</span>
-                      {chats.find((chat) => chat.id === contextMenuChatId)?.folder_id === folder.id && <span>✓</span>}
+                      {menuChat?.folder_id === folder.id && <span>✓</span>}
                     </button>
                   ))}
                   <button
                     disabled={libraryBusy}
-                    className={(chats.find((chat) => chat.id === contextMenuChatId)?.folder_id ?? null) === null ? s.demoMoveMenuOptionActive : ''}
+                    className={menuChat?.folder_id == null ? s.demoMoveMenuOptionActive : ''}
                     onClick={() => void moveDemoChat(contextMenuChatId, null)}
                   >
                     <span>{t('chat.sidebar.folders.unfiled')}</span>
-                    {(chats.find((chat) => chat.id === contextMenuChatId)?.folder_id ?? null) === null && <span>✓</span>}
+                    {menuChat?.folder_id == null && <span>✓</span>}
                   </button>
                 </div>
-              )}
+              </AnimatedCollapse>
             </div>
             <button disabled={libraryBusy} className={s.contextMenuItem} onClick={() => handleToggleBotHidden(contextMenuChatId)}>
-              {chats.find(c => c.id === contextMenuChatId)?.bot_hidden ? (
+              {menuChat?.bot_hidden ? (
                 <>
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                     <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
@@ -7580,7 +7588,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
                 </>
               )}
             </button>
-            {chats.find(c => c.id === contextMenuChatId)?.is_owner === false ? (
+            {menuChat?.is_owner === false ? (
               <button disabled={libraryBusy} className={`${s.contextMenuItem} ${s.contextMenuItemDanger}`} onClick={() => void handleLeaveRoomFromSidebar(contextMenuChatId)}>
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                   <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
@@ -7599,7 +7607,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
               </button>
             )}
           </PopoverSurface>
-        )}</AnimatePresence>
+        )}</AnimatePresence>, document.body)}
 
         <div className={s.sidebarFooter}>
           <button type="button" className={s.userInfo} onClick={() => setShowSettings(true)} title={t('settings.title')} aria-label={t('settings.title')}>
@@ -7837,20 +7845,20 @@ function DesktopChatPage({viewId}:{viewId:string}) {
                   </>
                 )}
               </div>
-                {availableLevels.length > 1 && (
-                <div className={s.reasoningControl}>
-                  <Slider
-                    mode="discrete"
-                    label={t('chat.reasoning.label')}
-                    values={availableLevels}
-                    labels={LEVEL_LABELS}
-                    value={reasoningLevel}
-                    onChange={(v) => setReasoningLevel(v as api.ReasoningLevel | null)}
-                    disabled={modelsLoading || modelBusy}
-                    onCommit={() => { void selectReasoningLevel(reasoningLevel); }}
-                  />
-                </div>
-                )}
+                <AnimatedCollapse open={availableLevels.length > 1}>
+                  <div className={s.reasoningControl}>
+                    <Slider
+                      mode="discrete"
+                      label={t('chat.reasoning.label')}
+                      values={availableLevels}
+                      labels={LEVEL_LABELS}
+                      value={reasoningLevel}
+                      onChange={(v) => setReasoningLevel(v as api.ReasoningLevel | null)}
+                      disabled={modelsLoading || modelBusy}
+                      onCommit={() => { void selectReasoningLevel(reasoningLevel); }}
+                    />
+                  </div>
+                </AnimatedCollapse>
               </div>
               </ModelSettingsPopover>
               <div className={s.chatTopActions}>

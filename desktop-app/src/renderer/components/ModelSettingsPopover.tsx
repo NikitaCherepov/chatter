@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { AnimatePresence } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 import { PopoverSurface } from './PopoverSurface';
@@ -13,6 +13,24 @@ export function ModelSettingsPopover({ label, className, children }: {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    if (!open || !root) return;
+    const measure = () => {
+      const { right, bottom } = root.getBoundingClientRect();
+      root.style.setProperty('--model-anchor-right', right + 'px');
+      root.style.setProperty('--model-anchor-bottom', bottom + 'px');
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(root.parentElement ?? root);
+
+    const selected = root.querySelector<HTMLButtonElement>('[role="option"][aria-selected="true"]');
+    selected?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    selected?.focus({ preventScroll: true });
+    return () => observer.disconnect();
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -36,21 +54,28 @@ export function ModelSettingsPopover({ label, className, children }: {
   return (
     <div ref={rootRef} className={`${s.root} ${className || ''}`}>
       <button ref={triggerRef} type="button" className={s.trigger} title={label}
-        aria-expanded={open} onClick={() => setOpen(value => !value)}>
-        <span>{label}</span>
+        aria-expanded={open} onClick={() => setOpen(value => !value)}
+        onKeyDown={event => {
+          if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+          event.preventDefault();
+          setOpen(true);
+        }}>
+        <span key={label}>{label}</span>
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
           <path d="m6 9 6 6 6-6" />
         </svg>
       </button>
       <AnimatePresence>{open && <PopoverSurface className={s.panel}>
-        <div className={s.heading}>
-          <span>{t('chat.model.label')}</span>
-          <button type="button" aria-label={t('common.close')} onClick={() => {
-            setOpen(false);
-            triggerRef.current?.focus();
-          }}>×</button>
+        <div className={s.content}>
+          <div className={s.heading}>
+            <span>{t('chat.model.label')}</span>
+            <button type="button" aria-label={t('common.close')} onClick={() => {
+              setOpen(false);
+              triggerRef.current?.focus();
+            }}>×</button>
+          </div>
+          {children}
         </div>
-        {children}
       </PopoverSurface>}</AnimatePresence>
     </div>
   );

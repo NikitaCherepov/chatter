@@ -1337,6 +1337,19 @@
   min-width: 160px;
 }
 
+.chatActionsMenu {
+  --menu-width: min(calc(240px * var(--appearance-ui-scale, 1)), 100vw - 16px);
+  width: var(--menu-width);
+  min-width: 0;
+  max-height: calc(100dvh - 56px); // Leave room for the title bar and edge gaps.
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  left: clamp(8px, var(--menu-x), 100vw - var(--menu-width) - 8px);
+  top: var(--menu-y);
+  // Follow the animated height only when the menu reaches the bottom edge.
+  transform: translateY(min(0px, 100dvh - var(--menu-y) - 100% - 8px));
+}
+
 .contextMenuItem {
   display: flex;
   align-items: center;
@@ -1374,7 +1387,7 @@
 
 .demoMoveMenuChevron {
   margin-left: auto;
-  transition: transform 0.15s;
+  @media (prefers-reduced-motion: no-preference) { transition: transform 0.15s; }
 }
 
 .demoMoveMenuChevronOpen {
@@ -1382,6 +1395,9 @@
 }
 
 .demoMoveMenuOptions {
+  max-height: min(30dvh, 240px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   margin: 2px 8px 5px 30px;
   padding-left: calc(7px * var(--appearance-density, 1));
   border-left: 1px solid var(--border-light);
@@ -1390,6 +1406,7 @@
   gap: calc(1px * var(--appearance-density, 1));
 
   button {
+    flex-shrink: 0;
     min-width: 0;
     width: 100%;
     display: flex;
@@ -3564,11 +3581,11 @@
 }
 
 .modelSettings {
-  .modelControls { display: flex; flex-direction: column; align-items: stretch; gap: calc(16px * var(--appearance-density, 1)); }
+  .modelControls { display: flex; flex-direction: column; align-items: stretch; gap: 0; }
   .modelLabel { display: none; }
   .modelSelector { display: block; width: 100%; }
   .modelSelectWrap { width: 100%; max-width: none; }
-  .reasoningControl { margin: 0; padding-top: calc(14px * var(--appearance-density, 1)); border-top: 1px solid var(--border-light); }
+  .reasoningControl { margin: calc(16px * var(--appearance-density, 1)) 0 0; padding-top: calc(14px * var(--appearance-density, 1)); border-top: 1px solid var(--border-light); }
 }
 .chatTopBar { position: relative; z-index: 40; }
 
@@ -3680,7 +3697,7 @@
 }
 
 :global([data-appearance-panels]) {
-  .sidebar, .roomPanel, .chatTopBar { @include appearance.scope(panel); background-color: var(--bg-secondary); }
+  .sidebar, .chatActionsMenu, .roomPanel, .chatTopBar { @include appearance.scope(panel); background-color: var(--bg-secondary); }
   .composerWrap { @include appearance.scope(panel); }
 }
 
