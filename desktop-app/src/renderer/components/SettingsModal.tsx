@@ -2747,7 +2747,7 @@ export function SettingsModal({
           )}
 
           {section === 'chatLayout' && (
-            <div className={s.panel}>
+            <div className={`${s.panel} ${s.layoutPanel}`}>
               <div className={s.panelTitle}>{t('chatLayout.title')}</div>
               <ChatLayoutPanel layouts={chatLayouts} initialDraft={initialLayoutDraft} onPreview={onLayoutPreview} />
             </div>
@@ -2757,13 +2757,16 @@ export function SettingsModal({
           {section === 'themes' && (
             <ThemesPanel>
               <div className={s.panelTitle}>{t('settings.sections.themes')}</div>
-              <div className={s.fieldGroup}>
-                <label className={s.fieldLabel}>{t('settings.app.theme')}</label>
+              <section className={`${settingsRows.group} ${appLayout.colorMode}`}>
+                <h3>{t('settings.app.theme')}</h3>
                 <div className={appLayout.themes} role="group" aria-label={t('settings.app.theme')}>
                   {themeOptions.map(option => (
                     <button type="button" key={option.value} aria-pressed={themePreference === option.value}
                       onClick={() => handleThemeChange(option.value)}>
-                      <span className={appLayout.preview} data-mode={option.value} aria-hidden="true"><i /><i /></span>
+                      <span className={appLayout.preview} data-mode={option.value} aria-hidden="true">
+                        <i /><i />
+                        {option.value === 'schedule' && <Icon name="calendar" size={16} />}
+                      </span>
                       <span>{option.label}</span>
                     </button>
                   ))}
@@ -2791,7 +2794,7 @@ export function SettingsModal({
                     <p className={appLayout.hint}>{t('settings.app.themeScheduleHelp')}</p>
                   </>
                 )}
-              </div>
+              </section>
 
               <AppearancePanel initialDraft={initialAppearanceDraft} onShellPreview={onAppearancePreview} />
               <ThemePackagesSetting />

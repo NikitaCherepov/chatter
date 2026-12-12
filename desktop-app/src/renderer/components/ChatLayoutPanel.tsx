@@ -1,6 +1,9 @@
 import { useEffect, useId, useRef, useState, type CSSProperties, type ComponentProps } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AnimatePresence } from 'framer-motion';
+import Slider from './Slider';
+import { Icon } from './Icon';
+import rows from './RestrictionsSettings.module.scss';
 import { SegmentedControl } from './SegmentedControl';
 import { Select } from './Select';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -28,6 +31,11 @@ const templates = {
 } satisfies Record<string, ChatLayout>;
 
 const fields = Object.keys(CHAT_LAYOUT_OPTIONS) as (keyof ChatLayout)[];
+const groups = {
+  list: ['chatSide', 'sidebarWidth', 'chatList'],
+  conversation: ['column', 'messages', 'composer'],
+  interface: ['headerDetails', 'tools'],
+} as const;
 const standardId = '@standard';
 const newId = '@new';
 
@@ -68,23 +76,25 @@ export function ChatLayoutPanel({
   const { t } = useTranslation();
   const { state, saving } = layouts;
   const nameId = useId();
-  const widthId = useId();
   const [edited, setEdited] = useState<ChatLayoutProfile | undefined>(initialDraft);
   const [selection, setSelection] = useState<string>();
   const [error, setError] = useState('');
   const [deleting, setDeleting] = useState(false);
+  const [renaming, setRenaming] = useState(false);
   const selected = selection ?? state?.activeId ?? standardId;
   const saved = state?.profiles.find(item => item.id === (edited?.id ?? selected));
   const draft = edited ?? saved;
   const atLimit = (state?.profiles.length ?? 0) >= MAX_CHAT_LAYOUT_PROFILES;
 
   function choose(value: string) {
+    setRenaming(false);
     setSelection(value);
     setEdited(undefined);
     setError('');
   }
 
   function create(template: keyof typeof templates) {
+    setRenaming(false);
     setSelection(newId);
     setEdited({
       ...templates[template], id: crypto.randomUUID(), revision: 0,
@@ -115,10 +125,13 @@ export function ChatLayoutPanel({
   const dirty = Boolean(edited && (!saved || !sameLayout(edited, saved)));
   const stale = Boolean(draft && (saved?.revision ?? 0) !== draft.revision);
   const active = draft ? draft.id === state.activeId : state.activeId === null;
+  const widthLabel = t(draft?.chatSide === 'top' ? 'chatLayout.libraryWidth' : 'chatLayout.width');
   const profiles = [
     { value: standardId, label: t('chatLayout.standard') },
     ...state.profiles.map(item => ({
-      value: item.id, label: item.name, hint: item.id === state.activeId ? t('chatLayout.active') : undefined,
+      value: item.id,
+      label: draft?.id === item.id && !renaming ? draft.name.trim() || item.name : item.name,
+      hint: item.id === state.activeId ? t('chatLayout.active') : undefined,
     })),
     ...(draft && !saved ? [{ value: newId, label: t('chatLayout.draft') }] : []),
   ];
@@ -128,33 +141,52 @@ export function ChatLayoutPanel({
       <div className={s.picker}>
         <Select options={profiles} value={draft ? saved?.id ?? newId : standardId}
           ariaLabel={t('chatLayout.profiles')} disabled={saving} onChange={choose} />
+        {saved && (
+          <button type="button" className={`${settings.cancelBtn} ${s.rename}`}
+            title={t('chatLayout.rename')} aria-label={t('chatLayout.rename')} aria-expanded={renaming}
+            disabled={saving || !draft?.name.trim()} onClick={() => setRenaming(!renaming)}>
+            <Icon name="edit" size={16} />
+          </button>
+        )}
         <button type="button" className={settings.cancelBtn} disabled={saving || atLimit} onClick={() => create('classic')}>
           {t('chatLayout.newProfile')}
         </button>
       </div>
       {draft ? (
         <>
-          <LayoutSample layout={draft} />
-          <div className={s.editGrid}>
+          {(!saved || renaming) && (
             <label className={s.field} htmlFor={nameId}>
-              <span>{t('chatLayout.name')}</span>
-              <input className={settings.fieldInput} id={nameId} value={draft.name} maxLength={80} disabled={saving}
-                onChange={event => setEdited({ ...draft, name: event.target.value })} />
+              <span className={rows.label}>{t('chatLayout.name')}</span>
+              <input className={settings.fieldInput} id={nameId} value={draft.name} maxLength={80}
+                disabled={saving} autoFocus={renaming} onChange={event => setEdited({ ...draft, name: event.target.value })} />
             </label>
-            <label className={s.field} htmlFor={widthId}>
-              <span>{t(draft.chatSide === 'top' ? 'chatLayout.libraryWidth' : 'chatLayout.width')} <output>{draft.sidebarWidth} px</output></span>
-              <input id={widthId} type="range" min={CHAT_LAYOUT_SIDEBAR_WIDTH.min} max={CHAT_LAYOUT_SIDEBAR_WIDTH.max}
-                value={draft.sidebarWidth} disabled={saving} onChange={event => setEdited({ ...draft, sidebarWidth: Number(event.target.value) })} />
-            </label>
-            {fields.map(key => (
-              <fieldset key={key} className={s.field} disabled={saving}>
-                <legend>{t(`chatLayout.fields.${key}`)}</legend>
-                <SegmentedControl value={draft[key]}
-                  options={CHAT_LAYOUT_OPTIONS[key].map(value => ({ value, label: t('chatLayout.options.' + value) }))}
-                  onChange={value => setEdited({ ...draft, [key]: value })} />
-              </fieldset>
-            ))}
-          </div>
+          )}
+          <div className={s.preview}><LayoutSample layout={draft} /></div>
+          {Object.entries(groups).map(([group, keys]) => (
+            <section key={group} className={rows.group}>
+              <h3>{t('chatLayout.groups.' + group)}</h3>
+              {keys.map(key => {
+                const label = key === 'sidebarWidth' ? widthLabel : t('chatLayout.fields.' + key);
+                return (
+                  <div key={key} className={s.field} data-settings-field={key}>
+                    <span className={rows.label}>{label}</span>
+                    {key === 'sidebarWidth' ? (
+                      <div className={s.width}>
+                        <Slider mode="numeric" layout="standalone" label={label} disabled={saving}
+                          min={CHAT_LAYOUT_SIDEBAR_WIDTH.min} max={CHAT_LAYOUT_SIDEBAR_WIDTH.max} step={1}
+                          value={draft.sidebarWidth} onChange={value => setEdited({ ...draft, sidebarWidth: value ?? draft.sidebarWidth })} />
+                        <output>{draft.sidebarWidth} px</output>
+                      </div>
+                    ) : (
+                      <SegmentedControl accent label={label} disabled={saving} value={draft[key]}
+                        options={CHAT_LAYOUT_OPTIONS[key].map(value => ({ value, label: t('chatLayout.options.' + value) }))}
+                        onChange={value => setEdited({ ...draft, [key]: value })} />
+                    )}
+                  </div>
+                );
+              })}
+            </section>
+          ))}
         </>
       ) : (
         <div className={s.templates}>

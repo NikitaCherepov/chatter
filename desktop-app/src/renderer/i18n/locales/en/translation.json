@@ -38,6 +38,8 @@
     "untitled": "Chat {{id}}"
   },
   "chatLayout": {
+    "rename": "Rename layout",
+    "groups": {"list": "Chat list", "conversation": "Conversation", "interface": "Interface"},
     "title": "Chat layout",
     "profiles": "Saved layouts",
     "standard": "Standard",

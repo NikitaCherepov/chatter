@@ -1172,6 +1172,13 @@
   .settingsPanelHost > .panel { padding: calc(18px * var(--appearance-density, 1)) calc(16px * var(--appearance-density, 1)); }
 }
 
+// The sticky layout preview should meet the scrollport edge.
+.settingsPanelHost > .panel.layoutPanel {
+  padding-block-start: 0;
+  .panelTitle { padding-block-start: calc(20px * var(--appearance-density, 1)); }
+  @media (min-height: 601px) { scroll-padding-block-start: 120px; }
+}
+
 :global([data-appearance-panels]) .modal { @include appearance.scope(panel); }
 
 :global([data-material-panels]) .modal { @include appearance.material(panels); border-radius: var(--material-panels-radius); }

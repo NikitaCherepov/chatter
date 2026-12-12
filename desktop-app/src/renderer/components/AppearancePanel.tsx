@@ -1,4 +1,5 @@
 import { memo, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Icon } from './Icon';
 import { AnimatedCollapse } from './AnimatedDisclosure';
 import menuStyle from './TextContextMenu.module.scss';
 import { useTranslation } from 'react-i18next';
@@ -33,6 +34,7 @@ import { ThemeCover, useWarmThemeCovers } from './ThemeCover';
 import { VirtualRow } from './VirtualRows';
 import { validateAppearanceCode as validateShell } from '../lib/appearance-validation';
 import a from './SettingsModal.module.scss';
+import rows from './RestrictionsSettings.module.scss';
 import s from './AppearancePanel.module.scss';
 
 const motionPresets = ['none', 'fade', 'slide', 'scale'] as const;
@@ -422,11 +424,21 @@ export function AppearancePanel({ initialDraft, onShellPreview }: {
         {error && <p role="alert" className={s.error}>{error}</p>}
       </div>
     );
+  const applyControl = (id: string | null) => state.activeId === id
+    ? <span className={s.active}><Icon name="check" size={15} />{t('appearance.active')}</span>
+    : <button type="button" className={`${a.cancelBtn} ${s.apply}`} disabled={query.saving}
+        onClick={() => void run(async () => {
+          await query.change({ action: 'activate', id, revision: state.revision });
+          previewAppearance(null);
+        })}>
+        {t('appearance.apply')}
+      </button>;
+
   const diskDrafts = query.workspace?.drafts ?? [];
   const fileIssues = [...(query.workspace?.migrationErrors ?? []), ...(query.workspace?.issues ?? [])];
   return (
     <section className={s.section}>
-      <div className={s.heading}>
+      <div className={`${rows.group} ${s.galleryHeader}`}>
         <h3>{t('appearance.title')}</h3>
         <input ref={importFile} type="file" accept=".json,.zip,application/json,application/zip" hidden
           aria-label={t('appearance.import')}
@@ -450,39 +462,6 @@ export function AppearancePanel({ initialDraft, onShellPreview }: {
           </button>
         </div>
       </div>
-      <p className={s.hint}>
-        {t('appearance.help')} {t('appearance.recoveryHint')}
-      </p>
-      <div className={s.utilities}>
-        <div data-theme-files><LibrarySection title={t('appearance.localDirectory')} badge={fileIssues.length} warning>
-        <div className={s.fileContent}>
-          {query.workspace && <code className={s.localPath}>{query.workspace.directory}</code>}
-          <p className={s.hint}>{t('appearance.localHelp')}</p>
-          {query.workspace && !query.workspace.migrationComplete && <div className={s.actions}>
-            <span className={s.hint}>{t('appearance.migrationPending')}</span>
-            <button type="button" className={a.cancelBtn} onClick={() => void query.refetch()}>{t('appearance.retryMigration')}</button>
-          </div>}
-          <div className={s.actions}>
-            <button type="button" className={a.cancelBtn} onClick={() => void run(() => query.manage('open'))}>{t('appearance.openDirectory')}</button>
-            <button type="button" className={a.cancelBtn} onClick={() => void run(() => query.manage('choose-directory'))}>{t('appearance.chooseDirectory')}</button>
-            <button type="button" className={a.cancelBtn} onClick={() => void run(async () => {
-              const id = 'theme-' + Date.now().toString(36);
-              await query.manage('prepare', { id, project: true });
-              await query.manage('open', { id });
-            })}>{t('appearance.createProject')}</button>
-          </div>
-          {fileIssues.length > 0 && <p role="alert" className={s.error}>{t('appearance.migrationNotice')}<br />{fileIssues.join('\n')}</p>}
-        </div>
-        </LibrarySection></div>
-        {diskDrafts.length > 0 && <div data-theme-drafts><LibrarySection title={t('appearance.localDrafts')} badge={diskDrafts.length}>
-          <DraftList drafts={diskDrafts} profiles={state.profiles}
-            onPreview={id => void run(async () => {
-              const profile = await query.previewDraft(id);
-              if (profile.shell) onShellPreview?.(profile);
-            })}
-            onFiles={id => void run(() => query.manage('open', { id }))} />
-        </LibrarySection></div>}
-      </div>
       {error && !draft && (
         <p role="alert" className={s.error}>
           {error}
@@ -491,50 +470,16 @@ export function AppearancePanel({ initialDraft, onShellPreview }: {
       <div className={s.grid}>
         <article className={s.card} data-active={!state.activeId}>
           <ThemeCover profile={STANDARD_SAMPLE}><AppearanceSample profile={STANDARD_SAMPLE} /></ThemeCover>
-          <div className={s.name}>
-            {t('appearance.standard')}
-            {!state.activeId && <small>{t('appearance.active')}</small>}
-          </div>
-          <div className={s.actions}>
-            <button
-              className={a.cancelBtn}
-              disabled={query.saving || !state.activeId}
-              onClick={() =>
-                void run(async () => {
-                  await query.change({ action: 'activate', id: null, revision: state.revision });
-                  previewAppearance(null);
-                })
-              }
-            >
-              {t('appearance.apply')}
-            </button>
-          </div>
+          <div className={s.name}>{t('appearance.standard')}</div>
+          <div className={s.actions}>{applyControl(null)}</div>
         </article>
         {state.profiles.map((profile) => (
           <VirtualRow key={profile.id} id={profile.id} revision={profile}>
           {() => <article className={s.card} data-active={state.activeId === profile.id}>
             <ThemeCover profile={profile}><AppearanceSample profile={profile} /></ThemeCover>
-            <div className={s.name}>
-              {profile.name}
-              {state.activeId === profile.id && <small>{t('appearance.active')}</small>}
-            </div>
+            <div className={s.name}>{profile.name}</div>
             <div className={s.actions}>
-              <button
-                className={a.saveBtn}
-                disabled={query.saving || state.activeId === profile.id}
-                onClick={() =>
-                  void run(async () => {
-                    await query.change({
-                      action: 'activate',
-                      id: profile.id,
-                      revision: state.revision,
-                    });
-                    previewAppearance(null);
-                  })
-                }
-              >
-                {t('appearance.apply')}
-              </button>
+              {applyControl(profile.id)}
               <button className={a.cancelBtn} disabled={query.saving} onClick={() => open(profile)}>
                 {t('appearance.edit')}
               </button>
@@ -579,6 +524,37 @@ export function AppearancePanel({ initialDraft, onShellPreview }: {
           </VirtualRow>
         ))}
       </div>
+      <div className={s.utilities}>
+        <div data-theme-files><LibrarySection title={t('appearance.localDirectory')} badge={fileIssues.length} warning>
+        <div className={s.fileContent}>
+          {query.workspace && <code className={s.localPath}>{query.workspace.directory}</code>}
+          <p className={s.hint}>{t('appearance.localHelp')}</p>
+          {query.workspace && !query.workspace.migrationComplete && <div className={s.actions}>
+            <span className={s.hint}>{t('appearance.migrationPending')}</span>
+            <button type="button" className={a.cancelBtn} onClick={() => void query.refetch()}>{t('appearance.retryMigration')}</button>
+          </div>}
+          <div className={s.actions}>
+            <button type="button" className={a.cancelBtn} onClick={() => void run(() => query.manage('open'))}>{t('appearance.openDirectory')}</button>
+            <button type="button" className={a.cancelBtn} onClick={() => void run(() => query.manage('choose-directory'))}>{t('appearance.chooseDirectory')}</button>
+            <button type="button" className={a.cancelBtn} onClick={() => void run(async () => {
+              const id = 'theme-' + Date.now().toString(36);
+              await query.manage('prepare', { id, project: true });
+              await query.manage('open', { id });
+            })}>{t('appearance.createProject')}</button>
+          </div>
+          {fileIssues.length > 0 && <p role="alert" className={s.error}>{t('appearance.migrationNotice')}<br />{fileIssues.join('\n')}</p>}
+        </div>
+        </LibrarySection></div>
+        {diskDrafts.length > 0 && <div data-theme-drafts><LibrarySection title={t('appearance.localDrafts')} badge={diskDrafts.length}>
+          <DraftList drafts={diskDrafts} profiles={state.profiles}
+            onPreview={id => void run(async () => {
+              const profile = await query.previewDraft(id);
+              if (profile.shell) onShellPreview?.(profile);
+            })}
+            onFiles={id => void run(() => query.manage('open', { id }))} />
+        </LibrarySection></div>}
+      </div>
+      <p className={s.hint}>{t('appearance.recoveryHint')}</p>
       {draft && (
         <div ref={editor} className={s.editor}>
           <div className={s.heading}>
@@ -593,6 +569,7 @@ export function AppearancePanel({ initialDraft, onShellPreview }: {
               {t('common.cancel')}
             </button>
           </div>
+          <p className={s.hint}>{t('appearance.help')}</p>
           <AppearanceSample profile={draft} />
           {input(t('appearance.name'), draft.name, (value) => setDraft({ ...draft, name: value }))}
           <div className={s.fields}>

@@ -38,6 +38,8 @@
     "untitled": "Чат {{id}}"
   },
   "chatLayout": {
+    "rename": "Изменить название",
+    "groups": {"list": "Список чатов", "conversation": "Переписка", "interface": "Интерфейс"},
     "title": "Компоновка чата",
     "profiles": "Сохранённые компоновки",
     "standard": "Стандартная",

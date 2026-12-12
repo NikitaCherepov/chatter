@@ -1,7 +1,9 @@
 @use '../styles/appearance';
 
 .section {
+  container-type: inline-size;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: calc(16px * var(--appearance-density, 1));
   min-width: 0;
 }
@@ -14,7 +16,12 @@
   gap: calc(8px * var(--appearance-density, 1));
 }
 
-.picker > :first-child { flex: 1 1 200px; min-width: 0; }
+.picker > :first-child { flex: 1 1 150px; min-width: 0; }
+.picker .rename {
+  display: grid;
+  padding: calc(8px * var(--appearance-density, 1));
+  &[aria-expanded='true'] { background: var(--bg-input); color: var(--accent-icon); }
+}
 .actions .delete { margin-inline-start: auto; color: var(--danger, #c83a3a); }
 
 .hint, .error {
@@ -25,29 +32,55 @@
 
 .error { color: var(--danger, #c83a3a); }
 
-.editGrid,
 .templates {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
-  gap: calc(16px * var(--appearance-density, 1));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 146px), 1fr));
+  gap: calc(12px * var(--appearance-density, 1));
 }
 
-.templates { grid-template-columns: repeat(auto-fit, minmax(min(100%, 146px), 1fr)); }
+.section > section { margin: 0; }
 
 .field {
   display: grid;
-  align-content: start;
-  gap: 7px;
-  border: 0;
-  padding: 0;
-  margin: 0;
+  grid-template-columns: minmax(0, 1fr) min(61%, 33em);
+  align-items: center;
+  gap: calc(12px * var(--appearance-density, 1));
   min-width: 0;
-  font-size: calc(13px * var(--appearance-ui-scale, 1));
+  font-size: calc(12px * var(--appearance-ui-scale, 1));
+  overflow-wrap: anywhere;
+  > :last-child { min-width: 0; }
+  & + & { border-top: 1px solid var(--border-light); }
 }
 
-.field legend { margin-bottom: 6px; padding: 0; }
-.field output { margin-inline-start: 8px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
-.field input[type='range'] { width: 100%; min-height: 34px; margin: 0; accent-color: var(--accent); }
+section > .field { padding-block: calc(9px * var(--appearance-density, 1)); }
+
+.width {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  output { color: var(--text-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+}
+
+.preview {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--bg-primary);
+  padding-block: 8px;
+  margin-block: -8px;
+}
+
+@container (max-width: 535px) {
+  .field { grid-template-columns: minmax(0, 1fr); gap: 7px; }
+}
+
+@container (max-width: 365px) {
+  .field [role='group'] button { padding-inline: 4px; flex-basis: auto; }
+}
+
+@media (max-height: 600px) {
+  .preview { position: static; }
+}
 
 .template {
   font: inherit;
@@ -70,7 +103,7 @@
   display: grid;
   grid-template-columns: var(--sample-side) minmax(0, 1fr) 7%;
   grid-template-areas: 'list chat tools';
-  height: 110px;
+  height: 104px;
   overflow: hidden;
   border: 1px solid var(--border-light);
   border-radius: var(--appearance-radius, 9px);
@@ -103,6 +136,8 @@
 .sample[data-side='top']:not([data-tools='rail']) { grid-template-columns: minmax(0, 1fr) 0; }
 
 .template .sample { height: 77px; }
+.template .sampleThread { padding: 3px 0; gap: 3px; }
+.template .sampleExchange:nth-child(2) { display: none; }
 .sampleList { grid-area: list; }
 .sampleTools { grid-area: tools; }
 .sampleList, .sampleTools {
@@ -162,6 +197,7 @@
   flex: 1;
   padding: 6px 0;
 }
+.sample[data-side='top'] .sampleThread { padding-block: 3px; gap: 3px; }
 .sample[data-column='reading'] .sampleThread { width: 58%; }
 .sample[data-column='wide'] .sampleThread { width: 90%; }
 
