@@ -366,28 +366,34 @@
 
 // --- Notices and optional detail ---
 .md [data-message-callout], .md [data-message-details] {
-  --tone: var(--color-info);
   margin: 1em 0;
   max-width: 80ch;
-  padding: .88em 1.12em;
-  border-radius: var(--appearance-radius, 10px);
-  border: 1px solid color-mix(in srgb, var(--tone) 24%, var(--border-light));
-  background: color-mix(in srgb, var(--tone) 7%, var(--bg-primary));
   > :last-child { margin-bottom: 0; }
 }
+.md [data-message-callout] {
+  --tone: var(--accent-icon);
+  --stripe: 45%;
+  padding: .55em .9em;
+  border-inline-start: 3px solid color-mix(in srgb, var(--tone) var(--stripe), transparent);
+  border-start-end-radius: var(--appearance-radius, 6px);
+  border-end-end-radius: var(--appearance-radius, 6px);
+  background: color-mix(in srgb, var(--tone) 4%, transparent);
+}
 .md [data-message-callout='tip'] { --tone: var(--color-success); }
-.md [data-message-callout='warning'] { --tone: var(--message-warning); }
-.md [data-message-callout='caution'] { --tone: var(--color-error); }
-.md [data-message-callout='important'] { --tone: var(--accent); }
+.md [data-message-callout='warning'] { --tone: var(--message-warning); --stripe: 75%; }
+.md [data-message-callout='caution'] { --tone: var(--color-error); --stripe: 75%; }
+.md [data-message-callout='important'] { --tone: var(--accent); --stripe: 65%; }
 .calloutTitle {
-  display: flex; gap: .45em; align-items: center;
-  font-weight: 600; font-size: .95em;
-  color: color-mix(in srgb, var(--tone) 68%, var(--text-primary));
-  + .paragraph { margin-top: .35em; }
+  display: flex; gap: .4em; align-items: center;
+  font-weight: 600; font-size: .92em;
+  color: color-mix(in srgb, var(--tone) 45%, var(--text-primary));
+  + .paragraph { margin-top: .2em; }
 }
 .md [data-message-details] {
-  background: var(--bg-bubble); border-color: var(--border-light);
-  padding-block: 0;
+  background: var(--bg-bubble);
+  border: 1px solid var(--border-light);
+  border-radius: var(--appearance-radius, 10px);
+  padding: 0 1.12em;
   > summary {
     display: flex; align-items: center; gap: .8em;
     list-style: none; font-weight: 500; cursor: pointer; padding: .8em 0;
