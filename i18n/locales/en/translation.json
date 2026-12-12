@@ -626,6 +626,7 @@
     "siteAllowedSession": "✅ Allowed on this site until Chatter closes.",
     "actualTarget": "Actual page element",
     "actions": {
+      "close_tab": "Close tab",
       "open": "Open address",
       "click": "Click element",
       "fill": "Enter text"

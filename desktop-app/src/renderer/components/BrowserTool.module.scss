@@ -8,6 +8,31 @@
   background: var(--bg-primary);
 }
 
+.tabBar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  flex: none;
+  padding: 5px 8px 0;
+  font-size: calc(13px * var(--appearance-ui-scale, 1));
+  background: var(--bg-secondary);
+
+  .navButton { flex: none; color: var(--accent-icon); }
+  [aria-current] > svg { color: var(--accent-icon); }
+}
+
+.tabSpinner {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin: 1px;
+  border-radius: 50%;
+  border: 2px solid var(--border-medium);
+  border-top-color: var(--accent-icon);
+  @media (prefers-reduced-motion: no-preference) { animation: browserSpin .75s linear infinite; }
+}
+
 .toolbar {
   display: flex;
   align-items: center;
@@ -31,6 +56,7 @@
   background: transparent;
   font-size: calc(20px * var(--appearance-ui-scale, 1));
   cursor: pointer;
+  transition: color 120ms, background-color 120ms;
 
   &:hover:not(:disabled) {
     background: var(--bg-modal-hover);
@@ -82,6 +108,7 @@
 }
 
 .securityIcon {
+  display: flex;
   flex: 0 0 auto;
   padding-left: calc(10px * var(--appearance-density, 1));
   color: var(--text-hint);
@@ -125,6 +152,8 @@
 .placeholder {
   display: grid;
   place-items: center;
+  align-content: center;
+  gap: 12px;
   width: 100%;
   height: 100%;
   color: var(--text-muted);

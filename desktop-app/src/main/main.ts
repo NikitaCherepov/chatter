@@ -44,6 +44,7 @@ import { getTextMenuItems, type TextMenuAction } from './text-context-menu';
 import { editFileLines } from './file-edit';
 import { getMessageFilePath } from './message-file-link';
 import { isValidZoomLevel, readZoomLevel, saveZoomLevel } from './zoom-settings';
+import { BrowserTabs } from './browser-tabs';
 import { ChatterBrowser, type BrowserControlPayload, type BrowserSearchPayload, type GoogleAiPayload } from './browser';
 import { buildBrowserIdentity } from './browser-identity';
 import { BrowserPreviewSession, type BrowserPreviewPayload, type BrowserPreviewSource } from './browser-preview';
@@ -259,7 +260,7 @@ const themeToolHosts = new ThemeToolHosts({
     if (key.startsWith(WIDGET_TOOL_KEY)) widgetNativeTools.focus(key, id);
     else interactivePreviews.toolFocused(key, id);
   },
-  browser: toolId => toolId === 'youtube-music' ? youtubeMusicBrowser : chatterBrowser,
+  browser: toolId => toolId === 'youtube-music' ? youtubeMusicBrowser : chatterBrowser?.active,
   openExternal: url => openExternalHttpUrl(url),
   load: (contents, query) => !app.isPackaged
     ? contents.loadURL('http://localhost:5173/?' + new URLSearchParams(query))
@@ -952,7 +953,7 @@ function normalizeWhisperLanguage(value: unknown) {
 }
 
 let mainWindow: BrowserWindow | null = null;
-let chatterBrowser: ChatterBrowser | null = null;
+let chatterBrowser: BrowserTabs | null = null;
 let youtubeMusicBrowser: ChatterBrowser | null = null;
 type DesktopBrowserSession = {
   key: string;
@@ -1165,7 +1166,7 @@ function scheduleChatterBrowserRegistrySync(): void {
       title: state.title || state.url,
       openTarget: { type: 'app_tool', toolId: 'browser', title: 'Browser' },
     });
-    void browser.capturePreview().then((image) => {
+    void browser.active.capturePreview().then((image) => {
       if (run !== chatterBrowserRegistryRun || chatterBrowser !== browser || !image) return;
       const latest = browser.getState();
       backgroundActivityRegistry.upsert({
@@ -1977,7 +1978,7 @@ function createWindow() {
     },
   });
 
-  chatterBrowser = new ChatterBrowser(mainWindow, {
+  chatterBrowser = new BrowserTabs(mainWindow, {
     onFocus: owner => themeToolHosts.browserFocused(owner),
     onStateChange: state => {
       scheduleChatterBrowserRegistrySync();
@@ -2096,13 +2097,13 @@ function createWindow() {
     const embedded = themeToolHosts.placeBrowser(event.sender, payload);
     if (embedded) return embedded;
     const host = BrowserWindow.fromWebContents(event.sender) || undefined;
-    return chatterBrowser.setVisible(payload?.visible === true, payload?.bounds, payload?.ownerId, host);
+    return chatterBrowser.active.setVisible(payload?.visible === true, payload?.bounds, payload?.ownerId, host);
   });
 
   ipcMain.handle('browser:set-bounds', (event, bounds: Electron.Rectangle) => {
     assertTrustedIpcSender(event);
     if (!chatterBrowser) throw new Error('browser_unavailable');
-    chatterBrowser.setBounds(bounds);
+    chatterBrowser.active.setBounds(bounds);
     return chatterBrowser.getState();
   });
 
@@ -2458,7 +2459,7 @@ function createWindow() {
     toolWindow.once('ready-to-show', () => { if (payload.maximize === true) toolWindow.maximize(); toolWindow.show(); });
     toolWindow.on('close', () => {
       if (toolId === 'browser' && mainWindow && !mainWindow.isDestroyed()) {
-        chatterBrowser?.moveToHost(mainWindow);
+        chatterBrowser?.active.moveToHost(mainWindow);
       }
       if (toolId === 'youtube-music' && mainWindow && !mainWindow.isDestroyed()) {
         youtubeMusicBrowser?.moveToHost(mainWindow);

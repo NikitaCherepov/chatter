@@ -8,40 +8,8 @@ import { copyFile, rename, unlink } from 'node:fs/promises';
 import { click as naturalClick, driftTo, generateTrajectory, pickTargetPoint, planIdleMotion, pressHumanKey, scrollWheel, typeHumanText, type CancellationToken, type MouseEventDispatcher, type Point } from './cursor-input';
 import { applyBrowserIdentity, buildBrowserIdentity, type BrowserIdentityHandle } from './browser-identity';
 
-export type BrowserState = {
-  url: string;
-  title: string;
-  canGoBack: boolean;
-  canGoForward: boolean;
-  isLoading: boolean;
-  visible: boolean;
-};
-
-export type BrowserControlPayload = {
-  request_id?: string;
-  human_typing?: boolean;
-  action: 'open' | 'read' | 'back' | 'forward' | 'reload' | 'scroll' | 'click' | 'fill' | 'press_key' | 'screenshot' | 'click_coordinates' | 'click_coordinates_batch' | 'check_site_permission' | 'grant_site_permission' | 'resolve_download' | 'youtube_music';
-  snapshot_id?: string;
-  points?: { x: number; y: number }[];
-  x?: number;
-  y?: number;
-  url?: string;
-  ref?: string;
-  text?: string;
-  key?: 'Enter' | 'Space';
-  permission_action?: 'click' | 'fill';
-  origin?: string;
-  expected_origin?: string;
-  mode?: 'viewport' | 'delta' | 'full';
-  direction?: 'up' | 'down';
-  amount?: number;
-  download_id?: string;
-  approved?: boolean;
-  destination?: 'prompt' | 'downloads';
-  music_action?: 'search_and_play' | 'play' | 'pause' | 'toggle_play_pause' | 'next' | 'previous' | 'set_volume' | 'mute' | 'unmute' | 'get_state' | 'show';
-  query?: string;
-  volume?: number;
-};
+import type { BrowserState, BrowserControlPayload } from './browser-types';
+export type { BrowserState, BrowserControlPayload } from './browser-types';
 
 export type ChatterBrowserOptions = {
   homeUrl?: string;
@@ -50,6 +18,8 @@ export type ChatterBrowserOptions = {
   backgroundSize?: { width: number; height: number };
   onStateChange?: (state: BrowserState) => void;
   onFocus?: (layoutOwner: string) => void;
+  onTabUpdate?: () => void;
+  onOpenTab?: (url: string, background: boolean) => void;
   blockDownloads?: boolean;
   blockPrivateNetwork?: boolean;
   clearStorageOnDestroy?: boolean;
@@ -345,9 +315,7 @@ export class ChatterBrowser {
   private readonly view: WebContentsView;
   private viewParent:View;
   private visible = false;
-  private activeLayoutOwner = '';
-  private nextLayoutOwnerRank = 0;
-  private readonly layoutOwnerRanks = new Map<string, number>();
+  private layout = { owner: '', nextRank: 0, ranks: new Map<string, number>() };
   private snapshotUrl = '';
   private snapshotElements = new Map<string, BrowserElement>();
   private snapshotFrames = new Map<string, BrowserFrameSnapshot>();
@@ -410,7 +378,8 @@ export class ChatterBrowser {
   private readonly blockPrivateNetwork: boolean;
   private readonly clearStorageOnDestroy: boolean;
 
-  constructor(host: BrowserWindow, options: ChatterBrowserOptions = {}) {
+  readonly id: number;
+  constructor(host: BrowserWindow, private readonly options: ChatterBrowserOptions = {}) {
     this.host = host;
     this.homeUrl = options.homeUrl || HOME_URL;
     this.stateChannel = options.stateChannel || 'browser:state';
@@ -444,7 +413,8 @@ export class ChatterBrowser {
     this.view.setVisible(false);
 
     const contents = this.view.webContents;
-    contents.on('focus', () => options.onFocus?.(this.activeLayoutOwner));
+    this.id = contents.id;
+    contents.on('focus', () => options.onFocus?.(this.layout.owner));
     const browserSession = contents.session;
 
     const defaultUA = browserSession.getUserAgent();
@@ -481,8 +451,11 @@ export class ChatterBrowser {
       });
     }
 
-    contents.setWindowOpenHandler(({ url }) => {
-      if (isAllowedRemoteUrl(url, this.blockPrivateNetwork)) void contents.loadURL(url);
+    contents.setWindowOpenHandler(({ url, disposition }) => {
+      if (isAllowedRemoteUrl(url, this.blockPrivateNetwork)) {
+        if (options.onOpenTab) options.onOpenTab(url, disposition === 'background-tab');
+        else void contents.loadURL(url);
+      }
       return { action: 'deny' };
     });
     contents.on('will-navigate', (event, url) => {
@@ -499,6 +472,12 @@ export class ChatterBrowser {
       this.emitState();
     });
     contents.on('did-navigate', () => {
+      // The bootstrap document is not a page the user visited.
+      if (options.onTabUpdate) this.syncViewVisibility();
+      const history = contents.navigationHistory;
+      if (options.onTabUpdate && history.getActiveIndex() > 0 && history.getEntryAtIndex(0)?.url === 'about:blank') {
+        history.removeEntryAtIndex(0);
+      }
       this.visualSession?.clear();
       this.abortInteraction();
       this.clearSnapshot();
@@ -533,6 +512,7 @@ export class ChatterBrowser {
       this.cancelPendingDownload(downloadId, 'browser_destroyed');
     }
     this.visible = false;
+    if (!this.host.isDestroyed()) this.viewParent.removeChildView(this.view);
     if (!this.view.webContents.isDestroyed()) this.view.webContents.close();
     // Detach the identity override debugger only after the oopif world teardown
     // above has been kicked off; after close() this is a defensive no-op.
@@ -548,13 +528,31 @@ export class ChatterBrowser {
   releaseSurface(parent:View,host:BrowserWindow){if(this.viewParent===parent)this.moveToHost(host);}
   placeSurface(host:BrowserWindow,parent:View,bounds:Rectangle,ownerId:string,visible:boolean){
     this.setVisible(visible,undefined,ownerId,host,parent);
-    if(this.activeLayoutOwner===ownerId&&visible)this.view.setBounds(bounds);
+    if(this.layout.owner===ownerId&&visible)this.view.setBounds(bounds);
   }
 
   moveToHost(host: BrowserWindow): void {
     this.visible = false;
     this.view.setVisible(false);
     this.attachToHost(host);
+  }
+
+  // Layout ownership belongs to the panel, including when a theme clips it
+  // or the panel has moved to an external window. Bounds are already in DIP.
+  takeSurfaceFrom(previous: ChatterBrowser, mainWindow: BrowserWindow): void {
+    const { host, viewParent, visible } = previous;
+    const bounds = previous.view.getBounds();
+    this.layout = previous.layout;
+    if (previous.inputRequest) previous.inputRequest.token.cancelled = true;
+    previous.abortInteraction();
+    previous.visualSession?.clear();
+    previous.moveToHost(mainWindow);
+    this.view.setBounds(bounds);
+    this.setVisible(visible, undefined, undefined, host, viewParent);
+  }
+
+  ownsDownload(id: string): boolean {
+    return this.pendingDownloads.has(id);
   }
 
   async capturePreview(width = 192, height = 192): Promise<string | null> {
@@ -596,9 +594,11 @@ export class ChatterBrowser {
 
   getState(): BrowserState {
     const contents = this.view.webContents;
+    const url = contents.isDestroyed() ? '' : contents.getURL();
+    const blankTab = this.options.onTabUpdate && url === 'about:blank';
     return {
-      url: contents.isDestroyed() ? '' : contents.getURL(),
-      title: contents.isDestroyed() ? '' : contents.getTitle(),
+      url: blankTab ? '' : url,
+      title: !url || blankTab ? '' : contents.getTitle(),
       canGoBack: !contents.isDestroyed() && contents.navigationHistory.canGoBack(),
       canGoForward: !contents.isDestroyed() && contents.navigationHistory.canGoForward(),
       // Background ads and analytics can keep Chromium's raw loading flag
@@ -611,27 +611,27 @@ export class ChatterBrowser {
   setVisible(visible: boolean, bounds?: Rectangle, ownerId?: string, host?: BrowserWindow,parent?:View): BrowserState {
     const owner = `${ownerId || ''}`.trim();
     if (owner) {
-      let rank = this.layoutOwnerRanks.get(owner);
+      let rank = this.layout.ranks.get(owner);
       if (rank === undefined) {
-        rank = ++this.nextLayoutOwnerRank;
-        this.layoutOwnerRanks.set(owner, rank);
+        rank = ++this.layout.nextRank;
+        this.layout.ranks.set(owner, rank);
       }
 
-      const activeRank = this.layoutOwnerRanks.get(this.activeLayoutOwner) || 0;
+      const activeRank = this.layout.ranks.get(this.layout.owner) || 0;
       if (visible && rank < activeRank) return this.getState();
       if (!visible) {
-        this.layoutOwnerRanks.delete(owner);
-        if (this.activeLayoutOwner !== owner) return this.getState();
-        this.activeLayoutOwner = '';
+        this.layout.ranks.delete(owner);
+        if (this.layout.owner !== owner) return this.getState();
+        this.layout.owner = '';
       } else {
-        this.activeLayoutOwner = owner;
+        this.layout.owner = owner;
       }
     }
 
     if (visible && host) this.attachToHost(host,parent);
     this.visible = visible;
     if (bounds) this.setBounds(bounds);
-    this.view.setVisible(visible);
+    this.syncViewVisibility();
     if (
       visible
       && !this.explicitNavigationRequested
@@ -645,7 +645,7 @@ export class ChatterBrowser {
       // The first load must happen after the CDP UA/client-hints override,
       // otherwise the very first request leaks the raw Electron fingerprint.
       const initialNavigation = this.identityReady.catch(() => {}).then(() => {
-        if (this.view.webContents.isDestroyed()) return undefined;
+        if (this.explicitNavigationRequested || this.view.webContents.isDestroyed()) return undefined;
         return this.view.webContents.loadURL(this.homeUrl);
       }).catch((error) => {
         if (!isAbortedNavigationError(error)) console.error('[browser] initial navigation failed:', error);
@@ -719,7 +719,7 @@ export class ChatterBrowser {
       const contents = this.view.webContents;
       if (contents.isDestroyed()) return;
       let delay = 3000 + Math.random() * 5000;
-      if (!this.interactionInProgress && !this.clickToken && !this.googleAiInProgress) {
+      if ((!this.options.onTabUpdate || this.visible) && !this.interactionInProgress && !this.clickToken && !this.googleAiInProgress) {
         try {
           const bounds = this.view.getBounds();
           if (bounds.width > 1 && bounds.height > 1) {
@@ -2152,9 +2152,19 @@ export class ChatterBrowser {
     this.clickToken = null;
   }
 
+  private syncViewVisibility(): void {
+    // Let the renderer show its themed empty tab instead of a white about:blank.
+    const url = this.view.webContents.getURL();
+    this.view.setVisible(this.visible && (!this.options.onTabUpdate || !!url && url !== 'about:blank'));
+  }
+
   private emitState(): void {
+    if (this.options.onTabUpdate) return this.options.onTabUpdate();
+    this.publishState(this.getState());
+  }
+
+  publishState(state: BrowserState): void {
     if (this.host.isDestroyed()) return;
-    const state = this.getState();
     this.host.webContents.send(this.stateChannel, state);
     this.onStateChange?.(state);
   }

@@ -6351,7 +6351,7 @@ const processUserTextThroughAi = async (
                 }
                 if (action?.action === 'browser_action_confirmation' && action?.value?.confirmation_id) {
                     const confirmationId = action.value.confirmation_id;
-                    const actionType = action.value.action_type === 'open'
+                    const actionType = action.value.action_type === 'close_tab' ? 'close_tab' : action.value.action_type === 'open'
                         ? 'open'
                         : action.value.action_type === 'fill'
                             ? 'fill'

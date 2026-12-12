@@ -7916,9 +7916,9 @@ const cancelRejectedBrowserDownload = (pending: PendingPcCommandConfirmation) =>
 
 const getBrowserSessionPermissionGrant = (pending: PendingPcCommandConfirmation) => {
   if (pending.kind !== 'browser_action' || pending.payload.ipcType !== 'browser_control') return null;
-  const { action, expected_origin: origin } = pending.payload.ipcPayload;
+  const { action, expected_origin: origin, tab_id } = pending.payload.ipcPayload;
   if ((action !== 'click' && action !== 'click_coordinates' && action !== 'click_coordinates_batch' && action !== 'fill' && action !== 'press_key') || typeof origin !== 'string' || !origin) return null;
-  return { action: action === 'press_key' || action === 'click_coordinates' || action === 'click_coordinates_batch' ? 'click' as const : action, origin };
+  return { action: action === 'press_key' || action === 'click_coordinates' || action === 'click_coordinates_batch' ? 'click' as const : action, origin, tab_id };
 };
 
 app.post('/api/v1/pc-commands/approve', async (req: AuthedRequest, res: any) => {
@@ -7991,6 +7991,7 @@ app.post('/api/v1/pc-commands/approve', async (req: AuthedRequest, res: any) => 
         action: 'grant_site_permission',
         permission_action: browserPermissionGrant.action,
         origin: browserPermissionGrant.origin,
+        tab_id: browserPermissionGrant.tab_id,
       }, 15000, pending.signal);
     }
     const ipcTimeout = pending.kind === 'browser_download'
@@ -8088,6 +8089,7 @@ app.post('/internal/pc-commands/approve', internalAuth, async (req, res) => {
         action: 'grant_site_permission',
         permission_action: browserPermissionGrant.action,
         origin: browserPermissionGrant.origin,
+        tab_id: browserPermissionGrant.tab_id,
       }, 15000, pending.signal);
     }
     const ipcTimeout = pending.kind === 'browser_download'

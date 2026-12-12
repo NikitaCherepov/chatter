@@ -1,3 +1,4 @@
+import type { BrowserControlPayload, BrowserState, BrowserTabsState } from '../../main/browser-types';
 import type { InteractiveInput, InteractivePlacement, InteractiveStatus } from '../../main/interactive-types';
 import type { AppearanceShellEvent, AppearanceShellState } from '../../main/appearance-shell-types';
 import type { LocalMcpInstallPhase } from '../../main/local-mcp-spec';
@@ -85,7 +86,7 @@ declare global {
       capturePageRegion: (bounds: BrowserBounds) => Promise<{ dataUrl: string }>;
       authorizeServer: (server: string, key: string, forceValidation?: boolean) => Promise<{ apiBase: string; reloadRequired: boolean }>;
       clearTrustedServer: () => Promise<{ reloadRequired: boolean }>;
-      browserGetState: () => Promise<BrowserState>;
+      browserGetState: () => Promise<BrowserTabsState>;
       browserSetVisible: (payload: { visible: boolean; ownerId: string; bounds?: BrowserBounds }) => Promise<BrowserState>;
       browserSetBounds: (bounds: BrowserBounds) => Promise<BrowserState>;
       cancelBrowserControl: (requestId: string) => Promise<{ cancelled: boolean }>;
@@ -122,7 +123,7 @@ declare global {
       stopSpeechProcess: (engine: string, pid: number) => Promise<{ stopped: boolean }>;
       onBackgroundActivitiesChanged: (callback: (payload: { activeChatId: number | null; activities: BackgroundActivitySnapshot[] }) => void) => () => void;
       onBrowserInputProgress: (callback: (payload: { request_id: string; sequence: number }) => void) => () => void;
-      onBrowserState: (callback: (payload: BrowserState) => void) => () => void;
+      onBrowserState: (callback: (payload: BrowserTabsState) => void) => () => void;
       youtubeMusicGetState: () => Promise<BrowserState>;
       youtubeMusicSetVisible: (payload: { visible: boolean; ownerId: string; bounds?: BrowserBounds }) => Promise<BrowserState>;
       youtubeMusicSetBounds: (bounds: BrowserBounds) => Promise<BrowserState>;
@@ -237,41 +238,6 @@ type BackgroundActivitySnapshot = {
 };
 
 type BackgroundActivityInput = Omit<BackgroundActivitySnapshot, 'updatedAt'> & { updatedAt?: number };
-
-type BrowserState = {
-  url: string;
-  title: string;
-  canGoBack: boolean;
-  canGoForward: boolean;
-  isLoading: boolean;
-  visible: boolean;
-};
-
-type BrowserControlPayload = {
-  request_id?: string;
-  human_typing?: boolean;
-  action: 'open' | 'read' | 'back' | 'forward' | 'reload' | 'scroll' | 'click' | 'fill' | 'press_key' | 'screenshot' | 'click_coordinates' | 'click_coordinates_batch' | 'check_site_permission' | 'grant_site_permission' | 'resolve_download' | 'youtube_music';
-  snapshot_id?: string;
-  points?: { x: number; y: number }[];
-  x?: number;
-  y?: number;
-  url?: string;
-  ref?: string;
-  text?: string;
-  key?: 'Enter' | 'Space';
-  permission_action?: 'click' | 'fill';
-  origin?: string;
-  expected_origin?: string;
-  mode?: 'viewport' | 'delta' | 'full';
-  direction?: 'up' | 'down';
-  amount?: number;
-  download_id?: string;
-  approved?: boolean;
-  destination?: 'prompt' | 'downloads';
-  music_action?: 'search_and_play' | 'play' | 'pause' | 'toggle_play_pause' | 'next' | 'previous' | 'set_volume' | 'mute' | 'unmute' | 'get_state' | 'show';
-  query?: string;
-  volume?: number;
-};
 
 type BrowserDownloadRequest = {
   download_id: string;

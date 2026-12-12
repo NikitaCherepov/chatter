@@ -9,13 +9,13 @@ import { spawn } from 'node:child_process';
 const require = createRequire(import.meta.url);
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'chatter-browser-startup-'));
 require('../node_modules/esbuild').buildSync({
-  entryPoints: [fileURLToPath(new URL('../src/main/browser.ts', import.meta.url))],
+  stdin: { contents: "export { ChatterBrowser } from './browser'; export { BrowserTabs } from './browser-tabs';", resolveDir: fileURLToPath(new URL('../src/main/', import.meta.url)) },
   outfile: path.join(dir, 'browser.cjs'), bundle: true, platform: 'node', format: 'cjs', external: ['electron'],
 });
 fs.writeFileSync(path.join(dir, 'main.cjs'), String.raw`
 const {app,BrowserWindow}=require('electron');
 const http=require('node:http'),assert=require('node:assert/strict');
-const {ChatterBrowser}=require('./browser.cjs');
+const {ChatterBrowser,BrowserTabs}=require('./browser.cjs');
 app.commandLine.appendSwitch('disable-gpu');
 let host,server;const browsers=[],requests=[];
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -46,6 +46,45 @@ async function until(test){
  assert.ok(requests.some(r=>r.url==='/home'),'home navigation must start');
  assert.ok(requests.some(r=>r.url==='/background'),'background navigation must start');
  for(const req of requests)assert.ok(!/Electron|chatter/i.test(req.ua),'remote requests keep the cleaned browser profile');
+ const updates=[];
+ const tabs=new BrowserTabs(host,{homeUrl:base+'/first',partition:'tabs-'+Date.now(),onStateChange:s=>updates.push(s)});
+ browsers.push(tabs);
+ const first=tabs.active.id;
+ tabs.active.setVisible(true,{x:10,y:15,width:650,height:410},'panel');
+ await until(()=>tabs.getState().title==='Startup OK');
+ await tabs.control({action:'open',url:base+'/other'});
+ const initial=tabs.active.view.webContents;
+ const second=(await tabs.control({action:'new_tab',url:base+'/two'})).tab_id;
+ await until(()=>!tabs.getState().isLoading);
+ assert.equal(tabs.getState().canGoBack,false);
+ assert.equal(tabs.getState().tabs.length,2);
+ assert.equal(tabs.getState().activeTabId,second);
+ assert.deepEqual(tabs.active.view.getBounds(),{x:10,y:15,width:650,height:410});
+ await initial.executeJavaScript('document.title="Background";document.querySelector("h1").textContent="Retained"');
+ await until(()=>updates.at(-1)?.tabs[0].title==='Background');
+ assert.equal(updates.at(-1).url,base+'/two');
+ await assert.rejects(tabs.control({action:'press_key',key:'Enter',tab_id:first}),/active_tab_changed/);
+ await tabs.control({action:'switch_tab',tab_id:first});
+ assert.equal(tabs.getState().canGoBack,true);
+ assert.match((await tabs.control({action:'read',tab_id:first})).text,/Retained/);
+ await tabs.control({action:'back'});
+ await until(()=>tabs.getState().url===base+'/first');
+ await tabs.control({action:'close_tab',tab_id:second});
+ assert.equal(tabs.getState().activeTabId,first);
+ await assert.rejects(tabs.control({action:'switch_tab',tab_id:second}),/tab_not_found/);
+ await tabs.control({action:'close_tab',tab_id:first});
+ const state=await tabs.control({action:'list_tabs'});
+ assert.equal(state.tabs.length,1);
+ assert.notEqual(state.activeTabId,first);
+ assert.equal(state.url,'');
+ await until(()=>initial.isDestroyed());
+ await tabs.control({action:'open',url:base+'/before-popup'});
+ await tabs.active.view.webContents.executeJavaScript('void window.open("/popup", "_blank")');
+ await until(()=>tabs.getState().tabs.length===2 && tabs.getState().url===base+'/popup');
+ assert.equal(tabs.getState().tabs[0].url,base+'/before-popup');
+ await tabs.control({action:'close_tab',tab_id:tabs.active.id});
+ assert.equal(tabs.getState().url,base+'/before-popup');
+ console.log('PASS: independent live browser tabs, background updates, guarded input, history, close and last-tab replacement');
  console.log('PASS: fresh WebContentsView startup, visible panel state, loaded document, subsequent and background navigation');
 })().catch(e=>{console.error(e);process.exitCode=1}).finally(async()=>{
  for(const browser of browsers)browser.destroy();

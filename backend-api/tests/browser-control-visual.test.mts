@@ -24,16 +24,30 @@ client.ws = { readyState: 1, send: (text: string) => {
   if (packet.type === 'execute_ipc') queueMicrotask(() => {
     const pending = client.pendingIpc.get(packet.request_id); client.pendingIpc.delete(packet.request_id);
     const payload = packet.payload;
-    if (payload.action === 'screenshot') pending.resolve({ snapshot_id: 'shot', mime_type: 'image/png', screenshot_base64: png, width: 800, height: 600 });
+    if (payload.action === 'list_tabs') pending.resolve({ activeTabId: 7, tabs: [{ id: 7, title: 'Docs', url: 'https://example.test/' }] });
+    else if (payload.action === 'switch_tab') pending.resolve({ activeTabId: payload.tab_id });
+    else if (payload.action === 'screenshot') pending.resolve({ snapshot_id: 'shot', mime_type: 'image/png', screenshot_base64: png, width: 800, height: 600 });
     else if (payload.action === 'check_site_permission') {
       assert.equal(payload.permission_action, 'click'); assert.equal(payload.snapshot_id, 'shot'); if (batchMode) assert.deepEqual(payload.points, points); else assert.equal(payload.x, .5);
-      pending.resolve({ allowed: siteAllowed, origin: 'https://example.test' });
+      pending.resolve({ tab_id: 7, allowed: siteAllowed, origin: 'https://example.test' });
     } else { assert.equal(payload.action, batchMode ? 'click_coordinates_batch' : 'click_coordinates'); assert.equal(payload.expected_origin, 'https://example.test'); pending.resolve(batchMode ? { action: payload.action, status: batchStopped ? 'stopped' : 'success', completed: batchStopped ? 1 : 2, total: 2, ...(batchStopped ? { reason: 'browser_screenshot_stale' } : {}) } : { action: 'click_coordinates' }); }
   });
   if (approval && packet.action === 'browser_action_confirmation') queueMicrotask(() => {
     const pending = confirmations.getPendingPcConfirmation(packet.value.confirmation_id)!;
     assert.equal(pending.payload.ipcType, 'browser_control');
-    assert.equal((pending.payload as any).ipcPayload.snapshot_id, 'shot');
+    const command = (pending.payload as any).ipcPayload;
+    if (command.action === 'new_tab' || command.action === 'close_tab') {
+      assert.equal(packet.value.action_type, command.action === 'new_tab' ? 'open' : 'close_tab');
+      if (command.action === 'close_tab') {
+        assert.equal(command.tab_id, 7);
+        assert.match(packet.value.description, /example\.test/);
+      } else assert.equal(command.url, 'https://example.test/');
+      confirmations.deletePendingPcConfirmation(packet.value.confirmation_id);
+      pending.resolve({ action: command.action });
+      return;
+    }
+    assert.equal(command.tab_id, 7);
+    assert.equal(command.snapshot_id, 'shot');
     if (batchMode) assert.deepEqual((pending.payload as any).ipcPayload.points, points); else assert.equal((pending.payload as any).ipcPayload.x, .5);
     assert.equal((pending.payload as any).ipcPayload.action, batchMode ? 'click_coordinates_batch' : 'click_coordinates');
     assert.equal(packet.value.action_type, 'click'); assert.equal(packet.value.target_element, undefined);
@@ -74,6 +88,14 @@ try {
   const countBefore = approvalCount;
   assert.ok((await run(batchArgs, true)).includes('rejected'));
   assert.equal(approvalCount, countBefore, 'auto rejection cannot approve a batch');
+  const previous = messages.length;
+  assert.ok((await run({ action: 'list_tabs' })).includes('Docs'));
+  assert.equal(messages.length, previous + 1, 'listing tabs must not open the panel');
+  assert.ok((await run({ action: 'switch_tab', tab_id: 8 })).includes('"activeTabId":8'));
+  assert.ok((await run({ action: 'switch_tab', tab_id: 0 })).includes('"status":"error"'));
+  assert.ok((await run({ action: 'new_tab', url: 'https://example.test/' }, true)).includes('rejected'));
+  assert.ok((await run({ action: 'new_tab', url: 'https://example.test/' })).includes('new_tab'));
+  assert.ok((await run({ action: 'close_tab', tab_id: 7 })).includes('close_tab'));
   const open = (value: any) => ai.runTool(user, 0, 'desktop_action', JSON.stringify({ action: 'open_widget', target: 'browser', value }), async () => { throw new Error('unexpected model'); }, undefined, undefined, actionSink);
   await open({ layout: 'external', maximize: true }); assert.equal(actionSink.value.value.maximize, true);
   assert.ok((await open({ layout: 'invalid' })).includes('error'));
