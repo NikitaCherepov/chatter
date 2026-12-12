@@ -203,7 +203,7 @@ window.electronAPI={onToolWindowClosed:()=>()=>{},
  }};window.peekThemePreview=getAppearancePreview;window.animationCount=0;window.motionSamples=[];
 const nativeAnimate=Element.prototype.animate;
 Element.prototype.animate=function(...args){
- if(this.hasAttribute('data-message-id'))window.animationCount++;
+ if(this.hasAttribute('data-message-layout'))window.animationCount++;
  if(this.hasAttribute('data-motion-sample'))window.motionSamples.push(args);
  return nativeAnimate.apply(this,args);
 };
@@ -215,13 +215,16 @@ function Conversation({mode='floating'}={}){
  window.appendMessage=()=>setItems(prev=>[...prev,{id:prev.at(-1).id+1,content:'New message'}]);
  window.prependMessage=()=>setItems(prev=>[{id:-10,content:'Earlier message'},...prev]);
  window.switchChat=()=>setChatId(id=>id+1);
+ window.setConversation=setItems;
  return <><ChatMessagesScroll ref={ref} className={chat.messages} contentClassName={chat.messagesContent} resetKey={chatId} virtualize>
   {items.map(item=><VirtualMessage id={item.id} key={item.id} revision={item}>
    <div data-message-id={item.id} className={chat.messageGroup}>
+    <div data-message-layout className={chat.messageLayout}>
     <div className={chat.messageIdentity}><span>Vega</span><span className={chat.messageTime}>23:11</span></div>
     <ReasoningDisclosure content="Reasoning text" streaming={false} open={false} onToggle={()=>{}} tokens={141}/>
     <ToolActivityCall call={{id:'search-'+item.id,name:'search_web',arguments:{query:'Interface design'},result_preview:'Done'}}/>
     <div className={item.id%2?chat.bubbleText:chat.bubbleUser}><MarkdownRenderer content={item.content}/></div>
+    </div>
    </div>
   </VirtualMessage>)}
  </ChatMessagesScroll><ChatComposerDock mode={mode}><div className={chat.composerWrap}>
@@ -632,6 +635,26 @@ app.whenReady().then(async()=>{
  await js('window.motionPreview()');
  await js('window.dispatchEvent(new KeyboardEvent("keydown",{code:"Backspace",key:"Backspace",ctrlKey:true,altKey:true,bubbles:true}))');
  await until('window.testDb[1].activeId===null && !document.documentElement.dataset.appearance');
+ // Native defaults, including the first send and the streamed reply in an empty chat.
+ await js('window.switchChat();window.setConversation([])');
+ await until('!document.querySelector("[data-message-id]")');
+ const startCount = await js('window.animationCount');
+ await js('window.setConversation([{id:-1,role:"user",content:"Hello"}])');
+ await until('document.querySelector("[data-message-id]")?.dataset.messageId==="-1"');
+ assert.equal(await js('window.animationCount'), startCount+1, 'first outgoing message should animate without a theme');
+ await js('window.setConversation([{id:1,role:"user",content:"Hello"},{id:-2,role:"assistant",content:"Hi"}])');
+ await until('document.querySelectorAll("[data-message-id]").length===2');
+ assert.equal(await js('window.animationCount'), startCount+2, 'only the new assistant row should animate');
+ await js('window.setConversation(items=>[items[0],{...items[1],content:"Hi there"}])');
+ await until('document.body.innerText.includes("Hi there")');
+ await js('window.setConversation(items=>[items[0],{...items[1],id:2}])');
+ await until('document.querySelectorAll("[data-message-id]")[1]?.dataset.messageId==="2"');
+ assert.equal(await js('window.animationCount'), startCount+2, 'tokens and server IDs must not replay arrival');
+ await js('window.previewAppearance({...window.newAppearance("still"),motion:{preset:"none",duration:0,distance:0,scale:1,easing:"ease-out"}});window.appendMessage()');
+ await until('document.querySelectorAll("[data-message-id]").length===3');
+ assert.equal(await js('window.animationCount'), startCount+2, 'explicitly disabled motion must be respected');
+ await js('window.previewAppearance(null)');
+ console.log('PASS: native first send and reply, acknowledgements, streamed tokens, explicit no-motion profile');
  // Account changes and logout retain the shared selection, library and preview.
  await js('window.electronAPI.localAppearance({action:"change",command:{action:"activate",id:window.testDb[1].profiles[0].id}}).then(()=>window.emitThemeChange())');
  await until('document.documentElement.dataset.appearance===window.testDb[1].activeId');

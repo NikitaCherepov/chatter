@@ -645,7 +645,6 @@ const MessageItem = React.memo(function MessageItem({
   const reasoningOpen = isReasoningOpen;
   const hasReasoning = msg.role === 'assistant' && Boolean(msg.reasoning_content?.trim());
   const isStreamingReasoning = streamingState === 'reasoning';
-  const isStreamingContent = streamingState === 'content';
   const exactAssistantTokens = msg.role === 'assistant'
     ? msg.usage?.aggregate?.completion_tokens
     : undefined;
@@ -851,7 +850,7 @@ const MessageItem = React.memo(function MessageItem({
       style={msg.role === 'user' && isOwnUser && isEditing ? { width: editingWidth } : undefined}
       data-message-id={msg.id}
     >
-      <div className={s.messageLayout}>
+      <div className={s.messageLayout} data-message-layout>
         <MessageAvatar
           visible={msg.role === 'assistant' || Boolean(promptImageSrc)}
           imageUrl={promptImageSrc}
@@ -1014,7 +1013,7 @@ const MessageItem = React.memo(function MessageItem({
                     <span className={s.dot} />
                   </div>
                 ) : (
-                  <div className={`${s.bubbleText} ${isStreamingContent ? s.bubbleTextStreaming : ''}`}><MarkdownRenderer content={answer} highlightQuery={searchHighlightQuery} onImageClick={onSetViewerImageSrc} questionnaire={questionnaire} onMessageLink={onMessageLink} deferOffscreen={!isGenerating} /></div>
+                  <div className={s.bubbleText}><MarkdownRenderer content={answer} highlightQuery={searchHighlightQuery} onImageClick={onSetViewerImageSrc} questionnaire={questionnaire} onMessageLink={onMessageLink} deferOffscreen={!isGenerating} /></div>
                 )
               )
               : msg.questionnaire_response ? <QuestionnaireResult response={msg.questionnaire_response} onImageClick={onSetViewerImageSrc} />
@@ -1515,7 +1514,8 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     setSending(false); setShowTyping(false); setStreamingMsgId(null); setStreamingState('done');
   }, [connection.status, viewChatId, t, cancelVoiceReply, clearSendWatchdog, setMessages, setSending, setShowTyping, setStreamingMsgId, setStreamingState]);
   const [loadingMessages, setLoadingMessages] = useDesktopChatValue(desktopView,"loadingMessages",()=>(false));
-  useMessageArrival(messages,viewChatId,!loadingMessages);
+  const historyReady = viewChatId !== null && messagesChatIdRef.current === viewChatId && !loadingMessages;
+  useMessageArrival(messages, viewChatId, historyReady);
   const [loadingOlderMessages, setLoadingOlderMessages] = useDesktopChatValue(desktopView,"loadingOlderMessages",()=>(false));
   const [olderMessagesError, setOlderMessagesError] = useDesktopChatValue(desktopView,"olderMessagesError",()=>(false));
   const olderMessagesRequestRef = useRef<object | null>(null);
@@ -4493,6 +4493,14 @@ function DesktopChatPage({viewId}:{viewId:string}) {
       window.removeEventListener('dragend', clearWindowDrag);
     };
   }, []);
+
+  const canDropFiles = !attachmentsBlocked && !confirmationComposer.comment && !preparingAttachments;
+  const handleFileDrag = (event: React.DragEvent) => {
+    if (!canDropFiles || !event.dataTransfer.types.includes('Files')) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'copy';
+    setDraggingFiles(true);
+  };
 
   const handleDroppedFiles = useCallback(async (files: FileList) => {
     if (attachmentsBlocked || files.length === 0) return;
@@ -7768,7 +7776,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
               )}
             </AnimatePresence>
             <div className={`${s.chatTopBar} ${compactTopBar ? s.chatTopBarCompact : ''}`}>
-                <div className={s.headerIdentity}><h1 className={s.chatTitle} title={viewChatTitle}>{viewChatTitle || t('chat.sidebar.chats')}</h1><div className={s.headerWidgetSpace} data-widget-dock="top"/></div>
+                <div className={s.headerIdentity}><h1 key={viewChatId} className={s.chatTitle} title={viewChatTitle}>{viewChatTitle || t('chat.sidebar.chats')}</h1><div className={s.headerWidgetSpace} data-widget-dock="top"/></div>
               <ModelSettingsPopover key={viewChatId} className={s.modelSettings}
                 label={modelsCatalog.find(model => model.id === preferredModel)?.name || t('chat.reasoning.auto')}>
               <div className={s.modelControls}>
@@ -7975,7 +7983,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
               onReachStart={!loadingMessages && !loadingOlderMessages && !olderMessagesError
                 && (hiddenMessagesCount > 0 || hasMoreMessages) ? showMoreHidden : undefined}
               positionScope={`${api.API_BASE}:${user?.id ?? ''}`}
-              ready={viewChatId !== null && messagesChatIdRef.current === viewChatId && !loadingMessages}
+              ready={historyReady}
             >
               {loadingMessages && (
                 <div className={s.loadingRow}>{t('chat.messages.loading')}</div>
@@ -8584,7 +8592,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
             {attachedImages.length > 0 && (
               <div className={s.imagePreviews}>
                 {attachedImages.map((img, i) => (
-                  <div key={i} className={s.imagePreviewItem}>
+                  <div key={img.preview} className={s.imagePreviewItem}>
                     <img className={s.imagePreviewImg} src={img.preview} alt="" />
                     <button className={s.imagePreviewRemove} onClick={() => removeAttachedImage(i)}>
                       &times;
@@ -8634,7 +8642,29 @@ function DesktopChatPage({viewId}:{viewId:string}) {
               bridge={hasWidgets || (appearanceShell && shellHandlesConfirmations) ? confirmationBridge.api : undefined} custom={customConfirmationRendering} />
             <ConfirmationCommentInput composer={confirmationComposer} />
             </div>
-            <div className={s.inputArea}>
+            <div
+              className={s.inputArea}
+              onDragEnter={handleFileDrag}
+              onDragOver={handleFileDrag}
+              onDragLeave={(event) => {
+                if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDraggingFiles(false);
+              }}
+              onDrop={(event) => {
+                if (!event.dataTransfer.types.includes('Files')) return;
+                event.preventDefault();
+                setDraggingFiles(false);
+                if (canDropFiles) void handleDroppedFiles(event.dataTransfer.files);
+              }}
+            >
+              {draggingFiles && canDropFiles && (
+                <div className={s.composerDropTarget}>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M12 5v14" />
+                    <path d="m19 12-7 7-7-7" />
+                  </svg>
+                  <span>{t('attach.drop')}</span>
+                </div>
+              )}
               {!roomCreated && !confirmationComposer.comment && (displayFollowups.length > 0 || conversationTurns.length > 0) && (
                 <section className={s.followupQueue} aria-label={t('chat.composer.queuePending')}>
                   <div className={s.followupQueueTitle}><Icon name="queue" size={15} />{t('chat.composer.queuePending')}</div>
@@ -8760,56 +8790,19 @@ function DesktopChatPage({viewId}:{viewId:string}) {
                 </div>
               )}
 
-              {maxImageBytes > 0 ? (
-                <svg
-                  className={s.inputIcon}
-                  style={{ cursor: 'pointer' }}
-                  onClick={() => setShowAttachModal(true)}
-                  viewBox="0 0 24 24" fill="none" stroke="var(--accent-icon-light)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"
-                >
-                  <path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48" />
+              <button type="button" className={s.inputIcon} onClick={() => setShowAttachModal(true)}
+                aria-label={t('attach.title')} title={t('attach.title')}>
+                <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  {maxImageBytes > 0 ? (
+                    <path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
+                  ) : (
+                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z M14 2v6h6 M8 13h8 M8 17h8" />
+                  )}
                 </svg>
-              ) : (
-                <svg
-                  className={s.inputIcon}
-                  style={{ cursor: 'pointer' }}
-                  onClick={() => setShowAttachModal(true)}
-                  viewBox="0 0 24 24" fill="none" stroke="var(--accent-icon-light)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"
-                >
-                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-                  <polyline points="14 2 14 8 20 8" />
-                  <line x1="16" y1="13" x2="8" y2="13" />
-                  <line x1="16" y1="17" x2="8" y2="17" />
-                </svg>
-              )}
+              </button>
 
               <BackgroundActivityManager chatId={viewChatId} />
-              <div
-                className={s.composerInputSlot}
-                onDragEnter={(event) => {
-                  if (!Array.from(event.dataTransfer.types).includes('Files') || attachmentsBlocked || confirmationComposer.comment) return;
-                  event.preventDefault();
-                  setDraggingFiles(true);
-                }}
-                onDragOver={(event) => {
-                  if (!Array.from(event.dataTransfer.types).includes('Files') || attachmentsBlocked || confirmationComposer.comment) return;
-                  event.preventDefault();
-                  event.dataTransfer.dropEffect = 'copy';
-                  setDraggingFiles(true);
-                }}
-                onDragLeave={(event) => {
-                  const rect = event.currentTarget.getBoundingClientRect();
-                  if (event.clientX <= rect.left || event.clientX >= rect.right || event.clientY <= rect.top || event.clientY >= rect.bottom) {
-                    setDraggingFiles(false);
-                  }
-                }}
-                onDrop={(event) => {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  setDraggingFiles(false);
-                  if (!confirmationComposer.comment) void handleDroppedFiles(event.dataTransfer.files);
-                }}
-              >
+              <div className={s.composerInputSlot}>
                 {voicePartial && <output className={s.voicePartial} aria-live="polite">{voicePartial}</output>}
                 <textarea
                   ref={textareaRef}
@@ -8822,15 +8815,6 @@ function DesktopChatPage({viewId}:{viewId:string}) {
                   rows={1}
                   disabled={confirmationComposer.comment ? confirmationComposer.busy : sending && !canFollowUp && confirmationCards.length === 0}
                 />
-                {draggingFiles && !attachmentsBlocked && (
-                  <div className={s.composerDropTarget}>
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                      <path d="M12 5v14" />
-                      <path d="m19 12-7 7-7-7" />
-                    </svg>
-                    <span>{t('attach.drop')}</span>
-                  </div>
-                )}
               </div>
 
               {canFollowUp && hasDraft && <div className={s.followupComposeActions}>
@@ -8878,21 +8862,23 @@ function DesktopChatPage({viewId}:{viewId:string}) {
                   </svg>
                 </button>
               )}
-              <svg
+              <button
+                type="button"
                 className={isTranscribing || voiceRequesting ? s.micIconTranscribing : isRecording ? s.micIconRecording : s.micIcon}
-                onClick={conversationActive || confirmationComposer.comment || (isTranscribing && !speechRecorderRef.current) ? undefined : toggleRecording}
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke={isRecording ? '#e53935' : isTranscribing || voiceRequesting ? 'var(--accent)' : 'var(--accent-icon-light)'}
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
+                aria-label={t('chat.composer.dictate')}
+                title={t('chat.composer.dictate')}
+                aria-pressed={isRecording}
+                disabled={conversationActive || !!confirmationComposer.comment || (isTranscribing && !speechRecorderRef.current)}
+                onClick={toggleRecording}
               >
-                <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z" />
-                <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
-                <line x1="12" y1="19" x2="12" y2="23" />
-                <line x1="8" y1="23" x2="16" y2="23" />
-              </svg>
+                <svg aria-hidden="true" viewBox="0 0 24 24" fill="none"
+                  stroke={isRecording ? 'var(--color-error)' : isTranscribing || voiceRequesting ? 'var(--accent)' : 'currentColor'}
+                  strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z" />
+                  <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                  <path d="M12 19v4M8 23h8" />
+                </svg>
+              </button>
               </>}
             </div>
             </div>

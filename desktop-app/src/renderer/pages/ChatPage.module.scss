@@ -1,3 +1,4 @@
+@use '../styles/motion';
 @use '../styles/appearance';
 .layout {
   display: flex;
@@ -2550,19 +2551,15 @@
   height: 7px;
   border-radius: 50%;
   background-color: var(--text-hint);
-  animation: pulse 1.4s infinite ease-in-out both;
 
-  &:nth-child(1) { animation-delay: 0s; }
-  &:nth-child(2) { animation-delay: 0.2s; }
-  &:nth-child(3) { animation-delay: 0.4s; }
+  @media (prefers-reduced-motion: no-preference) {
+    animation: typingWave 1.35s ease-in-out infinite;
+    &:nth-child(2) { animation-delay: 120ms; }
+    &:nth-child(3) { animation-delay: 240ms; }
+  }
 }
 
-.typingDotsStreaming .dot {
-  background-color: var(--accent-icon);
-  animation-name: dotBounce;
-  animation-duration: 1s;
-  animation-timing-function: ease-in-out;
-}
+.typingDotsStreaming .dot { background-color: var(--accent-icon); }
 
 .streamingLabel {
   font-size: calc(12px * var(--appearance-ui-scale, 1));
@@ -2570,20 +2567,14 @@
   font-style: italic;
 }
 
-@keyframes dotBounce {
-  0%, 80%, 100% {
-    transform: translateY(0);
-    opacity: 0.5;
-  }
-  40% {
-    transform: translateY(-4px);
-    opacity: 1;
-  }
+@keyframes typingWave {
+  0%, 62%, 100% { translate: 0 0; opacity: .48; }
+  31% { translate: 0 -2px; opacity: 1; }
 }
 
 // Плавное появление текста при стриминге
 .bubbleTextStreaming {
-  animation: textFadeIn 0.15s ease-out;
+  @media (prefers-reduced-motion: no-preference) { animation: textFadeIn 0.15s ease-out; }
 }
 
 @keyframes textFadeIn {
@@ -2723,12 +2714,7 @@
   color: var(--text-muted);
 }
 
-.inputIcon {
-  width: 20px;
-  height: 20px;
-  flex-shrink: 0;
-  margin-bottom: 10px;
-}
+.inputIcon, .micIcon, .conversationIcon { @include motion.composer-icon; }
 
 // ── Dice Roll Mode (d20) ──
 .diceRoll {
@@ -2857,7 +2843,7 @@
 
 .composerDropTarget {
   position: absolute;
-  inset: 0;
+  inset: 4px;
   z-index: 2;
   padding: calc(10px * var(--appearance-density, 1)) calc(16px * var(--appearance-density, 1));
   border: 1px dashed var(--accent);
@@ -2871,12 +2857,11 @@
   font-size: calc(14px * var(--appearance-ui-scale, 1));
   font-weight: 500;
   cursor: copy;
-  animation: composerDropAppear 0.12s ease-out;
-}
-
-@keyframes composerDropAppear {
-  from { opacity: 0.4; }
-  to { opacity: 1; }
+  pointer-events: none;
+  text-align: center;
+  background: linear-gradient(color-mix(in srgb, var(--accent-icon) 9%, transparent) 0 0), var(--bg-primary);
+  @include motion.reveal(0, .985);
+  svg { flex-shrink: 0; @include motion.reveal(-6px); }
 }
 
 .sendIcon {
@@ -2888,26 +2873,15 @@
   display: grid;
   place-items: center;
   cursor: pointer;
-  transition: opacity 0.15s;
+  transition: opacity 150ms, background-color 120ms;
+  &:enabled:is(:hover, :focus-visible) {
+    background-color: color-mix(in srgb, var(--accent) 90%, var(--accent-contrast));
+  }
 
   svg { width: 100%; height: 100%; }
   &:disabled {
     cursor: default;
     opacity: 0.35;
-  }
-}
-
-.micIcon {
-  width: 20px;
-  height: 20px;
-  flex-shrink: 0;
-  margin-bottom: 10px;
-  margin-left: 8px;
-  cursor: pointer;
-  transition: opacity 0.15s;
-
-  &:hover {
-    opacity: 0.7;
   }
 }
 
@@ -2927,19 +2901,6 @@
   flex: 1;
   strong { font-weight: 600; }
   output { color: var(--text-muted); overflow-wrap: anywhere; }
-}
-
-.conversationIcon {
-  composes: micIcon;
-  margin-left: 0;
-  background: transparent;
-  border: 0;
-  color: var(--accent-icon-light);
-  padding: 0;
-
-  svg { display: block; width: 100%; height: 100%; }
-  &[aria-pressed='true'] { color: var(--accent); }
-  &:disabled { cursor: default; opacity: 0.35; }
 }
 
 .micIconRecording {
@@ -3543,6 +3504,7 @@
 .chatTopActions {
   gap: calc(6px * var(--appearance-density, 1));
   .chatFindTrigger, .roomTriggerEmpty, > div > button {
+    transition: color 120ms, background-color 120ms, border-color 120ms;
     width: 34px;
     height: 34px;
     flex-basis: 34px;
@@ -3644,6 +3606,8 @@
 .assistantName { color: var(--text-body); font-size: calc(13px * var(--appearance-ui-scale, 1)); font-weight: 600; }
 
 .answerToolbar {
+  .playBtn { width: 22px; height: 22px; }
+  .playBtn > svg { width: 14px; height: 14px; }
   position: relative;
   display: flex;
   align-items: center;
@@ -3789,4 +3753,41 @@
   border-inline-start: 2px solid var(--border-color);
   padding-inline-start: 10px;
   margin-block: 4px 8px;
+}
+
+// Navigation and commands. Don't animate mounting virtualized history rows.
+.chatItemActive:not(.demoChatDragOverlay) { @include motion.indicator; }
+.chatTitle, .emptyStateText { @include motion.reveal(3px); }
+.contextMenu { @include motion.popover(top left); }
+.regenHintPopup { @include motion.popover(bottom left); }
+.sidebarNewChat { @include motion.press; }
+.searchIcon { transition: stroke 140ms; }
+.searchContainer:focus-within .searchIcon { stroke: var(--accent-icon); }
+.burgerBtn, .newChatBtn, .sidebarActionBtn, .iconBtn, .chatFindTrigger,
+.chatFindButton, .roomTriggerEmpty, .playBtn, .messageVariantButton,
+.msgKebabBtn, .sendIcon { @include motion.icon; }
+.roomActionButton { @include motion.press; }
+
+.inputArea {
+  outline: 3px solid transparent;
+  transition: border-color 150ms, outline-color 160ms;
+  &:has(.textarea:focus) { outline-color: color-mix(in srgb, var(--accent-icon) 12%, transparent); }
+}
+.contextCacheTrack > span { @include motion.meter; }
+.imagePreviewItem, .docPreviewItem, .followupQueueItem { @include motion.reveal(4px, .99); }
+.imagePreviewRemove { @include motion.press; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .gearIcon { transition: rotate 260ms motion.$settle; }
+  .userInfo:is(:hover, :focus-visible) .gearIcon { rotate: 45deg; }
+  .sidebarNewChat > svg { transition: rotate 240ms motion.$settle; }
+  .sidebarNewChat:is(:hover, :focus-visible) > svg { rotate: 90deg; }
+  .answerToolbar:not(.answerToolbarVisible) > button {
+    transition: translate 150ms motion.$settle, color 100ms, background-color 100ms;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .messageGroup:not(:hover, :focus-within) .answerToolbar:not(.answerToolbarVisible, :has(details[open])) > button {
+      translate: 0 3px;
+    }
+  }
 }

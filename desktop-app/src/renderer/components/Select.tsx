@@ -155,8 +155,13 @@ export function SelectControl({
       dropdown.style.left = left + 'px';
       dropdown.style.width = width + 'px';
       const openAbove = dropdown.offsetHeight > spaceBelow && spaceAbove > spaceBelow;
-      if (openAbove) dropdown.style.bottom = viewport.innerHeight - anchor.top + gap + 'px';
-      else dropdown.style.top = anchor.bottom + gap + 'px';
+      if (openAbove) {
+        dropdown.style.transformOrigin = 'bottom center';
+        dropdown.style.setProperty('--menu-offset', '3px');
+        dropdown.style.bottom = viewport.innerHeight - anchor.top + gap + 'px';
+      } else {
+        dropdown.style.top = anchor.bottom + gap + 'px';
+      }
       dropdown.style.maxHeight = Math.max(0, openAbove ? spaceAbove : spaceBelow) + 'px';
     }
 

@@ -1846,6 +1846,7 @@
     },
     "composer": {
       "conversationInterrupted": "Interrupted",
+      "dictate": "Dictation",
       "voiceConversation": "Voice conversation",
       "callConnecting": "Connecting microphone…",
       "callMuted": "Microphone muted",

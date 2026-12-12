@@ -1,3 +1,5 @@
+@use 'motion';
+
 // Shared by the native settings UI and the optional public SDK controls.
 @mixin primary-button {
   padding: calc(8px * var(--appearance-density, 1)) calc(20px * var(--appearance-density, 1));
@@ -10,6 +12,7 @@
   cursor: pointer;
   transition: opacity .15s;
   align-self: flex-start;
+  @include motion.press;
   &:hover { opacity: .85; }
   &:disabled { opacity: .4; cursor: default; }
 }
@@ -23,6 +26,7 @@
   font-weight: 500;
   cursor: pointer;
   transition: background-color .1s;
+  @include motion.press;
   &:hover { background-color: var(--bg-modal-hover); }
 }
 

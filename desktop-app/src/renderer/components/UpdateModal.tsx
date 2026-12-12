@@ -1,3 +1,4 @@
+import { backdropVariants, modalVariants } from '../lib/dialog-motion';
 import React, { useEffect, useState, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
@@ -49,18 +50,6 @@ function localizeReleaseNotes(rawNotes: string, language: string): string {
     return rawNotes;
   }
 }
-
-const overlayVariants = {
-  hidden: { opacity: 0 },
-  visible: { opacity: 1 },
-  exit: { opacity: 0 },
-};
-
-const modalVariants = {
-  hidden: { opacity: 0, y: 16, scale: 0.97 },
-  visible: { opacity: 1, y: 0, scale: 1, transition: { duration: 0.2, ease: 'easeOut' as const } },
-  exit: { opacity: 0, y: 16, scale: 0.97, transition: { duration: 0.15 } },
-};
 
 export function UpdateModal({ info, onClose }: Props) {
   const { t, i18n } = useTranslation();
@@ -121,7 +110,7 @@ export function UpdateModal({ info, onClose }: Props) {
     <AnimatePresence>
       <motion.div
         className={s.overlay}
-        variants={overlayVariants}
+        variants={backdropVariants}
         initial="hidden"
         animate="visible"
         exit="exit"

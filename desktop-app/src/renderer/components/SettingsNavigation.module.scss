@@ -1,3 +1,4 @@
+@use '../styles/motion';
 .navigation {
   width: 236px;
   flex: 0 0 236px;
@@ -158,3 +159,6 @@
 
 // The dialog paints the material once; navigation must not cover it with solid paint.
 :global([data-material-panels]) .navigation { background: transparent; }
+
+.item { @include motion.icon; }
+.active { @include motion.indicator; }

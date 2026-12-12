@@ -1,4 +1,5 @@
 import React from 'react';
+import { MotionConfig } from 'framer-motion';
 import { createRoot } from 'react-dom/client';
 import './global.scss';
 import { App } from './App';
@@ -35,8 +36,10 @@ async function bootstrap() {
     }
     root.render(
       <QueryProvider>
-        {isToolWindow ? <ToolWindowApp /> : <App />}
-        <TextContextMenu />
+        <MotionConfig reducedMotion="user">
+          {isToolWindow ? <ToolWindowApp /> : <App />}
+          <TextContextMenu />
+        </MotionConfig>
       </QueryProvider>,
     );
   }

@@ -1,3 +1,4 @@
+import { backdropVariants, modalVariants } from '../lib/dialog-motion';
 import React, { useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
@@ -13,18 +14,6 @@ type Props = {
   maxImageCount: number;
   currentImageBytes: number;
   maxTotalImageBytes: number;
-};
-
-const overlayVariants = {
-  hidden: { opacity: 0 },
-  visible: { opacity: 1 },
-  exit: { opacity: 0 },
-};
-
-const modalVariants = {
-  hidden: { opacity: 0, y: 16 },
-  visible: { opacity: 1, y: 0, transition: { duration: 0.2, ease: 'easeOut' as const } },
-  exit: { opacity: 0, y: 16, transition: { duration: 0.15 } },
 };
 
 export function AttachModal({
@@ -74,6 +63,8 @@ export function AttachModal({
 
   const handleDragOver = (e: React.DragEvent) => {
     e.preventDefault();
+    if (!e.dataTransfer.types.includes('Files')) return;
+    e.dataTransfer.dropEffect = 'copy';
     setDragOver(true);
   };
 
@@ -123,7 +114,7 @@ export function AttachModal({
     <motion.div
       className={s.overlay}
       onClick={onClose}
-      variants={overlayVariants}
+      variants={backdropVariants}
       initial="hidden"
       animate="visible"
       exit="exit"
@@ -136,7 +127,7 @@ export function AttachModal({
           animate="visible"
           exit="exit"
         >
-          <button className={s.closeBtn} onClick={onClose}>
+          <button className={s.closeBtn} aria-label={t('common.close')} onClick={onClose}>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" strokeWidth="2" strokeLinecap="round">
               <line x1="18" y1="6" x2="6" y2="18" />
               <line x1="6" y1="6" x2="18" y2="18" />
@@ -145,19 +136,20 @@ export function AttachModal({
 
           <h2 className={s.title}>{t('attach.title')}</h2>
 
-          <div
+          <button
+            type="button"
             className={s.dropZone}
-            style={dragOver ? { opacity: 0.6, borderColor: 'var(--accent)', backgroundColor: 'var(--bg-input)' } : undefined}
+            data-dragging={dragOver}
             onClick={() => fileInputRef.current?.click()}
             onDrop={handleDrop}
             onDragOver={handleDragOver}
             onDragLeave={handleDragLeave}
           >
-            <div className={s.dropIcon}>
+            <span className={s.dropIcon}>
               <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48" />
               </svg>
-            </div>
+            </span>
             <span className={s.dropText}>{t('attach.drop')}</span>
             <span className={s.dropHint}>
               {t('attach.imageHint', {
@@ -168,7 +160,7 @@ export function AttachModal({
             <span className={s.dropHint}>
               {t('attach.documentHint')}
             </span>
-          </div>
+          </button>
 
           <input
             ref={fileInputRef}
@@ -179,13 +171,13 @@ export function AttachModal({
             onChange={handleFileChange}
           />
 
-          {error && <p className={s.errorText}>{error}</p>}
+          {error && <p role="alert" className={s.errorText}>{error}</p>}
 
           {/* Image previews */}
           {images.length > 0 && (
             <div className={s.previews}>
               {images.map((img, i) => (
-                <div key={`img-${i}`} className={s.previewItem}>
+                <div key={img.preview} className={s.previewItem}>
                   <img className={s.previewImg} src={img.preview} alt="" />
                   <button className={s.previewRemove} onClick={() => handleRemoveImage(i)}>
                     &times;

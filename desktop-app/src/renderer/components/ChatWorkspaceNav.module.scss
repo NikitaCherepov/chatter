@@ -1,3 +1,4 @@
+@use '../styles/motion';
 @use '../styles/appearance';
 
 .bar {
@@ -148,3 +149,12 @@
 :global([data-appearance-panels]) {
   .bar, .toolMenu { @include appearance.scope(panel); }
 }
+
+.iconButton, .action { @include motion.icon; }
+.tab {
+  transition: color 120ms, background-color 120ms, border-color 120ms;
+  .tabText { @include motion.reveal(3px); }
+}
+
+.toolMenu { @include motion.popover(top right); }
+.tabMark { transition: background-color 140ms, color 140ms; }

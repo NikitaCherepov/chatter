@@ -1865,6 +1865,7 @@
     },
     "composer": {
       "conversationInterrupted": "Прервано",
+      "dictate": "Диктовка",
       "voiceConversation": "Голосовой разговор",
       "callConnecting": "Подключаю микрофон…",
       "callMuted": "Микрофон выключен",

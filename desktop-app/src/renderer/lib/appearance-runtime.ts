@@ -2,6 +2,7 @@ import { getResolvedTheme } from './theme';
 import { appearanceColors, materialColors } from './appearance-colors';
 import {
   DEFAULT_APPEARANCE,
+  APPEARANCE_MOTION_PRESETS,
   appearanceMotionValues,
   type AppearanceMotion,
   parseAppearanceProfile,
@@ -123,10 +124,9 @@ export function previewAppearance(value: AppearanceProfile | null, draft?: strin
 }
 export function animateMessageArrival(
   element: HTMLElement,
-  motion: AppearanceMotion | undefined = currentAppearance()?.motion,
+  motion: AppearanceMotion = currentAppearance()?.motion ?? APPEARANCE_MOTION_PRESETS.slide,
 ) {
   if (
-    !motion ||
     motion.preset === 'none' ||
     !motion.duration ||
     window.matchMedia('(prefers-reduced-motion: reduce)').matches

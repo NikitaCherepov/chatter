@@ -1,3 +1,4 @@
+import { backdropVariants, modalVariants } from '../lib/dialog-motion';
 import { motion } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 import s from './ConfirmDialog.module.scss';
@@ -52,11 +53,7 @@ export function ConfirmDialog({
       className={s.overlay}
       onClick={onCancel}
       style={{ pointerEvents: open ? 'auto' : 'none' }}
-      variants={{
-        hidden: { opacity: 0 },
-        visible: { opacity: 1 },
-        exit: { opacity: 0 },
-      }}
+      variants={backdropVariants}
       initial="hidden"
       animate={open ? 'visible' : 'hidden'}
       exit="exit"
@@ -64,11 +61,7 @@ export function ConfirmDialog({
       <motion.div
         className={s.confirmDialog}
         onClick={(e) => e.stopPropagation()}
-        variants={{
-          hidden: { opacity: 0, y: 16 },
-          visible: { opacity: 1, y: 0, transition: { duration: 0.2, ease: 'easeOut' as const } },
-          exit: { opacity: 0, y: 16, transition: { duration: 0.15 } },
-        }}
+        variants={modalVariants}
         initial="hidden"
         animate={open ? 'visible' : 'hidden'}
         exit="exit"

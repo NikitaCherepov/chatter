@@ -1,3 +1,4 @@
+@use '../styles/motion';
 @use '../styles/appearance';
 // ====== PANEL — always in DOM, animates width ======
 
@@ -282,3 +283,12 @@
 :global([data-appearance-panels]) .panel { @include appearance.scope(panel); }
 
 :global([data-material-panels]) .panel { @include appearance.material(panels); border-radius: var(--material-panels-radius); }
+
+.railButton, .toolsIconBtn, .layoutBtn { @include motion.icon; }
+.toolItem { @include motion.icon('.toolIcon'); }
+@media (prefers-reduced-motion: no-preference) {
+  .backBtn > svg { transition: translate 150ms motion.$settle; }
+  .backBtn:hover > svg { translate: -2px 0; }
+  .toolItem > svg { transition: translate 150ms motion.$settle; }
+  .toolItem:hover > svg { translate: 2px 0; }
+}

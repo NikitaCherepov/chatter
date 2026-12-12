@@ -1,3 +1,4 @@
+import { backdropVariants, modalVariants } from '../lib/dialog-motion';
 import {useUtilityGeneration,isGenerationCanceled} from '../lib/use-utility-generation';
 import {UtilityGeneration} from './UtilityGeneration';
 import { ChatLayoutPanel } from './ChatLayoutPanel';
@@ -139,18 +140,6 @@ const formatTimezoneOffset = (offset: number) => {
   return `UTC${sign}${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
 };
 
-
-const backdropVariants = {
-  hidden: { opacity: 0 },
-  visible: { opacity: 1 },
-  exit: { opacity: 0 },
-};
-
-const modalVariants = {
-  hidden: { opacity: 0, y: 16 },
-  visible: { opacity: 1, y: 0, transition: { duration: 0.2, ease: 'easeOut' as const } },
-  exit: { opacity: 0, y: 16, transition: { duration: 0.15 } },
-};
 
 
 const windowsStartupKey = ['windows-startup'] as const;

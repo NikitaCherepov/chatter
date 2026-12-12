@@ -1,3 +1,4 @@
+import { backdropVariants, modalVariants } from '../lib/dialog-motion';
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { motion } from 'framer-motion';
 import { Trans, useTranslation } from 'react-i18next';
@@ -8,18 +9,6 @@ import s from './LinkTelegramModal.module.scss';
 type Props = {
   onClose: () => void;
   onLinked: () => void;
-};
-
-const overlayVariants = {
-  hidden: { opacity: 0 },
-  visible: { opacity: 1 },
-  exit: { opacity: 0 },
-};
-
-const modalVariants = {
-  hidden: { opacity: 0, y: 16 },
-  visible: { opacity: 1, y: 0, transition: { duration: 0.2, ease: 'easeOut' as const } },
-  exit: { opacity: 0, y: 16, transition: { duration: 0.15 } },
 };
 
 export function LinkTelegramModal({ onClose, onLinked }: Props) {
@@ -80,7 +69,7 @@ export function LinkTelegramModal({ onClose, onLinked }: Props) {
     <motion.div
       className={s.overlay}
       onClick={onClose}
-      variants={overlayVariants}
+      variants={backdropVariants}
       initial="hidden"
       animate="visible"
       exit="exit"

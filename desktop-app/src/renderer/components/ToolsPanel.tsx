@@ -269,6 +269,13 @@ export function ToolsToolbar({ favorites, onFavorite, activeChatId, onOpen }: {
 export function ToolsPanel({ plan, isAdmin, placement = 'rail', side = 'right', activeChatId, onImageClick, onChatSelect }: Props) {
   const { t } = useTranslation();
   const reduceMotion = useReducedMotion();
+  const toolOffset = reduceMotion ? 0 : side === 'right' ? 12 : -12;
+  const toolTransition = (offset: number) => ({
+    initial: { x: offset, opacity: 0 },
+    animate: { x: 0, opacity: 1 },
+    exit: { x: offset, opacity: 0, transition: { duration: reduceMotion ? 0 : .08 } },
+    transition: { duration: reduceMotion ? 0 : .15, ease: 'easeOut' as const },
+  });
   const panelRef = useRef<HTMLElement>(null);
   const [isOpen, setIsOpen] = useState(() => getToolsPanelState().isOpen);
   const [narrowWindow, setNarrowWindow] = useState(() => window.matchMedia('(max-width: 1100px)').matches);
@@ -433,7 +440,7 @@ export function ToolsPanel({ plan, isAdmin, placement = 'rail', side = 'right', 
             <motion.div
               className={s.backWrap}
               animate={{ width: isOpen && sidebarToolId ? 28 : 0, marginRight: isOpen && sidebarToolId ? 8 : 0, opacity: isOpen && sidebarToolId ? 1 : 0 }}
-              transition={{ duration: 0.15 }}
+              transition={{ duration: reduceMotion ? 0 : 0.15 }}
               style={{ pointerEvents: isOpen && sidebarToolId ? 'auto' : 'none' }}
             >
               <button className={s.backBtn} onClick={handleBack} title={t('common.back')}>
@@ -445,7 +452,7 @@ export function ToolsPanel({ plan, isAdmin, placement = 'rail', side = 'right', 
             <motion.span
               className={s.panelTitle}
               animate={{ opacity: isOpen ? 1 : 0 }}
-              transition={{ duration: 0.15 }}
+              transition={{ duration: reduceMotion ? 0 : 0.15 }}
             >
               {sidebarToolId && sidebarTool ? sidebarTool.title : t('tools.panel.tools')}
             </motion.span>
@@ -525,10 +532,7 @@ export function ToolsPanel({ plan, isAdmin, placement = 'rail', side = 'right', 
               <motion.div
                 key={sidebarToolId}
                 className={s.toolContent}
-                initial={{ x: 30, opacity: 0 }}
-                animate={{ x: 0, opacity: 1 }}
-                exit={{ x: 30, opacity: 0 }}
-                transition={{ duration: 0.18, ease: 'easeOut' }}
+                {...toolTransition(toolOffset)}
               >
                 {renderToolContent(sidebarToolId)}
               </motion.div>
@@ -536,10 +540,7 @@ export function ToolsPanel({ plan, isAdmin, placement = 'rail', side = 'right', 
               <motion.div
                 key="tool-list"
                 className={s.toolList}
-                initial={{ x: -30, opacity: 0 }}
-                animate={{ x: 0, opacity: 1 }}
-                exit={{ x: -30, opacity: 0 }}
-                transition={{ duration: 0.18, ease: 'easeOut' }}
+                {...toolTransition(-toolOffset)}
               >
                 {tools.map((tool) => (
                   <button

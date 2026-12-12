@@ -1,3 +1,4 @@
+@use '../styles/motion';
 @use '../styles/controls';
 @use '../styles/appearance';
 .overlay {
@@ -1174,3 +1175,6 @@
 :global([data-appearance-panels]) .modal { @include appearance.scope(panel); }
 
 :global([data-material-panels]) .modal { @include appearance.material(panels); border-radius: var(--material-panels-radius); }
+
+.settingsPanelHost > * { @include motion.reveal(5px); }
+.closeBtn { @include motion.icon; }

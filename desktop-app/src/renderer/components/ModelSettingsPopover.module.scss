@@ -1,3 +1,4 @@
+@use '../styles/motion';
 .root { position: relative; min-width: 0; }
 .trigger {
   display: flex;
@@ -53,5 +54,15 @@
     font-size: calc(20px * var(--appearance-ui-scale, 1));
     cursor: pointer;
     &:hover { background: var(--bg-modal-hover); }
+  }
+}
+
+.panel { @include motion.popover(top right); }
+.trigger {
+  transition: background-color 120ms, color 120ms, border-color 120ms;
+  &[aria-expanded='true'] { border-color: var(--accent-icon); }
+  @media (prefers-reduced-motion: no-preference) {
+    svg { transition: rotate 180ms motion.$settle; }
+    &[aria-expanded='true'] svg { rotate: 180deg; }
   }
 }
