@@ -42,6 +42,13 @@ not retroactively change the acceptance boolean; the host still serializes actua
 useVoice exposes status/canStart/error/transcript and start/stop/cancel using the native microphone
 lifecycle. During local dictation, voice.partialText is the latest revisable excerpt for display. useComposer inserts completed transcripts once per shared draft, including across
 multiple consumers/remounts, without sending. voiceTranscript:false enables manual handling.
+For a hands-free conversation, useVoiceCall() provides active, canStart, status, localized label,
+muted, partialText and error. Use start(), setMuted(boolean) and end() from a user click or key.
+Show the call controls while active, including while connecting or waiting for the bot. Status can
+be idle, connecting, listening, transcribing, thinking, speaking or muted. The host handles speech
+detection, sending turns, interruption and playback. Do not send partialText or replay the reply.
+Calls require a personal chat. Changing chat ends the call. See examples/chat/Composer.tsx.
+
 useSpeech exposes messageId, status and canControl with pause, resume and stop. useSpeechLevel(messageId?) returns post-volume RMS from 0 to 1 for the current conversation. Omit messageId to read its active speech. It returns null while idle, paused, loading or when the provider does not expose audio samples, including the system voice. Widgets on the Windows desktop, taskbar and tray can read speech status and level from the current conversation in the main Chatter window. Use pause, resume and stop in the main Chatter window.
 
 ## Dice (d20)

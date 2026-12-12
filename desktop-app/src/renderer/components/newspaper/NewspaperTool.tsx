@@ -1,26 +1,20 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   cancelNewspaperAgentRun,
   cancelNewspaperRun,
-  getNewspaperIssue,
-  listNewspaperIssues,
-  listNewspaperRuns,
-  listNewspapers,
-  onNewspaperRunEvent,
   startNewspaperRun,
   suggestNewspaperSettings,
   updateNewspaper,
-  type Newspaper,
   type NewspaperDeliveryFrequency,
   type NewspaperIssue,
   type NewspaperIssueSummary,
-  type NewspaperRun,
   type NewspaperVolume,
   type NewspaperWeatherMode,
 } from '../../lib/api';
 import { Select, type SelectOption } from '../Select';
 import { distributeIssue } from './layout/distributeIssue';
+import { useNewspaper } from './useNewspaper';
 import { NewspaperReader } from './NewspaperReader';
 import { distributeBroadsheetIssue } from './templates/BroadsheetTemplate/broadsheetPagination';
 import { distributeDeusExIssue } from './templates/DeusExTemplate/deusExPagination';
@@ -57,12 +51,14 @@ const downloadJson = (filename: string, value: unknown) => {
 
 export function NewspaperTool() {
   const { t, i18n } = useTranslation();
-  const [newspaper, setNewspaper] = useState<Newspaper | null>(null);
-  const [issues, setIssues] = useState<NewspaperIssueSummary[]>([]);
-  const [run, setRun] = useState<NewspaperRun | null>(null);
+  const [logOpen, setLogOpen] = useState(false);
+  const { newspaper, setNewspaper, issues, loadIssue, run, setRun, runPending, log, fullRun,
+    busy, loadingArchive, archiveFailed, loadError, retry } = useNewspaper(logOpen);
+  const [openingId, setOpeningId] = useState<number | null>(null);
+  const openRequest = useRef(0);
   const [selectedIssue, setSelectedIssue] = useState<NewspaperIssue | null>(null);
   const [pageIndex, setPageIndex] = useState(0);
-  const [style, setStyle] = useState<Exclude<NewspaperVisualStyle, 'editorial'>>(readStyle);
+  const style = newspaper?.style ?? readStyle();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [interests, setInterests] = useState('');
   const [preferences, setPreferences] = useState('');
@@ -72,54 +68,21 @@ export function NewspaperTool() {
   const [weatherLocation, setWeatherLocation] = useState('');
   const [deliveryFrequency, setDeliveryFrequency] = useState<NewspaperDeliveryFrequency>('manual');
   const [autoFilling, setAutoFilling] = useState(false);
-  const [runCollapsed, setRunCollapsed] = useState(false);
-  const [busy, setBusy] = useState(true);
+  const [collapsed, setRunCollapsed] = useState<boolean>();
+  const runCollapsed = collapsed ?? (run?.status === 'ready');
   const [error, setError] = useState('');
 
-  const refreshIssues = useCallback(async (newspaperId: number) => {
-    const response = await listNewspaperIssues(newspaperId);
-    setIssues(response.issues);
-  }, []);
-
   useEffect(() => {
-    let alive = true;
-    void (async () => {
-      try {
-        const response = await listNewspapers();
-        const current = response.newspapers[0] || null;
-        if (!alive) return;
-        setNewspaper(current);
-        if (!current) return;
-        setInterests(current.interests);
-        setPreferences(current.preferences);
-        setSourceRecommendations(current.source_recommendations);
-        setIssueVolume(current.issue_volume);
-        setWeatherMode(current.weather_mode);
-        setWeatherLocation(current.weather_location);
-        setDeliveryFrequency(current.delivery_frequency);
-        setStyle(current.style);
-        localStorage.setItem(STYLE_KEY, current.style);
-        const [issueResponse, runResponse] = await Promise.all([
-          listNewspaperIssues(current.id),
-          listNewspaperRuns(current.id),
-        ]);
-        if (!alive) return;
-        setIssues(issueResponse.issues);
-        setRun(runResponse.runs[0] || null);
-      } catch (cause) {
-        if (alive) setError(cause instanceof Error ? cause.message : t('tools.newspapers.errors.load'));
-      } finally {
-        if (alive) setBusy(false);
-      }
-    })();
-    return () => { alive = false; };
-  }, [t]);
-
-  useEffect(() => onNewspaperRunEvent((nextRun) => {
-    if (newspaper && nextRun.newspaper_id !== newspaper.id) return;
-    setRun(nextRun);
-    if (nextRun.status === 'ready' && newspaper) void refreshIssues(newspaper.id);
-  }), [newspaper, refreshIssues]);
+    if (!newspaper || settingsOpen) return;
+    setInterests(newspaper.interests);
+    setPreferences(newspaper.preferences);
+    setSourceRecommendations(newspaper.source_recommendations);
+    setIssueVolume(newspaper.issue_volume);
+    setWeatherMode(newspaper.weather_mode);
+    setWeatherLocation(newspaper.weather_location);
+    setDeliveryFrequency(newspaper.delivery_frequency);
+    localStorage.setItem(STYLE_KEY, newspaper.style);
+  }, [newspaper, settingsOpen]);
 
   const pages = useMemo(() => {
     if (!selectedIssue) return [];
@@ -136,12 +99,14 @@ export function NewspaperTool() {
 
   const changeStyle = (next: NewspaperVisualStyle) => {
     if (next === 'editorial') return;
-    setStyle(next);
     setPageIndex(0);
     localStorage.setItem(STYLE_KEY, next);
     if (newspaper) {
       setNewspaper({ ...newspaper, style: next });
-      void updateNewspaper(newspaper.id, { style: next }).catch(() => undefined);
+      void updateNewspaper(newspaper.id, { style: next }).catch(() => {
+        setError(t('tools.newspapers.errors.save'));
+        void retry();
+      });
     }
   };
 
@@ -211,6 +176,7 @@ export function NewspaperTool() {
       setNewspaper(saved.newspaper);
       const response = await startNewspaperRun(newspaper.id);
       setRun(response.run);
+      setLogOpen(false);
       setRunCollapsed(false);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : t('tools.newspapers.errors.start'));
@@ -218,24 +184,36 @@ export function NewspaperTool() {
   };
 
   const openIssue = async (summary: NewspaperIssueSummary) => {
+    const request = ++openRequest.current;
+    setOpeningId(summary.id);
     setError('');
     try {
-      const response = await getNewspaperIssue(summary.id);
-      setSelectedIssue(response.issue);
+      const issue = await loadIssue(summary.id);
+      if (request !== openRequest.current) return;
+      setSelectedIssue(issue);
       setPageIndex(0);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : t('tools.newspapers.errors.open'));
+      if (request === openRequest.current) setError(cause instanceof Error ? cause.message : t('tools.newspapers.errors.open'));
+    } finally {
+      if (request === openRequest.current) setOpeningId(null);
     }
   };
 
   const downloadIssue = async (summary: NewspaperIssueSummary) => {
     setError('');
     try {
-      const response = await getNewspaperIssue(summary.id);
-      downloadJson(`newspaper-issue-${summary.issue_number}.json`, response.issue);
+      const issue = await loadIssue(summary.id);
+      downloadJson(`newspaper-issue-${summary.issue_number}.json`, issue);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : t('tools.newspapers.errors.export'));
     }
+  };
+
+  const downloadRun = async () => {
+    setError('');
+    const data = fullRun ?? (await log.refetch()).data;
+    if (data) downloadJson(`newspaper-run-${data.id}.json`, data);
+    else setError(t('tools.newspapers.errors.load'));
   };
 
   const stopRun = async () => {
@@ -287,8 +265,8 @@ export function NewspaperTool() {
     <div className={s.toolbar}>
       <div><strong>{t('tools.newspapers.title')}</strong><span>{t('tools.newspapers.subtitle')}</span></div>
       <div className={s.toolbarActions}>
-        <button type="button" className={s.secondaryButton} onClick={() => setSettingsOpen(value => !value)}>{t('tools.newspapers.configure')}</button>
-        <button type="button" onClick={createIssue} disabled={!newspaper || active}>{t('tools.newspapers.create')}</button>
+        <button type="button" className={s.secondaryButton} disabled={!newspaper} onClick={() => setSettingsOpen(value => !value)}>{t('tools.newspapers.configure')}</button>
+        <button type="button" onClick={createIssue} disabled={!newspaper || active || runPending}>{t('tools.newspapers.create')}</button>
       </div>
     </div>
 
@@ -335,6 +313,9 @@ export function NewspaperTool() {
       </section>}
 
       {error && <div className={s.error}>{error}</div>}
+      {loadError && <div className={s.error} role="alert">
+        {t('tools.newspapers.errors.load')} <button type="button" className={s.secondaryButton} onClick={() => void retry()}>{t('common.tryAgain')}</button>
+      </div>}
 
       {run && <section className={`${s.run} ${s[run.status] || ''}`}>
         <header>
@@ -345,7 +326,7 @@ export function NewspaperTool() {
               type="button"
               className={s.collapseButton}
               aria-expanded={!runCollapsed}
-              onClick={() => setRunCollapsed(value => !value)}
+              onClick={() => { setRunCollapsed(!runCollapsed); setLogOpen(false); }}
             >
               {runCollapsed ? '+' : '−'}
             </button>
@@ -358,26 +339,31 @@ export function NewspaperTool() {
             {agent.status === 'running' && <button type="button" onClick={() => stopAgent(agent.id)}>{t('tools.newspapers.stop')}</button>}
           </div>)}
         </div>}
-        {!runCollapsed && (run.draft != null || run.editor_trace != null || run.agents.length > 0) && <details className={s.json}>
-          <summary><span>{t('tools.newspapers.editorLog')}</span><button type="button" onClick={event => { event.preventDefault(); event.stopPropagation(); downloadJson(`newspaper-run-${run.id}.json`, run); }}>{t('tools.newspapers.downloadRun')}</button></summary>
-          <pre>{JSON.stringify({ draft: run.draft, editor_trace: run.editor_trace, agents: run.agents }, null, 2)}</pre>
+        {!runCollapsed && (run.log_deferred || run.draft != null || run.editor_trace != null || run.agents.length > 0) && <details className={s.json} onToggle={event => setLogOpen(event.currentTarget.open)}>
+          <summary><span>{t('tools.newspapers.editorLog')}</span><button type="button" onClick={event => { event.preventDefault(); event.stopPropagation(); void downloadRun(); }}>{t('tools.newspapers.downloadRun')}</button></summary>
+          {logOpen && (fullRun
+            ? <pre>{JSON.stringify({ draft: fullRun.draft, editor_trace: fullRun.editor_trace, agents: fullRun.agents }, null, 2)}</pre>
+            : log.isError
+              ? <button type="button" onClick={() => void log.refetch()}>{t('common.tryAgain')}</button>
+              : <span role="status">{t('common.loading')}</span>)}
         </details>}
       </section>}
 
-      {busy ? <div className={s.empty}><span>{t('tools.newspapers.loading')}</span></div> : newspaper && <section className={s.newspaper}>
+      {busy ? <div className={s.empty}><span>{t('tools.newspapers.loading')}</span></div> : newspaper && (!archiveFailed || issues.length > 0) && <section className={s.newspaper}>
         <header>
           <div><strong>{newspaper.name}</strong><span>{t(`tools.newspapers.styles.${style}`)}</span></div>
-          <span className={s.style}>{t('tools.newspapers.issueCount', { count: issues.length })}</span>
+          <span className={s.style}>{t('tools.newspapers.issueCount', { count: newspaper.issue_count })}</span>
         </header>
         {issues.length > 0 ? <div className={s.issueList}>
           {issues.map(issue => <div className={s.issueRow} key={issue.id}>
-            <button type="button" className={s.issue} onClick={() => openIssue(issue)}>
+            <button type="button" className={s.issue} aria-busy={openingId === issue.id} onClick={() => openIssue(issue)}>
               <div className={s.issueNumber}>{t('tools.newspapers.issueNumber', { number: issue.issue_number })}</div>
               <div className={s.issueInfo}><strong>{issue.title}</strong><span>{formatDate(issue.published_at, i18n.language)} · {t('tools.newspapers.blockCount', { count: issue.blocks_count })}</span></div>
-              <span className={s.openArrow}>↗</span>
+              <span className={s.openArrow}>{openingId === issue.id ? '…' : '↗'}</span>
             </button>
             <button type="button" className={s.downloadIssue} onClick={() => downloadIssue(issue)} title={t('tools.newspapers.downloadIssue')}>↓</button>
           </div>)}
+          {loadingArchive && <div className={s.empty} role="status">{t('tools.newspapers.loading')}</div>}
         </div> : <div className={s.empty}><div className={s.emptyIcon}>N</div><strong>{t('tools.newspapers.empty')}</strong><span>{t('tools.newspapers.emptyHint')}</span></div>}
       </section>}
     </div>

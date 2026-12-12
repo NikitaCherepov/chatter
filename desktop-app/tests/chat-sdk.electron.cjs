@@ -167,16 +167,18 @@ let state = {
   },
 };
 const source = `import React from 'react';
-import {useDice,useChatterState,useComposer,useModels,useConversation,useVoice,useSpeech,useMessage,useMessageEditor,useImageViewer,useDocumentViewer,useDocument,useConfirmations,useConfirmation,useChatLibrary,useChatMenu,useChatEditor,useFolderEditor} from '@chatter/ui';
+import {useDice,useChatterState,useComposer,useModels,useConversation,useVoice,useVoiceCall,useSpeech,useMessage,useMessageEditor,useImageViewer,useDocumentViewer,useDocument,useConfirmations,useConfirmation,useChatLibrary,useChatMenu,useChatEditor,useFolderEditor} from '@chatter/ui';
 function Composer({id}){const form=useComposer();window['composer'+id]=form;return <section><textarea id={'text-'+id} {...form.bind()}/><button id={'send-'+id} disabled={!form.canSend} onClick={()=>form.send()}>Send</button></section>;}
 function Card({id}){const card=useConfirmation(id);window.card=card;return <section><input id='approval-field' type='checkbox' {...card.bind('allow')}/><button id='approve' onClick={()=>card.run('approve','Reviewed')}>Approve</button></section>;}
 export default function App(){
- const dice=useDice(),chat=useConversation({navigation:true}),models=useModels(),voice=useVoice(),speech=useSpeech(),item=useMessage(10),edit=useMessageEditor(10),
+ const dice=useDice(),chat=useConversation({navigation:true}),models=useModels(),voice=useVoice(),call=useVoiceCall(),speech=useSpeech(),item=useMessage(10),edit=useMessageEditor(10),
    image=useImageViewer(),document=useDocumentViewer(),a=useDocument(10,0,{enabled:false}),b=useDocument(10,0,{enabled:false}),
    confirmations=useConfirmations(),library=useChatLibrary(),menu=useChatMenu(1),rename=useChatEditor(1),folder=useFolderEditor(null),pending=useMessage(-1),state=useChatterState();
- const [composers,setComposers]=React.useState(true);window.sdk={dice,chat,models,voice,speech,item,edit,image,document,library,menu,rename,folder};
+ const [composers,setComposers]=React.useState(true);window.sdk={dice,chat,models,voice,call,speech,item,edit,image,document,library,menu,rename,folder};
  window.readDocs=()=>Promise.all([a.read(),b.read()]);window.setComposers=setComposers;
  return <main>
+ <button id="call" onClick={call.active?call.end:call.start}>{call.status}</button>
+ <button id="mic" onClick={()=>call.setMuted(!call.muted)}>Mic</button>
  <button id="dice" disabled={!dice.canControl} onClick={dice.cycleMode}>d20</button>
  {composers&&<><Composer id='a'/><Composer id='b'/></>}
  <select id='model' {...models.bind()}>{models.options.map(option=><option key={option.value} value={option.value}>{option.label}</option>)}</select>
@@ -338,6 +340,22 @@ app
         true,
       );
     await until(async () => await js('!!window.sdk&&!!document.querySelector("#text-a")'));
+    const setCall = (status) => {
+      state = { ...state, voice: { ...state.voice, canStart: status === 'idle',
+        call: { status, muted: status === 'muted', canStart: status === 'idle', label: status } } };
+      push();
+      return until(async () => await text('#call') === status);
+    };
+    await setCall('idle');
+    for (const [selector, action, status] of [
+      ['#call', 'startCall', 'listening'], ['#mic', 'muteCall', 'muted'],
+      ['#mic', 'unmuteCall', 'listening'], ['#call', 'endCall', 'idle'],
+    ]) {
+      await click(selector);
+      await until(() => actions.at(-1)?.action === action);
+      assert.equal(actions.at(-1).chatId, 1);
+      await setCall(status);
+    }
     assert.equal(await js('window.sdk.dice.ready'), true);
     assert.equal(await js('window.sdk.dice.value'), null);
     assert.equal(await js('window.chatter.setDiceMode("invalid")'), false);

@@ -38,7 +38,8 @@ export type AppearanceConfirmation = { id: string; title: string; summary: strin
 export type AppearanceConfirmationRequest = { type: 'confirmationAction'; id: string; actionId: string; revision: number; comment?: string }
   | { type: 'confirmationField'; id: string; fieldId: string; value: string | boolean };
 export type AppearanceSpeechAction = { type: 'speechAction'; chatId: number; action: 'pause' | 'resume' | 'stop' };
-export type AppearanceVoiceAction = { type: 'voiceAction'; chatId: number; action: 'start' | 'stop' | 'cancel' };
+const voiceActions = ['start', 'stop', 'cancel', 'startCall', 'endCall', 'muteCall', 'unmuteCall'] as const;
+export type AppearanceVoiceAction = { type: 'voiceAction'; chatId: number; action: typeof voiceActions[number] };
 export type AppearanceDiceMode = 'normal' | 'always_one' | 'always_twenty';
 export type AppearanceDiceStatus = 'idle' | 'rolling' | 'success' | 'crit' | 'fail' | 'crit_fail';
 export type AppearanceDice = { enabled: boolean; mode: AppearanceDiceMode; status: AppearanceDiceStatus; value: number | null; canControl?: boolean };
@@ -57,7 +58,9 @@ export type AppearanceModels = { loading: boolean; busy: boolean; error: string 
   items: { id: string; name: string; description: string; supportsVision: boolean; isFree: boolean; contextLength: number | null;
     averageTokensPerSecond: number | null; intelligenceTier: number | null; priceTier: number | null }[] };
 export type AppearanceVoice = { status: 'idle' | 'requesting' | 'recording' | 'transcribing'; canStart: boolean; error: string | null;
-  partialText?: string; transcript: { id: number; text: string } | null };
+  partialText?: string; transcript: { id: number; text: string } | null;
+  call?: { canStart: boolean; muted: boolean; label: string;
+    status: 'idle' | 'connecting' | 'listening' | 'transcribing' | 'thinking' | 'speaking' | 'muted' } };
 export type AppearanceContext = { showTokens: boolean; limit: number | null; tokens: number | null; cachePercent: number | null;
   source?: 'provider' | 'local' | null; measurementStale?: boolean; summary?: AppearanceContextSummary | null;
   messagesTokens: number | null; reasoningTokens: number | null; systemPromptTokens: number | null; activeMessages: number | null; archivedMessages: number | null;
@@ -261,8 +264,10 @@ export function parseAppearanceShellAction(value: unknown): AppearanceShellActio
       &&(input.filters===undefined||parseAppearanceChatFilters(input.filters)))
     return { type: 'search', query: input.query,...(input.filters===undefined?{}:{filters:parseAppearanceChatFilters(input.filters)!}) };
   if (Number.isSafeInteger(input.chatId) && Number(input.chatId) > 0) {
-    if (input.type === 'voiceAction' && ['start', 'stop', 'cancel'].includes(String(input.action)))
-      return { type: 'voiceAction', chatId: Number(input.chatId), action: input.action as 'start' | 'stop' | 'cancel' };
+    if (input.type === 'voiceAction') {
+      const action = voiceActions.find(name => name === input.action);
+      return action ? { type: 'voiceAction', chatId: Number(input.chatId), action } : null;
+    }
     if (input.type === 'composerAction' && ['choose', 'remove', 'clear'].includes(String(input.action))) {
       if (input.action === 'remove' && (typeof input.id !== 'string' || !/^[a-zA-Z0-9-]{1,100}$/.test(input.id))) return null;
       return { type: 'composerAction', chatId: Number(input.chatId), action: input.action as 'choose' | 'remove' | 'clear',
@@ -340,8 +345,18 @@ export function canRunAppearanceAction(state: AppearanceShellState, action: Appe
     : Boolean(state.folders.find(folder => folder.id === action.id)?.actions?.includes(action.action))
       && (action.action !== 'delete' || action.confirmed === true));
   if ('chatId' in action && action.chatId !== appearanceConversation(state).chatId) return false;
-  if (action.type === 'voiceAction') return Boolean(state.voice && (action.action === 'start' ? state.voice.canStart
-    : action.action === 'stop' ? state.voice.status === 'recording' : state.voice.status !== 'idle'));
+  if (action.type === 'voiceAction') {
+    const voice = state.voice;
+    if (!voice) return false;
+    const call = voice.call;
+    if (call && call.status !== 'idle') {
+      return action.action === 'endCall' || action.action === (call.muted ? 'unmuteCall' : 'muteCall');
+    }
+    if (action.action === 'startCall') return !!call?.canStart && voice.status === 'idle';
+    if (action.action === 'start') return voice.canStart;
+    if (action.action === 'stop') return voice.status === 'recording';
+    return action.action === 'cancel' && voice.status !== 'idle';
+  }
   if (action.type === 'sendMessage') return state.canSend && Boolean(action.text.trim() || state.attachmentCount);
   if (action.type === 'pasteAttachments') return state.canSend && !state.sending && !state.composer?.busy;
   if (action.type === 'composerAction') return !state.sending && !state.composer?.busy

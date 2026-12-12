@@ -2,7 +2,7 @@
 import type { RuntimeResourceEvent } from './runtime-services-types';
 import type {ThemeToolPlacement} from './tool-surfaces-types';
 import { contextBridge, ipcRenderer } from 'electron';
-import type { AppearanceSpeechLevel, AppearanceShellState, AppearanceShellAction, AppearanceDocumentRequest, AppearanceBridgeRequest } from './appearance-shell-types';
+import type { AppearanceVoiceAction, AppearanceSpeechLevel, AppearanceShellState, AppearanceShellAction, AppearanceDocumentRequest, AppearanceBridgeRequest } from './appearance-shell-types';
 import type { ThemeStorageRequest, ThemeStorageSnapshot } from './theme-storage-types';
 import type {ThemeAiEvent,ThemeTextAgentOptions,ThemeImageOptions,ThemeAgentResult,ThemeGeneratedImage} from './theme-ai-types';
 // Sandboxed preloads cannot require local modules; keep in sync with theme-ai-types.
@@ -215,10 +215,19 @@ const speechAction = (action: string) => {
   send({ type: 'speechAction', chatId: conversation().chatId, action });
   return true;
 };
-const voiceAction = (action: 'start' | 'stop' | 'cancel') => {
+const voiceAction = (action: AppearanceVoiceAction['action']) => {
   const voice = state?.voice;
-  if (!navigator.userActivation.isActive || !conversation().chatId || !voice || pasteBusy) return false;
-  if (action === 'start' ? !voice.canStart : action === 'stop' ? voice.status !== 'recording' : voice.status === 'idle') return false;
+  if (!navigator.userActivation.isActive || !conversation().chatId || !voice) return false;
+  const call = voice.call;
+  const allowed = call && call.status !== 'idle'
+    ? action === 'endCall' || action === (call.muted ? 'unmuteCall' : 'muteCall')
+    : !pasteBusy && (
+      (action === 'startCall' && call?.canStart && voice.status === 'idle') ||
+      (action === 'start' && voice.canStart) ||
+      (action === 'stop' && voice.status === 'recording') ||
+      (action === 'cancel' && voice.status !== 'idle')
+    );
+  if (!allowed) return false;
   send({ type: 'voiceAction', chatId: conversation().chatId, action }); return true;
 };
 const contentAction = (messageId: number, action: string, extra: Record<string, unknown>) => {
@@ -438,6 +447,9 @@ contextBridge.exposeInMainWorld('chatter', {
   startVoiceRecording: () => voiceAction('start'),
   stopVoiceRecording: () => voiceAction('stop'),
   cancelVoiceRecording: () => voiceAction('cancel'),
+  startVoiceCall: () => voiceAction('startCall'),
+  endVoiceCall: () => voiceAction('endCall'),
+  setVoiceCallMuted: (muted: boolean) => typeof muted === 'boolean' && voiceAction(muted ? 'muteCall' : 'unmuteCall'),
   getChatMenu: (id: number) => (state?.chats.find(chat => chat.id === id)?.actions ?? []).map(action => ({
     id: action, disabled: Boolean(state?.library?.busy), dangerous: action === 'delete' || action === 'leave',
     requiresConfirmation: action === 'delete' || action === 'leave',

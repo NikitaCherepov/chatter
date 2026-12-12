@@ -224,8 +224,6 @@ const parseDocument = (raw: string): NewspaperIssueDocument =>
   validateNewspaperDocument(JSON.parse(raw));
 
 const mapIssueSummary = (row: any): NewspaperIssueSummaryDto => {
-  let blocksCount = 0;
-  try { blocksCount = parseDocument(String(row.document_json)).blocks.length; } catch {}
   return {
     id: Number(row.id),
     newspaper_id: Number(row.newspaper_id),
@@ -233,7 +231,7 @@ const mapIssueSummary = (row: any): NewspaperIssueSummaryDto => {
     title: String(row.title || ''),
     subtitle: String(row.subtitle || ''),
     status: row.status as NewspaperIssueStatus,
-    blocks_count: blocksCount,
+    blocks_count: Number(row.blocks_count || 0),
     published_at: Number(row.published_at),
   };
 };
@@ -259,7 +257,7 @@ const mapNewspaper = (row: any): NewspaperDto => ({
     title: row.latest_issue_title,
     subtitle: row.latest_issue_subtitle,
     status: row.latest_issue_status,
-    document_json: row.latest_issue_document_json,
+    blocks_count: row.latest_issue_blocks_count,
     published_at: row.latest_issue_published_at,
   }),
   created_at: Number(row.created_at),
@@ -306,7 +304,7 @@ export const listNewspapers = (userId: number): NewspaperDto[] => {
       latest.title AS latest_issue_title,
       latest.subtitle AS latest_issue_subtitle,
       latest.status AS latest_issue_status,
-      latest.document_json AS latest_issue_document_json,
+      CASE WHEN json_valid(latest.document_json) THEN json_array_length(latest.document_json, '$.blocks') END AS latest_issue_blocks_count,
       latest.published_at AS latest_issue_published_at
     FROM newspapers n
     LEFT JOIN newspaper_issues latest ON latest.id = (
@@ -319,6 +317,9 @@ export const listNewspapers = (userId: number): NewspaperDto[] => {
   `).all(userId) as any[];
   return rows.map(mapNewspaper);
 };
+
+export const ownsNewspaper = (userId: number, newspaperId: number): boolean =>
+  !!db.prepare('SELECT 1 FROM newspapers WHERE id = ? AND user_id = ?').get(newspaperId, userId);
 
 export const getNewspaper = (userId: number, newspaperId: number): NewspaperDto | null =>
   listNewspapers(userId).find(item => item.id === newspaperId) || null;
@@ -402,7 +403,9 @@ export const updateNewspaper = (userId: number, newspaperId: number, input: Reco
 export const listNewspaperIssues = (userId: number, newspaperId: number, limit = 30): NewspaperIssueSummaryDto[] => {
   const safeLimit = Math.max(1, Math.min(100, Math.floor(Number(limit) || 30)));
   return (db.prepare(`
-    SELECT * FROM newspaper_issues
+    SELECT id, newspaper_id, issue_number, title, subtitle, status, published_at,
+      CASE WHEN json_valid(document_json) THEN json_array_length(document_json, '$.blocks') END AS blocks_count
+    FROM newspaper_issues
     WHERE user_id = ? AND newspaper_id = ?
     ORDER BY issue_number DESC LIMIT ?
   `).all(userId, newspaperId, safeLimit) as any[]).map(mapIssueSummary);
@@ -411,7 +414,10 @@ export const listNewspaperIssues = (userId: number, newspaperId: number, limit =
 export const getNewspaperIssue = (userId: number, issueId: number): NewspaperIssueDto | null => {
   const row = db.prepare('SELECT * FROM newspaper_issues WHERE id = ? AND user_id = ?').get(issueId, userId) as any;
   if (!row) return null;
-  try { return { ...mapIssueSummary(row), document: parseDocument(String(row.document_json)) }; } catch { return null; }
+  try {
+    const document = parseDocument(String(row.document_json));
+    return { ...mapIssueSummary(row), blocks_count: document.blocks.length, document };
+  } catch { return null; }
 };
 
 export const createNewspaperIssue = (userId: number, newspaperId: number, rawDocument: unknown): NewspaperIssueDto =>
@@ -458,11 +464,17 @@ export const createNewspaperRun = (userId: number, newspaperId: number) => {
   return { ok: true as const, run: getNewspaperRun(userId, Number(result.lastInsertRowid))! };
 };
 
-export const getNewspaperRun = (userId: number, runId: number): NewspaperRunDto | null => {
-  const row = db.prepare('SELECT * FROM newspaper_runs WHERE id = ? AND user_id = ?').get(runId, userId) as any;
+export const getNewspaperRun = (userId: number, runId: number, summary = false): NewspaperRunDto | null => {
+  const fields = summary
+    ? 'id, newspaper_id, user_id, status, phase, issue_id, error, created_at, started_at, finished_at, (draft_json IS NOT NULL OR editor_trace_json IS NOT NULL) AS has_log'
+    : '*';
+  const row = db.prepare(`SELECT ${fields} FROM newspaper_runs WHERE id = ? AND user_id = ?`).get(runId, userId) as any;
   if (!row) return null;
-  const agents = (db.prepare('SELECT * FROM newspaper_run_agents WHERE run_id = ? ORDER BY id ASC').all(runId) as any[]).map(mapAgentRun);
-  return mapRun(row, agents);
+  const agentFields = summary ? 'id, run_id, agent_type, task, status, error, created_at, started_at, finished_at' : '*';
+  const agents = (db.prepare(`SELECT ${agentFields} FROM newspaper_run_agents WHERE run_id = ? ORDER BY id ASC`).all(runId) as any[]).map(mapAgentRun);
+  const run = mapRun(row, agents);
+  if (summary && (row.has_log || agents.length)) run.log_deferred = true;
+  return run;
 };
 
 export const getNewspaperRunInternal = (runId: number): NewspaperRunDto | null => {
@@ -470,14 +482,14 @@ export const getNewspaperRunInternal = (runId: number): NewspaperRunDto | null =
   return row ? getNewspaperRun(Number(row.user_id), runId) : null;
 };
 
-export const listNewspaperRuns = (userId: number, newspaperId: number, limit = 10): NewspaperRunDto[] => {
+export const listNewspaperRuns = (userId: number, newspaperId: number, limit = 10, summary = false): NewspaperRunDto[] => {
   const safeLimit = Math.max(1, Math.min(50, Math.floor(limit || 10)));
   const rows = db.prepare(`
     SELECT id FROM newspaper_runs WHERE user_id = ? AND newspaper_id = ?
     ORDER BY id DESC LIMIT ?
   `).all(userId, newspaperId, safeLimit) as Array<{ id: number }>;
   return rows.flatMap(row => {
-    const run = getNewspaperRun(userId, Number(row.id));
+    const run = getNewspaperRun(userId, Number(row.id), summary);
     return run ? [run] : [];
   });
 };

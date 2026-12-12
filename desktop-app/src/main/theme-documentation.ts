@@ -885,6 +885,13 @@ An oversized response may be summarized partway through its tool trace; its rema
 verbatim internally. The app targets the freshest ~30% plus the recap, using complete exchanges
 and provider checkpoints; the boundary is approximate, not an exact per-message token count.
 
+## Voice conversations
+
+Use useVoiceCall() from @chatter/ui for a two-way call in a personal chat. The low-level bridge
+exposes state.voice.call with status, label, muted and canStart. From a user interaction, call
+startVoiceCall(), setVoiceCallMuted(boolean) or endVoiceCall(). The host sends and speaks each turn.
+See docs/chat-sdk.md for details.
+
 ## Recording and transcription
 
 state.voice has status idle/requesting/recording/transcribing, canStart, error and transcript.

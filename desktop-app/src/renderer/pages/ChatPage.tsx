@@ -4378,6 +4378,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
       && composerMountedRef.current;
     conversation.claimMicrophone(cancelRecording);
     conversationRef.current = conversation;
+    setVoiceError(null);
     setConversationActive(true);
     setVoiceRequesting(true);
     const recorder = createSpeechRecorder({
@@ -4445,7 +4446,9 @@ function DesktopChatPage({viewId}:{viewId:string}) {
         if (!current()) return;
         cancelRecording();
         console.error('[voice] Conversation recorder failed:', error);
-        toast.error(t('chat.toasts.voiceRecordingFailed'));
+        const message = t('chat.toasts.voiceRecordingFailed');
+        setVoiceError(message);
+        toast.error(message);
       },
     });
     speechRecorderRef.current = recorder;
@@ -4534,12 +4537,14 @@ function DesktopChatPage({viewId}:{viewId:string}) {
       setIsRecording(false);
     }
   }, [cancelVoiceStream]);
-  const conversationStatus = t(voiceRequesting ? 'chat.composer.callConnecting'
-    : conversationMuted ? 'chat.composer.callMuted'
-    : isRecording ? 'chat.composer.callListening'
-    : isTranscribing ? 'chat.composer.callTranscribing'
-    : ttsPlayback.status === 'playing' ? 'chat.composer.callSpeaking'
-    : sending ? 'chat.composer.callThinking' : 'chat.composer.callListening');
+  const callStatus = !conversationActive ? 'idle' : voiceRequesting ? 'connecting'
+    : conversationMuted ? 'muted' : isRecording ? 'listening' : isTranscribing ? 'transcribing'
+    : ttsPlayback.status === 'playing' ? 'speaking' : sending ? 'thinking' : 'listening';
+  const conversationStatus = callStatus === 'idle' ? '' : t({
+    connecting: 'chat.composer.callConnecting', muted: 'chat.composer.callMuted',
+    listening: 'chat.composer.callListening', transcribing: 'chat.composer.callTranscribing',
+    speaking: 'chat.composer.callSpeaking', thinking: 'chat.composer.callThinking',
+  }[callStatus]);
   const voicePreview = !confirmationComposer.comment && voiceInputActive ? voicePartial.trimEnd() : '';
   const micLabel = t(conversationMuted ? 'chat.composer.callUnmute' : 'chat.composer.callMute');
   const endLabel = t('chat.composer.callEnd');
@@ -9338,8 +9343,8 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   const shellState = useMemo<AppearanceShellState>(() => {
     const palette = appearanceProfile?.[appearanceTheme];
     const conversationReady = !!viewChatId && messagesChatIdRef.current === viewChatId && !loadingMessages;
-    const canCompose = conversationReady && !sending && !preparingAttachments && !confirmationComposer.comment;
-    const voiceStatus = voiceRequesting ? 'requesting' : isRecording ? 'recording' : isTranscribing ? 'transcribing' : 'idle';
+    const canCompose = conversationReady && !conversationActive && !sending && !preparingAttachments && !confirmationComposer.comment;
+    const voiceStatus = conversationActive ? 'idle' : voiceRequesting ? 'requesting' : isRecording ? 'recording' : isTranscribing ? 'transcribing' : 'idle';
     const modelsCurrent = modelCatalogEpochRef.current === modelScopeRef.current.epoch;
     const configuredLimit = modelsCurrent ? selectedContextLimit : null;
     const modelContext = modelsCurrent ? modelsCatalog.find(model => model.id === preferredModel)?.context_length ?? null : null;
@@ -9413,6 +9418,8 @@ function DesktopChatPage({viewId}:{viewId:string}) {
         latest: tokens ? { modelName: tokens.latest_model_name, promptTokens: tokens.latest_prompt_tokens, completionTokens: tokens.latest_completion_tokens,
           totalTokens: tokens.latest_total_tokens, cacheHitTokens: tokens.latest_cache_hit_tokens, cacheMissTokens: tokens.latest_cache_miss_tokens, reasoningTokens: tokens.latest_reasoning_tokens } : null },
       voice: { status: voiceStatus, canStart: Boolean(canCompose && voiceStatus === 'idle'), error: voiceError,
+        call: { status: callStatus, label: conversationStatus, muted: conversationMuted,
+          canStart: Boolean(canCompose && voiceStatus === 'idle' && !roomCreated && !roomLoading) },
         partialText: voicePartial,
         transcript: voiceTranscript?.epoch === composerScopeRef.current.epoch ? { id: voiceTranscript.id, text: voiceTranscript.text } : null },
       dice: { enabled: diceRollEnabled, mode: diceMode, value: diceValue, status: diceStatus, canControl: true },
@@ -9461,7 +9468,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     attachedImages, attachedDocuments, preparingAttachments, attachmentError, maxImageCount, maxImageBytes, pendingAttachmentId, confirmationComposer.comment, ttsPlayback, shellConfirmations,
     libraryBusy, libraryStatus, libraryScope,chatFilterOptions,demoPromptFilter,demoModelFilter,demoFilesFilter,demoImagesFilter, user?.id, user?.name, user?.telegram_linked, roomCharacters,roomCreated,roomMode,roomAutoRespond,nextRoomParticipant,roomMembers,roomLoading, otherRoomHumans.length, forking, switchingVariantId, streamingMsgId,
     modelsCatalog, modelsLoading, modelBusy, modelError, preferredModel, reasoningLevel, availableLevels, selectedContextLimit, autoSupportsVision, user?.plan, modelScope,
-    diceRollEnabled, diceMode, diceValue, diceStatus, contextTokens, showTokens, voiceRequesting, isRecording, isTranscribing, voiceError, voiceTranscript, voicePartial, composerScope, themeSettings.state,toolSurfaces.state,themeEffectsBridge.preferences,themeEffectsBridge.audio]);
+    diceRollEnabled, diceMode, diceValue, diceStatus, contextTokens, showTokens, voiceRequesting, isRecording, isTranscribing, voiceError, voiceTranscript, voicePartial, conversationActive, conversationMuted, callStatus, conversationStatus, composerScope, themeSettings.state,toolSurfaces.state,themeEffectsBridge.preferences,themeEffectsBridge.audio]);
   const hasExternalWidget = hasWidgets && widgets.data?.instances.some(instance => !instance.collapsed
     && (instance.placement === 'desktop' || instance.placement === 'tray' || instance.placement === 'taskbar'));
   useNativeWidgetSpeechPublisher(desktopView.scope, shellState, viewId === 'main' && Boolean(user && hasExternalWidget));
@@ -9488,10 +9495,16 @@ function DesktopChatPage({viewId}:{viewId:string}) {
       return;
     }
     if (action.type === 'voiceAction') {
-      if (!workspaceActions || !canRunAppearanceAction(shellState, action)) return;
-      if (action.action === 'start') void startRecording('theme');
+      if (!workspaceActions || action.chatId !== viewChatIdRef.current || !canRunAppearanceAction(shellState, action)) return;
+      const session = conversationRef.current;
+      if (session) {
+        if (session.chatId !== action.chatId) return;
+        if (action.action === 'endCall') cancelRecording();
+        else if (action.action === (session.muted ? 'unmuteCall' : 'muteCall')) toggleConversationMic();
+      } else if (action.action === 'startCall') toggleConversation();
+      else if (action.action === 'start') void startRecording('theme');
       else if (action.action === 'stop') stopRecording();
-      else cancelRecording();
+      else if (action.action === 'cancel') cancelRecording();
       return;
     }
     if (action.type === 'chatMenuAction' || action.type === 'folderMenuAction') {
@@ -9678,8 +9691,9 @@ function DesktopChatPage({viewId}:{viewId:string}) {
         resolvePendingImage,
       }} />, document.body)}
       {appearanceShell && (
-        <AppearanceShell key={`${api.API_BASE}:${user?.id}`} shell={appearanceShell} state={hasWidgets && appearanceShell.scope !== 'workspace'
-          ? { ...shellState, messages: [], context: shellState.context && { ...shellState.context, summary: null } }
+        <AppearanceShell key={`${api.API_BASE}:${user?.id}`} shell={appearanceShell} state={appearanceShell.scope !== 'workspace'
+          ? { ...shellState, messages: [], voice: shellState.voice && { ...shellState.voice, call: undefined },
+              context: shellState.context && { ...shellState.context, summary: null } }
           : shellState}
           theme={appearanceProfile?{id:appearanceProfile.id,name:appearanceProfile.name,revision:appearanceProfile.revision}:undefined}
           onRetry={()=>setShellOpen(true)}

@@ -2586,6 +2586,7 @@ export type NewspaperRun = {
   user_id: number;
   status: NewspaperRunStatus;
   phase: string;
+  log_deferred?: boolean;
   draft: unknown;
   editor_trace: unknown;
   issue_id: number | null;
@@ -2680,8 +2681,12 @@ export async function getNewspaperIssue(issueId: number): Promise<{ issue: Newsp
   return apiFetch(`/api/v1/newspaper-issues/${issueId}`);
 }
 
-export async function listNewspaperRuns(newspaperId: number, limit = 10): Promise<{ runs: NewspaperRun[] }> {
-  return apiFetch(`/api/v1/newspapers/${newspaperId}/runs?limit=${limit}`);
+export async function listNewspaperRuns(newspaperId: number, limit = 10, summary = false): Promise<{ runs: NewspaperRun[] }> {
+  return apiFetch(`/api/v1/newspapers/${newspaperId}/runs?limit=${limit}${summary ? '&summary=1' : ''}`);
+}
+
+export async function getNewspaperRun(runId: number): Promise<{ run: NewspaperRun }> {
+  return apiFetch(`/api/v1/newspaper-runs/${runId}`);
 }
 
 export async function startNewspaperRun(newspaperId: number): Promise<{ run: NewspaperRun }> {

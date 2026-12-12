@@ -4,7 +4,7 @@
   --muted: #6d685f;
   --line: rgba(20, 20, 20, 0.4);
   display: flex;
-  width: min(900px, calc(100vw - 28px));
+  width: var(--reader-width);
   min-height: 100%;
   margin: 0 auto;
   flex-direction: column;

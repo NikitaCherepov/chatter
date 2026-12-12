@@ -972,7 +972,8 @@ export type DiceStatus='idle'|'rolling'|'success'|'crit'|'fail'|'crit_fail';
 export type AppearanceDiceMode=DiceMode;
 export type AppearanceDiceStatus=DiceStatus;
 export type Dice={enabled:boolean;mode:DiceMode;status:DiceStatus;value:number|null;canControl?:boolean};
-export type Voice={status:'idle'|'requesting'|'recording'|'transcribing';canStart:boolean;error:string|null;partialText:string;transcript:{id:number;text:string}|null};
+export type Voice={status:'idle'|'requesting'|'recording'|'transcribing';canStart:boolean;error:string|null;partialText:string;transcript:{id:number;text:string}|null;
+  call?:{canStart:boolean;muted:boolean;label:string;status:'idle'|'connecting'|'listening'|'transcribing'|'thinking'|'speaking'|'muted'}};
 export type SettingValue=string|number|boolean;
 export type SettingsField={id:string;groupId:string;label:string;help:string;type:'select'|'toggle'|'number'|'time'|'text';value:SettingValue;savedValue:SettingValue;dirty:boolean;error:string|null;visible:boolean;options?:{value:string;label:string;disabled?:boolean;language?:string;gender?:string;description?:string;tagline?:string}[];min?:number;max?:number;step?:number;maxLength?:number};
 export type SettingsSection={id:string;groupId:string;label:string;mode:'native'|'hybrid'|'fields'};
@@ -1049,6 +1050,7 @@ export interface ThemeAPI {
   selectModel(id:string|null):boolean;
   selectReasoning(level:ReasoningLevel|null):boolean;
   startVoiceRecording():boolean;stopVoiceRecording():boolean;cancelVoiceRecording():boolean;
+  startVoiceCall():boolean;endVoiceCall():boolean;setVoiceCallMuted(muted:boolean):boolean;
   getChatMenu(id:number):MenuItem[];getFolderMenu(id:number):MenuItem[];
   renameChat(id:number,title:string):boolean;downloadChatDocx(id:number):boolean;
   moveChat(id:number,folderId:number|null):boolean;setChatBotHidden(id:number,hidden:boolean):boolean;

@@ -94,6 +94,7 @@ export type NewspaperRunDto = {
   user_id: number;
   status: NewspaperRunStatus;
   phase: string;
+  log_deferred?: boolean;
   draft: unknown;
   editor_trace: unknown;
   issue_id: number | null;

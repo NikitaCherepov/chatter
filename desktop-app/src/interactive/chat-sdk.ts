@@ -56,6 +56,9 @@ type Bridge = {
   startVoiceRecording(): boolean;
   stopVoiceRecording(): boolean;
   cancelVoiceRecording(): boolean;
+  startVoiceCall(): boolean;
+  endVoiceCall(): boolean;
+  setVoiceCallMuted(muted: boolean): boolean;
   getSpeechLevel?(messageId: number): number | null;
   subscribeSpeechLevel?(listener: () => void): () => void;
   pauseSpeech(): boolean;
@@ -246,13 +249,34 @@ export function useVoice() {
     status: state?.voice?.status ?? 'idle',
     canStart: state?.voice?.canStart ?? false,
     error: state?.voice?.error ?? null,
-    partialText: state?.voice?.partialText ?? '',
+    partialText: state?.voice?.call && state.voice.call.status !== 'idle' ? '' : state?.voice?.partialText ?? '',
     transcript: state?.voice?.transcript ?? null,
     start: () => current() && bridge().startVoiceRecording(),
     stop: () => current() && bridge().stopVoiceRecording(),
     cancel: () => current() && bridge().cancelVoiceRecording(),
   };
 }
+export function useVoiceCall() {
+  const state = useChatterState(),
+    owner = chatScope(state),
+    chatId = state?.conversation?.chatId,
+    call = state?.voice?.call;
+  const current = () => !!call && chatCurrent(owner, chatId);
+  const status = call?.status ?? 'idle';
+  return {
+    active: status !== 'idle',
+    status,
+    label: call?.label ?? '',
+    canStart: call?.canStart ?? false,
+    muted: call?.muted ?? false,
+    partialText: status === 'idle' ? '' : state?.voice?.partialText ?? '',
+    error: state?.voice?.error ?? null,
+    start: () => current() && bridge().startVoiceCall(),
+    setMuted: (muted: boolean) => current() && bridge().setVoiceCallMuted(muted),
+    end: () => current() && bridge().endVoiceCall(),
+  };
+}
+
 export function useSpeech() {
   const state = useChatterState(),
     owner = chatScope(state),

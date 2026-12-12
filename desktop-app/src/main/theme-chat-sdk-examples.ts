@@ -1,9 +1,14 @@
 // Optional, unstyled examples. Theme-owned markup may be replaced or composed freely.
 export const THEME_CHAT_EXAMPLES: Record<string, string> = {
   'Composer.tsx': `import React from 'react';
-import {useComposer,useVoice} from '@chatter/ui';
+import {useComposer,useVoice,useVoiceCall} from '@chatter/ui';
 export default function Composer() {
-  const composer=useComposer(),voice=useVoice();
+  const composer=useComposer(),voice=useVoice(),call=useVoiceCall();
+  if(call.active) return <div>
+    <strong role="status">{call.label}</strong> <output>{call.partialText}</output>
+    <button type="button" onClick={()=>call.setMuted(!call.muted)}>{call.muted?'Unmute':'Mute'}</button>
+    <button type="button" onClick={call.end}>End call</button>
+  </div>;
   return <form onSubmit={composer.submit}>
     {composer.items.map(item=><div key={item.id}>
       {item.source&&<img src={item.source} alt={item.name}/>}
@@ -12,6 +17,7 @@ export default function Composer() {
     <textarea {...composer.bind()}/>
     {composer.error&&<p role="alert">{composer.error}</p>}
     {voice.error&&<p role="alert">{voice.error}</p>}
+    <button type="button" disabled={!call.canStart} onClick={call.start}>Call</button>
     <button type="button" disabled={!composer.ready||composer.busy||composer.sending} onClick={composer.chooseAttachments}>Attach</button>
     {voice.status==='idle'?<button type="button" disabled={!voice.canStart} onClick={voice.start}>Record</button>
       :<><span>{voice.status}</span><button type="button" onClick={voice.status==='recording'?voice.stop:voice.cancel}>Stop/cancel</button></>}

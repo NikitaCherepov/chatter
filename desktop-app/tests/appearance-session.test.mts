@@ -21,6 +21,9 @@ const state = { activeChatId: 2, messages: [], canSend: true,
 const update = (next = state) => events.get('appearance-shell:state')({}, next);
 update(); assert.equal(api.selectModel('model-a'), false); assert.equal(api.startVoiceRecording(), false);
 assert.equal(api.selectReasoning('high'),false);
+const callable = { ...state, voice: { ...state.voice, call: { status: 'idle', canStart: true, muted: false } } };
+update(callable);
+assert.equal(api.startVoiceCall(), false, 'calls require a user gesture');
 activated = true;
 assert.equal(api.selectReasoning('unsupported'),false);assert.equal(api.selectReasoning('none'),false);
 assert.equal(api.selectReasoning('high'),true);assert.equal(allowed(state,parse(sent.at(-1)[1])),true);
@@ -34,6 +37,23 @@ assert.equal(allowed(state, parse(sent.at(-1)[1])), true);
 assert.equal(api.selectModel(null), true); assert.equal(parse(sent.at(-1)[1]).id, null);
 assert.equal(parse({ type: 'selectModel', id: 123 }), null);
 assert.equal(parse({ type: 'voiceAction', chatId: 2, action: 'execute' }), null);
+assert.equal(parse({ type: 'voiceAction', chatId: 2, action: ['startCall'] }), null);
+assert.equal(api.startVoiceCall(), true);
+const start = parse(sent.at(-1)[1]);
+assert.equal(allowed(callable, start), true);
+assert.equal(allowed({ ...callable, activeChatId: 3 }, start), false);
+assert.equal(allowed(state, start), false);
+const active = { ...state, voice: { status: 'idle', canStart: false, call: { status: 'listening', muted: false, canStart: false } } };
+update(active);
+assert.equal(api.startVoiceCall(), false);
+assert.equal(api.startVoiceRecording(), false);
+assert.equal(api.cancelVoiceRecording(), false);
+assert.equal(api.setVoiceCallMuted(false), false);
+assert.equal(api.setVoiceCallMuted(true), true);
+assert.equal(allowed(active, parse(sent.at(-1)[1])), true);
+assert.equal(api.endVoiceCall(), true);
+assert.equal(allowed(active, parse(sent.at(-1)[1])), true);
+update();
 assert.equal(api.startVoiceRecording(), true); assert.equal(allowed(state, parse(sent.at(-1)[1])), true);
 assert.equal(allowed({ ...state, activeChatId: 3 }, parse(sent.at(-1)[1])), false);
 assert.equal(api.stopVoiceRecording(), false); assert.equal(api.cancelVoiceRecording(), false);
@@ -72,6 +92,7 @@ function voiceFixture({ permission, recognition = async () => 'recognized words'
     stop() { this.state = 'inactive'; this.ondataavailable?.({ data: new Blob(['audio']) }); this.completion = Promise.resolve(this.onstop?.()); }
   }
   const context: any = { voiceStreamRef: { current: undefined },
+    conversationRef: { current: undefined }, cancelVoiceReply() {}, prewarmSpeechRecognition() {}, desktopView: { viewId: 'main' },
     setVoicePartial: (text: string) => { result.partial = text; },
     startStreamingDictation(_language: string, show: (text: string) => void) {
       result.showPartial = show;

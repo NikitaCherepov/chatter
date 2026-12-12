@@ -28,7 +28,7 @@ import { adminMiddleware, authMiddleware, issueAuthTokens, makePasswordHash, ref
 import { getUnfiledActivityCounts, getChatMessageVariants, activateChatMessageVariant, activateUserChat, bindChatMessageTelegramMeta, clearAllUserMessages, clearUserChatMessages, countUserChats, createPasswordAccount, createOrUpdateUserForApiRegistration, createUserChat, deleteUserHistoryByRole, deleteUserHistoryMessage, ensureActiveChat, forkChat, getPasswordAccountByLogin, getChatMessages, getChatMedia, getAllUserMedia, getRecentUserHistory, getUserById, getUserChatById, getUserChatListItem, listUserChats, listUserChatPreviews, promoteTemporaryChat, upsertUserFromTelegram, setUserTimezone, updateUserPrompt, selectUserCustomPrompt, updateUserCustomPrompt, resetUsersPromptIfDeleted, resetDailyMessageCounters, upsertTelegramUser, createPendingTelegramUser, updateUserStatus, updateUserRole, updateUserName, updateUserTelegramUsername, removeUser, getAllUsers, getUsersCount, getUsersPage, getPendingUsersCount, getPendingUsersPage, getBannedUsersCount, getBannedUsersPage, syncAllUsersPlanLimits, resetUserWeeklyUsage, resetAllUsersWeeklyUsage, updateUserWeeklyCostQuota, revokeUserAuthTokens, generateLinkCode, verifyLinkCode, getLinkCodeForUser, generatePasswordResetCode, verifyPasswordResetCode, signPasswordResetToken, verifyPasswordResetToken, adminApplyGeneratedPassword, renameUserChat, deleteUserChat, deleteUserMessage, editUserMessage, searchUserChats, searchCurrentChatMessages, updateChatMessageAudio, getChatContextTokens, resolveMaxContextTokens, updateUserMaxContextTokens, getChatAttachments, deleteMessageAttachment, deleteMessageImage, resolveAttachmentMaxTokens, updateUserAttachmentMaxTokens, setChatBotHidden, listChatFolders, createChatFolder, renameChatFolder, deleteChatFolder, moveUserChatToFolder, listChatFilterOptions, listStaleTemporaryChats, touchUserChat, getChatPromptSettings, updateChatPromptSettings } from './services/chats.js';
 import { createNote, countNotes, deleteNote, getNoteById, getNoteStats, getNoteStatsForUsers, listNotes, updateNoteContent } from './services/notes.js';
 import { createTask, deletePendingTask, getPendingTaskCount, getUserTaskById, isOwnNonRoomChat, listTaskTargetChats, listTasks, MAX_PENDING_TASKS_PER_USER, updatePendingTask } from './services/tasks.js';
-import { createDemoNewspaperIssue, createNewspaper, createNewspaperRun, deleteNewspaperIssue, ensureDefaultNewspaper, getNewspaperIssue, getNewspaperRun, listNewspaperIssues, listNewspaperRuns, listNewspapers, markInterruptedNewspaperRuns, updateNewspaper } from './services/newspapers.js';
+import { createDemoNewspaperIssue, createNewspaper, createNewspaperRun, deleteNewspaperIssue, ensureDefaultNewspaper, getNewspaperIssue, getNewspaperRun, listNewspaperIssues, listNewspaperRuns, listNewspapers, markInterruptedNewspaperRuns, ownsNewspaper, updateNewspaper } from './services/newspapers.js';
 import { cancelNewspaperAgentRun, cancelNewspaperRun, startNewspaperRun } from './services/newspaper-runner.js';
 import { getOrCreateNewspaperChat, injectNewspaperContext, parseNewspaperChatView } from './services/newspaper-chat.js';
 import { suggestNewspaperSettings } from './services/newspaper-settings-agent.js';
@@ -3672,8 +3672,8 @@ app.get('/api/v1/notes/:id', (req: AuthedRequest, res) => {
 
 app.get('/api/v1/newspapers', (req: AuthedRequest, res) => {
   const userId = accountIdFromRequest(req);
-  ensureDefaultNewspaper(userId);
-  return res.json({ newspapers: listNewspapers(userId) });
+  const newspapers = listNewspapers(userId);
+  return res.json({ newspapers: newspapers.length ? newspapers : [ensureDefaultNewspaper(userId)] });
 });
 
 app.post('/api/v1/newspapers', (req: AuthedRequest, res) => {
@@ -3715,8 +3715,7 @@ app.get('/api/v1/newspapers/:id/issues', (req: AuthedRequest, res) => {
   const newspaperId = Number.parseInt(req.params.id, 10);
   const limit = Number.parseInt(`${req.query.limit || '30'}`, 10);
   if (!Number.isFinite(newspaperId) || newspaperId <= 0) return res.status(400).json({ error: 'bad_newspaper_id' });
-  const ownsNewspaper = listNewspapers(userId).some(item => item.id === newspaperId);
-  if (!ownsNewspaper) return res.status(404).json({ error: 'newspaper_not_found' });
+  if (!ownsNewspaper(userId, newspaperId)) return res.status(404).json({ error: 'newspaper_not_found' });
   return res.json({ issues: listNewspaperIssues(userId, newspaperId, limit) });
 });
 
@@ -3738,9 +3737,8 @@ app.get('/api/v1/newspapers/:id/runs', (req: AuthedRequest, res) => {
   const newspaperId = Number.parseInt(req.params.id, 10);
   const limit = Number.parseInt(`${req.query.limit || '10'}`, 10);
   if (!Number.isFinite(newspaperId) || newspaperId <= 0) return res.status(400).json({ error: 'bad_newspaper_id' });
-  const ownsNewspaper = listNewspapers(userId).some(item => item.id === newspaperId);
-  if (!ownsNewspaper) return res.status(404).json({ error: 'newspaper_not_found' });
-  return res.json({ runs: listNewspaperRuns(userId, newspaperId, limit) });
+  if (!ownsNewspaper(userId, newspaperId)) return res.status(404).json({ error: 'newspaper_not_found' });
+  return res.json({ runs: listNewspaperRuns(userId, newspaperId, limit, req.query.summary === '1') });
 });
 
 app.get('/api/v1/newspaper-runs/:id', (req: AuthedRequest, res) => {
