@@ -1393,7 +1393,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   // the persisted message via chat_user_message_saved.
   const pendingUserMessageIdByChatRef = useRef(new Map<number, number>());
   // Original active response hidden only while its replacement streams.
-  const regeneratingMessageRef = useRef<{ chatId: number; message: api.Message } | null>(null);
+  const regeneratingByChatRef = useRef(new Map<number, api.Message>());
   // Watchdog timers per chat: if the server never picks up a send (no ack /
   // start / queue events), roll the optimistic UI back so the composer does
   // not hang in `sending` forever.
@@ -1544,6 +1544,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
       const pendingTempId = pendingUserMessageIdByChatRef.current.get(chatId);
       pendingUserMessageIdByChatRef.current.delete(chatId);
       roomStreamChatIdsRef.current.delete(chatId);
+      regeneratingByChatRef.current.delete(chatId);
       if(viewChatIdRef.current!==chatId)return;
       if (pendingTempId !== undefined) {
         setMessages((prev) => prev.filter((message) => message.id !== pendingTempId));
@@ -1552,13 +1553,6 @@ function DesktopChatPage({viewId}:{viewId:string}) {
       setShowTyping(false);
       setStreamingMsgId(null);
       setStreamingState('done');
-      const regeneration = regeneratingMessageRef.current;
-      if (regeneration?.chatId === chatId) {
-        setMessages((prev) => prev.some((message) => message.id === regeneration.message.id)
-          ? prev
-          : [...prev, regeneration.message]);
-        regeneratingMessageRef.current = null;
-      }
       toast.error(t('chat.connectionLostBeforeSend'));
     }, 25000));
   }, [cancelVoiceReply, clearSendWatchdog, t, setMessages, setSending, setShowTyping, setStreamingMsgId, setStreamingState]);
@@ -2346,6 +2340,17 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     }
   }, [viewChatId, messages, hasMoreMessages, charBudget, sending, messageCache]);
 
+  // The pending replacement may have started before this view opened the chat.
+  // Only the message named by this stream can own its waiting animation.
+  const syncRegeneration = useCallback((chatId: number, messageId?: number | null) => {
+    const current = regeneratingByChatRef.current.get(chatId);
+    if (current && current.id === messageId) return current;
+    const original = messageId ? messageCache.read(chatId)?.messages.find(message => message.id === messageId) : undefined;
+    if (original) regeneratingByChatRef.current.set(chatId, original);
+    else regeneratingByChatRef.current.delete(chatId);
+    return original;
+  }, [messageCache]);
+
   const restoreRoomStream = (chatId: number) => {
     if (viewChatIdRef.current !== chatId) return;
     const snapshot = roomStreamBuffersRef.current.get(chatId)?.read();
@@ -2361,8 +2366,10 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     setStreamingMsgId(tempId);
     setStreamingState(snapshot.content ? 'content' : snapshot.reasoning_content ? 'reasoning' : 'idle');
     const hasActivity = Boolean(snapshot.content || snapshot.reasoning_content || snapshot.tool_status || snapshot.work_log?.length || snapshot.subagents?.length || snapshot.intuition);
-    setShowTyping(!hasActivity);
-    setTypingIdentity(hasActivity ? null : { name: snapshot.prompt_name || 'Chatter', imageUrl: snapshot.prompt_image_url ?? null });
+    const original = syncRegeneration(chatId, snapshot.regenerate_message_id);
+    const typing = !hasActivity && !original;
+    setShowTyping(typing);
+    setTypingIdentity(typing ? { name: snapshot.prompt_name || 'Chatter', imageUrl: snapshot.prompt_image_url ?? null } : null);
     if (!hasActivity) return;
     suppressNextMessageAutoScrollRef.current = true;
     setMessages(previous => {
@@ -2432,6 +2439,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
             roomStreamBuffersRef.current.delete(chatId);
             roomEventAgentMsgIds.current.delete(chatId);
             roomStreamChatIdsRef.current.delete(chatId);
+            regeneratingByChatRef.current.delete(chatId);
             setShowTyping(false); setTypingIdentity(null); setStreamingState('idle'); setStreamingMsgId(null);
             // A done event may have arrived while history was being fetched.
             if (beforeLoad !== beforeStatus || cached) {
@@ -2445,7 +2453,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     void sync();
     const unsubscribe = api.onWebSocketConnect(() => { void sync(); });
     return () => { disposed = true; unsubscribe(); };
-  }, [viewChatId, messageCache, cancelVoiceReply, syncLiveVoice, setSending, setShowTyping, setTypingIdentity]);
+  }, [viewChatId, messageCache, cancelVoiceReply, syncLiveVoice, syncRegeneration, setSending, setShowTyping, setTypingIdentity]);
 
   // Register global handler for scheduler task_result events
   useEffect(() => {
@@ -3467,6 +3475,9 @@ function DesktopChatPage({viewId}:{viewId:string}) {
       if (event.type.startsWith('chat_agent_') || event.type === 'chat_intermediate' || event.type === 'chat_tool_status' || event.type === 'chat_queue_done') {
         roomStreamRevisionRef.current.set(event.chat_id, (roomStreamRevisionRef.current.get(event.chat_id) ?? 0) + 1);
       }
+      const regeneration = event.type === 'chat_agent_start'
+        ? syncRegeneration(event.chat_id, event.regenerate_message_id)
+        : regeneratingByChatRef.current.get(event.chat_id);
       if (event.stream_id && event.type === 'chat_agent_start') {
         const buffer = new RoomStreamBuffer(event.stream_id);
         buffer.restore({ stream_id: event.stream_id, sequence: event.sequence ?? 0, content: event.content ?? '',
@@ -3486,6 +3497,8 @@ function DesktopChatPage({viewId}:{viewId:string}) {
         buffer.push(event);
       } else if (event.type === 'chat_agent_done' || event.type === 'chat_agent_error' || event.type === 'chat_queue_done') {
         roomStreamBuffersRef.current.delete(event.chat_id);
+        // Background completions must retire the original before the active-chat guard.
+        regeneratingByChatRef.current.delete(event.chat_id);
       }
       if (event.type === 'chat_agent_start') {
         roomEventAgentMsgIds.current.set(event.chat_id, {
@@ -3664,8 +3677,8 @@ function DesktopChatPage({viewId}:{viewId:string}) {
           // Show the "typing" dots first; the assistant bubble is created lazily
           // on the first piece of streamed activity. During regeneration the old
           // bubble owns this waiting state while its text contracts.
-          setShowTyping(regeneratingMessageRef.current?.chatId !== event.chat_id);
-          setTypingIdentity({ name: stream.promptName, imageUrl: stream.promptImageUrl });
+          setShowTyping(!regeneration);
+          setTypingIdentity(regeneration ? null : { name: stream.promptName, imageUrl: stream.promptImageUrl });
           setSending(true);
           setStreamingState('idle');
           setStreamingMsgId(stream.tempId);
@@ -3678,10 +3691,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
           setShowTyping(false);
           setTypingIdentity(null);
           setMessages((prev) => {
-            const regeneration = regeneratingMessageRef.current;
-            const current = regeneration?.chatId === event.chat_id
-              ? prev.filter((message) => message.id !== regeneration.message.id)
-              : prev;
+            const current = regeneration ? prev.filter(message => message.id !== regeneration.id) : prev;
             const exists = current.some((message) => message.id === stream.tempId);
             const base = exists ? current : [...current, {
               id: stream.tempId,
@@ -3707,10 +3717,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
           setShowTyping(false);
           setTypingIdentity(null);
           setMessages((prev) => {
-            const regeneration = regeneratingMessageRef.current;
-            const current = regeneration?.chatId === event.chat_id
-              ? prev.filter((message) => message.id !== regeneration.message.id)
-              : prev;
+            const current = regeneration ? prev.filter(message => message.id !== regeneration.id) : prev;
             const exists = current.some((message) => message.id === stream.tempId);
             const base = exists ? current : [...current, {
               id: stream.tempId,
@@ -3740,10 +3747,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
           const isToolStatus = event.type === 'chat_tool_status';
           const text = event.type === 'chat_intuition' ? '' : event.text;
           setMessages((prev) => {
-            const regeneration = regeneratingMessageRef.current;
-            const current = regeneration?.chatId === event.chat_id
-              ? prev.filter((message) => message.id !== regeneration.message.id)
-              : prev;
+            const current = regeneration ? prev.filter(message => message.id !== regeneration.id) : prev;
             const exists = current.some((message) => message.id === stream.tempId);
             const base = exists ? current : [...current, {
               id: stream.tempId,
@@ -3804,18 +3808,12 @@ function DesktopChatPage({viewId}:{viewId:string}) {
                 ? prev.map(message => message.id === tempId ? interruptedMessage(message, res.connection_error) : message)
                 : prev.filter((message) => message.id !== tempId));
             }
-            const regeneration = regeneratingMessageRef.current;
-            if (regeneration?.chatId === event.chat_id) {
-              setMessages((prev) => prev.some((message) => message.id === regeneration.message.id)
-                ? prev
-                : [...prev, regeneration.message]);
-              regeneratingMessageRef.current = null;
+            if (regeneration) {
+              setMessages(prev => prev.some(message => message.id === regeneration.id) ? prev : [...prev, regeneration]);
             }
-            if (roomEventAgentMsgIds.current.size === 0) {
-              setStreamingState('done');
-              setStreamingMsgId(null);
-              setShowTyping(false);
-            }
+            setStreamingState('done');
+            setStreamingMsgId(null);
+            setShowTyping(false);
             break;
           }
           const generatedImages: api.MessageImage[] | undefined = res.generated_images?.length
@@ -3887,20 +3885,15 @@ function DesktopChatPage({viewId}:{viewId:string}) {
               ? withoutTemp.map((message) => message.id === finalMessage.id ? finalMessage : message)
               : [...withoutTemp, finalMessage];
           });
-          if (regeneratingMessageRef.current?.message.id === finalMessage.id) {
-            regeneratingMessageRef.current = null;
-          }
           // Pixel-art media becomes readable only after the assistant message
           // has been persisted and the image is associated with this chat.
           if (res.display_state?.mode === 'media' && res.display_state.media_url) {
             applyAvatarState(res.display_state);
           }
-          if (roomEventAgentMsgIds.current.size === 0) {
-            setStreamingState('done');
-            setStreamingMsgId(null);
-            setShowTyping(false);
-            setTypingIdentity(null);
-          }
+          setStreamingState('done');
+          setStreamingMsgId(null);
+          setShowTyping(false);
+          setTypingIdentity(null);
           if (res.message_id) notifyAssistantResponse(res.message_id, event.chat_id, finalMessage.content);
           refreshContextTokens(event.chat_id);
           break;
@@ -3923,20 +3916,14 @@ function DesktopChatPage({viewId}:{viewId:string}) {
               return existing ? prev.map(message => message.id === stream.tempId ? partial : message) : [...prev, partial];
             });
           }
-          const regeneration = regeneratingMessageRef.current;
-          if (regeneration?.chatId === event.chat_id) {
-            setMessages((prev) => prev.some((message) => message.id === regeneration.message.id)
-              ? prev
-              : [...prev, regeneration.message]);
-            regeneratingMessageRef.current = null;
+          if (regeneration) {
+            setMessages(prev => prev.some(message => message.id === regeneration.id) ? prev : [...prev, regeneration]);
           }
-          if (roomEventAgentMsgIds.current.size === 0) {
-            setSending(false);
-            setStreamingState('done');
-            setStreamingMsgId(null);
-            setShowTyping(false);
-            setTypingIdentity(null);
-          }
+          setSending(false);
+          setStreamingState('done');
+          setStreamingMsgId(null);
+          setShowTyping(false);
+          setTypingIdentity(null);
           toast.error(event.message ?? t('chat.room.agentError', { error: event.error }));
           break;
         }
@@ -3951,7 +3938,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
         }
       }
     });
-  }, [user?.id, desktopView.viewId, captureSendOrigin, notifyAssistantResponse, refreshContextTokens, t, cancelVoiceReply, createVoiceReply, syncLiveVoice, clearSendWatchdog, applyAvatarState, promoteChat, messageCache, setMessages, setSending, setShowTyping, setTypingIdentity]);
+  }, [user?.id, desktopView.viewId, captureSendOrigin, notifyAssistantResponse, refreshContextTokens, t, cancelVoiceReply, createVoiceReply, syncLiveVoice, syncRegeneration, clearSendWatchdog, applyAvatarState, promoteChat, messageCache, setMessages, setSending, setShowTyping, setTypingIdentity]);
 
   const prepareComposerAttachments = useCallback(() => {
     if (attachedImages.length > maxImageCount) {
@@ -4944,12 +4931,15 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     }
   };
 
-  const handleRegenerate = useCallback(async (assistantMsgId: number) => {
-    if (!viewChatId || sending) return;
-    const idx = messages.findIndex(m => m.id === assistantMsgId);
+  const handleRegenerate = useCallback(async (assistantMsgId: number, hint?: string) => {
+    if (!viewChatId || sending || (hint !== undefined && !hint.trim())) return;
+    if (hint !== undefined) {
+      setRegenHintMsgId(null);
+      setRegenHintText('');
+    }
+    const idx = messages.findIndex(message => message.id === assistantMsgId);
     if (idx < 0) return;
-    const responseAgentId = messages[idx].agent_id ?? undefined;
-    // Find last user message before this assistant message
+    const original = messages[idx];
     let userText = '';
     for (let i = idx - 1; i >= 0; i--) {
       if (messages[i].role === 'user') {
@@ -4959,131 +4949,31 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     }
     if (!userText) return;
 
-    // Keep the persisted response visible while its text contracts. The
-    // active UI projection is removed only when replacement streaming starts.
-    regeneratingMessageRef.current = { chatId: viewChatId, message: messages[idx] };
-
+    // The original stays in the list until the first piece of activity.
+    regeneratingByChatRef.current.set(viewChatId, original);
     setSending(true);
     setTypingIdentity(null);
     setShowTyping(false);
-
-    // Room bot regenerate: run through the unified chat-runner (agent step).
     armSendWatchdog(viewChatId);
-    if (responseAgentId !== undefined) {
-      const delivered = await api.sendChatTrigger({viewId:desktopView.viewId,
-        text: userText,
-        chatId: viewChatId,
-        preferredModel,
-        skip_user_history: true,
-        regenerate_from_history: true,
-        regenerate_message_id: assistantMsgId,
-        dice_mode: diceMode,
-        agentId: responseAgentId,
-      });
-      if (!delivered) {
-        clearSendWatchdog(viewChatId);
-        setSending(false);
-        setShowTyping(false);
-        const regeneration = regeneratingMessageRef.current;
-        if (regeneration) setMessages(prev => [...prev, regeneration.message]);
-        regeneratingMessageRef.current = null;
-        toast.error(t('chat.connectionLostBeforeSend'));
-      }
-      return;
-    }
-
-    // Single chat regenerate: unified default step.
-    const delivered = await api.sendChatTrigger({viewId:desktopView.viewId,
+    const delivered = await api.sendChatTrigger({
+      viewId: desktopView.viewId,
       text: userText,
       chatId: viewChatId,
       preferredModel,
+      regenerate_hint: hint?.trim(),
       skip_user_history: true,
       regenerate_from_history: true,
       regenerate_message_id: assistantMsgId,
       dice_mode: diceMode,
-    });
-    if (!delivered) {
+      agentId: original.agent_id ?? undefined,
+    }).catch(() => false);
+    if (!delivered && regeneratingByChatRef.current.get(viewChatId) === original) {
       clearSendWatchdog(viewChatId);
+      regeneratingByChatRef.current.delete(viewChatId);
       setSending(false);
-      setShowTyping(false);
-      const regeneration = regeneratingMessageRef.current;
-      if (regeneration) setMessages(prev => [...prev, regeneration.message]);
-      regeneratingMessageRef.current = null;
       toast.error(t('chat.connectionLostBeforeSend'));
     }
-    return;
-  }, [viewChatId, sending, messages, preferredModel, handleIncomingDesktopAction, diceRollEnabled, startDiceRollAnimation, finishDiceRoll, diceMode, applyAvatarState, t, armSendWatchdog, clearSendWatchdog, setMessages, setSending, setShowTyping, setTypingIdentity]);
-
-  const handleRegenerateWithHint = useCallback(async (assistantMsgId: number, hint: string) => {
-    if (!viewChatId || sending || !hint.trim()) return;
-    setRegenHintMsgId(null);
-    setRegenHintText('');
-    const idx = messages.findIndex(m => m.id === assistantMsgId);
-    if (idx < 0) return;
-    const responseAgentId = messages[idx].agent_id ?? undefined;
-    let userText = '';
-    for (let i = idx - 1; i >= 0; i--) {
-      if (messages[i].role === 'user') {
-        userText = messages[i].content;
-        break;
-      }
-    }
-    if (!userText) return;
-
-    regeneratingMessageRef.current = { chatId: viewChatId, message: messages[idx] };
-
-    setSending(true);
-    setTypingIdentity(null);
-    setShowTyping(false);
-
-    // Room bot regenerate: run through the unified chat-runner (agent step).
-    armSendWatchdog(viewChatId);
-    if (responseAgentId !== undefined) {
-      const delivered = await api.sendChatTrigger({viewId:desktopView.viewId,
-        text: userText,
-        chatId: viewChatId,
-        preferredModel,
-        regenerate_hint: hint.trim(),
-        skip_user_history: true,
-        regenerate_from_history: true,
-        regenerate_message_id: assistantMsgId,
-        dice_mode: diceMode,
-        agentId: responseAgentId,
-      });
-      if (!delivered) {
-        clearSendWatchdog(viewChatId);
-        setSending(false);
-        setShowTyping(false);
-        const regeneration = regeneratingMessageRef.current;
-        if (regeneration) setMessages(prev => [...prev, regeneration.message]);
-        regeneratingMessageRef.current = null;
-        toast.error(t('chat.connectionLostBeforeSend'));
-      }
-      return;
-    }
-
-    // Single chat regenerate-with-hint: unified default step.
-    const delivered = await api.sendChatTrigger({viewId:desktopView.viewId,
-      text: userText,
-      chatId: viewChatId,
-      preferredModel,
-      regenerate_hint: hint.trim(),
-      skip_user_history: true,
-      regenerate_from_history: true,
-      regenerate_message_id: assistantMsgId,
-      dice_mode: diceMode,
-    });
-    if (!delivered) {
-      clearSendWatchdog(viewChatId);
-      setSending(false);
-      setShowTyping(false);
-      const regeneration = regeneratingMessageRef.current;
-      if (regeneration) setMessages(prev => [...prev, regeneration.message]);
-      regeneratingMessageRef.current = null;
-      toast.error(t('chat.connectionLostBeforeSend'));
-    }
-    return;
-  }, [viewChatId, sending, messages, preferredModel, handleIncomingDesktopAction, diceRollEnabled, startDiceRollAnimation, finishDiceRoll, diceMode, applyAvatarState, t, armSendWatchdog, clearSendWatchdog, setMessages, setSending, setShowTyping, setTypingIdentity]);
+  }, [viewChatId, desktopView.viewId, sending, messages, preferredModel, diceMode, t, armSendWatchdog, clearSendWatchdog, setSending, setShowTyping, setTypingIdentity]);
 
   const handleActivateVariant = useCallback(async (messageId: number, variantIndex: number) => {
     if (!viewChatId || variantSwitchBusyRef.current || sending || variantIndex < 0) return;
@@ -8136,11 +8026,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
                   isGenerating={msg.id === streamingMsgId && sending}
                   isRegenHintOpen={regenHintMsgId === msg.id}
                   isEditing={editingMsgId === msg.id}
-                  isRegenerating={Boolean(
-                    sending
-                    && regeneratingMessageRef.current?.chatId === viewChatId
-                    && regeneratingMessageRef.current.message.id === msg.id
-                  )}
+                  isRegenerating={sending && viewChatId !== null && regeneratingByChatRef.current.get(viewChatId)?.id === msg.id}
                   searchHighlightQuery={
                     chatFindOpen
                     && chatFindIndex >= 0
@@ -8169,7 +8055,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
                   onOpenRegenHint={handleOpenRegenHint}
                   onCloseRegenHint={handleCloseRegenHint}
                   onSetRegenHintText={setRegenHintText}
-                  onRegenerateWithHint={handleRegenerateWithHint}
+                  onRegenerateWithHint={handleRegenerate}
                   onActivateVariant={handleActivateVariant}
                   variantSwitching={switchingVariantId === msg.id}
                   onMsgKebabClick={handleMsgKebabClick}
@@ -8287,7 +8173,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
                                 onChange={(e) => setRegenHintText(e.target.value)}
                                 onKeyDown={(e) => {
                                   if (e.key === 'Enter' && regenHintText.trim()) {
-                                    handleRegenerateWithHint(msg.id, regenHintText);
+                                    handleRegenerate(msg.id, regenHintText);
                                   } else if (e.key === 'Escape') {
                                     setRegenHintMsgId(null);
                                     setRegenHintText('');
@@ -8297,7 +8183,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
                               <button
                                 className={s.regenHintSend}
                                 onClick={() => {
-                                  if (regenHintText.trim()) handleRegenerateWithHint(msg.id, regenHintText);
+                                  if (regenHintText.trim()) handleRegenerate(msg.id, regenHintText);
                                 }}
                                 disabled={!regenHintText.trim() || sending}
                                 title={t('common.send')}
@@ -9677,8 +9563,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
           else { setRegenHintMsgId(message.id); setRegenHintText(''); }
           requestAnimationFrame(() => messagesScrollRef.current?.scrollToMessage(message.id));
         } else if (action.action === 'regenerate') {
-          if (action.hint !== undefined) await handleRegenerateWithHint(message.id, action.hint);
-          else await handleRegenerate(message.id);
+          await handleRegenerate(message.id, action.hint);
         } else if (action.action === 'activateVariant') await handleActivateVariant(message.id, action.index!);
         else if (action.action === 'speak' || action.action === 'regenerateSpeech') {
           if (action.action === 'regenerateSpeech' && (!isServerSpeechModel(getTtsSettings().modelId) || !message.audio?.url)) return;

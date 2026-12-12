@@ -13,7 +13,7 @@ const ast=ts.createSourceFile('ChatPage.tsx',page,ts.ScriptTarget.Latest,true,ts
 const snippets: string[]=[];
 let conversationDelivery = '';
 function find(node:any) {
-  if (ts.isVariableStatement(node) && node.declarationList.declarations.some((decl:any)=>['restoreRoomStream','syncLiveVoice','cancelVoiceReply','createVoiceReply'].includes(decl.name.getText(ast)))) snippets.push(node.getText(ast));
+  if (ts.isVariableStatement(node) && node.declarationList.declarations.some((decl:any)=>['restoreRoomStream','syncRegeneration','syncLiveVoice','cancelVoiceReply','createVoiceReply'].includes(decl.name.getText(ast)))) snippets.push(node.getText(ast));
   if (ts.isExpressionStatement(node) && ts.isCallExpression(node.expression) && node.expression.expression.getText(ast)==='useEffect') {
     const text=node.getText(ast);
     if (text.includes('const turn = conversationTurns[0];')) conversationDelivery = text;
@@ -22,7 +22,7 @@ function find(node:any) {
   ts.forEachChild(node,find);
 }
 find(ast);
-assert.equal(snippets.length,6,'extract actual stream lifecycle and voice reply callbacks');
+assert.equal(snippets.length,7,'extract actual stream lifecycle and voice reply callbacks');
 const code=ts.transpileModule('(()=>{'+snippets.join('\n')+';globalThis.cancelVoiceForTest=cancelVoiceReply;})()',{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
 const ttsSource = ts.createSourceFile('tts.ts',fs.readFileSync(new URL('../src/renderer/lib/tts.ts',import.meta.url),'utf8'),ts.ScriptTarget.Latest,true);
 const cleaner = ttsSource.statements.find((node: any) => ts.isFunctionDeclaration(node) && node.name?.text === 'cleanText');
@@ -62,8 +62,8 @@ const context:any = {
   messageCache:{receiveVariants:no, changed:no, revision:()=>0, accept:no, read:()=>({messages:state.messages})}, variantSwitchBusyRef:ref(false),
   suppressNextMessageAutoScrollRef:ref(false),
   roomStreamBuffersRef:ref(new Map()), roomStreamRevisionRef:ref(new Map()), roomStreamChatIdsRef:ref(new Set()),
-  roomEventAgentMsgIds:ref(new Map()), pendingUserMessageIdByChatRef:ref(new Map()), regeneratingMessageRef:ref(null),prevMsgCountRef:ref(0),
-  notifyAssistantResponse:no,refreshContextTokens:no,t:(s:string)=>s,clearSendWatchdog:no,applyAvatarState:no,promoteChat:no,markAsRead:no,incrementUnread:no,
+  roomEventAgentMsgIds:ref(new Map()), pendingUserMessageIdByChatRef:ref(new Map()), regeneratingByChatRef:ref(new Map()),prevMsgCountRef:ref(0),
+  captureSendOrigin:no,notifyAssistantResponse:no,refreshContextTokens:no,t:(s:string)=>s,clearSendWatchdog:no,applyAvatarState:no,promoteChat:no,markAsRead:no,incrementUnread:no,
   setMessages:(update:any)=>{state.messages=typeof update==='function'?update(state.messages):update;},
   setSending:(v:any)=>{state.sending=v;},setShowTyping:(v:any)=>{state.typing=v;},setTypingIdentity:no,
   setStreamingState:(v:any)=>{state.phase=typeof v==='function'?v(state.phase):v;},setStreamingMsgId:(v:any)=>{state.streamId=v;},
@@ -153,6 +153,32 @@ assert.equal(state.sending,true);assert.equal(state.streamId,state.messages[0].i
 onConnect();await tick();const stale=server.snapshot();
 emit(server.event({type:'chat_agent_done',owner_user_id:1,result:{message_id:77,reply_text:'Finished'}}));emit({type:'chat_queue_done'});
 resolveStatus({active:true,stream:stale});await tick();assert.equal(state.messages[0].id,77);assert.equal(state.sending,false);
+// Returning before the first token must not add another typing row below the original.
+const replacing = new ChatStreamBuffer({ ...start, regenerate_message_id: 77 });
+saved = state.messages.slice();
+context.regeneratingByChatRef.current.set(1, saved[0]);
+emit(replacing.snapshot());
+mount(2); await tick();
+status = async () => ({ active: true, stream: replacing.snapshot() });
+mount(1); await tick();
+assert.equal(state.typing, false);
+assert.equal(state.messages.length, 1);
+assert.equal(state.messages[0].id, 77);
+mount(2); await tick();
+emit(replacing.event({type:'chat_agent_done', result:{ message_id:77, reply_text:'New variant' }}));
+assert.equal(context.regeneratingByChatRef.current.has(1), false, 'a background completion releases its replacement');
+emit({type:'chat_queue_done'});
+saved = [{...saved[0], content:'New variant'}];
+status = async () => ({active:false, stream:null});
+mount(1); await tick();
+const ordinary = new ChatStreamBuffer({...start, regenerate_message_id:null});
+emit(ordinary.snapshot());
+assert.equal(state.typing, true);
+emit(ordinary.event({type:'chat_agent_reasoning',text:'Thinking'}));
+assert.equal(state.messages[0].content,'New variant','a new send preserves the previous answer');
+emit(ordinary.event({type:'chat_agent_done',result:{aborted:true}}));
+emit({type:'chat_queue_done'});
+status=()=>new Promise(resolve=>{resolveStatus=resolve;});
 // Late join after losing start and early tokens, with a newer token before status arrives.
 context.roomStreamBuffersRef.current.clear();context.roomEventAgentMsgIds.current.clear();
 const lateServer=new ChatStreamBuffer({...start,regenerate_message_id:77});lateServer.event({type:'chat_agent_token',text:'Replacement'});
@@ -383,7 +409,7 @@ const delivery: any = {
   getAvatarManifest:no, currentAvatarStateRef:ref(null), diceMode:'normal', voiceRequests:ref(new Map()),
   handleSend:async (...args:any[])=>{directSends.push(args);return true;}, cancelVoiceReply:no,
   t:(key:string)=>key, toast:{error:no}, useEffect:(effect:()=>void)=>effect(),
-  api:{ApiError,createChatFollowup:(request:any)=>{
+  api:{ApiError,getWebSocketConnectionState:()=>({status:'connected'}),createChatFollowup:(request:any)=>{
     followupRequests.push(request);
     assert.equal(delivery.voiceRequests.current.get(1)?.id,'utterance-1','voice routing is registered before acceptance');
     return new Promise((_resolve,reject)=>{rejectInterrupt=reject;});

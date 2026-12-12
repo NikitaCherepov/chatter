@@ -97,6 +97,7 @@ const mapping = page.slice(mappingStart, page.indexOf('})) : [],', mappingStart)
 const context: any = { appearanceMessageContent, appearanceMessageActions, appearanceMessageInfo, canEditChatMessage,
   messages: [{ ...buffer.read(), role: 'assistant', id: -1, created_at: 0 }, { role: 'assistant', id: 4, content: 'Earlier answer', created_at: 0 }],
   sending: true, streamingMsgId: -1, user: { id: 1 }, forking: false, switchingVariantId: null, otherRoomHumans: [], canRegenerateMessage: () => true,
+  isServerSpeechModel: (id: string) => id === 'cartesia',
   getTtsSettings: () => ({ modelId: 'cartesia' }), ttsPlayback: { messageId: null, status: 'idle' },
   t: (key: string, options: any) => labels(options.defaultValue) };
 vm.createContext(context);

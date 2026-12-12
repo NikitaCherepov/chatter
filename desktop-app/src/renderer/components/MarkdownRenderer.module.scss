@@ -427,6 +427,7 @@
     text-align: start; padding: .72em 1.1em; vertical-align: top;
     border-bottom: 1px solid var(--border-light);
   }
+  :is(th, td) + :is(th, td) { border-inline-start: 1px solid var(--border-light); }
   th { background: var(--bg-bubble); font-weight: 600; color: var(--text-primary); }
   td { color: var(--text-body); }
   tbody tr:last-child td { border-bottom: none; }
