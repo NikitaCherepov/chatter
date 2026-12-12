@@ -37,7 +37,7 @@ import { ChatMessageCache, withSubagentTrace } from '../lib/chat-message-cache';
 import { useChatPromptKey, useChatPromptSettings } from '../lib/chat-prompt-queries';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { AnimatePresence, animate as animateValue, motion } from 'framer-motion';
+import { AnimatePresence, animate as animateValue, motion, useReducedMotion, useSpring, useTransform } from 'framer-motion';
 import {
   DndContext,
   DragOverlay,
@@ -1084,6 +1084,52 @@ const MessageItem = React.memo(function MessageItem({
     </div>
   );
 });
+
+function DictationPreview({ text }: { text: string }) {
+  const end = useRef<HTMLSpanElement>(null);
+  const target = useRef<number>();
+  const reduced = useReducedMotion();
+  const hidden = reduced ? { opacity: 0 } : { y: 10, rotate: -14, opacity: 0 };
+
+  // Keep the pointer's velocity when a partial transcript replaces the previous one.
+  const x = useSpring(0, { stiffness: 96, damping: 16.5, restDelta: 0.1, restSpeed: 1 });
+  // Lean toward the word, then let the tail swing past the tip as the gap closes.
+  const lean = useTransform(x, position => Math.max(-19, Math.min(19, ((target.current ?? position) - position) * 1.25)));
+  const sway = useSpring(lean, { stiffness: 160, damping: 5.7, restDelta: 0.15, restSpeed: 1 });
+
+  const follow = useCallback(() => {
+    if (!end.current) return;
+    const left = end.current.offsetLeft;
+    if (reduced) x.jump(left);
+    else if (target.current !== left) {
+      if (target.current === undefined) x.jump(left - 18);
+      x.set(left);
+    }
+    target.current = left;
+  }, [reduced, x]);
+
+  useLayoutEffect(follow, [follow, text]);
+  useLayoutEffect(() => {
+    const observer = new ResizeObserver(follow);
+    observer.observe(end.current!.parentElement!);
+    return () => observer.disconnect();
+  }, [follow]);
+
+  return (
+    <span>
+      {text}<span ref={end} aria-hidden="true" />
+      <motion.span className={s.voicePointer} style={{ x }} aria-hidden="true"
+        initial={hidden}
+        animate={{ y: 0, rotate: 0, opacity: 1 }}
+        transition={{ duration: 0.46, ease: [0.22, 0.8, 0.28, 1], opacity: { duration: 0.3 } }}
+        exit={{ ...hidden, transition: { duration: 0.36, ease: 'easeInOut' } }}>
+        <motion.span style={{ display: 'block', originX: 0.4, originY: 0, rotate: reduced ? 0 : sway }}>
+          <Icon name="pointer" size={16} />
+        </motion.span>
+      </motion.span>
+    </span>
+  );
+}
 
 function FollowupAction({ icon, label, showLabel, disabled, onClick }: {
   icon: string; label: string; showLabel?: boolean; disabled?: boolean; onClick: () => void;
@@ -8845,17 +8891,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
                 <AnimatePresence>
                   {voicePreview && (
                     <output ref={voicePreviewRef} className={s.voicePartial} aria-live="polite">
-                      <span>
-                        {voicePreview}
-                        <motion.span className={s.voicePointer} layout="position" layoutDependency={voicePreview}
-                          initial={{ x: -18, y: 10, rotate: -14, opacity: 0 }}
-                          animate={{ x: 0, y: 0, rotate: 0, opacity: 1 }}
-                          exit={{ x: 5, y: 10, rotate: -14, opacity: 0, transition: { duration: 0.2, ease: 'easeIn' } }}
-                          transition={{ type: 'spring', stiffness: 170, damping: 21, opacity: { duration: 0.18 } }}
-                          aria-hidden="true">
-                          <Icon name="pointer" size={16} />
-                        </motion.span>
-                      </span>
+                      <DictationPreview text={voicePreview} />
                     </output>
                   )}
                 </AnimatePresence>
