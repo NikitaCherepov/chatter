@@ -1145,6 +1145,9 @@ function FollowupAction({ icon, label, showLabel, disabled, onClick }: {
   );
 }
 
+const connectionToastId = 'desktop-websocket-reconnect';
+const updateNoticeOptions = { id: connectionToastId, richColors: false, action: undefined, duration: 5000 };
+
 export function ChatPage({viewId='main'}:{viewId?:string}={}) {
   const {user}=useAuth();
   return <DesktopChatPage key={JSON.stringify([api.API_BASE,user?.id??null,viewId])} viewId={viewId}/>;
@@ -1153,15 +1156,30 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage || i18n.language;
   const connection = useSyncExternalStore(api.onWebSocketConnectionState, api.getWebSocketConnectionState);
+  const wasUpdating = useRef(false);
+  const notice = connection.serverUpdating && connection.status !== 'failed' ? 'updating' : connection.status;
+  const reconnectAttempt = notice === 'reconnecting' ? connection.attempt : 0;
+  const notifyIfUpdating = useCallback(() => {
+    const current = api.getWebSocketConnectionState();
+    if (!current.serverUpdating || current.status === 'failed') return false;
+    toast.info(t('chat.desktopConnection.updating'), updateNoticeOptions);
+    return true;
+  }, [t]);
+
   useEffect(() => {
-    const id = 'desktop-websocket-reconnect';
-    if (connection.status === 'reconnecting') {
-      toast.loading(t('chat.desktopConnection.waiting', { attempt: connection.attempt, total: connection.maxAttempts }), { id, duration: Infinity });
-    } else if (connection.status === 'failed') {
-      toast.error(t('chat.desktopConnection.failed'), { id, duration: Infinity,
+    const id = connectionToastId;
+    if (notice === 'updating') {
+      notifyIfUpdating();
+    } else if (notice === 'connected' && wasUpdating.current) {
+      toast.success(t('chat.desktopConnection.ready'), { id, richColors: false, action: undefined, duration: 3000 });
+    } else if (notice === 'reconnecting') {
+      toast.loading(t('chat.desktopConnection.waiting', { attempt: reconnectAttempt, total: connection.maxAttempts }), { id, duration: Infinity, action: undefined });
+    } else if (notice === 'failed') {
+      toast.error(t('chat.desktopConnection.failed'), { id, richColors: true, duration: Infinity,
         action: { label: t('chat.desktopConnection.retry'), onClick: api.reconnectWebSocket } });
     } else { toast.dismiss(id); }
-  }, [connection, t]);
+    wasUpdating.current = connection.serverUpdating;
+  }, [notice, reconnectAttempt, connection.maxAttempts, connection.serverUpdating, notifyIfUpdating, t]);
   const { user, setUser, logout } = useAuth();
   const appearanceProfile = useCurrentAppearance();
   const appearancePreview = useSyncExternalStore(subscribeAppearancePreview, getAppearancePreview);
@@ -3902,8 +3920,9 @@ function DesktopChatPage({viewId}:{viewId:string}) {
           if (pendingActivityRef.current.delete(event.chat_id)) void loadChats();
           const stream = roomEventAgentMsgIds.current.get(event.chat_id);
           roomEventAgentMsgIds.current.delete(event.chat_id);
+          const updating = event.error === 'server_update_in_progress';
+          const error = updating ? t('chat.desktopConnection.updating') : event.message ?? t('chat.room.agentError', { error: event.error });
           if (stream) {
-            const error = event.message ?? t('chat.room.agentError', { error: event.error });
             setMessages((prev) => {
               const existing = prev.find(message => message.id === stream.tempId);
               const partial: ChatPageMessage = interruptedMessage({ ...(existing ?? {
@@ -3924,7 +3943,8 @@ function DesktopChatPage({viewId}:{viewId:string}) {
           setStreamingMsgId(null);
           setShowTyping(false);
           setTypingIdentity(null);
-          toast.error(event.message ?? t('chat.room.agentError', { error: event.error }));
+          if (updating) toast.info(error, updateNoticeOptions);
+          else toast.error(error);
           break;
         }
         case 'chat_queue_done': {
@@ -3967,6 +3987,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     const hasDocuments = !keepDraft && attachedDocuments.length > 0;
     if (!viewChatId || (!text && !hasImages && !hasDocuments) || sending
       || (!conversation && composerBusyRef.current) || manualVoiceRef.current.pending) return;
+    if (notifyIfUpdating()) return false;
     const attachments = keepDraft ? {} : prepareComposerAttachments();
     if (!attachments) return;
 
@@ -4053,7 +4074,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     }
     return true;
 
-  }, [captureSendOrigin, expectedTypingIdentity, input, sending, viewChatId, desktopView.viewId, cancelVoiceReply, attachedImages, attachedDocuments, prepareComposerAttachments, preferredModel, handleIncomingDesktopAction, diceRollEnabled, startDiceRollAnimation, finishDiceRoll, diceStatus, diceMode, applyAvatarState, t, roomCreated, armSendWatchdog, clearSendWatchdog, setInput, setAttachedImages, setAttachedDocuments, setMessages, setSending, setShowTyping, setTypingIdentity]);
+  }, [notifyIfUpdating, captureSendOrigin, expectedTypingIdentity, input, sending, viewChatId, desktopView.viewId, cancelVoiceReply, attachedImages, attachedDocuments, prepareComposerAttachments, preferredModel, handleIncomingDesktopAction, diceRollEnabled, startDiceRollAnimation, finishDiceRoll, diceStatus, diceMode, applyAvatarState, t, roomCreated, armSendWatchdog, clearSendWatchdog, setInput, setAttachedImages, setAttachedDocuments, setMessages, setSending, setShowTyping, setTypingIdentity]);
 
   const handleQuestionnaireSubmit = useCallback(async (submission: QuestionnaireSubmission) => {
     if (!viewChatId || sending) throw new Error('chat_busy');
@@ -4156,6 +4177,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   const sendFollowup = async (mode: 'next' | 'interrupt') => {
     const text = input.trim();
     if (!canFollowUp || !viewChatId || !hasDraft || followupBusy || manualVoiceRef.current.pending || composerBusyRef.current) return;
+    if (notifyIfUpdating()) return;
     const attachments = prepareComposerAttachments();
     if (!attachments) return;
     const conflict = t(mode === 'interrupt' ? 'chat.composer.interruptUnavailable' : 'chat.composer.queueNotReady');
@@ -4932,7 +4954,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   };
 
   const handleRegenerate = useCallback(async (assistantMsgId: number, hint?: string) => {
-    if (!viewChatId || sending || (hint !== undefined && !hint.trim())) return;
+    if (!viewChatId || sending || (hint !== undefined && !hint.trim()) || notifyIfUpdating()) return;
     if (hint !== undefined) {
       setRegenHintMsgId(null);
       setRegenHintText('');
@@ -4973,7 +4995,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
       setSending(false);
       toast.error(t('chat.connectionLostBeforeSend'));
     }
-  }, [viewChatId, desktopView.viewId, sending, messages, preferredModel, diceMode, t, armSendWatchdog, clearSendWatchdog, setSending, setShowTyping, setTypingIdentity]);
+  }, [notifyIfUpdating, viewChatId, desktopView.viewId, sending, messages, preferredModel, diceMode, t, armSendWatchdog, clearSendWatchdog, setSending, setShowTyping, setTypingIdentity]);
 
   const handleActivateVariant = useCallback(async (messageId: number, variantIndex: number) => {
     if (!viewChatId || variantSwitchBusyRef.current || sending || variantIndex < 0) return;

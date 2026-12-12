@@ -81,7 +81,7 @@ let pendingCreate: { resolve: () => void; reject: (error: Error) => void } | und
 const queueCalls: Array<{mode:string;requestId:string;text:string}> = [];
 let regularSends=0, commentSends=0;
 const queueContext:any = {
-  input:'Write a new reply', sending:true, roomCreated:false, user:{id:1}, viewChatId:1, desktopView:{viewId:'main'},
+  notifyIfUpdating:()=>false, input:'Write a new reply', sending:true, roomCreated:false, user:{id:1}, viewChatId:1, desktopView:{viewId:'main'},
   confirmationComposer:{submit:()=>{commentSends++;}}, textareaRef:ref({focus:no}),
   composerScopeRef:ref({epoch:1}), composerMountedRef:ref(true), composerBusyRef:ref(false), manualVoiceRef:ref({pending:false}),
   activeReply:{stream_id:'run-1',can_queue_messages:true},
@@ -101,6 +101,11 @@ const composer = vm.runInNewContext(queueCode,queueContext);
 composer.handleKeyDown({key:'Enter',shiftKey:true,nativeEvent:{isComposing:false},preventDefault:no});
 composer.handleKeyDown({key:'Enter',shiftKey:false,nativeEvent:{isComposing:true},preventDefault:no});
 assert.equal(queueCalls.length,0,'multiline and IME input do not send');
+queueContext.notifyIfUpdating=()=>true;
+composer.submitComposer();
+assert.equal(queueCalls.length,0,'a planned update must not interrupt an active response');
+assert.equal(queueContext.input,'Write a new reply');
+queueContext.notifyIfUpdating=()=>false;
 composer.handleKeyDown({key:'Enter',shiftKey:false,nativeEvent:{isComposing:false},preventDefault:no});
 composer.submitComposer();
 assert.deepEqual(queueCalls.map(call=>call.mode),['interrupt'],'Enter and the send button share a guarded immediate action');

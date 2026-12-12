@@ -23,7 +23,7 @@ import { getEncryptionKey } from './utils/encryption.js';
 
 import dotenv from 'dotenv';
 import { WebSocketServer, WebSocket } from 'ws';
-import { wsClients, registerWsClient, unregisterWsClient, handleIpcResult, isDesktopOnline, sendIpcToDesktop, sendToDesktop, WS_HEARTBEAT_GRACE_MS, WS_HEARTBEAT_INTERVAL_MS, type WsClient } from './ws-clients.js';
+import { broadcastToDesktops, wsClients, registerWsClient, unregisterWsClient, handleIpcResult, isDesktopOnline, sendIpcToDesktop, sendToDesktop, WS_HEARTBEAT_GRACE_MS, WS_HEARTBEAT_INTERVAL_MS, type WsClient } from './ws-clients.js';
 import { adminMiddleware, authMiddleware, issueAuthTokens, makePasswordHash, refreshAccessToken, validateTelegramInitData, verifyPassword, verifyToken, verifyTokenIgnoreExpiry, type AuthedRequest } from './auth.js';
 import { getUnfiledActivityCounts, getChatMessageVariants, activateChatMessageVariant, activateUserChat, bindChatMessageTelegramMeta, clearAllUserMessages, clearUserChatMessages, countUserChats, createPasswordAccount, createOrUpdateUserForApiRegistration, createUserChat, deleteUserHistoryByRole, deleteUserHistoryMessage, ensureActiveChat, forkChat, getPasswordAccountByLogin, getChatMessages, getChatMedia, getAllUserMedia, getRecentUserHistory, getUserById, getUserChatById, getUserChatListItem, listUserChats, listUserChatPreviews, promoteTemporaryChat, upsertUserFromTelegram, setUserTimezone, updateUserPrompt, selectUserCustomPrompt, updateUserCustomPrompt, resetUsersPromptIfDeleted, resetDailyMessageCounters, upsertTelegramUser, createPendingTelegramUser, updateUserStatus, updateUserRole, updateUserName, updateUserTelegramUsername, removeUser, getAllUsers, getUsersCount, getUsersPage, getPendingUsersCount, getPendingUsersPage, getBannedUsersCount, getBannedUsersPage, syncAllUsersPlanLimits, resetUserWeeklyUsage, resetAllUsersWeeklyUsage, updateUserWeeklyCostQuota, revokeUserAuthTokens, generateLinkCode, verifyLinkCode, getLinkCodeForUser, generatePasswordResetCode, verifyPasswordResetCode, signPasswordResetToken, verifyPasswordResetToken, adminApplyGeneratedPassword, renameUserChat, deleteUserChat, deleteUserMessage, editUserMessage, searchUserChats, searchCurrentChatMessages, updateChatMessageAudio, getChatContextTokens, resolveMaxContextTokens, updateUserMaxContextTokens, getChatAttachments, deleteMessageAttachment, deleteMessageImage, resolveAttachmentMaxTokens, updateUserAttachmentMaxTokens, setChatBotHidden, listChatFolders, createChatFolder, renameChatFolder, deleteChatFolder, moveUserChatToFolder, listChatFilterOptions, listStaleTemporaryChats, touchUserChat, getChatPromptSettings, updateChatPromptSettings } from './services/chats.js';
 import { createNote, countNotes, deleteNote, getNoteById, getNoteStats, getNoteStatsForUsers, listNotes, updateNoteContent } from './services/notes.js';
@@ -33,7 +33,7 @@ import { cancelNewspaperAgentRun, cancelNewspaperRun, startNewspaperRun } from '
 import { getOrCreateNewspaperChat, injectNewspaperContext, parseNewspaperChatView } from './services/newspaper-chat.js';
 import { suggestNewspaperSettings } from './services/newspaper-settings-agent.js';
 import { listMapPins, getMapPinById, createMapPin, updateMapPin, deleteMapPin } from './services/map-pins.js';
-import { sendMessageThroughAi, generateAdminOutreach, callLiteAi, ensureUtilityAiQuota, chargeUtilityAiCompletion, getModelsCatalog, getAutoReasoningLevels, getAutoVisionSupport, abortChatGeneration, abortUserGenerations, beginActiveHitlWait, endActiveHitlWait, getUpdateState, setUpdatePrepare, forceAbortActiveGenerations, clearUpdatePrepare, resolveManualModel } from './services/ai.js';
+import { sendMessageThroughAi, generateAdminOutreach, callLiteAi, ensureUtilityAiQuota, chargeUtilityAiCompletion, getModelsCatalog, getAutoReasoningLevels, getAutoVisionSupport, abortChatGeneration, abortUserGenerations, beginActiveHitlWait, endActiveHitlWait, getUpdatePreparing, getUpdateState, setUpdatePrepare, forceAbortActiveGenerations, clearUpdatePrepare, resolveManualModel } from './services/ai.js';
 import { initSubagentRunner } from './services/subagents/runner.js';
 import { listSubagentCatalog, validateSubagentCatalogMetadata } from './services/subagents/registry.js';
 import {registerRuntimeServices} from './services/runtime-services.js';
@@ -215,11 +215,7 @@ const broadcastToChat = (chatId: number, payload: Record<string, unknown>) => {
 
 /** Notify every connected desktop that model metadata or availability changed. */
 const broadcastModelCatalogUpdated = () => {
-  const data = JSON.stringify({ type: 'model_catalog_updated' });
-  for (const client of wsClients.values()) {
-    if (client.ws.readyState !== WebSocket.OPEN) continue;
-    try { client.ws.send(data); } catch { /* disconnected client */ }
-  }
+  broadcastToDesktops({ type: 'model_catalog_updated' });
 };
 
 dotenv.config();
@@ -8581,7 +8577,7 @@ wss.on('connection', (ws, req) => {
           client.lastPongAt = Date.now();
           client.missedPongs = 0;
           if (msg.type === 'ping') {
-            try { ws.send(JSON.stringify({ type: 'pong' })); } catch { /* ignore */ }
+            try { ws.send(JSON.stringify({ type: 'pong', server_updating: getUpdatePreparing() })); } catch { /* ignore */ }
           }
           return;
         }
@@ -8632,7 +8628,7 @@ wss.on('connection', (ws, req) => {
       } else if (msg.type === 'ping') {
         client.lastPongAt = Date.now();
         client.missedPongs = 0;
-        ws.send(JSON.stringify({ type: 'pong' }));
+        ws.send(JSON.stringify({ type: 'pong', server_updating: getUpdatePreparing() }));
       } else if (msg.type === 'pong') {
         client.lastPongAt = Date.now();
         client.missedPongs = 0;

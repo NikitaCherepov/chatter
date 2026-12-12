@@ -23,6 +23,14 @@ export type WsClient = {
 // Keyed by the single canonical account ID used by every client.
 export const wsClients = new Map<number, WsClient>();
 
+export function broadcastToDesktops(payload: Record<string, unknown>) {
+  const data = JSON.stringify(payload);
+  for (const client of wsClients.values()) {
+    if (client.ws.readyState !== WebSocket.OPEN) continue;
+    try { client.ws.send(data); } catch { /* disconnected client */ }
+  }
+}
+
 /** Same notification pattern as model_catalog_updated; no settings or credentials in the event. */
 export function notifyMcpSettingsUpdated(userId?: number, resyncLocal = false, oauthConnectionId?: number) {
   const clients = userId === undefined ? wsClients.values() : [wsClients.get(userId)];

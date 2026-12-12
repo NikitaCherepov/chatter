@@ -43,7 +43,7 @@ import { getChatMemorySettings, resolvePersonaForChat } from './memory-foundatio
 import { applyRoleplayRestrictions, isRoleplayToolAllowed, parseFeatureFlags } from './chat-roleplay.js';
 import { wrapUntrustedContent } from './web-reader.js';
 import { withPromptInjectionProtection, resolvePromptInjectionProtection, prepareProtectionMessages } from './prompt-injection-protection.js';
-import { sendIpcToDesktop, isDesktopOnline, sendToDesktop, withDesktopConnectionContext } from '../ws-clients.js';
+import { broadcastToDesktops, sendIpcToDesktop, isDesktopOnline, sendToDesktop, withDesktopConnectionContext } from '../ws-clients.js';
 import { waitForNoPendingPcConfirmations } from './pc-command-confirmations.js';
 import { findTransitRoute, searchNearby } from './transit.js';
 import { getCurrencyRates, formatRateForAi } from './currency.js';
@@ -231,18 +231,20 @@ const UPDATE_PREPARE_AUTO_CLEAR_MS = 5 * 60 * 1000;
 
 export const getUpdatePreparing = () => updatePreparing;
 
+function setUpdatePreparing(preparing: boolean) {
+  if (updatePreparing === preparing) return;
+  updatePreparing = preparing;
+  broadcastToDesktops({ type: 'server_update', server_updating: preparing });
+}
+
 export const setUpdatePrepare = () => {
   // Reset any previous auto-clear timer.
   if (updatePrepareTimeout) {
     clearTimeout(updatePrepareTimeout);
   }
-  updatePreparing = true;
   updatePreparingSince = Date.now();
-  updatePrepareTimeout = setTimeout(() => {
-    updatePreparing = false;
-    updatePreparingSince = 0;
-    updatePrepareTimeout = null;
-  }, UPDATE_PREPARE_AUTO_CLEAR_MS);
+  updatePrepareTimeout = setTimeout(clearUpdatePrepare, UPDATE_PREPARE_AUTO_CLEAR_MS);
+  setUpdatePreparing(true);
 };
 
 // Abort every active generation immediately. Does NOT touch the flag —
@@ -265,8 +267,8 @@ export const clearUpdatePrepare = () => {
     clearTimeout(updatePrepareTimeout);
     updatePrepareTimeout = null;
   }
-  updatePreparing = false;
   updatePreparingSince = 0;
+  setUpdatePreparing(false);
 };
 
 export const getUpdateState = () => ({

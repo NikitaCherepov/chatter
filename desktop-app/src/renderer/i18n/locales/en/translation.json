@@ -1521,6 +1521,8 @@
     "generationStopped": "_⏹ Generation stopped_",
     "connectionLostBeforeSend": "The connection closed before the server accepted the message. Please send it again.",
       "desktopConnection": {
+        "updating": "Server update in progress. New requests are temporarily paused.",
+        "ready": "The server is ready. You can continue chatting.",
         "waiting": "Reconnecting — attempt {{attempt}} of {{total}}…",
         "failed": "Connection to the server was lost. The response received so far stays in the chat.",
         "retry": "Reconnect"

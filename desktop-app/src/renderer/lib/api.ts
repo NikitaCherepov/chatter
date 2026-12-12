@@ -1119,22 +1119,25 @@ let wsTokenRefreshTimer: ReturnType<typeof setTimeout> | null = null;
 let wsAuthRefreshAckTimer: ReturnType<typeof setTimeout> | null = null;
 const WS_RECONNECT_ATTEMPTS = 5;
 const WS_RECONNECT_DELAY_MS = 5_000;
+// Scheduled backups and restarts can outlast the usual five attempts.
+const WS_UPDATE_RECONNECT_ATTEMPTS = Math.ceil(5 * 60_000 / WS_RECONNECT_DELAY_MS);
 const WS_CONNECT_TIMEOUT_MS = 5_000;
 let reconnectAttempt = 0, reconnectEpoch = 0;
 let wsConnectTimer: ReturnType<typeof setTimeout> | null = null;
 let wsLivenessTimer: ReturnType<typeof setTimeout> | null = null;
-export type WebSocketConnectionState = { status: 'idle' | 'connecting' | 'connected' | 'reconnecting' | 'failed'; attempt: number; maxAttempts: number };
-let wsConnectionState: WebSocketConnectionState = { status: 'idle', attempt: 0, maxAttempts: WS_RECONNECT_ATTEMPTS };
+export type WebSocketConnectionState = { status: 'idle' | 'connecting' | 'connected' | 'reconnecting' | 'failed'; attempt: number; maxAttempts: number; serverUpdating: boolean };
+let wsConnectionState: WebSocketConnectionState = { status: 'idle', attempt: 0, maxAttempts: WS_RECONNECT_ATTEMPTS, serverUpdating: false };
 const wsConnectionListeners = new Set<() => void>();
 export const getWebSocketConnectionState = () => wsConnectionState;
 export const onWebSocketConnectionState = (listener: () => void) => { wsConnectionListeners.add(listener); return () => { wsConnectionListeners.delete(listener); }; };
-function publishWsConnection(status: WebSocketConnectionState['status'], attempt = reconnectAttempt) {
-  wsConnectionState = { status, attempt, maxAttempts: WS_RECONNECT_ATTEMPTS };
+function publishWsConnection(status: WebSocketConnectionState['status'], attempt = reconnectAttempt, serverUpdating = wsConnectionState.serverUpdating) {
+  const maxAttempts = serverUpdating ? WS_UPDATE_RECONNECT_ATTEMPTS : WS_RECONNECT_ATTEMPTS;
+  wsConnectionState = { status, attempt, maxAttempts, serverUpdating };
   for (const listener of [...wsConnectionListeners]) { try { listener(); } catch {} }
 }
 function scheduleWsReconnect(refresh = false) {
   if (reconnectTimer || wsConnectionState.status === 'failed') return;
-  if (reconnectAttempt >= WS_RECONNECT_ATTEMPTS) { publishWsConnection('failed'); return; }
+  if (reconnectAttempt >= (refresh ? WS_RECONNECT_ATTEMPTS : wsConnectionState.maxAttempts)) { publishWsConnection('failed'); return; }
   reconnectAttempt++;
   publishWsConnection('reconnecting');
   const epoch = reconnectEpoch;
@@ -1608,7 +1611,20 @@ export function initWebSocket(callbacks?: WsCallbacks) {
             socket.send(JSON.stringify({ type: 'pong', t: msg.t || Date.now() }));
           }
           break;
-        case 'pong': reconnectAttempt = 0; receiveResourceEvent(msg); break;
+        case 'server_update':
+        case 'pong': {
+          // A restarted server has no memory of the old lock. The authenticated
+          // ping reply is our snapshot, including after a rollback to an older API.
+          if (msg.type === 'pong') {
+            reconnectAttempt = 0;
+            receiveResourceEvent(msg);
+          } else if (typeof msg.server_updating !== 'boolean') break;
+          const updating = msg.server_updating === true;
+          if (updating !== wsConnectionState.serverUpdating) {
+            publishWsConnection('connected', reconnectAttempt, updating);
+          }
+          break;
+        }
       }
     } catch { /* ignore malformed JSON */ }
   };
@@ -1645,8 +1661,9 @@ export function initWebSocket(callbacks?: WsCallbacks) {
   };
 }
 
-export function closeWebSocket() {
-  reconnectEpoch++; reconnectAttempt = 0; publishWsConnection('idle');
+export function closeWebSocket(preserveUpdate = false) {
+  reconnectEpoch++; reconnectAttempt = 0;
+  publishWsConnection('idle', 0, preserveUpdate && wsConnectionState.serverUpdating);
   if (wsConnectTimer) clearTimeout(wsConnectTimer); wsConnectTimer = null;
   if (wsLivenessTimer) clearTimeout(wsLivenessTimer); wsLivenessTimer = null;
   if (reconnectTimer) clearTimeout(reconnectTimer);
@@ -1660,7 +1677,7 @@ export function closeWebSocket() {
 }
 
 export function reconnectWebSocket() {
-  closeWebSocket();
+  closeWebSocket(true);
   initWebSocket();
 }
 
@@ -1668,7 +1685,7 @@ export function reconnectWebSocket() {
 function reconnectAuthenticatedWebSocket() {
   if (wsConnectionState.status === 'idle' || wsConnectionState.status === 'failed') return;
   const attempt = reconnectAttempt;
-  closeWebSocket();
+  closeWebSocket(true);
   reconnectAttempt = attempt;
   if (attempt) publishWsConnection('reconnecting');
   initWebSocket();
