@@ -14,6 +14,7 @@ const compile = (text: string) => ts.transpileModule(text, { compilerOptions: { 
 const fieldsModule: any = { exports: {} };
 vm.runInNewContext(compile(fs.readFileSync(new URL('../src/renderer/lib/app-settings-fields.ts', import.meta.url), 'utf8')), {
   exports: fieldsModule.exports, require: (name: string) => name.endsWith('/i18n') ? { SUPPORTED_LANGUAGES: ['en', 'ru'], getDetectedSystemLanguage: () => 'en', getLanguageDisplayName: (value: string) => value }
+    : name.endsWith('/animation-preferences') ? require('../src/renderer/lib/animation-preferences.ts')
     : { ZOOM_MIN_PCT: 40, ZOOM_MAX_PCT: 200, ZOOM_STEP_PCT: 5 },
 });
 const { appSettingsFields, APP_SETTING_KEYS } = fieldsModule.exports;
@@ -35,6 +36,8 @@ assert.equal(catalog.sections.find((section: any) => section.id === 'intuition')
 assert.equal(catalog.sections.find((section: any) => section.id === 'prompt').mode, 'hybrid');
 assert.equal(catalog.sections.find((section: any) => section.id === 'personas').mode, 'hybrid');
 assert.ok(themeSettingsSearch('Create prompt', t, false).some((result: any) => result.sectionId === 'prompt' && result.operationId === 'createPrompt' && !result.native));
+assert.equal(themeSettingsSearch('с перелётом', russian, false)[0].fieldId, 'sendAnimation');
+assert.equal(themeSettingsSearch('из центра', russian, false)[0].fieldId, 'modalAnimation');
 assert.equal(themeSettingsSearch('масштаб', russian, false)[0].fieldId, 'zoom');
 assert.ok(themeSettingsSearch('пароль', russian, false).some((result: any) => result.sectionId === 'account' && result.operationId === 'changePassword' && result.native === false));
 assert.equal(themeSettingsSearch('PRIVATE_VALUE', t, false).length, 0);
@@ -44,7 +47,7 @@ assert.equal(nativeSettingsTarget('app', 'appearance.title', false, t).result.ti
 assert.equal(nativeSettingsTarget('app', 'appearance.title', false, t).section, 'themes');
 
 function fixture() {
-  const values: any = { language: 'system', theme: 'light', lightFrom: '07:00', darkFrom: '21:00', zoom: 100, renderPerf: 'low', showTokens: true, diceRoll: false,
+  const values: any = { language: 'system', theme: 'light', lightFrom: '07:00', darkFrom: '21:00', zoom: 100, modalAnimation: 'center', sendAnimation: 'flight', renderPerf: 'low', showTokens: true, diceRoll: false,
     themeEffectsEnabled:true,themeEffectIntensity:1,themeSoundEnabled:false,themeMusicEnabled:false,themeSoundVolume:.35,themeMusicVolume:.15 };
   const writes: any[] = []; let fail: string | null = null, failRead = false, reading: Promise<any> | null = null;
   const controller = new ThemeSettingsController({ catalog,
@@ -92,7 +95,7 @@ assert.equal(f.controller.getState().editor.fields.find((field: any) => field.id
 assert.equal(f.controller.getState().editor.fields.find((field: any) => field.id === 'renderPerf').dirty, true, 'failed writes remain editable');
 f.fail(null); await f.action('save'); assert.equal(f.controller.getState().editor.dirty, false);
 const failedRead = fixture(); failedRead.failRead(true); await failedRead.action('open'); assert.equal(failedRead.controller.getState().editor.error, 'error:load');
-failedRead.failRead(false); await failedRead.action('reload'); assert.equal(failedRead.controller.getState().editor.fields.length, 14);
+failedRead.failRead(false); await failedRead.action('reload'); assert.equal(failedRead.controller.getState().editor.fields.length, Object.keys(APP_SETTING_KEYS).length);
 const late = fixture(); let finish!: (value: any) => void;
 late.blockRead(new Promise(resolve => { finish = resolve; })); const loading = late.action('open'); late.controller.dispose(); finish(late.values); await loading;
 assert.equal(late.controller.getState().editor.loading, true, 'obsolete async results do not publish into a new scope');

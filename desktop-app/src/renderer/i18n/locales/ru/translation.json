@@ -1316,6 +1316,15 @@
       "startAtLogin": "Открывать Chatter при входе в Windows",
       "startupInstalledOnly": "Доступно в установленном приложении.",
       "startupError": "Не удалось получить доступ к настройкам автозагрузки Windows.",
+      "animations": {
+        "title": "Анимации",
+        "modal": "Появление модальных окон",
+        "modalStandard": "Обычное",
+        "modalEffect": "Из центра",
+        "send": "Отправка сообщения",
+        "sendStandard": "Обычная",
+        "sendEffect": "С перелётом"
+      },
       "interfaceLanguage": "Язык интерфейса",
       "theme": "Цветовой режим",
       "themeHour": "Часы",

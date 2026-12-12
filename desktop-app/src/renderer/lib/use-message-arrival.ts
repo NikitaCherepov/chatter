@@ -1,4 +1,5 @@
 import { useCallback, useLayoutEffect, useRef } from 'react';
+import { getAnimationPreference } from './animation-preferences';
 import { animateMessageArrival, currentAppearance } from './appearance-runtime';
 
 type Row = { id: number; role?: string };
@@ -140,7 +141,7 @@ export function useMessageArrival(messages: readonly Row[], chatId: number | nul
   }, [messages, chatId, ready]);
 
   return useCallback((id: number, input: HTMLTextAreaElement | null) => {
-    if (!input || input.scrollTop > 0) return;
+    if (!input || input.scrollTop > 0 || getAnimationPreference('sendAnimation') !== 'flight') return;
     const viewport = input.closest('[data-chat-composer-dock]')?.parentElement?.querySelector('[data-chat-messages]');
     if (!viewport || viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight > 4) return;
     const rect = input.getBoundingClientRect();

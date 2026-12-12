@@ -1108,6 +1108,15 @@
       "startAtLogin": "Apri Chatter quando accedo a Windows",
       "startupInstalledOnly": "Disponibile nell’app installata.",
       "startupError": "Impossibile accedere alle impostazioni di avvio di Windows.",
+      "animations": {
+        "title": "Animazioni",
+        "modal": "Apertura delle finestre",
+        "modalStandard": "Normale",
+        "modalEffect": "Dal centro",
+        "send": "Invio dei messaggi",
+        "sendStandard": "Normale",
+        "sendEffect": "In volo"
+      },
       "interfaceLanguage": "Lingua dell'interfaccia",
       "theme": "Modalità colore",
       "themeSystem": "Sistema",

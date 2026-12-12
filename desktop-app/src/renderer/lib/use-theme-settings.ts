@@ -50,7 +50,11 @@ export function useThemeSettings(themeId: string | null, onAuthInvalidated?: () 
       error: code => live.current.t('themeSettings.' + code),
       sections: withRequests({ ...createThemeSettingsSections({ client: queryClient, base, userId, current, patchUser, t: (key, options) => String(live.current.t(key, options)) }), app: {
       fields: (draft, saved) => appSettingsFields(draft, saved, live.current.t),
-      groups: () => [{ id: 'appearance', label: live.current.t('settings.app.layout.appearance') }, { id: 'chat', label: live.current.t('settings.app.layout.chat') }],
+      groups: () => [
+        { id: 'appearance', label: live.current.t('settings.app.layout.appearance') },
+        { id: 'animations', label: live.current.t('settings.app.animations.title') },
+        { id: 'chat', label: live.current.t('settings.app.layout.chat') },
+      ],
       links: () => [],
       read: async () => {
         if (!current() || userId == null) throw new Error('settings_scope_changed');

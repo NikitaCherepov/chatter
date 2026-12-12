@@ -1335,6 +1335,15 @@
       "startAtLogin": "Open Chatter when I sign in to Windows",
       "startupInstalledOnly": "Available in the installed app.",
       "startupError": "Could not access Windows startup settings.",
+      "animations": {
+        "title": "Animations",
+        "modal": "Dialog opening",
+        "modalStandard": "Standard",
+        "modalEffect": "From center",
+        "send": "Sending a message",
+        "sendStandard": "Standard",
+        "sendEffect": "Fly in"
+      },
       "interfaceLanguage": "Interface language",
       "theme": "Color mode",
       "themeHour": "Hours",

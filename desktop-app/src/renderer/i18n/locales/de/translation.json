@@ -628,6 +628,15 @@
       "startAtLogin": "Chatter bei der Anmeldung an Windows öffnen",
       "startupInstalledOnly": "In der installierten App verfügbar.",
       "startupError": "Auf die Windows-Autostarteinstellungen konnte nicht zugegriffen werden.",
+      "animations": {
+        "title": "Animationen",
+        "modal": "Dialogfenster öffnen",
+        "modalStandard": "Standard",
+        "modalEffect": "Aus der Mitte",
+        "send": "Nachricht senden",
+        "sendStandard": "Standard",
+        "sendEffect": "Einfliegen"
+      },
       "interfaceLanguage": "Sprache der Benutzeroberfläche",
       "theme": "Farbmodus",
       "themeSystem": "System",

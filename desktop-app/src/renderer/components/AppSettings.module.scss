@@ -43,3 +43,11 @@
 
 .webQuotaHelp { margin: 8px 0 14px; color: var(--text-muted); font-size: calc(12px * var(--appearance-ui-scale, 1)); line-height: 1.5; }
 .hint { margin: 2px 0 0; font-size: calc(11px * var(--appearance-ui-scale, 1)); line-height: 1.5; color: var(--text-muted); }
+
+.animationRow {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  font-size: calc(12px * var(--appearance-ui-scale, 1));
+  > span { flex: 1 1 13em; overflow-wrap: anywhere; }
+  > [role='group'] { flex: 0 1 18em; }
+}

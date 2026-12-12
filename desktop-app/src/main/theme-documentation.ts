@@ -603,7 +603,8 @@ active/disabled/error in your UI. Do not invent action IDs or invoke them from r
 
 ## Connected sections
 
-- app: language, theme, lightFrom, darkFrom, zoom, renderPerf, showTokens, diceRoll.
+- app: language, theme, lightFrom, darkFrom, zoom, modalAnimation (standard or center),
+  sendAnimation (standard or flight), renderPerf, showTokens, diceRoll.
 - voice: recognitionSource (gigaam for bundled Russian/English, gigaam-multi for downloadable
   GigaAM Multilingual, local for downloadable Whisper Small, or server), recognitionLanguage, dictationWarmOnStartup,
   modelId, voiceId, warmOnStartup, volume and sfxVolume (0..1), wakeEnabled, wakeSensitivity (0..100), and

@@ -628,6 +628,15 @@
       "startAtLogin": "Ouvrir Chatter à la connexion à Windows",
       "startupInstalledOnly": "Disponible dans l’application installée.",
       "startupError": "Impossible d’accéder aux paramètres de démarrage de Windows.",
+      "animations": {
+        "title": "Animations",
+        "modal": "Ouverture des fenêtres",
+        "modalStandard": "Classique",
+        "modalEffect": "Du centre",
+        "send": "Envoi de messages",
+        "sendStandard": "Classique",
+        "sendEffect": "Envol"
+      },
       "interfaceLanguage": "Langue de l'interface",
       "theme": "Mode de couleur",
       "themeSystem": "Système",

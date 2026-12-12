@@ -1108,6 +1108,15 @@
       "startAtLogin": "Otwieraj Chatter po zalogowaniu do systemu Windows",
       "startupInstalledOnly": "Dostępne w zainstalowanej aplikacji.",
       "startupError": "Nie udało się uzyskać dostępu do ustawień autostartu systemu Windows.",
+      "animations": {
+        "title": "Animacje",
+        "modal": "Otwieranie okien dialogowych",
+        "modalStandard": "Zwykłe",
+        "modalEffect": "Od środka",
+        "send": "Wysyłanie wiadomości",
+        "sendStandard": "Zwykłe",
+        "sendEffect": "Z przelotem"
+      },
       "interfaceLanguage": "Język interfejsu",
       "theme": "Tryb kolorów",
       "themeSystem": "Systemowy",

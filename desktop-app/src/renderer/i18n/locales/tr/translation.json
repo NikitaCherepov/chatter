@@ -1131,6 +1131,15 @@
       "startAtLogin": "Windows oturumu açıldığında Chatter’ı aç",
       "startupInstalledOnly": "Yüklü uygulamada kullanılabilir.",
       "startupError": "Windows başlangıç ayarlarına erişilemedi.",
+      "animations": {
+        "title": "Animasyonlar",
+        "modal": "İletişim kutusu açılışı",
+        "modalStandard": "Normal",
+        "modalEffect": "Merkezden",
+        "send": "Mesaj gönderme",
+        "sendStandard": "Normal",
+        "sendEffect": "Uçarak"
+      },
       "interfaceLanguage": "Arayüz dili",
       "theme": "Renk modu",
       "themeSystem": "Sistem",

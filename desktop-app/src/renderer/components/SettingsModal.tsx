@@ -1,6 +1,9 @@
 import { backdropVariants, modalContentVariants, modalVariants } from '../lib/dialog-motion';
 import {useUtilityGeneration,isGenerationCanceled} from '../lib/use-utility-generation';
 import {UtilityGeneration} from './UtilityGeneration';
+import { SegmentedControl } from './SegmentedControl';
+import { readAnimationPreferences } from '../lib/animation-preferences';
+import { animationOptions, APP_SETTING_KEYS } from '../lib/app-settings-fields';
 import { ChatLayoutPanel } from './ChatLayoutPanel';
 import type { ChatLayoutProfile } from '../lib/chat-layout-schema';
 import type { ChatLayouts } from '../lib/chat-layout-service';
@@ -518,6 +521,7 @@ export function SettingsModal({
   const [languagePreference, setLanguagePreferenceState] = useState<LanguagePreference>(
     () => getLanguagePreference(),
   );
+  const [animations, setAnimations] = useState(readAnimationPreferences);
   const [renderPerf, setRenderPerfState] = useState<RenderPerfLevel>(() => getRenderPerfLevel());
   const [themeSchedule, setThemeScheduleState] = useState(getThemeSchedule);
   const [themePreference, setThemePreferenceState] = useState<ThemePreference>(() => getThemePreference());
@@ -533,6 +537,7 @@ export function SettingsModal({
     const refresh = (event: Event) => {
       setLanguagePreferenceState(getLanguagePreference()); setThemePreferenceState(getThemePreference());
       setThemeScheduleState(getThemeSchedule()); setRenderPerfState(getRenderPerfLevel());
+      setAnimations(readAnimationPreferences());
       const settings = (event as CustomEvent<Partial<api.UiSettings> | undefined>).detail;
       if (settings) setUiSettingsState(previous => ({ ...previous, ...settings }));
       void window.electronAPI.getZoomLevel().then(level => {
@@ -2846,6 +2851,19 @@ export function SettingsModal({
                   </div>
                 </div>
 
+              </section>
+              <section className={settingsRows.group}>
+                <h3>{t('settings.app.animations.title')}</h3>
+                {(['modalAnimation', 'sendAnimation'] as const).map(field => (
+                  <div key={field} className={[settingsRows.row, appLayout.animationRow].join(' ')} data-settings-field={field}>
+                    <span className={settingsRows.label}>{t(APP_SETTING_KEYS[field])}</span>
+                    <SegmentedControl accent label={t(APP_SETTING_KEYS[field])} value={animations[field]}
+                      options={animationOptions(field, t)} onChange={value => {
+                        try { saveAppLocalSetting(field, value); }
+                        catch { toast.error(t('settings.toasts.saveSettingFailed')); }
+                      }} />
+                  </div>
+                ))}
               </section>
               <section className={settingsRows.group}>
                 <h3>{t('settings.app.layout.chat')}</h3>

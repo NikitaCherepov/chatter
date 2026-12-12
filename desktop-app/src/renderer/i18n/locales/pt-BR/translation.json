@@ -628,6 +628,15 @@
       "startAtLogin": "Abrir o Chatter ao entrar no Windows",
       "startupInstalledOnly": "Disponível no aplicativo instalado.",
       "startupError": "Não foi possível acessar as configurações de inicialização do Windows.",
+      "animations": {
+        "title": "Animações",
+        "modal": "Abertura de janelas",
+        "modalStandard": "Padrão",
+        "modalEffect": "Do centro",
+        "send": "Envio de mensagens",
+        "sendStandard": "Padrão",
+        "sendEffect": "Com voo"
+      },
       "interfaceLanguage": "Idioma da interface",
       "theme": "Modo de cor",
       "themeSystem": "Sistema",

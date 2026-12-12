@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type CSSProperties, type ComponentProps } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AnimatePresence } from 'framer-motion';
+import { SegmentedControl } from './SegmentedControl';
 import { Select } from './Select';
 import { ConfirmDialog } from './ConfirmDialog';
 import { ConfirmationCard } from './ConfirmationCard';
@@ -148,14 +149,9 @@ export function ChatLayoutPanel({
             {fields.map(key => (
               <fieldset key={key} className={s.field} disabled={saving}>
                 <legend>{t(`chatLayout.fields.${key}`)}</legend>
-                <div className={s.segments}>
-                  {CHAT_LAYOUT_OPTIONS[key].map(value => (
-                    <button type="button" key={value} aria-pressed={draft[key] === value}
-                      onClick={() => setEdited({ ...draft, [key]: value })}>
-                      {t(`chatLayout.options.${value}`)}
-                    </button>
-                  ))}
-                </div>
+                <SegmentedControl value={draft[key]}
+                  options={CHAT_LAYOUT_OPTIONS[key].map(value => ({ value, label: t('chatLayout.options.' + value) }))}
+                  onChange={value => setEdited({ ...draft, [key]: value })} />
               </fieldset>
             ))}
           </div>

@@ -19,6 +19,8 @@ const characterChatWriter = apiFile.slice(apiFile.indexOf('export async function
 const chatCreationWriter = apiFile.slice(apiFile.indexOf('export type CreateChatOptions'),apiFile.indexOf('export async function forkChatFromMessage'));
 const apiSource = `
 export const API_BASE='fixture';
+export const loadTokens=()=>null;
+export const captureDesktopRequestScope=()=>{const account=window.testAccount;return ()=>account===window.testAccount;};
 export const getUiSettings=async()=>{const user=window.testAccount;if(window.delaySettingsRead)await window.delaySettingsRead;return {settings:structuredClone(window.ui[user])};};
 export const setUiSettings=async patch=>{const user=window.testAccount;window.uiWrites.push({user,patch});if(window.failSettingsSave){window.failSettingsSave=false;throw new Error('fixture failure');}window.ui[user]={...window.ui[user],...patch};return {settings:structuredClone(window.ui[user]),ok:true};};
 export const setUserLanguage=async language=>{window.languageWrites.push({user:window.testAccount,language});return {ok:true,language};};
@@ -94,6 +96,7 @@ export const getMemoryPreferences=async()=>({preferences:window.memoryPreference
 export const getSubagentCatalog=async()=>({agents:[{id:'search',name:'Fixture search',description:'Fixture description',icon:'globe'}]});
 export const fetchQuota=async()=>{if(window.delayQuota)await window.delayQuota;return {billing_mode:'tokens',percent:25,tokens:{used:25,quota:100},cost:{used:0,quota:0},resets_at:123456,quota:null};};
 export const generateTts=async()=>{throw new Error('No audio generation in settings tests');};export const fetchAudioBuffer=generateTts;export const fetchTtsVoicePreview=generateTts;
+export const streamServerTts=generateTts, finishServerTtsStream=generateTts;
 export const resolveAuthenticatedAssetUrl=value=>value;
 `;
 const authSource = "import React from 'react';export const TestAuth=React.createContext(null);export const useAuth=()=>React.useContext(TestAuth);";
@@ -194,8 +197,12 @@ app.whenReady().then(async()=>{
  const named=label=>theme.executeJavaScript('Array.from(document.querySelectorAll("button")).find(button=>button.textContent==='+JSON.stringify(label)+').click()',true);
  const resource=async(section,operation,params={},gesture=false)=>{await theme.executeJavaScript('window.resourceValue=undefined;window.resourceError=undefined;void window.chatter.requestSettings('+JSON.stringify(section)+','+JSON.stringify(operation)+','+JSON.stringify(params)+').then(value=>{window.resourceValue=value},error=>{window.resourceError=error.message});void 0',gesture);
   await until(async()=>await js('window.resourceValue!==undefined||window.resourceError!==undefined'));const error=await js('window.resourceError');if(error)throw new Error(error);return js('window.resourceValue');};
- await until(async()=>await js('!!document.getElementById("open")'));await click('open');await until(()=>settings?.editor?.fields.length===14);
+ await until(async()=>await js('!!document.getElementById("open")'));await click('open');await until(()=>settings?.editor?.fields.some(field=>field.id==='sendAnimation'));
  assert.equal(settings.editor.dirty,false);assert.equal(await host.webContents.executeJavaScript('window.uiWrites.length'),0);
+ assert.equal(await js(element('setting-app-modalAnimation')+'.value'),'center');
+ assert.equal(await js(element('setting-app-sendAnimation')+'.value'),'flight');
+ await input('setting-app-sendAnimation','standard');await until(()=>settings.editor.dirty);await named('Save');await until(()=>!settings.editor.busy&&!settings.editor.dirty);
+ assert.equal(await host.webContents.executeJavaScript('localStorage.getItem("chatter_sendAnimation")'),'standard');
  await click('setting-app-themeSoundEnabled');await until(()=>settings.editor.dirty);await named('Save');await until(()=>!settings.editor.busy&&!settings.editor.dirty);
  assert.equal(await host.webContents.executeJavaScript('JSON.parse(localStorage.getItem("chatter_theme_effects")).soundEnabled'),true);
  await click('setting-app-themeSoundEnabled');await until(()=>settings.editor.dirty);await named('Save');await until(()=>!settings.editor.busy&&!settings.editor.dirty);

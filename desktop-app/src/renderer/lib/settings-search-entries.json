@@ -134,6 +134,16 @@
   },
   {
     "section": "app",
+    "key": "settings.app.animations.modal",
+    "relatedKeys": ["settings.app.animations.title", "settings.app.animations.modalStandard", "settings.app.animations.modalEffect"]
+  },
+  {
+    "section": "app",
+    "key": "settings.app.animations.send",
+    "relatedKeys": ["settings.app.animations.title", "settings.app.animations.sendStandard", "settings.app.animations.sendEffect"]
+  },
+  {
+    "section": "app",
     "key": "settings.app.layout.history",
     "relatedKeys": [
       "settings.app.layout.renderHelp",

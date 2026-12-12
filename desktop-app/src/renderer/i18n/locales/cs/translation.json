@@ -1131,6 +1131,15 @@
       "startAtLogin": "Spustit Chatter při přihlášení do Windows",
       "startupInstalledOnly": "Dostupné v nainstalované aplikaci.",
       "startupError": "Nastavení spouštění ve Windows se nepodařilo otevřít.",
+      "animations": {
+        "title": "Animace",
+        "modal": "Otevírání dialogů",
+        "modalStandard": "Běžné",
+        "modalEffect": "Ze středu",
+        "send": "Odesílání zprávy",
+        "sendStandard": "Běžné",
+        "sendEffect": "S přeletem"
+      },
       "interfaceLanguage": "Jazyk rozhraní",
       "theme": "Barevný režim",
       "themeSystem": "Systém",

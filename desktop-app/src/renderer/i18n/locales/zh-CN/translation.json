@@ -628,6 +628,15 @@
       "startAtLogin": "登录 Windows 时打开 Chatter",
       "startupInstalledOnly": "可在已安装的应用中使用。",
       "startupError": "无法访问 Windows 启动设置。",
+      "animations": {
+        "title": "动画",
+        "modal": "弹窗打开方式",
+        "modalStandard": "常规",
+        "modalEffect": "从中心展开",
+        "send": "发送消息",
+        "sendStandard": "常规",
+        "sendEffect": "飞入"
+      },
       "interfaceLanguage": "界面语言",
       "theme": "颜色模式",
       "themeSystem": "跟随系统",

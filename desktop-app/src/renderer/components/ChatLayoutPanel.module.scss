@@ -49,42 +49,11 @@
 .field output { margin-inline-start: 8px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .field input[type='range'] { width: 100%; min-height: 34px; margin: 0; accent-color: var(--accent); }
 
-.segments {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 3px;
-  padding: 3px;
-  border: 1px solid var(--border-light);
-  border-radius: var(--appearance-radius, 8px);
-  background: var(--bg-secondary);
-}
-
-.segments button,
 .template {
   font: inherit;
   color: var(--text-secondary);
   cursor: pointer;
   border-radius: var(--appearance-radius, 8px);
-}
-
-.segments button {
-  flex: 1 0 auto;
-  min-height: 29px;
-  border: 1px solid transparent;
-  padding: 4px 8px;
-  background: transparent;
-}
-
-.segments button:not(:disabled):hover { background: var(--bg-modal-hover); }
-.segments button:disabled { opacity: .65; cursor: default; }
-.segments button[aria-pressed='true'] {
-  border-color: var(--border-light);
-  background: var(--bg-primary);
-  color: var(--text-primary);
-  font-weight: 600;
-}
-
-.template {
   display: grid;
   gap: 9px;
   text-align: start;

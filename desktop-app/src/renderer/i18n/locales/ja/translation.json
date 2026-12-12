@@ -628,6 +628,15 @@
       "startAtLogin": "Windows にサインインしたときに Chatter を開く",
       "startupInstalledOnly": "インストール済みのアプリで利用できます。",
       "startupError": "Windows のスタートアップ設定にアクセスできませんでした。",
+      "animations": {
+        "title": "アニメーション",
+        "modal": "ダイアログの表示",
+        "modalStandard": "標準",
+        "modalEffect": "中央から拡大",
+        "send": "メッセージの送信",
+        "sendStandard": "標準",
+        "sendEffect": "飛び込む"
+      },
       "interfaceLanguage": "インターフェース言語",
       "theme": "カラーモード",
       "themeSystem": "システム",

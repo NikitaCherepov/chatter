@@ -1,4 +1,5 @@
 import * as api from './api';
+import { readAnimationPreferences, setAnimationPreference } from './animation-preferences';
 import { getLanguagePreference, isLanguagePreference, setLanguagePreference } from '../i18n';
 import { getThemePreference, getThemeSchedule, setThemePreference, setThemeSchedule } from './theme';
 import { getRenderPerfLevel, setRenderPerfLevel } from './renderPerf';
@@ -43,6 +44,7 @@ export function saveAppLocalSetting(field: string, value: SettingValue) {
     setThemeEffectsPreferences({[THEME_EFFECT_FIELDS[field as keyof typeof THEME_EFFECT_FIELDS]]:value});changed();return;
   }
   if (field === 'theme' && (value === 'system' || value === 'light' || value === 'dark' || value === 'schedule')) setThemePreference(value);
+  else if (field === 'modalAnimation' || field === 'sendAnimation') setAnimationPreference(field, value);
   else if (field === 'renderPerf' && (value === 'low' || value === 'medium' || value === 'high' || value === 'ultra')) setRenderPerfLevel(value);
   else if ((field === 'lightFrom' || field === 'darkFrom') && typeof value === 'string' && /^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/.test(value))
     setThemeSchedule({ ...getThemeSchedule(), [field === 'lightFrom' ? 'light' : 'dark']: value });
@@ -52,6 +54,6 @@ export function saveAppLocalSetting(field: string, value: SettingValue) {
 export function readLocalAppSettings(): Record<string, SettingValue> {
   const schedule = getThemeSchedule();
   const effects=readThemeEffectsPreferences();
-  return { language: getLanguagePreference(), theme: getThemePreference(), lightFrom: schedule.light, darkFrom: schedule.dark, renderPerf: getRenderPerfLevel(),
+  return { ...readAnimationPreferences(), language: getLanguagePreference(), theme: getThemePreference(), lightFrom: schedule.light, darkFrom: schedule.dark, renderPerf: getRenderPerfLevel(),
     ...Object.fromEntries(Object.entries(THEME_EFFECT_FIELDS).map(([field,key])=>[field,effects[key]])) };
 }
