@@ -69,7 +69,23 @@ export function interactiveDocument(input: InteractiveInput, runtime: string, pa
   const assets=JSON.stringify(Object.keys(input.project?.assets??{})).replace(/</g,'\\u003c');
   const background = input.dark ? '#151f2c' : '#ffffff';
   const foreground = input.dark ? '#e4edf9' : '#0f1d30';
-  const head = `<!doctype html><html><head><meta charset="utf-8"><meta name="chatter-theme-language" content="${input.language}"><meta name="referrer" content="no-referrer"><script>${lockdown}</script><style>:root{color-scheme:${input.dark ? 'dark' : 'light'}}html{height:100%;margin:0;padding:0;overflow:auto}body{margin:0;padding:0;min-height:100%;display:flow-root;box-sizing:border-box;background:${background};color:${foreground};font:14px/1.5 system-ui,sans-serif;overflow-wrap:anywhere}*{box-sizing:border-box}button,input,select,textarea{font:inherit}img,svg,canvas{max-width:100%}pre{white-space:pre-wrap}</style></head><body>`;
+  // Only snippets get default controls. A theme or widget owns its entire page.
+  const snippet = input.bridge ? '' : `
+    html{height:auto;scrollbar-width:thin}
+    body{min-height:0;background:light-dark(#fff,#151f2c);color:light-dark(#0f1d30,#e4edf9)}
+    :root{--accent:light-dark(#16385d,#91b9ed);--line:light-dark(#c5d3e2,#41546e);accent-color:var(--accent)}
+    :where(button,select,textarea,input:not([type=checkbox],[type=radio],[type=range],[type=color],[type=file])){
+      max-width:100%;padding:.46em .86em;border:1px solid var(--line);border-radius:8px;
+      color:inherit;background:light-dark(#fff,#1c2a3c)
+    }
+    :where(button,select,input[type=button],input[type=submit]):enabled{cursor:pointer}
+    :where(button:enabled:hover){border-color:var(--accent);background:light-dark(#edf3fa,#233750)}
+    :where(button:disabled){opacity:.55}
+    :where(input[type=checkbox],input[type=radio]){width:1.08em;height:1.08em;vertical-align:-.15em}
+    :where(:focus-visible){outline:2px solid var(--accent);outline-offset:2px}
+    @media(prefers-reduced-motion:no-preference){:where(button){transition:background .14s,border-color .14s}}
+  `;
+  const head = `<!doctype html><html><head><meta charset="utf-8"><meta name="chatter-theme-language" content="${input.language}"><meta name="referrer" content="no-referrer"><script>${lockdown}</script><style>:root{color-scheme:${input.dark ? 'dark' : 'light'}}html{height:100%;margin:0;padding:0;overflow:auto}body{margin:0;padding:0;min-height:100%;display:flow-root;box-sizing:border-box;background:${background};color:${foreground};font:14px/1.5 system-ui,sans-serif;overflow-wrap:anywhere}*{box-sizing:border-box}button,input,select,textarea{font:inherit}img,svg,canvas{max-width:100%}pre{white-space:pre-wrap}${snippet}</style></head><body>`;
   if (input.language === 'html') return `${head}<script type="application/json" id="theme-assets">${assets}</script>${input.project ? input.project.files[input.project.entry] : input.source}</body></html>`;
   const payload = JSON.stringify({ source: input.source, project: input.project, packages, errorLabel: input.errorLabel })
     .replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');

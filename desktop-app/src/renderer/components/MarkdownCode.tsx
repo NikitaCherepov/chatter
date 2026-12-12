@@ -2,6 +2,8 @@ import React, { lazy, Suspense, useContext, useEffect, useMemo, useState } from 
 import type { ExtraProps } from 'react-markdown';
 import { useTranslation } from 'react-i18next';
 import type { InteractiveLanguage } from '../../main/interactive-types';
+import { Icon } from './Icon';
+import { MessageCopyButton } from './MessageCopyButton';
 import { InteractivePreview } from './InteractivePreview';
 import { QuestionnaireBlock } from './Questionnaire';
 import { MessageDiagram } from './MessageDiagram';
@@ -27,6 +29,7 @@ export function MarkdownCode({ className, children, node, ...props }: React.Comp
     : typeof properties['data-preview-source'] === 'string' ? properties['data-preview-source'] : text(node ?? {});
   const closed = properties['data-code-closed'] === 'yes' || properties['data-preview-closed'] === 'yes';
   const automatic = previewLanguage === 'interactive';
+  const [wrap, setWrap] = useState(false);
   const [showPreview, setShowPreview] = useState(automatic);
   const [approvedSource, setApprovedSource] = useState<string | null>(null);
   const sourceKey = `${previewLanguage}\u0000${source}`;
@@ -58,20 +61,26 @@ export function MarkdownCode({ className, children, node, ...props }: React.Comp
   if (!isBlock) return <code className={s.inlineCode} {...props}>{children}</code>;
 
   const displayCode = rendered?.text ?? source;
-  return <div className={s.codeBlockWrapper} data-code-language={lang || 'text'}>
-    <div className={s.codeBlockHeader}>
+  const live = showPreview && !!previewLanguage && closed && opened;
+  const actions = <>
+    {previewLanguage && <button type="button" className={s.copyBtn} disabled={!closed} onClick={() => {
+      setApprovedSource(sourceKey); setShowPreview(value => opened ? !value : true);
+    }}><Icon name={showPreview ? 'code' : 'monitor'} size={15} />
+      {t(showPreview ? 'interactivePreview.code' : 'interactivePreview.preview')}</button>}
+    {!showPreview && <button type="button" className={s.copyBtn} aria-pressed={wrap}
+      title={t('interactivePreview.wrap')} aria-label={t('interactivePreview.wrap')}
+      onClick={() => setWrap(value => !value)}><Icon name="wrap" size={16} /></button>}
+    <MessageCopyButton className={s.copyBtn} text={displayCode} />
+  </>;
+  return <div className={s.codeBlockWrapper} data-code-language={lang || 'text'} data-live={live || undefined}>
+    {!live && <div className={s.codeBlockHeader}>
       <span className={s.codeLang}>{lang || 'text'}</span>
-      <div className={s.codeActions}>
-        {previewLanguage && <button type="button" className={s.copyBtn} disabled={!closed} onClick={() => {
-          setApprovedSource(sourceKey); setShowPreview(value => opened ? !value : true);
-        }}>{t(showPreview ? 'interactivePreview.code' : 'interactivePreview.preview')}</button>}
-        <button type="button" className={s.copyBtn} onClick={() => void navigator.clipboard.writeText(displayCode).catch(() => {})}>{t('common.copy')}</button>
-      </div>
-    </div>
+      <div className={s.codeActions}>{actions}</div>
+    </div>}
     {automatic && !closed && showPreview && <p className={s.previewPending}>{t('interactivePreview.waiting')}</p>}
-    {opened && closed && previewLanguage && <InteractivePreview source={source} language={previewLanguage} visible={showPreview} />}
+    {opened && closed && previewLanguage && <InteractivePreview source={source} language={previewLanguage} visible={showPreview} actions={actions} />}
     <div hidden={showPreview && !!previewLanguage}>
-      <pre>{highlightedHtml !== null
+      <pre data-wrap={wrap || undefined}>{highlightedHtml !== null
         ? <code className={className} dangerouslySetInnerHTML={{ __html: highlightedHtml }} />
         : <code className={className} {...props}>{rendered ? rendered.text : children}</code>}</pre>
     </div>

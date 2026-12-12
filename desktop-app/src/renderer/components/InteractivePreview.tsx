@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import type { InteractiveLanguage, InteractiveStatus,InteractiveFailure } from '../../main/interactive-types';
 import type { AppearanceProject } from '../lib/appearance-project';
 import { canReadAppearanceRequest, type AppearanceShellAction, type AppearanceShellState, type AppearanceBridgeRequest } from '../../main/appearance-shell-types';
+import { Icon } from './Icon';
 import s from './InteractivePreview.module.scss';
 import { appearanceSpeechLevel } from '../lib/appearance-speech';
 import { ttsSubscribePlaybackLevel } from '../lib/tts';
@@ -28,10 +29,11 @@ type AppearanceBridge = {
   onCaptureReady?:(capture:(()=>Promise<string|null>)|null)=>void;
 };
 
-export function InteractivePreview({ source, language, visible, appearance, project, themeId, sample = false }: {
+export function InteractivePreview({ source, language, visible, actions, appearance, project, themeId, sample = false }: {
   source: string;
   language: InteractiveLanguage;
   visible: boolean;
+  actions?: ReactNode;
   appearance?: AppearanceBridge;
   project?: AppearanceProject;
   themeId?: string;
@@ -54,6 +56,7 @@ export function InteractivePreview({ source, language, visible, appearance, proj
   const [run, setRun] = useState(0);
   const [stopped, setStopped] = useState(false);
   const [phase, setPhase] = useState('loading');
+  const [contentHeight, setContentHeight] = useState<number>();
   const [expanded, setExpanded] = useState(false);
   const errorLabel = t('interactivePreview.error');
   const available = typeof window.electronAPI?.interactiveCreate === 'function';
@@ -72,6 +75,7 @@ export function InteractivePreview({ source, language, visible, appearance, proj
     if (!available || !startVisible || stopped) return;
     let disposed = false;
     setPhase('loading');
+    setContentHeight(undefined);
     // Capabilities belong to this running preview. A parent refresh must not
     // discard them while the subscribed theme is still mounted.
     if (bridge) appearanceRef.current?.onAction({ type: 'confirmationPresentation', custom: false });
@@ -89,6 +93,7 @@ export function InteractivePreview({ source, language, visible, appearance, proj
       setPhase('failed');appearanceRef.current?.onFailure(failure);
     };
     const applyStatus = (status: InteractiveStatus) => {
+      if (!bridge && status.contentHeight !== undefined) setContentHeight(status.contentHeight || undefined);
       if(status.hovered!==undefined)appearanceRef.current?.onHover?.(status.hovered);
       if(status.visible!==undefined)appearanceRef.current?.onVisibility?.(status.visible);
       if(status.visible)publishSpeechLevel.current?.();
@@ -254,6 +259,13 @@ export function InteractivePreview({ source, language, visible, appearance, proj
           if (/(auto|scroll|hidden|clip)/.test(style.overflowX)) { left = Math.max(left, bounds.left); right = Math.min(right, bounds.right); }
           if (/(auto|scroll|hidden|clip)/.test(style.overflowY)) { top = Math.max(top, bounds.top); bottom = Math.min(bottom, bounds.bottom); }
         }
+        // The floating composer is a sibling of the scroll area, so overflow
+        // clipping alone never excludes it from a native view's rectangle.
+        if (!bridge && !expanded) {
+          const dock = element.closest('[data-chat-messages]')?.parentElement
+            ?.querySelector('[data-chat-composer-dock]')?.getBoundingClientRect();
+          if (dock?.height && dock.right > left && dock.left < right) bottom = Math.min(bottom, dock.top - 1);
+        }
         const modal = [...document.querySelectorAll<HTMLElement>('[aria-modal="true"]')].some(node => node !== overlay.current && !node.contains(element)
           && node.getClientRects().length && getComputedStyle(node).visibility !== 'hidden' && getComputedStyle(node).display !== 'none');
         // Native WebContentsView sits above DOM z-index. Yield its surface while a
@@ -268,9 +280,14 @@ export function InteractivePreview({ source, language, visible, appearance, proj
           const box = layer.getBoundingClientRect();
           return box.right > left && box.left < right && box.bottom > top && box.top < bottom;
         });
+        // Backdrops without a dialog role (including settings) still intercept
+        // pointer events in the DOM. Keep their controls above inline snippets.
+        const front = !bridge && !expanded && right > left && bottom > top
+          ? document.elementFromPoint((left + right) / 2, (top + bottom) / 2) : null;
         const placement = { id: previewId,
+          dark: bridge ? undefined : document.documentElement.dataset.theme === 'dark',
           expanded: expanded && visible,
-          visible: visible && !stopped && phase !== 'failed' && phase !== 'stopped' && !modal && !covered
+          visible: visible && !stopped && phase !== 'failed' && phase !== 'stopped' && !modal && !covered && (!front || element.contains(front))
             && getComputedStyle(element).visibility !== 'hidden'
             && right > left && bottom > top && element.getClientRects().length > 0,
           bounds: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
@@ -284,25 +301,34 @@ export function InteractivePreview({ source, language, visible, appearance, proj
     };
     frame = requestAnimationFrame(sync);
     return () => cancelAnimationFrame(frame);
-  }, [available, visible, stopped, phase, expanded]);
+  }, [available, visible, stopped, phase, expanded, bridge]);
 
   const status = (!available || phase !== 'ready') && <p role={phase === 'failed' ? 'alert' : undefined}>
     {t(!available ? 'interactivePreview.desktopOnly' : stopped || phase === 'stopped' ? 'interactivePreview.stopped' : phase === 'failed' ? 'interactivePreview.error' : 'interactivePreview.loading')}
   </p>;
   const controls = <>
-    <button type="button" onClick={() => { setStopped(false); setRun(value => value + 1); }}>{t('interactivePreview.restart')}</button>
-    <button type="button" disabled={stopped} onClick={() => { setStopped(true); setPhase('stopped'); }}>{t('interactivePreview.stop')}</button>
+    <button type="button" title={t('interactivePreview.restart')} aria-label={t('interactivePreview.restart')}
+      onClick={() => { setStopped(false); setRun(value => value + 1); }}><Icon name="restart" size={16} /></button>
+    <button type="button" disabled={stopped || phase === 'stopped'} title={t('interactivePreview.stop')} aria-label={t('interactivePreview.stop')}
+      onClick={() => { setStopped(true); setPhase('stopped'); }}><Icon name="stop" size={16} /></button>
   </>;
+  const label = <span className={s.label} title={t('interactivePreview.isolated')}>
+    <Icon name="shield" size={16} />{t('interactivePreview.title')}
+  </span>;
   return <>
   <section className={`${s.preview} ${appearance ? s.embedded : ''}`} hidden={!visible} aria-hidden={expanded && visible ? true : undefined} data-interactive-preview>
     {!appearance && <div className={s.toolbar}>
-      <span>{t('interactivePreview.isolated')}</span>
+      {label}
       <div>
-        <button ref={expandButton} type="button" onClick={() => setExpanded(true)}>{t('interactivePreview.expand')}</button>
-        {controls}
+        {actions}
+        {available && <>{controls}
+          <button ref={expandButton} type="button" title={t('interactivePreview.expand')} aria-label={t('interactivePreview.expand')}
+            onClick={() => setExpanded(true)}><Icon name="expand" size={16} /></button>
+        </>}
       </div>
     </div>}
-    <div ref={slot} className={s.slot}>
+    <div ref={slot} className={s.slot} style={!bridge && !status && contentHeight ? { height: contentHeight } : undefined}
+      data-status={status ? phase : undefined}>
       {status}
     </div>
   </section>
@@ -311,7 +337,7 @@ export function InteractivePreview({ source, language, visible, appearance, proj
       onMouseDown={event => { if (event.target === event.currentTarget) setExpanded(false); }}>
       <section className={s.dialog}>
         <div className={s.toolbar}>
-          <span>{t('interactivePreview.isolated')}</span>
+          {label}
           <div>{controls}<button ref={closeButton} type="button" onClick={() => setExpanded(false)}>{t('interactivePreview.collapse')}</button></div>
         </div>
         <div ref={expandedSlot} className={s.expandedSlot}>{status}</div>

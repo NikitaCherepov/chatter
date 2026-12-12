@@ -4,6 +4,7 @@ export type InteractiveBounds = { x: number; y: number; width: number; height: n
 export type InteractiveStatus = {
   id: string;
   phase: 'loading' | 'ready' | 'stopped' | 'failed';
+  contentHeight?: number;
   escape?: boolean;
   reset?: boolean;
   confirmations?: boolean;
@@ -36,5 +37,6 @@ export type InteractivePlacement = {
   visible: boolean;
   bounds: InteractiveBounds;
   clip: InteractiveBounds;
+  dark?: boolean;
   expanded?: boolean;
 };

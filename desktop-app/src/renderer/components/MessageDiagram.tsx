@@ -1,3 +1,4 @@
+import { MessageCopyButton } from './MessageCopyButton';
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
@@ -20,7 +21,6 @@ function Diagram({ source, diagram }: { source: string; diagram: DiagramData }) 
   const [failed, setFailed] = useState(false);
   const [code, setCode] = useState(false);
   const [expanded, setExpanded] = useState(false);
-  const [copied, setCopied] = useState(false);
   const root = useRef<HTMLElement>(null), dialog = useRef<HTMLDivElement>(null);
   const expandButton = useRef<HTMLButtonElement>(null), closeButton = useRef<HTMLButtonElement>(null);
   const title = diagram.title || t(`diagram.${diagram.type}`);
@@ -68,7 +68,7 @@ function Diagram({ source, diagram }: { source: string; diagram: DiagramData }) 
     <section className={s.card} ref={root} data-message-diagram>
       <div className={s.toolbar}><strong>{title}</strong><div>
         <button type="button" onClick={() => setCode(v => !v)}>{t(code ? 'diagram.preview' : 'diagram.code')}</button>
-        <button type="button" onClick={() => { void navigator.clipboard.writeText(source).then(() => setCopied(true)).catch(() => {}); }}>{t(copied ? 'diagram.copied' : 'common.copy')}</button>
+        <MessageCopyButton text={source} />
         <button ref={expandButton} type="button" disabled={!layout} onClick={() => setExpanded(true)}>{t('diagram.expand')}</button>
       </div></div>
       {code || failed ? <pre><code>{source}</code></pre> : picture()}

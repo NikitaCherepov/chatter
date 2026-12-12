@@ -4,6 +4,8 @@ import { MessageMarkdown } from './MessageMarkdown';
 import { isMessageImageUrl } from '../lib/remark-message-images';
 import { Icon } from './Icon';
 import { Tooltip } from './Tooltip';
+import { useTranslation } from 'react-i18next';
+import { MessageCopyButton } from './MessageCopyButton';
 import { MarkdownCode } from './MarkdownCode';
 import { MarkdownSearchContext } from './MarkdownSearchContext';
 import { ImageClickContext, MarkdownImage } from './MessageImage';
@@ -76,8 +78,33 @@ function MarkdownLink({ href, children, node }: React.ComponentProps<'a'> & Extr
     target="_blank" rel="noopener noreferrer" title={href}>{children}</a>;
 }
 
+function MessageTable({ children }: React.ComponentProps<'table'>) {
+  const ref = React.useRef<HTMLTableElement>(null);
+  const rows = () => Array.from(ref.current?.rows ?? [], row =>
+    Array.from(row.cells, cell => cell.innerText.replace(/[\t\r\n]+/g, ' ').trim()).join('\t')
+  ).join('\n');
+  return <div className={s.tableWrapper}>
+    <div className={s.tableBlock}>
+      <table ref={ref}>{children}</table>
+      <MessageCopyButton className={s.copyBtn} text={rows} />
+    </div>
+  </div>;
+}
+
+function MessageCallout({ children, node }: React.ComponentProps<'aside'> & ExtraProps) {
+  const { t } = useTranslation();
+  const kind = String(node?.properties?.['data-message-callout']);
+  return <aside data-message-callout={kind}>
+    <div className={s.calloutTitle}>
+      <Icon name={kind === 'tip' ? 'idea' : kind === 'warning' || kind === 'caution' ? 'warning' : 'info'} size={17} />
+      {t(`messageCallout.${kind}`)}
+    </div>
+    {children}
+  </aside>;
+}
+
 export function MarkdownRenderer({ content, className, highlightQuery = '', onImageClick, questionnaire, onMessageLink, deferOffscreen = false }: MarkdownRendererProps) {
-  const components = useMemo<Components>(() => ({ img: MarkdownImage, code: MarkdownCode, a: MarkdownLink }), []);
+  const components = useMemo<Components>(() => ({ img: MarkdownImage, code: MarkdownCode, a: MarkdownLink, table: MessageTable, aside: MessageCallout }), []);
   return <MarkdownSearchContext.Provider value={highlightQuery}>
     <QuestionnaireContext.Provider value={questionnaire}>
       <ImageClickContext.Provider value={onImageClick}>

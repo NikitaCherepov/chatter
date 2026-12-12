@@ -23,6 +23,6 @@ export const PopoverSurface = forwardRef<HTMLDivElement, HTMLAttributes<HTMLDivE
       return () => { cancelled = true; };
     }, [present, safeToRemove]);
 
-    return <div {...props} ref={ref} {...(present ? {} : { inert: '' })} />;
+    return <div data-native-overlay {...props} ref={ref} {...(present ? {} : { inert: '' })} />;
   },
 );

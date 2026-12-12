@@ -374,7 +374,7 @@ export function SelectControl({
         <Dropdown
           ref={dropdownRef}
           className={useTopLayer ? s.dropdown + ' ' + s.floatingDropdown : s.dropdown}
-          data-native-overlay={!inline || undefined}
+          data-native-overlay
         >
           {searchable && (
             <div className={s.searchWrap}>

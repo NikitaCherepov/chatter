@@ -69,6 +69,22 @@ app.whenReady().then(async () => {
   manager.place(host.webContents, { id: preview.id, visible: true, bounds: { x: 10, y: 50, width: 400, height: 360 }, clip: { x: 10, y: 120, width: 400, height: 150 } });
   assert.deepEqual(host.contentView.children[0].getBounds(), { x: 10, y: 120, width: 400, height: 150 });
   assert.equal(host.contentView.children[0].children[0].getBounds().y, -70);
+  const inlineHeights = [];
+  const originalSend = host.webContents.send;
+  host.webContents.send = function(channel, payload) {
+    if (channel === 'interactive-preview:status' && payload.contentHeight) inlineHeights.push(payload.contentHeight);
+    return originalSend.call(this, channel, payload);
+  };
+  // A hidden test window only draws a frame when asked to capture it.
+  for (const height of [96, 420, 96]) {
+    const count = inlineHeights.length;
+    await preview.contents.executeJavaScript(`document.getElementById('root').style.height='${height}px'`);
+    await until(async () => {
+      await preview.contents.capturePage();
+      return inlineHeights.length > count && inlineHeights.at(-1) === height;
+    }, 3500);
+  }
+  host.webContents.send = originalSend;
   const processId = preview.contents.getOSProcessId();
   manager.place(host.webContents, { id: preview.id, visible: true, expanded: true,
     bounds: { x: 20, y: 70, width: 900, height: 600 }, clip: { x: 20, y: 70, width: 900, height: 600 } });

@@ -34,6 +34,7 @@ type Entry = {
   failureStack?:string;
   isolated: Session;
   expanded?: boolean;
+  dark?: boolean;
   appearance?: { state?: AppearanceShellState; window: number; count: number; handlesNavigation?: boolean; handlesConfirmations?: boolean };
   cleanup: () => void;
   imageRequests: Map<string, { request: AppearanceImageRequest; controller: AbortController; resolve: (url: string | null) => void }>;
@@ -158,6 +159,7 @@ export class InteractivePreviews {
       webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
     }) : ownerWindow;
     const view = new WebContentsView({ webPreferences: {
+      enablePreferredSizeMode: !input.bridge,
       session: isolated, sandbox: true, contextIsolation: true, nodeIntegration: false,
       nodeIntegrationInSubFrames: false, nodeIntegrationInWorker: false, webSecurity: true,
       webviewTag: false, allowRunningInsecureContent: false, navigateOnDragDrop: false, spellcheck: false,
@@ -348,6 +350,24 @@ export class InteractivePreviews {
         this.emit(entry, 'ready', { escape: true });
       }
     });
+    if (!entry.appearance) {
+      // Chromium reports the natural page height in DIP, including page zoom.
+      // Keep fullscreen layout out of the inline size and coalesce animated content.
+      let height = 0, sent = -1;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      contents.on('preferred-size-changed', (_, size) => {
+        if (!entry.visible || entry.expanded) return;
+        height = Math.min(8192, Math.round(size.height / contents.getZoomFactor()));
+        if (height === sent || timer) return;
+        timer = setTimeout(() => {
+          timer = undefined;
+          if (!entry.expanded && this.entries.has(id) && sent !== height) {
+            sent = height;
+            this.emit(entry, 'ready', { contentHeight: height });
+          }
+        }, 60);
+      });
+    }
     contents.on('unresponsive', () => this.remove(id, 'failed', true,'unresponsive'));
     contents.on('render-process-gone', (_event,details) => {
       entry.failureDetail=`${details.reason} (exitCode: ${details.exitCode})`;
@@ -405,6 +425,12 @@ export class InteractivePreviews {
       width: Math.max(1, Math.min(5000, Math.round(b.width * factor))),
       height: Math.max(1, Math.min(8192, Math.round(b.height * factor))) });
     entry.view.webContents.setZoomFactor(factor);
+    if (!entry.appearance && typeof payload.dark === 'boolean' && entry.dark !== payload.dark) {
+      entry.dark = payload.dark;
+      void entry.view.webContents.executeJavaScriptInIsolatedWorld(999, [{
+        code: `document.documentElement.style.colorScheme = '${entry.dark ? 'dark' : 'light'}'`,
+      }]).catch(() => {});
+    }
     this.syncTools(entry);
   }
 
@@ -647,7 +673,7 @@ export class InteractivePreviews {
 
   destroy(): void { for (const id of [...this.entries.keys()]) this.remove(id); }
 
-  private emit(entry: Entry, phase: InteractiveStatus['phase'], detail: Pick<InteractiveStatus, 'escape' | 'reset' | 'confirmations' | 'visible'|'hovered'|'reason'|'detail'|'stack'> = {}): void {
+  private emit(entry: Entry, phase: InteractiveStatus['phase'], detail: Pick<InteractiveStatus, 'contentHeight' | 'escape' | 'reset' | 'confirmations' | 'visible'|'hovered'|'reason'|'detail'|'stack'> = {}): void {
     if (!entry.owner.isDestroyed()) entry.owner.send('interactive-preview:status', {
       id: entry.id, phase:phase==='ready'&&entry.appearance&&!entry.ready?'loading':phase,
       // A load-time visibility event may not reach the owner. Ready must carry a complete snapshot.

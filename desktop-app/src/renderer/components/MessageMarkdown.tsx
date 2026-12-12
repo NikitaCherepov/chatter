@@ -22,16 +22,10 @@ export function MessageMarkdown({ content, className, highlightQuery = '', defer
   const containerRef = useRef<HTMLDivElement>(null);
   useDeferredMarkdown(containerRef, deferOffscreen && content.length >= 8_000, content);
   const components = useMemo<Components>(() => ({
-    // --- Code blocks ---
-
-    // --- Pre tag: render children directly (code block wrapper is handled above) ---
     pre({ children }) {
       return <>{children}</>;
     },
 
-    // --- Links ---
-
-    // --- Tables ---
     table({ children }) {
       return (
         <div className={s.tableWrapper}>
@@ -40,26 +34,22 @@ export function MessageMarkdown({ content, className, highlightQuery = '', defer
       );
     },
 
-    // --- Paragraphs ---
     p: MarkdownParagraph,
 
-    // --- Lists ---
-    ul({ children }) {
-      return <ul className={s.ul}>{children}</ul>;
+    ul({ children, className }) {
+      return <ul className={[s.ul, className].filter(Boolean).join(' ')}>{children}</ul>;
     },
-    ol({ children }) {
-      return <ol className={s.ol}>{children}</ol>;
+    ol({ children, className, start }) {
+      return <ol start={start} className={[s.ol, className].filter(Boolean).join(' ')}>{children}</ol>;
     },
-    li({ children }) {
-      return <li className={s.li}>{children}</li>;
+    li({ children, className }) {
+      return <li className={[s.li, className].filter(Boolean).join(' ')}>{children}</li>;
     },
 
-    // --- Blockquote ---
     blockquote({ children }) {
       return <blockquote className={s.blockquote}>{children}</blockquote>;
     },
 
-    // --- Headings ---
     h1({ children }) {
       return <h1 className={s.h1}>{children}</h1>;
     },
@@ -73,12 +63,10 @@ export function MessageMarkdown({ content, className, highlightQuery = '', defer
       return <h4 className={s.h4}>{children}</h4>;
     },
 
-    // --- Horizontal rule ---
     hr() {
       return <hr className={s.hr} />;
     },
 
-    // --- Strong / Em ---
     strong({ children }) {
       return <strong className={s.strong}>{children}</strong>;
     },

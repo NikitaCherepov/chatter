@@ -1,3 +1,4 @@
+import { MessageCopyButton } from './MessageCopyButton';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
@@ -22,7 +23,7 @@ export default function MessageChart({ source, closed }: { source: string; close
 function Chart({ chart, source }: { chart: ChartData; source: string }) {
   const { t, i18n } = useTranslation();
   const [view, setView] = useState<'chart' | 'table' | 'code'>('chart');
-  const [expanded, setExpanded] = useState(false), [copied, setCopied] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const [hidden, setHidden] = useState<number[]>([]);
   const dialog = useRef<HTMLDivElement>(null), expandButton = useRef<HTMLButtonElement>(null), closeButton = useRef<HTMLButtonElement>(null);
   const title = chart.title || t('chart.title');
@@ -82,7 +83,7 @@ function Chart({ chart, source }: { chart: ChartData; source: string }) {
     <section className={frame.card} data-message-chart>
       <div className={frame.toolbar}><strong>{title}</strong><div>
         {(['chart', 'table', 'code'] as const).map(mode => <button type="button" key={mode} aria-pressed={view === mode} onClick={() => setView(mode)}>{t(`chart.${mode}`)}</button>)}
-        <button type="button" onClick={() => { void navigator.clipboard.writeText(source).then(() => setCopied(true)).catch(() => {}); }}>{t(copied ? 'diagram.copied' : 'common.copy')}</button>
+        <MessageCopyButton text={source} />
         <button type="button" ref={expandButton} onClick={() => setExpanded(true)}>{t('diagram.expand')}</button>
       </div></div>
       {view === 'chart' ? picture() : view === 'table' ? table : <pre><code>{source}</code></pre>}

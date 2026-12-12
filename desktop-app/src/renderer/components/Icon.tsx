@@ -1,6 +1,16 @@
 import React from 'react';
 
 const PATHS = {
+  info: 'M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18 M12 11v5 M12 8h.01',
+  idea: 'M9 17c0-3-4-4-4-8a7 7 0 0 1 14 0c0 4-4 5-4 8H9z M10 21h4',
+  warning: 'M11 4a1.2 1.2 0 0 1 2 0l9 15a1 1 0 0 1-1 1.5H3A1 1 0 0 1 2 19z M12 10v4 M12 17h.01',
+  expand: 'M4 10V4h6 M14 4h6v6 M4 14v6h6 M14 20h6v-6',
+  restart: 'M4 4v6h6 M4 10a8.5 8.5 0 1 1 .7 6',
+  stop: 'M6 5h12a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Z',
+  next: 'm9 6 6 6-6 6',
+  back: 'm15 6-6 6 6 6',
+  survey: 'M9 5H5v16h14V5h-4 M9 3h6v4H9z M9 12h6 M9 16h4',
+  wrap: 'M3 6h18 M3 11h14a3 3 0 0 1 0 6h-5m3-3-3 3 3 3 M3 17h4',
   voice: 'M3 10v4 M7 6v12 M12 2v20 M17 6v12 M21 10v4',
   mic: 'M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0z M5 11a7 7 0 0 0 14 0 M12 18v4 M9 22h6',
   micOff: 'm3 3 18 18 M9 9v3a3 3 0 0 0 4 3 M10 3a3 3 0 0 1 5 2v5 M5 11a7 7 0 0 0 12 5 M19 11v1 M12 18v4 M9 22h6',
