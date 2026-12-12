@@ -41,8 +41,7 @@ function animateSend(layout: HTMLElement, origin: SendOrigin) {
   const startX = origin.x - (content.left - box.left);
   const startY = origin.y - (content.top - box.top);
   const hostBox = host.getBoundingClientRect();
-  const duration = Math.min(390, 285 + Math.abs(startX - box.left) * .09);
-  const travel = duration * .83;
+  const travel = Math.min(390, 285 + Math.abs(startX - box.left) * .09) * .83;
   const place = (x: number, y: number) => {
     copy.style.transform = 'translate3d(' + (x - hostBox.left) + 'px,' + (y - hostBox.top) + 'px,0)';
   };
@@ -54,8 +53,8 @@ function animateSend(layout: HTMLElement, origin: SendOrigin) {
     { backgroundColor: style.backgroundColor, borderRadius: style.borderRadius, clipPath: 'inset(0 round 0)' },
   ], { duration: travel * .78, easing: 'ease-out' });
 
-  // This is the same animation the arrival hook retargets on acknowledgement.
-  const animation = layout.animate([{ opacity: 0 }, { opacity: 0, offset: .83 }, { opacity: 1 }], { duration });
+  // Keep the real row hidden until the frame that removes the travelling copy.
+  const animation = layout.animate([{ opacity: 0 }, { opacity: 0 }], { duration: travel });
   let frame = 0;
   const clear = () => {
     cancelAnimationFrame(frame);
