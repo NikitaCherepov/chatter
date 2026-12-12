@@ -901,6 +901,7 @@ const MessageItem = React.memo(function MessageItem({
       <div className={s.bubbleWrap} data-empty-answer={msg.role === 'assistant' && !hasAnswerBody && !showReasoningDots || undefined}>
         <motion.div
           className={msg.role === 'user' && isOwnUser ? s.bubbleUser : s.bubble}
+          data-sent-text={msg.role === 'user' && isOwnUser && !isEditing && !msg.images?.length && !msg.attachments?.length && !msg.questionnaire_response || undefined}
           data-answer-bubble={msg.role === 'assistant' && hasAnswerBody || undefined}
           layout={isVariantMorphing ? 'size' : false}
           transition={{ layout: { duration: 0.12, ease: 'easeOut' } }}
@@ -1515,7 +1516,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   }, [connection.status, viewChatId, t, cancelVoiceReply, clearSendWatchdog, setMessages, setSending, setShowTyping, setStreamingMsgId, setStreamingState]);
   const [loadingMessages, setLoadingMessages] = useDesktopChatValue(desktopView,"loadingMessages",()=>(false));
   const historyReady = viewChatId !== null && messagesChatIdRef.current === viewChatId && !loadingMessages;
-  useMessageArrival(messages, viewChatId, historyReady);
+  const captureSendOrigin = useMessageArrival(messages, viewChatId, historyReady);
   const [loadingOlderMessages, setLoadingOlderMessages] = useDesktopChatValue(desktopView,"loadingOlderMessages",()=>(false));
   const [olderMessagesError, setOlderMessagesError] = useDesktopChatValue(desktopView,"olderMessagesError",()=>(false));
   const olderMessagesRequestRef = useRef<object | null>(null);
@@ -3913,6 +3914,10 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     const attachments = conversation ? {} : prepareComposerAttachments();
     if (!attachments) return;
 
+    const tempUserId = -Date.now();
+    if (textOverride === undefined && text && !hasImages && !hasDocuments) {
+      captureSendOrigin(tempUserId, textareaRef.current);
+    }
     const isVoice = voice !== undefined;
     if (!conversation) setInput('');
     setSending(true);
@@ -3934,7 +3939,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
       ? attachedImages.map((img) => ({ url: img.preview, type: 'user_photo' as const }))
       : undefined;
     const tempUserMsg: api.Message = {
-      id: -Date.now(), role: 'user', content: displayText, created_at: Math.floor(Date.now() / 1000),
+      id: tempUserId, role: 'user', content: displayText, created_at: Math.floor(Date.now() / 1000),
       images: tempUserImages,
       attachments: hasDocuments
         ? attachedDocuments.map((doc) => ({ name: doc.filename, size_bytes: doc.size_bytes, mime_type: '', extracted_text: '', url: '', filename: doc.filename }))
@@ -3993,7 +3998,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     }
     return true;
 
-  }, [expectedTypingIdentity, input, sending, viewChatId, desktopView.viewId, cancelVoiceReply, attachedImages, attachedDocuments, prepareComposerAttachments, preferredModel, handleIncomingDesktopAction, diceRollEnabled, startDiceRollAnimation, finishDiceRoll, diceStatus, diceMode, applyAvatarState, t, roomCreated, armSendWatchdog, clearSendWatchdog, setInput, setAttachedImages, setAttachedDocuments, setMessages, setSending, setShowTyping, setTypingIdentity]);
+  }, [captureSendOrigin, expectedTypingIdentity, input, sending, viewChatId, desktopView.viewId, cancelVoiceReply, attachedImages, attachedDocuments, prepareComposerAttachments, preferredModel, handleIncomingDesktopAction, diceRollEnabled, startDiceRollAnimation, finishDiceRoll, diceStatus, diceMode, applyAvatarState, t, roomCreated, armSendWatchdog, clearSendWatchdog, setInput, setAttachedImages, setAttachedDocuments, setMessages, setSending, setShowTyping, setTypingIdentity]);
 
   const handleQuestionnaireSubmit = useCallback(async (submission: QuestionnaireSubmission) => {
     if (!viewChatId || sending) throw new Error('chat_busy');

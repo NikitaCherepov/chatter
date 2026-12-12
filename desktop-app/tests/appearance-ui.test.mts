@@ -210,7 +210,16 @@ Element.prototype.animate=function(...args){
 function Conversation({mode='floating'}={}){
  const [items,setItems]=useState(()=>Array.from({length:60},(_,n)=>({id:n+1,content:'# Message '+(n+1)+'\n\n'+Array.from({length:12},()=> 'A paragraph with **formatting** and words to wrap.').join('\n\n')})));
  const [chatId,setChatId]=useState(1),[extra,setExtra]=useState("none");window.setComposerExtra=setExtra;
- useMessageArrival(items,chatId,true);
+ const captureSendOrigin=useMessageArrival(items,chatId,true);
+ const inputRef=useRef(null);
+ const sendText=()=>{
+   const input=inputRef.current;
+   if(!input.value)return;
+   const content=input.value;
+   captureSendOrigin(-1,input);
+   setItems(prev=>[...prev,{id:-1,role:'user',content}]);
+   input.value='';
+ };
  const ref=useRef(null);window.scrollRef=ref;
  window.appendMessage=()=>setItems(prev=>[...prev,{id:prev.at(-1).id+1,content:'New message'}]);
  window.prependMessage=()=>setItems(prev=>[{id:-10,content:'Earlier message'},...prev]);
@@ -218,12 +227,14 @@ function Conversation({mode='floating'}={}){
  window.setConversation=setItems;
  return <><ChatMessagesScroll ref={ref} className={chat.messages} contentClassName={chat.messagesContent} resetKey={chatId} virtualize>
   {items.map(item=><VirtualMessage id={item.id} key={item.id} revision={item}>
-   <div data-message-id={item.id} className={chat.messageGroup}>
+   <div data-message-id={item.id} className={chat.messageGroup+' '+(item.role==='user'?chat.messageGroupUser:'')}>
     <div data-message-layout className={chat.messageLayout}>
     <div className={chat.messageIdentity}><span>Vega</span><span className={chat.messageTime}>23:11</span></div>
+    {item.role==='user'?<div className={chat.bubbleUser} data-sent-text><div className={chat.bubbleTextPlain}>{item.content}</div></div>:<>
     <ReasoningDisclosure content="Reasoning text" streaming={false} open={false} onToggle={()=>{}} tokens={141}/>
     <ToolActivityCall call={{id:'search-'+item.id,name:'search_web',arguments:{query:'Interface design'},result_preview:'Done'}}/>
     <div className={item.id%2?chat.bubbleText:chat.bubbleUser}><MarkdownRenderer content={item.content}/></div>
+    </>}
     </div>
    </div>
   </VirtualMessage>)}
@@ -231,7 +242,7 @@ function Conversation({mode='floating'}={}){
  {extra==='image'&&<div className={chat.imagePreviews}><div style={{height:56,width:56}}>Image</div></div>}
  <div className={chat.composerBody}><div className={chat.composerReview}>
  {(extra==='card'||extra==='large')&&<ConfirmationCard id="dock-check" title="Confirmation" actions={<button>Apply</button>}><div style={{height:extra==='large'?1200:120}}>Review</div></ConfirmationCard>}
- </div><div className={chat.inputArea}><textarea aria-label="Dock input" rows={2}/><button>Send</button></div></div>
+ </div><div className={chat.inputArea}><textarea ref={inputRef} aria-label="Dock input" rows={2}/><button onClick={sendText}>Send</button></div></div>
  <div className={chat.composerFootnote}>Enter to send</div></div></ChatComposerDock></>;
 
 }
@@ -639,12 +650,20 @@ app.whenReady().then(async()=>{
  await js('window.switchChat();window.setConversation([])');
  await until('!document.querySelector("[data-message-id]")');
  const startCount = await js('window.animationCount');
- await js('window.setConversation([{id:-1,role:"user",content:"Hello"}])');
+ await js('document.querySelector("[data-chat-composer-dock] textarea").value="Hello";window.clickText("Send")');
  await until('document.querySelector("[data-message-id]")?.dataset.messageId==="-1"');
+ const flightState=()=>js('(()=>{const copy=document.querySelector("[data-send-flight]"),bubble=document.querySelector("[data-sent-text]");if(!copy||!bubble)return null;const a=copy.getBoundingClientRect(),b=bubble.getBoundingClientRect();return {text:copy.textContent,hidden:copy.getAttribute("aria-hidden"),inert:copy.inert,width:a.width,actualWidth:b.width,x:a.left,y:a.top,targetY:b.top,opacity:getComputedStyle(bubble.parentElement).opacity}})()');
+ const launch=await flightState();
+ assert.ok(launch && launch.inert && launch.hidden==="true" && launch.text==="Hello",JSON.stringify(launch));
+ assert.ok(launch.y>launch.targetY && Math.abs(launch.width-launch.actualWidth)<1 && launch.opacity==="0",JSON.stringify(launch));
  assert.equal(await js('window.animationCount'), startCount+1, 'first outgoing message should animate without a theme');
  await js('window.setConversation([{id:1,role:"user",content:"Hello"},{id:-2,role:"assistant",content:"Hi"}])');
  await until('document.querySelectorAll("[data-message-id]").length===2');
  assert.equal(await js('window.animationCount'), startCount+2, 'only the new assistant row should animate');
+ await sleep(55);
+ const moving=await flightState();
+ assert.ok(moving && moving.y<launch.y && moving.x>launch.x,'flight continues after server acknowledgement: '+JSON.stringify(moving));
+ await until('!document.querySelector("[data-send-flight]") && getComputedStyle(document.querySelector("[data-sent-text]").parentElement).opacity==="1"');
  await js('window.setConversation(items=>[items[0],{...items[1],content:"Hi there"}])');
  await until('document.body.innerText.includes("Hi there")');
  await js('window.setConversation(items=>[items[0],{...items[1],id:2}])');
@@ -654,6 +673,10 @@ app.whenReady().then(async()=>{
  await until('document.querySelectorAll("[data-message-id]").length===3');
  assert.equal(await js('window.animationCount'), startCount+2, 'explicitly disabled motion must be respected');
  await js('window.previewAppearance(null)');
+ await js('document.querySelector("[data-chat-composer-dock] textarea").value="Switch";window.clickText("Send")');
+ await until('!!document.querySelector("[data-send-flight]")');
+ await js('window.switchChat()');
+ await until('!document.querySelector("[data-send-flight]")');
  console.log('PASS: native first send and reply, acknowledgements, streamed tokens, explicit no-motion profile');
  // Account changes and logout retain the shared selection, library and preview.
  await js('window.electronAPI.localAppearance({action:"change",command:{action:"activate",id:window.testDb[1].profiles[0].id}}).then(()=>window.emitThemeChange())');

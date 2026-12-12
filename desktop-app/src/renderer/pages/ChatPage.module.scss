@@ -3791,3 +3791,5 @@
     }
   }
 }
+
+.main:has(> [data-send-flight]) .textarea::placeholder { color: transparent; }
