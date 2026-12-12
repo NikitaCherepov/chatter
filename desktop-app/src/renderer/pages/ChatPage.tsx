@@ -1137,7 +1137,7 @@ function FollowupAction({ icon, label, showLabel, disabled, onClick }: {
   return (
     <Tooltip content={label}>
       <button type="button" className={`${s.iconBtn} ${s.followupAction}${showLabel ? ' ' + s.followupLabeledAction : ''}`}
-        aria-label={label} disabled={disabled} onClick={onClick}>
+        data-icon={icon} aria-label={label} disabled={disabled} onClick={onClick}>
         <Icon name={icon} size={16} />
         {showLabel && <span>{label}</span>}
       </button>
@@ -1628,6 +1628,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   const [voicePartial, setVoicePartial] = useState('');
   const voicePreviewRef = useRef<HTMLOutputElement>(null);
   const conversationCaptionRef = useRef<HTMLDivElement>(null);
+  const conversationMeterRef = useRef<SVGSVGElement>(null);
   const voiceStreamRef = useRef<ReturnType<typeof startStreamingDictation>>();
   const manualVoiceRef = useRef({ id: 0, pending: false });
   const recordingStreamRef = useRef<MediaStream | null>(null);
@@ -4375,6 +4376,11 @@ function DesktopChatPage({viewId}:{viewId:string}) {
       conversationTurn: true,
       harkInterval: 30,
       maxRecordingMs: 60_000,
+      onVolumeChange: (db, threshold) => {
+        if (!current()) return;
+        const level = Math.min(1, Math.max(0, (db - threshold) / 40));
+        conversationMeterRef.current?.style.setProperty('--mic-level', level.toFixed(2));
+      },
       onVoiceActivity: () => {
         if (!current()) return;
         const stream = roomStreamBuffersRef.current.get(conversation.chatId)?.read();
@@ -4513,6 +4519,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     setConversationMuted(session.muted);
     speechRecorderRef.current?.setMuted?.(session.muted);
     if (session.muted) {
+      conversationMeterRef.current?.style.removeProperty('--mic-level');
       session.discardCaptures();
       cancelVoiceStream();
       setIsRecording(false);
@@ -8825,7 +8832,12 @@ function DesktopChatPage({viewId}:{viewId:string}) {
               )}
               {conversationActive && !confirmationComposer.comment ? (
                 <div className={s.conversationBar}>
-                  <Icon name="voice" size={22} />
+                  <svg ref={conversationMeterRef} className={s.conversationMeter} width="22" height="22" viewBox="0 0 24 24"
+                    stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
+                    <path d="M12 2v20" />
+                    <path d="M7 5v14 M17 5v14" />
+                    <path d="M3 9v6 M21 9v6" />
+                  </svg>
                   <div ref={conversationCaptionRef} className={s.conversationCaption}>
                     <strong role="status">{conversationStatus}</strong>
                     {voicePartial && <output>{voicePartial}</output>}

@@ -1990,6 +1990,9 @@
   padding: 0;
   font: inherit;
   &:enabled:hover, &:focus-visible { color: var(--accent-icon); }
+  &[data-icon='hangUp']:is(:enabled:hover, :focus-visible) {
+    color: color-mix(in srgb, var(--color-error) 78%, var(--text-muted));
+  }
   &:focus-visible { outline: 2px solid var(--accent-icon); outline-offset: -2px; }
   &:disabled { opacity: .45; cursor: default; }
 }
@@ -2946,8 +2949,23 @@
   flex: 1 1 100%;
   min-width: 0;
   color: var(--text-primary);
-  > svg { color: var(--accent-icon); flex: none; }
 }
+
+.conversationMeter {
+  flex: none;
+  color: var(--accent-icon);
+  path {
+    vector-effect: non-scaling-stroke;
+    transform-origin: center;
+    transform: scaleY(calc(.2 + .8 * var(--mic-level, 0)));
+    @media (prefers-reduced-motion: no-preference) {
+      transition: transform 85ms ease-out;
+      &:nth-child(2) { transition-duration: 135ms; }
+      &:nth-child(3) { transition-duration: 185ms; }
+    }
+  }
+}
+
 .conversationCaption {
   display: grid;
   gap: 2px;

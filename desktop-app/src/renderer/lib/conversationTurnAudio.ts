@@ -10,6 +10,7 @@ export async function createConversationTurnAudio(
   microphone: MediaStream,
   onSpeech: () => void,
   onEndpoint: (delayMs: number) => void,
+  onVolume: (decibels: number) => void,
 ): Promise<ConversationTurnAudio | null> {
   const api = globalThis.window?.electronAPI;
   if (!api?.startConversationTurnAudio) return null;
@@ -52,11 +53,15 @@ export async function createConversationTurnAudio(
       if (muted || performance.now() < resumeAt) return;
       const samples = event.inputBuffer.getChannelData(0);
       const pcm = new Int16Array(samples.length);
+      let energy = 0;
       for (let i = 0; i < samples.length; i++) {
         const sample = Math.max(-1, Math.min(1, samples[i]));
+        energy += sample * sample;
         pcm[i] = sample < 0 ? sample * 0x8000 : sample * 0x7fff;
       }
       api.sendConversationTurnAudio(id, generation, pcm.buffer);
+      // RMS in dBFS, with the same silence floor as hark.
+      onVolume(10 * Math.log10(Math.max(energy / samples.length, 1e-10)));
     };
     void context.resume().catch(() => {});
 

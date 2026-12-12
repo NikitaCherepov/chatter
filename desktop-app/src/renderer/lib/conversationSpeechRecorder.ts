@@ -156,7 +156,10 @@ export function createConversationSpeechRecorder(options: SpeechRecorderOptions)
       }
       stream = microphone;
       stream.getAudioTracks().forEach(track => { track.enabled = !muted; });
-      const audio = await createConversationTurnAudio(microphone, detectSpeech, scheduleEndpoint);
+      const reportVolume = (volume: number) => {
+        if (session === owner && !muted) options.onVolumeChange?.(volume, harkThreshold);
+      };
+      const audio = await createConversationTurnAudio(microphone, detectSpeech, scheduleEndpoint, reportVolume);
       if (session !== owner) {
         audio?.close();
         return;
@@ -170,7 +173,7 @@ export function createConversationSpeechRecorder(options: SpeechRecorderOptions)
       speechEvents = hark(microphone, { threshold: harkThreshold, interval: harkInterval });
       speechEvents.on('speaking', detectSpeech);
       speechEvents.on('stopped_speaking', () => scheduleEndpoint(silenceDelayMs));
-      speechEvents.on('volume_change', (volume, threshold) => options.onVolumeChange?.(volume, threshold));
+      speechEvents.on('volume_change', reportVolume);
     } catch (error) {
       if (session !== owner) return;
       stop();
