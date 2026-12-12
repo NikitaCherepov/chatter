@@ -1,8 +1,9 @@
 import type { MessageAudio } from '../types.js';
 import type { TtsAudioSource } from './audio-storage.js';
+import { withoutVoiceCues } from './voice-cues.js';
 import { pcmWaveHeader, TtsPcmSpool } from './tts-pcm-spool.js';
 
-type SpeechRequest = { provider: string; voiceId: string; language: string; text: string; parallelPhrases?: boolean };
+type SpeechRequest = { provider: string; voiceId: string; language: string; text: string; speechText?: string; instructions?: string; parallelPhrases?: boolean };
 export type TtsMessageSnapshot = { version: string; content?: string; audio?: MessageAudio };
 type LiveTtsProvider = {
   phrase: (text: string, signal: AbortSignal) => AsyncIterable<Uint8Array>;
@@ -359,7 +360,7 @@ export class TtsStreams {
     const providerId = typeof params.provider === 'string' ? params.provider : '';
     const provider = this.options.providers.get(providerId);
     if (!provider) throw new TtsStreamError(400, 'invalid_tts_provider');
-    const request = {
+    const request: SpeechRequest = {
       provider: providerId,
       parallelPhrases: params.parallel_phrases === true && !!provider.streamParallelMessage,
       voiceId: validatedText(params.voice_id, 160, 'invalid_voice_id'),
@@ -370,6 +371,12 @@ export class TtsStreams {
     if (params.live_id !== undefined) {
       if (params.message_id !== undefined || params.regenerate === true) throw new TtsStreamError(400, 'invalid_tts_live_request');
       if (!provider.available()) throw new TtsStreamError(503, 'tts_not_configured');
+      // Preserve clean words for replays, retries, and validation of the saved audio.
+      // Ignore a stale annotation if the client edited or normalized the words.
+      if (typeof params.speech_text === 'string' && params.speech_text.length <= maxText &&
+          withoutVoiceCues(params.speech_text).trim() === request.text) {
+        request.speechText = params.speech_text;
+      }
       return this.startLive(userId, params.live_id, params.part, provider, request, params.recover_phrase === true).frames(signal);
     }
     if (params.part !== undefined) throw new TtsStreamError(400, 'invalid_tts_part');

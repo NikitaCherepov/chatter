@@ -344,6 +344,9 @@ export type AiSendResult = {
   reply_text: string;
   /** Final assistant text only, excluding intermediate tool-call narration. */
   final_reply_text?: string;
+  /** Transient delivery hints for the live player, never part of chat history. */
+  speech_text?: string;
+  speech_intermediates?: string[];
   user_only?: boolean;
   reasoning_content?: string | null;
   intermediate_messages?: string[];

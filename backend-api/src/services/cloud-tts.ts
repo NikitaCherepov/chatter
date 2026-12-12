@@ -2,6 +2,7 @@ import { db } from '../db.js';
 import { modelApiKey } from './model-settings.js';
 import { createOpenRouterStreamingProvider } from './tts-openrouter.js';
 import { createElevenLabsProvider, listElevenLabsVoices } from './tts-elevenlabs.js';
+import { voiceDelivery } from './voice-cues.js';
 import type { TtsProvider } from './tts-stream.js';
 
 type Settings = { model: string; apiKeyId: number | null; voice: string };
@@ -34,7 +35,7 @@ export function updateCloudTtsSettings(input: unknown, vendor: Vendor = 'openrou
   return settings;
 }
 
-type SpeechMetadata = { voices: string[]; formats: string[] };
+type SpeechMetadata = { voices: string[]; formats: string[]; instructions: boolean };
 type Enum = { values?: unknown };
 const enumStrings = (param?: Enum): string[] => Array.isArray(param?.values)
   ? param.values.filter((s): s is string => typeof s === 'string' && !!s) : [];
@@ -45,14 +46,14 @@ function metadata(model: string) {
     const slug = model.split('/').map(encodeURIComponent).join('/');
     const res = await fetch('https://openrouter.ai/api/v1/audio/speech/models/' + slug, { signal: AbortSignal.timeout(5000) });
     if (!res.ok) throw Error('speech_metadata_unavailable');
-    type Entry = { output_modalities?: Array<{ type: string; supported_parameters?: { voice?: Enum; response_format?: Enum } }> };
+    type Entry = { output_modalities?: Array<{ type: string; supported_parameters?: { voice?: Enum; response_format?: Enum; instructions?: unknown } }> };
     const body = await res.json() as Entry & { data?: Entry };
     const params = (body.data ?? body).output_modalities?.find(m => m.type === 'speech')?.supported_parameters;
-    return { voices: enumStrings(params?.voice), formats: enumStrings(params?.response_format) };
+    return { voices: enumStrings(params?.voice), formats: enumStrings(params?.response_format), instructions: params?.instructions != null };
   })().catch(() => {
     // Free or private routes can support synthesis without a public metadata entry.
     if (cached?.read === read) cached.until = Date.now() + 60_000;
-    return { voices: [], formats: [] };
+    return { voices: [], formats: [], instructions: false };
   });
   cached = { model, read, until: Date.now() + 600_000 };
   return read;
@@ -66,18 +67,21 @@ export function cloudTtsProvider(settings = getCloudTtsSettings(), vendor: Vendo
   };
   const adapter = vendor === 'elevenlabs' ? createElevenLabsProvider(config)
     : createOpenRouterStreamingProvider(config, async model => (await metadata(model)).formats);
+  const id = vendor + ':' + settings.model;
   const stream: TtsProvider['stream'] = async function* (request, signal) {
     // Live turns already arrive phrase by phrase. Manual playback can supply the entire reply.
-    for (const { segment } of sentences.segment(request.text)) {
+    const instructions = !!request.speechText && vendor === 'openrouter' && (await metadata(settings.model)).instructions;
+    for (const { segment } of sentences.segment(request.speechText ?? request.text)) {
       signal.throwIfAborted();
       const text = segment.trim();
-      if (text) yield* adapter.stream({ ...request, text }, signal);
+      const delivery = request.speechText ? voiceDelivery(id, text, instructions) : { text };
+      if (delivery.text) yield* adapter.stream({ ...request, ...delivery }, signal);
     }
   };
   return {
     ...adapter, stream,
     streamParallelMessage: prefetchSentences(adapter.stream),
-    id: vendor + ':' + settings.model,
+    id,
     name: (vendor === 'elevenlabs' ? 'ElevenLabs' : 'OpenRouter') + ' · ' + settings.model,
     async voices() {
       if (vendor === 'elevenlabs') {

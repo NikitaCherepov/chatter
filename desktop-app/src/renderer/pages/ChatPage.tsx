@@ -3501,7 +3501,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
         buffer.restore({ stream_id: event.stream_id, sequence: event.sequence ?? 0, content: event.content ?? '',
           reasoning_content: event.reasoning_content ?? '', intermediate_messages: event.intermediate_messages,
           is_voice: event.is_voice, initiator_user_id: event.initiator_user_id, view_id: event.view_id,
-          voice_request_id: event.voice_request_id, speech_text: event.speech_text,
+          voice_request_id: event.voice_request_id, speech_text: event.speech_text, speech_intermediates: event.speech_intermediates,
           conversation_worker_result: event.conversation_worker_result,
           agent_id: event.agent_id, prompt_id: event.prompt_id, prompt_name: event.prompt_name,
           prompt_image_url: event.prompt_image_url, can_queue_messages: event.can_queue_messages, created_at: event.created_at ?? Math.floor(Date.now() / 1000), regenerate_message_id: event.regenerate_message_id });
@@ -3884,7 +3884,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
                 : createVoiceReply(event.chat_id, event.stream_id);
               liveVoice.current = { chatId: event.chat_id, reply, finished: true };
               const intermediates = Array.isArray(res.intermediate_messages) ? res.intermediate_messages.filter((text: unknown): text is string => typeof text === 'string') : [];
-              void reply.finish(finalMessage.id, res.final_reply_text, intermediates, finalMessage.content).then(audio => {
+              void reply.finish(finalMessage.id, res.speech_text ?? res.final_reply_text, res.speech_intermediates ?? intermediates, finalMessage.content).then(audio => {
                 if (!audio || !composerMountedRef.current || messageCacheRef.current !== messageCache) return;
                 const sameVariant = (message: api.Message) => message.id === finalMessage.id
                   && (message.variant_index ?? 0) === finalMessage.variant_index && message.content === finalMessage.content;

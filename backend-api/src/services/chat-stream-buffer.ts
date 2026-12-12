@@ -35,7 +35,7 @@ export class ChatStreamBuffer {
       this.data.tool_status = null;
       if (payload.type === 'chat_agent_token') {
         this.data.content = String(this.data.content) + text;
-        if (typeof this.data.speech_text === 'string') this.data.speech_text += text;
+        if (typeof this.data.speech_text === 'string') this.data.speech_text += typeof payload.speech_delta === 'string' ? payload.speech_delta : text;
       }
       else if (payload.type === 'chat_agent_reasoning') this.data.reasoning_content = String(this.data.reasoning_content) + text;
       else {
@@ -43,6 +43,10 @@ export class ChatStreamBuffer {
         this.data.content = typeof payload.content === 'string' ? payload.content
           : this.data.content ? `${this.data.content}\n\n${text}` : text;
         if (text.trim()) {
+          if (typeof payload.speech === 'string' || this.data.speech_intermediates) {
+            this.data.speech_intermediates = [...(this.data.speech_intermediates ?? this.data.intermediate_messages) as string[],
+              typeof payload.speech === 'string' ? payload.speech : text.trim()];
+          }
           this.data.intermediate_messages = [...this.data.intermediate_messages as string[], text.trim()];
           this.data.work_log = [...this.data.work_log as unknown[], {type:'message',text:text.trim()}];
         }

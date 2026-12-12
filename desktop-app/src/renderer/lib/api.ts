@@ -1179,19 +1179,19 @@ let wsTokenRefreshPromise: Promise<boolean> | null = null;
 
 export type RoomEvent = { stream_id?: string; sequence?: number; can_queue_messages?: boolean; content?: string; reasoning_content?: string; created_at?: number; regenerate_message_id?: number | null } & (
   | { type: 'room_user_message'; chat_id: number; message_id: number | null; timeline_index?: number; sender_user_id: number; text: string; view_id?:string; images?: MessageImage[]; attachments?: MessageAttachment[]; questionnaire_response?: import('./message-questionnaires').QuestionnaireResponse }
-  | { type: 'chat_agent_start'; chat_id: number; agent_id: number | null; agent_name: string; owner_user_id: number; initiator_user_id?: number; is_voice?: boolean; view_id?: string; voice_request_id?: string; speech_text?: string; intermediate_messages?: string[]; conversation_worker_result?: boolean; reason: 'mention' | 'auto' | 'manual'; prompt_id?: number | null; prompt_name?: string | null; prompt_image_url?: string | null }
+  | { type: 'chat_agent_start'; chat_id: number; agent_id: number | null; agent_name: string; owner_user_id: number; initiator_user_id?: number; is_voice?: boolean; view_id?: string; voice_request_id?: string; speech_text?: string; speech_intermediates?: string[]; intermediate_messages?: string[]; conversation_worker_result?: boolean; reason: 'mention' | 'auto' | 'manual'; prompt_id?: number | null; prompt_name?: string | null; prompt_image_url?: string | null }
   | ConversationWorkerReady
   | { type: 'chat_conversation_worker_delivery_failed'; chat_id: number; worker_id: string; owner_user_id: number; view_id?: string }
   | { type: 'chat_conversation_worker_consumed'; chat_id: number; worker_id: string; owner_user_id: number }
   | { type: 'chat_conversation_worker_delivery'; chat_id: number; worker_id: string; view_id: string; voice_request_id: string; status: 'started' | 'busy' | 'missing' }
-  | { type: 'chat_agent_token'; chat_id: number; agent_id: number | null; text: string }
+  | { type: 'chat_agent_token'; chat_id: number; agent_id: number | null; text: string; speech_delta?: string }
   | { type: 'chat_agent_reasoning'; chat_id: number; agent_id: number | null; text: string }
   | { type: 'chat_agent_done'; chat_id: number; agent_id: number | null; owner_user_id: number; initiator_user_id: number; is_voice?: boolean; view_id?:string; voice_request_id?: string; conversation_worker_result?: boolean; result: any }
   | { type: 'chat_agent_error'; chat_id: number; agent_id: number | null; initiator_user_id?: number; is_voice?: boolean; view_id?: string; voice_request_id?: string; error: string; message?: string }
   | { type: 'room_message_variant_changed'; chat_id: number; message: Message; initiator_user_id: number }
   | { type: 'chat_conversation_playback_interrupted'; chat_id: number; message: Message }
   | { type: 'chat_subagent_trace'; chat_id: number; message_id?: number; variant_index?: number; trace: SubagentTrace }
-  | { type: 'chat_intermediate'; chat_id: number; text: string }
+  | { type: 'chat_intermediate'; chat_id: number; text: string; speech?: string }
   | { type: 'chat_tool_status'; chat_id: number; text: string; call?: ToolCall }
   | { type: 'chat_intuition'; chat_id: number; agent_id: number | null; snapshot: import('./intuition-service').IntuitionSnapshot | null }
   | { type: 'chat_desktop_action'; chat_id: number; action: string; target?: string; value?: any }
@@ -3235,6 +3235,7 @@ export async function fetchTtsVoicePreview(
 }
 
 export interface ServerTtsStreamRequest {
+  speech_text?: string;
   parallel_phrases?: boolean;
   provider: string;
   voice_id: string;

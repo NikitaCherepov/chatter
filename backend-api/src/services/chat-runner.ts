@@ -1,5 +1,6 @@
 import { sendMessageThroughAi } from './ai.js';
 import type { AiSendResult } from '../types.js';
+import { withoutVoiceCues } from './voice-cues.js';
 import { getUserById, markConversationPlaybackInterrupted, ownsPersonalChat, resolvePromptForChat } from './chats.js';
 import { getChatAgentForResponse } from './chat-rooms.js';
 import type { ConversationReport } from './conversation-chat.js';
@@ -275,11 +276,12 @@ const runSteps = async (
           isDesktop: true,
           externalAbortSignal: signal,
           finishEarlySignal: finish?.signal,
-          onStreamToken: async (text) => {
+          onStreamToken: async (text, speech) => {
             if (!text) return;
             const delta = separateNextContent ? `\n\n${text}` : text;
             separateNextContent = false;
-            emit({ type: 'chat_agent_token', chat_id: chatId, agent_id: agentId, text: delta });
+            emit({ type: 'chat_agent_token', chat_id: chatId, agent_id: agentId, text: delta,
+              ...(speech !== undefined ? { speech_delta: speech } : {}) });
           },
           onReasoningStream: async (text) => {
             emit({ type: 'chat_agent_reasoning', chat_id: chatId, agent_id: agentId, text });
@@ -287,8 +289,8 @@ const runSteps = async (
           onIntuition: async (snapshot) => {
             emit({ type: 'chat_intuition', chat_id: chatId, agent_id: agentId, snapshot });
           },
-          onIntermediateMessage: async (text, content) => {
-            emit({ type: 'chat_intermediate', chat_id: chatId, text, content });
+          onIntermediateMessage: async (text, content, speech) => {
+            emit({ type: 'chat_intermediate', chat_id: chatId, text, content, speech });
             separateNextContent = Boolean(content);
           },
           onToolCall: async (call) => {
@@ -475,7 +477,7 @@ export function enqueuePendingChatMessage(
     const snapshot = state.stream?.snapshot();
     const interruptedPlayback = playback?.stream_id === streamId && snapshot && target.conversationViewId
       && step.options?.clientViewId === target.conversationViewId && ownsPersonalChat(owner, chatId)
-      ? validateConversationPlayback(playback, snapshot.intermediate_messages, snapshot.speech_text)
+      ? validateConversationPlayback(playback, snapshot.intermediate_messages, withoutVoiceCues(String(snapshot.speech_text ?? '')))
       : undefined;
     if (interruptedPlayback && step.options) step.options.verifiedConversationPlayback = interruptedPlayback;
     target.finish.abort(interruptedPlayback);

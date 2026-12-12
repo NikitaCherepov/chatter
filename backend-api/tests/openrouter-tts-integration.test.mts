@@ -33,6 +33,7 @@ test('configured OpenRouter voice synthesizes and caches manual and ordered live
   const apiKeyId = Number(db.prepare('INSERT INTO api_keys (name, key_encrypted, key_prefix) VALUES (?, ?, ?)')
     .run('Fixture key', `${iv.toString('hex')}::${encrypted.toString('hex')}`, 'fixture').lastInsertRowid);
   const model = 'fixture/speech-model';
+  const { VoiceCueStream } = await import('../src/services/voice-cues.js');
   const voice = 'configured-voice';
   assert.equal(cloudTtsProvider(), undefined);
   updateCloudTtsSettings({ apiKeyId, model, voice });
@@ -48,14 +49,15 @@ test('configured OpenRouter voice synthesizes and caches manual and ordered live
     if (url === `${base}/models/${model}`) {
       metadataCalls++;
       return Response.json({ data: { output_modalities: [{ type: 'speech', supported_parameters: {
-        voice: { values: [voice, 'alternate-voice'] }, response_format: { values: ['pcm'] },
+        instructions: { type: 'unknown' }, voice: { values: [voice, 'alternate-voice'] }, response_format: { values: ['pcm'] },
       } }] } });
     }
     assert.equal(url, base);
     assert.equal(init?.method, 'POST');
     assert.equal(new Headers(init?.headers).get('authorization'), `Bearer ${apiKey}`);
     const body = JSON.parse(String(init?.body));
-    assert.deepEqual(body, { model, input: body.input, voice, response_format: 'pcm' });
+    const delivery = speechCalls.length === 2 ? { instructions: 'Vocal delivery: whispers.' } : {};
+    assert.deepEqual(body, { model, input: body.input, voice, response_format: 'pcm', ...delivery });
     const sample = inputs.get(body.input);
     assert.ok(sample);
     speechCalls.push(body.input);
@@ -99,8 +101,10 @@ test('configured OpenRouter voice synthesizes and caches manual and ordered live
   assert.deepEqual(await collect(streams.open(1, manual)), [frames.at(-1)]);
 
   const live_id = randomUUID();
-  const first = collect(streams.open(1, { ...selection, live_id, part: 0, text: 'First.' }));
-  const second = collect(streams.open(1, { ...selection, live_id, part: 1, text: 'Second.' }));
+  const { speech } = new VoiceCueStream().push('[[tts:whisper]] First.', true);
+  const first = collect(streams.open(1, { ...selection, live_id, part: 0, text: 'First.', speech_text: speech }));
+  // A stale direction for different words must never replace the second phrase.
+  const second = collect(streams.open(1, { ...selection, live_id, part: 1, text: 'Second.', speech_text: speech }));
   await Promise.all([first, second]);
   const finish = { live_id, message_id: 21, parts: [0, 1], text: 'First. Second.' };
   const saved = await streams.finish(1, finish);

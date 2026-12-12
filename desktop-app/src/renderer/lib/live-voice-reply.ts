@@ -9,7 +9,7 @@ export function matchesVoiceOrigin(origin: VoiceOrigin, userId: number | undefin
 }
 
 type Playback = {
-  enqueue: (text: string) => number;
+  enqueue: (text: string, speech?: string) => number;
   finish: (messageId: number, finalRawText: string, finalParts: number[], messageContent?: string) => Promise<MessageAudio | undefined>;
   stop: () => void;
   playbackPhase?: () => 'playing' | 'pending' | 'idle';
@@ -20,6 +20,9 @@ type Playback = {
 
 type Part = { index: number; end: number };
 const MAX_PARTS = 128;
+// Only backend-issued delivery controls can affect audio. Normal brackets
+// (including literal examples from Markdown) survive verbatim.
+const plainSpeech = (text: string) => text.replace(/\uE000tts:[a-z]+\uE001/g, '');
 const hasSpeech = (text: string) => /[\p{L}\p{N}]/u.test(text);
 
 function sentenceEnd(text: string, start: number): number {
@@ -59,10 +62,10 @@ export class LiveVoiceReply {
   constructor(readonly streamId: string, private readonly startPlayback: (id: string) => Playback,
     private readonly normalize: (text: string) => string) {}
 
-  update(snapshot: { sequence: number; speech_text: string; intermediate_messages?: string[] }): void {
+  update(snapshot: { sequence: number; speech_text: string; intermediate_messages?: string[]; speech_intermediates?: string[] }): void {
     if (this.ended || snapshot.sequence <= this.sequence) return;
     this.sequence = snapshot.sequence;
-    this.addIntermediates(snapshot.intermediate_messages ?? []);
+    this.addIntermediates(snapshot.speech_intermediates ?? snapshot.intermediate_messages ?? []);
     this.consume(snapshot.speech_text, false);
   }
 
@@ -72,7 +75,7 @@ export class LiveVoiceReply {
     this.addIntermediates(intermediates);
     const finalText = finalRawText.trim();
     this.consume(finalText, true, MAX_PARTS);
-    return this.playback?.finish(messageId, finalText, this.parts.map(part => part.index), messageContent) ?? Promise.resolve(undefined);
+    return this.playback?.finish(messageId, plainSpeech(finalText), this.parts.map(part => part.index), messageContent) ?? Promise.resolve(undefined);
   }
 
   stop(): void {
@@ -116,14 +119,15 @@ export class LiveVoiceReply {
       // Preserve the last slot for the full remainder of the canonical final text.
       const end = flush ? text.length : sentenceEnd(text, start);
       if (end <= start) return;
-      const phrase = text.slice(start, end).trim();
+      const speech = text.slice(start, end).trim();
+      const phrase = plainSpeech(speech).trim();
       this.consumed = text.slice(0, end);
       if (!hasSpeech(phrase)) continue;
       if (!this.playback) {
         this.playback = this.startPlayback(this.streamId);
         if (this.held) this.playback.hold?.();
       }
-      const index = this.playback.enqueue(phrase);
+      const index = this.playback.enqueue(phrase, speech === phrase ? undefined : speech);
       if (index >= 0) {
         this.partCount++;
         this.parts.push({ index, end });

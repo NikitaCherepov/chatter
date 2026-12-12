@@ -6,6 +6,7 @@ const require = createRequire(import.meta.url);
 const ts = require('../node_modules/typescript');
 const { LiveVoiceReply, matchesVoiceOrigin } = require('../src/renderer/lib/live-voice-reply.ts');
 const { RoomStreamBuffer, interruptedMessage } = require('../src/renderer/lib/room-stream-buffer.ts');
+const { VoiceCueStream } = require('../../backend-api/src/services/voice-cues.ts');
 const { ChatStreamBuffer } = require('../../backend-api/src/services/chat-stream-buffer.ts');
 // Exercise the actual page effect/handler with controllable HTTP timing, no model calls.
 const page = fs.readFileSync(new URL('../src/renderer/pages/ChatPage.tsx', import.meta.url),'utf8').replace(/\r\n/g,'\n');
@@ -33,6 +34,7 @@ let cleanups:Array<()=>void> = [], onEvent:any, onConnect:any, state:any, saved:
 const no = () => {};
 type TestPlayback = { phrases: string[]; stopped: boolean; done?: { id: number; text: string; parts: number[]; content?: string } };
 const playback = new Map<string, TestPlayback>();
+const directedPhrases: string[] = [];
 const legacySpoken: number[] = [];
 let workerReady: string[] = [];
 const cachedAudio = { url: '/voice.wav', tts_type: 'cartesia', voice_id: 'test', source_text: 'Вот ответ. Последняя часть без точки' };
@@ -52,7 +54,10 @@ const context:any = {
     const work: TestPlayback = {phrases:[],stopped:false};
     playback.set(id,work);
     return {
-      enqueue:(phrase:string)=>work.phrases.push(phrase)-1,
+      enqueue:(phrase:string,speech?:string)=>{
+        if (speech) directedPhrases.push(speech);
+        return work.phrases.push(phrase)-1;
+      },
       finish:async (messageId:number,text:string,parts:number[],content?:string)=>{work.done={id:messageId,text,parts:[...parts],content};return cachedAudio;},
       stop:()=>{work.stopped=true;},
     };
@@ -327,24 +332,28 @@ assert.equal(playback.size,0);
 const voiced = new ChatStreamBuffer({...start,...origin});
 const liveId = voiced.snapshot().stream_id;
 emit(voiced.snapshot());
-emit(voiced.event({type:'chat_agent_token',text:'Да. Сейчас узнаю'}));
+const whisper = new VoiceCueStream().push('[[tts:whisper]] Да.',true).speech;
+const sigh = new VoiceCueStream().push('[[tts:sigh]] Вот ответ.',true).speech;
+emit(voiced.event({type:'chat_agent_token',text:'Да. Сейчас узнаю',speech_delta:whisper+' Сейчас узнаю'}));
 assert.deepEqual(playback.get(liveId)!.phrases,['Да.'],'the first short sentence plays before the response is complete');
 emit(voiced.event({type:'chat_agent_reasoning',text:'Private reasoning.'}));
 emit(voiced.event({type:'chat_tool_status',text:'Private tooling.'}));
 assert.deepEqual(playback.get(liveId)!.phrases,['Да.']);
-const commit = voiced.event({type:'chat_intermediate',text:'Да. Сейчас узнаю',content:'Да. Сейчас узнаю'});
+const commit = voiced.event({type:'chat_intermediate',text:'Да. Сейчас узнаю',content:'Да. Сейчас узнаю',speech:whisper+' Сейчас узнаю'});
 emit(commit); emit(commit);
 assert.deepEqual(playback.get(liveId)!.phrases,['Да.','Сейчас узнаю'],'one public preface is spoken once');
-voiced.event({type:'chat_agent_token',text:'\n\nВот ответ. Последняя часть'});
+voiced.event({type:'chat_agent_token',text:'\n\nВот ответ. Последняя часть',speech_delta:sigh+' Последняя часть'});
 const missed = voiced.snapshot();
 status=async()=>({active:true,stream:missed});
 saved=state.messages.filter((message:any)=>message.id>0);
 onConnect(); await tick();
 assert.deepEqual(playback.get(liveId)!.phrases,['Да.','Сейчас узнаю','Вот ответ.'],'HTTP catch-up speaks only missed public text');
 emit(voiced.event({type:'chat_agent_token',text:' без точки'}));
-const done=voiced.event({type:'chat_agent_done',...origin,result:{message_id:92,reply_text:'Да. Сейчас узнаю\n\nВот ответ. Последняя часть без точки',final_reply_text:'Вот ответ. Последняя часть без точки',intermediate_messages:['Да. Сейчас узнаю']}});
+const done=voiced.event({type:'chat_agent_done',...origin,result:{message_id:92,reply_text:'Да. Сейчас узнаю\n\nВот ответ. Последняя часть без точки',final_reply_text:'Вот ответ. Последняя часть без точки',intermediate_messages:['Да. Сейчас узнаю'],
+  speech_intermediates:[whisper+' Сейчас узнаю'],speech_text:sigh+' Последняя часть без точки'}});
 emit(done); await tick(); emit(done); await tick();
 assert.deepEqual(playback.get(liveId)!.phrases,['Да.','Сейчас узнаю','Вот ответ.','Последняя часть без точки']);
+assert.deepEqual(directedPhrases,[whisper,sigh],'delivery cues survive reconnect without repeating a phrase or changing its text');
 assert.deepEqual(playback.get(liveId)!.done,{id:92,text:'Вот ответ. Последняя часть без точки',parts:[2,3],content:done.result.reply_text},'only final text indices are attached');
 assert.deepEqual(state.messages.find((message:any)=>message.id===92)?.audio,cachedAudio,'duplicate completion preserves the audio for this variant');
 emit({type:'chat_queue_done'});

@@ -79,7 +79,7 @@ export function createOpenRouterStreamingProvider(
       return Boolean(config?.apiKey && config.model);
     },
     sampleRate: ttsPcmSampleRate,
-    async *stream({ text, voiceId }, signal) {
+    async *stream({ text, voiceId, instructions }, signal) {
       const config = getConfig();
       if (!config?.apiKey || !config.model) throw new Error('OpenRouter speech is not configured');
 
@@ -96,6 +96,7 @@ export function createOpenRouterStreamingProvider(
           body: JSON.stringify({
             model: config.model,
             input: text,
+            instructions,
             voice: voiceId === '__default__' ? config.voice || undefined : voiceId,
             response_format: format,
           }),

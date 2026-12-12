@@ -57,6 +57,7 @@ import type { RunSubagentParams } from './subagents/runner.js';
 import type { SubagentTraceEntry } from './subagents/types.js';
 import type { ConversationReport } from './conversation-chat.js';
 import { conversationPlayback, type ConversationPlayback } from './conversation-playback.js';
+import { VoiceCueStream } from './voice-cues.js';
 import { conversationModePrompt, CONVERSATION_WORKER_PROMPT, getConversationWorkerTools } from './tools/conversation-work.js';
 import { backgroundSubagentControlTools, backgroundSubagentStatusTool, subagentToolNames } from './tools/background-subagents.js';
 import { hasBackendTranslation, translateForLanguage } from '../i18n/index.js';
@@ -7473,7 +7474,7 @@ const sendMessageThroughAiInternal = async (
     images?: Array<{ base64: string; mimeType: string }>;
     userImages?: Array<{ url: string; type: 'user_photo' }> | null;
     userAttachments?: MessageAttachment[] | null;
-    onIntermediateMessage?: (text: string, accumulatedContent: string) => Promise<void> | void;
+    onIntermediateMessage?: (text: string, accumulatedContent: string, speech?: string) => Promise<void> | void;
     onStateChange?: (state: DisplayStatePayload) => Promise<void> | void;
     onToolCall?: (call: { id: string; name: string; arguments: any; result_preview?: string; assessment?: ActionAssessment; running: boolean; agent_tools?: AgentToolActivity[] }) => Promise<void> | void;
     onBackgroundSubagentTrace?: (update: { message_id?: number; variant_index?: number; trace: SubagentTraceEntry }) => void;
@@ -7482,7 +7483,7 @@ const sendMessageThroughAiInternal = async (
     onDiceRoll?: (roll: number) => Promise<void> | void;
     onUserMessageSaved?: (data: { message_id: number; view_id?:string; text?:string; sender_user_id?:number; attachments?:MessageAttachment[]; timeline_index?: number; images?: Array<{ url: string; type: 'user_photo' }>; questionnaire_response?: QuestionnaireResponse }) => Promise<void> | void;
     /** Стрим токенов контента в реальном времени (уже оттроттлено в streamAndAssemble). */
-    onStreamToken?: (text: string) => Promise<void> | void;
+    onStreamToken?: (text: string, speech?: string) => Promise<void> | void;
     /** Стрим reasoning-токенов в реальном времени. */
     onReasoningStream?: (text: string) => Promise<void> | void;
     /** Интуиция-снапшот готов до старта генерации — отдаём сразу, не дожидаясь chat_agent_done. */
@@ -7723,6 +7724,27 @@ const sendMessageThroughAiInternal = async (
         : 0,
     };
   };
+  const conversationMode = Boolean(options?.conversationMode && !options.scheduledTask);
+  let voiceCues = conversationMode ? new VoiceCueStream() : undefined;
+  const speechIntermediates: string[] = [];
+  let hasIntermediateCues = false;
+  let finalSpeech: string | undefined;
+  const emitContent = (chunk: string) => {
+    const { text, speech } = voiceCues?.push(chunk) ?? { text: chunk, speech: chunk };
+    streamContentBuffer += text;
+    if (options?.onStreamToken && text) {
+      Promise.resolve(options.onStreamToken(text, speech === text ? undefined : speech)).catch(e => console.warn('[stream onToken]', e));
+    }
+  };
+  // The provider's canonical message also covers non-streaming completions.
+  const readReply = (message: { content?: unknown }) => {
+    const raw = String(message.content || '').trim();
+    if (!voiceCues) return { text: raw, speech: raw };
+    voiceCues = new VoiceCueStream();
+    const { text, speech } = new VoiceCueStream().push(raw, true);
+    if (typeof message.content === 'string') message.content = text.trim();
+    return { text: text.trim(), speech: speech.trim() };
+  };
   const streamCallbacks: StreamCallbacks = {
     onToken: (t) => {
       if (finishEarlySignal?.aborted) return;
@@ -7730,10 +7752,7 @@ const sendMessageThroughAiInternal = async (
       if (!perfMetrics.firstTokenAt) perfMetrics.firstTokenAt = now;
       if (!perfMetrics.callFirstTokenAt) perfMetrics.callFirstTokenAt = now;
       perfMetrics.lastTokenAt = now;
-      streamContentBuffer += t;
-      if (options?.onStreamToken) {
-        Promise.resolve(options.onStreamToken!(t)).catch(e => console.warn('[stream onToken]', e));
-      }
+      emitContent(t);
     },
     onReasoningToken: options?.onReasoningStream
       ? (t) => {
@@ -8281,7 +8300,6 @@ const sendMessageThroughAiInternal = async (
     roleplay_mode: 0, use_user_instructions: 1, user_instructions: '', user_instructions_mode: 'both' as const, memory_mode: 'general' as const,
   };
   const roleplayMode = chatMemorySettings.roleplay_mode === 1;
-  const conversationMode = Boolean(options?.conversationMode && !options.scheduledTask);
   // A speaker turn triggered by a completed subagent has no incoming desktop request.
   const flags = applyRoleplayRestrictions(options?.featureFlags ?? (conversationMode ? parseFeatureFlags(toolUser) : undefined), roleplayMode);
   const isGuestMode = Boolean(flags?.disable_personal);
@@ -8830,7 +8848,7 @@ User request: "${text}"`;
     currentMessages.push(message);
 
     // --- УМНАЯ ОБРАБОТКА ТЕКСТА ---
-    const stepContent = `${message.content || ''}`.trim();
+    const { text: stepContent, speech } = readReply(message);
 
     if (stepContent) {
       // Всегда собираем полную историю для базы данных
@@ -8840,14 +8858,19 @@ User request: "${text}"`;
 
       if (message.tool_calls?.length) {
         // Модель вызывает тулз + написала текст (промежуточное сообщение)
+        if (conversationMode) {
+          speechIntermediates.push(speech);
+          if (speech !== stepContent) hasIntermediateCues = true;
+        }
         if (safeOnIntermediateMessage) {
           // Если есть обработчик — отправляем юзеру прямо сейчас
-          await safeOnIntermediateMessage(stepContent, fullDbHistory);
+          await safeOnIntermediateMessage(stepContent, fullDbHistory, speech === stepContent ? undefined : speech);
         }
         // Коллбэка нет — текст останется в fullDbHistory для финальной отправки
       } else {
         // Это финальный ответ (тулзов больше нет)
         finalAnswer = stepContent;
+        if (speech !== stepContent) finalSpeech = speech;
       }
     }
 
@@ -9262,7 +9285,8 @@ if (taskCompletion) {
         const finalReasoning = extractReasoning(finalMessage, finalCompletion.response);
         if (finalReasoning) reasoningParts.push(finalReasoning);
         currentMessages.push(finalMessage);
-        const finalText = `${finalMessage.content || ''}`.trim();
+        const { text: finalText, speech } = readReply(finalMessage);
+        if (speech !== finalText) finalSpeech = speech;
         if (finalText) {
           fullDbHistory += (fullDbHistory ? '\n\n' : '') + finalText;
           finalAnswer = finalText;
@@ -9390,6 +9414,8 @@ if (taskCompletion) {
     work_log: getWorkLog(iterations),
     ...(options?.scheduledTask ? { task_result: taskCompletion, task_trace: iterations } : {}),
     final_reply_text: finalReplyText,
+    ...(!applyAborted && finalSpeech ? { speech_text: finalSpeech } : {}),
+    ...(!applyAborted && hasIntermediateCues ? { speech_intermediates: speechIntermediates } : {}),
     ...(applyAborted ? { aborted: true } : {}),
     reasoning_content: reasoningContent,
     chat_id: chatId,

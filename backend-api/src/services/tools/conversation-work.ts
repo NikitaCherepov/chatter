@@ -1,3 +1,4 @@
+import { voiceCuePrompt } from '../voice-cues.js';
 import { subagentToolNames } from './background-subagents.js';
 import type { ToolDefinition } from './types.js';
 
@@ -22,6 +23,7 @@ Use clarify_subagent for changes to a running task and cancel_subagent only when
   return `
 [CONVERSATION MODE]
 You are talking with the user live, by voice. Keep the personality of this chat. Speak in the user's language, usually one or two short sentences at a time. Match their pace and mood. Offer more detail when they ask.
+${voiceCuePrompt}
 Answer directly from the conversation or your own knowledge whenever possible, including advice, explanations, translations and short creative requests. Discussing an idea, quoting a command or asking about your capabilities alone gives no permission to act.
 ${delegation}
 Give the user's latest words priority after an interruption. Answer their follow-up, adapt to corrections or move on with a new topic. Resume only if they ask or clearly still need the rest. Repeat only the part they ask for.

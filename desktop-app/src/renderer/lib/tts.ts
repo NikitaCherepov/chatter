@@ -590,6 +590,7 @@ export function createLiveSpeechPlayback(liveId: string, onError?: () => void) {
   type QueuedPhrase = {
     part: number;
     text: string;
+    speech?: string;
     reader?: ReadableStreamDefaultReader<SpeechPcm>;
     canFollow?: boolean;
     delivered?: boolean;
@@ -672,8 +673,9 @@ export function createLiveSpeechPlayback(liveId: string, onError?: () => void) {
   });
 
   let pcmStarted = false;
-  async function* serverPhrase(part: number, text: string, onOpen: () => void) {
+  async function* serverPhrase({ part, text, speech }: QueuedPhrase, onOpen: () => void) {
     const request = { provider: model, text, voice_id: settings.voiceId, language, live_id: liveId, part,
+      ...(speech ? { speech_text: speech } : {}),
       ...phraseOptions(model, settings) };
     const options = { onOpen, signal: transport.signal };
     try {
@@ -714,7 +716,7 @@ export function createLiveSpeechPlayback(liveId: string, onError?: () => void) {
         preparePcm();
       };
       const frames = local ? localSpeechFrames(parallel ? synthesisProcess(model, phrase.part) : model, phrase.text, settings.voiceId)
-        : serverPhrase(phrase.part, phrase.text, allowNext);
+        : serverPhrase(phrase, allowNext);
       phrase.reader = new ReadableStream<SpeechPcm>({
         async pull(controller) {
           if (!scopeCurrent() || transport.signal.aborted) {
@@ -802,13 +804,13 @@ export function createLiveSpeechPlayback(liveId: string, onError?: () => void) {
     getPlayedText: () => playedPhrases.join(' '),
     playbackPhase: () => !stopped && current() && playbackStatus === 'playing' ? 'playing' as const
       : livePlaybackQueue.has(owner) && !stopped ? 'pending' as const : 'idle' as const,
-    enqueue(rawPhrase: string): number {
+    enqueue(rawPhrase: string, speech?: string): number {
       const text = cleanText(rawPhrase);
       if (cancelled || !scopeCurrent() || !text || sealed || (server && partIndex >= 128)) return -1;
       const part = partIndex++;
       if (!started && !stopped) start();
       if (local || server) {
-        pcmParts.push({ part, text, playingBlocks: 0 });
+        pcmParts.push({ part, text, speech, playingBlocks: 0 });
         preparePcm();
         wake();
         if (!pcmStarted) {

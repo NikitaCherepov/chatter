@@ -5,11 +5,11 @@ export type RoomStreamSnapshot = {
   can_queue_messages?: boolean;
   stream_id: string; sequence: number; content: string; reasoning_content: string; tool_status?: string | null; intermediate_messages?: string[]; work_log?: import('./api').WorkLogStep[];
   intuition?: import('./api').MessageUsage['intuition'];
-  is_voice?: boolean; initiator_user_id?: number; view_id?: string; voice_request_id?: string; speech_text?: string; conversation_worker_result?: boolean;
+  is_voice?: boolean; initiator_user_id?: number; view_id?: string; voice_request_id?: string; speech_text?: string; speech_intermediates?: string[]; conversation_worker_result?: boolean;
   agent_id: number | null; prompt_id?: number | null; prompt_name?: string | null;
   prompt_image_url?: string | null; created_at: number; regenerate_message_id?: number | null;
 };
-type Delta = { stream_id?: string; sequence?: number; type: string; text?: string; content?: string; call?: import('./api').ToolCall; snapshot?: unknown; trace?: import('./api').SubagentTrace };
+type Delta = { stream_id?: string; sequence?: number; type: string; text?: string; speech_delta?: string; speech?: string; content?: string; call?: import('./api').ToolCall; snapshot?: unknown; trace?: import('./api').SubagentTrace };
 
 /** Events newer than an HTTP snapshot are replayed once, in server order. */
 export class RoomStreamBuffer {
@@ -54,13 +54,16 @@ export class RoomStreamBuffer {
         next.tool_status = null;
         if (event.type === 'chat_agent_token') {
           next.content += text;
-          if (typeof next.speech_text === 'string') next.speech_text += text;
+          if (typeof next.speech_text === 'string') next.speech_text += event.speech_delta ?? text;
         } else if (event.type === 'chat_agent_reasoning') next.reasoning_content += text;
         else if (event.type === 'chat_intermediate') {
           if (typeof next.speech_text === 'string') next.speech_text = '';
           next.content = typeof event.content === 'string' ? event.content
             : next.content ? `${next.content}\n\n${text}` : text;
           if (text.trim()) {
+            if (event.speech || next.speech_intermediates) {
+              next.speech_intermediates = [...(next.speech_intermediates ?? next.intermediate_messages ?? []), event.speech ?? text.trim()];
+            }
             next.intermediate_messages = [...(next.intermediate_messages ?? []), text.trim()];
             next.work_log = [...(next.work_log ?? []), {type:'message',text:text.trim()}];
           }
