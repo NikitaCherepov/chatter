@@ -1,8 +1,5 @@
-import React, { type ReactNode } from 'react';
-import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
+import { collectMarkdownReferences } from './message-media';
 import type { AppearanceShellState, AppearanceImageRequest } from '../../main/appearance-shell-types';
-import { remarkLocalFileLinks, transformMessageLink } from './message-links';
 import { isMessageImageUrl } from './remark-message-images';
 
 type Message = AppearanceShellState['messages'][number];
@@ -18,15 +15,7 @@ export function appearanceContentReferences(message: Message) {
   const links = new Set<string>();
   const texts = [message.content, message.reasoningContent ?? '', ...(message.workLog ?? [])
     .flatMap(step => step.type === 'message' ? [step.text] : [])];
-  const visit = (node: ReactNode) => {
-    if (Array.isArray(node)) { node.forEach(visit); return; }
-    if (!React.isValidElement<{ src?: string; href?: string; children?: ReactNode }>(node)) return;
-    if (node.type === 'img' && node.props.src) images.add(node.props.src);
-    if (node.type === 'a' && node.props.href) links.add(node.props.href);
-    visit(node.props.children);
-  };
-  for (const text of texts) if (text) visit(ReactMarkdown({ children: text,
-    remarkPlugins: [remarkGfm, remarkLocalFileLinks], urlTransform: transformMessageLink }));
+  for (const text of texts) if (text) collectMarkdownReferences(text, images, links);
   const references = { images, links, texts };
   referencesByMessage.set(message, references);
   return references;

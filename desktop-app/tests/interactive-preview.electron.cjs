@@ -227,8 +227,10 @@ app.whenReady().then(async () => {
   await preview.contents.executeJavaScript('document.querySelector(".chatter-attachment button").click()', true);
   await until(() => forwarded.some(action => action.type === 'contentAction' && action.action === 'openAttachment' && action.index === 0));
   const markdownContent = '![Inline](/api/v1/images/inline.png "layout:gallery")\n\n[Chat](chat:1#10)\n\n```js\nconst answer = 42;\n```\n\n| A | B |\n|---|---|\n| 1 | 2 |';
-  manager.updateAppearanceState(host.webContents, preview.id, { ...mediaState, messages: [{ ...mediaMessage, content: markdownContent }] });
+  manager.updateAppearanceState(host.webContents, preview.id, { ...mediaState, messages: [{ ...mediaMessage, content: markdownContent,
+    images: [...mediaMessage.images, { url: '/api/v1/images/inline.png', type: 'generated' }] }] });
   await until(async () => await preview.contents.executeJavaScript('document.querySelector("[data-message-images=gallery] img")?.naturalWidth') === 1);
+  assert.equal(await preview.contents.executeJavaScript('document.querySelectorAll(".chatter-message-images img").length'), 1, 'inline images stay out of the attachment strip');
   assert.equal(await preview.contents.executeJavaScript('document.querySelector(".chatter-markdown table td").textContent'), '1');
   assert.equal(await preview.contents.executeJavaScript('getComputedStyle(document.querySelector(".chatter-code")).borderTopWidth'), '1px', 'shared Markdown styles are loaded inside the isolated document');
   await preview.contents.executeJavaScript('document.querySelector(".chatter-code button").click()', true);

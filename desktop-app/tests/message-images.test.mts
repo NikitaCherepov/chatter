@@ -10,6 +10,19 @@ const { remarkMessageAccents } = require('../src/renderer/lib/remark-message-acc
 const render = (children: string) => renderToStaticMarkup(React.createElement(ReactMarkdown, {
   remarkPlugins: [remarkGfm, remarkMessageAccents, remarkMessageImages], children,
 }));
+const { messageImageAttachments } = require('../src/renderer/lib/message-media.ts');
+const photos = ['one', 'two', 'three', 'four'].map(name => ({ url: '/api/v1/images/' + name + '.png', type: 'generated' }));
+const [one, two, three, four] = photos;
+const answer = ['![inline](' + one.url + ')', '![side](' + two.url + ' "layout:side") Title',
+  '![gallery](' + three.url + ' "layout:gallery")', '[download](' + four.url + ')'].join('\n\n');
+assert.deepEqual(messageImageAttachments(photos, 'assistant', answer), [four]);
+assert.deepEqual(messageImageAttachments([one], 'assistant', '![ref][a]\n\n[a]: ' + one.url + '?w=560'), []);
+assert.deepEqual(messageImageAttachments([one, one], 'assistant', ''), [one]);
+assert.deepEqual(messageImageAttachments(photos, 'user', answer), photos);
+for (const example of ['`![](' + one.url + ')`', '```md\n![](' + one.url + ')\n```', '![](' + one.url, '<img src="' + one.url + '">']) {
+  assert.deepEqual(messageImageAttachments([one], 'assistant', example), [one]);
+}
+
 const side = '![Cat](https://example.com/cat.jpg "layout:side")\n**Piano** — [Look](style:success) at this cat.';
 const gallery = '![One](https://example.com/1.jpg "layout:gallery")\n![Two](https://example.com/2.jpg "layout:gallery")';
 const html = render(side);

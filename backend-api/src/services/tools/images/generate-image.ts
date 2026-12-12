@@ -14,7 +14,7 @@ export const generateImageTool: Tool = {
     type: 'function',
     function: {
       name: 'generate_image',
-      description: 'Generate an image from a text description. Call ONLY if the user directly asks to "draw", "create an image", "generate a picture", etc. If the user writes in a non-English language — translate the prompt to English for better quality, but respond to the user in their language. STRICTLY FORBIDDEN to write JSON with action/actioninput/dalle in the response text — use ONLY the tool call. Supports image-to-image: if the user attached a photo and asks to edit/modify it — include image_url. DO NOT use attach_file_to_response for the generated image: it is automatically attached to the response.',
+      description: 'Generate an image from a text description. Call ONLY if the user directly asks to "draw", "create an image", "generate a picture", etc. If the user writes in a non-English language — translate the prompt to English for better quality, but respond to the user in their language. STRICTLY FORBIDDEN to write JSON with action/actioninput/dalle in the response text — use ONLY the tool call. Supports image-to-image: if the user attached a photo and asks to edit/modify it — include image_url. When useful, show each returned image_url once in the final answer as a Markdown image (plain, layout:side or layout:gallery). Any image not shown inline automatically appears above the answer. Never call attach_file_to_response for a generated image.',
       parameters: {
         type: 'object',
         properties: {
@@ -100,7 +100,7 @@ export const generateImageTool: Tool = {
     }
     return JSON.stringify({
       status: 'success',
-      message: 'Image generated successfully and attached to the response. The image_url can be reused in a later generate_image call to edit this image.',
+      message: 'Image generated. You may use the exact image_url in a Markdown image in your final answer or let the chat display it automatically. Reuse image_url in generate_image to edit it.',
       image_url: generatedImages?.[generatedImages.length - 1]?.image_url ?? null,
     });
   },

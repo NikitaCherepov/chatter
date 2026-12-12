@@ -67,6 +67,7 @@ import { IntuitionDisclosure } from '../components/IntuitionDisclosure';
 import { CommandAssessment } from '../components/CommandAssessment';
 import type { CommandAssessment as CommandAssessmentData } from '../lib/auto-confirmation-service';
 import { MarkdownRenderer } from '../components/MarkdownRenderer';
+import { messageImageAttachments } from '../lib/message-media';
 import { parseMessageLink, type MessageLink } from '../lib/message-links';
 import { QuestionnaireResult, type QuestionnaireContextValue } from '../components/Questionnaire';
 import { questionnaireAnswerText, type QuestionnaireSubmission } from '../lib/message-questionnaires';
@@ -819,6 +820,16 @@ const MessageItem = React.memo(function MessageItem({
   const interruptedVoice = msg.usage?.conversation_interrupted;
   const workContent = splitWorkContent(displayedVariantContent, msg.intermediate_messages);
   const answer = isGenerating ? '' : workContent.answer;
+  // Use the committed variant, not the partial Markdown shown during the switch animation.
+  const topImages = useMemo(() => {
+    if (!msg.images?.length) return [];
+    const content = isEditing ? '' : splitWorkContent(msg.content, msg.intermediate_messages).answer;
+    return messageImageAttachments(msg.images, msg.role, content);
+  }, [msg.images, msg.role, msg.content, msg.intermediate_messages, isEditing]);
+  const openAnswerImage = useCallback((src: string) => {
+    const image = msg.images?.find(item => resolveImageUrl(item.url) === src);
+    onSetViewerImageSrc(src, image ? msg.id : undefined, image?.url);
+  }, [msg.images, msg.id, resolveImageUrl, onSetViewerImageSrc]);
   const hasAnswerBody = Boolean(answer.trim() || msg.images?.length || msg.attachments?.length || isEditing);
   const showReasoningDots = (isStreamingReasoning || isRegenerating) && !displayedVariantContent && !msg.tool_status;
 
@@ -885,9 +896,9 @@ const MessageItem = React.memo(function MessageItem({
           layout={isVariantMorphing ? 'size' : false}
           transition={{ layout: { duration: 0.12, ease: 'easeOut' } }}
         >
-          {msg.images && msg.images.length > 0 && (
+          {topImages.length > 0 && (
             <div className={s.messageImages}>
-              {msg.images.map((img, i) => {
+              {topImages.map((img, i) => {
                 const fullSrc = resolveImageUrl(img.url);
                 const thumbSrc = resolveImageUrl(img.url, 560);
                 return (
@@ -993,7 +1004,7 @@ const MessageItem = React.memo(function MessageItem({
                     <span className={s.dot} />
                   </div>
                 ) : (
-                  <div className={s.bubbleText}><MarkdownRenderer content={answer} highlightQuery={searchHighlightQuery} onImageClick={onSetViewerImageSrc} questionnaire={questionnaire} onMessageLink={onMessageLink} deferOffscreen={!isGenerating} /></div>
+                  <div className={s.bubbleText}><MarkdownRenderer content={answer} highlightQuery={searchHighlightQuery} onImageClick={openAnswerImage} questionnaire={questionnaire} onMessageLink={onMessageLink} deferOffscreen={!isGenerating} /></div>
                 )
               )
               : msg.questionnaire_response ? <QuestionnaireResult response={msg.questionnaire_response} onImageClick={onSetViewerImageSrc} />

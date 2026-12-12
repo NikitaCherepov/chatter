@@ -10,6 +10,7 @@ export type {ThemeTool} from './custom-tools-sdk';
 import React, { useMemo } from 'react';
 import type { Components, ExtraProps } from 'react-markdown';
 import type { AppearanceShellState } from '../main/appearance-shell-types';
+import { messageImageAttachments } from '../renderer/lib/message-media';
 import { MessageMarkdown } from '../renderer/components/MessageMarkdown';
 import markdownStyles from '../renderer/components/MarkdownRenderer.module.scss?inline';
 import componentStyles from './chatter-ui.scss?inline';
@@ -92,9 +93,11 @@ export function Markdown({ messageId, content, className = '', style, components
   </div>;
 }
 
-export function MessageImages({ message, className = '', onImageClick }: { message: Pick<Message,'id'|'images'>; className?: string; onImageClick?: (image: ImageTarget) => void }) {
+export function MessageImages({ message, className = '', onImageClick }: { message: Pick<Message,'id'|'images'> & Partial<Pick<Message,'role'|'content'>>; className?: string; onImageClick?: (image: ImageTarget) => void }) {
   const state = useChatterState();
-  return <div className={'chatter-message-images ' + className}>{(message.images ?? []).map((image, index) =>
+  const images = useMemo(() => messageImageAttachments(message.images ?? [], message.role, message.content),
+    [message.images, message.role, message.content]);
+  return <div className={'chatter-message-images ' + className}>{images.map((image, index) =>
     <figure key={image.url + index}><Image messageId={message.id} url={image.url} alt={state?.labels.image || 'Image'} onImageClick={onImageClick}/>
       <button type="button" onClick={() => api()?.downloadImage(message.id, image.url)}>{state?.labels.download || 'Download'}</button>
     </figure>)}</div>;

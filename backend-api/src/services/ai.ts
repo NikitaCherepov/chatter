@@ -2428,7 +2428,7 @@ export const toolDefinitions = [
     type: 'function',
     function: {
       name: 'attach_file_to_response',
-      description: 'Attach one image or file to the current chat response. Pass an exact public URL, a stored relative URL such as /api/v1/images/... or /api/v1/attachments/..., or an email file_ref. The file is fetched and stored automatically.',
+      description: 'Attach one image or file to the current chat response. Pass an exact public URL, a stored relative URL such as /api/v1/images/... or /api/v1/attachments/..., or an email file_ref. The file is fetched and stored automatically. Do not reattach generate_image results. Use the returned image_url directly in Markdown if desired.',
       parameters: {
         type: 'object',
         properties: {

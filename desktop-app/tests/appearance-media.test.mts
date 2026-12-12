@@ -119,7 +119,7 @@ assert.equal(canRunAppearanceAction(state, { type: 'contentAction', ...request, 
 
 // Exercise the real host resource callback: a full-size request must not add a thumbnail width.
 const previewSource = fs.readFileSync(new URL('../src/renderer/components/InteractivePreview.tsx', import.meta.url), 'utf8');
-const imageSubscription = previewSource.slice(previewSource.indexOf('    const unsubscribeImages ='), previewSource.indexOf('    void api.interactiveCreate'));
+const imageSubscription = previewSource.slice(previewSource.indexOf('    const unsubscribeImages ='), previewSource.indexOf('    const ownsRuntimeSession ='));
 let imageRequestHandler: any;
 const resolvedRequests: any[] = [];
 const imageReplies: any[] = [];
