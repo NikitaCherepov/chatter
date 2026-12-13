@@ -11,11 +11,14 @@ const { applyMessageChange, applyStreamActivity, completedChatMessage, updateCha
 const { VoiceCueStream } = require('../../backend-api/src/services/voice-cues.ts');
 const { ChatStreamBuffer } = require('../../backend-api/src/services/chat-stream-buffer.ts');
 // Exercise the actual page effect/handler with controllable HTTP timing, no model calls.
-const page = fs.readFileSync(new URL('../src/renderer/pages/ChatPage.tsx', import.meta.url),'utf8').replace(/\r\n/g,'\n');
+const page = ['pages/ChatPage.tsx', 'lib/useChatVoice.ts']
+  .map(file => fs.readFileSync(new URL('../src/renderer/' + file, import.meta.url), 'utf8')).join('\n').replace(/\r\n/g, '\n');
 const ast=ts.createSourceFile('ChatPage.tsx',page,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
 const snippets: string[]=[];
 let conversationDelivery = '';
+let queueEnd = -1;
 function find(node:any) {
+  if (ts.isVariableStatement(node) && node.declarationList.declarations.some((decl:any) => decl.name.getText(ast) === 'handleKeyDown')) queueEnd = node.end;
   if (ts.isVariableStatement(node) && node.declarationList.declarations.some((decl:any)=>['restoreRoomStream','onRoomEvent','syncLiveVoice','cancelVoiceReply','createVoiceReply'].includes(decl.name.getText(ast)))) snippets.push(node.getText(ast));
   if (ts.isExpressionStatement(node) && ts.isCallExpression(node.expression) && node.expression.expression.getText(ast)==='useEffect') {
     const text=node.getText(ast);
@@ -41,13 +44,12 @@ const legacySpoken: number[] = [];
 let workerReady: string[] = [];
 const cachedAudio = { url: '/voice.wav', tts_type: 'cartesia', voice_id: 'test', source_text: 'Вот ответ. Последняя часть без точки' };
 const queueStart = page.indexOf('  const [followupState,');
-const queueEnd = page.indexOf('  // Keep handleSend in ref', queueStart);
 assert.ok(queueStart >= 0 && queueEnd > queueStart);
 const queueCode = ts.transpileModule('(()=>{const {attachedImages,attachedDocuments}=readDraft();'+page.slice(queueStart,queueEnd)+';return {handleKeyDown,sendFollowup,submitComposer};})()', {
   compilerOptions:{ target:ts.ScriptTarget.ES2022, module:ts.ModuleKind.CommonJS },
 }).outputText;
 const context:any = {
-  desktopView:{viewId:'main'},voiceRequests:ref(new Map()),liveVoice:ref(undefined),audibleVoice:ref(undefined),legacyVoiceMessage:ref(undefined),pendingActivityRef:ref(new Map()),loadChats:no,
+  desktopView:{viewId:'main'},voiceRequests:ref(new Map()),liveVoice:ref(undefined),audibleVoice:ref(undefined),legacyVoiceMessage:ref(undefined),library:{clearPendingActivity:()=>false},loadChats:no,
   LiveVoiceReply, matchesVoiceOrigin, composerMountedRef:ref(true),
   conversationRef:ref(undefined), composerScopeRef:ref({epoch:1}),
   setWorkerReady:(update:any)=>{workerReady=typeof update==='function'?update(workerReady):update;},

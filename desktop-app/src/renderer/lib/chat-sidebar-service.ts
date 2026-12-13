@@ -8,7 +8,7 @@ type Source = { getChatFolders: typeof getChatFolders; getChats: typeof getChats
 export type ChatSidebarSnapshot = ChatFolderList & { chats: ChatInfo[]; paging: ChatSectionPages };
 
 const count = (value: number) => Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0;
-const sectionKey = (folderId: number | null): ChatSectionKey => folderId === null ? 'unfiled' : `folder:${folderId}`;
+export const sectionKey = (folderId: number | null): ChatSectionKey => folderId === null ? 'unfiled' : `folder:${folderId}`;
 
 /** Refresh complete loaded prefixes, keeping data independent of folder visibility. */
 export async function loadChatSidebar(

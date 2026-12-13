@@ -945,7 +945,11 @@ Both values are propagated through `SubagentContext` in `runner.ts` and applied 
 
 - `ChatMessageItem.tsx` renders a single message, its editors and actions. `ChatMessagesScroll.tsx` handles virtualization and scroll position.
 - `ChatDialogs.tsx` hosts lazy dialogs and confirmations. Open them through `useChatDialogs` so only the subscribers render. Settings belong to the view. Attachments, media, confirmations and invites belong to the selected chat.
-- `ChatContextMenus.tsx` handles the chat and message menus. `ChatRoomSidebar.tsx` owns the participant menus, drafts and drag state.
+- `ChatSidebar.tsx` hosts the panel and drawer. `ChatSidebarList.tsx` renders virtual rows, folders, drag targets and pagination sentinels. Keep callbacks passed to the memoized list stable during streaming.
+- `lib/use-chat-library.ts` owns loading, activity, mutations and the shell's library data. Native menus, widgets and themes share these operations. `lib/use-chat-search.ts` owns the search draft, filters and request cancellation. `ChatSidebarSearch.tsx` renders filters and results.
+- `ChatContextMenus.tsx` handles chat and message menus. `ChatRoomSidebar.tsx` owns the participant menus, drafts and drag state. `lib/useChatRoom.ts` handles room membership, settings and invitations for the current chat.
+- `ChatModelControls.tsx` renders model selection, reasoning and context usage. `lib/use-chat-models.ts` shares model settings with shells and keeps context data tied to the selected chat.
+- `lib/useChatVoice.ts` manages microphone ownership, dictation, wake word, calls and tray actions. `ChatPage` still routes incoming voice events and owns message delivery.
 - `ChatFindBar.tsx` handles Ctrl/Cmd+F, search requests and match navigation within the active chat. The sidebar has its own search.
 - `ChatComposer.tsx` renders draft input, file previews, dictation and call controls. `ChatFollowupQueue.tsx` renders queued turns and their editor. Use `ChatDraft` to subscribe at the field or button that needs the text.
 - `ChatConfirmations/useChatConfirmations.ts` owns pending requests, submission locks and notification actions. Queue order and proposal previews are shared with `ChatPage`. The shell reads the original card props and actions before React renders the card. Keep those elements available when adding a card.
@@ -960,7 +964,7 @@ Each mounted desktop view subscribes to `api.subscribeRoomEvents` once. `useEffe
 - Active states are passed to `MessageItem` as booleans (`isTtsPlaying`, `isReasoningOpen`, `isToolCallsOpen`, `isRegenHintOpen`), not as global ids. This way, toggling TTS/reasoning/tool calls only affects the involved messages.
 - Initial history load takes the last `MESSAGE_PAGE_SIZE = 50` messages.
 - Older messages are loaded via the "Load older messages" button through `GET /api/v1/chats/:id/messages?limit=&offset=`.
-- The chat sidebar loads the list in batches of `CHAT_PAGE_SIZE = 50` via `GET /api/v1/chats?limit=&offset=`; chat search remains a separate `/api/v1/chats/search` without this pagination.
+- `lib/chat-sidebar-service.ts` loads previews and maintains a separate cursor for each folder and the unfiled section. `CHAT_LIST_PAGE_SIZE` is 25. Search uses the separate `/api/v1/chats/search` endpoint.
 - When prepending older messages, ChatPage preserves `scrollHeight`/`scrollTop` and restores the position via `useLayoutEffect`, so the screen doesn't jump down.
 - Auto-scroll down is skipped when prepending older messages.
 - Archived messages (`msg.archived === true`) are displayed with reduced opacity (0.55) and an "archived" label in metaRow. Archived messages are not sent to the AI context, but remain in the DB and are available for viewing and searching.

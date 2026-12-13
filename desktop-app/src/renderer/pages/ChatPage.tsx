@@ -1,5 +1,3 @@
-import { AnimatedCollapse } from '../components/AnimatedDisclosure';
-import { PopoverSurface } from '../components/PopoverSurface';
 import {OPEN_WIDGET_SETTINGS_EVENT} from '../lib/widget-arrangement';
 import { useNativeWidgetSpeechPublisher } from '../lib/native-widget-speech';
 import { MessageItem } from '../components/ChatMessageItem';
@@ -22,7 +20,6 @@ import { nativeSettingsTarget } from '../lib/settings-catalog';
 import { CHAT_LAYOUT_SIDEBAR_WIDTH, DEFAULT_CHAT_LAYOUT, parseChatLayoutProfile, type ChatLayoutProfile } from '../lib/chat-layout-schema';
 import { ChatComposer, ChatComposerInput, ChatComposerTools, ChatConversationBar, ChatVoiceControls, useComposerDrop } from '../components/ChatComposer';
 import { ChatFollowupQueue } from '../components/ChatFollowupQueue';
-import { ChatDraftInput } from '../components/ChatDraft';
 import { ChatFindBar, useChatFind } from '../components/ChatFindBar';
 import { WidgetConfirmation } from '../components/WidgetConfirmation';
 import type { WidgetProposal } from '../lib/widget-preview';
@@ -40,24 +37,15 @@ import { applyMessageChange, applyStreamActivity, completedChatMessage, updateCh
 import { useChatPromptKey, useChatPromptSettings } from '../lib/chat-prompt-queries';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { AnimatePresence, motion } from 'framer-motion';
-import {
-  DndContext,
-  DragOverlay,
-  closestCenter,
-  pointerWithin,
-  useDraggable,
-  useDroppable,
-  type CollisionDetection,
-  type DragEndEvent,
-  type DragStartEvent,
-} from '@dnd-kit/core';
+import { AnimatePresence } from 'framer-motion';
 import { toast } from 'sonner';
 import { VirtualMessage } from '../components/VirtualMessage';
-import { VirtualRow } from '../components/VirtualRows';
-import { ChatSidebar, FolderIcon, type ChatSidebarHandle } from '../components/ChatSidebar';
+import { ChatSidebar, type ChatSidebarHandle } from '../components/ChatSidebar';
+import { ChatSidebarList } from '../components/ChatSidebarList';
+import { ChatSearchResults, ChatSidebarFilters } from '../components/ChatSidebarSearch';
 import { ChatActionsMenu, MessageActionsMenu, useChatContextMenus } from '../components/ChatContextMenus';
 import { ChatRoomSidebar, getRoomAvatarClass, getRoomInitial } from '../components/ChatRoomSidebar';
+import { useChatRoom } from '../lib/useChatRoom';
 import { ChatMessagesScroll, type ChatMessagesScrollHandle } from '../components/ChatMessagesScroll';
 import { useAuth } from '../lib/auth';
 import { useUnreadChats } from '../lib/useUnreadChats';
@@ -65,10 +53,8 @@ import * as api from '../lib/api';
 import { interruptedMessage, type RoomStreamSnapshot } from '../lib/room-stream-buffer';
 import { RoomStreamState } from '../lib/room-stream-state';
 import { LiveVoiceReply, matchesVoiceOrigin } from '../lib/live-voice-reply';
-import { promoteChatInFolder } from '../lib/chat-list-order';
-import { loadChatSidebar, CHAT_LIST_PAGE_SIZE, type ChatSectionKey, type ChatSectionPaging } from '../lib/chat-sidebar-service';
-import { groupChatsByActivity, activityDay, moveActivityCount, activityGroupCounts } from '../lib/chat-date-groups';
-import { generateDocxBlob, generateChatDocxBlob } from '../lib/markdownToDocx';
+import { useChatLibrary } from '../lib/use-chat-library';
+import { generateDocxBlob } from '../lib/markdownToDocx';
 import { cleanNotificationText, showNativeNotification } from '../lib/chat-notifications';
 import { parseMessageLink, type MessageLink } from '../lib/message-links';
 import { questionnaireAnswerText, type QuestionnaireSubmission } from '../lib/message-questionnaires';
@@ -81,9 +67,6 @@ import { useConfirmationComposer } from '../lib/useConfirmationComposer';
 import { useConfirmationBridge } from '../lib/useConfirmationBridge';
 import { useChatConfirmations } from '../components/ChatConfirmations/useChatConfirmations';
 import type { EmailAttachment } from '../components/ChatConfirmations/types';
-import { Select } from '../components/Select';
-import Slider from '../components/Slider';
-import { Tooltip } from '../components/Tooltip';
 import { dispatchAvatarState, getAvatarManifest } from '../components/PixelAvatar';
 import { MessageAvatar } from '../components/MessageAvatar';
 import { startsMessageDay, messageDate, fullMessageDate } from '../lib/message-dates';
@@ -95,16 +78,11 @@ import { appearanceContentReferences, allowedAppearanceImage } from '../lib/appe
 import type { SetDisplayStatePayload } from '../components/PixelAvatar';
 import { ToolsPanel, ToolsHeaderButton, ToolsToolbar } from '../components/ToolsPanel';
 import { MemoryPopover } from '../components/MemoryPopover';
-import { ModelSettingsPopover } from '../components/ModelSettingsPopover';
+import { ChatContextUsage, ChatModelControls } from '../components/ChatModelControls';
+import { useChatContextTokens, useChatModels } from '../lib/use-chat-models';
 import { openTool, dispatchMapData, setToolsPanelState } from '../lib/tools';
-import { createSpeechRecorder } from '../lib/speechRecorder';
-import { ConversationSession } from '../lib/conversation-session';
-import { startWakeWordAudioStream, stopWakeWordAudioStream } from '../lib/wakeWordAudio';
-import { getWakeWordConfig, getWakeWordEnabled } from '../lib/wakeWordToggle';
-import { cleanText, createLiveSpeechPlayback, getTtsSettings, isServerSpeechModel, ttsSpeak, ttsPause, ttsResume, ttsStop, ttsSubscribe, ttsGetPlaybackState, type TtsPlaybackState, playSfx } from '../lib/tts';
-import { getSpeechRecognitionLanguage, getSpeechRecognitionSource, prewarmSpeechRecognition } from '../lib/speechRecognition';
-import { startStreamingDictation } from '../lib/streaming-dictation';
-import { transcribeRecordedAudio } from '../lib/transcription';
+import { useChatVoice } from '../lib/useChatVoice';
+import { cleanText, createLiveSpeechPlayback, getTtsSettings, isServerSpeechModel, ttsSpeak, ttsPause, ttsResume, ttsStop, ttsSubscribe, ttsGetPlaybackState, type TtsPlaybackState } from '../lib/tts';
 import { getRenderPerfBudget, getRenderPerfStep } from '../lib/renderPerf';
 import { saveImageFile } from '../lib/saveImageFile';
 import {
@@ -115,115 +93,12 @@ import s from './ChatPage.module.scss';
 const AppearanceConfirmation = lazyView(() => import('../components/AppearanceConfirmation').then(m => m.AppearanceConfirmation));
 const ChatLayoutConfirmation = lazyView(() => import('../components/ChatLayoutPanel').then(m => m.ChatLayoutConfirmation));
 const ChatLayoutPreviewBar = lazyView(() => import('../components/ChatLayoutPanel').then(m => m.ChatLayoutPreviewBar));
-function DemoDraggableChat({
-  chatId,
-  onHoverChat,
-  children,
-}: {
-  chatId: number;
-  onHoverChat?: (chatId: number) => void;
-  children: (dragHandleProps: any, isDragging: boolean) => React.ReactNode;
-}) {
-  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
-    id: `demo-chat-${chatId}`,
-    data: { chatId },
-  });
-
-  const hoverTimer = useRef<number | undefined>(undefined);
-  const cancelHover = () => window.clearTimeout(hoverTimer.current);
-  useEffect(() => cancelHover, [chatId, onHoverChat]);
-
-  return (
-    <div
-      ref={setNodeRef}
-      onPointerEnter={event => {
-        if (!onHoverChat || event.pointerType !== 'mouse' || event.buttons) return;
-        const row = event.currentTarget;
-        hoverTimer.current = window.setTimeout(() => {
-          if (row.matches(':hover') && !row.querySelector('button:hover, input:hover')) onHoverChat(chatId);
-        }, 180);
-      }}
-      onPointerLeave={cancelHover}
-      onPointerDownCapture={cancelHover}
-      onPointerCancel={cancelHover}
-      className={`${s.demoDraggableChat} ${isDragging ? s.demoDraggableChatDragging : ''}`}
-    >
-      {children({ ...attributes, ...listeners }, isDragging)}
-    </div>
-  );
-}
-
-function DemoDroppableFolder({
-  folderId,
-  children,
-}: {
-  folderId: number | 'unfiled';
-  children: React.ReactNode;
-}) {
-  const { setNodeRef, isOver } = useDroppable({
-    id: `demo-folder-${folderId}`,
-    data: { folderId },
-  });
-
-  return (
-    <div
-      ref={setNodeRef}
-      className={`${s.demoDropTarget} ${folderId === 'unfiled' ? s.demoUnfiledTarget : ''} ${isOver ? s.demoDropTargetOver : ''}`}
-    >
-      {children}
-    </div>
-  );
-}
-
-const chatFolderCollisionDetection: CollisionDetection = (args) => {
-  const pointerHits = pointerWithin(args);
-  return pointerHits.length > 0 ? pointerHits : closestCenter(args);
-};
-
-
-function ChatSectionSentinel({
-  disabled,
-  onVisible,
-}: {
-  disabled: boolean;
-  onVisible: () => void;
-}) {
-  const ref = useRef<HTMLDivElement>(null);
-  const onVisibleRef = useRef(onVisible);
-  onVisibleRef.current = onVisible;
-
-  useEffect(() => {
-    const element = ref.current;
-    if (!element || disabled) return;
-    const observer = new IntersectionObserver(([entry]) => {
-      if (entry?.isIntersecting) onVisibleRef.current();
-    }, { rootMargin: '160px 0px' });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [disabled]);
-
-  return <div ref={ref} aria-hidden="true" style={{ height: 1 }} />;
-}
-
 const MESSAGE_PAGE_SIZE = 50;
 const MESSAGE_JUMP_PAGE_SIZE = 100;
-const CHAT_PAGE_SIZE = CHAT_LIST_PAGE_SIZE;
 /**
  * Minimum number of messages always shown, regardless of character budget.
  */
 const MIN_VISIBLE_MESSAGES = 8;
-
-const formatMessageTime = (ts: number, locale?: string) => {
-  const d = new Date(ts * 1000);
-  const time = d.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' });
-  // Always show the date next to the time — forked/branched chats often
-  // carry history from other days. The year is added when it differs.
-  const sameYear = d.getFullYear() === new Date().getFullYear();
-  const date = d.toLocaleDateString(locale, sameYear
-    ? { day: 'numeric', month: 'short' }
-    : { day: 'numeric', month: 'short', year: 'numeric' });
-  return `${date}, ${time}`;
-};
 
 const connectionToastId = 'desktop-websocket-reconnect';
 const updateNoticeOptions = { id: connectionToastId, richColors: false, action: undefined, duration: 5000 };
@@ -316,36 +191,29 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   const showTokens = user?.ui_settings?.show_tokens !== false;
   const diceRollEnabled = Boolean(user?.ui_settings?.dice_roll_enabled);
 
-  const [chats, setChats] = useState<api.ChatInfo[]>([]);
-  const chatsRef = useRef(chats);
-  chatsRef.current = chats;
-  const [activityDays, setActivityDays] = useState<Record<string, number> | undefined>();
-  const activityRevisionRef = useRef(0);
-  const pendingActivityRef = useRef(new Map<number, api.ChatInfo>());
-  const [activityRefresh, setActivityRefresh] = useState(0);
-  const promoteChat = useCallback((chatId: number, confirmed = true) => {
-    const now = Math.floor(Date.now() / 1000);
-    const chat = chatsRef.current.find(item => item.id === chatId);
-    if (!chat) return;
-    if (confirmed) {
-      pendingActivityRef.current.delete(chatId);
-      setActivityRefresh(value => value + 1);
-    } else if (!pendingActivityRef.current.has(chatId)) pendingActivityRef.current.set(chatId, chat);
-    activityRevisionRef.current++;
-    if (chat.folder_id === null) {
-      const from = activityDay(chat.updated_at || chat.created_at);
-      const to = activityDay(now);
-      setActivityDays(current => current ? moveActivityCount(current, from, to) : current);
-    }
-    const next = promoteChatInFolder(chatsRef.current.map(item => item.id === chatId
-      ? { ...item, updated_at: Math.max(item.updated_at || 0, now) } : item), chatId);
-    chatsRef.current = next;
-    setChats(next);
-  }, []);
   const desktopView=useDesktopChatView(JSON.stringify([api.API_BASE,user?.id??null]),viewId);
   const dialogs = useChatDialogs(desktopView, Boolean(appearanceShell && shellOpen));
   const { settings: settingsDialog, viewer, openMessageImage, openAttachment, requestImageDelete } = dialogs;
   const viewChatId=desktopView.chatId,setViewChatId=desktopView.select;
+  const viewChatIdRef = useRef<number | null>(viewChatId);
+  viewChatIdRef.current = viewChatId;
+  const chatSelectionVersionRef = useRef(0);
+  const { chatAnchor, messageAnchor, closeChatMenu, closeMsgMenu, handleKebabClick, handleMsgKebabClick } = useChatContextMenus(viewChatId);
+  const contextMenuChatId = chatAnchor?.id ?? null;
+  const library = useChatLibrary({
+    desktopView, userId: user?.id, viewChatIdRef, chatSelectionVersionRef, closeChatMenu,
+    onChatRemoved: onSidebarChatRemoved,
+  });
+  const {
+    chatsRef, setChats, loadChats, refreshChatListMetadata, getCurrentChatFilters, chatFilterOptions,
+    libraryScopeRef, libraryEpochRef, search, shellLibrary, promoteChat, rollbackActivity,
+    removeSidebarChat, setSidebarBotHidden, handleExportChat, createSidebarFolder,
+  } = library;
+  const {
+    chats, chatFolders, loadChatSection, libraryBusy,
+    renameSidebarChat, renameSidebarFolder, deleteSidebarFolder, moveSidebarChat,
+  } = library.list;
+  const { query: searchQuery, loading: searchLoading, results: searchResults } = search;
   const tabsEnabled = layout.chatSide === 'top';
   const workspace = useChatWorkspace(JSON.stringify(viewId==='main'?[api.API_BASE,user?.id??null]:[api.API_BASE,user?.id??null,viewId]), viewChatId, chats, tabsEnabled);
   const viewChatTitle = chats.find(chat => chat.id === viewChatId)?.title
@@ -353,10 +221,10 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   const [libraryOpen, setLibraryOpen] = useState(false);
   const chatSidebarRef = useRef<ChatSidebarHandle>(null);
   const libraryTrigger = useRef<HTMLButtonElement>(null);
-  const closeChatLibrary = () => {
+  const closeChatLibrary = useCallback(() => {
     setLibraryOpen(false);
     if (tabsEnabled) libraryTrigger.current?.focus({ preventScroll: true });
-  };
+  }, [tabsEnabled]);
   const returnToAppearanceShell = () => {
     setLibraryOpen(false);
     setShellView('home');
@@ -366,9 +234,6 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     if (!tabsEnabled) setLibraryOpen(false);
   }, [tabsEnabled]);
   const [effectivePersonaImageUrl, setEffectivePersonaImageUrl] = useState<string | null>(null);
-  const viewChatIdRef = useRef<number | null>(viewChatId);
-  viewChatIdRef.current = viewChatId;
-  const chatSelectionVersionRef = useRef(0);
 
   // Optimistic temp user-message id per chat, replaced when the server acks
   // the persisted message via chat_user_message_saved.
@@ -546,11 +411,6 @@ function DesktopChatPage({viewId}:{viewId:string}) {
    * Сбрасывается при смене чата.
    */
   const [charBudget, setCharBudget] = useDesktopChatValue(desktopView,"charBudget",() => getRenderPerfBudget());
-  const [loadingChats, setLoadingChats] = useState(false);
-  const [sectionPaging, setSectionPaging] = useState<Record<ChatSectionKey, ChatSectionPaging>>({} as Record<ChatSectionKey, ChatSectionPaging>);
-  const sectionPagingRef = useRef<Record<ChatSectionKey, ChatSectionPaging>>({} as Record<ChatSectionKey, ChatSectionPaging>);
-  const chatListGenerationRef = useRef(0);
-  const chatListScopeRef = useRef<string | null>(null);
   const setShowAttachModal = dialogs.attach.set;
   const [attachedImages, setAttachedImages] = useDesktopChatValue<ImageItem[]>(desktopView,'images',()=>[],items=>items.forEach(image=>URL.revokeObjectURL(image.preview)),true);
   const [attachedDocuments, setAttachedDocuments] = useDesktopChatValue<DocumentItem[]>(desktopView,'documents',()=>[],undefined,true);
@@ -564,38 +424,10 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     if (!id) { id = crypto.randomUUID(); pendingAttachmentIds.current.set(item, id); }
     return id;
   }, []);
-  const { chatAnchor, messageAnchor, closeChatMenu, closeMsgMenu, handleKebabClick, handleMsgKebabClick } = useChatContextMenus(viewChatId);
-  const contextMenuChatId = chatAnchor?.id ?? null;
   const msgMenuId = messageAnchor?.id ?? null;
-  const [isRecording, setIsRecording] = useState(false);
-  const [isTranscribing, setIsTranscribing] = useState(false);
-  const voiceInputActive = isRecording || isTranscribing;
-  useEffect(() => {
-    if (!voiceInputActive) return;
-    const source = getSpeechRecognitionSource();
-    const mark = (active: boolean) => { void window.electronAPI?.setWhisperRecording?.(active, source).catch(error => console.warn('[speech] recording:', error)); };
-    mark(true);
-    return () => mark(false);
-  }, [voiceInputActive]);
-  const [voiceRequesting, setVoiceRequesting] = useState(false);
-  const [voiceError, setVoiceError] = useState<string | null>(null);
-  const [voiceTranscript, setVoiceTranscript] = useState<{ id: number; text: string; epoch: number } | null>(null);
-  const [voicePartial, setVoicePartial] = useState('');
   const voicePreviewRef = useRef<HTMLOutputElement>(null);
   const conversationCaptionRef = useRef<HTMLDivElement>(null);
-  const conversationMeterRef = useRef<SVGSVGElement>(null);
-  const voiceStreamRef = useRef<ReturnType<typeof startStreamingDictation>>(undefined);
   const manualVoiceRef = useRef({ id: 0, pending: false });
-  const recordingStreamRef = useRef<MediaStream | null>(null);
-  const speechRecorderRef = useRef<ReturnType<typeof createSpeechRecorder> | null>(null);
-  const wakeVoiceSessionRef = useRef(0);
-  const [conversationActive, setConversationActive] = useState(false);
-  const conversationRef = useRef<ConversationSession>(undefined);
-  const [conversationMuted, setConversationMuted] = useState(false);
-  const [conversationTurns, setConversationTurns] = useState<Array<{ id: string; text: string; streamId?: string; playback?: api.ConversationPlayback; failed?: boolean }>>([]);
-  const [workerReady, setWorkerReady] = useState<string[]>([]);
-  const voiceBusyRef = useRef({ isRecording, isTranscribing, sending, voiceRequesting });
-  voiceBusyRef.current = { isRecording, isTranscribing, sending, voiceRequesting };
   // ── Dice Roll Mode (d20) ──
   const [diceRolling, setDiceRolling] = useState(false);
   const [diceValue, setDiceValue] = useState<number | null>(null);
@@ -608,37 +440,22 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     return 'normal';
   });
   const diceAnimTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
-  const [chatFolders, setChatFolders] = useState<api.ChatFolder[]>([]);
-  const [unfiledChatCount, setUnfiledChatCount] = useState(0);
-  const [demoFolderMenuId, setDemoFolderMenuId] = useState<number | null>(null);
-  const [demoFolderMenuPos, setDemoFolderMenuPos] = useState({ x: 0, y: 0 });
-  const [demoRenamingFolderId, setDemoRenamingFolderId] = useState<number | null>(null);
-  const demoRenamingFolderName = useChatDraft();
-  const [demoExpandedFolders, setDemoExpandedFolders] = useState<Record<number, boolean>>(() => {
-    try {
-      const raw = localStorage.getItem('chatter_expanded_folders');
-      return raw ? JSON.parse(raw) as Record<number, boolean> : {};
-    } catch { return {}; }
-  });
-  const [demoDraggingChatId, setDemoDraggingChatId] = useState<number | null>(null);
-  const [demoDraggingChatSize, setDemoDraggingChatSize] = useState<{ width: number; height: number } | null>(null);
-  const [demoPromptFilter, setDemoPromptFilter] = useState('all');
-  const [demoModelFilter, setDemoModelFilter] = useState('all');
-  const [demoFilesFilter, setDemoFilesFilter] = useState(false);
-  const [demoImagesFilter, setDemoImagesFilter] = useState(false);
   const [roomOpen, setRoomOpen] = useState(false);
-  const [roomCreated, setRoomCreated] = useDesktopChatValue(desktopView,"roomCreated",()=>(false));
-  const [roomLoading, setRoomLoading] = useDesktopChatValue(desktopView,"roomLoading",()=>(false));
-  const [roomSaving, setRoomSaving] = useDesktopChatValue(desktopView,"roomSaving",()=>(false));
-  const [roomMode, setRoomMode] = useDesktopChatValue<'manual' | 'round'>(desktopView,"roomMode",()=>('manual'));
-  const [nextRoomParticipant, setNextRoomParticipant] = useDesktopChatValue<number | null>(desktopView,"nextRoomParticipant",()=>(null));
-  const [roomAutoRespond, setRoomAutoRespond] = useDesktopChatValue(desktopView,"roomAutoRespond",()=>(true));
-  const [roomCharacters, setRoomCharacters] = useDesktopChatValue<api.ChatAgent[]>(desktopView,"roomCharacters",()=>([]));
-  const [roomMembers, setRoomMembers] = useDesktopChatValue<api.ChatMember[]>(desktopView,"roomMembers",()=>([]));
-  const [roomInvites, setRoomInvites] = useState<api.RoomInvite[]>([]);
-  const [roomInvitesLoading, setRoomInvitesLoading] = useState(false);
-  const [chatFilterOptions, setChatFilterOptions] = useState<{ prompts: Array<{ id: number; name: string }>; models: string[] }>({ prompts: [], models: [] });
+  const {
+    sidebar: roomSidebarProps, roomInvites, applyRoom, canRegenerateMessage,
+    otherRoomHumans, controllableRoomAgents,
+  } = useChatRoom({
+    view: desktopView, userId: user?.id,
+    onClose: () => setRoomOpen(false),
+    onManageInvites: () => dialogs.invites.set(true),
+    onReloadChats: () => loadChats(),
+    onInvalidatePrompt: () => void queryClient.invalidateQueries({ queryKey: chatPromptKey }),
+  });
+  const { room, loading: roomLoading, onUpdateSettings: updateRoomSettings } = roomSidebarProps;
+  const {
+    enabled: roomCreated, response_mode: roomMode, next_agent_id: nextRoomParticipant,
+    agents: roomCharacters, members: roomMembers,
+  } = room;
   const [editingMsgId, setEditingMsgId] = useState<number | null>(null);
   const editingDraft = useChatDraft();
   const [editingWidth, setEditingWidth] = useState<number>();
@@ -646,51 +463,15 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   const renamingTitle = useChatDraft();
 
   useEffect(() => {
-    if (!demoFolderMenuId) return;
-    const closeFolderMenu = () => setDemoFolderMenuId(null);
-    window.addEventListener('click', closeFolderMenu);
-    return () => window.removeEventListener('click', closeFolderMenu);
-  }, [demoFolderMenuId]);
-  const applyRoom = useCallback((room: api.ChatRoom) => {
-    setRoomCreated(room.enabled);
-    setRoomMode(room.response_mode);
-    setRoomAutoRespond(room.auto_respond);
-    setRoomCharacters(room.agents);
-    setRoomMembers(room.members ?? []);
-    setNextRoomParticipant(room.next_agent_id ?? room.agents[0]?.id ?? null);
-  }, [setRoomCreated, setRoomMode, setNextRoomParticipant, setRoomAutoRespond, setRoomCharacters, setRoomMembers]);
-  useEffect(() => {
     const changed=(event:Event)=>{const detail=(event as CustomEvent<{chatId:number;room?:api.ChatRoom;left?:boolean;membershipChanged?:boolean}>).detail;
-      if(detail?.membershipChanged)void libraryReloadRef.current?.();
+      if (detail?.membershipChanged) void loadChats();
       if(detail?.chatId===viewChatIdRef.current){
         if(detail.left){setViewChatId(null);setMessages([]);setRoomOpen(false);}
         else if(detail.room)applyRoom(detail.room);
       }};
     window.addEventListener('chatter:chat-room-changed',changed);
     return ()=>window.removeEventListener('chatter:chat-room-changed',changed);
-  },[applyRoom, user?.id, api.API_BASE, setViewChatId, setMessages]);
-  useEffect(() => {
-    let cancelled = false;
-    setRoomSaving(false);
-    if (!viewChatId) {
-      applyRoom({ enabled: false, response_mode: 'manual', auto_respond: true, next_agent_id: null, agents: [], members: [] });
-      return () => { cancelled = true; };
-    }
-    applyRoom({ enabled: false, response_mode: 'manual', auto_respond: true, next_agent_id: null, agents: [], members: [] });
-    setRoomLoading(true);
-    void api.getChatRoom(viewChatId)
-      .then(({ room }) => {
-        if (!cancelled) applyRoom(room);
-      })
-      .catch((error) => {
-        console.error('Failed to load chat room:', error);
-        if (!cancelled) applyRoom({ enabled: false, response_mode: 'manual', auto_respond: true, next_agent_id: null, agents: [], members: [] });
-      })
-      .finally(() => {
-        if (!cancelled) setRoomLoading(false);
-      });
-    return () => { cancelled = true; };
-  }, [viewChatId, applyRoom, setRoomLoading, setRoomSaving]);
+  }, [applyRoom, user?.id, api.API_BASE, setViewChatId, setMessages, loadChats]);
   const messagesScrollRef = useRef<ChatMessagesScrollHandle>(null);
   const pendingMessageJumpRef = useRef<{ chatId: number; messageId: number; query?: string; onMissing?: () => void } | null>(null);
   const suppressNextMessageAutoScrollRef = useRef(false);
@@ -715,12 +496,6 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   };
   useEffect(() => { if (confirmationComposer.comment && !document.querySelector('[data-confirmation-expanded]')) textareaRef.current?.focus(); }, [confirmationComposer.comment?.id]);
 
-  const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const searchRequestRef=useRef<{sequence:number;abort?:AbortController}>({sequence:0});
-  const searchDraft = useChatDraft();
-  const [searchQuery, setSearchQuery] = useState('');
-  const [searchResults, setSearchResults] = useState<api.ChatSearchResult[]>([]);
-  const [searchLoading, setSearchLoading] = useState(false);
   useEffect(() => {
     if (!appearancePreview) return;
     settingsDialog.set(null);
@@ -742,116 +517,18 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   const [ttsPlayingId, setTtsPlayingId] = useState<number | null>(null);
   const [ttsPlayback, setTtsPlayback] = useState<TtsPlaybackState>(ttsGetPlaybackState);
   const [pendingMacros, setPendingMacros] = useState<Array<{ title: string; description?: string; commands: string[] }>>([]);
-  const [modelsCatalog, setModelsCatalog] = useState<api.ModelCatalogEntry[]>([]);
-  const [modelsLoading, setModelsLoading] = useState(true);
-  const [modelBusy, setModelBusy] = useState(false);
-  const [modelError, setModelError] = useState<string | null>(null);
-  const modelOperationRef = useRef<{ epoch: number } | null>(null);
-  const modelSelectionVersionRef = useRef(0);
-  const modelCatalogEpochRef = useRef(-1);
-  const modelScope = JSON.stringify([api.API_BASE, user?.id]);
-  const modelScopeRef = useRef({ scope: modelScope, epoch: 0 });
-  if (modelScopeRef.current.scope !== modelScope) modelScopeRef.current = { scope: modelScope, epoch: modelScopeRef.current.epoch + 1 };
-  const [preferredModel, setPreferredModel] = useState<string | null>(null);
-  const [selectedContextLimit, setSelectedContextLimit] = useState<number | null>(null);
-  const [reasoningLevel, setReasoningLevel] = useState<api.ReasoningLevel | null>(null);
-  const savedReasoningLevelRef = useRef<api.ReasoningLevel | null>(null);
-  const modelConfigurationVersionRef = useRef(0);
-  const [autoReasoningLevels, setAutoReasoningLevels] = useState<api.ReasoningLevel[]>(['none', 'minimal', 'low', 'medium', 'high', 'xhigh']);
-  const [autoSupportsVision, setAutoSupportsVision] = useState<{ pro: boolean; lite: boolean }>({ pro: false, lite: false });
+  const { controls: modelControls, shellModels, contextLimit, loadModelConfiguration, setPreferredModel } =
+    useChatModels(desktopView.scope, user?.plan === 'pro', composerMountedRef);
+  const { preferredModel, selectPreferredModel, selectReasoningLevel } = modelControls;
   const [regenHintMsgId, setRegenHintMsgId] = useState<number | null>(null);
   const [openReasoningId, setOpenReasoningId] = useState<number | null>(null);
   const [openToolCallsId, setOpenToolCallsId] = useState<number | null>(null);
-  const [contextTokens, setContextTokens] = useDesktopChatValue<api.ChatContextTokens | null>(desktopView,"contextTokens",()=>(null));
-  const contextTokensEpochRef = useRef<number | null>(null);
-  const cachePercent = contextTokens && contextTokens.latest_prompt_tokens > 0
-    ? Math.max(0, Math.min(100, Math.round(contextTokens.latest_cache_hit_tokens / contextTokens.latest_prompt_tokens * 100)))
-    : null;
-
-  const [contextSummary, setContextSummary] = useState<api.ContextSummary | null>(null);
+  const { contextTokens, contextSummary, setContextSummary, refreshContextTokens } = useChatContextTokens(desktopView);
 
   // Subscribe to TTS state
   useEffect(() => {
     return ttsSubscribe((id, state) => { setTtsPlayingId(id); setTtsPlayback(state); });
   }, []);
-
-  const loadModelConfiguration = useCallback(async () => {
-    const epoch = modelScopeRef.current.epoch, selection = modelSelectionVersionRef.current;
-    const version = ++modelConfigurationVersionRef.current;
-    const current = () => composerMountedRef.current && epoch === modelScopeRef.current.epoch && version === modelConfigurationVersionRef.current;
-    setModelsLoading(true);
-    try {
-      const res = await api.getModels();
-      if (!current()) return;
-      setModelError(null);
-      modelCatalogEpochRef.current = epoch;
-      setModelsCatalog(res.models);
-      if (selection === modelSelectionVersionRef.current && modelOperationRef.current?.epoch !== epoch) setPreferredModel(res.preferred_model);
-      if (res.model_selection_reset && res.model_selection_reset_notice) {
-        toast.info(res.model_selection_reset_notice);
-        void window.electronAPI.showDesktopNotification({
-          id: 'model-selection-reset:catalog',
-          title: 'Chatter',
-          body: res.model_selection_reset_notice,
-        }).catch(() => undefined);
-      }
-      if (res.auto_reasoning_levels) setAutoReasoningLevels(res.auto_reasoning_levels);
-      if (res.auto_supports_vision) setAutoSupportsVision(res.auto_supports_vision);
-    } catch { if (current()) { modelCatalogEpochRef.current = epoch; setModelError(t('chat.toasts.modelChangeFailed')); } }
-    try {
-      const res = await api.getReasoningLevel();
-      if (!current()) return;
-      if (selection === modelSelectionVersionRef.current && modelOperationRef.current?.epoch !== epoch) {
-        savedReasoningLevelRef.current = res.reasoning_level;
-        setReasoningLevel(res.reasoning_level);
-      }
-    } catch { if (current()) setModelError(t('chat.toasts.reasoningChangeFailed')); }
-    try {
-      const res = await api.getContextTokenLimit();
-      if (!current()) return;
-      setSelectedContextLimit(res.max_context_tokens);
-    } catch {}
-    if (current()) setModelsLoading(false);
-  }, [modelScope, t]);
-
-  const selectPreferredModel = useCallback(async (modelId: string | null) => {
-    const epoch = modelScopeRef.current.epoch;
-    if (modelCatalogEpochRef.current !== epoch || modelOperationRef.current?.epoch === epoch || modelId !== null && !modelsCatalog.some(model => model.id === modelId)) return;
-    const operation = { epoch }; modelOperationRef.current = operation; modelSelectionVersionRef.current++;
-    const current = () => composerMountedRef.current && modelScopeRef.current.epoch === epoch;
-    setModelBusy(true); setModelError(null);
-    try {
-      await api.setPreferredModel(modelId);
-      if (!current()) return;
-      setPreferredModel(modelId);
-      let currentContextLimit = selectedContextLimit;
-      try { const limit = await api.getContextTokenLimit(); if (!current()) return;
-        currentContextLimit = limit.max_context_tokens; setSelectedContextLimit(currentContextLimit); } catch {}
-      const modelContext = modelId ? modelsCatalog.find(model => model.id === modelId)?.context_length : null;
-      if (current() && modelContext && currentContextLimit && currentContextLimit > modelContext)
-        toast.info(t('chat.toasts.modelContextLimited', { selected: Math.round(currentContextLimit / 1000), model: Math.round(modelContext / 1000) }));
-    } catch { if (current()) { const error = t('chat.toasts.modelChangeFailed'); setModelError(error); toast.error(error); } }
-    finally { if (modelOperationRef.current === operation) modelOperationRef.current = null; if (current()) setModelBusy(false); }
-  }, [modelsCatalog, selectedContextLimit, t]);
-
-  // Load models catalog + reasoning level
-  useEffect(() => {
-    setModelsCatalog([]); setPreferredModel(null); setSelectedContextLimit(null); setModelBusy(false); setModelError(null);
-    setReasoningLevel(null); savedReasoningLevelRef.current = null;
-  }, [modelScope]);
-  useEffect(() => {
-    void loadModelConfiguration();
-  }, [loadModelConfiguration]);
-
-  useEffect(() => {
-    const refreshModels = () => { void loadModelConfiguration(); };
-    const unsubscribeConnect = api.onWebSocketConnect(refreshModels);
-    const unsubscribeCatalog = api.onModelCatalogUpdated(refreshModels);
-    return () => {
-      unsubscribeConnect();
-      unsubscribeCatalog();
-    };
-  }, [loadModelConfiguration]);
 
   const currentAvatarStateRef = useRef<SetDisplayStatePayload | null>(null);
 
@@ -890,34 +567,6 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     dispatchAvatarState(state);
   }, []);
 
-  // Доступные уровни reasoning: для ручной модели — по её capability, для auto — все
-  const availableLevels = useMemo<(api.ReasoningLevel | null)[]>(() => {
-    if (preferredModel) {
-      const model = modelsCatalog.find(m => m.id === preferredModel);
-      if (model?.reasoning_levels) return [null, ...model.reasoning_levels];
-      return [null]; // модель не поддерживает reasoning
-    }
-    return [null, ...autoReasoningLevels];
-  }, [preferredModel, modelsCatalog, autoReasoningLevels]);
-
-  const selectReasoningLevel = useCallback(async (level: api.ReasoningLevel | null) => {
-    const epoch = modelScopeRef.current.epoch;
-    if (modelsLoading || modelCatalogEpochRef.current !== epoch || modelOperationRef.current?.epoch === epoch || !availableLevels.includes(level)) return;
-    const operation = { epoch }; modelOperationRef.current = operation; modelSelectionVersionRef.current++;
-    const current = () => composerMountedRef.current && modelScopeRef.current.epoch === epoch;
-    setModelBusy(true); setModelError(null);
-    try {
-      await api.setReasoningLevel(level);
-      if (current()) { savedReasoningLevelRef.current = level; setReasoningLevel(level); }
-    } catch {
-      if (current()) { setReasoningLevel(savedReasoningLevelRef.current); const error = t('chat.toasts.reasoningChangeFailed'); setModelError(error); toast.error(error); }
-    } finally { if (modelOperationRef.current === operation) modelOperationRef.current = null; if (current()) setModelBusy(false); }
-  }, [modelsLoading, availableLevels, t]);
-
-  const LEVEL_LABELS: Record<string, string> = {
-    'null': t('chat.reasoning.auto'), 'none': t('chat.reasoning.off'), 'minimal': t('chat.reasoning.minimalShort'), 'low': t('chat.reasoning.lowShort'), 'medium': t('chat.reasoning.mediumShort'), 'high': t('chat.reasoning.highShort'), 'xhigh': t('chat.reasoning.maxShort'),
-  };
-
   const maxImageBytes = user?.image_attachments_allowed
     ? Math.max(
         0,
@@ -942,198 +591,6 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   const composerContextRef = useRef<{ chatId: number | null; epoch: number; attachmentsBlocked: boolean; images: ImageItem[]; documents: DocumentItem[]; maxImageCount: number; maxImageBytes: number } | null>(null);
   composerContextRef.current = { chatId: viewChatId, epoch: composerScopeRef.current.epoch, attachmentsBlocked, images: attachedImages, documents: attachedDocuments, maxImageCount, maxImageBytes };
   useEffect(() => { composerMountedRef.current = true; return () => { composerMountedRef.current = false; }; }, []);
-
-  const libraryScope = JSON.stringify([api.API_BASE, user?.id, demoPromptFilter, demoModelFilter, demoFilesFilter, demoImagesFilter]);
-  const libraryScopeRef = useRef<string | null>(libraryScope);
-  const libraryMountedRef = useRef(true);
-  const libraryEpochRef = useRef(0);
-  if (libraryScopeRef.current !== libraryScope) libraryEpochRef.current++;
-  libraryScopeRef.current = libraryScope;
-  const libraryPending = useRef<{ scope: string; epoch: number; operation: string } | null>(null);
-  const [libraryStatus, setLibraryStatus] = useState<{ scope: string; epoch: number; busy: boolean; operation: string | null; error: string | null }>({ scope: libraryScope, epoch: 0, busy: false, operation: null, error: null });
-  const libraryReadyRef = useRef(false);
-  const libraryReloadRef = useRef<(() => Promise<void>) | null>(null);
-  useEffect(() => { libraryMountedRef.current = true; return () => { libraryEpochRef.current++; libraryMountedRef.current = false; }; }, []);
-  const runLibraryMutation = async (operation: string, perform: (current: () => boolean) => Promise<void | boolean>, failure = t('auth.error.generic')) => {
-    const scope = libraryScopeRef.current;
-    if (!scope || !libraryMountedRef.current || !libraryReadyRef.current || libraryPending.current) return false;
-    const token = { scope, epoch: libraryEpochRef.current, operation };
-    libraryPending.current = token;
-    setLibraryStatus({ ...token, busy: true, error: null });
-    const current = () => libraryMountedRef.current && libraryScopeRef.current === scope && libraryEpochRef.current === token.epoch && libraryPending.current === token;
-    let error: string | null = null;
-    try { const result = await perform(current); return current() && result !== false; }
-    catch (reason) {
-      if (current()) { error = reason instanceof Error && reason.message === 'chat_empty' ? t('chat.toasts.emptyChat') : failure; toast.error(error); }
-      return false;
-    } finally {
-      const sameScope = current();
-      if (libraryPending.current === token) {
-        libraryPending.current = null;
-        if (libraryMountedRef.current && libraryScopeRef.current !== null) setLibraryStatus({ scope: libraryScopeRef.current, epoch: libraryEpochRef.current,
-          busy: false, operation: sameScope ? operation : null, error: sameScope ? error : null });
-        // A mutation may finish after the user changed filters/accounts. Reconcile using
-        // the current loader; never replay the obsolete callback's filters or credentials.
-        if (!sameScope && libraryMountedRef.current) void libraryReloadRef.current?.();
-      }
-    }
-  };
-
-  const updateSectionPaging = useCallback((next: Record<ChatSectionKey, ChatSectionPaging>) => {
-    sectionPagingRef.current = next;
-    setSectionPaging(next);
-  }, []);
-
-  const getCurrentChatFilters = useCallback((): api.ChatListFilters => ({
-    promptId: demoPromptFilter === 'all' ? undefined : Number(demoPromptFilter),
-    model: demoModelFilter === 'all' ? undefined : demoModelFilter,
-    hasFiles: demoFilesFilter,
-    hasImages: demoImagesFilter,
-  }), [demoPromptFilter, demoModelFilter, demoFilesFilter, demoImagesFilter]);
-  libraryReadyRef.current = !loadingChats && !Object.values(sectionPaging).some(section => section.loading)
-    && chatListScopeRef.current === JSON.stringify([api.API_BASE, user?.id ?? null, getCurrentChatFilters()]);
-  const libraryBusy = !libraryReadyRef.current || Boolean(libraryPending.current);
-
-  const loadChats = useCallback(async () => {
-    const generation = ++chatListGenerationRef.current;
-    const selectionVersion = chatSelectionVersionRef.current;
-    const filters = getCurrentChatFilters();
-    const scope = JSON.stringify([api.API_BASE, user?.id ?? null, filters]);
-    const sameScope = chatListScopeRef.current === scope;
-    const previous = sameScope ? sectionPagingRef.current : {};
-    chatListScopeRef.current = scope;
-    if (!sameScope) {
-      setChats([]);
-      setChatFolders([]);
-      setUnfiledChatCount(0);
-      setActivityDays(undefined);
-      updateSectionPaging({} as Record<ChatSectionKey, ChatSectionPaging>);
-    } else {
-      // Pause section pagination while its loaded prefix is being refreshed.
-      const refreshing = { ...sectionPagingRef.current };
-      for (const key of Object.keys(refreshing) as ChatSectionKey[])
-        refreshing[key] = { ...refreshing[key], loading: true };
-      updateSectionPaging(refreshing as Record<ChatSectionKey, ChatSectionPaging>);
-    }
-    setLoadingChats(true);
-    try {
-      const activityRevision = activityRevisionRef.current;
-      const [snapshot, filterOptions] = await Promise.all([
-        loadChatSidebar(api, filters, previous, () => generation === chatListGenerationRef.current,viewChatIdRef.current),
-        api.getChatFilterOptions().catch(() => null),
-      ]);
-      if (!snapshot || generation !== chatListGenerationRef.current) return;
-      setChats(snapshot.chats);
-      setChatFolders(snapshot.folders);
-      setUnfiledChatCount(snapshot.unfiled_count);
-      if (activityRevision === activityRevisionRef.current && pendingActivityRef.current.size === 0)
-        setActivityDays(snapshot.unfiled_activity_days);
-      if (filterOptions) setChatFilterOptions(filterOptions);
-      updateSectionPaging(snapshot.paging as Record<ChatSectionKey, ChatSectionPaging>);
-      if (selectionVersion === chatSelectionVersionRef.current) desktopView.initialize(snapshot.chats[0]?.id??null);
-    } catch (err) {
-      console.error('Failed to load chats:', err);
-      if (generation === chatListGenerationRef.current) {
-        // Old section requests were invalidated by this refresh; let them be retried.
-        const paging = { ...sectionPagingRef.current };
-        for (const key of Object.keys(paging) as ChatSectionKey[])
-          paging[key] = { ...paging[key], loading: false };
-        updateSectionPaging(paging);
-      }
-    } finally {
-      if (generation === chatListGenerationRef.current) setLoadingChats(false);
-    }
-  }, [getCurrentChatFilters, updateSectionPaging, user?.id, desktopView.initialize]);
-  libraryReloadRef.current = loadChats;
-
-  const loadChatSection = useCallback(async (folderId: number | null) => {
-    if (searchQuery.trim().length >= 3 || libraryPending.current) return;
-    const key: ChatSectionKey = folderId === null ? 'unfiled' : `folder:${folderId}`;
-    const current = sectionPagingRef.current[key];
-    if (!current || current.loading || !current.hasMore) return;
-    const generation = chatListGenerationRef.current;
-    const requestOffset = current.offset;
-    updateSectionPaging({
-      ...sectionPagingRef.current,
-      [key]: { ...current, loading: true },
-    });
-    try {
-      const res = await api.getChats(CHAT_PAGE_SIZE, requestOffset, {
-        ...getCurrentChatFilters(),
-        folderId,
-      });
-      if (generation !== chatListGenerationRef.current) return;
-      if (res.chats.length > 0) {
-        setChats(prev => {
-          const seen = new Set(prev.map(chat => chat.id));
-          const next = res.chats
-            .filter(chat => !seen.has(chat.id))
-            .map((chat) => ({ ...chat, folder_id: chat.folder_id ?? null }));
-          return [...prev, ...next];
-        });
-      }
-      const nextOffset = requestOffset + res.chats.length;
-      const total = Number.isFinite(res.total) ? res.total : current.total;
-      updateSectionPaging({
-        ...sectionPagingRef.current,
-        [key]: {
-          offset: nextOffset,
-          total,
-          hasMore: Number.isFinite(res.total) ? nextOffset < total : res.chats.length === CHAT_PAGE_SIZE,
-          loading: false,
-        },
-      });
-    } catch (err) {
-      console.error('Failed to load chat folder:', err);
-      if (generation === chatListGenerationRef.current) {
-        const latest = sectionPagingRef.current[key];
-        if (latest) updateSectionPaging({ ...sectionPagingRef.current, [key]: { ...latest, loading: false } });
-      }
-    }
-  }, [getCurrentChatFilters, searchQuery, updateSectionPaging]);
-
-  const refreshChatListMetadata = useCallback(async () => {
-    const generation = chatListGenerationRef.current;
-    try {
-      const activityRevision = activityRevisionRef.current;
-      const folderRes = await api.getChatFolders(getCurrentChatFilters());
-      if (generation !== chatListGenerationRef.current) return;
-      if (activityRevision === activityRevisionRef.current && pendingActivityRef.current.size === 0)
-        setActivityDays(folderRes.unfiled_activity_days);
-      setChatFolders(folderRes.folders.map((folder) => ({
-        ...folder,
-        chat_count: Number.isFinite(folder.chat_count) ? folder.chat_count : 0,
-      })));
-      setUnfiledChatCount(Number.isFinite(folderRes.unfiled_count) ? folderRes.unfiled_count : 0);
-
-      const nextPaging = { ...sectionPagingRef.current };
-      const knownKeys = new Set<ChatSectionKey>(['unfiled']);
-      for (const folder of folderRes.folders) {
-        const key: ChatSectionKey = `folder:${folder.id}`;
-        knownKeys.add(key);
-        const total = Math.max(0, Number(folder.chat_count) || 0);
-        const current = nextPaging[key] ?? { offset: 0, total, hasMore: total > 0, loading: false };
-        nextPaging[key] = { ...current, total, hasMore: current.offset < total };
-      }
-      for (const key of Object.keys(nextPaging) as ChatSectionKey[]) {
-        if (!knownKeys.has(key)) delete nextPaging[key];
-      }
-      const unfiledTotal = Math.max(0, Number(folderRes.unfiled_count) || 0);
-      const currentUnfiled = nextPaging.unfiled ?? { offset: 0, total: unfiledTotal, hasMore: unfiledTotal > 0, loading: false };
-      nextPaging.unfiled = { ...currentUnfiled, total: unfiledTotal, hasMore: currentUnfiled.offset < unfiledTotal };
-      updateSectionPaging(nextPaging);
-    } catch (err) {
-      console.error('Failed to refresh chat list metadata:', err);
-    }
-  }, [getCurrentChatFilters, updateSectionPaging]);
-
-  useEffect(() => {
-    void loadChats();
-    return () => { chatListGenerationRef.current++; };
-  }, [loadChats]);
-  useEffect(() => {
-    if (activityRefresh > 0) void refreshChatListMetadata();
-  }, [activityRefresh, refreshChatListMetadata]);
 
   useEffect(() => { messagesChatIdRef.current = null; }, [messageCache]);
 
@@ -1272,21 +729,6 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     }
   }), [viewChatId, loadChats, promoteChat, messageCache]);
 
-  const refreshContextTokens = useCallback(async (chatId: number) => {
-    const epoch = composerScopeRef.current.epoch;
-    try {
-      const tokens = await api.getChatContextTokens(chatId);
-      if (viewChatIdRef.current !== chatId || composerScopeRef.current.epoch !== epoch || !composerMountedRef.current) return;
-      contextTokensEpochRef.current = epoch;
-      setContextTokens(tokens);
-      const summary = tokens.context_summary ?? null;
-      setContextSummary(summary);
-    } catch (err) {
-      console.error('Failed to load context tokens:', err);
-    }
-  }, [setContextTokens]);
-  useEffect(() => { setContextTokens(null); setContextSummary(null); }, [composerScope, setContextTokens]);
-
   const loadMessages = useCallback(async (chatId: number, isCurrent: () => boolean = () => true) => {
     const cached = messageCache.read(chatId);
     if (isCurrent() && viewChatIdRef.current === chatId && messagesChatIdRef.current !== chatId) {
@@ -1358,7 +800,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     } finally {
       if (isCurrent() && viewChatIdRef.current === chatId) setLoadingMessages(false);
     }
-  }, [refreshContextTokens, messageCache, setViewChatId, setMessages, setLoadingMessages, setHasMoreMessages, setCharBudget]);
+  }, [refreshContextTokens, setContextSummary, messageCache, setViewChatId, setMessages, setLoadingMessages, setHasMoreMessages, setCharBudget]);
 
   useEffect(() => api.onBackendRestored(() => {
     void loadChats();
@@ -1476,7 +918,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     }
   }, [displayMessages, hiddenMessagesCount, loadOlderMessages, setCharBudget]);
 
-  const selectChat = async (chatId: number) => {
+  const selectChat = useCallback(async (chatId: number) => {
     if (appearanceShell?.scope !== 'workspace') setShellOpen(false);
     if (appearanceShell) setShellView('conversation');
     const selectionScope = libraryScopeRef.current, selectionEpoch = libraryEpochRef.current;
@@ -1494,7 +936,8 @@ function DesktopChatPage({viewId}:{viewId:string}) {
         if (chatSelectionVersionRef.current === version) setViewChatId(null);
       }
     }
-  };
+  }, [appearanceShell, setViewChatId, libraryOpen, closeChatLibrary, getCurrentChatFilters, setChats,
+    libraryScopeRef, libraryEpochRef, workspace.removeTab]);
 
   const closeWorkspaceTab = (chatId: number) => {
     workspace.removeTab(chatId);
@@ -1513,31 +956,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     if (appearanceShell?.scope !== 'workspace') setShellOpen(false);
     try {
       const res = await api.createChat();
-      const hasActiveFilters = Object.values(getCurrentChatFilters()).some((value) => value !== undefined && value !== false);
-      if (!hasActiveFilters) {
-        const createdChat: api.ChatInfo = res.chat ?? {
-          id: res.chat_id, is_owner: true, bot_hidden: false,
-          title: t('chat.sidebar.newChat'),
-          folder_id: null,
-          created_at: Math.floor(Date.now() / 1000),
-        };
-        setChats((current) => current.some((chat) => chat.id === createdChat.id)
-          ? current
-          : [createdChat, ...current]);
-        setUnfiledChatCount((current) => current + 1);
-        const paging = sectionPagingRef.current.unfiled;
-        if (paging) {
-          updateSectionPaging({
-            ...sectionPagingRef.current,
-            unfiled: {
-              ...paging,
-              offset: paging.offset + 1,
-              total: paging.total + 1,
-              hasMore: paging.offset + 1 < paging.total + 1,
-            },
-          });
-        }
-      }
+      library.addCreatedChat(res);
       selectChat(res.chat_id);
       if (draft !== undefined) {
         setInput(draft);
@@ -1977,7 +1396,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
         break;
       }
       case 'chat_agent_error': {
-        if (pendingActivityRef.current.delete(event.chat_id)) void loadChats();
+        if (library.clearPendingActivity(event.chat_id)) void loadChats();
         const updating = event.error === 'server_update_in_progress';
         const error = updating ? t('chat.desktopConnection.updating') : event.message ?? t('chat.room.agentError', { error: event.error });
         if (stream) {
@@ -2109,15 +1528,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
       }).catch(() => false);
       if (!delivered) {
         if (voiceRequestId && voiceRequests.current.get(viewChatId)?.id === voiceRequestId) cancelVoiceReply(viewChatId);
-        const previous = pendingActivityRef.current.get(viewChatId);
-        pendingActivityRef.current.delete(viewChatId);
-        if (previous) {
-          activityRevisionRef.current++;
-          const now = Math.floor(Date.now() / 1000);
-          if (previous.folder_id === null) setActivityDays(current => current
-            ? moveActivityCount(current, activityDay(now), activityDay(previous.updated_at || previous.created_at)) : current);
-          void loadChats();
-        }
+        rollbackActivity(viewChatId);
         // The trigger never reached the server — roll the optimistic UI back.
         clearSendWatchdog(viewChatId);
         pendingUserMessageIdByChatRef.current.delete(viewChatId);
@@ -2132,7 +1543,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     }
     return true;
 
-  }, [notifyIfUpdating, captureSendOrigin, expectedTypingIdentity, inputDraft, sending, viewChatId, desktopView.viewId, cancelVoiceReply, attachedImages, attachedDocuments, prepareComposerAttachments, preferredModel, diceRollEnabled, startDiceRollAnimation, finishDiceRoll, diceStatus, diceMode, applyAvatarState, t, roomCreated, armSendWatchdog, clearSendWatchdog, setInput, setAttachedImages, setAttachedDocuments, setMessages, setSending, setShowTyping, setTypingIdentity]);
+  }, [notifyIfUpdating, captureSendOrigin, expectedTypingIdentity, inputDraft, promoteChat, rollbackActivity, sending, viewChatId, desktopView.viewId, cancelVoiceReply, attachedImages, attachedDocuments, prepareComposerAttachments, preferredModel, diceRollEnabled, startDiceRollAnimation, finishDiceRoll, diceStatus, diceMode, applyAvatarState, t, roomCreated, armSendWatchdog, clearSendWatchdog, setInput, setAttachedImages, setAttachedDocuments, setMessages, setSending, setShowTyping, setTypingIdentity]);
 
   const handleQuestionnaireSubmit = useCallback(async (submission: QuestionnaireSubmission) => {
     if (!viewChatId || sending) throw new Error('chat_busy');
@@ -2301,339 +1712,15 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     submitComposer();
   };
 
-  // Keep handleSend in ref so wake word callback can call the latest version
-  const handleSendRef = useRef(handleSend);
-  handleSendRef.current = handleSend;
-
-  // ── Voice recording ───────────────────────────────────────────────────
-  const cancelVoiceStream = useCallback(() => {
-    voiceStreamRef.current?.cancel();
-    voiceStreamRef.current = undefined;
-    setVoicePartial('');
-  }, []);
-  const beginVoiceStream = useCallback((current: () => boolean) => {
-    voiceStreamRef.current = startStreamingDictation(getSpeechRecognitionLanguage(), text => {
-      if (current()) setVoicePartial(text);
-    });
-    // Deliver roughly two Opus packets at a time so a completed pause reaches Whisper promptly.
-    return voiceStreamRef.current ? 120 : undefined;
-  }, []);
-  const finishVoiceRecording = useCallback(async (blob: Blob, current: () => boolean) => {
-    const session = voiceStreamRef.current;
-    const text = await session?.finish();
-    if (voiceStreamRef.current === session) voiceStreamRef.current = undefined;
-    if (!current()) return '';
-    if (text != null) return text;
-    const buffer = await blob.arrayBuffer();
-    return current() ? transcribeRecordedAudio(buffer, session?.language ?? getSpeechRecognitionLanguage(), session?.source) : '';
-  }, []);
-  const cancelRecording = useCallback(() => {
-    cancelVoiceStream();
-    manualVoiceRef.current.id++; manualVoiceRef.current.pending = false;
-    wakeVoiceSessionRef.current++;
-    const conversation = conversationRef.current;
-    if (conversation) {
-      conversationRef.current = undefined;
-      conversation.releaseMicrophone();
-      cancelVoiceReply(conversation.chatId);
-      setConversationActive(false);
-      setConversationTurns([]);
-      setWorkerReady([]);
-      setConversationMuted(false);
-      api.endConversation(conversation.chatId, desktopView.viewId);
-    }
-    const recorder = mediaRecorderRef.current; mediaRecorderRef.current = null;
-    if (recorder) { recorder.onstop = null; recorder.ondataavailable = null; recorder.onerror = null;
-      if (recorder.state !== 'inactive') recorder.stop(); }
-    recordingStreamRef.current?.getTracks().forEach(track => track.stop()); recordingStreamRef.current = null;
-    speechRecorderRef.current?.stop(); speechRecorderRef.current = null;
-    setVoiceRequesting(false); setIsRecording(false); setIsTranscribing(false);
-  }, [cancelVoiceStream, cancelVoiceReply, desktopView.viewId]);
-  useEffect(() => {
-    setVoiceError(null); setVoiceTranscript(null);
-    return () => { cancelRecording(); };
-  }, [composerScope, cancelRecording]);
-
-  const startRecording = useCallback(async (destination: 'native' | 'theme' = 'native') => {
-    const busy = voiceBusyRef.current;
-    if (manualVoiceRef.current.pending || busy.isRecording || busy.isTranscribing || busy.voiceRequesting || busy.sending || speechRecorderRef.current) return;
-    prewarmSpeechRecognition();
-    const id = ++manualVoiceRef.current.id, epoch = composerScopeRef.current.epoch;
-    manualVoiceRef.current.pending = true; setVoiceRequesting(true); setVoiceError(null); setVoiceTranscript(null);
-    const current = () => composerMountedRef.current && manualVoiceRef.current.id === id && composerScopeRef.current.epoch === epoch;
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      if (!current()) { stream.getTracks().forEach(track => track.stop()); return; }
-      recordingStreamRef.current = stream;
-      const mediaRecorder = new MediaRecorder(stream);
-      mediaRecorderRef.current = mediaRecorder;
-      const chunks: Blob[] = [];
-
-      mediaRecorder.ondataavailable = (e) => {
-        if (current() && e.data.size > 0) {
-          chunks.push(e.data);
-          voiceStreamRef.current?.push(e.data);
-        }
-      };
-
-      mediaRecorder.onstop = async () => {
-        stream.getTracks().forEach((track) => track.stop());
-        if (recordingStreamRef.current === stream) recordingStreamRef.current = null;
-        if (!current()) return;
-        setIsRecording(false); setIsTranscribing(true);
-        try {
-          const blob = new Blob(chunks, { type: mediaRecorder.mimeType || 'audio/webm' });
-          const text = await finishVoiceRecording(blob, current);
-          if (!current()) return;
-          if (text) {
-            if (destination === 'theme') setVoiceTranscript({ id, text, epoch });
-            else setInput((prev) => prev ? `${prev} ${text}` : text);
-          }
-        } catch (err) {
-          if (current()) { console.error('[voice] Transcription failed:', err);
-            const error = t('chat.toasts.speechRecognitionFailed'); setVoiceError(error); toast.error(error); }
-        } finally {
-          if (current()) { manualVoiceRef.current.pending = false; mediaRecorderRef.current = null; setVoicePartial(''); setIsTranscribing(false); }
-        }
-      };
-      mediaRecorder.onerror = () => {
-        if (!current()) return;
-        cancelRecording(); const error = t('chat.toasts.voiceRecordingFailed'); setVoiceError(error); toast.error(error);
-      };
-
-      mediaRecorder.start(beginVoiceStream(current));
-      setVoiceRequesting(false); setIsRecording(true);
-    } catch (err) {
-      if (current()) { cancelRecording(); console.error('[voice] Microphone access denied:', err);
-        const error = t('chat.toasts.microphoneDenied'); setVoiceError(error); toast.error(error); }
-    }
-  }, [beginVoiceStream, finishVoiceRecording, cancelRecording, t, setInput]);
-
-  const stopRecording = useCallback(() => {
-    if (mediaRecorderRef.current && mediaRecorderRef.current.state === 'recording') {
-      setIsTranscribing(true);
-      mediaRecorderRef.current.stop();
-      setIsRecording(false);
-    } else if (speechRecorderRef.current) {
-      cancelRecording();
-    }
-  }, [cancelRecording]);
-
-  const toggleRecording = useCallback(() => {
-    if (speechRecorderRef.current || voiceRequesting) {
-      cancelRecording();
-      return;
-    }
-    if (isRecording) {
-      stopRecording();
-    } else {
-      startRecording();
-    }
-  }, [isRecording, voiceRequesting, cancelRecording, startRecording, stopRecording]);
-
-  const toggleConversation = () => {
-    if (conversationRef.current) {
-      cancelRecording();
-      return;
-    }
-    const busy = voiceBusyRef.current;
-    if (!viewChatId || roomCreated || roomLoading || confirmationComposer.comment || busy.sending
-      || busy.isRecording || busy.isTranscribing || busy.voiceRequesting || manualVoiceRef.current.pending
-      || speechRecorderRef.current) return;
-
-    prewarmSpeechRecognition();
-    const conversation = new ConversationSession(viewChatId, composerScopeRef.current.epoch);
-    const current = () => conversationRef.current === conversation && composerScopeRef.current.epoch === conversation.epoch
-      && composerMountedRef.current;
-    conversation.claimMicrophone(cancelRecording);
-    conversationRef.current = conversation;
-    setVoiceError(null);
-    setConversationActive(true);
-    setVoiceRequesting(true);
-    const recorder = createSpeechRecorder({
-      waitForSpeech: true,
-      conversationTurn: true,
-      harkInterval: 30,
-      maxRecordingMs: 60_000,
-      onVolumeChange: (db, threshold) => {
-        if (!current()) return;
-        const level = Math.min(1, Math.max(0, (db - threshold) / 40));
-        conversationMeterRef.current?.style.setProperty('--mic-level', level.toFixed(2));
-      },
-      onVoiceActivity: () => {
-        if (!current()) return;
-        const stream = streams.snapshot(conversation.chatId);
-        const audible = audibleVoice.current;
-        const phase = audible?.chatId === conversation.chatId ? audible.reply.playbackPhase() : 'idle';
-        const live = liveVoice.current;
-        const reply = phase !== 'idle' ? audible?.reply : live?.chatId === conversation.chatId && !live.finished ? live.reply : undefined;
-        conversation.detected(stream?.can_queue_messages ? stream.stream_id : undefined, reply, phase === 'playing');
-        if (live?.chatId === conversation.chatId) conversation.holdIfSpeaking(live.reply);
-        setIsRecording(true);
-      },
-      onSpeechStart: () => {
-        if (!current()) return;
-        conversation.beginTranscription();
-        setIsRecording(true);
-        return beginVoiceStream(current);
-      },
-      onAudioChunk: blob => { if (current()) voiceStreamRef.current?.push(blob); },
-      onSpeechEnd: async blob => {
-        if (!current()) return;
-        setIsRecording(false);
-        setIsTranscribing(true);
-        try {
-          const text = (await finishVoiceRecording(blob, current)).trim();
-          if (current() && !conversation.muted && conversation.speaking) {
-            const stream = streams.snapshot(conversation.chatId);
-            const turn = conversation.finish(text, stream?.can_queue_messages ? stream.stream_id : undefined);
-            if (turn) {
-              cancelVoiceReply(conversation.chatId);
-              setConversationTurns(turns => [...turns, turn]);
-            }
-          }
-        } catch (error) {
-          if (current()) {
-            console.error('[voice] Transcription failed:', error);
-            toast.error(t('chat.toasts.speechRecognitionFailed'));
-          }
-        } finally {
-          if (current()) {
-            conversation.releaseTurn();
-            cancelVoiceStream();
-            setIsTranscribing(false);
-          }
-        }
-      },
-      onNoSpeech: () => {
-        if (!current()) return;
-        conversation.releaseTurn();
-        cancelVoiceStream();
-        setIsRecording(false);
-      },
-      onError: error => {
-        if (!current()) return;
-        cancelRecording();
-        console.error('[voice] Conversation recorder failed:', error);
-        const message = t('chat.toasts.voiceRecordingFailed');
-        setVoiceError(message);
-        toast.error(message);
-      },
-    });
-    speechRecorderRef.current = recorder;
-    void recorder.start().then(() => { if (current()) setVoiceRequesting(false); });
-  };
-
-  useEffect(() => {
-    if (conversationRef.current && (roomCreated || roomLoading)) cancelRecording();
-  }, [roomCreated, roomLoading, cancelRecording]);
-
-  useEffect(() => {
-    const conversation = conversationRef.current;
-    if (workerReady.length) {
-      console.info('[conversation-worker] delivery state', {
-        chatId: conversation?.chatId, workerId: workerReady[0], active: conversationActive,
-        speaking: conversation?.speaking, isRecording, isTranscribing, sending,
-        queuedTurns: conversationTurns.length, deliveryPending: Boolean(conversation?.delivery),
-        playback: ttsPlayback.status, confirmationPending: Boolean(confirmationComposer.comment),
-        scopeMatches: conversation?.epoch === composerScopeRef.current.epoch, roomCreated,
-        connection: api.getWebSocketConnectionState().status,
-      });
-    }
-    if (!conversationActive || !conversation || conversation.epoch !== composerScopeRef.current.epoch
-      || conversation.speaking || isRecording || isTranscribing || roomCreated
-      || confirmationComposer.comment) return;
-
-    const turn = conversationTurns[0];
-    if (turn && turn === conversation.submittedTurn) return;
-    if (!turn) conversation.submittedTurn = undefined;
-    if (turn && !turn.failed && (turn.streamId || !sending)) {
-      // Keep this queue item claimed until React commits its removal or replacement.
-      conversation.submittedTurn = turn;
-      const run = async () => {
-        let replacement: typeof turn | undefined;
-        try {
-          if (turn.streamId) {
-            voiceRequests.current.set(conversation.chatId, { id: turn.id, completed: new Set() });
-            await api.createChatFollowup({
-              requestId: turn.id, streamId: turn.streamId, mode: 'interrupt', text: turn.text,
-              chatId: conversation.chatId, viewId: desktopView.viewId, isVoice: true, conversation_mode: true, conversation_playback: turn.playback,
-              voiceRequestId: turn.id, preferredModel, displayManifest: getAvatarManifest(),
-              currentDisplayState: currentAvatarStateRef.current, dice_mode: diceMode,
-            });
-          } else if (!await handleSend(turn.text, 'conversation', turn.playback)) {
-            replacement = { ...turn, failed: true };
-          }
-        } catch (error) {
-          if (voiceRequests.current.get(conversation.chatId)?.id === turn.id) cancelVoiceReply(conversation.chatId);
-          if (error instanceof api.ApiError && error.code === 'chat_run_finished') {
-            replacement = { ...turn, streamId: undefined };
-          } else {
-            // An uncertain response can be retried under the same request ID.
-            replacement = { ...turn, failed: true };
-            if (conversationRef.current === conversation) toast.error(t('chat.connectionLostBeforeSend'));
-          }
-        } finally {
-          if (conversationRef.current === conversation) {
-            setConversationTurns(turns => turns.flatMap(item => item.id === turn.id ? replacement ? [replacement] : [] : [item]));
-          }
-        }
-      };
-      void run();
-      return;
-    }
-
-    const workerId = workerReady[0];
-    if (turn || sending || !workerId || conversation.delivery || ttsPlayback.status !== 'idle') return;
-    const requestId = crypto.randomUUID();
-    if (api.deliverConversationWorker(conversation.chatId, desktopView.viewId, workerId, requestId, preferredModel)) {
-      conversation.delivery = { workerId, requestId };
-      voiceRequests.current.set(conversation.chatId, { id: requestId, completed: new Set() });
-    }
-  }, [conversationActive, conversationTurns, workerReady, isRecording, isTranscribing, sending, roomCreated,
-    confirmationComposer.comment, ttsPlayback.status, handleSend, desktopView.viewId, preferredModel, diceMode, cancelVoiceReply, t]);
-
-  const toggleConversationMic = useCallback(() => {
-    const session = conversationRef.current;
-    if (!session) return;
-    session.muted = !session.muted;
-    setConversationMuted(session.muted);
-    speechRecorderRef.current?.setMuted?.(session.muted);
-    if (session.muted) {
-      conversationMeterRef.current?.style.removeProperty('--mic-level');
-      session.discardCaptures();
-      cancelVoiceStream();
-      setIsRecording(false);
-    }
-  }, [cancelVoiceStream]);
-  const callStatus = !conversationActive ? 'idle' : voiceRequesting ? 'connecting'
-    : conversationMuted ? 'muted' : isRecording ? 'listening' : isTranscribing ? 'transcribing'
-    : ttsPlayback.status === 'playing' ? 'speaking' : sending ? 'thinking' : 'listening';
-  const conversationStatus = callStatus === 'idle' ? '' : t({
-    connecting: 'chat.composer.callConnecting', muted: 'chat.composer.callMuted',
-    listening: 'chat.composer.callListening', transcribing: 'chat.composer.callTranscribing',
-    speaking: 'chat.composer.callSpeaking', thinking: 'chat.composer.callThinking',
-  }[callStatus]);
-  const voicePreview = !confirmationComposer.comment && voiceInputActive ? voicePartial.trimEnd() : '';
-  const micLabel = t(conversationMuted ? 'chat.composer.callUnmute' : 'chat.composer.callMute');
-  const endLabel = t('chat.composer.callEnd');
-  const openLabel = t('chat.composer.callOpen');
-  useEffect(() => {
-    if (!conversationActive || !viewChatId) return;
-    void window.electronAPI.setVoiceTray?.(desktopView.viewId, {
-      chatId: viewChatId, status: conversationStatus, micAction: micLabel, endAction: endLabel, openAction: openLabel,
-    });
-  }, [conversationActive, viewChatId, conversationStatus, micLabel, endLabel, openLabel, desktopView.viewId]);
-  useEffect(() => {
-    if (!conversationActive) return;
-    const unsubscribe = window.electronAPI.onVoiceTrayAction?.(event => {
-      if (event.viewId !== desktopView.viewId) return;
-      if (event.action === 'open') desktopView.focus();
-      else if (event.action === 'end') cancelRecording();
-      else toggleConversationMic();
-    });
-    return () => { unsubscribe?.(); void window.electronAPI.setVoiceTray?.(desktopView.viewId, null); };
-  }, [conversationActive, desktopView.viewId, toggleConversationMic, cancelRecording]);
+  const {
+    conversationRef, setWorkerReady, handleVoiceAction, cancelRecording,
+    isRecording, isTranscribing, voiceRequesting, voiceError, voiceTranscript, voicePartial, voicePreview,
+    conversationActive, conversationMuted, callStatus, conversationStatus, voiceQueue, conversationBar, voiceControls,
+  } = useChatVoice({
+    t, desktopView, composerScopeRef, composerMountedRef, manualVoiceRef, confirmationComposer, setInput,
+    handleSend, sending, roomCreated, roomLoading, preferredModel, diceMode, currentAvatarStateRef,
+    streams, ttsPlayback, audibleVoice, liveVoice, voiceRequests, cancelVoiceReply,
+  });
 
   const handleDroppedFiles = useCallback(async (files: FileList) => {
     if (attachmentsBlocked || files.length === 0) return;
@@ -2768,106 +1855,22 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     closeChatMenu();
   };
 
-  const renameSidebarChat = (chatId: number, value: string) => runLibraryMutation(`chat:${chatId}:rename`, async current => {
-    const title = value.trim().slice(0, 120);
-    if (!title || !chats.some(chat => chat.id === chatId)) return false;
-    await api.renameChat(chatId, title);
-    if (!current()) return;
-    setChats(previous => previous.map(chat => chat.id === chatId ? { ...chat, title } : chat));
-    setSearchResults(previous => previous.map(result => result.chat_id === chatId ? { ...result, chat_title: title } : result));
-  });
-  const handleConfirmRename = async () => {
-    const title = renamingTitle.read();
-    if (!renamingChatId || !title.trim()) return;
-    if (await renameSidebarChat(renamingChatId, title)) {
-      setRenamingChatId(null); renamingTitle.set('');
-    }
-  };
-
-  const handleRenameKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter') { e.preventDefault(); handleConfirmRename(); }
-    if (e.key === 'Escape') { setRenamingChatId(null); renamingTitle.set(''); }
-  };
-
   const handleStartDelete = (chatId: number) => {
     dialogs.confirm.set({ kind: 'deleteChat', chatId });
     closeChatMenu();
   };
 
-  // Delete and leave share sidebar counts, paging and active-conversation cleanup.
-  const removeSidebarChat = (chatId: number, leave: boolean) => runLibraryMutation(`chat:${chatId}:${leave ? 'leave' : 'delete'}`, async current => {
-    const chat = chats.find(chat => chat.id === chatId);
-    if (!chat || (leave ? chat.is_owner !== false : chat.is_owner === false)) return false;
-    closeChatMenu();
-    if (leave) await api.leaveRoom(chatId); else await api.deleteChat(chatId);
-    if (!current()) return;
-    setSearchResults(previous => previous.filter(result => result.chat_id !== chatId));
-      workspace.removeTab(chatId);
-      const deletedChat = chats.find((chat) => chat.id === chatId);
-      setChats(prev => prev.filter(c => c.id !== chatId));
-      if (deletedChat) {
-        if (deletedChat.folder_id === null) {
-          setUnfiledChatCount((current) => Math.max(0, current - 1));
-        } else {
-          setChatFolders((current) => current.map((folder) => folder.id === deletedChat.folder_id
-            ? { ...folder, chat_count: Math.max(0, folder.chat_count - 1) }
-            : folder));
-        }
-        const key: ChatSectionKey = deletedChat.folder_id === null ? 'unfiled' : `folder:${deletedChat.folder_id}`;
-        const paging = sectionPagingRef.current[key];
-        if (paging) {
-          updateSectionPaging({
-            ...sectionPagingRef.current,
-            [key]: {
-              ...paging,
-              offset: Math.max(0, paging.offset - 1),
-              total: Math.max(0, paging.total - 1),
-              hasMore: Math.max(0, paging.offset - 1) < Math.max(0, paging.total - 1),
-            },
-          });
-        }
-      }
-      if (viewChatIdRef.current === chatId) {
-        setViewChatId(null);
-        setMessages([]);
-        setShellView('home');
-      }
-      void refreshChatListMetadata();
-  });
-  const handleLeaveRoomFromSidebar = (chatId: number) => removeSidebarChat(chatId, true);
-  const setSidebarBotHidden = (chatId: number, hidden: boolean) => runLibraryMutation(`chat:${chatId}:setBotHidden`, async current => {
-    const chat = chats.find(chat => chat.id === chatId);
-    if (!chat) return false;
-    closeChatMenu();
-    const previous = Boolean(chat.bot_hidden);
-    if (previous === hidden) return;
-    setChats(chats => chats.map(chat => chat.id === chatId ? { ...chat, bot_hidden: hidden } : chat));
-    try { await api.setChatBotHidden(chatId, hidden); }
-    catch (error) {
-      if (current()) setChats(chats => chats.map(chat => chat.id === chatId ? { ...chat, bot_hidden: previous } : chat));
-      throw error;
+  function onSidebarChatRemoved(chatId: number) {
+    workspace.removeTab(chatId);
+    if (viewChatIdRef.current === chatId) {
+      setViewChatId(null);
+      setMessages([]);
+      setShellView('home');
     }
-  });
-  const handleToggleBotHidden = (chatId: number) => setSidebarBotHidden(chatId, !chats.find(chat => chat.id === chatId)?.bot_hidden);
+  }
 
-  const handleExportChat = (chatId: number) => runLibraryMutation(`chat:${chatId}:downloadDocx`, async current => {
-    closeChatMenu();
-    const chat = chats.find(chat => chat.id === chatId);
-    if (!chat) return false;
-    const chatName = chat.title || t('chat.export.defaultTitle');
-    const res = await api.getMessages(chatId, 10000);
-    if (!current()) return false;
-    if (!res.messages.length) throw new Error('chat_empty');
-    const blob = await generateChatDocxBlob(res.messages, chatName);
-    const buffer = await blob.arrayBuffer();
-    if (!current()) return false;
-    const d = new Date();
-    const dateStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    const safeName = chatName.replace(/[/\\?%*:|"<>]/g, '_').slice(0, 60);
-    const result = await window.electronAPI?.saveFile(`${safeName} ${dateStr}.docx`, buffer);
-    if (current() && result && !result.canceled) toast.success(t('chat.toasts.chatSaved'));
-    return !result?.canceled;
-  }, t('chat.toasts.chatExportFailed'));
+  const handleLeaveRoomFromSidebar = (chatId: number) => removeSidebarChat(chatId, true);
+  const handleToggleBotHidden = (chatId: number) => setSidebarBotHidden(chatId, !chats.find(chat => chat.id === chatId)?.bot_hidden);
 
   const handleDeleteMessage = async (messageId: number) => {
     if (!viewChatId) return;
@@ -3099,125 +2102,6 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     return () => unsub?.();
   }, [applyAvatarState]);
 
-  // ── Wake word: stream mic chunks to ONNX listener, react to detections ──
-  const [wakeWordEnabled, setWakeWordEnabled] = useState(() => getWakeWordEnabled());
-
-  // Listen for external toggles (SettingsModal Voice tab)
-  useEffect(() => {
-    const handler = (e: Event) => {
-      const enabled = (e as CustomEvent<{ enabled: boolean }>).detail?.enabled;
-      if (typeof enabled === 'boolean') setWakeWordEnabled(enabled);
-    };
-    window.addEventListener('chatter:wakeword-toggle', handler);
-    return () => window.removeEventListener('chatter:wakeword-toggle', handler);
-  }, []);
-
-  useEffect(() => {
-    const handler = (event: Event) => {
-      void window.electronAPI.configureWakeWord((event as CustomEvent<ReturnType<typeof getWakeWordConfig>>).detail)
-        .catch(error => { console.error('[wakeword] configuration failed:', error); toast.error(t('chat.toasts.wakeWordFailed')); });
-    };
-    window.addEventListener('chatter:wakeword-config', handler);
-    return () => window.removeEventListener('chatter:wakeword-config', handler);
-  }, [t]);
-
-  // Detection callback — use current busy state, and invalidate late results on cancellation.
-  useEffect(() => {
-    const unsubscribe = window.electronAPI.onWakeWordDetected(async () => {
-      const busy = voiceBusyRef.current;
-      if (busy.isRecording || busy.isTranscribing || busy.voiceRequesting || manualVoiceRef.current.pending || busy.sending || speechRecorderRef.current) return;
-      prewarmSpeechRecognition();
-      const session = ++wakeVoiceSessionRef.current;
-      const isCurrent = () => wakeVoiceSessionRef.current === session;
-      void playSfx('Voice Recording Sound.mp3');
-      const recorder = createSpeechRecorder({
-        silenceDelayMs: 900,
-        harkThreshold: -55,
-        onSpeechStart: () => {
-          if (!isCurrent()) return;
-          setIsRecording(true);
-          return beginVoiceStream(isCurrent);
-        },
-        onAudioChunk: blob => { if (isCurrent()) voiceStreamRef.current?.push(blob); },
-        onSpeechEnd: async audioBlob => {
-          if (!isCurrent()) return;
-          setIsRecording(false);
-          setIsTranscribing(true);
-          try {
-            const text = await finishVoiceRecording(audioBlob, isCurrent);
-            if (!isCurrent() || !text) return;
-            void playSfx('voice_end.mp3');
-            void handleSendRef.current(text, 'wake-word').then(sent => {
-              if (!sent && isCurrent()) setInput(prev => prev ? `${prev} ${text}` : text);
-            });
-          } catch (error) {
-            if (isCurrent()) {
-              console.error('[speech] Transcription failed:', error);
-              toast.error(t('chat.toasts.speechRecognitionFailed'));
-            }
-          } finally {
-            recorder.stop();
-            if (isCurrent()) {
-              setVoicePartial(''); setIsTranscribing(false);
-              speechRecorderRef.current = null;
-            }
-          }
-        },
-        onNoSpeech: () => {
-          recorder.stop();
-          if (isCurrent()) { cancelVoiceStream(); setIsRecording(false); speechRecorderRef.current = null; }
-        },
-        onError: error => {
-          recorder.stop();
-          if (isCurrent()) {
-            cancelVoiceStream();
-            console.error('[speech] Recorder error:', error);
-            toast.error(t('chat.toasts.voiceRecordingFailed'));
-            speechRecorderRef.current = null;
-            setIsRecording(false);
-          }
-        },
-      });
-      speechRecorderRef.current = recorder;
-      await recorder.start();
-    });
-    return () => {
-      unsubscribe();
-      wakeVoiceSessionRef.current += 1;
-      if (speechRecorderRef.current) cancelVoiceStream();
-      speechRecorderRef.current?.stop();
-      speechRecorderRef.current = null;
-    };
-  }, [beginVoiceStream, finishVoiceRecording, cancelVoiceStream, setInput]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Start/stop the ONNX listener + microphone stream reactively
-  useEffect(() => {
-    let disposed = false;
-
-    if (wakeWordEnabled) {
-      void (async () => {
-        try {
-          const result = await window.electronAPI.startWakeWord(getWakeWordConfig());
-          if (!result.ok) {
-            console.error('[wakeword] failed to start:', result.error);
-            toast.error(t('chat.toasts.wakeWordFailed'));
-            return;
-          }
-          if (!disposed) await startWakeWordAudioStream();
-        } catch (error) {
-          console.error('[wakeword] failed to start:', error);
-          toast.error(t('chat.toasts.wakeWordFailed'));
-        }
-      })();
-    }
-
-    return () => {
-      disposed = true;
-      void stopWakeWordAudioStream();
-      void window.electronAPI.stopWakeWord();
-    };
-  }, [wakeWordEnabled, t]);
-
   // Listen for external tool open requests (bot / IPC)
   useEffect(() => {
     const handler = (e: Event) => {
@@ -3230,8 +2114,6 @@ function DesktopChatPage({viewId}:{viewId:string}) {
 
   const lastAssistantId = messages.at(-1)?.role === 'assistant' ? messages.at(-1)!.id : null;
   const liveAvatarMessageId = [...messages].reverse().find(message => message.role === 'assistant')?.id ?? null;
-  const formatTime = (timestamp: number) => formatMessageTime(timestamp, locale);
-
   // ── Search ──────────────────────────────────────────────────────────────
 
   const clearSearchHighlight = useCallback(() => {
@@ -3295,68 +2177,8 @@ function DesktopChatPage({viewId}:{viewId:string}) {
 
   const chatFind = useChatFind(desktopView.controller, jumpToCurrentChatMessage, clearSearchHighlight);
 
-  const handleSearchChange = useCallback((value: string,patch?:import('../../main/appearance-shell-types').AppearanceChatFilters) => {
-    const filters=getCurrentChatFilters();
-    if(patch){
-      if('promptId' in patch){filters.promptId=patch.promptId??undefined;setDemoPromptFilter(patch.promptId==null?'all':String(patch.promptId));}
-      if('model' in patch){filters.model=patch.model?.trim()||undefined;setDemoModelFilter(patch.model?.trim()||'all');}
-      if(patch.hasFiles!==undefined){filters.hasFiles=patch.hasFiles;setDemoFilesFilter(patch.hasFiles);}
-      if(patch.hasImages!==undefined){filters.hasImages=patch.hasImages;setDemoImagesFilter(patch.hasImages);}
-    }
-    searchRequestRef.current.abort?.abort();
-    const sequence=++searchRequestRef.current.sequence;
-    const abort=new AbortController();searchRequestRef.current.abort=abort;
-    // Only switch the sidebar when crossing the threshold or publishing results.
-    const active = value.trim().length >= 3;
-    const wasActive = searchDraft.read().trim().length >= 3;
-    if (active !== wasActive) setSearchQuery(value);
-    searchDraft.set(value);
-    if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
-    setSearchResults(current => current.length ? [] : current);
-    setSearchLoading(active);
-    if (!active) return;
-
-    searchDebounceRef.current = setTimeout(async () => {
-      try {
-        const res = await api.searchChats(value.trim(),20,filters,abort.signal);
-        if(sequence!==searchRequestRef.current.sequence)return;
-        setSearchResults(res.results);
-      } catch (err) {
-        if(sequence!==searchRequestRef.current.sequence||abort.signal.aborted)return;
-        console.error('Search failed:', err);
-        setSearchResults([]);
-      } finally {
-        if (sequence === searchRequestRef.current.sequence) {
-          setSearchQuery(value);
-          setSearchLoading(false);
-        }
-      }
-    }, 300);
-  }, [getCurrentChatFilters, searchDraft]);
-
-  useEffect(() => {
-    handleSearchChange(searchDraft.read());
-    return () => {
-      searchRequestRef.current.abort?.abort();
-      ++searchRequestRef.current.sequence;
-    };
-  }, [handleSearchChange, searchDraft, user?.id, api.API_BASE]);
-
-  const handleSearchClear = useCallback(() => {
-    searchRequestRef.current.abort?.abort();++searchRequestRef.current.sequence;
-    if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
-    searchDraft.set('');
-    setSearchQuery('');
-    setSearchResults([]);
-    setSearchLoading(false);
-  }, [searchDraft]);
-
-  // Cleanup debounce on unmount
-  useEffect(() => {
-    return () => {
-      if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
-      if (searchHighlightTimerRef.current) clearTimeout(searchHighlightTimerRef.current);
-    };
+  useEffect(() => () => {
+    if (searchHighlightTimerRef.current) clearTimeout(searchHighlightTimerRef.current);
   }, []);
 
   const handleDownloadImage = useCallback(async (src: string) => {
@@ -3396,564 +2218,14 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   const handleOpenRegenHint = useCallback((messageId: number) => setRegenHintMsgId(messageId), []);
   const handleCloseRegenHint = useCallback(() => setRegenHintMsgId(null), []);
 
-  const renderSnippet = (snippet: string) => {
-    const parts = snippet.split(/(<<|>>)/);
-    const elements: React.ReactNode[] = [];
-    let inHighlight = false;
-    let key = 0;
-    for (const part of parts) {
-      if (part === '<<') { inHighlight = true; continue; }
-      if (part === '>>') { inHighlight = false; continue; }
-      if (inHighlight) {
-        elements.push(<b key={key++} className={s.snippetHighlight}>{part}</b>);
-      } else {
-        elements.push(<span key={key++}>{part}</span>);
-      }
-    }
-    return elements;
-  };
-
-  const renderSidebarChat = (chat: api.ChatInfo, nested = false) => (
-    <VirtualRow key={chat.id} id={`chat-${chat.id}`} revision={chat} className={s.sidebarVirtualRow}
-      keepMounted={chat.id === viewChatId || chat.id === renamingChatId
-        || chat.id === contextMenuChatId || chat.id === demoDraggingChatId}>
-    {() => <DemoDraggableChat chatId={chat.id}
-      onHoverChat={chat.id === viewChatId || chat.id === renamingChatId || demoDraggingChatId !== null ? undefined : prefetchChat}>
-      {(dragHandleProps) => <div
-        className={`${s.chatItem} ${nested ? s.chatItemNested : ''} ${chat.id === viewChatId ? s.chatItemActive : ''}`}
-        onClick={() => {
-          if (renamingChatId === chat.id) return;
-          selectChat(chat.id);
-        }}
-      >
-        <div className={s.chatItemRow}>
-        {renamingChatId === chat.id ? (
-          <ChatDraftInput
-            className={s.renameInput}
-            draft={renamingTitle}
-            onKeyDown={handleRenameKeyDown}
-            onBlur={handleConfirmRename}
-            autoFocus
-            onClick={(e) => e.stopPropagation()}
-          />
-        ) : (
-          <Tooltip content={chat.title || t('chat.sidebar.newChat')} delayDuration={600} arrowAtPointer>
-            <div className={s.chatItemTitle}>
-              <AnimatePresence mode="popLayout" initial={false}>
-                <motion.span
-                  key={chat.title || t('chat.sidebar.newChat')}
-                  initial={{ opacity: 0, x: 0, filter: 'blur(4px)' }}
-                  animate={{ opacity: 1, x: 0, filter: 'blur(0px)' }}
-                  exit={{ opacity: 0, x: 0, filter: 'blur(4px)' }}
-                  transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
-                  style={{ display: 'inline-block' }}
-                >
-                  {chat.title || t('chat.sidebar.newChat')}
-                </motion.span>
-              </AnimatePresence>
-            </div>
-          </Tooltip>
-        )}
-        {getUnread(chat.id) > 0 && (
-          <span className={s.unreadBadge}>{getUnread(chat.id)}</span>
-        )}
-        <div className={s.chatItemControls}>
-          <button
-            className={s.kebabBtn}
-            onClick={(e) => handleKebabClick(e, chat.id)}
-            title={t('common.actions')}
-          >
-            <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor">
-              <circle cx="8" cy="3" r="1.5" />
-              <circle cx="8" cy="8" r="1.5" />
-              <circle cx="8" cy="13" r="1.5" />
-            </svg>
-          </button>
-          <button
-            className={s.chatDragHandle}
-            {...dragHandleProps}
-            onClick={(event) => event.stopPropagation()}
-            title={t('chat.sidebar.folders.dragChat')}
-          >
-            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M8 1.5v13M1.5 8h13" />
-              <polyline points="5.7 3.8 8 1.5 10.3 3.8" />
-              <polyline points="5.7 12.2 8 14.5 10.3 12.2" />
-              <polyline points="3.8 5.7 1.5 8 3.8 10.3" />
-              <polyline points="12.2 5.7 14.5 8 12.2 10.3" />
-            </svg>
-          </button>
-        </div>
-        </div>
-        {renamingChatId !== chat.id && (
-          <div className={s.chatItemTime}>{formatTime(chat.updated_at || chat.created_at)}</div>
-        )}
-      </div>}
-    </DemoDraggableChat>}
-    </VirtualRow>
-  );
-
-  const demoFolders = useMemo(() => {
-    const byFolder = new Map<number, api.ChatInfo[]>();
-    for (const chat of chats) {
-      if (chat.folder_id === null) continue;
-      const group = byFolder.get(chat.folder_id) ?? [];
-      group.push(chat);
-      byFolder.set(chat.folder_id, group);
-    }
-    return chatFolders.map(folder => ({ ...folder, chats: byFolder.get(folder.id) ?? [] }));
-  }, [chatFolders, chats]);
-  const demoUnfiledChats = useMemo(() => chats.filter(chat => chat.folder_id === null), [chats]);
-  const [chatGroupingNow, setChatGroupingNow] = useState(() => new Date());
-  useEffect(() => {
-    const timer = window.setInterval(() => setChatGroupingNow(new Date()), 60_000);
-    return () => window.clearInterval(timer);
-  }, []);
-  const unfiledDateGroups = useMemo(() => groupChatsByActivity(demoUnfiledChats, chatGroupingNow), [demoUnfiledChats, chatGroupingNow]);
-  const dateGroupCounts = activityDays ? activityGroupCounts(activityDays, chatGroupingNow) : undefined;
-  const demoDraggingChat = chats.find((chat) => chat.id === demoDraggingChatId) ?? null;
-
-  const toggleDemoFolder = (folderId: number) => {
-    setDemoExpandedFolders((current) => {
-      const next = { ...current, [folderId]: current[folderId] === false };
-      try { localStorage.setItem('chatter_expanded_folders', JSON.stringify(next)); } catch { /* ignore */ }
-      return next;
-    });
-  };
-
-  const startDemoFolderRename = (folderId: number, currentName: string) => {
-    setDemoFolderMenuId(null);
-    setDemoRenamingFolderId(folderId);
-    demoRenamingFolderName.set(currentName);
-  };
-
-  const toggleDemoFolderMenu = (event: React.MouseEvent<HTMLButtonElement>, folderId: number) => {
-    event.stopPropagation();
-    const rect = event.currentTarget.getBoundingClientRect();
-    setDemoFolderMenuPos({ x: rect.right + 4, y: rect.top });
-    setDemoFolderMenuId((current) => current === folderId ? null : folderId);
-  };
-
-  const createSidebarFolder = (value: string) => runLibraryMutation('folder:create', async current => {
-    const name = value.trim().slice(0, 80);
-    if (!name) return false;
-    const { folder } = await api.createChatFolder(name);
-    if (!current()) return;
-    setChatFolders(previous => [...previous, folder]);
-    updateSectionPaging({ ...sectionPagingRef.current, [`folder:${folder.id}`]: { offset: 0, total: 0, hasMore: false, loading: false } });
-    setDemoExpandedFolders(previous => ({ ...previous, [folder.id]: true }));
-  });
-  const renameSidebarFolder = (folderId: number, value: string) => runLibraryMutation(`folder:${folderId}:rename`, async current => {
-    const name = value.trim().slice(0, 80);
-    const previousName = chatFolders.find(folder => folder.id === folderId)?.name;
-    if (!name || previousName === undefined) return false;
-    setChatFolders(previous => previous.map(folder => folder.id === folderId ? { ...folder, name } : folder));
-    try { await api.renameChatFolder(folderId, name); }
-    catch (error) {
-      if (current()) setChatFolders(previous => previous.map(folder => folder.id === folderId ? { ...folder, name: previousName } : folder));
-      throw error;
-    }
-  });
-  const finishDemoFolderRename = async () => {
-    if (!demoRenamingFolderId) return;
-    const folderId = demoRenamingFolderId, name = demoRenamingFolderName.read();
-    setDemoRenamingFolderId(null); demoRenamingFolderName.set('');
-    if (name.trim()) await renameSidebarFolder(folderId, name);
-  };
-
-  const deleteDemoFolder = (folderId: number) => runLibraryMutation(`folder:${folderId}:delete`, async current => {
-    if (!chatFolders.some(folder => folder.id === folderId)) return false;
-    const previousFolders = chatFolders;
-    const deletedFolderCount = chatFolders.find((folder) => folder.id === folderId)?.chat_count || 0;
-    const previousMembers = new Set(chats.filter(chat => chat.folder_id === folderId).map(chat => chat.id));
-    setChatFolders((current) => current.filter((folder) => folder.id !== folderId));
-    setUnfiledChatCount((current) => current + deletedFolderCount);
-    setChats((current) => current.map((chat) => chat.folder_id === folderId ? { ...chat, folder_id: null } : chat));
-    setDemoFolderMenuId(null);
-    if (demoRenamingFolderId === folderId) setDemoRenamingFolderId(null);
-    try {
-      await api.deleteChatFolder(folderId);
-      if (current()) await loadChats();
-    } catch (error) {
-      if (current()) {
-        setChatFolders(previousFolders);
-        setUnfiledChatCount(count => Math.max(0, count - deletedFolderCount));
-        setChats(chats => chats.map(chat => previousMembers.has(chat.id) ? { ...chat, folder_id: folderId } : chat));
-        await loadChats();
-      }
-      throw error;
-    }
-  });
-
-  const moveDemoChat = (chatId: number, folderId: number | null) => runLibraryMutation(`chat:${chatId}:move`, async current => {
-    if (!chats.some(chat => chat.id === chatId) || folderId !== null && !chatFolders.some(folder => folder.id === folderId)) return false;
-    const previousFolderId = chats.find((chat) => chat.id === chatId)?.folder_id ?? null;
-    if (previousFolderId === folderId) {
-      closeChatMenu();
-      return;
-    }
-    const adjustCounts = (from: number | null, to: number | null) => {
-      setChatFolders((current) => current.map((folder) => {
-        if (folder.id === from) return { ...folder, chat_count: Math.max(0, folder.chat_count - 1) };
-        if (folder.id === to) return { ...folder, chat_count: folder.chat_count + 1 };
-        return folder;
-      }));
-      if (from === null) setUnfiledChatCount((current) => Math.max(0, current - 1));
-      if (to === null) setUnfiledChatCount((current) => current + 1);
-    };
-    const previousPaging = sectionPagingRef.current;
-    const sourceKey: ChatSectionKey = previousFolderId === null ? 'unfiled' : `folder:${previousFolderId}`;
-    const targetKey: ChatSectionKey = folderId === null ? 'unfiled' : `folder:${folderId}`;
-    const nextPaging = { ...previousPaging };
-    const sourcePaging = nextPaging[sourceKey];
-    if (sourcePaging) {
-      const total = Math.max(0, sourcePaging.total - 1);
-      const offset = Math.max(0, sourcePaging.offset - 1);
-      nextPaging[sourceKey] = { ...sourcePaging, total, offset, hasMore: offset < total };
-    }
-    const targetPaging = nextPaging[targetKey];
-    if (targetPaging) {
-      const total = targetPaging.total + 1;
-      nextPaging[targetKey] = { ...targetPaging, total, hasMore: targetPaging.offset < total };
-    }
-    updateSectionPaging(nextPaging);
-    adjustCounts(previousFolderId, folderId);
-    setChats((current) => current.map((chat) => chat.id === chatId ? { ...chat, folder_id: folderId } : chat));
-    if (folderId !== null) setDemoExpandedFolders((current) => ({ ...current, [folderId]: true }));
-    closeChatMenu();
-    try {
-      await api.moveChatToFolder(chatId, folderId);
-      if (current()) {
-        setSearchResults(previous => previous.map(result => result.chat_id === chatId ? { ...result, folder_id: folderId } : result));
-        void refreshChatListMetadata();
-      }
-    } catch (error) {
-      if (current()) {
-        updateSectionPaging(previousPaging); adjustCounts(folderId, previousFolderId);
-        setChats(chats => chats.map(chat => chat.id === chatId ? { ...chat, folder_id: previousFolderId } : chat));
-      }
-      throw error;
-    }
-  });
-
-  const handleDemoChatDragStart = ({ active }: DragStartEvent) => {
-    const chatId = Number(active.data.current?.chatId);
-    setDemoDraggingChatId(Number.isSafeInteger(chatId) ? chatId : null);
-    const initialRect = active.rect.current.initial;
-    setDemoDraggingChatSize(initialRect ? { width: initialRect.width, height: initialRect.height } : null);
-  };
-
-  const handleDemoChatDragEnd = ({ active, over }: DragEndEvent) => {
-    setDemoDraggingChatId(null);
-    setDemoDraggingChatSize(null);
-    const chatId = Number(active.data.current?.chatId);
-    const rawFolderId = over?.data.current?.folderId;
-    if (!Number.isSafeInteger(chatId) || rawFolderId === undefined) return;
-    const folderId = rawFolderId === 'unfiled' ? null : Number(rawFolderId);
-    if (folderId !== null && !Number.isSafeInteger(folderId)) return;
-    void moveDemoChat(chatId, folderId);
-  };
-
-  const removeRoomCharacter = async (participantId: number) => {
-    if (!viewChatId || roomSaving) return;
-    const chatId = viewChatId;
-    const previousCharacters = roomCharacters;
-    const previousNextParticipant = nextRoomParticipant;
-    const nextCharacters = previousCharacters.filter((participant) => participant.id !== participantId);
-    setRoomCharacters(nextCharacters);
-    setNextRoomParticipant((selected) => selected === participantId ? (nextCharacters[0]?.id ?? null) : selected);
-    setRoomSaving(true);
-    try {
-      const { room } = await api.removeChatAgent(chatId, participantId);
-      if (viewChatIdRef.current === chatId) applyRoom(room);
-    } catch (error) {
-      console.error('Failed to remove chat agent:', error);
-      if (viewChatIdRef.current === chatId) {
-        setRoomCharacters(previousCharacters);
-        setNextRoomParticipant(previousNextParticipant);
-        toast.error(t('auth.error.generic'));
-      }
-    } finally {
-      if (viewChatIdRef.current === chatId) setRoomSaving(false);
-    }
-  };
-
-  const addRoomCharacter = async (promptId: number) => {
-    if (!viewChatId || roomSaving) return;
-    const chatId = viewChatId;
-    setRoomSaving(true);
-    try {
-      const { room } = await api.addChatAgent(chatId, promptId);
-      if (viewChatIdRef.current === chatId) applyRoom(room);
-    } catch (error) {
-      console.error('Failed to add chat agent:', error);
-      if (viewChatIdRef.current === chatId) toast.error(t('auth.error.generic'));
-    } finally {
-      if (viewChatIdRef.current === chatId) setRoomSaving(false);
-    }
-  };
-
-  const updateRoomCharacter = async (participantId: number, patch: Parameters<typeof api.updateChatAgent>[2]) => {
-    if (!viewChatId || roomSaving) return;
-    const chatId = viewChatId;
-    setRoomSaving(true);
-    try {
-      const { room } = await api.updateChatAgent(chatId, participantId, patch);
-      if (viewChatIdRef.current === chatId) applyRoom(room);
-    } catch (error) {
-      console.error('Failed to update chat agent:', error);
-      if (viewChatIdRef.current === chatId) toast.error(t('auth.error.generic'));
-    } finally {
-      if (viewChatIdRef.current === chatId) setRoomSaving(false);
-    }
-  };
-
-  const handleRoomParticipantDragEnd = ({ active, over }: DragEndEvent) => {
-    if (!viewChatId) return;
-    const chatId = viewChatId;
-
-    // Dragging a MEMBER (person) — primary queue order.
-    if (active.data.current?.kind === 'member') {
-      const activeId = Number(active.data.current?.memberId);
-      const overId = Number(over?.data.current?.memberId);
-      if (!Number.isSafeInteger(activeId) || !Number.isSafeInteger(overId) || activeId === overId) return;
-      const previousMembers = roomMembers;
-      const fromIndex = previousMembers.findIndex((member) => member.user_id === activeId);
-      const toIndex = previousMembers.findIndex((member) => member.user_id === overId);
-      if (fromIndex < 0 || toIndex < 0) return;
-      const next = [...previousMembers];
-      const [moved] = next.splice(fromIndex, 1);
-      next.splice(toIndex, 0, moved);
-      setRoomMembers(next);
-      void api.reorderChatMembers(chatId, next.map((member) => member.user_id))
-        .then(({ room }) => {
-          if (viewChatIdRef.current === chatId) applyRoom(room);
-        })
-        .catch((error) => {
-          console.error('Failed to reorder chat members:', error);
-          if (viewChatIdRef.current === chatId) {
-            setRoomMembers(previousMembers);
-            toast.error(t('auth.error.generic'));
-          }
-        });
-      return;
-    }
-
-    // Dragging an AGENT (bot).
-    const activeId = Number(active.data.current?.participantId);
-    const overId = Number(over?.data.current?.participantId);
-    if (!Number.isSafeInteger(activeId) || !Number.isSafeInteger(overId) || activeId === overId) return;
-    const previousCharacters = roomCharacters;
-    const fromIndex = previousCharacters.findIndex((participant) => participant.id === activeId);
-    const toIndex = previousCharacters.findIndex((participant) => participant.id === overId);
-    if (fromIndex < 0 || toIndex < 0) return;
-    const next = [...previousCharacters];
-    const [moved] = next.splice(fromIndex, 1);
-    next.splice(toIndex, 0, moved);
-    setRoomCharacters(next);
-    void api.reorderChatAgents(chatId, next.map((participant) => participant.id))
-      .then(({ room }) => {
-        if (viewChatIdRef.current === chatId) applyRoom(room);
-      })
-      .catch((error) => {
-        console.error('Failed to reorder chat agents:', error);
-        if (viewChatIdRef.current === chatId) {
-          setRoomCharacters(previousCharacters);
-          toast.error(t('auth.error.generic'));
-        }
-      });
-  };
-
-  const createRoom = async () => {
-    if (!viewChatId || roomSaving) return;
-    const chatId = viewChatId;
-    setRoomSaving(true);
-    try {
-      const { room } = await api.createChatRoom(chatId);
-      void queryClient.invalidateQueries({ queryKey: chatPromptKey });
-      if (viewChatIdRef.current === chatId) applyRoom(room);
-    } catch (error) {
-      console.error('Failed to create chat room:', error);
-      if (viewChatIdRef.current === chatId) toast.error(t('auth.error.generic'));
-    } finally {
-      if (viewChatIdRef.current === chatId) setRoomSaving(false);
-    }
-  };
-
-  const deleteRoom = async () => {
-    if (!viewChatId || roomSaving) return;
-    if (roomCharacters.length > 0) {
-      toast.info(t('chat.room.removeAgentsBeforeDelete'));
-      return;
-    }
-    const chatId = viewChatId;
-    setRoomSaving(true);
-    try {
-      const { room } = await api.deleteChatRoom(chatId);
-      void queryClient.invalidateQueries({ queryKey: chatPromptKey });
-      if (viewChatIdRef.current === chatId) {
-        applyRoom(room);
-        setRoomOpen(false);
-      }
-    } catch (error) {
-      console.error('Failed to delete chat room:', error);
-      if (viewChatIdRef.current === chatId) toast.error(t('auth.error.generic'));
-    } finally {
-      if (viewChatIdRef.current === chatId) setRoomSaving(false);
-    }
-  };
-
-  const updateRoomSettings = async (
-    patch: { response_mode?: 'manual' | 'round'; auto_respond?: boolean; next_agent_id?: number | null },
-  ) => {
-    if (!viewChatId || roomSaving) return;
-    const chatId = viewChatId;
-    const previous = {
-      response_mode: roomMode,
-      auto_respond: roomAutoRespond,
-      next_agent_id: nextRoomParticipant,
-    };
-    if (patch.response_mode !== undefined) setRoomMode(patch.response_mode);
-    if (patch.auto_respond !== undefined) setRoomAutoRespond(patch.auto_respond);
-    if (patch.next_agent_id !== undefined) setNextRoomParticipant(patch.next_agent_id);
-    setRoomSaving(true);
-    try {
-      const { room } = await api.updateChatRoomSettings(chatId, patch);
-      if (viewChatIdRef.current === chatId) applyRoom(room);
-    } catch (error) {
-      console.error('Failed to update chat room settings:', error);
-      if (viewChatIdRef.current === chatId) {
-        setRoomMode(previous.response_mode);
-        setRoomAutoRespond(previous.auto_respond);
-        setNextRoomParticipant(previous.next_agent_id);
-        toast.error(t('auth.error.generic'));
-      }
-    } finally {
-      if (viewChatIdRef.current === chatId) setRoomSaving(false);
-    }
-  };
-
-  const createInviteLink = async () => {
-    if (!viewChatId || roomSaving) return;
-    setRoomSaving(true);
-    try {
-      const { invite } = await api.createRoomInvite(viewChatId);
-      if (viewChatIdRef.current === viewChatId) return api.buildRoomInviteLink(invite);
-    } catch (error) {
-      console.error('Failed to create room invite:', error);
-      if (viewChatIdRef.current === viewChatId) toast.error(t('auth.error.generic'));
-    } finally {
-      if (viewChatIdRef.current === viewChatId) setRoomSaving(false);
-    }
-  };
-
-  const leaveRoom = async () => {
-    if (!viewChatId || roomSaving) return;
-    const chatId = viewChatId;
-    setRoomSaving(true);
-    try {
-      await api.leaveRoom(chatId);
-      if (viewChatIdRef.current === chatId) {
-        applyRoom({ enabled: false, response_mode: 'manual', auto_respond: true, next_agent_id: null, agents: [], members: [] });
-        setRoomOpen(false);
-      }
-      await loadChats();
-    } catch (error) {
-      console.error('Failed to leave room:', error);
-      toast.error(t('auth.error.generic'));
-    } finally {
-      if (viewChatIdRef.current === chatId) setRoomSaving(false);
-    }
-  };
-
-  const refreshRoomInvites = async (chatId: number) => {
-    setRoomInvitesLoading(true);
-    try {
-      const { invites } = await api.listRoomInvites(chatId);
-      setRoomInvites(invites);
-    } catch (error) {
-      console.error('Failed to list room invites:', error);
-      toast.error(t('auth.error.generic'));
-    } finally {
-      setRoomInvitesLoading(false);
-    }
-  };
-
-  const toggleRoomInvites = async () => {
-    if (!viewChatId) return;
-    dialogs.invites.set(true);
-    void refreshRoomInvites(viewChatId);
-  };
-
-  const createInviteFromModal = async () => {
-    if (!viewChatId || roomSaving) return;
-    setRoomSaving(true);
-    try {
-      await api.createRoomInvite(viewChatId);
-      await refreshRoomInvites(viewChatId);
-    } catch (error) {
-      console.error('Failed to create room invite:', error);
-      toast.error(t('auth.error.generic'));
-    } finally {
-      setRoomSaving(false);
-    }
-  };
-
-  const revokeInvite = async (token: string) => {
-    if (!viewChatId) return;
-    try {
-      await api.revokeRoomInvite(viewChatId, token);
-      setRoomInvites((prev) => prev.filter((invite) => invite.token !== token));
-    } catch (error) {
-      console.error('Failed to revoke invite:', error);
-      toast.error(t('auth.error.generic'));
-    }
-  };
-
-  const copyInviteTokenLink = async (invite: api.RoomInvite) => {
-    try {
-      await navigator.clipboard.writeText(api.buildRoomInviteLink(invite));
-    } catch {
-      toast.error(t('auth.error.generic'));
-    }
-  };
-
-  const removeRoomMemberAction = async (memberUserId: number) => {
-    if (!viewChatId || roomSaving) return;
-    const chatId = viewChatId;
-    setRoomSaving(true);
-    try {
-      await api.removeRoomMember(chatId, memberUserId);
-      const { room } = await api.getChatRoom(chatId);
-      if (viewChatIdRef.current === chatId) applyRoom(room);
-    } catch (error) {
-      console.error('Failed to remove room member:', error);
-      toast.error(t('auth.error.generic'));
-    } finally {
-      if (viewChatIdRef.current === chatId) setRoomSaving(false);
-    }
-  };
-
   const openJoinedRoom = async (chatId: number) => {
     await loadChats();
     await selectChat(chatId);
     setRoomOpen(true);
   };
 
-  const otherRoomHumans = roomMembers.filter((member) => member.user_id !== user?.id);
   const menuMessage = msgMenuId === null ? undefined : messages.find((message) => message.id === msgMenuId);
   const canEditMenuMessage = canEditChatMessage(menuMessage, user?.id);
-  // Bots this user may trigger: their own + shared ones (others' private bots
-  // are hidden from manual controls — the server rejects them anyway).
-  const controllableRoomAgents = roomCharacters.filter((participant) => participant.owner_user_id === user?.id || participant.access === 'shared');
-  // Regenerate gating: hide only when the agent is KNOWN to be a foreign
-  // private bot. If the agent is unknown (participants not loaded yet / bot
-  // removed), keep the button — the server rejects forbidden triggers anyway.
-  const canRegenerateMessage = (msg: { agent_id?: number | null }) => {
-    if (msg.agent_id == null) return true;
-    const agent = roomCharacters.find((a) => a.id === msg.agent_id);
-    return !agent || agent.owner_user_id === user?.id || agent.access === 'shared';
-  };
 
   const confirmationCards = [
     ...layoutProposals.map(proposal => (
@@ -3983,57 +2255,26 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     </button>
   ) : null;
   const menuChat = contextMenuChatId === null ? undefined : chats.find(chat => chat.id === contextMenuChatId);
-  const renderChatFilters = () => (
-    <>
-      <div className={s.demoFilterGrid}>
-        <label className={s.demoFilterField}>
-          <span>{t('chat.sidebar.filters.prompt')}</span>
-          <Select
-            value={demoPromptFilter}
-            onChange={setDemoPromptFilter}
-            options={[
-              { value: 'all', label: t('chat.sidebar.filters.all') },
-              ...chatFilterOptions.prompts.map((prompt) => ({
-                value: `${prompt.id}`,
-                label: chatFilterOptions.prompts.some((other) => other.id !== prompt.id && other.name === prompt.name)
-                  ? `${prompt.name} · #${prompt.id}`
-                  : prompt.name,
-              })),
-            ]}
-          />
-        </label>
-        <label className={s.demoFilterField}>
-          <span>{t('chat.sidebar.filters.model')}</span>
-          <Select
-            value={demoModelFilter}
-            onChange={setDemoModelFilter}
-            options={[
-              { value: 'all', label: t('chat.sidebar.filters.all') },
-              ...chatFilterOptions.models.map((model) => ({ value: model, label: model })),
-            ]}
-          />
-        </label>
-      </div>
-      <div className={s.demoFilterChips}>
-        <button
-          className={demoFilesFilter ? s.demoFilterChipActive : ''}
-          onClick={() => setDemoFilesFilter((value) => !value)}
-        >
-          {t('chat.sidebar.filters.withFiles')}
-        </button>
-        <button
-          className={demoImagesFilter ? s.demoFilterChipActive : ''}
-          onClick={() => setDemoImagesFilter((value) => !value)}
-        >
-          {t('chat.sidebar.filters.withImages')}
-        </button>
-      </div>
-    </>
-  );
+  const openSearchResult = (result: api.ChatSearchResult) => {
+    setChats(prev => prev.some(chat => chat.id === result.chat_id)
+      ? prev
+      : [{ id: result.chat_id, title: result.chat_title, created_at: result.created_at, folder_id: result.folder_id ?? null }, ...prev]);
+    pendingMessageJumpRef.current = {
+      chatId: result.chat_id,
+      messageId: result.message_id,
+      query: searchQuery.trim(),
+    };
+    setHighlightedMessageId(null);
+    if (result.chat_id === viewChatId) {
+      if (libraryOpen) closeChatLibrary();
+      void loadMessages(result.chat_id);
+    } else void selectChat(result.chat_id);
+    search.clear();
+  };
   const chatMenu = chatAnchor && (
     <ChatActionsMenu key={chatAnchor.id} anchor={chatAnchor} chat={menuChat} folders={chatFolders}
       busy={libraryBusy} onRename={handleStartRename} onExport={handleExportChat}
-      onMove={moveDemoChat} onToggleHidden={handleToggleBotHidden}
+      onMove={moveSidebarChat} onToggleHidden={handleToggleBotHidden}
       onLeave={handleLeaveRoomFromSidebar} onDelete={handleStartDelete} />
   );
   const chatSidebar = (
@@ -4042,199 +2283,19 @@ function DesktopChatPage({viewId}:{viewId:string}) {
       libraryOpen={tabsEnabled ? libraryOpen : undefined}
       onCloseLibrary={closeChatLibrary} shellReturnButton={shellReturnButton}
       onNewChat={() => void handleCreateChat()}
-      searchDraft={searchDraft} onSearchChange={handleSearchChange} onClearSearch={handleSearchClear}
-      renderFilters={renderChatFilters} onCreateFolder={createSidebarFolder} libraryBusy={libraryBusy}
+      searchDraft={search.searchDraft} onSearchChange={search.change} onClearSearch={search.clear}
+      renderFilters={() => <ChatSidebarFilters filters={search.filters} onChange={search.updateFilters} chatFilterOptions={chatFilterOptions} />}
+      onCreateFolder={createSidebarFolder} libraryBusy={libraryBusy}
       userName={user?.name || user?.username || ''} onSettings={() => settingsDialog.set({})} preloadSettings={preloadChatSettings}
       notificationsEnabled={notificationsEnabled} onToggleNotifications={toggleNotifications}
       onLogout={() => dialogs.confirm.set({ kind: 'logout' })} menu={chatMenu}
     >
-      {searchQuery.trim().length >= 3 ? (
-        <div className={s.chatList}>
-          {searchLoading && (
-            <div className={s.emptyChats}>{t('chat.sidebar.searching')}</div>
-          )}
-          {!searchLoading && searchResults.length === 0 && (
-            <div className={s.emptyChats}>{t('chat.sidebar.nothingFound')}</div>
-          )}
-          {!searchLoading && searchResults.map((result) => (
-            <VirtualRow key={`${result.chat_id}-${result.message_id}`} id={`search-${result.chat_id}-${result.message_id}`}
-              revision={result}>
-            {() => <div
-              className={`${s.chatItem} ${result.chat_id === viewChatId ? s.chatItemActive : ''}`}
-              onClick={() => {
-                setChats(prev => prev.some(chat => chat.id === result.chat_id)
-                  ? prev
-                  : [{ id: result.chat_id, title: result.chat_title, created_at: result.created_at, folder_id: result.folder_id ?? null }, ...prev]);
-                pendingMessageJumpRef.current = {
-                  chatId: result.chat_id,
-                  messageId: result.message_id,
-                  query: searchQuery.trim(),
-                };
-                setHighlightedMessageId(null);
-                if (result.chat_id === viewChatId) {
-                  if (libraryOpen) closeChatLibrary();
-                  void loadMessages(result.chat_id);
-                } else void selectChat(result.chat_id);
-                handleSearchClear();
-              }}
-            >
-              <div className={s.chatItemRow}>
-                <div className={s.chatItemTitle}>{result.chat_title}</div>
-              </div>
-              <div className={s.searchSnippet}>{renderSnippet(result.snippet)}</div>
-            </div>}
-            </VirtualRow>
-          ))}
-        </div>
+      {search.active ? (
+        <ChatSearchResults viewChatId={viewChatId} results={searchResults} loading={searchLoading} onSelect={openSearchResult} />
       ) : (
-      <DndContext
-        collisionDetection={chatFolderCollisionDetection}
-        onDragStart={handleDemoChatDragStart}
-        onDragCancel={() => {
-          setDemoDraggingChatId(null);
-          setDemoDraggingChatSize(null);
-        }}
-        onDragEnd={handleDemoChatDragEnd}
-      >
-      <div className={s.chatList}>
-        {demoFolders.map((folder) => {
-          const expanded = demoExpandedFolders[folder.id] !== false;
-          return (
-            <DemoDroppableFolder folderId={folder.id} key={folder.id}>
-            <div className={s.demoFolder}>
-              <div className={s.demoFolderHeader} onClick={() => toggleDemoFolder(folder.id)}>
-                <svg className={`${s.demoFolderChevron} ${expanded ? s.demoFolderChevronExpanded : ''}`} width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <polyline points="9 18 15 12 9 6" />
-                </svg>
-                <FolderIcon />
-                {demoRenamingFolderId === folder.id ? (
-                  <ChatDraftInput
-                    className={s.demoFolderRenameInput}
-                    draft={demoRenamingFolderName}
-                    onClick={(event) => event.stopPropagation()}
-                    onBlur={finishDemoFolderRename}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Enter') finishDemoFolderRename();
-                      if (event.key === 'Escape') {
-                        setDemoRenamingFolderId(null);
-                        demoRenamingFolderName.set('');
-                      }
-                    }}
-                    autoFocus
-                  />
-                ) : <span className={s.demoFolderName}>{folder.name}</span>}
-                <span className={s.demoFolderCount}>{folder.chat_count}</span>
-                <div className={s.demoFolderActions}>
-                  <button
-                    className={s.kebabBtn}
-                    onClick={(event) => toggleDemoFolderMenu(event, folder.id)}
-                    title={t('chat.sidebar.folders.actions')}
-                  >
-                    <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor">
-                      <circle cx="8" cy="3" r="1.5" />
-                      <circle cx="8" cy="8" r="1.5" />
-                      <circle cx="8" cy="13" r="1.5" />
-                    </svg>
-                  </button>
-                  <AnimatePresence>{demoFolderMenuId === folder.id && (
-                    <PopoverSurface
-                      className={s.contextMenu}
-                      style={{ top: demoFolderMenuPos.y, left: demoFolderMenuPos.x }}
-                      onClick={(event) => event.stopPropagation()}
-                    >
-                      <button disabled={libraryBusy} className={s.contextMenuItem} onClick={() => startDemoFolderRename(folder.id, folder.name)}>{t('chat.sidebar.folders.rename')}</button>
-                      <button disabled={libraryBusy} className={`${s.contextMenuItem} ${s.contextMenuItemDanger}`} onClick={() => deleteDemoFolder(folder.id)}>{t('chat.sidebar.folders.delete')}</button>
-                    </PopoverSurface>
-                  )}</AnimatePresence>
-                </div>
-              </div>
-              <AnimatePresence initial={false}>
-                {expanded && (
-                  <motion.div
-                    className={s.demoFolderChats}
-                    initial={{ height: 0, opacity: 0 }}
-                    animate={{ height: 'auto', opacity: 1 }}
-                    exit={{ height: 0, opacity: 0 }}
-                    transition={{ duration: 0.15 }}
-                  >
-                    {folder.chats.map((chat) => renderSidebarChat(chat, true))}
-                    {folder.chats.length === 0 && folder.chat_count === 0 && <div className={s.demoEmptyFolder}>{t('chat.sidebar.folders.dropChat')}</div>}
-                    {sectionPaging[`folder:${folder.id}`]?.loading && <div className={s.emptyChats}>{t('common.loading')}</div>}
-                    <ChatSectionSentinel
-                      disabled={!sectionPaging[`folder:${folder.id}`]?.hasMore || Boolean(sectionPaging[`folder:${folder.id}`]?.loading)}
-                      onVisible={() => void loadChatSection(folder.id)}
-                    />
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </div>
-            </DemoDroppableFolder>
-          );
-        })}
-        <DemoDroppableFolder folderId="unfiled">
-          <div className={s.demoUnfiledDropZone}>
-          {unfiledDateGroups.map(group => (
-            <React.Fragment key={group.key}>
-              <div className={s.chatDateHeading}><span>{group.month
-                ? group.month.toLocaleDateString(locale, { month: 'long', ...(group.month.getFullYear() !== chatGroupingNow.getFullYear() ? { year: 'numeric' as const } : {}) })
-                : t(`chat.sidebar.dateGroups.${group.key}`)}</span>
-                {dateGroupCounts && <span>{dateGroupCounts[group.key] ?? 0}</span>}
-              </div>
-              {group.chats.map(chat => renderSidebarChat(chat))}
-            </React.Fragment>
-          ))}
-          {demoUnfiledChats.length === 0 && unfiledChatCount === 0 && <div className={s.demoEmptyUnfiled}>{t('chat.sidebar.folders.dropChat')}</div>}
-          {sectionPaging.unfiled?.loading && <div className={s.emptyChats}>{t('common.loading')}</div>}
-          <ChatSectionSentinel
-            disabled={!sectionPaging.unfiled?.hasMore || Boolean(sectionPaging.unfiled?.loading)}
-            onVisible={() => void loadChatSection(null)}
-          />
-          </div>
-        </DemoDroppableFolder>
-        {loadingChats && chats.length === 0 && (
-          <div className={s.emptyChats}>{t('common.loading')}</div>
-        )}
-        {!loadingChats && chatFolders.reduce((total, folder) => total + folder.chat_count, unfiledChatCount) === 0 && (
-          <div className={s.emptyChats}>{loadingChats ? t('common.loading') : t('chat.sidebar.noChats')}</div>
-        )}
-      </div>
-      <DragOverlay zIndex={10001} dropAnimation={{ duration: 150, easing: 'ease-out' }}>
-        {demoDraggingChat && (
-          <div
-            className={`${s.chatItem} ${demoDraggingChat.folder_id !== null ? s.chatItemNested : ''} ${demoDraggingChat.id === viewChatId ? s.chatItemActive : ''} ${s.demoChatDragOverlay}`}
-            style={demoDraggingChatSize || undefined}
-          >
-            <div className={s.chatItemRow}>
-              <div className={s.chatItemTitle}>
-                {demoDraggingChat.title || t('chat.sidebar.newChat')}
-              </div>
-              {getUnread(demoDraggingChat.id) > 0 && (
-                <span className={s.unreadBadge}>{getUnread(demoDraggingChat.id)}</span>
-              )}
-              <div className={s.chatItemControls} aria-hidden="true">
-                <div className={s.kebabBtn}>
-                  <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor">
-                    <circle cx="8" cy="3" r="1.5" />
-                    <circle cx="8" cy="8" r="1.5" />
-                    <circle cx="8" cy="13" r="1.5" />
-                  </svg>
-                </div>
-                <div className={s.chatDragHandle}>
-                  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M8 1.5v13M1.5 8h13" />
-                    <polyline points="5.7 3.8 8 1.5 10.3 3.8" />
-                    <polyline points="5.7 12.2 8 14.5 10.3 12.2" />
-                    <polyline points="3.8 5.7 1.5 8 3.8 10.3" />
-                    <polyline points="12.2 5.7 14.5 8 12.2 10.3" />
-                  </svg>
-                </div>
-              </div>
-            </div>
-            <div className={s.chatItemTime}>{formatTime(demoDraggingChat.created_at)}</div>
-          </div>
-        )}
-      </DragOverlay>
-      </DndContext>
+        <ChatSidebarList {...library.list} viewChatId={viewChatId} contextMenuChatId={contextMenuChatId}
+          renamingChatId={renamingChatId} renamingTitle={renamingTitle} setRenamingChatId={setRenamingChatId}
+          getUnread={getUnread} prefetchChat={prefetchChat} selectChat={selectChat} handleKebabClick={handleKebabClick} />
       )}
     </ChatSidebar>
   );
@@ -4299,65 +2360,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
             </AnimatePresence>
             <div className={s.chatTopBar}>
                 <div className={s.headerIdentity}><h1 key={viewChatId} className={s.chatTitle} title={viewChatTitle}>{viewChatTitle || t('chat.sidebar.chats')}</h1><div className={s.headerWidgetSpace} data-widget-dock="top"/></div>
-              <ModelSettingsPopover key={viewChatId} className={s.modelSettings}
-                label={modelsCatalog.find(model => model.id === preferredModel)?.name || t('chat.reasoning.auto')}>
-              <div className={s.modelControls}>
-              <div className={s.modelSelector}>
-                {modelsCatalog.length > 0 && (
-                  <>
-                    <label className={s.modelLabel}>{t('chat.model.label')}</label>
-                    <div className={s.modelSelectWrap}>
-                      <Select inline maxVisibleItems={5}
-                        options={[
-                          { value: '', label: t('chat.reasoning.auto'), hint: t('chat.model.automatic'), badge: (user?.plan === 'pro' ? autoSupportsVision.pro : autoSupportsVision.lite) ? { text: 'Vision', color: 'success' as const } : undefined },
-                          ...modelsCatalog.map(m => {
-                            const tps = (m.avg_tokens_per_second ?? 0) > 0 ? m.avg_tokens_per_second! : 0;
-                            // Token display on -> exact t/s; off -> discrete scale, no numbers.
-                            // Scale thresholds: <20 t/s = slow, <60 = average, >=60 = fast.
-                            const speedTier = tps > 0 ? (tps >= 60 ? 3 : tps >= 20 ? 2 : 1) as 1 | 2 | 3 : undefined;
-                            return {
-                              value: m.id,
-                              label: m.name,
-                              hint: m.description || undefined,
-                              badge: m.is_free
-                                ? { text: t('chat.model.freeBadge'), color: 'info' as const }
-                                : m.supports_vision
-                                  ? { text: 'Vision', color: 'success' as const }
-                                  : undefined,
-                              meta: {
-                                intel: m.intel_tier ?? undefined,
-                                speedTps: showTokens && tps > 0 ? tps : undefined,
-                                speed: !showTokens ? speedTier : undefined,
-                                price: m.price_tier ?? undefined,
-                              },
-                            };
-                          }),
-                        ]}
-                        value={preferredModel || ''}
-                        disabled={modelsLoading || modelBusy}
-                        onChange={val => { void selectPreferredModel(val || null); }}
-                        placeholder={t('chat.reasoning.auto')}
-                      />
-                    </div>
-                  </>
-                )}
-              </div>
-                <AnimatedCollapse open={availableLevels.length > 1}>
-                  <div className={s.reasoningControl}>
-                    <Slider
-                      mode="discrete"
-                      label={t('chat.reasoning.label')}
-                      values={availableLevels}
-                      labels={LEVEL_LABELS}
-                      value={reasoningLevel}
-                      onChange={(v) => setReasoningLevel(v as api.ReasoningLevel | null)}
-                      disabled={modelsLoading || modelBusy}
-                      onCommit={() => { void selectReasoningLevel(reasoningLevel); }}
-                    />
-                  </div>
-                </AnimatedCollapse>
-              </div>
-              </ModelSettingsPopover>
+              <ChatModelControls key={viewChatId} {...modelControls} showTokens={showTokens} />
               <div className={s.chatTopActions}>
               {toolsTrigger}
               <button
@@ -4406,37 +2409,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
               </button>
               <MemoryPopover chatId={viewChatId} compactTrigger preferredModel={preferredModel} />
               {showTokens && layout.headerDetails === 'full' && (
-                <div
-                  className={s.contextTokensCompact}
-                  title={!contextTokens ? undefined : contextTokens.latest_total_tokens > 0
-                    ? t('chat.context.providerTooltip', {
-                        input: contextTokens.latest_prompt_tokens.toLocaleString(locale),
-                        cacheHit: contextTokens.latest_cache_hit_tokens.toLocaleString(locale),
-                        cacheMiss: contextTokens.latest_cache_miss_tokens.toLocaleString(locale),
-                        output: contextTokens.latest_completion_tokens.toLocaleString(locale),
-                        reasoning: contextTokens.latest_reasoning_tokens.toLocaleString(locale),
-                        model: contextTokens.latest_model_name || t('chat.model.automatic'),
-                      })
-                    : t('chat.context.tooltip', {
-                        active: contextTokens.active_messages,
-                        archived: contextTokens.archived_messages,
-                        promptTokens: contextTokens.system_prompt_tokens.toLocaleString(locale),
-                        reasoning: contextTokens.reasoning_tokens > 0 ? `\n${t('chat.context.reasoning')}: ${contextTokens.reasoning_tokens.toLocaleString(locale)} tk` : '',
-                      })}
-                >
-                  <span className={s.contextTokensValue}>
-                    {contextTokens?.current_context_tokens.toLocaleString(locale) ?? '—'}
-                  </span>
-                  <span className={s.contextTokensLabel}> tk</span>
-                  <span className={s.contextCacheTokens}>
-                    <span>{t('chat.context.cache')}</span>
-                    <span className={s.contextCacheTrack} role="progressbar" aria-label={t('chat.context.cache')}
-                      aria-valuemin={0} aria-valuemax={100} aria-valuenow={cachePercent ?? undefined}>
-                      <span style={{ width: `${cachePercent ?? 0}%` }} />
-                    </span>
-                    <span className={s.contextCachePercent}>{cachePercent ?? '—'}%</span>
-                  </span>
-                </div>
+                <ChatContextUsage contextTokens={contextTokens} locale={locale} />
               )}
               </div>
             </div>
@@ -4722,9 +2695,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
             >
               {!roomCreated && !confirmationComposer.comment && (
                 <ChatFollowupQueue
-                  turns={conversationTurns}
-                  onRetryTurn={id => setConversationTurns(turns => turns.map(turn => turn.id === id ? { ...turn, failed: false } : turn))}
-                  onDismissTurn={id => setConversationTurns(turns => turns.filter(turn => turn.id !== id))}
+                  {...voiceQueue}
                   items={displayFollowups} editing={editingFollowup} busy={followupBusy}
                   canSave={canSaveFollowup} canPromote={canQueue}
                   onEdit={item => setFollowupEdit({ epoch: composerEpoch, id: item.id, originalText: item.text, draft: createChatAtom(item.text) })}
@@ -4746,11 +2717,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
                 />
               )}
               {conversationActive && !confirmationComposer.comment ? (
-                <ChatConversationBar
-                  meterRef={conversationMeterRef} captionRef={conversationCaptionRef}
-                  status={conversationStatus} voicePartial={voicePartial} muted={conversationMuted}
-                  micLabel={micLabel} endLabel={endLabel} onToggleMic={toggleConversationMic} onEnd={cancelRecording}
-                />
+                <ChatConversationBar {...conversationBar} captionRef={conversationCaptionRef} />
               ) : (
                 <>
                   <ChatComposerTools
@@ -4766,12 +2733,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
                     onStop={() => { cancelVoiceReply(viewChatId); api.stopRoomStream(viewChatId); }}
                     onSubmit={() => { submitComposer(); focusComposer(); }}
                   />
-                  <ChatVoiceControls
-                    conversationActive={conversationActive} canStartConversation={!roomCreated && !roomLoading}
-                    commenting={!!confirmationComposer.comment} sending={sending} voiceRequesting={voiceRequesting}
-                    isRecording={isRecording} isTranscribing={isTranscribing} hasRecorder={!!speechRecorderRef.current}
-                    onToggleConversation={toggleConversation} onToggleRecording={toggleRecording}
-                  />
+                  <ChatVoiceControls {...voiceControls} />
                 </>
               )}
             </ChatComposer>
@@ -4780,32 +2742,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
       </main>
   );
 
-  const roomSidebar = (
-    <ChatRoomSidebar
-      key="room"
-      open={roomOpen}
-      chatId={viewChatId}
-      room={{
-        enabled: roomCreated, response_mode: roomMode, auto_respond: roomAutoRespond,
-        next_agent_id: nextRoomParticipant, agents: roomCharacters, members: roomMembers,
-      }}
-      loading={roomLoading}
-      saving={roomSaving}
-      onClose={() => setRoomOpen(false)}
-      onCreate={createRoom}
-      onJoin={openJoinedRoom}
-      onDelete={deleteRoom}
-      onLeave={leaveRoom}
-      onUpdateSettings={updateRoomSettings}
-      onAddAgent={addRoomCharacter}
-      onUpdateAgent={updateRoomCharacter}
-      onRemoveAgent={removeRoomCharacter}
-      onRemoveMember={removeRoomMemberAction}
-      onReorder={handleRoomParticipantDragEnd}
-      onCreateInvite={createInviteLink}
-      onManageInvites={toggleRoomInvites}
-    />
-  );
+  const roomSidebar = <ChatRoomSidebar key="room" open={roomOpen} onJoin={openJoinedRoom} {...roomSidebarProps} />;
 
   const toolsSidebar = (
     <ToolsPanel key="tools" placement={layout.tools} side={layout.chatSide === 'right' ? 'left' : 'right'}
@@ -4825,44 +2762,12 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     const conversationReady = !!viewChatId && messagesChatIdRef.current === viewChatId && !loadingMessages;
     const canCompose = conversationReady && !conversationActive && !sending && !preparingAttachments && !confirmationComposer.comment;
     const voiceStatus = conversationActive ? 'idle' : voiceRequesting ? 'requesting' : isRecording ? 'recording' : isTranscribing ? 'transcribing' : 'idle';
-    const modelsCurrent = modelCatalogEpochRef.current === modelScopeRef.current.epoch;
-    const configuredLimit = modelsCurrent ? selectedContextLimit : null;
-    const modelContext = modelsCurrent ? modelsCatalog.find(model => model.id === preferredModel)?.context_length ?? null : null;
-    const contextLimit = configuredLimit && modelContext ? Math.min(configuredLimit, modelContext) : configuredLimit || modelContext;
-    const tokens = conversationReady && contextTokensEpochRef.current === composerScopeRef.current.epoch ? contextTokens : null;
-    const visibleChats: api.ChatInfo[] = searchQuery.trim().length >= 3
-      ? [...new Map(searchResults.map(result => [result.chat_id, {
-          id: result.chat_id, title: result.chat_title, folder_id: result.folder_id,
-          created_at: result.created_at,
-        }])).values()]
-      : chats;
-    const knownChats = new Map(chats.map(chat => [chat.id, chat]));
+    const tokens = conversationReady ? contextTokens : null;
     return {
       scopeId: themeSettings.state.scopeId,
-      themeEffects:themeEffectsBridge.preferences,themeAudio:themeEffectsBridge.audio,
-      chats: visibleChats.map(chat => {
-        const known = knownChats.get(chat.id);
-        const isOwner = typeof known?.is_owner === 'boolean' ? known.is_owner : null;
-        return { id: chat.id, title: chat.title || t('chat.sidebar.newChat'), folderId: chat.folder_id,
-          updatedAt: chat.updated_at || chat.created_at, isOwner, botHidden: Boolean(known?.bot_hidden),
-          actions: isOwner === null ? [] : ['rename', 'downloadDocx', 'move', 'setBotHidden', isOwner ? 'delete' : 'leave'] as AppearanceShellState['chats'][number]['actions'] };
-      }),
-      folders: chatFolders.map(folder => ({ id: folder.id, name: folder.name, count: folder.chat_count, actions: ['rename', 'delete'] as ('rename'|'delete')[] })),
-      library: { busy: libraryBusy, operation: libraryStatus.scope === libraryScope && libraryStatus.epoch === libraryEpochRef.current ? libraryStatus.operation : null,
-        filters:{promptId:demoPromptFilter==='all'?null:Number(demoPromptFilter),model:demoModelFilter==='all'?null:demoModelFilter,hasFiles:demoFilesFilter,hasImages:demoImagesFilter},filterOptions:chatFilterOptions,
-        error: libraryStatus.scope === libraryScope && libraryStatus.epoch === libraryEpochRef.current ? libraryStatus.error : null, canCreateFolder: Boolean(user?.id), limits: { chatTitle: 120, folderName: 80 } },
-      sections: [
-        ...chatFolders.map(folder => ({ folderId: folder.id, key: `folder:${folder.id}` as ChatSectionKey })),
-        { folderId: null, key: 'unfiled' as ChatSectionKey },
-      ].map(section => {
-        const paging = sectionPaging[section.key];
-        return {
-          folderId: section.folderId, total: paging?.total ?? 0,
-          loaded: paging?.offset ?? 0, hasMore: paging?.hasMore ?? false,
-          loading: paging?.loading ?? false,
-        };
-      }),
-      view: shellView, conversation:{viewId:desktopView.viewId,chatId:viewChatId}, activeChatId:viewChatId, query: searchQuery,
+      themeEffects: themeEffectsBridge.preferences, themeAudio: themeEffectsBridge.audio,
+      ...shellLibrary,
+      view: shellView, conversation: { viewId: desktopView.viewId, chatId: viewChatId }, activeChatId: viewChatId,
       messages: workspaceContent && messagesChatIdRef.current === viewChatId ? messages.map(message => ({
         id: message.id, role: message.role, createdAt: message.created_at,
         agentId:message.agent_id??null,agentName:message.prompt_name??null,
@@ -4881,14 +2786,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
           canFork: otherRoomHumans.length === 0, canTelegram: Boolean(user?.telegram_linked) }),
       })) : [],
       speech: messagesChatIdRef.current === viewChatId && messages.some(message => message.id === ttsPlayback.messageId) ? ttsPlayback : { messageId: null, status: 'idle' },
-      models: { loading: modelsLoading || !modelsCurrent, busy: modelsCurrent && modelBusy, error: modelsCurrent ? modelError : null, selectedId: modelsCurrent ? preferredModel : null,
-        automaticLabel: t('chat.reasoning.auto'), automaticSupportsVision: modelsCurrent && (user?.plan === 'pro' ? autoSupportsVision.pro : autoSupportsVision.lite),
-        contextLimit: configuredLimit,
-        reasoning: { label: t('chat.reasoning.label'), selectedLevel: modelsCurrent ? reasoningLevel : null,
-          options: (modelsCurrent ? availableLevels : []).map(value => ({ value, label: LEVEL_LABELS[String(value)] || String(value) })) },
-        items: (modelsCurrent ? modelsCatalog : []).map(model => ({ id: model.id, name: model.name, description: model.description,
-          supportsVision: Boolean(model.supports_vision), isFree: Boolean(model.is_free), contextLength: model.context_length ?? null,
-          averageTokensPerSecond: model.avg_tokens_per_second ?? null, intelligenceTier: model.intel_tier ?? null, priceTier: model.price_tier ?? null })) },
+      models: shellModels,
       context: { showTokens, limit: contextLimit, tokens: tokens?.current_context_tokens ?? null,
         source:tokens?.context_source??null,measurementStale:tokens?.context_measurement_stale??false,
         summary:workspaceContent?appearanceContextSummary(tokens?.context_summary,t('chat.contextSummary.title')):null,
@@ -4904,7 +2802,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
         transcript: voiceTranscript?.epoch === composerScopeRef.current.epoch ? { id: voiceTranscript.id, text: voiceTranscript.text } : null },
       dice: { enabled: diceRollEnabled, mode: diceMode, value: diceValue, status: diceStatus, canControl: true },
       settings: themeSettings.state,tools:toolSurfaces.state,
-      room:viewChatId&&!roomLoading?publicChatRoom({enabled:roomCreated,response_mode:roomMode,auto_respond:roomAutoRespond,next_agent_id:nextRoomParticipant,agents:roomCharacters,members:roomMembers},viewChatId,user?.id):undefined,
+      room: viewChatId && !roomLoading ? publicChatRoom(room, viewChatId, user?.id) : undefined,
       confirmations: shellConfirmations,
       messagesLoading: loadingMessages || messagesChatIdRef.current !== viewChatId,
       hasOlderMessages: hasMoreMessages, olderMessagesLoading: loadingOlderMessages,
@@ -4916,7 +2814,6 @@ function DesktopChatPage({viewId}:{viewId:string}) {
           mimeType: image.mime_type, sizeBytes: image.size_bytes })), ...attachedDocuments.map(file => ({ id: pendingAttachmentId(file), kind: 'document' as const,
           name: file.filename, mimeType: file.file.type, sizeBytes: file.size_bytes }))],
         limits: { maxImageCount, maxImageBytes, maxDocumentBytes: MAX_DOC_SIZE, imageFormats: ALLOWED_IMAGE_FORMATS, documentExtensions: ALLOWED_DOC_EXTENSIONS } },
-      loading: searchQuery.trim().length >= 3 ? searchLoading : loadingChats,
       locale, dark: appearanceTheme === 'dark',
       palette: {
         background: palette?.background ?? '#101722', text: palette?.text ?? '#e4ebf3',
@@ -4942,12 +2839,12 @@ function DesktopChatPage({viewId}:{viewId:string}) {
         unfiled: t('chat.sidebar.folders.unfiled'),
       },
     };
-  }, [chats, chatFolders, sectionPaging, viewChatId, searchQuery, searchResults,
-    searchLoading, loadingChats, locale, appearanceProfile, appearanceTheme, shellView, t,
+  }, [shellLibrary, viewChatId, locale, appearanceProfile, appearanceTheme, shellView, t,
     desktopView.viewId, workspaceContent, workspaceContent ? messages : null, loadingMessages, hasMoreMessages, loadingOlderMessages, sending,
     attachedImages, attachedDocuments, preparingAttachments, attachmentError, maxImageCount, maxImageBytes, pendingAttachmentId, confirmationComposer.comment, ttsPlayback, shellConfirmations,
-    libraryBusy, libraryStatus, libraryScope,chatFilterOptions,demoPromptFilter,demoModelFilter,demoFilesFilter,demoImagesFilter, user?.id, user?.name, user?.telegram_linked, roomCharacters,roomCreated,roomMode,roomAutoRespond,nextRoomParticipant,roomMembers,roomLoading, otherRoomHumans.length, forking, switchingVariantId, streamingMsgId,
-    modelsCatalog, modelsLoading, modelBusy, modelError, preferredModel, reasoningLevel, availableLevels, selectedContextLimit, autoSupportsVision, user?.plan, modelScope,
+    user?.id, user?.name, user?.telegram_linked,
+    room, roomLoading, otherRoomHumans.length, forking, switchingVariantId, streamingMsgId,
+    shellModels, contextLimit,
     diceRollEnabled, diceMode, diceValue, diceStatus, contextTokens, showTokens, voiceRequesting, isRecording, isTranscribing, voiceError, voiceTranscript, voicePartial, conversationActive, conversationMuted, callStatus, conversationStatus, composerScope, themeSettings.state,toolSurfaces.state,themeEffectsBridge.preferences,themeEffectsBridge.audio]);
   const hasExternalWidget = hasWidgets && widgets.data?.instances.some(instance => !instance.collapsed
     && (instance.placement === 'desktop' || instance.placement === 'tray' || instance.placement === 'taskbar'));
@@ -4976,15 +2873,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     }
     if (action.type === 'voiceAction') {
       if (!workspaceActions || action.chatId !== viewChatIdRef.current || !canRunAppearanceAction(shellState, action)) return;
-      const session = conversationRef.current;
-      if (session) {
-        if (session.chatId !== action.chatId) return;
-        if (action.action === 'endCall') cancelRecording();
-        else if (action.action === (session.muted ? 'unmuteCall' : 'muteCall')) toggleConversationMic();
-      } else if (action.action === 'startCall') toggleConversation();
-      else if (action.action === 'start') void startRecording('theme');
-      else if (action.action === 'stop') stopRecording();
-      else if (action.action === 'cancel') cancelRecording();
+      handleVoiceAction(action);
       return;
     }
     if (action.type === 'chatMenuAction' || action.type === 'folderMenuAction') {
@@ -4993,12 +2882,12 @@ function DesktopChatPage({viewId}:{viewId:string}) {
         if (!chats.some(chat => chat.id === action.id)) return;
         if (action.action === 'rename') void renameSidebarChat(action.id, action.title!);
         else if (action.action === 'downloadDocx') void handleExportChat(action.id);
-        else if (action.action === 'move') void moveDemoChat(action.id, action.folderId!);
+        else if (action.action === 'move') void moveSidebarChat(action.id, action.folderId!);
         else if (action.action === 'setBotHidden') void setSidebarBotHidden(action.id, action.hidden!);
         else if (action.confirmed) void removeSidebarChat(action.id, action.action === 'leave');
       } else if (action.action === 'create') void createSidebarFolder(action.name!);
       else if (action.action === 'rename') void renameSidebarFolder(action.id!, action.name!);
-      else if (action.confirmed) void deleteDemoFolder(action.id!);
+      else if (action.confirmed) void deleteSidebarFolder(action.id!);
     } else if (action.type === 'pasteAttachments') {
       if (workspaceActions && action.chatId === viewChatIdRef.current
           && canRunAppearanceAction(shellState, action)) void chooseComposerAttachments(action.files);
@@ -5118,8 +3007,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     else if (action.type === 'newChat') void handleCreateChat();
     else if (action.type === 'loadMore') void loadChatSection(action.folderId);
     else if (action.type === 'search') {
-      setSearchQuery(action.query);
-      handleSearchChange(action.query, action.filters);
+      search.searchFromShell(action.query, action.filters);
     }
     else if (action.type === 'openSettings') {
       const target = action.sectionId ? nativeSettingsTarget(action.sectionId, action.target, user?.is_admin === 1 || user?.role === 'admin', key => t(key)) : null;
@@ -5237,13 +3125,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
           currentImageBytes: attachedImageBytes,
           maxTotalImageBytes: maxImageBytes,
         }}
-        roomInvites={{
-          invites: roomInvites,
-          loading: roomInvitesLoading,
-          onRevoke: token => void revokeInvite(token),
-          onCopy: invite => void copyInviteTokenLink(invite),
-          onCreate: () => void createInviteFromModal(),
-        }}
+        roomInvites={roomInvites}
       />
     </div>
   );

@@ -4,6 +4,7 @@ import vm from 'node:vm';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url), ts = require('typescript');
 const { parseAppearanceShellAction: parse, canRunAppearanceAction: allowed } = require('../src/main/appearance-shell-types.ts');
+const { sectionKey } = require('../src/renderer/lib/chat-sidebar-service.ts');
 const ownerActions = ['rename','downloadDocx','move','setBotHidden','delete'];
 const memberActions = ['rename','downloadDocx','move','setBotHidden','leave'];
 const state = { activeChatId: 99, chats: [{ id: 1, title: 'Owner', isOwner: true, botHidden: false, actions: ownerActions },
@@ -68,21 +69,19 @@ assert.equal(api.createFolder('New'), false);
 console.log('PASS: menu descriptors, localized dynamic labels, genuine gestures, explicit destructive confirmation, role/destination/stale-ID and busy validation for non-active chats');
 
 // Exercise the shared native/sidebar handlers and the real host dispatcher against a fixture API.
-const page = fs.readFileSync(new URL('../src/renderer/pages/ChatPage.tsx', import.meta.url), 'utf8');
+const page = ['lib/use-chat-library.ts', 'pages/ChatPage.tsx']
+  .map(file => fs.readFileSync(new URL('../src/renderer/' + file, import.meta.url), 'utf8')).join('\n');
 const between = (start: string, end: string) => page.slice(page.indexOf(start), page.indexOf(end, page.indexOf(start)));
 const declarations = [
   between('  const runLibraryMutation =', '  const updateSectionPaging ='),
-  between('  const renameSidebarChat =', '  const handleConfirmRename ='),
-  between('  const removeSidebarChat =', '  const handleLeaveRoomFromSidebar ='),
-  between('  const setSidebarBotHidden =', '  const handleToggleBotHidden ='),
-  between('  const handleExportChat =', '  const handleDeleteMessage ='),
-  between('  const createSidebarFolder =', '  const finishDemoFolderRename ='),
-  between('  const deleteDemoFolder =', '  const handleDemoChatDragStart ='),
+  between('  const renameSidebarChat =', '  const currentStatus ='),
+  between('  function onSidebarChatRemoved(', '  const handleLeaveRoomFromSidebar ='),
+  'const onChatRemoved = onSidebarChatRemoved;',
   between('  const handleShellAction =', '  const shellVisible ='),
 ].join('\n');
 const calls: any[] = [], errors: any[] = [], statuses: any[] = [];
 let rejectMethod = '', gate: Promise<void> | null = null;
-const c: any = { canRunAppearanceAction: allowed, shellState: state, appearanceShell:{scope:'workspace'},
+const c: any = { sectionKey, canRunAppearanceAction: allowed, shellState: state, appearanceShell:{scope:'workspace'},
   libraryScopeRef:{current:'account-A'},libraryMountedRef:{current:true},libraryEpochRef:{current:1},libraryPending:{current:null},libraryReadyRef:{current:true},
   libraryReloadRef:{current:async()=>{calls.push(['reloadCurrent']);}},
   t:(key:string)=>key, toast:{error:(message:any)=>errors.push(message),success:()=>{}}, console,
@@ -90,7 +89,7 @@ const c: any = { canRunAppearanceAction: allowed, shellState: state, appearanceS
   chatFolders:[{id:10,name:'Folder',chat_count:1}],searchResults:[{chat_id:1,chat_title:'Owner',folder_id:null}],
   viewChatIdRef:{current:1}, messages:[], shellView:'conversation', unfiledChatCount:1,
   sectionPagingRef:{current:{unfiled:{offset:1,total:1,hasMore:false,loading:false},'folder:10':{offset:1,total:1,hasMore:false,loading:false}}},
-  demoRenamingFolderId:null,
+  useCallback:(fn:any)=>fn,
   setLibraryStatus:(value:any)=>{statuses.push(value);c.status=value;},
   setChats:(fn:any)=>{c.chats=typeof fn==='function'?fn(c.chats):fn;},setChatFolders:(fn:any)=>{c.chatFolders=typeof fn==='function'?fn(c.chatFolders):fn;},
   setSearchResults:(fn:any)=>{c.searchResults=typeof fn==='function'?fn(c.searchResults):fn;},setUnfiledChatCount:(fn:any)=>{c.unfiledChatCount=typeof fn==='function'?fn(c.unfiledChatCount):fn;},
@@ -98,7 +97,7 @@ const c: any = { canRunAppearanceAction: allowed, shellState: state, appearanceS
   workspace:{removeTab:(id:any)=>calls.push(['removeTab',id])},
   updateSectionPaging:(value:any)=>{c.sectionPagingRef.current=value;},
   refreshChatListMetadata:async()=>{calls.push(['refresh']);},loadChats:async()=>{calls.push(['loadChats']);},
-  closeChatMenu:()=>{},setDemoExpandedFolders:()=>{},setDemoFolderMenuId:()=>{},setDemoRenamingFolderId:()=>{},
+  closeChatMenu:()=>{},setExpandedFolders:()=>{},
   generateChatDocxBlob:async()=>new Blob(['docx']),window:{electronAPI:{saveFile:async(name:string)=>{calls.push(['saveFile',name]);return{canceled:false};}}},
   setShellOpen:()=>{throw new Error('Menus must stay inside the custom shell');},
 };
@@ -107,7 +106,7 @@ c.api={renameChat:method('renameChat'),deleteChat:method('deleteChat'),leaveRoom
   createChatFolder:method('createChatFolder',{folder:{id:11,name:'Created',chat_count:0}}),renameChatFolder:method('renameChatFolder'),deleteChatFolder:method('deleteChatFolder'),
   moveChatToFolder:method('moveChatToFolder'),getMessages:method('getMessages',{messages:[{content:'hello'}]})};
 vm.createContext(c);
-vm.runInContext(ts.transpileModule(declarations+'\nglobalThis.operations={renameSidebarChat,removeSidebarChat,setSidebarBotHidden,handleExportChat,createSidebarFolder,renameSidebarFolder,deleteDemoFolder,moveDemoChat,handleShellAction};',
+vm.runInContext(ts.transpileModule(declarations+'\nglobalThis.operations={renameSidebarChat,removeSidebarChat,setSidebarBotHidden,handleExportChat,createSidebarFolder,renameSidebarFolder,deleteSidebarFolder,moveSidebarChat,handleShellAction};',
   {compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText,c);
 const op=c.operations;
 c.libraryReadyRef.current=false;
@@ -115,11 +114,11 @@ assert.equal(await op.renameSidebarChat(1,'Not loaded'),false);assert.equal(call
 c.libraryReadyRef.current=true;
 assert.equal(await op.renameSidebarChat(1,'Updated'),true);
 assert.equal(c.chats[0].title,'Updated'); assert.equal(c.searchResults[0].chat_title,'Updated');
-assert.equal(await op.moveDemoChat(1,10),true);
+assert.equal(await op.moveSidebarChat(1,10),true);
 assert.equal(c.chats[0].folder_id,10);assert.equal(c.chatFolders[0].chat_count,2);assert.equal(c.unfiledChatCount,0);
 assert.equal(c.sectionPagingRef.current.unfiled.total,0);
 rejectMethod='moveChatToFolder';
-assert.equal(await op.moveDemoChat(1,null),false);
+assert.equal(await op.moveSidebarChat(1,null),false);
 assert.equal(c.chats[0].folder_id,10);assert.equal(c.chatFolders[0].chat_count,2);assert.equal(c.unfiledChatCount,0);
 assert.ok(c.status.error); rejectMethod='setChatBotHidden';
 assert.equal(await op.setSidebarBotHidden(1,true),false);assert.equal(c.chats[0].bot_hidden,false);
@@ -127,11 +126,11 @@ rejectMethod=''; await op.setSidebarBotHidden(1,true); assert.equal(c.chats[0].b
 await op.createSidebarFolder('Created');assert.equal(c.chatFolders.at(-1).id,11);
 rejectMethod='renameChatFolder';await op.renameSidebarFolder(11,'Failed');assert.equal(c.chatFolders.at(-1).name,'Created');
 rejectMethod='';await op.renameSidebarFolder(11,'Renamed');assert.equal(c.chatFolders.at(-1).name,'Renamed');
-rejectMethod='deleteChatFolder';await op.deleteDemoFolder(10);
+rejectMethod='deleteChatFolder';await op.deleteSidebarFolder(10);
 assert.equal(c.chats.every((chat:any)=>chat.folder_id===10),true);
 assert.equal(c.chatFolders[0].chat_count,2);assert.equal(c.unfiledChatCount,0);
 rejectMethod='';
-await op.deleteDemoFolder(10);
+await op.deleteSidebarFolder(10);
 assert.equal(c.chatFolders.some((folder:any)=>folder.id===10),false);
 assert.equal(c.chats.length,2);assert.equal(c.chats.every((chat:any)=>chat.folder_id===null),true);
 assert.equal(c.unfiledChatCount,2);

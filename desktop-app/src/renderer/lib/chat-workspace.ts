@@ -72,11 +72,13 @@ export function useChatWorkspace(
     ...workspace.tabs.filter(tab => !tab.pinned),
   ], [workspace.tabs]);
 
+  const removeTab = useCallback((id: number) => update(current => current.tabs.some(tab => tab.id === id)
+    ? { ...current, tabs: current.tabs.filter(tab => tab.id !== id) } : current), [update]);
+
   return {
     tabs,
     tools: workspace.tools,
-    removeTab: (id: number) => update(current => current.tabs.some(tab => tab.id === id)
-      ? { ...current, tabs: current.tabs.filter(tab => tab.id !== id) } : current),
+    removeTab,
     togglePin: (id: number) => update(current => ({
       ...current, tabs: current.tabs.map(tab => tab.id === id ? { ...tab, pinned: !tab.pinned } : tab),
     })),

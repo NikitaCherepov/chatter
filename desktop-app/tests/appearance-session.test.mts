@@ -77,7 +77,8 @@ assert.equal(appearanceMessageInfo({ ...message, usage: null }).tokenCountSource
 assert.equal(appearanceMessageInfo({ role: 'user' } as any).tokenCount, null);
 console.log('PASS: model/voice genuine gestures, allowlists and states, stale-chat rejection, public message metadata and provider-vs-estimate token semantics');
 
-const page = fs.readFileSync(new URL('../src/renderer/pages/ChatPage.tsx', import.meta.url), 'utf8');
+const page = ['useChatVoice.ts', 'use-chat-models.ts']
+  .map(file => fs.readFileSync(new URL('../src/renderer/lib/' + file, import.meta.url), 'utf8')).join('\n');
 const between = (start: string, end: string) => page.slice(page.indexOf(start), page.indexOf(end, page.indexOf(start)));
 const voiceSource = between('  const cancelVoiceStream =', '  const toggleRecording =');
 function voiceFixture({ permission, recognition = async () => 'recognized words' }: { permission?: () => Promise<any>; recognition?: () => Promise<string> } = {}) {
