@@ -16,7 +16,7 @@ const modulePath = (file: string) =>
 
 // Run the actual ChatPage history callbacks with a controlled API and real scroll DOM.
 const ts = desktopRequire('typescript');
-const pageSource = ['pages/ChatPage.tsx', 'lib/use-chat-history.ts', 'lib/use-chat-message-actions.ts']
+const pageSource = ['lib/use-chat-stream-recovery.ts', 'lib/use-chat-history.ts', 'lib/use-chat-message-actions.ts']
   .map(file => fs.readFileSync(path.join(desktopRoot, 'src/renderer', file), 'utf8')).join('\n');
 const pageAst = ts.createSourceFile('ChatPage.tsx', pageSource, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 function pageSnippet(name: string): string {

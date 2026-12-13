@@ -76,8 +76,8 @@ unsubscribe(); unsubscribe();
 assert.equal(sent.filter(item => item[0] === 'appearance-shell:confirmations' && item[1] === false).length, 1, 'unsubscribing restores automatic native fallback once');
 
 // Exercise the actual ChatPage dispatch with native callbacks, without a server or React mount.
-const page = fs.readFileSync(new URL('../src/renderer/pages/ChatPage.tsx', import.meta.url), 'utf8');
-const dispatch = page.slice(page.indexOf('  const handleShellAction ='), page.indexOf('  const shellVisible ='));
+const source = fs.readFileSync(new URL('../src/renderer/lib/use-chat-shell-actions.ts', import.meta.url), 'utf8');
+const dispatch = source.slice(source.indexOf('  const handleShellAction ='), source.indexOf('  const readShellDocument ='));
 const calls: any[] = [], errors: any[] = [];
 const context: any = { canRunAppearanceAction, shellState: state, appearanceShell: { scope: 'workspace' },
   viewChatIdRef: { current: 5 }, messagesChatIdRef: { current: 5 }, messagesRef: { current: [{ ...message, variant_index: 1, audio:{url:'/saved.mp3'} }] },

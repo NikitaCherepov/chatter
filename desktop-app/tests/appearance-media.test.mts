@@ -149,8 +149,8 @@ await new Promise(resolve => setTimeout(resolve, 5));
 assert.equal(sent.at(-1)[0], 'appearance-shell:escape');
 
 // The actual host dispatch must reuse viewers/download/links without exiting the custom theme.
-const page = fs.readFileSync(new URL('../src/renderer/pages/ChatPage.tsx', import.meta.url), 'utf8');
-const dispatch = page.slice(page.indexOf('  const handleShellAction ='), page.indexOf('  const shellVisible ='));
+const shellSource = fs.readFileSync(new URL('../src/renderer/lib/use-chat-shell-actions.ts', import.meta.url), 'utf8');
+const dispatch = shellSource.slice(shellSource.indexOf('  const handleShellAction ='), shellSource.indexOf('  const readShellDocument ='));
 const calls: any[] = [];
 const context: any = { canRunAppearanceAction, appearanceContentReferences, appearanceMessageContent, allowedAppearanceImage,
   appearanceMessageActions, canEditChatMessage, shellState: state, appearanceShell: { scope: 'workspace' },

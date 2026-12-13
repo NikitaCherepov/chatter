@@ -15,7 +15,7 @@ const modulePath = (file: string) =>
   JSON.stringify(path.resolve(desktopRoot, 'src/renderer', file).replaceAll('\\', '/'));
 
 // Render the actual sidebar rows, folders and DnD handlers with controlled chat data.
-const page = fs.readFileSync(path.join(desktopRoot, 'src/renderer/pages/ChatPage.tsx'), 'utf8');
+const page = fs.readFileSync(path.join(desktopRoot, 'src/renderer/components/ChatLibrarySidebar.tsx'), 'utf8');
 const openResult = page.slice(page.indexOf('  const openSearchResult ='), page.indexOf('  const chatMenu ='));
 assert.ok(openResult.includes('pendingMessageJumpRef.current'));
 

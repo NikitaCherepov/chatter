@@ -5,8 +5,7 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { RoomStreamBuffer } = require('../src/renderer/lib/room-stream-buffer.ts');
 const { appearanceMessageContent } = require('../src/renderer/lib/appearance-message-content.ts');
-const { appearanceMessageInfo } = require('../src/renderer/lib/appearance-message-info.ts');
-const { appearanceMessageActions, canEditChatMessage } = require('../src/renderer/lib/appearance-message-actions.ts');
+const { projectShellMessages } = require('../src/renderer/lib/chat-shell-content.ts');
 const { APPEARANCE_CAPABILITIES } = require('../src/main/appearance-schema.ts');
 const { compileAppearanceProject } = require('../src/main/appearance-project.ts');
 const ts = require('typescript');
@@ -90,23 +89,19 @@ listeners.get('appearance-shell:state')({}, state);
 assert.deepEqual(received.messages[0], state.messages[0]);
 assert.equal(bridge.executeTool, undefined, 'display data add no tool execution API');
 
-// Exercise ChatPage's real message mapping, not a second implementation of the bridge projection.
-const page = fs.readFileSync(new URL('../src/renderer/pages/ChatPage.tsx', import.meta.url), 'utf8');
-const mappingStart = page.indexOf('messages.map(message => ({', page.indexOf('  const shellState ='));
-const mapping = page.slice(mappingStart, page.indexOf('})) : [],', mappingStart) + 3);
-const context: any = { appearanceMessageContent, appearanceMessageActions, appearanceMessageInfo, canEditChatMessage,
-  messages: [{ ...buffer.read(), role: 'assistant', id: -1, created_at: 0 }, { role: 'assistant', id: 4, content: 'Earlier answer', created_at: 0 }],
-  sending: true, streamingMsgId: -1, user: { id: 1 }, forking: false, switchingVariantId: null, otherRoomHumans: [], canRegenerateMessage: () => true,
-  isServerSpeechModel: (id: string) => id === 'cartesia',
-  getTtsSettings: () => ({ modelId: 'cartesia' }), ttsPlayback: { messageId: null, status: 'idle' },
-  t: (key: string, options: any) => labels(options.defaultValue) };
-vm.createContext(context);
-vm.runInContext(ts.transpileModule('globalThis.mapped=' + mapping, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, context);
-assert.equal(context.mapped[0].streaming, true);
-assert.equal(context.mapped[1].streaming, false, 'conversation-wide sending does not mark older messages as streaming');
-assert.equal(context.mapped[0].workLog[0].text, 'I will check the file.');
-assert.equal(context.mapped[0].workLog[1].call.label, 'Read file');
-assert.equal(context.mapped[0].content, 'The file is missing.');
+const mapped = projectShellMessages([
+  { ...buffer.read(), role: 'assistant', id: -1, created_at: 0 },
+  { role: 'assistant', id: 4, content: 'Earlier answer', created_at: 0 },
+], {
+  sending: true, streamingMsgId: -1, user: { id: 1 }, members: [],
+  forking: false, switchingVariant: false, canFork: true, canRegenerateMessage: () => true,
+  serverSpeech: true, playingMessageId: null, toolLabel: labels,
+});
+assert.equal(mapped[0].streaming, true);
+assert.equal(mapped[1].streaming, false, 'conversation-wide sending does not mark older messages as streaming');
+assert.equal(mapped[0].workLog[0].text, 'I will check the file.');
+assert.equal(mapped[0].workLog[1].call.label, 'Read file');
+assert.equal(mapped[0].content, 'The file is missing.');
 const template = APPEARANCE_CAPABILITIES.shell.project.template;
 const compiled = compileAppearanceProject({ entry: template.entry, files: template.files }, ts);
 assert.deepEqual(compiled.diagnostics, [], 'the updated multi-file starter compiles');

@@ -27,60 +27,30 @@ assert.equal(
 );
 summary.content = 'Changed';
 assert.notEqual(projected.content, summary.content, 'the published snapshot is independent');
-const source = fs.readFileSync(
-  new URL('../src/renderer/pages/ChatPage.tsx', import.meta.url),
-  'utf8',
-);
-const start = source.indexOf('context: { showTokens, limit: contextLimit');
-const expression = source
-  .slice(start + 'context: '.length, source.indexOf('      voice:', start))
-  .trim()
-  .replace(/,$/, '');
-const sandbox: any = {
-  showTokens: false,
-  contextLimit: 10000,
-  tokens: {
-    context_summary: summary,
-    current_context_tokens: 9000,
-    context_source: 'provider',
-    context_measurement_stale: true,
-    latest_prompt_tokens: 9000,
-    latest_cache_hit_tokens: 4500,
-  },
-  workspaceContent: true,
-  appearanceContextSummary,
-  t: () => 'Summary of earlier conversation',
+const { projectShellContext } = require('../src/renderer/lib/chat-shell-content.ts');
+const tokens = {
+  context_summary: summary,
+  current_context_tokens: 9000,
+  context_source: 'provider',
+  context_measurement_stale: true,
+  latest_prompt_tokens: 9000,
+  latest_cache_hit_tokens: 4500,
 };
-vm.createContext(sandbox);
-const run = () =>
-  vm.runInContext(
-    ts.transpileModule('globalThis.projected=' + expression, {
-      compilerOptions: { target: ts.ScriptTarget.ES2022 },
-    }).outputText,
-    sandbox,
-  );
-run();
-assert.equal(sandbox.projected.summary.content, 'Changed');
-assert.equal(sandbox.projected.summary.kind, 'summary');
-assert.equal(sandbox.projected.source, 'provider');
-assert.equal(sandbox.projected.measurementStale, true);
+const title = 'Summary of earlier conversation';
+const workspace = projectShellContext(tokens, 10000, false, true, title);
+assert.equal(workspace.summary.content, 'Changed');
+assert.equal(workspace.summary.kind, 'summary');
+assert.equal(workspace.source, 'provider');
+assert.equal(workspace.measurementStale, true);
+assert.equal(workspace.cachePercent, 50);
+assert.equal(workspace.showTokens, false, 'summary remains visible when token statistics are disabled');
 assert.equal(
-  sandbox.projected.showTokens,
-  false,
-  'summary remains visible when token statistics are disabled',
-);
-sandbox.tokens = null;
-run();
-assert.equal(
-  sandbox.projected.summary,
+  projectShellContext(null, 10000, false, true, title).summary,
   null,
   'scope-cleared token state cannot expose the previous chat recap',
 );
-sandbox.tokens = { context_summary: summary };
-sandbox.workspaceContent = false;
-run();
 assert.equal(
-  sandbox.projected.summary,
+  projectShellContext(tokens, 10000, false, false, title).summary,
   null,
   'navigator-only themes do not receive conversation summaries',
 );

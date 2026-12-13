@@ -69,15 +69,15 @@ assert.equal(api.createFolder('New'), false);
 console.log('PASS: menu descriptors, localized dynamic labels, genuine gestures, explicit destructive confirmation, role/destination/stale-ID and busy validation for non-active chats');
 
 // Exercise the shared native/sidebar handlers and the real host dispatcher against a fixture API.
-const page = ['lib/use-chat-library.ts', 'pages/ChatPage.tsx']
+const page = ['lib/use-chat-library.ts', 'lib/use-chat-shell-actions.ts', 'pages/ChatPage.tsx']
   .map(file => fs.readFileSync(new URL('../src/renderer/' + file, import.meta.url), 'utf8')).join('\n');
 const between = (start: string, end: string) => page.slice(page.indexOf(start), page.indexOf(end, page.indexOf(start)));
 const declarations = [
   between('  const runLibraryMutation =', '  const updateSectionPaging ='),
   between('  const renameSidebarChat =', '  const currentStatus ='),
-  between('  function onSidebarChatRemoved(', '  const handleLeaveRoomFromSidebar ='),
+  page.match(/^  function onSidebarChatRemoved\([\s\S]*?^  }/m)![0],
   'const onChatRemoved = onSidebarChatRemoved;',
-  between('  const handleShellAction =', '  const shellVisible ='),
+  between('  const handleShellAction =', '  const readShellDocument ='),
 ].join('\n');
 const calls: any[] = [], errors: any[] = [], statuses: any[] = [];
 let rejectMethod = '', gate: Promise<void> | null = null;

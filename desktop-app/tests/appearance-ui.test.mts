@@ -41,11 +41,11 @@ const workspaceBar = pageSource.slice(pageSource.indexOf("        {(tabsEnabled 
 assert.ok(workspaceBar.includes('<ChatWorkspaceTabs') && workspaceBar.includes('<ToolsToolbar'));
 const workspaceTitle = pageSource.slice(pageSource.indexOf('  const viewChatTitle ='), pageSource.indexOf('  const [libraryOpen,'));
 assert.ok(workspaceTitle.includes('workspace.tabs.find'));
-const libraryState = pageSource.slice(pageSource.indexOf('  const [libraryOpen,'), pageSource.indexOf('  const [effectivePersonaImageUrl,'));
+const libraryState = pageSource.slice(pageSource.indexOf('  const [libraryOpen,'), pageSource.indexOf('  const voiceReplies ='));
 const libraryBackdrop = pageSource.match(/\{tabsEnabled && <div className=\{s\.chatLibraryBackdrop\}[^\n]+\}/)?.[0];
-assert.ok(libraryState.includes('chatSidebarRef') && libraryBackdrop);
+assert.ok(libraryState.includes('chatSidebarRef') && libraryState.includes('const returnToAppearanceShell') && libraryBackdrop);
 const shellReturnStart = pageSource.indexOf('  const shellReturnButton =');
-const shellReturnButton = pageSource.slice(shellReturnStart, pageSource.indexOf('  const menuChat =', shellReturnStart));
+const shellReturnButton = pageSource.slice(shellReturnStart, pageSource.indexOf('  const chatSidebar =', shellReturnStart));
 const shellNavigationStart = pageSource.indexOf('        {appearanceShell && (', pageSource.indexOf('  const conversation ='));
 const shellNavigation = pageSource.slice(shellNavigationStart, pageSource.indexOf("        {(tabsEnabled || layout.tools === 'toolbar')", shellNavigationStart));
 assert.ok(shellReturnButton.includes('returnToAppearanceShell') && shellNavigation.includes('shellReturnButton'));

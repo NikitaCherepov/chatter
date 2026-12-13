@@ -360,7 +360,7 @@ The bot can open tasks via `desktop_action` with `action: open_widget, target: t
 
 ### Scheduler task_result (server push)
 
-When the scheduler executes a task, the result is pushed to the desktop via WS `{ type: 'task_result', chat_id, text, is_new_chat }`. Handled in `ChatPage.tsx`:
+The scheduler pushes completed tasks over WebSocket as `{ type: 'task_result', chat_id, text, is_new_chat }`. `lib/use-chat-stream-recovery.ts` handles the event.
 
 - If the chat is open — messages are reloaded from the DB
 - If a different chat — the unread badge is incremented via the `useUnreadChats` hook
@@ -497,7 +497,7 @@ The bot can control the interface via the `desktop_action` tool. Same pattern as
 
 1. Backend receives `is_desktop: true` in the body → adds the `desktop_action` tool to the AI
 2. AI calls the tool → backend sends a WS `desktop_action` (or SSE fallback)
-3. `ChatPage` routes `desktop_action` and `chat_desktop_action` through the same handler. `useChatConfirmations` tracks pending reviews and forwards tool events to `handleDesktopAction()` in `lib/tools.ts`.
+3. `useChatDesktopActions` routes `desktop_action` and `chat_desktop_action` through the same handler. `useChatConfirmations` tracks pending reviews and forwards tool events to `handleDesktopAction()` in `lib/tools.ts`.
 
 **Actions:**
 
@@ -510,7 +510,7 @@ The bot can control the interface via the `desktop_action` tool. Same pattern as
 | `read_widget_state` | Read the current widget state |
 | `toggle_panel` | Open/close the tools panel |
 | `execute_macro` | Execute a macro — commands arrive in `value.commands` from the SSE payload. If `target === '__explore_fs__'` — directory read via `readDirectory` IPC |
-| `suggest_macro` | Suggest a macro — renders a "Save/Reject" card in ChatPage |
+| `suggest_macro` | Shows a Save/Reject card in `ChatMessageFeed` |
 | `devops_confirmation` | SSH command confirmation — card with "Allow"/"Always allow"/"? Check"/"Reject" buttons |
 | `pc_command_confirmation` | `execute_pc_command` review. `ChatConfirmations/commands.tsx` builds the card for ordinary and regenerated replies. |
 | `file_action_confirmation` | `read_file` (when `file_read_enabled=false`) or `write_file` (always) confirmation. Card shows path, mode (overwrite/append), size, and content preview. "Write"/"Read" and "Reject" buttons. TG bot renders via inline buttons `fileconfirm:allow`/`fileconfirm:reject`. |
@@ -532,7 +532,7 @@ User-defined sets of console commands that the AI can run on the desktop. Stored
   - Buttons: edit, execute, AI-explain, AI-describe, delete
   - Create/edit form: title, description, commands (dynamic list), enabled/pinned checkboxes
   - AI assistants: explain (what the commands do) and describe (suggest title/description) via `/api/v1/macro/explain` and `/api/v1/macro/describe`
-- **ChatPage** — `suggest_macro` card (`pendingMacros` array, multiple can be present simultaneously)
+- `ChatMessageFeed` renders the pending macro suggestions from `useChatDesktopActions`. Several suggestions can be open at once.
   - "Save" button → POST `/api/v1/macros`
   - "Reject" button → removes from array
 
@@ -682,7 +682,7 @@ AI: write_file(file_path, content, mode?)
 ```
 AI: suggest_macro(title, description, commands)
   → WS/SSE: desktop_action { action: 'suggest_macro', value: { title, description, commands } }
-  → ChatPage: setPendingMacros(prev => [...prev, newMacro])
+  → useChatDesktopActions adds a suggestion to pendingMacros
   → Renders card with "Save"/"Reject" buttons
   → Save: POST /api/v1/macros → DB
 ```
@@ -738,7 +738,7 @@ AI: execute_ssh_command(server_id, command)
 
 ### DevOps: current cards and passwords
 
-Desktop receives DevOps actions through WS `desktop_action` and renders them in `ChatPage.tsx`.
+Desktop receives DevOps actions through WS `desktop_action` and routes them through `useChatDesktopActions` to the shared confirmation queue.
 
 **`devops_confirmation`**
 - Used for SSH commands, `create_server_user`, and `change_server_user_password`.
@@ -942,7 +942,10 @@ Both values are propagated through `SubagentContext` in `runner.ts` and applied 
 
 ## ChatPage Messages
 
-[ChatPage](src/renderer/pages/ChatPage.tsx) coordinates the active chat, history, streaming and actions. Its UI lives in `src/renderer/components/`.
+[ChatPage](src/renderer/pages/ChatPage.tsx) coordinates one desktop view per server, account and view ID. Keep chat selection, workspace tabs and layout here. Components live in `src/renderer/components/` and hooks in `src/renderer/lib/`.
+
+- `ChatLibrarySidebar.tsx` connects the chat list, search, menus and desktop notifications. `ChatConversationHeader.tsx` renders the active chat header and exports the empty state.
+- `ChatMessageFeed.tsx` connects virtual rows, typing indicators, message actions and suggested macros. `ChatComposerPanel.tsx` groups confirmations, queued turns and the composer. `lib/use-chat-avatars.ts` supplies persona images and avatar updates.
 
 - `ChatMessageItem.tsx` renders a single message, its editors and actions. `ChatMessagesScroll.tsx` handles virtualization and scroll position.
 - `ChatDialogs.tsx` hosts lazy dialogs and confirmations. Open them through `useChatDialogs` so only the subscribers render. Settings belong to the view. Attachments, media, confirmations and invites belong to the selected chat.
@@ -950,18 +953,21 @@ Both values are propagated through `SubagentContext` in `runner.ts` and applied 
 - `lib/use-chat-library.ts` owns loading, activity, mutations and the shell's library data. Native menus, widgets and themes share these operations. `lib/use-chat-search.ts` owns the search draft, filters and request cancellation. `ChatSidebarSearch.tsx` renders filters and results.
 - `ChatContextMenus.tsx` handles chat and message menus. `ChatRoomSidebar.tsx` owns the participant menus, drafts and drag state. `lib/useChatRoom.ts` handles room membership, settings and invitations for the current chat.
 - `ChatModelControls.tsx` renders model selection, reasoning and context usage. `lib/use-chat-models.ts` shares model settings with shells and keeps context data tied to the selected chat.
-- `lib/useChatVoice.ts` manages microphone ownership, dictation, wake word, calls and tray actions. `ChatPage` routes incoming voice events.
+- `lib/useChatVoice.ts` manages microphone ownership, dictation, wake word, calls and tray actions. `lib/use-chat-voice-replies.ts` tracks reply ownership, worker delivery and playback across chat switches.
 - `lib/use-chat-history.ts` owns the history cache, prefetch, paging and jumps to messages. Check both the view selection and the cache revision before applying a response. Returning to the same chat creates a new selection.
 - `lib/use-chat-message-actions.ts` handles edits, deletes, forks, variants and exports for the native UI and shell. A failed deletion restores only the removed message or attachment.
 - `lib/use-chat-attachments.ts` prepares files and retains each draft in its desktop view. `lib/use-chat-send.ts` handles text, voice, questionnaire answers and regeneration. Questionnaire submission waits for persistence.
 - `lib/use-chat-delivery.ts` tracks temporary message IDs and acknowledgement timers per chat. `lib/use-chat-followups.ts` handles queue updates, retries and submission from the composer. Read the draft atom at submit time.
 - `ChatFindBar.tsx` handles Ctrl/Cmd+F, search requests and match navigation within the active chat. The sidebar has its own search.
 - `ChatComposer.tsx` renders draft input, file previews, dictation and call controls. `ChatFollowupQueue.tsx` renders queued turns and their editor. Use `ChatDraft` to subscribe at the field or button that needs the text.
-- `ChatConfirmations/useChatConfirmations.ts` owns pending requests, submission locks and notification actions. Queue order and proposal previews are shared with `ChatPage`. The shell reads the original card props and actions before React renders the card. Keep those elements available when adding a card.
+- `ChatConfirmations/useChatDesktopActions.tsx` shares one handler for desktop and room actions. It combines proposals with requests from `useChatConfirmations.ts`, which owns submission locks and notification actions. Keep original card props and actions available for custom interfaces.
+- `lib/use-chat-shell-state.ts` publishes the state for themes and widgets. `lib/chat-shell-content.ts` prepares message and context data. Home-only themes omit messages, call details and the context summary, even with a widget active. `lib/use-chat-shell-actions.ts` checks permissions and routes both surfaces to the same chat operations.
 
 ### Chat events
 
-Each mounted desktop view subscribes to `api.subscribeRoomEvents` once. `useEffectEvent` gives the listener the latest committed handlers. `lib/room-stream-state.ts` tracks background streams and replacements before the active chat check. `lib/room-stream-buffer.ts` orders the deltas. `lib/chat-message-events.ts` updates the cache and turns acknowledgements, streaming activity and completed replies into message rows.
+`lib/use-chat-streams.ts` subscribes to `api.subscribeRoomEvents` once per mounted view. `useEffectEvent` gives the listener the latest committed handlers. `lib/room-stream-state.ts` tracks background streams and replacements before the active chat check. `lib/room-stream-buffer.ts` orders the deltas. `lib/chat-message-events.ts` updates the cache and turns acknowledgements, streaming activity and completed replies into message rows.
+
+`lib/use-chat-stream-recovery.ts` reconciles history with live events on selection and reconnect, and handles task results and changes from other clients. `lib/use-chat-connection.ts` owns reconnect and server update notices.
 
 ### Feed Optimization
 
@@ -987,7 +993,7 @@ UI:
 
 - The `Reasoning` button appears only if `reasoning_content` is non-empty.
 - During token streaming, the `Reasoning` button turns into the same toggle control with text `Reasoning...`: chevron and popover expansion work immediately, without waiting for `done`.
-- `RoomStreamBuffer` keeps the ordered stream for each chat. `ChatPage` handles `chat_agent_reasoning` and `chat_agent_token` events. `MessageItem` renders reasoning and the answer separately.
+- `RoomStreamBuffer` keeps the ordered stream for each chat. `useChatStreams` handles `chat_agent_reasoning` and `chat_agent_token` events. `MessageItem` renders reasoning and the answer separately.
 - The tools button appears only if `tool_calls.length > 0`.
 - The `N subagent(s)` button appears only if `subagents.length > 0`. Opens a panel with a detailed trace of each subagent: task, prompt (truncated to 500 characters), list of provided tools, list of executed tools, answer.
 - Aborted subagents are marked with `⏹ aborted`.

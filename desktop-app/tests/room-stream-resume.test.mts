@@ -11,7 +11,8 @@ const { applyMessageChange, applyStreamActivity, completedChatMessage, updateCha
 const { VoiceCueStream } = require('../../backend-api/src/services/voice-cues.ts');
 const { ChatStreamBuffer } = require('../../backend-api/src/services/chat-stream-buffer.ts');
 // Exercise the actual page effect/handler with controllable HTTP timing, no model calls.
-const page = ['pages/ChatPage.tsx', 'lib/useChatVoice.ts', 'lib/use-chat-followups.ts']
+const page = ['lib/use-chat-voice-replies.ts', 'lib/use-chat-stream-recovery.ts', 'lib/use-chat-streams.ts',
+  'lib/useChatVoice.ts', 'lib/use-chat-followups.ts']
   .map(file => fs.readFileSync(new URL('../src/renderer/' + file, import.meta.url), 'utf8')).join('\n').replace(/\r\n/g, '\n');
 const ast=ts.createSourceFile('ChatPage.tsx',page,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
 const snippets: string[]=[];
@@ -19,16 +20,16 @@ let conversationDelivery = '';
 let queueHook = '';
 function find(node:any) {
   if (ts.isFunctionDeclaration(node) && node.name?.text === 'useChatFollowups') queueHook = node.getText(ast);
-  if (ts.isVariableStatement(node) && node.declarationList.declarations.some((decl:any)=>['restoreRoomStream','onRoomEvent','syncLiveVoice','cancelVoiceReply','createVoiceReply'].includes(decl.name.getText(ast)))) snippets.push(node.getText(ast));
+  if (ts.isVariableStatement(node) && node.declarationList.declarations.some((decl:any)=>['restoreRoomStream','onRoomEvent','syncLiveVoice','cancelVoiceReply','createVoiceReply','handleWorkerEvent','handleVoiceEnd','finishVoiceReply'].includes(decl.name.getText(ast)))) snippets.push(node.getText(ast));
   if (ts.isExpressionStatement(node) && ts.isCallExpression(node.expression) && node.expression.expression.getText(ast)==='useEffect') {
     const text=node.getText(ast);
     if (text.includes('const turn = conversationTurns[0];')) conversationDelivery = text;
-    if (text.includes('const status = await api.getRoomStreamStatus') || text.includes('api.subscribeRoomEvents(event => onRoomEvent(event))')) snippets.push(text);
+    if (text.includes('const status = await api.getRoomStreamStatus') || text.includes('api.subscribeRoomEvents(') && text.includes('onRoomEvent(event)')) snippets.push(text);
   }
   ts.forEachChild(node,find);
 }
 find(ast);
-assert.equal(snippets.length,7,'extract actual stream lifecycle and voice reply callbacks');
+assert.equal(snippets.length,10,'extract actual stream lifecycle and voice reply callbacks');
 const code=ts.transpileModule('(()=>{'+snippets.join('\n')+';globalThis.cancelVoiceForTest=cancelVoiceReply;})()',{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
 const ttsSource = ts.createSourceFile('tts.ts',fs.readFileSync(new URL('../src/renderer/lib/tts.ts',import.meta.url),'utf8'),ts.ScriptTarget.Latest,true);
 const cleaner = ttsSource.statements.find((node: any) => ts.isFunctionDeclaration(node) && node.name?.text === 'cleanText');
@@ -66,10 +67,10 @@ const context:any = {
     };
   },
   ttsSpeak:(id:number)=>legacySpoken.push(id), ttsGetPlaybackState:()=>({messageId:null}), ttsStop:no,
-  interruptedMessage, viewChatId:1, viewChatIdRef:ref(1), user:{id:1},
+  interruptedMessage, viewChatId:1, viewChatIdRef:ref(1), userId:1,
   messageCache:{receiveVariants:no, changed:no, revision:()=>0, accept:no, read:()=>({messages:state.messages})}, variantSwitchBusyRef:ref(false),
   suppressNextMessageAutoScrollRef:ref(false),
-  React: { useEffectEvent: (fn: Function) => fn },
+  useEffectEvent: (fn: Function) => fn,
   applyMessageChange, applyStreamActivity, completedChatMessage, updateChatCache,
   pendingUserMessageIdByChatRef:ref(new Map()),prevMsgCountRef:ref(0),
   captureSendOrigin:no,notifyAssistantResponse:no,refreshContextTokens:no,t:(s:string)=>s,clearSendWatchdog:no,applyAvatarState:no,promoteChat:no,markAsRead:no,incrementUnread:no,
@@ -405,7 +406,7 @@ emit({type:'chat_agent_error',is_voice:true,view_id:'main',voice_request_id:'loc
 assert.equal(playback.get(sseVoice.snapshot().stream_id)!.stopped,true,'the fallback transport can cancel only its own voice reply');
 
 // Work arriving while the user is speaking stays private and can be consumed by their next turn.
-const ready = {type:'chat_conversation_worker_ready',...origin, worker_id:'worker-1',owner_user_id:context.user.id};
+const ready = {type:'chat_conversation_worker_ready',...origin, worker_id:'worker-1',owner_user_id:context.userId};
 const beforeReady = state.messages.length;
 emit(ready);
 assert.equal(workerReady.length,0);

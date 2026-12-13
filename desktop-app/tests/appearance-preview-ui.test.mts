@@ -9,8 +9,8 @@ const desktop = path.resolve(fileURLToPath(new URL('..', import.meta.url))),
   require = createRequire(import.meta.url);
 const { build } = require('vite'),
   directory = fs.mkdtempSync(path.join(os.tmpdir(), 'chatter-proposal-preview-'));
-const source = fs
-  .readFileSync(path.join(desktop, 'src/renderer/pages/ChatPage.tsx'), 'utf8')
+const source = ['pages/ChatPage.tsx', 'components/ChatConfirmations/useChatDesktopActions.tsx']
+  .map(file => fs.readFileSync(path.join(desktop, 'src/renderer', file), 'utf8')).join('\n')
   .replaceAll('\r\n', '\n');
 // Use ChatPage's real queue filtering and lifecycle callbacks in a focused host,
 // without authentication, server requests, chat history or account data.
@@ -29,7 +29,7 @@ const previewEffect = extract(
   '  useEffect(() => {\n    if (!appearancePreview) return;',
   '  useEffect(() => {\n    const open = (event: Event) => {',
 );
-const queue = extract('...appearanceProposals.filter(', ',\n    ...pendingCards');
+const queue = extract('...appearanceProposals', ',\n    ...pendingCards');
 const modulePath = (file: string) =>
   JSON.stringify(path.join(desktop, 'src/renderer', file).replaceAll('\\', '/'));
 const theme = `import React from 'react';import {useChatterState} from '@chatter/ui';
