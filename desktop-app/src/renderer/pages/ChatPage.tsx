@@ -3,7 +3,7 @@ import { PopoverSurface } from '../components/PopoverSurface';
 import {OPEN_WIDGET_SETTINGS_EVENT} from '../lib/widget-arrangement';
 import { useNativeWidgetSpeechPublisher } from '../lib/native-widget-speech';
 import { MessageSpeechActions } from '../components/MessageSpeechActions';
-import { useDesktopChatView, useDesktopChatValue, useDesktopChatAtom } from '../lib/desktop-chat-view';
+import { useDesktopChatView, useDesktopChatValue, useDesktopChatAtom, useChatDraft, createChatAtom, type DesktopChatAtom } from '../lib/desktop-chat-view';
 import {publicChatRoom} from '../lib/theme-room-requests';
 import {useThemeToolSurfaces} from '../lib/theme-tool-surfaces';
 import { useChatWorkspace } from '../lib/chat-workspace';
@@ -19,7 +19,9 @@ import {readRuntimeRequest} from '../lib/widget-workspace';
 import {useThemeEffectsBridge} from '../lib/use-theme-effects';
 import { nativeSettingsTarget } from '../lib/settings-catalog';
 import { CHAT_LAYOUT_SIDEBAR_WIDTH, DEFAULT_CHAT_LAYOUT, parseChatLayoutProfile, type ChatLayoutProfile } from '../lib/chat-layout-schema';
-import { ChatComposerDock, ChatComposerDraft } from '../components/ChatComposerDock';
+import { MessageEditor, RegenerationHint } from '../components/MessageEditors';
+import { ChatComposerDock } from '../components/ChatComposerDock';
+import { ChatDraft, ChatDraftInput } from '../components/ChatDraft';
 import { WidgetConfirmation } from '../components/WidgetConfirmation';
 import type { WidgetProposal } from '../lib/widget-preview';
 import { AppearanceConfirmation, type AppearanceProposal } from '../components/AppearanceConfirmation';
@@ -537,10 +539,9 @@ type MessageItemProps = {
   isRegenerating: boolean;
   searchHighlightQuery: string;
   streamingState: 'idle' | 'reasoning' | 'content' | 'done';
-  editingText: string;
+  editingDraft: DesktopChatAtom<string>;
   editingWidth?: number;
   sending: boolean;
-  regenHintText: string;
   showTokens: boolean;
   resolveImageUrl: (url: string, thumbnailWidth?: number) => string;
   onSetMessages: React.Dispatch<React.SetStateAction<api.Message[]>>;
@@ -554,12 +555,10 @@ type MessageItemProps = {
   onCopyMessage: (messageId: number) => void;
   onOpenRegenHint: (messageId: number) => void;
   onCloseRegenHint: () => void;
-  onSetRegenHintText: (value: string) => void;
   onRegenerateWithHint: (messageId: number, hint: string) => void;
   onActivateVariant: (messageId: number, variantIndex: number) => void;
   variantSwitching: boolean;
   onMsgKebabClick: (e: React.MouseEvent, messageId: number) => void;
-  onSetEditingText: (value: string) => void;
   onSaveEdit: (messageId: number) => void;
   onCancelEdit: () => void;
   onDeleteAttachment: (messageId: number, filename: string) => void;
@@ -599,10 +598,9 @@ const MessageItem = React.memo(function MessageItem({
   isRegenerating,
   searchHighlightQuery,
   streamingState,
-  editingText,
+  editingDraft,
   editingWidth,
   sending,
-  regenHintText,
   showTokens,
   resolveImageUrl,
   onSetMessages,
@@ -616,12 +614,10 @@ const MessageItem = React.memo(function MessageItem({
   onCopyMessage,
   onOpenRegenHint,
   onCloseRegenHint,
-  onSetRegenHintText,
   onRegenerateWithHint,
   onActivateVariant,
   variantSwitching,
   onMsgKebabClick,
-  onSetEditingText,
   onSaveEdit,
   onCancelEdit,
   onDeleteAttachment,
@@ -629,25 +625,6 @@ const MessageItem = React.memo(function MessageItem({
 }: MessageItemProps) {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage || i18n.language;
-  const editTextareaRef = useRef<HTMLTextAreaElement>(null);
-  const regenHintInputRef = useRef<HTMLInputElement>(null);
-
-  useLayoutEffect(() => {
-    if (isRegenHintOpen) regenHintInputRef.current?.focus({ preventScroll: true });
-  }, [isRegenHintOpen]);
-
-  useLayoutEffect(() => {
-    const editor = editTextareaRef.current;
-    if (!editor) return;
-    editor.style.height = 'auto';
-    editor.style.height = `${editor.scrollHeight}px`;
-  }, [isEditing, editingText]);
-
-  useLayoutEffect(() => {
-    // Focus the editor without asking Chromium to scroll the message history.
-    if (isEditing) editTextareaRef.current?.focus({ preventScroll: true });
-  }, [isEditing]);
-
   const intuition = msg.streamingIntuition ?? msg.usage?.intuition;
   const reasoningOpen = isReasoningOpen;
   const hasReasoning = msg.role === 'assistant' && Boolean(msg.reasoning_content?.trim());
@@ -972,27 +949,7 @@ const MessageItem = React.memo(function MessageItem({
             </div>
           )}
           {isEditing ? (
-            <div className={s.editWrap}>
-              <textarea
-                className={s.editTextarea}
-                value={editingText}
-                onChange={(e) => onSetEditingText(e.target.value)}
-                ref={editTextareaRef}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
-                    e.preventDefault();
-                    onSaveEdit(msg.id);
-                  } else if (e.key === 'Escape') {
-                    e.preventDefault();
-                    onCancelEdit();
-                  }
-                }}
-              />
-              <div className={s.editActions}>
-                <button className={s.editSaveBtn} onClick={() => onSaveEdit(msg.id)}>{t('common.save')}</button>
-                <button className={s.editCancelBtn} onClick={onCancelEdit}>{t('common.cancel')}</button>
-              </div>
-            </div>
+            <MessageEditor draft={editingDraft} onSave={() => onSaveEdit(msg.id)} onCancel={onCancelEdit} />
           ) : (
             msg.role === 'assistant'
               ? (
@@ -1035,27 +992,8 @@ const MessageItem = React.memo(function MessageItem({
             <AnimatePresence>
               {isRegenHintOpen && (
                 <PopoverSurface className={s.regenHintPopup}>
-                  <input
-                    className={s.regenHintInput}
-                    ref={regenHintInputRef}
-                    placeholder={t('chat.message.regenerateHintPlaceholder')}
-                    value={regenHintText}
-                    onChange={(e) => onSetRegenHintText(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' && regenHintText.trim()) onRegenerateWithHint(msg.id, regenHintText);
-                      else if (e.key === 'Escape') onCloseRegenHint();
-                    }}
-                  />
-                  <button
-                    className={s.regenHintSend}
-                    onClick={() => { if (regenHintText.trim()) onRegenerateWithHint(msg.id, regenHintText); }}
-                    disabled={!regenHintText.trim() || sending}
-                    title={t('common.send')}
-                  >
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor">
-                      <polygon points="5 3 19 12 5 21 5 3" />
-                    </svg>
-                  </button>
+                  <RegenerationHint sending={sending} onClose={onCloseRegenHint}
+                    onSubmit={hint => onRegenerateWithHint(msg.id, hint)} />
                 </PopoverSurface>
               )}
             </AnimatePresence>
@@ -1682,13 +1620,13 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   const sidebarCollapsed = !tabsEnabled && sideCollapsed;
   const [demoFiltersOpen, setDemoFiltersOpen] = useState(false);
   const [demoFolderCreatorOpen, setDemoFolderCreatorOpen] = useState(false);
-  const [demoFolderName, setDemoFolderName] = useState(() => t('chat.sidebar.folders.new'));
+  const demoFolderName = useChatDraft();
   const [chatFolders, setChatFolders] = useState<api.ChatFolder[]>([]);
   const [unfiledChatCount, setUnfiledChatCount] = useState(0);
   const [demoFolderMenuId, setDemoFolderMenuId] = useState<number | null>(null);
   const [demoFolderMenuPos, setDemoFolderMenuPos] = useState({ x: 0, y: 0 });
   const [demoRenamingFolderId, setDemoRenamingFolderId] = useState<number | null>(null);
-  const [demoRenamingFolderName, setDemoRenamingFolderName] = useState('');
+  const demoRenamingFolderName = useChatDraft();
   const [demoExpandedFolders, setDemoExpandedFolders] = useState<Record<number, boolean>>(() => {
     try {
       const raw = localStorage.getItem('chatter_expanded_folders');
@@ -1715,7 +1653,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   const [roomParticipantMenuId, setRoomParticipantMenuId] = useState<number | null>(null);
   const [changingRoomParticipantPromptId, setChangingRoomParticipantPromptId] = useState<number | null>(null);
   const [renamingRoomParticipantId, setRenamingRoomParticipantId] = useState<number | null>(null);
-  const [renamingRoomParticipantName, setRenamingRoomParticipantName] = useState('');
+  const renamingRoomParticipantName = useChatDraft();
   const [roomCharacters, setRoomCharacters] = useDesktopChatValue<api.ChatAgent[]>(desktopView,"roomCharacters",()=>([]));
   const [roomMembers, setRoomMembers] = useDesktopChatValue<api.ChatMember[]>(desktopView,"roomMembers",()=>([]));
   const [addParticipantKind, setAddParticipantKind] = useState<'choose' | 'bot' | 'human' | null>(null);
@@ -1726,7 +1664,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   const [roomInvites, setRoomInvites] = useState<api.RoomInvite[]>([]);
   const [roomInvitesLoading, setRoomInvitesLoading] = useState(false);
   const [joinRoomOpen, setJoinRoomOpen] = useState(false);
-  const [joinRoomLink, setJoinRoomLink] = useState('');
+  const joinRoomLink = useChatDraft();
   const [joinRoomBusy, setJoinRoomBusy] = useState(false);
   const [roomPrompts, setRoomPrompts] = useState<PromptOption[]>([]);
   const [chatFilterOptions, setChatFilterOptions] = useState<{ prompts: Array<{ id: number; name: string }>; models: string[] }>({ prompts: [], models: [] });
@@ -1734,10 +1672,10 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   const [msgMenuPos, setMsgMenuPos] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const msgMenuTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [editingMsgId, setEditingMsgId] = useState<number | null>(null);
-  const [editingText, setEditingText] = useState('');
+  const editingDraft = useChatDraft();
   const [editingWidth, setEditingWidth] = useState<number>();
   const [renamingChatId, setRenamingChatId] = useState<number | null>(null);
-  const [renamingTitle, setRenamingTitle] = useState('');
+  const renamingTitle = useChatDraft();
   const [deletingChatId, setDeletingChatId] = useState<number | null>(null);
 
   useEffect(() => {
@@ -1791,7 +1729,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     setChangingRoomParticipantPromptId(null);
     setRoomParticipantMenuId(null);
     setRenamingRoomParticipantId(null);
-    setRenamingRoomParticipantName('');
+    renamingRoomParticipantName.set('');
     setRoomSaving(false);
     if (!viewChatId) {
       applyRoom({ enabled: false, response_mode: 'manual', auto_respond: true, next_agent_id: null, agents: [], members: [] });
@@ -1855,6 +1793,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
 
   const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const searchRequestRef=useRef<{sequence:number;abort?:AbortController}>({sequence:0});
+  const searchDraft = useChatDraft();
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<api.ChatSearchResult[]>([]);
   const [searchLoading, setSearchLoading] = useState(false);
@@ -1862,10 +1801,10 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   const chatFindDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const chatFindRequestRef = useRef(0);
   const [chatFindOpen, setChatFindOpen] = useState(false);
+  const chatFindDraft = useChatDraft();
   const [chatFindQuery, setChatFindQuery] = useState('');
   const [chatFindResults, setChatFindResults] = useState<api.CurrentChatMessageSearchResult[]>([]);
   const [chatFindIndex, setChatFindIndex] = useState(-1);
-  const [chatFindLoading, setChatFindLoading] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   useEffect(() => {
     if (!appearancePreview) return;
@@ -1952,7 +1891,6 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   const [autoReasoningLevels, setAutoReasoningLevels] = useState<api.ReasoningLevel[]>(['none', 'minimal', 'low', 'medium', 'high', 'xhigh']);
   const [autoSupportsVision, setAutoSupportsVision] = useState<{ pro: boolean; lite: boolean }>({ pro: false, lite: false });
   const [regenHintMsgId, setRegenHintMsgId] = useState<number | null>(null);
-  const [regenHintText, setRegenHintText] = useState('');
   const [openReasoningId, setOpenReasoningId] = useState<number | null>(null);
   const [openToolCallsId, setOpenToolCallsId] = useState<number | null>(null);
   const [contextTokens, setContextTokens] = useDesktopChatValue<api.ChatContextTokens | null>(desktopView,"contextTokens",()=>(null));
@@ -4121,7 +4059,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   }, [expectedTypingIdentity, viewChatId, sending, user?.id, preferredModel, roomCreated, armSendWatchdog, clearSendWatchdog, promoteChat, loadChats, setMessages, setSending, setShowTyping, setTypingIdentity]);
 
   const [followupState, setFollowupState] = useState<{ epoch: number; items: Awaited<ReturnType<typeof api.getChatFollowup>> }>();
-  const [followupEdit, setFollowupEdit] = useState<{ epoch: number; id: string; originalText: string; text: string; unavailable?: boolean }>();
+  const [followupEdit, setFollowupEdit] = useState<{ epoch: number; id: string; originalText: string; draft: DesktopChatAtom<string>; unavailable?: boolean }>();
   const [followupBusyEpoch, setFollowupBusyEpoch] = useState<number>();
   const followupOperation = useRef<number>(undefined);
   const followupFetch = useRef(0);
@@ -4131,7 +4069,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   const editingFollowup = followupEdit?.epoch === composerEpoch ? followupEdit : undefined;
   const editedFollowup = editingFollowup && queuedFollowups.find(item => item.id === editingFollowup.id);
   const canSaveFollowup = !!editedFollowup && !editingFollowup?.unavailable && editedFollowup.text === editingFollowup?.originalText;
-  const displayFollowups = editingFollowup && !editedFollowup ? [editingFollowup, ...queuedFollowups] : queuedFollowups;
+  const displayFollowups = editingFollowup && !editedFollowup ? [{ ...editingFollowup, text: editingFollowup.originalText }, ...queuedFollowups] : queuedFollowups;
   const followupBusy = followupBusyEpoch === composerEpoch;
   const canFollowUp = !roomCreated && !confirmationComposer.comment && sending;
   const canQueue = canFollowUp && activeReply?.can_queue_messages === true;
@@ -4147,7 +4085,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
       const items = await api.getChatFollowup(viewChatId);
       if (!composerMountedRef.current || composerScopeRef.current.epoch !== composerEpoch || followupFetch.current !== fetch) return;
       setFollowupState({ epoch: composerEpoch, items });
-      setFollowupEdit(edit => edit?.epoch === composerEpoch && edit.text === edit.originalText
+      setFollowupEdit(edit => edit?.epoch === composerEpoch && edit.draft.read() === edit.originalText
         && !items.some(item => item.id === edit.id && item.text === edit.originalText) ? undefined : edit);
     } catch (error) {
       if (!(error instanceof api.ApiError && error.status === 404)) console.debug('Failed to load queued chat messages:', error);
@@ -4213,10 +4151,11 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   };
 
   const saveFollowupEdit = () => {
-    if (!viewChatId || !editingFollowup || !canSaveFollowup || !editingFollowup.text.trim()) return;
+    const text = editingFollowup?.draft.read().trim();
+    if (!viewChatId || !editingFollowup || !canSaveFollowup || !text) return;
     void runFollowupAction(async () => {
       try {
-        await api.editChatFollowup(viewChatId, editingFollowup.id, editingFollowup.text.trim(), editingFollowup.originalText);
+        await api.editChatFollowup(viewChatId, editingFollowup.id, text, editingFollowup.originalText);
         setFollowupEdit(edit => edit === editingFollowup ? undefined : edit);
         focusComposer();
       } catch (error) {
@@ -4768,7 +4707,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   const handleStartRename = (chatId: number) => {
     const chat = chats.find(c => c.id === chatId);
     setRenamingChatId(chatId);
-    setRenamingTitle(chat?.title || '');
+    renamingTitle.set(chat?.title || '');
     setContextMenuChatId(null);
   };
 
@@ -4781,15 +4720,16 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     setSearchResults(previous => previous.map(result => result.chat_id === chatId ? { ...result, chat_title: title } : result));
   });
   const handleConfirmRename = async () => {
-    if (!renamingChatId || !renamingTitle.trim()) return;
-    if (await renameSidebarChat(renamingChatId, renamingTitle)) {
-      setRenamingChatId(null); setRenamingTitle('');
+    const title = renamingTitle.read();
+    if (!renamingChatId || !title.trim()) return;
+    if (await renameSidebarChat(renamingChatId, title)) {
+      setRenamingChatId(null); renamingTitle.set('');
     }
   };
 
   const handleRenameKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter') { e.preventDefault(); handleConfirmRename(); }
-    if (e.key === 'Escape') { setRenamingChatId(null); setRenamingTitle(''); }
+    if (e.key === 'Escape') { setRenamingChatId(null); renamingTitle.set(''); }
   };
 
   const handleStartDelete = (chatId: number) => {
@@ -4914,13 +4854,13 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     setEditingWidth(messagesScrollRef.current?.getMessageWidth(messageId));
     messagesScrollRef.current?.preservePosition(messageId);
     setEditingMsgId(messageId);
-    setEditingText(msg.content);
+    editingDraft.set(msg.content);
   };
 
   const handleSaveEdit = useCallback(async (messageId: number, text?: string) => {
     const chatId = viewChatIdRef.current;
     if (!chatId || (text === undefined && editingMsgId !== messageId)) return;
-    const trimmed = (text ?? editingText).trim();
+    const trimmed = (text ?? editingDraft.read()).trim();
     if (!trimmed) return;
     const msg = messagesRef.current.find(m => m.id === messageId);
     if (!msg || !canEditChatMessage(msg, user?.id) || msg.questionnaire_response) return;
@@ -4929,7 +4869,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     messagesScrollRef.current?.preservePosition(messageId);
     setMessages(prev => prev.map(m => m.id === messageId ? { ...m, content: trimmed } : m));
     setEditingMsgId(null);
-    setEditingText('');
+    editingDraft.set('');
     try {
       const result = await api.editMessage(chatId, messageId, trimmed);
       if (viewChatIdRef.current === chatId && typeof result.token_count === 'number') {
@@ -4940,13 +4880,13 @@ function DesktopChatPage({viewId}:{viewId:string}) {
       if (viewChatIdRef.current === chatId)
         setMessages(prev => prev.map(m => m.id === messageId && (m.variant_index ?? 0) === variantIndex && m.content === trimmed ? { ...m, content: oldContent } : m));
     }
-  }, [editingMsgId, editingText, user?.id, setMessages]);
+  }, [editingMsgId, editingDraft, user?.id, setMessages]);
 
   const handleCancelEdit = useCallback(() => {
     messagesScrollRef.current?.preservePosition(editingMsgId ?? undefined);
     setEditingMsgId(null);
-    setEditingText('');
-  }, [editingMsgId]);
+    editingDraft.set('');
+  }, [editingMsgId, editingDraft]);
 
   const [forking, setForking] = useState(false);
 
@@ -4970,10 +4910,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
 
   const handleRegenerate = useCallback(async (assistantMsgId: number, hint?: string) => {
     if (!viewChatId || sending || (hint !== undefined && !hint.trim()) || notifyIfUpdating()) return;
-    if (hint !== undefined) {
-      setRegenHintMsgId(null);
-      setRegenHintText('');
-    }
+    if (hint !== undefined) setRegenHintMsgId(null);
     const idx = messages.findIndex(message => message.id === assistantMsgId);
     if (idx < 0) return;
     const original = messages[idx];
@@ -5271,13 +5208,13 @@ function DesktopChatPage({viewId}:{viewId:string}) {
       searchHighlightTimerRef.current = null;
     }
     setChatFindOpen(false);
+    chatFindDraft.set('');
     setChatFindQuery('');
     setChatFindResults([]);
     setChatFindIndex(-1);
-    setChatFindLoading(false);
     setHighlightedMessageId(null);
     setHighlightedMessageQuery('');
-  }, []);
+  }, [chatFindDraft]);
 
   const openChatFind = useCallback(() => {
     if (viewChatIdRef.current === null) return;
@@ -5371,44 +5308,35 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     closeChatFind();
   }, [viewChatId, closeChatFind]);
 
-  useEffect(() => {
+  const handleChatFindChange = (value: string) => {
     if (chatFindDebounceRef.current) clearTimeout(chatFindDebounceRef.current);
-    const query = chatFindQuery.trim();
+    const query = value.trim();
     const chatId = viewChatId;
     const requestId = ++chatFindRequestRef.current;
 
-    if (!chatFindOpen || chatId === null || !query) {
-      setChatFindResults([]);
-      setChatFindIndex(-1);
-      setChatFindLoading(false);
-      return;
-    }
-
-    setChatFindResults([]);
-    setChatFindIndex(-1);
-    setChatFindLoading(true);
+    // Invalidate stale matches immediately. Only publish a query with its results.
+    if (chatFindResults.length) setChatFindResults([]);
+    if (chatFindIndex !== -1) setChatFindIndex(-1);
+    if (chatFindQuery) setChatFindQuery('');
+    if (!chatFindOpen || chatId === null || !query) return;
     chatFindDebounceRef.current = setTimeout(async () => {
       try {
         const response = await api.searchCurrentChatMessages(chatId, query);
         if (requestId !== chatFindRequestRef.current || viewChatIdRef.current !== chatId) return;
+        setChatFindQuery(query);
         setChatFindResults(response.results);
         const firstResult = response.results[0];
         setChatFindIndex(firstResult ? 0 : -1);
         if (firstResult) jumpToCurrentChatMessage(firstResult.message_id);
       } catch (error) {
         if (requestId !== chatFindRequestRef.current) return;
+        setChatFindQuery(query);
         console.error('Current chat search failed:', error);
         setChatFindResults([]);
         setChatFindIndex(-1);
-      } finally {
-        if (requestId === chatFindRequestRef.current) setChatFindLoading(false);
       }
     }, 250);
-
-    return () => {
-      if (chatFindDebounceRef.current) clearTimeout(chatFindDebounceRef.current);
-    };
-  }, [viewChatId, chatFindOpen, chatFindQuery, jumpToCurrentChatMessage]);
+  };
 
   const handleSearchChange = useCallback((value: string,patch?:import('../../main/appearance-shell-types').AppearanceChatFilters) => {
     const filters=getCurrentChatFilters();
@@ -5421,17 +5349,16 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     searchRequestRef.current.abort?.abort();
     const sequence=++searchRequestRef.current.sequence;
     const abort=new AbortController();searchRequestRef.current.abort=abort;
-    setSearchQuery(value);
+    // Only switch the sidebar when crossing the threshold or publishing results.
+    const active = value.trim().length >= 3;
+    const wasActive = searchDraft.read().trim().length >= 3;
+    if (active !== wasActive) setSearchQuery(value);
+    searchDraft.set(value);
     if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
+    setSearchResults(current => current.length ? [] : current);
+    setSearchLoading(active);
+    if (!active) return;
 
-    if (value.trim().length < 3) {
-      setSearchResults([]);
-      setSearchLoading(false);
-      return;
-    }
-
-    setSearchResults([]);
-    setSearchLoading(true);
     searchDebounceRef.current = setTimeout(async () => {
       try {
         const res = await api.searchChats(value.trim(),20,filters,abort.signal);
@@ -5442,20 +5369,30 @@ function DesktopChatPage({viewId}:{viewId:string}) {
         console.error('Search failed:', err);
         setSearchResults([]);
       } finally {
-        if(sequence===searchRequestRef.current.sequence)setSearchLoading(false);
+        if (sequence === searchRequestRef.current.sequence) {
+          setSearchQuery(value);
+          setSearchLoading(false);
+        }
       }
     }, 300);
-  }, [getCurrentChatFilters]);
+  }, [getCurrentChatFilters, searchDraft]);
 
-  useEffect(()=>{handleSearchChange(searchQuery);return()=>{searchRequestRef.current.abort?.abort();++searchRequestRef.current.sequence;};},[handleSearchChange,user?.id,api.API_BASE]);
+  useEffect(() => {
+    handleSearchChange(searchDraft.read());
+    return () => {
+      searchRequestRef.current.abort?.abort();
+      ++searchRequestRef.current.sequence;
+    };
+  }, [handleSearchChange, searchDraft, user?.id, api.API_BASE]);
 
   const handleSearchClear = useCallback(() => {
     searchRequestRef.current.abort?.abort();++searchRequestRef.current.sequence;
     if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
+    searchDraft.set('');
     setSearchQuery('');
     setSearchResults([]);
     setSearchLoading(false);
-  }, []);
+  }, [searchDraft]);
 
   // Cleanup debounce on unmount
   useEffect(() => {
@@ -5542,15 +5479,8 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     setOpenToolCallsId((current) => current === messageId ? null : messageId);
   }, []);
 
-  const handleOpenRegenHint = useCallback((messageId: number) => {
-    setRegenHintMsgId(messageId);
-    setRegenHintText('');
-  }, []);
-
-  const handleCloseRegenHint = useCallback(() => {
-    setRegenHintMsgId(null);
-    setRegenHintText('');
-  }, []);
+  const handleOpenRegenHint = useCallback((messageId: number) => setRegenHintMsgId(messageId), []);
+  const handleCloseRegenHint = useCallback(() => setRegenHintMsgId(null), []);
 
   const renderSnippet = (snippet: string) => {
     const parts = snippet.split(/(<<|>>)/);
@@ -5583,10 +5513,9 @@ function DesktopChatPage({viewId}:{viewId:string}) {
       >
         <div className={s.chatItemRow}>
         {renamingChatId === chat.id ? (
-          <input
+          <ChatDraftInput
             className={s.renameInput}
-            value={renamingTitle}
-            onChange={(e) => setRenamingTitle(e.target.value)}
+            draft={renamingTitle}
             onKeyDown={handleRenameKeyDown}
             onBlur={handleConfirmRename}
             autoFocus
@@ -5680,7 +5609,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   const startDemoFolderRename = (folderId: number, currentName: string) => {
     setDemoFolderMenuId(null);
     setDemoRenamingFolderId(folderId);
-    setDemoRenamingFolderName(currentName);
+    demoRenamingFolderName.set(currentName);
   };
 
   const toggleDemoFolderMenu = (event: React.MouseEvent<HTMLButtonElement>, folderId: number) => {
@@ -5712,8 +5641,8 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   });
   const finishDemoFolderRename = async () => {
     if (!demoRenamingFolderId) return;
-    const folderId = demoRenamingFolderId, name = demoRenamingFolderName;
-    setDemoRenamingFolderId(null); setDemoRenamingFolderName('');
+    const folderId = demoRenamingFolderId, name = demoRenamingFolderName.read();
+    setDemoRenamingFolderId(null); demoRenamingFolderName.set('');
     if (name.trim()) await renameSidebarFolder(folderId, name);
   };
 
@@ -5865,16 +5794,16 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   const startRoomCharacterRename = (participant: api.ChatAgent) => {
     setRoomParticipantMenuId(null);
     setRenamingRoomParticipantId(participant.id);
-    setRenamingRoomParticipantName(participant.name);
+    renamingRoomParticipantName.set(participant.name);
   };
 
   const finishRoomCharacterRename = async () => {
     if (!viewChatId || !renamingRoomParticipantId || roomSaving) return;
     const chatId = viewChatId;
     const participantId = renamingRoomParticipantId;
-    const nextName = renamingRoomParticipantName.trim();
+    const nextName = renamingRoomParticipantName.read().trim();
     setRenamingRoomParticipantId(null);
-    setRenamingRoomParticipantName('');
+    renamingRoomParticipantName.set('');
     if (!nextName) return;
     setRoomSaving(true);
     try {
@@ -6171,7 +6100,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
 
   const joinRoom = async () => {
     if (joinRoomBusy) return;
-    const token = api.parseRoomInviteToken(joinRoomLink);
+    const token = api.parseRoomInviteToken(joinRoomLink.read());
     if (!token) {
       toast.error(t('chat.room.invalidInviteLink'));
       return;
@@ -6180,7 +6109,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     try {
       const { chat_id } = await api.joinRoomByInvite(token);
       setJoinRoomOpen(false);
-      setJoinRoomLink('');
+      joinRoomLink.set('');
       await loadChats();
       await selectChat(chat_id);
       setRoomOpen(true);
@@ -7150,11 +7079,8 @@ function DesktopChatPage({viewId}:{viewId:string}) {
             <button
               className={`${s.newChatBtn} ${demoFolderCreatorOpen ? s.newChatBtnActive : ''}`}
               onClick={() => {
-                setDemoFolderCreatorOpen((value) => {
-                  const next = !value;
-                  if (next) setDemoFolderName(t('chat.sidebar.folders.new'));
-                  return next;
-                });
+                if (!demoFolderCreatorOpen) demoFolderName.set(t('chat.sidebar.folders.new'));
+                setDemoFolderCreatorOpen(!demoFolderCreatorOpen);
                 setDemoFiltersOpen(false);
               }}
               title={t('chat.sidebar.folders.new')}
@@ -7184,22 +7110,24 @@ function DesktopChatPage({viewId}:{viewId:string}) {
             <circle cx="11" cy="11" r="8" />
             <line x1="21" y1="21" x2="16.65" y2="16.65" />
           </svg>
-          <input
-            ref={librarySearch}
-            className={s.searchInput}
-            type="text"
-            placeholder={t('chat.sidebar.searchPlaceholder')}
-            value={searchQuery}
-            onChange={(e) => handleSearchChange(e.target.value)}
-          />
-          {searchQuery && (
-            <button className={s.searchClearBtn} onClick={handleSearchClear}>
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-                <line x1="18" y1="6" x2="6" y2="18" />
-                <line x1="6" y1="6" x2="18" y2="18" />
-              </svg>
-            </button>
-          )}
+          <ChatDraft draft={searchDraft}>{query => <>
+            <input
+              ref={librarySearch}
+              className={s.searchInput}
+              type="text"
+              placeholder={t('chat.sidebar.searchPlaceholder')}
+              value={query}
+              onChange={(e) => handleSearchChange(e.target.value)}
+            />
+            {query && (
+              <button className={s.searchClearBtn} onClick={handleSearchClear}>
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                  <line x1="18" y1="6" x2="6" y2="18" />
+                  <line x1="6" y1="6" x2="18" y2="18" />
+                </svg>
+              </button>
+            )}
+          </>}</ChatDraft>
         </motion.div>
 
         <AnimatePresence initial={false}>
@@ -7268,13 +7196,13 @@ function DesktopChatPage({viewId}:{viewId:string}) {
               transition={{ duration: 0.16 }}
             >
               <FolderIcon />
-              <input value={demoFolderName} onChange={(event) => setDemoFolderName(event.target.value)} autoFocus />
+              <ChatDraftInput draft={demoFolderName} autoFocus />
               <button
                 title={t('chat.sidebar.folders.create')}
                 disabled={libraryBusy}
                 onClick={async () => {
-                  if (await createSidebarFolder(demoFolderName)) {
-                    setDemoFolderName(t('chat.sidebar.folders.new')); setDemoFolderCreatorOpen(false);
+                  if (await createSidebarFolder(demoFolderName.read())) {
+                    setDemoFolderCreatorOpen(false);
                   }
                 }}
               >
@@ -7353,17 +7281,16 @@ function DesktopChatPage({viewId}:{viewId:string}) {
                     </svg>
                     <FolderIcon />
                     {demoRenamingFolderId === folder.id ? (
-                      <input
+                      <ChatDraftInput
                         className={s.demoFolderRenameInput}
-                        value={demoRenamingFolderName}
-                        onChange={(event) => setDemoRenamingFolderName(event.target.value)}
+                        draft={demoRenamingFolderName}
                         onClick={(event) => event.stopPropagation()}
                         onBlur={finishDemoFolderRename}
                         onKeyDown={(event) => {
                           if (event.key === 'Enter') finishDemoFolderRename();
                           if (event.key === 'Escape') {
                             setDemoRenamingFolderId(null);
-                            setDemoRenamingFolderName('');
+                            demoRenamingFolderName.set('');
                           }
                         }}
                         autoFocus
@@ -7717,13 +7644,13 @@ function DesktopChatPage({viewId}:{viewId:string}) {
                   exit={{ opacity: 0, y: -6 }}
                   transition={{ duration: 0.12 }}
                 >
-                  <input
+                  <ChatDraftInput
                     ref={chatFindInputRef}
                     className={s.chatFindInput}
-                    value={chatFindQuery}
-                    onChange={event => setChatFindQuery(event.target.value)}
+                    draft={chatFindDraft}
+                    onChange={event => handleChatFindChange(event.target.value)}
                     onKeyDown={event => {
-                      if (event.key !== 'Enter') return;
+                      if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
                       event.preventDefault();
                       navigateChatFind(event.shiftKey ? -1 : 1);
                     }}
@@ -7732,11 +7659,11 @@ function DesktopChatPage({viewId}:{viewId:string}) {
                     autoFocus
                   />
                   <span className={s.chatFindCount} aria-live="polite">
-                    {chatFindLoading
-                      ? '…'
-                      : chatFindQuery.trim()
-                        ? `${chatFindIndex >= 0 ? chatFindIndex + 1 : 0} / ${chatFindResults.length}`
-                        : ''}
+                    <ChatDraft draft={chatFindDraft}>{value => {
+                      if (!value.trim()) return null;
+                      if (!chatFindQuery) return '…';
+                      return `${chatFindIndex + 1} / ${chatFindResults.length}`;
+                    }}</ChatDraft>
                   </span>
                   <button
                     type="button"
@@ -7856,10 +7783,8 @@ function DesktopChatPage({viewId}:{viewId:string}) {
                 type="button"
                 className={`${s.roomTrigger} ${roomOpen ? s.roomTriggerActive : ''} ${!roomCreated ? s.roomTriggerEmpty : ''}`}
                 onClick={() => {
-                  setRoomOpen((open) => {
-                    if (!open) setToolsPanelState({ isOpen: false });
-                    return !open;
-                  });
+                  if (!roomOpen) setToolsPanelState({ isOpen: false });
+                  setRoomOpen(!roomOpen);
                 }}
                 title={t(!roomCreated ? 'chat.room.createRoom' : 'chat.room.open')}
               >
@@ -8067,10 +7992,9 @@ function DesktopChatPage({viewId}:{viewId:string}) {
                         : ''
                   }
                   streamingState={msg.id === streamingMsgId ? streamingState : 'idle'}
-                  editingText={editingMsgId === msg.id ? editingText : ''}
+                  editingDraft={editingDraft}
                   editingWidth={editingMsgId === msg.id ? editingWidth : undefined}
                   sending={sending}
-                  regenHintText={regenHintMsgId === msg.id ? regenHintText : ''}
                   showTokens={showTokens}
                   resolveImageUrl={resolveImageUrl}
                   onSetMessages={setMessages}
@@ -8084,12 +8008,10 @@ function DesktopChatPage({viewId}:{viewId:string}) {
                   onCopyMessage={handleCopyMessage}
                   onOpenRegenHint={handleOpenRegenHint}
                   onCloseRegenHint={handleCloseRegenHint}
-                  onSetRegenHintText={setRegenHintText}
                   onRegenerateWithHint={handleRegenerate}
                   onActivateVariant={handleActivateVariant}
                   variantSwitching={switchingVariantId === msg.id}
                   onMsgKebabClick={handleMsgKebabClick}
-                  onSetEditingText={setEditingText}
                   onSaveEdit={handleSaveEdit}
                   onCancelEdit={handleCancelEdit}
                   onDeleteAttachment={handleDeleteAttachment}
@@ -8193,35 +8115,10 @@ function DesktopChatPage({viewId}:{viewId:string}) {
                         </button>
                         {regenHintMsgId === msg.id ? (
                           <>
-                            <div className={s.regenHintOverlay} onClick={() => { setRegenHintMsgId(null); setRegenHintText(''); }} />
+                            <div className={s.regenHintOverlay} onClick={handleCloseRegenHint} />
                             <div className={s.regenHintPopup}>
-                              <input
-                                className={s.regenHintInput}
-                                autoFocus
-                                placeholder={t('chat.message.regenerateHintPlaceholder')}
-                                value={regenHintText}
-                                onChange={(e) => setRegenHintText(e.target.value)}
-                                onKeyDown={(e) => {
-                                  if (e.key === 'Enter' && regenHintText.trim()) {
-                                    handleRegenerate(msg.id, regenHintText);
-                                  } else if (e.key === 'Escape') {
-                                    setRegenHintMsgId(null);
-                                    setRegenHintText('');
-                                  }
-                                }}
-                              />
-                              <button
-                                className={s.regenHintSend}
-                                onClick={() => {
-                                  if (regenHintText.trim()) handleRegenerate(msg.id, regenHintText);
-                                }}
-                                disabled={!regenHintText.trim() || sending}
-                                title={t('common.send')}
-                              >
-                                <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor">
-                                  <polygon points="5 3 19 12 5 21 5 3" />
-                                </svg>
-                              </button>
+                              <RegenerationHint sending={sending} onClose={handleCloseRegenHint}
+                                onSubmit={hint => handleRegenerate(msg.id, hint)} />
                             </div>
                           </>
                         ) : (
@@ -8229,8 +8126,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
                             className={s.playBtn}
                             onClick={(e) => {
                               e.stopPropagation();
-                              setRegenHintMsgId(msg.id);
-                              setRegenHintText('');
+                              handleOpenRegenHint(msg.id);
                             }}
                             title={t('chat.message.regenerateWithHint')}
                             disabled={sending}
@@ -8682,16 +8578,16 @@ function DesktopChatPage({viewId}:{viewId:string}) {
                     {displayFollowups.map(item => (
                       <li key={item.id} className={s.followupQueueItem}>
                         {editingFollowup?.id === item.id ? (
-                          <>
+                          <ChatDraft draft={editingFollowup.draft}>{text => <>
                             <textarea
                               autoFocus
                               className={s.followupEditor}
                               aria-label={t('chat.composer.queueEditing')}
-                              value={editingFollowup.text}
+                              value={text}
                               rows={2}
                               disabled={followupBusy}
                               readOnly={!canSaveFollowup}
-                              onChange={event => setFollowupEdit({ ...editingFollowup, text: event.target.value })}
+                              onChange={event => editingFollowup.draft.set(event.target.value)}
                               onKeyDown={event => {
                                 if (event.nativeEvent.isComposing) return;
                                 if (event.key === 'Escape') {
@@ -8706,12 +8602,12 @@ function DesktopChatPage({viewId}:{viewId:string}) {
                             {!canSaveFollowup && <div className={s.followupEditNotice} role="status">{t('chat.composer.queueEditUnavailable')}</div>}
                             <div className={s.followupQueueActions}>
                               {canSaveFollowup ? (
-                                <FollowupAction icon="check" label={t('chat.composer.queueSave')} disabled={followupBusy || !editingFollowup.text.trim()} onClick={saveFollowupEdit} />
+                                <FollowupAction icon="check" label={t('chat.composer.queueSave')} disabled={followupBusy || !text.trim()} onClick={saveFollowupEdit} />
                               ) : (
                                 <FollowupAction icon="copy" label={t('common.copy')} onClick={() => {
                                   const copied = window.electronAPI?.writeClipboardText
-                                    ? window.electronAPI.writeClipboardText(editingFollowup.text)
-                                    : navigator.clipboard.writeText(editingFollowup.text);
+                                    ? window.electronAPI.writeClipboardText(text)
+                                    : navigator.clipboard.writeText(text);
                                   void copied.then(
                                     () => toast.success(t('chat.toasts.copied')),
                                     () => toast.error(t('chat.toasts.copyFailed')),
@@ -8720,12 +8616,12 @@ function DesktopChatPage({viewId}:{viewId:string}) {
                               )}
                               <FollowupAction icon="close" label={t(canSaveFollowup ? 'chat.composer.queueCancelEdit' : 'common.close')} disabled={followupBusy} onClick={closeFollowupEditor} />
                             </div>
-                          </>
+                          </>}</ChatDraft>
                         ) : (
                           <>
                             <div className={s.followupQueueText}>{item.text.trim() || t('chat.composer.queueAttachments')}</div>
                             <div className={s.followupQueueActions}>
-                              <FollowupAction icon="edit" label={t('chat.composer.queueEdit')} disabled={followupBusy || !!editingFollowup} onClick={() => setFollowupEdit({ epoch: composerEpoch, id: item.id, originalText: item.text, text: item.text })} />
+                              <FollowupAction icon="edit" label={t('chat.composer.queueEdit')} disabled={followupBusy || !!editingFollowup} onClick={() => setFollowupEdit({ epoch: composerEpoch, id: item.id, originalText: item.text, draft: createChatAtom(item.text) })} />
                               <FollowupAction icon="sendNow" label={t('chat.composer.queuePromote')} disabled={followupBusy || !canQueue} onClick={() => {
                                 if (!viewChatId || !activeReply || !canQueue) return;
                                 void runFollowupAction(async () => {
@@ -8806,18 +8702,18 @@ function DesktopChatPage({viewId}:{viewId:string}) {
               </button>
 
               <BackgroundActivityManager chatId={viewChatId} />
-              <ChatComposerDraft draft={inputDraft}>{input => {
+              <ChatDraft draft={confirmationComposer.comment?.draft ?? inputDraft}>{input => {
                 const hasDraft = Boolean(input.trim() || hasAttachments);
                 const sendDisabled = confirmationComposer.comment
-                  ? !confirmationComposer.comment.text.trim() || confirmationComposer.busy
+                  ? !input.trim() || confirmationComposer.busy
                   : canFollowUp ? !hasDraft || !canQueue || followupBusy : !hasDraft;
                 return <>
                   <div className={s.composerInputSlot} data-preview={voicePreview ? true : undefined}>
                     <textarea
                       ref={textareaRef}
                       className={s.textarea}
-                      value={confirmationComposer.comment ? confirmationComposer.comment.text : input}
-                      onChange={(e) => confirmationComposer.comment ? confirmationComposer.change(e.target.value) : setInput(e.target.value)}
+                      value={input}
+                      onChange={(e) => confirmationComposer.comment ? confirmationComposer.comment.draft.set(e.target.value) : setInput(e.target.value)}
                       onKeyDown={handleKeyDown}
                       onPaste={confirmationComposer.comment ? undefined : handlePaste}
                       placeholder={confirmationComposer.comment ? t('review.commentPlaceholder') : t('chat.composer.placeholder')}
@@ -8862,7 +8758,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
                     </button>
                   )}
                 </>;
-              }}</ChatComposerDraft>
+              }}</ChatDraft>
 
               {(conversationActive || (!roomCreated && !roomLoading && !confirmationComposer.comment)) && (
                 <button
@@ -8956,11 +8852,10 @@ function DesktopChatPage({viewId}:{viewId:string}) {
                   </button>
                   {joinRoomOpen && (
                     <div className={s.roomJoinPanel} onClick={(event) => event.stopPropagation()}>
-                      <input
+                      <ChatDraftInput
                         className={s.roomJoinInput}
-                        value={joinRoomLink}
+                        draft={joinRoomLink}
                         placeholder={t('chat.room.inviteLinkPlaceholder')}
-                        onChange={(event) => setJoinRoomLink(event.target.value)}
                         onKeyDown={(event) => { if (event.key === 'Enter') void joinRoom(); }}
                         autoFocus
                       />
@@ -9093,18 +8988,17 @@ function DesktopChatPage({viewId}:{viewId:string}) {
                                   <span className={`${s.roomParticipantAvatar} ${getRoomAvatarClass(participant.id)}`}>{getRoomInitial(participant.name)}</span>
                                   <div className={s.roomParticipantInfo}>
                                     {renamingRoomParticipantId === participant.id ? (
-                                      <input
+                                      <ChatDraftInput
                                         className={s.roomParticipantRenameInput}
-                                        value={renamingRoomParticipantName}
+                                        draft={renamingRoomParticipantName}
                                         maxLength={80}
-                                        onChange={(event) => setRenamingRoomParticipantName(event.target.value)}
                                         onClick={(event) => event.stopPropagation()}
                                         onBlur={() => void finishRoomCharacterRename()}
                                         onKeyDown={(event) => {
                                           if (event.key === 'Enter') void finishRoomCharacterRename();
                                           if (event.key === 'Escape') {
                                             setRenamingRoomParticipantId(null);
-                                            setRenamingRoomParticipantName('');
+                                            renamingRoomParticipantName.set('');
                                           }
                                         }}
                                         autoFocus
@@ -9606,7 +9500,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
         else if ((action.action === 'edit' && action.nativeEditor) || action.action === 'regenerateHint') {
           setShellOpen(false);
           if (action.action === 'edit') handleStartEdit(message.id);
-          else { setRegenHintMsgId(message.id); setRegenHintText(''); }
+          else handleOpenRegenHint(message.id);
           requestAnimationFrame(() => messagesScrollRef.current?.scrollToMessage(message.id));
         } else if (action.action === 'regenerate') {
           await handleRegenerate(message.id, action.hint);
@@ -9648,7 +9542,10 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     else if (action.type === 'attachFiles') { void chooseComposerAttachments(); }
     else if (action.type === 'newChat') void handleCreateChat();
     else if (action.type === 'loadMore') void loadChatSection(action.folderId);
-    else if (action.type === 'search') handleSearchChange(action.query,action.filters);
+    else if (action.type === 'search') {
+      setSearchQuery(action.query);
+      handleSearchChange(action.query, action.filters);
+    }
     else if (action.type === 'openSettings') {
       const target = action.sectionId ? nativeSettingsTarget(action.sectionId, action.target, user?.is_admin === 1 || user?.role === 'admin', key => t(key)) : null;
       if (action.sectionId && !target) return;

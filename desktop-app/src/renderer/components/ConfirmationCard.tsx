@@ -8,14 +8,16 @@ import s from './ConfirmationCard.module.scss';
 import { projectConfirmation } from '../lib/confirmation-projection';
 import type { ConfirmationBridgeApi } from '../lib/useConfirmationBridge';
 
+import type { DesktopChatAtom } from '../lib/desktop-chat-view';
+import { ChatDraft } from './ChatDraft';
+
 export type ConfirmationComment = {
-  id: string; title: string; text: string;
+  id: string; title: string; draft: DesktopChatAtom<string>;
   reject: (comment: string) => Promise<void> | void;
 };
 export type ConfirmationComposer = {
   comment: ConfirmationComment | null;
-  request: (target: Omit<ConfirmationComment, 'text'>) => void;
-  change: (text: string) => void;
+  request: (target: Omit<ConfirmationComment, 'draft'>) => void;
   cancel: () => void;
   submit: () => Promise<void>;
   busy: boolean;
@@ -34,16 +36,17 @@ const BridgeContext = createContext<{ api: ConfirmationBridgeApi; custom: boolea
 
 export function ConfirmationCommentInput({ composer, modal = false }: { composer: ConfirmationComposer; modal?: boolean }) {
   const { t } = useTranslation();
-  if (!composer.comment) return null;
-  return <div className={s.comment}>
-    <div className={s.commentHeading}><span>{t('chat.approvals.commentFor', { title: composer.comment.title })}</span>
+  const comment = composer.comment;
+  if (!comment) return null;
+  return <ChatDraft draft={comment.draft}>{text => <div className={s.comment}>
+    <div className={s.commentHeading}><span>{t('chat.approvals.commentFor', { title: comment.title })}</span>
       <button type="button" disabled={composer.busy} onClick={composer.cancel}>{t('common.cancel')}</button></div>
-    {modal && <textarea autoFocus rows={3} value={composer.comment.text} disabled={composer.busy}
+    {modal && <textarea autoFocus rows={3} value={text} disabled={composer.busy}
       placeholder={t('review.commentPlaceholder')} aria-label={t('review.commentPlaceholder')}
-      onChange={e => composer.change(e.target.value)} />}
-    <button type="button" className={s.primary} disabled={composer.busy || !composer.comment.text.trim()}
+      onChange={e => comment.draft.set(e.target.value)} />}
+    <button type="button" className={s.primary} disabled={composer.busy || !text.trim()}
       onClick={() => void composer.submit()}>{composer.busy ? t('common.sending') : t('chat.approvals.rejectAndSend')}</button>
-  </div>;
+  </div>}</ChatDraft>;
 }
 
 type CardProps = {

@@ -1,9 +1,41 @@
-import { useEffect, useMemo, useSyncExternalStore, type SetStateAction } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore, type SetStateAction } from 'react';
 export type DesktopChatAtom<T> = {
   read: () => T;
   subscribe: (notify: () => void) => () => void;
   set: (next: SetStateAction<T>) => void;
 };
+
+// A field can share a draft with its submit action without subscribing the whole page.
+export function createChatAtom<T>(value: T, isActive = () => true, cleanup?: (value: T) => void) {
+  let retired = false;
+  const listeners = new Set<() => void>();
+  return {
+    read: () => value,
+    subscribe: (notify: () => void) => {
+      listeners.add(notify);
+      return () => { listeners.delete(notify); };
+    },
+    set: (next: SetStateAction<T>) => {
+      if (retired || !isActive()) return;
+      const result = typeof next === 'function' ? (next as (previous: T) => T)(value) : next;
+      if (Object.is(result, value)) return;
+      value = result;
+      for (const notify of listeners) notify();
+    },
+    dispose: () => {
+      if (retired) return;
+      retired = true;
+      cleanup?.(value);
+      listeners.clear();
+    },
+  };
+}
+
+export function useChatDraft(initial = ''): DesktopChatAtom<string> {
+  const [draft] = useState(() => createChatAtom(initial));
+  return draft;
+}
+
 export type DesktopChatViewState = { viewId: string; chatId: number | null; initialized: boolean };
 const mountedViews = new Set<DesktopChatView>();
 let focusedView: DesktopChatView | undefined;
@@ -32,35 +64,8 @@ export class DesktopChatView {
     options: { chatId?: number | null; retain?: boolean } = {},
   ) {
     if (!this.values.has(key)) {
-      let value = initial(),
-        retired = false;
-      const listeners = new Set<() => void>();
-      const atom = {
-        read: () => value,
-        subscribe: (notify: () => void) => {
-          listeners.add(notify);
-          return () => {
-            listeners.delete(notify);
-          };
-        },
-        set: (next: SetStateAction<T>) => {
-          if (this.disposed || retired) return;
-          const result = typeof next === 'function' ? (next as (previous: T) => T)(value) : next;
-          if (Object.is(result, value)) return;
-          value = result;
-          for (const notify of listeners) notify();
-        },
-      };
-      this.values.set(key, {
-        atom,
-        ...options,
-        dispose: () => {
-          if (retired) return;
-          retired = true;
-          cleanup?.(value);
-          listeners.clear();
-        },
-      });
+      const atom = createChatAtom(initial(), () => !this.disposed, cleanup);
+      this.values.set(key, { atom, ...options, dispose: atom.dispose });
     }
     return this.values.get(key)!.atom as DesktopChatAtom<T>;
   }

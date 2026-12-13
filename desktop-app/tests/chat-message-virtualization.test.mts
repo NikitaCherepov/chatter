@@ -43,22 +43,13 @@ function pageEffect(marker: string): string {
   assert.ok(result, 'ChatPage effect not found: ' + marker);
   return result;
 }
-// Reuse the production editor and its lifecycle, not a simplified textarea.
-let editorJsx: string | undefined;
-function findEditor(node: any) {
-  if (ts.isJsxElement(node) && node.openingElement.attributes.getText(pageAst).includes('className={s.editWrap}')) {
-    editorJsx = node.getText(pageAst);
-  }
-  ts.forEachChild(node, findEditor);
-}
-findEditor(pageAst);
-assert.ok(editorJsx, 'ChatPage message editor not found');
 const editFixture = String.raw`
 function EditHistoryApp() {
+  window.historyRenders = (window.historyRenders ?? 0) + 1;
   const [messages, setMessages] = useState(() => Array.from({length: 40}, (_, n) =>
     ({...(n < 30 ? makeItem(n + 1) : {id: n + 1, content: n === 35 ? 'Ок' : 'Короткое сообщение ' + (n + 1)}), role: 'user', user_id: 1})));
   const [editingMsgId, setEditingMsgId] = useState(null);
-  const [editingText, setEditingText] = useState('');
+  const editingDraft = useChatDraft();
   const [editingWidth, setEditingWidth] = useState();
   window.replaceLastEditMessage = content => setMessages(prev => prev.map(m => m.id === 40 ? {...m, content} : m));
   const messagesScrollRef = scroller;
@@ -74,7 +65,6 @@ function EditHistoryApp() {
   const handleSaveEdit = ${pageSnippet('handleSaveEdit')};
   const handleStartEdit = ${pageSnippet('handleStartEdit')};
   const handleCancelEdit = ${pageSnippet('handleCancelEdit')};
-  const onSetEditingText = setEditingText;
   const onCancelEdit = handleCancelEdit;
   const onSaveEdit = handleSaveEdit;
   return <ChatMessagesScroll ref={scroller} className={s.messages} contentClassName={s.messagesContent}
@@ -87,22 +77,13 @@ function EditHistoryApp() {
           <div className={s.metaRow}>Vega</div>
           <button data-edit={msg.id} onClick={() => handleStartEdit(msg.id)}>Редактировать</button>
           <div className={s.bubbleWrap}><div className={s.bubbleUser}>
-            {msg.id === editingMsgId ? <Editor msg={msg} editingText={editingText}
-              onSetEditingText={onSetEditingText} onSaveEdit={onSaveEdit} onCancelEdit={onCancelEdit}/> :
+            {msg.id === editingMsgId ? <MessageEditor draft={editingDraft} onSave={() => onSaveEdit(msg.id)} onCancel={onCancelEdit}/> :
               <div className={s.bubbleTextPlain}>{msg.content}</div>}
           </div></div>
         </div></div>
       </div>
     </VirtualMessage>)}
   </ChatMessagesScroll>;
-}
-function Editor({msg, editingText, onSetEditingText, onSaveEdit, onCancelEdit}) {
-  const isEditing = true;
-  const t = (key) => key;
-  const editTextareaRef = useRef(null);
-  ${pageEffect('const editor = editTextareaRef.current;')};
-  ${pageEffect('editTextareaRef.current?.focus')};
-  return ${editorJsx};
 }
 `;
 const autoFixture = String.raw`
@@ -179,6 +160,8 @@ import { I18nextProvider } from 'react-i18next';
 import { ChatMessagesScroll } from ${modulePath('components/ChatMessagesScroll.tsx')};
 import { VirtualMessage } from ${modulePath('components/VirtualMessage.tsx')};
 import { MarkdownRenderer } from ${modulePath('components/MarkdownRenderer.tsx')};
+import { useChatDraft } from ${modulePath('lib/desktop-chat-view.ts')};
+import { MessageEditor } from ${modulePath('components/MessageEditors.tsx')};
 import { canEditChatMessage } from ${modulePath('lib/appearance-message-actions.ts')};
 import ru from ${modulePath('i18n/locales/ru/translation.json')};
 import s from ${modulePath('pages/ChatPage.module.scss')};
@@ -508,7 +491,9 @@ app
       assert.ok(editor.actionsFit,'editor actions fit even a very short message');
       if (id === 15) assert.ok(editor.scroll > editor.height, 'long editor uses its own scroll');
       if (id === 35) {
+        const renders = await js('window.historyRenders');
         await wc.insertText('Правка ');
+        assert.equal(await js('window.historyRenders'), renders, 'typing should only update the message editor');
         await js('document.querySelector("textarea").dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",ctrlKey:true,bubbles:true}))');
         await until('window.savedEdit?.id === 35 && !document.querySelector("textarea")');
         const saved = await js('window.savedEdit');
