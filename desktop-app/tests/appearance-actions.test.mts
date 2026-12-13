@@ -82,23 +82,24 @@ const calls: any[] = [], errors: any[] = [];
 const context: any = { canRunAppearanceAction, shellState: state, appearanceShell: { scope: 'workspace' },
   viewChatIdRef: { current: 5 }, messagesChatIdRef: { current: 5 }, messagesRef: { current: [{ ...message, variant_index: 1, audio:{url:'/saved.mp3'} }] },
   shellMessageActionsPending: { current: new Set() }, ttsPlayback: { messageId: null, status: 'idle' },
-  getTtsSettings:()=>({modelId:'cartesia'}),
+  getTtsSettings:()=>({modelId:'cartesia'}), isServerSpeechModel: (id: string) => id === 'cartesia',
   messageSpeechText: (msg: any) => msg.content, messagesScrollRef: { current: { scrollToMessage: (id: number) => calls.push(['scroll', id]) } },
   requestAnimationFrame: (fn: any) => fn(), toast: { error: (error: any) => errors.push(error) },
 };
 for (const name of ['handleCopyMessage', 'handleDownloadDocx', 'handleSendToTelegram', 'handleForkFromMessage', 'handleDeleteMessage',
-  'handleStartEdit', 'handleSaveEdit', 'handleRegenerateWithHint', 'handleRegenerate', 'handleActivateVariant', 'ttsSpeak', 'ttsPause', 'ttsResume', 'ttsStop',
+  'handleStartEdit', 'handleSaveEdit', 'handleOpenRegenHint', 'handleRegenerate', 'handleActivateVariant', 'ttsSpeak', 'ttsPause', 'ttsResume', 'ttsStop',
   'setShellOpen', 'setShellHandlesConfirmations', 'setShellConfirmationRequest', 'setRegenHintMsgId', 'setRegenHintText'])
   context[name] = (...args: any[]) => { calls.push([name, ...args]); return Promise.resolve(); };
 vm.createContext(context);
 vm.runInContext(ts.transpileModule(dispatch + '\nglobalThis.dispatch=handleShellAction;', { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, context);
 for (const [name, handler] of [['copy', 'handleCopyMessage'], ['downloadDocx', 'handleDownloadDocx'], ['sendTelegram', 'handleSendToTelegram'],
-  ['fork', 'handleForkFromMessage'], ['delete', 'handleDeleteMessage'], ['edit', 'handleSaveEdit'], ['regenerate', 'handleRegenerateWithHint'],
+  ['fork', 'handleForkFromMessage'], ['delete', 'handleDeleteMessage'], ['edit', 'handleSaveEdit'], ['regenerate', 'handleRegenerate'],
   ['activateVariant', 'handleActivateVariant'], ['speak', 'ttsSpeak'], ['regenerateSpeech','ttsSpeak']]) {
   calls.length = 0;
   context.dispatch({ ...action, action: name, index: 2, ...(name === 'edit' ? { text: 'Updated source' } : {}) });
   await new Promise(resolve => setImmediate(resolve));
   assert.ok(calls.some(call => call[0] === handler && call[1] === 10), name + ' delegates to the native handler');
+  if (name === 'regenerate') assert.equal(calls.find(call => call[0] === handler)[2], action.hint);
   if (name === 'regenerateSpeech') assert.equal(calls.find(call=>call[0]==='ttsSpeak')[5].regenerate,true);
   if (name === 'edit') assert.equal(calls.some(call => call[0] === 'setShellOpen'), false, 'saving text keeps the custom shell visible');
 }

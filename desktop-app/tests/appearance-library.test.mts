@@ -75,7 +75,7 @@ const declarations = [
   between('  const renameSidebarChat =', '  const handleConfirmRename ='),
   between('  const removeSidebarChat =', '  const handleLeaveRoomFromSidebar ='),
   between('  const setSidebarBotHidden =', '  const handleToggleBotHidden ='),
-  between('  const handleExportChat =', '  const startMsgMenuTimer ='),
+  between('  const handleExportChat =', '  const handleDeleteMessage ='),
   between('  const createSidebarFolder =', '  const finishDemoFolderRename ='),
   between('  const deleteDemoFolder =', '  const handleDemoChatDragStart ='),
   between('  const handleShellAction =', '  const shellVisible ='),
@@ -98,7 +98,7 @@ const c: any = { canRunAppearanceAction: allowed, shellState: state, appearanceS
   workspace:{removeTab:(id:any)=>calls.push(['removeTab',id])},
   updateSectionPaging:(value:any)=>{c.sectionPagingRef.current=value;},
   refreshChatListMetadata:async()=>{calls.push(['refresh']);},loadChats:async()=>{calls.push(['loadChats']);},
-  setContextMenuChatId:()=>{},setDemoMoveMenuOpen:()=>{},setDemoExpandedFolders:()=>{},setDemoFolderMenuId:()=>{},setDemoRenamingFolderId:()=>{},
+  closeChatMenu:()=>{},setDemoExpandedFolders:()=>{},setDemoFolderMenuId:()=>{},setDemoRenamingFolderId:()=>{},
   generateChatDocxBlob:async()=>new Blob(['docx']),window:{electronAPI:{saveFile:async(name:string)=>{calls.push(['saveFile',name]);return{canceled:false};}}},
   setShellOpen:()=>{throw new Error('Menus must stay inside the custom shell');},
 };

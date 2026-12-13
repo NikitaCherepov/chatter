@@ -149,7 +149,7 @@ AudioManager (Web Audio API)
 
 - `lib/tts.ts` — unified TTS service: models, voices, state subscriptions, `generationTicket` for cancellation
 - `lib/audioManager.ts` — Web Audio API player: `playBuffer()` with 40ms fade-in / 15ms fade-out before end of buffer, `stopWithFade()` 150ms
-- `ChatPage.tsx` — play/stop button in each message's metaRow
+- `components/ChatMessageItem.tsx` renders `MessageSpeechActions` for each message.
 - `SettingsModal.tsx` — "Voice" tab: recognition language, synthesis model, voice, volume, preview
 
 ### Playback Control
@@ -479,7 +479,9 @@ A right-panel tool for viewing and managing attached documents in a chat. A mirr
 |---|---|
 | `components/DocumentsTool.tsx` | ToolsPanel component: document list, delete, download |
 | `components/AttachModal.tsx` | Unified photo + document attachment modal: drag-drop, preview, validation |
-| `pages/ChatPage.tsx` | Paperclip button, previews, attachment rendering in messages |
+| `pages/ChatPage.tsx` | Paperclip button and pending attachments |
+| `components/ChatMessageItem.tsx` | Attachments in sent messages |
+| `components/AttachmentViewerModal.tsx` | Lazy document preview |
 | `components/SettingsModal.tsx` | Document token limit slider |
 | `lib/api.ts` | Types `MessageAttachment`, `ChatAttachmentItem`, `AttachmentTokenLimit` + API functions |
 
@@ -937,7 +939,12 @@ Both values are propagated through `SubagentContext` in `runner.ts` and applied 
 
 ## ChatPage Messages
 
-The main chat feed lives in `pages/ChatPage.tsx`.
+[ChatPage](src/renderer/pages/ChatPage.tsx) coordinates the active chat, history, streaming and actions. Its UI lives in `src/renderer/components/`.
+
+- `ChatMessageItem.tsx` renders a single message, its editors and actions. `ChatMessagesScroll.tsx` handles virtualization and scroll position.
+- `ChatDialogs.tsx` hosts lazy dialogs and confirmations. Open them through `useChatDialogs` so only the subscribers render. Settings belong to the view. Attachments, media, confirmations and invites belong to the selected chat.
+- `ChatContextMenus.tsx` handles the chat and message menus. `ChatRoomSidebar.tsx` owns the participant menus, drafts and drag state.
+- `ChatFindBar.tsx` handles Ctrl/Cmd+F, search requests and match navigation within the active chat. The sidebar has its own search.
 
 ### Feed Optimization
 
@@ -963,8 +970,7 @@ UI:
 
 - The `Reasoning` button appears only if `reasoning_content` is non-empty.
 - During token streaming, the `Reasoning` button turns into the same toggle control with text `Reasoning...`: chevron and popover expansion work immediately, without waiting for `done`.
-- If `reasoning_token` arrives first, `ChatPage` immediately creates a temporary assistant message with `reasoning_content`, so reasoning can be opened during generation. While regular `content` is still empty, the bubble shows the same typing dots but with a more active streaming animation.
-- After the first `stream_token`, the state transitions to `content`: typing dots are replaced by Markdown text, and `streamAppenderRef` continues to rAF-batch text and reasoning into a single update per frame.
+- `RoomStreamBuffer` keeps the ordered stream for each chat. `ChatPage` handles `chat_agent_reasoning` and `chat_agent_token` events. `MessageItem` renders reasoning and the answer separately.
 - The tools button appears only if `tool_calls.length > 0`.
 - The `N subagent(s)` button appears only if `subagents.length > 0`. Opens a panel with a detailed trace of each subagent: task, prompt (truncated to 500 characters), list of provided tools, list of executed tools, answer.
 - Aborted subagents are marked with `⏹ aborted`.
@@ -974,17 +980,7 @@ UI:
 
 ### Regeneration
 
-ChatPage has a regular regeneration of the last assistant message and a regeneration with a hint.
-
-Flow:
-
-1. The client finds the last user message before the assistant message.
-2. The old assistant message is optimistically deleted from the UI and on the backend via `DELETE /api/v1/chats/:id/messages/:messageId`.
-3. `streamChatMessage()` sends the same user text, `skip_user_history: true`, and `regenerate_from_history: true`.
-4. For a hint, `regenerate_hint` is additionally sent.
-5. The backend doesn't save a new user message and doesn't duplicate the user text in AI history; it uses the last user message from history as the current request once.
-
-WS doesn't break this: `streamChatMessage()` still receives `intermediate`, `tool_status`, `display_state`, `desktop_action`, `map_update`, `done`, `error`; memoized rendering only affects React re-renders.
+Both regeneration buttons in `ChatMessageItem.tsx` call `ChatPage.handleRegenerate(messageId, hint?)`. `RegenerationHint` keeps the draft local. The page retains the original response until the first activity and sends `regenerate_message_id`, `skip_user_history`, `regenerate_from_history` and the optional `regenerate_hint` through `api.sendChatTrigger`. A failed send clears the pending state and leaves the original response available.
 
 ### Message Editing
 
@@ -1062,8 +1058,8 @@ The desktop client uses **WebSocket** for bidirectional communication with the s
 | type | Description |
 |---|---|
 | `intermediate` | Intermediate AI text |
-| `stream_token` | Chunk of regular response text. On the `ChatPage` side, goes to `onStreamToken` → `streamAppenderRef.appendText()` and transitions the UI to the `content` state. |
-| `reasoning_token` | Chunk of reasoning/thinking. On the `ChatPage` side, goes to `onReasoningStream` → `streamAppenderRef.appendReasoning()` and transitions the UI to the `reasoning` state. |
+| `stream_token` | Chunk of regular response text. The chat event for a room stream is `chat_agent_token`. |
+| `reasoning_token` | Chunk of reasoning text. The chat event for a room stream is `chat_agent_reasoning`. |
 | `tool_status` | Tool execution status ("Searching for information...") |
 | `display_state` | Avatar state change |
 | `desktop_action` | UI control command / macro |
@@ -1093,7 +1089,7 @@ The server can request the desktop to execute an IPC command and return the resu
 
 - `stopChatStream()` sends `{ type: 'chat_stop' }` over WS when connected and also calls `POST /api/v1/chat/stop` as a fallback/backup.
 - In `ChatPage`, `sending` means "There is an active chat request" and keeps the stop button visible until `done`, `error`, or aborted `done`.
-- `showTyping` is separate from `sending`: it controls the pre-message typing bubble before an assistant message exists. The first `reasoning_token`, `stream_token`, `tool_status`, or `intermediate` hides `showTyping` and switches to the temporary assistant message managed by `streamAppenderRef`.
+- `showTyping` controls the typing bubble until the temporary assistant message takes over.
 
 **Soft abort:** on generation stop, the bot doesn't delete the accumulated content. Instead:
 - If `res.aborted === true` and there is a `res.message_id` — the temporary message is finalized with the real ID, all accumulated content (`reasoning_content`, `tool_calls`, `subagents`), and the text `_⏹ Generation stopped by user_`.

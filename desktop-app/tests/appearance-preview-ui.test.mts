@@ -25,15 +25,9 @@ const applied = extract(
   '  useEffect(() => {\n    const done = (event: Event) => {',
   '  useEffect(() => setAppearanceEditorDraft',
 );
-const startPreview = extract(
+const previewEffect = extract(
   '  useEffect(() => {\n    if (!appearancePreview) return;',
-  '  const [settingsTarget',
-);
-// The next state declaration may move independently of the effect.
-const previewEffect = startPreview.slice(
-  0,
-  startPreview.indexOf('}, [appearancePreview?.id, Boolean(appearancePreview)]);') +
-    '}, [appearancePreview?.id, Boolean(appearancePreview)]);'.length,
+  '  useEffect(() => {\n    const open = (event: Event) => {',
 );
 const queue = extract('...appearanceProposals.filter(', ',\n    ...pendingRunbooks');
 const modulePath = (file: string) =>
@@ -67,6 +61,7 @@ import {AppearanceConfirmation} from ${modulePath('components/AppearanceConfirma
 import {AppearanceController} from ${modulePath('components/AppearanceController.tsx')};
 import {ConfirmationQueue} from ${modulePath('components/ConfirmationCard.tsx')};
 import {useConfirmationBridge} from ${modulePath('lib/useConfirmationBridge.ts')};
+import {createChatAtom} from ${modulePath('lib/desktop-chat-view.ts')};
 import {newAppearance} from ${modulePath('lib/appearance-schema.ts')};
 import {APPEARANCE_APPLIED_EVENT,getAppearancePreview,subscribeAppearancePreview} from ${modulePath('lib/appearance-runtime.ts')};
 const shell={version:1,language:'tsx',scope:'workspace',entry:'App.tsx',files:{'App.tsx':${JSON.stringify(theme)}}};
@@ -75,7 +70,9 @@ window.appearanceQuery={data:{version:1,revision:1,activeId:window.profile.id,pr
 const composer={comment:null,busy:false,cancel(){},registerReject(){return()=>{}}};
 function App(){const [appearanceProposals,setAppearanceProposals]=useState([{proposal_id:'proposal',profile:window.profile}]);
 const appearancePreview=useSyncExternalStore(subscribeAppearancePreview,getAppearancePreview);
-const [shellOpen,setShellOpen]=useState(true),[showSettings,setShowSettings]=useState(false),[libraryOpen,setLibraryOpen]=useState(false),[shellView,setShellView]=useState('home');
+const [shellOpen,setShellOpen]=useState(true),[libraryOpen,setLibraryOpen]=useState(false),[shellView,setShellView]=useState('home');
+const [settingsDialog]=useState(()=>createChatAtom(null));
+const showSettings=useSyncExternalStore(settingsDialog.subscribe,settingsDialog.read);
 const [,setAppearanceEditorDraft]=useState();const bridge=useConfirmationBridge();const [custom,setCustom]=useState(false);
 ${applied}
 ${previewEffect}

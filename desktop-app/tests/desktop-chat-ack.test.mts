@@ -22,6 +22,7 @@ function view(id: string, tempId: number, text: string) {
   vm.runInNewContext(code, {
     exports,
     desktopView: { viewId: id },
+    conversationRef: { current: null },
     user: { id: 7 },
     pendingUserMessageIdByChatRef: pending,
     setMessages: (fn: any) => {

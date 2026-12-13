@@ -2,7 +2,8 @@ import { AnimatedCollapse } from '../components/AnimatedDisclosure';
 import { PopoverSurface } from '../components/PopoverSurface';
 import {OPEN_WIDGET_SETTINGS_EVENT} from '../lib/widget-arrangement';
 import { useNativeWidgetSpeechPublisher } from '../lib/native-widget-speech';
-import { MessageSpeechActions } from '../components/MessageSpeechActions';
+import { MessageItem, type ChatPageMessage } from '../components/ChatMessageItem';
+import { ChatDialogs, preloadAttachments, preloadChatSettings, useChatDialogs } from '../components/ChatDialogs';
 import { useDesktopChatView, useDesktopChatValue, useDesktopChatAtom, useChatDraft, createChatAtom, type DesktopChatAtom } from '../lib/desktop-chat-view';
 import {publicChatRoom} from '../lib/theme-room-requests';
 import {useThemeToolSurfaces} from '../lib/theme-tool-surfaces';
@@ -19,9 +20,9 @@ import {readRuntimeRequest} from '../lib/widget-workspace';
 import {useThemeEffectsBridge} from '../lib/use-theme-effects';
 import { nativeSettingsTarget } from '../lib/settings-catalog';
 import { CHAT_LAYOUT_SIDEBAR_WIDTH, DEFAULT_CHAT_LAYOUT, parseChatLayoutProfile, type ChatLayoutProfile } from '../lib/chat-layout-schema';
-import { MessageEditor, RegenerationHint } from '../components/MessageEditors';
 import { ChatComposerDock } from '../components/ChatComposerDock';
 import { ChatDraft, ChatDraftInput } from '../components/ChatDraft';
+import { ChatFindBar, useChatFind } from '../components/ChatFindBar';
 import { WidgetConfirmation } from '../components/WidgetConfirmation';
 import type { WidgetProposal } from '../lib/widget-preview';
 import type { AppearanceProposal } from '../components/AppearanceConfirmation';
@@ -39,7 +40,7 @@ import { ChatMessageCache, withSubagentTrace } from '../lib/chat-message-cache';
 import { useChatPromptKey, useChatPromptSettings } from '../lib/chat-prompt-queries';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { AnimatePresence, animate as animateValue, motion, useReducedMotion, useSpring, useTransform } from 'framer-motion';
+import { AnimatePresence, motion, useReducedMotion, useSpring, useTransform } from 'framer-motion';
 import {
   DndContext,
   DragOverlay,
@@ -52,10 +53,11 @@ import {
   type DragStartEvent,
 } from '@dnd-kit/core';
 import { toast } from 'sonner';
-import { ConfirmDialog } from '../components/ConfirmDialog';
 import { VirtualMessage } from '../components/VirtualMessage';
 import { VirtualRow } from '../components/VirtualRows';
 import { ChatSidebar, FolderIcon, type ChatSidebarHandle } from '../components/ChatSidebar';
+import { ChatActionsMenu, MessageActionsMenu, useChatContextMenus } from '../components/ChatContextMenus';
+import { ChatRoomSidebar, getRoomAvatarClass, getRoomInitial } from '../components/ChatRoomSidebar';
 import { ChatMessagesScroll, type ChatMessagesScrollHandle } from '../components/ChatMessagesScroll';
 import { useAuth } from '../lib/auth';
 import { useUnreadChats } from '../lib/useUnreadChats';
@@ -66,37 +68,28 @@ import { promoteChatInFolder } from '../lib/chat-list-order';
 import { loadChatSidebar, CHAT_LIST_PAGE_SIZE, type ChatSectionKey, type ChatSectionPaging } from '../lib/chat-sidebar-service';
 import { groupChatsByActivity, activityDay, moveActivityCount, activityGroupCounts } from '../lib/chat-date-groups';
 import { generateDocxBlob, generateChatDocxBlob } from '../lib/markdownToDocx';
-import { IntuitionDisclosure } from '../components/IntuitionDisclosure';
 import { CommandAssessment } from '../components/CommandAssessment';
 import type { CommandAssessment as CommandAssessmentData } from '../lib/auto-confirmation-service';
 import { MarkdownRenderer } from '../components/MarkdownRenderer';
-import { messageImageAttachments } from '../lib/message-media';
 import { parseMessageLink, type MessageLink } from '../lib/message-links';
-import { QuestionnaireResult, type QuestionnaireContextValue } from '../components/Questionnaire';
 import { questionnaireAnswerText, type QuestionnaireSubmission } from '../lib/message-questionnaires';
-import { EmailBodyPreview } from '../components/EmailBodyPreview';
 import { lazyView, preloadOnIntent } from '../components/LazyView';
 import { prepareAttachmentFiles, type ImageItem, type DocumentItem } from '../lib/attachment-files';
-import { isPdfAttachment, isDocxAttachment, isSpreadsheetAttachment, formatTextAttachment, loadAttachmentBytes, sanitizeDocxHtml, readAttachmentPreview, renderAttachmentPage } from '../lib/attachment-preview';
+import { readAttachmentPreview, renderAttachmentPage } from '../lib/attachment-preview';
 import { selectedFileMime, ALLOWED_IMAGE_FORMATS, ALLOWED_DOC_EXTENSIONS, MAX_DOC_SIZE } from '../lib/attachment-files';
 import {McpConfirmationCard,type McpConfirmation} from '../components/McpConfirmationCard';
 import { RejectWithComment } from '../components/RejectWithComment';
 import { ConfirmationCard, ConfirmationQueue, confirmationCardId, ConfirmationCommentInput, ConfirmationEmailBody, ConfirmationFileDiff } from '../components/ConfirmationCard';
 import { useConfirmationComposer } from '../lib/useConfirmationComposer';
 import { useConfirmationBridge } from '../lib/useConfirmationBridge';
-import { FileEditDiff } from '../components/FileEditDiff/FileEditDiff';
 import { Select } from '../components/Select';
-import { PromptSelector, type PromptOption } from '../components/PromptSelector';
 import Slider from '../components/Slider';
-import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { Tooltip } from '../components/Tooltip';
 import { dispatchAvatarState, getAvatarManifest } from '../components/PixelAvatar';
 import { MessageAvatar } from '../components/MessageAvatar';
 import { BackgroundActivityManager } from '../components/BackgroundActivityManager';
-import { WorkLog } from '../components/WorkLog';
-import { ReasoningDisclosure } from '../components/ReasoningDisclosure';
-import { startsMessageDay, messageClock, messageDate, fullMessageDate } from '../lib/message-dates';
-import { splitWorkContent, messageSpeechText } from '../lib/work-log-content';
+import { startsMessageDay, messageDate, fullMessageDate } from '../lib/message-dates';
+import { messageSpeechText } from '../lib/work-log-content';
 import { appearanceMessageContent } from '../lib/appearance-message-content';
 import { appearanceMessageInfo } from '../lib/appearance-message-info';
 import { appearanceContextSummary } from '../lib/appearance-context';
@@ -106,7 +99,7 @@ import { ToolsPanel, ToolsHeaderButton, ToolsToolbar } from '../components/Tools
 import { QuotaWidget } from '../components/QuotaWidget';
 import { MemoryPopover } from '../components/MemoryPopover';
 import { ModelSettingsPopover } from '../components/ModelSettingsPopover';
-import { openTool, handleDesktopAction, dispatchMapData, emitSuggestMacro, setToolsPanelState } from '../lib/tools';
+import { openTool, handleDesktopAction, dispatchMapData, setToolsPanelState } from '../lib/tools';
 import { createSpeechRecorder } from '../lib/speechRecorder';
 import { ConversationSession } from '../lib/conversation-session';
 import { startWakeWordAudioStream, stopWakeWordAudioStream } from '../lib/wakeWordAudio';
@@ -125,11 +118,6 @@ import s from './ChatPage.module.scss';
 const AppearanceConfirmation = lazyView(() => import('../components/AppearanceConfirmation').then(m => m.AppearanceConfirmation));
 const ChatLayoutConfirmation = lazyView(() => import('../components/ChatLayoutPanel').then(m => m.ChatLayoutConfirmation));
 const ChatLayoutPreviewBar = lazyView(() => import('../components/ChatLayoutPanel').then(m => m.ChatLayoutPreviewBar));
-const SettingsModal = lazyView(() => import('../components/SettingsModal').then(m => m.SettingsModal));
-const AttachModal = lazyView(() => import('../components/AttachModal').then(m => m.AttachModal));
-const ImageViewerModal = lazyView(() => import('../components/ImageViewerModal').then(m => m.ImageViewerModal));
-const RoomInvitesModal = lazyView(() => import('../components/RoomInvitesModal').then(m => m.RoomInvitesModal));
-
 function DemoDraggableChat({
   chatId,
   onHoverChat,
@@ -190,80 +178,6 @@ function DemoDroppableFolder({
   );
 }
 
-function DemoDraggableRoomParticipant({
-  participantId,
-  children,
-}: {
-  participantId: number;
-  children: (dragHandleProps: any) => React.ReactNode;
-}) {
-  const {
-    attributes,
-    listeners,
-    setNodeRef: setDraggableNodeRef,
-    isDragging,
-  } = useDraggable({
-    id: `room-participant-drag-${participantId}`,
-    data: { kind: 'agent', participantId },
-  });
-  const {
-    setNodeRef: setDroppableNodeRef,
-    isOver,
-  } = useDroppable({
-    id: `room-participant-drop-${participantId}`,
-    data: { kind: 'agent', participantId },
-  });
-
-  return (
-    <div
-      ref={(node) => {
-        setDraggableNodeRef(node);
-        setDroppableNodeRef(node);
-      }}
-      className={`${s.roomParticipantCard} ${isDragging ? s.roomParticipantCardDragging : ''} ${isOver && !isDragging ? s.roomParticipantCardDropTarget : ''}`}
-    >
-      {children({ ...attributes, ...listeners })}
-    </div>
-  );
-}
-
-function DemoDraggableRoomMember({
-  memberId,
-  children,
-}: {
-  memberId: number;
-  children: (dragHandleProps: any) => React.ReactNode;
-}) {
-  const {
-    attributes,
-    listeners,
-    setNodeRef: setDraggableNodeRef,
-    isDragging,
-  } = useDraggable({
-    id: `room-member-drag-${memberId}`,
-    data: { kind: 'member', memberId },
-  });
-  const {
-    setNodeRef: setDroppableNodeRef,
-    isOver,
-  } = useDroppable({
-    id: `room-member-drop-${memberId}`,
-    data: { kind: 'member', memberId },
-  });
-
-  return (
-    <div
-      ref={(node) => {
-        setDraggableNodeRef(node);
-        setDroppableNodeRef(node);
-      }}
-      className={`${s.roomParticipantCard} ${isDragging ? s.roomParticipantCardDragging : ''} ${isOver && !isDragging ? s.roomParticipantCardDropTarget : ''}`}
-    >
-      {children({ ...attributes, ...listeners })}
-    </div>
-  );
-}
-
 const chatFolderCollisionDetection: CollisionDetection = (args) => {
   const pointerHits = pointerWithin(args);
   return pointerHits.length > 0 ? pointerHits : closestCenter(args);
@@ -302,52 +216,6 @@ const CHAT_PAGE_SIZE = CHAT_LIST_PAGE_SIZE;
  */
 const MIN_VISIBLE_MESSAGES = 8;
 
-const reasoningPanelVariants = {
-  hidden: { opacity: 0, y: -16 },
-  visible: { opacity: 1, y: 0, transition: { duration: 0.2, ease: 'easeOut' as const } },
-  exit: { opacity: 0, y: -16, transition: { duration: 0.15 } },
-};
-
-const splitTextUnits = (value: string): string[] => {
-  const Segmenter = (Intl as typeof Intl & {
-    Segmenter?: new (locale?: string | string[], options?: { granularity: 'grapheme' }) => {
-      segment: (input: string) => Iterable<{ segment: string }>;
-    };
-  }).Segmenter;
-
-  if (Segmenter) {
-    const segmenter = new Segmenter(undefined, { granularity: 'grapheme' });
-    return Array.from(segmenter.segment(value), ({ segment }) => segment);
-  }
-
-  return Array.from(value);
-};
-
-const interpolateVariantText = (from: string[], to: string[], progress: number): string => {
-  if (progress >= 1) return to.join('');
-
-  const overlapLength = Math.min(from.length, to.length);
-  const replacedLength = Math.floor(overlapLength * progress);
-  const sharedPart = [
-    ...to.slice(0, replacedLength),
-    ...from.slice(replacedLength, overlapLength),
-  ];
-
-  if (from.length > overlapLength) {
-    const remainingOldTailLength = Math.ceil((from.length - overlapLength) * (1 - progress));
-    return [
-      ...sharedPart,
-      ...from.slice(overlapLength, overlapLength + remainingOldTailLength),
-    ].join('');
-  }
-
-  const visibleNewTailLength = Math.floor((to.length - overlapLength) * progress);
-  return [
-    ...sharedPart,
-    ...to.slice(overlapLength, overlapLength + visibleNewTailLength),
-  ].join('');
-};
-
 const formatMessageTime = (ts: number, locale?: string) => {
   const d = new Date(ts * 1000);
   const time = d.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' });
@@ -358,12 +226,6 @@ const formatMessageTime = (ts: number, locale?: string) => {
     ? { day: 'numeric', month: 'short' }
     : { day: 'numeric', month: 'short', year: 'numeric' });
   return `${date}, ${time}`;
-};
-
-const formatToolValue = (value: unknown) => {
-  if (typeof value === 'string') return value;
-  if (value == null) return '';
-  return JSON.stringify(value, null, 2);
 };
 
 const cleanNotificationText = (value: string, maxLength = 240) => {
@@ -378,657 +240,6 @@ const cleanNotificationText = (value: string, maxLength = 240) => {
   if (clean.length <= maxLength) return clean;
   return `${clean.slice(0, maxLength - 1).trimEnd()}…`;
 };
-
-type PdfAttachmentPreviewProps = {
-  src: string;
-  cacheKey: string;
-  loadingLabel: string;
-  errorLabel: string;
-};
-
-const PdfAttachmentPreview = ({ src, cacheKey, loadingLabel, errorLabel }: PdfAttachmentPreviewProps) => {
-  const pagesRef = useRef<HTMLDivElement>(null);
-  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
-
-  useEffect(() => {
-    let disposed = false;
-    let loadingTask: import('pdfjs-dist').PDFDocumentLoadingTask | undefined;
-
-    const renderPdf = async () => {
-      setStatus('loading');
-      if (pagesRef.current) pagesRef.current.replaceChildren();
-
-      try {
-        const pdfjs = await import('pdfjs-dist');
-        pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
-        const bytes = await loadAttachmentBytes(src, cacheKey);
-        if (disposed) return;
-        loadingTask = pdfjs.getDocument({ data: bytes.slice() });
-        const pdf = await loadingTask.promise;
-        if (disposed || !pagesRef.current) return;
-
-        const container = pagesRef.current;
-        const availableWidth = Math.max(280, container.clientWidth - 32);
-        const outputScale = Math.min(window.devicePixelRatio || 1, 2);
-
-        for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
-          if (disposed) return;
-          const page = await pdf.getPage(pageNumber);
-          const baseViewport = page.getViewport({ scale: 1 });
-          const viewport = page.getViewport({ scale: availableWidth / baseViewport.width });
-          const canvas = document.createElement('canvas');
-
-          canvas.width = Math.floor(viewport.width * outputScale);
-          canvas.height = Math.floor(viewport.height * outputScale);
-          canvas.style.width = `${Math.floor(viewport.width)}px`;
-          canvas.style.height = `${Math.floor(viewport.height)}px`;
-          canvas.className = s.documentViewerPdfPage;
-          container.appendChild(canvas);
-
-          await page.render({
-            canvas,
-            viewport,
-            transform: outputScale === 1 ? undefined : [outputScale, 0, 0, outputScale, 0, 0],
-          }).promise;
-          page.cleanup();
-        }
-
-        if (!disposed) setStatus('ready');
-      } catch (error) {
-        if (disposed) return;
-        console.error('Failed to render PDF attachment:', error);
-        setStatus('error');
-      }
-    };
-
-    void renderPdf();
-    return () => {
-      disposed = true;
-      if (pagesRef.current) pagesRef.current.replaceChildren();
-      void loadingTask?.destroy();
-    };
-  }, [cacheKey, src]);
-
-  return (
-    <div className={s.documentViewerPdf}>
-      {status === 'loading' && <div className={s.documentViewerPdfStatus}>{loadingLabel}</div>}
-      {status === 'error' && <div className={s.documentViewerPdfStatus}>{errorLabel}</div>}
-      <div ref={pagesRef} className={s.documentViewerPdfPages} aria-hidden={status !== 'ready'} />
-    </div>
-  );
-};
-
-type DocxAttachmentPreviewProps = PdfAttachmentPreviewProps;
-
-const DocxAttachmentPreview = ({ src, cacheKey, loadingLabel, errorLabel }: DocxAttachmentPreviewProps) => {
-  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
-  const [html, setHtml] = useState('');
-
-  useEffect(() => {
-    let disposed = false;
-
-    const renderDocx = async () => {
-      setStatus('loading');
-      setHtml('');
-
-      try {
-        const [mammothModule, bytes] = await Promise.all([
-          import('mammoth'),
-          loadAttachmentBytes(src, cacheKey),
-        ]);
-        const mammoth = mammothModule.default;
-        const copiedBytes = bytes.slice();
-        const result = await mammoth.convertToHtml(
-          { arrayBuffer: copiedBytes.buffer as ArrayBuffer },
-          { convertImage: mammoth.images.dataUri, externalFileAccess: false },
-        );
-        if (disposed) return;
-
-        setHtml(sanitizeDocxHtml(result.value));
-        setStatus('ready');
-      } catch (error) {
-        console.error('Failed to render DOCX attachment:', error);
-        if (!disposed) setStatus('error');
-      }
-    };
-
-    void renderDocx();
-    return () => {
-      disposed = true;
-    };
-  }, [cacheKey, src]);
-
-  return (
-    <div className={s.documentViewerDocx}>
-      {status === 'loading' && <div className={s.documentViewerPdfStatus}>{loadingLabel}</div>}
-      {status === 'error' && <div className={s.documentViewerPdfStatus}>{errorLabel}</div>}
-      {status === 'ready' && (
-        <article
-          className={s.documentViewerDocxContent}
-          dangerouslySetInnerHTML={{ __html: html }}
-        />
-      )}
-    </div>
-  );
-};
-
-type ChatPageMessage = api.Message & { streamingIntuition?: api.MessageUsage['intuition'] };
-
-type MessageItemProps = {
-  questionnaire?: QuestionnaireContextValue;
-  msg: ChatPageMessage;
-  authorName?: string;
-  isOwnUser: boolean;
-  userPersonaImageUrl?: string | null;
-  isLastAssistant: boolean;
-  isLiveAvatar: boolean;
-  avatarState: SetDisplayStatePayload | null;
-  chatId: number | null;
-  /** False for foreign private agents: regeneration is rejected server-side
-   *  and the optimistic UI would remove the message. */
-  canRegenerate: boolean;
-  isTtsPlaying: boolean;
-  isReasoningOpen: boolean;
-  isToolCallsOpen: boolean;
-  isGenerating: boolean;
-  isRegenHintOpen: boolean;
-  isEditing: boolean;
-  isRegenerating: boolean;
-  searchHighlightQuery: string;
-  streamingState: 'idle' | 'reasoning' | 'content' | 'done';
-  editingDraft: DesktopChatAtom<string>;
-  editingWidth?: number;
-  sending: boolean;
-  showTokens: boolean;
-  resolveImageUrl: (url: string, thumbnailWidth?: number) => string;
-  onSetMessages: React.Dispatch<React.SetStateAction<api.Message[]>>;
-  onMessageLink: (link: MessageLink) => void;
-  onSetViewerImageSrc: (src: string, messageId?: number, url?: string) => void;
-  onOpenAttachment: (attachment: api.MessageAttachment) => void;
-  onDownloadImage: (src: string) => void;
-  onToggleReasoning: (messageId: number) => void;
-  onToggleToolCalls: (messageId: number) => void;
-  onRegenerate: (messageId: number) => void;
-  onCopyMessage: (messageId: number) => void;
-  onOpenRegenHint: (messageId: number) => void;
-  onCloseRegenHint: () => void;
-  onRegenerateWithHint: (messageId: number, hint: string) => void;
-  onActivateVariant: (messageId: number, variantIndex: number) => void;
-  variantSwitching: boolean;
-  onMsgKebabClick: (e: React.MouseEvent, messageId: number) => void;
-  onSaveEdit: (messageId: number) => void;
-  onCancelEdit: () => void;
-  onDeleteAttachment: (messageId: number, filename: string) => void;
-  onDeleteImage: (messageId: number, url: string) => void;
-};
-
-const renderHighlightedPlainText = (content: string, query: string): React.ReactNode => {
-  const terms = [...new Set(
-    query.normalize('NFKC').replace(/[^\p{L}\p{N}\s]/gu, ' ').trim().split(/\s+/).filter(Boolean),
-  )].sort((left, right) => right.length - left.length);
-  if (!terms.length) return content;
-
-  const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const matcher = new RegExp(`(${terms.map(escapeRegExp).join('|')})`, 'giu');
-  return content.split(matcher).map((part, index) => index % 2 === 1
-    ? <mark key={`${index}-${part}`} className={s.messageSearchMark}>{part}</mark>
-    : part);
-};
-
-const MessageItem = React.memo(function MessageItem({
-  questionnaire,
-  msg,
-  authorName,
-  isOwnUser,
-  userPersonaImageUrl,
-  isLastAssistant,
-  isLiveAvatar,
-  avatarState,
-  chatId,
-  canRegenerate,
-  isTtsPlaying,
-  isReasoningOpen,
-  isToolCallsOpen,
-  isGenerating,
-  isRegenHintOpen,
-  isEditing,
-  isRegenerating,
-  searchHighlightQuery,
-  streamingState,
-  editingDraft,
-  editingWidth,
-  sending,
-  showTokens,
-  resolveImageUrl,
-  onSetMessages,
-  onMessageLink,
-  onSetViewerImageSrc,
-  onOpenAttachment,
-  onDownloadImage,
-  onToggleReasoning,
-  onToggleToolCalls,
-  onRegenerate,
-  onCopyMessage,
-  onOpenRegenHint,
-  onCloseRegenHint,
-  onRegenerateWithHint,
-  onActivateVariant,
-  variantSwitching,
-  onMsgKebabClick,
-  onSaveEdit,
-  onCancelEdit,
-  onDeleteAttachment,
-  onDeleteImage,
-}: MessageItemProps) {
-  const { t, i18n } = useTranslation();
-  const locale = i18n.resolvedLanguage || i18n.language;
-  const intuition = msg.streamingIntuition ?? msg.usage?.intuition;
-  const reasoningOpen = isReasoningOpen;
-  const hasReasoning = msg.role === 'assistant' && Boolean(msg.reasoning_content?.trim());
-  const isStreamingReasoning = streamingState === 'reasoning';
-  const exactAssistantTokens = msg.role === 'assistant'
-    ? msg.usage?.aggregate?.completion_tokens
-    : undefined;
-  const displayedTokenCount = exactAssistantTokens && exactAssistantTokens > 0
-    ? exactAssistantTokens
-    : msg.token_count;
-  const promptImageSrc = msg.role === 'assistant' && msg.prompt_image_url
-    ? resolveImageUrl(msg.prompt_image_url, 128)
-    : msg.role === 'user' && isOwnUser && userPersonaImageUrl
-      ? resolveImageUrl(userPersonaImageUrl, 128)
-      : null;
-  const activeVariantIndex = msg.variant_index ?? 0;
-  const previousVariantIndexRef = useRef(activeVariantIndex);
-  const displayedVariantContentRef = useRef(msg.content);
-  const [displayedVariantContent, setDisplayedVariantContent] = useState(msg.content);
-  const [isVariantMorphing, setIsVariantMorphing] = useState(false);
-
-  useEffect(() => {
-    const variantChanged = previousVariantIndexRef.current !== activeVariantIndex;
-    previousVariantIndexRef.current = activeVariantIndex;
-
-    if (msg.role === 'assistant' && isRegenerating) {
-      const fromText = displayedVariantContentRef.current;
-      const fromUnits = splitTextUnits(fromText);
-      let lastRenderedText = fromText;
-
-      setIsVariantMorphing(true);
-      const animation = animateValue(0, 1, {
-        duration: Math.min(0.65, Math.max(0.28, fromUnits.length / 1200)),
-        ease: 'linear',
-        onUpdate: (progress) => {
-          const nextText = interpolateVariantText(fromUnits, [], progress);
-          if (nextText === lastRenderedText) return;
-          lastRenderedText = nextText;
-          displayedVariantContentRef.current = nextText;
-          setDisplayedVariantContent(nextText);
-        },
-        onComplete: () => {
-          displayedVariantContentRef.current = '';
-          setDisplayedVariantContent('');
-        },
-      });
-
-      return () => animation.stop();
-    }
-
-    if (msg.role !== 'assistant' || !variantChanged) {
-      displayedVariantContentRef.current = msg.content;
-      setDisplayedVariantContent(msg.content);
-      setIsVariantMorphing(false);
-      return;
-    }
-
-    const fromText = displayedVariantContentRef.current;
-    const fromUnits = splitTextUnits(fromText);
-    const toUnits = splitTextUnits(msg.content);
-    const longestTextLength = Math.max(fromUnits.length, toUnits.length);
-    const duration = Math.min(0.65, Math.max(0.24, longestTextLength / 1200));
-    let lastRenderedText = fromText;
-
-    setIsVariantMorphing(true);
-    const animation = animateValue(0, 1, {
-      duration,
-      ease: 'linear',
-      onUpdate: (progress) => {
-        const nextText = interpolateVariantText(fromUnits, toUnits, progress);
-        if (nextText === lastRenderedText) return;
-        lastRenderedText = nextText;
-        displayedVariantContentRef.current = nextText;
-        setDisplayedVariantContent(nextText);
-      },
-      onComplete: () => {
-        displayedVariantContentRef.current = msg.content;
-        setDisplayedVariantContent(msg.content);
-        setIsVariantMorphing(false);
-      },
-    });
-
-    return () => animation.stop();
-  }, [activeVariantIndex, isRegenerating, msg.content, msg.role]);
-
-  const speakAction = <MessageSpeechActions message={msg} playing={isTtsPlaying}
-    disabled={msg.id <= 0 || isGenerating} className={s.playBtn} playingClassName={s.playBtnPlaying}
-    onGenerated={(id, audio) => onSetMessages(previous => previous.map(item => item.id === id
-      && (item.variant_index ?? 0) === (msg.variant_index ?? 0) ? { ...item, audio } : item))}/>;
-  const regenerateActions = (<>
-{isLastAssistant && canRegenerate && (
-          <>
-            <button className={s.playBtn} onClick={(e) => { e.stopPropagation(); onRegenerate(msg.id); }} title={t('chat.message.regenerate')} disabled={sending}>
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <polyline points="23 4 23 10 17 10" />
-                <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
-              </svg>
-            </button>
-              <button
-                className={`${s.playBtn} ${isRegenHintOpen ? s.regenHintActive : ''}`}
-                aria-expanded={isRegenHintOpen}
-                onClick={(e) => { e.stopPropagation(); if (isRegenHintOpen) onCloseRegenHint(); else onOpenRegenHint(msg.id); }}
-                title={t('chat.message.regenerateWithHint')}
-                disabled={sending}
-              >
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z" />
-                </svg>
-              </button>
-          </>
-        )}
-  </>);
-  const usageStats = (
-<span className={s.messageUsageMeta}>
-            {showTokens && typeof displayedTokenCount === 'number' && displayedTokenCount > 0 && (
-              <span
-                className={s.tokenBadge}
-                title={exactAssistantTokens && exactAssistantTokens > 0
-                  ? t('chat.message.providerTokenUsage')
-                  : t('chat.message.localTokenEstimate')}
-              >
-                {displayedTokenCount} tk
-              </span>
-            )}
-            {showTokens && msg.role === 'assistant' && (msg.usage?.perf?.tokens_per_second ?? 0) > 0 && (
-              <>
-                <span
-                  className={s.tokenBadge}
-                  title={t('chat.message.firstTokenLatency', { latency: msg.usage!.perf!.first_token_latency_ms })}
-                >
-                  {msg.usage!.perf!.first_token_latency_ms > 1000
-                    ? `${(msg.usage!.perf!.first_token_latency_ms / 1000).toFixed(1)}s`
-                    : `${msg.usage!.perf!.first_token_latency_ms} ms`}
-                </span>
-                <span
-                  className={s.tokenBadge}
-                  title={t('chat.message.generationPerf', {
-                    latency: msg.usage!.perf!.first_token_latency_ms > 1000
-                      ? `${(msg.usage!.perf!.first_token_latency_ms / 1000).toFixed(1)}s`
-                      : `${msg.usage!.perf!.first_token_latency_ms} ms`,
-                    gen: msg.usage!.perf!.generation_ms > 1000
-                      ? `${(msg.usage!.perf!.generation_ms / 1000).toFixed(1)}s`
-                      : `${msg.usage!.perf!.generation_ms} ms`,
-                    total: msg.usage!.perf!.total_ms > 1000
-                      ? `${(msg.usage!.perf!.total_ms / 1000).toFixed(1)}s`
-                      : `${msg.usage!.perf!.total_ms} ms`,
-                    tps: msg.usage!.perf!.tokens_per_second,
-                  })}
-                >
-                  {msg.usage!.perf!.tokens_per_second} tk/s
-                </span>
-              </>
-            )}
-          </span>
-  );
-  const usageDetails = (
-    <div className={s.metaRowRight}>
-      {(msg.model_name || (showTokens && ((displayedTokenCount ?? 0) > 0 || (msg.usage?.perf?.tokens_per_second ?? 0) > 0))) && (
-        msg.role === 'assistant' ? <div className={s.answerModelStats} title={msg.provider_name || undefined}>
-          {msg.model_name && <span className={s.answerModelName}>{msg.model_name}</span>}
-          {usageStats}
-        </div> : <details className={s.messageUsageDetails}>
-          <summary>{displayedTokenCount} tk</summary>
-          {usageStats}
-        </details>
-      )}
-    </div>
-  );
-  const interruptedVoice = msg.usage?.conversation_interrupted;
-  const workContent = splitWorkContent(displayedVariantContent, msg.intermediate_messages);
-  const answer = isGenerating ? '' : workContent.answer;
-  // Use the committed variant, not the partial Markdown shown during the switch animation.
-  const topImages = useMemo(() => {
-    if (!msg.images?.length) return [];
-    const content = isEditing ? '' : splitWorkContent(msg.content, msg.intermediate_messages).answer;
-    return messageImageAttachments(msg.images, msg.role, content);
-  }, [msg.images, msg.role, msg.content, msg.intermediate_messages, isEditing]);
-  const openAnswerImage = useCallback((src: string) => {
-    const image = msg.images?.find(item => resolveImageUrl(item.url) === src);
-    onSetViewerImageSrc(src, image ? msg.id : undefined, image?.url);
-  }, [msg.images, msg.id, resolveImageUrl, onSetViewerImageSrc]);
-  const hasAnswerBody = Boolean(answer.trim() || msg.images?.length || msg.attachments?.length || isEditing);
-  const showReasoningDots = (isStreamingReasoning || isRegenerating) && !displayedVariantContent && !msg.tool_status;
-
-  return (
-    <div
-      className={`${s.messageGroup} ${msg.role === 'user' && isOwnUser ? s.messageGroupUser : msg.role === 'assistant' ? s.messageGroupAssistant : ''} ${reasoningOpen || isToolCallsOpen || isRegenHintOpen ? s.messageGroupRaised : ''} ${msg.archived ? s.messageArchived : ''}`}
-      data-editing={isEditing || undefined}
-      style={msg.role === 'user' && isOwnUser && isEditing ? { width: editingWidth } : undefined}
-      data-message-id={msg.id}
-    >
-      <div className={s.messageLayout} data-message-layout>
-        <MessageAvatar
-          visible={msg.role === 'assistant' || Boolean(promptImageSrc)}
-          imageUrl={promptImageSrc}
-          pixelated={!promptImageSrc}
-          live={msg.role === 'assistant' && isLiveAvatar}
-          thinking={msg.role === 'assistant' && isLiveAvatar && sending && !promptImageSrc}
-          chatId={chatId}
-          state={avatarState}
-          alt={msg.role === 'user' ? (authorName ?? t('chat.message.you')) : (msg.prompt_name || 'Chatter')}
-        />
-        <div className={s.messageColumn}>
-          {(msg.stream_error || interruptedVoice) && <div className={s.interruptedMessage} role="status">
-            {msg.stream_error || t('chat.composer.conversationInterrupted')}
-          </div>}
-      <div className={s.metaRow}>
-        <div className={s.metaRowLeft}>
-        <span className={s.messageIdentity}><span className={s.assistantName}>{msg.role === 'user' ? (authorName ?? t('chat.message.you')) : (msg.prompt_name || 'Chatter')}</span><time dateTime={new Date(msg.created_at * 1000).toISOString()} title={fullMessageDate(msg.created_at, locale)}>{messageClock(msg.created_at, locale)}</time>{msg.archived ? t('chat.message.archivedSuffix') : ''}</span>
-        </div>
-        <button className={s.msgKebabBtn} onClick={(e) => onMsgKebabClick(e, msg.id)} title={t('common.actions')}>
-          <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
-            <circle cx="8" cy="3" r="1.5" />
-            <circle cx="8" cy="8" r="1.5" />
-            <circle cx="8" cy="13" r="1.5" />
-          </svg>
-        </button>
-      </div>
-      {msg.role === 'assistant' && intuition && <IntuitionDisclosure snapshot={intuition} />}
-      {(hasReasoning || isStreamingReasoning) && <ReasoningDisclosure
-        content={msg.reasoning_content || ''}
-        streaming={isStreamingReasoning}
-        open={reasoningOpen}
-        onToggle={() => onToggleReasoning(msg.id)}
-        tokens={showTokens ? msg.reasoning_tokens : undefined}
-        onImageClick={onSetViewerImageSrc}
-      />}
-      {msg.role === 'assistant' && <WorkLog
-        key={`${msg.id}:${activeVariantIndex}`}
-        messages={workContent.messages}
-        entries={msg.work_log}
-        calls={msg.tool_calls}
-        subagents={msg.subagents}
-        showTokens={showTokens}
-        current={msg.tool_status}
-        generating={isGenerating}
-        draft={isGenerating ? workContent.answer : undefined}
-        onImageClick={onSetViewerImageSrc}
-      />}
-      <div className={s.bubbleWrap} data-empty-answer={msg.role === 'assistant' && !hasAnswerBody && !showReasoningDots || undefined}>
-        <motion.div
-          className={msg.role === 'user' && isOwnUser ? s.bubbleUser : s.bubble}
-          data-sent-text={msg.role === 'user' && isOwnUser && !isEditing && !msg.images?.length && !msg.attachments?.length && !msg.questionnaire_response || undefined}
-          data-answer-bubble={msg.role === 'assistant' && hasAnswerBody || undefined}
-          layout={isVariantMorphing ? 'size' : false}
-          transition={{ layout: { duration: 0.12, ease: 'easeOut' } }}
-        >
-          {topImages.length > 0 && (
-            <div className={s.messageImages}>
-              {topImages.map((img, i) => {
-                const fullSrc = resolveImageUrl(img.url);
-                const thumbSrc = resolveImageUrl(img.url, 560);
-                return (
-                  <div key={i} className={s.messageImageWrap}>
-                    <img className={`${s.messageImage} ${img.type !== 'user_photo' ? s.generatedMessageImage : ''}`} src={thumbSrc} alt={img.type === 'user_photo' ? t('chat.image.photoAlt') : t('chat.image.generatedAlt')} loading="lazy" onClick={() => onSetViewerImageSrc(fullSrc, msg.id, img.url)} />
-                    {msg.id > 0 && <button className={s.messageImageDelete} onClick={(e) => { e.stopPropagation(); onDeleteImage(msg.id, img.url); }} title={t('common.delete')}>
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                        <polyline points="3 6 5 6 21 6" />
-                        <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
-                      </svg>
-                    </button>}
-                    <button className={s.messageImageDownload} onClick={(e) => { e.stopPropagation(); onDownloadImage(fullSrc); }} title={t('common.download')}>
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                        <polyline points="7 10 12 15 17 10" />
-                        <line x1="12" y1="15" x2="12" y2="3" />
-                      </svg>
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-          {msg.attachments && msg.attachments.length > 0 && (
-            <div className={s.messageImages}>
-              {msg.attachments.map((att, i) => {
-                const downloadUrl = att.url ? resolveImageUrl(att.url) : null;
-                return (
-                  <div
-                    key={i}
-                    className={s.attachmentCard}
-                    role="button"
-                    tabIndex={0}
-                    onClick={() => onOpenAttachment(att)}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Enter' || event.key === ' ') {
-                        event.preventDefault();
-                        onOpenAttachment(att);
-                      }
-                    }}
-                  >
-                    <div className={s.attachmentIcon}>
-                      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-                        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-                        <polyline points="14 2 14 8 20 8" />
-                      </svg>
-                    </div>
-                    <div className={s.attachmentInfo}>
-                      <span className={s.attachmentName}>{att.name}</span>
-                      <span className={s.attachmentSize}>{att.size_bytes < 1024 * 1024 ? `${(att.size_bytes / 1024).toFixed(1)} KB` : `${(att.size_bytes / (1024 * 1024)).toFixed(1)} MB`}</span>
-                    </div>
-                    {downloadUrl && (
-                      <button className={s.attachmentDownload} onClick={(e) => { e.stopPropagation(); onDownloadImage(downloadUrl); }} title={t('common.download')}>
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                          <polyline points="7 10 12 15 17 10" />
-                          <line x1="12" y1="15" x2="12" y2="3" />
-                        </svg>
-                      </button>
-                    )}
-                    {msg.id > 0 && att.filename && (
-                      <button className={s.attachmentDelete} onClick={(e) => { e.stopPropagation(); onDeleteAttachment(msg.id, att.filename); }} title={t('common.delete')}>
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                          <polyline points="3 6 5 6 21 6" />
-                          <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
-                        </svg>
-                      </button>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          )}
-          {isEditing ? (
-            <MessageEditor draft={editingDraft} onSave={() => onSaveEdit(msg.id)} onCancel={onCancelEdit} />
-          ) : (
-            msg.role === 'assistant'
-              ? (
-                showReasoningDots ? (
-                  <div className={`${s.typingDots} ${isStreamingReasoning ? s.typingDotsStreaming : ''}`}>
-                    <span className={s.dot} />
-                    <span className={s.dot} />
-                    <span className={s.dot} />
-                  </div>
-                ) : (
-                  <div className={s.bubbleText}><MarkdownRenderer content={answer} highlightQuery={searchHighlightQuery} onImageClick={openAnswerImage} questionnaire={questionnaire} onMessageLink={onMessageLink} deferOffscreen={!isGenerating} /></div>
-                )
-              )
-              : msg.questionnaire_response ? <QuestionnaireResult response={msg.questionnaire_response} onImageClick={onSetViewerImageSrc} />
-                : <div className={s.bubbleTextPlain}>{renderHighlightedPlainText(msg.content, searchHighlightQuery)}</div>
-          )}
-        </motion.div>
-        <AnimatePresence>
-        </AnimatePresence>
-
-      </div>
-      {(msg.role === 'assistant' || msg.role === 'user') && !isEditing && <div
-        className={`${s.answerToolbar} ${isLastAssistant || isRegenHintOpen || isTtsPlaying ? s.answerToolbarVisible : ''}`}
-        data-answer-toolbar
-      >
-        {!isGenerating && !isRegenerating && msg.id > 0 && <>
-          <button type="button" className={s.playBtn} onClick={() => onCopyMessage(msg.id)} title={t('common.copy')}>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <rect x="9" y="9" width="13" height="13" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-            </svg>
-          </button>
-          {speakAction}
-          {msg.role === 'assistant' && regenerateActions}
-          {msg.role === 'assistant' && usageDetails}
-        </>}
-        {/* Keep the popup mounted while the toolbar buttons disappear on submit. */}
-        {msg.role === 'assistant' && isLastAssistant && canRegenerate && (
-          <>
-            {isRegenHintOpen && <div className={s.regenHintOverlay} onClick={onCloseRegenHint} />}
-            <AnimatePresence>
-              {isRegenHintOpen && (
-                <PopoverSurface className={s.regenHintPopup}>
-                  <RegenerationHint sending={sending} onClose={onCloseRegenHint}
-                    onSubmit={hint => onRegenerateWithHint(msg.id, hint)} />
-                </PopoverSurface>
-              )}
-            </AnimatePresence>
-          </>
-        )}
-      </div>}
-      {isLastAssistant && !isRegenerating && (msg.variant_count ?? 1) > 1 && (
-        <div className={s.messageVariants} aria-label={t('chat.message.variants')}>
-          <button
-            type="button"
-            className={s.messageVariantButton}
-            onClick={() => onActivateVariant(msg.id, (msg.variant_index ?? 0) - 1)}
-            disabled={variantSwitching || (msg.variant_index ?? 0) <= 0}
-            title={t('chat.message.previousVariant')}
-          >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <polyline points="15 18 9 12 15 6" />
-            </svg>
-          </button>
-          <span>{(msg.variant_index ?? 0) + 1} / {msg.variant_count}</span>
-          <button
-            type="button"
-            className={s.messageVariantButton}
-            onClick={() => onActivateVariant(msg.id, (msg.variant_index ?? 0) + 1)}
-            disabled={variantSwitching || (msg.variant_index ?? 0) >= (msg.variant_count ?? 1) - 1}
-            title={t('chat.message.nextVariant')}
-          >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <polyline points="9 18 15 12 9 6" />
-            </svg>
-          </button>
-        </div>
-      )}
-        </div>
-      </div>
-    </div>
-  );
-});
 
 function DictationPreview({ text }: { text: string }) {
   const end = useRef<HTMLSpanElement>(null);
@@ -1125,7 +336,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     } else { toast.dismiss(id); }
     wasUpdating.current = connection.serverUpdating;
   }, [notice, reconnectAttempt, connection.maxAttempts, connection.serverUpdating, notifyIfUpdating, t]);
-  const { user, setUser, logout } = useAuth();
+  const { user, logout } = useAuth();
   const appearanceProfile = useCurrentAppearance();
   const appearancePreview = useSyncExternalStore(subscribeAppearancePreview, getAppearancePreview);
   const appearanceTheme = useAppearanceShellTheme();
@@ -1162,7 +373,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   const layouts = useChatLayouts();
   const [layoutPreview, setLayoutPreview] = useState<{ profile: ChatLayoutProfile; proposalId?: string }>();
   const themeSettings = useThemeSettings(appearanceShell ? appearanceProfile?.id ?? 'preview' : null, () => {
-    setShowSettings(false); logout(); navigate('/login', { replace: true });
+    settingsDialog.set(null); logout(); navigate('/login', { replace: true });
   },(chatId,open)=>{
     const scope=libraryScopeRef.current,epoch=libraryEpochRef.current;
     void (async()=>{
@@ -1180,99 +391,6 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   }, [user?.id, api.API_BASE]);
   const showTokens = user?.ui_settings?.show_tokens !== false;
   const diceRollEnabled = Boolean(user?.ui_settings?.dice_roll_enabled);
-
-  // ── Token-streaming infrastructure ──
-  // Глобальный буфер для стрим-токенов. Переиспользуется между обычной отправкой,
-  // regenerate и regenerate-with-hint. Каждая новая генерация вызывает
-  // streamAppenderRef.current.reset() перед началом.
-  //
-  // rAF-троттлинг группирует множество setState-обновлений в одно на кадр,
-  // чтобы избежать дребезга при ~20 FPS потока токенов от бэкенда.
-  const streamAppenderRef = useRef({
-    textBuffer: '',
-    reasoningBuffer: '',
-    rafScheduled: false,
-    tempAssistantId: 0,
-    assistantMsgCreated: false,
-    setShowTyping: ((_v: boolean) => {}) as (v: boolean) => void,
-    setMessages: ((_updater: (prev: api.Message[]) => api.Message[]) => []) as React.Dispatch<React.SetStateAction<api.Message[]>>,
-    rafId: 0 as number | null,
-
-    reset(tempAssistantId: number, setShowTypingFn: (v: boolean) => void, setMessagesFn: React.Dispatch<React.SetStateAction<api.Message[]>>) {
-      // Если был запланирован rAF — сбрасываем, иначе старый flush может запуститься после reset
-      if (this.rafId !== null) cancelAnimationFrame(this.rafId);
-      this.textBuffer = '';
-      this.reasoningBuffer = '';
-      this.rafScheduled = false;
-      this.tempAssistantId = tempAssistantId;
-      this.assistantMsgCreated = false;
-      this.setShowTyping = setShowTypingFn;
-      this.setMessages = setMessagesFn;
-      this.rafId = null;
-    },
-
-    flush() {
-      this.rafScheduled = false;
-      this.rafId = null;
-      const text = this.textBuffer;
-      const reasoning = this.reasoningBuffer;
-      this.textBuffer = '';
-      this.reasoningBuffer = '';
-      if (!text && !reasoning) return;
-
-      if (!this.assistantMsgCreated) {
-        this.assistantMsgCreated = true;
-        this.setShowTyping(false);
-        const initText = text;
-        const initReasoning = reasoning || undefined;
-        this.setMessages((prev) => [...prev, {
-          id: this.tempAssistantId,
-          role: 'assistant' as const,
-          content: initText,
-          reasoning_content: initReasoning ?? null,
-          created_at: Math.floor(Date.now() / 1000),
-        }]);
-        return;
-      }
-
-      const tid = this.tempAssistantId;
-      const dt = text;
-      const dr = reasoning;
-      this.setMessages((prev) => prev.map(m => {
-        if (m.id !== tid) return m;
-        const next: api.Message = { ...m };
-        if (dt) next.content = (m.content || '') + dt;
-        if (dr) next.reasoning_content = (m.reasoning_content || '') + dr;
-        return next;
-      }));
-    },
-
-    scheduleFlush() {
-      if (this.rafScheduled) return;
-      this.rafScheduled = true;
-      this.rafId = requestAnimationFrame(() => this.flush());
-    },
-
-    appendText(text: string) {
-      if (!text) return;
-      this.textBuffer += text;
-      this.scheduleFlush();
-    },
-
-    appendReasoning(text: string) {
-      if (!text) return;
-      this.reasoningBuffer += text;
-      this.scheduleFlush();
-    },
-
-    /** Принудительный синхронный flush — вызвать перед onDone/onError. */
-    flushNow() {
-      if (this.rafId !== null) cancelAnimationFrame(this.rafId);
-      this.rafId = null;
-      this.rafScheduled = false;
-      this.flush();
-    },
-  });
 
   const [chats, setChats] = useState<api.ChatInfo[]>([]);
   const chatsRef = useRef(chats);
@@ -1301,6 +419,8 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     setChats(next);
   }, []);
   const desktopView=useDesktopChatView(JSON.stringify([api.API_BASE,user?.id??null]),viewId);
+  const dialogs = useChatDialogs(desktopView, Boolean(appearanceShell && shellOpen));
+  const { settings: settingsDialog, viewer, openMessageImage, openAttachment, requestImageDelete } = dialogs;
   const viewChatId=desktopView.chatId,setViewChatId=desktopView.select;
   const tabsEnabled = layout.chatSide === 'top';
   const workspace = useChatWorkspace(JSON.stringify(viewId==='main'?[api.API_BASE,user?.id??null]:[api.API_BASE,user?.id??null,viewId]), viewChatId, chats, tabsEnabled);
@@ -1392,7 +512,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
       sendWatchdogTimersRef.current.delete(chatId);
     }
   }, []);
-  const { unreadByChat, incrementUnread, markAsRead, getUnread } = useUnreadChats();
+  const { incrementUnread, markAsRead, getUnread } = useUnreadChats();
   const [messages, setMessages] = useDesktopChatValue<ChatPageMessage[]>(desktopView,"messages",()=>([]));
   const messagesRef = useRef<api.Message[]>(messages);
   messagesRef.current = messages;
@@ -1540,7 +660,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   const sectionPagingRef = useRef<Record<ChatSectionKey, ChatSectionPaging>>({} as Record<ChatSectionKey, ChatSectionPaging>);
   const chatListGenerationRef = useRef(0);
   const chatListScopeRef = useRef<string | null>(null);
-  const [showAttachModal, setShowAttachModal] = useDesktopChatValue(desktopView,'attach-modal',()=>false);
+  const setShowAttachModal = dialogs.attach.set;
   const [attachedImages, setAttachedImages] = useDesktopChatValue<ImageItem[]>(desktopView,'images',()=>[],items=>items.forEach(image=>URL.revokeObjectURL(image.preview)),true);
   const [attachedDocuments, setAttachedDocuments] = useDesktopChatValue<DocumentItem[]>(desktopView,'documents',()=>[],undefined,true);
   const [preparingAttachments, setPreparingAttachments] = useState(false);
@@ -1554,7 +674,9 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     return id;
   }, []);
   const [draggingFiles, setDraggingFiles] = useState(false);
-  const [contextMenuChatId, setContextMenuChatId] = useState<number | null>(null);
+  const { chatAnchor, messageAnchor, closeChatMenu, closeMsgMenu, handleKebabClick, handleMsgKebabClick } = useChatContextMenus(viewChatId);
+  const contextMenuChatId = chatAnchor?.id ?? null;
+  const msgMenuId = messageAnchor?.id ?? null;
   const [isRecording, setIsRecording] = useState(false);
   const [isTranscribing, setIsTranscribing] = useState(false);
   const voiceInputActive = isRecording || isTranscribing;
@@ -1597,7 +719,6 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   });
   const diceAnimTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
-  const [contextMenuPos, setContextMenuPos] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [chatFolders, setChatFolders] = useState<api.ChatFolder[]>([]);
   const [unfiledChatCount, setUnfiledChatCount] = useState(0);
   const [demoFolderMenuId, setDemoFolderMenuId] = useState<number | null>(null);
@@ -1612,7 +733,6 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   });
   const [demoDraggingChatId, setDemoDraggingChatId] = useState<number | null>(null);
   const [demoDraggingChatSize, setDemoDraggingChatSize] = useState<{ width: number; height: number } | null>(null);
-  const [demoMoveMenuOpen, setDemoMoveMenuOpen] = useState(false);
   const [demoPromptFilter, setDemoPromptFilter] = useState('all');
   const [demoModelFilter, setDemoModelFilter] = useState('all');
   const [demoFilesFilter, setDemoFilesFilter] = useState(false);
@@ -1624,36 +744,16 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   const [roomMode, setRoomMode] = useDesktopChatValue<'manual' | 'round'>(desktopView,"roomMode",()=>('manual'));
   const [nextRoomParticipant, setNextRoomParticipant] = useDesktopChatValue<number | null>(desktopView,"nextRoomParticipant",()=>(null));
   const [roomAutoRespond, setRoomAutoRespond] = useDesktopChatValue(desktopView,"roomAutoRespond",()=>(true));
-  const [draggingRoomParticipantId, setDraggingRoomParticipantId] = useState<number | null>(null);
-  const [draggingRoomMemberId, setDraggingRoomMemberId] = useState<number | null>(null);
-  const [draggingRoomParticipantSize, setDraggingRoomParticipantSize] = useState<{ width: number; height: number } | null>(null);
-  const [roomParticipantMenuId, setRoomParticipantMenuId] = useState<number | null>(null);
-  const [changingRoomParticipantPromptId, setChangingRoomParticipantPromptId] = useState<number | null>(null);
-  const [renamingRoomParticipantId, setRenamingRoomParticipantId] = useState<number | null>(null);
-  const renamingRoomParticipantName = useChatDraft();
   const [roomCharacters, setRoomCharacters] = useDesktopChatValue<api.ChatAgent[]>(desktopView,"roomCharacters",()=>([]));
   const [roomMembers, setRoomMembers] = useDesktopChatValue<api.ChatMember[]>(desktopView,"roomMembers",()=>([]));
-  const [addParticipantKind, setAddParticipantKind] = useState<'choose' | 'bot' | 'human' | null>(null);
-  const [inviteLink, setInviteLink] = useState<string | null>(null);
-  const [inviteCopied, setInviteCopied] = useState(false);
-  const [roomMemberMenuId, setRoomMemberMenuId] = useState<number | null>(null);
-  const [roomInvitesOpen, setRoomInvitesOpen] = useState(false);
   const [roomInvites, setRoomInvites] = useState<api.RoomInvite[]>([]);
   const [roomInvitesLoading, setRoomInvitesLoading] = useState(false);
-  const [joinRoomOpen, setJoinRoomOpen] = useState(false);
-  const joinRoomLink = useChatDraft();
-  const [joinRoomBusy, setJoinRoomBusy] = useState(false);
-  const [roomPrompts, setRoomPrompts] = useState<PromptOption[]>([]);
   const [chatFilterOptions, setChatFilterOptions] = useState<{ prompts: Array<{ id: number; name: string }>; models: string[] }>({ prompts: [], models: [] });
-  const [msgMenuId, setMsgMenuId] = useState<number | null>(null);
-  const [msgMenuPos, setMsgMenuPos] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
-  const msgMenuTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [editingMsgId, setEditingMsgId] = useState<number | null>(null);
   const editingDraft = useChatDraft();
   const [editingWidth, setEditingWidth] = useState<number>();
   const [renamingChatId, setRenamingChatId] = useState<number | null>(null);
   const renamingTitle = useChatDraft();
-  const [deletingChatId, setDeletingChatId] = useState<number | null>(null);
 
   useEffect(() => {
     if (!demoFolderMenuId) return;
@@ -1661,27 +761,6 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     window.addEventListener('click', closeFolderMenu);
     return () => window.removeEventListener('click', closeFolderMenu);
   }, [demoFolderMenuId]);
-  useEffect(() => {
-    if (!roomParticipantMenuId) return;
-    const closeParticipantMenu = () => setRoomParticipantMenuId(null);
-    window.addEventListener('click', closeParticipantMenu);
-    return () => window.removeEventListener('click', closeParticipantMenu);
-  }, [roomParticipantMenuId]);
-  useEffect(() => {
-    if (!roomMemberMenuId) return;
-    const closeMemberMenu = () => setRoomMemberMenuId(null);
-    window.addEventListener('click', closeMemberMenu);
-    return () => window.removeEventListener('click', closeMemberMenu);
-  }, [roomMemberMenuId]);
-  useEffect(() => {
-    if (addParticipantKind === null && inviteLink === null && changingRoomParticipantPromptId === null) return;
-    const closePromptPicker = () => {
-      setAddParticipantKind(null);
-      setChangingRoomParticipantPromptId(null);
-    };
-    window.addEventListener('click', closePromptPicker);
-    return () => window.removeEventListener('click', closePromptPicker);
-  }, [addParticipantKind, inviteLink, changingRoomParticipantPromptId]);
   const applyRoom = useCallback((room: api.ChatRoom) => {
     setRoomCreated(room.enabled);
     setRoomMode(room.response_mode);
@@ -1702,11 +781,6 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   },[applyRoom, user?.id, api.API_BASE, setViewChatId, setMessages]);
   useEffect(() => {
     let cancelled = false;
-    setAddParticipantKind(null);
-    setChangingRoomParticipantPromptId(null);
-    setRoomParticipantMenuId(null);
-    setRenamingRoomParticipantId(null);
-    renamingRoomParticipantName.set('');
     setRoomSaving(false);
     if (!viewChatId) {
       applyRoom({ enabled: false, response_mode: 'manual', auto_respond: true, next_agent_id: null, agents: [], members: [] });
@@ -1727,20 +801,6 @@ function DesktopChatPage({viewId}:{viewId:string}) {
       });
     return () => { cancelled = true; };
   }, [viewChatId, applyRoom, setRoomLoading, setRoomSaving]);
-  useEffect(() => {
-    if ((addParticipantKind !== 'bot' && changingRoomParticipantPromptId === null) || roomPrompts.length > 0) return;
-    let cancelled = false;
-    void api.getPrompts()
-      .then((result) => {
-        if (cancelled) return;
-        setRoomPrompts([
-          ...result.prompts.map(({ id, name, description }) => ({ id, name, description, kind: 'default' as const })),
-          ...result.custom_prompts.map(({ id, name, description }) => ({ id, name, description, kind: 'custom' as const })),
-        ]);
-      })
-      .catch((error) => console.error('Failed to load room prompts:', error));
-    return () => { cancelled = true; };
-  }, [addParticipantKind, changingRoomParticipantPromptId, roomPrompts.length]);
   const messagesScrollRef = useRef<ChatMessagesScrollHandle>(null);
   const pendingMessageJumpRef = useRef<{ chatId: number; messageId: number; query?: string; onMissing?: () => void } | null>(null);
   const suppressNextMessageAutoScrollRef = useRef(false);
@@ -1772,56 +832,24 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<api.ChatSearchResult[]>([]);
   const [searchLoading, setSearchLoading] = useState(false);
-  const chatFindInputRef = useRef<HTMLInputElement>(null);
-  const chatFindDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const chatFindRequestRef = useRef(0);
-  const [chatFindOpen, setChatFindOpen] = useState(false);
-  const chatFindDraft = useChatDraft();
-  const [chatFindQuery, setChatFindQuery] = useState('');
-  const [chatFindResults, setChatFindResults] = useState<api.CurrentChatMessageSearchResult[]>([]);
-  const [chatFindIndex, setChatFindIndex] = useState(-1);
-  const [showSettings, setShowSettings] = useState(false);
   useEffect(() => {
     if (!appearancePreview) return;
-    setShowSettings(false);
+    settingsDialog.set(null);
     setLibraryOpen(false);
     setShellView('home');
     setShellOpen(Boolean(appearancePreview.shell));
-  }, [appearancePreview?.id, Boolean(appearancePreview)]);
-  const [settingsTarget, setSettingsTarget] = useState<(NonNullable<ReturnType<typeof nativeSettingsTarget>> & {widgetProjectId?: string}) | null>(null);
-  useEffect(() => { if (!showSettings) setSettingsTarget(null); }, [showSettings]);
+  }, [appearancePreview?.id, Boolean(appearancePreview), settingsDialog]);
   useEffect(() => {
     const open = (event: Event) => {
       if (!desktopView.isFocused()) return;
       const target = nativeSettingsTarget('widgets', undefined, user?.is_admin === 1 || user?.role === 'admin', t);
       if (!target) return;
-      setSettingsTarget({ ...target, widgetProjectId: (event as CustomEvent<{projectId?: string}>).detail?.projectId });
-      setShowSettings(true);
+      settingsDialog.set({ ...target, widgetProjectId: (event as CustomEvent<{projectId?: string}>).detail?.projectId });
     };
     window.addEventListener(OPEN_WIDGET_SETTINGS_EVENT, open);
     return () => window.removeEventListener(OPEN_WIDGET_SETTINGS_EVENT, open);
-  }, [desktopView.focus, user?.is_admin, user?.role, t]);
-  const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
+  }, [settingsDialog, desktopView.isFocused, user?.is_admin, user?.role, t]);
   const [notificationsEnabled, setNotificationsEnabledState] = useState(true);
-  const [viewerImageSrc, setViewerImageSrc] = useState<string | null>(null);
-  const [viewerAttachment, setViewerAttachment] = useState<api.MessageAttachment | null>(null);
-  const [viewerImageMsgId, setViewerImageMsgId] = useState<number | null>(null);
-  const [viewerImageUrl, setViewerImageUrl] = useState<string | null>(null);
-  const openMarkdownImage = useCallback((src: string) => {
-    setViewerImageSrc(src);
-    setViewerImageMsgId(null);
-    setViewerImageUrl(null);
-  }, []);
-  const [imageDeleteTarget, setImageDeleteTarget] = useState<{ messageId: number; url: string } | null>(null);
-  const [deletingImage, setDeletingImage] = useState(false);
-  const openMessageImage = useCallback((src: string, messageId?: number, url?: string) => {
-    setViewerImageSrc(src);
-    setViewerImageMsgId(messageId ?? null);
-    setViewerImageUrl(url ?? null);
-  }, []);
-  const requestImageDelete = useCallback((messageId: number, url: string) => {
-    setImageDeleteTarget({ messageId, url });
-  }, []);
   const [ttsPlayingId, setTtsPlayingId] = useState<number | null>(null);
   const [ttsPlayback, setTtsPlayback] = useState<TtsPlaybackState>(ttsGetPlaybackState);
   const [pendingMacros, setPendingMacros] = useState<Array<{ title: string; description?: string; commands: string[] }>>([]);
@@ -2713,7 +1741,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
       selectChat(res.chat_id);
       if (draft !== undefined) {
         setInput(draft);
-        setShowSettings(false);
+        settingsDialog.set(null);
       }
       void refreshChatListMetadata();
     } catch (err) {
@@ -4037,6 +3065,18 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     }
   }, [expectedTypingIdentity, viewChatId, sending, user?.id, preferredModel, roomCreated, armSendWatchdog, clearSendWatchdog, promoteChat, loadChats, setMessages, setSending, setShowTyping, setTypingIdentity]);
 
+  // Keep the shared form data stable when unrelated UI changes.
+  const questionnaireResponses = useMemo(() => messages.flatMap(message =>
+    message.id > 0 && message.role === 'user' && message.user_id === user?.id && message.questionnaire_response
+      ? [message.questionnaire_response] : []
+  ), [messages, user?.id]);
+  const questionnaires = useMemo(() => ({
+    scope: composerScope,
+    responses: questionnaireResponses,
+    disabled: sending || switchingVariantId !== null,
+    onSubmit: handleQuestionnaireSubmit,
+  }), [composerScope, questionnaireResponses, sending, switchingVariantId, handleQuestionnaireSubmit]);
+
   const [followupState, setFollowupState] = useState<{ epoch: number; items: Awaited<ReturnType<typeof api.getChatFollowup>> }>();
   const [followupEdit, setFollowupEdit] = useState<{ epoch: number; id: string; originalText: string; draft: DesktopChatAtom<string>; unavailable?: boolean }>();
   const [followupBusyEpoch, setFollowupBusyEpoch] = useState<number>();
@@ -4620,7 +3660,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
 
   const handleDeleteAttachment = useCallback(async (messageId: number, filename: string) => {
     if (!viewChatId) return;
-    setViewerAttachment(current => current?.filename === filename ? null : current);
+    viewer.set(current => current?.kind === 'document' && current.attachment.filename === filename ? null : current);
     // Optimistic: remove from UI immediately
     setMessages(prev => prev.map(m => {
       if (m.id !== messageId || !m.attachments) return m;
@@ -4637,57 +3677,23 @@ function DesktopChatPage({viewId}:{viewId:string}) {
       const data = await api.getMessages(viewChatId);
       setMessages(data.messages);
     }
-  }, [viewChatId, setMessages]);
-
-  useEffect(() => {
-    if (!viewerAttachment) return;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if(!desktopView.isFocused())return;
-      if (event.key === 'Escape') setViewerAttachment(null);
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [viewerAttachment]);
+  }, [viewChatId, setMessages, viewer, t]);
 
   const performLogout = () => {
-    setShowLogoutConfirm(false);
     logout();
     navigate('/login', { replace: true });
   };
-  const handleLogout = () => setShowLogoutConfirm(true);
   const toggleNotifications = () => {
     void window.electronAPI.setNotificationsEnabled(!notificationsEnabled)
       .then(setNotificationsEnabledState)
       .catch(() => toast.error(t('settings.toasts.saveSettingFailed')));
   };
 
-  const closeMsgMenu = useCallback(() => {
-    setMsgMenuId(null);
-    if (msgMenuTimerRef.current) { clearTimeout(msgMenuTimerRef.current); msgMenuTimerRef.current = null; }
-  }, []);
-
-  // Close context menu on outside click
-  useEffect(() => {
-    const close = () => { setContextMenuChatId(null); setDemoMoveMenuOpen(false); closeMsgMenu(); };
-    if (contextMenuChatId !== null || msgMenuId !== null) {
-      document.addEventListener('click', close);
-      return () => document.removeEventListener('click', close);
-    }
-  }, [contextMenuChatId, msgMenuId, closeMsgMenu]);
-
-  const handleKebabClick = (e: React.MouseEvent, chatId: number) => {
-    e.stopPropagation();
-    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    setContextMenuPos({ x: rect.right, y: rect.bottom });
-    setDemoMoveMenuOpen(false);
-    setContextMenuChatId(chatId);
-  };
-
   const handleStartRename = (chatId: number) => {
     const chat = chats.find(c => c.id === chatId);
     setRenamingChatId(chatId);
     renamingTitle.set(chat?.title || '');
-    setContextMenuChatId(null);
+    closeChatMenu();
   };
 
   const renameSidebarChat = (chatId: number, value: string) => runLibraryMutation(`chat:${chatId}:rename`, async current => {
@@ -4712,15 +3718,15 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   };
 
   const handleStartDelete = (chatId: number) => {
-    setDeletingChatId(chatId);
-    setContextMenuChatId(null);
+    dialogs.confirm.set({ kind: 'deleteChat', chatId });
+    closeChatMenu();
   };
 
   // Delete and leave share sidebar counts, paging and active-conversation cleanup.
   const removeSidebarChat = (chatId: number, leave: boolean) => runLibraryMutation(`chat:${chatId}:${leave ? 'leave' : 'delete'}`, async current => {
     const chat = chats.find(chat => chat.id === chatId);
     if (!chat || (leave ? chat.is_owner !== false : chat.is_owner === false)) return false;
-    setContextMenuChatId(null);
+    closeChatMenu();
     if (leave) await api.leaveRoom(chatId); else await api.deleteChat(chatId);
     if (!current()) return;
     setSearchResults(previous => previous.filter(result => result.chat_id !== chatId));
@@ -4757,14 +3763,10 @@ function DesktopChatPage({viewId}:{viewId:string}) {
       void refreshChatListMetadata();
   });
   const handleLeaveRoomFromSidebar = (chatId: number) => removeSidebarChat(chatId, true);
-  const handleConfirmDelete = async () => {
-    if (deletingChatId && await removeSidebarChat(deletingChatId, false)) setDeletingChatId(null);
-  };
-
   const setSidebarBotHidden = (chatId: number, hidden: boolean) => runLibraryMutation(`chat:${chatId}:setBotHidden`, async current => {
     const chat = chats.find(chat => chat.id === chatId);
     if (!chat) return false;
-    setContextMenuChatId(null);
+    closeChatMenu();
     const previous = Boolean(chat.bot_hidden);
     if (previous === hidden) return;
     setChats(chats => chats.map(chat => chat.id === chatId ? { ...chat, bot_hidden: hidden } : chat));
@@ -4777,7 +3779,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   const handleToggleBotHidden = (chatId: number) => setSidebarBotHidden(chatId, !chats.find(chat => chat.id === chatId)?.bot_hidden);
 
   const handleExportChat = (chatId: number) => runLibraryMutation(`chat:${chatId}:downloadDocx`, async current => {
-    setContextMenuChatId(null);
+    closeChatMenu();
     const chat = chats.find(chat => chat.id === chatId);
     if (!chat) return false;
     const chatName = chat.title || t('chat.export.defaultTitle');
@@ -4794,24 +3796,6 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     if (current() && result && !result.canceled) toast.success(t('chat.toasts.chatSaved'));
     return !result?.canceled;
   }, t('chat.toasts.chatExportFailed'));
-
-  const startMsgMenuTimer = useCallback(() => {
-    if (msgMenuTimerRef.current) clearTimeout(msgMenuTimerRef.current);
-    msgMenuTimerRef.current = setTimeout(() => setMsgMenuId(null), 1000);
-  }, []);
-
-  const resetMsgMenuTimer = useCallback(() => {
-    if (msgMenuTimerRef.current) clearTimeout(msgMenuTimerRef.current);
-  }, []);
-
-  const handleMsgKebabClick = useCallback((e: React.MouseEvent, messageId: number) => {
-    e.stopPropagation();
-    if (msgMenuTimerRef.current) clearTimeout(msgMenuTimerRef.current);
-    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    setMsgMenuPos({ x: rect.right + 4, y: rect.top });
-    setMsgMenuId(messageId);
-    msgMenuTimerRef.current = setTimeout(() => setMsgMenuId(null), 1000);
-  }, []);
 
   const handleDeleteMessage = async (messageId: number) => {
     if (!viewChatId) return;
@@ -5178,32 +4162,13 @@ function DesktopChatPage({viewId}:{viewId:string}) {
 
   // ── Search ──────────────────────────────────────────────────────────────
 
-  const closeChatFind = useCallback(() => {
-    chatFindRequestRef.current += 1;
-    if (chatFindDebounceRef.current) {
-      clearTimeout(chatFindDebounceRef.current);
-      chatFindDebounceRef.current = null;
-    }
+  const clearSearchHighlight = useCallback(() => {
     if (searchHighlightTimerRef.current) {
       clearTimeout(searchHighlightTimerRef.current);
       searchHighlightTimerRef.current = null;
     }
-    setChatFindOpen(false);
-    chatFindDraft.set('');
-    setChatFindQuery('');
-    setChatFindResults([]);
-    setChatFindIndex(-1);
     setHighlightedMessageId(null);
     setHighlightedMessageQuery('');
-  }, [chatFindDraft]);
-
-  const openChatFind = useCallback(() => {
-    if (viewChatIdRef.current === null) return;
-    setChatFindOpen(true);
-    requestAnimationFrame(() => {
-      chatFindInputRef.current?.focus();
-      chatFindInputRef.current?.select();
-    });
   }, []);
 
   const jumpToCurrentChatMessage = useCallback((messageId: number, onMissing?: () => void) => {
@@ -5256,68 +4221,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     }
   }, [jumpToCurrentChatMessage, t, setViewChatId]);
 
-  const navigateChatFind = useCallback((direction: 1 | -1) => {
-    if (!chatFindResults.length) return;
-    const nextIndex = chatFindIndex < 0
-      ? (direction === 1 ? 0 : chatFindResults.length - 1)
-      : (chatFindIndex + direction + chatFindResults.length) % chatFindResults.length;
-    setChatFindIndex(nextIndex);
-    jumpToCurrentChatMessage(chatFindResults[nextIndex].message_id);
-  }, [chatFindIndex, chatFindResults, jumpToCurrentChatMessage]);
-
-  useEffect(() => {
-    const handleFindShortcut = (event: KeyboardEvent) => {
-      if(!desktopView.isFocused())return;
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') {
-        if (viewChatIdRef.current === null) return;
-        event.preventDefault();
-        event.stopPropagation();
-        openChatFind();
-        return;
-      }
-      if (event.key === 'Escape' && chatFindOpen) {
-        event.preventDefault();
-        closeChatFind();
-      }
-    };
-
-    window.addEventListener('keydown', handleFindShortcut, true);
-    return () => window.removeEventListener('keydown', handleFindShortcut, true);
-  }, [chatFindOpen, closeChatFind, openChatFind]);
-
-  useEffect(() => {
-    closeChatFind();
-  }, [viewChatId, closeChatFind]);
-
-  const handleChatFindChange = (value: string) => {
-    if (chatFindDebounceRef.current) clearTimeout(chatFindDebounceRef.current);
-    const query = value.trim();
-    const chatId = viewChatId;
-    const requestId = ++chatFindRequestRef.current;
-
-    // Invalidate stale matches immediately. Only publish a query with its results.
-    if (chatFindResults.length) setChatFindResults([]);
-    if (chatFindIndex !== -1) setChatFindIndex(-1);
-    if (chatFindQuery) setChatFindQuery('');
-    if (!chatFindOpen || chatId === null || !query) return;
-    chatFindDebounceRef.current = setTimeout(async () => {
-      try {
-        const response = await api.searchCurrentChatMessages(chatId, query);
-        if (requestId !== chatFindRequestRef.current || viewChatIdRef.current !== chatId) return;
-        setChatFindQuery(query);
-        setChatFindResults(response.results);
-        const firstResult = response.results[0];
-        setChatFindIndex(firstResult ? 0 : -1);
-        if (firstResult) jumpToCurrentChatMessage(firstResult.message_id);
-      } catch (error) {
-        if (requestId !== chatFindRequestRef.current) return;
-        setChatFindQuery(query);
-        console.error('Current chat search failed:', error);
-        setChatFindResults([]);
-        setChatFindIndex(-1);
-      }
-    }, 250);
-  };
+  const chatFind = useChatFind(desktopView.controller, jumpToCurrentChatMessage, clearSearchHighlight);
 
   const handleSearchChange = useCallback((value: string,patch?:import('../../main/appearance-shell-types').AppearanceChatFilters) => {
     const filters=getCurrentChatFilters();
@@ -5379,7 +4283,6 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   useEffect(() => {
     return () => {
       if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
-      if (chatFindDebounceRef.current) clearTimeout(chatFindDebounceRef.current);
       if (searchHighlightTimerRef.current) clearTimeout(searchHighlightTimerRef.current);
     };
   }, []);
@@ -5404,10 +4307,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     size_bytes: number;
   }) => {
     if (attachment.mime_type.toLowerCase().startsWith('image/')) {
-      setViewerAttachment(null);
-      setViewerImageSrc(resolveImageUrl(attachment.url));
-      setViewerImageMsgId(null);
-      setViewerImageUrl(null);
+      openMessageImage(resolveImageUrl(attachment.url));
       return;
     }
 
@@ -5423,15 +4323,14 @@ function DesktopChatPage({viewId}:{viewId:string}) {
       // Keep the encoded filename when the URL contains malformed escaping.
     }
 
-    setViewerAttachment({
+    openAttachment({
       ...attachment,
       filename: existingAttachment?.filename || filename,
       extracted_text: existingAttachment?.extracted_text || '',
     });
-  }, [messages, resolveImageUrl]);
+  }, [messages, resolveImageUrl, openMessageImage, openAttachment]);
 
   const handleDeleteImage = useCallback(async (messageId: number, url: string) => {
-    setDeletingImage(true);
     try {
       await api.deleteMessageImage(messageId, url);
       // Убираем картинку из messages
@@ -5440,17 +4339,13 @@ function DesktopChatPage({viewId}:{viewId:string}) {
         const filtered = m.images.filter(img => img.url !== url);
         return { ...m, images: filtered.length > 0 ? filtered : undefined };
       }));
-      setImageDeleteTarget(null);
-      setViewerImageSrc(null);
-      setViewerImageMsgId(null);
-      setViewerImageUrl(null);
+      return true;
     } catch (err) {
       console.error('Failed to delete image:', err);
       toast.error(t('chat.toasts.imageDeleteFailed'));
-    } finally {
-      setDeletingImage(false);
+      return false;
     }
-  }, [setMessages]);
+  }, [setMessages, t]);
 
   const handleToggleReasoning = useCallback((messageId: number) => {
     setOpenReasoningId((current) => current === messageId ? null : messageId);
@@ -5656,8 +4551,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     if (!chats.some(chat => chat.id === chatId) || folderId !== null && !chatFolders.some(folder => folder.id === folderId)) return false;
     const previousFolderId = chats.find((chat) => chat.id === chatId)?.folder_id ?? null;
     if (previousFolderId === folderId) {
-      setDemoMoveMenuOpen(false);
-      setContextMenuChatId(null);
+      closeChatMenu();
       return;
     }
     const adjustCounts = (from: number | null, to: number | null) => {
@@ -5688,8 +4582,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     adjustCounts(previousFolderId, folderId);
     setChats((current) => current.map((chat) => chat.id === chatId ? { ...chat, folder_id: folderId } : chat));
     if (folderId !== null) setDemoExpandedFolders((current) => ({ ...current, [folderId]: true }));
-    setDemoMoveMenuOpen(false);
-    setContextMenuChatId(null);
+    closeChatMenu();
     try {
       await api.moveChatToFolder(chatId, folderId);
       if (current()) {
@@ -5723,15 +4616,6 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     void moveDemoChat(chatId, folderId);
   };
 
-  const getRoomAvatarClass = (participantId: number) => {
-    const variant = Math.abs(participantId) % 3;
-    if (variant === 1) return s.roomAvatarAlice;
-    if (variant === 2) return s.roomAvatarDetective;
-    return s.roomAvatarVega;
-  };
-
-  const getRoomInitial = (name: string) => name.trim().charAt(0).toUpperCase() || 'C';
-
   const removeRoomCharacter = async (participantId: number) => {
     if (!viewChatId || roomSaving) return;
     const chatId = viewChatId;
@@ -5740,7 +4624,6 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     const nextCharacters = previousCharacters.filter((participant) => participant.id !== participantId);
     setRoomCharacters(nextCharacters);
     setNextRoomParticipant((selected) => selected === participantId ? (nextCharacters[0]?.id ?? null) : selected);
-    setRoomParticipantMenuId(null);
     setRoomSaving(true);
     try {
       const { room } = await api.removeChatAgent(chatId, participantId);
@@ -5760,7 +4643,6 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   const addRoomCharacter = async (promptId: number) => {
     if (!viewChatId || roomSaving) return;
     const chatId = viewChatId;
-    setAddParticipantKind(null);
     setRoomSaving(true);
     try {
       const { room } = await api.addChatAgent(chatId, promptId);
@@ -5773,49 +4655,15 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     }
   };
 
-  const startRoomCharacterRename = (participant: api.ChatAgent) => {
-    setRoomParticipantMenuId(null);
-    setRenamingRoomParticipantId(participant.id);
-    renamingRoomParticipantName.set(participant.name);
-  };
-
-  const finishRoomCharacterRename = async () => {
-    if (!viewChatId || !renamingRoomParticipantId || roomSaving) return;
+  const updateRoomCharacter = async (participantId: number, patch: Parameters<typeof api.updateChatAgent>[2]) => {
+    if (!viewChatId || roomSaving) return;
     const chatId = viewChatId;
-    const participantId = renamingRoomParticipantId;
-    const nextName = renamingRoomParticipantName.read().trim();
-    setRenamingRoomParticipantId(null);
-    renamingRoomParticipantName.set('');
-    if (!nextName) return;
     setRoomSaving(true);
     try {
-      const { room } = await api.updateChatAgent(chatId, participantId, { name: nextName });
+      const { room } = await api.updateChatAgent(chatId, participantId, patch);
       if (viewChatIdRef.current === chatId) applyRoom(room);
     } catch (error) {
-      console.error('Failed to rename chat agent:', error);
-      if (viewChatIdRef.current === chatId) toast.error(t('auth.error.generic'));
-    } finally {
-      if (viewChatIdRef.current === chatId) setRoomSaving(false);
-    }
-  };
-
-  const startRoomCharacterPromptChange = (participantId: number) => {
-    setRoomParticipantMenuId(null);
-    setAddParticipantKind(null);
-    setChangingRoomParticipantPromptId(participantId);
-  };
-
-  const changeRoomCharacterPrompt = async (promptId: number) => {
-    if (!viewChatId || changingRoomParticipantPromptId === null || roomSaving) return;
-    const chatId = viewChatId;
-    const participantId = changingRoomParticipantPromptId;
-    setChangingRoomParticipantPromptId(null);
-    setRoomSaving(true);
-    try {
-      const { room } = await api.updateChatAgent(chatId, participantId, { prompt_id: promptId });
-      if (viewChatIdRef.current === chatId) applyRoom(room);
-    } catch (error) {
-      console.error('Failed to change chat agent prompt:', error);
+      console.error('Failed to update chat agent:', error);
       if (viewChatIdRef.current === chatId) toast.error(t('auth.error.generic'));
     } finally {
       if (viewChatIdRef.current === chatId) setRoomSaving(false);
@@ -5823,9 +4671,6 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   };
 
   const handleRoomParticipantDragEnd = ({ active, over }: DragEndEvent) => {
-    setDraggingRoomParticipantId(null);
-    setDraggingRoomMemberId(null);
-    setDraggingRoomParticipantSize(null);
     if (!viewChatId) return;
     const chatId = viewChatId;
 
@@ -5955,29 +4800,12 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     setRoomSaving(true);
     try {
       const { invite } = await api.createRoomInvite(viewChatId);
-      setInviteCopied(false);
-      setInviteLink(api.buildRoomInviteLink(invite));
+      if (viewChatIdRef.current === viewChatId) return api.buildRoomInviteLink(invite);
     } catch (error) {
       console.error('Failed to create room invite:', error);
-      toast.error(t('auth.error.generic'));
+      if (viewChatIdRef.current === viewChatId) toast.error(t('auth.error.generic'));
     } finally {
-      setRoomSaving(false);
-    }
-  };
-
-  const toggleRoomCharacterAccess = async (participant: api.ChatAgent) => {
-    if (!viewChatId || roomSaving) return;
-    const chatId = viewChatId;
-    const next = participant.access === 'shared' ? 'private' : 'shared';
-    setRoomSaving(true);
-    try {
-      const { room } = await api.updateChatAgent(chatId, participant.id, { access: next });
-      if (viewChatIdRef.current === chatId) applyRoom(room);
-    } catch (error) {
-      console.error('Failed to toggle agent access:', error);
-      toast.error(t('auth.error.generic'));
-    } finally {
-      if (viewChatIdRef.current === chatId) setRoomSaving(false);
+      if (viewChatIdRef.current === viewChatId) setRoomSaving(false);
     }
   };
 
@@ -6000,17 +4828,6 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     }
   };
 
-  const copyInviteLink = async () => {
-    if (!inviteLink) return;
-    try {
-      await navigator.clipboard.writeText(inviteLink);
-      setInviteCopied(true);
-      setTimeout(() => setInviteCopied(false), 2000);
-    } catch {
-      toast.error(t('auth.error.generic'));
-    }
-  };
-
   const refreshRoomInvites = async (chatId: number) => {
     setRoomInvitesLoading(true);
     try {
@@ -6026,7 +4843,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
 
   const toggleRoomInvites = async () => {
     if (!viewChatId) return;
-    setRoomInvitesOpen(true);
+    dialogs.invites.set(true);
     void refreshRoomInvites(viewChatId);
   };
 
@@ -6066,7 +4883,6 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   const removeRoomMemberAction = async (memberUserId: number) => {
     if (!viewChatId || roomSaving) return;
     const chatId = viewChatId;
-    setRoomMemberMenuId(null);
     setRoomSaving(true);
     try {
       await api.removeRoomMember(chatId, memberUserId);
@@ -6080,32 +4896,13 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     }
   };
 
-  const joinRoom = async () => {
-    if (joinRoomBusy) return;
-    const token = api.parseRoomInviteToken(joinRoomLink.read());
-    if (!token) {
-      toast.error(t('chat.room.invalidInviteLink'));
-      return;
-    }
-    setJoinRoomBusy(true);
-    try {
-      const { chat_id } = await api.joinRoomByInvite(token);
-      setJoinRoomOpen(false);
-      joinRoomLink.set('');
-      await loadChats();
-      await selectChat(chat_id);
-      setRoomOpen(true);
-      toast.success(t('chat.room.joined'));
-    } catch (error) {
-      console.error('Failed to join room:', error);
-      toast.error(t('chat.room.joinFailed'));
-    } finally {
-      setJoinRoomBusy(false);
-    }
+  const openJoinedRoom = async (chatId: number) => {
+    await loadChats();
+    await selectChat(chatId);
+    setRoomOpen(true);
   };
 
   const otherRoomHumans = roomMembers.filter((member) => member.user_id !== user?.id);
-  const isRoomAdmin = roomMembers.some((member) => member.user_id === user?.id && member.role === 'admin');
   const menuMessage = msgMenuId === null ? undefined : messages.find((message) => message.id === msgMenuId);
   const canEditMenuMessage = canEditChatMessage(menuMessage, user?.id);
   // Bots this user may trigger: their own + shared ones (others' private bots
@@ -7054,104 +5851,11 @@ function DesktopChatPage({viewId}:{viewId:string}) {
       </div>
     </>
   );
-  const chatMenu = contextMenuChatId !== null && (
-    <PopoverSurface
-      key={contextMenuChatId}
-      className={`${s.contextMenu} ${s.chatActionsMenu}`}
-      style={{ '--menu-x': `${contextMenuPos.x}px`, '--menu-y': `${contextMenuPos.y}px` } as React.CSSProperties}
-      onClick={(e) => e.stopPropagation()}
-    >
-      <button disabled={libraryBusy} className={s.contextMenuItem} onClick={() => handleStartRename(contextMenuChatId)}>
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
-          <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
-        </svg>
-        {t('chat.sidebar.rename')}
-      </button>
-      <button disabled={libraryBusy} className={s.contextMenuItem} onClick={() => handleExportChat(contextMenuChatId)}>
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-          <polyline points="7 10 12 15 17 10" />
-          <line x1="12" y1="15" x2="12" y2="3" />
-        </svg>
-        {t('chat.sidebar.downloadDocx')}
-      </button>
-      <div className={s.demoMoveMenuGroup}>
-        <button
-          disabled={libraryBusy}
-          className={s.contextMenuItem}
-          aria-expanded={demoMoveMenuOpen}
-          onClick={() => setDemoMoveMenuOpen((value) => !value)}
-        >
-          <FolderIcon size={14} />
-          <span>{t('chat.sidebar.folders.moveTo')}</span>
-          <svg className={`${s.demoMoveMenuChevron} ${demoMoveMenuOpen ? s.demoMoveMenuChevronOpen : ''}`} width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <polyline points="9 18 15 12 9 6" />
-          </svg>
-        </button>
-        <AnimatedCollapse open={demoMoveMenuOpen}>
-          <div className={s.demoMoveMenuOptions}>
-            {demoFolders.map((folder) => (
-              <button
-                disabled={libraryBusy}
-                key={folder.id}
-                title={folder.name}
-                className={menuChat?.folder_id === folder.id ? s.demoMoveMenuOptionActive : ''}
-                onClick={() => void moveDemoChat(contextMenuChatId, folder.id)}
-              >
-                <span>{folder.name}</span>
-                {menuChat?.folder_id === folder.id && <span>✓</span>}
-              </button>
-            ))}
-            <button
-              disabled={libraryBusy}
-              className={menuChat?.folder_id == null ? s.demoMoveMenuOptionActive : ''}
-              onClick={() => void moveDemoChat(contextMenuChatId, null)}
-            >
-              <span>{t('chat.sidebar.folders.unfiled')}</span>
-              {menuChat?.folder_id == null && <span>✓</span>}
-            </button>
-          </div>
-        </AnimatedCollapse>
-      </div>
-      <button disabled={libraryBusy} className={s.contextMenuItem} onClick={() => handleToggleBotHidden(contextMenuChatId)}>
-        {menuChat?.bot_hidden ? (
-          <>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
-              <circle cx="12" cy="12" r="3" />
-            </svg>
-            {t('chat.sidebar.showInBot')}
-          </>
-        ) : (
-          <>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24" />
-              <line x1="1" y1="1" x2="23" y2="23" />
-            </svg>
-            {t('chat.sidebar.hideFromBot')}
-          </>
-        )}
-      </button>
-      {menuChat?.is_owner === false ? (
-        <button disabled={libraryBusy} className={`${s.contextMenuItem} ${s.contextMenuItemDanger}`} onClick={() => void handleLeaveRoomFromSidebar(contextMenuChatId)}>
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
-            <polyline points="16 17 21 12 16 7" />
-            <path d="M21 12H9" />
-          </svg>
-          {t('chat.room.leaveRoom')}
-        </button>
-      ) : (
-        <button disabled={libraryBusy} className={`${s.contextMenuItem} ${s.contextMenuItemDanger}`} onClick={() => handleStartDelete(contextMenuChatId)}>
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <polyline points="3 6 5 6 21 6" />
-            <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
-          </svg>
-          {t('common.delete')}
-        </button>
-      )}
-    </PopoverSurface>
+  const chatMenu = chatAnchor && (
+    <ChatActionsMenu key={chatAnchor.id} anchor={chatAnchor} chat={menuChat} folders={chatFolders}
+      busy={libraryBusy} onRename={handleStartRename} onExport={handleExportChat}
+      onMove={moveDemoChat} onToggleHidden={handleToggleBotHidden}
+      onLeave={handleLeaveRoomFromSidebar} onDelete={handleStartDelete} />
   );
   const chatSidebar = (
     <ChatSidebar key="chat-list" ref={chatSidebarRef}
@@ -7161,9 +5865,9 @@ function DesktopChatPage({viewId}:{viewId:string}) {
       onNewChat={() => void handleCreateChat()}
       searchDraft={searchDraft} onSearchChange={handleSearchChange} onClearSearch={handleSearchClear}
       renderFilters={renderChatFilters} onCreateFolder={createSidebarFolder} libraryBusy={libraryBusy}
-      userName={user?.name || user?.username || ''} onSettings={() => setShowSettings(true)} preloadSettings={SettingsModal.preload}
+      userName={user?.name || user?.username || ''} onSettings={() => settingsDialog.set({})} preloadSettings={preloadChatSettings}
       notificationsEnabled={notificationsEnabled} onToggleNotifications={toggleNotifications}
-      onLogout={handleLogout} menu={chatMenu}
+      onLogout={() => dialogs.confirm.set({ kind: 'logout' })} menu={chatMenu}
     >
       {searchQuery.trim().length >= 3 ? (
         <div className={s.chatList}>
@@ -7391,7 +6095,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
             onClose={() => {
               if (!layoutPreview.proposalId) {
                 setLayoutEditorDraft(layoutPreview.profile);
-                setShowSettings(true);
+                settingsDialog.set({});
               }
               setLayoutPreview(undefined);
             }}
@@ -7412,73 +6116,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
         ) : (
           <>
             <AnimatePresence>
-              {chatFindOpen && (
-                <motion.div
-                  className={s.chatFindBar} data-native-overlay
-                  initial={{ opacity: 0, y: -6 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -6 }}
-                  transition={{ duration: 0.12 }}
-                >
-                  <ChatDraftInput
-                    ref={chatFindInputRef}
-                    className={s.chatFindInput}
-                    draft={chatFindDraft}
-                    onChange={event => handleChatFindChange(event.target.value)}
-                    onKeyDown={event => {
-                      if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
-                      event.preventDefault();
-                      navigateChatFind(event.shiftKey ? -1 : 1);
-                    }}
-                    placeholder={t('chat.find.placeholder')}
-                    aria-label={t('chat.find.placeholder')}
-                    autoFocus
-                  />
-                  <span className={s.chatFindCount} aria-live="polite">
-                    <ChatDraft draft={chatFindDraft}>{value => {
-                      if (!value.trim()) return null;
-                      if (!chatFindQuery) return '…';
-                      return `${chatFindIndex + 1} / ${chatFindResults.length}`;
-                    }}</ChatDraft>
-                  </span>
-                  <button
-                    type="button"
-                    className={s.chatFindButton}
-                    onClick={() => navigateChatFind(-1)}
-                    disabled={!chatFindResults.length}
-                    title={t('chat.find.previous')}
-                    aria-label={t('chat.find.previous')}
-                  >
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                      <polyline points="18 15 12 9 6 15" />
-                    </svg>
-                  </button>
-                  <button
-                    type="button"
-                    className={s.chatFindButton}
-                    onClick={() => navigateChatFind(1)}
-                    disabled={!chatFindResults.length}
-                    title={t('chat.find.next')}
-                    aria-label={t('chat.find.next')}
-                  >
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                      <polyline points="6 9 12 15 18 9" />
-                    </svg>
-                  </button>
-                  <button
-                    type="button"
-                    className={s.chatFindButton}
-                    onClick={closeChatFind}
-                    title={t('chat.find.close')}
-                    aria-label={t('chat.find.close')}
-                  >
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                      <line x1="18" y1="6" x2="6" y2="18" />
-                      <line x1="6" y1="6" x2="18" y2="18" />
-                    </svg>
-                  </button>
-                </motion.div>
-              )}
+              {chatFind.open && <ChatFindBar find={chatFind} />}
             </AnimatePresence>
             <div className={s.chatTopBar}>
                 <div className={s.headerIdentity}><h1 key={viewChatId} className={s.chatTitle} title={viewChatTitle}>{viewChatTitle || t('chat.sidebar.chats')}</h1><div className={s.headerWidgetSpace} data-widget-dock="top"/></div>
@@ -7545,8 +6183,8 @@ function DesktopChatPage({viewId}:{viewId:string}) {
               {toolsTrigger}
               <button
                 type="button"
-                className={`${s.chatFindTrigger} ${chatFindOpen ? s.chatFindTriggerActive : ''}`}
-                onClick={openChatFind}
+                className={`${s.chatFindTrigger} ${chatFind.open ? s.chatFindTriggerActive : ''}`}
+                onClick={chatFind.show}
                 title={t('chat.find.open')}
                 aria-label={t('chat.find.open')}
               >
@@ -7734,13 +6372,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
                 )}
                 <MessageItem
                   msg={msg}
-                  questionnaire={msg.role === 'assistant' ? {
-                    scope: JSON.stringify([api.API_BASE, user?.id, viewChatId]),
-                    messageId: msg.id, variantIndex: msg.variant_index ?? 0, content: msg.content,
-                    disabled: sending || switchingVariantId !== null || msg.id <= 0,
-                    responses: messages.filter(m => m.id > 0 && m.role === 'user' && m.user_id === user?.id && m.questionnaire_response).map(m => m.questionnaire_response!),
-                    onSubmit: handleQuestionnaireSubmit,
-                  } : undefined}
+                  questionnaires={msg.role === 'assistant' && msg.content?.includes('questionnaire') ? questionnaires : undefined}
                   authorName={msg.role === 'user' && msg.user_id && msg.user_id !== user?.id
                     ? (roomMembers.find((member) => member.user_id === msg.user_id)?.name || `#${msg.user_id}`)
                     : undefined}
@@ -7759,10 +6391,8 @@ function DesktopChatPage({viewId}:{viewId:string}) {
                   isEditing={editingMsgId === msg.id}
                   isRegenerating={sending && viewChatId !== null && regeneratingByChatRef.current.get(viewChatId)?.id === msg.id}
                   searchHighlightQuery={
-                    chatFindOpen
-                    && chatFindIndex >= 0
-                    && chatFindResults[chatFindIndex]?.message_id === msg.id
-                      ? chatFindQuery
+                    chatFind.messageId === msg.id
+                      ? chatFind.query
                       : highlightedMessageId === msg.id
                         ? highlightedMessageQuery
                         : ''
@@ -7776,7 +6406,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
                   onSetMessages={setMessages}
                   onMessageLink={openMessageLink}
                   onSetViewerImageSrc={openMessageImage}
-                  onOpenAttachment={setViewerAttachment}
+                  onOpenAttachment={openAttachment}
                   onDownloadImage={handleDownloadImage}
                   onToggleReasoning={handleToggleReasoning}
                   onToggleToolCalls={handleToggleToolCalls}
@@ -7794,278 +6424,6 @@ function DesktopChatPage({viewId}:{viewId:string}) {
                   onDeleteImage={requestImageDelete}
                 />
                 </VirtualMessage>
-              ))}
-              {false && messages.map((msg) => (
-                <div key={msg.id} className={`${s.messageGroup} ${openReasoningId === msg.id ? s.messageGroupRaised : ''}`}>
-                  <div className={s.metaRow}>
-                    <span>{msg.role === 'user' ? 'You' : 'Chatter'} &bull; {formatTime(msg.created_at)}</span>
-                    <button
-                      className={`${s.playBtn} ${ttsPlayingId === msg.id ? s.playBtnPlaying : ''}`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        ttsSpeak(msg.id, messageSpeechText(msg),
-              messageSpeechText(msg) !== msg.content && !msg.audio?.source_text ? null : msg.audio, (id, audio) => {
-                          setMessages(prev => prev.map(m => m.id === id ? { ...m, audio } : m));
-                        });
-                      }}
-                      title={ttsPlayingId === msg.id ? t('chat.message.stopSpeaking') : t('chat.message.speak')}
-                    >
-                      {ttsPlayingId === msg.id ? (
-                        <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor">
-                          <rect x="6" y="4" width="4" height="16" rx="1" />
-                          <rect x="14" y="4" width="4" height="16" rx="1" />
-                        </svg>
-                      ) : (
-                        <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor">
-                          <polygon points="5 3 19 12 5 21 5 3" />
-                        </svg>
-                      )}
-                    </button>
-                    {msg.role === 'assistant' && msg.reasoning_content?.trim() && (
-                      msg.id === streamingMsgId && streamingState === 'reasoning' ? (
-                        // Стрим reasoning — показываем текстовый индикатор.
-                        <button
-                          className={`${s.reasoningToggle} ${s.reasoningToggleStreaming} ${openReasoningId === msg.id ? s.reasoningToggleOpen : ''}`}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setOpenReasoningId((current) => current === msg.id ? null : msg.id);
-                          }}
-                          title={openReasoningId === msg.id ? t('chat.message.hideReasoning') : t('chat.message.showReasoning')}
-                        >
-                          <span className={s.streamingLabel}>{t('chat.message.reasoning')}</span>
-                          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                            <polyline points="6 9 12 15 18 9" />
-                          </svg>
-                        </button>
-                      ) : (
-                        <button
-                          className={`${s.reasoningToggle} ${openReasoningId === msg.id ? s.reasoningToggleOpen : ''}`}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setOpenReasoningId((current) => current === msg.id ? null : msg.id);
-                          }}
-                          title={openReasoningId === msg.id ? t('chat.message.hideReasoning') : t('chat.message.showReasoning')}
-                        >
-                          <span>{t('chat.message.reasoningLabel')}{showTokens && typeof msg.reasoning_tokens === 'number' && msg.reasoning_tokens > 0 ? ` · ${msg.reasoning_tokens} tk` : ''}</span>
-                          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                            <polyline points="6 9 12 15 18 9" />
-                          </svg>
-                        </button>
-                      )
-                    )}
-                    {msg.role === 'assistant' && msg.tool_calls && msg.tool_calls.length > 0 && (
-                      <button
-                        className={`${s.reasoningToggle} ${openToolCallsId === msg.id ? s.reasoningToggleOpen : ''}`}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setOpenToolCallsId((current) => current === msg.id ? null : msg.id);
-                        }}
-                        title={openToolCallsId === msg.id ? t('chat.message.hideTools') : t('chat.message.showTools')}
-                      >
-                        <span>{msg.tool_calls.length} {msg.tool_calls.length === 1 ? t('chat.message.tool_one') : msg.tool_calls.length < 5 ? t('chat.message.tool_few') : t('chat.message.tool_many')}</span>
-                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                          <polyline points="6 9 12 15 18 9" />
-                        </svg>
-                      </button>
-                    )}
-                    {/* Regeneration is hidden only for KNOWN foreign private
-                        bots. Unknown agents (participants not loaded / bot
-                        removed) keep the button — the server decides. */}
-                    {msg.id === lastAssistantId
-                      && canRegenerateMessage(msg)
-                      && (
-                      <>
-                        <button
-                          className={s.playBtn}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleRegenerate(msg.id);
-                          }}
-                          title={t('chat.message.regenerate')}
-                          disabled={sending}
-                        >
-                          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                            <polyline points="23 4 23 10 17 10" />
-                            <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
-                          </svg>
-                        </button>
-                        {regenHintMsgId === msg.id ? (
-                          <>
-                            <div className={s.regenHintOverlay} onClick={handleCloseRegenHint} />
-                            <div className={s.regenHintPopup}>
-                              <RegenerationHint sending={sending} onClose={handleCloseRegenHint}
-                                onSubmit={hint => handleRegenerate(msg.id, hint)} />
-                            </div>
-                          </>
-                        ) : (
-                          <button
-                            className={s.playBtn}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleOpenRegenHint(msg.id);
-                            }}
-                            title={t('chat.message.regenerateWithHint')}
-                            disabled={sending}
-                          >
-                            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                              <path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z" />
-                            </svg>
-                          </button>
-                        )}
-                      </>
-                    )}
-                    {typeof msg.token_count === 'number' && msg.token_count > 0 && (
-                      <span className={s.tokenBadge} title={t('chat.message.localTokenEstimate')}>
-                        {msg.token_count} tk
-                      </span>
-                    )}
-                  </div>
-                  <div className={s.bubbleWrap}>
-                    <div className={msg.role === 'user' ? s.bubbleUser : s.bubble}>
-                      {msg.images && msg.images.length > 0 && (
-                        <div className={s.messageImages}>
-                          {msg.images.map((img, i) => {
-                            const fullSrc = resolveImageUrl(img.url);
-                            const thumbSrc = resolveImageUrl(img.url, 560);
-                            return (
-                              <div key={i} className={s.messageImageWrap}>
-                                <img
-                                  className={`${s.messageImage} ${img.type !== 'user_photo' ? s.generatedMessageImage : ''}`}
-                                  src={thumbSrc}
-                                  alt={img.type === 'user_photo' ? t('chat.image.photoAlt') : t('chat.image.generatedAlt')}
-                                  loading="lazy"
-                                  onClick={() => {
-                                    setViewerImageSrc(fullSrc);
-                                    setViewerImageMsgId(msg.id);
-                                    setViewerImageUrl(img.url);
-                                  }}
-                                />
-                                <button
-                                  className={s.messageImageDownload}
-                                  onClick={(e) => { e.stopPropagation(); handleDownloadImage(fullSrc); }}
-                                  title={t('common.download')}
-                                >
-                                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                                    <polyline points="7 10 12 15 17 10" />
-                                    <line x1="12" y1="15" x2="12" y2="3" />
-                                  </svg>
-                                </button>
-                                {msg.id > 0 && <button
-                                  className={s.messageImageDelete}
-                                  onClick={(e) => { e.stopPropagation(); setImageDeleteTarget({ messageId: msg.id, url: img.url }); }}
-                                  title={t('common.delete')}
-                                >
-                                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                                    <polyline points="3 6 5 6 21 6" />
-                                    <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
-                                  </svg>
-                                </button>}
-                              </div>
-                            );
-                          })}
-                        </div>
-                      )}
-                      {msg.attachments && msg.attachments.length > 0 && (
-                        <div className={s.messageImages}>
-                          {msg.attachments.map((att, i) => {
-                            const downloadUrl = att.url ? resolveImageUrl(att.url) : null;
-                            return (
-                              <div key={i} className={s.attachmentCard}>
-                                <div className={s.attachmentIcon}>
-                                  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-                                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-                                    <polyline points="14 2 14 8 20 8" />
-                                  </svg>
-                                </div>
-                                <div className={s.attachmentInfo}>
-                                  <span className={s.attachmentName}>{att.name}</span>
-                                  <span className={s.attachmentSize}>{att.size_bytes < 1024 * 1024 ? `${(att.size_bytes / 1024).toFixed(1)} KB` : `${(att.size_bytes / (1024 * 1024)).toFixed(1)} MB`}</span>
-                                </div>
-                                {downloadUrl && (
-                                  <button className={s.attachmentDownload} onClick={(e) => { e.stopPropagation(); handleDownloadImage(downloadUrl); }} title={t('common.download')}>
-                                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                                      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                                      <polyline points="7 10 12 15 17 10" />
-                                      <line x1="12" y1="15" x2="12" y2="3" />
-                                    </svg>
-                                  </button>
-                                )}
-                                {msg.id > 0 && att.filename && (
-                                  <button className={s.attachmentDelete} onClick={(e) => { e.stopPropagation(); handleDeleteAttachment(msg.id, att.filename); }} title={t('common.delete')}>
-                                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                                      <polyline points="3 6 5 6 21 6" />
-                                      <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
-                                    </svg>
-                                  </button>
-                                )}
-                              </div>
-                            );
-                          })}
-                        </div>
-                      )}
-                      {msg.role === 'assistant'
-                        ? <div className={`${s.bubbleText} ${msg.id === streamingMsgId && streamingState === 'content' ? s.bubbleTextStreaming : ''}`}><MarkdownRenderer content={msg.content} onImageClick={openMarkdownImage} onMessageLink={openMessageLink} /></div>
-                        : <div className={s.bubbleTextPlain}>{msg.content}</div>
-                      }
-                    </div>
-                    <AnimatePresence>
-                      {msg.role === 'assistant' && msg.reasoning_content?.trim() && openReasoningId === msg.id && (
-                        <motion.div
-                          className={`${s.reasoningPanel} ${msg.id === streamingMsgId && (streamingState === 'reasoning' || streamingState === 'content') ? s.bubbleTextStreaming : ''}`}
-                          variants={reasoningPanelVariants}
-                          initial="hidden"
-                          animate="visible"
-                          exit="exit"
-                        >
-                          <MarkdownRenderer content={msg.reasoning_content} onImageClick={openMarkdownImage} />
-                        </motion.div>
-                      )}
-                      {msg.role === 'assistant' && msg.tool_calls && msg.tool_calls.length > 0 && openToolCallsId === msg.id && (
-                        <motion.div
-                          className={s.reasoningPanel}
-                          variants={reasoningPanelVariants}
-                          initial="hidden"
-                          animate="visible"
-                          exit="exit"
-                        >
-                          {msg.tool_calls.map((tc, i) => {
-                            const args = formatToolValue(tc.arguments);
-                            const result = formatToolValue(tc.result_preview);
-                            return (
-                              <div key={tc.id || i} style={{ marginBottom: i < msg.tool_calls!.length - 1 ? '8px' : 0 }}>
-                                <div style={{ fontWeight: 600, marginBottom: 2 }}>{tc.name}</div>
-                                <div className={s.toolCallLabel}>{t('chat.message.arguments')}</div>
-                                <pre style={{ margin: 0, whiteSpace: 'pre-wrap', wordBreak: 'break-word', opacity: 0.8 }}>
-                                  {args || '{}'}
-                                </pre>
-                                {result && (
-                                  <>
-                                    <div className={s.toolCallLabel}>{t('chat.message.result')}</div>
-                                    <pre style={{ margin: 0, whiteSpace: 'pre-wrap', wordBreak: 'break-word', opacity: 0.8 }}>
-                                      {result}
-                                    </pre>
-                                  </>
-                                )}
-                              </div>
-                            );
-                          })}
-                        </motion.div>
-                      )}
-                    </AnimatePresence>
-                    <button
-                      className={s.msgKebabBtn}
-                      onClick={(e) => handleMsgKebabClick(e, msg.id)}
-                      title={t('common.actions')}
-                    >
-                      <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
-                        <circle cx="8" cy="3" r="1.5" />
-                        <circle cx="8" cy="8" r="1.5" />
-                        <circle cx="8" cy="13" r="1.5" />
-                      </svg>
-                    </button>
-                  </div>
-                </div>
               ))}
               {showTyping && (
                 <div className={`${s.messageGroup} ${s.messageGroupAssistant}`}>
@@ -8154,108 +6512,18 @@ function DesktopChatPage({viewId}:{viewId:string}) {
                   </div>
                 </div>
               ))}
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
             </ChatMessagesScroll>
 
-            {/* Message context menu */}
-            <AnimatePresence>{msgMenuId !== null && (
-              <PopoverSurface
-                key={msgMenuId}
-                className={s.contextMenu}
-                style={{ top: msgMenuPos.y, left: msgMenuPos.x }}
-                onClick={(e) => e.stopPropagation()}
-                onMouseEnter={resetMsgMenuTimer}
-                onMouseLeave={startMsgMenuTimer}
-              >
-                <button className={s.contextMenuItem} onClick={() => handleCopyMessage(msgMenuId)}>
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
-                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-                  </svg>
-                  {t('common.copy')}
-                </button>
-                <button className={s.contextMenuItem} onClick={() => handleDownloadDocx(msgMenuId)}>
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                    <polyline points="7 10 12 15 17 10" />
-                    <line x1="12" y1="15" x2="12" y2="3" />
-                  </svg>
-                  {t('chat.sidebar.downloadDocx')}
-                </button>
-                {user?.telegram_linked && (
-                  <button className={s.contextMenuItem} onClick={() => handleSendToTelegram(msgMenuId)}>
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                      <line x1="22" y1="2" x2="11" y2="13" />
-                      <polygon points="22 2 15 22 11 13 2 9 22 2" />
-                    </svg>
-                    {t('chat.message.sendTelegram')}
-                  </button>
-                )}
-                {otherRoomHumans.length === 0 && (
-                <button className={s.contextMenuItem} onClick={() => handleForkFromMessage(msgMenuId)} disabled={forking} title={t('chat.message.branchTitle')}>
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <circle cx="6" cy="6" r="2" />
-                    <circle cx="6" cy="18" r="2" />
-                    <circle cx="18" cy="6" r="2" />
-                    <path d="M6 8v8" />
-                    <path d="M18 8c0 4-4 4-6 6" />
-                  </svg>
-                  {t('chat.message.createBranch')}
-                </button>
-                )}
-                {canEditMenuMessage && !messages.find(m => m.id === msgMenuId)?.questionnaire_response && (
-                  <button className={s.contextMenuItem} onClick={() => handleStartEdit(msgMenuId)}>
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                      <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
-                      <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
-                    </svg>
-                    {t('common.edit')}
-                  </button>
-                )}
-                {canEditMenuMessage && (
-                  <button className={`${s.contextMenuItem} ${s.contextMenuItemDanger}`} onClick={() => handleDeleteMessage(msgMenuId)}>
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                      <polyline points="3 6 5 6 21 6" />
-                      <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
-                    </svg>
-                    {t('common.delete')}
-                  </button>
-                )}
-              </PopoverSurface>
-            )}</AnimatePresence>
+            <AnimatePresence>
+              {messageAnchor && menuMessage && (
+                <MessageActionsMenu key={messageAnchor.id} anchor={messageAnchor}
+                  telegramLinked={Boolean(user?.telegram_linked)} canFork={otherRoomHumans.length === 0} forking={forking}
+                  canEdit={canEditMenuMessage} hasQuestionnaireResponse={!!menuMessage.questionnaire_response}
+                  onCopy={handleCopyMessage} onDownload={handleDownloadDocx} onSendToTelegram={handleSendToTelegram}
+                  onFork={handleForkFromMessage} onEdit={handleStartEdit} onDelete={handleDeleteMessage}
+                  onClose={closeMsgMenu} />
+              )}
+            </AnimatePresence>
 
             <ChatComposerDock mode={layout.composer}>
             <div className={s.composerWrap}>
@@ -8466,7 +6734,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
                 </div>
               )}
 
-              <button type="button" className={s.inputIcon} {...preloadOnIntent(AttachModal.preload)} onClick={() => setShowAttachModal(true)}
+              <button type="button" className={s.inputIcon} {...preloadOnIntent(preloadAttachments)} onClick={() => setShowAttachModal(true)}
                 aria-label={t('attach.title')} title={t('attach.title')}>
                 <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                   {maxImageBytes > 0 ? (
@@ -8584,434 +6852,36 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   );
 
   const roomSidebar = (
-      <AnimatePresence key="room" initial={false}>
-        {roomOpen && (
-          <motion.aside
-            className={s.roomPanel}
-            initial={{ width: 0, opacity: 0 }}
-            animate={{ width: 300, opacity: 1 }}
-            exit={{ width: 0, opacity: 0 }}
-            transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-          >
-            <div className={s.roomPanelInner}>
-              <div className={s.roomPanelHeader}>
-                <div>
-                  <div className={s.roomPanelTitle}>{t('chat.room.title')}</div>
-                  <div className={s.roomPanelSubtitle}>{t('chat.room.subtitle')}</div>
-                </div>
-                <button type="button" className={s.roomCloseBtn} onClick={() => setRoomOpen(false)} aria-label={t('common.close')}>
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M18 6 6 18M6 6l12 12" /></svg>
-                </button>
-              </div>
-
-              {roomLoading ? (
-                <div className={s.roomCreateState}>{t('common.loading')}</div>
-              ) : !roomCreated ? (
-                <div className={s.roomCreateState}>
-                  <button
-                    type="button"
-                    className={s.roomCreateButton}
-                    disabled={!viewChatId || roomSaving}
-                    onClick={() => void createRoom()}
-                  >
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
-                    {t('chat.room.createRoom')}
-                  </button>
-                  <button
-                    type="button"
-                    className={s.roomJoinButton}
-                    disabled={joinRoomBusy}
-                    onClick={() => setJoinRoomOpen((open) => !open)}
-                  >
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M15 3h6v6M21 3l-7 7M10 14H3v7h7z" /></svg>
-                    {t('chat.room.joinRoom')}
-                  </button>
-                  {joinRoomOpen && (
-                    <div className={s.roomJoinPanel} onClick={(event) => event.stopPropagation()}>
-                      <ChatDraftInput
-                        className={s.roomJoinInput}
-                        draft={joinRoomLink}
-                        placeholder={t('chat.room.inviteLinkPlaceholder')}
-                        onKeyDown={(event) => { if (event.key === 'Enter') void joinRoom(); }}
-                        autoFocus
-                      />
-                      <button type="button" className={s.roomCreateButton} disabled={joinRoomBusy} onClick={() => void joinRoom()}>
-                        {t('chat.room.joinSubmit')}
-                      </button>
-                    </div>
-                  )}
-                </div>
-              ) : (
-              <>
-              <div className={s.roomSection}>
-                <div className={s.roomSectionLabel}>{t('chat.room.mode')}</div>
-                <div className={s.roomModeSwitch}>
-                  <button type="button" disabled={roomSaving} className={roomMode === 'manual' ? s.roomModeActive : ''} onClick={() => void updateRoomSettings({ response_mode: 'manual' })}>
-                    {t('chat.room.manual')}
-                  </button>
-                  <button type="button" disabled={roomSaving} className={roomMode === 'round' ? s.roomModeActive : ''} onClick={() => void updateRoomSettings({ response_mode: 'round' })}>
-                    {t('chat.room.round')}
-                  </button>
-                </div>
-                <div className={s.roomModeHint}>{t(roomMode === 'manual' ? 'chat.room.manualHint' : 'chat.room.roundHint')}</div>
-                <div className={s.roomAutoRespondRow}>
-                  <div className={s.roomAutoRespondText}>
-                    <strong>{t('chat.room.autoRespond')}</strong>
-                    <span>{t('chat.room.autoRespondHint')}</span>
-                  </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={roomAutoRespond}
-                    className={`${s.roomToggle} ${roomAutoRespond ? s.roomToggleActive : ''}`}
-                    disabled={roomSaving}
-                    onClick={() => void updateRoomSettings({ auto_respond: !roomAutoRespond })}
-                  >
-                    <span />
-                  </button>
-                </div>
-              </div>
-
-              <div className={s.roomSection}>
-                <div className={s.roomParticipantsHeader}>
-                  <span className={s.roomSectionLabel}>{t('chat.room.participants')}</span>
-                  <span className={s.roomParticipantTotal}>{roomMembers.length + roomCharacters.length}</span>
-                </div>
-                <DndContext
-                  collisionDetection={closestCenter}
-                  onDragStart={({ active }) => {
-                    const kind = active.data.current?.kind;
-                    const initialRect = active.rect.current.initial;
-                    setDraggingRoomParticipantSize(initialRect ? { width: initialRect.width, height: initialRect.height } : null);
-                    setRoomParticipantMenuId(null);
-                    if (kind === 'member') {
-                      const memberId = Number(active.data.current?.memberId);
-                      setDraggingRoomMemberId(Number.isSafeInteger(memberId) ? memberId : null);
-                      setDraggingRoomParticipantId(null);
-                    } else {
-                      const participantId = Number(active.data.current?.participantId);
-                      setDraggingRoomParticipantId(Number.isSafeInteger(participantId) ? participantId : null);
-                      setDraggingRoomMemberId(null);
-                    }
-                  }}
-                  onDragCancel={() => {
-                    setDraggingRoomParticipantId(null);
-                    setDraggingRoomMemberId(null);
-                    setDraggingRoomParticipantSize(null);
-                  }}
-                  onDragEnd={handleRoomParticipantDragEnd}
-                >
-                  <div className={s.roomParticipantList}>
-                    {roomMembers.map((member) => {
-                      const isSelf = member.user_id === user?.id;
-                      const memberAgents = roomCharacters.filter((participant) => participant.owner_user_id === member.user_id);
-                      const displayName = isSelf
-                        ? (user?.name || user?.username || t('chat.room.you'))
-                        : (member.name || `#${member.user_id}`);
-                      return (
-                        <React.Fragment key={`member-${member.user_id}`}>
-                          <DemoDraggableRoomMember memberId={member.user_id}>
-                            {(dragHandleProps) => (
-                              <>
-                                {isRoomAdmin && roomMembers.length > 1 && (
-                                  <button type="button" className={s.roomParticipantDrag} aria-label={t('chat.room.reorder')} {...dragHandleProps}>
-                                    <svg width="12" height="16" viewBox="0 0 12 16" fill="currentColor"><circle cx="3" cy="3" r="1"/><circle cx="9" cy="3" r="1"/><circle cx="3" cy="8" r="1"/><circle cx="9" cy="8" r="1"/><circle cx="3" cy="13" r="1"/><circle cx="9" cy="13" r="1"/></svg>
-                                  </button>
-                                )}
-                                <span className={`${s.roomParticipantAvatar} ${s.roomAvatarHuman}`}>{displayName.trim().charAt(0).toUpperCase()}</span>
-                                <div className={s.roomParticipantInfo}>
-                                  <strong>{displayName}</strong>
-                                  <span>{t('chat.room.human')}</span>
-                                </div>
-                                {isSelf && <span className={s.roomParticipantYou}>{t('chat.room.you')}</span>}
-                                {isRoomAdmin && !isSelf && member.role !== 'admin' && (
-                                  <>
-                                    <button
-                                      type="button"
-                                      className={s.roomParticipantMenu}
-                                      aria-label={t('common.actions')}
-                                      onClick={(event) => {
-                                        event.stopPropagation();
-                                        setRoomParticipantMenuId(null);
-                                        setRoomMemberMenuId((current) => current === member.user_id ? null : member.user_id);
-                                      }}
-                                    >
-                                      <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><circle cx="8" cy="3" r="1.4"/><circle cx="8" cy="8" r="1.4"/><circle cx="8" cy="13" r="1.4"/></svg>
-                                    </button>
-                                    <AnimatePresence>{roomMemberMenuId === member.user_id && (
-                                      <PopoverSurface className={s.roomParticipantContextMenu} onClick={(event) => event.stopPropagation()}>
-                                        <button type="button" className={s.roomParticipantContextDanger} onClick={() => void removeRoomMemberAction(member.user_id)}>
-                                          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="m17 8 5 5M22 8l-5 5"/></svg>
-                                          {t('chat.room.removeMember')}
-                                        </button>
-                                      </PopoverSurface>
-                                    )}</AnimatePresence>
-                                  </>
-                                )}
-                              </>
-                            )}
-                          </DemoDraggableRoomMember>
-                          {memberAgents.map((participant, index) => (
-                            <DemoDraggableRoomParticipant participantId={participant.id} key={participant.id}>
-                              {(dragHandleProps) => (
-                                <>
-                                  {roomCharacters.length > 1 && (
-                                    <button type="button" className={s.roomParticipantDrag} aria-label={t('chat.room.reorder')} {...dragHandleProps}>
-                                      <svg width="12" height="16" viewBox="0 0 12 16" fill="currentColor"><circle cx="3" cy="3" r="1"/><circle cx="9" cy="3" r="1"/><circle cx="3" cy="8" r="1"/><circle cx="9" cy="8" r="1"/><circle cx="3" cy="13" r="1"/><circle cx="9" cy="13" r="1"/></svg>
-                                    </button>
-                                  )}
-                                  <span className={s.roomParticipantIndex}>{index + 1}</span>
-                                  <span className={`${s.roomParticipantAvatar} ${getRoomAvatarClass(participant.id)}`}>{getRoomInitial(participant.name)}</span>
-                                  <div className={s.roomParticipantInfo}>
-                                    {renamingRoomParticipantId === participant.id ? (
-                                      <ChatDraftInput
-                                        className={s.roomParticipantRenameInput}
-                                        draft={renamingRoomParticipantName}
-                                        maxLength={80}
-                                        onClick={(event) => event.stopPropagation()}
-                                        onBlur={() => void finishRoomCharacterRename()}
-                                        onKeyDown={(event) => {
-                                          if (event.key === 'Enter') void finishRoomCharacterRename();
-                                          if (event.key === 'Escape') {
-                                            setRenamingRoomParticipantId(null);
-                                            renamingRoomParticipantName.set('');
-                                          }
-                                        }}
-                                        autoFocus
-                                      />
-                                    ) : (
-                                      <strong>
-                                        {participant.name}
-                                        {participant.access === 'shared' && (
-                                          <span className={s.roomSharedBadge} title={t('chat.room.sharedBadge')}>{t('chat.room.sharedBadge')}</span>
-                                        )}
-                                      </strong>
-                                    )}
-                                    <span>{index === 0 ? t('chat.room.mainAssistant') : t('chat.room.character')}</span>
-                                  </div>
-                                  {roomCharacters.length > 0 && (
-                                    <button
-                                      type="button"
-                                      className={s.roomParticipantMenu}
-                                      aria-label={t('common.actions')}
-                                      onClick={(event) => {
-                                        event.stopPropagation();
-                                        setRoomMemberMenuId(null);
-                                        setRoomParticipantMenuId((current) => current === participant.id ? null : participant.id);
-                                      }}
-                                    >
-                                      <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><circle cx="8" cy="3" r="1.4"/><circle cx="8" cy="8" r="1.4"/><circle cx="8" cy="13" r="1.4"/></svg>
-                                    </button>
-                                  )}
-                                  <AnimatePresence>{roomParticipantMenuId === participant.id && (
-                                    <PopoverSurface className={s.roomParticipantContextMenu} onClick={(event) => event.stopPropagation()}>
-                                      <button type="button" onClick={() => startRoomCharacterRename(participant)}>
-                                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
-                                        {t('chat.sidebar.rename')}
-                                      </button>
-                                      <button type="button" onClick={() => startRoomCharacterPromptChange(participant.id)}>
-                                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 21v-7"/><path d="M4 10V3"/><path d="M12 21v-9"/><path d="M12 8V3"/><path d="M20 21v-5"/><path d="M20 12V3"/><path d="M1 14h6"/><path d="M9 8h6"/><path d="M17 16h6"/></svg>
-                                        {t('chat.room.changePrompt')}
-                                      </button>
-                                      {participant.owner_user_id === user?.id && (
-                                        <button type="button" onClick={() => void toggleRoomCharacterAccess(participant)}>
-                                          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg>
-                                          {participant.access === 'shared' ? t('chat.room.makePrivate') : t('chat.room.makeShared')}
-                                        </button>
-                                      )}
-                                      <button type="button" className={s.roomParticipantContextDanger} onClick={() => void removeRoomCharacter(participant.id)}>
-                                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
-                                        {t('chat.room.removeParticipant')}
-                                      </button>
-                                    </PopoverSurface>
-                                  )}</AnimatePresence>
-                                </>
-                              )}
-                            </DemoDraggableRoomParticipant>
-                          ))}
-                        </React.Fragment>
-                      );
-                    })}
-                  </div>
-                  <DragOverlay zIndex={10002} dropAnimation={null}>
-                    {draggingRoomMemberId && (() => {
-                      const member = roomMembers.find((item) => item.user_id === draggingRoomMemberId);
-                      if (!member) return null;
-                      const isSelf = member.user_id === user?.id;
-                      const displayName = isSelf
-                        ? (user?.name || user?.username || t('chat.room.you'))
-                        : (member.name || `#${member.user_id}`);
-                      return (
-                        <div className={`${s.roomParticipantCard} ${s.roomParticipantCardOverlay}`} style={draggingRoomParticipantSize || undefined}>
-                          <button type="button" className={s.roomParticipantDrag} tabIndex={-1}>
-                            <svg width="12" height="16" viewBox="0 0 12 16" fill="currentColor"><circle cx="3" cy="3" r="1"/><circle cx="9" cy="3" r="1"/><circle cx="3" cy="8" r="1"/><circle cx="9" cy="8" r="1"/><circle cx="3" cy="13" r="1"/><circle cx="9" cy="13" r="1"/></svg>
-                          </button>
-                          <span className={`${s.roomParticipantAvatar} ${s.roomAvatarHuman}`}>{displayName.trim().charAt(0).toUpperCase()}</span>
-                          <div className={s.roomParticipantInfo}>
-                            <strong>{displayName}</strong>
-                            <span>{t('chat.room.human')}</span>
-                          </div>
-                          {isSelf && <span className={s.roomParticipantYou}>{t('chat.room.you')}</span>}
-                        </div>
-                      );
-                    })()}
-                    {draggingRoomParticipantId && (() => {
-                      const participant = roomCharacters.find((item) => item.id === draggingRoomParticipantId);
-                      if (!participant) return null;
-                      const index = roomCharacters.findIndex((item) => item.id === participant.id);
-                      return (
-                        <div className={`${s.roomParticipantCard} ${s.roomParticipantCardOverlay}`} style={draggingRoomParticipantSize || undefined}>
-                          <button type="button" className={s.roomParticipantDrag} tabIndex={-1}>
-                            <svg width="12" height="16" viewBox="0 0 12 16" fill="currentColor"><circle cx="3" cy="3" r="1"/><circle cx="9" cy="3" r="1"/><circle cx="3" cy="8" r="1"/><circle cx="9" cy="8" r="1"/><circle cx="3" cy="13" r="1"/><circle cx="9" cy="13" r="1"/></svg>
-                          </button>
-                          <span className={s.roomParticipantIndex}>{index + 1}</span>
-                          <span className={`${s.roomParticipantAvatar} ${getRoomAvatarClass(participant.id)}`}>{getRoomInitial(participant.name)}</span>
-                          <div className={s.roomParticipantInfo}>
-                            <strong>{participant.name}</strong>
-                            <span>{index === 0 ? t('chat.room.mainAssistant') : t('chat.room.character')}</span>
-                          </div>
-                        </div>
-                      );
-                    })()}
-                  </DragOverlay>
-                </DndContext>
-                <div className={s.roomAddParticipantWrap}>
-                  <AnimatePresence>
-                  {changingRoomParticipantPromptId !== null && (() => {
-                    const participant = roomCharacters.find((item) => item.id === changingRoomParticipantPromptId);
-                    if (!participant) return null;
-                    return (
-                      <PopoverSurface key="change" className={s.roomPromptPicker} onClick={(event) => event.stopPropagation()}>
-                        <div className={s.roomPromptPickerTitle}>{t('chat.room.changePrompt')}</div>
-                        <PromptSelector
-                          options={roomPrompts}
-                          value={participant.source_prompt_id}
-                          onChange={(promptId) => void changeRoomCharacterPrompt(promptId)}
-                          disabled={roomSaving}
-                          placeholder={t('chat.room.choosePrompt')}
-                          maxVisibleItems={5}
-                          allowCreate={false}
-                        />
-                      </PopoverSurface>
-                    );
-                  })()}
-                  {addParticipantKind === 'choose' && (
-                    <PopoverSurface key="choose" className={s.roomPromptPicker} onClick={(event) => event.stopPropagation()}>
-                      <div className={s.roomPromptPickerTitle}>{t('chat.room.addParticipantKind')}</div>
-                      <button type="button" className={s.roomAddKindOption} disabled={roomSaving} onClick={() => { setAddParticipantKind('bot'); }}>
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><rect x="4" y="8" width="16" height="12" rx="2"/><path d="M12 8V4M8 4h8M9 14h.01M15 14h.01"/></svg>
-                        {t('chat.room.addBot')}
-                      </button>
-                      {isRoomAdmin && (
-                        <button type="button" className={s.roomAddKindOption} disabled={roomSaving} onClick={() => { setAddParticipantKind(null); void createInviteLink(); }}>
-                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/></svg>
-                          {t('chat.room.addHuman')}
-                        </button>
-                      )}
-                    </PopoverSurface>
-                  )}
-                  {addParticipantKind === 'bot' && (
-                    <PopoverSurface key="bot" className={s.roomPromptPicker} onClick={(event) => event.stopPropagation()}>
-                      <div className={s.roomPromptPickerTitle}>{t('chat.room.choosePrompt')}</div>
-                      <PromptSelector
-                        options={roomPrompts}
-                        value={null}
-                        onChange={(promptId) => void addRoomCharacter(promptId)}
-                        disabled={roomSaving}
-                        placeholder={t('chat.room.choosePrompt')}
-                        maxVisibleItems={5}
-                        allowCreate={false}
-                      />
-                    </PopoverSurface>
-                  )}
-                  {inviteLink && (
-                    <PopoverSurface key="invite" className={s.roomPromptPicker} onClick={(event) => event.stopPropagation()}>
-                      <div className={s.roomPromptPickerTitle}>{t('chat.room.inviteLinkTitle')}</div>
-                      <div className={s.roomInviteLink}>{inviteLink}</div>
-                      <div className={s.roomInviteActions}>
-                        <button type="button" className={s.roomCreateButton} onClick={() => void copyInviteLink()}>
-                          {inviteCopied ? t('chat.room.inviteCopied') : t('chat.room.copyInvite')}
-                        </button>
-                        <button type="button" className={s.roomInviteClose} onClick={() => setInviteLink(null)} aria-label={t('common.close')}>
-                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M18 6 6 18M6 6l12 12" /></svg>
-                        </button>
-                      </div>
-                      <div className={s.roomInviteHint}>{t('chat.room.inviteHint')}</div>
-                    </PopoverSurface>
-                  )}
-                  </AnimatePresence>
-                  <button
-                    type="button"
-                    className={s.roomAddParticipant}
-                    disabled={roomSaving}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      setChangingRoomParticipantPromptId(null);
-                      setInviteLink(null);
-                      // Only admins can invite people; members jump straight to bots.
-                      setAddParticipantKind((kind) => {
-                        const next = kind === 'choose' ? null : 'choose';
-                        return !isRoomAdmin && next === 'choose' ? 'bot' : next;
-                      });
-                    }}
-                  >
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
-                    {t('chat.room.addParticipant')}
-                  </button>
-                  {isRoomAdmin && (
-                    <button
-                      type="button"
-                      className={`${s.roomAddParticipant} ${s.roomInvitesToggle}`}
-                      disabled={roomSaving}
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        void toggleRoomInvites();
-                      }}
-                    >
-                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>
-                      {t('chat.room.manageInvites')}
-                    </button>
-                  )}
-                </div>
-              </div>
-              {roomMembers.some(m => m.user_id === user?.id && m.role === 'admin') && (
-                <button
-                  type="button"
-                  className={s.roomDeleteButton}
-                  disabled={roomSaving}
-                  onClick={() => void deleteRoom()}
-                >
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
-                  {t('chat.room.deleteRoom')}
-                </button>
-              )}
-              {roomMembers.some(m => m.user_id === user?.id && m.role === 'member') && (
-                <button
-                  type="button"
-                  className={s.roomDeleteButton}
-                  disabled={roomSaving}
-                  onClick={() => void leaveRoom()}
-                >
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><path d="M21 12H9"/></svg>
-                  {t('chat.room.leaveRoom')}
-                </button>
-              )}
-              </>
-              )}
-            </div>
-          </motion.aside>
-        )}
-      </AnimatePresence>
-
+    <ChatRoomSidebar
+      key="room"
+      open={roomOpen}
+      chatId={viewChatId}
+      room={{
+        enabled: roomCreated, response_mode: roomMode, auto_respond: roomAutoRespond,
+        next_agent_id: nextRoomParticipant, agents: roomCharacters, members: roomMembers,
+      }}
+      loading={roomLoading}
+      saving={roomSaving}
+      onClose={() => setRoomOpen(false)}
+      onCreate={createRoom}
+      onJoin={openJoinedRoom}
+      onDelete={deleteRoom}
+      onLeave={leaveRoom}
+      onUpdateSettings={updateRoomSettings}
+      onAddAgent={addRoomCharacter}
+      onUpdateAgent={updateRoomCharacter}
+      onRemoveAgent={removeRoomCharacter}
+      onRemoveMember={removeRoomMemberAction}
+      onReorder={handleRoomParticipantDragEnd}
+      onCreateInvite={createInviteLink}
+      onManageInvites={toggleRoomInvites}
+    />
   );
+
   const toolsSidebar = (
     <ToolsPanel key="tools" placement={layout.tools} side={layout.chatSide === 'right' ? 'left' : 'right'}
       plan={user?.plan || 'free'} isAdmin={user?.is_admin || 0} activeChatId={viewChatId}
-      onImageClick={(src, msgId, url) => {
-        setViewerImageSrc(src);
-        setViewerImageMsgId(msgId ?? null);
-        setViewerImageUrl(url ?? null);
-      }} onChatSelect={selectChat} />
+      onImageClick={openMessageImage} onChatSelect={selectChat} />
   );
 
   const shellConfirmationsJSON = JSON.stringify(confirmationCards.map(card => confirmationBridge.cards.find(item => item.id === confirmationCardId(card)) ?? ({
@@ -9325,7 +7195,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     else if (action.type === 'openSettings') {
       const target = action.sectionId ? nativeSettingsTarget(action.sectionId, action.target, user?.is_admin === 1 || user?.role === 'admin', key => t(key)) : null;
       if (action.sectionId && !target) return;
-      setSettingsTarget(target); setShowSettings(true);
+      settingsDialog.set(target ?? {});
     }
     else if (action.type === 'openLibrary') {
       setShellOpen(false);
@@ -9349,8 +7219,8 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     const image = composerContextRef.current?.images.find(image => pendingAttachmentId(image) === id);
     return image ? `data:${image.mime_type};base64,${image.base64}` : null;
   };
-  const shellVisible = Boolean(appearanceShell && shellOpen && !showSettings && !libraryOpen
-    && !showAttachModal && !nativeConfirmationRequired && (shellHandlesConfirmations || !confirmationCards.some(card =>
+  const shellVisible = Boolean(appearanceShell && shellOpen && !dialogs.blocksShell && !libraryOpen
+    && !nativeConfirmationRequired && (shellHandlesConfirmations || !confirmationCards.some(card =>
       card.type !== AppearanceConfirmation && card.type !== WidgetConfirmation && card.type !== ChatLayoutConfirmation)));
 
   useEffect(() => {
@@ -9394,202 +7264,58 @@ function DesktopChatPage({viewId}:{viewId:string}) {
       {layout.chatSide === 'right'
         ? [toolsSidebar, conversation, roomSidebar, chatSidebar]
         : [chatSidebar, conversation, roomSidebar, toolsSidebar]}
-      <AnimatePresence>
-        {showSettings && (
-          <SettingsModal
-            key="settings-modal"
-            initialSection={settingsTarget?.section}
-            initialTarget={settingsTarget?.result}
-            widgetProjectId={settingsTarget?.widgetProjectId}
-            chatLayouts={layouts}
-            initialAppearanceDraft={appearanceEditorDraft}
-            onAppearancePreview={profile => {
-              setAppearanceEditorDraft(profile);
-              setShellView('home');
-              setShowSettings(false);
-              setShellOpen(true);
-            }}
-            initialLayoutDraft={layoutEditorDraft}
-            onLayoutPreview={profile => {
-              setLayoutEditorDraft(undefined);
-              setShowSettings(false);
-              setLayoutPreview({ profile });
-              void queryClient.invalidateQueries({ queryKey: chatPromptKey.slice(0, 3) });
-            }}
-            onClose={() => {
-              setAppearanceEditorDraft(undefined);
-              setLayoutEditorDraft(undefined);
-              setShowSettings(false);
-              void queryClient.invalidateQueries({ queryKey: chatPromptKey.slice(0, 3) });
-            }}
-            onAccountChanged={loadChats}
-            onAskMcpHelp={handleCreateChat}
-            onChatCreated={async (chatId) => {
-              await loadChats();
-              await selectChat(chatId);
-            }}
-            onAuthInvalidated={() => {
-              setShowSettings(false);
-              logout();
-              navigate('/login', { replace: true });
-            }}
-          />
-        )}
-
-        {roomInvitesOpen && <RoomInvitesModal
-          key="room-invites-modal"
-          invites={roomInvites}
-          loading={roomInvitesLoading}
-          onClose={() => setRoomInvitesOpen(false)}
-          onRevoke={(token) => void revokeInvite(token)}
-          onCopy={(invite) => void copyInviteTokenLink(invite)}
-          onCreate={() => void createInviteFromModal()}
-        />}
-        {showAttachModal && (
-          <AttachModal
-            key="attach-modal"
-            onClose={() => setShowAttachModal(false)}
-            onAttach={handleAttachFromModal}
-            currentImageCount={attachedImages.length}
-            maxImageCount={maxImageCount}
-            currentImageBytes={attachedImageBytes}
-            maxTotalImageBytes={maxImageBytes}
-          />
-        )}
-
-        <ConfirmDialog
-          key="confirm-logout"
-          open={showLogoutConfirm}
-          title={t('chat.logoutDialog.title')}
-          text={t('chat.logoutDialog.message')}
-          confirmLabel={t('chat.logoutDialog.confirm')}
-          onCancel={() => setShowLogoutConfirm(false)}
-          onConfirm={performLogout}
-        />
-
-        <ConfirmDialog
-          key="confirm-delete-chat"
-          open={deletingChatId !== null}
-          title={t('chat.deleteChat.title')}
-          text={t('chat.deleteChat.message')}
-          onCancel={() => setDeletingChatId(null)}
-          onConfirm={handleConfirmDelete}
-        />
-
-        <ConfirmDialog
-          key="confirm-delete-image"
-          open={imageDeleteTarget !== null}
-          title={t('chat.deleteImage.title')}
-          text={t('chat.deleteImage.message')}
-          onCancel={() => setImageDeleteTarget(null)}
-          onConfirm={() => imageDeleteTarget && handleDeleteImage(imageDeleteTarget.messageId, imageDeleteTarget.url)}
-          confirmLabel={deletingImage ? '...' : t('common.delete')}
-        />
-
-        {viewerImageSrc && <ImageViewerModal
-          key="image-viewer"
-          src={viewerImageSrc}
-          downloadLabel={t('common.download')}
-          deleteLabel={t('common.delete')}
-          closeLabel={t('common.close')}
-          onClose={() => setViewerImageSrc(null)}
-          onDownload={() => void handleDownloadImage(viewerImageSrc)}
-          onDelete={viewerImageMsgId !== null && viewerImageMsgId > 0 && viewerImageUrl
-            ? () => {
-              setViewerImageSrc(null);
-              setImageDeleteTarget({ messageId: viewerImageMsgId, url: viewerImageUrl });
-            }
-            : undefined}
-        />}
-
-        {viewerAttachment && (
-          <motion.div
-            key="attachment-viewer"
-            className={s.documentViewerOverlay}
-            role="dialog"
-            aria-modal="true"
-            aria-label={viewerAttachment.name}
-            onClick={() => setViewerAttachment(null)}
-            variants={{
-              hidden: { opacity: 0 },
-              visible: { opacity: 1 },
-              exit: { opacity: 0 },
-            }}
-            initial="hidden"
-            animate="visible"
-            exit="exit"
-          >
-            <motion.div
-              className={s.documentViewerPanel}
-              onClick={(event) => event.stopPropagation()}
-              initial={{ opacity: 0, scale: 0.98, y: 8 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.98, y: 8 }}
-            >
-              <div className={s.documentViewerHeader}>
-                <div className={s.documentViewerHeading}>
-                  <span className={s.documentViewerName}>{viewerAttachment.name}</span>
-                  <span className={s.documentViewerSize}>
-                    {viewerAttachment.size_bytes < 1024 * 1024
-                      ? `${(viewerAttachment.size_bytes / 1024).toFixed(1)} KB`
-                      : `${(viewerAttachment.size_bytes / (1024 * 1024)).toFixed(1)} MB`}
-                  </span>
-                </div>
-                <div className={s.documentViewerActions}>
-                  {viewerAttachment.url && (
-                    <button
-                      className={s.documentViewerAction}
-                      onClick={() => handleDownloadImage(resolveImageUrl(viewerAttachment.url))}
-                      title={t('common.download')}
-                    >
-                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                        <polyline points="7 10 12 15 17 10" />
-                        <line x1="12" y1="15" x2="12" y2="3" />
-                      </svg>
-                    </button>
-                  )}
-                  <button
-                    className={s.documentViewerAction}
-                    onClick={() => setViewerAttachment(null)}
-                    title={t('common.close')}
-                  >
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                      <line x1="18" y1="6" x2="6" y2="18" />
-                      <line x1="6" y1="6" x2="18" y2="18" />
-                    </svg>
-                  </button>
-                </div>
-              </div>
-              <div className={s.documentViewerBody}>
-                {viewerAttachment.url && isPdfAttachment(viewerAttachment) ? (
-                  <PdfAttachmentPreview
-                    src={resolveImageUrl(viewerAttachment.url)}
-                    cacheKey={viewerAttachment.filename || viewerAttachment.url}
-                    loadingLabel={t('common.loading')}
-                    errorLabel={t('chat.attachmentPreview.loadFailed')}
-                  />
-                ) : viewerAttachment.url && isDocxAttachment(viewerAttachment) ? (
-                  <DocxAttachmentPreview
-                    src={resolveImageUrl(viewerAttachment.url)}
-                    cacheKey={viewerAttachment.filename || viewerAttachment.url}
-                    loadingLabel={t('common.loading')}
-                    errorLabel={t('chat.attachmentPreview.loadFailed')}
-                  />
-                ) : viewerAttachment.extracted_text && isSpreadsheetAttachment(viewerAttachment) ? (
-                  <div className={s.documentViewerSpreadsheet}>
-                    <MarkdownRenderer content={viewerAttachment.extracted_text} />
-                  </div>
-                ) : viewerAttachment.extracted_text ? (
-                  <pre className={s.documentViewerText}>{formatTextAttachment(viewerAttachment)}</pre>
-                ) : (
-                  <div className={s.documentViewerEmpty}>{t('chat.attachmentPreview.unavailable')}</div>
-                )}
-              </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      <ChatDialogs
+        dialogs={dialogs}
+        resolveImageUrl={resolveImageUrl}
+        onDownload={handleDownloadImage}
+        onLogout={performLogout}
+        onDeleteChat={chatId => removeSidebarChat(chatId, false)}
+        onDeleteImage={handleDeleteImage}
+        settings={{
+          chatLayouts: layouts,
+          initialAppearanceDraft: appearanceEditorDraft,
+          initialLayoutDraft: layoutEditorDraft,
+          onAppearancePreview: profile => {
+            setAppearanceEditorDraft(profile);
+            setShellView('home');
+            settingsDialog.set(null);
+            setShellOpen(true);
+          },
+          onLayoutPreview: profile => {
+            setLayoutEditorDraft(undefined);
+            settingsDialog.set(null);
+            setLayoutPreview({ profile });
+            void queryClient.invalidateQueries({ queryKey: chatPromptKey.slice(0, 3) });
+          },
+          onClose: () => {
+            if (appearanceEditorDraft) setAppearanceEditorDraft(undefined);
+            if (layoutEditorDraft) setLayoutEditorDraft(undefined);
+            settingsDialog.set(null);
+            void queryClient.invalidateQueries({ queryKey: chatPromptKey.slice(0, 3) });
+          },
+          onAccountChanged: loadChats,
+          onAskMcpHelp: handleCreateChat,
+          onChatCreated: async chatId => {
+            await loadChats();
+            await selectChat(chatId);
+          },
+          onAuthInvalidated: performLogout,
+        }}
+        attachments={{
+          onAttach: handleAttachFromModal,
+          currentImageCount: attachedImages.length,
+          maxImageCount,
+          currentImageBytes: attachedImageBytes,
+          maxTotalImageBytes: maxImageBytes,
+        }}
+        roomInvites={{
+          invites: roomInvites,
+          loading: roomInvitesLoading,
+          onRevoke: token => void revokeInvite(token),
+          onCopy: invite => void copyInviteTokenLink(invite),
+          onCreate: () => void createInviteFromModal(),
+        }}
+      />
     </div>
   );
 }

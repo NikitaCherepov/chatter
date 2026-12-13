@@ -15,6 +15,7 @@ const modulePath = (file: string) =>
   JSON.stringify(path.resolve(desktopRoot, 'src/renderer', file).replaceAll('\\', '/'));
 
 const pageSource = fs.readFileSync(new URL('../src/renderer/pages/ChatPage.tsx', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+const itemSource = fs.readFileSync(new URL('../src/renderer/components/ChatMessageItem.tsx', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const previewSource = fs.readFileSync(new URL('../src/renderer/components/InteractivePreview.tsx', import.meta.url), 'utf8');
 const modalCheck = previewSource.slice(previewSource.indexOf('        const modal ='), previewSource.indexOf('        // Native WebContentsView'));
 const chooseAttachmentsSource = pageSource.slice(pageSource.indexOf('  const chooseComposerAttachments ='), pageSource.indexOf('  const handlePaste ='));
@@ -47,10 +48,10 @@ const shellReturnButton = pageSource.slice(shellReturnStart, pageSource.indexOf(
 const shellNavigationStart = pageSource.indexOf('        {appearanceShell && (', pageSource.indexOf('  const conversation ='));
 const shellNavigation = pageSource.slice(shellNavigationStart, pageSource.indexOf("        {(tabsEnabled || layout.tools === 'toolbar')", shellNavigationStart));
 assert.ok(shellReturnButton.includes('returnToAppearanceShell') && shellNavigation.includes('shellReturnButton'));
-const answerStateStart = pageSource.indexOf('  const workContent = splitWorkContent(displayedVariantContent,');
-const answerState = pageSource.slice(answerStateStart, pageSource.indexOf('\n\n  return (', answerStateStart));
-const answerBubbleStart = pageSource.indexOf('      <div className={s.bubbleWrap}', answerStateStart);
-const answerBubble = pageSource.slice(answerBubbleStart, pageSource.indexOf("      {(msg.role === 'assistant' || msg.role === 'user')", answerBubbleStart));
+const answerStateStart = itemSource.indexOf('  const workContent = splitWorkContent(displayedVariantContent,');
+const answerState = itemSource.slice(answerStateStart, itemSource.indexOf('\n\n  return (', answerStateStart));
+const answerBubbleStart = itemSource.indexOf('      <div className={s.bubbleWrap}', answerStateStart);
+const answerBubble = itemSource.slice(answerBubbleStart, itemSource.indexOf("      {(msg.role === 'assistant' || msg.role === 'user')", answerBubbleStart));
 assert.ok(answerState.includes('hasAnswerBody') && answerBubble.includes('data-answer-bubble'));
 const authModule = String.raw`
 import React from 'react';
@@ -1061,6 +1062,7 @@ try {
         async load(id: string) {
           if (id === '\0layout-fixture-tools') return `import { createElement } from 'react';
             import { NotebookTool } from ${modulePath('components/NotebookTool.tsx')};
+            export const toolIntent = () => undefined;
             export const ToolContent = ({toolId, contentMax}) => toolId === 'notebook' ? createElement(NotebookTool, {contentMax}) : null;
             export const FloatingWidget = () => null;`;
           if (id === '\0test-auth')
