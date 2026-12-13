@@ -2,7 +2,7 @@ import {OPEN_WIDGET_SETTINGS_EVENT} from '../lib/widget-arrangement';
 import { useNativeWidgetSpeechPublisher } from '../lib/native-widget-speech';
 import { MessageItem } from '../components/ChatMessageItem';
 import { ChatDialogs, preloadChatSettings, useChatDialogs } from '../components/ChatDialogs';
-import { useDesktopChatView, useDesktopChatValue, useDesktopChatAtom, useChatDraft, createChatAtom, type DesktopChatAtom } from '../lib/desktop-chat-view';
+import { useDesktopChatView, useDesktopChatValue, useDesktopChatAtom, useChatDraft } from '../lib/desktop-chat-view';
 import {publicChatRoom} from '../lib/theme-room-requests';
 import {useThemeToolSurfaces} from '../lib/theme-tool-surfaces';
 import { useChatWorkspace } from '../lib/chat-workspace';
@@ -20,7 +20,7 @@ import { nativeSettingsTarget } from '../lib/settings-catalog';
 import { CHAT_LAYOUT_SIDEBAR_WIDTH, DEFAULT_CHAT_LAYOUT, parseChatLayoutProfile, type ChatLayoutProfile } from '../lib/chat-layout-schema';
 import { ChatComposer, ChatComposerInput, ChatComposerTools, ChatConversationBar, ChatVoiceControls, useComposerDrop } from '../components/ChatComposer';
 import { ChatFollowupQueue } from '../components/ChatFollowupQueue';
-import { ChatFindBar, useChatFind } from '../components/ChatFindBar';
+import { ChatFindBar } from '../components/ChatFindBar';
 import { WidgetConfirmation } from '../components/WidgetConfirmation';
 import type { WidgetProposal } from '../lib/widget-preview';
 import type { AppearanceProposal } from '../components/AppearanceConfirmation';
@@ -30,9 +30,9 @@ import { appearanceMessageActions, canEditChatMessage } from '../lib/appearance-
 import { parseAppearanceProfile, type AppearanceProfile } from '../lib/appearance-schema';
 import { APPEARANCE_APPLIED_EVENT, getAppearancePreview, subscribeAppearancePreview } from '../lib/appearance-runtime';
 import { useMessageArrival } from '../lib/use-message-arrival';
-import React, { useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo, useSyncExternalStore } from 'react';
+import React, { useEffect, useRef, useState, useCallback, useMemo, useSyncExternalStore } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { ChatMessageCache } from '../lib/chat-message-cache';
+import { useChatHistory } from '../lib/use-chat-history';
 import { applyMessageChange, applyStreamActivity, completedChatMessage, updateChatCache, type ChatPageMessage } from '../lib/chat-message-events';
 import { useChatPromptKey, useChatPromptSettings } from '../lib/chat-prompt-queries';
 import { useNavigate } from 'react-router-dom';
@@ -46,7 +46,7 @@ import { ChatSearchResults, ChatSidebarFilters } from '../components/ChatSidebar
 import { ChatActionsMenu, MessageActionsMenu, useChatContextMenus } from '../components/ChatContextMenus';
 import { ChatRoomSidebar, getRoomAvatarClass, getRoomInitial } from '../components/ChatRoomSidebar';
 import { useChatRoom } from '../lib/useChatRoom';
-import { ChatMessagesScroll, type ChatMessagesScrollHandle } from '../components/ChatMessagesScroll';
+import { ChatMessagesScroll } from '../components/ChatMessagesScroll';
 import { useAuth } from '../lib/auth';
 import { useUnreadChats } from '../lib/useUnreadChats';
 import * as api from '../lib/api';
@@ -54,20 +54,22 @@ import { interruptedMessage, type RoomStreamSnapshot } from '../lib/room-stream-
 import { RoomStreamState } from '../lib/room-stream-state';
 import { LiveVoiceReply, matchesVoiceOrigin } from '../lib/live-voice-reply';
 import { useChatLibrary } from '../lib/use-chat-library';
-import { generateDocxBlob } from '../lib/markdownToDocx';
+import { useChatMessageActions } from '../lib/use-chat-message-actions';
 import { cleanNotificationText, showNativeNotification } from '../lib/chat-notifications';
-import { parseMessageLink, type MessageLink } from '../lib/message-links';
-import { questionnaireAnswerText, type QuestionnaireSubmission } from '../lib/message-questionnaires';
+import { parseMessageLink } from '../lib/message-links';
+import { useChatDelivery } from '../lib/use-chat-delivery';
+import { useChatSend } from '../lib/use-chat-send';
+import { useChatFollowups } from '../lib/use-chat-followups';
+import { useChatDice } from '../lib/use-chat-dice';
 import { lazyView } from '../components/LazyView';
-import { prepareAttachmentFiles, type ImageItem, type DocumentItem } from '../lib/attachment-files';
 import { readAttachmentPreview, renderAttachmentPage } from '../lib/attachment-preview';
-import { selectedFileMime, ALLOWED_IMAGE_FORMATS, ALLOWED_DOC_EXTENSIONS, MAX_DOC_SIZE } from '../lib/attachment-files';
+import { useChatAttachments } from '../lib/use-chat-attachments';
 import { confirmationCardId } from '../components/ConfirmationCard';
 import { useConfirmationComposer } from '../lib/useConfirmationComposer';
 import { useConfirmationBridge } from '../lib/useConfirmationBridge';
 import { useChatConfirmations } from '../components/ChatConfirmations/useChatConfirmations';
 import type { EmailAttachment } from '../components/ChatConfirmations/types';
-import { dispatchAvatarState, getAvatarManifest } from '../components/PixelAvatar';
+import { dispatchAvatarState } from '../components/PixelAvatar';
 import { MessageAvatar } from '../components/MessageAvatar';
 import { startsMessageDay, messageDate, fullMessageDate } from '../lib/message-dates';
 import { messageSpeechText } from '../lib/work-log-content';
@@ -79,27 +81,15 @@ import type { SetDisplayStatePayload } from '../components/PixelAvatar';
 import { ToolsPanel, ToolsHeaderButton, ToolsToolbar } from '../components/ToolsPanel';
 import { MemoryPopover } from '../components/MemoryPopover';
 import { ChatContextUsage, ChatModelControls } from '../components/ChatModelControls';
-import { useChatContextTokens, useChatModels } from '../lib/use-chat-models';
+import { useChatModels } from '../lib/use-chat-models';
 import { openTool, dispatchMapData, setToolsPanelState } from '../lib/tools';
 import { useChatVoice } from '../lib/useChatVoice';
 import { cleanText, createLiveSpeechPlayback, getTtsSettings, isServerSpeechModel, ttsSpeak, ttsPause, ttsResume, ttsStop, ttsSubscribe, ttsGetPlaybackState, type TtsPlaybackState } from '../lib/tts';
-import { getRenderPerfBudget, getRenderPerfStep } from '../lib/renderPerf';
-import { saveImageFile } from '../lib/saveImageFile';
-import {
-  DEFAULT_MAX_IMAGE_ATTACHMENTS_TOTAL_BYTES,
-} from '../lib/imageCompression';
 import s from './ChatPage.module.scss';
 
 const AppearanceConfirmation = lazyView(() => import('../components/AppearanceConfirmation').then(m => m.AppearanceConfirmation));
 const ChatLayoutConfirmation = lazyView(() => import('../components/ChatLayoutPanel').then(m => m.ChatLayoutConfirmation));
 const ChatLayoutPreviewBar = lazyView(() => import('../components/ChatLayoutPanel').then(m => m.ChatLayoutPreviewBar));
-const MESSAGE_PAGE_SIZE = 50;
-const MESSAGE_JUMP_PAGE_SIZE = 100;
-/**
- * Minimum number of messages always shown, regardless of character budget.
- */
-const MIN_VISIBLE_MESSAGES = 8;
-
 const connectionToastId = 'desktop-websocket-reconnect';
 const updateNoticeOptions = { id: connectionToastId, richColors: false, action: undefined, duration: 5000 };
 
@@ -193,7 +183,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
 
   const desktopView=useDesktopChatView(JSON.stringify([api.API_BASE,user?.id??null]),viewId);
   const dialogs = useChatDialogs(desktopView, Boolean(appearanceShell && shellOpen));
-  const { settings: settingsDialog, viewer, openMessageImage, openAttachment, requestImageDelete } = dialogs;
+  const { settings: settingsDialog, openMessageImage, openAttachment, requestImageDelete } = dialogs;
   const viewChatId=desktopView.chatId,setViewChatId=desktopView.select;
   const viewChatIdRef = useRef<number | null>(viewChatId);
   viewChatIdRef.current = viewChatId;
@@ -206,7 +196,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   });
   const {
     chatsRef, setChats, loadChats, refreshChatListMetadata, getCurrentChatFilters, chatFilterOptions,
-    libraryScopeRef, libraryEpochRef, search, shellLibrary, promoteChat, rollbackActivity,
+    libraryScopeRef, libraryEpochRef, search, shellLibrary, promoteChat,
     removeSidebarChat, setSidebarBotHidden, handleExportChat, createSidebarFolder,
   } = library;
   const {
@@ -235,9 +225,6 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   }, [tabsEnabled]);
   const [effectivePersonaImageUrl, setEffectivePersonaImageUrl] = useState<string | null>(null);
 
-  // Optimistic temp user-message id per chat, replaced when the server acks
-  // the persisted message via chat_user_message_saved.
-  const pendingUserMessageIdByChatRef = useRef(new Map<number, number>());
   const voiceRequests = useRef(new Map<number, { id: string; completed: Set<string> }>());
   const liveVoice = useRef<{ chatId: number; reply: LiveVoiceReply; finished: boolean }>(undefined);
   const audibleVoice = useRef<{ chatId: number; reply: LiveVoiceReply }>(undefined);
@@ -283,21 +270,21 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     }
     active.reply.update({ ...snapshot, speech_text: snapshot.speech_text });
   }, [createVoiceReply, desktopView.viewId, user?.id]);
-  // A missing acknowledgement must not leave the composer blocked.
-  const sendWatchdogTimersRef = useRef(new Map<number, ReturnType<typeof setTimeout>>());
-  const clearSendWatchdog = useCallback((chatId: number) => {
-    const timer = sendWatchdogTimersRef.current.get(chatId);
-    if (timer) {
-      clearTimeout(timer);
-      sendWatchdogTimersRef.current.delete(chatId);
-    }
-  }, []);
   const { incrementUnread, markAsRead, getUnread } = useUnreadChats();
-  const [messages, setMessages] = useDesktopChatValue<ChatPageMessage[]>(desktopView,"messages",()=>([]));
-  const messagesRef = useRef<api.Message[]>(messages);
-  messagesRef.current = messages;
-  const [switchingVariantId, setSwitchingVariantId] = useDesktopChatValue<number | null>(desktopView,"switchingVariantId",()=>(null));
   const queryClient = useQueryClient();
+  const [sending, setSending] = useDesktopChatValue(desktopView,"sending",()=>(false));
+  const history = useChatHistory({
+    desktopView, queryClient, userId: user?.id, sending, viewChatIdRef, chatSelectionVersionRef,
+    removeTab: workspace.removeTab,
+  });
+  const {
+    messages, messagesRef, setMessages, messagesChatIdRef, messageCache, messageCacheRef,
+    loadingMessages, historyReady, prefetchChat, loadMessages, loadOlderMessages, hasMoreMessages,
+    loadingOlderMessages, olderMessagesError, visibleMessages, hiddenMessagesCount, showMoreHidden,
+    contextTokens, contextSummary, contextSummaryInsertMessageId, refreshContextTokens,
+    messagesScrollRef, suppressNextMessageAutoScrollRef, pendingMessageJumpRef,
+    highlightedMessageId, setHighlightedMessageId, highlightedMessageQuery, chatFind, openMessageLink,
+  } = history;
   const chatPromptKey = useChatPromptKey(viewChatId);
   const { data: cachedPromptSettings } = useChatPromptSettings(viewChatId);
   const expectedPrompt = !cachedPromptSettings?.settings.room_enabled
@@ -309,18 +296,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     const image = new Image();
     image.src = api.resolveAuthenticatedAssetUrl(expectedPrompt.image_url, { width: 128 });
   }, [expectedPrompt?.image_url]);
-  const messageCache = useMemo(() => new ChatMessageCache(queryClient, [api.API_BASE, user?.id ?? null]), [queryClient, api.API_BASE, user?.id]);
   const streams = useMemo(() => new RoomStreamState(messageCache), [messageCache]);
-  const prefetchChat = useCallback((chatId: number) => {
-    const current = api.getWebSocketConnectionState();
-    if (current.status === 'connected' && !current.serverUpdating) {
-      void messageCache.prefetch(chatId, MESSAGE_PAGE_SIZE, api.getMessages);
-    }
-  }, [messageCache]);
-  const messageCacheRef = useRef(messageCache);
-  messageCacheRef.current = messageCache;
-  const messagesChatIdRef = useRef<number | null>(null);
-  const variantSwitchBusyRef = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -351,95 +327,23 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   }, [viewChatId]);
   const inputDraft = useDesktopChatAtom(desktopView, 'input', () => '', undefined, true);
   const setInput = inputDraft.set;
-  const [sending, setSending] = useDesktopChatValue(desktopView,"sending",()=>(false));
-  const [showTyping, setShowTyping] = useDesktopChatValue(desktopView,"showTyping",()=>(false));
-  const [typingIdentity, setTypingIdentity] = useDesktopChatValue<{ name: string; imageUrl: string | null } | null>(desktopView,"typingIdentity",()=>(null));
-  const [streamingState, setStreamingState] = useDesktopChatValue<'idle' | 'reasoning' | 'content' | 'done'>(desktopView,"streamingState",()=>('idle'));
-  const [streamingMsgId, setStreamingMsgId] = useDesktopChatValue<number | null>(desktopView,"streamingMsgId",()=>(null));
-  const armSendWatchdog = useCallback((chatId: number) => {
-    clearSendWatchdog(chatId);
-    sendWatchdogTimersRef.current.set(chatId, setTimeout(() => {
-      sendWatchdogTimersRef.current.delete(chatId);
-      if (['reconnecting', 'connecting'].includes(api.getWebSocketConnectionState().status)) { armSendWatchdog(chatId); return; }
-      // Queued behind an active run for this chat — wait another cycle.
-      if (streams.agent(chatId) || streams.active.has(chatId)) {
-        armSendWatchdog(chatId);
-        return;
-      }
-      cancelVoiceReply(chatId);
-      const pendingTempId = pendingUserMessageIdByChatRef.current.get(chatId);
-      pendingUserMessageIdByChatRef.current.delete(chatId);
-      streams.clear(chatId);
-      if(viewChatIdRef.current!==chatId)return;
-      if (pendingTempId !== undefined) {
-        setMessages((prev) => prev.filter((message) => message.id !== pendingTempId));
-      }
-      setSending(false);
-      setShowTyping(false);
-      setStreamingMsgId(null);
-      setStreamingState('done');
-      toast.error(t('chat.connectionLostBeforeSend'));
-    }, 25000));
-  }, [streams, cancelVoiceReply, clearSendWatchdog, t, setMessages, setSending, setShowTyping, setStreamingMsgId, setStreamingState]);
-  useEffect(() => {
-    if (connection.status !== 'failed' || viewChatId === null) return;
-    cancelVoiceReply(viewChatId);
-    clearSendWatchdog(viewChatId);
-    const stream = streams.agent(viewChatId);
-    if (!stream && !streams.active.has(viewChatId)) return;
-    if (stream) setMessages(previous => previous.map(message => message.id === stream.tempId
-      ? interruptedMessage(message, t('chat.desktopConnection.failed')) : message));
-    setSending(false); setShowTyping(false); setStreamingMsgId(null); setStreamingState('done');
-  }, [streams, connection.status, viewChatId, t, cancelVoiceReply, clearSendWatchdog, setMessages, setSending, setShowTyping, setStreamingMsgId, setStreamingState]);
-  const [loadingMessages, setLoadingMessages] = useDesktopChatValue(desktopView,"loadingMessages",()=>(false));
-  const historyReady = viewChatId !== null && messagesChatIdRef.current === viewChatId && !loadingMessages;
+  const delivery = useChatDelivery({
+    t, desktopView, connectionStatus: connection.status, streams, setMessages, setSending, cancelVoiceReply,
+  });
+  const {
+    showTyping, setShowTyping, typingIdentity, setTypingIdentity, streamingState, setStreamingState,
+    streamingMsgId, setStreamingMsgId, pendingUserMessageIdByChatRef, clearSendWatchdog,
+  } = delivery;
   const captureSendOrigin = useMessageArrival(messages, viewChatId, historyReady);
-  const [loadingOlderMessages, setLoadingOlderMessages] = useDesktopChatValue(desktopView,"loadingOlderMessages",()=>(false));
-  const [olderMessagesError, setOlderMessagesError] = useDesktopChatValue(desktopView,"olderMessagesError",()=>(false));
-  const olderMessagesRequestRef = useRef<object | null>(null);
-  useLayoutEffect(() => {
-    olderMessagesRequestRef.current = null;
-    setLoadingOlderMessages(false);
-    setOlderMessagesError(false);
-    return () => { olderMessagesRequestRef.current = null; };
-  }, [viewChatId, setLoadingOlderMessages, setOlderMessagesError]);
-  const [hasMoreMessages, setHasMoreMessages] = useDesktopChatValue(desktopView,"hasMoreMessages",()=>(false));
-  /**
-   * Бюджет символов для ленивого рендеринга ленты.
-   * Базовое значение берётся из настроек (low / medium / high).
-   * При прокрутке к началу бюджет увеличивается порциями.
-   * Сбрасывается при смене чата.
-   */
-  const [charBudget, setCharBudget] = useDesktopChatValue(desktopView,"charBudget",() => getRenderPerfBudget());
   const setShowAttachModal = dialogs.attach.set;
-  const [attachedImages, setAttachedImages] = useDesktopChatValue<ImageItem[]>(desktopView,'images',()=>[],items=>items.forEach(image=>URL.revokeObjectURL(image.preview)),true);
-  const [attachedDocuments, setAttachedDocuments] = useDesktopChatValue<DocumentItem[]>(desktopView,'documents',()=>[],undefined,true);
-  const [preparingAttachments, setPreparingAttachments] = useState(false);
-  const [attachmentError, setAttachmentError] = useDesktopChatValue<string|null>(desktopView,'attachment-error',()=>null,undefined,true);
-  const composerBusyRef = useRef(false);
   const composerMountedRef = useRef(true);
-  const pendingAttachmentIds = useRef(new WeakMap<object, string>());
-  const pendingAttachmentId = useCallback((item: object) => {
-    let id = pendingAttachmentIds.current.get(item);
-    if (!id) { id = crypto.randomUUID(); pendingAttachmentIds.current.set(item, id); }
-    return id;
-  }, []);
   const msgMenuId = messageAnchor?.id ?? null;
   const voicePreviewRef = useRef<HTMLOutputElement>(null);
   const conversationCaptionRef = useRef<HTMLDivElement>(null);
   const manualVoiceRef = useRef({ id: 0, pending: false });
-  // ── Dice Roll Mode (d20) ──
-  const [diceRolling, setDiceRolling] = useState(false);
-  const [diceValue, setDiceValue] = useState<number | null>(null);
-  const [diceStatus, setDiceStatus] = useState<'idle' | 'rolling' | 'success' | 'crit' | 'fail' | 'crit_fail'>('idle');
-  const [diceMode, setDiceMode] = useState<'normal' | 'always_one' | 'always_twenty'>(() => {
-    try {
-      const saved = localStorage.getItem('chatter_dice_mode');
-      if (saved === 'always_one' || saved === 'always_twenty') return saved;
-    } catch { /* ignore */ }
-    return 'normal';
-  });
-  const diceAnimTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const {
+    diceMode, diceStatus, diceValue, changeDiceMode, cycleDiceMode, startDiceRollAnimation, finishDiceRoll,
+  } = useChatDice();
   const [roomOpen, setRoomOpen] = useState(false);
   const {
     sidebar: roomSidebarProps, roomInvites, applyRoom, canRegenerateMessage,
@@ -456,9 +360,6 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     enabled: roomCreated, response_mode: roomMode, next_agent_id: nextRoomParticipant,
     agents: roomCharacters, members: roomMembers,
   } = room;
-  const [editingMsgId, setEditingMsgId] = useState<number | null>(null);
-  const editingDraft = useChatDraft();
-  const [editingWidth, setEditingWidth] = useState<number>();
   const [renamingChatId, setRenamingChatId] = useState<number | null>(null);
   const renamingTitle = useChatDraft();
 
@@ -472,13 +373,6 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     window.addEventListener('chatter:chat-room-changed',changed);
     return ()=>window.removeEventListener('chatter:chat-room-changed',changed);
   }, [applyRoom, user?.id, api.API_BASE, setViewChatId, setMessages, loadChats]);
-  const messagesScrollRef = useRef<ChatMessagesScrollHandle>(null);
-  const pendingMessageJumpRef = useRef<{ chatId: number; messageId: number; query?: string; onMissing?: () => void } | null>(null);
-  const suppressNextMessageAutoScrollRef = useRef(false);
-  const searchHighlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [highlightedMessageId, setHighlightedMessageId] = useState<number | null>(null);
-  const [highlightedMessageQuery, setHighlightedMessageQuery] = useState('');
-  const [messageJumpVersion, setMessageJumpVersion] = useState(0);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const confirmationComposer = useConfirmationComposer(viewChatId);
   const [appearanceProposals,setAppearanceProposals]=useState<AppearanceProposal[]>([]);
@@ -520,10 +414,6 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   const { controls: modelControls, shellModels, contextLimit, loadModelConfiguration, setPreferredModel } =
     useChatModels(desktopView.scope, user?.plan === 'pro', composerMountedRef);
   const { preferredModel, selectPreferredModel, selectReasoningLevel } = modelControls;
-  const [regenHintMsgId, setRegenHintMsgId] = useState<number | null>(null);
-  const [openReasoningId, setOpenReasoningId] = useState<number | null>(null);
-  const [openToolCallsId, setOpenToolCallsId] = useState<number | null>(null);
-  const { contextTokens, contextSummary, setContextSummary, refreshContextTokens } = useChatContextTokens(desktopView);
 
   // Subscribe to TTS state
   useEffect(() => {
@@ -567,38 +457,19 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     dispatchAvatarState(state);
   }, []);
 
-  const maxImageBytes = user?.image_attachments_allowed
-    ? Math.max(
-        0,
-        Math.floor(
-          user.max_image_attachments_total_bytes
-          || DEFAULT_MAX_IMAGE_ATTACHMENTS_TOTAL_BYTES,
-        ),
-      )
-    : 0;
-  const maxImageCount = user?.image_attachments_allowed
-    ? Math.max(0, Math.floor(user.max_image_attachments_per_request || 50))
-    : 0;
-  const attachedImageBytes = useMemo(
-    () => attachedImages.reduce((total, image) => total + image.size_bytes, 0),
-    [attachedImages],
-  );
   const composerScopeRef = useRef({ key: '', epoch: 0 });
   const composerScope = JSON.stringify([api.API_BASE, user?.id, viewChatId]);
   if (composerScopeRef.current.key !== composerScope) composerScopeRef.current = { key: composerScope, epoch: composerScopeRef.current.epoch + 1 };
   const activeReply = viewChatId ? streams.snapshot(viewChatId) : null;
   const attachmentsBlocked = sending && (roomCreated || activeReply?.can_queue_messages !== true);
-  const composerContextRef = useRef<{ chatId: number | null; epoch: number; attachmentsBlocked: boolean; images: ImageItem[]; documents: DocumentItem[]; maxImageCount: number; maxImageBytes: number } | null>(null);
-  composerContextRef.current = { chatId: viewChatId, epoch: composerScopeRef.current.epoch, attachmentsBlocked, images: attachedImages, documents: attachedDocuments, maxImageCount, maxImageBytes };
+  const attachments = useChatAttachments({
+    desktopView, user, composerEpoch: composerScopeRef.current.epoch, composerMountedRef, attachmentsBlocked, setShowAttachModal,
+  });
+  const {
+    hasAttachments, composerBusyRef, preparingAttachments, chooseComposerAttachments, shellComposer, resolvePendingImage,
+  } = attachments;
+  const composerDrop = useComposerDrop(!attachmentsBlocked && !confirmationComposer.comment && !preparingAttachments, attachments.handleDroppedFiles);
   useEffect(() => { composerMountedRef.current = true; return () => { composerMountedRef.current = false; }; }, []);
-
-  useEffect(() => { messagesChatIdRef.current = null; }, [messageCache]);
-
-  useEffect(() => {
-    if (viewChatId !== null && messagesChatIdRef.current === viewChatId && !sending) {
-      messageCache.remember(viewChatId, messages, hasMoreMessages, charBudget);
-    }
-  }, [viewChatId, messages, hasMoreMessages, charBudget, sending, messageCache]);
 
   const restoreRoomStream = (chatId: number) => {
     if (viewChatIdRef.current !== chatId) return;
@@ -729,194 +600,12 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     }
   }), [viewChatId, loadChats, promoteChat, messageCache]);
 
-  const loadMessages = useCallback(async (chatId: number, isCurrent: () => boolean = () => true) => {
-    const cached = messageCache.read(chatId);
-    if (isCurrent() && viewChatIdRef.current === chatId && messagesChatIdRef.current !== chatId) {
-      messagesChatIdRef.current = chatId;
-      suppressNextMessageAutoScrollRef.current = true;
-      setMessages(cached ? messageCache.project(chatId, cached.messages) : []);
-      setHasMoreMessages(cached?.hasMore ?? false);
-    }
-    const revision = messageCache.revision(chatId);
-    setLoadingMessages(!cached);
-    setContextSummary(null);
-    // Reset character budget — each chat starts with a fresh budget
-    setCharBudget(cached?.renderBudget ?? getRenderPerfBudget());
-    try {
-      const pendingJump = pendingMessageJumpRef.current?.chatId === chatId
-        ? pendingMessageJumpRef.current
-        : null;
-      const pageSize = pendingJump ? MESSAGE_JUMP_PAGE_SIZE : MESSAGE_PAGE_SIZE;
-      let offset = 0;
-      let res = pendingJump || cached
-        ? await api.getMessages(chatId, pageSize, offset)
-        : await messageCache.loadFirstPage(chatId, pageSize, api.getMessages,
-          () => isCurrent() && viewChatIdRef.current === chatId && messageCacheRef.current === messageCache);
-      let loadedMessages = res.messages;
-      const variants = res.variants ?? [];
-      let lastBatchSize = res.messages.length;
-
-      // The messages endpoint pages by descending ID, with each page returned oldest first.
-      while (
-        (pendingJump
-          ? isCurrent() && viewChatIdRef.current === chatId
-            && pendingMessageJumpRef.current === pendingJump && loadedMessages[0]?.id > pendingJump.messageId
-          : loadedMessages.length < (cached?.messages.length ?? 0))
-        && lastBatchSize === pageSize
-      ) {
-        offset += lastBatchSize;
-        res = await api.getMessages(chatId, pageSize, offset);
-        lastBatchSize = res.messages.length;
-        loadedMessages = [...res.messages, ...loadedMessages];
-      }
-
-      if (pendingJump && pendingMessageJumpRef.current === pendingJump
-        && isCurrent() && viewChatIdRef.current === chatId) {
-        const targetIndex = loadedMessages.findIndex(message => message.id === pendingJump.messageId);
-        if (targetIndex >= 0) {
-          const charsThroughTarget = loadedMessages
-            .slice(targetIndex)
-            .reduce((sum, message) => sum + (message.content?.length ?? 0), 0);
-          setCharBudget(Math.max(getRenderPerfBudget(), charsThroughTarget + getRenderPerfStep()));
-        } else {
-          pendingMessageJumpRef.current = null;
-          pendingJump.onMissing?.();
-        }
-      }
-
-      if (revision !== messageCache.revision(chatId)) return;
-      messageCache.receiveVariants(chatId, variants);
-      loadedMessages = messageCache.project(chatId, loadedMessages);
-      messageCache.remember(chatId, loadedMessages, lastBatchSize === pageSize);
-      if (!isCurrent() || viewChatIdRef.current !== chatId) return;
-      messagesChatIdRef.current = chatId;
-      suppressNextMessageAutoScrollRef.current = true;
-      setMessages(loadedMessages);
-      setHasMoreMessages(lastBatchSize === pageSize);
-      refreshContextTokens(chatId);
-    } catch (err) {
-      console.error('Failed to load messages:', err);
-      if(err instanceof api.ApiError && [403,404].includes(err.status)&&isCurrent()&&viewChatIdRef.current===chatId){workspace.removeTab(chatId);setViewChatId(null);setMessages([]);}
-    } finally {
-      if (isCurrent() && viewChatIdRef.current === chatId) setLoadingMessages(false);
-    }
-  }, [refreshContextTokens, setContextSummary, messageCache, setViewChatId, setMessages, setLoadingMessages, setHasMoreMessages, setCharBudget]);
-
   useEffect(() => api.onBackendRestored(() => {
     void loadChats();
     void loadModelConfiguration();
     const chatId = viewChatIdRef.current;
     if (chatId !== null) void loadMessages(chatId).then(() => restoreRoomStream(chatId));
   }), [loadChats, loadMessages, loadModelConfiguration]);
-
-  const loadOlderMessages = useCallback(async () => {
-    if (!viewChatId || loadingMessages || loadingOlderMessages || !hasMoreMessages
-      || olderMessagesRequestRef.current || messagesChatIdRef.current !== viewChatId) return;
-    const chatId = viewChatId;
-    const request = {};
-    olderMessagesRequestRef.current = request;
-    const isCurrent = () => olderMessagesRequestRef.current === request && viewChatIdRef.current === chatId;
-    setLoadingOlderMessages(true);
-    setOlderMessagesError(false);
-    try {
-      const res = await api.getMessages(chatId, MESSAGE_PAGE_SIZE, messages.length);
-      if (!isCurrent()) return;
-      setHasMoreMessages(res.messages.length === MESSAGE_PAGE_SIZE);
-      if (res.messages.length > 0) {
-        const loadedChars = res.messages.reduce((sum, m) => sum + (m.content?.length ?? 0), 0);
-        setCharBudget(prev => prev + loadedChars + getRenderPerfStep());
-        suppressNextMessageAutoScrollRef.current = true;
-        setMessages(prev => {
-          const existing = new Set(prev.map(message => message.id));
-          const older = res.messages.filter(message => !existing.has(message.id));
-          return older.length ? [...older, ...prev] : prev;
-        });
-      }
-    } catch (err) {
-      if (!isCurrent()) return;
-      setOlderMessagesError(true);
-      console.error('Failed to load older messages:', err);
-    } finally {
-      if (isCurrent()) {
-        olderMessagesRequestRef.current = null;
-        setLoadingOlderMessages(false);
-      }
-    }
-  }, [viewChatId, loadingMessages, loadingOlderMessages, hasMoreMessages, messages.length, setMessages, setLoadingOlderMessages, setOlderMessagesError, setHasMoreMessages, setCharBudget]);
-
-  /**
-   * Срез сообщений для DOM-рендера. Идём с конца (свежие) к началу (старые):
-   *   1. Первые MIN_VISIBLE_MESSAGES показываем всегда, независимо от бюджета.
-   *   2. Дальше копим сумму длин content, пока не упрётся в charBudget.
-   *   3. Страховка: если следующее сообщение превышает остаток бюджета —
-   *      показываем его целиком (не прячем одно сообщение).
-   */
-  /** Promoted newspaper chats keep model-payload rows ([ACTIVE_VIEW] /
-   *  [NEWSPAPER CONTEXT ...]) in history — never shown as conversation. */
-  const displayMessages = useMemo<ChatPageMessage[]>(() =>
-    messages.filter(message =>
-      !message.content?.startsWith('[ACTIVE_VIEW]')
-      && !message.content?.startsWith('[NEWSPAPER CONTEXT')),
-    [messages]);
-
-  const visibleMessages = useMemo<ChatPageMessage[]>(() => {
-    if (displayMessages.length <= MIN_VISIBLE_MESSAGES) return displayMessages;
-    let sumChars = 0;
-    let cutIndex = displayMessages.length;
-    for (let i = displayMessages.length - 1; i >= 0; i--) {
-      const len = displayMessages[i].content?.length ?? 0;
-      const withinMin = i >= displayMessages.length - MIN_VISIBLE_MESSAGES;
-      if (!withinMin && sumChars + len > charBudget) {
-        cutIndex = i + 1;
-        break;
-      }
-      sumChars += len;
-      cutIndex = i;
-    }
-    return displayMessages.slice(Math.max(0, cutIndex));
-  }, [displayMessages, charBudget]);
-
-  const contextSummaryInsertMessageId = useMemo(() => {
-    if (!contextSummary || visibleMessages.length === 0) return null;
-    return visibleMessages.find((message) =>
-      typeof message.timeline_index === 'number'
-      && message.timeline_index > contextSummary.through_timeline_index)?.id
-      ?? visibleMessages[0].id;
-  }, [contextSummary, visibleMessages]);
-
-  useLayoutEffect(() => {
-    const pendingJump = pendingMessageJumpRef.current;
-    if (!pendingJump || pendingJump.chatId !== viewChatId) return;
-    if (!visibleMessages.some(message => message.id === pendingJump.messageId)) return;
-    if (!messagesScrollRef.current?.scrollToMessage(pendingJump.messageId)) return;
-
-    suppressNextMessageAutoScrollRef.current = true;
-    pendingMessageJumpRef.current = null;
-    setHighlightedMessageId(pendingJump.messageId);
-    setHighlightedMessageQuery(pendingJump.query ?? '');
-    if (searchHighlightTimerRef.current) clearTimeout(searchHighlightTimerRef.current);
-    searchHighlightTimerRef.current = setTimeout(() => {
-      setHighlightedMessageId(current => current === pendingJump.messageId ? null : current);
-      setHighlightedMessageQuery('');
-      searchHighlightTimerRef.current = null;
-    }, 2400);
-  }, [viewChatId, messageJumpVersion, visibleMessages]);
-
-  /** How many messages are hidden (not rendered in DOM) beyond visibleMessages. */
-  const hiddenMessagesCount = displayMessages.length - visibleMessages.length;
-
-  /** Reveal cached history before requesting another server page. */
-  const showMoreHidden = useCallback(() => {
-    if (hiddenMessagesCount > 0) {
-      // Always reveal at least one message, even when it exceeds an entire budget step.
-      const nextMessageIndex = hiddenMessagesCount - 1;
-      const charsThroughNext = displayMessages.slice(nextMessageIndex)
-        .reduce((sum, message) => sum + (message.content?.length ?? 0), 0);
-      setCharBudget(prev => Math.max(prev + getRenderPerfStep(), charsThroughNext));
-    } else {
-      void loadOlderMessages();
-    }
-  }, [displayMessages, hiddenMessagesCount, loadOlderMessages, setCharBudget]);
 
   const selectChat = useCallback(async (chatId: number) => {
     if (appearanceShell?.scope !== 'workspace') setShellOpen(false);
@@ -938,6 +627,18 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     }
   }, [appearanceShell, setViewChatId, libraryOpen, closeChatLibrary, getCurrentChatFilters, setChats,
     libraryScopeRef, libraryEpochRef, workspace.removeTab]);
+
+  const {
+    editingMsgId, editingDraft, editingWidth, openReasoningId, openToolCallsId,
+    switchingVariantId, variantSwitchBusyRef, forking,
+    handleDeleteMessage, handleStartEdit, handleSaveEdit, handleCancelEdit,
+    handleForkFromMessage, handleActivateVariant, handleCopyMessage, handleDownloadDocx, handleSendToTelegram,
+    handleDeleteAttachment, handleDownloadImage, handleDeleteImage, handleToggleReasoning, handleToggleToolCalls,
+  } = useChatMessageActions({
+    desktopView, viewChatIdRef, userId: user?.id, sending, ttsPlayingId,
+    history,
+    viewer: dialogs.viewer, closeMsgMenu, loadChats, selectChat,
+  });
 
   const closeWorkspaceTab = (chatId: number) => {
     workspace.removeTab(chatId);
@@ -967,21 +668,6 @@ function DesktopChatPage({viewId}:{viewId:string}) {
       console.error('Failed to create chat:', err);
     }
   };
-
-  const removeAttachedImage = useCallback((index: number) => {
-    setAttachedImages((prev) => {
-      const removed = prev[index];
-      if (removed) URL.revokeObjectURL(removed.preview);
-      return prev.filter((_, i) => i !== index);
-    });
-  }, [setAttachedImages]);
-
-  const clearAttachedImages = useCallback(() => {
-    setAttachedImages((prev) => {
-      prev.forEach((img) => URL.revokeObjectURL(img.preview));
-      return [];
-    });
-  }, [setAttachedImages]);
 
   const resolveImageUrl = useCallback((url: string, thumbnailWidth?: number) => (
     api.resolveAuthenticatedAssetUrl(url, { width: thumbnailWidth })
@@ -1069,82 +755,6 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     openTool('map');
     dispatchMapData(data);
   }), []);
-
-  // ── Dice Roll: переключение режима кубика по клику (normal → always_one → always_twenty → normal) ──
-  const changeDiceMode = useCallback((next: 'normal' | 'always_one' | 'always_twenty') => {
-    if (diceAnimTimer.current) { clearTimeout(diceAnimTimer.current); diceAnimTimer.current = null; }
-    setDiceRolling(false);
-    setDiceValue(null);
-    setDiceStatus('idle');
-    try { sessionStorage.removeItem('chatter_dice_roll'); } catch { /* ignore */ }
-    setDiceMode(next);
-    try { localStorage.setItem('chatter_dice_mode', next); } catch { /* ignore */ }
-  }, []);
-  const cycleDiceMode = useCallback(() => {
-    changeDiceMode(diceMode === 'normal' ? 'always_one' : diceMode === 'always_one' ? 'always_twenty' : 'normal');
-  }, [changeDiceMode, diceMode]);
-
-  // ── Dice Roll: запуск анимации (быстрые случайные числа → замедление → фиксация) ──
-  const startDiceRollAnimation = useCallback(() => {
-    if (diceAnimTimer.current) clearTimeout(diceAnimTimer.current);
-    setDiceRolling(true);
-    setDiceStatus('rolling');
-    setDiceValue(null);
-
-    // Быстро крутим случайные числа, постепенно замедляясь.
-    // Общая длительность ~1.2с.
-    const totalDuration = 1200;
-    const startTs = Date.now();
-    const tick = () => {
-      const elapsed = Date.now() - startTs;
-      // Замедление: интервал растёт от 50мс до 220мс к концу
-      const progress = Math.min(1, elapsed / totalDuration);
-      const interval = 50 + Math.pow(progress, 2) * 170;
-      setDiceValue(Math.floor(Math.random() * 20) + 1);
-      if (elapsed < totalDuration) {
-        diceAnimTimer.current = setTimeout(tick, interval);
-      }
-    };
-    tick();
-  }, []);
-
-  // ── Dice Roll: фиксация результата с цветом ──
-  // Результат сохраняется в sessionStorage и не исчезает до следующего броска.
-  const finishDiceRoll = useCallback((roll: number) => {
-    if (diceAnimTimer.current) {
-      clearTimeout(diceAnimTimer.current);
-      diceAnimTimer.current = null;
-    }
-    setDiceValue(roll);
-    setDiceRolling(false);
-    let status: 'success' | 'crit' | 'fail' | 'crit_fail';
-    if (roll === 1) status = 'crit_fail';
-    else if (roll === 20) status = 'crit';
-    else if (roll >= 10) status = 'success';
-    else status = 'fail';
-    setDiceStatus(status);
-    try { sessionStorage.setItem('chatter_dice_roll', JSON.stringify({ roll, status })); } catch { /* ignore */ }
-  }, []);
-
-  // Восстанавливаем последний результат кубика из sessionStorage при монтировании
-  useEffect(() => {
-    try {
-      const saved = sessionStorage.getItem('chatter_dice_roll');
-      if (saved) {
-        const parsed = JSON.parse(saved) as { roll: number; status: 'success' | 'crit' | 'fail' | 'crit_fail' };
-        if (typeof parsed.roll === 'number' && parsed.roll >= 1 && parsed.roll <= 20) {
-          setDiceValue(parsed.roll);
-          setDiceStatus(parsed.status);
-        }
-      }
-    } catch { /* ignore */ }
-  }, []);
-
-  useEffect(() => {
-    return () => {
-      if (diceAnimTimer.current) clearTimeout(diceAnimTimer.current);
-    };
-  }, []);
 
   // Manual agent trigger now runs server-side (POST /room/run): the server
   // streams room_agent_* events to every room reader, so the initiator's UI
@@ -1436,281 +1046,22 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   });
   useEffect(() => api.subscribeRoomEvents(event => onRoomEvent(event)), []);
 
-  const prepareComposerAttachments = useCallback(() => {
-    if (attachedImages.length > maxImageCount) {
-      toast.error(t('attach.error.imageLimit', { count: maxImageCount }));
-      return;
-    }
-    if (attachedImageBytes > maxImageBytes) {
-      toast.error(t('attach.error.imageTotalTooLarge', {
-        size: `${Math.round(maxImageBytes / (1024 * 1024))} MB`,
-      }));
-      return;
-    }
-
-    return {
-      images: attachedImages.length ? attachedImages.map(({ base64, mime_type }) => ({ base64, mime_type })) : undefined,
-      documents: attachedDocuments.length ? attachedDocuments.map(({ base64, filename }) => ({ base64, filename })) : undefined,
-    };
-  }, [attachedImages, attachedDocuments, attachedImageBytes, maxImageBytes, maxImageCount, t]);
-
-  const handleSend = useCallback(async (textOverride?: string, voice?: 'wake-word' | 'conversation', playback?: api.ConversationPlayback) => {
-    const input = inputDraft.read();
-    const text = (textOverride ?? input).trim();
-    const conversation = voice === 'conversation';
-    const isVoice = voice !== undefined;
-    const keepDraft = conversation || (voice === 'wake-word' && !!input.trim());
-    const hasImages = !keepDraft && attachedImages.length > 0;
-    const hasDocuments = !keepDraft && attachedDocuments.length > 0;
-    if (!viewChatId || (!text && !hasImages && !hasDocuments) || sending
-      || (!conversation && composerBusyRef.current) || manualVoiceRef.current.pending) return;
-    if (notifyIfUpdating()) return false;
-    const attachments = keepDraft ? {} : prepareComposerAttachments();
-    if (!attachments) return;
-
-    const tempUserId = -Date.now();
-    if ((textOverride === undefined || isVoice) && text && !hasImages && !hasDocuments) {
-      const source = conversation ? conversationCaptionRef.current
-        : isVoice ? voicePreviewRef.current ?? textareaRef.current : textareaRef.current;
-      captureSendOrigin(tempUserId, source);
-    }
-    if (!keepDraft) {
-      setInput('');
-      setAttachedImages([]);
-      setAttachedDocuments([]);
-    }
-    setSending(true);
-    setTypingIdentity(roomCreated ? null : expectedTypingIdentity);
-    setShowTyping(true);
-
-    // Dice Roll Mode: запускаем анимацию сразу при отправке
-    if (diceRollEnabled) startDiceRollAnimation();
-
-    const displayText = text || (hasImages ? '[Image]' : '') || (hasDocuments ? '[Document]' : '');
-    // Build temporary images for user message (preview URLs from attached files)
-    const tempUserImages: api.MessageImage[] | undefined = hasImages
-      ? attachedImages.map((img) => ({ url: img.preview, type: 'user_photo' as const }))
-      : undefined;
-    const tempUserMsg: api.Message = {
-      id: tempUserId, role: 'user', content: displayText, created_at: Math.floor(Date.now() / 1000),
-      images: tempUserImages,
-      attachments: hasDocuments
-        ? attachedDocuments.map((doc) => ({ name: doc.filename, size_bytes: doc.size_bytes, mime_type: '', extracted_text: '', url: '', filename: doc.filename }))
-        : undefined,
-    };
-
-    setMessages((prev) => [...prev, tempUserMsg]);
-    if (viewChatId) promoteChat(viewChatId, false);
-
-    // Unified trigger: rooms persist user_only; single chat runs a default step.
-    // Streaming is handled entirely by the onRoomEvent handler.
-    if (viewChatId) {
-      pendingUserMessageIdByChatRef.current.set(viewChatId, tempUserMsg.id);
-      armSendWatchdog(viewChatId);
-      const voiceRequestId = isVoice ? crypto.randomUUID() : undefined;
-      if (voiceRequestId) {
-        cancelVoiceReply(viewChatId);
-        voiceRequests.current.set(viewChatId, { id: voiceRequestId, completed: new Set() });
-      }
-      const delivered = await api.sendChatTrigger({viewId:desktopView.viewId,
-        voiceRequestId,
-        text: text || ' ',
-        chatId: viewChatId,
-        ...attachments,
-        displayManifest: getAvatarManifest(),
-        currentDisplayState: currentAvatarStateRef.current,
-        isVoice,
-        conversation_mode: conversation,
-        conversation_playback: playback,
-        preferredModel,
-        dice_mode: diceMode,
-        userOnly: roomCreated,
-      }).catch(() => false);
-      if (!delivered) {
-        if (voiceRequestId && voiceRequests.current.get(viewChatId)?.id === voiceRequestId) cancelVoiceReply(viewChatId);
-        rollbackActivity(viewChatId);
-        // The trigger never reached the server — roll the optimistic UI back.
-        clearSendWatchdog(viewChatId);
-        pendingUserMessageIdByChatRef.current.delete(viewChatId);
-        setMessages((prev) => prev.filter((message) => message.id !== tempUserMsg.id));
-        setSending(false);
-        setShowTyping(false);
-        setStreamingState('done');
-        setStreamingMsgId(null);
-        toast.error(t('chat.connectionLostBeforeSend'));
-        return false;
-      }
-    }
-    return true;
-
-  }, [notifyIfUpdating, captureSendOrigin, expectedTypingIdentity, inputDraft, promoteChat, rollbackActivity, sending, viewChatId, desktopView.viewId, cancelVoiceReply, attachedImages, attachedDocuments, prepareComposerAttachments, preferredModel, diceRollEnabled, startDiceRollAnimation, finishDiceRoll, diceStatus, diceMode, applyAvatarState, t, roomCreated, armSendWatchdog, clearSendWatchdog, setInput, setAttachedImages, setAttachedDocuments, setMessages, setSending, setShowTyping, setTypingIdentity]);
-
-  const handleQuestionnaireSubmit = useCallback(async (submission: QuestionnaireSubmission) => {
-    if (!viewChatId || sending) throw new Error('chat_busy');
-    const chatId = viewChatId;
-    const form = JSON.parse(submission.schema);
-    const response = { ...submission, questionnaire: form };
-    const tempId = -Date.now();
-    const text = questionnaireAnswerText(form, submission.answers);
-    setMessages(prev => [...prev, { id: tempId, role: 'user', user_id: user?.id, content: text,
-      created_at: Math.floor(Date.now() / 1000), questionnaire_response: response }]);
-    pendingUserMessageIdByChatRef.current.set(chatId, tempId);
-    setSending(true); setShowTyping(true); setTypingIdentity(roomCreated ? null : expectedTypingIdentity);
-    armSendWatchdog(chatId);
-    try {
-      await api.sendQuestionnaireTrigger({ viewId:desktopView.viewId, text, chatId, questionnaire_submission: submission,
-        displayManifest: getAvatarManifest(), currentDisplayState: currentAvatarStateRef.current,
-        preferredModel, userOnly: roomCreated });
-    } catch (error) {
-      // On lost acknowledgement, reconcile with persisted history before allowing a retry.
-      const saved = await api.getMessages(chatId, 100, 0).catch(() => null);
-      const persisted = saved?.messages.find(m => m.user_id === user?.id && m.questionnaire_response?.source_message_id === submission.source_message_id
-        && m.questionnaire_response.source_variant_index === submission.source_variant_index && m.questionnaire_response.form_id === submission.form_id && m.questionnaire_response.schema === submission.schema);
-      pendingUserMessageIdByChatRef.current.delete(chatId);
-      clearSendWatchdog(chatId);
-      if (viewChatIdRef.current === chatId) {
-        setMessages(prev => persisted ? prev.some(m => m.id === persisted.id) ? prev.filter(m => m.id !== tempId)
-          : prev.map(m => m.id === tempId ? persisted : m) : prev.filter(m => m.id !== tempId));
-        setSending(false); setShowTyping(false);
-      }
-      if (!persisted) throw error;
-    }
-  }, [expectedTypingIdentity, viewChatId, sending, user?.id, preferredModel, roomCreated, armSendWatchdog, clearSendWatchdog, promoteChat, loadChats, setMessages, setSending, setShowTyping, setTypingIdentity]);
-
-  // Keep the shared form data stable when unrelated UI changes.
-  const questionnaireResponses = useMemo(() => messages.flatMap(message =>
-    message.id > 0 && message.role === 'user' && message.user_id === user?.id && message.questionnaire_response
-      ? [message.questionnaire_response] : []
-  ), [messages, user?.id]);
-  const questionnaires = useMemo(() => ({
-    scope: composerScope,
-    responses: questionnaireResponses,
-    disabled: sending || switchingVariantId !== null,
-    onSubmit: handleQuestionnaireSubmit,
-  }), [composerScope, questionnaireResponses, sending, switchingVariantId, handleQuestionnaireSubmit]);
-
-  const [followupState, setFollowupState] = useState<{ epoch: number; items: Awaited<ReturnType<typeof api.getChatFollowup>> }>();
-  const [followupEdit, setFollowupEdit] = useState<{ epoch: number; id: string; originalText: string; draft: DesktopChatAtom<string>; unavailable?: boolean }>();
-  const [followupBusyEpoch, setFollowupBusyEpoch] = useState<number>();
-  const followupOperation = useRef<number>(undefined);
-  const followupFetch = useRef(0);
-  const retryFollowup = useRef<{ epoch: number; text: string; streamId: string; mode: 'next' | 'interrupt'; id: string; images: ImageItem[]; documents: DocumentItem[] }>(undefined);
-  const composerEpoch = composerScopeRef.current.epoch;
-  const queuedFollowups = followupState?.epoch === composerEpoch ? followupState.items : [];
-  const editingFollowup = followupEdit?.epoch === composerEpoch ? followupEdit : undefined;
-  const editedFollowup = editingFollowup && queuedFollowups.find(item => item.id === editingFollowup.id);
-  const canSaveFollowup = !!editedFollowup && !editingFollowup?.unavailable && editedFollowup.text === editingFollowup?.originalText;
-  const displayFollowups = editingFollowup && !editedFollowup ? [{ ...editingFollowup, text: editingFollowup.originalText }, ...queuedFollowups] : queuedFollowups;
-  const followupBusy = followupBusyEpoch === composerEpoch;
-  const canFollowUp = !roomCreated && !confirmationComposer.comment && sending;
-  const canQueue = canFollowUp && activeReply?.can_queue_messages === true;
-  const isCurrentComposer = () => composerScopeRef.current.epoch === composerEpoch && composerMountedRef.current;
-  const focusComposer = () => { if (isCurrentComposer()) textareaRef.current?.focus(); };
-  const closeFollowupEditor = () => { setFollowupEdit(undefined); focusComposer(); };
-  const hasAttachments = attachedImages.length > 0 || attachedDocuments.length > 0;
-
-  const refreshFollowups = useCallback(async () => {
-    if (!viewChatId || !user?.id || roomCreated) return;
-    const fetch = ++followupFetch.current;
-    try {
-      const items = await api.getChatFollowup(viewChatId);
-      if (!composerMountedRef.current || composerScopeRef.current.epoch !== composerEpoch || followupFetch.current !== fetch) return;
-      setFollowupState({ epoch: composerEpoch, items });
-      setFollowupEdit(edit => edit?.epoch === composerEpoch && edit.draft.read() === edit.originalText
-        && !items.some(item => item.id === edit.id && item.text === edit.originalText) ? undefined : edit);
-    } catch (error) {
-      if (!(error instanceof api.ApiError && error.status === 404)) console.debug('Failed to load queued chat messages:', error);
-    }
-  }, [composerEpoch, roomCreated, user?.id, viewChatId]);
-
-  useEffect(() => {
-    if (!viewChatId || roomCreated || !user?.id) return;
-    const unsubscribeUpdates = api.subscribeChatFollowup(({ chat_id }) => {
-      if (chat_id === viewChatId) void refreshFollowups();
-    });
-    const unsubscribeConnect = api.onWebSocketConnect(() => { void refreshFollowups(); });
-    void refreshFollowups();
-    return () => { ++followupFetch.current; unsubscribeUpdates(); unsubscribeConnect(); };
-  }, [refreshFollowups, roomCreated, user?.id, viewChatId]);
-
-  const runFollowupAction = async (action: () => Promise<void>, conflict: string) => {
-    if (followupOperation.current === composerEpoch) return;
-    followupOperation.current = composerEpoch;
-    setFollowupBusyEpoch(composerEpoch);
-    try {
-      await action();
-    } catch (error) {
-      if (isCurrentComposer()) {
-        toast.error(error instanceof api.ApiError && error.status === 409 ? conflict : t('chat.connectionLostBeforeSend'));
-      }
-    } finally {
-      if (followupOperation.current === composerEpoch) followupOperation.current = undefined;
-      if (isCurrentComposer()) {
-        setFollowupBusyEpoch(undefined);
-        void refreshFollowups();
-      }
-    }
+  const composer = {
+    t, desktopView, userId: user?.id, inputDraft, attachments, manualVoiceRef, textareaRef, sending,
+    roomCreated, preferredModel, diceMode, currentAvatarStateRef, notifyIfUpdating,
   };
-
-  const sendFollowup = async (mode: 'next' | 'interrupt') => {
-    const input = inputDraft.read();
-    const text = input.trim();
-    if (!canFollowUp || !viewChatId || (!text && !hasAttachments) || followupBusy || manualVoiceRef.current.pending || composerBusyRef.current) return;
-    if (notifyIfUpdating()) return;
-    const attachments = prepareComposerAttachments();
-    if (!attachments) return;
-    const conflict = t(mode === 'interrupt' ? 'chat.composer.interruptUnavailable' : 'chat.composer.queueNotReady');
-    if (!activeReply || !canQueue) {
-      toast.message(conflict);
-      return;
-    }
-    await runFollowupAction(async () => {
-      const streamId = activeReply.stream_id;
-      const previous = retryFollowup.current;
-      const id = previous?.epoch === composerEpoch && previous.text === text && previous.mode === mode && previous.streamId === streamId
-        && previous.images === attachedImages && previous.documents === attachedDocuments ? previous.id : crypto.randomUUID();
-      retryFollowup.current = { epoch: composerEpoch, text, streamId, mode, id, images: attachedImages, documents: attachedDocuments };
-      await api.createChatFollowup({ requestId: id, streamId, mode, text: text || ' ', chatId: viewChatId, viewId: desktopView.viewId,
-        ...attachments, preferredModel, displayManifest: getAvatarManifest(), currentDisplayState: currentAvatarStateRef.current, dice_mode: diceMode });
-      if (retryFollowup.current?.id === id) retryFollowup.current = undefined;
-      if (isCurrentComposer()) {
-        setInput(current => current === input ? '' : current);
-        if (attachedImages.length) setAttachedImages(current => current.filter(image => !attachedImages.includes(image)));
-        if (attachedDocuments.length) setAttachedDocuments(current => current.filter(document => !attachedDocuments.includes(document)));
-      }
-    }, conflict);
-  };
-
-  const saveFollowupEdit = () => {
-    const text = editingFollowup?.draft.read().trim();
-    if (!viewChatId || !editingFollowup || !canSaveFollowup || !text) return;
-    void runFollowupAction(async () => {
-      try {
-        await api.editChatFollowup(viewChatId, editingFollowup.id, text, editingFollowup.originalText);
-        setFollowupEdit(edit => edit === editingFollowup ? undefined : edit);
-        focusComposer();
-      } catch (error) {
-        if (error instanceof api.ApiError && ['pending_message_changed', 'pending_message_not_found'].includes(error.code)) {
-          setFollowupEdit(edit => edit === editingFollowup ? { ...edit, unavailable: true } : edit);
-        }
-        throw error;
-      }
-    }, t('chat.composer.queueEditUnavailable'));
-  };
-
-  const submitComposer = () => {
-    if (confirmationComposer.comment) void confirmationComposer.submit();
-    else if (canFollowUp) void sendFollowup('interrupt');
-    else if (!followupBusy) void handleSend();
-  };
-
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (confirmationComposer.comment && e.key === 'Escape') { e.preventDefault(); confirmationComposer.cancel(); return; }
-    if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return;
-    e.preventDefault();
-    if (e.repeat) return;
-    submitComposer();
-  };
+  const {
+    handleSend, questionnaires, handleRegenerate, regenHintMsgId, handleOpenRegenHint, handleCloseRegenHint,
+  } = useChatSend({
+    ...composer, delivery, library, messages, streams, switchingVariantId, composerScope, expectedTypingIdentity,
+    captureSendOrigin, startDiceRollAnimation: diceRollEnabled ? startDiceRollAnimation : undefined,
+    voicePreviewRef, conversationCaptionRef, voiceRequests, cancelVoiceReply,
+  });
+  const {
+    queueProps, canFollowUp, canQueue, handleKeyDown, sendFollowup, submitComposer, focusComposer,
+  } = useChatFollowups({
+    ...composer, composerScopeRef, composerMountedRef, confirmationComposer, activeReply, handleSend,
+  });
 
   const {
     conversationRef, setWorkerReady, handleVoiceAction, cancelRecording,
@@ -1721,122 +1072,6 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     handleSend, sending, roomCreated, roomLoading, preferredModel, diceMode, currentAvatarStateRef,
     streams, ttsPlayback, audibleVoice, liveVoice, voiceRequests, cancelVoiceReply,
   });
-
-  const handleDroppedFiles = useCallback(async (files: FileList) => {
-    if (attachmentsBlocked || files.length === 0) return;
-    const result = await prepareAttachmentFiles(files, {
-      currentImageCount: attachedImages.length,
-      maxImageCount,
-      currentImageBytes: attachedImageBytes,
-      maxTotalImageBytes: maxImageBytes,
-    });
-    if (result.images.length > 0) {
-      setAttachedImages((prev) => [...prev, ...result.images]);
-    }
-    if (result.documents.length > 0) {
-      setAttachedDocuments((prev) => [...prev, ...result.documents]);
-    }
-    if (result.error) {
-      toast.error(t(result.error.key, result.error.values ?? {}));
-    }
-  }, [attachedImageBytes, attachedImages.length, maxImageBytes, maxImageCount, attachmentsBlocked, t, setAttachedImages, setAttachedDocuments]);
-  const composerDrop = useComposerDrop(!attachmentsBlocked && !confirmationComposer.comment && !preparingAttachments, handleDroppedFiles);
-
-  const handleAttachFromModal = useCallback((items: { images: ImageItem[]; documents: DocumentItem[] }) => {
-    if (items.images.length > 0) {
-      setAttachedImages((prev) => {
-        const combined = [...prev];
-        let totalBytes = prev.reduce((total, image) => total + image.size_bytes, 0);
-        for (const image of items.images) {
-          if (combined.length >= maxImageCount || totalBytes + image.size_bytes > maxImageBytes) {
-            URL.revokeObjectURL(image.preview);
-            continue;
-          }
-          combined.push(image);
-          totalBytes += image.size_bytes;
-        }
-        return combined;
-      });
-    }
-    if (items.documents.length > 0) {
-      setAttachedDocuments((prev) => [...prev, ...items.documents]);
-    }
-    setShowAttachModal(false);
-  }, [maxImageBytes, maxImageCount, setAttachedImages, setAttachedDocuments, setShowAttachModal]);
-
-  const chooseComposerAttachments = useCallback(async (pastedFiles?: File[] | { name: string; type: string; bytes: ArrayBuffer | null }[]) => {
-    const origin = composerContextRef.current;
-    if (!origin || !pastedFiles && !origin.chatId || origin.attachmentsBlocked || composerBusyRef.current || !composerMountedRef.current) return;
-    composerBusyRef.current = true; setPreparingAttachments(true); setAttachmentError(null);
-    let selectionId: string | undefined;
-    const images: ImageItem[] = [], documents: DocumentItem[] = [];
-    let committed = false;
-    try {
-      const selection = pastedFiles ? { canceled: false, selectionId: undefined, files: pastedFiles.map((file, index) => ({
-        index, name: file.name, size: file instanceof File ? file.size : file.bytes?.byteLength ?? 0,
-      })) } : await window.electronAPI.pickAttachmentFiles();
-      selectionId = selection.selectionId;
-      if (selection.canceled || !pastedFiles && !selectionId) return;
-      for (const selected of selection.files) {
-        const context = composerContextRef.current;
-        if (!context || context.epoch !== origin.epoch || context.chatId !== origin.chatId || context.attachmentsBlocked || !composerMountedRef.current) break;
-        try {
-          if (selected.size > MAX_DOC_SIZE && ALLOWED_DOC_EXTENSIONS.includes(selected.name.split('.').pop()?.toLowerCase() ?? '')) {
-            setAttachmentError(t('attach.error.documentTooLarge', { name: selected.name })); continue;
-          }
-          const pasted = pastedFiles?.[selected.index];
-          if (selected.size > 50 * 1024 * 1024) throw new Error('attachment_source_too_large');
-          const bytes = pasted ? pasted instanceof File ? await pasted.arrayBuffer() : pasted.bytes
-            : await window.electronAPI.readPickedAttachment(selectionId!, selected.index);
-          if (bytes === null) throw new Error('attachment_read_failed');
-          if (composerContextRef.current?.epoch !== origin.epoch || composerContextRef.current?.chatId !== origin.chatId || !composerMountedRef.current) break;
-          const file = new File([bytes], selected.name, { type: pasted?.type || selectedFileMime(selected.name) });
-          const prepared = await prepareAttachmentFiles([file], {
-            currentImageCount: context.images.length + images.length, maxImageCount: context.maxImageCount,
-            currentImageBytes: context.images.reduce((sum, image) => sum + image.size_bytes, 0) + images.reduce((sum, image) => sum + image.size_bytes, 0),
-            maxTotalImageBytes: context.maxImageBytes,
-          });
-          images.push(...prepared.images); documents.push(...prepared.documents);
-          if (prepared.error && composerContextRef.current?.epoch === origin.epoch) setAttachmentError(t(prepared.error.key, prepared.error.values ?? {}));
-        } catch { if (composerContextRef.current?.epoch === origin.epoch) setAttachmentError(t('attach.error.read', { name: selected.name })); }
-      }
-      const latest = composerContextRef.current;
-      if (latest?.epoch === origin.epoch && latest?.chatId === origin.chatId && !latest.attachmentsBlocked && composerMountedRef.current) { handleAttachFromModal({ images, documents }); committed = true; }
-    } catch { if (composerContextRef.current?.epoch === origin.epoch) setAttachmentError(t('attach.error.read', { name: '' })); }
-    finally {
-      if (!committed) for (const image of images) URL.revokeObjectURL(image.preview);
-      if (selectionId) await window.electronAPI.releasePickedAttachments(selectionId).catch(() => {});
-      composerBusyRef.current = false; if (composerMountedRef.current) setPreparingAttachments(false);
-    }
-  }, [handleAttachFromModal, t, setAttachmentError]);
-
-  const handlePaste = useCallback((event: React.ClipboardEvent) => {
-    const files = Array.from(event.clipboardData.files);
-    if (!files.length || attachmentsBlocked || composerBusyRef.current) return;
-    event.preventDefault();
-    void chooseComposerAttachments(files);
-  }, [chooseComposerAttachments, attachmentsBlocked]);
-
-  const handleDeleteAttachment = useCallback(async (messageId: number, filename: string) => {
-    if (!viewChatId) return;
-    viewer.set(current => current?.kind === 'document' && current.attachment.filename === filename ? null : current);
-    // Optimistic: remove from UI immediately
-    setMessages(prev => prev.map(m => {
-      if (m.id !== messageId || !m.attachments) return m;
-      return { ...m, attachments: m.attachments.filter(a => a.filename !== filename) };
-    }));
-    try {
-      const res = await api.deleteAttachment(viewChatId, messageId, filename);
-      if (typeof res.token_count === 'number') {
-        setMessages(prev => prev.map(m => m.id === messageId ? { ...m, token_count: res.token_count } : m));
-      }
-    } catch {
-      toast.error(t('chat.toasts.fileDeleteFailed'));
-      // Reload to restore
-      const data = await api.getMessages(viewChatId);
-      setMessages(data.messages);
-    }
-  }, [viewChatId, setMessages, viewer, t]);
 
   const performLogout = () => {
     logout();
@@ -1871,210 +1106,6 @@ function DesktopChatPage({viewId}:{viewId:string}) {
 
   const handleLeaveRoomFromSidebar = (chatId: number) => removeSidebarChat(chatId, true);
   const handleToggleBotHidden = (chatId: number) => setSidebarBotHidden(chatId, !chats.find(chat => chat.id === chatId)?.bot_hidden);
-
-  const handleDeleteMessage = async (messageId: number) => {
-    if (!viewChatId) return;
-    closeMsgMenu();
-    const snapshot = [...messages];
-    setMessages(prev => prev.filter(m => m.id !== messageId));
-    try {
-      await api.deleteMessage(viewChatId, messageId);
-    } catch (err) {
-      console.error('Failed to delete message:', err);
-      setMessages(snapshot);
-    }
-  };
-
-  const handleStartEdit = (messageId: number) => {
-    closeMsgMenu();
-    const msg = messages.find(m => m.id === messageId);
-    if (!msg) return;
-    setEditingWidth(messagesScrollRef.current?.getMessageWidth(messageId));
-    messagesScrollRef.current?.preservePosition(messageId);
-    setEditingMsgId(messageId);
-    editingDraft.set(msg.content);
-  };
-
-  const handleSaveEdit = useCallback(async (messageId: number, text?: string) => {
-    const chatId = viewChatIdRef.current;
-    if (!chatId || (text === undefined && editingMsgId !== messageId)) return;
-    const trimmed = (text ?? editingDraft.read()).trim();
-    if (!trimmed) return;
-    const msg = messagesRef.current.find(m => m.id === messageId);
-    if (!msg || !canEditChatMessage(msg, user?.id) || msg.questionnaire_response) return;
-    const variantIndex = msg.variant_index ?? 0;
-    const oldContent = msg.content;
-    messagesScrollRef.current?.preservePosition(messageId);
-    setMessages(prev => prev.map(m => m.id === messageId ? { ...m, content: trimmed } : m));
-    setEditingMsgId(null);
-    editingDraft.set('');
-    try {
-      const result = await api.editMessage(chatId, messageId, trimmed);
-      if (viewChatIdRef.current === chatId && typeof result.token_count === 'number') {
-        setMessages(prev => prev.map(m => m.id === messageId && (m.variant_index ?? 0) === variantIndex && m.content === trimmed ? { ...m, token_count: result.token_count } : m));
-      }
-    } catch (err) {
-      console.error('Failed to edit message:', err);
-      if (viewChatIdRef.current === chatId)
-        setMessages(prev => prev.map(m => m.id === messageId && (m.variant_index ?? 0) === variantIndex && m.content === trimmed ? { ...m, content: oldContent } : m));
-    }
-  }, [editingMsgId, editingDraft, user?.id, setMessages]);
-
-  const handleCancelEdit = useCallback(() => {
-    messagesScrollRef.current?.preservePosition(editingMsgId ?? undefined);
-    setEditingMsgId(null);
-    editingDraft.set('');
-  }, [editingMsgId, editingDraft]);
-
-  const [forking, setForking] = useState(false);
-
-  const handleForkFromMessage = async (messageId: number) => {
-    closeMsgMenu();
-    if (!viewChatId || forking) return;
-    setForking(true);
-    try {
-      const res = await api.forkChatFromMessage(viewChatId, messageId);
-      await loadChats();
-      selectChat(res.chat_id);
-    } catch (err: any) {
-      console.error('Failed to fork chat:', err);
-      toast.error(err?.code === 'fork_not_allowed_in_shared_room'
-        ? t('chat.message.branchNotAllowedInRoom')
-        : t('chat.message.branchFailed'));
-    } finally {
-      setForking(false);
-    }
-  };
-
-  const handleRegenerate = useCallback(async (assistantMsgId: number, hint?: string) => {
-    if (!viewChatId || sending || (hint !== undefined && !hint.trim()) || notifyIfUpdating()) return;
-    if (hint !== undefined) setRegenHintMsgId(null);
-    const idx = messages.findIndex(message => message.id === assistantMsgId);
-    if (idx < 0) return;
-    const original = messages[idx];
-    let userText = '';
-    for (let i = idx - 1; i >= 0; i--) {
-      if (messages[i].role === 'user') {
-        userText = messages[i].content;
-        break;
-      }
-    }
-    if (!userText) return;
-
-    // The original stays in the list until the first piece of activity.
-    streams.regenerating.set(viewChatId, original);
-    setSending(true);
-    setTypingIdentity(null);
-    setShowTyping(false);
-    armSendWatchdog(viewChatId);
-    const delivered = await api.sendChatTrigger({
-      viewId: desktopView.viewId,
-      text: userText,
-      chatId: viewChatId,
-      preferredModel,
-      regenerate_hint: hint?.trim(),
-      skip_user_history: true,
-      regenerate_from_history: true,
-      regenerate_message_id: assistantMsgId,
-      dice_mode: diceMode,
-      agentId: original.agent_id ?? undefined,
-    }).catch(() => false);
-    if (!delivered && streams.regenerating.get(viewChatId) === original) {
-      clearSendWatchdog(viewChatId);
-      streams.regenerating.delete(viewChatId);
-      setSending(false);
-      toast.error(t('chat.connectionLostBeforeSend'));
-    }
-  }, [streams, notifyIfUpdating, viewChatId, desktopView.viewId, sending, messages, preferredModel, diceMode, t, armSendWatchdog, clearSendWatchdog, setSending, setShowTyping, setTypingIdentity]);
-
-  const handleActivateVariant = useCallback(async (messageId: number, variantIndex: number) => {
-    if (!viewChatId || variantSwitchBusyRef.current || sending || variantIndex < 0) return;
-    const chatId = viewChatId;
-    const previous = messagesRef.current.find(message => message.id === messageId);
-    if (!previous || previous.variant_index === variantIndex) return;
-    variantSwitchBusyRef.current = true;
-    setSwitchingVariantId(messageId);
-    let selection: ReturnType<ChatMessageCache['begin']> = null;
-    try {
-      selection = messageCache.begin(chatId, previous, variantIndex);
-      if (!selection) {
-        // Compatibility with a backend that did not preload variants yet.
-        const result = await api.getMessages(chatId);
-        messageCache.receiveVariants(chatId, result.variants ?? []);
-        selection = messageCache.begin(chatId, previous, variantIndex);
-      }
-      if (selection && viewChatIdRef.current === chatId) {
-        setMessages(prev => prev.map(item => item.id === messageId ? selection!.next : item));
-      }
-      if (ttsPlayingId === messageId) ttsStop();
-      setOpenReasoningId(null); setOpenToolCallsId(null);
-      const { message } = await api.activateMessageVariant(chatId, messageId, variantIndex);
-      if (!selection && !message) {
-        await loadMessages(chatId, () => viewChatIdRef.current === chatId);
-      } else {
-        const confirmed = selection ? messageCache.finish(selection, true, message) : message;
-        if (confirmed && viewChatIdRef.current === chatId) setMessages(prev => prev.map(item => item.id === messageId ? confirmed : item));
-      }
-      if (viewChatIdRef.current === chatId) refreshContextTokens(chatId);
-    } catch (error) {
-      const restored = selection ? messageCache.finish(selection, false) : undefined;
-      if (restored && viewChatIdRef.current === chatId) setMessages(prev => prev.map(item => item.id === messageId ? restored : item));
-      console.error('Failed to activate message variant:', error);
-      toast.error(t('chat.message.variantSwitchFailed'));
-    } finally {
-      variantSwitchBusyRef.current = false;
-      setSwitchingVariantId(null);
-    }
-  }, [viewChatId, sending, ttsPlayingId, refreshContextTokens, t, messageCache, loadMessages, setMessages, setSwitchingVariantId]);
-
-  const handleCopyMessage = useCallback((messageId: number) => {
-    const msg = messagesRef.current.find(m => m.id === messageId);
-    if (!msg) return;
-    const copied = window.electronAPI?.writeClipboardText
-      ? window.electronAPI.writeClipboardText(msg.content)
-      : navigator.clipboard.writeText(msg.content);
-    copied.then(
-      () => toast.success(t('chat.toasts.copied')),
-      () => toast.error(t('chat.toasts.copyFailed')),
-    );
-    closeMsgMenu();
-  }, [closeMsgMenu, t]);
-
-  const handleDownloadDocx = async (messageId: number) => {
-    const msg = messages.find(m => m.id === messageId);
-    if (!msg) return;
-    closeMsgMenu();
-    try {
-      const blob = await generateDocxBlob(msg.content);
-      const buffer = await blob.arrayBuffer();
-      const d = new Date();
-      const dateStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-      const result = await window.electronAPI?.saveFile(`message ${dateStr}.docx`, buffer);
-      if (result && !result.canceled) {
-        toast.success(t('chat.toasts.fileSaved'));
-      }
-    } catch (err) {
-      console.error('Failed to export docx:', err);
-      toast.error(t('chat.toasts.fileSaveFailed'));
-    }
-  };
-
-  const handleSendToTelegram = async (messageId: number) => {
-    closeMsgMenu();
-    try {
-      await api.sendMessageToTelegram(messageId);
-      toast.success(t('chat.toasts.telegramSent'));
-    } catch (err: any) {
-      const error = err?.data?.error || err?.message || '';
-      if (error === 'telegram_not_linked') {
-        toast.error(t('chat.toasts.telegramNotLinked'));
-      } else if (error === 'telegram_not_configured') {
-        toast.error(t('chat.toasts.telegramNotConfigured'));
-      } else {
-        toast.error(t('chat.toasts.telegramSendFailed'));
-      }
-    }
-  };
 
   const prevMsgCountRef = useRef(0);
 
@@ -2114,109 +1145,6 @@ function DesktopChatPage({viewId}:{viewId:string}) {
 
   const lastAssistantId = messages.at(-1)?.role === 'assistant' ? messages.at(-1)!.id : null;
   const liveAvatarMessageId = [...messages].reverse().find(message => message.role === 'assistant')?.id ?? null;
-  // ── Search ──────────────────────────────────────────────────────────────
-
-  const clearSearchHighlight = useCallback(() => {
-    if (searchHighlightTimerRef.current) {
-      clearTimeout(searchHighlightTimerRef.current);
-      searchHighlightTimerRef.current = null;
-    }
-    setHighlightedMessageId(null);
-    setHighlightedMessageQuery('');
-  }, []);
-
-  const jumpToCurrentChatMessage = useCallback((messageId: number, onMissing?: () => void) => {
-    const chatId = viewChatIdRef.current;
-    if (chatId === null) return;
-
-    pendingMessageJumpRef.current = { chatId, messageId, onMissing };
-    setHighlightedMessageId(null);
-    setHighlightedMessageQuery('');
-
-    const currentMessages = messagesRef.current;
-    const targetIndex = currentMessages.findIndex(message => message.id === messageId);
-    if (targetIndex < 0) {
-      void loadMessages(chatId);
-      return;
-    }
-
-    const charsThroughTarget = currentMessages
-      .slice(targetIndex)
-      .reduce((sum, message) => sum + (message.content?.length ?? 0), 0);
-    setCharBudget(current => Math.max(current, charsThroughTarget + getRenderPerfStep()));
-    setMessageJumpVersion(current => current + 1);
-  }, [loadMessages, setCharBudget]);
-
-  const openMessageLink = useCallback(async (link: MessageLink) => {
-    if (link.kind === 'file') {
-      const shown = await window.electronAPI?.showMessageFile?.(link.url).catch(() => false);
-      if (!shown) toast.error(t('chat.messageLinks.fileUnavailable'));
-      return;
-    }
-
-    const originChatId = viewChatIdRef.current;
-    const request = ++chatSelectionVersionRef.current;
-    const onMissing = () => toast.error(t('chat.messageLinks.messageUnavailable'));
-    if (originChatId === link.chatId) {
-      if (link.messageId !== undefined) jumpToCurrentChatMessage(link.messageId, onMissing);
-      return;
-    }
-
-    const isCurrent = () => request === chatSelectionVersionRef.current && viewChatIdRef.current === originChatId;
-    try {
-      await api.getChatFolders({},undefined,link.chatId);
-      if (!isCurrent()) return;
-      pendingMessageJumpRef.current = link.messageId === undefined
-        ? null
-        : { chatId: link.chatId, messageId: link.messageId, onMissing };
-      setViewChatId(link.chatId);
-    } catch {
-      if (isCurrent()) toast.error(t('chat.messageLinks.chatUnavailable'));
-    }
-  }, [jumpToCurrentChatMessage, t, setViewChatId]);
-
-  const chatFind = useChatFind(desktopView.controller, jumpToCurrentChatMessage, clearSearchHighlight);
-
-  useEffect(() => () => {
-    if (searchHighlightTimerRef.current) clearTimeout(searchHighlightTimerRef.current);
-  }, []);
-
-  const handleDownloadImage = useCallback(async (src: string) => {
-    try {
-      if (await saveImageFile(src)) toast.success(t('chat.toasts.imageSaved'));
-    } catch (err) {
-      console.error('Failed to download image:', err);
-      toast.error(t('chat.toasts.imageSaveFailed'));
-    }
-  }, [t]);
-
-  const handleDeleteImage = useCallback(async (messageId: number, url: string) => {
-    try {
-      await api.deleteMessageImage(messageId, url);
-      // Убираем картинку из messages
-      setMessages(prev => prev.map(m => {
-        if (m.id !== messageId || !m.images) return m;
-        const filtered = m.images.filter(img => img.url !== url);
-        return { ...m, images: filtered.length > 0 ? filtered : undefined };
-      }));
-      return true;
-    } catch (err) {
-      console.error('Failed to delete image:', err);
-      toast.error(t('chat.toasts.imageDeleteFailed'));
-      return false;
-    }
-  }, [setMessages, t]);
-
-  const handleToggleReasoning = useCallback((messageId: number) => {
-    setOpenReasoningId((current) => current === messageId ? null : messageId);
-  }, []);
-
-  const handleToggleToolCalls = useCallback((messageId: number) => {
-    setOpenToolCallsId((current) => current === messageId ? null : messageId);
-  }, []);
-
-  const handleOpenRegenHint = useCallback((messageId: number) => setRegenHintMsgId(messageId), []);
-  const handleCloseRegenHint = useCallback(() => setRegenHintMsgId(null), []);
 
   const openJoinedRoom = async (chatId: number) => {
     await loadChats();
@@ -2681,12 +1609,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
               mode={layout.composer}
               drop={composerDrop}
               conversationActive={conversationActive}
-              attachments={{
-                images: attachedImages, documents: attachedDocuments,
-                onRemoveImage: removeAttachedImage, onClearImages: clearAttachedImages,
-                onRemoveDocument: index => setAttachedDocuments(prev => prev.filter((_, i) => i !== index)),
-                onClearDocuments: () => setAttachedDocuments([]),
-              }}
+              attachments={attachments.previews}
               confirmations={{
                 items: confirmationCards, order: confirmationArrivalRef.current, composer: confirmationComposer,
                 request: shellConfirmationRequest, custom: customConfirmationRendering,
@@ -2694,41 +1617,21 @@ function DesktopChatPage({viewId}:{viewId:string}) {
               }}
             >
               {!roomCreated && !confirmationComposer.comment && (
-                <ChatFollowupQueue
-                  {...voiceQueue}
-                  items={displayFollowups} editing={editingFollowup} busy={followupBusy}
-                  canSave={canSaveFollowup} canPromote={canQueue}
-                  onEdit={item => setFollowupEdit({ epoch: composerEpoch, id: item.id, originalText: item.text, draft: createChatAtom(item.text) })}
-                  onSave={saveFollowupEdit} onClose={closeFollowupEditor}
-                  onPromote={id => {
-                    if (!viewChatId || !activeReply || !canQueue) return;
-                    void runFollowupAction(async () => {
-                      await api.promoteChatFollowup(viewChatId, id, activeReply.stream_id);
-                      focusComposer();
-                    }, t('chat.composer.queueUnavailable'));
-                  }}
-                  onRemove={id => {
-                    if (!viewChatId) return;
-                    void runFollowupAction(async () => {
-                      await api.cancelChatFollowup(viewChatId, id);
-                      focusComposer();
-                    }, t('chat.composer.queueUnavailable'));
-                  }}
-                />
+                <ChatFollowupQueue {...voiceQueue} {...queueProps} />
               )}
               {conversationActive && !confirmationComposer.comment ? (
                 <ChatConversationBar {...conversationBar} captionRef={conversationCaptionRef} />
               ) : (
                 <>
                   <ChatComposerTools
-                    chatId={viewChatId} allowImages={maxImageBytes > 0} onAttach={() => setShowAttachModal(true)}
-                    dice={diceRollEnabled ? { mode: diceMode, status: diceStatus, rolling: diceRolling, value: diceValue, onCycle: cycleDiceMode } : undefined}
+                    chatId={viewChatId} allowImages={attachments.modal.maxTotalImageBytes > 0} onAttach={() => setShowAttachModal(true)}
+                    dice={diceRollEnabled ? { mode: diceMode, status: diceStatus, rolling: diceStatus === 'rolling', value: diceValue, onCycle: cycleDiceMode } : undefined}
                   />
                   <ChatComposerInput
                     draft={inputDraft} textareaRef={textareaRef} voicePreview={voicePreview} voicePreviewRef={voicePreviewRef}
                     confirmation={confirmationComposer} hasConfirmations={!!confirmationCards.length}
-                    hasAttachments={hasAttachments} sending={sending} canFollowUp={canFollowUp} canQueue={canQueue && !followupBusy}
-                    onKeyDown={handleKeyDown} onPaste={handlePaste}
+                    hasAttachments={hasAttachments} sending={sending} canFollowUp={canFollowUp} canQueue={canQueue}
+                    onKeyDown={handleKeyDown} onPaste={attachments.handlePaste}
                     onQueue={() => { void sendFollowup('next'); focusComposer(); }}
                     onStop={() => { cancelVoiceReply(viewChatId); api.stopRoomStream(viewChatId); }}
                     onSubmit={() => { submitComposer(); focusComposer(); }}
@@ -2808,12 +1711,8 @@ function DesktopChatPage({viewId}:{viewId:string}) {
       hasOlderMessages: hasMoreMessages, olderMessagesLoading: loadingOlderMessages,
       sending,
       canSend: Boolean(canCompose && voiceStatus === 'idle'),
-      attachmentCount: attachedImages.length + attachedDocuments.length,
-      composer: { busy: preparingAttachments, error: attachmentError,
-        items: [...attachedImages.map(image => ({ id: pendingAttachmentId(image), kind: 'image' as const, name: image.file.name,
-          mimeType: image.mime_type, sizeBytes: image.size_bytes })), ...attachedDocuments.map(file => ({ id: pendingAttachmentId(file), kind: 'document' as const,
-          name: file.filename, mimeType: file.file.type, sizeBytes: file.size_bytes }))],
-        limits: { maxImageCount, maxImageBytes, maxDocumentBytes: MAX_DOC_SIZE, imageFormats: ALLOWED_IMAGE_FORMATS, documentExtensions: ALLOWED_DOC_EXTENSIONS } },
+      attachmentCount: shellComposer.items.length,
+      composer: shellComposer,
       locale, dark: appearanceTheme === 'dark',
       palette: {
         background: palette?.background ?? '#101722', text: palette?.text ?? '#e4ebf3',
@@ -2841,7 +1740,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     };
   }, [shellLibrary, viewChatId, locale, appearanceProfile, appearanceTheme, shellView, t,
     desktopView.viewId, workspaceContent, workspaceContent ? messages : null, loadingMessages, hasMoreMessages, loadingOlderMessages, sending,
-    attachedImages, attachedDocuments, preparingAttachments, attachmentError, maxImageCount, maxImageBytes, pendingAttachmentId, confirmationComposer.comment, ttsPlayback, shellConfirmations,
+    preparingAttachments, shellComposer, confirmationComposer.comment, ttsPlayback, shellConfirmations,
     user?.id, user?.name, user?.telegram_linked,
     room, roomLoading, otherRoomHumans.length, forking, switchingVariantId, streamingMsgId,
     shellModels, contextLimit,
@@ -2894,14 +1793,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     } else if (action.type === 'composerAction') {
       if (!workspaceActions || action.chatId !== viewChatIdRef.current
           || composerBusyRef.current || !canRunAppearanceAction(shellState, action)) return;
-      if (action.action === 'choose') { void chooseComposerAttachments(); return; }
-      setAttachedImages(images => images.filter(image => {
-        const remove = action.action === 'clear' || pendingAttachmentId(image) === action.id;
-        if (remove) URL.revokeObjectURL(image.preview);
-        return !remove;
-      }));
-      setAttachedDocuments(files => action.action === 'clear' ? [] : files.filter(file => pendingAttachmentId(file) !== action.id));
-      setAttachmentError(null);
+      attachments.handleComposerAction(action);
     } else if (action.type === 'contentAction') {
       if (!workspaceActions || action.chatId !== viewChatIdRef.current
           || messagesChatIdRef.current !== action.chatId || !canRunAppearanceAction(shellState, action)) return;
@@ -3032,10 +1924,6 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     const source = resolveImageUrl(file.url);
     return request.method === 'renderAttachmentPage' ? renderAttachmentPage(file, source, request.page!, request.width!) : readAttachmentPreview(file, source);
   };
-  const resolvePendingImage = (id: string) => {
-    const image = composerContextRef.current?.images.find(image => pendingAttachmentId(image) === id);
-    return image ? `data:${image.mime_type};base64,${image.base64}` : null;
-  };
   const shellVisible = Boolean(appearanceShell && shellOpen && !dialogs.blocksShell && !libraryOpen
     && !nativeConfirmationRequired && (shellHandlesConfirmations || !confirmationCards.some(card =>
       card.type !== AppearanceConfirmation && card.type !== WidgetConfirmation && card.type !== ChatLayoutConfirmation)));
@@ -3118,13 +2006,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
           },
           onAuthInvalidated: performLogout,
         }}
-        attachments={{
-          onAttach: handleAttachFromModal,
-          currentImageCount: attachedImages.length,
-          maxImageCount,
-          currentImageBytes: attachedImageBytes,
-          maxTotalImageBytes: maxImageBytes,
-        }}
+        attachments={attachments.modal}
         roomInvites={roomInvites}
       />
     </div>

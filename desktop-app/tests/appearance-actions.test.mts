@@ -127,7 +127,8 @@ assert.throws(() => writeClipboard({ trusted: false }, 'text'), /untrusted/);
 assert.throws(() => writeClipboard({ trusted: true }, {}), /clipboard_invalid_text/);
 writeClipboard({ trusted: true }, 'Message text');
 assert.deepEqual(clipboardWrites, ['Message text']);
-const copySource = page.slice(page.indexOf('  const handleCopyMessage ='), page.indexOf('  const handleDownloadDocx ='));
+const actionsSource = fs.readFileSync(new URL('../src/renderer/lib/use-chat-message-actions.ts', import.meta.url), 'utf8');
+const copySource = actionsSource.slice(actionsSource.indexOf('  const handleCopyMessage ='), actionsSource.indexOf('  const handleDownloadDocx ='));
 vm.runInNewContext(ts.transpileModule(copySource + '\nglobalThis.copy=handleCopyMessage;', { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, {
   useCallback: (fn: any) => fn, messagesRef: { current: [{ id: 10, content: 'Exact message text' }] },
   window: { electronAPI: { writeClipboardText: (text: string) => { clipboardWrites.push(text); return Promise.resolve(); } } },

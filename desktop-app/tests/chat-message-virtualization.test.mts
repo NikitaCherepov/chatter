@@ -16,7 +16,8 @@ const modulePath = (file: string) =>
 
 // Run the actual ChatPage history callbacks with a controlled API and real scroll DOM.
 const ts = desktopRequire('typescript');
-const pageSource = fs.readFileSync(path.join(desktopRoot, 'src/renderer/pages/ChatPage.tsx'), 'utf8');
+const pageSource = ['pages/ChatPage.tsx', 'lib/use-chat-history.ts', 'lib/use-chat-message-actions.ts']
+  .map(file => fs.readFileSync(path.join(desktopRoot, 'src/renderer', file), 'utf8')).join('\n');
 const pageAst = ts.createSourceFile('ChatPage.tsx', pageSource, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 function pageSnippet(name: string): string {
   let result: string | undefined;
@@ -57,7 +58,7 @@ function EditHistoryApp() {
   const viewChatIdRef = useRef(1);
   const messagesRef = useRef(messages);
   messagesRef.current = messages;
-  const user = {id: 1};
+  const userId = 1;
   const api = {async editMessage(chatId, id, text) {
     window.savedEdit = {chatId, id, text};
     return {token_count: 7};

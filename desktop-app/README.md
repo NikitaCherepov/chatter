@@ -480,7 +480,8 @@ A right-panel tool for viewing and managing attached documents in a chat. A mirr
 | `components/DocumentsTool.tsx` | ToolsPanel component: document list, delete, download |
 | `components/AttachModal.tsx` | Unified photo + document attachment modal: drag-drop, preview, validation |
 | `components/ChatComposer.tsx` | Paperclip button, drop target and pending attachment previews |
-| `pages/ChatPage.tsx` | Drafts, attachment preparation and sending |
+| `lib/use-chat-attachments.ts` | Per-chat attachment drafts, paste, drop, picker and shell previews |
+| `lib/use-chat-send.ts` | Optimistic message and submission of prepared attachments |
 | `components/ChatMessageItem.tsx` | Attachments in sent messages |
 | `components/AttachmentViewerModal.tsx` | Lazy document preview |
 | `components/SettingsModal.tsx` | Document token limit slider |
@@ -874,7 +875,7 @@ The backend appends a hint with the roll result to the final user message so the
 
 | File | Role |
 |---|---|
-| `pages/ChatPage.tsx` | Dice state, `startDiceRollAnimation` and `finishDiceRoll` |
+| `lib/use-chat-dice.ts` | Dice mode, animation and last result for the composer and shell |
 | `components/ChatComposer.tsx` | Dice control and result |
 | `pages/ChatPage.module.scss` | `.diceRoll` + states (`.diceRolling`, `.diceRollCrit`, `.diceRollSuccess`, `.diceRollFail`, `.diceRollCritFail`) + `@keyframes diceSpin` |
 | `lib/api.ts` | `onDiceRoll` in `StreamCallbacks`, handling WS `type: 'dice_roll'` and SSE `event: dice_roll` |
@@ -949,7 +950,11 @@ Both values are propagated through `SubagentContext` in `runner.ts` and applied 
 - `lib/use-chat-library.ts` owns loading, activity, mutations and the shell's library data. Native menus, widgets and themes share these operations. `lib/use-chat-search.ts` owns the search draft, filters and request cancellation. `ChatSidebarSearch.tsx` renders filters and results.
 - `ChatContextMenus.tsx` handles chat and message menus. `ChatRoomSidebar.tsx` owns the participant menus, drafts and drag state. `lib/useChatRoom.ts` handles room membership, settings and invitations for the current chat.
 - `ChatModelControls.tsx` renders model selection, reasoning and context usage. `lib/use-chat-models.ts` shares model settings with shells and keeps context data tied to the selected chat.
-- `lib/useChatVoice.ts` manages microphone ownership, dictation, wake word, calls and tray actions. `ChatPage` still routes incoming voice events and owns message delivery.
+- `lib/useChatVoice.ts` manages microphone ownership, dictation, wake word, calls and tray actions. `ChatPage` routes incoming voice events.
+- `lib/use-chat-history.ts` owns the history cache, prefetch, paging and jumps to messages. Check both the view selection and the cache revision before applying a response. Returning to the same chat creates a new selection.
+- `lib/use-chat-message-actions.ts` handles edits, deletes, forks, variants and exports for the native UI and shell. A failed deletion restores only the removed message or attachment.
+- `lib/use-chat-attachments.ts` prepares files and retains each draft in its desktop view. `lib/use-chat-send.ts` handles text, voice, questionnaire answers and regeneration. Questionnaire submission waits for persistence.
+- `lib/use-chat-delivery.ts` tracks temporary message IDs and acknowledgement timers per chat. `lib/use-chat-followups.ts` handles queue updates, retries and submission from the composer. Read the draft atom at submit time.
 - `ChatFindBar.tsx` handles Ctrl/Cmd+F, search requests and match navigation within the active chat. The sidebar has its own search.
 - `ChatComposer.tsx` renders draft input, file previews, dictation and call controls. `ChatFollowupQueue.tsx` renders queued turns and their editor. Use `ChatDraft` to subscribe at the field or button that needs the text.
 - `ChatConfirmations/useChatConfirmations.ts` owns pending requests, submission locks and notification actions. Queue order and proposal previews are shared with `ChatPage`. The shell reads the original card props and actions before React renders the card. Keep those elements available when adding a card.
@@ -963,9 +968,9 @@ Each mounted desktop view subscribes to `api.subscribeRoomEvents` once. `useEffe
 - Messages are rendered via memoized `MessageItem` (`React.memo`), so changes to input, TTS, popover states, or WS events don't re-render the entire history.
 - Active states are passed to `MessageItem` as booleans (`isTtsPlaying`, `isReasoningOpen`, `isToolCallsOpen`, `isRegenHintOpen`), not as global ids. This way, toggling TTS/reasoning/tool calls only affects the involved messages.
 - Initial history load takes the last `MESSAGE_PAGE_SIZE = 50` messages.
-- Older messages are loaded via the "Load older messages" button through `GET /api/v1/chats/:id/messages?limit=&offset=`.
+- Scrolling near the start of the visible history reveals cached messages, then requests older pages through `GET /api/v1/chats/:id/messages?limit=&offset=`.
 - `lib/chat-sidebar-service.ts` loads previews and maintains a separate cursor for each folder and the unfiled section. `CHAT_LIST_PAGE_SIZE` is 25. Search uses the separate `/api/v1/chats/search` endpoint.
-- When prepending older messages, ChatPage preserves `scrollHeight`/`scrollTop` and restores the position via `useLayoutEffect`, so the screen doesn't jump down.
+- `ChatMessagesScroll` preserves the reading position when older messages are prepended.
 - Auto-scroll down is skipped when prepending older messages.
 - Archived messages (`msg.archived === true`) are displayed with reduced opacity (0.55) and an "archived" label in metaRow. Archived messages are not sent to the AI context, but remain in the DB and are available for viewing and searching.
 
@@ -992,7 +997,7 @@ UI:
 
 ### Regeneration
 
-Both regeneration buttons in `ChatMessageItem.tsx` call `ChatPage.handleRegenerate(messageId, hint?)`. `RegenerationHint` keeps the draft local. The page retains the original response until the first activity and sends `regenerate_message_id`, `skip_user_history`, `regenerate_from_history` and the optional `regenerate_hint` through `api.sendChatTrigger`. A failed send clears the pending state and leaves the original response available.
+Both regeneration buttons in `ChatMessageItem.tsx` call `handleRegenerate(messageId, hint?)` from `lib/use-chat-send.ts`. `RegenerationHint` keeps the draft local. The original response stays visible until the first activity. The hook passes `regenerate_message_id`, `skip_user_history`, `regenerate_from_history` and the optional `regenerate_hint` to `api.sendChatTrigger`. A failed send clears the pending state and leaves the original response available.
 
 ### Message Editing
 

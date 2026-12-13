@@ -11,14 +11,14 @@ const { applyMessageChange, applyStreamActivity, completedChatMessage, updateCha
 const { VoiceCueStream } = require('../../backend-api/src/services/voice-cues.ts');
 const { ChatStreamBuffer } = require('../../backend-api/src/services/chat-stream-buffer.ts');
 // Exercise the actual page effect/handler with controllable HTTP timing, no model calls.
-const page = ['pages/ChatPage.tsx', 'lib/useChatVoice.ts']
+const page = ['pages/ChatPage.tsx', 'lib/useChatVoice.ts', 'lib/use-chat-followups.ts']
   .map(file => fs.readFileSync(new URL('../src/renderer/' + file, import.meta.url), 'utf8')).join('\n').replace(/\r\n/g, '\n');
 const ast=ts.createSourceFile('ChatPage.tsx',page,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
 const snippets: string[]=[];
 let conversationDelivery = '';
-let queueEnd = -1;
+let queueHook = '';
 function find(node:any) {
-  if (ts.isVariableStatement(node) && node.declarationList.declarations.some((decl:any) => decl.name.getText(ast) === 'handleKeyDown')) queueEnd = node.end;
+  if (ts.isFunctionDeclaration(node) && node.name?.text === 'useChatFollowups') queueHook = node.getText(ast);
   if (ts.isVariableStatement(node) && node.declarationList.declarations.some((decl:any)=>['restoreRoomStream','onRoomEvent','syncLiveVoice','cancelVoiceReply','createVoiceReply'].includes(decl.name.getText(ast)))) snippets.push(node.getText(ast));
   if (ts.isExpressionStatement(node) && ts.isCallExpression(node.expression) && node.expression.expression.getText(ast)==='useEffect') {
     const text=node.getText(ast);
@@ -43,9 +43,8 @@ const directedPhrases: string[] = [];
 const legacySpoken: number[] = [];
 let workerReady: string[] = [];
 const cachedAudio = { url: '/voice.wav', tts_type: 'cartesia', voice_id: 'test', source_text: 'Вот ответ. Последняя часть без точки' };
-const queueStart = page.indexOf('  const [followupState,');
-assert.ok(queueStart >= 0 && queueEnd > queueStart);
-const queueCode = ts.transpileModule('(()=>{const {attachedImages,attachedDocuments}=readDraft();'+page.slice(queueStart,queueEnd)+';return {handleKeyDown,sendFollowup,submitComposer};})()', {
+assert.ok(queueHook, 'use the actual follow-up queue hook');
+const queueCode = ts.transpileModule(queueHook.replace(/^export /, '') + '\nuseChatFollowups(options());', {
   compilerOptions:{ target:ts.ScriptTarget.ES2022, module:ts.ModuleKind.CommonJS },
 }).outputText;
 const context:any = {
@@ -106,7 +105,12 @@ const queueContext:any = {
     queueCalls.push(request);
     return new Promise<void>((resolve,reject)=>{pendingCreate={resolve,reject};});
   }},
-  readDraft:()=>queueContext, inputDraft:{read:()=>queueContext.input}, setInput:(update:any)=>{queueContext.input=update(queueContext.input);},
+  inputDraft: { read: () => queueContext.input, set: (update:any) => { queueContext.input = update(queueContext.input); } },
+  options: () => ({
+    ...queueContext, userId: 1, desktopView: { viewId: 'main', chatId: 1 },
+    attachments: { ...queueContext, hasAttachments: !!(queueContext.attachedImages.length || queueContext.attachedDocuments.length) },
+    notifyIfUpdating: () => queueContext.notifyIfUpdating(),
+  }),
 };
 const composer = vm.runInNewContext(queueCode,queueContext);
 queueContext.input='Write a new reply'; // Typing no longer re-renders ChatPage.

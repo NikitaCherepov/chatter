@@ -18,7 +18,8 @@ const pageSource = fs.readFileSync(new URL('../src/renderer/pages/ChatPage.tsx',
 const itemSource = fs.readFileSync(new URL('../src/renderer/components/ChatMessageItem.tsx', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const previewSource = fs.readFileSync(new URL('../src/renderer/components/InteractivePreview.tsx', import.meta.url), 'utf8');
 const modalCheck = previewSource.slice(previewSource.indexOf('        const modal ='), previewSource.indexOf('        // Native WebContentsView'));
-const chooseAttachmentsSource = pageSource.slice(pageSource.indexOf('  const chooseComposerAttachments ='), pageSource.indexOf('  const handlePaste ='));
+const attachmentsSource = fs.readFileSync(new URL('../src/renderer/lib/use-chat-attachments.ts', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+const chooseAttachmentsSource = attachmentsSource.slice(attachmentsSource.indexOf('  const chooseComposerAttachments ='), attachmentsSource.indexOf('  const handlePaste ='));
 const { Document, Packer, Paragraph } = desktopRequire('docx');
 const docxFixture = (await Packer.toBuffer(new Document({ sections: [{ children: [new Paragraph('Document fixture text')] }] }))).toString('base64');
 function pdfFixture() {

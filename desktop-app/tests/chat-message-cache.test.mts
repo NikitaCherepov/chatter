@@ -44,11 +44,11 @@ await new ChatMessageCache(client, ['server-a', 2]).loadFirstPage(11, 50, fetchP
 assert.equal(requests, 3, 'a newer event or a different account must bypass the preview');
 
 // Run the actual page handler against a deferred server acknowledgement.
-const page = fs.readFileSync(new URL('../src/renderer/pages/ChatPage.tsx', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-const start = page.indexOf('  const handleActivateVariant = useCallback(');
-const end = page.indexOf('\n  const handleCopyMessage', start);
+const actions = fs.readFileSync(new URL('../src/renderer/lib/use-chat-message-actions.ts', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+const start = actions.indexOf('  const handleActivateVariant = useCallback(');
+const end = actions.indexOf('\n  const handleCopyMessage', start);
 assert.ok(start > 0 && end > start);
-const code = ts.transpileModule(page.slice(start, end).replace('const handleActivateVariant =', 'globalThis.activate ='), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
+const code = ts.transpileModule(actions.slice(start, end).replace('const handleActivateVariant =', 'globalThis.activate ='), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
 let state: Message[] = [first], resolve: (value: any) => void, reject: (error: Error) => void;
 let calls = 0, historyCalls = 0, errors = 0;
 const no = () => {};
@@ -85,15 +85,19 @@ assert.equal(state[0].content, 'Other chat', 'rollback must never change another
 assert.equal(cache.read(10)?.messages[0].content, 'Second', 'background rollback restores the original chat cache');
 
 // The actual loader paints cached history before awaiting background refresh.
-const loadStart = page.indexOf('  const loadMessages = useCallback(');
-const loadEnd = page.indexOf('\n\n  useEffect(() => api.onBackendRestored', loadStart);
+const history = fs.readFileSync(new URL('../src/renderer/lib/use-chat-history.ts', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+const loadStart = history.indexOf('  const loadMessages = useCallback(');
+const loadEnd = history.indexOf('\n\n  const loadOlderMessages =', loadStart);
 assert.ok(loadStart > 0 && loadEnd > loadStart);
-const loadCode = ts.transpileModule(page.slice(loadStart, loadEnd).replace('const loadMessages =', 'globalThis.loadMessages ='), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
+const loadCode = ts.transpileModule(history.slice(loadStart, loadEnd).replace('const loadMessages =', 'globalThis.loadMessages ='), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
 context.viewChatIdRef.current = 10;
 context.messagesChatIdRef = { current: 11 };
 context.suppressNextMessageAutoScrollRef = { current: false };
 context.pendingMessageJumpRef = { current: null };
-context.setViewChatId=no;context.workspace={removeTab:no};
+let snapshot = { chatId: 10 };
+context.controller = { getSnapshot: () => snapshot, capture: () => ({ current: () => true }) };
+context.setViewChatId = no; context.removeTab = no;
+context.messageCacheRef = { current: cache };
 context.setLoadingMessages = no; context.setContextSummary = no; context.setCharBudget = no; context.setHasMoreMessages = no;
 context.getRenderPerfBudget = () => 10000; context.getRenderPerfStep = () => 1000;
 context.MESSAGE_PAGE_SIZE = 50; context.MESSAGE_JUMP_PAGE_SIZE = 100;
@@ -107,6 +111,37 @@ state = [{ ...second, content: 'New completion' }];
 finishLoad!({ messages: [first], variants: [first, second] }); await loadFlight;
 assert.equal(state[0].content, 'New completion', 'stale refresh cannot overwrite a newer completed response');
 assert.equal(cache.read(10)?.messages[0].content, 'New completion');
+
+// The first A load may resolve after leaving the chat and opening A again.
+const staleLoad = context.loadMessages(10);
+const finishStale = finishLoad!;
+snapshot = { chatId: 11 };
+context.viewChatIdRef.current = 11;
+snapshot = { chatId: 10 };
+context.viewChatIdRef.current = 10;
+const reopened = context.loadMessages(10);
+finishLoad!({ messages: [{ ...second, content: 'Reopened' }] });
+await reopened;
+finishStale({ messages: [first] });
+await staleLoad;
+assert.equal(state[0].content, 'Reopened', 'earlier selection must not replace the reopened chat');
+assert.equal(cache.read(10)?.messages[0].content, 'Reopened');
+
+// A failed optimistic delete must preserve any replies received during the request.
+const deleteStart = actions.indexOf('  const handleDeleteMessage =');
+const deleteEnd = actions.indexOf('  const handleStartEdit =', deleteStart);
+assert.ok(deleteStart > 0 && deleteEnd > deleteStart);
+context.api.deleteMessage = () => new Promise((_res, rej) => { reject = rej; });
+context.closeMsgMenu = no;
+vm.runInContext(ts.transpileModule(actions.slice(deleteStart, deleteEnd)
+  .replace('const handleDeleteMessage =', 'globalThis.deleteMessage ='),
+  { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, context);
+const deleting = context.deleteMessage(second.id);
+assert.equal(state.length, 0);
+context.setMessages([{ ...second, id: second.id + 1, content: 'New reply' }]);
+reject!(new Error('Delete failed'));
+await deleting;
+assert.deepEqual(Array.from(state, message => message.content), ['Reopened', 'New reply']);
 
 // The actual API transport waits for selection persistence before a new prompt.
 const apiSource = fs.readFileSync(new URL('../src/renderer/lib/api.ts', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
