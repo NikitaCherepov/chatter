@@ -92,6 +92,7 @@ function Sidebar() {
   })), [chats]);
   const [activeChatId, setActiveChatId] = useState(1);
   const viewChatId=activeChatId;
+  const prefetchChat = () => {};
   const [searching, setSearching] = useState(false);
   const searchQuery = 'search';
   const searchLoading = false;

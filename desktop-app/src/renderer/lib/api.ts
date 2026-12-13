@@ -879,7 +879,7 @@ export async function deleteChat(chatId: number): Promise<{ ok: boolean }> {
 }
 
 export async function getMessages(chatId: number, limit = 50, offset = 0): Promise<{ messages: Message[]; variants?: Message[] }> {
-  return apiFetch(`/api/v1/chats/${chatId}/messages?limit=${limit}&offset=${offset}`);
+  return apiFetch(`/api/v1/chats/${chatId}/messages?limit=${limit}&offset=${offset}`, {}, captureDesktopRequestScope());
 }
 
 export async function deleteMessage(chatId: number, messageId: number): Promise<{ ok: boolean }> {

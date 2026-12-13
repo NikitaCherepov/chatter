@@ -27,6 +27,22 @@ cache.accept(10, { ...second, content: 'Newer server state' });
 assert.equal(cache.finish(stale, false), undefined, 'late failure cannot undo a newer server update');
 assert.equal(cache.read(10)?.messages[0].content, 'Newer server state');
 
+// Hover and click share the same cold page without overwriting the opened-chat snapshot.
+let requests = 0;
+const fetchPage = async () => { requests++; return { messages: [first], variants: [second] }; };
+const hover = cache.prefetch(11, 50, fetchPage);
+const opening = cache.loadFirstPage(11, 50, fetchPage, () => true);
+await hover;
+assert.equal((await opening).variants[0], second);
+assert.equal(cache.read(11), undefined);
+await cache.loadFirstPage(11, 50, fetchPage, () => true);
+await cache.prefetch(10, 50, fetchPage);
+assert.equal(requests, 1, 'reuse both pending and completed prefetch, skip warm history');
+cache.changed(11);
+await cache.loadFirstPage(11, 50, fetchPage, () => true);
+await new ChatMessageCache(client, ['server-a', 2]).loadFirstPage(11, 50, fetchPage, () => true);
+assert.equal(requests, 3, 'a newer event or a different account must bypass the preview');
+
 // Run the actual page handler against a deferred server acknowledgement.
 const page = fs.readFileSync(new URL('../src/renderer/pages/ChatPage.tsx', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const start = page.indexOf('  const handleActivateVariant = useCallback(');

@@ -9,6 +9,7 @@ export function withSubagentTrace(traces: SubagentTrace[] | null | undefined, tr
   return traces.map((item, position) => position === index ? trace : item);
 }
 
+type GetMessages = typeof import('./api').getMessages;
 type Snapshot = { messages: Message[]; hasMore: boolean; renderBudget?: number };
 type Selection = { chatId: number; previous: Message; next: Message };
 
@@ -20,6 +21,31 @@ export class ChatMessageCache {
   private key(chatId: number) { return ['chat-messages', ...this.scope, chatId] as const; }
   private variantsKey(chatId: number, messageId: number) { return ['chat-message-variants', ...this.scope, chatId, messageId] as const; }
   read(chatId: number) { return this.client.getQueryData<Snapshot>(this.key(chatId)); }
+  // A hover may only warm the first page. It must never replace a longer history or a live update.
+  private firstPageQuery(chatId: number, limit: number, getMessages: GetMessages) {
+    return {
+      queryKey: [...this.key(chatId), 'first-page', limit, this.revision(chatId)],
+      queryFn: () => getMessages(chatId, limit, 0),
+      staleTime: 5000,
+      gcTime: 5000,
+      retry: false,
+      networkMode: 'always' as const,
+    };
+  }
+  prefetch(chatId: number, limit: number, getMessages: GetMessages) {
+    if (!this.read(chatId)) return this.client.prefetchQuery(this.firstPageQuery(chatId, limit, getMessages));
+  }
+  loadFirstPage(chatId: number, limit: number, getMessages: GetMessages, current: () => boolean) {
+    const query = this.firstPageQuery(chatId, limit, getMessages);
+    const hover = this.client.getQueryState(query.queryKey);
+    if (!hover) return query.queryFn();
+    return this.client.fetchQuery(query).catch(error => {
+      // Only a failed speculative request joined by a real click gets a second chance.
+      if (hover.fetchStatus !== 'fetching' || !current() || [401, 403, 404, 429].includes(error?.status)
+        || error?.message === 'api_scope_changed') throw error;
+      return query.queryFn();
+    });
+  }
   revision(chatId: number) { return this.revisions.get(chatId) ?? 0; }
   changed(chatId: number) { this.revisions.set(chatId, this.revision(chatId) + 1); }
   remember(chatId: number, messages: Message[], hasMore = this.read(chatId)?.hasMore ?? false, renderBudget = this.read(chatId)?.renderBudget) {

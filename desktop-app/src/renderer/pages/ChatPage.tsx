@@ -127,9 +127,11 @@ import s from './ChatPage.module.scss';
 
 function DemoDraggableChat({
   chatId,
+  onHoverChat,
   children,
 }: {
   chatId: number;
+  onHoverChat?: (chatId: number) => void;
   children: (dragHandleProps: any, isDragging: boolean) => React.ReactNode;
 }) {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
@@ -137,9 +139,23 @@ function DemoDraggableChat({
     data: { chatId },
   });
 
+  const hoverTimer = useRef<number | undefined>(undefined);
+  const cancelHover = () => window.clearTimeout(hoverTimer.current);
+  useEffect(() => cancelHover, [chatId, onHoverChat]);
+
   return (
     <div
       ref={setNodeRef}
+      onPointerEnter={event => {
+        if (!onHoverChat || event.pointerType !== 'mouse' || event.buttons) return;
+        const row = event.currentTarget;
+        hoverTimer.current = window.setTimeout(() => {
+          if (row.matches(':hover') && !row.querySelector('button:hover, input:hover')) onHoverChat(chatId);
+        }, 180);
+      }}
+      onPointerLeave={cancelHover}
+      onPointerDownCapture={cancelHover}
+      onPointerCancel={cancelHover}
       className={`${s.demoDraggableChat} ${isDragging ? s.demoDraggableChatDragging : ''}`}
     >
       {children({ ...attributes, ...listeners }, isDragging)}
@@ -1389,6 +1405,12 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     image.src = api.resolveAuthenticatedAssetUrl(expectedPrompt.image_url, { width: 128 });
   }, [expectedPrompt?.image_url]);
   const messageCache = useMemo(() => new ChatMessageCache(queryClient, [api.API_BASE, user?.id ?? null]), [queryClient, api.API_BASE, user?.id]);
+  const prefetchChat = useCallback((chatId: number) => {
+    const current = api.getWebSocketConnectionState();
+    if (current.status === 'connected' && !current.serverUpdating) {
+      void messageCache.prefetch(chatId, MESSAGE_PAGE_SIZE, api.getMessages);
+    }
+  }, [messageCache]);
   const messageCacheRef = useRef(messageCache);
   messageCacheRef.current = messageCache;
   const messagesChatIdRef = useRef<number | null>(null);
@@ -2372,7 +2394,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
 
   // Register global handler for scheduler task_result events
   useEffect(() => {
-    api.onTaskResult((data) => {
+    return api.onTaskResult((data) => {
       const taskText = cleanNotificationText(data.text);
       if (taskText) {
         showNativeNotification({
@@ -2389,15 +2411,15 @@ function DesktopChatPage({viewId}:{viewId:string}) {
         void loadChats();
       }
 
+      if (data.chat_id) messageCache.changed(data.chat_id);
       if (data.chat_id && data.chat_id === viewChatId) {
         // Task belongs to currently open chat — reload messages from DB
         loadMessages(data.chat_id);
       } else if (data.chat_id) {
-        // Task is from a different chat — increment unread badge
         incrementUnread(data.chat_id);
       }
     });
-  }, [viewChatId, loadChats, showNativeNotification, t, promoteChat]);
+  }, [viewChatId, loadChats, showNativeNotification, t, promoteChat, messageCache]);
 
   // External clients write into the same backend chat. Refresh the open
   // conversation when their user message and final answer are persisted.
@@ -2409,12 +2431,13 @@ function DesktopChatPage({viewId}:{viewId:string}) {
       // Preserve discovery of new/external chats not loaded in this client yet.
       void loadChats();
     }
+    messageCache.changed(data.chat_id);
     if (data.chat_id === viewChatId) {
       void loadMessages(data.chat_id);
     } else if (data.phase === 'assistant') {
       incrementUnread(data.chat_id);
     }
-  }), [viewChatId, loadChats, promoteChat]);
+  }), [viewChatId, loadChats, promoteChat, messageCache]);
 
   const refreshContextTokens = useCallback(async (chatId: number) => {
     const epoch = composerScopeRef.current.epoch;
@@ -2450,7 +2473,10 @@ function DesktopChatPage({viewId}:{viewId:string}) {
         : null;
       const pageSize = pendingJump ? MESSAGE_JUMP_PAGE_SIZE : MESSAGE_PAGE_SIZE;
       let offset = 0;
-      let res = await api.getMessages(chatId, pageSize, offset);
+      let res = pendingJump || cached
+        ? await api.getMessages(chatId, pageSize, offset)
+        : await messageCache.loadFirstPage(chatId, pageSize, api.getMessages,
+          () => isCurrent() && viewChatIdRef.current === chatId && messageCacheRef.current === messageCache);
       let loadedMessages = res.messages;
       const variants = res.variants ?? [];
       let lastBatchSize = res.messages.length;
@@ -5453,7 +5479,8 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     <VirtualRow key={chat.id} id={`chat-${chat.id}`} revision={chat} className={s.sidebarVirtualRow}
       keepMounted={chat.id === viewChatId || chat.id === renamingChatId
         || chat.id === contextMenuChatId || chat.id === demoDraggingChatId}>
-    {() => <DemoDraggableChat chatId={chat.id}>
+    {() => <DemoDraggableChat chatId={chat.id}
+      onHoverChat={chat.id === viewChatId || chat.id === renamingChatId || demoDraggingChatId !== null ? undefined : prefetchChat}>
       {(dragHandleProps) => <div
         className={`${s.chatItem} ${nested ? s.chatItemNested : ''} ${chat.id === viewChatId ? s.chatItemActive : ''}`}
         onClick={() => {
