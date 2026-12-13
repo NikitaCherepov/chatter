@@ -40,10 +40,8 @@ assert.ok(workspaceBar.includes('<ChatWorkspaceTabs') && workspaceBar.includes('
 const workspaceTitle = pageSource.slice(pageSource.indexOf('  const viewChatTitle ='), pageSource.indexOf('  const [libraryOpen,'));
 assert.ok(workspaceTitle.includes('workspace.tabs.find'));
 const libraryState = pageSource.slice(pageSource.indexOf('  const [libraryOpen,'), pageSource.indexOf('  const [effectivePersonaImageUrl,'));
-const libraryFrameStart = pageSource.indexOf('      <motion.aside key="chat-list"');
-const libraryFrame = pageSource.slice(libraryFrameStart, pageSource.indexOf('        <div className={s.sidebarHeader}>', libraryFrameStart));
 const libraryBackdrop = pageSource.match(/\{tabsEnabled && <div className=\{s\.chatLibraryBackdrop\}[^\n]+\}/)?.[0];
-assert.ok(libraryState.includes('chatSidebarRef') && libraryFrame.includes('data-chat-library') && libraryBackdrop);
+assert.ok(libraryState.includes('chatSidebarRef') && libraryBackdrop);
 const shellReturnStart = pageSource.indexOf('  const shellReturnButton =');
 const shellReturnButton = pageSource.slice(shellReturnStart, pageSource.indexOf('  const menuChat =', shellReturnStart));
 const shellNavigationStart = pageSource.indexOf('        {appearanceShell && (', pageSource.indexOf('  const conversation ='));
@@ -119,6 +117,8 @@ import {setNotebookDraftState,setToolsPanelState} from ${modulePath('lib/tools.t
 import notebook from ${modulePath('components/NotebookTool.module.scss')};
 import {CHAT_LAYOUT_CAPABILITIES,DEFAULT_CHAT_LAYOUT} from ${modulePath('lib/chat-layout-schema.ts')};
 import {ToolsPanel,ToolsHeaderButton,ToolsToolbar} from ${modulePath('components/ToolsPanel.tsx')};
+import {ChatSidebar} from ${modulePath('components/ChatSidebar.tsx')};
+import {useChatDraft} from ${modulePath('lib/desktop-chat-view.ts')};
 import {ChatWorkspaceBar,ChatWorkspaceTabs} from ${modulePath('components/ChatWorkspaceTabs.tsx')};
 import {useChatWorkspace} from ${modulePath('lib/chat-workspace.ts')};
 import {AppearanceController} from ${modulePath('components/AppearanceController.tsx')};
@@ -149,6 +149,7 @@ import chat from ${modulePath('pages/ChatPage.module.scss')};
 import ${modulePath('global.scss')};
 window.newAppearance=newAppearance;window.previewAppearance=previewAppearance;window.appearanceColors=appearanceColors;window.contrastRatio=contrastRatio;window.light=()=>setThemePreference("light");
 window.messageViewport=()=>document.querySelector('.'+chat.messages);
+window.libraryPart=key=>document.querySelector('[data-chat-list] .'+chat[key]);
 window.notebookList=()=>document.querySelector('.'+notebook.notesList);
 window.testAccount=1;window.testDb={};window.layoutDb={};window.forceOldThemeServer=true;
 window.callThemeTool=payload=>executeAppearanceWorkspace(payload,profile=>{window.lastLocalThemeProposal=profile;});
@@ -295,23 +296,23 @@ function LayoutFixture({initialEditor=true}){
   setToolsPanelState({isOpen:false,openTools:[]});
  };
  window.layoutProposal=()=>setProposal({proposal_id:'layout-bot',profile:{...CHAT_LAYOUT_CAPABILITIES.template,name:'Bot layout',id:'from-bot-layout',chatSide:'left'}});
- const s=chat, sidebarCollapsed=false, sidebarWidth=layout.sidebarWidth??260;
+ const s=chat, sidebarWidth=layout.sidebarWidth??260;
  ${shellReturnButton}
  const [notifications,setNotifications]=useState(false);
  const [answerSample,setAnswerSample]=useState(null);
  window.setAnswerSample=setAnswerSample;
+ const searchDraft=useChatDraft();
+ window.expandSidebar=()=>chatSidebarRef.current.expand();
  const chatSidebar=(
- ${libraryFrame}
-  <input ref={librarySearch} aria-label="Library search"/>
-  <div className={chat.sidebarContentBody} data-library-scroll>
+  <ChatSidebar key="chat-list" ref={chatSidebarRef} width={sidebarWidth} scope="layout-fixture"
+   libraryOpen={tabsEnabled?libraryOpen:undefined} onCloseLibrary={closeChatLibrary} shellReturnButton={shellReturnButton}
+   searchDraft={searchDraft} onSearchChange={searchDraft.set} onClearSearch={()=>searchDraft.set('')}
+   renderFilters={()=>null} onNewChat={()=>{}} onCreateFolder={async()=>false} libraryBusy={false}
+   userName="Test" onSettings={()=>setEditor(true)} onLogout={()=>{}}
+   notificationsEnabled={notifications} onToggleNotifications={()=>setNotifications(value=>!value)}>
    <details open><summary>Folder</summary>{testChats.map(item=><button key={item.id} onClick={()=>selectChat(item.id)}>{item.title}</button>)}</details>
    {Array.from({length:65},(_,i)=><div key={i} className={chat.chatItem}>Chat {i+1}</div>)}
-  </div>
-  <div className={chat.sidebarFooter}>
-   <button className={chat.userInfo} data-library-settings onClick={()=>setEditor(true)}>Settings</button>
-   <button className={chat.iconBtn} data-library-notifications aria-pressed={notifications} onClick={()=>setNotifications(value=>!value)}>Notifications</button>
-  </div>
- </motion.aside>);
+  </ChatSidebar>);
  const toolsSidebar=<ToolsPanel key="tools" placement={layout.tools} side={layout.chatSide==='right'?'left':'right'} plan="free" isAdmin={0}/>;
  const roomSidebar=null;
  const conversation=<main key="conversation" className={chat.main}>
@@ -794,6 +795,11 @@ app.whenReady().then(async()=>{
  await until('[...document.querySelectorAll("#layout-editor-fixture button")].some(el=>el.getAttribute("aria-label")==="Сохранённые компоновки")');
  await until('document.querySelectorAll("[data-virtual-row-placeholder]").length>30');
  await js('window.originalViewport=window.messageViewport();window.originalList=document.querySelector("[data-chat-list]");window.originalList.querySelector("details").open=false');
+ await js('window.listBody=window.libraryPart("sidebarContentBody");window.listWidth=window.listBody.clientWidth;window.libraryPart("burgerBtn").click()');
+ await until('window.originalList.offsetWidth===65 && window.listBody.inert');
+ assert.ok(await js('window.listBody.clientWidth===window.listWidth && window.listBody===window.libraryPart("sidebarContentBody")'));
+ await js('window.expandSidebar()');
+ await until('window.originalList.offsetWidth>200 && !window.listBody.inert');
  await js('window.clickText("Широкая")');
  await until('!!document.querySelector("#layout-editor-fixture input[type=range]")');
  await js('window.clickText("Кнопка в шапке")');
@@ -838,7 +844,7 @@ app.whenReady().then(async()=>{
  await until('document.querySelector("[data-layout-side]").dataset.layoutSide==="top" && document.querySelector("[data-workspace-chat]")?.dataset.workspaceChat==="101"');
  assert.ok(await js('window.originalList===document.querySelector("#chat-library") && window.originalList.inert && window.messageViewport()===window.originalViewport'));
  await js('window.clickText("Все чаты")');
- await until('document.activeElement.getAttribute("aria-label")==="Library search"');
+ await until('document.activeElement===window.libraryPart("searchInput")');
  assert.ok(await js('!document.querySelector("#chat-library details").open'));
  await js('document.activeElement.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}))');
  await until('document.querySelector("#chat-library").inert && document.activeElement.getAttribute("aria-controls")==="chat-library"');
@@ -911,13 +917,13 @@ app.whenReady().then(async()=>{
   await js('window.resetWorkspaceTools();window.reloadWorkspace()');
   await until('document.querySelector("#chat-library")?.inert && document.querySelector("#chat-tools-panel")?.inert');
   await clickAt('document.querySelector("button[aria-controls=chat-library]")');
-  await until('!document.querySelector("#chat-library").inert && document.activeElement.getAttribute("aria-label")==="Library search" && Math.abs(document.querySelector("#chat-library").getBoundingClientRect().left)<1');
+  await until('!document.querySelector("#chat-library").inert && document.activeElement===window.libraryPart("searchInput") && Math.abs(document.querySelector("#chat-library").getBoundingClientRect().left)<1');
   assert.ok(await js('getComputedStyle(document.querySelector("#chat-library")).transitionProperty.includes("translate")'));
-  await wheelAt('document.querySelector("[data-library-scroll]")');
-  await until('document.querySelector("[data-library-scroll]").scrollTop>0');
-  await clickAt('document.querySelector("[data-library-notifications]")');
-  await until('document.querySelector("[data-library-notifications]").getAttribute("aria-pressed")==="true"');
-  await clickAt('document.querySelector("[data-library-settings]")');
+  await wheelAt('window.libraryPart("sidebarContentBody")');
+  await until('window.libraryPart("sidebarContentBody").scrollTop>0');
+  await clickAt('window.libraryPart("footerBtns").querySelector("button[aria-pressed]")');
+  await until('window.libraryPart("footerBtns").querySelector("button[aria-pressed]").getAttribute("aria-pressed")==="true"');
+  await clickAt('window.libraryPart("userInfo")');
   await until('!!document.querySelector("#layout-editor-fixture")');
   await js('window.closeLayoutEditor()');
   await until('!document.querySelector("#layout-editor-fixture")');

@@ -75,7 +75,7 @@ import ${modulePath('global.scss')};
 ${pageFunction('DemoDraggableChat')}
 ${pageFunction('DemoDroppableFolder')}
 ${pageFunction('ChatSectionSentinel')}
-${pageFunction('FolderIcon')}
+import { FolderIcon } from ${modulePath('components/ChatSidebar.tsx')};
 const chatFolderCollisionDetection = ${pageSnippet('chatFolderCollisionDetection')};
 function Sidebar() {
   const baseline = location.hash === '#baseline';

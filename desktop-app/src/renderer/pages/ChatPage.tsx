@@ -54,7 +54,8 @@ import {
 import { toast } from 'sonner';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { VirtualMessage } from '../components/VirtualMessage';
-import { VirtualRow, VirtualRowsContext, useVirtualRows } from '../components/VirtualRows';
+import { VirtualRow } from '../components/VirtualRows';
+import { ChatSidebar, FolderIcon, type ChatSidebarHandle } from '../components/ChatSidebar';
 import { ChatMessagesScroll, type ChatMessagesScrollHandle } from '../components/ChatMessagesScroll';
 import { useAuth } from '../lib/auth';
 import { useUnreadChats } from '../lib/useUnreadChats';
@@ -270,31 +271,6 @@ function ChatSectionSentinel({
   }, [disabled]);
 
   return <div ref={ref} aria-hidden="true" style={{ height: 1 }} />;
-}
-
-function FolderIcon({ size = 15 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path
-        d="M4 9C4 7.11438 4 6.17157 4.58579 5.58579C5.17157 5 6.11438 5 8 5H8.34315C9.16065 5 9.5694 5 9.93694 5.15224C10.3045 5.30448 10.5935 5.59351 11.1716 6.17157L11.8284 6.82843C12.4065 7.40649 12.6955 7.69552 13.0631 7.84776C13.4306 8 13.8394 8 14.6569 8H16C17.8856 8 18.8284 8 19.4142 8.58579C20 9.17157 20 10.1144 20 12V15C20 16.8856 20 17.8284 19.4142 18.4142C18.8284 19 17.8856 19 16 19H8C6.11438 19 5.17157 19 4.58579 18.4142C4 17.8284 4 16.8856 4 15V9Z"
-        stroke="currentColor"
-        strokeWidth="2"
-      />
-    </svg>
-  );
-}
-
-function FolderAddIcon({ size = 16 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path
-        d="M19 14V12C19 10.1144 19 9.17157 18.4142 8.58579C17.8284 8 16.8856 8 15 8H13.6569C12.8394 8 12.4306 8 12.0631 7.84776C11.6955 7.69552 11.4065 7.40649 10.8284 6.82843L10.1716 6.17157C9.59351 5.59351 9.30448 5.30448 8.93694 5.15224C8.5694 5 8.16065 5 7.34315 5H7C5.11438 5 4.17157 5 3.58579 5.58579C3 6.17157 3 7.11438 3 9V15C3 16.8856 3 17.8284 3.58579 18.4142C4.17157 19 5.11438 19 7 19H14"
-        stroke="currentColor"
-        strokeWidth="2"
-      />
-      <path d="M16 19H22M19 16V22" stroke="currentColor" strokeWidth="2" />
-    </svg>
-  );
 }
 
 const MESSAGE_PAGE_SIZE = 50;
@@ -1310,9 +1286,8 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   const viewChatTitle = chats.find(chat => chat.id === viewChatId)?.title
     || (tabsEnabled ? workspace.tabs.find(tab => tab.id === viewChatId)?.title : undefined);
   const [libraryOpen, setLibraryOpen] = useState(false);
-  const chatSidebarRef = useRef<HTMLElement>(null);
+  const chatSidebarRef = useRef<ChatSidebarHandle>(null);
   const libraryTrigger = useRef<HTMLButtonElement>(null);
-  const librarySearch = useRef<HTMLInputElement>(null);
   const closeChatLibrary = () => {
     setLibraryOpen(false);
     if (tabsEnabled) libraryTrigger.current?.focus({ preventScroll: true });
@@ -1325,11 +1300,6 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   useEffect(() => {
     if (!tabsEnabled) setLibraryOpen(false);
   }, [tabsEnabled]);
-  useLayoutEffect(() => {
-    const panel = chatSidebarRef.current;
-    if (panel) panel.inert = tabsEnabled && !libraryOpen;
-    if (libraryOpen && tabsEnabled) librarySearch.current?.focus({ preventScroll: true });
-  }, [libraryOpen, tabsEnabled]);
   const [effectivePersonaImageUrl, setEffectivePersonaImageUrl] = useState<string | null>(null);
   const viewChatIdRef = useRef<number | null>(viewChatId);
   viewChatIdRef.current = viewChatId;
@@ -1601,11 +1571,6 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   const diceAnimTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const [contextMenuPos, setContextMenuPos] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
-  const [sideCollapsed, setSidebarCollapsed] = useState(false);
-  const sidebarCollapsed = !tabsEnabled && sideCollapsed;
-  const [demoFiltersOpen, setDemoFiltersOpen] = useState(false);
-  const [demoFolderCreatorOpen, setDemoFolderCreatorOpen] = useState(false);
-  const demoFolderName = useChatDraft();
   const [chatFolders, setChatFolders] = useState<api.ChatFolder[]>([]);
   const [unfiledChatCount, setUnfiledChatCount] = useState(0);
   const [demoFolderMenuId, setDemoFolderMenuId] = useState<number | null>(null);
@@ -1749,8 +1714,6 @@ function DesktopChatPage({viewId}:{viewId:string}) {
       .catch((error) => console.error('Failed to load room prompts:', error));
     return () => { cancelled = true; };
   }, [addParticipantKind, changingRoomParticipantPromptId, roomPrompts.length]);
-  const sidebarScrollRef = useRef<HTMLDivElement>(null);
-  const sidebarViewport = useVirtualRows(sidebarScrollRef, `${api.API_BASE}:${user?.id ?? ''}:sidebar`, true);
   const messagesScrollRef = useRef<ChatMessagesScrollHandle>(null);
   const pendingMessageJumpRef = useRef<{ chatId: number; messageId: number; query?: string; onMissing?: () => void } | null>(null);
   const suppressNextMessageAutoScrollRef = useRef(false);
@@ -7012,559 +6975,353 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     </button>
   ) : null;
   const menuChat = contextMenuChatId === null ? undefined : chats.find(chat => chat.id === contextMenuChatId);
-  const chatSidebar = (
-      <motion.aside key="chat-list"
-        id={tabsEnabled ? 'chat-library' : undefined}
-        data-chat-library={tabsEnabled ? libraryOpen : undefined}
-        ref={chatSidebarRef}
-        onKeyDown={event => {
-          if (event.key !== 'Escape' || !tabsEnabled || !libraryOpen || event.defaultPrevented) return;
-          event.stopPropagation();
-          closeChatLibrary();
-        }}
-        data-chat-list
-        className={`${s.sidebar} ${sidebarCollapsed ? s.sidebarCollapsed : ''}`}
-        initial={false}
-        animate={{ width: sidebarCollapsed ? 65 : sidebarWidth }}
-        transition={{ duration: 0.2, ease: 'easeInOut' }}
-      >
-        {tabsEnabled && shellReturnButton && (
-          <div className={s.shellNavigation}>{shellReturnButton}</div>
-        )}
-        <div className={s.sidebarHeader}>
-          <button className={s.burgerBtn} onClick={() => tabsEnabled ? closeChatLibrary() : setSidebarCollapsed(!sidebarCollapsed)} title={tabsEnabled ? t('common.close') : sidebarCollapsed ? t('chat.sidebar.expand') : t('chat.sidebar.collapse')} aria-label={tabsEnabled ? t('common.close') : undefined}>
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-              <path d={tabsEnabled ? 'm6 6 12 12M18 6 6 18' : 'M3 6h18M3 12h18M3 18h18'} />
-            </svg>
-          </button>
-          <motion.div
-            className={s.sidebarTitleGroup}
-            animate={{ opacity: sidebarCollapsed ? 0 : 1 }}
-            transition={{ duration: 0.15 }}
-            style={{ pointerEvents: sidebarCollapsed ? 'none' : 'auto' }}
-          >
-            <span className={s.sidebarTitle}>{t('chat.sidebar.chats')}</span>
-            <button
-              className={`${s.sidebarActionBtn} ${demoFiltersOpen ? s.sidebarActionBtnActive : ''}`}
-              onClick={() => {
-                setDemoFiltersOpen((value) => !value);
-                setDemoFolderCreatorOpen(false);
-              }}
-              title={t('chat.sidebar.filters.title')}
-            >
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M4 5h16l-6.2 7.1v5.1l-3.6 1.8v-6.9L4 5z" />
-              </svg>
-            </button>
-          </motion.div>
-          <motion.div
-            className={s.sidebarHeaderActions}
-            animate={{ opacity: sidebarCollapsed ? 0 : 1 }}
-            transition={{ duration: 0.15 }}
-            style={{ pointerEvents: sidebarCollapsed ? 'none' : 'auto' }}
-          >
-            <button
-              className={`${s.newChatBtn} ${demoFolderCreatorOpen ? s.newChatBtnActive : ''}`}
-              onClick={() => {
-                if (!demoFolderCreatorOpen) demoFolderName.set(t('chat.sidebar.folders.new'));
-                setDemoFolderCreatorOpen(!demoFolderCreatorOpen);
-                setDemoFiltersOpen(false);
-              }}
-              title={t('chat.sidebar.folders.new')}
-            >
-              <FolderAddIcon />
-            </button>
-
-          </motion.div>
-        </div>
-
-        <button type="button" className={s.sidebarNewChat} onClick={() => void handleCreateChat()} title={t('chat.sidebar.newChat')}>
-          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-            <line x1="7" y1="1" x2="7" y2="13" />
-            <line x1="1" y1="7" x2="13" y2="7" />
-          </svg>
-          <span>{t('chat.sidebar.newChat')}</span>
+  const renderChatFilters = () => (
+    <>
+      <div className={s.demoFilterGrid}>
+        <label className={s.demoFilterField}>
+          <span>{t('chat.sidebar.filters.prompt')}</span>
+          <Select
+            value={demoPromptFilter}
+            onChange={setDemoPromptFilter}
+            options={[
+              { value: 'all', label: t('chat.sidebar.filters.all') },
+              ...chatFilterOptions.prompts.map((prompt) => ({
+                value: `${prompt.id}`,
+                label: chatFilterOptions.prompts.some((other) => other.id !== prompt.id && other.name === prompt.name)
+                  ? `${prompt.name} · #${prompt.id}`
+                  : prompt.name,
+              })),
+            ]}
+          />
+        </label>
+        <label className={s.demoFilterField}>
+          <span>{t('chat.sidebar.filters.model')}</span>
+          <Select
+            value={demoModelFilter}
+            onChange={setDemoModelFilter}
+            options={[
+              { value: 'all', label: t('chat.sidebar.filters.all') },
+              ...chatFilterOptions.models.map((model) => ({ value: model, label: model })),
+            ]}
+          />
+        </label>
+      </div>
+      <div className={s.demoFilterChips}>
+        <button
+          className={demoFilesFilter ? s.demoFilterChipActive : ''}
+          onClick={() => setDemoFilesFilter((value) => !value)}
+        >
+          {t('chat.sidebar.filters.withFiles')}
         </button>
-
-        {/* Search input */}
-        <motion.div
-          className={s.searchContainer}
-          animate={{ opacity: sidebarCollapsed ? 0 : 1 }}
-          transition={{ duration: 0.15 }}
-          style={{ pointerEvents: sidebarCollapsed ? 'none' : 'auto' }}
+        <button
+          className={demoImagesFilter ? s.demoFilterChipActive : ''}
+          onClick={() => setDemoImagesFilter((value) => !value)}
         >
-          <svg className={s.searchIcon} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <circle cx="11" cy="11" r="8" />
-            <line x1="21" y1="21" x2="16.65" y2="16.65" />
+          {t('chat.sidebar.filters.withImages')}
+        </button>
+      </div>
+    </>
+  );
+  const chatMenu = contextMenuChatId !== null && (
+    <PopoverSurface
+      key={contextMenuChatId}
+      className={`${s.contextMenu} ${s.chatActionsMenu}`}
+      style={{ '--menu-x': `${contextMenuPos.x}px`, '--menu-y': `${contextMenuPos.y}px` } as React.CSSProperties}
+      onClick={(e) => e.stopPropagation()}
+    >
+      <button disabled={libraryBusy} className={s.contextMenuItem} onClick={() => handleStartRename(contextMenuChatId)}>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
+          <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
+        </svg>
+        {t('chat.sidebar.rename')}
+      </button>
+      <button disabled={libraryBusy} className={s.contextMenuItem} onClick={() => handleExportChat(contextMenuChatId)}>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+          <polyline points="7 10 12 15 17 10" />
+          <line x1="12" y1="15" x2="12" y2="3" />
+        </svg>
+        {t('chat.sidebar.downloadDocx')}
+      </button>
+      <div className={s.demoMoveMenuGroup}>
+        <button
+          disabled={libraryBusy}
+          className={s.contextMenuItem}
+          aria-expanded={demoMoveMenuOpen}
+          onClick={() => setDemoMoveMenuOpen((value) => !value)}
+        >
+          <FolderIcon size={14} />
+          <span>{t('chat.sidebar.folders.moveTo')}</span>
+          <svg className={`${s.demoMoveMenuChevron} ${demoMoveMenuOpen ? s.demoMoveMenuChevronOpen : ''}`} width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <polyline points="9 18 15 12 9 6" />
           </svg>
-          <ChatDraft draft={searchDraft}>{query => <>
-            <input
-              ref={librarySearch}
-              className={s.searchInput}
-              type="text"
-              placeholder={t('chat.sidebar.searchPlaceholder')}
-              value={query}
-              onChange={(e) => handleSearchChange(e.target.value)}
-            />
-            {query && (
-              <button className={s.searchClearBtn} onClick={handleSearchClear}>
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-                  <line x1="18" y1="6" x2="6" y2="18" />
-                  <line x1="6" y1="6" x2="18" y2="18" />
-                </svg>
-              </button>
-            )}
-          </>}</ChatDraft>
-        </motion.div>
-
-        <AnimatePresence initial={false}>
-          {demoFiltersOpen && !sidebarCollapsed && (
-            <motion.div
-              className={s.demoFilterPanel}
-              initial={{ height: 0, opacity: 0 }}
-              animate={{ height: 'auto', opacity: 1 }}
-              exit={{ height: 0, opacity: 0 }}
-              transition={{ duration: 0.16 }}
-            >
-              <div className={s.demoFilterGrid}>
-                <label className={s.demoFilterField}>
-                  <span>{t('chat.sidebar.filters.prompt')}</span>
-                  <Select
-                    value={demoPromptFilter}
-                    onChange={setDemoPromptFilter}
-                    options={[
-                      { value: 'all', label: t('chat.sidebar.filters.all') },
-                      ...chatFilterOptions.prompts.map((prompt) => ({
-                        value: `${prompt.id}`,
-                        label: chatFilterOptions.prompts.some((other) => other.id !== prompt.id && other.name === prompt.name)
-                          ? `${prompt.name} · #${prompt.id}`
-                          : prompt.name,
-                      })),
-                    ]}
-                  />
-                </label>
-                <label className={s.demoFilterField}>
-                  <span>{t('chat.sidebar.filters.model')}</span>
-                  <Select
-                    value={demoModelFilter}
-                    onChange={setDemoModelFilter}
-                    options={[
-                      { value: 'all', label: t('chat.sidebar.filters.all') },
-                      ...chatFilterOptions.models.map((model) => ({ value: model, label: model })),
-                    ]}
-                  />
-                </label>
-              </div>
-              <div className={s.demoFilterChips}>
-                <button
-                  className={demoFilesFilter ? s.demoFilterChipActive : ''}
-                  onClick={() => setDemoFilesFilter((value) => !value)}
-                >
-                  {t('chat.sidebar.filters.withFiles')}
-                </button>
-                <button
-                  className={demoImagesFilter ? s.demoFilterChipActive : ''}
-                  onClick={() => setDemoImagesFilter((value) => !value)}
-                >
-                  {t('chat.sidebar.filters.withImages')}
-                </button>
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        <AnimatePresence initial={false}>
-          {demoFolderCreatorOpen && !sidebarCollapsed && (
-            <motion.div
-              className={s.demoFolderCreator}
-              initial={{ height: 0, opacity: 0 }}
-              animate={{ height: 'auto', opacity: 1 }}
-              exit={{ height: 0, opacity: 0 }}
-              transition={{ duration: 0.16 }}
-            >
-              <FolderIcon />
-              <ChatDraftInput draft={demoFolderName} autoFocus />
+        </button>
+        <AnimatedCollapse open={demoMoveMenuOpen}>
+          <div className={s.demoMoveMenuOptions}>
+            {demoFolders.map((folder) => (
               <button
-                title={t('chat.sidebar.folders.create')}
                 disabled={libraryBusy}
-                onClick={async () => {
-                  if (await createSidebarFolder(demoFolderName.read())) {
-                    setDemoFolderCreatorOpen(false);
-                  }
-                }}
+                key={folder.id}
+                title={folder.name}
+                className={menuChat?.folder_id === folder.id ? s.demoMoveMenuOptionActive : ''}
+                onClick={() => void moveDemoChat(contextMenuChatId, folder.id)}
               >
-                ✓
+                <span>{folder.name}</span>
+                {menuChat?.folder_id === folder.id && <span>✓</span>}
               </button>
-              <button title={t('chat.sidebar.folders.cancel')} onClick={() => setDemoFolderCreatorOpen(false)}>×</button>
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        <motion.div
-          ref={sidebarScrollRef}
-          className={s.sidebarContentBody}
-          animate={{ opacity: sidebarCollapsed ? 0 : 1 }}
-          transition={{ duration: 0.15 }}
-          style={{ pointerEvents: sidebarCollapsed ? 'none' : 'auto' }}
-        >
-          <VirtualRowsContext.Provider value={sidebarViewport}>
-          {searchQuery.trim().length >= 3 ? (
-            <div className={s.chatList}>
-              {searchLoading && (
-                <div className={s.emptyChats}>{t('chat.sidebar.searching')}</div>
-              )}
-              {!searchLoading && searchResults.length === 0 && (
-                <div className={s.emptyChats}>{t('chat.sidebar.nothingFound')}</div>
-              )}
-              {!searchLoading && searchResults.map((result) => (
-                <VirtualRow key={`${result.chat_id}-${result.message_id}`} id={`search-${result.chat_id}-${result.message_id}`}
-                  revision={result}>
-                {() => <div
-                  className={`${s.chatItem} ${result.chat_id === viewChatId ? s.chatItemActive : ''}`}
-                  onClick={() => {
-                    setChats(prev => prev.some(chat => chat.id === result.chat_id)
-                      ? prev
-                      : [{ id: result.chat_id, title: result.chat_title, created_at: result.created_at, folder_id: result.folder_id ?? null }, ...prev]);
-                    pendingMessageJumpRef.current = {
-                      chatId: result.chat_id,
-                      messageId: result.message_id,
-                      query: searchQuery.trim(),
-                    };
-                    setHighlightedMessageId(null);
-                    if (result.chat_id === viewChatId) {
-                      if (libraryOpen) closeChatLibrary();
-                      void loadMessages(result.chat_id);
-                    } else void selectChat(result.chat_id);
-                    handleSearchClear();
-                  }}
-                >
-                  <div className={s.chatItemRow}>
-                    <div className={s.chatItemTitle}>{result.chat_title}</div>
-                  </div>
-                  <div className={s.searchSnippet}>{renderSnippet(result.snippet)}</div>
-                </div>}
-                </VirtualRow>
-              ))}
-            </div>
-          ) : (
-          <DndContext
-            collisionDetection={chatFolderCollisionDetection}
-            onDragStart={handleDemoChatDragStart}
-            onDragCancel={() => {
-              setDemoDraggingChatId(null);
-              setDemoDraggingChatSize(null);
-            }}
-            onDragEnd={handleDemoChatDragEnd}
-          >
-          <div className={s.chatList}>
-            {demoFolders.map((folder) => {
-              const expanded = demoExpandedFolders[folder.id] !== false;
-              return (
-                <DemoDroppableFolder folderId={folder.id} key={folder.id}>
-                <div className={s.demoFolder}>
-                  <div className={s.demoFolderHeader} onClick={() => toggleDemoFolder(folder.id)}>
-                    <svg className={`${s.demoFolderChevron} ${expanded ? s.demoFolderChevronExpanded : ''}`} width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                      <polyline points="9 18 15 12 9 6" />
-                    </svg>
-                    <FolderIcon />
-                    {demoRenamingFolderId === folder.id ? (
-                      <ChatDraftInput
-                        className={s.demoFolderRenameInput}
-                        draft={demoRenamingFolderName}
-                        onClick={(event) => event.stopPropagation()}
-                        onBlur={finishDemoFolderRename}
-                        onKeyDown={(event) => {
-                          if (event.key === 'Enter') finishDemoFolderRename();
-                          if (event.key === 'Escape') {
-                            setDemoRenamingFolderId(null);
-                            demoRenamingFolderName.set('');
-                          }
-                        }}
-                        autoFocus
-                      />
-                    ) : <span className={s.demoFolderName}>{folder.name}</span>}
-                    <span className={s.demoFolderCount}>{folder.chat_count}</span>
-                    <div className={s.demoFolderActions}>
-                      <button
-                        className={s.kebabBtn}
-                        onClick={(event) => toggleDemoFolderMenu(event, folder.id)}
-                        title={t('chat.sidebar.folders.actions')}
-                      >
-                        <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor">
-                          <circle cx="8" cy="3" r="1.5" />
-                          <circle cx="8" cy="8" r="1.5" />
-                          <circle cx="8" cy="13" r="1.5" />
-                        </svg>
-                      </button>
-                      <AnimatePresence>{demoFolderMenuId === folder.id && (
-                        <PopoverSurface
-                          className={s.contextMenu}
-                          style={{ top: demoFolderMenuPos.y, left: demoFolderMenuPos.x }}
-                          onClick={(event) => event.stopPropagation()}
-                        >
-                          <button disabled={libraryBusy} className={s.contextMenuItem} onClick={() => startDemoFolderRename(folder.id, folder.name)}>{t('chat.sidebar.folders.rename')}</button>
-                          <button disabled={libraryBusy} className={`${s.contextMenuItem} ${s.contextMenuItemDanger}`} onClick={() => deleteDemoFolder(folder.id)}>{t('chat.sidebar.folders.delete')}</button>
-                        </PopoverSurface>
-                      )}</AnimatePresence>
-                    </div>
-                  </div>
-                  <AnimatePresence initial={false}>
-                    {expanded && (
-                      <motion.div
-                        className={s.demoFolderChats}
-                        initial={{ height: 0, opacity: 0 }}
-                        animate={{ height: 'auto', opacity: 1 }}
-                        exit={{ height: 0, opacity: 0 }}
-                        transition={{ duration: 0.15 }}
-                      >
-                        {folder.chats.map((chat) => renderSidebarChat(chat, true))}
-                        {folder.chats.length === 0 && folder.chat_count === 0 && <div className={s.demoEmptyFolder}>{t('chat.sidebar.folders.dropChat')}</div>}
-                        {sectionPaging[`folder:${folder.id}`]?.loading && <div className={s.emptyChats}>{t('common.loading')}</div>}
-                        <ChatSectionSentinel
-                          disabled={!sectionPaging[`folder:${folder.id}`]?.hasMore || Boolean(sectionPaging[`folder:${folder.id}`]?.loading)}
-                          onVisible={() => void loadChatSection(folder.id)}
-                        />
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
-                </div>
-                </DemoDroppableFolder>
-              );
-            })}
-            <DemoDroppableFolder folderId="unfiled">
-              <div className={s.demoUnfiledDropZone}>
-              {unfiledDateGroups.map(group => (
-                <React.Fragment key={group.key}>
-                  <div className={s.chatDateHeading}><span>{group.month
-                    ? group.month.toLocaleDateString(locale, { month: 'long', ...(group.month.getFullYear() !== chatGroupingNow.getFullYear() ? { year: 'numeric' as const } : {}) })
-                    : t(`chat.sidebar.dateGroups.${group.key}`)}</span>
-                    {dateGroupCounts && <span>{dateGroupCounts[group.key] ?? 0}</span>}
-                  </div>
-                  {group.chats.map(chat => renderSidebarChat(chat))}
-                </React.Fragment>
-              ))}
-              {demoUnfiledChats.length === 0 && unfiledChatCount === 0 && <div className={s.demoEmptyUnfiled}>{t('chat.sidebar.folders.dropChat')}</div>}
-              {sectionPaging.unfiled?.loading && <div className={s.emptyChats}>{t('common.loading')}</div>}
-              <ChatSectionSentinel
-                disabled={!sectionPaging.unfiled?.hasMore || Boolean(sectionPaging.unfiled?.loading)}
-                onVisible={() => void loadChatSection(null)}
-              />
-              </div>
-            </DemoDroppableFolder>
-            {loadingChats && chats.length === 0 && (
-              <div className={s.emptyChats}>{t('common.loading')}</div>
-            )}
-            {!loadingChats && chatFolders.reduce((total, folder) => total + folder.chat_count, unfiledChatCount) === 0 && (
-              <div className={s.emptyChats}>{loadingChats ? t('common.loading') : t('chat.sidebar.noChats')}</div>
-            )}
+            ))}
+            <button
+              disabled={libraryBusy}
+              className={menuChat?.folder_id == null ? s.demoMoveMenuOptionActive : ''}
+              onClick={() => void moveDemoChat(contextMenuChatId, null)}
+            >
+              <span>{t('chat.sidebar.folders.unfiled')}</span>
+              {menuChat?.folder_id == null && <span>✓</span>}
+            </button>
           </div>
-          <DragOverlay zIndex={10001} dropAnimation={{ duration: 150, easing: 'ease-out' }}>
-            {demoDraggingChat && (
-              <div
-                className={`${s.chatItem} ${demoDraggingChat.folder_id !== null ? s.chatItemNested : ''} ${demoDraggingChat.id === viewChatId ? s.chatItemActive : ''} ${s.demoChatDragOverlay}`}
-                style={demoDraggingChatSize || undefined}
-              >
-                <div className={s.chatItemRow}>
-                  <div className={s.chatItemTitle}>
-                    {demoDraggingChat.title || t('chat.sidebar.newChat')}
-                  </div>
-                  {getUnread(demoDraggingChat.id) > 0 && (
-                    <span className={s.unreadBadge}>{getUnread(demoDraggingChat.id)}</span>
-                  )}
-                  <div className={s.chatItemControls} aria-hidden="true">
-                    <div className={s.kebabBtn}>
-                      <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor">
-                        <circle cx="8" cy="3" r="1.5" />
-                        <circle cx="8" cy="8" r="1.5" />
-                        <circle cx="8" cy="13" r="1.5" />
-                      </svg>
-                    </div>
-                    <div className={s.chatDragHandle}>
-                      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
-                        <path d="M8 1.5v13M1.5 8h13" />
-                        <polyline points="5.7 3.8 8 1.5 10.3 3.8" />
-                        <polyline points="5.7 12.2 8 14.5 10.3 12.2" />
-                        <polyline points="3.8 5.7 1.5 8 3.8 10.3" />
-                        <polyline points="12.2 5.7 14.5 8 12.2 10.3" />
-                      </svg>
-                    </div>
-                  </div>
-                </div>
-                <div className={s.chatItemTime}>{formatTime(demoDraggingChat.created_at)}</div>
-              </div>
-            )}
-          </DragOverlay>
-          </DndContext>
+        </AnimatedCollapse>
+      </div>
+      <button disabled={libraryBusy} className={s.contextMenuItem} onClick={() => handleToggleBotHidden(contextMenuChatId)}>
+        {menuChat?.bot_hidden ? (
+          <>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+              <circle cx="12" cy="12" r="3" />
+            </svg>
+            {t('chat.sidebar.showInBot')}
+          </>
+        ) : (
+          <>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24" />
+              <line x1="1" y1="1" x2="23" y2="23" />
+            </svg>
+            {t('chat.sidebar.hideFromBot')}
+          </>
+        )}
+      </button>
+      {menuChat?.is_owner === false ? (
+        <button disabled={libraryBusy} className={`${s.contextMenuItem} ${s.contextMenuItemDanger}`} onClick={() => void handleLeaveRoomFromSidebar(contextMenuChatId)}>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+            <polyline points="16 17 21 12 16 7" />
+            <path d="M21 12H9" />
+          </svg>
+          {t('chat.room.leaveRoom')}
+        </button>
+      ) : (
+        <button disabled={libraryBusy} className={`${s.contextMenuItem} ${s.contextMenuItemDanger}`} onClick={() => handleStartDelete(contextMenuChatId)}>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <polyline points="3 6 5 6 21 6" />
+            <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+          </svg>
+          {t('common.delete')}
+        </button>
+      )}
+    </PopoverSurface>
+  );
+  const chatSidebar = (
+    <ChatSidebar key="chat-list" ref={chatSidebarRef}
+      width={sidebarWidth} scope={`${api.API_BASE}:${user?.id ?? ''}:sidebar`}
+      libraryOpen={tabsEnabled ? libraryOpen : undefined}
+      onCloseLibrary={closeChatLibrary} shellReturnButton={shellReturnButton}
+      onNewChat={() => void handleCreateChat()}
+      searchDraft={searchDraft} onSearchChange={handleSearchChange} onClearSearch={handleSearchClear}
+      renderFilters={renderChatFilters} onCreateFolder={createSidebarFolder} libraryBusy={libraryBusy}
+      userName={user?.name || user?.username || ''} onSettings={() => setShowSettings(true)}
+      notificationsEnabled={notificationsEnabled} onToggleNotifications={toggleNotifications}
+      onLogout={handleLogout} menu={chatMenu}
+    >
+      {searchQuery.trim().length >= 3 ? (
+        <div className={s.chatList}>
+          {searchLoading && (
+            <div className={s.emptyChats}>{t('chat.sidebar.searching')}</div>
           )}
-          </VirtualRowsContext.Provider>
-        </motion.div>
-
-        {/* Keep the menu outside panels that clip fixed descendants (e.g. backdrop-filter). */}
-        {createPortal(<AnimatePresence>{contextMenuChatId !== null && !sidebarCollapsed && (!tabsEnabled || libraryOpen) && (
-          <PopoverSurface
-            key={contextMenuChatId}
-            className={`${s.contextMenu} ${s.chatActionsMenu}`}
-            style={{ '--menu-x': `${contextMenuPos.x}px`, '--menu-y': `${contextMenuPos.y}px` } as React.CSSProperties}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <button disabled={libraryBusy} className={s.contextMenuItem} onClick={() => handleStartRename(contextMenuChatId)}>
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
-                <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
-              </svg>
-              {t('chat.sidebar.rename')}
-            </button>
-            <button disabled={libraryBusy} className={s.contextMenuItem} onClick={() => handleExportChat(contextMenuChatId)}>
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                <polyline points="7 10 12 15 17 10" />
-                <line x1="12" y1="15" x2="12" y2="3" />
-              </svg>
-              {t('chat.sidebar.downloadDocx')}
-            </button>
-            <div className={s.demoMoveMenuGroup}>
-              <button
-                disabled={libraryBusy}
-                className={s.contextMenuItem}
-                aria-expanded={demoMoveMenuOpen}
-                onClick={() => setDemoMoveMenuOpen((value) => !value)}
-              >
-                <FolderIcon size={14} />
-                <span>{t('chat.sidebar.folders.moveTo')}</span>
-                <svg className={`${s.demoMoveMenuChevron} ${demoMoveMenuOpen ? s.demoMoveMenuChevronOpen : ''}`} width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          {!searchLoading && searchResults.length === 0 && (
+            <div className={s.emptyChats}>{t('chat.sidebar.nothingFound')}</div>
+          )}
+          {!searchLoading && searchResults.map((result) => (
+            <VirtualRow key={`${result.chat_id}-${result.message_id}`} id={`search-${result.chat_id}-${result.message_id}`}
+              revision={result}>
+            {() => <div
+              className={`${s.chatItem} ${result.chat_id === viewChatId ? s.chatItemActive : ''}`}
+              onClick={() => {
+                setChats(prev => prev.some(chat => chat.id === result.chat_id)
+                  ? prev
+                  : [{ id: result.chat_id, title: result.chat_title, created_at: result.created_at, folder_id: result.folder_id ?? null }, ...prev]);
+                pendingMessageJumpRef.current = {
+                  chatId: result.chat_id,
+                  messageId: result.message_id,
+                  query: searchQuery.trim(),
+                };
+                setHighlightedMessageId(null);
+                if (result.chat_id === viewChatId) {
+                  if (libraryOpen) closeChatLibrary();
+                  void loadMessages(result.chat_id);
+                } else void selectChat(result.chat_id);
+                handleSearchClear();
+              }}
+            >
+              <div className={s.chatItemRow}>
+                <div className={s.chatItemTitle}>{result.chat_title}</div>
+              </div>
+              <div className={s.searchSnippet}>{renderSnippet(result.snippet)}</div>
+            </div>}
+            </VirtualRow>
+          ))}
+        </div>
+      ) : (
+      <DndContext
+        collisionDetection={chatFolderCollisionDetection}
+        onDragStart={handleDemoChatDragStart}
+        onDragCancel={() => {
+          setDemoDraggingChatId(null);
+          setDemoDraggingChatSize(null);
+        }}
+        onDragEnd={handleDemoChatDragEnd}
+      >
+      <div className={s.chatList}>
+        {demoFolders.map((folder) => {
+          const expanded = demoExpandedFolders[folder.id] !== false;
+          return (
+            <DemoDroppableFolder folderId={folder.id} key={folder.id}>
+            <div className={s.demoFolder}>
+              <div className={s.demoFolderHeader} onClick={() => toggleDemoFolder(folder.id)}>
+                <svg className={`${s.demoFolderChevron} ${expanded ? s.demoFolderChevronExpanded : ''}`} width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                   <polyline points="9 18 15 12 9 6" />
                 </svg>
-              </button>
-              <AnimatedCollapse open={demoMoveMenuOpen}>
-                <div className={s.demoMoveMenuOptions}>
-                  {demoFolders.map((folder) => (
-                    <button
-                      disabled={libraryBusy}
-                      key={folder.id}
-                      title={folder.name}
-                      className={menuChat?.folder_id === folder.id ? s.demoMoveMenuOptionActive : ''}
-                      onClick={() => void moveDemoChat(contextMenuChatId, folder.id)}
-                    >
-                      <span>{folder.name}</span>
-                      {menuChat?.folder_id === folder.id && <span>✓</span>}
-                    </button>
-                  ))}
+                <FolderIcon />
+                {demoRenamingFolderId === folder.id ? (
+                  <ChatDraftInput
+                    className={s.demoFolderRenameInput}
+                    draft={demoRenamingFolderName}
+                    onClick={(event) => event.stopPropagation()}
+                    onBlur={finishDemoFolderRename}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') finishDemoFolderRename();
+                      if (event.key === 'Escape') {
+                        setDemoRenamingFolderId(null);
+                        demoRenamingFolderName.set('');
+                      }
+                    }}
+                    autoFocus
+                  />
+                ) : <span className={s.demoFolderName}>{folder.name}</span>}
+                <span className={s.demoFolderCount}>{folder.chat_count}</span>
+                <div className={s.demoFolderActions}>
                   <button
-                    disabled={libraryBusy}
-                    className={menuChat?.folder_id == null ? s.demoMoveMenuOptionActive : ''}
-                    onClick={() => void moveDemoChat(contextMenuChatId, null)}
+                    className={s.kebabBtn}
+                    onClick={(event) => toggleDemoFolderMenu(event, folder.id)}
+                    title={t('chat.sidebar.folders.actions')}
                   >
-                    <span>{t('chat.sidebar.folders.unfiled')}</span>
-                    {menuChat?.folder_id == null && <span>✓</span>}
+                    <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor">
+                      <circle cx="8" cy="3" r="1.5" />
+                      <circle cx="8" cy="8" r="1.5" />
+                      <circle cx="8" cy="13" r="1.5" />
+                    </svg>
                   </button>
+                  <AnimatePresence>{demoFolderMenuId === folder.id && (
+                    <PopoverSurface
+                      className={s.contextMenu}
+                      style={{ top: demoFolderMenuPos.y, left: demoFolderMenuPos.x }}
+                      onClick={(event) => event.stopPropagation()}
+                    >
+                      <button disabled={libraryBusy} className={s.contextMenuItem} onClick={() => startDemoFolderRename(folder.id, folder.name)}>{t('chat.sidebar.folders.rename')}</button>
+                      <button disabled={libraryBusy} className={`${s.contextMenuItem} ${s.contextMenuItemDanger}`} onClick={() => deleteDemoFolder(folder.id)}>{t('chat.sidebar.folders.delete')}</button>
+                    </PopoverSurface>
+                  )}</AnimatePresence>
                 </div>
-              </AnimatedCollapse>
+              </div>
+              <AnimatePresence initial={false}>
+                {expanded && (
+                  <motion.div
+                    className={s.demoFolderChats}
+                    initial={{ height: 0, opacity: 0 }}
+                    animate={{ height: 'auto', opacity: 1 }}
+                    exit={{ height: 0, opacity: 0 }}
+                    transition={{ duration: 0.15 }}
+                  >
+                    {folder.chats.map((chat) => renderSidebarChat(chat, true))}
+                    {folder.chats.length === 0 && folder.chat_count === 0 && <div className={s.demoEmptyFolder}>{t('chat.sidebar.folders.dropChat')}</div>}
+                    {sectionPaging[`folder:${folder.id}`]?.loading && <div className={s.emptyChats}>{t('common.loading')}</div>}
+                    <ChatSectionSentinel
+                      disabled={!sectionPaging[`folder:${folder.id}`]?.hasMore || Boolean(sectionPaging[`folder:${folder.id}`]?.loading)}
+                      onVisible={() => void loadChatSection(folder.id)}
+                    />
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </div>
-            <button disabled={libraryBusy} className={s.contextMenuItem} onClick={() => handleToggleBotHidden(contextMenuChatId)}>
-              {menuChat?.bot_hidden ? (
-                <>
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
-                    <circle cx="12" cy="12" r="3" />
-                  </svg>
-                  {t('chat.sidebar.showInBot')}
-                </>
-              ) : (
-                <>
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24" />
-                    <line x1="1" y1="1" x2="23" y2="23" />
-                  </svg>
-                  {t('chat.sidebar.hideFromBot')}
-                </>
-              )}
-            </button>
-            {menuChat?.is_owner === false ? (
-              <button disabled={libraryBusy} className={`${s.contextMenuItem} ${s.contextMenuItemDanger}`} onClick={() => void handleLeaveRoomFromSidebar(contextMenuChatId)}>
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
-                  <polyline points="16 17 21 12 16 7" />
-                  <path d="M21 12H9" />
-                </svg>
-                {t('chat.room.leaveRoom')}
-              </button>
-            ) : (
-              <button disabled={libraryBusy} className={`${s.contextMenuItem} ${s.contextMenuItemDanger}`} onClick={() => handleStartDelete(contextMenuChatId)}>
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <polyline points="3 6 5 6 21 6" />
-                  <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
-                </svg>
-                {t('common.delete')}
-              </button>
-            )}
-          </PopoverSurface>
-        )}</AnimatePresence>, document.body)}
-
-        <div className={s.sidebarFooter}>
-          <button type="button" className={s.userInfo} onClick={() => setShowSettings(true)} title={t('settings.title')} aria-label={t('settings.title')}>
-            <span className={s.avatar}>
-              {(user?.name || user?.username || 'U')[0].toUpperCase()}
-            </span>
-            <motion.span
-              className={s.userName}
-              animate={{ opacity: sidebarCollapsed ? 0 : 1 }}
-              transition={{ duration: 0.15 }}
-            >
-              {user?.name || user?.username || t('common.user')}
-            </motion.span>
-            <motion.svg
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="var(--text-muted)"
-              strokeWidth="2.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              animate={{ opacity: sidebarCollapsed ? 0 : 0.6 }}
-              transition={{ duration: 0.15 }}
-              className={s.gearIcon}
-            >
-              <circle cx="12" cy="12" r="3" />
-              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
-            </motion.svg>
-          </button>
-          <motion.div
-            className={s.footerBtns}
-            animate={{ opacity: sidebarCollapsed ? 0 : 1 }}
-            transition={{ duration: 0.15 }}
-            style={{ pointerEvents: sidebarCollapsed ? 'none' : 'auto' }}
+            </DemoDroppableFolder>
+          );
+        })}
+        <DemoDroppableFolder folderId="unfiled">
+          <div className={s.demoUnfiledDropZone}>
+          {unfiledDateGroups.map(group => (
+            <React.Fragment key={group.key}>
+              <div className={s.chatDateHeading}><span>{group.month
+                ? group.month.toLocaleDateString(locale, { month: 'long', ...(group.month.getFullYear() !== chatGroupingNow.getFullYear() ? { year: 'numeric' as const } : {}) })
+                : t(`chat.sidebar.dateGroups.${group.key}`)}</span>
+                {dateGroupCounts && <span>{dateGroupCounts[group.key] ?? 0}</span>}
+              </div>
+              {group.chats.map(chat => renderSidebarChat(chat))}
+            </React.Fragment>
+          ))}
+          {demoUnfiledChats.length === 0 && unfiledChatCount === 0 && <div className={s.demoEmptyUnfiled}>{t('chat.sidebar.folders.dropChat')}</div>}
+          {sectionPaging.unfiled?.loading && <div className={s.emptyChats}>{t('common.loading')}</div>}
+          <ChatSectionSentinel
+            disabled={!sectionPaging.unfiled?.hasMore || Boolean(sectionPaging.unfiled?.loading)}
+            onVisible={() => void loadChatSection(null)}
+          />
+          </div>
+        </DemoDroppableFolder>
+        {loadingChats && chats.length === 0 && (
+          <div className={s.emptyChats}>{t('common.loading')}</div>
+        )}
+        {!loadingChats && chatFolders.reduce((total, folder) => total + folder.chat_count, unfiledChatCount) === 0 && (
+          <div className={s.emptyChats}>{loadingChats ? t('common.loading') : t('chat.sidebar.noChats')}</div>
+        )}
+      </div>
+      <DragOverlay zIndex={10001} dropAnimation={{ duration: 150, easing: 'ease-out' }}>
+        {demoDraggingChat && (
+          <div
+            className={`${s.chatItem} ${demoDraggingChat.folder_id !== null ? s.chatItemNested : ''} ${demoDraggingChat.id === viewChatId ? s.chatItemActive : ''} ${s.demoChatDragOverlay}`}
+            style={demoDraggingChatSize || undefined}
           >
-            <button
-              className={s.iconBtn} tabIndex={sidebarCollapsed ? -1 : 0}
-              onClick={toggleNotifications}
-              title={t(notificationsEnabled ? 'chat.sidebar.notificationsOn' : 'chat.sidebar.notificationsOff')}
-              aria-pressed={notificationsEnabled}
-            >
-              {notificationsEnabled ? (
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--accent-icon)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" />
-                  <path d="M13.73 21a2 2 0 0 1-3.46 0" />
-                </svg>
-              ) : (
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--accent-icon)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M13.73 21a2 2 0 0 1-3.46 0" />
-                  <path d="M18.63 18H3c0-2 3-2 3-9a6 6 0 0 1 .38-2.1" />
-                  <path d="M9.18 3.28A6 6 0 0 1 18 8c0 2.43.36 4.02.86 5.1" />
-                  <path d="m2 2 20 20" />
-                </svg>
+            <div className={s.chatItemRow}>
+              <div className={s.chatItemTitle}>
+                {demoDraggingChat.title || t('chat.sidebar.newChat')}
+              </div>
+              {getUnread(demoDraggingChat.id) > 0 && (
+                <span className={s.unreadBadge}>{getUnread(demoDraggingChat.id)}</span>
               )}
-            </button>
-            <button className={s.iconBtn} tabIndex={sidebarCollapsed ? -1 : 0} onClick={handleLogout} title={t('chat.sidebar.logout')}>
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--accent-icon)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
-                <polyline points="16 17 21 12 16 7" />
-                <line x1="21" y1="12" x2="9" y2="12" />
-              </svg>
-            </button>
-          </motion.div>
-        </div>
-      </motion.aside>
+              <div className={s.chatItemControls} aria-hidden="true">
+                <div className={s.kebabBtn}>
+                  <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor">
+                    <circle cx="8" cy="3" r="1.5" />
+                    <circle cx="8" cy="8" r="1.5" />
+                    <circle cx="8" cy="13" r="1.5" />
+                  </svg>
+                </div>
+                <div className={s.chatDragHandle}>
+                  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M8 1.5v13M1.5 8h13" />
+                    <polyline points="5.7 3.8 8 1.5 10.3 3.8" />
+                    <polyline points="5.7 12.2 8 14.5 10.3 12.2" />
+                    <polyline points="3.8 5.7 1.5 8 3.8 10.3" />
+                    <polyline points="12.2 5.7 14.5 8 12.2 10.3" />
+                  </svg>
+                </div>
+              </div>
+            </div>
+            <div className={s.chatItemTime}>{formatTime(demoDraggingChat.created_at)}</div>
+          </div>
+        )}
+      </DragOverlay>
+      </DndContext>
+      )}
+    </ChatSidebar>
   );
 
   const toolsTrigger = layout.tools === 'header'
@@ -9540,7 +9297,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     }
     else if (action.type === 'openLibrary') {
       setShellOpen(false);
-      setSidebarCollapsed(false);
+      chatSidebarRef.current?.expand();
       if (tabsEnabled) setLibraryOpen(true);
     }
   };

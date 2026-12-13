@@ -37,8 +37,12 @@
   overflow: hidden;
 }
 
-.sidebarCollapsed {
-  // Nothing — burger and avatar stay in place, overflow:hidden clips the rest
+// Clip the full-width list while the outer panel slides. Rows keep their measured sizes.
+.sidebarInner {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
 }
 
 .burgerBtn {
@@ -1827,7 +1831,10 @@
 
 @media (max-width: 1100px) {
   .layout[data-layout-custom='true'] {
-    .sidebar:not(.sidebarCollapsed):not([data-chat-library]) { max-width: 34vw; }
+    .sidebar:not([data-chat-library]) {
+      max-width: 34vw;
+      .sidebarInner { max-width: calc(34vw - 1px); }
+    }
     .roomPanel,
     [data-tools-panel-open='true'],
     [data-tools-panel-overlay] {
