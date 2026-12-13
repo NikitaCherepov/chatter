@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AnimatePresence, animate as animateValue, motion } from 'framer-motion';
+import { AnimatePresence, animate as animateValue } from 'framer-motion';
 import type * as api from '../lib/api';
 import type { ChatPageMessage } from '../lib/chat-message-events';
 import type { DesktopChatAtom } from '../lib/desktop-chat-view';
@@ -188,7 +188,6 @@ export const MessageItem = React.memo(function MessageItem({
   const previousVariantIndexRef = useRef(activeVariantIndex);
   const displayedVariantContentRef = useRef(msg.content);
   const [displayedVariantContent, setDisplayedVariantContent] = useState(msg.content);
-  const [isVariantMorphing, setIsVariantMorphing] = useState(false);
 
   useEffect(() => {
     const variantChanged = previousVariantIndexRef.current !== activeVariantIndex;
@@ -199,7 +198,6 @@ export const MessageItem = React.memo(function MessageItem({
       const fromUnits = splitTextUnits(fromText);
       let lastRenderedText = fromText;
 
-      setIsVariantMorphing(true);
       const animation = animateValue(0, 1, {
         duration: Math.min(0.65, Math.max(0.28, fromUnits.length / 1200)),
         ease: 'linear',
@@ -222,7 +220,6 @@ export const MessageItem = React.memo(function MessageItem({
     if (msg.role !== 'assistant' || !variantChanged) {
       displayedVariantContentRef.current = msg.content;
       setDisplayedVariantContent(msg.content);
-      setIsVariantMorphing(false);
       return;
     }
 
@@ -233,7 +230,6 @@ export const MessageItem = React.memo(function MessageItem({
     const duration = Math.min(0.65, Math.max(0.24, longestTextLength / 1200));
     let lastRenderedText = fromText;
 
-    setIsVariantMorphing(true);
     const animation = animateValue(0, 1, {
       duration,
       ease: 'linear',
@@ -247,7 +243,6 @@ export const MessageItem = React.memo(function MessageItem({
       onComplete: () => {
         displayedVariantContentRef.current = msg.content;
         setDisplayedVariantContent(msg.content);
-        setIsVariantMorphing(false);
       },
     });
 
@@ -416,12 +411,10 @@ export const MessageItem = React.memo(function MessageItem({
         onImageClick={onSetViewerImageSrc}
       />}
       <div className={s.bubbleWrap} data-empty-answer={msg.role === 'assistant' && !hasAnswerBody && !showReasoningDots || undefined}>
-        <motion.div
+        <div
           className={msg.role === 'user' && isOwnUser ? s.bubbleUser : s.bubble}
           data-sent-text={msg.role === 'user' && isOwnUser && !isEditing && !msg.images?.length && !msg.attachments?.length && !msg.questionnaire_response || undefined}
           data-answer-bubble={msg.role === 'assistant' && hasAnswerBody || undefined}
-          layout={isVariantMorphing ? 'size' : false}
-          transition={{ layout: { duration: 0.12, ease: 'easeOut' } }}
         >
           {topImages.length > 0 && (
             <div className={s.messageImages}>
@@ -517,10 +510,7 @@ export const MessageItem = React.memo(function MessageItem({
               : msg.questionnaire_response ? <QuestionnaireResult response={msg.questionnaire_response} onImageClick={onSetViewerImageSrc} />
                 : <div className={s.bubbleTextPlain}>{renderHighlightedPlainText(msg.content, searchHighlightQuery)}</div>
           )}
-        </motion.div>
-        <AnimatePresence>
-        </AnimatePresence>
-
+        </div>
       </div>
       {(msg.role === 'assistant' || msg.role === 'user') && !isEditing && <div
         className={`${s.answerToolbar} ${isLastAssistant || isRegenHintOpen || isTtsPlaying ? s.answerToolbarVisible : ''}`}

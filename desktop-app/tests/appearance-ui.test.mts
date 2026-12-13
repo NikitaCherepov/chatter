@@ -109,7 +109,6 @@ import {createRoot} from 'react-dom/client';
 import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
 import {createInstance} from 'i18next';
 import {I18nextProvider,useTranslation} from 'react-i18next';
-import {AnimatePresence,motion} from 'framer-motion';
 import {TestAuth} from 'test-auth';
 import {AppearancePanel} from ${modulePath('components/AppearancePanel.tsx')};
 import {executeAppearanceWorkspace} from ${modulePath('lib/appearance-service.ts')};
@@ -255,7 +254,7 @@ function AnswerSample({phase}){
  const msg={role:'assistant',intermediate_messages:phase==='reasoning'?[]:['Checking the files.']};
  const displayedVariantContent=phase==='reasoning'?'':phase==='draft'?'Checking the files.\n\nPartial answer':'Checking the files.\n\nFinal answer';
  const isGenerating=phase!=='final',isStreamingContent=phase==='draft',isStreamingReasoning=phase==='reasoning';
- const isEditing=false,isOwnUser=false,isVariantMorphing=false,isRegenerating=false;
+ const isEditing=false,isOwnUser=false,isRegenerating=false;
  const searchHighlightQuery='',questionnaire=undefined,resolveImageUrl=url=>url,onSetViewerImageSrc=()=>{},onMessageLink=()=>{};
  ${answerState}
  return <div className={s.layout} data-layout-messages="bubbles" data-answer-sample
