@@ -3,6 +3,8 @@ const fs = require('node:fs'),
   ts = require('typescript');
 const { build } = require('vite'),
   { zipSync } = require('fflate');
+const { esmExternalRequirePlugin } = require('rolldown/plugins');
+const external = ['react', 'react-dom', 'react-dom/client'];
 const root = path.resolve(__dirname, '..'),
   out = path.join(root, 'dist/theme-libraries');
 async function main() {
@@ -26,15 +28,16 @@ async function main() {
           formats: ['iife'],
           fileName: () => name + '.js',
         },
-        rollupOptions: {
-          external: ['react', 'react-dom', 'react-dom/client'],
+        rolldownOptions: {
+          // CommonJS dependencies of Fiber must use the same React as the sandbox.
+          plugins: [esmExternalRequirePlugin({ external })],
           output: {
             globals: {
               react: 'ChatterReact',
               'react-dom': 'ChatterReactDOM',
               'react-dom/client': 'ChatterReactDOMClient',
             },
-            inlineDynamicImports: true,
+            codeSplitting: false,
           },
         },
       },

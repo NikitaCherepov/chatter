@@ -805,7 +805,7 @@ function GithubMcpImport({
     status === 'invalidUrl' ||
     status === 'invalidManifest';
   const [asking, setAsking] = useState(false);
-  const request = useRef<AbortController>();
+  const request = useRef<AbortController>(undefined);
   useEffect(() => () => request.current?.abort(), []);
   const load = async () => {
     request.current?.abort();

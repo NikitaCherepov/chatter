@@ -21,7 +21,7 @@ export function projectConfirmation(
   const result: ConfirmationProjection = { content: [], fields: [], actions: [], customizable: true, commands: new Map(), changes: new Map() };
   const text = (node: ReactNode): string => React.Children.toArray(node).map(child => {
     if (typeof child === 'string' || typeof child === 'number') return String(child);
-    if (!React.isValidElement<any>(child)) return '';
+    if (!React.isValidElement<{ "aria-label"?: string; label?: string; children?: ReactNode }>(child)) return '';
     return child.props['aria-label'] ?? child.props.label ?? text(child.props.children);
   }).join(' ').trim();
   const addAction = (id: string, label: string, disabled: boolean, group: AppearanceConfirmationAction['group'], command: (comment?: string) => void | Promise<void>, comment = false) => {
@@ -33,7 +33,7 @@ export function projectConfirmation(
     React.Children.toArray(nodes).flatMap((node, index): AppearanceConfirmationNode[] => {
       const id = path + '-' + index;
       if (typeof node === 'string' || typeof node === 'number') return [{ type: 'text', text: String(node) }];
-      if (!React.isValidElement<any>(node)) return [];
+      if (!React.isValidElement<Record<string, any>>(node)) return [];
       const props = node.props;
       if (node.type === 'svg' || props['aria-hidden'] === true) return [];
       if (['img', 'iframe', 'video', 'audio', 'canvas', 'object', 'embed'].includes(node.type as string)) {

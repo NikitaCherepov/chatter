@@ -19,30 +19,32 @@ export function widgetSdkPlugin(): Plugin {
       if (id !== moduleId) return;
       const result: any = await build({
         configFile: false,
+        root: import.meta.dirname,
         plugins: [{
           name: 'watch-widget-sdk-sources',
           buildEnd() {
-            for (const file of this.getWatchFiles()) {
+            for (const file of this.getModuleIds()) {
               if (path.isAbsolute(file)) dependencies.add(path.resolve(file));
             }
           },
         }],
         logLevel: "error",
         // The host supplies react/jsx-runtime in both development and packaged builds.
-        esbuild: { jsxDev: false },
+        oxc: { jsx: { development: false } },
         define: { "process.env.NODE_ENV": JSON.stringify("production") },
         build: {
           write: false,
           minify: true,
           lib: {
             entry: path.resolve(
-              __dirname,
+              import.meta.dirname,
               "src/interactive/widget-sdk-entry.ts",
             ),
             name: "WidgetSdk",
+            cssFileName: "widget-sdk",
             formats: ["iife"],
           },
-          rollupOptions: {
+          rolldownOptions: {
             external: [
               "react",
               "react-dom",
@@ -51,7 +53,7 @@ export function widgetSdkPlugin(): Plugin {
               "electron",
             ],
             output: {
-              inlineDynamicImports: true,
+              codeSplitting: false,
               globals: {
                 react: "React",
                 "react-dom": "ReactDOM",

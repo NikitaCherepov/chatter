@@ -3,7 +3,7 @@ import { ANIMATION_OPTIONS, type AnimationField } from './animation-preferences'
 import type { SettingValue, ThemeSettingField } from '../../main/settings-shell-types';
 import { ZOOM_MAX_PCT, ZOOM_MIN_PCT, ZOOM_STEP_PCT } from './app-settings';
 
-type Translate = (key: string, options?: Record<string, unknown>) => string;
+type Translate = (key: string, ...args: [] | [options: Record<string, unknown>]) => string;
 export const APP_SETTING_KEYS: Record<string, string> = {
   language: 'settings.app.interfaceLanguage', theme: 'settings.app.theme', lightFrom: 'settings.app.themeLightFrom', darkFrom: 'settings.app.themeDarkFrom',
   zoom: 'settings.app.zoom',

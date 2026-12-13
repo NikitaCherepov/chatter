@@ -74,7 +74,9 @@ export class UiInspections {
       try { opened = await this.openSurface(owner, scope, input, request.controller.signal); } finally { this.opening--; }
       if (owner.isDestroyed() || request.cancelled) { try { await opened.view.close(); } catch {} throw Error(request.cancelled ? 'ui_cancelled' : 'ui_owner_closed'); }
       const id = randomUUID(), errors: string[] = [];
-      const consoleMessage = (_event: unknown, level: number, message: string) => { if (level >= 3 && errors.length < 10) errors.push(message.slice(0, 1500)); };
+      const consoleMessage = ({ level, message }: Electron.WebContentsConsoleMessageEventParams) => {
+        if (level === 'error' && errors.length < 10) errors.push(message.slice(0, 1500));
+      };
       const gone = () => { void this.close(entry!); };
       const navigate = (_event: unknown, _url: string, inPlace: boolean, mainFrame: boolean) => { if (mainFrame && !inPlace) gone(); };
       entry = { ...opened, owner, scope, id, surface: input.surface, projectId: input.id, busy: false, errors,

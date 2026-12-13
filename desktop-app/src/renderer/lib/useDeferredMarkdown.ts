@@ -4,7 +4,7 @@ import { useLayoutEffect, type RefObject } from 'react';
  * Let Chromium skip offscreen prose layout and painting while retaining the DOM,
  * selection, find-in-page and stateful Markdown components.
  */
-export function useDeferredMarkdown(ref: RefObject<HTMLDivElement>, enabled: boolean, content: string) {
+export function useDeferredMarkdown(ref: RefObject<HTMLDivElement | null>, enabled: boolean, content: string) {
   useLayoutEffect(() => {
     const root = ref.current;
     if (!enabled || !root || !CSS.supports('content-visibility', 'auto')) return;

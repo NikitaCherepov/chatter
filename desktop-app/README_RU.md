@@ -6,6 +6,8 @@ Electron + React + Vite десктоп-клиент для Chatter.
 
 ## Быстрый старт
 
+Используйте Node.js 24 и npm, как при сборке релиза.
+
 ```bash
 npm install
 npm run dev

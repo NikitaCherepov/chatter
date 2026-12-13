@@ -6,6 +6,8 @@ Electron + React + Vite desktop client for Chatter.
 
 ## Quick Start
 
+Use Node.js 24 and npm, as in the desktop release workflow.
+
 ```bash
 npm install
 npm run dev

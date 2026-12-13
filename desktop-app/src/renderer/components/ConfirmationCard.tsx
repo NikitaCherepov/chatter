@@ -164,7 +164,7 @@ export function ConfirmationQueue({ items, order, composer, request, bridge, cus
   const { t } = useTranslation();
   const [selected, setSelected] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const consumedRequest = useRef<typeof request>();
+  const consumedRequest = useRef<typeof request>(undefined);
   const ordered = [...items].sort((a, b) => (order.get(confirmationCardId(a)) ?? Infinity) - (order.get(confirmationCardId(b)) ?? Infinity));
   const active = ordered.find(item => confirmationCardId(item) === selected) || ordered[0];
   useEffect(() => {

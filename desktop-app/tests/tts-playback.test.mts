@@ -49,7 +49,7 @@ vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL('../src/renderer/l
   exports, console, crypto, ArrayBuffer, ReadableStream, AbortController, ...timers, speechSynthesis: speech, SpeechSynthesisUtterance: class { constructor(public text: string) {} },
   localStorage: { getItem: () => JSON.stringify(settings), setItem: (_key: string, value: string) => { settings = JSON.parse(value); } }, Event,
   window: { dispatchEvent() {}, electronAPI: { allowParallelSpeech: () => parallelCapacity, localSpeechStop: async () => {}, localSpeechPull: (engine: string, _id: string, start?: object) => { if (!start) return Promise.resolve(localRemainder.shift() ?? null); nativeEngines.push(engine); const request = deferred(); generated.push(request); return request.promise; } } },
-  require: (name: string) => name.endsWith('/local-speech-catalog') ? require('../src/main/local-speech-catalog.ts') : name.includes('audioManager') ? audioExports : name.includes('i18n') ? { default: rendererLocale }
+  require: (name: string) => name.endsWith('/local-speech-catalog') ? require('../src/main/local-speech-catalog.ts') : name.includes('audioManager') ? audioExports : name.includes('i18n') ? { __esModule: true, default: rendererLocale }
     : { get API_BASE() { return apiBase; }, captureDesktopRequestScope: () => { const captured = requestScope; const base = apiBase; return () => requestScope === captured && apiBase === base; }, fetchTtsProviders: async () => ({ providers: [
       { id:'future', name:'Future', streamedAudio:true, voices:[{id:'alt',name:'Alt',language:'de'}] },
       { id:'legacy', name:'Legacy', voices:[{id:'alt',name:'Alt',language:'de'}] },

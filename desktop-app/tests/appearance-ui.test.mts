@@ -9,7 +9,7 @@ import { spawn } from 'node:child_process';
 const root = path.resolve(fileURLToPath(new URL('../..', import.meta.url)));
 const desktopRoot = path.join(root, 'desktop-app');
 const desktopRequire = createRequire(path.join(desktopRoot, 'package.json'));
-const { build, transformWithEsbuild } = desktopRequire('vite');
+const { build, transformWithOxc } = await import('vite');
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'chatter-appearance-ui-'));
 const modulePath = (file: string) =>
   JSON.stringify(path.resolve(desktopRoot, 'src/renderer', file).replaceAll('\\', '/'));
@@ -45,7 +45,7 @@ const libraryFrame = pageSource.slice(libraryFrameStart, pageSource.indexOf('   
 const libraryBackdrop = pageSource.match(/\{tabsEnabled && <div className=\{s\.chatLibraryBackdrop\}[^\n]+\}/)?.[0];
 assert.ok(libraryState.includes('chatSidebarRef') && libraryFrame.includes('data-chat-library') && libraryBackdrop);
 const shellReturnStart = pageSource.indexOf('  const shellReturnButton =');
-const shellReturnButton = pageSource.slice(shellReturnStart, pageSource.indexOf('  const chatSidebar =', shellReturnStart));
+const shellReturnButton = pageSource.slice(shellReturnStart, pageSource.indexOf('  const menuChat =', shellReturnStart));
 const shellNavigationStart = pageSource.indexOf('        {appearanceShell && (', pageSource.indexOf('  const conversation ='));
 const shellNavigation = pageSource.slice(shellNavigationStart, pageSource.indexOf("        {(tabsEnabled || layout.tools === 'toolbar')", shellNavigationStart));
 assert.ok(shellReturnButton.includes('returnToAppearanceShell') && shellNavigation.includes('shellReturnButton'));
@@ -104,7 +104,7 @@ export const apiFetch=async(path,options)=>{
 };
 `;
 const fixture = String.raw`
-import React,{useState,useRef,useEffect,useLayoutEffect} from 'react';
+import React,{useState,useRef,useEffect,useLayoutEffect,useMemo,useCallback} from 'react';
 import {createRoot} from 'react-dom/client';
 import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
 import {createInstance} from 'i18next';
@@ -133,10 +133,10 @@ import {appearanceColors,contrastRatio} from ${modulePath('lib/appearance-colors
 import {ToolActivityCall} from ${modulePath('components/ToolActivity.tsx')};
 import {WorkLog} from ${modulePath('components/WorkLog.tsx')};
 import {splitWorkContent} from ${modulePath('lib/work-log-content.ts')};
+import {messageImageAttachments} from ${modulePath('lib/message-media.ts')};
 import {ReasoningDisclosure} from ${modulePath('components/ReasoningDisclosure.tsx')};
 import {useMessageArrival} from ${modulePath('lib/use-message-arrival.ts')};
 import {ChatComposerDock} from ${modulePath('components/ChatComposerDock.tsx')};
-import {ConfirmationCard} from ${modulePath('components/ConfirmationCard.tsx')};
 import {ChatMessagesScroll} from ${modulePath('components/ChatMessagesScroll.tsx')};
 import {VirtualMessage} from ${modulePath('components/VirtualMessage.tsx')};
 import {MarkdownRenderer} from ${modulePath('components/MarkdownRenderer.tsx')};
@@ -253,7 +253,7 @@ function AnswerSample({phase}){
  const displayedVariantContent=phase==='reasoning'?'':phase==='draft'?'Checking the files.\n\nPartial answer':'Checking the files.\n\nFinal answer';
  const isGenerating=phase!=='final',isStreamingContent=phase==='draft',isStreamingReasoning=phase==='reasoning';
  const isEditing=false,isOwnUser=false,isVariantMorphing=false,isRegenerating=false;
- const searchHighlightQuery='',questionnaire=undefined,onSetViewerImageSrc=()=>{},onMessageLink=()=>{};
+ const searchHighlightQuery='',questionnaire=undefined,resolveImageUrl=url=>url,onSetViewerImageSrc=()=>{},onMessageLink=()=>{};
  ${answerState}
  return <div className={s.layout} data-layout-messages="bubbles" data-answer-sample
    style={{position:'absolute',top:90,left:'25%',right:0,width:'75%',height:'auto',padding:20,zIndex:95}}>
@@ -660,8 +660,12 @@ app.whenReady().then(async()=>{
  await js('window.setConversation([{id:1,role:"user",content:"Hello"},{id:-2,role:"assistant",content:"Hi"}])');
  await until('document.querySelectorAll("[data-message-id]").length===2');
  assert.equal(await js('window.animationCount'), startCount+2, 'only the new assistant row should animate');
- await sleep(55);
- const moving=await flightState();
+ // Hidden Electron windows may not have painted their first frame after the acknowledgement.
+ let moving=await flightState();
+ for(let frame=0;moving && moving.y===launch.y && frame<12;frame++){
+  await sleep(16);
+  moving=await flightState();
+ }
  assert.ok(moving && moving.y<launch.y && moving.x>launch.x,'flight continues after server acknowledgement: '+JSON.stringify(moving));
  await until('!document.querySelector("[data-send-flight]") && getComputedStyle(document.querySelector("[data-sent-text]").parentElement).opacity==="1"');
  await js('window.setConversation(items=>[items[0],{...items[1],content:"Hi there"}])');
@@ -944,7 +948,7 @@ app.whenReady().then(async()=>{
   win.setSize(width,850);
   await js('window.resetWorkspaceTools();window.reloadWorkspace()');
   await until('document.querySelector("#chat-library")?.inert');
-  assert.equal(await js('[...document.querySelectorAll("button")].some(button=>button.textContent.trim()==="Вернуться к своему интерфейсу")'),false);
+  await until('![...document.querySelectorAll("button")].some(button=>button.textContent.trim()==="Вернуться к своему интерфейсу")');
   const before=await js('window.shellReturnState.activeChatId');
   await js('window.enableShellReturn()');
   const nativeReturn='[...document.querySelectorAll("main button")].find(button=>button.textContent.trim()==="Вернуться к своему интерфейсу")';
@@ -1054,24 +1058,17 @@ try {
             export const ToolContent = ({toolId, contentMax}) => toolId === 'notebook' ? createElement(NotebookTool, {contentMax}) : null;
             export const FloatingWidget = () => null;`;
           if (id === '\0test-auth')
-            return transformWithEsbuild(authModule, 'auth.tsx', {
-              loader: 'tsx',
-              jsx: 'automatic',
-            });
+            return transformWithOxc(authModule, 'auth.tsx');
           if (id === '\0test-api')
-            return transformWithEsbuild(apiModule, 'api.ts', { loader: 'ts' });
+            return transformWithOxc(apiModule, 'api.ts');
           if (id === '\0appearance-ui.tsx')
-            return transformWithEsbuild(fixture, 'fixture.tsx', {
-              loader: 'tsx',
-              jsx: 'automatic',
-            });
+            return transformWithOxc(fixture, 'fixture.tsx');
         },
       },
     ],
-    css: { preprocessorOptions: { scss: { api: 'modern-compiler' } } },
     build: {
       outDir: path.join(directory, 'renderer'),
-      rollupOptions: {
+      rolldownOptions: {
         input: 'appearance-ui.tsx',
         output: { entryFileNames: 'entry.js' },
         onwarn(warning: { code?: string }, warn: (warning: unknown) => void) {

@@ -53,7 +53,7 @@ export function ChatWorkspaceTabs({
   tabs: WorkspaceTab[];
   activeId: number | null;
   libraryOpen: boolean;
-  libraryTrigger: RefObject<HTMLButtonElement>;
+  libraryTrigger: RefObject<HTMLButtonElement | null>;
   onToggleLibrary: () => void;
   onSelect: (id: number) => void;
   onClose: (id: number) => void;
@@ -78,7 +78,7 @@ export function ChatWorkspaceTabs({
 export function WorkspaceTabStrip({ tabs, activeId, fallbackFocus, onSelect, onClose, onPin }: {
   tabs: { id: number; title: string; pinned?: boolean; icon?: ReactNode; tooltip?: string }[];
   activeId: number | null;
-  fallbackFocus: RefObject<HTMLButtonElement>;
+  fallbackFocus: RefObject<HTMLButtonElement | null>;
   onSelect: (id: number) => void;
   onClose: (id: number) => void;
   onPin?: (id: number) => void;

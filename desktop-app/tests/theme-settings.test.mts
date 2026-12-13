@@ -23,7 +23,7 @@ const { SETTINGS_REQUESTS, settingsOperations, parseSettingsRequest } = require(
 const catalogModule: any = { exports: {} };
 vm.runInNewContext(compile(fs.readFileSync(new URL('../src/renderer/lib/settings-catalog.ts', import.meta.url), 'utf8')), {
   exports: catalogModule.exports, require: (name: string) => name.includes('settings-navigation') ? { SETTINGS_GROUPS, searchSettings, settingsSectionKey }
-    : name.includes('entries.json') ? { default: rawEntries } : name.includes('settings-field-keys') ? { SECTION_SETTING_KEYS }
+    : name.includes('entries.json') ? rawEntries : name.includes('settings-field-keys') ? { SECTION_SETTING_KEYS }
     : name.includes('settings-request-types') ? { SETTINGS_REQUESTS } : { APP_SETTING_KEYS },
 });
 const { settingsCatalog, themeSettingsSearch, nativeSettingsTarget } = catalogModule.exports;

@@ -77,7 +77,7 @@ export function EmbeddedWidget(props: {
     measure: () => void;
     publishSpeechLevel: () => void;
     refresh: () => void;
-  }>();
+  }>(undefined);
   React.useEffect(() => {
     const element = host.current!;
     const shadow = element.shadowRoot ?? element.attachShadow({ mode: "open" });

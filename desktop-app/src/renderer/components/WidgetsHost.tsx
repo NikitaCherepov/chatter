@@ -375,8 +375,8 @@ function WidgetWindow({
       height: number;
     } | null>(null),
     [toolbar, setToolbar] = useState({ top: 0, left: 0, edge: "top" }),
-    enter = useRef<ReturnType<typeof setTimeout>>(),
-    leave = useRef<ReturnType<typeof setTimeout>>();
+    enter = useRef<ReturnType<typeof setTimeout>>(undefined),
+    leave = useRef<ReturnType<typeof setTimeout>>(undefined);
   const [settling, setSettling] = useState(false);
   const positionToolbar = useCallback(() => {
     const bounds = box.current?.getBoundingClientRect();
@@ -587,7 +587,7 @@ function WidgetWindow({
     ...(freeDrag ? { width: WIDGET_DRAG_SIZE.width, height: WIDGET_DRAG_SIZE.height } : {}),
   };
   const reduced = useReducedMotion();
-  const movement = useRef<ReturnType<typeof createWidgetMotion>>();
+  const movement = useRef<ReturnType<typeof createWidgetMotion>>(undefined);
   useLayoutEffect(() => {
     if (!box.current) return;
     movement.current = createWidgetMotion(box.current, base, () =>

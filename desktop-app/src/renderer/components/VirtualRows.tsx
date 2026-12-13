@@ -17,7 +17,7 @@ type Viewport = {
 export const VirtualRowsContext = createContext<Viewport | null>(null);
 
 /** Share observers across rows and retain the existing scroll container. */
-export function useVirtualRows(rootRef: RefObject<HTMLDivElement>, scope: string | null, enabled: boolean): Viewport {
+export function useVirtualRows(rootRef: RefObject<HTMLDivElement | null>, scope: string | null, enabled: boolean): Viewport {
   const rows = useMemo(() => new Map<HTMLElement, Row>(), [scope]);
   const intersection = useRef<IntersectionObserver | null>(null);
   const resize = useRef<ResizeObserver | null>(null);
@@ -141,7 +141,7 @@ export function VirtualRow({ id, revision, keepMounted = false, className, child
   pinned.current = keepMounted;
   const nearby = useRef(true);
   const measuredHeight = useRef(0);
-  const onReady = useRef<(() => void) | undefined>();
+  const onReady = useRef<(() => void) | undefined>(undefined);
   const frame = useRef(0);
   const row = useMemo<Row>(() => {
     const measure = () => {

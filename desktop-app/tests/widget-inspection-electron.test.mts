@@ -10,8 +10,8 @@ import { Script } from 'node:vm';
 const require = createRequire(import.meta.url);
 const repo = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'widget-inspection-electron-'));
-const { createServer, loadConfigFromFile } = require('vite');
-const config = await loadConfigFromFile({ command: 'serve', mode: 'development' }, path.join(repo, 'vite.config.ts'));
+const { createServer, loadConfigFromFile } = await import('vite');
+const config = await loadConfigFromFile({ command: 'serve', mode: 'development' }, path.join(repo, 'vite.config.mts'));
 const html = '<html><body><div id="root"></div><script type="module" src="/@fs/' + repo.replaceAll('\\', '/') + '/tests/fixtures/widget-inspection.tsx"></script></body></html>';
 const fixture = { name: 'widget-inspection-fixture', enforce: 'pre', transform(_code: string, id: string) {
   if (id.replaceAll('\\', '/').endsWith('/src/renderer/lib/auth.tsx')) return 'export const useAuth=()=>({user:{id:101},initialized:true});';
@@ -75,7 +75,9 @@ try {
         setVisible:(c,v)=>embeddedWidgets.setVisibility(c,v),release:c=>embeddedWidgets.releaseOwner(c),
       });
       let testScope,nativeMenu;
-      const dependencies={Menu:{buildFromTemplate:items=>({popup:()=>{nativeMenu=items}})},WIDGET_SHAPES:req(repo+'/src/main/widget-shape.ts').WIDGET_SHAPES,widgetPlacementOptions:req(repo+'/src/main/widget-placements.ts').widgetPlacementOptions,BrowserWindow,mainWindow:win,showMainWindow:()=>{},assertNativeWidgetSender:()=>{},widgetCaptures,isTrustedRendererUrl:()=>true,ipcMain,assertTrustedIpcSender:()=>{},assertWidgetRuntimeSender:()=>{},widgetStore:()=>store,nativeWidgetScope:null,
+      const {AppearancePackages}=req(repo+'/src/main/appearance-packages.ts');
+      const appearancePackages=new AppearancePackages(__dirname+'/packages', __dirname+'/runtime');
+      const dependencies={appearancePackages,Menu:{buildFromTemplate:items=>({popup:()=>{nativeMenu=items}})},WIDGET_SHAPES:req(repo+'/src/main/widget-shape.ts').WIDGET_SHAPES,widgetPlacementOptions:req(repo+'/src/main/widget-placements.ts').widgetPlacementOptions,BrowserWindow,mainWindow:win,showMainWindow:()=>{},assertNativeWidgetSender:()=>{},widgetCaptures,isTrustedRendererUrl:()=>true,ipcMain,assertTrustedIpcSender:()=>{},assertWidgetRuntimeSender:()=>{},widgetStore:()=>store,nativeWidgetScope:null,
         refreshNativeWidgetWindows:currentStore=>{if(testScope)nativeWidgets.sync(testScope,currentStore.load(testScope))},nativeWidgets,themeStorage,ThemeStorage,app,fs,path,widgetStorageId,embeddedWidgets};
       // Run the production preview preparation/storage and manage handlers.
       const main=fs.readFileSync(repo+'/src/main/main.ts','utf8');
@@ -163,7 +165,7 @@ try {
       for(let i=0;i<100;i++){if(!(await nativeSee('!!document.querySelector("[data-widget-update-button]")')))break;await delay(50);}
       assert.equal(await nativeSee('!!document.querySelector("[data-widget-update-button]")'),false,'native indicator disappears after apply');
       assert.equal(themeStorage.read(store.storageId(scope,external.id)).values.counter,9,'update keeps preferences');
-      await see('window.qa.originalNode=document.querySelector("[data-widget-instance] [data-embedded-widget]")');
+      await see('void (window.qa.originalNode=document.querySelector("[data-widget-instance] [data-embedded-widget]"))');
       fs.writeFileSync(file,source('Another draft'));await until('!!document.querySelector("[data-widget-update]")');
       fs.writeFileSync(file,source('Draft'));await until('!document.querySelector("[data-widget-update]")');
       assert(await see('window.qa.originalNode===document.querySelector("[data-widget-instance] [data-embedded-widget]")'),'draft changes do not remount installed content');

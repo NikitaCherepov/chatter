@@ -59,12 +59,12 @@ export default function Root(){return <React.StrictMode><App/></React.StrictMode
   await until(() => changes.length === 1);
   assert.deepEqual(changes.splice(0), [['appearance-shell:navigation', true]]);
   await click('#right');
-  await until(async () => !!await js('document.querySelector("#owner-right")'));
+  await until(async () => await js('!!document.querySelector("#owner-right")'));
   await click('#left');
   await until(() => changes.length === 1);
   assert.deepEqual(changes.splice(0), [['appearance-shell:navigation', false]], 'the remaining confirmation owner keeps confirmations enabled');
   await click('#left');
-  await until(async () => !!await js('document.querySelector("#owner-left")'));
+  await until(async () => await js('!!document.querySelector("#owner-left")'));
   await sleep(100);
   assert.equal(changes.filter(([channel]) => channel === 'appearance-shell:confirmations').length, 0);
   assert.deepEqual(changes.at(-1), ['appearance-shell:navigation', true]);

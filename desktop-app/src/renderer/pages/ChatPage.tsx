@@ -393,7 +393,7 @@ const PdfAttachmentPreview = ({ src, cacheKey, loadingLabel, errorLabel }: PdfAt
 
   useEffect(() => {
     let disposed = false;
-    let pdfDocument: { destroy: () => Promise<void> } | null = null;
+    let loadingTask: import('pdfjs-dist').PDFDocumentLoadingTask | undefined;
 
     const renderPdf = async () => {
       setStatus('loading');
@@ -403,9 +403,9 @@ const PdfAttachmentPreview = ({ src, cacheKey, loadingLabel, errorLabel }: PdfAt
         const pdfjs = await import('pdfjs-dist');
         pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
         const bytes = await loadAttachmentBytes(src, cacheKey);
-        const loadingTask = pdfjs.getDocument({ data: bytes.slice() });
+        if (disposed) return;
+        loadingTask = pdfjs.getDocument({ data: bytes.slice() });
         const pdf = await loadingTask.promise;
-        pdfDocument = pdf;
         if (disposed || !pagesRef.current) return;
 
         const container = pagesRef.current;
@@ -418,8 +418,6 @@ const PdfAttachmentPreview = ({ src, cacheKey, loadingLabel, errorLabel }: PdfAt
           const baseViewport = page.getViewport({ scale: 1 });
           const viewport = page.getViewport({ scale: availableWidth / baseViewport.width });
           const canvas = document.createElement('canvas');
-          const context = canvas.getContext('2d');
-          if (!context) throw new Error('Canvas 2D context is unavailable');
 
           canvas.width = Math.floor(viewport.width * outputScale);
           canvas.height = Math.floor(viewport.height * outputScale);
@@ -429,7 +427,7 @@ const PdfAttachmentPreview = ({ src, cacheKey, loadingLabel, errorLabel }: PdfAt
           container.appendChild(canvas);
 
           await page.render({
-            canvasContext: context,
+            canvas,
             viewport,
             transform: outputScale === 1 ? undefined : [outputScale, 0, 0, outputScale, 0, 0],
           }).promise;
@@ -438,8 +436,9 @@ const PdfAttachmentPreview = ({ src, cacheKey, loadingLabel, errorLabel }: PdfAt
 
         if (!disposed) setStatus('ready');
       } catch (error) {
+        if (disposed) return;
         console.error('Failed to render PDF attachment:', error);
-        if (!disposed) setStatus('error');
+        setStatus('error');
       }
     };
 
@@ -447,7 +446,7 @@ const PdfAttachmentPreview = ({ src, cacheKey, loadingLabel, errorLabel }: PdfAt
     return () => {
       disposed = true;
       if (pagesRef.current) pagesRef.current.replaceChildren();
-      void pdfDocument?.destroy();
+      void loadingTask?.destroy();
     };
   }, [cacheKey, src]);
 
@@ -1098,7 +1097,7 @@ const MessageItem = React.memo(function MessageItem({
 
 function DictationPreview({ text }: { text: string }) {
   const end = useRef<HTMLSpanElement>(null);
-  const target = useRef<number>();
+  const target = useRef<number>(undefined);
   const reduced = useReducedMotion();
   const hidden = reduced ? { opacity: 0 } : { y: 10, rotate: -14, opacity: 0 };
 
@@ -1427,9 +1426,9 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   // start / queue events), roll the optimistic UI back so the composer does
   // not hang in `sending` forever.
   const voiceRequests = useRef(new Map<number, { id: string; completed: Set<string> }>());
-  const liveVoice = useRef<{ chatId: number; reply: LiveVoiceReply; finished: boolean }>();
-  const audibleVoice = useRef<{ chatId: number; reply: LiveVoiceReply }>();
-  const legacyVoiceMessage = useRef<{ chatId: number; messageId: number }>();
+  const liveVoice = useRef<{ chatId: number; reply: LiveVoiceReply; finished: boolean }>(undefined);
+  const audibleVoice = useRef<{ chatId: number; reply: LiveVoiceReply }>(undefined);
+  const legacyVoiceMessage = useRef<{ chatId: number; messageId: number }>(undefined);
   const cancelVoiceReply = useCallback((chatId?: number) => {
     if (chatId === undefined) voiceRequests.current.clear();
     else voiceRequests.current.delete(chatId);
@@ -1652,13 +1651,13 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   const voicePreviewRef = useRef<HTMLOutputElement>(null);
   const conversationCaptionRef = useRef<HTMLDivElement>(null);
   const conversationMeterRef = useRef<SVGSVGElement>(null);
-  const voiceStreamRef = useRef<ReturnType<typeof startStreamingDictation>>();
+  const voiceStreamRef = useRef<ReturnType<typeof startStreamingDictation>>(undefined);
   const manualVoiceRef = useRef({ id: 0, pending: false });
   const recordingStreamRef = useRef<MediaStream | null>(null);
   const speechRecorderRef = useRef<ReturnType<typeof createSpeechRecorder> | null>(null);
   const wakeVoiceSessionRef = useRef(0);
   const [conversationActive, setConversationActive] = useState(false);
-  const conversationRef = useRef<ConversationSession>();
+  const conversationRef = useRef<ConversationSession>(undefined);
   const [conversationMuted, setConversationMuted] = useState(false);
   const [conversationTurns, setConversationTurns] = useState<Array<{ id: string; text: string; streamId?: string; playback?: api.ConversationPlayback; failed?: boolean }>>([]);
   const [workerReady, setWorkerReady] = useState<string[]>([]);
@@ -4122,9 +4121,9 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   const [followupState, setFollowupState] = useState<{ epoch: number; items: Awaited<ReturnType<typeof api.getChatFollowup>> }>();
   const [followupEdit, setFollowupEdit] = useState<{ epoch: number; id: string; originalText: string; text: string; unavailable?: boolean }>();
   const [followupBusyEpoch, setFollowupBusyEpoch] = useState<number>();
-  const followupOperation = useRef<number>();
+  const followupOperation = useRef<number>(undefined);
   const followupFetch = useRef(0);
-  const retryFollowup = useRef<{ epoch: number; text: string; streamId: string; mode: 'next' | 'interrupt'; id: string; images: ImageItem[]; documents: DocumentItem[] }>();
+  const retryFollowup = useRef<{ epoch: number; text: string; streamId: string; mode: 'next' | 'interrupt'; id: string; images: ImageItem[]; documents: DocumentItem[] }>(undefined);
   const composerEpoch = composerScopeRef.current.epoch;
   const queuedFollowups = followupState?.epoch === composerEpoch ? followupState.items : [];
   const editingFollowup = followupEdit?.epoch === composerEpoch ? followupEdit : undefined;
@@ -4622,7 +4621,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
       setAttachedDocuments((prev) => [...prev, ...result.documents]);
     }
     if (result.error) {
-      toast.error(t(result.error.key, result.error.values));
+      toast.error(t(result.error.key, result.error.values ?? {}));
     }
   }, [attachedImageBytes, attachedImages.length, maxImageBytes, maxImageCount, attachmentsBlocked, t, setAttachedImages, setAttachedDocuments]);
 
@@ -4681,7 +4680,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
             maxTotalImageBytes: context.maxImageBytes,
           });
           images.push(...prepared.images); documents.push(...prepared.documents);
-          if (prepared.error && composerContextRef.current?.epoch === origin.epoch) setAttachmentError(t(prepared.error.key, prepared.error.values));
+          if (prepared.error && composerContextRef.current?.epoch === origin.epoch) setAttachmentError(t(prepared.error.key, prepared.error.values ?? {}));
         } catch { if (composerContextRef.current?.epoch === origin.epoch) setAttachmentError(t('attach.error.read', { name: selected.name })); }
       }
       const latest = composerContextRef.current;

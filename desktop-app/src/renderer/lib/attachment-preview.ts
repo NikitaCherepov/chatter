@@ -107,8 +107,8 @@ async function withPdf<T>(src: string, key: string, use: (pdf: import('pdfjs-dis
   const pdfjs = await import('pdfjs-dist');
   pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
   const bytes = await loadAttachmentBytes(src, key);
-  const pdf = await pdfjs.getDocument({ data: bytes.slice() }).promise;
-  try { return await use(pdf); } finally { await pdf.destroy(); }
+  const task = pdfjs.getDocument({ data: bytes.slice() });
+  try { return await use(await task.promise); } finally { await task.destroy(); }
 }
 
 export async function readAttachmentPreview(file: api.MessageAttachment, src: string): Promise<AppearanceDocumentPreview> {
@@ -134,9 +134,8 @@ export async function renderAttachmentPage(file: api.MessageAttachment, src: str
     if (viewport.height > 8192) throw new Error('attachment_page_too_large');
     const canvas = document.createElement('canvas');
     canvas.width = Math.ceil(viewport.width); canvas.height = Math.ceil(viewport.height);
-    const context = canvas.getContext('2d'); if (!context) throw new Error('attachment_canvas_unavailable');
     try {
-      await page.render({ canvasContext: context, viewport }).promise;
+      await page.render({ canvas, viewport }).promise;
       return { source: canvas.toDataURL('image/png'), width: canvas.width, height: canvas.height, page: pageNumber, pageCount: pdf.numPages };
     } finally { page.cleanup(); canvas.width = 0; canvas.height = 0; }
   });

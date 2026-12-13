@@ -50,7 +50,7 @@ vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL('../src/renderer/l
   speechSynthesis: { cancel() {}, getVoices: () => [], addEventListener() {}, speak: (utterance: any) => utterances.push(utterance) },
   SpeechSynthesisUtterance: class { constructor(public text: string) {} },
   require: (name: string) => name === './audioManager' ? { audioManager: { abort() { streamTicket++; }, playPcmStream: async (read: Function, volume: number) => { const ticket = streamTicket; await read(); if (ticket === streamTicket) audio.push(volume); }, stopWithFade: async () => {}, playBuffer: async (_buffer: unknown, volume: number) => { audio.push(volume); } } }
-    : name.endsWith('/i18n') ? { default: i18n }
+    : name.endsWith('/i18n') ? { __esModule: true, default: i18n }
     : name.endsWith('/local-speech-catalog') ? speechCatalog
     : name === './tts-voices' ? require('../src/renderer/lib/tts-voices.ts')
     : { captureDesktopRequestScope: () => () => true, fetchTtsProviders: async () => ({ providers: remoteProviders }), fetchTtsVoicePreview: () => remote(), fetchAudioBuffer: async () => new ArrayBuffer(8),

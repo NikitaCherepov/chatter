@@ -448,7 +448,6 @@ export class LocalAppearanceStore {
               jsx: 'react',
               noEmit: true,
               allowJs: true,
-              baseUrl: '.',
               paths: { '@/*': ['./*'], 'three':[path.relative(this.location(directory),this.location('types/node_modules/@types/three/build/three.module.d.ts')).split('\\').join('/')], '*':[path.relative(this.location(directory),this.location('types/node_modules')).split('\\').join('/')+'/*',path.relative(this.location(directory),this.location('types/node_modules/@types')).split('\\').join('/')+'/*'] },
               skipLibCheck:true,
               lib: ['ES2020', 'DOM'],
@@ -1081,7 +1080,8 @@ export type ChatLibraryFilters={promptId?:number|null;model?:string|null;hasFile
 declare global {interface Window {chatter:ThemeAPI}}
 `;
 
-const appearanceUIDeclarations = `declare module '@chatter/ui' {
+const appearanceUIDeclarations = `declare module '*.css';
+declare module '@chatter/ui' {
   export const useThemeTools:typeof import('./custom-tools-sdk').useThemeTools;
   export type ThemeTool=import('./custom-tools-sdk').ThemeTool;
   export const useChatSettings:typeof import('./chat-settings-sdk').useChatSettings;

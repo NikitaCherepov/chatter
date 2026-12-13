@@ -18,7 +18,7 @@ export function LinkTelegramModal({ onClose, onLinked }: Props) {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [linked, setLinked] = useState(false);
-  const pollRef = useRef<ReturnType<typeof setInterval>>();
+  const pollRef = useRef<ReturnType<typeof setInterval>>(undefined);
 
   const generate = useCallback(async () => {
     setLoading(true);

@@ -5,11 +5,12 @@ const { createServer } = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
+const { capturePreviewFrame } = require('../dist/main/preview-capture.js');
 const { InteractivePreviews } = require('../dist/main/interactive-preview.js');
 const { INTERACTIVE_SCHEME } = require('../dist/main/interactive-document.js');
 const { LocalAppearanceStore, appearanceImageResponse } = require('../dist/main/local-appearance.js');
 protocol.registerSchemesAsPrivileged([
-  { scheme: INTERACTIVE_SCHEME, privileges: { standard: true, secure: true } },
+  { scheme: INTERACTIVE_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
   { scheme: 'chatter-theme', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
 ]);
 app.setPath('userData', fs.mkdtempSync(path.join(os.tmpdir(), 'chatter-preview-test-')));
@@ -80,7 +81,7 @@ app.whenReady().then(async () => {
     const count = inlineHeights.length;
     await preview.contents.executeJavaScript(`document.getElementById('root').style.height='${height}px'`);
     await until(async () => {
-      await preview.contents.capturePage();
+      await capturePreviewFrame(preview.contents);
       return inlineHeights.length > count && inlineHeights.at(-1) === height;
     }, 3500);
   }
@@ -213,12 +214,19 @@ app.whenReady().then(async () => {
     if (channel === 'interactive-preview:appearance-action') forwarded.push(payload.action);
     return hostSend(channel, payload);
   };
+  const mediaBounds = { x: 0, y: 0, width: 900, height: 680 };
+  // Chromium defers lazy images in hidden windows until a compositor frame is requested.
+  const waitForMedia = check => until(async () => {
+    await capturePreviewFrame(preview.contents);
+    return check();
+  });
   const mediaMessage = { id: 11, role: 'assistant', content: '', variantIndex: 0, variantCount: 1, actions: [], workLog: [],
     images: [{ url: '/api/v1/images/photo.png', type: 'generated' }],
     attachments: [{ url: '/api/v1/attachments/demo.pdf', name: 'Report.pdf', filename: 'demo.pdf', mimeType: 'application/pdf', sizeBytes: 1024 }] };
   const mediaState = { ...starterState, view: 'conversation', palette: { text: '#eee', accent: '#f80', surface: '#222' }, messages: [mediaMessage] };
+  manager.place(host.webContents, { id: preview.id, visible: true, bounds: mediaBounds, clip: mediaBounds });
   manager.updateAppearanceState(host.webContents, preview.id, mediaState);
-  await until(async () => await preview.contents.executeJavaScript('document.querySelector(".chatter-message-images img")?.naturalWidth') === 1);
+  await waitForMedia(async () => await preview.contents.executeJavaScript('document.querySelector(".chatter-message-images img")?.naturalWidth') === 1);
   assert.equal(await preview.contents.executeJavaScript('document.querySelectorAll("article").length'), 1, 'image/file-only messages stay visible');
   assert.equal(await preview.contents.executeJavaScript('document.body.innerHTML.includes("host-private")'), false, 'authenticated source URL never enters theme DOM');
   assert.ok(imageHits > 0);
@@ -229,7 +237,7 @@ app.whenReady().then(async () => {
   const markdownContent = '![Inline](/api/v1/images/inline.png "layout:gallery")\n\n[Chat](chat:1#10)\n\n```js\nconst answer = 42;\n```\n\n| A | B |\n|---|---|\n| 1 | 2 |';
   manager.updateAppearanceState(host.webContents, preview.id, { ...mediaState, messages: [{ ...mediaMessage, content: markdownContent,
     images: [...mediaMessage.images, { url: '/api/v1/images/inline.png', type: 'generated' }] }] });
-  await until(async () => await preview.contents.executeJavaScript('document.querySelector("[data-message-images=gallery] img")?.naturalWidth') === 1);
+  await waitForMedia(async () => await preview.contents.executeJavaScript('document.querySelector("[data-message-images=gallery] img")?.naturalWidth') === 1);
   assert.equal(await preview.contents.executeJavaScript('document.querySelectorAll(".chatter-message-images img").length'), 1, 'inline images stay out of the attachment strip');
   assert.equal(await preview.contents.executeJavaScript('document.querySelector(".chatter-markdown table td").textContent'), '1');
   assert.equal(await preview.contents.executeJavaScript('getComputedStyle(document.querySelector(".chatter-code")).borderTopWidth'), '1px', 'shared Markdown styles are loaded inside the isolated document');
@@ -238,17 +246,20 @@ app.whenReady().then(async () => {
   await preview.contents.executeJavaScript('[...document.querySelectorAll(".chatter-message-link")].find(link=>link.textContent==="Chat").click()', true);
   await until(() => forwarded.some(action => action.type === 'contentAction' && action.action === 'openLink' && action.url === 'chat:1#10'));
   manager.updateAppearanceState(host.webContents, preview.id, { ...mediaState, messages: [{ ...mediaMessage, images: [{ url: '/api/v1/images/bad.png', type: 'external' }] }] });
-  await until(async () => await preview.contents.executeJavaScript('!!document.querySelector(".chatter-image-error")'));
+  await waitForMedia(async () => await preview.contents.executeJavaScript('!!document.querySelector(".chatter-image-error")'));
   manager.updateAppearanceState(host.webContents, preview.id, { ...mediaState, messages: [{ ...mediaMessage, images: [{ url: '/api/v1/images/large.png', type: 'external' }] }] });
-  await until(() => resourceRequests.some(request => request.url.endsWith('large.png')));
-  await until(async () => await preview.contents.executeJavaScript('!!document.querySelector(".chatter-image-error")'));
+  await waitForMedia(() => resourceRequests.some(request => request.url.endsWith('large.png')));
+  await waitForMedia(async () => await preview.contents.executeJavaScript('!!document.querySelector(".chatter-image-error")'));
   manager.updateAppearanceState(host.webContents, preview.id, { ...mediaState, messages: [{ ...mediaMessage, images: [{ url: '/api/v1/images/slow.png', type: 'external' }] }] });
-  await until(() => resourceRequests.some(request => request.url.endsWith('slow.png')));
+  await waitForMedia(() => resourceRequests.some(request => request.url.endsWith('slow.png')));
+  // Request another size so Chromium checks the protocol instead of reusing already decoded pixels.
+  const staleSource = await preview.contents.executeJavaScript('window.chatter.imageSource(11, "/api/v1/images/photo.png", 640)');
+  assert.ok(staleSource);
   manager.updateAppearanceState(host.webContents, preview.id, { ...mediaState, activeChatId: 2, messages: [] });
   await sleep(550);
   assert.equal(await preview.contents.executeJavaScript('document.querySelectorAll("article img").length'), 0, 'a late image cannot reappear after changing chat');
   const beforeStaleRequest = resourceRequests.length;
-  const staleSource = await preview.contents.executeJavaScript('(()=>{const url=new URL("/_image",location.href);url.search=new URLSearchParams({chatId:"1",messageId:"11",variantIndex:"0",url:"/api/v1/images/photo.png",width:"560"});return url.href})()');
+  assert.equal(await preview.contents.executeJavaScript('window.chatter.imageSource(11, "/api/v1/images/photo.png")'), '');
   await preview.contents.executeJavaScript(`new Promise(resolve=>{const image=new Image();image.onload=()=>resolve(true);image.onerror=()=>resolve(false);image.src=${JSON.stringify(staleSource)};document.body.append(image);})`).then(loaded => assert.equal(loaded, false));
   assert.equal(resourceRequests.length, beforeStaleRequest, 'stale chat image requests are rejected before reaching the host loader');
   assert.ok(resourceRequests.every(request => !request.url.includes('host-private')));
@@ -313,8 +324,9 @@ if(!state?.messages.length)return null;const message=state.messages[0];return <m
     if (channel === 'interactive-preview:status') statuses.push(payload);
     return hostSend(channel, payload);
   };
+  manager.place(host.webContents, { id: preview.id, visible: true, bounds: mediaBounds, clip: mediaBounds });
   manager.updateAppearanceState(host.webContents, preview.id, mediaState);
-  await until(async () => await preview.contents.executeJavaScript('document.querySelector("#thumbnail img")?.naturalWidth') === 1);
+  await waitForMedia(async () => await preview.contents.executeJavaScript('document.querySelector("#thumbnail img")?.naturalWidth') === 1);
   const previousActions = forwarded.length;
   for (const selector of ['#thumbnail img', '#markdown img', '#gallery img']) {
     await preview.contents.executeJavaScript(`document.querySelector(${JSON.stringify(selector)}).click()`, true);

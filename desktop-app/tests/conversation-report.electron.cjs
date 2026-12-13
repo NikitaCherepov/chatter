@@ -285,11 +285,11 @@ async function run(scenario, directory) {
       }; }, stop() {}, setMuted() {}, isActive() { return true; }
     }; }
   `;
-  vite = await require('vite').createServer({
+  vite = await (await import('vite')).createServer({
     root: path.join(desktop, 'src/renderer'), configFile: false, envDir: false, cacheDir: path.join(directory, 'vite'),
-    logLevel: 'error', esbuild: { jsx: 'automatic' }, css: { preprocessorOptions: { scss: { api: 'modern-compiler' } } },
+    logLevel: 'error',
     resolve: { alias: { '@': path.join(desktop, 'src/renderer') } }, server: { host: '127.0.0.1', port: 0, fs: { allow: [repo, directory] } },
-    plugins: [...(scenario === 'hmr' ? [(await import('@vitejs/plugin-react')).default()] : []), require('../widget-sdk-plugin.ts').widgetSdkPlugin(), {
+    plugins: [...(scenario === 'hmr' ? [(await import('@vitejs/plugin-react')).default()] : []), (await import('../widget-sdk-plugin.mts')).widgetSdkPlugin(), {
       name: 'conversation-test-input', enforce: 'pre',
       transform(_code, id) {
         if (scenario === 'hmr' && id.split('?')[0].endsWith('/lib/api.ts')) return _code + '\nwindow.fixtureApiLoads = (window.fixtureApiLoads || 0) + 1;';

@@ -109,7 +109,7 @@ export function NativeWidgetApp() {
 
 function MoveWidget({ nativeDrag }: { nativeDrag: boolean }) {
   const { t } = useTranslation();
-  const drag = useRef<{ pointerX: number; pointerY: number; x: number; y: number }>();
+  const drag = useRef<{ pointerX: number; pointerY: number; x: number; y: number }>(undefined);
   const [moving, setMoving] = useState(false);
   const end = () => {
     drag.current = undefined;
@@ -210,7 +210,7 @@ type ResizeEdge = typeof RESIZE_EDGES[number];
 
 function ResizeWidget({ onGesture }: { onGesture: (active: boolean) => void }) {
   const { t } = useTranslation();
-  const drag = useRef<{ x: number; y: number; width: number; height: number; edge: ResizeEdge; dx: number; dy: number }>();
+  const drag = useRef<{ x: number; y: number; width: number; height: number; edge: ResizeEdge; dx: number; dy: number }>(undefined);
   const label = t('widgets.resizeNative');
   const send = (width: number, height: number, edge: ResizeEdge) =>
     void window.electronAPI.resizeNativeWidget({ width, height, edge }).catch(() => {});

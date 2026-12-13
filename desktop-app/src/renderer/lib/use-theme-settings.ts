@@ -35,7 +35,7 @@ export function useThemeSettings(themeId: string | null, onAuthInvalidated?: () 
         return next;
       });
     };
-    const requests = createThemeSettingsRequests({ client: queryClient, base, userId, current, t: (key, options) => String(live.current.t(key, options)),
+    const requests = createThemeSettingsRequests({ client: queryClient, base, userId, current, t: (key, options) => String(live.current.t(key, options ?? {})),
       isAdmin,accountChanged:patchUser,layoutPreview:profile=>{if(current())live.current.layoutPreview?.(profile);},
       locale: () => live.current.locale, legacyAppearance: () => live.current.legacyAppearance,
       chatCreated:(id,open)=>{if(current())live.current.chatCreated?.(id,open);},
@@ -48,7 +48,7 @@ export function useThemeSettings(themeId: string | null, onAuthInvalidated?: () 
       catalog: settingsCatalog(live.current.t, isAdmin),
       search: query => themeSettingsSearch(query, live.current.t, isAdmin),
       error: code => live.current.t('themeSettings.' + code),
-      sections: withRequests({ ...createThemeSettingsSections({ client: queryClient, base, userId, current, patchUser, t: (key, options) => String(live.current.t(key, options)) }), app: {
+      sections: withRequests({ ...createThemeSettingsSections({ client: queryClient, base, userId, current, patchUser, t: (key, options) => String(live.current.t(key, options ?? {})) }), app: {
       fields: (draft, saved) => appSettingsFields(draft, saved, live.current.t),
       groups: () => [
         { id: 'appearance', label: live.current.t('settings.app.layout.appearance') },

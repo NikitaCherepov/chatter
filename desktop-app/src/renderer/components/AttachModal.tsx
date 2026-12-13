@@ -50,7 +50,7 @@ export function AttachModal({
       setDocuments((prev) => [...prev, ...result.documents]);
     }
     if (result.error) {
-      setError(t(result.error.key, result.error.values));
+      setError(t(result.error.key, result.error.values ?? {}));
     }
   };
 

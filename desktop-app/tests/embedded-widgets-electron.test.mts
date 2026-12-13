@@ -6,9 +6,9 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
 const require = createRequire(import.meta.url),
-  ts = require("typescript"),
-  { build } = require("vite"),
-  { widgetSdkPlugin } = require("../widget-sdk-plugin.ts");
+  ts = require("typescript");
+import { build } from "vite";
+import { widgetSdkPlugin } from "../widget-sdk-plugin.mts";
 const desktop = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
 const directory = fs.mkdtempSync(
   path.join(os.tmpdir(), "chatter-embedded-electron-"),
@@ -124,10 +124,10 @@ app.whenReady().then(async()=>{
  const win=new BrowserWindow({show:false,webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,backgroundThrottling:false}});
  win.webContents.on('console-message',(_e,level,message)=>{if(level>=2)console.error('renderer:',message)});
  const js=source=>win.webContents.executeJavaScript(source),wait=async(source)=>{const end=Date.now()+10000;while(Date.now()<end){if(await js(source))return;await new Promise(r=>setTimeout(r,25));}throw Error('wait failed: '+source+' errors='+await js('JSON.stringify(window.failures)'))};
- const q=id=>'document.querySelector('+JSON.stringify('[data-id="'+id+'"] [data-embedded-widget]')+').shadowRoot';
+ const q=id=>'document.querySelector('+JSON.stringify('[data-id="'+id+'"] [data-embedded-widget]')+')?.shadowRoot';
  try{
  await win.loadFile(path.join(__dirname,'out/index.html'));
- await wait(q('a')+'.querySelector("[data-counter]")?.textContent==="0" && '+q('b')+'.querySelector("[data-counter]")?.textContent==="0"');
+ await wait(q('a')+'?.querySelector("[data-counter]")?.textContent==="0" && '+q('b')+'?.querySelector("[data-counter]")?.textContent==="0"');
  await wait(q('a')+'.querySelector("[data-asset]").naturalWidth===1');
 
  await js(q('b')+'.querySelector("[data-run-agent]").click()');
@@ -186,7 +186,7 @@ app.whenReady().then(async()=>{
  await new Promise(r=>setTimeout(r,60));assert.equal(await js('window.heights.length'),measurements,'fixed viewport does not resize to contents');
  await js('window.setFit(true)');await wait('window.heights.at(-1)>='+(natural+130));
  await new Promise(r=>setTimeout(r,250));
- await js('window.restart()');await wait(q('a')+'.querySelector("button")?.textContent==="1"');
+ await js('window.restart()');await wait(q('a')+'?.querySelector("button")?.textContent==="1"');
  await js('window.setVisible(false)');await new Promise(r=>setTimeout(r,100));const before=await js(q('a')+'.querySelector("[data-clock]").textContent');
  await new Promise(r=>setTimeout(r,150));assert.equal(await js(q('a')+'.querySelector("[data-clock]").textContent'),before);
  await js('window.setVisible(true)');await wait(q('a')+'.querySelector("[data-clock]").textContent!=='+JSON.stringify(before));
