@@ -47,7 +47,8 @@ export function getToolsPanelState(): ToolsPanelState {
 export function setToolsPanelState(patch: Partial<ToolsPanelState>) {
   currentState = { ...currentState, ...patch };
   listeners.forEach((fn) => fn(getToolsPanelState()));
-  notifyToolInstances();
+  // Panel visibility is not part of the tool instances exposed to themes and widgets.
+  if (patch.openTools) notifyToolInstances();
 }
 
 export function subscribeToolsPanel(fn: Listener): () => void {

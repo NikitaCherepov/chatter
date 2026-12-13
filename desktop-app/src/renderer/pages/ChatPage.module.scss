@@ -1550,6 +1550,7 @@
 // ====== MAIN ======
 
 .main {
+  container: conversation / inline-size;
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -1576,6 +1577,7 @@
 // ====== TOP BAR (model selector) ======
 
 .chatTopBar {
+  --widget-panel-inset: calc(18px * var(--appearance-density, 1));
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(100px, 220px) auto;
   align-items: center;
@@ -1652,17 +1654,20 @@
   .chatFindTrigger { margin-left: 0; }
 }
 
-.chatTopBarCompact + .roomTurnBar {
-  padding-inline: calc(16px * var(--appearance-density, 1));
-}
+@container conversation (width < 850px) {
+  .chatTopBar + .roomTurnBar {
+    padding-inline: calc(16px * var(--appearance-density, 1));
+  }
 
-.chatTopBarCompact {
-  padding: calc(12px * var(--appearance-density, 1)) calc(16px * var(--appearance-density, 1));
-  gap: calc(10px * var(--appearance-density, 1));
-  grid-template-columns: minmax(0, 1fr) minmax(100px, 180px) auto;
-  .chatTopActions { gap: calc(2px * var(--appearance-density, 1)); margin-left: 0; }
-  .roomTriggerText, .contextTokensCompact { display: none; }
-  .roomAvatar:nth-child(n + 3) { display: none; }
+  .chatTopBar {
+    --widget-panel-inset: calc(12px * var(--appearance-density, 1));
+    padding: var(--widget-panel-inset) calc(16px * var(--appearance-density, 1));
+    gap: calc(10px * var(--appearance-density, 1));
+    grid-template-columns: minmax(0, 1fr) minmax(100px, 180px) auto;
+    .chatTopActions { gap: calc(2px * var(--appearance-density, 1)); margin-left: 0; }
+    .roomTriggerText, .contextTokensCompact { display: none; }
+    .roomAvatar:nth-child(n + 3) { display: none; }
+  }
 }
 
 .contextCacheTokens {
@@ -3635,7 +3640,9 @@
   summary { cursor: pointer; padding-bottom: calc(4px * var(--appearance-density, 1)); overflow-wrap: anywhere; }
 }
 .composerWrap { margin: 12px 0 16px; flex-shrink: 0; min-width: 0; }
-.composerWrapCompact { margin: 10px 0 12px; }
+@container conversation (width < 640px) {
+  .composerWrap { margin: 10px 0 12px; }
+}
 .composerFootnote {
   display: flex;
   justify-content: space-between;
@@ -3827,8 +3834,6 @@
   align-self: stretch;
   margin-block: calc(0px - var(--widget-header-outset));
 }
-
-.chatTopBar {--widget-panel-inset:calc(18px * var(--appearance-density,1));}.chatTopBarCompact{--widget-panel-inset:calc(12px * var(--appearance-density,1));}
 
 .interruptedMessage {
   color: var(--text-secondary);

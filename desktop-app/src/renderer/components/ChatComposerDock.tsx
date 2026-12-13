@@ -4,11 +4,9 @@ import s from './ChatComposerDock.module.scss';
 /** Keep the conversation viewport fixed while reserving room for its floating composer. */
 export function ChatComposerDock({
   children,
-  compact = false,
   mode = 'floating',
 }: {
   children: ReactNode;
-  compact?: boolean;
   mode?: 'floating' | 'docked';
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -60,7 +58,7 @@ export function ChatComposerDock({
       ref={ref}
       data-chat-composer-dock
       data-composer-mode={mode}
-      className={`${s.dock} ${compact ? s.compact : ''} ${mode === 'docked' ? s.docked : ''}`}
+      className={`${s.dock} ${mode === 'docked' ? s.docked : ''}`}
     >
       <div className={`${s.widgetSide} ${s.widgetLeft}`} data-widget-dock="composer-left" />
       {children}

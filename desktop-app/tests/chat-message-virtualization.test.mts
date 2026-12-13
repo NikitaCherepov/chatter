@@ -120,6 +120,7 @@ function AutoHistoryApp() {
   const hiddenMessagesCount = messages.length - visibleMessages.length;
   const showMoreHidden = ${pageSnippet('showMoreHidden')};
   const messagesScrollRef = scroller;
+  const historyReady = !loadingMessages;
   ${pageEffect('if (suppressNextMessageAutoScrollRef.current)')};
   window.historyState = { chatId: viewChatId, visible: visibleMessages.length, total: messages.length,
     hidden: hiddenMessagesCount, loading: loadingOlderMessages, error: olderMessagesError, ready: !loadingMessages };
@@ -139,7 +140,7 @@ function AutoHistoryApp() {
       ({ id: -count + index, content: short ? 'Раннее сообщение' : makeItem(-count + index).content })) });
   };
   return <ChatMessagesScroll ref={scroller} className={s.messages} contentClassName={s.messagesContent}
-    resetKey={viewChatId} positionScope="auto-fixture" ready={!loadingMessages} virtualize
+    resetKey={viewChatId} positionScope="auto-fixture" ready={historyReady} virtualize
     onReachStart={!loadingMessages && !loadingOlderMessages && !olderMessagesError
       && (hiddenMessagesCount > 0 || hasMoreMessages) ? showMoreHidden : undefined}>
     {(loadingOlderMessages || olderMessagesError) && <div className={s.loadingRow} role="status">
@@ -439,8 +440,11 @@ app
     const beforeWidth = await js(
       'document.querySelector("[data-message-id=\\"30\\"]").getBoundingClientRect().top',
     );
+    const unmountsBeforeResize = await js('window.unmounts');
     win.setContentSize(650, 700);
     await sleep(350);
+    assert.ok((await metrics()).mounted < 10 && await js('window.unmounts') - unmountsBeforeResize < 10,
+      'resizing must not remount the entire history, even transiently');
     await until(
       'Math.abs((Array.from(document.querySelectorAll("[data-message-id]")).find(element=>element.dataset.messageId==="30")?.getBoundingClientRect().top ?? Infinity)-' +
         beforeWidth +

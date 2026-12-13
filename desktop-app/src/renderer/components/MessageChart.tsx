@@ -53,14 +53,17 @@ function Chart({ chart, source }: { chart: ChartData; source: string }) {
   }, [expanded]);
   const legend = polar ? chart.labels.map((name, i) => ({ name, color: colors[chart.series[0].colors?.[i] ?? automaticColors[i % automaticColors.length]] })) : chart.series.map(series => ({ name: series.name, color: colors[series.color] }));
   const table = <div className={s.table} tabIndex={0}><table><caption>{title}{chart.unit ? ` (${chart.unit})` : ''}</caption><thead><tr><th scope="col">{chart.xLabel || t('chart.category')}</th>{chart.series.map((series, i) => <th scope="col" key={i}>{series.name}</th>)}</tr></thead><tbody>{chart.labels.map((label, i) => <tr key={i}><th scope="row">{label}</th>{chart.series.map((series, j) => <td key={j}>{valueText(series.values[i])}</td>)}</tr>)}</tbody></table></div>;
+  // Recharts forwards SVG attributes to its surface. Keep polar plots circular while resizing.
+  const plotSize = { style: { width: '100cqw' }, preserveAspectRatio: polar ? 'xMidYMid meet' : 'none' };
   const picture = (large = false) => <div className={`${s.picture} ${large ? s.large : ''}`}>
     {(chart.yLabel || chart.unit) && !polar && <p className={s.axis}>{chart.yLabel}{chart.unit ? ` (${chart.unit})` : ''}</p>}
     <div className={s.plot}>
-      <ResponsiveContainer width="100%" height="100%" minWidth={0}>
-        {polar ? <PieChart accessibilityLayer>
+      {/* Let the SVG follow the panel while Recharts defers axis layout until the slide settles. */}
+      <ResponsiveContainer width="100%" height="100%" minWidth={0} debounce={large ? 0 : 220}>
+        {polar ? <PieChart accessibilityLayer {...plotSize}>
           <Pie data={slices} dataKey="value" nameKey="name" innerRadius={chart.type === 'donut' ? '52%' : 0} outerRadius="80%" isAnimationActive={false} stroke="var(--bg-bubble, #101923)" activeShape={{ stroke: 'var(--text-primary, #e2e8f0)', strokeWidth: 2 }} />
           <Tooltip contentStyle={{ background: 'var(--bg-primary, #101923)', border: '1px solid var(--border-light, #334155)', borderRadius: 8, color: 'var(--text-primary, #e2e8f0)', whiteSpace: 'normal', overflowWrap: 'anywhere', maxWidth: 280 }} formatter={value => valueText(Number(value))} />
-        </PieChart> : <ComposedChart data={rows} accessibilityLayer margin={{ top: 12, right: 16, bottom: 8, left: 0 }} stackOffset="sign">
+        </PieChart> : <ComposedChart data={rows} accessibilityLayer {...plotSize} margin={{ top: 12, right: 16, bottom: 8, left: 0 }} stackOffset="sign">
           <CartesianGrid stroke="var(--border-light, #334155)" strokeDasharray="3 5" vertical={false} />
           <XAxis dataKey="label" tick={{ fill: 'var(--text-muted, #94a3b8)', fontSize: 12 }} tickFormatter={value => String(value).length > 18 ? String(value).slice(0, 17) + '…' : String(value)} minTickGap={24} tickLine={false} />
           <YAxis width={68} tick={{ fill: 'var(--text-muted, #94a3b8)', fontSize: 12 }} tickFormatter={value => new Intl.NumberFormat(i18n.language, { notation: 'compact', maximumFractionDigits: 1 }).format(Number(value))} tickLine={false} />

@@ -61,7 +61,6 @@ export function useVirtualRows(rootRef: RefObject<HTMLDivElement | null>, scope:
       for (const row of rows.values()) row.reveal();
       return;
     }
-    let width = root.clientWidth;
     let height = root.clientHeight;
     const observeViewport = () => {
       intersection.current?.disconnect();
@@ -77,10 +76,8 @@ export function useVirtualRows(rootRef: RefObject<HTMLDivElement | null>, scope:
           rows.get(entry.target as HTMLElement)?.resize();
           continue;
         }
-        if (root.clientWidth !== width) {
-          width = root.clientWidth;
-          for (const row of rows.values()) row.remeasure();
-        }
+        // Mounted rows already report their new heights. Keep distant placeholders
+        // until IntersectionObserver brings them back into the overscan area.
         if (root.clientHeight !== height) {
           height = root.clientHeight;
           observeViewport();

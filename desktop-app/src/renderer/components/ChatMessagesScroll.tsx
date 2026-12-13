@@ -33,6 +33,16 @@ type SavedPosition = {
   anchor?: { messageId: string; offset: number; bodyOffset: number };
 };
 
+// Distant placeholders may still have the height measured at a different panel width.
+function anchoredTop(wrapper: HTMLElement, { anchor }: SavedPosition) {
+  if (!anchor) return;
+  const row = wrapper.querySelector<HTMLElement>('[data-virtual-row-id="' + anchor.messageId + '"]');
+  const element = row?.querySelector<HTMLElement>('[data-message-id]') ?? row;
+  if (!element) return;
+  return wrapper.scrollTop + element.getBoundingClientRect().top + (element === row ? anchor.bodyOffset : 0)
+    - wrapper.getBoundingClientRect().top - anchor.offset;
+}
+
 type Props = {
   className: string;
   contentClassName: string;
@@ -113,7 +123,8 @@ export const ChatMessagesScroll = forwardRef<ChatMessagesScrollHandle, Props>(fu
     if (!wrapper || !ready || positionKey === null || restoredKeyRef.current === positionKey) return;
     restoredKeyRef.current = positionKey;
     const saved = positionsRef.current.get(positionKey);
-    wrapper.scrollTo({ top: !saved || saved.bottom ? wrapper.scrollHeight : saved.top, behavior: 'instant' });
+    const top = !saved || saved.bottom ? wrapper.scrollHeight : anchoredTop(wrapper, saved) ?? saved.top;
+    wrapper.scrollTo({ top, behavior: 'instant' });
     positionsRef.current.set(positionKey, { ...readPosition(wrapper), bottom: !saved || saved.bottom });
     if (positionsRef.current.size > 100) positionsRef.current.delete(positionsRef.current.keys().next().value!);
   }, [positionKey, ready, children, readPosition]);
@@ -123,11 +134,9 @@ export const ChatMessagesScroll = forwardRef<ChatMessagesScrollHandle, Props>(fu
     if (!wrapper || !content || !ready || positionKey === null) return;
     const saved = positionsRef.current.get(positionKey);
     if (!saved?.anchor || saved.bottom || !content.style.minHeight) return;
-    const row = content.querySelector<HTMLElement>('[data-virtual-row-id="' + saved.anchor.messageId + '"]');
-    const element = row?.querySelector<HTMLElement>('[data-message-id]') ?? row;
-    if (!element) return;
-    const delta = element.getBoundingClientRect().top - wrapper.getBoundingClientRect().top - saved.anchor.offset;
-    if (Math.abs(delta) >= .5) wrapper.scrollTop += delta;
+    const top = anchoredTop(wrapper, saved);
+    if (top === undefined) return;
+    if (Math.abs(top - wrapper.scrollTop) >= .5) wrapper.scrollTop = top;
     positionsRef.current.set(positionKey, { ...saved, top: wrapper.scrollTop });
   }, [children, positionKey, ready]);
 
@@ -169,14 +178,9 @@ export const ChatMessagesScroll = forwardRef<ChatMessagesScrollHandle, Props>(fu
       if (saved?.bottom) {
         wrapper.scrollTo({ top: wrapper.scrollHeight, behavior: 'instant' });
       } else if (saved?.anchor && Math.abs(saved.top - wrapper.scrollTop) < 1) {
-        const row = content.querySelector<HTMLElement>('[data-virtual-row-id="' + saved.anchor.messageId + '"]');
-        const element = row?.querySelector<HTMLElement>('[data-message-id]') ?? row;
-        if (!element) return;
-        const delta = element.getBoundingClientRect().top
-          + (element === row ? saved.anchor.bodyOffset : 0)
-          - wrapper.getBoundingClientRect().top - saved.anchor.offset;
-        if (Math.abs(delta) >= 0.5) {
-          wrapper.scrollTo({ top: wrapper.scrollTop + delta, behavior: 'instant' });
+        const top = anchoredTop(wrapper, saved);
+        if (top !== undefined && Math.abs(top - wrapper.scrollTop) >= 0.5) {
+          wrapper.scrollTo({ top, behavior: 'instant' });
           positionsRef.current.set(positionKey, { ...saved, top: wrapper.scrollTop });
         }
       }

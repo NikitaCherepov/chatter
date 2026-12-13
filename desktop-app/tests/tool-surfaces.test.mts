@@ -46,6 +46,11 @@ function load(file: string, deps: any = {}) {
   return result.exports;
 }
 const tools = load('tools');
+const version = tools.toolInstancesVersion();
+tools.toggleToolsPanel();
+assert.equal(tools.getToolsPanelState().isOpen, true);
+tools.closeToolsPanel();
+assert.equal(tools.toolInstancesVersion(), version, 'toggling the panel must not invalidate tool instances');
 let refs: any[] = [],
   refIndex = 0;
 const hooks = load('theme-tool-surfaces', {
@@ -77,6 +82,7 @@ view = render();
 await view.handle({ type: 'toolAction', action: 'open', toolId: 'browser' });
 view = render();
 assert.equal(view.state.instances.length, 2);
+assert.ok(tools.toolInstancesVersion() > version);
 assert(view.state.instances.every((item: any) => item.presentation === 'theme'));
 await view.handle({ type: 'toolAction', action: 'open', toolId: 'notebook' });
 view = render();

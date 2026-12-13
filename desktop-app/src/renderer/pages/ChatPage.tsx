@@ -1183,21 +1183,6 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   }, [user?.id, api.API_BASE]);
   const showTokens = user?.ui_settings?.show_tokens !== false;
   const diceRollEnabled = Boolean(user?.ui_settings?.dice_roll_enabled);
-  const chatMainRef = useRef<HTMLElement>(null);
-  const [compactTopBar, setCompactTopBar] = useState(false);
-  const [compactComposer, setCompactComposer] = useState(false);
-  useLayoutEffect(() => {
-    const main = chatMainRef.current;
-    if (!main) return;
-    const update = () => {
-      setCompactTopBar(main.clientWidth < 850);
-      setCompactComposer(main.clientWidth < 640);
-    };
-    update();
-    const observer = new ResizeObserver(update);
-    observer.observe(main);
-    return () => observer.disconnect();
-  }, []);
 
   // ── Token-streaming infrastructure ──
   // Глобальный буфер для стрим-токенов. Переиспользуется между обычной отправкой,
@@ -5041,6 +5026,8 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   const prevMsgCountRef = useRef(0);
 
   useEffect(() => {
+    // Don't consume the history scroll guard on the empty render before cached messages arrive.
+    if (!historyReady) return;
     if (suppressNextMessageAutoScrollRef.current) {
       suppressNextMessageAutoScrollRef.current = false;
       prevMsgCountRef.current = messages.length;
@@ -5050,7 +5037,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
       messagesScrollRef.current?.scrollTo('end');
     }
     prevMsgCountRef.current = messages.length;
-  }, [messages]);
+  }, [messages, historyReady]);
 
   // ── PixelAvatar: system reactions + IPC bridge ────────────────────────────
 
@@ -7588,7 +7575,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     && confirmationCards.some(item => confirmationCardId(item) === card.id));
   const customConfirmationRendering = Boolean(appearanceShell && shellOpen && shellHandlesConfirmations && !nativeConfirmationRequired);
   const conversation = (
-      <main key="conversation" className={s.main} ref={chatMainRef}>
+      <main key="conversation" className={s.main}>
         {appearanceShell && (
           <div className={s.shellNavigation}>
             {shellReturnButton}
@@ -7704,7 +7691,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
                 </motion.div>
               )}
             </AnimatePresence>
-            <div className={`${s.chatTopBar} ${compactTopBar ? s.chatTopBarCompact : ''}`}>
+            <div className={s.chatTopBar}>
                 <div className={s.headerIdentity}><h1 key={viewChatId} className={s.chatTitle} title={viewChatTitle}>{viewChatTitle || t('chat.sidebar.chats')}</h1><div className={s.headerWidgetSpace} data-widget-dock="top"/></div>
               <ModelSettingsPopover key={viewChatId} className={s.modelSettings}
                 label={modelsCatalog.find(model => model.id === preferredModel)?.name || t('chat.reasoning.auto')}>
@@ -8481,8 +8468,8 @@ function DesktopChatPage({viewId}:{viewId:string}) {
               </PopoverSurface>
             )}</AnimatePresence>
 
-            <ChatComposerDock compact={compactComposer} mode={layout.composer}>
-            <div className={`${s.composerWrap} ${compactComposer ? s.composerWrapCompact : ''}`}>
+            <ChatComposerDock mode={layout.composer}>
+            <div className={s.composerWrap}>
             {/* Image previews above input */}
             {attachedImages.length > 0 && (
               <div className={s.imagePreviews}>

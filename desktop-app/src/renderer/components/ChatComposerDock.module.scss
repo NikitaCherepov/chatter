@@ -17,8 +17,8 @@
   scrollbar-gutter: stable;
   background: transparent;
 }
-.compact {
-  --composer-inset: 16px;
+@container conversation (width < 640px) {
+  .dock { --composer-inset: 16px; }
 }
 
 .docked {
