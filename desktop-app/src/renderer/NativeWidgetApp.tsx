@@ -4,8 +4,7 @@ import type { NativeWidgetSpeechContext, NativeWidgetSpeechUpdate, NativeWidgetS
 import type { WidgetInstance, WidgetSnapshot } from '../main/widgets';
 import { EmbeddedWidget } from './components/EmbeddedWidget';
 import { WidgetUpdateButton } from './components/WidgetUpdateButton';
-import { createNativeWidgetSpeechFeed } from './lib/native-widget-speech';
-import type { WidgetSpeechSource } from './lib/appearance-speech';
+import { createNativeWidgetSpeechFeed, type WidgetSpeechSource } from './lib/appearance-speech';
 import { widgetFont, widgetShellState } from './lib/widget-shell-state';
 import { THEME_CHANGE_EVENT } from './lib/theme';
 import { receiveNativeWidgetResource } from './lib/api';

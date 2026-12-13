@@ -22,6 +22,16 @@ export function widgetSdkPlugin(): Plugin {
         root: import.meta.dirname,
         plugins: [{
           name: 'watch-widget-sdk-sources',
+          enforce: 'pre',
+          // Pure host components can use the renderer's existing chunks. The SDK's
+          // hooks, preload and stores must still be instantiated separately per widget.
+          resolveId(source) {
+            if (source === '../renderer/components/MessageMarkdown' ||
+                source === '../renderer/components/Select' ||
+                source === '../renderer/lib/message-media') {
+              return { id: 'widget:components', external: true };
+            }
+          },
           buildEnd() {
             for (const file of this.getModuleIds()) {
               if (path.isAbsolute(file)) dependencies.add(path.resolve(file));
@@ -60,6 +70,7 @@ export function widgetSdkPlugin(): Plugin {
                 "react-dom/client": "ReactDOMClient",
                 "react/jsx-runtime": "ReactJSX",
                 electron: "ElectronBridge",
+                "widget:components": "WidgetComponents",
               },
             },
           },
@@ -78,7 +89,7 @@ export function widgetSdkPlugin(): Plugin {
         )
         .map((item: any) => String(item.source))
         .join("\n");
-      return `export function createWidgetSdk(window,document,React,ReactDOM,ReactDOMClient,ReactJSX,ElectronBridge){
+      return `export function createWidgetSdk(window,document,React,ReactDOM,ReactDOMClient,ReactJSX,ElectronBridge,WidgetComponents){
         const location=window.location,navigator=window.navigator;
         const setTimeout=window.setTimeout,clearTimeout=window.clearTimeout,setInterval=window.setInterval,clearInterval=window.clearInterval;
         const requestAnimationFrame=(fn)=>window.requestAnimationFrame(fn),cancelAnimationFrame=(id)=>window.cancelAnimationFrame(id);

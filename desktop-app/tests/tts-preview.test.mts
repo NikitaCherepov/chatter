@@ -195,10 +195,12 @@ const rendererEntry = ts.transpileModule(fs.readFileSync(new URL('../src/rendere
 }).outputText;
 for (const [search, expected] of [['', 1], ['?toolWindow=1', 0], ['?nativeWidget=1', 0], ['?widgetCapture=1', 0]] as const) {
   let starts = 0, dictationStarts = 0;
+  const imports = new Set<string>();
   vm.runInNewContext(rendererEntry, {
     exports: {}, URLSearchParams, window: { location: { search } },
     document: { getElementById: () => ({}) },
     require: (name: string) => {
+      imports.add(name);
       if (name === './lib/tts') return { initializeSpeechWarmupSync: () => { starts++; } };
       if (name === './lib/speechRecognition') return { initializeDictationWarmupSync: () => { dictationStarts++; } };
       if (name === './i18n') return { initializeI18n: async () => {} };
@@ -209,6 +211,8 @@ for (const [search, expected] of [['', 1], ['?toolWindow=1', 0], ['?nativeWidget
     },
   });
   await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(imports.has('./App'), search === '', 'main app import: ' + search);
+  assert.equal(imports.has('./ToolWindowApp'), search === '?toolWindow=1', 'tool window import: ' + search);
   assert.equal(starts, expected, 'main renderer startup warmup ownership: ' + search);
   assert.equal(dictationStarts, expected, 'main renderer dictation warmup ownership: ' + search);
 }

@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { EmbeddedWidget } from './EmbeddedWidget';
 import { WidgetWorkspaceContext } from '../lib/widget-workspace-context';
 import { useWidgets } from '../lib/widgets';
+import { localWidgetSpeechSource } from '../lib/native-widget-speech';
 import { widgetFont, widgetShellState } from '../lib/widget-shell-state';
 import { THEME_CHANGE_EVENT } from '../lib/theme';
 import { getWidgetPreview, openWidgetPreview, readWidgetPreview, subscribeWidgetPreview, widgetApplied, type WidgetPreviewTarget } from '../lib/widget-preview';
@@ -101,7 +102,7 @@ function WidgetPreview({ target }: { target: WidgetPreviewTarget }) {
     </div>
     <div className={s.stage}><div ref={frame} className={s.frame} style={{ width: DEFAULT_WIDGET_SIZE.width, height: DEFAULT_WIDGET_SIZE.height }}>
       {project && draft && !failure && <EmbeddedWidget scope={target.scope} instanceId={instance.id} project={project} state={state}
-        bridge={bridge} visible fillShape preview={{ projectId: target.projectId, version: draft.version, session }} onFailure={setFailure} />}
+        bridge={bridge} speechSource={localWidgetSpeechSource} visible fillShape preview={{ projectId: target.projectId, version: draft.version, session }} onFailure={setFailure} />}
     </div></div>
     {(error || failure) && <p className={s.error} role="alert">{error || failure}</p>}
     <footer className={s.footer}><Button onClick={() => openWidgetPreview(null)} disabled={busy}>{t('common.cancel')}</Button>

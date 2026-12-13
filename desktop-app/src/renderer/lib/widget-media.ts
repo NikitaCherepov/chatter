@@ -1,5 +1,5 @@
 import type { AppearanceImageRequest, AppearanceShellState } from '../../main/appearance-shell-types';
-import { appearanceImageRequestAllowed } from './appearance-media';
+import type { appearanceImageRequestAllowed } from './appearance-media';
 
 type ImageRequest = Omit<AppearanceImageRequest, 'id' | 'requestId'>;
 type ImageEntry = {
@@ -44,11 +44,13 @@ async function loadImage(url: string, signal: AbortSignal) {
  * renderer side; the widget only receives the resulting Blob URL.
  */
 export function createWidgetMediaSources({
+  isAllowed,
   getState,
   onChange,
   resolveImageUrl,
   resolvePendingImage,
 }: {
+  isAllowed: typeof appearanceImageRequestAllowed;
   getState: () => AppearanceShellState | undefined;
   onChange: () => void;
   resolveImageUrl: (url: string, width?: number) => string;
@@ -60,7 +62,7 @@ export function createWidgetMediaSources({
 
   function isCurrent(entry: ImageEntry, state: AppearanceShellState | undefined) {
     return !disposed && !entry.controller.signal.aborted && state?.scopeId === entry.owner
-      && appearanceImageRequestAllowed(state, entry.request);
+      && isAllowed(state, entry.request);
   }
 
   function remove(entry: ImageEntry) {
@@ -109,7 +111,7 @@ export function createWidgetMediaSources({
     const message = state?.messages.find(item => item.id === messageId);
     if (disposed || !state?.scopeId || !chatId || !message || typeof url !== 'string' || !url || url.length > 8192) return;
     const request = { chatId, messageId, variantIndex: message.variantIndex, url, width };
-    if (appearanceImageRequestAllowed(state, request)) return { owner: state.scopeId, request };
+    if (isAllowed(state, request)) return { owner: state.scopeId, request };
   }
 
   function imageEntry(messageId: number, url: string, width: number): ImageEntry | string {
@@ -151,7 +153,7 @@ export function createWidgetMediaSources({
         const state = getState(), chatId = state?.activeChatId;
         if (disposed || !state?.scopeId || !chatId || !/^[a-zA-Z0-9-]{1,100}$/.test(id)) return '';
         const request = { chatId, messageId: 0, variantIndex: 0, url: 'pending:' + id, pendingId: id };
-        if (!appearanceImageRequestAllowed(state, request)) return '';
+        if (!isAllowed(state, request)) return '';
         const source = resolvePendingImage?.(id);
         if (source?.startsWith('blob:')) return source;
         const [prefix, data] = source?.split(',', 2) ?? [];

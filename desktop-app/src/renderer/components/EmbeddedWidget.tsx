@@ -2,17 +2,15 @@ import * as React from "react";
 import * as ReactDOM from "react-dom";
 import * as ReactDOMClient from "react-dom/client";
 import * as ReactJSX from "react/jsx-runtime";
-import { createWidgetSdk } from "virtual:widget-sdk";
 import type { AppearanceProject } from "../lib/appearance-project";
 import type { AppearanceShellState } from "../../main/appearance-shell-types";
 import { createWidgetWorkspaceBridge, readRuntimeRequest, type WidgetWorkspace } from "../lib/widget-workspace";
-import { appearanceSpeechLevel, type WidgetSpeechSource } from '../lib/appearance-speech';
-import { ttsSubscribePlaybackLevel } from '../lib/tts';
+import type { WidgetSpeechSource } from '../lib/appearance-speech';
 import { createWidgetMediaSources } from "../lib/widget-media";
 import { captureDesktopRequestScope, onRuntimeResourceUpdate, resolveImageUrl } from "../lib/api";
 import { useWidgetEffectsBridge } from "../lib/use-theme-effects";
 import { createWidgetNativeTools } from "../lib/widget-native-tools";
-import { themeNotifications } from "./NotificationHost";
+import type { ThemeNotificationAction } from '../../main/theme-notifications-types';
 import { createWidgetEnvironment, observeWidgetContentSize } from "../lib/widget-dom-environment";
 
 const libraries: Record<string, () => Promise<any>> = {
@@ -28,6 +26,19 @@ const libraries: Record<string, () => Promise<any>> = {
   "@dnd-kit/modifiers": () => import("@dnd-kit/modifiers"),
   "@dnd-kit/utilities": () => import("@dnd-kit/utilities"),
 };
+// Resolve expensive UI dependencies on first render, including for namespace
+// imports and widgets that reveal a control only after a user action.
+const optionalComponents = {
+  Markdown: () => import("./MessageMarkdown"),
+  MessageImages: () => import("../lib/message-media"),
+  Select: () => import("./Select"),
+};
+
+function WidgetReady({ onReady }: { onReady: () => void }) {
+  React.useEffect(onReady, [onReady]);
+  return null;
+}
+
 class WidgetErrorBoundary extends React.Component<
   React.PropsWithChildren<{ fail: (error: unknown) => void }>,
   { failed: boolean }
@@ -51,6 +62,7 @@ export function EmbeddedWidget(props: {
   project: AppearanceProject;
   state: AppearanceShellState;
   speechSource?: WidgetSpeechSource;
+  onNotificationAction?: (action: ThemeNotificationAction) => void;
   bridge?: WidgetWorkspace;
   visible: boolean;
   onFailure: (message: string) => void;
@@ -70,8 +82,6 @@ export function EmbeddedWidget(props: {
   const current = React.useRef({ ...props, state, effects });
   current.current = { ...props, state, effects };
   const [content, setContent] = React.useState<React.ReactPortal | null>(null);
-  const [ready, setReady] = React.useState(false);
-  React.useEffect(() => { if (ready) current.current.onReady?.(); }, [ready, content]);
   const runtime = React.useRef<{
     emit: (channel: string, value: unknown) => void;
     measure: () => void;
@@ -82,7 +92,6 @@ export function EmbeddedWidget(props: {
     const element = host.current!;
     const shadow = element.shadowRoot ?? element.attachShadow({ mode: "open" });
     setContent(null);
-    setReady(false);
     shadow.replaceChildren();
     const body = document.createElement("div");
     body.className = "widget-body";
@@ -143,26 +152,21 @@ export function EmbeddedWidget(props: {
     const publishSpeechLevel = () => {
       const { state, visible } = current.current;
       if (!hostVisible || !visible || !ownsRuntimeSession()) return;
-      const sample = speechSource ? speechSource.sample(state) : appearanceSpeechLevel(state);
+      const sample = speechSource?.sample(state);
       if (sample) emit('appearance-shell:speech-level', sample);
     };
-    const unsubscribeSpeech = (speechSource?.subscribe ?? ttsSubscribePlaybackLevel)(publishSpeechLevel);
+    const unsubscribeSpeech = speechSource?.subscribe(publishSpeechLevel);
     const unsubscribeResources = onRuntimeResourceUpdate(event => {
       const { state, visible } = current.current;
       if (hostVisible && visible && state.scopeId) emit('appearance-shell:runtime-resource', { scopeId: state.scopeId, event });
     });
-    const media = createWidgetMediaSources({
-      getState: () => current.current.state,
-      resolveImageUrl,
-      resolvePendingImage: id => current.current.bridge?.resolvePendingImage?.(id) ?? null,
-      onChange: () => emit('appearance-shell:state', { ...current.current.state }),
-    });
+    let media: ReturnType<typeof createWidgetMediaSources> | undefined;
     const workspace = createWidgetWorkspaceBridge(() => {
       const { state, bridge, visible } = current.current;
       return {
         state, visible: hostVisible && visible,
         onAction: action => {
-          if (action.type === 'notificationAction') themeNotifications.execute(action);
+          if (action.type === 'notificationAction') current.current.onNotificationAction?.(action);
           else if (!current.current.effects.handle(action)) bridge?.onAction(action);
         },
         onRequest: async (request, context) => {
@@ -183,7 +187,7 @@ export function EmbeddedWidget(props: {
       workspace.refresh();
       const visible = hostVisible && current.current.visible;
       current.current.effects.setVisible(visible);
-      media.prune();
+      media?.prune();
       nativeTools?.update(current.current.state, visible);
     };
     const send = (channel: string, value: any) => {
@@ -261,10 +265,25 @@ export function EmbeddedWidget(props: {
         fail,
         !!current.current.onContentSize,
       );
+      // Native widgets have no chat history. Only workspace widgets need
+      // Markdown reference checks for access to message images.
+      const [{ createWidgetSdk }, permissions] = await Promise.all([
+        import("virtual:widget-sdk"),
+        props.bridge && import("../lib/appearance-media"),
+      ]);
+      if (disposed) return;
+      media = createWidgetMediaSources({
+        isAllowed: permissions?.appearanceImageRequestAllowed ?? (() => false),
+        getState: () => current.current.state,
+        resolveImageUrl,
+        resolvePendingImage: id => current.current.bridge?.resolvePendingImage?.(id) ?? null,
+        onChange: () => emit('appearance-shell:state', { ...current.current.state }),
+      });
+      const { api: mediaApi } = media;
       const bridge = {
         contextBridge: {
           exposeInMainWorld: (name: string, api: unknown) => {
-            environment!.window[name] = name === 'chatter' ? { ...api as object, ...media.api } : api;
+            environment!.window[name] = name === 'chatter' ? { ...api as object, ...mediaApi } : api;
           },
         },
         ipcRenderer: {
@@ -275,6 +294,7 @@ export function EmbeddedWidget(props: {
           send,
         },
       };
+      const components = {};
       const sdk = createWidgetSdk(
         environment.window,
         environment.document,
@@ -283,11 +303,24 @@ export function EmbeddedWidget(props: {
         ReactDOMClient,
         ReactJSX,
         bridge,
+        components,
       );
       sdk.installThemeEffectsRuntime();
+      const ui = { ...sdk };
+      for (const [name, load] of Object.entries(optionalComponents)) {
+        const Control = React.lazy(async () => {
+          Object.assign(components, await load());
+          return { default: sdk[name] };
+        });
+        // A preview capture must wait for the entire tree. In live widgets only
+        // the new control should suspend, leaving the rest visible and focused.
+        ui[name] = props.onReady ? Control : (controlProps: object) => (
+          <React.Suspense fallback={null}><Control {...controlProps} /></React.Suspense>
+        );
+      }
       const modules = new Map<string, any>([
         ["react", { ...React, default: React, __esModule: true }],
-        ["@chatter/ui", sdk],
+        ["@chatter/ui", ui],
         ["react-dom", ReactDOM], ["react-dom/client", ReactDOMClient],
         ["react/jsx-runtime", ReactJSX], ["react/jsx-dev-runtime", { ...ReactJSX, jsxDEV: ReactJSX.jsx }],
       ]);
@@ -313,7 +346,10 @@ export function EmbeddedWidget(props: {
       if (result.Component) {
         setContent(ReactDOM.createPortal(
           <WidgetErrorBoundary fail={fail}>
-            <result.Component />
+            <React.Suspense fallback={null}>
+              <result.Component />
+              {props.onReady && <WidgetReady onReady={() => current.current.onReady?.()} />}
+            </React.Suspense>
           </WidgetErrorBoundary>,
           body,
           prepared.token,
@@ -345,7 +381,7 @@ export function EmbeddedWidget(props: {
         "appearance-shell:visibility",
         hostVisible && current.current.visible,
       );
-      setReady(true);
+      if (!result.Component) current.current.onReady?.();
     })().catch(fail);
     return () => {
       contentMeasure?.close();
@@ -355,9 +391,9 @@ export function EmbeddedWidget(props: {
       disposed = true;
       workspace.dispose();
       unsubscribeResources();
-      unsubscribeSpeech();
+      unsubscribeSpeech?.();
       nativeTools?.dispose();
-      media.dispose();
+      media?.dispose();
       unsubscribe?.();
       unsubscribeVisibility?.();
       handlers.clear();
@@ -365,7 +401,7 @@ export function EmbeddedWidget(props: {
         void window.electronAPI.releaseEmbeddedWidget(token).catch(() => {});
       runtime.current = undefined;
     };
-  }, [props.scope, props.instanceId, props.project, props.speechSource, props.preview?.version]);
+  }, [props.scope, props.instanceId, props.project, props.speechSource, props.preview?.version, !!props.bridge]);
   React.useEffect(() => {
     for (const [key, value] of Object.entries(
       state.widget?.palette ?? {},

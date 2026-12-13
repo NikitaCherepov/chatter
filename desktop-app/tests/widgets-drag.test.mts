@@ -423,7 +423,7 @@ const element = {
   getClientRects: () => [1], contains: () => false,
 };
 const presentationContext: any = {
-  exports: {}, expanded: false, visible: false, stopped: false, phase: 'ready', devicePixelRatio: 1,
+  exports: {}, bridge: 'appearance-chat-list-v1', expanded: false, visible: false, stopped: false, phase: 'ready', devicePixelRatio: 1,
   innerWidth: 1200, innerHeight: 800, id: { current: 'one' }, slot: { current: element },
   expandedSlot: { current: null }, appearanceRef: { current: null }, overlay: { current: null },
   requestAnimationFrame: () => 1,

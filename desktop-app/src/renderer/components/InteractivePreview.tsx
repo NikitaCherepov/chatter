@@ -7,7 +7,7 @@ import { canReadAppearanceRequest, type AppearanceShellAction, type AppearanceSh
 import { Icon } from './Icon';
 import s from './InteractivePreview.module.scss';
 import { appearanceSpeechLevel } from '../lib/appearance-speech';
-import { ttsSubscribePlaybackLevel } from '../lib/tts';
+import { ttsGetPlaybackLevel, ttsSubscribePlaybackLevel } from '../lib/tts';
 import { appearanceImageRequestAllowed } from '../lib/appearance-media';
 import { captureDesktopRequestScope, onRuntimeResourceUpdate, resolveImageUrl } from '../lib/api';
 import { fileToBase64 } from '../lib/attachment-files';
@@ -145,7 +145,7 @@ export function InteractivePreview({ source, language, visible, actions, appeara
     const ownsRuntimeSession = captureDesktopRequestScope();
     const publishSpeech = () => {
       if (!id.current || !ownsRuntimeSession()) return;
-      const sample = appearanceSpeechLevel(appearanceRef.current?.state);
+      const sample = appearanceSpeechLevel(appearanceRef.current?.state, ttsGetPlaybackLevel);
       if (sample) void api.appearanceSpeechLevel?.(id.current, sample).catch(() => {});
     };
     const unsubscribeSpeech = bridge && !sample ? ttsSubscribePlaybackLevel(publishSpeech) : undefined;

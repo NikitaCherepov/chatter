@@ -107,7 +107,7 @@ function syncDocumentLanguage(language: string): void {
   document.documentElement.lang = supported;
 }
 
-export async function initializeI18n() {
+export async function initializeI18n({ preloadLocales = true } = {}) {
   let preference = getLanguagePreference();
   try {
     const stored = localStorage.getItem(LANGUAGE_PREFERENCE_STORAGE_KEY);
@@ -147,7 +147,7 @@ export async function initializeI18n() {
       });
 
     i18n.on('languageChanged', syncDocumentLanguage);
-    void loadRemainingLocales().then(async () => {
+    if (preloadLocales) void loadRemainingLocales().then(async () => {
       if (i18n.language && i18n.language !== i18n.resolvedLanguage) {
         await i18n.changeLanguage(i18n.language);
       }

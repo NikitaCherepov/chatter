@@ -1,4 +1,5 @@
 import type { WidgetWorkspace } from '../lib/widget-workspace';
+import { localWidgetSpeechSource } from '../lib/native-widget-speech';
 import { themeNotifications } from './NotificationHost';
 import { useRendererRecovery } from './RendererRecovery';
 import {
@@ -727,6 +728,8 @@ function WidgetWindow({
                   project={project}
                   state={state}
                   bridge={bridge}
+                  speechSource={localWidgetSpeechSource}
+                  onNotificationAction={action => themeNotifications.execute(action)}
                   visible={visible}
                   onFailure={setError}
                   fillShape

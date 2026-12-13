@@ -1,48 +1,51 @@
 import React from 'react';
-import { MotionConfig } from 'framer-motion';
 import { createRoot } from 'react-dom/client';
 import './global.scss';
-import { App } from './App';
-import { ToolWindowApp } from './ToolWindowApp';
 import { initializeI18n } from './i18n';
 import { initializeTheme } from './lib/theme';
-import { initializeSpeechWarmupSync } from './lib/tts';
-import { initializeDictationWarmupSync } from './lib/speechRecognition';
-import { QueryProvider } from './lib/QueryProvider';
-import { TextContextMenu } from './components/TextContextMenu';
+
+async function loadView(query: URLSearchParams) {
+  if (query.has('widgetCapture')) {
+    const { WidgetCaptureApp } = await import('./WidgetCaptureApp');
+    return <WidgetCaptureApp />;
+  }
+  if (query.has('nativeWidget')) {
+    const { NativeWidgetApp } = await import('./NativeWidgetApp');
+    return <NativeWidgetApp />;
+  }
+
+  const isToolWindow = query.has('toolWindow');
+  const [View, { QueryProvider }, { MotionConfig }, { TextContextMenu }] = await Promise.all([
+    isToolWindow ? import('./ToolWindowApp').then(m => m.ToolWindowApp) : import('./App').then(m => m.App),
+    import('./lib/QueryProvider'),
+    import('framer-motion'),
+    import('./components/TextContextMenu'),
+  ]);
+  if (!isToolWindow) {
+    const [speech, dictation] = await Promise.all([import('./lib/tts'), import('./lib/speechRecognition')]);
+    speech.initializeSpeechWarmupSync();
+    dictation.initializeDictationWarmupSync();
+  }
+  return (
+    <QueryProvider>
+      <MotionConfig reducedMotion="user">
+        <View />
+        <TextContextMenu />
+      </MotionConfig>
+    </QueryProvider>
+  );
+}
 
 async function bootstrap() {
   initializeTheme();
-  await initializeI18n();
-
-  const rootEl = document.getElementById('root');
-  if (rootEl) {
-    const root = createRoot(rootEl);
-    const query = new URLSearchParams(window.location.search);
-    if (query.has('widgetCapture')) {
-      const { WidgetCaptureApp } = await import('./WidgetCaptureApp');
-      root.render(<WidgetCaptureApp />);
-      return;
-    }
-    if (query.has('nativeWidget')) {
-      const { NativeWidgetApp } = await import('./NativeWidgetApp');
-      root.render(<NativeWidgetApp />);
-      return;
-    }
-    const isToolWindow = query.has('toolWindow');
-    if (!isToolWindow) {
-      initializeSpeechWarmupSync();
-      initializeDictationWarmupSync();
-    }
-    root.render(
-      <QueryProvider>
-        <MotionConfig reducedMotion="user">
-          {isToolWindow ? <ToolWindowApp /> : <App />}
-          <TextContextMenu />
-        </MotionConfig>
-      </QueryProvider>,
-    );
-  }
+  const root = document.getElementById('root');
+  if (!root) return;
+  const query = new URLSearchParams(window.location.search);
+  const [view] = await Promise.all([
+    loadView(query),
+    initializeI18n({ preloadLocales: !query.has('nativeWidget') && !query.has('widgetCapture') }),
+  ]);
+  createRoot(root).render(view);
 }
 
 void bootstrap();

@@ -44,6 +44,7 @@ const fetchImage = globalThis.fetch;
 const fetched: { url: string; options: RequestInit }[] = [];
 let mediaUpdates = 0;
 const widgetMedia = createWidgetMediaSources({
+  isAllowed: appearanceImageRequestAllowed,
   getState: () => widgetState,
   onChange: () => { mediaUpdates++; },
   resolveImageUrl: (url: string, width?: number) => 'https://server.example' + url + '?token=private&width=' + width,

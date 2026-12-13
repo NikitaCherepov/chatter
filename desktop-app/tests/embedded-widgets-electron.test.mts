@@ -24,11 +24,13 @@ const project = {
   files: {
     "styles.css": css,
     "AgentControl.tsx": `import React from 'react';
-import { useAgent } from '@chatter/ui';
+import { useAgent, Markdown, MessageImages } from '@chatter/ui';
 export function AgentControl() {
   const agent = useAgent();
   return <section><button data-run-agent onClick={() => agent.run({input:'fixture'})}>Run</button>
-    <output data-agent>{agent.result?.text ?? agent.error ?? agent.text}</output></section>;
+    <output data-agent>{agent.result?.text ?? agent.error ?? agent.text}</output>
+    {agent.result && <><Markdown messageId={1} content="**Ready**" /><MessageImages message={{id:1,images:[]}} /></>}
+  </section>;
 }`,
     "App.tsx": `import {AgentControl} from './AgentControl';import React from 'react';import{useClock,useThemeStorage,useWidget,assetSource,Button,Toggle,WidgetSurface,WidgetRow,WidgetMetric,Select}from'@chatter/ui';import{motion}from'framer-motion';import './styles.css';export default function App(){const[n,set,meta]=useThemeStorage('count',0),now=useClock(50),widget=useWidget(),[choice,setChoice]=React.useState('auto');if(widget?.instanceId==='select')return <Select className="selector" ariaLabel="Mode" value={choice} onChange={setChoice} options={[{value:'auto',label:'Auto'},{value:'blocked',label:'Unavailable',disabled:true},{value:'quiet',label:'Quiet'},{value:'high',label:'High'}]} />;return <motion.main><WidgetSurface title="Readings" actions={<Toggle label="Power" checked={n>0} onCheckedChange={()=>set(0)}/> }><WidgetRow><WidgetMetric label="Humidity" value={50} unit="%"/><Button variant="primary" className="counter" data-counter onClick={()=>set(x=>x+1)}>{meta.ready?n:'loading'}</Button></WidgetRow></WidgetSurface><div data-expansion style={{height:n>0?140:0}}/><output data-clock>{now.getTime()}</output><img data-asset src={assetSource('assets/pixel.png')}/><span data-layout>{widget?.layout.width}</span><div className="compact">Details</div>{widget?.instanceId==="b" && <AgentControl/>}</motion.main>}`,
   },
@@ -43,7 +45,7 @@ fs.writeFileSync(
 import React from 'react';import{createRoot}from'react-dom/client';import{EmbeddedWidget}from ${JSON.stringify(path.join(desktop, "src/renderer/components/EmbeddedWidget.tsx").replaceAll("\\", "/"))};
 const project=${JSON.stringify(project)};
 function state(id,width,placement='floating',height=160){return {scopeId:id,chats:[],folders:[],sections:[],messages:[],view:'home',activeChatId:null,speech:{messageId:null,status:'idle'},confirmations:[],widget:{instanceId:id,projectId:'clock',layout:{placement,width,height},palette:{'--bg-primary':'white','--text-primary':'black','--font-ui':'400 14px/1.5 sans-serif','--accent':'rgb(20, 50, 80)','--accent-contrast':'white','--text-muted':'rgb(60, 90, 120)','--border-input':'rgb(190, 200, 210)','--text-secondary':'rgb(30, 45, 70)'}}}}
-const a=state('a',120),b=state('b',320),select=state('select',120,'top',22);window.failures=[];
+const a=state('a',120),b=state('b',320),select=state('select',120,'top',22);b.labels={};window.failures=[];
 const workspace = {
   state: b, onAction() {},
   async onRequest(request, context) {
@@ -133,7 +135,8 @@ app.whenReady().then(async()=>{
  await js(q('b')+'.querySelector("[data-run-agent]").click()');
  await wait(q('b')+'.querySelector("[data-agent]").textContent==="streaming"');
  await js('window.finishAgent()');
- await wait(q('b')+'.querySelector("[data-agent]").textContent==="completed"');
+ await wait(q('b')+'.querySelector(".chatter-markdown strong")?.textContent==="Ready" && !!'+q('b')+'.querySelector(".chatter-message-images")');
+ assert.equal(await js(q('b')+'.querySelector("[data-agent]").textContent'), 'completed', 'loading optional components preserves SDK state');
 
  const selectRoot=q('select'), trigger=selectRoot+'.querySelector("[aria-haspopup=listbox]")';
  const menu=selectRoot+'.querySelector(":popover-open")';
