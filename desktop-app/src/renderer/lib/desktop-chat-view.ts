@@ -1,4 +1,9 @@
 import { useEffect, useMemo, useSyncExternalStore, type SetStateAction } from 'react';
+export type DesktopChatAtom<T> = {
+  read: () => T;
+  subscribe: (notify: () => void) => () => void;
+  set: (next: SetStateAction<T>) => void;
+};
 export type DesktopChatViewState = { viewId: string; chatId: number | null; initialized: boolean };
 const mountedViews = new Set<DesktopChatView>();
 let focusedView: DesktopChatView | undefined;
@@ -57,11 +62,7 @@ export class DesktopChatView {
         },
       });
     }
-    return this.values.get(key)!.atom as {
-      read: () => T;
-      subscribe: (notify: () => void) => () => void;
-      set: (next: SetStateAction<T>) => void;
-    };
+    return this.values.get(key)!.atom as DesktopChatAtom<T>;
   }
   constructor(
     readonly scope: string,
@@ -161,14 +162,14 @@ export function useDesktopChatView(scope: string, viewId = 'main') {
 }
 
 /** A draft belongs to one chat in one view; late writers retain their original atom. */
-export function useDesktopChatValue<T>(
+export function useDesktopChatAtom<T>(
   view: ReturnType<typeof useDesktopChatView>,
   key: string,
   initial: () => T,
   cleanup?: (value: T) => void,
   retainOnNavigate = false,
 ) {
-  const atom = useMemo(
+  return useMemo(
     () =>
       view.controller.value(JSON.stringify([view.chatId, key]), initial, cleanup, {
         chatId: view.chatId,
@@ -176,6 +177,16 @@ export function useDesktopChatValue<T>(
       }),
     [view.controller, view.chatId, key],
   );
+}
+
+export function useDesktopChatValue<T>(
+  view: ReturnType<typeof useDesktopChatView>,
+  key: string,
+  initial: () => T,
+  cleanup?: (value: T) => void,
+  retainOnNavigate = false,
+) {
+  const atom = useDesktopChatAtom(view, key, initial, cleanup, retainOnNavigate);
   const value = useSyncExternalStore(atom.subscribe, atom.read);
   return [value, atom.set] as const;
 }

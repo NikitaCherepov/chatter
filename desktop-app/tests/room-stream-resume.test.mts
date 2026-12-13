@@ -41,7 +41,7 @@ const cachedAudio = { url: '/voice.wav', tts_type: 'cartesia', voice_id: 'test',
 const queueStart = page.indexOf('  const [followupState,');
 const queueEnd = page.indexOf('  // Keep handleSend in ref', queueStart);
 assert.ok(queueStart >= 0 && queueEnd > queueStart);
-const queueCode = ts.transpileModule('(()=>{const {input,attachedImages,attachedDocuments}=readDraft();'+page.slice(queueStart,queueEnd)+';return {handleKeyDown,sendFollowup,submitComposer};})()', {
+const queueCode = ts.transpileModule('(()=>{const {attachedImages,attachedDocuments}=readDraft();'+page.slice(queueStart,queueEnd)+';return {handleKeyDown,sendFollowup,submitComposer};})()', {
   compilerOptions:{ target:ts.ScriptTarget.ES2022, module:ts.ModuleKind.CommonJS },
 }).outputText;
 const context:any = {
@@ -86,7 +86,7 @@ let pendingCreate: { resolve: () => void; reject: (error: Error) => void } | und
 const queueCalls: Array<{mode:string;requestId:string;text:string}> = [];
 let regularSends=0, commentSends=0;
 const queueContext:any = {
-  notifyIfUpdating:()=>false, input:'Write a new reply', sending:true, roomCreated:false, user:{id:1}, viewChatId:1, desktopView:{viewId:'main'},
+  notifyIfUpdating:()=>false, input:'', sending:true, roomCreated:false, user:{id:1}, viewChatId:1, desktopView:{viewId:'main'},
   confirmationComposer:{submit:()=>{commentSends++;}}, textareaRef:ref({focus:no}),
   composerScopeRef:ref({epoch:1}), composerMountedRef:ref(true), composerBusyRef:ref(false), manualVoiceRef:ref({pending:false}),
   activeReply:{stream_id:'run-1',can_queue_messages:true},
@@ -100,9 +100,10 @@ const queueContext:any = {
     queueCalls.push(request);
     return new Promise<void>((resolve,reject)=>{pendingCreate={resolve,reject};});
   }},
-  readDraft:()=>queueContext, setInput:(update:any)=>{queueContext.input=update(queueContext.input);},
+  readDraft:()=>queueContext, inputDraft:{read:()=>queueContext.input}, setInput:(update:any)=>{queueContext.input=update(queueContext.input);},
 };
 const composer = vm.runInNewContext(queueCode,queueContext);
+queueContext.input='Write a new reply'; // Typing no longer re-renders ChatPage.
 composer.handleKeyDown({key:'Enter',shiftKey:true,nativeEvent:{isComposing:false},preventDefault:no});
 composer.handleKeyDown({key:'Enter',shiftKey:false,nativeEvent:{isComposing:true},preventDefault:no});
 assert.equal(queueCalls.length,0,'multiline and IME input do not send');
@@ -113,6 +114,7 @@ assert.equal(queueContext.input,'Write a new reply');
 queueContext.notifyIfUpdating=()=>false;
 composer.handleKeyDown({key:'Enter',shiftKey:false,nativeEvent:{isComposing:false},preventDefault:no});
 composer.submitComposer();
+assert.equal(queueCalls[0]?.text,queueContext.input,'submission reads the latest draft without re-rendering the page');
 assert.deepEqual(queueCalls.map(call=>call.mode),['interrupt'],'Enter and the send button share a guarded immediate action');
 pendingCreate!.reject(new Error('Network failed'));
 await tick();

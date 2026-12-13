@@ -3,7 +3,7 @@ import { PopoverSurface } from '../components/PopoverSurface';
 import {OPEN_WIDGET_SETTINGS_EVENT} from '../lib/widget-arrangement';
 import { useNativeWidgetSpeechPublisher } from '../lib/native-widget-speech';
 import { MessageSpeechActions } from '../components/MessageSpeechActions';
-import {useDesktopChatView,useDesktopChatValue} from '../lib/desktop-chat-view';
+import { useDesktopChatView, useDesktopChatValue, useDesktopChatAtom } from '../lib/desktop-chat-view';
 import {publicChatRoom} from '../lib/theme-room-requests';
 import {useThemeToolSurfaces} from '../lib/theme-tool-surfaces';
 import { useChatWorkspace } from '../lib/chat-workspace';
@@ -19,7 +19,7 @@ import {readRuntimeRequest} from '../lib/widget-workspace';
 import {useThemeEffectsBridge} from '../lib/use-theme-effects';
 import { nativeSettingsTarget } from '../lib/settings-catalog';
 import { CHAT_LAYOUT_SIDEBAR_WIDTH, DEFAULT_CHAT_LAYOUT, parseChatLayoutProfile, type ChatLayoutProfile } from '../lib/chat-layout-schema';
-import { ChatComposerDock } from '../components/ChatComposerDock';
+import { ChatComposerDock, ChatComposerDraft } from '../components/ChatComposerDock';
 import { WidgetConfirmation } from '../components/WidgetConfirmation';
 import type { WidgetProposal } from '../lib/widget-preview';
 import { AppearanceConfirmation, type AppearanceProposal } from '../components/AppearanceConfirmation';
@@ -1528,7 +1528,8 @@ function DesktopChatPage({viewId}:{viewId:string}) {
       window.removeEventListener('chatter:chat-persona-changed', refresh);
     };
   }, [viewChatId]);
-  const [input, setInput] = useDesktopChatValue(desktopView,'input',()=> '',undefined,true);
+  const inputDraft = useDesktopChatAtom(desktopView, 'input', () => '', undefined, true);
+  const setInput = inputDraft.set;
   const [sending, setSending] = useDesktopChatValue(desktopView,"sending",()=>(false));
   const [showTyping, setShowTyping] = useDesktopChatValue(desktopView,"showTyping",()=>(false));
   const [typingIdentity, setTypingIdentity] = useDesktopChatValue<{ name: string; imageUrl: string | null } | null>(desktopView,"typingIdentity",()=>(null));
@@ -3989,6 +3990,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   }, [attachedImages, attachedDocuments, attachedImageBytes, maxImageBytes, maxImageCount, t]);
 
   const handleSend = useCallback(async (textOverride?: string, voice?: 'wake-word' | 'conversation', playback?: api.ConversationPlayback) => {
+    const input = inputDraft.read();
     const text = (textOverride ?? input).trim();
     const conversation = voice === 'conversation';
     const isVoice = voice !== undefined;
@@ -4084,7 +4086,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     }
     return true;
 
-  }, [notifyIfUpdating, captureSendOrigin, expectedTypingIdentity, input, sending, viewChatId, desktopView.viewId, cancelVoiceReply, attachedImages, attachedDocuments, prepareComposerAttachments, preferredModel, handleIncomingDesktopAction, diceRollEnabled, startDiceRollAnimation, finishDiceRoll, diceStatus, diceMode, applyAvatarState, t, roomCreated, armSendWatchdog, clearSendWatchdog, setInput, setAttachedImages, setAttachedDocuments, setMessages, setSending, setShowTyping, setTypingIdentity]);
+  }, [notifyIfUpdating, captureSendOrigin, expectedTypingIdentity, inputDraft, sending, viewChatId, desktopView.viewId, cancelVoiceReply, attachedImages, attachedDocuments, prepareComposerAttachments, preferredModel, handleIncomingDesktopAction, diceRollEnabled, startDiceRollAnimation, finishDiceRoll, diceStatus, diceMode, applyAvatarState, t, roomCreated, armSendWatchdog, clearSendWatchdog, setInput, setAttachedImages, setAttachedDocuments, setMessages, setSending, setShowTyping, setTypingIdentity]);
 
   const handleQuestionnaireSubmit = useCallback(async (submission: QuestionnaireSubmission) => {
     if (!viewChatId || sending) throw new Error('chat_busy');
@@ -4136,10 +4138,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   const isCurrentComposer = () => composerScopeRef.current.epoch === composerEpoch && composerMountedRef.current;
   const focusComposer = () => { if (isCurrentComposer()) textareaRef.current?.focus(); };
   const closeFollowupEditor = () => { setFollowupEdit(undefined); focusComposer(); };
-  const hasDraft = Boolean(input.trim() || attachedImages.length || attachedDocuments.length);
-  const sendDisabled = confirmationComposer.comment
-    ? !confirmationComposer.comment.text.trim() || confirmationComposer.busy
-    : canFollowUp ? !hasDraft || !canQueue || followupBusy : !hasDraft;
+  const hasAttachments = attachedImages.length > 0 || attachedDocuments.length > 0;
 
   const refreshFollowups = useCallback(async () => {
     if (!viewChatId || !user?.id || roomCreated) return;
@@ -4185,8 +4184,9 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   };
 
   const sendFollowup = async (mode: 'next' | 'interrupt') => {
+    const input = inputDraft.read();
     const text = input.trim();
-    if (!canFollowUp || !viewChatId || !hasDraft || followupBusy || manualVoiceRef.current.pending || composerBusyRef.current) return;
+    if (!canFollowUp || !viewChatId || (!text && !hasAttachments) || followupBusy || manualVoiceRef.current.pending || composerBusyRef.current) return;
     if (notifyIfUpdating()) return;
     const attachments = prepareComposerAttachments();
     if (!attachments) return;
@@ -5114,13 +5114,6 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     }
     prevMsgCountRef.current = messages.length;
   }, [messages]);
-
-  useEffect(() => {
-    if (textareaRef.current) {
-      textareaRef.current.style.height = 'auto';
-      textareaRef.current.style.height = Math.min(textareaRef.current.scrollHeight, 120) + 'px';
-    }
-  }, [input, conversationActive, confirmationComposer.comment?.text, confirmationComposer.comment?.id]);
 
   // ── PixelAvatar: system reactions + IPC bridge ────────────────────────────
 
@@ -8813,55 +8806,63 @@ function DesktopChatPage({viewId}:{viewId:string}) {
               </button>
 
               <BackgroundActivityManager chatId={viewChatId} />
-              <div className={s.composerInputSlot} data-preview={voicePreview ? true : undefined}>
-                <textarea
-                  ref={textareaRef}
-                  className={s.textarea}
-                  value={confirmationComposer.comment ? confirmationComposer.comment.text : input}
-                  onChange={(e) => confirmationComposer.comment ? confirmationComposer.change(e.target.value) : setInput(e.target.value)}
-                  onKeyDown={handleKeyDown}
-                  onPaste={confirmationComposer.comment ? undefined : handlePaste}
-                  placeholder={confirmationComposer.comment ? t('review.commentPlaceholder') : t('chat.composer.placeholder')}
-                  rows={1}
-                  disabled={confirmationComposer.comment ? confirmationComposer.busy : sending && !canFollowUp && confirmationCards.length === 0}
-                />
-                <AnimatePresence>
-                  {voicePreview && (
-                    <output ref={voicePreviewRef} className={s.voicePartial} aria-live="polite">
-                      <DictationPreview text={voicePreview} />
-                    </output>
-                  )}
-                </AnimatePresence>
-              </div>
+              <ChatComposerDraft draft={inputDraft}>{input => {
+                const hasDraft = Boolean(input.trim() || hasAttachments);
+                const sendDisabled = confirmationComposer.comment
+                  ? !confirmationComposer.comment.text.trim() || confirmationComposer.busy
+                  : canFollowUp ? !hasDraft || !canQueue || followupBusy : !hasDraft;
+                return <>
+                  <div className={s.composerInputSlot} data-preview={voicePreview ? true : undefined}>
+                    <textarea
+                      ref={textareaRef}
+                      className={s.textarea}
+                      value={confirmationComposer.comment ? confirmationComposer.comment.text : input}
+                      onChange={(e) => confirmationComposer.comment ? confirmationComposer.change(e.target.value) : setInput(e.target.value)}
+                      onKeyDown={handleKeyDown}
+                      onPaste={confirmationComposer.comment ? undefined : handlePaste}
+                      placeholder={confirmationComposer.comment ? t('review.commentPlaceholder') : t('chat.composer.placeholder')}
+                      rows={1}
+                      disabled={confirmationComposer.comment ? confirmationComposer.busy : sending && !canFollowUp && confirmationCards.length === 0}
+                    />
+                    <AnimatePresence>
+                      {voicePreview && (
+                        <output ref={voicePreviewRef} className={s.voicePartial} aria-live="polite">
+                          <DictationPreview text={voicePreview} />
+                        </output>
+                      )}
+                    </AnimatePresence>
+                  </div>
 
-              {canFollowUp && hasDraft && <div className={s.followupComposeActions}>
-                <FollowupAction icon="queue" label={t('chat.composer.queue')} showLabel disabled={!canQueue || followupBusy} onClick={() => { void sendFollowup('next'); focusComposer(); }} />
-              </div>}
-              {sending && !confirmationComposer.comment && (
-                <button
-                  type="button"
-                  className={s.sendIcon}
-                  aria-label={t('chat.composer.stopResponse')}
-                  onClick={() => {
-                    if (viewChatId !== null) {
-                      cancelVoiceReply(viewChatId);
-                      api.stopRoomStream(viewChatId);
-                    }
-                  }}
-                >
-                  <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor">
-                    <rect x="6" y="6" width="12" height="12" rx="2" />
-                  </svg>
-                </button>
-              )}
-              {(!sending || confirmationComposer.comment || canFollowUp) && (
-                <button type="button" className={s.sendIcon} aria-label={t('common.send')} disabled={sendDisabled} onClick={() => { submitComposer(); focusComposer(); }}>
-                  <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <line x1="22" y1="2" x2="11" y2="13" />
-                    <polygon points="22 2 15 22 11 13 2 9 22 2" />
-                  </svg>
-                </button>
-              )}
+                  {canFollowUp && hasDraft && <div className={s.followupComposeActions}>
+                    <FollowupAction icon="queue" label={t('chat.composer.queue')} showLabel disabled={!canQueue || followupBusy} onClick={() => { void sendFollowup('next'); focusComposer(); }} />
+                  </div>}
+                  {sending && !confirmationComposer.comment && (
+                    <button
+                      type="button"
+                      className={s.sendIcon}
+                      aria-label={t('chat.composer.stopResponse')}
+                      onClick={() => {
+                        if (viewChatId !== null) {
+                          cancelVoiceReply(viewChatId);
+                          api.stopRoomStream(viewChatId);
+                        }
+                      }}
+                    >
+                      <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor">
+                        <rect x="6" y="6" width="12" height="12" rx="2" />
+                      </svg>
+                    </button>
+                  )}
+                  {(!sending || confirmationComposer.comment || canFollowUp) && (
+                    <button type="button" className={s.sendIcon} aria-label={t('common.send')} disabled={sendDisabled} onClick={() => { submitComposer(); focusComposer(); }}>
+                      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                        <line x1="22" y1="2" x2="11" y2="13" />
+                        <polygon points="22 2 15 22 11 13 2 9 22 2" />
+                      </svg>
+                    </button>
+                  )}
+                </>;
+              }}</ChatComposerDraft>
 
               {(conversationActive || (!roomCreated && !roomLoading && !confirmationComposer.comment)) && (
                 <button

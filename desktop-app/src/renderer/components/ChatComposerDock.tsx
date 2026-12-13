@@ -1,5 +1,15 @@
-import { useLayoutEffect, useRef, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useSyncExternalStore, type ReactNode } from 'react';
+import type { DesktopChatAtom } from '../lib/desktop-chat-view';
 import s from './ChatComposerDock.module.scss';
+
+/** Only the text field and its actions need to render on every keystroke. */
+export function ChatComposerDraft({ draft, children }: {
+  draft: DesktopChatAtom<string>;
+  children: (text: string) => ReactNode;
+}) {
+  const text = useSyncExternalStore(draft.subscribe, draft.read);
+  return children(text);
+}
 
 /** Keep the conversation viewport fixed while reserving room for its floating composer. */
 export function ChatComposerDock({
