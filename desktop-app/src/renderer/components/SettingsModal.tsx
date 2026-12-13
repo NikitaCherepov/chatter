@@ -4,14 +4,10 @@ import {UtilityGeneration} from './UtilityGeneration';
 import { SegmentedControl } from './SegmentedControl';
 import { readAnimationPreferences } from '../lib/animation-preferences';
 import { animationOptions, APP_SETTING_KEYS } from '../lib/app-settings-fields';
-import { ChatLayoutPanel } from './ChatLayoutPanel';
 import type { ChatLayoutProfile } from '../lib/chat-layout-schema';
 import type { ChatLayouts } from '../lib/chat-layout-service';
-import {WidgetsPanel} from './WidgetsPanel';
-import { AppearancePanel } from './AppearancePanel';
 import { useVirtualRows, VirtualRowsContext } from './VirtualRows';
 import {ThemeEffectsControls} from './ThemeEffectsControls';
-import { ThemePackagesSetting } from './ThemePackagesSetting';
 import type { AppearanceProfile } from '../lib/appearance-schema';
 import { useSettingsQueries } from '../lib/useSettingsQueries';
 import appLayout from './AppSettings.module.scss';
@@ -32,11 +28,8 @@ import { getTtsModels, getTtsSettings, isLocalSpeechEngine, isLocalTtsModel, set
 import type { TtsModel, TtsSettings } from '../lib/tts';
 import { DEFAULT_LOCAL_VOICE, DOWNLOADABLE_SPEECH_IDS, isDownloadableSpeechId, type DownloadableSpeechId } from '../../main/local-speech-catalog';
 import type { SpeechModelStatus } from '../../main/speech-models';
-import { DictationSettings } from './DictationSettings';
 import { ModelActionButton } from './ModelActionButton';
-import { WakeWordSettings } from './WakeWordSettings';
 import voiceStyles from './VoiceSettings.module.scss';
-import { TtsVoicePicker } from './TtsVoicePicker';
 import { getRenderPerfLevel, type RenderPerfLevel } from '../lib/renderPerf';
 import { getThemePreference, getThemeSchedule, type ThemePreference } from '../lib/theme';
 import { parsePromptSections, serializePromptSections, type PromptSectionKey, type PromptSections } from '../lib/promptSections';
@@ -53,37 +46,12 @@ import {
 } from '../i18n';
 import Slider from './Slider';
 import Checkbox from './Checkbox';
-import { RestrictionsSettings } from './RestrictionsSettings';
-import { MacroSettings } from './MacroSettings';
-import { ServerSettings } from './ServerSettings';
-import { RunbookSettings } from './RunbookSettings';
-import { SshKeySettings } from './SshKeySettings';
-import { SmartHomeSettings } from './SmartHomeSettings';
-import { MailSettings } from './MailSettings';
-import { PCSettings } from './PCSettings';
-import { McpSettings } from './McpSettings';
-import { BrowserSettings } from './BrowserSettings';
-import { LinkTelegramModal } from './LinkTelegramModal';
 import { QuotaWidget } from './QuotaWidget';
 import limitsStyles from './SettingsLimits.module.scss';
-import { SubagentModelSettings } from './SubagentModelSettings/SubagentModelSettings';
-import { ModelGenerationSettings } from './ModelGenerationSettings';
 import agentsStyles from './AgentsSettings.module.scss';
-import { AboutSettings } from './AboutSettings/AboutSettings';
-import { IntuitionSettings } from './IntuitionSettings';
-import { AutoConfirmationSettings } from './AutoConfirmationSettings';
-import { GlobalMemorySettings } from './GlobalMemorySettings';
-import { ChatGptSettings } from './ChatGptSettings';
-import { PromptImageCropDialog } from './PromptImageCropDialog';
-import { CharacterCardImportDialog } from './CharacterCardImportDialog';
-import { PersonaImportDialog } from './PersonaImportDialog';
-import { PlayerInstructionsEditor } from './PlayerInstructionsEditor';
-import { SillyTavernChatImportDialog } from './SillyTavernChatImportDialog';
-import { SillyTavernBackupImportDialog } from './SillyTavernBackupImportDialog';
 import telegramIcon from '../assets/integrations/telegram.webp';
 import s from './SettingsModal.module.scss';
 import a from './AccountSettings.module.scss';
-import { AccountPersonaCards } from './AccountPersonaCards';
 import { AvatarImage } from './AvatarImage';
 import { Icon } from './Icon';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -92,6 +60,66 @@ import type { SettingsSection as Section, SettingsSearchResult } from '../lib/se
 import { useSettingsSearchTarget } from '../lib/useSettingsSearchTarget';
 import { APP_SETTINGS_CHANGED, saveAppLanguage, saveAppLocalSetting, saveAppUiSettings, setAppZoomPercent,
   ZOOM_STEP_PCT, ZOOM_MIN_PCT, ZOOM_MAX_PCT, zoomLevelToPercent, clampZoomPct } from '../lib/app-settings';
+
+import { lazyView } from './LazyView';
+
+const ChatLayoutPanel = lazyView(() => import('./ChatLayoutPanel').then(m => m.ChatLayoutPanel));
+const WidgetsPanel = lazyView(() => import('./WidgetsPanel').then(m => m.WidgetsPanel));
+const AppearancePanel = lazyView(() => import('./AppearancePanel').then(m => m.AppearancePanel));
+const GlobalMemorySettings = lazyView(() => import('./GlobalMemorySettings').then(m => m.GlobalMemorySettings));
+const IntuitionSettings = lazyView(() => import('./IntuitionSettings').then(m => m.IntuitionSettings));
+const AutoConfirmationSettings = lazyView(() => import('./AutoConfirmationSettings').then(m => m.AutoConfirmationSettings));
+const MacroSettings = lazyView(() => import('./MacroSettings').then(m => m.MacroSettings));
+const PCSettings = lazyView(() => import('./PCSettings').then(m => m.PCSettings));
+const McpSettings = lazyView(() => import('./McpSettings').then(m => m.McpSettings));
+const BrowserSettings = lazyView(() => import('./BrowserSettings').then(m => m.BrowserSettings));
+const ServerSettings = lazyView(() => import('./ServerSettings').then(m => m.ServerSettings));
+const RunbookSettings = lazyView(() => import('./RunbookSettings').then(m => m.RunbookSettings));
+const SshKeySettings = lazyView(() => import('./SshKeySettings').then(m => m.SshKeySettings));
+const SmartHomeSettings = lazyView(() => import('./SmartHomeSettings').then(m => m.SmartHomeSettings));
+const MailSettings = lazyView(() => import('./MailSettings').then(m => m.MailSettings));
+const RestrictionsSettings = lazyView(() => import('./RestrictionsSettings').then(m => m.RestrictionsSettings));
+const SubagentModelSettings = lazyView(() => import('./SubagentModelSettings/SubagentModelSettings').then(m => m.SubagentModelSettings));
+const ModelGenerationSettings = lazyView(() => import('./ModelGenerationSettings').then(m => m.ModelGenerationSettings));
+const ChatGptSettings = lazyView(() => import('./ChatGptSettings').then(m => m.ChatGptSettings));
+const AboutSettings = lazyView(() => import('./AboutSettings/AboutSettings').then(m => m.AboutSettings));
+const DictationSettings = lazyView(() => import('./DictationSettings').then(m => m.DictationSettings));
+const AccountPersonaCards = lazyView(() => import('./AccountPersonaCards').then(m => m.AccountPersonaCards));
+const ThemePackagesSetting = lazyView(() => import('./ThemePackagesSetting').then(m => m.ThemePackagesSetting));
+const WakeWordSettings = lazyView(() => import('./WakeWordSettings').then(m => m.WakeWordSettings));
+const TtsVoicePicker = lazyView(() => import('./TtsVoicePicker').then(m => m.TtsVoicePicker));
+const LinkTelegramModal = lazyView(() => import('./LinkTelegramModal').then(m => m.LinkTelegramModal));
+const PlayerInstructionsEditor = lazyView(() => import('./PlayerInstructionsEditor').then(m => m.PlayerInstructionsEditor));
+const SillyTavernBackupImportDialog = lazyView(() => import('./SillyTavernBackupImportDialog').then(m => m.SillyTavernBackupImportDialog));
+const SillyTavernChatImportDialog = lazyView(() => import('./SillyTavernChatImportDialog').then(m => m.SillyTavernChatImportDialog));
+const PersonaImportDialog = lazyView(() => import('./PersonaImportDialog').then(m => m.PersonaImportDialog));
+const PromptImageCropDialog = lazyView(() => import('./PromptImageCropDialog').then(m => m.PromptImageCropDialog));
+const CharacterCardImportDialog = lazyView(() => import('./CharacterCardImportDialog').then(m => m.CharacterCardImportDialog));
+
+const sectionPreloads: Partial<Record<Section, () => void>> = {
+  chatLayout: ChatLayoutPanel.preload,
+  widgets: WidgetsPanel.preload,
+  themes: AppearancePanel.preload,
+  memory: GlobalMemorySettings.preload,
+  intuition: IntuitionSettings.preload,
+  autoConfirmation: AutoConfirmationSettings.preload,
+  macros: MacroSettings.preload,
+  pc: PCSettings.preload,
+  mcp: McpSettings.preload,
+  browser: BrowserSettings.preload,
+  servers: ServerSettings.preload,
+  runbooks: RunbookSettings.preload,
+  sshkeys: SshKeySettings.preload,
+  smart_home: SmartHomeSettings.preload,
+  mail: MailSettings.preload,
+  restrictions: RestrictionsSettings.preload,
+  agents: SubagentModelSettings.preload,
+  models: ModelGenerationSettings.preload,
+  admin: ChatGptSettings.preload,
+  about: AboutSettings.preload,
+  voice: DictationSettings.preload,
+  personas: AccountPersonaCards.preload,
+};
 
 type Props = {
   onClose: () => void;
@@ -518,6 +546,7 @@ export function SettingsModal({
   const [desktopBrowserSettings, setDesktopBrowserSettingsState] = useState({ concurrency: 2, searchEnabled: true, readerEnabled: true });
   const [desktopBrowserSettingsReady, setDesktopBrowserSettingsReady] = useState(false);
   const [desktopBrowserSettingsSaving, setDesktopBrowserSettingsSaving] = useState(false);
+  const [languageSaving, setLanguageSaving] = useState(false);
   const [languagePreference, setLanguagePreferenceState] = useState<LanguagePreference>(
     () => getLanguagePreference(),
   );
@@ -686,6 +715,7 @@ export function SettingsModal({
     const previousPreference = languagePreference;
     const scope = appScopeRef.current, current = () => scope !== null && scope === appScopeRef.current;
     setLanguagePreferenceState(value);
+    setLanguageSaving(true);
 
     try {
       const result = await saveAppLanguage(value, current);
@@ -702,6 +732,8 @@ export function SettingsModal({
       if (!current()) return;
       setLanguagePreferenceState(previousPreference);
       toast.error(t('settings.toasts.saveSettingFailed'));
+    } finally {
+      if (current()) setLanguageSaving(false);
     }
   };
 
@@ -1884,7 +1916,7 @@ export function SettingsModal({
         </motion.div>
 
         <motion.div className={s.body} variants={modalContentVariants}>
-          <SettingsNavigation section={section} isAdmin={isAdmin}
+          <SettingsNavigation section={section} isAdmin={isAdmin} preloads={sectionPreloads}
             searchEntries={[
               ...(window.electronAPI?.platform === 'win32' ? [{ section: 'app' as const, key: 'settings.app.startAtLogin', relatedKeys: ['settings.app.startup'] }] : []),
               ...(agentCatalogQuery.data?.agents.map(agent => ({ section: 'agents' as const, key: `subagent:${agent.id}`, label: agent.name, relatedText: [agent.description] })) ?? []),
@@ -2813,6 +2845,7 @@ export function SettingsModal({
                   <Select
                     options={languageOptions}
                     value={languagePreference}
+                    disabled={languageSaving}
                     onChange={handleLanguagePreferenceChange}
                     placeholder={t('settings.language.system')}
                   />

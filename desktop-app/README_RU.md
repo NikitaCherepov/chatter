@@ -212,6 +212,37 @@ src/
         └── tools.ts       # Tools panel state + desktop_action роутер
 ```
 
+### Отложенная загрузка модалок и панелей
+
+Для тяжёлых модалок, разделов настроек и инструментов используйте [lazyView](src/renderer/components/LazyView.tsx). Объявляйте обёртку на уровне модуля, чтобы предзагрузка и открытие использовали один запрос и кэш.
+
+```tsx
+import { useState } from 'react';
+import { AnimatePresence } from 'framer-motion';
+import { lazyView, preloadOnIntent } from '../components/LazyView';
+
+const ForgotPasswordModal = lazyView(() =>
+  import('../components/ForgotPasswordModal').then(m => m.ForgotPasswordModal)
+);
+
+function ResetPassword({ label }: { label: string }) {
+  const [open, setOpen] = useState(false);
+  return <>
+    <button type="button" {...preloadOnIntent(ForgotPasswordModal.preload)} onClick={() => setOpen(true)}>
+      {label}
+    </button>
+    <AnimatePresence>
+      {open && <ForgotPasswordModal key="reset" onClose={() => setOpen(false)} />}
+    </AnimatePresence>
+  </>;
+}
+```
+
+- `preloadOnIntent` запускает импорт при фокусе или через 100 мс наведения. Если курсор ушёл раньше, таймер отменяется.
+- Монтируйте компонент по условию внутри `AnimatePresence`. Одного `open={false}` недостаточно — при монтировании уже начинается импорт.
+- При долгой загрузке виден индикатор, при ошибке можно повторить попытку. С `onClose` или `onCancel` появляется оверлей с кнопкой закрытия, без них индикатор остаётся внутри панели.
+- Для анимации фона и окна берите `backdropVariants` и `modalVariants` из [dialog-motion](src/renderer/lib/dialog-motion.ts). Задайте `initial="hidden" animate="visible" exit="exit"` на `motion.div`.
+
 ## Layout
 
 ```

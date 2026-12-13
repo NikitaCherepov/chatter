@@ -39,6 +39,7 @@ vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL('../src/renderer/l
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText, { exports: module.exports, crypto, ArrayBuffer, Uint8Array, Event, AbortController, console: { error() {} },
   localStorage: testStorage,
+  __TTS_PREVIEW_TEXTS__: { ru: 'Russian voice sample' },
   window: Object.assign(windowEvents, { electronAPI: {
     configureSpeechWarmup: async (config: typeof warmupCalls[number]) => { warmupCalls.push({ ...config }); },
     stopSpeechProcess: async (_engine: string, pid: number) => ({ stopped: pid === 44 }),
@@ -116,7 +117,7 @@ const remoteAbort = new AbortController(), remotePreview = ttsPreview('cartesia'
 await Promise.resolve(); await Promise.resolve(); remoteAbort.abort(); completeRemote({ audio_url: '/fixture' }); await remotePreview;
 assert.equal(audio.length, beforeChange);
 await ttsPreview(openRouterModel, '__default__', { volume: .57, throwOnError: true });
-assert.deepEqual({ ...previewRequests.at(-1)!.request }, { provider: openRouterModel, voice_id: '__default__', language: 'ru', text: 'Preview ru' });
+assert.deepEqual({ ...previewRequests.at(-1)!.request }, { provider: openRouterModel, voice_id: '__default__', language: 'ru', text: 'Russian voice sample' });
 assert.equal(audio.at(-1), .57);
 module.exports.setTtsSettings({ ...module.exports.getTtsSettings(), parallelPhrases: true });
 assert.equal(module.exports.getTtsSettings().parallelPhrases, true);
@@ -144,7 +145,7 @@ generate = async () => new ArrayBuffer(8);
 for (const id of KITTEN_MODEL_IDS) {
   const russianVoice = KITTEN_MODEL_VOICES[id][0].id;
   await ttsPreview(id, russianVoice, { throwOnError: true });
-  assert.deepEqual({ ...localStarts.at(-1)! }, { engine: id, voice: russianVoice, text: 'Preview ru' });
+  assert.deepEqual({ ...localStarts.at(-1)! }, { engine: id, voice: russianVoice, text: 'Russian voice sample' });
 }
 const pico = KITTEN_MODEL_VOICES['kitten-pico'].find((voice: { lang: string }) => voice.lang === 'en').id;
 generate = () => new Promise(resolve => { complete = resolve; });

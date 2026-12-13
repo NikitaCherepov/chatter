@@ -20,7 +20,7 @@ import {
   type LayoutMode,
   type ToolLayoutState,
 } from '../lib/tools';
-import { ToolContent } from './ToolContent';
+import { ToolContent, toolIntent } from './ToolContent';
 import { FloatingWidget } from './FloatingWidget';
 import { Tooltip } from './Tooltip';
 import { WorkspacePin } from './ChatWorkspaceTabs';
@@ -228,7 +228,7 @@ export function ToolsToolbar({ favorites, onFavorite, activeChatId, onOpen }: {
       {pinned.map(tool => (
         <Tooltip key={tool.id} content={tool.title} side="bottom">
           <button type="button" className={`${nav.action} ${nav.toolFavorite}`}
-            aria-label={tool.title} aria-pressed={activeTool === tool.id} onClick={() => open(tool)}>
+            aria-label={tool.title} aria-pressed={activeTool === tool.id} {...(getToolLayout(tool.id).mode !== 'external' && toolIntent(tool.id))} onClick={() => open(tool)}>
             {tool.icon}
           </button>
         </Tooltip>
@@ -249,7 +249,7 @@ export function ToolsToolbar({ favorites, onFavorite, activeChatId, onOpen }: {
             return (
               <div className={nav.toolMenuRow} key={tool.id}>
                 <button type="button" className={nav.action} aria-pressed={activeTool === tool.id}
-                  onClick={() => open(tool)}>
+                  {...(getToolLayout(tool.id).mode !== 'external' && toolIntent(tool.id))} onClick={() => open(tool)}>
                   {tool.icon}{tool.title}
                 </button>
                 <button type="button" className={nav.iconButton} disabled={full}
@@ -336,7 +336,7 @@ export function ToolsPanel({ plan, isAdmin, placement = 'rail', side = 'right', 
   const tools = useMemo(() => buildTools(contentMax, t), [contentMax, t]);
 
   // Find the first tool in sidebar mode (it occupies the sidebar slot)
-  const sidebarToolId = openTools.find(id => (toolLayouts[id]?.mode ?? 'sidebar') === 'sidebar') ?? null;
+  const sidebarToolId = openTools.find(id => (toolLayouts[id] ?? getToolLayout(id)).mode === 'sidebar') ?? null;
   const sidebarTool = tools.find(t => t.id === sidebarToolId);
 
   const compactMenu = narrowWindow && !sidebarToolId;
@@ -414,7 +414,7 @@ export function ToolsPanel({ plan, isAdmin, placement = 'rail', side = 'right', 
 
   // Non-sidebar open tools (for floating/fullscreen windows)
   const floatingTools = openTools.filter(id => {
-    const mode = toolLayouts[id]?.mode ?? 'sidebar';
+    const mode = (toolLayouts[id] ?? getToolLayout(id)).mode;
     return mode === 'floating' || mode === 'fullscreen';
   });
 
@@ -505,7 +505,7 @@ export function ToolsPanel({ plan, isAdmin, placement = 'rail', side = 'right', 
                 type="button"
                 className={s.railButton}
                 aria-current={isOpen && tool.id === sidebarToolId ? 'true' : undefined}
-                onClick={() => handleSelectTool(tool.id)}
+                {...toolIntent(tool.id)} onClick={() => handleSelectTool(tool.id)}
                 title={tool.title}
                 aria-label={tool.title}
               >
@@ -547,7 +547,7 @@ export function ToolsPanel({ plan, isAdmin, placement = 'rail', side = 'right', 
                   <button
                     key={tool.id}
                     className={s.toolItem}
-                    onClick={() => handleSelectTool(tool.id)}
+                    {...toolIntent(tool.id)} onClick={() => handleSelectTool(tool.id)}
                     title={tool.title}
                     aria-label={tool.title}
                   >

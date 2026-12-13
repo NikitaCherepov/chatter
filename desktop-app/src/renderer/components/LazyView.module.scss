@@ -1,0 +1,24 @@
+.inline, .overlay {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 16px;
+  color: var(--text-secondary);
+  animation: reveal 100ms 160ms backwards;
+
+  &:has(button:focus), &[role='alert'] { animation: none; }
+}
+
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: var(--overlay-bg);
+  color: var(--text-primary);
+}
+
+@keyframes reveal {
+  from { opacity: 0; }
+}
+

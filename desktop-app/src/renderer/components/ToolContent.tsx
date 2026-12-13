@@ -1,13 +1,23 @@
 import React from 'react';
-import { BrowserTool } from './BrowserTool';
-import { DocumentsTool } from './DocumentsTool';
-import { GalleryTool } from './GalleryTool';
-import { MapTool } from './MapTool';
-import { NotebookTool } from './NotebookTool';
-import { TasksTool } from './TasksTool';
-import { JsonExtractorTool } from './JsonExtractorTool';
-import { NewspaperTool } from './newspaper';
-import { YouTubeMusicTool } from './YouTubeMusicTool';
+import { lazyView, preloadOnIntent } from './LazyView';
+
+const tools = {
+  browser: lazyView(() => import('./BrowserTool').then(m => m.BrowserTool)),
+  documents: lazyView(() => import('./DocumentsTool').then(m => m.DocumentsTool)),
+  gallery: lazyView(() => import('./GalleryTool').then(m => m.GalleryTool)),
+  map: lazyView(() => import('./MapTool').then(m => m.MapTool)),
+  notebook: lazyView(() => import('./NotebookTool').then(m => m.NotebookTool)),
+  tasks: lazyView(() => import('./TasksTool').then(m => m.TasksTool)),
+  'json-extractor': lazyView(() => import('./JsonExtractorTool').then(m => m.JsonExtractorTool)),
+  newspapers: lazyView(() => import('./newspaper').then(m => m.NewspaperTool)),
+  'youtube-music': lazyView(() => import('./YouTubeMusicTool').then(m => m.YouTubeMusicTool)),
+};
+
+function getTool(toolId: string) {
+  return Object.hasOwn(tools, toolId) ? tools[toolId as keyof typeof tools] : undefined;
+}
+
+export const toolIntent = (toolId: string) => preloadOnIntent(getTool(toolId)?.preload);
 
 type Props = {
   toolId: string;
@@ -18,16 +28,7 @@ type Props = {
 };
 
 export function ToolContent({ toolId, contentMax, activeChatId, onImageClick, onChatSelect }: Props) {
-  if (toolId === 'notebook') return <NotebookTool contentMax={contentMax} />;
-  if (toolId === 'tasks') return <TasksTool />;
-  if (toolId === 'map') return <MapTool />;
-  if (toolId === 'gallery') {
-    return <GalleryTool chatId={activeChatId ?? null} onImageClick={onImageClick} onChatSelect={onChatSelect} />;
-  }
-  if (toolId === 'documents') return <DocumentsTool chatId={activeChatId ?? null} />;
-  if (toolId === 'browser') return <BrowserTool />;
-  if (toolId === 'youtube-music') return <YouTubeMusicTool />;
-  if (toolId === 'json-extractor') return <JsonExtractorTool />;
-  if (toolId === 'newspapers') return <NewspaperTool />;
-  return null;
+  const Tool = getTool(toolId);
+  return Tool ? <Tool contentMax={contentMax} chatId={activeChatId ?? null}
+    onImageClick={onImageClick} onChatSelect={onChatSelect} /> : null;
 }

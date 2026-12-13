@@ -212,6 +212,37 @@ src/
         └── tools.ts       # Tools panel state + desktop_action router
 ```
 
+### Lazy loading dialogs and panels
+
+Use [lazyView](src/renderer/components/LazyView.tsx) for heavy dialogs, settings sections and tools. Declare the wrapper at module scope so preloading and opening share one request and cache.
+
+```tsx
+import { useState } from 'react';
+import { AnimatePresence } from 'framer-motion';
+import { lazyView, preloadOnIntent } from '../components/LazyView';
+
+const ForgotPasswordModal = lazyView(() =>
+  import('../components/ForgotPasswordModal').then(m => m.ForgotPasswordModal)
+);
+
+function ResetPassword({ label }: { label: string }) {
+  const [open, setOpen] = useState(false);
+  return <>
+    <button type="button" {...preloadOnIntent(ForgotPasswordModal.preload)} onClick={() => setOpen(true)}>
+      {label}
+    </button>
+    <AnimatePresence>
+      {open && <ForgotPasswordModal key="reset" onClose={() => setOpen(false)} />}
+    </AnimatePresence>
+  </>;
+}
+```
+
+- `preloadOnIntent` starts the import on focus or after 100 ms of hover. Leaving earlier cancels the timer.
+- Mount the component conditionally inside `AnimatePresence`. Passing `open={false}` alone still starts the import on mount.
+- Slow imports show a loading indicator and failed imports offer a retry. With `onClose` or `onCancel`, the indicator appears in a dismissible overlay. Otherwise it stays inline.
+- For backdrop and dialog animations, use `backdropVariants` and `modalVariants` from [dialog-motion](src/renderer/lib/dialog-motion.ts). Set `initial="hidden" animate="visible" exit="exit"` on the corresponding `motion.div`.
+
 ## Layout
 
 ```

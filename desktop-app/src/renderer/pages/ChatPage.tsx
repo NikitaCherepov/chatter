@@ -8,7 +8,7 @@ import {publicChatRoom} from '../lib/theme-room-requests';
 import {useThemeToolSurfaces} from '../lib/theme-tool-surfaces';
 import { useChatWorkspace } from '../lib/chat-workspace';
 import { ChatWorkspaceBar, ChatWorkspaceTabs } from '../components/ChatWorkspaceTabs';
-import { ChatLayoutConfirmation, ChatLayoutPreviewBar, type ChatLayoutProposal } from '../components/ChatLayoutPanel';
+import type { ChatLayoutProposal } from '../components/ChatLayoutPanel';
 import { useChatLayouts } from '../lib/chat-layout-service';
 import { useThemeSettings } from '../lib/use-theme-settings';
 import {createPortal} from 'react-dom';
@@ -24,7 +24,7 @@ import { ChatComposerDock } from '../components/ChatComposerDock';
 import { ChatDraft, ChatDraftInput } from '../components/ChatDraft';
 import { WidgetConfirmation } from '../components/WidgetConfirmation';
 import type { WidgetProposal } from '../lib/widget-preview';
-import { AppearanceConfirmation, type AppearanceProposal } from '../components/AppearanceConfirmation';
+import type { AppearanceProposal } from '../components/AppearanceConfirmation';
 import { AppearanceShell, useCurrentAppearance, useAppearanceShellTheme } from '../components/AppearanceShell';
 import { canRunAppearanceAction, canReadAppearanceDocument, type AppearanceBridgeRequest, type AppearanceShellAction, type AppearanceShellState } from '../../main/appearance-shell-types';
 import { appearanceMessageActions, canEditChatMessage } from '../lib/appearance-message-actions';
@@ -75,22 +75,20 @@ import { parseMessageLink, type MessageLink } from '../lib/message-links';
 import { QuestionnaireResult, type QuestionnaireContextValue } from '../components/Questionnaire';
 import { questionnaireAnswerText, type QuestionnaireSubmission } from '../lib/message-questionnaires';
 import { EmailBodyPreview } from '../components/EmailBodyPreview';
-import { AttachModal, prepareAttachmentFiles } from '../components/AttachModal';
+import { lazyView, preloadOnIntent } from '../components/LazyView';
+import { prepareAttachmentFiles, type ImageItem, type DocumentItem } from '../lib/attachment-files';
 import { isPdfAttachment, isDocxAttachment, isSpreadsheetAttachment, formatTextAttachment, loadAttachmentBytes, sanitizeDocxHtml, readAttachmentPreview, renderAttachmentPage } from '../lib/attachment-preview';
 import { selectedFileMime, ALLOWED_IMAGE_FORMATS, ALLOWED_DOC_EXTENSIONS, MAX_DOC_SIZE } from '../lib/attachment-files';
-import { RoomInvitesModal } from '../components/RoomInvitesModal';
 import {McpConfirmationCard,type McpConfirmation} from '../components/McpConfirmationCard';
 import { RejectWithComment } from '../components/RejectWithComment';
 import { ConfirmationCard, ConfirmationQueue, confirmationCardId, ConfirmationCommentInput, ConfirmationEmailBody, ConfirmationFileDiff } from '../components/ConfirmationCard';
 import { useConfirmationComposer } from '../lib/useConfirmationComposer';
 import { useConfirmationBridge } from '../lib/useConfirmationBridge';
 import { FileEditDiff } from '../components/FileEditDiff/FileEditDiff';
-import type { ImageItem, DocumentItem } from '../components/AttachModal';
 import { Select } from '../components/Select';
 import { PromptSelector, type PromptOption } from '../components/PromptSelector';
 import Slider from '../components/Slider';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
-import { SettingsModal } from '../components/SettingsModal';
 import { Tooltip } from '../components/Tooltip';
 import { dispatchAvatarState, getAvatarManifest } from '../components/PixelAvatar';
 import { MessageAvatar } from '../components/MessageAvatar';
@@ -105,7 +103,6 @@ import { appearanceContextSummary } from '../lib/appearance-context';
 import { appearanceContentReferences, allowedAppearanceImage } from '../lib/appearance-media';
 import type { SetDisplayStatePayload } from '../components/PixelAvatar';
 import { ToolsPanel, ToolsHeaderButton, ToolsToolbar } from '../components/ToolsPanel';
-import { ImageViewerModal } from '../components/ImageViewerModal';
 import { QuotaWidget } from '../components/QuotaWidget';
 import { MemoryPopover } from '../components/MemoryPopover';
 import { ModelSettingsPopover } from '../components/ModelSettingsPopover';
@@ -124,6 +121,14 @@ import {
   DEFAULT_MAX_IMAGE_ATTACHMENTS_TOTAL_BYTES,
 } from '../lib/imageCompression';
 import s from './ChatPage.module.scss';
+
+const AppearanceConfirmation = lazyView(() => import('../components/AppearanceConfirmation').then(m => m.AppearanceConfirmation));
+const ChatLayoutConfirmation = lazyView(() => import('../components/ChatLayoutPanel').then(m => m.ChatLayoutConfirmation));
+const ChatLayoutPreviewBar = lazyView(() => import('../components/ChatLayoutPanel').then(m => m.ChatLayoutPreviewBar));
+const SettingsModal = lazyView(() => import('../components/SettingsModal').then(m => m.SettingsModal));
+const AttachModal = lazyView(() => import('../components/AttachModal').then(m => m.AttachModal));
+const ImageViewerModal = lazyView(() => import('../components/ImageViewerModal').then(m => m.ImageViewerModal));
+const RoomInvitesModal = lazyView(() => import('../components/RoomInvitesModal').then(m => m.RoomInvitesModal));
 
 function DemoDraggableChat({
   chatId,
@@ -7156,7 +7161,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
       onNewChat={() => void handleCreateChat()}
       searchDraft={searchDraft} onSearchChange={handleSearchChange} onClearSearch={handleSearchClear}
       renderFilters={renderChatFilters} onCreateFolder={createSidebarFolder} libraryBusy={libraryBusy}
-      userName={user?.name || user?.username || ''} onSettings={() => setShowSettings(true)}
+      userName={user?.name || user?.username || ''} onSettings={() => setShowSettings(true)} preloadSettings={SettingsModal.preload}
       notificationsEnabled={notificationsEnabled} onToggleNotifications={toggleNotifications}
       onLogout={handleLogout} menu={chatMenu}
     >
@@ -8461,7 +8466,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
                 </div>
               )}
 
-              <button type="button" className={s.inputIcon} onClick={() => setShowAttachModal(true)}
+              <button type="button" className={s.inputIcon} {...preloadOnIntent(AttachModal.preload)} onClick={() => setShowAttachModal(true)}
                 aria-label={t('attach.title')} title={t('attach.title')}>
                 <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                   {maxImageBytes > 0 ? (
@@ -9431,15 +9436,15 @@ function DesktopChatPage({viewId}:{viewId:string}) {
           />
         )}
 
-        <RoomInvitesModal
-          open={roomInvitesOpen}
+        {roomInvitesOpen && <RoomInvitesModal
+          key="room-invites-modal"
           invites={roomInvites}
           loading={roomInvitesLoading}
           onClose={() => setRoomInvitesOpen(false)}
           onRevoke={(token) => void revokeInvite(token)}
           onCopy={(invite) => void copyInviteTokenLink(invite)}
           onCreate={() => void createInviteFromModal()}
-        />
+        />}
         {showAttachModal && (
           <AttachModal
             key="attach-modal"

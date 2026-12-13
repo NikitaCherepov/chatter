@@ -41,10 +41,7 @@ async function bootstrap() {
   const root = document.getElementById('root');
   if (!root) return;
   const query = new URLSearchParams(window.location.search);
-  const [view] = await Promise.all([
-    loadView(query),
-    initializeI18n({ preloadLocales: !query.has('nativeWidget') && !query.has('widgetCapture') }),
-  ]);
+  const [view] = await Promise.all([loadView(query), initializeI18n()]);
   createRoot(root).render(view);
 }
 

@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { useChatDraft, type DesktopChatAtom } from '../lib/desktop-chat-view';
 import { ChatDraft, ChatDraftInput } from './ChatDraft';
 import { VirtualRowsContext, useVirtualRows } from './VirtualRows';
+import { preloadOnIntent } from './LazyView';
 import s from '../pages/ChatPage.module.scss';
 
 export function FolderIcon({ size = 15 }: { size?: number }) {
@@ -50,6 +51,7 @@ type Props = {
   libraryBusy: boolean;
   userName: string;
   onSettings: () => void;
+  preloadSettings: () => void;
   notificationsEnabled: boolean;
   onToggleNotifications: () => void;
   onLogout: () => void;
@@ -60,7 +62,7 @@ type Props = {
 export function ChatSidebar({
   ref, width, scope, libraryOpen, onCloseLibrary, shellReturnButton,
   onNewChat, searchDraft, onSearchChange, onClearSearch, renderFilters, onCreateFolder, libraryBusy,
-  userName, onSettings, notificationsEnabled, onToggleNotifications, onLogout, menu, children,
+  userName, onSettings, preloadSettings, notificationsEnabled, onToggleNotifications, onLogout, menu, children,
 }: Props) {
   const { t } = useTranslation();
   const reduced = useReducedMotion();
@@ -205,7 +207,7 @@ export function ChatSidebar({
         {createPortal(<AnimatePresence>{!compact && libraryOpen !== false && menu}</AnimatePresence>, document.body)}
 
         <div className={s.sidebarFooter}>
-          <button type="button" className={s.userInfo} onClick={onSettings} title={t('settings.title')} aria-label={t('settings.title')}>
+          <button type="button" className={s.userInfo} {...preloadOnIntent(preloadSettings)} onClick={onSettings} title={t('settings.title')} aria-label={t('settings.title')}>
             <span className={s.avatar}>
               {(userName || 'U')[0].toUpperCase()}
             </span>

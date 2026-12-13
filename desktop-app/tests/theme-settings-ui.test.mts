@@ -7,7 +7,8 @@ import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 const root = path.resolve(fileURLToPath(new URL('../..', import.meta.url)));
 const desktop = path.join(root, 'desktop-app'), require = createRequire(path.join(desktop, 'package.json'));
-const { build, transformWithEsbuild } = require('vite');
+// Load Vite as ESM so tsx does not rewrite the helper Vite embeds for dynamic imports.
+const { build, transformWithEsbuild } = await import('vite');
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'chatter-theme-settings-'));
 const modulePath = (name: string) => JSON.stringify(path.join(desktop, 'src/renderer', name).replaceAll('\\', '/'));
 const native = fs.readFileSync(path.join(desktop, 'src/renderer/components/SettingsModal.tsx'), 'utf8');
@@ -109,6 +110,8 @@ import {useThemeSettings} from ${modulePath('lib/use-theme-settings.ts')};
 import {useSettingsRead} from ${modulePath('lib/useSettingsQueries.ts')};
 import {saveAppUiSettings} from ${modulePath('lib/app-settings.ts')};
 const client=new QueryClient({defaultOptions:{queries:{retry:false}}});
+localStorage.setItem('chatter_language_preference','en');
+window.hasLocale=code=>i18n.hasResourceBundle(code,'translation');
 window.testAccount=1;window.ui={1:{show_tokens:true,dice_roll_enabled:false},2:{show_tokens:true,dice_roll_enabled:false}};window.uiWrites=[];window.languageWrites=[];
 window.contextTokens=20000;window.attachmentTokens=15000;window.agentModel='smart';window.agentReasoning='high';window.account={name:'Fixture',plan:'pro',role:'user',timezone_offset:null,timezone_confirmed:false};
 window.memoryPreferences={automatic_memory:false,result_limit:null,admin_result_limit:7,effective_result_limit:7};
@@ -222,9 +225,11 @@ app.whenReady().then(async()=>{
  await host.webContents.executeJavaScript('window.failSettingsSave=true');await click('setting-app-diceRoll');await until(()=>settings.editor.dirty);await named('Save');
  await until(()=>!!settings.editor.error&&!settings.editor.busy);assert.equal(settings.editor.dirty,true);assert.equal(await host.webContents.executeJavaScript('window.ui[1].dice_roll_enabled'),false);
  await named('Discard');await until(()=>!settings.editor.dirty);
+ assert.equal(await host.webContents.executeJavaScript('window.hasLocale("ru")'),false);
  await input('setting-app-language','ru');await until(()=>settings.editor.dirty);await named('Save');
  await until(async()=>!settings.editor.busy&&!settings.editor.dirty&&await host.webContents.executeJavaScript('window.languageWrites.length>0'));
  assert.equal(settings.sections.find(section=>section.id==='app').label,'Приложение');
+ assert.equal(await host.webContents.executeJavaScript('window.hasLocale("ru") && !window.hasLocale("de")'),true);
  await input('setting-app-theme','schedule');await until(()=>settings.editor.fields.find(field=>field.id==='darkFrom').visible);assert.equal(await js('!!document.querySelector("[data-setting=darkFrom] input")'),true);
  await named('Discard');await until(()=>!settings.editor.dirty);
  await click('open-voice');await until(()=>settings.editor?.sectionId==='voice'&&!settings.editor.loading&&settings.editor.fields.some(field=>field.id==='voiceId'));
@@ -410,7 +415,7 @@ app.whenReady().then(async()=>{
 }).catch(error=>{console.error(error);process.exitCode=1;}).finally(async()=>{finishPreview?.(null);await sleep(10);clearTimeout(deadline);manager?.destroy();host?.destroy();app.exit(process.exitCode??0);});
 `;
 try {
-  await build({ configFile: false, root: desktop, logLevel: 'error', plugins: [{ name: 'theme-settings-fixture', enforce: 'pre',
+  await build({ configFile: false, root: desktop, base: './', logLevel: 'error', plugins: [{ name: 'theme-settings-fixture', enforce: 'pre',
     resolveId(id: string, importer?: string) {
       if (importer === '\0fixture-api' && id.startsWith('./')) {
         return this.resolve(id, path.join(desktop, 'src/renderer/lib/api.ts'));

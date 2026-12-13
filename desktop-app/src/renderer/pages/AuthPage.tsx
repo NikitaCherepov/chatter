@@ -4,8 +4,10 @@ import { AnimatePresence } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../lib/auth';
 import { clearServerConnection, configureServerConnection, loadServerConnection } from '../lib/api';
-import { ForgotPasswordModal } from '../components/ForgotPasswordModal';
+import { lazyView, preloadOnIntent } from '../components/LazyView';
 import s from './AuthPage.module.scss';
+
+const ForgotPasswordModal = lazyView(() => import('../components/ForgotPasswordModal').then(m => m.ForgotPasswordModal));
 
 export function AuthPage() {
   const { loginAndSet, registerAndSet } = useAuth();
@@ -121,7 +123,7 @@ export function AuthPage() {
 
           {mode === 'login' && (
             <p className={s.switchText}>
-              <a href="#" className={s.link} onClick={(e) => { e.preventDefault(); setShowForgotPassword(true); }}>
+              <a href="#" className={s.link} {...preloadOnIntent(ForgotPasswordModal.preload)} onClick={(e) => { e.preventDefault(); setShowForgotPassword(true); }}>
                 {t('auth.forgot.link')}
               </a>
             </p>

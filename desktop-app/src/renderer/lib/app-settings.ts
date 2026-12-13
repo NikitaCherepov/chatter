@@ -24,13 +24,13 @@ export async function saveAppLanguage(value: string, current: () => boolean = ()
   if (!isLanguagePreference(value)) throw new Error('invalid_setting_value');
   const previous = getLanguagePreference();
   try {
-    const language = await setLanguagePreference(value);
+    const language = await setLanguagePreference(value, current);
     if (!current()) throw new Error('settings_scope_changed');
     const result = await api.setUserLanguage(language);
     if (current()) changed();
     return result;
   } catch (error) {
-    if (current() && getLanguagePreference() === value) await setLanguagePreference(previous).catch(() => {});
+    if (current() && getLanguagePreference() === value) await setLanguagePreference(previous, current).catch(() => {});
     throw error;
   }
 }

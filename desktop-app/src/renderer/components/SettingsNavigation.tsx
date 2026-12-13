@@ -8,6 +8,7 @@ import {
   type SettingsSearchEntry,
   type SettingsSearchResult,
 } from '../lib/settings-navigation';
+import { preloadOnIntent } from './LazyView';
 import fieldEntries from '../lib/settings-search-entries.json';
 import s from './SettingsNavigation.module.scss';
 
@@ -64,11 +65,12 @@ function SectionIcon({ section }: { section: SettingsSection }) {
 type Props = {
   section: SettingsSection;
   isAdmin: boolean;
+  preloads?: Partial<Record<SettingsSection, () => void>>;
   searchEntries?: SettingsSearchEntry[];
   onSelect: (section: SettingsSection, result?: SettingsSearchResult) => void;
 };
 
-export function SettingsNavigation({ section, isAdmin, searchEntries, onSelect }: Props) {
+export function SettingsNavigation({ section, isAdmin, preloads, searchEntries, onSelect }: Props) {
   const { t, i18n } = useTranslation();
   const [query, setQuery] = useState('');
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
@@ -170,6 +172,7 @@ export function SettingsNavigation({ section, isAdmin, searchEntries, onSelect }
                   type="button"
                   key={`${result.section}:${result.key}`}
                   className={`${s.item} ${selectedKey === `${result.section}:${result.key}` && section === result.section ? s.active : ''}`}
+                  {...preloadOnIntent(preloads?.[result.section])}
                   onClick={() => select(result)}
                 >
                   <SectionIcon section={result.section} />
@@ -195,6 +198,7 @@ export function SettingsNavigation({ section, isAdmin, searchEntries, onSelect }
                     key={id}
                     className={`${s.item} ${section === id ? s.active : ''}`}
                     aria-current={section === id ? 'page' : undefined}
+                    {...preloadOnIntent(preloads?.[id])}
                     onClick={() => onSelect(id)}
                   >
                     <SectionIcon section={id} />

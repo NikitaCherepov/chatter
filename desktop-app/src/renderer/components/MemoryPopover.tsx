@@ -10,13 +10,16 @@ import { useInvalidateMemory } from '../lib/memory-queries';
 import { useQueryClient } from '@tanstack/react-query';
 import { useChatPromptKey, type ChatPromptSettings } from '../lib/chat-prompt-queries';
 import { ChatPersonaSelector } from './ChatPersonaSelector';
-import { IntuitionSettings } from './IntuitionSettings';
-import { PlayerInstructionsEditor } from './PlayerInstructionsEditor';
+import { lazyView } from './LazyView';
 import { ConfirmDialog } from './ConfirmDialog';
-import { MemoryRecordsPanel, type MemoryRecord } from './MemoryRecordsPanel';
+import type { MemoryRecord } from './MemoryRecordsPanel';
 import { Select } from './Select';
 import { Tooltip } from './Tooltip';
 import s from './MemoryPopover.module.scss';
+
+const IntuitionSettings = lazyView(() => import('./IntuitionSettings').then(m => m.IntuitionSettings));
+const PlayerInstructionsEditor = lazyView(() => import('./PlayerInstructionsEditor').then(m => m.PlayerInstructionsEditor));
+const MemoryRecordsPanel = lazyView(() => import('./MemoryRecordsPanel').then(m => m.MemoryRecordsPanel));
 
 type MemorySettings = {
   general_space_id: number;

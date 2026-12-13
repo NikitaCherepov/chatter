@@ -357,6 +357,8 @@ function getPreviewText(language: string): string {
     : baseLanguage === 'zh'
       ? 'zh-CN'
       : baseLanguage;
+  const samples = typeof __TTS_PREVIEW_TEXTS__ === 'undefined' ? undefined : __TTS_PREVIEW_TEXTS__;
+  if (samples?.[locale]) return samples[locale];
   const fallbackText = i18n.getFixedT('en')('tts.previewText', {
     defaultValue: 'Hello, I am Chatter!',
   });

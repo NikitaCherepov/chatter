@@ -4,7 +4,6 @@ import type { RoomInvite } from '../lib/api';
 import s from './RoomInvitesModal.module.scss';
 
 type RoomInvitesModalProps = {
-  open: boolean;
   invites: RoomInvite[];
   loading: boolean;
   onClose: () => void;
@@ -13,21 +12,20 @@ type RoomInvitesModalProps = {
   onCreate: () => void;
 };
 
-export function RoomInvitesModal({ open, invites, loading, onClose, onRevoke, onCopy, onCreate }: RoomInvitesModalProps) {
+export function RoomInvitesModal({ invites, loading, onClose, onRevoke, onCopy, onCreate }: RoomInvitesModalProps) {
   const { t } = useTranslation();
   return (
     <motion.div
       key="room-invites-modal"
       className={s.overlay}
       onClick={onClose}
-      style={{ pointerEvents: open ? 'auto' : 'none' }}
       variants={{
         hidden: { opacity: 0 },
         visible: { opacity: 1 },
         exit: { opacity: 0 },
       }}
       initial="hidden"
-      animate={open ? 'visible' : 'hidden'}
+      animate="visible"
       exit="exit"
     >
       <motion.div
@@ -39,7 +37,7 @@ export function RoomInvitesModal({ open, invites, loading, onClose, onRevoke, on
           exit: { opacity: 0, y: 16, transition: { duration: 0.15 } },
         }}
         initial="hidden"
-        animate={open ? 'visible' : 'hidden'}
+        animate="visible"
         exit="exit"
       >
         <div className={s.header}>

@@ -11,11 +11,13 @@ import { ForcePasswordChangePage } from './pages/ForcePasswordChangePage';
 import { useAuth, AuthProvider } from './lib/auth';
 import * as api from './lib/api';
 import { getUnseenAnnouncements } from './lib/announcements';
-import { UpdateModal } from './components/UpdateModal';
-import { OnboardingModal } from './components/OnboardingModal';
+import { lazyView } from './components/LazyView';
 import { CustomTitleBar } from './components/CustomTitleBar';
 import { getResolvedTheme, THEME_CHANGE_EVENT, type ResolvedTheme } from './lib/theme';
 import s from './App.module.scss';
+
+const UpdateModal = lazyView(() => import('./components/UpdateModal').then(m => m.UpdateModal));
+const OnboardingModal = lazyView(() => import('./components/OnboardingModal').then(m => m.OnboardingModal));
 
 function PrivateRoute({ children }: { children: React.ReactNode }) {
   const { user, initialized } = useAuth();
