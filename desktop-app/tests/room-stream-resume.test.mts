@@ -5,7 +5,9 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const ts = require('../node_modules/typescript');
 const { LiveVoiceReply, matchesVoiceOrigin } = require('../src/renderer/lib/live-voice-reply.ts');
-const { RoomStreamBuffer, interruptedMessage } = require('../src/renderer/lib/room-stream-buffer.ts');
+const { interruptedMessage } = require('../src/renderer/lib/room-stream-buffer.ts');
+const { RoomStreamState } = require('../src/renderer/lib/room-stream-state.ts');
+const { applyMessageChange, applyStreamActivity, completedChatMessage, updateChatCache } = require('../src/renderer/lib/chat-message-events.ts');
 const { VoiceCueStream } = require('../../backend-api/src/services/voice-cues.ts');
 const { ChatStreamBuffer } = require('../../backend-api/src/services/chat-stream-buffer.ts');
 // Exercise the actual page effect/handler with controllable HTTP timing, no model calls.
@@ -14,11 +16,11 @@ const ast=ts.createSourceFile('ChatPage.tsx',page,ts.ScriptTarget.Latest,true,ts
 const snippets: string[]=[];
 let conversationDelivery = '';
 function find(node:any) {
-  if (ts.isVariableStatement(node) && node.declarationList.declarations.some((decl:any)=>['restoreRoomStream','syncRegeneration','syncLiveVoice','cancelVoiceReply','createVoiceReply'].includes(decl.name.getText(ast)))) snippets.push(node.getText(ast));
+  if (ts.isVariableStatement(node) && node.declarationList.declarations.some((decl:any)=>['restoreRoomStream','onRoomEvent','syncLiveVoice','cancelVoiceReply','createVoiceReply'].includes(decl.name.getText(ast)))) snippets.push(node.getText(ast));
   if (ts.isExpressionStatement(node) && ts.isCallExpression(node.expression) && node.expression.expression.getText(ast)==='useEffect') {
     const text=node.getText(ast);
     if (text.includes('const turn = conversationTurns[0];')) conversationDelivery = text;
-    if (text.includes('const status = await api.getRoomStreamStatus') || text.includes('return api.subscribeRoomEvents((event) =>')) snippets.push(text);
+    if (text.includes('const status = await api.getRoomStreamStatus') || text.includes('api.subscribeRoomEvents(event => onRoomEvent(event))')) snippets.push(text);
   }
   ts.forEachChild(node,find);
 }
@@ -63,11 +65,12 @@ const context:any = {
     };
   },
   ttsSpeak:(id:number)=>legacySpoken.push(id), ttsGetPlaybackState:()=>({messageId:null}), ttsStop:no,
-  RoomStreamBuffer, interruptedMessage, viewChatId:1, viewChatIdRef:ref(1), user:{id:1},
+  interruptedMessage, viewChatId:1, viewChatIdRef:ref(1), user:{id:1},
   messageCache:{receiveVariants:no, changed:no, revision:()=>0, accept:no, read:()=>({messages:state.messages})}, variantSwitchBusyRef:ref(false),
   suppressNextMessageAutoScrollRef:ref(false),
-  roomStreamBuffersRef:ref(new Map()), roomStreamRevisionRef:ref(new Map()), roomStreamChatIdsRef:ref(new Set()),
-  roomEventAgentMsgIds:ref(new Map()), pendingUserMessageIdByChatRef:ref(new Map()), regeneratingByChatRef:ref(new Map()),prevMsgCountRef:ref(0),
+  React: { useEffectEvent: (fn: Function) => fn },
+  applyMessageChange, applyStreamActivity, completedChatMessage, updateChatCache,
+  pendingUserMessageIdByChatRef:ref(new Map()),prevMsgCountRef:ref(0),
   captureSendOrigin:no,notifyAssistantResponse:no,refreshContextTokens:no,t:(s:string)=>s,clearSendWatchdog:no,applyAvatarState:no,promoteChat:no,markAsRead:no,incrementUnread:no,
   setMessages:(update:any)=>{state.messages=typeof update==='function'?update(state.messages):update;},
   setSending:(v:any)=>{state.sending=v;},setShowTyping:(v:any)=>{state.typing=v;},setTypingIdentity:no,
@@ -80,6 +83,7 @@ const context:any = {
   useEffect:(fn:any)=>{const cleanup=fn();if(cleanup)cleanups.push(cleanup);}, Date, console,
 };
 context.messageCacheRef=ref(context.messageCache);
+context.streams = new RoomStreamState(context.messageCache);
 vm.createContext(context);
 const tick = async()=>{for(let i=0;i<12;i++)await Promise.resolve();};
 let pendingCreate: { resolve: () => void; reject: (error: Error) => void } | undefined;
@@ -168,7 +172,7 @@ resolveStatus({active:true,stream:stale});await tick();assert.equal(state.messag
 // Returning before the first token must not add another typing row below the original.
 const replacing = new ChatStreamBuffer({ ...start, regenerate_message_id: 77 });
 saved = state.messages.slice();
-context.regeneratingByChatRef.current.set(1, saved[0]);
+context.streams.regenerating.set(1, saved[0]);
 emit(replacing.snapshot());
 mount(2); await tick();
 status = async () => ({ active: true, stream: replacing.snapshot() });
@@ -178,7 +182,7 @@ assert.equal(state.messages.length, 1);
 assert.equal(state.messages[0].id, 77);
 mount(2); await tick();
 emit(replacing.event({type:'chat_agent_done', result:{ message_id:77, reply_text:'New variant' }}));
-assert.equal(context.regeneratingByChatRef.current.has(1), false, 'a background completion releases its replacement');
+assert.equal(context.streams.regenerating.has(1), false, 'a background completion releases its replacement');
 emit({type:'chat_queue_done'});
 saved = [{...saved[0], content:'New variant'}];
 status = async () => ({active:false, stream:null});
@@ -192,7 +196,7 @@ emit(ordinary.event({type:'chat_agent_done',result:{aborted:true}}));
 emit({type:'chat_queue_done'});
 status=()=>new Promise(resolve=>{resolveStatus=resolve;});
 // Late join after losing start and early tokens, with a newer token before status arrives.
-context.roomStreamBuffersRef.current.clear();context.roomEventAgentMsgIds.current.clear();
+context.streams.clear(1);
 const lateServer=new ChatStreamBuffer({...start,regenerate_message_id:77});lateServer.event({type:'chat_agent_token',text:'Replacement'});
 saved=[{id:77,role:'assistant',content:'Old'}];mount(2);await tick();mount(1);await tick();
 emit(lateServer.event({type:'chat_agent_token',text:' answer'}));resolveStatus({active:true,stream:lateServer.snapshot()});await tick();
@@ -205,7 +209,7 @@ assert.equal(state.messages.length,1);assert.equal(state.messages[0].id,88);asse
 // An interrupted turn ends normally before the queued user message and new response begin.
 const previousServer = new ChatStreamBuffer({ ...start, can_queue_messages: true });
 emit(previousServer.snapshot());
-assert.equal(context.roomStreamBuffersRef.current.get(1).read().can_queue_messages,true);
+assert.equal(context.streams.snapshot(1).can_queue_messages,true);
 emit(previousServer.event({type:'chat_agent_token',text:'Shown before the interruption'}));
 emit(previousServer.event({type:'chat_agent_done',owner_user_id:1,result:{
   aborted:true,message_id:94,message_timeline_index:2,reply_text:'Shown before the interruption',
@@ -281,8 +285,7 @@ assert.equal(activityMessage().usage, undefined, 'streaming intuition does not f
 const intuitionOnlySnapshot = intuitionServer.snapshot();
 mount(2);
 await tick();
-context.roomStreamBuffersRef.current.clear();
-context.roomEventAgentMsgIds.current.clear();
+context.streams.clear(1);
 status = async () => ({ active: true, stream: intuitionOnlySnapshot });
 mount(1);
 await tick();

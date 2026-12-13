@@ -479,7 +479,8 @@ A right-panel tool for viewing and managing attached documents in a chat. A mirr
 |---|---|
 | `components/DocumentsTool.tsx` | ToolsPanel component: document list, delete, download |
 | `components/AttachModal.tsx` | Unified photo + document attachment modal: drag-drop, preview, validation |
-| `pages/ChatPage.tsx` | Paperclip button and pending attachments |
+| `components/ChatComposer.tsx` | Paperclip button, drop target and pending attachment previews |
+| `pages/ChatPage.tsx` | Drafts, attachment preparation and sending |
 | `components/ChatMessageItem.tsx` | Attachments in sent messages |
 | `components/AttachmentViewerModal.tsx` | Lazy document preview |
 | `components/SettingsModal.tsx` | Document token limit slider |
@@ -495,7 +496,7 @@ The bot can control the interface via the `desktop_action` tool. Same pattern as
 
 1. Backend receives `is_desktop: true` in the body → adds the `desktop_action` tool to the AI
 2. AI calls the tool → backend sends a WS `desktop_action` (or SSE fallback)
-3. Frontend catches it via `onDesktopAction` → `handleDesktopAction()` in `lib/tools.ts`
+3. `ChatPage` routes `desktop_action` and `chat_desktop_action` through the same handler. `useChatConfirmations` tracks pending reviews and forwards tool events to `handleDesktopAction()` in `lib/tools.ts`.
 
 **Actions:**
 
@@ -510,7 +511,7 @@ The bot can control the interface via the `desktop_action` tool. Same pattern as
 | `execute_macro` | Execute a macro — commands arrive in `value.commands` from the SSE payload. If `target === '__explore_fs__'` — directory read via `readDirectory` IPC |
 | `suggest_macro` | Suggest a macro — renders a "Save/Reject" card in ChatPage |
 | `devops_confirmation` | SSH command confirmation — card with "Allow"/"Always allow"/"? Check"/"Reject" buttons |
-| `pc_command_confirmation` | `execute_pc_command` confirmation — PC command card. `ChatPage` handles it through the shared `handleIncomingDesktopAction` in all `streamChatMessage` flows: normal send, regenerate, and regenerate-with-hint. |
+| `pc_command_confirmation` | `execute_pc_command` review. `ChatConfirmations/commands.tsx` builds the card for ordinary and regenerated replies. |
 | `file_action_confirmation` | `read_file` (when `file_read_enabled=false`) or `write_file` (always) confirmation. Card shows path, mode (overwrite/append), size, and content preview. "Write"/"Read" and "Reject" buttons. TG bot renders via inline buttons `fileconfirm:allow`/`fileconfirm:reject`. |
 | `edit_file_lines_confirmation` | `edit_file_lines` (always) confirmation. Card shows path, line range, and a **diff preview**: red "Removed" block (old lines) + green "Added" block (new lines). TG bot renders a similar diff via inline buttons `fileconfirm:allow`/`fileconfirm:reject`. |
 | `email_confirmation` | `send_email` confirmation — card with From, To, Subject, and Body preview (via MarkdownRenderer). "Send" / "Reject" buttons. Deduplication by `confirmation_id`. |
@@ -873,7 +874,8 @@ The backend appends a hint with the roll result to the final user message so the
 
 | File | Role |
 |---|---|
-| `pages/ChatPage.tsx` | Dice state (`diceRolling`, `diceValue`, `diceStatus`), `startDiceRollAnimation`, `finishDiceRoll`, circle rendering |
+| `pages/ChatPage.tsx` | Dice state, `startDiceRollAnimation` and `finishDiceRoll` |
+| `components/ChatComposer.tsx` | Dice control and result |
 | `pages/ChatPage.module.scss` | `.diceRoll` + states (`.diceRolling`, `.diceRollCrit`, `.diceRollSuccess`, `.diceRollFail`, `.diceRollCritFail`) + `@keyframes diceSpin` |
 | `lib/api.ts` | `onDiceRoll` in `StreamCallbacks`, handling WS `type: 'dice_roll'` and SSE `event: dice_roll` |
 | `components/SettingsModal.tsx` | Checkbox in `app` tab, `handleToggleDiceRoll` |
@@ -945,6 +947,12 @@ Both values are propagated through `SubagentContext` in `runner.ts` and applied 
 - `ChatDialogs.tsx` hosts lazy dialogs and confirmations. Open them through `useChatDialogs` so only the subscribers render. Settings belong to the view. Attachments, media, confirmations and invites belong to the selected chat.
 - `ChatContextMenus.tsx` handles the chat and message menus. `ChatRoomSidebar.tsx` owns the participant menus, drafts and drag state.
 - `ChatFindBar.tsx` handles Ctrl/Cmd+F, search requests and match navigation within the active chat. The sidebar has its own search.
+- `ChatComposer.tsx` renders draft input, file previews, dictation and call controls. `ChatFollowupQueue.tsx` renders queued turns and their editor. Use `ChatDraft` to subscribe at the field or button that needs the text.
+- `ChatConfirmations/useChatConfirmations.ts` owns pending requests, submission locks and notification actions. Queue order and proposal previews are shared with `ChatPage`. The shell reads the original card props and actions before React renders the card. Keep those elements available when adding a card.
+
+### Chat events
+
+Each mounted desktop view subscribes to `api.subscribeRoomEvents` once. `useEffectEvent` gives the listener the latest committed handlers. `lib/room-stream-state.ts` tracks background streams and replacements before the active chat check. `lib/room-stream-buffer.ts` orders the deltas. `lib/chat-message-events.ts` updates the cache and turns acknowledgements, streaming activity and completed replies into message rows.
 
 ### Feed Optimization
 

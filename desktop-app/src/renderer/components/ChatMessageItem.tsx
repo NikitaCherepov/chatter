@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next';
 import { AnimatePresence, animate as animateValue, motion } from 'framer-motion';
 import type * as api from '../lib/api';
+import type { ChatPageMessage } from '../lib/chat-message-events';
 import type { DesktopChatAtom } from '../lib/desktop-chat-view';
 import type { MessageLink } from '../lib/message-links';
 import { fullMessageDate, messageClock } from '../lib/message-dates';
@@ -59,7 +60,6 @@ const interpolateVariantText = (from: string[], to: string[], progress: number):
   ].join('');
 };
 
-export type ChatPageMessage = api.Message & { streamingIntuition?: api.MessageUsage['intuition'] };
 
 type MessageItemProps = {
   questionnaires?: Omit<QuestionnaireContextValue, 'messageId' | 'variantIndex' | 'content'>;

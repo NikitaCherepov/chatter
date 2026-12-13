@@ -2,8 +2,8 @@ import { AnimatedCollapse } from '../components/AnimatedDisclosure';
 import { PopoverSurface } from '../components/PopoverSurface';
 import {OPEN_WIDGET_SETTINGS_EVENT} from '../lib/widget-arrangement';
 import { useNativeWidgetSpeechPublisher } from '../lib/native-widget-speech';
-import { MessageItem, type ChatPageMessage } from '../components/ChatMessageItem';
-import { ChatDialogs, preloadAttachments, preloadChatSettings, useChatDialogs } from '../components/ChatDialogs';
+import { MessageItem } from '../components/ChatMessageItem';
+import { ChatDialogs, preloadChatSettings, useChatDialogs } from '../components/ChatDialogs';
 import { useDesktopChatView, useDesktopChatValue, useDesktopChatAtom, useChatDraft, createChatAtom, type DesktopChatAtom } from '../lib/desktop-chat-view';
 import {publicChatRoom} from '../lib/theme-room-requests';
 import {useThemeToolSurfaces} from '../lib/theme-tool-surfaces';
@@ -20,8 +20,9 @@ import {readRuntimeRequest} from '../lib/widget-workspace';
 import {useThemeEffectsBridge} from '../lib/use-theme-effects';
 import { nativeSettingsTarget } from '../lib/settings-catalog';
 import { CHAT_LAYOUT_SIDEBAR_WIDTH, DEFAULT_CHAT_LAYOUT, parseChatLayoutProfile, type ChatLayoutProfile } from '../lib/chat-layout-schema';
-import { ChatComposerDock } from '../components/ChatComposerDock';
-import { ChatDraft, ChatDraftInput } from '../components/ChatDraft';
+import { ChatComposer, ChatComposerInput, ChatComposerTools, ChatConversationBar, ChatVoiceControls, useComposerDrop } from '../components/ChatComposer';
+import { ChatFollowupQueue } from '../components/ChatFollowupQueue';
+import { ChatDraftInput } from '../components/ChatDraft';
 import { ChatFindBar, useChatFind } from '../components/ChatFindBar';
 import { WidgetConfirmation } from '../components/WidgetConfirmation';
 import type { WidgetProposal } from '../lib/widget-preview';
@@ -32,15 +33,14 @@ import { appearanceMessageActions, canEditChatMessage } from '../lib/appearance-
 import { parseAppearanceProfile, type AppearanceProfile } from '../lib/appearance-schema';
 import { APPEARANCE_APPLIED_EVENT, getAppearancePreview, subscribeAppearancePreview } from '../lib/appearance-runtime';
 import { useMessageArrival } from '../lib/use-message-arrival';
-import { RUNBOOK_COMMAND_TOOLS_ENABLED } from '../lib/runbook-ui';
-import { Icon } from '../components/Icon';
 import React, { useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo, useSyncExternalStore } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { ChatMessageCache, withSubagentTrace } from '../lib/chat-message-cache';
+import { ChatMessageCache } from '../lib/chat-message-cache';
+import { applyMessageChange, applyStreamActivity, completedChatMessage, updateChatCache, type ChatPageMessage } from '../lib/chat-message-events';
 import { useChatPromptKey, useChatPromptSettings } from '../lib/chat-prompt-queries';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { AnimatePresence, motion, useReducedMotion, useSpring, useTransform } from 'framer-motion';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   DndContext,
   DragOverlay,
@@ -62,32 +62,30 @@ import { ChatMessagesScroll, type ChatMessagesScrollHandle } from '../components
 import { useAuth } from '../lib/auth';
 import { useUnreadChats } from '../lib/useUnreadChats';
 import * as api from '../lib/api';
-import { RoomStreamBuffer, interruptedMessage, type RoomStreamSnapshot } from '../lib/room-stream-buffer';
+import { interruptedMessage, type RoomStreamSnapshot } from '../lib/room-stream-buffer';
+import { RoomStreamState } from '../lib/room-stream-state';
 import { LiveVoiceReply, matchesVoiceOrigin } from '../lib/live-voice-reply';
 import { promoteChatInFolder } from '../lib/chat-list-order';
 import { loadChatSidebar, CHAT_LIST_PAGE_SIZE, type ChatSectionKey, type ChatSectionPaging } from '../lib/chat-sidebar-service';
 import { groupChatsByActivity, activityDay, moveActivityCount, activityGroupCounts } from '../lib/chat-date-groups';
 import { generateDocxBlob, generateChatDocxBlob } from '../lib/markdownToDocx';
-import { CommandAssessment } from '../components/CommandAssessment';
-import type { CommandAssessment as CommandAssessmentData } from '../lib/auto-confirmation-service';
-import { MarkdownRenderer } from '../components/MarkdownRenderer';
+import { cleanNotificationText, showNativeNotification } from '../lib/chat-notifications';
 import { parseMessageLink, type MessageLink } from '../lib/message-links';
 import { questionnaireAnswerText, type QuestionnaireSubmission } from '../lib/message-questionnaires';
-import { lazyView, preloadOnIntent } from '../components/LazyView';
+import { lazyView } from '../components/LazyView';
 import { prepareAttachmentFiles, type ImageItem, type DocumentItem } from '../lib/attachment-files';
 import { readAttachmentPreview, renderAttachmentPage } from '../lib/attachment-preview';
 import { selectedFileMime, ALLOWED_IMAGE_FORMATS, ALLOWED_DOC_EXTENSIONS, MAX_DOC_SIZE } from '../lib/attachment-files';
-import {McpConfirmationCard,type McpConfirmation} from '../components/McpConfirmationCard';
-import { RejectWithComment } from '../components/RejectWithComment';
-import { ConfirmationCard, ConfirmationQueue, confirmationCardId, ConfirmationCommentInput, ConfirmationEmailBody, ConfirmationFileDiff } from '../components/ConfirmationCard';
+import { confirmationCardId } from '../components/ConfirmationCard';
 import { useConfirmationComposer } from '../lib/useConfirmationComposer';
 import { useConfirmationBridge } from '../lib/useConfirmationBridge';
+import { useChatConfirmations } from '../components/ChatConfirmations/useChatConfirmations';
+import type { EmailAttachment } from '../components/ChatConfirmations/types';
 import { Select } from '../components/Select';
 import Slider from '../components/Slider';
 import { Tooltip } from '../components/Tooltip';
 import { dispatchAvatarState, getAvatarManifest } from '../components/PixelAvatar';
 import { MessageAvatar } from '../components/MessageAvatar';
-import { BackgroundActivityManager } from '../components/BackgroundActivityManager';
 import { startsMessageDay, messageDate, fullMessageDate } from '../lib/message-dates';
 import { messageSpeechText } from '../lib/work-log-content';
 import { appearanceMessageContent } from '../lib/appearance-message-content';
@@ -96,10 +94,9 @@ import { appearanceContextSummary } from '../lib/appearance-context';
 import { appearanceContentReferences, allowedAppearanceImage } from '../lib/appearance-media';
 import type { SetDisplayStatePayload } from '../components/PixelAvatar';
 import { ToolsPanel, ToolsHeaderButton, ToolsToolbar } from '../components/ToolsPanel';
-import { QuotaWidget } from '../components/QuotaWidget';
 import { MemoryPopover } from '../components/MemoryPopover';
 import { ModelSettingsPopover } from '../components/ModelSettingsPopover';
-import { openTool, handleDesktopAction, dispatchMapData, setToolsPanelState } from '../lib/tools';
+import { openTool, dispatchMapData, setToolsPanelState } from '../lib/tools';
 import { createSpeechRecorder } from '../lib/speechRecorder';
 import { ConversationSession } from '../lib/conversation-session';
 import { startWakeWordAudioStream, stopWakeWordAudioStream } from '../lib/wakeWordAudio';
@@ -227,79 +224,6 @@ const formatMessageTime = (ts: number, locale?: string) => {
     : { day: 'numeric', month: 'short', year: 'numeric' });
   return `${date}, ${time}`;
 };
-
-const cleanNotificationText = (value: string, maxLength = 240) => {
-  const clean = value
-    .replace(/```[\s\S]*?```/g, ' ')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
-    .replace(/[*_~`>#-]+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-  if (clean.length <= maxLength) return clean;
-  return `${clean.slice(0, maxLength - 1).trimEnd()}…`;
-};
-
-function DictationPreview({ text }: { text: string }) {
-  const end = useRef<HTMLSpanElement>(null);
-  const target = useRef<number>(undefined);
-  const reduced = useReducedMotion();
-  const hidden = reduced ? { opacity: 0 } : { y: 10, rotate: -14, opacity: 0 };
-
-  // Keep the pointer's velocity when a partial transcript replaces the previous one.
-  const x = useSpring(0, { stiffness: 96, damping: 16.5, restDelta: 0.1, restSpeed: 1 });
-  // Lean toward the word, then let the tail swing past the tip as the gap closes.
-  const lean = useTransform(x, position => Math.max(-19, Math.min(19, ((target.current ?? position) - position) * 1.25)));
-  const sway = useSpring(lean, { stiffness: 160, damping: 5.7, restDelta: 0.15, restSpeed: 1 });
-
-  const follow = useCallback(() => {
-    if (!end.current) return;
-    const left = end.current.offsetLeft;
-    if (reduced) x.jump(left);
-    else if (target.current !== left) {
-      if (target.current === undefined) x.jump(left - 18);
-      x.set(left);
-    }
-    target.current = left;
-  }, [reduced, x]);
-
-  useLayoutEffect(follow, [follow, text]);
-  useLayoutEffect(() => {
-    const observer = new ResizeObserver(follow);
-    observer.observe(end.current!.parentElement!);
-    return () => observer.disconnect();
-  }, [follow]);
-
-  return (
-    <span>
-      {text}<span ref={end} aria-hidden="true" />
-      <motion.span className={s.voicePointer} style={{ x }} aria-hidden="true"
-        initial={hidden}
-        animate={{ y: 0, rotate: 0, opacity: 1 }}
-        transition={{ duration: 0.46, ease: [0.22, 0.8, 0.28, 1], opacity: { duration: 0.3 } }}
-        exit={{ ...hidden, transition: { duration: 0.36, ease: 'easeInOut' } }}>
-        <motion.span style={{ display: 'block', originX: 0.4, originY: 0, rotate: reduced ? 0 : sway }}>
-          <Icon name="pointer" size={16} />
-        </motion.span>
-      </motion.span>
-    </span>
-  );
-}
-
-function FollowupAction({ icon, label, showLabel, disabled, onClick }: {
-  icon: string; label: string; showLabel?: boolean; disabled?: boolean; onClick: () => void;
-}) {
-  return (
-    <Tooltip content={label}>
-      <button type="button" className={`${s.iconBtn} ${s.followupAction}${showLabel ? ' ' + s.followupLabeledAction : ''}`}
-        data-icon={icon} aria-label={label} disabled={disabled} onClick={onClick}>
-        <Icon name={icon} size={16} />
-        {showLabel && <span>{label}</span>}
-      </button>
-    </Tooltip>
-  );
-}
 
 const connectionToastId = 'desktop-websocket-reconnect';
 const updateNoticeOptions = { id: connectionToastId, richColors: false, action: undefined, duration: 5000 };
@@ -446,19 +370,9 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   viewChatIdRef.current = viewChatId;
   const chatSelectionVersionRef = useRef(0);
 
-  // Chats with a server-side room queue currently running (used to keep the
-  // composer blocked when switching away and back).
-  const roomStreamChatIdsRef = useRef(new Set<number>());
-  const roomStreamBuffersRef = useRef(new Map<number, RoomStreamBuffer>());
-  const roomStreamRevisionRef = useRef(new Map<number, number>());
   // Optimistic temp user-message id per chat, replaced when the server acks
   // the persisted message via chat_user_message_saved.
   const pendingUserMessageIdByChatRef = useRef(new Map<number, number>());
-  // Original active response hidden only while its replacement streams.
-  const regeneratingByChatRef = useRef(new Map<number, api.Message>());
-  // Watchdog timers per chat: if the server never picks up a send (no ack /
-  // start / queue events), roll the optimistic UI back so the composer does
-  // not hang in `sending` forever.
   const voiceRequests = useRef(new Map<number, { id: string; completed: Set<string> }>());
   const liveVoice = useRef<{ chatId: number; reply: LiveVoiceReply; finished: boolean }>(undefined);
   const audibleVoice = useRef<{ chatId: number; reply: LiveVoiceReply }>(undefined);
@@ -504,6 +418,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     }
     active.reply.update({ ...snapshot, speech_text: snapshot.speech_text });
   }, [createVoiceReply, desktopView.viewId, user?.id]);
+  // A missing acknowledgement must not leave the composer blocked.
   const sendWatchdogTimersRef = useRef(new Map<number, ReturnType<typeof setTimeout>>());
   const clearSendWatchdog = useCallback((chatId: number) => {
     const timer = sendWatchdogTimersRef.current.get(chatId);
@@ -530,6 +445,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     image.src = api.resolveAuthenticatedAssetUrl(expectedPrompt.image_url, { width: 128 });
   }, [expectedPrompt?.image_url]);
   const messageCache = useMemo(() => new ChatMessageCache(queryClient, [api.API_BASE, user?.id ?? null]), [queryClient, api.API_BASE, user?.id]);
+  const streams = useMemo(() => new RoomStreamState(messageCache), [messageCache]);
   const prefetchChat = useCallback((chatId: number) => {
     const current = api.getWebSocketConnectionState();
     if (current.status === 'connected' && !current.serverUpdating) {
@@ -573,47 +489,22 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   const [sending, setSending] = useDesktopChatValue(desktopView,"sending",()=>(false));
   const [showTyping, setShowTyping] = useDesktopChatValue(desktopView,"showTyping",()=>(false));
   const [typingIdentity, setTypingIdentity] = useDesktopChatValue<{ name: string; imageUrl: string | null } | null>(desktopView,"typingIdentity",()=>(null));
-  /**
-   * Стриминг-стейт. Храним и в ref (для чтения в колбеках без stale closure),
-   * и в state (для ре-рендера UI).
-   */
-  const streamingStateRef = useRef<'idle' | 'reasoning' | 'content' | 'done'>('idle');
-  const streamingMsgIdRef = useRef<number | null>(null);
-  const [streamingState, setStreamingStateRaw] = useDesktopChatValue<'idle' | 'reasoning' | 'content' | 'done'>(desktopView,"streamingState",()=>('idle'));
-  const [streamingMsgId, setStreamingMsgIdRaw] = useDesktopChatValue<number | null>(desktopView,"streamingMsgId",()=>(null));
-
-  const setStreamingState = useCallback((s: 'idle' | 'reasoning' | 'content' | 'done' | ((prev: 'idle' | 'reasoning' | 'content' | 'done') => 'idle' | 'reasoning' | 'content' | 'done')) => {
-    if (typeof s === 'function') {
-      setStreamingStateRaw((prev) => {
-        const next = s(prev);
-        if(viewChatIdRef.current===viewChatId) streamingStateRef.current = next;
-        return next;
-      });
-    } else {
-      if(viewChatIdRef.current===viewChatId) streamingStateRef.current = s;
-      setStreamingStateRaw(s);
-    }
-  }, [setStreamingStateRaw]);
-
-  const setStreamingMsgId = useCallback((id: number | null) => {
-    if(viewChatIdRef.current===viewChatId) streamingMsgIdRef.current = id;
-    setStreamingMsgIdRaw(id);
-  }, [setStreamingMsgIdRaw]);
+  const [streamingState, setStreamingState] = useDesktopChatValue<'idle' | 'reasoning' | 'content' | 'done'>(desktopView,"streamingState",()=>('idle'));
+  const [streamingMsgId, setStreamingMsgId] = useDesktopChatValue<number | null>(desktopView,"streamingMsgId",()=>(null));
   const armSendWatchdog = useCallback((chatId: number) => {
     clearSendWatchdog(chatId);
     sendWatchdogTimersRef.current.set(chatId, setTimeout(() => {
       sendWatchdogTimersRef.current.delete(chatId);
       if (['reconnecting', 'connecting'].includes(api.getWebSocketConnectionState().status)) { armSendWatchdog(chatId); return; }
       // Queued behind an active run for this chat — wait another cycle.
-      if (roomEventAgentMsgIds.current.has(chatId) || roomStreamChatIdsRef.current.has(chatId)) {
+      if (streams.agent(chatId) || streams.active.has(chatId)) {
         armSendWatchdog(chatId);
         return;
       }
       cancelVoiceReply(chatId);
       const pendingTempId = pendingUserMessageIdByChatRef.current.get(chatId);
       pendingUserMessageIdByChatRef.current.delete(chatId);
-      roomStreamChatIdsRef.current.delete(chatId);
-      regeneratingByChatRef.current.delete(chatId);
+      streams.clear(chatId);
       if(viewChatIdRef.current!==chatId)return;
       if (pendingTempId !== undefined) {
         setMessages((prev) => prev.filter((message) => message.id !== pendingTempId));
@@ -624,17 +515,17 @@ function DesktopChatPage({viewId}:{viewId:string}) {
       setStreamingState('done');
       toast.error(t('chat.connectionLostBeforeSend'));
     }, 25000));
-  }, [cancelVoiceReply, clearSendWatchdog, t, setMessages, setSending, setShowTyping, setStreamingMsgId, setStreamingState]);
+  }, [streams, cancelVoiceReply, clearSendWatchdog, t, setMessages, setSending, setShowTyping, setStreamingMsgId, setStreamingState]);
   useEffect(() => {
     if (connection.status !== 'failed' || viewChatId === null) return;
     cancelVoiceReply(viewChatId);
     clearSendWatchdog(viewChatId);
-    const stream = roomEventAgentMsgIds.current.get(viewChatId);
-    if (!stream && !roomStreamChatIdsRef.current.has(viewChatId)) return;
+    const stream = streams.agent(viewChatId);
+    if (!stream && !streams.active.has(viewChatId)) return;
     if (stream) setMessages(previous => previous.map(message => message.id === stream.tempId
       ? interruptedMessage(message, t('chat.desktopConnection.failed')) : message));
     setSending(false); setShowTyping(false); setStreamingMsgId(null); setStreamingState('done');
-  }, [connection.status, viewChatId, t, cancelVoiceReply, clearSendWatchdog, setMessages, setSending, setShowTyping, setStreamingMsgId, setStreamingState]);
+  }, [streams, connection.status, viewChatId, t, cancelVoiceReply, clearSendWatchdog, setMessages, setSending, setShowTyping, setStreamingMsgId, setStreamingState]);
   const [loadingMessages, setLoadingMessages] = useDesktopChatValue(desktopView,"loadingMessages",()=>(false));
   const historyReady = viewChatId !== null && messagesChatIdRef.current === viewChatId && !loadingMessages;
   const captureSendOrigin = useMessageArrival(messages, viewChatId, historyReady);
@@ -673,7 +564,6 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     if (!id) { id = crypto.randomUUID(); pendingAttachmentIds.current.set(item, id); }
     return id;
   }, []);
-  const [draggingFiles, setDraggingFiles] = useState(false);
   const { chatAnchor, messageAnchor, closeChatMenu, closeMsgMenu, handleKebabClick, handleMsgKebabClick } = useChatContextMenus(viewChatId);
   const contextMenuChatId = chatAnchor?.id ?? null;
   const msgMenuId = messageAnchor?.id ?? null;
@@ -810,7 +700,6 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   const [messageJumpVersion, setMessageJumpVersion] = useState(0);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const confirmationComposer = useConfirmationComposer(viewChatId);
-  const confirmationArrivalRef = useRef(new Map<string, number>());
   const [appearanceProposals,setAppearanceProposals]=useState<AppearanceProposal[]>([]);
   const [widgetProposals, setWidgetProposals] = useState<WidgetProposal[]>([]);
   const [layoutProposals, setLayoutProposals] = useState<ChatLayoutProposal[]>([]);
@@ -853,29 +742,6 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   const [ttsPlayingId, setTtsPlayingId] = useState<number | null>(null);
   const [ttsPlayback, setTtsPlayback] = useState<TtsPlaybackState>(ttsGetPlaybackState);
   const [pendingMacros, setPendingMacros] = useState<Array<{ title: string; description?: string; commands: string[] }>>([]);
-  const [pendingChatLinks, setPendingChatLinks] = useState<Array<{ chat_id: number; title: string }>>([]);
-  const [devopsConfirmations, setDevopsConfirmations] = useState<Array<{ confirmation_id: string; server_name: string; server_id: number; host: string; command: string; description?: string; assessment?: CommandAssessmentData | null; needs_sudo_password?: boolean; sudo_password?: string; save_sudo_password?: boolean; needs_new_password?: boolean; new_password?: string; new_username?: string; _reviewing?: boolean; _verdict?: string }>>([]);
-  const [pendingRunbooks, setPendingRunbooks] = useState<Array<{ id: string; title: string; content: string; commands: string[]; _reviewing?: boolean; _verdict?: string }>>([]);
-  const [pendingCredsUpdates, setPendingCredsUpdates] = useState<Array<{ confirmation_id?: string; server_id: number; server_name: string; current_username: string; new_username: string; reason: string; use_ssh_key: boolean; remove_password: boolean }>>([]);
-  const [mcpConfirmations,setMcpConfirmations]=useState<McpConfirmation[]>([]);
-  const [pcCommandConfirmations, setPcCommandConfirmations] = useState<Array<{ confirmation_id: string; command: string; description?: string; assessment?: CommandAssessmentData | null; _reviewing?: boolean; _verdict?: string }>>([]);
-  const [browserActionConfirmations, setBrowserActionConfirmations] = useState<Array<{ confirmation_id: string; action_type: 'open' | 'close_tab' | 'click' | 'fill' | 'press_key'; description: string; url?: string; text?: string; key?: 'Enter' | 'Space'; origin?: string; target_element?: { tag?: string; role?: string; text?: string; href?: string; inputType?: string; placeholder?: string; sensitive?: boolean } }>>([]);
-  const [browserDownloadConfirmations, setBrowserDownloadConfirmations] = useState<Array<{ confirmation_id: string; download_id: string; filename: string; url: string; mime_type?: string; total_bytes?: number; origin?: string | null }>>([]);
-  const confirmationSubmissionsRef = useRef(new Set<string>());
-  const [submittingConfirmationIds, setSubmittingConfirmationIds] = useState<Set<string>>(new Set());
-  const [fileActionConfirmations, setFileActionConfirmations] = useState<Array<{ confirmation_id: string; action_type: 'read' | 'write'; file_path: string; mode?: string; size_bytes?: number; content_preview?: string; start_line?: number; max_lines?: number }>>([]);
-  const [editFileLinesConfirmations, setEditFileLinesConfirmations] = useState<Array<{ confirmation_id: string; file_path: string; start_line: number; end_line: number; old_content_preview?: string; new_content_preview?: string }>>([]);
-  const autoApprovingFileIdsRef = useRef(new Set<string>());
-  const autoApprovedFileIdsRef = useRef(new Set<string>());
-  const [webcamCaptureConfirmations, setWebcamCaptureConfirmations] = useState<Array<{ confirmation_id: string; purpose: string; camera_name: string; capture_type?: 'screen'; display_id?: string }>>([]);
-  const [emailConfirmations, setEmailConfirmations] = useState<Array<{
-    confirmation_id: string;
-    from: string;
-    to: string;
-    subject: string;
-    body: string;
-    attachments: Array<{ url: string; name: string; mime_type: string; size_bytes: number }>;
-  }>>([]);
   const [modelsCatalog, setModelsCatalog] = useState<api.ModelCatalogEntry[]>([]);
   const [modelsLoading, setModelsLoading] = useState(true);
   const [modelBusy, setModelBusy] = useState(false);
@@ -989,44 +855,11 @@ function DesktopChatPage({viewId}:{viewId:string}) {
 
   const currentAvatarStateRef = useRef<SetDisplayStatePayload | null>(null);
 
-  const beginConfirmationSubmission = useCallback((confirmationId: string) => {
-    if (confirmationSubmissionsRef.current.has(confirmationId)) return false;
-    confirmationSubmissionsRef.current.add(confirmationId);
-    setSubmittingConfirmationIds(new Set(confirmationSubmissionsRef.current));
-    return true;
-  }, []);
-
-  const finishConfirmationSubmission = useCallback((confirmationId: string) => {
-    confirmationSubmissionsRef.current.delete(confirmationId);
-    setSubmittingConfirmationIds(new Set(confirmationSubmissionsRef.current));
-  }, []);
-
-  const notificationActions = useMemo(() => ({
-    open: t('chat.desktopNotifications.open'),
-    allow: t('chat.desktopNotifications.allow'),
-    decline: t('chat.desktopNotifications.decline'),
-  }), [t]);
-
-  const showNativeNotification = useCallback((payload: {
-    id: string;
-    title: string;
-    body: string;
-    chatId?: number;
-    confirmationId?: string;
-    sensitive?: boolean;
-    reviewOnly?: boolean;
-    actions?: { open: string; allow: string; decline: string };
-  }) => {
-    void window.electronAPI.showDesktopNotification(payload).catch((error) => {
-      console.warn('[notifications] failed to show:', error);
-    });
-  }, []);
-
   const notifyAssistantResponse = useCallback((messageId: number, chatId: number, text: string) => {
     const body = cleanNotificationText(text);
     if (!body || messageId <= 0) return;
     showNativeNotification({ id: `message:${messageId}`, title: 'Chatter', body, chatId });
-  }, [showNativeNotification]);
+  }, []);
 
   useEffect(() => {
     void window.electronAPI.getNotificationsEnabled().then(setNotificationsEnabledState).catch(() => undefined);
@@ -1104,7 +937,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
   const composerScopeRef = useRef({ key: '', epoch: 0 });
   const composerScope = JSON.stringify([api.API_BASE, user?.id, viewChatId]);
   if (composerScopeRef.current.key !== composerScope) composerScopeRef.current = { key: composerScope, epoch: composerScopeRef.current.epoch + 1 };
-  const activeReply = viewChatId ? roomStreamBuffersRef.current.get(viewChatId)?.read() : null;
+  const activeReply = viewChatId ? streams.snapshot(viewChatId) : null;
   const attachmentsBlocked = sending && (roomCreated || activeReply?.can_queue_messages !== true);
   const composerContextRef = useRef<{ chatId: number | null; epoch: number; attachmentsBlocked: boolean; images: ImageItem[]; documents: DocumentItem[]; maxImageCount: number; maxImageBytes: number } | null>(null);
   composerContextRef.current = { chatId: viewChatId, epoch: composerScopeRef.current.epoch, attachmentsBlocked, images: attachedImages, documents: attachedDocuments, maxImageCount, maxImageBytes };
@@ -1310,33 +1143,15 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     }
   }, [viewChatId, messages, hasMoreMessages, charBudget, sending, messageCache]);
 
-  // The pending replacement may have started before this view opened the chat.
-  // Only the message named by this stream can own its waiting animation.
-  const syncRegeneration = useCallback((chatId: number, messageId?: number | null) => {
-    const current = regeneratingByChatRef.current.get(chatId);
-    if (current && current.id === messageId) return current;
-    const original = messageId ? messageCache.read(chatId)?.messages.find(message => message.id === messageId) : undefined;
-    if (original) regeneratingByChatRef.current.set(chatId, original);
-    else regeneratingByChatRef.current.delete(chatId);
-    return original;
-  }, [messageCache]);
-
   const restoreRoomStream = (chatId: number) => {
     if (viewChatIdRef.current !== chatId) return;
-    const snapshot = roomStreamBuffersRef.current.get(chatId)?.read();
-    if (!snapshot) return;
-    const existing = roomEventAgentMsgIds.current.get(chatId);
-    const tempId = existing?.streamId === snapshot.stream_id ? existing.tempId : -(Date.now() + 1);
-    roomEventAgentMsgIds.current.set(chatId, {
-      agentId: snapshot.agent_id, tempId, created: true, streamId: snapshot.stream_id,
-      promptId: snapshot.prompt_id ?? null, promptName: snapshot.prompt_name || 'Chatter', promptImageUrl: snapshot.prompt_image_url ?? null,
-    });
-    roomStreamChatIdsRef.current.add(chatId);
+    const resumed = streams.resume(chatId);
+    if (!resumed) return;
+    const { snapshot, tempId, original } = resumed;
     setSending(true);
     setStreamingMsgId(tempId);
     setStreamingState(snapshot.content ? 'content' : snapshot.reasoning_content ? 'reasoning' : 'idle');
     const hasActivity = Boolean(snapshot.content || snapshot.reasoning_content || snapshot.tool_status || snapshot.work_log?.length || snapshot.subagents?.length || snapshot.intuition);
-    const original = syncRegeneration(chatId, snapshot.regenerate_message_id);
     const typing = !hasActivity && !original;
     setShowTyping(typing);
     setTypingIdentity(typing ? { name: snapshot.prompt_name || 'Chatter', imageUrl: snapshot.prompt_image_url ?? null } : null);
@@ -1356,33 +1171,24 @@ function DesktopChatPage({viewId}:{viewId:string}) {
       prevMsgCountRef.current = 0;
       markAsRead(viewChatId);
     }
-    // Switching chats must not keep the previous chat's generation state
-    // (otherwise a running room queue leaves `sending` stuck in the new chat).
-    // But if we switch BACK into a room whose queue is still running, the
-    // composer must stay blocked.
-    if (viewChatId !== null && roomStreamChatIdsRef.current.has(viewChatId)) {
-      setSending(true);
-    } else {
-      setSending(false);
-    }
+    // Background queues survive navigation. Only the selected chat can block its composer.
+    setSending(viewChatId !== null && streams.active.has(viewChatId));
     // Reload persisted history, then restore the current response from status.
     setShowTyping(false);
     setTypingIdentity(null);
     setStreamingState('idle');
     setStreamingMsgId(null);
-    // NOTE: do not clear roomEventAgentMsgIds here — it tracks in-flight
-    // server-side streams across chat switches (cleared on chat_queue_done).
     let request = 0, disposed = false;
     const sync = async () => {
       if (viewChatId === null) return;
       const chatId = viewChatId, currentRequest = ++request;
       const valid = () => !disposed && currentRequest === request && viewChatIdRef.current === chatId;
-      const beforeLoad = roomStreamRevisionRef.current.get(chatId) ?? 0;
+      const beforeLoad = streams.revision(chatId);
       const beforeHistory = messageCache.revision(chatId);
       await loadMessages(chatId, valid);
       if (!valid()) return;
       restoreRoomStream(chatId);
-      const beforeStatus = roomStreamRevisionRef.current.get(chatId) ?? 0;
+      const beforeStatus = streams.revision(chatId);
       try {
         const voiceSession = conversationRef.current;
         const workerRevision = voiceSession?.workerRevision;
@@ -1393,23 +1199,17 @@ function DesktopChatPage({viewId}:{viewId:string}) {
           if (!status.active) voiceSession.delivery = undefined;
           setWorkerReady(reports.filter(report => !report.view_id || report.view_id === desktopView.viewId).map(report => report.worker_id));
         }
-        const changed = beforeStatus !== (roomStreamRevisionRef.current.get(chatId) ?? 0);
-        const cached = roomStreamBuffersRef.current.get(chatId);
+        const changed = beforeStatus !== streams.revision(chatId);
+        const cached = streams.buffer(chatId);
         if (status.stream && (!changed || cached?.streamId === status.stream.stream_id)) {
-          const buffer = cached?.streamId === status.stream.stream_id ? cached : new RoomStreamBuffer(status.stream.stream_id);
-          buffer.restore(status.stream);
-          roomStreamBuffersRef.current.set(chatId, buffer);
-          syncLiveVoice(chatId, buffer.read());
+          syncLiveVoice(chatId, streams.restore(chatId, status.stream));
           if (beforeHistory !== messageCache.revision(chatId)) await loadMessages(chatId, valid);
           if (valid()) restoreRoomStream(chatId);
         } else if (!changed) {
           setSending(status.active);
           if (!status.active) {
             if (liveVoice.current?.chatId === chatId && !liveVoice.current.finished) cancelVoiceReply(chatId);
-            roomStreamBuffersRef.current.delete(chatId);
-            roomEventAgentMsgIds.current.delete(chatId);
-            roomStreamChatIdsRef.current.delete(chatId);
-            regeneratingByChatRef.current.delete(chatId);
+            streams.clear(chatId);
             setShowTyping(false); setTypingIdentity(null); setStreamingState('idle'); setStreamingMsgId(null);
             // A done event may have arrived while history was being fetched.
             if (beforeLoad !== beforeStatus || cached) {
@@ -1423,7 +1223,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     void sync();
     const unsubscribe = api.onWebSocketConnect(() => { void sync(); });
     return () => { disposed = true; unsubscribe(); };
-  }, [viewChatId, messageCache, cancelVoiceReply, syncLiveVoice, syncRegeneration, setSending, setShowTyping, setTypingIdentity]);
+  }, [viewChatId, messageCache, cancelVoiceReply, syncLiveVoice, streams, setSending, setShowTyping, setTypingIdentity]);
 
   // Register global handler for scheduler task_result events
   useEffect(() => {
@@ -1452,7 +1252,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
         incrementUnread(data.chat_id);
       }
     });
-  }, [viewChatId, loadChats, showNativeNotification, t, promoteChat, messageCache]);
+  }, [viewChatId, loadChats, t, promoteChat, messageCache]);
 
   // External clients write into the same backend chat. Refresh the open
   // conversation when their user message and final answer are persisted.
@@ -1764,124 +1564,40 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     });
   }, [setAttachedImages]);
 
-  const notifyConfirmationAction = useCallback((action: api.DesktopActionPayload) => {
-    const value = action.value as Record<string, unknown> | undefined;
-    const confirmationId = typeof value?.confirmation_id === 'string' ? value.confirmation_id : '';
-    if (!confirmationId) return;
+  const resolveImageUrl = useCallback((url: string, thumbnailWidth?: number) => (
+    api.resolveAuthenticatedAssetUrl(url, { width: thumbnailWidth })
+  ), []);
 
-    let body = '';
-    let sensitive = false;
-    let reviewOnly = false;
-    switch (action.action) {
-      case 'devops_confirmation':
-        body = String(value?.command || '');
-        sensitive = value?.needs_sudo_password === true || value?.needs_new_password === true;
-        break;
-      case 'mcp_confirmation':
-        body=String(value?.server_name||'MCP')+' / '+String(value?.target||'');sensitive=true;
-        reviewOnly=value?.operation!=='tool'&&value?.operation!=='resource';
-        break;
-      case 'pc_command_confirmation':
-        body = String(value?.command || '');
-        break;
-      case 'browser_action_confirmation': {
-        body = String(value?.description || value?.url || '');
-        const target = value?.target_element as { sensitive?: boolean; inputType?: string } | undefined;
-        sensitive = target?.sensitive === true || target?.inputType === 'password';
-        break;
-      }
-      case 'browser_download_confirmation':
-        body = t('chat.desktopNotifications.downloadFile', { filename: String(value?.filename || '') });
-        sensitive = true;
-        break;
-      case 'file_action_confirmation':
-        body = String(value?.file_path || '');
-        break;
-      case 'edit_file_lines_confirmation':
-        body = String(value?.file_path || '');
-        break;
-      case 'screen_capture_confirmation':
-        body = t('chat.screenCapture.title');
-        sensitive = true;
-        break;
-      case 'webcam_capture_confirmation':
-        body = t('chat.desktopNotifications.cameraAccess');
-        sensitive = true;
-        break;
-      case 'email_confirmation':
-        body = t('chat.desktopNotifications.emailSend', { to: String(value?.to || ''), subject: String(value?.subject || '') });
-        sensitive = true;
-        break;
-      case 'suggest_server_creds_update':
-        body = t('chat.desktopNotifications.credentialsUpdate', { server: String(value?.server_name || '') });
-        sensitive = true;
-        break;
-      default: {
-        if (!action.action.endsWith('_confirmation')) return;
-        body = String(
-          value?.description
-          || value?.title
-          || value?.command
-          || value?.reason
-          || value?.purpose
-          || value?.filename
-          || value?.file_path
-          || t('chat.desktopNotifications.sensitiveTitle'),
-        );
-        sensitive = true;
-        reviewOnly = true;
-        break;
-      }
-    }
-    if (!body.trim()) return;
-    const warning = sensitive
-      ? t('chat.desktopNotifications.sensitiveWarning')
-      : t('chat.desktopNotifications.standardWarning');
-    showNativeNotification({
-      id: `confirmation:${confirmationId}`,
-      title: sensitive
-        ? t('chat.desktopNotifications.sensitiveTitle')
-        : t('chat.desktopNotifications.commandTitle'),
-      body: `${cleanNotificationText(body, 300)}\n\n${warning}`,
-      chatId: viewChatId ?? undefined,
-      confirmationId,
-      sensitive,
-      reviewOnly,
-      actions: notificationActions,
-    });
-  }, [viewChatId, notificationActions, showNativeNotification, t]);
-
-  const handleIncomingDesktopAction = useCallback((action: api.DesktopActionPayload) => {
-    const incomingConfirmationId = (action.value as { confirmation_id?: string } | undefined)?.confirmation_id;
-    if (incomingConfirmationId && (action.action.endsWith('_confirmation') || action.action === 'suggest_server_creds_update')
-      && !confirmationArrivalRef.current.has(incomingConfirmationId)) {
-      confirmationArrivalRef.current.set(incomingConfirmationId, confirmationArrivalRef.current.size);
-    }
-    if (action.action === 'confirmation_resolved' && action.value) {
-      const val = action.value as { confirmation_id?: string; status?: string };
-      const confirmationId = val.confirmation_id;
-      if (!confirmationId) return;
-      setDevopsConfirmations(prev => prev.filter(c => c.confirmation_id !== confirmationId));
-      setPendingCredsUpdates(prev => prev.filter(c => c.confirmation_id !== confirmationId));
-      setPcCommandConfirmations(prev => prev.filter(c => c.confirmation_id !== confirmationId));
-      setMcpConfirmations(prev=>val.status==='executing'
-        ? prev.flatMap(c=>c.confirmation_id!==confirmationId?[c]:
-          c.operation==='install'||c.operation==='install_config'?[{...c,phase:'installing'}]:
-          c.operation==='authorize'?[c]:[])
-        : prev.filter(c=>c.confirmation_id!==confirmationId));
-      setBrowserActionConfirmations(prev => prev.filter(c => c.confirmation_id !== confirmationId));
-      setBrowserDownloadConfirmations(prev => prev.filter(c => c.confirmation_id !== confirmationId));
-      setFileActionConfirmations(prev => prev.filter(c => c.confirmation_id !== confirmationId));
-      setEditFileLinesConfirmations(prev => prev.filter(c => c.confirmation_id !== confirmationId));
-      setWebcamCaptureConfirmations(prev => prev.filter(c => c.confirmation_id !== confirmationId));
-      setEmailConfirmations(prev => prev.filter(c => c.confirmation_id !== confirmationId));
-      finishConfirmationSubmission(confirmationId);
-      void window.electronAPI.dismissDesktopNotification(`confirmation:${confirmationId}`).catch(() => {});
+  const handleOpenEmailAttachment = useCallback((attachment: EmailAttachment) => {
+    if (attachment.mime_type.toLowerCase().startsWith('image/')) {
+      openMessageImage(resolveImageUrl(attachment.url));
       return;
     }
-    if (action.action !== 'file_action_confirmation' && action.action !== 'edit_file_lines_confirmation') {
-      notifyConfirmationAction(action);
+
+    const existingAttachment = messagesRef.current
+      .flatMap(message => message.attachments || [])
+      .find(candidate => candidate.url === attachment.url);
+
+    const encodedFilename = attachment.url.split('/').pop()?.split(/[?#]/)[0] || attachment.name;
+    let filename = encodedFilename;
+    try {
+      filename = decodeURIComponent(encodedFilename);
+    } catch {
+      // Keep the encoded filename when the URL contains malformed escaping.
     }
+
+    openAttachment({
+      ...attachment,
+      filename: existingAttachment?.filename || filename,
+      extracted_text: existingAttachment?.extracted_text || '',
+    });
+  }, [resolveImageUrl, openMessageImage, openAttachment]);
+
+  const { handleDesktopRequest, confirmationArrivalRef, pendingCards } = useChatConfirmations({
+    viewChatId, setViewChatId, handleOpenEmailAttachment,
+  });
+
+  const handleIncomingDesktopAction = React.useEffectEvent((action: api.DesktopActionPayload) => {
     if (action.action === 'suggest_chat_layout' && action.value) {
       try {
         const value = action.value as ChatLayoutProposal;
@@ -1917,265 +1633,6 @@ function DesktopChatPage({viewId}:{viewId:string}) {
         setPendingMacros(prev => [...prev, { title: val.title!, description: val.description, commands: val.commands! }]);
       }
     }
-    if (action.action === 'devops_confirmation' && action.value) {
-      const val = action.value as { confirmation_id?: string; server_name?: string; server_id?: number; host?: string; command?: string; description?: string; assessment?: CommandAssessmentData | null; needs_sudo_password?: boolean; needs_new_password?: boolean; new_username?: string };
-      if (val.confirmation_id && val.command) {
-        setDevopsConfirmations(prev => {
-          if (prev.some(c => c.confirmation_id === val.confirmation_id)) return prev;
-          return [...prev, {
-            confirmation_id: val.confirmation_id!,
-            server_name: val.server_name || t('common.unknown'),
-            server_id: val.server_id || 0,
-            host: val.host || '',
-            command: val.command!,
-            description: typeof val.description==='string'?val.description.slice(0,400):undefined,
-            assessment: val.assessment,
-            needs_sudo_password: Boolean(val.needs_sudo_password),
-            needs_new_password: Boolean(val.needs_new_password),
-            new_username: val.new_username,
-          }];
-        });
-      }
-    }
-    if (action.action === 'suggest_devops_runbook' && action.value) {
-      const val = action.value as { title?: string; content?: string; commands?: string[] };
-      if (val.title && val.content) {
-        const id = 'runbook-' + crypto.randomUUID();
-        confirmationArrivalRef.current.set(id, confirmationArrivalRef.current.size);
-        setPendingRunbooks(prev => [...prev, { id, title: val.title!, content: val.content!, commands: val.commands || [] }]);
-      }
-    }
-    if (action.action === 'suggest_server_creds_update' && action.value) {
-      const val = action.value as { confirmation_id?: string; server_id?: number; server_name?: string; current_username?: string; new_username?: string; reason?: string; use_ssh_key?: boolean; remove_password?: boolean };
-      if (val.server_id && val.new_username && val.reason) {
-        setPendingCredsUpdates(prev => [...prev, {
-          confirmation_id: val.confirmation_id,
-          server_id: val.server_id!,
-          server_name: val.server_name || '',
-          current_username: val.current_username || '',
-          new_username: val.new_username!,
-          reason: val.reason!,
-          use_ssh_key: val.use_ssh_key === true,
-          remove_password: val.remove_password || false,
-        }]);
-      }
-    }
-    if(action.action==='mcp_install_progress'&&action.value){
-      const {confirmation_id,phase}=action.value as {confirmation_id?:string;phase?:string};
-      if(phase==='installing'||phase==='connecting')
-        setMcpConfirmations(previous=>previous.map(item=>item.confirmation_id===confirmation_id&&
-          (item.operation==='install'||item.operation==='install_config')?{...item,phase}:item));
-      return;
-    }
-    if(action.action==='mcp_confirmation'&&action.value){
-      const val=action.value as McpConfirmation;
-      if(val.confirmation_id&&val.target)setMcpConfirmations(previous=>previous.some(item=>item.confirmation_id===val.confirmation_id)?previous:[...previous,val]);
-    }
-    if (action.action === 'pc_command_confirmation' && action.value) {
-      const val = action.value as { confirmation_id?: string; command?: string; description?: string; assessment?: CommandAssessmentData | null };
-      if (val.confirmation_id && val.command) {
-        setPcCommandConfirmations(prev => {
-          if (prev.some(c => c.confirmation_id === val.confirmation_id)) return prev;
-          return [...prev, {
-            confirmation_id: val.confirmation_id!,
-            command: val.command!,
-            description: typeof val.description==='string'?val.description.slice(0,400):undefined,
-            assessment: val.assessment,
-          }];
-        });
-      }
-    }
-    if (action.action === 'browser_action_confirmation' && action.value) {
-      const val = action.value as { confirmation_id?: string; action_type?: 'open' | 'close_tab' | 'click' | 'fill' | 'press_key'; description?: string; url?: string; text?: string; key?: 'Enter' | 'Space'; origin?: string; target_element?: { tag?: string; role?: string; text?: string; href?: string; inputType?: string; placeholder?: string; sensitive?: boolean } };
-      if (val.confirmation_id && val.action_type && val.description) {
-        setBrowserActionConfirmations(prev => {
-          if (prev.some(c => c.confirmation_id === val.confirmation_id)) return prev;
-          return [...prev, {
-            confirmation_id: val.confirmation_id!,
-            action_type: val.action_type!,
-            description: val.description!,
-            url: val.url,
-            text: val.text,
-            key: val.key,
-            origin: val.origin,
-            target_element: val.target_element,
-          }];
-        });
-      }
-    }
-    if (action.action === 'browser_action_confirmation_resolved' && action.value) {
-      const val = action.value as { confirmation_id?: string };
-      if (val.confirmation_id) {
-        setBrowserActionConfirmations(prev => prev.filter(c => c.confirmation_id !== val.confirmation_id));
-        finishConfirmationSubmission(val.confirmation_id);
-      }
-    }
-    if (action.action === 'browser_download_confirmation' && action.value) {
-      const val = action.value as { confirmation_id?: string; download_id?: string; filename?: string; url?: string; mime_type?: string; total_bytes?: number; origin?: string | null };
-      if (val.confirmation_id && val.download_id && val.filename) {
-        setBrowserDownloadConfirmations(prev => {
-          if (prev.some(c => c.confirmation_id === val.confirmation_id)) return prev;
-          return [...prev.filter(c => c.download_id !== val.download_id), {
-            confirmation_id: val.confirmation_id!,
-            download_id: val.download_id!,
-            filename: val.filename!,
-            url: val.url || '',
-            mime_type: val.mime_type,
-            total_bytes: val.total_bytes,
-            origin: val.origin,
-          }];
-        });
-      }
-    }
-    if (action.action === 'browser_download_confirmation_resolved' && action.value) {
-      const val = action.value as { confirmation_id?: string; download_id?: string };
-      if (val.confirmation_id || val.download_id) {
-        setBrowserDownloadConfirmations(prev => prev.filter(c =>
-          c.confirmation_id !== val.confirmation_id && c.download_id !== val.download_id
-        ));
-        if (val.confirmation_id) finishConfirmationSubmission(val.confirmation_id);
-      }
-    }
-    if (action.action === 'file_action_confirmation' && action.value) {
-      const val = action.value as { confirmation_id?: string; action_type?: 'read' | 'write'; file_path?: string; mode?: string; size_bytes?: number; content_preview?: string; start_line?: number; max_lines?: number };
-      if (val.confirmation_id && val.file_path && val.action_type) {
-        if (val.action_type === 'write') {
-          const confirmationId = val.confirmation_id;
-          if (autoApprovedFileIdsRef.current.has(confirmationId) || autoApprovingFileIdsRef.current.has(confirmationId)) return;
-          autoApprovingFileIdsRef.current.add(confirmationId);
-          void (async () => {
-            try {
-              if (await window.electronAPI.canAutoWrite(val.file_path!)) {
-                await api.apiFetch('/api/v1/pc-commands/approve', {
-                  method: 'POST',
-                  body: JSON.stringify({ confirmation_id: confirmationId, approved: true }),
-                });
-                autoApprovedFileIdsRef.current.add(confirmationId);
-                return;
-              }
-            } catch {
-              // Fall back to the normal confirmation card.
-            } finally {
-              autoApprovingFileIdsRef.current.delete(confirmationId);
-            }
-
-            notifyConfirmationAction(action);
-            setFileActionConfirmations(prev => {
-              if (prev.some(c => c.confirmation_id === confirmationId)) return prev;
-              return [...prev, {
-                confirmation_id: confirmationId,
-                action_type: val.action_type!,
-                file_path: val.file_path!,
-                mode: val.mode,
-                size_bytes: val.size_bytes,
-                content_preview: val.content_preview,
-                start_line: val.start_line,
-                max_lines: val.max_lines,
-              }];
-            });
-          })();
-          return;
-        }
-        setFileActionConfirmations(prev => {
-          if (prev.some(c => c.confirmation_id === val.confirmation_id)) return prev;
-          return [...prev, {
-            confirmation_id: val.confirmation_id!,
-            action_type: val.action_type!,
-            file_path: val.file_path!,
-            mode: val.mode,
-            size_bytes: val.size_bytes,
-            content_preview: val.content_preview,
-            start_line: val.start_line,
-            max_lines: val.max_lines,
-          }];
-        });
-      }
-    }
-    if (action.action === 'edit_file_lines_confirmation' && action.value) {
-      const val = action.value as { confirmation_id?: string; file_path?: string; start_line?: number; end_line?: number; old_content_preview?: string; new_content_preview?: string };
-      if (val.confirmation_id && val.file_path) {
-        const confirmationId = val.confirmation_id;
-        if (autoApprovedFileIdsRef.current.has(confirmationId) || autoApprovingFileIdsRef.current.has(confirmationId)) return;
-        autoApprovingFileIdsRef.current.add(confirmationId);
-        void (async () => {
-          try {
-            if (await window.electronAPI.canAutoWrite(val.file_path!)) {
-              await api.apiFetch('/api/v1/pc-commands/approve', {
-                method: 'POST',
-                body: JSON.stringify({ confirmation_id: confirmationId, approved: true }),
-              });
-              autoApprovedFileIdsRef.current.add(confirmationId);
-              return;
-            }
-          } catch {
-            // Fall back to the normal confirmation card.
-          } finally {
-            autoApprovingFileIdsRef.current.delete(confirmationId);
-          }
-
-          notifyConfirmationAction(action);
-          setEditFileLinesConfirmations(prev => {
-            if (prev.some(c => c.confirmation_id === confirmationId)) return prev;
-            return [...prev, {
-              confirmation_id: confirmationId,
-              file_path: val.file_path!,
-              start_line: val.start_line ?? 0,
-              end_line: val.end_line ?? 0,
-              old_content_preview: val.old_content_preview,
-              new_content_preview: val.new_content_preview,
-            }];
-          });
-        })();
-      }
-    }
-
-    if ((action.action === 'webcam_capture_confirmation' || action.action === 'screen_capture_confirmation') && action.value) {
-      const val = action.value as { confirmation_id?: string; purpose?: string; camera_name?: string; display_id?: string };
-      if (val.confirmation_id) {
-        setWebcamCaptureConfirmations(prev => {
-          if (prev.some(c => c.confirmation_id === val.confirmation_id)) return prev;
-          return [...prev, {
-            confirmation_id: val.confirmation_id!,
-            purpose: val.purpose || t(action.action === 'screen_capture_confirmation' ? 'chat.screenCapture.defaultTask' : 'chat.webcam.defaultTask'),
-            ...(action.action === 'screen_capture_confirmation' ? { capture_type: 'screen' as const, display_id: val.display_id || '' } : {}),
-            camera_name: val.camera_name || 'default',
-          }];
-        });
-      }
-    }
-
-    if (action.action === 'email_confirmation' && action.value) {
-      const val = action.value as {
-        confirmation_id?: string;
-        from?: string;
-        to?: string;
-        subject?: string;
-        body?: string;
-        attachments?: Array<{ url?: string; name?: string; mime_type?: string; size_bytes?: number }>;
-      };
-      if (val.confirmation_id && val.to && val.subject && val.body) {
-        setEmailConfirmations(prev => {
-          if (prev.some(c => c.confirmation_id === val.confirmation_id)) return prev;
-          return [...prev, {
-            confirmation_id: val.confirmation_id!,
-            from: val.from || '',
-            to: val.to!,
-            subject: val.subject!,
-            body: val.body!,
-            attachments: Array.isArray(val.attachments)
-              ? val.attachments
-                .filter(attachment => Boolean(attachment.url && attachment.name))
-                .map(attachment => ({
-                  url: attachment.url!,
-                  name: attachment.name!,
-                  mime_type: attachment.mime_type || 'application/octet-stream',
-                  size_bytes: Number(attachment.size_bytes) || 0,
-                }))
-              : [],
-          }];
-        });
-      }
-    }
     if (action.action === 'chat_title_update' && action.value) {
       const val = action.value as { chat_id?: number; title?: string };
       if (val.chat_id && val.title) {
@@ -2184,104 +1641,10 @@ function DesktopChatPage({viewId}:{viewId:string}) {
         ));
       }
     }
-    if (action.action === 'suggest_chat_link' && action.value) {
-      const val = action.value as { chat_id?: number; title?: string };
-      if (val.chat_id && val.title) {
-        const id = `chat-link-${val.chat_id}`;
-        if (!confirmationArrivalRef.current.has(id)) {
-          confirmationArrivalRef.current.set(id, confirmationArrivalRef.current.size);
-        }
-        setPendingChatLinks(prev => {
-          if (prev.some(c => c.chat_id === val.chat_id)) return prev;
-          return [...prev, { chat_id: val.chat_id!, title: val.title! }];
-        });
-      }
-    }
-    handleDesktopAction(action);
-  }, [finishConfirmationSubmission, notifyConfirmationAction, t]);
+    handleDesktopRequest(action);
+  });
 
-  const resolveNotificationConfirmation = useCallback(async (
-    confirmationId: string,
-    decision: 'allow' | 'decline',
-  ) => {
-    const devops = devopsConfirmations.find(c => c.confirmation_id === confirmationId);
-    const credentials = pendingCredsUpdates.find(c => c.confirmation_id === confirmationId);
-    const mcp=mcpConfirmations.find(c=>c.confirmation_id===confirmationId);
-    const pcCommand = pcCommandConfirmations.find(c => c.confirmation_id === confirmationId);
-    const browserAction = browserActionConfirmations.find(c => c.confirmation_id === confirmationId);
-    const browserDownload = browserDownloadConfirmations.find(c => c.confirmation_id === confirmationId);
-    const fileAction = fileActionConfirmations.find(c => c.confirmation_id === confirmationId);
-    const fileEdit = editFileLinesConfirmations.find(c => c.confirmation_id === confirmationId);
-    const webcam = webcamCaptureConfirmations.find(c => c.confirmation_id === confirmationId);
-    const email = emailConfirmations.find(c => c.confirmation_id === confirmationId);
-    if (!mcp && !devops && !credentials && !pcCommand && !browserAction && !browserDownload && !fileAction && !fileEdit && !webcam && !email) return;
-
-    const browserSensitive = browserAction?.target_element?.sensitive === true
-      || browserAction?.target_element?.inputType === 'password';
-    const sensitive = Boolean(
-      mcp || credentials || browserDownload || webcam || email || browserSensitive
-      || devops?.needs_sudo_password || devops?.needs_new_password,
-    );
-    // Sensitive actions intentionally cannot be approved directly from a notification.
-    if (decision === 'allow' && sensitive) return;
-    if (!beginConfirmationSubmission(confirmationId)) return;
-    try {
-      const endpoint = email
-        ? '/api/v1/email/approve'
-        : (devops || credentials)
-          ? '/api/v1/devops/approve'
-          : '/api/v1/pc-commands/approve';
-      await api.apiFetch(endpoint, {
-        method: 'POST',
-        body: JSON.stringify({ confirmation_id: confirmationId, approved: decision === 'allow' }),
-      });
-      setDevopsConfirmations(prev => prev.filter(c => c.confirmation_id !== confirmationId));
-      setPendingCredsUpdates(prev => prev.filter(c => c.confirmation_id !== confirmationId));
-      setPcCommandConfirmations(prev => prev.filter(c => c.confirmation_id !== confirmationId));
-      setMcpConfirmations(prev=>prev.filter(c=>c.confirmation_id!==confirmationId));
-      setBrowserActionConfirmations(prev => prev.filter(c => c.confirmation_id !== confirmationId));
-      setBrowserDownloadConfirmations(prev => prev.filter(c => c.confirmation_id !== confirmationId));
-      setFileActionConfirmations(prev => prev.filter(c => c.confirmation_id !== confirmationId));
-      setEditFileLinesConfirmations(prev => prev.filter(c => c.confirmation_id !== confirmationId));
-      setWebcamCaptureConfirmations(prev => prev.filter(c => c.confirmation_id !== confirmationId));
-      setEmailConfirmations(prev => prev.filter(c => c.confirmation_id !== confirmationId));
-      if (decision === 'allow') toast.success(t('chat.toasts.commandApproved'));
-    } catch (error) {
-      toast.error(api.getApiErrorMessage(error, t('chat.toasts.commandApprovalFailed')));
-    } finally {
-      finishConfirmationSubmission(confirmationId);
-    }
-  }, [
-    beginConfirmationSubmission,
-    browserActionConfirmations,
-    browserDownloadConfirmations,
-    devopsConfirmations,
-    editFileLinesConfirmations,
-    emailConfirmations,
-    fileActionConfirmations,
-    finishConfirmationSubmission,
-    pcCommandConfirmations,
-    mcpConfirmations,
-    pendingCredsUpdates,
-    t,
-    webcamCaptureConfirmations,
-  ]);
-
-  useEffect(() => api.onDesktopAction(handleIncomingDesktopAction), [handleIncomingDesktopAction]);
-
-  useEffect(() => window.electronAPI.onNotificationConfirmationAction(({ confirmationId, action }) => {
-    void resolveNotificationConfirmation(confirmationId, action);
-  }), [resolveNotificationConfirmation]);
-
-  useEffect(() => {
-    const removeResolved = window.electronAPI.onBrowserDownloadResolved(({ download_id }) => {
-      if (!download_id) return;
-      setBrowserDownloadConfirmations(prev => prev.filter(c => c.download_id !== download_id));
-    });
-    return () => {
-      removeResolved();
-    };
-  }, []);
+  useEffect(() => api.onDesktopAction(action => handleIncomingDesktopAction(action)), []);
 
   useEffect(() => api.onMapUpdate((data) => {
     openTool('map');
@@ -2382,539 +1745,277 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     }
   }, [viewChatId, t, setSending]);
 
-  // Server-driven room responses (auto / @mentions): stream agent replies
-  // generated by the backend into the open chat, for senders and other room
-  // members alike.
-  const roomEventAgentMsgIds = useRef(new Map<number, {
-    streamId?: string;
-    agentId: number | null;
-    tempId: number;
-    created: boolean;
-    promptId: number | null;
-    promptName: string;
-    promptImageUrl: string | null;
-  }>());
-  useEffect(() => {
-    return api.subscribeRoomEvents((event) => {
-      if (event.type === 'chat_pending_messages_changed') return;
-      if (event.type === 'chat_conversation_worker_ready' || event.type === 'chat_conversation_worker_consumed'
-          || event.type === 'chat_conversation_worker_delivery' || event.type === 'chat_conversation_worker_delivery_failed') {
-        const session = conversationRef.current;
-        if (event.type === 'chat_conversation_worker_ready') {
-          console.info('[conversation-worker] ready received', {
-            chatId: event.chat_id, workerId: event.worker_id,
-            activeChatId: session?.chatId, viewId: desktopView.viewId, reportViewId: event.view_id,
-            ownerMatches: event.owner_user_id === user?.id,
-          });
-        }
-        if (!session || session.chatId !== event.chat_id) return;
-        session.workerRevision++;
-        if (event.type === 'chat_conversation_worker_ready') {
-          if (event.owner_user_id !== user?.id || (event.view_id && event.view_id !== desktopView.viewId)) return;
-          setWorkerReady(ids => ids.includes(event.worker_id) ? ids : [...ids, event.worker_id]);
-        } else if (event.type === 'chat_conversation_worker_consumed' || event.type === 'chat_conversation_worker_delivery_failed') {
-          if (session.delivery?.workerId === event.worker_id) session.delivery = undefined;
-          setWorkerReady(ids => ids.filter(id => id !== event.worker_id));
-        } else if (event.view_id === desktopView.viewId && session.delivery?.requestId === event.voice_request_id) {
-          if (event.status === 'missing') {
-            session.delivery = undefined;
-            setWorkerReady(ids => ids.filter(id => id !== event.worker_id));
-          }
-          if (event.status !== 'started' && voiceRequests.current.get(event.chat_id)?.id === event.voice_request_id)
-            voiceRequests.current.delete(event.chat_id);
-        }
-        return;
-      }
-      // The newspaper reader's temporary chat is invisible to the main UI: no
-      // unread badges, no native notifications, no stream bookkeeping. The
-      // reader consumes its events through api.subscribeRoomEvents().
-      if (api.isNewspaperChat(event.chat_id)) return;
-      // Run before the active-chat guard: messages in background rooms count too.
-      if (
-        event.type === 'chat_user_message_saved'
-        || event.type === 'room_user_message'
-        || (event.type === 'chat_agent_done' && event.result?.message_id)
-      ) {
-        promoteChat(event.chat_id);
-      }
-      // Keep bookkeeping for in-flight room streams even when this chat is not
-      // open, so switching back mid-generation can resume the stream.
-      // Any server event for this chat proves the trigger was picked up —
-      // disarm the send watchdog.
-      clearSendWatchdog(event.chat_id);
-      const failedSnapshot = event.type === 'chat_agent_error' ? roomStreamBuffersRef.current.get(event.chat_id)?.read() : null;
-      if (event.type === 'chat_agent_start' && event.stream_id
-        && roomStreamBuffersRef.current.get(event.chat_id)?.streamId === event.stream_id
-        && (roomStreamBuffersRef.current.get(event.chat_id)?.read()?.sequence ?? 0) > 0) return;
-      if (event.type.startsWith('chat_agent_') || event.type === 'chat_intermediate' || event.type === 'chat_tool_status' || event.type === 'chat_queue_done') {
-        roomStreamRevisionRef.current.set(event.chat_id, (roomStreamRevisionRef.current.get(event.chat_id) ?? 0) + 1);
-      }
-      const regeneration = event.type === 'chat_agent_start'
-        ? syncRegeneration(event.chat_id, event.regenerate_message_id)
-        : regeneratingByChatRef.current.get(event.chat_id);
-      if (event.stream_id && event.type === 'chat_agent_start') {
-        const buffer = new RoomStreamBuffer(event.stream_id);
-        buffer.restore({ stream_id: event.stream_id, sequence: event.sequence ?? 0, content: event.content ?? '',
-          reasoning_content: event.reasoning_content ?? '', intermediate_messages: event.intermediate_messages,
-          is_voice: event.is_voice, initiator_user_id: event.initiator_user_id, view_id: event.view_id,
-          voice_request_id: event.voice_request_id, speech_text: event.speech_text, speech_intermediates: event.speech_intermediates,
-          conversation_worker_result: event.conversation_worker_result,
-          agent_id: event.agent_id, prompt_id: event.prompt_id, prompt_name: event.prompt_name,
-          prompt_image_url: event.prompt_image_url, can_queue_messages: event.can_queue_messages, created_at: event.created_at ?? Math.floor(Date.now() / 1000), regenerate_message_id: event.regenerate_message_id });
-        roomStreamBuffersRef.current.set(event.chat_id, buffer);
-      } else if (event.stream_id && ['chat_agent_token', 'chat_agent_reasoning', 'chat_intermediate', 'chat_tool_status', 'chat_intuition', 'chat_subagent_trace'].includes(event.type)) {
-        let buffer = roomStreamBuffersRef.current.get(event.chat_id);
-        if (!buffer || buffer.streamId !== event.stream_id) {
-          buffer = new RoomStreamBuffer(event.stream_id);
-          roomStreamBuffersRef.current.set(event.chat_id, buffer);
-        }
-        buffer.push(event);
-      } else if (event.type === 'chat_agent_done' || event.type === 'chat_agent_error' || event.type === 'chat_queue_done') {
-        roomStreamBuffersRef.current.delete(event.chat_id);
-        // Background completions must retire the original before the active-chat guard.
-        regeneratingByChatRef.current.delete(event.chat_id);
-      }
-      if (event.type === 'chat_agent_start') {
-        roomEventAgentMsgIds.current.set(event.chat_id, {
-          streamId: event.stream_id,
-          agentId: event.agent_id,
-          tempId: -(Date.now() + 1),
-          created: false,
-          promptId: event.prompt_id ?? null,
-          promptName: event.prompt_name || event.agent_name || 'Chatter',
-          promptImageUrl: event.prompt_image_url ?? null,
+  // Keep one subscription per mounted view. React routes events to the last committed chat and callbacks.
+  const onRoomEvent = React.useEffectEvent((event: api.RoomEvent) => {
+    if (event.type === 'chat_pending_messages_changed') return;
+    if (event.type === 'chat_conversation_worker_ready' || event.type === 'chat_conversation_worker_consumed'
+        || event.type === 'chat_conversation_worker_delivery' || event.type === 'chat_conversation_worker_delivery_failed') {
+      const session = conversationRef.current;
+      if (event.type === 'chat_conversation_worker_ready') {
+        console.info('[conversation-worker] ready received', {
+          chatId: event.chat_id, workerId: event.worker_id,
+          activeChatId: session?.chatId, viewId: desktopView.viewId, reportViewId: event.view_id,
+          ownerMatches: event.owner_user_id === user?.id,
         });
-        roomStreamChatIdsRef.current.add(event.chat_id);
-      } else if (event.type === 'chat_queue_done') {
-        roomEventAgentMsgIds.current.delete(event.chat_id);
-        roomStreamChatIdsRef.current.delete(event.chat_id);
-        const session = conversationRef.current;
-        if (session?.chatId === event.chat_id && session.delivery) {
+      }
+      if (!session || session.chatId !== event.chat_id) return;
+      session.workerRevision++;
+      if (event.type === 'chat_conversation_worker_ready') {
+        if (event.owner_user_id !== user?.id || (event.view_id && event.view_id !== desktopView.viewId)) return;
+        setWorkerReady(ids => ids.includes(event.worker_id) ? ids : [...ids, event.worker_id]);
+      } else if (event.type === 'chat_conversation_worker_consumed' || event.type === 'chat_conversation_worker_delivery_failed') {
+        if (session.delivery?.workerId === event.worker_id) session.delivery = undefined;
+        setWorkerReady(ids => ids.filter(id => id !== event.worker_id));
+      } else if (event.view_id === desktopView.viewId && session.delivery?.requestId === event.voice_request_id) {
+        if (event.status === 'missing') {
           session.delivery = undefined;
-          setWorkerReady(ids => [...ids]);
+          setWorkerReady(ids => ids.filter(id => id !== event.worker_id));
         }
+        if (event.status !== 'started' && voiceRequests.current.get(event.chat_id)?.id === event.voice_request_id)
+          voiceRequests.current.delete(event.chat_id);
       }
+      return;
+    }
+    // The newspaper reader's temporary chat is invisible to the main UI: no
+    // unread badges, no native notifications, no stream bookkeeping. The
+    // reader consumes its events through api.subscribeRoomEvents().
+    if (api.isNewspaperChat(event.chat_id)) return;
+    // Run before the active-chat guard: messages in background rooms count too.
+    if (
+      event.type === 'chat_user_message_saved'
+      || event.type === 'room_user_message'
+      || (event.type === 'chat_agent_done' && event.result?.message_id)
+    ) {
+      promoteChat(event.chat_id);
+    }
+    clearSendWatchdog(event.chat_id);
+    const frame = streams.track(event);
+    if (!frame) return;
+    const { stream, regeneration, snapshot: accumulatedStream, failedSnapshot } = frame;
 
-      if (event.type === 'chat_queue_done') {
-        voiceRequests.current.delete(event.chat_id);
-        if (liveVoice.current?.chatId === event.chat_id && !liveVoice.current.finished) cancelVoiceReply(event.chat_id);
-      } else if (event.type === 'chat_agent_error' && (
-        (event.stream_id && liveVoice.current?.reply.streamId === event.stream_id)
-        || matchesVoiceOrigin(event, user?.id, desktopView.viewId, voiceRequests.current.get(event.chat_id)?.id)
-        || (event.error === 'connection_lost' && event.is_voice && event.view_id === desktopView.viewId
-          && event.voice_request_id && event.voice_request_id === voiceRequests.current.get(event.chat_id)?.id)
-      )) {
-        cancelVoiceReply(event.chat_id);
+    if (event.type === 'chat_queue_done') {
+      const session = conversationRef.current;
+      if (session?.chatId === event.chat_id && session.delivery) {
+        session.delivery = undefined;
+        setWorkerReady(ids => [...ids]);
       }
-      if (event.type === 'chat_agent_done' && event.result?.preferred_model_reset) {
-        setPreferredModel(null);
-        const notice = event.result.model_fallback_notice;
-        if (notice) {
-          toast.info(notice);
-          showNativeNotification({
-            id: `model-selection-reset:${event.owner_user_id}:${event.result.message_id || Date.now()}`,
-            title: 'Chatter',
-            body: notice,
-            chatId: event.chat_id,
-          });
-        }
+      voiceRequests.current.delete(event.chat_id);
+      if (liveVoice.current?.chatId === event.chat_id && !liveVoice.current.finished) cancelVoiceReply(event.chat_id);
+    } else if (event.type === 'chat_agent_error' && (
+      (event.stream_id && liveVoice.current?.reply.streamId === event.stream_id)
+      || matchesVoiceOrigin(event, user?.id, desktopView.viewId, voiceRequests.current.get(event.chat_id)?.id)
+      || (event.error === 'connection_lost' && event.is_voice && event.view_id === desktopView.viewId
+        && event.voice_request_id && event.voice_request_id === voiceRequests.current.get(event.chat_id)?.id)
+    )) {
+      cancelVoiceReply(event.chat_id);
+    }
+    if (event.type === 'chat_agent_done' && event.result?.preferred_model_reset) {
+      setPreferredModel(null);
+      const notice = event.result.model_fallback_notice;
+      if (notice) {
+        toast.info(notice);
+        showNativeNotification({
+          id: `model-selection-reset:${event.owner_user_id}:${event.result.message_id || Date.now()}`,
+          title: 'Chatter',
+          body: notice,
+          chatId: event.chat_id,
+        });
       }
+    }
 
-      if (['room_user_message', 'chat_user_message_saved', 'room_message_edited', 'room_message_deleted'].includes(event.type)) {
-        messageCache.changed(event.chat_id);
-      }
-      if (event.type === 'room_message_variant_changed') {
-        // Our own acknowledgement must not replace an optimistic selection.
-        if (!(variantSwitchBusyRef.current && event.initiator_user_id === user?.id)) messageCache.accept(event.chat_id, event.message);
-      }
-      if (event.type === 'chat_conversation_playback_interrupted') {
-        messageCache.receiveVariants(event.chat_id, [event.message]);
-        if (!variantSwitchBusyRef.current) messageCache.accept(event.chat_id, event.message);
-      }
-      if (event.type === 'chat_subagent_trace' && event.message_id !== undefined) {
-        messageCache.updateSubagentTrace(event.chat_id, event.message_id, event.variant_index ?? 0, event.trace);
-      }
+    updateChatCache(messageCache, event, user?.id, variantSwitchBusyRef.current);
+    if (event.chat_id !== viewChatIdRef.current) {
+      // Background run finished in another chat: light the unread badge
+      // (same as scheduled tasks) and push a native notification with the
+      // bot's reply preview. Aborted runs with nothing saved are ignored.
       if (event.type === 'chat_agent_done') {
-        messageCache.receiveVariants(event.chat_id, event.result?.message_variants ?? []);
-        messageCache.changed(event.chat_id);
+        const res = event.result ?? {};
+        if (!(res.aborted && !res.message_id)) {
+          incrementUnread(event.chat_id);
+          if (res.message_id) notifyAssistantResponse(res.message_id, event.chat_id, res.reply_text ?? '');
+        }
       }
-      if (event.chat_id !== viewChatIdRef.current) {
-        // Background run finished in another chat: light the unread badge
-        // (same as scheduled tasks) and push a native notification with the
-        // bot's reply preview. Aborted runs with nothing saved are ignored.
-        if (event.type === 'chat_agent_done') {
-          const res = event.result ?? {};
-          if (!(res.aborted && !res.message_id)) {
-            incrementUnread(event.chat_id);
-            if (res.message_id) notifyAssistantResponse(res.message_id, event.chat_id, res.reply_text ?? '');
-          }
-        }
-        return;
+      return;
+    }
+    if (accumulatedStream && event.stream_id === accumulatedStream.stream_id
+      && (event.type === 'chat_agent_start' || Number.isSafeInteger(event.sequence))) {
+      syncLiveVoice(event.chat_id, accumulatedStream);
+    }
+    switch (event.type) {
+      case 'room_members_updated': {
+        // Someone joined or left — refresh the room (members + shared agents).
+        void api.getChatRoom(event.chat_id)
+          .then(({ room }) => {
+            if (viewChatIdRef.current === event.chat_id) applyRoom(room);
+          })
+          .catch((error) => console.error('Failed to refresh room members:', error));
+        break;
       }
-      const accumulatedStream = roomStreamBuffersRef.current.get(event.chat_id)?.read();
-      if (accumulatedStream && event.stream_id === accumulatedStream.stream_id
-        && (event.type === 'chat_agent_start' || Number.isSafeInteger(event.sequence))) {
-        syncLiveVoice(event.chat_id, accumulatedStream);
+      case 'room_user_message':
+      case 'chat_user_message_saved':
+      case 'room_message_deleted':
+      case 'room_message_edited':
+      case 'chat_subagent_trace':
+      case 'chat_conversation_playback_interrupted':
+      case 'room_message_variant_changed':
+        applyMessageChange(event, {
+          userId: user?.id, viewId: desktopView.viewId, pending: pendingUserMessageIdByChatRef.current,
+          stream, variantSwitchBusy: variantSwitchBusyRef.current, callChatId: conversationRef.current?.chatId,
+          onVoiceMessage: id => captureSendOrigin(id, conversationCaptionRef.current), setMessages,
+        });
+        break;
+      case 'chat_agent_start': {
+        if (!stream) break;
+        // Show the "typing" dots first; the assistant bubble is created lazily
+        // on the first piece of streamed activity. During regeneration the old
+        // bubble owns this waiting state while its text contracts.
+        setShowTyping(!regeneration);
+        setTypingIdentity(regeneration ? null : { name: stream.promptName, imageUrl: stream.promptImageUrl });
+        setSending(true);
+        setStreamingState('idle');
+        setStreamingMsgId(stream.tempId);
+        break;
       }
-      switch (event.type) {
-        case 'room_members_updated': {
-          // Someone joined or left — refresh the room (members + shared agents).
-          void api.getChatRoom(event.chat_id)
-            .then(({ room }) => {
-              if (viewChatIdRef.current === event.chat_id) applyRoom(room);
-            })
-            .catch((error) => console.error('Failed to refresh room members:', error));
-          break;
+      case 'chat_agent_token':
+      case 'chat_agent_reasoning':
+      case 'chat_intuition':
+      case 'chat_intermediate':
+      case 'chat_tool_status': {
+        if (!stream) break;
+        if (event.type === 'chat_intuition' && (!event.snapshot || event.stream_id !== stream.streamId)) break;
+        if (event.type === 'chat_agent_token') setStreamingState('content');
+        if (event.type === 'chat_agent_reasoning') setStreamingState(state => state === 'idle' ? 'reasoning' : state);
+        setShowTyping(false);
+        setTypingIdentity(null);
+        setMessages(prev => applyStreamActivity(prev, stream, event, accumulatedStream, regeneration));
+        break;
+      }
+      case 'chat_desktop_action': {
+        if (event.action === 'execute_macro' && event.value?.commands) {
+          (window as any).electronAPI?.executeCommands(event.value.commands).catch(console.error);
         }
-        case 'room_user_message': {
-          if (event.sender_user_id === user?.id && (!event.view_id||event.view_id===desktopView.viewId) && pendingUserMessageIdByChatRef.current.has(event.chat_id)) return;
-          setMessages((prev) => event.message_id&&prev.some(message=>message.id===event.message_id)?prev:[...prev, {
-            id: event.message_id ?? -(Date.now()),
-            ...(typeof event.timeline_index === 'number' ? { timeline_index: event.timeline_index } : {}),
-            role: 'user',
-            user_id: event.sender_user_id,
-            content: event.text,
-            created_at: Math.floor(Date.now() / 1000),
-            ...(event.images ? { images: event.images } : {}),
-            ...(event.attachments ? { attachments: event.attachments } : {}),
-            ...(event.questionnaire_response ? { questionnaire_response: event.questionnaire_response } : {}),
-          }]);
-          break;
-        }
-        case 'chat_user_message_saved': {
-          const tempId = event.view_id && event.view_id !== desktopView.viewId
-            ? undefined : pendingUserMessageIdByChatRef.current.get(event.chat_id);
-          const messageId = event.message_id ?? tempId;
-          if (messageId === undefined) break;
-          const fields = {
-            ...(typeof event.timeline_index === 'number' ? { timeline_index: event.timeline_index } : {}),
-            ...(event.images ? { images: event.images } : {}),
-            ...(event.attachments ? { attachments: event.attachments } : {}),
-            ...(event.questionnaire_response ? { questionnaire_response: event.questionnaire_response } : {}),
-          };
-          const text = event.text;
-          // Interrupting a spoken reply skips the optimistic send and arrives here directly.
-          if (tempId === undefined && conversationRef.current?.chatId === event.chat_id
-            && event.view_id === desktopView.viewId && event.sender_user_id === user?.id
-            && text && !event.images?.length && !event.attachments?.length && !event.questionnaire_response) {
-            captureSendOrigin(messageId, conversationCaptionRef.current);
-          }
-          setMessages(previous => {
-            if (messageId !== tempId && previous.some(message => message.id === messageId)) return previous;
-            if (tempId !== undefined && pendingUserMessageIdByChatRef.current.get(event.chat_id) === tempId) {
-              pendingUserMessageIdByChatRef.current.delete(event.chat_id);
-            }
-            if (tempId !== undefined && previous.some(message => message.id === tempId)) {
-              return previous.map(message => message.id === tempId ? { ...message, id: messageId, ...fields } : message);
-            }
-            if (typeof text !== 'string') return previous;
-            return [...previous, {
-              id: messageId, role: 'user', user_id: event.sender_user_id ?? user?.id, content: text,
-              created_at: event.created_at ?? Math.floor(Date.now() / 1000), ...fields,
-            }];
-          });
-          break;
-        }
-        case 'room_message_deleted': {
-          setMessages((prev) => prev.filter((message) => message.id !== event.message_id));
-          break;
-        }
-        case 'room_message_edited': {
-          setMessages((prev) => prev.map((message) => message.id === event.message_id
-            ? { ...message, content: event.content }
-            : message));
-          break;
-        }
-        case 'chat_subagent_trace': {
-          const stream = roomEventAgentMsgIds.current.get(event.chat_id);
-          const id = event.message_id ?? (stream?.streamId === event.stream_id ? stream?.tempId : undefined);
-          if (id !== undefined) {
-            setMessages(prev => prev.map(message => message.id === id
-              && (event.message_id === undefined || (message.variant_index ?? 0) === (event.variant_index ?? 0))
-              ? { ...message, subagents: withSubagentTrace(message.subagents, event.trace) } : message));
-          }
-          break;
-        }
-        case 'chat_conversation_playback_interrupted': {
-          setMessages(prev => prev.map(message => message.id === event.message.id
-            && (message.variant_index ?? 0) === (event.message.variant_index ?? 0) ? event.message : message));
-          break;
-        }
-        case 'room_message_variant_changed': {
-          if (variantSwitchBusyRef.current && event.initiator_user_id === user?.id) break;
-          setMessages((prev) => prev.map((message) => message.id === event.message.id ? event.message : message));
-          break;
-        }
-        case 'chat_agent_start': {
-          const stream = roomEventAgentMsgIds.current.get(event.chat_id);
-          if (!stream) break;
-          // Show the "typing" dots first; the assistant bubble is created lazily
-          // on the first piece of streamed activity. During regeneration the old
-          // bubble owns this waiting state while its text contracts.
-          setShowTyping(!regeneration);
-          setTypingIdentity(regeneration ? null : { name: stream.promptName, imageUrl: stream.promptImageUrl });
-          setSending(true);
-          setStreamingState('idle');
-          setStreamingMsgId(stream.tempId);
-          break;
-        }
-        case 'chat_agent_token': {
-          const stream = roomEventAgentMsgIds.current.get(event.chat_id);
-          if (!stream) break;
-          setStreamingState('content');
-          setShowTyping(false);
-          setTypingIdentity(null);
-          setMessages((prev) => {
-            const current = regeneration ? prev.filter(message => message.id !== regeneration.id) : prev;
-            const exists = current.some((message) => message.id === stream.tempId);
-            const base = exists ? current : [...current, {
-              id: stream.tempId,
-              role: 'assistant' as const,
-              content: '',
-              created_at: Math.floor(Date.now() / 1000),
-              agent_id: event.agent_id,
-              prompt_id: stream.promptId,
-              prompt_name: stream.promptName,
-              prompt_image_url: stream.promptImageUrl,
-              streamingIntuition: accumulatedStream?.intuition,
-            }];
-            return base.map((message) => message.id === stream.tempId
-              ? { ...message, tool_status: null, intermediate_messages: accumulatedStream?.intermediate_messages ?? message.intermediate_messages, work_log: accumulatedStream?.work_log ?? message.work_log, content: accumulatedStream?.content ?? message.content + event.text }
-              : message);
-          });
-          break;
-        }
-        case 'chat_agent_reasoning': {
-          const stream = roomEventAgentMsgIds.current.get(event.chat_id);
-          if (!stream) break;
-          setStreamingState((state) => state === 'idle' ? 'reasoning' : state);
-          setShowTyping(false);
-          setTypingIdentity(null);
-          setMessages((prev) => {
-            const current = regeneration ? prev.filter(message => message.id !== regeneration.id) : prev;
-            const exists = current.some((message) => message.id === stream.tempId);
-            const base = exists ? current : [...current, {
-              id: stream.tempId,
-              role: 'assistant' as const,
-              content: '',
-              created_at: Math.floor(Date.now() / 1000),
-              agent_id: event.agent_id,
-              prompt_id: stream.promptId,
-              prompt_name: stream.promptName,
-              prompt_image_url: stream.promptImageUrl,
-              streamingIntuition: accumulatedStream?.intuition,
-            }];
-            return base.map((message) => message.id === stream.tempId
-              ? { ...message, tool_status: null, intermediate_messages: accumulatedStream?.intermediate_messages ?? message.intermediate_messages, work_log: accumulatedStream?.work_log ?? message.work_log, reasoning_content: accumulatedStream?.reasoning_content ?? `${message.reasoning_content || ''}${event.text}` }
-              : message);
-          });
-          break;
-        }
-        case 'chat_intuition':
-        case 'chat_intermediate':
-        case 'chat_tool_status': {
-          const stream = roomEventAgentMsgIds.current.get(event.chat_id);
-          if (!stream) break;
-          if (event.type === 'chat_intuition' && (!event.snapshot || event.stream_id !== stream.streamId)) break;
-          setShowTyping(false);
-          setTypingIdentity(null);
-          const isToolStatus = event.type === 'chat_tool_status';
-          const text = event.type === 'chat_intuition' ? '' : event.text;
-          setMessages((prev) => {
-            const current = regeneration ? prev.filter(message => message.id !== regeneration.id) : prev;
-            const exists = current.some((message) => message.id === stream.tempId);
-            const base = exists ? current : [...current, {
-              id: stream.tempId,
-              role: 'assistant' as const,
-              content: '',
-              created_at: Math.floor(Date.now() / 1000),
-              agent_id: stream.agentId,
-              prompt_id: stream.promptId,
-              prompt_name: stream.promptName,
-              prompt_image_url: stream.promptImageUrl,
-              streamingIntuition: accumulatedStream?.intuition,
-            }];
-            if (event.type === 'chat_intuition') {
-              return base.map((message) => message.id === stream.tempId
-                ? { ...message, streamingIntuition: event.snapshot }
-                : message);
-            }
-            return base.map((message) => message.id === stream.tempId
-              ? { ...message, tool_status: isToolStatus ? text : null,
-                  work_log: accumulatedStream?.work_log ?? [...(message.work_log ?? []), {type:isToolStatus ? 'activity' as const : 'message' as const,text}],
-                  intermediate_messages: accumulatedStream?.intermediate_messages ?? (isToolStatus ? message.intermediate_messages : [...(message.intermediate_messages ?? []), text.trim()]),
-                  content: isToolStatus ? message.content : accumulatedStream?.content ?? event.content ?? (message.content ? `${message.content}\n\n${text}` : text) }
-              : message);
-          });
-          break;
-        }
-        case 'chat_desktop_action': {
-          if (event.action === 'execute_macro' && event.value?.commands) {
-            (window as any).electronAPI?.executeCommands(event.value.commands).catch(console.error);
-          }
-          handleIncomingDesktopAction(event as any);
-          break;
-        }
-        case 'chat_display_state': {
-          applyAvatarState(event as any);
-          break;
-        }
-        case 'chat_map_update': {
-          openTool('map');
-          dispatchMapData(event as any);
-          break;
-        }
-        case 'chat_dice_roll': {
-          finishDiceRoll(event.roll);
-          break;
-        }
-        case 'chat_agent_done': {
-          const stream = roomEventAgentMsgIds.current.get(event.chat_id);
-          roomEventAgentMsgIds.current.delete(event.chat_id);
-          const tempId = stream?.tempId;
-          const res = event.result ?? {};
-          if (res.aborted && liveVoice.current && liveVoice.current.reply.streamId === event.stream_id) cancelVoiceReply(event.chat_id);
-          // Stopped by a participant with nothing saved — drop the temp
-          // bubble instead of replacing it with an empty id=0 message.
-          if (res.aborted && !res.message_id) {
-            if (tempId !== undefined) {
-              setMessages((prev) => res.connection_error
-                ? prev.map(message => message.id === tempId ? interruptedMessage(message, res.connection_error) : message)
-                : prev.filter((message) => message.id !== tempId));
-            }
-            if (regeneration) {
-              setMessages(prev => prev.some(message => message.id === regeneration.id) ? prev : [...prev, regeneration]);
-            }
-            setStreamingState('done');
-            setStreamingMsgId(null);
-            setShowTyping(false);
-            break;
-          }
-          const generatedImages: api.MessageImage[] | undefined = res.generated_images?.length
-            ? res.generated_images.map((image: any) => ({
-                url: image.image_url || `data:image/png;base64,${image.image_base64}`,
-                type: 'generated' as const,
-              }))
-            : undefined;
-          const responseImages = res.response_images ?? generatedImages;
-          const finalMessage: api.Message = {
-            id: res.message_id,
-            ...(typeof res.message_timeline_index === 'number' ? { timeline_index: res.message_timeline_index } : {}),
-            role: 'assistant',
-            user_id: event.owner_user_id,
-            content: res.reply_text ?? '',
-            ...(res.connection_error && !res.reply_text?.includes(res.connection_error) ? { stream_error: res.connection_error } : {}),
-            created_at: Math.floor(Date.now() / 1000),
-            reasoning_content: res.reasoning_content ?? null,
-            tool_calls: res.tool_calls ?? null,
-            intermediate_messages: res.intermediate_messages ?? [],
-            work_log: res.work_log,
-            images: responseImages,
-            attachments: res.response_attachments ?? undefined,
-            subagents: res.subagents ?? null,
-            prompt_id: res.prompt_id ?? null,
-            prompt_name: res.prompt_name ?? null,
-            prompt_image_url: res.prompt_image_url ?? null,
-            agent_id: event.agent_id,
-            model_name: res.model_name ?? null,
-            provider_name: res.provider_name ?? null,
-            usage: res.message_usage ?? null,
-            variant_index: res.variant_index ?? 0,
-            variant_count: res.variant_count ?? 1,
-            ...(typeof res.token_count === 'number' ? { token_count: res.token_count } : {}),
-            ...(typeof res.reasoning_tokens === 'number' ? { reasoning_tokens: res.reasoning_tokens } : {}),
-          };
-          const cachedFinal = messageCache.read(event.chat_id)?.messages.find(message => message.id === finalMessage.id
-            && (message.variant_index ?? 0) === finalMessage.variant_index && message.content === finalMessage.content);
-          if (cachedFinal?.audio) finalMessage.audio = cachedFinal.audio;
-          messageCache.accept(event.chat_id, finalMessage);
-          const request = voiceRequests.current.get(event.chat_id);
-          const voiceKey = event.stream_id ?? `${res.message_id}:${finalMessage.variant_index}`;
-          if (!res.aborted && request && res.message_id && typeof res.final_reply_text === 'string'
-            && matchesVoiceOrigin(event, user?.id, desktopView.viewId, request.id) && !request.completed.has(voiceKey)) {
-            request.completed.add(voiceKey);
-            const currentVoice = liveVoice.current;
-            if (event.stream_id && (event.voice_request_id || currentVoice?.reply.streamId === event.stream_id)) {
-              if (currentVoice && currentVoice.reply.streamId !== event.stream_id && !currentVoice.finished) currentVoice.reply.stop();
-              const reply = currentVoice?.reply.streamId === event.stream_id ? currentVoice.reply
-                : createVoiceReply(event.chat_id, event.stream_id);
-              liveVoice.current = { chatId: event.chat_id, reply, finished: true };
-              const intermediates = Array.isArray(res.intermediate_messages) ? res.intermediate_messages.filter((text: unknown): text is string => typeof text === 'string') : [];
-              void reply.finish(finalMessage.id, res.speech_text ?? res.final_reply_text, res.speech_intermediates ?? intermediates, finalMessage.content).then(audio => {
-                if (!audio || !composerMountedRef.current || messageCacheRef.current !== messageCache) return;
-                const sameVariant = (message: api.Message) => message.id === finalMessage.id
-                  && (message.variant_index ?? 0) === finalMessage.variant_index && message.content === finalMessage.content;
-                const cached = messageCache.read(event.chat_id)?.messages.find(sameVariant);
-                if (cached) messageCache.accept(event.chat_id, { ...cached, audio });
-                if (viewChatIdRef.current === event.chat_id) setMessages(prev => prev.map(message => sameVariant(message) ? { ...message, audio } : message));
-              }).catch(error => console.warn('[TTS] live speech save failed', error));
-            } else if (res.final_reply_text.trim()) {
-              legacyVoiceMessage.current = { chatId: event.chat_id, messageId: finalMessage.id };
-              ttsSpeak(finalMessage.id, res.final_reply_text);
-            }
-          }
-          setMessages((prev) => {
-            const withoutTemp = tempId === undefined ? prev : prev.filter((message) => message.id !== tempId);
-            return withoutTemp.some((message) => message.id === finalMessage.id)
-              ? withoutTemp.map((message) => message.id === finalMessage.id ? finalMessage : message)
-              : [...withoutTemp, finalMessage];
-          });
-          // Pixel-art media becomes readable only after the assistant message
-          // has been persisted and the image is associated with this chat.
-          if (res.display_state?.mode === 'media' && res.display_state.media_url) {
-            applyAvatarState(res.display_state);
-          }
-          setStreamingState('done');
-          setStreamingMsgId(null);
-          setShowTyping(false);
-          setTypingIdentity(null);
-          if (res.message_id) notifyAssistantResponse(res.message_id, event.chat_id, finalMessage.content);
-          refreshContextTokens(event.chat_id);
-          break;
-        }
-        case 'chat_agent_error': {
-          if (pendingActivityRef.current.delete(event.chat_id)) void loadChats();
-          const stream = roomEventAgentMsgIds.current.get(event.chat_id);
-          roomEventAgentMsgIds.current.delete(event.chat_id);
-          const updating = event.error === 'server_update_in_progress';
-          const error = updating ? t('chat.desktopConnection.updating') : event.message ?? t('chat.room.agentError', { error: event.error });
-          if (stream) {
-            setMessages((prev) => {
-              const existing = prev.find(message => message.id === stream.tempId);
-              const partial: ChatPageMessage = interruptedMessage({ ...(existing ?? {
-                id: stream.tempId, role: 'assistant', content: failedSnapshot?.content ?? '',
-                reasoning_content: failedSnapshot?.reasoning_content ?? null,
-                work_log: failedSnapshot?.work_log, intermediate_messages: failedSnapshot?.intermediate_messages,
-                created_at: failedSnapshot?.created_at ?? Math.floor(Date.now() / 1000),
-                prompt_name: stream.promptName, prompt_image_url: stream.promptImageUrl,
-              }) }, error);
-              return existing ? prev.map(message => message.id === stream.tempId ? partial : message) : [...prev, partial];
-            });
+        handleIncomingDesktopAction(event as any);
+        break;
+      }
+      case 'chat_display_state': {
+        applyAvatarState(event as any);
+        break;
+      }
+      case 'chat_map_update': {
+        openTool('map');
+        dispatchMapData(event as any);
+        break;
+      }
+      case 'chat_dice_roll': {
+        finishDiceRoll(event.roll);
+        break;
+      }
+      case 'chat_agent_done': {
+        const tempId = stream?.tempId;
+        const res = event.result ?? {};
+        if (res.aborted && liveVoice.current && liveVoice.current.reply.streamId === event.stream_id) cancelVoiceReply(event.chat_id);
+        // Stopped by a participant with nothing saved — drop the temp
+        // bubble instead of replacing it with an empty id=0 message.
+        if (res.aborted && !res.message_id) {
+          if (tempId !== undefined) {
+            setMessages((prev) => res.connection_error
+              ? prev.map(message => message.id === tempId ? interruptedMessage(message, res.connection_error) : message)
+              : prev.filter((message) => message.id !== tempId));
           }
           if (regeneration) {
             setMessages(prev => prev.some(message => message.id === regeneration.id) ? prev : [...prev, regeneration]);
           }
-          setSending(false);
           setStreamingState('done');
           setStreamingMsgId(null);
           setShowTyping(false);
-          setTypingIdentity(null);
-          if (updating) toast.info(error, updateNoticeOptions);
-          else toast.error(error);
           break;
         }
-        case 'chat_queue_done': {
-          roomEventAgentMsgIds.current.delete(event.chat_id);
-          setSending(false);
-          setShowTyping(false);
-          setTypingIdentity(null);
-          setStreamingState('done');
-          setStreamingMsgId(null);
-          break;
+        const finalMessage = completedChatMessage(event, messageCache);
+        messageCache.accept(event.chat_id, finalMessage);
+        const request = voiceRequests.current.get(event.chat_id);
+        const voiceKey = event.stream_id ?? `${res.message_id}:${finalMessage.variant_index}`;
+        if (!res.aborted && request && res.message_id && typeof res.final_reply_text === 'string'
+          && matchesVoiceOrigin(event, user?.id, desktopView.viewId, request.id) && !request.completed.has(voiceKey)) {
+          request.completed.add(voiceKey);
+          const currentVoice = liveVoice.current;
+          if (event.stream_id && (event.voice_request_id || currentVoice?.reply.streamId === event.stream_id)) {
+            if (currentVoice && currentVoice.reply.streamId !== event.stream_id && !currentVoice.finished) currentVoice.reply.stop();
+            const reply = currentVoice?.reply.streamId === event.stream_id ? currentVoice.reply
+              : createVoiceReply(event.chat_id, event.stream_id);
+            liveVoice.current = { chatId: event.chat_id, reply, finished: true };
+            const intermediates = Array.isArray(res.intermediate_messages) ? res.intermediate_messages.filter((text: unknown): text is string => typeof text === 'string') : [];
+            void reply.finish(finalMessage.id, res.speech_text ?? res.final_reply_text, res.speech_intermediates ?? intermediates, finalMessage.content).then(audio => {
+              if (!audio || !composerMountedRef.current || messageCacheRef.current !== messageCache) return;
+              const sameVariant = (message: api.Message) => message.id === finalMessage.id
+                && (message.variant_index ?? 0) === finalMessage.variant_index && message.content === finalMessage.content;
+              const cached = messageCache.read(event.chat_id)?.messages.find(sameVariant);
+              if (cached) messageCache.accept(event.chat_id, { ...cached, audio });
+              if (viewChatIdRef.current === event.chat_id) setMessages(prev => prev.map(message => sameVariant(message) ? { ...message, audio } : message));
+            }).catch(error => console.warn('[TTS] live speech save failed', error));
+          } else if (res.final_reply_text.trim()) {
+            legacyVoiceMessage.current = { chatId: event.chat_id, messageId: finalMessage.id };
+            ttsSpeak(finalMessage.id, res.final_reply_text);
+          }
         }
+        setMessages((prev) => {
+          const withoutTemp = tempId === undefined ? prev : prev.filter((message) => message.id !== tempId);
+          return withoutTemp.some((message) => message.id === finalMessage.id)
+            ? withoutTemp.map((message) => message.id === finalMessage.id ? finalMessage : message)
+            : [...withoutTemp, finalMessage];
+        });
+        // Pixel-art media becomes readable only after the assistant message
+        // has been persisted and the image is associated with this chat.
+        if (res.display_state?.mode === 'media' && res.display_state.media_url) {
+          applyAvatarState(res.display_state);
+        }
+        setStreamingState('done');
+        setStreamingMsgId(null);
+        setShowTyping(false);
+        setTypingIdentity(null);
+        if (res.message_id) notifyAssistantResponse(res.message_id, event.chat_id, finalMessage.content);
+        refreshContextTokens(event.chat_id);
+        break;
       }
-    });
-  }, [user?.id, desktopView.viewId, captureSendOrigin, notifyAssistantResponse, refreshContextTokens, t, cancelVoiceReply, createVoiceReply, syncLiveVoice, syncRegeneration, clearSendWatchdog, applyAvatarState, promoteChat, messageCache, setMessages, setSending, setShowTyping, setTypingIdentity]);
+      case 'chat_agent_error': {
+        if (pendingActivityRef.current.delete(event.chat_id)) void loadChats();
+        const updating = event.error === 'server_update_in_progress';
+        const error = updating ? t('chat.desktopConnection.updating') : event.message ?? t('chat.room.agentError', { error: event.error });
+        if (stream) {
+          setMessages((prev) => {
+            const existing = prev.find(message => message.id === stream.tempId);
+            const partial: ChatPageMessage = interruptedMessage({ ...(existing ?? {
+              id: stream.tempId, role: 'assistant', content: failedSnapshot?.content ?? '',
+              reasoning_content: failedSnapshot?.reasoning_content ?? null,
+              work_log: failedSnapshot?.work_log, intermediate_messages: failedSnapshot?.intermediate_messages,
+              created_at: failedSnapshot?.created_at ?? Math.floor(Date.now() / 1000),
+              prompt_name: stream.promptName, prompt_image_url: stream.promptImageUrl,
+            }) }, error);
+            return existing ? prev.map(message => message.id === stream.tempId ? partial : message) : [...prev, partial];
+          });
+        }
+        if (regeneration) {
+          setMessages(prev => prev.some(message => message.id === regeneration.id) ? prev : [...prev, regeneration]);
+        }
+        setSending(false);
+        setStreamingState('done');
+        setStreamingMsgId(null);
+        setShowTyping(false);
+        setTypingIdentity(null);
+        if (updating) toast.info(error, updateNoticeOptions);
+        else toast.error(error);
+        break;
+      }
+      case 'chat_queue_done': {
+        setSending(false);
+        setShowTyping(false);
+        setTypingIdentity(null);
+        setStreamingState('done');
+        setStreamingMsgId(null);
+        break;
+      }
+    }
+  });
+  useEffect(() => api.subscribeRoomEvents(event => onRoomEvent(event)), []);
 
   const prepareComposerAttachments = useCallback(() => {
     if (attachedImages.length > maxImageCount) {
@@ -3031,7 +2132,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     }
     return true;
 
-  }, [notifyIfUpdating, captureSendOrigin, expectedTypingIdentity, inputDraft, sending, viewChatId, desktopView.viewId, cancelVoiceReply, attachedImages, attachedDocuments, prepareComposerAttachments, preferredModel, handleIncomingDesktopAction, diceRollEnabled, startDiceRollAnimation, finishDiceRoll, diceStatus, diceMode, applyAvatarState, t, roomCreated, armSendWatchdog, clearSendWatchdog, setInput, setAttachedImages, setAttachedDocuments, setMessages, setSending, setShowTyping, setTypingIdentity]);
+  }, [notifyIfUpdating, captureSendOrigin, expectedTypingIdentity, inputDraft, sending, viewChatId, desktopView.viewId, cancelVoiceReply, attachedImages, attachedDocuments, prepareComposerAttachments, preferredModel, diceRollEnabled, startDiceRollAnimation, finishDiceRoll, diceStatus, diceMode, applyAvatarState, t, roomCreated, armSendWatchdog, clearSendWatchdog, setInput, setAttachedImages, setAttachedDocuments, setMessages, setSending, setShowTyping, setTypingIdentity]);
 
   const handleQuestionnaireSubmit = useCallback(async (submission: QuestionnaireSubmission) => {
     if (!viewChatId || sending) throw new Error('chat_busy');
@@ -3361,7 +2462,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
       },
       onVoiceActivity: () => {
         if (!current()) return;
-        const stream = roomStreamBuffersRef.current.get(conversation.chatId)?.read();
+        const stream = streams.snapshot(conversation.chatId);
         const audible = audibleVoice.current;
         const phase = audible?.chatId === conversation.chatId ? audible.reply.playbackPhase() : 'idle';
         const live = liveVoice.current;
@@ -3384,7 +2485,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
         try {
           const text = (await finishVoiceRecording(blob, current)).trim();
           if (current() && !conversation.muted && conversation.speaking) {
-            const stream = roomStreamBuffersRef.current.get(conversation.chatId)?.read();
+            const stream = streams.snapshot(conversation.chatId);
             const turn = conversation.finish(text, stream?.can_queue_messages ? stream.stream_id : undefined);
             if (turn) {
               cancelVoiceReply(conversation.chatId);
@@ -3534,36 +2635,6 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     return () => { unsubscribe?.(); void window.electronAPI.setVoiceTray?.(desktopView.viewId, null); };
   }, [conversationActive, desktopView.viewId, toggleConversationMic, cancelRecording]);
 
-  useEffect(() => {
-    const containsFiles = (event: DragEvent) => Array.from(event.dataTransfer?.types ?? []).includes('Files');
-    const handleWindowDragOver = (event: DragEvent) => {
-      if (!containsFiles(event)) return;
-      event.preventDefault();
-      if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
-    };
-    const clearWindowDrag = (event: DragEvent) => {
-      if (containsFiles(event)) event.preventDefault();
-      setDraggingFiles(false);
-    };
-
-    window.addEventListener('dragover', handleWindowDragOver);
-    window.addEventListener('drop', clearWindowDrag);
-    window.addEventListener('dragend', clearWindowDrag);
-    return () => {
-      window.removeEventListener('dragover', handleWindowDragOver);
-      window.removeEventListener('drop', clearWindowDrag);
-      window.removeEventListener('dragend', clearWindowDrag);
-    };
-  }, []);
-
-  const canDropFiles = !attachmentsBlocked && !confirmationComposer.comment && !preparingAttachments;
-  const handleFileDrag = (event: React.DragEvent) => {
-    if (!canDropFiles || !event.dataTransfer.types.includes('Files')) return;
-    event.preventDefault();
-    event.dataTransfer.dropEffect = 'copy';
-    setDraggingFiles(true);
-  };
-
   const handleDroppedFiles = useCallback(async (files: FileList) => {
     if (attachmentsBlocked || files.length === 0) return;
     const result = await prepareAttachmentFiles(files, {
@@ -3582,6 +2653,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
       toast.error(t(result.error.key, result.error.values ?? {}));
     }
   }, [attachedImageBytes, attachedImages.length, maxImageBytes, maxImageCount, attachmentsBlocked, t, setAttachedImages, setAttachedDocuments]);
+  const composerDrop = useComposerDrop(!attachmentsBlocked && !confirmationComposer.comment && !preparingAttachments, handleDroppedFiles);
 
   const handleAttachFromModal = useCallback((items: { images: ImageItem[]; documents: DocumentItem[] }) => {
     if (items.images.length > 0) {
@@ -3887,7 +2959,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     if (!userText) return;
 
     // The original stays in the list until the first piece of activity.
-    regeneratingByChatRef.current.set(viewChatId, original);
+    streams.regenerating.set(viewChatId, original);
     setSending(true);
     setTypingIdentity(null);
     setShowTyping(false);
@@ -3904,13 +2976,13 @@ function DesktopChatPage({viewId}:{viewId:string}) {
       dice_mode: diceMode,
       agentId: original.agent_id ?? undefined,
     }).catch(() => false);
-    if (!delivered && regeneratingByChatRef.current.get(viewChatId) === original) {
+    if (!delivered && streams.regenerating.get(viewChatId) === original) {
       clearSendWatchdog(viewChatId);
-      regeneratingByChatRef.current.delete(viewChatId);
+      streams.regenerating.delete(viewChatId);
       setSending(false);
       toast.error(t('chat.connectionLostBeforeSend'));
     }
-  }, [notifyIfUpdating, viewChatId, desktopView.viewId, sending, messages, preferredModel, diceMode, t, armSendWatchdog, clearSendWatchdog, setSending, setShowTyping, setTypingIdentity]);
+  }, [streams, notifyIfUpdating, viewChatId, desktopView.viewId, sending, messages, preferredModel, diceMode, t, armSendWatchdog, clearSendWatchdog, setSending, setShowTyping, setTypingIdentity]);
 
   const handleActivateVariant = useCallback(async (messageId: number, variantIndex: number) => {
     if (!viewChatId || variantSwitchBusyRef.current || sending || variantIndex < 0) return;
@@ -4287,10 +3359,6 @@ function DesktopChatPage({viewId}:{viewId:string}) {
     };
   }, []);
 
-  const resolveImageUrl = useCallback((url: string, thumbnailWidth?: number) => (
-    api.resolveAuthenticatedAssetUrl(url, { width: thumbnailWidth })
-  ), []);
-
   const handleDownloadImage = useCallback(async (src: string) => {
     try {
       if (await saveImageFile(src)) toast.success(t('chat.toasts.imageSaved'));
@@ -4299,36 +3367,6 @@ function DesktopChatPage({viewId}:{viewId:string}) {
       toast.error(t('chat.toasts.imageSaveFailed'));
     }
   }, [t]);
-
-  const handleOpenEmailAttachment = useCallback((attachment: {
-    url: string;
-    name: string;
-    mime_type: string;
-    size_bytes: number;
-  }) => {
-    if (attachment.mime_type.toLowerCase().startsWith('image/')) {
-      openMessageImage(resolveImageUrl(attachment.url));
-      return;
-    }
-
-    const existingAttachment = messages
-      .flatMap(message => message.attachments || [])
-      .find(candidate => candidate.url === attachment.url);
-
-    const encodedFilename = attachment.url.split('/').pop()?.split(/[?#]/)[0] || attachment.name;
-    let filename = encodedFilename;
-    try {
-      filename = decodeURIComponent(encodedFilename);
-    } catch {
-      // Keep the encoded filename when the URL contains malformed escaping.
-    }
-
-    openAttachment({
-      ...attachment,
-      filename: existingAttachment?.filename || filename,
-      extracted_text: existingAttachment?.extracted_text || '',
-    });
-  }, [messages, resolveImageUrl, openMessageImage, openAttachment]);
 
   const handleDeleteImage = useCallback(async (messageId: number, url: string) => {
     try {
@@ -4929,867 +3967,8 @@ function DesktopChatPage({viewId}:{viewId:string}) {
       onResolved={() => setWidgetProposals(items => items.filter(item => item.proposal_id !== proposal.proposal_id))} />),
     ...appearanceProposals.filter(proposal => proposal.profile.id !== appearancePreview?.id)
       .map(proposal=><AppearanceConfirmation key={proposal.proposal_id} proposal={proposal} onResolved={()=>setAppearanceProposals(items=>items.filter(item=>item.proposal_id!==proposal.proposal_id))}/>),
-    ...pendingRunbooks.map(rb => (
-      <ConfirmationCard
-        key={rb.id}
-        id={rb.id}
-        title={t('chat.runbook.title')}
-        summary={rb.title}
-        icon={<Icon name="book" size={16} />}
-        expandable
-        expandLabel={t('chat.runbook.expand')}
-        actions={<>
-          <button
-            type="button"
-            className={s.suggestMacroSaveBtn}
-            onClick={async () => {
-              try {
-                await api.apiFetch('/api/v1/devops/runbooks', {
-                  method: 'POST',
-                  body: JSON.stringify({
-                    title: rb.title,
-                    content: rb.content,
-                    commands: rb.commands,
-                  }),
-                });
-                toast.success(t('chat.toasts.runbookSaved'));
-                setPendingRunbooks(prev => prev.filter(item => item.id !== rb.id));
-              } catch {
-                toast.error(t('chat.toasts.runbookSaveFailed'));
-              }
-            }}
-          >
-            {t('common.save')}
-          </button>
-          <button
-            type="button"
-            className={s.suggestMacroDismissBtn}
-            onClick={() => setPendingRunbooks(prev => prev.filter(item => item.id !== rb.id))}
-          >
-            {t('common.reject')}
-          </button>
-        </>}
-        reviewAction={RUNBOOK_COMMAND_TOOLS_ENABLED && rb.commands.length > 0 && (
-          <button
-            type="button"
-            className={s.suggestMacroSaveBtn}
-            disabled={rb._reviewing}
-            style={{ background: 'var(--bg-modal-hover)', color: 'var(--text-primary)', border: '1px solid var(--border-input)' }}
-            onClick={async () => {
-              setPendingRunbooks(prev => prev.map(item => item.id === rb.id ? { ...item, _reviewing: true } : item));
-              try {
-                const res = await api.apiFetch<{ verdict: string }>('/api/v1/devops/runbooks/review-commands', {
-                  method: 'POST',
-                  body: JSON.stringify({ commands: rb.commands }),
-                });
-                setPendingRunbooks(prev => prev.map(item => item.id === rb.id
-                  ? { ...item, _reviewing: false, _verdict: res.verdict } : item));
-              } catch (err) {
-                toast.error(api.getApiErrorMessage(err, t('chat.toasts.commandsReviewFailed')));
-                setPendingRunbooks(prev => prev.map(item => item.id === rb.id ? { ...item, _reviewing: false } : item));
-              }
-            }}
-          >
-            {rb._reviewing ? t('chat.confirm.reviewing') : t('chat.confirm.review')}
-          </button>
-        )}
-      >
-        <div className={s.suggestMacroName}>{rb.title}</div>
-        <div className={s.suggestRunbookContent}><MarkdownRenderer content={rb.content} /></div>
-        {RUNBOOK_COMMAND_TOOLS_ENABLED && rb.commands.length > 0 && (
-          <div className={s.suggestMacroCommands}>
-            {rb.commands.map((command, index) => <code key={index} className={s.suggestMacroCmd}>{command}</code>)}
-          </div>
-        )}
-        {RUNBOOK_COMMAND_TOOLS_ENABLED && rb._verdict && (
-          <div style={{ color: 'var(--text-muted)', padding: 'calc(8px * var(--appearance-density, 1))', background: 'var(--bg-modal-hover)', borderRadius: 'var(--appearance-radius, 6px)', marginTop: '6px' }}>
-            <MarkdownRenderer content={rb._verdict} />
-          </div>
-        )}
-      </ConfirmationCard>
-    )),
-    ...mcpConfirmations.map(conf=><McpConfirmationCard
-      key={conf.confirmation_id} id={conf.confirmation_id} title={t(
-        conf.operation==='install'
-          ? (conf.target==='streamable-http'?'mcp.installApproval.remoteTitle':'mcp.installApproval.title'):
-        conf.operation==='install_config'?'mcp.authApproval.localTitle':
-        conf.operation==='authorize'?'mcp.authApproval.remoteTitle':
-        conf.operation==='config_read'?'mcp.configApproval.read':
-        conf.operation==='config_update'?'mcp.configApproval.update':'mcp.approvals.title'
-      )}
-      summary={conf.server_name+' / '+conf.target} confirmation={conf}
-      onResolved={id=>setMcpConfirmations(previous=>previous.filter(item=>item.confirmation_id!==id))}/>),
-    ...pendingChatLinks.map(link => {
-      const id = `chat-link-${link.chat_id}`;
-      const dismiss = () => setPendingChatLinks(previous => previous.filter(item => item.chat_id !== link.chat_id));
-      return (
-        <ConfirmationCard
-          key={id}
-          id={id}
-          title={t('chat.chatLink.title')}
-          summary={link.title}
-          icon={<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-          </svg>}
-          actions={<>
-            <button type="button" className={s.suggestMacroSaveBtn} onClick={() => {
-              setViewChatId(link.chat_id);
-
-              dismiss();
-            }}>{t('chat.chatLink.open')}</button>
-            <button type="button" className={s.suggestMacroDismissBtn} onClick={dismiss}>{t('common.reject')}</button>
-          </>}
-        >
-          <div className={s.suggestMacroName}>{link.title}</div>
-        </ConfirmationCard>
-      );
-    }),
-...devopsConfirmations.map((conf, confIdx) => (
-                <ConfirmationCard key={conf.confirmation_id} id={conf.confirmation_id} title={t('chat.confirm.commandTitle')} summary={conf.command} icon={<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--accent-icon)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                      <rect x="2" y="2" width="20" height="20" rx="2" ry="2" />
-                      <path d="M7 15h0M12 15h0M17 15h0" />
-                    </svg>}
- actions={<><button
-                      className={s.suggestMacroSaveBtn}
-                      disabled={submittingConfirmationIds.has(conf.confirmation_id)}
-                      onClick={async () => {
-                        const body: Record<string, unknown> = {
-                          confirmation_id: conf.confirmation_id,
-                          approved: true,
-                        };
-                        if (conf.needs_sudo_password) {
-                          if (!conf.sudo_password?.trim()) {
-                            toast.error(t('chat.toasts.enterSudoPassword'));
-                            return;
-                          }
-                          body.sudo_password = conf.sudo_password;
-                          body.save_sudo_password = conf.save_sudo_password === true;
-                        }
-                        if (conf.needs_new_password) {
-                          if (!conf.new_password?.trim()) {
-                            toast.error(t('chat.toasts.enterNewPassword'));
-                            return;
-                          }
-                          body.new_password = conf.new_password;
-                        }
-                        if (!beginConfirmationSubmission(conf.confirmation_id)) return;
-                        try {
-                          await api.apiFetch('/api/v1/devops/approve', {
-                            method: 'POST',
-                            body: JSON.stringify(body),
-                          });
-                          toast.success(t('chat.toasts.commandApproved'));
-                          setDevopsConfirmations(prev => prev.filter(c => c.confirmation_id !== conf.confirmation_id));
-                        } catch {
-                          toast.error(t('chat.toasts.commandApprovalFailed'));
-                        } finally {
-                          finishConfirmationSubmission(conf.confirmation_id);
-                        }
-                      }}
-                    >
-                      {t('chat.confirm.allow')}
-                    </button>
-<RejectWithComment
-                      className={s.suggestMacroDismissBtn}
-                      disabled={submittingConfirmationIds.has(conf.confirmation_id)}
-                      onReject={async (comment) => {
-                        if (!beginConfirmationSubmission(conf.confirmation_id)) return;
-                        try {
-                          await api.apiFetch('/api/v1/devops/approve', {
-                            method: 'POST',
-                            body: JSON.stringify({ confirmation_id: conf.confirmation_id, approved: false, rejection_comment: comment }),
-                          });
-                          setDevopsConfirmations(prev => prev.filter(c => c.confirmation_id !== conf.confirmation_id));
-                        } catch {
-                          toast.error(t('chat.toasts.commandApprovalFailed'));
-                        } finally {
-                          finishConfirmationSubmission(conf.confirmation_id);
-                        }
-                      }}
-                    /></>} extraActions={<><button
-                      className={s.suggestMacroSaveBtn}
-                      disabled={submittingConfirmationIds.has(conf.confirmation_id)}
-                      style={{ background: 'var(--bg-modal-hover)', color: 'var(--text-primary)', border: '1px solid var(--border-input)' }}
-                      onClick={async () => {
-                        if (conf.needs_sudo_password && !conf.sudo_password?.trim()) {
-                          toast.error(t('chat.toasts.enterSudoPassword'));
-                          return;
-                        }
-                        if (conf.needs_new_password && !conf.new_password?.trim()) {
-                          toast.error(t('chat.toasts.enterNewPassword'));
-                          return;
-                        }
-                        if (!beginConfirmationSubmission(conf.confirmation_id)) return;
-                        try {
-                          // Create auto-approve policy for this exact command
-                          const escapedCmd = conf.command.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-                          await api.apiFetch(`/api/v1/devops/servers/${conf.server_id}/policies`, {
-                            method: 'POST',
-                            body: JSON.stringify({ pattern: `^${escapedCmd}$`, auto_approve: true }),
-                          });
-                          // Also approve current command
-                          const body: Record<string, unknown> = { confirmation_id: conf.confirmation_id, approved: true };
-                          if (conf.needs_sudo_password) {
-                            body.sudo_password = conf.sudo_password;
-                            body.save_sudo_password = conf.save_sudo_password === true;
-                          }
-                          if (conf.needs_new_password) {
-                            body.new_password = conf.new_password;
-                          }
-                          await api.apiFetch('/api/v1/devops/approve', {
-                            method: 'POST',
-                            body: JSON.stringify(body),
-                          });
-                          toast.success(t('chat.toasts.commandAlwaysApproved'));
-                          setDevopsConfirmations(prev => prev.filter(c => c.confirmation_id !== conf.confirmation_id));
-                        } catch {
-                          toast.error(t('chat.toasts.policySaveFailed'));
-                        } finally {
-                          finishConfirmationSubmission(conf.confirmation_id);
-                        }
-                      }}
-                    >
-                      {t('chat.confirm.alwaysAllow')}
-                    </button></>} reviewAction={<><button
-                      className={s.suggestMacroSaveBtn}
-                      disabled={conf._reviewing || submittingConfirmationIds.has(conf.confirmation_id)}
-                      style={{ background: 'var(--bg-modal-hover)', color: 'var(--text-primary)', border: '1px solid var(--border-input)', opacity: conf._reviewing || submittingConfirmationIds.has(conf.confirmation_id) ? 0.6 : 1, minWidth: '80px' }}
-                      onClick={async () => {
-                        setDevopsConfirmations(prev => prev.map((c, i) => i === confIdx ? { ...c, _reviewing: true } : c));
-                        try {
-                          const res = await api.apiFetch<{ verdict: string }>('/api/v1/devops/runbooks/review-commands', {
-                            method: 'POST',
-                            body: JSON.stringify({ commands: [conf.command] }),
-                          });
-                          setDevopsConfirmations(prev => prev.map((c, i) => i === confIdx ? { ...c, _reviewing: false, _verdict: res.verdict } : c));
-                        } catch (err) {
-                          toast.error(api.getApiErrorMessage(err, t('chat.toasts.commandReviewFailed')));
-                          setDevopsConfirmations(prev => prev.map((c, i) => i === confIdx ? { ...c, _reviewing: false } : c));
-                        }
-                      }}
-                    >
-                      {conf._reviewing ? t('chat.confirm.reviewing') : t('chat.confirm.review')}
-                    </button></>}><div className={s.suggestMacroName}>{conf.server_name}</div><div style={{ fontSize: 'calc(11px * var(--appearance-ui-scale, 1))', color: 'var(--text-muted)', marginBottom: '6px' }}>{conf.host}</div><div className={s.suggestMacroCommands}>
-                    {conf.description && <p className={s.roomCommandDescription}>{conf.description}</p>}
-                    <code className={s.suggestMacroCmd}>{conf.command}</code>
-                  </div>{conf.assessment && <CommandAssessment assessment={conf.assessment} />}{conf.needs_new_password && (
-                    <div style={{ marginTop: '8px', marginBottom: conf.needs_sudo_password ? '0' : '8px' }}>
-                      <input
-                        type="password"
-                        placeholder={t('chat.confirm.newPassword')}
-                        disabled={submittingConfirmationIds.has(conf.confirmation_id)}
-                        value={conf.new_password || ''}
-                        onChange={(e) => setDevopsConfirmations(prev => prev.map((c, i) => i === confIdx ? { ...c, new_password: e.target.value } : c))}
-                        style={{ fontSize: 'calc(12px * var(--appearance-ui-scale, 1))', padding: 'calc(6px * var(--appearance-density, 1)) calc(10px * var(--appearance-density, 1))', borderRadius: 'var(--appearance-radius, 6px)', border: '1px solid var(--border-input)', background: 'var(--bg-primary)', color: 'var(--text-primary)', outline: 'none', width: '100%' }}
-                      />
-                    </div>
-                  )}{conf.needs_sudo_password && (
-                    <div style={{ marginTop: '8px', marginBottom: '8px', display: 'flex', flexDirection: 'column', gap: 'calc(6px * var(--appearance-density, 1))' }}>
-                      <>
-                          <input
-                            type="password"
-                            placeholder={t('chat.confirm.sudoPassword')}
-                            disabled={submittingConfirmationIds.has(conf.confirmation_id)}
-                            value={conf.sudo_password || ''}
-                            onChange={(e) => setDevopsConfirmations(prev => prev.map((c, i) => i === confIdx ? { ...c, sudo_password: e.target.value } : c))}
-                            style={{ fontSize: 'calc(12px * var(--appearance-ui-scale, 1))', padding: 'calc(6px * var(--appearance-density, 1)) calc(10px * var(--appearance-density, 1))', borderRadius: 'var(--appearance-radius, 6px)', border: '1px solid var(--border-input)', background: 'var(--bg-primary)', color: 'var(--text-primary)', outline: 'none' }}
-                          />
-                          <label style={{ display: 'flex', alignItems: 'center', gap: 'calc(6px * var(--appearance-density, 1))', fontSize: 'calc(11px * var(--appearance-ui-scale, 1))', color: 'var(--text-muted)', cursor: 'pointer', marginBottom: '6px' }}>
-                            <input
-                              className={s.devopsCheckbox}
-                              type="checkbox"
-                              disabled={submittingConfirmationIds.has(conf.confirmation_id)}
-                              checked={conf.save_sudo_password || false}
-                              onChange={(e) => setDevopsConfirmations(prev => prev.map((c, i) => i === confIdx ? { ...c, save_sudo_password: e.target.checked } : c))}
-                            />
-                            {t('chat.confirm.saveSudoPassword')}
-                          </label>
-                      </>
-                    </div>
-                  )}{conf._verdict && (
-                    <div style={{ fontSize: 'calc(12px * var(--appearance-ui-scale, 1))', color: 'var(--text-muted)', padding: 'calc(8px * var(--appearance-density, 1))', background: 'var(--bg-modal-hover)', borderRadius: 'var(--appearance-radius, 6px)', marginTop: '6px' }}><MarkdownRenderer content={conf._verdict} /></div>
-                  )}</ConfirmationCard>
-              )),
-...browserActionConfirmations.map((conf) => (
-                <ConfirmationCard key={conf.confirmation_id} id={conf.confirmation_id} title={t('chat.browser.confirmTitle')} summary={conf.description} icon={<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--accent-icon)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                      <circle cx="12" cy="12" r="9" />
-                      <path d="M3 12h18" />
-                      <path d="M12 3a15 15 0 0 1 0 18" />
-                      <path d="M12 3a15 15 0 0 0 0 18" />
-                    </svg>}
- actions={<><button
-                      className={s.suggestMacroSaveBtn}
-                      disabled={submittingConfirmationIds.has(conf.confirmation_id)}
-                      onClick={async () => {
-                        if (!beginConfirmationSubmission(conf.confirmation_id)) return;
-                        try {
-                          await api.apiFetch('/api/v1/pc-commands/approve', {
-                            method: 'POST',
-                            body: JSON.stringify({ confirmation_id: conf.confirmation_id, approved: true }),
-                          });
-                          toast.success(t('chat.browser.executed'));
-                          setBrowserActionConfirmations(prev => prev.filter(c => c.confirmation_id !== conf.confirmation_id));
-                        } catch (error) {
-                          toast.error(t('chat.browser.failed'));
-                          if (error instanceof api.ApiError && (error.status === 404 || error.status === 500)) {
-                            setBrowserActionConfirmations(prev => prev.filter(c => c.confirmation_id !== conf.confirmation_id));
-                          }
-                        } finally {
-                          finishConfirmationSubmission(conf.confirmation_id);
-                        }
-                      }}
-                    >
-                      {t('chat.confirm.allow')}
-                    </button>
-<RejectWithComment
-                      className={s.suggestMacroDismissBtn}
-                      disabled={submittingConfirmationIds.has(conf.confirmation_id)}
-                      onReject={async (comment) => {
-                        if (!beginConfirmationSubmission(conf.confirmation_id)) return;
-                        try {
-                          await api.apiFetch('/api/v1/pc-commands/approve', {
-                            method: 'POST',
-                            body: JSON.stringify({ confirmation_id: conf.confirmation_id, approved: false, rejection_comment: comment }),
-                          });
-                          setBrowserActionConfirmations(prev => prev.filter(c => c.confirmation_id !== conf.confirmation_id));
-                        } catch (error) {
-                          toast.error(t('chat.browser.failed'));
-                          if (error instanceof api.ApiError && (error.status === 404 || error.status === 500)) {
-                            setBrowserActionConfirmations(prev => prev.filter(c => c.confirmation_id !== conf.confirmation_id));
-                          }
-                        } finally {
-                          finishConfirmationSubmission(conf.confirmation_id);
-                        }
-                      }}
-                    /></>} extraActions={<>{conf.origin && conf.action_type !== 'open' && (
-                      <button
-                        className={s.suggestMacroSaveBtn}
-                        style={{ background: 'var(--bg-modal-hover)', color: 'var(--text-primary)', border: '1px solid var(--border-input)' }}
-                        title={t('chat.browser.allowSiteSessionHint', { site: conf.origin })}
-                        disabled={submittingConfirmationIds.has(conf.confirmation_id)}
-                        onClick={async () => {
-                          if (!beginConfirmationSubmission(conf.confirmation_id)) return;
-                          try {
-                            await api.apiFetch('/api/v1/pc-commands/approve', {
-                              method: 'POST',
-                              body: JSON.stringify({
-                                confirmation_id: conf.confirmation_id,
-                                approved: true,
-                                allow_browser_site_session: true,
-                              }),
-                            });
-                            toast.success(t('chat.browser.siteAllowedSession', { site: conf.origin }));
-                            setBrowserActionConfirmations(prev => prev.filter(c => c.confirmation_id !== conf.confirmation_id));
-                          } catch (error) {
-                            toast.error(t('chat.browser.failed'));
-                            if (error instanceof api.ApiError && (error.status === 404 || error.status === 500)) {
-                              setBrowserActionConfirmations(prev => prev.filter(c => c.confirmation_id !== conf.confirmation_id));
-                            }
-                          } finally {
-                            finishConfirmationSubmission(conf.confirmation_id);
-                          }
-                        }}
-                      >
-                        {t('chat.browser.allowSiteSession')}
-                      </button>
-                    )}</>} ><div className={s.suggestMacroCommands}>
-                    <code className={s.suggestMacroCmd}>
-                      {conf.action_type === 'close_tab'
-                        ? t('chatWorkspace.closeChat', { title: conf.description })
-                        : conf.action_type === 'open'
-                          ? t('chat.browser.open', { target: conf.url || conf.description })
-                          : conf.action_type === 'fill'
-                            ? t('chat.browser.fill', { target: conf.description })
-                            : conf.action_type === 'press_key'
-                              ? conf.description
-                              : t('chat.browser.click', { target: conf.description })}
-                    </code>
-                  </div>{conf.target_element && conf.action_type !== 'open' && (
-                    <div style={{ fontSize: 'calc(12px * var(--appearance-ui-scale, 1))', color: 'var(--text-muted)', padding: 'calc(8px * var(--appearance-density, 1))', background: 'var(--bg-modal-hover)', borderRadius: 'var(--appearance-radius, 6px)', marginTop: '6px' }}>
-                      <div>
-                        {t('chat.browser.actualTarget')}: &lt;{conf.target_element.tag || 'element'}{conf.target_element.inputType ? ` type="${conf.target_element.inputType}"` : ''}{conf.target_element.role ? ` role="${conf.target_element.role}"` : ''}&gt;
-                      </div>
-                      {conf.target_element.href && (
-                        <div style={{ marginTop: '4px', overflowWrap: 'anywhere' }}>{conf.target_element.href}</div>
-                      )}
-                    </div>
-                  )}{conf.text && (
-                    <div style={{ fontSize: 'calc(12px * var(--appearance-ui-scale, 1))', color: 'var(--text-muted)', padding: 'calc(8px * var(--appearance-density, 1))', background: 'var(--bg-modal-hover)', borderRadius: 'var(--appearance-radius, 6px)', marginTop: '6px', whiteSpace: 'pre-wrap' }}>
-                      {conf.text}
-                    </div>
-                  )}{conf.origin && conf.action_type !== 'open' && (
-                    <div style={{ fontSize: 'calc(11px * var(--appearance-ui-scale, 1))', color: 'var(--text-hint)', marginTop: '6px' }}>
-                      {t('chat.browser.currentSite', { site: conf.origin })}
-                    </div>
-                  )}</ConfirmationCard>
-              )),
-...browserDownloadConfirmations.map((conf) => {
-                const submitDownloadDecision = async (approved: boolean, comment = '') => {
-                  if (!beginConfirmationSubmission(conf.confirmation_id)) return;
-                  try {
-                    const response = await api.apiFetch<any>('/api/v1/pc-commands/approve', {
-                      method: 'POST',
-                      body: JSON.stringify({
-                        confirmation_id: conf.confirmation_id,
-                        approved,
-                        rejection_comment: comment,
-                      }),
-                    });
-                    const decisionResult = response?.result;
-                    setBrowserDownloadConfirmations(prev => prev.filter(c => c.confirmation_id !== conf.confirmation_id));
-                    if (approved && decisionResult?.status === 'started') toast.success(t('chat.browserDownload.started'));
-                  } catch (error) {
-                    if (!(error instanceof api.ApiError) || (error.status !== 404 && error.status !== 500)) {
-                      toast.error(t('chat.browserDownload.failed'));
-                    }
-                    setBrowserDownloadConfirmations(prev => prev.filter(c => c.confirmation_id !== conf.confirmation_id));
-                  } finally {
-                    finishConfirmationSubmission(conf.confirmation_id);
-                  }
-                };
-                return (
-                  <ConfirmationCard key={conf.confirmation_id} id={conf.confirmation_id} title={t('chat.browserDownload.confirmTitle')} summary={conf.filename} icon={<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--accent-icon)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                        <path d="M12 3v12" />
-                        <path d="m7 10 5 5 5-5" />
-                        <path d="M5 21h14" />
-                      </svg>}
- actions={<><button
-                        className={s.suggestMacroSaveBtn}
-                        disabled={submittingConfirmationIds.has(conf.confirmation_id)}
-                        onClick={() => submitDownloadDecision(true)}
-                      >
-                        {t('chat.browserDownload.download')}
-                      </button>
-<RejectWithComment className={s.suggestMacroDismissBtn} disabled={submittingConfirmationIds.has(conf.confirmation_id)} onReject={comment => submitDownloadDecision(false, comment)} /></>}  ><div className={s.suggestMacroCommands}>
-                      <code className={s.suggestMacroCmd}>{conf.filename}</code>
-                    </div><div style={{ fontSize: 'calc(12px * var(--appearance-ui-scale, 1))', color: 'var(--text-muted)', padding: 'calc(8px * var(--appearance-density, 1))', background: 'var(--bg-modal-hover)', borderRadius: 'var(--appearance-radius, 6px)', marginTop: '6px' }}>
-                      {conf.total_bytes && conf.total_bytes > 0 && (
-                        <div>{t('chat.browserDownload.size', { size: conf.total_bytes < 1024 * 1024 ? `${(conf.total_bytes / 1024).toFixed(1)} KB` : `${(conf.total_bytes / (1024 * 1024)).toFixed(1)} MB` })}</div>
-                      )}
-                      {conf.mime_type && <div>{t('chat.browserDownload.type', { type: conf.mime_type })}</div>}
-                      {conf.url && <div style={{ marginTop: '4px', overflowWrap: 'anywhere' }}>{conf.url}</div>}
-                    </div></ConfirmationCard>
-                );
-              }),
-...pcCommandConfirmations.map((conf, confIdx) => (
-                <ConfirmationCard key={conf.confirmation_id} id={conf.confirmation_id} title={t('chat.confirm.pcCommand')} summary={conf.command} icon={<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--accent-icon)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                      <rect x="2" y="3" width="20" height="14" rx="2" ry="2" />
-                      <line x1="8" y1="21" x2="16" y2="21" />
-                      <line x1="12" y1="17" x2="12" y2="21" />
-                    </svg>}
- actions={<><button
-                      className={s.suggestMacroSaveBtn}
-                      disabled={submittingConfirmationIds.has(conf.confirmation_id)}
-                      onClick={async () => {
-                        if (!beginConfirmationSubmission(conf.confirmation_id)) return;
-                        try {
-                          await api.apiFetch('/api/v1/pc-commands/approve', {
-                            method: 'POST',
-                            body: JSON.stringify({ confirmation_id: conf.confirmation_id, approved: true }),
-                          });
-                          toast.success(t('chat.toasts.commandExecuted'));
-                          setPcCommandConfirmations(prev => prev.filter(c => c.confirmation_id !== conf.confirmation_id));
-                        } catch {
-                          toast.error(t('chat.toasts.commandExecutionFailed'));
-                        } finally {
-                          finishConfirmationSubmission(conf.confirmation_id);
-                        }
-                      }}
-                    >
-                      {t('chat.confirm.allow')}
-                    </button>
-<RejectWithComment
-                      className={s.suggestMacroDismissBtn}
-                      disabled={submittingConfirmationIds.has(conf.confirmation_id)}
-                      onReject={async (comment) => {
-                        if (!beginConfirmationSubmission(conf.confirmation_id)) return;
-                        try {
-                          await api.apiFetch('/api/v1/pc-commands/approve', {
-                            method: 'POST',
-                            body: JSON.stringify({ confirmation_id: conf.confirmation_id, approved: false, rejection_comment: comment }),
-                          });
-                          setPcCommandConfirmations(prev => prev.filter(c => c.confirmation_id !== conf.confirmation_id));
-                        } catch {
-                          toast.error(t('chat.toasts.commandExecutionFailed'));
-                        } finally {
-                          finishConfirmationSubmission(conf.confirmation_id);
-                        }
-                      }}
-                    /></>} extraActions={<><button
-                      className={s.suggestMacroSaveBtn}
-                      disabled={submittingConfirmationIds.has(conf.confirmation_id)}
-                      style={{ background: 'var(--bg-modal-hover)', color: 'var(--text-primary)', border: '1px solid var(--border-input)' }}
-                      onClick={async () => {
-                        if (!beginConfirmationSubmission(conf.confirmation_id)) return;
-                        try {
-                          // Create auto-approve policy for this exact command
-                          const escapedCmd = conf.command.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-                          await api.apiFetch('/api/v1/pc-commands/policies', {
-                            method: 'POST',
-                            body: JSON.stringify({ pattern: `^${escapedCmd}$` }),
-                          });
-                          // Also approve current command
-                          await api.apiFetch('/api/v1/pc-commands/approve', {
-                            method: 'POST',
-                            body: JSON.stringify({ confirmation_id: conf.confirmation_id, approved: true }),
-                          });
-                          toast.success(t('chat.toasts.commandAlwaysApproved'));
-                          setPcCommandConfirmations(prev => prev.filter(c => c.confirmation_id !== conf.confirmation_id));
-                        } catch {
-                          toast.error(t('chat.toasts.policySaveFailed'));
-                        } finally {
-                          finishConfirmationSubmission(conf.confirmation_id);
-                        }
-                      }}
-                    >
-                      {t('chat.confirm.alwaysAllow')}
-                    </button></>} reviewAction={<><button
-                      className={s.suggestMacroSaveBtn}
-                      disabled={conf._reviewing || submittingConfirmationIds.has(conf.confirmation_id)}
-                      style={{ background: 'var(--bg-modal-hover)', color: 'var(--text-primary)', border: '1px solid var(--border-input)', opacity: conf._reviewing || submittingConfirmationIds.has(conf.confirmation_id) ? 0.6 : 1, minWidth: '80px' }}
-                      onClick={async () => {
-                        setPcCommandConfirmations(prev => prev.map((c, i) => i === confIdx ? { ...c, _reviewing: true } : c));
-                        try {
-                          const res = await api.apiFetch<{ verdict: string }>('/api/v1/devops/runbooks/review-commands', {
-                            method: 'POST',
-                            body: JSON.stringify({ commands: [conf.command] }),
-                          });
-                          setPcCommandConfirmations(prev => prev.map((c, i) => i === confIdx ? { ...c, _reviewing: false, _verdict: res.verdict } : c));
-                        } catch (err) {
-                          toast.error(api.getApiErrorMessage(err, t('chat.toasts.commandReviewFailed')));
-                          setPcCommandConfirmations(prev => prev.map((c, i) => i === confIdx ? { ...c, _reviewing: false } : c));
-                        }
-                      }}
-                    >
-                      {conf._reviewing ? t('chat.confirm.reviewing') : t('chat.confirm.review')}
-                    </button></>}><div className={s.suggestMacroCommands}>
-                    {conf.description && <p className={s.roomCommandDescription}>{conf.description}</p>}
-                    <code className={s.suggestMacroCmd}>{conf.command}</code>
-                  </div>{conf.assessment && <CommandAssessment assessment={conf.assessment} />}{conf._verdict && (
-                    <div style={{ fontSize: 'calc(12px * var(--appearance-ui-scale, 1))', color: 'var(--text-muted)', padding: 'calc(8px * var(--appearance-density, 1))', background: 'var(--bg-modal-hover)', borderRadius: 'var(--appearance-radius, 6px)', marginTop: '6px' }}><MarkdownRenderer content={conf._verdict} /></div>
-                  )}</ConfirmationCard>
-              )),
-...fileActionConfirmations.map((conf, confIdx) => (
-                <ConfirmationCard key={conf.confirmation_id} id={conf.confirmation_id} title={conf.action_type === 'write' ? t('chat.file.writingTitle', { append: conf.mode === 'append' ? t('chat.file.appendMarker') : '' }) : t('chat.file.reading')} icon={<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--accent-icon)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
-                      <polyline points="14 2 14 8 20 8"/>
-                    </svg>}
- actions={<><button
-                      className={s.suggestMacroSaveBtn}
-                      onClick={async () => {
-                        try {
-                          await api.apiFetch('/api/v1/pc-commands/approve', {
-                            method: 'POST',
-                            body: JSON.stringify({ confirmation_id: conf.confirmation_id, approved: true }),
-                          });
-                          toast.success(conf.action_type === 'write' ? t('chat.toasts.fileWritten') : t('chat.toasts.fileRead'));
-                          setFileActionConfirmations(prev => prev.filter(c => c.confirmation_id !== conf.confirmation_id));
-                        } catch {
-                          toast.error(t('chat.toasts.commandExecutionFailed'));
-                        }
-                      }}
-                    >
-                      {conf.action_type === 'write' ? t('chat.file.write') : t('chat.file.read')}
-                    </button>
-<RejectWithComment
-                      className={s.suggestMacroDismissBtn}
-                      onReject={async (comment) => {
-                        try {
-                          await api.apiFetch('/api/v1/pc-commands/approve', {
-                            method: 'POST',
-                            body: JSON.stringify({ confirmation_id: conf.confirmation_id, approved: false, rejection_comment: comment }),
-                          });
-                        } catch (error) { toast.error(t('chat.approvals.failed')); throw error; }
-                        setFileActionConfirmations(prev => prev.filter(c => c.confirmation_id !== conf.confirmation_id));
-                      }}
-                    /></>} extraActions={<>{conf.action_type === 'write' && (
-                      <button
-                        className={s.suggestMacroSaveBtn}
-                        style={{ background: 'var(--bg-modal-hover)', color: 'var(--text-primary)', border: '1px solid var(--border-input)' }}
-                        title={t('chat.file.allowFolderSessionHint')}
-                        onClick={async () => {
-                          try {
-                            const selection = await window.electronAPI.grantSessionWriteFolder(conf.file_path);
-                            if (selection.canceled || !selection.folder) return;
-                            await api.apiFetch('/api/v1/pc-commands/approve', {
-                              method: 'POST',
-                              body: JSON.stringify({ confirmation_id: conf.confirmation_id, approved: true }),
-                            });
-                            autoApprovedFileIdsRef.current.add(conf.confirmation_id);
-                            toast.success(t('chat.toasts.folderAllowedSession', { folder: selection.folder }));
-                            setFileActionConfirmations(prev => prev.filter(c => c.confirmation_id !== conf.confirmation_id));
-                          } catch {
-                            toast.error(t('chat.toasts.commandExecutionFailed'));
-                          }
-                        }}
-                      >
-                        {t('chat.file.allowFolderSession')}
-                      </button>
-                    )}</>} ><div className={s.suggestMacroCommands}>
-                    <code className={s.suggestMacroCmd}>{conf.file_path}</code>
-                  </div>{conf.action_type === 'write' && conf.size_bytes !== undefined && (
-                    <div style={{ fontSize: 'calc(12px * var(--appearance-ui-scale, 1))', color: 'var(--text-muted)', marginTop: '4px' }}>
-                      {t('chat.file.sizeValue', { size: (conf.size_bytes / 1024).toFixed(1) })}
-                      {conf.mode === 'append' ? t('chat.file.appendMode') : t('chat.file.overwriteMode')}
-                    </div>
-                  )}{conf.action_type === 'read' && conf.start_line !== undefined && (
-                    <div style={{ fontSize: 'calc(12px * var(--appearance-ui-scale, 1))', color: 'var(--text-muted)', marginTop: '4px' }}>
-                      {t('chat.file.lineRange', { start: conf.start_line, end: conf.start_line + (conf.max_lines || 500) - 1 })}
-                    </div>
-                  )}{conf.content_preview && (
-                    <div style={{ fontSize: 'calc(12px * var(--appearance-ui-scale, 1))', color: 'var(--text-muted)', padding: 'calc(8px * var(--appearance-density, 1))', background: 'var(--bg-modal-hover)', borderRadius: 'var(--appearance-radius, 6px)', marginTop: '6px', maxHeight: '200px', overflow: 'auto' }}>
-                      <pre style={{ whiteSpace: 'pre-wrap', margin: 0, fontFamily: 'inherit' }}>{conf.content_preview.slice(0, 1500)}</pre>
-                    </div>
-                  )}</ConfirmationCard>
-              )),
-...editFileLinesConfirmations.map((conf, confIdx) => (
-                <ConfirmationCard key={conf.confirmation_id} id={conf.confirmation_id} title={t('chat.file.editingLines', { start: conf.start_line, end: conf.end_line })} expandable expandLabel={t('chat.approvals.expandDiff')} summary={conf.file_path} icon={<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--accent-icon)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                      <path d="M12 20h9"/>
-                      <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/>
-                    </svg>}
- actions={<><button
-                      className={s.suggestMacroSaveBtn}
-                      onClick={async () => {
-                        try {
-                          await api.apiFetch('/api/v1/pc-commands/approve', {
-                            method: 'POST',
-                            body: JSON.stringify({ confirmation_id: conf.confirmation_id, approved: true }),
-                          });
-                          toast.success(t('chat.toasts.linesReplaced'));
-                          setEditFileLinesConfirmations(prev => prev.filter(c => c.confirmation_id !== conf.confirmation_id));
-                        } catch {
-                          toast.error(t('chat.toasts.commandExecutionFailed'));
-                        }
-                      }}
-                    >
-                      {t('common.apply')}
-                    </button>
-<RejectWithComment
-                      className={s.suggestMacroDismissBtn}
-                      onReject={async (comment) => {
-                        try {
-                          await api.apiFetch('/api/v1/pc-commands/approve', {
-                            method: 'POST',
-                            body: JSON.stringify({ confirmation_id: conf.confirmation_id, approved: false, rejection_comment: comment }),
-                          });
-                        } catch (error) { toast.error(t('chat.approvals.failed')); throw error; }
-                        setEditFileLinesConfirmations(prev => prev.filter(c => c.confirmation_id !== conf.confirmation_id));
-                      }}
-                    /></>} extraActions={<><button
-                      className={s.suggestMacroSaveBtn}
-                      style={{ background: 'var(--bg-modal-hover)', color: 'var(--text-primary)', border: '1px solid var(--border-input)' }}
-                      title={t('chat.file.allowFolderSessionHint')}
-                      onClick={async () => {
-                        try {
-                          const selection = await window.electronAPI.grantSessionWriteFolder(conf.file_path);
-                          if (selection.canceled || !selection.folder) return;
-                          await api.apiFetch('/api/v1/pc-commands/approve', {
-                            method: 'POST',
-                            body: JSON.stringify({ confirmation_id: conf.confirmation_id, approved: true }),
-                          });
-                          autoApprovedFileIdsRef.current.add(conf.confirmation_id);
-                          toast.success(t('chat.toasts.folderAllowedSession', { folder: selection.folder }));
-                          setEditFileLinesConfirmations(prev => prev.filter(c => c.confirmation_id !== conf.confirmation_id));
-                        } catch {
-                          toast.error(t('chat.toasts.commandExecutionFailed'));
-                        }
-                      }}
-                    >
-                      {t('chat.file.allowFolderSession')}
-                    </button></>} ><div className={s.suggestMacroCommands}>
-                    <code className={s.suggestMacroCmd}>{conf.file_path}</code>
-                  </div><ConfirmationFileDiff
-                    oldContent={conf.old_content_preview || ''}
-                    newContent={conf.new_content_preview || ''}
-                  /></ConfirmationCard>
-              )),
-...webcamCaptureConfirmations.map((conf, confIdx) => (
-                <ConfirmationCard key={conf.confirmation_id} id={conf.confirmation_id} title={t(conf.capture_type === 'screen' ? 'chat.screenCapture.title' : 'chat.webcam.title')} summary={conf.capture_type === 'screen' ? conf.display_id || t('chat.screenCapture.allDisplays') : conf.camera_name} icon={<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--accent-icon)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                      <>{conf.capture_type === 'screen' ? <><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></> : <><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></>}</>
-                    </svg>}
- actions={<><button
-                      className={s.suggestMacroSaveBtn}
-                      onClick={async () => {
-                        try {
-                          await api.apiFetch('/api/v1/pc-commands/approve', {
-                            method: 'POST',
-                            body: JSON.stringify({ confirmation_id: conf.confirmation_id, approved: true }),
-                          });
-                          toast.success(t(conf.capture_type === 'screen' ? 'chat.screenCapture.captured' : 'chat.toasts.photoCaptured'));
-                          setWebcamCaptureConfirmations(prev => prev.filter(c => c.confirmation_id !== conf.confirmation_id));
-                        } catch {
-                          toast.error(t('chat.toasts.captureFailed'));
-                        }
-                      }}
-                    >
-                      {t('chat.confirm.allow')}
-                    </button>
-<RejectWithComment
-                      className={s.suggestMacroDismissBtn}
-                      onReject={async (comment) => {
-                        try {
-                          await api.apiFetch('/api/v1/pc-commands/approve', {
-                            method: 'POST',
-                            body: JSON.stringify({ confirmation_id: conf.confirmation_id, approved: false, rejection_comment: comment }),
-                          });
-                        } catch (error) { toast.error(t('chat.approvals.failed')); throw error; }
-                        setWebcamCaptureConfirmations(prev => prev.filter(c => c.confirmation_id !== conf.confirmation_id));
-                      }}
-                    /></>}  ><div className={s.suggestMacroCommands}>
-                    <code className={s.suggestMacroCmd}>{conf.capture_type === 'screen' ? t('chat.screenCapture.displayValue', { display: conf.display_id || t('chat.screenCapture.allDisplays') }) : t('chat.webcam.cameraValue', { camera: conf.camera_name })}</code>
-                  </div><div style={{ fontSize: 'calc(12px * var(--appearance-ui-scale, 1))', color: 'var(--text-muted)', marginTop: '4px' }}>
-                    {t('chat.webcam.taskValue', { task: conf.purpose })}
-                  </div></ConfirmationCard>
-              )),
-...emailConfirmations.map((conf, confIdx) => (
-                <ConfirmationCard key={conf.confirmation_id} id={conf.confirmation_id} title={t('chat.email.title')} summary={conf.subject} icon={<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--accent-icon)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                      <rect x="2" y="4" width="20" height="16" rx="2" ry="2" />
-                      <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
-                    </svg>} expandable
- actions={<><button
-                      className={s.suggestMacroSaveBtn}
-                      onClick={async () => {
-                        try {
-                          await api.apiFetch('/api/v1/email/approve', {
-                            method: 'POST',
-                            body: JSON.stringify({ confirmation_id: conf.confirmation_id, approved: true }),
-                          });
-                          toast.success(t('chat.toasts.emailSent'));
-                          setEmailConfirmations(prev => prev.filter(c => c.confirmation_id !== conf.confirmation_id));
-                        } catch {
-                          toast.error(t('chat.toasts.emailSendFailed'));
-                        }
-                      }}
-                    >
-                      {t('common.send')}
-                    </button>
-<RejectWithComment
-                      className={s.suggestMacroDismissBtn}
-                      onReject={async (comment) => {
-                        try {
-                          await api.apiFetch('/api/v1/email/approve', {
-                            method: 'POST',
-                            body: JSON.stringify({ confirmation_id: conf.confirmation_id, approved: false, rejection_comment: comment }),
-                          });
-                        } catch (error) { toast.error(t('chat.approvals.failed')); throw error; }
-                        setEmailConfirmations(prev => prev.filter(c => c.confirmation_id !== conf.confirmation_id));
-                      }}
-                    /></>}  >{conf.from && (
-                    <div style={{ fontSize: 'calc(11px * var(--appearance-ui-scale, 1))', color: 'var(--text-muted)', marginBottom: '2px' }}>
-                      {t('chat.email.from')} <span style={{ color: 'var(--text-primary)' }}>{conf.from}</span>
-                    </div>
-                  )}<div style={{ fontSize: 'calc(11px * var(--appearance-ui-scale, 1))', color: 'var(--text-muted)', marginBottom: '2px' }}>
-                    {t('chat.email.to')} <span style={{ color: 'var(--text-primary)' }}>{conf.to}</span>
-                  </div><div style={{ fontSize: 'calc(11px * var(--appearance-ui-scale, 1))', color: 'var(--text-muted)', marginBottom: '6px' }}>
-                    {t('chat.email.subject')} <span style={{ color: 'var(--text-primary)' }}>{conf.subject}</span>
-                  </div>{conf.attachments.length > 0 && (
-                    <div style={{ marginBottom: '8px' }}>
-                      <div style={{ fontSize: 'calc(11px * var(--appearance-ui-scale, 1))', color: 'var(--text-muted)', marginBottom: '4px' }}>
-                        {t('chat.email.attachments')}
-                      </div>
-                      {conf.attachments.map(attachment => (
-                        <button
-                          key={attachment.url}
-                          type="button"
-                          title={t('chat.attachmentPreview.open')}
-                          onClick={() => handleOpenEmailAttachment(attachment)}
-                          style={{
-                            display: 'flex',
-                            width: '100%',
-                            justifyContent: 'space-between',
-                            gap: 'calc(8px * var(--appearance-density, 1))',
-                            padding: 'calc(6px * var(--appearance-density, 1)) calc(8px * var(--appearance-density, 1))',
-                            marginBottom: '4px',
-                            border: '1px solid var(--border-color)',
-                            borderRadius: 'var(--appearance-radius, 6px)',
-                            background: 'var(--bg-modal-hover)',
-                            color: 'var(--text-primary)',
-                            cursor: 'pointer',
-                            textAlign: 'left',
-                          }}
-                        >
-                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{attachment.name}</span>
-                          <span style={{ flexShrink: 0, color: 'var(--text-muted)' }}>
-                            {attachment.size_bytes >= 1024 * 1024
-                              ? `${(attachment.size_bytes / (1024 * 1024)).toFixed(1)} MB`
-                              : `${Math.max(1, Math.ceil(attachment.size_bytes / 1024))} KB`}
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-                  )}<ConfirmationEmailBody body={conf.body} /></ConfirmationCard>
-              )),
-...pendingCredsUpdates.map((upd, updIdx) => (
-                <ConfirmationCard key={upd.confirmation_id || 'credentials-' + upd.server_id} id={upd.confirmation_id || 'credentials-' + upd.server_id} title={t('chat.credentials.title')} summary={upd.server_name} icon={<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--accent-icon)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                      <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-                    </svg>}
- actions={<><button
-                      className={s.suggestMacroSaveBtn}
-                      onClick={async () => {
-                        try {
-                          if (upd.confirmation_id) {
-                            await api.apiFetch('/api/v1/devops/approve', {
-                              method: 'POST',
-                              body: JSON.stringify({ confirmation_id: upd.confirmation_id, approved: true }),
-                            });
-                          } else {
-                            const body: Record<string, unknown> = {
-                              username: upd.new_username,
-                              use_ssh_key_for_login: upd.use_ssh_key,
-                            };
-                            if (upd.remove_password) body.password = '';
-                            await api.apiFetch(`/api/v1/devops/servers/${upd.server_id}`, {
-                              method: 'PUT',
-                              body: JSON.stringify(body),
-                            });
-                          }
-                          toast.success(`Учётные данные для "${upd.server_name}" обновлены`);
-                          setPendingCredsUpdates(prev => prev.filter(c => (c.confirmation_id || 'credentials-' + c.server_id) !== (upd.confirmation_id || 'credentials-' + upd.server_id)));
-                        } catch (err: any) {
-                          toast.error(err?.body?.error || t('chat.toasts.credentialsUpdateFailed'));
-                        }
-                      }}
-                    >
-                      {t('common.apply')}
-                    </button>
-<RejectWithComment
-                      className={s.suggestMacroDismissBtn}
-                      onReject={async (comment) => {
-                        if (upd.confirmation_id) {
-                          try {
-                            await api.apiFetch('/api/v1/devops/approve', {
-                              method: 'POST',
-                              body: JSON.stringify({ confirmation_id: upd.confirmation_id, approved: false, rejection_comment: comment }),
-                            });
-                          } catch (error) { toast.error(t('chat.approvals.failed')); throw error; }
-                        }
-                        setPendingCredsUpdates(prev => prev.filter(c => (c.confirmation_id || 'credentials-' + c.server_id) !== (upd.confirmation_id || 'credentials-' + upd.server_id)));
-                      }}
-                    /></>}  ><div className={s.suggestMacroName}>{upd.server_name}</div><div style={{ fontSize: 'calc(12px * var(--appearance-ui-scale, 1))', color: 'var(--text-body)', marginTop: '6px', lineHeight: '1.5' }}>
-                    <div>{upd.reason}</div>
-                    <div style={{ marginTop: '6px', display: 'flex', flexDirection: 'column', gap: 'calc(4px * var(--appearance-density, 1))' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 'calc(6px * var(--appearance-density, 1))' }}>
-                        <span style={{ fontSize: 'calc(11px * var(--appearance-ui-scale, 1))', color: 'var(--text-muted)' }}>{t('chat.credentials.user')}</span>
-                        <code style={{ fontSize: 'calc(11px * var(--appearance-ui-scale, 1))', color: 'var(--danger, #e53935)', textDecoration: 'line-through' }}>{upd.current_username}</code>
-                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" strokeWidth="2" strokeLinecap="round"><line x1="5" y1="12" x2="19" y2="12" /><polyline points="12 5 19 12 12 19" /></svg>
-                        <code style={{ fontSize: 'calc(11px * var(--appearance-ui-scale, 1))', color: 'var(--accent)' }}>{upd.new_username}</code>
-                      </div>
-                      {upd.use_ssh_key && (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 'calc(6px * var(--appearance-density, 1))' }}>
-                          <span style={{ fontSize: 'calc(11px * var(--appearance-ui-scale, 1))', color: 'var(--text-muted)' }}>{t('chat.credentials.authentication')}</span>
-                          <span style={{ fontSize: 'calc(11px * var(--appearance-ui-scale, 1))', color: 'var(--accent)' }}>{t('chat.credentials.sshKey')}</span>
-                        </div>
-                      )}
-                      {upd.remove_password && (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 'calc(6px * var(--appearance-density, 1))' }}>
-                          <span style={{ fontSize: 'calc(11px * var(--appearance-ui-scale, 1))', color: 'var(--text-muted)' }}>{t('chat.credentials.password')}</span>
-                          <span style={{ fontSize: 'calc(11px * var(--appearance-ui-scale, 1))', color: 'var(--danger, #e53935)' }}>{t('chat.credentials.willBeRemoved')}</span>
-                        </div>
-                      )}
-                    </div>
-                  </div></ConfirmationCard>
-              ))
-];
+    ...pendingCards,
+  ];
   const pendingConfirmationIds = confirmationCards.map(confirmationCardId).join('\n');
   useEffect(() => {
     if (confirmationComposer.comment && !pendingConfirmationIds.split('\n').includes(confirmationComposer.comment.id)) confirmationComposer.cancel();
@@ -6389,7 +4568,7 @@ function DesktopChatPage({viewId}:{viewId:string}) {
                   isGenerating={msg.id === streamingMsgId && sending}
                   isRegenHintOpen={regenHintMsgId === msg.id}
                   isEditing={editingMsgId === msg.id}
-                  isRegenerating={sending && viewChatId !== null && regeneratingByChatRef.current.get(viewChatId)?.id === msg.id}
+                  isRegenerating={sending && viewChatId !== null && streams.regenerating.get(viewChatId)?.id === msg.id}
                   searchHighlightQuery={
                     chatFind.messageId === msg.id
                       ? chatFind.query
@@ -6525,327 +4704,77 @@ function DesktopChatPage({viewId}:{viewId:string}) {
               )}
             </AnimatePresence>
 
-            <ChatComposerDock mode={layout.composer}>
-            <div className={s.composerWrap}>
-            {/* Image previews above input */}
-            {attachedImages.length > 0 && (
-              <div className={s.imagePreviews}>
-                {attachedImages.map((img, i) => (
-                  <div key={img.preview} className={s.imagePreviewItem}>
-                    <img className={s.imagePreviewImg} src={img.preview} alt="" />
-                    <button className={s.imagePreviewRemove} onClick={() => removeAttachedImage(i)}>
-                      &times;
-                    </button>
-                  </div>
-                ))}
-                <button className={s.imageClearAll} onClick={clearAttachedImages}>
-                  {t('common.clear')}
-                </button>
-              </div>
-            )}
-
-            {/* Document previews above input */}
-            {attachedDocuments.length > 0 && (
-              <div className={s.imagePreviews} style={{ flexDirection: 'column', alignItems: 'stretch', gap: 'calc(4px * var(--appearance-density, 1))' }}>
-                {attachedDocuments.map((doc, i) => (
-                  <div key={i} className={s.docPreviewItem} style={{ display: 'flex', alignItems: 'center', gap: 'calc(6px * var(--appearance-density, 1))', padding: 'calc(4px * var(--appearance-density, 1)) calc(8px * var(--appearance-density, 1))', borderRadius: 'var(--appearance-radius, 6px)', backgroundColor: 'var(--bg-secondary)', fontSize: 'calc(12px * var(--appearance-ui-scale, 1))' }}>
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--accent-icon)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}>
-                      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-                      <polyline points="14 2 14 8 20 8" />
-                    </svg>
-                    <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--text-primary)' }}>
-                      {doc.filename}
-                    </span>
-                    <span style={{ color: 'var(--text-hint)', fontSize: 'calc(11px * var(--appearance-ui-scale, 1))' }}>
-                      {(doc.size_bytes / 1024).toFixed(1)} KB
-                    </span>
-                    <button
-                      style={{ border: 'none', background: 'transparent', color: 'var(--text-muted)', cursor: 'pointer', fontSize: 'calc(16px * var(--appearance-ui-scale, 1))', padding: "0 calc(4px * var(--appearance-density, 1))", lineHeight: 1 }}
-                      onClick={() => setAttachedDocuments((prev) => prev.filter((_, idx) => idx !== i))}
-                      title={t('common.delete')}
-                    >
-                      &times;
-                    </button>
-                  </div>
-                ))}
-                <button className={s.imageClearAll} onClick={() => setAttachedDocuments([])}>
-                  {t('common.clear')}
-                </button>
-              </div>
-            )}
-
-
-            <div className={`${s.composerBody} ${confirmationCards.length ? s.composerWithConfirmations : ''}`}>
-            <div className={s.composerReview}>
-            <ConfirmationQueue items={confirmationCards} order={confirmationArrivalRef.current} composer={confirmationComposer} request={shellConfirmationRequest}
-              bridge={hasWidgets || (appearanceShell && shellHandlesConfirmations) ? confirmationBridge.api : undefined} custom={customConfirmationRendering} />
-            <ConfirmationCommentInput composer={confirmationComposer} />
-            </div>
-            <div
-              className={s.inputArea}
-              onDragEnter={handleFileDrag}
-              onDragOver={handleFileDrag}
-              onDragLeave={(event) => {
-                if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDraggingFiles(false);
+            <ChatComposer
+              mode={layout.composer}
+              drop={composerDrop}
+              conversationActive={conversationActive}
+              attachments={{
+                images: attachedImages, documents: attachedDocuments,
+                onRemoveImage: removeAttachedImage, onClearImages: clearAttachedImages,
+                onRemoveDocument: index => setAttachedDocuments(prev => prev.filter((_, i) => i !== index)),
+                onClearDocuments: () => setAttachedDocuments([]),
               }}
-              onDrop={(event) => {
-                if (!event.dataTransfer.types.includes('Files')) return;
-                event.preventDefault();
-                setDraggingFiles(false);
-                if (canDropFiles) void handleDroppedFiles(event.dataTransfer.files);
+              confirmations={{
+                items: confirmationCards, order: confirmationArrivalRef.current, composer: confirmationComposer,
+                request: shellConfirmationRequest, custom: customConfirmationRendering,
+                bridge: hasWidgets || (appearanceShell && shellHandlesConfirmations) ? confirmationBridge.api : undefined,
               }}
             >
-              {draggingFiles && canDropFiles && (
-                <div className={s.composerDropTarget}>
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M12 5v14" />
-                    <path d="m19 12-7 7-7-7" />
-                  </svg>
-                  <span>{t('attach.drop')}</span>
-                </div>
-              )}
-              {!roomCreated && !confirmationComposer.comment && (displayFollowups.length > 0 || conversationTurns.length > 0) && (
-                <section className={s.followupQueue} aria-label={t('chat.composer.queuePending')}>
-                  <div className={s.followupQueueTitle}><Icon name="queue" size={15} />{t('chat.composer.queuePending')}</div>
-                  <ul className={s.followupQueueList}>
-                    {conversationTurns.map(turn => (
-                      <li key={turn.id} className={s.followupQueueItem}>
-                        <div className={s.followupQueueText}>{turn.text}</div>
-                        {turn.failed && <div className={s.followupQueueActions}>
-                          <FollowupAction icon="check" label={t('common.retry')}
-                            onClick={() => setConversationTurns(turns => turns.map(item => item.id === turn.id ? { ...item, failed: false } : item))} />
-                          <FollowupAction icon="close" label={t('common.close')}
-                            onClick={() => setConversationTurns(turns => turns.filter(item => item.id !== turn.id))} />
-                        </div>}
-                      </li>
-                    ))}
-                    {displayFollowups.map(item => (
-                      <li key={item.id} className={s.followupQueueItem}>
-                        {editingFollowup?.id === item.id ? (
-                          <ChatDraft draft={editingFollowup.draft}>{text => <>
-                            <textarea
-                              autoFocus
-                              className={s.followupEditor}
-                              aria-label={t('chat.composer.queueEditing')}
-                              value={text}
-                              rows={2}
-                              disabled={followupBusy}
-                              readOnly={!canSaveFollowup}
-                              onChange={event => editingFollowup.draft.set(event.target.value)}
-                              onKeyDown={event => {
-                                if (event.nativeEvent.isComposing) return;
-                                if (event.key === 'Escape') {
-                                  event.preventDefault();
-                                  closeFollowupEditor();
-                                } else if (event.key === 'Enter' && !event.shiftKey) {
-                                  event.preventDefault();
-                                  if (!event.repeat) saveFollowupEdit();
-                                }
-                              }}
-                            />
-                            {!canSaveFollowup && <div className={s.followupEditNotice} role="status">{t('chat.composer.queueEditUnavailable')}</div>}
-                            <div className={s.followupQueueActions}>
-                              {canSaveFollowup ? (
-                                <FollowupAction icon="check" label={t('chat.composer.queueSave')} disabled={followupBusy || !text.trim()} onClick={saveFollowupEdit} />
-                              ) : (
-                                <FollowupAction icon="copy" label={t('common.copy')} onClick={() => {
-                                  const copied = window.electronAPI?.writeClipboardText
-                                    ? window.electronAPI.writeClipboardText(text)
-                                    : navigator.clipboard.writeText(text);
-                                  void copied.then(
-                                    () => toast.success(t('chat.toasts.copied')),
-                                    () => toast.error(t('chat.toasts.copyFailed')),
-                                  );
-                                }} />
-                              )}
-                              <FollowupAction icon="close" label={t(canSaveFollowup ? 'chat.composer.queueCancelEdit' : 'common.close')} disabled={followupBusy} onClick={closeFollowupEditor} />
-                            </div>
-                          </>}</ChatDraft>
-                        ) : (
-                          <>
-                            <div className={s.followupQueueText}>{item.text.trim() || t('chat.composer.queueAttachments')}</div>
-                            <div className={s.followupQueueActions}>
-                              <FollowupAction icon="edit" label={t('chat.composer.queueEdit')} disabled={followupBusy || !!editingFollowup} onClick={() => setFollowupEdit({ epoch: composerEpoch, id: item.id, originalText: item.text, draft: createChatAtom(item.text) })} />
-                              <FollowupAction icon="sendNow" label={t('chat.composer.queuePromote')} disabled={followupBusy || !canQueue} onClick={() => {
-                                if (!viewChatId || !activeReply || !canQueue) return;
-                                void runFollowupAction(async () => {
-                                  await api.promoteChatFollowup(viewChatId, item.id, activeReply.stream_id);
-                                  focusComposer();
-                                }, t('chat.composer.queueUnavailable'));
-                              }} />
-                              <FollowupAction icon="close" label={t('chat.composer.queueRemove')} disabled={followupBusy} onClick={() => {
-                                if (!viewChatId) return;
-                                void runFollowupAction(async () => {
-                                  await api.cancelChatFollowup(viewChatId, item.id);
-                                  focusComposer();
-                                }, t('chat.composer.queueUnavailable'));
-                              }} />
-                            </div>
-                          </>
-                        )}
-                      </li>
-                    ))}
-                  </ul>
-                </section>
+              {!roomCreated && !confirmationComposer.comment && (
+                <ChatFollowupQueue
+                  turns={conversationTurns}
+                  onRetryTurn={id => setConversationTurns(turns => turns.map(turn => turn.id === id ? { ...turn, failed: false } : turn))}
+                  onDismissTurn={id => setConversationTurns(turns => turns.filter(turn => turn.id !== id))}
+                  items={displayFollowups} editing={editingFollowup} busy={followupBusy}
+                  canSave={canSaveFollowup} canPromote={canQueue}
+                  onEdit={item => setFollowupEdit({ epoch: composerEpoch, id: item.id, originalText: item.text, draft: createChatAtom(item.text) })}
+                  onSave={saveFollowupEdit} onClose={closeFollowupEditor}
+                  onPromote={id => {
+                    if (!viewChatId || !activeReply || !canQueue) return;
+                    void runFollowupAction(async () => {
+                      await api.promoteChatFollowup(viewChatId, id, activeReply.stream_id);
+                      focusComposer();
+                    }, t('chat.composer.queueUnavailable'));
+                  }}
+                  onRemove={id => {
+                    if (!viewChatId) return;
+                    void runFollowupAction(async () => {
+                      await api.cancelChatFollowup(viewChatId, id);
+                      focusComposer();
+                    }, t('chat.composer.queueUnavailable'));
+                  }}
+                />
               )}
               {conversationActive && !confirmationComposer.comment ? (
-                <div className={s.conversationBar}>
-                  <svg ref={conversationMeterRef} className={s.conversationMeter} width="22" height="22" viewBox="0 0 24 24"
-                    stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
-                    <path d="M12 2v20" />
-                    <path d="M7 5v14 M17 5v14" />
-                    <path d="M3 9v6 M21 9v6" />
-                  </svg>
-                  <div ref={conversationCaptionRef} className={s.conversationCaption}>
-                    <strong role="status">{conversationStatus}</strong>
-                    {voicePartial && <output>{voicePartial}</output>}
-                  </div>
-                  <FollowupAction icon={conversationMuted ? 'micOff' : 'mic'} label={micLabel} onClick={toggleConversationMic} />
-                  <FollowupAction icon="hangUp" label={endLabel} onClick={cancelRecording} />
-                </div>
-              ) : <>
-              {/* Dice Roll Mode: круглый кубик d20 слева от иконки файлов */}
-              {diceRollEnabled && (
-                <div
-                  className={
-                    diceStatus === 'rolling' ? `${s.diceRoll} ${s.diceRolling}`
-                    : diceStatus === 'crit' ? `${s.diceRoll} ${s.diceRollCrit}`
-                    : diceStatus === 'success' ? `${s.diceRoll} ${s.diceRollSuccess}`
-                    : diceStatus === 'fail' ? `${s.diceRoll} ${s.diceRollFail}`
-                    : diceStatus === 'crit_fail' ? `${s.diceRoll} ${s.diceRollCritFail}`
-                    : diceMode === 'always_one' ? `${s.diceRoll} ${s.diceRollForceFail}`
-                    : diceMode === 'always_twenty' ? `${s.diceRoll} ${s.diceRollForceCrit}`
-                    : `${s.diceRoll} ${s.diceRollIdle}`
-                  }
-                  onClick={cycleDiceMode}
-                  style={{ cursor: 'pointer' }}
-                  title={
-                    diceStatus === 'rolling' ? t('chat.dice.rolling')
-                    : diceStatus === 'crit' ? `Критический успех! (${diceValue})`
-                    : diceStatus === 'success' ? `Успех (${diceValue})`
-                    : diceStatus === 'fail' ? `Неудача (${diceValue})`
-                    : diceStatus === 'crit_fail' ? `Критический провал! (${diceValue})`
-                    : diceMode === 'always_one' ? t('chat.dice.alwaysOneTitle')
-                    : diceMode === 'always_twenty' ? t('chat.dice.alwaysTwentyTitle')
-                    : t('chat.dice.normalTitle')
-                  }
-                >
-                  {diceRolling || diceValue !== null ? diceValue : (diceMode === 'always_one' ? '1' : diceMode === 'always_twenty' ? '20' : '🎲')}
-                </div>
+                <ChatConversationBar
+                  meterRef={conversationMeterRef} captionRef={conversationCaptionRef}
+                  status={conversationStatus} voicePartial={voicePartial} muted={conversationMuted}
+                  micLabel={micLabel} endLabel={endLabel} onToggleMic={toggleConversationMic} onEnd={cancelRecording}
+                />
+              ) : (
+                <>
+                  <ChatComposerTools
+                    chatId={viewChatId} allowImages={maxImageBytes > 0} onAttach={() => setShowAttachModal(true)}
+                    dice={diceRollEnabled ? { mode: diceMode, status: diceStatus, rolling: diceRolling, value: diceValue, onCycle: cycleDiceMode } : undefined}
+                  />
+                  <ChatComposerInput
+                    draft={inputDraft} textareaRef={textareaRef} voicePreview={voicePreview} voicePreviewRef={voicePreviewRef}
+                    confirmation={confirmationComposer} hasConfirmations={!!confirmationCards.length}
+                    hasAttachments={hasAttachments} sending={sending} canFollowUp={canFollowUp} canQueue={canQueue && !followupBusy}
+                    onKeyDown={handleKeyDown} onPaste={handlePaste}
+                    onQueue={() => { void sendFollowup('next'); focusComposer(); }}
+                    onStop={() => { cancelVoiceReply(viewChatId); api.stopRoomStream(viewChatId); }}
+                    onSubmit={() => { submitComposer(); focusComposer(); }}
+                  />
+                  <ChatVoiceControls
+                    conversationActive={conversationActive} canStartConversation={!roomCreated && !roomLoading}
+                    commenting={!!confirmationComposer.comment} sending={sending} voiceRequesting={voiceRequesting}
+                    isRecording={isRecording} isTranscribing={isTranscribing} hasRecorder={!!speechRecorderRef.current}
+                    onToggleConversation={toggleConversation} onToggleRecording={toggleRecording}
+                  />
+                </>
               )}
-
-              <button type="button" className={s.inputIcon} {...preloadOnIntent(preloadAttachments)} onClick={() => setShowAttachModal(true)}
-                aria-label={t('attach.title')} title={t('attach.title')}>
-                <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  {maxImageBytes > 0 ? (
-                    <path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
-                  ) : (
-                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z M14 2v6h6 M8 13h8 M8 17h8" />
-                  )}
-                </svg>
-              </button>
-
-              <BackgroundActivityManager chatId={viewChatId} />
-              <ChatDraft draft={confirmationComposer.comment?.draft ?? inputDraft}>{input => {
-                const hasDraft = Boolean(input.trim() || hasAttachments);
-                const sendDisabled = confirmationComposer.comment
-                  ? !input.trim() || confirmationComposer.busy
-                  : canFollowUp ? !hasDraft || !canQueue || followupBusy : !hasDraft;
-                return <>
-                  <div className={s.composerInputSlot} data-preview={voicePreview ? true : undefined}>
-                    <textarea
-                      ref={textareaRef}
-                      className={s.textarea}
-                      value={input}
-                      onChange={(e) => confirmationComposer.comment ? confirmationComposer.comment.draft.set(e.target.value) : setInput(e.target.value)}
-                      onKeyDown={handleKeyDown}
-                      onPaste={confirmationComposer.comment ? undefined : handlePaste}
-                      placeholder={confirmationComposer.comment ? t('review.commentPlaceholder') : t('chat.composer.placeholder')}
-                      rows={1}
-                      disabled={confirmationComposer.comment ? confirmationComposer.busy : sending && !canFollowUp && confirmationCards.length === 0}
-                    />
-                    <AnimatePresence>
-                      {voicePreview && (
-                        <output ref={voicePreviewRef} className={s.voicePartial} aria-live="polite">
-                          <DictationPreview text={voicePreview} />
-                        </output>
-                      )}
-                    </AnimatePresence>
-                  </div>
-
-                  {canFollowUp && hasDraft && <div className={s.followupComposeActions}>
-                    <FollowupAction icon="queue" label={t('chat.composer.queue')} showLabel disabled={!canQueue || followupBusy} onClick={() => { void sendFollowup('next'); focusComposer(); }} />
-                  </div>}
-                  {sending && !confirmationComposer.comment && (
-                    <button
-                      type="button"
-                      className={s.sendIcon}
-                      aria-label={t('chat.composer.stopResponse')}
-                      onClick={() => {
-                        if (viewChatId !== null) {
-                          cancelVoiceReply(viewChatId);
-                          api.stopRoomStream(viewChatId);
-                        }
-                      }}
-                    >
-                      <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor">
-                        <rect x="6" y="6" width="12" height="12" rx="2" />
-                      </svg>
-                    </button>
-                  )}
-                  {(!sending || confirmationComposer.comment || canFollowUp) && (
-                    <button type="button" className={s.sendIcon} aria-label={t('common.send')} disabled={sendDisabled} onClick={() => { submitComposer(); focusComposer(); }}>
-                      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                        <line x1="22" y1="2" x2="11" y2="13" />
-                        <polygon points="22 2 15 22 11 13 2 9 22 2" />
-                      </svg>
-                    </button>
-                  )}
-                </>;
-              }}</ChatDraft>
-
-              {(conversationActive || (!roomCreated && !roomLoading && !confirmationComposer.comment)) && (
-                <button
-                  type="button"
-                  className={s.conversationIcon}
-                  title={t('chat.composer.voiceConversation')}
-                  aria-label={t('chat.composer.voiceConversation')}
-                  aria-pressed={conversationActive}
-                  disabled={!conversationActive && (sending || voiceRequesting || isRecording || isTranscribing)}
-                  onClick={toggleConversation}
-                >
-                  <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                    strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M3 10v4m4-8v12m5-16v20m5-16v12m4-8v4" />
-                  </svg>
-                </button>
-              )}
-              <button
-                type="button"
-                className={isTranscribing || voiceRequesting ? s.micIconTranscribing : isRecording ? s.micIconRecording : s.micIcon}
-                aria-label={t('chat.composer.dictate')}
-                title={t('chat.composer.dictate')}
-                aria-pressed={isRecording}
-                disabled={conversationActive || !!confirmationComposer.comment || (isTranscribing && !speechRecorderRef.current)}
-                onClick={toggleRecording}
-              >
-                <svg aria-hidden="true" viewBox="0 0 24 24" fill="none"
-                  stroke={isRecording ? 'var(--color-error)' : isTranscribing || voiceRequesting ? 'var(--accent)' : 'currentColor'}
-                  strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z" />
-                  <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
-                  <path d="M12 19v4M8 23h8" />
-                </svg>
-              </button>
-              </>}
-            </div>
-            </div>
-            <div className={s.composerFootnote}>
-              <span>{conversationActive ? '' : t('chat.composer.keyboardHint', { defaultValue: 'Enter to send · Shift + Enter for a new line' })}</span>
-              <QuotaWidget variant="caption" />
-            </div>
-            </div>
-            </ChatComposerDock>
+            </ChatComposer>
           </>
         )}
       </main>

@@ -29,7 +29,7 @@ const previewEffect = extract(
   '  useEffect(() => {\n    if (!appearancePreview) return;',
   '  useEffect(() => {\n    const open = (event: Event) => {',
 );
-const queue = extract('...appearanceProposals.filter(', ',\n    ...pendingRunbooks');
+const queue = extract('...appearanceProposals.filter(', ',\n    ...pendingCards');
 const modulePath = (file: string) =>
   JSON.stringify(path.join(desktop, 'src/renderer', file).replaceAll('\\', '/'));
 const theme = `import React from 'react';import {useChatterState} from '@chatter/ui';
