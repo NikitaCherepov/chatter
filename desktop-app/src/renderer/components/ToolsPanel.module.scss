@@ -32,7 +32,6 @@
 .panelCompact {
   .panelHeader { padding: calc(24px * var(--appearance-density, 1)) 0 calc(16px * var(--appearance-density, 1)); justify-content: center; }
   .headerLeft { display: none; }
-  .toolList { overflow-y: auto; min-height: 0; }
   .toolItem { padding: calc(8px * var(--appearance-density, 1)) 0; justify-content: center; }
   .toolInfo, .toolItem > svg { display: none; }
 }
@@ -152,6 +151,8 @@
 // ====== TOOL LIST ======
 
 .toolList {
+  min-height: 0;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: calc(4px * var(--appearance-density, 1));

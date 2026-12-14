@@ -149,6 +149,8 @@ declare global {
       setWhisperRecording: (active: boolean, engine?: string) => Promise<void>;
       transcribeIncomingVoice: (id: string, audioBase64: string, preferences: import('../../main/incoming-voice').IncomingVoicePreference[]) => Promise<{ text: string }>;
       cancelIncomingVoice: (id: string) => Promise<void>;
+      transcriptionPart: (id: string, start?: import('../../main/voice-transcription-contract').AudioFileOptions & { file: File }) => Promise<import('../../main/voice-transcription-contract').AudioFilePart | null>;
+      cancelTranscription: (id: string) => Promise<void>;
       transcribeAudio: (arrayBuffer: ArrayBuffer, language?: string, engine?: string) => Promise<string>;
       prepareAudioWav: (arrayBuffer: ArrayBuffer) => Promise<ArrayBuffer>;
       configureWakeWord: (config: import('../../main/wakeword-config').WakeWordConfig) => Promise<{ ok: boolean }>;

@@ -3217,11 +3217,12 @@ export async function fetchTranscriptionStatus(): Promise<TranscriptionStatus> {
   return apiFetch('/api/v1/transcription/status');
 }
 
-export async function transcribeAudioOnServer(audioBase64: string, language: string): Promise<{ text: string }> {
+export async function transcribeAudioOnServer(audioBase64: string, language: string, signal?: AbortSignal, scope?: () => boolean): Promise<{ text: string }> {
   return apiFetch('/api/v1/transcription', {
     method: 'POST',
+    signal,
     body: JSON.stringify({ audio_base64: audioBase64, language }),
-  });
+  }, scope);
 }
 
 export async function fetchTtsVoicePreview(

@@ -75,7 +75,8 @@ for (const item of types.TOOL_CATALOG) {
   assert.notEqual(t(item.description), item.description);
 }
 let view = render();
-assert.equal(view.state.catalog.length, 9);
+assert.equal(view.state.catalog.length, types.TOOL_CATALOG.length);
+assert(view.state.catalog.some((tool: any) => tool.id === 'transcription' && tool.available));
 assert(view.state.catalog.every((item: any) => item.multiple === false));
 await view.handle({ type: 'toolAction', action: 'open', toolId: 'notebook' });
 view = render();

@@ -8,6 +8,7 @@ const tools = {
   map: lazyView(() => import('./MapTool').then(m => m.MapTool)),
   notebook: lazyView(() => import('./NotebookTool').then(m => m.NotebookTool)),
   tasks: lazyView(() => import('./TasksTool').then(m => m.TasksTool)),
+  transcription: lazyView(() => import('./TranscriptionTool').then(m => m.TranscriptionTool)),
   'json-extractor': lazyView(() => import('./JsonExtractorTool').then(m => m.JsonExtractorTool)),
   newspapers: lazyView(() => import('./newspaper').then(m => m.NewspaperTool)),
   'youtube-music': lazyView(() => import('./YouTubeMusicTool').then(m => m.YouTubeMusicTool)),

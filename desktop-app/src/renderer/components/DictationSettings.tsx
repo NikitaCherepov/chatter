@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
-import { fetchTranscriptionStatus } from '../lib/api';
+import { useDictationEngines, modelStatusKey, downloadKey, modelLabels } from './useDictationEngines';
 import {
   getDictationLanguageOptions,
   getDictationWarmOnStartup,
@@ -13,7 +13,7 @@ import {
   setSpeechRecognitionSource,
   type SpeechRecognitionLanguage,
 } from '../lib/speechRecognition';
-import { Select, type SelectOption } from './Select';
+import { Select } from './Select';
 import { ModelActionButton } from './ModelActionButton';
 import s from './SettingsModal.module.scss';
 import voiceStyles from './VoiceSettings.module.scss';
@@ -21,15 +21,6 @@ import toggleStyles from './MemoryPopover.module.scss';
 
 type DownloadableModel = 'local' | 'gigaam-multi';
 type ModelAction = 'cancel' | 'remove';
-
-const modelStatusKey = ['speech-models', 'status'] as const;
-const downloadKey = ['speech-models', 'install'] as const;
-const modelLabels = {
-  local: 'settings.voice.dictationWhisper',
-  gigaam: 'settings.voice.dictationGigaBilingual',
-  'gigaam-multi': 'settings.voice.dictationGigaMultilingual',
-  server: 'settings.voice.recognitionSourceServer',
-} as const;
 
 function isDownloadable(source: string): source is DownloadableModel {
   return source === 'local' || source === 'gigaam-multi';
@@ -54,19 +45,7 @@ export function DictationSettings() {
     return () => window.removeEventListener('chatter-voice-settings-changed', sync);
   }, []);
 
-  const pendingDownloads = useIsMutating({ mutationKey: downloadKey });
-  const statusQuery = useQuery({
-    queryKey: modelStatusKey,
-    networkMode: 'always',
-    queryFn: () => window.electronAPI.speechModelStatus(),
-    refetchInterval: query => pendingDownloads || Object.values(query.state.data ?? {}).some(model => model.downloading) ? 750 : false,
-  });
-  const serverQuery = useQuery({
-    queryKey: ['transcription', 'status'],
-    queryFn: fetchTranscriptionStatus,
-    staleTime: 30_000,
-  });
-
+  const { pendingDownloads, statusQuery, server, options } = useDictationEngines();
   const refreshStatus = () => queryClient.invalidateQueries({ queryKey: modelStatusKey });
   const install = useMutation({
     mutationKey: downloadKey,
@@ -112,48 +91,6 @@ export function DictationSettings() {
     ? new Intl.NumberFormat(i18n.resolvedLanguage, { style: 'unit', unit: 'megabyte', maximumFractionDigits: 0 })
       .format(selectedStatus.total / 1_000_000)
     : null;
-  const server = serverQuery.data;
-  const bundledUnavailable = status?.gigaam.installed === false;
-  const options: SelectOption[] = [
-    {
-      value: 'gigaam',
-      label: t(modelLabels.gigaam),
-      hint: t('settings.voice.dictationGigaBilingualHint'),
-      disabled: bundledUnavailable,
-      badge: bundledUnavailable
-        ? { text: t('settings.voice.dictationUnavailable'), color: 'warning' }
-        : { text: t('settings.voice.dictationBundled'), color: 'success' },
-    },
-    ...(['gigaam-multi', 'local'] as const).map<SelectOption>(id => {
-      const model = status?.[id];
-      const unavailable = model?.runtimeAvailable === false;
-      return {
-        value: id,
-        label: t(modelLabels[id]),
-        hint: t(unavailable ? 'settings.voice.dictationRuntimeUnavailable'
-          : id === 'local' ? 'settings.voice.dictationWhisperHint' : 'settings.voice.dictationGigaMultilingualHint'),
-        disabled: unavailable,
-        badge: model && {
-          text: t(unavailable ? 'settings.voice.dictationUnavailable'
-            : model.downloading ? 'settings.voice.dictationDownloading'
-            : model.installed ? 'settings.voice.dictationInstalled' : 'settings.voice.dictationDownloadRequired'),
-          color: unavailable ? 'warning' : model.installed ? 'success' : 'info',
-        },
-      };
-    }),
-    {
-      value: 'server',
-      label: t(modelLabels.server),
-      hint: server?.available
-        ? t('settings.voice.recognitionSourceServerReady', { model: server.model })
-        : t('settings.voice.recognitionSourceServerUnavailable'),
-      disabled: !server?.available,
-      badge: serverQuery.isPending ? undefined : {
-        text: t(server?.available ? 'settings.voice.dictationOnline' : 'settings.voice.dictationUnavailable'),
-        color: server?.available ? 'success' : 'warning',
-      },
-    },
-  ];
   const details = options.find(option => option.value === selected)?.hint;
   const canChooseLanguage = preview === null && (selected === 'server'
     ? server?.available === true

@@ -8,8 +8,8 @@ export function decodeDictation(ffmpeg: string) {
 }
 
 // Byte offsets in mono, 16-bit, 16 kHz PCM. Every cut and the last sample use this same clock.
-const bytesPerSecond = 32_000;
-const frameBytes = bytesPerSecond / 50;
+export const bytesPerSecond = 32_000;
+export const frameBytes = bytesPerSecond / 50;
 const pauseFrames = 20; // 400 ms at 20 ms per frame
 const speechRms = 75;
 const maxWindow = 16 * bytesPerSecond;
@@ -25,12 +25,13 @@ export function encodeDictationWav(pcm: Buffer) {
 }
 
 // Scan each complete frame as it arrives, even while Whisper is working on an earlier snapshot.
-class SpeechActivity {
+export class SpeechActivity {
   private scanned = 0;
   private quietFrames = 0;
   private voicedFrames = 0;
   private quietPeak = 0;
   pausePeak = 0;
+  firstSound = -1;
   lastSound = 0;
   cut = 0;
   peak = 0;
@@ -46,6 +47,7 @@ class SpeechActivity {
       }
       this.peak = Math.max(this.peak, framePeak);
       if (sum / ((frameEnd - i) / 2) > speechRms * speechRms) {
+        if (this.firstSound < 0) this.firstSound = i;
         this.lastSound = frameEnd;
         this.voicedFrames++;
         this.quietFrames = 0;

@@ -1,4 +1,5 @@
-import { StreamingDictation } from './streaming-dictation';
+import { encodeDictationWav, StreamingDictation } from './streaming-dictation';
+import { audioFileHandler } from './audio-file';
 import { IncomingVoice, decodeIncomingVoiceWav, MAX_INCOMING_VOICE_PCM } from './incoming-voice';
 import { SpeechModels, type OptionalSpeechModel, type SpeechModelAction, type SpeechModelId } from './speech-models';
 import { GigaDictationPool } from './gigaam-dictation';
@@ -2520,7 +2521,7 @@ function createWindow() {
     if (!mainWindow) return { canceled: true };
     const ext = fileName.includes('.') ? fileName.split('.').pop()!.toLowerCase() : '';
     const imageExts = ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'svg'];
-    const docExts = ['docx', 'pdf', 'txt', 'md', 'json', 'csv', 'xml', 'yaml', 'ini', 'toml'];
+    const docExts = ['docx', 'pdf', 'txt', 'md', 'json', 'csv', 'xml', 'yaml', 'ini', 'toml', 'srt', 'vtt'];
     const filters: Electron.FileFilter[] = [];
     if (imageExts.includes(ext)) {
       filters.push({ name: 'Images', extensions: [ext] });
@@ -2721,6 +2722,18 @@ function createWindow() {
     if (engine === 'local' || engine === 'gigaam-multi') return engine;
     throw new Error('invalid_speech_model');
   };
+  ipcMain.handle('transcription:part', audioFileHandler(assertTrustedIpcSender, getFfmpegPath, async (pcm, settings, signal) => {
+    const engine = selectedModel(settings.engine);
+    const release = speechModels.retain(engine);
+    try {
+      if (engine !== 'local') {
+        return await (engine === 'gigaam' ? giga : multilingual).transcribePcm(pcm, settings.language, signal);
+      }
+      const whisper = getLocalWhisper();
+      if (!whisper) throw Error('voice_desktop_unavailable');
+      return await whisper.transcribe(encodeDictationWav(pcm), normalizeWhisperLanguage(settings.language), signal);
+    } finally { release(); }
+  }));
   const startSession = (model: SpeechModelId, language?: string) => {
     const ffmpegPath = getFfmpegPath();
     if (model === 'gigaam') return giga.start(ffmpegPath);

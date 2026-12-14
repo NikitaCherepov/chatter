@@ -84,13 +84,45 @@ export class GigaDictationPool {
     for (const worker of this.workers) this.discard(worker);
   }
 
-  start(ffmpeg: string, language = 'auto', maxPcmBytes = Infinity) {
+  private takeWorker() {
     clearTimeout(this.timer);
     if (this.idle?.worker.dead) this.clearIdle();
     const warmed = this.idle;
     const worker = warmed?.worker ?? new GigaWorker(this.directory, this.multilingual);
     this.idle = undefined;
     this.workers.add(worker);
+    return { worker, ready: warmed?.ready };
+  }
+
+  private recycle(worker: GigaWorker) {
+    if (this.idle || this.retireAfterRecording || worker.dead) this.discard(worker);
+    else {
+      this.idle = { worker, ready: Promise.resolve() };
+      this.scheduleIdle();
+    }
+  }
+
+  // The file reader already decoded this clip. Send it after model startup,
+  // avoiding a second decoder for every sentence.
+  async transcribePcm(pcm: Buffer, language: string, signal: AbortSignal) {
+    signal.throwIfAborted();
+    const { worker, ready } = this.takeWorker();
+    const cancel = () => this.discard(worker);
+    signal.addEventListener('abort', cancel, { once: true });
+    try {
+      await ready;
+      await worker.request('start', undefined, language);
+      const text = await worker.request('finish', pcm);
+      this.recycle(worker);
+      return text;
+    } catch (error) {
+      if (!worker.dead) this.discard(worker);
+      throw error;
+    } finally { signal.removeEventListener('abort', cancel); }
+  }
+
+  start(ffmpeg: string, language = 'auto', maxPcmBytes = Infinity) {
+    const { worker, ready } = this.takeWorker();
     let decoder: ReturnType<typeof decodeDictation>;
     try { decoder = decodeDictation(ffmpeg); }
     catch (error) { this.discard(worker); throw error; }
@@ -106,7 +138,7 @@ export class GigaDictationPool {
       decoder.kill(); this.discard(worker);
     };
     const run = (async () => {
-      await warmed?.ready;
+      await ready;
       await worker.request('start', undefined, language);
       let pcmBytes = 0;
       for await (const chunk of decoder.stdout) {
@@ -129,11 +161,7 @@ export class GigaDictationPool {
         const text = await run;
         if (!released) {
           released = true;
-          if (this.idle || this.retireAfterRecording || worker.dead) this.discard(worker);
-          else {
-            this.idle = { worker, ready: Promise.resolve() };
-            this.scheduleIdle();
-          }
+          this.recycle(worker);
         }
         return text;
       },

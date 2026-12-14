@@ -2,6 +2,7 @@ import {TOOL_CATALOG} from '../../main/tool-surfaces-types';
 import React, { useCallback, useEffect, useLayoutEffect, useState, useMemo, useRef, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PopoverSurface } from './PopoverSurface';
+import { Icon } from './Icon';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { toast } from 'sonner';
 import { DndContext, type DragEndEvent } from '@dnd-kit/core';
@@ -121,6 +122,7 @@ const toolIcons: Record<string, React.ReactNode> = {
   documents: TOOL_ICON_DOCUMENTS,
   browser: TOOL_ICON_BROWSER,
   'youtube-music': TOOL_ICON_YOUTUBE_MUSIC,
+  transcription: <Icon name="voice" />,
   'json-extractor': TOOL_ICON_JSON_EXTRACTOR,
   newspapers: TOOL_ICON_NEWSPAPERS,
 };
@@ -346,9 +348,9 @@ export function ToolsPanel({ plan, isAdmin, placement = 'rail', side = 'right', 
     if (panelRef.current) panelRef.current.inert = hidden;
   }, [hidden]);
 
-  const panelWidth = isOpen
-    ? (compactMenu ? 65 : sidebarToolId === 'browser' || sidebarToolId === 'youtube-music' || sidebarToolId === 'json-extractor' || sidebarToolId === 'newspapers' ? 420 : 260)
-    : hidden ? 0 : 65;
+  const wide = ['browser', 'youtube-music', 'json-extractor', 'newspapers', 'transcription'].includes(sidebarToolId ?? '');
+  const contentWidth = compactMenu ? 65 : wide ? 420 : 260;
+  const panelWidth = isOpen ? contentWidth : hidden ? 0 : 65;
 
   const handleToggle = () => {
     setToolsPanelState({ isOpen: !isOpen });
@@ -525,7 +527,7 @@ export function ToolsPanel({ plan, isAdmin, placement = 'rail', side = 'right', 
           aria-hidden={!isOpen}
           style={{
             pointerEvents: isOpen ? 'auto' : 'none',
-            width: compactMenu ? 65 : ['browser', 'youtube-music', 'json-extractor', 'newspapers'].includes(sidebarToolId ?? '') ? 420 : 260,
+            width: contentWidth,
           }}
         >
           <AnimatePresence mode="wait">

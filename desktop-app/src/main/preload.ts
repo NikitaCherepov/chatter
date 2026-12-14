@@ -1,5 +1,5 @@
 import type { BrowserControlPayload } from './browser-types';
-import { contextBridge, ipcRenderer } from 'electron';
+import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { LocalMcpInstallPhase } from './local-mcp-spec';
 import type { TextMenuAction, TextMenuItem } from './text-context-menu';
 import type { InteractiveInput, InteractivePlacement, InteractiveStatus } from './interactive-types';
@@ -285,6 +285,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
   transcribeIncomingVoice: (id: string, audioBase64: string, preferences: import('./incoming-voice').IncomingVoicePreference[]) =>
     ipcRenderer.invoke('voice:transcribe-incoming', id, audioBase64, preferences),
   cancelIncomingVoice: (id: string) => ipcRenderer.invoke('voice:cancel-incoming', id),
+  transcriptionPart: (id: string, start?: import('./voice-transcription-contract').AudioFileOptions & { file: File }) =>
+    ipcRenderer.invoke('transcription:part', id, start && {
+      path: webUtils.getPathForFile(start.file), engine: start.engine, language: start.language,
+    }),
+  cancelTranscription: (id: string) => ipcRenderer.invoke('transcription:part', id, 'cancel'),
   prepareAudioWav: (arrayBuffer: ArrayBuffer) =>
     ipcRenderer.invoke('prepare-audio-wav', arrayBuffer),
 

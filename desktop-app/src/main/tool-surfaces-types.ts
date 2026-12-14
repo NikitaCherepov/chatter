@@ -57,6 +57,14 @@ export const TOOL_CATALOG = [
     embedded: true,
   },
   {
+    id: 'transcription',
+    title: 'tools.panel.transcription',
+    description: 'tools.panel.transcriptionDescription',
+    icon: 'voice',
+    context: 'account',
+    embedded: true,
+  },
+  {
     id: 'json-extractor',
     title: 'tools.panel.jsonExtractor',
     description: 'tools.panel.jsonExtractorDescription',
