@@ -290,6 +290,13 @@ contextBridge.exposeInMainWorld('electronAPI', {
       path: webUtils.getPathForFile(start.file), engine: start.engine, language: start.language,
     }),
   cancelTranscription: (id: string) => ipcRenderer.invoke('transcription:part', id, 'cancel'),
+  transcripts: {
+    list: scope => ipcRenderer.invoke('transcripts:list', scope),
+    open: (scope, id) => ipcRenderer.invoke('transcripts:open', scope, id),
+    save: (scope, data, file) => ipcRenderer.invoke('transcripts:save', scope, data, webUtils.getPathForFile(file)),
+    remove: (scope, id) => ipcRenderer.invoke('transcripts:remove', scope, id),
+    showFolder: scope => ipcRenderer.invoke('transcripts:folder', scope),
+  } satisfies import('./voice-transcription-contract').TranscriptArchive,
   prepareAudioWav: (arrayBuffer: ArrayBuffer) =>
     ipcRenderer.invoke('prepare-audio-wav', arrayBuffer),
 

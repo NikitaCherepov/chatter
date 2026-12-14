@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -7,17 +7,58 @@ import { test } from 'node:test';
 
 const require = createRequire(import.meta.url);
 const { audioFileParts } = require('../src/main/audio-file.ts');
+const { TranscriptArchive } = require('../src/main/transcript-archive.ts');
 const { bytesPerSecond, encodeDictationWav } = require('../src/main/streaming-dictation.ts');
-const { formatTranscript } = require('../src/renderer/lib/transcript.ts');
+const { findTranscript, formatTranscript } = require('../src/renderer/lib/transcript.ts');
+
+test('phrase search counts repeated matches and keeps a split phrase on its first timecode', () => {
+  const cues = [{ start: 0, end: 1000, text: 'Всё ещё. Всё' }, { start: 1000, end: 2000, text: 'еще. C++ C++' }];
+  const { starts, highlights } = findTranscript(cues, ' ВСЕ  ЕЩЕ ');
+  assert.deepEqual(starts, [0, 0]);
+  assert.deepEqual(highlights.get(0), [{ from: 0, to: 7, index: 0 }, { from: 9, to: 12, index: 1 }]);
+  assert.deepEqual(highlights.get(1), [{ from: 0, to: 3, index: 1 }]);
+  assert.deepEqual(findTranscript(cues, 'C++').starts, [1000, 1000]);
+  assert.deepEqual(findTranscript(cues, 'ещё всё').starts, [0]);
+  assert.deepEqual(findTranscript(cues, '  ').starts, []);
+});
 
 test('exports retain the original clock even after an hour; subtitle timing is mandatory', () => {
   const cues = [{ start: 3723456, end: 3724000, text: 'Тест' }];
   assert.equal(formatTranscript(cues, 'txt', false), 'Тест');
   assert.equal(formatTranscript(cues, 'txt', true), '[01:02:03] Тест');
+  assert.equal(formatTranscript(cues, 'md', true), '**01:02:03**  Тест');
   assert.equal(formatTranscript(cues, 'srt', false), '1\n01:02:03,456 --> 01:02:04,000\nТест\n');
   assert.equal(formatTranscript(cues, 'vtt', false), 'WEBVTT\n\n01:02:03.456 --> 01:02:04.000\nТест\n');
   assert.deepEqual(JSON.parse(formatTranscript(cues, 'json', true)), [{ start: 3723.456, end: 3724, text: 'Тест' }]);
   assert.deepEqual(JSON.parse(formatTranscript(cues, 'json', false)), [{ text: 'Тест' }]);
+});
+
+test('history survives reopening, is account-specific and deletes only the saved copy', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'chatter-history-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const source = join(dir, 'clip.wav');
+  const wav = encodeDictationWav(Buffer.alloc(bytesPerSecond));
+  writeFileSync(source, wav);
+  const scope = JSON.stringify(['localhost', 1]);
+  const data = { name: 'clip.wav', size: wav.length, status: 'done', engine: 'gigaam', language: 'auto',
+    elapsed: 350, processed: 1000, format: 'txt', timestamps: true, cues: [{ start: 0, end: 1000, text: 'Привет' }] };
+  const { id } = await new TranscriptArchive(dir).save(scope, data, source);
+  const archive = new TranscriptArchive(dir);
+  assert.deepEqual(await archive.list(JSON.stringify(['localhost', 2])), []);
+  await assert.rejects(archive.open(scope, '..'));
+  const saved = await archive.open(scope, id);
+  assert.deepEqual(saved.cues, data.cues);
+  const response = await archive.media(new Request(saved.audioUrl, { headers: { Range: 'bytes=12-43' } }));
+  assert.equal(response.status, 206);
+  assert.equal(response.headers.get('content-range'), 'bytes 12-43/' + wav.length);
+  assert.deepEqual(Buffer.from(await response.arrayBuffer()), wav.subarray(12, 44));
+  await archive.remove(scope, id);
+  assert.equal(existsSync(join(await archive.folder(scope), id)), false);
+  assert.deepEqual(readFileSync(source), wav);
+  assert.deepEqual(await archive.list(scope), []);
+  const missing = await archive.save(scope, data, source + '.missing.wav');
+  assert.equal(missing.audioUrl, null);
+  assert.deepEqual((await archive.open(scope, missing.id)).cues, data.cues);
 });
 
 test('file decoding preserves first and last samples and skips long pauses without shifting time', async t => {

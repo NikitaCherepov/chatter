@@ -1,12 +1,15 @@
 import { useEffect, useSyncExternalStore } from 'react';
-import { captureDesktopRequestScope } from './api';
+import { API_BASE, captureDesktopRequestScope } from './api';
 import { getSpeechRecognitionLanguage, getSpeechRecognitionSource } from './speechRecognition';
 import { transcribeWavOnServer } from './transcription';
 import type { TranscriptCue, TranscriptFormat } from './transcript';
-import type { AudioFileOptions } from '../../main/voice-transcription-contract';
+import type { AudioFileOptions, SavedTranscript, TranscriptEntry } from '../../main/voice-transcription-contract';
 
 type State = AudioFileOptions & {
   file: File | null;
+  saved: TranscriptEntry | null;
+  saving: boolean;
+  saveFailed: boolean;
   format: TranscriptFormat;
   timestamps: boolean;
   status: 'ready' | 'running' | 'done' | 'stopped' | 'failed';
@@ -17,12 +20,21 @@ type State = AudioFileOptions & {
   error?: string;
 };
 
-const empty = { status: 'ready', started: 0, elapsed: 0, processed: 0, error: undefined } as const;
+const empty = { status: 'ready', started: 0, elapsed: 0, processed: 0, error: undefined,
+  saved: null, saving: false, saveFailed: false } as const;
+
+function archiveScope() {
+  try {
+    const id = JSON.parse(localStorage.getItem('chatter_user') || 'null')?.id;
+    return Number.isSafeInteger(id) && id > 0 ? JSON.stringify([API_BASE, id]) : null;
+  } catch { return null; }
+}
 
 // A sidebar, a floating tool and fullscreen can mount in succession in the same window.
-// Keep the File and transcript in memory only, scoped to this desktop login.
+// The job also finishes and saves if the sidebar is closed.
 function createSession() {
   const current = captureDesktopRequestScope();
+  const scope = archiveScope();
   const engine = getSpeechRecognitionSource();
   let defaults = { engine, language: getSpeechRecognitionLanguage(engine) };
   let state: State = { ...empty, ...defaults, cues: [], file: null, format: 'txt', timestamps: true };
@@ -35,9 +47,22 @@ function createSession() {
   function stop() {
     active?.abort();
   }
+  async function save() {
+    const { file, engine, language, format, timestamps, status, elapsed, processed, cues } = state;
+    if (!current() || !file || !cues.length || state.saving || status === 'ready' || status === 'running') return;
+    update({ saving: true, saveFailed: false });
+    try {
+      if (!scope || !window.electronAPI.transcripts) throw Error('archive_unavailable');
+      const saved = await window.electronAPI.transcripts.save(scope, {
+        name: file.name, size: file.size, engine, language, format, timestamps, status, elapsed, processed, cues,
+      }, file);
+      update({ saved });
+    } catch { update({ saveFailed: true }); }
+    finally { update({ saving: false }); }
+  }
   async function start() {
     const { file, engine, language } = state;
-    if (!file || active || !current()) return;
+    if (!file || active || state.saving || !current()) return;
     const id = crypto.randomUUID();
     const controller = active = new AbortController();
     const { signal } = controller;
@@ -77,13 +102,19 @@ function createSession() {
       signal.removeEventListener('abort', cancel);
       active = undefined;
       update({ elapsed: performance.now() - started, ...(signal.aborted && { status: 'stopped' }) });
+      await save();
     }
   }
   return {
-    current, start, stop, update,
+    current, start, stop, update, save, scope,
+    restore({ cues, ...saved }: SavedTranscript) {
+      if (!current() || active || state.saving || state.file) return;
+      update({ ...empty, saved, file: null, cues, elapsed: saved.elapsed, processed: saved.processed,
+        format: saved.format, timestamps: saved.timestamps, status: saved.status });
+    },
     syncDefaults() {
       // Never change where an already selected recording will be sent.
-      if (state.file) return;
+      if (state.file || state.saved) return;
       const engine = getSpeechRecognitionSource();
       const language = getSpeechRecognitionLanguage(engine);
       if (engine !== defaults.engine || language !== defaults.language) {
@@ -91,7 +122,7 @@ function createSession() {
         update(defaults);
       }
     },
-    select: (file: File | null) => update({ ...empty, cues: [], file }),
+    select: (file: File | null) => { if (!active && !state.saving) update({ ...empty, cues: [], file }); },
     snapshot: () => state,
     subscribe(fn: () => void) { listeners.add(fn); return () => { listeners.delete(fn); }; },
   };
@@ -109,6 +140,6 @@ export function useFileTranscription() {
     syncDefaults();
     window.addEventListener('chatter-voice-settings-changed', syncDefaults);
     return () => window.removeEventListener('chatter-voice-settings-changed', syncDefaults);
-  }, [syncDefaults, state.file]);
+  }, [syncDefaults, state.file, state.saved]);
   return { ...session, state };
 }

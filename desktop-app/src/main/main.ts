@@ -1,5 +1,6 @@
 import { encodeDictationWav, StreamingDictation } from './streaming-dictation';
 import { audioFileHandler } from './audio-file';
+import { TranscriptArchive, transcriptScheme } from './transcript-archive';
 import { IncomingVoice, decodeIncomingVoiceWav, MAX_INCOMING_VOICE_PCM } from './incoming-voice';
 import { SpeechModels, type OptionalSpeechModel, type SpeechModelAction, type SpeechModelId } from './speech-models';
 import { GigaDictationPool } from './gigaam-dictation';
@@ -252,10 +253,32 @@ ipcMain.handle('mcp:cancel',(event,requestId:string)=>{
 });
 const execFileAsync = util.promisify(execFile);
 protocol.registerSchemesAsPrivileged([
+  { scheme: transcriptScheme, privileges: { standard: true, secure: true, stream: true } },
   { scheme: EMBEDDED_WIDGET_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
   { scheme: INTERACTIVE_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI:true, corsEnabled:true } },
   { scheme: 'chatter-theme', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
 ]);
+const transcripts = new TranscriptArchive(path.join(app.getPath('userData'), 'transcriptions'));
+ipcMain.handle('transcripts:list', (event, scope) => {
+  assertTrustedIpcSender(event);
+  return transcripts.list(scope);
+});
+ipcMain.handle('transcripts:open', (event, scope, id) => {
+  assertTrustedIpcSender(event);
+  return transcripts.open(scope, id);
+});
+ipcMain.handle('transcripts:save', (event, scope, data, source) => {
+  assertTrustedIpcSender(event);
+  return transcripts.save(scope, data, source);
+});
+ipcMain.handle('transcripts:remove', (event, scope, id) => {
+  assertTrustedIpcSender(event);
+  return transcripts.remove(scope, id);
+});
+ipcMain.handle('transcripts:folder', async (event, scope) => {
+  assertTrustedIpcSender(event);
+  if (await shell.openPath(await transcripts.folder(scope))) throw Error('transcript_folder');
+});
 const themeToolHosts = new ThemeToolHosts({
   focus: (key, id) => {
     if (key.startsWith(WIDGET_TOOL_KEY)) widgetNativeTools.focus(key, id);
@@ -4004,7 +4027,7 @@ function setupContentSecurityPolicy(): void {
       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
       `font-src 'self' data: chatter-theme: ${EMBEDDED_WIDGET_SCHEME}: https://fonts.gstatic.com`,
       `img-src ${imageSources.join(' ')}`,
-      `media-src ${["'self'", 'data:', 'blob:', EMBEDDED_WIDGET_SCHEME + ":", ...serverCspSources().filter((source) => source.startsWith('http'))].join(' ')}`,
+      `media-src ${["'self'", 'data:', 'blob:', transcriptScheme + ':', EMBEDDED_WIDGET_SCHEME + ":", ...serverCspSources().filter((source) => source.startsWith('http'))].join(' ')}`,
       `connect-src ${connectSources.join(' ')}`,
       "worker-src 'self' blob:",
       "object-src 'none'",
@@ -4178,6 +4201,10 @@ if (!hasSingleInstanceLock) {
     loadNotificationSettings();
     loadBrowserRuntimeSettings();
     loadTrustedServerOrigin();
+    protocol.handle(transcriptScheme, async request => {
+      try { return await transcripts.media(request); }
+      catch { return new Response(null, { status: 404 }); }
+    });
     protocol.handle(EMBEDDED_WIDGET_SCHEME, request => embeddedWidgets.response(request.url));
     protocol.handle('chatter-theme', request => appearanceImageResponse(request, host => localAppearanceStore?.store.assetHost === host ? localAppearanceStore.store : localWidgets?.projects.assetHost===host?localWidgets.projects:undefined));
     setupContentSecurityPolicy();

@@ -144,6 +144,7 @@ declare global {
       configureDictationWarmup: (settings: import('../../main/dictation-warmup').DictationWarmupSettings) => Promise<void>;
       prewarmSpeechRecognition: (engine: import('../../main/speech-models').SpeechModelId) => Promise<void>;
       speechModelStatus: () => Promise<import('../../main/speech-models').SpeechModelStatuses>;
+      transcripts?: import('../../main/voice-transcription-contract').TranscriptArchive;
       speechModelAction: (id: import('../../main/speech-models').OptionalSpeechModel, action: import('../../main/speech-models').SpeechModelAction) => Promise<void>;
       streamWhisper: (id: string, op: 'start' | 'chunk' | 'finish' | 'cancel', language?: string, data?: ArrayBuffer, engine?: string) => Promise<string | null>;
       setWhisperRecording: (active: boolean, engine?: string) => Promise<void>;

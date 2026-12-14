@@ -8,3 +8,29 @@ export type AudioFileOptions = {
 };
 // Milliseconds on the original timeline, including any silence skipped before this clip.
 export type AudioFilePart = { start: number; end: number; processed: number; text?: string; wav?: Uint8Array };
+
+export type TranscriptCue = { start: number; end: number; text: string };
+export type TranscriptFormat = 'txt' | 'docx' | 'md' | 'srt' | 'vtt' | 'json';
+export type TranscriptData = AudioFileOptions & {
+  name: string;
+  size: number;
+  format: TranscriptFormat;
+  timestamps: boolean;
+  status: 'done' | 'stopped' | 'failed';
+  elapsed: number;
+  processed: number;
+  cues: TranscriptCue[];
+};
+export type TranscriptEntry = Omit<TranscriptData, 'cues'> & {
+  id: string;
+  createdAt: number;
+  audioUrl: string | null;
+};
+export type SavedTranscript = TranscriptEntry & { cues: TranscriptCue[] };
+export type TranscriptArchive = {
+  list(scope: string): Promise<TranscriptEntry[]>;
+  open(scope: string, id: string): Promise<SavedTranscript>;
+  save(scope: string, data: TranscriptData, file: File): Promise<TranscriptEntry>;
+  remove(scope: string, id: string): Promise<void>;
+  showFolder(scope: string): Promise<void>;
+};
