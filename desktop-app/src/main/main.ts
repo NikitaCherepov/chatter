@@ -36,6 +36,7 @@ import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
 import { execFile, spawn } from 'child_process';
+import { executeForegroundCommand } from './command-output';
 import util from 'util';
 import ffmpeg from 'fluent-ffmpeg';
 import ffmpegStatic from 'ffmpeg-static';
@@ -3036,8 +3037,10 @@ function createWindow() {
 
   // ── Macro IPC: execute commands ──
 
-  ipcMain.handle('execute-commands', async (event, commands: string[], options?: { background?: boolean }) => {
+  ipcMain.handle('execute-commands', async (event, commands: string[], options?: { background?: boolean; outputId?: string }) => {
     assertTrustedIpcSender(event);
+    const outputId = options?.outputId;
+    const frame = event.senderFrame;
     const batchStartedAt = Date.now();
     const background = options?.background === true;
     console.log('[execute-commands] batch start', {
@@ -3066,9 +3069,6 @@ function createWindow() {
       }
 
       try {
-        const { exec } = require('child_process');
-        const execAsync = util.promisify(exec);
-
         // On Windows, cmd.exe receives arguments in the system ANSI code page
         // (cp1251/cp866). chcp 65001 takes effect only after parsing, so
         // non-ASCII arguments get corrupted before the command runs.
@@ -3122,12 +3122,11 @@ function createWindow() {
           results.push(`[background] launched: ${cmd}`);
           continue;
         }
-        const { stdout, stderr } = await execAsync(execCmd, {
-          encoding: 'utf-8',
-          timeout: 120000,
-          maxBuffer: 4 * 1024 * 1024,
-          windowsHide: true,
-        });
+        const { stdout, stderr } = await executeForegroundCommand(execCmd,
+          outputId && frame && /^[a-f0-9-]{36}$/i.test(outputId) ? preview => {
+            try { frame.send('command:output', { output_id: outputId, ...preview }); }
+            catch { /* The originating renderer was closed. */ }
+          } : undefined);
         console.log('[execute-commands] cmd done', {
           cmd,
           durationMs: Date.now() - cmdStartedAt,

@@ -1,11 +1,12 @@
 import { Loader } from './Loader';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ToolCall } from '../lib/api';
 import { describeToolCall, groupToolActivities, toolValue, type ActivityKind, type ToolActivity as Activity } from '../lib/tool-activity';
 import s from './ToolActivity.module.scss';
 import { AnimatedCollapse, AnimatedDetails } from './AnimatedDisclosure';
 import { CommandAssessmentLine } from './CommandAssessment';
+import { CommandOutput } from './CommandOutput';
 
 const paths: Record<ActivityKind, ReactNode> = {
   search: <><circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 5 5" /></>,
@@ -31,7 +32,18 @@ function ActionRow({ row }: { row: Activity }) {
   const { t } = useTranslation();
   const label = t(`toolActivity.names.${row.call.name}`, { defaultValue: row.call.name });
   const failed = row.status === 'error';
-  return <AnimatedDetails className={`${s.action} ${failed ? s.failed : row.confirmed ? s.confirmed : ''}`} summary={<>
+  const [showResult, setShowResult] = useState(false);
+  const { output_id: outputId, running, name } = row.call;
+  const details = <div className={s.detail}>
+    <div className={s.rawName}>{name}</div>
+    <div className={s.detailLabel}>{t('chat.message.arguments')}</div>
+    <pre>{toolValue(row.call.arguments) || '{}'}</pre>
+    <div className={s.detailLabel}>{t('chat.message.result')}</div>
+    {row.call.assessment && <CommandAssessmentLine assessment={row.call.assessment} />}
+    <pre>{toolValue(row.call.result_preview) || t('toolActivity.noResult')}</pre>
+  </div>;
+  return <><AnimatedDetails className={`${s.action} ${failed ? s.failed : row.confirmed ? s.confirmed : ''}`}
+    onOpenChange={outputId ? () => setShowResult(true) : undefined} summary={<>
       <Icon kind={row.kind} />
       <span className={s.caption}>
         <span className={s.heading}>
@@ -45,15 +57,12 @@ function ActionRow({ row }: { row: Activity }) {
       </span>
       <Chevron />
     </>}>
-    <div className={s.detail}>
-      <div className={s.rawName}>{row.call.name}</div>
-      <div className={s.detailLabel}>{t('chat.message.arguments')}</div>
-      <pre>{toolValue(row.call.arguments) || '{}'}</pre>
-      <div className={s.detailLabel}>{t('chat.message.result')}</div>
-      {row.call.assessment && <CommandAssessmentLine assessment={row.call.assessment} />}
-      <pre>{toolValue(row.call.result_preview) || t('toolActivity.noResult')}</pre>
-    </div>
-  </AnimatedDetails>;
+    {outputId && !running
+      ? showResult && <CommandOutput key={outputId} id={outputId} ssh={name === 'execute_ssh_command'}>{details}</CommandOutput>
+      : details}
+  </AnimatedDetails>
+    {outputId && running && <CommandOutput key={outputId} id={outputId} ssh={name === 'execute_ssh_command'} running />}
+  </>;
 }
 
 export function ToolActivity({ calls = [], current, expanded, onToggle }: {

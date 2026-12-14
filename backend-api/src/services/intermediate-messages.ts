@@ -12,7 +12,7 @@ export function getIntermediateMessages(trace: unknown): string[] {
 
 export type WorkLogEntry =
   | { type: 'message'; text: string }
-  | { type: 'tool'; call: { id?: string; name: string; arguments: any; result_preview?: string; assessment?: ActionAssessment } }
+  | { type: 'tool'; call: { id?: string; name: string; arguments: any; result_preview?: string; assessment?: ActionAssessment; output_id?: string } }
   | { type: 'activity'; text: string };
 
 /** Preserve the actual iteration order, including repeated calls and service tools. */
@@ -28,6 +28,7 @@ export function getWorkLog(trace: unknown): WorkLogEntry[] {
         : results[index]?.name === call.name ? results[index] : results.find((item: any) => item.name === call.name);
       const separated = separateCommandAssessment(call.name, typeof result?.content === 'string' ? result.content : '');
       entries.push({type:'tool',call:{id:call.id,name:call.name,arguments:call.arguments,
+        ...(result?.output_id ? {output_id:result.output_id} : {}),
         result_preview:separated.content ? separated.content.slice(0,250) : undefined,
         assessment:result?.assessment ?? separated.assessment}});
     });

@@ -1,4 +1,16 @@
 {
+  "commandOutput": {
+    "details": "Call details",
+    "pc": "PC",
+    "live": "Running",
+    "ended": "Finished",
+    "exit": "Exit code {{code}}",
+    "tail": "· Latest lines",
+    "waiting": "Waiting for output…",
+    "empty": "No output",
+    "expand": "Expand output",
+    "compact": "Collapse output"
+  },
   "rendererRecovery": {
     "title": "Interface recovered",
     "description": "Custom appearance and widgets were temporarily disabled after a freeze or crash. Their settings are preserved.",

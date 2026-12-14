@@ -1,4 +1,5 @@
 import { createRuntimeResourceEvents } from './runtime-resource-events';
+import { acceptCommandOutput, clearCommandOutput } from './command-output';
 import type { AppearanceSettings } from './appearance-schema';
 import { MAX_INCOMING_VOICE_BASE64 } from '../../main/voice-transcription-contract';
 import type { SpeechRecognitionSource } from './speechRecognition';
@@ -124,6 +125,7 @@ export function saveTokens(tokens: Tokens) {
 
 export function clearTokens() {
   desktopSessionEpoch++;
+  clearCommandOutput();
   localStorage.removeItem(TOKEN_KEY);
 }
 
@@ -421,14 +423,14 @@ export type MessageUsage = {
 
 export type WorkLogStep = { type: 'message' | 'activity'; text: string } | { type: 'tool'; call: ToolCall };
 
-export type ToolCall = { assessment?: import('./auto-confirmation-service').CommandAssessment; agent_tools?: ToolCall[]; running?: boolean; id?: string; name: string; arguments: any; result_preview?: string };
+export type ToolCall = { assessment?: import('./auto-confirmation-service').CommandAssessment; agent_tools?: ToolCall[]; running?: boolean; id?: string; output_id?: string; name: string; arguments: any; result_preview?: string };
 
 /** Полный trace ad-hoc субагента — для UI-блока «Сабагенты». */
 export type SubagentIteration = {
   step: number;
   content: string;
   tool_calls: Array<{ id?: string; name: string; arguments: any }>;
-  results: Array<{ id?: string; name: string; content: string; assessment?: import('./auto-confirmation-service').CommandAssessment }>;
+  results: Array<{ id?: string; name: string; content: string; assessment?: import('./auto-confirmation-service').CommandAssessment; output_id?: string }>;
   is_final?: boolean;
 };
 
@@ -1491,6 +1493,9 @@ export function initWebSocket(callbacks?: WsCallbacks) {
       const msg = JSON.parse(ev.data as string);
 
       switch (msg.type) {
+        case 'command_output':
+          acceptCommandOutput(msg);
+          break;
         case 'ipc_result_ack':
           if (typeof msg.request_id === 'string') acknowledgeIpcResult(msg.request_id);
           break;
@@ -1663,6 +1668,7 @@ export function initWebSocket(callbacks?: WsCallbacks) {
 }
 
 export function closeWebSocket(preserveUpdate = false) {
+  if (!preserveUpdate) clearCommandOutput();
   reconnectEpoch++; reconnectAttempt = 0;
   publishWsConnection('idle', 0, preserveUpdate && wsConnectionState.serverUpdating);
   if (wsConnectTimer) clearTimeout(wsConnectTimer); wsConnectTimer = null;
@@ -2015,7 +2021,15 @@ async function handleExecuteIpc(msg: { request_id: string; ipc_type: string; pay
       result=await window.electronAPI.localMcpManage({action:'configure',scope:localMcpScope(),id:payload.local_id,patch:{approval_policy:payload.approval_policy,expected_revision:payload.config_revision}});
       void syncLocalMcp(requestSocket).catch(()=>{});
     } else if (ipc_type === 'execute_commands') {
-      result = await (window as any).electronAPI?.executeCommands(payload.commands, { background: payload?.background === true });
+      const outputId = payload.output_id;
+      const stopOutput = outputId ? window.electronAPI?.onCommandOutput?.(value => {
+        if (currentRequest()) acceptCommandOutput(value, outputId);
+      }) : undefined;
+      try {
+        result = await window.electronAPI?.executeCommands(payload.commands, { background: payload.background === true, outputId });
+      } finally {
+        stopOutput?.();
+      }
     } else if (ipc_type === 'read_directory') {
       result = await (window as any).electronAPI?.readDirectory(payload.target_path);
     } else if (ipc_type === 'convert_video') {

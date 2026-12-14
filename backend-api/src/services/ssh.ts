@@ -86,7 +86,7 @@ export const execSshCommand = (
   userId: number,
   serverId: number,
   command: string,
-  options?: { sudoPasswordOverride?: string },
+  options?: { sudoPasswordOverride?: string; onOutput?: (stdout: string, stderr: string, exitCode?: number | null) => void },
 ): Promise<SshResult> => {
   return new Promise(async (resolve, reject) => {
     // Check dangerous commands
@@ -107,9 +107,20 @@ export const execSshCommand = (
     let stdout = '';
     let stderr = '';
     let resolved = false;
+    let update: ReturnType<typeof setTimeout> | undefined;
+    let started = false;
+    const changed = () => {
+      if (!options?.onOutput || resolved || update) return;
+      update = setTimeout(() => {
+        update = undefined;
+        options.onOutput?.(stdout, stderr);
+      }, 120);
+    };
 
-    const cleanup = () => {
+    const cleanup = (exitCode: number | null = null) => {
       resolved = true;
+      clearTimeout(update);
+      if (started) options?.onOutput?.(stdout, stderr, exitCode);
       client.end();
     };
 
@@ -119,7 +130,7 @@ export const execSshCommand = (
 
     const done = (exitCode: number | null) => {
       if (!resolved) {
-        cleanup();
+        cleanup(exitCode);
         resolve({ stdout, stderr, exitCode });
       }
     };
@@ -154,13 +165,19 @@ export const execSshCommand = (
           stream.write(sudoPassword! + '\n');
         }
 
-        stream.on('data', (data: Buffer) => {
-          stdout += data.toString();
+        started = true;
+        options?.onOutput?.('', '');
+        stream.setEncoding('utf8');
+        stream.stderr.setEncoding('utf8');
+        stream.on('data', (data: string) => {
+          stdout += data;
           if (stdout.length > MAX_BUFFER) stdout = stdout.slice(-MAX_BUFFER);
+          changed();
         });
-        stream.stderr.on('data', (data: Buffer) => {
-          stderr += data.toString();
+        stream.stderr.on('data', (data: string) => {
+          stderr += data;
           if (stderr.length > MAX_BUFFER) stderr = stderr.slice(-MAX_BUFFER);
+          changed();
         });
 
         stream.on('close', (code: number | null) => {

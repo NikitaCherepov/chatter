@@ -41,7 +41,7 @@ try {
         content: '',
         tool_calls: [{ id: 'cmd', name, arguments: { command: result.command } }],
         results: [
-          { id: 'cmd', name, content: separated.content, assessment: separated.assessment },
+          { id: 'cmd', name, content: separated.content, assessment: separated.assessment, output_id: 'ui-only' },
         ],
       },
     ];
@@ -70,12 +70,13 @@ try {
     );
     const message = getChatMessages(81, chatId).find((message) => message.role === 'assistant')!;
     assert.deepEqual(message.tool_calls?.[0].assessment, assessment);
+    assert.equal(message.work_log?.find((entry) => entry.type === 'tool')?.call.output_id, 'ui-only');
     assert.deepEqual(
       message.work_log?.find((entry) => entry.type === 'tool')?.call.assessment,
       assessment,
     );
     const history = getHistoryForAi(81, chatId);
-    assert.doesNotMatch(JSON.stringify(history), /auto_confirmation|thresholds|"assessment"/);
+    assert.doesNotMatch(JSON.stringify(history), /auto_confirmation|thresholds|"assessment"|ui-only/);
     const command = history.find((entry: any) => entry.role === 'tool');
     assert.deepEqual(JSON.parse(command.content), result);
 
@@ -107,14 +108,14 @@ try {
     for (const tool of ['invoke_subagent', 'spawn_subagent']) {
       assert.doesNotMatch(
         toolContentForModel(tool, delegation),
-        /auto_confirmation|thresholds|"assessment"/,
+        /auto_confirmation|thresholds|"assessment"|ui-only/,
       );
       const nested = JSON.stringify({
         subagentTrace: { iterations: [{ results: [{ name: tool, content: delegation }] }] },
       });
       assert.doesNotMatch(
         toolContentForModel(tool, nested),
-        /auto_confirmation|thresholds|assessment/,
+        /auto_confirmation|thresholds|assessment|ui-only/,
       );
     }
   }

@@ -15,6 +15,7 @@
 import { SubagentContext, SubagentResult, SubagentIteration } from './types.js';
 import { setMaxListeners } from 'events';
 import { separateCommandAssessment, toolContentForModel } from '../command-assessment-result.js';
+import { commandOutputId } from '../command-output.js';
 import type { ActionAssessment } from '../action-assessment.js';
 import { buildToolImageMessage, type DirectToolImage } from '../tools/image-input.js';
 import { imageToolSchema } from '../tools/images/tool-schema.js';
@@ -397,8 +398,10 @@ export async function runSubagent(params: RunSubagentParams): Promise<SubagentRe
     // A model may emit several independent subagent delegations in one turn.
     // Run that batch concurrently, while preserving tool-result order. Other
     // tools remain sequential because they may be stateful or dependent.
-    const reportActivity = async (index: number, name: string, args: string, result?: string, assessment?: ActionAssessment) => {
+    const reportActivity = async (index: number, name: string, args: string,
+      { outputId, result, assessment }: { outputId?: string; result?: string; assessment?: ActionAssessment } = {}) => {
       await ctx.onToolActivity?.({
+        output_id: outputId,
         id: `${currentIteration.step}:${index}`,
         name, arguments: args, running: result === undefined,
         result_preview: result === undefined ? undefined : truncateToolResult(result),
@@ -438,7 +441,7 @@ export async function runSubagent(params: RunSubagentParams): Promise<SubagentRe
 
         let parsedArgs: any;
         try { parsedArgs = JSON.parse(argsRaw); } catch { parsedArgs = { _raw: argsRaw }; }
-        await reportActivity(index, toolName, argsRaw, toolContent);
+        await reportActivity(index, toolName, argsRaw, { result: toolContent });
         return { toolCall, toolName, parsedArgs, toolContent };
       }));
 
@@ -464,7 +467,8 @@ export async function runSubagent(params: RunSubagentParams): Promise<SubagentRe
 
 
       const activityIndex = currentIteration.tool_calls.length;
-      await reportActivity(activityIndex, toolName, argsRaw);
+      const outputId = ctx.onToolActivity ? commandOutputId(toolName) : undefined;
+      await reportActivity(activityIndex, toolName, argsRaw, { outputId });
 
       // Broadcast tool status to client
       const statusMsg = getToolStatusMessage(ctx.user?.language, resolvedAgentName, toolName);
@@ -522,6 +526,7 @@ export async function runSubagent(params: RunSubagentParams): Promise<SubagentRe
               // sendToDesktop(), so non-Desktop clients may never receive it.
               {
                 chatId: ctx.chatId,
+                outputId,
                 originMessageCursor: ctx.originMessageCursor,
                 manualModel: ctx.manualModel,
                 subagentMode: ctx.subagentMode,
@@ -570,7 +575,7 @@ export async function runSubagent(params: RunSubagentParams): Promise<SubagentRe
 
 
 
-      await reportActivity(activityIndex, toolName, argsRaw, toolContent, assessment);
+      await reportActivity(activityIndex, toolName, argsRaw, { outputId, result: toolContent, assessment });
 
       // Record flat history
       let parsedArgs: any;
@@ -583,7 +588,7 @@ export async function runSubagent(params: RunSubagentParams): Promise<SubagentRe
       } catch {
         currentIteration.tool_calls.push({ id: toolCall.id, name: toolName, arguments: { _raw: argsRaw } });
       }
-      currentIteration.results.push({ id: toolCall.id, name: toolName, content: truncateToolResult(toolContentForModel(toolName, toolContent)), assessment });
+      currentIteration.results.push({ id: toolCall.id, name: toolName, content: truncateToolResult(toolContentForModel(toolName, toolContent)), assessment, output_id: outputId });
 
       // Push tool result to messages
       messages.push({

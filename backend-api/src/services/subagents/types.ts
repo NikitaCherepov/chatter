@@ -17,7 +17,7 @@ export type SubagentTool = Tool<SubagentContext>;
 
 /** Context passed into every subagent run — mirrors the relevant parts of the main agent context. */
 export interface SubagentContext extends ToolContext {
-  onToolActivity?: (call: { id: string; name: string; arguments: string; running: boolean; result_preview?: string; assessment?: ActionAssessment }) => Promise<void> | void;
+  onToolActivity?: (call: { id: string; name: string; arguments: string; running: boolean; result_preview?: string; assessment?: ActionAssessment; output_id?: string }) => Promise<void> | void;
   isDesktop: boolean;
   activeMacros?: Array<{ id: number; title: string; description?: string; commands: string[]; pinned?: boolean; return_output?: boolean }>;
   autoRejectHitl?: boolean;
@@ -67,7 +67,7 @@ export interface SubagentIteration {
   /** Tool calls на этой итерации. */
   tool_calls: Array<{ id?: string; name: string; arguments: any }>;
   /** Полные результаты для каждого tool_call этой итерации. */
-  results: Array<{ id?: string; name: string; content: string; assessment?: ActionAssessment }>;
+  results: Array<{ id?: string; name: string; content: string; assessment?: ActionAssessment; output_id?: string }>;
   /** true у финальной итерации без tool_calls (только текстовый ответ). */
   is_final?: boolean;
 }
@@ -77,7 +77,7 @@ export interface SubagentTraceEntry {
   subagent_id?: string;
   tool_call_id?: string;
   background_status?: 'running' | 'completed' | 'failed' | 'cancelled';
-  current_tools?: Array<{ id: string; name: string; arguments: string; running: boolean }>;
+  current_tools?: Array<{ id: string; name: string; arguments: string; running: boolean; output_id?: string }>;
   task: string;
   system_prompt: string;
   tools: string[];

@@ -172,7 +172,8 @@ declare global {
       localSpeechStop: (engine: LocalSpeechProcessId, id: string) => Promise<void>;
       getSoundsPath: () => Promise<string>;
       readSoundFile: (fileName: string) => Promise<ArrayBuffer | Uint8Array | null>;
-      executeCommands: (commands: string[], options?: { background?: boolean }) => Promise<string>;
+      onCommandOutput: (callback: (payload: unknown) => void) => () => void;
+      executeCommands: (commands: string[], options?: { background?: boolean; outputId?: string }) => Promise<string>;
       readDirectory: (targetPath: string) => Promise<{ name: string; isDirectory: boolean; size?: number }[]>;
       convertVideo: (payload: { request_id: string; source_path: string; output_path?: string; output_format: 'mp4' | 'webm' | 'mkv' | 'mov'; quality?: 'high' | 'balanced' | 'small' }) => Promise<{ source_path: string; output_path: string; output_format: string; quality: string; size_bytes: number }>;
       cancelVideoConversion: (requestId: string) => Promise<{ cancelled: boolean }>;

@@ -339,7 +339,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.invoke('read-sound-file', fileName),
 
   // Macro: execute an array of shell commands sequentially
-  executeCommands: (commands: string[], options?: { background?: boolean }) =>
+  onCommandOutput: (callback: (payload: unknown) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, payload: unknown) => callback(payload);
+    ipcRenderer.on('command:output', handler);
+    return () => ipcRenderer.removeListener('command:output', handler);
+  },
+  executeCommands: (commands: string[], options?: { background?: boolean; outputId?: string }) =>
     ipcRenderer.invoke('execute-commands', commands, options),
 
   // Macro: read directory listing (read-only, ls-like)

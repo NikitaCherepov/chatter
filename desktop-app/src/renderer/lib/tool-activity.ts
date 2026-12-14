@@ -22,6 +22,9 @@ export function describeToolCall(call: ToolCall): ToolActivity {
   try { result = JSON.parse(text); } catch { /* Older results can be plain or truncated text. */ }
   const failed = Boolean(result && typeof result === 'object' && !Array.isArray(result)
     && (result.error || result.ok === false || result.success === false || ['error', 'failed'].includes(result.status)))
+    // Command previews can end inside a long JSON string.
+    || /^\{\s*"status"\s*:\s*"(?:error|failed)"/.test(text)
+    || (call.name === 'execute_pc_command' && /"output"\s*:\s*"\[(?:error|blocked)\]/.test(text))
     || /^(?:tool\s+error\b|error\s*:|ошибка\s*:)/i.test(text)
     || /^Tool .+ is disabled by current restriction settings\./.test(text)
     || /^\s*\{[\s\S]*?"(?:ok|success)"\s*:\s*false/.test(text)

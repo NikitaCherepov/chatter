@@ -9,6 +9,7 @@ import dotenv from 'dotenv';
 import { inspectBrowserScreenshot } from './browser-screenshot.js';
 import { finishTaskTool, parseTaskCompletion, type TaskCompletion } from './task-completion.js';
 import { randomUUID, createHash } from 'node:crypto';
+import { commandOutputId, sshOutput } from './command-output.js';
 import { getModelSettings, modelApiKey, type ConfiguredModel } from './model-settings.js';
 import { createChatGptClient, chatGptConnectionForClient, chatGptCompletion, CHATGPT_REASONING_LEVELS } from './chatgpt-responses.js';
 import { getChatGptConnection, withChatGptActor } from './chatgpt-connections.js';
@@ -168,7 +169,7 @@ export type ToolIteration = {
   content: string;
   tool_calls: Array<{ id?: string; name: string; arguments: any }>;
   /** Full runTool results для каждого tool_call этой итерации. */
-  results: Array<{ id?: string; name: string; content: string; assessment?: ActionAssessment }>;
+  results: Array<{ id?: string; name: string; content: string; assessment?: ActionAssessment; output_id?: string }>;
   /** true for the final iteration без tool_calls (только текстовый ответ). */
   is_final?: boolean;
 };
@@ -4150,10 +4151,11 @@ const getTaskByUserAndId = (userId: number, taskId: number) => db.prepare(`
   WHERE user_id = ? AND id = ?
 `).get(userId, taskId) as { id: number; status: string } | undefined;
 
-type AgentToolActivity = { id: string; name: string; arguments: string; running: boolean; result_preview?: string; assessment?: ActionAssessment };
+type AgentToolActivity = { id: string; name: string; arguments: string; running: boolean; result_preview?: string; assessment?: ActionAssessment; output_id?: string };
 
 type BackgroundToolContext = {
   toolCallId?: string;
+  outputId?: string;
   background?: {
     viewId?: string;
     namespace?: string;
@@ -4222,7 +4224,7 @@ const runToolImplementation = async (user: UserRecord, timezoneOffset: number, t
         restrictSharedTools: true,
         onToolActivity: subagentExtra?.onBackgroundSubagentTrace ? async call => {
           if (currentTools.size >= 8 && !currentTools.has(call.id)) currentTools.delete(currentTools.keys().next().value!);
-          currentTools.set(call.id, { id: call.id, name: call.name, arguments: '', running: call.running });
+          currentTools.set(call.id, { id: call.id, name: call.name, arguments: '', running: call.running, output_id: call.output_id });
           await publishRunning();
         } : undefined,
         onToolStatus: undefined, onSubagentTrace: undefined,
@@ -5698,11 +5700,18 @@ If the task is a description, return a detailed text response.`
     const sshCommandResult = ({ status, ...result }: { status: string; [key: string]: unknown }) =>
       JSON.stringify({ status, ...(assessment ? { auto_confirmation: assessment } : {}), ...result });
 
+    const execute = async (options?: { sudoPasswordOverride?: string }) => {
+      const { execSshCommand } = await import('./ssh.js');
+      const outputId = subagentExtra?.outputId;
+      return execSshCommand(user.id, serverId, command, {
+        ...options,
+        onOutput: outputId ? sshOutput(user.id, outputId, signal) : undefined,
+      });
+    };
     if (autoOk && !needsSudoPasswordPrompt) {
       // Execute immediately — no confirmation needed
       try {
-        const { execSshCommand } = await import('./ssh.js');
-        const result = await execSshCommand(user.id, serverId, command);
+        const result = await execute();
         return sshCommandResult({
           status: result.exitCode === 0 ? 'success' : 'error',
           server: server.name,
@@ -5751,6 +5760,7 @@ If the task is a description, return a detailed text response.`
           userId: user.id,
           serverId,
           command,
+          execute,
           resolve,
           reject,
           createdAt: Date.now()
@@ -5819,11 +5829,13 @@ If the task is a description, return a detailed text response.`
     autoOk ||= assessment?.approved === true;
     const pcCommandResult = ({ status, ...result }: { status: string; [key: string]: unknown }) =>
       JSON.stringify({ status, ...(assessment ? { auto_confirmation: assessment } : {}), ...result });
+    const ipcPayload = { commands: [command], background,
+      ...(!background && subagentExtra?.outputId ? { output_id: subagentExtra.outputId } : {}) };
 
     if (autoOk) {
       // Execute immediately via WS IPC
       try {
-        const result = await sendIpcToDesktop(user.id, 'execute_commands', { commands: [command], background }, 150000, signal);
+        const result = await sendIpcToDesktop(user.id, 'execute_commands', ipcPayload, 150000, signal);
         // result is a string (stdout/stderr joined by \n---\n)
         const output = typeof result === 'string' ? result : JSON.stringify(result);
         return pcCommandResult({
@@ -5852,7 +5864,7 @@ If the task is a description, return a detailed text response.`
         userId: user.id,
         kind: 'pc_command',
         label: command,
-        payload: { ipcType: 'execute_commands', ipcPayload: { commands: [command], background } },
+        payload: { ipcType: 'execute_commands', ipcPayload },
         resolve,
         reject,
         createdAt: Date.now()
@@ -8946,6 +8958,7 @@ User request: "${text}"`;
 let escalatedToPro = false;
 
 type ExecutedToolCall = {
+  outputId?: string;
   toolCall: any;
   toolName: string;
   toolContent: string;
@@ -8960,6 +8973,7 @@ const runOneToolCall = async (toolCall: any, emitStatus = true): Promise<Execute
 
   const toolName = `${toolCall.function?.name || ''}`;
   const liveCall = { id: toolCall.id || `live-${++liveToolSequence}`, name: toolName,
+    output_id: safeOnToolCall ? commandOutputId(toolName) : undefined,
     arguments: toolCall.function?.arguments || '{}', running: true };
   const agentTools = new Map<string, AgentToolActivity>();
   if (safeOnToolCall) await safeOnToolCall(liveCall);
@@ -9010,6 +9024,7 @@ const runOneToolCall = async (toolCall: any, emitStatus = true): Promise<Execute
             onResult: options?.onConversationWorkerResult,
           } : { viewId: options?.clientViewId },
           toolCallId: liveCall.id,
+          outputId: liveCall.output_id,
           onBackgroundSubagentTrace: acceptBackgroundTrace,
           originMessageCursor: userMessageCursor,
           manualModel: subagentManualModel,
@@ -9090,7 +9105,7 @@ const runOneToolCall = async (toolCall: any, emitStatus = true): Promise<Execute
   toolContent = separated.content;
   const assessment = separated.assessment;
   if (safeOnToolCall) await safeOnToolCall({ ...liveCall, running: false, assessment, agent_tools: agentTools.size ? [...agentTools.values()] : undefined, result_preview: formatToolResultPreview(toolContent) });
-  return { toolCall, toolName, toolContent, assessment, directImages: directImageSink.items };
+  return { toolCall, toolName, toolContent, assessment, directImages: directImageSink.items, outputId: liveCall.output_id };
 };
 
 const applyExecutedToolCall = (executed: ExecutedToolCall) => {
@@ -9110,7 +9125,7 @@ const applyExecutedToolCall = (executed: ExecutedToolCall) => {
   const fullResultContent = modelContent.length > TOOL_RESULT_FULL_MAX
     ? modelContent.slice(0, TOOL_RESULT_FULL_MAX) + `\\n\\n[...result truncated, total ${modelContent.length} characters]`
     : modelContent;
-  currentIteration.results.push({ id: toolCall.id, name: toolName, content: fullResultContent, assessment });
+  currentIteration.results.push({ id: toolCall.id, name: toolName, content: fullResultContent, assessment, output_id: executed.outputId });
 
   currentMessages.push({
     role: 'tool',

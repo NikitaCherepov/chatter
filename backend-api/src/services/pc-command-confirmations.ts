@@ -17,7 +17,7 @@ export type PendingActionKind = 'mcp_action' | 'pc_command' | 'file_action' | 's
 
 type ExecutePayload = {
   ipcType: 'execute_commands';
-  ipcPayload: { commands: string[]; background?: boolean };
+  ipcPayload: { commands: string[]; background?: boolean; output_id?: string };
 };
 
 type FileActionPayload = {
