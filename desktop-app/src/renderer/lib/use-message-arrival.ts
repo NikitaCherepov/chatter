@@ -1,4 +1,5 @@
-import { useCallback, useLayoutEffect, useRef } from 'react';
+import { useCallback, useLayoutEffect, useRef, type RefObject } from 'react';
+import type { ChatMessagesScrollHandle } from '../components/ChatMessagesScroll';
 import { getAnimationPreference } from './animation-preferences';
 import { animateMessageArrival, currentAppearance } from './appearance-runtime';
 
@@ -10,11 +11,11 @@ function arrivalTarget(id: number) {
   return row?.querySelector<HTMLElement>('[data-message-layout]') ?? row;
 }
 
-type SendOrigin = { id: number; x: number; y: number; lineHeight: number };
+type SendOrigin = { id: number; x: number; y: number; lineHeight: number; fromHistory: boolean };
 
 // Only plain text gets a travelling copy. Media, history and non-composer
 // sends keep the normal arrival, as do themes with their own motion.
-function animateSend(layout: HTMLElement, origin: SendOrigin) {
+function animateSend(layout: HTMLElement, origin: SendOrigin, scroll: ChatMessagesScrollHandle | null) {
   const viewport = layout.closest<HTMLElement>('[data-chat-messages]');
   const host = viewport?.parentElement;
   const bubble = layout.querySelector<HTMLElement>('[data-sent-text]');
@@ -22,6 +23,13 @@ function animateSend(layout: HTMLElement, origin: SendOrigin) {
   if (!host || !viewport || !bubble || !text || currentAppearance() ||
       window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
 
+  const remainingScroll = () => Math.max(0, viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop);
+  if (origin.fromHistory) {
+    // The optimistic row now occupies its final space. Jump before the first
+    // paint so the flight starts at the bottom, even in a virtualized history.
+    scroll?.scrollTo('end', { immediate: true });
+    if (remainingScroll() > 4) return;
+  }
   const box = bubble.getBoundingClientRect();
   const content = text.getBoundingClientRect();
   if (!box.width || box.height > viewport.clientHeight * .55) return;
@@ -42,7 +50,6 @@ function animateSend(layout: HTMLElement, origin: SendOrigin) {
   const startY = origin.y - (content.top - box.top);
   const hostBox = host.getBoundingClientRect();
   const travel = Math.min(390, 285 + Math.abs(startX - box.left) * .09) * .83;
-  const remainingScroll = () => Math.max(0, viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop);
   const landingY = box.top - remainingScroll();
   host.append(copy);
   // Let Chromium move the copy even when the acknowledgement remounts the row.
@@ -102,7 +109,10 @@ function animateSend(layout: HTMLElement, origin: SendOrigin) {
   return animation;
 }
 
-export function useMessageArrival(messages: readonly Row[], chatId: number | null, ready: boolean) {
+export function useMessageArrival(
+  messages: readonly Row[], chatId: number | null, ready: boolean,
+  scrollRef: RefObject<ChatMessagesScrollHandle | null>,
+) {
   const previous = useRef<{ chatId: number; messages: readonly Row[] } | null>(null);
   const pending = useRef(new Map<number, Animation>());
   const origin = useRef<SendOrigin | null>(null);
@@ -147,22 +157,23 @@ export function useMessageArrival(messages: readonly Row[], chatId: number | nul
       const source = origin.current;
       if (source?.id === id) {
         origin.current = null;
-        flight.current = animateSend(element, source);
+        flight.current = animateSend(element, source, scrollRef.current);
       }
       const animation = source?.id === id && flight.current || animateMessageArrival(element);
       if (id < 0 && animation) pending.current.set(id, animation);
     }
-  }, [messages, chatId, ready]);
+  }, [messages, chatId, ready, scrollRef]);
 
   return useCallback((id: number, source: HTMLElement | null) => {
     if (!source || getAnimationPreference('sendAnimation') !== 'flight') return;
     const viewport = source.closest('[data-chat-composer-dock]')?.parentElement?.querySelector('[data-chat-messages]');
-    if (!viewport || viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight > 4) return;
+    if (!viewport) return;
     const rect = source.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
     const css = getComputedStyle(source);
     origin.current = {
       id,
+      fromHistory: viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight > 4,
       x: rect.left + source.clientLeft + parseFloat(css.paddingLeft),
       y: rect.top + source.clientTop + parseFloat(css.paddingTop),
       lineHeight: parseFloat(css.lineHeight) || rect.height,

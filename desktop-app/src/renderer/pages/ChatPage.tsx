@@ -166,7 +166,7 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
   const delivery = useChatDelivery({
     t, desktopView, connectionStatus: connection.status, streams, setMessages, setSending, cancelVoiceReply,
   });
-  const captureSendOrigin = useMessageArrival(messages, viewChatId, historyReady);
+  const captureSendOrigin = useMessageArrival(messages, viewChatId, historyReady, history.messagesScrollRef);
   const setShowAttachModal = dialogs.attach.set;
   const composerMountedRef = useRef(true);
   const voicePreviewRef = useRef<HTMLOutputElement>(null);

@@ -212,7 +212,8 @@ Element.prototype.animate=function(...args){
 function Conversation({mode='floating'}={}){
  const [items,setItems]=useState(()=>Array.from({length:60},(_,n)=>({id:n+1,content:'# Message '+(n+1)+'\n\n'+Array.from({length:12},()=> 'A paragraph with **formatting** and words to wrap.').join('\n\n')})));
  const [chatId,setChatId]=useState(1),[extra,setExtra]=useState("none");window.setComposerExtra=setExtra;
- const captureSendOrigin=useMessageArrival(items,chatId,true);
+ const ref=useRef(null);window.scrollRef=ref;
+ const captureSendOrigin=useMessageArrival(items,chatId,true,ref);
  const inputRef=useRef(null);
  const sendText=()=>{
    const input=inputRef.current;
@@ -222,7 +223,6 @@ function Conversation({mode='floating'}={}){
    setItems(prev=>[...prev,{id:-1,role:'user',content}]);
    input.value='';
  };
- const ref=useRef(null);window.scrollRef=ref;
  window.appendMessage=()=>setItems(prev=>[...prev,{id:prev.at(-1).id+1,content:'New message'}]);
  window.prependMessage=()=>setItems(prev=>[{id:-10,content:'Earlier message'},...prev]);
  window.switchChat=()=>setChatId(id=>id+1);
@@ -648,6 +648,15 @@ app.whenReady().then(async()=>{
  await js('window.motionPreview()');
  await js('window.dispatchEvent(new KeyboardEvent("keydown",{code:"Backspace",key:"Backspace",ctrlKey:true,altKey:true,bubbles:true}))');
  await until('window.testDb[1].activeId===null && !document.documentElement.dataset.appearance');
+ // Sending while reading older rows must jump before the flight becomes visible.
+ const bottomGap='(()=>{const v=document.querySelector("[data-chat-messages]");return v.scrollHeight-v.clientHeight-v.scrollTop})()';
+ await js('window.scrollRef.current.scrollTo(0,{immediate:true})');
+ await until(bottomGap+'>1000');
+ await js('document.querySelector("[data-chat-composer-dock] textarea").value="From history";window.clickText("Send")');
+ await until('!!document.querySelector("[data-send-flight]")');
+ assert.ok(await js(bottomGap+'<=4'),'flight starts at the end of the history');
+ assert.equal(await js('getComputedStyle(document.querySelector("[data-sent-text]").parentElement).opacity'),'0');
+ await until('!document.querySelector("[data-send-flight]") && getComputedStyle(document.querySelector("[data-sent-text]").parentElement).opacity==="1"');
  // Native defaults, including the first send and the streamed reply in an empty chat.
  await js('window.switchChat();window.setConversation([])');
  await until('!document.querySelector("[data-message-id]")');
