@@ -1,3 +1,4 @@
+import { Loader } from '../Loader';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -345,11 +346,11 @@ export function NewspaperTool() {
             ? <pre>{JSON.stringify({ draft: fullRun.draft, editor_trace: fullRun.editor_trace, agents: fullRun.agents }, null, 2)}</pre>
             : log.isError
               ? <button type="button" onClick={() => void log.refetch()}>{t('common.tryAgain')}</button>
-              : <span role="status">{t('common.loading')}</span>)}
+              : <Loader inline>{t('common.loading')}</Loader>)}
         </details>}
       </section>}
 
-      {busy ? <div className={s.empty}><span>{t('tools.newspapers.loading')}</span></div> : newspaper && (!archiveFailed || issues.length > 0) && <section className={s.newspaper}>
+      {busy ? <div className={s.empty}><Loader inline>{t('tools.newspapers.loading')}</Loader></div> : newspaper && (!archiveFailed || issues.length > 0) && <section className={s.newspaper}>
         <header>
           <div><strong>{newspaper.name}</strong><span>{t(`tools.newspapers.styles.${style}`)}</span></div>
           <span className={s.style}>{t('tools.newspapers.issueCount', { count: newspaper.issue_count })}</span>
@@ -363,7 +364,7 @@ export function NewspaperTool() {
             </button>
             <button type="button" className={s.downloadIssue} onClick={() => downloadIssue(issue)} title={t('tools.newspapers.downloadIssue')}>↓</button>
           </div>)}
-          {loadingArchive && <div className={s.empty} role="status">{t('tools.newspapers.loading')}</div>}
+          {loadingArchive && <div className={s.empty}><Loader inline>{t('tools.newspapers.loading')}</Loader></div>}
         </div> : <div className={s.empty}><div className={s.emptyIcon}>N</div><strong>{t('tools.newspapers.empty')}</strong><span>{t('tools.newspapers.emptyHint')}</span></div>}
       </section>}
     </div>

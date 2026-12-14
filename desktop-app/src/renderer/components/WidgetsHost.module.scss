@@ -235,7 +235,7 @@
   position: absolute;
   z-index: -1;
   left: 0;
-  top: calc(100% + var(--widget-panel-inset, 0px) - var(--widget-header-outset, 0px) - 1px);
+  top: calc(100% + var(--widget-panel-inset, 0px) - 1px);
   height: 20px;
   overflow: visible;
   pointer-events: none;

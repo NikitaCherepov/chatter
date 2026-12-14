@@ -1,3 +1,4 @@
+import { Loader } from './Loader';
 import { backdropVariants, modalContentVariants, modalVariants } from '../lib/dialog-motion';
 import {useUtilityGeneration,isGenerationCanceled} from '../lib/use-utility-generation';
 import {UtilityGeneration} from './UtilityGeneration';
@@ -308,7 +309,6 @@ export function SettingsModal({
   const promptImageInputRef = useRef<HTMLInputElement>(null);
   /** Plan-derived custom prompt limit; 20000 fallback until the server responds. */
   const [maxPromptLength, setMaxPromptLength] = useState(20000);
-  const [promptsLoading, setPromptsLoading] = useState(false);
   const [promptSaving, setPromptSaving] = useState(false);
   const [promptDeleting, setPromptDeleting] = useState(false);
   const [characterCardReading, setCharacterCardReading] = useState(false);
@@ -534,9 +534,7 @@ export function SettingsModal({
     setFlag, retry: retryFlags } = useFeatureFlags(section === 'restrictions');
 
   // Models (per-model generation settings)
-  const [modelsCatalog, setModelsCatalog] = useState<api.ModelCatalogEntry[]>([]);
   const [modelSettingsMap, setModelSettingsMap] = useState<api.ModelSettingsMap>({});
-  const [modelsLoading, setModelsLoading] = useState(false);
   const [modelsSavingId, setModelsSavingId] = useState<string | null>(null);
   const agentCatalogQuery = useQuery({ queryKey: ['subagent-catalog', api.API_BASE, user?.id, i18n.resolvedLanguage || i18n.language], queryFn: () => api.getSubagentCatalog(i18n.resolvedLanguage || i18n.language), enabled: section === 'agents' && Boolean(user), staleTime: 60_000, retry: 1 });
 
@@ -580,7 +578,6 @@ export function SettingsModal({
   const [subagentModelSaving, setSubagentModelSaving] = useState(false);
   const [subagentReasoningLevel, setSubagentReasoningLevelState] = useState<api.ReasoningLevel | null>(null);
   const [subagentReasoningSaving, setSubagentReasoningSaving] = useState(false);
-  const [autoReasoningLevels, setAutoReasoningLevels] = useState<api.ReasoningLevel[]>([]);
   const [contextTokenLimit, setContextTokenLimitState] = useState<api.ContextTokenLimit | null>(null);
   const [contextTokenLimitSaving, setContextTokenLimitSaving] = useState(false);
   const savedContextTokenLimitRef = useRef<number | null>(null);
@@ -589,7 +586,6 @@ export function SettingsModal({
 
   // Linked accounts
   const [linkStatus, setLinkStatus] = useState<api.LinkStatusResponse | null>(null);
-  const [linkStatusLoading, setLinkStatusLoading] = useState(false);
   const [showTelegramLinkModal, setShowTelegramLinkModal] = useState(false);
   const [showTelegramUnlinkModal, setShowTelegramUnlinkModal] = useState(false);
   const [unlinkDataOwner, setUnlinkDataOwner] = useState<api.UnlinkDataOwner>('desktop');
@@ -677,16 +673,11 @@ export function SettingsModal({
     void queryClient.invalidateQueries({ queryKey: ['settings', api.API_BASE, user?.id, key] });
   };
 
-  useEffect(() => {
-    if (!reads.models.data) return;
-    setModelsCatalog(reads.models.data.models);
-    setAutoReasoningLevels(reads.models.data.auto_reasoning_levels ?? []);
-  }, [reads.models.data]);
-  useEffect(() => {
-    setModelsLoading(section === 'models'
-      ? reads.models.isLoading || reads.modelSettings.isLoading
-      : section === 'agents' && (reads.models.isLoading || reads.agentModel.isLoading || reads.agentReasoning.isLoading));
-  }, [section, reads.models.isLoading, reads.modelSettings.isLoading, reads.agentModel.isLoading, reads.agentReasoning.isLoading]);
+  const modelsCatalog = reads.models.data?.models ?? [];
+  const autoReasoningLevels = reads.models.data?.auto_reasoning_levels ?? [];
+  const modelsLoading = section === 'models'
+    ? reads.models.isLoading || reads.modelSettings.isLoading
+    : section === 'agents' && (reads.models.isLoading || reads.agentModel.isLoading || reads.agentReasoning.isLoading);
   useEffect(() => { if (reads.modelSettings.data) setModelSettingsMap(reads.modelSettings.data.model_settings); }, [reads.modelSettings.data]);
   useEffect(() => { if (reads.agentModel.data) setSubagentModelState(reads.agentModel.data.subagent_model); }, [reads.agentModel.data]);
   useEffect(() => { if (reads.agentReasoning.data) setSubagentReasoningLevelState(reads.agentReasoning.data.reasoning_level); }, [reads.agentReasoning.data]);
@@ -697,10 +688,9 @@ export function SettingsModal({
       setDesktopBrowserSettingsReady(true);
     }
   }, [reads.desktopBrowser.data]);
-  useEffect(() => {
+  React.useLayoutEffect(() => {
     setLinkStatus(reads.link.data ?? null);
-    setLinkStatusLoading(reads.link.isLoading);
-  }, [reads.link.data, reads.link.isLoading]);
+  }, [reads.link.data]);
   useEffect(() => {
     if (reads.context.data) {
       setContextTokenLimitState(reads.context.data);
@@ -979,8 +969,7 @@ export function SettingsModal({
   }, []);
 
   const promptsInitialized = useRef(false);
-  useEffect(() => {
-    setPromptsLoading(reads.prompts.isLoading);
+  React.useLayoutEffect(() => {
     const res = reads.prompts.data;
     if (!res || promptsInitialized.current) return;
     promptsInitialized.current = true;
@@ -991,7 +980,7 @@ export function SettingsModal({
     if (typeof res.max_custom_prompt_length === 'number' && res.max_custom_prompt_length >= 0) {
       setMaxPromptLength(res.max_custom_prompt_length);
     }
-  }, [reads.prompts.data, reads.prompts.isLoading]);
+  }, [reads.prompts.data]);
 
   // Sync name/desc/content fields when selectedPromptId changes
   useEffect(() => {
@@ -2029,8 +2018,8 @@ export function SettingsModal({
               <div className={s.panelTitle}>{t('settings.sections.connections')}</div>
               <div className={s.connectionsHelp}>{t('settings.connections.help')}</div>
 
-              {linkStatusLoading ? (
-                <div className={s.promptLoading}>{t('common.loading')}</div>
+              {reads.link.isLoading ? (
+                <Loader>{t('common.loading')}</Loader>
               ) : (
                 <div className={s.connectionCard}>
                   <div className={s.connectionIconWrap}>
@@ -2089,8 +2078,8 @@ export function SettingsModal({
               <div className={s.panelTitle}>{t('settings.sections.prompt')}</div>
               <p className={agentsStyles.intro}>{t('settings.prompt.catalog.help')}</p>
 
-              {promptsLoading ? (
-                <div className={s.promptLoading}>{t('common.loading')}</div>
+              {reads.prompts.isLoading ? (
+                <Loader>{t('common.loading')}</Loader>
               ) : (
                 <div className={promptStyles.workspace}>
                   <PromptCatalog
@@ -2462,7 +2451,7 @@ export function SettingsModal({
                   </div>
                   <div className={s.dataImportActions}>
                     <button className={s.cancelBtn} type="button" onClick={() => personaImportInputRef.current?.click()} disabled={personaImportReading || personaImporting}>
-                      {personaImportReading ? t('common.loading') : t('settings.data.personas.button')}
+                      {personaImportReading ? <Loader inline>{t('common.loading')}</Loader> : t('settings.data.personas.button')}
                     </button>
                     <input
                       ref={personaImportInputRef}
@@ -2488,7 +2477,7 @@ export function SettingsModal({
                   </div>
                   <div className={s.dataImportActions}>
                     <button className={s.cancelBtn} type="button" onClick={() => sillyTavernChatInputRef.current?.click()} disabled={sillyTavernChatsReading || sillyTavernChatsImporting}>
-                      {sillyTavernChatsReading ? t('common.loading') : t('settings.data.chats.button')}
+                      {sillyTavernChatsReading ? <Loader inline>{t('common.loading')}</Loader> : t('settings.data.chats.button')}
                     </button>
                     <input
                       ref={sillyTavernChatInputRef}
@@ -2584,7 +2573,7 @@ export function SettingsModal({
               {currentVoiceSelectable && <div className={s.fieldGroup} style={{gridColumn:'1 / -1'}}>
                 <label className={s.fieldLabel}>{t('settings.sections.voice')}</label>
                 {selectedVoiceListLoading ? (
-                  <p className={voiceStyles.hint}>{t('settings.voice.loadingVoices')}</p>
+                  <p className={voiceStyles.hint}><Loader inline>{t('settings.voice.loadingVoices')}</Loader></p>
                 ) : <TtsVoicePicker key={ttsSettings.modelId}
                   voices={getVoicesForModel(ttsSettings.modelId)} value={ttsSettings.voiceId} onChange={handleVoiceChange}>
                   <button
@@ -2715,7 +2704,7 @@ export function SettingsModal({
             <div className={s.panel}>
               <div className={s.panelTitle}>{t('settings.sections.agents')}</div>
               <p className={agentsStyles.intro}>{t('settings.agents.help')}</p>
-              {modelsLoading ? <div className={s.promptLoading}>{t('common.loading')}</div> : <>
+              {modelsLoading ? <Loader>{t('common.loading')}</Loader> : <>
               <SubagentModelSettings
                 models={modelsCatalog}
                 model={subagentModel}
@@ -2730,7 +2719,7 @@ export function SettingsModal({
               </>}
               <h3 className={agentsStyles.heading}>{t('settings.agents.specialists')}</h3>
               <p className={agentsStyles.hint}>{t('settings.agents.specialistsHelp')}</p>
-              {agentCatalogQuery.isLoading && <p className={agentsStyles.hint} role="status">{t('common.loading')}</p>}
+              {!modelsLoading && agentCatalogQuery.isLoading && <Loader>{t('common.loading')}</Loader>}
               {agentCatalogQuery.isError && <div role="alert"><p className={agentsStyles.hint}>{t('settings.agents.catalogFailed')}</p><button className={s.cancelBtn} onClick={() => void agentCatalogQuery.refetch()}>{t('memoryMap.retry')}</button></div>}
               {agentCatalogQuery.isSuccess && <div className={agentsStyles.list}>
                 {agentCatalogQuery.data.agents.length === 0 && <p className={agentsStyles.hint}>{t('settings.agents.empty')}</p>}

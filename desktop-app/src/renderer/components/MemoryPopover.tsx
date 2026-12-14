@@ -1,3 +1,4 @@
+import { Loader } from './Loader';
 import { backdropVariants, modalContentVariants, modalVariants } from '../lib/dialog-motion';
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -224,7 +225,7 @@ export function MemoryPopover({ chatId, compactTrigger = false, preferredModel }
       {createPortal(<AnimatePresence>{open && (
         <motion.div key="chat-settings" className={s.overlay} variants={backdropVariants} initial="hidden" animate="visible" exit="exit" data-native-overlay onMouseDown={event => { if (event.target === event.currentTarget && !dialog) setOpen(false); }}>
         <motion.div className={s.popover} variants={modalVariants} initial="hidden" animate="visible" exit="exit" ref={modalRef} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}>
-          <div className={s.header}><strong id={titleId}>{t('chat.memory.headerTitle')}</strong><span>{loading ? t('common.loading') : t('chat.memory.headerHint')}</span><button type="button" className={s.close} aria-label={t('common.close')} onClick={() => setOpen(false)}>×</button></div>
+          <div className={s.header}><strong id={titleId}>{t('chat.memory.headerTitle')}</strong><span>{loading ? <Loader inline>{t('common.loading')}</Loader> : t('chat.memory.headerHint')}</span><button type="button" className={s.close} aria-label={t('common.close')} onClick={() => setOpen(false)}>×</button></div>
           {showChatMemory && (
             <div className={s.sections} role="group" aria-labelledby={titleId}>
               <button type="button" aria-pressed={!memorySelected} onClick={() => setSection('settings')}>

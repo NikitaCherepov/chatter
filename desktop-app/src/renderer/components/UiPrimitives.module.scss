@@ -111,10 +111,37 @@
     .sliderInput { block-size: 20px; }
   }
 }
-.spinner { width: .9em; height: .9em; border: 2px solid currentColor; border-right-color: transparent;
-  border-radius: 50%; animation: spin .7s linear infinite; }
+.loader, .inlineLoader {
+  align-items: center;
+  justify-content: center;
+  gap: .55em;
+}
+
+.loader {
+  display: flex;
+  box-sizing: border-box;
+  width: 100%;
+  padding: calc(24px * var(--appearance-density, 1)) 8px;
+  color: var(--text-muted);
+  font-size: calc(13px * var(--appearance-ui-scale, 1));
+  line-height: 1.5;
+
+  .spinner { color: var(--accent-icon); }
+}
+
+.inlineLoader { display: inline-flex; vertical-align: middle; }
+.spinner { flex: none; vertical-align: middle; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .spinner { animation: spin .85s linear infinite; }
+  .loader { animation: loader-in .12s .14s backwards; }
+}
+
+@keyframes loader-in { from { opacity: 0; } }
 @keyframes spin { to { transform: rotate(360deg); } }
-@media(prefers-reduced-motion: reduce) { .spinner { animation: none; } .toggle input, .toggle input::before { transition: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .toggle input, .toggle input::before { transition: none; }
+}
 
 .visuallyHidden { @include controls-hidden-label; }
 

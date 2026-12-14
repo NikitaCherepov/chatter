@@ -1,3 +1,4 @@
+import { Loader } from './Loader';
 import { backdropVariants, modalVariants } from '../lib/dialog-motion';
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { motion } from 'framer-motion';
@@ -110,12 +111,7 @@ export function LinkTelegramModal({ onClose, onLinked }: Props) {
           </div>
         )}
 
-        {!linked && loading && (
-          <div className={s.loadingState}>
-            <div className={s.spinner} />
-            <p className={s.loadingText}>{t('telegram.generating')}</p>
-          </div>
-        )}
+        {!linked && loading && <Loader>{t('telegram.generating')}</Loader>}
 
         {!linked && !loading && error && (
           <div className={s.errorBlock}>

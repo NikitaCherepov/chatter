@@ -28,11 +28,17 @@
   flex-shrink: 0;
 }
 
+.row {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
 // The side surfaces occupy only the gutters already reserved by the composer.
 .widgetSide {
   position: absolute;
-  top: 12px;
-  bottom: 32px;
+  inset-block: 0;
   min-height: 0;
   pointer-events: auto;
 }

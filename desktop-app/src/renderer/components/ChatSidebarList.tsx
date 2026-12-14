@@ -1,3 +1,4 @@
+import { Loader } from './Loader';
 import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -530,7 +531,7 @@ export const ChatSidebarList = memo(function ChatSidebarList({
                         </div>
                       )}
                       {sectionPaging[`folder:${folder.id}`]?.loading && (
-                        <div className={s.emptyChats}>{t('common.loading')}</div>
+                        <div className={s.emptyChats}><Loader inline>{t('common.loading')}</Loader></div>
                       )}
                       <ChatSectionSentinel
                         disabled={
@@ -570,7 +571,7 @@ export const ChatSidebarList = memo(function ChatSidebarList({
               <div className={s.demoEmptyUnfiled}>{t('chat.sidebar.folders.dropChat')}</div>
             )}
             {sectionPaging.unfiled?.loading && (
-              <div className={s.emptyChats}>{t('common.loading')}</div>
+              <div className={s.emptyChats}><Loader inline>{t('common.loading')}</Loader></div>
             )}
             <ChatSectionSentinel
               disabled={!sectionPaging.unfiled?.hasMore || Boolean(sectionPaging.unfiled?.loading)}
@@ -579,7 +580,7 @@ export const ChatSidebarList = memo(function ChatSidebarList({
           </div>
         </DroppableFolder>
         {loadingChats && chats.length === 0 && (
-          <div className={s.emptyChats}>{t('common.loading')}</div>
+          <div className={s.emptyChats}><Loader inline>{t('common.loading')}</Loader></div>
         )}
         {!loadingChats &&
           chatFolders.reduce((total, folder) => total + folder.chat_count, unfiledChatCount) ===

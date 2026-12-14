@@ -22,17 +22,6 @@
   [aria-current] > svg { color: var(--accent-icon); }
 }
 
-.tabSpinner {
-  flex: none;
-  width: 14px;
-  height: 14px;
-  margin: 1px;
-  border-radius: 50%;
-  border: 2px solid var(--border-medium);
-  border-top-color: var(--accent-icon);
-  @media (prefers-reduced-motion: no-preference) { animation: browserSpin .75s linear infinite; }
-}
-
 .toolbar {
   display: flex;
   align-items: center;

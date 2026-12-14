@@ -1,3 +1,4 @@
+import { Loader } from './Loader';
 import { useEffect, useState, useId, useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
@@ -110,7 +111,7 @@ export function BrowserSettings({ children }: { children?: ReactNode }) {
       <p className={rows.intro}>{t('settings.browser.help')}</p>
 
       {loading ? (
-        <div role="status" className={s.promptLoading}>{t('common.loading')}</div>
+        <Loader>{t('common.loading')}</Loader>
       ) : (
         <>
           <section className={rows.group} aria-labelledby={`${id}-confirmations`}>

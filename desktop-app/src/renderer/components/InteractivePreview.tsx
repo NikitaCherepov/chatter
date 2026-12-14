@@ -1,3 +1,4 @@
+import { Loader } from './Loader';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
@@ -304,7 +305,9 @@ export function InteractivePreview({ source, language, visible, actions, appeara
   }, [available, visible, stopped, phase, expanded, bridge]);
 
   const status = (!available || phase !== 'ready') && <p role={phase === 'failed' ? 'alert' : undefined}>
-    {t(!available ? 'interactivePreview.desktopOnly' : stopped || phase === 'stopped' ? 'interactivePreview.stopped' : phase === 'failed' ? 'interactivePreview.error' : 'interactivePreview.loading')}
+    {available && !stopped && phase !== 'stopped' && phase !== 'failed'
+      ? <Loader inline>{t('interactivePreview.loading')}</Loader>
+      : t(!available ? 'interactivePreview.desktopOnly' : stopped || phase === 'stopped' ? 'interactivePreview.stopped' : 'interactivePreview.error')}
   </p>;
   const controls = <>
     <button type="button" title={t('interactivePreview.restart')} aria-label={t('interactivePreview.restart')}

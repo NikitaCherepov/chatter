@@ -147,7 +147,12 @@ function WidgetsHostContent({ loadWidgets }: { loadWidgets: boolean }) {
     };
     update();
     const observer = new MutationObserver(update);
-    observer.observe(document.body, { childList: true, subtree: true });
+    // The composer may reveal a gutter after the window resize event, without adding any nodes.
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributeFilter: ["data-widget-left", "data-widget-right"],
+    });
     window.addEventListener("resize", update);
     return () => {
       observer.disconnect();

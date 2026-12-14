@@ -1587,7 +1587,7 @@
   grid-template-columns: minmax(0, 1fr) minmax(100px, 220px) auto;
   align-items: center;
   gap: calc(16px * var(--appearance-density, 1));
-  padding: calc(18px * var(--appearance-density, 1)) 6%;
+  padding: var(--widget-panel-inset) 6%;
   border-bottom: 1px solid var(--border-light);
   flex-shrink: 0;
 }
@@ -1609,6 +1609,7 @@
 .modelSettings {
   grid-column: 2;
   grid-row: 1;
+  align-self: stretch;
   min-width: 0;
 }
 
@@ -1650,6 +1651,7 @@
 .chatTopActions {
   grid-column: 3;
   grid-row: 1;
+  align-self: stretch;
   display: flex;
   align-items: center;
   justify-content: flex-end;
@@ -2511,7 +2513,8 @@
 
 .editTextarea {
   width: 100%;
-  min-height: unset;
+  field-sizing: content;
+  min-height: calc(2lh + 16px * var(--appearance-density, 1) + 2px);
   max-height: 400px;
   overflow-y: auto;
   resize: vertical;
@@ -2719,6 +2722,7 @@
 .contextTokensCompact {
   margin-left: 0;
   display: inline-flex;
+  align-self: stretch;
   align-items: center;
   gap: calc(4px * var(--appearance-density, 1));
   min-height: 30px;
@@ -3834,13 +3838,11 @@
     .chatTitle { flex: 0 0 min(35%, 14em); }
   }
 }
-// Let inline controls use the space around the title without increasing the header height.
+// The header controls and inline widgets share the same grid row height.
 .headerWidgetSpace {
-  --widget-header-outset: calc(var(--widget-panel-inset, 0px) / 2);
   flex: 1;
   min-width: 0;
   align-self: stretch;
-  margin-block: calc(0px - var(--widget-header-outset));
 }
 
 .interruptedMessage {

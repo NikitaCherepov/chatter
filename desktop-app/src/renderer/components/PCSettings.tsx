@@ -1,3 +1,4 @@
+import { Loader } from './Loader';
 import { useTranslation } from 'react-i18next';
 import { useState, useEffect, useCallback, useId, useRef } from 'react';
 import { toast } from 'sonner';
@@ -80,7 +81,7 @@ export function PCSettings() {
   return <div className={shared.panel}>
     <div className={shared.panelTitle}>{t('settings.sections.pc')}</div>
     <p className={rows.intro}>{copy('intro')}</p>
-    {loading ? <div role="status">{t('common.loading')}</div> : failed ? <div role="alert" className={rows.error}><p>{copy('loadFailed')}</p><button type="button" className={shared.cancelBtn} onClick={() => void load()}>{copy('retry')}</button></div> : <>
+    {loading ? <Loader>{t('common.loading')}</Loader> : failed ? <div role="alert" className={rows.error}><p>{copy('loadFailed')}</p><button type="button" className={shared.cancelBtn} onClick={() => void load()}>{copy('retry')}</button></div> : <>
       <section className={rows.group}><h3>{copy('files')}</h3>
         {row('fs_scan_enabled', 'database', 'browse', 'browseHelp')}
         {row('file_read_enabled', 'file', 'read', 'readHelp')}

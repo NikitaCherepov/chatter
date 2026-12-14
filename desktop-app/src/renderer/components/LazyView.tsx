@@ -1,3 +1,4 @@
+import { Loader } from './Loader';
 import { useEffect, useState, type ComponentType, type ComponentProps, type PointerEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from './UiPrimitives';
@@ -6,8 +7,8 @@ import s from './LazyView.module.scss';
 function Pending({ onClose, retry }: { onClose?: () => void; retry?: () => void }) {
   const { t } = useTranslation();
   return (
-    <div className={onClose ? s.overlay : s.inline} role={retry ? 'alert' : 'status'}>
-      {retry ? <Button onClick={retry}>{t('common.tryAgain')}</Button> : t('common.loading')}
+    <div className={onClose ? s.overlay : s.inline} role={retry ? 'alert' : undefined}>
+      {retry ? <Button onClick={retry}>{t('common.tryAgain')}</Button> : <Loader inline>{t('common.loading')}</Loader>}
       {onClose && <Button onClick={onClose}>{t('common.close')}</Button>}
     </div>
   );

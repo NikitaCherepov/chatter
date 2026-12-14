@@ -1,3 +1,4 @@
+import { Loader } from './Loader';
 import { Fragment, memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useReducedMotion } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
@@ -267,7 +268,7 @@ export function TranscriptionTool() {
         </div>}
         {desktop && <div className={s.note}>
           <Icon name={remote ? 'server' : 'lock'} size={15}/>
-          {checking ? t('common.loading') : available(engine) ? label(remote ? 'serverInfo' : 'localInfo')
+          {checking ? <Loader inline>{t('common.loading')}</Loader> : available(engine) ? label(remote ? 'serverInfo' : 'localInfo')
             : remote ? t('settings.voice.recognitionSourceServerUnavailable') : label('missing')}
         </div>}
       </div> : <div className={s.summary}>

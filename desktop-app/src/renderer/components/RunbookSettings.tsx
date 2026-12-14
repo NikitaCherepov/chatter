@@ -1,3 +1,4 @@
+import { Loader } from './Loader';
 import { useTranslation } from 'react-i18next';
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { toast } from 'sonner';
@@ -161,18 +162,18 @@ export function RunbookSettings({ isAdmin = 0 }: { isAdmin?: number }) {
         </motion.div>}
       </AnimatePresence>
     </div>
-    {loading[tab] ? <div role="status">{t('common.loading')}</div> : <div className={catalog.workspace}>
+    {loading[tab] ? <Loader>{t('common.loading')}</Loader> : <div className={catalog.workspace}>
       <aside className={catalog.catalog} aria-label={copy('list')}>
         <div className={s.tabs}>{(['personal', 'public'] as const).map(value => <button type="button" key={value} disabled={Boolean(busy)} aria-pressed={tab === value} onClick={() => changeTab(value)}>{t(`advanced.runbook.${value === 'personal' ? 'mine' : 'public'}`)}</button>)}</div>
         <input type="search" className={shared.fieldInput} placeholder={copy('search')} aria-label={copy('search')} value={query} onChange={event => setQuery(event.target.value)} />
         <button type="button" className={shared.saveBtn} disabled={Boolean(busy)} onClick={create}>+ {copy('create')}</button>
         <div className={catalog.list}>
-          {loading[tab] ? <p role="status" className={catalog.empty}>{t('common.loading')}</p> : failed[tab] ? <div className={catalog.empty}><p>{copy('loadFailed')}</p><button type="button" className={shared.cancelBtn} onClick={() => void load(tab)}>{copy('retry')}</button></div> : visible.map(item => <button type="button" key={item.id} disabled={Boolean(busy)} className={`${catalog.item} ${selected?.id === item.id && view !== 'new' ? catalog.active : ''}`} aria-pressed={selected?.id === item.id && view !== 'new'} onClick={() => request(() => { setSelectedId(item.id); setView('read'); })}>
+          {failed[tab] ? <div className={catalog.empty}><p>{copy('loadFailed')}</p><button type="button" className={shared.cancelBtn} onClick={() => void load(tab)}>{copy('retry')}</button></div> : visible.map(item => <button type="button" key={item.id} disabled={Boolean(busy)} className={`${catalog.item} ${selected?.id === item.id && view !== 'new' ? catalog.active : ''}`} aria-pressed={selected?.id === item.id && view !== 'new'} onClick={() => request(() => { setSelectedId(item.id); setView('read'); })}>
             <Icon name="book" size={17} /><span><strong title={item.title}>{item.title}</strong><span className={catalog.meta}>{tab === 'public' && item.author_name ? item.author_name : date(item.updated_at)}</span></span>
           </button>)}
-          {!loading[tab] && !failed[tab] && !visible.length && <p className={catalog.empty}>{query ? t('common.nothingFound') : copy(tab === 'public' ? 'emptyPublic' : 'emptyMine')}</p>}
+          {!failed[tab] && !visible.length && <p className={catalog.empty}>{query ? t('common.nothingFound') : copy(tab === 'public' ? 'emptyPublic' : 'emptyMine')}</p>}
         </div>
-        {!loading[tab] && !failed[tab] && <span className={catalog.count}>{visible.length} / {list.length}</span>}
+        {!failed[tab] && <span className={catalog.count}>{visible.length} / {list.length}</span>}
       </aside>
       <div className={catalog.detail} ref={detailRef}>
         {editing ? <>
@@ -191,7 +192,7 @@ export function RunbookSettings({ isAdmin = 0 }: { isAdmin?: number }) {
             </div>}
           </fieldset>
           <div className={catalog.actions}><button type="button" className={shared.saveBtn} disabled={Boolean(busy) || !dirty || !draft.title.trim() || !draft.content.trim()} onClick={() => void save()}>{busy === 'save' ? t('common.saving') : t('common.save')}</button><button type="button" className={shared.cancelBtn} disabled={Boolean(busy)} onClick={() => request(() => setView('read'))}>{t('common.cancel')}</button></div>
-        </> : loading[tab] || failed[tab] ? <div className={catalog.emptyDetail}>{copy(loading[tab] ? 'loading' : 'loadFailed')}</div> : selected ? <>
+        </> : failed[tab] ? <div className={catalog.emptyDetail}>{copy('loadFailed')}</div> : selected ? <>
           <h3 className={catalog.title}>{selected.title}</h3>
           <div className={s.source}>{tab === 'public' && <span>{copy('publicSource')}{selected.author_name ? ` · ${selected.author_name}` : ''}</span>}<span>{copy('updated')} {date(selected.updated_at)}</span></div>
           <div className={catalog.actions}>{tab === 'public' && <button type="button" className={shared.saveBtn} disabled={Boolean(busy)} onClick={() => void saveToMine()}>{busy === 'copy' ? t('common.saving') : t('advanced.runbook.saveToMine')}</button>}{canEdit && <button type="button" className={shared.cancelBtn} disabled={Boolean(busy)} onClick={edit}>{t('common.edit')}</button>}</div>

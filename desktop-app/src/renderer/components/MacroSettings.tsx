@@ -1,3 +1,4 @@
+import { Loader } from './Loader';
 import { useTranslation } from 'react-i18next';
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { toast } from 'sonner';
@@ -134,7 +135,7 @@ export function MacroSettings({ onChange }: Props) {
   return <div className={`${shared.panel} ${s.panel}`}>
     <div className={shared.panelTitle}>{t('settings.sections.macros')}</div>
     <p className={s.intro}>{t('advanced.macros.catalog.help')}</p>
-    {loading ? <div role="status">{t('common.loading')}</div> : loadFailed ? <div className={s.empty}><p>{t('advanced.macros.catalog.loadFailed')}</p><button type="button" className={shared.cancelBtn} onClick={() => void load()}>{t('advanced.macros.catalog.retry')}</button></div> :
+    {loading ? <Loader>{t('common.loading')}</Loader> : loadFailed ? <div className={s.empty}><p>{t('advanced.macros.catalog.loadFailed')}</p><button type="button" className={shared.cancelBtn} onClick={() => void load()}>{t('advanced.macros.catalog.retry')}</button></div> :
     <div className={s.workspace}>
       <aside className={s.catalog} aria-label={t('advanced.macros.catalog.list')}>
         <input type="search" className={shared.fieldInput} placeholder={t('advanced.macros.catalog.search')} aria-label={t('advanced.macros.catalog.search')} value={query} onChange={event => setQuery(event.target.value)} />
@@ -162,7 +163,7 @@ export function MacroSettings({ onChange }: Props) {
               {switchRow('pinned', t('advanced.macros.catalog.pinnedLabel'), t('advanced.macros.catalog.pinnedHelp'))}
               <label className={shared.fieldGroup}><span className={shared.fieldLabel}>{t('advanced.macros.executionMode')}</span><Select value={draft.return_output ? 'output' : 'execute'} onChange={value => setDraft({ ...draft, return_output: value === 'output' })} options={[{ value: 'execute', label: t('advanced.macros.execution'), hint: t('advanced.macros.fireAndForget') }, { value: 'output', label: t('advanced.macros.withOutput'), hint: t('advanced.macros.outputHint') }]} /></label>
             </div>
-            <button type="button" className={shared.cancelBtn} disabled={!commands.length} onClick={() => void describe()}>{busy === 'describe' ? t('common.loading') : t('advanced.macros.improveDescription')}</button>
+            <button type="button" className={shared.cancelBtn} disabled={!commands.length} onClick={() => void describe()}>{busy === 'describe' ? <Loader inline>{t('common.loading')}</Loader> : t('advanced.macros.improveDescription')}</button>
           </fieldset>
           <div className={s.actions}><button type="button" className={shared.saveBtn} disabled={Boolean(busy) || !dirty || !commands.length} onClick={() => void save()}>{busy === 'save' ? t('common.saving') : t(view === 'new' ? 'advanced.macros.create' : 'advanced.common.saveChanges')}</button><button type="button" className={shared.cancelBtn} disabled={Boolean(busy)} onClick={() => request(() => setView('read'))}>{t('common.cancel')}</button></div>
         </> : selected ? <>
@@ -175,7 +176,7 @@ export function MacroSettings({ onChange }: Props) {
           </div>
           <div className={s.subhead}><span>{t('advanced.common.commands')}</span><span className={s.meta}>{t('advanced.macros.executionMode')}: {t(selected.return_output ? 'advanced.macros.withOutput' : 'advanced.macros.execution')}</span></div>
           <ol className={s.commands}>{selected.commands.map((command, index) => <li key={index}><span>{index + 1}</span><pre>{command}</pre></li>)}</ol>
-          <button type="button" className={shared.cancelBtn} disabled={Boolean(busy)} onClick={() => void explain()}>{busy === 'explain' ? t('common.loading') : t('advanced.macros.askAi')}</button>
+          <button type="button" className={shared.cancelBtn} disabled={Boolean(busy)} onClick={() => void explain()}>{busy === 'explain' ? <Loader inline>{t('common.loading')}</Loader> : t('advanced.macros.askAi')}</button>
           {explanation?.id === selected.id && <section className={s.result}><h4>{t('advanced.macros.aiExplanation')}</h4><MarkdownRenderer content={explanation.text} /></section>}
           {output?.id === selected.id && <section className={s.result}><h4>{t('advanced.macros.catalog.lastOutput')}</h4><pre>{output.text || t('advanced.macros.catalog.noOutput')}</pre></section>}
           <div className={s.delete}><button type="button" disabled={Boolean(busy)} onClick={() => setDeleting(selected)}>{t('common.delete')}</button></div>

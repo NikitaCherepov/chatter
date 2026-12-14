@@ -1,3 +1,4 @@
+import { Loader } from './Loader';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ToolCall } from '../lib/api';
@@ -40,7 +41,7 @@ function ActionRow({ row }: { row: Activity }) {
         {row.description && <span className={s.description}>{row.description}</span>}
       </span>
       <span className={s.status} title={row.call.running ? undefined : t(`toolActivity.${row.status}`)}>
-        {row.call.running ? <span className={s.spinner} /> : row.status === 'returned' ? '✓' : failed ? '!' : '·'}
+        {row.call.running ? <Loader size={14} /> : row.status === 'returned' ? '✓' : failed ? '!' : '·'}
       </span>
       <Chevron />
     </>}>
@@ -62,7 +63,7 @@ export function ToolActivity({ calls = [], current, expanded, onToggle }: {
   const { visible, more, internal } = groupToolActivities(calls ?? []);
   if (!current && !calls?.length) return null;
   return <div className={s.activity}>
-    {current && <div className={s.current} role="status"><span className={s.spinner} /><span>{current}</span></div>}
+    {current && <div className={s.current} role="status"><Loader size={14} /><span>{current}</span></div>}
     {visible.map((row, i) => <ActionRow key={row.call.id || `visible-${i}`} row={row} />)}
     {more.length > 0 && <>
       <button type="button" className={s.more} aria-expanded={expanded} onClick={onToggle}>

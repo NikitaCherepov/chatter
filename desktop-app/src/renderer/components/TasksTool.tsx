@@ -1,3 +1,4 @@
+import { Loader } from './Loader';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -380,7 +381,7 @@ export function TasksTool() {
             </div>
 
             <div className={s.tasksList}>
-              {loading && <div className={s.hint}>{t('common.loading')}</div>}
+              {loading && <Loader>{t('common.loading')}</Loader>}
               {!loading && tasks.length === 0 && <div className={s.hint}>{t('tools.tasks.empty')}</div>}
               {!loading && tasks.map(task => (
                 <button type="button" key={task.id} className={s.taskItem} onClick={() => openTask(task)}>
@@ -402,7 +403,7 @@ export function TasksTool() {
                 </button>
               ))}
               {!loading && hasMore && <button type="button" className={s.loadMore} disabled={loadingMore} onClick={() => void loadTasks(statusFilter, true)}>
-                {t(loadingMore ? 'common.loading' : 'tools.tasks.loadMore')}
+                {loadingMore ? <Loader inline>{t('common.loading')}</Loader> : t('tools.tasks.loadMore')}
               </button>}
             </div>
           </motion.div>

@@ -1,3 +1,4 @@
+import { Loader } from './Loader';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { SubagentTrace, ToolCall, WorkLogStep } from '../lib/api';
@@ -32,9 +33,9 @@ export function WorkLog({ messages, entries, calls, subagents, showTokens, curre
       <div className={s.entries}>{rows.map(({ step, trace, agentName, task }, index) => <div className={s.entry} key={index}>
         {step.type === 'tool' && (trace || task !== undefined && (step.call.running || step.call.agent_tools?.length)) ? <AgentWork trace={trace} agentName={agentName} showTokens={showTokens} call={step.call} task={task} /> : step.type === 'tool' ? <ToolActivityCall call={step.call} />
           : step.type === 'message' ? <MarkdownRenderer content={step.text} onImageClick={onImageClick} deferOffscreen />
-          : <div className={s.status}>{generating && current === step.text && index === steps.length - 1 && <span className={s.spinner} />}<span>{step.text}</span></div>}
+          : <div className={s.status}>{generating && current === step.text && index === steps.length - 1 && <Loader size={14} />}<span>{step.text}</span></div>}
       </div>)}{[...unmatched].map((trace, index) => <AgentWork key={trace.tool_call_id ?? index} trace={trace} showTokens={showTokens} />)}{generating && draft && <div className={s.entry}><MarkdownRenderer content={draft} onImageClick={onImageClick} /></div>}
-      {generating && current && !steps.some(step=>step.type==='tool'&&step.call.running) && steps.at(-1)?.type !== 'activity' && <div className={s.status} role="status"><span className={s.spinner}/>{current}</div>}</div>
+      {generating && current && !steps.some(step=>step.type==='tool'&&step.call.running) && steps.at(-1)?.type !== 'activity' && <div className={s.status} role="status"><Loader size={14} />{current}</div>}</div>
     </AnimatedDetails>
 
   </div>;
@@ -55,7 +56,7 @@ function AgentWork({ trace, agentName, showTokens, call, task }: {
       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="m9 5 7 7-7 7" /></svg>
       <Icon name="agent" size={16} />
       <strong>{agentName?.replace(/_/g, ' ') || t('toolActivity.names.spawn_subagent')}</strong>
-      <span className={s.count}>{call?.running || trace?.background_status === 'running' ? <span className={s.spinner} /> : <>{trace?.aborted || trace?.background_status === 'cancelled' ? t('chat.message.interruptedSuffix') : trace?.background_status === 'failed' || describeToolCall(call ?? { name: '', arguments: {} }).status === 'error' ? '!' : '✓'} · {t('workLog.actions', { count: trace ? count : tools.length })}</>}</span>
+      <span className={s.count}>{call?.running || trace?.background_status === 'running' ? <Loader size={14} /> : <>{trace?.aborted || trace?.background_status === 'cancelled' ? t('chat.message.interruptedSuffix') : trace?.background_status === 'failed' || describeToolCall(call ?? { name: '', arguments: {} }).status === 'error' ? '!' : '✓'} · {t('workLog.actions', { count: trace ? count : tools.length })}</>}</span>
     </>}>
       <div className={s.entries}>
         <div><strong>{t('chat.message.task')}</strong><MarkdownRenderer content={trace?.task || task || ''} /></div>

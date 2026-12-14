@@ -1,3 +1,4 @@
+import { Loader } from './Loader';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
@@ -51,15 +52,13 @@ export function IntuitionSettings({ chatId }: { chatId?: number }) {
         toast.success(t('intuition.saved'));
       }}
     />
+  ) : query.isPending ? (
+    <Loader>{t('intuition.loading')}</Loader>
   ) : (
     <div className={s.loading}>
-      {query.isPending ? (
-        t('intuition.loading')
-      ) : (
-        <button type="button" className={shared.cancelBtn} onClick={() => void query.refetch()}>
-          {t('intuition.retry')}
-        </button>
-      )}
+      <button type="button" className={shared.cancelBtn} onClick={() => void query.refetch()}>
+        {t('intuition.retry')}
+      </button>
     </div>
   );
 

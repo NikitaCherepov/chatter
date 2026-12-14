@@ -15,9 +15,6 @@
 
 .error { color: var(--color-error); }
 .status { display: flex; align-items: center; gap: calc(8px * var(--appearance-density, 1)); overflow-wrap: anywhere; }
-.spinner { width: 14px; height: 14px; flex-shrink: 0; border: 1.5px solid var(--border-light); border-top-color: var(--accent-icon); border-radius: 50%; animation: work-log-spin 1.2s linear infinite; }
-@keyframes work-log-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
 
 .agent { border: 1px solid var(--border-light); border-radius: var(--appearance-radius, 8px); padding: calc(8px * var(--appearance-density, 1)) calc(10px * var(--appearance-density, 1)); }
 .agent > details > summary {

@@ -1,3 +1,4 @@
+import { Loader } from './Loader';
 import { useContext, useEffect, useRef, useState, type ComponentProps } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ConfirmationCard, ConfirmationCardContext } from './ConfirmationCard';
@@ -9,7 +10,6 @@ import { packageFields, packageFromSource } from '../../main/local-mcp-spec';
 import s from '../pages/ChatPage.module.scss';
 import settingsStyles from './SettingsModal.module.scss';
 import styles from './McpConfirmationCard.module.scss';
-import activityStyles from './ToolActivity.module.scss';
 
 export type McpConfirmation = {
   confirmation_id: string;
@@ -318,7 +318,7 @@ export function McpConfirmationCard({ confirmation: conf, onResolved, ...props }
         )}
         {install && phase && (
           <p className={styles.progress} role="status">
-            <span aria-hidden="true" className={activityStyles.spinner} />
+            <Loader size={14} />
             {t('mcp.local.' + phase)}
           </p>
         )}

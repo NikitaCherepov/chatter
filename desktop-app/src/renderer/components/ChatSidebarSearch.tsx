@@ -1,3 +1,4 @@
+import { Loader } from './Loader';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ChatSearchResult, getChatFilterOptions } from '../lib/api';
@@ -108,7 +109,7 @@ export function ChatSearchResults({
   const { t } = useTranslation();
   return (
     <div className={s.chatList}>
-      {loading && <div className={s.emptyChats}>{t('chat.sidebar.searching')}</div>}
+      {loading && <div className={s.emptyChats}><Loader inline>{t('chat.sidebar.searching')}</Loader></div>}
       {!loading && !results.length && (
         <div className={s.emptyChats}>{t('chat.sidebar.nothingFound')}</div>
       )}

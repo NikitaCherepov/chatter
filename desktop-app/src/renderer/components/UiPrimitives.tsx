@@ -1,3 +1,4 @@
+import { Loader } from './Loader';
 import * as React from 'react';
 import s from './UiPrimitives.module.scss';
 
@@ -10,7 +11,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(function 
 ) {
   return <button {...props} ref={ref} type={type} disabled={disabled || busy}
     aria-busy={busy || undefined} className={`${s.button} ${s[variant]} ${className}`}>
-    {busy && <span className={s.spinner} aria-hidden="true" />}{children}
+    {busy && <Loader size="1em" />}{children}
   </button>;
 });
 

@@ -1,3 +1,4 @@
+import { Loader } from './Loader';
 import { type FormEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
@@ -117,7 +118,7 @@ export function BrowserTool() {
     const title = tab.title || url || newTab;
     return {
       id: tab.id, title, tooltip: url && title !== url ? title + '\n' + url : title,
-      icon: tab.isLoading ? <span className={s.tabSpinner} aria-hidden="true" /> : <Icon name="globe" />,
+      icon: tab.isLoading ? <Loader size={16} /> : <Icon name="globe" />,
     };
   });
 

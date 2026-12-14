@@ -1,3 +1,4 @@
+import { Loader } from './Loader';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { MemorySetupNotice } from './MemorySetupNotice';
@@ -215,7 +216,7 @@ export function GlobalMemorySettings() {
       </div>
       <div className={s.hint}>{t('chat.memory.globalSettings.hint')}</div>
       <div className={s.sectionTitle}>{t('chat.memory.globalSettings.recordsTitle')}</div>
-      {!loading && (
+      {loading ? <Loader>{t('common.loading')}</Loader> : (
         <MemoryRecordsPanel
           key={selectedId}
           appearance="settings"

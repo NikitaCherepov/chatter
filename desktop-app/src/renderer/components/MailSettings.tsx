@@ -1,3 +1,4 @@
+import { Loader } from './Loader';
 import { useCallback, useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
@@ -125,7 +126,7 @@ export function MailSettings() {
   };
 
   if (loading) {
-    return <div className={s.panel}><div className={s.promptLoading}>{t('common.loading')}</div></div>;
+    return <div className={s.panel}><Loader>{t('common.loading')}</Loader></div>;
   }
 
   const deletedAccount = data.accounts.find(account => account.id === deleteId);

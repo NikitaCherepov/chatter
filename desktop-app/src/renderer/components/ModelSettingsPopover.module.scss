@@ -6,7 +6,8 @@
   gap: calc(8px * var(--appearance-density, 1));
   width: 100%;
   min-width: 0;
-  height: 34px;
+  height: 100%;
+  min-height: 34px;
   padding: 0 calc(10px * var(--appearance-density, 1));
   border: 1px solid var(--border-light);
   border-radius: var(--appearance-radius, 8px);

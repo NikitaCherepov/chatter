@@ -1,3 +1,4 @@
+import { Loader } from './Loader';
 import { motion } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 import type { RoomInvite } from '../lib/api';
@@ -47,7 +48,7 @@ export function RoomInvitesModal({ invites, loading, onClose, onRevoke, onCopy, 
           </button>
         </div>
         <div className={s.body}>
-          {loading && <div className={s.hint}>{t('common.loading')}</div>}
+          {loading && <Loader>{t('common.loading')}</Loader>}
           {!loading && invites.length === 0 && <div className={s.hint}>{t('chat.room.noInvites')}</div>}
           {!loading && invites.length > 0 && (
             <div className={s.list}>

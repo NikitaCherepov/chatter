@@ -1,3 +1,4 @@
+import { Loader } from './Loader';
 import { AnimatePresence } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
@@ -85,16 +86,16 @@ export function ChatMessageFeed({
         ready={historyReady}
       >
         {loadingMessages && (
-          <div className={s.loadingRow}>{t('chat.messages.loading')}</div>
+          <div className={s.loadingRow}><Loader inline>{t('chat.messages.loading')}</Loader></div>
         )}
         {!loadingMessages && (loadingOlderMessages || olderMessagesError) && (
-          <div className={`${s.loadingRow} ${s.historyStatus}`} role="status" aria-live="polite">
+          <div className={`${s.loadingRow} ${s.historyStatus}`} role={olderMessagesError ? 'alert' : undefined}>
             {olderMessagesError ? <>
               <span>{t('chat.messages.loadOlderFailed')}</span>
               <button className={s.loadOlderBtn} onClick={() => { void loadOlderMessages(); }}>
                 {t('common.tryAgain')}
               </button>
-            </> : t('chat.messages.loading')}
+            </> : <Loader inline>{t('chat.messages.loading')}</Loader>}
           </div>
         )}
         {visibleMessages.map((msg, index) => (

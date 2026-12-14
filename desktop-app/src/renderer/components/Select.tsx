@@ -51,6 +51,7 @@ export type SelectProps = {
   maxVisibleItems?: number;
   inline?: boolean;
   floating?: boolean;
+  floatingMinWidth?: number;
   compact?: boolean;
   className?: string;
   searchPlaceholder?: string;
@@ -97,6 +98,7 @@ export function SelectControl({
   maxVisibleItems = 8,
   inline = false,
   floating = false,
+  floatingMinWidth,
   compact = false,
   className,
   searchPlaceholder,
@@ -154,8 +156,9 @@ export function SelectControl({
       const margin = 8;
       const spaceBelow = viewport.innerHeight - anchor.bottom - gap - margin;
       const spaceAbove = anchor.top - gap - margin;
-      const width = Math.min(Math.max(0, viewport.innerWidth - 2 * margin), Math.max(anchor.width, 176));
-      const left = Math.max(margin, Math.min(anchor.left, viewport.innerWidth - margin - width));
+      const width = Math.min(Math.max(0, viewport.innerWidth - 2 * margin), Math.max(anchor.width, floatingMinWidth ?? 176));
+      const start = floatingMinWidth ? anchor.right - width : anchor.left;
+      const left = Math.max(margin, Math.min(start, viewport.innerWidth - margin - width));
 
       dropdown.style.left = left + 'px';
       dropdown.style.width = width + 'px';
@@ -177,7 +180,7 @@ export function SelectControl({
     const selected = enabled.find(button => button.getAttribute('aria-selected') === 'true');
     const first = openDirection.current === 'last' ? enabled[enabled.length - 1] : enabled[0];
     (searchRef.current ?? selected ?? first)?.focus({ preventScroll: true });
-  }, [isOpen, useTopLayer]);
+  }, [isOpen, useTopLayer, floatingMinWidth]);
 
   useEffect(() => {
     const root = rootRef.current;
@@ -207,6 +210,14 @@ export function SelectControl({
   }, [close, isOpen, useTopLayer]);
 
   const handleKeys = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    // Enter in a filter field must never submit the surrounding form.
+    if (event.key === 'Enter' && event.target === searchRef.current && searchRef.current?.form) {
+      event.preventDefault();
+      if (disabled || event.nativeEvent.isComposing || !search.trim()) return;
+      const match = filtered.find(o => !o.disabled && o.value === search.trim()) ?? filtered.find(o => !o.disabled);
+      if (match) handleSelect(match);
+      return;
+    }
     if (event.key === 'Escape' && isOpen) {
       event.preventDefault();
       event.stopPropagation();

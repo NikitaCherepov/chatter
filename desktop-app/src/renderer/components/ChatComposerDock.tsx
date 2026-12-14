@@ -23,8 +23,10 @@ export function ChatComposerDock({
         right = Math.max(0, parentBounds.right - bounds.right - 16);
       dock.style.setProperty('--widget-gutter-left', left + 'px');
       dock.style.setProperty('--widget-gutter-right', right + 'px');
-      dock.dataset.widgetLeft = left >= 64 ? 'available' : 'hidden';
-      dock.dataset.widgetRight = right >= 64 ? 'available' : 'hidden';
+      const leftState = left >= 64 ? 'available' : 'hidden';
+      const rightState = right >= 64 ? 'available' : 'hidden';
+      if (dock.dataset.widgetLeft !== leftState) dock.dataset.widgetLeft = leftState;
+      if (dock.dataset.widgetRight !== rightState) dock.dataset.widgetRight = rightState;
       if (mode === 'docked') return;
       const height = Math.ceil(bounds.height) + 'px';
       if (height === previous) return;
@@ -60,6 +62,15 @@ export function ChatComposerDock({
       data-composer-mode={mode}
       className={`${s.dock} ${mode === 'docked' ? s.docked : ''}`}
     >
+      {children}
+    </div>
+  );
+}
+
+/** Match the framed composer, excluding attachment previews and the quota line. */
+export function ChatComposerRow({ children }: { children: ReactNode }) {
+  return (
+    <div className={s.row}>
       <div className={`${s.widgetSide} ${s.widgetLeft}`} data-widget-dock="composer-left" />
       {children}
       <div className={`${s.widgetSide} ${s.widgetRight}`} data-widget-dock="composer-right" />

@@ -14,13 +14,6 @@ export function MessageEditor({ draft, onSave, onCancel }: {
   const ref = useRef<HTMLTextAreaElement>(null);
 
   useLayoutEffect(() => {
-    const editor = ref.current;
-    if (!editor) return;
-    editor.style.height = 'auto';
-    editor.style.height = `${editor.scrollHeight}px`;
-  }, [text]);
-
-  useLayoutEffect(() => {
     ref.current?.focus({ preventScroll: true });
   }, []);
 

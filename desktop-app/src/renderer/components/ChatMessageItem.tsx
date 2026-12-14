@@ -359,6 +359,7 @@ export const MessageItem = React.memo(function MessageItem({
     <div
       className={`${s.messageGroup} ${msg.role === 'user' && isOwnUser ? s.messageGroupUser : msg.role === 'assistant' ? s.messageGroupAssistant : ''} ${reasoningOpen || isToolCallsOpen || isRegenHintOpen ? s.messageGroupRaised : ''} ${msg.archived ? s.messageArchived : ''}`}
       data-editing={isEditing || undefined}
+      data-last-assistant={isLastAssistant || undefined}
       style={msg.role === 'user' && isOwnUser && isEditing ? { width: editingWidth } : undefined}
       data-message-id={msg.id}
     >

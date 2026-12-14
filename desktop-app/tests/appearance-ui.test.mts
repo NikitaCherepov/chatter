@@ -137,7 +137,7 @@ import {splitWorkContent} from ${modulePath('lib/work-log-content.ts')};
 import {messageImageAttachments} from ${modulePath('lib/message-media.ts')};
 import {ReasoningDisclosure} from ${modulePath('components/ReasoningDisclosure.tsx')};
 import {useMessageArrival} from ${modulePath('lib/use-message-arrival.ts')};
-import {ChatComposerDock} from ${modulePath('components/ChatComposerDock.tsx')};
+import {ChatComposerDock,ChatComposerRow} from ${modulePath('components/ChatComposerDock.tsx')};
 import {ChatMessagesScroll} from ${modulePath('components/ChatMessagesScroll.tsx')};
 import {VirtualMessage} from ${modulePath('components/VirtualMessage.tsx')};
 import {MarkdownRenderer} from ${modulePath('components/MarkdownRenderer.tsx')};
@@ -242,10 +242,10 @@ function Conversation({mode='floating'}={}){
   </VirtualMessage>)}
  </ChatMessagesScroll><ChatComposerDock mode={mode}><div className={chat.composerWrap}>
  {extra==='image'&&<div className={chat.imagePreviews}><div style={{height:56,width:56}}>Image</div></div>}
- <div className={chat.composerBody}><div className={chat.composerReview}>
+ <ChatComposerRow><div data-composer-frame className={chat.composerBody}><div className={chat.composerReview}>
  {(extra==='card'||extra==='large')&&<ConfirmationCard id="dock-check" title="Confirmation" actions={<button>Apply</button>}><div style={{height:extra==='large'?1200:120}}>Review</div></ConfirmationCard>}
  </div><div className={chat.inputArea}><textarea ref={inputRef} aria-label="Dock input" rows={2}/><button onClick={sendText}>Send</button></div></div>
- <div className={chat.composerFootnote}>Enter to send</div></div></ChatComposerDock></>;
+ </ChatComposerRow><div className={chat.composerFootnote}>Enter to send</div></div></ChatComposerDock></>;
 
 }
 const testChats=[{id:101,title:'Рабочий чат'},{id:102,title:'Второй чат'}];
@@ -482,6 +482,9 @@ app.whenReady().then(async()=>{
  assert.ok(await js('window.migrationRequests.some(item=>item.userId===1&&item.path.endsWith("/legacy"))&&window.migrationRequests.some(item=>item.userId===1&&item.path==="/api/v1/user/appearance")'),'older-server migration fallback is supported');
  await until('document.querySelectorAll("[data-virtual-row-placeholder]").length>30');
  // The floating dock must reserve space without shrinking or recoloring the viewport.
+ // This fixture gives the conversation 52% of the window. Leave room for both side widgets.
+ win.setContentSize(1800,1000);
+ await until('document.querySelector("[data-widget-dock=composer-left]").offsetWidth>=64');
  const dockMetrics=()=>js('(()=>{const v=window.messageViewport(),dock=document.querySelector("[data-chat-composer-dock]"),input=dock.querySelector("textarea"),last=[...document.querySelectorAll("[data-message-id]")].at(-1);return {height:v.clientHeight,bottom:v.getBoundingClientRect().bottom,dockTop:dock.getBoundingClientRect().top,inputBottom:input.getBoundingClientRect().bottom,reserve:parseFloat(v.parentElement.style.getPropertyValue("--chat-composer-height")),lastBottom:last.getBoundingClientRect().bottom,background:getComputedStyle(v).backgroundImage};})()');
  await until('parseFloat(window.messageViewport().parentElement.style.getPropertyValue("--chat-composer-height"))>0');
  const initialDock=await dockMetrics();
@@ -490,10 +493,15 @@ app.whenReady().then(async()=>{
   await until('Math.abs(parseFloat(window.messageViewport().parentElement.style.getPropertyValue("--chat-composer-height"))-document.querySelector("[data-chat-composer-dock]").getBoundingClientRect().height)<1');
   await sleep(100);
   const next=await dockMetrics();assert.equal(next.height,initialDock.height,'extras must not shrink message viewport');
+  const [frame,left,right]=await js('["[data-composer-frame]","[data-widget-dock=composer-left]","[data-widget-dock=composer-right]"].map(selector=>{const {top,bottom}=document.querySelector(selector).getBoundingClientRect();return [top,bottom]})');
+  assert.deepEqual(left,frame,'left widget matches composer frame with '+kind);
+  assert.deepEqual(right,frame,'right widget matches composer frame with '+kind);
   assert.ok(next.inputBottom<=next.bottom,'input remains visible even with a large confirmation');
   assert.ok(next.lastBottom<=next.dockTop+1,'last message remains above floating composer '+kind+' '+JSON.stringify(next));
   assert.equal(next.background,initialDock.background);
  }
+ win.setContentSize(1440,1000);
+ await until('document.querySelector("[data-widget-dock=composer-left]").offsetWidth===0');
  const originalHeight=await js('window.scrollRef.current.getMetrics().scrollHeight');
  await js('window.clickText("Создать оформление")');
  await until('!!document.querySelector("input[list=appearance-fonts]")');

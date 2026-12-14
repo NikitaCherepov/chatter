@@ -1,3 +1,4 @@
+import { Loader } from './Loader';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { motion } from 'framer-motion';
@@ -88,7 +89,7 @@ function PdfAttachmentPreview({ attachment, src }: PreviewProps) {
 
   return (
     <div className={s.documentViewerPdf}>
-      {status === 'loading' && <div className={s.documentViewerPdfStatus}>{t('common.loading')}</div>}
+      {status === 'loading' && <div className={s.documentViewerPdfStatus}><Loader inline>{t('common.loading')}</Loader></div>}
       {status === 'error' && <div className={s.documentViewerPdfStatus}>{t('chat.attachmentPreview.loadFailed')}</div>}
       <div ref={pagesRef} className={s.documentViewerPdfPages} aria-hidden={status !== 'ready'} />
     </div>
@@ -127,7 +128,7 @@ function DocxAttachmentPreview({ attachment, src }: PreviewProps) {
 
   return (
     <div className={s.documentViewerDocx}>
-      {status === 'loading' && <div className={s.documentViewerPdfStatus}>{t('common.loading')}</div>}
+      {status === 'loading' && <div className={s.documentViewerPdfStatus}><Loader inline>{t('common.loading')}</Loader></div>}
       {status === 'error' && <div className={s.documentViewerPdfStatus}>{t('chat.attachmentPreview.loadFailed')}</div>}
       {status === 'ready' && (
         <article

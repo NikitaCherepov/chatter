@@ -1,3 +1,4 @@
+import { Loader } from './Loader';
 import { WIDGET_SHAPES } from "../../main/widget-shape";
 import { widgetPlacementOptions } from "../lib/widget-arrangement";
 import {
@@ -102,7 +103,7 @@ export function WidgetsPanel({onArrange, initialProjectId}:{onArrange?:()=>void;
             <span>{projects.length}</span>
           </div>
           {widgets.isLoading ? (
-            <p className={shared.hint}>{t('common.loading')}</p>
+            <Loader>{t('common.loading')}</Loader>
           ) : (
             projects.map((item) => {
               const saved = instances.filter(i => i.projectId === item.id);

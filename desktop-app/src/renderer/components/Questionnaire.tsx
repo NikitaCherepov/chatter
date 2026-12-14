@@ -6,6 +6,7 @@ import s from './Questionnaire.module.scss';
 import Checkbox from './Checkbox';
 import { Icon } from './Icon';
 import { RadioGroup } from './RadioGroup';
+import { Select, type SelectOption } from './Select';
 import { MessageImage } from './MessageImage';
 
 export type QuestionnaireContextValue = {
@@ -41,6 +42,43 @@ export function QuestionnaireBlock({ source, closed, fallback }: { source: strin
   const submitted = context.responses.find(r => r.source_message_id === context.messageId && r.source_variant_index === context.variantIndex && r.form_id === form.id && r.schema === schema);
   return <QuestionnaireCard key={`${key}:${schema}`} form={form} storageKey={key} disabled={context.disabled} submitted={submitted?.answers}
     onSubmit={answers => context.onSubmit({ source_message_id: context.messageId, source_variant_index: context.variantIndex, form_id: form.id, schema, answers })} />;
+}
+
+function validAnswer(form: Questionnaire, question: Questionnaire['questions'][number], answers: QuestionnaireAnswers) {
+  if (!Object.prototype.hasOwnProperty.call(answers, question.id)) return !question.required;
+  try {
+    validateQuestionnaireAnswers({ ...form, questions: [question] }, { [question.id]: answers[question.id] });
+    return true;
+  } catch { return false; }
+}
+
+function QuestionNavigator({ form, step, answers, disabled, goTo }: {
+  form: Questionnaire; step: number; answers: QuestionnaireAnswers; disabled: boolean; goTo: (index: number) => void;
+}) {
+  const { t } = useTranslation();
+  const total = form.questions.length;
+  const progress = t('questionnaire.progress', { current: step + 1, total });
+  if (total === 1) return <span className={s.counter} role="status" aria-label={progress}>1 / 1</span>;
+
+  const missing: number[] = [];
+  const options: SelectOption[] = form.questions.map((question, index) => {
+    const answered = validAnswer(form, { ...question, required: true }, answers);
+    if (!answered && question.required && index !== step) missing.push(index);
+    return {
+      value: String(index + 1),
+      label: `${index + 1}. ${question.label}`,
+      badge: answered ? { text: t('questionnaire.answered'), icon: <Icon name="check" size={14} /> }
+        : question.required ? { text: t('questionnaire.required'), color: 'info', icon: '*' } : undefined,
+    };
+  });
+  // Wrap once so a skipped question before the current one is still reachable.
+  const next = missing.find(index => index > step) ?? missing[0];
+  if (next !== undefined) options.unshift({ value: 'next', label: t('questionnaire.nextRequired'), hint: options[next].label });
+  return <Select className={s.counter} floating floatingMinWidth={360} compact maxVisibleItems={6}
+    ariaLabel={`${t('questionnaire.jump')}. ${progress}`} displayLabel={`${step + 1} / ${total}`}
+    options={options} value={String(step + 1)} disabled={disabled}
+    searchable={total > 6} searchPlaceholder={t('questionnaire.search')}
+    onChange={value => goTo(value === 'next' ? next : Number(value) - 1)} />;
 }
 
 export function QuestionnaireCard({ form, storageKey, disabled = false, submitted, onSubmit }: {
@@ -111,21 +149,18 @@ export function QuestionnaireCard({ form, storageKey, disabled = false, submitte
     setTransitioning(true);
     setStep(nextStep); setError(''); persist(answers, nextStep);
   };
-  const validateCurrent = () => {
-    try { validateQuestionnaireAnswers({ ...form, questions: [q] }, Object.prototype.hasOwnProperty.call(answers, q.id) ? { [q.id]: answers[q.id] } : {}); return true; }
-    catch { setError(t(other && !other.other.trim() ? 'questionnaire.otherRequired' : 'questionnaire.invalid')); return false; }
-  };
   return <form className={s.form} aria-label={form.title} aria-busy={busy || transitioning} noValidate onSubmit={async event => {
     event.preventDefault();
     if (controlsDisabled) return;
-    if (!validateCurrent()) return;
+    if (!validAnswer(form, q, answers)) {
+      setError(t(other && !other.other.trim() ? 'questionnaire.otherRequired' : 'questionnaire.invalid'));
+      return;
+    }
     if (!last) { goTo(step + 1); return; }
     let validated: QuestionnaireAnswers;
     try { validated = validateQuestionnaireAnswers(form, answers); }
     catch {
-      const invalidStep = form.questions.findIndex(question => {
-        try { validateQuestionnaireAnswers({ ...form, questions: [question] }, Object.prototype.hasOwnProperty.call(answers, question.id) ? { [question.id]: answers[question.id] } : {}); return false; } catch { return true; }
-      });
+      const invalidStep = form.questions.findIndex(question => !validAnswer(form, question, answers));
       if (invalidStep >= 0) goTo(invalidStep);
       setError(t('questionnaire.invalid')); return;
     }
@@ -142,7 +177,7 @@ export function QuestionnaireCard({ form, storageKey, disabled = false, submitte
     <div className={s.header}>
       <Icon name="survey" size={17} />
       <h3>{form.title}</h3>
-      <span className={s.counter} role="status" aria-label={t('questionnaire.progress', { current: step + 1, total })}>{step + 1} / {total}</span>
+      <QuestionNavigator form={form} step={step} answers={answers} disabled={controlsDisabled} goTo={goTo} />
     </div>
     {total > 1 && <div className={s.progress} aria-hidden="true">
       <div style={{ width: ((step + 1) / total * 100) + '%' }} />

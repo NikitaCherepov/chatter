@@ -96,14 +96,22 @@ export const ChatMessagesScroll = forwardRef<ChatMessagesScrollHandle, Props>(fu
   const preservePosition = useCallback((messageId?: number) => {
     const wrapper = wrapperRef.current;
     if (!wrapper || positionKey === null || restoredKeyRef.current !== positionKey) return;
-    const saved = { ...readPosition(wrapper, true), bottom: false };
     const content = contentRef.current;
+    const row = messageId === undefined ? null
+      : content?.querySelector<HTMLElement>('[data-virtual-row-id="' + messageId + '"]');
+    const element = row?.querySelector<HTMLElement>('[data-message-id]') ?? row;
+    // A rendered answer can be much taller than its editor. Let the usual resize
+    // handling follow the bottom only if the reader was already there.
+    if (content && element?.hasAttribute('data-last-assistant')) {
+      content.style.minHeight = '';
+      positionsRef.current.set(positionKey, readPosition(wrapper));
+      return;
+    }
+    const saved = { ...readPosition(wrapper, true), bottom: false };
     if (messageId !== undefined && content) {
       // Replacing a tall last message with a shorter editor can clamp scrollTop
       // before ResizeObserver runs. Retain the old scroll range until the user moves.
       content.style.minHeight = content.offsetHeight + 'px';
-      const row = content.querySelector<HTMLElement>('[data-virtual-row-id="' + messageId + '"]');
-      const element = row?.querySelector<HTMLElement>('[data-message-id]') ?? row;
       if (row && element) saved.anchor = {
         messageId: String(messageId),
         offset: Math.max(0, element.getBoundingClientRect().top - wrapper.getBoundingClientRect().top),

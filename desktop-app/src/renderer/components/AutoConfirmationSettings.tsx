@@ -1,3 +1,4 @@
+import { Loader } from './Loader';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
@@ -35,18 +36,16 @@ export function AutoConfirmationSettings({ serverId }: { serverId?: number }) {
       return false;
     }
   };
-  if (!config)
+  if (!config) {
+    if (query.isPending) return <Loader>{t('common.loading')}</Loader>;
     return (
       <div className={serverId ? s.embedded : layout.loading}>
-        {query.isPending ? (
-          t('common.loading')
-        ) : (
-          <button className={shared.cancelBtn} onClick={() => void query.refetch()}>
-            {t('intuition.retry')}
-          </button>
-        )}
+        <button className={shared.cancelBtn} onClick={() => void query.refetch()}>
+          {t('intuition.retry')}
+        </button>
       </div>
     );
+  }
 
   const busy = save.isPending;
   const updateScope = (scope: ApprovalScope, patch: Partial<ApprovalSettings>) => {

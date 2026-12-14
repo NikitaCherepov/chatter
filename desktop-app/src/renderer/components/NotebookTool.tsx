@@ -1,3 +1,4 @@
+import { Loader } from './Loader';
 import { useTranslation } from 'react-i18next';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -254,7 +255,7 @@ export function NotebookTool({ contentMax }: Props) {
 
             {/* Notes */}
             <div className={s.notesList}>
-              {loading && <div className={s.hint}>{t('common.loading')}</div>}
+              {loading && <Loader>{t('common.loading')}</Loader>}
               {!loading && notes.length === 0 && (
                 <div className={s.hint}>{searchQuery ? t('common.nothingFound') : t('tools.notebook.empty')}</div>
               )}

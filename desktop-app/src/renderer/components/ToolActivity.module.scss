@@ -24,7 +24,6 @@
 .rawName { color: var(--text-secondary); margin-bottom: 8px; overflow-wrap: anywhere; }
 .detailLabel { font-weight: 500; }
 .current { display: flex; gap: calc(8px * var(--appearance-density, 1)); align-items: center; padding: calc(5px * var(--appearance-density, 1)) 0; font-size: calc(12px * var(--appearance-ui-scale, 1)); color: var(--text-secondary); min-width: 0; overflow-wrap: anywhere; }
-.spinner { display: inline-block; vertical-align: middle; width: 14px; height: 14px; flex-shrink: 0; border: 1.5px solid var(--border-light); border-top-color: var(--accent-icon); border-radius: 50%; animation: working 1.2s linear infinite; }
 .more, .internal > summary {
   display: flex; align-items: center; gap: calc(6px * var(--appearance-density, 1)); padding: calc(4px * var(--appearance-density, 1)) 0; border: 0; background: transparent;
   color: var(--text-muted); font: inherit; font-size: calc(12px * var(--appearance-ui-scale, 1)); cursor: pointer; list-style: none;
@@ -34,6 +33,5 @@
 .more[aria-expanded='true'] .chevron { transform: rotate(90deg); }
 .internal { max-width: 100%; min-width: 0; }
 .internalBody { display: flex; flex-direction: column; align-items: flex-start; gap: calc(6px * var(--appearance-density, 1)); padding-top: calc(6px * var(--appearance-density, 1)); }
-@keyframes working { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .spinner { animation: none; } .chevron { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .chevron { transition: none; } }
 @media (max-width: 640px) { .target { max-width: 100px; } }

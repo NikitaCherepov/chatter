@@ -1,3 +1,4 @@
+import { Loader } from './Loader';
 import { memo, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Icon } from './Icon';
 import { AnimatedCollapse } from './AnimatedDisclosure';
@@ -410,7 +411,7 @@ export function AppearancePanel({ initialDraft, onShellPreview }: {
     });
     setUploading(false);
   };
-  if (query.isPending) return <p className={s.hint}>{t('common.loading')}</p>;
+  if (query.isPending) return <Loader>{t('common.loading')}</Loader>;
   if (query.isError)
     return (
       <div className={s.section}>

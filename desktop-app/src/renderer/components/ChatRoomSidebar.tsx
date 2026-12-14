@@ -1,3 +1,4 @@
+import { Loader } from './Loader';
 import React, { useEffect, useState } from 'react';
 import { DndContext, DragOverlay, closestCenter, useDraggable, useDroppable, type DragEndEvent } from '@dnd-kit/core';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -236,7 +237,7 @@ export function ChatRoomSidebar({
             </div>
 
             {loading ? (
-              <div className={s.roomCreateState}>{t('common.loading')}</div>
+              <div className={s.roomCreateState}><Loader inline>{t('common.loading')}</Loader></div>
             ) : !room.enabled ? (
               <div className={s.roomCreateState}>
                 <button

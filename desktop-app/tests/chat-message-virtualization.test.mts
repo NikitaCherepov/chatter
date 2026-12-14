@@ -52,7 +52,7 @@ function EditHistoryApp() {
   const [editingMsgId, setEditingMsgId] = useState(null);
   const editingDraft = useChatDraft();
   const [editingWidth, setEditingWidth] = useState();
-  window.replaceLastEditMessage = content => setMessages(prev => prev.map(m => m.id === 40 ? {...m, content} : m));
+  window.replaceLastEditMessage = (content, role = 'user') => setMessages(prev => prev.map(m => m.id === 40 ? {...m, content, role} : m));
   const messagesScrollRef = scroller;
   const closeMsgMenu = () => {};
   const viewChatIdRef = useRef(1);
@@ -71,13 +71,14 @@ function EditHistoryApp() {
   return <ChatMessagesScroll ref={scroller} className={s.messages} contentClassName={s.messagesContent}
     resetKey={1} positionScope="edit-fixture" virtualize>
     {messages.map(msg => <VirtualMessage key={msg.id} id={msg.id} revision={msg} keepMounted={msg.id === editingMsgId}>
-      <div className={s.messageGroup + ' ' + s.messageGroupUser} data-message-id={msg.id}
+      <div className={s.messageGroup + ' ' + (msg.role === 'assistant' ? s.messageGroupAssistant : s.messageGroupUser)} data-message-id={msg.id}
         data-editing={msg.id === editingMsgId || undefined}
-        style={msg.id === editingMsgId ? {width:editingWidth} : undefined}>
+        data-last-assistant={msg.role === 'assistant' && msg === messages.at(-1) || undefined}
+        style={msg.role === 'user' && msg.id === editingMsgId ? {width:editingWidth} : undefined}>
         <div className={s.messageLayout}><div className={s.messageColumn}>
           <div className={s.metaRow}>Vega</div>
           <button data-edit={msg.id} onClick={() => handleStartEdit(msg.id)}>Редактировать</button>
-          <div className={s.bubbleWrap}><div className={s.bubbleUser}>
+          <div className={s.bubbleWrap}><div className={msg.role === 'assistant' ? s.bubble : s.bubbleUser}>
             {msg.id === editingMsgId ? <MessageEditor draft={editingDraft} onSave={() => onSaveEdit(msg.id)} onCancel={onCancelEdit}/> :
               <div className={s.bubbleTextPlain}>{msg.content}</div>}
           </div></div>
@@ -537,6 +538,26 @@ app
     assert.ok(Math.abs(await js(lastTop) - Math.max(0,lastBefore)) <= 2, 'saving a shorter last message must preserve the editor anchor');
     await js('document.querySelector("[data-chat-messages]").dispatchEvent(new WheelEvent("wheel",{deltaY:-40,bubbles:true}))');
     assert.equal(await js('document.querySelector("[data-chat-messages] > div").style.minHeight'),'', 'normal scrolling releases the temporary edit range');
+    // A tall final answer must not leave the original rendered height below its editor.
+    await js('window.replaceLastEditMessage("Paragraph\\n\\n".repeat(20), "assistant")');
+    await until('!!document.querySelector("[data-last-assistant]")');
+    await js('window.scroller.current.scrollTo("end",{immediate:true})');
+    const tailGap = '(()=>{const v=document.querySelector("[data-chat-messages]");return Math.abs(v.getBoundingClientRect().bottom-parseFloat(getComputedStyle(v).paddingBottom)-v.querySelector("[data-last-assistant]").getBoundingClientRect().bottom)})()';
+    await until(tailGap + '<2');
+    for (const action of ['cancel', 'save']) {
+      await js('document.querySelector("[data-last-assistant] [data-edit]").click()');
+      await until('!!document.querySelector("textarea")');
+      await until(tailGap + '<2');
+      await wc.insertText('Правка ');
+      await until(tailGap + '<2');
+      if (action === 'save') {
+        await js('document.querySelector("textarea").select()');
+        await wc.insertText('Короткий ответ');
+      }
+      await js('document.querySelector("textarea").dispatchEvent(new KeyboardEvent("keydown",{key:"'+(action === 'save' ? 'Enter' : 'Escape')+'",ctrlKey:true,bubbles:true}))');
+      await until('!document.querySelector("textarea")');
+      await until(tailGap + '<2');
+    }
     console.log('PASS: classic message editing preserves position in history and at the bottom, focuses editor without scrolling, keeps long text scrollable and restores position on save/cancel');
 
     // Automatic cached batches, then a single remote request near the top.

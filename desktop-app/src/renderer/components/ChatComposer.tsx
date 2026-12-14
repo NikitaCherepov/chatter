@@ -6,7 +6,7 @@ import type { DocumentItem, ImageItem } from '../lib/attachment-files';
 import type { ChatLayout } from '../lib/chat-layout-schema';
 import type { DesktopChatAtom } from '../lib/desktop-chat-view';
 import { BackgroundActivityManager } from './BackgroundActivityManager';
-import { ChatComposerDock } from './ChatComposerDock';
+import { ChatComposerDock, ChatComposerRow } from './ChatComposerDock';
 import { preloadAttachments } from './ChatDialogs';
 import { ChatDraft } from './ChatDraft';
 import { FollowupAction } from './ChatFollowupQueue';
@@ -140,24 +140,26 @@ export function ChatComposer({ mode, attachments, confirmations, drop, conversat
     <ChatComposerDock mode={mode}>
       <div className={s.composerWrap}>
         <AttachmentPreviews {...attachments} />
-        <div className={`${s.composerBody} ${confirmations.items.length ? s.composerWithConfirmations : ''}`}>
-          <div className={s.composerReview}>
-            <ConfirmationQueue {...confirmations} />
-            <ConfirmationCommentInput composer={confirmations.composer} />
+        <ChatComposerRow>
+          <div className={`${s.composerBody} ${confirmations.items.length ? s.composerWithConfirmations : ''}`}>
+            <div className={s.composerReview}>
+              <ConfirmationQueue {...confirmations} />
+              <ConfirmationCommentInput composer={confirmations.composer} />
+            </div>
+            <div className={s.inputArea} {...drop.handlers}>
+              {drop.active && (
+                <div className={s.composerDropTarget}>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M12 5v14" />
+                    <path d="m19 12-7 7-7-7" />
+                  </svg>
+                  <span>{t('attach.drop')}</span>
+                </div>
+              )}
+              {children}
+            </div>
           </div>
-          <div className={s.inputArea} {...drop.handlers}>
-            {drop.active && (
-              <div className={s.composerDropTarget}>
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M12 5v14" />
-                  <path d="m19 12-7 7-7-7" />
-                </svg>
-                <span>{t('attach.drop')}</span>
-              </div>
-            )}
-            {children}
-          </div>
-        </div>
+        </ChatComposerRow>
         <div className={s.composerFootnote}>
           <span>{conversationActive ? '' : t('chat.composer.keyboardHint', { defaultValue: 'Enter to send · Shift + Enter for a new line' })}</span>
           <QuotaWidget variant="caption" />

@@ -1,3 +1,4 @@
+import { Loader } from './Loader';
 import { useLayoutEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { MarkdownRenderer } from './MarkdownRenderer';
@@ -44,7 +45,7 @@ export function ReasoningDisclosure({content,streaming,open,onToggle,tokens,onIm
 
  return <div className={s.reasoning}>
   <button type="button" className={s.toggle} data-reasoning-toggle aria-expanded={open} onClick={onToggle}>
-   {streaming?<span className={s.spinner}/>:<svg className={open?s.open:''} width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>}
+   {streaming?<Loader size={12} />:<svg className={open?s.open:''} width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>}
    <span>{streaming?t('reasoningDisclosure.thinking'):t('chat.message.reasoningLabel')}</span>
    {!streaming&&typeof tokens==='number'&&tokens>0&&<span className={s.tokens}>· {tokens} tk</span>}
   </button>

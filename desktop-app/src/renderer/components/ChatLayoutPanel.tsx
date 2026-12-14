@@ -1,3 +1,4 @@
+import { Loader } from './Loader';
 import { useEffect, useId, useRef, useState, type CSSProperties, type ComponentProps } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AnimatePresence } from 'framer-motion';
@@ -119,7 +120,7 @@ export function ChatLayoutPanel({
         <p role="alert" className={s.error}>{t('chatLayout.loadFailed')}</p>
         <button type="button" className={settings.cancelBtn} onClick={() => void layouts.retry()}>{t('chatLayout.retry')}</button>
       </div>
-    : <p className={s.hint} role="status">{t('chatLayout.loading')}</p>;
+    : <Loader>{t('chatLayout.loading')}</Loader>;
 
   const valid = Boolean(draft?.name.trim()) && Boolean(saved || !atLimit);
   const dirty = Boolean(edited && (!saved || !sameLayout(edited, saved)));

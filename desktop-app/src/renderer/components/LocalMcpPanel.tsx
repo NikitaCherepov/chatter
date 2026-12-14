@@ -1,3 +1,4 @@
+import { Loader } from './Loader';
 import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocalMcp, useLocalMcpSettings } from '../lib/useMcp';
@@ -52,11 +53,7 @@ export function LocalMcpPanel({ allowed }: { allowed: boolean }) {
         <h3>{t('mcp.local.title')}</h3>
         <p className={s.connectionsHelp}>{t('mcp.local.help')}</p>
       </div>
-      {query.isPending && (
-        <p className={styles.empty} role="status">
-          {t('common.loading')}
-        </p>
-      )}
+      {query.isPending && <Loader>{t('common.loading')}</Loader>}
       {(error || query.isError) && (
         <p className={styles.empty} role="alert">
           {error || t('mcp.error')}
@@ -238,7 +235,7 @@ function LocalMcpConfiguration({
   const [feedback, setFeedback] = useState<'invalid' | 'invalidArgs' | 'saved' | 'failed' | null>(
     null,
   );
-  if (query.isPending) return <p role="status">{t('common.loading')}</p>;
+  if (query.isPending) return <Loader>{t('common.loading')}</Loader>;
   if (query.isError)
     return (
       <div role="alert">

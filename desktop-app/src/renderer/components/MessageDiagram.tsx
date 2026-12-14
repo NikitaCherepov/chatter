@@ -1,3 +1,4 @@
+import { Loader } from './Loader';
 import { MessageCopyButton } from './MessageCopyButton';
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -63,7 +64,7 @@ function Diagram({ source, diagram }: { source: string; diagram: DiagramData }) 
     return () => { document.body.style.overflow = overflow; window.removeEventListener('keydown', keydown, true); expandButton.current?.focus({ preventScroll: true }); };
   }, [expanded]);
   const picture = (large = false) => layout ? <DiagramCanvas diagram={diagram} layout={layout} large={large} />
-    : <p role={failed ? 'alert' : 'status'}>{t(failed ? 'diagram.failed' : 'diagram.loading')}</p>;
+    : failed ? <p role="alert">{t('diagram.failed')}</p> : <Loader>{t('diagram.loading')}</Loader>;
   return <>
     <section className={s.card} ref={root} data-message-diagram>
       <div className={s.toolbar}><strong>{title}</strong><div>

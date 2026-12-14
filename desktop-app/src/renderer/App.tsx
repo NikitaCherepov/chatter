@@ -1,3 +1,4 @@
+import { Loader } from './components/Loader';
 import { RendererRecoveryProvider, useRendererRecovery } from './components/RendererRecovery';
 import { AppearanceController } from './components/AppearanceController';
 import React, { useEffect, useRef, useState, useMemo, useCallback } from 'react';
@@ -24,7 +25,7 @@ function PrivateRoute({ children }: { children: React.ReactNode }) {
   const { t } = useTranslation();
 
   if (!initialized) {
-    return <div className={s.loading}>{t('common.loading')}</div>;
+    return <div className={s.loading}><Loader inline>{t('common.loading')}</Loader></div>;
   }
 
   if (!user) return <Navigate to="/login" replace />;
@@ -38,7 +39,7 @@ function PublicRoute({ children }: { children: React.ReactNode }) {
   const { t } = useTranslation();
 
   if (!initialized) {
-    return <div className={s.loading}>{t('common.loading')}</div>;
+    return <div className={s.loading}><Loader inline>{t('common.loading')}</Loader></div>;
   }
 
   return user ? <Navigate to="/chat" replace /> : <>{children}</>;
@@ -49,7 +50,7 @@ function ChangePasswordRoute() {
   const { t } = useTranslation();
 
   if (!initialized) {
-    return <div className={s.loading}>{t('common.loading')}</div>;
+    return <div className={s.loading}><Loader inline>{t('common.loading')}</Loader></div>;
   }
   if (!user) return <Navigate to="/login" replace />;
   if (!user.must_change_password) return <Navigate to="/chat" replace />;
