@@ -297,10 +297,18 @@ export const ChatMessagesScroll = forwardRef<ChatMessagesScrollHandle, Props>(fu
 
   return (
     <div data-chat-messages className={className} ref={wrapperRef} style={{ overflowAnchor: 'none' }} onClickCapture={(event) => {
-      // A deliberate disclosure click means reading in place, not following the bottom.
-      // Run before the toggle changes layout and before ResizeObserver sees its animation.
       const target = event.target;
       if (!(target instanceof Element) || !target.closest('summary, button[aria-expanded]')) return;
+      // The first reasoning tokens can arrive before the send scroll has settled.
+      // Finish that short scroll so the expanding panel clears the composer.
+      const wrapper = event.currentTarget;
+      if (positionKey !== null && target.closest('[data-virtual-row-id]:last-child [data-reasoning-toggle][aria-expanded="false"]')
+        && wrapper.scrollHeight - wrapper.clientHeight - wrapper.scrollTop <= wrapper.clientHeight / 4) {
+        wrapper.scrollTo({ top: wrapper.scrollHeight, behavior: 'instant' });
+        positionsRef.current.set(positionKey, { top: wrapper.scrollTop, bottom: true });
+        return;
+      }
+      // Other disclosure clicks keep the reader's place before the layout changes.
       preservePosition();
     }} onScroll={() => {
       const wrapper = wrapperRef.current;

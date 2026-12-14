@@ -6,9 +6,16 @@
 }
 .open { transform: rotate(90deg); }
 .tokens { color: var(--text-hint); }
-.content { margin: 6px 0 4px 5px; padding-left: calc(13px * var(--appearance-density, 1)); border-left: 1px solid var(--border-light); overflow-wrap: anywhere; }
+.content {
+  @include motion.reveal(-3px);
+  max-height: min(32vh, 20rem);
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  margin: 6px 0 4px 5px;
+  padding: 0 8px 0 calc(13px * var(--appearance-density, 1));
+  border-left: 1px solid var(--border-light);
+  overflow-wrap: anywhere;
+}
 .spinner { display: inline-block; width: 12px; height: 12px; flex-shrink: 0; border: 1.5px solid var(--border-light); border-top-color: var(--accent-icon); border-radius: 50%; animation: thinking 1.2s linear infinite; }
 @keyframes thinking { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .spinner { animation: none; } .toggle svg { transition: none; } }
-
-.content { @include motion.reveal(-3px); }

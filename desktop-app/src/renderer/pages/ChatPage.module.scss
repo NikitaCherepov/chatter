@@ -1101,6 +1101,8 @@
   font-weight: 600;
   transition: background-color 0.1s, color 0.1s;
 
+  > svg { flex-shrink: 0; }
+
   &:hover {
     color: var(--text-primary);
     background: var(--bg-bubble);
@@ -1120,7 +1122,6 @@
 }
 
 .demoFolderChevron {
-  flex-shrink: 0;
   transition: transform 0.15s ease;
 }
 
