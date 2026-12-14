@@ -337,7 +337,7 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
     roomCreated, preferredModel, diceMode, currentAvatarStateRef, notifyIfUpdating,
   };
   const send = useChatSend({
-    ...composer, delivery, library, messages, streams, switchingVariantId, composerScope, expectedTypingIdentity,
+    ...composer, delivery, library, history, streams, switchingVariantId, composerScope, expectedTypingIdentity,
     captureSendOrigin, startDiceRollAnimation: diceRollEnabled ? startDiceRollAnimation : undefined,
     voicePreviewRef, conversationCaptionRef, voiceRequests, cancelVoiceReply,
   });

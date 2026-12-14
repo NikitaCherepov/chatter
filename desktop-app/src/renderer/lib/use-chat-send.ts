@@ -9,6 +9,7 @@ import type { RoomStreamState } from './room-stream-state';
 import type { useChatAttachments } from './use-chat-attachments';
 import type { useChatDelivery } from './use-chat-delivery';
 import type { useChatDice } from './use-chat-dice';
+import type { useChatHistory } from './use-chat-history';
 import type { useChatLibrary } from './use-chat-library';
 import type { useMessageArrival } from './use-message-arrival';
 
@@ -31,7 +32,7 @@ export type ChatComposerOptions = {
 type SendOptions = ChatComposerOptions & {
   delivery: ReturnType<typeof useChatDelivery>;
   library: Pick<ReturnType<typeof useChatLibrary>, 'promoteChat' | 'rollbackActivity'>;
-  messages: api.Message[];
+  history: Pick<ReturnType<typeof useChatHistory>, 'messages' | 'messagesRef'>;
   streams: RoomStreamState;
   switchingVariantId: number | null;
   composerScope: string;
@@ -60,7 +61,7 @@ export function useChatSend({
   notifyIfUpdating,
   delivery,
   library,
-  messages,
+  history: { messages, messagesRef },
   streams,
   switchingVariantId,
   composerScope,
@@ -319,13 +320,15 @@ export function useChatSend({
       if (!viewChatId || sending || (hint !== undefined && !hint.trim()) || notifyIfUpdating())
         return;
       if (hint !== undefined) handleCloseRegenHint();
-      const idx = messages.findIndex((message) => message.id === assistantMsgId);
+      // Read on demand so streaming tokens don't replace the handler on every row.
+      const current = messagesRef.current;
+      const idx = current.findIndex((message) => message.id === assistantMsgId);
       if (idx < 0) return;
-      const original = messages[idx];
+      const original = current[idx];
       let userText = '';
       for (let i = idx - 1; i >= 0; i--) {
-        if (messages[i].role === 'user') {
-          userText = messages[i].content;
+        if (current[i].role === 'user') {
+          userText = current[i].content;
           break;
         }
       }
@@ -365,7 +368,7 @@ export function useChatSend({
       viewChatId,
       viewId,
       sending,
-      messages,
+      messagesRef,
       preferredModel,
       diceMode,
       t,

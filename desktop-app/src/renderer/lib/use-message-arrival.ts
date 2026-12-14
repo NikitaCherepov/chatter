@@ -42,11 +42,20 @@ function animateSend(layout: HTMLElement, origin: SendOrigin) {
   const startY = origin.y - (content.top - box.top);
   const hostBox = host.getBoundingClientRect();
   const travel = Math.min(390, 285 + Math.abs(startX - box.left) * .09) * .83;
-  const place = (x: number, y: number) => {
-    copy.style.transform = 'translate3d(' + (x - hostBox.left) + 'px,' + (y - hostBox.top) + 'px,0)';
-  };
-  place(startX, startY);
+  const remainingScroll = () => Math.max(0, viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop);
+  const landingY = box.top - remainingScroll();
   host.append(copy);
+  // Let Chromium move the copy even when the acknowledgement remounts the row.
+  // Separate axes preserve the smooth horizontal glide and faster vertical lift.
+  const timing = { duration: travel, fill: 'both' } as const;
+  copy.animate([
+    { transform: 'translateX(' + (startX - hostBox.left) + 'px)' },
+    { transform: 'translateX(' + (box.left - hostBox.left) + 'px)' },
+  ], { ...timing, easing: 'cubic-bezier(.333, 0, .667, 1)' });
+  copy.animate([
+    { translate: '0 ' + (startY - hostBox.top) + 'px' },
+    { translate: '0 ' + (landingY - hostBox.top) + 'px' },
+  ], { ...timing, easing: 'cubic-bezier(.333, 1, .667, 1)' });
   copy.animate([
     { backgroundColor: 'transparent', borderRadius: '24px',
       clipPath: 'inset(0 0 ' + Math.max(0, box.height - origin.lineHeight - (content.top - box.top)) + 'px 0 round 12px)' },
@@ -56,6 +65,8 @@ function animateSend(layout: HTMLElement, origin: SendOrigin) {
   // Keep the real row hidden until the frame that removes the travelling copy.
   const animation = layout.animate([{ opacity: 0 }, { opacity: 0 }], { duration: travel });
   let frame = 0;
+  let dockShift = 0;
+  let shiftY = 0;
   const clear = () => {
     cancelAnimationFrame(frame);
     copy.remove();
@@ -74,13 +85,17 @@ function animateSend(layout: HTMLElement, origin: SendOrigin) {
       clear();
       return;
     }
-    // ResizeObserver pins the history after the layout effect, and a fast
-    // reply can move the destination again before the send has settled.
     const t = Math.min(1, Number(animation.currentTime) / travel);
-    const horizontal = t * t * (3 - 2 * t);
-    const vertical = 1 - (1 - t) ** 3;
-    place(startX + (end.left - startX) * horizontal, startY + (end.top - startY) * vertical);
-    frame = requestAnimationFrame(follow);
+    // Clearing multiline input lowers the landing point. When a reply
+    // starts scrolling the row upward, follow only the distance already scrolled.
+    const delta = end.top - landingY;
+    dockShift = Math.max(dockShift, delta - remainingScroll());
+    const offset = Math.min(delta, dockShift) - dockShift * (1 - t) ** 3;
+    if (Math.abs(offset - shiftY) > .5) {
+      shiftY = offset;
+      copy.style.top = offset + 'px';
+    }
+    if (t < 1) frame = requestAnimationFrame(follow);
   };
   frame = requestAnimationFrame(follow);
   animation.finished.then(clear, clear);
@@ -140,7 +155,7 @@ export function useMessageArrival(messages: readonly Row[], chatId: number | nul
   }, [messages, chatId, ready]);
 
   return useCallback((id: number, source: HTMLElement | null) => {
-    if (!source || source.scrollTop > 0 || getAnimationPreference('sendAnimation') !== 'flight') return;
+    if (!source || getAnimationPreference('sendAnimation') !== 'flight') return;
     const viewport = source.closest('[data-chat-composer-dock]')?.parentElement?.querySelector('[data-chat-messages]');
     if (!viewport || viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight > 4) return;
     const rect = source.getBoundingClientRect();
