@@ -23,7 +23,7 @@ import { Readable } from 'node:stream';
 import { resolveQuestionnaireSubmission } from './chats.js';
 import { questionnaireAnswerText, type QuestionnaireSubmission, type QuestionnaireResponse } from './message-questionnaires.js';
 import type { AiSendResult, DesktopActionPayload, DisplayStatePayload, MapUpdatePayload, TaskNotifyMode, TaskRecurrenceType, TaskTargetMode, TaskType, UserPlan, UserRecord, MessageAttachment, MessageImage, MessageUsage, NormalizedTokenUsage, TokenUsageCall } from '../types.js';
-import { getChatMessageVariants, appendChatMessage, updateChatSubagentTrace, ensureActiveChat, getHistoryForAi, getMessageTokens, getMessageVariantState, getUserById, renameUserChat, resolveMaxContextTokens, resolveAttachmentMaxTokens, injectAttachments, setUserTimezone, isMultiUserRoomChat, planRoomHistorySummary, getChatContextTokens, resolvePromptForChat } from './chats.js';
+import { getChatMessageVariants, appendChatMessage, withUserMessageTime, updateChatSubagentTrace, ensureActiveChat, getHistoryForAi, getMessageTokens, getMessageVariantState, getUserById, renameUserChat, resolveMaxContextTokens, resolveAttachmentMaxTokens, injectAttachments, setUserTimezone, isMultiUserRoomChat, planRoomHistorySummary, getChatContextTokens, resolvePromptForChat } from './chats.js';
 import { calculateChargedTokens, checkQuota, chargeTokens, getModelOverride, getPricingSnapshot, calculateEstimatedCostUsd, isModelFree } from './token-quota.js';
 import { recordModelTps, setKnownModelStatsFilter } from './model-stats.js';
 import { registerMonitoredModelsProvider, isProviderMissingError, attemptRuntimeProviderSwitch } from './openrouter-monitor.js';
@@ -2016,6 +2016,16 @@ const formatUnixForTimezone = (unixSeconds: number, timezoneOffset: number) => {
   const utc = new Date(unixSeconds * 1000).toISOString().replace('T', ' ').slice(0, 19);
   const sign = timezoneOffset >= 0 ? '+' : '';
   return { local, utc, tzLabel: `UTC${sign}${timezoneOffset}` };
+};
+
+const messageLocalTime = (user: UserRecord) => {
+  const offset = user.timezone_offset;
+  if (!user.timezone_confirmed || offset == null || !Number.isFinite(offset)) return null;
+  try {
+    if (JSON.parse(user.ui_settings || '{}')?.include_message_time !== true) return null;
+  } catch { return null; }
+  const { local, tzLabel } = formatUnixForTimezone(Date.now() / 1000, offset);
+  return `${local.slice(0, 16)} ${tzLabel}`;
 };
 
 const formatTaskTargetText = (t: ReturnType<typeof listTasks>[number]) => {
@@ -7585,6 +7595,8 @@ const sendMessageThroughAiInternal = async (
     if (!text) throw new Error('empty_text');
   }
   const userTextForHistory = questionnaireResponse ? text : options?.persistUserText?.trim() || text;
+  const userLocalTime = options?.skipHistory || options?.skipUserHistory || requestedRegenerateFromHistory
+    ? null : messageLocalTime(user);
 
   // Резолв preferred model: из options (явный запрос) или из профиля юзера
   const isAdmin = user.is_admin === 1;
@@ -8222,7 +8234,9 @@ const sendMessageThroughAiInternal = async (
       : null;
     const userMessageImages = options?.userImages?.length ? options.userImages : null;
     const userMessageAttachments = options?.userAttachments?.length ? options.userAttachments : null;
-    userMessageId = await appendChatMessage(userId, chatId, 'user', userTextForHistory, userTelegramChatId, userTelegramMessageId, userMessageImages, null, null, userMessageAttachments, null, { questionnaireSubmission: options?.questionnaireSubmission });
+    userMessageId = await appendChatMessage(userId, chatId, 'user', userTextForHistory, userTelegramChatId, userTelegramMessageId, userMessageImages, null, null, userMessageAttachments, null, {
+      questionnaireSubmission: options?.questionnaireSubmission, userLocalTime,
+    });
     userMessageCursor = (db.prepare(`
       SELECT timeline_index FROM chat_messages
       WHERE id = ? AND chat_id = ? AND user_id = ?
@@ -8519,17 +8533,18 @@ User request: "${text}"`;
     ? imageUrls.map((url, i) => `[Attached image ${i + 1}: ${url}]`).join('\n')
     : '';
 
+  const modelText = withUserMessageTime(text, userLocalTime) + (imageMarker ? '\n' + imageMarker : '');
   let userMessageContent: any = regenerateUserMessage
     ? regenerateUserMessage.content
     : (hasImages && currentModelSupportsVision)
       ? [
-          { type: 'text', text: text + (imageMarker ? '\n' + imageMarker : '') },
+          { type: 'text', text: modelText },
           ...images.map(img => ({
             type: 'image_url',
             image_url: { url: `data:${img.mimeType};base64,${img.base64}` }
           }))
         ]
-      : (text + (imageMarker ? '\n' + imageMarker : ''));
+      : modelText;
 
   if (conversationMode && (options?.conversationReports?.length || options?.conversationPlayback)) {
     const privateContext = '\n\n[Private conversation context]\n' + JSON.stringify({

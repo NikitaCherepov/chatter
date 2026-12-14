@@ -754,7 +754,7 @@ export const forkChat = (
       SELECT id, role, content, images, audio, reasoning_content,
              tool_calls_json, token_count, reasoning_tokens,
              attachments, subagents_json, usage_json, prompt_id, prompt_name, model_name, provider_name,
-             agent_id, archived, timeline_index, active_variant_index, created_at
+             agent_id, archived, timeline_index, active_variant_index, created_at, user_local_time
       FROM chat_messages
       WHERE chat_id = ? AND id <= ?
       ORDER BY id ASC
@@ -763,6 +763,7 @@ export const forkChat = (
       role: ChatRole;
       content: string;
       created_at: string;
+      user_local_time: string | null;
       images: string | null;
       audio: string | null;
       reasoning_content: string | null;
@@ -788,9 +789,9 @@ export const forkChat = (
         telegram_chat_id, telegram_message_id,
         images, audio, reasoning_content, tool_calls_json,
         token_count, reasoning_tokens, attachments, subagents_json,
-        usage_json, prompt_id, prompt_name, model_name, provider_name, agent_id, archived, timeline_index, active_variant_index, created_at
+        usage_json, prompt_id, prompt_name, model_name, provider_name, agent_id, archived, timeline_index, active_variant_index, created_at, user_local_time
       )
-      VALUES (?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
 
     const questionnaireMessageIds = new Map<number, number>();
@@ -840,7 +841,8 @@ export const forkChat = (
         row.archived,          // preserve archived state
         row.timeline_index,    // stable branch cursor for memory provenance
         row.active_variant_index,
-        row.created_at         // preserve original timestamps
+        row.created_at,
+        row.user_local_time
       );
       const copiedMessageId = Number(inserted.lastInsertRowid);
       questionnaireMessageIds.set(row.id, copiedMessageId);
@@ -1180,6 +1182,10 @@ const cleanupUnreferencedImages = (filenames: Iterable<string>): void => {
   }
 };
 
+// This prefix belongs only to the model context. Never recalculate it on replay.
+export const withUserMessageTime = (content: string, localTime: string | null) =>
+  localTime ? `[User local time: ${localTime}]\n\n${content}` : content;
+
 export const editUserMessage = (
   userId: number,
   chatId: number,
@@ -1189,12 +1195,12 @@ export const editUserMessage = (
   // Submitted answers are immutable; do not let displayed text diverge from the snapshot.
   if ((db.prepare('SELECT questionnaire_response FROM chat_messages WHERE id = ? AND user_id = ? AND chat_id = ?').get(messageId, userId, chatId) as { questionnaire_response?: string } | undefined)?.questionnaire_response) return { ok: false };
   const row = db.prepare(
-    'SELECT role FROM chat_messages WHERE id = ? AND user_id = ? AND chat_id = ?'
-  ).get(messageId, userId, chatId) as { role: ChatRole } | undefined;
+    'SELECT role, user_local_time FROM chat_messages WHERE id = ? AND user_id = ? AND chat_id = ?'
+  ).get(messageId, userId, chatId) as { role: ChatRole; user_local_time: string | null } | undefined;
   if (!row) return { ok: false };
 
   // Пересчитываем токены для нового content
-  const tokenCount = countMessageTokens(row.role, newContent);
+  const tokenCount = countMessageTokens(row.role, withUserMessageTime(newContent, row.user_local_time));
 
   db.prepare(
     'UPDATE chat_messages SET content = ?, token_count = ? WHERE id = ? AND user_id = ? AND chat_id = ?'
@@ -1269,8 +1275,8 @@ export const deleteMessageAttachment = (
   filename: string
 ): { ok: boolean; token_count?: number } => {
   const row = db.prepare(
-    'SELECT role, content, attachments FROM chat_messages WHERE id = ? AND user_id = ? AND chat_id = ?'
-  ).get(messageId, userId, chatId) as { role: ChatRole; content: string; attachments: string | null } | undefined;
+    'SELECT role, content, attachments, user_local_time FROM chat_messages WHERE id = ? AND user_id = ? AND chat_id = ?'
+  ).get(messageId, userId, chatId) as { role: ChatRole; content: string; attachments: string | null; user_local_time: string | null } | undefined;
 
   if (!row || !row.attachments) return { ok: false };
 
@@ -1297,7 +1303,7 @@ export const deleteMessageAttachment = (
   let newTokenCount: number | undefined;
   if (row.role === 'user') {
     const injected = remaining.length > 0 ? injectAttachments(remaining) : '';
-    newTokenCount = countMessageTokens('user', row.content + (injected ? '\n\n' + injected : ''));
+    newTokenCount = countMessageTokens('user', withUserMessageTime(row.content, row.user_local_time) + (injected ? '\n\n' + injected : ''));
   }
 
   // 4. UPDATE
@@ -1647,6 +1653,7 @@ export const appendChatMessage = async (
     agentId?: number | null;
     regenerateMessageId?: number | null;
     questionnaireSubmission?: QuestionnaireSubmission;
+    userLocalTime?: string | null;
   }
 ) => {
   const imagesJson = images && images.length > 0 ? JSON.stringify(images) : null;
@@ -1656,6 +1663,7 @@ export const appendChatMessage = async (
   const tcJson = role === 'assistant' && toolCallsJson?.trim() ? toolCallsJson.trim() : null;
   const saj = role === 'assistant' && subagentsJson?.trim() ? subagentsJson.trim() : null;
   const usageJson = role === 'assistant' && metadata?.usage ? JSON.stringify(metadata.usage) : null;
+  const userLocalTime = role === 'user' ? metadata?.userLocalTime ?? null : null;
   const promptId = role === 'assistant' && Number.isSafeInteger(metadata?.promptId) ? Number(metadata?.promptId) : null;
   const promptName = role === 'assistant' ? metadata?.promptName?.trim() || null : null;
   const modelName = role === 'assistant' ? metadata?.modelName?.trim() || null : null;
@@ -1671,7 +1679,7 @@ export const appendChatMessage = async (
   if (role === 'user') {
     // Для user-сообщений считаем текст + инъекцию attachments + images.
     const injected = attachments && attachments.length > 0 ? injectAttachments(attachments) : '';
-    const fullContent = content + (injected ? '\n\n' + injected : '');
+    const fullContent = withUserMessageTime(content, userLocalTime) + (injected ? '\n\n' + injected : '');
     tokenCount = countMessageTokens('user', fullContent);
 
     if (images && images.length > 0) {
@@ -1839,13 +1847,13 @@ export const appendChatMessage = async (
       INSERT INTO chat_messages (
         user_id, role, content, chat_id, telegram_chat_id, telegram_message_id,
         images, reasoning_content, tool_calls_json, token_count, reasoning_tokens,
-        attachments, subagents_json, usage_json, prompt_id, prompt_name, model_name, provider_name, agent_id
+        attachments, subagents_json, usage_json, prompt_id, prompt_name, model_name, provider_name, agent_id, user_local_time
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       userId, role, content, chatId, telegramChatId, telegramMessageId,
       imagesJson, reasoning, tcJson, tokenCount, reasoningTokens,
-      attachmentsJson, saj, usageJson, promptId, promptName, modelName, providerName, agentId
+      attachmentsJson, saj, usageJson, promptId, promptName, modelName, providerName, agentId, userLocalTime
     );
     const insertedId = Number(inserted.lastInsertRowid);
     if (response) db.prepare('UPDATE chat_messages SET questionnaire_response = ? WHERE id = ?').run(JSON.stringify(response), insertedId);
@@ -2276,7 +2284,7 @@ export const getHistoryForAi = (
     ? snapshot.coveredTimelineIndices?' AND COALESCE(cm.timeline_index,cm.id) NOT IN (SELECT value FROM json_each(?))':' AND COALESCE(cm.timeline_index,cm.id)>?'
     : '';
   const rowsQuery = db.prepare(`
-    SELECT cm.id, cm.timeline_index, cm.role, cm.content, cm.tool_calls_json, cm.attachments, cm.images, cm.usage_json,
+    SELECT cm.id, cm.timeline_index, cm.role, cm.content, cm.user_local_time, cm.tool_calls_json, cm.attachments, cm.images, cm.usage_json,
            cm.agent_id, ca.name AS agent_name, u.name AS author_name, cm.token_count
     FROM chat_messages cm
     LEFT JOIN chat_agents ca ON ca.id = cm.agent_id
@@ -2290,7 +2298,7 @@ export const getHistoryForAi = (
     chatId,
     ...(multiUserRoom ? [roomHistoryAfterTimelineIndex, roomThrough] : []),
     ...(snapshot?[snapshot.coveredTimelineIndices?JSON.stringify(snapshot.coveredTimelineIndices):snapshot.throughTimelineIndex]:[]),
-  ) as Array<{ id: number; timeline_index: number | null; role: ChatRole; content: string; tool_calls_json: string | null; attachments: string | null; images: string | null; agent_id: number | null; agent_name: string | null; author_name: string | null; token_count: number | null; usage_json: string | null }>;
+  ) as Array<{ id: number; timeline_index: number | null; role: ChatRole; content: string; user_local_time: string | null; tool_calls_json: string | null; attachments: string | null; images: string | null; agent_id: number | null; agent_name: string | null; author_name: string | null; token_count: number | null; usage_json: string | null }>;
 
   // Remove the complete stored response before expanding its tool iterations.
   // Filtering expanded API messages by role leaves tool results and earlier
@@ -2370,7 +2378,7 @@ export const getHistoryForAi = (
       }
       const allImages = parsedImages ?? [];
 
-      let textContent = row.content;
+      let textContent = withUserMessageTime(row.content, row.user_local_time);
       if (injected) textContent += '\n\n' + injected;
       // Multi-user room: label human messages with the author's name so room
       // agents can tell participants apart (same convention as agent messages).

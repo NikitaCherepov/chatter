@@ -215,7 +215,8 @@ export function createThemeSettingsSections(context: Context): Record<string, Th
       links: () => [],
       read: async () => { guard(); const user = await api.fetchMe(); guard(); if (user.id !== userId) throw new Error('settings_scope_changed');
         patchUser({ name: user.name, timezone_offset: user.timezone_offset, timezone_confirmed: user.timezone_confirmed });
-        return { name: user.name ?? '', timezone: user.timezone_confirmed && Number.isFinite(user.timezone_offset) ? String(user.timezone_offset) : 'auto' }; },
+        return { name: user.name ?? '', timezone: user.timezone_confirmed && Number.isFinite(user.timezone_offset) ? String(user.timezone_offset) : 'auto',
+          messageTime: Boolean(user.ui_settings?.include_message_time) }; },
       fields: (draft, saved) => settingsFields([
         { id: 'name', key: keys.account.name, groupId: 'profile', type: 'text', maxLength: 500,
           validate: value => value === saved.name || typeof value === 'string' && Boolean(value.trim()) && value.trim().length <= 500 },
@@ -223,12 +224,19 @@ export function createThemeSettingsSections(context: Context): Record<string, Th
           options: [...(saved.timezone === 'auto' ? [{ value: 'auto', label: t('settings.account.timezoneDevice'), disabled: true }] : []),
             ...Array.from({ length: 105 }, (_, index) => { const offset = -12 + index / 4, absolute = Math.abs(offset);
               return { value: String(offset), label: `UTC${offset < 0 ? '-' : '+'}${String(Math.floor(absolute)).padStart(2, '0')}:${String(Math.round(absolute % 1 * 60)).padStart(2, '0')}` }; })] },
+        { id: 'messageTime', key: keys.account.messageTime, groupId: 'profile', type: 'toggle',
+          visible: saved.timezone !== 'auto', help: t('settings.account.messageTimeHelp') },
       ], draft, saved, t),
       write: async (id, value, active) => {
         guard(); if (!active()) throw new Error('settings_scope_changed');
         if (id === 'name') { const result = await api.setUserName(String(value).trim()); if (active()) patchUser({ name: result.name }); return result.name; }
         if (id === 'timezone') { const result = await api.setUserTimezone(Number(value));
           if (active()) patchUser({ timezone_offset: result.timezone_offset, timezone_confirmed: result.timezone_confirmed }); return String(result.timezone_offset); }
+        if (id === 'messageTime' && typeof value === 'boolean') {
+          const result = await saveAppUiSettings({ include_message_time: value }, () => current() && active());
+          if (active()) { cache('ui', result); patchUser({ ui_settings: result.settings }); }
+          return Boolean(result.settings.include_message_time);
+        }
         throw new Error('invalid_setting_field');
       },
     },

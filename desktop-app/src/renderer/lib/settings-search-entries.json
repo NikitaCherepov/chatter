@@ -21,6 +21,11 @@
     "relatedKeys": ["settings.account.timezoneHelp"]
   },
   {
+    "section": "account",
+    "key": "settings.account.messageTime",
+    "relatedKeys": ["settings.account.messageTimeHelp"]
+  },
+  {
     "section": "limits",
     "key": "quota.title"
   },

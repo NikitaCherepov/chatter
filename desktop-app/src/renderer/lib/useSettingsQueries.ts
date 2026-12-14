@@ -20,7 +20,7 @@ export function useSettingsQueries(userId: number | undefined, section: string) 
     modelSettings: useSettingsRead('modelSettings', userId, section === 'models'),
     agentModel: useSettingsRead('agentModel', userId, section === 'agents'),
     agentReasoning: useSettingsRead('agentReasoning', userId, section === 'agents'),
-    ui: useSettingsRead('ui', userId, section === 'app'),
+    ui: useSettingsRead('ui', userId, section === 'app' || section === 'account'),
     link: useSettingsRead('link', userId, section === 'connections'),
     context: useSettingsRead('context', userId, section === 'limits'),
     attachment: useSettingsRead('attachment', userId, section === 'limits'),

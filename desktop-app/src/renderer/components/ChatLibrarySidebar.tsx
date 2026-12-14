@@ -23,7 +23,7 @@ type Props = {
   getUnread: ReturnType<typeof useUnreadChats>['getUnread'];
   menus: ReturnType<typeof useChatContextMenus>;
   dialogs: ReturnType<typeof useChatDialogs>;
-  selectChat: (chatId: number) => Promise<void>;
+  selectChat: (chatId: number, options?: { keepLibraryOpen?: boolean }) => Promise<void>;
   handleCreateChat: () => Promise<void>;
   libraryOpen?: boolean;
   closeChatLibrary: () => void;
@@ -138,11 +138,8 @@ export function ChatLibrarySidebar({
       query: searchQuery.trim(),
     };
     setHighlightedMessageId(null);
-    if (result.chat_id === viewChatId) {
-      if (libraryOpen) closeChatLibrary();
-      void loadMessages(result.chat_id);
-    } else void selectChat(result.chat_id);
-    search.clear();
+    if (result.chat_id === viewChatId) void loadMessages(result.chat_id);
+    else void selectChat(result.chat_id, { keepLibraryOpen: true });
   };
   const chatMenu = chatAnchor && (
     <ChatActionsMenu

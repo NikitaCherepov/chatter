@@ -541,7 +541,7 @@ export function SettingsModal({
   const agentCatalogQuery = useQuery({ queryKey: ['subagent-catalog', api.API_BASE, user?.id, i18n.resolvedLanguage || i18n.language], queryFn: () => api.getSubagentCatalog(i18n.resolvedLanguage || i18n.language), enabled: section === 'agents' && Boolean(user), staleTime: 60_000, retry: 1 });
 
   // UI settings (app tab)
-  const [uiSettings, setUiSettingsState] = useState<api.UiSettings>({ show_tokens: true });
+  const [uiSettings, setUiSettingsState] = useState<api.UiSettings>(user?.ui_settings ?? { show_tokens: true });
   const [uiSettingsSaving, setUiSettingsSaving] = useState(false);
   const [desktopBrowserSettings, setDesktopBrowserSettingsState] = useState({ concurrency: 2, searchEnabled: true, readerEnabled: true });
   const [desktopBrowserSettingsReady, setDesktopBrowserSettingsReady] = useState(false);
@@ -827,41 +827,18 @@ export function SettingsModal({
     }
   };
 
-  const handleToggleShowTokens = async () => {
+  const toggleUiSetting = async (key: 'show_tokens' | 'dice_roll_enabled' | 'include_message_time') => {
     const scope = appScopeRef.current, current = () => scope !== null && scope === appScopeRef.current;
-    const newValue = !(uiSettings.show_tokens !== false);
+    const newValue = !(uiSettings[key] ?? (key === 'show_tokens'));
     const prev = uiSettings;
-    setUiSettingsState({ ...prev, show_tokens: newValue });
+    setUiSettingsState({ ...prev, [key]: newValue });
     setUiSettingsSaving(true);
     try {
-      const res = await saveAppUiSettings({ show_tokens: newValue }, current);
+      const res = await saveAppUiSettings({ [key]: newValue }, current);
       if (!current()) return;
       invalidateSettingsRead('ui');
       setUiSettingsState(res.settings);
       // Обновляем user в AuthProvider чтобы ChatPage сразу перерисовался
-      if (user) {
-        setUser(previous => previous && current() && previous.id === user.id ? { ...previous, ui_settings: res.settings } : previous);
-      }
-    } catch {
-      if (!current()) return;
-      setUiSettingsState(prev); // rollback
-      toast.error(t('settings.toasts.saveSettingFailed'));
-    } finally {
-      setUiSettingsSaving(false);
-    }
-  };
-
-  const handleToggleDiceRoll = async () => {
-    const scope = appScopeRef.current, current = () => scope !== null && scope === appScopeRef.current;
-    const newValue = !uiSettings.dice_roll_enabled;
-    const prev = uiSettings;
-    setUiSettingsState({ ...prev, dice_roll_enabled: newValue });
-    setUiSettingsSaving(true);
-    try {
-      const res = await saveAppUiSettings({ dice_roll_enabled: newValue }, current);
-      if (!current()) return;
-      invalidateSettingsRead('ui');
-      setUiSettingsState(res.settings);
       if (user) {
         setUser(previous => previous && current() && previous.id === user.id ? { ...previous, ui_settings: res.settings } : previous);
       }
@@ -1945,7 +1922,18 @@ export function SettingsModal({
                   <label className={s.fieldLabel}>{t('settings.account.timezone')}</label>
                   <span className={a.help}>{t('settings.account.timezoneHelp')}{!user?.timezone_confirmed ? ` ${t('settings.account.timezoneNotConfigured')}` : ''}</span>
                   <Select options={timezoneOptions} value={timezoneValue} onChange={setTimezoneValue} searchable maxVisibleItems={7} />
-                  <button className={s.saveBtn} onClick={handleSaveTimezone} disabled={timezoneSaving || !timezoneValue}>{timezoneSaving ? t('common.saving') : t('common.save')}</button>
+                  <button className={s.saveBtn} onClick={handleSaveTimezone} disabled={timezoneSaving || uiSettingsSaving || !timezoneValue}>{timezoneSaving ? t('common.saving') : t('common.save')}</button>
+                </div>
+                <div className={settingsRows.row}>
+                  <div className={settingsRows.text}>
+                    <span id="account-messageTime" className={settingsRows.label}>{t('settings.account.messageTime')}</span>
+                    <p id="account-messageTime-help">{t('settings.account.messageTimeHelp')}{!user?.timezone_confirmed && ` ${t('settings.account.messageTimeNeedsTimezone')}`}</p>
+                  </div>
+                  <button type="button" role="switch" aria-labelledby="account-messageTime" aria-describedby="account-messageTime-help"
+                    aria-checked={Boolean(uiSettings.include_message_time)}
+                    className={`${switchStyles.toggle} ${uiSettings.include_message_time ? switchStyles.toggleActive : ''}`}
+                    disabled={uiSettingsSaving || timezoneSaving || !user?.timezone_confirmed || reads.ui.isPending}
+                    onClick={() => toggleUiSetting('include_message_time')}><span /></button>
                 </div>
               </section>
               <section className={a.security}>
@@ -2923,7 +2911,7 @@ export function SettingsModal({
                   </div>
                   <button type="button" role="switch" aria-labelledby="app-showTokens" aria-checked={uiSettings.show_tokens !== false}
                     className={`${switchStyles.toggle} ${uiSettings.show_tokens !== false ? switchStyles.toggleActive : ''}`}
-                    disabled={uiSettingsSaving} onClick={handleToggleShowTokens}><span /></button>
+                    disabled={uiSettingsSaving} onClick={() => toggleUiSetting('show_tokens')}><span /></button>
                 </div>
 
                 <div className={settingsRows.row}>
@@ -2933,7 +2921,7 @@ export function SettingsModal({
                   </div>
                   <button type="button" role="switch" aria-labelledby="app-diceMode" aria-checked={Boolean(uiSettings.dice_roll_enabled)}
                     className={`${switchStyles.toggle} ${Boolean(uiSettings.dice_roll_enabled) ? switchStyles.toggleActive : ''}`}
-                    disabled={uiSettingsSaving} onClick={handleToggleDiceRoll}><span /></button>
+                    disabled={uiSettingsSaving} onClick={() => toggleUiSetting('dice_roll_enabled')}><span /></button>
                 </div>
               </section>
             </div>

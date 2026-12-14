@@ -11,7 +11,7 @@ export const SECTION_SETTING_KEYS: Record<string, Record<string, string>> = {
     parallelPhrases: 'settings.voice.parallelPhrases',
     wakeEnabled: 'settings.voice.activation.enabled', wakeSensitivity: 'settings.voice.activation.sensitivity',
     ...Object.fromEntries(WAKE_WORD_CHOICES.map(word => [`wake_${word.id}`, word.label])) },
-  account: { name: 'settings.account.personas.accountName', timezone: 'settings.account.timezone' },
+  account: { name: 'settings.account.personas.accountName', timezone: 'settings.account.timezone', messageTime: 'settings.account.messageTime' },
   limits: { contextTokens: 'settings.app.contextLimit', attachmentTokens: 'settings.app.attachmentLimit',
     browserConcurrency: 'settings.app.layout.desktopBrowserConcurrency', desktopSearch: 'settings.app.layout.desktopSearch', desktopReader: 'settings.app.layout.desktopReader' },
   agents: { model: 'settings.app.subagentModel', reasoning: 'settings.app.reasoning' },

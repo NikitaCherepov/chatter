@@ -57,9 +57,6 @@ function Sidebar() {
   const pendingMessageJumpRef = useRef(null);
   const setHighlightedMessageId = () => {};
   const loadMessages = () => {};
-  const search = { clear: () => setSearching(false) };
-  const libraryOpen = false;
-  const closeChatLibrary = () => {};
   ${openResult}
   const [renamingChatId, setRenamingChatId] = useState(null);
   const renamingTitle = useChatDraft();
@@ -253,9 +250,12 @@ app.whenReady().then(async () => {
   assert.equal(virtualSearch.height,baselineSearch.height,'variable search snippets must preserve their original height and spacing');
   assert.ok(virtualSearch.nodes < baselineSearch.nodes / 3,'search results must be virtualized too');
   await js('document.querySelector("[data-virtual-row-id=search-1001-2001] ."+window.classes.chatItem).click()');
-  await until('window.sidebarState.activeChatId === 1001 && !window.sidebarState.searching');
+  await until('window.sidebarState.activeChatId === 1001 && window.sidebarState.searching');
   assert.deepEqual(await js('window.pendingResult.current'), {chatId:1001,messageId:2001,query:'search'},
     'selecting a virtualized result must preserve the jump to its matching message');
+  await js('document.querySelector("[data-virtual-row-id=search-1002-2002] ."+window.classes.chatItem).click()');
+  await until('window.sidebarState.activeChatId === 1002 && window.sidebarState.searching');
+  assert.deepEqual(await js('window.pendingResult.current'), {chatId:1002,messageId:2002,query:'search'});
   assert.deepEqual(errors,[]);
   win.destroy();
   console.log('PASS: sidebar DOM reduction, exact spacing, folder animation, renaming/menu pins, automatic pagination, pointer-sensor drag across a virtualized list, width changes, variable search snippets, search-result jumps and no renderer errors');

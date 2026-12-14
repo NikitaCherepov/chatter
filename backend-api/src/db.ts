@@ -634,6 +634,7 @@ ensureChatMessageColumn('subagents_json', 'ALTER TABLE chat_messages ADD COLUMN 
 ensureChatMessageColumn('timeline_index', 'ALTER TABLE chat_messages ADD COLUMN timeline_index INTEGER');
 ensureChatMessageColumn('active_variant_index', 'ALTER TABLE chat_messages ADD COLUMN active_variant_index INTEGER NOT NULL DEFAULT 0');
 ensureChatMessageColumn('questionnaire_response', 'ALTER TABLE chat_messages ADD COLUMN questionnaire_response TEXT');
+ensureChatMessageColumn('user_local_time', 'ALTER TABLE chat_messages ADD COLUMN user_local_time TEXT');
 db.exec(`
   CREATE TABLE IF NOT EXISTS chat_message_variants (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

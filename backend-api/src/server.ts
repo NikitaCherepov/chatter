@@ -1012,6 +1012,7 @@ export const parseUiSettings = (user: UserRecord): {
   chat_layout?: ChatLayoutSettings;
   show_tokens?: boolean;
   dice_roll_enabled?: boolean;
+  include_message_time?: boolean;
   seen_announcements?: string[];
   voice_recognition_source?: MessengerVoiceSource;
   voice_recognition_language?: string;
@@ -1029,6 +1030,7 @@ export const parseUiSettings = (user: UserRecord): {
       ...messengerVoiceSettings(parsed),
       ...(typeof parsed.show_tokens === 'boolean' ? { show_tokens: parsed.show_tokens } : {}),
       ...(typeof parsed.dice_roll_enabled === 'boolean' ? { dice_roll_enabled: parsed.dice_roll_enabled } : {}),
+      ...(typeof parsed.include_message_time === 'boolean' ? { include_message_time: parsed.include_message_time } : {}),
       ...(Array.isArray(parsed.seen_announcements) && parsed.seen_announcements.every((id: unknown) => typeof id === 'string')
         ? { seen_announcements: parsed.seen_announcements as string[] }
         : {}),
@@ -6906,6 +6908,7 @@ const VALID_UI_KEYS = [
   'chat_layout',
   'show_tokens',
   'dice_roll_enabled',
+  'include_message_time',
   'seen_announcements',
   'browser_confirm_open',
   'browser_confirm_click',
@@ -6942,6 +6945,7 @@ app.get('/api/v1/user/ui-settings', (req: AuthedRequest, res: any) => {
   const settings: Record<string, UiSettingValue> = {
     show_tokens: true,
     dice_roll_enabled: false,
+    include_message_time: false,
     seen_announcements: [],
     browser_confirm_open: true,
     browser_confirm_click: true,

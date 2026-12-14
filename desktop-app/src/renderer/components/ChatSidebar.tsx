@@ -92,7 +92,13 @@ export function ChatSidebar({
       data-chat-library={libraryOpen}
       inert={libraryOpen === false}
       onKeyDown={event => {
-        if (event.key !== 'Escape' || !libraryOpen || event.defaultPrevented) return;
+        if (event.key !== 'Escape' || event.defaultPrevented) return;
+        if (searchDraft.read()) {
+          event.stopPropagation();
+          onClearSearch();
+          return;
+        }
+        if (!libraryOpen) return;
         event.stopPropagation();
         onCloseLibrary();
       }}
@@ -115,6 +121,7 @@ export function ChatSidebar({
           <motion.div className={s.sidebarTitleGroup} {...fade}>
             <span className={s.sidebarTitle}>{t('chat.sidebar.chats')}</span>
             <button
+              data-chat-search
               className={`${s.sidebarActionBtn} ${panel === 'filters' ? s.sidebarActionBtnActive : ''}`}
               onClick={() => setPanel(panel === 'filters' ? null : 'filters')}
               title={t('chat.sidebar.filters.title')}
@@ -146,7 +153,7 @@ export function ChatSidebar({
           <span>{t('chat.sidebar.newChat')}</span>
         </button>
 
-        <motion.div className={s.searchContainer} {...fade}>
+        <motion.div data-chat-search className={s.searchContainer} {...fade}>
           <svg className={s.searchIcon} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <circle cx="11" cy="11" r="8" />
             <line x1="21" y1="21" x2="16.65" y2="16.65" />
@@ -161,7 +168,7 @@ export function ChatSidebar({
               onChange={(e) => onSearchChange(e.target.value)}
             />
             {query && (
-              <button className={s.searchClearBtn} onClick={onClearSearch}>
+              <button className={s.searchClearBtn} aria-label={t('common.clear')} onClick={onClearSearch}>
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
                   <line x1="18" y1="6" x2="6" y2="18" />
                   <line x1="6" y1="6" x2="18" y2="18" />
@@ -173,7 +180,7 @@ export function ChatSidebar({
 
         <AnimatePresence initial={false}>
           {panel === 'filters' && !compact && (
-            <motion.div key="filters" className={s.demoFilterPanel}
+            <motion.div key="filters" data-chat-search className={s.demoFilterPanel}
               initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }}
               exit={{ height: 0, opacity: 0 }} transition={{ duration: reduced ? 0 : 0.16 }}>
               {renderFilters()}
@@ -199,7 +206,7 @@ export function ChatSidebar({
           )}
         </AnimatePresence>
 
-        <motion.div ref={scroller} className={s.sidebarContentBody} {...fade}>
+        <motion.div ref={scroller} data-chat-search className={s.sidebarContentBody} {...fade}>
           <VirtualRowsContext.Provider value={viewport}>{children}</VirtualRowsContext.Provider>
         </motion.div>
 

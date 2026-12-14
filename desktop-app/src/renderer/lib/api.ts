@@ -61,6 +61,7 @@ export type UiSettings = {
   chat_layout?: import('./chat-layout-schema').ChatLayoutSettings;
   show_tokens?: boolean;
   dice_roll_enabled?: boolean;
+  include_message_time?: boolean;
   seen_announcements?: string[];
   browser_confirm_open?: boolean;
   browser_confirm_click?: boolean;

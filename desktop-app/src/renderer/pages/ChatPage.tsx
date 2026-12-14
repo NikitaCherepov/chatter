@@ -259,14 +259,14 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
     return () => { composerMountedRef.current = false; };
   }, []);
 
-  const selectChat = useCallback(async (chatId: number) => {
+  const selectChat = useCallback(async (chatId: number, { keepLibraryOpen = false } = {}) => {
     if (appearanceShell?.scope !== 'workspace') setShellOpen(false);
     if (appearanceShell) setShellView('conversation');
     const selectionScope = libraryScopeRef.current;
     const selectionEpoch = libraryEpochRef.current;
     const version = ++chatSelectionVersionRef.current;
     setViewChatId(chatId);
-    if (libraryOpen) closeChatLibrary();
+    if (libraryOpen && !keepLibraryOpen) closeChatLibrary();
     try {
       const { active_chat: item } = await api.getChatFolders(getCurrentChatFilters(), undefined, chatId);
       if (!item) throw new api.ApiError(404, 'chat_not_found');
@@ -527,7 +527,13 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
 
   return (
     <div className={s.layout} data-chat-view={viewId}
-      onPointerDownCapture={desktopView.focus} onFocusCapture={desktopView.focus}
+      onPointerDownCapture={event => {
+        desktopView.focus();
+        if (!shellVisible && library.search.active && event.target instanceof Element && !event.target.closest('[data-chat-search]')) {
+          library.search.clear();
+        }
+      }}
+      onFocusCapture={desktopView.focus}
       data-shell-open={shellVisible} data-layout-side={layout.chatSide} data-layout-column={layout.column}
       data-layout-density={layout.chatList} data-layout-messages={layout.messages}
       data-layout-custom={Boolean(activeLayout || layoutPreview)}

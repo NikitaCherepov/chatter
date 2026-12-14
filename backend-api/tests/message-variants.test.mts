@@ -77,7 +77,9 @@ assert.deepEqual(
 const regenChat = createUserChat(81, 'Regeneration context');
 await appendChatMessage(81, regenChat, 'user', 'Earlier question');
 await appendChatMessage(81, regenChat, 'assistant', 'Earlier answer');
-await appendChatMessage(81, regenChat, 'user', 'Current question');
+const timedQuestion = await appendChatMessage(81, regenChat, 'user', 'Current question', null, null, null, null, null, null, null, {
+  userLocalTime: '2026-12-15 18:42 UTC+7',
+});
 const toolResponse = await appendChatMessage(81, regenChat, 'assistant', 'Old final', null, null, null, null, JSON.stringify([
   { step: 0, content: 'Old intermediate', tool_calls: [{ id: 'old-call', name: 'search', arguments: { q: 'old query' } }], results: [{ id: 'old-call', name: 'search', content: 'Old result' }] },
   { step: 1, content: 'Old final' },
@@ -85,10 +87,12 @@ const toolResponse = await appendChatMessage(81, regenChat, 'assistant', 'Old fi
 const expected = [
   { role: 'user', content: 'Earlier question' },
   { role: 'assistant', content: 'Earlier answer' },
-  { role: 'user', content: 'Current question' },
+  { role: 'user', content: '[User local time: 2026-12-15 18:42 UTC+7]\n\nCurrent question' },
 ];
 const regenerationHistory = (messageId?: number) => getHistoryForAi(81, regenChat, 0, false, undefined, null, 0, 0, undefined, { messageId });
 assert.deepEqual(regenerationHistory(toolResponse), expected);
+assert.deepEqual(getHistoryForAi(81, regenChat).slice(0, 3), expected, 'replay keeps the original time and leaves older messages alone');
+assert.equal(getChatMessages(81, regenChat, 20, 0).find(message => message.id === timedQuestion)!.content, 'Current question', 'time is model-only');
 assert.deepEqual(regenerationHistory(), expected, 'legacy regeneration also drops complete tool iterations');
 assert.ok(getHistoryForAi(81, regenChat).some(message => message.role === 'tool'), 'ordinary context keeps tools');
 assert.equal(getChatMessages(81, regenChat, 20, 0).find(message => message.id === toolResponse)!.content, 'Old final', 'context filtering does not erase the saved answer');
