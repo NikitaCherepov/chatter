@@ -36,6 +36,9 @@ test('a panel can fill a quarter, move and survive closing the main chat without
   const moved = dockPane(filled, 'activity', 'workspace', 'bottom');
   assert.deepEqual(panes(moved), ['main', 'activity']);
   assert.deepEqual(closeMainPane(moved), { next: null, tree: moved });
+  const activityOnly = removePane(moved, 'main');
+  assert.equal(readWindowLayout(activityOnly), 'activity');
+  assert.deepEqual(panes(withMainPane(activityOnly)), ['main', 'activity']);
   const three = dockPane(moved, 5, 'activity', 'right');
   assert.equal(closeMainPane(three).next, 5);
   assert.deepEqual(panes(closeMainPane(three).tree), ['activity', 'main']);
@@ -131,6 +134,7 @@ test('a tool can own the workspace, split, and survive the last chat closing', (
   const quarter = dockPane('main', solo, 'workspace', 'top-left', true);
   assert.deepEqual(quarter, dockPane(solo, solo, 'workspace', 'top-left'));
   assert.equal(removePane(quarter, 'empty'), solo);
+  assert.deepEqual(panes(removePane(quarter, 'space')), [solo, 'empty']);
   assert.equal(removePane(quarter, solo), 'main');
   assert.deepEqual(panes(withMainPane(quarter)), [solo, 'empty', 'main']);
   const pair = dockPane(solo, 'tasks', solo, 'right');

@@ -1829,6 +1829,10 @@
 }
 
 .emptyToolsTrigger { position: absolute; top: 12px; right: 16px; }
+[data-chat-windows][data-split='true'] {
+  .emptyState { padding-block-start: 44px; }
+  .emptyToolsTrigger { right: 48px; }
+}
 
 @media (max-width: 1100px) {
   .layout[data-layout-custom='true'] {

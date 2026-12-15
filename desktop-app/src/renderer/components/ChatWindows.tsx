@@ -3,7 +3,7 @@ import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensors, u
 import { useReducedMotion } from 'framer-motion';
 import { createWidgetMotion } from '../lib/widget-motion';
 import { useTranslation } from 'react-i18next';
-import { clampRatio, dockPane, panes, replaceNode, swapPanes, windowAreas, type DockTarget, type SnapZone, type PaneId, type Placement, type WindowChoice, type WindowLayout } from '../lib/chat-windows';
+import { clampRatio, dockPane, panes, removePane, replaceNode, swapPanes, windowAreas, type DockTarget, type SnapZone, type PaneId, type Placement, type WindowChoice, type WindowLayout } from '../lib/chat-windows';
 import { WindowGrip, WindowMenuButton } from './ChatWindowPicker';
 import { Icon } from './Icon';
 import s from './ChatWindows.module.scss';
@@ -246,6 +246,14 @@ export function ChatWindows({ tree, mainId, update, close, children, empty, rend
     return () => observer.disconnect();
   }, [split]);
   const { windows, handles, width, height, space } = windowAreas(layout, size.width, size.height);
+  const closeVacancy = (id: 'main' | 'empty' | 'space') => (
+    <div className={`${s.controls} ${s.vacancyControls}`}>
+      <button type="button" aria-label={t('chatWindows.closePanel')} title={t('chatWindows.closePanel')}
+        onClick={() => update(current => removePane(current, id))}>
+        <Icon name="close" size={15} />
+      </button>
+    </div>
+  );
   return <div className={s.frame} ref={frame} data-chat-windows data-split={split} data-resizing={!!resizing}>
     <div className={s.canvas} style={split ? { width, height } : undefined}>
       <div className={s.zones}>
@@ -261,6 +269,7 @@ export function ChatWindows({ tree, mainId, update, close, children, empty, rend
             <path d="M10 3v14M3 10h14" />
           </svg>
         </button>
+        {closeVacancy('space')}
         <Drop paneId="space" edge="fill" />
       </div>}
       {ids.map(id => {
@@ -269,6 +278,7 @@ export function ChatWindows({ tree, mainId, update, close, children, empty, rend
           short={!!rect && rect.height < 500}
           style={rect && { left: rect.x, top: rect.y, width: rect.width, height: rect.height }}>
           {contents.get(id)}
+          {split && (id === 'empty' || (id === 'main' && !mainId)) && closeVacancy(id)}
         </ChatPane>;
       })}
       {!maximized && handles.map(({ area, split: node, offset, min, max }, index) => {

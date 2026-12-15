@@ -35,7 +35,7 @@ export function readWindowLayout(value: unknown): WindowLayout {
   // Only a conversation needs a main stream owner. A workspace can contain just tools.
   if (seen.has('main')) return value;
   const ids = [...seen];
-  return ids.some(toolKind) && !ids.some(id => typeof id === 'number') ? value : 'main';
+  return ids.some(id => toolKind(id) || id === 'activity') && !ids.some(id => typeof id === 'number') ? value : 'main';
 }
 
 export function replaceNode(tree: WindowLayout, target: WindowLayout, replacement: WindowLayout): WindowLayout {
@@ -55,7 +55,7 @@ function without(tree: WindowLayout, id: PaneId | 'space'): WindowLayout {
   return first === tree.first && second === tree.second ? tree : { ...tree, first, second };
 }
 
-export function removePane(tree: WindowLayout, id: PaneId): WindowLayout {
+export function removePane(tree: WindowLayout, id: PaneId | 'space'): WindowLayout {
   if (tree === id) return 'main';
   const rest = without(tree, id);
   if (tree === rest) return tree;
@@ -68,7 +68,7 @@ export function withMainPane(tree: WindowLayout): WindowLayout {
   const ids = panes(tree);
   if (ids.includes('main')) return tree;
   if (ids.includes('empty')) return dockPane(tree, 'main', 'empty', 'fill');
-  if (ids.length === 1) return 'main';
+  if (ids.length === 1 && tree !== 'activity') return 'main';
   if (ids.length === MAX_PANES) return replaceNode(tree, ids[0], 'main');
   return split('left', 'main', tree);
 }

@@ -94,32 +94,29 @@ export type UserPin = {
   label: string;
 };
 
-/** Animates the map camera when new data arrives — only when data changes */
-function FlyTo({ center, zoom }: { center: [number, number]; zoom: number }) {
+// A portal can mount before its slot is attached or while another pane is maximized.
+// Use the first real measurement for camera changes, then keep the user's pan on resize.
+function MapViewport({ data }: { data: MapData | null }) {
   const map = useMap();
-  const prevKeyRef = useRef('');
-  const key = `${center[0].toFixed(4)},${center[1].toFixed(4)},${zoom}`;
+  const applied = useRef('');
   useEffect(() => {
-    if (key !== prevKeyRef.current) {
-      prevKeyRef.current = key;
-      map.flyTo(center, zoom, { duration: 1.5 });
-    }
-  }, [key, center, zoom, map]);
-  return null;
-}
-
-/** Fits map bounds to show entire route */
-function FitBounds({ route }: { route: [number, number][] }) {
-  const map = useMap();
-  const appliedRef = useRef('');
-  const key = route.map(p => `${p[0].toFixed(4)},${p[1].toFixed(4)}`).join('|');
-  useEffect(() => {
-    if (key !== appliedRef.current && route.length >= 2) {
-      appliedRef.current = key;
-      const bounds = L.latLngBounds(route);
-      map.fitBounds(bounds, { padding: [40, 40], duration: 1.5 });
-    }
-  }, [key, route, map]);
+    const container = map.getContainer();
+    const route = data?.action === 'transit_route' ? data.path : data?.route;
+    const place = data?.action === 'poi_search' ? data.places?.[0] : data?.action === 'show_place' ? data : null;
+    const center: [number, number] | null = place?.lat != null && place.lng != null ? [place.lat, place.lng] : null;
+    const bounds = route && route.length >= 2 ? L.latLngBounds(route) : null;
+    const key = bounds?.toBBoxString() ?? center?.map(n => n.toFixed(4)).join(',') ?? '';
+    const observer = new ResizeObserver(() => {
+      if (!container.clientWidth || !container.clientHeight) return;
+      map.invalidateSize();
+      if (applied.current === key) return;
+      applied.current = key;
+      if (bounds) map.fitBounds(bounds, { padding: [40, 40], duration: 1.5 });
+      else if (center) map.flyTo(center, 14, { duration: 1.5 });
+    });
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, [data, map]);
   return null;
 }
 
@@ -132,20 +129,6 @@ function ClickHandler({ placingPin, onMapClick }: { placingPin: boolean; onMapCl
       }
     },
   });
-  return null;
-}
-
-/** Calls invalidateSize() when the map container resizes (sidebar -> fullscreen etc.) */
-function ResizeHandler() {
-  const map = useMap();
-  useEffect(() => {
-    const container = map.getContainer();
-    const ro = new ResizeObserver(() => {
-      map.invalidateSize();
-    });
-    ro.observe(container);
-    return () => ro.disconnect();
-  }, [map]);
   return null;
 }
 
@@ -243,8 +226,6 @@ export function MapTool() {
       ? [mapData.lat, mapData.lng]
       : DEFAULT_CENTER;
 
-  const zoom = mapData ? 14 : DEFAULT_ZOOM;
-
   return (
     <div className={s.root}>
       {/* Pin placement button */}
@@ -281,13 +262,7 @@ export function MapTool() {
       <AttributionControl prefix={LEAFLET_ATTRIBUTION_PREFIX} />
       <TileSync tileKey={tileKey} />
         <ClickHandler placingPin={placingPin} onMapClick={handleMapClick} />
-        <ResizeHandler />
-
-        {/* Fly to single place */}
-        {mapData?.action === 'show_place' && <FlyTo center={center} zoom={zoom} />}
-
-        {/* Fit route bounds */}
-        {mapData?.route && <FitBounds route={mapData.route} />}
+        <MapViewport data={mapData} />
 
         {/* Single place marker */}
         {mapData?.action === 'show_place' && (
@@ -326,7 +301,6 @@ export function MapTool() {
         {/* Transit route: polyline + stops */}
         {mapData?.action === 'transit_route' && mapData.path && (
           <>
-            <FitBounds route={mapData.path} />
             <Polyline positions={mapData.path} color="#22c55e" weight={4} opacity={0.85} />
           </>
         )}
@@ -351,7 +325,6 @@ export function MapTool() {
         {/* POI search results: markers for each found place */}
         {mapData?.action === 'poi_search' && mapData.places && mapData.places.length > 0 && (
           <>
-            <FlyTo center={[mapData.places[0].lat, mapData.places[0].lng]} zoom={14} />
             {mapData.places.map((place) => (
               <Marker
                 key={`poi-${place.id}`}
