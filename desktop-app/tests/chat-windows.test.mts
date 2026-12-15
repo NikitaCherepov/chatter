@@ -5,6 +5,33 @@ const require = createRequire(import.meta.url);
 const { availablePlacements, closeMainPane, dockPane, panes, readWindowLayout, removePane, replaceNode, windowAreas, withMainPane } = require('../src/renderer/lib/chat-windows.ts');
 const { recentChats } = require('../src/renderer/lib/chat-list-order.ts');
 const { TOOL_CATALOG } = require('../src/main/tool-surfaces-types.ts');
+const { parseSavedWorkspace, persistentWindows, widgetGeometry } = require('../src/renderer/lib/chat-workspace.ts');
+
+test('named workspaces retain widget panes without stale tab IDs or widget contents', () => {
+  const tree = dockPane('main', 'widget:clock-1', 'workspace', 'top-right');
+  const filled = dockPane(tree, 'web:12', 'empty', 'fill');
+  const windows = persistentWindows(filled);
+  assert.deepEqual(panes(windows), ['main', 'widget:clock-1']);
+  const widget = { id: 'clock-1', placement: 'top', x: 1, y: 2, width: 300, height: 120, shape: 'auto', dockPosition: .6 };
+  const widgets = widgetGeometry([{ ...widget, config: 'private' }, { ...widget, placement: 'tray' }]);
+  assert.deepEqual(widgets, [widget]);
+  const current = { windows, tabs: [], tools: ['map'] };
+  const preset = { ...current, name: 'Research', mainId: 7, widgets };
+  assert.deepEqual(parseSavedWorkspace(current), { ...current, presets: [] });
+  assert.deepEqual(parseSavedWorkspace({ ...current, presets: [preset] }).presets, [preset]);
+  assert.equal(readWindowLayout(replaceNode(tree, 'empty', 'widget:clock-1')), 'main');
+  assert.equal(readWindowLayout('widget:'), 'main');
+  assert.equal(closeMainPane(windows).tree, 'widget:clock-1');
+});
+
+test('returning a detached panel can reuse a blank main slot even after rearranging', () => {
+  const tree = dockPane('main', 'terminal2', 'workspace', 'right');
+  for (const id of ['activity', 'terminal', 'widget:clock-1', 'web:12']) {
+    assert.deepEqual(panes(dockPane(tree, id, 'main', 'fill', true)), [id, 'terminal2']);
+    assert.equal(dockPane(tree, id, 'main', 'fill', false), tree);
+  }
+  assert.equal(dockPane(tree, 'terminal2', 'main', 'fill', true), tree);
+});
 
 test('browser placement offers free quarters and preserves existing panes', () => {
   assert.equal(availablePlacements('main').size, 8);

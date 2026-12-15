@@ -57,10 +57,19 @@ export function startTerminal(node: HTMLElement, serverId: number | undefined, u
     started = true;
     void send({ action, id, serverId, cols: term.cols, rows: term.rows }).catch(() => stop('error'));
   }
+  let host = node.ownerDocument;
   let frame = 0;
   const observer = new ResizeObserver(() => {
     cancelAnimationFrame(frame);
-    frame = requestAnimationFrame(resize);
+    frame = requestAnimationFrame(() => {
+      if (host !== node.ownerDocument) {
+        host = node.ownerDocument;
+        // xterm rebinds its browser service on open without clearing the buffer.
+        term.open(node);
+        if (ready) term.focus();
+      }
+      resize();
+    });
   });
   observer.observe(node);
   const theme = new MutationObserver(() => { term.options.theme = colors(); });

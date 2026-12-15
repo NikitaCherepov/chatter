@@ -2,7 +2,7 @@ import type { BrowserControlPayload, BrowserTab, BrowserTabsState } from '../../
 import type { SnapZone } from './chat-windows';
 import { closeTool, closeToolsPanel, getToolLayout, openToolInLastLayout, readSidebarTool, setToolLayout } from './tools';
 
-type PlacementRequest = { tabId?: number; edge?: SnapZone; available?: SnapZone[]; accepted?: boolean };
+type PlacementRequest = { tabId?: number; edge?: SnapZone; available?: SnapZone[]; accepted?: boolean; followChatId?: number; following?: boolean };
 
 // Synchronous so the browser tool can report the actual placement to the model.
 export function onBrowserPlacement(handle: (request: PlacementRequest) => void) {
@@ -46,7 +46,7 @@ export async function controlAgentBrowser({ shared_preview, ...payload }: Browse
   const chatId = payload.agent?.chatId;
   const follow = Number.isSafeInteger(chatId)
     && ['new_tab', 'open', 'switch_tab'].includes(payload.action)
-    && Array.from(document.querySelectorAll(`[data-browser-follow="${chatId}"]`)).some(el => el.checkVisibility({ visibilityProperty: true }));
+    && requestTabPane({ followChatId: chatId }).following;
   // Electron links the page to Activity only when no other host is requested.
   let { placement } = payload;
   if (follow && placement && (!shared_preview || (placement !== 'external' && !requestTabPane().available?.includes(placement)))) {

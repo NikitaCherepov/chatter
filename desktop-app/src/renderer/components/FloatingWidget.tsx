@@ -2,6 +2,7 @@ import React, { useState, useCallback } from 'react';
 import { useDndMonitor, useDraggable } from '@dnd-kit/core';
 import { Icon } from './Icon';
 import { WindowGrip } from './ChatWindowPicker';
+import { outsideDrop } from './ChatWindows';
 import { ToolBack } from './ToolPane';
 import { CSS } from '@dnd-kit/utilities';
 import { useTranslation } from 'react-i18next';
@@ -15,7 +16,7 @@ type Props = {
   /** Current floating position (from tools.ts state) */
   floatingPos: { x: number; y: number };
   /** Called when user changes layout mode via header buttons */
-  onLayoutChange: (mode: LayoutMode) => void;
+  onLayoutChange: (mode: LayoutMode, point?: { x: number; y: number }) => void;
   /** Called when user clicks close (X) button */
   onClose: () => void;
   /** Header title (tool name) */
@@ -41,14 +42,16 @@ export function FloatingWidget({
 }: Props) {
   const { t } = useTranslation();
   const [exiting, setExiting] = useState(false);
+  const detach = onDock && ((point: { x: number; y: number }) => onLayoutChange('external', point));
   const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({
     id: 'floating-' + toolId,
-    data: { floating: true, choice: onDock ? toolId : undefined },
+    data: { floating: true, detach, choice: onDock ? toolId : undefined },
     disabled: layoutMode !== 'floating',
   });
   useDndMonitor({
-    onDragEnd({ active, over, delta }) {
-      if (active.id !== 'floating-' + toolId || over?.data.current?.edge) return;
+    onDragEnd(event) {
+      const { active, over, delta } = event;
+      if (active.id !== 'floating-' + toolId || over?.data.current?.edge || outsideDrop(event)) return;
       const rect = active.rect.current.initial;
       if (!rect) return;
       setToolLayout(toolId, { floatingPos: {

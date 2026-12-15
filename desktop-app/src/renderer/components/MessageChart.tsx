@@ -1,3 +1,4 @@
+import { useChatWindow } from '../lib/chat-window-context';
 import { MessageCopyButton } from './MessageCopyButton';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -21,6 +22,7 @@ export default function MessageChart({ source, closed }: { source: string; close
 }
 
 function Chart({ chart, source }: { chart: ChartData; source: string }) {
+  const window = useChatWindow(), { document } = window;
   const { t, i18n } = useTranslation();
   const [view, setView] = useState<'chart' | 'table' | 'code'>('chart');
   const [expanded, setExpanded] = useState(false);

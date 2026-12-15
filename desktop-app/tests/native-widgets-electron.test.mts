@@ -103,10 +103,16 @@ app.whenReady().then(async () => {
   const withShape = shape => ({ ...snapshot, instances: snapshot.instances.map(item =>
     item.id === 'desktop-widget' ? { ...item, shape } : item) });
   const reopening = process.argv.includes('--reopen-fixture');
-  manager.sync('account', reopening ? withShape('horizontal') : snapshot);
+  const area = screen.getPrimaryDisplay().workArea;
+  const drop = { id: 'desktop-widget', x: area.x + 205, y: area.y + 148 };
+  manager.sync('account', reopening ? withShape('horizontal') : snapshot, reopening ? undefined : drop);
   assert.equal(windows.length, 3);
   const desktop = windows[0], desktopContents = desktop.webContents;
   await waitForWindow(desktop);
+  if (!reopening) {
+    assert.deepEqual(desktop.getBounds(), { x: drop.x - 110, y: drop.y - 60, width: 220, height: 120 });
+    assert.deepEqual(options.readBounds('account', drop.id), desktop.getBounds());
+  }
   assert.equal((await desktopContents.executeJavaScript('window.electronAPI.nativeWidgetState()')).instances[0].id, 'desktop-widget');
   assert.equal(await desktopContents.executeJavaScript('typeof window.electronAPI.localWidgets'), 'undefined');
   assert.equal(manager.allows(desktopContents, 'account', 'desktop-widget'), true);
@@ -128,7 +134,6 @@ app.whenReady().then(async () => {
 
   const [taskbarA, taskbarB] = windows.slice(1, 3);
   await Promise.all([waitForWindow(taskbarA, true), waitForWindow(taskbarB, true)]);
-  const area = screen.getPrimaryDisplay().workArea;
   const bounds = { x: area.x + 100, y: area.y + 110, width: 260, height: 180 };
   if (reopening) {
     assert.equal(desktop.getBounds().width, bounds.width, 'shaped startup projects stored Auto width');

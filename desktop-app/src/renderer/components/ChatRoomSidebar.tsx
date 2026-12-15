@@ -1,3 +1,4 @@
+import { useChatWindow } from '../lib/chat-window-context';
 import { Loader } from './Loader';
 import React, { useEffect, useState } from 'react';
 import { DndContext, DragOverlay, closestCenter, useDraggable, useDroppable, type DragEndEvent } from '@dnd-kit/core';
@@ -84,6 +85,7 @@ export function ChatRoomSidebar({
   onCreateInvite, onManageInvites,
 }: Props) {
   const { t } = useTranslation();
+  const window = useChatWindow();
   const { user } = useAuth();
   const { agents: roomCharacters, members: roomMembers, response_mode: roomMode, auto_respond: roomAutoRespond } = room;
   const myRole = roomMembers.find(member => member.user_id === user?.id)?.role;

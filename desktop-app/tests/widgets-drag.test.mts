@@ -237,9 +237,12 @@ const instance = {
   height: 160,
 };
 const dragState: any = {};
+const { isWidgetPane, widgetPaneId } = require("../src/renderer/lib/chat-windows.ts");
+const data = { current: { paneId: widgetPaneId(instance.id) } };
 const dragContext: any = {
   exports: {},
-  instances: [instance],
+  isWidgetPane,
+  workspace: { widgets: new Map([[data.current.paneId, { instance }]]) },
   startPoint: { current: { x: 0, y: 0 } },
   document: {
     getElementById: () => ({
@@ -269,6 +272,7 @@ dragContext.exports.start({
   activatorEvent: {},
   active: {
     id: instance.id,
+    data,
     rect: {
       current: { initial: { left: 100, top: 200, width: 280, height: 160 } },
     },
@@ -280,7 +284,7 @@ assert.equal(dragState.point.y, 280);
 dragState.dragged = null;
 dragContext.exports.start({
   activatorEvent: {clientX: 123, clientY: 210},
-  active: { id: instance.id, rect: { current: { initial: { width: 24, height: 22 } } } },
+  active: { id: instance.id, data, rect: { current: { initial: { width: 24, height: 22 } } } },
 });
 assert.equal(
   dragState.dragged,
@@ -289,7 +293,10 @@ assert.equal(
 );
 assert.deepEqual({ ...dragState.point }, { x: 123, y: 210 });
 dragState.dragged = null;
-dragContext.exports.start({ active: { id: "removed-widget" } });
+dragContext.exports.start({ activatorEvent: {}, active: { id: "pane-" + data.current.paneId, data } });
+assert.equal(dragState.dragged, instance, "a docked header can drag the same widget back");
+dragState.dragged = null;
+dragContext.exports.start({ active: { id: "removed-widget", data: { current: { paneId: "widget:removed-widget" } } } });
 assert.equal(dragState.dragged, null);
 const { widgetDragInstances, WIDGET_DRAG_SIZE } =
   await import("../src/renderer/lib/widget-arrangement.ts");

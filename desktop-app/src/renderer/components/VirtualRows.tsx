@@ -61,6 +61,7 @@ export function useVirtualRows(rootRef: RefObject<HTMLDivElement | null>, scope:
       for (const row of rows.values()) row.reveal();
       return;
     }
+    const document = root.ownerDocument;
     let height = root.clientHeight;
     const observeViewport = () => {
       intersection.current?.disconnect();
@@ -149,7 +150,7 @@ export function VirtualRow({ id, revision, keepMounted = false, className, child
     const release = () => {
       const element = elementRef.current;
       if (!element || nearby.current || pinned.current || viewport?.protected() || viewport?.nearby(element)
-        || !measuredHeight.current || element.contains(document.activeElement)
+        || !measuredHeight.current || element.contains(element.ownerDocument.activeElement)
         || element.querySelector(
           'details[open], [aria-expanded="true"], iframe, canvas, video, audio, input, textarea, select, '
           + '[data-message-chart], [data-message-diagram], [data-interactive-preview]',

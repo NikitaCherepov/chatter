@@ -145,7 +145,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   browserGetState: () =>
     ipcRenderer.invoke('browser:get-state'),
   releaseBrowserAgent: (key?: string) => ipcRenderer.invoke('browser:release-agent', key),
-  browserSetVisible: (payload: { visible: boolean; ownerId: string; tabId?: number; release?: boolean; bounds?: { x: number; y: number; width: number; height: number } }) =>
+  browserSetVisible: (payload: { pane?: string; visible: boolean; ownerId: string; tabId?: number; release?: boolean; bounds?: { x: number; y: number; width: number; height: number } }) =>
     ipcRenderer.invoke('browser:set-visible', payload),
   browserSetBounds: (bounds: { x: number; y: number; width: number; height: number }) =>
     ipcRenderer.invoke('browser:set-bounds', bounds),
@@ -238,7 +238,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('browser:download-resolved', handler);
     return () => ipcRenderer.removeListener('browser:download-resolved', handler);
   },
-  openToolWindow: (payload: { toolId: string; title: string; activeChatId?: number | null; maximize?: boolean }) =>
+  openToolWindow: (payload: { point?: { x: number; y: number }; toolId: string; title: string; activeChatId?: number | null; maximize?: boolean }) =>
     ipcRenderer.invoke('tool-window:open', payload),
   dockToolWindow: (toolId: string) =>
     ipcRenderer.invoke('tool-window:dock', { toolId }),

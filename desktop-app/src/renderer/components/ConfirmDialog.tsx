@@ -50,6 +50,7 @@ export function ConfirmDialog({
   return (
     <motion.div
       key="confirm-dialog"
+      role="dialog" aria-modal={open} aria-label={title}
       className={s.overlay}
       onClick={onCancel}
       style={{ pointerEvents: open ? 'auto' : 'none' }}

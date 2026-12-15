@@ -88,7 +88,7 @@ declare global {
       clearTrustedServer: () => Promise<{ reloadRequired: boolean }>;
       browserGetState: () => Promise<BrowserTabsState>;
       releaseBrowserAgent: (key?: string) => Promise<void>;
-      browserSetVisible: (payload: { visible: boolean; ownerId: string; tabId?: number; release?: boolean; bounds?: BrowserBounds }) => Promise<BrowserState>;
+      browserSetVisible: (payload: { pane?: string; visible: boolean; ownerId: string; tabId?: number; release?: boolean; bounds?: BrowserBounds }) => Promise<BrowserState>;
       browserSetBounds: (bounds: BrowserBounds) => Promise<BrowserState>;
       cancelBrowserControl: (requestId: string) => Promise<{ cancelled: boolean }>;
       browserControl: (payload: BrowserControlPayload) => Promise<any>;
@@ -133,7 +133,7 @@ declare global {
       onYouTubeMusicState: (callback: (payload: BrowserState) => void) => () => void;
       onBrowserDownloadRequested: (callback: (payload: BrowserDownloadRequest) => void) => () => void;
       onBrowserDownloadResolved: (callback: (payload: { download_id: string; status: string; file_path?: string }) => void) => () => void;
-      openToolWindow: (payload: { toolId: string; title: string; activeChatId?: number | null; maximize?: boolean }) => Promise<{ opened: boolean }>;
+      openToolWindow: (payload: { point?: { x: number; y: number }; toolId: string; title: string; activeChatId?: number | null; maximize?: boolean }) => Promise<{ opened: boolean }>;
       dockToolWindow: (toolId: string) => Promise<{ docked: boolean }>;
       updateToolWindowContext: (payload: { toolId: string; activeChatId?: number | null }) => Promise<{ updated: boolean }>;
       onToolWindowContext: (callback: (payload: { activeChatId?: number | null }) => void) => () => void;

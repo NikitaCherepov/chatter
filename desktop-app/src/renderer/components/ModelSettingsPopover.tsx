@@ -1,3 +1,4 @@
+import { useChatWindow } from '../lib/chat-window-context';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { AnimatePresence } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
@@ -10,6 +11,7 @@ export function ModelSettingsPopover({ label, className, children }: {
   children: ReactNode;
 }) {
   const { t } = useTranslation();
+  const { document } = useChatWindow();
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);

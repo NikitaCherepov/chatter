@@ -1,3 +1,4 @@
+import { useChatWindow } from '../lib/chat-window-context';
 import { Loader } from './Loader';
 import { backdropVariants, modalContentVariants, modalVariants } from '../lib/dialog-motion';
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
@@ -38,6 +39,7 @@ type MemorySettings = {
 type RecordDialog = { type: 'edit' | 'delete'; record: MemoryRecord };
 
 export function MemoryPopover({ chatId, compactTrigger = false, preferredModel }: { chatId: number; compactTrigger?: boolean; preferredModel?: string | null }) {
+  const { document } = useChatWindow();
   const { t } = useTranslation();
   const modalRef = useRef<HTMLDivElement>(null);
   const titleId = useId();

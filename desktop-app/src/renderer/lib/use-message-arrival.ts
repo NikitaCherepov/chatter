@@ -1,11 +1,12 @@
 import { useCallback, useLayoutEffect, useRef, type RefObject } from 'react';
 import type { ChatMessagesScrollHandle } from '../components/ChatMessagesScroll';
+import { useChatWindow } from './chat-window-context';
 import { getAnimationPreference } from './animation-preferences';
 import { animateMessageArrival, currentAppearance } from './appearance-runtime';
 
 type Row = { id: number; role?: string };
 
-function arrivalTarget(id: number) {
+function arrivalTarget(id: number, document: Document) {
   const row = document.querySelector<HTMLElement>('[data-message-id="' + id + '"]');
   // Keep the scroll anchor and its measured bounds stationary.
   return row?.querySelector<HTMLElement>('[data-message-layout]') ?? row;
@@ -113,6 +114,7 @@ export function useMessageArrival(
   messages: readonly Row[], chatId: number | null, ready: boolean,
   scrollRef: RefObject<ChatMessagesScrollHandle | null>,
 ) {
+  const { document } = useChatWindow();
   const previous = useRef<{ chatId: number; messages: readonly Row[] } | null>(null);
   const pending = useRef(new Map<number, Animation>());
   const origin = useRef<SendOrigin | null>(null);
@@ -140,7 +142,7 @@ export function useMessageArrival(
         if (replacement?.id === id) continue;
         if (replacement?.id > 0 && replacement.role === old.messages[index]?.role &&
             !messages.some(row => row.id === id) && animation.effect instanceof KeyframeEffect) {
-          animation.effect.target = arrivalTarget(replacement.id);
+          animation.effect.target = arrivalTarget(replacement.id, document);
         }
       }
       pending.current.delete(id);
@@ -152,7 +154,7 @@ export function useMessageArrival(
     // The old tail can be acknowledged in the same commit as the first reply.
     const start = tail < 0 ? count : tail + 1;
     for (const { id } of messages.slice(start)) {
-      const element = arrivalTarget(id);
+      const element = arrivalTarget(id, document);
       if (!element) continue;
       const source = origin.current;
       if (source?.id === id) {

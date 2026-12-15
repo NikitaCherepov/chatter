@@ -3,7 +3,6 @@ import { localWidgetSpeechSource } from '../lib/native-widget-speech';
 import { themeNotifications } from './NotificationHost';
 import { useRendererRecovery } from './RendererRecovery';
 import {
-  widgetCollisionTargets,
   widgetSideBulgeBounds,
   widgetDragInstances,
   WIDGET_DOCKS,
@@ -37,17 +36,14 @@ import {
   type MotionValue,
 } from "framer-motion";
 import {
-  DndContext,
-  PointerSensor,
-  KeyboardSensor,
-  useSensor,
-  useSensors,
-  closestCenter,
   useDraggable,
   useDroppable,
   type DragEndEvent,
 } from "@dnd-kit/core";
 import { useTranslation } from "react-i18next";
+import { DragMonitor, outsideDrop } from "./ChatWindows";
+import { WindowChoices } from "./ChatWindowPicker";
+import { isWidgetPane, widgetPaneId } from "../lib/chat-windows";
 import { EmbeddedWidget } from "./EmbeddedWidget";
 import { useWidgets } from "../lib/widgets";
 import { useAuth } from "../lib/auth";
@@ -79,6 +75,8 @@ export function WidgetsHost({ bridge, loadWidgets = true }: WidgetHostProps = {}
 function WidgetsHostContent({ loadWidgets }: { loadWidgets: boolean }) {
   // Read the optimistic layout in the same render that removes the drag preview.
   const widgets = useWidgets(loadWidgets);
+  const workspace = React.useContext(WindowChoices)!;
+  const inPane = (id: string) => workspace.openIds.includes(widgetPaneId(id));
   const { user } = useAuth();
   const { t } = useTranslation();
   const [editing, setEditing] = useState(widgetArrangementActive),
@@ -100,10 +98,6 @@ function WidgetsHostContent({ loadWidgets }: { loadWidgets: boolean }) {
     dragged?.id,
     over,
     startPoint.current,
-  );
-  const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
-    useSensor(KeyboardSensor),
   );
   useEffect(() => {
     const toggle = (event: Event) =>
@@ -162,19 +156,25 @@ function WidgetsHostContent({ loadWidgets }: { loadWidgets: boolean }) {
   const dragEnd = (event: DragEndEvent) => {
     setDragged(null);
     setOver(null);
-    const instance = instances.find((i) => i.id === event.active.id);
-    if (!instance) return;
+    const pane = event.active.data.current?.paneId;
     const target = event.over?.data.current;
+    if (!isWidgetPane(pane) || target?.edge || outsideDrop(event)) return;
+    const instance = workspace.widgets.get(pane)?.instance;
+    if (!instance) return;
+    const fromPane = inPane(instance.id);
+    if (fromPane && !target?.placement && !(event.activatorEvent instanceof PointerEvent)) return;
+    const place = (patch: object) => fromPane ? workspace.releaseWidget(pane, patch) : change(instance.id, patch);
+    const origin = fromPane ? { x: (event.activatorEvent as PointerEvent).clientX, y: (event.activatorEvent as PointerEvent).clientY } : startPoint.current;
     const center = {
-      x: startPoint.current.x + event.delta.x,
-      y: startPoint.current.y + event.delta.y,
+      x: (origin.x ?? 0) + event.delta.x,
+      y: (origin.y ?? 0) + event.delta.y,
     };
     const header =
       target?.placement === "top" ? slots.top?.getBoundingClientRect() : null;
     const beforeId =
       target?.beforeId === instance.id ? over?.beforeId : target?.beforeId;
     if (target?.placement) {
-      change(instance.id, {
+      place({
         placement: target.placement,
         ...(header
           ? {
@@ -194,7 +194,7 @@ function WidgetsHostContent({ loadWidgets }: { loadWidgets: boolean }) {
     const size = instance.shape && instance.shape !== "auto"
       ? resolveWidgetShapeSize(instance, instance.shape, { width: Math.max(32, innerWidth - 32), height: Math.max(32, innerHeight - 140) })
       : instance;
-    change(instance.id, {
+    place({
       placement: "floating",
       x: Math.max(0, center.x - size.width / 2),
       y: Math.max(42, center.y - size.height / 2),
@@ -205,19 +205,25 @@ function WidgetsHostContent({ loadWidgets }: { loadWidgets: boolean }) {
       const profile = widgets.data?.profiles.find(
         (p) => p.id === instance.projectId,
       );
+      const widget = workspace.widgets.get(widgetPaneId(instance.id));
       return (
-        profile && (
+        profile && widget && (
           <WidgetWindow
             key={widgets.scope + ":" + instance.id}
             instance={instance}
+            host={widget.host}
+            pane={inPane(instance.id)}
+            onDock={() => workspace.dockTool(widgetPaneId(instance.id))}
+            onDetach={point => workspace.detach(widgetPaneId(instance.id), instance.name, point)}
             profile={profile}
-            pending={widgets.data?.projects.some(project => project.id === instance.projectId && project.pending) ?? false}
+            pending={widget.pending}
             scope={widgets.scope}
             anchors={anchors.current}
             editing={editing}
             dragging={dragging}
-            dragMotion={instance.id === dragged?.id ? dragPoint : undefined}
-            change={(patch) => change(instance.id, patch)}
+            dragMotion={instance.id === dragged?.id && !inPane(instance.id) ? dragPoint : undefined}
+            change={(patch) => inPane(instance.id) && 'placement' in patch
+              ? workspace.releaseWidget(widgetPaneId(instance.id), patch) : change(instance.id, patch)}
             onRemove={() => { void widgets.command('remove', { id: instance.id }).catch(e => setError(String(e))); }}
           />
         )
@@ -239,36 +245,22 @@ function WidgetsHostContent({ loadWidgets }: { loadWidgets: boolean }) {
     />;
   });
   if (!user || !instances.length) return null;
+  // A window follows its own spring. Only reserve its destination in the inline dock.
+  const anchored = previewInstances.filter(item => !inPane(item.id) || (over && item.id === dragged?.id));
   return createPortal(
-    <DndContext
-      key={widgets.scope}
-      sensors={sensors}
-      collisionDetection={(args) => {
-        const enabled = new Set(
-          args.droppableContainers
-            .filter((item) => !item.disabled)
-            .map((item) => item.id),
-        );
-        const targets = widgetCollisionTargets(
-          args.pointerCoordinates,
-          [...args.droppableRects.entries()]
-            .filter(([id]) => enabled.has(id))
-            .map(([id, r]) => ({ id, ...r })),
-        );
-        return targets.length
-          ? targets
-          : args.pointerCoordinates
-            ? []
-            : closestCenter(args);
-      }}
+    <>
+    <DragMonitor
       onDragMove={(event) => {
+        if (!dragged) return;
         dragPoint.set({
           x: startPoint.current.x + event.delta.x,
           y: startPoint.current.y + event.delta.y,
         });
       }}
       onDragStart={(event) => {
-        const instance = instances.find((item) => item.id === event.active.id);
+        const pane = event.active.data.current?.paneId;
+        if (!isWidgetPane(pane)) return;
+        const instance = workspace.widgets.get(pane)?.instance;
         if (!instance) return;
         const rect = document
           .getElementById("widget-surface-" + instance.id)
@@ -283,6 +275,7 @@ function WidgetsHostContent({ loadWidgets }: { loadWidgets: boolean }) {
         setDragged(instance);
       }}
       onDragOver={(event) => {
+        if (!isWidgetPane(event.active.data.current?.paneId)) return;
         const data = event.over?.data.current;
         setOver((previous) => {
           if (!data?.placement) return null;
@@ -299,9 +292,9 @@ function WidgetsHostContent({ loadWidgets }: { loadWidgets: boolean }) {
         setOver(null);
       }}
       onDragEnd={dragEnd}
-    >
+    />
       <aside className={s.panel}>
-        {renderAnchors(previewInstances.filter((i) => i.placement === "panel"))}
+        {renderAnchors(anchored.filter((i) => i.placement === "panel"))}
       </aside>
       {WIDGET_DOCKS.map(
         (placement) =>
@@ -313,7 +306,7 @@ function WidgetsHostContent({ loadWidgets }: { loadWidgets: boolean }) {
               hovering={over?.placement === placement}
               activeId={dragged?.id}
               point={dragPoint}
-              items={previewInstances.filter((i) => i.placement === placement)}
+              items={anchored.filter((i) => i.placement === placement)}
               render={renderAnchors}
             />,
             slots[placement]!,
@@ -321,18 +314,18 @@ function WidgetsHostContent({ loadWidgets }: { loadWidgets: boolean }) {
           ),
       )}
       {/* Dock refs must be attached before a window measures its anchor in a layout effect. */}
-      {render(previewInstances)}
+      {render(dragged && inPane(dragged.id) ? instances : previewInstances)}
       {error && (
         <div className={s.error} role="alert" onClick={() => setError("")}>
           {error}
         </div>
       )}
-    </DndContext>,
+    </>,
     document.body,
   );
 }
 function WidgetWindow({
-  instance,
+  instance, host, pane, onDock, onDetach,
   profile,
   pending,
   scope,
@@ -344,6 +337,10 @@ function WidgetWindow({
   anchors,
 }: {
   instance: WidgetInstance;
+  host: HTMLElement;
+  pane: boolean;
+  onDock: () => void;
+  onDetach: (point?: { x: number; y: number }) => void;
   profile: AppearanceProfile;
   pending: boolean;
   scope: string;
@@ -369,7 +366,15 @@ function WidgetWindow({
       width: instance.width,
       height: instance.height,
     });
-  const inline = (WIDGET_DOCKS as readonly string[]).includes(
+  const inPanel = !pane && instance.placement === "panel";
+  useLayoutEffect(() => {
+    if (pane) return;
+    // Keep the live surface inside the scrollable panel so it receives pointer events.
+    const parent = inPanel ? anchors.get(instance.id) : document.body;
+    parent?.appendChild(host);
+    return () => { if (host.parentElement === parent) host.remove(); };
+  }, [pane, host, inPanel, anchors, instance.id]);
+  const inline = !pane && (WIDGET_DOCKS as readonly string[]).includes(
     instance.placement,
   );
   const [hovered, setHovered] = useState(false),
@@ -445,19 +450,19 @@ function WidgetWindow({
     setMenu({ x: bounds.left, y: bounds.bottom, target });
   };
   const widgetContextMenu = (event: React.MouseEvent<HTMLElement>) => {
-    if (event.defaultPrevented || window.getSelection()?.toString()) return;
+    if (event.defaultPrevented || event.currentTarget.ownerDocument.getSelection()?.toString()) return;
     if (event.nativeEvent.composedPath().some(node => node instanceof Element &&
       node.matches('input,textarea,select,a[href],[contenteditable]:not([contenteditable="false"])'))) return;
     event.preventDefault();
     setMenu({ x: event.clientX, y: event.clientY, target: box.current ?? event.currentTarget });
   };
   useLayoutEffect(() => {
-    if (dragging || settling || (!editing && !hovered)) return;
+    if (pane || dragging || settling || (!editing && !hovered)) return;
     positionToolbar();
     window.addEventListener("resize", positionToolbar);
     return () => window.removeEventListener("resize", positionToolbar);
   }, [
-    positionToolbar,
+    positionToolbar, pane,
     measured.width,
     measured.height,
     toolbar.edge,
@@ -534,10 +539,10 @@ function WidgetWindow({
       window.removeEventListener(APPEARANCE_STYLE_EVENT, update);
     };
   }, [inline]);
-  const docked = instance.placement !== "floating";
+  const docked = !pane && instance.placement !== "floating";
   const canMoveToDesktop = window.electronAPI.platform === "win32";
   const freeDrag = !!dragMotion && !docked;
-  const visible = !instance.collapsed;
+  const visible = !instance.collapsed && (!pane || (measured.width > 0 && measured.height > 0));
   useLayoutEffect(() => {
     if (!docked) {
       setAnchorBounds(null);
@@ -585,7 +590,7 @@ function WidgetWindow({
       Math.min(instance.y, Math.max(42, viewport.height - height - 16)),
     );
   const anchor = docked ? anchorBounds : null;
-  const positioned = !docked || !!anchor || !!dragMotion;
+  const positioned = !pane && (!docked || !!anchor || !!dragMotion);
   const base = anchor ?? {
     left: x,
     top: y,
@@ -598,11 +603,13 @@ function WidgetWindow({
   useLayoutEffect(() => {
     // A hidden dock has no starting position. Seed the spring from its first measured box.
     if (!box.current || !positioned) return;
-    movement.current = createWidgetMotion(box.current, base, () =>
+    const node = box.current;
+    movement.current = createWidgetMotion(node, base, () =>
       setSettling(false),
     );
     return () => {
       movement.current?.stop();
+      node.style.transform = "";
       movement.current = undefined;
     };
   }, [positioned]);
@@ -618,13 +625,13 @@ function WidgetWindow({
             }
           : base;
       return (
-        movement.current?.move(base, target, !!reduced, !!dragMotion) ?? false
+        movement.current?.move(base, target, !!reduced || inPanel, !!dragMotion) ?? false
       );
     };
     setSettling(move());
     if (dragMotion && !anchor) return dragMotion.on("change", move);
   }, [
-    dragMotion,
+    dragMotion, positioned, inPanel,
     !!anchor,
     base.left,
     base.top,
@@ -636,7 +643,7 @@ function WidgetWindow({
   const bridge = React.useContext(WidgetWorkspaceContext);
   const notifications = React.useSyncExternalStore(themeNotifications.subscribe, themeNotifications.getSnapshot).state;
   const state: AppearanceShellState = useMemo(
-    () => widgetShellState(scope, freeDrag ? { ...instance, shape: "auto", sizing: "fixed" } : instance, freeDrag ? WIDGET_DRAG_SIZE : measured, palette, bridge?.state, notifications),
+      () => widgetShellState(scope, pane ? { ...instance, placement: "workspace", shape: "auto" } : freeDrag ? { ...instance, shape: "auto", sizing: "fixed" } : instance, freeDrag ? WIDGET_DRAG_SIZE : measured, palette, bridge?.state, notifications),
     [
       scope,
       instance.id,
@@ -644,7 +651,7 @@ function WidgetWindow({
       instance.placement,
       instance.sizing,
       instance.shape,
-      freeDrag,
+      freeDrag, pane,
       bridge?.state,
       notifications,
       measured,
@@ -663,8 +670,9 @@ function WidgetWindow({
   useEffect(() => setError(""), [profile.revision]);
   return (
     <>
-      <section
+      {createPortal(<section
         ref={box}
+        data-widget-pane={pane || undefined}
         className={`${s.window} ${docked ? s.docked : ""} ${inline ? s.inline : ""}`}
         id={"widget-surface-" + instance.id}
         data-widget-instance={instance.id}
@@ -674,7 +682,7 @@ function WidgetWindow({
         data-widget-update={pending && !moving || undefined}
         data-widget-hovered={hovered || editing || undefined}
         data-editing={editing}
-        onPointerEnter={() => hover(true)}
+        onPointerEnter={() => !pane && hover(true)}
         onPointerLeave={() => hover(false)}
         onContextMenu={widgetContextMenu}
         tabIndex={0}
@@ -685,9 +693,9 @@ function WidgetWindow({
           if (!event.currentTarget.contains(event.relatedTarget) && !toolbarBox.current?.contains(event.relatedTarget))
             hover(false, "focus");
         }}
-        style={{
+        style={pane ? undefined : {
           display: positioned ? "flex" : "none",
-          ...base,
+          ...(inPanel ? { width: "100%", height: "100%" } : base),
           zIndex: dragMotion ? 180 : undefined,
           borderRadius: dragMotion && !inline ? 14 : undefined,
           resize:
@@ -702,7 +710,7 @@ function WidgetWindow({
           if (
             !moving &&
             (editing || hovered) &&
-            !docked &&
+            !docked && !pane &&
             box.current &&
             !instance.collapsed
           ) {
@@ -748,10 +756,11 @@ function WidgetWindow({
             )}
           </div>
         )}
-      </section>
+      </section>, host)}
       <AnimatePresence>{menu && <WidgetPlacementMenu
         anchor={menu}
-        placement={instance.placement}
+        placement={pane ? "workspace" : instance.placement}
+        onDock={onDock}
         shape={instance.shape ?? "auto"}
         onShape={shape => change({ shape })}
         onChange={placement => change({ placement })}
@@ -788,7 +797,7 @@ function WidgetWindow({
                 onPointerEnter={() => hover(true, "toolbar")}
                 onPointerLeave={() => hover(false, "toolbar")}
               >
-                <WidgetGrip id={instance.id} label={t("widgets.drag")} />
+                <WidgetGrip detach={canMoveToDesktop ? onDetach : undefined} id={instance.id} label={t("widgets.drag")} />
                 {pending && <WidgetUpdateButton onClick={() => openWidgetPreview({ scope, projectId: instance.projectId })} />}
                 {canMoveToDesktop && <button
                   type="button"
@@ -831,9 +840,9 @@ function WidgetWindow({
 
 // The sensor measures the stationary grip. Its deltas stay independent of the
 // size and position of the animated surface, including during keyboard drags.
-function WidgetGrip({ id, label }: { id: string; label: string }) {
+function WidgetGrip({ id, label, detach }: { id: string; label: string; detach?: (point: { x: number; y: number }) => void }) {
   const { setNodeRef, setActivatorNodeRef, listeners, attributes } =
-    useDraggable({ id });
+    useDraggable({ id, data: { paneId: widgetPaneId(id), floating: true, detach } });
   const register = useCallback(
     (node: HTMLButtonElement | null) => {
       setNodeRef(node);

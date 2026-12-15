@@ -2,7 +2,7 @@ import { TOOL_CATALOG, toolKind, type ToolKind } from '../../main/tool-surfaces-
 import { useCallback, useContext, useEffect, useLayoutEffect, useState, useMemo, useRef, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { WindowChoices, WindowChoiceButton, WindowGrip } from './ChatWindowPicker';
-import { ToolSlot } from './ToolPane';
+import { PaneSlot } from './PaneSlot';
 import { useTranslation } from 'react-i18next';
 import { PopoverSurface } from './PopoverSurface';
 import { Icon } from './Icon';
@@ -13,7 +13,7 @@ import {
   subscribeToolsPanel,
   getToolsPanelState,
   setToolsPanelState,
-  openToolInLastLayout,
+  openToolInLastLayout, detachTool,
   closeTool,
   getToolNav,
   getToolLayout,
@@ -252,21 +252,18 @@ export function ToolsPanel({ hosts, plan, isAdmin, placement = 'rail', side = 'r
     }
   };
 
-  const handleLayoutChange = useCallback((toolId: ToolId, mode: LayoutMode) => {
+  const handleLayoutChange = useCallback((toolId: ToolId, mode: LayoutMode, point?: { x: number; y: number }) => {
     if (mode === 'fullscreen' && expandTool && toolKind(toolId)) {
       expandTool(toolId);
       return;
     }
-    setToolLayout(toolId, { mode });
     if (mode === 'external') {
-      setToolsPanelState({ isOpen: false });
-      const title = tools.find((tool) => tool.id === toolId)?.title || toolId;
-      void window.electronAPI.openToolWindow({ toolId, title, activeChatId }).catch((error) => {
-        setToolLayout(toolId, { mode: 'sidebar' });
-        setToolsPanelState({ isOpen: true });
-        toast.error(error?.message || 'Could not open tool window');
-      });
-    } else if (mode === 'fullscreen' || mode === 'floating') {
+      const title = tools.find(tool => tool.id === toolId)?.title || toolId;
+      void detachTool(toolId, title, activeChatId ?? null, point).catch(error => toast.error(error?.message || 'Could not open tool window'));
+      return;
+    }
+    setToolLayout(toolId, { mode });
+    if (mode === 'fullscreen' || mode === 'floating') {
       // Collapse sidebar when going out of sidebar mode
       setToolsPanelState({ isOpen: false });
     } else {
@@ -278,7 +275,7 @@ export function ToolsPanel({ hosts, plan, isAdmin, placement = 'rail', side = 'r
     <ToolContent toolId={id} contentMax={contentMax} activeChatId={getToolLayout(id).mode === 'workspace'
       ? getToolLayout(id).chatId ?? activeChatId : activeChatId} onImageClick={onImageClick} onChatSelect={onChatSelect} />
   );
-  const slot = (id: ToolId) => hosts && toolKind(id) ? <ToolSlot host={hosts.get(id)!} /> : content(id);
+  const slot = (id: ToolId) => hosts && toolKind(id) ? <PaneSlot host={hosts.get(id)!} /> : content(id);
   const floatingTools = openTools.filter(id => {
     const { mode } = getToolLayout(id);
     return mode === 'floating' || (!workspace && mode === 'fullscreen');
@@ -287,7 +284,7 @@ export function ToolsPanel({ hosts, plan, isAdmin, placement = 'rail', side = 'r
     const layout = getToolLayout(toolId);
     return <FloatingWidget key={toolId} toolId={toolId} layoutMode={layout.mode} floatingPos={layout.floatingPos}
       onDock={workspace && toolKind(toolId) ? () => workspace.dockTool(toolId) : undefined}
-      onLayoutChange={mode => handleLayoutChange(toolId, mode)}
+      onLayoutChange={(mode, point) => handleLayoutChange(toolId, mode, point)}
       onClose={() => closeTool(toolId)} title={tools.find(tool => tool.id === toolId)?.title || ''}>
       {slot(toolId)}
     </FloatingWidget>;
@@ -324,6 +321,7 @@ export function ToolsPanel({ hosts, plan, isAdmin, placement = 'rail', side = 'r
             </motion.div>
             {isOpen && sidebarTool && workspace
               ? <WindowChoiceButton choice={sidebarTool.id} label={sidebarTool.title} icon={sidebarTool.icon}
+                  detach={point => handleLayoutChange(sidebarTool.id, 'external', point)}
                   title={t('chatWindows.move')} className={s.dragTitle}>
                   <WindowGrip /><span>{sidebarTool.title}</span>
                 </WindowChoiceButton>

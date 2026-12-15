@@ -1,40 +1,73 @@
 import { createContext, useContext, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensors, useSensor, pointerWithin, useDndContext, useDndMonitor, useDraggable, useDroppable, type DragEndEvent, type DragStartEvent } from '@dnd-kit/core';
+import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensors, useSensor, pointerWithin, useDndContext, useDndMonitor, useDraggable, useDroppable, type DragEndEvent, type DragStartEvent, type CollisionDetection, type DndMonitorListener } from '@dnd-kit/core';
 import { useReducedMotion } from 'framer-motion';
+import { widgetCollisionTargets } from '../lib/widget-arrangement';
+import { ChatWindowContext } from '../lib/chat-window-context';
+import { createPortal } from 'react-dom';
+import { toolKind } from '../../main/tool-surfaces-types';
+import { createPaneHost, PaneSlot } from './PaneSlot';
+import { DetachedWindow } from './DetachedWindow';
 import { createWidgetMotion } from '../lib/widget-motion';
 import { useTranslation } from 'react-i18next';
-import { clampRatio, dockPane, panes, removePane, replaceNode, swapPanes, windowAreas, type DockTarget, type SnapZone, type PaneId, type Placement, type WindowChoice, type WindowLayout } from '../lib/chat-windows';
-import { WindowGrip, WindowMenuButton } from './ChatWindowPicker';
+import { clampRatio, dockPane, isWidgetPane, panes, removePane, replaceNode, swapPanes, windowAreas, type DockTarget, type SnapZone, type PaneId, type Placement, type WindowChoice, type WindowLayout } from '../lib/chat-windows';
+import { WindowChoices, WindowGrip, WindowMenuButton } from './ChatWindowPicker';
 import { Icon } from './Icon';
 import s from './ChatWindows.module.scss';
 
 type Dock = (id: PaneId, placement: Placement) => void;
 const SharedDrag = createContext(false);
 
+const detachLabel = (id: PaneId) => isWidgetPane(id) ? 'widgets.moveToDesktop' : 'widget.external';
+
+// Leave room for the eight edge targets before treating a drag as a pop-out.
+export function outsideDrop({ active, activatorEvent, delta }: Pick<DragEndEvent, 'active' | 'activatorEvent' | 'delta'>) {
+  if (!active.data.current?.detach || !(activatorEvent instanceof PointerEvent)) return;
+  const x = activatorEvent.clientX + delta.x, y = activatorEvent.clientY + delta.y;
+  if (x >= -12 && y >= -12 && x <= window.innerWidth + 12 && y <= window.innerHeight + 12) return;
+  return { x: activatorEvent.screenX + delta.x, y: activatorEvent.screenY + delta.y };
+}
+
+// Only widget grips and docked widget headers can land in composer/header slots.
+const collisions: CollisionDetection = args => {
+  const item = args.active.data.current;
+  const widget = isWidgetPane(item?.paneId);
+  if (widget) {
+    const slots = args.droppableContainers.filter(c => !c.disabled && c.data.current?.placement);
+    const targets = widgetCollisionTargets(args.pointerCoordinates, slots.flatMap(c => {
+      const rect = args.droppableRects.get(c.id);
+      return rect ? [{ id: c.id, ...rect }] : [];
+    }));
+    if (targets.length) return targets;
+  }
+  const canvas = { ...args, droppableContainers: args.droppableContainers.filter(c =>
+    !c.data.current?.placement || (widget && !args.pointerCoordinates)) };
+  if (!args.pointerCoordinates) return closestCenter(canvas);
+  const hits = pointerWithin(canvas);
+  const workspace = hits.find(hit => hit.data?.droppableContainer.data.current?.paneId === 'workspace');
+  if (item?.floating || widget) {
+    return workspace ? [workspace] : hits.filter(hit => hit.data?.droppableContainer.data.current?.edge === 'fill');
+  }
+  if (!workspace) return hits;
+  if ((item?.chatId || item?.choice) && !workspace.data?.droppableContainer.data.current?.edge.includes('-')) {
+    const local = hits.filter(hit => {
+      const zone = hit.data?.droppableContainer.data.current;
+      return hit !== workspace && !(zone?.paneId === 'main' && zone.edge === 'fill');
+    });
+    if (local.length) return local;
+  }
+  return [workspace];
+};
+
 export function ChatWindowDrag({ dock, addWindow, children }: {
   dock: Dock; addWindow: (choice: WindowChoice, placement: Placement) => void; children: ReactNode;
 }) {
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }), useSensor(KeyboardSensor));
   return <SharedDrag.Provider value={true}>
-    <DndContext sensors={sensors} collisionDetection={args => {
-      if (!args.pointerCoordinates) return closestCenter(args);
-      const hits = pointerWithin(args);
-      const workspace = hits.find(hit => hit.data?.droppableContainer.data.current?.paneId === 'workspace');
-      // Floating tools keep free movement in the middle, even above a split.
-      if (args.active.data.current?.floating) return workspace ? [workspace] : hits.filter(hit => hit.data?.droppableContainer.data.current?.edge === 'fill');
-      if (!workspace) return hits;
-      // Adding from the library can still split a specific pane. Moving its
-      // title, or aiming for a corner, always addresses the whole workspace.
-      if ((args.active.data.current?.chatId || args.active.data.current?.choice) && !workspace.data?.droppableContainer.data.current?.edge.includes('-')) {
-        const local = hits.filter(hit => {
-          const zone = hit.data?.droppableContainer.data.current;
-          return hit !== workspace && !(zone?.paneId === 'main' && zone.edge === 'fill');
-        });
-        if (local.length) return local;
-      }
-      return [workspace];
-    }}
-      onDragEnd={({ active, over }) => {
+    <DndContext sensors={sensors} collisionDetection={collisions}
+      onDragEnd={event => {
+        const { active, over } = event;
+        const point = outsideDrop(event);
+        if (point) return active.data.current?.detach(point);
         const source = active.data.current, target = over?.data.current;
         if (!target?.edge || !source) return;
         const placement = { target: target.paneId, edge: target.edge };
@@ -48,7 +81,7 @@ export function ChatWindowDrag({ dock, addWindow, children }: {
 
 // A standalone library (including a preview) still handles its own folder drags.
 type LibraryEvents = { onDragStart: (event: DragStartEvent) => void; onDragEnd: (event: DragEndEvent) => void; onDragCancel: () => void };
-function DragMonitor(events: LibraryEvents) {
+export function DragMonitor(events: DndMonitorListener) {
   useDndMonitor(events);
   return null;
 }
@@ -73,6 +106,12 @@ function DockPreview({ tree, mainId, frame }: {
 }) {
   const { t } = useTranslation();
   const { active, over } = useDndContext();
+  const [outside, setOutside] = useState(false);
+  useDndMonitor({
+    onDragMove: event => setOutside(!!outsideDrop(event)),
+    onDragEnd: () => setOutside(false),
+    onDragCancel: () => setOutside(false),
+  });
   const source = active?.data.current;
   const target = over?.data.current;
   // Only preview the geometry. A new chat gets its real ID after a successful drop.
@@ -88,6 +127,9 @@ function DockPreview({ tree, mainId, frame }: {
     return windowAreas(next, node.clientWidth, node.clientHeight).windows.get(id);
   }, [tree, id, pane, edge, frame, mainId]);
   if (!id) return null;
+  if (outside) return <div className={s.detachHint} data-native-overlay>
+    <Icon name={isWidgetPane(id) ? "monitor" : "external"} size={15} />{t(detachLabel(id))}
+  </div>;
   return <>
     <div className={`${s.zones} ${s.guides}`} data-native-overlay>
       {zones.map(zone => <i key={zone} style={{ gridArea: zone }} data-zone={zone} data-active={zone === edge} />)}
@@ -102,6 +144,7 @@ function DockPreview({ tree, mainId, frame }: {
 type Controls = {
   id: PaneId;
   panel: boolean;
+  detach?: (point?: { x: number; y: number }) => void;
   drag: ReturnType<typeof useDraggable>;
   close: () => void;
   maximize?: () => void;
@@ -115,7 +158,13 @@ export function PaneControls({ children, actions, onDock, onRestore }: {
 }) {
   const pane = useContext(PaneContext);
   const { t } = useTranslation();
-  if (!pane) return children;
+  const external = useContext(ChatWindowContext);
+  if (external || !pane) return external ? <div className={s.controls}>
+    <button type="button" title={t('workspace.dockChat')} aria-label={t('workspace.dockChat')} onClick={external.dock}>
+      <Icon name="sidebar" size={16} />
+    </button>
+    {children}
+  </div> : children;
   const { drag, close, maximize, maximized } = pane;
   const size = t(maximized ? 'chatWindows.restore' : pane.panel ? 'chatWindows.maximizePanel' : 'chatWindows.maximize');
   const closeLabel = t(pane.panel ? 'chatWindows.closePanel' : 'chatWindows.close');
@@ -130,6 +179,8 @@ export function PaneControls({ children, actions, onDock, onRestore }: {
     {onDock ? <button type="button" title={t('chatWindows.dockTool')} onClick={onDock}><Icon name="split" size={16} /></button>
       : <WindowMenuButton source={pane.id} />}
     {actions}
+    {pane.detach && <button type="button" title={t(detachLabel(pane.id))} aria-label={t(detachLabel(pane.id))}
+      onClick={() => pane.detach?.()}><Icon name={isWidgetPane(pane.id) ? "monitor" : "external"} size={15} /></button>}
     {maximize && <button type="button" title={size} aria-label={size} aria-pressed={maximized} onClick={onRestore ?? maximize}><Icon name="expand" size={14} /></button>}
     <button type="button" onClick={close} title={closeLabel} aria-label={closeLabel}><Icon name="close" size={15} /></button>
   </div>;
@@ -160,9 +211,18 @@ function paneBounds(surface: HTMLElement) {
 }
 
 function ChatPane({ id, split, style, short, close, maximize, maximized, children }: PaneProps) {
-  // dnd-kit measures the stationary pane. Only its live contents follow the spring.
-  const drag = useDraggable({ id: 'pane-' + id, data: { paneId: id }, disabled: id === 'empty' });
+  const workspace = useContext(WindowChoices);
+  const external = workspace?.external(id);
   const surface = useRef<HTMLDivElement>(null);
+  const source = id === 'main' ? workspace?.mainId : id;
+  const canDetach = !isWidgetPane(id) || window.electronAPI?.platform === 'win32';
+  const detach = source && source !== 'empty' && workspace && !external && canDetach
+    ? (point?: { x: number; y: number }) => workspace.detach(source, surface.current?.querySelector('h1')?.textContent || 'Chatter', point)
+    : undefined;
+  // Keep the content and its effects mounted when the slot moves to another document.
+  const [host] = useState(() => typeof id === 'string' && id !== 'main' && id !== 'empty' && !toolKind(id) && !isWidgetPane(id)
+    ? createPaneHost() : null);
+  const drag = useDraggable({ id: 'pane-' + id, data: { paneId: id, detach }, disabled: !!external || id === 'empty' });
   const reduced = useReducedMotion();
   const movement = useRef<ReturnType<typeof createWidgetMotion> | null>(null);
   const [settling, setSettling] = useState(false);
@@ -196,28 +256,35 @@ function ChatPane({ id, split, style, short, close, maximize, maximized, childre
   });
   useLayoutEffect(() => {
     const spring = movement.current, node = surface.current;
-    if (!spring || !node || drag.isDragging) return;
+    if (!spring || drag.isDragging) return;
     move.current = null;
+    if (!node) {
+      spring.stop();
+      movement.current = null;
+      setSettling(false);
+      return;
+    }
     const base = paneBounds(node);
     const moving = spring.move(base, base, !!reduced, false);
     if (!moving) movement.current = null;
     setSettling(moving);
   }, [drag.isDragging, style?.left, style?.top, style?.width, style?.height, reduced]);
   useLayoutEffect(() => () => movement.current?.stop(), []);
-  return <div ref={drag.setNodeRef} data-chat-pane={id} className={s.pane}
-    hidden={maximized !== null && maximized !== id} data-short={short} style={style}
-    data-held={drag.isDragging} data-settling={settling}>
-    <div className={s.surface} ref={surface}>
-      <PaneContext.Provider value={{
-        id, drag, close: () => close(id), maximized: !!maximized, panel: typeof id === 'string' && id !== 'main',
-        maximize: split || maximized ? () => maximize(maximized ? null : id) : undefined,
-      }}>
-        {children}
-      </PaneContext.Provider>
-    </div>
-    {split && (id === 'empty' ? <Drop paneId={id} edge="fill" /> :
-      (['top','left','right','bottom'] as const).map(edge => <Drop key={edge} paneId={id} edge={edge} />))}
-  </div>;
+  const content = <PaneContext.Provider value={{
+    id, drag, detach, close: () => close(id), maximized: !!maximized, panel: typeof id === 'string' && id !== 'main',
+    maximize: split || maximized ? () => maximize(maximized ? null : id) : undefined,
+  }}>{children}</PaneContext.Provider>;
+  return <>
+    {host && createPortal(<ChatWindowContext.Provider value={external ?? null}>{content}</ChatWindowContext.Provider>, host)}
+    {external && host ? <DetachedWindow id={id} {...external}><PaneSlot host={host} /></DetachedWindow> :
+      <div ref={drag.setNodeRef} data-chat-pane={id} className={s.pane}
+        hidden={maximized !== null && maximized !== id} data-short={short} style={style}
+        data-held={drag.isDragging} data-settling={settling}>
+        <div className={s.surface} ref={surface}>{host ? <PaneSlot host={host} /> : content}</div>
+        {split && (id === 'empty' ? <Drop paneId={id} edge="fill" /> :
+          (['top','left','right','bottom'] as const).map(edge => <Drop key={edge} paneId={id} edge={edge} />))}
+      </div>}
+  </>;
 }
 
 export function ChatWindows({ tree, mainId, update, close, children, empty, renderPane, maximized, maximize }: Props) {
@@ -232,10 +299,12 @@ export function ChatWindows({ tree, mainId, update, close, children, empty, rend
     if (maximized && !items.includes(maximized)) items.push(maximized);
     return items.includes('main') ? ['main' as const, ...items.filter(id => id !== 'main')] : items;
   }, [tree, maximized]);
-  // Pointer moves only change geometry. Keep chat subtrees out of the resize loop.
-  const contents = useMemo(() => new Map(ids.map(id => [id, id === 'main' ? children : id === 'empty' ? empty : renderPane(id)])),
-    [ids, children, empty, renderPane]);
   const split = ids.length > 1 && !maximized;
+  const detached = useContext(WindowChoices)?.detached;
+  const mounted = useMemo(() => [...ids, ...(detached ?? []).filter(id => typeof id === 'string' && !ids.includes(id))], [ids, detached]);
+  // Pointer moves only change geometry. Keep chat subtrees out of the resize loop.
+  const contents = useMemo(() => new Map(mounted.map(id => [id, id === 'main' ? children : id === 'empty' ? empty : renderPane(id)])),
+    [mounted, children, empty, renderPane]);
   useLayoutEffect(() => {
     const node = frame.current;
     if (!node || !split) return;
@@ -272,7 +341,7 @@ export function ChatWindows({ tree, mainId, update, close, children, empty, rend
         {closeVacancy('space')}
         <Drop paneId="space" edge="fill" />
       </div>}
-      {ids.map(id => {
+      {mounted.map(id => {
         const rect = split ? windows.get(id) : undefined;
         return <ChatPane key={id} id={id} split={split} maximized={maximized} maximize={maximize} close={close}
           short={!!rect && rect.height < 500}

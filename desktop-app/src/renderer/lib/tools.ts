@@ -77,6 +77,16 @@ export function openTool(toolId?: ToolId) {
   setToolsPanelState({ isOpen: true, openTools: next });
 }
 
+export function detachTool(toolId: string, title: string, activeChatId: number | null, point?: { x: number; y: number }) {
+  setToolLayout(toolId, { mode: 'external' });
+  setToolsPanelState({ isOpen: false });
+  return window.electronAPI.openToolWindow({ toolId, title, activeChatId, point }).catch(error => {
+    setToolLayout(toolId, { mode: 'sidebar' });
+    openTool(toolId);
+    throw error;
+  });
+}
+
 /** Open a tool using its current layout instead of forcing it into the sidebar. */
 export function openToolInLastLayout(
   toolId: ToolId,

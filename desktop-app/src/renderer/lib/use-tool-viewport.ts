@@ -32,6 +32,10 @@ export function useToolViewport(kind: 'browser' | 'youtube-music', tabId?: numbe
     function sync() {
       const node = ref.current;
       if (!node) return;
+      const document = node.ownerDocument;
+      const { innerWidth, innerHeight, devicePixelRatio } = document.defaultView ?? window;
+      const pane = tabId && document !== window.document
+        ? node.closest<HTMLElement>('[data-detached-pane]')?.dataset.detachedPane : undefined;
       const rect = node.getBoundingClientRect();
       const clip = node.closest('[data-browser-clip], [data-chat-windows]')?.getBoundingClientRect();
       const left = Math.max(0, rect.left, clip?.left ?? 0);
@@ -44,10 +48,10 @@ export function useToolViewport(kind: 'browser' | 'youtube-music', tabId?: numbe
         !node.closest('[aria-hidden="true"], [data-dragging="true"], [data-held="true"], [data-settling="true"]') &&
         node.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2)) &&
         !nativeViewCovered(node, { left, top, right, bottom });
-      const key = visible ? JSON.stringify(bounds) + devicePixelRatio : 'hidden';
+      const key = visible ? JSON.stringify([pane, bounds, devicePixelRatio]) : 'hidden';
       if (key !== last) {
         last = key;
-        const request = { ownerId, visible, bounds: visible ? bounds : undefined, ...(tabId && { tabId }) };
+        const request = { ownerId, visible, bounds: visible ? bounds : undefined, ...(tabId && { tabId, pane }) };
         void place(request).catch(console.error);
       }
       frame = requestAnimationFrame(sync);

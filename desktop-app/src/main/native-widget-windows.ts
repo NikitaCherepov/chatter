@@ -1,4 +1,4 @@
-import type { BrowserWindow, Rectangle, WebContents } from 'electron';
+import type { BrowserWindow, Point, Rectangle, WebContents } from 'electron';
 import type { AppearanceShellState } from './appearance-shell-types';
 import type { WidgetInstance, WidgetSnapshot } from './widgets';
 import { resolveWidgetShapeSize, normalizeWidgetShape, widgetPreset, WIDGET_MIN_SIZE } from './widget-shape';
@@ -58,7 +58,7 @@ export class NativeWidgetWindows {
     release: (contents: WebContents) => void;
   }) {}
 
-  sync(scope: string | null, snapshot?: WidgetSnapshot) {
+  sync(scope: string | null, snapshot?: WidgetSnapshot, drop?: Point & { id: string }) {
     if (this.scope !== (scope ?? undefined)) {
       this.clear();
       this.speech = undefined;
@@ -78,15 +78,18 @@ export class NativeWidgetWindows {
     for (const item of individual) {
       if (!this.windows.has(item.id)) {
         const saved = this.options.readBounds(scope!, item.id);
-        const area = this.options.workArea(saved);
+        // A drag overrides only the position. Menu actions still restore the saved bounds.
+        const cursor = item.placement === 'desktop' && drop?.id === item.id ? drop : undefined;
+        const area = this.options.workArea(cursor ? { x: cursor.x, y: cursor.y, width: 1, height: 1 } : saved);
         const autoSize = {
           width: Math.max(WIDGET_MIN_SIZE.width, (saved?.manualSize ? saved.width : undefined) ?? item.width),
           height: Math.max(WIDGET_MIN_SIZE.height, (saved?.manualSize ? saved.height : undefined) ?? item.height),
         };
         const size = resolveWidgetShapeSize(autoSize, saved?.manualSize ? 'auto' : item.shape, area);
         const width = Math.round(size.width), height = Math.round(size.height);
-        const x = Math.max(area.x, Math.min(area.x + area.width - width, Math.round(saved?.x ?? (area.x + item.x))));
-        const y = Math.max(area.y, Math.min(area.y + area.height - height, Math.round(saved?.y ?? (area.y + item.y))));
+        const x = Math.max(area.x, Math.min(area.x + area.width - width, Math.round(cursor ? cursor.x - width / 2 : saved?.x ?? (area.x + item.x))));
+        const y = Math.max(area.y, Math.min(area.y + area.height - height, Math.round(cursor ? cursor.y - height / 2 : saved?.y ?? (area.y + item.y))));
+        if (cursor) this.options.saveBounds(scope!, item.id, { x, y, ...autoSize, manualSize: saved?.manualSize });
         this.open(item.placement === 'taskbar' ? 'taskbar' : 'desktop', { x, y, width, height }, autoSize, item, undefined, saved?.manualSize);
       }
     }

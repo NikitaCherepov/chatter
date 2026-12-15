@@ -42,6 +42,7 @@ export function CustomTitleBar() {
           </svg>
         </span>
         <span className={s.title}>Chatter</span>
+        <div id="workspace-menu" />
       </div>
     </header>
   );

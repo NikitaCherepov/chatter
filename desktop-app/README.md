@@ -956,6 +956,11 @@ Both values are propagated through `SubagentContext` in `runner.ts` and applied 
 
 [ChatPage](src/renderer/pages/ChatPage.tsx) coordinates one desktop view per server, account and view ID. Keep chat selection, workspace tabs and layout here. Components live in `src/renderer/components/` and hooks in `src/renderer/lib/`.
 
+- `ChatWindows` owns the shared drag context. A `widget:<instanceId>` pane reuses the live widget host through `PaneSlot`. Its SDK layout reports `placement: "workspace"` and the measured content size. Closing the pane restores the previous widget placement.
+- `WorkspaceMenu` saves named layouts in the existing per-view `chatter_workspace:` entry. Snapshots include pane proportions, chat IDs, tabs, favorites and in-app widget geometry. External windows, transient browser tab IDs, terminal sessions and widget data stay out of presets.
+- Drag a pane header outside Chatter or use its pop-out button. `DetachedWindow` renders chats, Activity, terminals and individual web tabs in same-origin Electron windows. Catalog tools use the existing tool-window IPC. Use `useChatWindow()` or the element's owner document for events and overlays.
+- On Windows, dragging a widget outside Chatter uses the standard desktop placement. `NativeWidgetWindows` centers it on the drop point and preserves its shape and manual size. Menu placements reuse saved geometry. Desktop, taskbar and tray widgets keep their native controls.
+- `PaneSlot` moves live panel content between documents. The return button keeps the terminal session alive and restores the original split when possible. Closing the window ends the session. A browser tab keeps one native view and returns to the browser on close.
 - `ChatLibrarySidebar.tsx` connects the chat list, search, menus and desktop notifications. `ChatConversationHeader.tsx` renders the active chat header and exports the empty state.
 - `ChatMessageFeed.tsx` connects virtual rows, typing indicators, message actions and suggested macros. `ChatComposerPanel.tsx` groups confirmations, queued turns and the composer. `lib/use-chat-avatars.ts` supplies persona images and avatar updates.
 

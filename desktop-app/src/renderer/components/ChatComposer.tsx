@@ -1,3 +1,4 @@
+import { useChatWindow } from '../lib/chat-window-context';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode, type Ref } from 'react';
 import { AnimatePresence, motion, useReducedMotion, useSpring, useTransform } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
@@ -18,6 +19,7 @@ import s from '../pages/ChatPage.module.scss';
 
 // Keep native file drops from navigating away even when no chat is selected.
 export function useComposerDrop(canDropFiles: boolean, onDropFiles: (files: FileList) => void) {
+  const window = useChatWindow();
   const [draggingFiles, setDraggingFiles] = useState(false);
   useEffect(() => {
     const containsFiles = (event: DragEvent) => Array.from(event.dataTransfer?.types ?? []).includes('Files');

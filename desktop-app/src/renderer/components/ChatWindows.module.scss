@@ -149,6 +149,12 @@
     i { transition: opacity .12s, color .12s; }
   }
 }
+.detachHint {
+  position: absolute; top: 16px; left: 50%; transform: translateX(-50%); z-index: 61;
+  display: flex; align-items: center; gap: 7px; pointer-events: none;
+  padding: 7px 12px; border-radius: var(--appearance-radius, 9px);
+  font-size: 13px; color: var(--bg-primary); background: var(--text-primary);
+}
 .preview {
   position: absolute;
   pointer-events: none;
@@ -170,7 +176,7 @@
 }
 @media (prefers-reduced-motion: no-preference) {
   .pane[data-held='true'] .surface::after { animation: appear .1s .11s both; }
-  .preview::before, .preview span { animation: appear .13s ease-out; }
+  .detachHint, .preview::before, .preview span { animation: appear .13s ease-out; }
   .preview { transition: left .14s ease-out, top .14s ease-out, width .14s ease-out, height .14s ease-out; }
   .pane:not(:first-child) { animation: appear .2s ease-out; }
 }

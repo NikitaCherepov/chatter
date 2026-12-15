@@ -55,7 +55,7 @@ function Session({ target, leave }: { target: Target; leave: () => void }) {
     return () => { alive = false; dispose?.(); };
   }, [target, attempt]);
   const ended = status === 'error' || status === 'closed';
-  return <div className={s.session}>
+  return <div className={s.session} data-terminal-active={!ended || undefined}>
     <TerminalSurface title={target.name}
       status={<span className={s.status} data-state={status} role="status">{t('terminal.' + status)}</span>}
       actions={<>

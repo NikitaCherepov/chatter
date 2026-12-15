@@ -17,14 +17,16 @@ import { useRendererRecovery } from '../components/RendererRecovery';
 import { ToolsPanel, ToolsHeaderButton, ToolsToolbar } from '../components/ToolsPanel';
 import { createToolHosts, ToolPane } from '../components/ToolPane';
 import { toolKind, type ToolKind } from '../../main/tool-surfaces-types';
-import { getToolLayout, setToolLayout, setToolsPanelState } from '../lib/tools';
+import { detachTool, getToolLayout, setToolLayout, setToolsPanelState } from '../lib/tools';
+import { usePaneWidgets, WidgetPane } from '../components/WidgetPane';
 import { WidgetsHost } from '../components/WidgetsHost';
 import * as api from '../lib/api';
 import { getAppearancePreview, subscribeAppearancePreview } from '../lib/appearance-runtime';
 import { useAuth } from '../lib/auth';
 import { CHAT_LAYOUT_SIDEBAR_WIDTH, DEFAULT_CHAT_LAYOUT, type ChatLayoutProfile } from '../lib/chat-layout-schema';
 import { useChatLayouts } from '../lib/chat-layout-service';
-import { useChatWorkspace } from '../lib/chat-workspace';
+import { WorkspaceMenu } from '../components/WorkspaceMenu';
+import { useChatWorkspace, widgetGeometry, type WorkspacePreset } from '../lib/chat-workspace';
 import { nativeSettingsTarget } from '../lib/settings-catalog';
 import { useChatConnection } from '../lib/use-chat-connection';
 import { useChatLibrary } from '../lib/use-chat-library';
@@ -38,6 +40,7 @@ import { useUnreadChats } from '../lib/useUnreadChats';
 import { OPEN_WIDGET_SETTINGS_EVENT } from '../lib/widget-arrangement';
 import { useWidgets } from '../lib/widgets';
 import s from './ChatPage.module.scss';
+import { DetachedWindow, useDetachedWindows } from '../components/DetachedWindow';
 import { ChatContent, CompanionChat, useChatSession, useSessionView } from './ChatSession';
 import { ChatMessageCache } from '../lib/chat-message-cache';
 import { RoomStreamState } from '../lib/room-stream-state';
@@ -48,7 +51,7 @@ import { ChatEmptyState } from '../components/ChatConversationHeader';
 import { WindowChoices } from '../components/ChatWindowPicker';
 import { isTabPane, availablePlacements } from '../lib/chat-windows';
 import { onBrowserPlacement } from '../lib/browser-placement';
-import { activityIds, isActivity, isTerminal, closeMainPane, dockPane, MAX_PANES, panes, removePane, withMainPane, type PaneId, type Placement, type WindowChoice } from '../lib/chat-windows';
+import { activityIds, isActivity, isTerminal, isWidgetPane, type WidgetPaneId, closeMainPane, dockPane, MAX_PANES, panes, removePane, withMainPane, type PaneId, type Placement, type WindowChoice } from '../lib/chat-windows';
 
 
 const BrowserPane = lazyView(() => import('../components/BrowserPane').then(m => m.BrowserPane));
@@ -79,6 +82,7 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
   const recovery = useRendererRecovery();
   const widgetsEnabled = recovery.ready && !recovery.safeMode;
   const widgets = useWidgets(widgetsEnabled);
+  const paneWidgets = usePaneWidgets(widgetsEnabled ? widgets.data : undefined);
   const hasWidgets = widgetsEnabled && !!widgets.data?.instances.length;
   const [shellOpen, setShellOpen] = useState(Boolean(appearanceShell));
   const [shellHandlesConfirmations, setShellHandlesConfirmations] = useState(false);
@@ -117,7 +121,8 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
   } = library;
   const tabsEnabled = layout.chatSide === 'top';
   const workspaceKey = JSON.stringify(viewId === 'main' ? account : [...account, viewId]);
-  const workspace = useChatWorkspace(workspaceKey, viewChatId, chats, tabsEnabled);
+  const onStorageError = useCallback(() => { toast.error(t('workspace.storageError')); }, [t]);
+  const workspace = useChatWorkspace(workspaceKey, viewChatId, chats, tabsEnabled, onStorageError);
   const viewChatTitle = chats.find(chat => chat.id === viewChatId)?.title
     || (tabsEnabled ? workspace.tabs.find(tab => tab.id === viewChatId)?.title : undefined);
   const [libraryOpen, setLibraryOpen] = useState(false);
@@ -159,6 +164,8 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
   }, [settingsDialog, desktopView.isWorkspaceFocused, user?.is_admin, user?.role, t]);
   const models = useChatModels(desktopView.scope, user?.plan === 'pro', composerMountedRef);
   const { setWindows } = workspace;
+  const detached = useDetachedWindows();
+  const externalWindows = detached.windows;
   const [toolHosts] = useState(createToolHosts);
   // A chat can only have one stream consumer in this workspace.
   const windows = useMemo(() => viewChatId ? withMainPane(removePane(workspace.windows, viewChatId)) : workspace.windows,
@@ -195,6 +202,26 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
       else if (vacant && hasMain) closePane('empty');
     }
   }, [viewChatId, workspace.windows, windows, closePane, openIds, vacant, hasMain, setWindows, setFocusedChat, setViewChatId, desktopView.initialized]);
+  useEffect(() => {
+    // Closing a native window bypasses the in-pane close button.
+    for (const [id, pin] of activities) {
+      if (!openIds.includes(id) && !externalWindows.has(id)) pin.set(undefined);
+    }
+  }, [openIds, detached.ids, activities, externalWindows]);
+  useEffect(() => {
+    if (!widgetsEnabled || !widgets.data) return;
+    for (const id of openIds) {
+      if (isWidgetPane(id) && (!paneWidgets.has(id) || paneWidgets.get(id)?.instance.collapsed)) {
+        closePane(id);
+      }
+    }
+  }, [openIds, paneWidgets, widgetsEnabled, widgets.data, closePane]);
+  const releaseWidget = (id: WidgetPaneId, patch?: object, dropAtCursor = false) => {
+    const item = paneWidgets.get(id);
+    if (!item) return;
+    if (openIds.includes(id)) closePane(id);
+    if (patch) void widgets.command('layout', { id: item.instance.id, patch, dropAtCursor }).catch(() => toast.error(t('common.error')));
+  };
   const [creatingPane, setCreatingPane] = useState(false);
   const dock = (id: PaneId, { target, edge }: Placement) => {
     if (id === viewChatId) id = 'main';
@@ -204,6 +231,7 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
       toast.info(t('chatWindows.limit'));
       return;
     }
+    detached.close(id);
     if (!viewChatId && typeof id === 'number') {
       void selectChat(id);
       if (target === 'main') return;
@@ -219,10 +247,17 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
   const layoutRef = useRef<HTMLDivElement>(null);
   useEffect(() => onBrowserPlacement(request => {
     if (viewId !== 'main') return;
+    if (Number.isSafeInteger(request.followChatId)) {
+      const selector = `[data-browser-follow="${request.followChatId}"]`;
+      const follows = (doc: Document) => Array.from(doc.querySelectorAll(selector)).some(el => el.checkVisibility({ visibilityProperty: true }));
+      request.following = follows(document) || [...externalWindows].some(([id, { child }]) =>
+        isActivity(id) && !child.closed && follows(child.document));
+      return;
+    }
     const slots = availablePlacements(windows);
     request.available = [...slots.keys()];
     const id = request.tabId && Number.isSafeInteger(request.tabId) ? `web:${request.tabId}` as const : null;
-    if (!id || openIds.includes(id)) return;
+    if (!id || openIds.includes(id) || externalWindows.has(id)) return;
     const zone = request.edge ?? request.available.find(edge => edge.endsWith('right')) ?? request.available[0];
     const placement = slots.get(zone);
     if (!placement) return;
@@ -232,11 +267,12 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
     setWindows(tree => tree === windows ? next : dockPane(tree, id, placement.target, placement.edge));
     maximize(null);
     request.accepted = true;
-  }), [viewId, windows, openIds, setWindows]);
+  }), [viewId, windows, openIds, setWindows, externalWindows]);
   const openActivity = useCallback((chatId: number, messageId?: number, action?: ActivityPin['action']) => {
-    const visible = openIds.filter(isActivity);
+    const visible = [...openIds, ...detached.ids].filter(isActivity);
     const id = visible.find(key => activities.get(key)?.read()?.chatId === chatId)
       ?? visible.find(key => !activities.get(key)?.read()) ?? visible[0] ?? activityIds[0];
+    externalWindows.get(id)?.child.focus();
     if (!visible.length) {
       if (full) return void toast.info(t('chatWindows.limit'));
       setWindows(tree => vacant ? dockPane(tree, id, 'empty', 'fill') : dockPane(tree, id, 'workspace', 'right'));
@@ -245,8 +281,14 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
     activities.get(id)!.set({ chatId, messageId, action });
     requestAnimationFrame(() => layoutRef.current?.querySelector('[data-chat-pane="' + id + '"]')
       ?.scrollIntoView({ block: 'nearest', inline: 'nearest' }));
-  }, [openIds, vacant, full, setWindows, t, activities]);
+  }, [openIds, detached.ids, externalWindows, vacant, full, setWindows, t, activities]);
   const jumpToPane = useCallback((chatId: number, messageId?: number, query?: string) => {
+    const child = externalWindows.get(chatId)?.child;
+    if (child) {
+      child.focus();
+      if (messageId !== undefined) jumps.get(chatId)?.(messageId, () => toast.error(t('chat.messageLinks.messageUnavailable')), query);
+      return true;
+    }
     if (!jumps.has(chatId)) return false;
     maximize(null);
     requestAnimationFrame(() => {
@@ -260,13 +302,13 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
       }
     });
     return true;
-  }, [jumps, t, viewChatIdRef]);
+  }, [jumps, t, viewChatIdRef, externalWindows]);
 
   const selectChat = useCallback(async (chatId: number, { keepLibraryOpen = false } = {}) => {
     setFocusedChat(openIds.includes(chatId) ? chatId : null);
     if (appearanceShell?.scope !== 'workspace') setShellOpen(false);
     if (appearanceShell) setShellView('conversation');
-    if (openIds.includes(chatId) && jumpToPane(chatId)) {
+    if ((externalWindows.has(chatId) || openIds.includes(chatId)) && jumpToPane(chatId)) {
       if (libraryOpen && !keepLibraryOpen) closeChatLibrary();
       return;
     }
@@ -289,21 +331,21 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
         : [item, ...previous]);
     } catch (error) {
       if (error instanceof api.ApiError && (error.status === 404 || error.status === 403)) {
-        workspace.removeTab(chatId);
+        workspace.forgetChat(chatId);
         if (chatSelectionVersionRef.current === version) setViewChatId(null);
       }
     }
-  }, [openIds, jumpToPane, appearanceShell, setViewChatId, libraryOpen, closeChatLibrary, getCurrentChatFilters, setChats,
-    libraryScopeRef, libraryEpochRef, workspace.removeTab]);
+  }, [openIds, jumpToPane, externalWindows, appearanceShell, setViewChatId, libraryOpen, closeChatLibrary, getCurrentChatFilters, setChats,
+    libraryScopeRef, libraryEpochRef, workspace.forgetChat]);
   // The page is keyed by server, account and view. Moving a chat must preserve live buffers.
   const [messageCache] = useState(() => new ChatMessageCache(queryClient, [api.API_BASE, user?.id ?? null]));
   const [streams] = useState(() => new RoomStreamState(messageCache));
   const services = {
     messageCache, streams, jumps, jumpToPane,
-    library, models, unread, connection, notifyIfUpdating, selectChat, removeTab: workspace.removeTab,
+    library, models, unread, connection, notifyIfUpdating, selectChat, removeTab: workspace.forgetChat,
     handleIncomingDesktopAction: (action: api.DesktopActionPayload) => handleIncomingDesktopAction(action),
   };
-  const session = useChatSession(primary, { ...services, ownsChat: id => !openIds.includes(id) });
+  const session = useChatSession(primary, { ...services, ownsChat: id => !openIds.includes(id) && !externalWindows.has(id) });
   const { history, send, ttsPlayback, dice, voice, delivery, sending, messageActions, confirmationComposer,
     roomOpen, setRoomOpen, roomState, roomSidebarProps, roomInvites, attachments, resolvePendingImage,
     handleDownloadImage, handleDeleteImage, chatPromptKey, setInput, cancelVoiceReply, diceRollEnabled, composerScopeRef } = session;
@@ -313,7 +355,7 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
     if (chatId !== viewChatId) return;
     const index = workspace.tabs.findIndex(tab => tab.id === chatId);
     const neighbor = [...workspace.tabs.slice(index + 1), ...workspace.tabs.slice(0, index).reverse()]
-      .find(tab => !openIds.includes(tab.id));
+      .find(tab => !openIds.includes(tab.id) && !externalWindows.has(tab.id));
     if (neighbor) {
       void selectChat(neighbor.id);
     } else {
@@ -335,8 +377,43 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
     setViewChatId(closed.next);
   };
 
+  const detach = (id: PaneId, title: string, point?: { x: number; y: number }) => {
+    if (isWidgetPane(id)) return releaseWidget(id, { placement: 'desktop' }, !!point);
+    if (toolKind(id)) {
+      void detachTool(id, title, getToolLayout(id).chatId ?? viewChatId, point)
+        .catch(error => toast.error(error?.message || t('common.error')));
+      return;
+    }
+    if (!detached.open(id, windows, viewChatId, title, point)) return;
+    if (typeof id === 'number') closeWindow(id === viewChatId ? 'main' : id);
+    else if (openIds.includes(id)) {
+      maximize(null);
+      setWindows(tree => removePane(tree, id));
+    }
+  };
+  const returnPane = (id: PaneId) => {
+    const origin = externalWindows.get(id);
+    if (!origin) return;
+    window.focus();
+    if (full && (viewChatId || !hasMain)) return void toast.info(t('chatWindows.limit'));
+    detached.close(id);
+    // Restore the exact split only while the remaining workspace still matches.
+    const left = origin.mainId === id ? closeMainPane(origin.tree)
+      : { next: origin.mainId, tree: removePane(origin.tree, id) };
+    if (viewChatId === left.next && JSON.stringify(windows) === JSON.stringify(left.tree)) {
+      maximize(null);
+      setWindows(() => origin.tree);
+      if (origin.mainId === id) void selectChat(id);
+      else if (typeof id === 'number') setFocusedChat(id);
+    } else if (!viewChatId && hasMain && typeof id === 'number') void selectChat(id);
+    else dock(id, vacant ? { target: 'empty', edge: 'fill' }
+      : !viewChatId && hasMain ? { target: 'main', edge: 'fill' }
+      : { target: 'workspace', edge: 'right' });
+  };
+
   // Only an explicit library choice fills the free half. Background navigation stays in the main view.
   const chooseChat = useCallback(async (id: number, options?: { keepLibraryOpen?: boolean }) => {
+    if (externalWindows.has(id)) return selectChat(id, options);
     if (!hasMain && full) return void toast.info(t('chatWindows.limit'));
     // Keep an editor alive in the collapsed panel when switching back to a conversation.
     const leaving = maximized && !openIds.includes(maximized) ? maximized : windows;
@@ -346,7 +423,7 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
     maximize(null);
     setWindows(tree => dockPane(tree, id, 'empty', 'fill'));
     if (libraryOpen && !options?.keepLibraryOpen) closeChatLibrary();
-  }, [vacant, viewChatId, openIds, selectChat, setWindows, libraryOpen, closeChatLibrary, maximized, windows, hasMain, full, t]);
+  }, [vacant, viewChatId, openIds, externalWindows, selectChat, setWindows, libraryOpen, closeChatLibrary, maximized, windows, hasMain, full, t]);
 
   const handleCreateChat = async (draft?: string, placement?: Placement) => {
     if (!hasMain && full) return void toast.info(t('chatWindows.limit'));
@@ -388,9 +465,41 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
     void handleCreateChat(undefined, placement).finally(() => setCreatingPane(false));
   };
 
-  const dockTool = (id: ToolKind) => addWindow(id, vacant
+  const dockTool = (id: ToolKind | WidgetPaneId) => addWindow(id, vacant
     ? { target: 'empty', edge: 'fill' }
     : !viewChatId && hasMain ? { target: 'main', edge: 'fill' } : { target: 'workspace', edge: 'right' });
+
+  const restoreWorkspace = async (preset: WorkspacePreset) => {
+    const ids = panes(preset.windows);
+    for (const id of ids) {
+      if (toolKind(id) && getToolLayout(id).mode === 'external') await window.electronAPI.dockToolWindow(id);
+    }
+    const current = widgetGeometry(widgets.data?.instances);
+    const available = preset.widgets.filter(saved => current.some(item => item.id === saved.id));
+    const order = current.filter(item => available.some(saved => saved.id === item.id));
+    const reorder = order.some((item, index) => available[index]?.id !== item.id);
+    // Use the existing layout command, without installing widgets or moving native desktop surfaces.
+    for (let index = available.length - 1; index >= 0; index--) {
+      const item = available[index];
+      const next = available[index + 1];
+      if (!reorder && JSON.stringify(item) === JSON.stringify(order[index])) continue;
+      await widgets.command('layout', { id: item.id, patch: { ...item, beforeId: reorder ? next?.id : undefined } });
+    }
+    if (ids.some(id => isWidgetPane(id) && (!paneWidgets.has(id) || paneWidgets.get(id)?.instance.collapsed))) {
+      toast.info(t('workspace.unavailable'));
+    }
+    for (const id of [preset.mainId, ...ids]) if (id !== null) detached.close(id);
+    for (const [id, pin] of activities) if (!externalWindows.has(id)) pin.set(undefined);
+    chatSelectionVersionRef.current++;
+    setFocusedChat(null);
+    setRoomOpen(false);
+    setToolsPanelState({ isOpen: false });
+    setShellOpen(false);
+    setLibraryOpen(false);
+    maximize(null);
+    workspace.restore(preset);
+    setViewChatId(preset.mainId);
+  };
 
   const expandTool = useCallback((id: ToolKind) => {
     setToolsPanelState({ isOpen: false });
@@ -414,9 +523,10 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
     navigate('/login', { replace: true });
   };
   function onSidebarChatRemoved(chatId: number) {
+    detached.close(chatId);
     for (const activity of activities.values()) if (activity.read()?.chatId === chatId) activity.set(undefined);
     closePane(chatId);
-    workspace.removeTab(chatId);
+    workspace.forgetChat(chatId);
     if (viewChatIdRef.current === chatId) {
       setViewChatId(null);
       setMessages([]);
@@ -531,6 +641,11 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
        onAuthInvalidated: performLogout,
     },
   };
+  const companion = (id: number, close: (id: number) => void) => <CompanionChat chatId={id} owner={desktopView.controller}
+    libraryJump={history.pendingMessageJumpRef}
+    title={chats.find(chat => chat.id === id)?.title} services={{ ...services, openOtherChat: history.openMessageLink }}
+    close={close} layout={layout} dialogProps={dialogProps} />;
+
   const conversation = (
     <div key="conversation" className={s.main}>
         {appearanceShell && (
@@ -572,7 +687,8 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
       <ChatWindows tree={windows} mainId={viewChatId} update={setWindows} close={closeWindow}
         empty={vacant && <ChatEmptyState onClose={() => closePane('empty')} />}
         maximized={maximized && (toolKind(maximized) || openIds.includes(maximized)) ? maximized : null} maximize={maximize}
-        renderPane={id => isTabPane(id) ? <BrowserPane tabId={Number(id.slice(4))} />
+        renderPane={id => isWidgetPane(id) ? <WidgetPane id={id} scope={widgets.scope} toolsTrigger={!hasMain ? toolsTrigger : null} />
+          : isTabPane(id) ? <BrowserPane tabId={Number(id.slice(4))} />
           : isTerminal(id) ? <TerminalPane /> : isActivity(id)
           ? <ActivityPane focus={focus} chats={chats} selection={activities.get(id)!}
               visibleChats={openIds} mainId={viewChatId} streams={streams} cache={messageCache} />
@@ -580,10 +696,7 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
           ? <ToolPane id={id} host={toolHosts.get(id)!} close={closePane} restore={maximize} focus={focus} mainId={viewChatId}
               onDock={openIds.includes(id) ? undefined : () => dockTool(id)}
               toolsTrigger={id === (maximized ?? (!hasMain ? openIds.find(toolKind) : null)) ? toolsTrigger : null} />
-          : <CompanionChat chatId={id} owner={desktopView.controller}
-          libraryJump={history.pendingMessageJumpRef}
-          title={chats.find(chat => chat.id === id)?.title} services={{ ...services, openOtherChat: history.openMessageLink }}
-          close={closePane} layout={layout} dialogProps={dialogProps} />}>
+          : companion(id, closePane)}>
         <ChatContent session={session} layout={layout} title={viewChatTitle} toolsTrigger={toolsTrigger}
           macros={{ items: pendingMacros, onDismiss: index => setPendingMacros(items => items.filter((_, i) => i !== index)) }}
           confirmations={{
@@ -604,7 +717,21 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
   );
 
   return <OpenActivity.Provider value={openActivity}>
-    <WindowChoices.Provider value={{ chats, mainId: viewChatId, openIds, addWindow, dockTool, expandTool, creatingPane }}>
+    {detached.ids.map(id => {
+      if (typeof id !== 'number') return null;
+      const child = externalWindows.get(id)?.child;
+      return child && !child.closed && <DetachedWindow key={id} child={child} id={id} layout={layout}
+        title={chats.find(chat => chat.id === id)?.title} dock={() => returnPane(id)}>
+        {companion(id, detached.close)}
+      </DetachedWindow>;
+    })}
+    <WindowChoices.Provider value={{ chats, detached: detached.ids, detach, mainId: viewChatId, openIds,
+      widgets: paneWidgets, releaseWidget, addWindow, dockTool, expandTool, creatingPane,
+      external: id => {
+        const entry = externalWindows.get(id);
+        return entry && !entry.child.closed ? { child: entry.child, title: entry.title, dock: () => returnPane(id) } : undefined;
+      },
+    }}>
     <ChatWindowDrag dock={dock} addWindow={addWindow}>
     <div ref={layoutRef} className={s.layout} data-chat-view={viewId}
       onPointerDownCapture={event => {
@@ -620,6 +747,7 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
       data-layout-density={layout.chatList} data-layout-messages={layout.messages}
       data-layout-custom={Boolean(activeLayout || layoutPreview)}
     >
+      <WorkspaceMenu workspace={workspace} mainId={viewChatId} widgets={widgets} restore={restoreWorkspace} />
       {createPortal(<WidgetsHost loadWidgets={false} bridge={{
         state: widgetState,
         onAction: action => handleShellAction(action, true),

@@ -7,27 +7,15 @@ import {
 } from '../lib/tools';
 import { PaneControls } from './ChatWindows';
 import { Icon } from './Icon';
+import { createPaneHost, PaneSlot } from './PaneSlot';
 import s from './ToolPane.module.scss';
 
-// Keep one portal destination per tool in this renderer. Reparenting that node
-// preserves editor state, subscriptions and scroll when the window changes mode.
 export function createToolHosts() {
   return new Map(TOOL_CATALOG.map(({ id }) => {
-    const host = document.createElement('div');
-    host.className = s.body;
+    const host = createPaneHost();
     host.dataset.toolContent = id;
     return [id, host] as const;
   }));
-}
-
-export function ToolSlot({ host }: { host: HTMLElement }) {
-  const ref = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const slot = ref.current!;
-    slot.appendChild(host);
-    return () => { if (host.parentElement === slot) host.remove(); };
-  }, [host]);
-  return <div ref={ref} className={s.body} />;
 }
 
 export function ToolBack({ id, className }: { id: string; className: string }) {
@@ -99,6 +87,6 @@ export function ToolPane({ id, host, close, restore, focus, mainId, onDock, tool
       </PaneControls>
       {toolsTrigger}
     </header>
-    <ToolSlot host={host} />
+    <PaneSlot host={host} />
   </section>;
 }

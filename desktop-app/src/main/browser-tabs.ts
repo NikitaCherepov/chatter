@@ -96,9 +96,13 @@ export class BrowserTabs {
     this.release();
   }
 
+  releaseHost(host: BrowserWindow) {
+    for (const page of this.pages.values()) page.releaseSurface(host.contentView, this.host);
+  }
+
   // A native page has one parent. Move the normal browser to a free tab
   // before lending this one to the workspace. A covered view keeps its slot.
-  present(id: number, owner: string, visible: boolean, bounds?: Rectangle, release = false) {
+  present(id: number, owner: string, visible: boolean, bounds?: Rectangle, release = false, host = this.host) {
     const page = this.pages.get(id), options = this.optionsById.get(id);
     if (!page || !options || !owner) return;
     if (options.displayedIn && options.displayedIn !== owner) {
@@ -118,7 +122,7 @@ export class BrowserTabs {
     if (!visible && !options.displayedIn) return;
     if (page === this.active) this.select(this.freePage(page));
     options.displayedIn = owner;
-    return page.setVisible(visible, bounds, owner, this.host);
+    return page.setVisible(visible, bounds, owner, host);
   }
 
   private freePage(except: ChatterBrowser) {

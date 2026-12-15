@@ -6,7 +6,9 @@ import {
   widgetArrangementActive,
   setWidgetArrangement,
 } from '../lib/widget-arrangement';
-import { useEffect, useRef, useState } from 'react';
+import { WindowChoices } from "./ChatWindowPicker";
+import { widgetPaneId } from "../lib/chat-windows";
+import { useContext, useEffect, useRef, useState } from 'react';
 import { APPEARANCE_ASSET_LIMITS } from '../../main/appearance-project';
 import { useTranslation } from 'react-i18next';
 import { useWidgets } from '../lib/widgets';
@@ -21,6 +23,7 @@ import s from './WidgetsPanel.module.scss';
 export function WidgetsPanel({onArrange, initialProjectId}:{onArrange?:()=>void; initialProjectId?:string}={}) {
   const { t } = useTranslation(),
     widgets = useWidgets();
+  const workspace = useContext(WindowChoices);
   const [selected, setSelected] = useState(initialProjectId ?? ''),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
@@ -182,7 +185,10 @@ export function WidgetsPanel({onArrange, initialProjectId}:{onArrange?:()=>void;
                     {t('widgets.instances')}
                     <span>{installed.length}</span>
                   </div>
-                  {installed.map((instance, index) => (
+                  {installed.map((instance, index) => {
+                    const id = widgetPaneId(instance.id);
+                    const inPane = workspace?.openIds.includes(id);
+                    return (
                     <div className={s.instance} key={instance.id}>
                       <span className={s.instanceMark}>
                         <Icon name="monitor" size={16} />
@@ -192,7 +198,7 @@ export function WidgetsPanel({onArrange, initialProjectId}:{onArrange?:()=>void;
                           {instance.name}
                           {installed.length > 1 ? ' · ' + (index + 1) : ''}
                         </strong>
-                        <small>{t(instance.collapsed ? 'widgets.hidden' : 'widgets.place.' + instance.placement)}</small>
+                        <small>{t(instance.collapsed ? 'widgets.hidden' : inPane ? 'workspace.inPane' : 'widgets.place.' + instance.placement)}</small>
                       </div>
                       <button
                         className={`${a.cancelBtn} ${s.iconButton}`}
@@ -211,11 +217,16 @@ export function WidgetsPanel({onArrange, initialProjectId}:{onArrange?:()=>void;
                       <div className={s.placement}>
                         <Select
                           ariaLabel={t("widgets.placement")}
-                          value={instance.placement}
-                          onChange={(value) =>
-                            void run('layout', { id: instance.id, patch: { placement: value } })
-                          }
-                          options={widgetPlacementOptions(window.electronAPI.platform).map((value) => ({ value, label: t('widgets.place.' + value) }))}
+                          value={inPane ? 'workspace' : instance.placement}
+                          onChange={value => {
+                            if (value === 'workspace') workspace?.dockTool(id);
+                            else if (inPane) workspace?.releaseWidget(id, { placement: value });
+                            else void run('layout', { id: instance.id, patch: { placement: value } });
+                          }}
+                          options={[
+                            ...(workspace?.widgets.has(id) && !instance.collapsed ? [{ value: 'workspace', label: t('workspace.inPane') }] : []),
+                            ...widgetPlacementOptions(window.electronAPI.platform).map(value => ({ value, label: t('widgets.place.' + value) })),
+                          ]}
                           disabled={busy}
                         />
                       </div>
@@ -225,7 +236,7 @@ export function WidgetsPanel({onArrange, initialProjectId}:{onArrange?:()=>void;
                           value={instance.shape ?? "auto"}
                           onChange={(shape) => void run("layout", { id: instance.id, patch: { shape } })}
                           options={WIDGET_SHAPES.map(value => ({ value, label: t("widgets.shapes." + value) }))}
-                          disabled={busy}
+                          disabled={busy || inPane}
                         />
                       </div>
                       <button
@@ -247,7 +258,7 @@ export function WidgetsPanel({onArrange, initialProjectId}:{onArrange?:()=>void;
                         </svg>
                       </button>
                     </div>
-                  ))}
+                  ); })}
                 </div>
               )}
             </>

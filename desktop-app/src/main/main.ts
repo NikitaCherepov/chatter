@@ -1,3 +1,4 @@
+import { configureChatWindows, detachedBounds } from './chat-windows';
 import { LocalTerminals } from './terminal';
 import { encodeDictationWav, StreamingDictation } from './streaming-dictation';
 import { audioFileHandler } from './audio-file';
@@ -144,11 +145,14 @@ ipcMain.handle('widgets:manage', async (event, payload: any) => {
         store.projects.writeDependencyLock(id, profile.shell, bundle.lock);
     }
   }
+  // Capture the release point before saving and reloading the widget snapshot.
+  const drop = payload?.action === 'layout' && payload.patch?.placement === 'desktop' && payload.dropAtCursor === true
+    ? { id: payload.id, ...screen.getCursorScreenPoint() } : undefined;
   const result = store.manage(payload?.scope, payload);
   if (payload?.scope === nativeWidgetScope && payload?.action === 'layout' && payload?.patch?.shape !== undefined)
     nativeWidgets.resetInstanceSize(payload.scope, payload.id, payload.patch.shape);
   if (payload?.action === 'delete-project' || payload?.scope === nativeWidgetScope && ['install', 'apply', 'layout', 'remove'].includes(payload?.action))
-    refreshNativeWidgetWindows(store);
+    refreshNativeWidgetWindows(store, drop);
   return result;
 });
 ipcMain.handle('widgets:storage-id',(event,scope:string,id:string)=>{assertTrustedIpcSender(event);return widgetStore(event.sender).storageId(scope,id);});
@@ -456,11 +460,11 @@ const nativeWidgets = new NativeWidgetWindows({
   release: contents => embeddedWidgets.releaseOwner(contents),
 });
 
-function refreshNativeWidgetWindows(store: WidgetStore) {
+function refreshNativeWidgetWindows(store: WidgetStore, drop?: Electron.Point & { id: string }) {
   if (!nativeWidgetScope) return;
   try {
     const snapshot = store.load(nativeWidgetScope);
-    nativeWidgets.sync(nativeWidgetScope, snapshot);
+    nativeWidgets.sync(nativeWidgetScope, snapshot, drop);
     syncWidgetTrayIcons(snapshot.instances);
   } catch (error) {
     nativeWidgets.sync(null);
@@ -2063,10 +2067,7 @@ function createWindow() {
     onStateChange: state => themeToolHosts.broadcast('youtube-music:state', state),
   });
 
-  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    openExternalHttpUrl(url);
-    return { action: 'deny' };
-  });
+  const paneHost = configureChatWindows(mainWindow, openExternalHttpUrl, getAppIconPath(), host => chatterBrowser?.releaseHost(host));
 
   mainWindow.webContents.on('will-navigate', (event, url) => {
     if (isTrustedRendererUrl(url)) return;
@@ -2170,7 +2171,7 @@ function createWindow() {
     if (event.sender === mainWindow?.webContents) chatterBrowser?.release(key);
   });
   ipcMain.handle('browser:set-visible', (event, payload: {
-    tabId?: number; release?: boolean;
+    tabId?: number; release?: boolean; pane?: string;
     visible?: boolean;
     ownerId?: string;
     bounds?: Electron.Rectangle;
@@ -2179,7 +2180,9 @@ function createWindow() {
     if (!chatterBrowser) throw new Error('browser_unavailable');
     if (payload?.tabId !== undefined) {
       if (event.sender !== mainWindow?.webContents || !payload.ownerId) throw Error('untrusted_tab_host');
-      return chatterBrowser.present(payload.tabId, payload.ownerId, !!payload.visible, payload.bounds, payload.release);
+      const host = payload.pane ? paneHost(payload.pane, payload.tabId, payload.ownerId) : undefined;
+      if (payload.visible && payload.pane && !host) return;
+      return chatterBrowser.present(payload.tabId, payload.ownerId, !!payload.visible, payload.bounds, payload.release, host);
     }
     const embedded = themeToolHosts.placeBrowser(event.sender, payload);
     if (embedded) return embedded;
@@ -2510,6 +2513,7 @@ function createWindow() {
     title?: string;
     activeChatId?: number | null;
     maximize?: boolean;
+    point?: Electron.Point;
   }) => {
     assertTrustedIpcSender(event);
     const toolId = `${payload?.toolId || ''}`.trim();
@@ -2528,9 +2532,9 @@ function createWindow() {
     const activeChatId = Number.isInteger(payload?.activeChatId) && Number(payload.activeChatId) > 0
       ? Number(payload.activeChatId)
       : undefined;
+    const width = toolId === 'browser' || toolId === 'youtube-music' ? 920 : 720;
     const toolWindow = new BrowserWindow({
-      width: toolId === 'browser' || toolId === 'youtube-music' ? 920 : 720,
-      height: 760,
+      ...detachedBounds(width, payload.point),
       minWidth: 380,
       minHeight: 420,
       title,

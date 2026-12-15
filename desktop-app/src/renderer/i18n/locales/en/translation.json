@@ -41,6 +41,28 @@
     "browser": "Shared browser",
     "interrupted": "Work interrupted"
   },
+  "workspace": {
+    "layouts": "Layouts",
+    "title": "Workspaces",
+    "widgets": "Widgets",
+    "inPane": "In workspace",
+    "save": "Save current layout",
+    "hint": "Save the arrangement of chats, tools and widgets to return to it in one click.",
+    "placeholder": "Layout name",
+    "confirm": "Save",
+    "duplicate": "A layout with this name already exists.",
+    "replace": "Update layout",
+    "replaceHint": "Replace “{{name}}” with the current layout?",
+    "rename": "Rename",
+    "delete": "Delete layout",
+    "deleteHint": "Delete “{{name}}”? Your open windows will stay in place.",
+    "switch": "Switch layout",
+    "switchHint": "Switching to “{{name}}” will disconnect terminals missing from this layout. Continue?",
+    "storageError": "Could not save your layout on this device.",
+    "dockChat": "Return to Chatter",
+    "windowFailed": "Could not open a separate window.",
+    "unavailable": "Some widgets in this layout are unavailable."
+  },
   "chatWindows": {
     "dockTool": "Move to workspace",
     "choose": "What would you like to open?",

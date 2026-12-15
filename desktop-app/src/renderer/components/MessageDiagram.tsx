@@ -1,3 +1,4 @@
+import { useChatWindow } from '../lib/chat-window-context';
 import { Loader } from './Loader';
 import { MessageCopyButton } from './MessageCopyButton';
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
@@ -18,6 +19,7 @@ export function MessageDiagram({ source, closed }: { source: string; closed: boo
 
 function Diagram({ source, diagram }: { source: string; diagram: DiagramData }) {
   const { t } = useTranslation();
+  const window = useChatWindow(), { document } = window;
   const [layout, setLayout] = useState<DiagramLayout | null>(null);
   const [failed, setFailed] = useState(false);
   const [code, setCode] = useState(false);

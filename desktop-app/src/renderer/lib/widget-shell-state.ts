@@ -5,7 +5,7 @@ import {
 import type { WidgetInstance } from '../../main/widgets';
 export function widgetShellState(
   scope: string,
-  instance: Pick<WidgetInstance, 'id' | 'projectId' | 'placement' | 'sizing' | 'shape'>,
+  instance: Pick<WidgetInstance, 'id' | 'projectId' | 'sizing' | 'shape'> & { placement: WidgetInstance['placement'] | 'workspace' },
   measured: { width: number; height: number },
   palette: Record<string, string>,
   workspace?: AppearanceShellState,

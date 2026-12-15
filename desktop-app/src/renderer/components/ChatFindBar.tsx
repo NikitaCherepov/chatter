@@ -1,3 +1,4 @@
+import { useChatWindow } from '../lib/chat-window-context';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
@@ -9,6 +10,7 @@ import s from '../pages/ChatPage.module.scss';
 type Matches = { query: string; results: CurrentChatMessageSearchResult[]; index: number };
 
 export function useChatFind(view: DesktopChatView, jump: (messageId: number) => void, clearHighlight: () => void) {
+  const window = useChatWindow();
   const chatId = view.getSnapshot().chatId;
   const inputRef = useRef<HTMLInputElement>(null);
   const draft = useChatDraft();

@@ -14,6 +14,16 @@
   font-size: calc(13px * var(--appearance-ui-scale, 1));
   transition: box-shadow 0.16s;
 }
+.window[data-widget-pane] {
+  position: relative;
+  z-index: auto;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+}
 .window[data-editing="true"] {
   box-shadow:
     0 0 0 1px color-mix(in srgb, var(--accent) 25%, transparent),
@@ -62,7 +72,7 @@
   position: fixed;
   right: 84px;
   top: 110px;
-  bottom: 20px;
+  max-height: calc(100vh - 130px);
   z-index: 67;
   overflow: auto;
   display: flex;
@@ -75,8 +85,15 @@
 .panel:empty {
   display: none;
 }
-.panel > .window {
+.panel .anchor {
+  display: flex;
+}
+.panel .window {
+  position: relative;
   pointer-events: auto;
+}
+.panel [data-embedded-widget] {
+  overscroll-behavior-y: auto;
 }
 .docked {
   position: fixed;

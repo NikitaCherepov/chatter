@@ -1,3 +1,4 @@
+import { useChatWindow } from '../lib/chat-window-context';
 import { useCallback, useEffect, useState, useSyncExternalStore, type ComponentProps } from 'react';
 import { AnimatePresence } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
@@ -69,6 +70,7 @@ export function ChatDialogs({
   dialogs, settings, attachments, roomInvites, resolveImageUrl, onDownload, onLogout, onDeleteChat, onDeleteImage,
 }: Props) {
   const { t } = useTranslation();
+  const window = useChatWindow();
   const { viewer, confirm, attach, invites, isFocused } = dialogs;
   const target = useSyncExternalStore(dialogs.settings.subscribe, dialogs.settings.read);
   const media = useSyncExternalStore(viewer.subscribe, viewer.read);

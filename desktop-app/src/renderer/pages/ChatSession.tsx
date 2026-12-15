@@ -12,6 +12,7 @@ import * as api from '../lib/api';
 import { useAuth } from '../lib/auth';
 import type { ChatLayout } from '../lib/chat-layout-schema';
 import { useChatPromptKey } from '../lib/chat-prompt-queries';
+import { useChatWindow } from '../lib/chat-window-context';
 import { useDesktopChatView, useDesktopChatValue, useDesktopChatAtom, type DesktopChatView } from '../lib/desktop-chat-view';
 import type { RoomStreamState } from '../lib/room-stream-state';
 import { ttsSubscribe, ttsGetPlaybackState } from '../lib/tts';
@@ -274,6 +275,13 @@ export function CompanionChat({ chatId, owner, layout, title, services, close, d
   }, [chatId, libraryJump, pendingMessageJumpRef]);
   const { desktopView, dialogs } = view;
   const { selectChat } = services;
+  const hostWindow = useChatWindow();
+  useEffect(() => {
+    if (hostWindow === window) return;
+    desktopView.focus();
+    hostWindow.addEventListener('focus', desktopView.focus);
+    return () => hostWindow.removeEventListener('focus', desktopView.focus);
+  }, [hostWindow, desktopView.focus]);
   const [fallbackTitle, setTitle] = useState('');
   useEffect(() => {
     if (title) return;

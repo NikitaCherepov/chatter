@@ -1,3 +1,4 @@
+import { useChatWindow } from '../lib/chat-window-context';
 import { useState, useCallback, useEffect, type MouseEvent, type CSSProperties } from 'react';
 import { useIsPresent } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
@@ -12,6 +13,7 @@ type Menu = Anchor & { kind: 'chat' | 'message' };
 type Action = (id: number) => void;
 
 export function useChatContextMenus(chatId: number | null) {
+  const { document } = useChatWindow();
   const [menu, setMenu] = useState<Menu | null>(null);
   const closeChatMenu = useCallback(() => setMenu(current => current?.kind === 'chat' ? null : current), []);
   const closeMsgMenu = useCallback(() => setMenu(current => current?.kind === 'message' ? null : current), []);

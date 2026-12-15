@@ -122,6 +122,15 @@ async function until(test){
  assert.equal(small.viewport_height,844);
  await tabs.control({action:'click_coordinates',agent,snapshot_id:small.snapshot_id,x:0.5,y:0.5});
  await until(()=>wc.executeJavaScript('window.clicked'));
+ const popup=new BrowserWindow({show:false,webPreferences:{sandbox:true}});
+ const page=tabs.pages.get(a.tab_id);
+ tabs.present(a.tab_id,'activity',true,{x:0,y:0,width:580,height:450},false,popup);
+ assert.ok(popup.contentView.children.includes(page.view));
+ assert.ok(!host.contentView.children.includes(page.view));
+ tabs.releaseHost(popup);
+ popup.destroy();
+ assert.ok(host.contentView.children.includes(page.view));
+ assert.equal(await wc.executeJavaScript('retained'),42);
  tabs.present(a.tab_id,'activity',false,undefined,true);
  const independent=await tabs.control({action:'new_tab',url:base+'/a',agent:peer});
  assert.notEqual(independent.tab_id,a.tab_id);
