@@ -2,6 +2,7 @@ import * as React from "react";
 import * as ReactDOM from "react-dom";
 import * as ReactDOMClient from "react-dom/client";
 import * as ReactJSX from "react/jsx-runtime";
+import { useSyncExternalStoreWithSelector } from "use-sync-external-store/with-selector";
 import type { AppearanceProject } from "../lib/appearance-project";
 import type { AppearanceShellState } from "../../main/appearance-shell-types";
 import { createWidgetWorkspaceBridge, readRuntimeRequest, type WidgetWorkspace } from "../lib/widget-workspace";
@@ -301,7 +302,7 @@ export function EmbeddedWidget(props: {
           send,
         },
       };
-      const components = {};
+      const components = { useSyncExternalStoreWithSelector };
       const sdk = createWidgetSdk(
         environment.window,
         environment.document,

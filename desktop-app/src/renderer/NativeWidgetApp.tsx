@@ -207,7 +207,10 @@ function NativeWidget({ instance, profile, scope, speech, speechSource }: {
   return (
     <section ref={ref} className={s.widget}>
       {failure
-        ? <div className={s.error} role="alert">{failure}<button type="button" onClick={() => setFailure('')}>{t('common.retry')}</button></div>
+        ? <div className={s.recovery} role="alert">
+            <span>{failure}</span>
+            <button type="button" onClick={() => setFailure('')}>{t('widgets.restart')}</button>
+          </div>
         : <EmbeddedWidget scope={scope} instanceId={instance.id} project={project} state={state} speechSource={speechSource}
             visible fillShape onFailure={setFailure} />}
     </section>

@@ -26,7 +26,10 @@ export function widgetSdkPlugin(): Plugin {
           // Pure host components can use the renderer's existing chunks. The SDK's
           // hooks, preload and stores must still be instantiated separately per widget.
           resolveId(source) {
-            if (source === '../renderer/components/MessageMarkdown' ||
+            // Let the renderer import the CJS selector shim. Inlining it here leaves
+            // require("react") in the virtual module served by Vite during development.
+            if (source === 'use-sync-external-store/with-selector' ||
+                source === '../renderer/components/MessageMarkdown' ||
                 source === '../renderer/components/Select' ||
                 source === '../renderer/components/ChatMessagesScroll' ||
                 source === './sortable-host' ||

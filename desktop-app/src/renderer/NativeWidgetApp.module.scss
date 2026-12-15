@@ -177,8 +177,8 @@
     &:hover, &:focus-visible { opacity: 1; }
   }
 }
-.error { padding: 12px; color: var(--error); overflow-wrap: anywhere; }
 .recovery {
+  overflow-wrap: anywhere;
   display: flex;
   box-sizing: border-box;
   block-size: 100%;

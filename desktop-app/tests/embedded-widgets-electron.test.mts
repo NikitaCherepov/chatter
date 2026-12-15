@@ -66,7 +66,14 @@ await build({
   configFile: false,
   root: directory,
   base: "./",
-  plugins: [widgetSdkPlugin()],
+  plugins: [widgetSdkPlugin(), {
+    name: "check-unbundled-widget-sdk",
+    transform(code, id) {
+      // Dev serves the SDK directly. The renderer's production build can hide a stray CommonJS import.
+      if (id === "\0widget-sdk")
+        assert.ok(!/\brequire\s*\(/.test(code), "Widget SDK must run without Node require in Vite dev");
+    },
+  }],
   logLevel: "error",
   resolve: {
     alias: ["react", "react-dom", "react-dom/client", "react/jsx-runtime"].map(
