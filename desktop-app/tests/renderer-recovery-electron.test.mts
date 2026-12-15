@@ -10,6 +10,10 @@ fs.writeFileSync(path.join(directory, 'recovery.cjs'), ts.transpileModule(
   fs.readFileSync(new URL('../src/main/renderer-recovery.ts', import.meta.url), 'utf8'),
   { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } },
 ).outputText);
+fs.writeFileSync(path.join(directory, 'preload.cjs'), ts.transpileModule(
+  fs.readFileSync(new URL('../src/main/native-widget-preload.ts', import.meta.url), 'utf8'),
+  { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } },
+).outputText);
 fs.writeFileSync(path.join(directory, 'main.cjs'), `
 const assert=require('node:assert/strict');
 const {app,BrowserWindow}=require('electron');
@@ -18,17 +22,20 @@ app.setPath('userData',require('node:path').join(__dirname,'user-data'));
 app.commandLine.appendSwitch('disable-gpu');
 const deadline=setTimeout(()=>{console.error('recovery test timed out');app.exit(1)},15000);
 app.whenReady().then(()=>{
- const window=new BrowserWindow({show:false,webPreferences:{backgroundThrottling:false,contextIsolation:true,nodeIntegration:false}});
+ const window=new BrowserWindow({show:false,webPreferences:{preload:require('node:path').join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false}});
  let loads=0,failures=0;
  const recovery=new RendererRecovery(window.webContents,{
-  intervalMs:50,timeoutMs:300,startupMs:5000,
+  intervalMs:100,
   onRecovery:state=>{failures++;assert.equal(state.safeMode,true);console.log('RECOVERY',state.reason)},
-  requestRestart:async()=>{throw Error('unexpected second failure')},
  });
  window.webContents.on('did-finish-load',()=>{
   loads++;
   if(loads===1){
-   setTimeout(()=>{void window.webContents.executeJavaScript('setTimeout(()=>{while(true){}},0);void 0').catch(()=>{})},100);
+   recovery.watch();
+   setTimeout(()=>{
+    assert.equal(failures,0,'healthy hidden widget should respond via preload');
+    void window.webContents.executeJavaScript('setTimeout(()=>{while(true){}},0);void 0').catch(()=>{});
+   },900);
   }else if(loads===2){
    setTimeout(async()=>{
     try{

@@ -6,6 +6,8 @@ import type { InteractiveInput, InteractivePlacement, InteractiveStatus } from '
 import type { AppearanceShellEvent, AppearanceShellState, AppearanceImageRequest, AppearanceBridgeRequest } from './appearance-shell-types';
 import type { LocalSpeechProcessId, DownloadableSpeechId } from './local-speech-catalog';
 
+ipcRenderer.on('renderer:probe', (_event, sequence: number) => ipcRenderer.send('renderer:alive', sequence));
+
 contextBridge.exposeInMainWorld('electronAPI', {
   configureSpeechWarmup: (settings: import('./speech-warmup').SpeechWarmupSettings) =>
     ipcRenderer.invoke('tts:configure-warmup', settings),

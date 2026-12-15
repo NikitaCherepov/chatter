@@ -152,6 +152,7 @@ export class EmbeddedWidgets {
     private readAsset: (url: string) => { data: Uint8Array; mimeType: string },
     private nativeTools?: WidgetNativeTools,
     private preparePackages?: (project: AppearanceProject) => Promise<import('./appearance-packages').AppearancePackageBundle | undefined>,
+    private watchOwner?: (owner: WebContents) => (() => void) | undefined,
   ) {}
   async prepareAsync(owner: WebContents, project: AppearanceProject, storageId?: string, identity?: { scope: string; instanceId: string }, storage = this.storage) {
     const packages = await this.preparePackages?.(project);
@@ -193,7 +194,9 @@ export class EmbeddedWidgets {
       };
       owner.on("destroyed", close);
       owner.on("did-start-navigation", navigate);
+      const stopWatching = this.watchOwner?.(owner);
       this.owners.set(owner, () => {
+        stopWatching?.();
         owner.removeListener("destroyed", close);
         owner.removeListener("did-start-navigation", navigate);
       });

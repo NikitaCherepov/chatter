@@ -58,7 +58,7 @@ function ChangePasswordRoute() {
 }
 
 export function App() {
-  return <RendererRecoveryProvider><AppContent /></RendererRecoveryProvider>;
+  return <AuthProvider><RendererRecoveryProvider><AppContent /></RendererRecoveryProvider></AuthProvider>;
 }
 function AppContent() {
   const recovery = useRendererRecovery();
@@ -73,8 +73,8 @@ function AppContent() {
   }, []);
 
   return (
-    <AuthProvider>
-      <NativeWidgetSession ready={recovery.ready} safeMode={recovery.safeMode} />
+    <>
+      <NativeWidgetSession ready={recovery.ready} />
       {recovery.ready && !recovery.safeMode && <AppearanceController />}
       <div className={s.appShell}>
         <CustomTitleBar />
@@ -109,13 +109,14 @@ function AppContent() {
       <NotificationHost theme={resolvedTheme} />
       <AnnouncementOverlay />
       <UpdateListener />
-    </AuthProvider>
+    </>
   );
 }
 
-function NativeWidgetSession({ ready, safeMode }: { ready: boolean; safeMode: boolean }) {
+// Native widgets recover in their own windows, independently of the chat renderer.
+function NativeWidgetSession({ ready }: { ready: boolean }) {
   const { user, initialized } = useAuth();
-  const scope = user && !user.must_change_password && !safeMode
+  const scope = user && !user.must_change_password
     ? JSON.stringify([api.API_BASE, user.id])
     : null;
   useEffect(() => {

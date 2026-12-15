@@ -26,7 +26,8 @@ import { widgetPlacementOptions } from './widget-placements';
 import { WIDGET_PRESETS, WIDGET_SHAPES, normalizeWidgetShape, widgetPreset, type WidgetShape } from './widget-shape';
 import {ThemeToolHosts} from './theme-tool-hosts';
 import {TOOL_CATALOG} from './tool-surfaces-types';
-import { app, BrowserWindow, clipboard, desktopCapturer, dialog, ipcMain, Menu, Notification, protocol, screen, session, shell, Tray, type OpenDialogOptions } from 'electron';
+import { app, BrowserWindow, clipboard, desktopCapturer, dialog, ipcMain, Menu, Notification, powerMonitor, protocol, screen, session, shell, Tray, type OpenDialogOptions } from 'electron';
+import { normalRendererState, RendererRecovery } from './renderer-recovery';
 import { autoUpdater } from 'electron-updater';
 import { ThemeStorage } from './theme-storage';
 import {safeStorage} from 'electron';
@@ -94,17 +95,38 @@ function themeStore(owner: Electron.WebContents) {
   owner.once('destroyed', () => { close(); if (localAppearanceStore === entry) localAppearanceStore = undefined; });
   return store;
 }
-// Main UI watchdog is disabled pending a reliable responsiveness probe.
-const disabledRendererRecoveryState = { safeMode: false, reason: null, recoveredAt: null };
+const widgetRecovery = new WeakMap<Electron.WebContents, RendererRecovery>();
+function watchWidgetOwner(owner: Electron.WebContents) {
+  // Captures and isolated shells have their own timeouts.
+  if (owner !== mainWindow?.webContents && !nativeWidgets.owns(owner)) return;
+  let recovery = widgetRecovery.get(owner);
+  if (!recovery) {
+    recovery = new RendererRecovery(owner, {
+      onRecovery: state => {
+        console.warn('[widgets] recovering renderer', owner.id, state.reason);
+        embeddedWidgets.releaseOwner(owner);
+        closeWidgetPreviewStorage(owner);
+        interactivePreviews.stopOwner(owner);
+      },
+    });
+    widgetRecovery.set(owner, recovery);
+  }
+  recovery.watch();
+  return recovery.dispose;
+}
+
 ipcMain.handle('renderer:recovery-state', event => {
   assertTrustedIpcSender(event);
   if (event.sender !== mainWindow?.webContents) throw Error('renderer_recovery_unavailable');
-  return { ...disabledRendererRecoveryState };
+  return widgetRecovery.get(event.sender)?.getState() ?? normalRendererState;
 });
 ipcMain.handle('renderer:recovery-enable', event => {
-  assertTrustedIpcSender(event);
-  if (event.sender !== mainWindow?.webContents) throw Error('renderer_recovery_unavailable');
-  return { ...disabledRendererRecoveryState };
+  if (nativeWidgets.owns(event.sender)) assertNativeWidgetSender(event);
+  else {
+    assertTrustedIpcSender(event);
+    if (event.sender !== mainWindow?.webContents) throw Error('renderer_recovery_unavailable');
+  }
+  return widgetRecovery.get(event.sender)?.enableCustomUi() ?? normalRendererState;
 });
 let localWidgets:WidgetStore|undefined;
 let nativeWidgetScope: string | null = null;
@@ -319,7 +341,7 @@ const themeToolHosts = new ThemeToolHosts({
 const themeStorage = new ThemeStorage(path.join(app.getPath('userData'), 'theme-state'));
 const widgetNativeTools = new WidgetNativeTools(themeToolHosts);
 const embeddedWidgets = new EmbeddedWidgets(themeStorage,
-  url => widgetStore(mainWindow!.webContents).projects.readAsset(url), widgetNativeTools, project => appearancePackages.prepare(project));
+  url => widgetStore(mainWindow!.webContents).projects.readAsset(url), widgetNativeTools, project => appearancePackages.prepare(project), watchWidgetOwner);
 const widgetCaptures = new WidgetCaptures({
   embedded: embeddedWidgets, storage: themeStorage, store: widgetStore,
   create: (width, height) => {
@@ -498,7 +520,8 @@ ipcMain.handle('widgets:sync-native', (event, scope: string | null) => {
 });
 ipcMain.handle('widgets:native-state', event => {
   assertNativeWidgetSender(event);
-  return nativeWidgets.state(event.sender);
+  const state = nativeWidgets.state(event.sender);
+  return state && widgetRecovery.get(event.sender)?.getState().safeMode ? { ...state, safeMode: true } : state;
 });
 ipcMain.handle('widgets:native-review-update', (event, id: string) => {
   assertNativeWidgetSender(event);
@@ -4280,6 +4303,12 @@ if (!hasSingleInstanceLock) {
   app.on('second-instance', () => showMainWindow());
 
   app.whenReady().then(() => {
+    powerMonitor.on('suspend', () => {
+      for (const window of BrowserWindow.getAllWindows()) widgetRecovery.get(window.webContents)?.pause();
+    });
+    powerMonitor.on('resume', () => {
+      for (const window of BrowserWindow.getAllWindows()) widgetRecovery.get(window.webContents)?.resume();
+    });
     if (process.platform === 'win32') {
       app.setAppUserModelId('com.ncherepov.chatter');
     }

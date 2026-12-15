@@ -3097,6 +3097,7 @@
   "help": "Add content in a floating window or a collapsible panel. Chatter manages placement and size. Projects can be edited on disk.",
   "add": "Add to screen",
   "instances": "Added instances",
+  "stopped": "Widget stopped after a failure",
   "remove": "Remove from screen",
   "deleteProjectTitle": "Delete “{{name}}”?",
   "importZip": "Import widget",

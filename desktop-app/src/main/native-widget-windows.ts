@@ -21,6 +21,7 @@ export type NativeWidgetState = {
   speech?: NativeWidgetSpeechUpdate;
   manualSize?: boolean;
   supportsWindowMove?: boolean;
+  safeMode?: boolean;
 };
 
 type NativeBounds = Rectangle & { manualSize?: boolean };

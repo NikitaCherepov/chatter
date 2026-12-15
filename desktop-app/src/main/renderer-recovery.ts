@@ -1,47 +1,34 @@
 import type { WebContents } from "electron";
 
-export type RendererRecoveryReason =
-  "watchdog" | "renderer-gone" | "startup-timeout";
+export type RendererRecoveryReason = "watchdog" | "renderer-gone";
 export type RendererRecoveryState = {
   safeMode: boolean;
   reason: RendererRecoveryReason | null;
   recoveredAt: number | null;
 };
 
-/** Owned by Electron main: a blocked renderer cannot block its own recovery timer. */
+export const normalRendererState: RendererRecoveryState = {
+  safeMode: false,
+  reason: null,
+  recoveredAt: null,
+};
+
+/** One monitor per window, armed only while it hosts embedded widget code. */
 export class RendererRecovery {
   private interval?: ReturnType<typeof setInterval>;
-  private deadline?: ReturnType<typeof setTimeout>;
-  private generation = 0;
-  private loaded = false;
+  private watching = false;
   private paused = false;
-  private disposed = false;
-  private recovering = false;
-  private ownTermination = false;
-  private automaticRestarts = 0;
-  private state: RendererRecoveryState = {
-    safeMode: false,
-    reason: null,
-    recoveredAt: null,
-  };
+  private sequence = 0;
+  private answered = 0;
+  private state = normalRendererState;
 
   constructor(
     private contents: WebContents,
     private options: {
       onRecovery: (state: RendererRecoveryState) => void;
-      requestRestart: () => Promise<boolean>;
       intervalMs?: number;
-      timeoutMs?: number;
-      startupMs?: number;
     },
-  ) {
-    contents.on("did-start-loading", this.loading);
-    contents.on("did-finish-load", this.ready);
-    contents.on("render-process-gone", this.gone);
-    contents.on("unresponsive", this.probe);
-    contents.on("destroyed", this.dispose);
-    this.loading();
-  }
+  ) {}
 
   getState = (): RendererRecoveryState => ({ ...this.state });
   enableCustomUi = () => {
@@ -49,73 +36,37 @@ export class RendererRecovery {
     return this.getState();
   };
 
-  private clear() {
-    this.generation++;
-    clearInterval(this.interval);
-    clearTimeout(this.deadline);
-    this.interval = undefined;
-    this.deadline = undefined;
+  watch() {
+    if (this.watching || this.contents.isDestroyed()) return;
+    this.watching = true;
+    this.contents.on("render-process-gone", this.gone);
+    this.contents.once("destroyed", this.dispose);
+    this.contents.ipc.on("renderer:alive", this.alive);
+    if (!this.paused) this.resume();
   }
-  private loading = () => {
-    this.clear();
-    this.loaded = false;
-    if (this.disposed || this.paused) return;
-    this.deadline = setTimeout(() => {
-      void this.fail("startup-timeout");
-    }, this.options.startupMs ?? 30000);
+
+  private alive = (event: Electron.IpcMainEvent, sequence: number) => {
+    // A reply may be a tick late, but a previous mount cannot reset this watch.
+    if (event.senderFrame === this.contents.mainFrame && Number.isSafeInteger(sequence)
+      && sequence > this.answered && sequence <= this.sequence) this.answered = sequence;
   };
-  private ready = () => {
-    this.clear();
-    this.loaded = true;
-    this.ownTermination = false;
-    if (this.disposed || this.paused) return;
-    this.interval = setInterval(this.probe, this.options.intervalMs ?? 3000);
-  };
+
   private probe = () => {
-    if (
-      this.disposed ||
-      this.paused ||
-      this.recovering ||
-      !this.loaded ||
-      this.deadline ||
-      this.contents.isDestroyed()
-    )
-      return;
-    const generation = this.generation;
-    this.deadline = setTimeout(() => {
+    if (this.contents.isDestroyed()) return;
+    // Count actual unanswered round trips, not elapsed wall time. One long
+    // main-process stall or a slow document load cannot exhaust the budget.
+    if (this.sequence - this.answered >= 4) {
       void this.fail("watchdog");
-    }, this.options.timeoutMs ?? 10000);
-    // Same health check as isolated shells. No application data/code is evaluated.
-    void this.contents
-      .executeJavaScript("void 0")
-      .then(() => {
-        if (this.generation !== generation || this.disposed) return;
-        clearTimeout(this.deadline);
-        this.deadline = undefined;
-      })
-      .catch(() => {
-        if (this.generation === generation && !this.disposed)
-          void this.fail("renderer-gone");
-      });
-  };
-  private gone = () => {
-    if (this.ownTermination) {
-      this.ownTermination = false;
       return;
     }
-    if (!this.paused && !this.disposed) void this.fail("renderer-gone");
+    this.contents.send("renderer:probe", ++this.sequence);
   };
+
+  private gone = () => { void this.fail("renderer-gone"); };
+
   private async fail(reason: RendererRecoveryReason) {
-    if (
-      this.disposed ||
-      this.paused ||
-      this.recovering ||
-      this.contents.isDestroyed()
-    )
-      return;
-    this.recovering = true;
-    this.clear();
-    this.loaded = false;
+    if (!this.watching || this.contents.isDestroyed()) return;
+    this.dispose();
     this.state = { safeMode: true, reason, recoveredAt: Date.now() };
     try {
       try {
@@ -124,9 +75,7 @@ export class RendererRecovery {
         console.error("[renderer-recovery] optional UI cleanup failed", error);
       }
       if (reason !== "renderer-gone") {
-        this.ownTermination = true;
-        // Termination is asynchronous. Reloading before the old renderer exits
-        // can leave the replacement navigation stuck in the dying process.
+        // Wait for the old process to exit before navigating the same window.
         await new Promise<void>((resolve) => {
           const finish = () => {
             clearTimeout(timer);
@@ -142,40 +91,31 @@ export class RendererRecovery {
           }
         });
       }
-      // One automatic retry per window lifetime. Repeated failures require a
-      // native main-process dialog; a broken app cannot spin in a reload loop.
-      const restart =
-        this.automaticRestarts === 0 || (await this.options.requestRestart());
-      if (this.disposed || this.contents.isDestroyed()) return;
-      if (restart) {
-        this.automaticRestarts++;
-        this.contents.reload();
-      }
+      // Safe mode prevents a reload loop. Only an explicit retry mounts widgets again.
+      if (!this.contents.isDestroyed()) this.contents.reload();
     } catch (error) {
       console.error("[renderer-recovery] recovery failed", error);
-    } finally {
-      this.recovering = false;
     }
   }
 
   pause = () => {
     this.paused = true;
-    this.clear();
+    clearInterval(this.interval);
+    this.interval = undefined;
   };
   resume = () => {
-    if (!this.paused || this.disposed) return;
     this.paused = false;
-    if (this.loaded) this.ready();
-    else this.loading();
+    if (!this.watching || this.interval) return;
+    this.answered = this.sequence;
+    this.interval = setInterval(this.probe, this.options.intervalMs ?? 3000);
   };
   dispose = () => {
-    if (this.disposed) return;
-    this.disposed = true;
-    this.clear();
-    this.contents.removeListener("did-start-loading", this.loading);
-    this.contents.removeListener("did-finish-load", this.ready);
+    if (!this.watching) return;
+    this.watching = false;
+    clearInterval(this.interval);
+    this.interval = undefined;
     this.contents.removeListener("render-process-gone", this.gone);
-    this.contents.removeListener("unresponsive", this.probe);
     this.contents.removeListener("destroyed", this.dispose);
+    this.contents.ipc.removeListener("renderer:alive", this.alive);
   };
 }

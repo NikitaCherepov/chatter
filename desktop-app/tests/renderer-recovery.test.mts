@@ -7,77 +7,85 @@ const { RendererRecovery } = createRequire(import.meta.url)('../src/main/rendere
 class Contents extends EventEmitter {
   reloads = 0;
   kills = 0;
-  probes = 0;
-  reply: () => Promise<unknown> = () => Promise.resolve();
+  sequence = 0;
+  mainFrame = {};
+  ipc = new EventEmitter();
   isDestroyed = () => false;
-  executeJavaScript = (source: string) => { assert.equal(source, 'void 0'); this.probes++; return this.reply(); };
-  forcefullyCrashRenderer = () => { this.kills++; this.emit('render-process-gone'); };
-  reload = () => { this.reloads++; this.emit('did-start-loading'); };
+  send(channel: string, sequence: number) {
+    assert.equal(channel, 'renderer:probe');
+    this.sequence = sequence;
+  }
+  reply(sequence = this.sequence, senderFrame = this.mainFrame) {
+    this.ipc.emit('renderer:alive', { senderFrame }, sequence);
+  }
+  forcefullyCrashRenderer() { this.kills++; this.emit('render-process-gone'); }
+  reload() { this.reloads++; }
 }
-const flush = async () => { await Promise.resolve(); await Promise.resolve(); };
+
 function fixture(t: any) {
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
   const contents = new Contents(), failures: any[] = [];
-  let prompts = 0;
   const recovery = new RendererRecovery(contents as any, {
-    intervalMs: 10, timeoutMs: 40, startupMs: 100,
-    onRecovery: state => failures.push(state),
-    requestRestart: async () => { prompts++; return false; },
+    intervalMs: 10, onRecovery: state => failures.push(state),
   });
   t.after(() => recovery.dispose());
-  return { contents, recovery, failures, prompts: () => prompts };
+  return { contents, recovery, failures, tick: (ms: number) => t.mock.timers.tick(ms) };
 }
-test('healthy checks do not reload; navigation invalidates a late probe', async t => {
-  const { contents, failures } = fixture(t);
-  contents.emit('did-finish-load');
-  t.mock.timers.tick(10); await flush();
-  assert.equal(contents.probes, 1);
-  assert.equal(contents.reloads, 0);
-  let reject!: (e: Error) => void;
-  contents.reply = () => new Promise((_resolve, fail) => { reject = fail; });
-  t.mock.timers.tick(10);
+
+test('only widget owners are probed, including during document loads and after a short stall', t => {
+  const { contents, recovery, tick } = fixture(t);
+  tick(1000);
+  assert.equal(contents.sequence, 0);
+  recovery.watch();
+  recovery.watch();
   contents.emit('did-start-loading');
-  contents.emit('did-finish-load');
-  reject(Error('old document')); await flush();
-  assert.equal(failures.length, 0);
+  for (let i = 0; i < 10; i++) { tick(40); contents.reply(); }
+  for (let i = 0; i < 6; i++) { tick(10); contents.reply(contents.sequence - 1); }
+  assert.equal(contents.sequence, 46);
+  assert.equal(contents.kills, 0);
+  recovery.dispose();
+  tick(100);
+  assert.equal(contents.sequence, 46);
+  assert.equal(contents.ipc.listenerCount('renderer:alive'), 0);
 });
-test('hung JS is killed externally, safe mode precedes reload, repeated faults do not loop', async t => {
-  const { contents, recovery, failures, prompts } = fixture(t);
-  contents.reply = () => new Promise(() => {});
-  contents.emit('did-finish-load');
-  t.mock.timers.tick(10);
-  t.mock.timers.tick(40); await flush();
+
+test('missing responses recover once, ignoring replies from a previous mount or subframe', async t => {
+  const { contents, recovery, failures, tick } = fixture(t);
+  recovery.watch(); tick(10);
+  const old = contents.sequence;
+  recovery.dispose(); recovery.watch();
+  tick(40);
+  contents.reply(old);
+  contents.reply(contents.sequence, {});
+  assert.equal(contents.kills, 0);
+  tick(10); await Promise.resolve();
   assert.equal(contents.kills, 1);
   assert.equal(contents.reloads, 1);
-  assert.equal(recovery.getState().safeMode, true);
   assert.equal(failures[0].reason, 'watchdog');
-  contents.emit('did-finish-load');
-  // Restoring optional UI is explicit and never resets the restart budget.
-  assert.equal(recovery.enableCustomUi().safeMode, false);
-  t.mock.timers.tick(10); t.mock.timers.tick(40); await flush();
-  assert.equal(prompts(), 1);
-  assert.equal(contents.reloads, 1);
   assert.equal(recovery.getState().safeMode, true);
+  contents.emit('did-finish-load'); tick(1000);
+  assert.equal(contents.kills, 1);
+  assert.equal(recovery.enableCustomUi().safeMode, false);
+  recovery.watch(); tick(50); await Promise.resolve();
+  assert.equal(contents.reloads, 2);
 });
-test('paused computer cannot trigger recovery; disposal removes monitoring', async t => {
-  const { contents, recovery, failures } = fixture(t);
-  contents.reply = () => new Promise(() => {});
-  contents.emit('did-finish-load'); t.mock.timers.tick(10);
-  recovery.pause(); t.mock.timers.tick(100000); await flush();
+
+test('sleep clears missed checks and closing a window stops monitoring', t => {
+  const { contents, recovery, failures, tick } = fixture(t);
+  recovery.watch(); tick(40);
+  recovery.pause(); tick(100000);
+  recovery.resume(); tick(40); contents.reply();
+  contents.emit('destroyed');
+  tick(100000); contents.emit('render-process-gone');
   assert.equal(failures.length, 0);
-  recovery.resume(); t.mock.timers.tick(10); t.mock.timers.tick(40); await flush();
-  assert.equal(contents.reloads, 1);
-  recovery.dispose();
-  t.mock.timers.tick(100000); contents.emit('render-process-gone'); await flush();
-  assert.equal(contents.reloads, 1);
 });
-test('startup hang and renderer crash recover even before a normal heartbeat', async t => {
-  const { contents, recovery, failures } = fixture(t);
-  t.mock.timers.tick(100); await flush();
-  assert.equal(failures[0].reason, 'startup-timeout');
+
+test('a crashed widget renderer is already gone and must not be killed twice', () => {
+  const contents = new Contents();
+  const recovery = new RendererRecovery(contents as any, { onRecovery() {} });
+  recovery.watch();
+  contents.emit('render-process-gone');
   assert.equal(contents.reloads, 1);
-  contents.emit('did-finish-load');
-  contents.emit('render-process-gone'); await flush();
+  assert.equal(contents.kills, 0);
   assert.equal(recovery.getState().reason, 'renderer-gone');
-  assert.equal(contents.reloads, 1);
 });

@@ -7,6 +7,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
+import { useAuth } from "../lib/auth";
 import type { RendererRecoveryState } from "../../main/renderer-recovery";
 
 const normal: RendererRecoveryState = {
@@ -23,6 +24,7 @@ export function RendererRecoveryProvider({
   children: ReactNode;
 }) {
   const { t } = useTranslation();
+  const { initialized, user } = useAuth();
   const [state, setState] = useState({
     ...normal,
     safeMode: !!window.electronAPI?.rendererRecoveryState,
@@ -45,11 +47,15 @@ export function RendererRecoveryProvider({
     };
   }, []);
   useEffect(() => {
-    if (!state.ready || !state.safeMode) return;
+    // NotificationHost clears the old queue when the account scope changes.
+    if (!initialized || !user?.id || !state.ready || !state.safeMode) return;
     toast.warning(t("rendererRecovery.title"), {
       id: "renderer-recovery",
       duration: Infinity,
       closeButton: false,
+      dismissible: false,
+      style: { display: "grid", gridTemplateColumns: "auto minmax(0, 1fr)" },
+      actionButtonStyle: { gridColumn: 2, margin: 0, justifySelf: "start", whiteSpace: "normal" },
       description: t("rendererRecovery.description"),
       action: {
         label: t("rendererRecovery.restore"),
@@ -67,6 +73,6 @@ export function RendererRecoveryProvider({
     return () => {
       toast.dismiss("renderer-recovery");
     };
-  }, [state.ready, state.safeMode, t]);
+  }, [initialized, user?.id, state.ready, state.safeMode, t]);
   return <Context.Provider value={state}>{children}</Context.Provider>;
 }

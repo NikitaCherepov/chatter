@@ -952,6 +952,12 @@ Both values are propagated through `SubagentContext` in `runner.ts` and applied 
 | `lib/api.ts` | `getSubagentModel()` / `setSubagentModel()` / `getSubagentReasoningLevel()` / `setSubagentReasoningLevel()` |
 | `components/SettingsModal.tsx` | Subagent model selector + reasoning level slider |
 
+## Widget recovery
+
+`EmbeddedWidgets` arms one `RendererRecovery` per window from the first mounted module until the last release. Electron main probes the isolated preload every three seconds. Four missed replies or a renderer crash put that window into safe mode. Sleep pauses the checks. Captures and isolated appearance shells keep their own timeouts.
+
+Embedded widgets share the chat renderer. A blocked main window reloads with its custom appearance and embedded widgets paused until the user restores them. A reload ends live terminal sessions. Desktop, taskbar and tray windows recover independently and offer a retry. The saved layout and widget storage stay intact.
+
 ## ChatPage Messages
 
 [ChatPage](src/renderer/pages/ChatPage.tsx) coordinates one desktop view per server, account and view ID. Keep chat selection, workspace tabs and layout here. Components live in `src/renderer/components/` and hooks in `src/renderer/lib/`.

@@ -6,7 +6,10 @@ function subscribe<T>(channel: string, callback: (event: T) => void) {
   return () => ipcRenderer.removeListener(channel, listener);
 }
 
+ipcRenderer.on('renderer:probe', (_event, sequence: number) => ipcRenderer.send('renderer:alive', sequence));
+
 contextBridge.exposeInMainWorld('electronAPI', {
+  rendererRecoveryEnable: () => ipcRenderer.invoke('renderer:recovery-enable'),
   platform: process.platform,
   nativeWidgetState: () => ipcRenderer.invoke('widgets:native-state'),
   reviewNativeWidgetUpdate: (id: string) => ipcRenderer.invoke('widgets:native-review-update', id),

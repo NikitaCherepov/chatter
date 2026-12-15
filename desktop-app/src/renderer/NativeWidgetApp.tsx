@@ -17,6 +17,13 @@ export function NativeWidgetApp() {
   const [speech, setSpeech] = useState<NativeWidgetSpeechUpdate | undefined>(undefined);
   const speechFeed = useMemo(createNativeWidgetSpeechFeed, []);
   const [resizing, setResizing] = useState(false);
+  const [retryFailed, setRetryFailed] = useState(false);
+  const retry = async () => {
+    try {
+      await window.electronAPI.rendererRecoveryEnable();
+      setState(current => current && { ...current, safeMode: false });
+    } catch { setRetryFailed(true); }
+  };
   const scope = state?.scope;
   const grouped = state?.placement === 'tray' && state.instances.length > 1;
   const speechSource = useMemo(() => scope ? speechFeed.source(scope) : undefined, [speechFeed, scope]);
@@ -84,8 +91,11 @@ export function NativeWidgetApp() {
                 event.preventDefault();
                 openPlacementMenu(instance.id);
               }}>
-              <NativeWidget instance={instance} profile={profile} scope={state.scope}
-                speech={speech?.scope === state.scope ? speech.value : null} speechSource={speechSource} />
+              {state.safeMode ? <div className={s.recovery} role="alert">
+                <span>{t(retryFailed ? 'rendererRecovery.restoreError' : 'widgets.stopped')}</span>
+                <button type="button" onClick={retry}>{t('widgets.restart')}</button>
+              </div> : <NativeWidget instance={instance} profile={profile} scope={state.scope}
+                speech={speech?.scope === state.scope ? speech.value : null} speechSource={speechSource} />}
               {state.placement !== 'tray' && <MoveWidget nativeDrag={!state.supportsWindowMove || typeof window.electronAPI.moveNativeWidget !== 'function'} />}
               {pending && state.placement !== 'tray' && <WidgetUpdateButton className={s.update} onClick={() => void window.electronAPI.reviewNativeWidgetUpdate(instance.id)} />}
               {state.placement === 'tray' && <div className={s.controls}>
