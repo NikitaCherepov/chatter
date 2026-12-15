@@ -7,7 +7,11 @@ import type { SavedTranscript, TranscriptData, TranscriptEntry } from './voice-t
 export const transcriptScheme = 'chatter-transcript';
 const validId = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
 const audioExtension = /^\.(mp3|wav|flac|ogg)$/;
-const omitCues = ({ cues, ...entry }: SavedTranscript): TranscriptEntry => entry;
+const omitCues = ({ cues, translations, ...entry }: SavedTranscript): TranscriptEntry => entry;
+const translationFile = /^translation-([a-z]{2,3})\.json$/;
+const validTexts = (texts: unknown, length: number): texts is string[] =>
+  Array.isArray(texts) && texts.length > 0 && texts.length <= length &&
+  texts.every(text => typeof text === 'string' && text.trim().length > 0);
 
 function account(scope: string) {
   const [base, user] = JSON.parse(scope);
@@ -40,7 +44,7 @@ export class TranscriptArchive {
     return path;
   }
 
-  async open(scope: string, id: string): Promise<SavedTranscript> {
+  private async original(scope: string, id: string): Promise<SavedTranscript> {
     const hash = account(scope);
     const dir = await this.recordFolder(hash, id);
     const file = join(dir, 'transcript.json');
@@ -54,12 +58,40 @@ export class TranscriptArchive {
     return { ...data, audioUrl };
   }
 
+  async open(scope: string, id: string): Promise<SavedTranscript> {
+    const record = await this.original(scope, id);
+    const dir = await this.recordFolder(account(scope), id);
+    const translations: Record<string, string[]> = {};
+    for (const file of await fs.readdir(dir, { withFileTypes: true })) {
+      const language = translationFile.exec(file.name)?.[1];
+      if (!language || !file.isFile()) continue;
+      try {
+        const data = JSON.parse(await fs.readFile(join(dir, file.name), 'utf8'));
+        if (data.id === id && validTexts(data.texts, record.cues.length)) translations[language] = data.texts;
+      } catch { /* A damaged translation must not hide the original. */ }
+    }
+    return { ...record, translations };
+  }
+
+  async saveTranslation(scope: string, id: string, language: string, texts: string[]) {
+    if (typeof language !== 'string' || !/^[a-z]{2,3}$/.test(language)) throw Error('transcript_language');
+    const record = await this.original(scope, id);
+    if (!validTexts(texts, record.cues.length)) throw Error('transcript_translation');
+    const dir = await this.recordFolder(account(scope), id);
+    const file = join(dir, 'translation-' + language + '.json');
+    const temp = file + '.' + randomUUID() + '.part';
+    try {
+      await fs.writeFile(temp, JSON.stringify({ id, texts }), { flag: 'wx' });
+      await fs.rename(temp, file);
+    } finally { await fs.rm(temp, { force: true }).catch(() => {}); }
+  }
+
   async list(scope: string) {
     const rows: TranscriptEntry[] = [];
     for (const id of await fs.readdir(await this.folder(scope))) {
       if (!validId.test(id)) continue;
       // A damaged or incomplete entry must not hide the rest of the library.
-      try { rows.push(omitCues(await this.open(scope, id))); } catch { continue; }
+      try { rows.push(omitCues(await this.original(scope, id))); } catch { continue; }
     }
     return rows.sort((a, b) => b.createdAt - a.createdAt);
   }
@@ -81,12 +113,15 @@ export class TranscriptArchive {
     } catch {
       await fs.rm(audio + '.part', { force: true }).catch(() => {});
     }
-    return omitCues(await this.open(scope, id));
+    return omitCues(await this.original(scope, id));
   }
 
   async remove(scope: string, id: string) {
-    const { name } = await this.open(scope, id);
+    const { name, translations } = await this.open(scope, id);
     const dir = await this.recordFolder(account(scope), id);
+    for (const language of Object.keys(translations ?? {})) {
+      await fs.rm(join(dir, 'translation-' + language + '.json'), { force: true });
+    }
     await fs.rm(join(dir, 'audio' + extname(name).toLowerCase()), { force: true });
     await fs.unlink(join(dir, 'transcript.json'));
     // Never delete files the user may have added to this folder.

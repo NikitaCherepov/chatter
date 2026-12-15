@@ -1,9 +1,9 @@
 import { useEffect, useSyncExternalStore } from 'react';
-import { API_BASE, captureDesktopRequestScope } from './api';
+import { API_BASE, ApiError, apiFetch, captureDesktopRequestScope } from './api';
 import { getSpeechRecognitionLanguage, getSpeechRecognitionSource } from './speechRecognition';
 import { transcribeWavOnServer } from './transcription';
 import type { TranscriptCue, TranscriptFormat } from './transcript';
-import type { AudioFileOptions, SavedTranscript, TranscriptEntry } from '../../main/voice-transcription-contract';
+import type { AudioFileOptions, SavedTranscript, TranscriptEntry, TranscriptTranslations } from '../../main/voice-transcription-contract';
 
 type State = AudioFileOptions & {
   file: File | null;
@@ -17,11 +17,17 @@ type State = AudioFileOptions & {
   elapsed: number;
   processed: number;
   cues: TranscriptCue[];
+  translations: TranscriptTranslations;
+  target: string;
+  translated: boolean;
+  translating: boolean;
+  translationError?: string;
   error?: string;
 };
 
 const empty = { status: 'ready', started: 0, elapsed: 0, processed: 0, error: undefined,
-  saved: null, saving: false, saveFailed: false } as const;
+  saved: null, saving: false, saveFailed: false, translations: {}, target: '', translated: false,
+  translating: false, translationError: undefined } as const;
 
 function archiveScope() {
   try {
@@ -59,6 +65,57 @@ function createSession() {
       update({ saved });
     } catch { update({ saveFailed: true }); }
     finally { update({ saving: false }); }
+  }
+  async function translate(target: string, model: string) {
+    const { saved, cues, translations } = state;
+    const archive = window.electronAPI.transcripts;
+    if (active || !current() || !scope || !saved || !archive?.saveTranslation || !cues.length) return;
+    let texts = translations[target] ?? [];
+    if (texts.length === cues.length) {
+      update({ target, translated: true, translationError: undefined });
+      return;
+    }
+    const controller = active = new AbortController();
+    const { signal } = controller;
+    update({ target, translating: true, translated: false, translationError: undefined });
+    try {
+      while (current() && texts.length < cues.length) {
+        signal.throwIfAborted();
+        const offset = texts.length;
+        const lines: string[] = [];
+        let size = 0;
+        for (const cue of cues.slice(offset, offset + 24)) {
+          if (lines.length && size + cue.text.length > 3200) break;
+          lines.push(cue.text);
+          size += cue.text.length;
+        }
+        const previous = texts.slice(-2).map((translation, i) => ({
+          source: cues[Math.max(0, offset - 2) + i].text.slice(-500), translation: translation.slice(-500),
+        }));
+        const result = await apiFetch<{ lines: string[] }>('/api/v1/transcription/translate', {
+          method: 'POST', signal, body: JSON.stringify({
+            language: target, preferred_model: model, lines, previous,
+            next: cues[offset + lines.length]?.text.slice(0, 500) ?? '',
+          }),
+        }, current);
+        signal.throwIfAborted();
+        if (!current()) return;
+        if (!Array.isArray(result.lines) || result.lines.length !== lines.length ||
+            !result.lines.every(line => typeof line === 'string' && line.trim())) throw Error('translation_incomplete');
+        texts = texts.concat(result.lines);
+        try { await archive.saveTranslation(scope, saved.id, target, texts); }
+        catch { update({ translationError: 'translationSaveFailed' }); return; }
+        update({ translations: { ...translations, [target]: texts }, translated: texts.length === cues.length });
+      }
+    } catch (error) {
+      if (!signal.aborted && current()) update({ translationError:
+        error instanceof ApiError && error.status === 429 ? 'translationQuota' :
+        error instanceof ApiError && error.status === 404 ? 'translationBackend' :
+        error instanceof Error && error.message === 'translation_incomplete' ? 'translationIncomplete' : 'translationFailed' });
+    } finally {
+      active = undefined;
+      update({ translating: false });
+    }
   }
   async function start() {
     const { file, engine, language } = state;
@@ -106,10 +163,12 @@ function createSession() {
     }
   }
   return {
-    current, start, stop, update, save, scope,
-    restore({ cues, ...saved }: SavedTranscript) {
+    current, start, stop, update, save, translate, scope,
+    restore({ cues, translations = {}, ...saved }: SavedTranscript) {
       if (!current() || active || state.saving || state.file) return;
-      update({ ...empty, saved, file: null, cues, elapsed: saved.elapsed, processed: saved.processed,
+      const languages = Object.keys(translations);
+      const target = languages.find(key => translations[key].length === cues.length) ?? languages[0] ?? '';
+      update({ ...empty, saved, translations, target, file: null, cues, elapsed: saved.elapsed, processed: saved.processed,
         format: saved.format, timestamps: saved.timestamps, status: saved.status });
     },
     syncDefaults() {

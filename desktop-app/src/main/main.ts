@@ -273,6 +273,10 @@ ipcMain.handle('transcripts:save', (event, scope, data, source) => {
   assertTrustedIpcSender(event);
   return transcripts.save(scope, data, source);
 });
+ipcMain.handle('transcripts:translate', (event, scope, id, language, texts) => {
+  assertTrustedIpcSender(event);
+  return transcripts.saveTranslation(scope, id, language, texts);
+});
 ipcMain.handle('transcripts:remove', (event, scope, id) => {
   assertTrustedIpcSender(event);
   return transcripts.remove(scope, id);

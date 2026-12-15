@@ -48,6 +48,16 @@ test('history survives reopening, is account-specific and deletes only the saved
   await assert.rejects(archive.open(scope, '..'));
   const saved = await archive.open(scope, id);
   assert.deepEqual(saved.cues, data.cues);
+  await archive.saveTranslation(scope, id, 'en', ['Hello']);
+  await archive.saveTranslation(scope, id, 'de', ['Hallo']);
+  await assert.rejects(archive.saveTranslation(scope, id, '../en', ['Wrong path']));
+  await assert.rejects(archive.saveTranslation(scope, id, 'en', ['Extra', 'line']));
+  await assert.rejects(archive.saveTranslation(JSON.stringify(['localhost', 2]), id, 'en', ['Other user']));
+  const reopened = await new TranscriptArchive(dir).open(scope, id);
+  assert.deepEqual(reopened.translations, { en: ['Hello'], de: ['Hallo'] });
+  assert.deepEqual(reopened.cues, data.cues);
+  assert.equal((await archive.list(scope))[0].translations, undefined);
+  assert.equal(reopened.audioUrl, saved.audioUrl);
   const response = await archive.media(new Request(saved.audioUrl, { headers: { Range: 'bytes=12-43' } }));
   assert.equal(response.status, 206);
   assert.equal(response.headers.get('content-range'), 'bytes 12-43/' + wav.length);

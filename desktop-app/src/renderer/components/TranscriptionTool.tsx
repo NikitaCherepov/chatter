@@ -8,6 +8,8 @@ import { registerToolNav } from '../lib/tools';
 import { findTranscript, formatTranscript, timecode, transcriptFile, transcriptFormats, type TranscriptCue, type TranscriptFormat, type TranscriptHighlight } from '../lib/transcript';
 import { TranscriptFindBar } from './TranscriptFindBar';
 import { TranscriptPlaybackControls } from './TranscriptPlaybackControls';
+import { TranscriptTranslation } from './TranscriptTranslation';
+import { SegmentedControl } from './SegmentedControl';
 import { DeleteTranscript, TranscriptHistory } from './TranscriptHistory';
 import { getDictationLanguageOptions, getSpeechRecognitionLanguage, type SpeechRecognitionSource } from '../lib/speechRecognition';
 import { useDictationEngines } from './useDictationEngines';
@@ -61,8 +63,14 @@ const Transcript = memo(function Transcript({ cues, stamped, active, play, highl
 export function TranscriptionTool() {
   const { t, i18n } = useTranslation();
   const label = (name: string) => t('tools.transcription.' + name);
-  const { state, update, select, start, stop, save, restore, scope } = useFileTranscription();
-  const { saved, saving, engine, language, format, timestamps, status, processed, cues } = state;
+  const session = useFileTranscription();
+  const { state, update, select, start, stop, save, restore, scope } = session;
+  const { saved, saving, engine, language, format, timestamps, status, processed, translating, target } = state;
+  const translation = state.translations[target];
+  const ready = translation?.length === state.cues.length;
+  const version = ready && state.translated ? target : '';
+  const cues = useMemo(() => version ? state.cues.map((cue, i) => ({ ...cue, text: translation[i] }))
+    : state.cues, [state.cues, version, translation]);
   const file = state.file ?? saved;
   const archived = !!saved && !state.file;
   const canPlay = !!(state.file || saved?.audioUrl);
@@ -78,12 +86,14 @@ export function TranscriptionTool() {
   const [duration, setDuration] = useState(0);
   const [settings, setSettings] = useState(false);
   const [find, setFind] = useState({ query: '', index: 0 });
-  const matches = useMemo(() => findTranscript(cues, find.query), [cues, find.query]);
+  const matches = useMemo(() => ({ ...findTranscript(cues, find.query), cues }), [cues, find.query]);
   // Keep the search field responsive while thousands of highlights are being painted.
-  const rendered = useDeferredValue(matches);
+  const deferred = useDeferredValue(matches);
+  const rendered = deferred.cues === cues ? deferred : matches;
   const running = status === 'running';
+  const busy = running || saving || translating;
   const close = useCallback(() => { select(null); setSettings(false); }, [select]);
-  const canGoBack = !!file && !running && !saving && !state.saveFailed;
+  const canGoBack = !!file && !busy && !state.saveFailed;
   useEffect(() => registerToolNav('transcription', canGoBack ? close : null), [canGoBack, close]);
   const configure = !archived && (status === 'ready' || settings || status === 'failed' || (status === 'done' && !cues.length));
   const available = (id: SpeechRecognitionSource) => id === 'server' ? server?.available
@@ -101,6 +111,9 @@ export function TranscriptionTool() {
   const checking = remote ? serverQuery.isPending : statusQuery.isPending;
   const source = remote ? [engineName, !archived && server?.model].filter(Boolean).join(' · ') : label('local') + ' · ' + engineName;
 
+  useLayoutEffect(() => {
+    setFind(previous => previous.query ? { ...previous, index: 0 } : previous);
+  }, [version]);
   const matchStart = rendered.starts[find.index];
   useLayoutEffect(() => {
     if (matchStart === undefined || rendered.query !== find.query) return;
@@ -118,7 +131,7 @@ export function TranscriptionTool() {
     if (row.top >= bounds.top && row.bottom <= bounds.bottom - bounds.height * .15) return;
     const top = row.top - bounds.top - Math.max(0, (bounds.height - row.height) * .4);
     pane.scrollBy({ top, behavior: reduceMotion || Math.abs(top) > bounds.height ? 'instant' : 'smooth' });
-  }, [active, follow, playing, stamped, reduceMotion]);
+  }, [active, follow, playing, stamped, reduceMotion, version]);
 
   function changeFollow(enabled: boolean) {
     // Cancel a smooth scroll already in flight before handing control back to the reader.
@@ -153,7 +166,7 @@ export function TranscriptionTool() {
   }, [file]);
 
   function choose(files: FileList | null) {
-    if (running || saving || !files?.length) return;
+    if (busy || !files?.length) return;
     if (files.length > 1) return toast.error(label('one'));
     const next = files[0];
     if (!next.size || !/\.(mp3|wav|flac|ogg)$/i.test(next.name)) return toast.error(label('invalid'));
@@ -175,7 +188,7 @@ export function TranscriptionTool() {
     try {
       if (copy) await window.electronAPI.writeClipboardText(formatTranscript(cues, format, timestamps));
       else {
-        const name = file!.name.replace(/\.[^.]+$/, '') || 'transcript';
+        const name = (file!.name.replace(/\.[^.]+$/, '') || 'transcript') + (version ? '.' + version : '');
         const result = await window.electronAPI.saveFile(name + '.' + format, await transcriptFile(cues, format, timestamps, name));
         if (result.canceled) return;
       }
@@ -187,8 +200,8 @@ export function TranscriptionTool() {
     onDragOver={event => {
       if (!event.dataTransfer.types.includes('Files')) return;
       event.preventDefault(); event.stopPropagation();
-      event.dataTransfer.dropEffect = running || saving ? 'none' : 'copy';
-      if (!running && !saving) setDrag(true);
+      event.dataTransfer.dropEffect = busy ? 'none' : 'copy';
+      if (!busy) setDrag(true);
     }}
     onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDrag(false); }}
     onDrop={event => { event.stopPropagation(); event.preventDefault(); setDrag(false); choose(event.dataTransfer.files); }}>
@@ -210,8 +223,8 @@ export function TranscriptionTool() {
             {saving ? ' · ' + label('saving') : saved && ' · ' + label(saved.audioUrl ? 'onDisk' : 'textOnly')}
           </small>
         </div>
-        {saved && scope && <DeleteTranscript scope={scope} entry={saved} onDeleted={close}/>}
-        {!running && !saving && <button className={s.clear} title={label(saved ? 'back' : 'remove')} aria-label={label(saved ? 'back' : 'remove')}
+        {saved && scope && !busy && <DeleteTranscript scope={scope} entry={saved} onDeleted={close}/>}
+        {!busy && <button className={s.clear} title={label(saved ? 'back' : 'remove')} aria-label={label(saved ? 'back' : 'remove')}
           onClick={close}><Icon name="close" size={16} /></button>}
       </div>
       {canPlay && <div className={s.timeline}><span>{timecode(position)}</span>
@@ -227,6 +240,11 @@ export function TranscriptionTool() {
         if (value.query.trim()) stopFollowing();
         setFind(value);
       }} starts={matches.starts} play={canPlay ? play : undefined}/>}
+      {ready && <div className={s.versions}>
+        <SegmentedControl label={label('result')} value={version}
+          options={[{ value: '', label: label('original') }, { value: target, label: label('translation') + ' · ' + target.toUpperCase() }]}
+          onChange={value => update({ translated: !!value })}/>
+      </div>}
     </div>}
     <div className={s.body} ref={body}
       onWheel={event => { if (event.deltaY && !event.ctrlKey) stopFollowing(); }}
@@ -274,7 +292,7 @@ export function TranscriptionTool() {
       </div> : <div className={s.summary}>
         <div className={s.row}><strong>{label(status)}</strong>
           {running && <button className={s.stop} onClick={stop}><Icon name="stop" size={14}/>{label('stop')}</button>}
-          {!running && !saving && (archived
+          {!busy && (archived
             ? <button onClick={close}><Icon name="back" size={14}/>{label('back')}</button>
             : <button onClick={() => setSettings(true)}><Icon name="restart" size={14}/>{label('again')}</button>)}
         </div>
@@ -298,9 +316,10 @@ export function TranscriptionTool() {
       </div>
       {state.error && <div role="alert" className={s.error}>{label(state.error)}</div>}
       {status === 'done' && !cues.length && <div role="status" className={s.error}>{label('noSpeech')}</div>}
-      {configure && file && <button type="button" className={s.primary} disabled={!available(engine) || !desktop || saving}
+      {configure && file && <button type="button" className={s.primary} disabled={!available(engine) || !desktop || busy}
         onClick={() => { body.current?.scrollTo(0, 0); setSettings(false); void start(); }}><Icon name="voice" />{label('run')}</button>}
 
+      {saved && !saving && !running && cues.length > 0 && <TranscriptTranslation key={saved.id} session={session}/>}
       {(running || cues.length > 0) && <div className={s.transcript}>
         <div className={s.row}><strong>{label('result')}</strong>
           {!configure && <small>{source}</small>}

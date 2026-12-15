@@ -297,6 +297,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     list: scope => ipcRenderer.invoke('transcripts:list', scope),
     open: (scope, id) => ipcRenderer.invoke('transcripts:open', scope, id),
     save: (scope, data, file) => ipcRenderer.invoke('transcripts:save', scope, data, webUtils.getPathForFile(file)),
+    saveTranslation: (scope, id, language, texts) => ipcRenderer.invoke('transcripts:translate', scope, id, language, texts),
     remove: (scope, id) => ipcRenderer.invoke('transcripts:remove', scope, id),
     showFolder: scope => ipcRenderer.invoke('transcripts:folder', scope),
   } satisfies import('./voice-transcription-contract').TranscriptArchive,
