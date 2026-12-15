@@ -61,7 +61,7 @@
   flex-shrink: 0;
 }
 
-.panelTitle {
+.panelTitle, .dragTitle {
   font-size: calc(14px * var(--appearance-ui-scale, 1));
   font-weight: 600;
   color: var(--text-primary);
@@ -70,6 +70,26 @@
   text-overflow: ellipsis;
 }
 
+.dragTitle {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  svg { flex-shrink: 0; color: var(--text-muted); }
+  span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  min-width: 0;
+  padding: 4px 2px;
+  border: none;
+  text-align: start;
+  background: transparent;
+  cursor: grab;
+  touch-action: none;
+  &:active { cursor: grabbing; }
+}
+.panelHeader:has(.dragTitle) {
+  padding-inline: 8px 46px;
+  .toolsIconBtn { right: 9px; }
+}
+.dragMenu:has([data-dragging='true']) { opacity: 0; pointer-events: none; }
 .backBtn {
   width: 28px;
   height: 28px;
@@ -164,7 +184,7 @@
   align-items: center;
   gap: calc(12px * var(--appearance-density, 1));
   width: 100%;
-  padding: calc(12px * var(--appearance-density, 1)) calc(26px * var(--appearance-density, 1)) calc(12px * var(--appearance-density, 1)) calc(14px * var(--appearance-density, 1));
+  padding: calc(9px * var(--appearance-density, 1)) calc(14px * var(--appearance-density, 1));
   border: none;
   background: none;
   color: var(--text-primary);
@@ -180,6 +200,12 @@
   }
 }
 
+.toolItem > svg { flex-shrink: 0; color: var(--text-hint); }
+.toolItem[aria-current='true'] > svg { color: var(--accent); }
+.toolItem, .railButton {
+  touch-action: pan-y;
+  &[data-dragging='true'] { opacity: .5; }
+}
 .toolIcon {
   width: 36px;
   height: 36px;
@@ -191,6 +217,7 @@
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+  cursor: grab;
 }
 
 .toolInfo {
@@ -277,7 +304,7 @@
 }
 
 .railButton[aria-current='true'] {
-  background: var(--bg-input);
+  background: var(--bg-primary);
   color: var(--text-primary);
 }
 

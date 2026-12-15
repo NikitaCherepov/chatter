@@ -418,6 +418,7 @@ findSync(presentationAst);
 const placements: any[] = [];
 let measurements = 0;
 const element = {
+  ownerDocument: { querySelectorAll: () => [] },
   parentElement: null,
   getBoundingClientRect: () => { measurements++; return { x: 120, y: 200, left: 120, top: 200, right: 400, bottom: 360, width: 280, height: 160 }; },
   getClientRects: () => [1], contains: () => false,
@@ -427,7 +428,7 @@ const presentationContext: any = {
   innerWidth: 1200, innerHeight: 800, id: { current: 'one' }, slot: { current: element },
   expandedSlot: { current: null }, appearanceRef: { current: null }, overlay: { current: null },
   requestAnimationFrame: () => 1,
-  document: { querySelectorAll: () => [] },
+  nativeViewCovered: require('../src/renderer/lib/use-tool-viewport.ts').nativeViewCovered,
   getComputedStyle: () => ({ visibility: 'visible', overflowX: 'visible', overflowY: 'visible' }),
   window: { electronAPI: { interactivePlace: (p: any) => { placements.push(p); return Promise.resolve(); } } },
 };

@@ -40,6 +40,8 @@ const notifyToolInstances = () => {
 
 let currentState: ToolsPanelState = { isOpen: false, openTools: [] };
 
+export const readToolsPanel = () => currentState;
+
 export function getToolsPanelState(): ToolsPanelState {
   return { ...currentState, openTools: [...currentState.openTools] };
 }
@@ -61,6 +63,7 @@ export function subscribeToolsPanel(fn: Listener): () => void {
  * This is the primary API for external callers (e.g. bot).
  */
 export function openTool(toolId?: ToolId) {
+  if (toolId && getToolLayout(toolId).mode === 'workspace') return getToolLayout(toolId).focusPane?.();
   if (!toolId) {
     setToolsPanelState({ isOpen: true });
     return;
@@ -75,6 +78,7 @@ export function openToolInLastLayout(
   options: { title?: string; activeChatId?: number | null } = {},
 ) {
   const layout = getToolLayout(toolId);
+  if (layout.mode === 'workspace') return layout.focusPane?.();
   const next = [toolId, ...currentState.openTools.filter(id => id !== toolId)];
   setToolsPanelState({
     openTools: next,
@@ -120,10 +124,11 @@ export function toggleToolsPanel() {
 
 // ── Tool Layout Mode ─────────────────────────────────────────────────────
 
-export type LayoutMode = 'sidebar' | 'fullscreen' | 'floating' | 'external'|'theme';
+export type LayoutMode = 'sidebar' | 'fullscreen' | 'floating' | 'external' | 'theme' | 'workspace';
 
 export type ToolLayoutState = {
   mode: LayoutMode;
+  focusPane?: () => void;
   floatingPos: { x: number; y: number };
   minimized?:boolean;
   chatId?:number|null;
@@ -141,6 +146,7 @@ export function getToolLayout(toolId: ToolId): ToolLayoutState {
 export function setToolLayout(toolId: ToolId, patch: Partial<ToolLayoutState>) {
   const current = getToolLayout(toolId);
   const next = { ...current, ...patch };
+  if (next.mode !== 'workspace') delete next.focusPane;
   if (patch.floatingPos) {
     next.floatingPos = { ...current.floatingPos, ...patch.floatingPos };
   }
@@ -160,6 +166,11 @@ export function subscribeToolLayout(toolId: ToolId, fn: LayoutListener): () => v
 type NavListener = () => void;
 
 const navCallbacks = new Map<ToolId, NavListener>();
+const navListeners = new Set<NavListener>();
+export function subscribeToolNav(listener: NavListener) {
+  navListeners.add(listener);
+  return () => { navListeners.delete(listener); };
+}
 
 /** Register an onBack callback for a tool. Returns unsubscribe fn. */
 export function registerToolNav(toolId: ToolId, onBack: NavListener | null): () => void {
@@ -168,7 +179,10 @@ export function registerToolNav(toolId: ToolId, onBack: NavListener | null): () 
   } else {
     navCallbacks.delete(toolId);
   }
-  return () => { navCallbacks.delete(toolId); };
+  navListeners.forEach(fn => fn());
+  return () => {
+    if (navCallbacks.get(toolId) === onBack && navCallbacks.delete(toolId)) navListeners.forEach(fn => fn());
+  };
 }
 
 /** Get the current onBack callback for a tool (or null). Used by ToolsPanel. */

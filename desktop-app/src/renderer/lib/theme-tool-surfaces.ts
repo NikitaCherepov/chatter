@@ -51,7 +51,7 @@ export function useThemeToolSurfaces(
             toolId: tool.id,
             chatId:
               tool.context === 'chat'
-                ? layout.mode === 'theme'
+                ? layout.mode === 'theme' || layout.mode === 'workspace'
                   ? (layout.chatId ?? activeChatId)
                   : activeChatId
                 : null,

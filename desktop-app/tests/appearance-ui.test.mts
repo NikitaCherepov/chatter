@@ -16,8 +16,6 @@ const modulePath = (file: string) =>
 
 const pageSource = fs.readFileSync(new URL('../src/renderer/pages/ChatPage.tsx', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const itemSource = fs.readFileSync(new URL('../src/renderer/components/ChatMessageItem.tsx', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-const previewSource = fs.readFileSync(new URL('../src/renderer/components/InteractivePreview.tsx', import.meta.url), 'utf8');
-const modalCheck = previewSource.slice(previewSource.indexOf('        const modal ='), previewSource.indexOf('        // Native WebContentsView'));
 const attachmentsSource = fs.readFileSync(new URL('../src/renderer/lib/use-chat-attachments.ts', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const chooseAttachmentsSource = attachmentsSource.slice(attachmentsSource.indexOf('  const chooseComposerAttachments ='), attachmentsSource.indexOf('  const handlePaste ='));
 const { Document, Packer, Paragraph } = desktopRequire('docx');
@@ -41,7 +39,7 @@ const workspaceBar = pageSource.slice(pageSource.indexOf("        {(tabsEnabled 
 assert.ok(workspaceBar.includes('<ChatWorkspaceTabs') && workspaceBar.includes('<ToolsToolbar'));
 const workspaceTitle = pageSource.slice(pageSource.indexOf('  const viewChatTitle ='), pageSource.indexOf('  const [libraryOpen,'));
 assert.ok(workspaceTitle.includes('workspace.tabs.find'));
-const libraryState = pageSource.slice(pageSource.indexOf('  const [libraryOpen,'), pageSource.indexOf('  const voiceReplies ='));
+const libraryState = pageSource.slice(pageSource.indexOf('  const [libraryOpen,'), pageSource.indexOf('  const unread = useUnreadChats()'));
 const libraryBackdrop = pageSource.match(/\{tabsEnabled && <div className=\{s\.chatLibraryBackdrop\}[^\n]+\}/)?.[0];
 assert.ok(libraryState.includes('chatSidebarRef') && libraryState.includes('const returnToAppearanceShell') && libraryBackdrop);
 const shellReturnStart = pageSource.indexOf('  const shellReturnButton =');
@@ -122,6 +120,7 @@ import {ChatSidebar} from ${modulePath('components/ChatSidebar.tsx')};
 import {useChatDraft} from ${modulePath('lib/desktop-chat-view.ts')};
 import {ChatWorkspaceBar,ChatWorkspaceTabs} from ${modulePath('components/ChatWorkspaceTabs.tsx')};
 import {useChatWorkspace} from ${modulePath('lib/chat-workspace.ts')};
+import {nativeViewCovered} from ${modulePath('lib/use-tool-viewport.ts')};
 import {AppearanceController} from ${modulePath('components/AppearanceController.tsx')};
 import {AppearanceConfirmation} from ${modulePath('components/AppearanceConfirmation.tsx')};
 import {ConfirmationCard,ConfirmationQueue,ConfirmationFileDiff} from ${modulePath('components/ConfirmationCard.tsx')};
@@ -286,6 +285,7 @@ function LayoutFixture({initialEditor=true}){
  window.workspaceChatTitle=viewChatTitle;
  const setRoomOpen=()=>{};
  const selectChat=id=>{setActiveChatId(id);window.testActiveChat=id;if(libraryOpen)closeChatLibrary();};
+ const chooseChat=selectChat;
  const closeWorkspaceTab=id=>{
   workspace.removeTab(id);
   if(id===activeChatId)selectChat(workspace.tabs.find(tab=>tab.id!==id)?.id??null);
@@ -357,7 +357,10 @@ function QueueFixture(){
 function NativeImageFixture(){
  const [enabled,setEnabled]=useState(false),[open,setOpen]=useState(false);
  window.showNativeImageFixture=()=>{setEnabled(true);setOpen(true);};window.hideNativeImageFixture=()=>setEnabled(false);
- window.hasBlockingNativeModal=()=>{const overlay={current:null},element=document.querySelector('#native-image-fixture [data-appearance-shell]');${modalCheck}return modal;};
+ window.hasBlockingNativeModal=()=>{
+  const element=document.querySelector('#native-image-fixture [data-appearance-shell]');
+  return nativeViewCovered(element,element.getBoundingClientRect());
+ };
  if(!enabled)return null;
  return <div id="native-image-fixture" className={chat.layout} data-shell-open="true" style={{position:'fixed',inset:0,zIndex:9000,'--titlebar-height':'0px'}}>
   <section data-appearance-shell>Custom shell stays mounted</section><main data-native-chat>Native conversation</main>

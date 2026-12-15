@@ -1,12 +1,14 @@
-import {TOOL_CATALOG} from '../../main/tool-surfaces-types';
-import React, { useCallback, useEffect, useLayoutEffect, useState, useMemo, useRef, useSyncExternalStore } from 'react';
+import { TOOL_CATALOG, toolKind, type ToolKind } from '../../main/tool-surfaces-types';
+import { useCallback, useContext, useEffect, useLayoutEffect, useState, useMemo, useRef, useSyncExternalStore } from 'react';
+import { createPortal } from 'react-dom';
+import { WindowChoices, WindowChoiceButton, WindowGrip } from './ChatWindowPicker';
+import { ToolSlot } from './ToolPane';
 import { useTranslation } from 'react-i18next';
 import { PopoverSurface } from './PopoverSurface';
 import { Icon } from './Icon';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { toast } from 'sonner';
-import { DndContext, type DragEndEvent } from '@dnd-kit/core';
-import { restrictToWindowEdges } from '@dnd-kit/modifiers';
+import { DndContext } from '@dnd-kit/core';
 import {
   subscribeToolsPanel,
   getToolsPanelState,
@@ -16,10 +18,11 @@ import {
   getToolNav,
   getToolLayout,
   setToolLayout,
-  subscribeToolLayout,
+  readToolsPanel,
+  subscribeToolInstances,
+  toolInstancesVersion,
   type ToolId,
   type LayoutMode,
-  type ToolLayoutState,
 } from '../lib/tools';
 import { ToolContent, toolIntent } from './ToolContent';
 import { FloatingWidget } from './FloatingWidget';
@@ -29,115 +32,24 @@ import { MAX_TOOL_FAVORITES } from '../lib/chat-workspace';
 import nav from './ChatWorkspaceNav.module.scss';
 import s from './ToolsPanel.module.scss';
 
-// ── Tool definitions (registry) ──────────────────────────────────────────
+type ToolEntry = { id: ToolKind; title: string; description: string; icon: string };
+const buildTools = (t: (key: string) => string): ToolEntry[] =>
+  TOOL_CATALOG.map(tool => ({ ...tool, title: t(tool.title), description: t(tool.description) }));
 
-type ToolEntry = {
-  id: ToolId;
-  title: string;
-  description: string;
-  icon: React.ReactNode;
-  contentMax?: number;
-};
-
-const TOOL_ICON_NOTEBOOK = (
-  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-    <polyline points="14 2 14 8 20 8" />
-    <line x1="16" y1="13" x2="8" y2="13" />
-    <line x1="16" y1="17" x2="8" y2="17" />
-    <polyline points="10 9 9 9 8 9" />
-  </svg>
-);
-
-const TOOL_ICON_TASKS = (
-  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M9 11l3 3L22 4" />
-    <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
-  </svg>
-);
-
-const TOOL_ICON_MAP = (
-  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-    <polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6" />
-    <line x1="8" y1="2" x2="8" y2="18" />
-    <line x1="16" y1="6" x2="16" y2="22" />
-  </svg>
-);
-
-const TOOL_ICON_GALLERY = (
-  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-    <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
-    <circle cx="8.5" cy="8.5" r="1.5" />
-    <polyline points="21 15 16 10 5 21" />
-  </svg>
-);
-
-const TOOL_ICON_DOCUMENTS = (
-  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-    <polyline points="14 2 14 8 20 8" />
-    <line x1="16" y1="13" x2="8" y2="13" />
-    <line x1="16" y1="17" x2="8" y2="17" />
-  </svg>
-);
-
-const TOOL_ICON_BROWSER = (
-  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-    <circle cx="12" cy="12" r="9" />
-    <path d="M3 12h18" />
-    <path d="M12 3a15 15 0 0 1 0 18" />
-    <path d="M12 3a15 15 0 0 0 0 18" />
-  </svg>
-);
-
-const TOOL_ICON_YOUTUBE_MUSIC = (
-  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-    <circle cx="12" cy="12" r="9" />
-    <circle cx="12" cy="12" r="4" />
-    <path d="m11 10 3 2-3 2z" fill="currentColor" stroke="none" />
-  </svg>
-);
-
-const TOOL_ICON_JSON_EXTRACTOR = (
-  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M8 3H6a2 2 0 0 0-2 2v3a2 2 0 0 1-2 2 2 2 0 0 1 2 2v3a2 2 0 0 0 2 2h2" />
-    <path d="M16 3h2a2 2 0 0 1 2 2v3a2 2 0 0 0 2 2 2 2 0 0 0-2 2v3a2 2 0 0 1-2 2h-2" />
-    <path d="M9 12h6" />
-  </svg>
-);
-
-const TOOL_ICON_NEWSPAPERS = (
-  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M4 5h13a2 2 0 0 1 2 2v12H6a2 2 0 0 1-2-2V5z" />
-    <path d="M19 9h1a1 1 0 0 1 1 1v7a2 2 0 0 1-2 2" />
-    <path d="M7 9h8M7 12h8M7 15h5" />
-  </svg>
-);
-
-const toolIcons: Record<string, React.ReactNode> = {
-  notebook: TOOL_ICON_NOTEBOOK,
-  tasks: TOOL_ICON_TASKS,
-  map: TOOL_ICON_MAP,
-  gallery: TOOL_ICON_GALLERY,
-  documents: TOOL_ICON_DOCUMENTS,
-  browser: TOOL_ICON_BROWSER,
-  'youtube-music': TOOL_ICON_YOUTUBE_MUSIC,
-  transcription: <Icon name="voice" />,
-  'json-extractor': TOOL_ICON_JSON_EXTRACTOR,
-  newspapers: TOOL_ICON_NEWSPAPERS,
-};
-const buildTools = (contentMax: number, t: (key: string) => string): ToolEntry[] =>
-  TOOL_CATALOG.map((tool) => ({
-    id: tool.id,
-    title: t(tool.title),
-    description: t(tool.description),
-    icon: toolIcons[tool.id],
-    ...(tool.id === 'notebook' ? { contentMax } : {}),
-  }));
+// Only an explicit dock or a drop fills a workspace slot. A plain click stays in the panel.
+function useToolLauncher(activeChatId?: number | null) {
+  const workspace = useContext(WindowChoices);
+  function launch(tool: ToolEntry) {
+    if (workspace?.openIds.includes(tool.id)) setToolsPanelState({ isOpen: false });
+    openToolInLastLayout(tool.id, { title: tool.title, activeChatId });
+  }
+  return { workspace, launch };
+}
 
 // ── Component ────────────────────────────────────────────────────────────
 
 type Props = {
+  hosts?: Map<ToolKind, HTMLElement>;
   plan: string;
   isAdmin: number;
   placement?: 'rail' | 'header' | 'toolbar';
@@ -153,13 +65,6 @@ const CONTENT_LIMITS: Record<string, number> = {
   pro: 3000,
 };
 
-function ToolsIcon() {
-  return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" />
-    </svg>
-  );
-}
 
 const readToolsOpen = () => getToolsPanelState().isOpen;
 
@@ -173,7 +78,7 @@ export function ToolsHeaderButton({ className, onOpen }: { className: string; on
         if (!open) onOpen();
         setToolsPanelState({ isOpen: !open });
       }}>
-      <ToolsIcon />
+      <Icon name="tools" />
     </button>
   );
 }
@@ -194,7 +99,9 @@ export function ToolsToolbar({ favorites, onFavorite, activeChatId, onOpen }: {
   const [menuOpen, setMenuOpen] = useState(false);
   const root = useRef<HTMLElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  const tools = useMemo(() => buildTools(0, t), [t]);
+  const tools = useMemo(() => buildTools(t), [t]);
+  const { workspace, launch } = useToolLauncher(activeChatId);
+  useEffect(() => { setMenuOpen(false); }, [workspace?.openIds]);
   const pinned = favorites.flatMap(id => tools.filter(tool => tool.id === id));
 
   useEffect(() => {
@@ -216,23 +123,23 @@ export function ToolsToolbar({ favorites, onFavorite, activeChatId, onOpen }: {
       return;
     }
     onOpen();
-    openToolInLastLayout(tool.id, { title: tool.title, activeChatId });
+    launch(tool);
   };
 
   return (
     <nav className={nav.tools} aria-label={t('tools.panel.tools')} ref={root}
       onKeyDown={event => {
-        if (event.key !== 'Escape' || !menuOpen) return;
+        if (event.key !== 'Escape' || !menuOpen || root.current?.querySelector('[data-dragging="true"]')) return;
         event.stopPropagation();
         setMenuOpen(false);
         trigger.current?.focus();
       }}>
       {pinned.map(tool => (
         <Tooltip key={tool.id} content={tool.title} side="bottom">
-          <button type="button" className={`${nav.action} ${nav.toolFavorite}`}
+          <WindowChoiceButton choice={tool.id} label={tool.title} icon={tool.icon} className={`${nav.action} ${nav.toolFavorite}`}
             aria-label={tool.title} aria-pressed={activeTool === tool.id} {...(getToolLayout(tool.id).mode !== 'external' && toolIntent(tool.id))} onClick={() => open(tool)}>
-            {tool.icon}
-          </button>
+            <Icon name={tool.icon} />
+          </WindowChoiceButton>
         </Tooltip>
       ))}
       <button type="button" ref={trigger} className={nav.action}
@@ -243,17 +150,17 @@ export function ToolsToolbar({ favorites, onFavorite, activeChatId, onOpen }: {
         {t('chatWorkspace.allTools')}
       </button>
       <AnimatePresence>{menuOpen && (
-        <PopoverSurface id="workspace-tool-menu" className={nav.toolMenu}>
+        <PopoverSurface id="workspace-tool-menu" className={`${nav.toolMenu} ${s.dragMenu}`}>
           {tools.map(tool => {
             const favorite = favorites.includes(tool.id);
             const full = !favorite && pinned.length >= MAX_TOOL_FAVORITES;
             const pinLabel = t(full ? 'chatWorkspace.toolsLimit' : favorite ? 'chatWorkspace.unpin' : 'chatWorkspace.pin', { count: MAX_TOOL_FAVORITES });
             return (
               <div className={nav.toolMenuRow} key={tool.id}>
-                <button type="button" className={nav.action} aria-pressed={activeTool === tool.id}
+                <WindowChoiceButton choice={tool.id} label={tool.title} icon={tool.icon} className={nav.action} aria-pressed={activeTool === tool.id}
                   {...(getToolLayout(tool.id).mode !== 'external' && toolIntent(tool.id))} onClick={() => open(tool)}>
-                  {tool.icon}{tool.title}
-                </button>
+                  <Icon name={tool.icon} />{tool.title}
+                </WindowChoiceButton>
                 <button type="button" className={nav.iconButton} disabled={full}
                   aria-pressed={favorite} title={pinLabel}
                   aria-label={t(favorite ? 'chatWorkspace.unpinChat' : 'chatWorkspace.pinChat', { title: tool.title })}
@@ -269,7 +176,7 @@ export function ToolsToolbar({ favorites, onFavorite, activeChatId, onOpen }: {
   );
 }
 
-export function ToolsPanel({ plan, isAdmin, placement = 'rail', side = 'right', activeChatId, onImageClick, onChatSelect }: Props) {
+export function ToolsPanel({ hosts, plan, isAdmin, placement = 'rail', side = 'right', activeChatId, onImageClick, onChatSelect }: Props) {
   const { t } = useTranslation();
   const reduceMotion = useReducedMotion();
   const toolOffset = reduceMotion ? 0 : side === 'right' ? 12 : -12;
@@ -280,7 +187,16 @@ export function ToolsPanel({ plan, isAdmin, placement = 'rail', side = 'right', 
     transition: { duration: reduceMotion ? 0 : .15, ease: 'easeOut' as const },
   });
   const panelRef = useRef<HTMLElement>(null);
-  const [isOpen, setIsOpen] = useState(() => getToolsPanelState().isOpen);
+  const { isOpen, openTools } = useSyncExternalStore(subscribeToolsPanel, readToolsPanel);
+  const version = useSyncExternalStore(subscribeToolInstances, toolInstancesVersion);
+  const { workspace, launch } = useToolLauncher(activeChatId);
+  const expandTool = workspace?.expandTool;
+  // Desktop actions can also request fullscreen through the existing tool API.
+  useLayoutEffect(() => {
+    if (!expandTool) return;
+    const id = openTools.find(key => getToolLayout(key).mode === 'fullscreen');
+    if (toolKind(id)) expandTool(id);
+  }, [expandTool, openTools, version]);
   const [narrowWindow, setNarrowWindow] = useState(() => window.matchMedia('(max-width: 1100px)').matches);
   useEffect(() => {
     const query = window.matchMedia('(max-width: 1100px)');
@@ -289,38 +205,8 @@ export function ToolsPanel({ plan, isAdmin, placement = 'rail', side = 'right', 
     query.addEventListener('change', update);
     return () => query.removeEventListener('change', update);
   }, []);
-  const [openTools, setOpenTools] = useState<ToolId[]>(() => getToolsPanelState().openTools);
-  // Per-tool layout states
-  const [toolLayouts, setToolLayouts] = useState<Record<string, ToolLayoutState>>({});
-
-  // Subscribe to panel state changes
-  useEffect(() => {
-    const unsub = subscribeToolsPanel((state) => {
-      setIsOpen(state.isOpen);
-      setOpenTools(state.openTools);
-    });
-    return unsub;
-  }, []);
-
-  // Subscribe to layout changes for all open tools
-  useEffect(() => {
-    const unsubs: (() => void)[] = [];
-    for (const toolId of openTools) {
-      const unsub = subscribeToolLayout(toolId, (layout) => {
-        setToolLayouts(prev => ({ ...prev, [toolId]: layout }));
-      });
-      unsubs.push(unsub);
-      // Initialize if not yet tracked
-      setToolLayouts(prev => {
-        const layout = getToolLayout(toolId);
-        if (prev[toolId] === layout) return prev;
-        return { ...prev, [toolId]: layout };
-      });
-    }
-    return () => { unsubs.forEach(fn => fn()); };
-  }, [openTools]);
-
   useEffect(() => window.electronAPI.onToolWindowClosed(({ toolId }) => {
+    if (getToolLayout(toolId).mode !== 'external') return;
     setToolLayout(toolId, { mode: 'sidebar' });
     const state = getToolsPanelState();
     if (state.openTools.includes(toolId)) setToolsPanelState({ isOpen: true });
@@ -328,17 +214,17 @@ export function ToolsPanel({ plan, isAdmin, placement = 'rail', side = 'right', 
 
   useEffect(() => {
     for (const toolId of openTools) {
-      if ((toolLayouts[toolId]?.mode ?? 'sidebar') === 'external') {
+      if (getToolLayout(toolId).mode === 'external') {
         void window.electronAPI.updateToolWindowContext({ toolId, activeChatId }).catch(() => {});
       }
     }
-  }, [activeChatId, openTools, toolLayouts]);
+  }, [activeChatId, openTools, version]);
 
   const contentMax = isAdmin === 1 ? 3000 : (CONTENT_LIMITS[plan] || 400);
-  const tools = useMemo(() => buildTools(contentMax, t), [contentMax, t]);
+  const tools = useMemo(() => buildTools(t), [t]);
 
   // Find the first tool in sidebar mode (it occupies the sidebar slot)
-  const sidebarToolId = openTools.find(id => (toolLayouts[id] ?? getToolLayout(id)).mode === 'sidebar') ?? null;
+  const sidebarToolId = openTools.find(id => getToolLayout(id).mode === 'sidebar') ?? null;
   const sidebarTool = tools.find(t => t.id === sidebarToolId);
 
   const compactMenu = narrowWindow && !sidebarToolId;
@@ -349,16 +235,11 @@ export function ToolsPanel({ plan, isAdmin, placement = 'rail', side = 'right', 
   }, [hidden]);
 
   const wide = ['browser', 'youtube-music', 'json-extractor', 'newspapers', 'transcription'].includes(sidebarToolId ?? '');
-  const contentWidth = compactMenu ? 65 : wide ? 420 : 260;
+  const contentWidth = compactMenu ? 65 : wide ? 420 : sidebarToolId && workspace ? 286 : 260;
   const panelWidth = isOpen ? contentWidth : hidden ? 0 : 65;
 
   const handleToggle = () => {
     setToolsPanelState({ isOpen: !isOpen });
-  };
-
-  const handleSelectTool = (id: ToolId) => {
-    setToolLayout(id, { mode: 'sidebar' });
-    setToolsPanelState({ isOpen: true, openTools: [id, ...openTools.filter(tid => tid !== id)] });
   };
 
   const handleBack = () => {
@@ -376,6 +257,10 @@ export function ToolsPanel({ plan, isAdmin, placement = 'rail', side = 'right', 
   };
 
   const handleLayoutChange = useCallback((toolId: ToolId, mode: LayoutMode) => {
+    if (mode === 'fullscreen' && expandTool && toolKind(toolId)) {
+      expandTool(toolId);
+      return;
+    }
     setToolLayout(toolId, { mode });
     if (mode === 'external') {
       setToolsPanelState({ isOpen: false });
@@ -391,40 +276,29 @@ export function ToolsPanel({ plan, isAdmin, placement = 'rail', side = 'right', 
     } else {
       setToolsPanelState({ isOpen: true });
     }
-  }, [activeChatId, tools]);
+  }, [activeChatId, tools, expandTool]);
 
-  const handleFloatingPosChange = useCallback((toolId: ToolId, pos: { x: number; y: number }) => {
-    setToolLayout(toolId, { floatingPos: pos });
-  }, []);
-
-  const handleDragEnd = useCallback((event: DragEndEvent) => {
-    const id = event.active.id as string;
-    // id format: "floating-{toolId}"
-    const toolId = id.replace('floating-', '');
-    const current = getToolLayout(toolId);
-    setToolLayout(toolId, {
-      floatingPos: {
-        x: current.floatingPos.x + event.delta.x,
-        y: current.floatingPos.y + event.delta.y,
-      },
-    });
-  }, []);
-
-  const renderToolContent = (toolId: ToolId) => {
-    return <ToolContent toolId={toolId} contentMax={contentMax} activeChatId={activeChatId} onImageClick={onImageClick} onChatSelect={onChatSelect} />;
-  };
-
-  // Non-sidebar open tools (for floating/fullscreen windows)
+  const content = (id: ToolId) => (
+    <ToolContent toolId={id} contentMax={contentMax} activeChatId={getToolLayout(id).mode === 'workspace'
+      ? getToolLayout(id).chatId ?? activeChatId : activeChatId} onImageClick={onImageClick} onChatSelect={onChatSelect} />
+  );
+  const slot = (id: ToolId) => hosts && toolKind(id) ? <ToolSlot host={hosts.get(id)!} /> : content(id);
   const floatingTools = openTools.filter(id => {
-    const mode = (toolLayouts[id] ?? getToolLayout(id)).mode;
-    return mode === 'floating' || mode === 'fullscreen';
+    const { mode } = getToolLayout(id);
+    return mode === 'floating' || (!workspace && mode === 'fullscreen');
+  });
+  const overlays = floatingTools.map(toolId => {
+    const layout = getToolLayout(toolId);
+    return <FloatingWidget key={toolId} toolId={toolId} layoutMode={layout.mode} floatingPos={layout.floatingPos}
+      onDock={workspace && toolKind(toolId) ? () => workspace.dockTool(toolId) : undefined}
+      onLayoutChange={mode => handleLayoutChange(toolId, mode)}
+      onClose={() => closeTool(toolId)} title={tools.find(tool => tool.id === toolId)?.title || ''}>
+      {slot(toolId)}
+    </FloatingWidget>;
   });
 
   return (
-    <DndContext
-      modifiers={[restrictToWindowEdges]}
-      onDragEnd={handleDragEnd}
-    >
+    <>
       {/* Sidebar (always rendered) */}
       <motion.aside
         id="chat-tools-panel"
@@ -452,42 +326,28 @@ export function ToolsPanel({ plan, isAdmin, placement = 'rail', side = 'right', 
                 </svg>
               </button>
             </motion.div>
-            <motion.span
-              className={s.panelTitle}
-              animate={{ opacity: isOpen ? 1 : 0 }}
-              transition={{ duration: reduceMotion ? 0 : 0.15 }}
-            >
-              {sidebarToolId && sidebarTool ? sidebarTool.title : t('tools.panel.tools')}
-            </motion.span>
-            {/* Layout mode buttons — visible when a tool is active in sidebar */}
-            {isOpen && sidebarToolId && (
+            {isOpen && sidebarTool && workspace
+              ? <WindowChoiceButton choice={sidebarTool.id} label={sidebarTool.title} icon={sidebarTool.icon}
+                  title={t('chatWindows.move')} className={s.dragTitle}>
+                  <WindowGrip /><span>{sidebarTool.title}</span>
+                </WindowChoiceButton>
+              : <span className={s.panelTitle}>{sidebarTool?.title ?? t('tools.panel.tools')}</span>}
+            {isOpen && sidebarTool && (
               <div className={s.layoutBtns}>
-                <button className={s.layoutBtn} onClick={() => handleLayoutChange(sidebarToolId, 'floating')} title={t('tools.panel.floating')}>
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <rect x="5" y="5" width="14" height="14" rx="2" ry="2" />
-                  </svg>
-                </button>
-                <button className={s.layoutBtn} onClick={() => handleLayoutChange(sidebarToolId, 'fullscreen')} title={t('tools.panel.fullscreen')}>
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <polyline points="15 3 21 3 21 9" />
-                    <polyline points="9 21 3 21 3 15" />
-                    <line x1="21" y1="3" x2="14" y2="10" />
-                    <line x1="3" y1="21" x2="10" y2="14" />
-                  </svg>
-                </button>
-                <button className={s.layoutBtn} onClick={() => handleLayoutChange(sidebarToolId, 'external')} title={t('widget.external', { defaultValue: 'Open in separate window' })}>
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M14 3h7v7" />
-                    <path d="M10 14L21 3" />
-                    <path d="M21 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5" />
-                  </svg>
-                </button>
+                {workspace && <button className={s.layoutBtn} onClick={() => workspace.dockTool(sidebarTool.id)} title={t('chatWindows.dockTool')}>
+                  <Icon name="split" size={15} />
+                </button>}
+                {(['floating', 'fullscreen', 'external'] as const).map(mode =>
+                  <button key={mode} className={s.layoutBtn} onClick={() => handleLayoutChange(sidebarTool.id, mode)}
+                    title={t(mode === 'external' ? 'widget.external' : 'tools.panel.' + mode)}>
+                    <Icon name={mode === 'fullscreen' ? 'expand' : mode} size={15} />
+                  </button>)}
               </div>
             )}
           </div>
 
           <button className={s.toolsIconBtn} onClick={handleToggle} aria-expanded={isOpen} aria-label={isOpen ? t('tools.panel.collapse') : t('tools.panel.tools')} title={isOpen ? t('tools.panel.collapse') : t('tools.panel.tools')}>
-            <ToolsIcon />
+            <Icon name="tools" />
           </button>
         </div>
 
@@ -502,17 +362,17 @@ export function ToolsPanel({ plan, isAdmin, placement = 'rail', side = 'right', 
             exit={{ opacity: 0, transition: { duration: reduceMotion ? 0 : 0.08 } }}
           >
             {tools.map((tool) => (
-              <button
+              <WindowChoiceButton choice={tool.id} label={tool.title} icon={tool.icon}
                 key={tool.id}
                 type="button"
                 className={s.railButton}
-                aria-current={isOpen && tool.id === sidebarToolId ? 'true' : undefined}
-                {...toolIntent(tool.id)} onClick={() => handleSelectTool(tool.id)}
+                aria-current={workspace?.openIds.includes(tool.id) ? 'true' : undefined}
+                {...toolIntent(tool.id)} onClick={() => launch(tool)}
                 title={tool.title}
                 aria-label={tool.title}
               >
-                {tool.icon}
-              </button>
+                <Icon name={tool.icon} />
+              </WindowChoiceButton>
             ))}
           </motion.nav>
           )}
@@ -537,7 +397,7 @@ export function ToolsPanel({ plan, isAdmin, placement = 'rail', side = 'right', 
                 className={s.toolContent}
                 {...toolTransition(toolOffset)}
               >
-                {renderToolContent(sidebarToolId)}
+                {slot(sidebarToolId)}
               </motion.div>
             ) : (
               <motion.div
@@ -546,22 +406,20 @@ export function ToolsPanel({ plan, isAdmin, placement = 'rail', side = 'right', 
                 {...toolTransition(-toolOffset)}
               >
                 {tools.map((tool) => (
-                  <button
+                  <WindowChoiceButton choice={tool.id} label={tool.title} icon={tool.icon}
                     key={tool.id}
-                    className={s.toolItem}
-                    {...toolIntent(tool.id)} onClick={() => handleSelectTool(tool.id)}
+                    className={s.toolItem} aria-current={workspace?.openIds.includes(tool.id) || undefined}
+                    {...toolIntent(tool.id)} onClick={() => launch(tool)}
                     title={tool.title}
                     aria-label={tool.title}
                   >
-                    <div className={s.toolIcon}>{tool.icon}</div>
+                    <div className={s.toolIcon}><Icon name={tool.icon} /></div>
                     <div className={s.toolInfo}>
                       <div className={s.toolItemTitle}>{tool.title}</div>
                       <div className={s.toolItemDesc}>{tool.description}</div>
                     </div>
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--text-hint)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                      <polyline points="9 18 15 12 9 6" />
-                    </svg>
-                  </button>
+                    <Icon name={workspace?.openIds.includes(tool.id) ? 'check' : 'next'} size={15} />
+                  </WindowChoiceButton>
                 ))}
               </motion.div>
             )}
@@ -569,25 +427,13 @@ export function ToolsPanel({ plan, isAdmin, placement = 'rail', side = 'right', 
         </motion.div>
       </motion.aside>
 
-      {/* Floating / Fullscreen overlays — one per open non-sidebar tool */}
-      {floatingTools.map((toolId) => {
-        const layout = toolLayouts[toolId] ?? { mode: 'floating' as LayoutMode, floatingPos: { x: 50, y: 50 } };
-        const tool = tools.find(t => t.id === toolId);
-        return (
-          <FloatingWidget
-            key={toolId}
-            dragId={`floating-${toolId}`}
-            layoutMode={layout.mode}
-            floatingPos={layout.floatingPos}
-            onFloatingPosChange={(pos) => handleFloatingPosChange(toolId, pos)}
-            onLayoutChange={(mode) => handleLayoutChange(toolId, mode)}
-            onClose={() => closeTool(toolId)}
-            title={tool?.title || ''}
-          >
-            {renderToolContent(toolId)}
-          </FloatingWidget>
-        );
+      {workspace ? overlays : <DndContext>{overlays}</DndContext>}
+      {hosts && openTools.map(id => {
+        if (!toolKind(id)) return null;
+        const mode = getToolLayout(id).mode;
+        if (mode === 'theme' || mode === 'external' || (mode === 'sidebar' && id !== sidebarToolId)) return null;
+        return createPortal(content(id), hosts.get(id)!, id);
       })}
-    </DndContext>
+    </>
   );
 }

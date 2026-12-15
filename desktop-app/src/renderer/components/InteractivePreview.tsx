@@ -1,4 +1,5 @@
 import { Loader } from './Loader';
+import { nativeViewCovered } from '../lib/use-tool-viewport';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
@@ -267,20 +268,7 @@ export function InteractivePreview({ source, language, visible, actions, appeara
             ?.querySelector('[data-chat-composer-dock]')?.getBoundingClientRect();
           if (dock?.height && dock.right > left && dock.left < right) bottom = Math.min(bottom, dock.top - 1);
         }
-        const modal = [...document.querySelectorAll<HTMLElement>('[aria-modal="true"]')].some(node => node !== overlay.current && !node.contains(element)
-          && node.getClientRects().length && getComputedStyle(node).visibility !== 'hidden' && getComputedStyle(node).display !== 'none');
-        // Native WebContentsView sits above DOM z-index. Yield its surface while a
-        // foreground menu/tooltip overlaps it; never stop/recreate the running UI.
-        const covered = [...document.querySelectorAll<HTMLElement>('[data-native-overlay], [data-sonner-toast], [role="menu"], [role="listbox"], [role="tooltip"]')].some(layer => {
-          if (layer.contains(element) || element.contains(layer) || layer.closest('[aria-hidden="true"]')) return false;
-          if (!layer.getClientRects().length) return false;
-          // Menus left behind the immersive dialog must not hide its preview.
-          if (overlay.current && !overlay.current.contains(layer)) return false;
-          const style = getComputedStyle(layer);
-          if (style.visibility === 'hidden' || Number(style.opacity) === 0) return false;
-          const box = layer.getBoundingClientRect();
-          return box.right > left && box.left < right && box.bottom > top && box.top < bottom;
-        });
+        const covered = nativeViewCovered(element, { left, top, right, bottom }, overlay.current);
         // Backdrops without a dialog role (including settings) still intercept
         // pointer events in the DOM. Keep their controls above inline snippets.
         const front = !bridge && !expanded && right > left && bottom > top
@@ -288,7 +276,7 @@ export function InteractivePreview({ source, language, visible, actions, appeara
         const placement = { id: previewId,
           dark: bridge ? undefined : document.documentElement.dataset.theme === 'dark',
           expanded: expanded && visible,
-          visible: visible && !stopped && phase !== 'failed' && phase !== 'stopped' && !modal && !covered && (!front || element.contains(front))
+          visible: visible && !stopped && phase !== 'failed' && phase !== 'stopped' && !covered && (!front || element.contains(front))
             && getComputedStyle(element).visibility !== 'hidden'
             && right > left && bottom > top && element.getClientRects().length > 0,
           bounds: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },

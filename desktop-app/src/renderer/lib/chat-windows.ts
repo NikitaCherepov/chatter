@@ -1,5 +1,7 @@
+import { toolKind, type ToolKind } from '../../main/tool-surfaces-types';
+
 export const panelIds = ['activity'] as const;
-export type PanelId = typeof panelIds[number];
+export type PanelId = typeof panelIds[number] | ToolKind;
 export type PaneId = 'main' | 'empty' | number | PanelId;
 export type Edge = 'left' | 'right' | 'top' | 'bottom';
 export type SnapZone = Edge | `${'top' | 'bottom'}-${'left' | 'right'}`;
@@ -21,7 +23,7 @@ export function readWindowLayout(value: unknown): WindowLayout {
   const seen = new Set<PaneId | 'space'>();
   function valid(node: any, depth: number): node is WindowLayout {
     if (depth >= MAX_PANES) return false;
-    if (node === 'main' || node === 'empty' || node === 'space' || panelIds.includes(node) || (Number.isSafeInteger(node) && node > 0)) {
+    if (node === 'main' || node === 'empty' || node === 'space' || panelIds.includes(node) || toolKind(node) || (Number.isSafeInteger(node) && node > 0)) {
       if (seen.has(node) || seen.size >= MAX_PANES) return false;
       seen.add(node);
       return true;
@@ -29,7 +31,11 @@ export function readWindowLayout(value: unknown): WindowLayout {
     return !!node && (node.axis === 'x' || node.axis === 'y') &&
       clampRatio(node.ratio) === node.ratio && valid(node.first, depth + 1) && valid(node.second, depth + 1);
   }
-  return valid(value, 0) && seen.has('main') && (!seen.has('space') || seen.has('empty')) ? value : 'main';
+  if (!valid(value, 0) || (seen.has('space') && !seen.has('empty'))) return 'main';
+  // Only a conversation needs a main stream owner. A workspace can contain just tools.
+  if (seen.has('main')) return value;
+  const ids = [...seen];
+  return ids.some(toolKind) && !ids.some(id => typeof id === 'number') ? value : 'main';
 }
 
 export function replaceNode(tree: WindowLayout, target: WindowLayout, replacement: WindowLayout): WindowLayout {
@@ -50,9 +56,21 @@ function without(tree: WindowLayout, id: PaneId | 'space'): WindowLayout {
 }
 
 export function removePane(tree: WindowLayout, id: PaneId): WindowLayout {
+  if (tree === id) return 'main';
   const rest = without(tree, id);
   if (tree === rest) return tree;
+  if (panes(rest).every(item => item === 'empty')) return 'main';
   return id === 'empty' || id === 'main' ? without(rest, 'space') : rest;
+}
+
+// Library navigation returns to the main conversation. Explicit drops choose their own split.
+export function withMainPane(tree: WindowLayout): WindowLayout {
+  const ids = panes(tree);
+  if (ids.includes('main')) return tree;
+  if (ids.includes('empty')) return dockPane(tree, 'main', 'empty', 'fill');
+  if (ids.length === 1) return 'main';
+  if (ids.length === MAX_PANES) return replaceNode(tree, ids[0], 'main');
+  return split('left', 'main', tree);
 }
 
 // Collapse the vacated split first. Only the neighbour's role changes, not its position.
@@ -60,7 +78,10 @@ export function closeMainPane(tree: WindowLayout) {
   const ids = panes(tree).filter(id => id === 'main' || typeof id === 'number');
   const index = ids.indexOf('main');
   const next = ids[index + 1] ?? ids[index - 1];
-  if (typeof next !== 'number') return { next: null, tree: removePane(tree, 'empty') };
+  if (typeof next !== 'number') {
+    const rest = removePane(tree, 'empty');
+    return { next: null, tree: panes(rest).some(toolKind) ? removePane(rest, 'main') : rest };
+  }
   return { next, tree: replaceNode(removePane(tree, 'main'), next, 'main') };
 }
 
@@ -117,10 +138,13 @@ export function swapPanes(tree: WindowLayout, a: PaneId | 'space', b: PaneId | '
   return { ...tree, first: swapPanes(tree.first, a, b), second: swapPanes(tree.second, a, b) };
 }
 
-export function dockPane(tree: WindowLayout, id: PaneId, target: DockTarget, edge: SnapZone | 'fill'): WindowLayout {
+export function dockPane(tree: WindowLayout, id: PaneId, target: DockTarget, edge: SnapZone | 'fill', blankHome = false): WindowLayout {
   const ids = panes(tree);
   if (id === 'empty') return tree;
+  // Dragging to an edge in a blank workspace leaves a closable picker opposite the tool.
+  if (blankHome && tree === 'main' && toolKind(id) && edge !== 'fill') return dockPane(id, id, 'workspace', edge);
   if (edge === 'fill') {
+    if (blankHome && target === 'main' && toolKind(id) && !ids.includes(id)) return replaceNode(tree, 'main', id);
     if ((target !== 'empty' && target !== 'space') || !ids.includes('empty')) return tree;
     if (ids.includes(id)) return swapPanes(tree, id, target);
     const filled = replaceNode(tree, target, id);
@@ -134,7 +158,7 @@ export function dockPane(tree: WindowLayout, id: PaneId, target: DockTarget, edg
     return snapCorner(tree, id, edge, others);
   }
   const base = without(removePane(tree, 'empty'), id);
-  if (target === 'workspace' || tree === 'main') {
+  if (target === 'workspace' || typeof tree !== 'object') {
     // Drop against the whole canvas after removing the source, even over its own old bounds.
     const axis = edge === 'left' || edge === 'right' ? 'y' : 'x';
     const rest: WindowLayout = others.length === 2 && typeof base === 'object'

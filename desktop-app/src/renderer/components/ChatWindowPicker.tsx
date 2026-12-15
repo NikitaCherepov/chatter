@@ -1,8 +1,9 @@
-import { createContext, useContext, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { createContext, useContext, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { DragOverlay, useDndMonitor, useDraggable } from '@dnd-kit/core';
 import { AnimatePresence } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
+import { TOOL_CATALOG, toolKind, type ToolKind } from '../../main/tool-surfaces-types';
 import type { ChatInfo } from '../lib/api';
 import { recentChats } from '../lib/chat-list-order';
 import { MAX_PANES, panelIds, type Edge, type PaneId, type Placement, type WindowChoice } from '../lib/chat-windows';
@@ -18,6 +19,8 @@ type Choices = {
   openIds: PaneId[];
   creatingPane: boolean;
   addWindow: (choice: WindowChoice, placement: Placement) => void;
+  dockTool: (id: ToolKind) => void;
+  expandTool: (id: ToolKind) => void;
 };
 
 export const WindowChoices = createContext<Choices | null>(null);
@@ -85,8 +88,10 @@ export function WindowPicker({ source, closeSlot, dismiss }: {
   const { t } = useTranslation();
   const { chats, mainId, openIds, addWindow, creatingPane } = useContext(WindowChoices)!;
   const [side, setSide] = useState<Edge>('right');
+  const [toolsOpen, setToolsOpen] = useState(false);
   const vacant = openIds.includes('empty');
-  const full = !vacant && openIds.length >= MAX_PANES;
+  const home = !dismiss && source === 'main' && !mainId;
+  const full = !home && !vacant && openIds.length >= MAX_PANES;
   const search = useChatSearch();
   const query = useSyncExternalStore(search.searchDraft.subscribe, search.searchDraft.read).trim().toLowerCase();
   const excluded = useMemo(() => new Set([mainId, ...openIds].filter(id => typeof id === 'number')), [mainId, openIds]);
@@ -97,6 +102,9 @@ export function WindowPicker({ source, closeSlot, dismiss }: {
     if (!excluded.has(hit.chat_id) && !matches.has(hit.chat_id)) matches.set(hit.chat_id, hit.chat_title);
   }
   const panels = { activity: { icon: 'activity', title: t('workLog.title'), hint: t('activityPane.description') } };
+  const tools = TOOL_CATALOG.filter(tool => !openIds.includes(tool.id) &&
+    (!query || t(tool.title).toLowerCase().includes(query)));
+  const browseTools = toolsOpen && !query;
   const choices = [
     { id: 'new' as const, icon: 'plus', title: t('chat.sidebar.newChat'), hint: undefined },
     ...panelIds.filter(id => !openIds.includes(id)).map(id => ({ id, ...panels[id] })),
@@ -104,6 +112,7 @@ export function WindowPicker({ source, closeSlot, dismiss }: {
 
   const choose = (choice: WindowChoice) => {
     dismiss?.();
+    if (home && toolKind(choice)) return addWindow(choice, { target: 'main', edge: 'fill' });
     addWindow(choice, vacant ? { target: 'empty', edge: 'fill' } : { target: source, edge: side });
   };
   useDndMonitor({
@@ -136,11 +145,18 @@ export function WindowPicker({ source, closeSlot, dismiss }: {
         {search.loading && <Loader size={14} />}
       </label>
       <div className={s.list}>
-        {choices.map(({ id, icon, title, hint }) => <Choice key={id} id={id} icon={icon} title={title}
+        {!browseTools && choices.map(({ id, icon, title, hint }) => <Choice key={id} id={id} icon={icon} title={title}
           hint={hint} choose={choose} busy={id === 'new' && creatingPane} />)}
-        {matches.size > 0 && <div className={s.section}>{t(query ? 'chat.sidebar.chats' : 'chatWindows.recent')}</div>}
-        {[...matches].map(([id, title]) => <Choice key={id} id={id} icon="chat" title={title || t('chat.sidebar.newChat')} choose={choose} />)}
-        {!choices.length && !matches.size && !search.loading && <div className={s.note}>{t('chatWindows.nothing')}</div>}
+        {!query && <button type="button" className={s.choice} data-tools aria-expanded={browseTools}
+          onClick={() => setToolsOpen(!toolsOpen)}>
+          <Icon name={browseTools ? 'back' : 'tools'} size={16} /><span>{t('tools.panel.tools')}</span>
+          {!browseTools && <Icon name="next" size={14} />}
+        </button>}
+        {(browseTools || query) && tools.map(tool => <Choice key={tool.id} id={tool.id}
+          icon={tool.icon} title={t(tool.title)} hint={t(tool.description)} choose={choose} />)}
+        {!browseTools && matches.size > 0 && <div className={s.section}>{t(query ? 'chat.sidebar.chats' : 'chatWindows.recent')}</div>}
+        {!browseTools && [...matches].map(([id, title]) => <Choice key={id} id={id} icon="chat" title={title || t('chat.sidebar.newChat')} choose={choose} />)}
+        {!choices.length && !tools.length && !matches.size && !search.loading && <div className={s.note}>{t('chatWindows.nothing')}</div>}
       </div>
     </>}
   </div>;
@@ -149,19 +165,35 @@ export function WindowPicker({ source, closeSlot, dismiss }: {
 function Choice({ id, title, icon, hint, busy, choose }: {
   id: WindowChoice; title: string; icon: string; hint?: string; busy?: boolean; choose: (choice: WindowChoice) => void;
 }) {
-  const key = useId();
-  const { setNodeRef, listeners, isDragging } = useDraggable({ id: key, data: { choice: id }, disabled: busy });
-  return <>
-    <button type="button" ref={setNodeRef} className={s.choice} data-choice={id} data-dragging={isDragging}
-      title={hint || title} disabled={busy} onPointerDown={event => listeners?.onPointerDown?.(event)} onClick={() => choose(id)}>
+  return <WindowChoiceButton choice={id} label={title} icon={icon} className={s.choice}
+      title={hint || title} disabled={busy} onClick={() => choose(id)}>
       {busy ? <Loader size={16} /> : <Icon name={icon} size={16} />}
       <span>{title}</span>
-      <svg width="12" height="14" viewBox="0 0 12 14" fill="currentColor" aria-hidden="true">
-        {[2, 7, 12].map(y => <g key={y}><circle cx="3" cy={y} r="1.2"/><circle cx="8" cy={y} r="1.2"/></g>)}
-      </svg>
-    </button>
+      <WindowGrip />
+    </WindowChoiceButton>;
+}
+
+export function WindowGrip() {
+  return <svg width="12" height="16" viewBox="0 0 12 16" fill="currentColor" aria-hidden="true">
+    {[3, 8, 13].map(y => <g key={y}><circle cx="3" cy={y} r="1.3"/><circle cx="9" cy={y} r="1.3"/></g>)}
+  </svg>;
+}
+
+export function WindowChoiceButton({ choice, label, icon, children, ref, onPointerDown, ...props }: React.ComponentPropsWithRef<'button'> & {
+  choice: WindowChoice; label: string; icon: string;
+}) {
+  const key = useId();
+  const { node, setNodeRef, listeners, isDragging } = useDraggable({ id: key, data: { choice }, disabled: props.disabled });
+  // Tooltip triggers need the same button ref and pointer events as the drag sensor.
+  useImperativeHandle(ref, () => node.current as HTMLButtonElement, [node]);
+  return <>
+    <button type="button" ref={setNodeRef} data-choice={choice} data-dragging={isDragging}
+      onPointerDown={event => {
+        onPointerDown?.(event);
+        if (!event.defaultPrevented) listeners?.onPointerDown?.(event);
+      }} {...props}>{children}</button>
     {isDragging && createPortal(<DragOverlay dropAnimation={null} zIndex={10001}>
-      <div className={s.held}><Icon name={icon} size={16} /><span>{title}</span></div>
+      <div className={s.held}><Icon name={icon} size={16} /><span>{label}</span></div>
     </DragOverlay>, document.body)}
   </>;
 }

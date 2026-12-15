@@ -1,4 +1,5 @@
 import { Loader } from './Loader';
+import { useToolViewport } from '../lib/use-tool-viewport';
 import { type FormEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
@@ -11,24 +12,12 @@ function pageAddress(url?: string) {
   return url === 'about:blank' ? '' : url || '';
 }
 
-function getBounds(element: HTMLElement) {
-  const rect = element.getBoundingClientRect();
-  return {
-    x: Math.round(rect.x),
-    y: Math.round(rect.y),
-    width: Math.max(1, Math.round(rect.width)),
-    height: Math.max(1, Math.round(rect.height)),
-  };
-}
-
-// The panel remounts when moving between sidebar and fullscreen. Never send drafts to Electron.
+// Do not send in-progress addresses to Electron.
 let panelDrafts: Record<number, string> = {};
 
 export function BrowserTool() {
   const { t } = useTranslation();
-  const viewportRef = useRef<HTMLDivElement | null>(null);
-  const ownerIdRef = useRef(`browser-tool-${crypto.randomUUID()}`);
-  const lastBoundsRef = useRef('');
+  const viewportRef = useToolViewport('browser');
   const inputRef = useRef<HTMLInputElement>(null);
   const addRef = useRef<HTMLButtonElement>(null);
   const [state, setState] = useState<BrowserTabsState>();
@@ -55,34 +44,6 @@ export function BrowserTool() {
     const unsubscribe = api.onBrowserState(accept);
     void api.browserGetState().then(next => { if (!received) accept(next); }).catch(() => {});
     return () => { received = true; unsubscribe(); };
-  }, []);
-
-  useLayoutEffect(() => {
-    const api = window.electronAPI;
-    let frame = 0;
-    let disposed = false;
-
-    const syncBounds = () => {
-      if (disposed) return;
-      const element = viewportRef.current;
-      if (element) {
-        const bounds = getBounds(element);
-        const key = `${bounds.x}:${bounds.y}:${bounds.width}:${bounds.height}:${window.devicePixelRatio}`;
-        if (key !== lastBoundsRef.current) {
-          lastBoundsRef.current = key;
-          void api.browserSetVisible({ visible: true, ownerId: ownerIdRef.current, bounds }).catch(console.error);
-        }
-      }
-      frame = requestAnimationFrame(syncBounds);
-    };
-
-    frame = requestAnimationFrame(syncBounds);
-    return () => {
-      disposed = true;
-      cancelAnimationFrame(frame);
-      lastBoundsRef.current = '';
-      void api.browserSetVisible({ visible: false, ownerId: ownerIdRef.current }).catch(console.error);
-    };
   }, []);
 
   const discardDraft = (id: number, expected?: string) => {

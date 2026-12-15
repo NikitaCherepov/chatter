@@ -51,6 +51,7 @@
 .controls {
   display: flex; align-items: center; gap: 2px;
   min-width: 0; max-width: 100%;
+  &[data-tool-controls], &[data-tool-controls] .caption { flex: 1; }
   h1 { margin-inline-end: 4px; }
   .caption {
     display: flex; align-items: center; min-width: 0; gap: 2px;
@@ -63,7 +64,7 @@
     background: transparent; cursor: pointer;
     transition: color .14s, background-color .14s;
     &:hover, &:focus-visible, &[aria-pressed='true'] { background: var(--bg-modal-hover); color: var(--text-primary); }
-    &:last-child:hover { color: var(--color-error); }
+    &:last-child:not(.grip):hover { color: var(--color-error); }
   }
   .grip { cursor: grab; touch-action: none; width: 20px; margin-inline-start: -4px; }
 }

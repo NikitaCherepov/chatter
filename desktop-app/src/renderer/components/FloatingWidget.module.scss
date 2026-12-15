@@ -38,6 +38,9 @@
 // ====== FLOATING MODE ======
 
 .floating {
+  max-width: 100vw;
+  max-height: 100vh;
+  &[data-dragging='true'] { pointer-events: none; opacity: .75; animation: none; }
   background-color: var(--bg-primary);
   display: flex;
   flex-direction: column;
@@ -64,6 +67,10 @@
 }
 
 .dragHandle {
+  gap: 6px;
+  color: var(--text-muted);
+  &[aria-disabled="true"] { cursor: auto; }
+  touch-action: none;
   display: flex;
   align-items: center;
   flex: 1;
@@ -122,4 +129,7 @@
   flex-direction: column;
 }
 
-.modeBtn { @include motion.icon; }
+.modeBtn {
+  @include motion.icon;
+  &:last-child:hover { color: var(--color-error); }
+}

@@ -19,6 +19,7 @@
     "interrupted": "Work interrupted"
   },
   "chatWindows": {
+    "dockTool": "Move to workspace",
     "choose": "What would you like to open?",
     "pick": "Choose pane content",
     "search": "Search panes and chats",

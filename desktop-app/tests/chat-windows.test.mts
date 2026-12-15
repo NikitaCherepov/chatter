@@ -2,8 +2,20 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
-const { closeMainPane, dockPane, panes, readWindowLayout, removePane, replaceNode, windowAreas } = require('../src/renderer/lib/chat-windows.ts');
+const { closeMainPane, dockPane, panes, readWindowLayout, removePane, replaceNode, windowAreas, withMainPane } = require('../src/renderer/lib/chat-windows.ts');
 const { recentChats } = require('../src/renderer/lib/chat-list-order.ts');
+const { TOOL_CATALOG } = require('../src/main/tool-surfaces-types.ts');
+
+test('each catalog tool restores as one movable pane alongside activity and a chat', () => {
+  for (const { id } of TOOL_CATALOG) {
+    const tree = dockPane(dockPane('main', 'activity', 'workspace', 'right'), id, 'activity', 'bottom');
+    const restored = readWindowLayout(JSON.parse(JSON.stringify(tree)));
+    assert.deepEqual(restored, tree);
+    const moved = dockPane(restored, id, 'workspace', 'left');
+    assert.deepEqual(panes(moved), [id, 'main', 'activity']);
+    assert.equal(readWindowLayout(replaceNode(moved, 'activity', id)), 'main');
+  }
+});
 
 test('recent choices span folders, skip open chats and preserve the sidebar order', () => {
   const chats = [
@@ -111,7 +123,24 @@ test('docking, resizing and moving preserve the other windows', () => {
   assert.deepEqual(removePane(removePane(moved, 9), 7), 'main');
 });
 
-test('restore requires one main view and up to three distinct companions', () => {
+test('a tool can own the workspace, split, and survive the last chat closing', () => {
+  const solo = dockPane('main', 'notebook', 'main', 'fill', true);
+  assert.equal(solo, 'notebook');
+  assert.equal(dockPane('main', 'notebook', 'main', 'fill'), 'main');
+  assert.equal(readWindowLayout(solo), solo);
+  const quarter = dockPane('main', solo, 'workspace', 'top-left', true);
+  assert.deepEqual(quarter, dockPane(solo, solo, 'workspace', 'top-left'));
+  assert.equal(removePane(quarter, 'empty'), solo);
+  assert.equal(removePane(quarter, solo), 'main');
+  assert.deepEqual(panes(withMainPane(quarter)), [solo, 'empty', 'main']);
+  const pair = dockPane(solo, 'tasks', solo, 'right');
+  assert.deepEqual(panes(readWindowLayout(pair)), [solo, 'tasks']);
+  assert.deepEqual(closeMainPane(withMainPane(pair)), { next: null, tree: pair });
+  assert.equal(removePane(solo, solo), 'main');
+  assert.equal(readWindowLayout(replaceNode(pair, 'tasks', 7)), 'main');
+});
+
+test('restored conversations have one main view and up to three distinct companions', () => {
   const four = dockPane(dockPane(dockPane('main', 1, 'main', 'right'), 2, 1, 'top'), 3, 2, 'left');
   assert.equal(readWindowLayout(four), four);
   assert.equal(dockPane(four, 4, 'main', 'right'), four);

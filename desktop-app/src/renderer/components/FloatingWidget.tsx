@@ -1,18 +1,19 @@
 import React, { useState, useCallback } from 'react';
-import { useDraggable } from '@dnd-kit/core';
+import { useDndMonitor, useDraggable } from '@dnd-kit/core';
+import { Icon } from './Icon';
+import { WindowGrip } from './ChatWindowPicker';
+import { ToolBack } from './ToolPane';
 import { CSS } from '@dnd-kit/utilities';
 import { useTranslation } from 'react-i18next';
-import type { LayoutMode } from '../lib/tools';
+import { setToolLayout, type LayoutMode } from '../lib/tools';
 import s from './FloatingWidget.module.scss';
 
 type Props = {
-  /** Unique id for @dnd-kit (e.g. "floating-notebook") */
-  dragId: string;
+  toolId: string;
+  onDock?: () => void;
   layoutMode: LayoutMode;
   /** Current floating position (from tools.ts state) */
   floatingPos: { x: number; y: number };
-  /** Called when user finishes dragging (delta from last position) */
-  onFloatingPosChange: (pos: { x: number; y: number }) => void;
   /** Called when user changes layout mode via header buttons */
   onLayoutChange: (mode: LayoutMode) => void;
   /** Called when user clicks close (X) button */
@@ -29,10 +30,10 @@ type Props = {
  * - 'floating' — position:fixed, draggable via @dnd-kit
  */
 export function FloatingWidget({
-  dragId,
+  toolId,
+  onDock,
   layoutMode,
   floatingPos,
-  onFloatingPosChange,
   onLayoutChange,
   onClose,
   title,
@@ -40,8 +41,21 @@ export function FloatingWidget({
 }: Props) {
   const { t } = useTranslation();
   const [exiting, setExiting] = useState(false);
-  const { attributes, listeners, setNodeRef, transform } = useDraggable({
-    id: dragId,
+  const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({
+    id: 'floating-' + toolId,
+    data: { floating: true, choice: onDock ? toolId : undefined },
+    disabled: layoutMode !== 'floating',
+  });
+  useDndMonitor({
+    onDragEnd({ active, over, delta }) {
+      if (active.id !== 'floating-' + toolId || over?.data.current?.edge) return;
+      const rect = active.rect.current.initial;
+      if (!rect) return;
+      setToolLayout(toolId, { floatingPos: {
+        x: Math.max(0, Math.min(window.innerWidth - rect.width, floatingPos.x + delta.x)),
+        y: Math.max(0, Math.min(window.innerHeight - rect.height, floatingPos.y + delta.y)),
+      } });
+    },
   });
 
   const handleClose = useCallback(() => {
@@ -86,70 +100,34 @@ export function FloatingWidget({
     <div
       ref={setNodeRef}
       className={cls}
+      data-native-overlay data-dragging={isDragging}
       style={style}
       onAnimationEnd={handleAnimationEnd}
     >
       {/* Header — buttons are outside drag zone */}
       <div className={s.header}>
-        {/* Drag handle — only this area triggers drag */}
+        <ToolBack id={toolId} className={s.modeBtn} />
         <div className={s.dragHandle} {...listeners} {...attributes}>
+          {layoutMode === 'floating' && <WindowGrip />}
           <span className={s.headerTitle}>{title}</span>
         </div>
         <div className={s.headerBtns}>
-          <button
-            className={s.modeBtn}
-            onClick={() => onLayoutChange('external')}
-            title={t('widget.external', { defaultValue: 'Open in separate window' })}
-          >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M14 3h7v7" />
-              <path d="M10 14L21 3" />
-              <path d="M21 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5" />
-            </svg>
+          {onDock && <button className={s.modeBtn} onClick={onDock} title={t('chatWindows.dockTool')}>
+            <Icon name="split" size={15} />
+          </button>}
+          <button type="button" className={s.modeBtn} onClick={() => onLayoutChange('sidebar')} title={t('widget.toSidebar')}>
+            <Icon name="sidebar" size={15} />
           </button>
-          <button
-            className={s.modeBtn}
-            onClick={() => onLayoutChange('sidebar')}
-            title={t('widget.toSidebar')}
-          >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
-              <line x1="15" y1="3" x2="15" y2="21" />
-            </svg>
+          <button type="button" className={s.modeBtn} onClick={() => onLayoutChange('external')} title={t('widget.external')}>
+            <Icon name="external" size={15} />
           </button>
-          {layoutMode === 'fullscreen' ? (
-            <button
-              className={s.modeBtn}
-              onClick={() => onLayoutChange('floating')}
-              title={t('widget.floating')}
-            >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <rect x="5" y="5" width="14" height="14" rx="2" ry="2" />
-              </svg>
-            </button>
-          ) : (
-            <button
-              className={s.modeBtn}
-              onClick={() => onLayoutChange('fullscreen')}
-              title={t('widget.fullscreen')}
-            >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <polyline points="15 3 21 3 21 9" />
-                <polyline points="9 21 3 21 3 15" />
-                <line x1="21" y1="3" x2="14" y2="10" />
-                <line x1="3" y1="21" x2="10" y2="14" />
-              </svg>
-            </button>
-          )}
-          <button
-            className={s.modeBtn}
-            onClick={handleClose}
-            title={t('common.close')}
-          >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <line x1="18" y1="6" x2="6" y2="18" />
-              <line x1="6" y1="6" x2="18" y2="18" />
-            </svg>
+          <button type="button" className={s.modeBtn}
+            onClick={() => onLayoutChange(layoutMode === 'fullscreen' ? 'floating' : 'fullscreen')}
+            title={t(layoutMode === 'fullscreen' ? 'widget.floating' : 'widget.fullscreen')}>
+            <Icon name={layoutMode === 'fullscreen' ? 'floating' : 'expand'} size={15} />
+          </button>
+          <button type="button" className={s.modeBtn} onClick={handleClose} title={t('common.close')}>
+            <Icon name="close" size={15} />
           </button>
         </div>
       </div>
