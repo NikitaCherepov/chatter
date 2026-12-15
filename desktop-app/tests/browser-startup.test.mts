@@ -47,6 +47,20 @@ async function until(test){
  assert.ok(requests.some(r=>r.url==='/home'),'home navigation must start');
  assert.ok(requests.some(r=>r.url==='/background'),'background navigation must start');
  for(const req of requests)assert.ok(!/Electron|chatter/i.test(req.ua),'remote requests keep the cleaned browser profile');
+ // Chromium loads about:blank before the browser panel is ever shown.
+ const fresh=new BrowserTabs(host,{partition:'fresh-'+Date.now()});browsers.push(fresh);
+ const starter=fresh.active.id,bot={key:'first',chatId:1,callId:'first'};
+ await until(()=>fresh.active.view.webContents.getURL()==='about:blank'&&!fresh.getState().isLoading);
+ const shown=await fresh.control({action:'open',url:base+'/shown',agent:bot,shared_preview:true});
+ assert.equal(shown.tab_id,starter);
+ assert.equal(shown.tabs.length,1);
+ fresh.release(bot.key);
+ await fresh.control({action:'close_tab',tab_id:starter});
+ const workTab=await fresh.control({action:'new_tab',url:base+'/check',agent:bot});
+ assert.notEqual(fresh.active.id,workTab.tab_id);
+ await fresh.control({action:'switch_tab',tab_id:workTab.tab_id});
+ assert.deepEqual(fresh.getState().tabs.map(t=>t.id),[workTab.tab_id]);
+ console.log('PASS: showing a link or a silent check leaves no unused startup tab');
  const updates=[];
  const tabs=new BrowserTabs(host,{homeUrl:base+'/first',partition:'tabs-'+Date.now(),onStateChange:s=>updates.push(s)});
  browsers.push(tabs);

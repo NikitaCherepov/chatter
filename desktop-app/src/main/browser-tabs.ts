@@ -17,10 +17,16 @@ export class BrowserTabs {
   private readonly pages = new Map<number, ChatterBrowser>();
   private readonly optionsById = new Map<number, TabOptions>();
   private readonly cursors = new Map<string, number>();
+  private placeholder?: ChatterBrowser;
   active: ChatterBrowser;
 
   constructor(private readonly host: BrowserWindow, private readonly options: ChatterBrowserOptions = {}) {
-    this.active = this.create(options.homeUrl);
+    this.active = this.createPlaceholder(options.homeUrl);
+  }
+
+  private createPlaceholder(homeUrl?: string) {
+    this.placeholder = this.create(homeUrl);
+    return this.placeholder;
   }
 
   private create(homeUrl?: string) {
@@ -58,6 +64,8 @@ export class BrowserTabs {
   private publish() {
     if (!this.pages.size) return;
     const state = this.getState();
+    // Even an empty tab may have an address draft once the user has seen it.
+    if (this.active === this.placeholder && (state.visible || state.url)) this.placeholder = undefined;
     this.active.publishState(state);
     if (!this.host.isDestroyed() && this.active.presentationHost !== this.host) this.host.webContents.send('browser:state', state);
   }
@@ -74,11 +82,14 @@ export class BrowserTabs {
     const previous = this.active;
     this.active = page;
     page.takeSurfaceFrom(previous, this.host, !!this.optionsById.get(previous.id)?.agent);
+    // A previously silent check can be shown later via switch_tab / open_widget.
+    if (previous === this.placeholder) this.close(previous);
   }
 
   private claim(page: ChatterBrowser, agent: BrowserAgent, show = false) {
     const options = this.optionsById.get(page.id)!;
     if (options.agent && options.agent.key !== agent.key) throw Error('browser_tab_busy');
+    if (page === this.placeholder) this.placeholder = undefined;
     options.agent = agent;
     // Activity must not take the native view away from a user reading this tab.
     options.lastCall = show || (page === this.active && page.getState().visible) ? undefined : agent.callId;
@@ -138,7 +149,7 @@ export class BrowserTabs {
     return Array.from(this.pages.values()).find(p => {
       const state = this.optionsById.get(p.id);
       return p !== except && !state?.displayedIn && !state?.agent;
-    }) ?? this.create('about:blank');
+    }) ?? this.createPlaceholder('about:blank');
   }
 
   private findAgentTab(agent: BrowserAgent, url: string, size?: BrowserViewport) {
@@ -158,7 +169,8 @@ export class BrowserTabs {
     const size = payload?.viewport;
     if (size && (!Number.isInteger(size.width) || size.width < 320 || size.width > 3840 ||
       !Number.isInteger(size.height) || size.height < 240 || size.height > 2160)) throw Error('invalid_browser_viewport');
-    const page = this.create('about:blank');
+    const page = this.placeholder && payload?.agent && payload.shared_preview && url && !keepSelection
+      ? this.placeholder : this.create('about:blank');
     const options = this.optionsById.get(page.id)!;
     // New views already have a usable offscreen size. Only an explicit test
     // viewport should keep emulating that size when the page is shown.
@@ -188,9 +200,10 @@ export class BrowserTabs {
       return !options?.displayedIn && (!fromManager || p === page || !options?.agent);
     });
     const index = pages.indexOf(page);
+    if (page === this.placeholder) this.placeholder = undefined;
     this.pages.delete(page.id);
     this.optionsById.delete(page.id);
-    if (page === this.active) this.select(pages[index + 1] ?? pages[index - 1] ?? this.create('about:blank'));
+    if (page === this.active) this.select(pages[index + 1] ?? pages[index - 1] ?? this.createPlaceholder('about:blank'));
     else this.publish();
     page.destroy();
   }
@@ -243,6 +256,7 @@ export class BrowserTabs {
     if (agent) this.claim(page, agent, payload.shared_preview);
     else if (this.optionsById.get(page.id)?.agent) throw Error('browser_tab_busy');
     else if (['open', 'back', 'forward'].includes(action)) {
+      if (page === this.placeholder) this.placeholder = undefined;
       const options = this.optionsById.get(page.id)!;
       delete options.lastCall;
       delete options.createdFor;
