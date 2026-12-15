@@ -73,7 +73,7 @@ function ActivityBody({ chatId, title, streams, cache, background, pin, setPin }
   ];
   if (selected) options.push({ value: 'action', label: t('activityPane.action') });
   return <>
-    <div className={s.source}>
+    <div className={s.source} data-browser-follow={mode !== 'action' ? chatId : undefined}>
       <div className={s.context}>
         <span>{t(mode === 'auto' ? 'activityPane.following' : mode === 'chat' ? 'activityPane.pinnedChat' : 'activityPane.pinnedAction')}</span>
         <strong title={title}>{title}</strong>

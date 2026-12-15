@@ -86,7 +86,7 @@ async function until(test){
  await tabs.control({action:'close_tab',tab_id:tabs.active.id});
  assert.equal(tabs.getState().url,base+'/before-popup');
  console.log('PASS: independent live browser tabs, background updates, guarded input, history, close and last-tab replacement');
- const user=tabs.active.id, agent={key:'a',callId:'1'}, peer={key:'b',callId:'2'};
+ const user=tabs.active.id, agent={key:'a',callId:'1',chatId:10}, peer={key:'b',callId:'2',chatId:10};
  const a=await tabs.control({action:'new_tab',url:base+'/a',agent,background:true,viewport:{width:390,height:844}});
  const b=await tabs.control({action:'open',url:base+'/b',agent:peer});
  assert.equal(tabs.active.id,user);
@@ -105,6 +105,11 @@ async function until(test){
  assert.equal(tabs.active.view.webContents,wc);
  await until(()=>wc.executeJavaScript('innerWidth===390 && innerHeight===844'));
  await wc.executeJavaScript('window.retained=42');
+ const retry=await tabs.control({action:'new_tab',url:base+'/a',agent,background:true,viewport:{width:390,height:844}});
+ assert.equal(retry.tab_id,a.tab_id);
+ assert.equal(retry.reused,true);
+ assert.equal(retry.tabs.find(t=>t.id===a.tab_id).owned,true);
+ assert.equal(retry.tabs.find(t=>t.id===b.tab_id).owned,false);
  tabs.present(a.tab_id,'activity',true,{x:10,y:15,width:310,height:270});
  assert.equal(tabs.active.id,user);
  await assert.rejects(tabs.control({action:'switch_tab',tab_id:a.tab_id}),/displayed/);
@@ -118,7 +123,16 @@ async function until(test){
  await tabs.control({action:'click_coordinates',agent,snapshot_id:small.snapshot_id,x:0.5,y:0.5});
  await until(()=>wc.executeJavaScript('window.clicked'));
  tabs.present(a.tab_id,'activity',false,undefined,true);
+ const independent=await tabs.control({action:'new_tab',url:base+'/a',agent:peer});
+ assert.notEqual(independent.tab_id,a.tab_id);
+ await tabs.control({action:'close_tab',tab_id:independent.tab_id,agent:peer});
  tabs.release('a');
+ const next={key:'next',callId:'3',chatId:10};
+ assert.equal((await tabs.control({action:'open',url:base+'/a',agent:next})).tab_id,a.tab_id);
+ assert.equal(await wc.executeJavaScript('retained'),42);
+ const otherSize=await tabs.control({action:'new_tab',url:base+'/a',agent:next,viewport:{width:800,height:600}});
+ assert.notEqual(otherSize.tab_id,a.tab_id);
+ tabs.release('next');
  await tabs.control({action:'switch_tab',tab_id:a.tab_id,agent:peer});
  assert.equal((await tabs.control({action:'list_tabs',agent:peer})).activeTabId,a.tab_id);
  tabs.present(a.tab_id,'workspace',true,{x:10,y:15,width:310,height:270});

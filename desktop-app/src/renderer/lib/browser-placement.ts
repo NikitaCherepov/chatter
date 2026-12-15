@@ -1,4 +1,4 @@
-import type { BrowserPlacement, BrowserTabsState } from '../../main/browser-types';
+import type { BrowserControlPayload, BrowserTabsState } from '../../main/browser-types';
 import type { SnapZone } from './chat-windows';
 import { getToolLayout, openToolInLastLayout, setToolLayout } from './tools';
 
@@ -16,13 +16,26 @@ export function requestTabPane(request: PlacementRequest = {}) {
   return request;
 }
 
-export async function browserAgentResult(placement: BrowserPlacement | undefined, result: BrowserTabsState & { tab_id?: number }) {
+export async function controlAgentBrowser({ shared_preview, ...payload }: BrowserControlPayload & { shared_preview?: boolean }) {
+  const chatId = payload.agent?.chatId;
+  const follow = Number.isSafeInteger(chatId)
+    && ['new_tab', 'open', 'switch_tab'].includes(payload.action)
+    && Array.from(document.querySelectorAll(`[data-browser-follow="${chatId}"]`)).some(el => el.checkVisibility({ visibilityProperty: true }));
+  // Electron links the page to Activity only when no other host is requested.
+  let { placement } = payload;
+  if (follow && placement && (!shared_preview || (placement !== 'external' && !requestTabPane().available?.includes(placement)))) {
+    placement = undefined;
+  }
+  const result = await window.electronAPI.browserControl({ ...payload, placement }) as BrowserTabsState & { tab_id?: number; reused?: boolean };
+  if (!result?.tabs) return result;
   const id = result.tab_id ?? result.activeTabId;
   const tab = result.tabs.find(item => item.id === id);
-  const state = { ...result, workspace: requestTabPane().available ?? [],
+  const state = { tab_id: result.tab_id, reused: result.reused, ...result, workspace: requestTabPane().available ?? [],
     tabs: result.tabs.map(({ agent, displayedIn, lastCall: _lastCall, ...item }) => ({
-      ...item, busy: !!agent, displayed: !!displayedIn,
+      ...item, busy: !!agent && !item.owned, displayed: !!displayedIn,
     })) };
+  if ((placement || follow) && tab?.displayedIn?.startsWith('workspace:')) return { placement: 'workspace', ...state };
+  if (follow && !placement && tab) return { placement: 'activity', ...state };
   if (placement) {
     let placed = false;
     if (placement === 'external') {
@@ -33,7 +46,7 @@ export async function browserAgentResult(placement: BrowserPlacement | undefined
         if (opened) setToolLayout('browser', { mode: 'external' });
         placed = opened;
       }
-    } else if (tab && !tab.displayedIn) {
+    } else if (tab && (!tab.displayedIn || tab.displayedIn.startsWith('activity:'))) {
       const request = requestTabPane({ tabId: id, edge: placement });
       placed = !!request.accepted;
       state.workspace = request.available ?? [];
@@ -42,7 +55,7 @@ export async function browserAgentResult(placement: BrowserPlacement | undefined
         if (entry) entry.displayed = true;
       }
     }
-    return { ...state, placement: placed ? placement : 'unavailable' };
+    return { placement: placed ? placement : 'unavailable', ...state };
   } else if (result.tab_id && !tab?.background && !tab?.displayedIn && !tab?.visible) {
     const current = await window.electronAPI.browserGetState();
     if (current.activeTabId === id) openToolInLastLayout('browser');

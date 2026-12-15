@@ -5,8 +5,7 @@ import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
 import type { BrowserControlPayload, BrowserTabsState } from '../../main/browser-types';
 import { WorkspaceTabStrip } from './ChatWorkspaceTabs';
-import { TabStatus } from './BrowserPane';
-import { requestTabPane } from '../lib/browser-placement';
+import { TabSplitButton, TabStatus } from './BrowserPane';
 import { Icon } from './Icon';
 import s from './BrowserTool.module.scss';
 
@@ -136,10 +135,7 @@ export function BrowserTool() {
             spellCheck={false}
           />
         </form>
-        {activeId > 0 && !new URLSearchParams(location.search).has('toolWindow') && <button type="button" className={s.navButton} title={t('agentBrowser.beside')}
-          onClick={() => {
-            if (!requestTabPane({ tabId: activeId }).accepted) toast.info(t('chatWindows.limit'));
-          }}><Icon name="split" size={16} /></button>}
+        {activeId > 0 && !new URLSearchParams(location.search).has('toolWindow') && <TabSplitButton tabId={activeId} />}
       </div>
       <TabStatus tab={current} />
       <div ref={viewportRef} className={s.viewport}>

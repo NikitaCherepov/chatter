@@ -12,6 +12,7 @@ export type BrowserViewport = { width: number; height: number };
 export type BrowserPlacement = 'left' | 'right' | 'top' | 'bottom' | 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right' | 'external';
 export type BrowserTab = BrowserState & {
   id: number;
+  owned?: boolean;
   lastCall?: string;
   agent?: Pick<BrowserAgent, 'chatId' | 'name'>;
   background?: boolean;

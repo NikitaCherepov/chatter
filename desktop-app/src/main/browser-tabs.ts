@@ -1,8 +1,11 @@
 import type { BrowserWindow, Rectangle } from 'electron';
-import { ChatterBrowser, type ChatterBrowserOptions } from './browser';
+import { ChatterBrowser, normalizeBrowserUrl, type ChatterBrowserOptions } from './browser';
 import type { BrowserAgent, BrowserControlPayload, BrowserTabsState, BrowserViewport } from './browser-types';
 
+const DEFAULT_VIEWPORT = { width: 1280, height: 800 };
+
 type TabOptions = {
+  createdFor?: number;
   lastCall?: string;
   agent?: BrowserAgent;
   background?: boolean;
@@ -23,7 +26,7 @@ export class BrowserTabs {
 
   private create(homeUrl?: string) {
     const page = new ChatterBrowser(this.host, {
-      backgroundSize: { width: 1280, height: 800 },
+      backgroundSize: DEFAULT_VIEWPORT,
       ...this.options,
       homeUrl,
       onTabUpdate: () => this.publish(),
@@ -40,13 +43,14 @@ export class BrowserTabs {
     return page;
   }
 
-  getState(page = this.active): BrowserTabsState {
+  getState(page = this.active, requester?: BrowserAgent): BrowserTabsState {
     return {
       ...page.getState(),
       activeTabId: page.id,
       tabs: Array.from(this.pages.values(), tab => {
-        const { agent, ...options } = this.optionsById.get(tab.id)!;
+        const { agent, createdFor: _chat, ...options } = this.optionsById.get(tab.id)!;
         return { id: tab.id, ...tab.getState(), ...options,
+          ...(requester && { owned: agent?.key === requester.key }),
           agent: agent && { chatId: agent.chatId, name: agent.name } };
       }),
     };
@@ -80,6 +84,7 @@ export class BrowserTabs {
     else this.cursors.clear();
     for (const options of this.optionsById.values()) {
       if (!key || options.agent?.key === key) delete options.agent;
+      if (!key) delete options.createdFor;
     }
     this.publish();
   }
@@ -96,7 +101,12 @@ export class BrowserTabs {
   present(id: number, owner: string, visible: boolean, bounds?: Rectangle, release = false) {
     const page = this.pages.get(id), options = this.optionsById.get(id);
     if (!page || !options || !owner) return;
-    if (options.displayedIn && options.displayedIn !== owner) throw Error('browser_tab_displayed');
+    if (options.displayedIn && options.displayedIn !== owner) {
+      // The old activity view can finish unmounting after the handoff.
+      if (!visible) return;
+      if (!owner.startsWith('workspace:') || !options.displayedIn.startsWith('activity:')) throw Error('browser_tab_displayed');
+      page.setVisible(false, undefined, options.displayedIn);
+    }
     if (release) {
       if (options.displayedIn !== owner) return;
       page.setVisible(false, undefined, owner);
@@ -118,6 +128,19 @@ export class BrowserTabs {
     }) ?? this.create('about:blank');
   }
 
+  private findAgentTab(agent: BrowserAgent, url: string, size?: BrowserViewport) {
+    const target = new URL(normalizeBrowserUrl(url)).href;
+    for (const page of this.pages.values()) {
+      const { agent: owner, createdFor, viewport } = this.optionsById.get(page.id)!;
+      if (owner ? owner.key !== agent.key : !agent.chatId || createdFor !== agent.chatId) continue;
+      if (size && (size.width !== viewport?.width || size.height !== viewport.height)) continue;
+      const state = page.getState();
+      // A person may have taken over the page since the previous turn.
+      if (!owner && page === this.active && state.visible) continue;
+      if (state.url === target) return page;
+    }
+  }
+
   private async open(url?: string, background = false, payload?: BrowserControlPayload) {
     const size = payload?.viewport;
     if (size && (!Number.isInteger(size.width) || size.width < 320 || size.width > 3840 ||
@@ -126,14 +149,17 @@ export class BrowserTabs {
     const options = this.optionsById.get(page.id)!;
     if (payload?.background || size) {
       options.background = true;
-      options.viewport = size ?? { width: 1280, height: 800 };
+      options.viewport = size ?? DEFAULT_VIEWPORT;
       page.setViewport(options.viewport);
     }
-    if (payload?.agent) this.claim(page, payload.agent, !!payload.placement);
+    if (payload?.agent) {
+      options.createdFor = payload.agent.chatId;
+      this.claim(page, payload.agent, !!payload.placement);
+    }
     if (background) this.publish();
     else this.select(page);
     if (url) await page.control({ action: 'open', url });
-    return { ...this.getState(payload?.agent ? page : this.active), tab_id: page.id };
+    return { ...this.getState(payload?.agent ? page : this.active, payload?.agent), tab_id: page.id };
   }
 
   private close(page: ChatterBrowser) {
@@ -150,8 +176,17 @@ export class BrowserTabs {
   async control(payload: BrowserControlPayload, onProgress?: () => void): Promise<unknown> {
     const { action, tab_id, agent } = payload;
     const cursor = agent && this.pages.get(this.cursors.get(agent.key) ?? -1);
-    if (action === 'list_tabs') return { ...this.getState(cursor || this.active), ...(agent && { assigned: !!cursor }) };
+    if (action === 'list_tabs') return { ...this.getState(cursor || this.active, agent), ...(agent && { assigned: !!cursor }) };
     if (action === 'new_tab' || (agent && !cursor && tab_id === undefined && action === 'open')) {
+      // Retries and follow-up turns may repeat the same URL. Keep form state
+      // and the existing host, even if the requested workspace slot is full.
+      if (agent && payload.url?.trim()) {
+        const page = this.findAgentTab(agent, payload.url, payload.viewport ?? (payload.background ? DEFAULT_VIEWPORT : undefined));
+        if (page) {
+          this.claim(page, agent, !!payload.placement);
+          return { ...this.getState(page, agent), tab_id: page.id, reused: true };
+        }
+      }
       return this.open(payload.url, !!(payload.background || payload.placement || payload.viewport ||
         (agent && (this.active.getState().visible || this.optionsById.get(this.active.id)?.agent))), payload);
     }
@@ -161,7 +196,7 @@ export class BrowserTabs {
       const options = this.optionsById.get(page.id)!;
       if (action === 'switch_tab' && agent) {
         this.claim(page, agent, !!payload.placement);
-        return this.getState(page);
+        return this.getState(page, agent);
       }
       if (options.displayedIn) throw Error('browser_tab_displayed');
       if (action === 'switch_tab') this.select(page);
@@ -169,7 +204,7 @@ export class BrowserTabs {
         if (options.agent && options.agent.key !== agent?.key) throw Error('browser_tab_busy');
         this.close(page);
       }
-      return this.getState();
+      return this.getState(this.active, agent);
     }
     if (action === 'resolve_download') {
       const page = Array.from(this.pages.values()).find(tab => tab.ownsDownload(payload.download_id || ''));
@@ -181,7 +216,11 @@ export class BrowserTabs {
     if (tab_id !== undefined && tab_id !== page.id) throw new Error('browser_active_tab_changed');
     if (agent) this.claim(page, agent);
     else if (this.optionsById.get(page.id)?.agent) throw Error('browser_tab_busy');
-    else if (['open', 'back', 'forward'].includes(action)) delete this.optionsById.get(page.id)!.lastCall;
+    else if (['open', 'back', 'forward'].includes(action)) {
+      const options = this.optionsById.get(page.id)!;
+      delete options.lastCall;
+      delete options.createdFor;
+    }
     const result = await page.control(payload, onProgress);
     return { ...(result as object), tab_id: page.id };
   }

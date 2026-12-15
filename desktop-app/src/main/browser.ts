@@ -224,7 +224,7 @@ function buildTextDelta(previous: string, current: string): string {
   return delta.length >= current.length * 0.8 ? current : delta;
 }
 
-function normalizeBrowserUrl(value: string): string {
+export function normalizeBrowserUrl(value: string): string {
   const raw = value.trim();
   if (!raw) return HOME_URL;
 

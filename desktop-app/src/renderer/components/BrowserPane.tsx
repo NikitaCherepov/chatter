@@ -1,8 +1,11 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { toast } from 'sonner';
 import type { BrowserTab, BrowserTabsState } from '../../main/browser-types';
+import { requestTabPane } from '../lib/browser-placement';
 import { useToolViewport } from '../lib/use-tool-viewport';
 import { PaneControls } from './ChatWindows';
+import { Icon } from './Icon';
 import s from './BrowserTool.module.scss';
 import pane from './ActivityPane.module.scss';
 
@@ -20,27 +23,26 @@ function useBrowserTabs() {
   return tabs;
 }
 
-export function TabStatus({ tab }: { tab?: BrowserTab }) {
+export function TabSplitButton({ tabId }: { tabId: number }) {
   const { t } = useTranslation();
-  if (!tab?.agent && !tab?.viewport) return null;
-  return <div className={s.pageTitle}>
+  return <button type="button" className={s.navButton} title={t('agentBrowser.beside')} onClick={() => {
+    if (!requestTabPane({ tabId }).accepted) toast.info(t('chatWindows.limit'));
+  }}><Icon name="split" size={16} /></button>;
+}
+
+export function TabStatus({ tab, showTitle }: { tab?: BrowserTab; showTitle?: boolean }) {
+  const { t } = useTranslation();
+  if (!tab || (!tab.agent && !tab.viewport && !showTitle)) return null;
+  return <div className={s.pageTitle} title={showTitle ? tab.url : undefined}>
     {[tab.agent && (tab.agent.name || t('agentBrowser.agent')), tab.background && t('agentBrowser.background'),
-      tab.viewport && tab.viewport.width + ' × ' + tab.viewport.height].filter(Boolean).join(' · ')}
+      tab.viewport && tab.viewport.width + ' × ' + tab.viewport.height,
+      showTitle && (tab.title || tab.url)].filter(Boolean).join(' · ')}
   </div>;
 }
 
 function Surface({ tab, slot }: { tab: BrowserTab; slot: string }) {
   const viewport = useToolViewport('browser', tab.id, slot);
   return <div className={s.viewport} ref={viewport} data-web-content={tab.id} />;
-}
-
-function TabView({ tab, slot }: { tab: BrowserTab; slot: string }) {
-  const { t } = useTranslation();
-  return <>
-    <TabStatus tab={tab} />
-    {tab.displayedIn && tab.displayedIn !== slot ?
-      <div className={pane.empty}>{t('agentBrowser.occupied')}</div> : <Surface tab={tab} slot={slot} />}
-  </>;
 }
 
 export function BrowserPane({ tabId }: { tabId: number }) {
@@ -51,7 +53,7 @@ export function BrowserPane({ tabId }: { tabId: number }) {
     <header className={pane.header}><PaneControls>
       <h1 title={tab?.url}>{tab?.title || tab?.url || t('tools.browser.title')}</h1>
     </PaneControls></header>
-    {tab ? <TabView tab={tab} slot={'workspace:' + tabId} /> :
+    {tab ? <><TabStatus tab={tab} /><Surface tab={tab} slot={'workspace:' + tabId} /></> :
       tabs && <div className={pane.empty}>{t('agentBrowser.closed')}</div>}
   </section>;
 }
@@ -60,6 +62,9 @@ export function BrowserActivity({ chatId, callId }: { chatId: number; callId?: s
   const tabs = useBrowserTabs();
   const [slot] = useState(() => 'activity:' + crypto.randomUUID());
   const tab = callId && tabs?.find(page => page.lastCall === callId && (!page.agent || page.agent.chatId === chatId));
-  if (!tab) return null;
-  return <div className={s.agentView}><TabView tab={tab} slot={slot} /></div>;
+  if (!tab || (tab.displayedIn && tab.displayedIn !== slot)) return null;
+  return <div className={s.agentView}>
+    <div className={s.agentBar}><TabStatus tab={tab} showTitle /><TabSplitButton tabId={tab.id} /></div>
+    <Surface tab={tab} slot={slot} />
+  </div>;
 }

@@ -39,6 +39,7 @@ type BrowserActionPayload = {
     background?: boolean;
     viewport?: { width: number; height: number };
     placement?: string;
+    shared_preview?: boolean;
     tab_id?: number;
     action: 'open' | 'new_tab' | 'close_tab' | 'click' | 'click_coordinates' | 'click_coordinates_batch' | 'fill' | 'press_key' | 'resolve_download';
     url?: string;

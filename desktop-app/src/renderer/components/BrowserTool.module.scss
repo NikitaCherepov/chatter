@@ -126,6 +126,15 @@
   overflow: hidden;
 }
 
+.agentBar {
+  display: flex;
+  align-items: center;
+  background: var(--bg-secondary);
+
+  .pageTitle { flex: 1; min-width: 0; }
+  .navButton { flex: none; width: 30px; height: 26px; }
+}
+
 .pageTitle {
   flex: 0 0 auto;
   overflow: hidden;

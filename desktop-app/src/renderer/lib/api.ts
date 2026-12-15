@@ -2076,10 +2076,11 @@ async function handleExecuteIpc(msg: { request_id: string; ipc_type: string; pay
     } else if (ipc_type === 'grant_session_write_workspace') {
       result = await (window as any).electronAPI?.grantDetectedSessionWriteFolder(payload?.file_path);
     } else if (ipc_type === 'browser_control') {
-      result = await (window as any).electronAPI?.browserControl({ ...payload, request_id });
-      if (payload.agent && result?.tabs) {
-        const { browserAgentResult } = await import('./browser-placement');
-        result = await browserAgentResult(payload.placement, result);
+      if (payload.agent) {
+        const { controlAgentBrowser } = await import('./browser-placement');
+        result = await controlAgentBrowser({ ...payload, request_id });
+      } else {
+        result = await (window as any).electronAPI?.browserControl({ ...payload, request_id });
       }
     } else if (ipc_type === 'web_search') {
       const searchWeb = (window as any).electronAPI?.searchWeb;
