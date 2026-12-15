@@ -1,5 +1,34 @@
 {
+  "activityPane": {
+    "description": "Commands, tools and subagents beside the chat",
+    "open": "Open activity beside the chat",
+    "mode": "Follow",
+    "auto": "Auto",
+    "chat": "Chat",
+    "action": "Action",
+    "following": "Active chat",
+    "pinnedChat": "Chat pinned",
+    "pinnedAction": "Action pinned",
+    "pickChat": "Select a chat to follow the assistant’s work",
+    "empty": "Commands and tool activity will appear here",
+    "waiting": "Waiting for activity…",
+    "recent": "Actions in this reply",
+    "pin": "Pin action",
+    "preview": "Open session",
+    "browser": "Shared browser",
+    "interrupted": "Work interrupted"
+  },
   "chatWindows": {
+    "choose": "What would you like to open?",
+    "pick": "Choose pane content",
+    "search": "Search panes and chats",
+    "recent": "Recent chats",
+    "placement": "New pane position",
+    "fill": "In the empty pane",
+    "nothing": "No matches found",
+    "createFailed": "Could not create chat",
+    "closePanel": "Close panel",
+    "maximizePanel": "Maximize panel",
     "beside": "Open beside",
     "move": "Move pane",
     "close": "Close chat pane",
@@ -14,7 +43,7 @@
     "top-right": "Top right",
     "bottom-left": "Bottom left",
     "bottom-right": "Bottom right",
-    "limit": "Four panes are open. Close one to add a new chat."
+    "limit": "Four panes are open. Close one to add another."
   },
   "commandOutput": {
     "details": "Call details",

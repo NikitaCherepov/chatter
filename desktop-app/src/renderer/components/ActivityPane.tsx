@@ -1,0 +1,175 @@
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import type { DesktopChatAtom } from '../lib/desktop-chat-view';
+import { useTranslation } from 'react-i18next';
+import { toast } from 'sonner';
+import type { ChatMessageCache } from '../lib/chat-message-cache';
+import type { RoomStreamState } from '../lib/room-stream-state';
+import type { PaneId } from '../lib/chat-windows';
+import { actionsFor, currentAction, previewSource, running, sameReply, type Action } from '../lib/activity-pane';
+import type { ActivityPin } from './ActivityPaneContext';
+import { useActivitySource } from '../lib/use-activity-source';
+import { describeToolCall } from '../lib/tool-activity';
+import { openToolInLastLayout } from '../lib/tools';
+import { CommandOutput } from './CommandOutput';
+import { PaneControls } from './ChatWindows';
+import { Icon } from './Icon';
+import { Loader } from './Loader';
+import { SegmentedControl } from './SegmentedControl';
+import { ToolDetails, ToolIcon } from './ToolActivity';
+import { AgentWork } from './WorkLog';
+import s from './ActivityPane.module.scss';
+
+type Props = {
+  focus: DesktopChatAtom<number | null>;
+  mainId: number | null;
+  visibleChats: PaneId[];
+  chats: { id: number; title?: string | null }[];
+  streams: RoomStreamState;
+  cache: ChatMessageCache;
+  selection: DesktopChatAtom<ActivityPin | undefined>;
+};
+
+export function ActivityPane({ focus, mainId, visibleChats, chats, streams, cache, selection }: Props) {
+  const { t } = useTranslation();
+  const pin = useSyncExternalStore(selection.subscribe, selection.read);
+  const companion = useSyncExternalStore(focus.subscribe, focus.read);
+  const activeId = companion && visibleChats.includes(companion) ? companion : mainId;
+  const chatId = pin?.chatId ?? activeId;
+  const title = chats.find(c => c.id === chatId)?.title || pin?.title || '#' + chatId;
+  return <section className={s.panel} aria-label={t('workLog.title')}>
+    <header className={s.header}>
+      <PaneControls><h1>{t('workLog.title')}</h1></PaneControls>
+    </header>
+    {chatId ? <ActivityBody key={chatId} chatId={chatId} title={title} streams={streams} cache={cache}
+      background={chatId !== mainId && !visibleChats.includes(chatId)} pin={pin} setPin={selection.set} />
+      : <div className={s.empty}><Icon name="activity" size={26} />{t('activityPane.pickChat')}</div>}
+  </section>;
+}
+
+function ActivityBody({ chatId, title, streams, cache, background, pin, setPin }: Pick<Props, 'cache' | 'streams'> & {
+  chatId: number; title: string; background: boolean; pin?: ActivityPin; setPin: (pin?: ActivityPin) => void;
+}) {
+  const { t } = useTranslation();
+  const work = useActivitySource(chatId, streams, cache, background, pin?.messageId);
+  const actions = useMemo(() => actionsFor(work), [work]);
+  const mode = pin?.action || pin?.messageId ? 'action' : pin ? 'chat' : 'auto';
+  const latest = currentAction(actions);
+  const updated = sameReply(pin?.work, work) && actions.find(a => a.key === pin?.action?.key);
+  const selected = updated || pin?.action || latest;
+  const body = useRef<HTMLDivElement>(null);
+  const selectedWork = pin?.action && !updated ? pin.work : work;
+  const actionId = selectedWork?.streamId ?? selectedWork?.messageId;
+  useLayoutEffect(() => {
+    if (updated && pin && updated !== pin.action) setPin({ ...pin, action: updated, work });
+  }, [updated, work, pin, setPin]);
+  useLayoutEffect(() => { body.current?.scrollTo(0, 0); }, [actionId, selected?.key]);
+  const pinAction = (action: Action) => setPin({ chatId, title, messageId: pin?.messageId, work, action });
+  const options = [
+    { value: 'auto', label: t('activityPane.auto') },
+    { value: 'chat', label: t('activityPane.chat') },
+  ];
+  if (selected) options.push({ value: 'action', label: t('activityPane.action') });
+  return <>
+    <div className={s.source}>
+      <div className={s.context}>
+        <span>{t(mode === 'auto' ? 'activityPane.following' : mode === 'chat' ? 'activityPane.pinnedChat' : 'activityPane.pinnedAction')}</span>
+        <strong title={title}>{title}</strong>
+      </div>
+      <SegmentedControl label={t('activityPane.mode')} value={mode} options={options} onChange={value => {
+        if (value === 'action' && selected) pinAction(selected);
+        else setPin(value === 'chat' ? { chatId, title } : undefined);
+      }} />
+    </div>
+    {!selected ? <div className={s.empty} role="status">
+      {work?.live ? <Loader size={22} /> : <Icon name="activity" size={26} />}
+      {work?.tool_status || t(work?.live ? 'activityPane.waiting' : work?.interrupted ? 'activityPane.interrupted' : 'activityPane.empty')}
+    </div> : <div className={s.body} ref={body}>
+      <ActionDetail key={actionId + ':' + selected.key} action={selected} chatId={chatId} />
+      {selectedWork?.interrupted && <div className={s.error}>{t('activityPane.interrupted')}</div>}
+      {(actions.length > 1 || latest && latest !== selected) && <div className={s.actions}>
+        <strong>{t('activityPane.recent')}</strong>
+        {actions.slice().reverse().map(action => <button key={action.key} type="button" className={s.item}
+          aria-pressed={action === selected} title={t('activityPane.pin')} onClick={() => pinAction(action)}>
+          <ActionTitle action={action} />
+        </button>)}
+      </div>}
+    </div>}
+  </>;
+}
+
+function ActionTitle({ action }: { action: Action }) {
+  const { t } = useTranslation();
+  const { call, trace, text } = action;
+  const row = call && describeToolCall(call);
+  const failed = row?.status === 'error' || trace?.background_status === 'failed';
+  return <>
+    {trace ? <Icon name="agent" size={16} /> : row ? <ToolIcon kind={row.kind} /> : <Icon name="activity" size={16} />}
+    <span className={s.label}>{call ? t('toolActivity.names.' + call.name, { defaultValue: call.name }) : trace?.task || text}</span>
+    {row?.target && <span className={s.target} title={row.target}>{row.target}</span>}
+    {running(action) ? <Loader size={14} /> : failed ? <span className={s.error} title={t('toolActivity.error')}>!</span>
+      : row?.status === 'returned' && <span title={t('toolActivity.returned')}>✓</span>}
+  </>;
+}
+
+function ActionDetail({ action, chatId }: { action: Action; chatId: number }) {
+  const { call, trace, text } = action;
+  if (trace || action.task !== undefined && call?.running) return <AgentWork {...action} expanded />;
+  if (!call) return <div className={s.text}>{text}</div>;
+  const source = previewSource(call.name);
+  const row = describeToolCall(call);
+  const details = <ToolDetails call={call} />;
+  return <article className={s.detail}>
+    <strong className={s.heading}><ActionTitle action={action} /></strong>
+    {row.description && <div className={s.text}>{row.description}</div>}
+    {source && call.running && <BrowserPreview source={source} chatId={chatId} />}
+    {call.output_id ? <>
+      {row.target && <pre className={s.command}>{row.target}</pre>}
+      <CommandOutput id={call.output_id} ssh={call.name === 'execute_ssh_command'} running={call.running} initiallyExpanded>
+        {details}
+      </CommandOutput>
+    </> : details}
+  </article>;
+}
+
+type Preview = Awaited<ReturnType<Window['electronAPI']['getActivityPreview']>>;
+
+function BrowserPreview({ chatId, source }: { chatId: number; source: string }) {
+  const { t } = useTranslation();
+  const [preview, setPreview] = useState<Preview>(null);
+  useEffect(() => {
+    const api = window.electronAPI;
+    if (!api?.getActivityPreview) return;
+    let version = 0;
+    const id = source === 'browser' ? 'app-tool:browser' : 'browser-session:' + source + ':' + chatId;
+    const read = () => {
+      const current = ++version;
+      void api.getActivityPreview(chatId, source).then(item => {
+        if (current === version) setPreview(item);
+      }).catch(() => { if (current === version) setPreview(null); });
+    };
+    read();
+    const off = api.onBackgroundActivitiesChanged(snapshot => {
+      if (snapshot.activeChatId !== chatId && source !== 'browser') return read();
+      version++;
+      setPreview(snapshot.activities.find(a => a.id === id) ?? null);
+    });
+    return () => { version++; off(); };
+  }, [chatId, source]);
+
+  if (!preview || (source !== 'browser' && (preview.chatId !== chatId || preview.status === 'idle'))) return null;
+  const target = preview.openTarget;
+  const open = async () => {
+    try {
+      if (target.type === 'browser_session') {
+        const { opened } = await window.electronAPI.openBrowserSession(target.sessionId);
+        if (!opened) toast.error(t('chat.activityManager.actionFailed'));
+      } else if (target.type === 'app_tool') {
+        openToolInLastLayout('browser', { title: target.title || preview.title, activeChatId: chatId });
+      }
+    } catch { toast.error(t('chat.activityManager.actionFailed')); }
+  };
+  return <button type="button" className={s.preview} onClick={open} title={t('activityPane.preview')}>
+    <span>{source === 'browser' ? t('activityPane.browser') + ' · ' : ''}{preview.title}</span>
+    {preview.image?.startsWith('data:image/') && <img alt="" src={preview.image} />}
+  </button>;
+}

@@ -3,6 +3,33 @@ import test from 'node:test';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { closeMainPane, dockPane, panes, readWindowLayout, removePane, replaceNode, windowAreas } = require('../src/renderer/lib/chat-windows.ts');
+const { recentChats } = require('../src/renderer/lib/chat-list-order.ts');
+
+test('recent choices span folders, skip open chats and preserve the sidebar order', () => {
+  const chats = [
+    { id: 1, folder_id: 1, created_at: 20 },
+    { id: 2, folder_id: 1, created_at: 1, updated_at: 15 },
+    { id: 3, folder_id: 2, created_at: 3, updated_at: 30 },
+    { id: 4, folder_id: null, created_at: 20 },
+    { id: 5, folder_id: null, created_at: 45 },
+  ];
+  assert.deepEqual(recentChats(chats, new Set([2, 5])).map(c => c.id), [3, 4, 1]);
+  assert.deepEqual(chats.map(c => c.id), [1, 2, 3, 4, 5]);
+});
+
+test('a panel can fill a quarter, move and survive closing the main chat without becoming a chat', () => {
+  const solo = dockPane('main', 'main', 'workspace', 'top-left');
+  const filled = dockPane(solo, 'activity', 'empty', 'fill');
+  assert.equal(readWindowLayout(filled), filled);
+  const moved = dockPane(filled, 'activity', 'workspace', 'bottom');
+  assert.deepEqual(panes(moved), ['main', 'activity']);
+  assert.deepEqual(closeMainPane(moved), { next: null, tree: moved });
+  const three = dockPane(moved, 5, 'activity', 'right');
+  assert.equal(closeMainPane(three).next, 5);
+  assert.deepEqual(panes(closeMainPane(three).tree), ['activity', 'main']);
+  assert.equal(readWindowLayout(replaceNode(three, 5, 'activity')), 'main');
+  assert.equal(readWindowLayout(replaceNode(three, 5, 'unknown')), 'main');
+});
 
 test('a solo drag reserves the other half without creating a chat or losing a resize', () => {
   for (const edge of ['left', 'right', 'top', 'bottom']) {

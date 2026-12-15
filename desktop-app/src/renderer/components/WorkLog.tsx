@@ -1,5 +1,6 @@
 import { Loader } from './Loader';
-import { useEffect, useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
+import { OpenActivity } from './ActivityPaneContext';
 import { useTranslation } from 'react-i18next';
 import type { SubagentTrace, ToolCall, WorkLogStep } from '../lib/api';
 import { describeToolCall } from '../lib/tool-activity';
@@ -10,12 +11,14 @@ import { ToolActivityCall } from './ToolActivity';
 import s from './WorkLog.module.scss';
 import { AnimatedDetails } from './AnimatedDisclosure';
 
-export function WorkLog({ messages, entries, calls, subagents, showTokens, current, draft, generating, onImageClick }: {
+export function WorkLog({ chatId, messageId, messages, entries, calls, subagents, showTokens, current, draft, generating, onImageClick }: {
+  chatId?: number | null; messageId?: number;
   messages: string[]; entries?: WorkLogStep[]; calls?: ToolCall[] | null;
   subagents?: SubagentTrace[] | null; showTokens?: boolean;
   current?: string | null; draft?: string; generating: boolean; onImageClick?: (src: string) => void;
 }) {
   const { t } = useTranslation();
+  const openActivity = useContext(OpenActivity);
   const [open, setOpen] = useState(false);
   useEffect(() => { if (!generating) setOpen(false); }, [generating]);
   const steps = workLogSteps(messages, entries, calls);
@@ -29,6 +32,12 @@ export function WorkLog({ messages, entries, calls, subagents, showTokens, curre
         <span>{t('workLog.title')}</span>
         {actionCount > 0 && <span className={s.count}>· {t('workLog.actions', { count: actionCount })}</span>}
         {errorCount > 0 && <span className={s.error}>· {t('workLog.errors', { count: errorCount })}</span>}
+        {openActivity && chatId && <button type="button" className={s.openPanel} title={t('activityPane.open')}
+          aria-label={t('activityPane.open')} onClick={event => {
+            event.preventDefault();
+            event.stopPropagation();
+            openActivity(chatId, generating ? undefined : messageId);
+          }}><Icon name="activity" size={15} /></button>}
       </>}>
       <div className={s.entries}>{rows.map(({ step, trace, agentName, task }, index) => <div className={s.entry} key={index}>
         {step.type === 'tool' && (trace || task !== undefined && (step.call.running || step.call.agent_tools?.length)) ? <AgentWork trace={trace} agentName={agentName} showTokens={showTokens} call={step.call} task={task} /> : step.type === 'tool' ? <ToolActivityCall call={step.call} />
@@ -41,11 +50,12 @@ export function WorkLog({ messages, entries, calls, subagents, showTokens, curre
   </div>;
 }
 
-function AgentWork({ trace, agentName, showTokens, call, task }: {
+export function AgentWork({ trace, agentName, showTokens, call, task, expanded = false }: {
+  expanded?: boolean;
   trace?: SubagentTrace; agentName?: string; showTokens?: boolean; call?: ToolCall; task?: string;
 }) {
   const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(expanded);
   const count = trace?.iterations?.reduce((total, iteration) => total + (iteration.tool_calls?.length ?? 0), 0) ?? 0;
 
   const tools = trace?.current_tools ?? call?.agent_tools ?? [];

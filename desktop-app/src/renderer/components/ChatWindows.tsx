@@ -3,14 +3,17 @@ import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensors, u
 import { useReducedMotion } from 'framer-motion';
 import { createWidgetMotion } from '../lib/widget-motion';
 import { useTranslation } from 'react-i18next';
-import { clampRatio, dockPane, panes, replaceNode, swapPanes, windowAreas, type DockTarget, type SnapZone, type PaneId, type WindowLayout } from '../lib/chat-windows';
+import { clampRatio, dockPane, panes, replaceNode, swapPanes, windowAreas, type DockTarget, type SnapZone, type PaneId, type Placement, type WindowChoice, type WindowLayout } from '../lib/chat-windows';
+import { WindowMenuButton } from './ChatWindowPicker';
 import { Icon } from './Icon';
 import s from './ChatWindows.module.scss';
 
-type Dock = (id: PaneId, target: DockTarget, edge: SnapZone | 'fill') => void;
+type Dock = (id: PaneId, placement: Placement) => void;
 const SharedDrag = createContext(false);
 
-export function ChatWindowDrag({ dock, children }: { dock: Dock; children: ReactNode }) {
+export function ChatWindowDrag({ dock, addWindow, children }: {
+  dock: Dock; addWindow: (choice: WindowChoice, placement: Placement) => void; children: ReactNode;
+}) {
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }), useSensor(KeyboardSensor));
   return <SharedDrag.Provider value={true}>
     <DndContext sensors={sensors} collisionDetection={args => {
@@ -20,7 +23,7 @@ export function ChatWindowDrag({ dock, children }: { dock: Dock; children: React
       if (!workspace) return hits;
       // Adding from the library can still split a specific pane. Moving its
       // title, or aiming for a corner, always addresses the whole workspace.
-      if (args.active.data.current?.chatId && !workspace.data?.droppableContainer.data.current?.edge.includes('-')) {
+      if ((args.active.data.current?.chatId || args.active.data.current?.choice) && !workspace.data?.droppableContainer.data.current?.edge.includes('-')) {
         const local = hits.filter(hit => hit !== workspace);
         if (local.length) return local;
       }
@@ -28,7 +31,10 @@ export function ChatWindowDrag({ dock, children }: { dock: Dock; children: React
     }}
       onDragEnd={({ active, over }) => {
         const source = active.data.current, target = over?.data.current;
-        if (target?.edge && source) dock(source.paneId ?? source.chatId, target.paneId, target.edge);
+        if (!target?.edge || !source) return;
+        const placement = { target: target.paneId, edge: target.edge };
+        if (source.choice) addWindow(source.choice, placement);
+        else if (source.paneId || source.chatId) dock(source.paneId ?? source.chatId, placement);
       }}>
       {children}
     </DndContext>
@@ -64,24 +70,33 @@ function DockPreview({ tree, mainId, frame }: {
   const { active, over } = useDndContext();
   const source = active?.data.current;
   const target = over?.data.current;
-  const id = source?.paneId ?? (source?.chatId === mainId ? 'main' : source?.chatId);
+  // Only preview the geometry. A new chat gets its real ID after a successful drop.
+  const choice = source?.choice === 'new' ? -1 : source?.choice;
+  const item = choice ?? source?.paneId ?? source?.chatId;
+  const id = typeof item === 'number' && (!mainId || item === mainId) ? 'main' : item;
   const edge = target?.edge, pane = target?.paneId;
   const preview = useMemo(() => {
     const node = frame.current;
-    if (!node || !id || !edge || pane === id || !mainId) return;
+    if (!node || !id || !edge || pane === id) return;
     const next = dockPane(tree, id, pane, edge);
     if (tree === next) return;
     return windowAreas(next, node.clientWidth, node.clientHeight).windows.get(id);
-  }, [tree, id, pane, edge, mainId, frame]);
-  if (!preview) return null;
-  const { x, y, width, height } = preview;
-  return <div className={s.preview} data-edge={edge} data-over="true"
-    style={{ left: x, top: y, width, height }}>
-    {edge !== 'fill' && <span>{t('chatWindows.' + edge)}</span>}
-  </div>;
+  }, [tree, id, pane, edge, frame]);
+  if (!id) return null;
+  return <>
+    <div className={`${s.zones} ${s.guides}`} aria-hidden="true">
+      {zones.map(zone => <i key={zone} style={{ gridArea: zone }} data-zone={zone} data-active={zone === edge} />)}
+    </div>
+    {preview && <div className={s.preview} data-edge={edge} data-over="true"
+      style={{ left: preview.x, top: preview.y, width: preview.width, height: preview.height }}>
+      {edge !== 'fill' && <span>{t('chatWindows.' + edge)}</span>}
+    </div>}
+  </>;
 }
 
 type Controls = {
+  id: PaneId;
+  panel: boolean;
   drag: ReturnType<typeof useDraggable>;
   close: () => void;
   maximize?: () => void;
@@ -95,7 +110,8 @@ export function PaneControls({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
   if (!pane) return children;
   const { drag, close, maximize, maximized } = pane;
-  const size = t(maximized ? 'chatWindows.restore' : 'chatWindows.maximize');
+  const size = t(maximized ? 'chatWindows.restore' : pane.panel ? 'chatWindows.maximizePanel' : 'chatWindows.maximize');
+  const closeLabel = t(pane.panel ? 'chatWindows.closePanel' : 'chatWindows.close');
   return <div className={s.controls}>
     <div className={s.caption} {...drag.listeners}>
       {!maximized && <button type="button" ref={drag.setActivatorNodeRef} {...drag.attributes}
@@ -106,8 +122,9 @@ export function PaneControls({ children }: { children: ReactNode }) {
       </button>}
       {children}
     </div>
+    <WindowMenuButton source={pane.id} />
     {maximize && <button type="button" title={size} aria-label={size} aria-pressed={maximized} onClick={maximize}><Icon name="expand" size={14} /></button>}
-    <button type="button" onClick={close} title={t('chatWindows.close')} aria-label={t('chatWindows.close')}><Icon name="close" size={15} /></button>
+    <button type="button" onClick={close} title={closeLabel} aria-label={closeLabel}><Icon name="close" size={15} /></button>
   </div>;
 }
 
@@ -118,7 +135,7 @@ type Props = {
   close: (id: PaneId) => void;
   children: ReactNode;
   empty: ReactNode;
-  renderChat: (chatId: number) => ReactNode;
+  renderPane: (id: Exclude<PaneId, 'main' | 'empty'>) => ReactNode;
   maximized: PaneId | null;
   maximize: (id: PaneId | null) => void;
 };
@@ -185,7 +202,7 @@ function ChatPane({ id, split, style, short, close, maximize, maximized, childre
     data-held={drag.isDragging} data-settling={settling}>
     <div className={s.surface} ref={surface}>
       <PaneContext.Provider value={{
-        drag, close: () => close(id), maximized: !!maximized,
+        id, drag, close: () => close(id), maximized: !!maximized, panel: typeof id === 'string' && id !== 'main',
         maximize: split ? () => maximize(maximized ? null : id) : undefined,
       }}>
         {children}
@@ -196,7 +213,7 @@ function ChatPane({ id, split, style, short, close, maximize, maximized, childre
   </div>;
 }
 
-export function ChatWindows({ tree, mainId, update, close, children, empty, renderChat, maximized, maximize }: Props) {
+export function ChatWindows({ tree, mainId, update, close, children, empty, renderPane, maximized, maximize }: Props) {
   const { t } = useTranslation();
   const frame = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
@@ -204,8 +221,8 @@ export function ChatWindows({ tree, mainId, update, close, children, empty, rend
   const layout = resizing ?? tree;
   const ids = useMemo(() => panes(tree), [tree]);
   // Pointer moves only change geometry. Keep chat subtrees out of the resize loop.
-  const contents = useMemo(() => new Map(ids.map(id => [id, id === 'main' ? children : id === 'empty' ? empty : renderChat(id)])),
-    [ids, children, empty, renderChat]);
+  const contents = useMemo(() => new Map(ids.map(id => [id, id === 'main' ? children : id === 'empty' ? empty : renderPane(id)])),
+    [ids, children, empty, renderPane]);
   const split = ids.length > 1;
   useLayoutEffect(() => {
     const node = frame.current;
@@ -225,7 +242,7 @@ export function ChatWindows({ tree, mainId, update, close, children, empty, rend
       <DockPreview tree={tree} mainId={mainId} frame={frame} />
       {space && !maximized && <div className={s.space}
         style={{ left: space.x, top: space.y, width: space.width, height: space.height }}>
-        <button type="button" aria-label={t('chat.empty.selectOrCreate')} title={t('chat.empty.selectOrCreate')}
+        <button type="button" aria-label={t('chatWindows.pick')} title={t('chatWindows.pick')}
           onClick={() => update(current => swapPanes(current, 'empty', 'space'))}>
           <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
             <path d="M10 3v14M3 10h14" />

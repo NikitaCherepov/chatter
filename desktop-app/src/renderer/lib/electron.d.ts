@@ -115,6 +115,7 @@ declare global {
       cancelGoogleAi: (chatId?: number) => Promise<{ cancelled: boolean }>;
       onBackgroundActivityPreview: (callback: (payload: { active: boolean; activityId?: string; chatId: number | null; image?: string }) => void) => () => void;
       setActiveBackgroundChat: (chatId: number | null) => Promise<{ activeChatId: number | null; activities: BackgroundActivitySnapshot[] }>;
+      getActivityPreview: (chatId: number, source: string) => Promise<BackgroundActivitySnapshot | null>;
       upsertBackgroundActivity: (payload: BackgroundActivityInput) => Promise<{ activeChatId: number | null; activities: BackgroundActivitySnapshot[] }>;
       removeBackgroundActivity: (id: string) => Promise<{ activeChatId: number | null; activities: BackgroundActivitySnapshot[] }>;
       openBrowserSession: (id: string) => Promise<{ opened: boolean }>;

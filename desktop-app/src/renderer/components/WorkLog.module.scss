@@ -6,7 +6,12 @@
   &:hover { color: var(--text-body); }
   svg { flex-shrink: 0; transition: transform .15s; }
 }
-.workLog > details[data-expanded='true'] > summary svg { transform: rotate(90deg); }
+.workLog > details[data-expanded='true'] > summary > svg { transform: rotate(90deg); }
+.openPanel {
+  display: grid; place-items: center; padding: 2px 4px; background: transparent;
+  color: var(--text-muted); border: none; border-radius: 5px; cursor: pointer;
+  &:hover, &:focus-visible { background: var(--bg-modal-hover); color: var(--text-primary); }
+}
 .count { color: var(--text-hint); }
 .entries { display: flex; flex-direction: column; gap: calc(12px * var(--appearance-density, 1)); margin: 6px 0 0 5px; padding-left: calc(13px * var(--appearance-density, 1)); border-left: 1px solid var(--border-light); }
 .entry, .latest { min-width: 0; overflow-wrap: anywhere; }

@@ -2271,6 +2271,16 @@ function createWindow() {
     return backgroundActivityRegistry.setActiveChatId(payload?.chatId);
   });
 
+  // Reading another pane's preview must not switch the avatar's active chat.
+  ipcMain.handle('background-activities:preview', (event, chatId: number, source: BrowserPreviewSource | 'browser') => {
+    assertTrustedIpcSender(event);
+    if (!Number.isSafeInteger(chatId) || chatId <= 0) return null;
+    if (source === 'browser') return backgroundActivityRegistry.get(appToolActivityId('browser')) ?? null;
+    if (!['google_ai', 'web_search', 'web_reader'].includes(source)) return null;
+    const item = backgroundActivityRegistry.get(browserSessionActivityId(source, chatId));
+    return item?.chatId === chatId ? item : null;
+  });
+
   ipcMain.handle('background-activities:upsert', (event, payload: any) => {
     assertTrustedIpcSender(event);
     const id = `${payload?.id || ''}`.trim().slice(0, 160);

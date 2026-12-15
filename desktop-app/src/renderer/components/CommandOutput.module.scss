@@ -46,7 +46,7 @@
   overflow: auto;
   user-select: text;
 }
-.console[data-expanded='true'] .log { max-height: min(50vh, 36em); }
+.console[data-expanded='true'] .log { max-height: var(--command-log-height, min(50vh, 36em)); }
 .error { color: var(--color-error); }
 .empty { color: var(--text-muted); }
 .details > summary {

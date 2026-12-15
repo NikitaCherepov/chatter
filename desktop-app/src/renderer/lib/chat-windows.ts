@@ -1,8 +1,12 @@
-export type PaneId = 'main' | 'empty' | number;
+export const panelIds = ['activity'] as const;
+export type PanelId = typeof panelIds[number];
+export type PaneId = 'main' | 'empty' | number | PanelId;
 export type Edge = 'left' | 'right' | 'top' | 'bottom';
 export type SnapZone = Edge | `${'top' | 'bottom'}-${'left' | 'right'}`;
 export type DockTarget = PaneId | 'space' | 'workspace';
-// A quarter can leave two separate spaces. Only 'empty' renders a chat picker.
+export type WindowChoice = PanelId | number | 'new';
+export type Placement = { target: DockTarget; edge: SnapZone | 'fill' };
+// A quarter can leave two separate spaces. Only 'empty' renders a picker.
 export type WindowLayout = PaneId | 'space' | Split;
 export type Split = { axis: 'x' | 'y'; ratio: number; first: WindowLayout; second: WindowLayout };
 export const MAX_PANES = 4;
@@ -17,7 +21,7 @@ export function readWindowLayout(value: unknown): WindowLayout {
   const seen = new Set<PaneId | 'space'>();
   function valid(node: any, depth: number): node is WindowLayout {
     if (depth >= MAX_PANES) return false;
-    if (node === 'main' || node === 'empty' || node === 'space' || (Number.isSafeInteger(node) && node > 0)) {
+    if (node === 'main' || node === 'empty' || node === 'space' || panelIds.includes(node) || (Number.isSafeInteger(node) && node > 0)) {
       if (seen.has(node) || seen.size >= MAX_PANES) return false;
       seen.add(node);
       return true;
@@ -53,10 +57,10 @@ export function removePane(tree: WindowLayout, id: PaneId): WindowLayout {
 
 // Collapse the vacated split first. Only the neighbour's role changes, not its position.
 export function closeMainPane(tree: WindowLayout) {
-  const ids = panes(tree).filter(id => id !== 'empty');
+  const ids = panes(tree).filter(id => id === 'main' || typeof id === 'number');
   const index = ids.indexOf('main');
   const next = ids[index + 1] ?? ids[index - 1];
-  if (typeof next !== 'number') return { next: null, tree: 'main' as const };
+  if (typeof next !== 'number') return { next: null, tree: removePane(tree, 'empty') };
   return { next, tree: replaceNode(removePane(tree, 'main'), next, 'main') };
 }
 

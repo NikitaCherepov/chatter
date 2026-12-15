@@ -6,7 +6,9 @@ import { MessageCopyButton } from './MessageCopyButton';
 import { AnimatedDetails } from './AnimatedDisclosure';
 import s from './CommandOutput.module.scss';
 
-export function CommandOutput({ id, ssh, running, children }: { id: string; ssh: boolean; running?: boolean; children?: ReactNode }) {
+export function CommandOutput({ id, ssh, running, children, initiallyExpanded = false }: {
+  id: string; ssh: boolean; running?: boolean; children?: ReactNode; initiallyExpanded?: boolean;
+}) {
   const { t } = useTranslation();
   const output = useSyncExternalStore(
     useCallback(notify => subscribeCommandOutput(id, notify), [id]),
@@ -14,7 +16,7 @@ export function CommandOutput({ id, ssh, running, children }: { id: string; ssh:
   );
   const scroll = useRef<HTMLPreElement>(null);
   const follow = useRef(true);
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(initiallyExpanded);
   const previousHeight = useRef(0);
   const resizing = useRef(false);
   useLayoutEffect(() => {

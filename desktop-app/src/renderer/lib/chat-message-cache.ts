@@ -21,6 +21,14 @@ export class ChatMessageCache {
   private key(chatId: number) { return ['chat-messages', ...this.scope, chatId] as const; }
   private variantsKey(chatId: number, messageId: number) { return ['chat-message-variants', ...this.scope, chatId, messageId] as const; }
   read(chatId: number) { return this.client.getQueryData<Snapshot>(this.key(chatId)); }
+  subscribe(chatId: number, notify: () => void) {
+    const key = this.key(chatId);
+    return this.client.getQueryCache().subscribe(event => {
+      if (event.type !== 'updated') return;
+      const changed = event.query.queryKey;
+      if (key.length === changed.length && key.every((part, i) => changed[i] === part)) notify();
+    });
+  }
   // A hover may only warm the first page. It must never replace a longer history or a live update.
   private firstPageQuery(chatId: number, limit: number, getMessages: GetMessages) {
     return {

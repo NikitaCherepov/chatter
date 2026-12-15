@@ -16,6 +16,7 @@ export class RoomStreamState {
   private revisions = new Map<number, number>();
   private buffers = new Map<number, RoomStreamBuffer>();
   private agents = new Map<number, StreamMessage>();
+  private workListeners = new Map<number, Set<(event?: RoomEvent) => void>>();
   readonly active = new Set<number>();
   readonly regenerating = new Map<number, Message>();
 
@@ -26,10 +27,20 @@ export class RoomStreamState {
   buffer(chatId: number) { return this.buffers.get(chatId); }
   snapshot(chatId: number) { return this.buffer(chatId)?.read(); }
 
+  watchWork(chatId: number, listener: (event?: RoomEvent) => void) {
+    const listeners = this.workListeners.get(chatId) ?? new Set();
+    listeners.add(listener);
+    this.workListeners.set(chatId, listeners);
+    return () => {
+      listeners.delete(listener);
+      if (!listeners.size) this.workListeners.delete(chatId);
+    };
+  }
+
   clear(chatId: number) {
     this.active.delete(chatId);
     this.agents.delete(chatId);
-    this.buffers.delete(chatId);
+    if (this.buffers.delete(chatId)) this.workListeners.get(chatId)?.forEach(listener => listener());
     this.regenerating.delete(chatId);
   }
 
@@ -38,6 +49,7 @@ export class RoomStreamState {
     const buffer = current?.streamId === snapshot.stream_id ? current : new RoomStreamBuffer(snapshot.stream_id);
     buffer.restore(snapshot);
     this.buffers.set(chatId, buffer);
+    this.workListeners.get(chatId)?.forEach(listener => listener());
     return buffer.read();
   }
 
@@ -103,7 +115,14 @@ export class RoomStreamState {
         'chat_tool_status', 'chat_intuition', 'chat_subagent_trace'].includes(event.type)) {
       const buffer = cached?.streamId === event.stream_id ? cached : new RoomStreamBuffer(event.stream_id);
       if (buffer !== cached) this.buffers.set(chatId, buffer);
+      const before = buffer.read();
       buffer.push(event);
+      // One delta can release several pending events. Ignore plain token updates.
+      const after = buffer.read();
+      if (before?.work_log !== after?.work_log || (before?.tool_status ?? null) !== (after?.tool_status ?? null) ||
+          before?.subagents !== after?.subagents) {
+        this.workListeners.get(chatId)?.forEach(listener => listener(event));
+      }
     }
 
     const stream = this.agent(chatId);
@@ -115,6 +134,9 @@ export class RoomStreamState {
       this.buffers.delete(chatId);
       this.regenerating.delete(chatId);
       this.agents.delete(chatId);
+      this.workListeners.get(chatId)?.forEach(listener => listener(event));
+    } else if (event.type === 'chat_subagent_trace' && event.message_id !== undefined) {
+      this.workListeners.get(chatId)?.forEach(listener => listener(event));
     }
     return { stream, snapshot: this.snapshot(chatId), failedSnapshot, regeneration };
   }

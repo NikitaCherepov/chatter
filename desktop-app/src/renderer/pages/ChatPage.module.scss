@@ -1567,16 +1567,14 @@
 .emptyState {
   position: relative;
   flex: 1;
+  min-width: 0; min-height: 0;
+  padding: 16px; overflow: auto;
+  &:has(.emptyToolsTrigger) { padding-top: 48px; }
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: calc(16px * var(--appearance-density, 1));
-}
-
-.emptyStateText {
-  color: var(--text-hint);
-  font-size: calc(14px * var(--appearance-ui-scale, 1));
 }
 
 // ====== TOP BAR (model selector) ======
@@ -1831,37 +1829,6 @@
 }
 
 .emptyToolsTrigger { position: absolute; top: 12px; right: 16px; }
-
-.emptyState:has(.paneChoices) {
-  min-width: 0;
-  padding: 40px 18px 16px;
-  justify-content: safe center;
-  overflow: auto;
-  gap: 12px;
-  .emptyStateText { margin: 0; text-align: center; }
-  > svg { flex-shrink: 0; }
-}
-[data-short='true'] .emptyState:has(.paneChoices) > svg { display: none; }
-.paneChoices {
-  display: grid;
-  width: min(100%, 280px);
-  gap: 2px;
-  .sidebarNewChat { margin: 0 0 4px; }
-  .chatItem {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    min-width: 0;
-    padding: 10px;
-    margin: 0;
-    border: 0;
-    background: transparent;
-    color: var(--text-muted);
-    text-align: start;
-    font: inherit;
-    &:is(:hover, :focus-visible) { background: var(--bg-bubble); }
-  }
-}
 
 @media (max-width: 1100px) {
   .layout[data-layout-custom='true'] {
@@ -3910,7 +3877,7 @@
 
 // Navigation and commands. Don't animate mounting virtualized history rows.
 .chatItemActive:not(.demoChatDragOverlay) { @include motion.indicator; }
-.chatTitle, .emptyStateText { @include motion.reveal(3px); }
+.chatTitle { @include motion.reveal(3px); }
 .contextMenu { @include motion.popover(top left); }
 .regenHintPopup { @include motion.popover(bottom left, 3px); }
 .roomParticipantContextMenu { @include motion.popover(top right); }

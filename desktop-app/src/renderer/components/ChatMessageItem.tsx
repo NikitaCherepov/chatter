@@ -400,6 +400,7 @@ export const MessageItem = React.memo(function MessageItem({
         onImageClick={onSetViewerImageSrc}
       />}
       {msg.role === 'assistant' && <WorkLog
+        chatId={chatId} messageId={msg.id}
         key={`${msg.id}:${activeVariantIndex}`}
         messages={workContent.messages}
         entries={msg.work_log}

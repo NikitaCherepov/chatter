@@ -115,6 +115,34 @@
   &[data-edge='top'] { top: 0; }
   &[data-edge='bottom'] { bottom: 0; }
 }
+.guides {
+  z-index: 49;
+  color: var(--text-secondary);
+  i {
+    place-self: center;
+    width: 42px; height: 4px;
+    border-radius: 4px;
+    background: currentColor;
+    opacity: .38;
+    &[data-active='true'] { opacity: .95; color: var(--accent); }
+  }
+  [data-zone='left'], [data-zone='right'] { width: 4px; height: 42px; }
+  [data-zone^='top'] { align-self: start; margin-top: 12px; }
+  [data-zone^='bottom'] { align-self: end; margin-bottom: 12px; }
+  [data-zone$='left'] { justify-self: start; margin-left: 12px; }
+  [data-zone$='right'] { justify-self: end; margin-right: 12px; }
+  [data-zone*='-'] {
+    width: 20px; height: 20px; border: 0 solid currentColor; background: none;
+    &[data-zone^='top'] { border-top-width: 3px; }
+    &[data-zone^='bottom'] { border-bottom-width: 3px; }
+    &[data-zone$='left'] { border-left-width: 3px; }
+    &[data-zone$='right'] { border-right-width: 3px; }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    animation: appear .18s ease-out;
+    i { transition: opacity .12s, color .12s; }
+  }
+}
 .preview {
   position: absolute;
   pointer-events: none;

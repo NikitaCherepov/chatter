@@ -181,6 +181,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
   setActiveBackgroundChat: (chatId: number | null) =>
     ipcRenderer.invoke('background-activities:set-active-chat', { chatId }),
+  getActivityPreview: (chatId: number, source: string) =>
+    ipcRenderer.invoke('background-activities:preview', chatId, source),
   upsertBackgroundActivity: (payload: unknown) =>
     ipcRenderer.invoke('background-activities:upsert', payload),
   removeBackgroundActivity: (id: string) =>
