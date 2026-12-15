@@ -74,7 +74,8 @@ export class BrowserTabs {
     const options = this.optionsById.get(page.id)!;
     if (options.agent && options.agent.key !== agent.key) throw Error('browser_tab_busy');
     options.agent = agent;
-    options.lastCall = placed ? undefined : agent.callId;
+    // Activity must not take the native view away from a user reading this tab.
+    options.lastCall = placed || (page === this.active && page.getState().visible) ? undefined : agent.callId;
     this.cursors.set(agent.key, page.id);
     this.publish();
   }
@@ -151,7 +152,7 @@ export class BrowserTabs {
       !Number.isInteger(size.height) || size.height < 240 || size.height > 2160)) throw Error('invalid_browser_viewport');
     const page = this.create('about:blank');
     const options = this.optionsById.get(page.id)!;
-    if (payload?.background || size) {
+    if (payload?.background || size || (payload?.agent && !payload.placement)) {
       options.background = true;
       options.viewport = size ?? DEFAULT_VIEWPORT;
       page.setViewport(options.viewport);
@@ -159,19 +160,27 @@ export class BrowserTabs {
     if (payload?.agent) {
       options.createdFor = payload.agent.chatId;
       this.claim(page, payload.agent, !!payload.placement);
-    }
-    if (background) this.publish();
+    } else if (background) this.publish();
     else this.select(page);
     if (url) await page.control({ action: 'open', url });
     return { ...this.getState(payload?.agent ? page : this.active, payload?.agent), tab_id: page.id };
   }
 
-  private close(page: ChatterBrowser) {
-    const pages = Array.from(this.pages.values()).filter(p => !this.optionsById.get(p.id)?.displayedIn);
+  stopTab(id: number) {
+    const page = this.pages.get(id);
+    if (!page) return false;
+    this.close(page, true);
+    return true;
+  }
+
+  private close(page: ChatterBrowser, fromManager = false) {
+    const pages = Array.from(this.pages.values()).filter(p => {
+      const options = this.optionsById.get(p.id);
+      return !options?.displayedIn && (!fromManager || p === page || (!options?.agent && !options?.background));
+    });
     const index = pages.indexOf(page);
     this.pages.delete(page.id);
     this.optionsById.delete(page.id);
-    for (const [key, id] of this.cursors) if (id === page.id) this.cursors.delete(key);
     if (page === this.active) this.select(pages[index + 1] ?? pages[index - 1] ?? this.create('about:blank'));
     else this.publish();
     page.destroy();
@@ -181,18 +190,22 @@ export class BrowserTabs {
     const { action, tab_id, agent } = payload;
     const cursor = agent && this.pages.get(this.cursors.get(agent.key) ?? -1);
     if (action === 'list_tabs') return { ...this.getState(cursor || this.active, agent), ...(agent && { assigned: !!cursor }) };
+    // A user stopped this tab. Never redirect the agent's next action to the user's page.
+    if (agent && !cursor && this.cursors.has(agent.key) && !['new_tab', 'switch_tab', 'close_tab'].includes(action)) {
+      throw Error('browser_tab_not_found');
+    }
     if (action === 'new_tab' || (agent && !cursor && tab_id === undefined && action === 'open')) {
       // Retries and follow-up turns may repeat the same URL. Keep form state
       // and the existing host, even if the requested workspace slot is full.
       if (agent && payload.url?.trim()) {
-        const page = this.findAgentTab(agent, payload.url, payload.viewport ?? (payload.background ? DEFAULT_VIEWPORT : undefined));
+        // Only an explicit viewport asks for a different size on a retry.
+        const page = this.findAgentTab(agent, payload.url, payload.viewport);
         if (page) {
           this.claim(page, agent, !!payload.placement);
           return { ...this.getState(page, agent), tab_id: page.id, reused: true };
         }
       }
-      return this.open(payload.url, !!(payload.background || payload.placement || payload.viewport ||
-        (agent && (this.active.getState().visible || this.optionsById.get(this.active.id)?.agent))), payload);
+      return this.open(payload.url, !!(payload.background || payload.placement || payload.viewport), payload);
     }
     if (action === 'switch_tab' || action === 'close_tab') {
       const page = tab_id && this.pages.get(tab_id);
@@ -206,6 +219,7 @@ export class BrowserTabs {
       if (action === 'switch_tab') this.select(page);
       else {
         if (options.agent && options.agent.key !== agent?.key) throw Error('browser_tab_busy');
+        if (agent && cursor === page) this.cursors.delete(agent.key);
         this.close(page);
       }
       return this.getState(this.active, agent);

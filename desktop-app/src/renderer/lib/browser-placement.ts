@@ -1,6 +1,6 @@
 import type { BrowserControlPayload, BrowserTab, BrowserTabsState } from '../../main/browser-types';
 import type { SnapZone } from './chat-windows';
-import { closeTool, closeToolsPanel, getToolLayout, openToolInLastLayout, readSidebarTool, setToolLayout } from './tools';
+import { closeTool, closeToolsPanel, getToolLayout, readSidebarTool, setToolLayout } from './tools';
 
 type PlacementRequest = { tabId?: number; edge?: SnapZone; available?: SnapZone[]; accepted?: boolean; followChatId?: number; following?: boolean };
 
@@ -9,6 +9,10 @@ export function onBrowserPlacement(handle: (request: PlacementRequest) => void) 
   const receive = (event: Event) => handle((event as CustomEvent<PlacementRequest>).detail);
   window.addEventListener('chatter-browser-placement', receive);
   return () => window.removeEventListener('chatter-browser-placement', receive);
+}
+
+export function preferredTabEdge(available: SnapZone[]) {
+  return available.find(edge => edge.endsWith('right')) ?? available[0];
 }
 
 export function requestTabPane(request: PlacementRequest = {}) {
@@ -48,16 +52,15 @@ export async function controlAgentBrowser({ shared_preview, ...payload }: Browse
     && ['new_tab', 'open', 'switch_tab'].includes(payload.action)
     && requestTabPane({ followChatId: chatId }).following;
   // Electron links the page to Activity only when no other host is requested.
-  let { placement } = payload;
-  if (follow && placement && (!shared_preview || (placement !== 'external' && !requestTabPane().available?.includes(placement)))) {
-    placement = undefined;
-  }
+  const available = shared_preview ? requestTabPane().available ?? [] : [];
+  const requested = payload.placement ?? preferredTabEdge(available);
+  const placement = shared_preview && (requested === 'external' || available.includes(requested)) ? requested : undefined;
   const result = await window.electronAPI.browserControl({ ...payload, placement }) as BrowserTabsState & { tab_id?: number; reused?: boolean };
   if (!result?.tabs) return result;
   const id = result.tab_id ?? result.activeTabId;
   const tab = result.tabs.find(item => item.id === id);
   const state = { tab_id: result.tab_id ?? (payload.action === 'switch_tab' ? id : undefined), reused: result.reused, ...result, workspace: requestTabPane().available ?? [],
-    tabs: result.tabs.map(({ agent, displayedIn, lastCall: _lastCall, ...item }) => ({
+    tabs: result.tabs.map(({ agent, displayedIn, lastCall: _lastCall, background: _background, ...item }) => ({
       ...item, busy: !!agent && !item.owned, displayed: !!displayedIn,
     })) };
   const presented = async (location: string, host?: 'workspace' | 'activity') => {
@@ -67,8 +70,8 @@ export async function controlAgentBrowser({ shared_preview, ...payload }: Browse
     if (entry) Object.assign(entry, changes, { displayed: !!shown?.displayedIn });
     return { placement: shown ? location : 'unavailable', ...state, ...changes };
   };
-  if ((placement || follow) && tab?.displayedIn?.startsWith('workspace:')) return presented('workspace', 'workspace');
-  if (follow && !placement && tab) return presented('activity', 'activity');
+  if ((shared_preview || follow) && tab?.displayedIn?.startsWith('workspace:')) return presented('workspace', 'workspace');
+  if (follow && !placement && tab && (!tab.visible || tab.displayedIn)) return presented('activity', 'activity');
   if (placement) {
     if (placement === 'external') {
       if (tab && !tab.displayedIn && !['workspace', 'external'].includes(getToolLayout('browser').mode)
@@ -92,13 +95,6 @@ export async function controlAgentBrowser({ shared_preview, ...payload }: Browse
         return presented(placement, 'workspace');
       }
     }
-    return { placement: 'unavailable', ...state };
-  } else if (result.tab_id && !tab?.background && !tab?.displayedIn && !tab?.visible) {
-    const current = await window.electronAPI.browserGetState();
-    if (current.activeTabId === id) {
-      openToolInLastLayout('browser');
-      return presented(getToolLayout('browser').mode);
-    }
   }
-  return state;
+  return shared_preview ? { placement: 'unavailable', ...state } : state;
 }

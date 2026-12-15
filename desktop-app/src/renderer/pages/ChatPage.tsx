@@ -50,7 +50,7 @@ import { OpenActivity, type ActivityPin } from '../components/ActivityPaneContex
 import { ChatEmptyState } from '../components/ChatConversationHeader';
 import { WindowChoices } from '../components/ChatWindowPicker';
 import { isTabPane, availablePlacements } from '../lib/chat-windows';
-import { onBrowserPlacement } from '../lib/browser-placement';
+import { onBrowserPlacement, preferredTabEdge } from '../lib/browser-placement';
 import { activityIds, isActivity, isTerminal, isWidgetPane, type WidgetPaneId, closeMainPane, dockPane, MAX_PANES, panes, removePane, withMainPane, type PaneId, type Placement, type WindowChoice } from '../lib/chat-windows';
 
 
@@ -258,7 +258,7 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
     request.available = [...slots.keys()];
     const id = request.tabId && Number.isSafeInteger(request.tabId) ? `web:${request.tabId}` as const : null;
     if (!id || openIds.includes(id) || externalWindows.has(id)) return;
-    const zone = request.edge ?? request.available.find(edge => edge.endsWith('right')) ?? request.available[0];
+    const zone = request.edge ?? preferredTabEdge(request.available);
     const placement = slots.get(zone);
     if (!placement) return;
     const next = dockPane(windows, id, placement.target, placement.edge);

@@ -1221,17 +1221,19 @@ function scheduleChatterBrowserRegistrySync(): void {
         openTarget: { type: 'app_tool', toolId: 'browser', tabId: tab.id },
       });
     }
-    if (!state.url || state.url === 'about:blank') {
+    if (!state.url || state.url === 'about:blank' || trackedTabs.has(state.activeTabId)) {
       backgroundActivityRegistry.remove(appToolActivityId('browser'));
       return;
     }
-    const status = state.isLoading ? 'working' : 'idle';
+    const openTarget = { type: 'app_tool', toolId: 'browser', title: 'Browser', tabId: state.activeTabId } as const;
+    const previous = backgroundActivityRegistry.get(appToolActivityId('browser'));
     backgroundActivityRegistry.upsert({
       id: appToolActivityId('browser'),
       chatId: null,
-      status,
+      status: state.isLoading ? 'working' : 'idle',
+      image: previous?.openTarget.type === 'app_tool' && previous.openTarget.tabId === state.activeTabId ? previous.image : undefined,
       title: state.title || state.url,
-      openTarget: { type: 'app_tool', toolId: 'browser', title: 'Browser' },
+      openTarget,
     });
     void browser.active.capturePreview().then((image) => {
       if (run !== chatterBrowserRegistryRun || chatterBrowser !== browser || !image) return;
@@ -1242,7 +1244,7 @@ function scheduleChatterBrowserRegistrySync(): void {
         status: latest.isLoading ? 'working' : 'idle',
         image,
         title: latest.title || latest.url,
-        openTarget: { type: 'app_tool', toolId: 'browser', title: 'Browser' },
+        openTarget,
       });
     });
   }, 120);
@@ -2454,9 +2456,16 @@ function createWindow() {
     return { opened: true };
   });
 
-  ipcMain.handle('browser-sessions:stop', (event, payload: { id?: string }) => {
+  ipcMain.handle('browser-sessions:stop', (event, payload: { id?: string; tabId?: number }) => {
     assertTrustedIpcSender(event);
     const id = `${payload?.id || ''}`;
+    if (payload?.tabId !== undefined) {
+      if (event.sender !== mainWindow?.webContents) throw Error('untrusted_tab_owner');
+      // The active browser row can already point at a different tab by the time the click arrives.
+      const target = backgroundActivityRegistry.get(id)?.openTarget;
+      const matches = target?.type === 'app_tool' && target.toolId === 'browser' && target.tabId === payload.tabId;
+      return { stopped: matches && !!chatterBrowser?.stopTab(payload.tabId) };
+    }
     const source: BrowserPreviewSource | null = id.startsWith('browser-session:web_search:')
       ? 'web_search'
       : id.startsWith('browser-session:google_ai:')

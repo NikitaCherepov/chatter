@@ -96,11 +96,14 @@ export function BackgroundActivityManager({ chatId }: { chatId: number | null })
   };
   const stopActivity = async (activity: Activity) => {
     const target = activity.openTarget;
-    if (target.type === 'app_tool') return;
+    if (target.type === 'app_tool' && !target.tabId) return;
     setStopping(ids => [...ids, activity.id]);
     try {
       if (target.type === 'speech_process') {
         await unloadSpeechProcess(target.engine, target.pid);
+      } else if (target.type === 'app_tool') {
+        const { stopped } = await window.electronAPI.stopBrowserSession(activity.id, target.tabId);
+        if (!stopped) toast.error(t('chat.activityManager.actionFailed'));
       } else {
         await window.electronAPI.stopBrowserSession(target.sessionId);
       }
@@ -150,7 +153,7 @@ export function BackgroundActivityManager({ chatId }: { chatId: number | null })
                 : <button type="button" className={s.activity} onClick={() => void openActivity(activity)}>
                   {content}<span aria-hidden="true">↗</span>
                 </button>}
-              {activity.openTarget.type !== 'app_tool' && <button type="button" className={s.stop}
+              {(activity.openTarget.type !== 'app_tool' || activity.openTarget.tabId != null) && <button type="button" className={s.stop}
                 disabled={stopping.includes(activity.id)} onClick={() => void stopActivity(activity)}
                 aria-label={t('chat.activityManager.stop', { title: activity.title })}
                 title={t('chat.activityManager.stop', { title: activity.title })}>✕</button>}

@@ -120,7 +120,7 @@ declare global {
       upsertBackgroundActivity: (payload: BackgroundActivityInput) => Promise<{ activeChatId: number | null; activities: BackgroundActivitySnapshot[] }>;
       removeBackgroundActivity: (id: string) => Promise<{ activeChatId: number | null; activities: BackgroundActivitySnapshot[] }>;
       openBrowserSession: (id: string) => Promise<{ opened: boolean }>;
-      stopBrowserSession: (id: string) => Promise<{ stopped: boolean }>;
+      stopBrowserSession: (id: string, tabId?: number) => Promise<{ stopped: boolean }>;
       getSpeechProcessMemory: () => Promise<Record<number, number>>;
       stopSpeechProcess: (engine: string, pid: number) => Promise<{ stopped: boolean }>;
       onBackgroundActivitiesChanged: (callback: (payload: { activeChatId: number | null; activities: BackgroundActivitySnapshot[] }) => void) => () => void;

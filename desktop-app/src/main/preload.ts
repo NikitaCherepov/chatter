@@ -190,8 +190,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.invoke('background-activities:remove', { id }),
   openBrowserSession: (id: string) =>
     ipcRenderer.invoke('browser-sessions:open', { id }),
-  stopBrowserSession: (id: string) =>
-    ipcRenderer.invoke('browser-sessions:stop', { id }),
+  stopBrowserSession: (id: string, tabId?: number) =>
+    ipcRenderer.invoke('browser-sessions:stop', { id, tabId }),
   getSpeechProcessMemory: () => ipcRenderer.invoke('background-activities:speech-memory'),
   stopSpeechProcess: (engine: string, pid: number) =>
     ipcRenderer.invoke('background-activities:stop-speech', { engine, pid }),

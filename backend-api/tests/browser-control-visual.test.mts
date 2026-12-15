@@ -42,7 +42,10 @@ client.ws = { readyState: 1, send: (text: string) => {
       if (command.action === 'close_tab') {
         assert.equal(command.tab_id, 7);
         assert.match(packet.value.description, /example\.test/);
-      } else assert.equal(command.url, 'https://example.test/');
+      } else {
+        assert.equal(command.url, 'https://example.test/');
+        assert.equal(command.background, true, 'routine tabs stay in the background after approval');
+      }
       confirmations.deletePendingPcConfirmation(packet.value.confirmation_id);
       pending.resolve({ action: command.action });
       return;
@@ -57,8 +60,16 @@ client.ws = { readyState: 1, send: (text: string) => {
 } };
 ws.registerWsClient(client);
 const sink = { items: [] as any[] }, actionSink: any = { value: null };
-const run = (args: any, autoReject = false, supportsVision = true) => ai.runTool(user, 0, 'browser_control', JSON.stringify(args), async () => { throw new Error('unexpected model call'); }, undefined, undefined, actionSink, undefined, undefined, undefined, { currentModelSupportsVision: supportsVision, directImageSink: sink }, autoReject);
+const run = (args: any, autoReject = false, supportsVision = true) => ai.runTool(user, 0, 'browser_control', JSON.stringify(args), async () => { throw new Error('unexpected model call'); }, undefined, undefined, actionSink, undefined, undefined, undefined, { currentModelSupportsVision: supportsVision, directImageSink: sink, browserAgent: { key: 'owner', callId: 'call', chatId: 1 } }, autoReject);
 try {
+  for (const supportsVision of [true, false]) {
+    const browser = ai.getAvailableToolDefinitions(81, { desktop: true, supportsVision })
+      .find(t => t.function.name === 'browser_control').function;
+    const fields = browser.parameters.properties;
+    assert.ok(fields.shared_preview && fields.viewport && fields.placement);
+    assert.ok(!('background' in fields));
+    assert.doesNotMatch(browser.description, /background=/);
+  }
   let result = await run({ action: 'screenshot' });
   assert.ok(result.includes('loaded_for_direct_view')); assert.equal(sink.items[0].base64, png);
   assert.ok(!result.includes(png), 'tool text must not contain image bytes');
@@ -94,6 +105,10 @@ try {
   assert.equal(messages.length, previous + 1, 'listing tabs must not open the panel');
   assert.ok((await run({ action: 'switch_tab', tab_id: 8 })).includes('"activeTabId":8'));
   assert.ok((await run({ action: 'switch_tab', tab_id: 0 })).includes('"status":"error"'));
+  await run({ action: 'switch_tab', tab_id: 7, shared_preview: true });
+  assert.equal(messages.at(-1).payload.shared_preview, true, 'the desktop can choose a free slot');
+  await run({ action: 'switch_tab', tab_id: 7, placement: 'right' });
+  assert.ok(!messages.at(-1).payload.placement, 'placement alone must not open another window');
   assert.ok((await run({ action: 'new_tab', url: 'https://example.test/' }, true)).includes('rejected'));
   assert.ok((await run({ action: 'new_tab', url: 'https://example.test/' })).includes('new_tab'));
   assert.ok((await run({ action: 'close_tab', tab_id: 7 })).includes('close_tab'));
