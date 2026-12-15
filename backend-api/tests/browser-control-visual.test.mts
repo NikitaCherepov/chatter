@@ -26,7 +26,7 @@ client.ws = { readyState: 1, send: (text: string) => {
     const payload = packet.payload;
     if (payload.action === 'list_tabs') pending.resolve({ activeTabId: 7, assigned: !!payload.agent,
       tabs: [{ id: 7, title: 'Docs', url: 'https://example.test/', owned: payload.agent?.key === 'owner', displayed: true, visible: true }] });
-    else if (payload.action === 'switch_tab') pending.resolve({ activeTabId: payload.tab_id });
+    else if (payload.action === 'switch_tab') pending.resolve({ activeTabId: payload.tab_id, visible: payload.shared_preview === true });
     else if (payload.action === 'screenshot') pending.resolve({ snapshot_id: 'shot', mime_type: 'image/png', screenshot_base64: png, width: 800, height: 600 });
     else if (payload.action === 'check_site_permission') {
       assert.equal(payload.permission_action, 'click'); assert.equal(payload.snapshot_id, 'shot'); if (batchMode) assert.deepEqual(payload.points, points); else assert.equal(payload.x, .5);
@@ -37,14 +37,16 @@ client.ws = { readyState: 1, send: (text: string) => {
     const pending = confirmations.getPendingPcConfirmation(packet.value.confirmation_id)!;
     assert.equal(pending.payload.ipcType, 'browser_control');
     const command = (pending.payload as any).ipcPayload;
-    if (command.action === 'new_tab' || command.action === 'close_tab') {
-      assert.equal(packet.value.action_type, command.action === 'new_tab' ? 'open' : 'close_tab');
+    if (['open', 'new_tab', 'close_tab'].includes(command.action)) {
+      assert.equal(packet.value.action_type, command.action === 'close_tab' ? 'close_tab' : 'open');
       if (command.action === 'close_tab') {
         assert.equal(command.tab_id, 7);
         assert.match(packet.value.description, /example\.test/);
       } else {
         assert.equal(command.url, 'https://example.test/');
-        assert.equal(command.background, true, 'routine tabs stay in the background after approval');
+        assert.ok(!('background' in command));
+        assert.equal(command.shared_preview, command.action === 'open');
+        assert.equal(command.placement, undefined);
       }
       confirmations.deletePendingPcConfirmation(packet.value.confirmation_id);
       pending.resolve({ action: command.action });
@@ -106,10 +108,13 @@ try {
   assert.ok((await run({ action: 'switch_tab', tab_id: 8 })).includes('"activeTabId":8'));
   assert.ok((await run({ action: 'switch_tab', tab_id: 0 })).includes('"status":"error"'));
   await run({ action: 'switch_tab', tab_id: 7, shared_preview: true });
-  assert.equal(messages.at(-1).payload.shared_preview, true, 'the desktop can choose a free slot');
+  assert.equal(messages.at(-1).payload.shared_preview, true, 'show this tab in the browser');
+  await run({ action: 'switch_tab', tab_id: 7, shared_preview: true, placement: 'right' });
+  assert.equal(messages.at(-1).payload.placement, 'right');
   await run({ action: 'switch_tab', tab_id: 7, placement: 'right' });
   assert.ok(!messages.at(-1).payload.placement, 'placement alone must not open another window');
   assert.ok((await run({ action: 'new_tab', url: 'https://example.test/' }, true)).includes('rejected'));
+  assert.ok((await run({ action: 'open', url: 'https://example.test/' })).includes('"action":"open"'));
   assert.ok((await run({ action: 'new_tab', url: 'https://example.test/' })).includes('new_tab'));
   assert.ok((await run({ action: 'close_tab', tab_id: 7 })).includes('close_tab'));
   const open = (value: any) => ai.runTool(user, 0, 'desktop_action', JSON.stringify({ action: 'open_widget', target: 'browser', value }), async () => { throw new Error('unexpected model'); }, undefined, undefined, actionSink);
@@ -120,8 +125,11 @@ try {
     action: 'open_widget', target: 'browser', value: { layout: 'sidebar' },
   }), async () => { throw Error('unexpected model'); }, undefined, undefined, actionSink, undefined, undefined, undefined,
   { browserAgent: { key, callId: 'call', chatId: 1 } });
-  assert.equal(JSON.parse(await sidebar('owner')).tab_id, 7);
-  assert.equal(actionSink.value, null, 'the selected preview already has a panel');
+  const selected = JSON.parse(await sidebar('owner'));
+  assert.equal(selected.tab_id, 7);
+  assert.equal(selected.visible, true);
+  assert.equal(messages.at(-1).payload.shared_preview, true);
+  assert.equal(actionSink.value, null, 'the selected tab opens the tool itself');
   await sidebar('another');
   assert.equal(actionSink.value.value.layout, 'sidebar', 'other previews do not block opening the browser');
   console.log('PASS: actual backend tools and IPC, direct pixels, session permission, confirmation payload/approval, automatic rejection and widget layout validation');

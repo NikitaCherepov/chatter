@@ -1228,7 +1228,7 @@ function scheduleChatterBrowserRegistrySync(): void {
     const browser = chatterBrowser;
     if (!browser) return;
     const state = browser.getState();
-    const tabs = state.tabs.filter(tab => tab.background || tab.agent);
+    const tabs = state.tabs.filter(tab => tab.agent || (tab.id !== state.activeTabId && tab.url && tab.url !== 'about:blank'));
     for (const id of trackedTabs) {
       if (tabs.some(tab => tab.id === id)) continue;
       backgroundActivityRegistry.remove('browser-tab:' + id);

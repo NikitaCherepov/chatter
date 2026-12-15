@@ -694,7 +694,8 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
         empty={vacant && <ChatEmptyState onClose={() => closePane('empty')} />}
         maximized={maximized && (toolKind(maximized) || openIds.includes(maximized)) ? maximized : null} maximize={maximize}
         renderPane={id => isWidgetPane(id) ? <WidgetPane id={id} scope={widgets.scope} toolsTrigger={!hasMain ? toolsTrigger : null} />
-          : isTabPane(id) ? <BrowserPane tabId={Number(id.slice(4))} />
+          : isTabPane(id) ? <BrowserPane tabId={Number(id.slice(4))}
+              onReturn={() => externalWindows.has(id) ? detached.close(id) : closePane(id)} />
           : isTerminal(id) ? <TerminalPane /> : isActivity(id)
           ? <ActivityPane focus={focus} chats={chats} selection={activities.get(id)!}
               visibleChats={openIds} mainId={viewChatId} streams={streams} cache={messageCache} />

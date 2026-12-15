@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import type { BrowserTab, BrowserTabsState } from '../../main/browser-types';
@@ -34,7 +34,7 @@ export function TabStatus({ tab, showTitle }: { tab?: BrowserTab; showTitle?: bo
   const { t } = useTranslation();
   if (!tab || (!tab.agent && !tab.viewport && !showTitle)) return null;
   return <div className={s.pageTitle} title={showTitle ? tab.url : undefined}>
-    {[tab.agent && (tab.agent.name || t('agentBrowser.agent')), tab.background && t('agentBrowser.background'),
+    {[tab.agent && (tab.agent.name || t('agentBrowser.agent')),
       tab.viewport && tab.viewport.width + ' × ' + tab.viewport.height,
       showTitle && (tab.title || tab.url)].filter(Boolean).join(' · ')}
   </div>;
@@ -45,15 +45,24 @@ function Surface({ tab, slot }: { tab: BrowserTab; slot: string }) {
   return <div className={s.viewport} ref={viewport} data-web-content={tab.id} />;
 }
 
-export function BrowserPane({ tabId }: { tabId: number }) {
+export function BrowserPane({ tabId, onReturn }: { tabId: number; onReturn: () => void }) {
   const { t } = useTranslation();
   const tabs = useBrowserTabs();
   const tab = tabs?.find(page => page.id === tabId);
+  const slot = 'workspace:' + tabId;
+  const previousSlot = useRef<string | undefined>(undefined);
+  useLayoutEffect(() => {
+    // Only close a pane that actually held this view. The first state
+    // arrives before the native surface is attached.
+    const returned = previousSlot.current === slot && !tab?.displayedIn;
+    previousSlot.current = tab?.displayedIn;
+    if (returned) onReturn();
+  }, [tab?.displayedIn, slot, onReturn]);
   return <section className={pane.panel}>
     <header className={pane.header}><PaneControls>
       <h1 title={tab?.url}>{tab?.title || tab?.url || t('tools.browser.title')}</h1>
     </PaneControls></header>
-    {tab ? <><TabStatus tab={tab} /><Surface tab={tab} slot={'workspace:' + tabId} /></> :
+    {tab ? <><TabStatus tab={tab} /><Surface tab={tab} slot={slot} /></> :
       tabs && <div className={pane.empty}>{t('agentBrowser.closed')}</div>}
   </section>;
 }

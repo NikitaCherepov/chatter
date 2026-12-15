@@ -59,7 +59,7 @@ export function BrowserTool() {
 
   const run = async (action: BrowserControlPayload['action'], tab_id?: number, url?: string) => {
     const tab = state?.tabs?.find(page => page.id === tab_id);
-    if (tab?.displayedIn) return void toast.info(t('agentBrowser.occupied'));
+    if (action === 'close_tab' && tab?.displayedIn?.startsWith('workspace:')) return void toast.info(t('agentBrowser.occupied'));
     if (tab?.agent && action !== 'switch_tab') return void toast.info(t('agentBrowser.busy'));
     try {
       const result = await window.electronAPI.browserControl({ action, tab_id, url });
@@ -84,7 +84,7 @@ export function BrowserTool() {
     const title = tab.title || url || newTab;
     return {
       id: tab.id, title, tooltip: url && title !== url ? title + '\n' + url : title,
-      icon: tab.displayedIn ? <Icon name="lock" size={14} /> : tab.agent ? <Icon name="agent" size={16} />
+      icon: tab.displayedIn?.startsWith('workspace:') ? <Icon name="split" size={14} /> : tab.agent ? <Icon name="agent" size={16} />
         : tab.isLoading ? <Loader size={16} /> : <Icon name="globe" />,
     };
   });

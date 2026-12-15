@@ -8,7 +8,6 @@ type TabOptions = {
   createdFor?: number;
   lastCall?: string;
   agent?: BrowserAgent;
-  background?: boolean;
   viewport?: BrowserViewport;
   displayedIn?: string;
 };
@@ -34,7 +33,7 @@ export class BrowserTabs {
         if (!this.pages.has(page.id)) return;
         const owner = this.optionsById.get(page.id);
         void this.open(url, background || this.active !== page, owner?.agent ? {
-          action: 'new_tab', agent: owner.agent, viewport: owner.viewport, background: true,
+          action: 'new_tab', agent: owner.agent, viewport: owner.viewport,
         } : undefined).catch(error => console.warn('[browser] new tab:', error));
       },
     });
@@ -64,18 +63,25 @@ export class BrowserTabs {
   }
 
   private select(page: ChatterBrowser) {
-    if (page === this.active) return;
+    const options = this.optionsById.get(page.id)!;
+    // A native view can belong to just one panel. Hand it back before
+    // transferring the browser's layout, including for a detached panel.
+    delete options.lastCall;
+    if (options.displayedIn) {
+      this.present(page.id, options.displayedIn, false, undefined, true);
+    }
+    if (page === this.active) return this.publish();
     const previous = this.active;
     this.active = page;
     page.takeSurfaceFrom(previous, this.host, !!this.optionsById.get(previous.id)?.agent);
   }
 
-  private claim(page: ChatterBrowser, agent: BrowserAgent, placed = false) {
+  private claim(page: ChatterBrowser, agent: BrowserAgent, show = false) {
     const options = this.optionsById.get(page.id)!;
     if (options.agent && options.agent.key !== agent.key) throw Error('browser_tab_busy');
     options.agent = agent;
     // Activity must not take the native view away from a user reading this tab.
-    options.lastCall = placed || (page === this.active && page.getState().visible) ? undefined : agent.callId;
+    options.lastCall = show || (page === this.active && page.getState().visible) ? undefined : agent.callId;
     this.cursors.set(agent.key, page.id);
     this.publish();
   }
@@ -106,6 +112,8 @@ export class BrowserTabs {
   present(id: number, owner: string, visible: boolean, bounds?: Rectangle, release = false, host = this.host) {
     const page = this.pages.get(id), options = this.optionsById.get(id);
     if (!page || !options || !owner) return;
+    // Ignore a late layout frame from Activity after the handoff.
+    if (visible && owner.startsWith('activity:') && !options.lastCall) return;
     if (options.displayedIn && options.displayedIn !== owner) {
       // The old activity view can finish unmounting after the handoff.
       if (!visible) return;
@@ -146,21 +154,22 @@ export class BrowserTabs {
     }
   }
 
-  private async open(url?: string, background = false, payload?: BrowserControlPayload) {
+  private async open(url?: string, keepSelection = false, payload?: BrowserControlPayload) {
     const size = payload?.viewport;
     if (size && (!Number.isInteger(size.width) || size.width < 320 || size.width > 3840 ||
       !Number.isInteger(size.height) || size.height < 240 || size.height > 2160)) throw Error('invalid_browser_viewport');
     const page = this.create('about:blank');
     const options = this.optionsById.get(page.id)!;
-    if (payload?.background || size || (payload?.agent && !payload.placement)) {
-      options.background = true;
-      options.viewport = size ?? DEFAULT_VIEWPORT;
-      page.setViewport(options.viewport);
+    // New views already have a usable offscreen size. Only an explicit test
+    // viewport should keep emulating that size when the page is shown.
+    if (size) {
+      options.viewport = size;
+      page.setViewport(size);
     }
     if (payload?.agent) {
       options.createdFor = payload.agent.chatId;
-      this.claim(page, payload.agent, !!payload.placement);
-    } else if (background) this.publish();
+      this.claim(page, payload.agent, payload.shared_preview);
+    } else if (keepSelection) this.publish();
     else this.select(page);
     if (url) await page.control({ action: 'open', url });
     return { ...this.getState(payload?.agent ? page : this.active, payload?.agent), tab_id: page.id };
@@ -176,7 +185,7 @@ export class BrowserTabs {
   private close(page: ChatterBrowser, fromManager = false) {
     const pages = Array.from(this.pages.values()).filter(p => {
       const options = this.optionsById.get(p.id);
-      return !options?.displayedIn && (!fromManager || p === page || (!options?.agent && !options?.background));
+      return !options?.displayedIn && (!fromManager || p === page || !options?.agent);
     });
     const index = pages.indexOf(page);
     this.pages.delete(page.id);
@@ -198,26 +207,25 @@ export class BrowserTabs {
       // Retries and follow-up turns may repeat the same URL. Keep form state
       // and the existing host, even if the requested workspace slot is full.
       if (agent && payload.url?.trim()) {
-        // Only an explicit viewport asks for a different size on a retry.
         const page = this.findAgentTab(agent, payload.url, payload.viewport);
         if (page) {
-          this.claim(page, agent, !!payload.placement);
+          this.claim(page, agent, payload.shared_preview);
           return { ...this.getState(page, agent), tab_id: page.id, reused: true };
         }
       }
-      return this.open(payload.url, !!(payload.background || payload.placement || payload.viewport), payload);
+      return this.open(payload.url, !!(payload.placement || payload.viewport), payload);
     }
     if (action === 'switch_tab' || action === 'close_tab') {
       const page = tab_id && this.pages.get(tab_id);
       if (!page) throw new Error('browser_tab_not_found');
       const options = this.optionsById.get(page.id)!;
       if (action === 'switch_tab' && agent) {
-        this.claim(page, agent, !!payload.placement);
+        this.claim(page, agent, payload.shared_preview);
         return this.getState(page, agent);
       }
-      if (options.displayedIn) throw Error('browser_tab_displayed');
       if (action === 'switch_tab') this.select(page);
       else {
+        if (options.displayedIn?.startsWith('workspace:')) throw Error('browser_tab_displayed');
         if (options.agent && options.agent.key !== agent?.key) throw Error('browser_tab_busy');
         if (agent && cursor === page) this.cursors.delete(agent.key);
         this.close(page);
@@ -232,7 +240,7 @@ export class BrowserTabs {
     // Never redirect a pending confirmation to a different tab, even on the same origin.
     const page = cursor || this.active;
     if (tab_id !== undefined && tab_id !== page.id) throw new Error('browser_active_tab_changed');
-    if (agent) this.claim(page, agent);
+    if (agent) this.claim(page, agent, payload.shared_preview);
     else if (this.optionsById.get(page.id)?.agent) throw Error('browser_tab_busy');
     else if (['open', 'back', 'forward'].includes(action)) {
       const options = this.optionsById.get(page.id)!;
@@ -240,6 +248,7 @@ export class BrowserTabs {
       delete options.createdFor;
     }
     const result = await page.control(payload, onProgress);
+    if (action === 'open' && agent) return { ...this.getState(page, agent), tab_id: page.id };
     return { ...(result as object), tab_id: page.id };
   }
 

@@ -15,7 +15,6 @@ export type BrowserTab = BrowserState & {
   owned?: boolean;
   lastCall?: string;
   agent?: Pick<BrowserAgent, 'chatId' | 'name'>;
-  background?: boolean;
   viewport?: BrowserViewport;
   displayedIn?: string;
 };
@@ -26,7 +25,7 @@ export type BrowserTabsState = BrowserState & {
 
 export type BrowserControlPayload = {
   agent?: BrowserAgent;
-  background?: boolean;
+  shared_preview?: boolean;
   viewport?: BrowserViewport;
   placement?: BrowserPlacement;
   request_id?: string;

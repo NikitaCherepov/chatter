@@ -77,9 +77,6 @@ export function BackgroundActivityManager({ chatId }: { chatId: number | null })
     try {
       if (activity.openTarget.type === 'app_tool') {
         if (activity.openTarget.tabId) {
-          const tabId = activity.openTarget.tabId;
-          const tab = (await window.electronAPI.browserGetState()).tabs.find(item => item.id === tabId);
-          if (tab?.displayedIn) return void toast.info(t('agentBrowser.occupied'));
           await window.electronAPI.browserControl({ action: 'switch_tab', tab_id: activity.openTarget.tabId });
         }
         openToolInLastLayout(activity.openTarget.toolId, {

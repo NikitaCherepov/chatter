@@ -1,7 +1,6 @@
 {
   "agentBrowser": {
     "agent": "Agent working",
-    "background": "Background tab",
     "busy": "An agent is using this tab",
     "occupied": "This tab is visible in another pane",
     "closed": "Tab closed",

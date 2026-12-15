@@ -36,7 +36,6 @@ type BrowserActionPayload = {
   ipcType: 'browser_control';
   ipcPayload: {
     agent?: { key: string; chatId?: number; name?: string; callId: string };
-    background?: boolean;
     viewport?: { width: number; height: number };
     placement?: string;
     shared_preview?: boolean;
