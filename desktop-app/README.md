@@ -402,9 +402,17 @@ Leaflet map with three layers (light/satellite/standard), controlled via a custo
 
 **Pins API:** `GET/POST/PUT/DELETE /api/v1/map-pins[/:id]`. Coordinates are encrypted on the backend via `MAP_PINS_ENCRYPTION_KEY`.
 
+## Activity and terminals
+
+Open a command in the chat to see its compact read-only output. Click the log to pin that action in Activity. Auto follows the focused chat, Chat follows one conversation, and Action stays on a particular tool call, including a subagent command. Scrolling up pauses automatic scrolling inside a log.
+
+`CommandOutput` subscribes to live output by ID. After a reload it requests saved output for the specific chat, reply and output ID on demand. Only the executing account can fetch it. History can contain a shortened result. Keep display-only metadata out of model context.
+
+The workspace picker also offers an interactive Terminal. It shares `TerminalSurface` with Activity and loads xterm only after the user picks a target. Local sessions use Electron's main process and node-pty. SSH sessions use the authenticated desktop socket and a saved server ID. Closing a pane ends the session. Moving it keeps the session alive. Agent commands still use the existing confirmation flows.
+
 ## Browser (BrowserTool)
 
-The ToolsPanel contains a real Chromium page rendered by Electron's `WebContentsView`. It supports sidebar, floating, fullscreen, and detached-window layouts; the same browser view and session move between layouts instead of creating a new tab.
+Each tab has a Chromium `WebContentsView`. The browser, a workspace pane or Activity can present a tab in one place at a time. A lock marks a tab displayed elsewhere. Closing its workspace pane returns the tab to the browser. The browser and YouTube Music have separate instances.
 
 **User features:**
 - Address/search field, back, forward, and reload controls.
@@ -415,7 +423,8 @@ The ToolsPanel contains a real Chromium page rendered by Electron's `WebContents
 
 **Model control:**
 - `desktop_action` can open a tool with `value.layout`: `sidebar`, `fullscreen`, `floating`, or `external`; `value.maximize: true` maximizes an external window. Omitting the layout preserves the current one.
-- `browser_control` supports `open`, `read`, `back`, `forward`, `reload`, `scroll`, `click`, and `fill` through renderer → main-process IPC.
+- `browser_control` supports `list_tabs`, `new_tab`, `switch_tab`, `close_tab`, `open`, `read`, `back`, `forward`, `reload`, `scroll`, `click`, and `fill` through renderer → main-process IPC.
+- Each agent run selects tabs independently. Check `list_tabs` for busy tabs and available workspace areas. Use a tab ID to guard operations. For a fixed viewport use `new_tab` with `background: true` and an optional `viewport` object containing width and height in CSS pixels. The default is 1280 × 800. `new_tab` and `switch_tab` accept a `placement` such as `top-right` or `external`. Check the returned placement for `unavailable`.
 - Reads return structured visible text and interactive elements with temporary refs. `viewport`, `delta`, and `full` modes avoid repeatedly sending the whole document.
 - When structured interaction fails, `browser_control(action="screenshot")` captures the full visible browser viewport as PNG. Vision-capable current models receive the pixels directly through the existing image channel, and their tool schema has no `question` parameter. Other models receive a `question` parameter for the configured vision helper's analysis.
 - `click_coordinates` accepts that `snapshot_id` and normalized `x`/`y` in 0..1. It uses the existing click confirmations and site permissions. Snapshots are single-use and become stale after navigation, scrolling, resizing, zoom changes, or five minutes.

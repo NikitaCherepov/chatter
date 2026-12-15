@@ -5,8 +5,8 @@ import { toast } from 'sonner';
 import type { ChatMessageCache } from '../lib/chat-message-cache';
 import type { RoomStreamState } from '../lib/room-stream-state';
 import type { PaneId } from '../lib/chat-windows';
-import { actionsFor, currentAction, previewSource, running, sameReply, type Action } from '../lib/activity-pane';
-import type { ActivityPin } from './ActivityPaneContext';
+import { actionsFor, findAction, currentAction, previewSource, running, sameReply, type Action } from '../lib/activity-pane';
+import { ActivitySource, type ActivityPin } from './ActivityPaneContext';
 import { useActivitySource } from '../lib/use-activity-source';
 import { describeToolCall } from '../lib/tool-activity';
 import { openToolInLastLayout } from '../lib/tools';
@@ -17,6 +17,8 @@ import { Loader } from './Loader';
 import { SegmentedControl } from './SegmentedControl';
 import { ToolDetails, ToolIcon } from './ToolActivity';
 import { AgentWork } from './WorkLog';
+import { BrowserActivity } from './BrowserPane';
+import { AnimatedDetails } from './AnimatedDisclosure';
 import s from './ActivityPane.module.scss';
 
 type Props = {
@@ -54,13 +56,14 @@ function ActivityBody({ chatId, title, streams, cache, background, pin, setPin }
   const actions = useMemo(() => actionsFor(work), [work]);
   const mode = pin?.action || pin?.messageId ? 'action' : pin ? 'chat' : 'auto';
   const latest = currentAction(actions);
-  const updated = sameReply(pin?.work, work) && actions.find(a => a.key === pin?.action?.key);
+  const updated = useMemo(() => pin?.action && (!pin.work || sameReply(pin.work, work))
+    ? findAction(actions, pin.action) : undefined, [actions, pin, work]);
   const selected = updated || pin?.action || latest;
   const body = useRef<HTMLDivElement>(null);
   const selectedWork = pin?.action && !updated ? pin.work : work;
   const actionId = selectedWork?.streamId ?? selectedWork?.messageId;
   useLayoutEffect(() => {
-    if (updated && pin && updated !== pin.action) setPin({ ...pin, action: updated, work });
+    if (updated && pin && work !== pin.work) setPin({ ...pin, action: updated, work });
   }, [updated, work, pin, setPin]);
   useLayoutEffect(() => { body.current?.scrollTo(0, 0); }, [actionId, selected?.key]);
   const pinAction = (action: Action) => setPin({ chatId, title, messageId: pin?.messageId, work, action });
@@ -83,8 +86,10 @@ function ActivityBody({ chatId, title, streams, cache, background, pin, setPin }
     {!selected ? <div className={s.empty} role="status">
       {work?.live ? <Loader size={22} /> : <Icon name="activity" size={26} />}
       {work?.tool_status || t(work?.live ? 'activityPane.waiting' : work?.interrupted ? 'activityPane.interrupted' : 'activityPane.empty')}
-    </div> : <div className={s.body} ref={body}>
-      <ActionDetail key={actionId + ':' + selected.key} action={selected} chatId={chatId} />
+    </div> : <div className={s.body} ref={body} data-browser-clip>
+      <ActivitySource.Provider value={{ chatId, messageId: selectedWork?.messageId ?? pin?.messageId }}>
+        <ActionDetail key={actionId + ':' + selected.key} action={selected} chatId={chatId} />
+      </ActivitySource.Provider>
       {selectedWork?.interrupted && <div className={s.error}>{t('activityPane.interrupted')}</div>}
       {(actions.length > 1 || latest && latest !== selected) && <div className={s.actions}>
         <strong>{t('activityPane.recent')}</strong>
@@ -112,8 +117,17 @@ function ActionTitle({ action }: { action: Action }) {
 }
 
 function ActionDetail({ action, chatId }: { action: Action; chatId: number }) {
+  const { t } = useTranslation();
   const { call, trace, text } = action;
-  if (trace || action.task !== undefined && call?.running) return <AgentWork {...action} expanded />;
+  if (trace || action.task !== undefined && (call?.running || call?.agent_tools?.length)) {
+    const active = (trace?.current_tools ?? call?.agent_tools)?.at(-1);
+    const last = trace?.iterations?.findLast(step => step.results?.length)?.results.at(-1);
+    const browserId = active ? active.name === 'browser_control' && active.id : last?.browser_id;
+    return <>
+      {browserId && <BrowserActivity chatId={chatId} callId={browserId} />}
+      <AgentWork {...action} expanded />
+    </>;
+  }
   if (!call) return <div className={s.text}>{text}</div>;
   const source = previewSource(call.name);
   const row = describeToolCall(call);
@@ -121,13 +135,14 @@ function ActionDetail({ action, chatId }: { action: Action; chatId: number }) {
   return <article className={s.detail}>
     <strong className={s.heading}><ActionTitle action={action} /></strong>
     {row.description && <div className={s.text}>{row.description}</div>}
-    {source && call.running && <BrowserPreview source={source} chatId={chatId} />}
+    {source === 'browser' && call.browser_id && <BrowserActivity chatId={chatId} callId={call.browser_id} />}
+    {source && call.running && !call.browser_id && <BrowserPreview source={source} chatId={chatId} />}
     {call.output_id ? <>
       {row.target && <pre className={s.command}>{row.target}</pre>}
-      <CommandOutput id={call.output_id} ssh={call.name === 'execute_ssh_command'} running={call.running} initiallyExpanded>
+      <CommandOutput call={call} initiallyExpanded>
         {details}
       </CommandOutput>
-    </> : details}
+    </> : source ? <AnimatedDetails summary={t('commandOutput.details')}>{details}</AnimatedDetails> : details}
   </article>;
 }
 

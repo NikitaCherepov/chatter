@@ -1,4 +1,27 @@
 {
+  "agentBrowser": {
+    "agent": "Agent working",
+    "background": "Background tab",
+    "busy": "An agent is using this tab",
+    "occupied": "This tab is visible in another pane",
+    "closed": "Tab closed",
+    "beside": "Move tab to workspace"
+  },
+  "terminal": {
+    "title": "Terminal",
+    "description": "Local shell and SSH servers",
+    "connect": "Choose a connection",
+    "local": "This computer",
+    "noServers": "Add a server in settings to connect using SSH.",
+    "retry": "Unable to load servers. Retry",
+    "connecting": "Connecting…",
+    "ready": "Connected",
+    "closed": "Session ended",
+    "error": "Connection failed",
+    "disconnect": "Disconnect",
+    "reconnect": "Reconnect",
+    "unavailable": "Output unavailable. See the call details below."
+  },
   "activityPane": {
     "description": "Commands, tools and subagents beside the chat",
     "open": "Open activity beside the chat",

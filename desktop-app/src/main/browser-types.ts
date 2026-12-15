@@ -7,12 +7,27 @@ export type BrowserState = {
   visible: boolean;
 };
 
+export type BrowserAgent = { key: string; chatId?: number; name?: string; callId: string };
+export type BrowserViewport = { width: number; height: number };
+export type BrowserPlacement = 'left' | 'right' | 'top' | 'bottom' | 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right' | 'external';
+export type BrowserTab = BrowserState & {
+  id: number;
+  lastCall?: string;
+  agent?: Pick<BrowserAgent, 'chatId' | 'name'>;
+  background?: boolean;
+  viewport?: BrowserViewport;
+  displayedIn?: string;
+};
 export type BrowserTabsState = BrowserState & {
   activeTabId: number;
-  tabs: (BrowserState & { id: number })[];
+  tabs: BrowserTab[];
 };
 
 export type BrowserControlPayload = {
+  agent?: BrowserAgent;
+  background?: boolean;
+  viewport?: BrowserViewport;
+  placement?: BrowserPlacement;
   request_id?: string;
   human_typing?: boolean;
   tab_id?: number;

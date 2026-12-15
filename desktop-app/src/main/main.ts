@@ -1,3 +1,4 @@
+import { LocalTerminals } from './terminal';
 import { encodeDictationWav, StreamingDictation } from './streaming-dictation';
 import { audioFileHandler } from './audio-file';
 import { TranscriptArchive, transcriptScheme } from './transcript-archive';
@@ -1171,6 +1172,7 @@ const browserSessionActivityId = (source: BrowserPreviewSource, chatId: number |
 let chatterBrowserRegistryTimer: ReturnType<typeof setTimeout> | null = null;
 let chatterBrowserRegistryRun = 0;
 
+const trackedTabs = new Set<number>();
 function scheduleChatterBrowserRegistrySync(): void {
   if (chatterBrowserRegistryTimer) clearTimeout(chatterBrowserRegistryTimer);
   const run = ++chatterBrowserRegistryRun;
@@ -1179,6 +1181,22 @@ function scheduleChatterBrowserRegistrySync(): void {
     const browser = chatterBrowser;
     if (!browser) return;
     const state = browser.getState();
+    const tabs = state.tabs.filter(tab => tab.background || tab.agent);
+    for (const id of trackedTabs) {
+      if (tabs.some(tab => tab.id === id)) continue;
+      backgroundActivityRegistry.remove('browser-tab:' + id);
+      trackedTabs.delete(id);
+    }
+    for (const tab of tabs) {
+      trackedTabs.add(tab.id);
+      const size = tab.viewport ? ` · ${tab.viewport.width}×${tab.viewport.height}` : '';
+      backgroundActivityRegistry.upsert({
+        id: 'browser-tab:' + tab.id, chatId: tab.agent?.chatId ?? null,
+        title: (tab.agent?.name ? tab.agent.name + ' · ' : '') + (tab.title || tab.url || 'Browser') + size,
+        status: tab.agent || tab.isLoading ? 'working' : 'idle',
+        openTarget: { type: 'app_tool', toolId: 'browser', tabId: tab.id },
+      });
+    }
     if (!state.url || state.url === 'about:blank') {
       backgroundActivityRegistry.remove(appToolActivityId('browser'));
       return;
@@ -1804,6 +1822,13 @@ function assertTrustedIpcSender(event: Electron.IpcMainInvokeEvent): void {
   throw new Error('untrusted_ipc_sender');
 }
 
+const terminals = new LocalTerminals(message => mainWindow?.webContents.send('terminal:event', message));
+ipcMain.handle('terminal:control', (event, message) => {
+  assertTrustedIpcSender(event);
+  if (event.sender !== mainWindow?.webContents) throw Error('untrusted_terminal');
+  terminals.handle(message);
+});
+
 // Only the packaged executable can start independently of the development server.
 const windowsStartupName = 'Chatter';
 function startsAtWindowsLogin() {
@@ -2072,8 +2097,16 @@ function createWindow() {
   });
 
   const clearVoiceTray = () => { if (voiceTray) { voiceTray = undefined; rebuildTrayMenu(); } };
-  mainWindow.webContents.on('did-start-navigation', (_event, _url, inPlace, isMainFrame) => { if (isMainFrame && !inPlace) clearVoiceTray(); });
+  const releaseWorkspace = () => {
+    terminals.dispose();
+    chatterBrowser?.resetWorkspace();
+  };
+  mainWindow.webContents.on('did-start-navigation', (_event, _url, inPlace, isMainFrame) => {
+    if (isMainFrame && !inPlace) { clearVoiceTray(); releaseWorkspace(); }
+  });
   mainWindow.webContents.on('render-process-gone', clearVoiceTray);
+  mainWindow.webContents.on('render-process-gone', releaseWorkspace);
+  mainWindow.webContents.once('destroyed', () => terminals.dispose());
   mainWindow.once('closed', clearVoiceTray);
   mainWindow.on('focus', closeConfirmationNotificationWindows);
 
@@ -2112,13 +2145,22 @@ function createWindow() {
     return chatterBrowser.getState();
   });
 
+  ipcMain.handle('browser:release-agent', (event, key?: string) => {
+    assertTrustedIpcSender(event);
+    if (event.sender === mainWindow?.webContents) chatterBrowser?.release(key);
+  });
   ipcMain.handle('browser:set-visible', (event, payload: {
+    tabId?: number; release?: boolean;
     visible?: boolean;
     ownerId?: string;
     bounds?: Electron.Rectangle;
   }) => {
     assertTrustedIpcSender(event);
     if (!chatterBrowser) throw new Error('browser_unavailable');
+    if (payload?.tabId !== undefined) {
+      if (event.sender !== mainWindow?.webContents || !payload.ownerId) throw Error('untrusted_tab_host');
+      return chatterBrowser.present(payload.tabId, payload.ownerId, !!payload.visible, payload.bounds, payload.release);
+    }
     const embedded = themeToolHosts.placeBrowser(event.sender, payload);
     if (embedded) return embedded;
     const host = BrowserWindow.fromWebContents(event.sender) || undefined;
@@ -2150,6 +2192,7 @@ function createWindow() {
       if (!youtubeMusicBrowser) throw new Error('youtube_music_unavailable');
       return youtubeMusicBrowser.control(payload);
     }
+    if (payload.agent && event.sender !== mainWindow?.webContents) throw Error('untrusted_tab_owner');
     return chatterBrowser.control(payload, inputProgress(event, payload.request_id));
   });
 

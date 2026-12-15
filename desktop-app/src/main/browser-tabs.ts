@@ -1,10 +1,20 @@
-import type { BrowserWindow } from 'electron';
+import type { BrowserWindow, Rectangle } from 'electron';
 import { ChatterBrowser, type ChatterBrowserOptions } from './browser';
-import type { BrowserControlPayload, BrowserTabsState } from './browser-types';
+import type { BrowserAgent, BrowserControlPayload, BrowserTabsState, BrowserViewport } from './browser-types';
+
+type TabOptions = {
+  lastCall?: string;
+  agent?: BrowserAgent;
+  background?: boolean;
+  viewport?: BrowserViewport;
+  displayedIn?: string;
+};
 
 /** Only the interactive browser has tabs. Each page keeps its own native history and tool snapshots. */
 export class BrowserTabs {
   private readonly pages = new Map<number, ChatterBrowser>();
+  private readonly optionsById = new Map<number, TabOptions>();
+  private readonly cursors = new Map<string, number>();
   active: ChatterBrowser;
 
   constructor(private readonly host: BrowserWindow, private readonly options: ChatterBrowserOptions = {}) {
@@ -13,63 +23,152 @@ export class BrowserTabs {
 
   private create(homeUrl?: string) {
     const page = new ChatterBrowser(this.host, {
+      backgroundSize: { width: 1280, height: 800 },
       ...this.options,
       homeUrl,
       onTabUpdate: () => this.publish(),
       onOpenTab: (url, background) => {
         if (!this.pages.has(page.id)) return;
-        void this.open(url, background || this.active !== page).catch(error => console.warn('[browser] new tab:', error));
+        const owner = this.optionsById.get(page.id);
+        void this.open(url, background || this.active !== page, owner?.agent ? {
+          action: 'new_tab', agent: owner.agent, viewport: owner.viewport, background: true,
+        } : undefined).catch(error => console.warn('[browser] new tab:', error));
       },
     });
     this.pages.set(page.id, page);
+    this.optionsById.set(page.id, {});
     return page;
   }
 
-  getState(): BrowserTabsState {
+  getState(page = this.active): BrowserTabsState {
     return {
-      ...this.active.getState(),
-      activeTabId: this.active.id,
-      tabs: Array.from(this.pages.values(), page => ({ id: page.id, ...page.getState() })),
+      ...page.getState(),
+      activeTabId: page.id,
+      tabs: Array.from(this.pages.values(), tab => {
+        const { agent, ...options } = this.optionsById.get(tab.id)!;
+        return { id: tab.id, ...tab.getState(), ...options,
+          agent: agent && { chatId: agent.chatId, name: agent.name } };
+      }),
     };
   }
 
   private publish() {
-    if (this.pages.size) this.active.publishState(this.getState());
+    if (!this.pages.size) return;
+    const state = this.getState();
+    this.active.publishState(state);
+    if (!this.host.isDestroyed() && this.active.presentationHost !== this.host) this.host.webContents.send('browser:state', state);
   }
 
   private select(page: ChatterBrowser) {
     if (page === this.active) return;
     const previous = this.active;
     this.active = page;
-    page.takeSurfaceFrom(previous, this.host);
+    page.takeSurfaceFrom(previous, this.host, !!this.optionsById.get(previous.id)?.agent);
   }
 
-  private async open(url?: string, background = false) {
+  private claim(page: ChatterBrowser, agent: BrowserAgent, placed = false) {
+    const options = this.optionsById.get(page.id)!;
+    if (options.agent && options.agent.key !== agent.key) throw Error('browser_tab_busy');
+    options.agent = agent;
+    options.lastCall = placed ? undefined : agent.callId;
+    this.cursors.set(agent.key, page.id);
+    this.publish();
+  }
+
+  release(key?: string) {
+    if (key) this.cursors.delete(key);
+    else this.cursors.clear();
+    for (const options of this.optionsById.values()) {
+      if (!key || options.agent?.key === key) delete options.agent;
+    }
+    this.publish();
+  }
+
+  resetWorkspace() {
+    for (const [id, options] of this.optionsById) {
+      if (options.displayedIn) this.present(id, options.displayedIn, false, undefined, true);
+    }
+    this.release();
+  }
+
+  // A native page has one parent. Move the normal browser to a free tab
+  // before lending this one to the workspace. A covered view keeps its slot.
+  present(id: number, owner: string, visible: boolean, bounds?: Rectangle, release = false) {
+    const page = this.pages.get(id), options = this.optionsById.get(id);
+    if (!page || !options || !owner) return;
+    if (options.displayedIn && options.displayedIn !== owner) throw Error('browser_tab_displayed');
+    if (release) {
+      if (options.displayedIn !== owner) return;
+      page.setVisible(false, undefined, owner);
+      page.moveToHost(this.host);
+      delete options.displayedIn;
+      this.publish();
+      return;
+    }
+    if (!visible && !options.displayedIn) return;
+    if (page === this.active) this.select(this.freePage(page));
+    options.displayedIn = owner;
+    return page.setVisible(visible, bounds, owner, this.host);
+  }
+
+  private freePage(except: ChatterBrowser) {
+    return Array.from(this.pages.values()).find(p => {
+      const state = this.optionsById.get(p.id);
+      return p !== except && !state?.displayedIn && !state?.agent;
+    }) ?? this.create('about:blank');
+  }
+
+  private async open(url?: string, background = false, payload?: BrowserControlPayload) {
+    const size = payload?.viewport;
+    if (size && (!Number.isInteger(size.width) || size.width < 320 || size.width > 3840 ||
+      !Number.isInteger(size.height) || size.height < 240 || size.height > 2160)) throw Error('invalid_browser_viewport');
     const page = this.create('about:blank');
+    const options = this.optionsById.get(page.id)!;
+    if (payload?.background || size) {
+      options.background = true;
+      options.viewport = size ?? { width: 1280, height: 800 };
+      page.setViewport(options.viewport);
+    }
+    if (payload?.agent) this.claim(page, payload.agent, !!payload.placement);
     if (background) this.publish();
     else this.select(page);
     if (url) await page.control({ action: 'open', url });
-    return { ...this.getState(), tab_id: page.id };
+    return { ...this.getState(payload?.agent ? page : this.active), tab_id: page.id };
   }
 
   private close(page: ChatterBrowser) {
-    const pages = Array.from(this.pages.values());
+    const pages = Array.from(this.pages.values()).filter(p => !this.optionsById.get(p.id)?.displayedIn);
     const index = pages.indexOf(page);
     this.pages.delete(page.id);
+    this.optionsById.delete(page.id);
+    for (const [key, id] of this.cursors) if (id === page.id) this.cursors.delete(key);
     if (page === this.active) this.select(pages[index + 1] ?? pages[index - 1] ?? this.create('about:blank'));
     else this.publish();
     page.destroy();
   }
 
   async control(payload: BrowserControlPayload, onProgress?: () => void): Promise<unknown> {
-    const { action, tab_id } = payload;
-    if (action === 'list_tabs') return this.getState();
-    if (action === 'new_tab') return this.open(payload.url);
+    const { action, tab_id, agent } = payload;
+    const cursor = agent && this.pages.get(this.cursors.get(agent.key) ?? -1);
+    if (action === 'list_tabs') return { ...this.getState(cursor || this.active), ...(agent && { assigned: !!cursor }) };
+    if (action === 'new_tab' || (agent && !cursor && tab_id === undefined && action === 'open')) {
+      return this.open(payload.url, !!(payload.background || payload.placement || payload.viewport ||
+        (agent && (this.active.getState().visible || this.optionsById.get(this.active.id)?.agent))), payload);
+    }
     if (action === 'switch_tab' || action === 'close_tab') {
       const page = tab_id && this.pages.get(tab_id);
       if (!page) throw new Error('browser_tab_not_found');
+      const options = this.optionsById.get(page.id)!;
+      if (action === 'switch_tab' && agent) {
+        this.claim(page, agent, !!payload.placement);
+        return this.getState(page);
+      }
+      if (options.displayedIn) throw Error('browser_tab_displayed');
       if (action === 'switch_tab') this.select(page);
-      else this.close(page);
+      else {
+        if (options.agent && options.agent.key !== agent?.key) throw Error('browser_tab_busy');
+        this.close(page);
+      }
       return this.getState();
     }
     if (action === 'resolve_download') {
@@ -78,8 +177,11 @@ export class BrowserTabs {
       return page.control(payload);
     }
     // Never redirect a pending confirmation to a different tab, even on the same origin.
-    const page = this.active;
+    const page = cursor || this.active;
     if (tab_id !== undefined && tab_id !== page.id) throw new Error('browser_active_tab_changed');
+    if (agent) this.claim(page, agent);
+    else if (this.optionsById.get(page.id)?.agent) throw Error('browser_tab_busy');
+    else if (['open', 'back', 'forward'].includes(action)) delete this.optionsById.get(page.id)!.lastCall;
     const result = await page.control(payload, onProgress);
     return { ...(result as object), tab_id: page.id };
   }
@@ -94,6 +196,8 @@ export class BrowserTabs {
   destroy() {
     const pages = Array.from(this.pages.values());
     this.pages.clear();
+    this.optionsById.clear();
+    this.cursors.clear();
     for (const page of pages) page.destroy();
   }
 }

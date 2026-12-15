@@ -27,6 +27,10 @@ function plainText(value: string) {
     .split('\n').map(line => line.slice(line.lastIndexOf('\r') + 1)).join('\n').trimEnd();
 }
 
+export function plainOutput(output: CommandOutput) {
+  return { ...output, stdout: plainText(output.stdout), stderr: plainText(output.stderr) };
+}
+
 export function acceptCommandOutput(value: unknown, expectedId?: string) {
   if (!value || typeof value !== 'object') return;
   const { output_id: id, stdout, stderr, exit_code, truncated } = value as Partial<CommandOutput> & { output_id?: string };

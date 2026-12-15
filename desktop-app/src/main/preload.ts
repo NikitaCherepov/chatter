@@ -144,7 +144,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // Embedded browser: isolated WebContentsView controlled by the trusted renderer.
   browserGetState: () =>
     ipcRenderer.invoke('browser:get-state'),
-  browserSetVisible: (payload: { visible: boolean; ownerId: string; bounds?: { x: number; y: number; width: number; height: number } }) =>
+  releaseBrowserAgent: (key?: string) => ipcRenderer.invoke('browser:release-agent', key),
+  browserSetVisible: (payload: { visible: boolean; ownerId: string; tabId?: number; release?: boolean; bounds?: { x: number; y: number; width: number; height: number } }) =>
     ipcRenderer.invoke('browser:set-visible', payload),
   browserSetBounds: (bounds: { x: number; y: number; width: number; height: number }) =>
     ipcRenderer.invoke('browser:set-bounds', bounds),
@@ -341,6 +342,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.invoke('read-sound-file', fileName),
 
   // Macro: execute an array of shell commands sequentially
+  terminalControl: (message: import('./terminal-types').TerminalRequest) => ipcRenderer.invoke('terminal:control', message),
+  onTerminalEvent: (callback: (event: import('./terminal-types').TerminalEvent) => void) => {
+    const listener = (_event: unknown, value: import('./terminal-types').TerminalEvent) => callback(value);
+    ipcRenderer.on('terminal:event', listener);
+    return () => { ipcRenderer.removeListener('terminal:event', listener); };
+  },
   onCommandOutput: (callback: (payload: unknown) => void) => {
     const handler = (_event: Electron.IpcRendererEvent, payload: unknown) => callback(payload);
     ipcRenderer.on('command:output', handler);

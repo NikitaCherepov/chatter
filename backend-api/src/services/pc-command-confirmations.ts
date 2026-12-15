@@ -35,6 +35,10 @@ type WebcamCapturePayload = {
 type BrowserActionPayload = {
   ipcType: 'browser_control';
   ipcPayload: {
+    agent?: { key: string; chatId?: number; name?: string; callId: string };
+    background?: boolean;
+    viewport?: { width: number; height: number };
+    placement?: string;
     tab_id?: number;
     action: 'open' | 'new_tab' | 'close_tab' | 'click' | 'click_coordinates' | 'click_coordinates_batch' | 'fill' | 'press_key' | 'resolve_download';
     url?: string;

@@ -73,6 +73,14 @@ const buildSshConfig = (creds: ServerCreds, timeoutMs: number) => {
   return config;
 };
 
+// Direct user terminals share SSH authentication with execSshCommand, but use
+// a PTY channel so working directory, editors and interactive input survive.
+export function connectTerminal(userId: number, serverId: number) {
+  const creds = getServerCreds(userId, serverId);
+  if (!creds) throw new Error('server_not_found');
+  return new Client().connect(buildSshConfig(creds, SSH_TIMEOUT_MS));
+}
+
 // ── Exec ────────────────────────────────────────────────────────────────────
 
 const SSH_TIMEOUT_MS = 30_000;

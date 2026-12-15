@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { TOOL_CATALOG, toolKind, type ToolKind } from '../../main/tool-surfaces-types';
 import type { ChatInfo } from '../lib/api';
 import { recentChats } from '../lib/chat-list-order';
-import { MAX_PANES, panelIds, type Edge, type PaneId, type Placement, type WindowChoice } from '../lib/chat-windows';
+import { MAX_PANES, activityIds, terminalIds, isTerminal, type Edge, type PaneId, type Placement, type WindowChoice } from '../lib/chat-windows';
 import { useChatSearch } from '../lib/use-chat-search';
 import { Icon } from './Icon';
 import { Loader } from './Loader';
@@ -101,18 +101,20 @@ export function WindowPicker({ source, closeSlot, dismiss }: {
   for (const hit of search.results) {
     if (!excluded.has(hit.chat_id) && !matches.has(hit.chat_id)) matches.set(hit.chat_id, hit.chat_title);
   }
-  const panels = { activity: { icon: 'activity', title: t('workLog.title'), hint: t('activityPane.description') } };
+  const activity = activityIds.find(id => !openIds.includes(id));
+  const terminal = terminalIds.find(id => !openIds.includes(id));
   const tools = TOOL_CATALOG.filter(tool => !openIds.includes(tool.id) &&
     (!query || t(tool.title).toLowerCase().includes(query)));
   const browseTools = toolsOpen && !query;
   const choices = [
     { id: 'new' as const, icon: 'plus', title: t('chat.sidebar.newChat'), hint: undefined },
-    ...panelIds.filter(id => !openIds.includes(id)).map(id => ({ id, ...panels[id] })),
+    ...(activity ? [{ id: activity, icon: 'activity', title: t('workLog.title'), hint: t('activityPane.description') }] : []),
+    ...(terminal ? [{ id: terminal, icon: 'terminal', title: t('terminal.title'), hint: t('terminal.description') }] : []),
   ].filter(item => item.title.toLowerCase().includes(query));
 
   const choose = (choice: WindowChoice) => {
     dismiss?.();
-    if (home && toolKind(choice)) return addWindow(choice, { target: 'main', edge: 'fill' });
+    if (home && (toolKind(choice) || isTerminal(choice))) return addWindow(choice, { target: 'main', edge: 'fill' });
     addWindow(choice, vacant ? { target: 'empty', edge: 'fill' } : { target: source, edge: side });
   };
   useDndMonitor({

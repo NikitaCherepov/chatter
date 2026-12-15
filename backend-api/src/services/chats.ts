@@ -1,4 +1,4 @@
-import { getIntermediateMessages, getWorkLog } from './intermediate-messages.js';
+import { getIntermediateMessages, getWorkLog, savedOutputId } from './intermediate-messages.js';
 import { separateCommandAssessment, toolContentForModel } from './command-assessment-result.js';
 import type { ActionAssessment } from './action-assessment.js';
 import { countActivityDays } from './chat-activity-counts.js';
@@ -751,7 +751,7 @@ export const forkChat = (
     // emptied room). Copied rows are re-attributed to the forking user below,
     // because single-reader chats filter messages by user_id on read.
     const rows = db.prepare(`
-      SELECT id, role, content, images, audio, reasoning_content,
+      SELECT id, user_id, role, content, images, audio, reasoning_content,
              tool_calls_json, token_count, reasoning_tokens,
              attachments, subagents_json, usage_json, prompt_id, prompt_name, model_name, provider_name,
              agent_id, archived, timeline_index, active_variant_index, created_at, user_local_time
@@ -760,6 +760,7 @@ export const forkChat = (
       ORDER BY id ASC
     `).all(sourceChatId, fromMessageId) as Array<{
       id: number;
+      user_id: number;
       role: ChatRole;
       content: string;
       created_at: string;
@@ -819,6 +820,25 @@ export const forkChat = (
         }
       }
 
+      // Re-attribution during a fork must not grant access to another
+      // participant's terminal. Keep the existing chat/model result, never
+      // copy the private tail. An explicit null distinguishes this from legacy.
+      const copyTrace = (raw: string | null, agents = false) => {
+        if (!raw || row.user_id === userId || !/execute_(pc|ssh)_command/.test(raw)) return raw;
+        let trace;
+        try { trace = JSON.parse(raw); } catch { return null; }
+        if (!Array.isArray(trace)) return null;
+        const steps = agents ? trace.flatMap(a => a?.iterations ?? []) : trace;
+        for (const step of steps) {
+          if (!Array.isArray(step?.results)) continue;
+          for (const result of step.results) {
+            if (!savedOutputId(result)) continue;
+            delete result.console_tail;
+            result.output_id = null;
+          }
+        }
+        return JSON.stringify(trace);
+      };
       const inserted = insertStmt.run(
         userId,
         row.role,
@@ -827,11 +847,11 @@ export const forkChat = (
         row.images,            // shared references — no copy
         row.audio,             // shared reference — no copy
         row.reasoning_content,
-        row.tool_calls_json,
+        copyTrace(row.tool_calls_json),
         row.token_count,       // already computed, deterministic
         row.reasoning_tokens,
         newAttachmentsJson,
-        row.subagents_json,
+        copyTrace(row.subagents_json, true),
         row.usage_json,
         row.prompt_id,
         row.prompt_name,
@@ -885,7 +905,7 @@ export const forkChat = (
         }
         insertVariant.run(
           copiedMessageId, variant.variant_index, variant.content, variant.reasoning_content,
-          variant.tool_calls_json, variant.images, copiedVariantAttachments, variant.subagents_json,
+          copyTrace(variant.tool_calls_json), variant.images, copiedVariantAttachments, copyTrace(variant.subagents_json, true),
           variant.usage_json, variant.prompt_id, variant.prompt_name, variant.model_name,
           variant.provider_name,
           variant.agent_id === null ? null : (agentIdMap.get(variant.agent_id) ?? null),
@@ -1496,10 +1516,55 @@ const messageRowToDto = (row: any): MessageDto => {
       })(),
       subagents: (() => {
         if (!row.subagents_json) return null;
-        try { const arr = JSON.parse(row.subagents_json); return Array.isArray(arr) ? arr : null; } catch { return null; }
+        try {
+          const agents = JSON.parse(row.subagents_json);
+          if (!Array.isArray(agents)) return null;
+          for (const agent of agents) {
+            for (const step of agent.iterations ?? []) {
+              for (const result of step.results ?? []) {
+                if (result.output_id === undefined) result.output_id = savedOutputId(result);
+              }
+            }
+          }
+          return agents;
+        } catch { return null; }
       })()
     };
 };
+
+// Command output is private to the executing account, even in shared rooms.
+// Resolve the exact output id inside this reply, never a provider's reusable call id.
+export function getSavedCommandOutput(userId: number, chatId: number, messageId: number, outputId: string) {
+  if (!listRoomReaderUserIds(chatId)?.includes(userId)) return;
+  const message = db.prepare(`SELECT tool_calls_json, subagents_json FROM chat_messages
+    WHERE id = ? AND chat_id = ? AND user_id = ? AND role = 'assistant'`).get(messageId, chatId, userId);
+  if (!message) return;
+  const read = (row: any) => {
+    try {
+      const steps = JSON.parse(row.tool_calls_json || '[]') ?? [];
+      const agents = JSON.parse(row.subagents_json || '[]') ?? [];
+      for (const step of [...steps, ...agents.flatMap((agent: any) => agent.iterations ?? [])]) {
+        const item = step.results?.find((r: any) => savedOutputId(r) === outputId);
+        if (!item) continue;
+        if (item.console_tail) return item.console_tail;
+        const value = JSON.parse(item.content);
+        const stdout = value.stdout ?? value.output ?? '';
+        const stderr = value.stderr || (!stdout && value.message) || '';
+        if (typeof stdout !== 'string' || typeof stderr !== 'string') return;
+        return { stdout, stderr, exit_code: value.exit_code, truncated: item.name === 'execute_ssh_command'
+          ? stdout.length >= 3000 || stderr.length >= 1000 : stdout.length >= 60000 };
+      }
+    } catch { /* Older or interrupted results may only have a preview. */ }
+  };
+  const saved = read(message);
+  if (saved) return saved;
+  for (const row of db.prepare(`SELECT tool_calls_json, subagents_json FROM chat_message_variants
+    WHERE message_id = ? AND (? OR instr(tool_calls_json, ?) OR instr(subagents_json, ?))`)
+    .iterate(messageId, Number(outputId.startsWith('saved-')), outputId, outputId)) {
+    const variant = read(row);
+    if (variant) return variant;
+  }
+}
 
 /** Saved variants of the latest message, with the same access and DTO as history. */
 export const getChatMessageVariants = (userId: number, chatId: number, messageId: number): MessageDto[] => {

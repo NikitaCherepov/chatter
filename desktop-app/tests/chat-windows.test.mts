@@ -2,9 +2,22 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
-const { closeMainPane, dockPane, panes, readWindowLayout, removePane, replaceNode, windowAreas, withMainPane } = require('../src/renderer/lib/chat-windows.ts');
+const { availablePlacements, closeMainPane, dockPane, panes, readWindowLayout, removePane, replaceNode, windowAreas, withMainPane } = require('../src/renderer/lib/chat-windows.ts');
 const { recentChats } = require('../src/renderer/lib/chat-list-order.ts');
 const { TOOL_CATALOG } = require('../src/main/tool-surfaces-types.ts');
+
+test('browser placement offers free quarters and preserves existing panes', () => {
+  assert.equal(availablePlacements('main').size, 8);
+  const tree = dockPane('main', 'web:12', 'workspace', 'top-right');
+  assert.deepEqual([...availablePlacements(tree).keys()], ['bottom-right']);
+  const filled = dockPane(tree, 'terminal', 'empty', 'fill');
+  const slots = availablePlacements(filled);
+  assert.deepEqual([...slots.keys()], ['top-left', 'bottom-left']);
+  const { target, edge } = slots.get('bottom-left');
+  const full = dockPane(filled, 'web:13', target, edge);
+  assert.equal(availablePlacements(full).size, 0);
+  assert.deepEqual(panes(full), ['main', 'web:13', 'web:12', 'terminal']);
+});
 
 test('each catalog tool restores as one movable pane alongside activity and a chat', () => {
   for (const { id } of TOOL_CATALOG) {

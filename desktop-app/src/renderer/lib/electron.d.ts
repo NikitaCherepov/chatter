@@ -87,7 +87,8 @@ declare global {
       authorizeServer: (server: string, key: string, forceValidation?: boolean) => Promise<{ apiBase: string; reloadRequired: boolean }>;
       clearTrustedServer: () => Promise<{ reloadRequired: boolean }>;
       browserGetState: () => Promise<BrowserTabsState>;
-      browserSetVisible: (payload: { visible: boolean; ownerId: string; bounds?: BrowserBounds }) => Promise<BrowserState>;
+      releaseBrowserAgent: (key?: string) => Promise<void>;
+      browserSetVisible: (payload: { visible: boolean; ownerId: string; tabId?: number; release?: boolean; bounds?: BrowserBounds }) => Promise<BrowserState>;
       browserSetBounds: (bounds: BrowserBounds) => Promise<BrowserState>;
       cancelBrowserControl: (requestId: string) => Promise<{ cancelled: boolean }>;
       browserControl: (payload: BrowserControlPayload) => Promise<any>;
@@ -173,6 +174,8 @@ declare global {
       localSpeechStop: (engine: LocalSpeechProcessId, id: string) => Promise<void>;
       getSoundsPath: () => Promise<string>;
       readSoundFile: (fileName: string) => Promise<ArrayBuffer | Uint8Array | null>;
+      terminalControl: (message: import('../../main/terminal-types').TerminalRequest) => Promise<void>;
+      onTerminalEvent: (callback: (event: import('../../main/terminal-types').TerminalEvent) => void) => () => void;
       onCommandOutput: (callback: (payload: unknown) => void) => () => void;
       executeCommands: (commands: string[], options?: { background?: boolean; outputId?: string }) => Promise<string>;
       readDirectory: (targetPath: string) => Promise<{ name: string; isDirectory: boolean; size?: number }[]>;

@@ -5,6 +5,8 @@ import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
 import type { BrowserControlPayload, BrowserTabsState } from '../../main/browser-types';
 import { WorkspaceTabStrip } from './ChatWorkspaceTabs';
+import { TabStatus } from './BrowserPane';
+import { requestTabPane } from '../lib/browser-placement';
 import { Icon } from './Icon';
 import s from './BrowserTool.module.scss';
 
@@ -24,6 +26,7 @@ export function BrowserTool() {
   const [drafts, setDrafts] = useState(panelDrafts);
   useLayoutEffect(() => { panelDrafts = drafts; }, [drafts]);
   const activeId = state?.activeTabId ?? 0;
+  const current = state?.tabs?.find(tab => tab.id === activeId);
   const address = drafts[activeId] ?? pageAddress(state?.url);
 
   useEffect(() => {
@@ -56,6 +59,9 @@ export function BrowserTool() {
   };
 
   const run = async (action: BrowserControlPayload['action'], tab_id?: number, url?: string) => {
+    const tab = state?.tabs?.find(page => page.id === tab_id);
+    if (tab?.displayedIn) return void toast.info(t('agentBrowser.occupied'));
+    if (tab?.agent && action !== 'switch_tab') return void toast.info(t('agentBrowser.busy'));
     try {
       const result = await window.electronAPI.browserControl({ action, tab_id, url });
       if (action === 'new_tab' || (action === 'close_tab' && state?.tabs.length === 1)) inputRef.current?.focus();
@@ -79,7 +85,8 @@ export function BrowserTool() {
     const title = tab.title || url || newTab;
     return {
       id: tab.id, title, tooltip: url && title !== url ? title + '\n' + url : title,
-      icon: tab.isLoading ? <Loader size={16} /> : <Icon name="globe" />,
+      icon: tab.displayedIn ? <Icon name="lock" size={14} /> : tab.agent ? <Icon name="agent" size={16} />
+        : tab.isLoading ? <Loader size={16} /> : <Icon name="globe" />,
     };
   });
 
@@ -96,21 +103,21 @@ export function BrowserTool() {
         </button>
       </nav>
       <div className={s.toolbar}>
-        <button type="button" className={s.navButton} disabled={!state?.canGoBack} onClick={() => void run('back', state?.activeTabId)}
+        <button type="button" className={s.navButton} disabled={!!current?.agent || !state?.canGoBack} onClick={() => void run('back', state?.activeTabId)}
           aria-label={t('tools.browser.back', { defaultValue: 'Go back' })} title={t('common.back')}>
           &larr;
         </button>
-        <button type="button" className={s.navButton} disabled={!state?.canGoForward} onClick={() => void run('forward', state?.activeTabId)}
+        <button type="button" className={s.navButton} disabled={!!current?.agent || !state?.canGoForward} onClick={() => void run('forward', state?.activeTabId)}
           aria-label={t('tools.browser.forward')} title={t('tools.browser.forward', { defaultValue: 'Forward' })}>
           &rarr;
         </button>
-        <button type="button" className={s.navButton} onClick={() => void run('reload', state?.activeTabId)}
+        <button type="button" className={s.navButton} disabled={!!current?.agent} onClick={() => void run('reload', state?.activeTabId)}
           aria-label={t('tools.browser.reload')} title={t('tools.browser.reload', { defaultValue: 'Reload' })}>
           <span className={state?.isLoading ? s.loading : ''}>&#x21bb;</span>
         </button>
         <form className={s.addressForm} onSubmit={navigate}>
           <span className={s.securityIcon} title={t('tools.browser.secureSession', { defaultValue: 'Isolated browser session' })}><Icon name="lock" size={14} /></span>
-          <input
+          <input readOnly={!!current?.agent}
             ref={inputRef}
             className={s.addressInput}
             value={address}
@@ -129,7 +136,12 @@ export function BrowserTool() {
             spellCheck={false}
           />
         </form>
+        {activeId > 0 && !new URLSearchParams(location.search).has('toolWindow') && <button type="button" className={s.navButton} title={t('agentBrowser.beside')}
+          onClick={() => {
+            if (!requestTabPane({ tabId: activeId }).accepted) toast.info(t('chatWindows.limit'));
+          }}><Icon name="split" size={16} /></button>}
       </div>
+      <TabStatus tab={current} />
       <div ref={viewportRef} className={s.viewport}>
         <div className={s.placeholder}>
           <Icon name="globe" size={32} />

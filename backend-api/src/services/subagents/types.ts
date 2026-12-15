@@ -67,7 +67,7 @@ export interface SubagentIteration {
   /** Tool calls на этой итерации. */
   tool_calls: Array<{ id?: string; name: string; arguments: any }>;
   /** Полные результаты для каждого tool_call этой итерации. */
-  results: Array<{ id?: string; name: string; content: string; assessment?: ActionAssessment; output_id?: string }>;
+  results: Array<{ id?: string; name: string; content: string; assessment?: ActionAssessment; output_id?: string; browser_id?: string }>;
   /** true у финальной итерации без tool_calls (только текстовый ответ). */
   is_final?: boolean;
 }

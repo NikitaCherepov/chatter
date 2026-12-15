@@ -78,6 +78,25 @@ export function actionsFor(work?: Work): Action[] {
   return actions;
 }
 
+// A provider can reuse call ids. Nested commands also leave current_tools
+// when their subagent finishes, so resolve by their stable output id.
+export function findAction(actions: Action[], pinned: Action) {
+  const id = pinned.call?.output_id;
+  if (!id) return actions.find(item => item.key === pinned.key || (pinned.trace && item.trace === pinned.trace));
+  for (const action of actions) {
+    if (action.call?.output_id === id) return action;
+    const live = (action.trace?.current_tools ?? action.call?.agent_tools)?.find(tool => tool.output_id === id);
+    if (live) return { key: id, call: live };
+    for (const step of action.trace?.iterations ?? []) {
+      const index = step.results?.findIndex(result => result.output_id === id) ?? -1;
+      const result = step.results?.[index];
+      if (!result) continue;
+      const call = (result.id && step.tool_calls.find(tool => tool.id === result.id)) || step.tool_calls[index];
+      if (call) return { key: id, call: { ...call, output_id: id, result_preview: result.content, assessment: result.assessment } };
+    }
+  }
+}
+
 export const running = (item: Action) => item.call?.running || item.trace?.background_status === 'running';
 export const currentAction = (actions: Action[]) =>
   actions.findLast(running) ?? actions.findLast(item => item.call || item.trace) ?? actions.at(-1);

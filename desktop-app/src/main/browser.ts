@@ -5,7 +5,7 @@ import { BrowserVisualSession } from './browser-visual';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, statfsSync, unlinkSync } from 'node:fs';
 import { copyFile, rename, unlink } from 'node:fs/promises';
-import { click as naturalClick, driftTo, generateTrajectory, pickTargetPoint, planIdleMotion, pressHumanKey, scrollWheel, typeHumanText, type CancellationToken, type MouseEventDispatcher, type Point } from './cursor-input';
+import { click as naturalClick, driftTo, generateTrajectory, pickTargetPoint, planIdleMotion, pressHumanKey, scrollWheel, setBrowserInputScale, typeHumanText, type CancellationToken, type MouseEventDispatcher, type Point } from './cursor-input';
 import { applyBrowserIdentity, buildBrowserIdentity, type BrowserIdentityHandle } from './browser-identity';
 
 import type { BrowserState, BrowserControlPayload } from './browser-types';
@@ -312,6 +312,7 @@ function browserAcceptLanguage(): string {
 
 export class ChatterBrowser {
   private host: BrowserWindow;
+  get presentationHost() { return this.host; }
   private readonly view: WebContentsView;
   private viewParent:View;
   private visible = false;
@@ -414,6 +415,9 @@ export class ChatterBrowser {
 
     const contents = this.view.webContents;
     this.id = contents.id;
+    contents.on('did-finish-load', () => {
+      if (this.fixedViewport && this.surfaceBounds) this.fitViewport(this.surfaceBounds);
+    });
     contents.on('focus', () => options.onFocus?.(this.layout.owner));
     const browserSession = contents.session;
 
@@ -528,27 +532,101 @@ export class ChatterBrowser {
   releaseSurface(parent:View,host:BrowserWindow){if(this.viewParent===parent)this.moveToHost(host);}
   placeSurface(host:BrowserWindow,parent:View,bounds:Rectangle,ownerId:string,visible:boolean){
     this.setVisible(visible,undefined,ownerId,host,parent);
-    if(this.layout.owner===ownerId&&visible)this.view.setBounds(bounds);
+    if(this.layout.owner===ownerId&&visible)this.fitViewport(bounds);
   }
 
   moveToHost(host: BrowserWindow): void {
     this.visible = false;
     this.view.setVisible(false);
     this.attachToHost(host);
+    this.fitBackground();
   }
 
   // Layout ownership belongs to the panel, including when a theme clips it
   // or the panel has moved to an external window. Bounds are already in DIP.
-  takeSurfaceFrom(previous: ChatterBrowser, mainWindow: BrowserWindow): void {
+  takeSurfaceFrom(previous: ChatterBrowser, mainWindow: BrowserWindow, keepInput = false): void {
     const { host, viewParent, visible } = previous;
-    const bounds = previous.view.getBounds();
+    const bounds = previous.fixedViewport && previous.surfaceBounds || previous.view.getBounds();
     this.layout = previous.layout;
-    if (previous.inputRequest) previous.inputRequest.token.cancelled = true;
-    previous.abortInteraction();
-    previous.visualSession?.clear();
+    previous.layout = { owner: '', nextRank: 0, ranks: new Map() };
+    if (!keepInput) {
+      if (previous.inputRequest) previous.inputRequest.token.cancelled = true;
+      previous.abortInteraction();
+      previous.visualSession?.clear();
+    }
     previous.moveToHost(mainWindow);
-    this.view.setBounds(bounds);
+    this.fitViewport(bounds);
     this.setVisible(visible, undefined, undefined, host, viewParent);
+  }
+
+  private fixedViewport?: Electron.Size;
+  private surfaceBounds?: Rectangle;
+
+  // Hidden native child views may have no compositor surface. Give the same
+  // document a non-interactive surface just for the duration of a capture.
+  private async captureHiddenPage(visual: BrowserVisualSession) {
+    const bounds = this.view.getBounds();
+    const { webContents } = this.view;
+    const container = new BrowserWindow({
+      show: false, frame: false, opacity: 0, skipTaskbar: true, focusable: false,
+      width: bounds.width, height: bounds.height, webPreferences: { sandbox: true },
+    });
+    try {
+      // Some platforms don't implement window opacity. Never flash the
+      // page on screen there, even if capturePage has to report no frame.
+      if (container.getOpacity() !== 0) return await visual.capture();
+      container.setIgnoreMouseEvents(true);
+      container.contentView.addChildView(this.view);
+      this.view.setBounds({ ...bounds, x: 0, y: 0 });
+      this.view.setVisible(true);
+      container.showInactive();
+      for (let i = 0; i < 12; i++) {
+        await new Promise(resolve => setTimeout(resolve, 40));
+        if (webContents.isDestroyed() || !container.contentView.children.includes(this.view)) break;
+        try { return await visual.capture(); }
+        catch (e) {
+          if (i === 11 || !/surface|browser_screenshot_empty|browser_changed_during_screenshot/i.test(String(e))) throw e;
+        }
+      }
+      throw Error('browser_screenshot_empty');
+    } finally {
+      if (!webContents.isDestroyed() && !this.host.isDestroyed() && container.contentView.children.includes(this.view)) {
+        this.view.setVisible(false);
+        this.viewParent.addChildView(this.view);
+        this.view.setBounds(bounds);
+        this.syncViewVisibility();
+      }
+      container.destroy();
+    }
+  }
+
+  setViewport(size?: Electron.Size) {
+    this.fixedViewport = size;
+    if (this.visible && this.surfaceBounds) this.fitViewport(this.surfaceBounds);
+    else this.fitBackground();
+  }
+
+  private fitBackground() {
+    if (this.fixedViewport) this.fitViewport({ x: 0, y: 0, ...this.fixedViewport });
+  }
+
+  private fitViewport(bounds: Rectangle) {
+    this.surfaceBounds = bounds;
+    const size = this.fixedViewport;
+    if (!size) {
+      this.view.setBounds(bounds);
+      return;
+    }
+    const scale = Math.min(1, bounds.width / size.width, bounds.height / size.height);
+    if (!(scale > 0)) return;
+    const width = Math.ceil(size.width * scale), height = Math.ceil(size.height * scale);
+    this.view.setBounds({ x: bounds.x + Math.floor((bounds.width - width) / 2),
+      y: bounds.y + Math.floor((bounds.height - height) / 2), width, height });
+    const contents = this.view.webContents;
+    if (!contents.getURL() || contents.isLoadingMainFrame()) return;
+    contents.enableDeviceEmulation({ screenPosition: 'desktop', screenSize: size,
+      viewPosition: { x: 0, y: 0 }, viewSize: size, deviceScaleFactor: 0, scale });
+    setBrowserInputScale(contents, scale);
   }
 
   ownsDownload(id: string): boolean {
@@ -631,6 +709,7 @@ export class ChatterBrowser {
     if (visible && host) this.attachToHost(host,parent);
     this.visible = visible;
     if (bounds) this.setBounds(bounds);
+    if (!visible) this.fitBackground();
     this.syncViewVisibility();
     if (
       visible
@@ -668,7 +747,7 @@ export class ChatterBrowser {
     const y = Math.max(0, Math.min(Math.floor((Number(bounds?.y) || 0) * zoomFactor), windowBounds.height - 1));
     const width = Math.max(1, Math.min(Math.floor((Number(bounds?.width) || 1) * zoomFactor), windowBounds.width - x));
     const height = Math.max(1, Math.min(Math.floor((Number(bounds?.height) || 1) * zoomFactor), windowBounds.height - y));
-    this.view.setBounds({ x, y, width, height });
+    this.fitViewport({ x, y, width, height });
   }
 
   private async performNaturalScroll(direction: -1 | 1, requestedAmount: number): Promise<{
@@ -717,11 +796,11 @@ export class ChatterBrowser {
     const tick = async () => {
       this.idleDriftTimer = null;
       const contents = this.view.webContents;
-      if (contents.isDestroyed()) return;
+      if (!contents || contents.isDestroyed()) return;
       let delay = 3000 + Math.random() * 5000;
       if ((!this.options.onTabUpdate || this.visible) && !this.interactionInProgress && !this.clickToken && !this.googleAiInProgress) {
         try {
-          const bounds = this.view.getBounds();
+          const bounds = this.fixedViewport ?? this.view.getBounds();
           if (bounds.width > 1 && bounds.height > 1) {
             const plan = planIdleMotion(this.cursorPos, bounds);
             delay = plan.pauseMs;
@@ -731,7 +810,8 @@ export class ChatterBrowser {
           // The view may be mid-teardown; the next tick re-checks liveness.
         }
       }
-      if (!this.view.webContents.isDestroyed()) scheduleNext(delay);
+      // The view can lose its webContents while an idle movement is in flight.
+      if (!contents.isDestroyed()) scheduleNext(delay);
     };
     scheduleNext(3000 + Math.random() * 5000);
   }
@@ -795,7 +875,8 @@ export class ChatterBrowser {
     const visual = this.visualSession ??= new BrowserVisualSession(contents, code => this.executeInBrowserWorld(code), () => this.visible);
     if (action === 'screenshot') {
       if (this.interactionInProgress) throw new Error('browser_interaction_in_progress');
-      return visual.capture();
+      if (this.visible && this.host.isVisible() && !this.host.isMinimized()) return visual.capture();
+      return this.captureHiddenPage(visual);
     }
     if (action === 'click_coordinates' || action === 'click_coordinates_batch') {
       if (this.interactionInProgress) throw new Error('browser_interaction_in_progress');

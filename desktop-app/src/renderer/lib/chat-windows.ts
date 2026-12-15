@@ -1,7 +1,14 @@
 import { toolKind, type ToolKind } from '../../main/tool-surfaces-types';
 
-export const panelIds = ['activity'] as const;
-export type PanelId = typeof panelIds[number] | ToolKind;
+// Stable slot IDs keep the existing layout format. Only pane placement is persisted.
+export const activityIds = ['activity', 'activity2', 'activity3', 'activity4'] as const;
+export const terminalIds = ['terminal', 'terminal2', 'terminal3', 'terminal4'] as const;
+export const panelIds = [...activityIds, ...terminalIds] as const;
+export const isActivity = (id: unknown): id is typeof activityIds[number] => activityIds.some(key => id === key);
+export const isTerminal = (id: unknown): id is typeof terminalIds[number] => terminalIds.some(key => id === key);
+export type TabPane = `web:${number}`;
+export const isTabPane = (id: unknown): id is TabPane => typeof id === 'string' && /^web:\d+$/.test(id);
+export type PanelId = typeof panelIds[number] | ToolKind | TabPane;
 export type PaneId = 'main' | 'empty' | number | PanelId;
 export type Edge = 'left' | 'right' | 'top' | 'bottom';
 export type SnapZone = Edge | `${'top' | 'bottom'}-${'left' | 'right'}`;
@@ -35,7 +42,7 @@ export function readWindowLayout(value: unknown): WindowLayout {
   // Only a conversation needs a main stream owner. A workspace can contain just tools.
   if (seen.has('main')) return value;
   const ids = [...seen];
-  return ids.some(id => toolKind(id) || id === 'activity') && !ids.some(id => typeof id === 'number') ? value : 'main';
+  return ids.some(id => toolKind(id) || isActivity(id) || isTerminal(id)) && !ids.some(id => typeof id === 'number') ? value : 'main';
 }
 
 export function replaceNode(tree: WindowLayout, target: WindowLayout, replacement: WindowLayout): WindowLayout {
@@ -68,7 +75,7 @@ export function withMainPane(tree: WindowLayout): WindowLayout {
   const ids = panes(tree);
   if (ids.includes('main')) return tree;
   if (ids.includes('empty')) return dockPane(tree, 'main', 'empty', 'fill');
-  if (ids.length === 1 && tree !== 'activity') return 'main';
+  if (ids.length === 1 && !isActivity(tree) && !isTerminal(tree) && !isTabPane(tree)) return 'main';
   if (ids.length === MAX_PANES) return replaceNode(tree, ids[0], 'main');
   return split('left', 'main', tree);
 }
@@ -142,9 +149,9 @@ export function dockPane(tree: WindowLayout, id: PaneId, target: DockTarget, edg
   const ids = panes(tree);
   if (id === 'empty') return tree;
   // Dragging to an edge in a blank workspace leaves a closable picker opposite the tool.
-  if (blankHome && tree === 'main' && toolKind(id) && edge !== 'fill') return dockPane(id, id, 'workspace', edge);
+  if (blankHome && tree === 'main' && (toolKind(id) || isTerminal(id)) && edge !== 'fill') return dockPane(id, id, 'workspace', edge);
   if (edge === 'fill') {
-    if (blankHome && target === 'main' && toolKind(id) && !ids.includes(id)) return replaceNode(tree, 'main', id);
+    if (blankHome && target === 'main' && (toolKind(id) || isTerminal(id)) && !ids.includes(id)) return replaceNode(tree, 'main', id);
     if ((target !== 'empty' && target !== 'space') || !ids.includes('empty')) return tree;
     if (ids.includes(id)) return swapPanes(tree, id, target);
     const filled = replaceNode(tree, target, id);
@@ -171,6 +178,39 @@ export function dockPane(tree: WindowLayout, id: PaneId, target: DockTarget, edg
 
 // Flat, stable React siblings keep focus, scroll, drafts and subscriptions when re-docking.
 export type Area = { x: number; y: number; width: number; height: number };
+
+// Automatic placement may fill a vacancy or split a full row/column. It
+// must never rearrange an already occupied quarter or replace another pane.
+export function availablePlacements(tree: WindowLayout) {
+  const slots = new Map<SnapZone, Placement>();
+  const { windows, space, width, height } = windowAreas(tree, 1600, 1200);
+  if (typeof tree !== 'object') {
+    const zones: SnapZone[] = ['right', 'left', 'top', 'bottom', 'top-right', 'bottom-right', 'top-left', 'bottom-left'];
+    for (const edge of zones) slots.set(edge, { target: 'workspace', edge });
+    return slots;
+  }
+  function offer(target: PaneId | 'space', area: Area) {
+    const vacant = target === 'empty' || target === 'space';
+    const row = area.width === width, column = area.height === height;
+    const side = area.x === 0 ? 'left' : 'right';
+    const end = area.y === 0 ? 'top' : 'bottom';
+    if (vacant) {
+      slots.set(row ? end : column ? side : `${end}-${side}`, { target, edge: 'fill' });
+    } else if (!windows.has('empty') && windows.size < MAX_PANES) {
+      if (column) {
+        slots.set(`top-${side}`, { target, edge: 'top' });
+        slots.set(`bottom-${side}`, { target, edge: 'bottom' });
+      } else if (row) {
+        slots.set(`${end}-left`, { target, edge: 'left' });
+        slots.set(`${end}-right`, { target, edge: 'right' });
+      }
+    }
+  }
+  for (const [id, area] of windows) offer(id, area);
+  if (space) offer('space', space);
+  return slots;
+}
+
 export function windowAreas(tree: WindowLayout, width: number, height: number) {
   const windows = new Map<PaneId, Area>();
   let space: Area | undefined;

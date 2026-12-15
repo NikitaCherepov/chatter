@@ -2,7 +2,7 @@ export type BackgroundActivityStatus = 'working' | 'idle' | 'challenge';
 
 export type BackgroundActivityOpenTarget =
   | { type: 'browser_session'; sessionId: string }
-  | { type: 'app_tool'; toolId: string; title?: string }
+  | { type: 'app_tool'; toolId: string; title?: string; tabId?: number }
   | { type: 'speech_process'; engine: string; pid: number };
 
 export type BackgroundActivity = {

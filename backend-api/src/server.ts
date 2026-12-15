@@ -41,6 +41,7 @@ import { utilityAiStream } from './services/utility-ai-stream.js';
 import { runCompletion, runTool, throwIfAborted, withAbort, toolDefinitions, normalizeTokenUsage, getTaskAllowedToolNames, buildDescribeImageTool, modelSupportsVision } from './services/ai.js';
 import { listMacros, getMacroById, getEnabledMacros, createMacro, updateMacro, deleteMacro } from './services/macros.js';
 import { listServers, getServerById, createServer, updateServer, deleteServer, listPolicies, createPolicy, deletePolicy, isAutoApproved, serverHasSudoPassword, listRunbooks, getRunbookById, createRunbook, updateRunbook, deleteRunbook, attachRunbookToServer, listSshKeys, createSshKey, deleteSshKey, buildInstallKeyScript, getSshPublicKey, listPublicRunbooks, getPublicRunbookById, createPublicRunbook, updatePublicRunbook, deletePublicRunbook } from './services/devops.js';
+import { sshTerminals } from './services/terminal.js';
 import { execSshCommand, testSshConnection } from './services/ssh.js';
 import { getPendingConfirmation, deletePendingConfirmation } from './services/devops-confirmations.js';
 import { getPcCommandsSettings, updatePcCommandsSettings, listPcCommandPolicies, createPcCommandPolicy, deletePcCommandPolicy } from './services/pc-commands.js';
@@ -58,6 +59,7 @@ import { getWebSearchRuntimeSettings, getWebSearchStats, updateWebSearchRuntimeS
 import { getWebReaderRuntimeSettings, getWebReaderStats, updateWebReaderRuntimeSettings } from './services/web-reader-runtime.js';
 import { getSmartHomeSettings, setSmartHomeToken, deleteSmartHomeToken, setZigbeeToken, deleteZigbeeToken, listSmartDevices, syncSmartHomeDevices } from './services/smart-home.js';
 import { db } from './db.js';
+import { getSavedCommandOutput } from './services/chats.js';
 import { getCleanTextFromUrl } from './services/web-reader.js';
 import { startTaskScheduler, runScheduledTask } from './services/scheduler.js';
 import {
@@ -3077,6 +3079,15 @@ app.post('/api/v1/messages/:id/send-to-telegram', async (req: AuthedRequest, res
     console.error('[send-to-telegram] Failed:', formatSafeError(err));
     return res.status(500).json({ error: 'telegram_send_failed' });
   }
+});
+
+app.get('/api/v1/chats/:id/messages/:messageId/output/:outputId', (req: AuthedRequest, res) => {
+  const { id, messageId, outputId } = req.params;
+  if (!/^(?:[a-f0-9-]{36}|saved-[a-f0-9]{64})$/i.test(outputId) || !Number.isSafeInteger(+id) || !Number.isSafeInteger(+messageId))
+    return res.status(400).json({ error: 'invalid_id' });
+  const result = getSavedCommandOutput(accountIdFromRequest(req), +id, +messageId, outputId);
+  res.set('Cache-Control', 'no-store');
+  return result ? res.json(result) : res.status(404).json({ error: 'not_found' });
 });
 
 app.get('/api/v1/chats/:id/messages', (req: AuthedRequest, res) => {
@@ -7914,9 +7925,9 @@ const cancelRejectedBrowserDownload = (pending: PendingPcCommandConfirmation) =>
 
 const getBrowserSessionPermissionGrant = (pending: PendingPcCommandConfirmation) => {
   if (pending.kind !== 'browser_action' || pending.payload.ipcType !== 'browser_control') return null;
-  const { action, expected_origin: origin, tab_id } = pending.payload.ipcPayload;
+  const { action, expected_origin: origin, tab_id, agent } = pending.payload.ipcPayload;
   if ((action !== 'click' && action !== 'click_coordinates' && action !== 'click_coordinates_batch' && action !== 'fill' && action !== 'press_key') || typeof origin !== 'string' || !origin) return null;
-  return { action: action === 'press_key' || action === 'click_coordinates' || action === 'click_coordinates_batch' ? 'click' as const : action, origin, tab_id };
+  return { action: action === 'press_key' || action === 'click_coordinates' || action === 'click_coordinates_batch' ? 'click' as const : action, origin, tab_id, agent };
 };
 
 app.post('/api/v1/pc-commands/approve', async (req: AuthedRequest, res: any) => {
@@ -7987,6 +7998,7 @@ app.post('/api/v1/pc-commands/approve', async (req: AuthedRequest, res: any) => 
     if (browserPermissionGrant) {
       await sendIpcToDesktop(userId, 'browser_control', {
         action: 'grant_site_permission',
+        agent: browserPermissionGrant.agent,
         permission_action: browserPermissionGrant.action,
         origin: browserPermissionGrant.origin,
         tab_id: browserPermissionGrant.tab_id,
@@ -8085,6 +8097,7 @@ app.post('/internal/pc-commands/approve', internalAuth, async (req, res) => {
     if (browserPermissionGrant) {
       await sendIpcToDesktop(pending.userId, 'browser_control', {
         action: 'grant_site_permission',
+        agent: browserPermissionGrant.agent,
         permission_action: browserPermissionGrant.action,
         origin: browserPermissionGrant.origin,
         tab_id: browserPermissionGrant.tab_id,
@@ -8526,6 +8539,7 @@ wss.on('connection', (ws, req) => {
     authRefreshInFlight: false,
   };
   registerWsClient(client);
+  const terminals = sshTerminals(client);
   console.log('[ws] account connected', {
     accountId,
     connectionId: client.connectionId,
@@ -8591,7 +8605,9 @@ wss.on('connection', (ws, req) => {
         return;
       }
 
-      if (msg.type === 'chat_send') {
+      if (msg.type === 'terminal') {
+        terminals.handle(msg);
+      } else if (msg.type === 'chat_send') {
         await handleWsChatSend(client, msg);
       } else if (msg.type === 'chat_conversation_worker_deliver') {
         const { chat_id, worker_id, view_id, voice_request_id } = msg;
@@ -8645,6 +8661,7 @@ wss.on('connection', (ws, req) => {
   });
 
   ws.on('close', (code, reason) => {
+    terminals.dispose();
     dropLocalConnections(client);
     // Check if this socket was already superseded by a newer connection.
     const wasAlreadyReplaced = wsClients.get(accountId) !== client;

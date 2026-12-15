@@ -33,7 +33,7 @@ function ActionRow({ row }: { row: Activity }) {
   const label = t(`toolActivity.names.${row.call.name}`, { defaultValue: row.call.name });
   const failed = row.status === 'error';
   const [showResult, setShowResult] = useState(false);
-  const { output_id: outputId, running, name } = row.call;
+  const { output_id: outputId, running } = row.call;
   const details = <ToolDetails call={row.call} />;
   return <><AnimatedDetails className={`${s.action} ${failed ? s.failed : row.confirmed ? s.confirmed : ''}`}
     onOpenChange={outputId ? () => setShowResult(true) : undefined} summary={<>
@@ -51,10 +51,10 @@ function ActionRow({ row }: { row: Activity }) {
       <Chevron />
     </>}>
     {outputId && !running
-      ? showResult && <CommandOutput key={outputId} id={outputId} ssh={name === 'execute_ssh_command'}>{details}</CommandOutput>
+      ? showResult && <CommandOutput key={outputId} call={row.call}>{details}</CommandOutput>
       : details}
   </AnimatedDetails>
-    {outputId && running && <CommandOutput key={outputId} id={outputId} ssh={name === 'execute_ssh_command'} running />}
+    {outputId && running && <CommandOutput key={outputId} call={row.call} />}
   </>;
 }
 

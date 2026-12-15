@@ -14,6 +14,8 @@
 
 import { SubagentContext, SubagentResult, SubagentIteration } from './types.js';
 import { setMaxListeners } from 'events';
+import { randomUUID } from 'node:crypto';
+import { sendToDesktop } from '../../ws-clients.js';
 import { separateCommandAssessment, toolContentForModel } from '../command-assessment-result.js';
 import { commandOutputId } from '../command-output.js';
 import type { ActionAssessment } from '../action-assessment.js';
@@ -192,6 +194,7 @@ export async function runSubagent(params: RunSubagentParams): Promise<SubagentRe
   // 1. Resolve agent config — either from registry or direct (ad-hoc)
   const agent: RegisteredSubagent = directAgent || getSubagent(agentName!);
   const resolvedAgentName = agent.name;
+  let browserKey: string | undefined;
 
   const usageCalls: TokenUsageCall[] = [];
   const recordUsage = (completion: any) => {
@@ -402,7 +405,7 @@ export async function runSubagent(params: RunSubagentParams): Promise<SubagentRe
       { outputId, result, assessment }: { outputId?: string; result?: string; assessment?: ActionAssessment } = {}) => {
       await ctx.onToolActivity?.({
         output_id: outputId,
-        id: `${currentIteration.step}:${index}`,
+        id: name === 'browser_control' ? `${browserKey}:${currentIteration.step}:${index}` : `${currentIteration.step}:${index}`,
         name, arguments: args, running: result === undefined,
         result_preview: result === undefined ? undefined : truncateToolResult(result),
         assessment,
@@ -468,6 +471,7 @@ export async function runSubagent(params: RunSubagentParams): Promise<SubagentRe
 
       const activityIndex = currentIteration.tool_calls.length;
       const outputId = ctx.onToolActivity ? commandOutputId(toolName) : undefined;
+      if (toolName === 'browser_control') browserKey ??= randomUUID();
       await reportActivity(activityIndex, toolName, argsRaw, { outputId });
 
       // Broadcast tool status to client
@@ -526,6 +530,8 @@ export async function runSubagent(params: RunSubagentParams): Promise<SubagentRe
               // sendToDesktop(), so non-Desktop clients may never receive it.
               {
                 chatId: ctx.chatId,
+                browserAgent: toolName === 'browser_control' && browserKey ? { key: browserKey, name: resolvedAgentName,
+                  chatId: ctx.chatId, callId: `${browserKey}:${currentIteration.step}:${activityIndex}` } : undefined,
                 outputId,
                 originMessageCursor: ctx.originMessageCursor,
                 manualModel: ctx.manualModel,
@@ -588,7 +594,9 @@ export async function runSubagent(params: RunSubagentParams): Promise<SubagentRe
       } catch {
         currentIteration.tool_calls.push({ id: toolCall.id, name: toolName, arguments: { _raw: argsRaw } });
       }
-      currentIteration.results.push({ id: toolCall.id, name: toolName, content: truncateToolResult(toolContentForModel(toolName, toolContent)), assessment, output_id: outputId });
+      currentIteration.results.push({ id: toolCall.id, name: toolName, content: truncateToolResult(toolContentForModel(toolName, toolContent)),
+        assessment, output_id: outputId,
+        browser_id: toolName === 'browser_control' ? `${browserKey}:${currentIteration.step}:${activityIndex}` : undefined });
 
       // Push tool result to messages
       messages.push({
@@ -639,5 +647,7 @@ export async function runSubagent(params: RunSubagentParams): Promise<SubagentRe
       };
     }
     throw err;
+  } finally {
+    if (browserKey) sendToDesktop(ctx.user?.id ?? ctx.userId, { type: 'browser_release', key: browserKey });
   }
 }

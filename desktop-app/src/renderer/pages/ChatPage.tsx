@@ -46,9 +46,13 @@ import { ChatWindowDrag, ChatWindows } from '../components/ChatWindows';
 import { OpenActivity, type ActivityPin } from '../components/ActivityPaneContext';
 import { ChatEmptyState } from '../components/ChatConversationHeader';
 import { WindowChoices } from '../components/ChatWindowPicker';
-import { closeMainPane, dockPane, MAX_PANES, panes, removePane, withMainPane, type PaneId, type Placement, type WindowChoice } from '../lib/chat-windows';
+import { isTabPane, availablePlacements } from '../lib/chat-windows';
+import { onBrowserPlacement } from '../lib/browser-placement';
+import { activityIds, isActivity, isTerminal, closeMainPane, dockPane, MAX_PANES, panes, removePane, withMainPane, type PaneId, type Placement, type WindowChoice } from '../lib/chat-windows';
 
 
+const BrowserPane = lazyView(() => import('../components/BrowserPane').then(m => m.BrowserPane));
+const TerminalPane = lazyView(() => import('../components/TerminalPane').then(m => m.TerminalPane));
 const ActivityPane = lazyView(() => import('../components/ActivityPane').then(m => m.ActivityPane));
 const ChatLayoutPreviewBar = lazyView(() =>
   import('../components/ChatLayoutPanel').then(m => m.ChatLayoutPreviewBar),
@@ -164,7 +168,7 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
   const vacant = openIds.includes('empty');
   const hasMain = openIds.includes('main');
   const full = !vacant && openIds.length >= MAX_PANES;
-  const [activity] = useState(() => createChatAtom<ActivityPin | undefined>(undefined));
+  const [activities] = useState(() => new Map(activityIds.map(id => [id, createChatAtom<ActivityPin | undefined>(undefined)])));
   const [focus] = useState(() => createChatAtom<number | null>(null));
   const setFocusedChat = focus.set;
   const focusChat = (target: EventTarget) => {
@@ -175,10 +179,10 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
   };
   const closePane = useCallback((id: Exclude<PaneId, 'main'>) => {
     maximize(null);
-    if (id === 'activity') activity.set(undefined);
+    if (isActivity(id)) activities.get(id)?.set(undefined);
     if (typeof id === 'number') setFocusedChat(current => current === id ? null : current);
     setWindows(tree => removePane(tree, id));
-  }, [setWindows, activity, setFocusedChat]);
+  }, [setWindows, activities, setFocusedChat]);
   useEffect(() => {
     if (viewChatId && workspace.windows !== windows) {
       setWindows(tree => withMainPane(removePane(tree, viewChatId)));
@@ -213,16 +217,35 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
 
   const [jumps] = useState(() => new Map<number, ReturnType<typeof useChatSession>['history']['jumpToCurrentChatMessage']>());
   const layoutRef = useRef<HTMLDivElement>(null);
-  const openActivity = useCallback((chatId?: number, messageId?: number) => {
-    if (!openIds.includes('activity')) {
+  useEffect(() => onBrowserPlacement(request => {
+    if (viewId !== 'main') return;
+    const slots = availablePlacements(windows);
+    request.available = [...slots.keys()];
+    const id = request.tabId && Number.isSafeInteger(request.tabId) ? `web:${request.tabId}` as const : null;
+    if (!id || openIds.includes(id)) return;
+    const zone = request.edge ?? request.available.find(edge => edge.endsWith('right')) ?? request.available[0];
+    const placement = slots.get(zone);
+    if (!placement) return;
+    const next = dockPane(windows, id, placement.target, placement.edge);
+    if (!panes(next).includes(id)) return;
+    request.available = [...availablePlacements(next).keys()];
+    setWindows(tree => tree === windows ? next : dockPane(tree, id, placement.target, placement.edge));
+    maximize(null);
+    request.accepted = true;
+  }), [viewId, windows, openIds, setWindows]);
+  const openActivity = useCallback((chatId: number, messageId?: number, action?: ActivityPin['action']) => {
+    const visible = openIds.filter(isActivity);
+    const id = visible.find(key => activities.get(key)?.read()?.chatId === chatId)
+      ?? visible.find(key => !activities.get(key)?.read()) ?? visible[0] ?? activityIds[0];
+    if (!visible.length) {
       if (full) return void toast.info(t('chatWindows.limit'));
-      setWindows(tree => vacant ? dockPane(tree, 'activity', 'empty', 'fill') : dockPane(tree, 'activity', 'workspace', 'right'));
+      setWindows(tree => vacant ? dockPane(tree, id, 'empty', 'fill') : dockPane(tree, id, 'workspace', 'right'));
     }
     maximize(null);
-    if (chatId) activity.set({ chatId, messageId });
-    requestAnimationFrame(() => layoutRef.current?.querySelector('[data-chat-pane="activity"]')
+    activities.get(id)!.set({ chatId, messageId, action });
+    requestAnimationFrame(() => layoutRef.current?.querySelector('[data-chat-pane="' + id + '"]')
       ?.scrollIntoView({ block: 'nearest', inline: 'nearest' }));
-  }, [openIds, vacant, full, setWindows, t, activity]);
+  }, [openIds, vacant, full, setWindows, t, activities]);
   const jumpToPane = useCallback((chatId: number, messageId?: number, query?: string) => {
     if (!jumps.has(chatId)) return false;
     maximize(null);
@@ -391,7 +414,7 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
     navigate('/login', { replace: true });
   };
   function onSidebarChatRemoved(chatId: number) {
-    if (activity.read()?.chatId === chatId) activity.set(undefined);
+    for (const activity of activities.values()) if (activity.read()?.chatId === chatId) activity.set(undefined);
     closePane(chatId);
     workspace.removeTab(chatId);
     if (viewChatIdRef.current === chatId) {
@@ -549,8 +572,9 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
       <ChatWindows tree={windows} mainId={viewChatId} update={setWindows} close={closeWindow}
         empty={vacant && <ChatEmptyState onClose={() => closePane('empty')} />}
         maximized={maximized && (toolKind(maximized) || openIds.includes(maximized)) ? maximized : null} maximize={maximize}
-        renderPane={id => id === 'activity'
-          ? <ActivityPane focus={focus} chats={chats} selection={activity}
+        renderPane={id => isTabPane(id) ? <BrowserPane tabId={Number(id.slice(4))} />
+          : isTerminal(id) ? <TerminalPane /> : isActivity(id)
+          ? <ActivityPane focus={focus} chats={chats} selection={activities.get(id)!}
               visibleChats={openIds} mainId={viewChatId} streams={streams} cache={messageCache} />
           : toolKind(id)
           ? <ToolPane id={id} host={toolHosts.get(id)!} close={closePane} restore={maximize} focus={focus} mainId={viewChatId}

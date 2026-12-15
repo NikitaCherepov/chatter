@@ -46,6 +46,15 @@
   overflow: auto;
   user-select: text;
 }
+.console[data-expanded='true'] { width: 100%; }
+.console[data-interactive] {
+  margin: 0; width: 100%; flex: 1; min-height: 0; display: flex; flex-direction: column;
+  .header strong { flex-shrink: 1; max-width: 60%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+}
+.console .log[role=button] {
+  cursor: pointer;
+  &:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+}
 .console[data-expanded='true'] .log { max-height: var(--command-log-height, min(50vh, 36em)); }
 .error { color: var(--color-error); }
 .empty { color: var(--text-muted); }

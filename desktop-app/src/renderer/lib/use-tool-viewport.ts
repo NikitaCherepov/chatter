@@ -22,18 +22,18 @@ export function nativeViewCovered(element: HTMLElement, { left, top, right, bott
 }
 
 // Browser and music share placement rules, but own separate native views and tabs.
-export function useToolViewport(kind: 'browser' | 'youtube-music') {
+export function useToolViewport(kind: 'browser' | 'youtube-music', tabId?: number, slot?: string) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const api = window.electronAPI;
     const place = kind === 'browser' ? api.browserSetVisible : api.youtubeMusicSetVisible;
-    const ownerId = kind + '-tool-' + crypto.randomUUID();
+    const ownerId = slot ?? kind + '-tool-' + crypto.randomUUID();
     let frame = 0, last = '';
     function sync() {
       const node = ref.current;
       if (!node) return;
       const rect = node.getBoundingClientRect();
-      const clip = node.closest('[data-chat-windows]')?.getBoundingClientRect();
+      const clip = node.closest('[data-browser-clip], [data-chat-windows]')?.getBoundingClientRect();
       const left = Math.max(0, rect.left, clip?.left ?? 0);
       const top = Math.max(0, rect.top, clip?.top ?? 0);
       const right = Math.min(innerWidth, rect.right, clip?.right ?? innerWidth);
@@ -47,15 +47,17 @@ export function useToolViewport(kind: 'browser' | 'youtube-music') {
       const key = visible ? JSON.stringify(bounds) + devicePixelRatio : 'hidden';
       if (key !== last) {
         last = key;
-        void place({ ownerId, visible, bounds: visible ? bounds : undefined }).catch(console.error);
+        const request = { ownerId, visible, bounds: visible ? bounds : undefined, ...(tabId && { tabId }) };
+        void place(request).catch(console.error);
       }
       frame = requestAnimationFrame(sync);
     }
     frame = requestAnimationFrame(sync);
     return () => {
       cancelAnimationFrame(frame);
-      void place({ ownerId, visible: false }).catch(console.error);
+      const request = { ownerId, visible: false, ...(tabId && { tabId, release: true }) };
+      void place(request).catch(console.error);
     };
-  }, [kind]);
+  }, [kind, tabId, slot]);
   return ref;
 }

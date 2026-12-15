@@ -423,14 +423,14 @@ export type MessageUsage = {
 
 export type WorkLogStep = { type: 'message' | 'activity'; text: string } | { type: 'tool'; call: ToolCall };
 
-export type ToolCall = { assessment?: import('./auto-confirmation-service').CommandAssessment; agent_tools?: ToolCall[]; running?: boolean; id?: string; output_id?: string; name: string; arguments: any; result_preview?: string };
+export type ToolCall = { assessment?: import('./auto-confirmation-service').CommandAssessment; agent_tools?: ToolCall[]; running?: boolean; id?: string; output_id?: string; browser_id?: string; name: string; arguments: any; result_preview?: string };
 
 /** Полный trace ad-hoc субагента — для UI-блока «Сабагенты». */
 export type SubagentIteration = {
   step: number;
   content: string;
   tool_calls: Array<{ id?: string; name: string; arguments: any }>;
-  results: Array<{ id?: string; name: string; content: string; assessment?: import('./auto-confirmation-service').CommandAssessment; output_id?: string }>;
+  results: Array<{ id?: string; name: string; content: string; assessment?: import('./auto-confirmation-service').CommandAssessment; output_id?: string; browser_id?: string }>;
   is_final?: boolean;
 };
 
@@ -1493,6 +1493,12 @@ export function initWebSocket(callbacks?: WsCallbacks) {
       const msg = JSON.parse(ev.data as string);
 
       switch (msg.type) {
+        case 'terminal':
+          sshTerminalListeners.forEach(listener => listener(msg));
+          break;
+        case 'browser_release':
+          if (typeof msg.key === 'string') void window.electronAPI?.releaseBrowserAgent?.(msg.key);
+          break;
         case 'command_output':
           acceptCommandOutput(msg);
           break;
@@ -1639,7 +1645,10 @@ export function initWebSocket(callbacks?: WsCallbacks) {
     console.warn('[ws] closed', { code: ev.code, reason: ev.reason });
     const wasCurrentSocket = ws === socket;
     for (const request of incomingVoiceRequests.values()) if (request.socket === socket) cancelIncomingVoiceRequest(request);
-    if (wasCurrentSocket) ws = null;
+    if (wasCurrentSocket) {
+      ws = null;
+      void window.electronAPI?.releaseBrowserAgent?.();
+    }
     if (wasCurrentSocket && wsTokenRefreshTimer) {
       clearTimeout(wsTokenRefreshTimer);
       wsTokenRefreshTimer = null;
@@ -1668,6 +1677,7 @@ export function initWebSocket(callbacks?: WsCallbacks) {
 }
 
 export function closeWebSocket(preserveUpdate = false) {
+  if (!preserveUpdate) void window.electronAPI?.releaseBrowserAgent?.();
   if (!preserveUpdate) clearCommandOutput();
   reconnectEpoch++; reconnectAttempt = 0;
   publishWsConnection('idle', 0, preserveUpdate && wsConnectionState.serverUpdating);
@@ -1696,6 +1706,16 @@ function reconnectAuthenticatedWebSocket() {
   reconnectAttempt = attempt;
   if (attempt) publishWsConnection('reconnecting');
   initWebSocket();
+}
+
+const sshTerminalListeners = new Set<(event: import('../../main/terminal-types').TerminalEvent) => void>();
+export function onSshTerminal(listener: (event: import('../../main/terminal-types').TerminalEvent) => void) {
+  sshTerminalListeners.add(listener);
+  return () => { sshTerminalListeners.delete(listener); };
+}
+export async function sendSshTerminal(message: import('../../main/terminal-types').TerminalRequest) {
+  if (ws?.readyState !== WebSocket.OPEN) throw new Error('not_connected');
+  ws.send(JSON.stringify({ ...message, type: 'terminal' }));
 }
 
 export function isWsConnected(): boolean {
@@ -2057,6 +2077,10 @@ async function handleExecuteIpc(msg: { request_id: string; ipc_type: string; pay
       result = await (window as any).electronAPI?.grantDetectedSessionWriteFolder(payload?.file_path);
     } else if (ipc_type === 'browser_control') {
       result = await (window as any).electronAPI?.browserControl({ ...payload, request_id });
+      if (payload.agent && result?.tabs) {
+        const { browserAgentResult } = await import('./browser-placement');
+        result = await browserAgentResult(payload.placement, result);
+      }
     } else if (ipc_type === 'web_search') {
       const searchWeb = (window as any).electronAPI?.searchWeb;
       if (typeof searchWeb !== 'function') throw new Error('desktop_search_unsupported');

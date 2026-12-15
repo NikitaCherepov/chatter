@@ -117,11 +117,20 @@
   font-size: calc(13px * var(--appearance-ui-scale, 1));
 }
 
+.agentView {
+  height: clamp(180px, 52cqh, 680px);
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border-light);
+  border-radius: var(--appearance-radius, 9px);
+  overflow: hidden;
+}
+
 .pageTitle {
   flex: 0 0 auto;
   overflow: hidden;
   padding: calc(3px * var(--appearance-density, 1)) calc(12px * var(--appearance-density, 1)) calc(5px * var(--appearance-density, 1));
-  color: var(--text-hint);
+  color: var(--text-secondary);
   background: var(--bg-secondary);
   font-size: calc(11px * var(--appearance-ui-scale, 1));
   line-height: 1.2;

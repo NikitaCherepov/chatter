@@ -13,7 +13,7 @@ const { getWorkLog } = require('../src/services/intermediate-messages.ts');
 const directory = await mkdtemp(join(tmpdir(), 'chatter-command-diagnostics-'));
 process.env.API_DB_PATH = join(directory, 'test.sqlite');
 const { db } = await import('../src/db.js');
-const { appendChatMessage, createUserChat, getChatMessages, getHistoryForAi } =
+const { appendChatMessage, createUserChat, getChatMessages, getHistoryForAi, getSavedCommandOutput, forkChat } =
   await import('../src/services/chats.js');
 const assessment = {
   status: 'ready' as const,
@@ -25,6 +25,7 @@ const assessment = {
 const result = { status: 'success', command: 'echo example', output: 'A'.repeat(2000) };
 try {
   db.prepare("INSERT INTO users(id,name,status,is_admin) VALUES (81,'Owner','approved',1)").run();
+  db.prepare("INSERT INTO users(id,name,status,is_admin) VALUES (82,'Author','approved',0)").run();
   for (const name of ['execute_pc_command', 'execute_ssh_command']) {
     const raw = JSON.stringify({ ...result, auto_confirmation: assessment });
     const separated = separateCommandAssessment(name, raw);
@@ -41,7 +42,8 @@ try {
         content: '',
         tool_calls: [{ id: 'cmd', name, arguments: { command: result.command } }],
         results: [
-          { id: 'cmd', name, content: separated.content, assessment: separated.assessment, output_id: 'ui-only' },
+          { id: 'cmd', name, content: separated.content, assessment: separated.assessment, output_id: 'ui-only',
+            console_tail: { stdout: 'ui-only tail', stderr: '', exit_code: 0, truncated: true }, browser_id: 'ui-only browser' },
         ],
       },
     ];
@@ -76,6 +78,9 @@ try {
       assessment,
     );
     const history = getHistoryForAi(81, chatId);
+    assert.equal(getSavedCommandOutput(81, chatId, message.id, 'ui-only')?.stdout, 'ui-only tail');
+    assert.equal(getSavedCommandOutput(82, chatId, message.id, 'ui-only'), undefined);
+    assert.doesNotMatch(JSON.stringify(message), /ui-only tail/);
     assert.doesNotMatch(JSON.stringify(history), /auto_confirmation|thresholds|"assessment"|ui-only/);
     const command = history.find((entry: any) => entry.role === 'tool');
     assert.deepEqual(JSON.parse(command.content), result);
@@ -103,6 +108,14 @@ try {
       (message) => message.role === 'assistant',
     )!;
     assert.deepEqual(legacy.tool_calls?.[0].assessment, assessment);
+    const savedId = legacy.work_log?.find(entry => entry.type === 'tool')?.call.output_id!;
+    assert.equal(getSavedCommandOutput(81, legacyChatId, legacy.id, savedId)?.stdout, result.output);
+
+    db.prepare('UPDATE chat_messages SET user_id = 82 WHERE id = ?').run(message.id);
+    const branch = forkChat(81, chatId, message.id)!;
+    const copy = getChatMessages(81, branch.chat_id).find(m => m.role === 'assistant')!;
+    assert.equal(getSavedCommandOutput(81, branch.chat_id, copy.id, 'ui-only'), undefined);
+    assert.equal(copy.work_log?.find(entry => entry.type === 'tool')?.call.output_id, undefined);
 
     const delegation = JSON.stringify({ answer: 'Done', subagentTrace: { iterations: trace } });
     for (const tool of ['invoke_subagent', 'spawn_subagent']) {

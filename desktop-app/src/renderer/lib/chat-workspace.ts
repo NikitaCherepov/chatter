@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { readWindowLayout, type WindowLayout } from './chat-windows';
+import { isTabPane, panes, removePane, readWindowLayout, type WindowLayout } from './chat-windows';
 
 export type WorkspaceTab = { id: number; title: string; pinned: boolean };
 
@@ -47,7 +47,10 @@ export function useChatWorkspace(
 
   useEffect(() => {
     if (saved.key !== key) return;
-    try { localStorage.setItem(key, JSON.stringify(saved.value)); } catch { /* Storage can be unavailable. */ }
+    // Native webContents IDs only identify tabs in the current Electron process.
+    let windows = saved.value.windows;
+    for (const id of panes(windows)) if (isTabPane(id)) windows = removePane(windows, id);
+    try { localStorage.setItem(key, JSON.stringify({ ...saved.value, windows })); } catch { /* Storage can be unavailable. */ }
   }, [saved, key]);
 
   useEffect(() => {

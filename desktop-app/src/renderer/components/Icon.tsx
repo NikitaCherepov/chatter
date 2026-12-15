@@ -51,6 +51,7 @@ const PATHS = {
   folder: 'M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
   code: 'm8 6-6 6 6 6 M16 6l6 6-6 6 M14 3l-4 18',
   terminal: 'M3 4h18v16H3z M7 8l4 4-4 4 M13 16h4',
+  refresh: 'M20 6v5h-5 M20 11a8 8 0 1 0-2 7',
   activity: 'M2 12h5l3-9 4 18 3-9h5',
   split: 'M3 5h18v14H3z M12 5v14 M15 12h4 M17 10v4',
   plus: 'M4 12h16 M12 4v16',

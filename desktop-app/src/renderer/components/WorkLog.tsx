@@ -1,6 +1,6 @@
 import { Loader } from './Loader';
 import { useContext, useEffect, useState } from 'react';
-import { OpenActivity } from './ActivityPaneContext';
+import { ActivitySource, OpenActivity } from './ActivityPaneContext';
 import { useTranslation } from 'react-i18next';
 import type { SubagentTrace, ToolCall, WorkLogStep } from '../lib/api';
 import { describeToolCall } from '../lib/tool-activity';
@@ -26,7 +26,10 @@ export function WorkLog({ chatId, messageId, messages, entries, calls, subagents
   const actionCount = steps.filter(step => step.type !== 'message').length + unmatched.size;
   const errorCount = steps.filter(step => step.type === 'tool' && describeToolCall(step.call).status === 'error').length;
   if (!steps.length && !unmatched.size && !current && !draft) return null;
-  return <div className={s.workLog} data-work-log>
+  const source = chatId ? { chatId, messageId: generating ? undefined : messageId } : null;
+  return <ActivitySource.Provider value={source && { ...source, open: openActivity ?
+    action => openActivity(source.chatId, source.messageId, action) : undefined }}>
+    <div className={s.workLog} data-work-log>
     <AnimatedDetails open={generating || open} onOpenChange={setOpen} locked={generating} summary={<>
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="m9 5 7 7-7 7" /></svg>
         <span>{t('workLog.title')}</span>
@@ -46,8 +49,7 @@ export function WorkLog({ chatId, messageId, messages, entries, calls, subagents
       </div>)}{[...unmatched].map((trace, index) => <AgentWork key={trace.tool_call_id ?? index} trace={trace} showTokens={showTokens} />)}{generating && draft && <div className={s.entry}><MarkdownRenderer content={draft} onImageClick={onImageClick} /></div>}
       {generating && current && !steps.some(step=>step.type==='tool'&&step.call.running) && steps.at(-1)?.type !== 'activity' && <div className={s.status} role="status"><Loader size={14} />{current}</div>}</div>
     </AnimatedDetails>
-
-  </div>;
+  </div></ActivitySource.Provider>;
 }
 
 export function AgentWork({ trace, agentName, showTokens, call, task, expanded = false }: {
@@ -56,6 +58,7 @@ export function AgentWork({ trace, agentName, showTokens, call, task, expanded =
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(expanded);
+  const source = useContext(ActivitySource);
   const count = trace?.iterations?.reduce((total, iteration) => total + (iteration.tool_calls?.length ?? 0), 0) ?? 0;
 
   const tools = trace?.current_tools ?? call?.agent_tools ?? [];
@@ -66,6 +69,11 @@ export function AgentWork({ trace, agentName, showTokens, call, task, expanded =
       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="m9 5 7 7-7 7" /></svg>
       <Icon name="agent" size={16} />
       <strong>{agentName?.replace(/_/g, ' ') || t('toolActivity.names.spawn_subagent')}</strong>
+      {source?.open && <button type="button" className={s.openPanel} title={t('activityPane.open')}
+        aria-label={t('activityPane.open')} onClick={event => {
+          event.preventDefault(); event.stopPropagation();
+          source.open?.({ key: call?.id || trace?.tool_call_id || '', call, trace, task, agentName });
+        }}><Icon name="activity" size={15} /></button>}
       <span className={s.count}>{call?.running || trace?.background_status === 'running' ? <Loader size={14} /> : <>{trace?.aborted || trace?.background_status === 'cancelled' ? t('chat.message.interruptedSuffix') : trace?.background_status === 'failed' || describeToolCall(call ?? { name: '', arguments: {} }).status === 'error' ? '!' : '✓'} · {t('workLog.actions', { count: trace ? count : tools.length })}</>}</span>
     </>}>
       <div className={s.entries}>
