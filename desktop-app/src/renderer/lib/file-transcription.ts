@@ -1,33 +1,34 @@
 import { useEffect, useSyncExternalStore } from 'react';
-import { API_BASE, ApiError, apiFetch, captureDesktopRequestScope } from './api';
+import { API_BASE, ApiError, captureDesktopRequestScope, type ReasoningLevel } from './api';
+import { generateUtility } from './utility-ai';
 import { getSpeechRecognitionLanguage, getSpeechRecognitionSource } from './speechRecognition';
 import { transcribeWavOnServer } from './transcription';
 import type { TranscriptCue, TranscriptFormat } from './transcript';
-import type { AudioFileOptions, SavedTranscript, TranscriptEntry, TranscriptTranslations } from '../../main/voice-transcription-contract';
+import type { AudioFileOptions, SavedTranscript, TranscriptEntry, TranscriptionFile, TranscriptTranslations } from '../../main/voice-transcription-contract';
 
 type State = AudioFileOptions & {
-  file: File | null;
+  file: TranscriptionFile | null;
   saved: TranscriptEntry | null;
   saving: boolean;
   saveFailed: boolean;
   format: TranscriptFormat;
   timestamps: boolean;
-  status: 'ready' | 'running' | 'done' | 'stopped' | 'failed';
+  status: 'ready' | 'converting' | 'running' | 'done' | 'stopped' | 'failed';
   started: number;
   elapsed: number;
   processed: number;
   cues: TranscriptCue[];
   translations: TranscriptTranslations;
   target: string;
-  translated: boolean;
-  translating: boolean;
+  version: string; // Empty selects the original, independently of any translation in progress.
+  translating?: { count: number; end: number; phase: string; started: number };
   translationError?: string;
   error?: string;
 };
 
 const empty = { status: 'ready', started: 0, elapsed: 0, processed: 0, error: undefined,
-  saved: null, saving: false, saveFailed: false, translations: {}, target: '', translated: false,
-  translating: false, translationError: undefined } as const;
+  saved: null, saving: false, saveFailed: false, translations: {}, target: '', version: '',
+  translating: undefined, translationError: undefined } as const;
 
 function archiveScope() {
   try {
@@ -50,12 +51,17 @@ function createSession() {
     listeners.forEach(fn => fn());
   };
   let active: AbortController | undefined;
+  let videoId: string | undefined;
+  function releaseVideo() {
+    if (videoId) void window.electronAPI.transcripts?.releaseMp3(videoId).catch(() => {});
+    videoId = undefined;
+  }
   function stop() {
     active?.abort();
   }
   async function save() {
     const { file, engine, language, format, timestamps, status, elapsed, processed, cues } = state;
-    if (!current() || !file || !cues.length || state.saving || status === 'ready' || status === 'running') return;
+    if (!current() || !file || !cues.length || state.saving || status === 'ready' || status === 'running' || status === 'converting') return;
     update({ saving: true, saveFailed: false });
     try {
       if (!scope || !window.electronAPI.transcripts) throw Error('archive_unavailable');
@@ -66,55 +72,68 @@ function createSession() {
     } catch { update({ saveFailed: true }); }
     finally { update({ saving: false }); }
   }
-  async function translate(target: string, model: string) {
+  async function translate(target: string, model: string, level: ReasoningLevel | null, redo = false) {
     const { saved, cues, translations } = state;
     const archive = window.electronAPI.transcripts;
     if (active || !current() || !scope || !saved || !archive?.saveTranslation || !cues.length) return;
-    let texts = translations[target] ?? [];
+    let texts = redo ? [] : translations[target] ?? [];
     if (texts.length === cues.length) {
-      update({ target, translated: true, translationError: undefined });
-      return;
+      update({ target, version: target, translationError: undefined });
+      return true;
     }
     const controller = active = new AbortController();
     const { signal } = controller;
-    update({ target, translating: true, translated: false, translationError: undefined });
+    const started = performance.now();
+    update({ target, translationError: undefined });
     try {
       while (current() && texts.length < cues.length) {
         signal.throwIfAborted();
         const offset = texts.length;
         const lines: string[] = [];
         let size = 0;
-        for (const cue of cues.slice(offset, offset + 24)) {
-          if (lines.length && size + cue.text.length > 3200) break;
+        // Get a small first checkpoint quickly, then amortize the prompt over longer batches.
+        for (const cue of cues.slice(offset, offset + (offset ? 16 : 6))) {
+          if (lines.length && size + cue.text.length > (offset ? 2000 : 800)) break;
           lines.push(cue.text);
           size += cue.text.length;
         }
         const previous = texts.slice(-2).map((translation, i) => ({
           source: cues[Math.max(0, offset - 2) + i].text.slice(-500), translation: translation.slice(-500),
         }));
-        const result = await apiFetch<{ lines: string[] }>('/api/v1/transcription/translate', {
-          method: 'POST', signal, body: JSON.stringify({
-            language: target, preferred_model: model, lines, previous,
-            next: cues[offset + lines.length]?.text.slice(0, 500) ?? '',
-          }),
-        }, current);
+        const batch = { count: offset, end: offset + lines.length, started };
+        update({ translating: { ...batch, phase: 'waiting' } });
+        const result = await generateUtility<{ lines: string[] }>('/api/v1/transcription/translate', {
+          language: target, preferred_model: model, reasoning_level: level, lines, previous,
+          next: cues[batch.end]?.text.slice(0, 500) ?? '',
+        }, {
+          signal: AbortSignal.any([signal, AbortSignal.timeout(195_000)]), scopeCurrent: current,
+          onProgress: ({ type, text }) => {
+            if (current() && !signal.aborted && type === 'status' && (text === 'writing' || text === 'reasoning'))
+              update({ translating: { ...batch, phase: text } });
+          },
+        });
         signal.throwIfAborted();
         if (!current()) return;
         if (!Array.isArray(result.lines) || result.lines.length !== lines.length ||
             !result.lines.every(line => typeof line === 'string' && line.trim())) throw Error('translation_incomplete');
         texts = texts.concat(result.lines);
+        // Keep a finished translation usable until the whole replacement can be saved atomically.
+        if (redo && texts.length < cues.length) continue;
         try { await archive.saveTranslation(scope, saved.id, target, texts); }
         catch { update({ translationError: 'translationSaveFailed' }); return; }
-        update({ translations: { ...translations, [target]: texts }, translated: texts.length === cues.length });
+        update({ translations: { ...translations, [target]: texts },
+          ...(texts.length === cues.length && { version: target }) });
       }
+      return texts.length === cues.length;
     } catch (error) {
       if (!signal.aborted && current()) update({ translationError:
         error instanceof ApiError && error.status === 429 ? 'translationQuota' :
         error instanceof ApiError && error.status === 404 ? 'translationBackend' :
+        error instanceof Error && (error.name === 'TimeoutError' || error.message === 'translation_timeout') ? 'translationTimeout' :
         error instanceof Error && error.message === 'translation_incomplete' ? 'translationIncomplete' : 'translationFailed' });
     } finally {
       active = undefined;
-      update({ translating: false });
+      update({ translating: undefined });
     }
   }
   async function start() {
@@ -162,12 +181,47 @@ function createSession() {
       await save();
     }
   }
+  async function select(file: File | null, localReady = false) {
+    if (active || state.saving || !current()) return;
+    releaseVideo();
+    if (!file || !/\.mp4$/i.test(file.name)) {
+      update({ ...empty, cues: [], file });
+      return;
+    }
+    const archive = window.electronAPI.transcripts;
+    if (!scope || !archive?.extractMp3) {
+      update({ error: 'videoRestart' });
+      return;
+    }
+    const controller = active = new AbortController();
+    const id = videoId = crypto.randomUUID();
+    controller.signal.addEventListener('abort', releaseVideo, { once: true });
+    update({ ...empty, file, cues: [], status: 'converting', format: state.format === 'vtt' ? 'vtt' : 'srt',
+      started: performance.now() });
+    try {
+      const audio = await archive.extractMp3(scope, id, file);
+      controller.signal.throwIfAborted();
+      if (!current()) { releaseVideo(); return; }
+      update({ file: audio, status: 'ready' });
+    } catch (error) {
+      releaseVideo();
+      update({ ...empty, file: null, error: controller.signal.aborted ? undefined :
+        String(error).includes('video_no_audio') ? 'videoNoAudio' : 'videoFailed' });
+      return;
+    } finally {
+      controller.signal.removeEventListener('abort', releaseVideo);
+      active = undefined;
+    }
+    // Uploading speech to a server always requires the explicit recognition button.
+    if (localReady && state.engine !== 'server') await start();
+  }
   return {
-    current, start, stop, update, save, translate, scope,
+    current, start, stop, update, save, translate, scope, select,
+    dispose() { stop(); releaseVideo(); },
     restore({ cues, translations = {}, ...saved }: SavedTranscript) {
       if (!current() || active || state.saving || state.file) return;
       const languages = Object.keys(translations);
-      const target = languages.find(key => translations[key].length === cues.length) ?? languages[0] ?? '';
+      const target = languages.find(key => translations[key].length < cues.length) ?? languages[0] ?? '';
       update({ ...empty, saved, translations, target, file: null, cues, elapsed: saved.elapsed, processed: saved.processed,
         format: saved.format, timestamps: saved.timestamps, status: saved.status });
     },
@@ -181,7 +235,6 @@ function createSession() {
         update(defaults);
       }
     },
-    select: (file: File | null) => { if (!active && !state.saving) update({ ...empty, cues: [], file }); },
     snapshot: () => state,
     subscribe(fn: () => void) { listeners.add(fn); return () => { listeners.delete(fn); }; },
   };
@@ -190,7 +243,7 @@ function createSession() {
 let session: ReturnType<typeof createSession> | undefined;
 export function useFileTranscription() {
   if (!session?.current()) {
-    session?.stop();
+    session?.dispose();
     session = createSession();
   }
   const state = useSyncExternalStore(session.subscribe, session.snapshot);

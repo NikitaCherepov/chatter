@@ -1,9 +1,11 @@
+import { spawn } from 'node:child_process';
 import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { pipeline } from 'node:stream/promises';
 import { bytesPerSecond, decodeDictation, encodeDictationWav, frameBytes, SpeechActivity } from './streaming-dictation';
 import type { IncomingVoicePreference } from './incoming-voice';
-import type { AudioFileOptions, AudioFilePart } from './voice-transcription-contract';
+import type { AudioFileOptions, AudioFilePart, ExtractedAudio } from './voice-transcription-contract';
+import type { TranscriptArchive } from './transcript-archive';
 
 const windowBytes = 12 * bytesPerSecond;
 const ms = (bytes: number) => Math.round(bytes * 1000 / bytesPerSecond);
@@ -72,20 +74,57 @@ export async function* audioFileParts(ffmpeg: string, start: Start, recognize: R
   }
 }
 
-export function audioFileHandler(trust: (event: Electron.IpcMainInvokeEvent) => void, ffmpeg: () => string, recognize: Recognize) {
-  const jobs = new Map<number, { id: string; parts: AsyncGenerator<AudioFilePart>; close: () => void }>();
-  return async (event: Electron.IpcMainInvokeEvent, id: string, start?: Start | 'cancel') => {
+export async function extractMp3(ffmpeg: string, source: string, output: string, signal: AbortSignal) {
+  if (!/\.mp4$/i.test(source) || !(await stat(source)).isFile()) throw Error('audio_file_invalid');
+  signal.throwIfAborted();
+  // MP4 may have its index at the end. Use seekable files, and preserve leading silence for subtitles.
+  await new Promise<void>((resolve, reject) => {
+    const child = spawn(ffmpeg, ['-nostdin', '-hide_banner', '-loglevel', 'error', '-n',
+      '-protocol_whitelist', 'file', '-f', 'mov', '-i', source, '-map', '0:a:0', '-vn', '-sn', '-dn',
+      '-map_metadata', '-1', '-af', 'aresample=async=1:first_pts=0', '-ac', '2',
+      '-c:a', 'libmp3lame', '-q:a', '2', output], { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
+    const stop = () => child.kill();
+    signal.addEventListener('abort', stop, { once: true });
+    let errors = '';
+    child.stderr.on('data', chunk => { errors = (errors + chunk).slice(-2000); });
+    child.once('error', reject);
+    child.once('close', code => {
+      signal.removeEventListener('abort', stop);
+      if (code === 0) resolve();
+      else reject(Error(/matches no streams|does not contain any stream/i.test(errors) ? 'video_no_audio' : 'video_conversion_failed'));
+    });
+  });
+}
+
+type Video = { video: string; scope: string };
+type Input = Start | (AudioFileOptions & { audioUrl: string });
+
+export function audioFileHandler(trust: (event: Electron.IpcMainInvokeEvent) => void, ffmpeg: () => string, recognize: Recognize, archive: TranscriptArchive) {
+  async function* processFile(start: Video | Input, signal: AbortSignal) {
+    if ('video' in start) {
+      yield await archive.prepareMp3(start.scope, start.video, output => extractMp3(ffmpeg(), start.video, output, signal), signal);
+    } else {
+      const path = 'audioUrl' in start ? await archive.mp3Path(start.audioUrl) : start.path;
+      yield* audioFileParts(ffmpeg(), { ...start, path }, recognize, signal);
+    }
+  }
+  type Job = { id: string; parts: AsyncGenerator<AudioFilePart | ExtractedAudio>; close: () => void };
+  const recognition = new Map<number, Job>();
+  const videos = new Map<number, Job>();
+  return async (event: Electron.IpcMainInvokeEvent, id: string, start?: Input | Video | 'cancel' | 'release') => {
     trust(event);
     const owner = event.sender;
+    // Keep the extracted file alive across recognition retries, until the recording is closed.
+    const jobs = start === 'release' || (start && typeof start === 'object' && 'video' in start) ? videos : recognition;
     let job = jobs.get(owner.id);
-    if (start === 'cancel') {
+    if (start === 'cancel' || start === 'release') {
       if (job?.id === id) job.close();
       return null;
     }
     if (start) {
       job?.close();
       const controller = new AbortController();
-      const parts = audioFileParts(ffmpeg(), start, recognize, controller.signal);
+      const parts = processFile(start, controller.signal);
       const close = () => {
         if (jobs.get(owner.id)?.parts !== parts) return;
         jobs.delete(owner.id);
@@ -107,6 +146,7 @@ export function audioFileHandler(trust: (event: Electron.IpcMainInvokeEvent) => 
       job.close();
       return null;
     } catch (error) {
+      if (jobs.get(owner.id) !== job) return null; // Already stopped or replaced by the owner.
       job.close();
       throw error;
     }

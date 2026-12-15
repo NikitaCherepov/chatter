@@ -273,6 +273,18 @@ ipcMain.handle('transcripts:save', (event, scope, data, source) => {
   assertTrustedIpcSender(event);
   return transcripts.save(scope, data, source);
 });
+ipcMain.handle('transcripts:export-mp3', async (event, url: string, name: string) => {
+  assertTrustedIpcSender(event);
+  if (!mainWindow) return { canceled: true };
+  const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, {
+    defaultPath: path.parse(name).name + '.mp3',
+    filters: [{ name: 'MP3', extensions: ['mp3'] }],
+  });
+  if (canceled || !filePath) return { canceled: true };
+  if (path.extname(filePath).toLowerCase() !== '.mp3') throw Error('transcript_source');
+  await fs.promises.copyFile(await transcripts.mp3Path(url), filePath);
+  return { canceled: false };
+});
 ipcMain.handle('transcripts:translate', (event, scope, id, language, texts) => {
   assertTrustedIpcSender(event);
   return transcripts.saveTranslation(scope, id, language, texts);
@@ -2814,7 +2826,7 @@ function createWindow() {
       if (!whisper) throw Error('voice_desktop_unavailable');
       return await whisper.transcribe(encodeDictationWav(pcm), normalizeWhisperLanguage(settings.language), signal);
     } finally { release(); }
-  }));
+  }, transcripts));
   const startSession = (model: SpeechModelId, language?: string) => {
     const ffmpegPath = getFfmpegPath();
     if (model === 'gigaam') return giga.start(ffmpegPath);

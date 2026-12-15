@@ -9,28 +9,15 @@ import { findTranscript, formatTranscript, timecode, transcriptFile, transcriptF
 import { TranscriptFindBar } from './TranscriptFindBar';
 import { TranscriptPlaybackControls } from './TranscriptPlaybackControls';
 import { TranscriptTranslation } from './TranscriptTranslation';
+import { TranscriptElapsed } from './TranscriptElapsed';
 import { SegmentedControl } from './SegmentedControl';
 import { DeleteTranscript, TranscriptHistory } from './TranscriptHistory';
-import { getDictationLanguageOptions, getSpeechRecognitionLanguage, type SpeechRecognitionSource } from '../lib/speechRecognition';
+import { getDictationLanguageOptions, getLanguageOptions, getSpeechRecognitionLanguage, type SpeechRecognitionSource } from '../lib/speechRecognition';
 import { useDictationEngines } from './useDictationEngines';
 import { Icon } from './Icon';
 import { Select } from './Select';
 import toggle from './MemoryPopover.module.scss';
 import s from './TranscriptionTool.module.scss';
-
-function Elapsed({ started, elapsed, running }: { started: number; elapsed: number; running: boolean }) {
-  const { t, i18n } = useTranslation();
-  const [now, setNow] = useState(() => performance.now());
-  useEffect(() => {
-    if (!running) return;
-    const timer = setInterval(() => setNow(performance.now()), 500);
-    return () => clearInterval(timer);
-  }, [running, started]);
-  const time = !running && elapsed < 10_000 ? new Intl.NumberFormat(i18n.resolvedLanguage, {
-    style: 'unit', unit: 'second', maximumFractionDigits: 1,
-  }).format(elapsed / 1000) : timecode(running ? now - started : elapsed);
-  return <span>{t('tools.transcription.elapsed')} {time}</span>;
-}
 
 // Audio time updates several times a second. Only refresh the text on cue changes.
 const Transcript = memo(function Transcript({ cues, stamped, active, play, highlights, current }: {
@@ -65,15 +52,21 @@ export function TranscriptionTool() {
   const label = (name: string) => t('tools.transcription.' + name);
   const session = useFileTranscription();
   const { state, update, select, start, stop, save, restore, scope } = session;
-  const { saved, saving, engine, language, format, timestamps, status, processed, translating, target } = state;
-  const translation = state.translations[target];
-  const ready = translation?.length === state.cues.length;
-  const version = ready && state.translated ? target : '';
+  const { saved, saving, engine, language, format, timestamps, status, processed, translating, version } = state;
+  const translation = state.translations[version];
+  const versions = useMemo(() => {
+    const codes = Object.keys(state.translations).filter(code => state.translations[code].length === state.cues.length);
+    if (!codes.length) return [];
+    return getLanguageOptions(codes, i18n.resolvedLanguage ?? i18n.language)
+      .map(option => ({ ...option, searchText: option.value }));
+  }, [state.translations, state.cues.length, i18n.resolvedLanguage, i18n.language]);
   const cues = useMemo(() => version ? state.cues.map((cue, i) => ({ ...cue, text: translation[i] }))
     : state.cues, [state.cues, version, translation]);
   const file = state.file ?? saved;
   const archived = !!saved && !state.file;
-  const canPlay = !!(state.file || saved?.audioUrl);
+  const converting = status === 'converting';
+  const canPlay = !converting && !!(state.file || saved?.audioUrl);
+  const mp3 = file && 'audioUrl' in file && /\.mp3$/i.test(file.name) ? file.audioUrl : null;
   const { statusQuery, serverQuery, options, server } = useDictationEngines();
   const audio = useRef<HTMLAudioElement>(null);
   const body = useRef<HTMLDivElement>(null);
@@ -91,7 +84,7 @@ export function TranscriptionTool() {
   const deferred = useDeferredValue(matches);
   const rendered = deferred.cues === cues ? deferred : matches;
   const running = status === 'running';
-  const busy = running || saving || translating;
+  const busy = converting || running || saving || !!translating;
   const close = useCallback(() => { select(null); setSettings(false); }, [select]);
   const canGoBack = !!file && !busy && !state.saveFailed;
   useEffect(() => registerToolNav('transcription', canGoBack ? close : null), [canGoBack, close]);
@@ -155,7 +148,7 @@ export function TranscriptionTool() {
     setPlaying(false);
     setDuration(0);
     setPosition(0);
-    if (!file || !player) return;
+    if (!file || !player || converting) return;
     const url = file instanceof File ? URL.createObjectURL(file) : file.audioUrl;
     if (!url) return;
     player.src = url;
@@ -163,14 +156,15 @@ export function TranscriptionTool() {
       player.pause(); player.removeAttribute('src'); player.load();
       if (file instanceof File) URL.revokeObjectURL(url);
     };
-  }, [file]);
+  }, [file, converting]);
 
   function choose(files: FileList | null) {
     if (busy || !files?.length) return;
     if (files.length > 1) return toast.error(label('one'));
     const next = files[0];
-    if (!next.size || !/\.(mp3|wav|flac|ogg)$/i.test(next.name)) return toast.error(label('invalid'));
-    select(next);
+    if (!next.size || !/\.(mp3|wav|flac|ogg|mp4)$/i.test(next.name)) return toast.error(label('invalid'));
+    if (/\.mp4$/i.test(next.name) && !window.electronAPI.transcripts?.extractMp3) return toast.error(label('videoRestart'));
+    void select(next, !!available(engine));
     setSettings(false);
   }
 
@@ -183,6 +177,14 @@ export function TranscriptionTool() {
       if (error.name !== 'AbortError') toast.error(t('tools.transcription.playFailed'));
     });
   }, [t]);
+
+  async function exportMp3() {
+    if (!file || !mp3 || !window.electronAPI.transcripts) return;
+    try {
+      const { canceled } = await window.electronAPI.transcripts.exportMp3(mp3, file.name);
+      if (!canceled) toast.success(label('saved'));
+    } catch { toast.error(label('exportFailed')); }
+  }
 
   async function exportResult(copy: boolean) {
     try {
@@ -205,7 +207,7 @@ export function TranscriptionTool() {
     }}
     onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDrag(false); }}
     onDrop={event => { event.stopPropagation(); event.preventDefault(); setDrag(false); choose(event.dataTransfer.files); }}>
-    <input hidden ref={input} type="file" accept=".mp3,.wav,.flac,.ogg" onChange={event => {
+    <input hidden ref={input} type="file" accept=".mp3,.wav,.flac,.ogg,.mp4" onChange={event => {
       choose(event.target.files); event.target.value = '';
     }} />
     {drag && file && <div className={s.overlay}><Icon name="upload" size={26} />{label('drop')}</div>}
@@ -223,6 +225,10 @@ export function TranscriptionTool() {
             {saving ? ' · ' + label('saving') : saved && ' · ' + label(saved.audioUrl ? 'onDisk' : 'textOnly')}
           </small>
         </div>
+        {mp3 && window.electronAPI.transcripts?.exportMp3 && <button className={s.mp3} type="button"
+          onClick={() => void exportMp3()} title={label('saveMp3')} aria-label={label('saveMp3')}>
+          <Icon name="download" size={15}/>MP3
+        </button>}
         {saved && scope && !busy && <DeleteTranscript scope={scope} entry={saved} onDeleted={close}/>}
         {!busy && <button className={s.clear} title={label(saved ? 'back' : 'remove')} aria-label={label(saved ? 'back' : 'remove')}
           onClick={close}><Icon name="close" size={16} /></button>}
@@ -240,10 +246,15 @@ export function TranscriptionTool() {
         if (value.query.trim()) stopFollowing();
         setFind(value);
       }} starts={matches.starts} play={canPlay ? play : undefined}/>}
-      {ready && <div className={s.versions}>
-        <SegmentedControl label={label('result')} value={version}
-          options={[{ value: '', label: label('original') }, { value: target, label: label('translation') + ' · ' + target.toUpperCase() }]}
-          onChange={value => update({ translated: !!value })}/>
+      {versions.length > 0 && <div className={s.versions}>
+        {versions.length === 1
+          ? <SegmentedControl label={label('result')} value={version}
+              options={[{ value: '', label: label('original') }, { value: versions[0].value, label: label('translation') + ' · ' + versions[0].value.toUpperCase() }]}
+              onChange={value => update({ version: value })}/>
+          : <Select floating searchable={versions.length > 5} maxVisibleItems={6} ariaLabel={label('result')}
+              options={[{ value: '', label: label('original') }, ...versions]}
+              displayLabel={version ? label('translation') + ' · ' + versions.find(option => option.value === version)?.label : undefined}
+              value={version} onChange={value => update({ version: value })}/>}
       </div>}
     </div>}
     <div className={s.body} ref={body}
@@ -262,11 +273,13 @@ export function TranscriptionTool() {
           <span><Icon name="upload" size={22} /></span>
           {[6,14,24,10,18,34,44,21,10,24,16,7,11,4].map((h,i) => <i key={i} style={{height:h}} />)}
         </span>
-        <strong>{label('drop')}</strong><small>MP3 · WAV · FLAC · OGG</small>
+        <strong>{label('drop')}</strong><small>MP3 · WAV · FLAC · OGG · MP4</small>
+        <small>{label('videoHint')}</small>
         <span className={s.browse}>{label('browse')}</span>
       </button>}
 
       {!desktop && <div className={s.error} role="alert">{label('unsupported')}</div>}
+      {!file && state.error && <div role="alert" className={s.error}>{label(state.error)}</div>}
       {!file && scope && window.electronAPI?.transcripts && <TranscriptHistory scope={scope} restore={restore}/>}
       {desktop && !window.electronAPI.transcripts && <small>{label('restart')}</small>}
       {state.saveFailed && <div className={s.row} role="alert"><small className={s.error}>{label('saveFailed')}</small>
@@ -291,15 +304,16 @@ export function TranscriptionTool() {
         </div>}
       </div> : <div className={s.summary}>
         <div className={s.row}><strong>{label(status)}</strong>
-          {running && <button className={s.stop} onClick={stop}><Icon name="stop" size={14}/>{label('stop')}</button>}
+          {(running || converting) && <button className={s.stop} onClick={stop}><Icon name="stop" size={14}/>{label('stop')}</button>}
           {!busy && (archived
             ? <button onClick={close}><Icon name="back" size={14}/>{label('back')}</button>
             : <button onClick={() => setSettings(true)}><Icon name="restart" size={14}/>{label('again')}</button>)}
         </div>
-        <progress value={status === 'done' ? 100 : duration ? progress : undefined} max="100" aria-label={label('running')} />
-        <div className={s.stats}><span>{t('tools.transcription.processed', { progress: timecode(processed) })}
-          {running && duration > 0 && ' · ' + progress + '%'}</span>
-          <Elapsed started={state.started} elapsed={state.elapsed} running={running} />
+        <progress value={status === 'done' ? 100 : duration && !converting ? progress : undefined} max="100" aria-label={label(converting ? 'converting' : 'running')} />
+        <div className={s.stats}>
+          <span>{converting ? label('local') : t('tools.transcription.processed', { progress: timecode(processed) })}
+            {running && duration > 0 && ' · ' + progress + '%'}</span>
+          <TranscriptElapsed started={state.started} elapsed={state.elapsed} running={running || converting} />
         </div>
       </div>}
 
@@ -314,7 +328,7 @@ export function TranscriptionTool() {
             className={toggle.toggle + (stamped ? ' ' + toggle.toggleActive : '')} onClick={() => update({timestamps:!timestamps})}><span /></button>
         </div>
       </div>
-      {state.error && <div role="alert" className={s.error}>{label(state.error)}</div>}
+      {file && state.error && <div role="alert" className={s.error}>{label(state.error)}</div>}
       {status === 'done' && !cues.length && <div role="status" className={s.error}>{label('noSpeech')}</div>}
       {configure && file && <button type="button" className={s.primary} disabled={!available(engine) || !desktop || busy}
         onClick={() => { body.current?.scrollTo(0, 0); setSettings(false); void start(); }}><Icon name="voice" />{label('run')}</button>}

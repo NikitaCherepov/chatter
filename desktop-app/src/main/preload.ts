@@ -288,15 +288,20 @@ contextBridge.exposeInMainWorld('electronAPI', {
   transcribeIncomingVoice: (id: string, audioBase64: string, preferences: import('./incoming-voice').IncomingVoicePreference[]) =>
     ipcRenderer.invoke('voice:transcribe-incoming', id, audioBase64, preferences),
   cancelIncomingVoice: (id: string) => ipcRenderer.invoke('voice:cancel-incoming', id),
-  transcriptionPart: (id: string, start?: import('./voice-transcription-contract').AudioFileOptions & { file: File }) =>
+  transcriptionPart: (id: string, start?: import('./voice-transcription-contract').TranscriptionStart) =>
     ipcRenderer.invoke('transcription:part', id, start && {
-      path: webUtils.getPathForFile(start.file), engine: start.engine, language: start.language,
+      ...('audioUrl' in start.file ? { audioUrl: start.file.audioUrl } : { path: webUtils.getPathForFile(start.file) }),
+      engine: start.engine, language: start.language,
     }),
   cancelTranscription: (id: string) => ipcRenderer.invoke('transcription:part', id, 'cancel'),
   transcripts: {
     list: scope => ipcRenderer.invoke('transcripts:list', scope),
     open: (scope, id) => ipcRenderer.invoke('transcripts:open', scope, id),
-    save: (scope, data, file) => ipcRenderer.invoke('transcripts:save', scope, data, webUtils.getPathForFile(file)),
+    save: (scope, data, file) => ipcRenderer.invoke('transcripts:save', scope, data,
+      'audioUrl' in file ? { audioUrl: file.audioUrl } : webUtils.getPathForFile(file)),
+    extractMp3: (scope, id, video) => ipcRenderer.invoke('transcription:part', id, { scope, video: webUtils.getPathForFile(video) }),
+    releaseMp3: id => ipcRenderer.invoke('transcription:part', id, 'release'),
+    exportMp3: (url, name) => ipcRenderer.invoke('transcripts:export-mp3', url, name),
     saveTranslation: (scope, id, language, texts) => ipcRenderer.invoke('transcripts:translate', scope, id, language, texts),
     remove: (scope, id) => ipcRenderer.invoke('transcripts:remove', scope, id),
     showFolder: scope => ipcRenderer.invoke('transcripts:folder', scope),

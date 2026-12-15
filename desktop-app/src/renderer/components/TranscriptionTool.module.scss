@@ -109,6 +109,13 @@
 }
 .play { width: 36px; height: 36px; border-radius: 50%; flex: none; }
 .clear { width: 26px; height: 26px; }
+.mp3 {
+  composes: secondary;
+  min-height: 28px;
+  padding: 4px 8px;
+  font-size: .9em;
+  gap: 5px;
+}
 .history {
   display: flex;
   flex-direction: column;
@@ -231,6 +238,7 @@
   grid-template-columns: minmax(0, 1fr);
   gap: 10px;
   padding: 10px 2px 2px;
+  .reasoning, .translationInfo, > button:only-of-type { grid-column: 1 / -1; }
 }
 .config, .output, .summary {
   display: grid;

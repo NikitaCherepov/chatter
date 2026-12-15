@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { constants, createReadStream, promises as fs } from 'node:fs';
-import { extname, join } from 'node:path';
+import { basename, extname, join } from 'node:path';
 import { Readable } from 'node:stream';
 import type { SavedTranscript, TranscriptData, TranscriptEntry } from './voice-transcription-contract';
 
@@ -96,8 +96,49 @@ export class TranscriptArchive {
     return rows.sort((a, b) => b.createdAt - a.createdAt);
   }
 
-  async save(scope: string, data: TranscriptData, source: string) {
+  // A converted track can be played and exported even before speech recognition starts.
+  async prepareMp3(scope: string, source: string, convert: (output: string) => Promise<void>, signal: AbortSignal) {
+    const id = randomUUID();
+    const dir = join(await this.folder(scope), id);
+    const path = join(dir, 'audio.mp3');
+    await fs.mkdir(dir);
+    const discard = async () => {
+      // Saving the transcript adopts this directory. Never remove an archived track.
+      if (await fs.lstat(join(dir, 'transcript.json')).then(() => true, error => error.code !== 'ENOENT')) return;
+      await fs.rm(path, { force: true }).catch(() => {});
+      await fs.rmdir(dir).catch(() => {});
+    };
+    try {
+      signal.throwIfAborted();
+      await convert(path);
+      const { size } = await fs.stat(path);
+      if (!size) throw Error('audio_file_invalid');
+      signal.throwIfAborted();
+      signal.addEventListener('abort', discard, { once: true });
+      return { name: basename(source, extname(source)) + '.mp3', size,
+        audioUrl: transcriptScheme + '://audio/' + account(scope) + '/' + id + '/audio.mp3' };
+    } catch (error) {
+      await discard();
+      throw error;
+    }
+  }
+
+  async save(scope: string, data: TranscriptData, source: string | { audioUrl: string }) {
     checkData(data);
+    if (typeof source !== 'string') {
+      const { file, name, stat, hash, id, dir } = await this.mediaFile(source.audioUrl);
+      if (hash !== account(scope) || name !== 'audio.mp3' || stat.size !== data.size || extname(data.name) !== '.mp3')
+        throw Error('transcript_source');
+      // A second recognition pass creates a new entry, just like a regular audio import.
+      const metadata = join(dir, 'transcript.json');
+      try {
+        await fs.writeFile(metadata, JSON.stringify({ ...data, version: 1, id, createdAt: Date.now() }), { flag: 'wx' });
+        return omitCues(await this.original(scope, id));
+      } catch (error: any) {
+        if (error.code !== 'EEXIST') throw error;
+        source = file;
+      }
+    }
     const id = randomUUID();
     const dir = join(await this.folder(scope), id);
     const extension = extname(data.name).toLowerCase();
@@ -128,15 +169,27 @@ export class TranscriptArchive {
     await fs.rmdir(dir).catch(() => {});
   }
 
+  private async mediaFile(url: string) {
+    const { protocol, hostname, pathname } = new URL(url);
+    const [, hash, id, name, ...extra] = pathname.split('/');
+    if (protocol !== transcriptScheme + ':' || hostname !== 'audio' || extra.length || !/^audio\.(mp3|wav|flac|ogg)$/.test(name)) throw Error('transcript_media');
+    const dir = await this.recordFolder(hash, id);
+    const file = join(dir, name);
+    const stat = await fs.lstat(file);
+    if (!stat.isFile() || !stat.size) throw Error('transcript_media');
+    return { file, stat, name, hash, id, dir };
+  }
+
+  async mp3Path(url: string) {
+    const { name, file } = await this.mediaFile(url);
+    if (name !== 'audio.mp3') throw Error('transcript_media');
+    return file;
+  }
+
   // Electron's file: fetch returns 200 even for a partial read. Chromium needs
   // a 206 and Content-Range before it will let the player seek to a cue.
   async media(request: Request) {
-    const { hostname, pathname } = new URL(request.url);
-    const [, hash, id, name, ...extra] = pathname.split('/');
-    if (hostname !== 'audio' || extra.length || !/^audio\.(mp3|wav|flac|ogg)$/.test(name)) throw Error('transcript_media');
-    const file = join(await this.recordFolder(hash, id), name);
-    const stat = await fs.lstat(file);
-    if (!stat.isFile() || !stat.size) throw Error('transcript_media');
+    const { file, stat, name } = await this.mediaFile(request.url);
     const size = stat.size;
     const range = request.headers.get('range');
     const match = range?.match(/^bytes=(\d+)-(\d*)$/);

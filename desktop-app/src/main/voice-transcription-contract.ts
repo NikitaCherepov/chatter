@@ -28,11 +28,17 @@ export type TranscriptEntry = Omit<TranscriptData, 'cues'> & {
 };
 // Each language holds a contiguous prefix of the original cues, including for paused translations.
 export type TranscriptTranslations = Record<string, string[]>;
+export type ExtractedAudio = { name: string; size: number; audioUrl: string };
+export type TranscriptionFile = File | ExtractedAudio;
+export type TranscriptionStart = AudioFileOptions & { file: TranscriptionFile };
 export type SavedTranscript = TranscriptEntry & { cues: TranscriptCue[]; translations?: TranscriptTranslations };
 export type TranscriptArchive = {
   list(scope: string): Promise<TranscriptEntry[]>;
   open(scope: string, id: string): Promise<SavedTranscript>;
-  save(scope: string, data: TranscriptData, file: File): Promise<TranscriptEntry>;
+  save(scope: string, data: TranscriptData, file: TranscriptionFile): Promise<TranscriptEntry>;
+  extractMp3(scope: string, id: string, video: File): Promise<ExtractedAudio>;
+  releaseMp3(id: string): Promise<void>;
+  exportMp3(audioUrl: string, name: string): Promise<{ canceled: boolean }>;
   saveTranslation(scope: string, id: string, language: string, texts: string[]): Promise<void>;
   remove(scope: string, id: string): Promise<void>;
   showFolder(scope: string): Promise<void>;

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -6,7 +7,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 
 const require = createRequire(import.meta.url);
-const { audioFileParts } = require('../src/main/audio-file.ts');
+const { audioFileParts, extractMp3 } = require('../src/main/audio-file.ts');
 const { TranscriptArchive } = require('../src/main/transcript-archive.ts');
 const { bytesPerSecond, encodeDictationWav } = require('../src/main/streaming-dictation.ts');
 const { findTranscript, formatTranscript } = require('../src/renderer/lib/transcript.ts');
@@ -31,6 +32,34 @@ test('exports retain the original clock even after an hour; subtitle timing is m
   assert.equal(formatTranscript(cues, 'vtt', false), 'WEBVTT\n\n01:02:03.456 --> 01:02:04.000\nТест\n');
   assert.deepEqual(JSON.parse(formatTranscript(cues, 'json', true)), [{ start: 3723.456, end: 3724, text: 'Тест' }]);
   assert.deepEqual(JSON.parse(formatTranscript(cues, 'json', false)), [{ text: 'Тест' }]);
+});
+
+test('video extraction keeps the audio offset and reuses the playable MP3 in history', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'chatter-video-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const source = join(dir, 'video.mp4');
+  const ffmpeg = require('ffmpeg-static');
+  execFileSync(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'color=s=128x96:r=5:d=3',
+    '-itsoffset', '2', '-f', 'lavfi', '-i', 'sine=d=1', '-c:v', 'mpeg4', '-c:a', 'aac', source], { windowsHide: true });
+  const scope = JSON.stringify(['localhost', 1]);
+  const archive = new TranscriptArchive(dir);
+  const { signal } = new AbortController();
+  const track = await archive.prepareMp3(scope, source, output => extractMp3(ffmpeg, source, output, signal), signal);
+  assert.equal(track.name, 'video.mp3');
+  assert.deepEqual(await archive.list(scope), []);
+  const path = await archive.mp3Path(track.audioUrl);
+  const pcm = execFileSync(ffmpeg, ['-v', 'error', '-i', path, '-ar', '16000', '-ac', '1', '-f', 's16le', '-'], { windowsHide: true });
+  assert(pcm.length > 2.9 * bytesPerSecond);
+  assert(!pcm.subarray(0, bytesPerSecond).some(Boolean));
+  assert(pcm.subarray(2 * bytesPerSecond).some(Boolean));
+  const data = { name: track.name, size: track.size, status: 'done', engine: 'gigaam', language: 'auto',
+    elapsed: 350, processed: 3000, format: 'srt', timestamps: true, cues: [{ start: 2000, end: 3000, text: 'Tone' }] };
+  await assert.rejects(archive.save(JSON.stringify(['localhost', 2]), data, track));
+  const entry = await archive.save(scope, data, track);
+  assert.equal(entry.audioUrl, track.audioUrl);
+  assert.notEqual((await archive.save(scope, data, track)).id, entry.id);
+  await archive.remove(scope, entry.id);
+  assert(existsSync(source));
 });
 
 test('history survives reopening, is account-specific and deletes only the saved copy', async t => {

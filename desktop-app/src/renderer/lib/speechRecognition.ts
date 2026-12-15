@@ -21,8 +21,12 @@ function languages(source: SpeechRecognitionSource): readonly string[] {
 }
 
 export function getDictationLanguageOptions(source: SpeechRecognitionSource, locale?: string) {
+  return getLanguageOptions(languages(source), locale);
+}
+
+export function getLanguageOptions(codes: readonly string[], locale?: string) {
   const names = new Intl.DisplayNames(locale, { type: 'language' });
-  return languages(source).map(value => ({ value, label: names.of(value) ?? value }))
+  return codes.map(value => ({ value, label: names.of(value) ?? value }))
     .sort((a, b) => a.label.localeCompare(b.label, locale));
 }
 

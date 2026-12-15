@@ -1449,11 +1449,14 @@ app.get('/api/v1/transcription/status', async (_req: AuthedRequest, res) => {
 app.post('/api/v1/transcription/translate', async (req: AuthedRequest, res) => {
   const messages = transcriptTranslationRequest(req.body);
   if (!messages) return res.status(400).json({ error: 'invalid_translation_request' });
+  const level = req.body.reasoning_level ?? null;
+  if (level !== null && !VALID_REASONING_LEVELS.includes(level)) return res.status(400).json({ error: 'bad_reasoning_level' });
   const userId = accountIdFromRequest(req);
   const user = getUserById(userId);
   const selected = typeof req.body.preferred_model === 'string' ? req.body.preferred_model.trim() : user?.preferred_model;
   const manual = selected ? resolveManualModel(selected, user?.is_admin === 1 || user?.role === 'admin', userId) : undefined;
   if (selected && !manual) return res.status(400).json({ error: 'model_unavailable' });
+  const stream = utilityAiStream(req, res);
   const cancel = new AbortController();
   const close = () => cancel.abort();
   res.once('close', close);
@@ -1461,17 +1464,30 @@ app.post('/api/v1/transcription/translate', async (req: AuthedRequest, res) => {
   try {
     const preferredModelId = manual?.id ?? null;
     ensureUtilityAiQuota(userId, preferredModelId, 'pro');
-    const result = await runCompletion('pro', { messages, max_tokens: 8192 }, manual, cancel.signal);
+    // Report phase changes only. Keep partial JSON and model reasoning on the server.
+    let phase = '';
+    const report = (text: string) => {
+      if (text !== phase) stream.send({ type: 'status', text });
+      phase = text;
+    };
+    report('waiting');
+    const result = await withAbort(runCompletion('pro', { messages, max_tokens: 8192 }, manual, cancel.signal,
+      level, undefined, stream.enabled ? {
+        onReasoningToken: () => report('reasoning'),
+        onToken: () => report('writing'),
+      } : undefined), cancel.signal);
     chargeUtilityAiCompletion({ userId, route: 'utility:transcript-translation', preferredModelId }, result);
     const lines = translatedLines(result.response?.choices?.[0]?.message?.content, req.body.lines.length);
-    return res.json({ lines });
+    return stream.done({ lines });
   } catch (error: any) {
     if (res.destroyed) return;
+    if (cancel.signal.aborted) return stream.error('translation_timeout', 504);
     if (error?.message === 'quota_exceeded') return res.status(429).json(buildLocalizedAiError(error, userId));
-    if (error?.message === 'translation_incomplete') return res.status(502).json({ error: 'translation_incomplete' });
+    if (error?.message === 'translation_incomplete') return stream.error('translation_incomplete', 502);
     console.error('[transcription/translate]', formatSafeError(error));
-    return res.status(502).json({ error: 'ai_call_failed' });
+    return stream.error('ai_call_failed', 502);
   } finally {
+    stream.dispose();
     clearTimeout(deadline);
     res.removeListener('close', close);
   }
