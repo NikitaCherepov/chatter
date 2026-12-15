@@ -15,9 +15,12 @@ export function detachedBounds(width: number, point?: Point) {
 
 // An empty same-origin window hosts a React portal. Never load a second Chatter client.
 export function configureChatWindows(owner: BrowserWindow, openLink: (url: string) => void, icon?: string,
-  releaseHost?: (host: BrowserWindow) => void) {
+  releaseHost?: (host: BrowserWindow) => void,
+  widgetSlot?: (frame: string) => Electron.WindowOpenHandlerResponse | undefined) {
   const hosts = new Map<string, BrowserWindow>();
   owner.webContents.setWindowOpenHandler(({ url, frameName, features }) => {
+    if (url === 'about:blank' && frameName.startsWith('chatter-widget-'))
+      return widgetSlot?.(frameName) ?? { action: 'deny' };
     if (url !== 'about:blank' || !/^chatter-chat-(?:[1-9]\d*|(?:activity|terminal)[2-4]?|web:[1-9]\d*)$/.test(frameName)) {
       openLink(url);
       return { action: 'deny' };

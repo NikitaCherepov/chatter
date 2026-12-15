@@ -160,6 +160,7 @@ export function createWidgetEnvironment(
   assets: Record<string, string>,
   fail: (error: unknown) => void,
   intrinsic = false,
+  hostSize?: { width: number; height: number },
 ) {
   const cleanups: (() => void)[] = [],
     timeouts = new Set<number>(),
@@ -262,8 +263,8 @@ export function createWidgetEnvironment(
   const locals: Record<PropertyKey, any> = {
     document: scopedDocument,
     location: new URL(url),
-    innerWidth: body.clientWidth,
-    innerHeight: body.clientHeight,
+    innerWidth: hostSize?.width ?? body.clientWidth,
+    innerHeight: hostSize?.height ?? body.clientHeight,
     setTimeout: (
       callback: (...args: any[]) => void,
       delay?: number,
@@ -354,12 +355,17 @@ export function createWidgetEnvironment(
       return typeof value === "function" ? value.bind(window) : value;
     },
   });
-  const observer = new ResizeObserver(() => {
-    locals.innerWidth = body.clientWidth;
-    locals.innerHeight = body.clientHeight;
+  const resize = ({ width, height }: { width: number; height: number }) => {
+    if (hostSize && width === locals.innerWidth && height === locals.innerHeight) return;
+    locals.innerWidth = width;
+    locals.innerHeight = height;
     events.dispatchEvent(new Event("resize"));
-  });
-  observer.observe(body);
+  };
+  // Only free-sized content needs a local observer. The workspace already measures
+  // its viewport in the right document when a live widget changes windows.
+  const observer = hostSize ? undefined : new ResizeObserver(() =>
+    resize({ width: body.clientWidth, height: body.clientHeight }));
+  observer?.observe(body);
   style(
     ":host([data-measuring-content]){" + Object.entries(intrinsicBlockValues).map(([property, value]) => "--widget-intrinsic-" + property + ":" + value).join(";") + "}" +
     ":host([data-measuring-content]) .widget-body{height:auto!important;min-height:0!important;max-height:none!important}" +
@@ -367,13 +373,14 @@ export function createWidgetEnvironment(
     ":host{display:block;width:100%;height:100%;min-width:0;min-height:0;container:widgetViewport / size;overflow:auto;scrollbar-width:thin;overscroll-behavior:contain}.widget-body{height:100%;min-width:0;box-sizing:border-box;font:var(--font-ui,14px/1.5 system-ui);color:var(--text-primary);background:var(--bg-primary)}*,*::before,*::after{box-sizing:border-box}button,input,textarea,select{font:inherit}:host([data-fit-content]) .widget-body{height:auto;min-height:0;display:flow-root}:host([data-fill-shape]) .widget-body > :only-child{min-block-size:100%}",
   );
   return {
+    resize,
     window: scopedWindow as any,
     document: scopedDocument,
     style,
     dispose() {
       events.dispatchEvent(new Event("pagehide"));
       disposed = true;
-      observer.disconnect();
+      observer?.disconnect();
       cleanups.forEach((close) => close());
       listeners.forEach((item) =>
         item.target.removeEventListener(item.type, item.listener, item.options),

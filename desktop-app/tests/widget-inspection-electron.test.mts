@@ -20,7 +20,8 @@ const fixture = { name: 'widget-inspection-fixture', enforce: 'pre', transform(_
   res.setHeader('Content-Type', 'text/html'); res.end(await server.transformIndexHtml('/qa.html', html));
 }); } };
 const server = await createServer({ ...config.config, configFile: false, root: path.join(repo, 'src/renderer'),
-  plugins: [fixture, ...config.config.plugins], server: { host: '127.0.0.1', port: 0, fs: { allow: [repo] } } });
+  cacheDir: path.join(directory, 'vite-cache'),
+  plugins: [fixture, ...config.config.plugins], server: { host: '127.0.0.1', port: 0, fs: { allow: [repo, directory] } } });
 try {
   await server.listen();
   const { port } = server.httpServer.address();
@@ -30,6 +31,8 @@ try {
     contextBridge.exposeInMainWorld('electronAPI',{
       rendererRecoveryState:()=>Promise.resolve({safeMode:false,reason:null,recoveredAt:null}),
       onWidgetPreviewOpen:fn=>on('widgets:preview-open',fn),
+      onThemeWidgetSlot:fn=>on('widgets:theme-slot',fn),
+      onAppearanceAction:fn=>on('interactive-preview:appearance-action',fn),
       platform:'win32',localWidgets:p=>ipcRenderer.invoke('widgets:manage',p),
       prepareEmbeddedWidget:p=>ipcRenderer.invoke('widgets:prepare-dom',p),
       embeddedWidgetStorage:(t,p)=>ipcRenderer.invoke('widgets:dom-storage',t,p),
@@ -49,8 +52,11 @@ try {
     const {ThemeStorage}=req(repo+'/src/main/theme-storage.ts');
     const {EmbeddedWidgets,EMBEDDED_WIDGET_SCHEME}=req(repo+'/src/main/embedded-widgets.ts');
     if(process.env.WIDGET_CAPTURE_SCALE)app.commandLine.appendSwitch('force-device-scale-factor',process.env.WIDGET_CAPTURE_SCALE);
+    app.commandLine.appendSwitch('disable-renderer-backgrounding');
+    app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
     app.setPath('userData',path.join(__dirname,'profile'));
-    protocol.registerSchemesAsPrivileged([{scheme:EMBEDDED_WIDGET_SCHEME,privileges:{secure:true,standard:true,corsEnabled:true,supportFetchAPI:true}}]);
+    const {INTERACTIVE_SCHEME}=req(repo+'/dist/main/interactive-document.js');
+    protocol.registerSchemesAsPrivileged([EMBEDDED_WIDGET_SCHEME, INTERACTIVE_SCHEME].map(scheme=>({scheme,privileges:{secure:true,standard:true,corsEnabled:true,supportFetchAPI:true}})));
     const store=new WidgetStore(__dirname+'/projects',__dirname+'/state'),themeStorage=new ThemeStorage(__dirname+'/storage');
     const embeddedWidgets=new EmbeddedWidgets(themeStorage,()=>null);
     const {WidgetCaptures,widgetCaptureWindowOptions}=req(repo+'/src/main/widget-capture.ts');
@@ -61,7 +67,7 @@ try {
       load:w=>productionEntry?w.loadFile(path.join(repo,'dist/renderer/index.html'),{query:{widgetCapture:'1'}}):w.loadURL('http://127.0.0.1:${port}/qa.html?widgetCapture=1'),
     });
     const file=__dirname+'/projects/.drafts/clock/App.tsx';
-    const source=label=>"import React from 'react';import {useWidget,useThemeStorage,useToolResource} from '@chatter/ui';export default function App(){const [n,,meta]=useThemeStorage('counter',7);const r=useToolResource('get_smart_devices',{}, {enabled:!!useWidget()?.instanceId?.startsWith('capture-')});const l=useWidget()?.layout??{width:0,height:0};return <section style={{position:'relative',width:'100%',height:'100%',minWidth:0,minHeight:0,overflow:'hidden',background:'var(--bg-secondary)'}}><b>"+label+"</b><span data-counter>{meta.ready?n:'loading'}</span><span data-resource>{r.data?.sample}</span><span data-size>{l.width}x{l.height}</span>{[['left','top','#00ffff'],['right','top','#ff00ff'],['left','bottom','#ffff00'],['right','bottom','#00ff00']].map(([x,y,c])=><i key={c} style={{position:'absolute',[x]:0,[y]:0,width:12,height:12,background:c}}/>)}</section>}";
+    const source=label=>"import React from 'react';import {useWidget,useThemeStorage,useToolResource} from '@chatter/ui';export default function App(){const [vp,setVp]=React.useState(window.innerHeight);React.useEffect(()=>{const resized=()=>setVp(window.innerHeight);window.addEventListener('resize',resized);return()=>window.removeEventListener('resize',resized)},[]);const [local,setLocal]=React.useState(0);const [n,,meta]=useThemeStorage('counter',7);const r=useToolResource('get_smart_devices',{}, {enabled:!!useWidget()?.instanceId?.startsWith('capture-')});const l=useWidget()?.layout??{width:0,height:0};return <section style={{position:'relative',width:'100%',height:'100%',minWidth:0,minHeight:0,overflow:'hidden',background:'var(--bg-secondary)'}}><b>"+label+"</b><button onClick={()=>setLocal(local+1)}>{local}</button><span data-counter>{meta.ready?n:'loading'}</span><span data-resource>{r.data?.sample}</span><span data-viewport>{vp}</span><span data-size>{l.width}x{l.height}</span>{[['left','top','#00ffff'],['right','top','#ff00ff'],['left','bottom','#ffff00'],['right','bottom','#00ff00']].map(([x,y,c])=><i key={c} style={{position:'absolute',[x]:0,[y]:0,width:12,height:12,background:c}}/>)}</section>}";
     fs.writeFileSync(file,source('Installed'));
     const delay=ms=>new Promise(r=>setTimeout(r,ms));
     async function run(){
@@ -103,6 +109,17 @@ try {
       testScope=scope;setNativeScope(scope);
       themeStorage.request(store.storageId(scope,instance.id),{operation:'set',key:'counter',value:9});
       fs.writeFileSync(file,source('Draft'));
+      fs.writeFileSync(__dirname+'/projects/.drafts/smart-home/App.tsx',source('Fresh'));
+      const draft=store.projects.readDraft('smart-home');
+      for (let i=1;i<=4;i++) store.projects.writeDraft({ ...draft, id:'extra-'+i, name:'Extra '+i });
+      assert.throws(()=>store.manage(scope,{action:'install',projectId:'smart-home',installedOnly:true}),/widget_not_installed/);
+      win.webContents.send('widgets:changed');
+      await req(repo+'/tests/fixtures/theme-widget-slots.cjs')({repo, win, instance, themeStorage, see, until, delay});
+      for (const added of store.load(scope).instances.filter(item=>item.id!==instance.id)) {
+        store.manage(scope,{action:'remove',id:added.id});
+      }
+      win.webContents.send('widgets:changed');
+      await until('window.widgetCatalog.length===1');
       const close=store.watch(()=>{win.webContents.send('widgets:changed');nativeWidgets.sync(scope,store.load(scope))});
       win.webContents.send('widgets:changed');
 

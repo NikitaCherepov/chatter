@@ -79,7 +79,8 @@ export type AppearanceDocumentPreview = { kind: 'pdf' | 'docx' | 'spreadsheet' |
 export type AppearanceDocumentPage = { source: string; width: number; height: number; page: number; pageCount: number };
 export type AppearanceComposerAction = { type: 'composerAction'; chatId: number; action: 'choose' | 'remove' | 'clear'; id?: string };
 export type AppearancePasteAction = { type: 'pasteAttachments'; chatId: number; files: { name: string; type: string; bytes: ArrayBuffer | null }[] };
-export type AppearanceShellAction = ThemeToolAction | AppearanceNavigationAction | AppearanceMessageAction | AppearanceSpeechAction | AppearanceReviewAction
+export type ThemeWidgetAction = { type: 'widgetAction'; action: 'add' | 'preview'; projectId: string; scopeId: string };
+export type AppearanceShellAction = ThemeWidgetAction | ThemeToolAction | AppearanceNavigationAction | AppearanceMessageAction | AppearanceSpeechAction | AppearanceReviewAction
   | ThemeAudioAction | {type:'themePreferences';patch:Partial<ThemeEffectsPreferences>}
   | AppearanceConfirmationRequest | AppearanceContentAction | AppearanceComposerAction | AppearancePasteAction | AppearanceChatMenuAction | AppearanceFolderMenuAction | AppearanceVoiceAction | AppearanceModelAction | AppearanceDiceAction | ThemeSettingsAction | NativeSettingsAction
   | ThemeNotificationAction | {type:'notificationPresentation';custom:boolean}
@@ -128,7 +129,25 @@ export function canReadAppearanceSpeechLevel(state: AppearanceShellState, sample
     && state.speech.messageId === sample.messageId && Number.isFinite(sample.level) && sample.level >= 0 && sample.level <= 1);
 }
 
+export type ThemeWidgetInfo = { id: string; projectId: string; name: string; width: number; height: number };
+export type ThemeWidgetProject = { id: string; name: string; installed: boolean; pending: boolean; unavailable: boolean };
+export type ThemeWidgetLibrary = {
+  projects: ThemeWidgetProject[];
+  loading: boolean;
+  adding: string | null;
+  error: string | null;
+  labels: Record<'title' | 'add' | 'preview' | 'update' | 'unavailable' | 'search' | 'nothingFound' | 'empty' | 'loading', string>;
+};
+
+export function canUseWidgetAction(library: ThemeWidgetLibrary | undefined, action: ThemeWidgetAction) {
+  const project = library?.projects.find(item => item.id === action.projectId);
+  return !!project && !library?.adding && !project.unavailable &&
+    (action.action === 'add' ? project.installed : !project.installed || project.pending);
+}
+
 export type AppearanceShellState = {
+  widgets?: ThemeWidgetInfo[];
+  widgetLibrary?: ThemeWidgetLibrary;
   widget?:{instanceId:string;projectId:string;layout:{placement:string;width:number;height:number;sizing?:'content'|'fixed';shape:'auto'|'horizontal'|'vertical'|'square'|'mini'};palette:Record<string,string>};
   notifications?:ThemeNotificationsState;
   themeEffects?:ThemeEffectsPreferences;
@@ -207,6 +226,12 @@ export function parseAppearanceShellAction(value: unknown): AppearanceShellActio
   if(input.type==='themeAudio')return parseThemeAudioAction(input);
   if(input.type==='themePreferences'){const patch=parseThemeEffectsPatch(input.patch);return patch?{type:'themePreferences',patch}:null;}
   if(input.type==='toolAction')return parseToolAction(input);
+  if (input.type === 'widgetAction') {
+    const { action, projectId, scopeId } = input;
+    if ((action !== 'add' && action !== 'preview') || typeof projectId !== 'string' ||
+      !/^[a-zA-Z0-9_-]{1,64}$/.test(projectId) || typeof scopeId !== 'string' || !scopeId || scopeId.length > 2048) return null;
+    return { type: 'widgetAction', action, projectId, scopeId };
+  }
   if (input.type === 'settingsAction') return parseThemeSettingsAction(input);
   if (input.type === 'openSettings') {
     if (input.sectionId === undefined && input.target === undefined) return { type: 'openSettings' };
@@ -325,6 +350,8 @@ export function canRunAppearanceAction(state: AppearanceShellState, action: Appe
   if(action.type==='notificationAction'){const item=state.notifications?.items.find(n=>n.id===action.id&&n.revision===action.revision);return !!item&&state.notifications?.scopeId===action.scopeId&&(action.action==='dismiss'?item.dismissible:item.actions.some(a=>a.id===action.action));}
   if(action.type==='themeAudio'||action.type==='themePreferences')return !!state.themeEffects;
   if(action.type==='toolAction')return canUseToolAction(state.tools,action);
+  if (action.type === 'widgetAction')
+    return !state.widget && state.scopeId === action.scopeId && canUseWidgetAction(state.widgetLibrary, action);
   if (action.type === 'settingsAction') return canUseThemeSettings(state.settings, action);
   if (action.type === 'openSettings') return !action.sectionId || Boolean(state.settings?.sections.some(section => section.id === action.sectionId));
   if (action.type === 'setDiceMode') return Boolean(state.dice?.enabled && state.dice.canControl !== false

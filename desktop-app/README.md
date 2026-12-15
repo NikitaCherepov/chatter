@@ -954,6 +954,9 @@ Both values are propagated through `SubagentContext` in `runner.ts` and applied 
 
 ## Theme and widget SDK
 
+- Applied shells can use `<WidgetPicker />` or `useWidgetLibrary()` to add a saved widget or review a draft. Keep the picker available with zero instances. New copies use the same installed version and per-account storage rules as Settings → Widgets.
+- Applied shells can arrange live in-app widgets with `useWidgets()` and `<WidgetViewport instanceId={item.id} />`. See `examples/tools/WidgetDesktop.tsx` for per-theme ordering. The trusted renderer moves the existing portal into a reserved child view. Keep native placement, storage and subscriptions with the owner. Never pass widget code or the child's window to a theme.
+
 - For drag handles, keyboard controls and reordering in themes and widgets, use `SortableList` from `@chatter/ui`. The isolated runtime and widget host both load the dnd-kit implementation on demand. See `examples/dnd/SortableList.tsx` and `examples/tools/ToolDesktop.tsx`.
 - Applied themes use `useLocalAsset('scene.model')` with `choose('glb')`, `choose('image')`, `choose('hdr')` and `remove()`. Bind the account at the trusted owner. One private copy per slot lives under `theme-state/local-assets` for that server, account and theme ID, outside project exports. Previews and widgets get no personal files. Bundled resources still use `assetSource`.
 

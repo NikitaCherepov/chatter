@@ -9,6 +9,11 @@ import type { LocalSpeechProcessId, DownloadableSpeechId } from './local-speech-
 ipcRenderer.on('renderer:probe', (_event, sequence: number) => ipcRenderer.send('renderer:alive', sequence));
 
 contextBridge.exposeInMainWorld('electronAPI', {
+  onThemeWidgetSlot: (callback: (event: import('./theme-widget-slots').WidgetSlotEvent) => void) => {
+    const listener = (_event: unknown, value: import('./theme-widget-slots').WidgetSlotEvent) => callback(value);
+    ipcRenderer.on('widgets:theme-slot', listener);
+    return () => ipcRenderer.removeListener('widgets:theme-slot', listener);
+  },
   configureSpeechWarmup: (settings: import('./speech-warmup').SpeechWarmupSettings) =>
     ipcRenderer.invoke('tts:configure-warmup', settings),
   listLocalSpeechModels: () => ipcRenderer.invoke('tts:list-local-models'),

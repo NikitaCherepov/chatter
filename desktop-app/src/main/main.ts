@@ -2092,7 +2092,10 @@ function createWindow() {
     onStateChange: state => themeToolHosts.broadcast('youtube-music:state', state),
   });
 
-  const paneHost = configureChatWindows(mainWindow, openExternalHttpUrl, getAppIconPath(), host => chatterBrowser?.releaseHost(host));
+  const widgetWindow = mainWindow;
+  const widgetContents = widgetWindow.webContents;
+  const paneHost = configureChatWindows(mainWindow, openExternalHttpUrl, getAppIconPath(),
+    host => chatterBrowser?.releaseHost(host), frame => interactivePreviews.widgetSlot(widgetContents, frame));
 
   mainWindow.webContents.on('will-navigate', (event, url) => {
     if (isTrustedRendererUrl(url)) return;
@@ -2116,8 +2119,6 @@ function createWindow() {
     }
   });
 
-  const widgetWindow = mainWindow;
-  const widgetContents = widgetWindow.webContents;
   const syncWidgetVisibility = () => embeddedWidgets.setVisibility(widgetContents, widgetWindow.isVisible() && !widgetWindow.isMinimized());
   widgetWindow.on('show', syncWidgetVisibility).on('hide', syncWidgetVisibility).on('minimize', syncWidgetVisibility).on('restore', syncWidgetVisibility);
   syncWidgetVisibility();

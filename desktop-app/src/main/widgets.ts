@@ -383,7 +383,9 @@ export class WidgetStore {
     }
     if (command?.action === 'install' || command?.action === 'apply') {
       const saved = this.projects.load().appearance.profiles.find(item => item.id === command.projectId);
-      const profile = command.installedOnly && saved ? saved : this.projects.readDraft(command.projectId);
+      // A stale catalog must never turn “add installed” into publishing a draft.
+      const profile = command.installedOnly ? saved : this.projects.readDraft(command.projectId);
+      if (!profile) throw Error('widget_not_installed');
       if (command.action === 'apply' && command.version !== draftVersion(profile)) throw Error('widget_draft_changed');
       const installed = this.projects.load().appearance.profiles.find((item) => item.id === profile.id);
       if (!isDeepStrictEqual(profile, installed)) {

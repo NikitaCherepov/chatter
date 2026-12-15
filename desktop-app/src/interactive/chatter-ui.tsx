@@ -5,6 +5,8 @@ export {useRuntimeAction,useRuntimeResource,useTool,useToolResource,useToolCatal
 export {useNotifications} from './notifications-sdk';
 export type {ThemeNotification,ThemeNotificationsState} from './notifications-sdk';
 export {useTools,useToolWindow,useToolViewport,ToolViewport} from './tool-surfaces-sdk';
+export {useWidgets, useWidgetLibrary, WidgetPicker, WidgetViewport} from './widget-surfaces-sdk';
+export type {ThemeWidgetInfo, ThemeWidgetProject, ThemeWidgetLibrary} from '../main/appearance-shell-types';
 export type {ToolKind,ToolInstance,ThemeToolsState} from './tool-surfaces-sdk';
 export * from './settings-integrations-sdk';
 export {useThemeTools} from './custom-tools-sdk';

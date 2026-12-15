@@ -48,7 +48,7 @@ export function useDetachedWindows() {
   return { ids, windows: windows.current, open, close };
 }
 
-function syncAppearance(child: Window) {
+export function syncAppearance(child: Window) {
   const doc = child.document;
   const theme = () => {
     const root = document.documentElement;

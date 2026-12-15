@@ -9,6 +9,7 @@ declare global {
   interface Window {
     electronAPI: {
       allowParallelSpeech: (model: LocalSpeechProcessId) => Promise<boolean>;
+      onThemeWidgetSlot: (callback: (event: import('../../main/theme-widget-slots').WidgetSlotEvent) => void) => () => void;
       onEmbeddedWidgetVisibility: (callback:(event:{token:string;visible:boolean})=>void)=>()=>void;
       sendWidgetNativeCommand: (token: string, command: import('../../main/widget-native-tools-types').WidgetNativeCommand) => Promise<void>;
       onWidgetNativeEvent: (callback: (event: import('../../main/widget-native-tools-types').WidgetNativeEvent) => void) => () => void;

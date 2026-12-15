@@ -1,13 +1,9 @@
 import * as React from 'react';
 import { useChatterState } from './chatter-state';
+import { measureSurface } from './surface-geometry';
 import type { ToolKind, ThemeToolPlacement } from '../main/tool-surfaces-types';
 export type { ToolKind, ToolInstance, ThemeToolsState } from '../main/tool-surfaces-types';
 const api = () => (window as any).chatter;
-const parentElement = (element: Element): HTMLElement | null => {
-  if (element.parentElement) return element.parentElement;
-  const root = element.getRootNode();
-  return root instanceof ShadowRoot ? root.host as HTMLElement : null;
-};
 /** Catalog and live instances; opening does not mount or impose any window markup. */
 export function useTools() {
   const state = useChatterState({ select: s => ({ tools: s.tools }) });
@@ -78,70 +74,10 @@ export function useToolViewport(id: ToolKind, options: { enabled?: boolean } = {
       const el = ref.current,
         ctx = live.current;
       if (el && ctx.instance?.presentation === 'theme') {
-        const rect = el.getBoundingClientRect();
-        const owner = el.ownerDocument;
-        const viewport = owner.defaultView;
-        const root = el.getRootNode() as Document | ShadowRoot;
-        let left = Math.max(0, rect.left),
-          top = Math.max(0, rect.top),
-          right = Math.min(viewport?.innerWidth ?? 0, rect.right),
-          bottom = Math.min(viewport?.innerHeight ?? 0, rect.bottom);
-        let visible =
-          ctx.enabled &&
-          !ctx.instance.minimized &&
-          el.getClientRects().length > 0 &&
-          getComputedStyle(el).visibility !== 'hidden';
-        for (let parent = parentElement(el); parent; parent = parentElement(parent)) {
-          const style = getComputedStyle(parent);
-          if (
-            parent.hasAttribute('data-chatter-sorting') ||
-            style.display === 'none' ||
-            style.visibility === 'hidden' ||
-            Number(style.opacity) === 0
-          )
-            visible = false;
-          const b = parent.getBoundingClientRect();
-          if (/hidden|clip|scroll|auto/.test(style.overflowX)) {
-            left = Math.max(left, b.left + parent.clientLeft);
-            right = Math.min(right, b.left + parent.clientLeft + parent.clientWidth);
-          }
-          if (/hidden|clip|scroll|auto/.test(style.overflowY)) {
-            top = Math.max(top, b.top + parent.clientTop);
-            bottom = Math.min(bottom, b.top + parent.clientTop + parent.clientHeight);
-          }
-        }
-        // Native child views sit above DOM. Suspend covered slots so menus and window chrome stay clickable.
-        const layers = '[data-chatter-tool-overlay],[role="dialog"][aria-modal="true"],[role="menu"],[data-chatter-tool-frame],:popover-open';
-        const occluded = [...new Set([
-          ...owner.querySelectorAll<HTMLElement>(layers),
-          ...root.querySelectorAll<HTMLElement>(layers),
-          ...[...owner.querySelectorAll<HTMLElement>('[data-embedded-widget]')].flatMap(widget =>
-            [...(widget.shadowRoot?.querySelectorAll<HTMLElement>(':popover-open') ?? [])]),
-        ])].some((layer) => {
-          if (layer.contains(el) || !layer.getClientRects().length) return false;
-          const other = layer.dataset.chatterToolFrame;
-          if (other) {
-            const window = ctx.tools.instances.find((item) => item.id === other);
-            if (!window || window.order <= ctx.instance!.order || window.minimized) return false;
-          }
-          const style = getComputedStyle(layer);
-          if (style.visibility === 'hidden' || Number(style.opacity) === 0) return false;
-          const box = layer.getBoundingClientRect();
-          return box.right > left && box.left < right && box.bottom > top && box.top < bottom;
-        });
-        setCovered((previous) => (previous === occluded ? previous : occluded));
-        const p: ThemeToolPlacement = {
-          scopeId: ctx.tools.scopeId!,
-          id,
-          bounds: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
-          clip: {
-            x: left,
-            y: top,
-            width: Math.max(0, right - left),
-            height: Math.max(0, bottom - top),
-          },
-          visible: visible && !occluded && right > left && bottom > top,
-        };
+        const { occluded, ...geometry } = measureSurface(el, ctx.enabled && !ctx.instance.minimized,
+          ctx.tools.instances, ctx.instance.order);
+        setCovered(previous => previous === occluded ? previous : occluded);
+        const p: ThemeToolPlacement = { scopeId: ctx.tools.scopeId!, id, ...geometry };
         const key = JSON.stringify(p) + devicePixelRatio;
         if (key !== last) {
           last = key;

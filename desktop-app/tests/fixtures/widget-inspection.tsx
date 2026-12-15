@@ -11,6 +11,10 @@ import { initializeTheme } from '../../src/renderer/lib/theme';
 import { WidgetCaptureApp } from '../../src/renderer/WidgetCaptureApp';
 import { widgetShellState } from '../../src/renderer/lib/widget-shell-state';
 import { WidgetsHost } from '../../src/renderer/components/WidgetsHost';
+import { WindowChoices } from '../../src/renderer/components/ChatWindowPicker';
+import { usePaneWidgets } from '../../src/renderer/components/WidgetPane';
+import { themeWidgetCatalog, useThemeWidgetLibrary } from '../../src/renderer/lib/theme-widget-slots';
+import { DndContext } from '@dnd-kit/core';
 import { NativeWidgetApp } from '../../src/renderer/NativeWidgetApp';
 initializeTheme();
 await i18next.use(initReactI18next).init({ lng: 'ru', resources: { ru: { translation: translations } } });
@@ -27,6 +31,17 @@ function Fixture() {
       close: () => openWidgetPreview(null),
     };
   }, [widgets.scope]);
-  return <WidgetsHost bridge={bridge} />;
+  const panes = usePaneWidgets(widgets.data);
+  const { library, handle } = useThemeWidgetLibrary(widgets, 'owner-scope');
+  React.useLayoutEffect(() => {
+    (window as any).widgetCatalog = themeWidgetCatalog(panes.values());
+    (window as any).widgetLibrary = library;
+    return (window as any).electronAPI.onAppearanceAction(({ action }: any) => {
+      if (action.type === 'widgetAction') void handle(action);
+    });
+  }, [panes, library, handle]);
+  return <DndContext><WindowChoices.Provider value={{ widgets: panes, openIds: [] } as any}>
+    <WidgetsHost bridge={bridge} />
+  </WindowChoices.Provider></DndContext>;
 }
 createRoot(document.getElementById('root')!).render(location.search.includes('widgetCapture') ? <WidgetCaptureApp /> : location.search.includes('nativeWidget') ? <NativeWidgetApp /> : <QueryClientProvider client={new QueryClient()}><Fixture /></QueryClientProvider>);

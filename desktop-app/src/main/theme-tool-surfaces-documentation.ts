@@ -6,6 +6,38 @@ Read tool-surfaces-sdk.d.ts and tool-surfaces-types.d.ts for types. Optional wor
 examples/tools/ToolDesktop.tsx with ToolFrame.tsx and global.css. The example uses SortableList
 to arrange live tool windows. Only their order is saved. Opening a tool still takes a user gesture.
 
+## Live installed widgets in a theme
+
+Import WidgetPicker, useWidgets and WidgetViewport from @chatter/ui. See examples/tools/WidgetDesktop.tsx.
+Render <WidgetPicker/> even when there are no live widgets. It lists the local library,
+supports search in long lists and opens Chatter's own preview before a draft can be applied.
+The picker is available only in the applied shell.
+
+For custom UI use const library = useWidgetLibrary(). Each project in library.projects
+has {id,name,installed,pending,unavailable}. Disable unavailable items. For installed
+projects call library.add(project.id) to add another independent copy of the saved version.
+Use library.preview(project.id) for a new draft or pending update. Only the user can apply it.
+Call directly from a click, Enter or Space handler, once per gesture. The boolean indicates
+whether the request was accepted. Show library.loading, library.adding (project id or null)
+and library.error. New instances appear in useWidgets() automatically. A project's id
+identifies the design. Each live copy has its own instance id and its own preferences.
+
+useWidgets() returns an array of {id,projectId,name,width,height} for expanded in-app instances.
+It can start empty. Desktop, taskbar, tray and collapsed widgets stay under user control.
+Only applied shells receive live widgets. Keep placeholders in gallery and draft previews.
+useWidget() singular describes the current widget when writing widget code.
+
+Render <WidgetViewport instanceId={item.id} style={{height:180}}/> inside any layout.
+Use the instance id as the React key. Height defaults to the saved widget height.
+The same live widget moves into a rectangular viewport. Its storage and controls stay with
+Chatter. A second viewport for the same id waits and has data-widget-busy. Unknown ids
+have data-widget-unavailable. Unmount or pass enabled={false} to release the slot.
+Menus and scrolling use the same clipping rules as tools below. Mark custom overlays
+with data-chatter-tool-overlay. Use an outer drag handle. Widget contents handle their own input.
+
+Save order and visibility with useThemeStorage in each theme. Do not copy widget code,
+change native placement or cache widget data. Look up current instances on every render.
+
 ## Catalog and lifecycle
 
 useTools() returns catalog, instances, scopeId, ready and open/close/minimize/restore/focus.
@@ -90,6 +122,24 @@ The React hook handles those details automatically. Geometry is host-validated; 
 permission to open an unlisted tool or create unbounded trusted views.
 `;
 export const TOOL_SURFACES_EXAMPLES: Record<string, string> = {
+  'WidgetDesktop.tsx': `import React from 'react';
+import {SortableList,WidgetPicker,WidgetViewport,useThemeStorage,useWidgets} from '@chatter/ui';
+
+export default function WidgetDesktop(){
+  const widgets=useWidgets();
+  const [order,setOrder,storage]=useThemeStorage<string[]>('widgets.order',[]);
+  const rank=(id:string)=>order.includes(id)?order.indexOf(id):order.length;
+  const items=[...widgets].sort((a,b)=>rank(a.id)-rank(b.id));
+  return <section style={{display:'grid',gap:12}}>
+    <WidgetPicker/>
+    <SortableList layout="grid" items={items} getKey={item=>item.id}
+      handleLabel={item=>'Move '+item.name}
+      onReorder={next=>setOrder(next.map(item=>item.id))}
+      renderItem={item=><WidgetViewport instanceId={item.id} aria-label={item.name}/>}/>
+    {storage.error&&<p role="status">Could not save widget order.</p>}
+  </section>;
+}
+`,
   'ToolDesktop.tsx': `import React from 'react';
 import {Button,SortableList,useTools,useThemeStorage,type ToolKind} from '@chatter/ui';
 import ToolFrame from './ToolFrame';

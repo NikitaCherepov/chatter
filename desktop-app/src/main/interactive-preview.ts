@@ -3,7 +3,8 @@ import { boundedCustomToolJson, parseCustomToolRegistration, type CustomToolRegi
 import { parseRuntimeResourceEvent } from './runtime-services-types';
 import {InteractiveSample} from './interactive-sample';
 import { appearanceConversation, canReadAppearanceSpeechLevel, type AppearanceSpeechLevel } from './appearance-shell-types';
-import { parseToolPlacement, type ThemeToolPlacement } from './tool-surfaces-types';
+import { parseSurfacePlacement, parseToolPlacement, type SurfacePlacement, type ThemeToolPlacement } from './tool-surfaces-types';
+import { ThemeWidgetSlots } from './theme-widget-slots';
 import type { ThemeToolHosts } from './theme-tool-hosts';
 import { BrowserWindow, session, net, View, WebContentsView, type WebContents, type Session } from 'electron';
 import { randomUUID } from 'node:crypto';
@@ -24,6 +25,8 @@ import {THEME_AI_TIMEOUT_MS,type ThemeAiEvent} from './theme-ai-types';
 type Entry = {
   id: string; host: BrowserWindow; owner: WebContents; clip: View; view: WebContentsView;
   toolPlacements:Map<string,ThemeToolPlacement>;
+  widgetPlacements: Map<string, SurfacePlacement>;
+  widgetSlots?: ThemeWidgetSlots;
   visible: boolean; timer?: ReturnType<typeof setInterval>; deadline?: ReturnType<typeof setTimeout>;
   runtimeVisible?:boolean;
   ready?:boolean;
@@ -36,7 +39,7 @@ type Entry = {
   isolated: Session;
   expanded?: boolean;
   dark?: boolean;
-  appearance?: { state?: AppearanceShellState; window: number; count: number; handlesNavigation?: boolean; handlesConfirmations?: boolean };
+  appearance?: { applied: boolean; state?: AppearanceShellState; window: number; count: number; handlesNavigation?: boolean; handlesConfirmations?: boolean };
   cleanup: () => void;
   imageRequests: Map<string, { request: AppearanceImageRequest; controller: AbortController; resolve: (url: string | null) => void }>;
   imageLoads: Set<Promise<void>>;
@@ -188,9 +191,12 @@ export class InteractivePreviews {
     clip.setVisible(Boolean(input.galleryOnly || inspectionSize));
     const gone = () => this.remove(id);
     const entry: Entry = { id, inspection: Boolean(inspectionSize), sampleActions: inspectionSize ? [] : undefined, sample: !!sample, host, owner, clip, view, isolated, visible: false,toolPlacements:new Map(),
+      widgetPlacements: new Map(),
       imageRequests: new Map(), imageLoads: new Set(), documentRequests: new Map(),
       cleanup: () => { owner.removeListener('destroyed', gone); } };
-    if (input.bridge) entry.appearance = { window: Date.now(), count: 0 };
+    if (input.bridge) entry.appearance = {
+      applied: !!input.localAssetAccount && !!input.themeId && !sample, window: Date.now(), count: 0,
+    };
     if (input.galleryOnly) entry.thumbnail = { mode: input.dark ? 'dark' : 'light', project: input.project!, key: input.thumbnailKey! };
     this.entries.set(id, entry);
     owner.once('destroyed', gone);
@@ -250,6 +256,22 @@ export class InteractivePreviews {
         return;
       }
       if(channel==='appearance-shell:hover'){if(typeof value==='boolean')this.emit(entry,'ready',{hovered:value&&entry.visible});return;}
+      if (channel === 'appearance-shell:widget-place') {
+        const state = entry.appearance.state;
+        if (!state?.widgets?.length || !state.scopeId || !input.themeId || sample) return;
+        const p = parseSurfacePlacement(value, (id): id is string =>
+          state.widgets!.some(widget => widget.id === id));
+        if (p && p.scopeId === state.scopeId) {
+          if (!p.visible && !p.bounds.width && !p.bounds.height) {
+            entry.widgetPlacements.delete(p.id);
+            entry.widgetSlots?.release(p.id);
+          } else {
+            entry.widgetPlacements.set(p.id, p);
+            this.syncWidget(entry, p);
+          }
+        }
+        return;
+      }
       if (channel === 'appearance-shell:tool-place') {
         const placement = parseToolPlacement(value);
         const tools = entry.appearance.state?.tools;
@@ -357,6 +379,7 @@ export class InteractivePreviews {
       const action = parseAppearanceShellAction(value);
       const bridge = entry.appearance;
       if (!action || !bridge.state) return;
+      if (action.type === 'widgetAction' && (!bridge.applied || !entry.runtimeVisible)) return;
       if (!canRunAppearanceAction(bridge.state, action)) return;
       if (action.type === 'settingsAction' && action.action === 'cancelRequests') {
         for (const [requestId, pending] of entry.documentRequests) if (pending.request.method === 'settings'
@@ -453,7 +476,7 @@ export class InteractivePreviews {
     entry.visible = !!payload.visible && width > 0 && height > 0 && b.width > 0 && b.height > 0;
     entry.clip.setVisible(entry.visible);
     this.notifyVisibility(entry);
-    if (!entry.visible){this.tools?.hide(entry.id);return;}
+    if (!entry.visible){this.tools?.hide(entry.id);entry.widgetSlots?.release();return;}
     entry.clip.setBounds({ x, y, width, height });
     entry.view.setBounds({ x: Math.round(b.x * factor) - x, y: Math.round(b.y * factor) - y,
       width: Math.max(1, Math.min(5000, Math.round(b.width * factor))),
@@ -488,8 +511,17 @@ export class InteractivePreviews {
     const entry = this.entries.get(id);
     if (!entry?.appearance || entry.owner !== owner || !state || !Array.isArray(state.chats)
         || !Array.isArray(state.sections)) return;
+    // A previous preview can still be mounted while the applied shell starts up.
+    if (!entry.appearance.applied && (state.widgets || state.widgetLibrary))
+      state = { ...state, widgets: undefined, widgetLibrary: undefined };
     const resetLegacyNavigation = entry.appearance.state?.view === 'conversation'
       && state.view === 'home' && !entry.appearance.handlesNavigation;
+    for (const [widgetId, p] of entry.widgetPlacements) {
+      if (p.scopeId !== state.scopeId || !state.widgets?.some(widget => widget.id === widgetId)) {
+        entry.widgetPlacements.delete(widgetId);
+        entry.widgetSlots?.release(widgetId);
+      }
+    }
     const toolsChanged = JSON.stringify(entry.appearance.state?.tools) !== JSON.stringify(state.tools);
     if (entry.appearance.state?.tools?.scopeId !== state.tools?.scopeId) {
       this.tools?.release(entry.id);
@@ -515,31 +547,52 @@ export class InteractivePreviews {
       entry.view.webContents.send('appearance-shell:state', state);
   }
 
+  widgetSlot(owner: WebContents, frame: string) {
+    for (const entry of this.entries.values()) {
+      if (entry.owner !== owner || !entry.visible) continue;
+      const response = entry.widgetSlots?.open(frame);
+      if (response) return response;
+    }
+  }
+
+  private projectSurface<T extends string>(entry: Entry, placement: SurfacePlacement<T>, factor: number): SurfacePlacement<T> {
+    const viewport = entry.view.getBounds(), clip = entry.clip.getBounds();
+    const bounds = {
+      x: viewport.x + placement.bounds.x * factor,
+      y: viewport.y + placement.bounds.y * factor,
+      width: placement.bounds.width * factor,
+      height: placement.bounds.height * factor,
+    };
+    const x = Math.max(0, viewport.x + placement.clip.x * factor);
+    const y = Math.max(0, viewport.y + placement.clip.y * factor);
+    const right = Math.min(clip.width, viewport.x + (placement.clip.x + placement.clip.width) * factor);
+    const bottom = Math.min(clip.height, viewport.y + (placement.clip.y + placement.clip.height) * factor);
+    return {
+      scopeId: placement.scopeId, id: placement.id, bounds,
+      clip: { x, y, width: Math.max(0, right - x), height: Math.max(0, bottom - y) },
+      visible: placement.visible && entry.visible && entry.host.isVisible() && !entry.host.isMinimized(),
+    };
+  }
+
+  private syncWidget(entry: Entry, placement: SurfacePlacement) {
+    if (!entry.visible) return;
+    const factor = entry.owner.getZoomFactor();
+    entry.widgetSlots ??= new ThemeWidgetSlots(entry.owner, entry.clip);
+    entry.widgetSlots.place(this.projectSurface(entry, placement, factor), factor);
+  }
+
   private syncTools(entry: Entry) {
+    for (const p of entry.widgetPlacements.values()) this.syncWidget(entry, p);
     const state = entry.appearance?.state?.tools;
     if (!state || !this.tools) return;
     const factor = entry.owner.getZoomFactor();
-    const viewport = entry.view.getBounds(), clip = entry.clip.getBounds();
     for (const [id, placement] of entry.toolPlacements) {
       if (!state.instances.some(instance => instance.id === id)) {
         entry.toolPlacements.delete(id);
         continue;
       }
-      const bounds = {
-        x: viewport.x + placement.bounds.x * factor,
-        y: viewport.y + placement.bounds.y * factor,
-        width: placement.bounds.width * factor,
-        height: placement.bounds.height * factor,
-      };
-      const x = Math.max(0, viewport.x + placement.clip.x * factor);
-      const y = Math.max(0, viewport.y + placement.clip.y * factor);
-      const right = Math.min(clip.width, viewport.x + (placement.clip.x + placement.clip.width) * factor);
-      const bottom = Math.min(clip.height, viewport.y + (placement.clip.y + placement.clip.height) * factor);
-      this.tools.place(entry.id, entry.view.webContents, entry.host, entry.clip, state, {
-        scopeId: state.scopeId, id: placement.id, bounds,
-        clip: { x, y, width: Math.max(0, right - x), height: Math.max(0, bottom - y) },
-        visible: placement.visible && entry.visible && entry.host.isVisible() && !entry.host.isMinimized(),
-      }, factor);
+      this.tools.place(entry.id, entry.view.webContents, entry.host, entry.clip, state,
+        this.projectSurface(entry, placement, factor), factor);
     }
   }
   private notifyVisibility(entry:Entry,force=false){
@@ -722,6 +775,7 @@ export class InteractivePreviews {
     this.customTools.delete(id);
     for(const [requestId,pending] of this.customCalls)if(pending.entryId===id){clearTimeout(pending.timer);pending.reject(Error('theme_tool_unavailable'));this.customCalls.delete(requestId);}
     this.tools?.release(id);
+    entry.widgetSlots?.release();
     for (const pending of entry.imageRequests.values()) { pending.controller.abort(); pending.resolve(null); }
     for (const pending of entry.documentRequests.values()) {
       clearTimeout(pending.timer);

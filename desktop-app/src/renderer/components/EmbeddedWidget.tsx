@@ -77,6 +77,7 @@ export function EmbeddedWidget(props: {
   onReady?: () => void;
   fitContent?: boolean;
   fillShape?: boolean;
+  hostSize?: { width: number; height: number };
   onContentHeight?: (height: number) => void;
   onContentSize?: (size: { width: number; height: number }) => void;
 }) {
@@ -93,6 +94,7 @@ export function EmbeddedWidget(props: {
   const runtime = React.useRef<{
     emit: (channel: string, value: unknown) => void;
     measure: () => void;
+    resize: (size: { width: number; height: number }) => void;
     publishSpeechLevel: () => void;
     refresh: () => void;
   }>(undefined);
@@ -120,8 +122,14 @@ export function EmbeddedWidget(props: {
       if (contentMeasure) {
         contentMeasure.close();
         contentMeasure = undefined;
-        contentObserver.observe(body);
       }
+      // Fixed-size widgets follow their host and can move to another document.
+      // Only a host that requests content height needs to observe the inner body.
+      if (!current.current.fitContent || !current.current.onContentHeight) {
+        contentObserver.disconnect();
+        return;
+      }
+      contentObserver.observe(body);
       if (!measureFrame) measureFrame = requestAnimationFrame(() => {
         measureFrame = 0;
         if (current.current.fitContent && !current.current.onContentSize)
@@ -131,8 +139,7 @@ export function EmbeddedWidget(props: {
     const contentObserver = new ResizeObserver(() => {
       if (!current.current.onContentSize) scheduleMeasure();
     });
-    if (current.current.onContentSize) scheduleMeasure();
-    else contentObserver.observe(body);
+    scheduleMeasure();
     let disposed = false,
       token: string | undefined;
     let environment: ReturnType<typeof createWidgetEnvironment> | undefined,
@@ -220,6 +227,7 @@ export function EmbeddedWidget(props: {
     };
     runtime.current = {
       measure: scheduleMeasure,
+      resize: size => environment?.resize(size),
       publishSpeechLevel,
       refresh,
       emit: (channel, value) =>
@@ -272,6 +280,7 @@ export function EmbeddedWidget(props: {
         prepared.assets,
         fail,
         !!current.current.onContentSize,
+        current.current.hostSize,
       );
       // Native widgets have no chat history. Only workspace widgets need
       // Markdown reference checks for access to message images.
@@ -419,6 +428,9 @@ export function EmbeddedWidget(props: {
     runtime.current?.emit("appearance-shell:state", state);
     runtime.current?.publishSpeechLevel();
   }, [state]);
+  React.useLayoutEffect(() => {
+    if (props.hostSize) runtime.current?.resize(props.hostSize);
+  }, [props.hostSize]);
   React.useLayoutEffect(() => { runtime.current?.measure(); }, [props.fitContent, props.visible, !!props.onContentHeight, !!props.onContentSize]);
   React.useEffect(
     () => { runtime.current?.refresh(); runtime.current?.emit("appearance-shell:visibility", props.visible); runtime.current?.publishSpeechLevel(); },

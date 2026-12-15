@@ -58,6 +58,8 @@ import { WidgetUpdateButton } from './WidgetUpdateButton';
 import { openWidgetPreview } from '../lib/widget-preview';
 import { WidgetCaptureController } from './WidgetCaptureController';
 import { WidgetWorkspaceContext } from "../lib/widget-workspace-context";
+import { createPaneHost } from './PaneSlot';
+import { mountThemeWidget, useThemeWidgetSlots } from '../lib/theme-widget-slots';
 
 type WidgetHostProps = { bridge?: WidgetWorkspace; loadWidgets?: boolean };
 
@@ -76,6 +78,7 @@ function WidgetsHostContent({ loadWidgets }: { loadWidgets: boolean }) {
   // Read the optimistic layout in the same render that removes the drag preview.
   const widgets = useWidgets(loadWidgets);
   const workspace = React.useContext(WindowChoices)!;
+  const themeSlots = useThemeWidgetSlots();
   const inPane = (id: string) => workspace.openIds.includes(widgetPaneId(id));
   const { user } = useAuth();
   const { t } = useTranslation();
@@ -212,6 +215,7 @@ function WidgetsHostContent({ loadWidgets }: { loadWidgets: boolean }) {
             key={widgets.scope + ":" + instance.id}
             instance={instance}
             host={widget.host}
+            themeSlot={themeSlots.get(instance.id)?.child}
             pane={inPane(instance.id)}
             onDock={() => workspace.dockTool(widgetPaneId(instance.id))}
             onDetach={point => workspace.detach(widgetPaneId(instance.id), instance.name, point)}
@@ -325,7 +329,7 @@ function WidgetsHostContent({ loadWidgets }: { loadWidgets: boolean }) {
   );
 }
 function WidgetWindow({
-  instance, host, pane, onDock, onDetach,
+  instance, host, pane: workspacePane, themeSlot, onDock, onDetach,
   profile,
   pending,
   scope,
@@ -339,6 +343,7 @@ function WidgetWindow({
   instance: WidgetInstance;
   host: HTMLElement;
   pane: boolean;
+  themeSlot?: Window;
   onDock: () => void;
   onDetach: (point?: { x: number; y: number }) => void;
   profile: AppearanceProfile;
@@ -366,14 +371,16 @@ function WidgetWindow({
       width: instance.width,
       height: instance.height,
     });
+  // Keep the React portal target independent of both the workspace pane and the theme.
+  const [surface] = useState(createPaneHost);
+  const pane = workspacePane || !!themeSlot;
   const inPanel = !pane && instance.placement === "panel";
   useLayoutEffect(() => {
-    if (pane) return;
-    // Keep the live surface inside the scrollable panel so it receives pointer events.
-    const parent = inPanel ? anchors.get(instance.id) : document.body;
-    parent?.appendChild(host);
-    return () => { if (host.parentElement === parent) host.remove(); };
-  }, [pane, host, inPanel, anchors, instance.id]);
+    if (themeSlot && !themeSlot.closed) return mountThemeWidget(themeSlot, surface);
+    const parent = workspacePane ? host : inPanel ? anchors.get(instance.id) : document.body;
+    parent?.appendChild(surface);
+    return () => { if (surface.parentElement === parent) surface.remove(); };
+  }, [surface, themeSlot, workspacePane, host, inPanel, anchors, instance.id]);
   const inline = !pane && (WIDGET_DOCKS as readonly string[]).includes(
     instance.placement,
   );
@@ -479,10 +486,12 @@ function WidgetWindow({
     anchorBounds?.width,
     anchorBounds?.height,
   ]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const node = contentBox.current;
     if (!node) return;
-    const observer = new ResizeObserver(([entry]) => {
+    // Disconnect before moving between documents, then measure in the destination.
+    const Observer = node.ownerDocument.defaultView?.ResizeObserver ?? ResizeObserver;
+    const observer = new Observer(([entry]) => {
       if (!entry) return;
       const next = {
         width: Math.round(entry.contentRect.width),
@@ -494,7 +503,7 @@ function WidgetWindow({
     });
     observer.observe(node);
     return () => observer.disconnect();
-  }, [instance.collapsed]);
+  }, [instance.collapsed, themeSlot]);
   useEffect(() => {
     const update = () => {
       setViewport({ width: innerWidth, height: innerHeight });
@@ -684,10 +693,10 @@ function WidgetWindow({
         data-editing={editing}
         onPointerEnter={() => !pane && hover(true)}
         onPointerLeave={() => hover(false)}
-        onContextMenu={widgetContextMenu}
+        onContextMenu={themeSlot ? undefined : widgetContextMenu}
         tabIndex={0}
         aria-label={instance.name}
-        onKeyDown={widgetMenuKeyDown}
+        onKeyDown={themeSlot ? undefined : widgetMenuKeyDown}
         onFocus={event => { if (event.target.matches(":focus-visible")) hover(true, "focus"); }}
         onBlur={event => {
           if (!event.currentTarget.contains(event.relatedTarget) && !toolbarBox.current?.contains(event.relatedTarget))
@@ -750,13 +759,14 @@ function WidgetWindow({
                   onNotificationAction={action => themeNotifications.execute(action)}
                   visible={visible}
                   onFailure={setError}
+                  hostSize={measured}
                   fillShape
                 />
               )
             )}
           </div>
         )}
-      </section>, host)}
+      </section>, surface)}
       <AnimatePresence>{menu && <WidgetPlacementMenu
         anchor={menu}
         placement={pane ? "workspace" : instance.placement}

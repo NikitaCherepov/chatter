@@ -990,7 +990,15 @@ export type Labels=Record<LabelKey,string>&Partial<Record<string,string>>;
 export type ChatMenuAction='rename'|'downloadDocx'|'move'|'setBotHidden'|'delete'|'leave';
 export type FolderMenuAction='create'|'rename'|'delete';
 export type MenuItem={id:string;label:string;disabled:boolean;dangerous:boolean;requiresConfirmation:boolean};
+export type ThemeWidgetInfo = { id:string; projectId:string; name:string; width:number; height:number };
+export type ThemeWidgetProject = {id:string;name:string;installed:boolean;pending:boolean;unavailable:boolean};
+export type ThemeWidgetLibrary = {
+  projects:ThemeWidgetProject[]; loading:boolean; adding:string|null; error:string|null;
+  labels:Record<'title'|'add'|'preview'|'update'|'unavailable'|'search'|'nothingFound'|'empty'|'loading',string>;
+};
 export type ThemeState = {
+  widgets?:ThemeWidgetInfo[];
+  widgetLibrary?:ThemeWidgetLibrary;
   notifications?:import('./theme-notifications-types').ThemeNotificationsState;
   themeEffects?:import('./theme-effects-types').ThemeEffectsPreferences;
   themeAudio?:import('./theme-effects-types').ThemeAudioState;
@@ -1026,6 +1034,9 @@ export interface ThemeAPI {
   changeLocalAsset(key:string,operation:'glb'|'image'|'hdr'|'remove'):Promise<boolean>;
   requestThemeStorage(request:import('./theme-storage-types').ThemeStorageRequest):Promise<import('./theme-storage-types').ThemeStorageSnapshot>;
   subscribeThemeStorage(listener:(snapshot:import('./theme-storage-types').ThemeStorageSnapshot)=>void):()=>void;
+  addWidget(scopeId:string,projectId:string):boolean;
+  previewWidget(scopeId:string,projectId:string):boolean;
+  placeWidgetSurface(placement:import('./tool-surfaces-types').SurfacePlacement):boolean;
   getToolsState():import('./tool-surfaces-types').ThemeToolsState|undefined;
   openTool(id:import('./tool-surfaces-types').ToolKind,options?:{presentation?:'theme'|'native'|'external'}):boolean;
   closeTool(id:import('./tool-surfaces-types').ToolKind):boolean;
@@ -1124,6 +1135,16 @@ declare module '@chatter/ui' {
   };
 ${SETTINGS_SDK_UI_EXPORTS}
 ${TOOL_SURFACES_UI_EXPORTS}
+  export type ThemeWidgetInfo = import('./chatter').ThemeWidgetInfo;
+  export function useWidgets():readonly ThemeWidgetInfo[];
+  export type ThemeWidgetProject = import('./chatter').ThemeWidgetProject;
+  export type ThemeWidgetLibrary = import('./chatter').ThemeWidgetLibrary;
+  export function useWidgetLibrary():{
+    projects:readonly ThemeWidgetProject[]; loading:boolean; adding:string|null; error:string|null;
+    labels?:ThemeWidgetLibrary['labels']; add(projectId:string):boolean; preview(projectId:string):boolean;
+  };
+  export function WidgetPicker(props:import('react').HTMLAttributes<HTMLDivElement>):import('react').ReactElement|null;
+  export function WidgetViewport(props:import('react').HTMLAttributes<HTMLDivElement> & {instanceId:string;enabled?:boolean}):import('react').ReactElement;
 ${SETTINGS_INTEGRATIONS_UI_EXPORTS}
 ${CHAT_SDK_UI_EXPORTS}
 ${NOTIFICATIONS_UI_EXPORTS}

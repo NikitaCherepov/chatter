@@ -162,6 +162,13 @@ export function canUseToolAction(
   );
 }
 export function parseToolPlacement(value: unknown): ThemeToolPlacement | null {
+  return parseSurfacePlacement(value, toolKind);
+}
+
+export type SurfacePlacement<T extends string = string> = Omit<ThemeToolPlacement, 'id'> & { id: T };
+export function parseSurfacePlacement<T extends string>(
+  value: unknown, accepts: (id: unknown) => id is T,
+): SurfacePlacement<T> | null {
   if (!value || typeof value !== 'object') return null;
   const p = value as ThemeToolPlacement;
   const rect = (r: ToolRect) =>
@@ -175,7 +182,7 @@ export function parseToolPlacement(value: unknown): ThemeToolPlacement | null {
     r.height <= 8192;
   return typeof p.scopeId === 'string' &&
     p.scopeId.length <= 2048 &&
-    toolKind(p.id) &&
+    accepts(p.id) &&
     typeof p.visible === 'boolean' &&
     rect(p.bounds) &&
     rect(p.clip)

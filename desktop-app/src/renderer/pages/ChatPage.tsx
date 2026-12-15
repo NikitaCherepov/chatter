@@ -19,6 +19,7 @@ import { createToolHosts, ToolPane } from '../components/ToolPane';
 import { toolKind, type ToolKind } from '../../main/tool-surfaces-types';
 import { detachTool, getToolLayout, setToolLayout, setToolsPanelState } from '../lib/tools';
 import { usePaneWidgets, WidgetPane } from '../components/WidgetPane';
+import { themeWidgetCatalog, useThemeWidgetLibrary } from '../lib/theme-widget-slots';
 import { WidgetsHost } from '../components/WidgetsHost';
 import * as api from '../lib/api';
 import { getAppearancePreview, subscribeAppearancePreview } from '../lib/appearance-runtime';
@@ -83,6 +84,9 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
   const widgetsEnabled = recovery.ready && !recovery.safeMode;
   const widgets = useWidgets(widgetsEnabled);
   const paneWidgets = usePaneWidgets(widgetsEnabled ? widgets.data : undefined);
+  const themeWidgets = useMemo(() => widgetsEnabled && user?.id && !appearancePreview && appearanceShell
+    ? themeWidgetCatalog(paneWidgets.values()) : undefined,
+    [paneWidgets, widgetsEnabled, user?.id, appearancePreview, appearanceShell]);
   const hasWidgets = widgetsEnabled && !!widgets.data?.instances.length;
   const [shellOpen, setShellOpen] = useState(Boolean(appearanceShell));
   const [shellHandlesConfirmations, setShellHandlesConfirmations] = useState(false);
@@ -600,6 +604,8 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
     sending, showTokens, diceRollEnabled, composerEpoch: composerScopeRef.current.epoch,
   });
   const { appearanceState, widgetState, shellVisible, themeEffectsBridge } = shell;
+  const { library: widgetLibrary, handle: handleWidgetAction } =
+    useThemeWidgetLibrary(widgets, themeWidgets && appearanceState.scopeId);
   const { handleShellAction, readShellDocument, completeShellRequest } = useChatShellActions({
     ...shellBindings, shell, appearanceShell, viewChatIdRef, setShellOpen, setShellView,
     setShellHandlesConfirmations, setShellConfirmationRequest, chatSidebarRef, tabsEnabled,
@@ -759,14 +765,15 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
       {appearanceShell && (
         <AppearanceShell key={`${api.API_BASE}:${user?.id}`} shell={appearanceShell}
           localAssetAccount={user?.id && !appearancePreview ? JSON.stringify(account) : undefined}
-          state={appearanceState}
+          state={{ ...appearanceState, widgets: themeWidgets, widgetLibrary }}
           theme={appearanceProfile ? {
             id: appearanceProfile.id,
             name: appearanceProfile.name,
             revision: appearanceProfile.revision,
           } : undefined}
           onRetry={() => setShellOpen(true)}
-          visible={shellVisible} onAction={handleShellAction} onClose={() => setShellOpen(false)}
+          visible={shellVisible} onClose={() => setShellOpen(false)}
+          onAction={action => action.type === 'widgetAction' ? void handleWidgetAction(action) : handleShellAction(action)}
           onReadDocument={readShellDocument} resolvePendingImage={resolvePendingImage} onVisibility={themeEffectsBridge.setVisible}
           onCancelRequest={themeSettings.cancelRequest}
           onRequestComplete={completeShellRequest}

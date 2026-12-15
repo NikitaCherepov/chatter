@@ -371,12 +371,40 @@ const toolAction = (
   return true;
 };
 
+// Adding a persistent instance requires its own click or keyboard activation.
+let widgetGesture = false;
+function armWidgetAction(event: Event) {
+  if (!event.isTrusted || !state?.widgetLibrary) return;
+  if (event instanceof KeyboardEvent && (event.repeat || !['Enter', ' '].includes(event.key))) return;
+  widgetGesture = true;
+  setTimeout(() => { widgetGesture = false; }, 0);
+}
+window.addEventListener('click', armWidgetAction, true);
+window.addEventListener('keydown', armWidgetAction, true);
+function widgetAction(scopeId: string, projectId: string, action: 'add' | 'preview') {
+  if (!widgetGesture || !navigator.userActivation.isActive || !runtimeVisible ||
+      !scopeId || state?.scopeId !== scopeId || !state.widgetLibrary || state.widgetLibrary.adding) return false;
+  const item = state.widgetLibrary.projects.find(project => project.id === projectId);
+  if (!item || item.unavailable || (action === 'add' ? !item.installed : item.installed && !item.pending)) return false;
+  widgetGesture = false;
+  send({ type: 'widgetAction', scopeId, projectId, action });
+  return true;
+}
+
 contextBridge.exposeInMainWorld('chatter', {
+  addWidget: (scopeId: string, projectId: string) => widgetAction(scopeId, projectId, 'add'),
+  previewWidget: (scopeId: string, projectId: string) => widgetAction(scopeId, projectId, 'preview'),
   notificationAction:(id:string,revision:number,action:'dismiss'|'action'|'cancel')=>{
     const notifications=state?.notifications,item=notifications?.items.find(n=>n.id===id&&n.revision===revision);
     if(!item||!notifications||!['dismiss','action','cancel'].includes(action))return false;
     if(action==='dismiss'?!item.dismissible:!navigator.userActivation.isActive||!item.actions.some(a=>a.id===action))return false;
     send({type:'notificationAction',scopeId:notifications.scopeId,id,revision,action});return true;
+  },
+  placeWidgetSurface:(placement:import('./tool-surfaces-types').SurfacePlacement)=>{
+    if(!state?.scopeId || placement.scopeId!==state.scopeId ||
+      !state.widgets?.some(item=>item.id===placement.id)) return false;
+    ipcRenderer.send('appearance-shell:widget-place',placement);
+    return true;
   },
   getToolsState:()=>state?.tools,
   openTool:(id:string,options?:{presentation?:'theme'|'native'|'external'})=>toolAction('open',id,options?.presentation),

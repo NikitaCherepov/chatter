@@ -36,6 +36,7 @@ export const THEME_README = `# Local Chatter themes
 - Chat → useConversation and MessageList. Mixed logs → VirtualList with followEnd. See examples/chat/Conversation.tsx and VirtualConsole.tsx.
 - Reorder rows or cards → SortableList. See examples/dnd/SortableList.tsx.
 - Tool windows → useTools, useToolWindow and ToolViewport. See examples/tools/ToolDesktop.tsx.
+- Widgets in a theme → WidgetPicker for adding from the library, useWidgetLibrary for custom controls, useWidgets and WidgetViewport for live instances. Keep the picker visible even when empty. See examples/tools/WidgetDesktop.tsx and docs/tool-surfaces.md.
 - Widget drafts → WIDGETS.md and useWidget. Reuse WidgetSurface for cards.
 - Bundled files → assetSource. User-selected models → useLocalAsset. See examples/effects/ModelPicker.tsx.
 
