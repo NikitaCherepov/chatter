@@ -52,6 +52,8 @@ export function validateInteractiveInput(value: unknown): InteractiveInput {
     || (input.galleryOnly !== undefined && (input.galleryOnly !== true || input.sample !== true || !input.project
       || typeof input.thumbnailKey !== 'string' || !/^[a-f0-9]{64}$/.test(input.thumbnailKey)))
     || (input.bridge !== undefined && input.bridge !== 'appearance-chat-list-v1')
+    || (input.localAssetAccount !== undefined && (!input.themeId || !input.project || input.sample
+      || typeof input.localAssetAccount !== 'string' || input.localAssetAccount.length > 2048))
     || (input.themeId !== undefined && (input.bridge !== 'appearance-chat-list-v1' || !validThemeStorageId(input.themeId)))) {
     throw new Error('Invalid interactive preview');
   }

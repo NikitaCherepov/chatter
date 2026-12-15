@@ -18,6 +18,7 @@ import { parseAppearanceShellAction, canRunAppearanceAction, parseAppearanceBrid
 import { canRequestSettings } from './settings-request-types';
 import {isAppearanceAssetPath} from './appearance-project';
 import type { ThemeStorage } from './theme-storage';
+import { ThemeLocalAssets } from './theme-local-assets';
 import {THEME_AI_TIMEOUT_MS,type ThemeAiEvent} from './theme-ai-types';
 
 type Entry = {
@@ -92,7 +93,10 @@ export class InteractivePreviews {
     }
   }
   private runtime: string | null = null;
-  constructor(private runtimeFile = path.join(__dirname, '../interactive/runtime.js'),private readAsset?:(owner:WebContents,url:string)=>{data:Uint8Array;mimeType:string}, private storage?: ThemeStorage,private tools?:ThemeToolHosts) {}
+  private localAssets?: ThemeLocalAssets;
+  constructor(private runtimeFile = path.join(__dirname, '../interactive/runtime.js'),private readAsset?:(owner:WebContents,url:string)=>{data:Uint8Array;mimeType:string}, private storage?: ThemeStorage,private tools?:ThemeToolHosts) {
+    if (storage) this.localAssets = new ThemeLocalAssets(storage.directory);
+  }
 
   create(owner: WebContents, raw: unknown, packages?: import('./appearance-packages').AppearancePackageBundle, inspectionSize?: { width: number; height: number }): string {
     const input = validateInteractiveInput(raw);
@@ -112,6 +116,11 @@ export class InteractivePreviews {
     const projectResource = (resource: URL) => input.language === 'html' && input.project && resource.protocol === INTERACTIVE_SCHEME + ':' && resource.hostname === id
       && /\.(js|css)$/.test(resource.pathname) && Object.prototype.hasOwnProperty.call(input.project.files, resource.pathname.slice(1));
     const isolated = session.fromPartition(`interactive-${id}`, { cache: false });
+    const assets = this.localAssets;
+    const assetScope = assets && input.localAssetAccount && input.themeId && input.project && !sample
+      ? assets.scope(input.localAssetAccount, input.themeId) : undefined;
+    const localBase = `${INTERACTIVE_SCHEME}://${id}/_local/`;
+    const localResource = (resource: URL) => !!assetScope && resource.href.startsWith(localBase);
     const assetResource=(resource:URL)=>resource.hostname===id&&resource.protocol===INTERACTIVE_SCHEME+':'&&resource.pathname.startsWith('/_asset/')
       && isAppearanceAssetPath(resource.pathname.slice(8))&&Object.prototype.hasOwnProperty.call(input.project?.assets??{},resource.pathname.slice(8));
     const libraryResource=(resource:URL)=>resource.hostname===id&&resource.protocol===INTERACTIVE_SCHEME+':'&&/^\/_library\/(three|motion|gsap|dnd)\.js$/.test(resource.pathname);
@@ -124,11 +133,13 @@ export class InteractivePreviews {
       const resource = new URL(details.url);
       const image = Boolean(input.bridge && details.resourceType === 'image' && resource.protocol === INTERACTIVE_SCHEME + ':'
         && resource.hostname === id && resource.pathname === '/_image');
-      callback({ cancel: details.method !== 'GET' || !(image || assetResource(resource) || libraryResource(resource) || projectResource(resource) || details.url === url && details.resourceType === 'mainFrame') });
+      callback({ cancel: details.method !== 'GET' || !(image || localResource(resource) || assetResource(resource) || libraryResource(resource) || projectResource(resource) || details.url === url && details.resourceType === 'mainFrame') });
     });
     const document = interactiveDocument(input, this.runtime ?? '', packages);
     isolated.protocol.handle(INTERACTIVE_SCHEME, request => {
       const resource = new URL(request.url);
+      if (request.method === 'GET' && assets && assetScope && localResource(resource))
+        return assets.load(assetScope, resource.pathname.slice('/_local/'.length));
       if(request.method==='GET'&&assetResource(resource)&&this.readAsset){
         try {const asset=this.readAsset(owner,input.project!.assets![resource.pathname.slice(8)]);
           return new Response(new Uint8Array(asset.data).buffer,{headers:{'Content-Type':asset.mimeType,'Access-Control-Allow-Origin':'*','X-Content-Type-Options':'nosniff'}});
@@ -184,6 +195,29 @@ export class InteractivePreviews {
     this.entries.set(id, entry);
     owner.once('destroyed', gone);
     const contents = view.webContents;
+    if (assets && assetScope) {
+      contents.ipc.handle('appearance-shell:local-asset', async (event, key: string, kind: string) => {
+        const scope = entry.appearance?.state?.scopeId;
+        const current = () => this.entries.get(id) === entry && entry.visible && !!entry.runtimeVisible
+          && !!scope && entry.appearance?.state?.scopeId === scope;
+        if (event.senderFrame !== contents.mainFrame) return { error: 'asset_unavailable' };
+        try {
+          return { changed: await assets.change(assetScope, host, key, kind, current) };
+        } catch (error: any) {
+          return { error: /^asset_[a-z_]+$/.test(error?.message) ? error.message : 'asset_failed' };
+        }
+      });
+      contents.once('did-finish-load', () => {
+        if (!this.entries.has(id)) return;
+        const unsubscribe = assets.subscribe(assetScope, localBase, files => {
+          if (!contents.isDestroyed()) contents.send('appearance-shell:local-assets', files);
+        });
+        const cleanup = entry.cleanup;
+        entry.cleanup = () => { cleanup(); unsubscribe(); };
+      });
+    } else if (input.bridge) {
+      contents.once('did-finish-load', () => contents.send('appearance-shell:local-assets', null));
+    }
     if (!sample && input.themeId && this.storage) {
       const unsubscribe = this.storage.subscribe(input.themeId, (snapshot, origin) => {
         if (origin !== id && !contents.isDestroyed()) contents.send('appearance-shell:storage-changed', snapshot);

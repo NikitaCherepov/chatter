@@ -51,6 +51,28 @@ Limits per theme: 128 assets, 32 MiB per file, 64 MiB combined. These are separa
 runtime files / 500,000 source characters. ZIP imports/exports allow 1024 entries and 96 MiB
 total uncompressed data. Keep loops and textures small for quick preview and low memory use.
 
+## Personal files in an applied theme
+
+For a file the user chooses at runtime, use useLocalAsset('scene.model') from @chatter/ui.
+See examples/effects/ModelPicker.tsx for a full GLB viewer with replace/remove and error recovery.
+
+- Use a stable slot key per model. The hook returns ready, available, busy, error, file, choose and remove.
+  Wait for ready. When available is false show a preview placeholder. Only applied theme shells have
+  this capability. Gallery samples, draft previews, widgets and code snippets cannot read personal files.
+- Call choose('glb'), choose('image') (PNG, JPEG, GIF, WebP) or choose('hdr') directly in a user click.
+  The native picker allows one selection. choose and remove resolve true on change. Cancellation leaves
+  the current file intact. Check error for failures. remove() drops only the local copy.
+- file is null or {name,size,url}. Use file.url directly in an image or loader. For GLB use a self-contained
+  glTF 2 binary with embedded textures and useGLTF(url,false,false) to avoid fetching external decoders.
+  Key the viewer by URL, clear loader caches and dispose owned resources on replacement. Isolate loaders
+  in an error boundary. A valid header does not guarantee a renderable scene.
+- The URL belongs to this view. Do not persist it or store file bytes in JSON. Chatter keeps the copy
+  outside exported projects on this device for the server, account and theme ID. Reusing the same ID
+  on this account restores its files. The limits are 32 MiB per file, 64 MiB total and 128 slots.
+- HTML shells use chatter.subscribeLocalAssets(files=>...) (returns an unsubscribe function) and
+  await chatter.changeLocalAsset(key,'glb'|'image'|'hdr'|'remove'). A null map means unavailable.
+  File inputs are blocked. For message attachments use the composer picker, see media.md.
+
 ## Lifecycle and performance
 
 const effects = useThemeEffects(); // @chatter/ui
@@ -101,6 +123,46 @@ musicStop and soundsStop. Options mirror the methods above. See chatter.d.ts for
 `;
 
 export const THEME_EFFECTS_EXAMPLES:Record<string,string>={
+  'ModelPicker.tsx':`import React from 'react';
+import {Canvas} from '@react-three/fiber';
+import {Bounds,OrbitControls,useGLTF} from '@react-three/drei';
+import {Button,useLocalAsset} from '@chatter/ui';
+
+function Model({url}:{url:string}) {
+  const {scene}=useGLTF(url,false,false);
+  React.useEffect(()=>()=>{useGLTF.clear(url);},[url]);
+  return <primitive object={scene}/>;
+}
+
+class ModelBoundary extends React.Component<React.PropsWithChildren,{failed:boolean}> {
+  state={failed:false};
+  static getDerivedStateFromError(){return {failed:true};}
+  render(){return this.state.failed?<p role="alert">Cannot display this model. Choose another self-contained GLB.</p>:this.props.children;}
+}
+
+export function ModelPicker(){
+  const model=useLocalAsset('scene.model');
+  if(!model.ready)return null;
+  if(!model.available)return <p>Apply this theme to choose a local model.</p>;
+  return <section>
+    <div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center'}}>
+      <Button busy={model.busy} onClick={()=>void model.choose('glb')}>{model.file?'Replace GLB':'Choose GLB'}</Button>
+      {model.file&&<><Button disabled={model.busy} onClick={()=>void model.remove()}>Remove</Button>
+        <span style={{overflowWrap:'anywhere'}}>{model.file.name}</span></>}
+    </div>
+    {model.error&&<p role="alert">{model.error==='asset_limit'?'Choose a file up to 32 MiB (64 MiB total).':'Could not load the file. Try another GLB.'}</p>}
+    {model.file&&<ModelBoundary key={model.file.url}>
+      <div style={{height:'min(50vh,420px)'}}>
+        <Canvas frameloop="demand" dpr={[1,1.5]}>
+          <ambientLight intensity={1.4}/><directionalLight position={[4,5,6]} intensity={2}/>
+          <React.Suspense fallback={null}><Bounds fit clip observe><Model url={model.file.url}/></Bounds></React.Suspense>
+          <OrbitControls makeDefault/>
+        </Canvas>
+      </div>
+    </ModelBoundary>}
+  </section>;
+}
+`,
   'AmbientScene.tsx':`import React from 'react';
 import {Canvas,useFrame} from '@react-three/fiber';
 import {Float,Stars} from '@react-three/drei';

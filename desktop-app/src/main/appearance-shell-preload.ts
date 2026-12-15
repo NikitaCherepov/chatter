@@ -61,6 +61,26 @@ const assetSource=(name:string)=>{
   if(!assetNames){try{assetNames=new Set(JSON.parse(document.getElementById('theme-assets')?.textContent||'[]'));}catch{return '';}}
   return assetNames.has(name)?new URL('/_asset/'+name,location.href).href:'';
 };
+type LocalAsset = { name: string; size: number; url: string };
+type LocalAssets = Record<string, LocalAsset> | null;
+let localAssets: LocalAssets | undefined = typeof ipcRenderer.invoke === 'function' ? undefined : null;
+const assetListeners = new Set<(files: LocalAssets) => void>();
+ipcRenderer.on('appearance-shell:local-assets', (_event, files: LocalAssets) => {
+  localAssets = files;
+  for (const listener of assetListeners) { try { listener(files); } catch {} }
+});
+const subscribeLocalAssets = (listener: (files: LocalAssets) => void) => {
+  if (localAssets !== undefined) listener(localAssets);
+  assetListeners.add(listener);
+  return () => { assetListeners.delete(listener); };
+};
+const changeLocalAsset = async (key: string, operation: 'glb' | 'image' | 'hdr' | 'remove'): Promise<boolean> => {
+  if (!localAssets || !runtimeVisible) throw Error('asset_unavailable');
+  if (!navigator.userActivation.isActive) throw Error('asset_gesture_required');
+  const result = await ipcRenderer.invoke('appearance-shell:local-asset', key, operation);
+  if (result.error) throw Error(result.error);
+  return result.changed;
+};
 let pasteEpoch = 0;
 let pasteBusy = false;
 let currentPaste: { event: ClipboardEvent; files: File[]; epoch: number; claimed: boolean } | undefined;
@@ -377,7 +397,7 @@ contextBridge.exposeInMainWorld('chatter', {
     return () => { resourceListeners.delete(listener); };
   },
   tools:{list:(context?:import('./runtime-services-types').RuntimeServiceContext)=>serviceRequest('tools.list',{},undefined,context),call:serviceRequest,cancel:cancelServiceRequest},
-  assetSource,
+  assetSource, subscribeLocalAssets, changeLocalAsset,
   getThemeEnvironment:environment,
   subscribeThemeEnvironment:(listener:(value:unknown)=>void)=>{environmentListeners.add(listener);listener(environment());return()=>{environmentListeners.delete(listener);};},
   registerTools:(definitions:unknown,handler:(name:string,args:any,context:any)=>unknown)=>{

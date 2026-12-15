@@ -31,7 +31,7 @@ type AppearanceBridge = {
   onCaptureReady?:(capture:(()=>Promise<string|null>)|null)=>void;
 };
 
-export function InteractivePreview({ source, language, visible, actions, appearance, project, themeId, sample = false }: {
+export function InteractivePreview({ source, language, visible, actions, appearance, project, themeId, localAssetAccount, sample = false }: {
   source: string;
   language: InteractiveLanguage;
   visible: boolean;
@@ -39,6 +39,7 @@ export function InteractivePreview({ source, language, visible, actions, appeara
   appearance?: AppearanceBridge;
   project?: AppearanceProject;
   themeId?: string;
+  localAssetAccount?: string;
   sample?: boolean;
 }) {
   const { t } = useTranslation();
@@ -191,7 +192,7 @@ export function InteractivePreview({ source, language, visible, actions, appeara
         appearanceRef.current?.onRequestComplete?.(event.request);
       })();
     }) : () => {};
-    void api.interactiveCreate({ source, language, project, dark: document.documentElement.dataset.theme === 'dark', errorLabel, bridge, themeId, sample })
+    void api.interactiveCreate({ source, language, project, dark: document.documentElement.dataset.theme === 'dark', errorLabel, bridge, themeId, localAssetAccount, sample })
       .then(created => {
         if (disposed) { void api.interactiveStop(created); return; }
         id.current = created;
@@ -213,7 +214,7 @@ export function InteractivePreview({ source, language, visible, actions, appeara
       appearanceRef.current?.onVisibility?.(false);
       if (id.current) { void api.interactiveStop(id.current).catch(() => {}); id.current = null; }
     };
-  }, [available, startVisible, stopped, source, project, language, errorLabel, run, bridge, themeId, sample]);
+  }, [available, startVisible, stopped, source, project, language, errorLabel, run, bridge, themeId, localAssetAccount, sample]);
 
   useEffect(() => {
     if (appearance && id.current)

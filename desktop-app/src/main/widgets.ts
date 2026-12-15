@@ -556,6 +556,11 @@ Use flex/grid and responsive container queries to rearrange the same components.
 - Make icon actions recognizable and label them with title and aria-label. Refresh rereads data; Previous/Next changes the displayed item; Expand/Collapse changes the content view. These are distinct actions. Preserve the selected item when returning from its details. Disable navigation at the ends or make wrapping explicit.
 - Chatter does not automatically expand arbitrary custom content into a reader. Implement the detail view and an obvious Back/Close action. A dialog or popover may escape the embedded card inside the current application window, but cannot extend beyond a separate Windows window or resize it automatically. Provide a usable reader for that window's available space rather than assuming it has the main chat viewport.
 
+Use SortableList from @chatter/ui for reorderable cards and rows (docs/drag-and-drop.md).
+Use VirtualList for long lists. It owns scrolling. Give it flex:1 and min-height:0 under the toolbar.
+Use useTools and ToolViewport for existing tools (docs/tool-surfaces.md). The host manages the widget's
+workspace placement. A drag inside a widget reorders its own content.
+
 For a collection, use a flex column filling the assigned height, a nonshrinking toolbar, and a body with flex:1, min-height:0 and overflow-y:auto. Share its row component with the small item preview. Do not silently discard items to make them fit.
 
 ## Preview and apply

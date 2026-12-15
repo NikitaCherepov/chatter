@@ -1,5 +1,20 @@
 export const THEME_DND_GUIDE = `# Drag and drop
 
+## Ready-made sorting
+
+Import SortableList from @chatter/ui for reorderable lists or a grid of cards in a React theme
+or widget. The host loads dnd-kit when the list mounts. It provides the grip, focus, pointer
+threshold, keyboard sorting, cancellation and reduced motion. The body can contain controls.
+Supply a stable unique getKey, a localized handleLabel, renderItem and onReorder. The order
+belongs to the parent. See examples/dnd/SortableList.tsx. Pass layout="grid" for a responsive
+grid, disabled while saving and className for layout overrides. The CSS hooks are
+.chatter-sortable, __item, __handle, __body and [data-dragging].
+Use useThemeStorage for layout preferences. Reorder local IDs and join them with live data
+when rendering. Keep new IDs and discard vanished ones. Use VirtualList for a long read-only
+feed. SortableList keeps drop targets mounted. To build custom drop zones use the hooks below.
+
+## Custom interactions
+
 React themes may import @dnd-kit/core, @dnd-kit/sortable, @dnd-kit/modifiers and
 @dnd-kit/utilities. These are the same core/modifier/utility packages used by the native app,
 plus the sortable helper package. Exact installed versions are in libraries.json. One optional
@@ -37,40 +52,18 @@ For theme-local sorting decide whether transient order is enough; persistent app
 an existing supported API. A drag inside the isolated theme cannot cross into the native UI or
 serve as an OS file import. See media.md for attachment selection/paste.
 
-examples/dnd/SortableList.tsx is a small reusable example with pointer/keyboard support and a
-separate handle. It emits the reordered list to its parent and has no forced styling or storage.
 `;
 
 export const THEME_DND_EXAMPLES: Record<string, string> = {
   'SortableList.tsx': `import React from 'react';
-import {DndContext,closestCenter,PointerSensor,KeyboardSensor,useSensor,useSensors,type DragEndEvent} from '@dnd-kit/core';
-import {SortableContext,useSortable,arrayMove,verticalListSortingStrategy,sortableKeyboardCoordinates} from '@dnd-kit/sortable';
-import {restrictToVerticalAxis} from '@dnd-kit/modifiers';
-import {CSS} from '@dnd-kit/utilities';
-import {useThemeEffects} from '@chatter/ui';
+import {SortableList as Sortable} from '@chatter/ui';
 
 type Item={id:string;label:string};
-function Row({item,handleLabel}:{item:Item;handleLabel:string}){
-  const effects=useThemeEffects();
-  const {setNodeRef,setActivatorNodeRef,attributes,listeners,transform,transition,isDragging}=useSortable({id:item.id,transition:effects.active?undefined:null});
-  return <li ref={setNodeRef} data-item={item.id} style={{transform:CSS.Transform.toString(transform),transition,position:'relative',zIndex:isDragging?1:undefined}}>
-    <button type="button" ref={setActivatorNodeRef} {...attributes} {...listeners} data-drag-handle={item.id}
-      aria-label={handleLabel} style={{touchAction:'none'}}>↕</button>
-    <span>{item.label}</span>
-  </li>;
-}
-export function SortableList({items,onReorder,handleLabel}:{items:Item[];onReorder:(items:Item[])=>void;handleLabel:(item:Item)=>string}){
-  const sensors=useSensors(useSensor(PointerSensor,{activationConstraint:{distance:6}}),useSensor(KeyboardSensor,{coordinateGetter:sortableKeyboardCoordinates}));
-  const end=({active,over}:DragEndEvent)=>{
-    if(!over||active.id===over.id)return;
-    const from=items.findIndex(item=>item.id===active.id),to=items.findIndex(item=>item.id===over.id);
-    if(from>=0&&to>=0)onReorder(arrayMove(items,from,to));
-  };
-  return <DndContext sensors={sensors} collisionDetection={closestCenter} modifiers={[restrictToVerticalAxis]} onDragEnd={end}>
-    <SortableContext items={items.map(item=>item.id)} strategy={verticalListSortingStrategy}>
-      <ul>{items.map(item=><Row key={item.id} item={item} handleLabel={handleLabel(item)}/>)}</ul>
-    </SortableContext>
-  </DndContext>;
+export function SortableList({items,onReorder,handleLabel}:{
+  items:Item[];onReorder:(items:Item[])=>void;handleLabel:(item:Item)=>string
+}){
+  return <Sortable items={items} getKey={item=>item.id} handleLabel={handleLabel}
+    renderItem={item=><span>{item.label}</span>} onReorder={onReorder}/>;
 }
 `,
 };

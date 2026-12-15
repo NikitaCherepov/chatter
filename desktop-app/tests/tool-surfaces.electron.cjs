@@ -94,9 +94,9 @@ const state = {
     instances: [],
   },
 };
-const source = `import React from 'react';import {useTools,useToolWindow,useToolViewport} from '@chatter/ui';
+const source = `import React from 'react';import {SortableList,useTools,useToolWindow,useToolViewport} from '@chatter/ui';
 function Frame({id}){const window=useToolWindow(id),slot=useToolViewport(id);window.id;return <section {...window.frameProps} style={{position:'relative',zIndex:window.instance?.order,display:window.instance?.minimized?'none':'block'}}><header>{id}<button id={'min-'+id} onClick={window.minimize}>Min</button><button id={'close-'+id} onClick={window.close}>Close</button></header><div id={'slot-'+id} ref={slot.ref} style={{height:400,width:'100%'}}/></section>}
-export default function App(){const tools=useTools(),[overlay,setOverlay]=React.useState(false);window.sdk=tools;window.overlay=setOverlay;return <main><button id='open-notebook' onClick={()=>tools.open('notebook')}>Notebook</button><button id='open-browser' onClick={()=>tools.open('browser')}>Browser</button><button id='open-music' onClick={()=>tools.open('youtube-music')}>Music</button><button id='restore-music' onClick={()=>tools.restore('youtube-music')}>Restore Music</button><button id='restore' onClick={()=>tools.restore('notebook')}>Restore</button><div id='windows' style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:12,marginTop:20}}>{tools.instances.filter(item=>item.presentation==='theme').map(item=><Frame key={item.id} id={item.id}/>)}</div>{overlay&&<div role='menu' style={{position:'fixed',inset:0,zIndex:9999,background:'white'}}>Menu</div>}</main>}`;
+export default function App(){const tools=useTools(),[order,setOrder]=React.useState([]),[overlay,setOverlay]=React.useState(false);window.sdk=tools;window.overlay=setOverlay;return <main><button id='open-notebook' onClick={()=>tools.open('notebook')}>Notebook</button><button id='open-browser' onClick={()=>tools.open('browser')}>Browser</button><button id='open-music' onClick={()=>tools.open('youtube-music')}>Music</button><button id='restore-music' onClick={()=>tools.restore('youtube-music')}>Restore Music</button><button id='restore' onClick={()=>tools.restore('notebook')}>Restore</button><div id='windows' style={{marginTop:20}}><style>{'.test-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}'}</style><SortableList className='test-grid' layout='grid' items={tools.instances.filter(item=>item.presentation==='theme').sort((a,b)=>(order.indexOf(a.id)+1||99)-(order.indexOf(b.id)+1||99))} getKey={item=>item.id} handleLabel={item=>'Move '+item.id} onReorder={items=>setOrder(items.map(item=>item.id))} renderItem={item=><Frame id={item.id}/>}/></div>{overlay&&<div role='menu' style={{position:'fixed',inset:0,zIndex:9999,background:'white'}}>Menu</div>}</main>}`;
 const push = () => manager.updateAppearanceState(host.webContents, id, structuredClone(state));
 app
   .whenReady()
@@ -105,6 +105,7 @@ app
     base = 'http://127.0.0.1:' + server.address().port;
     ipcMain.on('get-app-version', (event) => (event.returnValue = 'fixture'));
     ipcMain.handle('i18n:get-system-languages', () => ['en']);
+    ipcMain.handle('i18n:get-installation-language', () => 'en');
     host = new BrowserWindow({
       show: false,
       opacity: 0,
@@ -128,6 +129,7 @@ app
         JSON.stringify(JSON.stringify({ id: 1, plan: 'pro', is_admin: 1 })) +
         ');void 0',
     );
+    host.setIgnoreMouseEvents(true);
     host.showInactive();
     host.isVisible = () => true;
     browser = new ChatterBrowser(host, {
@@ -274,6 +276,20 @@ app
     await page.executeJavaScript(
       'document.querySelector("#page-input").value="kept browser state"',
     );
+    contents.focus();
+    await js('document.querySelector("[data-drag-handle=notebook]").focus()');
+    const sortKey = async keyCode => {
+      contents.sendInputEvent({ type: 'keyDown', keyCode });
+      contents.sendInputEvent({ type: 'keyUp', keyCode });
+      await sleep(115);
+    };
+    await sortKey('Space');
+    await until(async () => await js('!!document.querySelector("[data-chatter-sorting]")')
+      && !browser.getState().visible, 'sorting suspends native slots');
+    await sortKey('Right');
+    await sortKey('Space');
+    await until(async () => await js('document.querySelector("[data-item]")?.dataset.item==="browser"')
+      && browser.getState().visible, 'native slots follow reordered grid');
     await click('#open-music');
     await until(
       () =>

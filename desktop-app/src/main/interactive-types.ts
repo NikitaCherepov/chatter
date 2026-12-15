@@ -26,6 +26,8 @@ export type InteractiveInput = {
   errorLabel: string;
   bridge?: 'appearance-chat-list-v1';
   themeId?: string;
+  /** Trusted owner binding for applied themes only. */
+  localAssetAccount?: string;
   /** Local read-only gallery: no tools, settings, actions or persistent writes. */
   sample?: boolean;
   galleryOnly?: boolean;

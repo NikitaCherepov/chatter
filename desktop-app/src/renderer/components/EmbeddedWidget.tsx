@@ -33,6 +33,7 @@ async function loadListComponents() {
   return { ...scroll, ...rows };
 }
 const optionalComponents = {
+  SortableList: () => import("../../interactive/SortableRows"),
   VirtualList: loadListComponents,
   MessageList: loadListComponents,
   Markdown: () => import("./MessageMarkdown"),

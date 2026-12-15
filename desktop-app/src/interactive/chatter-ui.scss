@@ -1,3 +1,36 @@
+.chatter-sortable {
+  display: grid;
+  gap: .4rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  &--grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); }
+  &__item {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: .4rem;
+    min-width: 0;
+    padding: .3rem .6rem .3rem .25rem;
+    border-radius: var(--appearance-radius, 9px);
+    background: var(--bg-bubble, color-mix(in srgb, currentColor 6%, transparent));
+    &[data-dragging] {
+      z-index: 1;
+      box-shadow: 0 5px 16px #0002, 0 0 0 1px var(--accent-icon, currentColor);
+    }
+  }
+  &__body { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  & &__handle {
+    padding: .25rem;
+    min-width: 1.8rem;
+    min-height: 2rem;
+    flex-shrink: 0;
+    touch-action: none;
+    cursor: grab;
+    &:active { cursor: grabbing; }
+    &:disabled { cursor: default; }
+  }
+}
 .chatter-virtual-list { min-width: 0; min-height: 0; max-height: 65vh; overflow-y: auto; }
 .chatter-virtual-list__content, .chatter-virtual-list__content > [data-virtual-row-id] { display: flow-root; }
 .chatter-markdown { min-width: 0; overflow-wrap: anywhere; }

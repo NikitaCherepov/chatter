@@ -1022,6 +1022,8 @@ export interface ThemeAPI {
   cancelServiceRequest(requestId:string):boolean;
   cancelAiRequest(key:string):boolean;
   assetSource(path:string):string;
+  subscribeLocalAssets(listener:(files:Record<string,{name:string;size:number;url:string}>|null)=>void):()=>void;
+  changeLocalAsset(key:string,operation:'glb'|'image'|'hdr'|'remove'):Promise<boolean>;
   requestThemeStorage(request:import('./theme-storage-types').ThemeStorageRequest):Promise<import('./theme-storage-types').ThemeStorageSnapshot>;
   subscribeThemeStorage(listener:(snapshot:import('./theme-storage-types').ThemeStorageSnapshot)=>void):()=>void;
   getToolsState():import('./tool-surfaces-types').ThemeToolsState|undefined;
@@ -1114,6 +1116,12 @@ declare module '@chatter/ui' {
   export type ThemeStorageValue=import('./theme-storage-types').ThemeStorageValue;
   export const useThemeAudio:typeof import('./effects-sdk').useThemeAudio;
   export const assetSource:typeof import('./effects-sdk').assetSource;
+  export type LocalAsset={name:string;size:number;url:string};
+  export type LocalAssetKind='glb'|'image'|'hdr';
+  export function useLocalAsset(key:string):{
+    file:LocalAsset|null; ready:boolean; available:boolean; busy:boolean; error:string|null;
+    choose(kind:LocalAssetKind):Promise<boolean>; remove():Promise<boolean>;
+  };
 ${SETTINGS_SDK_UI_EXPORTS}
 ${TOOL_SURFACES_UI_EXPORTS}
 ${SETTINGS_INTEGRATIONS_UI_EXPORTS}
@@ -1124,6 +1132,12 @@ ${NOTIFICATIONS_UI_EXPORTS}
   export type ChatterStateOptions={navigation?:boolean;confirmations?:boolean;notifications?:boolean};
   export function useChatterState<T>(options:ChatterStateOptions & {select:(state:import('./chatter').ThemeState)=>T}):T|undefined;
   export function useChatterState(options?:ChatterStateOptions):import('./chatter').ThemeState|undefined;
+  export type SortableListProps<T>={
+    items:readonly T[]; getKey:(item:T)=>string|number; handleLabel:(item:T)=>string;
+    renderItem:(item:T,index:number)=>import('react').ReactNode; onReorder:(items:T[])=>void;
+    layout?:'list'|'grid'; disabled?:boolean; className?:string;
+  };
+  export function SortableList<T>(props:SortableListProps<T>):import('react').ReactElement;
   export type VirtualListProps<T>={
     items:readonly T[];
     getKey:(item:T,index:number)=>string|number;

@@ -82,6 +82,7 @@ export function AppearanceShell({
   onVisibility,
   onRetry,
   theme,
+  localAssetAccount: assetAccount,
 }: {
   shell: Shell;
   state: AppearanceShellState;
@@ -96,11 +97,13 @@ export function AppearanceShell({
   onVisibility?: (visible: boolean) => void;
   onRetry?: () => void;
   theme?: AppearanceFailureTheme;
+  localAssetAccount?: string;
 }) {
   const { t } = useTranslation();
   const notificationOwner=useRef({});
   const notificationSnapshot=useSyncExternalStore(themeNotifications.subscribe,themeNotifications.getSnapshot);
   type Slot = {
+    assetAccount?: string;
     key: number;
     shell: Shell;
     project: { entry: string; files: Shell['files']; assets: Shell['assets'] };
@@ -112,6 +115,7 @@ export function AppearanceShell({
   const sequence = useRef(0);
   const makeSlot = (value: Shell): Slot => ({
     key: ++sequence.current,
+    assetAccount,
     shell: value,
     project: { entry: value.entry, files: value.files, assets: value.assets },
     ready: false,
@@ -139,11 +143,13 @@ export function AppearanceShell({
   },[visible,active?.key,active?.ready,active?.notifications,failure?.report.at]);
   const requested = useRef(shell);
   const requestedThemeId = useRef(theme?.id);
+  const requestedAccount = useRef(assetAccount);
   useEffect(() => {
     const previous = requested.current;
     if (
       previous.language === shell.language &&
       requestedThemeId.current === theme?.id &&
+      requestedAccount.current === assetAccount &&
       previous.scope === shell.scope &&
       previous.entry === shell.entry &&
       sameFiles(previous.files, shell.files) &&
@@ -152,11 +158,13 @@ export function AppearanceShell({
       return;
     requested.current = shell;
     requestedThemeId.current = theme?.id;
+    requestedAccount.current = assetAccount;
     setSlots((previous) => {
-      if (previous[previous.length - 1]?.shell === shell && previous[previous.length - 1]?.theme?.id === theme?.id) return previous;
+      if (previous[previous.length - 1]?.shell === shell && previous[previous.length - 1]?.theme?.id === theme?.id
+        && previous[previous.length - 1]?.assetAccount === assetAccount) return previous;
       return [...previous.filter((slot) => slot.ready), makeSlot(shell)];
     });
-  }, [shell, theme?.id]);
+  }, [shell, theme?.id, assetAccount]);
   const ready = (key: number) => {
     const slot = slotsRef.current.find((item) => item.key === key);
     if (!slot) return;
@@ -235,6 +243,7 @@ export function AppearanceShell({
             source=""
             project={slot.project}
             themeId={slot.theme?.id}
+            localAssetAccount={slot.assetAccount}
             language={slot.shell.language}
             visible={visible && slot.key === active?.key}
             appearance={{

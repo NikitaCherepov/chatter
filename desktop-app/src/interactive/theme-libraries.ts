@@ -22,23 +22,23 @@ export async function loadThemeLibraries(sources: string[]) {
   for (const source of sources)
     for (const match of source.matchAll(/\brequire\(["']([^"']+)["']\)/g))
       if (definitions[match[1]]) names.add(match[1]);
-  await Promise.all(
-    [...names].map((name) => {
-      const definition = definitions[name];
-      if (!loading.has(definition.file))
-        loading.set(
-          definition.file,
-          new Promise<void>((resolve, reject) => {
-            const script = document.createElement('script');
-            script.src = new URL('/_library/' + definition.file + '.js', location.href).href;
-            script.onload = () => resolve();
-            script.onerror = () => reject(new Error('Theme library unavailable: ' + name));
-            document.head.append(script);
-          }),
-        );
-      return loading.get(definition.file);
-    }),
-  );
+  await Promise.all([...names].map(name => loadLibrary(definitions[name].file)));
+}
+
+export function loadLibrary(file: string) {
+  if (!loading.has(file)) {
+    loading.set(file, new Promise<void>((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = new URL('/_library/' + file + '.js', location.href).href;
+      script.onload = () => resolve();
+      script.onerror = () => {
+        loading.delete(file);
+        reject(new Error('Theme library unavailable: ' + file));
+      };
+      document.head.append(script);
+    }));
+  }
+  return loading.get(file)!;
 }
 export function themeLibrary(name: string) {
   const definition = definitions[name];

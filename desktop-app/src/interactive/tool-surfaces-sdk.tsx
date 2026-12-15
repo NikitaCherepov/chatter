@@ -94,6 +94,7 @@ export function useToolViewport(id: ToolKind, options: { enabled?: boolean } = {
         for (let parent = parentElement(el); parent; parent = parentElement(parent)) {
           const style = getComputedStyle(parent);
           if (
+            parent.hasAttribute('data-chatter-sorting') ||
             style.display === 'none' ||
             style.visibility === 'hidden' ||
             Number(style.opacity) === 0

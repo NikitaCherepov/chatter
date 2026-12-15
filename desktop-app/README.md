@@ -954,6 +954,9 @@ Both values are propagated through `SubagentContext` in `runner.ts` and applied 
 
 ## Theme and widget SDK
 
+- For drag handles, keyboard controls and reordering in themes and widgets, use `SortableList` from `@chatter/ui`. The isolated runtime and widget host both load the dnd-kit implementation on demand. See `examples/dnd/SortableList.tsx` and `examples/tools/ToolDesktop.tsx`.
+- Applied themes use `useLocalAsset('scene.model')` with `choose('glb')`, `choose('image')`, `choose('hdr')` and `remove()`. Bind the account at the trusted owner. One private copy per slot lives under `theme-state/local-assets` for that server, account and theme ID, outside project exports. Previews and widgets get no personal files. Bundled resources still use `assetSource`.
+
 - `src/interactive/chatter-state.ts` shares a single bridge subscription per runtime. Keep navigation, approval and notification ownership separate from data selection. Use `useChatterState({select: s => s.dark})` for individual fields. Selectors can also return flat records. Treat snapshots as immutable.
 - Use `VirtualList` from `@chatter/ui` with `items`, `getKey` and `renderItem`. Ordinary lists use the sidebar's measured rows. Set `followEnd` for console output. See `examples/chat/VirtualConsole.tsx` in the generated theme workspace.
 - Use `<MessageList conversation={chat} Message={Message}/>` with `chat = useConversation()` and a stable row component accepting `{id, message}`. This uses `VirtualList` with `followEnd` and pins streaming messages. Distant rows may unmount after measurement, so keep drafts in the SDK. Embedded widgets load the list on first use.

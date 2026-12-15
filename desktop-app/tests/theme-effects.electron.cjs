@@ -79,6 +79,96 @@ async function until(check) {
   }
 }
 let host, manager;
+async function checkLocalModels(state) {
+  const { dialog } = require('electron');
+  const { ThemeStorage } = require('../dist/main/theme-storage.js');
+  const { THEME_EFFECTS_EXAMPLES } = require('../dist/main/theme-effects-documentation.js');
+  const original = dialog.showOpenDialog;
+  const source = path.join(temp, 'Модель 1.GLB'), replacement = path.join(temp, 'second.glb');
+  fs.writeFileSync(source, texturedGlb('embedded'));
+  fs.writeFileSync(replacement, texturedGlb('embedded'));
+  let selection = source, calls = 0, view;
+  // Only stub the native chooser. Read actual files through the normal picker and protocol.
+  dialog.showOpenDialog = async (_window, options) => {
+    calls++;
+    assert.deepEqual(options.filters[0].extensions, ['glb']);
+    return { canceled: !selection, filePaths: selection ? [selection] : [] };
+  };
+  const js = code => view.executeJavaScript(code);
+  const title = () => js('document.querySelector("section span")?.textContent');
+  const loaded = () => js('window.loaded && !!document.querySelector("canvas") && !window.loadError');
+  async function open(account, themeId = 'models') {
+    manager.destroy();
+    manager = new InteractivePreviews(undefined, undefined, new ThemeStorage(path.join(temp, 'theme-state')));
+    const id = manager.create(host.webContents, {
+      language:'tsx', source:'', themeId, localAssetAccount: account, dark:false, errorLabel:'error',
+      bridge:'appearance-chat-list-v1', project: {entry:'App.tsx', files:{
+        'ModelPicker.tsx':THEME_EFFECTS_EXAMPLES['ModelPicker.tsx'],
+        'App.tsx':`import {DefaultLoadingManager} from 'three';
+          import {ModelPicker} from './ModelPicker';
+          DefaultLoadingManager.onLoad=()=>window.loaded=true;
+          DefaultLoadingManager.onError=url=>window.loadError=url;
+          window.chatter.subscribeLocalAssets(files=>window.files=files);
+          export default ModelPicker;`,
+      }},
+    });
+    const bounds = {x:0,y:0,width:660,height:490};
+    manager.place(host.webContents,{id,visible:true,bounds,clip:bounds});
+    view = manager.entries.get(id).view.webContents;
+    view.setBackgroundThrottling(false);
+    manager.updateAppearanceState(host.webContents, id, state);
+    await until(()=>js('window.files!==undefined && !!document.querySelector("section button, p")'));
+    assert.equal(await js('!!window.ChatterDnd'), false, 'a model viewer does not load sorting');
+  }
+  async function choose() {
+    const before = calls;
+    await view.executeJavaScript('document.querySelector("section button").click()', true);
+    await until(()=>calls > before);
+    await until(()=>js('!document.querySelector("section button").disabled'));
+  }
+  try {
+    await open('account-A');
+    assert.equal(await js('window.chatter.changeLocalAsset("scene.model","glb").catch(e=>e.message.includes("asset_gesture_required"))'), true);
+    assert.equal(calls,0);
+    await choose();
+    await until(loaded);
+    assert.equal(await title(), path.basename(source));
+    const first = await js('window.files["scene.model"].url');
+    assert.ok(!first.includes(path.basename(source)));
+    selection = null;
+    await choose();
+    assert.equal(await js('window.files["scene.model"].url'), first);
+    selection = path.join(temp,'broken.glb');
+    fs.writeFileSync(selection,'broken');
+    await choose();
+    assert.equal(await js('!!document.querySelector("[role=alert]")'),true);
+    assert.equal(await js('window.files["scene.model"].url'),first);
+    selection = replacement;
+    await js('window.loaded=false');
+    await choose();
+    await until(loaded);
+    assert.equal(await title(),path.basename(replacement));
+    assert.equal(await js('fetch('+JSON.stringify(first)+').then(r=>r.status)'),404);
+    await open('account-B');
+    assert.equal(await title(),undefined);
+    await open('account-A','other-theme');
+    assert.equal(await title(),undefined);
+    await open(undefined);
+    assert.equal(await js('window.files'),null);
+    await open('account-A');
+    await until(loaded);
+    assert.equal(await title(),path.basename(replacement));
+    await view.executeJavaScript('document.querySelectorAll("section button")[1].click()',true);
+    await until(()=>js('!document.querySelector("canvas")'));
+    await open('account-A');
+    assert.equal(await title(),undefined);
+    assert.deepEqual(fs.readFileSync(replacement),texturedGlb('embedded'));
+    console.log('PASS: user GLB rendering, cancel, invalid selection, replace, revoke, account/theme/preview isolation, disk restoration and remove');
+  } catch (error) {
+    console.error('Personal asset diagnostics',await js('({text:document.body.innerText,files:window.files,loaded:window.loaded,error:window.loadError})').catch(()=>null));
+    throw error;
+  } finally { dialog.showOpenDialog = original; }
+}
 app
   .whenReady()
   .then(async () => {
@@ -91,6 +181,7 @@ app
       webPreferences: { sandbox: true, contextIsolation: true },
     });
     await host.loadURL('data:text/html,<main>Fixture host</main>');
+    host.setIgnoreMouseEvents(true);
     host.showInactive();
     let visible = true;
     host.isVisible = () => visible;
@@ -233,6 +324,17 @@ export default function App(){const effects=useThemeEffects(),audio=useThemeAudi
       assert.equal(await js('window.libraryCheck.gsap'), '3.15.1');
       assert.equal(view.isAudioMuted(), true);
       assert.equal(await js('chatter.assetSource("assets/missing.wav")'), '');
+      assert.equal(await view.executeJavaScript(`(() => {
+        const input = document.createElement('input');
+        input.type = 'file';
+        input.accept = '.glb';
+        let delivered = false;
+        input.addEventListener('click', event => { delivered = true; event.preventDefault(); });
+        document.body.append(input);
+        input.click();
+        input.remove();
+        return delivered;
+      })()`, true), false, 'a raw GLB file input is blocked inside the shell');
       assert.equal(await js('fetch("https://example.com").then(()=>true,()=>false)'), false);
       const click = async (selector) => {
         const rect = await js(
@@ -310,6 +412,7 @@ export default function App(){const effects=useThemeEffects(),audio=useThemeAudi
       );
       throw error;
     }
+    await checkLocalModels(state);
   })
   .catch((error) => {
     console.error(error);

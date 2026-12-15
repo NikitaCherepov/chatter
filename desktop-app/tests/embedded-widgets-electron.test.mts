@@ -24,13 +24,15 @@ const project = {
   files: {
     "styles.css": css,
     "AgentControl.tsx": `import React from 'react';
-import { useAgent, Markdown, MessageImages, MessageList, VirtualList, useConversation } from '@chatter/ui';
+import { useAgent, Markdown, MessageImages, MessageList, VirtualList, SortableList, useConversation } from '@chatter/ui';
 function Row({message}) { return <article>{message.content}</article>; }
 export function AgentControl() {
   const agent = useAgent(), chat = useConversation();
   return <section><button data-run-agent onClick={() => agent.run({input:'fixture'})}>Run</button>
     <output data-agent>{agent.result?.text ?? agent.error ?? agent.text}</output>
     {!agent.result && <VirtualList items={['File']} getKey={value=>value} renderItem={value=><span data-file>{value}</span>}/>}
+    {!agent.result && <SortableList layout="grid" items={['a','b']} getKey={s=>s} handleLabel={s=>'Move '+s}
+      renderItem={s=><span>{s}</span>} onReorder={()=>{}}/>}
     {agent.result && <><Markdown messageId={1} content="**Ready**" /><MessageImages message={{id:1,images:[]}} /><MessageList conversation={chat} Message={Row}/></>}
   </section>;
 }`,
@@ -134,6 +136,7 @@ app.whenReady().then(async()=>{
  await wait(q('a')+'?.querySelector("[data-counter]")?.textContent==="0" && '+q('b')+'?.querySelector("[data-counter]")?.textContent==="0"');
  await wait(q('a')+'.querySelector("[data-asset]").naturalWidth===1');
  await wait(q('b')+'.querySelector("[data-file]")?.textContent==="File"');
+ await wait(q('b')+'.querySelectorAll(".chatter-sortable--grid [data-drag-handle]").length===2');
 
  await js(q('b')+'.querySelector("[data-run-agent]").click()');
  await wait(q('b')+'.querySelector("[data-agent]").textContent==="streaming"');

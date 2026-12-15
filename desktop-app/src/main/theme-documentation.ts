@@ -24,26 +24,28 @@ export const THEME_README = `# Local Chatter themes
 
 ## Start here
 
-1. Work only in .drafts/<theme-id> using ordinary file tools. .saved and .state.json belong to the app. Folder name and manifest id must match; do not increment revision.
-2. Ordinary styling needs only theme.json. Copy template.json for palettes, fonts, geometry, materials, background and motion. Fields/ranges are in docs/appearance.json.
-3. For a custom UI copy templates/component/ (React) or templates/html/ into a new draft, then change the manifest id/name. Layouts remain your own.
-4. On disk the only shell format is {version:1,language:"tsx",scope:"workspace",entry:"App.tsx"} (or language:"html",entry:"index.html"). Source lives in files beside the manifest. Do not put source, sourceFile or files inside the on-disk manifest. The app assembles files internally. There is no legacy inline-source format.
-5. Read chatter.d.ts for signatures/state and the relevant guide below. suggest_appearance({id}) validates and offers preview; checkOnly:true only checks. Only the user applies changes. Draft edits refresh an open preview; cancel retains the draft and never changes the active theme.
-6. Add/update README.md beside theme.json to explain this theme's idea, files, controls and limitations. It is saved/exported with the theme but is not runtime code. See docs/theme-files.md.
+1. Edit .drafts/<theme-id> with ordinary file tools. Match the folder and manifest id. Leave revision, .saved and .state.json to Chatter.
+2. For ordinary styling copy template.json to theme.json. See docs/appearance.json for palettes, fonts, geometry, materials, background and motion.
+3. For custom UI copy templates/component/ (React) or templates/html/ into a new draft and change the manifest id and name.
+4. Use shell:{version:1,language:"tsx",scope:"workspace",entry:"App.tsx"} or language:"html",entry:"index.html". Keep sources beside theme.json. Omit source, sourceFile, files and assets from the manifest.
+5. Update README.md with controls, files and limitations. See docs/theme-files.md.
+6. suggest_appearance({id,checkOnly:true}) validates. suggest_appearance({id}) offers a live preview. Only the user applies changes. Cancel keeps the draft.
 
-SDK features are optional; see docs/runtime.md.
+## SDK shortcuts
+
+- Chat → useConversation and MessageList. Mixed logs → VirtualList with followEnd. See examples/chat/Conversation.tsx and VirtualConsole.tsx.
+- Reorder rows or cards → SortableList. See examples/dnd/SortableList.tsx.
+- Tool windows → useTools, useToolWindow and ToolViewport. See examples/tools/ToolDesktop.tsx.
+- Widget drafts → WIDGETS.md and useWidget. Reuse WidgetSurface for cards.
+- Bundled files → assetSource. User-selected models → useLocalAsset. See examples/effects/ModelPicker.tsx.
 
 ## Build with reuse
 
-Reuse code while writing it:
-
-- Use the existing SDK for supported behavior before writing loading, draft, save or error-handling logic yourself. See docs/settings-sdk.md.
-- When the same structure serves the same purpose in two places, extract one theme-owned component and import it. Repeated fields, cards, dialogs and groups such as a form hint with Save/Discard buttons should share their markup; pass differences as props or children. Visual similarity alone does not require an abstraction.
-- MUST centralize colors and font families/sizes as CSS variables in global.css (import once). Use var(...) in components, inline styles and SVG; literals only in token definitions. Reuse CSS base classes/modifiers. See docs/styling.md.
-- If rendering chat messages, style their text, inline/fenced code, links, images/gallery controls, attachments and media errors/viewers coherently with the theme. Test text-only, media-only and mixed messages. See docs/media.md.
-- Include an obvious return to the ordinary interface: put a visible button in your shell that calls useChatLibrary().openNative() for the standard chat list or openNativeConversation() for the active conversation. The shell owns its navigation. Ctrl/Cmd+Alt+Backspace remains the independent recovery shortcut.
-- Split larger themes by responsibility: the entry composes imported panels, editors and shared components.
-- Reuse preserves the theme's own markup, style and animations. Do not simplify its design or replace cards with tables just to reduce code size. Bundled UI components remain optional.
+- Prefer existing SDK state, loading, drafts, save and error handling. Read useChatterState({select:s=>s.dark}) or other fields where displayed. Keep chat subscriptions near message views.
+- Compose panels and shared components. Extract repeated behavior while preserving custom markup, layouts and animation. SDK components are optional.
+- MUST centralize colors and font families/sizes as CSS variables in global.css (import once). Use var(...) in components, inline styles and SVG. Reuse CSS classes. See docs/styling.md.
+- Style and test text, code, links, images, galleries, attachments, errors and viewers in text-only, media-only and mixed messages.
+- Provide a visible return button using useChatLibrary().openNative() or openNativeConversation(). Ctrl/Cmd+Alt+Backspace remains available for recovery.
 
 ## Guides
 
@@ -54,7 +56,7 @@ Reuse code while writing it:
 - docs/packages.md: extra npm libraries.
 - docs/testing-ui.md: inspect_ui checks.
 - docs/effects.md: 3D, animation, assets and audio.
-- docs/drag-and-drop.md: dnd-kit and sortable lists.
+- docs/drag-and-drop.md: SortableList, sortable grids and custom dnd-kit interactions.
 - docs/chat-sdk.md: chat, composer, models and media.
 - docs/tool-surfaces.md: tool catalog and native content slots.
 - docs/library.md: chat and folder menus.
@@ -83,13 +85,10 @@ Reuse code while writing it:
 
 ## Project rules and limits
 
-Per theme: 256 runtime files and 500,000 source characters TOTAL, including unused files. Splitting code does not change this total. See docs/theme-files.md.
-
-Runtime extensions: .ts/.tsx/.js/.jsx/.css/.json/.html (depth 8); theme.json, tsconfig.json, .d.ts, node_modules and hidden folders are excluded. React supports relative/index imports, JS-to-TS resolution and @/ aliases; the entry default-exports a component. HTML uses relative scripts/styles with explicit filenames. General network access is blocked.
-
-Local raster backgrounds use assets/image.png (PNG/JPEG/WebP/GIF, up to 8 MiB); HTTPS background links remain external. Shell assets have separate budgets; see docs/effects.md. ZIP import/export supports the full project plus service files/assets (up to 1024 file entries and 96 MiB total). Generated code need not fit into one file.
-
-- Application tools without an LLM intermediary: [docs/runtime-tools.md](docs/runtime-tools.md). Live catalog, original tool arguments, existing approvals; hooks work in themes and widgets.
+Up to 256 runtime files, 500,000 source characters TOTAL including unused files. Extensions .ts/.tsx/.js/.jsx/.css/.json/.html, depth 8. Excludes theme.json, tsconfig.json, .d.ts, node_modules and hidden folders. See docs/theme-files.md.
+React supports relative/index imports, JS-to-TS resolution and @/ aliases. Default-export a component. HTML uses relative scripts/styles with explicit filenames. General network access is blocked.
+Local raster backgrounds use assets/image.png (PNG/JPEG/WebP/GIF up to 8 MiB). HTTPS backgrounds remain external. Shell assets have separate limits. ZIP supports 1024 entries and 96 MiB total.
+- docs/runtime-tools.md covers direct tool calls, live catalog, arguments and approvals for themes and widgets.
 `;
 
 export const THEME_GUIDES: Record<string, string> = {

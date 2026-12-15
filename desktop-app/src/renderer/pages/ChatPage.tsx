@@ -758,6 +758,7 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
       }} />, document.body)}
       {appearanceShell && (
         <AppearanceShell key={`${api.API_BASE}:${user?.id}`} shell={appearanceShell}
+          localAssetAccount={user?.id && !appearancePreview ? JSON.stringify(account) : undefined}
           state={appearanceState}
           theme={appearanceProfile ? {
             id: appearanceProfile.id,

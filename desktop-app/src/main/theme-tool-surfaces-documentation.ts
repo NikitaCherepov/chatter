@@ -3,7 +3,8 @@ export const TOOL_SURFACES_GUIDE = `# Tool catalog, instances and native content
 Start with useTools() from @chatter/ui. This is the UI tool catalog (not AI workLog/tool calls).
 The same registry supplies the ordinary tools panel, detached native windows, shells and widgets.
 Read tool-surfaces-sdk.d.ts and tool-surfaces-types.d.ts for types. Optional working example:
-examples/tools/ToolDesktop.tsx with ToolFrame.tsx and global.css; import it from your entry.
+examples/tools/ToolDesktop.tsx with ToolFrame.tsx and global.css. The example uses SortableList
+to arrange live tool windows. Only their order is saved. Opening a tool still takes a user gesture.
 
 ## Catalog and lifecycle
 
@@ -70,7 +71,8 @@ aria-modal=true and role=menu are recognized too. Covered native slots suspend v
 retaining state so overlays remain clickable; use covered to draw a theme-owned placeholder if
 needed. Native contents are rectangular and cannot inherit your CSS filters, 3D transforms,
 clip-path, text styling or animations. Style the frame freely. During a drag/complex transform
-pass enabled:false to hide native contents, then restore them at the final rectangle. Honor
+pass enabled:false to hide native contents, then restore them at the final rectangle.
+SortableList does this automatically for enclosed tool viewports while sorting. Honor
 prefers-reduced-motion. Do not promise arbitrary native compositing/shaped clipping.
 
 ## Scope of this stage
@@ -89,14 +91,29 @@ permission to open an unlisted tool or create unbounded trusted views.
 `;
 export const TOOL_SURFACES_EXAMPLES: Record<string, string> = {
   'ToolDesktop.tsx': `import React from 'react';
-import {useTools} from '@chatter/ui';
+import {Button,SortableList,useTools,useThemeStorage,type ToolKind} from '@chatter/ui';
 import ToolFrame from './ToolFrame';
 import './global.css';
-export default function ToolDesktop(){const tools=useTools();return <section className="tool-desktop">
- <nav className="tool-launcher">{tools.catalog.map(tool=><button key={tool.id} disabled={!tool.available} onClick={()=>tools.open(tool.id)}>{tool.title}</button>)}</nav>
- <nav className="tool-taskbar">{tools.instances.filter(item=>item.presentation==='theme'&&item.minimized).map(item=><button key={item.id} onClick={()=>tools.restore(item.id)}>{tools.catalog.find(tool=>tool.id===item.toolId)?.title}</button>)}</nav>
- <div className="tool-workspace">{tools.instances.filter(item=>item.presentation==='theme').map(item=><ToolFrame key={item.id} id={item.id}/>)}</div>
- </section>;}
+
+export default function ToolDesktop(){
+  const tools=useTools();
+  const [order,setOrder,storage]=useThemeStorage<string[]>('tools.order',[]);
+  const title=(id:ToolKind)=>tools.catalog.find(tool=>tool.id===id)?.title??id;
+  const windows=tools.instances.filter(item=>item.presentation==='theme');
+  const rank=(id:string)=>order.includes(id)?order.indexOf(id):order.length;
+  const visible=windows.filter(item=>!item.minimized).sort((a,b)=>rank(a.id)-rank(b.id));
+  return <section className="tool-desktop">
+    <nav className="tool-launcher">{tools.catalog.map(tool=>
+      <Button key={tool.id} disabled={!tool.available} onClick={()=>tools.open(tool.id)}>{tool.title}</Button>)}</nav>
+    <nav className="tool-taskbar">{windows.filter(item=>item.minimized).map(item=>
+      <Button key={item.id} onClick={()=>tools.restore(item.id)}>{title(item.toolId)}</Button>)}</nav>
+    {visible.length>0&&<SortableList className="tool-workspace" layout="grid"
+      items={visible} getKey={item=>item.id} handleLabel={item=>'Move '+title(item.toolId)}
+      renderItem={item=><ToolFrame id={item.id}/>}
+      onReorder={items=>setOrder(items.map(item=>item.id))}/>}
+    {storage.error&&<p role="status">Could not save this layout.</p>}
+  </section>;
+}
 `,
   'ToolFrame.tsx': `import React from 'react';
 import {useToolWindow,useToolViewport,type ToolKind} from '@chatter/ui';
@@ -108,7 +125,9 @@ export default function ToolFrame({id}:{id:ToolKind}){const window=useToolWindow
   'global.css': `.tool-desktop{--tool-bg:var(--bg-primary,#101722);--tool-text:var(--text-primary,#e4ebf3);--tool-line:var(--border-light,#445566);--tool-font:system-ui,sans-serif;--tool-size:14px;background:var(--tool-bg);color:var(--tool-text);font:var(--tool-size) var(--tool-font);min-height:100vh;padding:16px;box-sizing:border-box}
 .tool-launcher,.tool-taskbar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
 .tool-desktop button{font:inherit;color:inherit;background:var(--tool-bg);border:1px solid var(--tool-line);border-radius:8px;padding:6px 10px;cursor:pointer}
-.tool-workspace{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px;align-items:start}
+.tool-desktop .tool-workspace{grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:16px;align-items:start}
+.tool-workspace .chatter-sortable__item{align-items:flex-start}
+.tool-workspace .chatter-sortable__handle{cursor:grab}
 .tool-frame{position:relative;border:1px solid var(--tool-line);border-radius:10px;overflow:hidden;background:var(--tool-bg);min-width:0}
 .tool-frame[hidden]{display:none}.tool-frame header{display:flex;align-items:center;gap:8px;padding:8px}.tool-frame strong{flex:1}.tool-slot{height:480px;min-height:200px;position:relative}
 `,

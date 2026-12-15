@@ -24,12 +24,26 @@ export {useDice,useComposer,useVoice,useVoiceCall,useSpeech,useSpeechLevel,useMo
 export type {ChatDiceMode,ChatDiceStatus,ChatMessage,ChatMessageAction,ChatReasoningLevel,ChatDocument,ChatDocumentPage,ChatResult,MessageActionInput,ChatLibraryFilters} from './chat-sdk';
 export {useThemeEffects,useThemeAudio,assetSource} from './effects-sdk';
 export {useThemeStorage} from './theme-storage-sdk';
+export {useLocalAsset, type LocalAsset, type LocalAssetKind} from './local-asset-sdk';
 export {useAgent,useImageGenerator,useDecision} from './ai-sdk';
 export {useChatSettings,useChatRoom,useRoomInvites,useRoomInvitation} from './chat-settings-sdk';
 export {useChatInstructions} from './settings-sdk';
 export type {SettingsChatPreferences,SettingsChatConfiguration,SettingsChatMemory,SettingsChatRoom,SettingsRoomAgent,SettingsRoomPatch,SettingsRoomAgentPatch} from './chat-settings-sdk';
 export type {ThemeAgentOptions,ThemeTextAgentOptions,ThemeImageOptions,ThemeAgentResult,ThemeGeneratedImage,ThemeAiEvent} from './ai-sdk';
 export type {ThemeStorageValue,ThemeStorageMeta} from './theme-storage-sdk';
+
+import { Button } from './ui-components';
+import { useThemeEffects } from './effects-sdk';
+import { SortableRows } from './sortable-host';
+import type { SortableListProps } from './SortableRows';
+export type { SortableListProps } from './SortableRows';
+
+export function SortableList<T>(props: SortableListProps<T>) {
+  const effects = useThemeEffects();
+  return <React.Suspense fallback={null}>
+    <SortableRows {...props} animate={effects.active} Handle={Button}/>
+  </React.Suspense>;
+}
 
 const style = document.createElement('style');
 style.textContent = markdownStyles + componentStyles;
