@@ -57,6 +57,7 @@ export class DesktopChatView {
     if (!this.disposed && mountedViews.has(this)) focusedView = this;
   };
   isFocused = () => !this.disposed && focusedView === this;
+  isWorkspaceFocused = () => this.isFocused() || (!this.disposed && focusedView?.owner === this);
   value<T>(
     key: string,
     initial: () => T,
@@ -73,6 +74,8 @@ export class DesktopChatView {
     readonly scope: string,
     readonly viewId: string,
     private storage?: Pick<Storage, 'getItem' | 'setItem'>,
+    initialChatId?: number,
+    readonly owner?: DesktopChatView,
   ) {
     let chatId: number | null = null,
       initialized = false;
@@ -87,7 +90,8 @@ export class DesktopChatView {
         initialized = true;
       }
     } catch {}
-    this.state = { viewId, chatId, initialized };
+    this.state = initialChatId === undefined ? { viewId, chatId, initialized }
+      : { viewId, chatId: initialChatId, initialized: true };
   }
   private get key() {
     return 'chatter_chat_view:' + JSON.stringify([this.scope, this.viewId]);
@@ -142,10 +146,10 @@ export class DesktopChatView {
     this.values.clear();
   };
 }
-export function useDesktopChatView(scope: string, viewId = 'main') {
+export function useDesktopChatView(scope: string, viewId = 'main', initialChatId?: number, owner?: DesktopChatView) {
   const controller = useMemo(
-    () => new DesktopChatView(scope, viewId, localStorage),
-    [scope, viewId],
+    () => new DesktopChatView(scope, viewId, initialChatId === undefined ? localStorage : undefined, initialChatId, owner),
+    [scope, viewId, initialChatId, owner],
   );
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
   useEffect(() => {
@@ -163,10 +167,11 @@ export function useDesktopChatView(scope: string, viewId = 'main') {
     capture: controller.capture,
     focus: controller.focus,
     isFocused: controller.isFocused,
+    isWorkspaceFocused: controller.isWorkspaceFocused,
   };
 }
 
-/** A draft belongs to one chat in one view; late writers retain their original atom. */
+/** Text and attachments follow their chat within the workspace. Transient state stays local. */
 export function useDesktopChatAtom<T>(
   view: ReturnType<typeof useDesktopChatView>,
   key: string,
@@ -174,13 +179,14 @@ export function useDesktopChatAtom<T>(
   cleanup?: (value: T) => void,
   retainOnNavigate = false,
 ) {
+  const controller = retainOnNavigate && view.controller.owner ? view.controller.owner : view.controller;
   return useMemo(
     () =>
-      view.controller.value(JSON.stringify([view.chatId, key]), initial, cleanup, {
+      controller.value(JSON.stringify([view.chatId, key]), initial, cleanup, {
         chatId: view.chatId,
         retain: retainOnNavigate,
       }),
-    [view.controller, view.chatId, key],
+    [controller, view.chatId, key, retainOnNavigate],
   );
 }
 

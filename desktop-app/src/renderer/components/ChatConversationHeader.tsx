@@ -7,12 +7,14 @@ import type { useChatHistory } from '../lib/use-chat-history';
 import type { useChatModels } from '../lib/use-chat-models';
 import type { useChatRoom } from '../lib/useChatRoom';
 import { ChatFindBar } from './ChatFindBar';
+import { PaneControls } from './ChatWindows';
+import { Icon } from './Icon';
 import { ChatContextUsage, ChatModelControls } from './ChatModelControls';
 import { getRoomAvatarClass, getRoomInitial } from './ChatRoomSidebar';
 import { MemoryPopover } from './MemoryPopover';
 import s from '../pages/ChatPage.module.scss';
 
-export function ChatEmptyState({ toolsTrigger }: { toolsTrigger: ReactNode }) {
+export function ChatEmptyState({ toolsTrigger, children }: { toolsTrigger: ReactNode; children?: ReactNode }) {
   const { t } = useTranslation();
   return (
     <div className={s.emptyState}>
@@ -21,8 +23,45 @@ export function ChatEmptyState({ toolsTrigger }: { toolsTrigger: ReactNode }) {
         <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
       </svg>
       <p className={s.emptyStateText}>{t('chat.empty.selectOrCreate')}</p>
+      {children}
     </div>
   );
+}
+
+export function ChatPanePicker({ chats, activeId, onSelect, onCreate, onClose }: {
+  chats: readonly { id: number; title: string }[];
+  activeId: number | null;
+  onSelect: (id: number) => void;
+  onCreate: () => Promise<void>;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const [creating, setCreating] = React.useState(false);
+  const close = t('chatWindows.close');
+  return <ChatEmptyState toolsTrigger={
+    <button type="button" className={s.chatFindTrigger} onClick={onClose} title={close} aria-label={close}>
+      <Icon name="close" size={16} />
+    </button>
+  }>
+    <div className={s.paneChoices}>
+      <button type="button" className={s.sidebarNewChat} disabled={creating} onClick={async () => {
+        setCreating(true);
+        try { await onCreate(); } finally { setCreating(false); }
+      }}>
+        <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+          <path d="M7 1v12M1 7h12" />
+        </svg>
+        <span>{t('chat.sidebar.newChat')}</span>
+      </button>
+      {chats.filter(chat => chat.id !== activeId).slice(0, 3).map(chat =>
+        <button key={chat.id} type="button" className={s.chatItem} onClick={() => onSelect(chat.id)}>
+          <Icon name="chat" size={15} />
+          <span className={s.chatItemTitle}>{chat.title || t('chat.sidebar.newChat')}</span>
+          <Icon name="next" size={13} />
+        </button>
+      )}
+    </div>
+  </ChatEmptyState>;
 }
 
 type HeaderProps = {
@@ -57,7 +96,9 @@ export function ChatConversationHeader({
       </AnimatePresence>
       <div className={s.chatTopBar}>
         <div className={s.headerIdentity}>
-          <h1 key={chatId} className={s.chatTitle} title={title}>{title || t('chat.sidebar.chats')}</h1>
+          <PaneControls>
+            <h1 key={chatId} className={s.chatTitle} title={title}>{title || t('chat.sidebar.chats')}</h1>
+          </PaneControls>
           <div className={s.headerWidgetSpace} data-widget-dock="top" />
         </div>
         <ChatModelControls key={chatId} {...modelControls} showTokens={showTokens} />

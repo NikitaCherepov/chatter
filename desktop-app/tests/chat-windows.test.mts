@@ -1,0 +1,99 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+const { closeMainPane, dockPane, panes, readWindowLayout, removePane, replaceNode, windowAreas } = require('../src/renderer/lib/chat-windows.ts');
+
+test('a solo drag reserves the other half without creating a chat or losing a resize', () => {
+  for (const edge of ['left', 'right', 'top', 'bottom']) {
+    const layout = dockPane('main', 'main', 'main', edge);
+    assert.equal(layout.axis, edge === 'left' || edge === 'right' ? 'x' : 'y');
+    assert.equal(layout.first, edge === 'top' || edge === 'left' ? 'main' : 'empty');
+    assert.deepEqual(readWindowLayout(JSON.parse(JSON.stringify(layout))), layout);
+    assert.equal(removePane(layout, 'empty'), 'main');
+    assert.deepEqual(closeMainPane(layout), { next: null, tree: 'main' });
+    const swapped = dockPane(layout, 'main', 'empty', 'fill');
+    assert.deepEqual(panes(swapped), panes(layout).reverse());
+    const pair = dockPane({ ...layout, ratio: .4 }, 8, 'empty', 'fill');
+    assert.equal(pair.ratio, .4);
+    assert.deepEqual(panes(pair), panes(layout).map((id: string) => id === 'empty' ? 8 : id));
+  }
+});
+
+test('workspace edges move a right pane to the bottom, including over its own old area', () => {
+  for (const neighbour of ['empty', 7]) {
+    const right = { axis: 'x', ratio: .42, first: neighbour, second: 'main' };
+    const below = dockPane(right, 'main', 'workspace', 'bottom');
+    assert.deepEqual(below, { axis: 'y', ratio: .5, first: neighbour, second: 'main' });
+    assert.equal(right.ratio, .42);
+  }
+});
+
+test('quarter layouts offer a single picker and keep all chats through snap, swap and restore', () => {
+  const snap = (tree: any, id: string | number, zone: string) => dockPane(tree, id, 'workspace', zone);
+  const rects = (tree: any) => windowAreas(tree, 1200, 900).windows;
+  for (const zone of ['top-left', 'top-right', 'bottom-left', 'bottom-right']) {
+    const single = snap('main', 'main', zone);
+    assert.deepEqual(rects(single).get('main'), {
+      x: zone.endsWith('left') ? 0 : 600, y: zone.startsWith('top') ? 0 : 450, width: 600, height: 450,
+    });
+    assert.equal(panes(single).length, 2);
+    assert.equal(removePane(single, 'empty'), 'main');
+    assert.deepEqual(readWindowLayout(JSON.parse(JSON.stringify(single))), single);
+    const pair = dockPane(single, 1, 'empty', 'fill');
+    assert.deepEqual(rects(pair).get('main'), rects(single).get('main'));
+    assert.equal(panes(pair).includes('empty'), true);
+    assert.equal(closeMainPane(pair).next, 1);
+  }
+  const one = snap('main', 'main', 'top-right');
+  const pair = snap(one, 1, 'bottom-left');
+  const three = snap(pair, 2, 'bottom-right');
+  const grid = snap(three, 3, 'top-left');
+  assert.deepEqual(panes(grid), [3, 1, 'main', 2]);
+  assert.deepEqual(panes(snap(grid, 1, 'top-right')), [3, 'main', 1, 2]);
+  assert.equal(snap(grid, 4, 'bottom-right'), grid);
+  for (const zone of ['left', 'top', 'bottom', 'right', 'top-left', 'bottom-right']) {
+    const moved = snap(grid, 'main', zone);
+    assert.deepEqual(new Set(panes(moved)), new Set(['main', 1, 2, 3]));
+    assert.equal(readWindowLayout(moved), moved);
+  }
+});
+
+test('closing the main pane preserves the other split and its proportions', () => {
+  const side = { axis: 'y', ratio: .42, first: 7, second: 9 };
+  const tree = { axis: 'x', ratio: .5, first: 'main', second: side };
+  const first = closeMainPane(tree);
+  assert.deepEqual(first, { next: 7, tree: { ...side, first: 'main' } });
+  assert.deepEqual(closeMainPane(first.tree), { next: 9, tree: 'main' });
+  assert.deepEqual(closeMainPane(dockPane('main', 7, 'main', 'left')), { next: 7, tree: 'main' });
+  assert.deepEqual(closeMainPane('main'), { next: null, tree: 'main' });
+});
+
+test('docking, resizing and moving preserve the other windows', () => {
+  const pair = dockPane('main', 7, 'main', 'right');
+  const triple = dockPane(pair, 9, 7, 'bottom');
+  const { windows, handles } = windowAreas(triple, 1200, 900);
+  assert.deepEqual(windows.get(7), { x: 600, y: 0, width: 600, height: 450 });
+  assert.deepEqual(windows.get(9), { x: 600, y: 450, width: 600, height: 450 });
+  const split = handles[0].split;
+  const resized = replaceNode(triple, split, { ...split, ratio: .4 });
+  assert.equal(windowAreas(resized, 1200, 900).windows.get(7)?.width, 720);
+  assert.deepEqual(readWindowLayout(JSON.parse(JSON.stringify(resized))), resized);
+  const moved = dockPane(resized, 'main', 9, 'left');
+  assert.deepEqual(panes(moved), [7, 'main', 9]);
+  assert.deepEqual(removePane(removePane(moved, 9), 7), 'main');
+});
+
+test('restore requires one main view and up to three distinct companions', () => {
+  const four = dockPane(dockPane(dockPane('main', 1, 'main', 'right'), 2, 1, 'top'), 3, 2, 'left');
+  assert.equal(readWindowLayout(four), four);
+  assert.equal(dockPane(four, 4, 'main', 'right'), four);
+  assert.equal(panes(dockPane(four, 2, 3, 'bottom')).length, 4);
+  for (const other of [null, 1, {}, { axis: 'x', first: 'main', second: 'main', ratio: .5 },
+    { axis: 'y', first: 'main', second: 1, ratio: 2 }]) {
+    assert.equal(readWindowLayout(other), 'main');
+  }
+  for (const area of windowAreas(four, 360, 300).windows.values()) {
+    assert.ok(area.width >= 330 && area.height >= 270);
+  }
+});

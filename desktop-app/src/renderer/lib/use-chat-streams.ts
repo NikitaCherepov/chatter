@@ -27,6 +27,8 @@ import type { useChatVoice } from './useChatVoice';
 import type { useUnreadChats } from './useUnreadChats';
 
 export type ChatStreamOptions = {
+  ownsChat?: (chatId: number) => boolean;
+  companion?: boolean;
   t: TFunction;
   userId?: number;
   desktopView: ReturnType<typeof useDesktopChatView>;
@@ -120,6 +122,7 @@ export function useChatStreams(options: ChatStreamOptions) {
   );
 
   const onRoomEvent = useEffectEvent((event: api.RoomEvent) => {
+    if (options.ownsChat && !options.ownsChat(event.chat_id)) return;
     if (event.type === 'chat_pending_messages_changed') return;
     if (
       event.type === 'chat_conversation_worker_ready' ||

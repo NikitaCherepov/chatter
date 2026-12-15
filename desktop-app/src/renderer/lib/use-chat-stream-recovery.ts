@@ -18,6 +18,8 @@ export function useChatStreamRecovery(
     voiceReplies,
     models,
     unread,
+    ownsChat,
+    companion,
   }: ChatStreamOptions,
   syncLiveVoice: ReturnType<typeof useChatReplyPlayback>['syncLiveVoice'],
 ) {
@@ -209,6 +211,7 @@ export function useChatStreamRecovery(
 
   // Scheduled tasks and other clients can both update a chat outside the pages loaded locally.
   const refreshExternalChat = useEffectEvent((chatId: number, countUnread: boolean) => {
+    if (ownsChat && !ownsChat(chatId)) return;
     if (chatsRef.current.some((chat) => chat.id === chatId)) promoteChat(chatId);
     else void loadChats();
     messageCache.changed(chatId);
@@ -217,6 +220,7 @@ export function useChatStreamRecovery(
   });
 
   const onTaskResult = useEffectEvent((chatId: number, text: string, newChat: boolean) => {
+    if (ownsChat && !ownsChat(chatId)) return;
     const body = cleanNotificationText(text);
     if (body)
       showNativeNotification({
@@ -230,8 +234,10 @@ export function useChatStreamRecovery(
   });
 
   const onBackendRestored = useEffectEvent(async () => {
-    void loadChats();
-    void models.loadModelConfiguration();
+    if (!companion) {
+      void loadChats();
+      void models.loadModelConfiguration();
+    }
     const selection = desktopView.controller.getSnapshot();
     if (selection.chatId === null || selection.chatId !== viewChatId) return;
     const origin = desktopView.capture();

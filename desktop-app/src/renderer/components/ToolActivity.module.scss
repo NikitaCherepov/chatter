@@ -35,3 +35,7 @@
 .internalBody { display: flex; flex-direction: column; align-items: flex-start; gap: calc(6px * var(--appearance-density, 1)); padding-top: calc(6px * var(--appearance-density, 1)); }
 @media (prefers-reduced-motion: reduce) { .chevron { transition: none; } }
 @media (max-width: 640px) { .target { max-width: 100px; } }
+@container conversation (width < 560px) {
+  .heading { flex-direction: column; align-items: stretch; gap: 1px; }
+  .target { max-width: 100%; }
+}

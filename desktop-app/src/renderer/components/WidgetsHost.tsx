@@ -585,6 +585,7 @@ function WidgetWindow({
       Math.min(instance.y, Math.max(42, viewport.height - height - 16)),
     );
   const anchor = docked ? anchorBounds : null;
+  const positioned = !docked || !!anchor || !!dragMotion;
   const base = anchor ?? {
     left: x,
     top: y,
@@ -595,12 +596,16 @@ function WidgetWindow({
   const reduced = useReducedMotion();
   const movement = useRef<ReturnType<typeof createWidgetMotion>>(undefined);
   useLayoutEffect(() => {
-    if (!box.current) return;
+    // A hidden dock has no starting position. Seed the spring from its first measured box.
+    if (!box.current || !positioned) return;
     movement.current = createWidgetMotion(box.current, base, () =>
       setSettling(false),
     );
-    return () => movement.current?.stop();
-  }, []);
+    return () => {
+      movement.current?.stop();
+      movement.current = undefined;
+    };
+  }, [positioned]);
   useLayoutEffect(() => {
     const move = () => {
       const center = dragMotion?.get();
@@ -681,7 +686,7 @@ function WidgetWindow({
             hover(false, "focus");
         }}
         style={{
-          display: docked && !anchorBounds && !dragMotion ? "none" : "flex",
+          display: positioned ? "flex" : "none",
           ...base,
           zIndex: dragMotion ? 180 : undefined,
           borderRadius: dragMotion && !inline ? 14 : undefined,
@@ -756,7 +761,7 @@ function WidgetWindow({
       />}</AnimatePresence>
       {createPortal(
         <AnimatePresence>
-          {(!docked || !!anchorBounds || !!dragMotion) &&
+          {positioned &&
             (hovered || editing || !!dragMotion) && (
               <motion.div
                 key={instance.id}
@@ -871,14 +876,14 @@ function WidgetDock({
   const reduced = useReducedMotion(),
     node = useRef<HTMLDivElement | null>(null);
   const [available, setAvailable] = useState(0);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const element = node.current;
     if (!element) return;
+    // Use the same fractional width on first layout and on subsequent resizes.
     const observer = new ResizeObserver(([entry]) =>
       setAvailable(entry.contentRect.width),
     );
     observer.observe(element);
-    setAvailable(element.clientWidth);
     return () => observer.disconnect();
   }, []);
   const [offset, setOffset] = useState(0);

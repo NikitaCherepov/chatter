@@ -55,6 +55,11 @@ function Sidebar() {
     snippet:Array.from({length:2+(index%4)},()=> 'Разная длина найденного фрагмента.').join(' '),
   })), []);
   const pendingMessageJumpRef = useRef(null);
+  const jumpToPane = (id, messageId, query) => {
+    if (id !== 1003) return false;
+    window.sideJump = {id, messageId, query};
+    return true;
+  };
   const setHighlightedMessageId = () => {};
   const loadMessages = () => {};
   ${openResult}
@@ -256,6 +261,9 @@ app.whenReady().then(async () => {
   await js('document.querySelector("[data-virtual-row-id=search-1002-2002] ."+window.classes.chatItem).click()');
   await until('window.sidebarState.activeChatId === 1002 && window.sidebarState.searching');
   assert.deepEqual(await js('window.pendingResult.current'), {chatId:1002,messageId:2002,query:'search'});
+  await js('document.querySelector("[data-virtual-row-id=search-1003-2003] ."+window.classes.chatItem).click()');
+  assert.deepEqual(await js('window.sideJump'), {id:1003,messageId:2003,query:'search'});
+  assert.equal(await js('window.sidebarState.activeChatId'),1002);
   assert.deepEqual(errors,[]);
   win.destroy();
   console.log('PASS: sidebar DOM reduction, exact spacing, folder animation, renaming/menu pins, automatic pagination, pointer-sensor drag across a virtualized list, width changes, variable search snippets, search-result jumps and no renderer errors');

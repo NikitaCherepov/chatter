@@ -15,6 +15,30 @@ export function CommandOutput({ id, ssh, running, children }: { id: string; ssh:
   const scroll = useRef<HTMLPreElement>(null);
   const follow = useRef(true);
   const [expanded, setExpanded] = useState(false);
+  const previousHeight = useRef(0);
+  const resizing = useRef(false);
+  useLayoutEffect(() => {
+    const node = scroll.current;
+    const from = previousHeight.current;
+    previousHeight.current = 0;
+    if (!node || !from || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const to = node.clientHeight;
+    if (from === to) return;
+    const animation = node.animate({ maxHeight: [from + 'px', to + 'px'] },
+      { duration: 220, easing: 'cubic-bezier(.22, 1, .36, 1)' });
+    resizing.current = true;
+    const align = () => {
+      if (follow.current) node.scrollTop = node.scrollHeight;
+    };
+    const observer = new ResizeObserver(align);
+    observer.observe(node);
+    animation.onfinish = () => {
+      align();
+      resizing.current = false;
+      observer.disconnect();
+    };
+    return () => { resizing.current = false; observer.disconnect(); animation.cancel(); };
+  }, [expanded]);
   useLayoutEffect(() => {
     const node = scroll.current;
     if (node && follow.current) node.scrollTop = node.scrollHeight;
@@ -36,10 +60,14 @@ export function CommandOutput({ id, ssh, running, children }: { id: string; ssh:
       {hasText && <div className={s.actions}>
         <MessageCopyButton text={() => [stdout, stderr].filter(Boolean).join('\n')} />
         <button type="button" aria-expanded={expanded} title={sizeLabel} aria-label={sizeLabel}
-          onClick={() => setExpanded(value => !value)}><Icon name="next" size={14} /></button>
+          onClick={() => {
+            previousHeight.current = scroll.current?.clientHeight ?? 0;
+            setExpanded(value => !value);
+          }}><Icon name="next" size={14} /></button>
       </div>}
     </div>
     <pre ref={scroll} tabIndex={0} className={s.log} onScroll={event => {
+      if (resizing.current) return;
       const el = event.currentTarget;
       follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 8;
     }}>{stdout}{stdout && stderr ? '\n' : ''}{stderr && <span className={s.error}>{stderr}</span>}

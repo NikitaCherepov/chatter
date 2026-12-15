@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode, type Ref } from 'react';
+import { useEffect, useEffectEvent, useState, type ReactNode, type Ref } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import * as api from '../lib/api';
@@ -28,9 +28,12 @@ type Props = {
   libraryOpen?: boolean;
   closeChatLibrary: () => void;
   shellReturnButton: ReactNode;
+  openBeside?: (id: number) => void;
+  jumpToPane?: (id: number, messageId: number, query: string) => boolean;
 };
 
-function useChatNotifications({ select: setViewChatId, isFocused }: Props['desktopView']) {
+function useChatNotifications({ isWorkspaceFocused }: Props['desktopView'], selectChat: Props['selectChat']) {
+  const open = useEffectEvent((chatId: number) => void selectChat(chatId));
   const { t } = useTranslation();
   const [notificationsEnabled, setNotificationsEnabledState] = useState(true);
   useEffect(() => {
@@ -48,14 +51,14 @@ function useChatNotifications({ select: setViewChatId, isFocused }: Props['deskt
       setNotificationsEnabledState,
     );
     const removeOpenChat = window.electronAPI.onNotificationOpenChat(({ chatId }) => {
-      if (!Number.isFinite(chatId) || !isFocused()) return;
-      setViewChatId(chatId);
+      if (!Number.isFinite(chatId) || !isWorkspaceFocused()) return;
+      open(chatId);
     });
     return () => {
       removeEnabled();
       removeOpenChat();
     };
-  }, [t, setViewChatId, isFocused]);
+  }, [t, isWorkspaceFocused]);
   const toggleNotifications = () => {
     void window.electronAPI
       .setNotificationsEnabled(!notificationsEnabled)
@@ -80,6 +83,8 @@ export function ChatLibrarySidebar({
   libraryOpen,
   closeChatLibrary,
   shellReturnButton,
+  openBeside,
+  jumpToPane,
 }: Props) {
   const viewChatId = desktopView.chatId;
   const { chatAnchor, closeChatMenu, handleKebabClick } = menus;
@@ -99,7 +104,7 @@ export function ChatLibrarySidebar({
   const contextMenuChatId = chatAnchor?.id ?? null;
   const [renamingChatId, setRenamingChatId] = useState<number | null>(null);
   const renamingTitle = useChatDraft();
-  const { notificationsEnabled, toggleNotifications } = useChatNotifications(desktopView);
+  const { notificationsEnabled, toggleNotifications } = useChatNotifications(desktopView, selectChat);
 
   const handleStartRename = (chatId: number) => {
     const chat = chats.find((c) => c.id === chatId);
@@ -132,6 +137,7 @@ export function ChatLibrarySidebar({
             ...prev,
           ],
     );
+    if (result.chat_id !== viewChatId && jumpToPane?.(result.chat_id, result.message_id, searchQuery.trim())) return;
     pendingMessageJumpRef.current = {
       chatId: result.chat_id,
       messageId: result.message_id,
@@ -149,6 +155,7 @@ export function ChatLibrarySidebar({
       folders={chatFolders}
       busy={libraryBusy}
       onRename={handleStartRename}
+      onSplit={openBeside && chatAnchor.id !== viewChatId ? id => { closeChatMenu(); openBeside(id); } : undefined}
       onExport={handleExportChat}
       onMove={moveSidebarChat}
       onToggleHidden={handleToggleBotHidden}

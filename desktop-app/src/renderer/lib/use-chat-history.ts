@@ -8,12 +8,11 @@ import {
   type RefObject,
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { QueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { useChatFind } from '../components/ChatFindBar';
 import type { ChatMessagesScrollHandle } from '../components/ChatMessagesScroll';
 import * as api from './api';
-import { ChatMessageCache } from './chat-message-cache';
+import type { ChatMessageCache } from './chat-message-cache';
 import type { ChatPageMessage } from './chat-message-events';
 import { useDesktopChatValue, type useDesktopChatView } from './desktop-chat-view';
 import type { MessageLink } from './message-links';
@@ -29,8 +28,9 @@ const MIN_VISIBLE_MESSAGES = 8;
 
 type Options = {
   desktopView: ReturnType<typeof useDesktopChatView>;
-  queryClient: QueryClient;
-  userId?: number;
+  messageCache: ChatMessageCache;
+  openOtherChat?: (link: MessageLink) => Promise<void>;
+  jumpToPane: (id: number, messageId?: number, query?: string) => boolean;
   sending: boolean;
   viewChatIdRef: RefObject<number | null>;
   chatSelectionVersionRef: RefObject<number>;
@@ -40,8 +40,9 @@ type Options = {
 /** History is scoped to this view. Only persisted messages enter the shared query cache. */
 export function useChatHistory({
   desktopView,
-  queryClient,
-  userId,
+  messageCache,
+  openOtherChat,
+  jumpToPane,
   sending,
   viewChatIdRef,
   chatSelectionVersionRef,
@@ -59,10 +60,6 @@ export function useChatHistory({
   const { contextTokens, contextSummary, setContextSummary, refreshContextTokens } =
     useChatContextTokens(desktopView);
 
-  const messageCache = useMemo(
-    () => new ChatMessageCache(queryClient, [api.API_BASE, userId ?? null]),
-    [queryClient, api.API_BASE, userId],
-  );
   const prefetchChat = useCallback(
     (chatId: number) => {
       const current = api.getWebSocketConnectionState();
@@ -386,11 +383,11 @@ export function useChatHistory({
   }, []);
 
   const jumpToCurrentChatMessage = useCallback(
-    (messageId: number, onMissing?: () => void) => {
+    (messageId: number, onMissing?: () => void, query?: string) => {
       const chatId = viewChatIdRef.current;
       if (chatId === null) return;
 
-      pendingMessageJumpRef.current = { chatId, messageId, onMissing };
+      pendingMessageJumpRef.current = { chatId, messageId, onMissing, query };
       setHighlightedMessageId(null);
       setHighlightedMessageQuery('');
 
@@ -425,6 +422,8 @@ export function useChatHistory({
         if (link.messageId !== undefined) jumpToCurrentChatMessage(link.messageId, onMissing);
         return;
       }
+      if (jumpToPane(link.chatId, link.messageId)) return;
+      if (openOtherChat) return openOtherChat(link);
 
       const isCurrent = () =>
         request === chatSelectionVersionRef.current && viewChatIdRef.current === originChatId;
@@ -440,7 +439,7 @@ export function useChatHistory({
         if (isCurrent()) toast.error(t('chat.messageLinks.chatUnavailable'));
       }
     },
-    [chatSelectionVersionRef, jumpToCurrentChatMessage, t, setViewChatId, viewChatIdRef],
+    [chatSelectionVersionRef, jumpToCurrentChatMessage, jumpToPane, openOtherChat, t, setViewChatId, viewChatIdRef],
   );
 
   const chatFind = useChatFind(
@@ -485,6 +484,7 @@ export function useChatHistory({
     setHighlightedMessageId,
     highlightedMessageQuery,
     chatFind,
+    jumpToCurrentChatMessage,
     openMessageLink,
   };
 }

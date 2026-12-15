@@ -1,18 +1,13 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef, useState, useCallback, useMemo, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useCallback, useMemo, useSyncExternalStore, type ComponentProps } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { AppearanceShell, useCurrentAppearance, useAppearanceShellTheme } from '../components/AppearanceShell';
-import { useComposerDrop } from '../components/ChatComposer';
-import { ChatComposerPanel } from '../components/ChatComposerPanel';
 import { useChatDesktopActions, type ChatLayoutPreview } from '../components/ChatConfirmations/useChatDesktopActions';
-import { useChatContextMenus } from '../components/ChatContextMenus';
-import { ChatConversationHeader, ChatEmptyState } from '../components/ChatConversationHeader';
-import { ChatDialogs, useChatDialogs } from '../components/ChatDialogs';
+import { ChatDialogs } from '../components/ChatDialogs';
 import { ChatLibrarySidebar } from '../components/ChatLibrarySidebar';
-import { ChatMessageFeed } from '../components/ChatMessageFeed';
 import { ChatRoomSidebar } from '../components/ChatRoomSidebar';
 import type { ChatSidebarHandle } from '../components/ChatSidebar';
 import { ChatWorkspaceBar, ChatWorkspaceTabs } from '../components/ChatWorkspaceTabs';
@@ -26,37 +21,27 @@ import { getAppearancePreview, subscribeAppearancePreview } from '../lib/appeara
 import { useAuth } from '../lib/auth';
 import { CHAT_LAYOUT_SIDEBAR_WIDTH, DEFAULT_CHAT_LAYOUT, type ChatLayoutProfile } from '../lib/chat-layout-schema';
 import { useChatLayouts } from '../lib/chat-layout-service';
-import { useChatPromptKey } from '../lib/chat-prompt-queries';
 import { useChatWorkspace } from '../lib/chat-workspace';
-import { useDesktopChatView, useDesktopChatValue, useDesktopChatAtom } from '../lib/desktop-chat-view';
-import { RoomStreamState } from '../lib/room-stream-state';
 import { nativeSettingsTarget } from '../lib/settings-catalog';
-import { ttsSubscribe, ttsGetPlaybackState } from '../lib/tts';
-import { useChatAttachments } from '../lib/use-chat-attachments';
-import { useChatAvatars } from '../lib/use-chat-avatars';
 import { useChatConnection } from '../lib/use-chat-connection';
-import { useChatDelivery } from '../lib/use-chat-delivery';
-import { useChatDice } from '../lib/use-chat-dice';
-import { useChatFollowups } from '../lib/use-chat-followups';
-import { useChatHistory } from '../lib/use-chat-history';
 import { useChatLibrary } from '../lib/use-chat-library';
-import { useChatMessageActions } from '../lib/use-chat-message-actions';
 import { useChatModels } from '../lib/use-chat-models';
-import { useChatSend } from '../lib/use-chat-send';
 import { useChatShellActions } from '../lib/use-chat-shell-actions';
 import { useChatShellState } from '../lib/use-chat-shell-state';
-import { useChatStreams } from '../lib/use-chat-streams';
-import { useChatVoiceReplies } from '../lib/use-chat-voice-replies';
-import { useMessageArrival } from '../lib/use-message-arrival';
 import { useThemeSettings } from '../lib/use-theme-settings';
-import { useChatRoom } from '../lib/useChatRoom';
-import { useChatVoice } from '../lib/useChatVoice';
+import { useWakeWordListener } from '../lib/useChatVoice';
 import { useConfirmationBridge } from '../lib/useConfirmationBridge';
-import { useConfirmationComposer } from '../lib/useConfirmationComposer';
 import { useUnreadChats } from '../lib/useUnreadChats';
 import { OPEN_WIDGET_SETTINGS_EVENT } from '../lib/widget-arrangement';
 import { useWidgets } from '../lib/widgets';
 import s from './ChatPage.module.scss';
+import { ChatContent, CompanionChat, useChatSession, useSessionView } from './ChatSession';
+import { ChatMessageCache } from '../lib/chat-message-cache';
+import { RoomStreamState } from '../lib/room-stream-state';
+import { ChatWindowDrag, ChatWindows } from '../components/ChatWindows';
+import { ChatPanePicker } from '../components/ChatConversationHeader';
+import { closeMainPane, dockPane, MAX_PANES, panes, removePane, type DockTarget, type SnapZone, type PaneId } from '../lib/chat-windows';
+
 
 const ChatLayoutPreviewBar = lazyView(() =>
   import('../components/ChatLayoutPanel').then(m => m.ChatLayoutPreviewBar),
@@ -105,17 +90,12 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
     setLayoutEditorDraft(undefined);
   }, [user?.id, api.API_BASE]);
   const showTokens = user?.ui_settings?.show_tokens !== false;
-  const diceRollEnabled = Boolean(user?.ui_settings?.dice_roll_enabled);
-
-  const desktopView = useDesktopChatView(JSON.stringify(account), viewId);
-  const dialogs = useChatDialogs(desktopView, Boolean(appearanceShell && shellOpen));
+  useWakeWordListener(t);
+  const primary = useSessionView(JSON.stringify(account), viewId, Boolean(appearanceShell && shellOpen));
+  const { desktopView, dialogs, menus, composerMountedRef, viewChatIdRef, chatSelectionVersionRef } = primary;
   const { settings: settingsDialog, openMessageImage } = dialogs;
   const { chatId: viewChatId, select: setViewChatId } = desktopView;
-  const viewChatIdRef = useRef<number | null>(viewChatId);
-  viewChatIdRef.current = viewChatId;
-  const chatSelectionVersionRef = useRef(0);
-  const menus = useChatContextMenus(viewChatId);
-  const { closeChatMenu, closeMsgMenu } = menus;
+  const { closeChatMenu } = menus;
   const library = useChatLibrary({
     desktopView, userId: user?.id, viewChatIdRef, chatSelectionVersionRef, closeChatMenu,
     onChatRemoved: onSidebarChatRemoved,
@@ -145,76 +125,9 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
     if (!tabsEnabled) setLibraryOpen(false);
   }, [tabsEnabled]);
 
-  const voiceReplies = useChatVoiceReplies(desktopView);
-  const { voiceRequests, liveVoice, audibleVoice, cancelVoiceReply } = voiceReplies;
   const unread = useUnreadChats();
   const { getUnread } = unread;
   const queryClient = useQueryClient();
-  const [sending, setSending] = useDesktopChatValue(desktopView, 'sending', () => false);
-  const history = useChatHistory({
-    desktopView, queryClient, userId: user?.id, sending, viewChatIdRef, chatSelectionVersionRef,
-    removeTab: workspace.removeTab,
-  });
-  const { messages, messagesRef, setMessages, messageCache, historyReady } = history;
-  const chatPromptKey = useChatPromptKey(viewChatId);
-  const { expectedTypingIdentity, effectivePersonaImageUrl, currentAvatarStateRef, applyAvatarState } =
-    useChatAvatars(viewChatId);
-  const streams = useMemo(() => new RoomStreamState(messageCache), [messageCache]);
-
-  const inputDraft = useDesktopChatAtom(desktopView, 'input', () => '', undefined, true);
-  const setInput = inputDraft.set;
-  const delivery = useChatDelivery({
-    t, desktopView, connectionStatus: connection.status, streams, setMessages, setSending, cancelVoiceReply,
-  });
-  const captureSendOrigin = useMessageArrival(messages, viewChatId, historyReady, history.messagesScrollRef);
-  const setShowAttachModal = dialogs.attach.set;
-  const composerMountedRef = useRef(true);
-  const voicePreviewRef = useRef<HTMLOutputElement>(null);
-  const conversationCaptionRef = useRef<HTMLDivElement>(null);
-  const manualVoiceRef = useRef({ id: 0, pending: false });
-  const dice = useChatDice();
-  const { diceMode, startDiceRollAnimation, finishDiceRoll } = dice;
-  const [roomOpen, setRoomOpen] = useState(false);
-  const roomState = useChatRoom({
-    view: desktopView, userId: user?.id,
-    onClose: () => setRoomOpen(false),
-    onManageInvites: () => dialogs.invites.set(true),
-    onReloadChats: () => loadChats(),
-    onInvalidatePrompt: () => void queryClient.invalidateQueries({ queryKey: chatPromptKey }),
-  });
-  const { sidebar: roomSidebarProps, roomInvites, applyRoom } = roomState;
-  const { room: { enabled: roomCreated }, loading: roomLoading } = roomSidebarProps;
-
-  useEffect(() => {
-    const changed = (event: Event) => {
-      const detail = (event as CustomEvent<{
-        chatId: number;
-        room?: api.ChatRoom;
-        left?: boolean;
-        membershipChanged?: boolean;
-      }>).detail;
-      if (detail?.membershipChanged) void loadChats();
-      if (detail?.chatId !== viewChatIdRef.current) return;
-      if (detail.left) {
-        setViewChatId(null);
-        setMessages([]);
-        setRoomOpen(false);
-      } else if (detail.room) {
-        applyRoom(detail.room);
-      }
-    };
-    window.addEventListener('chatter:chat-room-changed', changed);
-    return () => window.removeEventListener('chatter:chat-room-changed', changed);
-  }, [applyRoom, setViewChatId, setMessages, loadChats]);
-
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const confirmationComposer = useConfirmationComposer(viewChatId);
-  useEffect(() => {
-    if (confirmationComposer.comment && !document.querySelector('[data-confirmation-expanded]')) {
-      textareaRef.current?.focus();
-    }
-  }, [confirmationComposer.comment?.id]);
-
   useEffect(() => {
     if (!appearancePreview) return;
     settingsDialog.set(null);
@@ -224,7 +137,7 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
   }, [appearancePreview?.id, Boolean(appearancePreview), settingsDialog]);
   useEffect(() => {
     const open = (event: Event) => {
-      if (!desktopView.isFocused()) return;
+      if (!desktopView.isWorkspaceFocused()) return;
       const target = nativeSettingsTarget('widgets', undefined, user?.is_admin === 1 || user?.role === 'admin', t);
       if (!target) return;
       const { projectId } = (event as CustomEvent<{ projectId?: string }>).detail ?? {};
@@ -232,36 +145,68 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
     };
     window.addEventListener(OPEN_WIDGET_SETTINGS_EVENT, open);
     return () => window.removeEventListener(OPEN_WIDGET_SETTINGS_EVENT, open);
-  }, [settingsDialog, desktopView.isFocused, user?.is_admin, user?.role, t]);
+  }, [settingsDialog, desktopView.isWorkspaceFocused, user?.is_admin, user?.role, t]);
   const models = useChatModels(desktopView.scope, user?.plan === 'pro', composerMountedRef);
-  const { preferredModel } = models.controls;
-  const [ttsPlayback, setTtsPlayback] = useState(ttsGetPlaybackState);
-  const ttsPlayingId = ttsPlayback.messageId;
-  useEffect(() => ttsSubscribe((_id, state) => setTtsPlayback(state)), []);
-
-  const composerScopeRef = useRef({ key: '', epoch: 0 });
-  const composerScope = JSON.stringify([api.API_BASE, user?.id, viewChatId]);
-  if (composerScopeRef.current.key !== composerScope) {
-    composerScopeRef.current = { key: composerScope, epoch: composerScopeRef.current.epoch + 1 };
-  }
-  const activeReply = viewChatId ? streams.snapshot(viewChatId) : null;
-  const attachmentsBlocked = sending && (roomCreated || activeReply?.can_queue_messages !== true);
-  const attachments = useChatAttachments({
-    desktopView, user, composerEpoch: composerScopeRef.current.epoch, composerMountedRef, attachmentsBlocked, setShowAttachModal,
-  });
-  const { preparingAttachments, resolvePendingImage } = attachments;
-  const composerDrop = useComposerDrop(
-    !attachmentsBlocked && !confirmationComposer.comment && !preparingAttachments,
-    attachments.handleDroppedFiles,
-  );
+  const { setWindows } = workspace;
+  // A chat can only have one stream consumer in this workspace.
+  const windows = useMemo(() => viewChatId ? removePane(workspace.windows, viewChatId) : workspace.windows,
+    [workspace.windows, viewChatId]);
+  const openIds = useMemo(() => panes(windows), [windows]);
+  const [maximized, maximize] = useState<PaneId | null>(null);
+  const vacant = openIds.includes('empty');
+  const closePane = useCallback((id: number | 'empty') => {
+    maximize(null);
+    setWindows(tree => removePane(tree, id));
+  }, [setWindows]);
   useEffect(() => {
-    composerMountedRef.current = true;
-    return () => { composerMountedRef.current = false; };
-  }, []);
+    if (viewChatId && workspace.windows !== windows) closePane(viewChatId);
+    // Keep a visible main composer for approvals when the current chat is removed.
+    if (!viewChatId && desktopView.initialized) {
+      const next = openIds.find(id => typeof id === 'number');
+      if (next) setViewChatId(next);
+      else if (vacant) closePane('empty');
+    }
+  }, [viewChatId, workspace.windows, windows, closePane, openIds, vacant, setViewChatId, desktopView.initialized]);
+  const dock = (id: PaneId, target: DockTarget, edge: SnapZone | 'fill') => {
+    if (id === viewChatId) id = 'main';
+    if (id === 'empty' || (id === target && windows !== 'main')) return;
+    if (id !== 'main' && (!Number.isSafeInteger(id) || id <= 0)) return;
+    if (!viewChatId && id !== 'main') { void selectChat(id); return; }
+    if (!vacant && openIds.length >= MAX_PANES && !openIds.includes(id)) {
+      toast.info(t('chatWindows.limit'));
+      return;
+    }
+    maximize(null);
+    setWindows(tree => dockPane(tree, id, target, edge));
+    if (libraryOpen) closeChatLibrary();
+  };
+
+  const [jumps] = useState(() => new Map<number, ReturnType<typeof useChatSession>['history']['jumpToCurrentChatMessage']>());
+  const layoutRef = useRef<HTMLDivElement>(null);
+  const jumpToPane = useCallback((chatId: number, messageId?: number, query?: string) => {
+    if (!jumps.has(chatId)) return false;
+    maximize(null);
+    requestAnimationFrame(() => {
+      const id = chatId === viewChatIdRef.current ? 'main' : chatId;
+      const node = layoutRef.current?.querySelector<HTMLElement>('[data-chat-pane="' + id + '"]');
+      node?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      if (messageId !== undefined) {
+        jumps.get(chatId)?.(messageId, () => toast.error(t('chat.messageLinks.messageUnavailable')), query);
+      } else {
+        node?.querySelector<HTMLElement>('[data-chat-composer-dock] textarea')?.focus({ preventScroll: true });
+      }
+    });
+    return true;
+  }, [jumps, t, viewChatIdRef]);
 
   const selectChat = useCallback(async (chatId: number, { keepLibraryOpen = false } = {}) => {
     if (appearanceShell?.scope !== 'workspace') setShellOpen(false);
     if (appearanceShell) setShellView('conversation');
+    if (openIds.includes(chatId) && jumpToPane(chatId)) {
+      if (libraryOpen && !keepLibraryOpen) closeChatLibrary();
+      return;
+    }
+    maximize(null);
     const selectionScope = libraryScopeRef.current;
     const selectionEpoch = libraryEpochRef.current;
     const version = ++chatSelectionVersionRef.current;
@@ -284,21 +229,27 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
         if (chatSelectionVersionRef.current === version) setViewChatId(null);
       }
     }
-  }, [appearanceShell, setViewChatId, libraryOpen, closeChatLibrary, getCurrentChatFilters, setChats,
+  }, [openIds, jumpToPane, appearanceShell, setViewChatId, libraryOpen, closeChatLibrary, getCurrentChatFilters, setChats,
     libraryScopeRef, libraryEpochRef, workspace.removeTab]);
-
-  const messageActions = useChatMessageActions({
-    desktopView, viewChatIdRef, userId: user?.id, sending, ttsPlayingId,
-    history,
-    viewer: dialogs.viewer, closeMsgMenu, loadChats, selectChat,
-  });
-  const { switchingVariantId, variantSwitchBusyRef, handleDownloadImage, handleDeleteImage } = messageActions;
-
+  // The page is keyed by server, account and view. Moving a chat must preserve live buffers.
+  const [messageCache] = useState(() => new ChatMessageCache(queryClient, [api.API_BASE, user?.id ?? null]));
+  const [streams] = useState(() => new RoomStreamState(messageCache));
+  const services = {
+    messageCache, streams, jumps, jumpToPane,
+    library, models, unread, connection, notifyIfUpdating, selectChat, removeTab: workspace.removeTab,
+    handleIncomingDesktopAction: (action: api.DesktopActionPayload) => handleIncomingDesktopAction(action),
+  };
+  const session = useChatSession(primary, { ...services, ownsChat: id => !openIds.includes(id) });
+  const { history, send, ttsPlayback, dice, voice, delivery, sending, messageActions, confirmationComposer,
+    roomOpen, setRoomOpen, roomState, roomSidebarProps, roomInvites, attachments, resolvePendingImage,
+    handleDownloadImage, handleDeleteImage, chatPromptKey, setInput, cancelVoiceReply, diceRollEnabled, composerScopeRef } = session;
+  const { messagesRef, setMessages } = history;
   const closeWorkspaceTab = (chatId: number) => {
     workspace.removeTab(chatId);
     if (chatId !== viewChatId) return;
     const index = workspace.tabs.findIndex(tab => tab.id === chatId);
-    const neighbor = workspace.tabs[index + 1] ?? workspace.tabs[index - 1];
+    const neighbor = [...workspace.tabs.slice(index + 1), ...workspace.tabs.slice(0, index).reverse()]
+      .find(tab => !openIds.includes(tab.id));
     if (neighbor) {
       void selectChat(neighbor.id);
     } else {
@@ -307,13 +258,36 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
     }
   };
 
+  const closeWindow = (id: PaneId) => {
+    if (id !== 'main') return closePane(id);
+    if (!viewChatId) return;
+    maximize(null);
+    setRoomOpen(false);
+    if (tabsEnabled && windows === 'main') return closeWorkspaceTab(viewChatId);
+    const closed = closeMainPane(windows);
+    if (tabsEnabled) workspace.removeTab(viewChatId);
+    chatSelectionVersionRef.current++;
+    setWindows(() => closed.tree);
+    setViewChatId(closed.next);
+  };
+
+  // Only an explicit library choice fills the free half. Background navigation stays in the main view.
+  const chooseChat = useCallback(async (id: number, options?: { keepLibraryOpen?: boolean }) => {
+    if (!vacant || id === viewChatId || openIds.includes(id)) return selectChat(id, options);
+    maximize(null);
+    setWindows(tree => dockPane(tree, id, 'empty', 'fill'));
+    if (libraryOpen && !options?.keepLibraryOpen) closeChatLibrary();
+  }, [vacant, viewChatId, openIds, selectChat, setWindows, libraryOpen, closeChatLibrary]);
+
   const handleCreateChat = async (draft?: string) => {
     if (appearanceShell?.scope !== 'workspace') setShellOpen(false);
     try {
       const res = await api.createChat();
       library.addCreatedChat(res);
-      void selectChat(res.chat_id);
-      if (draft !== undefined) {
+      if (draft === undefined) {
+        void chooseChat(res.chat_id);
+      } else {
+        void selectChat(res.chat_id);
         setInput(draft);
         settingsDialog.set(null);
       }
@@ -331,39 +305,16 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
     desktopView, userId: user?.id, dialogs, messagesRef, setChats, layouts, setLayoutPreview,
     appearancePreview, confirmationComposer,
   });
-
-  const composer = {
-    t, desktopView, userId: user?.id, inputDraft, attachments, manualVoiceRef, textareaRef, sending,
-    roomCreated, preferredModel, diceMode, currentAvatarStateRef, notifyIfUpdating,
-  };
-  const send = useChatSend({
-    ...composer, delivery, library, history, streams, switchingVariantId, composerScope, expectedTypingIdentity,
-    captureSendOrigin, startDiceRollAnimation: diceRollEnabled ? startDiceRollAnimation : undefined,
-    voicePreviewRef, conversationCaptionRef, voiceRequests, cancelVoiceReply,
-  });
-  const { handleSend } = send;
-  const followups = useChatFollowups({
-    ...composer, composerScopeRef, composerMountedRef, confirmationComposer, activeReply, handleSend,
-  });
-
-  const voice = useChatVoice({
-    t, desktopView, composerScopeRef, composerMountedRef, manualVoiceRef, confirmationComposer, setInput,
-    handleSend, sending, roomCreated, roomLoading, preferredModel, diceMode, currentAvatarStateRef,
-    streams, ttsPlayback, audibleVoice, liveVoice, voiceRequests, cancelVoiceReply,
-  });
-
-  const { runRoomAgentSequence } = useChatStreams({
-    t, userId: user?.id, desktopView, viewChatIdRef, streams, history, delivery, library,
-    models, unread, voice,
-    voiceReplies, composerMountedRef, conversationCaptionRef, variantSwitchBusyRef, captureSendOrigin,
-    applyAvatarState, applyRoom, handleIncomingDesktopAction, finishDiceRoll,
-  });
+  useEffect(() => {
+    if (confirmationCards.length) maximize(null);
+  }, [confirmationCards.length]);
 
   const performLogout = () => {
     logout();
     navigate('/login', { replace: true });
   };
   function onSidebarChatRemoved(chatId: number) {
+    closePane(chatId);
     workspace.removeTab(chatId);
     if (viewChatIdRef.current === chatId) {
       setViewChatId(null);
@@ -408,8 +359,10 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
   ) : null;
   const chatSidebar = (
     <ChatLibrarySidebar key="chat-list" ref={chatSidebarRef}
+      openBeside={viewChatId ? (vacant ? chooseChat : id => dock(id, 'main', 'right')) : undefined}
+      jumpToPane={jumpToPane}
       sidebarWidth={sidebarWidth} desktopView={desktopView} user={user} library={library}
-      history={history} getUnread={getUnread} menus={menus} dialogs={dialogs} selectChat={selectChat}
+      history={history} getUnread={getUnread} menus={menus} dialogs={dialogs} selectChat={chooseChat}
       handleCreateChat={handleCreateChat} libraryOpen={tabsEnabled ? libraryOpen : undefined}
       closeChatLibrary={closeChatLibrary} shellReturnButton={shellReturnButton}
     />
@@ -443,8 +396,56 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
     cancelVoiceReply, send,
   });
 
+  const dialogProps: Pick<ComponentProps<typeof ChatDialogs>, 'settings' | 'onDeleteChat' | 'onLogout'> = {
+    onLogout: performLogout,
+    onDeleteChat: chatId => removeSidebarChat(chatId, false),
+    settings: {
+       chatLayouts: layouts,
+       initialAppearanceDraft: appearanceEditorDraft,
+       initialLayoutDraft: layoutEditorDraft,
+       onAppearancePreview: profile => {
+         setAppearanceEditorDraft(profile);
+         setShellView('home');
+         settingsDialog.set(null);
+         setShellOpen(true);
+       },
+       onLayoutPreview: profile => {
+         setLayoutEditorDraft(undefined);
+         settingsDialog.set(null);
+         setLayoutPreview({ profile });
+         void queryClient.invalidateQueries({ queryKey: chatPromptKey.slice(0, 3) });
+       },
+       onClose: () => {
+         if (appearanceEditorDraft) setAppearanceEditorDraft(undefined);
+         if (layoutEditorDraft) setLayoutEditorDraft(undefined);
+         settingsDialog.set(null);
+         void queryClient.invalidateQueries({ queryKey: chatPromptKey.slice(0, 3) });
+       },
+       onAccountChanged: loadChats,
+       onAskMcpHelp: handleCreateChat,
+       onChatCreated: async chatId => {
+         await loadChats();
+         await selectChat(chatId);
+       },
+       onAuthInvalidated: performLogout,
+    },
+  };
   const conversation = (
-      <main key="conversation" className={s.main}>
+    <ChatWindows key="conversation" tree={windows} mainId={viewChatId} update={setWindows} close={closeWindow}
+      empty={vacant && <ChatPanePicker chats={chats.filter(chat => !openIds.includes(chat.id))} activeId={viewChatId} onSelect={chooseChat}
+        onCreate={handleCreateChat} onClose={() => closePane('empty')} />}
+      maximized={maximized && openIds.includes(maximized) ? maximized : null} maximize={maximize}
+      renderChat={id => <CompanionChat chatId={id} owner={desktopView.controller}
+        libraryJump={history.pendingMessageJumpRef}
+        title={chats.find(chat => chat.id === id)?.title} services={{ ...services, openOtherChat: history.openMessageLink }}
+        close={closePane} layout={layout} dialogProps={dialogProps} />}>
+      <ChatContent session={session} layout={layout} title={viewChatTitle} toolsTrigger={toolsTrigger}
+        macros={{ items: pendingMacros, onDismiss: index => setPendingMacros(items => items.filter((_, i) => i !== index)) }}
+        confirmations={{
+          items: confirmationCards, order: confirmationArrivalRef.current,
+          request: shellConfirmationRequest, custom: customConfirmationRendering,
+          bridge: hasWidgets || (appearanceShell && shellHandlesConfirmations) ? confirmationBridge.api : undefined,
+        }}>
         {appearanceShell && (
           <div className={s.shellNavigation}>
             {shellReturnButton}
@@ -456,7 +457,7 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
               <ChatWorkspaceTabs tabs={workspace.tabs} activeId={viewChatId}
                 libraryOpen={libraryOpen} libraryTrigger={libraryTrigger}
                 onToggleLibrary={() => setLibraryOpen(open => !open)}
-                onSelect={id => void selectChat(id)} onClose={closeWorkspaceTab}
+                onSelect={id => void chooseChat(id)} onClose={closeWorkspaceTab}
                 onPin={workspace.togglePin} />
             )}
             {layout.tools === 'toolbar' && (
@@ -481,40 +482,8 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
             }}
           />
         )}
-        {!viewChatId ? (
-          <ChatEmptyState toolsTrigger={toolsTrigger} />
-        ) : (
-          <>
-            <ChatConversationHeader
-              chatId={viewChatId} title={viewChatTitle} userName={user?.name || user?.username}
-              locale={locale} showTokens={showTokens} headerDetails={layout.headerDetails}
-              toolsTrigger={toolsTrigger} history={history} modelControls={models.controls}
-              roomState={roomState} roomOpen={roomOpen} setRoomOpen={setRoomOpen}
-              sending={sending} runRoomAgentSequence={runRoomAgentSequence}
-            />
-            <ChatMessageFeed
-              chatId={viewChatId} user={user} locale={locale} showTokens={showTokens}
-              history={history} delivery={delivery} sending={sending} ttsPlayingId={ttsPlayingId}
-              regeneratingId={streams.regenerating.get(viewChatId)?.id}
-              avatar={{ state: currentAvatarStateRef.current, personaImageUrl: effectivePersonaImageUrl }}
-              roomState={roomState} menus={menus} dialogs={dialogs} messageActions={messageActions} send={send}
-              macros={{ items: pendingMacros, onDismiss: index => setPendingMacros(items => items.filter((_, i) => i !== index)) }}
-            />
-            <ChatComposerPanel
-              chatId={viewChatId} mode={layout.composer} drop={composerDrop}
-              composer={composer} voice={voice} followups={followups} dice={diceRollEnabled ? dice : undefined}
-              voicePreviewRef={voicePreviewRef} conversationCaptionRef={conversationCaptionRef}
-              onAttach={() => setShowAttachModal(true)}
-              onStop={() => { cancelVoiceReply(viewChatId); api.stopRoomStream(viewChatId); }}
-              confirmations={{
-                items: confirmationCards, order: confirmationArrivalRef.current, composer: confirmationComposer,
-                request: shellConfirmationRequest, custom: customConfirmationRendering,
-                bridge: hasWidgets || (appearanceShell && shellHandlesConfirmations) ? confirmationBridge.api : undefined,
-              }}
-            />
-          </>
-        )}
-      </main>
+      </ChatContent>
+    </ChatWindows>
   );
 
   const roomSidebar = <ChatRoomSidebar key="room" open={roomOpen} onJoin={openJoinedRoom} {...roomSidebarProps} />;
@@ -525,8 +494,8 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
       onImageClick={openMessageImage} onChatSelect={selectChat} />
   );
 
-  return (
-    <div className={s.layout} data-chat-view={viewId}
+  return <ChatWindowDrag dock={dock}>
+    <div ref={layoutRef} className={s.layout} data-chat-view={viewId}
       onPointerDownCapture={event => {
         desktopView.focus();
         if (!shellVisible && library.search.active && event.target instanceof Element && !event.target.closest('[data-chat-search]')) {
@@ -571,42 +540,11 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
         dialogs={dialogs}
         resolveImageUrl={api.resolveImageUrl}
         onDownload={handleDownloadImage}
-        onLogout={performLogout}
-        onDeleteChat={chatId => removeSidebarChat(chatId, false)}
+        {...dialogProps}
         onDeleteImage={handleDeleteImage}
-        settings={{
-          chatLayouts: layouts,
-          initialAppearanceDraft: appearanceEditorDraft,
-          initialLayoutDraft: layoutEditorDraft,
-          onAppearancePreview: profile => {
-            setAppearanceEditorDraft(profile);
-            setShellView('home');
-            settingsDialog.set(null);
-            setShellOpen(true);
-          },
-          onLayoutPreview: profile => {
-            setLayoutEditorDraft(undefined);
-            settingsDialog.set(null);
-            setLayoutPreview({ profile });
-            void queryClient.invalidateQueries({ queryKey: chatPromptKey.slice(0, 3) });
-          },
-          onClose: () => {
-            if (appearanceEditorDraft) setAppearanceEditorDraft(undefined);
-            if (layoutEditorDraft) setLayoutEditorDraft(undefined);
-            settingsDialog.set(null);
-            void queryClient.invalidateQueries({ queryKey: chatPromptKey.slice(0, 3) });
-          },
-          onAccountChanged: loadChats,
-          onAskMcpHelp: handleCreateChat,
-          onChatCreated: async chatId => {
-            await loadChats();
-            await selectChat(chatId);
-          },
-          onAuthInvalidated: performLogout,
-        }}
         attachments={attachments.modal}
         roomInvites={roomInvites}
       />
     </div>
-  );
+  </ChatWindowDrag>;
 }

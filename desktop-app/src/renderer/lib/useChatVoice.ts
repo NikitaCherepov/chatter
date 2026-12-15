@@ -629,6 +629,7 @@ export function useChatVoice({
   // Wake word can complete long after detection. Always send with the latest settings.
   const sendWakeWord = useEffectEvent((text: string) => handleSend(text, 'wake-word'));
   const onWakeWord = useEffectEvent(async () => {
+    if (!desktopView.isFocused()) return;
     const busy = voiceBusyRef.current;
     if (
       busy.isRecording ||
@@ -704,7 +705,6 @@ export function useChatVoice({
 
   // cancelRecording already invalidates the session and stops the recorder on chat switch or unmount.
   useEffect(() => window.electronAPI.onWakeWordDetected(onWakeWord), []);
-  useWakeWordListener(t);
 
   const handleVoiceAction = (action: AppearanceVoiceAction) => {
     const session = conversationRef.current;
@@ -770,7 +770,7 @@ export function useChatVoice({
 }
 
 /** The ONNX listener follows settings, independently of the current chat or recording. */
-function useWakeWordListener(t: TFunction) {
+export function useWakeWordListener(t: TFunction) {
   const [wakeWordEnabled, setWakeWordEnabled] = useState(() => getWakeWordEnabled());
 
   // Listen for external toggles (SettingsModal Voice tab)

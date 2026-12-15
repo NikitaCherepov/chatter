@@ -1832,6 +1832,37 @@
 
 .emptyToolsTrigger { position: absolute; top: 12px; right: 16px; }
 
+.emptyState:has(.paneChoices) {
+  min-width: 0;
+  padding: 40px 18px 16px;
+  justify-content: safe center;
+  overflow: auto;
+  gap: 12px;
+  .emptyStateText { margin: 0; text-align: center; }
+  > svg { flex-shrink: 0; }
+}
+[data-short='true'] .emptyState:has(.paneChoices) > svg { display: none; }
+.paneChoices {
+  display: grid;
+  width: min(100%, 280px);
+  gap: 2px;
+  .sidebarNewChat { margin: 0 0 4px; }
+  .chatItem {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    padding: 10px;
+    margin: 0;
+    border: 0;
+    background: transparent;
+    color: var(--text-muted);
+    text-align: start;
+    font: inherit;
+    &:is(:hover, :focus-visible) { background: var(--bg-bubble); }
+  }
+}
+
 @media (max-width: 1100px) {
   .layout[data-layout-custom='true'] {
     .sidebar:not([data-chat-library]) {
@@ -3675,6 +3706,29 @@
 }
 .chatTopBar { position: relative; z-index: 40; }
 
+[data-chat-pane][data-short='true'] {
+  .composerFootnote { display: none; }
+  .chatTopBar { --widget-panel-inset: 7px; }
+}
+@container conversation (width < 550px) {
+  [data-chat-windows][data-split='true'] .chatTopBar {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 5px;
+    padding: 7px 10px;
+    .headerIdentity { grid-column: 1 / -1; }
+    .chatTitle { font-size: calc(14px * var(--appearance-ui-scale, 1)); }
+    .modelSettings { grid-column: 1; grid-row: 2; }
+    .chatTopActions {
+      grid-column: 2;
+      grid-row: 2;
+      .chatFindTrigger, .roomTriggerEmpty, > div > button {
+        width: 26px;
+        flex-basis: 26px;
+      }
+    }
+  }
+}
+
 .chatDateHeading {
   display: flex;
   align-items: center;
@@ -3835,7 +3889,7 @@
   &:has([data-dock-active='true']) {
     gap: calc(16px * var(--appearance-density, 1));
     // Keep the dock's coordinate space independent of the current chat title.
-    .chatTitle { flex: 0 0 min(35%, 14em); }
+    > :first-child { flex: 0 0 min(50%, 19em); }
   }
 }
 // The header controls and inline widgets share the same grid row height.

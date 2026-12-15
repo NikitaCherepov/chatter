@@ -3,13 +3,9 @@ import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
-  DndContext,
   DragOverlay,
-  closestCenter,
-  pointerWithin,
   useDraggable,
   useDroppable,
-  type CollisionDetection,
   type DragEndEvent,
   type DragStartEvent,
 } from '@dnd-kit/core';
@@ -22,6 +18,7 @@ import { FolderIcon } from './ChatSidebar';
 import { PopoverSurface } from './PopoverSurface';
 import { Tooltip } from './Tooltip';
 import { VirtualRow } from './VirtualRows';
+import { LibraryDrag } from './ChatWindows';
 import s from '../pages/ChatPage.module.scss';
 
 const menuIcon = (
@@ -110,11 +107,6 @@ function DroppableFolder({
     </div>
   );
 }
-
-const chatFolderCollisionDetection: CollisionDetection = (args) => {
-  const pointerHits = pointerWithin(args);
-  return pointerHits.length > 0 ? pointerHits : closestCenter(args);
-};
 
 function ChatSectionSentinel({
   disabled,
@@ -432,8 +424,7 @@ export const ChatSidebarList = memo(function ChatSidebarList({
   };
 
   return (
-    <DndContext
-      collisionDetection={chatFolderCollisionDetection}
+    <LibraryDrag
       onDragStart={handleChatDragStart}
       onDragCancel={() => {
         setDraggingChatId(null);
@@ -608,6 +599,6 @@ export const ChatSidebarList = memo(function ChatSidebarList({
           </div>
         )}
       </DragOverlay>
-    </DndContext>
+    </LibraryDrag>
   );
 });

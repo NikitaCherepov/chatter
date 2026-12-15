@@ -1,4 +1,21 @@
 {
+  "chatWindows": {
+    "beside": "Open beside",
+    "move": "Move pane",
+    "close": "Close chat pane",
+    "maximize": "Maximize chat pane",
+    "restore": "Restore layout",
+    "resize": "Resize panes",
+    "left": "Left",
+    "right": "Right",
+    "top": "Above",
+    "bottom": "Below",
+    "top-left": "Top left",
+    "top-right": "Top right",
+    "bottom-left": "Bottom left",
+    "bottom-right": "Bottom right",
+    "limit": "Four panes are open. Close one to add a new chat."
+  },
   "commandOutput": {
     "details": "Call details",
     "pc": "PC",

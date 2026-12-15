@@ -27,6 +27,9 @@
     background: transparent; color: inherit; cursor: pointer;
     &:hover { background: var(--bg-modal-hover); color: var(--text-primary); }
     &[aria-expanded] svg { transform: rotate(90deg); }
+    @media (prefers-reduced-motion: no-preference) {
+      &[aria-expanded] svg { transition: transform 220ms cubic-bezier(.22, 1, .36, 1); }
+    }
     &[aria-expanded='true'] svg { transform: rotate(-90deg); }
   }
 }

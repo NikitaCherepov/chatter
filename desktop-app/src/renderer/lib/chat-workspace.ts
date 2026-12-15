@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { readWindowLayout, type WindowLayout } from './chat-windows';
 
 export type WorkspaceTab = { id: number; title: string; pinned: boolean };
 
-type Workspace = { tabs: WorkspaceTab[]; tools: string[] };
+type Workspace = { tabs: WorkspaceTab[]; tools: string[]; windows: WindowLayout };
 
-const defaultWorkspace: Workspace = { tabs: [], tools: ['notebook', 'tasks'] };
+const defaultWorkspace: Workspace = { tabs: [], tools: ['notebook', 'tasks'], windows: 'main' };
 export const MAX_TOOL_FAVORITES = 3;
 
 function readWorkspace(key: string): Workspace {
@@ -19,7 +20,7 @@ function readWorkspace(key: string): Workspace {
     const tools = Array.isArray(raw.tools)
       ? [...new Set<string>(raw.tools.filter((id: unknown): id is string => typeof id === 'string'))].slice(0, MAX_TOOL_FAVORITES)
       : defaultWorkspace.tools;
-    return { tabs: [...tabs.values()], tools };
+    return { tabs: [...tabs.values()], tools, windows: readWindowLayout(raw.windows) };
   } catch {
     return defaultWorkspace;
   }
@@ -75,8 +76,13 @@ export function useChatWorkspace(
   const removeTab = useCallback((id: number) => update(current => current.tabs.some(tab => tab.id === id)
     ? { ...current, tabs: current.tabs.filter(tab => tab.id !== id) } : current), [update]);
 
+  const setWindows = useCallback((change: (tree: WindowLayout) => WindowLayout) =>
+    update(current => {
+      const windows = change(current.windows);
+      return windows === current.windows ? current : { ...current, windows };
+    }), [update]);
   return {
-    tabs,
+    tabs, windows: workspace.windows, setWindows,
     tools: workspace.tools,
     removeTab,
     togglePin: (id: number) => update(current => ({

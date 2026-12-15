@@ -49,6 +49,7 @@ type ChatMenuProps = {
   folders: ChatFolder[];
   busy: boolean;
   onRename: Action;
+  onSplit?: Action;
   onExport: Action;
   onMove: (chatId: number, folderId: number | null) => void;
   onToggleHidden: Action;
@@ -57,7 +58,7 @@ type ChatMenuProps = {
 };
 
 export function ChatActionsMenu({
-  anchor, chat, folders, busy, onRename, onExport, onMove, onToggleHidden, onLeave, onDelete,
+  anchor, chat, folders, busy, onRename, onExport, onMove, onToggleHidden, onLeave, onDelete, onSplit,
 }: ChatMenuProps) {
   const { t } = useTranslation();
   const [moveOpen, setMoveOpen] = useState(false);
@@ -74,6 +75,12 @@ export function ChatActionsMenu({
         </svg>
         {t('chat.sidebar.rename')}
       </button>
+      {onSplit && <button className={s.contextMenuItem} onClick={() => onSplit(anchor.id)}>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+          <rect x="3" y="4" width="18" height="16" rx="2" /><path d="M12 4v16" />
+        </svg>
+        {t('chatWindows.beside')}
+      </button>}
       <button disabled={busy} className={s.contextMenuItem} onClick={() => onExport(anchor.id)}>
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
           <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
