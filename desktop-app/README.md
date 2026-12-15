@@ -952,6 +952,13 @@ Both values are propagated through `SubagentContext` in `runner.ts` and applied 
 | `lib/api.ts` | `getSubagentModel()` / `setSubagentModel()` / `getSubagentReasoningLevel()` / `setSubagentReasoningLevel()` |
 | `components/SettingsModal.tsx` | Subagent model selector + reasoning level slider |
 
+## Theme and widget SDK
+
+- `src/interactive/chatter-state.ts` shares a single bridge subscription per runtime. Keep navigation, approval and notification ownership separate from data selection. Use `useChatterState({select: s => s.dark})` for individual fields. Selectors can also return flat records. Treat snapshots as immutable.
+- Use `VirtualList` from `@chatter/ui` with `items`, `getKey` and `renderItem`. Ordinary lists use the sidebar's measured rows. Set `followEnd` for console output. See `examples/chat/VirtualConsole.tsx` in the generated theme workspace.
+- Use `<MessageList conversation={chat} Message={Message}/>` with `chat = useConversation()` and a stable row component accepting `{id, message}`. This uses `VirtualList` with `followEnd` and pins streaming messages. Distant rows may unmount after measurement, so keep drafts in the SDK. Embedded widgets load the list on first use.
+- Keep the starter in `src/main/theme-chat-sdk-examples.ts` and the public declarations in `src/main/local-appearance.ts` in sync. Run `npm run build:interactive` before the Electron SDK tests.
+
 ## Widget recovery
 
 `EmbeddedWidgets` arms one `RendererRecovery` per window from the first mounted module until the last release. Electron main probes the isolated preload every three seconds. Four missed replies or a renderer crash put that window into safe mode. Sleep pauses the checks. Captures and isolated appearance shells keep their own timeouts.

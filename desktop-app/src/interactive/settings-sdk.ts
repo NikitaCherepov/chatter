@@ -158,15 +158,12 @@ export type SettingsSectionController = {
   hasDraftChanges: boolean;
 };
 export function useSettingsSection(id: string): SettingsSectionController {
-  const state = useChatterState();
-  liveEditors =
-    state?.settings?.editors ??
-    (state?.settings?.editor ? { [state.settings.editor.sectionId]: state.settings.editor } : {});
-  const editor = liveEditors[id],
-    available =
-      state?.settings?.sections.some((section) => section.id === id && section.mode !== 'native') ??
-      false;
-  const scope = state?.settings?.scopeId ?? 'legacy';
+  const state = useChatterState({ select: ({ settings }) => ({
+    editor: settings?.editors?.[id] ?? (settings?.editor?.sectionId === id ? settings.editor : undefined),
+    available: settings?.sections.some(section => section.id === id && section.mode !== 'native'),
+    scope: settings?.scopeId,
+  }) });
+  const editor = state?.editor, available = state?.available ?? false, scope = state?.scope ?? 'legacy';
   React.useEffect(() => {
     const key = scope + ':' + id;
     if (available && !opened.has(key)) {
@@ -226,7 +223,7 @@ export function useSettingsSection(id: string): SettingsSectionController {
       !editor.fields.some((field) => field.error),
     bind: (key) => {
       const field = editor?.fields.find((field) => field.id === key);
-      return field
+      return field && editor
         ? {
             disabled: editor.busy || editor.loading,
             'aria-invalid': !!field.error,
@@ -290,7 +287,7 @@ let generationSequence = 0;
 function useSettingsGeneration(section: keyof SettingsRequestContract, key: string) {
   const session = useSettingsSection(section),
     owner = session.editorId;
-  const accountScope = useChatterState()?.scopeId;
+  const accountScope = useChatterState({ select: s => s.scopeId });
   const scope = keyOf([accountScope, owner, key]);
   const currentScope = React.useRef(scope);
   currentScope.current = scope;

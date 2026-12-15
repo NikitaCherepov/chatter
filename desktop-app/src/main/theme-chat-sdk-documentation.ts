@@ -7,7 +7,13 @@ Plain HTML and advanced React themes can still use the lower-level window.chatte
 
 ## Shared data, drafts and results
 
-Hooks share the existing subscription; do not fetch/poll or mirror the message list yourself.
+Hooks share one subscription. Read data with the narrowest hook in the component that draws it.
+For example, useComposer() belongs in the composer, useMessage(id) in a row and useModels() in
+the picker. Each hook follows its own data. For other values use useChatterState({select:s=>s.dark})
+or select a flat record such as {view:s.view, labels:s.labels}. Treat snapshots as read-only.
+Selectors run on each update and compare fields by identity, so keep them pure and avoid building
+arrays or nested objects inside them. A parent can still re-render its children. Keep broad
+useChatterState() readers out of the app root unless the whole screen depends on every update.
 Drafts are shared per entity, retained on unmount and separate per chat. Account/server/theme
 runtime changes invalidate old stores and callbacks. No second preferences database is introduced.
 Hooks never save/send on mount, unmount, navigation or transcription. UI-only state, such as
@@ -79,6 +85,18 @@ useConversation().context includes provider/local source, stale measurement flag
 preserve these semantics rather than inventing estimates. A recap is independent of token visibility.
 
 ## Conversation and messages
+
+For a mixed timeline of messages, commands and console output, see examples/chat/VirtualConsole.tsx.
+VirtualList accepts your own ordered items and row renderer. Pass followEnd to follow the latest
+output while at the bottom. See docs/ui-components.md for list options.
+
+For a chat timeline start with the Conversation.tsx example. Pass the useConversation() result
+to <MessageList conversation={chat} Message={Message}/> from @chatter/ui. Declare Message outside
+the parent. It receives {id,message}. An optional Summary component receives {summary}.
+MessageList measures rows, keeps nearby and interactive content mounted, and follows new content
+while the reader is at the bottom. Give the list a className to override its 65vh max-height.
+Keep drafts in SDK hooks or a parent because distant rows can unmount. Set virtualize={false}
+if every row must stay mounted. Loading older history still uses chat.loadOlder().
 
 useConversation returns messages/timeline, loading/sending, hasOlder/loadingOlder/loadOlder,
 context/summary. timeline interleaves {kind:'message',key,message} and {kind:'summary',key,summary}

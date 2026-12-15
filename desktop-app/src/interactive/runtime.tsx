@@ -32,7 +32,7 @@ class PreviewErrorBoundary extends React.Component<React.PropsWithChildren, { fa
   }
 }
 function Ready({children}:React.PropsWithChildren){
-  const state=ChatterUI.useChatterState();
+  const state=ChatterUI.useChatterState({select:s=>({widget:s.widget})});
   React.useEffect(()=>{if(!state)return;const timer=setTimeout(()=>(window as any).chatter?.reportReady(),0);return()=>clearTimeout(timer);},[Boolean(state)]);
   React.useEffect(()=>{if(state?.widget?.palette)for(const [key,value] of Object.entries(state.widget.palette))document.documentElement.style.setProperty(key,value);},[state?.widget?.palette]);
   return <>{children}</>;

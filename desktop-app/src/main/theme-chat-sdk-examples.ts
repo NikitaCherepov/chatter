@@ -43,17 +43,41 @@ export default function Models() {
   </section>;
 }
 `,
+  'VirtualConsole.tsx': `import React from 'react';
+import {VirtualList, type ChatMessage} from '@chatter/ui';
+import Message from './Message';
+
+type Entry =
+  | {kind:'message'; message:ChatMessage}
+  | {kind:'command'|'output'; id:string; text:string};
+
+function renderEntry(entry:Entry) {
+  return entry.kind==='message'
+    ? <Message id={entry.message.id}/>
+    : <pre>{entry.kind==='command'?'> ':''}{entry.text}</pre>;
+}
+
+// The caller supplies both kinds of events in the desired order.
+export default function VirtualConsole({items,session}:{items:readonly Entry[];session:string}) {
+  return <VirtualList items={items} listKey={session} followEnd
+    getKey={entry=>entry.kind==='message'
+      ? 'message:'+entry.message.id+':'+entry.message.variantIndex
+      : entry.kind+':'+entry.id}
+    getRevision={entry=>entry.kind==='message'?entry.message:entry.text}
+    keepMounted={entry=>entry.kind==='message' && entry.message.streaming}
+    renderItem={renderEntry}
+  />;
+}
+`,
   'Conversation.tsx': `import React from 'react';
-import {useConversation,Markdown} from '@chatter/ui';
+import {useConversation,MessageList} from '@chatter/ui';
 import Message from './Message';
 export default function Conversation() {
   const chat=useConversation({navigation:true});
   return <main>
     {chat.hasOlder&&<button disabled={chat.loadingOlder} onClick={chat.loadOlder}>Older messages</button>}
     {chat.loading&&<p>Loading…</p>}
-    {chat.timeline.map(item=>item.kind==='summary'
-      ?<aside key={item.key} aria-label={item.summary.title}><h3>{item.summary.title}</h3><p>{item.summary.content}</p></aside>
-      :<Message key={item.key} id={item.message.id}/>)}
+    <MessageList conversation={chat} Message={Message}/>
   </main>;
 }
 `,
@@ -101,7 +125,7 @@ function Tool({call}:{call:Call}){return <details open={call.status==='running'|
   {call.children.map((child,index)=><Tool key={child.id??index} call={child}/>)}
 </details>;}
 export default function WorkLog({id}:{id:number}){
-  const item=useMessage(id),labels=useChatterState()?.labels;
+  const item=useMessage(id),labels=useChatterState({select:s=>s.labels});
   if(!item.hasActivity)return null;
   return <details open={item.streaming||undefined}><summary>{labels?.workLog??'Work log'}</summary>
     {item.activity.steps.map((step,index)=>step.type==='tool'?<Tool key={step.call.id??index} call={step.call}/>
@@ -190,7 +214,7 @@ export default function Library() {
 
 export const THEME_CHAT_STARTER = {
   'App.tsx': `import React from 'react';
-import {useConversation,useChatLibrary} from '@chatter/ui';
+import {useChatterState,useChatLibrary} from '@chatter/ui';
 import Library from './components/Library';
 import Conversation from './components/Conversation';
 import Composer from './components/Composer';
@@ -198,11 +222,15 @@ import Models from './components/Models';
 import Confirmations from './components/Confirmations';
 import './global.css';
 import './styles.css';
+function Header(){
+  const library=useChatLibrary();
+  return <header><button onClick={library.home}>Chats</button><Models/><button onClick={library.openNativeConversation}>Regular interface</button></header>;
+}
 export default function App(){
-  const chat=useConversation({navigation:true}),library=useChatLibrary();
-  if(!chat.ready)return <p>Loading…</p>;
-  return <><Confirmations/><header><button onClick={library.home}>Chats</button><Models/><button onClick={library.openNativeConversation}>Regular interface</button></header>
-    {chat.view==='home'?<Library/>:<><Conversation/><Composer/></>}
+  const view=useChatterState({navigation:true,select:s=>s.view});
+  if(!view)return <p>Loading…</p>;
+  return <><Confirmations/><Header/>
+    {view==='home'?<Library/>:<><Conversation/><Composer/></>}
   </>;
 }
 `,

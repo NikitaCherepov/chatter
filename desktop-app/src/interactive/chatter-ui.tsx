@@ -1,4 +1,6 @@
 export * from './ui-components';
+export { MessageList } from './MessageList';
+export { VirtualList, type VirtualListProps } from './VirtualList';
 export {useRuntimeAction,useRuntimeResource,useTool,useToolResource,useToolCatalog,useClock,useWidget} from './runtime-sdk';
 export {useNotifications} from './notifications-sdk';
 export type {ThemeNotification,ThemeNotificationsState} from './notifications-sdk';
@@ -41,7 +43,7 @@ function openImage(messageId: number, url: string, alt: string, onImageClick?: (
   const snapshot = getChatterSnapshot();
   const message = snapshot?.messages.find(message => message.id === messageId);
   const chatId = snapshot?.conversation?.chatId;
-  if (!message || chatId == null) return;
+  if (!snapshot || !message || chatId == null) return;
   const chatter = api();
   const direct = chatter?.fullImageSource(messageId, url);
   const show = (source: string) => {
@@ -58,7 +60,7 @@ export function Image({ messageId, url, alt = '', className, style, fullSize = f
   messageId: number; url: string; alt?: string; className?: string; style?: React.CSSProperties;
   fullSize?: boolean; onImageClick?: (image: ImageTarget) => void;
 }) {
-  const state = useChatterState(), image = useImage(messageId,url,{fullSize});
+  const state = useChatterState({ select: s => ({ labels: s.labels }) }), image = useImage(messageId,url,{fullSize});
   if (!image.source) return <span>{alt}</span>;
   if (image.failed) return <button type="button" className="chatter-image-error" onClick={image.retry}>
     {state?.labels.imageLoadFailed || 'Image unavailable'}{alt ? ` — ${alt}` : ''}
@@ -71,7 +73,7 @@ export function Markdown({ messageId, content, className = '', style, components
   messageId: number; content: string; className?: string; style?: React.CSSProperties; components?: Components;
   onImageClick?: (image: ImageTarget) => void;
 }) {
-  const state = useChatterState();
+  const state = useChatterState({ select: s => ({ labels: s.labels, dark: s.dark }) });
   const defaults = useMemo<Components>(() => ({
     img: ({ src, alt }) => <Image messageId={messageId} url={src ?? ''} alt={alt} onImageClick={onImageClick}/>,
     a: ({ href, children, node }) => <a href={href} className="chatter-message-link"
@@ -94,7 +96,7 @@ export function Markdown({ messageId, content, className = '', style, components
 }
 
 export function MessageImages({ message, className = '', onImageClick }: { message: Pick<Message,'id'|'images'> & Partial<Pick<Message,'role'|'content'>>; className?: string; onImageClick?: (image: ImageTarget) => void }) {
-  const state = useChatterState();
+  const state = useChatterState({ select: s => ({ labels: s.labels }) });
   const images = useMemo(() => messageImageAttachments(message.images ?? [], message.role, message.content),
     [message.images, message.role, message.content]);
   return <div className={'chatter-message-images ' + className}>{images.map((image, index) =>
@@ -104,7 +106,7 @@ export function MessageImages({ message, className = '', onImageClick }: { messa
 }
 
 export function Attachments({ message, className = '', onAttachmentClick }: { message: Pick<Message,'id'|'variantIndex'|'attachments'>; className?: string; onAttachmentClick?: (file: AttachmentTarget) => void }) {
-  const state = useChatterState();
+  const state = useChatterState({ select: s => ({ conversation: s.conversation, labels: s.labels }) });
   return <div className={'chatter-attachments ' + className}>{(message.attachments ?? []).map((file, index) =>
     <div className="chatter-attachment" key={file.url + index}><button type="button" onClick={() => {
       if (onAttachmentClick && state?.conversation?.chatId != null) onAttachmentClick({ chatId: state.conversation?.chatId,

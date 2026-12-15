@@ -25,7 +25,7 @@ export type {
 
 /** Shared per-chat drafts; no modal, automatic save or global prompt/persona changes. */
 export function useChatSettings(chatId?: number | null) {
-  const state = useChatterState(),
+  const state = useChatterState({ select: s => ({ conversation: s.conversation }) }),
     id = chatId === undefined ? (state?.conversation?.chatId ?? null) : chatId;
   const api = useSettingsApi('memory');
   const resource = useSettingsQuery(
@@ -111,7 +111,7 @@ export function useChatSettings(chatId?: number | null) {
 
 /** Native shared rooms, participants and turns; theme-authored markup only. */
 export function useChatRoom(chatId?: number | null) {
-  const state = useChatterState(),
+  const state = useChatterState({ select: s => ({ conversation: s.conversation, room: s.room, scopeId: s.scopeId }) }),
     id = chatId === undefined ? (state?.conversation?.chatId ?? null) : chatId;
   const api = useSettingsApi('memory');
   const resource = useSettingsQuery(
@@ -222,7 +222,7 @@ export function useRoomInvites(chatId?: number | null) {
     invites: SettingsRoomInvite[];
     invite?: SettingsRoomInvite;
   }>('memory', 'room-invites-write:' + id);
-  const state = useChatterState(),
+  const state = useChatterState({ select: s => ({ scopeId: s.scopeId }) }),
     scope = state?.scopeId;
   const live = React.useRef({ id, scope });
   live.current = { id, scope };
@@ -269,7 +269,7 @@ export function useRoomInvites(chatId?: number | null) {
 export function useRoomInvitation() {
   const session = useSettingsSection('memory');
   const api = useSettingsApi('memory'),
-    state = useChatterState(),
+    state = useChatterState({ select: s => ({ scopeId: s.scopeId }) }),
     scope = state?.scopeId;
   const live = React.useRef(scope);
   live.current = scope;

@@ -10,7 +10,7 @@ const parentElement = (element: Element): HTMLElement | null => {
 };
 /** Catalog and live instances; opening does not mount or impose any window markup. */
 export function useTools() {
-  const state = useChatterState();
+  const state = useChatterState({ select: s => ({ tools: s.tools }) });
   const tools = state?.tools;
   const owns = () => !!tools && api().getToolsState()?.scopeId === tools.scopeId;
   return {
@@ -47,7 +47,7 @@ export function useToolWindow(id: ToolKind) {
 }
 /** Registers a rectangular native content slot. Native contents cannot inherit arbitrary theme CSS. */
 export function useToolViewport(id: ToolKind, options: { enabled?: boolean } = {}) {
-  const appearance = useChatterState();
+  const appearance = useChatterState({ select: s => ({ scopeId: s.scopeId, conversation: s.conversation, activeChatId: s.activeChatId }) });
   const tools = useTools(),
     ref = React.useRef<HTMLDivElement>(null);
   const instance = tools.instances.find((item) => item.id === id);

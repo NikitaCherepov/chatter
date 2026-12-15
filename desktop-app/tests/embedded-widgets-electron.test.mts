@@ -24,12 +24,14 @@ const project = {
   files: {
     "styles.css": css,
     "AgentControl.tsx": `import React from 'react';
-import { useAgent, Markdown, MessageImages } from '@chatter/ui';
+import { useAgent, Markdown, MessageImages, MessageList, VirtualList, useConversation } from '@chatter/ui';
+function Row({message}) { return <article>{message.content}</article>; }
 export function AgentControl() {
-  const agent = useAgent();
+  const agent = useAgent(), chat = useConversation();
   return <section><button data-run-agent onClick={() => agent.run({input:'fixture'})}>Run</button>
     <output data-agent>{agent.result?.text ?? agent.error ?? agent.text}</output>
-    {agent.result && <><Markdown messageId={1} content="**Ready**" /><MessageImages message={{id:1,images:[]}} /></>}
+    {!agent.result && <VirtualList items={['File']} getKey={value=>value} renderItem={value=><span data-file>{value}</span>}/>}
+    {agent.result && <><Markdown messageId={1} content="**Ready**" /><MessageImages message={{id:1,images:[]}} /><MessageList conversation={chat} Message={Row}/></>}
   </section>;
 }`,
     "App.tsx": `import {AgentControl} from './AgentControl';import React from 'react';import{useClock,useThemeStorage,useWidget,assetSource,Button,Toggle,WidgetSurface,WidgetRow,WidgetMetric,Select}from'@chatter/ui';import{motion}from'framer-motion';import './styles.css';export default function App(){const[n,set,meta]=useThemeStorage('count',0),now=useClock(50),widget=useWidget(),[choice,setChoice]=React.useState('auto');if(widget?.instanceId==='select')return <Select className="selector" ariaLabel="Mode" value={choice} onChange={setChoice} options={[{value:'auto',label:'Auto'},{value:'blocked',label:'Unavailable',disabled:true},{value:'quiet',label:'Quiet'},{value:'high',label:'High'}]} />;return <motion.main><WidgetSurface title="Readings" actions={<Toggle label="Power" checked={n>0} onCheckedChange={()=>set(0)}/> }><WidgetRow><WidgetMetric label="Humidity" value={50} unit="%"/><Button variant="primary" className="counter" data-counter onClick={()=>set(x=>x+1)}>{meta.ready?n:'loading'}</Button></WidgetRow></WidgetSurface><div data-expansion style={{height:n>0?140:0}}/><output data-clock>{now.getTime()}</output><img data-asset src={assetSource('assets/pixel.png')}/><span data-layout>{widget?.layout.width}</span><div className="compact">Details</div>{widget?.instanceId==="b" && <AgentControl/>}</motion.main>}`,
@@ -131,11 +133,13 @@ app.whenReady().then(async()=>{
  await win.loadFile(path.join(__dirname,'out/index.html'));
  await wait(q('a')+'?.querySelector("[data-counter]")?.textContent==="0" && '+q('b')+'?.querySelector("[data-counter]")?.textContent==="0"');
  await wait(q('a')+'.querySelector("[data-asset]").naturalWidth===1');
+ await wait(q('b')+'.querySelector("[data-file]")?.textContent==="File"');
 
  await js(q('b')+'.querySelector("[data-run-agent]").click()');
  await wait(q('b')+'.querySelector("[data-agent]").textContent==="streaming"');
  await js('window.finishAgent()');
  await wait(q('b')+'.querySelector(".chatter-markdown strong")?.textContent==="Ready" && !!'+q('b')+'.querySelector(".chatter-message-images")');
+ await wait('!!'+q('b')+'.querySelector(".chatter-message-list")');
  assert.equal(await js(q('b')+'.querySelector("[data-agent]").textContent'), 'completed', 'loading optional components preserves SDK state');
 
  const selectRoot=q('select'), trigger=selectRoot+'.querySelector("[aria-haspopup=listbox]")';

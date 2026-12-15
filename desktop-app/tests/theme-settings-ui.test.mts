@@ -12,7 +12,7 @@ const { build, transformWithEsbuild } = await import('vite');
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'chatter-theme-settings-'));
 const modulePath = (name: string) => JSON.stringify(path.join(desktop, 'src/renderer', name).replaceAll('\\', '/'));
 const native = fs.readFileSync(path.join(desktop, 'src/renderer/components/SettingsModal.tsx'), 'utf8');
-const nativeFlags = native.slice(native.indexOf('  const handleToggleShowTokens ='), native.indexOf('  const handleSubagentModelChange ='));
+const nativeFlags = native.slice(native.indexOf('  const toggleUiSetting ='), native.indexOf('  const handleSubagentModelChange ='));
 const apiFile = fs.readFileSync(path.join(desktop, 'src/renderer/lib/api.ts'), 'utf8');
 const credentialWriters = apiFile.slice(apiFile.indexOf('export function changeAccountPassword'), apiFile.indexOf('export async function setUserTimezone'));
 const promptWriters = apiFile.slice(apiFile.indexOf('export async function selectPrompt'), apiFile.indexOf('// ---------- Notes ----------'));
@@ -132,7 +132,7 @@ function Body({user,setUser}){
  ${nativeFlags}
  useEffect(()=>{window.settingsState=themeSettings.state;window.handleSettings=action=>themeSettings.handle(action);window.electronAPI.publishSettings(themeSettings.state);},[themeSettings.state]);
  useEffect(()=>{window.handleSettingsRequest=async({id,request})=>{let result,error;try{result=await themeSettings.request(request);}catch(reason){error=reason.message;}finally{request.params={};}await window.electronAPI.replySettings(id,request.requestId,result,error);themeSettings.completeRequest(request.requestId);};},[themeSettings.state]);
- return <><button id="native-tokens" onClick={handleToggleShowTokens} disabled={uiSettingsSaving}>{String(uiSettings.show_tokens!==false)}</button><output id="auth-tokens">{String(user.ui_settings.show_tokens!==false)}</output></>;
+ return <><button id="native-tokens" onClick={()=>toggleUiSetting('show_tokens')} disabled={uiSettingsSaving}>{String(uiSettings.show_tokens!==false)}</button><output id="auth-tokens">{String(user.ui_settings.show_tokens!==false)}</output></>;
 }
 function App(){const [user,setUser]=useState({id:1,name:'fixture',role:'user',is_admin:0,language:'en',ui_settings:window.ui[1]});const [mounted,setMounted]=useState(true);window.setSettingsMounted=setMounted;
  window.switchSettingsAccount=id=>{window.testAccount=id;setUser({id,name:'fixture',role:'user',is_admin:0,language:'en',ui_settings:window.ui[id]});};
@@ -161,7 +161,7 @@ ipcMain.handle('composer:read-picked-file',(event,id,index)=>avatarPicker.read(e
 ipcMain.handle('composer:release-picked-files',(event,id)=>avatarPicker.release(event.sender.id,id));
 const deadline=setTimeout(()=>{console.error('settings fixture timeout',mainError);app.exit(1)},35000);
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
-const until=async predicate=>{for(let n=0;n<250;n++){if(mainError)throw mainError;if(await predicate())return;await sleep(15);}throw new Error('Settings UI condition timed out');};
+const until=async predicate=>{for(let n=0;n<250;n++){if(mainError)throw mainError;if(await predicate())return;await sleep(15);}throw new Error('Settings UI condition timed out: '+predicate);};
 const base={chats:[],folders:[],sections:[],activeChatId:1,view:'conversation',messages:[],labels:{save:'Save',cancel:'Discard',loading:'Loading'},canSend:true,sending:false};
 const push=()=>{if(id&&settings)manager.updateAppearanceState(host.webContents,id,{...base,settings});};
 ipcMain.handle('fixture:zoom',(_event,value)=>{if(value!==undefined)zoom=value;return zoom;});
@@ -196,7 +196,11 @@ app.whenReady().then(async()=>{
  const js=code=>theme.executeJavaScript(code);
  const element=id=>id.startsWith('setting-app-')?'document.querySelector('+JSON.stringify('[data-setting='+id.slice(12)+'] input,[data-setting='+id.slice(12)+'] select')+')':'document.getElementById('+JSON.stringify(id)+')';
  const click=id=>theme.executeJavaScript(element(id)+'.click()',true);
- const input=async(id,value)=>{await theme.executeJavaScript('(()=>{const el='+element(id)+';el.focus();Object.getOwnPropertyDescriptor(el.tagName==="SELECT"?HTMLSelectElement.prototype:HTMLInputElement.prototype,"value").set.call(el,'+JSON.stringify(value)+');el.dispatchEvent(new Event(el.tagName==="SELECT"?"change":"input",{bubbles:true}));})()',true);};
+ const input=async(id,value)=>{
+   // The host can publish fields before the isolated theme has rendered them.
+   await until(()=>js('!!'+element(id))).catch(error=>{throw new Error(id+' '+error.message);});
+   await theme.executeJavaScript('(()=>{const el='+element(id)+';el.focus();Object.getOwnPropertyDescriptor(el.tagName==="SELECT"?HTMLSelectElement.prototype:HTMLInputElement.prototype,"value").set.call(el,'+JSON.stringify(value)+');el.dispatchEvent(new Event(el.tagName==="SELECT"?"change":"input",{bubbles:true}));})()',true);
+ };
  const named=label=>theme.executeJavaScript('Array.from(document.querySelectorAll("button")).find(button=>button.textContent==='+JSON.stringify(label)+').click()',true);
  const resource=async(section,operation,params={},gesture=false)=>{await theme.executeJavaScript('window.resourceValue=undefined;window.resourceError=undefined;void window.chatter.requestSettings('+JSON.stringify(section)+','+JSON.stringify(operation)+','+JSON.stringify(params)+').then(value=>{window.resourceValue=value},error=>{window.resourceError=error.message});void 0',gesture);
   await until(async()=>await js('window.resourceValue!==undefined||window.resourceError!==undefined'));const error=await js('window.resourceError');if(error)throw new Error(error);return js('window.resourceValue');};
@@ -256,10 +260,12 @@ app.whenReady().then(async()=>{
  assert.equal(await host.webContents.executeJavaScript('localStorage.getItem("chatter_speech_recognition_source")'),'server');
  await input('setting-app-wakeSensitivity','65');await until(()=>settings.editor.dirty);await named('Save');await until(()=>!settings.editor.busy&&!settings.editor.dirty);
  assert.equal(await host.webContents.executeJavaScript('JSON.parse(localStorage.getItem("chatter_wake_word_config")).sensitivity'),65);
- await click('open-account');await until(()=>settings.editor?.sectionId==='account'&&settings.editor.fields.length===2);
+ await click('open-account');await until(()=>settings.editor?.sectionId==='account'&&settings.editor.fields.filter(field=>field.visible).length===2);
+ assert.equal(settings.editor.fields.find(field=>field.id==='messageTime').visible,false);
  await input('setting-app-name','  Updated fixture  ');await input('setting-app-timezone','5.75');await until(()=>settings.editor.dirty);await named('Save');await until(()=>!settings.editor.busy&&!settings.editor.dirty);
  assert.equal(await host.webContents.executeJavaScript('window.account.name'),'Updated fixture');assert.equal(await host.webContents.executeJavaScript('window.account.timezone_offset'),5.75);
  assert.equal(await host.webContents.executeJavaScript('JSON.parse(localStorage.getItem("chatter_user")).name'),'Updated fixture');
+ assert.equal(settings.editor.fields.find(field=>field.id==='messageTime').visible,true);
  assert.equal((await resource('account','getAccount')).passwordRules.minLength,8);
  await assert.rejects(resource('account','changePassword',{currentPassword:'correct-fixture-password',newPassword:'tiny'},true),/settings_bad_request/);
  const fillSecurity=async(index,name,value)=>theme.executeJavaScript('document.querySelectorAll("form")['+index+'].elements.namedItem('+JSON.stringify(name)+').value='+JSON.stringify(value));

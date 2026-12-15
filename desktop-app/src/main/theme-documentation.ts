@@ -139,7 +139,31 @@ Example CSS for custom content matching Chatter:
 .widget-panel__status { color: var(--accent-icon); }
 \`\`\`
 
-WidgetSurface already provides its own spacing. Use the example for a custom container. Keep application colors in the host variables so they follow the active light or dark theme. For a user-requested custom palette, define project-owned variables in global.css and read useChatterState()?.dark to choose its light or dark values.
+WidgetSurface already provides its own spacing. Use the example for a custom container. Keep application colors in the host variables so they follow the active light or dark theme. For a user-requested custom palette, define project-owned variables in global.css and read useChatterState({select:s=>s.dark}) to choose its light or dark values.
+
+## VirtualList
+
+Use VirtualList from @chatter/ui for long collections of variable-height rows. A file list starts at the top.
+
+\`\`\`tsx
+function renderFile(file: FileEntry) {
+  return <FileRow file={file} />;
+}
+
+<VirtualList items={files} listKey={folderId} getKey={file => file.path} renderItem={renderFile} />
+\`\`\`
+
+Use a unique, stable string or number for each row key. Both callbacks also receive the row index.
+Change listKey when switching folders or sessions. Set followEnd for logs or consoles. New entries
+stay in view until the reader scrolls up. Returning to the bottom resumes following. While waiting
+for the initial data, pass ready={false} to defer measurement and scroll restoration.
+
+The list measures rendered rows and replaces distant content with equal-height placeholders.
+Use immutable items and a stable renderItem function so unchanged rows skip rendering on updates.
+If you rebuild items, getRevision={row => row.version} can replace object identity. Its value must
+change whenever the rendered data or actions change. Keep durable state outside rows.
+Use keepMounted={row => row.editing} to pin specific rows, or virtualize={false} to keep all rows.
+Set className or style to override the default max-height of 65vh.
 
 ## Components
 
@@ -675,7 +699,7 @@ described in media.md; an HTML dialog opened with showModal() owns Escape before
 
 Menus are data and functions, not a predefined component. This API covers the chat/folder library;
 it does not expose the tools panel or the individual tools. It works in navigator and workspace
-shells without switching to native UI. Use useChatterState() or subscribe for live data.
+shells without switching to native UI. Use useChatLibrary() for live library data.
 
 ## Available actions and state
 
@@ -1144,7 +1168,10 @@ when relying on native handling. See the corresponding guides.
 
 window.chatter.subscribe(callback, {navigation:true, confirmations:true}) immediately supplies the latest ThemeState, keeps it current and returns an unsubscribe function. Use navigation:true when the theme handles home/conversation routing. Use confirmations:true only when it renders every pending confirmation (see confirmations.md). Use notifications:true only when rendering the full internal notification queue (docs/notifications.md). All options default to false.
 
-Optional useChatterState(options?) from @chatter/ui returns ThemeState | undefined. In the shell root use useChatterState({navigation:true, confirmations:true}) when you render custom navigation and all confirmations. Other components can call useChatterState() with no options. Defaults are false. Active hook consumers share one state subscription; their options are combined, so an ordinary consumer never disables another consumer's capabilities. Unmounting or changing options releases only that consumer's request. Direct chatter.subscribe subscriptions are counted too. No additional explicit subscription is needed when using the hook. Handle undefined while loading. Keep a navigation owner mounted across home/conversation routes; keep confirmations:true mounted only while your theme renders all pending cards.
+Use useChatterState({navigation:true,select:s=>s.view}) in a shell root that owns navigation. Keep useComposer(), useModels(), useMessage(id) and useChatLibrary() in their respective components. Use MessageList from @chatter/ui with the result of useConversation() for automatic virtualization. See examples/chat/Conversation.tsx.
+
+useChatterState(options?) returns the selected value or the full ThemeState when select is omitted. Handle undefined while loading. Treat state as read-only. Keep selectors pure and return a single value or a flat record of existing values. A full subscription updates on every snapshot.
+Use useChatterState({navigation:true, confirmations:true}) only when the component needs the full state and owns both capabilities. Options default to false. Hook consumers share one subscription and combine their requests. Changing options or unmounting releases only that consumer's request. Direct chatter.subscribe subscriptions are counted too. Keep a navigation owner mounted across home/conversation routes and claim confirmations only while your theme renders all pending cards.
 
 Read chatter.d.ts for all state fields and function signatures. State includes chats, folders, library operation status, pagination sections, activeChatId, view, search query/loading, locale, dark, palette, localized labels, messages, message-history loading flags, sending, canSend, attachmentCount, composer, models, context, voice, speech, settings, confirmations and notifications. Message history is a loaded window; loadOlderMessages() loads earlier pages.
 

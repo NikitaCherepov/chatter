@@ -1,4 +1,4 @@
-import { forwardRef, useCallback, useEffect, useLayoutEffect, useImperativeHandle, useRef, type ReactNode } from 'react';
+import { forwardRef, useCallback, useEffect, useLayoutEffect, useImperativeHandle, useRef, type CSSProperties, type ReactNode } from 'react';
 import { VirtualRowsContext, useVirtualRows } from './VirtualRows';
 import Lenis, { type LenisOptions } from 'lenis';
 import 'lenis/dist/lenis.css';
@@ -36,7 +36,7 @@ type SavedPosition = {
 // Distant placeholders may still have the height measured at a different panel width.
 function anchoredTop(wrapper: HTMLElement, { anchor }: SavedPosition) {
   if (!anchor) return;
-  const row = wrapper.querySelector<HTMLElement>('[data-virtual-row-id="' + anchor.messageId + '"]');
+  const row = wrapper.querySelector<HTMLElement>('[data-virtual-row-id="' + CSS.escape(anchor.messageId) + '"]');
   const element = row?.querySelector<HTMLElement>('[data-message-id]') ?? row;
   if (!element) return;
   return wrapper.scrollTop + element.getBoundingClientRect().top + (element === row ? anchor.bodyOffset : 0)
@@ -46,7 +46,8 @@ function anchoredTop(wrapper: HTMLElement, { anchor }: SavedPosition) {
 type Props = {
   className: string;
   contentClassName: string;
-  resetKey: number | null;
+  style?: CSSProperties;
+  resetKey: string | number | null;
   positionScope?: string;
   ready?: boolean;
   virtualize?: boolean;
@@ -57,6 +58,7 @@ type Props = {
 export const ChatMessagesScroll = forwardRef<ChatMessagesScrollHandle, Props>(function ChatMessagesScroll({
   className,
   contentClassName,
+  style,
   resetKey,
   positionScope = '',
   ready = true,
@@ -304,7 +306,7 @@ export const ChatMessagesScroll = forwardRef<ChatMessagesScrollHandle, Props>(fu
   }), [viewport, positionKey, readPosition]);
 
   return (
-    <div data-chat-messages className={className} ref={wrapperRef} style={{ overflowAnchor: 'none' }} onClickCapture={(event) => {
+    <div data-chat-messages className={className} ref={wrapperRef} style={{ ...style, overflowAnchor: 'none' }} onClickCapture={(event) => {
       const target = event.target;
       if (!(target instanceof Element) || !target.closest('summary, button[aria-expanded]')) return;
       // The first reasoning tokens can arrive before the send scroll has settled.

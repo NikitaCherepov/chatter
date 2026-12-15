@@ -1122,7 +1122,29 @@ ${NOTIFICATIONS_UI_EXPORTS}
   export type ImageTarget={chatId:number;messageId:number;variantIndex:number;url:string;source:string;alt:string};
   export type AttachmentTarget={chatId:number;messageId:number;variantIndex:number;index:number;url:string;name:string;mimeType:string;sizeBytes:number};
   export type ChatterStateOptions={navigation?:boolean;confirmations?:boolean;notifications?:boolean};
+  export function useChatterState<T>(options:ChatterStateOptions & {select:(state:import('./chatter').ThemeState)=>T}):T|undefined;
   export function useChatterState(options?:ChatterStateOptions):import('./chatter').ThemeState|undefined;
+  export type VirtualListProps<T>={
+    items:readonly T[];
+    getKey:(item:T,index:number)=>string|number;
+    renderItem:(item:T,index:number)=>import('react').ReactNode;
+    getRevision?:(item:T)=>unknown;
+    keepMounted?:(item:T)=>boolean;
+    listKey?:string|number|null;
+    followEnd?:boolean;
+    virtualize?:boolean;
+    ready?:boolean;
+    className?:string;
+    style?:import('react').CSSProperties;
+  };
+  export function VirtualList<T>(props:VirtualListProps<T>):import('react').ReactElement;
+  export function MessageList(props:{
+    conversation:Pick<ReturnType<typeof useConversation>,'chatId'|'timeline'|'loading'>;
+    Message:import('react').ComponentType<{id:number;message:ChatMessage}>;
+    Summary?:import('react').ComponentType<{summary:NonNullable<ReturnType<typeof useConversation>['summary']>}>;
+    className?:string;
+    virtualize?:boolean;
+  }):import('react').ReactElement;
 ${RUNTIME_SDK_UI_EXPORTS}
 ${UI_COMPONENT_EXPORTS}
   export function Markdown(props:{messageId:number;content:string;className?:string;style?:import('react').CSSProperties;components?:import('react-markdown').Components;onImageClick?:(image:ImageTarget)=>void}):import('react').ReactElement;

@@ -3,7 +3,7 @@ export type {ThemeNotification,ThemeNotificationsState} from '../main/theme-noti
 
 /** Own the entire internal notification queue while render:true is mounted. */
 export function useNotifications({render=true}:{render?:boolean}={}){
-  const state=useChatterState({notifications:render});
+  const state=useChatterState({notifications:render,select:s=>({notifications:s.notifications})});
   const scope=state?.notifications?.scopeId;
   const items=state?.notifications?.items??[];
   const run=(id:string,action:'dismiss'|'action'|'cancel'):boolean=>{

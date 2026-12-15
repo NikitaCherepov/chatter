@@ -7,7 +7,7 @@ const ts = require('typescript');
 const store = require('../src/interactive/chat-store.ts');
 const source = fs.readFileSync(new URL('../src/interactive/chat-sdk.ts', import.meta.url), 'utf8');
 const ast = ts.createSourceFile('chat-sdk.ts', source, ts.ScriptTarget.Latest, true);
-const functions = ['messageOwner', 'useMessage'].map(name =>
+const functions = ['chatIdentity', 'messageOwner', 'useMessage'].map(name =>
   ast.statements.find((node: any) => ts.isFunctionDeclaration(node) && node.name?.text === name).getText(ast));
 const messageAt = ast.statements.find((node: any) => ts.isVariableStatement(node)
   && node.declarationList.declarations.some((decl: any) => decl.name.getText(ast) === 'messageAt')).getText(ast);
@@ -15,7 +15,8 @@ let state: any = { labels: { speak: 'Speak', regenerateSpeech: 'Regenerate speec
   content: 'Hello', reasoningContent: '', workLog: [], hasSpeech: true, actions: ['speak', 'regenerateSpeech'], images: [], attachments: [] }] };
 store.updateChatState(state);
 const calls: number[] = [];
-const context: any = { exports: {}, useChatterState: () => state,
+const context: any = { exports: {}, messageIndexes: new WeakMap(),
+  useChatterState: ({ select }: any) => select(state),
   chatScope: store.chatScope, chatCurrent: store.chatCurrent, chatSnapshot: store.chatSnapshot,
   actionLabels: { speak: 'speak', regenerateSpeech: 'regenerateSpeech' },
   bridge: () => ({ regenerateSpeech: (id: number) => { calls.push(id); return true; } }),

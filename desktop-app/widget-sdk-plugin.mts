@@ -28,6 +28,8 @@ export function widgetSdkPlugin(): Plugin {
           resolveId(source) {
             if (source === '../renderer/components/MessageMarkdown' ||
                 source === '../renderer/components/Select' ||
+                source === '../renderer/components/ChatMessagesScroll' ||
+                source === '../renderer/components/VirtualRows' ||
                 source === '../renderer/lib/message-media') {
               return { id: 'widget:components', external: true };
             }

@@ -6,6 +6,9 @@ const assert = require('node:assert/strict'),
 const { app, BrowserWindow, protocol } = require('electron');
 const { InteractivePreviews } = require('../dist/main/interactive-preview.js');
 const { INTERACTIVE_SCHEME } = require('../dist/main/interactive-document.js');
+// Keep observers and animation frames running even when the test window is occluded.
+app.commandLine.appendSwitch('disable-renderer-backgrounding');
+app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
 protocol.registerSchemesAsPrivileged([
   { scheme: INTERACTIVE_SCHEME, privileges: { standard: true, secure: true } },
 ]);
@@ -170,13 +173,18 @@ const source = `import React from 'react';
 import {useDice,useChatterState,useComposer,useModels,useConversation,useVoice,useVoiceCall,useSpeech,useMessage,useMessageEditor,useImageViewer,useDocumentViewer,useDocument,useConfirmations,useConfirmation,useChatLibrary,useChatMenu,useChatEditor,useFolderEditor} from '@chatter/ui';
 function Composer({id}){const form=useComposer();window['composer'+id]=form;return <section><textarea id={'text-'+id} {...form.bind()}/><button id={'send-'+id} disabled={!form.canSend} onClick={()=>form.send()}>Send</button></section>;}
 function Card({id}){const card=useConfirmation(id);window.card=card;return <section><input id='approval-field' type='checkbox' {...card.bind('allow')}/><button id='approve' onClick={()=>card.run('approve','Reviewed')}>Approve</button></section>;}
+const Still = React.memo(function Still(){
+  const item=useMessage(10), models=useModels(), form=useComposer();
+  window.stillRenders=(window.stillRenders||0)+1;
+  return <output id="still">{item.message?.content} {models.selectedId} {form.text}</output>;
+});
 export default function App(){
  const dice=useDice(),chat=useConversation({navigation:true}),models=useModels(),voice=useVoice(),call=useVoiceCall(),speech=useSpeech(),item=useMessage(10),edit=useMessageEditor(10),
    image=useImageViewer(),document=useDocumentViewer(),a=useDocument(10,0,{enabled:false}),b=useDocument(10,0,{enabled:false}),
    confirmations=useConfirmations(),library=useChatLibrary(),menu=useChatMenu(1),rename=useChatEditor(1),folder=useFolderEditor(null),pending=useMessage(-1),state=useChatterState();
  const [composers,setComposers]=React.useState(true);window.sdk={dice,chat,models,voice,call,speech,item,edit,image,document,library,menu,rename,folder};
  window.readDocs=()=>Promise.all([a.read(),b.read()]);window.setComposers=setComposers;
- return <main>
+ return <main><Still/>
  <button id="call" onClick={call.active?call.end:call.start}>{call.status}</button>
  <button id="mic" onClick={()=>call.setMuted(!call.muted)}>Mic</button>
  <button id="dice" disabled={!dice.canControl} onClick={dice.cycleMode}>d20</button>
@@ -211,6 +219,7 @@ app
   .then(async () => {
     host = new BrowserWindow({
       show: false,
+      skipTaskbar: true,
       width: 1000,
       height: 800,
       webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
@@ -340,6 +349,25 @@ app
         true,
       );
     await until(async () => await js('!!window.sdk&&!!document.querySelector("#text-a")'));
+    const baseline = await js('window.stillRenders');
+    const beforeStream = state;
+    for (let i=1;i<=8;i++) {
+      state = { ...state, messages: [state.messages[0], message(11,11,'token '+i)] };
+      push();
+      await until(async () => await js('window.sdk.chat.messages[1].content') === 'token '+i);
+    }
+    const extra = await js('window.stillRenders') - baseline;
+    console.log('Unrelated SDK renders for 8 chunks:', extra);
+    assert.equal(extra, 0);
+    state = beforeStream;
+    push();
+    await until(async () => await js('window.sdk.chat.messages[1].content') === 'Original');
+    state = { ...state, messages: [message(10,9,'Updated'),state.messages[1]] };
+    push();
+    await until(async () => (await text('#still'))?.startsWith('Updated'));
+    state = beforeStream;
+    push();
+    await until(async () => (await text('#still'))?.startsWith('Original'));
     const setCall = (status) => {
       state = { ...state, voice: { ...state.voice, canStart: status === 'idle',
         call: { status, muted: status === 'muted', canStart: status === 'idle', label: status } } };
@@ -573,7 +601,7 @@ app
       'reasoning alone must not produce an empty bubble',
     );
     // Two SDK roots on one owner use explicit view/chat bindings, including when legacy aliases disagree.
-    host.setOpacity(0);host.showInactive();
+    host.setIgnoreMouseEvents(true);host.setOpacity(0);host.showInactive();
     const secondSource=`import React from 'react';import {useConversation,useComposer} from '@chatter/ui';export default function App(){const c=useConversation(),f=useComposer();window.viewForm=f;return <><output id="binding">{c.viewId+':'+c.chatId}</output><input id="draft" {...f.bind()}/><button id="send" onClick={()=>f.send()}>Send</button></>}`;
     const secondId=manager.create(host.webContents,{language:'tsx',source:secondSource,dark:false,errorLabel:'failed',bridge:'appearance-chat-list-v1'});
     const second=manager.entries.get(secondId).view.webContents;
@@ -591,6 +619,99 @@ app
     await until(()=>!!secondSend);assert.equal(secondSend.chatId,2);assert.equal(secondSend.text,'Second view draft');
     assert.equal(await js('document.querySelector("#text-a").value'),'First view draft');
     second.removeListener('ipc-message',observe);manager.stop(host.webContents,secondId);
+
+    // Exercise the shipped starter, including the actual Markdown and composer.
+    const { THEME_CHAT_STARTER, THEME_CHAT_EXAMPLES } = require('../dist/main/theme-chat-sdk-examples.js');
+    function openProject(files) {
+      manager.stop(host.webContents, id);
+      id = manager.create(host.webContents, {
+        language: 'tsx', source: '', dark: false, errorLabel: 'failed', bridge: 'appearance-chat-list-v1',
+        project: { entry: 'App.tsx', files },
+      });
+      contents = manager.entries.get(id).view.webContents;
+      const bounds = { x: 0, y: 0, width: 750, height: 600 };
+      manager.place(host.webContents, { id, bounds, clip: bounds, visible: true });
+      contents.setBackgroundThrottling(false);
+    }
+    openProject(THEME_CHAT_STARTER);
+    const history = Array.from({length: 120}, (_, i) => ({
+      ...message(i+1, i+1, 'Row '+(i+1)), attachments: [], images: [], actions: ['edit'], variantCount: 1,
+    }));
+    state = { ...state, view: 'conversation', activeChatId: 3, conversation: {viewId:'left',chatId:3},
+      messages: history, confirmations: [], sending: false, voice: {status:'idle'}, speech: {status:'idle'} };
+    push();
+    const list = 'document.querySelector(".chatter-message-list")';
+    const mounted = () => js(list + '?.querySelectorAll("article").length');
+    const body = n => text('[data-message-id="'+n+'"] .chatter-markdown');
+    await until(async () => await body(120) === 'Row 120' && await mounted() < 60);
+    console.log('Mounted SDK rows at the end of 120:', await mounted());
+    const height = await js(list + '.scrollHeight');
+    await input('form textarea', 'Keep my draft');
+    await js(list + '.scrollTop=0');
+    await until(async () => await body(1) === 'Row 1' && await mounted() < 60);
+    assert.equal(await js(list + '.scrollHeight'), height);
+    state = { ...state, sending:true, messages: [...history.slice(0,-1), { ...history[119], content: 'Newest' }] };
+    push();
+    await until(() => js('document.querySelector("form").textContent.includes("Stop generation")'));
+    assert.equal(await js(list + '.scrollTop'), 0);
+    await js(list + '.scrollTop=' + height);
+    await until(async () => await body(120) === 'Newest');
+    assert.equal(await js('document.querySelector("form textarea").value'), 'Keep my draft');
+
+    // Exercise both list directions and the actual mixed console example.
+    openProject({
+      ...THEME_CHAT_STARTER,
+      'components/VirtualConsole.tsx': THEME_CHAT_EXAMPLES['VirtualConsole.tsx'],
+      'App.tsx': `import React from 'react';
+        import { VirtualList, useConversation } from '@chatter/ui';
+        import VirtualConsole from './components/VirtualConsole';
+        const files = Array.from({length:100}, (_,i) => 'File '+i);
+        window.fileRenders = 0;
+        function renderFile(item,i) {
+          window.fileRenders++;
+          return <div style={{height:32+i%3}}>{item}</div>;
+        }
+        const logs = files.map((_,i) => ({kind:i%2?'output':'command', id:String.fromCharCode(34,92)+i, text:'Log '+i}));
+        export default function App() {
+          const chat = useConversation(), [rows,setRows] = React.useState(logs), [enabled,toggle] = React.useState(true);
+          window.toggleList = toggle;
+          window.appendRow = text => setRows(old => [...old,{kind:'output',id:text,text}]);
+          if (!chat.messages.length) return null;
+          return <main>
+            <VirtualList className="files" items={[...files,'Rows '+rows.length]} style={{ maxHeight:128 }} getKey={(_,i)=>i}
+              renderItem={renderFile}
+              keepMounted={item=>item==='File 99'} virtualize={enabled}/>
+            <section id="console"><VirtualConsole session="first"
+              items={[...rows,{kind:'message',message:chat.messages.at(-1)}]}/></section>
+          </main>;
+        }`,
+    });
+    push();
+    const terminal = 'document.querySelector("#console .chatter-virtual-list")';
+    const atEnd = () => js('((el)=>el.scrollHeight-el.clientHeight-el.scrollTop<=1)('+terminal+')');
+    await until(() => js('!!document.querySelector(".files [data-virtual-row-placeholder]")'));
+    assert.equal(await js('document.querySelector(".files").scrollTop'), 0);
+    assert.equal(await text('.files [data-virtual-row-id="99"]'), 'File 99');
+    await js('window.toggleList(false)');
+    await until(() => js('!document.querySelector(".files [data-virtual-row-placeholder]")'));
+    await until(async () => await text('#console .chatter-markdown') === 'Newest' && await atEnd());
+    const beforeAppend = await js(terminal + '.scrollHeight');
+    await js('window.fileRenders=0; window.appendRow("first update")');
+    await until(async () => await js(terminal + '.scrollHeight') > beforeAppend && await atEnd());
+    assert.equal(await js('window.fileRenders'), 1, 'only the changed row renders');
+    await js(terminal + '.scrollTop=0');
+    await until(async () => await text('#console pre') === '> Log 0' && !await text('#console .chatter-markdown'));
+    const readingHeight = await js(terminal + '.scrollHeight');
+    await js('window.appendRow("second update")');
+    await until(async () => await js(terminal + '.scrollHeight') > readingHeight);
+    await js('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
+    assert.equal(await js(terminal + '.scrollTop'), 0);
+    await js(terminal + '.scrollTop=' + terminal + '.scrollHeight');
+    await until(() => js('Array.from(document.querySelectorAll("#console pre")).at(-1)?.textContent==="second update"'));
+    const resumedHeight = await js(terminal + '.scrollHeight');
+    await js('window.appendRow("after returning")');
+    await until(async () => await js(terminal + '.scrollHeight') > resumedHeight && await atEnd());
+    console.log('PASS: SDK VirtualList files, pinned rows, opt-out and mixed console follow/reading position');
     console.log(
       'PASS: real headless SDK dice state/modes/read-only controls, shared drafts/remounts/transcripts, model+reasoning controls, message edits/conflicts/variants, document dedup/PDF paging/stale viewers, full image retry, confirmation revisions, library forms and account isolation',
     );

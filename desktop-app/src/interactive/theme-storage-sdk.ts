@@ -1,10 +1,11 @@
 import {
   useCallback,
   useRef,
-  useSyncExternalStore,
   type Dispatch,
   type SetStateAction,
 } from 'react';
+import { useSyncExternalStoreWithSelector } from 'use-sync-external-store/with-selector';
+import { sameSelection } from './chatter-state';
 import { ThemeStorageClient } from './theme-storage-store';
 export type {
   ThemeStorageValue,
@@ -31,7 +32,14 @@ export function useThemeStorage<T>(
   const fallback = useRef({ key, value: initialValue });
   if (fallback.current.key !== key) fallback.current = { key, value: initialValue };
   const defaultValue = client.defaultValue(key, fallback.current.value);
-  const state = useSyncExternalStore(client.subscribe, client.getSnapshot);
+  const state = useSyncExternalStoreWithSelector(
+    client.subscribe, client.getSnapshot, undefined,
+    ({ values, ready, saving, dirty, error }) => ({
+      value: Object.prototype.hasOwnProperty.call(values, key) ? values[key] : defaultValue,
+      ready, saving, dirty, error,
+    }),
+    sameSelection,
+  );
   if (!installed) {
     installed = true;
     window.addEventListener('pagehide', () => {
@@ -44,9 +52,7 @@ export function useThemeStorage<T>(
   );
   const reset = useCallback(() => client.set(key, null, true), [key]);
   return [
-    Object.prototype.hasOwnProperty.call(state.values, key)
-      ? (state.values[key] as T)
-      : (defaultValue as T),
+    state.value as T,
     setValue,
     {
       ready: state.ready,

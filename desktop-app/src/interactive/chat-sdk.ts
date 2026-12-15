@@ -125,10 +125,32 @@ type Bridge = {
   deleteFolder(id: number, confirmed: boolean): boolean;
 };
 const bridge = () => (window as unknown as { chatter: Bridge }).chatter;
-const messageAt = (id: number | null | undefined) =>
-  chatSnapshot()?.messages.find((message) => message.id === id);
-function messageOwner(state: State | undefined, message: ChatMessage | undefined) {
-  const owner = chatScope(state),
+// One index for the current immutable list, shared by cards, actions and previews.
+const messageIndexes = new WeakMap<State['messages'], Map<number, ChatMessage>>();
+const messageAt = (id: number | null | undefined, messages = chatSnapshot()?.messages) => {
+  if (id == null || !messages) return undefined;
+  let index = messageIndexes.get(messages);
+  if (!index) {
+    index = new Map();
+    for (const message of messages) index.set(message.id, message);
+    messageIndexes.set(messages, index);
+  }
+  return index.get(id);
+};
+
+function chatIdentity(state: State) {
+  return { owner: chatScope(state), conversation: state.conversation };
+}
+function useMessageState(id: number | null, media = false) {
+  return useChatterState({ select: state => ({
+    ...chatIdentity(state),
+    message: messageAt(id, state.messages),
+    // Widget blob URLs can become available independently of the message.
+    media: media && id !== null && state.widget ? state : undefined,
+  }) });
+}
+function messageOwner(state: ReturnType<typeof chatIdentity> | undefined, message: ChatMessage | undefined) {
+  const owner = state?.owner,
     chatId = state?.conversation?.chatId,
     id = message?.id,
     variant = message?.variantIndex;
@@ -153,8 +175,13 @@ export function useComposer({
   submitOnEnter = true,
   voiceTranscript = true,
 }: { submitOnEnter?: boolean; voiceTranscript?: boolean } = {}) {
-  const state = useChatterState(),
-    owner = chatScope(state),
+  const state = useChatterState({ select: s => ({
+    ...chatIdentity(s), composer: s.composer, canSend: s.canSend, sending: s.sending,
+    messagesLoading: s.messagesLoading, attachmentCount: s.attachmentCount,
+    transcript: voiceTranscript ? s.voice?.transcript : undefined,
+    media: s.widget && s.composer?.items.some(item => item.kind === 'image') ? s : undefined,
+  }) }),
+    owner = state?.owner,
     chatId = state?.conversation?.chatId;
   const draft = React.useMemo(
     () =>
@@ -163,8 +190,8 @@ export function useComposer({
   );
   const local = React.useSyncExternalStore(draft.subscribe, draft.getSnapshot);
   React.useLayoutEffect(() => {
-    if (voiceTranscript) draft.appendTranscript(state?.voice?.transcript);
-  }, [draft, voiceTranscript, state?.voice?.transcript]);
+    if (voiceTranscript) draft.appendTranscript(state?.transcript);
+  }, [draft, voiceTranscript, state?.transcript]);
   const current = () => chatCurrent(owner, chatId);
   const canSend =
     !!state?.canSend &&
@@ -241,8 +268,8 @@ export function useComposer({
 }
 
 export function useVoice() {
-  const state = useChatterState(),
-    owner = chatScope(state),
+  const state = useChatterState({ select: s => ({ ...chatIdentity(s), voice: s.voice }) }),
+    owner = state?.owner,
     chatId = state?.conversation?.chatId;
   const current = () => chatCurrent(owner, chatId);
   return {
@@ -257,8 +284,8 @@ export function useVoice() {
   };
 }
 export function useVoiceCall() {
-  const state = useChatterState(),
-    owner = chatScope(state),
+  const state = useChatterState({ select: s => ({ ...chatIdentity(s), voice: s.voice }) }),
+    owner = state?.owner,
     chatId = state?.conversation?.chatId,
     call = state?.voice?.call;
   const current = () => !!call && chatCurrent(owner, chatId);
@@ -278,8 +305,8 @@ export function useVoiceCall() {
 }
 
 export function useSpeech() {
-  const state = useChatterState(),
-    owner = chatScope(state),
+  const state = useChatterState({ select: s => ({ ...chatIdentity(s), speech: s.speech }) }),
+    owner = state?.owner,
     chatId = state?.conversation?.chatId;
   const current = () => chatCurrent(owner, chatId);
   return {
@@ -295,7 +322,7 @@ const subscribeSpeechLevel = (listener: () => void) => bridge()?.subscribeSpeech
 
 /** Post-volume speech RMS for this conversation. Null when inactive or when PCM is unavailable. */
 export function useSpeechLevel(messageId?: number) {
-  const speech = useChatterState()?.speech;
+  const speech = useChatterState({ select: s => s.speech });
   const id = speech?.status === 'playing' && (messageId === undefined || speech.messageId === messageId)
     ? speech.messageId : null;
   return React.useSyncExternalStore(subscribeSpeechLevel, () => id === null ? null : bridge()?.getSpeechLevel?.(id) ?? null);
@@ -303,7 +330,8 @@ export function useSpeechLevel(messageId?: number) {
 
 /** Native d20 state. Results come from the chat run; this hook never rolls locally. */
 export function useDice() {
-  const state = useChatterState(), owner = chatScope(state), dice = state?.dice;
+  const state = useChatterState({ select: s => ({ owner: chatScope(s), dice: s.dice }) }),
+    owner = state?.owner, dice = state?.dice;
   const setMode = (mode: ChatDiceMode) => chatCurrent(owner) && bridge().setDiceMode(mode);
   return {
     ready: !!dice,
@@ -322,8 +350,8 @@ export function useDice() {
 }
 
 export function useModels() {
-  const state = useChatterState(),
-    owner = chatScope(state),
+  const state = useChatterState({ select: s => ({ ...chatIdentity(s), models: s.models }) }),
+    owner = state?.owner,
     models = state?.models;
   const current = () => chatCurrent(owner);
   const select = (id: string | null) => current() && bridge().selectModel(id);
@@ -369,8 +397,12 @@ export function useModels() {
   };
 }
 export function useConversation({ navigation = false }: { navigation?: boolean } = {}) {
-  const state = useChatterState({ navigation }),
-    owner = chatScope(state),
+  const state = useChatterState({ navigation, select: s => ({
+    ...chatIdentity(s), view: s.view, messages: s.messages, context: s.context,
+    messagesLoading: s.messagesLoading, sending: s.sending,
+    hasOlderMessages: s.hasOlderMessages, olderMessagesLoading: s.olderMessagesLoading,
+  }) }),
+    owner = state?.owner,
     chatId = state?.conversation?.chatId;
   const context = state?.context;
   return {
@@ -406,8 +438,11 @@ export function useConversation({ navigation = false }: { navigation?: boolean }
 
 export type MessageActionInput = { text?: string; hint?: string; index?: number };
 export function useMessage(id: number) {
-  const state = useChatterState(),
-    message = state?.messages.find((item) => item.id === id),
+  const state = useChatterState({ select: s => ({
+    ...chatIdentity(s), message: messageAt(id, s.messages), labels: s.labels,
+    speech: s.speech?.messageId === id ? s.speech : undefined,
+  }) }),
+    message = state?.message,
     current = messageOwner(state, message);
   const can = (action: ChatMessageAction) => current() && !!messageAt(id)?.actions.includes(action);
   const run = (action: ChatMessageAction, input: MessageActionInput = {}) => {
@@ -591,8 +626,8 @@ function useTextForm(
   };
 }
 export function useMessageEditor(id: number) {
-  const state = useChatterState(),
-    message = state?.messages.find((item) => item.id === id),
+  const state = useMessageState(id),
+    message = state?.message,
     current = messageOwner(state, message);
   return useTextForm(
     'message-edit:' + state?.conversation?.chatId + ':' + id + ':' + message?.variantIndex,
@@ -608,11 +643,11 @@ export function useImage(
   url: string | null,
   { fullSize = false, width = 560 }: { fullSize?: boolean; width?: number } = {},
 ) {
-  const state = useChatterState(),
-    message = state?.messages.find((item) => item.id === messageId),
+  const state = useMessageState(messageId, true),
+    message = state?.message,
     current = messageOwner(state, message);
   const identity =
-    chatScope(state) +
+    state?.owner +
     ':' +
     state?.conversation?.chatId +
     ':' +
@@ -655,8 +690,8 @@ export function useImage(
   };
 }
 export function useImageViewer() {
-  const state = useChatterState();
-  const owner = chatScope(state);
+  const state = useChatterState({ select: chatIdentity });
+  const owner = state?.owner;
   const [target, setTarget] = React.useState<{
     owner: string | undefined;
     chatId: number | null;
@@ -687,7 +722,7 @@ export function useImageViewer() {
       )
         return false;
       setTarget({
-        owner: chatScope(state),
+        owner,
         chatId: state.conversation?.chatId,
         messageId,
         variant: message.variantIndex,
@@ -736,8 +771,8 @@ export function useDocument(
   index: number | null,
   { enabled = true }: { enabled?: boolean } = {},
 ) {
-  const state = useChatterState(),
-    message = state?.messages.find((item) => item.id === messageId),
+  const state = useMessageState(messageId),
+    message = state?.message,
     current = messageOwner(state, message);
   const file = index === null ? undefined : message?.attachments[index];
   const valid = () =>
@@ -774,8 +809,8 @@ export function useDocumentPage(
   page: number,
   { width = 1000, enabled = true }: { width?: number; enabled?: boolean } = {},
 ) {
-  const state = useChatterState(),
-    message = state?.messages.find((item) => item.id === messageId),
+  const state = useMessageState(messageId),
+    message = state?.message,
     current = messageOwner(state, message);
   const renderWidth = Math.max(128, Math.min(1600, Math.round(Number(width) || 1000)));
   const file = index === null ? undefined : message?.attachments[index];
@@ -808,8 +843,8 @@ export function useDocumentPage(
   );
 }
 export function useDocumentViewer() {
-  const state = useChatterState();
-  const owner = chatScope(state);
+  const state = useChatterState({ select: chatIdentity });
+  const owner = state?.owner;
   const [target, setTarget] = React.useState<{
     owner: string | undefined;
     chatId: number | null;
@@ -853,7 +888,7 @@ export function useDocumentViewer() {
       )
         return false;
       setTarget({
-        owner: chatScope(state),
+        owner,
         chatId: state.conversation?.chatId,
         messageId,
         variant: message.variantIndex,
@@ -867,7 +902,7 @@ export function useDocumentViewer() {
 }
 
 export function useConfirmations() {
-  const state = useChatterState({ confirmations: true });
+  const state = useChatterState({ confirmations: true, select: s => ({ confirmations: s.confirmations }) });
   return {
     ready: !!state,
     items: state?.confirmations ?? [],
@@ -875,9 +910,11 @@ export function useConfirmations() {
   };
 }
 export function useConfirmation(id: string) {
-  const state = useChatterState(),
-    owner = chatScope(state),
-    card = state?.confirmations.find((item) => item.id === id);
+  const state = useChatterState({ select: s => ({
+    owner: chatScope(s), card: s.confirmations.find(item => item.id === id),
+  }) }),
+    owner = state?.owner,
+    card = state?.card;
   const fieldsStore = React.useMemo(
     () =>
       chatStore(
@@ -975,8 +1012,11 @@ export function useConfirmation(id: string) {
 }
 
 export function useChatLibrary({ navigation = false, filters:requestedFilters }: { navigation?: boolean;filters?:ChatLibraryFilters } = {}) {
-  const state = useChatterState({ navigation }),
-    owner = chatScope(state),
+  const state = useChatterState({ navigation, select: s => ({
+    ...chatIdentity(s), chats: s.chats, folders: s.folders, library: s.library,
+    sections: s.sections, labels: s.labels, query: s.query, loading: s.loading,
+  }) }),
+    owner = state?.owner,
     current = () => chatCurrent(owner);
   const chats = state?.chats ?? [],
     folders = state?.folders ?? [];
@@ -1057,9 +1097,11 @@ export function useChatLibrary({ navigation = false, filters:requestedFilters }:
   };
 }
 export function useChatMenu(id: number) {
-  const state = useChatterState(),
-    owner = chatScope(state),
-    chat = state?.chats.find((item) => item.id === id);
+  const state = useChatterState({ select: s => ({
+    owner: chatScope(s), library: s.library, chat: s.chats.find(item => item.id === id), labels: s.labels,
+  }) }),
+    owner = state?.owner,
+    chat = state?.chat;
   const current = () =>
     chatCurrent(owner) && !!chatSnapshot()?.chats.some((item) => item.id === id);
   return {
@@ -1077,9 +1119,11 @@ export function useChatMenu(id: number) {
   };
 }
 export function useFolderMenu(id: number) {
-  const state = useChatterState(),
-    owner = chatScope(state),
-    folder = state?.folders.find((item) => item.id === id);
+  const state = useChatterState({ select: s => ({
+    owner: chatScope(s), library: s.library, folder: s.folders.find(item => item.id === id), labels: s.labels,
+  }) }),
+    owner = state?.owner,
+    folder = state?.folder;
   const current = () =>
     chatCurrent(owner) && !!chatSnapshot()?.folders.some((item) => item.id === id);
   return {
@@ -1093,9 +1137,11 @@ export function useFolderMenu(id: number) {
   };
 }
 export function useChatEditor(id: number) {
-  const state = useChatterState(),
-    owner = chatScope(state),
-    chat = state?.chats.find((item) => item.id === id);
+  const state = useChatterState({ select: s => ({
+    owner: chatScope(s), library: s.library, chat: s.chats.find(item => item.id === id),
+  }) }),
+    owner = state?.owner,
+    chat = state?.chat;
   const current = () =>
     chatCurrent(owner) &&
     !!chatSnapshot()?.chats.some((item) => item.id === id && item.actions?.includes('rename')) &&
@@ -1109,9 +1155,11 @@ export function useChatEditor(id: number) {
   );
 }
 export function useFolderEditor(id: number | null) {
-  const state = useChatterState(),
-    owner = chatScope(state),
-    folder = state?.folders.find((item) => item.id === id);
+  const state = useChatterState({ select: s => ({
+    owner: chatScope(s), library: s.library, folder: s.folders.find(item => item.id === id),
+  }) }),
+    owner = state?.owner,
+    folder = state?.folder;
   const current = () =>
     chatCurrent(owner) &&
     !chatSnapshot()?.library?.busy &&

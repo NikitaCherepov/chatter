@@ -9,7 +9,11 @@ export type RuntimeToolOptions = { scope?: RuntimeServiceContext };
 export type RuntimeToolResourceOptions = RuntimeToolOptions & { intervalMs?: number; enabled?: boolean; live?: boolean };
 /** Any live Chatter tool, using its original JSON arguments and existing tool approval settings. */
 function useRuntimeCall<T = unknown>(operation: RuntimeOperation, identity: string, requestedScope?: RuntimeServiceContext) {
-  const appearance = useChatterState();
+  const appearance = useChatterState({ select: s => ({
+    scopeId: s.scopeId, widget: !!s.widget,
+    conversation: (requestedScope ?? (s.widget ? 'account' : 'chat')) === 'chat' ? s.conversation : undefined,
+    activeChatId: !s.conversation ? s.activeChatId : null,
+  }) });
   const scope = appearance?.scopeId;
   const conversation = appearance?.conversation;
   const widget = Boolean(appearance?.widget);
@@ -191,7 +195,7 @@ export function useClock(intervalMs = 1000) {
 
 /** Geometry is owned by Chatter; content can choose a compact layout. */
 export function useWidget() {
-  return useChatterState()?.widget;
+  return useChatterState({ select: s => s.widget });
 }
 
 /** The live catalog includes original descriptions and argument schemas. */

@@ -95,7 +95,9 @@ async function runToolAgent(
 
 let sequence = 0;
 function useAiOperation<P, T>(method: 'runAgent' | 'generateImage' | 'runDecision') {
-  const appearance = useChatterState();
+  const appearance = useChatterState({ select: s => ({
+    scopeId: s.scopeId, widget: !!s.widget, conversation: s.conversation, activeChatId: s.activeChatId,
+  }) });
   const scope = appearance?.scopeId;
   const widget = !!appearance?.widget;
   const conversation = JSON.stringify([

@@ -28,7 +28,13 @@ const libraries: Record<string, () => Promise<any>> = {
 };
 // Resolve expensive UI dependencies on first render, including for namespace
 // imports and widgets that reveal a control only after a user action.
+async function loadListComponents() {
+  const [scroll, rows] = await Promise.all([import("./ChatMessagesScroll"), import("./VirtualRows")]);
+  return { ...scroll, ...rows };
+}
 const optionalComponents = {
+  VirtualList: loadListComponents,
+  MessageList: loadListComponents,
   Markdown: () => import("./MessageMarkdown"),
   MessageImages: () => import("../lib/message-media"),
   Select: () => import("./Select"),
