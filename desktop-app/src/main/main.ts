@@ -71,6 +71,10 @@ import {
   type BackgroundActivitySnapshot,
 } from './background-activity-registry';
 
+// Vite listens on IPv4. Keep the existing localhost origin (including storage)
+// even when a preview server starts listening on [::1]:5173 during development.
+if (!app.isPackaged) app.commandLine.appendSwitch('host-resolver-rules', 'MAP localhost:5173 127.0.0.1:5173');
+
 const appearancePackages = new AppearancePackages(path.join(app.getPath('userData'), 'appearance-packages'), path.join(app.getPath('userData'), 'mcp'));
 
 let localMcp:LocalMcpManager|undefined;

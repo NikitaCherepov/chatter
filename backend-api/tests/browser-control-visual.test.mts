@@ -24,7 +24,8 @@ client.ws = { readyState: 1, send: (text: string) => {
   if (packet.type === 'execute_ipc') queueMicrotask(() => {
     const pending = client.pendingIpc.get(packet.request_id); client.pendingIpc.delete(packet.request_id);
     const payload = packet.payload;
-    if (payload.action === 'list_tabs') pending.resolve({ activeTabId: 7, tabs: [{ id: 7, title: 'Docs', url: 'https://example.test/' }] });
+    if (payload.action === 'list_tabs') pending.resolve({ activeTabId: 7, assigned: !!payload.agent,
+      tabs: [{ id: 7, title: 'Docs', url: 'https://example.test/', owned: payload.agent?.key === 'owner', displayed: true, visible: true }] });
     else if (payload.action === 'switch_tab') pending.resolve({ activeTabId: payload.tab_id });
     else if (payload.action === 'screenshot') pending.resolve({ snapshot_id: 'shot', mime_type: 'image/png', screenshot_base64: png, width: 800, height: 600 });
     else if (payload.action === 'check_site_permission') {
@@ -100,6 +101,14 @@ try {
   await open({ layout: 'external', maximize: true }); assert.equal(actionSink.value.value.maximize, true);
   assert.ok((await open({ layout: 'invalid' })).includes('error'));
   assert.ok((await open({ layout: 'fullscreen', maximize: true })).includes('error'));
+  const sidebar = (key: string) => ai.runTool(user, 0, 'desktop_action', JSON.stringify({
+    action: 'open_widget', target: 'browser', value: { layout: 'sidebar' },
+  }), async () => { throw Error('unexpected model'); }, undefined, undefined, actionSink, undefined, undefined, undefined,
+  { browserAgent: { key, callId: 'call', chatId: 1 } });
+  assert.equal(JSON.parse(await sidebar('owner')).tab_id, 7);
+  assert.equal(actionSink.value, null, 'the selected preview already has a panel');
+  await sidebar('another');
+  assert.equal(actionSink.value.value.layout, 'sidebar', 'other previews do not block opening the browser');
   console.log('PASS: actual backend tools and IPC, direct pixels, session permission, confirmation payload/approval, automatic rejection and widget layout validation');
 } finally {
   ws.unregisterWsClient(client); for (const timer of intervals) clearInterval(timer); db.close();

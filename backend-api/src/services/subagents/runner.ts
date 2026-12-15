@@ -530,7 +530,7 @@ export async function runSubagent(params: RunSubagentParams): Promise<SubagentRe
               // sendToDesktop(), so non-Desktop clients may never receive it.
               {
                 chatId: ctx.chatId,
-                browserAgent: toolName === 'browser_control' && browserKey ? { key: browserKey, name: resolvedAgentName,
+                browserAgent: (toolName === 'browser_control' || toolName === 'desktop_action') && browserKey ? { key: browserKey, name: resolvedAgentName,
                   chatId: ctx.chatId, callId: `${browserKey}:${currentIteration.step}:${activityIndex}` } : undefined,
                 outputId,
                 originMessageCursor: ctx.originMessageCursor,

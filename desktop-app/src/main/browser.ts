@@ -562,6 +562,23 @@ export class ChatterBrowser {
   private fixedViewport?: Electron.Size;
   private surfaceBounds?: Rectangle;
 
+  // Both docking and hidden captures can span a compositor resize. Retry a
+  // fresh, validated frame on the same page, never reuse stale coordinates.
+  private async captureStablePage(visual: BrowserVisualSession, container?: BrowserWindow) {
+    const { webContents } = this.view;
+    const url = webContents.getURL();
+    for (let i = 0; i < 12; i++) {
+      if (container || i) await new Promise(resolve => setTimeout(resolve, 40));
+      if (webContents.isDestroyed() || webContents.getURL() !== url) throw Error('browser_changed_during_screenshot');
+      if (container && !container.contentView.children.includes(this.view)) break;
+      try { return await visual.capture(); }
+      catch (e) {
+        if (i === 11 || !/UnknownVizError|surface|browser_screenshot_empty|browser_changed_during_screenshot/i.test(String(e))) throw e;
+      }
+    }
+    throw Error('browser_screenshot_empty');
+  }
+
   // Hidden native child views may have no compositor surface. Give the same
   // document a non-interactive surface just for the duration of a capture.
   private async captureHiddenPage(visual: BrowserVisualSession) {
@@ -580,15 +597,7 @@ export class ChatterBrowser {
       this.view.setBounds({ ...bounds, x: 0, y: 0 });
       this.view.setVisible(true);
       container.showInactive();
-      for (let i = 0; i < 12; i++) {
-        await new Promise(resolve => setTimeout(resolve, 40));
-        if (webContents.isDestroyed() || !container.contentView.children.includes(this.view)) break;
-        try { return await visual.capture(); }
-        catch (e) {
-          if (i === 11 || !/surface|browser_screenshot_empty|browser_changed_during_screenshot/i.test(String(e))) throw e;
-        }
-      }
-      throw Error('browser_screenshot_empty');
+      return await this.captureStablePage(visual, container);
     } finally {
       if (!webContents.isDestroyed() && !this.host.isDestroyed() && container.contentView.children.includes(this.view)) {
         this.view.setVisible(false);
@@ -875,7 +884,7 @@ export class ChatterBrowser {
     const visual = this.visualSession ??= new BrowserVisualSession(contents, code => this.executeInBrowserWorld(code), () => this.visible);
     if (action === 'screenshot') {
       if (this.interactionInProgress) throw new Error('browser_interaction_in_progress');
-      if (this.visible && this.host.isVisible() && !this.host.isMinimized()) return visual.capture();
+      if (this.visible && this.host.isVisible() && !this.host.isMinimized()) return this.captureStablePage(visual);
       return this.captureHiddenPage(visual);
     }
     if (action === 'click_coordinates' || action === 'click_coordinates_batch') {

@@ -19,6 +19,7 @@ import {
   getToolLayout,
   setToolLayout,
   readToolsPanel,
+  readSidebarTool,
   subscribeToolInstances,
   toolInstancesVersion,
   type ToolId,
@@ -82,11 +83,6 @@ export function ToolsHeaderButton({ className, onOpen }: { className: string; on
     </button>
   );
 }
-
-const readSidebarTool = () => {
-  const { isOpen, openTools } = getToolsPanelState();
-  return isOpen ? openTools.find(id => getToolLayout(id).mode === 'sidebar') ?? null : null;
-};
 
 export function ToolsToolbar({ favorites, onFavorite, activeChatId, onOpen }: {
   favorites: readonly string[];

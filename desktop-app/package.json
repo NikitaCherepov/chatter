@@ -8,7 +8,7 @@
     "node": ">=22.13.0"
   },
   "scripts": {
-    "dev": "concurrently \"npm run dev:vite\" \"npm run dev:electron\"",
+    "dev": "concurrently --kill-others-on-fail \"npm run dev:vite\" \"npm run dev:electron\"",
     "dev:vite": "vite",
     "dev:electron": "npm run gigaam:prepare && npm run build:interactive && node scripts/ensure-dev-cookie-encryption.cjs && tsc -p tsconfig.main.json && electron .",
     "build:sdk": "node scripts/generate-settings-sdk.cjs",

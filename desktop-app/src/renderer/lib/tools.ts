@@ -42,6 +42,11 @@ let currentState: ToolsPanelState = { isOpen: false, openTools: [] };
 
 export const readToolsPanel = () => currentState;
 
+export function readSidebarTool() {
+  const { isOpen, openTools } = readToolsPanel();
+  return isOpen ? openTools.find(id => getToolLayout(id).mode === 'sidebar') ?? null : null;
+}
+
 export function getToolsPanelState(): ToolsPanelState {
   return { ...currentState, openTools: [...currentState.openTools] };
 }
