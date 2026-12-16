@@ -1045,6 +1045,8 @@
       "selectOrCreate": "选择一个聊天或新建一个"
     },
     "model": {
+      "default": "默认",
+      "inherit": "默认 · {{model}}",
       "label": "模型：",
       "automatic": "自动选择",
       "freeBadge": "免费",

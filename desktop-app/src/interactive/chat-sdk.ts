@@ -51,6 +51,8 @@ type Bridge = {
   clearPendingAttachments(): boolean;
   pendingAttachmentSource(id: string): string;
   setDiceMode(mode: ChatDiceMode): boolean;
+  resetModel(): boolean;
+  resetReasoning(): boolean;
   selectModel(id: string | null): boolean;
   selectReasoning(level: ChatReasoningLevel): boolean;
   startVoiceRecording(): boolean;
@@ -354,7 +356,8 @@ export function useModels() {
     owner = state?.owner,
     models = state?.models;
   const current = () => chatCurrent(owner);
-  const select = (id: string | null) => current() && bridge().selectModel(id);
+  const reset = () => current() && models?.inherited !== undefined && bridge().resetModel();
+  const select = (id: string | null) => id === '__inherit__' ? reset() : current() && bridge().selectModel(id);
   const setReasoning = (level: ChatReasoningLevel) => current() && bridge().selectReasoning(level);
   return {
     ready: !!models && !models.loading,
@@ -362,9 +365,13 @@ export function useModels() {
     busy: models?.busy ?? false,
     error: models?.error ?? null,
     selectedId: models?.selectedId ?? null,
+    defaultId: models?.defaultId ?? null,
+    inherited: models?.inherited,
+    reset,
     items: models?.items ?? [],
     options: models
       ? [
+          ...(models.inheritedLabel ? [{ value: '__inherit__', label: models.inheritedLabel }] : []),
           { value: '', label: models.automaticLabel },
           ...models.items.map((item) => ({ value: item.id, label: item.name })),
         ]
@@ -374,7 +381,7 @@ export function useModels() {
     selected: models?.items.find((item) => item.id === models.selectedId) ?? null,
     select,
     bind: () => ({
-      value: models?.selectedId ?? '',
+      value: models?.inherited ? '__inherit__' : models?.selectedId ?? '',
       disabled: !models || models.loading || models.busy,
       onChange: (event: React.ChangeEvent<HTMLSelectElement>) => {
         select(event.currentTarget.value || null);
@@ -383,6 +390,9 @@ export function useModels() {
     reasoning: {
       label: models?.reasoning?.label ?? '',
       value: models?.reasoning?.selectedLevel ?? null,
+      defaultLevel: models?.reasoning?.defaultLevel ?? null,
+      inherited: models?.reasoning?.inherited,
+      reset: () => current() && models?.reasoning?.inherited !== undefined && bridge().resetReasoning(),
       available: (models?.reasoning?.options.length ?? 0) > 1,
       options: models?.reasoning?.options ?? [],
       select: setReasoning,

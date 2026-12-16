@@ -1212,7 +1212,7 @@ export type RoomEvent = { stream_id?: string; sequence?: number; can_queue_messa
 type WsCallbacks = StreamCallbacks & {
   onConnect?: () => void;
   onDisconnect?: () => void;
-  onModelCatalogUpdated?: () => void;
+  onModelCatalogUpdated?: (change?: ModelPreferenceChange) => void;
   onMcpSettingsUpdated?: () => void;
   onTaskResult?: (data: { chat_id: number; text: string; is_new_chat: boolean }) => void;
   onNewspaperRunEvent?: (run: NewspaperRun) => void;
@@ -1532,6 +1532,7 @@ export function initWebSocket(callbacks?: WsCallbacks) {
         case 'task_result': {const data={chat_id:msg.chat_id,text:msg.text,is_new_chat:msg.is_new_chat};wsCallbacks.onTaskResult?.(data);notifySubscribers(taskResultSubscribers,data);break;}
         case 'newspaper_run_updated': wsCallbacks.onNewspaperRunEvent?.(msg.run); break;
         case 'model_catalog_updated': wsCallbacks.onModelCatalogUpdated?.(); break;
+        case 'model_preferences_updated': wsCallbacks.onModelCatalogUpdated?.(msg); break;
         case 'mcp_settings_updated':
           wsCallbacks.onMcpSettingsUpdated?.();
           if (Number.isSafeInteger(msg.oauth_connection_id))
@@ -2839,7 +2840,20 @@ export type ModelCatalogEntry = {
   context_length?: number | null;
 };
 
-export async function getModels(): Promise<{ models: ModelCatalogEntry[]; preferred_model: string | null; model_selection_reset?: boolean; model_selection_reset_notice?: string | null; auto_reasoning_levels?: ReasoningLevel[]; auto_supports_vision?: { pro: boolean; lite: boolean } }> {
+export type ChatModelPreferences = { model_id?: string | null; reasoning_level?: ReasoningLevel | null };
+export type ModelPreferenceChange =
+  | { chat_id: number; preferences: ChatModelPreferences }
+  | { preferred_model: string | null }
+  | { reasoning_level: ReasoningLevel | null };
+
+export async function setChatModel(chatId: number, field: keyof ChatModelPreferences, value?: string | null): Promise<{ chat_id: number; preferences: ChatModelPreferences }> {
+  return apiFetch(`/api/v1/chats/${chatId}/model`, {
+    method: 'PUT',
+    body: JSON.stringify({ field, value, inherit: value === undefined }),
+  });
+}
+
+export async function getModels(): Promise<{ models: ModelCatalogEntry[]; preferred_model: string | null; reasoning_level?: ReasoningLevel | null; chat_preferences?: Record<number, ChatModelPreferences>; model_selection_reset?: boolean; model_selection_reset_notice?: string | null; auto_reasoning_levels?: ReasoningLevel[]; auto_supports_vision?: { pro: boolean; lite: boolean } }> {
   return apiFetch('/api/v1/models');
 }
 

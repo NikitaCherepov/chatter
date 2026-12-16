@@ -153,6 +153,11 @@
     "defaultDescription": "Domyślny styl konwersacji Chatter"
   },
   "model": {
+    "chat": "Czat nr {{id}}",
+    "defaults": "Domyślne ustawienia konta",
+    "inherit": "Domyślnie · {{model}}",
+    "reasoning": "Rozumowanie",
+    "levels": {"none":"Wyłączone","minimal":"Minimalne","low":"Niskie","medium":"Średnie","high":"Wysokie","xhigh":"Maksymalne"},
     "auto": "Auto",
     "manualUnavailable": "Ręczny wybór modelu jest niedostępny. Używany jest tryb automatyczny.",
     "select": "🤖 Aktualny model: {{model}}\n\nWybierz model:",

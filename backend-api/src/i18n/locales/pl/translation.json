@@ -149,7 +149,7 @@
     "priceSwitchDisabled": "Automatyczne przełączanie dostawców nie jest skonfigurowane. Dostawca nie został zmieniony."
   },
   "models": {
-    "selectionReset": "Wybrany model nie jest już dostępny. Chatter przełączył Cię na automatyczny wybór modelu."
+    "selectionReset": "Wybrany model nie jest już dostępny. Przywrócono ustawienie domyślne."
   },
   "tasks": {
     "emptyInstruction": "Pusta instrukcja AI — zadanie nie zostało wykonane.",

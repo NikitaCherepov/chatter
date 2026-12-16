@@ -149,7 +149,7 @@
     "priceSwitchDisabled": "Automatischer Anbieterwechsel ist nicht konfiguriert. Der Anbieter wurde nicht geändert."
   },
   "models": {
-    "selectionReset": "Das ausgewählte Modell ist nicht mehr verfügbar. Chatter hat Sie zur automatischen Modellauswahl umgestellt."
+    "selectionReset": "Das ausgewählte Modell ist nicht mehr verfügbar. Die Standardeinstellung wurde wiederhergestellt."
   },
   "tasks": {
     "emptyInstruction": "Leere KI-Anweisung — die Aufgabe wurde nicht ausgeführt.",

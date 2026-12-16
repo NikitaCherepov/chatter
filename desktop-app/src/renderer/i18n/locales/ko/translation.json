@@ -1525,6 +1525,8 @@
       "selectOrCreate": "채팅을 선택하거나 새로 만드세요"
     },
     "model": {
+      "default": "기본값",
+      "inherit": "기본값 · {{model}}",
       "label": "모델:",
       "automatic": "자동 선택",
       "freeBadge": "무료",

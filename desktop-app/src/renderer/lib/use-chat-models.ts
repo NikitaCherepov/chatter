@@ -6,219 +6,148 @@ import * as api from './api';
 import { showNativeNotification } from './chat-notifications';
 import { useDesktopChatValue, type useDesktopChatView } from './desktop-chat-view';
 
-/** Shared by the native model selector, appearance shells and widgets in this view. */
-export function useChatModels(
-  modelScope: string,
-  isPro: boolean,
-  composerMountedRef: RefObject<boolean>,
-) {
+type Catalog = Awaited<ReturnType<typeof api.getModels>>;
+
+function applyPreference(catalog: Catalog, change: api.ModelPreferenceChange): Catalog {
+  if ('chat_id' in change) {
+    return { ...catalog, chat_preferences: { ...catalog.chat_preferences, [change.chat_id]: change.preferences } };
+  }
+  return 'preferred_model' in change
+    ? { ...catalog, preferred_model: change.preferred_model }
+    : { ...catalog, reasoning_level: change.reasoning_level };
+}
+
+// One catalogue, subscription and write lock per account. Each pane derives its own selection.
+export function useModelCatalog(scope: string, isPro: boolean, mounted: RefObject<boolean>) {
   const { t } = useTranslation();
-  const [modelsCatalog, setModelsCatalog] = useState<api.ModelCatalogEntry[]>([]);
-  const [modelsLoading, setModelsLoading] = useState(true);
-  const [modelBusy, setModelBusy] = useState(false);
-  const [modelError, setModelError] = useState<string | null>(null);
-  const modelOperationRef = useRef<{ epoch: number } | null>(null);
-  const modelSelectionVersionRef = useRef(0);
-  const modelCatalogEpochRef = useRef(-1);
-  const modelScopeRef = useRef({ scope: modelScope, epoch: 0 });
-  if (modelScopeRef.current.scope !== modelScope)
-    modelScopeRef.current = { scope: modelScope, epoch: modelScopeRef.current.epoch + 1 };
-  const [preferredModel, setPreferredModel] = useState<string | null>(null);
-  const [selectedContextLimit, setSelectedContextLimit] = useState<number | null>(null);
-  const [reasoningLevel, setReasoningLevel] = useState<api.ReasoningLevel | null>(null);
-  const savedReasoningLevelRef = useRef<api.ReasoningLevel | null>(null);
-  const modelConfigurationVersionRef = useRef(0);
-  const [autoReasoningLevels, setAutoReasoningLevels] = useState<api.ReasoningLevel[]>([
-    'none',
-    'minimal',
-    'low',
-    'medium',
-    'high',
-    'xhigh',
-  ]);
-  const [autoSupportsVision, setAutoSupportsVision] = useState<{ pro: boolean; lite: boolean }>({
-    pro: false,
-    lite: false,
-  });
+  const [data, setData] = useState<Catalog>();
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [limit, setLimit] = useState<number | null>(null);
+  const [busy, setBusy] = useState(new Set<number | null>());
+  const pending = useRef(new Set<number | null>());
+  const version = useRef(0);
+  const changesDuringLoad = useRef<api.ModelPreferenceChange[] | null>(null);
 
   const loadModelConfiguration = useCallback(async () => {
-    const epoch = modelScopeRef.current.epoch,
-      selection = modelSelectionVersionRef.current;
-    const version = ++modelConfigurationVersionRef.current;
-    const current = () =>
-      composerMountedRef.current &&
-      epoch === modelScopeRef.current.epoch &&
-      version === modelConfigurationVersionRef.current;
-    setModelsLoading(true);
+    const id = ++version.current;
+    const current = () => mounted.current && id === version.current;
+    const changes: api.ModelPreferenceChange[] = [];
+    changesDuringLoad.current = changes;
+    setLoading(true);
     try {
-      const res = await api.getModels();
+      const [catalog, context] = await Promise.all([
+        api.getModels(), api.getContextTokenLimit().catch(() => undefined),
+      ]);
+      if (catalog.reasoning_level === undefined)
+        catalog.reasoning_level = (await api.getReasoningLevel()).reasoning_level;
       if (!current()) return;
-      setModelError(null);
-      modelCatalogEpochRef.current = epoch;
-      setModelsCatalog(res.models);
-      if (
-        selection === modelSelectionVersionRef.current &&
-        modelOperationRef.current?.epoch !== epoch
-      )
-        setPreferredModel(res.preferred_model);
-      if (res.model_selection_reset && res.model_selection_reset_notice) {
-        toast.info(res.model_selection_reset_notice);
-        showNativeNotification({
-          id: 'model-selection-reset:catalog',
-          title: 'Chatter',
-          body: res.model_selection_reset_notice,
-        });
-      }
-      if (res.auto_reasoning_levels) setAutoReasoningLevels(res.auto_reasoning_levels);
-      if (res.auto_supports_vision) setAutoSupportsVision(res.auto_supports_vision);
-    } catch {
-      if (!current()) return;
-      modelCatalogEpochRef.current = epoch;
-      setModelError(t('chat.toasts.modelChangeFailed'));
-    }
-    try {
-      const res = await api.getReasoningLevel();
-      if (!current()) return;
-      if (
-        selection === modelSelectionVersionRef.current &&
-        modelOperationRef.current?.epoch !== epoch
-      ) {
-        savedReasoningLevelRef.current = res.reasoning_level;
-        setReasoningLevel(res.reasoning_level);
+      if (context) setLimit(context.max_context_tokens);
+      // The socket may have delivered newer preferences while the snapshot was loading.
+      setData(changes.reduce(applyPreference, catalog));
+      setError(null);
+      if (catalog.model_selection_reset && catalog.model_selection_reset_notice) {
+        toast.info(catalog.model_selection_reset_notice);
+        showNativeNotification({ id: 'model-selection-reset:catalog', title: 'Chatter', body: catalog.model_selection_reset_notice });
       }
     } catch {
-      if (!current()) return;
-      setModelError(t('chat.toasts.reasoningChangeFailed'));
+      if (current()) setError(t('chat.toasts.modelChangeFailed'));
+    } finally {
+      if (current()) {
+        changesDuringLoad.current = null;
+        setLoading(false);
+      }
     }
+  }, [scope, mounted, t]);
+
+  const update = useCallback((change: api.ModelPreferenceChange) => {
+    changesDuringLoad.current?.push(change);
+    setData(previous => previous && applyPreference(previous, change));
+  }, []);
+
+  useEffect(() => {
+    void loadModelConfiguration();
+    const disconnect = api.onWebSocketConnect(loadModelConfiguration);
+    const unsubscribe = api.onModelCatalogUpdated(change => {
+      if (change) update(change);
+      else void loadModelConfiguration();
+    });
+    return () => { version.current++; disconnect(); unsubscribe(); };
+  }, [loadModelConfiguration, update]);
+
+  const save = useCallback(async (chatId: number | null, field: keyof api.ChatModelPreferences, value?: string | null) => {
+    if (pending.current.has(chatId) || !mounted.current) return;
+    pending.current.add(chatId);
+    setBusy(new Set(pending.current));
     try {
-      const res = await api.getContextTokenLimit();
-      if (!current()) return;
-      setSelectedContextLimit(res.max_context_tokens);
-    } catch {}
-    if (current()) setModelsLoading(false);
-  }, [modelScope, composerMountedRef, t]);
+      const change = chatId !== null
+        ? await api.setChatModel(chatId, field, value)
+        : field === 'model_id'
+          ? await api.setPreferredModel(value ?? null)
+          : await api.setReasoningLevel((value ?? null) as api.ReasoningLevel | null);
+      if (mounted.current) update(change);
+      return true;
+    } finally {
+      pending.current.delete(chatId);
+      if (mounted.current) setBusy(new Set(pending.current));
+    }
+  }, [mounted, update]);
 
-  const selectPreferredModel = useCallback(
-    async (modelId: string | null) => {
-      const epoch = modelScopeRef.current.epoch;
-      if (modelCatalogEpochRef.current !== epoch || modelOperationRef.current?.epoch === epoch)
-        return;
-      if (modelId !== null && !modelsCatalog.some((model) => model.id === modelId)) return;
-      const operation = { epoch };
-      modelOperationRef.current = operation;
-      modelSelectionVersionRef.current++;
-      const current = () => composerMountedRef.current && modelScopeRef.current.epoch === epoch;
-      setModelBusy(true);
-      setModelError(null);
-      try {
-        await api.setPreferredModel(modelId);
-        if (!current()) return;
-        setPreferredModel(modelId);
-        let currentContextLimit = selectedContextLimit;
-        try {
-          const limit = await api.getContextTokenLimit();
-          if (!current()) return;
-          currentContextLimit = limit.max_context_tokens;
-          setSelectedContextLimit(currentContextLimit);
-        } catch {
-          // Keep the previous limit if the server could not refresh it.
-        }
-        const modelContext = modelId
-          ? modelsCatalog.find((model) => model.id === modelId)?.context_length
-          : null;
-        if (
-          current() &&
-          modelContext &&
-          currentContextLimit &&
-          currentContextLimit > modelContext
-        ) {
-          toast.info(
-            t('chat.toasts.modelContextLimited', {
-              selected: Math.round(currentContextLimit / 1000),
-              model: Math.round(modelContext / 1000),
-            }),
-          );
-        }
-      } catch {
-        if (!current()) return;
-        const error = t('chat.toasts.modelChangeFailed');
-        setModelError(error);
-        toast.error(error);
-      } finally {
-        if (modelOperationRef.current === operation) modelOperationRef.current = null;
-        if (current()) setModelBusy(false);
-      }
-    },
-    [composerMountedRef, modelsCatalog, selectedContextLimit, t],
-  );
+  return { data, isPro, error, loading, busy, save, limit, loadModelConfiguration };
+}
 
-  // Load models catalog and reasoning settings whenever this view changes account or server.
-  useEffect(() => {
-    setModelsCatalog([]);
-    setPreferredModel(null);
-    setSelectedContextLimit(null);
-    setModelBusy(false);
-    setModelError(null);
-    setReasoningLevel(null);
-    savedReasoningLevelRef.current = null;
-  }, [modelScope]);
+const emptyModels: api.ModelCatalogEntry[] = [];
+const defaultLevels: api.ReasoningLevel[] = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh'];
 
-  useEffect(() => {
-    const refreshModels = () => {
-      void loadModelConfiguration();
-    };
-    refreshModels();
-    const unsubscribeConnect = api.onWebSocketConnect(refreshModels);
-    const unsubscribeCatalog = api.onModelCatalogUpdated(refreshModels);
-    return () => {
-      unsubscribeConnect();
-      unsubscribeCatalog();
-    };
-  }, [loadModelConfiguration]);
+export function useChatModels(catalog: ReturnType<typeof useModelCatalog>, target: number | null | 'account') {
+  const { t } = useTranslation();
+  const { data, isPro, save, loadModelConfiguration } = catalog;
+  const chatId = target !== 'account' && data?.chat_preferences ? target : null;
+  const scoped = chatId !== null;
+  const overrides = scoped ? data?.chat_preferences?.[chatId] : undefined;
+  const defaultId = data?.preferred_model ?? null;
+  const inherited = scoped && overrides?.model_id === undefined;
+  const preferredModel = overrides?.model_id === undefined ? defaultId : overrides.model_id;
+  const modelsCatalog = data?.models ?? emptyModels;
+  const selectedModel = modelsCatalog.find(model => model.id === preferredModel);
+  const autoReasoningLevels = data?.auto_reasoning_levels ?? defaultLevels;
+  const availableLevels = useMemo<(api.ReasoningLevel | null)[]>(() => [
+    null, ...(preferredModel ? selectedModel?.reasoning_levels ?? [] : autoReasoningLevels),
+  ], [preferredModel, selectedModel, autoReasoningLevels]);
+  const defaultLevel = data?.reasoning_level ?? null;
+  const reasoningInherited = scoped && overrides?.reasoning_level === undefined;
+  const savedLevel = overrides?.reasoning_level === undefined ? defaultLevel : overrides.reasoning_level;
+  const reasoningLevel = availableLevels.includes(savedLevel) ? savedLevel : null;
+  const [failure, setFailure] = useState<{ target: typeof target; error: string }>();
+  const active = useRef(target);
+  active.current = target;
+  const modelBusy = catalog.busy.has(chatId);
+  const modelsLoading = catalog.loading || target === null;
+  const modelError = catalog.error ?? (failure?.target === target ? failure.error : null);
+  const configuredLimit = catalog.limit;
+  const automaticSupportsVision = Boolean(data?.auto_supports_vision?.[isPro ? 'pro' : 'lite']);
 
-  const selectedModel = modelsCatalog.find((model) => model.id === preferredModel);
-  const availableLevels = useMemo<(api.ReasoningLevel | null)[]>(
-    () => [
-      null,
-      ...(preferredModel ? (selectedModel?.reasoning_levels ?? []) : autoReasoningLevels),
-    ],
-    [preferredModel, selectedModel, autoReasoningLevels],
-  );
-
-  const selectReasoningLevel = useCallback(
-    async (level: api.ReasoningLevel | null) => {
-      const epoch = modelScopeRef.current.epoch;
-      if (
-        modelsLoading ||
-        modelCatalogEpochRef.current !== epoch ||
-        modelOperationRef.current?.epoch === epoch
-      )
-        return;
-      if (!availableLevels.includes(level)) return;
-      const operation = { epoch };
-      modelOperationRef.current = operation;
-      modelSelectionVersionRef.current++;
-      const current = () => composerMountedRef.current && modelScopeRef.current.epoch === epoch;
-      setModelBusy(true);
-      setModelError(null);
-      try {
-        await api.setReasoningLevel(level);
-        if (!current()) return;
-        savedReasoningLevelRef.current = level;
-        setReasoningLevel(level);
-      } catch {
-        if (!current()) return;
-        setReasoningLevel(savedReasoningLevelRef.current);
-        const error = t('chat.toasts.reasoningChangeFailed');
-        setModelError(error);
-        toast.error(error);
-      } finally {
-        if (modelOperationRef.current === operation) modelOperationRef.current = null;
-        if (current()) setModelBusy(false);
-      }
-    },
-    [composerMountedRef, modelsLoading, availableLevels, t],
-  );
+  const choose = useCallback(async (field: keyof api.ChatModelPreferences, value?: string | null) => {
+    if (modelsLoading || modelBusy || !data || active.current !== target || (value === undefined && !scoped)) return;
+    const model = field === 'model_id';
+    const entry = model && value ? modelsCatalog.find(item => item.id === value) : undefined;
+    if (value != null && (model ? !entry : !availableLevels.some(level => level === value))) return;
+    setFailure(undefined);
+    try {
+      const saved = await save(chatId, field, value);
+      if (saved && active.current === target && entry?.context_length && configuredLimit && configuredLimit > entry.context_length)
+        toast.info(t('chat.toasts.modelContextLimited', {
+          selected: Math.round(configuredLimit / 1000), model: Math.round(entry.context_length / 1000),
+        }));
+    } catch {
+      if (active.current !== target) return;
+      const error = t(model ? 'chat.toasts.modelChangeFailed' : 'chat.toasts.reasoningChangeFailed');
+      setFailure({ target, error });
+      toast.error(error);
+    }
+  }, [target, chatId, scoped, data, modelsLoading, modelBusy, modelsCatalog, availableLevels, configuredLimit, save, t]);
+  const selectPreferredModel = useCallback((id?: string | null) => choose('model_id', id), [choose]);
+  const selectReasoningLevel = useCallback((level?: api.ReasoningLevel | null) => choose('reasoning_level', level), [choose]);
 
   const LEVEL_LABELS: Record<string, string> = useMemo(
     () => ({
@@ -233,9 +162,10 @@ export function useChatModels(
     [t],
   );
 
-  const automaticSupportsVision = isPro ? autoSupportsVision.pro : autoSupportsVision.lite;
-  const modelsCurrent = modelCatalogEpochRef.current === modelScopeRef.current.epoch;
-  const configuredLimit = modelsCurrent ? selectedContextLimit : null;
+  const modelsCurrent = !!data;
+  const inheritedLabel = t('chat.model.inherit', {
+    model: modelsCatalog.find(model => model.id === defaultId)?.name ?? t('chat.reasoning.auto'),
+  });
   const modelContext = modelsCurrent ? (selectedModel?.context_length ?? null) : null;
   const contextLimit =
     configuredLimit && modelContext
@@ -248,11 +178,13 @@ export function useChatModels(
       busy: modelsCurrent && modelBusy,
       error: modelsCurrent ? modelError : null,
       selectedId: modelsCurrent ? preferredModel : null,
+      ...(scoped ? { defaultId, inherited, inheritedLabel } : {}),
       automaticLabel: t('chat.reasoning.auto'),
       automaticSupportsVision: modelsCurrent && automaticSupportsVision,
       contextLimit: configuredLimit,
       reasoning: {
         label: t('chat.reasoning.label'),
+        ...(scoped ? { defaultLevel, inherited: reasoningInherited } : {}),
         selectedLevel: modelsCurrent ? reasoningLevel : null,
         options: (modelsCurrent ? availableLevels : []).map((value) => ({
           value,
@@ -272,6 +204,7 @@ export function useChatModels(
       })),
     }),
     [
+      scoped, defaultId, inherited, inheritedLabel, defaultLevel, reasoningInherited,
       modelsCurrent,
       modelsCatalog,
       modelsLoading,
@@ -290,21 +223,21 @@ export function useChatModels(
   return {
     controls: {
       modelsCatalog,
+      chatId, scoped, inherited, inheritedLabel, reasoningInherited, defaultLevel,
       selectedName: selectedModel?.name,
       preferredModel,
       automaticSupportsVision,
-      disabled: modelsLoading || modelBusy,
+      disabled: !data || modelsLoading || modelBusy,
       selectPreferredModel,
       availableLevels,
       levelLabels: LEVEL_LABELS,
       reasoningLevel,
-      setReasoningLevel,
       selectReasoningLevel,
     },
     shellModels,
     contextLimit,
     loadModelConfiguration,
-    setPreferredModel,
+    serverSelection: !!data?.chat_preferences,
   };
 }
 

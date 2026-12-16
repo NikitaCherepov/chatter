@@ -153,6 +153,11 @@
     "defaultDescription": "默认的Chatter对话风格"
   },
   "model": {
+    "chat": "聊天 #{{id}}",
+    "defaults": "账号默认设置",
+    "inherit": "默认 · {{model}}",
+    "reasoning": "推理",
+    "levels": {"none":"关闭","minimal":"最低","low":"低","medium":"中","high":"高","xhigh":"最高"},
     "auto": "自动",
     "manualUnavailable": "手动选择模型不可用。正在使用自动模式。",
     "select": "🤖 当前模型：{{model}}\n\n选择一个模型：",

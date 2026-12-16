@@ -1525,6 +1525,8 @@
       "selectOrCreate": "Vyberte chat nebo vytvořte nový"
     },
     "model": {
+      "default": "Výchozí",
+      "inherit": "Výchozí · {{model}}",
       "label": "Model:",
       "automatic": "Automatický výběr",
       "freeBadge": "zdarma",

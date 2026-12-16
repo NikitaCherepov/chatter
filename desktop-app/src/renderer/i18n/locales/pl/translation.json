@@ -1525,6 +1525,8 @@
       "selectOrCreate": "Wybierz czat lub utwórz nowy"
     },
     "model": {
+      "default": "Domyślnie",
+      "inherit": "Domyślnie · {{model}}",
       "label": "Model:",
       "automatic": "Automatyczny wybór",
       "freeBadge": "darmowy",

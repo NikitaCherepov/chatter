@@ -40,6 +40,7 @@ import { runCoreMemoryMerge } from './memory.js';
 import { VectorMemoryService } from './vector-memory.js';
 import { AUTOMATIC_MEMORY_HINT, retrieveAutomaticMemory } from './automatic-memory.js';
 import { resolveMemoryPreferences } from './memory-preferences.js';
+import { clearUnavailableChatModel, getChatModels } from './chat-models.js';
 import { getChatMemorySettings, resolvePersonaForChat } from './memory-foundation.js';
 import { applyRoleplayRestrictions, isRoleplayToolAllowed, parseFeatureFlags } from './chat-roleplay.js';
 import { wrapUntrustedContent } from './web-reader.js';
@@ -450,13 +451,16 @@ const resolveConfiguredModelContextLimit = (uniqueIds: Array<string | null | und
   return limits.length ? Math.min(...limits) : null;
 };
 
+const modelReasoningLevels = (model: ManualModelEntry): ReasoningLevel[] | null =>
+  chatGptConnectionForClient(model.client) ? [...CHATGPT_REASONING_LEVELS] : getReasoningLevelsForBaseURL(model.baseURL, model.apiModelName);
+
 export const getModelsCatalog = (isAdmin = false, userId?: number) => MANUAL_MODELS
   .filter(m => canUseModel(m.id, { userId: userId ?? currentModelActor()?.userId, isAdmin }, m.client))
   .map(m => ({
   id: m.id,
   name: m.name,
   description: m.description,
-  reasoning_levels: chatGptConnectionForClient(m.client) ? [...CHATGPT_REASONING_LEVELS] : getReasoningLevelsForBaseURL(m.baseURL, m.apiModelName),
+  reasoning_levels: modelReasoningLevels(m),
   supported_params: chatGptConnectionForClient(m.client) ? [] : [...getProviderSupportedParams(m.baseURL)],
   supports_vision: m.supportsVision,
   supports_tools: m.supportsTools,
@@ -7530,7 +7534,7 @@ export const sendMessageThroughAi = (...args: Parameters<typeof sendMessageThrou
   const mode = chatId ? getChatMemorySettings(account.id, chatId).prompt_injection_protection : 'automatic';
   let disabledGlobally = false;
   try { disabledGlobally = JSON.parse(account.feature_flags || '{}').disable_prompt_injection_protection === true; } catch { /* safe default */ }
-  return withModelActor({ userId: account.id, isAdmin: account.is_admin === 1 || account.role === 'admin' }, () => withChatGptActor(account.is_admin === 1 || account.role === 'admin', () => withPromptInjectionProtection(resolvePromptInjectionProtection(mode, disabledGlobally), () => sendMessageThroughAiInternal(...args))));
+  return withModelActor({ userId: account.id, isAdmin: account.is_admin === 1 || account.role === 'admin' }, () => withChatGptActor(account.is_admin === 1 || account.role === 'admin', () => withPromptInjectionProtection(resolvePromptInjectionProtection(mode, disabledGlobally), () => sendMessageThroughAiInternal(userId, args[1], chatId || undefined, options))));
 };
 
 const sendMessageThroughAiInternal = async (
@@ -7638,7 +7642,17 @@ const sendMessageThroughAiInternal = async (
     throw new Error('server_update_in_progress');
   }
 
-  const preferredModelId = options?.preferredModel || user.preferred_model || null;
+  const chatModels = targetChatId ? getChatModels(user.id, targetChatId) : {};
+  const isAdmin = user.is_admin === 1 || user.role === 'admin';
+  let modelSelectionReset = false;
+  if (targetChatId && chatModels.model_id && !resolveManualModel(chatModels.model_id, isAdmin, user.id)) {
+    clearUnavailableChatModel(user.id, targetChatId, chatModels.model_id);
+    delete chatModels.model_id;
+    modelSelectionReset = true;
+  }
+  // An explicit Auto is different from an absent (inherited) preference.
+  const preferredModelId = chatModels.model_id !== undefined
+    ? chatModels.model_id : options?.preferredModel || user.preferred_model || null;
   const selectedMainModelIsFree = preferredModelId
     ? calculateChargedTokens(0, preferredModelId).isFree
     : false;
@@ -7678,11 +7692,8 @@ const sendMessageThroughAiInternal = async (
   const userLocalTime = options?.skipHistory || options?.skipUserHistory || requestedRegenerateFromHistory
     ? null : messageLocalTime(user);
 
-  // Резолв preferred model: из options (явный запрос) или из профиля юзера
-  const isAdmin = user.is_admin === 1;
   if (preferredModelId && MANUAL_MODELS_MAP.has(preferredModelId)) assertModelAccess(preferredModelId, MANUAL_MODELS_MAP.get(preferredModelId)!.client);
   let manualModel = preferredModelId ? resolveManualModel(preferredModelId, isAdmin) : undefined;
-  let modelSelectionReset = false;
   if (preferredModelId && !manualModel) {
     modelSelectionReset = true;
     // Do not overwrite a newer choice made concurrently from another client.
@@ -7702,8 +7713,10 @@ const sendMessageThroughAiInternal = async (
   const { manualModel: subagentManualModel, subagentMode, subagentReasoningLevel } = subagentPolicy;
   modelSelectionReset ||= subagentPolicy.modelSelectionReset;
 
-  // Резолв reasoning level: из options (явный запрос) или из профиля юзера
-  const reasoningLevel: ReasoningLevel | null = options?.reasoningLevel ?? (user as any).reasoning_level ?? null;
+  const requestedLevel = (chatModels.reasoning_level !== undefined
+    ? chatModels.reasoning_level : options?.reasoningLevel ?? user.reasoning_level ?? null) as ReasoningLevel | null;
+  const levels = manualModel ? modelReasoningLevels(manualModel) : getAutoReasoningLevels();
+  const reasoningLevel = requestedLevel && levels?.includes(requestedLevel) ? requestedLevel : null;
 
   // Resolve model settings: per-model generation settings (temperature, penalties, etc.).
   // Applied only for manual model (preferred_model). In lite mode and when falling back to auto — ignored.

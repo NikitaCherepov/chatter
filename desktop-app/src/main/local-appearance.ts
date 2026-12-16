@@ -963,7 +963,7 @@ export type DocumentPage={source:string;width:number;height:number;page:number;p
 export type TokenUsage={promptTokens:number;completionTokens:number;totalTokens:number;cacheHitTokens:number;cacheMissTokens:number;reasoningTokens:number};
 export type MessageInfo={modelName:string|null;providerName:string|null;tokenCount:number|null;tokenCountSource:'provider'|'estimate'|null;usage:TokenUsage|null;performance:{firstTokenLatencyMs:number;generationMs:number;totalMs:number;tokensPerSecond:number}|null};
 export type ReasoningLevel='none'|'minimal'|'low'|'medium'|'high'|'xhigh';
-export type Models={loading:boolean;busy:boolean;error:string|null;selectedId:string|null;automaticLabel:string;automaticSupportsVision:boolean;contextLimit:number|null;reasoning?:{label:string;selectedLevel:ReasoningLevel|null;options:{value:ReasoningLevel|null;label:string;disabled?:boolean}[]};items:{id:string;name:string;description:string;supportsVision:boolean;isFree:boolean;contextLength:number|null;averageTokensPerSecond:number|null;intelligenceTier:number|null;priceTier:number|null}[]};
+export type Models={loading:boolean;busy:boolean;error:string|null;selectedId:string|null;automaticLabel:string;defaultId?:string|null;inherited?:boolean;inheritedLabel?:string;automaticSupportsVision:boolean;contextLimit:number|null;reasoning?:{label:string;selectedLevel:ReasoningLevel|null;defaultLevel?:ReasoningLevel|null;inherited?:boolean;options:{value:ReasoningLevel|null;label:string;disabled?:boolean}[]};items:{id:string;name:string;description:string;supportsVision:boolean;isFree:boolean;contextLength:number|null;averageTokensPerSecond:number|null;intelligenceTier:number|null;priceTier:number|null}[]};
 export type ContextSummary={kind:"summary";title:string;content:string;throughTimelineIndex:number;sourceMessageCount:number;tokenCount:number;contextLimit:number;modelName:string|null;providerName:string|null;updatedAt:number};
 export type Context={summary:ContextSummary|null;source:"provider"|"local"|null;measurementStale:boolean;showTokens:boolean;limit:number|null;tokens:number|null;cachePercent:number|null;messagesTokens:number|null;reasoningTokens:number|null;systemPromptTokens:number|null;activeMessages:number|null;archivedMessages:number|null;latest:(TokenUsage&{modelName:string|null})|null};
 export type DiceMode='normal'|'always_one'|'always_twenty';
@@ -1059,6 +1059,8 @@ export interface ThemeAPI {
   cancelSettingsRequest(requestId:string):boolean;
   cancelSettingsRequests(sectionId:string):boolean;
   setDiceMode(mode:DiceMode):boolean;
+  resetModel():boolean;
+  resetReasoning():boolean;
   selectModel(id:string|null):boolean;
   selectReasoning(level:ReasoningLevel|null):boolean;
   startVoiceRecording():boolean;stopVoiceRecording():boolean;cancelVoiceRecording():boolean;

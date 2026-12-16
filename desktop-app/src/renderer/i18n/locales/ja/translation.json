@@ -1045,6 +1045,8 @@
       "selectOrCreate": "チャットを選択するか、新しく作成してください"
     },
     "model": {
+      "default": "デフォルト",
+      "inherit": "デフォルト · {{model}}",
       "label": "モデル:",
       "automatic": "自動選択",
       "freeBadge": "無料",

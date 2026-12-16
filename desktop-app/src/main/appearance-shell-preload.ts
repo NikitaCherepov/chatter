@@ -477,15 +477,23 @@ contextBridge.exposeInMainWorld('chatter', {
   runSettingsAction: (sectionId: string, actionId: string) => settingsAction('run', sectionId, actionId),
   cancelSettingsRequest,
   cancelSettingsRequests: (sectionId: string) => settingsAction('cancelRequests', sectionId),
+  resetModel: () => {
+    if (!navigator.userActivation.isActive || state?.models?.inherited === undefined || state.models.loading || state.models.busy) return false;
+    send({ type: 'selectModel', chatId: conversation().chatId, id: null, inherit: true }); return true;
+  },
+  resetReasoning: () => {
+    if (!navigator.userActivation.isActive || state?.models?.reasoning?.inherited === undefined || state.models.loading || state.models.busy) return false;
+    send({ type: 'selectReasoning', chatId: conversation().chatId, level: null, inherit: true }); return true;
+  },
   selectModel: (id: string | null) => {
     if (!navigator.userActivation.isActive || !state?.models || state.models.loading || state.models.busy
         || id !== null && !state.models.items.some(model => model.id === id)) return false;
-    send({ type: 'selectModel', id }); return true;
+    send({ type: 'selectModel', chatId: conversation().chatId ?? undefined, id }); return true;
   },
   selectReasoning: (level: string | null) => {
     if (!navigator.userActivation.isActive || !state?.models || state.models.loading || state.models.busy
         || !state.models.reasoning?.options.some(option => option.value === level && !option.disabled)) return false;
-    send({ type: 'selectReasoning', level }); return true;
+    send({ type: 'selectReasoning', chatId: conversation().chatId ?? undefined, level }); return true;
   },
   setDiceMode: (mode: 'normal' | 'always_one' | 'always_twenty') => {
     if (!navigator.userActivation.isActive || !state?.dice?.enabled || state.dice.canControl === false

@@ -1,7 +1,7 @@
-import { memo } from 'react';
+import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ChatContextTokens, ReasoningLevel } from '../lib/api';
-import type { useChatModels } from '../lib/use-chat-models';
+import { useChatModels, type useModelCatalog } from '../lib/use-chat-models';
 import { AnimatedCollapse } from './AnimatedDisclosure';
 import { ModelSettingsPopover } from './ModelSettingsPopover';
 import { Select } from './Select';
@@ -11,66 +11,70 @@ import s from '../pages/ChatPage.module.scss';
 
 type ModelControlsProps = ReturnType<typeof useChatModels>['controls'] & { showTokens: boolean };
 
-export const ChatModelControls = memo(function ChatModelControls({
-  modelsCatalog,
-  selectedName,
-  preferredModel,
-  automaticSupportsVision,
-  disabled,
-  showTokens,
-  selectPreferredModel,
-  availableLevels,
-  levelLabels,
-  reasoningLevel,
-  setReasoningLevel,
-  selectReasoningLevel,
-}: ModelControlsProps) {
+const INHERIT = '__inherit__';
+
+export function AccountModelControls({ catalog }: { catalog: ReturnType<typeof useModelCatalog> }) {
+  const { controls } = useChatModels(catalog, 'account');
+  return <ModelSelection {...controls} showTokens={false} />;
+}
+
+export const ChatModelControls = memo(function ChatModelControls(props: ModelControlsProps) {
   const { t } = useTranslation();
-  const automatic = t('chat.reasoning.auto');
-  const options = useModelOptions(modelsCatalog, automaticSupportsVision, showTokens);
   return (
-    <ModelSettingsPopover className={s.modelSettings} label={selectedName || automatic}>
-      <div className={s.modelControls}>
-        <div className={s.modelSelector}>
-          {modelsCatalog.length > 0 && (
-            <>
-              <label className={s.modelLabel}>{t('chat.model.label')}</label>
-              <div className={s.modelSelectWrap}>
-                <Select
-                  inline
-                  maxVisibleItems={5}
-                  options={options}
-                  value={preferredModel || ''}
-                  disabled={disabled}
-                  onChange={(val) => {
-                    void selectPreferredModel(val || null);
-                  }}
-                  placeholder={automatic}
-                />
-              </div>
-            </>
-          )}
-        </div>
-        <AnimatedCollapse open={availableLevels.length > 1}>
-          <div className={s.reasoningControl}>
-            <Slider
-              mode="discrete"
-              label={t('chat.reasoning.label')}
-              values={availableLevels}
-              labels={levelLabels}
-              value={reasoningLevel}
-              onChange={(value) => setReasoningLevel(value as ReasoningLevel | null)}
-              disabled={disabled}
-              onCommit={() => {
-                void selectReasoningLevel(reasoningLevel);
-              }}
-            />
-          </div>
-        </AnimatedCollapse>
-      </div>
+    <ModelSettingsPopover className={s.modelSettings} label={props.selectedName || t('chat.reasoning.auto')}>
+      <ModelSelection key={props.chatId} {...props} inline />
     </ModelSettingsPopover>
   );
 });
+
+function ModelSelection({
+  modelsCatalog, preferredModel, automaticSupportsVision, disabled, showTokens, selectPreferredModel,
+  availableLevels, levelLabels, reasoningLevel, selectReasoningLevel, scoped, inherited,
+  inheritedLabel, reasoningInherited, defaultLevel, inline = false,
+}: ModelControlsProps & { inline?: boolean }) {
+  const { t } = useTranslation();
+  const options = useModelOptions(modelsCatalog, automaticSupportsVision, showTokens);
+  const [draft, setDraft] = useState<string | null>();
+  const inheritedLevel = levelLabels[String(availableLevels.includes(defaultLevel) ? defaultLevel : null)];
+  const defaultLabel = t('chat.model.inherit', { model: inheritedLevel });
+  const selected = reasoningInherited ? INHERIT : reasoningLevel;
+  return (
+    <div className={s.modelControls}>
+      <div className={s.modelSelector}>
+        <label className={s.modelLabel}>{t('chat.model.default')}</label>
+        <div className={s.modelSelectWrap}>
+          <Select
+            inline={inline}
+            ariaLabel={t(inline ? 'chat.model.label' : 'chat.model.default')}
+            maxVisibleItems={5}
+            options={scoped ? [{ value: INHERIT, label: inheritedLabel }, ...options] : options}
+            value={inherited ? INHERIT : preferredModel || ''}
+            disabled={disabled}
+            onChange={value => void selectPreferredModel(value === INHERIT ? undefined : value || null)}
+          />
+        </div>
+      </div>
+      <AnimatedCollapse open={availableLevels.length > 1 || (scoped && !reasoningInherited)}>
+        <div className={s.reasoningControl} title={scoped ? defaultLabel : undefined}>
+          <Slider
+            mode="discrete"
+            label={t('chat.reasoning.label')}
+            values={scoped ? [INHERIT, ...availableLevels] : availableLevels}
+            labels={{ ...levelLabels, [INHERIT]: '↳ ' + inheritedLevel }}
+            value={draft === undefined ? selected : draft}
+            onChange={setDraft}
+            disabled={disabled}
+            onCommit={() => {
+              if (draft === undefined) return;
+              void selectReasoningLevel(draft === INHERIT ? undefined : draft as ReasoningLevel | null)
+                .finally(() => setDraft(undefined));
+            }}
+          />
+        </div>
+      </AnimatedCollapse>
+    </div>
+  );
+}
 
 export const ChatContextUsage = memo(function ChatContextUsage({
   contextTokens,

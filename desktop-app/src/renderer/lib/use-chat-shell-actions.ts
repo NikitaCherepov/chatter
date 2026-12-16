@@ -151,12 +151,12 @@ export function useChatShellActions(options: Options) {
     }
     if (action.type === 'selectModel') {
       if ((fromWidget || appearanceShell) && canRunAppearanceAction(shellState, action))
-        void selectPreferredModel(action.id);
+        void selectPreferredModel(action.inherit ? undefined : action.id);
       return;
     }
     if (action.type === 'selectReasoning') {
       if ((fromWidget || appearanceShell) && canRunAppearanceAction(shellState, action))
-        void selectReasoningLevel(action.level);
+        void selectReasoningLevel(action.inherit ? undefined : action.level);
       return;
     }
     if (action.type === 'voiceAction') {

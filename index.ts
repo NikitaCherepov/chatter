@@ -1394,18 +1394,27 @@ const runBackendUpdateCustomPrompt = async (userId: number, content: string) => 
     return response.data as { ok: boolean };
 };
 
-type ModelsCatalogEntry = { id: string; name: string; description: string; is_free?: boolean };
-
-const runBackendGetModels = async (userId: number) => {
-    if (!BACKEND_INTERNAL_TOKEN) throw new Error('BACKEND_INTERNAL_TOKEN не настроен.');
-    const response = await axios.get(`${BACKEND_API_BASE_URL}/internal/users/${userId}/preferred-model`, { headers: backendHeaders(), timeout: BACKEND_TIMEOUT_DEFAULT_MS });
-    return response.data as { models: ModelsCatalogEntry[]; preferred_model: string | null };
+type ModelsCatalogEntry = { id: string; name: string; is_free?: boolean; reasoning_levels?: string[] | null };
+type ModelMenu = {
+    models: ModelsCatalogEntry[]; preferred_model: string | null; reasoning_level: string | null;
+    chat_id: number; preferences: { model_id?: string | null; reasoning_level?: string | null };
+    auto_reasoning_levels: string[];
 };
 
-const runBackendSetPreferredModel = async (userId: number, modelId: string | null) => {
+const runBackendGetModels = async (userId: number, chatId: number | 'active' = 'active'): Promise<ModelMenu> => {
     if (!BACKEND_INTERNAL_TOKEN) throw new Error('BACKEND_INTERNAL_TOKEN не настроен.');
-    const response = await axios.put(`${BACKEND_API_BASE_URL}/internal/users/${userId}/preferred-model`, { model_id: modelId }, { headers: backendHeaders(), timeout: BACKEND_TIMEOUT_DEFAULT_MS });
-    return response.data as { ok: boolean; preferred_model: string | null };
+    const { data } = await axios.get(`${BACKEND_API_BASE_URL}/internal/users/${userId}/preferred-model`, {
+        headers: backendHeaders(), timeout: BACKEND_TIMEOUT_DEFAULT_MS, params: { chat_id: chatId },
+    });
+    if (!data.chat_id || !data.preferences) throw new Error('chat_models_unavailable');
+    return data;
+};
+
+const runBackendSetPreferredModel = async (userId: number, chatId: number | undefined, reasoning: boolean, value?: string | null) => {
+    if (!BACKEND_INTERNAL_TOKEN) throw new Error('BACKEND_INTERNAL_TOKEN не настроен.');
+    await axios.put(`${BACKEND_API_BASE_URL}/internal/users/${userId}/preferred-model`, {
+        chat_id: chatId, field: reasoning ? 'reasoning_level' : 'model_id', value, inherit: value === undefined,
+    }, { headers: backendHeaders(), timeout: BACKEND_TIMEOUT_DEFAULT_MS });
 };
 
 type UserChatRecord = {
@@ -2268,13 +2277,12 @@ const showMenu = async (ctx: any) => {
     const imageGenLine = userRecord
         ? ctx.t('menu.imagesMonth', { value: quotaEntryText(getUserQuotaEntry(userRecord, 'image_gen')) })
         : ctx.t('menu.imagesMonth', { value: '0/0' });
-    const modelLine = userRecord?.preferred_model
-        ? ctx.t('menu.model', { model: userRecord.preferred_model })
-        : ctx.t('menu.model', { model: ctx.t('menu.modelAuto') });
     const notesLine = NOTES_WEBAPP_URL
         ? ctx.t('menu.notesWebApp')
         : ctx.t('menu.notesCommands');
     const chatsData = userId ? await runBackendGetChats(userId, 100) : null;
+    const model = chatsData?.preferences?.model_id === undefined ? userRecord?.preferred_model : chatsData.preferences.model_id;
+    const modelLine = ctx.t('menu.model', { model: model || ctx.t('menu.modelAuto') });
     const activeChat = chatsData?.chats.find(chat => chat.id === chatsData.active_chat_id) || null;
     const chatLine = activeChat
         ? ctx.t('menu.activeChat', { id: activeChat.id, title: activeChat.title })
@@ -2368,7 +2376,7 @@ const runBackendGetChats = async (userId: number, limit = 100, offset = 0) => {
     const response = await axios.get(`${BACKEND_API_BASE_URL}/internal/users/${userId}/chats`, {
         params: { limit, offset }, headers: backendHeaders(), timeout: BACKEND_TIMEOUT_DEFAULT_MS
     });
-    return response.data as { chats: Array<UserChatRecord & { is_active: boolean }>; active_chat_id: number };
+    return response.data as { chats: Array<UserChatRecord & { is_active: boolean }>; active_chat_id: number; preferences?: ModelMenu['preferences'] };
 };
 
 const runBackendGetChat = async (userId: number, chatId: number) => {
@@ -2605,40 +2613,54 @@ const renderPromptListInteractive = async (ctx: any, user: { selected_prompt_id:
 
 // ── Model selector (TG) ──────────────────────────────────────────────────────
 
-const buildModelListKeyboard = (
-    models: ModelsCatalogEntry[],
-    currentModelId: string | null,
-    t: BotTranslate
-) => {
-    const rows: any[] = [];
-    // Авто — всегда первый
-    const autoLabel = !currentModelId
-        ? `✅ ${t('model.auto')}`
-        : t('model.auto');
-    rows.push([Markup.button.callback(autoLabel, 'model:select:auto')]);
-    // Модели из каталога
-    for (const m of models) {
-        const freeTag = m.is_free ? ` ${t('model.freeBadge')}` : '';
-        const label = m.id === currentModelId ? `✅ ${m.name}${freeTag}` : `${m.name}${freeTag}`;
-        rows.push([Markup.button.callback(label, `model:select:${m.id}`)]);
+// Keep callbacks short even with long provider IDs. A stale menu must never target another chat.
+const modelToken = (id: string) => crypto.createHash('sha256').update(id).digest('base64url').slice(0, 12);
+
+function modelMenuSelection(data: ModelMenu, global: boolean) {
+    const model = global || data.preferences.model_id === undefined ? data.preferred_model : data.preferences.model_id;
+    const levels = model ? data.models.find(m => m.id === model)?.reasoning_levels ?? [] : data.auto_reasoning_levels;
+    return { model, levels };
+}
+
+function modelMenu(data: ModelMenu, userId: number, t: BotTranslate, global = false, reasoning = false) {
+    const { models, preferences, chat_id } = data;
+    const prefix = `model:${userId}:${chat_id}:`;
+    const mode = (account: boolean, level: boolean) => prefix + (account ? 'g' : 'c') + (level ? 'r' : 'm') + ':';
+    const action = mode(global, reasoning);
+    const { model, levels } = modelMenuSelection(data, global);
+    const supported = (level: string | null) => level && levels.includes(level) ? level : null;
+    const saved = global ? data.reasoning_level : preferences.reasoning_level;
+    const current = reasoning ? saved === undefined ? undefined : supported(saved)
+        : global ? model : preferences.model_id;
+    const name = (id: string | null) => id ? models.find(m => m.id === id)?.name ?? id : t('model.auto');
+    const label = (id: string | null) => reasoning ? id ? t('model.levels.' + id) : t('model.auto') : name(id);
+    const scope = global ? t('model.defaults') : t('model.chat', { id: chat_id });
+    const check = (v: string | null | undefined) => current === v ? '✅ ' : '';
+    const button = Markup.button.callback;
+    const rows = [];
+    if (!global) rows.push([button(check(undefined) + t('model.inherit', {
+        model: label(reasoning ? supported(data.reasoning_level) : data.preferred_model),
+    }), action + 'inherit')]);
+    rows.push([button(check(null) + t('model.auto'), action + 'auto')]);
+    if (reasoning) {
+        for (const level of levels) rows.push([button(check(level) + label(level), action + level)]);
+    } else {
+        for (const m of models) rows.push([button(check(m.id) + m.name + (m.is_free ? ' ' + t('model.freeBadge') : ''), action + modelToken(m.id))]);
     }
-    rows.push([Markup.button.callback(t('model.buttons.cancel'), 'model:cancel')]);
-    return Markup.inlineKeyboard(rows);
-};
+    if (reasoning || levels.length || (!global && preferences.reasoning_level !== undefined))
+        rows.push([button(t(reasoning ? 'menu.buttons.model' : 'model.reasoning'), mode(global, !reasoning) + 'show')]);
+    rows.push([button(global ? t('model.chat', { id: chat_id }) : t('model.defaults'), mode(!global, false) + 'show')]);
+    rows.push([button(t('model.buttons.cancel'), 'model:cancel')]);
+    return { text: scope + '\n' + (reasoning ? t('model.reasoning') : t('model.select', { model: name(model) })),
+        keyboard: Markup.inlineKeyboard(rows) };
+}
 
 const handleModelList = async (ctx: any) => {
     const userId = ctx.state.accountId;
     if (!userId) return;
     try {
-        const data = await runBackendGetModels(userId);
-        if (!data.models.length) {
-            await ctx.reply(ctx.t('model.manualUnavailable'));
-            return;
-        }
-        const text = ctx.t('model.select', {
-            model: data.preferred_model || ctx.t('model.auto')
-        });
-        await ctx.reply(text, buildModelListKeyboard(data.models, data.preferred_model, ctx.t));
+        const { text, keyboard } = modelMenu(await runBackendGetModels(userId), userId, ctx.t);
+        await ctx.reply(text, keyboard);
     } catch {
         await ctx.reply(ctx.t('model.loadError'));
     }
@@ -5041,19 +5063,37 @@ bot.action('prompt:cancel', async (ctx) => {
 
 // ── Model selector callbacks ─────────────────────────────────────────────────
 
-bot.action(/^model:select:(.+)$/, async (ctx) => {
+bot.action(/^model:(\d+):(\d+):([gc])([mr]):([\w-]+)$/, async ctx => {
+    const [, owner, chat, scope, field, token] = ctx.match;
     const userId = ctx.state.accountId;
-    if (!userId) return;
-    const rawId = (ctx as any).match[1] as string;
-    const modelId = rawId === 'auto' ? null : rawId;
+    if (!userId || userId !== Number(owner)) return ctx.answerCbQuery(ctx.t('model.changeError'));
+    const chatId = Number(chat), global = scope === 'g', reasoning = field === 'r';
     try {
-        await runBackendSetPreferredModel(userId, modelId);
-        const label = modelId || ctx.t('model.auto');
-        await ctx.editMessageText(ctx.t('model.changed', { model: label }));
-        await ctx.answerCbQuery(ctx.t('model.callbackChanged', { model: label }));
+        const data = await runBackendGetModels(userId, chatId);
+        if (token === 'show') {
+            const { text, keyboard } = modelMenu(data, userId, ctx.t, global, reasoning);
+            await ctx.editMessageText(text, keyboard);
+            return ctx.answerCbQuery();
+        }
+        const item = !reasoning && data.models.find(m => modelToken(m.id) === token);
+        const value = token === 'inherit' ? undefined : token === 'auto' ? null : reasoning ? token : item ? item.id : undefined;
+        if ((value === undefined && (global || token !== 'inherit')) || (reasoning && value && !modelMenuSelection(data, global).levels.includes(value)))
+            return ctx.answerCbQuery(ctx.t('model.changeError'));
+        await runBackendSetPreferredModel(userId, global ? undefined : chatId, reasoning, value);
+        const label = value === undefined ? ctx.t('model.defaults') : !value ? ctx.t('model.auto')
+            : item ? item.name : ctx.t('model.levels.' + value);
+        const title = global ? ctx.t('model.defaults') : ctx.t('model.chat', { id: chatId });
+        await ctx.editMessageText(title + '\n' + (reasoning ? ctx.t('model.reasoning') + ' · ' + label : ctx.t('model.changed', { model: label })));
+        await ctx.answerCbQuery();
     } catch {
         await ctx.answerCbQuery(ctx.t('model.changeError'));
     }
+});
+
+// Pre-upgrade keyboards have no chat id. Reopen the selector instead of mutating the account.
+bot.action(/^model:select:/, async ctx => {
+    await ctx.answerCbQuery();
+    await handleModelList(ctx);
 });
 
 bot.action('model:cancel', async (ctx) => {

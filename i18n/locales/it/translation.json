@@ -153,6 +153,11 @@
     "defaultDescription": "Stile di conversazione predefinito di Chatter"
   },
   "model": {
+    "chat": "Chat n. {{id}}",
+    "defaults": "Impostazioni predefinite",
+    "inherit": "Predefinito · {{model}}",
+    "reasoning": "Ragionamento",
+    "levels": {"none":"Disattivato","minimal":"Minimo","low":"Basso","medium":"Medio","high":"Alto","xhigh":"Massimo"},
     "auto": "Auto",
     "manualUnavailable": "La selezione manuale del modello non è disponibile. Si sta utilizzando la modalità automatica.",
     "select": "🤖 Modello attuale: {{model}}\n\nScegli un modello:",

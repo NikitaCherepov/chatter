@@ -944,12 +944,12 @@ export const forkChat = (
       .run(newChatId, userId, sourceChatId);
 
     // Player instructions must survive a fork even when vector-memory cloning is unavailable.
-    const sourceInstructions = db.prepare('SELECT user_instructions, use_user_instructions, user_instructions_mode, persona_override_id FROM chat_memory_settings WHERE user_id = ? AND chat_id = ?')
-      .get(userId, sourceChatId) as { user_instructions: string; use_user_instructions: number; user_instructions_mode: string; persona_override_id: number | null } | undefined;
+    const sourceInstructions = db.prepare('SELECT user_instructions, use_user_instructions, user_instructions_mode, persona_override_id, model_override, reasoning_override FROM chat_memory_settings WHERE user_id = ? AND chat_id = ?')
+      .get(userId, sourceChatId) as { user_instructions: string; use_user_instructions: number; user_instructions_mode: string; persona_override_id: number | null; model_override: string | null; reasoning_override: string | null } | undefined;
     if (sourceInstructions) {
       getChatMemorySettings(userId, newChatId);
-      db.prepare('UPDATE chat_memory_settings SET user_instructions = ?, use_user_instructions = ?, user_instructions_mode = ?, persona_override_id = ? WHERE user_id = ? AND chat_id = ?')
-        .run(sourceInstructions.user_instructions, sourceInstructions.use_user_instructions, sourceInstructions.user_instructions_mode, sourceInstructions.persona_override_id, userId, newChatId);
+      db.prepare('UPDATE chat_memory_settings SET user_instructions = ?, use_user_instructions = ?, user_instructions_mode = ?, persona_override_id = ?, model_override = ?, reasoning_override = ? WHERE user_id = ? AND chat_id = ?')
+        .run(sourceInstructions.user_instructions, sourceInstructions.use_user_instructions, sourceInstructions.user_instructions_mode, sourceInstructions.persona_override_id, sourceInstructions.model_override, sourceInstructions.reasoning_override, userId, newChatId);
     }
     // Surveys are private account settings, copied independently of the message anchor.
     // New ids isolate answers/drafts and the desktop's questionnaire draft storage.

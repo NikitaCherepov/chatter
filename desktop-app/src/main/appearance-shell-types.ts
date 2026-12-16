@@ -45,15 +45,16 @@ export type AppearanceDiceStatus = 'idle' | 'rolling' | 'success' | 'crit' | 'fa
 export type AppearanceDice = { enabled: boolean; mode: AppearanceDiceMode; status: AppearanceDiceStatus; value: number | null; canControl?: boolean };
 export type AppearanceDiceAction = { type: 'setDiceMode'; mode: AppearanceDiceMode };
 export type AppearanceReasoningLevel = 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh';
-export type AppearanceModelAction = { type: 'selectModel'; id: string | null }
-  | { type: 'selectReasoning'; level: AppearanceReasoningLevel | null };
+export type AppearanceModelAction = ({ type: 'selectModel'; id: string | null }
+  | { type: 'selectReasoning'; level: AppearanceReasoningLevel | null }) & { chatId?: number; inherit?: true };
 export type AppearanceTokenUsage = { promptTokens: number; completionTokens: number; totalTokens: number; cacheHitTokens: number; cacheMissTokens: number; reasoningTokens: number };
 export type AppearanceMessageInfo = { modelName: string | null; providerName: string | null; tokenCount: number | null;
   tokenCountSource: 'provider' | 'estimate' | null; usage: AppearanceTokenUsage | null;
   performance: { firstTokenLatencyMs: number; generationMs: number; totalMs: number; tokensPerSecond: number } | null };
 export type AppearanceModels = { loading: boolean; busy: boolean; error: string | null; selectedId: string | null; automaticLabel: string;
   automaticSupportsVision: boolean; contextLimit: number | null;
-  reasoning?: { label: string; selectedLevel: AppearanceReasoningLevel | null;
+  defaultId?: string | null; inherited?: boolean; inheritedLabel?: string;
+  reasoning?: { label: string; defaultLevel?: AppearanceReasoningLevel | null; inherited?: boolean; selectedLevel: AppearanceReasoningLevel | null;
     options: { value: AppearanceReasoningLevel | null; label: string; disabled?: boolean }[] };
   items: { id: string; name: string; description: string; supportsVision: boolean; isFree: boolean; contextLength: number | null;
     averageTokensPerSecond: number | null; intelligenceTier: number | null; priceTier: number | null }[] };
@@ -242,10 +243,18 @@ export function parseAppearanceShellAction(value: unknown): AppearanceShellActio
   const validId = (value: unknown) => Number.isSafeInteger(value) && Number(value) > 0;
   if (input.type === 'setDiceMode' && typeof input.mode === 'string' && ['normal', 'always_one', 'always_twenty'].includes(input.mode))
     return { type: 'setDiceMode', mode: input.mode as AppearanceDiceMode };
-  if (input.type === 'selectModel' && (input.id === null || typeof input.id === 'string' && input.id.length > 0 && input.id.length <= 500))
-    return { type: 'selectModel', id: input.id as string | null };
-  if (input.type === 'selectReasoning' && (input.level === null || typeof input.level === 'string' && ['none','minimal','low','medium','high','xhigh'].includes(input.level)))
-    return { type: 'selectReasoning', level: input.level as AppearanceReasoningLevel | null };
+  if (input.type === 'selectModel' || input.type === 'selectReasoning') {
+    if (input.chatId !== undefined && !validId(input.chatId)) return null;
+    const scope = {
+      ...(input.chatId !== undefined && { chatId: Number(input.chatId) }),
+      ...(input.inherit === true && { inherit: true as const }),
+    };
+    if (input.type === 'selectModel' && (input.id === null || typeof input.id === 'string' && input.id.length > 0 && input.id.length <= 500))
+      return { ...scope, type: 'selectModel', id: input.id as string | null };
+    if (input.type === 'selectReasoning' && (input.level === null || typeof input.level === 'string' && ['none','minimal','low','medium','high','xhigh'].includes(input.level)))
+      return { ...scope, type: 'selectReasoning', level: input.level as AppearanceReasoningLevel | null };
+    return null;
+  }
   if (input.type === 'chatMenuAction' && validId(input.id)) {
     const base = { type: 'chatMenuAction' as const, id: Number(input.id) };
     if (input.action === 'rename' && typeof input.title === 'string' && input.title.trim() && input.title.trim().length <= 120)
@@ -356,6 +365,10 @@ export function canRunAppearanceAction(state: AppearanceShellState, action: Appe
   if (action.type === 'openSettings') return !action.sectionId || Boolean(state.settings?.sections.some(section => section.id === action.sectionId));
   if (action.type === 'setDiceMode') return Boolean(state.dice?.enabled && state.dice.canControl !== false
     && ['normal', 'always_one', 'always_twenty'].includes(action.mode));
+  if (action.type === 'selectModel' || action.type === 'selectReasoning') {
+    if (state.models?.inherited !== undefined && (!action.chatId || action.chatId !== appearanceConversation(state).chatId)) return false;
+    if (action.inherit && state.models?.inherited === undefined) return false;
+  }
   if (action.type === 'selectModel') return Boolean(state.models && !state.models.loading && !state.models.busy
     && (action.id === null || state.models.items.some(model => model.id === action.id)));
   if (action.type === 'selectReasoning') return Boolean(state.models && !state.models.loading && !state.models.busy

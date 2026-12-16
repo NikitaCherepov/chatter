@@ -51,6 +51,8 @@ import { QuotaWidget } from './QuotaWidget';
 import limitsStyles from './SettingsLimits.module.scss';
 import agentsStyles from './AgentsSettings.module.scss';
 import telegramIcon from '../assets/integrations/telegram.webp';
+import { AccountModelControls } from './ChatModelControls';
+import type { useModelCatalog } from '../lib/use-chat-models';
 import s from './SettingsModal.module.scss';
 import a from './AccountSettings.module.scss';
 import { AvatarImage } from './AvatarImage';
@@ -130,6 +132,7 @@ type Props = {
   initialTarget?: SettingsSearchResult;
   widgetProjectId?: string;
   chatLayouts: ChatLayouts;
+  modelCatalog: ReturnType<typeof useModelCatalog>;
   initialLayoutDraft?: ChatLayoutProfile;
   onLayoutPreview: (profile: ChatLayoutProfile) => void;
   initialAppearanceDraft?: AppearanceProfile;
@@ -246,7 +249,7 @@ function findTtsFallback(models: TtsModel[]): { modelId: string; voiceId: string
 }
 
 export function SettingsModal({
-  onClose, chatLayouts, initialLayoutDraft, onLayoutPreview, initialAppearanceDraft, onAppearancePreview, initialSection, initialTarget, widgetProjectId,
+  onClose, chatLayouts, modelCatalog, initialLayoutDraft, onLayoutPreview, initialAppearanceDraft, onAppearancePreview, initialSection, initialTarget, widgetProjectId,
   onAccountChanged, onChatCreated, onAuthInvalidated, onAskMcpHelp,
 }: Props) {
   const { user, setUser } = useAuth();
@@ -2738,6 +2741,7 @@ export function SettingsModal({
           {section === 'models' && (
             <div className={s.panel}>
               <div className={s.panelTitle}>{t('settings.models.title')}</div>
+              <div className={s.modelDefaults}><AccountModelControls catalog={modelCatalog} /></div>
               <p className={agentsStyles.intro}>{t('settings.models.help')}</p>
               <ModelGenerationSettings models={modelsCatalog} settings={modelSettingsMap} loading={modelsLoading} savingId={modelsSavingId}
                 onDraftChange={(id, settings) => setModelSettingsMap(previous => ({ ...previous, [id]: settings }))}

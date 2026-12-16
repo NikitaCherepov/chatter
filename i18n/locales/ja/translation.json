@@ -153,6 +153,11 @@
     "defaultDescription": "デフォルトのチャッター会話スタイル"
   },
   "model": {
+    "chat": "チャット #{{id}}",
+    "defaults": "アカウントの既定値",
+    "inherit": "デフォルト · {{model}}",
+    "reasoning": "推論",
+    "levels": {"none":"オフ","minimal":"最小","low":"低","medium":"中","high":"高","xhigh":"最大"},
     "auto": "自動",
     "manualUnavailable": "手動モデル選択は利用できません。自動モードが使用されています。",
     "select": "🤖 現在のモデル: {{model}}\n\nモデルを選択してください:",

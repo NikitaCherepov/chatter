@@ -35,6 +35,14 @@ assert.equal(allowed(state,{type:'selectReasoning',level:'none'}),false);
 assert.equal(api.selectModel('unknown'), false); assert.equal(api.selectModel('model-a'), true);
 assert.equal(allowed(state, parse(sent.at(-1)[1])), true);
 assert.equal(api.selectModel(null), true); assert.equal(parse(sent.at(-1)[1]).id, null);
+const scoped = {...state,models:{...state.models,inherited:false,reasoning:{...state.models.reasoning,inherited:false}}};
+update(scoped);
+assert.equal(api.resetModel(),true);
+assert.equal(allowed(scoped,parse(sent.at(-1)[1])),true);
+assert.equal(allowed({...scoped,activeChatId:3},parse(sent.at(-1)[1])),false);
+assert.equal(api.resetReasoning(),true);
+assert.equal(parse(sent.at(-1)[1]).inherit,true);
+update(callable);
 assert.equal(parse({ type: 'selectModel', id: 123 }), null);
 assert.equal(parse({ type: 'voiceAction', chatId: 2, action: 'execute' }), null);
 assert.equal(parse({ type: 'voiceAction', chatId: 2, action: ['startCall'] }), null);
@@ -147,49 +155,50 @@ const denied = voiceFixture({ permission: async () => { throw new Error('denied 
 assert.equal(denied.result.error, 'chat.toasts.microphoneDenied'); assert.equal(denied.result.requesting, false);
 console.log('PASS: shared native/theme recording lifecycle, one microphone stream, existing transcription service, no automatic send, cancellation, late permission/result isolation and permission errors');
 
-function modelFixture() {
-  const result: any = { selected: 'old', busy: false, error: null, calls: [], notices: [] };
-  let complete!: () => void, fail!: () => void;
-  const operation = { current: null }, scope = { current: { epoch: 1 } };
-  const context: any = { useCallback: (fn: any) => fn, composerMountedRef: { current: true }, modelScopeRef: scope, modelOperationRef: operation,
-    modelSelectionVersionRef: { current: 0 }, modelCatalogEpochRef: { current: 1 }, modelsCatalog: [{ id: 'model-a', context_length: 16000 }], selectedContextLimit: 64000,
-    api: { setPreferredModel: (id: string | null) => { result.calls.push(id); return new Promise<void>((resolve, reject) => { complete = resolve; fail = () => reject(new Error('fixture')); }); },
-      getContextTokenLimit: async () => ({ max_context_tokens: 64000 }) },
-    setPreferredModel: (id: any) => { result.selected = id; }, setSelectedContextLimit() {},
-    setModelBusy: (value: boolean) => { result.busy = value; }, setModelError: (error: any) => { result.error = error; },
-    toast: { info: (value: any) => result.notices.push(value), error() {} }, t: (key: string) => key,
-  };
-  vm.runInNewContext(compile(between('  const selectPreferredModel =', '  // Load models catalog') + '\nglobalThis.select=selectPreferredModel;'), context);
-  return { select: context.select, result, scope, complete: () => complete(), fail: () => fail() };
-}
-const models = modelFixture(); await models.select('unknown'); assert.equal(models.result.calls.length, 0);
-const changing = models.select('model-a'); await models.select(null); assert.equal(models.result.calls.length, 1);
-models.complete(); await changing; assert.equal(models.result.selected, 'model-a'); assert.equal(models.result.busy, false);
-assert.equal(models.result.notices.length, 1, 'existing smaller-model context notice is reused');
-const failed = models.select(null); models.fail(); await failed; assert.equal(models.result.selected, 'model-a'); assert.ok(models.result.error);
-const staleModel = modelFixture(); const old = staleModel.select('model-a'); staleModel.scope.current.epoch++; staleModel.complete(); await old;
-assert.equal(staleModel.result.selected, 'old', 'account/server change discards old model responses');
-console.log('PASS: native and theme model changes share validation, serialized writes, rollback-on-failure semantics and stale-account suppression');
-
-function reasoningFixture() {
-  const result:any={selected:'low',busy:false,error:null,calls:[]};
-  const scope={current:{epoch:1}},operation={current:null},saved={current:'low'};
-  let complete!:()=>void,fail!:()=>void;
-  const context:any={useCallback:(fn:any)=>fn,modelsLoading:false,modelScopeRef:scope,modelOperationRef:operation,
-    modelCatalogEpochRef:{current:1},modelSelectionVersionRef:{current:0},composerMountedRef:{current:true},
-    savedReasoningLevelRef:saved,availableLevels:[null,'low','high'],
-    api:{setReasoningLevel:(level:any)=>{result.calls.push(level);return new Promise<void>((resolve,reject)=>{complete=resolve;fail=()=>reject(Error('fixture'));});}},
-    setReasoningLevel:(value:any)=>{result.selected=value;},setModelBusy:(value:any)=>{result.busy=value;},
-    setModelError:(value:any)=>{result.error=value;},toast:{error(){}},t:(key:string)=>key,
-  };
-  vm.runInNewContext(compile(between('  const selectReasoningLevel =','  const LEVEL_LABELS:')+'\nglobalThis.select=selectReasoningLevel;'),context);
-  return {select:context.select,result,scope,saved,complete:()=>complete(),fail:()=>fail()};
-}
-const reasoning=reasoningFixture();await reasoning.select('none');assert.equal(reasoning.result.calls.length,0,'capabilities are model-specific');
-const thinking=reasoning.select('high');await reasoning.select(null);assert.equal(reasoning.result.calls.length,1,'writes are serialized with model selection');
-reasoning.complete();await thinking;assert.equal(reasoning.result.selected,'high');assert.equal(reasoning.saved.current,'high');assert.equal(reasoning.result.busy,false);
-const badReasoning=reasoning.select('low');reasoning.fail();await badReasoning;assert.equal(reasoning.result.selected,'high');assert.ok(reasoning.result.error);
-const automatic=reasoning.select(null);reasoning.complete();await automatic;assert.equal(reasoning.result.selected,null);
-const oldReasoning=reasoningFixture();const changingReasoning=oldReasoning.select('high');oldReasoning.scope.current.epoch++;oldReasoning.complete();await changingReasoning;
-assert.equal(oldReasoning.result.selected,'low','late reasoning responses never update another account/server');
-console.log('PASS: native/theme reasoning capability validation, automatic selection, shared write serialization, failure recovery and stale-scope protection');
+// Exercise the actual catalogue and per-pane handlers with an isolated account.
+const account = { current: true }, changes: any[] = [], notices: string[] = [];
+const data = { preferred_model: 'model-a', reasoning_level: 'high', chat_preferences: {},
+  models: [{ id: 'model-a', context_length: 16000, reasoning_levels: ['low','high'] }] };
+let snapshot: any = data, failure = false;
+const modelEnv: any = {
+  exports: {}, useCallback: (fn: any) => fn, useMemo: (fn: any) => fn(), useEffect() {},
+  useRef: (current: any) => ({current}), useState: (initial: any) => [initial, (value: any) => {
+    if (typeof value === 'function') snapshot = value(snapshot);
+  }],
+  useTranslation: () => ({t: (key:string) => key}),
+  toast: {info:(key:string) => notices.push(key), error:(key:string) => notices.push(key)},
+  api: {
+    setChatModel: async (id:number, field:string, value:any) => {
+      changes.push([id, field, value]);
+      if (failure) throw Error('rejected');
+      const preferences = {...snapshot.chat_preferences[id]};
+      if (value === undefined) delete preferences[field]; else preferences[field] = value;
+      return {chat_id:id, preferences};
+    },
+    setPreferredModel: async (id:any) => ({preferred_model:id}),
+  },
+};
+vm.runInNewContext(compile(between('type Catalog =', '/** Both atoms')), modelEnv);
+const catalog = modelEnv.exports.useModelCatalog('server', true, account);
+const pane = (id:number|'account') => modelEnv.exports.useChatModels({...catalog, data:snapshot, loading:false, limit:64000},id).controls;
+assert.equal(pane(2).inherited,true);
+await pane(2).selectPreferredModel('unknown'); await pane(2).selectReasoningLevel('none');
+assert.equal(changes.length,0);
+const write = pane(2).selectPreferredModel(null);
+await pane(2).selectReasoningLevel('high');
+await write; assert.equal(changes.length,1,'model and reasoning writes are serialized per chat');
+assert.equal(pane(2).preferredModel,null); assert.equal(pane(2).inherited,false);
+assert.equal(pane(3).preferredModel,'model-a');
+await pane(2).selectReasoningLevel(null);
+assert.equal(pane(2).reasoningLevel,null); assert.equal(pane(3).reasoningLevel,'high');
+await pane(2).selectPreferredModel(); assert.equal(pane(2).preferredModel,'model-a');
+await pane(2).selectReasoningLevel(); assert.equal(pane(2).reasoningLevel,'high');
+await pane(3).selectPreferredModel('model-a'); assert.equal(notices.at(-1),'chat.toasts.modelContextLimited');
+await pane('account').selectPreferredModel(null);
+assert.equal(pane(2).preferredModel,null); assert.equal(pane(3).preferredModel,'model-a');
+failure=true; await pane(3).selectReasoningLevel('low');
+assert.equal(pane(3).reasoningLevel,'high');assert.equal(notices.at(-1),'chat.toasts.reasoningChangeFailed');
+await pane(3).selectPreferredModel(null);assert.equal(pane(3).preferredModel,'model-a');
+failure=false; const stale=pane(3).selectPreferredModel(null);account.current=false;await stale;
+assert.equal(pane(3).preferredModel,'model-a','late response after account teardown');
+console.log('PASS: independent panes, explicit Auto, reset, scope, capability checks and failure recovery');

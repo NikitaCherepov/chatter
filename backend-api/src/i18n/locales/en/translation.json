@@ -11,7 +11,7 @@
     "stopNoActiveGeneration": "No active generation"
   },
   "models": {
-    "selectionReset": "The selected model is no longer available. Chatter switched you to automatic model selection."
+    "selectionReset": "The selected model is no longer available. The default setting has been restored."
   },
   "openRouterMonitor": {
     "title": "⚠️ OpenRouter provider unavailable",

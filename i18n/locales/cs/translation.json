@@ -153,6 +153,11 @@
     }
   },
   "model": {
+    "chat": "Chat č. {{id}}",
+    "defaults": "Výchozí nastavení účtu",
+    "inherit": "Výchozí · {{model}}",
+    "reasoning": "Uvažování",
+    "levels": {"none":"Vypnuto","minimal":"Minimální","low":"Nízké","medium":"Střední","high":"Vysoké","xhigh":"Maximální"},
     "auto": "Auto",
     "manualUnavailable": "Ruční výběr modelu není k dispozici. Používá se automatický režim.",
     "select": "🤖 Aktuální model: {{model}}\n\nVyberte model:",

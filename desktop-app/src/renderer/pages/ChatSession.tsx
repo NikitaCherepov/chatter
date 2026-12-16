@@ -24,7 +24,7 @@ import { useChatDice } from '../lib/use-chat-dice';
 import { useChatFollowups } from '../lib/use-chat-followups';
 import { useChatHistory } from '../lib/use-chat-history';
 import { useChatMessageActions } from '../lib/use-chat-message-actions';
-import type { useChatModels } from '../lib/use-chat-models';
+import { useChatModels, type useModelCatalog } from '../lib/use-chat-models';
 import { useChatSend } from '../lib/use-chat-send';
 import { useChatStreams, type ChatStreamOptions } from '../lib/use-chat-streams';
 import { useChatVoiceReplies } from '../lib/use-chat-voice-replies';
@@ -50,7 +50,7 @@ type Services = ReturnType<typeof useChatConnection> & Pick<ChatStreamOptions, '
   Pick<Parameters<typeof useChatHistory>[0], 'messageCache' | 'jumpToPane' | 'openOtherChat'> & {
   streams: RoomStreamState;
   jumps: Map<number, ReturnType<typeof useChatHistory>['jumpToCurrentChatMessage']>;
-  models: ReturnType<typeof useChatModels>;
+  catalog: ReturnType<typeof useModelCatalog>;
   selectChat: (id: number) => Promise<void>;
   removeTab: (id: number) => void;
   ownsChat: (id: number) => boolean;
@@ -58,10 +58,10 @@ type Services = ReturnType<typeof useChatConnection> & Pick<ChatStreamOptions, '
 };
 
 // A pane owns its delivery state, history, composer and media. The library,
-// model preferences, notifications and desktop confirmations stay shared.
+// model catalogue, notifications and desktop confirmations stay shared.
 export function useChatSession(view: ReturnType<typeof useSessionView>, services: Services) {
   const { desktopView, dialogs, menus, composerMountedRef, viewChatIdRef, chatSelectionVersionRef } = view;
-  const { library, unread, models, notifyIfUpdating, connection, selectChat, removeTab,
+  const { library, unread, catalog, notifyIfUpdating, connection, selectChat, removeTab,
     handleIncomingDesktopAction, ownsChat, companion, streams, jumps, messageCache, jumpToPane, openOtherChat } = services;
   const { loadChats } = library;
   const { closeMsgMenu } = menus;
@@ -138,7 +138,9 @@ export function useChatSession(view: ReturnType<typeof useSessionView>, services
       textareaRef.current?.focus();
     }
   }, [confirmationComposer.comment?.id]);
-  const { preferredModel } = models.controls;
+  const models = useChatModels(catalog, viewChatId);
+  // A modern server resolves the chat when the run starts. Never send a stale pane selection.
+  const preferredModel = models.serverSelection ? null : models.controls.preferredModel;
   const [ttsPlayback, setTtsPlayback] = useState(ttsGetPlaybackState);
   const ttsPlayingId = ttsPlayback.messageId;
   useEffect(() => ttsSubscribe((_id, state) => setTtsPlayback(state)), []);

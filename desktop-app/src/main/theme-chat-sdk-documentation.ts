@@ -78,7 +78,12 @@ useModels returns items/options/selectedId/selected, loading/busy/error, automat
 contextLimit, select(id|null) and bind() for a select. reasoning exposes label/value/options,
 available, select(level|null) and bind(). Levels and localized labels come from the SAME native
 model catalog/selector, including automatic-model capabilities; never hard-code supported values.
-null means automatic; 'none' explicitly disables reasoning when offered. For select options use
+Selection is per user and per Chatter chat, also in other clients. selectedId is the effective
+model. defaultId is the account default. inherited tells you whether the chat follows it
+and is undefined on older servers without per-chat selection.
+select(null) pins Auto even if the default is manual. reset() restores inheritance. Use options
+with bind() for the built-in inherit entry. reasoning.defaultLevel, reasoning.inherited and
+reasoning.reset() work independently. 'none' explicitly disables reasoning when offered. For select options use
 value={option.value??''}; bind maps '' back to null. Unsupported levels are rejected. Both selectors
 reuse preferences, serialized writes, scope checks and error recovery. See examples/chat/Models.tsx.
 useConversation().context includes provider/local source, stale measurement flags and token data;

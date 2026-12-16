@@ -963,6 +963,10 @@
   align-self: center;
 }
 
+.modelDefaults {
+  margin-bottom: calc(16px * var(--appearance-density, 1));
+}
+
 // Model settings: row with Checkbox (auto) + Slider
 .modelParamRow {
   display: grid;

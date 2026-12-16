@@ -37,7 +37,7 @@ export type ChatStreamOptions = {
   history: ReturnType<typeof useChatHistory>;
   delivery: ReturnType<typeof useChatDelivery>;
   library: ReturnType<typeof useChatLibrary>;
-  models: Pick<ReturnType<typeof useChatModels>, 'loadModelConfiguration' | 'setPreferredModel'>;
+  models: Pick<ReturnType<typeof useChatModels>, 'loadModelConfiguration'>;
   unread: Pick<ReturnType<typeof useUnreadChats>, 'markAsRead' | 'incrementUnread'>;
   voice: Pick<ReturnType<typeof useChatVoice>, 'conversationRef' | 'setWorkerReady'>;
   voiceReplies: ReturnType<typeof useChatVoiceReplies>;
@@ -92,7 +92,7 @@ export function useChatStreams(options: ChatStreamOptions) {
     clearSendWatchdog,
   } = delivery;
   const { promoteChat, loadChats } = library;
-  const { setPreferredModel } = models;
+  const { loadModelConfiguration } = models;
   const { incrementUnread } = unread;
   const { conversationRef } = voice;
   const { liveVoice, cancelVoiceReply } = voiceReplies;
@@ -153,7 +153,7 @@ export function useChatStreams(options: ChatStreamOptions) {
     if (event.type === 'chat_queue_done' || event.type === 'chat_agent_error')
       handleVoiceEnd(event);
     if (event.type === 'chat_agent_done' && event.result?.preferred_model_reset) {
-      setPreferredModel(null);
+      void loadModelConfiguration();
       const notice = event.result.model_fallback_notice;
       if (notice) {
         toast.info(notice);

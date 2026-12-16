@@ -875,8 +875,9 @@ state.models contains items, selectedId, automaticLabel, automaticSupportsVision
 error and contextLimit. Catalog items expose id/name/description, supportsVision, isFree,
 contextLength, averageTokensPerSecond, intelligenceTier and priceTier; unavailable stats are null.
 Only the models actually available to this account are listed. selectedId:null means automatic.
-Call selectModel(id) or selectModel(null) directly from a user click/change handler. It uses the
-same account-level preferred-model setting as the native selector, not a per-chat override.
+Call selectModel(id) or selectModel(null) from a user gesture for this chat. null pins Auto.
+selectedId is the effective choice. inherited and defaultId describe account inheritance.
+resetModel() and resetReasoning() restore the respective account default for this chat.
 Changes affect future generation; they do not replace an already running response. Follow busy,
 error and selectedId for completion; a true return means request sent. The host validates IDs,
 serializes changes and retains the previous selection on failure. Account/server changes discard

@@ -25,6 +25,7 @@ import { getEncryptionKey } from './utils/encryption.js';
 import dotenv from 'dotenv';
 import { WebSocketServer, WebSocket } from 'ws';
 import { parseSkillCatalog } from './services/tools/local-skills.js';
+import { getChatModels, listChatModels, setChatModel } from './services/chat-models.js';
 import { broadcastToDesktops, wsClients, registerWsClient, unregisterWsClient, handleIpcResult, isDesktopOnline, sendIpcToDesktop, sendToDesktop, WS_HEARTBEAT_GRACE_MS, WS_HEARTBEAT_INTERVAL_MS, type WsClient } from './ws-clients.js';
 import { adminMiddleware, authMiddleware, issueAuthTokens, makePasswordHash, refreshAccessToken, validateTelegramInitData, verifyPassword, verifyToken, verifyTokenIgnoreExpiry, type AuthedRequest } from './auth.js';
 import { getUnfiledActivityCounts, getChatMessageVariants, activateChatMessageVariant, activateUserChat, bindChatMessageTelegramMeta, clearAllUserMessages, clearUserChatMessages, countUserChats, createPasswordAccount, createOrUpdateUserForApiRegistration, createUserChat, deleteUserHistoryByRole, deleteUserHistoryMessage, ensureActiveChat, forkChat, getPasswordAccountByLogin, getChatMessages, getChatMedia, getAllUserMedia, getRecentUserHistory, getUserById, getUserChatById, getUserChatListItem, listUserChats, listUserChatPreviews, promoteTemporaryChat, upsertUserFromTelegram, setUserTimezone, updateUserPrompt, selectUserCustomPrompt, updateUserCustomPrompt, resetUsersPromptIfDeleted, resetDailyMessageCounters, upsertTelegramUser, createPendingTelegramUser, updateUserStatus, updateUserRole, updateUserName, updateUserTelegramUsername, removeUser, getAllUsers, getUsersCount, getUsersPage, getPendingUsersCount, getPendingUsersPage, getBannedUsersCount, getBannedUsersPage, syncAllUsersPlanLimits, resetUserWeeklyUsage, resetAllUsersWeeklyUsage, updateUserWeeklyCostQuota, revokeUserAuthTokens, generateLinkCode, verifyLinkCode, getLinkCodeForUser, generatePasswordResetCode, verifyPasswordResetCode, signPasswordResetToken, verifyPasswordResetToken, adminApplyGeneratedPassword, renameUserChat, deleteUserChat, deleteUserMessage, editUserMessage, searchUserChats, searchCurrentChatMessages, updateChatMessageAudio, getChatContextTokens, resolveMaxContextTokens, updateUserMaxContextTokens, getChatAttachments, deleteMessageAttachment, deleteMessageImage, resolveAttachmentMaxTokens, updateUserAttachmentMaxTokens, setChatBotHidden, listChatFolders, createChatFolder, renameChatFolder, deleteChatFolder, moveUserChatToFolder, listChatFilterOptions, listStaleTemporaryChats, touchUserChat, getChatPromptSettings, updateChatPromptSettings } from './services/chats.js';
@@ -398,7 +399,7 @@ app.get('/internal/users/:id/chats', internalAuth, (req, res) => {
   const limit = Number(req.query.limit ?? 100);
   const offset = Number(req.query.offset ?? 0);
   const activeChatId = ensureActiveChat(userId);
-  return res.json({ chats: listUserChats(userId, limit, offset), active_chat_id: activeChatId });
+  return res.json({ chats: listUserChats(userId, limit, offset), active_chat_id: activeChatId, preferences: getChatModels(userId, activeChatId) });
 });
 
 app.get('/internal/users/:id/chats/:chatId', internalAuth, (req, res) => {
@@ -808,22 +809,54 @@ app.get('/internal/users/:id/preferred-model', internalAuth, (req, res) => {
   const user = getUserById(userId);
   if (!user) return res.status(404).json({ error: 'user_not_found' });
   const catalog = getModelsCatalog(user.is_admin === 1 || user.role === 'admin', user.id);
-  return res.json({ models: catalog, preferred_model: user.preferred_model || null });
+  const chatId = req.query.chat_id === 'active' ? ensureActiveChat(userId) : Number(req.query.chat_id);
+  if (req.query.chat_id !== undefined && (!Number.isSafeInteger(chatId) || !canReadChatMessages(userId, chatId)))
+    return res.status(404).json({ error: 'chat_not_found' });
+  const preferences = chatId ? getChatModels(userId, chatId) : {};
+  if (preferences.model_id && !catalog.some(m => m.id === preferences.model_id)) delete preferences.model_id;
+  return res.json({
+    models: catalog, preferred_model: catalog.find(m => m.id === user.preferred_model)?.id ?? null,
+    reasoning_level: user.reasoning_level || null, auto_reasoning_levels: getAutoReasoningLevels(),
+    ...(chatId ? { chat_id: chatId, preferences } : {}),
+  });
 });
+
+function changeModelPreference(userId: number, chatId: number | null, body: { field?: string; value?: string | null; inherit?: boolean }, res: any) {
+  const user = getUserById(userId);
+  if (!user) return res.status(404).json({ error: 'user_not_found' });
+  if (chatId !== null && (!Number.isSafeInteger(chatId) || chatId <= 0 || !canReadChatMessages(userId, chatId)))
+    return res.status(404).json({ error: 'chat_not_found' });
+  const field = body?.field;
+  if ((field !== 'model_id' && field !== 'reasoning_level') ||
+      (body.inherit === true ? !chatId : body.value === undefined))
+    return res.status(400).json({ error: 'bad_model_preference' });
+  const value = body.inherit === true ? undefined : body.value;
+  if (value != null) {
+    if (typeof value !== 'string')
+      return res.status(400).json({ error: field === 'model_id' ? 'bad_model_id' : 'bad_reasoning_level' });
+    if (field === 'model_id') {
+      if (!resolveManualModel(value, user.is_admin === 1 || user.role === 'admin', userId))
+        return res.status(400).json({ error: 'model_not_found' });
+    } else if (!VALID_REASONING_LEVELS.some(level => level === value)) return res.status(400).json({ error: 'bad_reasoning_level' });
+  }
+  if (chatId !== null) {
+    const preferences = setChatModel(userId, chatId, field, value);
+    sendToDesktop(userId, { type: 'model_preferences_updated', chat_id: chatId, preferences });
+    return res.json({ ok: true, chat_id: chatId, preferences });
+  }
+  if (field === 'model_id') db.prepare('UPDATE users SET preferred_model = ? WHERE id = ?').run(value, userId);
+  else db.prepare('UPDATE users SET reasoning_level = ? WHERE id = ?').run(value, userId);
+  const result = field === 'model_id' ? { preferred_model: value } : { reasoning_level: value };
+  sendToDesktop(userId, { type: 'model_preferences_updated', ...result });
+  return res.json({ ok: true, ...result });
+}
 
 app.put('/internal/users/:id/preferred-model', internalAuth, (req, res) => {
   const userId = resolveInternalAccountId(req.params.id);
   if (!Number.isFinite(userId) || userId <= 0) return res.status(400).json({ error: 'bad_user_id' });
-  const user = getUserById(userId);
-  if (!user) return res.status(404).json({ error: 'user_not_found' });
-  const modelId = req.body?.model_id ?? null;
-  if (modelId !== null && typeof modelId !== 'string') return res.status(400).json({ error: 'bad_model_id' });
-  if (modelId !== null) {
-    const catalog = getModelsCatalog(user.is_admin === 1 || user.role === 'admin', user.id);
-    if (!catalog.some(m => m.id === modelId)) return res.status(400).json({ error: 'model_not_found' });
-  }
-  db.prepare('UPDATE users SET preferred_model = ? WHERE id = ?').run(modelId, userId);
-  return res.json({ ok: true, preferred_model: modelId });
+  const chatId = req.body?.chat_id === undefined ? null : Number(req.body.chat_id);
+  const body = req.body?.field ? req.body : { field: 'model_id', value: req.body?.model_id };
+  return changeModelPreference(userId, chatId, body, res);
 });
 
 app.post('/internal/reset-daily-counters', internalAuth, (_req, res) => {
@@ -2702,6 +2735,9 @@ app.post('/api/v1/chats/:id/fork', async (req: AuthedRequest, res) => {
   const result = forkChat(userId, sourceChatId, fromMessageId, title, req.body?.activate !== false);
   if (!result) return res.status(404).json({ error: 'chat_or_message_not_found' });
   const { anchor_timeline_index, ...forkResult } = result;
+  const preferences = getChatModels(userId, result.chat_id);
+  if (preferences.model_id !== undefined || preferences.reasoning_level !== undefined)
+    sendToDesktop(userId, { type: 'model_preferences_updated', chat_id: result.chat_id, preferences });
   try {
     const memoryClone = await VectorMemoryService.cloneChatMemoryForFork(
       userId,
@@ -6687,7 +6723,8 @@ app.get('/api/v1/models', (req: AuthedRequest, res) => {
   const user = getUserById(userId);
   const catalog = getModelsCatalog(user?.is_admin === 1 || user?.role === 'admin', user?.id);
   const availableIds = new Set(catalog.map(model => model.id));
-  let modelSelectionReset = false;
+  const chats = listChatModels(userId, availableIds);
+  let modelSelectionReset = chats.reset;
   let preferredModel = user?.preferred_model || null;
   if (preferredModel && !availableIds.has(preferredModel)) {
     db.prepare('UPDATE users SET preferred_model = NULL WHERE id = ? AND preferred_model = ?')
@@ -6706,6 +6743,8 @@ app.get('/api/v1/models', (req: AuthedRequest, res) => {
   return res.json({
     models: catalog,
     preferred_model: preferredModel,
+    reasoning_level: user?.reasoning_level ?? null,
+    chat_preferences: chats.result,
     model_selection_reset: modelSelectionReset,
     model_selection_reset_notice: modelSelectionReset
       ? translateForLanguage(user?.language, 'models.selectionReset')
@@ -6715,23 +6754,11 @@ app.get('/api/v1/models', (req: AuthedRequest, res) => {
   });
 });
 
-app.put('/api/v1/user/preferred-model', (req: AuthedRequest, res) => {
-  const userId = accountIdFromRequest(req);
-  const modelId = req.body?.model_id ?? null; // null = auto
-  if (modelId !== null && typeof modelId !== 'string') {
-    return res.status(400).json({ error: 'bad_model_id' });
-  }
-  // Валидация: если не null, модель должна быть в каталоге
-  if (modelId !== null) {
-    const user = getUserById(userId);
-    const catalog = getModelsCatalog(user?.is_admin === 1 || user?.role === 'admin', user?.id);
-    if (!catalog.some(m => m.id === modelId)) {
-      return res.status(400).json({ error: 'model_not_found' });
-    }
-  }
-  db.prepare('UPDATE users SET preferred_model = ? WHERE id = ?').run(modelId, userId);
-  return res.json({ ok: true, preferred_model: modelId });
-});
+app.put('/api/v1/chats/:chatId/model', (req: AuthedRequest, res) =>
+  changeModelPreference(accountIdFromRequest(req), Number(req.params.chatId), req.body, res));
+
+app.put('/api/v1/user/preferred-model', (req: AuthedRequest, res) =>
+  changeModelPreference(accountIdFromRequest(req), null, { field: 'model_id', value: req.body?.model_id ?? null }, res));
 
 // ─── Subagent preferred model ───────────────────────────────────────────────
 
@@ -6774,17 +6801,8 @@ app.get('/api/v1/user/reasoning-level', (req: AuthedRequest, res) => {
   return res.json({ reasoning_level: user?.reasoning_level || null });
 });
 
-app.put('/api/v1/user/reasoning-level', (req: AuthedRequest, res: any) => {
-  const userId = accountIdFromRequest(req);
-  const level = req.body?.reasoning_level ?? null;
-  if (level !== null) {
-    if (typeof level !== 'string' || !VALID_REASONING_LEVELS.includes(level as any)) {
-      return res.status(400).json({ error: 'bad_reasoning_level' });
-    }
-  }
-  db.prepare('UPDATE users SET reasoning_level = ? WHERE id = ?').run(level, userId);
-  return res.json({ ok: true, reasoning_level: level });
-});
+app.put('/api/v1/user/reasoning-level', (req: AuthedRequest, res) =>
+  changeModelPreference(accountIdFromRequest(req), null, { field: 'reasoning_level', value: req.body?.reasoning_level ?? null }, res));
 
 app.get('/api/v1/user/subagent-reasoning-level', (req: AuthedRequest, res) => {
   const userId = accountIdFromRequest(req);

@@ -149,7 +149,7 @@
     "priceSwitchDisabled": "プロバイダーの自動切り替えは設定されていません。プロバイダーは変更されませんでした。"
   },
   "models": {
-    "selectionReset": "選択したモデルは利用できなくなりました。Chatterは自動モデル選択に切り替えました。"
+    "selectionReset": "選択したモデルは利用できなくなったため、既定の設定に戻しました。"
   },
   "tasks": {
     "emptyInstruction": "空のAI指示 — タスクは実行されませんでした。",

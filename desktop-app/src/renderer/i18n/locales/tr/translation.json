@@ -1525,6 +1525,8 @@
       "selectOrCreate": "Bir sohbet seçin veya yeni bir tane oluşturun"
     },
     "model": {
+      "default": "Varsayılan",
+      "inherit": "Varsayılan · {{model}}",
       "label": "Model:",
       "automatic": "Otomatik seçim",
       "freeBadge": "ücretsiz",

@@ -39,6 +39,8 @@ export default function Models() {
         {models.reasoning.options.map(option=><option key={option.value??'auto'} value={option.value??''} disabled={option.disabled}>{option.label}</option>)}
       </select>
     </label>}
+    {models.reasoning.inherited===false&&
+      <button type="button" disabled={models.busy} onClick={models.reasoning.reset}>Use account reasoning</button>}
     {models.error&&<p role="alert">{models.error}</p>}
   </section>;
 }

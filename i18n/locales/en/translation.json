@@ -154,6 +154,11 @@
     }
   },
   "model": {
+    "chat": "Chat #{{id}}",
+    "defaults": "Account defaults",
+    "inherit": "Default · {{model}}",
+    "reasoning": "Reasoning",
+    "levels": {"none":"Off","minimal":"Minimal","low":"Low","medium":"Medium","high":"High","xhigh":"Maximum"},
     "auto": "Auto",
     "manualUnavailable": "Manual model selection is unavailable. Automatic mode is being used.",
     "select": "🤖 Current model: {{model}}\n\nChoose a model:",

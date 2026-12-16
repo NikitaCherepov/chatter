@@ -31,7 +31,7 @@ import { useChatWorkspace, widgetGeometry, type WorkspacePreset } from '../lib/c
 import { nativeSettingsTarget } from '../lib/settings-catalog';
 import { useChatConnection } from '../lib/use-chat-connection';
 import { useChatLibrary } from '../lib/use-chat-library';
-import { useChatModels } from '../lib/use-chat-models';
+import { useModelCatalog } from '../lib/use-chat-models';
 import { useChatShellActions } from '../lib/use-chat-shell-actions';
 import { useChatShellState } from '../lib/use-chat-shell-state';
 import { useThemeSettings } from '../lib/use-theme-settings';
@@ -165,7 +165,7 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
     window.addEventListener(OPEN_WIDGET_SETTINGS_EVENT, open);
     return () => window.removeEventListener(OPEN_WIDGET_SETTINGS_EVENT, open);
   }, [settingsDialog, desktopView.isWorkspaceFocused, user?.is_admin, user?.role, t]);
-  const models = useChatModels(desktopView.scope, user?.plan === 'pro', composerMountedRef);
+  const catalog = useModelCatalog(desktopView.scope, user?.plan === 'pro', composerMountedRef);
   const { setWindows } = workspace;
   const detached = useDetachedWindows();
   const externalWindows = detached.windows;
@@ -345,7 +345,7 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
   const [streams] = useState(() => new RoomStreamState(messageCache));
   const services = {
     messageCache, streams, jumps, jumpToPane,
-    library, models, unread, connection, notifyIfUpdating, selectChat, removeTab: workspace.forgetChat,
+    library, catalog, unread, connection, notifyIfUpdating, selectChat, removeTab: workspace.forgetChat,
     handleIncomingDesktopAction: (action: api.DesktopActionPayload) => handleIncomingDesktopAction(action),
   };
   const session = useChatSession(primary, { ...services, ownsChat: id => !openIds.includes(id) && !externalWindows.has(id) });
@@ -593,7 +593,7 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
     appearanceShell && shellOpen && shellHandlesConfirmations && !nativeConfirmationRequired,
   );
   const shellBindings = {
-    t, user, desktopView, library, history, voice, models, dice, attachments, messageActions,
+    t, user, desktopView, library, history, voice, models: session.models, dice, attachments, messageActions,
     ttsPlayback, themeSettings, confirmationBridge, dialogs, libraryOpen,
   };
   const shell = useChatShellState({
@@ -617,6 +617,7 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
     onDeleteChat: chatId => removeSidebarChat(chatId, false),
     settings: {
        chatLayouts: layouts,
+       modelCatalog: catalog,
        initialAppearanceDraft: appearanceEditorDraft,
        initialLayoutDraft: layoutEditorDraft,
        onAppearancePreview: profile => {

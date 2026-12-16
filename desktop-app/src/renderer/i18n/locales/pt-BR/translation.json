@@ -1045,6 +1045,8 @@
       "selectOrCreate": "Selecione um chat ou crie um novo"
     },
     "model": {
+      "default": "Padrão",
+      "inherit": "Padrão · {{model}}",
       "label": "Modelo:",
       "automatic": "Seleção automática",
       "freeBadge": "gratuito",
