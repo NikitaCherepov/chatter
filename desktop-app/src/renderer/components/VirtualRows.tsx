@@ -63,6 +63,9 @@ export function useVirtualRows(rootRef: RefObject<HTMLDivElement | null>, scope:
     }
     const document = root.ownerDocument;
     let height = root.clientHeight;
+    // Opening a long list can add a scrollbar without resizing the pane.
+    let width = root.offsetWidth;
+    let widthTimer: ReturnType<typeof setTimeout>;
     const observeViewport = () => {
       intersection.current?.disconnect();
       intersection.current = new IntersectionObserver(entries => {
@@ -82,6 +85,17 @@ export function useVirtualRows(rootRef: RefObject<HTMLDivElement | null>, scope:
         if (root.clientHeight !== height) {
           height = root.clientHeight;
           observeViewport();
+        }
+        if (root.offsetWidth !== width) {
+          width = root.offsetWidth;
+          // Nested rows can wrap very differently after a split. Reflow them
+          // once after resizing, without waking the whole chat on every frame.
+          clearTimeout(widthTimer);
+          widthTimer = setTimeout(() => {
+            for (const [element, row] of rows) {
+              if (!element.hasAttribute('data-virtual-row-id')) row.remeasure();
+            }
+          }, 150);
         }
       }
     });
@@ -107,6 +121,7 @@ export function useVirtualRows(rootRef: RefObject<HTMLDivElement | null>, scope:
     selectionChanged();
     return () => {
       active.current = false;
+      clearTimeout(widthTimer);
       selectionActive.current = false;
       document.removeEventListener('selectionchange', selectionChanged);
       document.fonts.removeEventListener('loadingdone', refreshSizes);
@@ -121,7 +136,10 @@ export function useVirtualRows(rootRef: RefObject<HTMLDivElement | null>, scope:
 }
 
 export type VirtualRowProps = {
-  id: string | number;
+  /** Only addressable rows participate in scrolling to a message. */
+  id?: string | number;
+  /** Use a CSS-sized placeholder for the first render above this row width. */
+  deferAtWidth?: number;
   revision?: unknown;
   keepMounted?: boolean;
   className?: string;
@@ -129,10 +147,10 @@ export type VirtualRowProps = {
 };
 
 /** Keep a measured shell while distant row contents are unmounted. */
-export function VirtualRow({ id, revision, keepMounted = false, className, children }: VirtualRowProps) {
+export function VirtualRow({ id, deferAtWidth, revision, keepMounted = false, className, children }: VirtualRowProps) {
   const viewport = useContext(VirtualRowsContext);
   const elementRef = useRef<HTMLDivElement>(null);
-  const [mounted, setMounted] = useState(true);
+  const [mounted, setMounted] = useState(() => !deferAtWidth || keepMounted || !viewport || viewport.protected());
   const mountedRef = useRef(mounted);
   mountedRef.current = mounted;
   const pinned = useRef(keepMounted);
@@ -188,9 +206,11 @@ export function VirtualRow({ id, revision, keepMounted = false, className, child
     };
   }, [row, viewport]);
   useLayoutEffect(() => {
-    // Refresh a placeholder when its source or explicit pin changes.
-    if (!mountedRef.current) setMounted(true);
-  }, [revision, keepMounted, row]);
+    if (mountedRef.current) return;
+    // Measure variable-height rows immediately and refresh stale measurements.
+    if (deferAtWidth && !measuredHeight.current && !keepMounted && (elementRef.current?.clientWidth ?? 0) >= deferAtWidth) return;
+    setMounted(true);
+  }, [revision, keepMounted, row, deferAtWidth]);
   useLayoutEffect(() => {
     if (!mounted) return;
     row.resize();
@@ -206,7 +226,7 @@ export function VirtualRow({ id, revision, keepMounted = false, className, child
     className={className ? `${s.row} ${className}` : s.row}
     data-virtual-row-id={id}
     data-virtual-row-placeholder={!mounted || undefined}
-    style={mounted ? undefined : { height: measuredHeight.current }}
+    style={mounted || !measuredHeight.current ? undefined : { height: measuredHeight.current }}
     onBlurCapture={() => {
       cancelAnimationFrame(frame.current);
       frame.current = requestAnimationFrame(row.release);

@@ -259,7 +259,8 @@ function AnswerSample({phase}){
  return <div className={s.layout} data-layout-messages="bubbles" data-answer-sample
    style={{position:'absolute',top:90,left:'25%',right:0,width:'75%',height:'auto',padding:20,zIndex:95}}>
   <div className={s.messageGroupAssistant}>
-   <WorkLog messages={workContent.messages} generating={isGenerating} draft={isGenerating?workContent.answer:undefined}/>
+   <WorkLog messages={workContent.messages} generating={isGenerating} draft={isGenerating?workContent.answer:undefined}
+    calls={phase==='reasoning'?[]:[{id:'sample',name:'read_file',arguments:{path:'demo.ts'},result_preview:'Saved result'}]}/>
    ${answerBubble}
   </div>
  </div>;
@@ -1005,6 +1006,16 @@ app.whenReady().then(async()=>{
  await until('Boolean('+answerSample+'.querySelector("[data-answer-bubble]"))');
  assert.equal(await js('getComputedStyle('+answerSample+'.querySelector("[data-answer-bubble]")).paddingTop'),'12px');
  assert.ok(await js(answerSample+'.querySelector("[data-answer-bubble]").textContent.includes("Final answer")'));
+ const log=answerSample+'.querySelector("[data-work-log]")';
+ await until('!'+log+'.querySelector("details details")');
+ await js(log+'.querySelector("summary").click()');
+ await until('!!'+log+'.querySelector("details details")');
+ assert.equal(await js(log+'.querySelectorAll("pre").length'),0);
+ await js(log+'.querySelector("details details summary").click()');
+ await until(log+'.textContent.includes("Saved result")');
+ await js(log+'.querySelector("details details summary").click()');
+ await until('!'+log+'.querySelector("pre")');
+ console.log('PASS: collapsed work log and tool details mount on demand and release after closing');
  console.log('PASS: thinking and work-log drafts have no answer bubble, final answer has top padding after the work log');
  assert.deepEqual(errors,[]);
  console.log('PASS: real pointer clicks and wheel scrolling in the chat library and Notebook with the persisted top layout');

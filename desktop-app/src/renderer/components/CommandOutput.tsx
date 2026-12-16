@@ -100,6 +100,6 @@ export function CommandOutput({ call, children, initiallyExpanded = false }: {
     }}>{stdout}{stdout && stderr ? '\n' : ''}{stderr && <span className={s.error}>{stderr}</span>}
       {!hasText && <span className={s.empty}>{t(live || saved.isLoading ? 'commandOutput.waiting' : output ? 'commandOutput.empty' : 'terminal.unavailable')}</span>}</pre>
   </TerminalSurface>
-    {children && <AnimatedDetails className={s.details} summary={t('commandOutput.details')}>{children}</AnimatedDetails>}
+    {children && <AnimatedDetails lazy className={s.details} summary={t('commandOutput.details')}>{children}</AnimatedDetails>}
   </>;
 }

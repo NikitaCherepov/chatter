@@ -15,6 +15,10 @@
 .count { color: var(--text-hint); }
 .entries { display: flex; flex-direction: column; gap: calc(12px * var(--appearance-density, 1)); margin: 6px 0 0 5px; padding-left: calc(13px * var(--appearance-density, 1)); border-left: 1px solid var(--border-light); }
 .entry, .latest { min-width: 0; overflow-wrap: anywhere; }
+// Match the icon, line height, borders and padding of a single-line tool summary.
+.entry[data-virtual-row-placeholder] {
+  height: max(34px, calc(max(1lh, 16px) + 2px + 14px * var(--appearance-density, 1)));
+}
 .latest { padding: calc(4px * var(--appearance-density, 1)) 0 calc(2px * var(--appearance-density, 1)); }
 @media (prefers-reduced-motion: reduce) { .workLog summary svg { transition: none; } }
 

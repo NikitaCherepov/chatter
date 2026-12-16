@@ -1,5 +1,5 @@
 import { Loader } from './Loader';
-import { useState, type ReactNode } from 'react';
+import { memo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ToolCall } from '../lib/api';
 import { describeToolCall, groupToolActivities, toolValue, type ActivityKind, type ToolActivity as Activity } from '../lib/tool-activity';
@@ -24,19 +24,18 @@ export function ToolIcon({ kind }: { kind: ActivityKind }) {
 function Chevron() {
   return <svg className={s.chevron} width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="m9 5 7 7-7 7" /></svg>;
 }
-export function ToolActivityCall({ call }: { call: ToolCall }) {
+export const ToolActivityCall = memo(function ToolActivityCall({ call }: { call: ToolCall }) {
   return <ActionRow row={describeToolCall(call)} />;
-}
+});
 
 function ActionRow({ row }: { row: Activity }) {
   const { t } = useTranslation();
   const label = t(`toolActivity.names.${row.call.name}`, { defaultValue: row.call.name });
   const failed = row.status === 'error';
-  const [showResult, setShowResult] = useState(false);
   const { output_id: outputId, running } = row.call;
   const details = <ToolDetails call={row.call} />;
-  return <><AnimatedDetails className={`${s.action} ${failed ? s.failed : row.confirmed ? s.confirmed : ''}`}
-    onOpenChange={outputId ? () => setShowResult(true) : undefined} summary={<>
+  return <><AnimatedDetails lazy className={`${s.action} ${failed ? s.failed : row.confirmed ? s.confirmed : ''}`}
+    summary={<>
       <ToolIcon kind={row.kind} />
       <span className={s.caption}>
         <span className={s.heading}>
@@ -51,7 +50,7 @@ function ActionRow({ row }: { row: Activity }) {
       <Chevron />
     </>}>
     {outputId && !running
-      ? showResult && <CommandOutput key={outputId} call={row.call}>{details}</CommandOutput>
+      ? <CommandOutput key={outputId} call={row.call}>{details}</CommandOutput>
       : details}
   </AnimatedDetails>
     {outputId && running && <CommandOutput key={outputId} call={row.call} />}
