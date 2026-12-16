@@ -71,6 +71,10 @@ export function ChatWindowDrag({ dock, addWindow, children }: {
         if (point) return active.data.current?.detach(point);
         const source = active.data.current, target = over?.data.current;
         if (!target?.edge || !source) return;
+        if (target.edge === 'center') {
+          if (target.ready) source.maximize?.();
+          return;
+        }
         const placement = { target: target.paneId, edge: target.edge };
         if (source.choice) addWindow(source.choice, placement);
         else if (source.paneId || source.chatId) dock(source.paneId ?? source.chatId, placement);
@@ -100,6 +104,35 @@ function Drop({ paneId, edge }: { paneId: DockTarget; edge: SnapZone | 'fill' })
     : <div ref={setNodeRef} className={s.zone} data-edge={edge} />;
 }
 
+// Stay outside the scrollable canvas so the target doesn't move with the panes.
+function MaximizeDrop() {
+  const { t } = useTranslation();
+  const { active, activatorEvent } = useDndContext();
+  const source = active?.data.current;
+  // A single pane still previews its full-size landing, without creating a split to restore.
+  const enabled = !!source?.paneId && !source.floating && activatorEvent instanceof PointerEvent;
+  const [ready, setReady] = useState(false);
+  const { setNodeRef, isOver } = useDroppable({
+    id: 'window-workspace-center', disabled: !enabled,
+    data: { paneId: 'workspace', edge: 'center', ready },
+  });
+  useLayoutEffect(() => {
+    if (!isOver || !enabled) return;
+    const timer = window.setTimeout(() => setReady(true), 150);
+    return () => {
+      window.clearTimeout(timer);
+      setReady(false);
+    };
+  }, [isOver, enabled]);
+  if (!enabled) return null;
+  return <>
+    <div ref={setNodeRef} className={s.center} />
+    {isOver && ready && <div className={s.preview} data-edge="center" data-over="true">
+      <span>{t('chat.sidebar.expand')}</span>
+    </div>}
+  </>;
+}
+
 // Preview the same tree that will be committed on release. The live chat panes
 // keep their sizes (and scroll positions) while the pointer moves between zones.
 function DockPreview({ tree, mainId, frame }: {
@@ -109,7 +142,11 @@ function DockPreview({ tree, mainId, frame }: {
   const { active, over } = useDndContext();
   const [outside, setOutside] = useState(false);
   useDndMonitor({
-    onDragMove: event => setOutside(!!outsideDrop(event)),
+    onDragMove(event) {
+      // dnd-kit dispatches moves from an effect. Only schedule updates on boundary crossings.
+      const next = !!outsideDrop(event);
+      if (next !== outside) setOutside(next);
+    },
     onDragEnd: () => setOutside(false),
     onDragCancel: () => setOutside(false),
   });
@@ -122,7 +159,7 @@ function DockPreview({ tree, mainId, frame }: {
   const edge = target?.edge, pane = target?.paneId;
   const preview = useMemo(() => {
     const node = frame.current;
-    if (!node || !id || !edge || pane === id) return;
+    if (!node || !id || !edge || edge === 'center' || pane === id) return;
     const next = dockPane(tree, id, pane, edge, !mainId);
     if (tree === next) return;
     return windowAreas(next, node.clientWidth, node.clientHeight).windows.get(id);
@@ -222,7 +259,9 @@ function ChatPane({ id, split, style, short, close, maximize, maximized, childre
   // Keep the content and its effects mounted when the slot moves to another document.
   const [host] = useState(() => typeof id === 'string' && id !== 'main' && id !== 'empty' && !toolKind(id) && !isWidgetPane(id)
     ? createPaneHost() : null);
-  const drag = useDraggable({ id: 'pane-' + id, data: { paneId: id, detach }, disabled: !!external || id === 'empty' });
+  const toggleMaximize = () => maximize(maximized ? null : id);
+  const drag = useDraggable({ id: 'pane-' + id, disabled: !!external || id === 'empty',
+    data: { paneId: id, detach, maximize: split ? toggleMaximize : undefined } });
   const reduced = useReducedMotion();
   const movement = useRef<ReturnType<typeof createWidgetMotion> | null>(null);
   const [settling, setSettling] = useState(false);
@@ -272,7 +311,7 @@ function ChatPane({ id, split, style, short, close, maximize, maximized, childre
   useLayoutEffect(() => () => movement.current?.stop(), []);
   const content = <PaneContext.Provider value={{
     id, drag, detach, close: () => close(id), maximized: !!maximized, panel: typeof id === 'string' && id !== 'main',
-    maximize: split || maximized ? () => maximize(maximized ? null : id) : undefined,
+    maximize: split || maximized ? toggleMaximize : undefined,
   }}>{children}</PaneContext.Provider>;
   return <>
     {host && createPortal(<ChatWindowContext.Provider value={external ?? null}>{content}</ChatWindowContext.Provider>, host)}
@@ -357,7 +396,7 @@ export function ChatWindows({ tree, mainId, update, close, children, renderPane,
       </button>
     </div>
   );
-  return <div className={s.frame} ref={frame} data-chat-windows data-split={split} data-resizing={!!resizing}>
+  const canvas = (
     <div className={s.canvas} style={split ? { width, height } : undefined}>
       <div className={s.zones}>
         {zones.map(edge => <Drop key={edge} paneId="workspace" edge={edge} />)}
@@ -412,5 +451,11 @@ export function ChatWindows({ tree, mainId, update, close, children, renderPane,
           }} />;
       })}
     </div>
+  );
+  return <div className={s.workspace}>
+    <div className={s.frame} ref={frame} data-chat-windows data-split={split} data-resizing={!!resizing}>
+      {canvas}
+    </div>
+    <MaximizeDrop />
   </div>;
 }
