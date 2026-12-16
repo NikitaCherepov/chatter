@@ -560,7 +560,10 @@ function WidgetWindow({
     let frame = 0;
     let previous: WidgetBounds | null | undefined;
     const measure = () => {
-      const rect = anchors.get(instance.id)?.getBoundingClientRect();
+      const anchor = anchors.get(instance.id);
+      // Ignore the miniature's coordinates until the pane lands. The live widget stays mounted.
+      const movingPane = anchor?.closest('[data-chat-pane]:is([data-held="true"], [data-settling="true"])');
+      const rect = movingPane ? null : anchor?.getBoundingClientRect();
       if (rect && rect.width > 0 && rect.height > 0) {
         if (
           !previous ||
