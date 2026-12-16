@@ -45,6 +45,7 @@
     "test:mcp": "tsx tests/mcp.test.mts"
   },
   "dependencies": {
+    "@jitl/quickjs-wasmfile-release-sync": "0.32.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@pinecone-database/pinecone": "^4.1.0",
     "@qdrant/js-client-rest": "^1.19.0",
@@ -66,6 +67,7 @@
     "openai": "^6.46.0",
     "pdf-parse": "^2.4.5",
     "proxy-agent": "^8.0.2",
+    "quickjs-emscripten-core": "0.32.0",
     "read-excel-file": "^9.3.10",
     "sharp": "^0.34.5",
     "ssh2": "^1.17.0",

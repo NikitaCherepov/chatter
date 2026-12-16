@@ -1323,6 +1323,15 @@
       "inviteCopied": "Copiado!",
       "inviteHint": "Envie este link para o usuário. Ele abre o painel da sala e pressiona \"Entrar na sala\". O link expira em 7 dias.",
       "manageInvites": "Links de convite",
+      "sessions": {
+        "title": "Sessões em rede",
+        "refresh": "Atualizar",
+        "empty": "Nenhuma sessão ainda",
+        "online": "Online · {{total}}",
+        "rules": "Regras do servidor",
+        "confirm": "Excluir esta sessão e seus dados para todos? A conversa será mantida.",
+        "error": "Não foi possível carregar ou alterar as sessões. Confira a conexão e a versão do servidor."
+      },
       "activeInvitesTitle": "Links de convite ativos",
       "noInvites": "Nenhum link ativo",
       "newInvite": "Criar link",

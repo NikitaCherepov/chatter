@@ -1323,6 +1323,15 @@
       "inviteCopied": "Copié !",
       "inviteHint": "Envoyez ce lien à l'utilisateur. Il ouvre le panneau de la salle et appuie sur \"Rejoindre la salle\". Le lien expire dans 7 jours.",
       "manageInvites": "Liens d'invitation",
+      "sessions": {
+        "title": "Sessions en réseau",
+        "refresh": "Actualiser",
+        "empty": "Aucune session",
+        "online": "En ligne · {{total}}",
+        "rules": "Règles du serveur",
+        "confirm": "Supprimer cette session et ses données pour tous ? La discussion sera conservée.",
+        "error": "Impossible de charger ou modifier les sessions. Vérifiez la connexion et la version du serveur."
+      },
       "activeInvitesTitle": "Liens d'invitation actifs",
       "noInvites": "Aucun lien actif",
       "newInvite": "Créer un lien",

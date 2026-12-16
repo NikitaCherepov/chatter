@@ -1122,6 +1122,8 @@ declare module '@chatter/ui' {
   export const useRoomSession:typeof import('./room-session-sdk').useRoomSession;
   export type RoomSessionState=import('./room-session-sdk').RoomSessionState;
   export type RoomSessionSchema=import('./room-session-sdk').RoomSessionSchema;
+  export type RoomRuleContext=import('./room-session-types').RoomRuleContext;
+  export type RoomRuleResult=import('./room-session-types').RoomRuleResult;
   export const useRoomInvites:typeof import('./chat-settings-sdk').useRoomInvites;
   export const useRoomInvitation:typeof import('./chat-settings-sdk').useRoomInvitation;
   export type SettingsChatRoom=import('./chatter').SettingsChatRoom;

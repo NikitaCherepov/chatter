@@ -29,8 +29,8 @@ export function attachRoomSessions(
     clearTimeout(sub.timer);
     const command = sub.join;
     if (!matches(command)) return remove(sub);
-    const { chatId, name, schema, create } = command;
-    if (!sendRoomSession({ id: sub.token, action: 'join', chatId, name, schema, create })) {
+    const { chatId, name, schema, create, rules, ruleHash } = command;
+    if (!sendRoomSession({ id: sub.token, action: 'join', chatId, name, schema, create, rules, ruleHash })) {
       reply(command, { action: 'offline', error: 'session_offline' });
       return;
     }
@@ -52,11 +52,17 @@ export function attachRoomSessions(
       connect(next);
     } else if (cmd.action === 'send' && sub && matches(sub.join)) {
       sendRoomSession({ id: sub.token, action: 'send', key: cmd.key, value: cmd.value });
+    } else if (cmd.action === 'dispatch' && sub && matches(sub.join)) {
+      if (!sendRoomSession({ id: sub.token, action: 'dispatch', key: cmd.key, value: cmd.value, revision: cmd.revision }))
+        reply(cmd, { action: 'result', error: 'session_offline' });
     }
   });
   const messages = onRoomSession(({ id, ...notice }) => {
     for (const sub of subscriptions.values()) if (sub.token === id) {
       clearTimeout(sub.timer);
+      // Reconnect only to an existing session. Do not recreate a table deleted while offline.
+      if (notice.action === 'snapshot' && sub.join.create)
+        sub.join = { ...sub.join, create: false, rules: undefined };
       if (notice.action === 'closed') subscriptions.delete(sub.join.id);
       reply(sub.join, notice);
       break;

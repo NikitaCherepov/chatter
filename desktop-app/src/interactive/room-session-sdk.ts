@@ -9,11 +9,13 @@ import type {
 export type RoomSessionSchema = Record<string, {
   scope: 'room' | 'member' | 'private' | 'event';
   persist?: boolean;
-  write?: 'member' | 'admin';
+  write?: 'member' | 'admin' | 'server';
   rate?: number;
 }>;
 export type RoomSessionState = {
   ready: boolean;
+  pending: boolean;
+  revision: number;
   error: string | null;
   state: Record<string, unknown>;
   members: SessionMember[];
@@ -24,7 +26,7 @@ type Bridge = {
   roomSession(command: RoomSessionCommand): boolean;
   subscribeRoomSession(listener: (reply: RoomSessionReply) => void): () => void;
 };
-const empty = (): RoomSessionState => ({ ready: false, error: null, state: {}, members: [], self: null, private: {} });
+const empty = (): RoomSessionState => ({ ready: false, pending: false, revision: 0, error: null, state: {}, members: [], self: null, private: {} });
 let sequence = 0;
 
 function createSession(scopeId: string, chatId: number, name: string, schema: RoomSessionSchema, create: boolean) {
@@ -34,8 +36,11 @@ function createSession(scopeId: string, chatId: number, name: string, schema: Ro
   const listeners = new Set<() => void>();
   const events = new Set<(event: SessionChange) => void>();
   const next = new Map<string, number>();
+  const governed = Object.values(schema).some(f => f.write === 'server');
+  let actionTimer: number | undefined;
   const queue = new Map<string, { value: unknown; timer: number }>();
   const clear = () => {
+    clearTimeout(actionTimer);
     queue.forEach(item => clearTimeout(item.timer));
     queue.clear();
     next.clear();
@@ -54,23 +59,34 @@ function createSession(scopeId: string, chatId: number, name: string, schema: Ro
       case 'error': return update({ error: message.error });
       case 'snapshot':
         clear();
-        return update({ ready: true, error: null, members: message.members,
+        return update({ ready: true, pending: false, revision: message.revision ?? 0, error: null, members: message.members,
           self: message.members.find(m => m.userId === message.userId) ?? null,
           state: message.state, private: message.private });
       case 'joined': return update({ members: [...state.members, message.member] });
       case 'left': return update({ members: state.members.filter(m => m.userId !== message.userId) });
+      case 'result':
+        clearTimeout(actionTimer);
+        return update({ pending: false, error: message.error ?? null });
+      case 'commit':
       case 'update': {
-        const { scope, key, value, userId } = message;
-        if (state.error && userId === state.self?.userId) update({ error: null });
-        if (scope === 'event') {
-          events.forEach(fn => fn({ key, userId, value }));
-        } else if (scope === 'member') {
-          const members = state.members.map(m => m.userId === userId ? { ...m, state: { ...m.state, [key]: value } } : m);
-          update({ members, self: members.find(m => m.userId === state.self?.userId) ?? null });
-        } else {
-          const field = scope === 'room' ? 'state' : 'private';
-          update({ [field]: { ...state[field], [key]: value } });
+        const changes = message.action === 'commit' ? message.changes : [message];
+        const patch: Partial<RoomSessionState> = {};
+        if (message.action === 'commit') patch.revision = message.revision;
+        else if (state.error && message.userId === state.self?.userId) patch.error = null;
+        for (const { scope, key, value, userId } of changes) {
+          if (scope === 'event') continue;
+          if (scope === 'member') {
+            patch.members = (patch.members ?? state.members).map(m =>
+              m.userId === userId ? { ...m, state: { ...m.state, [key]: value } } : m);
+            patch.self = patch.members.find(m => m.userId === state.self?.userId) ?? null;
+          } else {
+            const field = scope === 'room' ? 'state' : 'private';
+            patch[field] = { ...(patch[field] ?? state[field]), [key]: value };
+          }
         }
+        if (Object.keys(patch).length) update(patch);
+        for (const { scope, key, value, userId } of changes)
+          if (scope === 'event') events.forEach(fn => fn({ key, userId, value }));
       }
     }
   }
@@ -87,9 +103,25 @@ function createSession(scopeId: string, chatId: number, name: string, schema: Ro
     if (!bridge.roomSession({ ...context, action: 'join', name, schema, create }))
       update({ error: 'session_unavailable' });
   }
+  function dispatch(key: string, value: unknown = null): boolean {
+    if (!context || !state.ready || state.pending || !governed || !/^[a-zA-Z][\w.-]{0,63}$/.test(key)) return false;
+    try {
+      const json = JSON.stringify(value);
+      if (!json || new TextEncoder().encode(json).length > 8192) return false;
+      if (!bridge.roomSession({ ...context, action: 'dispatch', key, value: JSON.parse(json), revision: state.revision })) return false;
+    } catch { return false; }
+    // Never replay turns on a timeout. Rejoining reads the server's committed state.
+    actionTimer = window.setTimeout(() => {
+      stop();
+      update({ ...empty(), error: 'session_timeout' });
+    }, 10000);
+    update({ pending: true, error: null });
+    return true;
+  }
   function send(key: string, value: unknown): boolean {
     if (!context || !state.ready || !Object.prototype.hasOwnProperty.call(schema, key)) return false;
     const field = schema[key];
+    if (field.write === 'server') return false;
     const interval = 1000 / (field.rate ?? (field.scope === 'event' || field.persist === false ? 15 : 4));
     const remaining = (next.get(key) ?? 0) - performance.now();
     if (remaining > 0 && field.scope === 'event') return false;
@@ -130,8 +162,8 @@ function createSession(scopeId: string, chatId: number, name: string, schema: Ro
       join();
       return () => { stop(); off?.(); };
     },
-    send,
-    reload: () => { if (context) join(); },
+    send, dispatch,
+    reload: () => { if (context || state.error === 'session_timeout' && listeners.size) join(); },
     onEvent(fn: (event: SessionChange) => void) {
       events.add(fn);
       return () => { events.delete(fn); };
@@ -156,6 +188,6 @@ export function useRoomSession<T extends object = RoomSessionState>(
     [view?.scopeId, chatId, name, contract, create]);
   useEffect(() => session.mount(), [session]);
   const selection = useSyncExternalStoreWithSelector(session.subscribe, session.read, undefined,
-    data => ({ ...(options.select ? options.select(data) : data as unknown as T), ready: data.ready, error: data.error }), sameSelection);
-  return { ...selection, send: session.send, onEvent: session.onEvent, reload: session.reload, getSnapshot: session.read };
+    data => ({ ...(options.select ? options.select(data) : data as unknown as T), ready: data.ready, pending: data.pending, error: data.error }), sameSelection);
+  return { ...selection, send: session.send, dispatch: session.dispatch, onEvent: session.onEvent, reload: session.reload, getSnapshot: session.read };
 }

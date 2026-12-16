@@ -1803,6 +1803,15 @@
       "inviteCopied": "Kopyalandı!",
       "inviteHint": "Bu bağlantıyı kullanıcıya gönderin. Oda panelini açıp \"Odaya Katıl\" butonuna basarlar. Bağlantı 7 gün içinde geçerliliğini yitirir.",
       "manageInvites": "Davet bağlantıları",
+      "sessions": {
+        "title": "Ağ oturumları",
+        "refresh": "Yenile",
+        "empty": "Henüz oturum yok",
+        "online": "Çevrimiçi · {{total}}",
+        "rules": "Sunucu kuralları",
+        "confirm": "Oturum ve verileri herkes için silinsin mi? Sohbet kalacak.",
+        "error": "Oturumlar yüklenemedi veya değiştirilemedi. Bağlantıyı ve sunucu sürümünü kontrol edin."
+      },
       "activeInvitesTitle": "Aktif davet bağlantıları",
       "noInvites": "Aktif bağlantı yok",
       "newInvite": "Bağlantı oluştur",

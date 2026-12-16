@@ -139,7 +139,7 @@ Mount the hook once near the relevant scene. Options in the third argument:
   join. For a theme spanning many chats, pass create:true only for a deliberately selected room.
   Guests cannot initialize or redefine the contract. session_missing means the admin must open it
   first, session_incompatible requires matching versions. Use reload() after correcting a problem.
-- select: s => ({ music: s.state.music }) subscribes only to selected fields plus ready and error.
+- select: s => ({ music: s.state.music }) subscribes only to selected fields plus ready, pending and error.
   Select stable references. Read table.getSnapshot().members inside a frame callback for motion,
   so that position updates do not need to rerender the surrounding chat.
 
@@ -151,4 +151,56 @@ rate interval. Events in excess of the rate return false. Rate is updates/second
 (maximum 8) for persisted fields and 15 (maximum 30) for transient fields. Use up to 32 fields,
 16 sessions per room, 32 online accounts per session and 8 live subscriptions per socket.
 Interpolate movement locally. Use a new versioned name for an incompatible contract.
+
+## Server rules for games
+
+For private deals, scores or turn checks, declare protected fields and put a single server.ts
+at the root of the shell project. Do not import it into the UI. Example in App.tsx:
+
+const game = useRoomSession('dice.v1', {
+  round: { scope: 'room', write: 'server' },
+  die: { scope: 'private', write: 'server' },
+}, { create: !!room?.canManage && room.chatId === selectedTableId });
+// In a click handler, check game.ready and !game.pending, then game.dispatch('roll').
+// Read game.state.round and game.private.die. Check game.error after pending clears.
+
+// server.ts
+import type { RoomRuleContext, RoomRuleResult } from '@chatter/ui';
+export default function turn(ctx: RoomRuleContext): RoomRuleResult {
+  if (!ctx.isAdmin || ctx.action !== 'roll') return { reject: 'forbidden' };
+  const dice: Record<number, number> = {};
+  const hands: Record<number, { die: number }> = {};
+  for (const { userId } of ctx.members) {
+    dice[userId] = ctx.randomInt(6) + 1;
+    hands[userId] = { die: dice[userId] };
+  }
+  return { state: { round: ctx.revision + 1 }, private: hands, secret: dice };
+}
+
+dispatch(action, payload = null) returns local acceptance. One turn at a time, up to 4/s.
+The server supplies userId, isAdmin, revision, public state, online members and the previous
+secret (initially null). Validate action, payload, turn order and permissions in server.ts.
+Never use an id in payload as the caller. Client-writable fields are untrusted. randomInt(n)
+returns an integer from 0 to n-1. Use it for deals and shuffles. Code ships with the theme.
+Never put credentials in it. The session secret is kept on the backend, excluded from snapshots,
+and visible to the rule on subsequent turns. Only reveal it deliberately via the result.
+
+Return any combination of state, members, private, events and secret. Each field replaces one
+declared server field of the matching scope. Key members and private by online user id. Private
+updates go only to that account. The rule cannot read private fields. Keep authoritative hands
+in secret, track seats in state and handle arrivals or departures. Omit secret to retain it,
+send null to clear it. A valid result commits together. Return { reject: 'wrong_turn' } to abort
+with rule_wrong_turn. No automatic retries. For session_busy or session_stale check the latest
+state before requesting another turn. For session_timeout use reload() to resync.
+
+Synchronous TypeScript only, one default export, type-only imports. The isolated runtime has
+no Node APIs, network, timers or runtime imports. Keep turns small (40 ms interrupt budget,
+8 MiB VM heap, 48 KiB source and compiled code each, 8 KiB per field or payload, 32 KiB secret,
+64 KiB result, 512 KiB combined input). Use send for ordinary movement alongside dispatch.
+
+An admin creates a session. The server pins its schema and compiled rules. All participants
+need matching code. Bump the session name when changing rules. Use create:false to join without
+creating. In the native room panel admins can review and delete individual network sessions.
+Deletion clears that session for everyone and reports session_deleted. Keep the table closed
+until an explicit restart. Room membership, chat history and other sessions remain intact.
 `;

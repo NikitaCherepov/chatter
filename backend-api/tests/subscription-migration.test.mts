@@ -83,6 +83,7 @@ assert.deepEqual(second.applied, [
   '0012_chat_message_variants',
   '0013_theme_library',
   '0014_room_sessions',
+  '0015_room_rules',
 ]);
 
 const subscription = db.prepare(`

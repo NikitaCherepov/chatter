@@ -1,0 +1,32 @@
+.sessions {
+  display: grid;
+  gap: calc(8px * var(--appearance-density, 1));
+  margin-top: 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--text-muted);
+  font-size: calc(12px * var(--appearance-ui-scale, 1));
+  line-height: 1.4;
+
+  strong { color: var(--text-primary); }
+  [role='alert'] { color: var(--color-error); }
+  button:disabled { opacity: .6; cursor: default; }
+}
+
+.sessions__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+
+  button {
+    background: transparent;
+    border: 0;
+    color: var(--accent);
+    padding: 4px;
+    cursor: pointer;
+    font: inherit;
+    &:enabled:hover { text-decoration: underline; }
+  }
+}

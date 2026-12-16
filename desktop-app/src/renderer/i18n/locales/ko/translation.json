@@ -1803,6 +1803,15 @@
       "inviteCopied": "복사되었습니다!",
       "inviteHint": "이 링크를 사용자에게 보내세요. 사용자는 방 패널을 열고 \"방 참여\"를 누릅니다. 링크는 7일 후 만료됩니다.",
       "manageInvites": "초대 링크",
+      "sessions": {
+        "title": "네트워크 세션",
+        "refresh": "새로고침",
+        "empty": "아직 세션이 없습니다",
+        "online": "온라인 · {{total}}",
+        "rules": "서버 규칙",
+        "confirm": "모든 참여자의 세션과 데이터를 삭제할까요? 채팅은 유지됩니다.",
+        "error": "세션을 불러오거나 변경할 수 없습니다. 연결 및 서버 버전을 확인하세요."
+      },
       "activeInvitesTitle": "활성 초대 링크",
       "noInvites": "활성 링크 없음",
       "newInvite": "링크 만들기",

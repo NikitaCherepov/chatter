@@ -1323,6 +1323,15 @@
       "inviteCopied": "¡Copiado!",
       "inviteHint": "Envía este enlace al usuario. Abrirá el panel de la sala y pulsará \"Unirse a la sala\". El enlace caduca en 7 días.",
       "manageInvites": "Enlaces de invitación",
+      "sessions": {
+        "title": "Sesiones en red",
+        "refresh": "Actualizar",
+        "empty": "Aún no hay sesiones",
+        "online": "En línea · {{total}}",
+        "rules": "Reglas del servidor",
+        "confirm": "¿Eliminar esta sesión y sus datos para todos? Se conservará el chat.",
+        "error": "No se pudieron cargar o actualizar las sesiones. Comprueba la conexión y la versión del servidor."
+      },
       "activeInvitesTitle": "Enlaces de invitación activos",
       "noInvites": "No hay enlaces activos",
       "newInvite": "Crear enlace",

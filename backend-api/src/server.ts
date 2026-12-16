@@ -45,7 +45,7 @@ import { runCompletion, runTool, throwIfAborted, withAbort, toolDefinitions, nor
 import { listMacros, getMacroById, getEnabledMacros, createMacro, updateMacro, deleteMacro } from './services/macros.js';
 import { listServers, getServerById, createServer, updateServer, deleteServer, listPolicies, createPolicy, deletePolicy, isAutoApproved, serverHasSudoPassword, listRunbooks, getRunbookById, createRunbook, updateRunbook, deleteRunbook, attachRunbookToServer, listSshKeys, createSshKey, deleteSshKey, buildInstallKeyScript, getSshPublicKey, listPublicRunbooks, getPublicRunbookById, createPublicRunbook, updatePublicRunbook, deletePublicRunbook } from './services/devops.js';
 import { sshTerminals } from './services/terminal.js';
-import { handleRoomSession, disconnectRoomSessions, pruneRoomSessions } from './services/room-sessions.js';
+import { handleRoomSession, disconnectRoomSessions, pruneRoomSessions, listRoomSessions, deleteRoomSession, ROOM_SESSION_LIMIT } from './services/room-sessions.js';
 import { execSshCommand, testSshConnection } from './services/ssh.js';
 import { getPendingConfirmation, deletePendingConfirmation } from './services/devops-confirmations.js';
 import { getPcCommandsSettings, updatePcCommandsSettings, listPcCommandPolicies, createPcCommandPolicy, deletePcCommandPolicy } from './services/pc-commands.js';
@@ -2379,7 +2379,7 @@ const sendChatRoomError = (res: any, err: unknown) => {
   if (['bad_prompt_id', 'bad_agent_order', 'bad_member_order', 'prompt_content_required'].includes(error)) {
     return res.status(400).json({ error });
   }
-  if (['chat_not_found', 'agent_not_found', 'prompt_not_found', 'user_not_found', 'invite_not_found', 'member_not_found'].includes(error)) {
+  if (['chat_not_found', 'agent_not_found', 'prompt_not_found', 'user_not_found', 'invite_not_found', 'member_not_found', 'session_not_found'].includes(error)) {
     return res.status(404).json({ error });
   }
   if (['room_not_created', 'room_has_agents', 'owner_cannot_leave', 'owner_cannot_be_removed'].includes(error)) {
@@ -2544,6 +2544,25 @@ app.patch('/api/v1/chats/:id/room/settings', (req: AuthedRequest, res) => {
   } catch (err) {
     return sendChatRoomError(res, err);
   }
+});
+
+// ── Room sessions ──────────────────────────────────────────────────────────
+
+app.get('/api/v1/chats/:id/room/sessions', (req: AuthedRequest, res) => {
+  const chatId = Number(req.params.id);
+  if (!Number.isSafeInteger(chatId) || chatId <= 0) return res.status(400).json({ error: 'bad_chat_id' });
+  try {
+    return res.json({ sessions: listRoomSessions(accountIdFromRequest(req), chatId), limit: ROOM_SESSION_LIMIT });
+  } catch (err) { return sendChatRoomError(res, err); }
+});
+
+app.delete('/api/v1/chats/:id/room/sessions/:sessionId', (req: AuthedRequest, res) => {
+  const chatId = Number(req.params.id);
+  if (!Number.isSafeInteger(chatId) || chatId <= 0) return res.status(400).json({ error: 'bad_chat_id' });
+  try {
+    deleteRoomSession(accountIdFromRequest(req), chatId, String(req.params.sessionId));
+    return res.json({ ok: true });
+  } catch (err) { return sendChatRoomError(res, err); }
 });
 
 // ── Room invites ───────────────────────────────────────────────────────────
@@ -8692,7 +8711,7 @@ wss.on('connection', (ws, req) => {
       }
 
       if (msg.type === 'room_session') {
-        handleRoomSession(client, msg);
+        await handleRoomSession(client, msg);
       } else if (msg.type === 'terminal') {
         terminals.handle(msg);
       } else if (msg.type === 'chat_send') {

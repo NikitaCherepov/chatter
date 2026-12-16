@@ -1803,6 +1803,15 @@
       "inviteCopied": "Skopiowano!",
       "inviteHint": "Wyślij ten link użytkownikowi. Otworzy panel pokoju i naciśnie „Dołącz do pokoju”. Link wygasa po 7 dniach.",
       "manageInvites": "Linki zaproszeń",
+      "sessions": {
+        "title": "Sesje sieciowe",
+        "refresh": "Odśwież",
+        "empty": "Brak sesji",
+        "online": "Online · {{total}}",
+        "rules": "Reguły serwera",
+        "confirm": "Usunąć sesję i jej dane dla wszystkich? Czat pozostanie.",
+        "error": "Nie udało się wczytać lub zmienić sesji. Sprawdź połączenie i wersję serwera."
+      },
       "activeInvitesTitle": "Aktywne linki zaproszeń",
       "noInvites": "Brak aktywnych linków",
       "newInvite": "Utwórz link",

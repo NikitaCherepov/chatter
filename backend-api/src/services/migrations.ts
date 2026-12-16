@@ -435,6 +435,17 @@ const MIGRATIONS: Migration[] = [
       END;
     `),
   },
+  {
+    name: '0015_room_rules',
+    run: () => db.exec(`
+      ALTER TABLE room_sessions ADD COLUMN session_id TEXT;
+      UPDATE room_sessions SET session_id = lower(hex(randomblob(16)));
+      CREATE UNIQUE INDEX room_session_id ON room_sessions(session_id);
+      ALTER TABLE room_sessions ADD COLUMN rules TEXT;
+      ALTER TABLE room_sessions ADD COLUMN revision INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE room_sessions ADD COLUMN secret_json TEXT;
+    `),
+  },
 ];
 
 /**

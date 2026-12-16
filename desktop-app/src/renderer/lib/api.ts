@@ -780,6 +780,16 @@ export function parseRoomInviteToken(link: string): string | null {
   }
 }
 
+export type RoomSessionInfo = { id: string; name: string; online: number; governed: boolean; revision: number };
+export function listRoomSessions(chatId: number, signal?: AbortSignal) {
+  return apiFetch<{ sessions: RoomSessionInfo[]; limit: number }>(
+    `/api/v1/chats/${chatId}/room/sessions`, { signal }, captureDesktopRequestScope());
+}
+export function deleteRoomSession(chatId: number, id: string) {
+  return apiFetch<{ ok: boolean }>(
+    `/api/v1/chats/${chatId}/room/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' }, captureDesktopRequestScope());
+}
+
 export async function createRoomInvite(chatId: number): Promise<{ invite: RoomInvite }> {
   return apiFetch(`/api/v1/chats/${chatId}/room/invites`, { method: 'POST' });
 }

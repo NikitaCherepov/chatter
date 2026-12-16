@@ -1803,6 +1803,15 @@
       "inviteCopied": "Copiato!",
       "inviteHint": "Invia questo link all'utente. Aprirà il pannello della stanza e premerà \"Unisciti alla stanza\". Il link scade tra 7 giorni.",
       "manageInvites": "Link di invito",
+      "sessions": {
+        "title": "Sessioni di rete",
+        "refresh": "Aggiorna",
+        "empty": "Nessuna sessione",
+        "online": "Online · {{total}}",
+        "rules": "Regole del server",
+        "confirm": "Eliminare la sessione e i dati per tutti? La chat verrà conservata.",
+        "error": "Impossibile caricare o modificare le sessioni. Verifica la connessione e la versione del server."
+      },
       "activeInvitesTitle": "Link di invito attivi",
       "noInvites": "Nessun link attivo",
       "newInvite": "Crea link",

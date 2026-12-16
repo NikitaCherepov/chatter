@@ -1803,6 +1803,15 @@
       "inviteCopied": "Zkopírováno!",
       "inviteHint": "Pošlete tento odkaz uživateli. Otevře panel místnosti a stiskne \"Připojit se k místnosti\". Odkaz vyprší za 7 dní.",
       "manageInvites": "Odkazy na pozvánky",
+      "sessions": {
+        "title": "Síťové relace",
+        "refresh": "Obnovit",
+        "empty": "Zatím žádné relace",
+        "online": "Online · {{total}}",
+        "rules": "Pravidla serveru",
+        "confirm": "Smazat relaci a její data všem? Chat zůstane zachován.",
+        "error": "Relace nelze načíst nebo upravit. Zkontrolujte připojení a verzi serveru."
+      },
       "activeInvitesTitle": "Aktivní odkazy na pozvánky",
       "noInvites": "Žádné aktivní odkazy",
       "newInvite": "Vytvořit odkaz",

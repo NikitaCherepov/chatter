@@ -2146,6 +2146,15 @@
       "inviteCopied": "Copied!",
       "inviteHint": "Send this link to the user. They open the room panel and press \"Join room\". Link expires in 7 days.",
       "manageInvites": "Invite links",
+      "sessions": {
+        "title": "Network sessions",
+        "refresh": "Refresh",
+        "empty": "No sessions yet",
+        "online": "Online · {{total}}",
+        "rules": "Server rules",
+        "confirm": "Delete this session and its data for everyone? The chat will stay.",
+        "error": "Could not load or update sessions. Check the connection and server version."
+      },
       "activeInvitesTitle": "Active invite links",
       "noInvites": "No active links",
       "newInvite": "Create link",

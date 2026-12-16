@@ -1323,6 +1323,15 @@
       "inviteCopied": "Kopiert!",
       "inviteHint": "Senden Sie diesen Link an den Benutzer. Er öffnet das Raum-Panel und drückt \"Raum beitreten\". Der Link läuft in 7 Tagen ab.",
       "manageInvites": "Einladungslink",
+      "sessions": {
+        "title": "Netzwerksitzungen",
+        "refresh": "Aktualisieren",
+        "empty": "Noch keine Sitzungen",
+        "online": "Online · {{total}}",
+        "rules": "Serverregeln",
+        "confirm": "Sitzung und Daten für alle löschen? Der Chat bleibt erhalten.",
+        "error": "Sitzungen konnten nicht geladen oder geändert werden. Verbindung und Serverversion prüfen."
+      },
       "activeInvitesTitle": "Aktive Einladungslink",
       "noInvites": "Keine aktiven Links",
       "newInvite": "Link erstellen",

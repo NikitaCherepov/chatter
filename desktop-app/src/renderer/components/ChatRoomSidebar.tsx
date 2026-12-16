@@ -1,5 +1,6 @@
 import { useChatWindow } from '../lib/chat-window-context';
 import { Loader } from './Loader';
+import { RoomSessions } from './RoomSessions';
 import React, { useEffect, useState } from 'react';
 import { DndContext, DragOverlay, closestCenter, useDraggable, useDroppable, type DragEndEvent } from '@dnd-kit/core';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -579,6 +580,7 @@ export function ChatRoomSidebar({
                       {t('chat.room.manageInvites')}
                     </button>
                   )}
+                  {isRoomAdmin && chatId && user && <RoomSessions key={chatId} chatId={chatId} userId={user.id} />}
                 </div>
               </div>
               {isRoomAdmin && (

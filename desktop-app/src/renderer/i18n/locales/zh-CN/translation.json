@@ -1323,6 +1323,15 @@
       "inviteCopied": "已复制！",
       "inviteHint": "将此链接发送给用户。他们打开房间面板并点击“加入房间”。链接7天后过期。",
       "manageInvites": "邀请链接",
+      "sessions": {
+        "title": "网络会话",
+        "refresh": "刷新",
+        "empty": "暂无会话",
+        "online": "在线 · {{total}}",
+        "rules": "服务器规则",
+        "confirm": "删除所有成员的此会话及其数据？聊天将保留。",
+        "error": "无法加载或修改会话。请检查连接和服务器版本。"
+      },
       "activeInvitesTitle": "有效邀请链接",
       "noInvites": "无有效链接",
       "newInvite": "创建链接",

@@ -177,7 +177,7 @@ const requireRoom = (userId: number, chatId: number) => {
   return access;
 };
 
-const requireRoomAdmin = (userId: number, chatId: number) => {
+export const requireRoomAdmin = (userId: number, chatId: number) => {
   const access = requireRoom(userId, chatId);
   if (access.member.role !== 'admin') throw new Error('forbidden');
   return access;

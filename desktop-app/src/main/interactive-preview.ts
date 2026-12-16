@@ -7,9 +7,9 @@ import { parseSurfacePlacement, parseToolPlacement, type SurfacePlacement, type 
 import { ThemeWidgetSlots } from './theme-widget-slots';
 import type { ThemeToolHosts } from './theme-tool-hosts';
 import { BrowserWindow, session, net, View, WebContentsView, type WebContents, type Session } from 'electron';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import type { AppearanceProject } from './appearance-project';
+import { compileAppearanceProject, type AppearanceProject } from './appearance-project';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { interactiveContentSecurityPolicy, INTERACTIVE_SCHEME, interactiveDocument, validateInteractiveInput } from './interactive-document';
@@ -242,6 +242,7 @@ export class InteractivePreviews {
     contents.on('will-frame-navigate', event => event.preventDefault());
     contents.on('will-redirect', event => event.preventDefault());
     contents.on('will-attach-webview', event => event.preventDefault());
+    let ruleBundle: { rules: string; ruleHash: string } | undefined;
     contents.on('ipc-message', (event, channel, value) => {
       if (!entry.appearance || event.senderFrame !== contents.mainFrame || !this.entries.has(id)) return;
       if(sample&&!['appearance-shell:ready','appearance-shell:failed','appearance-shell:diagnostic'].includes(channel)){
@@ -270,7 +271,32 @@ export class InteractivePreviews {
           return;
         }
         if (!boundedCustomToolJson(value)) return;
-        owner.send('interactive-preview:room-session', id, value);
+        if (value.action === 'join') {
+          // The shell cannot inject an arbitrary program through IPC. Compile the installed file once.
+          const { name, schema, create, chatId, scopeId } = value;
+          const join = { id: value.id, action: 'join', name, schema, create, chatId, scopeId };
+          if (Object.values(schema ?? {}).some((field: any) => field?.write === 'server')) {
+            try {
+              if (!ruleBundle) {
+                const source = input.project?.files['server.ts'];
+                if (!source || Buffer.byteLength(source) > 49152) throw Error();
+                const { compiled, diagnostics } = compileAppearanceProject({
+                  entry: 'server.ts', files: { 'server.ts': source },
+                }, require('typescript'));
+                const rules = compiled['server.ts'];
+                if (diagnostics.length || !rules || Buffer.byteLength(rules) > 49152) throw Error();
+                ruleBundle = { rules, ruleHash: createHash('sha256').update(rules).digest('hex') };
+              }
+              Object.assign(join, { ruleHash: ruleBundle.ruleHash },
+                state?.room?.canManage && create ? { rules: ruleBundle.rules } : {});
+            } catch {
+              contents.send('appearance-shell:room-session', { id: value.id, scopeId, chatId,
+                notice: { action: 'closed', error: 'session_rules_missing' } });
+              return;
+            }
+          }
+          owner.send('interactive-preview:room-session', id, join);
+        } else owner.send('interactive-preview:room-session', id, value);
         return;
       }
       if (channel === 'appearance-shell:widget-place') {
