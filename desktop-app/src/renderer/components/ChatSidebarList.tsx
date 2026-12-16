@@ -10,7 +10,7 @@ import {
   type DragStartEvent,
 } from '@dnd-kit/core';
 import type { ChatFolder, ChatInfo } from '../lib/api';
-import type { ChatSectionPages } from '../lib/chat-sidebar-service';
+import { CHAT_LIST_PAGE_SIZE, type ChatSectionPages } from '../lib/chat-sidebar-service';
 import { groupChatsByActivity, activityGroupCounts } from '../lib/chat-date-groups';
 import { useChatDraft, type DesktopChatAtom } from '../lib/desktop-chat-view';
 import { ChatDraftInput } from './ChatDraft';
@@ -105,6 +105,34 @@ function DroppableFolder({
     >
       {children}
     </div>
+  );
+}
+
+function FolderChats({ children }: { children: React.ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+
+  const limitTravel = () => {
+    const list = ref.current;
+    const viewport = list?.closest(`.${s.sidebarContentBody}`);
+    if (!list || !viewport) return;
+    // Let Motion measure "auto" only as far as the visible bottom of the sidebar.
+    const available = viewport.getBoundingClientRect().bottom - list.getBoundingClientRect().top;
+    list.style.maxHeight = `${Math.max(0, Math.ceil(available))}px`;
+  };
+
+  return (
+    <motion.div
+      ref={ref}
+      className={s.demoFolderChats}
+      initial={{ height: 0, opacity: 0 }}
+      animate={{ height: 'auto', opacity: 1 }}
+      exit={{ height: 0, opacity: 0 }}
+      transition={{ duration: 0.15 }}
+      onAnimationStart={limitTravel}
+      onAnimationComplete={() => ref.current?.style.removeProperty('max-height')}
+    >
+      {children}
+    </motion.div>
   );
 }
 
@@ -249,12 +277,14 @@ export const ChatSidebarList = memo(function ChatSidebarList({
     }
   };
 
-  const renderSidebarChat = (chat: ChatInfo, nested = false) => (
+  // Show the first page immediately, even while the folder animates from zero height.
+  const renderSidebarChat = (chat: ChatInfo, index: number, nested = false) => (
     <VirtualRow
       key={chat.id}
       id={`chat-${chat.id}`}
       revision={chat}
-      className={s.sidebarVirtualRow}
+      estimatedHeight={index >= CHAT_LIST_PAGE_SIZE ? 'auto' : undefined}
+      className={getUnread(chat.id) > 0 ? `${s.sidebarVirtualRow} ${s.sidebarVirtualRowUnread}` : s.sidebarVirtualRow}
       keepMounted={
         chat.id === viewChatId ||
         chat.id === renamingChatId ||
@@ -508,14 +538,8 @@ export const ChatSidebarList = memo(function ChatSidebarList({
                 </div>
                 <AnimatePresence initial={false}>
                   {expanded && (
-                    <motion.div
-                      className={s.demoFolderChats}
-                      initial={{ height: 0, opacity: 0 }}
-                      animate={{ height: 'auto', opacity: 1 }}
-                      exit={{ height: 0, opacity: 0 }}
-                      transition={{ duration: 0.15 }}
-                    >
-                      {folder.chats.map((chat) => renderSidebarChat(chat, true))}
+                    <FolderChats>
+                      {folder.chats.map((chat, index) => renderSidebarChat(chat, index, true))}
                       {folder.chats.length === 0 && folder.chat_count === 0 && (
                         <div className={s.demoEmptyFolder}>
                           {t('chat.sidebar.folders.dropChat')}
@@ -531,7 +555,7 @@ export const ChatSidebarList = memo(function ChatSidebarList({
                         }
                         onVisible={() => void loadChatSection(folder.id)}
                       />
-                    </motion.div>
+                    </FolderChats>
                   )}
                 </AnimatePresence>
               </div>
@@ -555,7 +579,7 @@ export const ChatSidebarList = memo(function ChatSidebarList({
                   </span>
                   {dateGroupCounts && <span>{dateGroupCounts[group.key] ?? 0}</span>}
                 </div>
-                {group.chats.map((chat) => renderSidebarChat(chat))}
+                {group.chats.map((chat, index) => renderSidebarChat(chat, index))}
               </React.Fragment>
             ))}
             {unfiledChats.length === 0 && unfiledChatCount === 0 && (

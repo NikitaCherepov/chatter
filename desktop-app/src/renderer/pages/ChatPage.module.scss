@@ -1057,6 +1057,16 @@
 .sidebarVirtualRow {
   // Match the existing collapsed vertical margins, including empty row shells.
   margin: 3px 0;
+
+  // Reserve the title and timestamp line boxes until VirtualRow measures the chat.
+  &[data-virtual-row-placeholder] {
+    &::before, &::after {
+      display: block;
+      content: '\00a0';
+    }
+
+    &.sidebarVirtualRowUnread::before { min-height: 18px; }
+  }
 }
 
 .demoDraggableChat {
@@ -1199,9 +1209,13 @@
   flex-direction: column;
 }
 
+.chatItem, .sidebarVirtualRow[data-virtual-row-placeholder] {
+  padding-block: calc(12px * var(--appearance-density, 1));
+}
+
 .chatItem {
   position: relative;
-  padding: calc(12px * var(--appearance-density, 1)) calc(16px * var(--appearance-density, 1));
+  padding-left: calc(16px * var(--appearance-density, 1));
   padding-right: calc(42px * var(--appearance-density, 1));
   cursor: pointer;
   margin: 3px 10px;
@@ -1445,10 +1459,13 @@
   color: var(--accent) !important;
 }
 
+.chatItemTitle, .sidebarVirtualRow[data-virtual-row-placeholder]::before {
+  font-size: calc(13px * var(--appearance-ui-scale, 1));
+}
+
 .chatItemTitle {
   flex: 1;
   min-width: 0;
-  font-size: calc(13px * var(--appearance-ui-scale, 1));
   font-weight: 500;
   color: var(--text-primary);
   overflow: hidden;
@@ -1456,7 +1473,7 @@
   white-space: nowrap;
 }
 
-.chatItemTime {
+.chatItemTime, .sidebarVirtualRow[data-virtual-row-placeholder]::after {
   font-size: calc(11px * var(--appearance-ui-scale, 1));
   color: var(--text-muted);
   margin-top: 4px;
@@ -1813,8 +1830,9 @@
 .layout[data-layout-column='wide'] { --chat-layout-inset: 6%; }
 
 .layout[data-layout-density='compact'] {
-  .chatItem { padding-block: calc(6px * var(--appearance-density, 1)); margin-block: 1px; }
-  .chatItemTime { margin-top: 2px; }
+  .chatItem { margin-block: 1px; }
+  .chatItem, .sidebarVirtualRow[data-virtual-row-placeholder] { padding-block: calc(6px * var(--appearance-density, 1)); }
+  .chatItemTime, .sidebarVirtualRow[data-virtual-row-placeholder]::after { margin-top: 2px; }
 }
 
 .layout[data-layout-messages='bubbles'] .messageGroupAssistant {

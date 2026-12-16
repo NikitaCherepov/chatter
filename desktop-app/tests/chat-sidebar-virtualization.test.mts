@@ -102,7 +102,16 @@ function Sidebar() {
   });
   window.folderSurface = () => document.querySelector('.' + s.demoFolderActions + ' .' + s.contextMenu);
   window.menuChat = id => flushSync(() => setContextMenuChatId(id));
-  window.toggleFolder = id => flushSync(() => folderHeader(id).click());
+  window.toggleFolder = id => {
+    const header = folderHeader(id);
+    flushSync(() => header.click());
+    const list = header.parentElement.querySelector('.' + s.demoFolderChats);
+    const available = sidebarScrollRef.current.getBoundingClientRect().bottom - list.getBoundingClientRect().top;
+    return {
+      capped: Math.abs(parseFloat(getComputedStyle(list).maxHeight) - available) < 1,
+      rows: list.querySelectorAll('[aria-roledescription=draggable]').length,
+    };
+  };
   window.narrowSidebar = () => flushSync(() => setWidth(230));
   window.searchSidebar = () => flushSync(() => {setWidth(300);setSearching(true);});
   window.pendingResult = pendingMessageJumpRef;
@@ -199,12 +208,15 @@ app.whenReady().then(async () => {
   await until('!window.folderSurface()');
   await motionPreference('no-preference');
   wc.debugger.detach();
-  await js('window.toggleFolder(1)');
+  const closing = await js('window.toggleFolder(1)');
+  assert.ok(closing.capped,'collapse must start at the visible bottom of the sidebar');
   await wc.capturePage();
   await until('document.querySelectorAll("." + window.classes.demoFolderChats).length === 4');
   const collapsed = await metrics();
   assert.equal(collapsed.height,collapsedBaseline.height,'folder collapse must keep its original animation/layout');
-  await js('window.toggleFolder(1)');
+  const opening = await js('window.toggleFolder(1)');
+  assert.ok(opening.capped,'expansion must animate only the visible part of a long folder');
+  assert.ok(opening.rows > 1 && opening.rows < 45,'opening a folder should show the first chats without mounting every draggable row');
   await wc.capturePage();
   await until('document.querySelectorAll("." + window.classes.demoFolderChats).length === 5 && document.querySelector("[data-sidebar-scroll]").scrollHeight === ' + baseline.height);
   await js('window.jumpToChat(3)');
