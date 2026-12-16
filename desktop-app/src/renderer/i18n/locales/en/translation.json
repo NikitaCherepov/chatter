@@ -206,6 +206,47 @@
     }
   },
   "appearance": {
+    "library": {
+      "local": "On device",
+      "mine": "My backups",
+      "catalog": "Shared",
+      "upload": "Upload to server",
+      "newCopy": "Upload a separate copy",
+      "update": "Update server copy",
+      "publish": "Publish",
+      "republish": "Update publication",
+      "unpublish": "Unpublish",
+      "remove": "Delete from server",
+      "download": "Save as draft",
+      "refresh": "Refresh list",
+      "more": "Show more",
+      "published": "Published",
+      "outdated": "An earlier version is public",
+      "private": "Private",
+      "downloaded": "On this device",
+      "newVersion": "Another version is available",
+      "anonymous": "Author",
+      "usage": "{{used}} of {{limit}} used · {{archive}} per ZIP · {{count}} of {{max}} published",
+      "catalogHint": "Themes from this server. Each download creates an independent draft that the author cannot change.",
+      "noPublic": "No shared themes yet. Publish one from My backups.",
+      "noPrivate": "Go to On device and choose Upload to server in a theme’s menu.",
+      "uploadHelp": "Save a private copy with its code and assets? Drafts and personal files from theme storage stay on this device.",
+      "updateHelp": "Replace your backup with this saved version? The publication and other users’ copies stay unchanged.",
+      "publishHelp": "All server users will see your name and can download the theme, including its code and assets. Check for private data first.",
+      "republishHelp": "All server users will be able to download this version, including its code and assets. Existing downloads will stay unchanged.",
+      "unpublishHelp": "The theme will leave the shared catalog. Your backup and existing downloads will remain.",
+      "removeHelp": "Delete this backup and its publication? Copies on devices will be kept.",
+      "downloadHelp": "This will create a new draft. Themes can contain code. Review the source before running it. Your current theme will remain active.",
+      "errors": {
+        "theme_quota": "Not enough storage. Delete unused backups or unpublish an older version.",
+        "theme_oversize": "The theme ZIP exceeds 20 MiB.",
+        "theme_public_limit": "You already have 10 public themes. Unpublish one first.",
+        "theme_changed": "The backup changed or was deleted. Get the latest version or upload a separate copy.",
+        "theme_missing": "This version is no longer available. Refresh the list.",
+        "theme_invalid": "Could not validate this ZIP. Check the project files and save the background inside the theme.",
+        "upgrade": "Update your Chatter server to use the theme library. Local themes remain available."
+      }
+    },
     "pauseSpeech": "Pause speech",
     "resumeSpeech": "Resume speech",
     "reviewConfirmation": "Review request",
@@ -3220,6 +3261,9 @@
   },
   "themePackages": {
     "title": "Additional libraries",
+    "disabled": "Library downloads are off.",
+    "goToSetting": "Go to setting",
+    "enableHint": "Library downloads are off. If this theme hasn't been prepared on this device yet, turn on “Allow downloading additional libraries” in Themes settings.",
     "allow": "Allow downloading additional libraries",
     "help": "Themes and widgets can use extra browser libraries from npm. Chatter prepares and caches them before previewing. Built-in libraries are always available. Turning this off keeps already prepared projects working."
   }

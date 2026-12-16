@@ -8,7 +8,7 @@ const { LocalAppearanceStore, openAppearanceWorkspace, saveAppearanceLocation, c
 const { newAppearance, parseAppearanceProfile, APPEARANCE_CAPABILITIES } = require('../src/main/appearance-schema.ts');
 const { compileAppearanceProject } = require('../src/main/appearance-project.ts');
 const ts = require('typescript');
-const { zipSync } = require('fflate');
+const { zipSync, unzipSync } = require('fflate');
 const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'chatter-local-themes-'));
 try {
   const directory = path.join(temporary, 'themes');
@@ -214,6 +214,12 @@ try {
   assert.ok(fs.existsSync(path.join(imageDirectory, imageManifest.background.image)));
   const bundle = store.exportBundle('with-image');
   const receiver = new LocalAppearanceStore(path.join(temporary, 'receiver'));
+  fs.writeFileSync(path.join(imageDirectory, 'private.txt'), 'not part of the project');
+  const serverZip = store.exportBundle('with-image', { server: { revision: imageManifest.revision } });
+  assert.deepEqual(Object.keys(unzipSync(serverZip)).sort(), [imageManifest.background.image, 'theme.json']);
+  assert.throws(() => store.exportBundle('with-image', { server: { revision: 0 } }), /appearance_conflict/);
+  const cloudImage = receiver.importBundle(serverZip);
+  assert.deepEqual(receiver.readImage(new URL(cloudImage.background.image).pathname.slice(1)), pixel);
   const imported = receiver.importBundle(bundle);
   assert.notEqual(imported.id, 'with-image');
   assert.equal(imported.revision, 0);

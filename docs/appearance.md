@@ -1,5 +1,15 @@
 # Desktop appearances
 
+## Server library
+
+The local gallery remains available offline. In Settings → Themes, use a saved theme’s menu to upload a private ZIP to the current account. Use **My backups** on another device to download it into a new local draft. Saving or activating an appearance locally makes no network writes to the library. Upload and replacement are explicit. A stale copy cannot overwrite a newer server version.
+
+Publishing shares the chosen version, its preview, project sources, assets, README and the author's display name with signed-in users on this server. Check the source and assets for secrets before publishing. The gallery shows a static demo thumbnail or palette. Downloading never activates a project. Review it before previewing or applying it. Personal theme storage, user-selected runtime files, drafts, editor declarations and prior revisions are excluded from server uploads.
+
+Updating a private copy leaves the public version unchanged until **Update publication**. Recipients can download a new independent draft. Unpublishing or deleting a backup leaves downloaded copies on their devices. Limits are 20 MiB per ZIP, 100 MiB per account and 10 concurrent publications. A snapshot shared between the private and public lists counts once. When the versions differ, both ZIPs count until the older publication is replaced or withdrawn.
+
+Local themes, backups and public versions show an **npm** badge for additional dependencies declared in `package.json`. Hover or focus the badge to see exact versions. With library downloads off, these previews appear in grayscale. You can still download a draft and use a previously prepared theme. Only the local **Allow downloading additional libraries** switch controls new downloads.
+
 ## Local storage and migration
 
 Desktop themes belong to the local app installation, independently of accounts and servers. The default directory is Electron userData/themes. Settings show the actual path and can copy the complete workspace to a different empty directory, or reopen an existing local workspace. The original directory is retained. The selected location is stored in theme-location.json as a single directory; .workspace.json identifies the local image origin, without user or server IDs. Older .scope.json markers remain readable for compatibility, without ownership checks.

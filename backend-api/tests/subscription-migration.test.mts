@@ -81,6 +81,7 @@ assert.deepEqual(second.applied, [
   '0010_persona_imports',
   '0011_sillytavern_chat_imports',
   '0012_chat_message_variants',
+  '0013_theme_library',
 ]);
 
 const subscription = db.prepare(`

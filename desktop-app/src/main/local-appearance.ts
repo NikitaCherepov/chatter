@@ -666,9 +666,22 @@ export class LocalAppearanceStore {
     }
     return this.load();
   }
-  exportBundle(id: string, options: { allowDraft?: boolean } = {}): Uint8Array {
+  exportBundle(id: string, options: { allowDraft?: boolean; server?: { revision: number; thumbnail?: string } } = {}): Uint8Array {
     if (!validId(id)) throw new Error('appearance_invalid');
     const record = this.index().records[id];
+    if (record && options.server) {
+      const profile = this.readProject(record.current);
+      if (profile.revision !== options.server.revision) throw Error('appearance_conflict');
+      // Share only the saved project. SDK declarations and editor configuration are regenerated on import.
+      const files = new Set(['theme.json', 'README.md', ...Object.keys(profile.shell?.files ?? {}),
+        ...Object.keys(profile.shell?.assets ?? {})]);
+      if (profile.background.image.startsWith('chatter-theme:'))
+        files.add('assets/' + new URL(profile.background.image).pathname.slice(1));
+      const cover = options.server.thumbnail;
+      return this.packDirectory(record.current, files,
+        typeof cover === 'string' && cover.startsWith('data:image/webp;base64,') && cover.length <= 350_000
+          ? Buffer.from(cover.split(',')[1], 'base64') : undefined);
+    }
     if (record) return this.packDirectory(record.current);
     if (!options.allowDraft) throw new Error('appearance_not_found');
     const profile = this.readDraft(id);
@@ -681,7 +694,7 @@ export class LocalAppearanceStore {
       fs.rmSync(this.location(staging), { recursive: true, force: true });
     }
   }
-  private packDirectory(directory: string): Uint8Array {
+  private packDirectory(directory: string, include?: Set<string>, thumbnail?: Buffer): Uint8Array {
     const files: Record<string, Uint8Array> = {};
     let total = 0;
     const walk = (folder: string) => {
@@ -694,6 +707,7 @@ export class LocalAppearanceStore {
           walk(file);
           continue;
         }
+        if (include && !include.has(file)) continue;
         const target = this.location(directory + '/' + file),
           size = fs.statSync(target).size;
         total += size;
@@ -703,6 +717,7 @@ export class LocalAppearanceStore {
       }
     };
     walk('');
+    if (thumbnail?.length) files['preview.webp'] = thumbnail;
     return zipSync(files, { level: 6 });
   }
   importBundle(data: Uint8Array, options: {

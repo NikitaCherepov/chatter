@@ -33,6 +33,16 @@ export async function localAppearance(
     throw new Error(message);
   }
 }
+export const themePackagesKey = ['appearance-packages'] as const;
+export function useThemePackageSettings() {
+  return useQuery({
+    queryKey: themePackagesKey,
+    queryFn: () => localAppearance('package-settings') as Promise<{ downloadsAllowed: boolean }>,
+    staleTime: 30_000,
+    networkMode: 'always',
+  });
+}
+
 export async function fetchAppearance(
   fallbackLegacy?: unknown,
   migrateLegacy = true,

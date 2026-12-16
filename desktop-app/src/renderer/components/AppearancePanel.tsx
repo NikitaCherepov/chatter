@@ -4,7 +4,8 @@ import { Icon } from './Icon';
 import { AnimatedCollapse } from './AnimatedDisclosure';
 import menuStyle from './TextContextMenu.module.scss';
 import { useTranslation } from 'react-i18next';
-import { useAppearance } from '../lib/appearance-service';
+import { useAppearance, useThemePackageSettings } from '../lib/appearance-service';
+import { ThemePackageNotice } from './ThemePackageNotice';
 import {
   APPEARANCE_FONTS,
   APPEARANCE_MOTION_PRESETS,
@@ -32,6 +33,9 @@ import { Select } from './Select';
 import Slider from './Slider';
 import { AppearanceShellEditor } from './AppearanceShellEditor';
 import { ThemeCover, useWarmThemeCovers } from './ThemeCover';
+import { SegmentedControl } from './SegmentedControl';
+import { ThemeLibrary } from './ThemeLibrary';
+import { useThemeLibrary, type ThemeView } from '../lib/theme-library';
 import { VirtualRow } from './VirtualRows';
 import { validateAppearanceCode as validateShell } from '../lib/appearance-validation';
 import a from './SettingsModal.module.scss';
@@ -115,7 +119,7 @@ function ThemeActions({ label, children }: { label: string; children: () => Reac
   }
   return <>
     <button ref={trigger} type="button" className={s.moreButton} title={label} aria-label={label}
-      aria-controls={id} aria-expanded={open} {...{ popovertarget: id }}>
+      aria-controls={id} aria-expanded={open} popoverTarget={id}>
       <svg viewBox="0 0 20 20" width="18" height="18" fill="currentColor" aria-hidden="true">
         <circle cx="4" cy="10" r="1.5" /><circle cx="10" cy="10" r="1.5" /><circle cx="16" cy="10" r="1.5" />
       </svg>
@@ -238,9 +242,11 @@ export function AppearancePanel({ initialDraft, onShellPreview }: {
     query = useAppearance(),
     state = query.data ?? DEFAULT_APPEARANCE;
   useWarmThemeCovers(state.profiles, STANDARD_SAMPLE);
+  const downloadsDisabled = useThemePackageSettings().data?.downloadsAllowed === false;
   const [draft, setDraft] = useState<AppearanceProfile | null>(() => initialDraft ? structuredClone(initialDraft) : null),
-    [error, setError] = useState(''),
+    [failure, setError] = useState(''),
     [uploading, setUploading] = useState(false);
+  const error = failure === 'themePackages.enableHint' ? downloadsDisabled && t(failure) : failure;
   const editor = useRef<HTMLDivElement>(null);
   const currentDraft = useRef(draft);
   currentDraft.current = draft;
@@ -271,6 +277,10 @@ export function AppearancePanel({ initialDraft, onShellPreview }: {
     try {
       await fn();
     } catch (e: any) {
+      if (/^Additional library downloads (are|were) disabled/.test(e?.message)) {
+        setError('themePackages.enableHint');
+        return;
+      }
       if (Array.isArray(e?.diagnostics)) {
         setError(t('appearance.errors.appearance_build_failed') + '\n' + e.diagnostics
           .map((item: { file: string; line: number; column: number; message: string }) => `${item.file}:${item.line}:${item.column} ${item.message}`).join('\n'));
@@ -290,6 +300,7 @@ export function AppearancePanel({ initialDraft, onShellPreview }: {
       editor.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }),
     );
   };
+  const library = useThemeLibrary(query.workspace, open);
   const importProfile = async (file: File) => {
     await run(async () => {
       if (file.name.toLowerCase().endsWith('.zip')) {
@@ -440,7 +451,14 @@ export function AppearancePanel({ initialDraft, onShellPreview }: {
   return (
     <section className={s.section}>
       <div className={`${rows.group} ${s.galleryHeader}`}>
-        <h3>{t('appearance.title')}</h3>
+        <div className={s.libraryTabs}>
+          <h3>{t('appearance.title')}</h3>
+          <SegmentedControl label={t('appearance.title')} value={library.view}
+            disabled={Boolean(draft) || library.busy}
+            options={['local', 'mine', 'catalog'].map(value => ({ value, label: t('appearance.library.' + value) }))}
+            onChange={value => { setError(''); library.switchView(value as ThemeView); }} />
+        </div>
+        {library.view === 'local' && <>
         <input ref={importFile} type="file" accept=".json,.zip,application/json,application/zip" hidden
           aria-label={t('appearance.import')}
           onChange={event => {
@@ -462,7 +480,10 @@ export function AppearancePanel({ initialDraft, onShellPreview }: {
             {t('appearance.create')}
           </button>
         </div>
+        </>}
       </div>
+      <ThemeLibrary library={library} downloadsDisabled={downloadsDisabled} sample={profile => <AppearanceSample profile={profile} />} />
+      {library.view === 'local' && <>
       {error && !draft && (
         <p role="alert" className={s.error}>
           {error}
@@ -479,6 +500,7 @@ export function AppearancePanel({ initialDraft, onShellPreview }: {
           {() => <article className={s.card} data-active={state.activeId === profile.id}>
             <ThemeCover profile={profile}><AppearanceSample profile={profile} /></ThemeCover>
             <div className={s.name}>{profile.name}</div>
+            <ThemePackageNotice shell={profile.shell} downloadsDisabled={downloadsDisabled} />
             <div className={s.actions}>
               {applyControl(profile.id)}
               <button className={a.cancelBtn} disabled={query.saving} onClick={() => open(profile)}>
@@ -496,6 +518,16 @@ export function AppearancePanel({ initialDraft, onShellPreview }: {
                   })}>{t('appearance.previousVersion')}</button>}
                 <button type="button" className={menuStyle.item} onClick={() => void run(() => exportProfile(profile))}>
                   {t('appearance.export')}
+                </button>
+                {library.ownLink(profile) && <button type="button" className={menuStyle.item}
+                  disabled={library.busy || query.saving || Boolean(draft)}
+                  onClick={() => library.confirm({ kind: 'update', theme: profile, link: library.ownLink(profile)! })}>
+                  {t('appearance.library.update')}
+                </button>}
+                <button type="button" className={menuStyle.item}
+                  disabled={library.busy || query.saving || Boolean(draft)}
+                  onClick={() => library.confirm({ kind: 'upload', theme: profile })}>
+                  {t(library.ownLink(profile) ? 'appearance.library.newCopy' : 'appearance.library.upload')}
                 </button>
                 <button
                   className={menuStyle.item}
@@ -556,6 +588,7 @@ export function AppearancePanel({ initialDraft, onShellPreview }: {
         </LibrarySection></div>}
       </div>
       <p className={s.hint}>{t('appearance.recoveryHint')}</p>
+      </>}
       {draft && (
         <div ref={editor} className={s.editor}>
           <div className={s.heading}>
@@ -570,6 +603,7 @@ export function AppearancePanel({ initialDraft, onShellPreview }: {
               {t('common.cancel')}
             </button>
           </div>
+          <ThemePackageNotice shell={draft.shell} downloadsDisabled={downloadsDisabled} />
           <p className={s.hint}>{t('appearance.help')}</p>
           <AppearanceSample profile={draft} />
           {input(t('appearance.name'), draft.name, (value) => setDraft({ ...draft, name: value }))}

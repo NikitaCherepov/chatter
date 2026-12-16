@@ -391,6 +391,30 @@ const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    name: '0013_theme_library',
+    run: () => db.exec(`
+      CREATE TABLE theme_library (
+        id TEXT PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        current_version TEXT NOT NULL,
+        public_version TEXT,
+        published_at INTEGER
+      );
+      CREATE INDEX theme_owner ON theme_library(user_id);
+      CREATE INDEX theme_catalog ON theme_library(published_at DESC) WHERE public_version IS NOT NULL;
+      CREATE TABLE theme_versions (
+        version TEXT PRIMARY KEY,
+        theme_id TEXT NOT NULL REFERENCES theme_library(id) ON DELETE CASCADE,
+        saved_at INTEGER NOT NULL,
+        name TEXT NOT NULL,
+        preview TEXT NOT NULL,
+        bytes INTEGER NOT NULL,
+        bundle BLOB NOT NULL
+      );
+      CREATE INDEX theme_versions_owner ON theme_versions(theme_id);
+    `),
+  },
 ];
 
 /**

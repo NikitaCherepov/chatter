@@ -202,7 +202,7 @@ ipcMain.handle('themes:manage', async (event, payload: any) => {
     case 'migrate': return store.migrate(payload.legacy, payload.images, payload.imageErrors);
     case 'image': return { image: store.importImage(payload.base64) };
     case 'asset': {const result=store.readAsset(payload.url);return {data:new Uint8Array(result.data).buffer,mimeType:result.mimeType};}
-    case 'export-bundle': return store.exportBundle(payload.id);
+    case 'export-bundle': return store.exportBundle(payload.id, { server: payload.server });
     case 'import-bundle': return store.importBundle(payload.data);
     case 'change': {
       const command = payload.command;

@@ -1,17 +1,22 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { localAppearance } from '../lib/appearance-service';
+import { localAppearance, themePackagesKey, useThemePackageSettings } from '../lib/appearance-service';
 import rows from './RestrictionsSettings.module.scss';
 import switches from './MemoryPopover.module.scss';
 import s from './ThemeEffectsControls.module.scss';
 
 export function ThemePackagesSetting() {
   const { t } = useTranslation(), client = useQueryClient();
-  const queryKey = ['appearance-packages'] as const;
-  const query = useQuery({ queryKey, queryFn: () => localAppearance('package-settings') as Promise<{ downloadsAllowed: boolean }>, staleTime: 30_000 });
+  const query = useThemePackageSettings();
   const change = useMutation({
+    networkMode: 'always',
     mutationFn: (downloadsAllowed: boolean) => localAppearance('set-package-settings', { downloadsAllowed }),
-    onSuccess: value => client.setQueryData(queryKey, value),
+    onSuccess: value => {
+      client.setQueryData(themePackagesKey, value);
+      if (value.downloadsAllowed) void client.invalidateQueries({
+        queryKey: ['theme-cover'], predicate: query => query.state.status === 'error',
+      });
+    },
   });
   const enabled = query.data?.downloadsAllowed ?? false;
   return <section className={`${rows.group} ${s.section}`}>
