@@ -88,8 +88,8 @@ export function WindowMenuButton({ source }: { source: PaneId }) {
 
 const edges = ['left', 'right', 'top', 'bottom'] as const;
 
-export function WindowPicker({ source, closeSlot, dismiss }: {
-  source: PaneId; closeSlot?: () => void; dismiss?: () => void;
+export function WindowPicker({ source, onCollapse, dismiss }: {
+  source: PaneId; onCollapse?: () => void; dismiss?: () => void;
 }) {
   const { t } = useTranslation();
   const { chats, mainId, openIds, detached, widgets, addWindow, creatingPane } = useContext(WindowChoices)!;
@@ -128,7 +128,7 @@ export function WindowPicker({ source, closeSlot, dismiss }: {
   useDndMonitor({
     onDragEnd({ active, over }) { if (active.data.current?.choice && over?.data.current?.edge) dismiss?.(); },
   });
-  const close = t('chatWindows.close');
+  const close = t('common.close');
   return <div className={s.picker} data-window-picker={source}>
     <div className={s.heading}>
       <strong>{t(dismiss ? 'chatWindows.beside' : 'chatWindows.choose')}</strong>
@@ -139,7 +139,7 @@ export function WindowPicker({ source, closeSlot, dismiss }: {
             <i data-side={edge} />
           </button>)}
         </div>)}
-      {closeSlot && <button type="button" className={s.close} title={close} aria-label={close} onClick={closeSlot}>
+      {onCollapse && <button type="button" className={s.close} title={close} aria-label={close} onClick={onCollapse}>
         <Icon name="close" size={15} />
       </button>}
     </div>

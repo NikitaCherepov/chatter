@@ -14,10 +14,10 @@ import { getRoomAvatarClass, getRoomInitial } from './ChatRoomSidebar';
 import { MemoryPopover } from './MemoryPopover';
 import s from '../pages/ChatPage.module.scss';
 
-export function ChatEmptyState({ toolsTrigger, onClose }: { toolsTrigger?: ReactNode; onClose?: () => void }) {
+export function ChatEmptyState({ toolsTrigger }: { toolsTrigger?: ReactNode }) {
   return <div className={s.emptyState}>
     {toolsTrigger && <div className={s.emptyToolsTrigger}>{toolsTrigger}</div>}
-    <WindowPicker source={onClose ? 'empty' : 'main'} closeSlot={onClose} />
+    <WindowPicker source="main" />
   </div>;
 }
 

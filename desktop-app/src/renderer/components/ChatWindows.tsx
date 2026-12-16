@@ -1,6 +1,6 @@
 import { createContext, useContext, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensors, useSensor, pointerWithin, useDndContext, useDndMonitor, useDraggable, useDroppable, type DragEndEvent, type DragStartEvent, type CollisionDetection, type DndMonitorListener } from '@dnd-kit/core';
-import { useReducedMotion } from 'framer-motion';
+import { AnimatePresence, useReducedMotion } from 'framer-motion';
 import { widgetCollisionTargets } from '../lib/widget-arrangement';
 import { ChatWindowContext } from '../lib/chat-window-context';
 import { createPortal } from 'react-dom';
@@ -10,7 +10,8 @@ import { DetachedWindow } from './DetachedWindow';
 import { createWidgetMotion } from '../lib/widget-motion';
 import { useTranslation } from 'react-i18next';
 import { clampRatio, dockPane, isWidgetPane, panes, removePane, replaceNode, swapPanes, windowAreas, type DockTarget, type SnapZone, type PaneId, type Placement, type WindowChoice, type WindowLayout } from '../lib/chat-windows';
-import { WindowChoices, WindowGrip, WindowMenuButton } from './ChatWindowPicker';
+import { WindowChoices, WindowGrip, WindowMenuButton, WindowPicker } from './ChatWindowPicker';
+import { PopoverSurface } from './PopoverSurface';
 import { Icon } from './Icon';
 import s from './ChatWindows.module.scss';
 
@@ -192,7 +193,6 @@ type Props = {
   update: (change: (tree: WindowLayout) => WindowLayout) => void;
   close: (id: PaneId) => void;
   children: ReactNode;
-  empty: ReactNode;
   renderPane: (id: Exclude<PaneId, 'main' | 'empty'>) => ReactNode;
   maximized: PaneId | null;
   maximize: (id: PaneId | null) => void;
@@ -287,7 +287,35 @@ function ChatPane({ id, split, style, short, close, maximize, maximized, childre
   </>;
 }
 
-export function ChatWindows({ tree, mainId, update, close, children, empty, renderPane, maximized, maximize }: Props) {
+function Vacancy({ open, onOpen, onCollapse }: { open: boolean; onOpen: () => void; onCollapse: () => void }) {
+  const { t } = useTranslation();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (open) menu.current?.querySelector('input')?.focus({ preventScroll: true });
+  }, [open]);
+  const collapse = () => {
+    onCollapse();
+    trigger.current?.focus({ preventScroll: true });
+  };
+  return <>
+    <button type="button" ref={trigger} className={s.pick} aria-expanded={open} tabIndex={open ? -1 : 0}
+      aria-label={t('chatWindows.pick')} title={t('chatWindows.pick')} onClick={onOpen}>
+      <Icon name="plus" size={20} />
+    </button>
+    <AnimatePresence initial={false}>
+      {open && <PopoverSurface ref={menu} className={s.picker} onKeyDown={event => {
+        if (event.key !== 'Escape' || event.nativeEvent.isComposing || event.currentTarget.querySelector('[data-dragging="true"]')) return;
+        event.stopPropagation();
+        collapse();
+      }}>
+        <WindowPicker source="empty" onCollapse={collapse} />
+      </PopoverSurface>}
+    </AnimatePresence>
+  </>;
+}
+
+export function ChatWindows({ tree, mainId, update, close, children, renderPane, maximized, maximize }: Props) {
   const { t } = useTranslation();
   const frame = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
@@ -303,8 +331,8 @@ export function ChatWindows({ tree, mainId, update, close, children, empty, rend
   const detached = useContext(WindowChoices)?.detached;
   const mounted = useMemo(() => [...ids, ...(detached ?? []).filter(id => typeof id === 'string' && !ids.includes(id))], [ids, detached]);
   // Pointer moves only change geometry. Keep chat subtrees out of the resize loop.
-  const contents = useMemo(() => new Map(mounted.map(id => [id, id === 'main' ? children : id === 'empty' ? empty : renderPane(id)])),
-    [mounted, children, empty, renderPane]);
+  const contents = useMemo(() => new Map(mounted.map(id => [id, id === 'main' ? children : id === 'empty' ? null : renderPane(id)])),
+    [mounted, children, renderPane]);
   useLayoutEffect(() => {
     const node = frame.current;
     if (!node || !split) return;
@@ -315,6 +343,12 @@ export function ChatWindows({ tree, mainId, update, close, children, empty, rend
     return () => observer.disconnect();
   }, [split]);
   const { windows, handles, width, height, space } = windowAreas(layout, size.width, size.height);
+  // When one slot is filled, 'space' becomes 'empty'. Never move the old menu's exit there.
+  const vacancies = space ? 2 : ids.includes('empty') ? 1 : 0;
+  const [pickerFor, setPickerFor] = useState<number>();
+  useLayoutEffect(() => setPickerFor(undefined), [vacancies]);
+  const collapse = () => setPickerFor(undefined);
+  const reveal = () => setPickerFor(vacancies);
   const closeVacancy = (id: 'main' | 'empty' | 'space') => (
     <div className={`${s.controls} ${s.vacancyControls}`}>
       <button type="button" aria-label={t('chatWindows.closePanel')} title={t('chatWindows.closePanel')}
@@ -332,12 +366,10 @@ export function ChatWindows({ tree, mainId, update, close, children, empty, rend
       {!mainId && tree === 'main' && !maximized && <Drop paneId="main" edge="fill" />}
       {space && !maximized && <div className={s.space}
         style={{ left: space.x, top: space.y, width: space.width, height: space.height }}>
-        <button type="button" aria-label={t('chatWindows.pick')} title={t('chatWindows.pick')}
-          onClick={() => update(current => swapPanes(current, 'empty', 'space'))}>
-          <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
-            <path d="M10 3v14M3 10h14" />
-          </svg>
-        </button>
+        <Vacancy open={false} onCollapse={collapse} onOpen={() => {
+          update(current => swapPanes(current, 'empty', 'space'));
+          reveal();
+        }} />
         {closeVacancy('space')}
         <Drop paneId="space" edge="fill" />
       </div>}
@@ -346,7 +378,9 @@ export function ChatWindows({ tree, mainId, update, close, children, empty, rend
         return <ChatPane key={id} id={id} split={split} maximized={maximized} maximize={maximize} close={close}
           short={!!rect && rect.height < 500}
           style={rect && { left: rect.x, top: rect.y, width: rect.width, height: rect.height }}>
-          {contents.get(id)}
+          {id === 'empty'
+            ? <Vacancy key={vacancies} open={pickerFor === vacancies} onCollapse={collapse} onOpen={reveal} />
+            : contents.get(id)}
           {split && (id === 'empty' || (id === 'main' && !mainId)) && closeVacancy(id)}
         </ChatPane>;
       })}

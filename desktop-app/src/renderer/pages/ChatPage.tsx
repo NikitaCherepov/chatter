@@ -48,7 +48,6 @@ import { RoomStreamState } from '../lib/room-stream-state';
 import { createChatAtom } from '../lib/desktop-chat-view';
 import { ChatWindowDrag, ChatWindows } from '../components/ChatWindows';
 import { OpenActivity, type ActivityPin } from '../components/ActivityPaneContext';
-import { ChatEmptyState } from '../components/ChatConversationHeader';
 import { WindowChoices } from '../components/ChatWindowPicker';
 import { isTabPane, availablePlacements } from '../lib/chat-windows';
 import { onBrowserPlacement, preferredTabEdge } from '../lib/browser-placement';
@@ -691,7 +690,6 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
           />
         )}
       <ChatWindows tree={windows} mainId={viewChatId} update={setWindows} close={closeWindow}
-        empty={vacant && <ChatEmptyState onClose={() => closePane('empty')} />}
         maximized={maximized && (toolKind(maximized) || openIds.includes(maximized)) ? maximized : null} maximize={maximize}
         renderPane={id => isWidgetPane(id) ? <WidgetPane id={id} scope={widgets.scope} toolsTrigger={!hasMain ? toolsTrigger : null} />
           : isTabPane(id) ? <BrowserPane tabId={Number(id.slice(4))}

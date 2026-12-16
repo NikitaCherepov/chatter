@@ -1,3 +1,5 @@
+@use '../styles/motion';
+
 .frame {
   flex: 1;
   min-width: 0;
@@ -17,6 +19,7 @@
     transition: border-color .16s;
   }
   .pane:focus-within::after { border-color: var(--text-hint); }
+  .pane[data-chat-pane='empty']:has(.pick[aria-expanded='false'])::after { border-color: transparent; }
 }
 .surface {
   display: flex;
@@ -89,14 +92,38 @@
   position: absolute;
   padding: 3px;
   box-sizing: border-box;
-  > button {
-    display: grid; place-items: center;
-    width: 100%; height: 100%;
-    background: transparent; color: var(--text-hint);
-    border: 1px dashed var(--border-light); border-radius: var(--appearance-radius, 9px);
-    cursor: pointer;
-    &:is(:hover, :focus-visible) {
-      color: var(--text-primary); background: var(--bg-modal-hover); border-color: var(--text-hint);
+}
+.pick {
+  display: grid; place-items: center;
+  width: 100%; height: 100%;
+  background: transparent; color: var(--text-hint);
+  border: 1px dashed var(--border-light); border-radius: var(--appearance-radius, 9px);
+  cursor: pointer;
+  &:is(:hover, :focus-visible) {
+    color: var(--text-primary); background: var(--bg-modal-hover); border-color: var(--text-hint);
+  }
+  &[aria-expanded='true'] { opacity: 0; pointer-events: none; }
+  @media (prefers-reduced-motion: no-preference) {
+    transition: opacity 120ms ease-out 90ms, color 140ms ease, background-color 140ms ease;
+    svg { transition: scale 210ms motion.$spring 90ms; }
+    &[aria-expanded='true'] {
+      transition: opacity 80ms ease-in;
+      svg { scale: .4; transition: scale 80ms ease-in; }
+    }
+  }
+}
+.picker {
+  position: absolute;
+  inset: 42px 16px;
+  display: grid; place-items: center;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  @include motion.reveal(0, .18);
+  &[inert] {
+    opacity: 0;
+    pointer-events: none;
+    @media (prefers-reduced-motion: no-preference) {
+      scale: .06;
+      transition: scale 175ms cubic-bezier(.55, 0, .85, .45), opacity 115ms ease-in 60ms;
     }
   }
 }

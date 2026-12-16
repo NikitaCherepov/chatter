@@ -35,7 +35,7 @@
     &:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
     &:disabled { cursor: wait; opacity: .7; }
   }
-  @include motion.reveal(4px);
+  &:not([data-window-picker='empty']) { @include motion.reveal(4px); }
 }
 .heading, .search, .choice, .held, .sides { display: flex; align-items: center; }
 .heading {
