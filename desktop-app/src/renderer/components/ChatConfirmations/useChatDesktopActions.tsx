@@ -22,9 +22,11 @@ import type { ChatLayoutProposal } from '../ChatLayoutPanel';
 import { confirmationCardId, type ConfirmationComposer } from '../ConfirmationCard';
 import { lazyView } from '../LazyView';
 import { WidgetConfirmation } from '../WidgetConfirmation';
+import type { SkillPrompt } from '../SkillConfirmation';
 import { useChatConfirmations } from './useChatConfirmations';
 import type { EmailAttachment } from './types';
 
+const SkillConfirmation = lazyView(() => import('../SkillConfirmation').then(m => m.SkillConfirmation));
 const AppearanceConfirmation = lazyView(() =>
   import('../AppearanceConfirmation').then((m) => m.AppearanceConfirmation),
 );
@@ -65,10 +67,12 @@ export function useChatDesktopActions({
   >([]);
   const [appearanceProposals, setAppearanceProposals] = useState<AppearanceProposal[]>([]);
   const [widgetProposals, setWidgetProposals] = useState<WidgetProposal[]>([]);
+  const [skillProposals, setSkillProposals] = useState<SkillPrompt[]>([]);
   const [layoutProposals, setLayoutProposals] = useState<ChatLayoutProposal[]>([]);
   useEffect(() => {
     setAppearanceProposals([]);
     setWidgetProposals([]);
+    setSkillProposals([]);
     setLayoutProposals([]);
   }, [viewChatId, userId]);
 
@@ -148,6 +152,13 @@ export function useChatDesktopActions({
       }
       return;
     }
+    if (action.action === 'suggest_skill' && action.value) {
+      const value = action.value as SkillPrompt;
+      if (!value.proposal_id || !value.id || !value.version || value.scope !== api.localSkillScope()) return;
+      recordArrival(value.proposal_id);
+      setSkillProposals(items => [...items.filter(item => item.id !== value.id), value]);
+      return;
+    }
     if (action.action === 'suggest_widget' && action.value) {
       const value = action.value as WidgetProposal;
       if (
@@ -222,6 +233,10 @@ export function useChatDesktopActions({
   }, []);
 
   const confirmationCards = [
+    ...skillProposals.map(proposal => (
+      <SkillConfirmation key={proposal.proposal_id} proposal={proposal}
+        onResolved={() => setSkillProposals(items => items.filter(item => item.proposal_id !== proposal.proposal_id))} />
+    )),
     ...layoutProposals.map((proposal) => (
       <ChatLayoutConfirmation
         key={proposal.proposal_id}

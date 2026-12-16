@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
-import type { SkillChange, SkillEntry } from '../../main/local-skills';
+import type { SkillEntry, SkillDraft, SkillChange } from '../../main/local-skills';
+import { SkillChanges } from './SkillChanges';
 import type { SkillFile, SkillPackage } from '../../main/skill-package';
 import { captureDesktopRequestScope, localSkillScope, syncLocalSkills } from '../lib/api';
 import { normalizeSettingsSearch } from '../lib/settings-navigation';
@@ -48,16 +49,33 @@ function SkillCatalog({ scope }: { scope: string }) {
   const [selectedId, setSelectedId] = useState('');
   const [draft, setDraft] = useState<SkillPackage | null>(null);
   const [busy, setBusy] = useState(false);
-  const [deleting, setDeleting] = useState<SkillEntry | null>(null);
+  const [deleting, setDeleting] = useState<SkillEntry | SkillDraft | null>(null);
   const list = useQuery({ queryKey: key, queryFn: () => api.list(scope), retry: false });
+  const saved = useQuery({ queryKey: [...key, 'drafts'], queryFn: () => api.drafts(scope), retry: false });
+  useEffect(() => {
+    const refresh = () => {
+      // The applied/discarded draft no longer exists. Only refetch the two lists.
+      void client.invalidateQueries({ queryKey: ['skills', scope], exact: true });
+      void client.invalidateQueries({ queryKey: ['skills', scope, 'drafts'], exact: true });
+    };
+    window.addEventListener('skills-changed', refresh);
+    return () => window.removeEventListener('skills-changed', refresh);
+  }, [scope, client]);
   const entries = list.data ?? [];
   const search = normalizeSettingsSearch(query);
   const visible = entries.filter(item => normalizeSettingsSearch(item.name + ' ' + item.description).includes(search));
-  const selected = visible.find(item => item.id === selectedId) ?? visible[0];
+  const drafts = (saved.data ?? []).filter(item => normalizeSettingsSearch(item.name).includes(search));
+  const active = drafts.find(item => item.id === selectedId) ?? (!visible.length ? drafts[0] : undefined);
+  const selected = active ? undefined : visible.find(item => item.id === selectedId) ?? visible[0];
+  const pending = saved.data?.find(d => d.replaceId === selected?.id);
+  const review = useQuery({
+    queryKey: [...key, 'review', active?.id], enabled: !!active && !draft, gcTime: 0, retry: false,
+    queryFn: () => api.review(scope, active!.id),
+  });
   const previous = draft && entries.find(item => item.name.toLowerCase() === draft.name.toLowerCase());
   const preview = useQuery({
-    queryKey: [...key, selected?.id], enabled: !!selected && !draft, gcTime: 0, retry: false,
-    queryFn: () => api.preview(scope, selected.id),
+    queryKey: [...key, selected?.id, selected?.revision], enabled: !!selected && !draft, gcTime: 0, retry: false,
+    queryFn: () => api.preview(scope, selected!.id),
   });
 
   async function perform(action: () => Promise<void>) {
@@ -65,8 +83,8 @@ function SkillCatalog({ scope }: { scope: string }) {
     setBusy(true);
     try { await action(); }
     catch (error) {
-      const code = /skill_(invalid|size|missing|multiple|limit|changed)\b/.exec(String(error))?.[1];
-      if (code === 'changed') void list.refetch();
+      const code = /skill_(invalid|size|missing|multiple|changed|draft_exists)\b/.exec(String(error))?.[1];
+      if (code === 'changed') void client.invalidateQueries({ queryKey: key });
       toast.error(t('skills.' + (code || 'failed')));
     } finally { setBusy(false); }
   }
@@ -79,14 +97,25 @@ function SkillCatalog({ scope }: { scope: string }) {
     const updated = await api.change(scope, request);
     if (!current()) return;
     client.setQueryData(key, updated);
-    if (request.action === 'save') {
+    if (request.action === 'save' || request.action === 'stage') {
       setQuery('');
-      setSelectedId(updated.find(item => item.name === request.name)?.id ?? '');
+      const items = request.action === 'stage' ? (await saved.refetch()).data : updated;
+      setSelectedId(items?.find(item => item.name === request.name)?.id ?? '');
       setDraft(null);
+    } else if (request.action === 'apply' || request.action === 'discard') {
+      setSelectedId(updated.find(item => item.name === active?.name)?.id ?? '');
     }
     setDeleting(null);
+    window.dispatchEvent(new CustomEvent('skills-changed', { detail: { scope, id: 'id' in request ? request.id : undefined } }));
     await syncLocalSkills();
   });
+  const edit = (entry: SkillEntry) => perform(async () => {
+    const { result } = await api.manage(scope, { action: 'edit', id: entry.id });
+    await saved.refetch();
+    setQuery('');
+    setSelectedId(String(result.draft_id));
+  });
+  const folder = (id: string) => perform(() => api.folder(scope, id));
 
   if (list.isPending) return <Loader>{t('common.loading')}</Loader>;
   if (list.isError) return <div className={s.empty}>{t('skills.failed')} <button className={shared.cancelBtn} onClick={() => void list.refetch()}>{t('skills.retry')}</button></div>;
@@ -96,18 +125,27 @@ function SkillCatalog({ scope }: { scope: string }) {
       <aside className={s.catalog} aria-label={t('settings.sections.skills')}>
         <button type="button" className={shared.saveBtn} disabled={busy || !!draft} onClick={() => void choose(false)}>{t('skills.import')}</button>
         <button type="button" className={shared.cancelBtn} disabled={busy || !!draft} onClick={() => void choose(true)}>{t('skills.folder')}</button>
-        {!!entries.length && <input type="search" className={shared.fieldInput} aria-label={t('skills.search')} placeholder={t('skills.search')} value={query} onChange={event => setQuery(event.target.value)} />}
+        {!!(entries.length || saved.data?.length) && <input type="search" className={shared.fieldInput} aria-label={t('skills.search')} placeholder={t('skills.search')} value={query} onChange={event => setQuery(event.target.value)} />}
         <div className={s.list}>
+          {saved.isError && <button className={shared.cancelBtn} onClick={() => void saved.refetch()}>{t('skills.retry')}</button>}
+          {!!drafts.length && <div className={styles.skill__group}>{t('skills.drafts')}</div>}
+          {drafts.map(item => <button type="button" key={item.id} disabled={busy || !!draft}
+            aria-pressed={active === item && !draft} className={`${s.item} ${active === item && !draft ? s.active : ''}`}
+            onClick={() => setSelectedId(item.id)}>
+            <Icon name="edit" size={17} />
+            <span><strong title={item.name}>{item.name}</strong><span className={s.meta}>{t(item.replaceId ? 'skills.update' : 'skills.new')}</span></span>
+          </button>)}
+          {!!drafts.length && !!visible.length && <div className={styles.skill__group}>{t('skills.installed')}</div>}
           {visible.map(item => <button type="button" key={item.id} disabled={busy || !!draft}
             aria-pressed={selected === item && !draft} className={`${s.item} ${selected === item && !draft ? s.active : ''}`}
             onClick={() => setSelectedId(item.id)}>
             <Icon name="book" size={17} />
             <span><strong title={item.name}>{item.name}</strong><span className={s.meta}>{t(item.enabled ? 'skills.on' : 'skills.off')}</span></span>
           </button>)}
-          {!!query && !visible.length && <p className={s.empty}>{t('common.nothingFound')}</p>}
+          {!!query && !visible.length && !drafts.length && <p className={s.empty}>{t('common.nothingFound')}</p>}
         </div>
       </aside>
-      <section className={`${s.detail} ${styles.skill}`} key={draft ? 'draft' : selected?.id}>
+      <section className={`${s.detail} ${styles.skill}`} key={draft ? 'draft' : active?.id ?? selected?.id}>
         {draft ? <>
           <h3 className={s.title}>{draft.name}</h3>
           <p className={s.description}>{draft.description}</p>
@@ -115,9 +153,22 @@ function SkillCatalog({ scope }: { scope: string }) {
           {!!draft.skipped && <p className={s.description}>{t('skills.skipped', { count: draft.skipped })}</p>}
           <div className={s.actions}>
             <button type="button" className={shared.saveBtn} disabled={busy} onClick={() => void change({ action: 'save', name: draft.name, files: draft.files, replaceId: previous?.id })}>{t(previous ? 'skills.replace' : 'skills.save')}</button>
+            <button type="button" className={shared.cancelBtn} disabled={busy} onClick={() => void change({ action: 'stage', name: draft.name, files: draft.files, skipped: draft.skipped, replaceId: previous?.id })}>{t('skills.stage')}</button>
             <button type="button" className={shared.cancelBtn} disabled={busy} onClick={() => setDraft(null)}>{t('common.cancel')}</button>
           </div>
           <SkillPreview files={draft.files} />
+        </> : active ? <>
+          <h3 className={s.title}>{active.name}</h3>
+          <p className={s.description}>{t(active.replaceId ? 'skills.draftHint' : 'skills.review')}</p>
+          <div className={s.actions}>
+            <button type="button" className={shared.saveBtn} disabled={busy || !review.data || review.isFetching || review.isError || review.data.conflict || !review.data.changed}
+              onClick={() => review.data && void change({ action: 'apply', id: active.id, version: review.data.version })}>{t('appearance.apply')}</button>
+            <button type="button" className={shared.cancelBtn} disabled={busy} onClick={() => void folder(active.id)}>{t('skills.open')}</button>
+            <button type="button" className={shared.cancelBtn} disabled={busy || review.isFetching} onClick={() => void review.refetch()}>{t('skills.refresh')}</button>
+          </div>
+          {review.isPending ? <Loader>{t('common.loading')}</Loader> : review.isError ? <p role="alert">{t('skills.draftError')}</p>
+            : <SkillChanges review={review.data} source={active.source} />}
+          <div className={s.delete}><button type="button" disabled={busy} onClick={() => setDeleting(active)}>{t('skills.discard')}</button></div>
         </> : selected ? <>
           <h3 className={s.title}>{selected.name}</h3>
           <p className={s.description}>{selected.description}</p>
@@ -128,14 +179,18 @@ function SkillCatalog({ scope }: { scope: string }) {
               className={`${toggle.toggle} ${selected.enabled ? toggle.toggleActive : ''}`}
               onClick={() => void change({ action: 'toggle', id: selected.id, enabled: !selected.enabled })}><span /></button>
           </div>
+          <div className={s.actions}>
+            <button type="button" className={shared.cancelBtn} disabled={busy} onClick={() => void edit(selected)}>{t(pending ? 'skills.resume' : 'skills.edit')}</button>
+            <button type="button" className={shared.cancelBtn} disabled={busy} onClick={() => void folder(selected.id)}>{t('skills.open')}</button>
+          </div>
           {preview.isError ? <p className={s.empty}>{t('skills.failed')}</p>
             : preview.data ? <SkillPreview files={preview.data} /> : <Loader>{t('common.loading')}</Loader>}
           <div className={s.delete}><button type="button" disabled={busy} onClick={() => setDeleting(selected)}>{t('common.delete')}</button></div>
         </> : !entries.length && <div className={s.emptyDetail}><h3>{t('skills.empty')}</h3>{t('skills.formats')}</div>}
       </section>
     </div>
-    {deleting && <ConfirmDialog open title={t('skills.delete', { name: deleting.name })} text={t('skills.original')}
+    {deleting && <ConfirmDialog open title={t('enabled' in deleting ? 'skills.delete' : 'skills.askDiscard', { name: deleting.name })} text={t('enabled' in deleting ? 'skills.original' : 'skills.discardHint')}
       confirmDisabled={busy} onCancel={() => { if (!busy) setDeleting(null); }}
-      onConfirm={() => void change({ action: 'delete', id: deleting.id })} />}
+      onConfirm={() => void change('enabled' in deleting ? { action: 'delete', id: deleting.id, revision: deleting.revision } : { action: 'discard', id: deleting.id })} />}
   </>;
 }

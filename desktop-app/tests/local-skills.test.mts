@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { createHash, randomUUID } from 'node:crypto';
 import { zipSync } from 'fflate';
 
 const require = createRequire(import.meta.url);
@@ -29,6 +30,32 @@ try {
   await store.change('a', { action: 'toggle', id, enabled: true });
   assert.equal((await new LocalSkills(root).read('a', { name })).path, 'SKILL.md');
   assert.equal((await store.read('b', { name })).error, 'skill_unavailable');
+  const active = await store.directory('a', id);
+  const draft = (await store.manage('a', { action: 'edit', id })).result;
+  assert.notEqual(active, draft.directory);
+  const editedFile = path.join(draft.directory, 'references/test.txt');
+  await fs.writeFile(editedFile, 'first edit');
+  const propose = { action: 'install', draft_id: draft.draft_id };
+  const first = (await store.manage('a', propose)).proposal;
+  const restarted = new LocalSkills(root);
+  assert.equal((await restarted.manage('a', { action: 'edit', id })).result.directory, draft.directory);
+  assert.equal((await restarted.drafts('b')).length, 0);
+  assert.equal(await fs.readFile(path.join(active, 'references/test.txt'), 'utf8'), text);
+  await fs.writeFile(editedFile, 'second edit');
+  await assert.rejects(restarted.change('a', first), /skill_changed/);
+  const latest = (await restarted.manage('a', propose)).proposal;
+  await fs.writeFile(path.join(active, 'references/test.txt'), 'manual change');
+  await assert.rejects(restarted.change('a', latest), /skill_changed/);
+  await fs.writeFile(path.join(active, 'references/test.txt'), text);
+  const [applied] = await restarted.change('a', latest);
+  assert.equal(applied.enabled, true);
+  assert.equal(applied.id, id);
+  assert.equal((await restarted.drafts('a')).length, 0);
+  assert.equal((await store.read('a', { name, path: 'references/test.txt' })).text, 'second edit');
+  const copy = (await store.manage('a', { action: 'edit', id })).result;
+  await store.change('a', { action: 'discard', id: copy.draft_id });
+  assert.equal((await store.drafts('a')).length, 0);
+  await fs.writeFile(path.join(await store.directory('a', id), 'references/test.txt'), text);
   assert.equal((await store.read('a', { name, path: '../index.json' })).error, 'skill_file_not_found');
   const query = { name, path: 'references/test.txt' };
   const part = await store.read('a', query);
@@ -40,11 +67,20 @@ try {
   await store.change('a', { action: 'delete', id: replacement.id });
   assert.deepEqual(await store.list('a'), []);
 
+  const legacy = path.join(root, createHash('sha256').update('legacy').digest('hex'));
+  const oldId = randomUUID();
+  await fs.mkdir(legacy);
+  await fs.writeFile(path.join(legacy, 'index.json'), JSON.stringify([{ name, description, id: oldId, enabled: true }]));
+  await fs.writeFile(path.join(legacy, oldId + '.json'), JSON.stringify(files));
+  assert.equal((await store.read('legacy', { name })).text, main.toString());
+  assert.equal((await store.list('legacy'))[0].id, oldId);
+  assert.equal(await fs.readFile(path.join(await store.directory('legacy', oldId), 'SKILL.md'), 'utf8'), main.toString());
+
   await fs.writeFile(bundle, zipSync({ 'SKILL.md': main, '../outside': main }));
   await assert.rejects(importSkill(bundle), /skill_invalid/);
   await fs.writeFile(bundle, zipSync({ 'a/SKILL.md': main, 'b/SKILL.md': main }));
   await assert.rejects(importSkill(bundle), /skill_multiple/);
-  console.log('PASS local skill imports, scope, opt-in, pagination, replacement and archive boundaries');
+  console.log('PASS skills: migration, import, isolation, resume, stale edits, apply, discard, pagination and archive boundaries');
 } finally {
   await fs.rm(root, { recursive: true, force: true });
 }

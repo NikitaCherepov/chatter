@@ -2,7 +2,7 @@ import type { BrowserControlPayload, BrowserState, BrowserTabsState } from '../.
 import type { InteractiveInput, InteractivePlacement, InteractiveStatus } from '../../main/interactive-types';
 import type { AppearanceShellEvent, AppearanceShellState } from '../../main/appearance-shell-types';
 import type { LocalMcpInstallPhase } from '../../main/local-mcp-spec';
-import type { SkillEntry, SkillChange, SkillQuery } from '../../main/local-skills';
+import type { SkillEntry, SkillChange, SkillQuery, LocalSkills } from '../../main/local-skills';
 import type { SkillFile, SkillPackage } from '../../main/skill-package';
 import type { LocalSpeechProcessId, DownloadableSpeechId, LocalSpeechModelInfo } from '../../main/local-speech-catalog';
 export {};
@@ -78,6 +78,10 @@ declare global {
       skills: {
         choose(folder: boolean): Promise<SkillPackage | null>;
         list(scope: string): Promise<SkillEntry[]>;
+        drafts: LocalSkills['drafts'];
+        review: LocalSkills['review'];
+        folder(scope: string, id: string): Promise<void>;
+        manage: LocalSkills['manage'];
         preview(scope: string, id: string): Promise<SkillFile[]>;
         change(scope: string, change: SkillChange): Promise<SkillEntry[]>;
         read(scope: string, query: SkillQuery): Promise<unknown>;

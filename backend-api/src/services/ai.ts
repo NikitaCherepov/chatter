@@ -66,7 +66,7 @@ import { readChatAttachment, searchChatAttachment, type AttachmentReadContext } 
 import { attachFileToResponse, materializeAssetInput, type ResponseFileSink } from './response-attachments.js';
 import { getMcpDefinitions, runMcpTool, mcpSearchTool, mcpCallTool, mcpBrowseTool, mcpReadResourceTool, browseToolName as mcpBrowseName, readResourceToolName as mcpReadName, searchToolName as mcpSearchName, callToolName as mcpCallName, installToolName as mcpInstallName, configureToolName as mcpConfigureName } from './mcp/tools.js';
 import { mcpErrorResult } from './mcp/errors.js';
-import { localSkillTools, readLocalSkill } from './tools/local-skills.js';
+import { localSkillTools, readLocalSkill, manageLocalSkills } from './tools/local-skills.js';
 import { getModularTool, modularToolDefinitions, desktopToolDefinitions } from './tools/registry.js';
 import { buildDescribeImageTool } from './tools/images/describe-image.js';
 import { buildToolImageMessage, type DirectToolImage } from './tools/image-input.js';
@@ -3847,6 +3847,7 @@ export function getDisabledToolNames(flags?: import('./chat-roleplay.js').ToolRe
   const disabledToolSet = new Set<string>();
   if (flags?.disable_personal || flags?.disable_pc_control_full || flags?.disable_pc_commands) {
     disabledToolSet.add('read_skill');
+    disabledToolSet.add('manage_skills');
   }
   if (flags?.disable_memory_write) {
     disabledToolSet.add('save_to_cold_memory');
@@ -3984,7 +3985,7 @@ export function getAvailableToolDefinitions(userId: number, options: {
     buildBrowserControlTool(!!options.supportsVision),
     ...(options.desktop ? [...desktopToolDefinitions, ...buildChatLayoutTools(), buildDesktopActionTool()] : []),
     ...(!options.flags?.disable_internet ? getMcpDefinitions(userId, options.mcpSearch) : []),
-    ...(options.desktop && options.localSkills && !disabled.has('read_skill') ? localSkillTools(userId) : []),
+    ...(options.desktop && options.localSkills && !disabled.has('read_skill') ? localSkillTools(userId, !options.flags?.disable_internet) : []),
     buildListMyMacrosTool(), buildExecuteMacroTool(), buildExploreFsTool(), buildSuggestMacroTool(),
   ];
   if (options.agents) {
@@ -4195,9 +4196,12 @@ const runToolImplementation = async (user: UserRecord, timezoneOffset: number, t
     return true;
   };
   const parsed = JSON.parse(argsRaw || '{}');
-  if (toolName === 'read_skill') {
-    if (!subagentExtra?.availableToolDefs?.some(tool => tool.function?.name === toolName))
+  if (toolName === 'read_skill' || toolName === 'manage_skills') {
+    const definition = subagentExtra?.availableToolDefs?.find(tool => tool.function?.name === toolName);
+    if (!definition)
       return JSON.stringify({ error: 'skill_unavailable' });
+    if (toolName === 'manage_skills')
+      return manageLocalSkills(user.id, parsed, !!definition.function.parameters?.properties?.github_url, signal);
     return readLocalSkill(user.id, parsed, signal);
   }
   // Room runs: `user` is the INITIATOR (data privacy: their servers, desktop,

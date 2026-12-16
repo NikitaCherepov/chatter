@@ -904,6 +904,16 @@ function isPathInsideFolder(folderPath: string, targetPath: string): boolean {
   return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
 }
 
+// File tools may work in a draft. Publishing files and changing the index
+// go through the user's review, even in a folder with session write access.
+function checkSkillWrite(filePath: string) {
+  const root = resolvePathThroughExistingAncestor(path.join(app.getPath('userData'), 'skills'));
+  const target = resolvePathThroughExistingAncestor(filePath);
+  if (!isPathInsideFolder(root, target)) return;
+  const parts = path.relative(root, target).split(path.sep);
+  if (parts[1] !== '.drafts' || parts.length < 5) throw Error('Use manage_skills edit to obtain an editable draft.');
+}
+
 function isSensitiveAutoWritePath(filePath: string): boolean {
   const resolved = normalizePathForComparison(path.resolve(filePath));
   const basename = path.basename(resolved).toLowerCase();
@@ -3702,6 +3712,7 @@ function redactApiKeys(content: string): string {
     const filePath = typeof payload?.file_path === 'string' ? payload.file_path.trim() : '';
     if (!filePath) throw new Error('file_path_required');
 
+    checkSkillWrite(filePath);
     const content = typeof payload?.content === 'string' ? payload.content : '';
     const mode = payload?.mode === 'append' ? 'append' : 'overwrite';
 
@@ -3787,6 +3798,7 @@ function redactApiKeys(content: string): string {
     assertTrustedIpcSender(event);
     const filePath = typeof payload?.file_path === 'string' ? payload.file_path.trim() : '';
     if (!filePath) throw new Error('file_path_required');
+    checkSkillWrite(filePath);
     return editFileLines(filePath, payload);
   });
 

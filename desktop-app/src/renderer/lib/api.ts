@@ -1056,7 +1056,7 @@ export async function sendChatMessage(text: string, chatId: number, images?: Cha
 // ---------- SSE Streaming (fallback, kept for reference) ----------
 
 export type DesktopActionPayload = {
-  action: 'open_widget' | 'close_widget' | 'set_widget_data' | 'open_note' | 'read_widget_state' | 'toggle_panel' | 'execute_macro' | 'suggest_macro' | 'suggest_appearance' | 'suggest_widget' | 'suggest_chat_layout' | 'devops_confirmation' | 'suggest_devops_runbook' | 'suggest_server_creds_update' | 'mcp_confirmation' | 'mcp_install_progress' | 'pc_command_confirmation' | 'confirmation_resolved' | 'browser_action_confirmation' | 'browser_action_confirmation_resolved' | 'browser_download_confirmation' | 'browser_download_confirmation_resolved' | 'file_action_confirmation' | 'edit_file_lines_confirmation' | 'email_confirmation' | 'chat_title_update' | 'screen_capture_confirmation' | 'webcam_capture_confirmation' | 'suggest_chat_link';
+  action: 'open_widget' | 'close_widget' | 'set_widget_data' | 'open_note' | 'read_widget_state' | 'toggle_panel' | 'execute_macro' | 'suggest_macro' | 'suggest_appearance' | 'suggest_widget' | 'suggest_skill' | 'suggest_chat_layout' | 'devops_confirmation' | 'suggest_devops_runbook' | 'suggest_server_creds_update' | 'mcp_confirmation' | 'mcp_install_progress' | 'pc_command_confirmation' | 'confirmation_resolved' | 'browser_action_confirmation' | 'browser_action_confirmation_resolved' | 'browser_download_confirmation' | 'browser_download_confirmation_resolved' | 'file_action_confirmation' | 'edit_file_lines_confirmation' | 'email_confirmation' | 'chat_title_update' | 'screen_capture_confirmation' | 'webcam_capture_confirmation' | 'suggest_chat_link';
   target?: string;
   value?: { projectId?: string; scope?: string; name?: string; version?: string; proposal_id?: string; profile?: import('./appearance-schema').AppearanceProfile | import('./chat-layout-schema').ChatLayoutProfile; local_draft?: string; title?: string; content?: string; note_id?: number; macro_name?: string; target_path?: string; description?: string; commands?: string[]; confirmation_id?: string; server_name?: string; server_id?: number; host?: string; command?: string; current_username?: string; new_username?: string; reason?: string; use_ssh_key?: boolean; remove_password?: boolean; chat_id?: number; from?: string; to?: string; subject?: string; body?: string; purpose?: string; camera_name?: string };
 };
@@ -1244,7 +1244,8 @@ export async function syncLocalSkills(socket = ws) {
   const scope = localSkillScope(), revision = ++skillSyncRevision;
   const skills = await enabledLocalSkills(scope);
   if (revision !== skillSyncRevision || ws !== socket || socket.readyState !== WebSocket.OPEN || scope !== localSkillScope()) return;
-  socket.send(JSON.stringify({ type: 'skills_local_sync', skills }));
+  socket.send(JSON.stringify({ type: 'skills_local_sync', skills: skills.slice(0, 64).map(({ name, description }) =>
+    ({ name, description: description.slice(0, 240) })), total: skills.length, management: !!window.electronAPI.skills.manage }));
 }
 
 export async function syncLocalMcp(socket=ws){
@@ -1989,6 +1990,19 @@ async function handleExecuteIpc(msg: { request_id: string; ipc_type: string; pay
       if (!currentRequest() || request.cancelled) throw Error('voice_desktop_cancelled');
       result = await window.electronAPI.transcribeIncomingVoice(request.id, audio, getIncomingVoicePreferences());
       if (request.cancelled) throw Error('voice_desktop_cancelled');
+    } else if (ipc_type === 'manage_skills') {
+      if (!currentRequest() || !window.electronAPI?.skills?.manage) throw Error('skill_unavailable');
+      const scope = localSkillScope();
+      const reply = await window.electronAPI.skills.manage(scope, payload);
+      if (!currentRequest() || scope !== localSkillScope()) throw Error('skill_unavailable');
+      if (payload.action === 'edit' || payload.action === 'install') window.dispatchEvent(new Event('skills-changed'));
+      if (reply.proposal) {
+        if (!wsCallbacks.onDesktopAction) throw Error('skill_desktop_not_ready');
+        wsCallbacks.onDesktopAction({ action: 'suggest_skill', value: {
+          ...reply.proposal, scope, proposal_id: crypto.randomUUID(),
+        } });
+      }
+      result = reply.result;
     } else if (ipc_type === 'read_skill') {
       if (!currentRequest() || !window.electronAPI?.skills) throw Error('skill_unavailable');
       result = await window.electronAPI.skills.read(localSkillScope(), payload);

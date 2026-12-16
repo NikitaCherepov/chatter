@@ -121,6 +121,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
   skills: {
     choose: (folder: boolean) => ipcRenderer.invoke('skills:choose', folder),
     list: (scope: string) => ipcRenderer.invoke('skills:list', scope),
+    drafts: (scope: string) => ipcRenderer.invoke('skills:drafts', scope),
+    review: (scope: string, id: string) => ipcRenderer.invoke('skills:review', scope, id),
+    folder: (scope: string, id: string) => ipcRenderer.invoke('skills:folder', scope, id),
+    manage: (scope: string, query: unknown) => ipcRenderer.invoke('skills:manage', scope, query),
     preview: (scope: string, id: string) => ipcRenderer.invoke('skills:preview', scope, id),
     change: (scope: string, change: unknown) => ipcRenderer.invoke('skills:change', scope, change),
     read: (scope: string, query: unknown) => ipcRenderer.invoke('skills:read', scope, query),

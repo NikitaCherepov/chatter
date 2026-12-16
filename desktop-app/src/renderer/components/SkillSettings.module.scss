@@ -1,3 +1,30 @@
+.skill__group {
+  color: var(--text-muted);
+  padding: 10px 8px 4px;
+  font-size: calc(11px * var(--appearance-ui-scale, 1));
+  font-weight: 600;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+
+.skill__changes {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  margin-top: 12px;
+  [role='alert'] { color: var(--color-error); }
+}
+
+.skill__files {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  > span { color: var(--text-muted); font-size: .9em; font-variant-numeric: tabular-nums; }
+}
+
 @container (min-width: 650px) {
   .skill {
     display: flex;

@@ -8681,6 +8681,8 @@ wss.on('connection', (ws, req) => {
         }
       } else if (msg.type === 'skills_local_sync') {
         client.skills = parseSkillCatalog(msg.skills);
+        client.skillCount = msg.management === true && Number.isSafeInteger(msg.total) && msg.total >= client.skills.length
+          ? msg.total : undefined;
       } else if (msg.type === 'mcp_local_sync') {
         try {
           const count=syncDesktopMcp(client,msg.connections);
