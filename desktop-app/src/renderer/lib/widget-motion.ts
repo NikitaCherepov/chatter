@@ -3,7 +3,13 @@ import {
   type WidgetBounds,
 } from "./widget-arrangement.ts";
 
-const axes = ["left", "top", "width", "height"] as const;
+const axes = ["x", "y", "width", "height"] as const;
+const follow = { stiffness: 840, damping: 43 };
+type Spring = typeof follow & { clamp?: boolean };
+
+function centered({ left, top, width, height }: WidgetBounds) {
+  return { x: left + width / 2, y: top + height / 2, width, height };
+}
 
 /** Project the moving rectangle onto the widget's real CSS box. Only the transform
  * changes between layout commits, including when a dock or drop retargets the spring. */
@@ -11,28 +17,27 @@ export function createWidgetMotion(
   node: HTMLElement,
   initial: WidgetBounds,
   onRest: () => void,
+  onScale?: (x: number, y: number, width: number) => void,
 ) {
-  let base = initial;
-  let target = initial;
-  let current = { ...initial };
-  const speed = { left: 0, top: 0, width: 0, height: 0 };
+  let base = centered(initial);
+  let target = base;
+  let current = { ...base };
+  const speed = { x: 0, y: 0, width: 0, height: 0 };
+  let spring: Spring = follow;
   let frame = 0;
   let lastTime = 0;
   let jelly = false;
 
   function paint() {
-    const dx = current.left - base.left + (current.width - base.width) / 2;
-    const dy = current.top - base.top + (current.height - base.height) / 2;
-    const shape = widgetJellyDeformation(
-      speed.left + speed.width / 2,
-      speed.top + speed.height / 2,
-      jelly,
-    );
+    const dx = current.x - base.x;
+    const dy = current.y - base.y;
+    const shape = widgetJellyDeformation(speed.x, speed.y, jelly);
     const sx =
       (Math.max(1, current.width) / Math.max(1, base.width)) * shape.scaleX;
     const sy =
       (Math.max(1, current.height) / Math.max(1, base.height)) * shape.scaleY;
     node.style.transform = `translate3d(${dx}px,${dy}px,0) rotate(${shape.rotate}deg) scale(${sx},${sy})`;
+    onScale?.(sx, sy, current.width);
   }
 
   function stop() {
@@ -54,12 +59,17 @@ export function createWidgetMotion(
     const elapsed = Math.min(64, Math.max(0, time - lastTime));
     const steps = Math.max(1, Math.ceil(elapsed / 8));
     const dt = elapsed / steps / 1000;
+    const { stiffness, damping, clamp } = spring;
     lastTime = time;
     for (let step = 0; step < steps; step++) {
       for (const axis of axes) {
-        speed[axis] +=
-          ((target[axis] - current[axis]) * 840 - speed[axis] * 43) * dt;
+        const distance = target[axis] - current[axis];
+        speed[axis] += (distance * stiffness - speed[axis] * damping) * dt;
         current[axis] += speed[axis] * dt;
+        if (clamp && distance * (target[axis] - current[axis]) <= 0) {
+          current[axis] = target[axis];
+          speed[axis] = 0;
+        }
       }
     }
     if (
@@ -83,11 +93,19 @@ export function createWidgetMotion(
       nextTarget: WidgetBounds,
       reduced: boolean,
       deform: boolean,
+      landing?: Spring,
     ) {
-      const rebased = axes.some((axis) => base[axis] !== nextBase[axis]);
-      base = nextBase;
-      target = nextTarget;
-      // Keep the release deformation until the same spring comes to rest.
+      const previous = base;
+      base = centered(nextBase);
+      target = nextTarget === nextBase ? base : centered(nextTarget);
+      spring = landing ?? follow;
+      if (landing) {
+        // Start all four axes together so a flick cannot bend the landing path.
+        stop();
+        for (const axis of axes) speed[axis] = 0;
+      }
+      const rebased = axes.some((axis) => previous[axis] !== base[axis]);
+      // Only a continuous drag carries its deformation into the next frame.
       jelly = deform || (!!frame && jelly);
       if (
         reduced ||

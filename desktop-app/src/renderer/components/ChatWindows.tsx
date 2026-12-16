@@ -1,6 +1,6 @@
 import { createContext, useContext, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensors, useSensor, pointerWithin, useDndContext, useDndMonitor, useDraggable, useDroppable, type DragEndEvent, type DragStartEvent, type CollisionDetection, type DndMonitorListener } from '@dnd-kit/core';
-import { AnimatePresence, useReducedMotion } from 'framer-motion';
+import { AnimatePresence } from 'framer-motion';
 import { widgetCollisionTargets } from '../lib/widget-arrangement';
 import { ChatWindowContext } from '../lib/chat-window-context';
 import { createPortal } from 'react-dom';
@@ -242,9 +242,14 @@ type PaneProps = Pick<Props, 'close' | 'maximize' | 'maximized' | 'children'> & 
   short: boolean;
 };
 
+const landing = { stiffness: 270, damping: 28, clamp: true };
+
 function paneBounds(surface: HTMLElement) {
-  const { left, top, width, height } = surface.parentElement!.getBoundingClientRect();
-  return { left, top, width, height };
+  const { left, top } = surface.parentElement!.getBoundingClientRect();
+  return {
+    left: left + surface.offsetLeft, top: top + surface.offsetTop,
+    width: surface.offsetWidth, height: surface.offsetHeight,
+  };
 }
 
 function ChatPane({ id, split, style, short, close, maximize, maximized, children }: PaneProps) {
@@ -260,16 +265,18 @@ function ChatPane({ id, split, style, short, close, maximize, maximized, childre
   const [host] = useState(() => typeof id === 'string' && id !== 'main' && id !== 'empty' && !toolKind(id) && !isWidgetPane(id)
     ? createPaneHost() : null);
   const toggleMaximize = () => maximize(maximized ? null : id);
-  const drag = useDraggable({ id: 'pane-' + id, disabled: !!external || id === 'empty',
+  const dragId = 'pane-' + id;
+  const drag = useDraggable({ id: dragId, disabled: !!external || id === 'empty',
     data: { paneId: id, detach, maximize: split ? toggleMaximize : undefined } });
-  const reduced = useReducedMotion();
+  const [reducedMotion] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)'));
   const movement = useRef<ReturnType<typeof createWidgetMotion> | null>(null);
-  const [settling, setSettling] = useState(false);
+  const [moving, setMoving] = useState(false);
   const move = useRef<((dx: number, dy: number) => void) | null>(null);
   useDndMonitor({
     onDragStart({ active, activatorEvent }) {
       const node = surface.current;
-      if (active.data.current?.paneId !== id || !node) return;
+      if (active.id !== dragId || !node) return;
+      const reduced = reducedMotion.matches;
       const base = paneBounds(node);
       const bounds = node.closest('[data-chat-windows]')!.getBoundingClientRect();
       const pointer = activatorEvent as PointerEvent;
@@ -278,16 +285,23 @@ function ChatPane({ id, split, style, short, close, maximize, maximized, childre
       const scale = Math.min(244 / base.width, 184 / base.height, .6);
       const width = base.width * scale, height = base.height * scale;
       node.style.setProperty('--mini-scale', String(1 / scale));
-      node.dataset.dragTitle = node.querySelector('h1')?.textContent ?? '';
+      const title = node.querySelector<HTMLElement>(`.${s.caption} h1`);
+      setMoving(true);
       const spring = movement.current ??= createWidgetMotion(node, base, () => {
-        if (!move.current) { movement.current = null; setSettling(false); }
+        if (!move.current) { movement.current = null; setMoving(false); }
+      }, (sx, sy, width) => {
+        // Keep the actual heading readable, even when docking changes the aspect ratio.
+        if (!title) return;
+        const size = Math.max(.75, Math.min(sx, sy));
+        title.style.setProperty('--title-scale', `${size / sx}, ${size / sy}`);
+        title.style.setProperty('--title-limit', `${width * .84 / size}px`);
       });
       move.current = (dx, dy) => {
         spring.move(base, {
           width, height,
           left: Math.max(bounds.left + 8, Math.min(bounds.right - width - 8, x + dx - width / 2)),
           top: Math.max(bounds.top + 8, Math.min(bounds.bottom - height - 8, y + dy + 18)),
-        }, !!reduced, true);
+        }, reduced, true);
       };
       move.current(0, 0);
     },
@@ -300,14 +314,15 @@ function ChatPane({ id, split, style, short, close, maximize, maximized, childre
     if (!node) {
       spring.stop();
       movement.current = null;
-      setSettling(false);
+      setMoving(false);
       return;
     }
     const base = paneBounds(node);
-    const moving = spring.move(base, base, !!reduced, false);
-    if (!moving) movement.current = null;
-    setSettling(moving);
-  }, [drag.isDragging, style?.left, style?.top, style?.width, style?.height, reduced]);
+    if (!spring.move(base, base, reducedMotion.matches, false, landing)) {
+      movement.current = null;
+      setMoving(false);
+    }
+  }, [drag.isDragging, style?.left, style?.top, style?.width, style?.height, reducedMotion]);
   useLayoutEffect(() => () => movement.current?.stop(), []);
   const content = <PaneContext.Provider value={{
     id, drag, detach, close: () => close(id), maximized: !!maximized, panel: typeof id === 'string' && id !== 'main',
@@ -318,7 +333,7 @@ function ChatPane({ id, split, style, short, close, maximize, maximized, childre
     {external && host ? <DetachedWindow id={id} {...external}><PaneSlot host={host} /></DetachedWindow> :
       <div ref={drag.setNodeRef} data-chat-pane={id} className={s.pane}
         hidden={maximized !== null && maximized !== id} data-short={short} style={style}
-        data-held={drag.isDragging} data-settling={settling}>
+        data-held={drag.isDragging} data-settling={moving && !drag.isDragging}>
         <div className={s.surface} ref={surface}>{host ? <PaneSlot host={host} /> : content}</div>
         {split && (id === 'empty' ? <Drop paneId={id} edge="fill" /> :
           (['top','left','right','bottom'] as const).map(edge => <Drop key={edge} paneId={id} edge={edge} />))}

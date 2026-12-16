@@ -35,22 +35,20 @@
   border-radius: var(--appearance-radius, 10px);
   overflow: hidden;
   background: var(--bg-secondary);
-  box-shadow: 0 10px 38px rgb(0 0 0 / 18%);
   will-change: transform;
+}
+.pane:is([data-held='true'], [data-settling='true']) .caption h1 {
+  position: relative; z-index: 1;
+  transform-origin: left top;
+  transform: scale(var(--title-scale, 1));
+  background: var(--bg-secondary);
+  mask-image: linear-gradient(to right, #000 calc(var(--title-limit) - 18px), transparent var(--title-limit));
 }
 .frame .pane[data-held='true'] {
   &::after { border-style: dashed; background: var(--bg-bubble); }
   .surface {
     border-radius: calc(10px * var(--mini-scale));
     box-shadow: 0 0 0 calc(1px * var(--mini-scale)) var(--text-hint), 0 22px 60px rgb(0 0 0 / 24%);
-    &::after {
-      content: attr(data-drag-title);
-      position: absolute; inset: 0 0 auto; z-index: 55;
-      background: var(--bg-primary); color: var(--text-primary);
-      padding: calc(7px * var(--mini-scale)) calc(10px * var(--mini-scale));
-      font-size: calc(12px * var(--mini-scale)); font-weight: 600;
-      overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
-    }
   }
 }
 .controls {
@@ -212,7 +210,12 @@
   }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .pane[data-held='true'] .surface::after { animation: appear .1s .11s both; }
+  .frame[data-split='true'] .pane[data-settling='true']::after {
+    animation: appear 120ms 240ms both;
+  }
+  .pane[data-settling='true'] .surface {
+    transition: border-radius 240ms motion.$settle, box-shadow 320ms ease-out;
+  }
   .detachHint, .preview::before, .preview span { animation: appear .13s ease-out; }
   .preview { transition: left .14s ease-out, top .14s ease-out, width .14s ease-out, height .14s ease-out; }
   .pane:not(:first-child) { animation: appear .2s ease-out; }

@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   DragOverlay,
+  useDndContext,
   useDraggable,
   useDroppable,
   type DragEndEvent,
@@ -84,6 +85,16 @@ function DraggableChat({
       {children({ ...attributes, ...listeners })}
     </div>
   );
+}
+
+function SidebarChatOverlay({ children }: { children: React.ReactNode }) {
+  const { active } = useDndContext();
+  // An empty DragOverlay still hides the shared drag source during its drop animation.
+  // Keep it mounted on release only for rows dragged from the library.
+  if (active && active.data.current?.chatId == null) return null;
+  return <DragOverlay zIndex={10001} dropAnimation={{ duration: 150, easing: 'ease-out' }}>
+    {children}
+  </DragOverlay>;
 }
 
 function DroppableFolder({
@@ -435,7 +446,8 @@ export const ChatSidebarList = memo(function ChatSidebarList({
 
   const handleChatDragStart = ({ active }: DragStartEvent) => {
     const chatId = Number(active.data.current?.chatId);
-    setDraggingChatId(Number.isSafeInteger(chatId) ? chatId : null);
+    if (!Number.isSafeInteger(chatId)) return;
+    setDraggingChatId(chatId);
     const initialRect = active.rect.current.initial;
     setDraggingChatSize(
       initialRect ? { width: initialRect.width, height: initialRect.height } : null,
@@ -601,7 +613,7 @@ export const ChatSidebarList = memo(function ChatSidebarList({
           chatFolders.reduce((total, folder) => total + folder.chat_count, unfiledChatCount) ===
             0 && <div className={s.emptyChats}>{t('chat.sidebar.noChats')}</div>}
       </div>
-      <DragOverlay zIndex={10001} dropAnimation={{ duration: 150, easing: 'ease-out' }}>
+      <SidebarChatOverlay>
         {draggingChat && (
           <div
             className={`${s.chatItem} ${draggingChat.folder_id !== null ? s.chatItemNested : ''} ${draggingChat.id === viewChatId ? s.chatItemActive : ''} ${s.demoChatDragOverlay}`}
@@ -622,7 +634,7 @@ export const ChatSidebarList = memo(function ChatSidebarList({
             <div className={s.chatItemTime}>{formatTime(draggingChat.created_at)}</div>
           </div>
         )}
-      </DragOverlay>
+      </SidebarChatOverlay>
     </LibraryDrag>
   );
 });
