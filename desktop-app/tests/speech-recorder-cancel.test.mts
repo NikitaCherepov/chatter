@@ -81,13 +81,21 @@ assert.equal(turnsCompleted, 1, 'leaving the conversation discards the unfinishe
 assert.equal(stoppedTracks, 4);
 console.log('Speech recorder: cancellation, late permission, and continuous conversation turns passed.');
 
+const { startWakeWordAudioStream, stopWakeWordAudioStream } = require('../src/renderer/lib/wakeWordAudio.ts');
+devices.getUserMedia = () => new Promise(resolve => { resolvePermission = resolve; });
+const startingWakeWord = startWakeWordAudioStream();
+await stopWakeWordAudioStream();
+resolvePermission(stream);
+await startingWakeWord;
+assert.equal(stoppedTracks, 5, 'disabling wake word during permission must release the late microphone stream');
+
 let eventCallback: (event: unknown) => void = () => {};
 let sessionId: string;
 let generation = 0;
 let nativeStopped = false;
 const track = { enabled: true, stop: () => {} };
 devices.getUserMedia = async () => ({ getTracks: () => [track], getAudioTracks: () => [track] }) as unknown as typeof stream;
-const graphNode = { connect: () => graphNode, gain: { value: 1 }, delayTime: { value: 0 } };
+const graphNode = { connect: () => graphNode, delayTime: { value: 0 } };
 Object.defineProperty(globalThis, 'window', { configurable: true, value: { electronAPI: {
   startConversationTurnAudio: async (id: string) => { sessionId = id; generation = 0; },
   stopConversationTurnAudio: () => { nativeStopped = true; },
@@ -98,10 +106,13 @@ Object.defineProperty(globalThis, 'AudioContext', { configurable: true, value: c
   createMediaStreamSource() { return graphNode; }
   createMediaStreamDestination() { return { stream }; }
   createDelay() { return graphNode; }
-  createScriptProcessor() { return graphNode; }
-  createGain() { return graphNode; }
+  audioWorklet = { addModule: async () => {} };
   resume() { return Promise.resolve(); }
   close() { return Promise.resolve(); }
+} });
+const muteChanges: unknown[] = [];
+Object.defineProperty(globalThis, 'AudioWorkletNode', { configurable: true, value: class {
+  port = { postMessage: (change: unknown) => muteChanges.push(change), close: () => {} };
 } });
 let nativeTurns = 0;
 let nativeDropped = 0;
@@ -124,6 +135,7 @@ assert.equal(nativeTurns, 0);
 assert.equal(nativeChunks, 0, 'discarded WebM does not enter streaming transcription');
 nativeConversation.setMuted(false);
 assert.equal(track.enabled, true);
+assert.deepEqual(muteChanges, [{ muted: true, generation: 1 }, { muted: false, generation: 2 }]);
 eventCallback({ id: sessionId, generation: generation - 1, phase: 'speech' });
 assert.equal(current.state, 'inactive', 'late pre-mute onset is ignored');
 eventCallback({ id: sessionId, generation, phase: 'speech' });

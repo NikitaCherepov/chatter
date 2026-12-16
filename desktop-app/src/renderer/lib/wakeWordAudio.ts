@@ -1,78 +1,58 @@
+import { createPcmCapture } from './pcmCapture.ts';
+
 const WAKE_WORD_CHUNK_SAMPLES = 1280;
-const PROCESSOR_BUFFER_SIZE = 2048;
 
-let audioContext: AudioContext | null = null;
-let mediaStream: MediaStream | null = null;
-let sourceNode: MediaStreamAudioSourceNode | null = null;
-let processorNode: ScriptProcessorNode | null = null;
-let muteGainNode: GainNode | null = null;
-let pendingSamples: number[] = [];
-
-const floatToPcm16 = (samples: number[]) => {
-  const pcm16 = new Int16Array(samples.length);
-
-  for (let i = 0; i < samples.length; i += 1) {
-    const sample = Math.max(-1, Math.min(1, samples[i]));
-    pcm16[i] = sample < 0 ? sample * 0x8000 : sample * 0x7fff;
-  }
-
-  return pcm16;
+type WakeWordCapture = {
+  stream?: MediaStream;
+  context?: AudioContext;
+  processor?: AudioWorkletNode;
 };
 
+let active: WakeWordCapture | undefined;
+
 export async function startWakeWordAudioStream() {
-  if (audioContext) return;
+  if (active) return;
 
-  mediaStream = await navigator.mediaDevices.getUserMedia({
-    audio: {
-      sampleRate: 16000,
-      channelCount: 1,
-      echoCancellation: true,
-      noiseSuppression: true,
-      autoGainControl: true,
-    },
-  });
-
-  audioContext = new AudioContext({ sampleRate: 16000 });
-  sourceNode = audioContext.createMediaStreamSource(mediaStream);
-  processorNode = audioContext.createScriptProcessor(PROCESSOR_BUFFER_SIZE, 1, 1);
-  muteGainNode = audioContext.createGain();
-  muteGainNode.gain.value = 0;
-  pendingSamples = [];
-
-  processorNode.onaudioprocess = (event) => {
-    const input = event.inputBuffer.getChannelData(0);
-    for (let i = 0; i < input.length; i += 1) {
-      pendingSamples.push(input[i]);
+  const capture: WakeWordCapture = {};
+  active = capture;
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: {
+        sampleRate: 16_000,
+        channelCount: 1,
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
+      },
+    });
+    if (active !== capture) {
+      stream.getTracks().forEach(track => track.stop());
+      return;
     }
-
-    while (pendingSamples.length >= WAKE_WORD_CHUNK_SAMPLES) {
-      const chunk = pendingSamples.slice(0, WAKE_WORD_CHUNK_SAMPLES);
-      pendingSamples = pendingSamples.slice(WAKE_WORD_CHUNK_SAMPLES);
-      const pcm16 = floatToPcm16(chunk);
-      window.electronAPI.sendWakeWordAudioChunk(pcm16.buffer);
+    capture.stream = stream;
+    const context = new AudioContext({ sampleRate: 16_000 });
+    capture.context = context;
+    const processor = await createPcmCapture(context, WAKE_WORD_CHUNK_SAMPLES, ({ buffer }) => {
+      if (active === capture) window.electronAPI.sendWakeWordAudioChunk(buffer);
+    });
+    if (active !== capture) {
+      processor.port.close();
+      return;
     }
-  };
-
-  sourceNode.connect(processorNode);
-  processorNode.connect(muteGainNode);
-  muteGainNode.connect(audioContext.destination);
+    capture.processor = processor;
+    context.createMediaStreamSource(stream).connect(processor);
+  } catch (error) {
+    if (active !== capture) return;
+    await stopWakeWordAudioStream();
+    throw error;
+  }
 }
 
 export async function stopWakeWordAudioStream() {
-  processorNode?.disconnect();
-  sourceNode?.disconnect();
-  muteGainNode?.disconnect();
-
-  processorNode = null;
-  sourceNode = null;
-  muteGainNode = null;
-  pendingSamples = [];
-
-  mediaStream?.getTracks().forEach((track) => track.stop());
-  mediaStream = null;
-
-  if (audioContext && audioContext.state !== 'closed') {
-    await audioContext.close();
-  }
-  audioContext = null;
+  const capture = active;
+  active = undefined;
+  if (!capture) return;
+  capture.processor?.port.close();
+  capture.stream?.getTracks().forEach(track => track.stop());
+  if (capture.context && capture.context.state !== 'closed') await capture.context.close();
 }
