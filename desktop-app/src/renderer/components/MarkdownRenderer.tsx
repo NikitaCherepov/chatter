@@ -6,7 +6,7 @@ import { Icon } from './Icon';
 import { Tooltip } from './Tooltip';
 import { useTranslation } from 'react-i18next';
 import { MessageCopyButton } from './MessageCopyButton';
-import { LinkMenuContext } from './TextContextMenu';
+import { TextMenuContext } from './TextContextMenu';
 import { MarkdownCode } from './MarkdownCode';
 import { MarkdownSearchContext } from './MarkdownSearchContext';
 import { ImageClickContext, MarkdownImage } from './MessageImage';
@@ -56,7 +56,7 @@ function MessageLinkButton({ link, onOpen, children }: {
 }
 
 function MarkdownLink({ href, children, node }: React.ComponentProps<'a'> & ExtraProps) {
-  const openLinkMenu = useContext(LinkMenuContext);
+  const openLinkMenu = useContext(TextMenuContext);
   const onImageClick = useContext(ImageClickContext);
   const onMessageLink = useContext(MessageLinkContext);
   const messageLink = href && parseMessageLink(href);

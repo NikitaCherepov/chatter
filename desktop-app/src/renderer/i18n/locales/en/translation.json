@@ -2020,6 +2020,7 @@
       "actionFailed": "Could not complete the action"
     },
     "composer": {
+      "askInChat": "Ask in chat",
       "conversationInterrupted": "Interrupted",
       "generationInterrupted": "The server restarted. A partial reply was saved.",
       "dictate": "Dictation",

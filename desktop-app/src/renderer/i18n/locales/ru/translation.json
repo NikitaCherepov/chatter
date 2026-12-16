@@ -2039,6 +2039,7 @@
       "actionFailed": "Не удалось выполнить действие"
     },
     "composer": {
+      "askInChat": "Спросить в чате",
       "conversationInterrupted": "Прервано",
       "generationInterrupted": "Сервер перезапустился. Сохранена часть ответа.",
       "dictate": "Диктовка",

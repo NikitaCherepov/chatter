@@ -26,12 +26,13 @@ export function localSkillTools(userId: number, internet = true) {
     type: 'function',
     function: {
       name: 'manage_skills',
-      description: 'Manage desktop skills. Use list to search descriptions (query, offset), IDs and drafts. Use edit with id, name or draft_id to create/resume a persistent copy. Edit/test only there under normal PC permissions. Use install with draft_id to propose changes, or with a source to propose a new skill (include id for intentional replacement). Delete/toggle require the installed id. Proposals require user approval. Never edit installed files or the index directly.',
+      description: 'Manage desktop skills. Use list to search descriptions (query, offset), IDs and drafts. Use edit with id, name or draft_id to create/resume a persistent copy. Edit/test only there under normal PC permissions. For new skills use install with a source and omit id. Include the installed id from list only for intentional replacement. Use install with draft_id to propose edits. Delete/toggle require the installed id. Proposals require user approval. Never edit installed files or the index directly.',
       parameters: {
         type: 'object', additionalProperties: false, required: ['action'],
         properties: {
           action: { type: 'string', enum: ['list', 'edit', 'install', 'toggle', 'delete'] },
-          id: { type: 'string' }, name: { type: 'string' }, draft_id: { type: 'string' },
+          id: { type: 'string', description: 'Installed UUID from list. Never a skill name. Omit for new installs.' },
+          name: { type: 'string' }, draft_id: { type: 'string' },
           source: { type: 'string', description: 'Local absolute path to a directory, SKILL.md, .zip or .skill.' },
           ...(internet && { github_url: { type: 'string', description: 'Public https://github.com/owner/repo/tree/ref/folder instead of source.' } }),
           enabled: { type: 'boolean' },

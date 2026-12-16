@@ -8,14 +8,17 @@ import { Icon } from './Icon';
 import s from './TextContextMenu.module.scss';
 
 type TextMenu = Parameters<Parameters<Window['electronAPI']['onTextContextMenu']>[0]>[0];
-type Action = TextMenu['items'][number]['action'] | 'openInChatter' | 'openInBrowser' | 'copyLink';
+type Action = TextMenu['items'][number]['action'] | 'openInChatter' | 'openInBrowser' | 'copyLink' | 'askInChat';
 type MenuState = {
   x: number; y: number;
   items: { action: Action; enabled: boolean; separator?: boolean; icon?: string }[];
-  link?: { url: string; selection: string };
+  url?: string;
+  selection?: string;
+  askInChat?: (text: string) => void;
 };
 
-export const LinkMenuContext = React.createContext<React.MouseEventHandler<HTMLAnchorElement> | undefined>(undefined);
+type OpenMenu = (event: MouseEvent | React.MouseEvent, askInChat?: MenuState['askInChat']) => void;
+export const TextMenuContext = React.createContext<OpenMenu | undefined>(undefined);
 
 export function TextContextMenu({ children }: React.PropsWithChildren) {
   const { t } = useTranslation();
@@ -32,36 +35,43 @@ export function TextContextMenu({ children }: React.PropsWithChildren) {
     cut: `${modifier}X`, copy: `${modifier}C`, paste: `${modifier}V`, selectAll: `${modifier}A`,
   };
 
-  const openLink = useCallback<React.MouseEventHandler<HTMLAnchorElement>>(event => {
-    const { href: url, ownerDocument } = event.currentTarget;
-    if (!/^https?:\/\//i.test(url)) return;
+  const openMenu = useCallback<OpenMenu>((event, askInChat) => {
+    const target = event.target as Element;
+    const { ownerDocument } = target;
+    const href = target.closest('a')?.href;
+    const url = href && /^https?:\/\//i.test(href) ? href : undefined;
+    const selection = ownerDocument.getSelection()?.toString() || '';
+    if (!url && !(askInChat && selection.trim())) return;
     event.preventDefault();
     event.stopPropagation();
-    const selection = ownerDocument.getSelection()?.toString() || '';
-    const items: MenuState['items'] = [
+    const items: MenuState['items'] = url ? [
       { action: 'openInChatter', enabled: true, icon: 'globe' },
       { action: 'openInBrowser', enabled: true, icon: 'external' },
       { action: 'copyLink', enabled: true, separator: true, icon: 'copy' },
-    ];
+    ] : [];
+    if (askInChat && selection.trim()) items.unshift({ action: 'askInChat', enabled: true });
     if (selection) items.push({ action: 'copy', enabled: true });
     setActive(-1);
     setOwner(ownerDocument);
-    setMenu({ x: event.clientX, y: event.clientY, items, link: { url, selection } });
+    setMenu({ x: event.clientX, y: event.clientY, items, url, selection, askInChat });
   }, []);
 
   const run = useCallback((action: Action) => {
-    const link = menu?.link;
+    const url = menu?.url;
     setMenu(null);
-    if (action === 'openInChatter') {
-      if (!link) return;
-      void window.electronAPI.browserControl({ action: 'new_tab', url: link.url })
+    if (action === 'askInChat') {
+      if (menu?.selection) menu.askInChat?.(menu.selection);
+    } else if (action === 'openInChatter') {
+      if (!url) return;
+      void window.electronAPI.browserControl({ action: 'new_tab', url })
         .catch(() => toast.error(t('tools.browser.navigationFailed')));
       openToolInLastLayout('browser', { title: t('tools.browser.title') });
     } else if (action === 'openInBrowser') {
-      if (link) window.open(link.url, '_blank', 'noopener,noreferrer');
-    } else if (action === 'copyLink' || (action === 'copy' && link)) {
-      if (!link) return;
-      void window.electronAPI.writeClipboardText(action === 'copyLink' ? link.url : link.selection)
+      if (url) window.open(url, '_blank', 'noopener,noreferrer');
+    } else if (action === 'copyLink' || (action === 'copy' && menu?.selection)) {
+      const text = action === 'copyLink' ? url : menu?.selection;
+      if (!text) return;
+      void window.electronAPI.writeClipboardText(text)
         .catch(() => toast.error(t('chat.toasts.copyFailed')));
     } else {
       void window.electronAPI.textContextMenuAction(action).catch(console.error);
@@ -148,12 +158,12 @@ export function TextContextMenu({ children }: React.PropsWithChildren) {
     };
   }, [menu, active, owner, view, run]);
 
-  return <LinkMenuContext.Provider value={openLink}>
+  return <TextMenuContext.Provider value={openMenu}>
     {children}
     {createPortal(<AnimatePresence onExitComplete={() => { if (!menu) setOwner(document); }}>
     {menu && <motion.div
       ref={rootRef}
-      className={menu.link ? `${s.menu} ${s.menu_link}` : s.menu}
+      className={menu.url || menu.askInChat ? `${s.menu} ${s.menu_link}` : s.menu}
       data-native-overlay
       role="menu"
       aria-label={t('common.actions')}
@@ -179,11 +189,11 @@ export function TextContextMenu({ children }: React.PropsWithChildren) {
           onClick={() => run(item.action)}
         >
           {item.icon && <Icon name={item.icon} size={16} />}
-          <span>{t(`common.${item.action}`)}</span>
+          <span>{t(item.action === 'askInChat' ? 'chat.composer.askInChat' : `common.${item.action}`)}</span>
           {shortcuts[item.action] && <span className={s.shortcut}>{shortcuts[item.action]}</span>}
         </button>
       </React.Fragment>)}
     </motion.div>}
     </AnimatePresence>, owner.body)}
-  </LinkMenuContext.Provider>;
+  </TextMenuContext.Provider>;
 }

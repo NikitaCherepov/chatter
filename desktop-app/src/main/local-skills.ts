@@ -290,7 +290,9 @@ export class LocalSkills {
       if (q.action === 'install') {
         if (pkg) {
           const previous = c.installed.find(s => matchName(s.name, pkg!.name));
-          if (previous?.id !== q.id) throw Error('skill_changed');
+          // Some models echo the package name as id on first install. Replacements still require the installed UUID.
+          const redundantName = !previous && q.id === pkg.name && !uuid.test(q.id);
+          if (!redundantName && previous?.id !== q.id) throw Error('skill_changed');
           draft = await this.stage(root, c, pkg, previous, source);
         }
         if (!draft) throw Error('skill_invalid');

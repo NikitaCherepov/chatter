@@ -506,7 +506,7 @@ export const MessageItem = React.memo(function MessageItem({
                     <span className={s.dot} />
                   </div>
                 ) : (
-                  <div className={s.bubbleText}><MarkdownRenderer content={answer} highlightQuery={searchHighlightQuery} onImageClick={openAnswerImage} questionnaire={questionnaire} onMessageLink={onMessageLink} deferOffscreen={!isGenerating} /></div>
+                  <div className={s.bubbleText} data-assistant-answer><MarkdownRenderer content={answer} highlightQuery={searchHighlightQuery} onImageClick={openAnswerImage} questionnaire={questionnaire} onMessageLink={onMessageLink} deferOffscreen={!isGenerating} /></div>
                 )
               )
               : msg.questionnaire_response ? <QuestionnaireResult response={msg.questionnaire_response} onImageClick={onSetViewerImageSrc} />

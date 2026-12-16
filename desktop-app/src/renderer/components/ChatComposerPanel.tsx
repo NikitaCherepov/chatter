@@ -5,6 +5,7 @@ import type { useChatFollowups } from '../lib/use-chat-followups';
 import type { useChatVoice } from '../lib/useChatVoice';
 import { ChatComposer, ChatComposerInput, ChatComposerTools, ChatConversationBar, ChatVoiceControls } from './ChatComposer';
 import { ChatFollowupQueue } from './ChatFollowupQueue';
+import { ChatSelectionAction } from './ChatSelectionAction';
 
 type Props = Pick<ComponentProps<typeof ChatComposer>, 'mode' | 'drop' | 'confirmations'> & {
   chatId: number;
@@ -42,6 +43,9 @@ export function ChatComposerPanel({
         <ChatConversationBar {...conversationBar} captionRef={conversationCaptionRef} />
       ) : (
         <>
+          {!confirmationComposer.comment && (
+            <ChatSelectionAction key={chatId} inputDraft={inputDraft} textareaRef={textareaRef} />
+          )}
           <ChatComposerTools
             chatId={chatId} allowImages={attachments.modal.maxTotalImageBytes > 0} onAttach={onAttach}
             dice={dice && {
