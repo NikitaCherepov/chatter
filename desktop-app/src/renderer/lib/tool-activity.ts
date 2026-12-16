@@ -36,7 +36,7 @@ export function describeToolCall(call: ToolCall): ToolActivity {
     search: ['web_search','search_web','search_file_keywords','search_attachment_file','search_chat_history','search_cold_memory','search_nearby'],
     browser: ['web_reader','read_webpage','browser_control'],
     note: ['save_note','list_my_notes','read_note','delete_note'],
-    file: ['read_file','write_file','edit_file_lines','explore_fs','get_file_info','list_directory','read_attachment_file','attach_file_to_response','generate_image','image_gen','create_pixel_image','describe_image','capture_screen','capture_webcam','convert_video'],
+    file: ['read_skill','read_file','write_file','edit_file_lines','explore_fs','get_file_info','list_directory','read_attachment_file','attach_file_to_response','generate_image','image_gen','create_pixel_image','describe_image','capture_screen','capture_webcam','convert_video'],
     terminal: ['execute_pc_command','execute_ssh_command','execute_macro','install_ssh_public_key','create_server_user','change_server_user_password'],
     clock: ['get_user_time','set_user_timezone','schedule_task','create_task','get_my_tasks','update_my_task','delete_my_task','finish_task'],
     avatar: ['set_display_state','get_avatar_state','set_avatar_mood','set_avatar_emotion'],
@@ -45,7 +45,7 @@ export function describeToolCall(call: ToolCall): ToolActivity {
     if (names?.includes(name)) { kind = category as ActivityKind; break; }
   }
   const confirmed = name === 'save_note' && !failed && /^Note saved:\s*#\d+/i.test(text);
-  const target = [args.title, (name === 'suggest_appearance' || name === 'suggest_chat_layout') ? args.profile?.name : undefined, args.query, args.url, args.path, args.file_path, args.filename, args.command, args.target, args.agent]
+  const target = [name === 'read_skill' ? [args.name, args.path].filter(Boolean).join(' / ') : args.title, (name === 'suggest_appearance' || name === 'suggest_chat_layout') ? args.profile?.name : undefined, args.query, args.url, args.path, args.file_path, args.filename, args.command, args.target, args.agent]
     .find(value => typeof value === 'string' && value.trim()) ?? '';
   const description = ['execute_pc_command','execute_ssh_command'].includes(name) && typeof args.description === 'string'
     ? args.description.trim().slice(0,400) : '';

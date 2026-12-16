@@ -35,6 +35,7 @@ vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL('../src/renderer/l
   }})});
 let pendingRead: Promise<any> | null = null, observedSignal: AbortSignal | null = null;
 const api = {
+  enabledLocalSkills: async () => [{ name: 'review', description: 'Review a patch' }],
   fetchMe: async () => ({ id: 4, name: 'Fixture', username: null, plan: 'pro', role: 'user', identities: [{ provider: 'password', provider_subject: 'fixture-user', username: null }] }),
   changeAccountPassword: async (current: string, next: string) => { calls.push(['password', current, next]); if (accountFailure) throw new Error(accountFailure); return { ok: true }; },
   changeAccountLogin: async (current: string, login: string) => { calls.push(['login', current, login]); if (accountFailure) throw new Error(accountFailure); return { ok: true, login: login.toLowerCase() }; },
@@ -152,6 +153,7 @@ assert.equal(controller.getState().editor.dirty, false);
 pendingRead = new Promise(resolve => { release = resolve; }); const switched = request('memory', 'listRecords', { spaceId: 1 });
 await open('agents'); assert.equal(observedSignal!.aborted, true); release({ records: [], total: 0, nextOffset: null }); await assert.rejects(switched, /scope_changed/); pendingRead = null;
 const agents = await request('agents', 'listAgents'); assert.equal(agents.agents[0].name, 'ru Search'); assert.equal('privatePrompt' in agents.agents[0], false);
+await open('skills'); assert.equal((await request('skills', 'listSkills')).skills[0].name, 'review');
 await open('limits'); assert.equal((await request('limits', 'getQuota')).resets_at, 100000);
 await open('app'); assert.equal((await request('app', 'getAppearanceSchema')).template.geometry.radius, 8);
 await request('app', 'listThemes'); snapshot.appearance.revision++;

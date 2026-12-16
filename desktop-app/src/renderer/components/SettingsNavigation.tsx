@@ -25,6 +25,7 @@ const ICONS: Record<SettingsSection, string> = {
   voice: 'M9 3a3 3 0 0 1 6 0v9a3 3 0 0 1-6 0z M5 10v2a7 7 0 0 0 14 0v-2 M12 19v4m-4 0h8',
   limits: 'M3 18a9 9 0 1 1 18 0 M12 14l5-5 M5 18h14',
   macros: 'M13 2 4 14h7l-1 8 10-13h-7z',
+  skills: 'm12 3 10 5-10 5L2 8l10-5z M6 10v6q6 5 12 0v-6 M22 8v7',
   runbooks: 'M8 5h13M8 12h13M8 19h13M3 5h.01M3 12h.01M3 19h.01',
   pc: 'M3 3h18v13H3z M12 16v5m-5 0h10',
   mcp: 'M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-2 2 M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l2-2',

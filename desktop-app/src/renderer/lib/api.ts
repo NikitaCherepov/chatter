@@ -1229,6 +1229,24 @@ export function localMcpScope(userId?:number):string {
   if(!Number.isSafeInteger(id)||id<=0)throw new Error('mcp_account_not_ready');
   return String(id);
 }
+export function localSkillScope() {
+  return JSON.stringify([API_BASE, localMcpScope()]);
+}
+
+export async function enabledLocalSkills(scope = localSkillScope()) {
+  const entries = await window.electronAPI?.skills?.list(scope) ?? [];
+  return entries.filter(s => s.enabled).map(({ name, description }) => ({ name, description }));
+}
+
+let skillSyncRevision = 0;
+export async function syncLocalSkills(socket = ws) {
+  if (!socket || socket.readyState !== WebSocket.OPEN || !window.electronAPI?.skills) return;
+  const scope = localSkillScope(), revision = ++skillSyncRevision;
+  const skills = await enabledLocalSkills(scope);
+  if (revision !== skillSyncRevision || ws !== socket || socket.readyState !== WebSocket.OPEN || scope !== localSkillScope()) return;
+  socket.send(JSON.stringify({ type: 'skills_local_sync', skills }));
+}
+
 export async function syncLocalMcp(socket=ws){
   if(!socket||socket.readyState!==WebSocket.OPEN||!window.electronAPI?.localMcpManage)return;
   const scope=localMcpScope();
@@ -1479,6 +1497,7 @@ export function initWebSocket(callbacks?: WsCallbacks) {
     wsCallbacks.onConnect?.();notifySubscribers(connectionSubscribers);
     wsCallbacks.onMcpSettingsUpdated?.();
     void syncLocalMcp(socket).catch(error=>console.warn('[mcp] sync failed',error?.message));
+    void syncLocalSkills(socket).catch(() => console.warn('[skills] sync failed'));
     flushBrowserDownloadEvents(socket);
     const current = captureDesktopRequestScope();
     void import('./speechRecognition').then(module => {
@@ -1970,6 +1989,9 @@ async function handleExecuteIpc(msg: { request_id: string; ipc_type: string; pay
       if (!currentRequest() || request.cancelled) throw Error('voice_desktop_cancelled');
       result = await window.electronAPI.transcribeIncomingVoice(request.id, audio, getIncomingVoicePreferences());
       if (request.cancelled) throw Error('voice_desktop_cancelled');
+    } else if (ipc_type === 'read_skill') {
+      if (!currentRequest() || !window.electronAPI?.skills) throw Error('skill_unavailable');
+      result = await window.electronAPI.skills.read(localSkillScope(), payload);
     } else if (ipc_type === 'ui_inspection') {
       const requestId = crypto.randomUUID();
       const controller = new AbortController(); widgetCaptureRequests.set(request_id, controller);

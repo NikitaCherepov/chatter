@@ -1,0 +1,17 @@
+@container (min-width: 650px) {
+  .skill {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .skill .skill__preview {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 0;
+    min-height: 150px;
+    margin-top: 8px;
+
+    > div { margin-top: 0; }
+    > pre { flex: 1; min-height: 0; max-height: none; margin: 0; }
+  }
+}

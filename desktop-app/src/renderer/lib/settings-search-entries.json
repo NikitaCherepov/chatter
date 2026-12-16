@@ -199,6 +199,12 @@
     "key": "chat.memory.globalSettings.spaceLabel"
   },
   {
+    "section": "skills",
+    "key": "skills.import",
+    "relatedKeys": ["skills.help", "skills.folder"],
+    "relatedText": ["SKILL.md", "Claude", "Codex", "Agent Skills", "ZIP", "навыки"]
+  },
+  {
     "section": "macros",
     "key": "advanced.macros.catalog.available",
     "relatedKeys": ["advanced.macros.catalog.availableHelp"]

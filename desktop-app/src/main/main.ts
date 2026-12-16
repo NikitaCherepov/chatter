@@ -32,6 +32,7 @@ import { autoUpdater } from 'electron-updater';
 import { ThemeStorage } from './theme-storage';
 import {safeStorage} from 'electron';
 import {LocalMcpManager} from './local-mcp';
+import { registerSkillIpc } from './local-skills';
 import { readGithubMcpManifest } from './local-mcp-runtime';
 import type { LocalMcpInstallPhase } from './local-mcp-spec';
 import dotenv from 'dotenv';
@@ -247,6 +248,8 @@ ipcMain.handle('themes:manage', async (event, payload: any) => {
     default: throw new Error('appearance_invalid');
   }
 });
+registerSkillIpc(path.join(app.getPath('userData'), 'skills'), assertTrustedIpcSender);
+
 function localMcpManager(){
  if(!localMcp)localMcp=new LocalMcpManager(path.join(app.getPath('userData'),'mcp'),
   text=>{if(!safeStorage.isEncryptionAvailable())throw new Error('mcp_secret_storage_unavailable');return safeStorage.encryptString(text);},

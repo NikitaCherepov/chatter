@@ -73,6 +73,7 @@ const AutoConfirmationSettings = lazyView(() => import('./AutoConfirmationSettin
 const MacroSettings = lazyView(() => import('./MacroSettings').then(m => m.MacroSettings));
 const PCSettings = lazyView(() => import('./PCSettings').then(m => m.PCSettings));
 const McpSettings = lazyView(() => import('./McpSettings').then(m => m.McpSettings));
+const SkillSettings = lazyView(() => import('./SkillSettings').then(m => m.SkillSettings));
 const BrowserSettings = lazyView(() => import('./BrowserSettings').then(m => m.BrowserSettings));
 const ServerSettings = lazyView(() => import('./ServerSettings').then(m => m.ServerSettings));
 const RunbookSettings = lazyView(() => import('./RunbookSettings').then(m => m.RunbookSettings));
@@ -107,6 +108,7 @@ const sectionPreloads: Partial<Record<Section, () => void>> = {
   macros: MacroSettings.preload,
   pc: PCSettings.preload,
   mcp: McpSettings.preload,
+  skills: SkillSettings.preload,
   browser: BrowserSettings.preload,
   servers: ServerSettings.preload,
   runbooks: RunbookSettings.preload,
@@ -2671,6 +2673,7 @@ export function SettingsModal({
           )}
 
           {section === 'mcp' && <McpSettings onAskMcpHelp={onAskMcpHelp} />}
+          {section === 'skills' && <SkillSettings />}
           {section === 'browser' && (
             <BrowserSettings />
           )}

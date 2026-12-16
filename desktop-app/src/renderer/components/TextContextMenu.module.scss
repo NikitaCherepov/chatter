@@ -51,3 +51,13 @@
 }
 
 .menu { @include motion.popover(top left); }
+
+.menu_link {
+  width: max-content;
+  .item {
+    justify-content: flex-start;
+    gap: calc(10px * var(--appearance-density, 1));
+    svg { flex: none; color: var(--accent-icon); }
+  }
+  .shortcut { margin-left: auto; }
+}

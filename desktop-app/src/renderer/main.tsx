@@ -29,8 +29,7 @@ async function loadView(query: URLSearchParams) {
   return (
     <QueryProvider>
       <MotionConfig reducedMotion="user">
-        <View />
-        <TextContextMenu />
+        <TextContextMenu><View /></TextContextMenu>
       </MotionConfig>
     </QueryProvider>
   );

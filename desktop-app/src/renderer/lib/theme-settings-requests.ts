@@ -96,6 +96,13 @@ export function createThemeSettingsRequests(context: Context): Record<string, Re
         : await api.changeAccountLogin(String(params.currentPassword), String(params.newLogin));
       return { result: { ...result, reauthenticationRequired: true }, afterReply: context.reauthenticate };
     }),
+    skills: section('skills', async (_operation, _params, operationCurrent) => {
+      const guard = safe(operationCurrent);
+      guard();
+      const skills = await api.enabledLocalSkills();
+      guard();
+      return { result: { skills } };
+    }),
     agents: section('agents', async (_operation, _params, operationCurrent) => {
       const guard = safe(operationCurrent); guard(); const locale = context.locale();
       const result = await client.fetchQuery({ queryKey: ['subagent-catalog', base, userId, locale],

@@ -130,6 +130,7 @@ export type SettingsRequestContract={
   deleteRecord:{params:{recordId:string;confirmed:true};result:{spaces:SettingsMemorySpace[]}};
  };
  agents:{listAgents:{params:{};result:{agents:{id:string;name:string;description:string;icon:string}[]}}};
+ skills:{listSkills:{params:{};result:{skills:{name:string;description:string}[]}}};
  limits:{getQuota:{params:{};result:SettingsQuota}};
  app:{
   listThemes:{params:{};result:SettingsThemeList};
@@ -233,6 +234,12 @@ textTruncated. getRecord({recordId}) retrieves the full cached record; reload a 
 server data. Ordinary list/search results contain full records. getMemoryStatus reports whether
 memory is configured; a rejected request is unknown status, not configured=false. Mutations
 invalidate the existing native memory cache; no theme-specific memory database is created.
+
+## Skills
+
+listSkills returns the names and descriptions of enabled local skills on this desktop.
+Call openSettings('skills') from a user action for import, review, activation and removal.
+Skill files, disabled entries and local paths stay outside the theme SDK.
 
 ## Agents and limits
 

@@ -118,6 +118,13 @@ contextBridge.exposeInMainWorld('electronAPI', {
   textContextMenuAction: (action: TextMenuAction) => ipcRenderer.invoke('text-menu:action', action),
   connectChatGpt: (input: { apiBase: string; accessToken: string; serverKey: string; connectionId?: number }) => ipcRenderer.invoke('chatgpt:connect', input),
   localMcpManage: (payload:unknown)=>ipcRenderer.invoke('mcp:manage',payload),
+  skills: {
+    choose: (folder: boolean) => ipcRenderer.invoke('skills:choose', folder),
+    list: (scope: string) => ipcRenderer.invoke('skills:list', scope),
+    preview: (scope: string, id: string) => ipcRenderer.invoke('skills:preview', scope, id),
+    change: (scope: string, change: unknown) => ipcRenderer.invoke('skills:change', scope, change),
+    read: (scope: string, query: unknown) => ipcRenderer.invoke('skills:read', scope, query),
+  },
   onLocalMcpInstallProgress: (callback: (progress: { requestId: string; phase: LocalMcpInstallPhase }) => void) => {
     const listener = (_event: Electron.IpcRendererEvent, progress: { requestId: string; phase: LocalMcpInstallPhase }) => callback(progress);
     ipcRenderer.on('mcp:install-progress', listener);

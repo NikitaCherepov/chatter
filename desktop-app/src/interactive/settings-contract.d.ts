@@ -131,6 +131,7 @@ export type SettingsRequestContract={
   deleteRecord:{params:{recordId:string;confirmed:true};result:{spaces:SettingsMemorySpace[]}};
  };
  agents:{listAgents:{params:{};result:{agents:{id:string;name:string;description:string;icon:string}[]}}};
+ skills:{listSkills:{params:{};result:{skills:{name:string;description:string}[]}}};
  limits:{getQuota:{params:{};result:SettingsQuota}};
  app:{
   listThemes:{params:{};result:SettingsThemeList};

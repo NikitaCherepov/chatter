@@ -16,6 +16,7 @@ export type SettingsSection =
   | 'macros'
   | 'pc'
   | 'mcp'
+  | 'skills'
   | 'browser'
   | 'servers'
   | 'runbooks'
@@ -34,7 +35,7 @@ export const SETTINGS_GROUPS: { id: string; sections: SettingsSection[] }[] = [
   { id: 'ai', sections: ['models', 'agents', 'prompt', 'voice', 'intuition', 'restrictions'] },
   {
     id: 'automation',
-    sections: ['autoConfirmation', 'macros', 'runbooks', 'pc', 'browser', 'mcp', 'servers', 'sshkeys', 'mail', 'smart_home'],
+    sections: ['autoConfirmation', 'macros', 'skills', 'runbooks', 'pc', 'browser', 'mcp', 'servers', 'sshkeys', 'mail', 'smart_home'],
   },
   { id: 'access', sections: ['data', 'billing'] },
   { id: 'application', sections: ['app', 'themes', 'widgets', 'chatLayout', 'admin', 'about'] },

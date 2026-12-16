@@ -35,6 +35,7 @@ export const SETTINGS_REQUESTS: Record<string, Record<string, { key: string; mut
     updateRecord: { key: 'common.edit', mutation: true }, deleteRecord: { key: 'common.delete', mutation: true, confirm: true },
   },
   agents: { listAgents: { key: 'settings.agents.specialists' } },
+  skills: { listSkills: { key: 'settings.sections.skills' } },
   intuition: {
     getIntuitionConfig: { key: 'intuition.title' },
     saveIntuitionConfig: { key: 'common.save', mutation: true },
@@ -209,6 +210,7 @@ export function parseSettingsRequest(value: unknown): ThemeSettingsRequest | nul
   else if (op === 'saveTheme' || op === 'writeDraft' || op === 'checkTheme') valid = object(p.profile) && (p.apply === undefined || typeof p.apply === 'boolean');
   else if (op === 'importTheme') valid = ['json', 'zip'].includes(String(p.format)) && text(p.content, p.format === 'json' ? 2 * 1024 * 1024 : 128 * 1024 * 1024);
   else if (op === 'storeThemeImage') valid = text(p.base64, 12 * 1024 * 1024);
+  else if (op === 'listSkills') valid = Object.keys(p).length === 0;
   else valid = ['listGenerationModels','listPrompts','listPersonas','getIntuitionConfig','getAccount', 'getMemoryStatus', 'listSpaces', 'listAgents', 'getQuota', 'listThemes', 'getAppearanceSchema', 'cancelPreview', 'chooseThemesDirectory', 'retryThemeMigration'].includes(op);
   if (!valid || definition.confirm && p.confirmed !== true) return null;
   // Credentials/params remain request-local; never copy them into settings state or diagnostic text.

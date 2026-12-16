@@ -32,6 +32,11 @@ assert.equal(catalog.sections.some((section: any) => section.id === 'admin'), fa
 assert.equal(settingsCatalog(t, true).sections.some((section: any) => section.id === 'admin'), true);
 assert.equal(catalog.sections.find((section: any) => section.id === 'app').mode, 'fields');
 assert.equal(catalog.sections.find((section: any) => section.id === 'voice').mode, 'fields');
+assert.equal(catalog.sections.find((section: any) => section.id === 'skills').mode, 'hybrid');
+for (const id of ['themes', 'widgets']) {
+  assert.equal(catalog.sections.find((section: any) => section.id === id).mode, 'native');
+  assert.equal(nativeSettingsTarget(id, undefined, false, t).section, id);
+}
 assert.equal(catalog.sections.find((section: any) => section.id === 'intuition').mode, 'fields');
 assert.equal(catalog.sections.find((section: any) => section.id === 'prompt').mode, 'hybrid');
 assert.equal(catalog.sections.find((section: any) => section.id === 'personas').mode, 'hybrid');

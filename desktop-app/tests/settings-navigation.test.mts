@@ -23,6 +23,7 @@ const sections = SETTINGS_GROUPS.flatMap((group: any) => group.sections);
 assert.equal(new Set(sections).size, sections.length);
 assert(SETTINGS_GROUPS.find((g: any) => g.id === 'profile').sections.includes('limits'));
 assert(SETTINGS_GROUPS.find((g: any) => g.id === 'ai').sections.includes('restrictions'));
+assert(SETTINGS_GROUPS.find((g: any) => g.id === 'automation').sections.includes('skills'));
 assert(!SETTINGS_GROUPS.find((g: any) => g.id === 'access').sections.includes('restrictions'));
 assert.deepEqual(SETTINGS_GROUPS.find((g: any) => g.id === 'profile').sections.slice(0, 3), ['account', 'personas', 'memory']);
 assert.equal(find('горячая память').find((item: any) => item.key === 'settings.account.personas.coreMemory')?.section, 'personas');
@@ -34,6 +35,8 @@ assert.equal(find('квоты').find((item: any) => item.key === 'quota.title')?
 assert.equal(find('компоновка')[0]?.section, 'chatLayout');
 assert.equal(find('chat layout', en)[0]?.section, 'chatLayout');
 assert.equal(find('темы')[0]?.section, 'themes');
+assert.equal(find('SKILL.md')[0]?.section, 'skills');
+assert.equal(find('Codex', en)[0]?.section, 'skills');
 assert.equal(find('по расписанию').find((item: any) => item.key === 'settings.app.theme')?.section, 'themes');
 assert.equal(find('импорт оформления').find((item: any) => item.key === 'appearance.title')?.section, 'themes');
 assert.equal(find('темы')[0]?.section, 'themes');

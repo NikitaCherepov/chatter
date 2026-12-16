@@ -6,6 +6,7 @@ import { WebSocket } from 'ws';
 // Shared between server.ts (registers connections) and ai.ts (sends IPC commands).
 
 export type WsClient = {
+  skills?: import('./services/tools/local-skills.js').LocalSkill[];
   ws: WebSocket;
   accessToken: string;
   accountId: number;
@@ -102,7 +103,7 @@ export async function sendIpcToDesktop(userId: number, ipcType: string, payload:
   if (Date.now() - client.lastPongAt > WS_HEARTBEAT_GRACE_MS) throw new Error('desktop_connection_stale');
 
   const requestId = crypto.randomUUID();
-  const privatePayload = ipcType === 'transcribe_voice';
+  const privatePayload = ipcType === 'transcribe_voice' || ipcType === 'read_skill';
   return new Promise((resolve, reject) => {
     const cancelDesktopIpc = (reason: 'abort' | 'timeout') => {
       if (client.ws.readyState !== WebSocket.OPEN) return;
