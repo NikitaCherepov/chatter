@@ -36,7 +36,7 @@ function ModelSelection({
   const options = useModelOptions(modelsCatalog, automaticSupportsVision, showTokens);
   const [draft, setDraft] = useState<string | null>();
   const inheritedLevel = levelLabels[String(availableLevels.includes(defaultLevel) ? defaultLevel : null)];
-  const defaultLabel = t('chat.model.inherit', { model: inheritedLevel });
+  const defaultLabel = `${inheritedLevel} (${t('chat.model.default').toLocaleLowerCase()})`;
   const selected = reasoningInherited ? INHERIT : reasoningLevel;
   return (
     <div className={s.modelControls}>
@@ -54,13 +54,13 @@ function ModelSelection({
           />
         </div>
       </div>
-      <AnimatedCollapse open={availableLevels.length > 1 || (scoped && !reasoningInherited)}>
-        <div className={s.reasoningControl} title={scoped ? defaultLabel : undefined}>
+      <AnimatedCollapse open={availableLevels.length > 1}>
+        <div className={s.reasoningControl} data-inheritable={scoped || undefined} title={scoped ? defaultLabel : undefined}>
           <Slider
             mode="discrete"
             label={t('chat.reasoning.label')}
             values={scoped ? [INHERIT, ...availableLevels] : availableLevels}
-            labels={{ ...levelLabels, [INHERIT]: '↳ ' + inheritedLevel }}
+            labels={{ ...levelLabels, [INHERIT]: defaultLabel }}
             value={draft === undefined ? selected : draft}
             onChange={setDraft}
             disabled={disabled}
