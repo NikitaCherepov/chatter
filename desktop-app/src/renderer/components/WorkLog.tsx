@@ -49,7 +49,7 @@ export function WorkLog({ chatId, messageId, messages, entries, calls, subagents
             event.preventDefault();
             event.stopPropagation();
             openActivity(chatId, generating ? undefined : messageId);
-          }}><Icon name="activity" size={15} /></button>}
+          }}><Icon name="journal" size={15} /></button>}
       </>}>
       <div className={s.entries}>
         <WorkLogRows rows={rows} unmatched={unmatched} showTokens={showTokens}
@@ -115,7 +115,7 @@ export function AgentWork({ trace, agentName, showTokens, call, task, expanded =
         aria-label={t('activityPane.open')} onClick={event => {
           event.preventDefault(); event.stopPropagation();
           source.open?.({ key: call?.id || trace?.tool_call_id || '', call, trace, task, agentName });
-        }}><Icon name="activity" size={15} /></button>}
+        }}><Icon name="journal" size={15} /></button>}
       <span className={s.count}>{call?.running || trace?.background_status === 'running' ? <Loader size={14} /> : <>{trace?.aborted || trace?.background_status === 'cancelled' ? t('chat.message.interruptedSuffix') : trace?.background_status === 'failed' || describeToolCall(call ?? { name: '', arguments: {} }).status === 'error' ? '!' : '✓'} · {t('workLog.actions', { count: trace ? count : tools.length })}</>}</span>
     </>}>
       <div className={s.entries}>

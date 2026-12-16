@@ -56,6 +56,7 @@ const PATHS = {
   terminal: 'M3 4h18v16H3z M7 8l4 4-4 4 M13 16h4',
   refresh: 'M20 6v5h-5 M20 11a8 8 0 1 0-2 7',
   activity: 'M2 12h5l3-9 4 18 3-9h5',
+  journal: 'M4 4h16q2 0 2 2v12q0 2-2 2H4q-2 0-2-2V6q0-2 2-2Z M9 4v16 M12.5 9h6 M12.5 12.5h6 M12.5 16h3.5',
   split: 'M3 5h18v14H3z M12 5v14 M15 12h4 M17 10v4',
   plus: 'M4 12h16 M12 4v16',
   globe: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0 M3 12h18 M12 3a18 18 0 0 1 0 18 18 18 0 0 1 0-18',

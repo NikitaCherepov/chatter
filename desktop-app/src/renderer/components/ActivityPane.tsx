@@ -136,7 +136,7 @@ function ActionDetail({ action, chatId }: { action: Action; chatId: number }) {
     const browserId = active ? active.name === 'browser_control' && active.id : last?.browser_id;
     return <>
       {browserId && <BrowserActivity chatId={chatId} callId={browserId} />}
-      <AgentWork {...action} expanded />
+      <AgentWork key={action.key} call={call} trace={trace} task={action.task} agentName={action.agentName} expanded />
     </>;
   }
   if (!call) return <div className={s.text}>{text}</div>;
