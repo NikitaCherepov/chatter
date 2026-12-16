@@ -3,6 +3,8 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const ts = require('typescript');
+const { EMBEDDED_WIDGET_SCHEME } = require('../src/main/embedded-widgets.ts');
+const { transcriptScheme } = require('../src/main/transcript-archive.ts');
 const source = fs.readFileSync(new URL('../src/main/main.ts', import.meta.url), 'utf8');
 const ast = ts.createSourceFile('main.ts', source, ts.ScriptTarget.Latest, true);
 const setup = ast.statements.find((node: any) => ts.isFunctionDeclaration(node) && node.name?.text === 'setupContentSecurityPolicy');
@@ -11,10 +13,12 @@ const setupScript = ts.transpileModule(setup.getText(ast), { compilerOptions: { 
 
 export function getTestPolicy(isPackaged = true): string {
   let onHeaders: any;
-  new Function('app', 'session', 'serverCspSources', `${setupScript}; setupContentSecurityPolicy();`)(
+  new Function('app', 'session', 'serverCspSources', 'EMBEDDED_WIDGET_SCHEME', 'transcriptScheme', `${setupScript}; setupContentSecurityPolicy();`)(
     { isPackaged },
     { defaultSession: { webRequest: { onHeadersReceived: (callback: any) => { onHeaders = callback; } } } },
     () => ['https://chatter.example.test', 'wss://chatter.example.test'],
+    EMBEDDED_WIDGET_SCHEME,
+    transcriptScheme,
   );
   let result: any;
   onHeaders({ resourceType: 'mainFrame', responseHeaders: { 'content-security-policy': ['old'], 'X-Test': ['keep'] } }, (headers: any) => { result = headers; });
@@ -37,6 +41,9 @@ for (const packaged of [false, true]) {
   for (const name of ['script-src', 'connect-src', 'media-src', 'frame-src']) assert.ok(!directives[name].includes('https:'), name);
   assert.deepEqual(directives['frame-src'], ["'none'"]);
   assert.deepEqual(directives['object-src'], ["'none'"]);
-  if (packaged) assert.deepEqual(directives['script-src'], ["'self'"]);
+  assert.ok(directives['media-src'].includes('chatter-transcript:'));
+  assert.ok(directives['script-src'].includes('chatter-widget:'));
+  if (packaged) assert.deepEqual(directives['script-src'], ["'self'", 'chatter-widget:'],
+    'packaged scripts must be limited to the app and installed widgets');
 }
 console.log('CSP: external HTTPS images allowed; scripts, fetch, frames and media remain restricted');
