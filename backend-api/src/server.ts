@@ -5,6 +5,7 @@ import { appearanceFromJson, getAppearance, getLegacyAppearance, changeAppearanc
 import { parseAppearanceSettings, type AppearanceSettings } from './services/appearance-schema.js';
 ﻿import { browserInputTimeout } from './services/browser-input-timeout.js';
 import express from 'express';
+import { recoverInterruptedChatStreams } from './services/chat-stream-recovery.js';
 import { userMcpRouter, adminMcpRouter, oauthCallback, syncDesktopMcp } from './services/mcp/routes.js';
 import {dropLocalConnections} from './services/mcp/local.js';
 import path from 'path';
@@ -184,7 +185,7 @@ import { parseFeatureFlags } from './services/chat-roleplay.js';
 import { associateServerAccessKeyUser, createServerAccessKey, getLastServerAccessKeyForUser, isServerAccessKeyGateEnabled, listServerAccessKeys, revokeServerAccessKey, validateServerAccessKey } from './services/server-access-keys.js';
 import { addChatAgent, canReadChatMessages, createChatRoom, createChatRoomInvite, deleteChatRoom, getChatAgentForResponse, getChatRoom, getChatRoomInviteInfo, joinChatRoomByInvite, leaveChatRoom, listChatReaderUserIds, listChatRoomInvites, removeChatAgent, removeChatRoomMember, revokeChatRoomInvite, reorderChatAgents, reorderChatMembers, updateChatAgent, updateChatRoomSettings } from './services/chat-rooms.js';
 import { runChatSteps, hasActiveChatRun, getChatRunStatus, enqueuePendingChatMessage, getPendingChatMessages,
-  editPendingChatMessage, removePendingChatMessage, promotePendingChatMessage } from './services/chat-runner.js';
+  editPendingChatMessage, removePendingChatMessage, promotePendingChatMessage, flushChatStreams } from './services/chat-runner.js';
 import { questionnaireAnswerText } from './services/message-questionnaires.js';
 import { registerIntuitionRoutes } from './services/intuition-routes.js';
 import { registerAutoConfirmationRoutes } from './services/auto-confirmation-routes.js';
@@ -8393,7 +8394,14 @@ markInterruptedNewspaperRuns();
 
 for (const issue of validateSubagentCatalogMetadata()) console.warn(`[subagents] ${issue}`);
 
-const server = app.listen(PORT, () => {
+// Flush the last unsaved tokens without swallowing a fatal exception.
+process.on('uncaughtExceptionMonitor', flushChatStreams);
+const server = app.listen(PORT, async () => {
+  try {
+    await recoverInterruptedChatStreams();
+  } catch (error) {
+    console.warn('[chat] could not load stream checkpoints:', formatSafeError(error));
+  }
   console.log(`[backend-api] started on :${PORT}`);
   // Seed plan_limits_config with defaults if empty (first run only).
   try {

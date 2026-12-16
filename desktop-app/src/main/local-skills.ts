@@ -215,7 +215,7 @@ export class LocalSkills {
           }
         }
         const item: SkillEntry = { name: pkg.name, description: pkg.description, revision: randomUUID(),
-          id: draft && previous ? previous.id : randomUUID(), enabled: !!(draft && previous?.enabled), source: draft?.source };
+          id: draft && previous ? previous.id : randomUUID(), enabled: previous?.enabled ?? true, source: draft?.source };
         await this.put(root, item, pkg.files);
         if (previous) {
           obsolete.push(previous);

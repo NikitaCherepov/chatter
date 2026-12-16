@@ -99,6 +99,19 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_user_chats_user_id_id
   ON user_chats(user_id, id DESC);
 
+  CREATE TABLE IF NOT EXISTS chat_stream_checkpoints (
+    chat_id INTEGER PRIMARY KEY REFERENCES user_chats(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    last_id INTEGER NOT NULL,
+    last_variant INTEGER NOT NULL,
+    content TEXT NOT NULL,
+    reasoning TEXT,
+    prompt_id INTEGER,
+    prompt_name TEXT,
+    agent_id INTEGER,
+    regenerate_id INTEGER
+  );
+
   CREATE TABLE IF NOT EXISTS chat_agents (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     chat_id INTEGER NOT NULL,

@@ -401,6 +401,7 @@ export type TokenUsageCall = NormalizedTokenUsage & {
 };
 
 export type MessageUsage = {
+  generation_interrupted?: boolean;
   conversation_interrupted?: { heard_text: string };
   intuition?: import('./intuition-service').IntuitionSnapshot | null;
   latest: NormalizedTokenUsage;

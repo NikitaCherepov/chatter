@@ -7,6 +7,7 @@ import type { ConversationReport } from './conversation-chat.js';
 import { validateConversationPlayback, type ConversationPlayback } from './conversation-playback.js';
 import { getUserPromptImageBySelectedId } from './prompts.js';
 import { ChatStreamBuffer } from './chat-stream-buffer.js';
+import { ChatStreamCheckpoint } from './chat-stream-recovery.js';
 
 /**
  * Unified server-side chat runner.
@@ -81,10 +82,23 @@ type ChatRunState = {
   draining: boolean;
   emit: ChatRunEmitter | null;
   stream?: ChatStreamBuffer;
+  checkpoint?: ChatStreamCheckpoint;
   nextMessage?: { owner: number; streamId: string; finish: AbortController; conversationViewId?: string };
 };
 
 const chatStates = new Map<number, ChatRunState>();
+
+export function flushChatStreams() {
+  for (const state of chatStates.values()) state.checkpoint?.flush();
+}
+
+function clearStream(state: ChatRunState) {
+  state.checkpoint?.close();
+  state.checkpoint = undefined;
+  state.stream = undefined;
+  state.nextMessage = undefined;
+}
+
 const completedConversationPlayback = new Map<string, {
   chatId: number; owner: number; viewId: string; message: NonNullable<AiSendResult['message_variants']>[number];
   intermediates: string[]; finalText: string; completedAt: number; reports: ConversationReport[];
@@ -226,15 +240,18 @@ const runSteps = async (
     const buffer = new ChatStreamBuffer(start);
     const state = getChatState(chatId);
     state.stream = buffer;
+    state.checkpoint = step.options?.skipHistory ? undefined : new ChatStreamCheckpoint(chatId, buffer);
     state.nextMessage = finish ? {
       owner: step.ownerUserId, streamId: String(buffer.snapshot().stream_id), finish,
       conversationViewId: step.options?.conversationMode && voice.is_voice ? step.options.clientViewId : undefined,
     } : undefined;
     const emit: ChatRunEmitter = payload => {
       const event = buffer.event(payload);
+      if (state.stream === buffer && (payload.type === 'chat_agent_token' || payload.type === 'chat_intermediate')) {
+        state.checkpoint?.update();
+      }
       if ((payload.type === 'chat_agent_done' || payload.type === 'chat_agent_error') && state.stream === buffer) {
-        state.stream = undefined;
-        state.nextMessage = undefined;
+        clearStream(state);
       }
       deliver(event);
     };
@@ -383,8 +400,7 @@ const drainChat = async (chatId: number): Promise<void> => {
       } finally {
         if (state.activeController === controller) {
           state.activeController = null;
-          state.stream = undefined;
-          state.nextMessage = undefined;
+          clearStream(state);
         }
         finishQueuedRun(chatId, run);
       }

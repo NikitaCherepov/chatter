@@ -25,7 +25,15 @@ try {
 
   const store = new LocalSkills(root);
   const save = { action: 'save', name, files };
+  const botStore = new LocalSkills(path.join(root, 'bot'));
+  const { proposal } = await botStore.manage('bot', { action: 'install', source: bundle });
+  assert.deepEqual(await botStore.list('bot'), []);
+  const [accepted] = await botStore.change('bot', proposal);
+  assert.equal(accepted.enabled, true);
+  assert.equal((await botStore.read('bot', { name })).path, 'SKILL.md');
   const [{ id }] = await store.change('a', save);
+  assert.equal((await store.read('a', { name })).path, 'SKILL.md');
+  await store.change('a', { action: 'toggle', id, enabled: false });
   assert.equal((await store.read('a', { name })).error, 'skill_unavailable');
   await store.change('a', { action: 'toggle', id, enabled: true });
   assert.equal((await new LocalSkills(root).read('a', { name })).path, 'SKILL.md');
@@ -62,6 +70,7 @@ try {
   assert.equal(part.next_offset, 15999);
   assert.equal(part.text + (await store.read('a', { ...query, offset: part.next_offset })).text, text);
   await assert.rejects(store.change('a', save), /skill_changed/);
+  await store.change('a', { action: 'toggle', id, enabled: false });
   const [replacement] = await store.change('a', { ...save, replaceId: id });
   assert.equal(replacement.enabled, false);
   await store.change('a', { action: 'delete', id: replacement.id });

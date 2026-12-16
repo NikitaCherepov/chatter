@@ -497,8 +497,8 @@
     "search": "Search skills",
     "on": "Enabled",
     "off": "Disabled",
-    "review": "Check the files for personal data and keys. You can enable the skill after import.",
-    "replaceHint": "A skill with this name already exists. The replacement will stay disabled until you enable it.",
+    "review": "Check the files for personal data and keys. The skill will be enabled as soon as you install it.",
+    "replaceHint": "A skill with this name already exists. The replacement will keep its current enabled or disabled state.",
     "skipped": "Skipped {{count}} files or folders. Only UTF-8 text up to 1 MiB per file is supported. Hidden files and links are skipped.",
     "replace": "Replace",
     "save": "Import",
@@ -2021,6 +2021,7 @@
     },
     "composer": {
       "conversationInterrupted": "Interrupted",
+      "generationInterrupted": "The server restarted. A partial reply was saved.",
       "dictate": "Dictation",
       "voiceConversation": "Voice conversation",
       "callConnecting": "Connecting microphone…",

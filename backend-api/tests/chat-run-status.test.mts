@@ -5,7 +5,7 @@ const require = createRequire(import.meta.url);
 const esbuild = require('../../desktop-app/node_modules/esbuild');
 // Bundle the real runner, replacing only model/identity dependencies. No network or database.
 const built = await esbuild.build({entryPoints:[new URL('../src/services/chat-runner.ts',import.meta.url).pathname.replace(/^\/(\w:)/,'$1')],bundle:true,write:false,platform:'node',format:'cjs',plugins:[{name:'model-stub',setup(build:any){
-  build.onResolve({filter:/^\.\/(ai|chats|chat-rooms|prompts)\.js$/},(args:any)=>({path:args.path,namespace:'stub'}));
+  build.onResolve({filter:/^\.\/(ai|chats|chat-rooms|prompts|chat-stream-recovery)\.js$/},(args:any)=>({path:args.path,namespace:'stub'}));
   build.onLoad({filter:/.*/,namespace:'stub'},(args:any)=>({contents:args.path==='./ai.js'?'export const sendMessageThroughAi=(...args)=>globalThis.sendAi(...args)':args.path==='./chats.js'?`
     export const getUserById = () => null;
     export const resolvePromptForChat = () => null;
@@ -13,7 +13,8 @@ const built = await esbuild.build({entryPoints:[new URL('../src/services/chat-ru
     export const markConversationPlaybackInterrupted = (...args) => globalThis.markInterrupted(...args);
     export const appendChatMessage = () => 101;
     export const getMessageTokens = () => ({ token_count: 7 });
-  `:args.path==='./chat-rooms.js'?'export const getChatAgentForResponse=()=>({source_prompt_id:1,name:"Bot"})':'export const getUserPromptImageBySelectedId=()=>null'}));
+  `:args.path==='./chat-stream-recovery.js'?'export class ChatStreamCheckpoint { update() {} close() {} }'
+    :args.path==='./chat-rooms.js'?'export const getChatAgentForResponse=()=>({source_prompt_id:1,name:"Bot"})':'export const getUserPromptImageBySelectedId=()=>null'}));
 }}]});
 const calls:any[] = [], events:any[] = [], logs:any[]=[];
 const marked:any[] = [];

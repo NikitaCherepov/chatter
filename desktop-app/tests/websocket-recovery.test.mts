@@ -22,7 +22,7 @@ const tick=async()=>{for(let i=0;i<20;i++)await Promise.resolve();};
 async function advance(ms:number){const end=now+ms;while(true){const due=[...timers].filter(([,t])=>t.at<=end).sort((a,b)=>a[1].at-b[1].at)[0];if(!due)break;now=due[1].at;timers.delete(due[0]);due[1].fn();await tick();}now=end;await tick();}
 const context:any={exports:{},WebSocket:Socket,setTimeout:(fn:Function,ms:number)=>{const n=++id;timers.set(n,{at:now+ms,fn});return n;},clearTimeout:(n:number)=>timers.delete(n),
  console:{log:()=>{},warn:()=>{}},ensureBrowserDownloadBridge:()=>{},loadTokens:()=>({access_token:'fixture'}),API_BASE:'https://fixture.invalid',
- resourceEvents:{connect:()=>()=>{}},scheduleWebSocketTokenRefresh:()=>{},connectionSubscribers:new Set(),notifySubscribers:()=>{},syncLocalMcp:async()=>{},flushBrowserDownloadEvents:()=>{},
+ resourceEvents:{connect:()=>()=>{}},scheduleWebSocketTokenRefresh:()=>{},connectionSubscribers:new Set(),notifySubscribers:()=>{},syncLocalMcp:async()=>{},syncLocalSkills:async()=>{},flushBrowserDownloadEvents:()=>{},clearCommandOutput:()=>{},
  localMcpRequests:new Set(),widgetCaptureRequests:new Map(),incomingVoiceRequests:new Map(),captureDesktopRequestScope:()=>()=>true,window:{electronAPI:{}},refreshWebSocketAccessToken:async()=>false};
 vm.createContext(context);
 vm.runInContext(ts.transpileModule(code+'\nexports.reauth=reconnectAuthenticatedWebSocket;exports.restored=notifyBackendRestored;exports.state=()=>wsConnectionState;exports.queue=queueIpcResult;exports.flush=flushIpcResults;exports.pending=()=>ipcResultOutbox.size;', {compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText,context);

@@ -332,7 +332,9 @@ export const MessageItem = React.memo(function MessageItem({
       )}
     </div>
   );
-  const interruptedVoice = msg.usage?.conversation_interrupted;
+  const interruption = msg.stream_error || (msg.usage?.generation_interrupted
+    ? t('chat.composer.generationInterrupted')
+    : msg.usage?.conversation_interrupted && t('chat.composer.conversationInterrupted'));
   const questionnaire = useMemo(() => questionnaires && ({
     ...questionnaires,
     messageId: msg.id,
@@ -375,9 +377,7 @@ export const MessageItem = React.memo(function MessageItem({
           alt={msg.role === 'user' ? (authorName ?? t('chat.message.you')) : (msg.prompt_name || 'Chatter')}
         />
         <div className={s.messageColumn}>
-          {(msg.stream_error || interruptedVoice) && <div className={s.interruptedMessage} role="status">
-            {msg.stream_error || t('chat.composer.conversationInterrupted')}
-          </div>}
+          {interruption && <div className={s.interruptedMessage} role="status">{interruption}</div>}
       <div className={s.metaRow}>
         <div className={s.metaRowLeft}>
         <span className={s.messageIdentity}><span className={s.assistantName}>{msg.role === 'user' ? (authorName ?? t('chat.message.you')) : (msg.prompt_name || 'Chatter')}</span><time dateTime={new Date(msg.created_at * 1000).toISOString()} title={fullMessageDate(msg.created_at, locale)}>{messageClock(msg.created_at, locale)}</time>{msg.archived ? t('chat.message.archivedSuffix') : ''}</span>
