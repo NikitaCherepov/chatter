@@ -1,7 +1,7 @@
 import type { Message, RoomEvent, SubagentTrace, ToolCall } from './api';
 import { withSubagentTrace } from './chat-message-cache';
 import { interruptedMessage, type RoomStreamSnapshot } from './room-stream-buffer';
-import { describeToolCall } from './tool-activity';
+import { describeToolCall, isInternalTool } from './tool-activity';
 import { workLogSteps, workLogSubagents } from './work-log-content';
 
 export type Work = Pick<Message, 'work_log' | 'tool_calls' | 'subagents' | 'tool_status' | 'intermediate_messages'> & {
@@ -70,8 +70,8 @@ export function actionsFor(work?: Work): Action[] {
   for (const [index, { step, trace, task, agentName }] of rows.entries()) {
     if (step.type === 'tool') {
       const call = step.call;
-      const row = describeToolCall(call);
-      if (!row.internal || row.status === 'error') actions.push({ key: call.id || call.output_id || 'tool-' + index, call, trace, task, agentName });
+      if (isInternalTool(call.name) && describeToolCall(call).status !== 'error') continue;
+      actions.push({ key: call.id || call.output_id || 'tool-' + index, call, trace, task, agentName });
     } else if (step.text.trim()) actions.push({ key: 'text-' + index, text: step.text });
   }
   for (const trace of unmatched) actions.push({ key: trace.tool_call_id || 'trace-' + actions.length, trace });

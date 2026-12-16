@@ -16,4 +16,9 @@
   border-left: 1px solid var(--border-light);
   overflow-wrap: anywhere;
 }
+.pages {
+  font-size: var(--appearance-message-size, 14px);
+  line-height: var(--appearance-line-height, 1.6);
+}
+.page + .page { margin-top: .72em; }
 @media (prefers-reduced-motion: reduce) { .toggle svg { transition: none; } }

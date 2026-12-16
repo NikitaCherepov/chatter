@@ -22,7 +22,7 @@ export function useVirtualRows(rootRef: RefObject<HTMLDivElement | null>, scope:
   const intersection = useRef<IntersectionObserver | null>(null);
   const resize = useRef<ResizeObserver | null>(null);
   const selectionActive = useRef(false);
-  const active = useRef(false);
+  const active = useRef(enabled);
   const viewport = useMemo<Viewport>(() => ({
     register(element, row) {
       rows.set(element, row);
@@ -140,6 +140,8 @@ export type VirtualRowProps = {
   id?: string | number;
   /** Use a CSS-sized placeholder for the first render above this row width. */
   deferAtWidth?: number;
+  /** Reserve space for unvisited content until its first real measurement. */
+  estimatedHeight?: string;
   revision?: unknown;
   keepMounted?: boolean;
   className?: string;
@@ -147,10 +149,11 @@ export type VirtualRowProps = {
 };
 
 /** Keep a measured shell while distant row contents are unmounted. */
-export function VirtualRow({ id, deferAtWidth, revision, keepMounted = false, className, children }: VirtualRowProps) {
+export function VirtualRow({ id, deferAtWidth, estimatedHeight, revision, keepMounted = false, className, children }: VirtualRowProps) {
   const viewport = useContext(VirtualRowsContext);
   const elementRef = useRef<HTMLDivElement>(null);
-  const [mounted, setMounted] = useState(() => !deferAtWidth || keepMounted || !viewport || viewport.protected());
+  const estimated = !!estimatedHeight;
+  const [mounted, setMounted] = useState(() => (!deferAtWidth && !estimated) || keepMounted || !viewport || viewport.protected());
   const mountedRef = useRef(mounted);
   mountedRef.current = mounted;
   const pinned = useRef(keepMounted);
@@ -190,11 +193,13 @@ export function VirtualRow({ id, deferAtWidth, revision, keepMounted = false, cl
           callback?.();
         } else setMounted(true);
       },
-      remeasure: () => setMounted(true),
+      remeasure() {
+        if (!estimated || measuredHeight.current) setMounted(true);
+      },
       release,
       resize: measure,
     };
-  }, [viewport]);
+  }, [viewport, estimated]);
   useLayoutEffect(() => {
     const element = elementRef.current;
     if (!element || !viewport) return;
@@ -208,9 +213,9 @@ export function VirtualRow({ id, deferAtWidth, revision, keepMounted = false, cl
   useLayoutEffect(() => {
     if (mountedRef.current) return;
     // Measure variable-height rows immediately and refresh stale measurements.
-    if (deferAtWidth && !measuredHeight.current && !keepMounted && (elementRef.current?.clientWidth ?? 0) >= deferAtWidth) return;
+    if (!measuredHeight.current && !keepMounted && (estimated || (deferAtWidth && (elementRef.current?.clientWidth ?? 0) >= deferAtWidth))) return;
     setMounted(true);
-  }, [revision, keepMounted, row, deferAtWidth]);
+  }, [revision, keepMounted, row, deferAtWidth, estimated]);
   useLayoutEffect(() => {
     if (!mounted) return;
     row.resize();
@@ -226,7 +231,7 @@ export function VirtualRow({ id, deferAtWidth, revision, keepMounted = false, cl
     className={className ? `${s.row} ${className}` : s.row}
     data-virtual-row-id={id}
     data-virtual-row-placeholder={!mounted || undefined}
-    style={mounted || !measuredHeight.current ? undefined : { height: measuredHeight.current }}
+    style={mounted ? undefined : { height: measuredHeight.current || estimatedHeight }}
     onBlurCapture={() => {
       cancelAnimationFrame(frame.current);
       frame.current = requestAnimationFrame(row.release);

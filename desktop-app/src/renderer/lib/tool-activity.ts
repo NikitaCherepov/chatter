@@ -13,6 +13,9 @@ export function toolValue(value: unknown): string {
   return value == null ? '' : JSON.stringify(value, null, 2);
 }
 
+export const isInternalTool = (name: string) =>
+  name === 'set_display_state' || name === 'set_avatar_mood' || name === 'set_avatar_emotion';
+
 export function describeToolCall(call: ToolCall): ToolActivity {
   let args = call.arguments;
   if (typeof args === 'string') { try { args = JSON.parse(args); } catch { args = {}; } }
@@ -30,7 +33,7 @@ export function describeToolCall(call: ToolCall): ToolActivity {
     || /^\s*\{[\s\S]*?"(?:ok|success)"\s*:\s*false/.test(text)
     || /^\s*\{\s*"error"\s*:\s*(?!null\b|false\b|""\s*[,}])\S/.test(text);
   const name = call.name;
-  const internal = ['set_display_state', 'set_avatar_mood', 'set_avatar_emotion'].includes(name);
+  const internal = isInternalTool(name);
   let kind: ActivityKind = 'tool';
   const kinds: Partial<Record<ActivityKind, string[]>> = {
     search: ['web_search','search_web','search_file_keywords','search_attachment_file','search_chat_history','search_cold_memory','search_nearby'],

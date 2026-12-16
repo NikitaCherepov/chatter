@@ -1,9 +1,51 @@
 import { Loader } from './Loader';
-import { useLayoutEffect, useRef } from 'react';
+import { memo, useLayoutEffect, useMemo, useRef, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { MarkdownRenderer } from './MarkdownRenderer';
 import s from './ReasoningDisclosure.module.scss';
 import { AnimatedCollapse } from './AnimatedDisclosure';
+import { VirtualRow, VirtualRowsContext, useVirtualRows } from './VirtualRows';
+import { isPlainReasoning, reasoningPages, type ReasoningBlock, type ReasoningPages } from '../lib/reasoning-blocks';
+import markdown from './MarkdownRenderer.module.scss';
+
+type ImageHandler = (src: string) => void;
+
+const ReasoningPage = memo(function ReasoningPage({ block, pinned, onImageClick }: {
+  block: ReasoningBlock; pinned: boolean; onImageClick?: ImageHandler;
+}) {
+  const { text } = block;
+  const lines = Math.ceil(text.length / 90) + (text.match(/\n\n/g)?.length ?? 0);
+  return <VirtualRow className={s.page} revision={text} keepMounted={pinned} estimatedHeight={lines + 'lh'}>
+    <MarkdownRenderer content={text} onImageClick={onImageClick} />
+  </VirtualRow>;
+});
+
+// Mounted only during disclosure. Keep the last block boundaries local to this message.
+function ReasoningContent({ content, streaming, onImageClick, cache, panel }: {
+  content: string; streaming: boolean; onImageClick?: ImageHandler;
+  cache: RefObject<ReasoningPages | undefined>; panel: RefObject<HTMLDivElement | null>;
+}) {
+  const pages = useMemo(() => reasoningPages(content, cache.current), [content, cache]);
+  const { blocks } = pages;
+  const viewport = useVirtualRows(panel, null, blocks.length > 1);
+  const fromEnd = useRef(streaming);
+  useLayoutEffect(() => {
+    cache.current = pages;
+    return () => { if (pages.source.length > 256_000) cache.current = undefined; };
+  }, [cache, pages]);
+
+  const firstVisible = fromEnd.current ? blocks.length - 1 : 0;
+  return <div ref={panel} className={s.content}>
+    <div className={s.pages}>
+      {blocks.length > 1 ? <VirtualRowsContext.Provider value={viewport}>
+        {blocks.map((block, index) => <ReasoningPage key={block.start} block={block}
+          pinned={index === firstVisible} onImageClick={onImageClick} />)}
+      </VirtualRowsContext.Provider> : isPlainReasoning(content)
+        ? <div className={markdown.md}>{content}</div>
+        : <MarkdownRenderer content={content} onImageClick={onImageClick} deferOffscreen={!streaming} />}
+    </div>
+  </div>;
+}
 
 export function ReasoningDisclosure({content,streaming,open,onToggle,tokens,onImageClick}: {
   content: string; streaming: boolean; open: boolean; onToggle:()=>void;
@@ -11,20 +53,29 @@ export function ReasoningDisclosure({content,streaming,open,onToggle,tokens,onIm
 }) {
  const {t}=useTranslation();
  const contentRef = useRef<HTMLDivElement>(null);
+ const cache = useRef<ReasoningPages | undefined>(undefined);
  useLayoutEffect(() => {
   const panel = contentRef.current;
   if (!open || !streaming || !panel?.firstElementChild) return;
 
   // A smooth wheel scroll can reach its original destination after more lines arrive.
   let follow = true;
+  let followedTop = 0;
   let endAtStart: number | undefined;
   const track = () => {
+   // A deferred page may grow between our scroll and its scroll event.
+   // Only scrolling back from the requested position should stop following.
+   if (follow && panel.scrollTop >= followedTop - 1) return;
    const end = panel.scrollHeight - panel.clientHeight;
    endAtStart ??= end;
    follow = Math.min(endAtStart, end) - panel.scrollTop <= 4;
+   panel.style.overflowAnchor = follow ? 'none' : '';
   };
   const followLatest = () => {
-   if (follow) panel.scrollTop = panel.scrollHeight;
+   if (!follow) return;
+   panel.style.overflowAnchor = 'none';
+   panel.scrollTop = panel.scrollHeight;
+   followedTop = panel.scrollTop;
   };
   const settle = () => {
    endAtStart = undefined;
@@ -34,9 +85,11 @@ export function ReasoningDisclosure({content,streaming,open,onToggle,tokens,onIm
   const observer = new ResizeObserver(followLatest);
   observer.observe(panel.firstElementChild);
   observer.observe(panel);
+  followLatest();
   panel.addEventListener('scroll', track);
   panel.addEventListener('scrollend', settle);
   return () => {
+   panel.style.overflowAnchor = '';
    panel.removeEventListener('scroll', track);
    panel.removeEventListener('scrollend', settle);
    observer.disconnect();
@@ -50,9 +103,7 @@ export function ReasoningDisclosure({content,streaming,open,onToggle,tokens,onIm
    {!streaming&&typeof tokens==='number'&&tokens>0&&<span className={s.tokens}>· {tokens} tk</span>}
   </button>
   <AnimatedCollapse open={open}>
-   <div ref={contentRef} className={s.content}>
-    <MarkdownRenderer content={content} onImageClick={onImageClick} deferOffscreen={!streaming}/>
-   </div>
+   <ReasoningContent panel={contentRef} cache={cache} content={content} streaming={streaming} onImageClick={onImageClick} />
   </AnimatedCollapse>
  </div>;
 }

@@ -250,6 +250,9 @@ function Conversation({mode='floating'}={}){
 const testChats=[{id:101,title:'Рабочий чат'},{id:102,title:'Второй чат'}];
 function AnswerSample({phase}){
  const s=chat;
+ const [reasoningOpen,setReasoningOpen]=useState(false);
+ const [reasoning,updateReasoning]=useState('Start of reasoning.\n\n');
+ window.updateReasoning=updateReasoning;
  const msg={role:'assistant',intermediate_messages:phase==='reasoning'?[]:['Checking the files.']};
  const displayedVariantContent=phase==='reasoning'?'':phase==='draft'?'Checking the files.\n\nPartial answer':'Checking the files.\n\nFinal answer';
  const isGenerating=phase!=='final',isStreamingContent=phase==='draft',isStreamingReasoning=phase==='reasoning';
@@ -259,6 +262,7 @@ function AnswerSample({phase}){
  return <div className={s.layout} data-layout-messages="bubbles" data-answer-sample
    style={{position:'absolute',top:90,left:'25%',right:0,width:'75%',height:'auto',padding:20,zIndex:95}}>
   <div className={s.messageGroupAssistant}>
+   {isStreamingReasoning&&<ReasoningDisclosure content={reasoning} streaming open={reasoningOpen} onToggle={()=>setReasoningOpen(!reasoningOpen)}/>}
    <WorkLog messages={workContent.messages} generating={isGenerating} draft={isGenerating?workContent.answer:undefined}
     calls={phase==='reasoning'?[]:[{id:'sample',name:'read_file',arguments:{path:'demo.ts'},result_preview:'Saved result'}]}/>
    ${answerBubble}
@@ -998,6 +1002,23 @@ app.whenReady().then(async()=>{
  await js('window.setAnswerSample("reasoning")');
  await until('!!'+answerSample);
  assert.equal(await js('Boolean('+answerSample+'.querySelector("[data-answer-bubble]"))'),false);
+ const reasoningToggle=answerSample+'.querySelector("[data-reasoning-toggle]")';
+ const reasoningPanel=reasoningToggle+'.nextElementSibling.firstElementChild';
+ await js(reasoningToggle+'.click()');
+ await until(reasoningToggle+'.ariaExpanded==="true"');
+ for(let i=0;i<5;i++){
+  await js('window.updateReasoning(s=>s+("Paragraph with **formatting** and text. ".repeat(35)+"\\n\\n").repeat(5)+"End '+i+'\\n\\n")');
+  await new Promise(resolve=>setTimeout(resolve,45));
+ }
+ await until('((p)=>p.querySelector("[data-virtual-row-placeholder]") && p.innerText.includes("End 4") && p.scrollHeight-p.clientHeight-p.scrollTop<2)('+reasoningPanel+')');
+ await js(reasoningPanel+'.scrollTop=0');
+ await until(reasoningPanel+'.innerText.includes("Start of reasoning")');
+ await js('window.updateReasoning(s=>s+"More text. ".repeat(400))');
+ await new Promise(resolve=>setTimeout(resolve,160));
+ assert.equal(await js(reasoningPanel+'.scrollTop'),0);
+ await js(reasoningToggle+'.click()');
+ await until('!'+reasoningToggle+'.nextElementSibling');
+ console.log('PASS: long reasoning follows new blocks, pauses while reading and releases hidden content');
  await js('window.setAnswerSample("draft")');
  await until('Boolean('+answerSample+'.querySelector("[data-empty-answer]"))');
  assert.equal(await js('getComputedStyle('+answerSample+'.querySelector("[data-empty-answer]")).display'),'none');

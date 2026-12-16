@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { DesktopChatAtom } from '../lib/desktop-chat-view';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
@@ -48,7 +48,8 @@ export function ActivityPane({ focus, mainId, visibleChats, chats, streams, cach
   </section>;
 }
 
-function ActivityBody({ chatId, title, streams, cache, background, pin, setPin }: Pick<Props, 'cache' | 'streams'> & {
+// The chat page also updates on plain text deltas. Only follow the work subscription here.
+const ActivityBody = memo(function ActivityBody({ chatId, title, streams, cache, background, pin, setPin }: Pick<Props, 'cache' | 'streams'> & {
   chatId: number; title: string; background: boolean; pin?: ActivityPin; setPin: (pin?: ActivityPin) => void;
 }) {
   const { t } = useTranslation();
@@ -66,7 +67,8 @@ function ActivityBody({ chatId, title, streams, cache, background, pin, setPin }
     if (updated && pin && work !== pin.work) setPin({ ...pin, action: updated, work });
   }, [updated, work, pin, setPin]);
   useLayoutEffect(() => { body.current?.scrollTo(0, 0); }, [actionId, selected?.key]);
-  const pinAction = (action: Action) => setPin({ chatId, title, messageId: pin?.messageId, work, action });
+  const pinAction = useCallback((action: Action) => setPin({ chatId, title, messageId: pin?.messageId, work, action }),
+    [chatId, title, pin?.messageId, work, setPin]);
   const options = [
     { value: 'auto', label: t('activityPane.auto') },
     { value: 'chat', label: t('activityPane.chat') },
@@ -91,18 +93,27 @@ function ActivityBody({ chatId, title, streams, cache, background, pin, setPin }
         <ActionDetail key={actionId + ':' + selected.key} action={selected} chatId={chatId} />
       </ActivitySource.Provider>
       {selectedWork?.interrupted && <div className={s.error}>{t('activityPane.interrupted')}</div>}
-      {(actions.length > 1 || latest && latest !== selected) && <div className={s.actions}>
-        <strong>{t('activityPane.recent')}</strong>
-        {actions.slice().reverse().map(action => <button key={action.key} type="button" className={s.item}
-          aria-pressed={action === selected} title={t('activityPane.pin')} onClick={() => pinAction(action)}>
-          <ActionTitle action={action} />
-        </button>)}
-      </div>}
+      {(actions.length > 1 || latest && latest !== selected) &&
+        <RecentActions actions={actions} selected={selected} onPin={pinAction} />}
     </div>}
   </>;
-}
+});
 
-function ActionTitle({ action }: { action: Action }) {
+const RecentActions = memo(function RecentActions({ actions, selected, onPin }: {
+  actions: Action[]; selected: Action; onPin: (action: Action) => void;
+}) {
+  const { t } = useTranslation();
+  const title = t('activityPane.pin');
+  return <div className={s.actions}>
+    <strong>{t('activityPane.recent')}</strong>
+    {actions.toReversed().map(action => <button key={action.key} type="button" className={s.item}
+      aria-pressed={action === selected} title={title} onClick={() => onPin(action)}>
+      <ActionTitle action={action} />
+    </button>)}
+  </div>;
+});
+
+const ActionTitle = memo(function ActionTitle({ action }: { action: Action }) {
   const { t } = useTranslation();
   const { call, trace, text } = action;
   const row = call && describeToolCall(call);
@@ -114,7 +125,7 @@ function ActionTitle({ action }: { action: Action }) {
     {running(action) ? <Loader size={14} /> : failed ? <span className={s.error} title={t('toolActivity.error')}>!</span>
       : row?.status === 'returned' && <span title={t('toolActivity.returned')}>✓</span>}
   </>;
-}
+}, ({ action: a }, { action: b }) => a.call === b.call && a.trace === b.trace && a.text === b.text);
 
 function ActionDetail({ action, chatId }: { action: Action; chatId: number }) {
   const { t } = useTranslation();
