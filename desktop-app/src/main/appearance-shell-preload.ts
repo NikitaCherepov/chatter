@@ -391,7 +391,22 @@ function widgetAction(scopeId: string, projectId: string, action: 'add' | 'previ
   return true;
 }
 
+const sessionListeners = new Set<(reply: import('./room-session-types').RoomSessionReply) => void>();
+ipcRenderer.on('appearance-shell:room-session', (_event, reply: import('./room-session-types').RoomSessionReply) => {
+  if (!runtimeVisible || state?.scopeId !== reply.scopeId || conversation().chatId !== reply.chatId) return;
+  for (const listener of sessionListeners) { try { listener(reply); } catch {} }
+});
 contextBridge.exposeInMainWorld('chatter', {
+  roomSession: (command: import('./room-session-types').RoomSessionCommand) => {
+    if (command.action !== 'leave' && (!runtimeVisible || state?.scopeId !== command.scopeId
+      || conversation().chatId !== command.chatId || !state?.room?.enabled)) return false;
+    ipcRenderer.send('appearance-shell:room-session', command);
+    return true;
+  },
+  subscribeRoomSession: (listener: (reply: import('./room-session-types').RoomSessionReply) => void) => {
+    sessionListeners.add(listener);
+    return () => { sessionListeners.delete(listener); };
+  },
   addWidget: (scopeId: string, projectId: string) => widgetAction(scopeId, projectId, 'add'),
   previewWidget: (scopeId: string, projectId: string) => widgetAction(scopeId, projectId, 'preview'),
   notificationAction:(id:string,revision:number,action:'dismiss'|'action'|'cancel')=>{

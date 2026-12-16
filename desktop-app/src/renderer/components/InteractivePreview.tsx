@@ -9,6 +9,7 @@ import { canReadAppearanceRequest, type AppearanceShellAction, type AppearanceSh
 import { Icon } from './Icon';
 import s from './InteractivePreview.module.scss';
 import { appearanceSpeechLevel } from '../lib/appearance-speech';
+import { attachRoomSessions } from '../lib/theme-room-session';
 import { ttsGetPlaybackLevel, ttsSubscribePlaybackLevel } from '../lib/tts';
 import { appearanceImageRequestAllowed } from '../lib/appearance-media';
 import { captureDesktopRequestScope, onRuntimeResourceUpdate, resolveImageUrl } from '../lib/api';
@@ -146,6 +147,8 @@ export function InteractivePreview({ source, language, visible, actions, appeara
       })();
     }) : () => {};
     const ownsRuntimeSession = captureDesktopRequestScope();
+    const releaseSessions = bridge && themeId && localAssetAccount && !sample
+      ? attachRoomSessions(() => id.current, () => appearanceRef.current?.state, ownsRuntimeSession) : undefined;
     const publishSpeech = () => {
       if (!id.current || !ownsRuntimeSession()) return;
       const sample = appearanceSpeechLevel(appearanceRef.current?.state, ttsGetPlaybackLevel);
@@ -208,6 +211,7 @@ export function InteractivePreview({ source, language, visible, actions, appeara
     return () => {
       disposed = true; appearanceRef.current?.onCaptureReady?.(null);unsubscribe(); unsubscribeActions(); unsubscribeImages(); unsubscribeDocuments(); unsubscribeCancel?.();
       unsubscribeResources?.();
+      releaseSessions?.();
       unsubscribeSpeech?.();
       publishSpeechLevel.current = undefined;
       requests.forEach((abort,requestId)=>{abort.abort();appearanceRef.current?.onCancelRequest?.(requestId);});requests.clear();

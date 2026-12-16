@@ -45,6 +45,7 @@ import { runCompletion, runTool, throwIfAborted, withAbort, toolDefinitions, nor
 import { listMacros, getMacroById, getEnabledMacros, createMacro, updateMacro, deleteMacro } from './services/macros.js';
 import { listServers, getServerById, createServer, updateServer, deleteServer, listPolicies, createPolicy, deletePolicy, isAutoApproved, serverHasSudoPassword, listRunbooks, getRunbookById, createRunbook, updateRunbook, deleteRunbook, attachRunbookToServer, listSshKeys, createSshKey, deleteSshKey, buildInstallKeyScript, getSshPublicKey, listPublicRunbooks, getPublicRunbookById, createPublicRunbook, updatePublicRunbook, deletePublicRunbook } from './services/devops.js';
 import { sshTerminals } from './services/terminal.js';
+import { handleRoomSession, disconnectRoomSessions, pruneRoomSessions } from './services/room-sessions.js';
 import { execSshCommand, testSshConnection } from './services/ssh.js';
 import { getPendingConfirmation, deletePendingConfirmation } from './services/devops-confirmations.js';
 import { getPcCommandsSettings, updatePcCommandsSettings, listPcCommandPolicies, createPcCommandPolicy, deletePcCommandPolicy } from './services/pc-commands.js';
@@ -2416,7 +2417,9 @@ app.delete('/api/v1/chats/:id/room', (req: AuthedRequest, res) => {
   const chatId = Number.parseInt(req.params.id, 10);
   if (!Number.isSafeInteger(chatId) || chatId <= 0) return res.status(400).json({ error: 'bad_chat_id' });
   try {
-    return res.json({ room: deleteChatRoom(userId, chatId) });
+    const room = deleteChatRoom(userId, chatId);
+    pruneRoomSessions(chatId);
+    return res.json({ room });
   } catch (err) {
     return sendChatRoomError(res, err);
   }
@@ -2606,6 +2609,7 @@ app.post('/api/v1/chats/:id/room/leave', (req: AuthedRequest, res) => {
   if (!Number.isSafeInteger(chatId) || chatId <= 0) return res.status(400).json({ error: 'bad_chat_id' });
   try {
     leaveChatRoom(userId, chatId);
+    pruneRoomSessions(chatId);
     // Notify remaining readers to refresh members (the leaver already knows).
     broadcastToChat(chatId, { type: 'room_members_updated', chat_id: chatId });
     return res.json({ ok: true });
@@ -2623,6 +2627,7 @@ app.delete('/api/v1/chats/:id/room/members/:memberId', (req: AuthedRequest, res)
   if (!Number.isSafeInteger(memberId) || memberId <= 0) return res.status(400).json({ error: 'bad_member_id' });
   try {
     removeChatRoomMember(userId, chatId, memberId);
+    pruneRoomSessions(chatId);
     broadcastToChat(chatId, { type: 'room_members_updated', chat_id: chatId });
     return res.json({ ok: true });
   } catch (err) {
@@ -3015,6 +3020,7 @@ app.delete('/api/v1/chats/:chatId', async (req: AuthedRequest, res) => {
   try {
     await VectorMemoryService.deleteChatMemory(userId, chatId);
     const ok = deleteUserChat(userId, chatId);
+    if (ok) pruneRoomSessions(chatId);
     if (!ok) return res.status(404).json({ error: 'chat_not_found' });
     return res.json({ ok: true });
   } catch (error) {
@@ -5638,6 +5644,7 @@ app.delete('/internal/users/:id', internalAuth, (req, res) => {
   if (user.role === 'admin') return res.status(422).json({ error: 'cannot_delete_admin' });
 
   removeUser(userId);
+  pruneRoomSessions();
   return res.json({ ok: true });
 });
 
@@ -5879,6 +5886,7 @@ app.delete('/api/v1/admin/users/:id', adminMiddleware, (req: AuthedRequest, res)
   if (user.role === 'admin') return res.status(422).json({ error: 'cannot_delete_admin' });
 
   removeUser(userId);
+  pruneRoomSessions();
   return res.json({ ok: true });
 });
 
@@ -8594,6 +8602,7 @@ wss.on('connection', (ws, req) => {
   // 2. Kick existing connection for this user
   const existing = wsClients.get(accountId);
   if (existing) {
+    disconnectRoomSessions(existing);
     unregisterWsClient(existing);
     // Pending requests remain keyed by request ID and transfer to the new socket.
     existing.ws.removeAllListeners();
@@ -8682,7 +8691,9 @@ wss.on('connection', (ws, req) => {
         return;
       }
 
-      if (msg.type === 'terminal') {
+      if (msg.type === 'room_session') {
+        handleRoomSession(client, msg);
+      } else if (msg.type === 'terminal') {
         terminals.handle(msg);
       } else if (msg.type === 'chat_send') {
         await handleWsChatSend(client, msg);
@@ -8742,6 +8753,7 @@ wss.on('connection', (ws, req) => {
   });
 
   ws.on('close', (code, reason) => {
+    disconnectRoomSessions(client);
     terminals.dispose();
     dropLocalConnections(client);
     // Check if this socket was already superseded by a newer connection.
@@ -8831,7 +8843,7 @@ setInterval(() => {
         if (hasActiveChatRun(row.id)) continue;
         try {
           await VectorMemoryService.deleteChatMemory(row.user_id, row.id);
-          deleteUserChat(row.user_id, row.id);
+          if (deleteUserChat(row.user_id, row.id)) pruneRoomSessions(row.id);
         } catch (err: any) {
           console.error('[temporary-chats] TTL sweep failed:', err?.message || String(err));
         }

@@ -809,6 +809,10 @@ ipcMain.handle('interactive-preview:speech-level', (event, id: string, sample: i
   assertTrustedIpcSender(event);
   interactivePreviews.forwardSpeechLevel(event.sender, id, sample);
 });
+ipcMain.on('interactive-preview:room-session-reply', (event, id: string, reply: import('./room-session-types').RoomSessionReply) => {
+  assertTrustedIpcSender(event);
+  interactivePreviews.forwardRoomSession(event.sender, id, reply);
+});
 ipcMain.handle('interactive-preview:runtime-resource', (event, id: string, scopeId: string, notice: unknown) => {
   assertTrustedIpcSender(event);
   interactivePreviews.forwardRuntimeResource(event.sender, id, scopeId, notice);

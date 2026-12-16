@@ -14,6 +14,7 @@ import {AI_SDK_TYPES,AI_CONTRACT_TYPES} from './theme-ai-sdk-declarations';
 import {NOTIFICATIONS_SDK_TYPES,NOTIFICATIONS_CONTRACT_TYPES,NOTIFICATIONS_UI_EXPORTS} from './theme-notifications-sdk-declarations';
 import {CUSTOM_TOOLS_TYPES} from './theme-custom-tools-declarations';
 import {CHAT_SETTINGS_SDK_TYPES} from './theme-chat-settings-sdk-declarations';
+import {SESSION_SDK_TYPES, SESSION_CONTRACT_TYPES} from './theme-room-session-declarations';
 import {THEME_CHAT_STARTER} from './theme-chat-sdk-examples';
 import {THEME_EFFECTS_EXAMPLES} from './theme-effects-documentation';
 import {THEME_DND_EXAMPLES} from './theme-dnd-documentation';
@@ -926,6 +927,8 @@ export class LocalAppearanceStore {
       'notifications-sdk.d.ts': NOTIFICATIONS_SDK_TYPES,
       'theme-notifications-types.d.ts': NOTIFICATIONS_CONTRACT_TYPES,
       'chat-settings-sdk.d.ts': CHAT_SETTINGS_SDK_TYPES,
+      'room-session-sdk.d.ts': SESSION_SDK_TYPES,
+      'room-session-types.d.ts': SESSION_CONTRACT_TYPES,
       'tool-surfaces-sdk.d.ts': TOOL_SURFACES_SDK_TYPES,
       'tool-surfaces-types.d.ts': TOOL_SURFACES_TYPES,
       'settings-integrations-sdk.d.ts': SETTINGS_INTEGRATIONS_SDK_TYPES,
@@ -1116,6 +1119,9 @@ declare module '@chatter/ui' {
   export type ThemeTool=import('./custom-tools-sdk').ThemeTool;
   export const useChatSettings:typeof import('./chat-settings-sdk').useChatSettings;
   export const useChatRoom:typeof import('./chat-settings-sdk').useChatRoom;
+  export const useRoomSession:typeof import('./room-session-sdk').useRoomSession;
+  export type RoomSessionState=import('./room-session-sdk').RoomSessionState;
+  export type RoomSessionSchema=import('./room-session-sdk').RoomSessionSchema;
   export const useRoomInvites:typeof import('./chat-settings-sdk').useRoomInvites;
   export const useRoomInvitation:typeof import('./chat-settings-sdk').useRoomInvitation;
   export type SettingsChatRoom=import('./chatter').SettingsChatRoom;

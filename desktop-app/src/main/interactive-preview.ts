@@ -256,6 +256,23 @@ export class InteractivePreviews {
         return;
       }
       if(channel==='appearance-shell:hover'){if(typeof value==='boolean')this.emit(entry,'ready',{hovered:value&&entry.visible});return;}
+      if (channel === 'appearance-shell:room-session') {
+        const state = entry.appearance.state;
+        if (!input.themeId || state?.widget || owner.isDestroyed() || !value || typeof value.id !== 'string'
+          || !/^[\w-]{1,64}$/.test(value.id)) return;
+        if (value.action !== 'leave' && (!entry.runtimeVisible || !state?.scopeId || state.scopeId !== value.scopeId
+          || appearanceConversation(state).chatId !== value.chatId || !state.room?.enabled || state.room.chatId !== value.chatId)) return;
+        if (!entry.appearance.applied) {
+          if (value.action === 'join') contents.send('appearance-shell:room-session', {
+            id: value.id, scopeId: value.scopeId, chatId: value.chatId,
+            notice: { action: 'closed', error: 'session_unavailable' },
+          });
+          return;
+        }
+        if (!boundedCustomToolJson(value)) return;
+        owner.send('interactive-preview:room-session', id, value);
+        return;
+      }
       if (channel === 'appearance-shell:widget-place') {
         const state = entry.appearance.state;
         if (!state?.widgets?.length || !state.scopeId || !input.themeId || sample) return;
@@ -497,6 +514,14 @@ export class InteractivePreviews {
     if (!state || !entry || entry.owner !== owner || entry.sample || !entry.runtimeVisible || !sample
       || entry.view.webContents.isDestroyed() || !canReadAppearanceSpeechLevel(state, sample)) return;
     entry.view.webContents.send('appearance-shell:speech-level', sample);
+  }
+
+  forwardRoomSession(owner: WebContents, id: string, reply: import('./room-session-types').RoomSessionReply) {
+    const entry = this.entries.get(id), state = entry?.appearance?.state;
+    if (!entry || entry.owner !== owner || entry.sample || !entry.runtimeVisible || !state?.scopeId
+      || state.scopeId !== reply.scopeId || appearanceConversation(state).chatId !== reply.chatId
+      || !state.room?.enabled || state.room.chatId !== reply.chatId || entry.view.webContents.isDestroyed()) return;
+    entry.view.webContents.send('appearance-shell:room-session', reply);
   }
 
   forwardRuntimeResource(owner: WebContents, id: string, scopeId: string, raw: unknown) {

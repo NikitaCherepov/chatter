@@ -104,7 +104,51 @@ leaveChatRoom/deleteChatRoom({chatId,confirmed:true}). Other than inspect/join, 
 Invite reads/writes return {chatId,invites}; create adds invite; join returns {chatId,room};
 leave returns {ok:true,chatId}; member/order/delete operations return {chatId,room}.
 
-This SDK exposes the existing room model, not synchronized 3D coordinates, custom multiplayer
-physics, new roles or a second message transport. Themes can render it as a bar, terminal or
-conventional chat while the native server, WebSocket events and history remain authoritative.
+## Multiplayer and synchronized state
+
+Use useRoomSession from @chatter/ui in an installed workspace theme for the current room.
+Participants use separate accounts on the same server. Each installs a compatible theme themselves.
+Invite links grant room membership only. Use a stable application name with a schema version across
+installations. Local theme ids change on import. Do not send moves as chat messages or store shared
+data in device-local useThemeStorage.
+
+const table = useRoomSession('lantern.v1', {
+  music: { scope: 'room', write: 'admin' },
+  character: { scope: 'member' },
+  position: { scope: 'member', persist: false, rate: 15 },
+  notes: { scope: 'private' },
+  wave: { scope: 'event' },
+});
+// In handlers after table.ready
+table.send('character', { name: 'Visitor', color: '#91b0cd' });
+table.send('position', { x: 2, z: 3 });
+// React.useEffect(() => table.onEvent(({userId,key,value}) => { ... }), [table.onEvent])
+
+table.state.music is shared. table.members lists online participants as {userId,state}. Match
+userId to room.members[].user_id for names. table.self?.state.character is your public character.
+table.private.notes is visible only to your account. An event reaches live listeners once and
+has no stored history. Clients can set their own data. Never rely on client-written values for
+fair dealing, scores or hidden game rules. Validate received values before rendering or using them.
+Keep tokens, personal files and credentials out of sessions.
+
+Mount the hook once near the relevant scene. Options in the third argument:
+- enabled:false disconnects. Hiding or switching the view also releases presence. Reconnection
+  loads a fresh snapshot. Resend transient positions after ready. Leave the room only to give up
+  membership and its saved per-member data. Closing a view preserves membership.
+- create:false joins existing sessions only. By default an admin initializes the schema on first
+  join. For a theme spanning many chats, pass create:true only for a deliberately selected room.
+  Guests cannot initialize or redefine the contract. session_missing means the admin must open it
+  first, session_incompatible requires matching versions. Use reload() after correcting a problem.
+- select: s => ({ music: s.state.music }) subscribes only to selected fields plus ready and error.
+  Select stable references. Read table.getSnapshot().members inside a frame callback for motion,
+  so that position updates do not need to rerender the surrounding chat.
+
+send returns local acceptance. Use the echoed state as confirmation and surface error. Changes
+replace a single JSON field (8 KiB UTF-8 maximum). The server binds membership to the socket.
+write defaults to 'member', or use 'admin' to restrict writes. All fields except events persist by
+default. Set persist:false for live movement. The SDK keeps the latest state update within each
+rate interval. Events in excess of the rate return false. Rate is updates/second, default 4
+(maximum 8) for persisted fields and 15 (maximum 30) for transient fields. Use up to 32 fields,
+16 sessions per room, 32 online accounts per session and 8 live subscriptions per socket.
+Interpolate movement locally. Use a new versioned name for an incompatible contract.
 `;

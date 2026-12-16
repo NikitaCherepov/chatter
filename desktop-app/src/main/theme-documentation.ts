@@ -66,7 +66,7 @@ export const THEME_README = `# Local Chatter themes
 - docs/session.md: context, models and voice.
 - docs/custom-tools.md: tools callable by the model.
 - docs/desktop-sessions.md: chat/view ownership.
-- docs/rooms.md: shared rooms, agents and turns.
+- docs/rooms.md: shared rooms, invitations, agents, multiplayer and useRoomSession (live presence, shared and per-member data).
 - docs/chat-settings.md: per-chat preferences.
 - docs/settings-sdk.md: headless settings editors.
 - docs/settings.md: catalog and lower-level bridge.

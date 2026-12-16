@@ -415,6 +415,26 @@ const MIGRATIONS: Migration[] = [
       CREATE INDEX theme_versions_owner ON theme_versions(theme_id);
     `),
   },
+  {
+    name: '0014_room_sessions',
+    run: () => db.exec(`
+      CREATE TABLE room_sessions (
+        chat_id INTEGER NOT NULL REFERENCES user_chats(id) ON DELETE CASCADE,
+        name TEXT NOT NULL, schema_json TEXT NOT NULL,
+        PRIMARY KEY (chat_id, name)
+      );
+      CREATE TABLE room_session_values (
+        chat_id INTEGER NOT NULL, name TEXT NOT NULL, member_id INTEGER NOT NULL,
+        field TEXT NOT NULL, value_json TEXT NOT NULL,
+        PRIMARY KEY (chat_id, name, member_id, field),
+        FOREIGN KEY (chat_id, name) REFERENCES room_sessions(chat_id, name) ON DELETE CASCADE
+      );
+      CREATE TRIGGER room_session_member_removed AFTER DELETE ON chat_members BEGIN
+        DELETE FROM room_session_values WHERE chat_id = OLD.chat_id AND member_id = OLD.user_id;
+        DELETE FROM room_sessions WHERE chat_id = OLD.chat_id AND OLD.role = 'admin';
+      END;
+    `),
+  },
 ];
 
 /**

@@ -69,6 +69,8 @@ declare global {
       onAppearanceRequestCancel: (callback:(event:{id:string;request:import('../../main/appearance-shell-types').AppearanceBridgeRequest})=>void)=>()=>void;
       onAppearanceDocumentRequest: (callback: (event: { id: string; request: import('../../main/appearance-shell-types').AppearanceBridgeRequest }) => void) => () => void;
       onAppearanceImageRequest: (callback: (request: import('../../main/appearance-shell-types').AppearanceImageRequest) => void) => () => void;
+      onRoomSessionCommand: (callback: (id: string, command: import('../../main/room-session-types').RoomSessionCommand) => void) => () => void;
+      roomSessionReply: (id: string, reply: import('../../main/room-session-types').RoomSessionReply) => void;
       onAppearanceShellAction: (callback: (event: AppearanceShellEvent) => void) => () => void;
       onInteractiveStatus: (callback: (status: InteractiveStatus) => void) => () => void;
       onTextContextMenu: (callback: (menu: { x: number; y: number; items: { action: 'undo' | 'redo' | 'cut' | 'copy' | 'paste' | 'selectAll'; enabled: boolean; separator?: boolean }[] }) => void) => () => void;

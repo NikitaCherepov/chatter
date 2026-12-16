@@ -9,6 +9,13 @@ import type { LocalSpeechProcessId, DownloadableSpeechId } from './local-speech-
 ipcRenderer.on('renderer:probe', (_event, sequence: number) => ipcRenderer.send('renderer:alive', sequence));
 
 contextBridge.exposeInMainWorld('electronAPI', {
+  onRoomSessionCommand: (callback: (id: string, command: import('./room-session-types').RoomSessionCommand) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, id: string, command: import('./room-session-types').RoomSessionCommand) => callback(id, command);
+    ipcRenderer.on('interactive-preview:room-session', listener);
+    return () => ipcRenderer.removeListener('interactive-preview:room-session', listener);
+  },
+  roomSessionReply: (id: string, reply: import('./room-session-types').RoomSessionReply) =>
+    ipcRenderer.send('interactive-preview:room-session-reply', id, reply),
   onThemeWidgetSlot: (callback: (event: import('./theme-widget-slots').WidgetSlotEvent) => void) => {
     const listener = (_event: unknown, value: import('./theme-widget-slots').WidgetSlotEvent) => callback(value);
     ipcRenderer.on('widgets:theme-slot', listener);

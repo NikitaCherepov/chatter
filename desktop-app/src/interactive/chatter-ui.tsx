@@ -26,6 +26,7 @@ export {useDice,useComposer,useVoice,useVoiceCall,useSpeech,useSpeechLevel,useMo
 export type {ChatDiceMode,ChatDiceStatus,ChatMessage,ChatMessageAction,ChatReasoningLevel,ChatDocument,ChatDocumentPage,ChatResult,MessageActionInput,ChatLibraryFilters} from './chat-sdk';
 export {useThemeEffects,useThemeAudio,assetSource} from './effects-sdk';
 export {useThemeStorage} from './theme-storage-sdk';
+export { useRoomSession, type RoomSessionState, type RoomSessionSchema } from './room-session-sdk';
 export {useLocalAsset, type LocalAsset, type LocalAssetKind} from './local-asset-sdk';
 export {useAgent,useImageGenerator,useDecision} from './ai-sdk';
 export {useChatSettings,useChatRoom,useRoomInvites,useRoomInvitation} from './chat-settings-sdk';

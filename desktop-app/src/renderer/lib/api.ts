@@ -1514,6 +1514,9 @@ export function initWebSocket(callbacks?: WsCallbacks) {
       const msg = JSON.parse(ev.data as string);
 
       switch (msg.type) {
+        case 'room_session':
+          roomSessionListeners.forEach(listener => listener(msg));
+          break;
         case 'terminal':
           sshTerminalListeners.forEach(listener => listener(msg));
           break;
@@ -1728,6 +1731,18 @@ function reconnectAuthenticatedWebSocket() {
   reconnectAttempt = attempt;
   if (attempt) publishWsConnection('reconnecting');
   initWebSocket();
+}
+
+type SessionListener = (message: import('../../main/room-session-types').RoomSessionNotice & { id: string }) => void;
+const roomSessionListeners = new Set<SessionListener>();
+export function onRoomSession(listener: SessionListener) {
+  roomSessionListeners.add(listener);
+  return () => { roomSessionListeners.delete(listener); };
+}
+export function sendRoomSession(message: Record<string, unknown>) {
+  if (ws?.readyState !== WebSocket.OPEN) return false;
+  ws.send(JSON.stringify({ ...message, type: 'room_session' }));
+  return true;
 }
 
 const sshTerminalListeners = new Set<(event: import('../../main/terminal-types').TerminalEvent) => void>();
