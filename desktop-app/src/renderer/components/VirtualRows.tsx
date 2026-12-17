@@ -174,7 +174,7 @@ export function VirtualRow({ id, deferAtWidth, estimatedHeight, revision, keepMo
         || !measuredHeight.current || element.contains(element.ownerDocument.activeElement)
         || element.querySelector(
           'details[open], [aria-expanded="true"], iframe, canvas, video, audio, input, textarea, select, '
-          + '[data-message-chart], [data-message-diagram], [data-interactive-preview]',
+          + '[data-message-chart], [data-message-diagram], [data-interactive-preview], [data-virtual-row-pinned]',
         )) return;
       setMounted(false);
     };

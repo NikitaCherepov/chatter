@@ -1,5 +1,7 @@
 import { Loader } from './Loader';
 import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { useChatWindow } from '../lib/chat-window-context';
 import { useTranslation } from 'react-i18next';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
@@ -8,7 +10,6 @@ import {
   useDraggable,
   useDroppable,
   type DragEndEvent,
-  type DragStartEvent,
 } from '@dnd-kit/core';
 import type { ChatFolder, ChatInfo } from '../lib/api';
 import { CHAT_LIST_PAGE_SIZE, type ChatSectionPages } from '../lib/chat-sidebar-service';
@@ -57,20 +58,24 @@ function DraggableChat({
   onHoverChat?: (chatId: number) => void;
   children: (dragHandleProps: React.ButtonHTMLAttributes<HTMLButtonElement>) => React.ReactNode;
 }) {
-  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
+  const { active, attributes, listeners, setNodeRef, isDragging } = useDraggable({
     id: `demo-chat-${chatId}`,
     data: { chatId },
   });
 
+  // dnd-kit updates every draggable when the active item or drop target changes.
+  // Keep the title, tooltip and timestamp mounted without rendering them again.
+  const content = useMemo(() => children({ ...attributes, ...listeners }), [children, attributes, listeners]);
   const hoverTimer = useRef<number | undefined>(undefined);
   const cancelHover = () => window.clearTimeout(hoverTimer.current);
-  useEffect(() => cancelHover, [chatId, onHoverChat]);
+  useEffect(() => cancelHover, [chatId, onHoverChat, active]);
 
   return (
     <div
       ref={setNodeRef}
+      data-virtual-row-pinned={isDragging || undefined}
       onPointerEnter={(event) => {
-        if (!onHoverChat || event.pointerType !== 'mouse' || event.buttons) return;
+        if (active || !onHoverChat || event.pointerType !== 'mouse' || event.buttons) return;
         const row = event.currentTarget;
         hoverTimer.current = window.setTimeout(() => {
           if (row.matches(':hover') && !row.querySelector('button:hover, input:hover'))
@@ -82,19 +87,27 @@ function DraggableChat({
       onPointerCancel={cancelHover}
       className={`${s.demoDraggableChat} ${isDragging ? s.demoDraggableChatDragging : ''}`}
     >
-      {children({ ...attributes, ...listeners })}
+      {content}
     </div>
   );
 }
 
-function SidebarChatOverlay({ children }: { children: React.ReactNode }) {
+function SidebarChatOverlay({ chats, children }: { chats: ChatInfo[]; children: (chat: ChatInfo) => React.ReactNode }) {
+  const { document } = useChatWindow();
   const { active } = useDndContext();
+  const chatId = active?.data.current?.chatId;
+  const content = useMemo(() => {
+    if (chatId == null) return null;
+    const chat = chats.find(item => item.id === chatId);
+    return chat ? children(chat) : null;
+  }, [chatId, chats, children]);
   // An empty DragOverlay still hides the shared drag source during its drop animation.
   // Keep it mounted on release only for rows dragged from the library.
-  if (active && active.data.current?.chatId == null) return null;
-  return <DragOverlay zIndex={10001} dropAnimation={{ duration: 150, easing: 'ease-out' }}>
-    {children}
-  </DragOverlay>;
+  if (active && !content) return null;
+  // A themed sidebar with backdrop-filter clips even fixed descendants.
+  return createPortal(<DragOverlay zIndex={10001} dropAnimation={{ duration: 150, easing: 'ease-out' }}>
+    {content}
+  </DragOverlay>, document.body);
 }
 
 function DroppableFolder({
@@ -248,11 +261,6 @@ export const ChatSidebarList = memo(function ChatSidebarList({
   const [folderMenuPos, setFolderMenuPos] = useState({ x: 0, y: 0 });
   const [renamingFolderId, setRenamingFolderId] = useState<number | null>(null);
   const renamingFolderName = useChatDraft();
-  const [draggingChatId, setDraggingChatId] = useState<number | null>(null);
-  const [draggingChatSize, setDraggingChatSize] = useState<{
-    width: number;
-    height: number;
-  } | null>(null);
 
   useEffect(() => {
     if (!folderMenuId) return;
@@ -299,15 +307,14 @@ export const ChatSidebarList = memo(function ChatSidebarList({
       keepMounted={
         chat.id === viewChatId ||
         chat.id === renamingChatId ||
-        chat.id === contextMenuChatId ||
-        chat.id === draggingChatId
+        chat.id === contextMenuChatId
       }
     >
       {() => (
         <DraggableChat
           chatId={chat.id}
           onHoverChat={
-            chat.id === viewChatId || chat.id === renamingChatId || draggingChatId !== null
+            chat.id === viewChatId || chat.id === renamingChatId
               ? undefined
               : prefetchChat
           }
@@ -409,7 +416,6 @@ export const ChatSidebarList = memo(function ChatSidebarList({
   const dateGroupCounts = activityDays
     ? activityGroupCounts(activityDays, chatGroupingNow)
     : undefined;
-  const draggingChat = chats.find((chat) => chat.id === draggingChatId) ?? null;
 
   const toggleFolder = (folderId: number) => {
     setExpandedFolders((current) => {
@@ -445,19 +451,7 @@ export const ChatSidebarList = memo(function ChatSidebarList({
     if (name.trim()) await renameSidebarFolder(folderId, name);
   };
 
-  const handleChatDragStart = ({ active }: DragStartEvent) => {
-    const chatId = Number(active.data.current?.chatId);
-    if (!Number.isSafeInteger(chatId)) return;
-    setDraggingChatId(chatId);
-    const initialRect = active.rect.current.initial;
-    setDraggingChatSize(
-      initialRect ? { width: initialRect.width, height: initialRect.height } : null,
-    );
-  };
-
   const handleChatDragEnd = ({ active, over }: DragEndEvent) => {
-    setDraggingChatId(null);
-    setDraggingChatSize(null);
     const chatId = Number(active.data.current?.chatId);
     const rawFolderId = over?.data.current?.folderId;
     if (!Number.isSafeInteger(chatId) || rawFolderId === undefined) return;
@@ -467,14 +461,7 @@ export const ChatSidebarList = memo(function ChatSidebarList({
   };
 
   return (
-    <LibraryDrag
-      onDragStart={handleChatDragStart}
-      onDragCancel={() => {
-        setDraggingChatId(null);
-        setDraggingChatSize(null);
-      }}
-      onDragEnd={handleChatDragEnd}
-    >
+    <LibraryDrag onDragEnd={handleChatDragEnd}>
       <div className={s.chatList}>
         {folders.map((folder) => {
           const expanded = expandedFolders[folder.id] !== false;
@@ -614,12 +601,11 @@ export const ChatSidebarList = memo(function ChatSidebarList({
           chatFolders.reduce((total, folder) => total + folder.chat_count, unfiledChatCount) ===
             0 && <div className={s.emptyChats}>{t('chat.sidebar.noChats')}</div>}
       </div>
-      <SidebarChatOverlay>
-        {draggingChat && (
+      <SidebarChatOverlay chats={chats}>
+        {draggingChat => (
           <div
             className={`${s.chatItem} ${draggingChat.folder_id !== null ? s.chatItemNested : ''} ${draggingChat.id === viewChatId ? s.chatItemActive : ''} ${s.demoChatDragOverlay}`}
             data-appearance-part="chat-item" data-appearance-active={draggingChat.id === viewChatId || undefined}
-            style={draggingChatSize || undefined}
           >
             <div className={s.chatItemRow}>
               <div className={s.chatItemTitle} data-appearance-part="chat-title">
@@ -633,7 +619,7 @@ export const ChatSidebarList = memo(function ChatSidebarList({
                 <div className={s.chatDragHandle}>{dragIcon}</div>
               </div>
             </div>
-            <div className={s.chatItemTime} data-appearance-part="chat-time">{formatTime(draggingChat.created_at)}</div>
+            <div className={s.chatItemTime} data-appearance-part="chat-time">{formatTime(draggingChat.updated_at || draggingChat.created_at)}</div>
           </div>
         )}
       </SidebarChatOverlay>

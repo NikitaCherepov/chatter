@@ -1,5 +1,5 @@
 import { createContext, useContext, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensors, useSensor, pointerWithin, useDndContext, useDndMonitor, useDraggable, useDroppable, type DragEndEvent, type DragStartEvent, type CollisionDetection, type DndMonitorListener } from '@dnd-kit/core';
+import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensors, useSensor, pointerWithin, useDndContext, useDndMonitor, useDraggable, useDroppable, type DragEndEvent, type CollisionDetection, type DndMonitorListener } from '@dnd-kit/core';
 import { AnimatePresence } from 'framer-motion';
 import { widgetCollisionTargets } from '../lib/widget-arrangement';
 import { ChatWindowContext } from '../lib/chat-window-context';
@@ -85,7 +85,7 @@ export function ChatWindowDrag({ dock, addWindow, children }: {
 }
 
 // A standalone library (including a preview) still handles its own folder drags.
-type LibraryEvents = { onDragStart: (event: DragStartEvent) => void; onDragEnd: (event: DragEndEvent) => void; onDragCancel: () => void };
+type LibraryEvents = { onDragEnd: (event: DragEndEvent) => void };
 export function DragMonitor(events: DndMonitorListener) {
   useDndMonitor(events);
   return null;

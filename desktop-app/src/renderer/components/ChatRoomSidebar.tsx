@@ -2,6 +2,7 @@ import { useChatWindow } from '../lib/chat-window-context';
 import { Loader } from './Loader';
 import { RoomSessions } from './RoomSessions';
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { DndContext, DragOverlay, closestCenter, useDraggable, useDroppable, type DragEndEvent } from '@dnd-kit/core';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
@@ -441,7 +442,7 @@ export function ChatRoomSidebar({
                       );
                     })}
                   </div>
-                  <DragOverlay zIndex={10002} dropAnimation={null}>
+                  {createPortal(<DragOverlay zIndex={10002} dropAnimation={null}>
                     {dragging?.kind === 'member' && (() => {
                       const member = roomMembers.find((item) => item.user_id === dragging.id);
                       if (!member) return null;
@@ -481,7 +482,7 @@ export function ChatRoomSidebar({
                         </div>
                       );
                     })()}
-                  </DragOverlay>
+                  </DragOverlay>, window.document.body)}
                 </DndContext>
                 <div className={s.roomAddParticipantWrap}>
                   <AnimatePresence>

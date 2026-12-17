@@ -1850,7 +1850,7 @@
 .layout[data-layout-column='reading'] { --chat-layout-column: 820px; }
 .layout[data-layout-column='wide'] { --chat-layout-inset: 6%; }
 
-.layout[data-layout-density='compact'] {
+:global(body):has(.layout[data-layout-density='compact']) {
   .chatItem { margin-block: 1px; }
   .chatItem, .sidebarVirtualRow[data-virtual-row-placeholder] { padding-block: calc(6px * var(--appearance-density, 1)); }
   .chatItemTime, .sidebarVirtualRow[data-virtual-row-placeholder]::after { margin-top: 2px; }
@@ -3847,6 +3847,7 @@
 
 :global([data-appearance-panels]) {
   .sidebar, .chatActionsMenu, .roomPanel, .chatTopBar { @include appearance.scope(panel); background-color: var(--bg-secondary); }
+  .demoChatDragOverlay, .roomParticipantCardOverlay { @include appearance.scope(panel); }
   .composerWrap { @include appearance.scope(panel); }
 }
 
