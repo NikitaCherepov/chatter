@@ -3,6 +3,11 @@ import type * as TypeScript from 'typescript';
 
 export type AppearanceProject = { entry: string; files: Record<string, string>; assets?: Record<string,string> };
 export const APPEARANCE_ASSET_LIMITS = { files:128, fileBytes:32*1024*1024, totalBytes:64*1024*1024, archiveBytes:96*1024*1024 } as const;
+export const VIDEO_WALLPAPER_BYTES = 1024 ** 3;
+export const THEME_ARCHIVE_BYTES = 256 * 1024 ** 2;
+export function isWallpaperVideoPath(name: string) {
+  return /^assets\/(?:[a-zA-Z0-9_-][a-zA-Z0-9_.-]*\/)*[a-zA-Z0-9_-][a-zA-Z0-9_.-]*\.(mp4|webm)$/.test(name);
+}
 export const APPEARANCE_ASSET_MIME: Record<string,string> = {
   png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',webp:'image/webp',gif:'image/gif',
   mp3:'audio/mpeg',wav:'audio/wav',ogg:'audio/ogg',m4a:'audio/mp4',flac:'audio/flac',

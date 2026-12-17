@@ -1,5 +1,7 @@
 // Canonical appearance contract. Run scripts/sync-appearance.mjs after editing.
-import { parseAppearanceProject, APPEARANCE_PROJECT_LIMITS, APPEARANCE_PROJECT_MODULES, type AppearanceProject } from './appearance-project.js';
+import { isWallpaperVideoPath, parseAppearanceProject, APPEARANCE_PROJECT_LIMITS, APPEARANCE_PROJECT_MODULES, type AppearanceProject } from './appearance-project.js';
+import { APPEARANCE_FONTS, compileAppearanceStyles } from './appearance-styles.js';
+export { APPEARANCE_FONTS };
 export type Palette = {
   background: string;
   text: string;
@@ -56,6 +58,8 @@ export type AppearanceProfile = {
   revision: number;
   /** Internal transport for the separate README.md file; never runtime source. */
   readme?: string;
+  /** Native themes only. Transport for styles.css, never a field of theme.json. */
+  styles?: string;
   light: Palette;
   dark: Palette;
   typography: {
@@ -71,7 +75,7 @@ export type AppearanceProfile = {
   materials?: { panels?: AppearanceMaterial; composer?: AppearanceMaterial };
   shell?: AppearanceShell;
   background: {
-    type: 'solid' | 'gradient' | 'image';
+    type: 'solid' | 'gradient' | 'image' | 'video';
     color: string;
     color2: string;
     angle: number;
@@ -94,17 +98,6 @@ export const DEFAULT_APPEARANCE: AppearanceSettings = {
   profiles: [],
 };
 export const APPEARANCE_README_MAX_BYTES = 256 * 1024;
-export const APPEARANCE_FONTS = [
-  'Inter',
-  'Segoe UI',
-  'Arial',
-  'Georgia',
-  'Verdana',
-  'Trebuchet MS',
-  'Consolas',
-  'Cascadia Code',
-  'JetBrains Mono',
-];
 export function newAppearance(id = 'custom'): AppearanceProfile {
   return {
     id,
@@ -184,6 +177,7 @@ export function parseAppearanceProfile(value: unknown): AppearanceProfile {
     'materials',
     'shell',
     'readme',
+    'styles',
   ]);
   const id = text(v.id, 64);
   if (!/^[a-zA-Z0-9_-]+$/.test(id)) fail();
@@ -214,7 +208,10 @@ export function parseAppearanceProfile(value: unknown): AppearanceProfile {
   if (b.type === 'image' && !b.image) fail();
   const localImage = /^chatter-theme:\/\/[a-f0-9]{24}\/[a-f0-9]{64}\.(png|jpg|webp|gif)$/.test(b.image)
     || /^assets\/(?:[a-zA-Z0-9_-][a-zA-Z0-9_.-]*\/)*[a-zA-Z0-9_-][a-zA-Z0-9_.-]*\.(png|jpe?g|webp|gif)$/.test(b.image);
-  if (b.image && !localImage && !/^\/api\/v1\/images\/[a-zA-Z0-9_.-]+$/.test(b.image)) {
+  if (b.type === 'video') {
+    if (v.shell !== undefined) fail();
+    if (!isWallpaperVideoPath(b.image) && !/^chatter-theme:\/\/[a-f0-9]{24}\/[a-f0-9]{64}\.(mp4|webm)$/.test(b.image)) fail();
+  } else if (b.image && !localImage && !/^\/api\/v1\/images\/[a-zA-Z0-9_.-]+$/.test(b.image)) {
     try {
       const url = new URL(b.image);
       if (url.protocol !== 'https:' || url.username || url.password) fail();
@@ -239,6 +236,10 @@ export function parseAppearanceProfile(value: unknown): AppearanceProfile {
     }
   }
   let shell: AppearanceShell | undefined;
+  if (v.styles !== undefined) {
+    if (v.shell !== undefined) fail();
+    compileAppearanceStyles(v.styles, 'light', '[data-chat-view]');
+  }
   if (v.shell !== undefined) {
     const source = keys(v.shell, ['version', 'language', 'scope', 'entry', 'files', 'assets']);
     if (source.version !== 1) fail();
@@ -255,6 +256,7 @@ export function parseAppearanceProfile(value: unknown): AppearanceProfile {
     id,
     name: text(v.name, 80),
     ...(v.readme !== undefined ? { readme: v.readme as string } : {}),
+    ...(v.styles !== undefined ? { styles: v.styles as string } : {}),
     ...(shell ? { shell } : {}),
     revision: revision(v.revision ?? 0),
     ...(materials !== undefined ? { materials } : {}),
@@ -271,7 +273,7 @@ export function parseAppearanceProfile(value: unknown): AppearanceProfile {
     },
     geometry: { radius: number(g.radius, 0, 24), density: number(g.density, 0.7, 1.4) },
     background: {
-      type: choice(b.type, ['solid', 'gradient', 'image']),
+      type: choice(b.type, ['solid', 'gradient', 'image', 'video']),
       color: color(b.color),
       color2: color(b.color2),
       angle: number(b.angle, 0, 360),
@@ -452,7 +454,8 @@ export default function Composer({state}){
   background: {
     scope:
       'Conversation only. solid follows light/dark.chat or falls back to light/dark.background; gradient/image override that solid color. Never changes the application shell or theme preference.',
-    type: ['solid', 'gradient', 'image'],
+    type: ['solid', 'gradient', 'image', 'video'],
+    video: 'Use type "video" and image "assets/city.mp4" (local MP4 or WebM, up to 1 GiB). Muted loop, position and dim as for images. No remote video. Prefer H.264 or VP9 for compatibility.',
     image: 'On disk use a relative assets/image.png (PNG/JPEG/WebP/GIF, up to 8 MiB) or an HTTPS URL. Local uploads are managed by the app. Legacy /api/v1/images/file references remain supported for migration.',
     position: ['center', 'top', 'bottom'],
   },

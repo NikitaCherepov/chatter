@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { createRequire } from 'node:module';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -12,12 +13,14 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'chatter-themes-'));
 process.env.API_DB_PATH = path.join(dir, 'test.sqlite');
 process.env.UPLOADS_DIR = path.join(dir, 'uploads');
 process.env.API_JWT_SECRET = randomUUID();
-const { db } = await import('../src/db.js');
-const { runMigrations } = await import('../src/services/migrations.js');
-const { newAppearance } = await import('../src/services/appearance-schema.js');
-const { registerThemeLibraryRoutes } = await import('../src/services/theme-library-routes.js');
-const { themeLimits } = await import('../src/services/theme-library.js');
-const { authMiddleware, issueAuthTokens } = await import('../src/auth.js');
+// Load the CommonJS services after setting the isolated database path.
+const require = createRequire(import.meta.url);
+const { db } = require('../src/db.js');
+const { runMigrations } = require('../src/services/migrations.js');
+const { newAppearance } = require('../src/services/appearance-schema.js');
+const { registerThemeLibraryRoutes } = require('../src/services/theme-library-routes.js');
+const { themeLimits } = require('../src/services/theme-library.js');
+const { authMiddleware, issueAuthTokens } = require('../src/auth.js');
 runMigrations();
 db.exec("INSERT INTO users (id, name) VALUES (10, 'A'), (11, 'B')");
 const app = express();
@@ -53,8 +56,26 @@ try {
     'README.md': strToU8('private details'), 'preview.webp': cover,
   });
   assert.equal((await fetch(url)).status, 401);
-  assert.equal((await a('', 'POST', new Uint8Array(20 * 1024 * 1024 + 1), 413)).error, 'theme_oversize');
+  const { setThemeStorageMiB } = require('../src/services/theme-quota.js');
+  setThemeStorageMiB(1);
+  assert.equal((await a()).limits.bytes, 1024 ** 2);
+  assert.equal((await a('', 'POST', new Uint8Array(1024 ** 2 + 1), 409)).error, 'theme_quota');
+  setThemeStorageMiB(100);
+  const archive = themeLimits.archive;
+  themeLimits.archive = 20 * 1024 ** 2;
+  assert.equal((await a('', 'POST', new Uint8Array(themeLimits.archive + 1), 413)).error, 'theme_oversize');
+  themeLimits.archive = archive;
+  const movie = newAppearance('city');
+  movie.background = { ...movie.background, type: 'video', image: 'assets/city.mp4' };
+  const film = zipSync({ 'theme.json': strToU8(JSON.stringify(movie)),
+    'assets/city.mp4': [new Uint8Array(1024), { level: 0 }] });
+  const uploaded = await a('', 'POST', film);
+  assert.deepEqual(await a('/' + uploaded.version), film);
+  await a('/' + uploaded.version, 'DELETE');
+  await a('', 'POST', zip('Unreferenced', { 'assets/private.mp4': new Uint8Array(8) }), 400);
   await a('', 'POST', zip('Invalid', { '../x.js': strToU8('bad') }), 400);
+  await a('', 'POST', zip('Invalid CSS', { 'styles.css': strToU8('.composer { background: url(https://example.org); }') }), 400);
+  await a('', 'POST', zip('Invalid selector', { 'styles.css': strToU8('body { color: #fff; }') }), 400);
   const { id, version } = await a('', 'POST', first);
   const versions = '/versions?ids=' + id + ',' + randomUUID();
   await b('/versions?ids=' + Array(65).fill(id).join(','), 'GET', undefined, 400);
@@ -75,7 +96,7 @@ try {
   assert.match((await b('?scope=catalog')).items[0].preview.cover, /^data:image\/webp;base64,/);
   assert.equal((await a()).usage.bytes, first.length);
   assert(!JSON.stringify(await b('?scope=catalog')).includes('private details'));
-  const next = zip('Second');
+  const next = zip('Second', { 'styles.css': strToU8('.chat-item.active { border-left: 3px solid #ffc9ee; }') });
   const nextPath = '/' + (await a(path, 'PUT', next)).version;
   assert.deepEqual(await a(versions), [{ id, version: nextPath.slice(1), published: version, language: null }]);
   assert.deepEqual(await b(versions), [{ id, version, published: version, language: 'tsx' }]);
@@ -99,6 +120,7 @@ try {
   await a(nextPath, 'PATCH', false);
   await b(nextPath, 'GET', undefined, 404);
   const limit = themeLimits.bytes;
+  Object.defineProperty(themeLimits, 'bytes', { value: limit, writable: true });
   themeLimits.bytes = next.length;
   await a(nextPath, 'PUT', first, 409);
   assert.deepEqual(await a(nextPath), next);

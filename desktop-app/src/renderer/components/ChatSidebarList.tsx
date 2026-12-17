@@ -315,6 +315,7 @@ export const ChatSidebarList = memo(function ChatSidebarList({
           {(dragHandleProps) => (
             <div
               className={`${s.chatItem} ${nested ? s.chatItemNested : ''} ${chat.id === viewChatId ? s.chatItemActive : ''}`}
+              data-appearance-part="chat-item" data-appearance-active={chat.id === viewChatId || undefined}
               onClick={() => {
                 if (renamingChatId === chat.id) return;
                 selectChat(chat.id);
@@ -336,7 +337,7 @@ export const ChatSidebarList = memo(function ChatSidebarList({
                     delayDuration={600}
                     arrowAtPointer
                   >
-                    <div className={s.chatItemTitle}>
+                    <div className={s.chatItemTitle} data-appearance-part="chat-title">
                       <AnimatePresence mode="popLayout" initial={false}>
                         <motion.span
                           key={chat.title || t('chat.sidebar.newChat')}
@@ -374,7 +375,7 @@ export const ChatSidebarList = memo(function ChatSidebarList({
                 </div>
               </div>
               {renamingChatId !== chat.id && (
-                <div className={s.chatItemTime}>
+                <div className={s.chatItemTime} data-appearance-part="chat-time">
                   {formatTime(chat.updated_at || chat.created_at)}
                 </div>
               )}
@@ -480,7 +481,7 @@ export const ChatSidebarList = memo(function ChatSidebarList({
           return (
             <DroppableFolder folderId={folder.id} key={folder.id}>
               <div className={s.demoFolder}>
-                <div className={s.demoFolderHeader} onClick={() => toggleFolder(folder.id)}>
+                <div className={s.demoFolderHeader} data-appearance-part="folder" onClick={() => toggleFolder(folder.id)}>
                   <svg
                     className={`${s.demoFolderChevron} ${expanded ? s.demoFolderChevronExpanded : ''}`}
                     width="13"
@@ -617,10 +618,11 @@ export const ChatSidebarList = memo(function ChatSidebarList({
         {draggingChat && (
           <div
             className={`${s.chatItem} ${draggingChat.folder_id !== null ? s.chatItemNested : ''} ${draggingChat.id === viewChatId ? s.chatItemActive : ''} ${s.demoChatDragOverlay}`}
+            data-appearance-part="chat-item" data-appearance-active={draggingChat.id === viewChatId || undefined}
             style={draggingChatSize || undefined}
           >
             <div className={s.chatItemRow}>
-              <div className={s.chatItemTitle}>
+              <div className={s.chatItemTitle} data-appearance-part="chat-title">
                 {draggingChat.title || t('chat.sidebar.newChat')}
               </div>
               {getUnread(draggingChat.id) > 0 && (
@@ -631,7 +633,7 @@ export const ChatSidebarList = memo(function ChatSidebarList({
                 <div className={s.chatDragHandle}>{dragIcon}</div>
               </div>
             </div>
-            <div className={s.chatItemTime}>{formatTime(draggingChat.created_at)}</div>
+            <div className={s.chatItemTime} data-appearance-part="chat-time">{formatTime(draggingChat.created_at)}</div>
           </div>
         )}
       </SidebarChatOverlay>

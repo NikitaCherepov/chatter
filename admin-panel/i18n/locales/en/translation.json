@@ -1238,6 +1238,9 @@
     "sessions": "Network sessions",
     "description": "Turning this off stops the server from running game rules and other theme logic. Saved progress is kept and regular synchronization continues.",
     "allow": "Allow server-side theme logic",
+    "storage": "Theme storage",
+    "storageLimit": "Storage limit per user, MiB",
+    "storageLimitHint": "Shared storage for personal themes and shells. From 1 to 10,240 MiB per user, up to 256 MiB per ZIP. Lowering the quota keeps existing files.",
     "retry": "Could not load the setting. Retry",
     "saveError": "Could not save the setting. Please try again."
   },

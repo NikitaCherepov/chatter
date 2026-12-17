@@ -93,6 +93,7 @@ export function ThemeLibrary({ library, shells, sample, downloadsDisabled }: Pro
               <div className={s.hint}>
                 {catalog && <>{theme.mine ? title('mine') : theme.author || title('anonymous')} · </>}
                 {new Date(theme.updated).toLocaleDateString(i18n.language)} · {formatSize(theme.bytes)}
+                {theme.preview.video && <> · {t('appearance.values.video')}</>}
                 {theme.preview.language && <> · {theme.preview.language.toUpperCase()}</>}
                 {!catalog && <div>{title(published ? 'published' : theme.published ? 'outdated' : 'private')}</div>}
                 {saved && !saved.current && <div>{title('newVersion')}</div>}

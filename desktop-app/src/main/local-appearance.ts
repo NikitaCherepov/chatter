@@ -5,6 +5,7 @@ import {TOOL_SURFACES_EXAMPLES} from './theme-tool-surfaces-documentation';
 import {TOOL_SURFACES_SDK_TYPES,TOOL_SURFACES_TYPES,TOOL_SURFACES_UI_EXPORTS} from './theme-tool-surfaces-sdk-declarations';
 import {SETTINGS_INTEGRATIONS_SDK_TYPES,SETTINGS_INTEGRATIONS_CONTRACT_TYPES,SETTINGS_IMPORT_TYPES,SETTINGS_LOCAL_MCP_TYPES,SETTINGS_INTEGRATIONS_UI_EXPORTS} from './theme-settings-integrations-sdk-declarations';
 import { APPEARANCE_LABEL_KEYS } from './appearance-shell-types';
+import { APPEARANCE_CSS_BYTES } from './appearance-styles';
 import { THEME_README, THEME_GUIDES, THEME_SETTINGS_EXAMPLES, THEME_CHAT_SDK_EXAMPLES } from './theme-documentation';
 import {SETTINGS_SDK_TYPES,SETTINGS_STORE_TYPES,SETTINGS_SDK_UI_EXPORTS} from './theme-settings-sdk-declarations';
 import {CHAT_SDK_TYPES,CHAT_STORE_TYPES,CHAT_SDK_UI_EXPORTS} from './theme-chat-sdk-declarations';
@@ -23,6 +24,8 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { zipSync, unzipSync } from 'fflate';
+import { cacheVideo, importVideo, videoResponse } from './video-wallpaper';
+import { isWallpaperVideoPath, THEME_ARCHIVE_BYTES } from './appearance-project';
 import {
   DEFAULT_APPEARANCE,
   APPEARANCE_CAPABILITIES,
@@ -46,6 +49,8 @@ export type AppearanceWorkspace = {
     name: string;
     directory: string;
     draftDirectory: string;
+    bytes: number;
+    videoBytes?: number;
     hasPrevious: boolean;
     shell?: boolean;
   }>;
@@ -114,7 +119,7 @@ export function saveAppearanceLocation(userData: string, directory: string) {
   fs.renameSync(temporary, target);
 }
 export function appearanceImageResponse(
-  request: { url: string; method: string },
+  request: { url: string; method: string; headers?: Headers },
   resolve: (host: string) => LocalAppearanceStore | undefined,
 ) {
   try {
@@ -122,8 +127,10 @@ export function appearanceImageResponse(
       store = resolve(url.hostname);
     if (!store || request.method !== 'GET' || url.search || url.hash)
       return new Response('', { status: 403 });
-    const name = url.pathname.slice(1),
-      data = store.readImage(name);
+    const name = url.pathname.slice(1);
+    if (/^[a-f0-9]{64}\.(mp4|webm)$/.test(name))
+      return videoResponse(store.videoAsset(name), request.headers?.get('range'));
+    const data = store.readImage(name);
     const type = name.endsWith('.jpg') ? 'image/jpeg' : 'image/' + name.split('.').pop();
     return new Response(new Uint8Array(data), {
       headers: {
@@ -226,8 +233,30 @@ export class LocalAppearanceStore {
   }
   private read(relative: string, limit = 1_000_000) {
     const target = this.location(relative);
-    if (fs.statSync(target).size > limit) throw new Error('appearance_file_too_large');
+    if (fs.statSync(target).size > limit)
+      throw new Error(limit === APPEARANCE_CSS_BYTES ? 'appearance_css_limit' : 'appearance_file_too_large');
     return fs.readFileSync(target, 'utf8');
+  }
+  private readonly videoCache = new Map<string, { stamp: string; name: string }>();
+  videoAsset(name: string) {
+    if (!/^[a-f0-9]{64}\.(mp4|webm)$/.test(name)) throw Error('appearance_video_invalid');
+    return this.location('.assets/' + name);
+  }
+  async importVideo(file: string) {
+    const { name, size } = await importVideo(file, key => this.location('.assets/' + key));
+    return { image: 'chatter-theme://' + this.assetHost + '/' + name, size };
+  }
+  private projectVideo(file: string, saved: boolean) {
+    const key = path.basename(file);
+    if (saved && /^[a-f0-9]{64}\.(mp4|webm)$/.test(key) && fs.existsSync(this.videoAsset(key))) return key;
+    const stat = fs.lstatSync(file);
+    const stamp = [stat.ino, stat.ctimeMs, stat.mtimeMs, stat.size].join(':');
+    const cached = this.videoCache.get(file);
+    if (cached?.stamp === stamp && fs.existsSync(this.videoAsset(cached.name))) return cached.name;
+    const name = cacheVideo(file, key => this.videoAsset(key));
+    if (this.videoCache.size > 128) this.videoCache.clear();
+    this.videoCache.set(file, { stamp, name });
+    return name;
   }
   importImage(base64: string) {
     if (typeof base64 !== 'string' || base64.length > 12_000_000)
@@ -340,10 +369,17 @@ export class LocalAppearanceStore {
       throw new Error('theme.json: ' + (error as Error).message);
     }
     // README is a separate document on disk, carried in the profile only across app boundaries.
-    if (Object.prototype.hasOwnProperty.call(manifest, 'readme')) throw new Error('appearance_invalid');
+    if (manifest.readme !== undefined || manifest.styles !== undefined) throw new Error('appearance_invalid');
+    if (!manifest.shell && fs.existsSync(this.location(directory + '/styles.css')))
+      manifest.styles = this.read(directory + '/styles.css', APPEARANCE_CSS_BYTES);
     if (fs.existsSync(this.location(directory + '/README.md')))
       manifest.readme = this.read(directory + '/README.md', APPEARANCE_README_MAX_BYTES);
-    if (
+    if (manifest?.background?.type === 'video') {
+      const file = manifest.background.image;
+      if (manifest.shell || typeof file !== 'string' || !isWallpaperVideoPath(file)) throw Error('appearance_video_invalid');
+      const name = this.projectVideo(this.location(directory + '/' + file), directory.startsWith('.saved/'));
+      manifest.background.image = 'chatter-theme://' + this.assetHost + '/' + name;
+    } else if (
       typeof manifest?.background?.image === 'string' &&
       manifest.background.image.startsWith('assets/')
     ) {
@@ -433,16 +469,24 @@ export class LocalAppearanceStore {
   }
   private writeProject(directory: string, value: AppearanceProfile) {
     const profile = parseAppearanceProfile(value);
-    const { readme, ...manifest }: any = structuredClone(profile);
+    const { readme, styles, ...manifest }: any = structuredClone(profile);
     this.ensureDirectory(directory);
     if (readme !== undefined) this.write(directory + '/README.md', readme);
+    if (styles !== undefined) this.write(directory + '/styles.css', styles);
     if (profile.background.image.startsWith('chatter-theme:')) {
       const image = new URL(profile.background.image);
       if (image.hostname !== this.assetHost) throw new Error('appearance_image_not_found');
-      const name = image.pathname.slice(1),
-        data = this.readImage(name);
+      const name = image.pathname.slice(1);
       this.ensureDirectory(directory + '/assets');
-      fs.writeFileSync(this.location(directory + '/assets/' + name), data);
+      const target = this.location(directory + '/assets/' + name);
+      if (profile.background.type === 'video') {
+        const source = this.videoAsset(name);
+        // Saved snapshots are immutable. Editable drafts must have independent bytes.
+        if (directory.startsWith('.saved/')) {
+          try { fs.linkSync(source, target); }
+          catch { fs.copyFileSync(source, target, fs.constants.COPYFILE_EXCL); }
+        } else fs.copyFileSync(source, target, fs.constants.COPYFILE_EXCL);
+      } else fs.writeFileSync(target, this.readImage(name));
       manifest.background.image = 'assets/' + name;
     }
     if (profile.shell) {
@@ -653,6 +697,10 @@ export class LocalAppearanceStore {
         issues,
         profiles: profiles.map((profile) => ({
           id: profile.id,
+          bytes: this.projectBytes(index.records[profile.id].current, profile),
+          ...(profile.background.type === 'video' && {
+            videoBytes: fs.statSync(this.videoAsset(new URL(profile.background.image).pathname.slice(1))).size,
+          }),
           name: profile.name,
           directory: this.location(index.records[profile.id].current),
           draftDirectory: this.location(this.draft(profile.id)),
@@ -695,6 +743,22 @@ export class LocalAppearanceStore {
     }
     return this.load();
   }
+  private projectFiles(profile: AppearanceProfile) {
+    const files = new Set(['theme.json', ...Object.keys(profile.shell?.files ?? {}), ...Object.keys(profile.shell?.assets ?? {})]);
+    if (profile.readme !== undefined) files.add('README.md');
+    if (profile.styles !== undefined) files.add('styles.css');
+    if (profile.background.image.startsWith('chatter-theme:'))
+      files.add('assets/' + new URL(profile.background.image).pathname.slice(1));
+    return files;
+  }
+  private projectBytes(directory: string, profile: AppearanceProfile) {
+    let bytes = 0;
+    for (const file of this.projectFiles(profile)) {
+      try { bytes += fs.statSync(this.location(directory + '/' + file)).size; }
+      catch { /* Missing optional or legacy files have no local size. */ }
+    }
+    return bytes;
+  }
   exportBundle(id: string, options: { allowDraft?: boolean; server?: { revision: number; thumbnail?: string } } = {}): Uint8Array {
     if (!validId(id)) throw new Error('appearance_invalid');
     const record = this.index().records[id];
@@ -702,10 +766,7 @@ export class LocalAppearanceStore {
       const profile = this.readProject(record.current);
       if (profile.revision !== options.server.revision) throw Error('appearance_conflict');
       // Share only the saved project. SDK declarations and editor configuration are regenerated on import.
-      const files = new Set(['theme.json', 'README.md', ...Object.keys(profile.shell?.files ?? {}),
-        ...Object.keys(profile.shell?.assets ?? {})]);
-      if (profile.background.image.startsWith('chatter-theme:'))
-        files.add('assets/' + new URL(profile.background.image).pathname.slice(1));
+      const files = this.projectFiles(profile);
       const cover = options.server.thumbnail;
       return this.packDirectory(record.current, files,
         typeof cover === 'string' && cover.startsWith('data:image/webp;base64,') && cover.length <= 350_000
@@ -724,8 +785,8 @@ export class LocalAppearanceStore {
     }
   }
   private packDirectory(directory: string, include?: Set<string>, thumbnail?: Buffer): Uint8Array {
-    const files: Record<string, Uint8Array> = {};
-    let total = 0;
+    const files: import('fflate').Zippable = {};
+    let total = 0, videoBytes = 0;
     const walk = (folder: string) => {
       for (const item of fs.readdirSync(this.location(directory + '/' + folder), {
         withFileTypes: true,
@@ -739,32 +800,41 @@ export class LocalAppearanceStore {
         if (include && !include.has(file)) continue;
         const target = this.location(directory + '/' + file),
           size = fs.statSync(target).size;
-        total += size;
+        const video = isWallpaperVideoPath(file);
+        if (video) videoBytes += size;
+        else total += size;
+        if (total + videoBytes + (thumbnail?.length ?? 0) > THEME_ARCHIVE_BYTES) throw Error('appearance_archive_limit');
         if (total > APPEARANCE_ASSET_LIMITS.archiveBytes || Object.keys(files).length >= 1024)
           throw new Error('appearance_asset_limit');
-        files[file] = fs.readFileSync(target);
+        files[file] = video ? [fs.readFileSync(target), { level: 0 }] : fs.readFileSync(target);
       }
     };
     walk('');
     if (thumbnail?.length) files['preview.webp'] = thumbnail;
-    return zipSync(files, { level: 6 });
+    const result = zipSync(files, { level: 6 });
+    if (result.length > THEME_ARCHIVE_BYTES) throw Error('appearance_archive_limit');
+    return result;
   }
   importBundle(data: Uint8Array, options: {
     keepAvailableId?: boolean;
     targetId?: string;
     prepareDraft?: (profile: AppearanceProfile) => void;
   } = {}): AppearanceProfile {
-    if (!(data instanceof Uint8Array) || data.length > APPEARANCE_ASSET_LIMITS.archiveBytes)
+    if (!(data instanceof Uint8Array) || data.length > THEME_ARCHIVE_BYTES)
       throw new Error('appearance_invalid');
-    let total = 0,
+    let total = 0, videoBytes = 0,
       count = 0;
     const entries = unzipSync(data, {
       filter: (item) => {
-        total += item.originalSize;
+        if (isWallpaperVideoPath(item.name.replace(/^[^/]+\/assets\//, 'assets/'))) {
+          if (options.prepareDraft || videoBytes || !item.originalSize) throw Error('appearance_invalid_archive');
+          videoBytes = item.originalSize;
+        } else total += item.originalSize;
         if (
           ++count > 1024 ||
           !Number.isSafeInteger(item.originalSize) ||
           total > APPEARANCE_ASSET_LIMITS.archiveBytes ||
+          total + videoBytes > THEME_ARCHIVE_BYTES ||
           item.name
             .split('/')
             .some((part) => ['__proto__', 'constructor', 'prototype'].includes(part)) ||

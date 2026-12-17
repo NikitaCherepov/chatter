@@ -1,4 +1,5 @@
 import type { AppearanceProfile, Palette, AppearanceMaterial } from './appearance-schema';
+import { compileAppearanceStyles } from './appearance-styles';
 
 const rgb = (hex: string) => [1, 3, 5].map((offset) => parseInt(hex.slice(offset, offset + 2), 16));
 export const mixColor = (a: string, b: string, amount: number) =>
@@ -130,7 +131,9 @@ export function appearanceColors(
   profile: AppearanceProfile,
   mode: 'light' | 'dark',
   resolveImage = (url: string) => url,
+  scope?: string,
 ) {
+  const styles = profile.styles ? compileAppearanceStyles(profile.styles, mode, scope) : undefined;
   const p = profile[mode],
     b = profile.background,
     shell = paletteTokens(p);
@@ -139,7 +142,7 @@ export function appearanceColors(
   let background = 'none',
     samples = [p.chat ?? p.background];
   if (b.type === 'gradient') samples = gradientSamples(b.color, b.color2);
-  if (b.type === 'image') {
+  if (b.type === 'image' || b.type === 'video') {
     // An arbitrary image can contain both black and white pixels. A neutral scrim
     // bounds its worst-case contrast without canvas reads or external image access.
     const tint = luminance(p.background) < 0.25 ? '#000000' : '#ffffff';
@@ -149,7 +152,8 @@ export function appearanceColors(
       mixColor('#ffffff', tint, opacity),
     );
     const channels = rgb(tint).join(',');
-    background = `linear-gradient(rgba(${channels},${opacity}),rgba(${channels},${opacity})),url(${JSON.stringify(resolveImage(b.image))})`;
+    const overlay = styles?.overlay || `linear-gradient(rgba(${channels},${opacity}),rgba(${channels},${opacity}))`;
+    background = b.type === 'video' ? overlay : `${overlay},url(${JSON.stringify(resolveImage(b.image))})`;
   }
   if (b.type === 'gradient') {
     // Mixed light/dark gradients may have no single readable text color. Add only
@@ -190,6 +194,7 @@ export function appearanceColors(
     shell,
     panel,
     chat: paletteTokens({ ...p, background: backgroundColor, text }, samples),
+    css: styles?.css ?? '',
     background,
     samples,
   };

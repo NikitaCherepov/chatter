@@ -47,6 +47,7 @@ import { listServers, getServerById, createServer, updateServer, deleteServer, l
 import { sshTerminals } from './services/terminal.js';
 import { handleRoomSession, disconnectRoomSessions, pruneRoomSessions, listRoomSessions, deleteRoomSession, ROOM_SESSION_LIMIT } from './services/room-sessions.js';
 import { getThemeSettings, setThemeServerLogic } from './services/room-rules.js';
+import { getThemeStorageMiB, isThemeStorageMiB, setThemeStorageMiB } from './services/theme-quota.js';
 import { execSshCommand, testSshConnection } from './services/ssh.js';
 import { getPendingConfirmation, deletePendingConfirmation } from './services/devops-confirmations.js';
 import { getPcCommandsSettings, updatePcCommandsSettings, listPcCommandPolicies, createPcCommandPolicy, deletePcCommandPolicy } from './services/pc-commands.js';
@@ -5978,10 +5979,19 @@ app.delete('/api/v1/admin/users/:id/ban', adminMiddleware, async (req: AuthedReq
   return res.json({ ok: true, status: 'none' });
 });
 
-app.get('/internal/admin/themes/settings', internalAuth, (_req, res) => res.json(getThemeSettings()));
+const adminThemeSettings = () => ({ ...getThemeSettings(), storageMiB: getThemeStorageMiB() });
+app.get('/internal/admin/themes/settings', internalAuth, (_req, res) => res.json(adminThemeSettings()));
 app.put('/internal/admin/themes/settings', internalAuth, (req, res) => {
-  if (typeof req.body?.serverLogicEnabled !== 'boolean') return res.status(400).json({ error: 'bad_theme_settings' });
-  return res.json(setThemeServerLogic(req.body.serverLogicEnabled));
+  const { serverLogicEnabled, storageMiB } = req.body ?? {};
+  if ((serverLogicEnabled === undefined && storageMiB === undefined) ||
+      (serverLogicEnabled !== undefined && typeof serverLogicEnabled !== 'boolean') ||
+      (storageMiB !== undefined && !isThemeStorageMiB(storageMiB)))
+    return res.status(400).json({ error: 'bad_theme_settings' });
+  db.transaction(() => {
+    if (serverLogicEnabled !== undefined) setThemeServerLogic(serverLogicEnabled);
+    if (storageMiB !== undefined) setThemeStorageMiB(storageMiB);
+  })();
+  return res.json(adminThemeSettings());
 });
 
 // ─── Image generation runtime settings (admin-editable, DB-backed) ─────────

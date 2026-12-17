@@ -7,6 +7,7 @@
   background: var(--bg-secondary);
   > img, > div { width: 100%; height: 100%; }
   > img { display: block; object-fit: contain; }
+  > video { display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
   > div > div { height: 100%; }
 }
 .refresh {

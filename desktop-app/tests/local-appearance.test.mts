@@ -13,6 +13,42 @@ const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'chatter-local-themes-')
 try {
   const directory = path.join(temporary, 'themes');
   const store = new LocalAppearanceStore(directory);
+  const styled = { ...newAppearance('scoped-style'), styles: '.dark .composer:focus-within { box-shadow: 0 2px 6px #140b3480; }' };
+  const cssStore = new LocalAppearanceStore(path.join(temporary, 'native-css'));
+  cssStore.writeDraft(styled);
+  assert.deepEqual(cssStore.readDraft(styled.id), styled);
+  cssStore.save(styled, true);
+  const styledZip = cssStore.exportBundle(styled.id, { server: { revision: cssStore.load().appearance.profiles[0].revision } });
+  const styledFiles = unzipSync(styledZip);
+  assert.equal(Buffer.from(styledFiles['styles.css']).toString(), styled.styles);
+  assert.equal(JSON.parse(Buffer.from(styledFiles['theme.json']).toString()).styles, undefined);
+  assert.equal(cssStore.importBundle(styledZip).styles, styled.styles);
+  const { appearanceImageResponse } = require('../src/main/local-appearance.ts');
+  const videoFile = path.join(temporary, 'city.mp4');
+  const videoBytes = Buffer.from('000000186674797069736f6d0000020069736f6d69736f32', 'hex');
+  fs.writeFileSync(videoFile, videoBytes);
+  const { image } = await cssStore.importVideo(videoFile);
+  const city = { ...styled, id: 'city', background: { ...styled.background, type: 'video', image } };
+  cssStore.save(city, false);
+  assert.ok(cssStore.load().workspace.profiles.find((item: any) => item.id === city.id).bytes > videoBytes.length);
+  const seek = (range: string) => appearanceImageResponse({ method: 'GET', url: image, headers: new Headers({ range }) }, () => cssStore);
+  const part = seek('bytes=4-7');
+  assert.equal(part.status, 206);
+  assert.equal(part.headers.get('content-range'), 'bytes 4-7/24');
+  assert.equal(await part.text(), 'ftyp');
+  assert.equal(await seek('bytes=-4').text(), 'iso2');
+  assert.equal(seek('bytes=26-').status, 416);
+  assert.throws(() => parseAppearanceProfile({ ...city, background: { ...city.background, image: 'https://example.org/a.mp4' } }));
+  const cityZip = cssStore.exportBundle(city.id, { server: { revision: 1 } });
+  assert.equal(cssStore.importBundle(cityZip).background.image, image);
+  for (const styles of ['body { color: #fff }', '.composer { position: fixed }', '.composer { background: url(x) }',
+    '.composer { background: var(--color) }', '.chat-item { color: #fff !important }', '.chat-item { box-shadow: 0 0 999px black }',
+    '@import "x";', '.composer { color: #fff; } .composer, * { color: #fff }',
+    '.wallpaper { background-image: linear-gradient(black, url(x)) }',
+    '.message-user { font-family: "</style>" }', '.chat-item { background: red; display: none; }']) {
+    assert.throws(() => parseAppearanceProfile({ ...styled, styles }),
+      (error: any) => error.diagnostics?.[0]?.file === 'styles.css', styles);
+  }
   const budgetStore = new LocalAppearanceStore(path.join(temporary, 'project-budget'));
   const sourceLibrary = new LocalAppearanceStore(path.join(temporary, 'many-source'));
   const targetLibrary = new LocalAppearanceStore(path.join(temporary, 'many-target'));

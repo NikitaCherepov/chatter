@@ -48,6 +48,13 @@ function CachedCover({ profile, children }: CoverProps) {
     return () => observer.disconnect();
   }, []);
   const image = nearby && query.data;
+  const [unavailable, setUnavailable] = useState('');
+  const bg = profile.background;
+  if (bg.type === 'video' && unavailable !== bg.image) return <div ref={root} className={s.cover}>
+    {nearby && <video src={bg.image} muted playsInline preload="metadata" disablePictureInPicture
+      style={{ objectPosition: bg.position }} aria-label={t('appearance.coverAlt', { name: profile.name })}
+      onError={() => setUnavailable(bg.image)} />}
+  </div>;
   return <div ref={root} className={s.cover}>
     {image ? <img src={image} alt={t('appearance.coverAlt', { name: profile.name })} decoding="async" />
       : nearby && children}

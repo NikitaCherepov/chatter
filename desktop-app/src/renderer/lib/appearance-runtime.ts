@@ -46,6 +46,9 @@ export function refreshAppearance() {
   for (const key of applied) root.style.removeProperty(key);
   applied.clear();
   const profile = visibleAppearance();
+  const mode = getResolvedTheme();
+  const styles = document.head.querySelector('style#native-appearance-styles');
+  if (!profile?.styles) styles?.remove();
   if (!profile) {
     delete root.dataset.appearance;
     delete root.dataset.appearancePanels;
@@ -59,7 +62,13 @@ export function refreshAppearance() {
     return;
   }
   root.dataset.appearance = profile.id;
-  const colors = appearanceColors(profile, getResolvedTheme(), imageUrl);
+  const colors = appearanceColors(profile, mode, imageUrl);
+  if (profile.styles) {
+    const sheet = styles ?? document.createElement('style');
+    sheet.id = 'native-appearance-styles';
+    if (sheet.textContent !== colors.css) sheet.textContent = colors.css;
+    if (!styles) document.head.append(sheet);
+  }
   const set = (key: string, value: string | number) => {
     root.style.setProperty(key, String(value));
     applied.add(key);
@@ -67,7 +76,7 @@ export function refreshAppearance() {
   for (const [key, value] of Object.entries(colors.shell)) set(key, value);
   for (const [key, value] of Object.entries(colors.chat))
     set('--appearance-chat-' + key.slice(2), value);
-  const palette = profile[getResolvedTheme()];
+  const palette = profile[mode];
   const panelMaterial = profile.materials?.panels;
   if (palette.surface || panelMaterial) {
     root.dataset.appearancePanels = 'custom';
@@ -108,7 +117,7 @@ export function refreshAppearance() {
   set('--appearance-chat-background', colors.background);
   set('--appearance-chat-position', b.position);
   window.dispatchEvent(new Event(APPEARANCE_STYLE_EVENT));
-  const signature = JSON.stringify([profile.typography, profile.geometry]);
+  const signature = JSON.stringify([profile.typography, profile.geometry, profile.styles, profile.styles && mode]);
   if (signature !== measuredSignature) {
     measuredSignature = signature;
     window.dispatchEvent(new Event(APPEARANCE_CHANGE_EVENT));

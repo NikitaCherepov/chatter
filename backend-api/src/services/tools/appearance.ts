@@ -53,8 +53,8 @@ function workspaceTools(kind: 'appearance' | 'shell', guide: string, proposal: s
 }
 
 export const [getThemeDocsTool, suggestAppearanceTool] = workspaceTools('appearance',
-  'Read the native Chatter appearance guide, current palette profile and local theme drafts. Use for colors, fonts, spacing, backgrounds and motion in the standard UI. Edit theme.json. For custom interfaces use get_shell_docs.',
-  'Validate or propose a native appearance draft (JSON styling without a shell).',
+  'Read the native Chatter appearance guide, current palette profile and local theme drafts. Edit theme.json and optional scoped styles.css to restyle the existing chat, composer, messages and sidebar. For custom interfaces use get_shell_docs.',
+  'Validate or propose a native appearance draft (theme.json and optional styles.css).',
 );
 export const [getShellDocsTool, suggestShellTool] = workspaceTools('shell',
   'Read the Chatter shell SDK guide, active shell, saved shells, drafts, built-in imports and library policy. Use for custom React/TSX or HTML interfaces, interactive workspaces and games. For native styling use get_theme_docs.',

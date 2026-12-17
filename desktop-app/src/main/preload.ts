@@ -8,7 +8,15 @@ import type { LocalSpeechProcessId, DownloadableSpeechId } from './local-speech-
 
 ipcRenderer.on('renderer:probe', (_event, sequence: number) => ipcRenderer.send('renderer:alive', sequence));
 
+let windowVisible = true;
+ipcRenderer.on('window:visibility', (_, visible: boolean) => { windowVisible = visible; });
 contextBridge.exposeInMainWorld('electronAPI', {
+  onWindowVisibility: (callback: (visible: boolean) => void) => {
+    const listener = () => callback(windowVisible);
+    ipcRenderer.on('window:visibility', listener);
+    listener();
+    return () => ipcRenderer.removeListener('window:visibility', listener);
+  },
   onRoomSessionCommand: (callback: (id: string, command: import('./room-session-types').RoomSessionCommand) => void) => {
     const listener = (_event: Electron.IpcRendererEvent, id: string, command: import('./room-session-types').RoomSessionCommand) => callback(id, command);
     ipcRenderer.on('interactive-preview:room-session', listener);

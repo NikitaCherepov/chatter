@@ -1,4 +1,5 @@
 import { Loader } from './Loader';
+import { ChatVideoWallpaper } from './VideoWallpaper';
 import { AnimatePresence } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
@@ -74,6 +75,8 @@ export function ChatMessageFeed({
 
   return (
     <>
+      <div className={s.messageViewport}>
+      <ChatVideoWallpaper />
       <ChatMessagesScroll
         ref={messagesScrollRef}
         className={s.messages}
@@ -214,6 +217,7 @@ export function ChatMessageFeed({
           <MacroSuggestionCard key={index} macro={macro} onDismiss={() => macros.onDismiss(index)} />
         ))}
       </ChatMessagesScroll>
+      </div>
 
       <AnimatePresence>
         {messageAnchor && menuMessage && (

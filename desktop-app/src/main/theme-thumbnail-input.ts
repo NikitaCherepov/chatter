@@ -10,7 +10,7 @@ export type ThemeThumbnailMode = 'light' | 'dark';
 function palettePreview(profile: AppearanceProfile, mode: ThemeThumbnailMode): AppearanceProject {
   const bg = profile.background;
   const asset = bg.type === 'image' && isAppearanceAssetURL(bg.image) ? 'assets/background.' + bg.image.split('.').at(-1) : null;
-  const colors = appearanceColors(profile, mode, () => asset ? '/_asset/' + asset : '');
+  const colors = appearanceColors(profile, mode, () => asset ? '/_asset/' + asset : '', 'body');
   const palette = profile[mode];
   const panel = profile.materials?.panels && materialColors(palette, profile.materials.panels, palette.surface ?? colors.panel['--bg-secondary']);
   const composer = profile.materials?.composer && materialColors(palette, profile.materials.composer, palette.surface ?? colors.panel['--bg-input']);
@@ -23,8 +23,13 @@ aside{display:flex;flex-direction:column;gap:14px}
 aside strong{font-size:1.3em} aside span{padding:10px;border-radius:${geometry.radius}px}aside span:first-of-type{background:${colors.panel['--bg-input']};font-weight:600}
 main{display:flex;flex-direction:column;min-width:0} header{font-weight:600} article{margin:18px 22px 4px;max-width:84%;font:${typography.messageSize}px/${typography.lineHeight} ${font(typography.messageFont)},system-ui,sans-serif}article.user{align-self:flex-end}article p{margin:5px 0;background:${colors.chat['--bg-bubble']};padding:${12*geometry.density}px 16px;border-radius:${geometry.radius}px}small{opacity:.75}
 footer{margin:auto 20px 20px;padding:15px 20px;display:flex;align-items:center;justify-content:space-between;border:1px solid ${composer?.border ?? colors.chat['--border-input']};border-radius:${composer?.radius ?? geometry.radius}px;background:${composer?.fill ?? colors.chat['--bg-input']};backdrop-filter:${composer?.filter ?? 'none'};color:${composer?.tokens['--text-body'] ?? colors.chat['--text-muted']}}footer b{background:${palette.accent};color:${colors.chat['--accent-contrast']};border-radius:${geometry.radius}px;padding:5px 10px}
-</style><aside><strong>Chatter</strong>${demoChat.titles.map(title => `<span>${title}</span>`).join('')}</aside>
-<main><header>${demoChat.titles[0]}</header><article class="user"><small>${demoChat.user}</small><p>${demoChat.question}</p></article><article><small>Chatter</small><p>${demoChat.reply}</p></article><footer>${demoChat.placeholder}<b>↑</b></footer></main>`;
+${colors.css}
+</style><aside data-appearance-part="sidebar"><strong>Chatter</strong>${demoChat.titles.map((title, i) =>
+    `<span data-appearance-part="chat-item"${i ? '' : ' data-appearance-active'}><bdi data-appearance-part="chat-title">${title}</bdi></span>`).join('')}</aside>
+<main><header data-appearance-part="chat-header">${demoChat.titles[0]}</header>
+<article class="user"><small data-appearance-part="message-name">${demoChat.user}</small><p data-appearance-part="message-user">${demoChat.question}</p></article>
+<article><small data-appearance-part="message-name">Chatter</small><p data-appearance-part="message-assistant">${demoChat.reply}</p></article>
+<footer data-appearance-part="composer"><span data-appearance-part="composer-input">${demoChat.placeholder}</span><b data-appearance-part="send-button">↑</b></footer></main>`;
   return { entry: 'index.html', files: { 'index.html': html }, ...(asset && { assets: { [asset]: bg.image } }) };
 }
 

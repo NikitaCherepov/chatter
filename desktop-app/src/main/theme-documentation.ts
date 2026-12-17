@@ -20,14 +20,37 @@ import {THEME_CHARACTER_CHATS_GUIDE} from './theme-character-chats-documentation
 import {THEME_AI_GUIDE} from './theme-ai-documentation';
 import {THEME_CHAT_SETTINGS_GUIDE} from './theme-chat-settings-documentation';
 
+import { APPEARANCE_PARTS } from './appearance-styles';
+
 const APPEARANCE_GUIDE = `# Chatter app themes · Settings → Appearance → Themes
 
-Style the standard Chatter interface with JSON. Colors, wallpaper, fonts, density, corners and motion are part of an appearance. For custom screens, games or interactive controls use get_shell_docs.
+Style the standard Chatter interface with theme.json and optional styles.css. Colors, wallpaper, fonts, density, corners and motion are part of an appearance. For custom screens, games or interactive controls use get_shell_docs.
 
 1. Use state.activeAppearanceId for the native style (null means standard). A separate activeShellId may temporarily cover it. IDs share a directory with shells. For a new theme choose an unused ID and copy template.json to .drafts/<id>/theme.json. To edit an existing theme use its own draft and preserve its ID and revision.
-2. Set id to the folder name and give the theme a name. Start with light and dark palettes. Each has background, text and accent in #RRGGBB. Keep text readable. For optional settings and allowed ranges read docs/appearance.json. For wallpaper use background.type "image" and background.image with an HTTPS URL or a file in assets/ (PNG, JPEG, WebP or GIF up to 8 MiB). Keep unrelated settings intact.
+2. Set id to the folder name and give the theme a name. Start with light and dark palettes. Each has background, text and accent in #RRGGBB. Keep text readable. For optional settings and allowed ranges read docs/appearance.json. For wallpaper use background.type "image" and background.image with an HTTPS URL or a file in assets/ (PNG, JPEG, WebP or GIF up to 8 MiB). For a silent looping wallpaper set background.type "video" and background.image "assets/city.mp4" (local MP4 or WebM up to 1 GiB, prefer H.264 or VP9). Use position and dim as for images. Keep the file in the project, never inline it in JSON or CSS. ZIP transfers are limited to 256 MiB and uploads also share the account storage quota with shells. Keep unrelated settings intact.
 3. Keep the shell field absent. No component, scripts, SDK imports or packages are needed. Leave .saved and .state.json to Chatter.
 4. Validate with suggest_appearance({id,checkOnly:true}), then offer suggest_appearance({id}). The user chooses whether to save or apply. Publishing is a separate manual action.
+
+## Optional styles.css
+
+For distinctive native chat styling write styles.css beside theme.json (never embed CSS in JSON). It overrides palette/material defaults. Preserve existing CSS when editing. Up to 32 KiB, 128 flat rules, 12 selectors per rule, 512 characters per value.
+
+Selectors: ${APPEARANCE_PARTS.map(part => '.' + part).join(', ')}.
+Use .chat-item.active for the selected chat. Optional suffix :hover, :focus-within, :focus-visible or :disabled. Optional prefix ".light " or ".dark " to override common rules for one palette. Comma groups work. No other selectors, at-rules, variables, URLs, escapes or !important. Keep text readable in both modes. Keep focus and disabled states distinct.
+
+- Colors: #RGB, #RGBA, #RRGGBB, #RRGGBBAA, rgb(), rgba(), hsl(), hsla(), transparent, currentColor, white, black.
+- color, caret-color, background-color, background (color, none or one gradient), background-image (gradient or none). linear-gradient with optional angle in deg or direction like to right, radial-gradient with optional circle/ellipse at X% Y%. Use 2–12 color stops with optional percentages.
+- border and border-top/right/bottom/left: none, 0 or 0–4px solid/dashed/dotted/double color, also border-color and individual side colors. border-radius: 1–4 px or % values. padding: 1–4 values 0–28px on .composer, .message-user and .message-assistant only.
+- box-shadow up to 10 layers, text-shadow up to 4. Use none or comma-separated layers. Optional inset first for boxes, x/y offsets ±24px, blur 0–48px, box spread ±8px, color.
+- font-family: one name from docs/appearance.json fonts (Pixelify Sans is bundled with Latin and Cyrillic). font-size 12–22px, font-weight normal/bold/100–900, font-style normal/italic, letter-spacing -0.5–2px. text-transform uppercase/lowercase/capitalize/none on .sidebar-title, .new-chat, .folder, .chat-title, .header-title and .message-name. On .avatar use image-rendering: pixelated or auto.
+- .wallpaper only accepts background-image with a gradient. On image backgrounds this replaces the automatic contrast tint, keeping the original picture. Use a dark or light enough gradient, paint readable message backgrounds and verify contrast on both palettes. No states or selector groups for .wallpaper.
+- transition: color, background-color, border-color, box-shadow, text-shadow or border-radius, each with duration in ms (0–999) and optional ease, ease-in, ease-out, ease-in-out or linear.
+
+Example:
+    .composer { border-radius: 24px; transition: box-shadow 180ms ease-out; }
+    .composer:focus-within { box-shadow: 0 0 16px #b185ff40; }
+    .dark .message-user { background: linear-gradient(125deg, #332958, #252443); color: #fff; }
+    .chat-item.active { border-left: 3px solid #b185ff; }
 `;
 
 const SHELL_GUIDE = `# Chatter shells · Settings → Shells
@@ -100,7 +123,7 @@ A shell replaces the workspace with a custom UI, such as a bar, a game or an int
 
 Up to 256 runtime files, 500,000 source characters TOTAL including unused files. Extensions .ts/.tsx/.js/.jsx/.css/.json/.html, depth 8. Excludes theme.json, tsconfig.json, .d.ts, node_modules and hidden folders. See docs/theme-files.md.
 React supports relative/index imports, JS-to-TS resolution and @/ aliases. Default-export a component. HTML uses relative scripts/styles with explicit filenames. General network access is blocked.
-Local raster backgrounds use assets/image.png (PNG/JPEG/WebP/GIF up to 8 MiB). HTTPS backgrounds remain external. Shell assets have separate limits. ZIP supports 1024 entries and 96 MiB total.
+Local raster backgrounds use assets/image.png (PNG/JPEG/WebP/GIF up to 8 MiB). HTTPS backgrounds remain external. Shell assets have separate limits. ZIP supports 1024 entries and 96 MiB of non-video data. Native appearances also support a local MP4 or WebM wallpaper up to 1 GiB. Transfers use ZIPs up to 256 MiB including video, subject to the server's shared per-user quota.
 - docs/runtime-tools.md covers direct tool calls, live catalog, arguments and approvals for themes and widgets.
 `;
 

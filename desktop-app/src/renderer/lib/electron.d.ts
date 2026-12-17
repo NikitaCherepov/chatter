@@ -10,6 +10,7 @@ export {};
 declare global {
   interface Window {
     electronAPI: {
+      onWindowVisibility: (callback: (visible: boolean) => void) => () => void;
       allowParallelSpeech: (model: LocalSpeechProcessId) => Promise<boolean>;
       onThemeWidgetSlot: (callback: (event: import('../../main/theme-widget-slots').WidgetSlotEvent) => void) => () => void;
       onEmbeddedWidgetVisibility: (callback:(event:{token:string;visible:boolean})=>void)=>()=>void;

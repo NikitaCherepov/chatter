@@ -26,16 +26,20 @@ export function registerThemeLibraryRoutes(app: ReturnType<typeof express>, acco
   app.get(base + '/versions', route((user, req, res) => {
     res.json(themeVersions(user, typeof req.query.ids === 'string' ? req.query.ids.split(',') : []));
   }));
+  app.get(base + '/limits', route((_user, _req, res) => res.json(themeLimits)));
   app.get(base + '/:version', route((user, req, res) => {
     const data = downloadTheme(user, req.params.version);
     res.type('application/zip').attachment('theme.zip').send(data);
   }));
-  const read = express.raw({ type: 'application/zip', limit: themeLimits.archive, inflate: false });
-  const upload = (req: any, res: any, next: any) => read(req, res, (error: any) => {
-    if (!error) return next();
-    const large = error.type === 'entity.too.large';
-    res.status(large ? 413 : 400).json({ error: large ? 'theme_oversize' : 'theme_invalid' });
-  });
+  const upload = (req: any, res: any, next: any) => {
+    const limit = Math.min(themeLimits.archive, themeLimits.bytes);
+    express.raw({ type: 'application/zip', limit, inflate: false })(req, res, (error: any) => {
+      if (!error) return next();
+      const large = error.type === 'entity.too.large';
+      if (large && limit < themeLimits.archive) return res.status(409).json({ error: 'theme_quota' });
+      res.status(large ? 413 : 400).json({ error: large ? 'theme_oversize' : 'theme_invalid' });
+    });
+  };
   const save = route(async (user, req, res) => res.json(await uploadTheme(user, req.body, req.params.version, req.params.publication)));
   app.post(base, upload, save);
   app.put(base + '/:version', upload, save);

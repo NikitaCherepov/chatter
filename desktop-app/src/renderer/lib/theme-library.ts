@@ -15,7 +15,7 @@ type Link = { id: string; version: string; mine: boolean };
 export type ServerTheme = Link & {
   name: string; author: string | null; published: string | null; updated: number; bytes: number;
   preview: Pick<AppearanceProfile, 'light' | 'dark' | 'geometry' | 'materials' | 'background'> & {
-    language?: string; cover?: string; dependencies?: Record<string, string>;
+    language?: string; cover?: string; video?: boolean; dependencies?: Record<string, string>;
   };
 };
 export type ThemePage = {
@@ -155,6 +155,14 @@ export function useThemeLibrary(
             operation.published === operation.link.version) {
           if (current()) toast.info(t('appearance.library.publicationCurrent'));
           return;
+        }
+        // Video bytes are stored verbatim. Skip packaging if the video alone exceeds the quota.
+        const videoBytes = workspace?.profiles.find(p => p.id === id)?.videoBytes;
+        if (videoBytes) {
+          const limits = await apiFetch<ThemePage['limits']>(themeEndpoint + '/limits', {}, current);
+          if (!current()) return;
+          if (videoBytes > limits.archive) throw Error('appearance_archive_limit');
+          if (videoBytes > limits.bytes) throw Error('theme_quota');
         }
         const thumbnail = client.getQueryData(coverOptions(operation.theme, getResolvedTheme()).queryKey);
         const bytes = await localAppearance('export-bundle', { id, server: { revision, thumbnail } });

@@ -104,6 +104,7 @@ export function ChatSidebar({
       }}
       data-chat-list
       className={`${s.sidebar} ${compact ? s.sidebarCollapsed : ''}`}
+      data-appearance-part="sidebar"
       initial={false}
       animate={{ width: compact ? 65 : width }}
       transition={{ duration: reduced ? 0 : 0.2, ease: 'easeInOut' }}
@@ -119,7 +120,7 @@ export function ChatSidebar({
             </svg>
           </button>
           <motion.div className={s.sidebarTitleGroup} {...fade}>
-            <span className={s.sidebarTitle}>{t('chat.sidebar.chats')}</span>
+            <span className={s.sidebarTitle} data-appearance-part="sidebar-title">{t('chat.sidebar.chats')}</span>
             <button
               data-chat-search
               className={`${s.sidebarActionBtn} ${panel === 'filters' ? s.sidebarActionBtnActive : ''}`}
@@ -145,7 +146,7 @@ export function ChatSidebar({
           </motion.div>
         </div>
 
-        <button type="button" className={s.sidebarNewChat} onClick={onNewChat} title={t('chat.sidebar.newChat')}>
+        <button type="button" className={s.sidebarNewChat} data-appearance-part="new-chat" onClick={onNewChat} title={t('chat.sidebar.newChat')}>
           <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
             <line x1="7" y1="1" x2="7" y2="13" />
             <line x1="1" y1="7" x2="13" y2="7" />
@@ -153,7 +154,7 @@ export function ChatSidebar({
           <span>{t('chat.sidebar.newChat')}</span>
         </button>
 
-        <motion.div data-chat-search className={s.searchContainer} {...fade}>
+        <motion.div data-chat-search className={s.searchContainer} data-appearance-part="chat-search" {...fade}>
           <svg className={s.searchIcon} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <circle cx="11" cy="11" r="8" />
             <line x1="21" y1="21" x2="16.65" y2="16.65" />

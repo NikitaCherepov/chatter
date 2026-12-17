@@ -281,6 +281,8 @@
 }
 .actions > .error { flex-basis: 100%; }
 .chatSample {
+  position: relative;
+  isolation: isolate;
   display: grid;
   padding: clamp(12px, 3%, 16px);
   background-size: cover;
@@ -395,6 +397,13 @@
   > .field { flex: 1 1 150px; }
 }
 .imageFields > :last-child { align-self: stretch; }
+.videoHint { align-self: center; overflow-wrap: anywhere; }
+.projectSize {
+  margin-left: auto;
+  flex-shrink: 0;
+  font-size: calc(11px * var(--appearance-ui-scale, 1));
+  color: var(--text-secondary);
+}
 .gradientFields {
   align-items: stretch;
   > .field { align-content: space-between; gap: 2px; }

@@ -1767,6 +1767,19 @@
 }
 
 // ====== MESSAGES ======
+.messageViewport {
+  display: contents;
+  &:has(> [data-video-wallpaper]) {
+    position: relative;
+    isolation: isolate;
+    flex: 1;
+    min-height: 0;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    > .messages { background-color: transparent; }
+  }
+}
 
 // The chat backdrop can have a different tone from the surrounding application.
 :global([data-appearance]) .messages {

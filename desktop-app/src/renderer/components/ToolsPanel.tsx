@@ -295,6 +295,7 @@ export function ToolsPanel({ hosts, plan, isAdmin, placement = 'rail', side = 'r
       {/* Sidebar (always rendered) */}
       <motion.aside
         id="chat-tools-panel"
+        data-appearance-part="tools-panel"
         data-tools-panel-open={isOpen}
         data-tools-panel-side={side}
         data-tools-panel-overlay={placement !== 'rail' || undefined}
@@ -360,6 +361,7 @@ export function ToolsPanel({ hosts, plan, isAdmin, placement = 'rail', side = 'r
                 key={tool.id}
                 type="button"
                 className={s.railButton}
+                data-appearance-part="tool-button"
                 aria-current={workspace?.openIds.includes(tool.id) ? 'true' : undefined}
                 {...toolIntent(tool.id)} onClick={() => launch(tool)}
                 title={tool.title}

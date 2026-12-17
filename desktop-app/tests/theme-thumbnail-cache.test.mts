@@ -6,11 +6,16 @@ import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 const { ThemeThumbnailCache, thumbnailIdentity } = require('../src/main/theme-thumbnail-cache.ts');
+const { thumbnailPreviewInput } = require('../src/main/theme-thumbnail-input.ts');
 const { InteractivePreviews } = require('../src/main/interactive-preview.ts');
 const { newAppearance } = require('../src/main/appearance-schema.ts');
 const profile = newAppearance('before');
 const project = { entry: 'index.html', files: { 'index.html': '<main>test</main>' } };
 const { key } = thumbnailIdentity(profile, 'dark');
+const styled = { ...profile, styles: '.dark .composer { border: 2px solid #ffc690; }' };
+assert.notEqual(thumbnailIdentity(styled, 'dark').key, key);
+assert.match(thumbnailPreviewInput(styled, 'dark').project.files['index.html'], /border:2px solid #ffc690/);
+assert.doesNotMatch(thumbnailPreviewInput(styled, 'light').project.files['index.html'], /#ffc690/);
 assert.equal(thumbnailIdentity({ ...profile, name: 'New name', id: 'after', revision: 3, readme: 'changed' }, 'dark').key, key);
 assert.notEqual(thumbnailIdentity(profile, 'light').key, key);
 assert.notEqual(thumbnailIdentity({ ...profile, geometry: { ...profile.geometry, radius: 5 } }, 'dark').key, key);

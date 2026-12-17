@@ -123,10 +123,11 @@ export function ChatSearchResults({
             {() => (
               <div
                 className={`${s.chatItem} ${result.chat_id === viewChatId ? s.chatItemActive : ''}`}
+                data-appearance-part="chat-item" data-appearance-active={result.chat_id === viewChatId || undefined}
                 onClick={() => onSelect(result)}
               >
                 <div className={s.chatItemRow}>
-                  <div className={s.chatItemTitle}>{result.chat_title}</div>
+                  <div className={s.chatItemTitle} data-appearance-part="chat-title">{result.chat_title}</div>
                 </div>
                 <div className={s.searchSnippet}>{renderSnippet(result.snippet)}</div>
               </div>

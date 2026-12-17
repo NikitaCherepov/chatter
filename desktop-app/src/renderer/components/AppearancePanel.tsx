@@ -28,7 +28,9 @@ import {
   getAppearancePreview,
   previewAppearance,
 } from '../lib/appearance-runtime';
-import { APPEARANCE_ASSET_LIMITS, isAppearanceAssetURL } from '../../main/appearance-project';
+import { THEME_ARCHIVE_BYTES, isAppearanceAssetURL } from '../../main/appearance-project';
+import { formatSize } from '../lib/attachment-files';
+import { VideoWallpaper } from './VideoWallpaper';
 import { appearanceColors, materialColors } from '../lib/appearance-colors';
 import { resolveAuthenticatedAssetUrl } from '../lib/api';
 import { Select } from './Select';
@@ -176,14 +178,15 @@ function DraftList({ drafts, profiles, onEdit, onPreview, onFiles }: {
     </div>
   </div>;
 }
-function sampleColors(profile: AppearanceProfile, mode: ResolvedTheme) {
+function sampleColors(profile: AppearanceProfile, mode: ResolvedTheme, scope?: string) {
   const { background } = profile;
   const colors = appearanceColors(
-    background.type === 'image' && !background.image
+    (background.type === 'image' || background.type === 'video') && !background.image
       ? { ...profile, background: { ...background, type: 'solid' } }
       : profile,
     mode,
     resolveAuthenticatedAssetUrl,
+    scope,
   );
   const panel = profile.materials?.panels
     ? materialColors(
@@ -202,13 +205,14 @@ function sampleColors(profile: AppearanceProfile, mode: ResolvedTheme) {
   return { colors, panel, composer };
 }
 
-function ChatSample({ profile, mode }: { profile: AppearanceProfile; mode: ResolvedTheme }) {
+function ChatSample({ profile, mode, onVideoError }: { profile: AppearanceProfile; mode: ResolvedTheme; onVideoError: () => void }) {
   const { t } = useTranslation();
-  const { colors, composer } = sampleColors(profile, mode);
+  const id = useId();
+  const { colors, composer } = sampleColors(profile, mode, '#' + CSS.escape(id));
   const input = composer?.tokens ?? colors.panel;
   const { typography, geometry } = profile;
   return (
-    <div className={s.chatSample} aria-hidden="true" style={{
+    <div id={id} className={s.chatSample} aria-hidden="true" style={{
       backgroundColor: colors.chat['--bg-secondary'],
       backgroundImage: colors.background,
       backgroundPosition: profile.background.position,
@@ -218,15 +222,19 @@ function ChatSample({ profile, mode }: { profile: AppearanceProfile; mode: Resol
       lineHeight: typography.lineHeight,
       gap: 12 * geometry.density,
     }}>
-      <div className={s.sampleQuestion} style={{
+      {colors.css && <style>{colors.css}</style>}
+      {profile.background.type === 'video' && profile.background.image &&
+        <VideoWallpaper value={profile.background} overlay={colors.background} onError={onVideoError} />}
+      <div className={s.sampleQuestion} data-appearance-part="message-user" style={{
         background: colors.chat['--bg-bubble'], borderRadius: geometry.radius,
       }}>{t('appearance.sampleQuestion')}</div>
       <div className={s.sampleReply}>
-        <span style={{ background: colors.chat['--accent'], color: colors.chat['--accent-contrast'],
+        <span data-message-avatar style={{ background: colors.chat['--accent'], color: colors.chat['--accent-contrast'],
           borderRadius: geometry.radius }}><Icon name="chat" size={16} /></span>
-        <div><strong>Chatter</strong><br />{t('appearance.sampleReply')}</div>
+        <div><strong data-appearance-part="message-name">Chatter</strong>
+          <div data-appearance-part="message-assistant">{t('appearance.sampleReply')}</div></div>
       </div>
-      <div className={s.sampleInput} style={{
+      <div className={s.sampleInput} data-appearance-part="composer" style={{
         fontFamily: JSON.stringify(typography.uiFont) + ', system-ui, sans-serif',
         fontSize: typography.uiSize * .85,
         background: composer?.fill ?? input['--bg-input'],
@@ -236,8 +244,8 @@ function ChatSample({ profile, mode }: { profile: AppearanceProfile; mode: Resol
         backdropFilter: composer?.filter,
         boxShadow: composer?.shadow,
       }}>
-        {t('chat.composer.placeholder')}
-        <span style={{ background: input['--accent'], color: input['--accent-contrast'], borderRadius: geometry.radius }}>
+        <div data-appearance-part="composer-input">{t('chat.composer.placeholder')}</div>
+        <span data-appearance-part="send-button" style={{ background: input['--accent'], color: input['--accent-contrast'], borderRadius: geometry.radius }}>
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
             strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <path d="M22 2 11 13M22 2 15 22 11 13 2 9Z" />
@@ -337,6 +345,8 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
   currentDraft.current = draft;
   const importFile = useRef<HTMLInputElement>(null);
   const backgroundFile = useRef<HTMLInputElement>(null);
+  const mediaSources = useRef({ image: '', video: '' });
+  const [failedVideo, setFailedVideo] = useState('');
   const motionSample = useRef<HTMLDivElement>(null);
   const sampleAnimation = useRef<Animation | undefined>(undefined);
   const motion = draft ? appearanceMotionValues(draft.motion) : undefined;
@@ -383,6 +393,8 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
     }
   };
   const open = (profile: AppearanceProfile, showCode = false) => {
+    mediaSources.current = { image: '', video: '' };
+    setFailedVideo('');
     if (Boolean(profile.shell) !== shells && onImportOther) {
       onImportOther(profile);
       return;
@@ -418,7 +430,7 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
   const importProfile = async (file: File) => {
     await run(async () => {
       if (file.name.toLowerCase().endsWith('.zip')) {
-        if (file.size > APPEARANCE_ASSET_LIMITS.archiveBytes) throw new Error('appearance_invalid');
+        if (file.size > THEME_ARCHIVE_BYTES) throw new Error('appearance_archive_limit');
         open(await query.manage('import-bundle', { data: new Uint8Array(await file.arrayBuffer()) }));
         return;
       }
@@ -517,6 +529,16 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
     else delete updated.materials;
     setDraft(updated);
   };
+  const pickVideo = async () => {
+    setUploading(true);
+    await run(async () => {
+      const result = await query.manage('pick-video');
+      if (result) setFailedVideo('');
+      if (result) setDraft(current => current && current.id === draft?.id && current.background.type === 'video'
+        ? { ...current, background: { ...current.background, image: result.image } } : current);
+    });
+    setUploading(false);
+  };
   const upload = async (file: File) => {
     setUploading(true);
     await run(async () => {
@@ -581,21 +603,30 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
         t('appearance.' + mode) + ' ' + label);
     });
   const localImage = isAppearanceAssetURL(draft?.background.image);
+  const missingVideo = draft?.background.type === 'video' && (!draft.background.image || failedVideo === draft.background.image);
+  const video = draft?.background.type === 'video';
+  const selectBackground = (type: string) => {
+    setError('');
+    if (draft) mediaSources.current[video ? 'video' : 'image'] = draft.background.image;
+    part('background', { type: type as AppearanceProfile['background']['type'],
+      image: mediaSources.current[type === 'video' ? 'video' : 'image'] });
+  };
+  const backgrounds = ['solid', 'gradient', 'image', ...(!shells ? ['video'] : [])];
   const background = draft && (
     <>
       {compact ? (
         <div className={s.backgroundChoice}>
           <span>{t('appearance.background')}</span>
           <SegmentedControl label={t('appearance.backgroundType')} value={draft.background.type}
-            options={['solid', 'gradient', 'image'].map(value => ({ value, label: t('appearance.values.' + value) }))}
-            onChange={type => part('background', { type: type as AppearanceProfile['background']['type'] })} />
+            options={backgrounds.map(value => ({ value, label: t('appearance.values.' + value) }))}
+            onChange={selectBackground} />
         </div>
       ) : <h4>{t('appearance.background')}</h4>}
       {!compact && options(
         t('appearance.backgroundType'),
         draft.background.type,
-        ['solid', 'gradient', 'image'],
-        type => part('background', { type: type as AppearanceProfile['background']['type'] }),
+        backgrounds,
+        selectBackground,
       )}
       {draft.background.type === 'gradient' && (
         <div className={s.gradientFields}>
@@ -612,8 +643,16 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
           )}
         </div>
       )}
-      {draft.background.type === 'image' && (
+      {(draft.background.type === 'image' || video) && (
         <div className={s.imageFields}>
+          {video ? <>
+            <span className={s.videoHint + ' ' + s.hint}>{t('appearance.videoHelp')}</span>
+            <button type="button" className={a.cancelBtn + ' ' + s.uploadImage}
+              disabled={uploading} onClick={() => void pickVideo()}>
+              <Icon name="upload" size={15} />
+              {t(uploading ? 'common.loading' : draft.background.image ? 'appearance.replaceVideo' : 'appearance.pickVideo')}
+            </button>
+          </> : <>
           <div className={s.imageSource}>
             {input(
               t('appearance.image'),
@@ -641,6 +680,7 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
             <Icon name="upload" size={15} />
             {uploading ? t('common.loading') : t('appearance.upload')}
           </button>
+          </>}
           {options(
             t('appearance.position'),
             draft.background.position,
@@ -659,7 +699,7 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
           />
         </div>
       )}
-      {(!compact || draft.background.type !== 'solid') && (
+      {!video && (!compact || draft.background.type !== 'solid') && (
         <p className={s.hint}>{t('appearance.backgroundHelp')}</p>
       )}
     </>
@@ -734,6 +774,7 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
           <div className={s.actions}>{applyControl(null)}</div>
         </article>}
         {profiles.map((profile) => {
+          const bytes = query.workspace?.profiles.find(item => item.id === profile.id)?.bytes;
           const version = library.updateFor(profile);
           const publication = library.publicationFor(profile);
           return <VirtualRow key={profile.id} id={profile.id} revision={profile}>
@@ -741,6 +782,9 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
             <ThemeCover profile={profile}><AppearanceSample profile={profile} /></ThemeCover>
             <div className={s.libraryTitle}>
               <div className={s.name}>{profile.name}</div>
+              {bytes !== undefined && <span className={s.projectSize}>
+                {profile.background.type === 'video' && t('appearance.values.video') + ' · '}{formatSize(bytes)}
+              </span>}
               {publication && <button type="button" className={s.moreButton}
                 title={t('appearance.library.publishUpdate')} aria-label={t('appearance.library.publishUpdate') + ' · ' + profile.name}
                 disabled={query.saving || library.busy || editing}
@@ -865,7 +909,10 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
             <p className={s.hint}>{t('appearance.draftHelp')}</p>
           )}
           {compact ? <>
-            <ChatSample profile={draft} mode={palette} />
+            <ChatSample profile={draft} mode={palette} onVideoError={() => {
+              setFailedVideo(draft.background.image);
+              setError(t('appearance.errors.appearance_video_codec'));
+            }} />
             <div className={s.swatches}>{basicColors(draft, palette)}</div>
             {background}
           </> : <>
@@ -1185,7 +1232,7 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
             {error && <p role="alert" className={s.error}>{error}</p>}
             <button
               className={a.cancelBtn}
-              disabled={uploading || query.saving}
+              disabled={missingVideo || uploading || query.saving}
               onClick={() =>
                 void run(async () => {
                   const profile = parseAppearanceProfile(draft);
@@ -1205,7 +1252,7 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
             {selectedId !== draft.id && (
               <button
                 className={a.cancelBtn}
-                disabled={uploading || query.saving}
+                disabled={missingVideo || uploading || query.saving}
                 onClick={() => void save(false)}
               >
                 {t('appearance.save')}
@@ -1213,7 +1260,7 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
             )}
             <button
               className={a.saveBtn}
-              disabled={uploading || query.saving}
+              disabled={missingVideo || uploading || query.saving}
               onClick={() => void save(true)}
             >
               {t('appearance.saveApply')}

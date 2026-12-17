@@ -2,26 +2,38 @@ import { randomUUID } from 'node:crypto';
 import { unzipSync } from 'fflate';
 import sharp from 'sharp';
 import { db } from '../db.js';
+import { themeStorageBytes } from './theme-quota.js';
+import { isWallpaperVideoPath, THEME_ARCHIVE_BYTES } from './appearance-project.js';
 import { parseAppearanceProfile } from './appearance-schema.js';
 import { APPEARANCE_ASSET_LIMITS, appearanceDependencies, isAppearanceAssetPath, isAppearanceFilePath } from './appearance-project.js';
 
 const MiB = 1024 * 1024;
-export const themeLimits = { bytes: 100 * MiB, archive: 20 * MiB, publications: 10 };
+export const themeLimits = {
+  get bytes() { return themeStorageBytes(); },
+  archive: THEME_ARCHIVE_BYTES,
+  publications: 10,
+};
 const pageSize = 24;
 
 // Only inspect the project. Never execute it, fetch dependencies or expose its source in listings.
 async function inspectBundle(data: Buffer) {
   let total = 0, assets = 0, assetBytes = 0, textBytes = 0;
+  let video: string | undefined, videoBytes = 0;
   const seen = new Set<string>(), assetNames = new Set<string>();
   const entries = unzipSync(data, { filter(entry) {
     const { name, originalSize: size } = entry;
     const canonical = name.toLowerCase();
-    total += size;
+    if (isWallpaperVideoPath(name)) {
+      if (video || !size || entry.compression !== 0 || size !== entry.size) throw Error();
+      video = name;
+      videoBytes = size;
+    } else total += size;
     if (seen.has(canonical) || seen.size >= 1024 || !Number.isSafeInteger(size) ||
-        total > APPEARANCE_ASSET_LIMITS.archiveBytes || name.split('/').length > 8 ||
+        total > APPEARANCE_ASSET_LIMITS.archiveBytes || total + videoBytes > THEME_ARCHIVE_BYTES || name.split('/').length > 8 ||
         name.split('/').some(part => ['__proto__', 'prototype', 'constructor'].includes(part)))
       throw Error();
     seen.add(canonical);
+    if (name === video) return false;
     if (name === 'preview.webp') {
       if (size > 256 * 1024) throw Error();
       return true;
@@ -39,10 +51,16 @@ async function inspectBundle(data: Buffer) {
   } });
   const decode = new TextDecoder('utf-8', { fatal: true });
   const manifest = JSON.parse(decode.decode(entries['theme.json']));
-  if (manifest.readme !== undefined) throw Error();
+  if (manifest.readme !== undefined || manifest.styles !== undefined) throw Error();
   if (entries['README.md']) manifest.readme = decode.decode(entries['README.md']);
+  if (!manifest.shell && entries['styles.css']) {
+    manifest.styles = decode.decode(entries['styles.css']);
+    delete entries['styles.css'];
+  }
   const image = manifest.background?.image;
-  if (image && !assetNames.has(image)) throw Error();
+  if (manifest.background?.type === 'video') {
+    if (!video || image !== video || manifest.shell || assets) throw Error();
+  } else if (video || (image && !assetNames.has(image))) throw Error();
   const sources = Object.entries(entries).filter(([name]) => !['theme.json', 'README.md', 'preview.webp'].includes(name));
   if (manifest.shell) {
     if (manifest.shell.files || manifest.shell.assets) throw Error();
@@ -60,6 +78,7 @@ async function inspectBundle(data: Buffer) {
     cover = 'data:image/webp;base64,' + webp.toString('base64');
   }
   return { name, preview: JSON.stringify({ light, dark, geometry, materials, cover, language: shell?.language, dependencies,
+    ...(video && { video: true }),
     background: { ...background, type: image ? 'solid' : background.type, image: '' } }) };
 }
 

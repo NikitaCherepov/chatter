@@ -148,7 +148,7 @@ export function ChatComposer({ mode, attachments, confirmations, drop, conversat
               <ConfirmationQueue {...confirmations} />
               <ConfirmationCommentInput composer={confirmations.composer} />
             </div>
-            <div className={s.inputArea} {...drop.handlers}>
+            <div className={s.inputArea} data-appearance-part={confirmations.items.length ? undefined : 'composer'} {...drop.handlers}>
               {drop.active && (
                 <div className={s.composerDropTarget}>
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -387,6 +387,7 @@ export function ChatComposerInput({
         <div className={s.composerInputSlot} data-preview={voicePreview ? true : undefined}>
           <textarea
             ref={textareaRef}
+            data-appearance-part={hasConfirmations ? undefined : 'composer-input'}
             className={s.textarea}
             value={input}
             onChange={event => activeDraft.set(event.target.value)}
@@ -421,7 +422,7 @@ export function ChatComposerInput({
           </button>
         )}
         {(!sending || comment || canFollowUp) && (
-          <button type="button" className={s.sendIcon} aria-label={t('common.send')} disabled={sendDisabled} onClick={onSubmit}>
+          <button type="button" className={s.sendIcon} data-appearance-part={hasConfirmations ? undefined : 'send-button'} aria-label={t('common.send')} disabled={sendDisabled} onClick={onSubmit}>
             <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <line x1="22" y1="2" x2="11" y2="13" />
               <polygon points="22 2 15 22 11 13 2 9 22 2" />

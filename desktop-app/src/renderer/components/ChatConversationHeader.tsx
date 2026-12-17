@@ -51,10 +51,10 @@ export function ChatConversationHeader({
       <AnimatePresence>
         {chatFind.open && <ChatFindBar find={chatFind} />}
       </AnimatePresence>
-      <div className={s.chatTopBar}>
+      <div className={s.chatTopBar} data-appearance-part="chat-header">
         <div className={s.headerIdentity}>
           <PaneControls>
-            <h1 key={chatId} className={s.chatTitle} title={title}>{title || t('chat.sidebar.chats')}</h1>
+            <h1 key={chatId} className={s.chatTitle} data-appearance-part="header-title" title={title}>{title || t('chat.sidebar.chats')}</h1>
           </PaneControls>
           <div className={s.headerWidgetSpace} data-widget-dock="top" />
         </div>

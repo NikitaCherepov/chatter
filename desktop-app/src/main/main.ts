@@ -206,11 +206,25 @@ ipcMain.handle('themes:manage', async (event, payload: any) => {
     }
     case 'migrate': return store.migrate(payload.legacy, payload.images, payload.imageErrors);
     case 'image': return { image: store.importImage(payload.base64) };
+    case 'pick-video': {
+      const owner = BrowserWindow.fromWebContents(event.sender);
+      const options: Electron.OpenDialogOptions = { properties: ['openFile'], filters: [{ name: 'MP4 / WebM', extensions: ['mp4', 'webm'] }] };
+      const result = owner ? await dialog.showOpenDialog(owner, options) : await dialog.showOpenDialog(options);
+      if (result.canceled || !result.filePaths[0]) return null;
+      return store.importVideo(result.filePaths[0]);
+    }
     case 'asset': {const result=store.readAsset(payload.url);return {data:new Uint8Array(result.data).buffer,mimeType:result.mimeType};}
     case 'export-bundle': return store.exportBundle(payload.id, { server: payload.server });
-    case 'import-bundle': return store.importBundle(payload.data);
+    case 'import-bundle':
+    case 'library-bundle': {
+      try {
+        return store.importBundle(payload.data, payload.action === 'library-bundle' ? { targetId: payload.id } : {});
+      } catch (error: any) {
+        if (error.diagnostics) return { error: error.message, diagnostics: error.diagnostics };
+        throw error;
+      }
+    }
     case 'library-state': return store.libraryState(payload.id);
-    case 'library-bundle': return store.importBundle(payload.data, { targetId: payload.id });
     case 'change': {
       const command = payload.command;
       const profile = command?.action === 'save' ? command.profile : command?.action === 'activate' ? store.load().appearance.profiles.find(item => item.id === command.id) : undefined;
@@ -300,7 +314,7 @@ protocol.registerSchemesAsPrivileged([
   { scheme: transcriptScheme, privileges: { standard: true, secure: true, stream: true } },
   { scheme: EMBEDDED_WIDGET_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
   { scheme: INTERACTIVE_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI:true, corsEnabled:true } },
-  { scheme: 'chatter-theme', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
+  { scheme: 'chatter-theme', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } },
 ]);
 const transcripts = new TranscriptArchive(path.join(app.getPath('userData'), 'transcriptions'));
 ipcMain.handle('transcripts:list', (event, scope) => {
@@ -2149,7 +2163,14 @@ function createWindow() {
     }
   });
 
-  const syncWidgetVisibility = () => embeddedWidgets.setVisibility(widgetContents, widgetWindow.isVisible() && !widgetWindow.isMinimized());
+  const syncWidgetVisibility = () => {
+    if (widgetWindow.isDestroyed() || widgetContents.isDestroyed()) return;
+    const visible = widgetWindow.isVisible() && !widgetWindow.isMinimized();
+    embeddedWidgets.setVisibility(widgetContents, visible);
+    // backgroundThrottling is disabled for agent events, so the page can remain "visible" in the tray.
+    widgetContents.send('window:visibility', visible);
+  };
+  widgetContents.on('did-finish-load', syncWidgetVisibility);
   widgetWindow.on('show', syncWidgetVisibility).on('hide', syncWidgetVisibility).on('minimize', syncWidgetVisibility).on('restore', syncWidgetVisibility);
   syncWidgetVisibility();
   widgetWindow.once('closed', () => {
@@ -4168,7 +4189,7 @@ function setupContentSecurityPolicy(): void {
       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
       `font-src 'self' data: chatter-theme: ${EMBEDDED_WIDGET_SCHEME}: https://fonts.gstatic.com`,
       `img-src ${imageSources.join(' ')}`,
-      `media-src ${["'self'", 'data:', 'blob:', transcriptScheme + ':', EMBEDDED_WIDGET_SCHEME + ":", ...serverCspSources().filter((source) => source.startsWith('http'))].join(' ')}`,
+      `media-src ${["'self'", 'data:', 'blob:', 'chatter-theme:', transcriptScheme + ':', EMBEDDED_WIDGET_SCHEME + ":", ...serverCspSources().filter((source) => source.startsWith('http'))].join(' ')}`,
       `connect-src ${connectSources.join(' ')}`,
       "worker-src 'self' blob:",
       "object-src 'none'",
