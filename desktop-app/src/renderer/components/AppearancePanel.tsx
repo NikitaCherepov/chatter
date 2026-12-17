@@ -5,6 +5,7 @@ import { AnimatedCollapse } from './AnimatedDisclosure';
 import menuStyle from './TextContextMenu.module.scss';
 import { useTranslation } from 'react-i18next';
 import { useAppearance, useThemePackageSettings } from '../lib/appearance-service';
+import { getResolvedTheme, type ResolvedTheme } from '../lib/theme';
 import { ThemePackageNotice } from './ThemePackageNotice';
 import {
   APPEARANCE_FONTS,
@@ -27,7 +28,7 @@ import {
   getAppearancePreview,
   previewAppearance,
 } from '../lib/appearance-runtime';
-import { APPEARANCE_ASSET_LIMITS } from '../../main/appearance-project';
+import { APPEARANCE_ASSET_LIMITS, isAppearanceAssetURL } from '../../main/appearance-project';
 import { appearanceColors, materialColors } from '../lib/appearance-colors';
 import { resolveAuthenticatedAssetUrl } from '../lib/api';
 import { Select } from './Select';
@@ -169,6 +170,86 @@ function DraftList({ drafts, profiles, onPreview, onFiles }: {
     </div>
   </div>;
 }
+function sampleColors(profile: AppearanceProfile, mode: ResolvedTheme) {
+  const { background } = profile;
+  const colors = appearanceColors(
+    background.type === 'image' && !background.image
+      ? { ...profile, background: { ...background, type: 'solid' } }
+      : profile,
+    mode,
+    resolveAuthenticatedAssetUrl,
+  );
+  const panel = profile.materials?.panels
+    ? materialColors(
+        profile[mode],
+        profile.materials.panels,
+        profile[mode].surface ?? colors.panel['--bg-secondary'],
+      )
+    : null;
+  const composer = profile.materials?.composer
+    ? materialColors(
+        profile[mode],
+        profile.materials.composer,
+        profile[mode].surface ?? colors.panel['--bg-input'],
+      )
+    : null;
+  return { colors, panel, composer };
+}
+
+function ChatSample({ profile, mode }: { profile: AppearanceProfile; mode: ResolvedTheme }) {
+  const { t } = useTranslation();
+  const { colors, composer } = sampleColors(profile, mode);
+  const input = composer?.tokens ?? colors.panel;
+  const { typography, geometry } = profile;
+  return (
+    <div className={s.chatSample} aria-hidden="true" style={{
+      backgroundColor: colors.chat['--bg-secondary'],
+      backgroundImage: colors.background,
+      backgroundPosition: profile.background.position,
+      color: colors.chat['--text-body'],
+      fontFamily: JSON.stringify(typography.messageFont) + ', system-ui, sans-serif',
+      fontSize: typography.messageSize * .9,
+      lineHeight: typography.lineHeight,
+      gap: 12 * geometry.density,
+    }}>
+      <div className={s.sampleQuestion} style={{
+        background: colors.chat['--bg-bubble'], borderRadius: geometry.radius,
+      }}>{t('appearance.sampleQuestion')}</div>
+      <div className={s.sampleReply}>
+        <span style={{ background: colors.chat['--accent'], color: colors.chat['--accent-contrast'],
+          borderRadius: geometry.radius }}><Icon name="chat" size={16} /></span>
+        <div><strong>Chatter</strong><br />{t('appearance.sampleReply')}</div>
+      </div>
+      <div className={s.sampleInput} style={{
+        fontFamily: JSON.stringify(typography.uiFont) + ', system-ui, sans-serif',
+        fontSize: typography.uiSize * .85,
+        background: composer?.fill ?? input['--bg-input'],
+        color: input['--text-muted'],
+        borderColor: composer?.border ?? input['--border-input'],
+        borderRadius: composer?.radius ?? geometry.radius,
+        backdropFilter: composer?.filter,
+        boxShadow: composer?.shadow,
+      }}>
+        {t('chat.composer.placeholder')}
+        <span style={{ background: input['--accent'], color: input['--accent-contrast'], borderRadius: geometry.radius }}>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M22 2 11 13M22 2 15 22 11 13 2 9Z" />
+          </svg>
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function EditorDetails({ compact, children }: { compact: boolean; children: ReactNode }) {
+  const { t } = useTranslation();
+  if (!compact) return <>{children}</>;
+  return <LibrarySection title={t('appearance.advanced')}>
+    <div className={s.advanced}>{children}</div>
+  </LibrarySection>;
+}
+
 export const AppearanceSample = memo(function AppearanceSample({
   profile,
 }: {
@@ -177,21 +258,7 @@ export const AppearanceSample = memo(function AppearanceSample({
   return (
     <div className={s.sample} aria-hidden="true">
       {(['light', 'dark'] as const).map((mode) => {
-        const colors = appearanceColors(profile, mode, resolveAuthenticatedAssetUrl);
-        const panel = profile.materials?.panels
-          ? materialColors(
-              profile[mode],
-              profile.materials.panels,
-              profile[mode].surface ?? colors.panel['--bg-secondary'],
-            )
-          : null;
-        const composer = profile.materials?.composer
-          ? materialColors(
-              profile[mode],
-              profile.materials.composer,
-              profile[mode].surface ?? colors.panel['--bg-input'],
-            )
-          : null;
+        const { colors, panel, composer } = sampleColors(profile, mode);
         return (
           <div
             className={s.mini}
@@ -253,14 +320,24 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
     [failure, setError] = useState(''),
     [uploading, setUploading] = useState(false);
   const error = failure === 'themePackages.enableHint' ? downloadsDisabled && t(failure) : failure;
+  const [palette, setPalette] = useState<ResolvedTheme>(() => getResolvedTheme());
+  const compact = !!draft && !draft.shell;
   const editor = useRef<HTMLDivElement>(null);
+  const gallery = useRef<HTMLElement>(null);
+  const galleryScroll = useRef<number | null>(compact ? 0 : null);
   const editing = Boolean(draft);
   useLayoutEffect(() => {
-    if (editing) editor.current?.scrollIntoView({ block: 'start', behavior: 'smooth' });
-  }, [editing, query.isPending]);
+    if (editing) {
+      editor.current?.scrollIntoView({ block: 'start', behavior: compact ? 'instant' : 'smooth' });
+    } else if (galleryScroll.current !== null && gallery.current?.parentElement) {
+      gallery.current.parentElement.scrollTop = galleryScroll.current;
+      galleryScroll.current = null;
+    }
+  }, [editing, compact, query.isPending]);
   const currentDraft = useRef(draft);
   currentDraft.current = draft;
   const importFile = useRef<HTMLInputElement>(null);
+  const backgroundFile = useRef<HTMLInputElement>(null);
   const motionSample = useRef<HTMLDivElement>(null);
   const sampleAnimation = useRef<Animation | undefined>(undefined);
   const motion = draft ? appearanceMotionValues(draft.motion) : undefined;
@@ -309,6 +386,10 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
       return;
     }
     setError('');
+    if (!profile.shell) {
+      galleryScroll.current = gallery.current?.parentElement?.scrollTop ?? 0;
+      setPalette(getResolvedTheme());
+    }
     setDraft(structuredClone(profile));
   };
   const library = useThemeLibrary(query.workspace, open);
@@ -423,7 +504,7 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
       });
       const result = await query.manage('image', { base64: data });
       setDraft((current) =>
-        current
+        current && current.id === draft?.id && current.background.type === 'image'
           ? {
               ...current,
               background: { ...current.background, type: 'image', image: result.image },
@@ -462,8 +543,106 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
     (item.shell ?? Boolean(state.profiles.find(p => p.id === item.id)?.shell)) === shells);
   const importLabel = t(shells ? 'appearance.shellImport' : 'appearance.import');
   const fileIssues = [...(query.workspace?.migrationErrors ?? []), ...(query.workspace?.issues ?? [])];
+  const colorChoice = (key: string, label: string, value: string, change: (color: string) => void, ariaLabel = label) => (
+    <label className={compact ? s.swatch : s.color} key={key}>
+      <span>{label}{compact && <small>{value.toUpperCase()}</small>}</span>
+      <input type="color" aria-label={ariaLabel} value={value} onChange={event => change(event.target.value)} />
+    </label>
+  );
+  const basicColors = (profile: AppearanceProfile, mode: ResolvedTheme) =>
+    (['background', 'text', 'accent'] as const).map(key => {
+      const label = t('appearance.' + (key === 'background' ? 'shellBackground' : key));
+      return colorChoice(key, label, profile[mode][key],
+        value => setDraft({ ...profile, [mode]: { ...profile[mode], [key]: value } }),
+        t('appearance.' + mode) + ' ' + label);
+    });
+  const localImage = isAppearanceAssetURL(draft?.background.image);
+  const background = draft && (
+    <>
+      {compact ? (
+        <div className={s.backgroundChoice}>
+          <span>{t('appearance.background')}</span>
+          <SegmentedControl label={t('appearance.backgroundType')} value={draft.background.type}
+            options={['solid', 'gradient', 'image'].map(value => ({ value, label: t('appearance.values.' + value) }))}
+            onChange={type => part('background', { type: type as AppearanceProfile['background']['type'] })} />
+        </div>
+      ) : <h4>{t('appearance.background')}</h4>}
+      {!compact && options(
+        t('appearance.backgroundType'),
+        draft.background.type,
+        ['solid', 'gradient', 'image'],
+        type => part('background', { type: type as AppearanceProfile['background']['type'] }),
+      )}
+      {draft.background.type === 'gradient' && (
+        <div className={s.gradientFields}>
+          {(['color', 'color2'] as const).map(key => colorChoice(
+            key, t('appearance.' + key), draft.background[key],
+            value => part('background', { [key]: value }),
+          ))}
+          {input(
+            t('appearance.angle'),
+            draft.background.angle,
+            (v) => part('background', { angle: Number(v) }),
+            'number',
+            { min: 0, max: 360 },
+          )}
+        </div>
+      )}
+      {draft.background.type === 'image' && (
+        <div className={s.imageFields}>
+          <div className={s.imageSource}>
+            {input(
+              t('appearance.image'),
+              localImage ? '' : draft.background.image,
+              image => part('background', { image }),
+              'url',
+              { placeholder: localImage ? t('appearance.localImage') : 'https://…', disabled: uploading },
+            )}
+            {localImage && <button type="button" className={s.rowIcon} disabled={uploading}
+              title={t('common.clear')} aria-label={t('common.clear') + ' · ' + t('appearance.localImage')}
+              onClick={() => part('background', { image: '' })}>
+              <Icon name="close" size={16} />
+            </button>}
+          </div>
+          <input ref={backgroundFile} hidden type="file" accept="image/png,image/jpeg,image/webp,image/gif"
+            onChange={event => {
+              const file = event.target.files?.[0];
+              event.target.value = '';
+              if (!file) return;
+              if (file.size > 8 * 1024 * 1024) setError(t('appearance.errors.appearance_image_invalid'));
+              else void upload(file);
+            }} />
+          <button type="button" className={`${a.cancelBtn} ${s.uploadImage}`}
+            disabled={uploading} onClick={() => backgroundFile.current?.click()}>
+            <Icon name="upload" size={15} />
+            {uploading ? t('common.loading') : t('appearance.upload')}
+          </button>
+          {options(
+            t('appearance.position'),
+            draft.background.position,
+            ['center', 'top', 'bottom'],
+            (v) => part('background', { position: v as AppearanceProfile['background']['position'] }),
+          )}
+          <Slider
+            mode="numeric" layout="stacked"
+            label={t('appearance.dim')}
+            min={0}
+            max={0.9}
+            step={0.05}
+            value={draft.background.dim}
+            formatValue={v => Math.round(v * 100) + '%'}
+            onChange={(v) => part('background', { dim: v ?? 0 })}
+          />
+        </div>
+      )}
+      {(!compact || draft.background.type !== 'solid') && (
+        <p className={s.hint}>{t('appearance.backgroundHelp')}</p>
+      )}
+    </>
+  );
   return (
-    <section className={s.section}>
+    <section ref={gallery} className={compact ? `${s.section} ${s.editingSection}` : s.section}>
+      {!compact && <>
       {shellActive && <div className={s.libraryInfo}>
         <span className={s.hint}>{t('appearance.shellBaseHint', {
           name: state.profiles.find(p => p.id === baseId)?.name ?? t('appearance.standard'),
@@ -613,45 +792,47 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
       </div>
       <p className={s.hint}>{t('appearance.recoveryHint')}</p>
       </>}
+      </>}
       {draft && (
-        <div ref={editor} className={s.editor}>
+        <div ref={editor} className={compact ? s.compactEditor : s.editor}>
           <div className={s.heading}>
-            <h3>{draft.name || t('appearance.newName')}</h3>
+            {compact ? (
+              <>
+                <input className={a.fieldInput} aria-label={t('appearance.name')} placeholder={t('appearance.name')}
+                  value={draft.name} onChange={e => setDraft({ ...draft, name: e.target.value })} />
+                <SegmentedControl label={t('appearance.light') + ' / ' + t('appearance.dark')} value={palette}
+                  options={[{ value: 'light', label: t('settings.app.themeLight') },
+                    { value: 'dark', label: t('settings.app.themeDark') }]}
+                  onChange={value => setPalette(value as ResolvedTheme)} />
+              </>
+            ) : <h3>{draft.name || t('appearance.newName')}</h3>}
             <button
               className={a.cancelBtn}
               onClick={() => {
                 previewAppearance(null);
+                setError('');
                 setDraft(null);
               }}
             >
               {t('common.cancel')}
             </button>
           </div>
-          <ThemePackageNotice shell={draft.shell} downloadsDisabled={downloadsDisabled} />
-          <p className={s.hint}>{t('appearance.help')}</p>
-          <AppearanceSample profile={draft} />
-          {input(t('appearance.name'), draft.name, (value) => setDraft({ ...draft, name: value }))}
-          <div className={s.fields}>
-            {(['light', 'dark'] as const).map((mode) => (
+          {compact ? <>
+            <ChatSample profile={draft} mode={palette} />
+            <div className={s.swatches}>{basicColors(draft, palette)}</div>
+            {background}
+          </> : <>
+            <ThemePackageNotice shell={draft.shell} downloadsDisabled={downloadsDisabled} />
+            <p className={s.hint}>{t('appearance.help')}</p>
+            <AppearanceSample profile={draft} />
+            {input(t('appearance.name'), draft.name, (value) => setDraft({ ...draft, name: value }))}
+          </>}
+          <EditorDetails compact={compact}>
+          <div className={s.pairs}>
+            {(compact ? [palette] : ['light', 'dark'] as const).map((mode) => (
               <div className={s.colors} key={mode}>
                 <strong>{t('appearance.' + mode)}</strong>
-                {(['background', 'text', 'accent'] as const).map((key) => (
-                  <label className={s.color} key={key}>
-                    {t('appearance.' + (key === 'background' ? 'shellBackground' : key))}
-                    <input
-                      type="color"
-                      aria-label={
-                        t('appearance.' + mode) +
-                        ' ' +
-                        t('appearance.' + (key === 'background' ? 'shellBackground' : key))
-                      }
-                      value={draft[mode][key]}
-                      onChange={(e) =>
-                        setDraft({ ...draft, [mode]: { ...draft[mode], [key]: e.target.value } })
-                      }
-                    />
-                  </label>
-                ))}
+                {!compact && basicColors(draft, mode)}
                 {(['surface', 'chat'] as const).map((key) => {
                   const colors = appearanceColors(draft, mode);
                   const label = t(
@@ -717,6 +898,8 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
                 <option key={font} value={font} />
               ))}
             </datalist>
+          </div>
+          <div className={s.fields}>
             {(['uiSize', 'messageSize', 'codeSize', 'lineHeight'] as const).map((key) =>
               input(
                 t('appearance.' + key),
@@ -733,9 +916,9 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
             )}
           </div>
           <p className={s.hint}>{t('appearance.fontHelp')}</p>
-          <div className={s.fields}>
+          <div className={s.pairs}>
             <Slider
-              mode="numeric"
+              mode="numeric" layout="stacked"
               label={t('appearance.radius')}
               min={0}
               max={24}
@@ -744,7 +927,7 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
               onChange={(v) => part('geometry', { radius: v ?? 8 })}
             />
             <Slider
-              mode="numeric"
+              mode="numeric" layout="stacked"
               label={t('appearance.density')}
               min={0.7}
               max={1.4}
@@ -771,7 +954,7 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
             </>
           )}
 
-          <div className={s.fields}>
+          <div className={s.pairs}>
             {(['panels', 'composer'] as const).map((region) => {
               const value = draft.materials?.[region];
               const change = (patch: Partial<AppearanceMaterial>) =>
@@ -822,7 +1005,7 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
                         </p>
                       )}
                       <Slider
-                        mode="numeric"
+                        mode="numeric" layout="stacked"
                         label={t('appearance.materialOpacity')}
                         min={0.55}
                         max={1}
@@ -832,7 +1015,7 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
                         onChange={(v) => change({ opacity: v ?? 1 })}
                       />
                       <Slider
-                        mode="numeric"
+                        mode="numeric" layout="stacked"
                         label={t('appearance.materialBlur')}
                         min={0}
                         max={32}
@@ -854,7 +1037,7 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
                         (v) => change({ border: v as AppearanceMaterial['border'] }),
                       )}
                       <Slider
-                        mode="numeric"
+                        mode="numeric" layout="stacked"
                         label={t('appearance.materialRadius')}
                         min={0}
                         max={24}
@@ -890,79 +1073,7 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
                 onChange={shell => setDraft({ ...draft, shell })} />
             </>
           )}
-          <h4>{t('appearance.background')}</h4>
-          <p className={s.hint}>{t('appearance.backgroundHelp')}</p>
-          <div className={s.fields}>
-            {options(
-              t('appearance.backgroundType'),
-              draft.background.type,
-              ['solid', 'gradient', 'image'],
-              (v) => part('background', { type: v as any }),
-            )}
-            {draft.background.type === 'gradient' && (
-              <>
-                {(['color', 'color2'] as const).map((key) => (
-                  <label className={s.color} key={key}>
-                    {t('appearance.' + key)}
-                    <input
-                      aria-label={t('appearance.' + key)}
-                      type="color"
-                      value={draft.background[key]}
-                      onChange={(e) => part('background', { [key]: e.target.value })}
-                    />
-                  </label>
-                ))}
-                {input(
-                  t('appearance.angle'),
-                  draft.background.angle,
-                  (v) => part('background', { angle: Number(v) }),
-                  'number',
-                  { min: 0, max: 360 },
-                )}
-              </>
-            )}
-            {draft.background.type === 'image' && (
-              <>
-                {input(
-                  t('appearance.image'),
-                  draft.background.image,
-                  (v) => part('background', { image: v }),
-                  'url',
-                )}
-                <label className={s.field}>
-                  {t('appearance.upload')}
-                  <input
-                    type="file"
-                    accept="image/png,image/jpeg,image/webp,image/gif"
-                    disabled={uploading}
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      if (f) {
-                        if (f.size > 8 * 1024 * 1024)
-                          setError(t('appearance.errors.appearance_image_invalid'));
-                        else void upload(f);
-                      }
-                    }}
-                  />
-                </label>
-                {options(
-                  t('appearance.position'),
-                  draft.background.position,
-                  ['center', 'top', 'bottom'],
-                  (v) => part('background', { position: v as any }),
-                )}
-                <Slider
-                  mode="numeric"
-                  label={t('appearance.dim')}
-                  min={0}
-                  max={0.9}
-                  step={0.05}
-                  value={draft.background.dim}
-                  onChange={(v) => part('background', { dim: v ?? 0 })}
-                />
-              </>
-            )}
-          </div>
+          {!compact && background}
           <h4>{t('appearance.motion')}</h4>
           {motion && (
             <>
@@ -976,38 +1087,38 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
                       part('motion', APPEARANCE_MOTION_PRESETS[value as MotionPreset]);
                   },
                 )}
-                {motion.preset !== 'none' && (
-                  <>
-                    {input(
-                      t('appearance.duration'),
-                      motion.duration,
-                      (v) => editMotion({ duration: Number(v) }),
-                      'number',
-                      { min: 0, max: 800, step: 1 },
-                    )}
-                    {input(
-                      t('appearance.distance'),
-                      motion.distance,
-                      (v) => editMotion({ distance: Number(v) }),
-                      'number',
-                      { min: 0, max: 40, step: 'any' },
-                    )}
-                    {input(
-                      t('appearance.scale'),
-                      motion.scale,
-                      (v) => editMotion({ scale: Number(v) }),
-                      'number',
-                      { min: 0.9, max: 1, step: 0.01 },
-                    )}
-                    {options(
-                      t('appearance.easing'),
-                      motion.easing,
-                      ['ease-out', 'ease-in-out', 'linear'],
-                      (value) => editMotion({ easing: value as AppearanceMotion['easing'] }),
-                    )}
-                  </>
+                {motion.preset !== 'none' && options(
+                  t('appearance.easing'),
+                  motion.easing,
+                  ['ease-out', 'ease-in-out', 'linear'],
+                  (value) => editMotion({ easing: value as AppearanceMotion['easing'] }),
                 )}
               </div>
+              {motion.preset !== 'none' && (
+                <div className={s.fields}>
+                  {input(
+                    t('appearance.duration'),
+                    motion.duration,
+                    (v) => editMotion({ duration: Number(v) }),
+                    'number',
+                    { min: 0, max: 800, step: 1 },
+                  )}
+                  {input(
+                    t('appearance.distance'),
+                    motion.distance,
+                    (v) => editMotion({ distance: Number(v) }),
+                    'number',
+                    { min: 0, max: 40, step: 'any' },
+                  )}
+                  {input(
+                    t('appearance.scale'),
+                    motion.scale,
+                    (v) => editMotion({ scale: Number(v) }),
+                    'number',
+                    { min: 0.9, max: 1, step: 0.01 },
+                  )}
+                </div>
+              )}
               <div className={s.motionPreview}>
                 <div ref={motionSample} data-motion-sample className={s.motionMessage}>
                   <strong>Vega</strong>
@@ -1025,12 +1136,9 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
             </>
           )}
           <p className={s.hint}>{t('appearance.motionHelp')}</p>
-          {error && (
-            <p role="alert" className={s.error}>
-              {error}
-            </p>
-          )}
-          <div className={s.actions}>
+          </EditorDetails>
+          <div className={compact ? `${s.actions} ${s.editorActions}` : s.actions}>
+            {error && <p role="alert" className={s.error}>{error}</p>}
             <button
               className={a.cancelBtn}
               disabled={uploading || query.saving}

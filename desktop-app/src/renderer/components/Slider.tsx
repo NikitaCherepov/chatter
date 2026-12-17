@@ -5,11 +5,11 @@ import s from './Slider.module.scss';
 type CommonProps = {
   label: string;
   disabled?: boolean;
-  layout?: 'inline' | 'standalone';
 };
 
 type NumericSliderProps = CommonProps & {
   mode: 'numeric';
+  layout?: 'inline' | 'standalone' | 'stacked';
   min: number;
   max: number;
   step: number;
@@ -21,6 +21,7 @@ type NumericSliderProps = CommonProps & {
 
 type DiscreteSliderProps = CommonProps & {
   mode: 'discrete';
+  layout?: 'inline' | 'standalone';
   values: (string | null)[];
   labels: Record<string, string>;
   value: string | null;
@@ -70,9 +71,10 @@ export default function Slider(props: SliderProps) {
 
   // Numeric mode
   const { min, max, step, value, onChange, label, disabled, formatValue } = props;
+  const layout = props.layout === 'standalone' ? s.standalone : props.layout === 'stacked' ? s.stacked : s.row;
 
   return (
-    <div className={props.layout === 'standalone' ? s.standalone : s.row}>
+    <div className={layout}>
       {props.layout !== 'standalone' && <label className={s.label}>{label}</label>}
       <div className={s.slider}>
         <input

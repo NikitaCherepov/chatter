@@ -512,7 +512,23 @@ app.whenReady().then(async()=>{
  win.setContentSize(1440,1000);
  await until('document.querySelector("[data-widget-dock=composer-left]").offsetWidth===0');
  const originalHeight=await js('window.scrollRef.current.getMetrics().scrollHeight');
- await js('window.clickText("Создать оформление")');
+ await js('window.light();window.clickText("Создать оформление")');
+ await until('!!document.querySelector("input[aria-label=Название]")');
+ assert.equal(await js('document.querySelectorAll("input[type=color]").length'),3);
+ assert.equal(await js('!!document.querySelector("input[list=appearance-fonts]")'),false);
+ await js('window.clickText("Тёмная")');
+ await until('[...document.querySelectorAll("input")].some(el=>el.getAttribute("aria-label")==="Тёмная палитра Акцент")');
+ assert.equal(await js('document.documentElement.dataset.theme'),'light');
+ await js('window.inputText("Тёмная палитра Акцент","#89aacc")');
+ await js('window.clickText("Светлая")');
+ const editorWidth = () => js('(()=>{const e=document.querySelector("input[aria-label=Название]").closest("section"); return e.scrollWidth-e.clientWidth})()');
+ await js('window.clickText("Градиент")');
+ assert.equal(await editorWidth(),0,'gradient fields must fit the editor');
+ await js('window.clickText("Изображение")');
+ await until('!!document.querySelector("input[type=url]")');
+ assert.equal(await editorWidth(),0,'the image slider must fit the editor');
+ await js('window.clickText("Однотонный")');
+ await js('window.clickText("Дополнительно")');
  await until('!!document.querySelector("input[list=appearance-fonts]")');
  await js('window.inputText("Название","My evening");window.inputText("Размер сообщений",22);window.inputText("Шрифт сообщений","Georgia");window.inputText("Плотность",1.2)');
  const motionLabel='Появление сообщения';
@@ -540,12 +556,14 @@ app.whenReady().then(async()=>{
 
  await js('window.clickText("Сохранить вариант")');
  await until('window.testDb[1]?.profiles.length===1');
+ assert.equal(await js('window.testDb[1].profiles[0].dark.accent'),'#89aacc');
+ assert.notEqual(await js('window.testDb[1].profiles[0].light.accent'),'#89aacc');
  assert.deepEqual(await js('window.testDb[1].profiles[0].motion'),{preset:'custom',duration:180,distance:8,scale:1,easing:'ease-out'});
 
  assert.equal(await js('document.documentElement.dataset.appearance??null'),null,'saving a variant must not activate it');
  assert.equal(await js('window.testDb[1].activeId'),null);
  await js('window.clickText("Изменить")');
- await until('!!document.querySelector("input[list=appearance-fonts]")');
+ await until('!!document.querySelector("input[aria-label=Название]")');
  await js('window.inputText("Название","Preview change");window.clickText("Предпросмотр")');
  await until('!!document.querySelector("[aria-label=Предпросмотр]")');
  assert.equal(await js('window.testDb[1].profiles[0].name'),'My evening','preview must not mutate stored data');
@@ -576,6 +594,7 @@ app.whenReady().then(async()=>{
  assert.equal(await js('window.testDb[1].activeId'),'from-bot','saving a bot variant must not change active appearance');
  // Set each region through the real editor, preview without saving, and reset to Auto.
  await js('window.light();window.clickText("Изменить")');
+ await js('window.clickText("Дополнительно")');
  await until('!!document.querySelector("input[list=appearance-fonts]")');
  await js('window.inputText("Светлая палитра Панели и окна","#081a2b");window.inputText("Светлая палитра Однотонный фон переписки","#253443");window.clickText("Предпросмотр")');
  await until('document.documentElement.dataset.appearancePanels==="custom"');
@@ -603,9 +622,11 @@ app.whenReady().then(async()=>{
  await until('document.documentElement.dataset.appearance==="from-bot"');
  // Real renderer/editor materials: only surfaces change opacity; text stays fully opaque.
  await js('window.clickText("Изменить")');
+ await js('window.clickText("Дополнительно")');
  await until('!!document.querySelector("input[list=appearance-fonts]")');
  await js('window.clickText("Настроить материал")');
  await js('window.clickText("Настроить материал")');
+ assert.equal(await editorWidth(),0,'both sets of material sliders must fit the editor');
  await js('window.clickText("Предпросмотр")');
  await until('document.documentElement.dataset.materialPanels==="custom" && document.documentElement.dataset.materialComposer==="custom"');
  const materialStyle=await js('(()=>{const panel=document.querySelector("#panel-fixture"),input=document.querySelector("[data-chat-composer-dock] textarea"),surface=input.parentElement;return {panelFilter:getComputedStyle(panel).backdropFilter,filter:getComputedStyle(surface).backdropFilter,fill:getComputedStyle(surface).backgroundColor,opacity:getComputedStyle(input).opacity,shadow:getComputedStyle(surface).boxShadow};})()');
