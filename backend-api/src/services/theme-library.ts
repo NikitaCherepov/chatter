@@ -93,6 +93,16 @@ export function listThemes(user: number, catalog: boolean, offset: number, kind?
     more: rows.length > pageSize, usage: usage(user), limits: themeLimits };
 }
 
+// Only report the version this account can install. Never expose a private edit to subscribers.
+export function themeVersions(user: number, ids: string[]) {
+  if (!ids.length || ids.length > 64 || ids.some(id => !/^[a-f0-9-]{36}$/i.test(id))) throw Error('theme_invalid');
+  return db.prepare(`SELECT l.id, v.version, json_extract(v.preview, '$.language') AS language
+    FROM theme_library l JOIN users u ON u.id = l.user_id
+    JOIN theme_versions v ON v.version = CASE WHEN l.user_id = ? THEN l.current_version
+      WHEN u.status = 'approved' THEN l.public_version END
+    WHERE l.id IN (SELECT value FROM json_each(?))`).all(user, JSON.stringify(ids));
+}
+
 export function downloadTheme(user: number, version: string) {
   const row = db.prepare(`SELECT v.bundle FROM theme_versions v JOIN theme_library l ON l.id = v.theme_id
     JOIN users u ON u.id = l.user_id WHERE v.version = ? AND

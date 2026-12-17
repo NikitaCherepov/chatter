@@ -47,8 +47,9 @@ export type AppearanceWorkspace = {
     directory: string;
     draftDirectory: string;
     hasPrevious: boolean;
+    shell?: boolean;
   }>;
-  drafts: Array<{ id: string; directory: string; shell?: boolean }>;
+  drafts: Array<{ id: string; directory: string; shell?: boolean; name?: string }>;
   migrationComplete: boolean;
   migrationErrors: string[];
   issues: string[];
@@ -77,6 +78,12 @@ function profileContent(profile: AppearanceProfile): string {
   const { revision: _revision, ...content } = profile;
   return JSON.stringify(sort(content));
 }
+
+function fingerprint(profile: AppearanceProfile) {
+  return createHash('sha256').update(profileContent(profile)).digest('hex');
+}
+
+export type LibraryUpdate = { token: string; copyName?: string };
 
 export function openAppearanceWorkspace(userData: string) {
   const configPath = path.join(userData, 'theme-location.json');
@@ -304,12 +311,15 @@ export class LocalAppearanceStore {
     value.records = Object.assign(Object.create(null), value.records);
     // Older workspaces stored only the foreground profile.
     const active = value.activeId && value.records[value.activeId];
-    if (active && value.baseId === undefined && this.hasShell(active.current))
+    if (active && value.baseId === undefined && this.projectInfo(active.current)?.shell)
       value.baseId = null;
     return value;
   }
-  private hasShell(directory: string): boolean | undefined {
-    try { return Boolean(JSON.parse(this.read(directory + '/theme.json')).shell); }
+  private projectInfo(directory: string) {
+    try {
+      const { name, shell } = JSON.parse(this.read(directory + '/theme.json'));
+      return { shell: Boolean(shell), name: typeof name === 'string' ? name.trim().slice(0, 80) || undefined : undefined };
+    }
     catch { return undefined; } // Incomplete drafts must still be listed for repair.
   }
   private isSnapshot(id: string, value: unknown): value is string {
@@ -621,7 +631,7 @@ export class LocalAppearanceStore {
       .readdirSync(this.location('.drafts'), { withFileTypes: true })
       .filter((item) => item.isDirectory() && validId(item.name))
       .map(({ name: id }) => ({
-        id, directory: this.location(this.draft(id)), shell: this.hasShell(this.draft(id)),
+        id, directory: this.location(this.draft(id)), ...this.projectInfo(this.draft(id)),
       }));
     const active = profiles.find(profile => profile.id === index.activeId);
     const baseId = (active && !active.shell ? active : profiles.find(p => p.id === index.baseId && !p.shell))?.id ?? null;
@@ -647,6 +657,7 @@ export class LocalAppearanceStore {
           directory: this.location(index.records[profile.id].current),
           draftDirectory: this.location(this.draft(profile.id)),
           hasPrevious: Boolean(index.records[profile.id].previous),
+          shell: Boolean(profile.shell),
         })),
         drafts,
       },
@@ -740,6 +751,7 @@ export class LocalAppearanceStore {
   }
   importBundle(data: Uint8Array, options: {
     keepAvailableId?: boolean;
+    targetId?: string;
     prepareDraft?: (profile: AppearanceProfile) => void;
   } = {}): AppearanceProfile {
     if (!(data instanceof Uint8Array) || data.length > APPEARANCE_ASSET_LIMITS.archiveBytes)
@@ -783,6 +795,11 @@ export class LocalAppearanceStore {
         fs.writeFileSync(target, content);
       }
       const profile = this.readProject(staging);
+      // Updates are validated before saving. Never overwrite the working folder during extraction.
+      if (options.targetId !== undefined) {
+        if (!validId(options.targetId)) throw Error('appearance_invalid');
+        return { ...profile, id: options.targetId, revision: 0 };
+      }
       options.prepareDraft?.(profile);
       if (!options.keepAvailableId || this.index().records[profile.id] || fs.existsSync(this.location(this.draft(profile.id))))
         profile.id = randomUUID();
@@ -816,7 +833,47 @@ export class LocalAppearanceStore {
     }
     index.activeId = id;
   }
-  save(profile: AppearanceProfile, apply: boolean, keepShell = false): LocalAppearanceSnapshot {
+  private libraryFiles(id: string) {
+    if (!validId(id)) throw Error('appearance_invalid');
+    const index = this.index();
+    const record = index.records[id];
+    const saved = record ? this.readProject(record.current) : undefined;
+    let draft: AppearanceProfile | undefined;
+    if (fs.existsSync(this.location(this.draft(id)))) {
+      try {
+        draft = this.readProject(this.draft(id));
+        if (draft.id !== id) throw Error('appearance_id_mismatch');
+      }
+      catch { throw Error('theme_draft_invalid'); }
+    }
+    const local = saved ?? draft;
+    if (!local) throw Error('appearance_not_found');
+    const hash = fingerprint(local);
+    const working = draft && fingerprint(draft);
+    const active = index.activeId === id;
+    const token = JSON.stringify([record?.current, hash, working, active]);
+    return { saved, draft, state: { hash, token, active, shell: Boolean(local.shell),
+      revision: saved?.revision ?? 0, editedDraft: !!working && working !== hash } };
+  }
+  libraryState(id: string) {
+    return this.libraryFiles(id).state;
+  }
+  private applyLibraryUpdate(profile: AppearanceProfile, apply: boolean, update: LibraryUpdate) {
+    // Recheck after the dialog, network request and package preparation, including edits outside Chatter.
+    const { state, saved, draft } = this.libraryFiles(profile.id);
+    if (update.token !== state.token || apply !== state.active || profile.revision !== state.revision ||
+        Boolean(profile.shell) !== state.shell) throw Error('appearance_conflict');
+    if (update.copyName) {
+      const copy = { id: randomUUID(), revision: 0, name: update.copyName.slice(0, 80) };
+      if (saved) this.save({ ...saved, ...copy }, false);
+      if (draft && (!saved || state.editedDraft)) this.writeDraft({ ...draft, ...copy,
+        name: saved && draft.name !== saved.name ? draft.name : copy.name });
+      if (this.libraryState(profile.id).token !== update.token) throw Error('appearance_conflict');
+    }
+    if (!saved) return this.writeDraft(profile);
+    return this.save(profile, apply, false, true);
+  }
+  save(profile: AppearanceProfile, apply: boolean, keepShell = false, replaceDraft = false): LocalAppearanceSnapshot {
     profile = parseAppearanceProfile(profile);
     const index = this.index(),
       previous = index.records[profile.id];
@@ -826,7 +883,7 @@ export class LocalAppearanceStore {
     try {
       const working = this.readDraft(profile.id);
       draftBefore = profileContent(working);
-      refreshDraft = Boolean(current && draftBefore === profileContent(current) && draftBefore !== profileContent(profile));
+      refreshDraft = Boolean(current && (replaceDraft || draftBefore === profileContent(current)) && draftBefore !== profileContent(profile));
     } catch { /* An unfinished or invalid external draft must be retained. */ }
     if ((current?.revision ?? 0) !== profile.revision) throw new Error('appearance_conflict');
     if (index.activeId === profile.id && !apply)
@@ -855,6 +912,8 @@ export class LocalAppearanceStore {
     return this.load();
   }
   change(command: any): LocalAppearanceSnapshot {
+    if (command?.action === 'save' && command.libraryUpdate)
+      return this.applyLibraryUpdate(parseAppearanceProfile(command.profile), command.apply, command.libraryUpdate);
     if (command?.action === 'save' && typeof command.apply === 'boolean')
       return this.save(command.profile, command.apply, command.keepShell === true);
     const index = this.index();
@@ -862,7 +921,7 @@ export class LocalAppearanceStore {
     if (command.action === 'activate') {
       if (command.id !== null && (!validId(command.id) || !index.records[command.id]))
         throw new Error('appearance_not_found');
-      const shell = command.id && this.hasShell(index.records[command.id].current);
+      const shell = command.id && this.projectInfo(index.records[command.id].current)?.shell;
       this.activate(index, command.id, Boolean(shell), command.keepShell === true);
     } else if (command.action === 'delete') {
       if (!validId(command.id)) throw new Error('appearance_not_found');

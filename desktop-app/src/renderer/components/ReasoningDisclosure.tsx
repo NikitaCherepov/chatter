@@ -61,12 +61,20 @@ export function ReasoningDisclosure({content,streaming,open,onToggle,tokens,onIm
   // A smooth wheel scroll can reach its original destination after more lines arrive.
   let follow = true;
   let followedTop = 0;
+  let navigating = false;
+  const navigate = (event: Event) => {
+   if (event instanceof WheelEvent) navigating = event.deltaY < 0;
+   else if (event instanceof KeyboardEvent) navigating = ['ArrowUp', 'PageUp', 'Home'].includes(event.key);
+   else navigating = event.type === 'pointerdown' || event.type === 'touchmove';
+  };
   let endAtStart: number | undefined;
   const track = () => {
-   // A deferred page may grow between our scroll and its scroll event.
-   // Only scrolling back from the requested position should stop following.
    if (follow && panel.scrollTop >= followedTop - 1) return;
    const end = panel.scrollHeight - panel.clientHeight;
+   // Measuring a page can clamp scrollTop, then a new block can extend the range
+   // before 'scroll' fires. Let ResizeObserver follow that reflow unless the reader moved.
+   // A jump all the way to the start (e.g. Home) must still pause following.
+   if (follow && !navigating && panel.scrollTop > 0 && Math.abs(end - followedTop) > 1) return;
    endAtStart ??= end;
    follow = Math.min(endAtStart, end) - panel.scrollTop <= 4;
    panel.style.overflowAnchor = follow ? 'none' : '';
@@ -78,6 +86,7 @@ export function ReasoningDisclosure({content,streaming,open,onToggle,tokens,onIm
    followedTop = panel.scrollTop;
   };
   const settle = () => {
+   navigating = false;
    endAtStart = undefined;
    followLatest();
   };
@@ -86,10 +95,13 @@ export function ReasoningDisclosure({content,streaming,open,onToggle,tokens,onIm
   observer.observe(panel.firstElementChild);
   observer.observe(panel);
   followLatest();
+  const inputs = ['wheel', 'touchmove', 'pointerdown', 'pointerup', 'pointercancel', 'keydown'];
+  for (const event of inputs) panel.addEventListener(event, navigate, { passive: true });
   panel.addEventListener('scroll', track);
   panel.addEventListener('scrollend', settle);
   return () => {
    panel.style.overflowAnchor = '';
+   for (const event of inputs) panel.removeEventListener(event, navigate);
    panel.removeEventListener('scroll', track);
    panel.removeEventListener('scrollend', settle);
    observer.disconnect();

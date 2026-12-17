@@ -756,8 +756,10 @@ app.whenReady().then(async()=>{
  // Leave a reviewable screenshot of the real catalog/editor.
  await js('window.openShells()');
  await until('[...document.querySelectorAll("button")].some(el=>el.textContent==="Создать оболочку"&&!el.disabled)');
+ assert.ok(await js('document.querySelector("#panel-fixture").innerText.includes("попросить бота")'));
  await js('window.clickText("Создать оболочку")');
- await until('!!document.querySelector("input[list=appearance-fonts]")');
+ await until('!!document.querySelector("button[aria-label=\\"Формат исходного кода\\"]")');
+ assert.equal(await js('!!document.querySelector("input[list=appearance-fonts]")'),false);
  await sleep(400);
  await wc.capturePage();await sleep(100);
  const shot=await wc.capturePage();
@@ -1034,6 +1036,11 @@ app.whenReady().then(async()=>{
   await new Promise(resolve=>setTimeout(resolve,45));
  }
  await until('((p)=>p.querySelector("[data-virtual-row-placeholder]") && p.innerText.includes("End 4") && p.scrollHeight-p.clientHeight-p.scrollTop<2)('+reasoningPanel+')');
+ // Simulate a measured page shrinking and new text arriving before the browser delivers scroll.
+ await js('((p)=>{p.style.maxHeight="480px"; void p.scrollTop; p.style.maxHeight="240px";})('+reasoningPanel+')');
+ await until('((p)=>p.scrollHeight-p.clientHeight-p.scrollTop<2)('+reasoningPanel+')');
+ await js(reasoningPanel+'.style.maxHeight=""');
+ await until('((p)=>p.scrollHeight-p.clientHeight-p.scrollTop<2)('+reasoningPanel+')');
  await js(reasoningPanel+'.scrollTop=0');
  await until(reasoningPanel+'.innerText.includes("Start of reasoning")');
  await js('window.updateReasoning(s=>s+"More text. ".repeat(400))');

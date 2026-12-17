@@ -64,10 +64,10 @@ function selectedMotionPreset(motion: AppearanceMotion): MotionPreset | 'custom'
 }
 
 const STANDARD_SAMPLE = newAppearance();
-function LibrarySection({ title, badge, warning, children }: {
-  title: string; badge?: number; warning?: boolean; children: ReactNode;
+function LibrarySection({ title, badge, warning, initiallyOpen = false, children }: {
+  title: string; badge?: number; warning?: boolean; initiallyOpen?: boolean; children: ReactNode;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(initiallyOpen);
   const id = useId();
   return <section className={s.disclosure}>
     <button type="button" className={s.disclosureToggle} aria-expanded={open} aria-controls={id}
@@ -137,30 +137,36 @@ function ThemeActions({ label, children }: { label: string; children: () => Reac
   </>;
 }
 
-function DraftList({ drafts, profiles, onPreview, onFiles }: {
-  drafts: { id: string }[]; profiles: AppearanceProfile[]; onPreview: (id: string) => void; onFiles: (id: string) => void;
+function DraftList({ drafts, profiles, onEdit, onPreview, onFiles }: {
+  drafts: { id: string; name?: string }[]; profiles: AppearanceProfile[];
+  onEdit: (id: string) => void; onPreview: (id: string) => void; onFiles: (id: string) => void;
 }) {
   const { t } = useTranslation();
   const [search, setSearch] = useState('');
   const term = search.trim().toLocaleLowerCase();
   const names = new Map(profiles.map(profile => [profile.id, profile.name]));
-  const visible = drafts.filter(({ id }) =>
-    !term || [id, names.get(id)].some(value => value?.toLocaleLowerCase().includes(term)));
+  const visible = drafts.map(({ id, name }) => ({ id, name: name || names.get(id) || id, saved: names.has(id) }))
+    .filter(({ id, name }) => !term || [id, name].some(value => value.toLocaleLowerCase().includes(term)))
+    .sort((a, b) => Number(a.saved) - Number(b.saved));
   return <div className={s.draftContent}>
     {(drafts.length > 8 || search) && <input className={a.fieldInput} type="search" value={search}
       aria-label={t('appearance.localDrafts') + ' · ' + t('common.search')} placeholder={t('common.searchPlaceholder')}
       onChange={event => setSearch(event.target.value)} />}
     <div className={s.draftList}>
-      {visible.map(({ id }) => <div key={id} className={s.draftRow}>
-        <button type="button" className={s.draftPreview} title={t('appearance.preview') + ' · ' + id}
-          aria-label={t('appearance.preview') + ' · ' + (names.get(id) ?? id)} onClick={() => onPreview(id)}>
+      {visible.map(({ id, name, saved }) => <div key={id} className={s.draftRow}>
+        <button type="button" className={s.draftPreview} title={name + ' · ' + id}
+          aria-label={t('appearance.edit') + ' · ' + name} onClick={() => onEdit(id)}>
+          <span>{name}</span>
+          <small>{t(saved ? 'appearance.workingCopy' : 'appearance.draftLabel')}</small>
+        </button>
+        <button type="button" className={s.rowIcon} title={t('appearance.preview')}
+          aria-label={t('appearance.preview') + ' · ' + name} onClick={() => onPreview(id)}>
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
             <path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" />
           </svg>
-          <span>{names.get(id) ?? id}</span>
         </button>
         <button type="button" className={s.rowIcon} title={t('appearance.openFiles')}
-          aria-label={t('appearance.openFiles') + ' · ' + (names.get(id) ?? id)} onClick={() => onFiles(id)}>
+          aria-label={t('appearance.openFiles') + ' · ' + name} onClick={() => onFiles(id)}>
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
             <path d="M3 19V5h6l2 3h10v11H3Z" strokeLinejoin="round" />
           </svg>
@@ -242,9 +248,8 @@ function ChatSample({ profile, mode }: { profile: AppearanceProfile; mode: Resol
   );
 }
 
-function EditorDetails({ compact, children }: { compact: boolean; children: ReactNode }) {
+function EditorDetails({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
-  if (!compact) return <>{children}</>;
   return <LibrarySection title={t('appearance.advanced')}>
     <div className={s.advanced}>{children}</div>
   </LibrarySection>;
@@ -324,16 +329,10 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
   const compact = !!draft && !draft.shell;
   const editor = useRef<HTMLDivElement>(null);
   const gallery = useRef<HTMLElement>(null);
-  const galleryScroll = useRef<number | null>(compact ? 0 : null);
+  const galleryScroll = useRef<number | null>(draft ? 0 : null);
+  const savedCard = useRef<string | null>(null);
+  const [editCode, setEditCode] = useState(false);
   const editing = Boolean(draft);
-  useLayoutEffect(() => {
-    if (editing) {
-      editor.current?.scrollIntoView({ block: 'start', behavior: compact ? 'instant' : 'smooth' });
-    } else if (galleryScroll.current !== null && gallery.current?.parentElement) {
-      gallery.current.parentElement.scrollTop = galleryScroll.current;
-      galleryScroll.current = null;
-    }
-  }, [editing, compact, query.isPending]);
   const currentDraft = useRef(draft);
   currentDraft.current = draft;
   const importFile = useRef<HTMLInputElement>(null);
@@ -346,7 +345,10 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
   useEffect(() => {
     const done = (event: Event) => {
       const detail = (event as CustomEvent).detail;
-      if (draft && detail.id === draft.id && detail.revision === draft.revision) setDraft(null);
+      if (draft && detail.id === draft.id && detail.revision === draft.revision) {
+        savedCard.current = draft.id;
+        setDraft(null);
+      }
     };
     window.addEventListener(APPEARANCE_APPLIED_EVENT, done);
     return () => window.removeEventListener(APPEARANCE_APPLIED_EVENT, done);
@@ -380,19 +382,39 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
       );
     }
   };
-  const open = (profile: AppearanceProfile) => {
+  const open = (profile: AppearanceProfile, showCode = false) => {
     if (Boolean(profile.shell) !== shells && onImportOther) {
       onImportOther(profile);
       return;
     }
     setError('');
-    if (!profile.shell) {
-      galleryScroll.current = gallery.current?.parentElement?.scrollTop ?? 0;
-      setPalette(getResolvedTheme());
-    }
+    galleryScroll.current = gallery.current?.parentElement?.scrollTop ?? 0;
+    setEditCode(showCode);
+    setPalette(getResolvedTheme());
     setDraft(structuredClone(profile));
   };
-  const library = useThemeLibrary(query.workspace, open);
+  const library = useThemeLibrary(query.workspace, open, async command => {
+    await query.change(command);
+    if (library.view !== 'local') savedCard.current = command.profile.id;
+  });
+  useLayoutEffect(() => {
+    const panel = gallery.current?.parentElement;
+    if (!panel || library.view !== 'local') return;
+    if (editing) {
+      if (shells) panel.scrollTop = 0;
+      else editor.current?.scrollIntoView({ block: 'start', behavior: 'instant' });
+      return;
+    }
+    if (galleryScroll.current !== null) {
+      panel.scrollTop = galleryScroll.current;
+      galleryScroll.current = null;
+    }
+    if (savedCard.current) {
+      gallery.current?.querySelector(`[data-virtual-row-id="${CSS.escape(savedCard.current)}"]`)
+        ?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+      savedCard.current = null;
+    }
+  }, [editing, shells, query.isPending, library.view]);
   const importProfile = async (file: File) => {
     await run(async () => {
       if (file.name.toLowerCase().endsWith('.zip')) {
@@ -402,7 +424,9 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
       }
       if (file.size > 1_000_000) throw new Error('appearance_invalid');
       const profile = parseAppearanceProfile(JSON.parse((await file.text()).replace(/^\uFEFF/, '')));
-      open({ ...profile, id: crypto.randomUUID(), revision: 0 });
+      const imported = { ...profile, id: crypto.randomUUID(), revision: 0 };
+      await query.saveDraft(imported);
+      open(imported);
     });
   };
   const exportProfile = async (profile: AppearanceProfile) => {
@@ -641,8 +665,8 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
     </>
   );
   return (
-    <section ref={gallery} className={compact ? `${s.section} ${s.editingSection}` : s.section}>
-      {!compact && <>
+    <section ref={gallery} data-shell={shells || undefined} className={editing ? `${s.section} ${s.editingSection}` : s.section}>
+      {!editing && <>
       {shellActive && <div className={s.libraryInfo}>
         <span className={s.hint}>{t('appearance.shellBaseHint', {
           name: state.profiles.find(p => p.id === baseId)?.name ?? t('appearance.standard'),
@@ -676,7 +700,7 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
             onClick={() => {
               const profile = newAppearance(crypto.randomUUID());
               profile.name = t(shells ? 'appearance.shellNewName' : 'appearance.newName');
-              open(shells ? parseAppearanceProfile({ ...profile, shell: APPEARANCE_CAPABILITIES.shell.project.template }) : profile);
+              open(shells ? parseAppearanceProfile({ ...profile, shell: APPEARANCE_CAPABILITIES.shell.project.template }) : profile, true);
             }}
           >
             {t(shells ? 'appearance.shellCreate' : 'appearance.create')}
@@ -691,22 +715,41 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
           {error}
         </p>
       )}
-      {shells && !profiles.length && !draft && <p className={s.hint}>{t('appearance.shellEmpty')}</p>}
+      {shells && !profiles.length && <p className={s.hint}>{t('appearance.shellEmpty')}</p>}
+      {diskDrafts.length > 0 && <div className={s.utilities} data-theme-drafts>
+        <LibrarySection title={t('appearance.localDrafts')} badge={diskDrafts.length}>
+          <DraftList drafts={diskDrafts} profiles={profiles}
+            onEdit={id => void run(async () => open(parseAppearanceProfile(await query.manage('read-draft', { id }))))}
+            onPreview={id => void run(async () => {
+              const profile = await query.previewDraft(id);
+              if (profile.shell) onShellPreview?.(profile);
+            })}
+            onFiles={id => void run(() => query.manage('open', { id }))} />
+        </LibrarySection>
+      </div>}
       <div className={s.grid}>
         {!shells && <article className={s.card} data-active={!selectedId}>
           <ThemeCover profile={STANDARD_SAMPLE}><AppearanceSample profile={STANDARD_SAMPLE} /></ThemeCover>
           <div className={s.name}>{t('appearance.standard')}</div>
           <div className={s.actions}>{applyControl(null)}</div>
         </article>}
-        {profiles.map((profile) => (
-          <VirtualRow key={profile.id} id={profile.id} revision={profile}>
+        {profiles.map((profile) => {
+          const version = library.updateFor(profile);
+          return <VirtualRow key={profile.id} id={profile.id} revision={profile}>
           {() => <article className={s.card} data-active={selectedId === profile.id}>
             <ThemeCover profile={profile}><AppearanceSample profile={profile} /></ThemeCover>
             <div className={s.name}>{profile.name}</div>
             <ThemePackageNotice shell={profile.shell} downloadsDisabled={downloadsDisabled} />
+            {version && <div className={s.libraryInfo}>
+              <span className={s.hint}>{t('appearance.library.newVersion')}</span>
+              <button type="button" className={a.saveBtn} disabled={library.busy || query.saving}
+                onClick={() => library.pull(profile, version)}>
+                {t(library.active(profile.id) ? 'appearance.library.pullActive' : 'appearance.library.pull')}
+              </button>
+            </div>}
             <div className={s.actions}>
               {applyControl(profile.id)}
-              <button className={a.cancelBtn} disabled={query.saving} onClick={() => open(profile)}>
+              <button className={a.cancelBtn} disabled={query.saving || library.busy} onClick={() => open(profile, true)}>
                 {t('appearance.edit')}
               </button>
               <ThemeActions label={t('common.actions') + ' · ' + profile.name}>{() => <>
@@ -722,7 +765,12 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
                 <button type="button" className={menuStyle.item} onClick={() => void run(() => exportProfile(profile))}>
                   {t('appearance.export')}
                 </button>
-                {library.ownLink(profile) && <button type="button" className={menuStyle.item}
+                {library.linked(profile.id) && <button type="button" className={menuStyle.item}
+                  disabled={library.busy || query.saving}
+                  onClick={() => library.confirm({ kind: 'detach', theme: profile })}>
+                  {t('appearance.library.detach')}
+                </button>}
+                {library.ownLink(profile) && !version && <button type="button" className={menuStyle.item}
                   disabled={library.busy || query.saving || Boolean(draft)}
                   onClick={() => library.confirm({ kind: 'update', theme: profile, link: library.ownLink(profile)! })}>
                   {t('appearance.library.update')}
@@ -757,8 +805,8 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
               </>}</ThemeActions>
             </div>
           </article>}
-          </VirtualRow>
-        ))}
+          </VirtualRow>;
+        })}
       </div>
       <div className={s.utilities}>
         <div data-theme-files><LibrarySection title={t('appearance.localDirectory')} badge={fileIssues.length} warning>
@@ -781,33 +829,22 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
           {fileIssues.length > 0 && <p role="alert" className={s.error}>{t('appearance.migrationNotice')}<br />{fileIssues.join('\n')}</p>}
         </div>
         </LibrarySection></div>
-        {diskDrafts.length > 0 && <div data-theme-drafts><LibrarySection title={t('appearance.localDrafts')} badge={diskDrafts.length}>
-          <DraftList drafts={diskDrafts} profiles={profiles}
-            onPreview={id => void run(async () => {
-              const profile = await query.previewDraft(id);
-              if (profile.shell) onShellPreview?.(profile);
-            })}
-            onFiles={id => void run(() => query.manage('open', { id }))} />
-        </LibrarySection></div>}
       </div>
       <p className={s.hint}>{t('appearance.recoveryHint')}</p>
       </>}
       </>}
       {draft && (
-        <div ref={editor} className={compact ? s.compactEditor : s.editor}>
+        <div ref={editor} className={s.compactEditor}>
           <div className={s.heading}>
-            {compact ? (
-              <>
-                <input className={a.fieldInput} aria-label={t('appearance.name')} placeholder={t('appearance.name')}
-                  value={draft.name} onChange={e => setDraft({ ...draft, name: e.target.value })} />
-                <SegmentedControl label={t('appearance.light') + ' / ' + t('appearance.dark')} value={palette}
-                  options={[{ value: 'light', label: t('settings.app.themeLight') },
-                    { value: 'dark', label: t('settings.app.themeDark') }]}
-                  onChange={value => setPalette(value as ResolvedTheme)} />
-              </>
-            ) : <h3>{draft.name || t('appearance.newName')}</h3>}
+            <input className={a.fieldInput} aria-label={t('appearance.name')} placeholder={t('appearance.name')}
+              value={draft.name} onChange={e => setDraft({ ...draft, name: e.target.value })} />
+            {compact && <SegmentedControl label={t('appearance.light') + ' / ' + t('appearance.dark')} value={palette}
+              options={[{ value: 'light', label: t('settings.app.themeLight') },
+                { value: 'dark', label: t('settings.app.themeDark') }]}
+              onChange={value => setPalette(value as ResolvedTheme)} />}
             <button
               className={a.cancelBtn}
+              disabled={query.saving}
               onClick={() => {
                 previewAppearance(null);
                 setError('');
@@ -817,17 +854,27 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
               {t('common.cancel')}
             </button>
           </div>
+          {diskDrafts.some(item => item.id === draft.id) && !draft.revision && (
+            <p className={s.hint}>{t('appearance.draftHelp')}</p>
+          )}
           {compact ? <>
             <ChatSample profile={draft} mode={palette} />
             <div className={s.swatches}>{basicColors(draft, palette)}</div>
             {background}
           </> : <>
             <ThemePackageNotice shell={draft.shell} downloadsDisabled={downloadsDisabled} />
-            <p className={s.hint}>{t('appearance.help')}</p>
-            <AppearanceSample profile={draft} />
-            {input(t('appearance.name'), draft.name, (value) => setDraft({ ...draft, name: value }))}
+            <p className={s.hint}>{t('appearance.shellWarning')}</p>
+            {draft.shell && <LibrarySection title={t('appearance.shellCode') + ' · ' + draft.shell.language.toUpperCase()} initiallyOpen={editCode}>
+              <div className={s.advanced}>
+                <p className={s.hint}>{t('appearance.shellHelp')}</p>
+                {options(t('appearance.shellScope'), draft.shell.scope ?? 'navigator', ['navigator', 'workspace'],
+                  scope => setDraft({ ...draft, shell: { ...draft.shell!, scope: scope as 'navigator' | 'workspace' } }))}
+                <AppearanceShellEditor key={draft.id} shell={draft.shell}
+                  onChange={shell => setDraft({ ...draft, shell })} />
+              </div>
+            </LibrarySection>}
           </>}
-          <EditorDetails compact={compact}>
+          <EditorDetails>
           <div className={s.pairs}>
             {(compact ? [palette] : ['light', 'dark'] as const).map((mode) => (
               <div className={s.colors} key={mode}>
@@ -1063,16 +1110,6 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
               );
             })}
           </div>
-          {draft.shell && (
-            <>
-              <h4>{t('appearance.shellTitle')}</h4>
-              <p className={s.hint}>{t('appearance.shellHelp')}</p>
-              {options(t('appearance.shellScope'), draft.shell.scope ?? 'navigator', ['navigator', 'workspace'],
-                scope => setDraft({ ...draft, shell: { ...draft.shell!, scope: scope as 'navigator' | 'workspace' } }))}
-              <AppearanceShellEditor key={draft.id} shell={draft.shell}
-                onChange={shell => setDraft({ ...draft, shell })} />
-            </>
-          )}
           {!compact && background}
           <h4>{t('appearance.motion')}</h4>
           {motion && (
@@ -1137,7 +1174,7 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
           )}
           <p className={s.hint}>{t('appearance.motionHelp')}</p>
           </EditorDetails>
-          <div className={compact ? `${s.actions} ${s.editorActions}` : s.actions}>
+          <div className={`${s.actions} ${s.editorActions}`}>
             {error && <p role="alert" className={s.error}>{error}</p>}
             <button
               className={a.cancelBtn}

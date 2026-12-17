@@ -35,6 +35,7 @@
   > button { flex-shrink: 0; }
 }
 .galleryHeader .actions button,
+.card .libraryInfo > button,
 .card .actions > button:not(.moreButton) {
   font-size: calc(12px * var(--appearance-ui-scale, 1));
   padding: calc(6px * var(--appearance-density, 1)) calc(10px * var(--appearance-density, 1));
@@ -75,6 +76,7 @@
   gap: calc(9px * var(--appearance-density, 1));
   height: 100%;
   .actions { margin-top: auto; gap: calc(6px * var(--appearance-density, 1)); }
+  .libraryInfo > .hint { flex-basis: auto; }
   &:has(> .packages[data-downloads-disabled='true']) {
     background: color-mix(in srgb, var(--bg-secondary) 45%, transparent);
     > :first-child { filter: grayscale(1); opacity: .65; }
@@ -220,10 +222,10 @@
 .issueCount { color: var(--color-error); }
 .fileContent, .draftContent { display: grid; min-width: 0; gap: 8px; padding: 4px 8px 12px; }
 .draftList { max-height: min(340px, 45vh); overflow-y: auto; overscroll-behavior: contain; }
-.draftRow { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px; }
+.draftRow { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 4px; }
 .draftPreview { min-width: 0; padding: 6px; text-align: start;
-  svg { flex: none; color: var(--text-muted); }
   span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  small { flex: none; color: var(--text-muted); font-size: .92em; }
 }
 .rowIcon, .moreButton { justify-content: center; padding: 6px; min-height: 30px; min-width: 30px; }
 .moreButton { margin-inline-start: auto; }
@@ -244,9 +246,8 @@
 @media (prefers-reduced-motion: reduce) { .disclosureToggle::before { transition: none; } }
 .editingSection {
   container: appearance-editor / inline-size;
-  min-height: 100%;
   align-content: start;
-  margin-bottom: 0;
+  &:not([data-shell]) { min-height: 100%; margin-bottom: 0; }
 }
 .compactEditor, .advanced {
   display: grid;
@@ -261,6 +262,8 @@
   .heading > input, .heading > button, .editorActions > button { font-size: inherit; }
   .heading > input, .backgroundChoice > span, .disclosureToggle { font-weight: 500; }
   .disclosure { border-block: 1px solid var(--border-light); padding-block: 3px; }
+  .disclosure + .disclosure { margin-top: calc(-16px * var(--appearance-density, 1)); border-top: 0; }
+  .hint { margin: 0; }
 }
 .advanced { padding: 10px 0 16px; }
 .editorActions {
@@ -360,7 +363,7 @@
   svg { flex: none; }
 }
 @container appearance-editor (max-width: 530px) {
-  .compactEditor .heading > input { flex-basis: 100%; }
+  .editingSection:not([data-shell]) .heading > input { flex-basis: 100%; }
   .swatches { grid-template-columns: repeat(auto-fit, minmax(min(94px, 100%), 1fr)); gap: 6px; }
   .swatch {
     flex-direction: column;
@@ -370,15 +373,6 @@
     overflow-wrap: anywhere;
   }
   .editorActions { position: static; }
-}
-.editor {
-  border: 1px solid var(--border-light);
-  border-radius: var(--appearance-radius, 10px);
-  padding: calc(20px * var(--appearance-density, 1));
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: calc(20px * var(--appearance-density, 1));
-  min-width: 0;
 }
 .shellSource { width: 100%; resize: vertical; font-family: var(--appearance-code-font, monospace); }
 .localPath { overflow-wrap: anywhere; font-size: 12px; }

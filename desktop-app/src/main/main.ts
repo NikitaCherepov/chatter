@@ -204,6 +204,8 @@ ipcMain.handle('themes:manage', async (event, payload: any) => {
     case 'asset': {const result=store.readAsset(payload.url);return {data:new Uint8Array(result.data).buffer,mimeType:result.mimeType};}
     case 'export-bundle': return store.exportBundle(payload.id, { server: payload.server });
     case 'import-bundle': return store.importBundle(payload.data);
+    case 'library-state': return store.libraryState(payload.id);
+    case 'library-bundle': return store.importBundle(payload.data, { targetId: payload.id });
     case 'change': {
       const command = payload.command;
       const profile = command?.action === 'save' ? command.profile : command?.action === 'activate' ? store.load().appearance.profiles.find(item => item.id === command.id) : undefined;

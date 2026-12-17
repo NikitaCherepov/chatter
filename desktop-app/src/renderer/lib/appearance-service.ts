@@ -9,9 +9,9 @@ import {
 } from './appearance-schema';
 import { validateAppearanceCode } from './appearance-validation';
 import { previewAppearance, queueShellReturnHint } from './appearance-runtime';
-import type { AppearanceWorkspace, LocalAppearanceSnapshot } from '../../main/local-appearance';
+import type { AppearanceWorkspace, LocalAppearanceSnapshot, LibraryUpdate } from '../../main/local-appearance';
 export type AppearanceCommand =
-  | { action: 'save'; profile: AppearanceProfile; apply: boolean; keepShell?: boolean }
+  | { action: 'save'; profile: AppearanceProfile; apply: boolean; keepShell?: boolean; libraryUpdate?: LibraryUpdate }
   | { action: 'activate'; id: string | null; revision: number; keepShell?: boolean }
   | { action: 'delete' | 'rollback'; id: string; revision: number };
 

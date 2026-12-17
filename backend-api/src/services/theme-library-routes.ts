@@ -1,5 +1,5 @@
 import express from 'express';
-import { deleteTheme, downloadTheme, listThemes, setPublication, themeLimits, uploadTheme } from './theme-library.js';
+import { deleteTheme, downloadTheme, listThemes, setPublication, themeLimits, themeVersions, uploadTheme } from './theme-library.js';
 
 export function registerThemeLibraryRoutes(app: ReturnType<typeof express>, accountId: (req: any) => number) {
   const base = '/api/v1/themes';
@@ -22,6 +22,9 @@ export function registerThemeLibraryRoutes(app: ReturnType<typeof express>, acco
     const kind = req.query.kind;
     if (kind !== undefined && kind !== 'shell' && kind !== 'appearance') throw Error('theme_invalid');
     res.json(listThemes(user, req.query.scope === 'catalog', offset, kind));
+  }));
+  app.get(base + '/versions', route((user, req, res) => {
+    res.json(themeVersions(user, typeof req.query.ids === 'string' ? req.query.ids.split(',') : []));
   }));
   app.get(base + '/:version', route((user, req, res) => {
     const data = downloadTheme(user, req.params.version);

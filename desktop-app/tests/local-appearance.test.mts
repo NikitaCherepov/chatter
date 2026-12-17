@@ -245,6 +245,29 @@ try {
   assert.notEqual(new URL(imported.background.image).hostname, new URL(localImage).hostname);
   assert.deepEqual(receiver.readImage(new URL(imported.background.image).pathname.slice(1)), pixel);
   assert.equal(receiver.load().appearance.profiles.length, 0, 'archive import creates only a draft');
+  {
+    const id = imported.id;
+    receiver.save(imported, true);
+    const clean = receiver.libraryState(id);
+    const pending = receiver.importBundle(serverZip, { targetId: id });
+    const update = (token: string, copyName?: string) => receiver.change({ action: 'save', apply: true,
+      profile: { ...pending, name: 'Latest', revision: clean.revision }, libraryUpdate: { token, copyName } });
+    assert.equal(clean.editedDraft, false);
+    assert.equal(receiver.load().workspace.drafts.length, 2, 'checking an update creates no extra draft');
+    receiver.writeDraft({ ...imported, name: 'Work in progress' });
+    assert.throws(() => update(clean.token), /appearance_conflict/);
+    const edited = receiver.libraryState(id);
+    assert.equal(edited.editedDraft, true);
+    const result = update(edited.token, 'Personal copy');
+    const personal = result.appearance.profiles.find((item: any) => item.id !== id)!;
+    assert.equal(personal.name, 'Personal copy');
+    assert.equal(receiver.readDraft(personal.id).name, 'Work in progress');
+    assert.equal(receiver.readDraft(id).name, 'Latest');
+    assert.equal(result.appearance.activeId, id);
+    assert.equal(receiver.libraryState(id).editedDraft, false);
+    receiver.change({ action: 'rollback', id, revision: result.appearance.revision });
+    assert.equal(receiver.libraryState(id).hash, clean.hash);
+  }
   assert.throws(() => receiver.importBundle(zipSync({ '../escape': new Uint8Array([1]), 'theme.json': new TextEncoder().encode(JSON.stringify(ordinary)) })), /appearance_invalid_archive/);
   const imageMigration = new LocalAppearanceStore(path.join(temporary, 'image-migration'));
   const migratedImageUrl = imageMigration.importImage(pixel.toString('base64'));

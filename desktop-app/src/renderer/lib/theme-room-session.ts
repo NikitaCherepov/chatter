@@ -1,3 +1,5 @@
+import { toast } from 'sonner';
+import i18n from '../i18n';
 import type { AppearanceShellState } from '../../main/appearance-shell-types';
 import type { RoomSessionCommand, RoomSessionNotice } from '../../main/room-session-types';
 import { getWebSocketConnectionState, isWsConnected, onRoomSession, onWebSocketConnectionState, sendRoomSession } from './api';
@@ -63,7 +65,11 @@ export function attachRoomSessions(
       // Reconnect only to an existing session. Do not recreate a table deleted while offline.
       if (notice.action === 'snapshot' && sub.join.create)
         sub.join = { ...sub.join, create: false, rules: undefined };
-      if (notice.action === 'closed') subscriptions.delete(sub.join.id);
+      if (notice.action === 'closed') {
+        subscriptions.delete(sub.join.id);
+        if (notice.error === 'session_incompatible' && matches(sub.join))
+          toast.error(i18n.t('appearance.library.incompatible'), { id: 'room-version-' + sub.join.chatId, duration: 10000 });
+      }
       reply(sub.join, notice);
       break;
     }

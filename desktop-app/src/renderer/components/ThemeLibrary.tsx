@@ -46,18 +46,23 @@ export function ThemeLibrary({ library, shells, sample, downloadsDisabled }: Pro
   const title = (kind: string) => t('appearance.library.' + kind);
   const warn = downloadsDisabled && pending?.kind === 'download' && Object.keys(pending.theme.preview.dependencies ?? {}).length > 0;
   return <>
-    {pending && <ConfirmDialog open title={title(pending.kind) + ' · ' + pending.theme.name}
+    {pending?.kind === 'pull' ? <ConfirmDialog open title={title('conflict')}
+      text={t('appearance.library.conflictHelp', { name: pending.theme.name })} confirmLabel={title('keepCopy')} confirmTone="primary" confirmFirst
+      confirmDisabled={busy} onConfirm={() => library.submit(pending.theme.name.slice(0, 60) + ' · ' + title('personal'))}
+      alternative={{ label: title('replace'), onClick: () => library.submit() }}
+      onCancel={() => confirm(null)} /> : pending && <ConfirmDialog open title={title(pending.kind) + ' · ' + pending.theme.name}
       text={title(pending.kind + 'Help') + (warn ? ' ' + t('themePackages.enableHint') : '')} confirmLabel={title(pending.kind)}
       confirmTone={pending.kind === 'remove' ? 'danger' : 'primary'}
-      confirmDisabled={busy} onConfirm={library.submit} onCancel={() => confirm(null)} />}
+      confirmDisabled={busy} onConfirm={() => library.submit()} onCancel={() => confirm(null)} />}
     {busy && <Loader>{t('common.loading')}</Loader>}
     {error && <p role="alert" className={s.error}>
-      {t('appearance.library.errors.' + code, { defaultValue: t('appearance.failed') })}
+      {/^Additional library downloads (are|were) disabled/.test(code ?? '') ? t('themePackages.enableHint')
+        : t('appearance.library.errors.' + code, { defaultValue: t('appearance.errors.' + code, { defaultValue: t('appearance.failed') }) })}
     </p>}
     {view !== 'local' && <>
       <div className={s.libraryInfo}>
         <div className={s.hint}>
-          {catalog ? title('catalogHint') : first && t('appearance.library.usage', {
+          {catalog ? title(shells ? 'shellCatalogHint' : 'catalogHint') : first && t('appearance.library.usage', {
             used: formatSize(first.usage.bytes), limit: formatSize(first.limits.bytes),
             archive: formatSize(first.limits.archive), count: first.usage.publications, max: first.limits.publications,
           })}
@@ -72,7 +77,7 @@ export function ThemeLibrary({ library, shells, sample, downloadsDisabled }: Pro
       <div className={s.grid}>
         {items?.map(theme => {
           const published = theme.published === theme.version;
-          const saved = library.downloaded(theme);
+          const saved = library.installed(theme);
           const publish = theme.published ? 'republish' : 'publish';
           return <VirtualRow key={theme.version} id={theme.version} revision={theme}>
             {() => <article className={s.card}>
@@ -90,12 +95,21 @@ export function ThemeLibrary({ library, shells, sample, downloadsDisabled }: Pro
                 {new Date(theme.updated).toLocaleDateString(i18n.language)} · {formatSize(theme.bytes)}
                 {theme.preview.language && <> · {theme.preview.language.toUpperCase()}</>}
                 {!catalog && <div>{title(published ? 'published' : theme.published ? 'outdated' : 'private')}</div>}
-                {saved && <div>{title(saved)}</div>}
+                {saved && !saved.current && <div>{title('newVersion')}</div>}
               </div>
               <ThemePackageNotice dependencies={theme.preview.dependencies} downloadsDisabled={downloadsDisabled} />
               <div className={s.actions}>
-                <button type="button" disabled={busy} className={a.cancelBtn}
-                  onClick={() => confirm({ kind: 'download', theme })}>{title('download')}</button>
+                {saved?.current && saved.draft ? <button type="button" className={a.cancelBtn} disabled={busy}
+                    onClick={() => library.resume(saved)}>{title('resume')}</button>
+                  : saved?.current ? <span className={s.active}><Icon name="check" size={15} />{title('installed')}</span>
+                  : saved ? <button type="button" disabled={busy} className={a.saveBtn}
+                    onClick={() => library.pull(saved, theme.version)}>
+                    {title(library.active(saved.id) ? 'pullActive' : 'pull')}
+                  </button>
+                  : <button type="button" disabled={busy} className={a.cancelBtn}
+                    onClick={() => shells ? library.addShell(theme) : confirm({ kind: 'download', theme })}>
+                    {title(shells ? 'addShell' : 'download')}
+                  </button>}
                 {!catalog && <>
                   {!published && <button type="button" disabled={busy} className={a.saveBtn}
                     onClick={() => confirm({ kind: publish, theme })}>{title(publish)}</button>}

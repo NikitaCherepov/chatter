@@ -55,7 +55,11 @@ try {
   assert.equal((await fetch(url)).status, 401);
   assert.equal((await a('', 'POST', new Uint8Array(20 * 1024 * 1024 + 1), 413)).error, 'theme_oversize');
   await a('', 'POST', zip('Invalid', { '../x.js': strToU8('bad') }), 400);
-  const { version } = await a('', 'POST', first);
+  const { id, version } = await a('', 'POST', first);
+  const versions = '/versions?ids=' + id + ',' + randomUUID();
+  await b('/versions?ids=' + Array(65).fill(id).join(','), 'GET', undefined, 400);
+  assert.deepEqual(await b(versions), []);
+  assert.deepEqual(await a(versions), [{ id, version, language: 'tsx' }]);
   assert.deepEqual((await a()).items[0].preview.dependencies, dependencies);
   assert.equal((await a('?kind=shell')).items[0].version, version);
   assert.deepEqual((await a('?kind=appearance')).items, []);
@@ -73,6 +77,8 @@ try {
   assert(!JSON.stringify(await b('?scope=catalog')).includes('private details'));
   const next = zip('Second');
   const nextPath = '/' + (await a(path, 'PUT', next)).version;
+  assert.deepEqual(await a(versions), [{ id, version: nextPath.slice(1), language: null }]);
+  assert.deepEqual(await b(versions), [{ id, version, language: 'tsx' }]);
   await a(path, 'PUT', first, 409);
   assert.equal((await a()).usage.bytes, first.length + next.length);
   assert.equal((await b('?scope=catalog')).items[0].name, 'First');
@@ -85,6 +91,7 @@ try {
   assert.deepEqual(await b(path), first);
   await b(nextPath, 'GET', undefined, 404);
   await a(nextPath, 'PATCH', true);
+  assert.deepEqual(await b(versions), await a(versions));
   assert.deepEqual((await b('?scope=catalog')).items[0].preview.dependencies, {});
   await b(path, 'GET', undefined, 404);
   assert.equal((await a()).usage.bytes, next.length);
@@ -97,6 +104,7 @@ try {
   assert.deepEqual(await a(nextPath), next);
   themeLimits.bytes = limit;
   await a(nextPath, 'DELETE');
+  assert.deepEqual(await b(versions), []);
   assert.equal((await a()).usage.bytes, 0);
   assert.equal(db.prepare('SELECT COUNT(*) FROM theme_versions').pluck().get(), 0);
   for (let i = 0; i < 10; i++) {

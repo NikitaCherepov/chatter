@@ -11,6 +11,7 @@ type ConfirmDialogProps = {
   confirmTone?: 'danger' | 'primary';
   confirmFirst?: boolean;
   confirmDisabled?: boolean;
+  alternative?: { label: string; onClick: () => void };
   input?: {
     value: string;
     placeholder?: string;
@@ -30,6 +31,7 @@ export function ConfirmDialog({
   confirmTone = 'danger',
   confirmFirst = false,
   confirmDisabled = false,
+  alternative,
   input,
   onCancel,
   onConfirm,
@@ -96,8 +98,10 @@ export function ConfirmDialog({
             }}
           />
         ))}
-        <div className={s.confirmBtns}>
+        <div className={s.confirmBtns} data-stacked={alternative ? true : undefined}>
           {confirmFirst && confirmButton}
+          {alternative && <button className={s.confirmCancel} disabled={confirmDisabled}
+            onClick={alternative.onClick}>{alternative.label}</button>}
           {cancelButton}
           {!confirmFirst && confirmButton}
         </div>

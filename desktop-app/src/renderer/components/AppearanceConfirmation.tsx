@@ -37,7 +37,7 @@ export function AppearanceConfirmation({
     <ConfirmationCard
       {...queueProps}
       id={proposal.proposal_id}
-      title={t('appearance.proposal')}
+      title={t(proposal.profile.shell ? 'appearance.shellProposal' : 'appearance.proposal')}
       actions={
         <>
           <button
@@ -101,6 +101,7 @@ export function AppearanceConfirmation({
         <strong>{proposal.profile.name}</strong>
         <ThemeCover profile={proposal.profile}><AppearanceSample profile={proposal.profile} /></ThemeCover>
         <p className={styles.hint}>{t('appearance.proposalHelp')}</p>
+        {proposal.profile.shell && <p className={styles.hint}>{t('appearance.shellWarning')}</p>}
         {error && (
           <p role="alert" className={styles.error}>
             {error}

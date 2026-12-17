@@ -21,6 +21,7 @@
 }
 
 .confirmTitle {
+  overflow-wrap: anywhere;
   font-size: calc(16px * var(--appearance-ui-scale, 1));
   font-weight: 600;
   color: var(--text-primary);
@@ -28,6 +29,7 @@
 }
 
 .confirmText {
+  overflow-wrap: anywhere;
   font-size: calc(13px * var(--appearance-ui-scale, 1));
   color: var(--text-muted);
   line-height: 1.5;
@@ -64,6 +66,7 @@
 
 .confirmBtns {
   display: flex;
+  &[data-stacked] { flex-direction: column; }
   flex-direction: row;
   justify-content: flex-end;
   gap: calc(8px * var(--appearance-density, 1));

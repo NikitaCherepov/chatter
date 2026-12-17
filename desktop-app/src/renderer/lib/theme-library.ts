@@ -1,12 +1,14 @@
 import { useMemo, useState } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { toast } from 'sonner';
+import { useTranslation } from 'react-i18next';
 import { useAuth } from './auth';
 import { API_BASE, apiFetch, apiFetchResponse, captureDesktopRequestScope } from './api';
-import { localAppearance } from './appearance-service';
+import { localAppearance, type AppearanceCommand } from './appearance-service';
 import { getResolvedTheme } from './theme';
 import { coverOptions } from './theme-thumbnail';
 import type { AppearanceProfile } from './appearance-schema';
-import type { AppearanceWorkspace } from '../../main/local-appearance';
+import type { AppearanceWorkspace, LocalAppearanceStore } from '../../main/local-appearance';
 
 export type ThemeView = 'local' | 'mine' | 'catalog';
 type Link = { id: string; version: string; mine: boolean };
@@ -22,42 +24,132 @@ export type ThemePage = {
   limits: { bytes: number; archive: number; publications: number };
 };
 export const themeEndpoint = '/api/v1/themes';
+type Installed = Link & { hash?: string };
+type Version = Pick<Link, 'id' | 'version'> & { language: string | null };
+type Local = { id: string; name: string };
+type Pull = { kind: 'pull'; theme: Local; version: string; token?: string; copyName?: string };
 type Operation =
+  | Pull
+  | { kind: 'detach'; theme: Local }
+  | { kind: 'resume'; theme: Local }
   | { kind: 'upload'; theme: AppearanceProfile }
   | { kind: 'update'; theme: AppearanceProfile; link: Link }
-  | { kind: 'publish' | 'republish' | 'unpublish' | 'remove' | 'download'; theme: ServerTheme };
+  | { kind: 'publish' | 'republish' | 'unpublish' | 'remove' | 'download' | 'addShell'; theme: ServerTheme };
 
-function readLinks(key: string): Map<string, Link> {
+function readLinks(key: string): Map<string, Installed> {
   try { return new Map(JSON.parse(localStorage.getItem(key) ?? '[]')); }
   catch { return new Map(); }
 }
 
-export function useThemeLibrary(workspace: AppearanceWorkspace | undefined, open: (profile: AppearanceProfile) => void) {
+export function useThemeLibrary(
+  workspace: AppearanceWorkspace | undefined,
+  open: (profile: AppearanceProfile) => void,
+  save: (command: Extract<AppearanceCommand, { action: 'save' }>) => Promise<void>,
+) {
   const { user } = useAuth();
   const client = useQueryClient();
+  const { t } = useTranslation();
+  const [stamp, refreshLinks] = useState(0);
   const [view, setView] = useState<ThemeView>('local');
   const [pending, confirm] = useState<Operation | null>(null);
   const scope = ['theme-library', API_BASE, user?.id] as const;
   const key = JSON.stringify([...scope, workspace?.directory]);
   // One local workspace may serve several accounts. Only remember explicit transfers for this account.
-  const links = useMemo(() => readLinks(key), [key, workspace, view]);
-  const localIds = useMemo(() => new Set([...(workspace?.profiles ?? []), ...(workspace?.drafts ?? [])]
-    .map(item => item.id)), [workspace]);
-  const remember = (localId?: string, link?: Link, removedId?: string) => {
+  const links = useMemo(() => readLinks(key), [key, workspace, view, stamp]);
+  const { localIds, sources, ids } = useMemo(() => {
+    const localIds = new Set<string>();
+    const sources = new Map<string, Array<Local & { shell: boolean; draft: boolean; version: string }>>();
+    for (const item of [...(workspace?.profiles ?? []), ...(workspace?.drafts ?? [])]) {
+      if (localIds.has(item.id)) continue;
+      localIds.add(item.id);
+      const link = links.get(item.id);
+      if (!link) continue;
+      const copies = sources.get(link.id) ?? [];
+      copies.push({ id: item.id, name: item.name ?? item.id, shell: Boolean(item.shell),
+        draft: !('hasPrevious' in item), version: link.version });
+      sources.set(link.id, copies);
+    }
+    return { localIds, sources, ids: [...sources.keys()].sort() };
+  }, [links, workspace]);
+  const versions = useQuery({
+    queryKey: [...scope, 'versions', ids],
+    enabled: view === 'local' && ids.length > 0,
+    staleTime: 0,
+    retry: false,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: false,
+    queryFn: async ({ signal }) => {
+      const current = captureDesktopRequestScope();
+      const result = new Map<string, Version>();
+      for (let i = 0; i < ids.length; i += 64) {
+        const rows = await apiFetch<Version[]>(themeEndpoint + '/versions?ids=' + ids.slice(i, i + 64).join(','), { signal }, current);
+        for (const row of rows) result.set(row.id, row);
+      }
+      return result;
+    },
+  });
+  const remember = (localId?: string, link?: Installed, removedId?: string) => {
     const current = readLinks(key);
     for (const [id, saved] of current) {
       if (!localIds.has(id) || saved.id === removedId) current.delete(id);
     }
-    if (localId && link) current.set(localId, link);
-    try { localStorage.setItem(key, JSON.stringify([...current])); } catch { /* The transfer itself succeeded. */ }
+    if (localId) {
+      if (link) current.set(localId, link);
+      else current.delete(localId);
+    }
+    localStorage.setItem(key, JSON.stringify([...current]));
+    refreshLinks(n => n + 1);
   };
+  const inspect = (id: string): Promise<ReturnType<LocalAppearanceStore['libraryState']>> =>
+    localAppearance('library-state', { id });
   const mutation = useMutation({
     // Sharing must fail immediately offline, never resume later under a different login.
     networkMode: 'always',
     mutationFn: async (operation: Operation) => {
       const current = captureDesktopRequestScope();
+      if (operation.kind === 'resume') {
+        const draft = await localAppearance('read-draft', { id: operation.theme.id });
+        if (current()) { open(draft); setView('local'); }
+        return;
+      }
+      if (operation.kind === 'detach') {
+        remember(operation.theme.id);
+        toast.success(t('appearance.library.detached'));
+        return;
+      }
+      if (operation.kind === 'pull') {
+        const { theme, version, token, copyName } = operation;
+        const link = readLinks(key).get(theme.id);
+        if (!link || link.version !== links.get(theme.id)?.version) throw Error('appearance_conflict');
+        if (link.version === version) return;
+        const state = await inspect(theme.id);
+        if (!current()) return;
+        if (state.active !== (workspace?.activeId === theme.id) || (token && state.token !== token))
+          throw Error('appearance_conflict');
+        // Older installations have no baseline. Offer a safe copy instead of guessing.
+        if (!token && (link.hash !== state.hash || state.editedDraft)) {
+          confirm({ ...operation, token: state.token });
+          return;
+        }
+        const response = await apiFetchResponse(themeEndpoint + '/' + version, {}, current);
+        const data = new Uint8Array(await response.arrayBuffer());
+        if (!current()) return;
+        const profile: AppearanceProfile = await localAppearance('library-bundle', { data, id: theme.id });
+        if (!current()) return;
+        if (Boolean(profile.shell) !== state.shell) throw Error('theme_changed');
+        profile.revision = state.revision;
+        await save({ action: 'save', profile, apply: state.active, libraryUpdate: { token: state.token, copyName } });
+        const installed = await inspect(theme.id);
+        if (!current()) return;
+        remember(theme.id, { ...link, version, hash: installed.hash });
+        if (!state.revision) open(profile);
+        setView('local');
+        toast.success(t(copyName ? 'appearance.library.kept' : 'appearance.library.updated', { name: profile.name, copyName }));
+        return;
+      }
       if (operation.kind === 'upload' || operation.kind === 'update') {
         const { id, revision } = operation.theme;
+        const source = await inspect(id).catch(() => undefined);
         const thumbnail = client.getQueryData(coverOptions(operation.theme, getResolvedTheme()).queryKey);
         const bytes = await localAppearance('export-bundle', { id, server: { revision, thumbnail } });
         const path = operation.kind === 'update' ? '/' + operation.link.version : '';
@@ -66,19 +158,29 @@ export function useThemeLibrary(workspace: AppearanceWorkspace | undefined, open
           body: new Blob([bytes], { type: 'application/zip' }),
         }, current);
         if (!current()) return;
-        remember(operation.theme.id, { ...result, mine: true });
+        remember(operation.theme.id, { ...result, mine: true, hash: source?.hash });
         setView('mine');
-      } else if (operation.kind === 'download') {
+      } else if (operation.kind === 'download' || operation.kind === 'addShell') {
         const { id, version, mine } = operation.theme;
         const response = await apiFetchResponse(themeEndpoint + '/' + version, {}, current);
         const data = new Uint8Array(await response.arrayBuffer());
         if (!current()) return;
-        const profile: AppearanceProfile = await localAppearance('import-bundle', { data });
+        const profile: AppearanceProfile = operation.kind === 'addShell'
+          ? await localAppearance('library-bundle', { data, id: crypto.randomUUID() })
+          : await localAppearance('import-bundle', { data });
         if (!current()) return;
-        remember(profile.id, { id, version, mine });
-        void client.invalidateQueries({ queryKey: ['appearance'] });
+        if (operation.kind === 'addShell') {
+          if (!profile.shell) throw new Error('theme_invalid');
+          await save({ action: 'save', profile, apply: false });
+          if (!current()) return;
+        } else {
+          void client.invalidateQueries({ queryKey: ['appearance'] });
+          open(profile);
+        }
+        const { hash } = await inspect(profile.id);
+        if (!current()) return;
+        remember(profile.id, { id, version, mine, hash });
         setView('local');
-        open(profile);
         return;
       } else {
         const remove = operation.kind === 'remove';
@@ -88,21 +190,45 @@ export function useThemeLibrary(workspace: AppearanceWorkspace | undefined, open
         if (remove) remember(undefined, undefined, operation.theme.id);
       }
     },
-    onSettled: () => { void client.invalidateQueries({ queryKey: scope }); },
+    onSettled: (_, error, op) => {
+      if (op.kind !== 'pull' || error) void client.invalidateQueries({ queryKey: scope });
+    },
     retry: false,
   });
   return {
     view, scope, pending, confirm, busy: mutation.isPending, error: mutation.error,
     switchView(next: ThemeView) { mutation.reset(); setView(next); },
-    submit() { if (pending && !mutation.isPending) { confirm(null); mutation.mutate(pending); } },
+    addShell(theme: ServerTheme) { if (!mutation.isPending) mutation.mutate({ kind: 'addShell', theme }); },
+    resume(theme: Local) { if (!mutation.isPending) mutation.mutate({ kind: 'resume', theme }); },
+    submit(copyName?: string) {
+      if (!pending || mutation.isPending) return;
+      confirm(null);
+      mutation.mutate(pending.kind === 'pull' ? { ...pending, copyName } : pending);
+    },
+    linked: (id: string) => links.has(id),
+    active: (id: string) => workspace?.activeId === id,
+    pull(theme: Local, version: string) {
+      if (!mutation.isPending) mutation.mutate({ kind: 'pull', theme, version });
+    },
+    updateFor(profile: AppearanceProfile) {
+      if (versions.isFetching || versions.isError) return;
+      const link = links.get(profile.id);
+      const latest = link && versions.data?.get(link.id);
+      if (latest && latest.version !== link.version && Boolean(latest.language) === Boolean(profile.shell))
+        return latest.version;
+    },
     ownLink(profile: AppearanceProfile) {
       const link = links.get(profile.id);
       return link?.mine ? link : undefined;
     },
-    downloaded(theme: ServerTheme) {
-      const copies = [...links].filter(([id, link]) => localIds.has(id) && link.id === theme.id);
-      if (copies.some(([, link]) => link.version === theme.version)) return 'downloaded';
-      if (copies.length && !(view === 'catalog' && theme.mine)) return 'newVersion';
+    installed(theme: ServerTheme) {
+      const copies = sources.get(theme.id)?.filter(item => item.shell === Boolean(theme.preview.language));
+      if (!copies?.length) return;
+      const same = copies.find(item => item.version === theme.version);
+      const item = same ?? copies[0];
+      // The author's own publication can be older than their private upload.
+      const current = !!same || (view === 'catalog' && theme.mine);
+      return { id: item.id, name: item.name, current, draft: item.draft };
     },
   };
 }
