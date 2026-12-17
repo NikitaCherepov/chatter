@@ -1,0 +1,77 @@
+@use '../styles/appearance';
+
+.assistant {
+  :global([data-appearance-panels]) & { @include appearance.scope(panel); }
+
+  > [data-style='settings'] {
+    --reader-accent: var(--accent);
+    --reader-text: var(--text-primary);
+    --reader-panel: var(--bg-secondary);
+    --reader-line: color-mix(in srgb, var(--accent) 32%, var(--border-light));
+    font-family: inherit;
+  }
+
+  > button[data-style='settings'] {
+    height: min(96px, 26%);
+    display: grid;
+    place-items: center;
+    padding-right: 10px;
+  }
+
+  > aside[data-style='settings'] {
+    max-height: 100%;
+    border-radius: var(--appearance-radius, 10px) 0 0 var(--appearance-radius, 10px);
+    box-shadow: var(--shadow-modal);
+    overflow-wrap: anywhere;
+
+    :global([data-material-panels]) & {
+      --reader-panel: var(--material-panels-opaque);
+    }
+
+    // Fit beside the modal when possible, otherwise align with the end of its navigation.
+    @media (max-width: 1735px) {
+      z-index: 3;
+      left: auto;
+      right: calc(100% - var(--settings-nav-width));
+      width: min(350px, var(--settings-nav-width) + 50vw - 50% - 8px);
+      border-radius: var(--appearance-radius, 10px);
+    }
+    @media (max-width: 680px) {
+      left: 0;
+      right: auto;
+      width: min(350px, 100%);
+    }
+
+    > header span { font-size: 10px; }
+    > header strong { font-size: 15px; }
+    > header button, form button { font: inherit; font-size: 11px; font-weight: 600; }
+    [role='log'] > div, [data-role='assistant'] > div {
+      font-size: calc(13px * var(--appearance-ui-scale, 1));
+      min-width: 0;
+    }
+    [data-role='user'] { white-space: pre-wrap; }
+    [role='alert'] { color: var(--color-error); }
+    textarea {
+      min-width: 0;
+      background: color-mix(in srgb, var(--reader-panel) 94%, var(--reader-text));
+      font: inherit;
+      font-size: calc(13px * var(--appearance-ui-scale, 1));
+      line-height: 1.45;
+      &::placeholder { color: var(--text-muted); }
+    }
+  }
+}
+
+.assistant__target {
+  display: block;
+  margin-top: 8px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 600;
+  color: var(--reader-accent);
+  text-align: start;
+  &:hover { text-decoration: underline; }
+}

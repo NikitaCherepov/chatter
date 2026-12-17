@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
-import type { Service } from '../../lib/types';
+import type { Service, Settings } from '../../lib/types';
 import { useTranslation } from 'react-i18next';
 import { Brand } from '../Brand/Brand';
+import { AdminAssistant } from '../AdminAssistant/AdminAssistant';
 import { Icon, type IconName } from '../icons/icons';
 import { useServerUpdate } from '../../lib/hooks/useServerUpdate';
 import styles from './AdminShell.module.css';
@@ -29,18 +30,24 @@ type Props = {
   section: AdminSection;
   username: string;
   services: Service[];
+  settings: Settings;
+  saving: boolean;
   children: ReactNode;
   onSectionChange: (section: AdminSection) => void;
   onLogout: () => void;
+  onInsertModelChanges: (update: (current: Settings) => Settings) => void;
 };
 
 export function AdminShell({
   section,
   username,
   services,
+  settings,
+  saving,
   children,
   onSectionChange,
   onLogout,
+  onInsertModelChanges,
 }: Props) {
   const { t } = useTranslation();
   const updateQuery = useServerUpdate();
@@ -103,6 +110,17 @@ export function AdminShell({
           <div className={styles.divider} />
           <NavigationItems items={secondaryItems} active={section} onSelect={onSectionChange} />
         </nav>
+        <AdminAssistant
+          section={section}
+          sections={[...primaryItems, ...secondaryItems].map(({ id }) => ({
+            id, title: titles[id][0], detail: titles[id][1],
+          }))}
+          settings={settings}
+          saving={saving}
+          onNavigate={onSectionChange}
+          onInsert={onInsertModelChanges}
+          triggerClassName={styles.navItem}
+        />
         <div className={styles.account}>
           <span className={styles.avatar}>{username.slice(0, 1).toUpperCase()}</span>
           <span className={styles.username}>{username}</span>

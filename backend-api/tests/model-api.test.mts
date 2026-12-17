@@ -117,6 +117,12 @@ try{
   await privateReader.cancel();
   keys.revokeModelApiKey(editable.id);assert.throws(()=>keys.updateModelApiKeyModels(editable.id,{models:['public-id']}),/key_revoked/);
   const otherKey=keys.createModelApiKey({name:'Other client',owner_user_id:2,models:['public-id']});
+  settings.updateModelSettings({ manualModels: [{ ...model, paused: true }, restricted] }); ai.refreshConfiguredModels();
+  assert.equal((await post(input, otherKey.key)).status,404);
+  assert.deepEqual(keys.validateModelApiKey(otherKey.key)?.models,['public-id']);
+  assert.deepEqual(keys.updateModelApiKeyModels(otherKey.id,{models:['public-id']}).models,['public-id']);
+  assert.throws(()=>keys.createModelApiKey({name:'Paused',owner_user_id:2,models:['public-id']}),/model_not_available/);
+  settings.updateModelSettings({ manualModels: [{ ...model, paused: false }, restricted] }); ai.refreshConfiguredModels();
   response=await post({...input,messages:[{role:'user',content:'wait'}],stream:true});const reader=response.body!.getReader();await reader.read();
   keys.revokeModelApiKey(created.id);abortModelApiKeyRequests(created.id);
   for(;;){const chunk=await reader.read();if(chunk.done)break;}

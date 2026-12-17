@@ -1,3 +1,5 @@
+import fieldEntries from './settings-search-entries.json';
+
 export type SettingsSection =
   | 'account'
   | 'personas'
@@ -50,6 +52,14 @@ export function settingsSectionKey(section: SettingsSection): string {
 
 export type SettingsSearchEntry = { section: SettingsSection; key: string; relatedKeys?: string[]; label?: string; relatedText?: string[] };
 export type SettingsSearchResult = SettingsSearchEntry & { title: string; sectionTitle: string };
+
+/** Static labels shared by desktop search and the settings assistant. */
+export function desktopSettingsFieldEntries(isWindows: boolean): SettingsSearchEntry[] {
+  return [
+    ...fieldEntries as SettingsSearchEntry[],
+    ...(isWindows ? [{ section: 'app' as const, key: 'settings.app.startAtLogin', relatedKeys: ['settings.app.startup'] }] : []),
+  ];
+}
 
 export function normalizeSettingsSearch(text: string): string {
   return text

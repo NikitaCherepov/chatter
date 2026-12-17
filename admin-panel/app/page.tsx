@@ -200,6 +200,7 @@ export default function Home() {
         const result = await api<Partial<Settings>>('/api/model-settings', { method: 'PUT', body: JSON.stringify({
           proModels: settings.proModels, liteModels: settings.liteModels,
           manualModels: settings.manualModels, visionModel: settings.visionModel,
+          visionLiteModels: settings.visionLiteModels,
         }) });
         setSettings(current => ({ ...current, ...result }));
         setSaveState(t('common.settingsApplied'));
@@ -276,8 +277,15 @@ export default function Home() {
       section={section}
       username={username}
       services={services}
+      settings={settings}
+      saving={saving}
       onSectionChange={navigateSection}
       onLogout={logout}
+      onInsertModelChanges={update => {
+        setSettings(update);
+        setSaveState(t('assistant.inserted'));
+        if (section !== 'models') navigateSection('models');
+      }}
     >
       {section === 'overview' && (
         <OverviewPage

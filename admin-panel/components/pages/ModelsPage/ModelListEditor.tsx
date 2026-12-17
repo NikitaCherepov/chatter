@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type {
   ApiKey,
-  ApiKeyValue,
   ModelOverrideData,
   ProviderKind,
   ProviderModelConfig,
@@ -32,6 +31,7 @@ import { Toggle } from '../../ui/Toggle/Toggle';
 import { SecretState } from '../../ui/SecretState/SecretState';
 import { usePersistentOpenState } from '../../../lib/usePersistentOpenState';
 import { AnimatedDetails } from './AnimatedDetails';
+import { ModelPauseSwitch } from './ModelPauseSwitch';
 import { DragGrip, ModelOverlaySummary, SortableModelsDnd } from './SortableModels';
 import styles from './ModelsPage.module.css';
 import { ChatGptModelFields } from './ChatGptModelFields';
@@ -217,6 +217,7 @@ export function ModelListEditor({
                       coefficient={coefficientManager?.get?.(model.uniqueId)}
                     />
                     <SecretState configured={model.hasApiKey || Boolean(model.apiKey)} />
+                    <ModelPauseSwitch model={model} onChange={(paused) => update(index, { paused })} />
                   </>
                 }
               >
@@ -528,7 +529,6 @@ export function ProviderModelFields({
   const [showCreateKey, setShowCreateKey] = useState(false);
   const [newKeyName, setNewKeyName] = useState('');
   const [newKeyValue, setNewKeyValue] = useState('');
-  const [selectedApiKeyId, setSelectedApiKeyId] = useState('');
 
   const loadApiKeys = useCallback(() => {
     api<ApiKey[]>('/api/api-keys')
@@ -544,12 +544,7 @@ export function ProviderModelFields({
 
   const override = coefficientManager?.getOverride?.(model.uniqueId);
 
-  // Sync selectedApiKeyId from override on load
-  useEffect(() => {
-    if ((model.apiKeyId || override?.selectedApiKeyId) && !selectedApiKeyId) {
-      setSelectedApiKeyId(`key:${model.apiKeyId || override?.selectedApiKeyId}`);
-    }
-  }, [model.apiKeyId, override?.selectedApiKeyId]);
+  const selectedApiKeyId = model.apiKeyId === undefined ? override?.selectedApiKeyId : model.apiKeyId;
   const isChatGpt = model.auth === 'chatgpt';
   const providerKind: ProviderKind = isChatGpt ? 'custom' : override?.providerKind || resolveProviderKind(model.baseUrl);
 
@@ -1127,7 +1122,7 @@ export function ProviderModelFields({
             hint: k.key_prefix,
           })),
           { value: '__create__', label: t('security.apiKeyCreateNew') },
-          ...(model.hasApiKey
+          ...(model.hasApiKey && !selectedApiKeyId
             ? [{ value: '__existing__', label: t('security.apiKeyExistingKey') }]
             : []),
         ];
@@ -1136,17 +1131,11 @@ export function ProviderModelFields({
           if (value === '__create__') {
             setShowCreateKey(true);
           } else if (value === '__existing__') {
-            setSelectedApiKeyId('');
             coefficientManager?.saveOverride?.(model.uniqueId || '', { selectedApiKeyId: null });
           } else if (value.startsWith('key:')) {
             const id = Number(value.slice(4));
-            setSelectedApiKeyId(value);
+            onChange({ apiKey: '', apiKeyId: id, hasApiKey: true });
             coefficientManager?.saveOverride?.(model.uniqueId || '', { selectedApiKeyId: id });
-            api<ApiKeyValue>(`/api/api-keys/${id}`)
-              .then((keyData) => {
-                onChange({ apiKey: keyData.key, apiKeyId: id });
-              })
-              .catch(() => {});
           }
         };
 
@@ -1207,7 +1196,7 @@ export function ProviderModelFields({
           >
             <Select
               options={selectOptions}
-              value={selectedApiKeyId || (model.hasApiKey ? '__existing__' : '')}
+              value={selectedApiKeyId ? `key:${selectedApiKeyId}` : model.hasApiKey ? '__existing__' : ''}
               onChange={handleSelectChange}
               placeholder={t('security.apiKeySelectPlaceholder')}
             />

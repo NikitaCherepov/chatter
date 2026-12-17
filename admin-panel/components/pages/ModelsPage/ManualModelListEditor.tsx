@@ -6,6 +6,7 @@ import { usePersistentOpenState } from '../../../lib/usePersistentOpenState';
 import { FormField } from '../../ui/FormField/FormField';
 import { Toggle } from '../../ui/Toggle/Toggle';
 import { AnimatedDetails } from './AnimatedDetails';
+import { ModelPauseSwitch } from './ModelPauseSwitch';
 import { DragGrip, ModelOverlaySummary, SortableModelsDnd } from './SortableModels';
 import { ModelSummaryChips, ProviderModelFields, resolveProviderKind } from './ModelListEditor';
 import styles from './ModelsPage.module.css';
@@ -154,6 +155,7 @@ export function ManualModelListEditor({
                         ...(model.adminOnly ? [t('models.manual.adminOnly')] : []),
                       ]}
                     />
+                    <ModelPauseSwitch model={model} onChange={(paused) => update(index, { paused })} />
                   </>
                 }
               >

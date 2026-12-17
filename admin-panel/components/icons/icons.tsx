@@ -17,9 +17,13 @@ export type IconName =
   | 'copy'
   | 'arrow'
   | 'settings'
-  | 'prompts';
+  | 'prompts'
+  | 'assistant';
 
 const paths: Record<IconName, ReactNode> = {
+  assistant: (
+    <path d="M8 16H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-6l-5 4v-4ZM7 10h10" />
+  ),
   overview: (
     <>
       <rect x="3" y="3" width="7" height="7" rx="1" />

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   SETTINGS_GROUPS,
+  desktopSettingsFieldEntries,
   searchSettings,
   settingsSectionKey,
   type SettingsSection,
@@ -9,7 +10,7 @@ import {
   type SettingsSearchResult,
 } from '../lib/settings-navigation';
 import { preloadOnIntent } from './LazyView';
-import fieldEntries from '../lib/settings-search-entries.json';
+
 import s from './SettingsNavigation.module.scss';
 
 const ICONS: Record<SettingsSection, string> = {
@@ -87,7 +88,7 @@ export function SettingsNavigation({ section, isAdmin, preloads, searchEntries, 
     }));
     return searchSettings(
       query,
-      [...sections, ...(fieldEntries as SettingsSearchEntry[]), ...(searchEntries ?? [])],
+      [...sections, ...desktopSettingsFieldEntries(window.electronAPI?.platform === 'win32'), ...(searchEntries ?? [])],
       (key) => t(key),
       isAdmin
     );

@@ -11,7 +11,7 @@ import {dropLocalConnections} from './services/mcp/local.js';
 import path from 'path';
 import { listTaskPage } from './services/tasks.js';
 import { uploadBackupSession, startBackupSession, backupSessionStatus, cancelBackupSession } from './services/sillytavern-backup-session.js';
-import { getModelSettings, publicModelSettings, updateModelSettings, allModels, replaceModelKeyReference } from './services/model-settings.js';
+import { getModelSettings, isManualModelPaused, publicModelSettings, updateModelSettings, allModels, replaceModelKeyReference } from './services/model-settings.js';
 import { listChatGptConnections, beginChatGptAuthorization, completeChatGptAuthorization, renameChatGptConnection, disconnectChatGptConnection, listChatGptModels, withChatGptActor } from './services/chatgpt-connections.js';
 import { chatGptCompletion } from './services/chatgpt-responses.js';
 import { exportModelConfig, parseModelArchive, parseModelConfig, importModelConfig } from './services/model-config-transfer.js';
@@ -145,6 +145,8 @@ import { importCharacterCard, listCharacterCardPromptSummaries, MAX_CHARACTER_CA
 import { createConfiguredChat, parseChatCreationOptions, startPromptChat } from './services/chat-creation.js';
 import { createUserPromptWithSelection } from './services/prompts.js';
 import { registerThemeAiRoutes } from './services/theme-ai.js';
+import { assistantResponse, desktopConsultation } from './services/settings-assistant.js';
+import { adminAssistantCatalog, adminConsultation } from './services/admin-assistant.js';
 import { importSillyTavernPersonas, previewSillyTavernPersonas } from './services/persona-import.js';
 import { importSillyTavernChats, previewSillyTavernChats } from './services/sillytavern-chat-import.js';
 import { canUserReadRegisteredImage } from './services/media-access.js';
@@ -4596,6 +4598,8 @@ app.put('/api/v1/prompts/custom', (req: AuthedRequest, res) => {
 
 // AI prompt generation — uses user's preferred model (or auto PRO)
 registerThemeAiRoutes(app,accountIdFromRequest);
+app.post('/api/v1/settings/assistant', (req: AuthedRequest, res) =>
+  assistantResponse(req.body, res, signal => desktopConsultation(accountIdFromRequest(req), req.body, signal)));
 registerRuntimeServices(app,accountIdFromRequest);
 app.post('/api/v1/prompts/generate', async (req: AuthedRequest, res) => {
   const stream = utilityAiStream(req, res);
@@ -6630,22 +6634,30 @@ app.post('/internal/admin/api-keys', internalAuth, async (req, res) => {
   }
 });
 
+function apiKeyUsage(keyId: number) {
+  const models = db.prepare(
+    'SELECT model_id FROM model_overrides WHERE selected_api_key_id = ?'
+  ).all(keyId) as Array<{ model_id: string }>;
+  return [...new Set([
+    ...allModels(getModelSettings()).filter(m => m.apiKeyId === keyId && m.model).map(m => m.uniqueId),
+    ...models.map(m => m.model_id),
+    ...getImageGenerationApiKeyUsage(keyId),
+    ...getVectorMemoryApiKeyUsage(keyId),
+    ...decisionKeyUsage(keyId),
+    ...getTranscriptionApiKeyUsage(keyId),
+    ...(getCloudTtsSettings().apiKeyId === keyId ? ['OpenRouter TTS'] : []),
+    ...(getCloudTtsSettings('elevenlabs').apiKeyId === keyId ? ['ElevenLabs TTS'] : []),
+    ])];
+}
+
+app.get('/internal/admin/assistant', internalAuth, (_req, res) =>
+  res.set('Cache-Control', 'no-store').json(adminAssistantCatalog()));
+app.post('/internal/admin/assistant', internalAuth, (req, res) =>
+  assistantResponse(req.body, res, signal => adminConsultation(req.body, signal, apiKeyUsage)));
+
 app.get('/internal/admin/api-keys/:id/used-by', internalAuth, async (req, res) => {
   try {
-    const keyId = Number(req.params.id);
-    const models = db.prepare(
-      'SELECT model_id FROM model_overrides WHERE selected_api_key_id = ?'
-    ).all(keyId) as Array<{ model_id: string }>;
-    res.json({ models: [...new Set([
-      ...allModels(getModelSettings()).filter(m => m.apiKeyId === keyId && m.model).map(m => m.uniqueId),
-      ...models.map(m => m.model_id),
-      ...getImageGenerationApiKeyUsage(keyId),
-      ...getVectorMemoryApiKeyUsage(keyId),
-      ...decisionKeyUsage(keyId),
-      ...getTranscriptionApiKeyUsage(keyId),
-      ...(getCloudTtsSettings().apiKeyId === keyId ? ['OpenRouter TTS'] : []),
-      ...(getCloudTtsSettings('elevenlabs').apiKeyId === keyId ? ['ElevenLabs TTS'] : []),
-    ])] });
+    res.json({ models: apiKeyUsage(Number(req.params.id)) });
   } catch (error: any) {
     res.status(500).json({ error: error.message || 'internal_error' });
   }
@@ -6787,15 +6799,17 @@ app.get('/api/v1/models', (req: AuthedRequest, res) => {
   let modelSelectionReset = chats.reset;
   let preferredModel = user?.preferred_model || null;
   if (preferredModel && !availableIds.has(preferredModel)) {
-    db.prepare('UPDATE users SET preferred_model = NULL WHERE id = ? AND preferred_model = ?')
-      .run(userId, preferredModel);
+    if (!isManualModelPaused(preferredModel)) {
+      db.prepare('UPDATE users SET preferred_model = NULL WHERE id = ? AND preferred_model = ?')
+        .run(userId, preferredModel);
+      modelSelectionReset = true;
+    }
     preferredModel = null;
-    modelSelectionReset = true;
   }
   const subagentModel = user?.subagent_mode && user.subagent_mode !== 'auto'
     ? user.subagent_mode
     : null;
-  if (subagentModel && !availableIds.has(subagentModel)) {
+  if (subagentModel && !availableIds.has(subagentModel) && !isManualModelPaused(subagentModel)) {
     db.prepare("UPDATE users SET subagent_mode = 'auto' WHERE id = ? AND subagent_mode = ?")
       .run(userId, subagentModel);
     modelSelectionReset = true;
@@ -6831,7 +6845,8 @@ app.get('/api/v1/subagents/catalog', (req: AuthedRequest, res) => {
 app.get('/api/v1/user/subagent-model', (req: AuthedRequest, res) => {
   const userId = accountIdFromRequest(req);
   const user = getUserById(userId);
-  return res.json({ subagent_model: user?.subagent_mode && user.subagent_mode !== 'auto' ? user.subagent_mode : null });
+  const model = user?.subagent_mode;
+  return res.json({ subagent_model: model && model !== 'auto' && !isManualModelPaused(model) ? model : null });
 });
 
 app.put('/api/v1/user/subagent-model', (req: AuthedRequest, res: any) => {

@@ -10,7 +10,7 @@ import { inspectBrowserScreenshot } from './browser-screenshot.js';
 import { finishTaskTool, parseTaskCompletion, type TaskCompletion } from './task-completion.js';
 import { randomUUID, createHash } from 'node:crypto';
 import { commandOutputId, sshOutput, type ConsoleTail } from './command-output.js';
-import { getModelSettings, modelApiKey, type ConfiguredModel } from './model-settings.js';
+import { getModelSettings, isManualModelPaused, modelApiKey, type ConfiguredModel } from './model-settings.js';
 import { createChatGptClient, chatGptConnectionForClient, chatGptCompletion, CHATGPT_REASONING_LEVELS } from './chatgpt-responses.js';
 import { getChatGptConnection, withChatGptActor } from './chatgpt-connections.js';
 import { withModelActor, currentModelActor, canUseModel, assertModelAccess, registerModelAccessClient } from './model-access.js';
@@ -351,6 +351,7 @@ type LiteProvider = {
 };
 
 type ManualModelEntry = {
+  allowAutoFallback?: boolean;
   id: string;
   apiModelName: string;
   name: string;
@@ -390,6 +391,17 @@ let LITE_PROVIDERS: LiteProvider[] = [];
 let VISION_PROVIDERS: { pro: LiteProvider[]; lite: LiteProvider[] } = { pro: [], lite: [] };
 let MANUAL_MODELS: ManualModelEntry[] = [];
 let MANUAL_MODELS_MAP = new Map<string, ManualModelEntry>();
+
+// Keep the route and card identity even when several lists share one billing ID.
+let assistantModels = new Map<string, ManualModelEntry>();
+export function adminAssistantModels() {
+  return [...assistantModels].filter(([, m]) => canUseModel(m.id, { isAdmin: true }, m.client))
+    .map(([id, m]) => ({ id, name: m.name }));
+}
+export function adminAssistantModel(id: string) {
+  const m = assistantModels.get(id);
+  return m && canUseModel(m.id, { isAdmin: true }, m.client) ? m : undefined;
+}
 
 // ── OpenRouter provider monitoring registration ────────────────────────────
 // All Manual/Pro/Lite/Vision entries whose baseURL is OpenRouter are exposed
@@ -491,7 +503,7 @@ export function resolveSubagentModelPolicy(user: Pick<UserRecord, 'id' | 'is_adm
   if (manualModel && !canUseModel(manualModel.id, actor, manualModel.client)) {
     throw new Error('model_access_denied');
   }
-  const modelSelectionReset = modelId !== null && manualModel === undefined;
+  const modelSelectionReset = modelId !== null && manualModel === undefined && !isManualModelPaused(modelId);
   if (modelSelectionReset) {
     // Keep a newer selection made concurrently from another client.
     db.prepare("UPDATE users SET subagent_mode = 'auto' WHERE id = ? AND subagent_mode = ?")
@@ -626,12 +638,19 @@ let LITE_MODEL_SUPPORTS_VISION = false;
 
 export function refreshConfiguredModels() {
   const usable = (m: ConfiguredModel) => {
+    if (m.paused) return false;
     if (m.auth !== 'chatgpt') return Boolean(m.apiKeyId);
     try { return Boolean(m.chatGptConnectionId && getChatGptConnection(m.chatGptConnectionId)); } catch { return false; }
   };
+  const choices = new Map<string, ManualModelEntry>();
   const configuredClient = (m: ConfiguredModel, route: string) => {
     const client = m.auth === 'chatgpt' ? createChatGptClient(m.chatGptConnectionId!) : createOpenAIClient(modelApiKey(m.apiKeyId), m.baseUrl, m.proxyUrl || '');
     registerModelAccessClient(client, m.id, route);
+    if (m.supportsTools !== false) choices.set(route + ':' + m.id, {
+      id: m.uniqueId, apiModelName: m.model, name: (m.name || m.model) + ' · ' + route.toUpperCase(),
+      description: '', client, baseURL: m.baseUrl, supportsVision: Boolean(m.supportsVision),
+      supportsTools: true, adminOnly: true, allowAutoFallback: false,
+    });
     return client;
   };
   const settings = getModelSettings();
@@ -642,7 +661,8 @@ export function refreshConfiguredModels() {
   }));
   const pro = providers(settings.proModels, 'pro');
   const lite = providers(settings.liteModels, 'lite');
-  const vision = settings.visionModel.model ? providers([settings.visionModel], 'vision-pro') : pro;
+  const vision = settings.visionModel.model && !settings.visionModel.paused ? providers([settings.visionModel], 'vision-pro') : pro;
+  const visionLite = settings.visionLiteModels?.filter(model => !model.paused);
   const manual: ManualModelEntry[] = settings.manualModels.filter(usable).map(m => ({
     id: m.uniqueId, apiModelName: m.model, name: m.name || m.model, description: m.description || '',
     client: configuredClient(m, 'manual'), baseURL: m.baseUrl,
@@ -650,9 +670,10 @@ export function refreshConfiguredModels() {
   }));
   PRO_PROVIDERS = pro;
   LITE_PROVIDERS = lite;
-  VISION_PROVIDERS = { pro: vision, lite: settings.visionLiteModels?.length ? providers(settings.visionLiteModels, 'vision-lite') : vision };
+  VISION_PROVIDERS = { pro: vision, lite: visionLite?.length ? providers(visionLite, 'vision-lite') : vision };
   MANUAL_MODELS = manual;
   MANUAL_MODELS_MAP = new Map(manual.map(m => [m.id, m]));
+  assistantModels = choices;
   PRO_MODEL_SUPPORTS_VISION = settings.proSupportsVision;
   LITE_MODEL_SUPPORTS_VISION = settings.liteSupportsVision;
   KNOWN_UNIQUE_IDS.clear();
@@ -4082,7 +4103,7 @@ export const runCompletion = async (mode: 'pro' | 'lite' | 'vision-pro' | 'visio
         manualFallback: false,
       };
     } catch (err: any) {
-      if (isAbortError(err) || isContextOverflow(err)) throw err;
+      if (manualModel.allowAutoFallback === false || isAbortError(err) || isContextOverflow(err)) throw err;
       console.warn(`[ai] manual model "${manualModel.apiModelName}" failed, falling back to auto`, err?.message || err);
       // Don't throw — fallback to normal routing
       // Continue execution below as if manualModel was not set
@@ -7648,8 +7669,9 @@ const sendMessageThroughAiInternal = async (
     modelSelectionReset = true;
   }
   // An explicit Auto is different from an absent (inherited) preference.
-  const preferredModelId = chatModels.model_id !== undefined
+  const requestedModelId = chatModels.model_id !== undefined
     ? chatModels.model_id : options?.preferredModel || user.preferred_model || null;
+  const preferredModelId = requestedModelId && isManualModelPaused(requestedModelId) ? null : requestedModelId;
   const selectedMainModelIsFree = preferredModelId
     ? calculateChargedTokens(0, preferredModelId).isFree
     : false;

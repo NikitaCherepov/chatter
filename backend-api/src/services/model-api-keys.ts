@@ -3,6 +3,7 @@ import { db } from '../db.js';
 import { getAuthPrincipal } from './accounts.js';
 import { getUserById } from './chats.js';
 import { getModelsCatalog } from './ai.js';
+import { isManualModelPaused } from './model-settings.js';
 
 type KeyRow = { id: number; owner_user_id: number; name: string; allowed_models_json: string; revoked_at: string | null };
 const hash = (raw: string) => crypto.createHash('sha256').update(raw).digest('hex');
@@ -16,20 +17,20 @@ export function modelsForApiOwner(id: number) {
   const owner = modelApiOwner(id);
   return owner ? getModelsCatalog(owner.is_admin === 1 || owner.role === 'admin', owner.id) : [];
 }
-function validateAllowedModels(ownerId: number, raw: unknown, allowEmpty = false) {
-  if (!Array.isArray(raw) || (!allowEmpty && !raw.length) || raw.length > 500 || raw.some(m => typeof m !== 'string')) throw new Error('invalid_models');
+function validateAllowedModels(ownerId: number, raw: unknown, current?: string[]) {
+  if (!Array.isArray(raw) || (!current && !raw.length) || raw.length > 500 || raw.some(m => typeof m !== 'string')) throw new Error('invalid_models');
   const models = [...new Set(raw as string[])];
   const available = new Set(modelsForApiOwner(ownerId).map(m => m.id));
-  if (models.some(m => !available.has(m))) throw new Error('model_not_available');
+  if (models.some(m => !available.has(m) && !(current?.includes(m) && isManualModelPaused(m)))) throw new Error('model_not_available');
   return models;
 }
 export function updateModelApiKeyModels(id: number, input: unknown) {
   if (!Number.isSafeInteger(id) || id <= 0) throw new Error('bad_key_id');
   if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).some(key => key !== 'models')) throw new Error('invalid_models');
-  const key = db.prepare('SELECT owner_user_id, revoked_at FROM model_api_keys WHERE id=?').get(id) as KeyRow | undefined;
+  const key = db.prepare('SELECT owner_user_id, allowed_models_json, revoked_at FROM model_api_keys WHERE id=?').get(id) as KeyRow | undefined;
   if (!key) throw new Error('key_not_found');
   if (key.revoked_at) throw new Error('key_revoked');
-  const models = validateAllowedModels(key.owner_user_id, (input as {models?: unknown}).models, true);
+  const models = validateAllowedModels(key.owner_user_id, (input as {models?: unknown}).models, JSON.parse(key.allowed_models_json));
   const result = db.prepare('UPDATE model_api_keys SET allowed_models_json=? WHERE id=? AND revoked_at IS NULL').run(JSON.stringify(models), id);
   if (!result.changes) throw new Error('key_revoked');
   return { id, models };

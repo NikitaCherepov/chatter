@@ -15,6 +15,7 @@ import { NewspaperFocusTransition } from './NewspaperFocusTransition';
 import { MassEffectPageTransition, type MassEffectPageTransitionState } from './MassEffectPageTransition';
 import { NewspaperMaterialProvider, type NewspaperMaterial } from './NewspaperMaterialContext';
 import { NewspaperMaterialRenderer } from './NewspaperMaterialRenderer';
+import { ReaderChatDock } from './ReaderChatDock';
 import { MarkdownRenderer } from '../MarkdownRenderer';
 import { clearNewspaperChat, getMessages, getNewspaperChat, keepNewspaperChat, sendChatTrigger, subscribeRoomEvents, type NewspaperChatContext } from '../../lib/api';
 import type { NewspaperIssue, NewspaperVisualStyle } from './types';
@@ -810,29 +811,11 @@ export function NewspaperReader({ issue, sourceIssueId, style, pageNumber, pageC
         onClick={() => navigatePage('next')}
       ><span className={s.readerPageTabContent}><b>›</b><small>{style === 'deusEx' ? 'NEXT' : style === 'massEffect' ? 'FWD' : t('tools.newspapers.reader.next')}</small></span></motion.button>}
     </AnimatePresence>
-    <AnimatePresence initial={false} mode="wait">{!chatOpen ? <motion.button
-      key="reader-chat-handle"
-      type="button"
-      className={s.readerChatHandle}
-      data-style={style}
-      aria-label={t('tools.newspapers.reader.openDiscussion')}
-      aria-expanded="false"
-      initial={{ opacity: 0, x: 44 }}
-      animate={{ opacity: 1, x: 0 }}
-      whileHover={{ x: -8 }}
-      exit={{ opacity: 0, x: 52 }}
-      transition={{ duration: .18, ease: 'easeOut' }}
-      onClick={() => setChatOpen(true)}
-    ><span>{style === 'deusEx' ? 'ANALYST' : style === 'massEffect' ? 'ASK EDI' : t('tools.newspapers.reader.discuss')}</span></motion.button> : <motion.aside
-      key="reader-chat-panel"
-      className={s.readerChatPanel}
-      data-style={style}
-      initial={{ opacity: 0, x: 350 }}
-      animate={{ opacity: 1, x: 0 }}
-      exit={{ opacity: 0, x: 350 }}
-      transition={{ duration: .24, ease: [0.22, 1, 0.36, 1] }}
-    >
-      <header><div><span>{style === 'deusEx' ? 'PICUS // ANALYST' : style === 'massEffect' ? 'ANN // ASSIST' : t('tools.newspapers.reader.discussion')}</span><strong>{material?.title || issue.document.title}</strong></div><button type="button" className={s.readerChatClose} onClick={() => setChatOpen(false)}>{t('common.close')}</button></header>
+    <ReaderChatDock open={chatOpen} onOpen={() => setChatOpen(true)} onClose={() => setChatOpen(false)}
+      skin={style} label={t('tools.newspapers.reader.openDiscussion')}
+      handle={style === 'deusEx' ? 'ANALYST' : style === 'massEffect' ? 'ASK EDI' : t('tools.newspapers.reader.discuss')}
+      caption={style === 'deusEx' ? 'PICUS // ANALYST' : style === 'massEffect' ? 'ANN // ASSIST' : t('tools.newspapers.reader.discussion')}
+      title={material?.title || issue.document.title}>
       <div className={s.readerChatMessages}>{chatMessages.map(message => <div key={message.id} data-role={message.role}>{message.role === 'assistant' ? <MarkdownRenderer content={message.text} className={s.readerMarkdown} onImageClick={src => setViewerImage({ src })}/> : message.text}</div>)}{chatBusy && <div data-role="assistant" data-streaming={chatStreaming ? undefined : 'pending'}><MarkdownRenderer content={chatStreaming || '…'} className={s.readerMarkdown} onImageClick={src => setViewerImage({ src })}/></div>}</div>
       <div className={s.readerChatComposer}>
         <div className={s.readerChatMenuWrap} data-reader-chat-menu>
@@ -861,7 +844,7 @@ export function NewspaperReader({ issue, sourceIssueId, style, pageNumber, pageC
         </div>
         <form onSubmit={event => { event.preventDefault(); void sendReaderMessage(); }}><textarea value={chatDraft} onChange={event => setChatDraft(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void sendReaderMessage(); } }} placeholder={material ? t('tools.newspapers.reader.askMaterial') : t('tools.newspapers.reader.askIssue')} rows={3} disabled={readerChatId === null}/><button type="submit" disabled={!chatDraft.trim() || chatBusy || readerChatId === null}>{t('common.send')}</button></form>
       </div>
-    </motion.aside>}</AnimatePresence>
+    </ReaderChatDock>
     {SHOW_READER_CHROME && <header className={s.toolbar}><div className={s.issueMeta}><strong>{t('tools.newspapers.issueNumber', { number: issue.issue_number })}</strong><span>{pageNumber} / {pageCount}</span></div><div className={s.styleSelect}><Select options={styleOptions} value={style} onChange={value=>onStyleChange(value as NewspaperVisualStyle)} maxVisibleItems={4}/></div><div className={s.toolbarActions}><div className={s.zoomControls}><button type="button" onClick={()=>applyZoom(zoom-ZOOM_STEP)} disabled={zoom<=ZOOM_MIN} aria-label={t('tools.newspapers.reader.zoomOut')}>−</button><button type="button" className={s.zoomValue} onClick={fitToWindow} title={t('tools.newspapers.reader.fitToWindow')}>{zoom}%</button><button type="button" onClick={()=>applyZoom(zoom+ZOOM_STEP)} disabled={zoom>=ZOOM_MAX} aria-label={t('tools.newspapers.reader.zoomIn')}>+</button></div><nav className={s.navigation}><button type="button" onClick={onPrevious} disabled={!canGoPrevious} aria-label={previousLabel}>‹</button><button type="button" onClick={onNext} disabled={!canGoNext} aria-label={nextLabel}>›</button><button type="button" onClick={onClose} aria-label={closeLabel}>×</button></nav></div></header>}
     <div className={`${s.viewport} ${dragging ? s.viewportDragging : ''}`} data-style={style} ref={viewportRef} onPointerDown={startDragging} onPointerMove={moveDragging} onPointerUp={stopDragging} onPointerCancel={stopDragging} onDragStart={event=>event.preventDefault()}>
       <motion.div ref={pageRef} className={s.zoomLayer} style={{zoom:zoom/100} as React.CSSProperties} key={`${issue.id}-${style}-${material ? `${material.kind}-${material.id}` : 'issue'}`} initial={false}><NewspaperImageViewerProvider onOpen={(src, title) => setViewerImage({ src, title })}><NewspaperMaterialProvider onOpen={nextMaterial => focusMaterial(nextMaterial)}>{material ? <NewspaperMaterialRenderer material={material} issue={issue} style={style}/> : <TemplateRenderer issue={issue} style={style}/>}</NewspaperMaterialProvider></NewspaperImageViewerProvider></motion.div>

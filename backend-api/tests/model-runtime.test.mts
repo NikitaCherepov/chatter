@@ -64,6 +64,9 @@ try {
   ai.refreshConfiguredModels();
   assert.equal(ai.resolveManualModel('runtime-manual', false), undefined);
   assert.equal(ai.resolveManualModel('runtime-manual', true).supportsTools, false);
+  assert.equal(ai.adminAssistantModel('manual:manual-card'), undefined, 'assistant requires tool support');
+  assert.ok(ai.adminAssistantModels().some(m => m.id === 'pro:' + initial.proModels[0].id));
+  assert.ok(!JSON.stringify(ai.adminAssistantModels()).includes('runtime-key-two'));
   assert.equal(ai.getModelsCatalog(true)[0].supports_vision, true);
   const { getChatMemorySettings, updateChatMemorySettings } = await import('../src/services/memory-foundation.js');
   db.prepare("INSERT INTO users (id, name, status, is_admin, feature_flags) VALUES (101, 'Test owner', 'approved', 1, ?)").run(JSON.stringify({ disable_prompt_injection_protection: true }));
@@ -120,6 +123,48 @@ try {
     const stored = db.prepare("SELECT content FROM chat_messages WHERE chat_id = ?").all(chatId) as any[];
     assert.ok(stored.every(row => !row.content.includes('[ARCHIVED MEMORY CONTEXT]')));
   } finally { VectorMemoryService.search = originalSearch; }
+  updateChatMemorySettings(101, chatId, { automatic_memory: 0 });
+  const { getChatModels, listChatModels, setChatModel } = await import('../src/services/chat-models.js');
+  const active = config.getModelSettings();
+  const manual = active.manualModels[0];
+  const pro = active.proModels[0];
+  const lite = active.liteModels[0];
+  const fallbackPro = { ...pro, id: 'fallback-pro', uniqueId: 'fallback-pro', model: 'fallback-pro-model' };
+  const fallbackLite = { ...lite, id: 'fallback-lite', uniqueId: 'fallback-lite', model: 'fallback-lite-model' };
+  const vision = { ...pro, id: 'vision', uniqueId: 'vision', model: 'vision-model' };
+  const visionLite = { ...lite, id: 'vision-lite', uniqueId: 'vision-lite', model: 'vision-lite-model' };
+  setChatModel(101, chatId, 'model_id', manual.uniqueId);
+  const pause = { paused: true };
+  config.updateModelSettings({
+    proModels: [{ ...pro, ...pause }, fallbackPro],
+    liteModels: [{ ...lite, ...pause }, fallbackLite],
+    manualModels: [{ ...manual, ...pause }],
+    visionModel: { ...vision, ...pause },
+    visionLiteModels: [{ ...visionLite, ...pause }],
+  });
+  ai.refreshConfiguredModels();
+  assert.equal(config.publicModelSettings().manualModels[0].paused, true);
+  assert.equal(ai.adminAssistantModel('pro:' + pro.id), undefined);
+  assert.equal(ai.adminAssistantModel('pro:' + fallbackPro.id)?.apiModelName, fallbackPro.model);
+  assert.equal(ai.getModelsCatalog(true, 101).some(m => m.id === manual.uniqueId), false);
+  assert.equal(getChatModels(101, chatId).model_id, null);
+  assert.equal(listChatModels(101, new Set()).reset, false);
+  assert.equal((await ai.runCompletion('pro', payload)).usedUniqueId, fallbackPro.uniqueId);
+  assert.equal((await ai.runCompletion('lite', payload)).usedUniqueId, fallbackLite.uniqueId);
+  assert.equal((await ai.runCompletion('vision-pro', payload)).usedUniqueId, fallbackPro.uniqueId);
+  assert.equal((await ai.runCompletion('vision-lite', payload)).usedUniqueId, fallbackPro.uniqueId);
+  await ai.sendMessageThroughAi(101, 'Paused model', chatId, sendOptions);
+  assert.equal(requests.at(-1).model, fallbackPro.model);
+  config.updateModelSettings({
+    proModels: [{ ...pro, paused: false }, fallbackPro], manualModels: [{ ...manual, paused: false }],
+    visionModel: { ...vision, paused: false }, visionLiteModels: [{ ...visionLite, paused: false }],
+  });
+  ai.refreshConfiguredModels();
+  assert.equal(getChatModels(101, chatId).model_id, manual.uniqueId);
+  assert.equal((await ai.runCompletion('vision-pro', payload)).usedUniqueId, vision.uniqueId);
+  assert.equal((await ai.runCompletion('vision-lite', payload)).usedUniqueId, visionLite.uniqueId);
+  await ai.sendMessageThroughAi(101, 'Resumed model', chatId, sendOptions);
+  assert.equal(ai.resolveManualModel(manual.uniqueId, true, 101)?.apiModelName, requests.at(-1).model);
   config.updateModelSettings({ proModels: [] });
   ai.refreshConfiguredModels();
   await assert.rejects(() => ai.runCompletion('pro', payload), /pro_model_not_configured/);

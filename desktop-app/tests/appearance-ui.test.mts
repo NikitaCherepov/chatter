@@ -149,6 +149,7 @@ import chat from ${modulePath('pages/ChatPage.module.scss')};
 import ${modulePath('global.scss')};
 window.newAppearance=newAppearance;window.previewAppearance=previewAppearance;window.appearanceColors=appearanceColors;window.contrastRatio=contrastRatio;window.light=()=>setThemePreference("light");
 window.messageViewport=()=>document.querySelector('.'+chat.messages);
+window.chatPanel=()=>window.messageViewport().closest('.'+chat.main);
 window.libraryPart=key=>document.querySelector('[data-chat-list] .'+chat[key]);
 window.notebookList=()=>document.querySelector('.'+notebook.notesList);
 window.testAccount=1;window.testDb={};window.layoutDb={};window.forceOldThemeServer=true;
@@ -226,7 +227,7 @@ function Conversation({mode='floating'}={}){
  window.prependMessage=()=>setItems(prev=>[{id:-10,content:'Earlier message'},...prev]);
  window.switchChat=()=>setChatId(id=>id+1);
  window.setConversation=setItems;
- return <><ChatMessagesScroll ref={ref} className={chat.messages} contentClassName={chat.messagesContent} resetKey={chatId} virtualize>
+ return <><div className={chat.messageViewport}><ChatMessagesScroll ref={ref} className={chat.messages} contentClassName={chat.messagesContent} resetKey={chatId} virtualize>
   {items.map(item=><VirtualMessage id={item.id} key={item.id} revision={item}>
    <div data-message-id={item.id} className={chat.messageGroup+' '+(item.role==='user'?chat.messageGroupUser:'')}>
     <div data-message-layout className={chat.messageLayout}>
@@ -239,7 +240,7 @@ function Conversation({mode='floating'}={}){
     </div>
    </div>
   </VirtualMessage>)}
- </ChatMessagesScroll><ChatComposerDock mode={mode}><div className={chat.composerWrap}>
+ </ChatMessagesScroll></div><ChatComposerDock mode={mode}><div className={chat.composerWrap}>
  {extra==='image'&&<div className={chat.imagePreviews}><div style={{height:56,width:56}}>Image</div></div>}
  <ChatComposerRow><div data-composer-frame className={chat.composerBody}><div className={chat.composerReview}>
  {(extra==='card'||extra==='large')&&<ConfirmationCard id="dock-check" title="Confirmation" actions={<button>Apply</button>}><div style={{height:extra==='large'?1200:120}}>Review</div></ConfirmationCard>}
@@ -494,12 +495,12 @@ app.whenReady().then(async()=>{
  // This fixture gives the conversation 52% of the window. Leave room for both side widgets.
  win.setContentSize(1800,1000);
  await until('document.querySelector("[data-widget-dock=composer-left]").offsetWidth>=64');
- const dockMetrics=()=>js('(()=>{const v=window.messageViewport(),dock=document.querySelector("[data-chat-composer-dock]"),input=dock.querySelector("textarea"),last=[...document.querySelectorAll("[data-message-id]")].at(-1);return {height:v.clientHeight,bottom:v.getBoundingClientRect().bottom,dockTop:dock.getBoundingClientRect().top,inputBottom:input.getBoundingClientRect().bottom,reserve:parseFloat(v.parentElement.style.getPropertyValue("--chat-composer-height")),lastBottom:last.getBoundingClientRect().bottom,background:getComputedStyle(v).backgroundImage};})()');
- await until('parseFloat(window.messageViewport().parentElement.style.getPropertyValue("--chat-composer-height"))>0');
+ const dockMetrics=()=>js('(()=>{const v=window.messageViewport(),dock=document.querySelector("[data-chat-composer-dock]"),input=dock.querySelector("textarea"),last=[...document.querySelectorAll("[data-message-id]")].at(-1);return {height:v.clientHeight,bottom:v.getBoundingClientRect().bottom,dockTop:dock.getBoundingClientRect().top,inputBottom:input.getBoundingClientRect().bottom,reserve:parseFloat(window.chatPanel().style.getPropertyValue("--chat-composer-height")),lastBottom:last.getBoundingClientRect().bottom,background:getComputedStyle(v).backgroundImage};})()');
+ await until('parseFloat(window.chatPanel().style.getPropertyValue("--chat-composer-height"))>0');
  const initialDock=await dockMetrics();
  for(const kind of ['image','card','large','none']){
   await js('window.setComposerExtra('+JSON.stringify(kind)+')');
-  await until('Math.abs(parseFloat(window.messageViewport().parentElement.style.getPropertyValue("--chat-composer-height"))-document.querySelector("[data-chat-composer-dock]").getBoundingClientRect().height)<1');
+  await until('Math.abs(parseFloat(window.chatPanel().style.getPropertyValue("--chat-composer-height"))-document.querySelector("[data-chat-composer-dock]").getBoundingClientRect().height)<1');
   await sleep(100);
   const next=await dockMetrics();assert.equal(next.height,initialDock.height,'extras must not shrink message viewport');
   const [frame,left,right]=await js('["[data-composer-frame]","[data-widget-dock=composer-left]","[data-widget-dock=composer-right]"].map(selector=>{const {top,bottom}=document.querySelector(selector).getBoundingClientRect();return [top,bottom]})');
@@ -639,7 +640,7 @@ app.whenReady().then(async()=>{
 
  // A mid-grey fill previously jumped from 80% to 100%. Check the actual CSS
  // and captured pixels, so an opaque ancestor/child cannot hide behind a rgba assertion.
- await js('(()=>{const p=window.newAppearance("alpha-regression");p.light.surface=p.dark.surface="#777777";p.materials={panels:{opacity:0.8,blur:16,shadow:"soft",border:"subtle"},composer:{opacity:0.8,blur:16,shadow:"soft",border:"subtle"}};window.previewAppearance(p);const bg=document.createElement("div");bg.id="alpha-backdrop";bg.style.cssText="position:absolute;z-index:1;bottom:0;left:0;right:0;height:220px;background:rgb(255,0,0);pointer-events:none";window.messageViewport().parentElement.append(bg);})()');
+ await js('(()=>{const p=window.newAppearance("alpha-regression");p.light.surface=p.dark.surface="#777777";p.materials={panels:{opacity:0.8,blur:16,shadow:"soft",border:"subtle"},composer:{opacity:0.8,blur:16,shadow:"soft",border:"subtle"}};window.previewAppearance(p);const bg=document.createElement("div");bg.id="alpha-backdrop";bg.style.cssText="position:absolute;z-index:1;bottom:0;left:0;right:0;height:220px;background:rgb(255,0,0);pointer-events:none";window.chatPanel().append(bg);})()');
  await until('document.documentElement.dataset.appearance==="alpha-regression"');
  const actualFill=await js('getComputedStyle(document.querySelector("[data-chat-composer-dock] textarea").parentElement).backgroundColor');
  assert.ok(/rgba\(119, 119, 119, 0\.8\)/.test(actualFill),actualFill);
@@ -725,11 +726,18 @@ app.whenReady().then(async()=>{
  await js('window.previewAppearance({...window.newAppearance("still"),motion:{preset:"none",duration:0,distance:0,scale:1,easing:"ease-out"}});window.appendMessage()');
  await until('document.querySelectorAll("[data-message-id]").length===3');
  assert.equal(await js('window.animationCount'), startCount+2, 'explicitly disabled motion must be respected');
- await js('window.previewAppearance(null)');
+ // A themed send still flies. The wallpaper wrapper has no box of its own.
  await js('document.querySelector("[data-chat-composer-dock] textarea").value="Switch";window.clickText("Send")');
  await until('!!document.querySelector("[data-send-flight]")');
+ const landingError=await js('(()=>{'+
+   'const copy=document.querySelector("[data-send-flight]");'+
+   'const target=Array.from(document.querySelectorAll("[data-sent-text]")).at(-1);'+
+   'copy.getAnimations().forEach(animation=>animation.finish());'+
+   'return Math.abs(copy.getBoundingClientRect().left-target.getBoundingClientRect().left);})()');
+ assert.ok(landingError<1,'the travelling copy should land on the outgoing bubble');
  await js('window.switchChat()');
  await until('!document.querySelector("[data-send-flight]")');
+ await js('window.previewAppearance(null)');
  console.log('PASS: native first send and reply, acknowledgements, streamed tokens, explicit no-motion profile');
  // Account changes and logout retain the shared selection, library and preview.
  await js('window.electronAPI.localAppearance({action:"change",command:{action:"activate",id:window.testDb[1].profiles[0].id}}).then(()=>window.emitThemeChange())');
@@ -863,7 +871,7 @@ app.whenReady().then(async()=>{
  assert.ok(await js('window.originalList.getBoundingClientRect().left>window.messageViewport().getBoundingClientRect().left'));
  assert.equal(await js('window.layoutDb[2]'),undefined,'preview must not write settings');
  await until('Math.abs(window.messageViewport().scrollHeight-window.messageViewport().clientHeight-window.messageViewport().scrollTop)<=4');
- assert.equal(await js('window.messageViewport().parentElement.style.getPropertyValue("--chat-composer-height")'),'');
+ assert.equal(await js('window.chatPanel().style.getPropertyValue("--chat-composer-height")'),'');
  await js('window.clickText("К настройкам")');
  await until('document.querySelector("#layout-editor-fixture input")?.value==="Wide layout"');
  assert.equal(await js('document.querySelector("[data-layout-side]").dataset.layoutSide'),'left');

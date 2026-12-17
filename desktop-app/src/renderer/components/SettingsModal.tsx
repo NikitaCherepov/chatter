@@ -59,6 +59,7 @@ import { AvatarImage } from './AvatarImage';
 import { Icon } from './Icon';
 import { ConfirmDialog } from './ConfirmDialog';
 import { SettingsNavigation } from './SettingsNavigation';
+import { SettingsAssistant } from './SettingsAssistant';
 import type { SettingsSection as Section, SettingsSearchResult } from '../lib/settings-navigation';
 import { useSettingsSearchTarget } from '../lib/useSettingsSearchTarget';
 import { APP_SETTINGS_CHANGED, saveAppLanguage, saveAppLocalSetting, saveAppUiSettings, setAppZoomPercent,
@@ -269,6 +270,11 @@ export function SettingsModal({
     selectTarget();
   };
   const { panelRef, selectTarget, unavailable } = useSettingsSearchTarget(section);
+  const selectSettingsSection = (next: Section, result?: SettingsSearchResult) => {
+    if (next !== section) setImportedProfile(undefined);
+    setSection(next);
+    selectTarget(result);
+  };
   const appScope = JSON.stringify([api.API_BASE, user?.id]);
   const appScopeRef = useRef<string | null>(appScope); appScopeRef.current = appScope;
   useEffect(() => { appScopeRef.current = appScope; return () => { appScopeRef.current = null; }; }, [appScope]);
@@ -1879,13 +1885,15 @@ export function SettingsModal({
         exit="exit"
       />
       <motion.div
-        className={s.modal}
+        className={s.frame}
         onClick={(e) => e.stopPropagation()}
         variants={modalVariants}
         initial="hidden"
         animate="visible"
         exit="exit"
       >
+        {present && <SettingsAssistant key={appScope} section={section} isAdmin={isAdmin} onSelect={selectSettingsSection} />}
+        <div className={s.modal}>
         <motion.div className={s.header} variants={modalContentVariants}>
           <span className={s.title}>{t('settings.title')}</span>
           <span className={s.versionLabel}>v{(window as any).electronAPI?.appVersion || ''}</span>
@@ -1899,14 +1907,8 @@ export function SettingsModal({
 
         <motion.div className={s.body} variants={modalContentVariants}>
           <SettingsNavigation section={section} isAdmin={isAdmin} preloads={sectionPreloads}
-            searchEntries={[
-              ...(window.electronAPI?.platform === 'win32' ? [{ section: 'app' as const, key: 'settings.app.startAtLogin', relatedKeys: ['settings.app.startup'] }] : []),
-              ...(agentCatalogQuery.data?.agents.map(agent => ({ section: 'agents' as const, key: `subagent:${agent.id}`, label: agent.name, relatedText: [agent.description] })) ?? []),
-            ]} onSelect={(next, result) => {
-            if (next !== section) setImportedProfile(undefined);
-            setSection(next);
-            selectTarget(result);
-          }} />
+            searchEntries={agentCatalogQuery.data?.agents.map(agent => ({ section: 'agents' as const, key: `subagent:${agent.id}`, label: agent.name, relatedText: [agent.description] }))}
+            onSelect={selectSettingsSection} />
           <div className={s.settingsContent}>
             {unavailable && <div className={s.searchNotice} role="status">{t('settings.navigation.hiddenField')}</div>}
             <div className={s.settingsPanelHost} ref={panelRef}>
@@ -3073,6 +3075,7 @@ export function SettingsModal({
             </div>
           </div>
         </motion.div>
+        </div>
       </motion.div>
 
       <AnimatePresence>

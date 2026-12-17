@@ -2999,6 +2999,23 @@ async function handleRequest(req, res, localControl = false) {
     const body = req.method === 'PUT' ? JSON.stringify(await readJson(req)) : undefined;
     return sendJson(res, 200, await backendInternalRequest('/internal/admin/themes/settings', { method: req.method, body }));
   }
+  if (pathname === '/api/assistant' && ['GET', 'POST'].includes(req.method)) {
+    const connection = new AbortController();
+    res.once('close', () => connection.abort());
+    res.setHeader('Cache-Control', 'no-store');
+    const body = req.method === 'POST' ? JSON.stringify(await readJson(req, 1024 * 1024)) : undefined;
+    try {
+      const result = await backendInternalRequest('/internal/admin/assistant', {
+        method: req.method, body, signal: connection.signal, timeoutMs: 125000,
+      });
+      if (!res.destroyed) return sendJson(res, 200, result);
+    } catch (error) {
+      if (!res.destroyed) return sendJson(res, error.status || 502, {
+        error: error.status ? error.message : 'assistant_failed',
+      });
+    }
+    return;
+  }
   if (pathname === '/api/model-settings' && req.method === 'PUT') {
     const body = await readJson(req, 2 * 1024 * 1024);
     return sendJson(res, 200, await backendInternalRequest('/internal/admin/model-settings', { method: 'PUT', body: JSON.stringify(body) }));

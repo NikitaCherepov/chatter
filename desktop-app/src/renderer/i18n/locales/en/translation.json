@@ -969,6 +969,15 @@
     }
   },
   "settings": {
+    "assistant": {
+      "title": "Settings assistant",
+      "short": "Assistant",
+      "hint": "Ask where to find a setting or how it works.",
+      "prompt": "Ask about settings",
+      "waiting": "Getting an answer…",
+      "failed": "The settings assistant couldn’t answer. Try sending your question again.",
+      "showTarget": "Show {{target}}"
+    },
     "navigation": {
       "search": "Find a setting",
       "clear": "Clear search",

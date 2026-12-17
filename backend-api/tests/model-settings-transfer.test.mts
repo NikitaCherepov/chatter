@@ -42,6 +42,7 @@ try {
   process.env.TIMEWEB_MODEL = 'old-env-must-not-return';
   assert.equal(settings.getModelSettings().proModels[0].model, 'model-one');
   setModelProvider('stable-one', { providerKind: 'openrouter', openrouterProviderSlug: 'deepinfra', coefficient: 1.3, pricingMode: 'manual', inputPricePerMillion: 0.9, outputPricePerMillion: 1.8, contextLength: 120000 });
+  settings.updateModelSettings({ manualModels: [{ ...initial.manualModels[0], paused: true }] });
   const exported = transfer.exportModelConfig(true);
   assert.equal(exported.keys[0].key, 'test-secret-original');
   assert.equal(exported.models[0].billing.inputPricePerMillion, 0.9);
@@ -107,7 +108,12 @@ try {
   assert.equal(restored.proModels[0].apiKeyId, initial.proModels[0].apiKeyId);
   assert.equal(getModelOverride('stable-one').input_price_per_million, 0.9);
   assert.equal(restored.manualModels[0].supportsTools, false);
+  assert.equal(restored.manualModels[0].paused, true);
   assert.equal(restored.visionModel.model, 'vision-one');
   assert.equal(restored.proSupportsVision, true);
+  const sharedCard = exported.models.find(model => model.uniqueId === 'stable-one')!;
+  assert.equal(transfer.importModelConfig({ ...exported, models: [{ ...sharedCard, roles: ['manual'], paused: true }] }).added, 1);
+  assert.equal(settings.getModelSettings().manualModels.at(-1)?.paused, true);
+  assert.equal(settings.getModelSettings().proModels[0].paused, undefined);
   console.log('model-settings-transfer tests passed');
 } finally { db.close(); fs.rmSync(directory, { recursive: true, force: true }); }

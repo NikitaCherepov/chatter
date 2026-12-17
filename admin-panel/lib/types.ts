@@ -1,4 +1,5 @@
 export type ProviderModelConfig = {
+  paused?: boolean;
   accessMode?: 'all' | 'admins' | 'selected';
   allowedUserIds?: number[];
   adminOnly?: boolean;
@@ -155,6 +156,7 @@ export type Settings = {
   proModels: ProviderModelConfig[];
   liteModels: ProviderModelConfig[];
   visionModel: ProviderModelConfig;
+  visionLiteModels?: ProviderModelConfig[];
   manualModels: ManualModelConfig[];
   pinecone: PineconeSettings;
   webSearch: WebSearchSettings;

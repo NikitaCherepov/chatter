@@ -17,16 +17,25 @@
   pointer-events: none;
 }
 
-.modal {
-  background-color: var(--bg-primary);
-  border-radius: var(--appearance-radius, 12px);
-  box-shadow: var(--shadow-modal);
+.frame {
+  position: relative;
+  --handle-width: clamp(30px, 5vw, 42px);
+  --settings-nav-width: 236px;
+  @media (max-width: 680px) { --settings-nav-width: 176px; }
   width: 82vw;
   min-width: 480px;
   max-width: 1020px;
   height: 75vh;
   min-height: 360px;
   max-height: 800px;
+}
+
+.modal {
+  background-color: var(--bg-primary);
+  border-radius: var(--appearance-radius, 12px);
+  box-shadow: var(--shadow-modal);
+  height: 100%;
+  z-index: 2;
   display: flex;
   flex-direction: column;
   position: relative;
@@ -65,6 +74,7 @@
 }
 
 .body {
+  position: relative;
   flex: 1;
   display: flex;
   min-height: 0;
@@ -1172,7 +1182,13 @@
   line-height: 1.5;
 }
 @media (max-width: 680px) {
-  .modal { width: calc(100vw - 24px); min-width: 0; height: calc(100dvh - 24px); min-height: 0; }
+  .frame {
+    width: calc(100vw - 24px - var(--handle-width));
+    margin-left: var(--handle-width);
+    min-width: 0;
+    height: calc(100dvh - 24px);
+    min-height: 0;
+  }
   .settingsPanelHost > .panel { padding: calc(18px * var(--appearance-density, 1)) calc(16px * var(--appearance-density, 1)); }
 }
 

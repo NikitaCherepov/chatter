@@ -1,5 +1,6 @@
 import { db } from '../db.js';
 import { getChatMemorySettings } from './memory-foundation.js';
+import { getModelSettings, isManualModelPaused } from './model-settings.js';
 
 // Missing field = inherit, explicit null = Auto, string = pinned value.
 export type ChatModelPreferences = { model_id?: string | null; reasoning_level?: string | null };
@@ -13,8 +14,10 @@ function preferences(row?: Row): ChatModelPreferences {
 }
 
 export function getChatModels(userId: number, chatId: number) {
-  return preferences(db.prepare('SELECT model_override, reasoning_override FROM chat_memory_settings WHERE user_id = ? AND chat_id = ?')
-    .get(userId, chatId) as Row | undefined);
+  const row = db.prepare('SELECT model_override, reasoning_override FROM chat_memory_settings WHERE user_id = ? AND chat_id = ?')
+    .get(userId, chatId) as Row | undefined;
+  if (row?.model_override && isManualModelPaused(row.model_override)) row.model_override = '';
+  return preferences(row);
 }
 
 // Send only exceptions with the existing catalogue. Switching panes needs no network round trip.
@@ -25,12 +28,16 @@ export function listChatModels(userId: number, available: Set<string>) {
     AND (c.user_id = s.user_id OR EXISTS (SELECT 1 FROM chat_members m WHERE m.chat_id = s.chat_id AND m.user_id = s.user_id))`)
     .all(userId) as Row[];
   const result: Record<number, ChatModelPreferences> = {};
+  const paused = new Set(getModelSettings().manualModels.filter(model => model.paused).map(model => model.uniqueId));
   let reset = false;
   for (const row of rows) {
     if (row.model_override && !available.has(row.model_override)) {
-      clearUnavailableChatModel(userId, row.chat_id, row.model_override);
-      row.model_override = null;
-      reset = true;
+      if (paused.has(row.model_override)) row.model_override = '';
+      else {
+        clearUnavailableChatModel(userId, row.chat_id, row.model_override);
+        row.model_override = null;
+        reset = true;
+      }
     }
     result[row.chat_id] = preferences(row);
   }

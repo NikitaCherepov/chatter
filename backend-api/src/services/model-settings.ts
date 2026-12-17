@@ -8,7 +8,7 @@ export type ConfiguredModel = {
   auth?: 'api_key' | 'chatgpt'; chatGptConnectionId?: number | null;
   id: string; uniqueId: string; baseUrl: string; model: string; proxyUrl?: string;
   apiKeyId: number | null; apiKey?: string; hasApiKey?: boolean;
-  name?: string; description?: string; supportsVision?: boolean; supportsTools?: boolean; adminOnly?: boolean;
+  name?: string; description?: string; supportsVision?: boolean; supportsTools?: boolean; adminOnly?: boolean; paused?: boolean;
 };
 export type ModelSettings = {
   proModels: ConfiguredModel[]; liteModels: ConfiguredModel[]; manualModels: ConfiguredModel[];
@@ -47,6 +47,9 @@ export function importModelKey(name: string, value: string, preferredId?: number
     .run(id, name.trim().slice(0, 200) || 'Imported model key', encrypted, prefix).lastInsertRowid);
 }
 export const allModels = (s: ModelSettings) => [...s.proModels, ...s.liteModels, ...s.manualModels, s.visionModel, ...(s.visionLiteModels || [])];
+export function isManualModelPaused(id: string): boolean {
+  return getModelSettings().manualModels.some(model => model.uniqueId === id && model.paused === true);
+}
 export function replaceModelKeyReference(id: number, replacement: number | null) {
   const settings = getModelSettings();
   for (const m of allModels(settings)) if (m.apiKeyId === id) m.apiKeyId = replacement;
@@ -140,6 +143,9 @@ export function updateModelSettings(input: any): ModelSettings {
       if (!uniqueId || uniqueId.length > 200 || /[|;\r\n\0]/.test(uniqueId) || ids.has(uniqueId)) throw new Error('invalid_model_id');
       ids.add(uniqueId);
       const before = old.find(m => m.id === id);
+      if (item.paused !== undefined && typeof item.paused !== 'boolean') throw new Error('invalid_model_paused');
+      const paused = item.paused ?? before?.paused;
+      const availability = paused === undefined ? {} : { paused };
       const accessMode = item.accessMode === 'all' && item.adminOnly ? 'admins' : item.accessMode || (item.adminOnly ? 'admins' : 'all');
       if (!['all', 'admins', 'selected'].includes(accessMode)) throw new Error('invalid_model_access_mode');
       const rawUsers = item.allowedUserIds ?? [];
@@ -158,7 +164,7 @@ export function updateModelSettings(input: any): ModelSettings {
         const connection = getChatGptConnection(connectionId);
         if (!connection.shared && kind !== 'manual') throw new Error('chatgpt_enable_shared_access_for_auto_models');
         return { id, uniqueId, baseUrl: 'https://api.openai.com/v1', model, apiKeyId: null, auth: 'chatgpt' as const, chatGptConnectionId: connectionId,
-          name: String(item.name || model), description: String(item.description || ''), supportsVision: Boolean(item.supportsVision), supportsTools: item.supportsTools !== false, ...access,
+          name: String(item.name || model), description: String(item.description || ''), supportsVision: Boolean(item.supportsVision), supportsTools: item.supportsTools !== false, ...access, ...availability,
           accessMode: !connection.shared && accessMode === 'all' ? 'admins' : accessMode, adminOnly: !connection.shared || accessMode === 'admins' };
       }
       if (item.apiKey?.trim()) apiKeyId = importModelKey(item.name || model, item.apiKey);
@@ -166,7 +172,7 @@ export function updateModelSettings(input: any): ModelSettings {
       const proxyUrl = String(item.proxyUrl || '');
       if (proxyUrl) { const proxy = new URL(proxyUrl); if (!['http:', 'https:', 'socks:', 'socks5:', 'socks4:', 'socks5h:'].includes(proxy.protocol)) throw new Error('invalid_proxy'); }
       return { id, uniqueId, baseUrl, model, apiKeyId, proxyUrl, name: String(item.name || model), description: String(item.description || ''),
-        supportsVision: Boolean(item.supportsVision), supportsTools: item.supportsTools !== false, ...access };
+        supportsVision: Boolean(item.supportsVision), supportsTools: item.supportsTools !== false, ...access, ...availability };
     });
   };
   return db.transaction(() => {
@@ -177,6 +183,7 @@ export function updateModelSettings(input: any): ModelSettings {
       liteModels: validate(input.liteModels ?? current.liteModels, current.liteModels, 'lite'),
       manualModels: validate(input.manualModels ?? current.manualModels, current.manualModels, 'manual'),
       visionModel: validate([input.visionModel ?? current.visionModel], [current.visionModel], 'vision')[0],
+      ...(input.visionLiteModels !== undefined && { visionLiteModels: validate(input.visionLiteModels, current.visionLiteModels || [], 'vision-lite') }),
     };
     const byId = new Map<string, ConfiguredModel>();
     for (const m of allModels(next).filter(m => m.model)) {

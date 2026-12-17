@@ -22,6 +22,16 @@
   font-size: var(--fs-md);
   font-weight: var(--fw-normal);
 }
+.section > summary:has(> button[role='switch']) {
+  gap: var(--sp-3);
+}
+.section > summary > button[role='switch'] {
+  margin-left: auto;
+}
+.section > summary > button[role='switch'],
+.modelCard > summary > button[role='switch'] {
+  flex: 0 0 auto;
+}
 .section.detailsOpen > summary::after {
   content: '−';
 }

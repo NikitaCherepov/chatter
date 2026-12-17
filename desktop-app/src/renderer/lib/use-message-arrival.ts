@@ -2,7 +2,7 @@ import { useCallback, useLayoutEffect, useRef, type RefObject } from 'react';
 import type { ChatMessagesScrollHandle } from '../components/ChatMessagesScroll';
 import { useChatWindow } from './chat-window-context';
 import { getAnimationPreference } from './animation-preferences';
-import { animateMessageArrival, visibleAppearance } from './appearance-runtime';
+import { animateMessageArrival } from './appearance-runtime';
 
 type Row = { id: number; role?: string };
 
@@ -12,16 +12,18 @@ function arrivalTarget(id: number, document: Document) {
   return row?.querySelector<HTMLElement>('[data-message-layout]') ?? row;
 }
 
-type SendOrigin = { id: number; x: number; y: number; lineHeight: number; fromHistory: boolean };
+type SendOrigin = { id: number; host: HTMLElement; x: number; y: number; lineHeight: number; fromHistory: boolean };
 
-// Only plain text gets a travelling copy. Media, history and non-composer
-// sends keep the normal arrival, as do themes with their own motion.
+// The user's flight preference takes precedence for plain text sent from the composer.
+// Other messages keep the current appearance's arrival animation.
 function animateSend(layout: HTMLElement, origin: SendOrigin, scroll: ChatMessagesScrollHandle | null) {
   const viewport = layout.closest<HTMLElement>('[data-chat-messages]');
-  const host = viewport?.parentElement;
+  // The wallpaper wrapper can be display: contents. Use the positioned chat panel
+  // shared by the composer and message list for both measurement and placement.
+  const { host } = origin;
   const bubble = layout.querySelector<HTMLElement>('[data-sent-text]');
   const text = bubble?.firstElementChild;
-  if (!host || !viewport || !bubble || !text || visibleAppearance() ||
+  if (!viewport || !host.contains(viewport) || !bubble || !text ||
       window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
 
   const remainingScroll = () => Math.max(0, viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop);
@@ -46,6 +48,7 @@ function animateSend(layout: HTMLElement, origin: SendOrigin, scroll: ChatMessag
   Object.assign(copy.style, {
     position: 'absolute', top: '0', left: '0', zIndex: '31', pointerEvents: 'none',
     width: box.width + 'px', borderRadius: style.borderRadius, borderColor: style.borderColor,
+    backgroundColor: style.backgroundColor, color: style.color,
   });
   const startX = origin.x - (content.left - box.left);
   const startY = origin.y - (content.top - box.top);
@@ -168,13 +171,14 @@ export function useMessageArrival(
 
   return useCallback((id: number, source: HTMLElement | null) => {
     if (!source || getAnimationPreference('sendAnimation') !== 'flight') return;
-    const viewport = source.closest('[data-chat-composer-dock]')?.parentElement?.querySelector('[data-chat-messages]');
-    if (!viewport) return;
+    const host = source.closest('[data-chat-composer-dock]')?.parentElement;
+    const viewport = host?.querySelector('[data-chat-messages]');
+    if (!host || !viewport) return;
     const rect = source.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
     const css = getComputedStyle(source);
     origin.current = {
-      id,
+      id, host,
       fromHistory: viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight > 4,
       x: rect.left + source.clientLeft + parseFloat(css.paddingLeft),
       y: rect.top + source.clientTop + parseFloat(css.paddingTop),
