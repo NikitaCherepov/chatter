@@ -360,6 +360,11 @@
   color: var(--text-primary);
 }
 
+// Keep the theme's message color through the Markdown wrappers.
+:where([data-appearance] [data-assistant-answer]) :is(.md, .strong, .h1, .h2, .h3, .h4) {
+  color: inherit;
+}
+
 .em {
   font-style: italic;
 }

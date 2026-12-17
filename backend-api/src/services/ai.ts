@@ -2886,7 +2886,7 @@ const buildExploreFsTool = () => {
     type: 'function' as const,
     function: {
       name: 'explore_fs',
-      description: `Reads the contents of a directory on the user\'s PC. Returns a list of files and folders with size info. Use when you need to explore a directory structure, find a file, or help the user navigate the file system. Works in read-only mode (ls).`,
+      description: `Use this first for directory listings on the user's PC, including when a file path is uncertain. Returns immediate files and folders (including hidden entries) with file sizes. Read-only, non-recursive. If scanning is disabled, ask the user to enable it in PC Control.`,
       parameters: {
         type: 'object',
         properties: {
@@ -3018,11 +3018,8 @@ const buildExecutePcCommandTool = () => {
     type: 'function' as const,
     function: {
       name: 'execute_pc_command',
-      description: `Runs a command on the user's PC (not on a server!). The command runs through the terminal/console on the user's PC.
-Use when:
-- User asks to run something locally on their computer (open a program, view files, run a script)
-- Need to get system info (ipconfig, systeminfo, tasklist, dir, etc.)
-- User asks for help with files on their PC
+      description: `Runs a local terminal command on the user's PC. Use for programs, scripts, system diagnostics or operations the file tools cannot perform, such as recursive file searches.
+For routine file work, use explore_fs for directory listings, get_file_info for metadata, read_file for contents, search_file_keywords for matches in a file, and write_file or edit_file_lines for changes. Never use a command to bypass disabled or denied file access.
 
 For a local preview, check for a free port first, avoid Chatter's development port 5173, bind to 127.0.0.1 and open that exact address. Verify that the expected page responds.
 
@@ -3033,7 +3030,7 @@ Important: unknown or potentially dangerous commands require user confirmation o
           description: {type:'string',maxLength:400,description:'Briefly explain the purpose and expected effect in the user language. One short sentence, not the command itself.'},
           command: {
             type: 'string',
-            description: 'Command to run on the user\'s PC (e.g. "dir C:\\Users", "tasklist", "ipconfig").'
+            description: 'Command to run on the user\'s PC (e.g. "tasklist", "ipconfig").'
           },
           background: {
             type: 'boolean',

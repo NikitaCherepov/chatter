@@ -154,7 +154,7 @@ export function ChatSidebar({
           <span>{t('chat.sidebar.newChat')}</span>
         </button>
 
-        <motion.div data-chat-search className={s.searchContainer} data-appearance-part="chat-search" {...fade}>
+        <motion.div data-chat-search className={s.searchContainer} {...fade}>
           <svg className={s.searchIcon} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <circle cx="11" cy="11" r="8" />
             <line x1="21" y1="21" x2="16.65" y2="16.65" />
@@ -163,6 +163,7 @@ export function ChatSidebar({
             <input
               ref={search}
               className={s.searchInput}
+              data-appearance-part="chat-search"
               type="text"
               placeholder={t('chat.sidebar.searchPlaceholder')}
               value={query}
