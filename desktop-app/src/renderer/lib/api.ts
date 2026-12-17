@@ -217,9 +217,37 @@ function startBackendRecovery(confirmed = false) {
   scheduleBackendHealthCheck();
 }
 
-async function fetchWithRecovery(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+type UploadProgress = (sent: number, total: number) => void;
+type ApiRequestInit = RequestInit & { onUploadProgress?: UploadProgress };
+
+// Fetch has no upload events. Keep authentication, retries and errors in apiFetchResponse.
+function uploadBlob(url: string, init: RequestInit, body: Blob, progress: UploadProgress) {
+  return new Promise<Response>((resolve, reject) => {
+    init.signal?.throwIfAborted();
+    const xhr = new XMLHttpRequest();
+    xhr.open(init.method ?? 'POST', url);
+    new Headers(init.headers).forEach((value, key) => xhr.setRequestHeader(key, value));
+    xhr.responseType = 'blob';
+    xhr.upload.onprogress = event => progress(event.loaded, body.size);
+    xhr.upload.onload = () => progress(body.size, body.size);
+    xhr.onload = () => resolve(new Response([204, 205, 304].includes(xhr.status) ? null : xhr.response, {
+      status: xhr.status, statusText: xhr.statusText,
+    }));
+    xhr.onerror = () => reject(new TypeError('Failed to fetch'));
+    xhr.onabort = () => reject(new DOMException('Aborted', 'AbortError'));
+    const abort = () => xhr.abort();
+    init.signal?.addEventListener('abort', abort);
+    xhr.onloadend = () => init.signal?.removeEventListener('abort', abort);
+    progress(0, body.size);
+    xhr.send(body);
+  });
+}
+
+async function fetchWithRecovery(input: string, init: ApiRequestInit): Promise<Response> {
   try {
-    const response = await fetch(input, init);
+    const response = init.onUploadProgress && init.body instanceof Blob
+      ? await uploadBlob(input, init, init.body, init.onUploadProgress)
+      : await fetch(input, init);
     if (isRecoverableHttpStatus(response.status)) startBackendRecovery();
     return response;
   } catch (error) {
@@ -236,7 +264,7 @@ export function onBackendRestored(callback: () => void) {
   };
 }
 
-export async function apiFetchResponse(path: string, options: RequestInit = {}, scopeCurrent?: () => boolean): Promise<Response> {
+export async function apiFetchResponse(path: string, options: ApiRequestInit = {}, scopeCurrent?: () => boolean): Promise<Response> {
   const guard = (response?: Response) => {
     if (!scopeCurrent || scopeCurrent()) return;
     void response?.body?.cancel().catch(() => {});
@@ -294,7 +322,7 @@ export async function apiFetchResponse(path: string, options: RequestInit = {}, 
   return res;
 }
 
-export async function apiFetch<T>(path:string,options:RequestInit={},scopeCurrent?:()=>boolean):Promise<T>{return (await apiFetchResponse(path,options,scopeCurrent)).json();}
+export async function apiFetch<T>(path:string,options:ApiRequestInit={},scopeCurrent?:()=>boolean):Promise<T>{return (await apiFetchResponse(path,options,scopeCurrent)).json();}
 
 export class ApiError extends Error {
   constructor(

@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useMutationState, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from './auth';
+import { createChatAtom, type DesktopChatAtom } from './desktop-chat-view';
 import { API_BASE, apiFetch, apiFetchResponse, captureDesktopRequestScope } from './api';
 import { localAppearance, type AppearanceCommand } from './appearance-service';
 import { getResolvedTheme } from './theme';
@@ -37,6 +38,13 @@ type Operation =
   | { kind: 'publishUpdate'; theme: AppearanceProfile; link: Installed; published: string }
   | { kind: 'publish' | 'republish' | 'unpublish' | 'remove' | 'add'; theme: ServerTheme };
 
+type Transfer = { sent: number; total: number } | null;
+type Submission = Operation & { progress?: DesktopChatAtom<Transfer> };
+
+function isUpload(operation: Operation) {
+  return operation.kind === 'upload' || operation.kind === 'update' || operation.kind === 'publishUpdate';
+}
+
 function readLinks(key: string): Map<string, Installed> {
   try { return new Map(JSON.parse(localStorage.getItem(key) ?? '[]')); }
   catch { return new Map(); }
@@ -44,6 +52,7 @@ function readLinks(key: string): Map<string, Installed> {
 
 export function useThemeLibrary(
   workspace: AppearanceWorkspace | undefined,
+  shells: boolean,
   open: (profile: AppearanceProfile) => void,
   save: (command: Extract<AppearanceCommand, { action: 'save' }>) => Promise<void>,
 ) {
@@ -55,8 +64,14 @@ export function useThemeLibrary(
   const [pending, confirm] = useState<Operation | null>(null);
   const scope = ['theme-library', API_BASE, user?.id] as const;
   const key = JSON.stringify([...scope, workspace?.directory]);
+  // Keep the transfer visible if settings are reopened. Only its card subscribes to byte updates.
+  const mutationKey = [...scope, workspace?.directory, 'operation', shells];
+  const [active] = useMutationState({
+    filters: { mutationKey, status: 'pending' },
+    select: mutation => mutation.state.variables as Submission,
+  });
   // One local workspace may serve several accounts. Only remember explicit transfers for this account.
-  const links = useMemo(() => readLinks(key), [key, workspace, view, stamp]);
+  const links = useMemo(() => readLinks(key), [key, workspace, view, stamp, active?.progress]);
   const { localIds, sources, ids } = useMemo(() => {
     const localIds = new Set<string>();
     const sources = new Map<string, Array<Local & { shell: boolean; draft: boolean; version: string }>>();
@@ -104,9 +119,10 @@ export function useThemeLibrary(
   const inspect = (id: string): Promise<ReturnType<LocalAppearanceStore['libraryState']>> =>
     localAppearance('library-state', { id });
   const mutation = useMutation({
+    mutationKey,
     // Sharing must fail immediately offline, never resume later under a different login.
     networkMode: 'always',
-    mutationFn: async (operation: Operation) => {
+    mutationFn: async (operation: Submission) => {
       const current = captureDesktopRequestScope();
       if (operation.kind === 'resume') {
         const draft = await localAppearance('read-draft', { id: operation.theme.id });
@@ -148,7 +164,7 @@ export function useThemeLibrary(
         toast.success(t(copyName ? 'appearance.library.kept' : 'appearance.library.updated', { name: profile.name, copyName }));
         return;
       }
-      if (operation.kind === 'upload' || operation.kind === 'update' || operation.kind === 'publishUpdate') {
+      if (isUpload(operation)) {
         const { id, revision } = operation.theme;
         const source = await inspect(id).catch(() => undefined);
         if (operation.kind === 'publishUpdate' && source && source.hash === operation.link.hash &&
@@ -171,6 +187,7 @@ export function useThemeLibrary(
         const result = await apiFetch<Pick<Link, 'id' | 'version'>>(themeEndpoint + path, {
           method: path ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/zip' },
           body: new Blob([bytes], { type: 'application/zip' }),
+          onUploadProgress: (sent, total) => operation.progress?.set({ sent, total }),
         }, current);
         if (!current()) return;
         remember(operation.theme.id, { ...result, mine: true, hash: source?.hash });
@@ -205,20 +222,24 @@ export function useThemeLibrary(
     },
     retry: false,
   });
+  const running = mutation.isPending ? mutation.variables : active;
+  const busy = Boolean(running);
   return {
-    view, scope, pending, confirm, busy: mutation.isPending, error: mutation.error,
+    view, scope, pending, confirm, busy, error: mutation.error,
+    upload: running?.progress ? { id: running.theme.id, progress: running.progress } : null,
     switchView(next: ThemeView) { mutation.reset(); setView(next); },
-    add(theme: ServerTheme) { if (!mutation.isPending) mutation.mutate({ kind: 'add', theme }); },
-    resume(theme: Local) { if (!mutation.isPending) mutation.mutate({ kind: 'resume', theme }); },
+    add(theme: ServerTheme) { if (!busy) mutation.mutate({ kind: 'add', theme }); },
+    resume(theme: Local) { if (!busy) mutation.mutate({ kind: 'resume', theme }); },
     submit(copyName?: string) {
-      if (!pending || mutation.isPending) return;
+      if (!pending || busy) return;
       confirm(null);
-      mutation.mutate(pending.kind === 'pull' ? { ...pending, copyName } : pending);
+      if (isUpload(pending)) mutation.mutate({ ...pending, progress: createChatAtom<Transfer>(null) });
+      else mutation.mutate(pending.kind === 'pull' ? { ...pending, copyName } : pending);
     },
     linked: (id: string) => links.has(id),
     active: (id: string) => workspace?.activeId === id,
     pull(theme: Local, version: string) {
-      if (!mutation.isPending) mutation.mutate({ kind: 'pull', theme, version });
+      if (!busy) mutation.mutate({ kind: 'pull', theme, version });
     },
     updateFor(profile: AppearanceProfile) {
       if (versions.isFetching || versions.isError) return;

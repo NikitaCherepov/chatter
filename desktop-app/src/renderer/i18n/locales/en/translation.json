@@ -223,6 +223,8 @@
       "mine": "My backups",
       "catalog": "Shared",
       "upload": "Upload to server",
+      "preparingArchive": "Preparing archive…",
+      "savingUpload": "Saving on server…",
       "newCopy": "Upload a separate copy",
       "update": "Update server copy",
       "publish": "Publish",

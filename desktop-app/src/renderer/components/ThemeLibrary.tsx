@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useSyncExternalStore, type ReactNode } from 'react';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { apiFetch, ApiError, captureDesktopRequestScope } from '../lib/api';
@@ -20,6 +20,23 @@ type Props = {
   downloadsDisabled: boolean;
   sample: (profile: AppearanceProfile) => ReactNode;
 };
+
+export function ThemeUploadProgress({ progress }: NonNullable<Props['library']['upload']>) {
+  const { t } = useTranslation();
+  const transfer = useSyncExternalStore(progress.subscribe, progress.read);
+  if (!transfer || transfer.sent >= transfer.total) {
+    return <div className={s.uploadProgress}>
+      <Loader inline>{t(transfer ? 'appearance.library.savingUpload' : 'appearance.library.preparingArchive')}</Loader>
+    </div>;
+  }
+  const { sent, total } = transfer;
+  return <div className={s.uploadProgress}>
+    <span><Icon name="upload" size={14} /> {formatSize(sent)} / {formatSize(total)}
+      <strong>{Math.floor(sent * 100 / total)}%</strong>
+    </span>
+    <progress max={total} value={sent} aria-label={t('appearance.library.upload')} />
+  </div>;
+}
 
 export function ThemeLibrary({ library, shells, sample, downloadsDisabled }: Props) {
   const { t, i18n } = useTranslation();
@@ -54,7 +71,7 @@ export function ThemeLibrary({ library, shells, sample, downloadsDisabled }: Pro
       confirmLabel={title(pending.kind)}
       confirmTone={pending.kind === 'remove' ? 'danger' : 'primary'}
       confirmDisabled={busy} onConfirm={() => library.submit()} onCancel={() => confirm(null)} />}
-    {busy && <Loader>{t('common.loading')}</Loader>}
+    {busy && !library.upload && <Loader>{t('common.loading')}</Loader>}
     {error && <p role="alert" className={s.error}>
       {/^Additional library downloads (are|were) disabled/.test(code ?? '') ? t('themePackages.enableHint')
         : t('appearance.library.errors.' + code, { defaultValue: t('appearance.errors.' + code, { defaultValue: t('appearance.failed') }) })}
