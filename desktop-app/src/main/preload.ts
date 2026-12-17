@@ -316,7 +316,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   transcriptionPart: (id: string, start?: import('./voice-transcription-contract').TranscriptionStart) =>
     ipcRenderer.invoke('transcription:part', id, start && {
       ...('audioUrl' in start.file ? { audioUrl: start.file.audioUrl } : { path: webUtils.getPathForFile(start.file) }),
-      engine: start.engine, language: start.language,
+      engine: start.engine, language: start.language, offsetMs: start.offsetMs,
     }),
   cancelTranscription: (id: string) => ipcRenderer.invoke('transcription:part', id, 'cancel'),
   transcripts: {
@@ -324,6 +324,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     open: (scope, id) => ipcRenderer.invoke('transcripts:open', scope, id),
     save: (scope, data, file) => ipcRenderer.invoke('transcripts:save', scope, data,
       'audioUrl' in file ? { audioUrl: file.audioUrl } : webUtils.getPathForFile(file)),
+    append: (scope, id, from, progress) => ipcRenderer.invoke('transcripts:append', scope, id, from, progress),
     extractMp3: (scope, id, video) => ipcRenderer.invoke('transcription:part', id, { scope, video: webUtils.getPathForFile(video) }),
     releaseMp3: id => ipcRenderer.invoke('transcription:part', id, 'release'),
     exportMp3: (url, name) => ipcRenderer.invoke('transcripts:export-mp3', url, name),

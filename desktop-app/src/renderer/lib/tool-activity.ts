@@ -48,7 +48,7 @@ export function describeToolCall(call: ToolCall): ToolActivity {
     if (names?.includes(name)) { kind = category as ActivityKind; break; }
   }
   const confirmed = name === 'save_note' && !failed && /^Note saved:\s*#\d+/i.test(text);
-  const target = [name === 'manage_skills' ? [args.action, args.name || args.source].filter(Boolean).join(' · ') : name === 'read_skill' ? [args.name, args.path].filter(Boolean).join(' / ') : args.title, (name === 'suggest_appearance' || name === 'suggest_chat_layout') ? args.profile?.name : undefined, args.query, args.url, args.path, args.file_path, args.filename, args.command, args.target, args.agent]
+  const target = [name === 'manage_skills' ? [args.action, args.name || args.source].filter(Boolean).join(' · ') : name === 'read_skill' ? [args.name, args.path].filter(Boolean).join(' / ') : args.title, name === 'suggest_appearance' || name === 'suggest_shell' ? args.id || args.profile?.name : name === 'suggest_chat_layout' ? args.profile?.name : undefined, args.query, args.url, args.path, args.file_path, args.filename, args.command, args.target, args.agent]
     .find(value => typeof value === 'string' && value.trim()) ?? '';
   const description = ['execute_pc_command','execute_ssh_command'].includes(name) && typeof args.description === 'string'
     ? args.description.trim().slice(0,400) : '';

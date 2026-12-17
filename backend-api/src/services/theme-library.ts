@@ -96,7 +96,7 @@ export function listThemes(user: number, catalog: boolean, offset: number, kind?
 // Only report the version this account can install. Never expose a private edit to subscribers.
 export function themeVersions(user: number, ids: string[]) {
   if (!ids.length || ids.length > 64 || ids.some(id => !/^[a-f0-9-]{36}$/i.test(id))) throw Error('theme_invalid');
-  return db.prepare(`SELECT l.id, v.version, json_extract(v.preview, '$.language') AS language
+  return db.prepare(`SELECT l.id, v.version, l.public_version AS published, json_extract(v.preview, '$.language') AS language
     FROM theme_library l JOIN users u ON u.id = l.user_id
     JOIN theme_versions v ON v.version = CASE WHEN l.user_id = ? THEN l.current_version
       WHEN u.status = 'approved' THEN l.public_version END
@@ -119,17 +119,21 @@ function prune(id: string) {
     UNION SELECT public_version FROM theme_library WHERE id = ? AND public_version IS NOT NULL)`).run(id, id, id);
 }
 
-export async function uploadTheme(user: number, data: Buffer, previous?: string) {
+export async function uploadTheme(user: number, data: Buffer, previous?: string, publication?: string) {
   if (!Buffer.isBuffer(data) || !data.length) throw Error('theme_invalid');
   if (data.length > themeLimits.archive) throw Error('theme_oversize');
   let meta: Awaited<ReturnType<typeof inspectBundle>>;
   try { meta = await inspectBundle(data); } catch { throw Error('theme_invalid'); }
   return db.transaction(() => {
     const old = previous && ownerEntry(user, previous);
+    // A card can refresh an existing publication only. Recheck both versions inside the write lock.
+    if (publication !== undefined && (!old || !old.published || old.published !== publication))
+      throw Error('theme_changed');
     const id = old ? old.id : randomUUID(), version = randomUUID();
     if (old) {
       db.prepare('UPDATE theme_library SET current_version = ? WHERE id = ?').run(version, id);
-      prune(id);
+      if (publication) setPublication(user, version, true);
+      else prune(id);
     } else {
       db.prepare('INSERT INTO theme_library (id, user_id, current_version) VALUES (?, ?, ?)').run(id, user, version);
     }

@@ -36,9 +36,10 @@ export function registerThemeLibraryRoutes(app: ReturnType<typeof express>, acco
     const large = error.type === 'entity.too.large';
     res.status(large ? 413 : 400).json({ error: large ? 'theme_oversize' : 'theme_invalid' });
   });
-  const save = route(async (user, req, res) => res.json(await uploadTheme(user, req.body, req.params.version)));
+  const save = route(async (user, req, res) => res.json(await uploadTheme(user, req.body, req.params.version, req.params.publication)));
   app.post(base, upload, save);
   app.put(base + '/:version', upload, save);
+  app.put(base + '/:version/publication/:publication', upload, save);
   app.patch(base + '/:version', route((user, req, res) => {
     if (typeof req.body?.publish !== 'boolean') throw Error('theme_invalid');
     setPublication.immediate(user, req.params.version, req.body.publish);

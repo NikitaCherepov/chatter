@@ -65,7 +65,7 @@ export class AppearancePackages {
     const cached = await this.cached(key);
     if (cached) return this.checked(project, cached);
     if (!(await this.settings()).downloadsAllowed)
-      throw Error('Additional library downloads are disabled. Enable them in Settings > Themes, or use bundled libraries.');
+      throw Error('Additional library downloads are disabled. Enable them in Settings > Shells, or use bundled libraries.');
     if (!this.pending.has(key)) {
       const job = this.build(dependencies, imports, lock).then(async bundle => {
         const content = JSON.stringify({ bundle, hash: digest(JSON.stringify(bundle)) });

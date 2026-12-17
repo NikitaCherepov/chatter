@@ -1,7 +1,5 @@
 import { spawn } from 'node:child_process';
-import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
-import { pipeline } from 'node:stream/promises';
 import { bytesPerSecond, decodeDictation, encodeDictationWav, frameBytes, SpeechActivity } from './streaming-dictation';
 import type { IncomingVoicePreference } from './incoming-voice';
 import type { AudioFileOptions, AudioFilePart, ExtractedAudio } from './voice-transcription-contract';
@@ -31,20 +29,21 @@ function clipBounds(pcm: Buffer, final: boolean) {
 }
 
 type Recognize = (pcm: Buffer, preference: IncomingVoicePreference, signal: AbortSignal) => Promise<string>;
-type Start = AudioFileOptions & { path: string };
+type Start = AudioFileOptions & { path: string; offsetMs?: number };
 
 export async function* audioFileParts(ffmpeg: string, start: Start, recognize: Recognize, signal: AbortSignal): AsyncGenerator<AudioFilePart> {
   if (!/\.(mp3|wav|ogg|flac)$/i.test(start.path) || !(await stat(start.path)).isFile()) throw Error('audio_file_invalid');
   signal.throwIfAborted();
-  const decoder = decodeDictation(ffmpeg);
+  const { offsetMs = 0, path } = start;
+  if (!Number.isSafeInteger(offsetMs) || offsetMs < 0) throw Error('audio_file_invalid');
+  const decoder = decodeDictation(ffmpeg, { path, offsetMs });
   const stop = () => decoder.kill();
   signal.addEventListener('abort', stop, { once: true });
   const done = new Promise<boolean>(resolve => {
     decoder.once('error', () => resolve(false));
     decoder.once('close', code => resolve(code === 0));
   });
-  const input = pipeline(createReadStream(start.path), decoder.stdin, { signal }).then(() => true, () => false);
-  let pcm: Buffer = Buffer.alloc(0), cursor = 0;
+  let pcm: Buffer = Buffer.alloc(0), cursor = offsetMs * (bytesPerSecond / 1000);
   const next = async (final: boolean) => {
     signal.throwIfAborted();
     const { activity, consumed } = clipBounds(pcm.subarray(0, windowBytes), final);
@@ -66,7 +65,7 @@ export async function* audioFileParts(ffmpeg: string, start: Start, recognize: R
       pcm = Buffer.concat([pcm, chunk]);
       while (pcm.length >= windowBytes) yield await next(false);
     }
-    if (!await done || !await input || (!cursor && !pcm.length) || pcm.length % 2) throw Error('audio_file_invalid');
+    if (!await done || (!cursor && !pcm.length) || pcm.length % 2) throw Error('audio_file_invalid');
     while (pcm.length) yield await next(true);
   } finally {
     signal.removeEventListener('abort', stop);
@@ -97,14 +96,14 @@ export async function extractMp3(ffmpeg: string, source: string, output: string,
 }
 
 type Video = { video: string; scope: string };
-type Input = Start | (AudioFileOptions & { audioUrl: string });
+type Input = Start | (AudioFileOptions & { audioUrl: string; offsetMs?: number });
 
 export function audioFileHandler(trust: (event: Electron.IpcMainInvokeEvent) => void, ffmpeg: () => string, recognize: Recognize, archive: TranscriptArchive) {
   async function* processFile(start: Video | Input, signal: AbortSignal) {
     if ('video' in start) {
       yield await archive.prepareMp3(start.scope, start.video, output => extractMp3(ffmpeg(), start.video, output, signal), signal);
     } else {
-      const path = 'audioUrl' in start ? await archive.mp3Path(start.audioUrl) : start.path;
+      const path = 'audioUrl' in start ? await archive.audioPath(start.audioUrl) : start.path;
       yield* audioFileParts(ffmpeg(), { ...start, path }, recognize, signal);
     }
   }

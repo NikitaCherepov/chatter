@@ -60,15 +60,23 @@ function createSession() {
     active?.abort();
   }
   async function save() {
-    const { file, engine, language, format, timestamps, status, elapsed, processed, cues } = state;
-    if (!current() || !file || !cues.length || state.saving || status === 'ready' || status === 'running' || status === 'converting') return;
+    const { file, saved, engine, language, format, timestamps, status, elapsed, processed, cues } = state;
+    if (!current() || !cues.length || state.saving || status === 'ready' || status === 'running' || status === 'converting') return;
+    if (saved && processed === saved.processed && status !== 'done') return;
     update({ saving: true, saveFailed: false });
     try {
-      if (!scope || !window.electronAPI.transcripts) throw Error('archive_unavailable');
-      const saved = await window.electronAPI.transcripts.save(scope, {
-        name: file.name, size: file.size, engine, language, format, timestamps, status, elapsed, processed, cues,
-      }, file);
-      update({ saved });
+      const archive = window.electronAPI.transcripts;
+      if (!scope || !archive) throw Error('archive_unavailable');
+      const progress = { format, timestamps, status, elapsed, processed } as const;
+      if (saved) {
+        update({ saved: await archive.append(scope, saved.id, saved.processed, {
+          ...progress, cues: cues.filter(cue => cue.start >= saved.processed),
+        }) });
+      } else if (file) {
+        update({ saved: await archive.save(scope, {
+          ...progress, name: file.name, size: file.size, engine, language, cues,
+        }, file) });
+      }
     } catch { update({ saveFailed: true }); }
     finally { update({ saving: false }); }
   }
@@ -136,20 +144,28 @@ function createSession() {
       update({ translating: undefined });
     }
   }
-  async function start() {
-    const { file, engine, language } = state;
+  async function start(resume = false) {
+    const { saved } = state;
+    const { engine, language } = resume && saved ? saved : state;
+    const file = saved?.audioUrl ? { name: saved.name, size: saved.size, audioUrl: saved.audioUrl } : state.file;
     if (!file || active || state.saving || !current()) return;
+    const offsetMs = resume ? state.processed : 0;
+    const elapsed = resume ? state.elapsed : 0;
     const id = crypto.randomUUID();
     const controller = active = new AbortController();
     const { signal } = controller;
     const cancel = () => { void window.electronAPI.cancelTranscription(id).catch(() => {}); };
     signal.addEventListener('abort', cancel, { once: true });
-    const started = performance.now();
-    update({ ...empty, cues: [], status: 'running', started });
+    const started = performance.now() - elapsed;
+    if (resume) {
+      update({ status: 'running', started, error: undefined, version: '', translationError: undefined });
+    } else {
+      update({ ...empty, file, cues: [], status: 'running', started });
+    }
     try {
       let first = true;
       while (current()) {
-        const part = await window.electronAPI.transcriptionPart(id, first ? { file, engine, language } : undefined);
+        const part = await window.electronAPI.transcriptionPart(id, first ? { file, engine, language, offsetMs } : undefined);
         signal.throwIfAborted();
         if (!current()) break;
         if (!part) {

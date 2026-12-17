@@ -123,32 +123,52 @@ export async function previewLocalDraft(id: string) {
   previewAppearance(profile, id);
   return profile;
 }
-export function summarizeLocalAppearance(workspace: AppearanceWorkspace) {
-  return { directory: workspace.directory, draftsDirectory: workspace.draftsDirectory, documentation: workspace.documentation,
-    activeId: workspace.activeId, profiles: workspace.profiles.map(({ id, name }) => ({ id, name })),
-    drafts: workspace.drafts.slice(0, 128).map(({ id }) => id) };
+type ProjectKind = 'appearance' | 'shell';
+export function summarizeLocalAppearance(workspace: AppearanceWorkspace, kind?: ProjectKind) {
+  const { directory, draftsDirectory, documentation, activeId, profiles, drafts } = workspace;
+  const paths = { directory, draftsDirectory, documentation };
+  // An older server uses one tool pair and expects draft IDs as strings.
+  if (!kind) return { ...paths, activeId, profiles: profiles.map(({ id, name }) => ({ id, name })),
+    drafts: drafts.slice(0, 128).map(({ id }) => id) };
+  const activeShellId = profiles.some(item => item.id === activeId && item.shell) ? activeId : null;
+  const activeAppearanceId = activeShellId ? workspace.baseId ?? null : activeId;
+  const selected = (item: { shell?: boolean }) => item.shell === (kind === 'shell');
+  const describe = ({ id, name }: { id: string; name?: string }) => ({ id, name, kind });
+  return { ...paths, kind, activeAppearanceId, activeShellId,
+    activeId: kind === 'shell' ? activeShellId : activeAppearanceId,
+    profiles: profiles.filter(selected).map(describe),
+    drafts: drafts.filter(selected).slice(0, 128).map(describe),
+    incompleteDraftIds: drafts.filter(item => item.shell === undefined).slice(0, 128).map(item => item.id) };
 }
 export async function executeAppearanceWorkspace(
   payload: any,
   onProposal?: (profile: AppearanceProfile) => void,
 ) {
+  const kind: ProjectKind | undefined = payload.kind;
   if (payload.action === 'docs') {
-    const documentation = await localAppearance('docs');
+    const documentation = await localAppearance('docs', { kind });
     return { readme: documentation.readme, packages: documentation.packages, desktopVersion: documentation.desktopVersion,
-      state: summarizeLocalAppearance(documentation.workspace) };
+      state: summarizeLocalAppearance(documentation.workspace, kind) };
   }
   let profile: AppearanceProfile;
   try {
-    profile = parseAppearanceProfile(await localAppearance('read-draft', { id: payload.id }));
+    profile = parseAppearanceProfile(await localAppearance('read-draft', { id: payload.id, kind }));
     await validateAppearanceCode(profile);
   } catch (error: any) {
+    if (error.message === 'appearance_kind_mismatch') return {
+      error: error.message, id: payload.id,
+      message: kind === 'appearance'
+        ? 'This draft is a shell. Use get_shell_docs and suggest_shell with the same ID.'
+        : 'This draft is a native appearance. Use get_theme_docs and suggest_appearance with the same ID.',
+    };
     return { error: error.data?.error ?? error.message, diagnostics: error.diagnostics ?? error.data?.diagnostics };
   }
-  if (payload.checkOnly === true) return { status: 'valid', id: profile.id, name: profile.name };
+  if (payload.checkOnly === true) return { status: 'valid', kind, id: profile.id, name: profile.name };
   if (!onProposal) throw new Error('appearance_desktop_not_ready');
   onProposal(profile);
   return {
     status: 'proposed',
+    kind,
     id: profile.id,
     name: profile.name,
     message: 'Sent for user preview and explicit application. Files remain a draft.',

@@ -1,9 +1,16 @@
 import { spawn } from 'node:child_process';
 import type { LocalWhisper } from './local-whisper';
 
-export function decodeDictation(ffmpeg: string) {
+export function decodeDictation(ffmpeg: string, file?: { path: string; offsetMs: number }) {
+  // Use seekable input for files, including the first pass, so MP3 padding is trimmed consistently.
+  // Decode a short lead-in before the cut to recover compressed audio across frame boundaries.
+  const seconds = (file?.offsetMs ?? 0) / 1000;
+  const input = file
+    ? ['-nostdin', '-protocol_whitelist', 'file', '-format_whitelist', 'mp3,wav,flac,ogg',
+       '-ss', String(Math.max(0, seconds - 2)), '-i', file.path, '-ss', String(Math.min(seconds, 2))]
+    : ['-protocol_whitelist', 'pipe', '-i', 'pipe:0'];
   return spawn(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-probesize', '4096',
-    '-analyzeduration', '0', '-protocol_whitelist', 'pipe', '-i', 'pipe:0', '-vn', '-ac', '1', '-ar', '16000',
+    '-analyzeduration', '0', ...input, '-vn', '-ac', '1', '-ar', '16000',
     '-f', 's16le', '-flush_packets', '1', 'pipe:1'], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] as const });
 }
 

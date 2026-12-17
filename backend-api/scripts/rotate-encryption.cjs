@@ -7,6 +7,7 @@ const FIELDS = [
   ['mail_accounts', 'imap_pass', '::'],
   ['smart_home_settings', 'token_enc', ':', '', true],
   ['chatgpt_connections', 'credentials', 'gcm'],
+  ['server_access_keys', 'key_encrypted', 'gcm'],
   ['devops_servers', 'password_enc', ':', 'DEVOPS_ENCRYPTION_KEY', true],
   ['devops_servers', 'private_key_enc', ':', 'DEVOPS_ENCRYPTION_KEY', true],
   ['devops_servers', 'sudo_password_enc', ':', 'DEVOPS_ENCRYPTION_KEY', true],

@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { constants, createReadStream, promises as fs } from 'node:fs';
 import { basename, extname, join } from 'node:path';
 import { Readable } from 'node:stream';
-import type { SavedTranscript, TranscriptData, TranscriptEntry } from './voice-transcription-contract';
+import type { SavedTranscript, TranscriptData, TranscriptEntry, TranscriptProgress } from './voice-transcription-contract';
 
 export const transcriptScheme = 'chatter-transcript';
 const validId = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
@@ -78,10 +78,26 @@ export class TranscriptArchive {
     const record = await this.original(scope, id);
     if (!validTexts(texts, record.cues.length)) throw Error('transcript_translation');
     const dir = await this.recordFolder(account(scope), id);
-    const file = join(dir, 'translation-' + language + '.json');
+    await this.replaceJson(join(dir, 'translation-' + language + '.json'), { id, texts });
+  }
+
+  async append(scope: string, id: string, from: number, progress: TranscriptProgress) {
+    const { audioUrl, ...record } = await this.original(scope, id);
+    const { processed, elapsed, status, format, timestamps, cues } = progress;
+    if (record.status === 'done' || record.processed !== from || processed < from ||
+        !Array.isArray(cues) || cues.some(cue => cue.start < from)) throw Error('transcript_progress');
+    // Keep the original cues, audio and translations. Translations now cover a prefix.
+    const next = { ...record, processed, elapsed, status, format, timestamps, cues: record.cues.concat(cues) };
+    checkData(next);
+    const dir = await this.recordFolder(account(scope), id);
+    await this.replaceJson(join(dir, 'transcript.json'), next);
+    return omitCues({ ...next, audioUrl });
+  }
+
+  private async replaceJson(file: string, data: unknown) {
     const temp = file + '.' + randomUUID() + '.part';
     try {
-      await fs.writeFile(temp, JSON.stringify({ id, texts }), { flag: 'wx' });
+      await fs.writeFile(temp, JSON.stringify(data), { flag: 'wx' });
       await fs.rename(temp, file);
     } finally { await fs.rm(temp, { force: true }).catch(() => {}); }
   }
@@ -127,7 +143,7 @@ export class TranscriptArchive {
     checkData(data);
     if (typeof source !== 'string') {
       const { file, name, stat, hash, id, dir } = await this.mediaFile(source.audioUrl);
-      if (hash !== account(scope) || name !== 'audio.mp3' || stat.size !== data.size || extname(data.name) !== '.mp3')
+      if (hash !== account(scope) || name !== 'audio' + extname(data.name).toLowerCase() || stat.size !== data.size)
         throw Error('transcript_source');
       // A second recognition pass creates a new entry, just like a regular audio import.
       const metadata = join(dir, 'transcript.json');
@@ -178,6 +194,10 @@ export class TranscriptArchive {
     const stat = await fs.lstat(file);
     if (!stat.isFile() || !stat.size) throw Error('transcript_media');
     return { file, stat, name, hash, id, dir };
+  }
+
+  async audioPath(url: string) {
+    return (await this.mediaFile(url)).file;
   }
 
   async mp3Path(url: string) {

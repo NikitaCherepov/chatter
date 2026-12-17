@@ -3139,6 +3139,16 @@ async function handleRequest(req, res, localControl = false) {
       body: JSON.stringify({ name: `${body.name || ''}`.trim() }),
     }));
   }
+  const revealKeyMatch = pathname.match(/^\/api\/server-access-keys\/(\d+)\/reveal$/);
+  if (req.method === 'POST' && revealKeyMatch) {
+    try {
+      return sendJson(res, 200, await backendInternalRequest(`/internal/admin/server-access-keys/${revealKeyMatch[1]}/reveal`, {
+        method: 'POST',
+      }));
+    } catch (error) {
+      return sendJson(res, error.status || 502, { error: error.message || 'key_not_available' });
+    }
+  }
   const serverAccessKeyMatch = pathname.match(/^\/api\/server-access-keys\/(\d+)$/);
   if (req.method === 'DELETE' && serverAccessKeyMatch) {
     return sendJson(res, 200, await backendInternalRequest(`/internal/admin/server-access-keys/${serverAccessKeyMatch[1]}`, {

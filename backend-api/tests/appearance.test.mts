@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { mock } from 'node:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -316,7 +315,8 @@ try {
     ).outputText,
     context,
   );
-  assert.equal(context.definitions.filter((item: any) => ['get_theme_docs', 'suggest_appearance'].includes(item.function.name)).length, 2);
+  for (const name of ['get_theme_docs', 'suggest_appearance', 'get_shell_docs', 'suggest_shell'])
+    assert.equal(context.definitions.filter((item: any) => item.function.name === name).length, 1);
   assert.equal(modularToolDefinitions.some(tool => desktopToolDefinitions.includes(tool)), false, 'desktop tools must not become generic server tools');
   const docsTool = context.definitions.find((item: any) => item.function.name === 'get_theme_docs').function;
   const proposalTool = context.definitions.find((item: any) => item.function.name === 'suggest_appearance').function;
@@ -359,7 +359,7 @@ try {
     },
   } as any);
   assert.equal(JSON.parse(await context.tool('suggest_appearance', { id: 'local-theme' })).status, 'proposed');
-  assert.deepEqual(JSON.parse(JSON.stringify(context.appearanceIpc[0])), { userId: 101, type: 'appearance_workspace', payload: { action: 'preview', id: 'local-theme', checkOnly: false } });
+  assert.deepEqual(JSON.parse(JSON.stringify(context.appearanceIpc[0])), { userId: 101, type: 'appearance_workspace', payload: { action: 'preview', kind: 'appearance', id: 'local-theme', checkOnly: false } });
   assert.equal(JSON.parse(await context.tool('suggest_appearance', { id: 'local-theme', checkOnly: true })).status, 'valid');
   context.appearanceIpcError = 'appearance_invalid';
   const invalidDraft = JSON.parse(await context.tool('suggest_appearance', { id: 'local-theme', checkOnly: true }));
@@ -381,18 +381,22 @@ try {
   const proposalBeforeDocs = context.desktopActionSink?.value;
   assert.deepEqual(JSON.parse(await context.tool('get_theme_docs', {})), { readme: '# Desktop guide', desktopVersion: '2.0.5',
     state: { directory: 'C:/TestThemes', activeId: 'local-theme', profiles: [{ id: 'local-theme', name: 'Local theme' }], drafts: ['local-theme'] } });
-  assert.deepEqual(JSON.parse(JSON.stringify(context.appearanceIpc.at(-1))), { userId: 101, type: 'appearance_workspace', payload: { action: 'docs' } });
+  assert.deepEqual(context.appearanceIpc.at(-1).payload, { action: 'docs', kind: 'appearance' });
+  await context.tool('get_shell_docs', {});
+  assert.deepEqual(context.appearanceIpc.at(-1).payload, { action: 'docs', kind: 'shell' });
+  await context.tool('suggest_shell', { id: 'bar', kind: 'appearance', checkOnly: true });
+  assert.deepEqual(context.appearanceIpc.at(-1).payload, { action: 'preview', kind: 'shell', id: 'bar', checkOnly: true });
   assert.equal(context.desktopActionSink?.value, proposalBeforeDocs, 'reading docs never proposes a theme');
+  context.appearanceIpcError = 'desktop_reconnect_exhausted';
+  assert.match(JSON.parse(await context.tool('get_shell_docs', {})).message, /Connect Chatter Desktop/);
+  context.appearanceIpcError = undefined;
   context.appearanceOffline = true;
-  mock.timers.enable({ apis: ['setTimeout'] });
-  try {
-    const offline = Promise.all([context.tool('get_theme_docs', {}), context.tool('suggest_appearance', { id: 'local-theme' })]);
-    await new Promise(resolve => setImmediate(resolve));
-    for (let attempt = 0; attempt < 5; attempt++) { mock.timers.tick(10_000); await new Promise(resolve => setImmediate(resolve)); }
-    const results = (await offline).map(value => JSON.parse(value));
-    assert.deepEqual(results.map(value => value.error), ['desktop_reconnect_exhausted', 'desktop_reconnect_exhausted']);
-    assert.ok(results.every(value => value.message.includes('Connect Chatter Desktop')));
-  } finally { mock.timers.reset(); }
+  // Before dispatch there is no in-flight request to reconnect.
+  for (const name of ['get_theme_docs', 'suggest_appearance', 'get_shell_docs', 'suggest_shell']) {
+    const result = JSON.parse(await context.tool(name, { id: 'local-theme' }));
+    assert.equal(result.error, 'desktop_not_connected');
+    assert.match(result.message, /Connect Chatter Desktop/);
+  }
   assert.deepEqual(getAppearance(101), before, 'local theme tools never read, save or apply database themes');
   context.appearanceOffline = false;
   const widgetTool = context.definitions.find((item: any) => item.function.name === 'suggest_widget').function;

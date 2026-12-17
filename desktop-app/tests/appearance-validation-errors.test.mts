@@ -35,9 +35,15 @@ const rejected = await context.executeAppearanceWorkspace({ action: 'preview', i
 assert.equal(rejected.error, 'appearance_project_limit');
 assert.ok(rejected.diagnostics[0].message.includes('500000'), 'main IPC must retain structured diagnostics instead of serializing an exception');
 draft = { ...draft, shell: { ...draft.shell, files: project.files } };
+const wrong = await context.executeAppearanceWorkspace({ action: 'preview', kind: 'appearance', id: 'test' });
+assert.equal(wrong.error, 'appearance_kind_mismatch');
+assert.match(wrong.message, /suggest_shell/);
+assert.equal((await context.executeAppearanceWorkspace({ action: 'preview', kind: 'shell', id: 'test', checkOnly: true })).kind, 'shell');
 assert.equal((await context.executeAppearanceWorkspace({ action: 'preview', id: 'test', checkOnly: true })).status, 'valid');
 draft = { ...draft, shell: { ...draft.shell, files: { 'App.tsx': 'export default function App(){return <main>}' } } };
 const syntax = await context.executeAppearanceWorkspace({ action: 'preview', id: 'test', checkOnly: true });
 assert.equal(syntax.error, 'appearance_build_failed');
 assert.equal(syntax.diagnostics[0].file, 'App.tsx');
+draft = newAppearance('test');
+assert.match((await context.executeAppearanceWorkspace({ action: 'preview', kind: 'shell', id: 'test' })).message, /suggest_appearance/);
 console.log('PASS: multi-file budget, exact limit/missing-entry diagnostics, actual main-to-renderer error transport and checkOnly validation without proposal');

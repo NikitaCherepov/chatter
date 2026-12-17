@@ -25,7 +25,7 @@ export type ThemePage = {
 };
 export const themeEndpoint = '/api/v1/themes';
 type Installed = Link & { hash?: string };
-type Version = Pick<Link, 'id' | 'version'> & { language: string | null };
+type Version = Pick<ServerTheme, 'id' | 'version' | 'published'> & { language: string | null };
 type Local = { id: string; name: string };
 type Pull = { kind: 'pull'; theme: Local; version: string; token?: string; copyName?: string };
 type Operation =
@@ -34,6 +34,7 @@ type Operation =
   | { kind: 'resume'; theme: Local }
   | { kind: 'upload'; theme: AppearanceProfile }
   | { kind: 'update'; theme: AppearanceProfile; link: Link }
+  | { kind: 'publishUpdate'; theme: AppearanceProfile; link: Installed; published: string }
   | { kind: 'publish' | 'republish' | 'unpublish' | 'remove' | 'download' | 'addShell'; theme: ServerTheme };
 
 function readLinks(key: string): Map<string, Installed> {
@@ -147,19 +148,27 @@ export function useThemeLibrary(
         toast.success(t(copyName ? 'appearance.library.kept' : 'appearance.library.updated', { name: profile.name, copyName }));
         return;
       }
-      if (operation.kind === 'upload' || operation.kind === 'update') {
+      if (operation.kind === 'upload' || operation.kind === 'update' || operation.kind === 'publishUpdate') {
         const { id, revision } = operation.theme;
         const source = await inspect(id).catch(() => undefined);
+        if (operation.kind === 'publishUpdate' && source && source.hash === operation.link.hash &&
+            operation.published === operation.link.version) {
+          if (current()) toast.info(t('appearance.library.publicationCurrent'));
+          return;
+        }
         const thumbnail = client.getQueryData(coverOptions(operation.theme, getResolvedTheme()).queryKey);
         const bytes = await localAppearance('export-bundle', { id, server: { revision, thumbnail } });
-        const path = operation.kind === 'update' ? '/' + operation.link.version : '';
+        const path = operation.kind === 'upload' ? '' : '/' + operation.link.version +
+          (operation.kind === 'publishUpdate' ? '/publication/' + operation.published : '');
         const result = await apiFetch<Pick<Link, 'id' | 'version'>>(themeEndpoint + path, {
           method: path ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/zip' },
           body: new Blob([bytes], { type: 'application/zip' }),
         }, current);
         if (!current()) return;
         remember(operation.theme.id, { ...result, mine: true, hash: source?.hash });
-        setView('mine');
+        if (operation.kind === 'publishUpdate')
+          toast.success(t('appearance.library.publicationUpdated', { name: operation.theme.name }));
+        else setView('mine');
       } else if (operation.kind === 'download' || operation.kind === 'addShell') {
         const { id, version, mine } = operation.theme;
         const response = await apiFetchResponse(themeEndpoint + '/' + version, {}, current);
@@ -220,6 +229,14 @@ export function useThemeLibrary(
     ownLink(profile: AppearanceProfile) {
       const link = links.get(profile.id);
       return link?.mine ? link : undefined;
+    },
+    publicationFor(theme: AppearanceProfile) {
+      if (versions.isFetching || versions.isError) return;
+      const link = links.get(theme.id);
+      if (!link?.mine) return;
+      const latest = versions.data?.get(link.id);
+      if (latest?.published && latest.version === link.version && Boolean(latest.language) === Boolean(theme.shell))
+        return { kind: 'publishUpdate' as const, theme, link, published: latest.published };
     },
     installed(theme: ServerTheme) {
       const copies = sources.get(theme.id)?.filter(item => item.shell === Boolean(theme.preview.language));

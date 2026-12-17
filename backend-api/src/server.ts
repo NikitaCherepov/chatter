@@ -185,7 +185,7 @@ import { translateForLanguage } from './i18n/index.js';
 import { ownsPersonalChat } from './services/chats.js';
 import { conversationOptions, conversationWorkerReportsReady, deliverConversationWorkerResult, endConversationWork } from './services/conversation-chat.js';
 import { parseFeatureFlags } from './services/chat-roleplay.js';
-import { associateServerAccessKeyUser, createServerAccessKey, getLastServerAccessKeyForUser, isServerAccessKeyGateEnabled, listServerAccessKeys, revokeServerAccessKey, validateServerAccessKey } from './services/server-access-keys.js';
+import { associateServerAccessKeyUser, createServerAccessKey, getLastServerAccessKeyForUser, isServerAccessKeyGateEnabled, listServerAccessKeys, revealServerAccessKey, revokeServerAccessKey, validateServerAccessKey } from './services/server-access-keys.js';
 import { addChatAgent, canReadChatMessages, createChatRoom, createChatRoomInvite, deleteChatRoom, getChatAgentForResponse, getChatRoom, getChatRoomInviteInfo, joinChatRoomByInvite, leaveChatRoom, listChatReaderUserIds, listChatRoomInvites, removeChatAgent, removeChatRoomMember, revokeChatRoomInvite, reorderChatAgents, reorderChatMembers, updateChatAgent, updateChatRoomSettings } from './services/chat-rooms.js';
 import { runChatSteps, hasActiveChatRun, getChatRunStatus, enqueuePendingChatMessage, getPendingChatMessages,
   editPendingChatMessage, removePendingChatMessage, promotePendingChatMessage, flushChatStreams } from './services/chat-runner.js';
@@ -5427,11 +5427,25 @@ app.delete('/internal/admin/model-api/keys/:id', internalAuth, (req,res)=>{
 });
 
 app.get('/internal/admin/server-access-keys', internalAuth, (_req, res) => {
-  return res.json({ keys: listServerAccessKeys(), enabled: isServerAccessKeyGateEnabled() });
+  return res.json({ keys: listServerAccessKeys(), enabled: isServerAccessKeyGateEnabled(), encryption_enabled: Boolean(process.env.ENCRYPTION_KEY) });
 });
 
 app.post('/internal/admin/server-access-keys', internalAuth, (req, res) => {
+  res.set('Cache-Control', 'no-store');
   return res.status(201).json({ key: createServerAccessKey(`${req.body?.name || ''}`) });
+});
+
+app.post('/internal/admin/server-access-keys/:id/reveal', internalAuth, (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id <= 0) return res.status(400).json({ error: 'bad_key_id' });
+  try {
+    const key = revealServerAccessKey(id);
+    if (!key) return res.status(404).json({ error: 'key_not_available' });
+    return res.json({ key });
+  } catch {
+    return res.status(409).json({ error: 'key_decryption_failed' });
+  }
 });
 
 app.delete('/internal/admin/server-access-keys/:id', internalAuth, (req, res) => {

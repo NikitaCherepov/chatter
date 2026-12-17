@@ -20,16 +20,28 @@ import {THEME_CHARACTER_CHATS_GUIDE} from './theme-character-chats-documentation
 import {THEME_AI_GUIDE} from './theme-ai-documentation';
 import {THEME_CHAT_SETTINGS_GUIDE} from './theme-chat-settings-documentation';
 
-export const THEME_README = `# Local Chatter themes
+const APPEARANCE_GUIDE = `# Chatter app themes · Settings → Appearance → Themes
+
+Style the standard Chatter interface with JSON. Colors, wallpaper, fonts, density, corners and motion are part of an appearance. For custom screens, games or interactive controls use get_shell_docs.
+
+1. Use state.activeAppearanceId for the native style (null means standard). A separate activeShellId may temporarily cover it. IDs share a directory with shells. For a new theme choose an unused ID and copy template.json to .drafts/<id>/theme.json. To edit an existing theme use its own draft and preserve its ID and revision.
+2. Set id to the folder name and give the theme a name. Start with light and dark palettes. Each has background, text and accent in #RRGGBB. Keep text readable. For optional settings and allowed ranges read docs/appearance.json. For wallpaper use background.type "image" and background.image with an HTTPS URL or a file in assets/ (PNG, JPEG, WebP or GIF up to 8 MiB). Keep unrelated settings intact.
+3. Keep the shell field absent. No component, scripts, SDK imports or packages are needed. Leave .saved and .state.json to Chatter.
+4. Validate with suggest_appearance({id,checkOnly:true}), then offer suggest_appearance({id}). The user chooses whether to save or apply. Publishing is a separate manual action.
+`;
+
+const SHELL_GUIDE = `# Chatter shells · Settings → Shells
+
+A shell replaces the workspace with a custom UI, such as a bar, a game or an interactive dashboard. For a palette or wallpaper in the native UI use get_theme_docs. state.activeShellId identifies the active shell. state.activeAppearanceId is the native theme remembered underneath.
 
 ## Start here
 
-1. Edit .drafts/<theme-id> with ordinary file tools. Match the folder and manifest id. Leave revision, .saved and .state.json to Chatter.
-2. For ordinary styling copy template.json to theme.json. See docs/appearance.json for palettes, fonts, geometry, materials, background and motion.
-3. For custom UI copy templates/component/ (React) or templates/html/ into a new draft and change the manifest id and name.
+1. Edit .drafts/<id> with ordinary file tools. To update a shell keep the existing ID. For new shells choose an unused ID in the shared drafts directory.
+2. Copy templates/component/ (React) or templates/html/ into a new draft. Set the theme.json id to the folder name and set name. Leave revision, .saved and .state.json to Chatter.
+3. Read chatter.d.ts and the relevant guides below for the APIs you use.
 4. Use shell:{version:1,language:"tsx",scope:"workspace",entry:"App.tsx"} or language:"html",entry:"index.html". Keep sources beside theme.json. Omit source, sourceFile, files and assets from the manifest.
 5. Update README.md with controls, files and limitations. See docs/theme-files.md.
-6. suggest_appearance({id,checkOnly:true}) validates. suggest_appearance({id}) offers a live preview. Only the user applies changes. Cancel keeps the draft.
+6. suggest_shell({id,checkOnly:true}) validates. suggest_shell({id}) offers a live preview. Only the user applies changes. Cancel keeps the draft. Publishing is a separate manual action.
 
 ## SDK shortcuts
 
@@ -82,7 +94,7 @@ export const THEME_README = `# Local Chatter themes
 - docs/confirmations.md: decisions and native fallback.
 - docs/appearance.json: appearance fields and ranges.
 - chatter.d.ts: bridge signatures and ThemeState. chatter-ui.d.ts: headless SDK and optional components.
-- templates/component/ and templates/html/: examples. template.json: ordinary theme.
+- templates/component/ and templates/html/ contain shell examples.
 
 ## Project rules and limits
 
@@ -92,7 +104,17 @@ Local raster backgrounds use assets/image.png (PNG/JPEG/WebP/GIF up to 8 MiB). H
 - docs/runtime-tools.md covers direct tool calls, live catalog, arguments and approvals for themes and widgets.
 `;
 
+// Keep the root handbook for people opening the directory and older servers with a single tool pair.
+export const THEME_README = `# Local Chatter themes and shells
+
+Native styling uses template.json and docs/appearance.md. For custom interfaces see docs/shells.md below.
+On servers without suggest_shell, use suggest_appearance for both.
+
+${SHELL_GUIDE}`;
+
 export const THEME_GUIDES: Record<string, string> = {
+  'appearance.md': APPEARANCE_GUIDE,
+  'shells.md': SHELL_GUIDE,
   'packages.md': THEME_PACKAGES_GUIDE,
   'testing-ui.md': UI_TESTING_GUIDE,
  'ui-components.md': `# Optional Chatter UI components

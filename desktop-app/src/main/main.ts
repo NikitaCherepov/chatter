@@ -198,7 +198,12 @@ ipcMain.handle('themes:manage', async (event, payload: any) => {
     case 'package-settings': return appearancePackages.settings();
     case 'set-package-settings': return appearancePackages.setDownloadsAllowed(payload.downloadsAllowed);
     case 'prepare-packages': { try { const bundle = await appearancePackages.prepare(payload.project); return { lock: bundle?.lock }; } catch (error: any) { return { error: error.message, diagnostics: error.diagnostics }; } }
-    case 'docs': return { readme: store.readDocumentation(), packages: await appearancePackages.settings(), desktopVersion: app.getVersion(), workspace: store.load().workspace };
+    case 'docs': {
+      const guide = store.documentation(payload.kind);
+      const workspace = store.load().workspace;
+      return { readme: guide.readme, desktopVersion: app.getVersion(), workspace: { ...workspace, documentation: guide.path },
+        ...(payload.kind === 'appearance' ? {} : { packages: await appearancePackages.settings() }) };
+    }
     case 'migrate': return store.migrate(payload.legacy, payload.images, payload.imageErrors);
     case 'image': return { image: store.importImage(payload.base64) };
     case 'asset': {const result=store.readAsset(payload.url);return {data:new Uint8Array(result.data).buffer,mimeType:result.mimeType};}
@@ -214,6 +219,8 @@ ipcMain.handle('themes:manage', async (event, payload: any) => {
     }
     case 'read-draft': {
       try { const profile = store.readDraft(payload.id);
+        if (payload.kind && payload.kind !== (profile.shell ? 'shell' : 'appearance'))
+          return { error: 'appearance_kind_mismatch' };
         const bundle = profile.shell && await appearancePackages.prepare(profile.shell);
         if (bundle) { store.writeDependencyLock(payload.id, profile.shell!, bundle.lock); profile.shell!.files['package-lock.json'] = bundle.lock; }
         return profile; }
@@ -307,6 +314,10 @@ ipcMain.handle('transcripts:open', (event, scope, id) => {
 ipcMain.handle('transcripts:save', (event, scope, data, source) => {
   assertTrustedIpcSender(event);
   return transcripts.save(scope, data, source);
+});
+ipcMain.handle('transcripts:append', (event, scope, id, from, progress) => {
+  assertTrustedIpcSender(event);
+  return transcripts.append(scope, id, from, progress);
 });
 ipcMain.handle('transcripts:export-mp3', async (event, url: string, name: string) => {
   assertTrustedIpcSender(event);

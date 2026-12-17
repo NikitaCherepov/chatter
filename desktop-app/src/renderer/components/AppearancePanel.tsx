@@ -735,10 +735,17 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
         </article>}
         {profiles.map((profile) => {
           const version = library.updateFor(profile);
+          const publication = library.publicationFor(profile);
           return <VirtualRow key={profile.id} id={profile.id} revision={profile}>
           {() => <article className={s.card} data-active={selectedId === profile.id}>
             <ThemeCover profile={profile}><AppearanceSample profile={profile} /></ThemeCover>
-            <div className={s.name}>{profile.name}</div>
+            <div className={s.libraryTitle}>
+              <div className={s.name}>{profile.name}</div>
+              {publication && <button type="button" className={s.moreButton}
+                title={t('appearance.library.publishUpdate')} aria-label={t('appearance.library.publishUpdate') + ' · ' + profile.name}
+                disabled={query.saving || library.busy || editing}
+                onClick={() => library.confirm(publication)}><Icon name="upload" size={15} /></button>}
+            </div>
             <ThemePackageNotice shell={profile.shell} downloadsDisabled={downloadsDisabled} />
             {version && <div className={s.libraryInfo}>
               <span className={s.hint}>{t('appearance.library.newVersion')}</span>

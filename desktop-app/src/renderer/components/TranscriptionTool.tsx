@@ -88,7 +88,10 @@ export function TranscriptionTool() {
   const close = useCallback(() => { select(null); setSettings(false); }, [select]);
   const canGoBack = !!file && !busy && !state.saveFailed;
   useEffect(() => registerToolNav('transcription', canGoBack ? close : null), [canGoBack, close]);
-  const configure = !archived && (status === 'ready' || settings || status === 'failed' || (status === 'done' && !cues.length));
+  const interrupted = status === 'stopped' || status === 'failed';
+  const configure = settings || status === 'ready' || (status === 'failed' && !processed) || (status === 'done' && !cues.length);
+  const canResume = interrupted && processed > 0;
+  const supportsResume = !!window.electronAPI?.transcripts?.append;
   const available = (id: SpeechRecognitionSource) => id === 'server' ? server?.available
     : statusQuery.data?.[id]?.installed && statusQuery.data[id].runtimeAvailable !== false;
   const desktop = typeof window.electronAPI?.transcriptionPart === 'function';
@@ -98,11 +101,11 @@ export function TranscriptionTool() {
   const stamped = subtitles || timestamps;
   const active = playing || position > 0 ? cues.find(c => position >= c.start && position < c.end)?.start : undefined;
   const progress = duration ? Math.min(99, Math.floor(100 * processed / duration)) : 0;
-  const selectedEngine = archived ? saved.engine : engine;
+  const selectedEngine = saved && !configure ? saved.engine : engine;
   const engineName = options.find(o => o.value === selectedEngine)?.label;
   const remote = selectedEngine === 'server';
   const checking = remote ? serverQuery.isPending : statusQuery.isPending;
-  const source = remote ? [engineName, !archived && server?.model].filter(Boolean).join(' · ') : label('local') + ' · ' + engineName;
+  const source = remote ? [engineName, (!archived || configure) && server?.model].filter(Boolean).join(' · ') : label('local') + ' · ' + engineName;
 
   useLayoutEffect(() => {
     setFind(previous => previous.query ? { ...previous, index: 0 } : previous);
@@ -141,6 +144,7 @@ export function TranscriptionTool() {
     if (!cues.length) setFind({ query: '', index: 0 });
   }, [cues.length]);
 
+  const media = file instanceof File ? file : file?.audioUrl;
   useEffect(() => {
     const player = audio.current;
     body.current?.scrollTo(0, 0);
@@ -148,15 +152,14 @@ export function TranscriptionTool() {
     setPlaying(false);
     setDuration(0);
     setPosition(0);
-    if (!file || !player || converting) return;
-    const url = file instanceof File ? URL.createObjectURL(file) : file.audioUrl;
-    if (!url) return;
+    if (!media || !player || converting) return;
+    const url = media instanceof File ? URL.createObjectURL(media) : media;
     player.src = url;
     return () => {
       player.pause(); player.removeAttribute('src'); player.load();
-      if (file instanceof File) URL.revokeObjectURL(url);
+      if (media instanceof File) URL.revokeObjectURL(url);
     };
-  }, [file, converting]);
+  }, [media, converting]);
 
   function choose(files: FileList | null) {
     if (busy || !files?.length) return;
@@ -305,9 +308,7 @@ export function TranscriptionTool() {
       </div> : <div className={s.summary}>
         <div className={s.row}><strong>{label(status)}</strong>
           {(running || converting) && <button className={s.stop} onClick={stop}><Icon name="stop" size={14}/>{label('stop')}</button>}
-          {!busy && (archived
-            ? <button onClick={close}><Icon name="back" size={14}/>{label('back')}</button>
-            : <button onClick={() => setSettings(true)}><Icon name="restart" size={14}/>{label('again')}</button>)}
+          {!busy && archived && <button onClick={close}><Icon name="back" size={14}/>{label('back')}</button>}
         </div>
         <progress value={status === 'done' ? 100 : duration && !converting ? progress : undefined} max="100" aria-label={label(converting ? 'converting' : 'running')} />
         <div className={s.stats}>
@@ -317,6 +318,24 @@ export function TranscriptionTool() {
         </div>
       </div>}
 
+      {!configure && !busy && !state.saveFailed && (
+        !canPlay ? <small>{label('audioMissing')}</small>
+        : !supportsResume && (archived || canResume) ? <small>{label('resumeRestart')}</small>
+        : <>
+          <div className={s.runActions}>
+            {canResume && <button className={s.primary} disabled={!available(selectedEngine)}
+              onClick={() => void start(true)}>
+              <Icon name="play" size={14}/>{t('tools.transcription.continueFrom', { time: timecode(processed) })}
+            </button>}
+            <button className={s.secondary} onClick={() => setSettings(true)}>
+              <Icon name="restart" size={15}/>{label('again')}
+            </button>
+          </div>
+          {canResume && !checking && (!available(selectedEngine) || remote) && <small className={s.note}>
+            {remote ? (server?.available ? label('serverInfo') : t('settings.voice.recognitionSourceServerUnavailable')) : label('missing')}
+          </small>}
+        </>
+      )}
       <div className={s.output}>
         <div className={s.field}><span>{label('format')}</span>
           <Select floating ariaLabel={label('format')} value={format} onChange={value => update({format:value as TranscriptFormat})}
@@ -330,10 +349,14 @@ export function TranscriptionTool() {
       </div>
       {file && state.error && <div role="alert" className={s.error}>{label(state.error)}</div>}
       {status === 'done' && !cues.length && <div role="status" className={s.error}>{label('noSpeech')}</div>}
-      {configure && file && <button type="button" className={s.primary} disabled={!available(engine) || !desktop || busy}
-        onClick={() => { body.current?.scrollTo(0, 0); setSettings(false); void start(); }}><Icon name="voice" />{label('run')}</button>}
+      {settings && saved && <small className={s.note}>{label('restartCopy')}</small>}
+      {configure && file && <div className={s.runActions}>
+        {settings && <button type="button" className={s.secondary} onClick={() => setSettings(false)}>{t('common.cancel')}</button>}
+        <button type="button" className={s.primary} disabled={!available(engine) || !desktop || busy}
+          onClick={() => { body.current?.scrollTo(0, 0); setSettings(false); void start(); }}><Icon name="voice" />{label('run')}</button>
+      </div>}
 
-      {saved && !saving && !running && cues.length > 0 && <TranscriptTranslation key={saved.id} session={session}/>}
+      {saved && !saving && !state.saveFailed && !running && !settings && cues.length > 0 && <TranscriptTranslation key={saved.id} session={session}/>}
       {(running || cues.length > 0) && <div className={s.transcript}>
         <div className={s.row}><strong>{label('result')}</strong>
           {!configure && <small>{source}</small>}

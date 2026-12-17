@@ -4,10 +4,10 @@ Prefer the built-in React, React DOM, react-markdown, remark-gfm, @chatter/ui,
 Three.js/Fiber/Drei, Framer Motion, GSAP and dnd-kit modules. Exact built-in versions
 are in libraries.json. Do not install or override React, React DOM or the Chatter SDK.
 
-get_theme_docs returns packages.builtins (the complete import list) and the current
+get_shell_docs returns packages.builtins (the complete import list) and the current
 packages.downloadsAllowed policy. Extra downloads are off by default. When disabled,
 use the built-ins. If an extra package is necessary for the user's request, explain
-that the user can enable Settings > Themes > Additional libraries. Already prepared
+that the user can enable Settings > Shells > Additional libraries. Already prepared
 projects keep working when downloads are disabled. The setting does not remove caches.
 
 The same preparation is shared by React widgets (get_widget_docs returns the policy too).

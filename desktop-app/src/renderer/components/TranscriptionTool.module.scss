@@ -101,6 +101,12 @@
 }
 .row, .stats, .timeline, .note { display: flex; align-items: center; gap: 10px; }
 .row, .stats { justify-content: space-between; }
+.runActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  > button { flex: 1 1 auto; }
+}
 .row small { margin-top: 2px; }
 .file {
   min-width: 0;

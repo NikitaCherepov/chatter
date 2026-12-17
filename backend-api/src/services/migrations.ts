@@ -446,6 +446,10 @@ const MIGRATIONS: Migration[] = [
       ALTER TABLE room_sessions ADD COLUMN secret_json TEXT;
     `),
   },
+  {
+    name: '0016_server_access_key_copies',
+    run: () => db.exec('ALTER TABLE server_access_keys ADD COLUMN key_encrypted TEXT'),
+  },
 ];
 
 /**

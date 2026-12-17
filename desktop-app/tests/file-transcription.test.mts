@@ -100,6 +100,31 @@ test('history survives reopening, is account-specific and deletes only the saved
   assert.deepEqual((await archive.open(scope, missing.id)).cues, data.cues);
 });
 
+test('resuming a stopped transcript appends once and keeps its audio and translation prefix', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'chatter-resume-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, 'test.wav');
+  const wav = encodeDictationWav(Buffer.alloc(bytesPerSecond * 2));
+  writeFileSync(path, wav);
+  const archive = new TranscriptArchive(dir);
+  const scope = JSON.stringify(['localhost', 1]);
+  const first = { start: 0, end: 800, text: 'Привет' };
+  const saved = await archive.save(scope, { name: 'test.wav', size: wav.length, status: 'stopped', engine: 'gigaam',
+    language: 'auto', format: 'srt', timestamps: true, processed: 1000, elapsed: 300, cues: [first] }, path);
+  await archive.saveTranslation(scope, saved.id, 'en', ['Hello']);
+  const next = { start: 1100, end: 2000, text: 'Мир' };
+  const progress = { status: 'done', format: 'srt', timestamps: true, processed: 2000, elapsed: 600, cues: [next] };
+  await assert.rejects(archive.append(scope, saved.id, 800, progress));
+  await assert.rejects(archive.append(scope, saved.id, 1000, { ...progress, cues: [first] }));
+  await archive.append(scope, saved.id, 1000, progress);
+  await assert.rejects(archive.append(scope, saved.id, 1000, progress));
+  const done = await archive.open(scope, saved.id);
+  assert.deepEqual(done.cues, [first, next]);
+  assert.deepEqual(done.translations.en, ['Hello']);
+  assert.equal(done.audioUrl, saved.audioUrl);
+  assert.equal((await archive.list(scope)).length, 1);
+});
+
 test('file decoding preserves first and last samples and skips long pauses without shifting time', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'chatter-transcript-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -124,4 +149,10 @@ test('file decoding preserves first and last samples and skips long pauses witho
   assert.equal(cues[1].end, cues[2].start);
   assert.equal(cues[2].end, 32000);
   assert.deepEqual(Buffer.concat(recognized).filter(b => b !== 0), pcm.filter(b => b !== 0));
+  const offsetMs = cues[1].processed;
+  const resumed = [];
+  for await (const part of audioFileParts(require('ffmpeg-static'), { path, engine: 'gigaam', language: 'auto', offsetMs },
+    recognize, new AbortController().signal)) resumed.push(part);
+  assert.deepEqual(resumed, parts.filter(part => part.processed > offsetMs));
+  assert.deepEqual(recognized.at(-1), pcm.subarray(offsetMs * bytesPerSecond / 1000));
 });

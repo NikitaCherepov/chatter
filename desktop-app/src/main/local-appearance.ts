@@ -969,8 +969,12 @@ export class LocalAppearanceStore {
       watcher.close();
     };
   }
+  documentation(kind?: 'appearance' | 'shell') {
+    const file = kind === 'appearance' ? 'docs/appearance.md' : kind === 'shell' ? 'docs/shells.md' : 'THEMES.md';
+    return { path: this.location(file), readme: this.read(file, 256_000) };
+  }
   readDocumentation(): string {
-    return this.read('THEMES.md', 256_000);
+    return this.documentation().readme;
   }
   private writeDocumentation() {
     this.installLibraryTypes();
@@ -988,12 +992,12 @@ export class LocalAppearanceStore {
     this.write('docs/appearance.json', JSON.stringify({ ...appearance, materials }, null, 2) + '\n');
     this.writeProject('templates/component', {
       ...newAppearance('my-theme'),
-      readme: '# My theme\n\nDescribe the visual idea, component structure, supported features and known limitations here.\n\nThe entry and appearance settings are in theme.json. Read the workspace THEMES.md for the app API.\n',
+      readme: '# My shell\n\nDescribe the visual idea, component structure, supported features and known limitations here.\n\nThe entry and appearance settings are in theme.json. Read docs/shells.md in the workspace for the app API.\n',
       shell: { ...APPEARANCE_CAPABILITIES.shell.project.template, files: THEME_CHAT_STARTER } as AppearanceProfile['shell'],
     });
     this.writeProject('templates/html', {
       ...newAppearance('my-theme'),
-      readme: '# My HTML theme\n\nDescribe the visual idea, local scripts/styles, supported features and known limitations here.\n\nThe entry is declared in theme.json. Read the workspace THEMES.md for the app API.\n',
+      readme: '# My HTML shell\n\nDescribe the visual idea, local scripts/styles, supported features and known limitations here.\n\nThe entry is declared in theme.json. Read docs/shells.md in the workspace for the app API.\n',
       shell: APPEARANCE_CAPABILITIES.shell.template as AppearanceProfile['shell'],
     });
     this.write('template.json', JSON.stringify(newAppearance('my-theme'), null, 2) + '\n');

@@ -12,7 +12,7 @@ import { newspaperIssueContentsTool, newspapersListTool, readNewspaperItemTool }
 import {getWidgetDocsTool, suggestWidgetTool} from './widgets.js';
 import { getTaskResultTool } from './task-result.js';
 import { inspectUiTool } from './inspect-ui.js';
-import { getThemeDocsTool, suggestAppearanceTool } from './appearance.js';
+import { getThemeDocsTool, getShellDocsTool, suggestAppearanceTool, suggestShellTool } from './appearance.js';
 
 export {
   readChatContextTool,
@@ -40,6 +40,8 @@ export const toolRegistry: Readonly<Record<string, Tool>> = {
   list_theme_tools:listThemeTools,
   call_theme_tool:callThemeTool,
   get_theme_docs: getThemeDocsTool,
+  get_shell_docs: getShellDocsTool,
+  suggest_shell: suggestShellTool,
   get_widget_docs:getWidgetDocsTool,
   inspect_ui: inspectUiTool,
   suggest_widget: suggestWidgetTool,
@@ -48,7 +50,8 @@ export const toolRegistry: Readonly<Record<string, Tool>> = {
 };
 
 // Desktop tools share dispatch with server tools but are advertised only when Desktop is available.
-const desktopTools = [inspectUiTool,getWidgetDocsTool,suggestWidgetTool,getThemeDocsTool, suggestAppearanceTool,listThemeTools,callThemeTool];
+const desktopTools = [inspectUiTool, getWidgetDocsTool, suggestWidgetTool, getThemeDocsTool, suggestAppearanceTool,
+  getShellDocsTool, suggestShellTool, listThemeTools, callThemeTool];
 export const desktopToolDefinitions = desktopTools.map(tool => tool.definition);
 export const modularToolDefinitions = Object.values(toolRegistry)
   .filter(tool => !desktopTools.includes(tool))

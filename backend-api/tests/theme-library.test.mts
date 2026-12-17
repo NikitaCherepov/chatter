@@ -59,7 +59,7 @@ try {
   const versions = '/versions?ids=' + id + ',' + randomUUID();
   await b('/versions?ids=' + Array(65).fill(id).join(','), 'GET', undefined, 400);
   assert.deepEqual(await b(versions), []);
-  assert.deepEqual(await a(versions), [{ id, version, language: 'tsx' }]);
+  assert.deepEqual(await a(versions), [{ id, version, published: null, language: 'tsx' }]);
   assert.deepEqual((await a()).items[0].preview.dependencies, dependencies);
   assert.equal((await a('?kind=shell')).items[0].version, version);
   assert.deepEqual((await a('?kind=appearance')).items, []);
@@ -77,8 +77,8 @@ try {
   assert(!JSON.stringify(await b('?scope=catalog')).includes('private details'));
   const next = zip('Second');
   const nextPath = '/' + (await a(path, 'PUT', next)).version;
-  assert.deepEqual(await a(versions), [{ id, version: nextPath.slice(1), language: null }]);
-  assert.deepEqual(await b(versions), [{ id, version, language: 'tsx' }]);
+  assert.deepEqual(await a(versions), [{ id, version: nextPath.slice(1), published: version, language: null }]);
+  assert.deepEqual(await b(versions), [{ id, version, published: version, language: 'tsx' }]);
   await a(path, 'PUT', first, 409);
   assert.equal((await a()).usage.bytes, first.length + next.length);
   assert.equal((await b('?scope=catalog')).items[0].name, 'First');
@@ -107,6 +107,26 @@ try {
   assert.deepEqual(await b(versions), []);
   assert.equal((await a()).usage.bytes, 0);
   assert.equal(db.prepare('SELECT COUNT(*) FROM theme_versions').pluck().get(), 0);
+  const shared = await a('', 'POST', first);
+  const sharedPath = '/' + shared.version;
+  const quick = sharedPath + '/publication/' + shared.version;
+  await a(quick, 'PUT', first, 409);
+  await a(sharedPath, 'PATCH', true);
+  await b(quick, 'PUT', first, 409);
+  themeLimits.bytes = first.length - 1;
+  await a(quick, 'PUT', first, 409);
+  assert.deepEqual(await b(sharedPath), first);
+  themeLimits.bytes = first.length;
+  const updated = await a(quick, 'PUT', first);
+  assert.equal(updated.id, shared.id);
+  assert.equal((await a()).items[0].version, updated.version);
+  assert.equal((await b('?scope=catalog')).items[0].version, updated.version);
+  await a(quick, 'PUT', first, 409);
+  await a('/' + updated.version, 'PATCH', false);
+  await a('/' + updated.version + '/publication/' + updated.version, 'PUT', first, 409);
+  assert.deepEqual((await b('?scope=catalog')).items, []);
+  await a('/' + updated.version, 'DELETE');
+  themeLimits.bytes = limit;
   for (let i = 0; i < 10; i++) {
     const item = await a('', 'POST', zip('Theme ' + i));
     await a('/' + item.version, 'PATCH', true);

@@ -580,7 +580,7 @@ The shared chat and settings controllers use the app's normal permissions, scope
 
 Before offering a complex widget, test its actual draft with inspect_ui: open surface:"widget", inspect the screenshot and element refs, click controls, fill fields, scroll and resize through mini/strip/compact/full. Continue in the same session; use fresh snapshot_id/refs after every action, then close. After editing source, reopen. See docs/testing-ui.md for complete examples, sample data and limits. Compilation alone does not verify interaction or appearance. Tests do not apply the widget.
 
-Additional browser libraries use the same host preparation as themes: see docs/packages.md. get_widget_docs returns packages.builtins and packages.downloadsAllowed; the global download switch is in Settings > Themes.
+Additional browser libraries use the same host preparation as shells. See docs/packages.md. get_widget_docs returns packages.builtins and packages.downloadsAllowed. The global download switch is in Settings > Shells.
 
 For a d20 indicator, use useDice() from @chatter/ui for enabled/value/status/rolling/mode and setMode()/cycleMode(). It reuses the native chat roll and selector; no independent roll action exists. See docs/chat-sdk.md for states and availability.
 

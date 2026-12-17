@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { db } from '../db.js';
-import { getEncryptionKey } from '../utils/encryption.js';
+import { decryptJson, encryptJson as encrypt } from '../utils/encryption.js';
 
 const ISSUER = 'https://auth.openai.com';
 const RESOURCE = 'https://api.openai.com/v1';
@@ -20,17 +20,7 @@ const actor = new AsyncLocalStorage<boolean>();
 export const withChatGptActor = <T>(isAdmin: boolean, action: () => T): T => actor.run(isAdmin, action);
 export const assertChatGptAccess = (id: number) => { if (!row(id).shared && actor.getStore() !== true) throw new Error('chatgpt_admin_only'); };
 export const getChatGptConnection = (id: number) => { const value = row(id); return { id: value.id, shared: value.shared === 1 }; };
-const encrypt = (value: Credentials) => {
-  const iv = crypto.randomBytes(12);
-  const cipher = crypto.createCipheriv('aes-256-gcm', getEncryptionKey(['ENCRYPTION_KEY']), iv);
-  return [iv, cipher.update(JSON.stringify(value)), cipher.final(), cipher.getAuthTag()].map(value => value.toString('base64url')).join('.');
-};
-const decrypt = (value: string): Credentials => {
-  const [iv, data, tail, tag] = value.split('.').map(value => Buffer.from(value, 'base64url'));
-  const cipher = crypto.createDecipheriv('aes-256-gcm', getEncryptionKey(['ENCRYPTION_KEY']), iv);
-  cipher.setAuthTag(tag);
-  return JSON.parse(Buffer.concat([cipher.update(data), cipher.update(tail), cipher.final()]).toString());
-};
+const decrypt = decryptJson<Credentials>;
 const row = (id: number) => {
   const result = db.prepare('SELECT * FROM chatgpt_connections WHERE id = ?').get(id) as Connection | undefined;
   if (!result) throw new Error('chatgpt_connection_not_found');

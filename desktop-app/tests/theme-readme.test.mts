@@ -11,6 +11,12 @@ const { unzipSync } = require('fflate');
 const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'chatter-theme-readme-'));
 try {
   const store = new LocalAppearanceStore(path.join(temporary, 'themes'));
+  const native = store.documentation('appearance'), shell = store.documentation('shell');
+  assert.equal(fs.readFileSync(native.path, 'utf8'), native.readme);
+  assert.match(native.readme, /suggest_appearance/);
+  assert.doesNotMatch(native.readme, /suggest_shell|chatter\.d\.ts/);
+  assert.match(shell.readme, /suggest_shell/);
+  assert.doesNotMatch(shell.readme, /suggest_appearance/);
   const note = '# Тема\r\n\r\nИдея, файлы и ограничения.\r\n';
   store.writeDraft(newAppearance('ordinary'));
   const draft = path.join(store.directory, '.drafts/ordinary');

@@ -51,7 +51,8 @@ export function ThemeLibrary({ library, shells, sample, downloadsDisabled }: Pro
       confirmDisabled={busy} onConfirm={() => library.submit(pending.theme.name.slice(0, 60) + ' · ' + title('personal'))}
       alternative={{ label: title('replace'), onClick: () => library.submit() }}
       onCancel={() => confirm(null)} /> : pending && <ConfirmDialog open title={title(pending.kind) + ' · ' + pending.theme.name}
-      text={title(pending.kind + 'Help') + (warn ? ' ' + t('themePackages.enableHint') : '')} confirmLabel={title(pending.kind)}
+      text={title(pending.kind === 'publishUpdate' && !pending.theme.shell ? 'publishAppearanceHelp' : pending.kind + 'Help') +
+        (warn ? ' ' + t('themePackages.enableHint') : '')} confirmLabel={title(pending.kind)}
       confirmTone={pending.kind === 'remove' ? 'danger' : 'primary'}
       confirmDisabled={busy} onConfirm={() => library.submit()} onCancel={() => confirm(null)} />}
     {busy && <Loader>{t('common.loading')}</Loader>}
