@@ -17,7 +17,7 @@ const RoomInvitesModal = lazyView(() => import('./RoomInvitesModal').then(m => m
 export const preloadChatSettings = SettingsModal.preload;
 export const preloadAttachments = AttachModal.preload;
 
-type SettingsTarget = Partial<NonNullable<ReturnType<typeof nativeSettingsTarget>>> & { widgetProjectId?: string };
+type SettingsTarget = Partial<NonNullable<ReturnType<typeof nativeSettingsTarget>>> & { widgetProjectId?: string; layoutProfileId?: string };
 type Confirmation =
   | { kind: 'logout' }
   | { kind: 'deleteChat'; chatId: number }
@@ -56,7 +56,7 @@ export function useChatDialogs(view: ReturnType<typeof useDesktopChatView>, shel
 
 type Props = {
   dialogs: ReturnType<typeof useChatDialogs>;
-  settings: Omit<ComponentProps<typeof SettingsModal>, 'initialSection' | 'initialTarget' | 'widgetProjectId'>;
+  settings: Omit<ComponentProps<typeof SettingsModal>, 'initialSection' | 'initialTarget' | 'widgetProjectId' | 'layoutProfileId'>;
   attachments: Omit<ComponentProps<typeof AttachModal>, 'onClose'>;
   roomInvites: Omit<ComponentProps<typeof RoomInvitesModal>, 'onClose'>;
   resolveImageUrl: (url: string) => string;
@@ -118,7 +118,8 @@ export function ChatDialogs({
   return (
     <AnimatePresence>
       {target && <SettingsModal key="settings-modal" {...settings}
-        initialSection={target.section} initialTarget={target.result} widgetProjectId={target.widgetProjectId} />}
+        initialSection={target.section} initialTarget={target.result} widgetProjectId={target.widgetProjectId}
+        layoutProfileId={target.layoutProfileId} />}
       {managingInvites && <RoomInvitesModal key="room-invites-modal" {...roomInvites} onClose={() => invites.set(false)} />}
       {attaching && <AttachModal key="attach-modal" {...attachments} onClose={() => attach.set(false)} />}
       {action && confirmation && <ConfirmDialog key={action.kind} open {...confirmation}

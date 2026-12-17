@@ -1,4 +1,5 @@
 import type { ServerResponse } from 'node:http';
+import { utilityAiStream } from './utility-ai-stream.js';
 import { runAgent, type AgentTool } from './agent-runner.js';
 import { getUserById } from './chats.js';
 
@@ -71,13 +72,13 @@ Use get_settings_docs for the relevant section or search_settings before giving 
   };
 }
 
-export async function desktopConsultation(userId: number, body: AssistantRequest, signal: AbortSignal) {
+export async function desktopConsultation(userId: number, body: AssistantRequest, signal: AbortSignal, onStreamToken?: (text: string) => void) {
   const user = getUserById(userId);
   if (!user || (user.status !== 'approved' && !user.is_admin)) throw new Error('user_not_approved');
   const chat = consultation(body, false, !!user.is_admin || user.role === 'admin');
   const result = await runAgent({ userId, name: 'settings_assistant', tools: chat.tools, input: chat.input,
     systemPrompt: chat.systemPrompt + ' You can only explain and navigate. Distinguish PC permissions from server access, and appearance themes from interactive shells.',
-    signal, maxLoops: 6, maxTokens: 2048 });
+    signal, onStreamToken, maxLoops: 6, maxTokens: 2048 });
   return chat.result(result.finalText);
 }
 
@@ -85,23 +86,28 @@ type AssistantResponse = ServerResponse & {
   json(body: unknown): void;
   status(code: number): AssistantResponse;
 };
-export async function assistantResponse(body: unknown, res: AssistantResponse, run: (signal: AbortSignal) => Promise<{text: string}>) {
+export async function assistantResponse(req: Record<string, any>, res: AssistantResponse,
+  run: (signal: AbortSignal, onToken?: (text: string) => void) => Promise<{text: string}>) {
+  const stream = utilityAiStream(req, res);
   res.setHeader('Cache-Control', 'no-store');
   const controller = new AbortController();
   const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(120000)]);
   res.once('close', () => controller.abort());
   try {
-    check(JSON.stringify(body ?? {}).length <= 1024 * 1024);
-    const reply = await run(signal);
+    check(JSON.stringify(req.body ?? {}).length <= 1024 * 1024);
+    stream.send({ type: 'status', text: '' });
+    const reply = await run(signal, stream.enabled ? text => stream.send({ type: 'text', text }) : undefined);
     signal.throwIfAborted();
     if (!reply.text?.trim()) throw new Error('assistant_failed');
-    res.json(reply);
+    stream.done(reply);
   } catch (error) {
     if (res.destroyed) return;
     const code = error instanceof Error ? error.message : '';
     const status = new Map([['assistant_invalid_request', 400], ['user_not_approved', 403], ['quota_exceeded', 429],
       ['assistant_model_unavailable', 422]]).get(code);
-    if (signal.aborted) res.status(504).json({ error: 'assistant_timeout' });
-    else res.status(status ?? 502).json({ error: status ? code : 'assistant_failed' });
+    if (signal.aborted) stream.error('assistant_timeout', 504);
+    else stream.error(status ? code : 'assistant_failed', status ?? 502);
+  } finally {
+    stream.dispose();
   }
 }

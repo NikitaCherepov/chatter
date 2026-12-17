@@ -621,6 +621,7 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
 
   function openLayoutEditor(profile: ChatLayoutProfile) {
     setLayoutEditor(profile);
+    setAppearanceEditorDraft(undefined);
     settingsDialog.set(null);
     void queryClient.invalidateQueries({ queryKey: chatPromptKey.slice(0, 3) });
   }
@@ -799,7 +800,10 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
       />
     </div>
     {layoutEditor && <ChatLayoutEditor key={layoutEditor.id} layouts={layouts} draft={layoutEditor}
-      onChange={setLayoutEditor} onClose={() => setLayoutEditor(undefined)} />}
+      onChange={setLayoutEditor} onClose={layoutProfileId => {
+        setLayoutEditor(undefined);
+        if (!settingsDialog.read()) settingsDialog.set({ section: 'chatLayout', layoutProfileId });
+      }} />}
     </ChatWindowDrag>
     </WindowChoices.Provider>
   </OpenActivity.Provider>;

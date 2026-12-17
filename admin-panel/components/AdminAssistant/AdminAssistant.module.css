@@ -76,22 +76,59 @@
 }
 .assistant__messages {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--sp-3);
 }
 .assistant__message {
   justify-self: start;
+  min-width: 0;
   max-width: 96%;
   padding: var(--sp-2) var(--sp-3);
   border: 1px solid var(--border-light);
   border-radius: var(--radius-lg);
   background: var(--bg-primary);
   overflow-wrap: anywhere;
-  white-space: pre-wrap;
 }
 .assistant__message[data-role='user'] {
+  white-space: pre-wrap;
   justify-self: end;
   background: var(--bg-bubble);
 }
+.assistant__markdown {
+  line-height: 1.55;
+}
+.assistant__markdown :is(p, ul, ol, blockquote, pre, table, h1, h2, h3, h4, h5, h6) {
+  margin: var(--sp-2) 0;
+}
+.assistant__markdown > :first-child { margin-top: 0; }
+.assistant__markdown > :last-child { margin-bottom: 0; }
+.assistant__markdown :is(h1, h2, h3, h4, h5, h6) { font-size: 1.06em; }
+.assistant__markdown :is(ul, ol) { padding-inline-start: 1.4em; }
+.assistant__markdown li + li { margin-top: var(--sp-1); }
+.assistant__markdown a { color: var(--accent); text-decoration: underline; }
+.assistant__markdown blockquote {
+  border-inline-start: 3px solid var(--border-medium);
+  padding-inline-start: var(--sp-2);
+  color: var(--text-secondary);
+}
+.assistant__markdown :is(pre, code) {
+  background: var(--bg-bubble);
+  border-radius: var(--radius-sm);
+}
+.assistant__markdown code { padding: 1px var(--sp-1); font-size: .92em; }
+.assistant__markdown pre { padding: var(--sp-2); overflow-x: auto; }
+.assistant__markdown pre code { padding: 0; }
+.assistant__markdown table {
+  display: block;
+  overflow-x: auto;
+  border-collapse: collapse;
+}
+.assistant__markdown :is(th, td) {
+  padding: var(--sp-1) var(--sp-2);
+  border: 1px solid var(--border-light);
+  text-align: start;
+}
+.assistant__markdown th { background: var(--bg-bubble); }
 .assistant__speaker {
   display: block;
   margin-bottom: var(--sp-1);
@@ -106,6 +143,11 @@
   border-radius: var(--radius-lg);
   background: var(--bg-primary);
   overflow-wrap: anywhere;
+}
+.assistant__proposalActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
 }
 .assistant__proposal h3 {
   margin: 0 0 var(--sp-2);

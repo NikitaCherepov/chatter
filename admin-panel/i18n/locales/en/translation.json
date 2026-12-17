@@ -23,6 +23,7 @@
     "affected_other": "{{count}} affected model cards",
     "saveHint": "Insert these changes into the Models form. Use Save there to apply them.",
     "insert": "Insert into form",
+    "reject": "Reject",
     "inserted": "Changes inserted into the form. Save to apply.",
     "checking": "Checking…",
     "openedSection": "Opened {{section}}.",

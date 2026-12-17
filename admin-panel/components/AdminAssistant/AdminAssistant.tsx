@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { memo, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 import { api, ApiError } from '../../lib/api';
 import type { Settings } from '../../lib/types';
 import type { AdminSection } from '../AdminShell/AdminShell';
@@ -29,6 +31,20 @@ type Props = {
 
 const endpoint = '/api/assistant';
 const maxMessage = 4000;
+
+// Keep previous replies parsed while the administrator types the next question.
+const AssistantMarkdown = memo(function AssistantMarkdown({ text }: { text: string }) {
+  return (
+    <div className={styles.assistant__markdown}>
+      <ReactMarkdown remarkPlugins={[remarkGfm]} skipHtml components={{
+        img: ({ alt }) => <>{alt}</>,
+        a: ({ href, children }) => href && /^https?:\/\//i.test(href)
+          ? <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>
+          : <>{children}</>,
+      }}>{text}</ReactMarkdown>
+    </div>
+  );
+});
 
 function assistantError(error: unknown) {
   if (error instanceof ApiError) {
@@ -85,7 +101,11 @@ export function AdminAssistant({ section, sections, settings, saving, triggerCla
   }, []);
 
   useEffect(() => {
-    if (open && transcript.current) transcript.current.scrollTop = transcript.current.scrollHeight;
+    const view = transcript.current;
+    if (!open || !view) return;
+    const answer = !pendingText && !notice && !error && view.querySelector<HTMLElement>('[data-role="assistant"]:last-child');
+    if (answer && answer.offsetHeight > view.clientHeight) answer.scrollIntoView({ block: 'start' });
+    else view.scrollTop = view.scrollHeight;
   }, [open, messages, pendingText, proposal, notice, error]);
 
   function closePanel() {
@@ -257,13 +277,13 @@ export function AdminAssistant({ section, sections, settings, saving, triggerCla
                   <span className={styles.assistant__speaker}>
                     {t(message.role === 'user' ? 'assistant.you' : 'assistant.title')}
                   </span>
-                  {message.text}
+                  {message.role === 'assistant' ? <AssistantMarkdown text={message.text} /> : message.text}
                 </div>
               ))}
               {pendingText && <div data-role="user" className={styles.assistant__message}>{pendingText}</div>}
             </div>
             {pendingText && <p role="status">{t('assistant.thinking')}</p>}
-            {proposal && (
+            {proposal && !pendingText && (
               <section className={styles.assistant__proposal} aria-label={t('assistant.proposal')}>
                 <h3>{t('assistant.affected', { count: proposal.preview.count })}</h3>
                 <ul>
@@ -283,9 +303,16 @@ export function AdminAssistant({ section, sections, settings, saving, triggerCla
                   ))}
                 </ul>
                 <p>{t(stale ? 'assistant.stale' : 'assistant.saveHint')}</p>
-                <button type="button" onClick={() => void insertProposal()} disabled={stale || saving || checking || Boolean(pendingText)}>
-                  {t(checking ? 'assistant.checking' : 'assistant.insert')}
-                </button>
+                <div className={styles.assistant__proposalActions}>
+                  <button type="button" onClick={() => void insertProposal()} disabled={stale || saving || checking || Boolean(pendingText)}>
+                    {t(checking ? 'assistant.checking' : 'assistant.insert')}
+                  </button>
+                  <button type="button" className="buttonSecondary" disabled={checking} onClick={() => {
+                    setProposal(undefined);
+                    setError('');
+                    composer.current?.focus();
+                  }}>{t('assistant.reject')}</button>
+                </div>
               </section>
             )}
             {notice && <p className={styles.assistant__feedback} role="status">{notice}</p>}
@@ -298,7 +325,7 @@ export function AdminAssistant({ section, sections, settings, saving, triggerCla
               placeholder={t('assistant.question')}
               rows={2}
               maxLength={maxMessage}
-              value={draft}
+              value={pendingText ? '' : draft}
               disabled={Boolean(pendingText)}
               onChange={event => setDraft(event.target.value)}
               onKeyDown={event => {

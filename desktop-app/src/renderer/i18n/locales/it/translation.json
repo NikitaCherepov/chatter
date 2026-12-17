@@ -2763,6 +2763,7 @@
     "newProfile": "Nuovo layout",
     "configure": "Personalizza",
     "livePreview": "Le modifiche sono subito visibili nella chat. Chiudi la finestra per annullarle.",
+    "railHint": "Se l’elenco delle chat è a sinistra o le schede sono in alto, la barra laterale degli strumenti appare a destra. Se l’elenco è a destra, la barra appare a sinistra.",
     "saved": "Layout «{{name}}» salvato",
     "copyOf": "Copia di {{name}}",
     "name": "Nome layout",

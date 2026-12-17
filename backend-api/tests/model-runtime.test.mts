@@ -65,7 +65,8 @@ try {
   assert.equal(ai.resolveManualModel('runtime-manual', false), undefined);
   assert.equal(ai.resolveManualModel('runtime-manual', true).supportsTools, false);
   assert.equal(ai.adminAssistantModel('manual:manual-card'), undefined, 'assistant requires tool support');
-  assert.ok(ai.adminAssistantModels().some(m => m.id === 'pro:' + initial.proModels[0].id));
+  assert.equal(ai.adminAssistantModels().find(m => m.id === 'pro:' + initial.proModels[0].id)?.name, 'Test manual · PRO');
+  assert.equal(ai.adminAssistantModels().find(m => m.id === 'lite:' + initial.liteModels[0].id)?.name, 'Lite Model · LITE');
   assert.ok(!JSON.stringify(ai.adminAssistantModels()).includes('runtime-key-two'));
   assert.equal(ai.getModelsCatalog(true)[0].supports_vision, true);
   const { getChatMemorySettings, updateChatMemorySettings } = await import('../src/services/memory-foundation.js');

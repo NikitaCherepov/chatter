@@ -133,6 +133,7 @@ type Props = {
   initialSection?: Section;
   initialTarget?: SettingsSearchResult;
   widgetProjectId?: string;
+  layoutProfileId?: string;
   chatLayouts: ChatLayouts;
   modelCatalog: ReturnType<typeof useModelCatalog>;
   onEditLayout: (profile: ChatLayoutProfile) => void;
@@ -226,10 +227,10 @@ function WindowsStartupSetting() {
   );
 }
 
-function ThemesPanel({ children, layout }: { children: React.ReactNode; layout?: boolean }) {
+function ThemesPanel({ children }: { children: React.ReactNode }) {
   const scroller = useRef<HTMLDivElement>(null);
   const viewport = useVirtualRows(scroller, 'themes', true);
-  return <div ref={scroller} className={layout ? `${s.panel} ${s.layoutPanel}` : s.panel}>
+  return <div ref={scroller} className={s.panel}>
     <VirtualRowsContext.Provider value={viewport}>{children}</VirtualRowsContext.Provider>
   </div>;
 }
@@ -250,7 +251,7 @@ function findTtsFallback(models: TtsModel[]): { modelId: string; voiceId: string
 }
 
 export function SettingsModal({
-  onClose, chatLayouts, modelCatalog, onEditLayout, initialAppearanceDraft, onAppearancePreview, initialSection, initialTarget, widgetProjectId,
+  onClose, chatLayouts, modelCatalog, onEditLayout, initialAppearanceDraft, onAppearancePreview, initialSection, initialTarget, widgetProjectId, layoutProfileId,
   onAccountChanged, onChatCreated, onAuthInvalidated, onAskMcpHelp,
 }: Props) {
   const { user, setUser } = useAuth();
@@ -1909,6 +1910,15 @@ export function SettingsModal({
             onSelect={selectSettingsSection} />
           <div className={s.settingsContent}>
             {unavailable && <div className={s.searchNotice} role="status">{t('settings.navigation.hiddenField')}</div>}
+            {(section === 'themes' || section === 'chatLayout') && (
+              <header className={`${s.panelTitle} ${s.appearanceHeader}`}>
+                <span>{t('settings.app.layout.appearance')}</span>
+                <SegmentedControl label={t('settings.app.layout.appearance')} value={section}
+                  options={[{ value: 'themes', label: t('settings.sections.themes') },
+                    { value: 'chatLayout', label: t('chatLayout.title') }]}
+                  onChange={value => selectSettingsSection(value === 'chatLayout' ? 'chatLayout' : 'themes')} />
+              </header>
+            )}
             <div className={s.settingsPanelHost} ref={panelRef}>
           {/* Right panel */}
           {section === 'account' && (
@@ -2775,22 +2785,13 @@ export function SettingsModal({
           )}
 
           {section === 'widgets' && <WidgetsPanel key={widgetProjectId} initialProjectId={widgetProjectId} onArrange={onClose}/>}
-          {(section === 'themes' || section === 'chatLayout') && (
-            <ThemesPanel key={section} layout={section === 'chatLayout'}>
-              <div className={`${s.panelTitle} ${s.appearanceHeader}`}>
-                {t('settings.app.layout.appearance')}
-                <SegmentedControl label={t('settings.app.layout.appearance')} value={section}
-                  options={[{ value: 'themes', label: t('settings.sections.themes') },
-                    { value: 'chatLayout', label: t('chatLayout.title') }]}
-                  onChange={value => {
-                    setImportedProfile(undefined);
-                    setSection(value === 'chatLayout' ? 'chatLayout' : 'themes');
-                    selectTarget();
-                  }} />
-              </div>
-              {section === 'chatLayout' ?
-                <ChatLayoutPanel layouts={chatLayouts} onEdit={onEditLayout} />
-              : <>
+          {section === 'chatLayout' && (
+            <div className={s.panel}>
+              <ChatLayoutPanel layouts={chatLayouts} initialProfileId={layoutProfileId} onEdit={onEditLayout} />
+            </div>
+          )}
+          {section === 'themes' && (
+            <ThemesPanel>
               <section className={`${settingsRows.group} ${appLayout.colorMode}`}>
                 <h3>{t('settings.app.theme')}</h3>
                 <div className={appLayout.themes} role="group" aria-label={t('settings.app.theme')}>
@@ -2846,7 +2847,6 @@ export function SettingsModal({
 
               <AppearancePanel initialDraft={profileDraft?.shell ? undefined : profileDraft}
                 onImportOther={openImportedProfile} onShellPreview={onAppearancePreview} />
-              </>}
             </ThemesPanel>
           )}
           {section === 'shells' && (

@@ -2763,6 +2763,7 @@
     "newProfile": "Nové rozložení",
     "configure": "Upravit",
     "livePreview": "Změny se ihned projeví v chatu. Zavřením okna je zrušíte.",
+    "railHint": "Když je seznam chatů vlevo nebo jsou záložky nahoře, postranní lišta nástrojů je vpravo. Když je seznam vpravo, lišta je vlevo.",
     "saved": "Rozložení „{{name}}“ uloženo",
     "copyOf": "Kopie · {{name}}",
     "name": "Název rozložení",

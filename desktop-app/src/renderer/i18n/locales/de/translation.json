@@ -2754,6 +2754,7 @@
     "newProfile": "Neues Layout",
     "configure": "Anpassen",
     "livePreview": "Änderungen sind sofort im Chat sichtbar. Schließe das Fenster, um sie zu verwerfen.",
+    "railHint": "Bei einer Chatliste links oder Tabs oben erscheint die Werkzeugleiste rechts. Steht die Chatliste rechts, erscheint die Leiste links.",
     "saved": "Layout „{{name}}“ gespeichert",
     "copyOf": "Kopie von {{name}}",
     "name": "Layoutname",

@@ -2754,6 +2754,7 @@
     "newProfile": "Novo layout",
     "configure": "Personalizar",
     "livePreview": "As alterações aparecem na hora no chat. Feche a janela para descartá-las.",
+    "railHint": "Se a lista de conversas estiver à esquerda ou as abas estiverem no topo, a barra lateral de ferramentas aparece à direita. Se a lista estiver à direita, a barra aparece à esquerda.",
     "saved": "Layout “{{name}}” salvo",
     "copyOf": "Cópia de {{name}}",
     "name": "Nome do layout",

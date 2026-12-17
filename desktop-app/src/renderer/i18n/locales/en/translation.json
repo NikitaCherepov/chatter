@@ -150,6 +150,7 @@
     "newProfile": "New layout",
     "configure": "Customize",
     "livePreview": "Changes appear in chat as you edit. Close this window to discard them.",
+    "railHint": "The tools side rail appears on the right when the chat sidebar is on the left or chats use tabs at the top. With the chat list on the right, the rail appears on the left.",
     "saved": "Layout “{{name}}” saved",
     "copyOf": "Copy of {{name}}",
     "name": "Layout name",
@@ -981,6 +982,7 @@
       "hint": "Ask where to find a setting or how it works.",
       "prompt": "Ask about settings",
       "waiting": "Getting an answer…",
+      "stop": "Stop",
       "failed": "The settings assistant couldn’t answer. Try sending your question again.",
       "showTarget": "Show {{target}}"
     },

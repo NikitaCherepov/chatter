@@ -394,9 +394,24 @@ let MANUAL_MODELS_MAP = new Map<string, ManualModelEntry>();
 
 // Keep the route and card identity even when several lists share one billing ID.
 let assistantModels = new Map<string, ManualModelEntry>();
+function assistantModelName(model: ManualModelEntry) {
+  const { name, apiModelName } = model;
+  if (name.trim() && name.trim() !== apiModelName) return name.trim();
+  // Provider cards often store the API slug as their name. Prefer the corresponding chat label.
+  const matches = MANUAL_MODELS.filter(m => m.apiModelName === apiModelName && m.name.trim() && m.name.trim() !== apiModelName);
+  const manual = matches.find(m => m.id === model.id) ?? (matches.length === 1 ? matches[0] : undefined);
+  if (manual) return manual.name.trim();
+
+  const brands: Record<string, string> = { deepseek: 'DeepSeek', glm: 'GLM', mimo: 'MiMo', gpt: 'GPT' };
+  const slug = apiModelName.split('/').pop() || apiModelName;
+  return slug.split(/[-_]+/).filter(Boolean).map(part =>
+    Object.hasOwn(brands, part.toLowerCase()) ? brands[part.toLowerCase()] : part[0].toUpperCase() + part.slice(1)
+  ).join(' ') || apiModelName;
+}
+
 export function adminAssistantModels() {
   return [...assistantModels].filter(([, m]) => canUseModel(m.id, { isAdmin: true }, m.client))
-    .map(([id, m]) => ({ id, name: m.name }));
+    .map(([id, m]) => ({ id, name: assistantModelName(m) + ' · ' + id.split(':')[0].toUpperCase() }));
 }
 export function adminAssistantModel(id: string) {
   const m = assistantModels.get(id);
@@ -647,7 +662,7 @@ export function refreshConfiguredModels() {
     const client = m.auth === 'chatgpt' ? createChatGptClient(m.chatGptConnectionId!) : createOpenAIClient(modelApiKey(m.apiKeyId), m.baseUrl, m.proxyUrl || '');
     registerModelAccessClient(client, m.id, route);
     if (m.supportsTools !== false) choices.set(route + ':' + m.id, {
-      id: m.uniqueId, apiModelName: m.model, name: (m.name || m.model) + ' · ' + route.toUpperCase(),
+      id: m.uniqueId, apiModelName: m.model, name: m.name || m.model,
       description: '', client, baseURL: m.baseUrl, supportsVision: Boolean(m.supportsVision),
       supportsTools: true, adminOnly: true, allowAutoFallback: false,
     });

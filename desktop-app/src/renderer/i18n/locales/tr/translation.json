@@ -2763,6 +2763,7 @@
     "newProfile": "Yeni düzen",
     "configure": "Özelleştir",
     "livePreview": "Değişiklikler sohbette hemen görünür. İptal etmek için pencereyi kapatın.",
+    "railHint": "Sohbet listesi soldaysa veya sekmeler üstteyse araçların yan paneli sağda görünür. Liste sağdaysa panel solda görünür.",
     "saved": "“{{name}}” düzeni kaydedildi",
     "copyOf": "Kopya · {{name}}",
     "name": "Düzen adı",

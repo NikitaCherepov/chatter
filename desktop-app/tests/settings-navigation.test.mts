@@ -3,11 +3,12 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const {
   searchSettings,
+  desktopSettingsFieldEntries,
   normalizeSettingsSearch,
   SETTINGS_GROUPS,
   settingsSectionKey,
 } = require('../src/renderer/lib/settings-navigation.ts');
-const fields = require('../src/renderer/lib/settings-search-entries.json');
+const fields = desktopSettingsFieldEntries(false);
 const en = require('../src/renderer/i18n/locales/en/translation.json');
 const ru = require('../src/renderer/i18n/locales/ru/translation.json');
 const translate = (data: any) => (key: string) =>
@@ -33,6 +34,11 @@ assert.equal(find('модель субагентов').find((item: any) => item.
 assert.equal(find('квоты').find((item: any) => item.key === 'quota.title')?.section, 'limits');
 
 assert.equal(find('компоновка')[0]?.section, 'chatLayout');
+assert.equal(find('панель инструментов')[0]?.key, 'chatLayout.fields.tools');
+assert.equal(find('сайдбар')[0]?.section, 'chatLayout');
+assert.equal(find('вкладки сверху')[0]?.key, 'chatLayout.fields.chatSide');
+assert.equal(find('ширина списка чатов')[0]?.key, 'chatLayout.width');
+assert.equal(find('side rail', en)[0]?.key, 'chatLayout.fields.tools');
 assert.equal(find('внешний вид')[0]?.section, 'themes');
 assert.equal(find('с перелётом')[0]?.section, 'themes');
 assert.equal(find('из центра')[0]?.section, 'themes');

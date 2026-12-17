@@ -2763,6 +2763,7 @@
     "newProfile": "Nowy układ",
     "configure": "Dostosuj",
     "livePreview": "Zmiany widać od razu na czacie. Zamknij okno, aby je odrzucić.",
+    "railHint": "Gdy lista czatów jest po lewej lub karty są u góry, boczny pasek narzędzi pojawia się po prawej. Gdy lista jest po prawej, pasek pojawia się po lewej.",
     "saved": "Zapisano układ „{{name}}”",
     "copyOf": "Kopia · {{name}}",
     "name": "Nazwa układu",

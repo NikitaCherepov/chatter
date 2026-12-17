@@ -1,3 +1,4 @@
+import { CHAT_LAYOUT_OPTIONS, CHAT_LAYOUT_SIDEBAR_WIDTH } from './chat-layout-schema';
 import fieldEntries from './settings-search-entries.json';
 
 export type SettingsSection =
@@ -57,6 +58,19 @@ export type SettingsSearchResult = SettingsSearchEntry & { title: string; sectio
 export function desktopSettingsFieldEntries(isWindows: boolean): SettingsSearchEntry[] {
   return [
     ...fieldEntries as SettingsSearchEntry[],
+    ...Object.entries(CHAT_LAYOUT_OPTIONS).map(([field, options]): SettingsSearchEntry => ({
+      section: 'chatLayout',
+      key: 'chatLayout.fields.' + field,
+      relatedKeys: [
+        ...options.map(value => 'chatLayout.options.' + value),
+        ...(field === 'tools' ? ['chatLayout.railHint'] : []),
+      ],
+    })),
+    {
+      section: 'chatLayout', key: 'chatLayout.width',
+      relatedKeys: ['chatLayout.options.top', 'chatLayout.libraryWidth'],
+      relatedText: [`${CHAT_LAYOUT_SIDEBAR_WIDTH.min}–${CHAT_LAYOUT_SIDEBAR_WIDTH.max} px`],
+    },
     ...(isWindows ? [{ section: 'app' as const, key: 'settings.app.startAtLogin', relatedKeys: ['settings.app.startup'] }] : []),
   ];
 }

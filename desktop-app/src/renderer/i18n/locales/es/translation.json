@@ -2754,6 +2754,7 @@
     "newProfile": "Nuevo diseño",
     "configure": "Personalizar",
     "livePreview": "Los cambios se ven al instante en el chat. Cierra la ventana para descartarlos.",
+    "railHint": "Si la lista de chats está a la izquierda o las pestañas están arriba, la barra lateral de herramientas aparece a la derecha. Si la lista está a la derecha, la barra aparece a la izquierda.",
     "saved": "Se guardó el diseño «{{name}}»",
     "copyOf": "Copia de {{name}}",
     "name": "Nombre del diseño",

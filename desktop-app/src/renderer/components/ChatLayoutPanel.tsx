@@ -1,12 +1,12 @@
 import { Loader } from './Loader';
 import { toast } from 'sonner';
 import { useDndMonitor, useDraggable } from '@dnd-kit/core';
-import { CSS } from '@dnd-kit/utilities';
+import { modalVariants } from '../lib/dialog-motion';
 import { WindowGrip } from './ChatWindowPicker';
 import floating from './FloatingWidget.module.scss';
 import { useEffect, useId, useRef, useState, type CSSProperties, type ComponentProps } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AnimatePresence } from 'framer-motion';
+import { AnimatePresence, motion } from 'framer-motion';
 import Slider from './Slider';
 import { Icon } from './Icon';
 import rows from './RestrictionsSettings.module.scss';
@@ -71,13 +71,14 @@ function LayoutSample({ layout }: { layout: ChatLayout & { sidebarWidth?: number
   );
 }
 
-export function ChatLayoutPanel({ layouts, onEdit }: {
+export function ChatLayoutPanel({ layouts, onEdit, initialProfileId }: {
   layouts: ChatLayouts;
+  initialProfileId?: string;
   onEdit: (profile: ChatLayoutProfile) => void;
 }) {
   const { t } = useTranslation();
   const { state, saving } = layouts;
-  const [selection, setSelection] = useState<string>();
+  const [selection, setSelection] = useState(initialProfileId);
   const [error, setError] = useState('');
   const [deleting, setDeleting] = useState(false);
 
@@ -122,7 +123,7 @@ export function ChatLayoutPanel({ layouts, onEdit }: {
       <div className={s.picker}>
         <Select options={profiles} value={saved?.id ?? standardId} ariaLabel={t('chatLayout.profiles')}
           disabled={saving} onChange={value => { setSelection(value); setError(''); }} />
-        <button type="button" className={settings.cancelBtn} disabled={saving || (!saved && atLimit)}
+        <button type="button" data-settings-editor="chatLayout" className={settings.cancelBtn} disabled={saving || (!saved && atLimit)}
           onClick={() => saved ? onEdit(saved) : create('classic')}>
           {t('chatLayout.configure')}
         </button>
@@ -166,12 +167,13 @@ export function ChatLayoutEditor({ layouts, draft, onChange, onClose }: {
   layouts: ChatLayouts;
   draft: ChatLayoutProfile;
   onChange: (draft: ChatLayoutProfile) => void;
-  onClose: () => void;
+  onClose: (profileId?: string) => void;
 }) {
   const { t } = useTranslation();
   const { state, saving } = layouts;
   const [error, setError] = useState('');
   const nameId = useId();
+  const [closing, setClosing] = useState<{ profileId?: string }>();
   const dragId = useId();
   const [position, setPosition] = useState<{ x: number; y: number }>();
   const { attributes, listeners, setNodeRef, isDragging, transform } = useDraggable({
@@ -184,6 +186,7 @@ export function ChatLayoutEditor({ layouts, draft, onChange, onClose }: {
     },
   });
   const saved = state?.profiles.find(item => item.id === draft.id);
+  const cancel = () => setClosing({ profileId: saved?.id });
   const active = state?.activeId === draft.id;
   const stale = (saved?.revision ?? 0) !== draft.revision;
   const dirty = !saved || !sameLayout(draft, saved);
@@ -203,24 +206,26 @@ export function ChatLayoutEditor({ layouts, draft, onChange, onClose }: {
         ? { action: 'activate', id: draft.id, revision: state.revision }
         : { action: 'save', profile, apply });
       if (!apply) toast.success(t('chatLayout.saved', { name: profile.name.trim() }));
-      onClose();
+      setClosing({ profileId: profile.id });
     } catch {
       setError(t('chatLayout.failed'));
     }
   }
 
   return (
-    <div ref={setNodeRef} className={`${floating.floating} ${s.editor}`} data-native-overlay
-      role="dialog" aria-label={t('chatLayout.title')}
+    <motion.div ref={setNodeRef} className={`${floating.floating} ${s.editor}`} data-native-overlay
+      role="dialog" aria-label={t('chatLayout.title')} inert={!!closing}
+      variants={modalVariants} initial="hidden" animate={closing ? 'exit' : 'visible'}
+      onAnimationComplete={phase => { if (phase === 'exit' && closing) onClose(closing.profileId); }}
       style={{
         '--editor-x': position && `${position.x}px`,
         '--editor-y': position && `${position.y}px`,
-        transform: CSS.Translate.toString(transform),
+        translate: transform ? `${transform.x}px ${transform.y}px` : undefined,
       } as CSSProperties}
       onKeyDown={event => {
         if (event.key !== 'Escape' || event.nativeEvent.isComposing || isDragging || saving) return;
         event.stopPropagation();
-        onClose();
+        cancel();
       }}>
       <div className={floating.header}>
         <div className={floating.dragHandle} {...attributes} {...listeners}>
@@ -228,7 +233,7 @@ export function ChatLayoutEditor({ layouts, draft, onChange, onClose }: {
           <span className={floating.headerTitle}>{t('chatLayout.title')}</span>
         </div>
         <div className={floating.headerBtns}>
-          <button type="button" className={floating.modeBtn} disabled={saving} onClick={onClose} aria-label={t('common.close')}>
+          <button type="button" className={floating.modeBtn} disabled={saving} onClick={cancel} aria-label={t('common.close')}>
             <Icon name="close" size={15} />
           </button>
         </div>
@@ -271,7 +276,7 @@ export function ChatLayoutEditor({ layouts, draft, onChange, onClose }: {
           {stale ? t('chatLayout.stale') : error || t('chatLayout.limit')}
         </p>}
         <div className={s.actions}>
-          <button type="button" className={settings.cancelBtn} disabled={saving} onClick={onClose}>
+          <button type="button" className={settings.cancelBtn} disabled={saving} onClick={cancel}>
             {t('common.cancel')}
           </button>
           <button type="button" className={settings.cancelBtn} disabled={disabled || !dirty || (active && atLimit)}
@@ -280,7 +285,7 @@ export function ChatLayoutEditor({ layouts, draft, onChange, onClose }: {
             onClick={() => void save(true)}>{t(dirty ? 'chatLayout.saveApply' : 'chatLayout.apply')}</button>
         </div>
       </footer>
-    </div>
+    </motion.div>
   );
 }
 

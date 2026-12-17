@@ -1193,19 +1193,18 @@
 }
 
 .appearanceHeader {
+  @include motion.reveal(5px);
+  flex: none;
+  margin-bottom: 0;
+  padding: calc(14px * var(--appearance-density, 1)) calc(24px * var(--appearance-density, 1));
+  border-bottom: 1px solid var(--border-light);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   > div { font-size: calc(12px * var(--appearance-ui-scale, 1)); }
-}
-
-// The sticky layout preview should meet the scrollport edge.
-.settingsPanelHost > .panel.layoutPanel {
-  padding-block-start: 0;
-  .panelTitle { padding-block-start: calc(20px * var(--appearance-density, 1)); }
-  @media (min-height: 601px) { scroll-padding-block-start: 120px; }
+  @media (max-width: 680px) { padding-inline: calc(16px * var(--appearance-density, 1)); }
 }
 
 :global([data-appearance-panels]) .modal { @include appearance.scope(panel); }

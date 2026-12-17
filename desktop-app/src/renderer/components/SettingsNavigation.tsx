@@ -99,7 +99,7 @@ export function SettingsNavigation({ section, isAdmin, preloads, searchEntries, 
     resultsRef.current
       ?.querySelector<HTMLElement>('[aria-current="page"]')
       ?.scrollIntoView({ block: 'nearest' });
-  }, [section, searching]);
+  }, [activeSection, searching]);
   const select = (result: SettingsSearchResult) => {
     setSelectedKey(`${result.section}:${result.key}`);
     onSelect(result.section, result);

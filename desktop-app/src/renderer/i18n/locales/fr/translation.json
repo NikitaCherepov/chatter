@@ -2754,6 +2754,7 @@
     "newProfile": "Nouvelle disposition",
     "configure": "Personnaliser",
     "livePreview": "Les modifications sont visibles dans le chat. Fermez la fenêtre pour les annuler.",
+    "railHint": "Si la liste des conversations est à gauche ou si les onglets sont en haut, la barre d’outils latérale apparaît à droite. Si la liste est à droite, la barre apparaît à gauche.",
     "saved": "Disposition « {{name}} » enregistrée",
     "copyOf": "Copie de {{name}}",
     "name": "Nom de la disposition",

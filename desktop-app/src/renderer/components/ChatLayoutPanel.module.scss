@@ -61,7 +61,8 @@ section > .field { padding-block: calc(7px * var(--appearance-density, 1)); }
   .editor, .previewBar { @include appearance.scope(panel); }
 }
 
-.editor {
+.editor[role='dialog'] {
+  animation: none;
   --editor-top: calc(var(--titlebar-height, 0px) + 8px);
   --editor-width: min(550px, 100vw - 16px);
   --editor-height: min(750px, 100vh - var(--editor-top) - 8px);

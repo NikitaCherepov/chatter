@@ -4599,7 +4599,7 @@ app.put('/api/v1/prompts/custom', (req: AuthedRequest, res) => {
 // AI prompt generation — uses user's preferred model (or auto PRO)
 registerThemeAiRoutes(app,accountIdFromRequest);
 app.post('/api/v1/settings/assistant', (req: AuthedRequest, res) =>
-  assistantResponse(req.body, res, signal => desktopConsultation(accountIdFromRequest(req), req.body, signal)));
+  assistantResponse(req, res, (signal, onToken) => desktopConsultation(accountIdFromRequest(req), req.body, signal, onToken)));
 registerRuntimeServices(app,accountIdFromRequest);
 app.post('/api/v1/prompts/generate', async (req: AuthedRequest, res) => {
   const stream = utilityAiStream(req, res);
@@ -6653,7 +6653,7 @@ function apiKeyUsage(keyId: number) {
 app.get('/internal/admin/assistant', internalAuth, (_req, res) =>
   res.set('Cache-Control', 'no-store').json(adminAssistantCatalog()));
 app.post('/internal/admin/assistant', internalAuth, (req, res) =>
-  assistantResponse(req.body, res, signal => adminConsultation(req.body, signal, apiKeyUsage)));
+  assistantResponse(req, res, signal => adminConsultation(req.body, signal, apiKeyUsage)));
 
 app.get('/internal/admin/api-keys/:id/used-by', internalAuth, async (req, res) => {
   try {

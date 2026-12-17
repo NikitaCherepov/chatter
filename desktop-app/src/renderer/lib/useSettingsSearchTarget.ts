@@ -42,18 +42,20 @@ export function useSettingsSearchTarget(section: SettingsSection) {
           normalizeSettingsSearch(el.textContent ?? '') === title &&
           !Array.from(el.children).some((child) => normalizeSettingsSearch(child.textContent ?? '') === title)
       );
-      if (!target) return;
-      let ancestor: HTMLElement | null = target;
+      // Fields in a separate editor are reached through its launch button.
+      const destination = target ?? root.querySelector<HTMLElement>(`[data-settings-editor="${section}"]`);
+      if (!destination) return;
+      let ancestor: HTMLElement | null = destination;
       while (ancestor && ancestor !== root) {
         if (ancestor instanceof HTMLDetailsElement) ancestor.open = true;
         ancestor = ancestor.parentElement;
       }
-      if (!target.getClientRects().length) return;
+      if (!destination.getClientRects().length) return;
       done = true;
       setUnavailable(false);
       observer.disconnect();
       clearTimeout(timeout);
-      const field = target.closest<HTMLElement>('[data-settings-field], label') ?? target;
+      const field = destination.closest<HTMLElement>('[data-settings-field], label') ?? destination;
       const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       field.scrollIntoView({ block: 'center', behavior: reduced ? 'instant' : 'smooth' });
       // Highlight only; do not focus inputs or trigger their save-on-blur handlers.

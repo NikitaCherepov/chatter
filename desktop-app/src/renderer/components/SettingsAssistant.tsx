@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { apiFetch } from '../lib/api';
+import { generateUtility } from '../lib/utility-ai';
 import { Icon } from './Icon';
 import {
   SETTINGS_GROUPS,
@@ -30,6 +30,7 @@ export function SettingsAssistant({ section, isAdmin, onSelect }: Props) {
   const [draft, setDraft] = useState('');
   const [messages, setMessages] = useState<Message[]>([]);
   const [busy, setBusy] = useState(false);
+  const [streaming, setStreaming] = useState('');
   const [failed, setFailed] = useState(false);
   const request = useRef<AbortController | null>(null);
   const restoreFocus = useRef(false);
@@ -37,13 +38,19 @@ export function SettingsAssistant({ section, isAdmin, onSelect }: Props) {
   const catalog = useMemo(() => {
     const sections = SETTINGS_GROUPS.flatMap(group => group.sections)
       .filter(id => id !== 'admin' || isAdmin)
-      .map(id => ({ id, title: t(settingsSectionKey(id)) }));
+      .map(id => ({
+        id, title: t(settingsSectionKey(id)),
+        detail: id === 'chatLayout' ? [
+          [t(settingsSectionKey('themes')), t('chatLayout.title'), t('chatLayout.configure')].join(' → '),
+          t('chatLayout.livePreview'), t('chatLayout.saveApply'),
+        ].join(' · ') : undefined,
+      }));
     const entries = desktopSettingsFieldEntries(window.electronAPI?.platform === 'win32')
       .filter(entry => sections.some(({ id }) => id === entry.section))
-      .map(({ section, key, relatedKeys }) => {
-        const detail = relatedKeys?.map(relatedKey => t(relatedKey))
+      .map(({ section, key, relatedKeys = [], relatedText = [] }) => {
+        const detail = relatedKeys.map(relatedKey => t(relatedKey))
           .filter((copy, index) => copy !== relatedKeys[index] && !copy.includes('{{'))
-          .join(' ').slice(0, 500);
+          .concat(relatedText).join(' · ').slice(0, 500);
         return { section, key, title: t(key), detail: detail || undefined };
       })
       .filter(({ title, key }) => title && title !== key && !title.includes('{{'))
@@ -74,7 +81,7 @@ export function SettingsAssistant({ section, isAdmin, onSelect }: Props) {
   useEffect(() => () => request.current?.abort(), []);
   useEffect(() => {
     if (open && log.current) log.current.scrollTop = log.current.scrollHeight;
-  }, [open, messages, busy, failed]);
+  }, [open, messages, busy, streaming, failed]);
 
   function closePanel() {
     stop();
@@ -89,9 +96,15 @@ export function SettingsAssistant({ section, isAdmin, onSelect }: Props) {
     if (window.matchMedia('(max-width: 960px)').matches) closePanel();
   }
 
-  function stop() {
+  function stop(keepPartial = false) {
+    if (keepPartial && request.current && streaming.trim()) {
+      setMessages(previous => [...previous.slice(-58), { role: 'user', text: draft.trim() },
+        { role: 'assistant', text: streaming.trim() }]);
+      setDraft('');
+    }
     request.current?.abort();
     request.current = null;
+    setStreaming('');
     setBusy(false);
   }
 
@@ -105,15 +118,17 @@ export function SettingsAssistant({ section, isAdmin, onSelect }: Props) {
     setFailed(false);
     const question: Message = { role: 'user', text };
     try {
-      const response = await apiFetch<{ text: string; target?: Target }>('/api/v1/settings/assistant', {
-        method: 'POST',
+      const response = await generateUtility<{ text: string; target?: Target }>('/api/v1/settings/assistant', {
+        messages: [...messages, question].slice(-12).map(({ role, text }) => ({ role, text: text.slice(0, MAX_TEXT) })),
+        current: section,
+        ...catalog,
+      }, {
         signal: controller.signal,
-        body: JSON.stringify({
-          messages: [...messages, question].slice(-12).map(({ role, text }) => ({ role, text: text.slice(0, MAX_TEXT) })),
-          current: section,
-          ...catalog,
-        }),
-      }, () => !controller.signal.aborted);
+        scopeCurrent: () => !controller.signal.aborted,
+        onProgress: event => {
+          if (event.type === 'text' && !controller.signal.aborted) setStreaming(current => current + event.text);
+        },
+      });
       if (controller.signal.aborted) return;
       if (typeof response?.text !== 'string' || !response.text.trim()) throw new Error('Empty settings assistant reply');
       const target = navigation.current.resolveTarget(response.target) ? response.target : undefined;
@@ -125,6 +140,7 @@ export function SettingsAssistant({ section, isAdmin, onSelect }: Props) {
     } finally {
       if (request.current === controller) {
         request.current = null;
+        setStreaming('');
         setBusy(false);
       }
     }
@@ -166,13 +182,15 @@ export function SettingsAssistant({ section, isAdmin, onSelect }: Props) {
           })}
           {busy && <>
             <div data-role="user">{draft.trim()}</div>
-            <div role="status" data-streaming="pending">{t('settings.assistant.waiting')}</div>
+            {streaming
+              ? <div data-role="assistant"><MarkdownRenderer content={streaming} className={reader.readerMarkdown} /></div>
+              : <div role="status" data-streaming="pending">{t('settings.assistant.waiting')}</div>}
           </>}
           {failed && <div role="alert">{t('settings.assistant.failed')}</div>}
         </div>
         <div className={reader.readerChatComposer}>
           <form onSubmit={send}>
-            <textarea autoFocus aria-label={prompt} placeholder={prompt} value={draft}
+            <textarea autoFocus aria-label={prompt} placeholder={prompt} value={busy ? '' : draft}
               rows={3} maxLength={MAX_TEXT} readOnly={busy}
               onChange={event => setDraft(event.target.value)} onKeyDown={event => {
                 if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
@@ -181,7 +199,7 @@ export function SettingsAssistant({ section, isAdmin, onSelect }: Props) {
                 }
               }} />
             {busy
-              ? <button type="button" onClick={stop}>{t('common.cancel')}</button>
+              ? <button key="stop" type="button" onClick={() => stop(true)}>{t('settings.assistant.stop')}</button>
               : <button type="submit" disabled={!draft.trim()}>{t('common.send')}</button>}
           </form>
         </div>
