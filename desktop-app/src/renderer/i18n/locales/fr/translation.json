@@ -297,6 +297,7 @@
     "title": "Paramètres",
     "sections": {
       "themes": "Thèmes",
+      "shells": "Interfaces",
       "browser": "Navigateur",
       "account": "Compte",
       "memory": "Mémoire",
@@ -2809,6 +2810,12 @@
     }
   },
   "appearance": {
+    "shellCreate": "Créer une interface",
+    "shellImport": "Importer une interface",
+    "shellNewName": "Nouvelle interface",
+    "shellDisable": "Désactiver l’interface",
+    "shellBaseHint": "Le chat standard utilisera « {{name}} ».",
+    "shellEmpty": "Les interfaces peuvent transformer tout le chat. Créez la vôtre ou choisissez-en une dans le catalogue.",
     "materialReducedNotice": "La transparence réduite est activée par le système : le remplissage est actuellement opaque (100 %) et le flou est désactivé. Votre réglage est conservé et sera rétabli lorsque ce mode sera désactivé.",
     "materialUnsupportedNotice": "Ce navigateur ne prend pas en charge le flou d'arrière-plan : le remplissage est actuellement opaque (100 %). Vos réglages sont conservés.",
     "materialContrastHint": "Le texte peut être plus difficile à lire sur un arrière-plan varié dans l’une des palettes. Vous pouvez augmenter l’opacité du remplissage ou changer sa couleur ; votre réglage d’opacité n’est jamais modifié automatiquement.",

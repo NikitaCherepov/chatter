@@ -297,6 +297,7 @@
     "title": "Configurações",
     "sections": {
       "themes": "Temas",
+      "shells": "Interfaces",
       "browser": "Navegador",
       "account": "Conta",
       "memory": "Memória",
@@ -2809,6 +2810,12 @@
     }
   },
   "appearance": {
+    "shellCreate": "Criar interface",
+    "shellImport": "Importar interface",
+    "shellNewName": "Nova interface",
+    "shellDisable": "Desativar interface",
+    "shellBaseHint": "O chat padrão usará “{{name}}”.",
+    "shellEmpty": "As interfaces podem mudar todo o chat. Crie uma ou escolha uma no catálogo.",
     "materialReducedNotice": "A transparência reduzida está ativada pelo sistema: o preenchimento está atualmente opaco (100%) e o desfoque está desligado. Sua configuração é preservada e retorna quando este modo for desativado.",
     "materialUnsupportedNotice": "Este navegador não oferece suporte a desfoque de fundo: o preenchimento está atualmente opaco (100%). Suas configurações são preservadas.",
     "materialContrastHint": "O texto pode ser mais difícil de ler em um plano de fundo variado em uma das paletas. Você pode aumentar a opacidade do preenchimento ou alterar a cor; sua configuração de opacidade nunca é alterada automaticamente.",

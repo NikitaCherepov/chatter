@@ -43,6 +43,8 @@ assert.equal(catalog.sections.find((section: any) => section.id === 'personas').
 assert.ok(themeSettingsSearch('Create prompt', t, false).some((result: any) => result.sectionId === 'prompt' && result.operationId === 'createPrompt' && !result.native));
 assert.equal(themeSettingsSearch('с перелётом', russian, false)[0].fieldId, 'sendAnimation');
 assert.equal(themeSettingsSearch('из центра', russian, false)[0].fieldId, 'modalAnimation');
+assert.equal(themeSettingsSearch('из центра', russian, false)[0].sectionId, 'app');
+assert.equal(nativeSettingsTarget('app', 'settings.app.animations.send', false, t).section, 'themes');
 assert.equal(themeSettingsSearch('масштаб', russian, false)[0].fieldId, 'zoom');
 assert.ok(themeSettingsSearch('пароль', russian, false).some((result: any) => result.sectionId === 'account' && result.operationId === 'changePassword' && result.native === false));
 assert.equal(themeSettingsSearch('PRIVATE_VALUE', t, false).length, 0);

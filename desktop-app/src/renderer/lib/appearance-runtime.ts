@@ -13,6 +13,8 @@ import {
 export const APPEARANCE_CHANGE_EVENT = 'chatter-appearance-change';
 export const APPEARANCE_STYLE_EVENT = 'chatter-appearance-style';
 let settings: AppearanceSettings = DEFAULT_APPEARANCE;
+let nativeProfile: AppearanceProfile | null = null;
+let shellHidden = false;
 let preview: { profile: AppearanceProfile; draft?: string; error?: string; runtimeError?:string } | null = null;
 let imageUrl = (url: string) => url;
 const subscribers = new Set<() => void>();
@@ -32,11 +34,18 @@ export const subscribeAppearancePreview = (fn: () => void) => {
 };
 export const currentAppearance = () =>
   preview?.profile ?? settings.profiles.find((p) => p.id === settings.activeId) ?? null;
+// Keep the shell mounted for quick return, but style the native chat independently.
+export const visibleAppearance = () => shellHidden && !preview ? nativeProfile : currentAppearance();
+export function setShellHidden(hidden: boolean) {
+  if (shellHidden === hidden) return;
+  shellHidden = hidden;
+  refreshAppearance();
+}
 export function refreshAppearance() {
   const root = document.documentElement;
   for (const key of applied) root.style.removeProperty(key);
   applied.clear();
-  const profile = currentAppearance();
+  const profile = visibleAppearance();
   if (!profile) {
     delete root.dataset.appearance;
     delete root.dataset.appearancePanels;
@@ -108,12 +117,14 @@ export function refreshAppearance() {
 export function configureAppearance(
   value: AppearanceSettings,
   resolveImage: (url: string) => string,
+  baseId?: string | null,
 ) {
   try {
     settings = parseAppearanceSettings(value);
   } catch {
     settings = DEFAULT_APPEARANCE;
   }
+  nativeProfile = settings.profiles.find(p => p.id === baseId && !p.shell) ?? null;
   imageUrl = resolveImage;
   refreshAppearance();
 }
@@ -124,7 +135,7 @@ export function previewAppearance(value: AppearanceProfile | null, draft?: strin
 }
 export function animateMessageArrival(
   element: HTMLElement,
-  motion: AppearanceMotion = currentAppearance()?.motion ?? APPEARANCE_MOTION_PRESETS.slide,
+  motion: AppearanceMotion = visibleAppearance()?.motion ?? APPEARANCE_MOTION_PRESETS.slide,
 ) {
   if (
     motion.preset === 'none' ||

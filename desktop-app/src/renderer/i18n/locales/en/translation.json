@@ -109,11 +109,11 @@
     "restoreError": "Could not restore appearance and widgets"
   },
   "themeEffects": {
-    "title": "Theme effects and audio",
-    "help": "These controls apply to every theme. Music starts only when you press Play in the theme.",
+    "title": "Shell effects and audio",
+    "help": "These controls apply to every shell. Music starts only when you press Play in the shell.",
     "enabled": "Visual effects",
     "intensity": "Effect intensity",
-    "soundEnabled": "Theme sounds",
+    "soundEnabled": "Shell sounds",
     "musicEnabled": "Background music",
     "soundVolume": "Sound volume",
     "musicVolume": "Music volume"
@@ -206,6 +206,12 @@
     }
   },
   "appearance": {
+    "shellCreate": "Create shell",
+    "shellImport": "Import shell",
+    "shellNewName": "New shell",
+    "shellDisable": "Disable shell",
+    "shellBaseHint": "The native chat will use “{{name}}”.",
+    "shellEmpty": "Shells can change the entire chat interface. Create one or choose one from the catalog.",
     "library": {
       "local": "On device",
       "mine": "My backups",
@@ -227,9 +233,9 @@
       "newVersion": "Another version is available",
       "anonymous": "Author",
       "usage": "{{used}} of {{limit}} used · {{archive}} per ZIP · {{count}} of {{max}} published",
-      "catalogHint": "Themes from this server. Each download creates an independent draft that the author cannot change.",
-      "noPublic": "No shared themes yet. Publish one from My backups.",
-      "noPrivate": "Go to On device and choose Upload to server in a theme’s menu.",
+      "catalogHint": "Each download creates an independent draft that the author cannot change.",
+      "noPublic": "No publications yet. Share your work from My backups.",
+      "noPrivate": "Go to On device and choose Upload to server from the card menu.",
       "uploadHelp": "Save a private copy with its code and assets? Drafts and personal files from theme storage stay on this device.",
       "updateHelp": "Replace your backup with this saved version? The publication and other users’ copies stay unchanged.",
       "publishHelp": "All server users will see your name and can download the theme, including its code and assets. Check for private data first.",
@@ -255,8 +261,8 @@
     "shellLibrary": "Standard chat list",
     "shellHome": "Back to overview",
     "shellReturn": "Back to custom interface",
-    "localDirectory": "Themes on this computer",
-    "localHelp": "Appearance settings live in theme.json, with components and styles alongside it. Edit draft files; the active theme changes after application.",
+    "localDirectory": "Appearance and shell folder",
+    "localHelp": "Themes and shells share one folder. Settings live in theme.json, with components and styles alongside it. Draft changes take effect when you apply them.",
     "openDirectory": "Open directory",
     "chooseDirectory": "Choose another directory",
     "createProject": "Create component project",
@@ -939,6 +945,7 @@
     "title": "Settings",
     "sections": {
 "themes":"Themes",
+"shells": "Shells",
 "widgets":"Widgets",
       "autoConfirmation": "Auto-confirmation",
       "intuition": "Intuition",
@@ -3272,7 +3279,7 @@
     "title": "Additional libraries",
     "disabled": "Library downloads are off.",
     "goToSetting": "Go to setting",
-    "enableHint": "Library downloads are off. If this theme hasn't been prepared on this device yet, turn on “Allow downloading additional libraries” in Themes settings.",
+    "enableHint": "Library downloads are off. If this project hasn't been prepared on this device yet, turn on “Allow downloading additional libraries” in Shells settings.",
     "allow": "Allow downloading additional libraries",
     "help": "Themes and widgets can use extra browser libraries from npm. Chatter prepares and caches them before previewing. Built-in libraries are always available. Turning this off keeps already prepared projects working."
   }

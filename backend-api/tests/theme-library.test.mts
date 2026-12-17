@@ -57,6 +57,9 @@ try {
   await a('', 'POST', zip('Invalid', { '../x.js': strToU8('bad') }), 400);
   const { version } = await a('', 'POST', first);
   assert.deepEqual((await a()).items[0].preview.dependencies, dependencies);
+  assert.equal((await a('?kind=shell')).items[0].version, version);
+  assert.deepEqual((await a('?kind=appearance')).items, []);
+  await a('?kind=other', 'GET', undefined, 400);
   const path = '/' + version;
   await b(path, 'GET', undefined, 404);
   await b(path, 'DELETE', undefined, 409);
@@ -73,6 +76,10 @@ try {
   await a(path, 'PUT', first, 409);
   assert.equal((await a()).usage.bytes, first.length + next.length);
   assert.equal((await b('?scope=catalog')).items[0].name, 'First');
+  assert.equal((await b('?scope=catalog&kind=shell')).items[0].name, 'First');
+  assert.deepEqual((await b('?scope=catalog&kind=appearance')).items, []);
+  assert.equal((await a('?kind=appearance')).items.length, 1);
+  assert.deepEqual((await a('?kind=shell')).items, []);
   assert.deepEqual((await b('?scope=catalog')).items[0].preview.dependencies, dependencies);
   assert.deepEqual((await a()).items[0].preview.dependencies, {});
   assert.deepEqual(await b(path), first);

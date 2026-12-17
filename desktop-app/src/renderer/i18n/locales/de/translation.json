@@ -297,6 +297,7 @@
     "title": "Einstellungen",
     "sections": {
       "themes": "Designs",
+      "shells": "Oberflächen",
       "browser": "Browser",
       "account": "Konto",
       "memory": "Speicher",
@@ -2809,6 +2810,12 @@
     }
   },
   "appearance": {
+    "shellCreate": "Oberfläche erstellen",
+    "shellImport": "Oberfläche importieren",
+    "shellNewName": "Neue Oberfläche",
+    "shellDisable": "Oberfläche deaktivieren",
+    "shellBaseHint": "Der normale Chat verwendet „{{name}}“.",
+    "shellEmpty": "Oberflächen können den gesamten Chat verändern. Erstelle eine eigene oder wähle eine aus dem Katalog.",
     "materialReducedNotice": "Reduzierte Transparenz ist systemseitig aktiviert: Die Füllung ist derzeit undurchsichtig (100 %) und die Unschärfe ist deaktiviert. Ihre Einstellung bleibt erhalten und wird wieder angewendet, sobald dieser Modus deaktiviert wird.",
     "materialUnsupportedNotice": "Dieser Browser unterstützt keine Hintergrundunschärfe: Die Füllung ist derzeit undurchsichtig (100 %). Ihre Einstellungen bleiben erhalten.",
     "materialContrastHint": "Text kann auf einem unruhigen Hintergrund in einer der Paletten schwerer zu lesen sein. Sie können die Deckkraft der Füllung erhöhen oder ihre Farbe ändern; Ihre Deckkraft-Einstellung wird nie automatisch geändert.",

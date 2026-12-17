@@ -15,14 +15,14 @@ function canLoadCovers() {
   return !!window.electronAPI?.interactiveCreate && !!window.electronAPI?.localAppearance;
 }
 
-export function useWarmThemeCovers(profiles: AppearanceProfile[], standard: AppearanceProfile) {
+export function useWarmThemeCovers(profiles: AppearanceProfile[], standard?: AppearanceProfile) {
   const client = useQueryClient();
   const mode = useSyncExternalStore(subscribeMode, getResolvedTheme);
   useEffect(() => {
     if (!canLoadCovers()) return;
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
-      void warmThemeCovers(client, [standard, ...profiles], mode, controller.signal);
+      void warmThemeCovers(client, standard ? [standard, ...profiles] : profiles, mode, controller.signal);
     }, 0);
     return () => { clearTimeout(timer); controller.abort(); };
   }, [client, profiles, standard, mode]);

@@ -121,6 +121,25 @@ try {
   const single = { ...newAppearance('single'), shell: { version: 1, language: 'tsx', entry: 'App.tsx', files: { 'App.tsx': 'export default function App(){return <main>Single file project</main>}' } } };
   const project = parseAppearanceProfile({ ...newAppearance('project'), shell: APPEARANCE_CAPABILITIES.shell.project.template });
   const legacy = { version: 1, revision: 9, activeId: 'ordinary', profiles: [ordinary, html, single, project] };
+  {
+    const isolated = new LocalAppearanceStore(path.join(temporary, 'shell-selection'));
+    isolated.migrate(legacy);
+    const activate = (id: string | null, keepShell = false) => isolated.change({
+      action: 'activate', id, keepShell, revision: isolated.load().appearance.revision,
+    });
+    assert.equal(activate('html').workspace.baseId, 'ordinary');
+    assert.equal(activate('project').workspace.baseId, 'ordinary');
+    assert.equal(activate(null, true).appearance.activeId, 'project');
+    assert.equal(isolated.load().workspace.baseId, null);
+    assert.equal(activate('ordinary', true).appearance.activeId, 'project');
+    const next = new LocalAppearanceStore(path.join(temporary, 'shell-selection')).load();
+    assert.equal(next.workspace.baseId, 'ordinary');
+    assert.equal(next.workspace.drafts.find(item => item.id === 'project')?.shell, true);
+    assert.equal(activate(next.workspace.baseId!).appearance.activeId, 'ordinary');
+    const applied = isolated.save(single, true);
+    assert.equal(applied.workspace.baseId, 'ordinary');
+    assert.equal(isolated.change({ action: 'delete', id: 'single', revision: applied.appearance.revision }).appearance.activeId, 'ordinary');
+  }
   const migrated = store.migrate(legacy);
   assert.equal(migrated.appearance.profiles.length, 4);
   assert.equal(migrated.appearance.activeId, 'ordinary');

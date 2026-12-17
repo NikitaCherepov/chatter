@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef, useState, useCallback, useMemo, useSyncExternalStore, type ComponentProps } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo, useSyncExternalStore, type ComponentProps } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
@@ -22,7 +22,7 @@ import { usePaneWidgets, WidgetPane } from '../components/WidgetPane';
 import { themeWidgetCatalog, useThemeWidgetLibrary } from '../lib/theme-widget-slots';
 import { WidgetsHost } from '../components/WidgetsHost';
 import * as api from '../lib/api';
-import { getAppearancePreview, subscribeAppearancePreview } from '../lib/appearance-runtime';
+import { getAppearancePreview, setShellHidden, subscribeAppearancePreview } from '../lib/appearance-runtime';
 import { useAuth } from '../lib/auth';
 import { CHAT_LAYOUT_SIDEBAR_WIDTH, DEFAULT_CHAT_LAYOUT, type ChatLayoutProfile } from '../lib/chat-layout-schema';
 import { useChatLayouts } from '../lib/chat-layout-service';
@@ -88,6 +88,12 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
     [paneWidgets, widgetsEnabled, user?.id, appearancePreview, appearanceShell]);
   const hasWidgets = widgetsEnabled && !!widgets.data?.instances.length;
   const [shellOpen, setShellOpen] = useState(Boolean(appearanceShell));
+  const shellHidden = Boolean(appearanceShell && !shellOpen);
+  useLayoutEffect(() => {
+    if (!shellHidden) return;
+    setShellHidden(true);
+    return () => setShellHidden(false);
+  }, [shellHidden]);
   const [shellHandlesConfirmations, setShellHandlesConfirmations] = useState(false);
   const [shellConfirmationRequest, setShellConfirmationRequest] = useState<{ id: string } | null>(null);
   const confirmationBridge = useConfirmationBridge();
@@ -95,7 +101,7 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
   useEffect(() => {
     setShellOpen(Boolean(appearanceShell));
     setShellView('home');
-  }, [appearanceShell?.entry, appearanceShell?.files, appearanceShell?.language, appearanceShell?.scope, user?.id, api.API_BASE]);
+  }, [appearanceProfile?.id, appearanceProfile?.revision, appearancePreview, user?.id, api.API_BASE]);
 
   const layouts = useChatLayouts();
   const [layoutPreview, setLayoutPreview] = useState<ChatLayoutPreview>();

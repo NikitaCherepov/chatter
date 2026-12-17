@@ -17,7 +17,9 @@ export function themeSettingsSearch(query: string, t: (key: string) => string, i
   const fieldKeys: Record<string, Record<string, string>> = { app: APP_SETTING_KEYS, ...SECTION_SETTING_KEYS };
   const fieldEntries: SettingsSearchEntry[] = Object.entries(fieldKeys).flatMap(([section, fields]) => Object.values(fields).map(key => ({ section: section as SettingsSection, key })));
   const operationEntries: SettingsSearchEntry[] = Object.entries(SETTINGS_REQUESTS).flatMap(([section, operations]) => Object.values(operations).map(({ key }) => ({ section: section as SettingsSection, key })));
-  const indexed = [...headings, ...entries as SettingsSearchEntry[], ...fieldEntries, ...operationEntries]
+  // Shells still edit animation fields through the app settings API.
+  const sdkEntries = entries.map(entry => ({ ...entry, section: (entry.sdkSection ?? entry.section) as SettingsSection }));
+  const indexed = [...headings, ...sdkEntries, ...fieldEntries, ...operationEntries]
     .filter((entry, index, all) => all.findIndex(other => other.section === entry.section && other.key === entry.key) === index);
   return searchSettings(query, indexed, t, isAdmin)
     .map(result => { const fieldId = Object.entries(fieldKeys[result.section] ?? {}).find(([, key]) => key === result.key)?.[0] ?? null;
@@ -28,8 +30,9 @@ export function themeSettingsSearch(query: string, t: (key: string) => string, i
 export function nativeSettingsTarget(sectionId: string, target: string | undefined, isAdmin: boolean, t: (key: string) => string) {
   if (!SETTINGS_GROUPS.some(group => group.sections.some(section => section === sectionId)) || sectionId === 'admin' && !isAdmin) return null;
   // Existing custom shells can still open the old Application links.
-  const moved = sectionId === 'app' && (entries as SettingsSearchEntry[]).some(entry => entry.section === 'themes' && entry.key === target);
-  const section: SettingsSection = moved ? 'themes' : sectionId as SettingsSection;
+  const moved = (sectionId === 'app' || sectionId === 'themes') && (entries as SettingsSearchEntry[])
+    .find(entry => (entry.section === 'themes' || entry.section === 'shells') && entry.key === target);
+  const section: SettingsSection = moved ? moved.section : sectionId as SettingsSection;
   const key = target ?? settingsSectionKey(section);
   if (key !== settingsSectionKey(section)
       && !(entries as SettingsSearchEntry[]).some(entry => entry.section === section && entry.key === key)) return null;

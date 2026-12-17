@@ -777,6 +777,7 @@
     "title": "설정",
     "sections": {
       "themes": "테마",
+      "shells": "셸",
       "browser": "브라우저",
       "account": "계정",
       "memory": "메모리",
@@ -2818,6 +2819,12 @@
     }
   },
   "appearance": {
+    "shellCreate": "셸 만들기",
+    "shellImport": "셸 가져오기",
+    "shellNewName": "새 셸",
+    "shellDisable": "셸 끄기",
+    "shellBaseHint": "기본 채팅에는 ‘{{name}}’ 테마가 적용됩니다.",
+    "shellEmpty": "셸로 채팅 화면 전체를 변경할 수 있습니다. 직접 만들거나 카탈로그에서 선택하세요.",
     "materialReducedNotice": "시스템에서 투명도 감소가 활성화되어 있습니다: 현재 채우기는 불투명(100%)이고 블러는 꺼져 있습니다. 설정은 유지되며 이 모드가 비활성화되면 복원됩니다.",
     "materialUnsupportedNotice": "이 브라우저는 배경 블러를 지원하지 않습니다: 현재 채우기는 불투명(100%)입니다. 설정은 유지됩니다.",
     "materialContrastHint": "팔레트 중 하나에서는 배경이 다양할 때 텍스트를 읽기 어려울 수 있습니다. 채우기 불투명도를 높이거나 색상을 변경할 수 있으며, 불투명도 설정은 자동으로 변경되지 않습니다.",

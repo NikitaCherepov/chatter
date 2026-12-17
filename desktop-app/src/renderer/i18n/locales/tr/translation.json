@@ -777,6 +777,7 @@
     "title": "Ayarlar",
     "sections": {
       "themes": "Temalar",
+      "shells": "Arayüzler",
       "browser": "Tarayıcı",
       "account": "Hesap",
       "memory": "Bellek",
@@ -2818,6 +2819,12 @@
     }
   },
   "appearance": {
+    "shellCreate": "Arayüz oluştur",
+    "shellImport": "Arayüzü içe aktar",
+    "shellNewName": "Yeni arayüz",
+    "shellDisable": "Arayüzü devre dışı bırak",
+    "shellBaseHint": "Normal sohbette “{{name}}” kullanılacak.",
+    "shellEmpty": "Arayüzler sohbet ekranının tamamını değiştirebilir. Kendi arayüzünüzü oluşturun veya katalogdan seçin.",
     "materialReducedNotice": "Sistemde azaltılmış saydamlık etkin: dolgu şu anda opak (%100) ve bulanıklık kapalı. Ayarınız korunur ve bu mod devre dışı bırakıldığında geri gelir.",
     "materialUnsupportedNotice": "Bu tarayıcı arka plan bulanıklığını desteklemiyor: dolgu şu anda opak (%100). Ayarlarınız korunuyor.",
     "materialContrastHint": "Metin, paletlerden birinde değişken bir arka plan üzerinde daha zor okunabilir. Dolgu opaklığını artırabilir veya rengini değiştirebilirsiniz; opaklık ayarınız asla otomatik olarak değiştirilmez.",

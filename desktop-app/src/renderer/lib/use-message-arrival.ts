@@ -2,7 +2,7 @@ import { useCallback, useLayoutEffect, useRef, type RefObject } from 'react';
 import type { ChatMessagesScrollHandle } from '../components/ChatMessagesScroll';
 import { useChatWindow } from './chat-window-context';
 import { getAnimationPreference } from './animation-preferences';
-import { animateMessageArrival, currentAppearance } from './appearance-runtime';
+import { animateMessageArrival, visibleAppearance } from './appearance-runtime';
 
 type Row = { id: number; role?: string };
 
@@ -21,7 +21,7 @@ function animateSend(layout: HTMLElement, origin: SendOrigin, scroll: ChatMessag
   const host = viewport?.parentElement;
   const bubble = layout.querySelector<HTMLElement>('[data-sent-text]');
   const text = bubble?.firstElementChild;
-  if (!host || !viewport || !bubble || !text || currentAppearance() ||
+  if (!host || !viewport || !bubble || !text || visibleAppearance() ||
       window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
 
   const remainingScroll = () => Math.max(0, viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop);

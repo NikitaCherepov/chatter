@@ -777,6 +777,7 @@
     "title": "Ustawienia",
     "sections": {
       "themes": "Motywy",
+      "shells": "Interfejsy",
       "browser": "Przeglądarka",
       "account": "Konto",
       "memory": "Pamięć",
@@ -2818,6 +2819,12 @@
     }
   },
   "appearance": {
+    "shellCreate": "Utwórz interfejs",
+    "shellImport": "Importuj interfejs",
+    "shellNewName": "Nowy interfejs",
+    "shellDisable": "Wyłącz interfejs",
+    "shellBaseHint": "Zwykły czat użyje motywu „{{name}}”.",
+    "shellEmpty": "Interfejsy mogą zmienić cały czat. Utwórz własny lub wybierz go z katalogu.",
     "materialReducedNotice": "System ma włączoną ograniczoną przezroczystość: wypełnienie jest teraz nieprzezroczyste (100%), a rozmycie wyłączone. Twoje ustawienie zostanie zachowane i przywrócone po wyłączeniu tego trybu.",
     "materialUnsupportedNotice": "Ta przeglądarka nie obsługuje rozmycia tła: wypełnienie jest teraz nieprzezroczyste (100%). Twoje ustawienia zostały zachowane.",
     "materialContrastHint": "Tekst może być trudniejszy do odczytania na zróżnicowanym tle w jednej z palet. Możesz zwiększyć krycie wypełnienia lub zmienić jego kolor; ustawienie krycia nigdy nie jest zmieniane automatycznie.",

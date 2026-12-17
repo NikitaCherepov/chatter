@@ -1,5 +1,5 @@
 import { Loader } from './Loader';
-import { memo, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Icon } from './Icon';
 import { AnimatedCollapse } from './AnimatedDisclosure';
 import menuStyle from './TextContextMenu.module.scss';
@@ -8,6 +8,7 @@ import { useAppearance, useThemePackageSettings } from '../lib/appearance-servic
 import { ThemePackageNotice } from './ThemePackageNotice';
 import {
   APPEARANCE_FONTS,
+  APPEARANCE_CAPABILITIES,
   APPEARANCE_MOTION_PRESETS,
   appearanceMotionValues,
   parseAppearanceMotion,
@@ -234,20 +235,29 @@ export const AppearanceSample = memo(function AppearanceSample({
     </div>
   );
 });
-export function AppearancePanel({ initialDraft, onShellPreview }: {
+export function AppearancePanel({ initialDraft, onShellPreview, shells = false, onImportOther }: {
+  shells?: boolean;
+  onImportOther?: (profile: AppearanceProfile) => void;
   initialDraft?: AppearanceProfile;
   onShellPreview?: (profile: AppearanceProfile) => void;
 } = {}) {
   const { t } = useTranslation(),
     query = useAppearance(),
     state = query.data ?? DEFAULT_APPEARANCE;
-  useWarmThemeCovers(state.profiles, STANDARD_SAMPLE);
+  const profiles = useMemo(() => state.profiles.filter(p => Boolean(p.shell) === shells), [state.profiles, shells]);
+  const { shellActive, baseId } = query;
+  const selectedId = shells ? state.activeId : baseId;
+  useWarmThemeCovers(profiles, shells ? undefined : STANDARD_SAMPLE);
   const downloadsDisabled = useThemePackageSettings().data?.downloadsAllowed === false;
   const [draft, setDraft] = useState<AppearanceProfile | null>(() => initialDraft ? structuredClone(initialDraft) : null),
     [failure, setError] = useState(''),
     [uploading, setUploading] = useState(false);
   const error = failure === 'themePackages.enableHint' ? downloadsDisabled && t(failure) : failure;
   const editor = useRef<HTMLDivElement>(null);
+  const editing = Boolean(draft);
+  useLayoutEffect(() => {
+    if (editing) editor.current?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  }, [editing, query.isPending]);
   const currentDraft = useRef(draft);
   currentDraft.current = draft;
   const importFile = useRef<HTMLInputElement>(null);
@@ -294,11 +304,12 @@ export function AppearancePanel({ initialDraft, onShellPreview }: {
     }
   };
   const open = (profile: AppearanceProfile) => {
+    if (Boolean(profile.shell) !== shells && onImportOther) {
+      onImportOther(profile);
+      return;
+    }
     setError('');
     setDraft(structuredClone(profile));
-    requestAnimationFrame(() =>
-      editor.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }),
-    );
   };
   const library = useThemeLibrary(query.workspace, open);
   const importProfile = async (file: File) => {
@@ -436,31 +447,41 @@ export function AppearancePanel({ initialDraft, onShellPreview }: {
         {error && <p role="alert" className={s.error}>{error}</p>}
       </div>
     );
-  const applyControl = (id: string | null) => state.activeId === id
+  const activate = (id: string | null) => void run(async () => {
+    await query.change({ action: 'activate', id, revision: state.revision, keepShell: !shells && shellActive });
+    previewAppearance(null);
+  });
+  const applyControl = (id: string | null) => selectedId === id
     ? <span className={s.active}><Icon name="check" size={15} />{t('appearance.active')}</span>
     : <button type="button" className={`${a.cancelBtn} ${s.apply}`} disabled={query.saving}
-        onClick={() => void run(async () => {
-          await query.change({ action: 'activate', id, revision: state.revision });
-          previewAppearance(null);
-        })}>
+        onClick={() => activate(id)}>
         {t('appearance.apply')}
       </button>;
 
-  const diskDrafts = query.workspace?.drafts ?? [];
+  const diskDrafts = (query.workspace?.drafts ?? []).filter(item =>
+    (item.shell ?? Boolean(state.profiles.find(p => p.id === item.id)?.shell)) === shells);
+  const importLabel = t(shells ? 'appearance.shellImport' : 'appearance.import');
   const fileIssues = [...(query.workspace?.migrationErrors ?? []), ...(query.workspace?.issues ?? [])];
   return (
     <section className={s.section}>
+      {shellActive && <div className={s.libraryInfo}>
+        <span className={s.hint}>{t('appearance.shellBaseHint', {
+          name: state.profiles.find(p => p.id === baseId)?.name ?? t('appearance.standard'),
+        })}</span>
+        {shells && <button type="button" className={a.cancelBtn} disabled={query.saving}
+          onClick={() => activate(baseId)}>{t('appearance.shellDisable')}</button>}
+      </div>}
       <div className={`${rows.group} ${s.galleryHeader}`}>
         <div className={s.libraryTabs}>
-          <h3>{t('appearance.title')}</h3>
-          <SegmentedControl label={t('appearance.title')} value={library.view}
+          {!shells && <h3>{t('appearance.title')}</h3>}
+          <SegmentedControl label={t(shells ? 'settings.sections.shells' : 'appearance.title')} value={library.view}
             disabled={Boolean(draft) || library.busy}
             options={['local', 'mine', 'catalog'].map(value => ({ value, label: t('appearance.library.' + value) }))}
             onChange={value => { setError(''); library.switchView(value as ThemeView); }} />
         </div>
         {library.view === 'local' && <>
         <input ref={importFile} type="file" accept=".json,.zip,application/json,application/zip" hidden
-          aria-label={t('appearance.import')}
+          aria-label={importLabel}
           onChange={event => {
             const file = event.target.files?.[0];
             if (file) void importProfile(file);
@@ -468,36 +489,39 @@ export function AppearancePanel({ initialDraft, onShellPreview }: {
           }} />
         <div className={s.actions}>
           <button type="button" className={a.cancelBtn} onClick={() => importFile.current?.click()}>
-            {t('appearance.import')}
+            {importLabel}
           </button>
           <button
             className={a.saveBtn}
             disabled={query.saving}
-            onClick={() =>
-              open({ ...newAppearance(crypto.randomUUID()), name: t('appearance.newName') })
-            }
+            onClick={() => {
+              const profile = newAppearance(crypto.randomUUID());
+              profile.name = t(shells ? 'appearance.shellNewName' : 'appearance.newName');
+              open(shells ? parseAppearanceProfile({ ...profile, shell: APPEARANCE_CAPABILITIES.shell.project.template }) : profile);
+            }}
           >
-            {t('appearance.create')}
+            {t(shells ? 'appearance.shellCreate' : 'appearance.create')}
           </button>
         </div>
         </>}
       </div>
-      <ThemeLibrary library={library} downloadsDisabled={downloadsDisabled} sample={profile => <AppearanceSample profile={profile} />} />
+      <ThemeLibrary library={library} shells={shells} downloadsDisabled={downloadsDisabled} sample={profile => <AppearanceSample profile={profile} />} />
       {library.view === 'local' && <>
       {error && !draft && (
         <p role="alert" className={s.error}>
           {error}
         </p>
       )}
+      {shells && !profiles.length && !draft && <p className={s.hint}>{t('appearance.shellEmpty')}</p>}
       <div className={s.grid}>
-        <article className={s.card} data-active={!state.activeId}>
+        {!shells && <article className={s.card} data-active={!selectedId}>
           <ThemeCover profile={STANDARD_SAMPLE}><AppearanceSample profile={STANDARD_SAMPLE} /></ThemeCover>
           <div className={s.name}>{t('appearance.standard')}</div>
           <div className={s.actions}>{applyControl(null)}</div>
-        </article>
-        {state.profiles.map((profile) => (
+        </article>}
+        {profiles.map((profile) => (
           <VirtualRow key={profile.id} id={profile.id} revision={profile}>
-          {() => <article className={s.card} data-active={state.activeId === profile.id}>
+          {() => <article className={s.card} data-active={selectedId === profile.id}>
             <ThemeCover profile={profile}><AppearanceSample profile={profile} /></ThemeCover>
             <div className={s.name}>{profile.name}</div>
             <ThemePackageNotice shell={profile.shell} downloadsDisabled={downloadsDisabled} />
@@ -569,17 +593,17 @@ export function AppearancePanel({ initialDraft, onShellPreview }: {
           <div className={s.actions}>
             <button type="button" className={a.cancelBtn} onClick={() => void run(() => query.manage('open'))}>{t('appearance.openDirectory')}</button>
             <button type="button" className={a.cancelBtn} onClick={() => void run(() => query.manage('choose-directory'))}>{t('appearance.chooseDirectory')}</button>
-            <button type="button" className={a.cancelBtn} onClick={() => void run(async () => {
+            {shells && <button type="button" className={a.cancelBtn} onClick={() => void run(async () => {
               const id = 'theme-' + Date.now().toString(36);
               await query.manage('prepare', { id, project: true });
               await query.manage('open', { id });
-            })}>{t('appearance.createProject')}</button>
+            })}>{t('appearance.createProject')}</button>}
           </div>
           {fileIssues.length > 0 && <p role="alert" className={s.error}>{t('appearance.migrationNotice')}<br />{fileIssues.join('\n')}</p>}
         </div>
         </LibrarySection></div>
         {diskDrafts.length > 0 && <div data-theme-drafts><LibrarySection title={t('appearance.localDrafts')} badge={diskDrafts.length}>
-          <DraftList drafts={diskDrafts} profiles={state.profiles}
+          <DraftList drafts={diskDrafts} profiles={profiles}
             onPreview={id => void run(async () => {
               const profile = await query.previewDraft(id);
               if (profile.shell) onShellPreview?.(profile);
@@ -856,23 +880,10 @@ export function AppearancePanel({ initialDraft, onShellPreview }: {
               );
             })}
           </div>
-          <h4>{t('appearance.shellTitle')}</h4>
-          <p className={s.hint}>{t('appearance.shellHelp')}</p>
-          <label className={s.field}>
-            <span>
-              <input type="checkbox" checked={Boolean(draft.shell)}
-                onChange={event => {
-                  const updated = { ...draft };
-                  if (event.target.checked)
-                    updated.shell = { version: 1, language: 'tsx', scope: 'workspace', entry: 'App.tsx', files: { 'App.tsx': 'export default function App(){return <main/>}' } };
-                  else delete updated.shell;
-                  setDraft(updated);
-                }} />
-              {t('appearance.shellEnable')}
-            </span>
-          </label>
           {draft.shell && (
             <>
+              <h4>{t('appearance.shellTitle')}</h4>
+              <p className={s.hint}>{t('appearance.shellHelp')}</p>
               {options(t('appearance.shellScope'), draft.shell.scope ?? 'navigator', ['navigator', 'workspace'],
                 scope => setDraft({ ...draft, shell: { ...draft.shell!, scope: scope as 'navigator' | 'workspace' } }))}
               <AppearanceShellEditor key={draft.id} shell={draft.shell}
@@ -1039,7 +1050,7 @@ export function AppearancePanel({ initialDraft, onShellPreview }: {
             >
               {t('appearance.preview')}
             </button>
-            {state.activeId !== draft.id && (
+            {selectedId !== draft.id && (
               <button
                 className={a.cancelBtn}
                 disabled={uploading || query.saving}

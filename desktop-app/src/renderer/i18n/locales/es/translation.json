@@ -297,6 +297,7 @@
     "title": "Ajustes",
     "sections": {
       "themes": "Temas",
+      "shells": "Interfaces",
       "browser": "Navegador",
       "account": "Cuenta",
       "memory": "Memoria",
@@ -2809,6 +2810,12 @@
     }
   },
   "appearance": {
+    "shellCreate": "Crear interfaz",
+    "shellImport": "Importar interfaz",
+    "shellNewName": "Nueva interfaz",
+    "shellDisable": "Desactivar interfaz",
+    "shellBaseHint": "El chat normal usará «{{name}}».",
+    "shellEmpty": "Las interfaces pueden cambiar todo el chat. Crea una o elige una del catálogo.",
     "materialReducedNotice": "La transparencia reducida está activada por el sistema: el relleno es opaco (100%) y el desenfoque está desactivado. Tu configuración se conserva y se restaurará cuando se desactive este modo.",
     "materialUnsupportedNotice": "Este navegador no admite el desenfoque de fondo: el relleno es opaco (100%). Tus ajustes se conservan.",
     "materialContrastHint": "El texto puede ser más difícil de leer sobre un fondo variado en una de las paletas. Puedes aumentar la opacidad del relleno o cambiar su color; tu ajuste de opacidad nunca se cambia automáticamente.",

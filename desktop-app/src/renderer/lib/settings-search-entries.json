@@ -120,11 +120,20 @@
   },
   {
     "section": "themes",
+    "key": "settings.sections.themes"
+  },
+  {
+    "section": "themes",
     "key": "appearance.title",
     "relatedKeys": ["appearance.preview", "appearance.import", "appearance.export"]
   },
   {
-    "section": "themes",
+    "section": "shells",
+    "key": "themePackages.title",
+    "relatedKeys": ["themePackages.allow", "themePackages.help"]
+  },
+  {
+    "section": "shells",
     "key": "themeEffects.title",
     "relatedKeys": ["themeEffects.enabled", "themeEffects.soundEnabled", "themeEffects.musicEnabled", "themeEffects.intensity", "themeEffects.soundVolume", "themeEffects.musicVolume"]
   },
@@ -138,12 +147,14 @@
     "key": "settings.app.zoom"
   },
   {
-    "section": "app",
+    "section": "themes",
+    "sdkSection": "app",
     "key": "settings.app.animations.modal",
     "relatedKeys": ["settings.app.animations.title", "settings.app.animations.modalStandard", "settings.app.animations.modalEffect"]
   },
   {
-    "section": "app",
+    "section": "themes",
+    "sdkSection": "app",
     "key": "settings.app.animations.send",
     "relatedKeys": ["settings.app.animations.title", "settings.app.animations.sendStandard", "settings.app.animations.sendEffect"]
   },

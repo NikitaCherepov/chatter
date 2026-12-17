@@ -104,6 +104,7 @@ const sectionPreloads: Partial<Record<Section, () => void>> = {
   chatLayout: ChatLayoutPanel.preload,
   widgets: WidgetsPanel.preload,
   themes: AppearancePanel.preload,
+  shells: AppearancePanel.preload,
   memory: GlobalMemorySettings.preload,
   intuition: IntuitionSettings.preload,
   autoConfirmation: AutoConfirmationSettings.preload,
@@ -225,10 +226,10 @@ function WindowsStartupSetting() {
   );
 }
 
-function ThemesPanel({ children }: { children: React.ReactNode }) {
+function ThemesPanel({ children, layout }: { children: React.ReactNode; layout?: boolean }) {
   const scroller = useRef<HTMLDivElement>(null);
   const viewport = useVirtualRows(scroller, 'themes', true);
-  return <div ref={scroller} className={s.panel}>
+  return <div ref={scroller} className={layout ? `${s.panel} ${s.layoutPanel}` : s.panel}>
     <VirtualRowsContext.Provider value={viewport}>{children}</VirtualRowsContext.Provider>
   </div>;
 }
@@ -257,7 +258,16 @@ export function SettingsModal({
   const isAdmin = user?.is_admin === 1 || user?.role === 'admin';
   const { t, i18n } = useTranslation();
   const present = useIsPresent();
-  const [section, setSection] = useState<Section>(initialLayoutDraft ? 'chatLayout' : initialAppearanceDraft ? 'themes' : initialSection === 'admin' && !isAdmin ? 'account' : initialSection ?? 'account');
+  const [section, setSection] = useState<Section>(initialLayoutDraft ? 'chatLayout'
+    : initialAppearanceDraft ? (initialAppearanceDraft.shell ? 'shells' : 'themes')
+    : initialSection === 'admin' && !isAdmin ? 'account' : initialSection ?? 'account');
+  const [importedProfile, setImportedProfile] = useState<AppearanceProfile>();
+  const profileDraft = importedProfile ?? initialAppearanceDraft;
+  const openImportedProfile = (profile: AppearanceProfile) => {
+    setImportedProfile(profile);
+    setSection(profile.shell ? 'shells' : 'themes');
+    selectTarget();
+  };
   const { panelRef, selectTarget, unavailable } = useSettingsSearchTarget(section);
   const appScope = JSON.stringify([api.API_BASE, user?.id]);
   const appScopeRef = useRef<string | null>(appScope); appScopeRef.current = appScope;
@@ -265,6 +275,7 @@ export function SettingsModal({
   useEffect(() => {
     if (initialAppearanceDraft || initialLayoutDraft) return;
     if (!initialSection || initialSection === 'admin' && !isAdmin) return;
+    setImportedProfile(undefined);
     setSection(initialSection); selectTarget(initialTarget);
   }, [initialAppearanceDraft, initialLayoutDraft, initialSection, initialTarget, isAdmin]);
 
@@ -1892,6 +1903,7 @@ export function SettingsModal({
               ...(window.electronAPI?.platform === 'win32' ? [{ section: 'app' as const, key: 'settings.app.startAtLogin', relatedKeys: ['settings.app.startup'] }] : []),
               ...(agentCatalogQuery.data?.agents.map(agent => ({ section: 'agents' as const, key: `subagent:${agent.id}`, label: agent.name, relatedText: [agent.description] })) ?? []),
             ]} onSelect={(next, result) => {
+            if (next !== section) setImportedProfile(undefined);
             setSection(next);
             selectTarget(result);
           }} />
@@ -2762,17 +2774,23 @@ export function SettingsModal({
             </div>
           )}
 
-          {section === 'chatLayout' && (
-            <div className={`${s.panel} ${s.layoutPanel}`}>
-              <div className={s.panelTitle}>{t('chatLayout.title')}</div>
-              <ChatLayoutPanel layouts={chatLayouts} initialDraft={initialLayoutDraft} onPreview={onLayoutPreview} />
-            </div>
-          )}
-
           {section === 'widgets' && <WidgetsPanel key={widgetProjectId} initialProjectId={widgetProjectId} onArrange={onClose}/>}
-          {section === 'themes' && (
-            <ThemesPanel>
-              <div className={s.panelTitle}>{t('settings.sections.themes')}</div>
+          {(section === 'themes' || section === 'chatLayout') && (
+            <ThemesPanel key={section} layout={section === 'chatLayout'}>
+              <div className={`${s.panelTitle} ${s.appearanceHeader}`}>
+                {t('settings.app.layout.appearance')}
+                <SegmentedControl label={t('settings.app.layout.appearance')} value={section}
+                  options={[{ value: 'themes', label: t('settings.sections.themes') },
+                    { value: 'chatLayout', label: t('chatLayout.title') }]}
+                  onChange={value => {
+                    setImportedProfile(undefined);
+                    setSection(value === 'chatLayout' ? 'chatLayout' : 'themes');
+                    selectTarget();
+                  }} />
+              </div>
+              {section === 'chatLayout' ?
+                <ChatLayoutPanel layouts={chatLayouts} initialDraft={initialLayoutDraft} onPreview={onLayoutPreview} />
+              : <>
               <section className={`${settingsRows.group} ${appLayout.colorMode}`}>
                 <h3>{t('settings.app.theme')}</h3>
                 <div className={appLayout.themes} role="group" aria-label={t('settings.app.theme')}>
@@ -2812,7 +2830,30 @@ export function SettingsModal({
                 )}
               </section>
 
-              <AppearancePanel initialDraft={initialAppearanceDraft} onShellPreview={onAppearancePreview} />
+              <section className={settingsRows.group}>
+                <h3>{t('settings.app.animations.title')}</h3>
+                {(['modalAnimation', 'sendAnimation'] as const).map(field => (
+                  <div key={field} className={[settingsRows.row, appLayout.animationRow].join(' ')} data-settings-field={field}>
+                    <span className={settingsRows.label}>{t(APP_SETTING_KEYS[field])}</span>
+                    <SegmentedControl accent label={t(APP_SETTING_KEYS[field])} value={animations[field]}
+                      options={animationOptions(field, t)} onChange={value => {
+                        try { saveAppLocalSetting(field, value); }
+                        catch { toast.error(t('settings.toasts.saveSettingFailed')); }
+                      }} />
+                  </div>
+                ))}
+              </section>
+
+              <AppearancePanel initialDraft={profileDraft?.shell ? undefined : profileDraft}
+                onImportOther={openImportedProfile} onShellPreview={onAppearancePreview} />
+              </>}
+            </ThemesPanel>
+          )}
+          {section === 'shells' && (
+            <ThemesPanel key="shells">
+              <div className={s.panelTitle}>{t('settings.sections.shells')}</div>
+              <AppearancePanel shells initialDraft={profileDraft?.shell ? profileDraft : undefined}
+                onImportOther={openImportedProfile} onShellPreview={onAppearancePreview} />
               <ThemePackagesSetting />
               <ThemeEffectsControls />
             </ThemesPanel>
@@ -2822,7 +2863,7 @@ export function SettingsModal({
               <div className={s.panelTitle}>{t('settings.sections.app')}</div>
               {window.electronAPI?.platform === 'win32' && <WindowsStartupSetting />}
               <section className={settingsRows.group}>
-                <h3>{t('settings.app.layout.appearance')}</h3>
+                <h3>{t('chatLayout.groups.interface')}</h3>
 
                 <div className={s.fieldGroup}>
                   <label className={s.fieldLabel}>{t('settings.app.interfaceLanguage')}</label>
@@ -2871,19 +2912,6 @@ export function SettingsModal({
                   </div>
                 </div>
 
-              </section>
-              <section className={settingsRows.group}>
-                <h3>{t('settings.app.animations.title')}</h3>
-                {(['modalAnimation', 'sendAnimation'] as const).map(field => (
-                  <div key={field} className={[settingsRows.row, appLayout.animationRow].join(' ')} data-settings-field={field}>
-                    <span className={settingsRows.label}>{t(APP_SETTING_KEYS[field])}</span>
-                    <SegmentedControl accent label={t(APP_SETTING_KEYS[field])} value={animations[field]}
-                      options={animationOptions(field, t)} onChange={value => {
-                        try { saveAppLocalSetting(field, value); }
-                        catch { toast.error(t('settings.toasts.saveSettingFailed')); }
-                      }} />
-                  </div>
-                ))}
               </section>
               <section className={settingsRows.group}>
                 <h3>{t('settings.app.layout.chat')}</h3>

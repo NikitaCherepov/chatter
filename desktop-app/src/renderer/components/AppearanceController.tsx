@@ -72,8 +72,9 @@ export function AppearanceController() {
     configureAppearance(
       emergency ? { ...state, activeId: null } : state,
       resolveAuthenticatedAssetUrl,
+      emergency ? null : query.workspace?.baseId,
     );
-  }, [query.data, emergency]);
+  }, [query.data, query.workspace?.baseId, emergency]);
   useEffect(() => {
     window.addEventListener(THEME_CHANGE_EVENT, refreshAppearance);
     return () => window.removeEventListener(THEME_CHANGE_EVENT, refreshAppearance);

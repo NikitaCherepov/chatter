@@ -777,6 +777,7 @@
     "title": "Nastavení",
     "sections": {
       "themes": "Motivy",
+      "shells": "Rozhraní",
       "browser": "Prohlížeč",
       "account": "Účet",
       "memory": "Paměť",
@@ -2818,6 +2819,12 @@
     }
   },
   "appearance": {
+    "shellCreate": "Vytvořit rozhraní",
+    "shellImport": "Importovat rozhraní",
+    "shellNewName": "Nové rozhraní",
+    "shellDisable": "Vypnout rozhraní",
+    "shellBaseHint": "Běžný chat použije vzhled „{{name}}“.",
+    "shellEmpty": "Vlastní rozhraní může změnit celý chat. Vytvořte si vlastní nebo vyberte z katalogu.",
     "materialReducedNotice": "Systém má zapnutou sníženou průhlednost: výplň je nyní neprůhledná (100 %) a rozostření je vypnuté. Vaše nastavení zůstává zachováno a obnoví se po vypnutí tohoto režimu.",
     "materialUnsupportedNotice": "Tento prohlížeč nepodporuje rozostření pozadí: výplň je nyní neprůhledná (100 %). Vaše nastavení zůstává zachováno.",
     "materialContrastHint": "Text může být na různorodém pozadí v jedné z palet hůře čitelný. Můžete zvýšit krytí výplně nebo změnit její barvu; nastavení krytí se nikdy nemění automaticky.",

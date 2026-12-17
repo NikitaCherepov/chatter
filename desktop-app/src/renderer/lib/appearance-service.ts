@@ -11,8 +11,8 @@ import { validateAppearanceCode } from './appearance-validation';
 import { previewAppearance, queueShellReturnHint } from './appearance-runtime';
 import type { AppearanceWorkspace, LocalAppearanceSnapshot } from '../../main/local-appearance';
 export type AppearanceCommand =
-  | { action: 'save'; profile: AppearanceProfile; apply: boolean }
-  | { action: 'activate'; id: string | null; revision: number }
+  | { action: 'save'; profile: AppearanceProfile; apply: boolean; keepShell?: boolean }
+  | { action: 'activate'; id: string | null; revision: number; keepShell?: boolean }
   | { action: 'delete' | 'rollback'; id: string; revision: number };
 
 export async function localAppearance(
@@ -107,7 +107,7 @@ export async function updateAppearance(
 ): Promise<LocalAppearanceSnapshot> {
   if (command.action === 'save' && command.apply) await validateAppearanceCode(command.profile);
   const snapshot: LocalAppearanceSnapshot = await localAppearance('change', { command });
-  if (command.action === 'activate' || (command.action === 'save' && command.apply)
+  if ((command.action === 'activate' && !command.keepShell) || (command.action === 'save' && command.apply && !command.keepShell)
       || (command.action === 'rollback' && command.id === snapshot.appearance.activeId)) {
     queueShellReturnHint(snapshot.appearance);
   }
@@ -166,8 +166,15 @@ export function useAppearance() {
   useEffect(() => {
     if (user && query.data && !query.data.workspace.migrationComplete) void query.refetch({ cancelRefetch: false });
   }, [user?.id, query.data?.workspace.migrationComplete]);
+  const state = query.data?.appearance;
+  const shellActive = !!state?.profiles.some(p => p.id === state.activeId && p.shell);
+  const baseId = (shellActive ? query.data?.workspace.baseId : state?.activeId) ?? null;
   const mutation = useMutation({
-    mutationFn: (command: AppearanceCommand) => updateAppearance(command),
+    // Saving from a preview or a bot proposal follows the same selection as the editor.
+    mutationFn: (command: AppearanceCommand) => updateAppearance(
+      command.action === 'save' && command.apply && !command.profile.shell && shellActive
+        ? { ...command, keepShell: true } : command,
+    ),
     onSuccess: (snapshot) => {
       client.setQueryData(key, snapshot);
     },
@@ -179,6 +186,8 @@ export function useAppearance() {
     ...query,
     data: query.data?.appearance,
     workspace: query.data?.workspace,
+    shellActive,
+    baseId,
     change: mutation.mutateAsync,
     saving: mutation.isPending,
     manage: async (action: string, payload: Record<string, unknown> = {}) => {

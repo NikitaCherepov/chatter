@@ -33,6 +33,12 @@ assert.equal(find('модель субагентов').find((item: any) => item.
 assert.equal(find('квоты').find((item: any) => item.key === 'quota.title')?.section, 'limits');
 
 assert.equal(find('компоновка')[0]?.section, 'chatLayout');
+assert.equal(find('внешний вид')[0]?.section, 'themes');
+assert.equal(find('с перелётом')[0]?.section, 'themes');
+assert.equal(find('из центра')[0]?.section, 'themes');
+assert.equal(find('оболочки')[0]?.section, 'shells');
+assert.equal(find('дополнительные библиотеки')[0]?.section, 'shells');
+assert.equal(find('shells', en)[0]?.section, 'shells');
 assert.equal(find('chat layout', en)[0]?.section, 'chatLayout');
 assert.equal(find('темы')[0]?.section, 'themes');
 assert.equal(find('SKILL.md')[0]?.section, 'skills');

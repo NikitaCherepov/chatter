@@ -16,26 +16,30 @@ import s from './AppearancePanel.module.scss';
 
 type Props = {
   library: ReturnType<typeof useThemeLibrary>;
+  shells: boolean;
   downloadsDisabled: boolean;
   sample: (profile: AppearanceProfile) => ReactNode;
 };
 
-export function ThemeLibrary({ library, sample, downloadsDisabled }: Props) {
+export function ThemeLibrary({ library, shells, sample, downloadsDisabled }: Props) {
   const { t, i18n } = useTranslation();
   const { pending, busy, view, confirm } = library;
   const catalog = view === 'catalog';
+  const kind = shells ? 'shell' : 'appearance';
   const query = useInfiniteQuery({
-    queryKey: [...library.scope, view],
+    queryKey: [...library.scope, view, kind],
     enabled: view !== 'local',
     networkMode: 'always',
     initialPageParam: 0,
     queryFn: ({ pageParam, signal }) => apiFetch<ThemePage>(
-      themeEndpoint + '?scope=' + view + '&offset=' + pageParam, { signal }, captureDesktopRequestScope(),
+      themeEndpoint + '?scope=' + view + '&kind=' + kind + '&offset=' + pageParam, { signal }, captureDesktopRequestScope(),
     ),
     getNextPageParam: (page, _pages, offset) => page.more ? offset + page.items.length : undefined,
     retry: false,
   });
   const first = query.data?.pages[0];
+  // Older servers return a mixed page. Keep pagination offsets based on the raw page.
+  const items = query.data?.pages.flatMap(page => page.items.filter(item => Boolean(item.preview.language) === shells));
   const error = library.error ?? query.error;
   const code = error instanceof ApiError && error.status === 404 && error.code !== 'theme_missing'
     ? 'upgrade' : error instanceof ApiError && error.status === 413 ? 'theme_oversize' : error?.message;
@@ -64,9 +68,9 @@ export function ThemeLibrary({ library, sample, downloadsDisabled }: Props) {
         </button>
       </div>
       {query.isPending && <Loader>{t('common.loading')}</Loader>}
-      {first && !first.items.length && <p className={s.hint}>{title(catalog ? 'noPublic' : 'noPrivate')}</p>}
+      {first && !items?.length && !query.hasNextPage && <p className={s.hint}>{title(catalog ? 'noPublic' : 'noPrivate')}</p>}
       <div className={s.grid}>
-        {query.data?.pages.flatMap(page => page.items).map(theme => {
+        {items?.map(theme => {
           const published = theme.published === theme.version;
           const saved = library.downloaded(theme);
           const publish = theme.published ? 'republish' : 'publish';

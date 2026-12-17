@@ -94,7 +94,9 @@ const c: any = { sectionKey, canRunAppearanceAction: allowed, shellState: state,
   setChats:(fn:any)=>{c.chats=typeof fn==='function'?fn(c.chats):fn;},setChatFolders:(fn:any)=>{c.chatFolders=typeof fn==='function'?fn(c.chatFolders):fn;},
   setSearchResults:(fn:any)=>{c.searchResults=typeof fn==='function'?fn(c.searchResults):fn;},setUnfiledChatCount:(fn:any)=>{c.unfiledChatCount=typeof fn==='function'?fn(c.unfiledChatCount):fn;},
   setViewChatId:(id:any)=>{c.viewChatIdRef.current=id;}, setMessages:(value:any)=>{c.messages=value;},setShellView:(value:any)=>{c.shellView=value;},
-  workspace:{removeTab:(id:any)=>calls.push(['removeTab',id])},
+  detached:{close:(id:number)=>calls.push(['closeDetached',id])},activities:new Map(),
+  closePane:(id:number)=>calls.push(['closePane',id]),
+  workspace:{forgetChat:(id:number)=>calls.push(['forgetChat',id])},
   updateSectionPaging:(value:any)=>{c.sectionPagingRef.current=value;},
   refreshChatListMetadata:async()=>{calls.push(['refresh']);},loadChats:async()=>{calls.push(['loadChats']);},
   closeChatMenu:()=>{},setExpandedFolders:()=>{},
@@ -149,6 +151,7 @@ assert.ok(calls.some(call=>call[0]==='reloadCurrent'));
 await op.removeSidebarChat(2,true);assert.ok(calls.some(call=>call[0]==='leaveRoom'&&call[1]===2));
 assert.equal(c.chats.some((chat:any)=>chat.id===2),false);
 await op.removeSidebarChat(1,false);assert.equal(c.viewChatIdRef.current,null);assert.equal(c.shellView,'home');
+assert.ok(calls.some(call=>call[0]==='forgetChat'&&call[1]===1));
 assert.equal(c.chats.length,0);assert.equal(c.unfiledChatCount,0);
 // Dispatcher routes to the same shared handlers and does not request native menus.
 c.chats=[{id:1,title:'Owner',is_owner:true,folder_id:null}]; c.shellState=state;

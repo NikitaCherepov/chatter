@@ -27,6 +27,7 @@ export type SettingsSection =
   | 'agents'
   | 'models'
   | 'themes'
+  | 'shells'
   | 'widgets'
   | 'about';
 
@@ -38,10 +39,11 @@ export const SETTINGS_GROUPS: { id: string; sections: SettingsSection[] }[] = [
     sections: ['autoConfirmation', 'macros', 'skills', 'runbooks', 'pc', 'browser', 'mcp', 'servers', 'sshkeys', 'mail', 'smart_home'],
   },
   { id: 'access', sections: ['data', 'billing'] },
-  { id: 'application', sections: ['app', 'themes', 'widgets', 'chatLayout', 'admin', 'about'] },
+  { id: 'application', sections: ['app', 'themes', 'chatLayout', 'shells', 'widgets', 'admin', 'about'] },
 ];
 
 export function settingsSectionKey(section: SettingsSection): string {
+  if (section === 'themes') return 'settings.app.layout.appearance';
   if (section === 'chatLayout') return 'chatLayout.title';
   return `settings.sections.${section === 'smart_home' ? 'smartHome' : section}`;
 }

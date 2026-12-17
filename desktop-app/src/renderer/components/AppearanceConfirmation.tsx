@@ -46,7 +46,7 @@ export function AppearanceConfirmation({
             onClick={async () => {
               try {
                 const profile =
-                  query.data?.activeId === proposal.profile.id
+                  (query.data?.activeId === proposal.profile.id || query.baseId === proposal.profile.id)
                     ? {
                         ...proposal.profile,
                         id: crypto.randomUUID(),
@@ -62,7 +62,7 @@ export function AppearanceConfirmation({
               }
             }}
           >
-            {query.data?.activeId === proposal.profile.id
+            {query.data?.activeId === proposal.profile.id || query.baseId === proposal.profile.id
               ? t('appearance.copy')
               : t('appearance.save')}
           </button>

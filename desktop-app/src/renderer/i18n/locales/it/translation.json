@@ -777,6 +777,7 @@
     "title": "Impostazioni",
     "sections": {
       "themes": "Temi",
+      "shells": "Interfacce",
       "browser": "Browser",
       "account": "Account",
       "memory": "Memoria",
@@ -2818,6 +2819,12 @@
     }
   },
   "appearance": {
+    "shellCreate": "Crea interfaccia",
+    "shellImport": "Importa interfaccia",
+    "shellNewName": "Nuova interfaccia",
+    "shellDisable": "Disattiva interfaccia",
+    "shellBaseHint": "La chat standard userà «{{name}}».",
+    "shellEmpty": "Le interfacce possono cambiare l’intera chat. Creane una o scegline una dal catalogo.",
     "materialReducedNotice": "La trasparenza ridotta è abilitata dal sistema: il riempimento è attualmente opaco (100%) e la sfocatura è disattivata. La tua impostazione è conservata e verrà ripristinata quando questa modalità sarà disabilitata.",
     "materialUnsupportedNotice": "Questo browser non supporta la sfocatura dello sfondo: il riempimento è attualmente opaco (100%). Le tue impostazioni sono conservate.",
     "materialContrastHint": "Il testo potrebbe essere più difficile da leggere su uno sfondo variegato in una delle palette. Puoi aumentare l'opacità del riempimento o cambiarne il colore; l'impostazione dell'opacità non viene mai modificata automaticamente.",

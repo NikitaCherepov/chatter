@@ -77,13 +77,16 @@ function usage(user: number) {
     .get(user) as { bytes: number; publications: number };
 }
 
-export function listThemes(user: number, catalog: boolean, offset: number) {
+export function listThemes(user: number, catalog: boolean, offset: number, kind?: 'shell' | 'appearance') {
+  // Filter the selected version before pagination: the public copy may differ from the private one.
+  const filter = kind ? `AND json_extract(v.preview, '$.language') IS ${kind === 'shell' ? 'NOT ' : ''}NULL` : '';
   const rows = db.prepare(`SELECT l.id, v.version, v.name, v.bytes, v.preview,
       l.user_id = ? AS mine, l.public_version AS published, u.name AS author,
       ${catalog ? 'l.published_at' : 'v.saved_at'} AS updated
     FROM theme_library l JOIN theme_versions v ON v.version = l.${catalog ? 'public_version' : 'current_version'}
     JOIN users u ON u.id = l.user_id
     WHERE ${catalog ? "l.public_version IS NOT NULL AND u.status = 'approved'" : 'l.user_id = ?'}
+    ${filter}
     ORDER BY updated DESC, l.id LIMIT ? OFFSET ?`)
     .all(user, ...(catalog ? [] : [user]), pageSize + 1, offset) as any[];
   return { items: rows.slice(0, pageSize).map(row => ({ ...row, mine: Boolean(row.mine), preview: JSON.parse(row.preview) })),

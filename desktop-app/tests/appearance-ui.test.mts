@@ -378,6 +378,7 @@ function App(){
  const [user,setUser]=useState({id:1,ui_settings:{}}),[proposal,setProposal]=useState(null),[layoutFixture,setLayoutFixture]=useState(false);
  const [workspaceEpoch,setWorkspaceEpoch]=useState(0);
  const [queueFixture,setQueueFixture]=useState(false);window.openQueueFixture=()=>setQueueFixture(true);
+ const [shells,setShells]=useState(false);window.openShells=()=>setShells(true);
  window.openLayoutFixture=()=>setLayoutFixture(true);
  window.reloadWorkspace=()=>setWorkspaceEpoch(epoch=>epoch+1);
  window.logoutAccount=()=>{localStorage.removeItem('chatter_user');setUser(null);};
@@ -387,7 +388,7 @@ function App(){
  window.motionPreview=()=>previewAppearance({...newAppearance('motion'),motion:{preset:'custom',duration:100,distance:12,scale:0.97,easing:'ease-out'}});
  window.dark=()=>{setThemePreference('dark');window.dispatchEvent(new CustomEvent('chatter-theme-change',{detail:'dark'}));};
  return <TestAuth.Provider value={{user,setUser}}><NativeImageFixture/>{queueFixture ? <QueueFixture/> : layoutFixture ? <LayoutFixture key={workspaceEpoch} initialEditor={!workspaceEpoch}/> : <><AppearanceController/>
-  <div id="panel-fixture" className={chat.sidebar} style={{width:'48%',height:'100%',overflow:'auto',padding:20}}><AppearancePanel/>{proposal&&<AppearanceConfirmation proposal={proposal} onResolved={()=>setProposal(null)}/>}</div>
+  <div id="panel-fixture" className={chat.sidebar} style={{width:'48%',height:'100%',overflow:'auto',padding:20}}><AppearancePanel key={String(shells)} shells={shells}/>{proposal&&<AppearanceConfirmation proposal={proposal} onResolved={()=>setProposal(null)}/>}</div>
   <div className={chat.main} style={{width:'52%',height:'100%',display:'flex',flexDirection:'column'}}><Conversation/></div>
  </>}</TestAuth.Provider>;
 }
@@ -732,15 +733,16 @@ app.whenReady().then(async()=>{
  await js('window.testDb[1]={version:1,revision:0,activeId:null,profiles:[]};window.localDrafts[1]={};window.emitThemeChange()');
  await until('!document.documentElement.dataset.appearance');
  // Leave a reviewable screenshot of the real catalog/editor.
- await until('[...document.querySelectorAll("button")].some(el=>el.textContent==="Создать оформление"&&!el.disabled)');
- await js('window.clickText("Создать оформление")');
+ await js('window.openShells()');
+ await until('[...document.querySelectorAll("button")].some(el=>el.textContent==="Создать оболочку"&&!el.disabled)');
+ await js('window.clickText("Создать оболочку")');
  await until('!!document.querySelector("input[list=appearance-fonts]")');
  await sleep(400);
  await wc.capturePage();await sleep(100);
  const shot=await wc.capturePage();
  fs.writeFileSync(path.join(process.env.TEMP,'chatter-appearance-review.png'),shot.toPNG());
  // Exercise the real project editor and compiler before applying a profile.
- await js('[...document.querySelectorAll("label")].find(label=>label.textContent.trim()==="Использовать свой экран чатов").querySelector("input").click()');
+ assert.equal(await js('document.body.innerText.includes("Создать оформление")'),false);
  const choose=async(label,value)=>{
   await js('[...document.querySelectorAll("button")].find(button=>button.getAttribute("aria-label")==='+JSON.stringify(label)+').click()');
   await until('[...document.querySelectorAll("[data-native-overlay] button")].some(button=>button.textContent.trim()==='+JSON.stringify(value)+')');
@@ -750,17 +752,17 @@ app.whenReady().then(async()=>{
  await js('window.sourceText("export default function App(){return <main>Project</main>}")');
  await until('!!document.querySelector("button[aria-label=\\\"Файл проекта\\\"]")');
  assert.equal(await js('[...document.querySelectorAll("button")].find(button=>button.textContent.trim()==="Удалить файл").disabled'),true,'entry deletion is disabled');
- await js('window.inputText("Путь нового файла","styles.css")');
+ await js('window.inputText("Путь нового файла","added.css")');
  await js('window.clickText("Добавить файл")');
  await js('window.sourceText("main { color: blue; }")');
  await choose('Файл проекта','App.tsx');
- await js('window.sourceText(\'import "./styles.css"; export default function App(){return <main>Project</main>}\')');
- await choose('Файл проекта','styles.css');
+ await js('window.sourceText(\'import "./added.css"; export default function App(){return <main>Project</main>}\')');
+ await choose('Файл проекта','added.css');
  await js('window.clickText("Удалить файл")');
  await js('window.clickText("Предпросмотр")');
- await until('[...document.querySelectorAll("#panel-fixture [role=alert]")].some(element=>element.textContent.includes("App.tsx:1:") && element.textContent.includes("styles.css"))');
+ await until('[...document.querySelectorAll("#panel-fixture [role=alert]")].some(element=>element.textContent.includes("App.tsx:1:") && element.textContent.includes("added.css"))');
  assert.equal(await js('document.documentElement.dataset.appearance??null'),null,'invalid code must not start a preview');
- await js('window.inputText("Путь нового файла","styles.css")');
+ await js('window.inputText("Путь нового файла","added.css")');
  await js('window.clickText("Добавить файл")');
  await js('window.sourceText("main { color: blue; }")');
  await js('window.clickText("Предпросмотр")');
@@ -769,15 +771,15 @@ app.whenReady().then(async()=>{
  await until('!document.documentElement.dataset.appearance');
  await js('window.clickText("Сохранить вариант")');
  await until('window.testDb[1]?.profiles.length===1');
- assert.equal(await js('window.testDb[1].profiles[0].shell.files["styles.css"]'),'main { color: blue; }');
+ assert.equal(await js('window.testDb[1].profiles[0].shell.files["added.css"]'),'main { color: blue; }');
  assert.equal(await js('window.testDb[1].profiles[0].shell.entry'),'App.tsx');
  assert.equal(await js('window.testDb[1].activeId'),null);
  await js('document.querySelector("#panel-fixture [data-theme-drafts] button[aria-expanded]").click()');
  await until('!!document.querySelector("#panel-fixture [data-theme-drafts] button[aria-label^=Предпросмотр]")');
  await js('document.querySelector("#panel-fixture [data-theme-drafts] button[aria-label^=Предпросмотр]").click()');
  await until('window.peekThemePreview()?.id===window.testDb[1].profiles[0].id');
- await js('(()=>{const id=window.testDb[1].profiles[0].id;window.localDrafts[1][id].shell.files["styles.css"]="main { color: red; }";window.emitThemeChange();})()');
- await until('window.peekThemePreview()?.shell.files["styles.css"]==="main { color: red; }"');
+ await js('(()=>{const id=window.testDb[1].profiles[0].id;window.localDrafts[1][id].shell.files["added.css"]="main { color: red; }";window.emitThemeChange();})()');
+ await until('window.peekThemePreview()?.shell.files["added.css"]==="main { color: red; }"');
  const themeId=await js('window.testDb[1].profiles[0].id');
  const themeDocs=await js('window.callThemeTool({action:"docs"})');
  assert.equal(themeDocs.readme,'# Local desktop guide');
@@ -797,8 +799,8 @@ app.whenReady().then(async()=>{
  assert.equal((await js('window.callThemeTool({id:'+JSON.stringify(themeId)+',checkOnly:true})')).status,'valid');
  assert.equal(await js('window.lastLocalThemeProposal'),undefined);
  assert.equal((await js('window.callThemeTool({id:'+JSON.stringify(themeId)+'})')).status,'proposed');
- assert.equal(await js('window.lastLocalThemeProposal.shell.files["styles.css"]'),'main { color: red; }');
- assert.equal(await js('window.testDb[1].profiles[0].shell.files["styles.css"]'),'main { color: blue; }','watching a draft must not save or apply it');
+ assert.equal(await js('window.lastLocalThemeProposal.shell.files["added.css"]'),'main { color: red; }');
+ assert.equal(await js('window.testDb[1].profiles[0].shell.files["added.css"]'),'main { color: blue; }','watching a draft must not save or apply it');
  await js('(()=>{const id=window.testDb[1].profiles[0].id;window.validEntry=window.localDrafts[1][id].shell.files["App.tsx"];window.localDrafts[1][id].shell.files["App.tsx"]="export default function App(){return <main> }";window.emitThemeChange();})()');
  await until('document.querySelector("[aria-label=Предпросмотр] [role=alert]")?.textContent.includes("App.tsx")');
  assert.equal((await js('window.callThemeTool({id:'+JSON.stringify(themeId)+',checkOnly:true})')).error,'appearance_build_failed');
@@ -806,7 +808,7 @@ app.whenReady().then(async()=>{
  await js('(()=>{const id=window.testDb[1].profiles[0].id;window.localDrafts[1][id].shell.files["App.tsx"]=window.validEntry;window.emitThemeChange();})()');
  await until('!document.querySelector("[aria-label=Предпросмотр] [role=alert]")');
  await js('window.clickText("Вернуть оформление")');
- await js('(()=>{const id=window.testDb[1].profiles[0].id;window.localDrafts[1][id].shell.files["styles.css"]="main { color: green; }";window.emitThemeChange();})()');
+ await js('(()=>{const id=window.testDb[1].profiles[0].id;window.localDrafts[1][id].shell.files["added.css"]="main { color: green; }";window.emitThemeChange();})()');
  await sleep(100);
  assert.equal(await js('window.peekThemePreview()'),null,'file edits after cancellation must not reopen a preview');
  assert.equal(await js('window.serverAppearanceWrites??0'),0);

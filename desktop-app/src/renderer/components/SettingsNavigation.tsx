@@ -40,6 +40,7 @@ const ICONS: Record<SettingsSection, string> = {
   app: 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
   themes: 'M12 3a9 9 0 1 0 0 18h1a2 2 0 0 0 1-3.7 1.5 1.5 0 0 1 1-2.8h2.5a4 4 0 0 0 4-4C21 6.3 17 3 12 3z M7.5 10h.01 M10 7h.01 M14 7h.01 M17 10h.01',
   chatLayout: 'M3 4h18v16H3z M9 4v16m0-11h12',
+  shells: 'M12 3 2 8l10 5 10-5-10-5z M2 12l10 5 10-5 M2 16l10 5 10-5',
   admin: 'M12 2l9 4v6c0 5-9 10-9 10S3 17 3 12V6z M9 12h6M12 9v6',
   widgets:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
   about: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0 M12 11v6 M12 7h.01',
@@ -78,6 +79,7 @@ export function SettingsNavigation({ section, isAdmin, preloads, searchEntries, 
   const inputRef = useRef<HTMLInputElement>(null);
   const resultsRef = useRef<HTMLDivElement>(null);
   const searching = query.trim().length > 0;
+  const activeSection = section === 'chatLayout' ? 'themes' : section;
   const results = useMemo(() => {
     const sections = SETTINGS_GROUPS.flatMap((group) => group.sections).map((section) => ({
       section,
@@ -192,13 +194,13 @@ export function SettingsNavigation({ section, isAdmin, preloads, searchEntries, 
             <div className={s.group} key={group.id}>
               <div className={s.groupTitle}>{t(`settings.navigation.groups.${group.id}`)}</div>
               {group.sections
-                .filter((id) => id !== 'admin' || isAdmin)
+                .filter(id => id !== 'chatLayout' && (id !== 'admin' || isAdmin))
                 .map((id) => (
                   <button
                     type="button"
                     key={id}
-                    className={`${s.item} ${section === id ? s.active : ''}`}
-                    aria-current={section === id ? 'page' : undefined}
+                    className={`${s.item} ${activeSection === id ? s.active : ''}`}
+                    aria-current={activeSection === id ? 'page' : undefined}
                     {...preloadOnIntent(preloads?.[id])}
                     onClick={() => onSelect(id)}
                   >

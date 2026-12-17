@@ -39,6 +39,8 @@ export type AppearanceWorkspace = {
   draftsDirectory: string;
   documentation: string;
   activeId: string | null;
+  /** Native appearance to show when the shell is closed. */
+  baseId?: string | null;
   profiles: Array<{
     id: string;
     name: string;
@@ -46,7 +48,7 @@ export type AppearanceWorkspace = {
     draftDirectory: string;
     hasPrevious: boolean;
   }>;
-  drafts: Array<{ id: string; directory: string }>;
+  drafts: Array<{ id: string; directory: string; shell?: boolean }>;
   migrationComplete: boolean;
   migrationErrors: string[];
   issues: string[];
@@ -60,6 +62,7 @@ type Index = {
   version: 1;
   revision: number;
   activeId: string | null;
+  baseId?: string | null;
   records: Record<string, RecordEntry>;
   migrationComplete: boolean;
   migrationErrors: string[];
@@ -285,6 +288,7 @@ export class LocalAppearanceStore {
       !value.records ||
       Array.isArray(value.records) ||
       (value.activeId !== null && !validId(value.activeId)) ||
+      (value.baseId != null && !validId(value.baseId)) ||
       (value.deletedIds !== undefined && (!Array.isArray(value.deletedIds) || value.deletedIds.some(id => !validId(id))))
     )
       throw new Error('appearance_index_invalid');
@@ -298,7 +302,15 @@ export class LocalAppearanceStore {
         throw new Error('appearance_index_invalid');
     }
     value.records = Object.assign(Object.create(null), value.records);
+    // Older workspaces stored only the foreground profile.
+    const active = value.activeId && value.records[value.activeId];
+    if (active && value.baseId === undefined && this.hasShell(active.current))
+      value.baseId = null;
     return value;
+  }
+  private hasShell(directory: string): boolean | undefined {
+    try { return Boolean(JSON.parse(this.read(directory + '/theme.json')).shell); }
+    catch { return undefined; } // Incomplete drafts must still be listed for repair.
   }
   private isSnapshot(id: string, value: unknown): value is string {
     return (
@@ -608,19 +620,24 @@ export class LocalAppearanceStore {
     const drafts = fs
       .readdirSync(this.location('.drafts'), { withFileTypes: true })
       .filter((item) => item.isDirectory() && validId(item.name))
-      .map((item) => ({ id: item.name, directory: this.location(this.draft(item.name)) }));
+      .map(({ name: id }) => ({
+        id, directory: this.location(this.draft(id)), shell: this.hasShell(this.draft(id)),
+      }));
+    const active = profiles.find(profile => profile.id === index.activeId);
+    const baseId = (active && !active.shell ? active : profiles.find(p => p.id === index.baseId && !p.shell))?.id ?? null;
+    const activeId = active?.id ?? baseId;
     return {
       appearance: {
         ...DEFAULT_APPEARANCE,
         revision: index.revision,
-        activeId: profiles.some((profile) => profile.id === index.activeId) ? index.activeId : null,
+        activeId,
         profiles,
       },
       workspace: {
         directory: this.directory,
         draftsDirectory: this.location('.drafts'),
         documentation: this.location('THEMES.md'),
-        activeId: profiles.some((profile) => profile.id === index.activeId) ? index.activeId : null,
+        activeId, baseId,
         migrationComplete: index.migrationComplete,
         migrationErrors: index.migrationErrors,
         issues,
@@ -787,7 +804,19 @@ export class LocalAppearanceStore {
     this.ensureDraft(profile);
     return this.load();
   }
-  save(profile: AppearanceProfile, apply: boolean): LocalAppearanceSnapshot {
+  private activate(index: Index, id: string | null, shell: boolean, keepShell: boolean) {
+    if (shell) {
+      if (index.baseId === undefined) index.baseId = index.activeId;
+      if (index.baseId === id) index.baseId = null;
+    } else if (keepShell && index.baseId !== undefined && index.activeId !== id) {
+      index.baseId = id;
+      return;
+    } else {
+      delete index.baseId;
+    }
+    index.activeId = id;
+  }
+  save(profile: AppearanceProfile, apply: boolean, keepShell = false): LocalAppearanceSnapshot {
     profile = parseAppearanceProfile(profile);
     const index = this.index(),
       previous = index.records[profile.id];
@@ -808,7 +837,8 @@ export class LocalAppearanceStore {
       current: snapshot,
       ...(previous ? { previous: previous.current } : {}),
     };
-    if (apply) index.activeId = profile.id;
+    if (apply) this.activate(index, profile.id, Boolean(profile.shell), keepShell);
+    else if (profile.shell && index.baseId === profile.id) index.baseId = null;
     index.revision++;
     this.commit(index);
     this.ensureDraft(published);
@@ -826,13 +856,14 @@ export class LocalAppearanceStore {
   }
   change(command: any): LocalAppearanceSnapshot {
     if (command?.action === 'save' && typeof command.apply === 'boolean')
-      return this.save(command.profile, command.apply);
+      return this.save(command.profile, command.apply, command.keepShell === true);
     const index = this.index();
     if (command?.revision !== index.revision) throw new Error('appearance_conflict');
     if (command.action === 'activate') {
       if (command.id !== null && (!validId(command.id) || !index.records[command.id]))
         throw new Error('appearance_not_found');
-      index.activeId = command.id;
+      const shell = command.id && this.hasShell(index.records[command.id].current);
+      this.activate(index, command.id, Boolean(shell), command.keepShell === true);
     } else if (command.action === 'delete') {
       if (!validId(command.id)) throw new Error('appearance_not_found');
       const draft = this.draft(command.id);
@@ -840,7 +871,11 @@ export class LocalAppearanceStore {
         throw new Error('appearance_not_found');
       delete index.records[command.id];
       index.deletedIds = [...new Set([...(index.deletedIds ?? []), command.id])];
-      if (index.activeId === command.id) index.activeId = null;
+      if (index.baseId === command.id) index.baseId = null;
+      if (index.activeId === command.id) {
+        index.activeId = index.baseId ?? null;
+        delete index.baseId;
+      }
       if (fs.existsSync(this.location(draft))) {
         this.ensureDirectory('.trash');
         fs.renameSync(

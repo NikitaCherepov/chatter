@@ -297,6 +297,7 @@
     "title": "设置",
     "sections": {
       "themes": "主题",
+      "shells": "外壳",
       "browser": "浏览器",
       "account": "账户",
       "memory": "记忆",
@@ -2809,6 +2810,12 @@
     }
   },
   "appearance": {
+    "shellCreate": "创建外壳",
+    "shellImport": "导入外壳",
+    "shellNewName": "新外壳",
+    "shellDisable": "停用外壳",
+    "shellBaseHint": "普通聊天将使用“{{name}}”。",
+    "shellEmpty": "外壳可以更改整个聊天界面。你可以自行创建或从目录中选择。",
     "materialReducedNotice": "系统已启用“降低透明度”：当前填充为不透明（100%），模糊已关闭。你的设置已保留，禁用此模式后将恢复。",
     "materialUnsupportedNotice": "此浏览器不支持背景模糊：当前填充为不透明（100%）。你的设置已保留。",
     "materialContrastHint": "在某个调色板中，文字在变化背景上可能更难阅读。你可以提高填充不透明度或更改其颜色；你的不透明度设置绝不会被自动更改。",
