@@ -57,6 +57,9 @@ import { activityIds, isActivity, isTerminal, isWidgetPane, type WidgetPaneId, c
 const BrowserPane = lazyView(() => import('../components/BrowserPane').then(m => m.BrowserPane));
 const TerminalPane = lazyView(() => import('../components/TerminalPane').then(m => m.TerminalPane));
 const ActivityPane = lazyView(() => import('../components/ActivityPane').then(m => m.ActivityPane));
+const ChatLayoutEditor = lazyView(() =>
+  import('../components/ChatLayoutPanel').then(m => m.ChatLayoutEditor),
+);
 const ChatLayoutPreviewBar = lazyView(() =>
   import('../components/ChatLayoutPanel').then(m => m.ChatLayoutPreviewBar),
 );
@@ -87,7 +90,9 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
     ? themeWidgetCatalog(paneWidgets.values()) : undefined,
     [paneWidgets, widgetsEnabled, user?.id, appearancePreview, appearanceShell]);
   const hasWidgets = widgetsEnabled && !!widgets.data?.instances.length;
-  const [shellOpen, setShellOpen] = useState(Boolean(appearanceShell));
+  const [layoutEditor, setLayoutEditor] = useState<ChatLayoutProfile>();
+  const [shellRequested, setShellOpen] = useState(Boolean(appearanceShell));
+  const shellOpen = shellRequested && !layoutEditor;
   const shellHidden = Boolean(appearanceShell && !shellOpen);
   useLayoutEffect(() => {
     if (!shellHidden) return;
@@ -105,14 +110,10 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
 
   const layouts = useChatLayouts();
   const [layoutPreview, setLayoutPreview] = useState<ChatLayoutPreview>();
-  const [layoutEditorDraft, setLayoutEditorDraft] = useState<ChatLayoutProfile>();
   const activeLayout = layouts.state?.profiles.find(profile => profile.id === layouts.state?.activeId);
-  const layout = layoutPreview?.profile ?? activeLayout ?? DEFAULT_CHAT_LAYOUT;
-  const sidebarWidth = layoutPreview?.profile.sidebarWidth ?? activeLayout?.sidebarWidth ?? CHAT_LAYOUT_SIDEBAR_WIDTH.default;
-  useEffect(() => {
-    setLayoutPreview(undefined);
-    setLayoutEditorDraft(undefined);
-  }, [user?.id, api.API_BASE]);
+  const currentLayout = layoutEditor ?? layoutPreview?.profile ?? activeLayout;
+  const layout = currentLayout ?? DEFAULT_CHAT_LAYOUT;
+  const sidebarWidth = currentLayout?.sidebarWidth ?? CHAT_LAYOUT_SIDEBAR_WIDTH.default;
   const showTokens = user?.ui_settings?.show_tokens !== false;
   useWakeWordListener(t);
   const primary = useSessionView(JSON.stringify(account), viewId, Boolean(appearanceShell && shellOpen));
@@ -618,6 +619,12 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
     cancelVoiceReply, send,
   });
 
+  function openLayoutEditor(profile: ChatLayoutProfile) {
+    setLayoutEditor(profile);
+    settingsDialog.set(null);
+    void queryClient.invalidateQueries({ queryKey: chatPromptKey.slice(0, 3) });
+  }
+
   const dialogProps: Pick<ComponentProps<typeof ChatDialogs>, 'settings' | 'onDeleteChat' | 'onLogout'> = {
     onLogout: performLogout,
     onDeleteChat: chatId => removeSidebarChat(chatId, false),
@@ -625,22 +632,15 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
        chatLayouts: layouts,
        modelCatalog: catalog,
        initialAppearanceDraft: appearanceEditorDraft,
-       initialLayoutDraft: layoutEditorDraft,
+       onEditLayout: openLayoutEditor,
        onAppearancePreview: profile => {
          setAppearanceEditorDraft(profile);
          setShellView('home');
          settingsDialog.set(null);
          setShellOpen(true);
        },
-       onLayoutPreview: profile => {
-         setLayoutEditorDraft(undefined);
-         settingsDialog.set(null);
-         setLayoutPreview({ profile });
-         void queryClient.invalidateQueries({ queryKey: chatPromptKey.slice(0, 3) });
-       },
        onClose: () => {
          if (appearanceEditorDraft) setAppearanceEditorDraft(undefined);
-         if (layoutEditorDraft) setLayoutEditorDraft(undefined);
          settingsDialog.set(null);
          void queryClient.invalidateQueries({ queryKey: chatPromptKey.slice(0, 3) });
        },
@@ -680,14 +680,11 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
             )}
           </ChatWorkspaceBar>
         )}
-        {layoutPreview && (
+        {layoutPreview && !layoutEditor && (
           <ChatLayoutPreviewBar key={layoutPreview.proposalId ?? layoutPreview.profile.id} profile={layoutPreview.profile}
             layouts={layouts} fromSettings={!layoutPreview.proposalId}
             onClose={() => {
-              if (!layoutPreview.proposalId) {
-                setLayoutEditorDraft(layoutPreview.profile);
-                settingsDialog.set({});
-              }
+              if (!layoutPreview.proposalId) openLayoutEditor(layoutPreview.profile);
               setLayoutPreview(undefined);
             }}
             onApply={() => {
@@ -757,7 +754,7 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
       onInputCapture={openIds.some(id => typeof id === 'number') ? event => focusChat(event.target) : undefined}
       data-shell-open={shellVisible} data-layout-side={layout.chatSide} data-layout-column={layout.column}
       data-layout-density={layout.chatList} data-layout-messages={layout.messages}
-      data-layout-custom={Boolean(activeLayout || layoutPreview)}
+      data-layout-custom={Boolean(currentLayout)}
     >
       <WorkspaceMenu workspace={workspace} mainId={viewChatId} widgets={widgets} restore={restoreWorkspace} />
       {createPortal(<WidgetsHost loadWidgets={false} bridge={{
@@ -801,6 +798,8 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
         roomInvites={roomInvites}
       />
     </div>
+    {layoutEditor && <ChatLayoutEditor key={layoutEditor.id} layouts={layouts} draft={layoutEditor}
+      onChange={setLayoutEditor} onClose={() => setLayoutEditor(undefined)} />}
     </ChatWindowDrag>
     </WindowChoices.Provider>
   </OpenActivity.Provider>;

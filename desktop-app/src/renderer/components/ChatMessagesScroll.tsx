@@ -187,6 +187,8 @@ export const ChatMessagesScroll = forwardRef<ChatMessagesScrollHandle, Props>(fu
       const saved = positionsRef.current.get(positionKey);
       if (saved?.bottom) {
         wrapper.scrollTo({ top: wrapper.scrollHeight, behavior: 'instant' });
+        // A second layout change may precede the scroll event from this resize.
+        saved.top = wrapper.scrollTop;
       } else if (saved?.anchor && Math.abs(saved.top - wrapper.scrollTop) < 1) {
         const top = anchoredTop(wrapper, saved);
         if (top !== undefined && Math.abs(top - wrapper.scrollTop) >= 0.5) {

@@ -35,7 +35,7 @@ function pdfFixture() {
 const pdfFixtureBase64 = pdfFixture();
 const shellOrder = pageSource.match(/\{layout\.chatSide === 'right'\s*\? \[toolsSidebar, conversation, roomSidebar, chatSidebar\]\s*:\s*\[chatSidebar, conversation, roomSidebar, toolsSidebar\]\}/)?.[0];
 assert.ok(shellOrder);
-const workspaceBar = pageSource.slice(pageSource.indexOf("        {(tabsEnabled || layout.tools === 'toolbar')"), pageSource.indexOf('        {layoutPreview && (', pageSource.indexOf('  const conversation = (')));
+const workspaceBar = pageSource.slice(pageSource.indexOf("        {(tabsEnabled || layout.tools === 'toolbar')"), pageSource.indexOf('        {layoutPreview && ', pageSource.indexOf('  const conversation = (')));
 assert.ok(workspaceBar.includes('<ChatWorkspaceTabs') && workspaceBar.includes('<ToolsToolbar'));
 const workspaceTitle = pageSource.slice(pageSource.indexOf('  const viewChatTitle ='), pageSource.indexOf('  const [libraryOpen,'));
 assert.ok(workspaceTitle.includes('workspace.tabs.find'));
@@ -110,7 +110,8 @@ import {I18nextProvider,useTranslation} from 'react-i18next';
 import {TestAuth} from 'test-auth';
 import {AppearancePanel} from ${modulePath('components/AppearancePanel.tsx')};
 import {executeAppearanceWorkspace} from ${modulePath('lib/appearance-service.ts')};
-import {ChatLayoutPanel,ChatLayoutConfirmation,ChatLayoutPreviewBar} from ${modulePath('components/ChatLayoutPanel.tsx')};
+import {DndContext} from '@dnd-kit/core';
+import {ChatLayoutPanel,ChatLayoutEditor,ChatLayoutConfirmation,ChatLayoutPreviewBar} from ${modulePath('components/ChatLayoutPanel.tsx')};
 import {useChatLayouts} from ${modulePath('lib/chat-layout-service.ts')};
 import {setNotebookDraftState,setToolsPanelState} from ${modulePath('lib/tools.ts')};
 import notebook from ${modulePath('components/NotebookTool.module.scss')};
@@ -277,7 +278,7 @@ function LayoutFixture({initialEditor=true}){
  window.enableShellReturn=()=>{setAppearanceShell({scope:'navigator'});setShellOpen(false);setShellView('conversation');};
  const [editor,setEditor]=useState(initialEditor),[draft,setDraft]=useState(),[preview,setPreview]=useState(),[proposal,setProposal]=useState();
  const active=layouts.state?.profiles.find(item=>item.id===layouts.state.activeId);
- const layout=preview?.profile??active??DEFAULT_CHAT_LAYOUT;
+ const layout=draft??preview?.profile??active??DEFAULT_CHAT_LAYOUT;
  const [activeChatId,setActiveChatId]=useState(window.testActiveChat??101);
  const viewChatId=activeChatId,setViewChatId=setActiveChatId;
  const desktopView={viewId:'fixture',focus:()=>{},isFocused:()=>true};
@@ -325,9 +326,8 @@ function LayoutFixture({initialEditor=true}){
  const conversation=<main key="conversation" className={chat.main}>
   ${shellNavigation}
   ${workspaceBar}
-  {preview&&<ChatLayoutPreviewBar profile={preview.profile} layouts={layouts} fromSettings={preview.editor}
-   onClose={()=>{if(preview.editor){setDraft(preview.profile);setEditor(true);}setPreview(undefined);}}
-   onApply={()=>{if(!preview.editor)setProposal(undefined);setPreview(undefined);}}/>}
+  {preview&&<ChatLayoutPreviewBar profile={preview.profile} layouts={layouts} fromSettings={false}
+   onClose={()=>setPreview(undefined)} onApply={()=>{setProposal(undefined);setPreview(undefined);}}/>}
   {layout.tools==='header'&&<div className={chat.chatTopBar}><ToolsHeaderButton className={chat.chatFindTrigger} onOpen={()=>{}}/></div>}
   <Conversation mode={layout.composer}/>
   {proposal&&<div style={{position:'absolute',bottom:12,left:0,right:0,zIndex:60}}>
@@ -336,12 +336,13 @@ function LayoutFixture({initialEditor=true}){
   </div>}
  </main>;
  return <div className={chat.layout} data-layout-side={layout.chatSide} data-layout-column={layout.column}
-  data-layout-density={layout.chatList} data-layout-messages={layout.messages} data-layout-custom={!!(active||preview)}>
+  data-layout-density={layout.chatList} data-layout-messages={layout.messages} data-layout-custom={!!(active||preview||draft)}>
   ${libraryBackdrop}
   ${shellOrder}
   {answerSample&&<AnswerSample phase={answerSample}/>}
   {editor&&<div id="layout-editor-fixture" style={{position:'absolute',zIndex:95,top:20,left:20,width:'min(680px, 90vw)',maxHeight:'90vh',overflow:'auto',background:'var(--bg-primary)',padding:20}}>
-   <ChatLayoutPanel layouts={layouts} initialDraft={draft} onPreview={profile=>{setPreview({profile,editor:true});setEditor(false);}}/>
+   {draft?<DndContext><ChatLayoutEditor layouts={layouts} draft={draft} onChange={setDraft} onClose={()=>{setDraft(undefined);setEditor(false);}}/></DndContext>
+     :<ChatLayoutPanel layouts={layouts} onEdit={setDraft}/>}
   </div>}
  </div>;
 }
@@ -861,22 +862,27 @@ app.whenReady().then(async()=>{
  await until('window.originalList.offsetWidth>200 && !window.listBody.inert');
  await js('window.clickText("Широкая")');
  await until('!!document.querySelector("#layout-editor-fixture input[type=range]")');
+ const editorVisible = await js('(()=>{const r=document.querySelector("#layout-editor-fixture [role=dialog]").getBoundingClientRect();return r.width>0 && r.height>0 && r.left>=0 && r.top>=0 && r.right<=innerWidth && r.bottom<=innerHeight})()');
+ assert.ok(editorVisible, 'floating layout editor must open fully inside the app window');
  await js('window.clickText("Кнопка в шапке")');
  await js('window.inputText("Название","Wide layout")');
  await sleep(200);await wc.capturePage();await sleep(100);
  fs.writeFileSync(path.join(process.env.TEMP,'chatter-layout-review.png'),(await wc.capturePage()).toPNG());
- await js('window.clickText("Посмотреть в чате")');
  await until('document.querySelector("[data-layout-side]").dataset.layoutSide==="right" && document.querySelector("[data-composer-mode]").dataset.composerMode==="docked"');
  assert.ok(await js('window.messageViewport()===window.originalViewport && document.querySelector("[data-chat-list]")===window.originalList && !window.originalList.querySelector("details").open'));
  assert.ok(await js('window.originalList.getBoundingClientRect().left>window.messageViewport().getBoundingClientRect().left'));
  assert.equal(await js('window.layoutDb[2]'),undefined,'preview must not write settings');
  await until('Math.abs(window.messageViewport().scrollHeight-window.messageViewport().clientHeight-window.messageViewport().scrollTop)<=4');
  assert.equal(await js('window.chatPanel().style.getPropertyValue("--chat-composer-height")'),'');
- await js('window.clickText("К настройкам")');
- await until('document.querySelector("#layout-editor-fixture input")?.value==="Wide layout"');
- assert.equal(await js('document.querySelector("[data-layout-side]").dataset.layoutSide'),'left');
- await js('window.clickText("Посмотреть в чате")');
+ await js('document.querySelector("#layout-editor-fixture footer button").click()');
  await until('!document.querySelector("#layout-editor-fixture")');
+ assert.equal(await js('document.querySelector("[data-layout-side]").dataset.layoutSide'),'left');
+ assert.equal(await js('window.layoutDb[2]'),undefined,'cancel must not write settings');
+ await js('window.openLayoutEditor()');
+ await until('!!document.querySelector("#layout-editor-fixture")');
+ await js('window.clickText("Широкая")');
+ await js('window.clickText("Кнопка в шапке")');
+ await js('window.inputText("Название","Wide layout")');
  await js('window.clickText("Сохранить и применить")');
  await until('!!window.layoutDb[2]?.activeId && ![...document.querySelectorAll("aside[aria-label]")].some(el=>el.getAttribute("aria-label")==="Предпросмотр компоновки")');
  win.setSize(740,810);
@@ -895,11 +901,10 @@ app.whenReady().then(async()=>{
  await until('window.layoutDb[2].profiles.length===2');
  assert.equal(await js('window.layoutDb[2].profiles.find(p=>p.id===window.layoutDb[2].activeId).name'),'Wide layout');
  await js('window.openLayoutEditor()');
- await until('!!document.querySelector("#layout-editor-fixture input")');
- await js('window.clickText("Новая компоновка")');
+ await until('!!document.querySelector("#layout-editor-fixture")');
+ await js('window.clickText("Классическая")');
  await js('window.clickText("Вкладки сверху")');
  await js('window.clickText("Полоска сверху")');
- await js('window.clickText("Посмотреть в чате")');
  await until('document.querySelector("[data-layout-side]").dataset.layoutSide==="top" && document.querySelector("[data-workspace-chat]")?.dataset.workspaceChat==="101"');
  assert.ok(await js('window.originalList===document.querySelector("#chat-library") && window.originalList.inert && window.messageViewport()===window.originalViewport'));
  await js('window.clickText("Все чаты")');

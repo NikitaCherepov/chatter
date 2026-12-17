@@ -17,12 +17,7 @@
 }
 
 .picker > :first-child { flex: 1 1 150px; min-width: 0; }
-.picker .rename {
-  display: grid;
-  padding: calc(8px * var(--appearance-density, 1));
-  &[aria-expanded='true'] { background: var(--bg-input); color: var(--accent-icon); }
-}
-.actions .delete { margin-inline-start: auto; color: var(--danger, #c83a3a); }
+.picker .delete { display: grid; padding: 8px; color: var(--danger, #c83a3a); }
 
 .hint, .error {
   margin: 0;
@@ -39,6 +34,7 @@
 }
 
 .section > section { margin: 0; }
+.section .templates { margin-top: 10px; }
 
 .field {
   display: grid;
@@ -52,7 +48,7 @@
   & + & { border-top: 1px solid var(--border-light); }
 }
 
-section > .field { padding-block: calc(9px * var(--appearance-density, 1)); }
+section > .field { padding-block: calc(7px * var(--appearance-density, 1)); }
 
 .width {
   display: flex;
@@ -61,25 +57,49 @@ section > .field { padding-block: calc(9px * var(--appearance-density, 1)); }
   output { color: var(--text-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 }
 
-.preview {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  background: var(--bg-primary);
-  padding-block: 8px;
-  margin-block: -8px;
+:global([data-appearance-panels]) {
+  .editor, .previewBar { @include appearance.scope(panel); }
 }
 
-@container (max-width: 535px) {
+.editor {
+  --editor-top: calc(var(--titlebar-height, 0px) + 8px);
+  --editor-width: min(550px, 100vw - 16px);
+  --editor-height: min(750px, 100vh - var(--editor-top) - 8px);
+  position: fixed;
+  z-index: 90;
+  width: var(--editor-width);
+  height: var(--editor-height);
+  --editor-x: calc((100vw - var(--editor-width)) / 2);
+  --editor-y: calc((100vh - var(--editor-height) + var(--titlebar-height, 0px)) / 2);
+  left: clamp(8px, var(--editor-x), 100vw - var(--editor-width) - 8px);
+  top: clamp(var(--editor-top), var(--editor-y), 100vh - var(--editor-height) - 8px);
+}
+
+.editorBody {
+  flex: 1;
+  container-type: inline-size;
+  min-height: 0;
+  overflow: auto;
+  padding: calc(16px * var(--appearance-density, 1)) calc(18px * var(--appearance-density, 1));
+  > .hint { margin-bottom: 12px; }
+  > section { margin: calc(15px * var(--appearance-density, 1)) 0 0; }
+}
+
+.editorFooter {
+  flex: none;
+  padding: calc(12px * var(--appearance-density, 1)) calc(18px * var(--appearance-density, 1));
+  border-top: 1px solid var(--border-light);
+  .error { margin-bottom: 8px; }
+  .actions { justify-content: flex-end; }
+  .actions > :first-child { margin-inline-end: auto; }
+}
+
+@container (max-width: 470px) {
   .field { grid-template-columns: minmax(0, 1fr); gap: 7px; }
 }
 
 @container (max-width: 365px) {
   .field [role='group'] button { padding-inline: 4px; flex-basis: auto; }
-}
-
-@media (max-height: 600px) {
-  .preview { position: static; }
 }
 
 .template {
@@ -233,7 +253,6 @@ section > .field { padding-block: calc(9px * var(--appearance-density, 1)); }
 .sample[data-composer='docked'] .sampleInput { margin-bottom: -6px; border-bottom: 0; border-radius: 4px 4px 0 0; }
 
 .previewBar {
-  @include appearance.scope(panel);
   position: relative;
   z-index: 35;
   flex-shrink: 0;

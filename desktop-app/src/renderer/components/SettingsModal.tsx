@@ -135,8 +135,7 @@ type Props = {
   widgetProjectId?: string;
   chatLayouts: ChatLayouts;
   modelCatalog: ReturnType<typeof useModelCatalog>;
-  initialLayoutDraft?: ChatLayoutProfile;
-  onLayoutPreview: (profile: ChatLayoutProfile) => void;
+  onEditLayout: (profile: ChatLayoutProfile) => void;
   initialAppearanceDraft?: AppearanceProfile;
   onAppearancePreview?: (profile: AppearanceProfile) => void;
   onAccountChanged?: () => void | Promise<void>;
@@ -251,7 +250,7 @@ function findTtsFallback(models: TtsModel[]): { modelId: string; voiceId: string
 }
 
 export function SettingsModal({
-  onClose, chatLayouts, modelCatalog, initialLayoutDraft, onLayoutPreview, initialAppearanceDraft, onAppearancePreview, initialSection, initialTarget, widgetProjectId,
+  onClose, chatLayouts, modelCatalog, onEditLayout, initialAppearanceDraft, onAppearancePreview, initialSection, initialTarget, widgetProjectId,
   onAccountChanged, onChatCreated, onAuthInvalidated, onAskMcpHelp,
 }: Props) {
   const { user, setUser } = useAuth();
@@ -259,8 +258,7 @@ export function SettingsModal({
   const isAdmin = user?.is_admin === 1 || user?.role === 'admin';
   const { t, i18n } = useTranslation();
   const present = useIsPresent();
-  const [section, setSection] = useState<Section>(initialLayoutDraft ? 'chatLayout'
-    : initialAppearanceDraft ? (initialAppearanceDraft.shell ? 'shells' : 'themes')
+  const [section, setSection] = useState<Section>(initialAppearanceDraft ? (initialAppearanceDraft.shell ? 'shells' : 'themes')
     : initialSection === 'admin' && !isAdmin ? 'account' : initialSection ?? 'account');
   const [importedProfile, setImportedProfile] = useState<AppearanceProfile>();
   const profileDraft = importedProfile ?? initialAppearanceDraft;
@@ -279,11 +277,11 @@ export function SettingsModal({
   const appScopeRef = useRef<string | null>(appScope); appScopeRef.current = appScope;
   useEffect(() => { appScopeRef.current = appScope; return () => { appScopeRef.current = null; }; }, [appScope]);
   useEffect(() => {
-    if (initialAppearanceDraft || initialLayoutDraft) return;
+    if (initialAppearanceDraft) return;
     if (!initialSection || initialSection === 'admin' && !isAdmin) return;
     setImportedProfile(undefined);
     setSection(initialSection); selectTarget(initialTarget);
-  }, [initialAppearanceDraft, initialLayoutDraft, initialSection, initialTarget, isAdmin]);
+  }, [initialAppearanceDraft, initialSection, initialTarget, isAdmin]);
 
   // Account
   const [nameValue, setNameValue] = useState('');
@@ -2791,7 +2789,7 @@ export function SettingsModal({
                   }} />
               </div>
               {section === 'chatLayout' ?
-                <ChatLayoutPanel layouts={chatLayouts} initialDraft={initialLayoutDraft} onPreview={onLayoutPreview} />
+                <ChatLayoutPanel layouts={chatLayouts} onEdit={onEditLayout} />
               : <>
               <section className={`${settingsRows.group} ${appLayout.colorMode}`}>
                 <h3>{t('settings.app.theme')}</h3>

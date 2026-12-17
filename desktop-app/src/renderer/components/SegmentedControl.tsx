@@ -20,7 +20,7 @@ export function SegmentedControl({ label, value, options, onChange, accent, disa
         <button type="button" key={option.value} disabled={disabled} aria-pressed={option.value === value}
           onClick={() => option.value !== value && onChange(option.value)}>
           {option.value === value && (
-            <motion.span className={s.indicator} layoutId={id}
+            <motion.span className={s.indicator} layoutId={id} layoutDependency={value}
               transition={{ duration: reduced ? 0 : .18, ease: [.2, .8, .25, 1] }} />
           )}
           {option.label}
