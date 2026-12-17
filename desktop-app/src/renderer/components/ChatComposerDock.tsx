@@ -17,10 +17,9 @@ export function ChatComposerDock({
     const viewport = parent.querySelector<HTMLElement>('[data-chat-messages]');
     let previous = '';
     const measure = () => {
-      const bounds = dock.getBoundingClientRect(),
-        parentBounds = parent.getBoundingClientRect();
-      const left = Math.max(0, bounds.left - parentBounds.left - 16),
-        right = Math.max(0, parentBounds.right - bounds.right - 16);
+      // During docking the pane is scaled to a thumbnail. Reserve its unscaled layout space.
+      const left = Math.max(0, dock.offsetLeft - 16),
+        right = Math.max(0, parent.clientWidth - dock.offsetLeft - dock.offsetWidth - 16);
       dock.style.setProperty('--widget-gutter-left', left + 'px');
       dock.style.setProperty('--widget-gutter-right', right + 'px');
       const leftState = left >= 64 ? 'available' : 'hidden';
@@ -28,7 +27,7 @@ export function ChatComposerDock({
       if (dock.dataset.widgetLeft !== leftState) dock.dataset.widgetLeft = leftState;
       if (dock.dataset.widgetRight !== rightState) dock.dataset.widgetRight = rightState;
       if (mode === 'docked') return;
-      const height = Math.ceil(bounds.height) + 'px';
+      const height = dock.offsetHeight + 'px';
       if (height === previous) return;
       previous = height;
       const atBottom =

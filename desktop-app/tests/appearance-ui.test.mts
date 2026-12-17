@@ -499,6 +499,14 @@ app.whenReady().then(async()=>{
  const dockMetrics=()=>js('(()=>{const v=window.messageViewport(),dock=document.querySelector("[data-chat-composer-dock]"),input=dock.querySelector("textarea"),last=[...document.querySelectorAll("[data-message-id]")].at(-1);return {height:v.clientHeight,bottom:v.getBoundingClientRect().bottom,dockTop:dock.getBoundingClientRect().top,inputBottom:input.getBoundingClientRect().bottom,reserve:parseFloat(window.chatPanel().style.getPropertyValue("--chat-composer-height")),lastBottom:last.getBoundingClientRect().bottom,background:getComputedStyle(v).backgroundImage};})()');
  await until('parseFloat(window.chatPanel().style.getPropertyValue("--chat-composer-height"))>0');
  const initialDock=await dockMetrics();
+ // The composer can resize while its pane is still a scaled drag thumbnail.
+ await js('window.chatPanel().style.transform="scale(.25)";window.setComposerExtra("image")');
+ await until('document.querySelector("[data-chat-composer-dock]").offsetHeight > '+initialDock.reserve);
+ await js('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))');
+ await js('window.chatPanel().style.transform=""');
+ const landed=await dockMetrics();
+ assert.ok(Math.abs(landed.reserve-(landed.bottom-landed.dockTop))<1,'drag scale must not shrink the composer reserve');
+ assert.ok(landed.lastBottom<=landed.dockTop+1,'last message clears the composer after landing');
  for(const kind of ['image','card','large','none']){
   await js('window.setComposerExtra('+JSON.stringify(kind)+')');
   await until('Math.abs(parseFloat(window.chatPanel().style.getPropertyValue("--chat-composer-height"))-document.querySelector("[data-chat-composer-dock]").getBoundingClientRect().height)<1');
