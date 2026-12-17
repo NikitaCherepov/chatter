@@ -1064,6 +1064,15 @@
     "maxPromptLengthLabel": "Max. délka vlastního promptu (znaky)",
     "maxPromptLengthHint": "0 = vlastní prompty jsou pro tento plán blokovány."
   },
+  "themes": {
+    "title": "Motivy",
+    "subtitle": "Nastavení motivů pro všechny uživatele serveru",
+    "sessions": "Síťové relace",
+    "description": "Po vypnutí této možnosti server přestane vykonávat pravidla her a další logiku motivů. Postup zůstane uložený a běžná synchronizace bude pokračovat.",
+    "allow": "Povolit logiku motivů na serveru",
+    "retry": "Nastavení se nepodařilo načíst. Zkusit znovu",
+    "saveError": "Nastavení se nepodařilo uložit. Zkuste to znovu."
+  },
   "nav": {
     "overview": "Přehled",
     "users": "Uživatelé",

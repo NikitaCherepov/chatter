@@ -198,6 +198,10 @@ no Node APIs, network, timers or runtime imports. Keep turns small (40 ms interr
 8 MiB VM heap, 48 KiB source and compiled code each, 8 KiB per field or payload, 32 KiB secret,
 64 KiB result, 512 KiB combined input). Use send for ordinary movement alongside dispatch.
 
+If joining or dispatching returns session_rules_disabled, the server administrator has disabled
+theme rules under Themes. Explain this to the user. Retry after re-enabling, never fall back to
+client-side dealing. Sessions without server fields still work.
+
 An admin creates a session. The server pins its schema and compiled rules. All participants
 need matching code. Bump the session name when changing rules. Use create:false to join without
 creating. In the native room panel admins can review and delete individual network sessions.

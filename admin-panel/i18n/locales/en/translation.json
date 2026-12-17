@@ -1225,6 +1225,15 @@
     "resetting": "Resetting...",
     "resetUsageDone": "Reset done: {{count}} users updated."
   },
+  "themes": {
+    "title": "Themes",
+    "subtitle": "Theme settings for everyone on this server",
+    "sessions": "Network sessions",
+    "description": "Turning this off stops the server from running game rules and other theme logic. Saved progress is kept and regular synchronization continues.",
+    "allow": "Allow server-side theme logic",
+    "retry": "Could not load the setting. Retry",
+    "saveError": "Could not save the setting. Please try again."
+  },
   "nav": {
     "overview": "Overview",
     "users": "Users",

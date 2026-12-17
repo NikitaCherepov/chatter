@@ -1078,6 +1078,15 @@
     "maxPromptLengthLabel": "最大自定义提示长度（字符）",
     "maxPromptLengthHint": "0 = 此计划的自定义提示被阻止。"
   },
+  "themes": {
+    "title": "主题",
+    "subtitle": "适用于此服务器所有用户的主题设置",
+    "sessions": "网络会话",
+    "description": "关闭此选项后，服务器将停止运行游戏规则和其他主题逻辑。已保存的进度会保留，常规同步将继续运行。",
+    "allow": "允许在服务器端运行主题逻辑",
+    "retry": "无法加载设置。重试",
+    "saveError": "无法保存设置，请重试。"
+  },
   "nav": {
     "overview": "概览",
     "users": "用户",

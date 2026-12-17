@@ -1,7 +1,7 @@
 import { db } from '../db.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { requireRoomAdmin } from './chat-rooms.js';
-import { runRoomRule } from './room-rules.js';
+import { getThemeSettings, runRoomRule } from './room-rules.js';
 import { wsClients, type WsClient } from '../ws-clients.js';
 
 type Field = { scope: 'room' | 'member' | 'private' | 'event'; persist: boolean; write: 'admin' | 'member' | 'server'; rate: number };
@@ -120,6 +120,7 @@ function join(client: WsClient, id: string, msg: Data) {
   const schema = parseSchema(msg.schema);
   const contract = JSON.stringify([...schema]);
   const governed = [...schema.values()].some(field => field.write === 'server');
+  if (governed && !getThemeSettings().serverLogicEnabled) throw Error('session_rules_disabled');
   if (governed && (typeof msg.ruleHash !== 'string' || !/^[0-9a-f]{64}$/.test(msg.ruleHash)))
     throw Error('session_rules_missing');
   const key = chatId + '/' + name;

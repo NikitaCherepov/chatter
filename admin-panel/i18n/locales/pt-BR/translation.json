@@ -1078,6 +1078,15 @@
     "maxPromptLengthLabel": "Comprimento máximo do prompt personalizado (caracteres)",
     "maxPromptLengthHint": "0 = prompts personalizados são bloqueados para este plano."
   },
+  "themes": {
+    "title": "Temas",
+    "subtitle": "Configurações de temas para todos os usuários do servidor",
+    "sessions": "Sessões de rede",
+    "description": "Ao desativar esta opção, o servidor deixará de executar as regras dos jogos e outras funções dos temas. O progresso será mantido e a sincronização normal continuará.",
+    "allow": "Permitir lógica de temas no servidor",
+    "retry": "Não foi possível carregar a configuração. Tentar de novo",
+    "saveError": "Não foi possível salvar a configuração. Tente novamente."
+  },
   "nav": {
     "overview": "Visão Geral",
     "users": "Usuários",

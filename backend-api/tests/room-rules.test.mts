@@ -10,7 +10,7 @@ const { db } = await import('../src/db.js');
 const { runMigrations } = await import('../src/services/migrations.js');
 const { wsClients } = await import('../src/ws-clients.js');
 const { handleRoomSession, disconnectRoomSessions, listRoomSessions, deleteRoomSession } = await import('../src/services/room-sessions.js');
-const { runRoomRule } = await import('../src/services/room-rules.js');
+const { runRoomRule, getThemeSettings, setThemeServerLogic } = await import('../src/services/room-rules.js');
 runMigrations({ stopAfter: '0014_room_sessions' });
 try {
   db.exec(`INSERT INTO users (id,name) VALUES (10,'Owner'),(20,'Guest');
@@ -45,9 +45,17 @@ try {
   const [legacy] = listRoomSessions(10,1);
   assert.match(legacy.id,/^[a-f0-9]{32}$/);
   assert.equal(legacy.governed,false);
+  assert.equal(getThemeSettings().serverLogicEnabled,true);
+  setThemeServerLogic(false);
+  await owner.join();
+  assert.equal(owner.last().error,'session_rules_disabled');
+  assert.equal(listRoomSessions(10,1).length,1);
   await owner.send({action:'join',name:'lantern.v1',chatId:1,schema:{music:{scope:'room',write:'admin'}}});
   assert.equal(owner.last().state.music,'jazz');
+  await owner.send({action:'send',key:'music',value:'blues'});
+  assert.equal(owner.last().value,'blues');
   await owner.send({action:'leave'});
+  setThemeServerLogic(true);
   deleteRoomSession(10,1,legacy.id);
   await guest.join({rules});
   assert.equal(guest.last().error,'session_missing');
@@ -73,6 +81,11 @@ try {
   assert.ok(!JSON.stringify(owner.received).includes('hidden-deck'));
   await guest.turn('show',0);
   assert.equal(guest.last().error,'session_stale');
+  setThemeServerLogic(false);
+  await guest.turn('show',1);
+  assert.equal(guest.last().error,'session_rules_disabled');
+  assert.equal(listRoomSessions(10,1)[0].revision,1);
+  setThemeServerLogic(true);
   guest.close(); owner.close();
   const back = connect(20);
   await back.join();
@@ -95,6 +108,12 @@ try {
   await host.join();
   assert.throws(()=>deleteRoomSession(10,1,record.id),/session_not_found/);
   assert.equal(listRoomSessions(10,1).length,1);
+  const interrupted = runRoomRule('exports.default=()=>({ok:true})',{});
+  await Promise.resolve();
+  const queued = runRoomRule('exports.default=()=>({ok:true})',{});
+  setThemeServerLogic(false);
+  setThemeServerLogic(true);
+  await Promise.all([interrupted, queued].map(turn => assert.rejects(turn,/session_rules_disabled/)));
   assert.deepEqual(await runRoomRule('exports.default=()=>({env:typeof process,fs:typeof require,net:typeof fetch})',{}),
     {env:'undefined',fs:'undefined',net:'undefined'});
   for (const code of ['while(true){}','exports.default=()=>new ArrayBuffer(16*1024*1024)','exports.default=async()=>({})'])

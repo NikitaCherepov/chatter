@@ -1078,6 +1078,15 @@
     "maxPromptLengthLabel": "Lunghezza massima prompt personalizzato (caratteri)",
     "maxPromptLengthHint": "0 = prompt personalizzati bloccati per questo piano."
   },
+  "themes": {
+    "title": "Temi",
+    "subtitle": "Impostazioni dei temi per tutti gli utenti del server",
+    "sessions": "Sessioni di rete",
+    "description": "Disattivando questa opzione il server smetterà di eseguire le regole dei giochi e altre funzioni dei temi. I progressi saranno conservati e la normale sincronizzazione continuerà.",
+    "allow": "Consenti la logica dei temi sul server",
+    "retry": "Impossibile caricare l’impostazione. Riprova",
+    "saveError": "Impossibile salvare l’impostazione. Riprova."
+  },
   "nav": {
     "overview": "Panoramica",
     "users": "Utenti",

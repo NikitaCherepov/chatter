@@ -2994,6 +2994,11 @@ async function handleRequest(req, res, localControl = false) {
   if (pathname === '/api/model-access-users' && req.method === 'GET') {
     return sendJson(res, 200, await backendInternalRequest('/internal/admin/model-access-users'));
   }
+  if (pathname === '/api/themes/settings') {
+    if (!['GET', 'PUT'].includes(req.method)) return sendJson(res, 405, { error: 'method_not_allowed' });
+    const body = req.method === 'PUT' ? JSON.stringify(await readJson(req)) : undefined;
+    return sendJson(res, 200, await backendInternalRequest('/internal/admin/themes/settings', { method: req.method, body }));
+  }
   if (pathname === '/api/model-settings' && req.method === 'PUT') {
     const body = await readJson(req, 2 * 1024 * 1024);
     return sendJson(res, 200, await backendInternalRequest('/internal/admin/model-settings', { method: 'PUT', body: JSON.stringify(body) }));

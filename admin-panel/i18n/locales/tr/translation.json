@@ -1063,6 +1063,15 @@
     "maxPromptLengthLabel": "Maks. özel istem uzunluğu (karakter)",
     "maxPromptLengthHint": "0 = bu plan için özel istemler engellenir."
   },
+  "themes": {
+    "title": "Temalar",
+    "subtitle": "Sunucudaki tüm kullanıcılar için tema ayarları",
+    "sessions": "Ağ oturumları",
+    "description": "Bu seçeneği kapattığınızda sunucu oyun kurallarını ve diğer tema mantığını çalıştırmayı durdurur. İlerleme korunur ve normal eşitleme devam eder.",
+    "allow": "Tema mantığının sunucuda çalışmasına izin ver",
+    "retry": "Ayar yüklenemedi. Yeniden dene",
+    "saveError": "Ayar kaydedilemedi. Lütfen yeniden deneyin."
+  },
   "nav": {
     "overview": "Genel Bakış",
     "users": "Kullanıcılar",

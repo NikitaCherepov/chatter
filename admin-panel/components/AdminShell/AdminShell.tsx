@@ -14,6 +14,7 @@ export type AdminSection =
   | 'modelApi'
   | 'models'
   | 'prompts'
+  | 'themes'
   | 'limits'
   | 'integrations'
   | 'services'
@@ -53,6 +54,7 @@ export function AdminShell({
     { id: 'modelApi', label: t('modelApi.nav'), icon: 'integrations' },
     { id: 'models', label: t('nav.models'), icon: 'models' },
     { id: 'prompts', label: t('nav.prompts'), icon: 'prompts' },
+    { id: 'themes', label: t('themes.title'), icon: 'themes' },
     { id: 'limits', label: t('nav.limits'), icon: 'limits' },
     { id: 'integrations', label: t('nav.integrations'), icon: 'integrations' },
     { id: 'services', label: t('nav.services'), icon: 'services' },
@@ -74,6 +76,7 @@ export function AdminShell({
     modelApi: [t('modelApi.title'), t('modelApi.description')],
     models: [t('nav.modelsTitle'), t('nav.modelsDesc')],
     prompts: [t('nav.promptsTitle'), t('nav.promptsDesc')],
+    themes: [t('themes.title'), t('themes.subtitle')],
     limits: [t('nav.limitsTitle'), t('nav.limitsDesc')],
     integrations: [t('nav.integrationsTitle'), t('nav.integrationsDesc')],
     services: [t('nav.servicesTitle'), t('nav.servicesDesc')],

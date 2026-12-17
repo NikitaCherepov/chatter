@@ -46,6 +46,7 @@ import { listMacros, getMacroById, getEnabledMacros, createMacro, updateMacro, d
 import { listServers, getServerById, createServer, updateServer, deleteServer, listPolicies, createPolicy, deletePolicy, isAutoApproved, serverHasSudoPassword, listRunbooks, getRunbookById, createRunbook, updateRunbook, deleteRunbook, attachRunbookToServer, listSshKeys, createSshKey, deleteSshKey, buildInstallKeyScript, getSshPublicKey, listPublicRunbooks, getPublicRunbookById, createPublicRunbook, updatePublicRunbook, deletePublicRunbook } from './services/devops.js';
 import { sshTerminals } from './services/terminal.js';
 import { handleRoomSession, disconnectRoomSessions, pruneRoomSessions, listRoomSessions, deleteRoomSession, ROOM_SESSION_LIMIT } from './services/room-sessions.js';
+import { getThemeSettings, setThemeServerLogic } from './services/room-rules.js';
 import { execSshCommand, testSshConnection } from './services/ssh.js';
 import { getPendingConfirmation, deletePendingConfirmation } from './services/devops-confirmations.js';
 import { getPcCommandsSettings, updatePcCommandsSettings, listPcCommandPolicies, createPcCommandPolicy, deletePcCommandPolicy } from './services/pc-commands.js';
@@ -5961,6 +5962,12 @@ app.delete('/api/v1/admin/users/:id/ban', adminMiddleware, async (req: AuthedReq
   updateUserStatus(userId, 'none');
   if (user.status === 'banned') queueUserMessengerNotification(userId, 'unbanned');
   return res.json({ ok: true, status: 'none' });
+});
+
+app.get('/internal/admin/themes/settings', internalAuth, (_req, res) => res.json(getThemeSettings()));
+app.put('/internal/admin/themes/settings', internalAuth, (req, res) => {
+  if (typeof req.body?.serverLogicEnabled !== 'boolean') return res.status(400).json({ error: 'bad_theme_settings' });
+  return res.json(setThemeServerLogic(req.body.serverLogicEnabled));
 });
 
 // ─── Image generation runtime settings (admin-editable, DB-backed) ─────────

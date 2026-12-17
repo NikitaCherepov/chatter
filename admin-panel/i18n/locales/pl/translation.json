@@ -1078,6 +1078,15 @@
     "maxPromptLengthLabel": "Maks. długość niestandardowego promptu (znaki)",
     "maxPromptLengthHint": "0 = niestandardowe prompty są zablokowane dla tego planu."
   },
+  "themes": {
+    "title": "Motywy",
+    "subtitle": "Ustawienia motywów dla wszystkich użytkowników serwera",
+    "sessions": "Sesje sieciowe",
+    "description": "Po wyłączeniu tej opcji serwer przestanie wykonywać reguły gier i pozostałą logikę motywów. Postępy zostaną zachowane, a zwykła synchronizacja będzie działać dalej.",
+    "allow": "Zezwalaj na wykonywanie logiki motywów na serwerze",
+    "retry": "Nie udało się wczytać ustawienia. Ponów próbę",
+    "saveError": "Nie udało się zapisać ustawienia. Spróbuj ponownie."
+  },
   "nav": {
     "overview": "Przegląd",
     "users": "Użytkownicy",

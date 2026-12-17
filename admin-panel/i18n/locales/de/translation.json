@@ -1078,6 +1078,15 @@
     "maxPromptLengthLabel": "Max. Länge benutzerdefinierter Prompts (Zeichen)",
     "maxPromptLengthHint": "0 = benutzerdefinierte Prompts sind für diesen Plan blockiert."
   },
+  "themes": {
+    "title": "Designs",
+    "subtitle": "Designeinstellungen für alle Nutzer dieses Servers",
+    "sessions": "Netzwerksitzungen",
+    "description": "Wenn diese Option deaktiviert ist, führt der Server keine Spielregeln oder andere Designlogik mehr aus. Der Spielstand bleibt erhalten und die normale Synchronisierung läuft weiter.",
+    "allow": "Serverseitige Designlogik erlauben",
+    "retry": "Einstellung konnte nicht geladen werden. Erneut versuchen",
+    "saveError": "Einstellung konnte nicht gespeichert werden. Bitte erneut versuchen."
+  },
   "nav": {
     "overview": "Übersicht",
     "users": "Benutzer",

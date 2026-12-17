@@ -20,6 +20,7 @@ import { McpPage } from '../components/pages/McpPage/McpPage';
 import { ModelApiPage } from '../components/pages/ModelApiPage/ModelApiPage';
 import { PlanLimitsPage } from '../components/pages/PlanLimitsPage/PlanLimitsPage';
 import { SettingsPage } from '../components/pages/SettingsPage/SettingsPage';
+import { ThemesPage } from '../components/pages/ThemesPage/ThemesPage';
 import { PromptsPage } from '../components/pages/PromptsPage/PromptsPage';
 import { api, ApiError } from '../lib/api';
 import { readServices, waitForStatus } from '../lib/services/systemService';
@@ -35,6 +36,7 @@ const ADMIN_SECTIONS: ReadonlySet<AdminSection> = new Set([
   'modelApi',
   'models',
   'prompts',
+  'themes',
   'limits',
   'integrations',
   'services',
@@ -324,6 +326,7 @@ export default function Home() {
       )}
       {section === 'settings' && <SettingsPage />}
       {section === 'prompts' && <PromptsPage />}
+      {section === 'themes' && <ThemesPage />}
     </AdminShell>
     {settingsRestart.open && (
       <ServerUpdateModal
