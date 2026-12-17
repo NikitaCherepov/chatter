@@ -2832,7 +2832,8 @@
     "shellWarning": "Önizleme ve uygulama arayüz kodunu çalıştırır. Yalnızca güvendiğiniz arayüzleri açın.",
     "shellProposal": "Önerilen arayüz",
     "library": {
-      "addShell": "Koleksiyonuma ekle",
+      "catalogHint": "Tema bu cihaza kaydedilir. Ne zaman uygulayacağınıza ve güncelleyeceğinize siz karar verirsiniz.",
+      "addToLibrary": "Koleksiyonuma ekle",
       "installed": "Eklendi",
       "pull": "Güncelle",
       "pullActive": "Güncelle ve uygula",

@@ -44,15 +44,14 @@ export function ThemeLibrary({ library, shells, sample, downloadsDisabled }: Pro
   const code = error instanceof ApiError && error.status === 404 && error.code !== 'theme_missing'
     ? 'upgrade' : error instanceof ApiError && error.status === 413 ? 'theme_oversize' : error?.message;
   const title = (kind: string) => t('appearance.library.' + kind);
-  const warn = downloadsDisabled && pending?.kind === 'download' && Object.keys(pending.theme.preview.dependencies ?? {}).length > 0;
   return <>
     {pending?.kind === 'pull' ? <ConfirmDialog open title={title('conflict')}
       text={t('appearance.library.conflictHelp', { name: pending.theme.name })} confirmLabel={title('keepCopy')} confirmTone="primary" confirmFirst
       confirmDisabled={busy} onConfirm={() => library.submit(pending.theme.name.slice(0, 60) + ' · ' + title('personal'))}
       alternative={{ label: title('replace'), onClick: () => library.submit() }}
       onCancel={() => confirm(null)} /> : pending && <ConfirmDialog open title={title(pending.kind) + ' · ' + pending.theme.name}
-      text={title(pending.kind === 'publishUpdate' && !pending.theme.shell ? 'publishAppearanceHelp' : pending.kind + 'Help') +
-        (warn ? ' ' + t('themePackages.enableHint') : '')} confirmLabel={title(pending.kind)}
+      text={title(pending.kind === 'publishUpdate' && !pending.theme.shell ? 'publishAppearanceHelp' : pending.kind + 'Help')}
+      confirmLabel={title(pending.kind)}
       confirmTone={pending.kind === 'remove' ? 'danger' : 'primary'}
       confirmDisabled={busy} onConfirm={() => library.submit()} onCancel={() => confirm(null)} />}
     {busy && <Loader>{t('common.loading')}</Loader>}
@@ -108,8 +107,8 @@ export function ThemeLibrary({ library, shells, sample, downloadsDisabled }: Pro
                     {title(library.active(saved.id) ? 'pullActive' : 'pull')}
                   </button>
                   : <button type="button" disabled={busy} className={a.cancelBtn}
-                    onClick={() => shells ? library.addShell(theme) : confirm({ kind: 'download', theme })}>
-                    {title(shells ? 'addShell' : 'download')}
+                    onClick={() => library.add(theme)}>
+                    {title('addToLibrary')}
                   </button>}
                 {!catalog && <>
                   {!published && <button type="button" disabled={busy} className={a.saveBtn}

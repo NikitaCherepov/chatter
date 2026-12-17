@@ -35,7 +35,7 @@ type Operation =
   | { kind: 'upload'; theme: AppearanceProfile }
   | { kind: 'update'; theme: AppearanceProfile; link: Link }
   | { kind: 'publishUpdate'; theme: AppearanceProfile; link: Installed; published: string }
-  | { kind: 'publish' | 'republish' | 'unpublish' | 'remove' | 'download' | 'addShell'; theme: ServerTheme };
+  | { kind: 'publish' | 'republish' | 'unpublish' | 'remove' | 'add'; theme: ServerTheme };
 
 function readLinks(key: string): Map<string, Installed> {
   try { return new Map(JSON.parse(localStorage.getItem(key) ?? '[]')); }
@@ -169,23 +169,16 @@ export function useThemeLibrary(
         if (operation.kind === 'publishUpdate')
           toast.success(t('appearance.library.publicationUpdated', { name: operation.theme.name }));
         else setView('mine');
-      } else if (operation.kind === 'download' || operation.kind === 'addShell') {
+      } else if (operation.kind === 'add') {
         const { id, version, mine } = operation.theme;
         const response = await apiFetchResponse(themeEndpoint + '/' + version, {}, current);
         const data = new Uint8Array(await response.arrayBuffer());
         if (!current()) return;
-        const profile: AppearanceProfile = operation.kind === 'addShell'
-          ? await localAppearance('library-bundle', { data, id: crypto.randomUUID() })
-          : await localAppearance('import-bundle', { data });
+        const profile: AppearanceProfile = await localAppearance('library-bundle', { data, id: crypto.randomUUID() });
         if (!current()) return;
-        if (operation.kind === 'addShell') {
-          if (!profile.shell) throw new Error('theme_invalid');
-          await save({ action: 'save', profile, apply: false });
-          if (!current()) return;
-        } else {
-          void client.invalidateQueries({ queryKey: ['appearance'] });
-          open(profile);
-        }
+        if (Boolean(profile.shell) !== Boolean(operation.theme.preview.language)) throw new Error('theme_invalid');
+        await save({ action: 'save', profile, apply: false });
+        if (!current()) return;
         const { hash } = await inspect(profile.id);
         if (!current()) return;
         remember(profile.id, { id, version, mine, hash });
@@ -207,7 +200,7 @@ export function useThemeLibrary(
   return {
     view, scope, pending, confirm, busy: mutation.isPending, error: mutation.error,
     switchView(next: ThemeView) { mutation.reset(); setView(next); },
-    addShell(theme: ServerTheme) { if (!mutation.isPending) mutation.mutate({ kind: 'addShell', theme }); },
+    add(theme: ServerTheme) { if (!mutation.isPending) mutation.mutate({ kind: 'add', theme }); },
     resume(theme: Local) { if (!mutation.isPending) mutation.mutate({ kind: 'resume', theme }); },
     submit(copyName?: string) {
       if (!pending || mutation.isPending) return;

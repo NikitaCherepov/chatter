@@ -2823,7 +2823,8 @@
     "shellWarning": "L’aperçu et l’activation exécutent le code. Ouvrez uniquement les interfaces de confiance.",
     "shellProposal": "Interface proposée",
     "library": {
-      "addShell": "Ajouter à ma collection",
+      "catalogHint": "Le thème sera enregistré sur cet appareil. Vous choisissez quand l’appliquer et le mettre à jour.",
+      "addToLibrary": "Ajouter à ma collection",
       "installed": "Ajouté",
       "pull": "Mettre à jour",
       "pullActive": "Mettre à jour et appliquer",

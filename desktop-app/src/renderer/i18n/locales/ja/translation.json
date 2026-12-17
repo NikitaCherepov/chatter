@@ -2823,7 +2823,8 @@
     "shellWarning": "プレビューや適用時にコードが実行されます。信頼できるシェルだけを開いてください。",
     "shellProposal": "提案されたシェル",
     "library": {
-      "addShell": "自分の端末に追加",
+      "catalogHint": "テーマはこの端末に保存されます。適用と更新のタイミングは自分で選べます。",
+      "addToLibrary": "自分の端末に追加",
       "installed": "追加済み",
       "pull": "更新",
       "pullActive": "更新して適用",

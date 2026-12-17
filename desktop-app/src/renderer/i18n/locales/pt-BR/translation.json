@@ -2823,7 +2823,8 @@
     "shellWarning": "A visualização e a ativação executam o código. Abra apenas interfaces confiáveis.",
     "shellProposal": "Interface sugerida",
     "library": {
-      "addShell": "Adicionar à coleção",
+      "catalogHint": "O tema será salvo neste dispositivo. Você decide quando aplicá-lo e atualizá-lo.",
+      "addToLibrary": "Adicionar à coleção",
       "installed": "Adicionado",
       "pull": "Atualizar",
       "pullActive": "Atualizar e aplicar",

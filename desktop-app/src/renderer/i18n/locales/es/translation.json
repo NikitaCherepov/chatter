@@ -2823,7 +2823,8 @@
     "shellWarning": "La vista previa y la activación ejecutan el código. Abre solo interfaces de confianza.",
     "shellProposal": "Interfaz propuesta",
     "library": {
-      "addShell": "Añadir a mi colección",
+      "catalogHint": "El tema se guardará en este dispositivo. Tú decides cuándo aplicarlo y actualizarlo.",
+      "addToLibrary": "Añadir a mi colección",
       "installed": "Añadido",
       "pull": "Actualizar",
       "pullActive": "Actualizar y aplicar",

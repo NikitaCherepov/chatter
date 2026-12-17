@@ -2832,7 +2832,8 @@
     "shellWarning": "Náhled i použití spustí kód rozhraní. Otevírejte jen důvěryhodná rozhraní.",
     "shellProposal": "Navržené rozhraní",
     "library": {
-      "addShell": "Přidat k sobě",
+      "catalogHint": "Vzhled se uloží do tohoto zařízení. O jeho použití a aktualizaci rozhodujete vy.",
+      "addToLibrary": "Přidat k sobě",
       "installed": "Přidáno",
       "pull": "Aktualizovat",
       "pullActive": "Aktualizovat a použít",

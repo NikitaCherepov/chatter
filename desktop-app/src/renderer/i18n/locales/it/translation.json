@@ -2832,7 +2832,8 @@
     "shellWarning": "L’anteprima e l’attivazione eseguono il codice. Apri solo interfacce di cui ti fidi.",
     "shellProposal": "Interfaccia proposta",
     "library": {
-      "addShell": "Aggiungi alla raccolta",
+      "catalogHint": "Il tema verrà salvato su questo dispositivo. Decidi tu quando applicarlo e aggiornarlo.",
+      "addToLibrary": "Aggiungi alla raccolta",
       "installed": "Aggiunto",
       "pull": "Aggiorna",
       "pullActive": "Aggiorna e applica",

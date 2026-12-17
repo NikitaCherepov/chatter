@@ -2823,7 +2823,8 @@
     "shellWarning": "预览和应用时都会运行外壳代码。请只打开你信任的外壳。",
     "shellProposal": "推荐的外壳",
     "library": {
-      "addShell": "添加到我的设备",
+      "catalogHint": "外观将保存在此设备上。你可以自行决定何时应用和更新。",
+      "addToLibrary": "添加到我的设备",
       "installed": "已添加",
       "pull": "更新",
       "pullActive": "更新并应用",

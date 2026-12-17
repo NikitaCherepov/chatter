@@ -2823,7 +2823,8 @@
     "shellWarning": "Vorschau und Aktivierung führen Code aus. Öffne nur Oberflächen, denen du vertraust.",
     "shellProposal": "Vorgeschlagene Oberfläche",
     "library": {
-      "addShell": "Zu mir hinzufügen",
+      "catalogHint": "Das Design wird auf diesem Gerät gespeichert. Du entscheidest, wann du es anwendest und aktualisierst.",
+      "addToLibrary": "Zu mir hinzufügen",
       "installed": "Hinzugefügt",
       "pull": "Aktualisieren",
       "pullActive": "Aktualisieren und anwenden",

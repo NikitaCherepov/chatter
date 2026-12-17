@@ -2832,7 +2832,8 @@
     "shellWarning": "Podgląd i zastosowanie uruchamiają kod. Otwieraj tylko zaufane interfejsy.",
     "shellProposal": "Proponowany interfejs",
     "library": {
-      "addShell": "Dodaj do moich",
+      "catalogHint": "Motyw zostanie zapisany na tym urządzeniu. Ty decydujesz, kiedy go zastosować i zaktualizować.",
+      "addToLibrary": "Dodaj do moich",
       "installed": "Dodano",
       "pull": "Aktualizuj",
       "pullActive": "Aktualizuj i zastosuj",
