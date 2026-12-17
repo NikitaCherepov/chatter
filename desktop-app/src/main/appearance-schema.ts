@@ -1,6 +1,7 @@
 // Canonical appearance contract. Run scripts/sync-appearance.mjs after editing.
 import { isWallpaperVideoPath, parseAppearanceProject, APPEARANCE_PROJECT_LIMITS, APPEARANCE_PROJECT_MODULES, type AppearanceProject } from './appearance-project.js';
 import { APPEARANCE_FONTS, compileAppearanceStyles } from './appearance-styles.js';
+import { APPEARANCE_ASSET_LIMITS, isAppearanceAssetPath, isAppearanceAssetURL } from './appearance-project.js';
 export { APPEARANCE_FONTS };
 export type Palette = {
   background: string;
@@ -60,6 +61,8 @@ export type AppearanceProfile = {
   readme?: string;
   /** Native themes only. Transport for styles.css, never a field of theme.json. */
   styles?: string;
+  /** Native font family -> relative asset on disk, content-addressed URL at runtime. */
+  fonts?: Record<string, string>;
   light: Palette;
   dark: Palette;
   typography: {
@@ -152,6 +155,15 @@ const font = (v: unknown): string => {
   const s = text(v, 100);
   return /^[\p{L}\p{N} _.-]+$/u.test(s) ? s : fail();
 };
+export function parseAppearanceFonts(value: unknown): Record<string, string> {
+  if (!object(value) || Object.keys(value).length > APPEARANCE_ASSET_LIMITS.files) return fail();
+  return Object.fromEntries(Object.entries(value).map(([name, file]) => {
+    if (font(name) !== name || name.includes('  ') || ['__proto__', 'prototype', 'constructor'].includes(name)
+        || typeof file !== 'string' || !/\.(ttf|woff2?)$/.test(file)
+        || !(isAppearanceAssetPath(file) || isAppearanceAssetURL(file))) return fail();
+    return [name, file];
+  }));
+}
 export function parseAppearanceMotion(value: unknown): AppearanceMotion {
   const motion = keys(value, ['preset', 'duration', 'distance', 'scale', 'easing']);
   return {
@@ -178,6 +190,7 @@ export function parseAppearanceProfile(value: unknown): AppearanceProfile {
     'shell',
     'readme',
     'styles',
+    'fonts',
   ]);
   const id = text(v.id, 64);
   if (!/^[a-zA-Z0-9_-]+$/.test(id)) fail();
@@ -236,9 +249,11 @@ export function parseAppearanceProfile(value: unknown): AppearanceProfile {
     }
   }
   let shell: AppearanceShell | undefined;
+  const fonts = v.fonts === undefined ? undefined : parseAppearanceFonts(v.fonts);
+  if (fonts && v.shell !== undefined) fail();
   if (v.styles !== undefined) {
     if (v.shell !== undefined) fail();
-    compileAppearanceStyles(v.styles, 'light', '[data-chat-view]');
+    compileAppearanceStyles(v.styles, 'light', '[data-chat-view]', fonts);
   }
   if (v.shell !== undefined) {
     const source = keys(v.shell, ['version', 'language', 'scope', 'entry', 'files', 'assets']);
@@ -257,6 +272,7 @@ export function parseAppearanceProfile(value: unknown): AppearanceProfile {
     name: text(v.name, 80),
     ...(v.readme !== undefined ? { readme: v.readme as string } : {}),
     ...(v.styles !== undefined ? { styles: v.styles as string } : {}),
+    ...(fonts && Object.keys(fonts).length ? { fonts } : {}),
     ...(shell ? { shell } : {}),
     revision: revision(v.revision ?? 0),
     ...(materials !== undefined ? { materials } : {}),
@@ -430,7 +446,7 @@ export default function Composer({state}){
   },
   version: 1,
   fonts: APPEARANCE_FONTS,
-  customFont: 'Installed font family name; other devices use a fallback. Installation is separate.',
+  customFont: 'Installed font names fall back on other devices. For portable native themes add fonts: {"Night Type":"assets/night.woff2"} to theme.json. Use that exact family in typography or styles.css. TTF, WOFF and WOFF2 only. Include only redistributable fonts and keep their license in README.md.',
   colors:
     'Six-digit hex. light/dark each contain background (application shell), text and accent. Optional surface colors panels, header, composer and settings; optional chat colors the solid conversation backdrop. Omit optional colors for automatic legacy behavior. Text contrast adapts independently in each region.',
   paletteExample: {

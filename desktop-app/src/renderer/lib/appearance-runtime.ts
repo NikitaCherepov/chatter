@@ -48,7 +48,7 @@ export function refreshAppearance() {
   const profile = visibleAppearance();
   const mode = getResolvedTheme();
   const styles = document.head.querySelector('style#native-appearance-styles');
-  if (!profile?.styles) styles?.remove();
+  if (!profile?.styles && !profile?.fonts) styles?.remove();
   if (!profile) {
     delete root.dataset.appearance;
     delete root.dataset.appearancePanels;
@@ -63,7 +63,7 @@ export function refreshAppearance() {
   }
   root.dataset.appearance = profile.id;
   const colors = appearanceColors(profile, mode, imageUrl);
-  if (profile.styles) {
+  if (profile.styles || profile.fonts) {
     const sheet = styles ?? document.createElement('style');
     sheet.id = 'native-appearance-styles';
     if (sheet.textContent !== colors.css) sheet.textContent = colors.css;
@@ -104,9 +104,9 @@ export function refreshAppearance() {
     set('--material-' + region + '-radius', (result.radius ?? profile.geometry.radius) + 'px');
   }
   const t = profile.typography;
-  set('--appearance-ui-font', JSON.stringify(t.uiFont) + ', system-ui, sans-serif');
-  set('--appearance-message-font', JSON.stringify(t.messageFont) + ', system-ui, sans-serif');
-  set('--appearance-code-font', JSON.stringify(t.codeFont) + ', monospace');
+  set('--appearance-ui-font', colors.fontFamily(t.uiFont) + ', system-ui, sans-serif');
+  set('--appearance-message-font', colors.fontFamily(t.messageFont) + ', system-ui, sans-serif');
+  set('--appearance-code-font', colors.fontFamily(t.codeFont) + ', monospace');
   set('--appearance-ui-scale', t.uiSize / 14);
   set('--appearance-message-size', t.messageSize + 'px');
   set('--appearance-code-size', t.codeSize + 'px');
@@ -117,7 +117,7 @@ export function refreshAppearance() {
   set('--appearance-chat-background', colors.background);
   set('--appearance-chat-position', b.position);
   window.dispatchEvent(new Event(APPEARANCE_STYLE_EVENT));
-  const signature = JSON.stringify([profile.typography, profile.geometry, profile.styles, profile.styles && mode]);
+  const signature = JSON.stringify([profile.typography, profile.geometry, profile.fonts, profile.styles, profile.styles && mode]);
   if (signature !== measuredSignature) {
     measuredSignature = signature;
     window.dispatchEvent(new Event(APPEARANCE_CHANGE_EVENT));

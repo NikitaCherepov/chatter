@@ -1,5 +1,6 @@
 import type { AppearanceProfile, Palette, AppearanceMaterial } from './appearance-schema';
-import { compileAppearanceStyles } from './appearance-styles';
+import { appearanceFontFamily, compileAppearanceStyles } from './appearance-styles';
+import { isAppearanceAssetURL } from './appearance-project';
 
 const rgb = (hex: string) => [1, 3, 5].map((offset) => parseInt(hex.slice(offset, offset + 2), 16));
 export const mixColor = (a: string, b: string, amount: number) =>
@@ -132,8 +133,14 @@ export function appearanceColors(
   mode: 'light' | 'dark',
   resolveImage = (url: string) => url,
   scope?: string,
+  resolveFont = (url: string) => url,
 ) {
-  const styles = profile.styles ? compileAppearanceStyles(profile.styles, mode, scope) : undefined;
+  const styles = profile.styles ? compileAppearanceStyles(profile.styles, mode, scope, profile.fonts) : undefined;
+  const fontFamily = (name: string) => JSON.stringify(appearanceFontFamily(name, profile.fonts));
+  const faces = Object.entries(profile.fonts ?? {}).map(([name, url]) => {
+    if (!isAppearanceAssetURL(url)) return '';
+    return '@font-face{font-family:' + fontFamily(name) + ';src:url(' + JSON.stringify(resolveFont(url)) + ');font-display:swap}\n';
+  }).join('');
   const p = profile[mode],
     b = profile.background,
     shell = paletteTokens(p);
@@ -194,7 +201,8 @@ export function appearanceColors(
     shell,
     panel,
     chat: paletteTokens({ ...p, background: backgroundColor, text }, samples),
-    css: styles?.css ?? '',
+    fontFamily,
+    css: faces + (styles?.css ?? ''),
     background,
     samples,
   };

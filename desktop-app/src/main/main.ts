@@ -4374,7 +4374,9 @@ if (!hasSingleInstanceLock) {
       catch { return new Response(null, { status: 404 }); }
     });
     protocol.handle(EMBEDDED_WIDGET_SCHEME, request => embeddedWidgets.response(request.url));
-    protocol.handle('chatter-theme', request => appearanceImageResponse(request, host => localAppearanceStore?.store.assetHost === host ? localAppearanceStore.store : localWidgets?.projects.assetHost===host?localWidgets.projects:undefined));
+    protocol.handle('chatter-theme', request => appearanceImageResponse(request,
+      host => localAppearanceStore?.store.assetHost === host ? localAppearanceStore.store : localWidgets?.projects.assetHost === host ? localWidgets.projects : undefined,
+      origin => app.isPackaged ? origin === 'file://' : isTrustedRendererUrl(origin)));
     setupContentSecurityPolicy();
     if (process.platform !== 'darwin') {
       Menu.setApplicationMenu(null);

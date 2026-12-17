@@ -24,6 +24,23 @@ try {
   assert.equal(JSON.parse(Buffer.from(styledFiles['theme.json']).toString()).styles, undefined);
   assert.equal(cssStore.importBundle(styledZip).styles, styled.styles);
   const { appearanceImageResponse } = require('../src/main/local-appearance.ts');
+  const portable = { ...styled, id: 'portable', fonts: { 'Night Type': 'assets/night.woff2' },
+    styles: '.chat-title { font-family: "Night Type"; }' };
+  const fontBytes = fs.readFileSync(new URL('../src/renderer/styles/pixelify-sans/files/pixelify-sans-cyrillic-wght-normal.woff2', import.meta.url));
+  const { styles: nativeStyles, ...fontManifest } = portable;
+  const zipWithFont = (bytes: Buffer) => zipSync({ 'theme.json': Buffer.from(JSON.stringify(fontManifest)),
+    'styles.css': Buffer.from(nativeStyles), 'assets/night.woff2': bytes });
+  assert.throws(() => cssStore.importBundle(zipWithFont(Buffer.from('not a font'))), /appearance_font_invalid/);
+  for (const file of ['../night.ttf', 'assets/night.png', 'https://example.org/font.woff2'])
+    assert.throws(() => parseAppearanceProfile({ ...portable, fonts: { 'Night Type': file } }));
+  const loaded = cssStore.importBundle(zipWithFont(fontBytes));
+  cssStore.save(loaded, true);
+  const fontStore = new LocalAppearanceStore(path.join(temporary, 'font-receiver'));
+  const received = fontStore.importBundle(cssStore.exportBundle(loaded.id, { server: { revision: 1 } }));
+  const url = received.fonts['Night Type'];
+  assert.notEqual(url, loaded.fonts['Night Type']);
+  assert.deepEqual(fontStore.readAsset(url).data, fontBytes);
+  assert.equal(appearanceImageResponse({ method: 'GET', url }, () => fontStore).status, 403);
   const videoFile = path.join(temporary, 'city.mp4');
   const videoBytes = Buffer.from('000000186674797069736f6d0000020069736f6d69736f32', 'hex');
   fs.writeFileSync(videoFile, videoBytes);

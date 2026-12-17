@@ -48,12 +48,15 @@ try {
   });
   const cover = await sharp({ create: { width: 360, height: 216, channels: 3, background: '#123456' } }).webp().toBuffer();
   const dependencies = { clsx: '2.1.1' };
+  const fontPath = 'assets/fonts/pixel.woff2';
+  const fontBytes = strToU8('wOF2');
   const first = zip('First', {
     'theme.json': strToU8(JSON.stringify({ ...newAppearance('test'), name: 'First',
       shell: { version: 1, language: 'tsx', entry: 'App.tsx', scope: 'workspace' } })),
     'App.tsx': strToU8("import clsx from 'clsx'; export default () => <main className={clsx('test')} />;"),
     'package.json': strToU8(JSON.stringify({ dependencies, description: 'private details' })),
     'README.md': strToU8('private details'), 'preview.webp': cover,
+    [fontPath]: fontBytes,
   });
   assert.equal((await fetch(url)).status, 401);
   const { setThemeStorageMiB } = require('../src/services/theme-quota.js');
@@ -66,12 +69,31 @@ try {
   assert.equal((await a('', 'POST', new Uint8Array(themeLimits.archive + 1), 413)).error, 'theme_oversize');
   themeLimits.archive = archive;
   const movie = newAppearance('city');
+  movie.fonts = { Pixel: fontPath };
+  movie.typography.uiFont = 'Pixel';
   movie.background = { ...movie.background, type: 'video', image: 'assets/city.mp4' };
   const film = zipSync({ 'theme.json': strToU8(JSON.stringify(movie)),
+    [fontPath]: fontBytes,
     'assets/city.mp4': [new Uint8Array(1024), { level: 0 }] });
   const uploaded = await a('', 'POST', film);
-  assert.deepEqual(await a('/' + uploaded.version), film);
-  await a('/' + uploaded.version, 'DELETE');
+  const filmPath = '/' + uploaded.version;
+  await a(filmPath, 'PATCH', true);
+  assert.deepEqual(await b(filmPath), film);
+  const videoPreview = (await b('?scope=catalog')).items[0].preview;
+  assert.equal(videoPreview.video, true);
+  assert.equal(videoPreview.fonts, undefined);
+  assert.equal(videoPreview.background.image, '');
+  await a(filmPath, 'DELETE');
+  const imageTheme = { ...movie, background: { ...movie.background, type: 'image', image: 'assets/city.webp' } };
+  const withImage = {
+    'theme.json': strToU8(JSON.stringify(imageTheme)), 'assets/city.webp': cover,
+  };
+  const imageBundle = zipSync({ ...withImage, [fontPath]: fontBytes });
+  const imagePath = '/' + (await a('', 'POST', imageBundle)).version;
+  assert.deepEqual(await a(imagePath), imageBundle);
+  await a(imagePath, 'DELETE');
+  await a('', 'POST', zipSync(withImage), 400);
+  await a('', 'POST', zipSync({ ...withImage, [fontPath]: fontBytes, 'assets/extra.ttf': fontBytes }), 400);
   await a('', 'POST', zip('Unreferenced', { 'assets/private.mp4': new Uint8Array(8) }), 400);
   await a('', 'POST', zip('Invalid', { '../x.js': strToU8('bad') }), 400);
   await a('', 'POST', zip('Invalid CSS', { 'styles.css': strToU8('.composer { background: url(https://example.org); }') }), 400);

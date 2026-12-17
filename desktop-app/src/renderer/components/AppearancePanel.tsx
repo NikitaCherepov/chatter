@@ -217,7 +217,7 @@ function ChatSample({ profile, mode, onVideoError }: { profile: AppearanceProfil
       backgroundImage: colors.background,
       backgroundPosition: profile.background.position,
       color: colors.chat['--text-body'],
-      fontFamily: JSON.stringify(typography.messageFont) + ', system-ui, sans-serif',
+      fontFamily: colors.fontFamily(typography.messageFont) + ', system-ui, sans-serif',
       fontSize: typography.messageSize * .9,
       lineHeight: typography.lineHeight,
       gap: 12 * geometry.density,
@@ -235,7 +235,7 @@ function ChatSample({ profile, mode, onVideoError }: { profile: AppearanceProfil
           <div data-appearance-part="message-assistant">{t('appearance.sampleReply')}</div></div>
       </div>
       <div className={s.sampleInput} data-appearance-part="composer" style={{
-        fontFamily: JSON.stringify(typography.uiFont) + ', system-ui, sans-serif',
+        fontFamily: colors.fontFamily(typography.uiFont) + ', system-ui, sans-serif',
         fontSize: typography.uiSize * .85,
         background: composer?.fill ?? input['--bg-input'],
         color: input['--text-muted'],
@@ -995,7 +995,7 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
               </label>
             ))}
             <datalist id="appearance-fonts">
-              {APPEARANCE_FONTS.map((font) => (
+              {[...new Set([...Object.keys(draft.fonts ?? {}), ...APPEARANCE_FONTS])].map((font) => (
                 <option key={font} value={font} />
               ))}
             </datalist>

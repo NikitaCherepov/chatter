@@ -445,6 +445,7 @@
     "appearance_build_failed": "Не удалось собрать интерфейс. Исправьте ошибки в файлах.",
     "appearance_css_invalid": "Проверьте селекторы и значения в styles.css.",
     "appearance_css_limit": "Файл styles.css должен быть не больше 32 КиБ.",
+    "appearance_font_invalid": "Проверьте файлы шрифтов в assets/ и их пути в theme.json. Поддерживаются WOFF2, WOFF и TTF.",
     "appearance_directory_not_empty": "Выберите пустой каталог или каталог тем этой учётной записи. Посторонние файлы не будут перезаписаны.",
     "appearance_directory_overlap": "Выберите каталог вне текущей папки тем.",
     "appearance_desktop_upgrade_required": "Обновите приложение для работы с локальными темами.",

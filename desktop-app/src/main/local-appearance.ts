@@ -31,6 +31,7 @@ import {
   APPEARANCE_CAPABILITIES,
   APPEARANCE_README_MAX_BYTES,
   newAppearance,
+  parseAppearanceFonts,
   parseAppearanceProfile,
   type AppearanceProfile,
   type AppearanceSettings,
@@ -121,6 +122,7 @@ export function saveAppearanceLocation(userData: string, directory: string) {
 export function appearanceImageResponse(
   request: { url: string; method: string; headers?: Headers },
   resolve: (host: string) => LocalAppearanceStore | undefined,
+  allowFontOrigin?: (origin: string) => boolean,
 ) {
   try {
     const url = new URL(request.url),
@@ -130,6 +132,16 @@ export function appearanceImageResponse(
     const name = url.pathname.slice(1);
     if (/^[a-f0-9]{64}\.(mp4|webm)$/.test(name))
       return videoResponse(store.videoAsset(name), request.headers?.get('range'));
+    if (/^[a-f0-9]{64}\.(ttf|woff2?)$/.test(name)) {
+      const origin = request.headers?.get('origin');
+      if (!origin || !allowFontOrigin?.(origin)) return new Response(null, { status: 403 });
+      const { data, mimeType } = store.readAsset(request.url);
+      return new Response(new Uint8Array(data), { headers: {
+        'Content-Type': mimeType, 'X-Content-Type-Options': 'nosniff',
+        'Access-Control-Allow-Origin': origin, 'Vary': 'Origin',
+        'Cache-Control': 'private, max-age=31536000, immutable',
+      } });
+    }
     const data = store.readImage(name);
     const type = name.endsWith('.jpg') ? 'image/jpeg' : 'image/' + name.split('.').pop();
     return new Response(new Uint8Array(data), {
@@ -374,6 +386,31 @@ export class LocalAppearanceStore {
       manifest.styles = this.read(directory + '/styles.css', APPEARANCE_CSS_BYTES);
     if (fs.existsSync(this.location(directory + '/README.md')))
       manifest.readme = this.read(directory + '/README.md', APPEARANCE_README_MAX_BYTES);
+    if (manifest.fonts !== undefined) {
+      if (manifest.shell) throw Error('appearance_invalid');
+      const fonts = parseAppearanceFonts(manifest.fonts);
+      const stored = new Map<string, string>();
+      let total = 0;
+      for (const [family, file] of Object.entries(fonts)) {
+        if (!isAppearanceAssetPath(file)) throw Error('appearance_invalid_path');
+        if (!stored.has(file)) {
+          const target = this.location(directory + '/' + file);
+          if (!fs.existsSync(target)) throw Error('appearance_font_invalid');
+          const stat = fs.lstatSync(target);
+          total += stat.size;
+          if (!stat.isFile() || stat.size > APPEARANCE_ASSET_LIMITS.fileBytes || total > APPEARANCE_ASSET_LIMITS.totalBytes)
+            throw Error('appearance_asset_limit');
+          const bytes = fs.readFileSync(target);
+          const signature = bytes.toString('latin1', 0, 4);
+          const valid = file.endsWith('.woff2') ? signature === 'wOF2' : file.endsWith('.woff')
+            ? signature === 'wOFF' : signature === '\x00\x01\x00\x00' || signature === 'true';
+          if (!valid || bytes.length < 12) throw Error('appearance_font_invalid');
+          stored.set(file, this.storeAsset(bytes, file));
+        }
+        fonts[family] = stored.get(file)!;
+      }
+      manifest.fonts = fonts;
+    }
     if (manifest?.background?.type === 'video') {
       const file = manifest.background.image;
       if (manifest.shell || typeof file !== 'string' || !isWallpaperVideoPath(file)) throw Error('appearance_video_invalid');
@@ -473,6 +510,16 @@ export class LocalAppearanceStore {
     this.ensureDirectory(directory);
     if (readme !== undefined) this.write(directory + '/README.md', readme);
     if (styles !== undefined) this.write(directory + '/styles.css', styles);
+    if (profile.fonts) {
+      this.ensureDirectory(directory + '/assets');
+      for (const [family, url] of Object.entries(profile.fonts)) {
+        if (!isAppearanceAssetURL(url)) throw Error('appearance_font_invalid');
+        const file = 'assets/' + new URL(url).pathname.slice(1);
+        const target = this.location(directory + '/' + file);
+        if (!fs.existsSync(target)) fs.writeFileSync(target, this.readAsset(url).data);
+        manifest.fonts[family] = file;
+      }
+    }
     if (profile.background.image.startsWith('chatter-theme:')) {
       const image = new URL(profile.background.image);
       if (image.hostname !== this.assetHost) throw new Error('appearance_image_not_found');
@@ -747,6 +794,7 @@ export class LocalAppearanceStore {
     const files = new Set(['theme.json', ...Object.keys(profile.shell?.files ?? {}), ...Object.keys(profile.shell?.assets ?? {})]);
     if (profile.readme !== undefined) files.add('README.md');
     if (profile.styles !== undefined) files.add('styles.css');
+    for (const url of Object.values(profile.fonts ?? {})) files.add('assets/' + new URL(url).pathname.slice(1));
     if (profile.background.image.startsWith('chatter-theme:'))
       files.add('assets/' + new URL(profile.background.image).pathname.slice(1));
     return files;

@@ -445,6 +445,7 @@
     "appearance_build_failed": "The interface could not be built. Fix the file errors.",
     "appearance_css_invalid": "Check the selectors and values in styles.css.",
     "appearance_css_limit": "The styles.css file must be at most 32 KiB.",
+    "appearance_font_invalid": "Check the fonts in assets/ and their paths in theme.json. Supported formats are WOFF2, WOFF and TTF.",
     "appearance_directory_not_empty": "Choose an empty directory or a theme workspace for this account. Unrelated files will not be overwritten.",
     "appearance_directory_overlap": "Choose a directory outside the current theme folder.",
     "appearance_desktop_upgrade_required": "Update the desktop app to use local themes.",

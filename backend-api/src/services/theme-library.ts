@@ -57,16 +57,20 @@ async function inspectBundle(data: Buffer) {
     manifest.styles = decode.decode(entries['styles.css']);
     delete entries['styles.css'];
   }
-  const image = manifest.background?.image;
-  if (manifest.background?.type === 'video') {
-    if (!video || image !== video || manifest.shell || assets) throw Error();
-  } else if (video || (image && !assetNames.has(image))) throw Error();
   const sources = Object.entries(entries).filter(([name]) => !['theme.json', 'README.md', 'preview.webp'].includes(name));
   if (manifest.shell) {
     if (manifest.shell.files || manifest.shell.assets) throw Error();
     manifest.shell.files = Object.fromEntries(sources.map(([name, bytes]) => [name, decode.decode(bytes)]));
-  } else if (sources.length || assets > (image ? 1 : 0)) throw Error();
-  const { name, light, dark, geometry, materials, shell, background } = parseAppearanceProfile(manifest);
+  } else if (sources.length) throw Error();
+  const { name, light, dark, geometry, materials, shell, background, fonts } = parseAppearanceProfile(manifest);
+  const { image } = background;
+  if (background.type === 'video') {
+    if (image !== video) throw Error();
+  } else if (video || (image && !assetNames.delete(image))) throw Error();
+  if (!shell) {
+    const fontNames = new Set(Object.values(fonts ?? {}));
+    if (assetNames.size !== fontNames.size || [...fontNames].some(name => !assetNames.has(name))) throw Error();
+  }
   const dependencies = shell ? appearanceDependencies(shell) : {};
   let cover: string | undefined;
   const thumbnail = entries['preview.webp'];

@@ -10,11 +10,16 @@ export type ThemeThumbnailMode = 'light' | 'dark';
 function palettePreview(profile: AppearanceProfile, mode: ThemeThumbnailMode): AppearanceProject {
   const bg = profile.background;
   const asset = bg.type === 'image' && isAppearanceAssetURL(bg.image) ? 'assets/background.' + bg.image.split('.').at(-1) : null;
-  const colors = appearanceColors(profile, mode, () => asset ? '/_asset/' + asset : '', 'body');
+  const assets: Record<string, string> = asset ? { [asset]: bg.image } : {};
+  const colors = appearanceColors(profile, mode, () => asset ? '/_asset/' + asset : '', 'body', url => {
+    const file = 'assets/' + new URL(url).pathname.slice(1);
+    assets[file] = url;
+    return '/_asset/' + file;
+  });
   const palette = profile[mode];
   const panel = profile.materials?.panels && materialColors(palette, profile.materials.panels, palette.surface ?? colors.panel['--bg-secondary']);
   const composer = profile.materials?.composer && materialColors(palette, profile.materials.composer, palette.surface ?? colors.panel['--bg-input']);
-  const font = (name: string) => JSON.stringify(name).replace(/[<>]/g, '');
+  const font = (name: string) => colors.fontFamily(name).replace(/[<>]/g, '');
   const { typography, geometry } = profile;
   const html = `<style>
 body{display:grid;grid-template-columns:220px 1fr;height:100vh;min-height:0;background-color:${colors.chat['--bg-secondary']};background-image:${colors.background};background-size:cover;background-position:${bg.position};color:${colors.chat['--text-body']};font:${typography.uiSize}px/${typography.lineHeight} ${font(typography.uiFont)},system-ui,sans-serif}
@@ -30,7 +35,7 @@ ${colors.css}
 <article class="user"><small data-appearance-part="message-name">${demoChat.user}</small><p data-appearance-part="message-user">${demoChat.question}</p></article>
 <article><small data-appearance-part="message-name">Chatter</small><p data-appearance-part="message-assistant">${demoChat.reply}</p></article>
 <footer data-appearance-part="composer"><span data-appearance-part="composer-input">${demoChat.placeholder}</span><b data-appearance-part="send-button">↑</b></footer></main>`;
-  return { entry: 'index.html', files: { 'index.html': html }, ...(asset && { assets: { [asset]: bg.image } }) };
+  return { entry: 'index.html', files: { 'index.html': html }, ...(Object.keys(assets).length && { assets }) };
 }
 
 export function thumbnailPreviewInput(profile: AppearanceProfile, mode: ThemeThumbnailMode): InteractiveInput & {project:AppearanceProject} {

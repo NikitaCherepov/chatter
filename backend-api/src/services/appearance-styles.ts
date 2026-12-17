@@ -58,7 +58,14 @@ function shadow(value: string, text: boolean) {
   });
 }
 
-function allowed(key: string, value: string, part: string) {
+// A draft can be previewed alongside a saved theme using the same display name.
+export function appearanceFontFamily(name: string, fonts?: Record<string, string>) {
+  const file = fonts && Object.prototype.hasOwnProperty.call(fonts, name) ? fonts[name] : '';
+  const hash = /\/([a-f0-9]{64})\.(?:ttf|woff2?)$/.exec(file)?.[1];
+  return hash ? 'ChatterFont-' + hash : name;
+}
+
+function allowed(key: string, value: string, part: string, fonts: string[]) {
   if (part === 'wallpaper') return key === 'background-image' && gradient(value);
   if (key === 'background' || key === 'background-image')
     return value === 'none' || (key === 'background' && color.test(value)) || gradient(value);
@@ -77,7 +84,7 @@ function allowed(key: string, value: string, part: string) {
   }
   if (key === 'box-shadow' || key === 'text-shadow') return value === 'none' || shadow(value, key === 'text-shadow');
   if (key === 'font-weight') return /^(normal|bold|[1-9]00)$/.test(value);
-  if (key === 'font-family') return APPEARANCE_FONTS.some(font =>
+  if (key === 'font-family') return fonts.some(font =>
     value === font || value === '"' + font + '"' || value === "'" + font + "'");
   if (key === 'font-size') return pixels(value, 12, 22);
   if (key === 'text-transform') return /^(uppercase|lowercase|capitalize|none)$/.test(value)
@@ -90,7 +97,8 @@ function allowed(key: string, value: string, part: string) {
   return false;
 }
 
-export function compileAppearanceStyles(source: string, mode: 'light' | 'dark', scope = '[data-chat-view]') {
+export function compileAppearanceStyles(source: string, mode: 'light' | 'dark', scope = '[data-chat-view]', fonts?: Record<string, string>) {
+  const families = [...APPEARANCE_FONTS, ...Object.keys(fonts ?? {})];
   if (typeof source !== 'string' || source.length > APPEARANCE_CSS_BYTES
     || new TextEncoder().encode(source).length > APPEARANCE_CSS_BYTES) throw Error('appearance_css_limit');
   const css = source.replace(/\/\*[\s\S]*?\*\//g, match => match.replace(/[^\n]/g, ' '));
@@ -129,7 +137,7 @@ export function compileAppearanceStyles(source: string, mode: 'light' | 'dark', 
       if (!raw.trim()) continue;
       const colon = raw.indexOf(':');
       const key = raw.slice(0, colon).trim(), value = raw.slice(colon + 1).trim().replace(/\s+/g, ' ');
-      if (colon < 1 || !value || value.length > 512 || parts.some(part => !allowed(key, value, part)))
+      if (colon < 1 || !value || value.length > 512 || parts.some(part => !allowed(key, value, part, families)))
         fail(index, 'Unsupported property or value: ' + raw.trim().slice(0, 100) + '. See docs/appearance.md.');
       // Only replace the tint. The photo URL always comes from the validated theme manifest.
       if (parts[0] === 'wallpaper') {
@@ -137,7 +145,9 @@ export function compileAppearanceStyles(source: string, mode: 'light' | 'dark', 
         continue;
       }
       // The app controls specificity, including over inline values in the editor sample.
-      const declaration = key + ':' + value + '!important;';
+      const resolved = key === 'font-family' && fonts
+        ? JSON.stringify(appearanceFontFamily(value.replace(/^['"]|['"]$/g, ''), fonts)) : value;
+      const declaration = key + ':' + resolved + '!important;';
       if (key === 'transition') transitions += declaration;
       else declarations += declaration;
     }
