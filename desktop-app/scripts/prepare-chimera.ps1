@@ -5,7 +5,13 @@ $desktop = Split-Path $PSScriptRoot
 $patch = Join-Path $desktop 'native/chimera/speech.patch'
 $output = Join-Path $desktop 'models/chimera'
 $stamp = Join-Path $output 'build-id'
-$key = $revision + '-' + (Get-FileHash $patch).Hash
+$sha256 = [System.Security.Cryptography.SHA256]::Create()
+try {
+  $hash = $sha256.ComputeHash([IO.File]::ReadAllBytes($patch))
+  $key = $revision + '-' + [BitConverter]::ToString($hash).Replace('-', '')
+} finally {
+  $sha256.Dispose()
+}
 if ((Test-Path $stamp) -and (Get-Content $stamp -Raw).Trim() -eq $key -and (Test-Path (Join-Path $output 'chimera.exe'))) { return }
 
 function Invoke-Checked($command, [string[]]$arguments) {
