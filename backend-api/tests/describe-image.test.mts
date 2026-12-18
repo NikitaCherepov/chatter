@@ -54,6 +54,7 @@ try {
   const result = JSON.parse(await describeImageTool.handler(args, visionContext));
   assert.equal(result.status, 'loaded_for_direct_view', result.message);
   assert.equal(result.images_loaded, 1);
+  assert.equal(result.crop_url, undefined);
   assert.match(result.image_url, /^\/api\/v1\/images\//);
   assert.equal(downloads, 1);
   assert.deepEqual(directImageSink.items, [{
@@ -88,6 +89,14 @@ try {
   assert.deepEqual(zoom.original, { width: 3000, height: 8 });
   assert.deepEqual(preview[0].crop, crop);
   assert.equal(preview[0].url, saved.url);
+  assert.equal(zoom.image_url, saved.url);
+  assert.match(zoom.crop_url, /^\/api\/v1\/images\//);
+  assert.equal(zoom.crop_url, preview[0].detail_url);
+  assert.ok(zoom.crop_expires_at > Date.now() / 1000);
+  const { materializeAssetInput } = await import('../src/services/response-attachments.js');
+  const fragment = await materializeAssetInput(1, { url: zoom.crop_url });
+  assert.equal(fragment.buffer.toString('base64'), directImageSink.items.at(-1)!.base64);
+  await assert.rejects(materializeAssetInput(2, { url: zoom.crop_url }), /not_owned/);
   assert.equal(JSON.stringify(preview).includes('base64'), false);
   const bytes = directImageSink.items.at(-1)!.base64;
   const { data, info } = await sharp(Buffer.from(bytes, 'base64')).removeAlpha().raw().toBuffer({ resolveWithObject: true });
@@ -119,6 +128,7 @@ try {
   const upright = JSON.parse(await describeImageTool.handler({ x: 5, y: 2997, width: 2, height: 3 }, {
     ...visionContext, userImages: [{ base64: turned.toString('base64'), mimeType: 'image/png' }],
   }));
+  assert.ok(upright.crop_url, 'crop can be shared without the work log');
   assert.deepEqual(upright.original, { width: 8, height: 3000 });
   const rotated = await sharp(Buffer.from(directImageSink.items.at(-1)!.base64, 'base64')).removeAlpha().raw().toBuffer();
   assert.deepEqual([...rotated.slice(0, 3)], [255, 0, 0]);

@@ -453,6 +453,7 @@ export type MessageUsage = {
 export type WorkLogStep = { type: 'message' | 'activity'; text: string } | { type: 'tool'; call: ToolCall };
 
 export type ImageView = {
+  step?: number;
   url: string; width: number; height: number; detail_url?: string; detail_expires_at?: number; expires_at?: number;
   crop?: { x: number; y: number; width: number; height: number };
 };

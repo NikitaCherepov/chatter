@@ -52,7 +52,7 @@ export function WorkLog({ chatId, messageId, messages, entries, calls, subagents
           }}><Icon name="journal" size={15} /></button>}
       </>}>
       <div className={s.entries}>
-        <WorkLogRows rows={rows} generating={generating} onInspect={setOpen} unmatched={unmatched} showTokens={showTokens}
+        <WorkLogRows rows={rows} generating={generating} unmatched={unmatched} showTokens={showTokens}
           current={generating ? current : null} onImageClick={onImageClick} />
         {generating && draft && <div className={s.entry}><MarkdownRenderer content={draft} onImageClick={onImageClick} /></div>}
         {generating && current && !counts.running && steps.at(-1)?.type !== 'activity' &&
@@ -63,7 +63,7 @@ export function WorkLog({ chatId, messageId, messages, entries, calls, subagents
 }
 
 type LogRows = ReturnType<typeof workLogSubagents>;
-type RowOptions = { onInspect: (open: boolean) => void; showTokens?: boolean; onImageClick?: (src: string) => void };
+type RowOptions = { showTokens?: boolean; onImageClick?: (src: string) => void };
 
 // Keep the streaming draft outside the list so text deltas skip the entire history.
 const WorkLogRows = memo(function WorkLogRows({ rows, unmatched, current, generating, ...options }:
@@ -77,7 +77,7 @@ const WorkLogRows = memo(function WorkLogRows({ rows, unmatched, current, genera
   </>;
 });
 
-const WorkLogEntry = memo(function WorkLogEntry({ step, trace, agentName, task, showTokens, onImageClick, active, deferMount, inspections, onInspect }:
+const WorkLogEntry = memo(function WorkLogEntry({ step, trace, agentName, task, showTokens, onImageClick, active, deferMount, inspections }:
   LogRows['rows'][number] & RowOptions & { active: boolean; deferMount: boolean; inspections?: ToolCall[] }) {
   // Commands can have multiline descriptions, agents their own live output.
   const simple = step.type === 'tool' && !trace && task === undefined
@@ -88,7 +88,7 @@ const WorkLogEntry = memo(function WorkLogEntry({ step, trace, agentName, task, 
     {step.type === 'tool'
       ? trace || (task !== undefined && (step.call.running || step.call.agent_tools?.length))
         ? <AgentWork trace={trace} agentName={agentName} showTokens={showTokens} call={step.call} task={task} />
-        : <ToolActivityCall call={step.call} inspections={inspections} active={active} onInspect={onInspect} />
+        : <ToolActivityCall call={step.call} inspections={inspections} active={active} />
       : step.type === 'message'
         ? <MarkdownRenderer content={step.text} onImageClick={onImageClick} deferOffscreen />
         : <div className={s.status}>{active && <Loader size={14} />}<span>{step.text}</span></div>}

@@ -14,7 +14,7 @@ export const generateImageTool: Tool = {
     type: 'function',
     function: {
       name: 'generate_image',
-      description: 'Generate an image from a text description. Call ONLY if the user directly asks to "draw", "create an image", "generate a picture", etc. If the user writes in a non-English language — translate the prompt to English for better quality, but respond to the user in their language. STRICTLY FORBIDDEN to write JSON with action/actioninput/dalle in the response text — use ONLY the tool call. Supports image-to-image: if the user attached a photo and asks to edit/modify it — include image_url. When useful, show each returned image_url once in the final answer as a Markdown image (plain, layout:side or layout:gallery). Any image not shown inline automatically appears above the answer. Generated images are stored on the server. Reuse image_url in describe_image or generate_image. Never search the PC or call attach_file_to_response for them.',
+      description: 'ONLY when the user explicitly requests image generation, drawing or a generative edit. Showing, sending, inspecting, cropping, downloading or saving an existing image never authorizes generation. Never use as a fallback for a failed tool or to decorate a theme. If the user writes in a non-English language — translate the prompt to English for better quality, but respond to the user in their language. STRICTLY FORBIDDEN to write JSON with action/actioninput/dalle in the response text — use ONLY the tool call. Supports image-to-image: if the user attached a photo and explicitly asks for a generative edit — include image_url. When useful, show each returned image_url once in the final answer as a Markdown image (plain, layout:side or layout:gallery). Any image not shown inline automatically appears above the answer. Generated images are stored on the server. Reuse image_url in describe_image or generate_image. Never search the PC or call attach_file_to_response for them.',
       parameters: {
         type: 'object',
         properties: {
@@ -100,7 +100,7 @@ export const generateImageTool: Tool = {
       status: 'success',
       image_url: saved?.url ?? null, width: saved?.width, height: saved?.height,
       message: saved
-        ? 'Server image, displayed automatically. To inspect, pass this exact image_url to describe_image. To edit, pass [image_url] to generate_image. No PC file, download or shell needed.'
+        ? 'Server image, displayed automatically. To inspect, pass this exact image_url to describe_image. For explicitly requested generative edits only, pass [image_url] to generate_image. No PC file, download or shell needed.'
         : 'No reusable server URL available. This is not a file on the user PC. Do not search for it.',
     });
   },

@@ -2480,7 +2480,7 @@ export const toolDefinitions = [
     type: 'function',
     function: {
       name: 'attach_file_to_response',
-      description: 'Attach one image or file to the current chat response. Pass an exact public URL, a stored relative URL such as /api/v1/images/... or /api/v1/attachments/..., or an email file_ref. The file is fetched and stored automatically. Do not reattach generate_image results. Use the returned image_url directly in Markdown if desired.',
+      description: 'Attach one image or file to the current chat response. Pass an exact public URL, a stored relative URL such as /api/v1/images/... or /api/v1/attachments/..., or an email file_ref. The file is fetched and stored automatically. Do not reattach generate_image results. If an image can be shown directly in chat, use ![caption](URL) in Markdown without calling this tool.',
       parameters: {
         type: 'object',
         properties: {
@@ -9154,8 +9154,8 @@ const runOneToolCall = async (toolCall: any, emitStatus = true): Promise<Execute
           } : undefined,
           outputId: liveCall.output_id,
           onImageViews: async views => {
-            imageViews = views;
-            await safeOnToolCall?.({ ...liveCall, image_views: views });
+            imageViews = views.map(view => ({ ...view, step: currentIteration.step }));
+            await safeOnToolCall?.({ ...liveCall, image_views: imageViews });
           },
           saveConsoleTail: value => { consoleTail = value; },
           onBackgroundSubagentTrace: acceptBackgroundTrace,

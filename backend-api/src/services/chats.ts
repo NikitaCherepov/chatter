@@ -1723,6 +1723,16 @@ export const appendChatMessage = async (
     userLocalTime?: string | null;
   }
 ) => {
+  // Inline inspection images use normal message retention, deletion and deduplication.
+  if (role === 'assistant' && content.includes('/api/v1/images/')) {
+    const text = content.replace(/```[\s\S]*?```|`[^`\n]*`/g, '');
+    for (const match of text.matchAll(/!\[[^\]\n]*\]\(<?(\/api\/v1\/images\/([\w.-]+))>?(?=[\s)])/g)) {
+      if (images?.some(image => image.url === match[1])) continue;
+      const asset = getMediaAssetByFilename(match[2]);
+      if (asset?.user_id === userId && asset.retention === 'temporary' && asset.local_url === match[1])
+        images = [...(images ?? []), { url: asset.local_url, type: 'external' }];
+    }
+  }
   const imagesJson = images && images.length > 0 ? JSON.stringify(images) : null;
   if (metadata?.questionnaireSubmission && role !== 'user') throw new Error('questionnaire_invalid');
   const attachmentsJson = attachments && attachments.length > 0 ? JSON.stringify(attachments) : null;

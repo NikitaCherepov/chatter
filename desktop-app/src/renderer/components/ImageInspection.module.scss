@@ -13,7 +13,7 @@
   background: var(--bg-primary);
   color: var(--text-body);
   font-size: calc(12px * var(--appearance-ui-scale, 1));
-  &:not([open]) { width: fit-content; max-width: 100%; background: var(--bg-bubble); }
+  &:not([open]) { background: var(--bg-bubble); }
   summary {
     display: flex;
     align-items: center;
@@ -26,6 +26,7 @@
     svg { flex-shrink: 0; color: var(--text-secondary); }
   }
   > summary { min-height: 34px; }
+  > summary > svg:first-child { width: 30px; height: 20px; }
   &[data-expanded='true'] .chevron { transform: rotate(90deg); }
   button:focus-visible, summary:focus-visible { outline-offset: -2px; }
 }
@@ -81,6 +82,7 @@
   position: absolute; pointer-events: none;
   outline: 2px solid var(--accent); outline-offset: -2px;
   box-shadow: 0 0 0 1px var(--bg-primary), 0 0 0 100vmax rgb(0 0 0 / .24);
+  &[data-batch] { box-shadow: 0 0 0 1px var(--bg-primary), 0 1px 5px rgb(0 0 0 / .24); }
 }
 .focus {
   position: absolute; inset: 0; display: grid; place-items: center;

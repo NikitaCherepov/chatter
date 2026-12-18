@@ -7,7 +7,7 @@ export const buildDescribeImageTool = (supportsVision = false): ToolDefinition =
   function: {
     name: 'describe_image',
     description: imageSource + (supportsVision
-      ? ' You receive pixels directly. DO NOT call if the image is already visible unless you need more detail. To zoom, set all four x, y, width, height in ORIGINAL pixels from top left. Omit all four for the whole image and dimensions.'
+      ? ' You receive pixels directly. DO NOT call if the image is already visible unless you need more detail. To zoom, set all four x, y, width, height in ORIGINAL pixels from top left. Omit all four for the whole image and dimensions. To show a region in chat, use the returned crop_url directly in Markdown ![caption](URL).'
       : ' Ask the vision helper a specific question about the image. It returns a text answer.'),
     parameters: {
       type: 'object',

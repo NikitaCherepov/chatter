@@ -14,7 +14,7 @@ function readCrop({ x, y, width, height }: Record<string, unknown>): ImageCrop |
   return { x, y, width, height } as ImageCrop;
 }
 
-// Only the work log gets these private, expiring thumbnails. Never use them as model references.
+// Overviews stay private to the work log. The prepared crop is shared without re-encoding.
 async function thumbnail(userId: number, base64: string) {
   const { saveImageAsset } = await import('../../media-assets.js');
   const sharp = (await import('sharp')).default;
@@ -69,10 +69,17 @@ export const describeImageTool: Tool = {
         return JSON.stringify({ status: 'error', message: 'Image is unavailable. It may have been deleted or not yet saved.' });
       }
       let sizes: Array<{ width: number; height: number }> = [];
+      let detail: import('../../media-assets.js').SavedMediaAsset | undefined;
       const result = await inspectImages(imagesToAnalyze.map(image => ({ ...image, localUrl })), direct ? '' : question, args.image_mode, context, {
         crop: pc ? undefined : crop,
         async prepared(images) {
           sizes = images.map(({ width, height }) => pc?.original ?? { width, height });
+          if (crop) {
+            try {
+              const { saveImageAsset } = await import('../../media-assets.js');
+              detail = await saveImageAsset({ userId: context.userId, data: images[0].base64, kind: 'inspection_crop', retention: 'temporary' });
+            } catch { /* Analysis can still succeed without a shareable URL. */ }
+          }
           if (!context.onImageViews) return;
           const views: ImageView[] = [];
           for (const [i, image] of images.entries()) {
@@ -81,7 +88,6 @@ export const describeImageTool: Tool = {
               const overview = localUrl ? undefined : await thumbnail(context.userId, source);
               const url = localUrl ?? overview?.url;
               if (!url) continue;
-              const detail = crop ? await thumbnail(context.userId, image.base64) : undefined;
               views.push({ ...sizes[i], url, crop, expires_at: overview?.expires_at,
                 detail_url: detail?.url, detail_expires_at: detail?.expires_at });
             } catch { /* A missing preview must not block analysis. */ }
@@ -90,6 +96,10 @@ export const describeImageTool: Tool = {
         },
       });
       return JSON.stringify({ ...result, ...(filePath ? { file_path: filePath } : { image_url: localUrl ?? null }),
+        ...(crop && (detail ? {
+          crop_url: detail.url, crop_expires_at: detail.expires_at,
+          message: 'To show this region in chat, use ![Fragment](' + detail.url + ') directly. No attachment, generation or shell needed.',
+        } : { crop_url: null, message: 'Crop viewed but temporary storage failed. Do not regenerate it.' })),
         ...(sizes.length === 1 ? { original: sizes[0], crop } : { originals: sizes }) });
     } catch (err: any) {
       const message = err?.message || String(err);

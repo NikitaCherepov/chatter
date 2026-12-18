@@ -16,12 +16,12 @@ export function ImageInspection({ call }: { call: ToolCall }) {
   if (call.name !== 'describe_image' || !call.image_views?.length) return null;
   return <div className={s.views}>
     {call.image_views.map((view, index) => available(view)
-      ? <Inspection key={view.url + index} view={view} /> : null)}
+      ? <Inspection key={view.url + index} view={view} lazy /> : null)}
   </div>;
 }
 
-export function ImageInspectionRow({ calls, active, onInspect, details }: {
-  calls: ToolCall[]; active: boolean; onInspect?: (open: boolean) => void; details: (call: ToolCall) => ReactNode;
+export function ImageInspectionRow({ calls, active, details }: {
+  calls: ToolCall[]; active: boolean; details: (call: ToolCall) => ReactNode;
 }) {
   const { t } = useTranslation();
   const [manual, setManual] = useState<boolean>();
@@ -32,17 +32,17 @@ export function ImageInspectionRow({ calls, active, onInspect, details }: {
   const last = pages.length - 1;
   const index = Math.min(selected ?? last, last);
   const { view, call } = pages[index];
+  // The row already groups adjacent calls for one source. Only combine crops from one model turn.
+  const regions = calls.length > 1 ? pages.flatMap(({ view: item }) =>
+    item.crop && item.step === view.step && item.width === view.width && item.height === view.height
+      ? [item.crop] : []) : [];
   const running = calls.some(item => item.running);
   const thumb = !open && available(view) && failedThumb !== view.url;
   const select = (page: number) => {
-    setSelected(page === last ? undefined : page);
+    setSelected(page);
     setManual(true);
-    onInspect?.(true);
   };
-  return <AnimatedDetails lazy className={s.action} open={open} onOpenChange={value => {
-    setManual(value);
-    if (value) onInspect?.(true);
-  }} summary={<>
+  return <AnimatedDetails lazy className={s.action} open={open} onOpenChange={setManual} summary={<>
     {thumb ? <img alt="" className={s.thumb} loading="lazy" onError={() => setFailedThumb(view.url)}
       src={resolveAuthenticatedAssetUrl(view.url, { width: 80, firstFrame: true })} /> : <Icon name="image" size={16} />}
     <span className={s.label}>{t('toolActivity.names.describe_image')}</span>
@@ -50,7 +50,7 @@ export function ImageInspectionRow({ calls, active, onInspect, details }: {
     {running ? <Loader size={14} /> : <Icon name="check" size={15} />}
     <Icon name="next" size={14} className={s.chevron} />
   </>}>
-    <Inspection view={view} />
+    <Inspection view={view} regions={regions} browsing={selected !== undefined} />
     <div className={s.footer}>
       <div className={s.controls}>
         {pages.length > 1 && <>
@@ -72,7 +72,9 @@ function viewKey({ url, crop, detail_url }: ImageView) {
   return [url, crop?.x, crop?.y, crop?.width, crop?.height, detail_url].join(':');
 }
 
-function Inspection({ view: next }: { view: ImageView }) {
+function Inspection({ view: next, regions = [], browsing, lazy }: {
+  view: ImageView; regions?: NonNullable<ImageView['crop']>[]; browsing?: boolean; lazy?: boolean;
+}) {
   const reduced = useReducedMotion();
   const [view, setView] = useState(next);
   const [phase, setPhase] = useState<'frame' | 'detail' | 'overview'>('frame');
@@ -101,15 +103,18 @@ function Inspection({ view: next }: { view: ImageView }) {
     width: crop && !detail ? Math.min(1920, Math.ceil(Math.max(width, height) * zoom * 380)) : 720 }) : '';
 
   // Keep the original in place while the frame moves, then magnify the selected region.
-  const ready = !!src && loaded === src && !!crop;
+  const multiple = regions.length > 1 && (!browsing || phase === 'overview');
+  const visible = !!src && loaded === src;
+  const ready = visible && !!crop;
   useEffect(() => {
-    if (!ready || changing || phase !== 'frame') return;
+    if (!ready || changing || multiple || phase !== 'frame') return;
     if (reduced) return setPhase('detail');
     const timer = window.setTimeout(() => setPhase('detail'), 680);
     return () => window.clearTimeout(timer);
-  }, [ready, changing, phase, view, reduced]);
+  }, [ready, changing, multiple, phase, view, reduced]);
   if (!src || failed === src) return <div className={s.unavailable}>{t('messageImages.loadFailed')}</div>;
   const zoomed = ready && phase === 'detail' && !changing;
+  const frames = multiple ? regions : crop ? [crop] : [];
   const title = crop ? t(zoomed ? 'diagram.zoomOut' : 'diagram.zoomIn') : t('toolActivity.names.describe_image');
   const style = {
     aspectRatio: ratio,
@@ -119,13 +124,13 @@ function Inspection({ view: next }: { view: ImageView }) {
     data-overview={!zoomed} title={title} aria-label={title} disabled={!ready || changing}
     onClick={() => setPhase(zoomed ? 'overview' : 'detail')}>
     <span className={s.stage} style={style}>
-      <img className={s.original} src={src} alt="" draggable={false} loading="lazy"
+      <img className={s.original} src={src} alt="" draggable={false} loading={lazy ? 'lazy' : 'eager'}
         onLoad={() => setLoaded(src)} onError={() => setFailed(src)} />
-      {ready && <span className={s.target} style={{
-        left: (0.5 + (crop.x - width / 2) * fit / ratio) * 100 + '%',
-        top: (0.5 + (crop.y - height / 2) * fit) * 100 + '%',
-        width: crop.width * fit / ratio * 100 + '%', height: crop.height * fit * 100 + '%',
-      }} />}
+      {visible && frames.map((area, i) => <span key={i} className={s.target} data-batch={multiple || undefined} style={{
+        left: (0.5 + (area.x - width / 2) * fit / ratio) * 100 + '%',
+        top: (0.5 + (area.y - height / 2) * fit) * 100 + '%',
+        width: area.width * fit / ratio * 100 + '%', height: area.height * fit * 100 + '%',
+      }} />)}
       {ready && <span className={s.focus}>
         <span className={s.region} style={{ width: crop.width * zoom / ratio * 100 + '%', height: crop.height * zoom * 100 + '%' }}>
           <img alt="" draggable={false} src={detail || src} onError={() => detail_url && setDetailFailed(detail_url)} style={detail ? undefined : {
