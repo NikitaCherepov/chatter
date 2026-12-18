@@ -288,14 +288,22 @@
 }
 .advanced { padding: 10px 0 16px; }
 .editorActions {
-  --panel-padding: calc(20px * var(--appearance-density, 1));
   position: sticky;
-  bottom: calc(-1 * var(--panel-padding));
+  bottom: 0;
   z-index: 1;
-  padding-block: 6px var(--panel-padding);
-  margin-bottom: calc(-1 * var(--panel-padding));
-  background: var(--bg-primary);
+  container-type: scroll-state;
   justify-content: flex-end;
+
+  // Cover scrolling fields only while the buttons are pinned above them.
+  @container scroll-state(stuck: bottom) {
+    &::before {
+      content: '';
+      position: absolute;
+      inset: -8px 0 calc(-20px * var(--appearance-density, 1));
+      z-index: -1;
+      background: var(--material-panels-opaque, var(--bg-primary));
+    }
+  }
   > button { align-self: center; padding-inline: calc(12px * var(--appearance-density, 1)); }
   > button:first-of-type { margin-inline-end: auto; }
   > .error { max-height: 18vh; overflow-y: auto; }
