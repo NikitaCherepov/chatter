@@ -26,6 +26,17 @@ export function ChatComposerDock({
       const rightState = right >= 64 ? 'available' : 'hidden';
       if (dock.dataset.widgetLeft !== leftState) dock.dataset.widgetLeft = leftState;
       if (dock.dataset.widgetRight !== rightState) dock.dataset.widgetRight = rightState;
+      // Use unscaled CSS sizes so pane transforms don't affect the single-line height.
+      const area = dock.querySelector<HTMLElement>('[data-appearance-part="composer"]');
+      const input = area?.querySelector('textarea');
+      if (area && input?.parentElement && (left >= 64 || right >= 64)) {
+        const style = getComputedStyle(input);
+        const line = parseFloat(style.lineHeight) + parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
+        const single = Math.max(parseFloat(style.minHeight), line);
+        const extra = Math.max(0, parseFloat(getComputedStyle(input.parentElement).height) - single);
+        const height = parseFloat(getComputedStyle(area).height) - extra;
+        if (height > 0) dock.style.setProperty('--widget-side-height', height + 'px');
+      }
       if (mode === 'docked') return;
       const height = dock.offsetHeight + 'px';
       if (height === previous) return;

@@ -24,7 +24,7 @@ import { APPEARANCE_PARTS } from './appearance-styles';
 
 const WORKSPACE_FILES = `For a new project, design an original solution from the user's brief. Start only from the built-in template below. Do not browse, read, copy or imitate the user's themes, shells or drafts unless the user explicitly requests it. This includes the active project. Use the SDK docs and bundled examples for API reference only.
 
-Unless the user explicitly asks, never search for or inspect the Chatter installation, processes, application source or build files, including via shell commands. If the documented styling API or SDK cannot do something, explain the limitation and offer a supported alternative.
+Unless the user explicitly asks, never search for or inspect the Chatter installation, processes, application source or build files, including via shell commands. Never reverse engineer Chatter to fill gaps in the documentation. A request to create, fix or test a project does not authorize inspecting Chatter itself. If the docs are incomplete or contradict what you observe in inspect_ui, tell the user exactly what is missing or inconsistent. Give a short example with expected and observed behavior so the developer can reproduce and fix it. Distinguish undocumented behavior from a confirmed API limitation. Offer a documented alternative if available.
 
 For images, use files the user provided for this task or search the web for existing images. Do not use generate_image or any other image generator unless the user explicitly asks you to generate images. A request to add a wallpaper or illustration alone does not count. If the search fails, ask before generating.
 

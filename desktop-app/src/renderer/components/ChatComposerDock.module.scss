@@ -38,8 +38,8 @@
 // The side surfaces occupy only the gutters already reserved by the composer.
 .widgetSide {
   position: absolute;
-  inset-block: 0;
-  min-height: 0;
+  bottom: 0;
+  height: var(--widget-side-height, 100%);
   pointer-events: auto;
 }
 .widgetLeft {

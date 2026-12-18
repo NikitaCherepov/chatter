@@ -1,19 +1,13 @@
-@use '../styles/appearance';
-
 .action {
-  :global([data-appearance-panels]) &[open] {
-    @include appearance.scope(panel);
-    background: var(--material-panels-opaque, var(--bg-primary));
-  }
   width: min(100%, 360px);
   min-width: 0;
   overflow: hidden;
   border: 1px solid var(--border-light);
   border-radius: var(--appearance-radius, 9px);
-  background: var(--bg-primary);
+  background: var(--bg-bubble);
   color: var(--text-body);
   font-size: calc(12px * var(--appearance-ui-scale, 1));
-  &:not([open]) { background: var(--bg-bubble); }
+  text-shadow: none;
   summary {
     display: flex;
     align-items: center;
