@@ -70,7 +70,7 @@ import { mcpErrorResult } from './mcp/errors.js';
 import { localSkillTools, readLocalSkill, manageLocalSkills } from './tools/local-skills.js';
 import { getModularTool, modularToolDefinitions, desktopToolDefinitions } from './tools/registry.js';
 import { buildDescribeImageTool } from './tools/images/describe-image.js';
-import { buildToolImageMessage, type DirectToolImage } from './tools/image-input.js';
+import { buildToolImageMessage, type DirectToolImage, type ImageView } from './tools/image-input.js';
 import { getContextSummary, getContextSnapshot, saveCompactedContext, contextSourceFingerprint, deleteContextSummary, type ContextSummaryDto } from './context-summary.js';
 import { compactContext, contextWindowTokens, isContextOverflow, summaryMessage, closeInterruptedTools, type ContextHistory } from './context-compaction.js';
 
@@ -171,7 +171,7 @@ export type ToolIteration = {
   content: string;
   tool_calls: Array<{ id?: string; name: string; arguments: any }>;
   /** Full runTool results для каждого tool_call этой итерации. */
-  results: Array<{ id?: string; name: string; content: string; assessment?: ActionAssessment; output_id?: string; console_tail?: ConsoleTail; browser_id?: string }>;
+  results: Array<{ id?: string; name: string; content: string; assessment?: ActionAssessment; output_id?: string; console_tail?: ConsoleTail; image_views?: ImageView[]; browser_id?: string }>;
   /** true for the final iteration без tool_calls (только текстовый ответ). */
   is_final?: boolean;
 };
@@ -4207,12 +4207,13 @@ const getTaskByUserAndId = (userId: number, taskId: number) => db.prepare(`
   WHERE user_id = ? AND id = ?
 `).get(userId, taskId) as { id: number; status: string } | undefined;
 
-type AgentToolActivity = { id: string; name: string; arguments: string; running: boolean; result_preview?: string; assessment?: ActionAssessment; output_id?: string };
+type AgentToolActivity = { image_views?: ImageView[]; id: string; name: string; arguments: string; running: boolean; result_preview?: string; assessment?: ActionAssessment; output_id?: string };
 
 type BackgroundToolContext = {
   browserAgent?: { key: string; chatId?: number; name?: string; callId: string };
   toolCallId?: string;
   outputId?: string;
+  onImageViews?: (views: ImageView[]) => Promise<void>;
   saveConsoleTail?: (value: ConsoleTail) => void;
   background?: {
     viewId?: string;
@@ -4371,10 +4372,11 @@ const runToolImplementation = async (user: UserRecord, timezoneOffset: number, t
       userImages,
       currentModelSupportsVision: subagentExtra?.currentModelSupportsVision,
       directImageSink: subagentExtra?.directImageSink,
+      onImageViews: subagentExtra?.onImageViews,
       readLocalImage: subagentExtra?.availableToolDefs?.some(tool => tool.function?.name === 'read_file')
-        ? async filePath => {
+        ? async (filePath, crop) => {
           const { getPcCommandsSettings } = await import('./pc-commands.js');
-          return readDesktopFile(user.id, { file_path: filePath, format: 'image' }, {
+          return readDesktopFile(user.id, { file_path: filePath, format: 'image', ...(crop && { crop }) }, {
             allowWithoutConfirmation: getPcCommandsSettings(user.id).file_read_enabled,
             autoRejectHitl, signal, onDesktopAction: subagentExtra?.onDesktopAction,
             waitForApproval: promise => waitForHitlConfirmation(user.id, promise),
@@ -7603,7 +7605,7 @@ const sendMessageThroughAiInternal = async (
     userAttachments?: MessageAttachment[] | null;
     onIntermediateMessage?: (text: string, accumulatedContent: string, speech?: string) => Promise<void> | void;
     onStateChange?: (state: DisplayStatePayload) => Promise<void> | void;
-    onToolCall?: (call: { id: string; name: string; arguments: any; result_preview?: string; assessment?: ActionAssessment; running: boolean; agent_tools?: AgentToolActivity[] }) => Promise<void> | void;
+    onToolCall?: (call: { id: string; name: string; arguments: any; result_preview?: string; assessment?: ActionAssessment; running: boolean; image_views?: ImageView[]; agent_tools?: AgentToolActivity[] }) => Promise<void> | void;
     onBackgroundSubagentTrace?: (update: { message_id?: number; variant_index?: number; trace: SubagentTraceEntry }) => void;
     onToolStatus?: (text: string) => Promise<void> | void;
     onMapUpdate?: (data: MapUpdatePayload) => Promise<void> | void;
@@ -8145,7 +8147,7 @@ const sendMessageThroughAiInternal = async (
   let streamReasoningBuffer = '';
   let finalAnswer = '';
   const reasoningParts: string[] = [];
-  const toolCallsHistory: Array<{ id?: string; name: string; arguments: any; result_preview?: string; assessment?: ActionAssessment }> = [];
+  const toolCallsHistory: Array<{ image_views?: ImageView[]; id?: string; name: string; arguments: any; result_preview?: string; assessment?: ActionAssessment }> = [];
   const iterations: ToolIteration[] = [];
   const toolUserMessages: string[] = [];
   const generatedImages: Array<{ image_base64: string; image_url?: string; prompt_used: string }> = [];
@@ -9076,6 +9078,7 @@ let escalatedToPro = false;
 
 type ExecutedToolCall = {
   browserId?: string;
+  imageViews?: ImageView[];
   consoleTail?: ConsoleTail;
   outputId?: string;
   toolCall: any;
@@ -9092,6 +9095,7 @@ const runOneToolCall = async (toolCall: any, emitStatus = true): Promise<Execute
 
   const toolName = `${toolCall.function?.name || ''}`;
   let consoleTail: ConsoleTail | undefined;
+  let imageViews: ImageView[] | undefined;
   const liveCall = { id: toolCall.id || `live-${++liveToolSequence}`, name: toolName,
     browser_id: toolName === 'browser_control' ? randomUUID() : undefined,
     output_id: safeOnToolCall ? commandOutputId(toolName) : undefined,
@@ -9149,6 +9153,10 @@ const runOneToolCall = async (toolCall: any, emitStatus = true): Promise<Execute
             key: browserKey ??= randomUUID(), chatId: chatId || undefined, callId: liveCall.browser_id ?? liveCall.id,
           } : undefined,
           outputId: liveCall.output_id,
+          onImageViews: async views => {
+            imageViews = views;
+            await safeOnToolCall?.({ ...liveCall, image_views: views });
+          },
           saveConsoleTail: value => { consoleTail = value; },
           onBackgroundSubagentTrace: acceptBackgroundTrace,
           originMessageCursor: userMessageCursor,
@@ -9229,9 +9237,9 @@ const runOneToolCall = async (toolCall: any, emitStatus = true): Promise<Execute
   const separated = separateCommandAssessment(toolName, toolContent);
   toolContent = separated.content;
   const assessment = separated.assessment;
-  if (safeOnToolCall) await safeOnToolCall({ ...liveCall, running: false, assessment, agent_tools: agentTools.size ? [...agentTools.values()] : undefined, result_preview: formatToolResultPreview(toolContent) });
+  if (safeOnToolCall) await safeOnToolCall({ ...liveCall, running: false, image_views: imageViews, assessment, agent_tools: agentTools.size ? [...agentTools.values()] : undefined, result_preview: formatToolResultPreview(toolContent) });
   return { toolCall, toolName, toolContent, assessment, directImages: directImageSink.items,
-    outputId: liveCall.output_id, consoleTail, browserId: liveCall.browser_id };
+    outputId: liveCall.output_id, consoleTail, browserId: liveCall.browser_id, imageViews };
 };
 
 const applyExecutedToolCall = (executed: ExecutedToolCall) => {
@@ -9243,7 +9251,7 @@ const applyExecutedToolCall = (executed: ExecutedToolCall) => {
     const historyEntry = [...toolCallsHistory]
       .reverse()
       .find(t => (toolCall.id && t.id === toolCall.id) || (!toolCall.id && t.name === toolName && !t.result_preview));
-    if (historyEntry) { historyEntry.result_preview = resultPreview; historyEntry.assessment = assessment; }
+    if (historyEntry) { historyEntry.result_preview = resultPreview; historyEntry.assessment = assessment; historyEntry.image_views = executed.imageViews; }
   }
 
   // Save the full tool result in the iteration trace (for correct unwinding
@@ -9252,7 +9260,7 @@ const applyExecutedToolCall = (executed: ExecutedToolCall) => {
     ? modelContent.slice(0, TOOL_RESULT_FULL_MAX) + `\\n\\n[...result truncated, total ${modelContent.length} characters]`
     : modelContent;
   currentIteration.results.push({ id: toolCall.id, name: toolName, content: fullResultContent, assessment,
-    output_id: executed.outputId, console_tail: executed.consoleTail, browser_id: executed.browserId });
+    output_id: executed.outputId, console_tail: executed.consoleTail, browser_id: executed.browserId, image_views: executed.imageViews });
 
   currentMessages.push({
     role: 'tool',

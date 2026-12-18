@@ -2,8 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { isDesktopOnline, sendIpcToDesktop, sendToDesktop } from '../ws-clients.js';
 import { registerPendingPcConfirmation, deletePendingPcConfirmation } from './pc-command-confirmations.js';
 import type { DesktopActionPayload } from '../types.js';
+import type { ImageCrop } from './tools/image-input.js';
 
-export type DesktopFileRead = { file_path: string; format?: 'image'; start_line?: number; max_lines?: number; line_numbers?: boolean };
+export type DesktopFileRead = { file_path: string; crop?: ImageCrop; format?: 'image'; start_line?: number; max_lines?: number; line_numbers?: boolean };
 
 /** Text and image reads share the same PC setting and confirmation card. */
 export async function readDesktopFile(userId: number, payload: DesktopFileRead, options: {

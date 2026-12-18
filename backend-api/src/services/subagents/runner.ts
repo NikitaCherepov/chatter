@@ -19,7 +19,7 @@ import { sendToDesktop } from '../../ws-clients.js';
 import { separateCommandAssessment, toolContentForModel } from '../command-assessment-result.js';
 import { commandOutputId } from '../command-output.js';
 import type { ActionAssessment } from '../action-assessment.js';
-import { buildToolImageMessage, type DirectToolImage } from '../tools/image-input.js';
+import { buildToolImageMessage, type DirectToolImage, type ImageView } from '../tools/image-input.js';
 import { imageToolSchema } from '../tools/images/tool-schema.js';
 import { getSubagent, RegisteredSubagent } from './registry.js';
 import { hasBackendTranslation, translateForLanguage } from '../../i18n/index.js';
@@ -56,6 +56,7 @@ type SubagentExtra = {
   onDesktopAction?: (action: any) => Promise<void> | void;
   availableToolDefs?: any[];
   currentModelSupportsVision?: boolean;
+  onImageViews?: SubagentContext['onImageViews'];
   directImageSink?: { items: DirectToolImage[] };
   attachmentReadContext?: SubagentContext['attachmentReadContext'];
 };
@@ -402,9 +403,9 @@ export async function runSubagent(params: RunSubagentParams): Promise<SubagentRe
     // Run that batch concurrently, while preserving tool-result order. Other
     // tools remain sequential because they may be stateful or dependent.
     const reportActivity = async (index: number, name: string, args: string,
-      { outputId, result, assessment }: { outputId?: string; result?: string; assessment?: ActionAssessment } = {}) => {
+      { outputId, result, assessment, imageViews }: { imageViews?: ImageView[]; outputId?: string; result?: string; assessment?: ActionAssessment } = {}) => {
       await ctx.onToolActivity?.({
-        output_id: outputId,
+        output_id: outputId, image_views: imageViews,
         id: name === 'browser_control' ? `${browserKey}:${currentIteration.step}:${index}` : `${currentIteration.step}:${index}`,
         name, arguments: args, running: result === undefined,
         result_preview: result === undefined ? undefined : truncateToolResult(result),
@@ -470,6 +471,11 @@ export async function runSubagent(params: RunSubagentParams): Promise<SubagentRe
 
 
       const activityIndex = currentIteration.tool_calls.length;
+      let imageViews: ImageView[] | undefined;
+      const onImageViews = async (views: ImageView[]) => {
+        imageViews = views;
+        await reportActivity(activityIndex, toolName, argsRaw, { imageViews });
+      };
       const outputId = ctx.onToolActivity ? commandOutputId(toolName) : undefined;
       if (toolName === 'browser_control') browserKey ??= randomUUID();
       await reportActivity(activityIndex, toolName, argsRaw, { outputId });
@@ -487,7 +493,7 @@ export async function runSubagent(params: RunSubagentParams): Promise<SubagentRe
         try {
           const parsedArgs = JSON.parse(argsRaw);
           // Inject subagent context and the executing model’s image capabilities.
-          const ctxForTool = { ...ctx, subagentContext: context, currentModelSupportsVision: supportsVision, directImageSink };
+          const ctxForTool = { ...ctx, subagentContext: context, currentModelSupportsVision: supportsVision, directImageSink, onImageViews };
           toolContent = await _withAbort(
             directTool.handler(parsedArgs, ctxForTool),
             ctx.signal,
@@ -542,7 +548,7 @@ export async function runSubagent(params: RunSubagentParams): Promise<SubagentRe
                 onVisionUsageCall: ctx.onVisionUsageCall,
                 availableToolDefs: ctx.runtimeToolDefs,
                 currentModelSupportsVision: supportsVision,
-                directImageSink,
+                directImageSink, onImageViews,
                 attachmentReadContext: ctx.attachmentReadContext && {
                   ...ctx.attachmentReadContext,
                   getLatestPromptTokens: () => usageCalls.at(-1)?.prompt_tokens,
@@ -581,7 +587,7 @@ export async function runSubagent(params: RunSubagentParams): Promise<SubagentRe
 
 
 
-      await reportActivity(activityIndex, toolName, argsRaw, { outputId, result: toolContent, assessment });
+      await reportActivity(activityIndex, toolName, argsRaw, { outputId, result: toolContent, assessment, imageViews });
 
       // Record flat history
       let parsedArgs: any;
@@ -595,7 +601,7 @@ export async function runSubagent(params: RunSubagentParams): Promise<SubagentRe
         currentIteration.tool_calls.push({ id: toolCall.id, name: toolName, arguments: { _raw: argsRaw } });
       }
       currentIteration.results.push({ id: toolCall.id, name: toolName, content: truncateToolResult(toolContentForModel(toolName, toolContent)),
-        assessment, output_id: outputId,
+        assessment, output_id: outputId, image_views: imageViews,
         browser_id: toolName === 'browser_control' ? `${browserKey}:${currentIteration.step}:${activityIndex}` : undefined });
 
       // Push tool result to messages

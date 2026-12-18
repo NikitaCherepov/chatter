@@ -15,6 +15,7 @@ import { PaneControls } from './ChatWindows';
 import { Icon } from './Icon';
 import { Loader } from './Loader';
 import { SegmentedControl } from './SegmentedControl';
+import { ImageInspection } from './ImageInspection';
 import { ToolDetails, ToolIcon } from './ToolActivity';
 import { AgentWork } from './WorkLog';
 import { BrowserActivity } from './BrowserPane';
@@ -145,6 +146,7 @@ function ActionDetail({ action, chatId }: { action: Action; chatId: number }) {
   const details = <ToolDetails call={call} />;
   return <article className={s.detail}>
     <strong className={s.heading}><ActionTitle action={action} /></strong>
+    <ImageInspection call={call} />
     {row.description && <div className={s.text}>{row.description}</div>}
     {source === 'browser' && call.browser_id && <BrowserActivity chatId={chatId} callId={call.browser_id} />}
     {source && call.running && !call.browser_id && <BrowserPreview source={source} chatId={chatId} />}

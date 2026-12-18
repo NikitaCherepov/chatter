@@ -216,7 +216,13 @@ try {
       assert(captureWindows.every(w=>w.isDestroyed()));
       const {readLocalImage}=req(repo+'/src/main/local-image.ts');
       const imagePath=path.join(__dirname,'local.png');fs.writeFileSync(imagePath,Buffer.from(captures[3].screenshot_base64,'base64'));
-      assert.equal((await readLocalImage(imagePath)).mime_type,'image/png');
+      const fileBytes = Buffer.from((await readLocalImage(imagePath)).source).toString('base64');
+      await see('import("/lib/imageCompression.ts").then(m=>{ window.inspectImage = crop => m.prepareImageForInspection(Uint8Array.from(atob("'+fileBytes+'"), c=>c.charCodeAt(0)).buffer, crop) })');
+      const region = await see('window.inspectImage({ x: 1, y: 1, width: 5, height: 7 })');
+      assert.equal(region.mime_type, 'image/png');
+      assert.deepEqual([region.width, region.height], [5, 7]);
+      assert(region.overview_base64 && region.original.width > 5);
+      await assert.rejects(()=>see('window.inspectImage({ x: '+region.original.width+', y: 0, width: 1, height: 1 })'), /crop_out_of_bounds/);
       await assert.rejects(()=>readLocalImage('relative.png'),/absolute_image_path_required/);
       fs.writeFileSync(imagePath,'not an image');await assert.rejects(()=>readLocalImage(imagePath),/unsupported_image_format/);
       console.log('PASS Electron isolated widget capture: all four corner pixels at 80/100/125/150% owner zoom, no modal interference, SDK requests, no apply, cancellation and cleanup');

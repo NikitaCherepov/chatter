@@ -5,6 +5,7 @@
  * a restricted set of tools, and a single task delegated by the main Chatter agent.
  */
 
+import type { ImageView } from '../tools/image-input.js';
 import type { MessageUsage, TokenUsageCall } from '../../types.js';
 import type { ActionAssessment } from '../action-assessment.js';
 import type { AttachmentReadContext } from '../chat-attachments.js';
@@ -17,7 +18,7 @@ export type SubagentTool = Tool<SubagentContext>;
 
 /** Context passed into every subagent run — mirrors the relevant parts of the main agent context. */
 export interface SubagentContext extends ToolContext {
-  onToolActivity?: (call: { id: string; name: string; arguments: string; running: boolean; result_preview?: string; assessment?: ActionAssessment; output_id?: string }) => Promise<void> | void;
+  onToolActivity?: (call: { image_views?: ImageView[]; id: string; name: string; arguments: string; running: boolean; result_preview?: string; assessment?: ActionAssessment; output_id?: string }) => Promise<void> | void;
   isDesktop: boolean;
   activeMacros?: Array<{ id: number; title: string; description?: string; commands: string[]; pinned?: boolean; return_output?: boolean }>;
   autoRejectHitl?: boolean;
@@ -67,7 +68,7 @@ export interface SubagentIteration {
   /** Tool calls на этой итерации. */
   tool_calls: Array<{ id?: string; name: string; arguments: any }>;
   /** Полные результаты для каждого tool_call этой итерации. */
-  results: Array<{ id?: string; name: string; content: string; assessment?: ActionAssessment; output_id?: string; browser_id?: string }>;
+  results: Array<{ id?: string; name: string; content: string; assessment?: ActionAssessment; output_id?: string; browser_id?: string; image_views?: ImageView[] }>;
   /** true у финальной итерации без tool_calls (только текстовый ответ). */
   is_final?: boolean;
 }

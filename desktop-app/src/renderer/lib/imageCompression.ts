@@ -39,6 +39,41 @@ const canvasToBlob = (
   );
 });
 
+type ImageRegion = { x: number; y: number; width: number; height: number };
+
+async function renderRegion(bitmap: ImageBitmap, rect: ImageRegion, limit: number) {
+  const scale = Math.min(1, limit / Math.max(rect.width, rect.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(rect.width * scale));
+  canvas.height = Math.max(1, Math.round(rect.height * scale));
+  const context = canvas.getContext('2d');
+  if (!context) throw Error('image_canvas_unavailable');
+  context.imageSmoothingQuality = 'high';
+  context.drawImage(bitmap, rect.x, rect.y, rect.width, rect.height, 0, 0, canvas.width, canvas.height);
+  return { width: canvas.width, height: canvas.height, image_base64: await blobToBase64(await canvasToBlob(canvas, 'image/png', 1)) };
+}
+
+/** Decode the approved file once and send only rendered pixels, never the original file or its metadata. */
+export async function prepareImageForInspection(source: ArrayBuffer, crop?: ImageRegion) {
+  const bitmap = await createImageBitmap(new Blob([source]));
+  try {
+    const original = { width: bitmap.width, height: bitmap.height };
+    if (original.width * original.height > 64 * 1024 * 1024) throw Error('image_dimensions_too_large');
+    const full = { x: 0, y: 0, ...original };
+    if (crop) {
+      const { x, y, width, height } = crop;
+      if (![x, y, width, height].every(Number.isSafeInteger) || x < 0 || y < 0 || width < 1 || height < 1
+        || x + width > original.width || y + height > original.height)
+        throw Error(`crop_out_of_bounds (original: ${original.width}x${original.height})`);
+    }
+    const image = await renderRegion(bitmap, crop ?? full, MAX_IMAGE_DIMENSION);
+    const overview = crop ? await renderRegion(bitmap, full, 720) : undefined;
+    return { ...image, mime_type: 'image/png', original, crop, overview_base64: overview?.image_base64 };
+  } finally {
+    bitmap.close();
+  }
+}
+
 export async function prepareImageForUpload(file: File): Promise<PreparedImage> {
   if (file.size > MAX_SOURCE_IMAGE_BYTES) {
     throw new Error('image_source_too_large');

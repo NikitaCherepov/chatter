@@ -1,9 +1,11 @@
+import type { ImageCrop } from '../image-input.js';
 import type { ToolContext } from '../types.js';
 
 export type InspectionImage = { base64: string; mimeType: string; label?: string; localUrl?: string };
 
 /** Shared delivery for approved images: pixels to this model, or the configured vision helper. */
-export async function inspectImages(images: InspectionImage[], question: string, imageMode: unknown, context: ToolContext) {
+export async function inspectImages(images: InspectionImage[], question: string, imageMode: unknown, context: ToolContext,
+  options?: { crop?: ImageCrop; prepared: (images: Array<InspectionImage & { width: number; height: number }>) => Promise<void> }) {
   if (!images.length) throw Error('invalid_image_count');
   if (imageMode !== undefined && !['auto', 'direct', 'description'].includes(String(imageMode))) throw Error('invalid_image_mode');
   const direct = imageMode === 'direct' || imageMode !== 'description' && context.currentModelSupportsVision;
@@ -17,11 +19,18 @@ export async function inspectImages(images: InspectionImage[], question: string,
     const decoder = sharp(bytes, { limitInputPixels: 64 * 1024 * 1024, animated: false });
     const metadata = await decoder.metadata();
     if (!['png', 'jpeg', 'webp', 'gif', 'avif', 'heif', 'tiff', 'bmp'].includes(metadata.format ?? '')) throw Error('unsupported_image_format');
-    if (['png', 'jpeg', 'webp'].includes(metadata.format!) && !metadata.orientation && Math.max(metadata.width ?? 0, metadata.height ?? 0) <= 2048)
-      return { ...image, mimeType: metadata.format === 'jpeg' ? 'image/jpeg' : `image/${metadata.format}` };
-    const buffer = await decoder.rotate().resize({ width: 2048, height: 2048, fit: 'inside', withoutEnlargement: true }).png().toBuffer();
-    return { ...image, base64: buffer.toString('base64'), mimeType: 'image/png' };
+    const { width, height } = metadata.autoOrient;
+    const crop = options?.crop;
+    if (crop && (crop.x + crop.width > width || crop.y + crop.height > height))
+      throw Error(`crop_out_of_bounds (original: ${width}x${height})`);
+    if (!crop && ['png', 'jpeg', 'webp'].includes(metadata.format!) && !metadata.orientation && Math.max(metadata.width ?? 0, metadata.height ?? 0) <= 2048)
+      return { ...image, width, height, mimeType: metadata.format === 'jpeg' ? 'image/jpeg' : `image/${metadata.format}` };
+    decoder.autoOrient();
+    if (crop) decoder.extract({ left: crop.x, top: crop.y, width: crop.width, height: crop.height });
+    const buffer = await decoder.resize({ width: 2048, height: 2048, fit: 'inside', withoutEnlargement: true }).png().toBuffer();
+    return { ...image, width, height, base64: buffer.toString('base64'), mimeType: 'image/png' };
   }));
+  await options?.prepared(normalized);
   const instruction = question;
   if (direct) {
     context.directImageSink!.items.push(...normalized.map(image => ({ base64: image.base64, mimeType: image.mimeType,

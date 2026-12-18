@@ -80,7 +80,7 @@ const WorkLogEntry = memo(function WorkLogEntry({ step, trace, agentName, task, 
   LogRows['rows'][number] & RowOptions & { active: boolean; deferMount: boolean }) {
   // Commands can have multiline descriptions, agents their own live output.
   const simple = step.type === 'tool' && !trace && task === undefined
-    && step.call.name !== 'execute_pc_command' && step.call.name !== 'execute_ssh_command';
+    && !step.call.image_views?.length && step.call.name !== 'execute_pc_command' && step.call.name !== 'execute_ssh_command';
   // ToolActivity stacks the label and target below 560px.
   return <VirtualRow className={s.entry} revision={trace ?? step} deferAtWidth={deferMount && simple ? 560 : undefined}
     keepMounted={active || (step.type === 'tool' && step.call.running)}>
@@ -127,7 +127,7 @@ export function AgentWork({ trace, agentName, showTokens, call, task, expanded =
             const result = call.id
               ? iteration.results?.find(item => item.id === call.id)
               : iteration.results?.[callIndex];
-            return <ToolActivityCall key={call.id ?? callIndex} call={{ ...call, result_preview: result?.content, assessment: result?.assessment, output_id: result?.output_id }} />;
+            return <ToolActivityCall key={call.id ?? callIndex} call={{ ...call, result_preview: result?.content, image_views: result?.image_views, assessment: result?.assessment, output_id: result?.output_id }} />;
           })}
         </div>)}
         {trace?.answer && <div><strong>{t('chat.message.answer')}</strong><MarkdownRenderer content={trace.answer} /></div>}

@@ -15,6 +15,7 @@ import {
   detachImageUrlFromEntity,
   getMediaAssetByFilename,
 } from './media-assets.js';
+import type { ImageView } from './tools/image-input.js';
 import type { ToolIteration } from './ai.js';
 import { countTokens, countMessageTokens, countToolCallTokens, countToolResultTokens } from './tokenizer.js';
 import { buildBaseSystemPromptForUser } from './system-prompt.js';
@@ -1450,7 +1451,7 @@ const messageRowToDto = (row: any): MessageDto => {
         //   - Новый (trace):     [{ step, content, tool_calls, results, is_final? }, ...]
         // Новый разворачиваем обратно в плоский массив для UI popover.
         if (Array.isArray(raw) && raw.length > 0 && raw[0] && typeof raw[0].step === 'number') {
-          const flat: Array<{ id?: string; name: string; arguments: any; result_preview?: string; assessment?: ActionAssessment }> = [];
+          const flat: Array<{ image_views?: ImageView[]; id?: string; name: string; arguments: any; result_preview?: string; assessment?: ActionAssessment }> = [];
           for (const iter of raw as ToolIteration[]) {
             const calls = Array.isArray(iter.tool_calls) ? iter.tool_calls : [];
             const results = Array.isArray(iter.results) ? iter.results : [];
@@ -1464,6 +1465,7 @@ const messageRowToDto = (row: any): MessageDto => {
                 arguments: tc.arguments,
                 // result_preview обрезаем так же, как formatToolResultPreview в ai.ts
                 result_preview: separated.content ? separated.content.slice(0, 250) : undefined,
+                ...(r?.image_views && { image_views: r.image_views }),
                 assessment: r?.assessment ?? separated.assessment,
               });
             }

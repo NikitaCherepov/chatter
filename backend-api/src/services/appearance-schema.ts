@@ -446,7 +446,7 @@ export default function Composer({state}){
   },
   version: 1,
   fonts: APPEARANCE_FONTS,
-  customFont: 'Installed font names fall back on other devices. For portable native themes add fonts: {"Night Type":"assets/night.woff2"} to theme.json. Use that exact family in typography or styles.css. TTF, WOFF and WOFF2 only. Include only redistributable fonts and keep their license in README.md.',
+  customFont: 'Installed font names fall back on other devices. For portable native themes add fonts: {"Night Type":"assets/night.woff2"} to theme.json. Use that exact family in typography or styles.css. TTF, WOFF and WOFF2 only.',
   colors:
     'Six-digit hex. light/dark each contain background (application shell), text and accent. Optional surface colors panels, header, composer and settings; optional chat colors the solid conversation backdrop. Omit optional colors for automatic legacy behavior. Text contrast adapts independently in each region.',
   paletteExample: {

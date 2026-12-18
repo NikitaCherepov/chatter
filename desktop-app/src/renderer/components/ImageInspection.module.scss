@@ -1,0 +1,60 @@
+.views {
+  display: flex; flex-wrap: wrap; gap: 8px; max-width: 100%;
+  &:not(:empty) { margin-top: 6px; }
+}
+.view {
+  display: block; min-width: 0; width: min(100%, 340px); padding: 0;
+  overflow: hidden; border: 1px solid var(--border-light); border-radius: var(--appearance-radius, 9px);
+  background: var(--bg-bubble); color: var(--text-secondary);
+  &:enabled { cursor: zoom-out; }
+  &[data-overview="true"] { cursor: zoom-in; }
+}
+.stage, .region {
+  display: grid; place-items: center; position: relative; overflow: hidden;
+  img { position: absolute; width: 100%; height: 100%; max-width: none; max-height: none; user-select: none; }
+}
+.stage {
+  background: #101923;
+  &::after {
+    content: ''; position: absolute; inset: 0 0 auto; height: 1px;
+    background: #a1ffef; box-shadow: 0 0 10px 2px #52efde85; opacity: 0;
+  }
+}
+.original { object-fit: contain; }
+.target {
+  position: absolute; z-index: 1; pointer-events: none; opacity: 0;
+  outline: 2px solid #aafff2; box-shadow: 0 0 10px 2px #52efde8a;
+}
+.view[data-overview="true"] .target { opacity: 1; }
+.focus {
+  position: absolute; inset: 0; display: grid; place-items: center;
+  transform: var(--from);
+}
+.region {
+  box-shadow: 0 0 0 1px #b5fff8, 0 0 12px #00ffd580, 0 0 0 100vmax #031320b0;
+  &::after {
+    content: ''; position: absolute; inset: 0; border: 3px solid #aafff2;
+    mask: linear-gradient(#000 0 0) top left, linear-gradient(#000 0 0) top right,
+          linear-gradient(#000 0 0) bottom left, linear-gradient(#000 0 0) bottom right;
+    mask-repeat: no-repeat; mask-size: 15px 15px;
+  }
+}
+.meta {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  padding: 7px 10px; gap: 4px; font: 11px/1.35 var(--appearance-code-font, monospace);
+  strong { color: var(--text-primary); }
+}
+.view[data-overview="false"] .focus { transform: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .view[data-loaded="true"] .stage::after { animation: scan 720ms ease-in-out; }
+  .view[data-overview="false"] .focus { animation: magnify 1.65s cubic-bezier(.22,.7,.21,1); }
+  .focus { transition: transform .32s ease; }
+  .view[data-overview="false"] .target { animation: lock 1.65s ease; }
+  @keyframes lock { 15%, 62% { opacity: 0; } 28%, 57% { opacity: 1; } }
+  @keyframes scan { 10%, 80% { opacity: .8; } to { top: 100%; } }
+  @keyframes magnify {
+    0%, 15% { opacity: 0; transform: var(--from); }
+    30%, 57% { opacity: 1; transform: var(--from); }
+    100% { transform: none; }
+  }
+}

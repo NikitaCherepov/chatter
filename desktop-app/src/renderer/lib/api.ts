@@ -452,14 +452,18 @@ export type MessageUsage = {
 
 export type WorkLogStep = { type: 'message' | 'activity'; text: string } | { type: 'tool'; call: ToolCall };
 
-export type ToolCall = { assessment?: import('./auto-confirmation-service').CommandAssessment; agent_tools?: ToolCall[]; running?: boolean; id?: string; output_id?: string; browser_id?: string; name: string; arguments: any; result_preview?: string };
+export type ImageView = {
+  url: string; width: number; height: number; detail_url?: string; detail_expires_at?: number; expires_at?: number;
+  crop?: { x: number; y: number; width: number; height: number };
+};
+export type ToolCall = { image_views?: ImageView[]; assessment?: import('./auto-confirmation-service').CommandAssessment; agent_tools?: ToolCall[]; running?: boolean; id?: string; output_id?: string; browser_id?: string; name: string; arguments: any; result_preview?: string };
 
 /** Полный trace ad-hoc субагента — для UI-блока «Сабагенты». */
 export type SubagentIteration = {
   step: number;
   content: string;
   tool_calls: Array<{ id?: string; name: string; arguments: any }>;
-  results: Array<{ id?: string; name: string; content: string; assessment?: import('./auto-confirmation-service').CommandAssessment; output_id?: string; browser_id?: string }>;
+  results: Array<{ id?: string; name: string; content: string; assessment?: import('./auto-confirmation-service').CommandAssessment; output_id?: string; browser_id?: string; image_views?: ImageView[] }>;
   is_final?: boolean;
 };
 
@@ -2157,7 +2161,11 @@ async function handleExecuteIpc(msg: { request_id: string; ipc_type: string; pay
     } else if (ipc_type === 'visual_click') {
       result = await (window as any).electronAPI?.visualClick(payload);
     } else if (ipc_type === 'read_file') {
-      result = await (window as any).electronAPI?.readFile(payload);
+      result = await window.electronAPI?.readFile(payload);
+      if (scopedImageRead && result?.source) {
+        const { prepareImageForInspection } = await import('./imageCompression');
+        result = await prepareImageForInspection(result.source, payload.crop);
+      }
     } else if (ipc_type === 'search_file_keywords') {
       result = await (window as any).electronAPI?.searchFileKeywords(payload);
     } else if (ipc_type === 'write_file') {

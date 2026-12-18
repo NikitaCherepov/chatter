@@ -1,6 +1,5 @@
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
-import { nativeImage } from 'electron';
 
 /** Called only after the shared PC file-read approval. No shell or network access. */
 export async function readLocalImage(filePath: string) {
@@ -20,12 +19,7 @@ export async function readLocalImage(filePath: string) {
       || bytes.subarray(0, 6).toString() === 'GIF87a' || bytes.subarray(0, 6).toString() === 'GIF89a'
       || bytes.subarray(0, 4).toString() === 'RIFF' && bytes.subarray(8, 12).toString() === 'WEBP';
     if (!raster) throw Error('unsupported_image_format');
-    let image = nativeImage.createFromBuffer(bytes);
-    if (image.isEmpty()) throw Error('invalid_image');
-    const size = image.getSize();
-    if (size.width * size.height > 64 * 1024 * 1024) throw Error('image_dimensions_too_large');
-    const scale = Math.min(1, 2048 / Math.max(size.width, size.height));
-    if (scale < 1) image = image.resize({ width: Math.max(1, Math.round(size.width * scale)), height: Math.max(1, Math.round(size.height * scale)) });
-    return { image_base64: image.toPNG().toString('base64'), mime_type: 'image/png', ...image.getSize() };
+    // Decode in the trusted renderer so EXIF orientation matches displayed images.
+    return { source: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytesRead) };
   } finally { await file.close(); }
 }

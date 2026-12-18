@@ -1,3 +1,4 @@
+import type { ImageView } from './tools/image-input.js';
 import { createHash } from 'node:crypto';
 import { separateCommandAssessment } from './command-assessment-result.js';
 import type { ActionAssessment } from './action-assessment.js';
@@ -13,7 +14,7 @@ export function getIntermediateMessages(trace: unknown): string[] {
 
 export type WorkLogEntry =
   | { type: 'message'; text: string }
-  | { type: 'tool'; call: { id?: string; name: string; arguments: any; result_preview?: string; assessment?: ActionAssessment; output_id?: string; browser_id?: string } }
+  | { type: 'tool'; call: { id?: string; name: string; arguments: any; result_preview?: string; assessment?: ActionAssessment; output_id?: string; browser_id?: string; image_views?: ImageView[] } }
   | { type: 'activity'; text: string };
 
 // Replies from before live output have no UUID. Match their saved result across
@@ -39,6 +40,7 @@ export function getWorkLog(trace: unknown): WorkLogEntry[] {
       const separated = separateCommandAssessment(call.name, typeof result?.content === 'string' ? result.content : '');
       entries.push({type:'tool',call:{id:call.id,name:call.name,arguments:call.arguments,
         output_id: savedOutputId(result),
+        ...(result?.image_views ? { image_views: result.image_views } : {}),
         ...(result?.browser_id ? {browser_id:result.browser_id} : {}),
         result_preview:separated.content ? separated.content.slice(0,250) : undefined,
         assessment:result?.assessment ?? separated.assessment}});

@@ -1,5 +1,5 @@
 import type { UserRecord } from '../../types.js';
-import type { DirectToolImage } from './image-input.js';
+import type { DirectToolImage, ImageCrop, ImageView } from './image-input.js';
 
 export interface ToolDefinition {
   type: 'function';
@@ -14,6 +14,11 @@ export interface ToolDefinition {
     };
   };
 }
+
+export type LocalImage = {
+  image_base64: string; mime_type: string;
+  original?: { width: number; height: number }; crop?: ImageCrop; overview_base64?: string;
+};
 
 export interface ToolContext {
   userId: number;
@@ -32,7 +37,8 @@ export interface ToolContext {
   userImages?: Array<{ base64: string; mimeType: string }>;
   currentModelSupportsVision?: boolean;
   /** Shares read_file's PC permission; never reads a path on the server. */
-  readLocalImage?: (filePath: string) => Promise<{ image_base64: string; mime_type: string }>;
+  readLocalImage?: (filePath: string, crop?: ImageCrop) => Promise<LocalImage>;
+  onImageViews?: (views: ImageView[]) => Promise<void> | void;
   directImageSink?: { items: DirectToolImage[] };
   runVisionCompletion?: (request: Record<string, unknown>) => Promise<{
     response?: { choices?: Array<{ message?: { content?: string | null } }> };

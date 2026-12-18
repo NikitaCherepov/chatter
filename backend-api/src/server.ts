@@ -1244,6 +1244,7 @@ app.get('/api/v1/images/:filename', async (req: AuthedRequest, res) => {
     try {
       const sharp = (await import('sharp')).default;
       let pipeline = sharp(filepath, { failOn: 'none', animated: preserveAnimation && !firstFrame });
+      if (firstFrame) pipeline = pipeline.autoOrient();
       if (targetWidth > 0 && targetWidth <= 1920) {
         pipeline = pipeline.resize(targetWidth, targetWidth, { fit: 'inside', withoutEnlargement: true });
       }

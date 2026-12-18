@@ -14,7 +14,7 @@ export const generateImageTool: Tool = {
     type: 'function',
     function: {
       name: 'generate_image',
-      description: 'Generate an image from a text description. Call ONLY if the user directly asks to "draw", "create an image", "generate a picture", etc. If the user writes in a non-English language — translate the prompt to English for better quality, but respond to the user in their language. STRICTLY FORBIDDEN to write JSON with action/actioninput/dalle in the response text — use ONLY the tool call. Supports image-to-image: if the user attached a photo and asks to edit/modify it — include image_url. When useful, show each returned image_url once in the final answer as a Markdown image (plain, layout:side or layout:gallery). Any image not shown inline automatically appears above the answer. Never call attach_file_to_response for a generated image.',
+      description: 'Generate an image from a text description. Call ONLY if the user directly asks to "draw", "create an image", "generate a picture", etc. If the user writes in a non-English language — translate the prompt to English for better quality, but respond to the user in their language. STRICTLY FORBIDDEN to write JSON with action/actioninput/dalle in the response text — use ONLY the tool call. Supports image-to-image: if the user attached a photo and asks to edit/modify it — include image_url. When useful, show each returned image_url once in the final answer as a Markdown image (plain, layout:side or layout:gallery). Any image not shown inline automatically appears above the answer. Generated images are stored on the server. Reuse image_url in describe_image or generate_image. Never search the PC or call attach_file_to_response for them.',
       parameters: {
         type: 'object',
         properties: {
@@ -25,7 +25,7 @@ export const generateImageTool: Tool = {
           image_url: {
             type: 'array',
             items: { type: 'string' },
-            description: 'Image URL(s) from [Attached image N: URL] markers in the current message or chat history. Use for image-to-image generation (editing/modifying the attached photo).'
+            description: 'Exact image_url(s) from generate_image or [Attached image N: URL] markers in the current message or chat history. Use for image-to-image generation (editing/modifying the attached photo).'
           },
           aspect_ratio: {
             type: 'string',
@@ -81,27 +81,27 @@ export const generateImageTool: Tool = {
     // generatedImages side channel; the LLM only gets a textual stub so the
     // context is not flooded with megabytes of base64.
     const generatedImages = context.generatedImages;
+    let saved: import('../../media-assets.js').SavedMediaAsset | undefined;
     if (Array.isArray(generatedImages)) {
-      // Save to disk and get URL
-      let imageUrl: string | undefined;
       try {
         const { saveImageAsset } = await import('../../media-assets.js');
-        const saved = await saveImageAsset({
+        saved = await saveImageAsset({
           userId: user.id,
           data: result.image_base64,
           retention: 'temporary',
           kind: 'generated',
         });
-        imageUrl = saved.url;
       } catch (err) {
         console.error('[generate_image] failed to save generated image to disk:', err);
       }
-      generatedImages.push({ image_base64: result.image_base64, image_url: imageUrl, prompt_used: result.prompt_used });
+      generatedImages.push({ image_base64: result.image_base64, image_url: saved?.url, prompt_used: result.prompt_used });
     }
     return JSON.stringify({
       status: 'success',
-      message: 'Image generated. You may use the exact image_url in a Markdown image in your final answer or let the chat display it automatically. Reuse image_url in generate_image to edit it.',
-      image_url: generatedImages?.[generatedImages.length - 1]?.image_url ?? null,
+      image_url: saved?.url ?? null, width: saved?.width, height: saved?.height,
+      message: saved
+        ? 'Server image, displayed automatically. To inspect, pass this exact image_url to describe_image. To edit, pass [image_url] to generate_image. No PC file, download or shell needed.'
+        : 'No reusable server URL available. This is not a file on the user PC. Do not search for it.',
     });
   },
 };

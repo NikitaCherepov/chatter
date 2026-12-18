@@ -1,3 +1,4 @@
+import { ImageInspection } from './ImageInspection';
 import { Loader } from './Loader';
 import { memo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -53,6 +54,7 @@ function ActionRow({ row }: { row: Activity }) {
       ? <CommandOutput key={outputId} call={row.call}>{details}</CommandOutput>
       : details}
   </AnimatedDetails>
+    <ImageInspection call={row.call} />
     {outputId && running && <CommandOutput key={outputId} call={row.call} />}
   </>;
 }

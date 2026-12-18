@@ -22,7 +22,9 @@ import {THEME_CHAT_SETTINGS_GUIDE} from './theme-chat-settings-documentation';
 
 import { APPEARANCE_PARTS } from './appearance-styles';
 
-const WORKSPACE_FILES = `Use the returned state.profiles (saved) and state.drafts (up to 128 drafts of this kind) before listing files. Resolve paths from state.directory and state.draftsDirectory. Read known files directly with read_file. If a listing is still needed, use explore_fs on the specific folder. Never scan .saved.`;
+const WORKSPACE_FILES = `For a new project, design an original solution from the user's brief. Start only from the built-in template below. Do not browse, read, copy or imitate the user's themes, shells or drafts unless the user explicitly requests it. This includes the active project. Use the SDK docs and bundled examples for API reference only.
+
+Resolve paths from state.directory and state.draftsDirectory. Use IDs in state.profiles and state.drafts only to avoid collisions or locate an explicitly requested project. Check the exact new draft path before writing. For an edit, read only the requested project's files and preserve unrelated work. Never scan .saved.`;
 
 const APPEARANCE_GUIDE = `# Chatter app themes · Settings → Appearance → Themes
 
@@ -30,14 +32,14 @@ Style the standard Chatter interface with theme.json and optional styles.css. Co
 
 ${WORKSPACE_FILES}
 
-1. Use state.activeAppearanceId for the native style (null means standard). A separate activeShellId may temporarily cover it. IDs share a directory with shells. For a new theme choose an unused ID and copy template.json to .drafts/<id>/theme.json. To edit an existing theme use its own draft and preserve its ID and revision.
+1. For a new theme choose an unused ID and copy template.json to .drafts/<id>/theme.json. For an edit keep the requested theme's ID and revision. If the user asks for the current theme, state.activeAppearanceId identifies it (null means standard), even under an active shell.
 2. Set id to the folder name and give the theme a name. Start with light and dark palettes. Each has background, text and accent in #RRGGBB. Keep text readable. For optional settings and allowed ranges read docs/appearance.json. For wallpaper use background.type "image" and background.image with an HTTPS URL or a file in assets/ (PNG, JPEG, WebP or GIF up to 8 MiB). For a silent looping wallpaper set background.type "video" and background.image "assets/city.mp4" (local MP4 or WebM up to 1 GiB, prefer H.264 or VP9). Use position and dim as for images. Keep the file in the project, never inline it in JSON or CSS. ZIP transfers are limited to 256 MiB and uploads also share the account storage quota with shells. Keep unrelated settings intact.
 3. Keep the shell field absent. No component, scripts, SDK imports or packages are needed. Leave .saved and .state.json to Chatter.
 4. Validate with suggest_appearance({id,checkOnly:true}), then offer suggest_appearance({id}). The user chooses whether to save or apply. Publishing is a separate manual action.
 
 ## Portable fonts
 
-Put redistributable WOFF2 (preferred), WOFF or TTF files under assets/ in the draft. Preserve any required license and attribution in README.md. Check language coverage, including Cyrillic when needed. Use one file per family alias, e.g. a variable font or separate aliases for distinct faces. The same size budgets as shell assets apply (32 MiB per file, 64 MiB total).
+Put WOFF2 (preferred), WOFF or TTF files under assets/ in the draft. Check language coverage, including Cyrillic when needed. Use one file per family alias, e.g. a variable font or separate aliases for distinct faces. The same size budgets as shell assets apply (32 MiB per file, 64 MiB total).
 Add a top-level field to theme.json, for example "fonts": {"Night Type": "assets/night.woff2"}. Set typography.messageFont, uiFont or codeFont to "Night Type", or reference the exact alias in styles.css, e.g. .chat-title { font-family: "Night Type"; }. Chatter loads these files only for this appearance and includes them in the ZIP. No system installation, external URLs, @import or @font-face rules. Preserve existing mappings and files when editing.
 
 ## Optional styles.css
@@ -70,8 +72,8 @@ A shell replaces the workspace with a custom UI, such as a bar, a game or an int
 
 ${WORKSPACE_FILES}
 
-1. Edit .drafts/<id> with ordinary file tools. To update a shell keep the existing ID. For new shells choose an unused ID in the shared drafts directory.
-2. Copy templates/component/ (React) or templates/html/ into a new draft. Set the theme.json id to the folder name and set name. Leave revision, .saved and .state.json to Chatter.
+1. Edit .drafts/<id> with ordinary file tools. For an update keep the requested shell's ID and work in its existing draft.
+2. For a new shell only, choose an unused ID and copy templates/component/ (React) or templates/html/ into the new draft. Set the theme.json id to the folder name and set name. Leave revision, .saved and .state.json to Chatter.
 3. Read chatter.d.ts and the relevant guides below for the APIs you use.
 4. Use shell:{version:1,language:"tsx",scope:"workspace",entry:"App.tsx"} or language:"html",entry:"index.html". Keep sources beside theme.json. Omit source, sourceFile, files and assets from the manifest.
 5. Update README.md with controls, files and limitations. See docs/theme-files.md.

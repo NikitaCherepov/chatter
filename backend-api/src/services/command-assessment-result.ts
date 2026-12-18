@@ -44,7 +44,7 @@ export function toolContentForModel(name: string, content: string): string {
     result.subagentTrace.iterations = result.subagentTrace.iterations.map((step: any) => ({
       ...step,
       results: Array.isArray(step.results)
-        ? step.results.map(({ assessment: _assessment, output_id: _outputId, browser_id: _browserId, console_tail: _tail, ...entry }: any) => ({
+        ? step.results.map(({ assessment: _assessment, output_id: _outputId, browser_id: _browserId, image_views: _imageViews, console_tail: _tail, ...entry }: any) => ({
             ...entry,
             content:
               typeof entry.content === 'string'
