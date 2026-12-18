@@ -24,6 +24,8 @@ import { APPEARANCE_PARTS } from './appearance-styles';
 
 const WORKSPACE_FILES = `For a new project, design an original solution from the user's brief. Start only from the built-in template below. Do not browse, read, copy or imitate the user's themes, shells or drafts unless the user explicitly requests it. This includes the active project. Use the SDK docs and bundled examples for API reference only.
 
+Unless the user explicitly asks, never search for or inspect the Chatter installation, processes, application source or build files, including via shell commands. If the documented styling API or SDK cannot do something, explain the limitation and offer a supported alternative.
+
 For images, use files the user provided for this task or search the web for existing images. Do not use generate_image or any other image generator unless the user explicitly asks you to generate images. A request to add a wallpaper or illustration alone does not count. If the search fails, ask before generating.
 
 Resolve paths from state.directory and state.draftsDirectory. Use IDs in state.profiles and state.drafts only to avoid collisions or locate an explicitly requested project. Check the exact new draft path before writing. For an edit, read only the requested project's files and preserve unrelated work. Never scan .saved.`;
@@ -37,7 +39,8 @@ ${WORKSPACE_FILES}
 1. For a new theme choose an unused ID and copy template.json to .drafts/<id>/theme.json. For an edit keep the requested theme's ID and revision. If the user asks for the current theme, state.activeAppearanceId identifies it (null means standard), even under an active shell.
 2. Set id to the folder name and give the theme a name. Start with light and dark palettes. Each has background, text and accent in #RRGGBB. Keep text readable. For optional settings and allowed ranges read docs/appearance.json. For wallpaper use background.type "image" and background.image with an HTTPS URL or a file in assets/ (PNG, JPEG, WebP or GIF up to 8 MiB). For a silent looping wallpaper set background.type "video" and background.image "assets/city.mp4" (local MP4 or WebM up to 1 GiB, prefer H.264 or VP9). Use position and dim as for images. Keep the file in the project, never inline it in JSON or CSS. ZIP transfers are limited to 256 MiB and uploads also share the account storage quota with shells. Keep unrelated settings intact.
 3. Keep the shell field absent. No component, scripts, SDK imports or packages are needed. Leave .saved and .state.json to Chatter.
-4. Validate with suggest_appearance({id,checkOnly:true}), then offer suggest_appearance({id}). The user chooses whether to save or apply. Publishing is a separate manual action.
+4. Check the sample chat with inspect_ui({action:"open",surface:"shell",id,dark:false}) and dark:true. Check reasoning, work log, streaming and final text. Close each session. See docs/testing-ui.md.
+5. Validate with suggest_appearance({id,checkOnly:true}), then offer suggest_appearance({id}). The user chooses whether to save or apply. Publishing is a separate manual action.
 
 ## Portable fonts
 
@@ -49,6 +52,8 @@ Add a top-level field to theme.json, for example "fonts": {"Night Type": "assets
 For distinctive native chat styling write styles.css beside theme.json (never embed CSS in JSON). It overrides palette/material defaults. Preserve existing CSS when editing. Up to 32 KiB, 128 flat rules, 12 selectors per rule, 512 characters per value.
 
 Selectors: ${APPEARANCE_PARTS.map(part => '.' + part).join(', ')}.
+.message-user styles your own message bubble. .message-assistant styles the answer bubble after generation. .message-name and .message-time target the author and timestamp.
+.reasoning covers the reasoning toggle and text. .work-log covers the activity summary and entries. The live reply is .message-streaming inside the work log. Set its color separately if needed. These parts sit on the wallpaper outside the final answer bubble. Check both palettes while generating and after completion.
 Use .chat-item.active for the selected chat. Its title, date, menu and drag buttons, unread badge and search snippet have their own colors. Style them with .chat-item.active .chat-title, .chat-item.active .chat-time, .chat-item.active .chat-action, .chat-item.active .chat-unread and .chat-item.active .chat-snippet. Use .chat-item.active::before for the built-in selection bar (background: none to hide it). Only these child selectors and this pseudo-element are supported. For hover, put :hover on the row, e.g. .chat-item.active:hover .chat-title.
 Optional suffix :hover, :focus-within, :focus-visible or :disabled. Optional prefix ".light " or ".dark " to override common rules for one palette. Comma groups work. No other selectors, at-rules, variables, URLs, escapes or !important. Keep text readable in both modes. Keep focus and disabled states distinct.
 
@@ -57,7 +62,7 @@ Optional suffix :hover, :focus-within, :focus-visible or :disabled. Optional pre
 - border and border-top/right/bottom/left: none, 0 or 0–4px solid/dashed/dotted/double color, also border-color and individual side colors. border-radius: 1–4 px or % values. padding: 1–4 values 0–28px on .composer, .message-user and .message-assistant only.
 - box-shadow up to 10 layers, text-shadow up to 4. Use none or comma-separated layers. Optional inset first for boxes, x/y offsets ±24px, blur 0–48px, box spread ±8px, color.
 - font-family: one name from docs/appearance.json fonts (Pixelify Sans is bundled with Latin and Cyrillic) or the theme's fonts map. font-size 12–22px, font-weight normal/bold/100–900, font-style normal/italic, letter-spacing -0.5–2px. text-transform uppercase/lowercase/capitalize/none on .sidebar-title, .new-chat, .folder, .chat-title, .header-title and .message-name. On .avatar use image-rendering: pixelated or auto.
-- .wallpaper only accepts background-image with a gradient. On image backgrounds this replaces the automatic contrast tint, keeping the original picture. Use a dark or light enough gradient, paint readable message backgrounds and verify contrast on both palettes. No states or selector groups for .wallpaper.
+- .wallpaper only accepts background-image with a gradient. On images and videos Chatter uses the gradient to choose readable chat colors and adds a neutral tint only if needed. Explicit CSS text colors override automatic colors. No states or selector groups for .wallpaper.
 - transition: color, background-color, border-color, box-shadow, text-shadow or border-radius, each with duration in ms (0–999) and optional ease, ease-in, ease-out, ease-in-out or linear.
 
 Example:
@@ -67,7 +72,7 @@ Example:
     .chat-item.active .chat-title { font-weight: 700; }
 `;
 
-const SHELL_GUIDE = `# Chatter shells · Settings → Shells
+const SHELL_START = `# Chatter shells · Settings → Shells
 
 A shell replaces the workspace with a custom UI, such as a bar, a game or an interactive dashboard. For a palette or wallpaper in the native UI use get_theme_docs. state.activeShellId identifies the active shell. state.activeAppearanceId is the native theme remembered underneath.
 
@@ -97,9 +102,9 @@ ${WORKSPACE_FILES}
 - Compose panels and shared components. Extract repeated behavior while preserving custom markup, layouts and animation. SDK components are optional.
 - MUST centralize colors and font families/sizes as CSS variables in global.css (import once). Use var(...) in components, inline styles and SVG. Reuse CSS classes. See docs/styling.md.
 - Style and test text, code, links, images, galleries, attachments, errors and viewers in text-only, media-only and mixed messages.
-- Provide a visible return button using useChatLibrary().openNative() or openNativeConversation(). Ctrl/Cmd+Alt+Backspace remains available for recovery.
+- Provide a visible return button using useChatLibrary().openNative() or openNativeConversation(). Ctrl/Cmd+Alt+Backspace remains available for recovery.`;
 
-## Guides
+const SHELL_INDEX = `## Guides
 
 - docs/notifications.md: internal notification data, actions and custom rendering.
 - docs/theme-files.md: portable sources and README.
@@ -133,9 +138,9 @@ ${WORKSPACE_FILES}
 - docs/confirmations.md: decisions and native fallback.
 - docs/appearance.json: appearance fields and ranges.
 - chatter.d.ts: bridge signatures and ThemeState. chatter-ui.d.ts: headless SDK and optional components.
-- templates/component/ and templates/html/ contain shell examples.
+- templates/component/ and templates/html/ contain shell examples.`;
 
-## Project rules and limits
+const SHELL_LIMITS = `## Project rules and limits
 
 Up to 256 runtime files, 500,000 source characters TOTAL including unused files. Extensions .ts/.tsx/.js/.jsx/.css/.json/.html, depth 8. Excludes theme.json, tsconfig.json, .d.ts, node_modules and hidden folders. See docs/theme-files.md.
 React supports relative/index imports, JS-to-TS resolution and @/ aliases. Default-export a component. HTML uses relative scripts/styles with explicit filenames. General network access is blocked.
@@ -146,14 +151,18 @@ Backgrounds use assets/image.png (PNG/JPEG/WebP/GIF ≤8 MiB) or external HTTPS.
 // Keep the root handbook for people opening the directory and older servers with a single tool pair.
 export const THEME_README = `# Local Chatter themes and shells
 
-Native styling uses template.json and docs/appearance.md. For custom interfaces see docs/shells.md below.
+Native styling uses template.json and docs/appearance.md. For custom interfaces read docs/shells.md for the full SDK index.
 On servers without suggest_shell, use suggest_appearance for both.
 
-${SHELL_GUIDE}`;
+${SHELL_START}
+
+See docs/messages.md for streaming, workLog and message actions. For embedded tools see docs/tool-surfaces.md. For room sessions read docs/rooms.md.
+
+${SHELL_LIMITS}`;
 
 export const THEME_GUIDES: Record<string, string> = {
   'appearance.md': APPEARANCE_GUIDE,
-  'shells.md': SHELL_GUIDE,
+  'shells.md': [SHELL_START, SHELL_INDEX, SHELL_LIMITS].join('\n\n'),
   'packages.md': THEME_PACKAGES_GUIDE,
   'testing-ui.md': UI_TESTING_GUIDE,
  'ui-components.md': `# Optional Chatter UI components

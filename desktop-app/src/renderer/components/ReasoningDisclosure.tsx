@@ -108,7 +108,7 @@ export function ReasoningDisclosure({content,streaming,open,onToggle,tokens,onIm
   };
  }, [open, streaming]);
 
- return <div className={s.reasoning}>
+ return <div className={s.reasoning} data-appearance-part="reasoning">
   <button type="button" className={s.toggle} data-reasoning-toggle aria-expanded={open} onClick={onToggle}>
    {streaming?<Loader size={12} />:<svg className={open?s.open:''} width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>}
    <span>{streaming?t('reasoningDisclosure.thinking'):t('chat.message.reasoningLabel')}</span>

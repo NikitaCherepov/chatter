@@ -38,7 +38,7 @@ export function WorkLog({ chatId, messageId, messages, entries, calls, subagents
   }, [chatId, generating, messageId, openActivity]);
   if (!steps.length && !unmatched.size && !current && !draft) return null;
   return <ActivitySource.Provider value={source}>
-    <div className={s.workLog} data-work-log>
+    <div className={s.workLog} data-work-log data-appearance-part="work-log">
     <AnimatedDetails lazy open={generating || open} onOpenChange={setOpen} locked={generating} summary={<>
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="m9 5 7 7-7 7" /></svg>
         <span>{t('workLog.title')}</span>
@@ -54,7 +54,7 @@ export function WorkLog({ chatId, messageId, messages, entries, calls, subagents
       <div className={s.entries}>
         <WorkLogRows rows={rows} generating={generating} unmatched={unmatched} showTokens={showTokens}
           current={generating ? current : null} onImageClick={onImageClick} />
-        {generating && draft && <div className={s.entry}><MarkdownRenderer content={draft} onImageClick={onImageClick} /></div>}
+        {generating && draft && <div className={s.entry} data-appearance-part="message-streaming"><MarkdownRenderer content={draft} onImageClick={onImageClick} /></div>}
         {generating && current && !counts.running && steps.at(-1)?.type !== 'activity' &&
           <div className={s.status} role="status"><Loader size={14} />{current}</div>}
       </div>

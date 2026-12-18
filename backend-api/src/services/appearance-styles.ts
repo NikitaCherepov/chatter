@@ -8,7 +8,8 @@ export const APPEARANCE_FONTS = [
 export const APPEARANCE_PARTS = [
   'sidebar', 'sidebar-title', 'new-chat', 'chat-search', 'folder', 'chat-item', 'chat-title', 'chat-time',
   'chat-header', 'header-title', 'tools-panel', 'tool-button', 'wallpaper',
-  'avatar', 'message-name', 'message-user', 'message-assistant', 'code-block',
+  'avatar', 'message-name', 'message-time', 'message-user', 'message-assistant', 'code-block',
+  'reasoning', 'work-log', 'message-streaming',
   'composer', 'composer-input', 'send-button',
 ];
 
@@ -35,14 +36,18 @@ function split(value: string, separator: string) {
   return parts;
 }
 
-function gradient(value: string) {
+export function gradientColors(value: string) {
   const match = /^(linear|radial)-gradient\((.*)\)$/.exec(value);
-  if (!match) return false;
+  if (!match) return [];
   const stops = split(match[2], ',');
   if (match[1] === 'linear' ? /^(-?[\d.]+deg|to (top|bottom|left|right))$/.test(stops[0])
     : /^(circle|ellipse)( at \d{1,3}% \d{1,3}%)?$/.test(stops[0])) stops.shift();
-  return stops.length >= 2 && stops.length <= 12 && stops.every(stop =>
-    color.test(stop.replace(/ [\d.]+%$/, '')));
+  return stops.map(stop => stop.replace(/ [\d.]+%$/, ''));
+}
+
+function gradient(value: string) {
+  const stops = gradientColors(value);
+  return stops.length >= 2 && stops.length <= 12 && stops.every(stop => color.test(stop));
 }
 
 function shadow(value: string, text: boolean) {
@@ -108,6 +113,7 @@ export function compileAppearanceStyles(source: string, mode: 'light' | 'dark', 
     throw Object.assign(Error('appearance_css_invalid'), { diagnostics: [diagnostic] });
   };
   let start = 0, rules = 0, output = '', overlay = '';
+  const bubbleFills = new Map<string, string>();
   while (start < css.length) {
     while (start < css.length && /\s/.test(css[start])) start++;
     if (start === css.length) break;
@@ -117,6 +123,7 @@ export function compileAppearanceStyles(source: string, mode: 'light' | 'dark', 
     if (selectors.length > 12) fail(start, 'Maximum 12 selectors per rule.');
     const parts: string[] = [];
     const targets: string[] = [];
+    const bubbles: string[] = [], textBlocks: string[] = [];
     for (const selector of selectors) {
       const name = selector.trim();
       const [, variant, part, active, state, child, indicator] =
@@ -130,7 +137,10 @@ export function compileAppearanceStyles(source: string, mode: 'light' | 'dark', 
       const target = part === 'avatar' ? '[data-message-avatar]' : part === 'code-block'
         ? '[data-message-id] [data-code-language]' : '[data-appearance-part="' + part + '"]';
       const suffix = child ? ' [data-appearance-part="' + child + '"]' : indicator || '';
-      targets.push(scope + ' ' + target + (active ? '[data-appearance-active]' : '') + (state || '') + suffix);
+      const selectorTarget = scope + ' ' + target + (active ? '[data-appearance-active]' : '') + (state || '') + suffix;
+      targets.push(selectorTarget);
+      if (part === 'message-assistant' || part === 'message-user') bubbles.push(selectorTarget);
+      if (part === 'reasoning' || part === 'work-log' || part === 'message-streaming') textBlocks.push(selectorTarget);
     }
     let declarations = '', transitions = '', offset = open + 1;
     for (const raw of css.slice(offset, close).split(';')) {
@@ -146,6 +156,14 @@ export function compileAppearanceStyles(source: string, mode: 'light' | 'dark', 
         if (targets.length) overlay = value;
         continue;
       }
+      if (key === 'background' || key === 'background-color' || (key === 'background-image' && value !== 'none')) {
+        for (const target of bubbles) bubbleFills.set(target, value);
+      }
+      // Markdown and counters inside these blocks normally read the chat palette directly.
+      if (key === 'color' && textBlocks.length) {
+        const ink = ['body', 'primary', 'muted', 'hint'].map(token => '--text-' + token + ':' + value + '!important;');
+        output += textBlocks.join(',') + '{' + ink.join('') + '}\n';
+      }
       // The app controls specificity, including over inline values in the editor sample.
       const resolved = key === 'font-family' && fonts
         ? JSON.stringify(appearanceFontFamily(value.replace(/^['"]|['"]$/g, ''), fonts)) : value;
@@ -158,5 +176,5 @@ export function compileAppearanceStyles(source: string, mode: 'light' | 'dark', 
       + targets.join(',') + '{' + transitions + '}}\n';
     start = close + 1;
   }
-  return { css: output, overlay };
+  return { css: output, overlay, bubbleFills };
 }

@@ -6,6 +6,8 @@ user's preview modal, changes the live chat, proposes an update, or applies file
 Read text/elements and look at the screenshots together: DOM alone cannot prove
 readability, colors, spacing or clipping; screenshots alone cannot prove a control works.
 
+Use surface "shell" for ordinary themes too. They render real messages with sample data. Remote wallpapers are offline.
+
 ## A complete check
 
 1. Finish writing the draft, then open a session:
@@ -54,7 +56,7 @@ the same preview sample implementation as the widget gallery. Add realistic fixt
 values for loading/empty/error/populated states instead of contacting live services.
 The test cannot prove actual provider behavior, delivery or permissions.
 
-When checks pass, suggest_shell({id}) / suggest_widget({id}) remains the separate
+When checks pass, suggest_appearance({id}) / suggest_shell({id}) / suggest_widget({id}) remains the separate
 step that offers the draft for user preview and explicit application. Inspection alone
 never creates an apply confirmation. Existing suggest_widget screenshots can still be
 used for quick preset snapshots; inspect_ui is for controlled interactive test sessions.

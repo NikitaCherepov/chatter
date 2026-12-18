@@ -14,6 +14,8 @@ import { speechProcessMemory } from './speech-process-memory';
 import { downloadableSpeechModel } from './local-speech-catalog';
 import { NativeWidgetWindows, nativeWidgetWindowOptions, taskbarWidgetAppId } from './native-widget-windows';
 import { readLocalImage } from './local-image';
+import { pathToFileURL } from 'node:url';
+import { inspectTheme } from './theme-inspection';
 import { WidgetCaptures, widgetCaptureWindowOptions } from './widget-capture';
 import { parseRuntimeResourceEvent } from './runtime-services-types';
 import { dispatchCustomTool } from './custom-tool-registration';
@@ -411,6 +413,11 @@ const uiInspections = new UiInspections(async (owner, scope, input, signal) => {
       try { await view.resize(size.width, size.height, preset.id); } catch (error) { await view.close(); throw error; }
       return { view, ...size, version, current };
     } finally { signal.removeEventListener('abort', cancel); }
+  }
+  if (!profile.shell) {
+    const entry = app.isPackaged ? pathToFileURL(getRendererEntryPath()).href : 'http://localhost:5173/';
+    const view = await inspectTheme(store, profile, mode === 'dark', size, signal, entry + '?themeInspection=1');
+    return { view, ...size, version, current };
   }
   const preview = thumbnailPreviewInput(profile, mode);
   const packages = await appearancePackages.prepare(preview.project);

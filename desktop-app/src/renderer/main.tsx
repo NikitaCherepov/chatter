@@ -5,6 +5,10 @@ import { initializeI18n } from './i18n';
 import { initializeTheme } from './lib/theme';
 
 async function loadView(query: URLSearchParams) {
+  if (query.has('themeInspection')) {
+    const { themeInspection } = await import('./ThemeInspection');
+    return themeInspection();
+  }
   if (query.has('widgetCapture')) {
     const { WidgetCaptureApp } = await import('./WidgetCaptureApp');
     return <WidgetCaptureApp />;

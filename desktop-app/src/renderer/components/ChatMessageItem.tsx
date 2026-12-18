@@ -380,7 +380,7 @@ export const MessageItem = React.memo(function MessageItem({
           {interruption && <div className={s.interruptedMessage} role="status">{interruption}</div>}
       <div className={s.metaRow}>
         <div className={s.metaRowLeft}>
-        <span className={s.messageIdentity}><span className={s.assistantName} data-appearance-part="message-name">{msg.role === 'user' ? (authorName ?? t('chat.message.you')) : (msg.prompt_name || 'Chatter')}</span><time dateTime={new Date(msg.created_at * 1000).toISOString()} title={fullMessageDate(msg.created_at, locale)}>{messageClock(msg.created_at, locale)}</time>{msg.archived ? t('chat.message.archivedSuffix') : ''}</span>
+        <span className={s.messageIdentity}><span className={s.assistantName} data-appearance-part="message-name">{msg.role === 'user' ? (authorName ?? t('chat.message.you')) : (msg.prompt_name || 'Chatter')}</span><time data-appearance-part="message-time" dateTime={new Date(msg.created_at * 1000).toISOString()} title={fullMessageDate(msg.created_at, locale)}>{messageClock(msg.created_at, locale)}</time>{msg.archived ? t('chat.message.archivedSuffix') : ''}</span>
         </div>
         <button className={s.msgKebabBtn} onClick={(e) => onMsgKebabClick(e, msg.id)} title={t('common.actions')}>
           <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor">

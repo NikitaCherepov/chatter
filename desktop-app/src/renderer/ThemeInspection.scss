@@ -1,0 +1,16 @@
+.theme-inspection {
+  height: 100vh;
+  [data-appearance-part="sidebar"] { padding-block: 16px; }
+  [data-appearance-part="sidebar-title"] { margin: 0 16px 16px; }
+  [data-appearance-part="chat-item"] { text-align: left; font: inherit; border: 0; }
+  [data-appearance-part="chat-item"]:not([data-appearance-active]):not(:hover) { background: transparent; }
+  [data-appearance-part="chat-time"] { display: block; }
+  [data-answer-toolbar], [data-message-layout] button[aria-haspopup], [data-message-id] [class*="msgKebabBtn"] { display: none; }
+  [data-appearance-part="composer"] { display: flex; flex-direction: row; margin-inline: 8%; padding: 10px; }
+  input { min-width: 0; flex: 1; background: transparent; color: var(--text-primary); font: inherit; border: none; }
+  [data-appearance-part="send-button"] { width: 36px; height: 36px; border: 0; border-radius: 8px; background: var(--accent); color: var(--accent-contrast); }
+  @media (max-width: 660px) {
+    [data-appearance-part="sidebar"] { display: none; }
+  }
+}
+

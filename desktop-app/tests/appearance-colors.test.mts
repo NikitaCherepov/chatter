@@ -61,6 +61,20 @@ function check(profile: ReturnType<typeof newAppearance>) {
     }
   }
 }
+const wallpaper = newAppearance('wallpaper');
+wallpaper.background = { ...wallpaper.background, type: 'image', image: 'https://example.org/bg.png' };
+wallpaper.styles = [
+  '.light .wallpaper { background-image: linear-gradient(180deg, #1A0C40A6 0%, #12072F8C 42%, #0B0424D6 100%); }',
+  '.dark .wallpaper { background-image: radial-gradient(circle, #ffff, hsla(200, 30%, 98%, 0.9)); }',
+].join('\n');
+check(wallpaper);
+assert.ok(contrastRatio(appearanceColors(wallpaper, 'light').chat['--text-body'], '#26105c') >= 4.5);
+assert.ok(contrastRatio(appearanceColors(wallpaper, 'dark').chat['--text-muted'], '#eeeefe') >= 4.5);
+wallpaper.background.type = 'video';
+wallpaper.styles = '.wallpaper { background-image: linear-gradient(black, transparent, rgb(255 255 255 / 90%)); }';
+check(wallpaper);
+assert.ok(appearanceColors(wallpaper, 'dark').background.endsWith('linear-gradient(black, transparent, rgb(255 255 255 / 90%))'));
+
 const massEffect = newAppearance('mass-effect');
 massEffect.background = {
   ...massEffect.background,

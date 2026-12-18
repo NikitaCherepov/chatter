@@ -261,7 +261,7 @@ function AnswerSample({phase}){
  const isEditing=false,isOwnUser=false,isRegenerating=false;
  const searchHighlightQuery='',questionnaire=undefined,resolveImageUrl=url=>url,onSetViewerImageSrc=()=>{},onMessageLink=()=>{};
  ${answerState}
- return <div className={s.layout} data-layout-messages="bubbles" data-answer-sample
+ return <div className={s.layout+" "+s.messages} data-chat-view data-layout-messages="bubbles" data-answer-sample
    style={{position:'absolute',top:90,left:'25%',right:0,width:'75%',height:'auto',padding:20,zIndex:95}}>
   <div className={s.messageGroupAssistant}>
    {isStreamingReasoning&&<ReasoningDisclosure content={reasoning} streaming open={reasoningOpen} onToggle={()=>setReasoningOpen(!reasoningOpen)}/>}
@@ -1045,6 +1045,11 @@ app.whenReady().then(async()=>{
  await wc.debugger.detach();
 
  const answerSample='document.querySelector("[data-answer-sample]")';
+ await js('window.light(); window.chatTheme=window.newAppearance("wallpaper-test"); window.chatTheme.background={...chatTheme.background,type:"image",image:"https://example.org/bg.png"};');
+ const chatStyles='.wallpaper { background-image: linear-gradient(#1A0C40A6, #12072F8C, #0B0424D6); } .message-assistant {background-color:#FFFFFFF5}';
+ const previewChat=css=>js('window.previewAppearance({...chatTheme,styles:'+JSON.stringify(css)+'})');
+ const ink=selector=>js('getComputedStyle('+answerSample+'.querySelector('+JSON.stringify(selector)+')).color');
+ await previewChat(chatStyles);
  await js('window.setAnswerSample("reasoning")');
  await until('!!'+answerSample);
  assert.equal(await js('Boolean('+answerSample+'.querySelector("[data-answer-bubble]"))'),false);
@@ -1052,6 +1057,10 @@ app.whenReady().then(async()=>{
  const reasoningPanel=reasoningToggle+'.nextElementSibling.firstElementChild';
  await js(reasoningToggle+'.click()');
  await until(reasoningToggle+'.ariaExpanded==="true"');
+ await until('!!'+answerSample+'.querySelector("[data-appearance-part=reasoning] p")');
+ assert.equal(await ink('[data-appearance-part=reasoning] p'),'rgb(255, 255, 255)');
+ await previewChat(chatStyles+' .reasoning {color:#eeeeff} .work-log {color:#ddeeff} .message-streaming {color:#ffeecc}');
+ assert.equal(await ink('[data-appearance-part=reasoning] p'),'rgb(238, 238, 255)');
  for(let i=0;i<5;i++){
   await js('window.updateReasoning(s=>s+("Paragraph with **formatting** and text. ".repeat(35)+"\\n\\n").repeat(5)+"End '+i+'\\n\\n")');
   await new Promise(resolve=>setTimeout(resolve,45));
@@ -1074,10 +1083,19 @@ app.whenReady().then(async()=>{
  await until('Boolean('+answerSample+'.querySelector("[data-empty-answer]"))');
  assert.equal(await js('getComputedStyle('+answerSample+'.querySelector("[data-empty-answer]")).display'),'none');
  assert.ok(await js(answerSample+'.querySelector("[data-work-log]").textContent.includes("Partial answer")'));
+ assert.equal(await ink('[data-work-log] summary'),'rgb(221, 238, 255)');
+ assert.equal(await ink('[data-appearance-part=message-streaming] p'),'rgb(255, 238, 204)');
+ await previewChat(chatStyles);
+ assert.equal(await ink('[data-appearance-part=message-streaming] p'),'rgb(255, 255, 255)');
  await js('window.setAnswerSample("final")');
  await until('Boolean('+answerSample+'.querySelector("[data-answer-bubble]"))');
  assert.equal(await js('getComputedStyle('+answerSample+'.querySelector("[data-answer-bubble]")).paddingTop'),'12px');
  assert.ok(await js(answerSample+'.querySelector("[data-answer-bubble]").textContent.includes("Final answer")'));
+ assert.notEqual(await ink('[data-answer-bubble] p'),'rgb(255, 255, 255)');
+ await previewChat(chatStyles+' .message-assistant {color:#123456}');
+ assert.equal(await ink('[data-answer-bubble] p'),'rgb(18, 52, 86)');
+ await js('window.previewAppearance(null)');
+ console.log('PASS: wallpaper contrast, scoped reasoning/log/stream colors and separate answer bubble');
  const log=answerSample+'.querySelector("[data-work-log]")';
  await until('!'+log+'.querySelector("details details")');
  await js(log+'.querySelector("summary").click()');

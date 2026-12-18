@@ -53,7 +53,7 @@ function workspaceTools(kind: 'appearance' | 'shell', guide: string, proposal: s
 }
 
 export const [getThemeDocsTool, suggestAppearanceTool] = workspaceTools('appearance',
-  'Read the native Chatter appearance guide. Design new themes from scratch using only the built-in template.json. Do not inspect or reuse user projects unless explicitly requested. Edit theme.json and optional scoped styles.css to restyle the existing chat, composer, messages and sidebar. Bundle portable WOFF2, WOFF or TTF fonts in assets/ via theme.json fonts. For custom interfaces use get_shell_docs.',
+  'Read the native Chatter appearance guide. Design new themes from scratch using only the built-in template.json. Do not inspect or reuse user projects unless explicitly requested. Edit theme.json and optional scoped styles.css to restyle the existing chat, composer, messages and sidebar. Bundle portable WOFF2, WOFF or TTF fonts in assets/ via theme.json fonts. Check the draft with inspect_ui (surface "shell"). For custom interfaces use get_shell_docs.',
   'Validate or propose a native appearance draft (theme.json and optional styles.css).',
 );
 export const [getShellDocsTool, suggestShellTool] = workspaceTools('shell',

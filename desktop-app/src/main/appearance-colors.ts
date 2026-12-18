@@ -1,5 +1,5 @@
 import type { AppearanceProfile, Palette, AppearanceMaterial } from './appearance-schema';
-import { appearanceFontFamily, compileAppearanceStyles } from './appearance-styles';
+import { appearanceFontFamily, compileAppearanceStyles, gradientColors } from './appearance-styles';
 import { isAppearanceAssetURL } from './appearance-project';
 
 const rgb = (hex: string) => [1, 3, 5].map((offset) => parseInt(hex.slice(offset, offset + 2), 16));
@@ -46,6 +46,44 @@ const readable = (text: string, backgrounds: string[], ratio = 4.6) => {
 };
 const gradientSamples = (start: string, end: string) =>
   Array.from({ length: 33 }, (_, i) => mixColor(start, end, i / 32));
+
+// Resolve the color formats accepted by styles.css without loading the wallpaper.
+function paintColor(value: string) {
+  const hex = value === 'white' ? '#fff' : value === 'black' ? '#000' : value;
+  if (hex.startsWith('#')) {
+    const full = hex.length <= 5 ? hex.slice(1).split('').map(c => c + c).join('') : hex.slice(1);
+    return { color: '#' + full.slice(0, 6), alpha: parseInt(full.slice(6) || 'ff', 16) / 255 };
+  }
+  const match = /^(rgb|hsl)a?\((.*)\)$/.exec(value);
+  if (!match) return;
+  const args = match[2].trim().split(/[,\s/]+/);
+  if (args.length < 3 || args.length > 4 || args.some(v => !Number.isFinite(parseFloat(v)))) return;
+  const fraction = (v: string, max: number) => Math.min(1, Math.max(0, parseFloat(v) / (v.endsWith('%') ? 100 : max)));
+  let channels = args.slice(0, 3).map(v => fraction(v, 255));
+  if (match[1] === 'hsl') {
+    const hue = ((parseFloat(args[0]) % 360) + 360) % 360;
+    const light = fraction(args[2], 100);
+    const amplitude = fraction(args[1], 100) * Math.min(light, 1 - light);
+    channels = [0, 8, 4].map(n => {
+      const k = (n + hue / 30) % 12;
+      return light - amplitude * Math.max(-1, Math.min(k - 3, 9 - k, 1));
+    });
+  }
+  const color = '#' + channels.map(n => Math.round(n * 255).toString(16).padStart(2, '0')).join('');
+  return { color, alpha: fraction(args[3] ?? '1', 1) };
+}
+
+// Premultiplied gradient channels stay within the bounds of their stops.
+// Composite every stop over both extremes, including transparent stops.
+function paintBounds(value: string, under: string[]) {
+  const stops = gradientColors(value);
+  const colors = (stops.length ? stops : [value]).flatMap(stop => {
+    const paint = paintColor(stop);
+    return paint ? under.map(bg => mixColor(bg, paint.color, paint.alpha)) : under;
+  }).map(rgb);
+  return [Math.min, Math.max].map(bound =>
+    '#' + [0, 1, 2].map(i => bound(...colors.map(c => c[i])).toString(16).padStart(2, '0')).join(''));
+}
 
 export function paletteTokens(
   palette: Palette,
@@ -150,43 +188,38 @@ export function appearanceColors(
     samples = [p.chat ?? p.background];
   if (b.type === 'gradient') samples = gradientSamples(b.color, b.color2);
   if (b.type === 'image' || b.type === 'video') {
-    // An arbitrary image can contain both black and white pixels. A neutral scrim
-    // bounds its worst-case contrast without canvas reads or external image access.
-    const tint = luminance(p.background) < 0.25 ? '#000000' : '#ffffff';
-    const opacity = Math.max(b.dim, tint === '#000000' ? 0.6 : 0.5);
-    samples = gradientSamples(
-      mixColor('#000000', tint, opacity),
-      mixColor('#ffffff', tint, opacity),
-    );
-    const channels = rgb(tint).join(',');
-    const overlay = styles?.overlay || `linear-gradient(rgba(${channels},${opacity}),rgba(${channels},${opacity}))`;
+    let overlay = styles?.overlay;
+    if (overlay) {
+      samples = paintBounds(overlay, ['#000000', '#ffffff']);
+    } else {
+      const tint = luminance(p.background) < 0.25 ? '#000000' : '#ffffff';
+      const opacity = Math.max(b.dim, tint === '#000000' ? 0.6 : 0.5);
+      const fill = `rgba(${rgb(tint).join(',')},${opacity})`;
+      overlay = `linear-gradient(${fill},${fill})`;
+      samples = ['#000000', '#ffffff'].map(bg => mixColor(bg, tint, opacity));
+    }
     background = b.type === 'video' ? overlay : `${overlay},url(${JSON.stringify(resolveImage(b.image))})`;
   }
-  if (b.type === 'gradient') {
-    // Mixed light/dark gradients may have no single readable text color. Add only
-    // as much neutral scrim as needed; uniform dark gradients keep their colors.
-    const ink = bestInk(samples),
-      tint = ink === '#ffffff' ? '#000000' : '#ffffff';
-    let opacity = 0;
+  if (b.type === 'gradient' || b.type === 'image' || b.type === 'video') {
+    // When no single text color works across the entire range, add just enough neutral tint.
+    const ink = bestInk(samples);
+    const tint = ink === '#ffffff' ? '#000000' : '#ffffff';
     if (minimumContrast(ink, samples) < 4.6) {
-      let low = 0,
-        high = 1;
+      let low = 0, high = 1;
       for (let step = 0; step < 10; step++) {
         const middle = (low + high) / 2;
-        const candidate = gradientSamples(
-          mixColor(b.color, tint, middle),
-          mixColor(b.color2, tint, middle),
-        );
+        const candidate = samples.map(bg => mixColor(bg, tint, middle));
         if (minimumContrast(ink, candidate) >= 4.6) high = middle;
         else low = middle;
       }
-      opacity = high;
-      samples = gradientSamples(
-        mixColor(b.color, tint, opacity),
-        mixColor(b.color2, tint, opacity),
-      );
+      samples = samples.map(bg => mixColor(bg, tint, high));
+      if (b.type !== 'gradient') {
+        const fill = `rgba(${rgb(tint).join(',')},${high})`;
+        background = `linear-gradient(${fill},${fill}),${background}`;
+      }
     }
-    background = `linear-gradient(${b.angle}deg,${mixColor(b.color, tint, opacity)},${mixColor(b.color2, tint, opacity)})`;
+    if (b.type === 'gradient') background = `linear-gradient(${b.angle}deg,${samples[0]},${samples[samples.length - 1]})`;
+    else samples = gradientSamples(samples[0], samples[1]);
   }
   const backgroundColor = samples[Math.floor(samples.length / 2)];
   const alternate = profile[mode === 'light' ? 'dark' : 'light'].text;
@@ -197,12 +230,21 @@ export function appearanceColors(
         ? alternate
         : readable(p.text, samples);
   const text = readable(preferred, samples);
+  // A light answer bubble may sit on dark wallpaper or vice versa.
+  // Normal priority preserves explicit theme colors (compiled with !important).
+  let bubbleCss = '';
+  for (const [target, fill] of styles?.bubbleFills ?? []) {
+    const bounds = paintBounds(fill, [samples[0], samples[samples.length - 1]]);
+    if (minimumContrast(text, bounds) < 4.5) {
+      bubbleCss += target + '{color:' + readable(p.text, bounds) + ';}\n';
+    }
+  }
   return {
     shell,
     panel,
     chat: paletteTokens({ ...p, background: backgroundColor, text }, samples),
     fontFamily,
-    css: faces + (styles?.css ?? ''),
+    css: faces + bubbleCss + (styles?.css ?? ''),
     background,
     samples,
   };
