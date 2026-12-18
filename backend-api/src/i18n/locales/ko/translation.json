@@ -94,7 +94,8 @@
     "defaultTitle": "채팅 {{number}}",
     "hitlWaitingConfirmation": "위의 확인 카드에 대한 응답을 기다리고 있습니다. \"허용\", \"거부\" 또는 \"댓글과 함께 거부\"를 누르면 해당 요청을 계속 진행하겠습니다.",
     "stopStopped": "중지됨",
-    "stopNoActiveGeneration": "활성 생성 없음"
+    "stopNoActiveGeneration": "활성 생성 없음",
+    "workerFailed": "백그라운드 작업을 완료하지 못했습니다."
   },
   "confirmations": {
     "reviewSshSystem": "당신은 보안 전문가입니다. 간략히 답변하세요.",
@@ -163,5 +164,14 @@
   "mcp": {
     "oauthSuccessTitle": "{{name}}이(가) 연결되었습니다",
     "oauthSuccessHelp": "이 탭을 닫고 Chatter로 돌아가실 수 있습니다. 연결이 자동으로 업데이트됩니다."
+  },
+  "context": {
+    "compacting": "이전 컨텍스트를 요약하는 중…",
+    "paused": "_⚠ 컨텍스트 요약에 실패했습니다. 완료된 작업과 원래 기록은 유지되었으며 생성이 일시 중지되었습니다._"
+  },
+  "desktopConnection": {
+    "waiting": "PC가 다시 연결되기를 기다리는 중 — {{attempt}}/{{total}}번째 시도입니다.",
+    "failed": "PC에 다시 연결할 수 없습니다. 도구 결과를 사용할 수 없습니다.",
+    "restored": "PC 연결이 복원되었습니다. 계속 진행합니다."
   }
 }

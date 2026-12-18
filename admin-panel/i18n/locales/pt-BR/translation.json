@@ -58,7 +58,8 @@
       "stop": "Parar {{name}}",
       "start": "Iniciar {{name}}",
       "running": "em execução…",
-      "notRunning": "não está em execução"
+      "notRunning": "não está em execução",
+      "checking": "Verificando status…"
     },
     "updateStatus": {
       "title": "Atualizações",
@@ -72,7 +73,9 @@
     "stepsDone": "{{done}} de {{total}} etapas",
     "requiredGroup": "Obrigatório",
     "recommendedGroup": "Recomendado",
-    "optionalGroup": "Opcional"
+    "optionalGroup": "Opcional",
+    "statusUnconfirmed": "O comando para {{name}} foi concluído. O status ainda não pôde ser confirmado. Selecione Atualizar para verificar novamente.",
+    "refreshFailed": "Alguns dados da visão geral não puderam ser atualizados."
   },
   "common": {
     "saved": "salvo",
@@ -91,7 +94,8 @@
     "off": "Desligado",
     "save": "Salvar",
     "savingChanges": "Salvando…",
-    "delete": "Excluir"
+    "delete": "Excluir",
+    "settingsAppliedRefreshPending": "Configurações aplicadas. As informações atualizadas estão temporariamente indisponíveis."
   },
   "models": {
     "auto": {
@@ -523,7 +527,33 @@
       "sectionTitle": "Cartesia",
       "sectionIntro": "A chave é armazenada apenas no servidor e usada pelo backend para listagem de vozes e geração de áudio.",
       "apiKeyLabel": "Chave da API Cartesia",
-      "modelLabel": "Modelo"
+      "modelLabel": "Modelo",
+      "provider": "Configurações do provedor",
+      "elevenlabsIntro": "Escolha um modelo de fala e uma voz da conta vinculada à chave de API do ElevenLabs armazenada.",
+      "firstAccountVoice": "Primeira voz da conta",
+      "elevenlabsPermission": "A chave não tem permissão para esta operação no ElevenLabs.",
+      "elevenlabsInvalidKey": "O ElevenLabs informou que a chave de API é inválida.",
+      "elevenlabsAccessDenied": "O ElevenLabs negou o acesso a este recurso (HTTP 403).",
+      "catalogUnavailable": "Não foi possível carregar esta lista do ElevenLabs.",
+      "libraryVoicePlan": "O ElevenLabs exige um plano pago para esta voz da biblioteca via API. Selecione uma voz pré-definida do ElevenLabs.",
+      "paymentRequired": "O ElevenLabs exige pagamento. Verifique seu plano e saldo de créditos.",
+      "elevenlabsAuthError": "O ElevenLabs rejeitou esta chave de API. Verifique se a chave selecionada está ativa e tem as permissões necessárias.",
+      "elevenlabsRateLimit": "Limite de requisições do ElevenLabs atingido. Tente novamente em instantes.",
+      "elevenlabsInvalidRequest": "O ElevenLabs rejeitou a solicitação. Verifique o modelo e a voz selecionados.",
+      "openrouterIntro": "Escolha um modelo de fala e uma voz para o Chatter usar com uma chave de API salva.",
+      "voice": "Voz",
+      "selectVoice": "Pesquisar vozes",
+      "noVoicesFound": "Nenhuma voz encontrada",
+      "defaultVoice": "Padrão do modelo",
+      "customVoice": "Insira um ID de voz",
+      "voicePlaceholder": "ID de voz (opcional para modelos com padrão)",
+      "previewText": "Texto de prévia",
+      "previewSample": "Olá! Esta é uma amostra da voz selecionada.",
+      "listen": "Ouvir",
+      "previewing": "Gerando áudio…",
+      "previewAuthError": "O OpenRouter rejeitou esta chave de API. Verifique se a chave selecionada está ativa e tem acesso ao modelo.",
+      "previewRateLimit": "Limite de taxa do OpenRouter atingido. Tente novamente em instantes.",
+      "previewInvalidRequest": "O OpenRouter rejeitou a solicitação de fala. Verifique se o modelo é compatível com a voz selecionada e tente novamente."
     },
     "imageGeneration": {
       "pageTitle": "Geração de Imagens",
@@ -1092,7 +1122,10 @@
     "description": "Ao desativar esta opção, o servidor deixará de executar as regras dos jogos e outras funções dos temas. O progresso será mantido e a sincronização normal continuará.",
     "allow": "Permitir lógica de temas no servidor",
     "retry": "Não foi possível carregar a configuração. Tentar de novo",
-    "saveError": "Não foi possível salvar a configuração. Tente novamente."
+    "saveError": "Não foi possível salvar a configuração. Tente novamente.",
+    "storage": "Armazenamento de temas",
+    "storageLimit": "Limite de armazenamento por usuário, MiB",
+    "storageLimitHint": "Armazenamento compartilhado para temas e shells pessoais. De 1 a 10,240 MiB por usuário, até 256 MiB por ZIP. Reduzir a cota mantém os arquivos existentes."
   },
   "nav": {
     "overview": "Visão Geral",
@@ -1505,6 +1538,63 @@
     "price": "Preço de entrada por milhão de tokens (USD)",
     "test": "Testar conexão",
     "connected": "Conexão verificada",
-    "loading": "Carregando…"
+    "loading": "Carregando…",
+    "provider": "Provedor",
+    "apiFormat": "Formato da API",
+    "apiFormatHelp": "Selecione o formato suportado pelo seu endpoint. O Celeris suporta OpenAI Decisions; APIs compatíveis com TypeSafe usam System One.",
+    "catalogHelp": "Escolha uma chave de API e pesquise o catálogo ao vivo de Decision do OpenRouter. Os preços dos modelos são preenchidos automaticamente.",
+    "outputPrice": "Preço de saída por milhão de tokens (USD)"
+  },
+  "assistant": {
+    "title": "Assistente",
+    "close": "Fechar assistente",
+    "model": "Modelo do assistente",
+    "auto": "Automático",
+    "noModels": "Nenhum modelo disponível",
+    "loading": "Carregando modelos…",
+    "optionsError": "Não foi possível carregar os modelos do assistente.",
+    "retry": "Tentar novamente",
+    "intro": "Pergunte sobre uma configuração de administrador ou solicite uma alteração na configuração do seu modelo.",
+    "conversation": "Conversa com o assistente",
+    "you": "Você",
+    "question": "Faça uma pergunta",
+    "send": "Enviar",
+    "stop": "Parar",
+    "cancelled": "Solicitação interrompida.",
+    "thinking": "Aguardando uma resposta…",
+    "paused": "Pausado",
+    "proposal": "Alterações propostas no modelo",
+    "cardPosition": " #{{position}}",
+    "affected_one": "{{count}} cartão de modelo afetado",
+    "affected_other": "{{count}} cartões de modelo afetados",
+    "saveHint": "Insira estas alterações no formulário de modelos. Use Salvar nele para aplicá-las.",
+    "insert": "Inserir no formulário",
+    "reject": "Rejeitar",
+    "inserted": "Alterações inseridas no formulário. Salve para aplicar.",
+    "checking": "Verificando…",
+    "openedSection": "Seção {{section}} aberta.",
+    "stale": "O formulário de modelo ou a lista de chaves mudou. Peça ao assistente para preparar as alterações novamente.",
+    "invalidProposal": "Não foi possível preparar estas alterações para o formulário de modelo atual.",
+    "groups": {
+      "pro": "PRO",
+      "lite": "LITE",
+      "manual": "Manual",
+      "vision": "Vision",
+      "vision-lite": "Vision LITE"
+    },
+    "actions": {
+      "pause": "Pausar",
+      "resume": "Retomar",
+      "copy": "Copiar para {{group}}, posição {{position}}",
+      "move": "Mover para a posição {{position}}",
+      "set_key": "Usar chave salva “{{keyName}}”"
+    },
+    "errors": {
+      "failed": "O assistente não conseguiu concluir a solicitação. Tente novamente.",
+      "invalidRequest": "O assistente não conseguiu processar esta solicitação. Tente encurtar sua pergunta.",
+      "unavailable": "Este modelo está indisponível. Selecione outro e tente novamente.",
+      "timeout": "O modelo demorou muito para responder. Tente novamente.",
+      "sessionExpired": "Sua sessão expirou. Faça login novamente para continuar."
+    }
   }
 }

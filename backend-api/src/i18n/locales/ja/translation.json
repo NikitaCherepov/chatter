@@ -94,7 +94,8 @@
     "defaultTitle": "チャット {{number}}",
     "hitlWaitingConfirmation": "上記の確認カードへのご返答をお待ちしています。「許可」「拒否」「コメント付きで拒否」を押してください。その後、そのリクエストを続行します。",
     "stopStopped": "停止しました",
-    "stopNoActiveGeneration": "アクティブな生成はありません"
+    "stopNoActiveGeneration": "アクティブな生成はありません",
+    "workerFailed": "バックグラウンドタスクを完了できませんでした。"
   },
   "confirmations": {
     "reviewSshSystem": "あなたはセキュリティ専門家です。簡潔に回答してください。",
@@ -163,5 +164,14 @@
   "mcp": {
     "oauthSuccessTitle": "{{name}} に接続しました",
     "oauthSuccessHelp": "このタブを閉じてChatterに戻れます。接続は自動的に更新されます。"
+  },
+  "context": {
+    "compacting": "以前のコンテキストを要約しています…",
+    "paused": "_⚠ コンテキストの要約に失敗しました。完了した操作と元の履歴は保持されています。生成は一時停止しました。_"
+  },
+  "desktopConnection": {
+    "waiting": "PC の再接続を待機しています — {{total}} 回中 {{attempt}} 回目の試行。",
+    "failed": "PC に再接続できませんでした。ツールの結果は利用できません。",
+    "restored": "PC の接続が復元されました。続行します。"
   }
 }

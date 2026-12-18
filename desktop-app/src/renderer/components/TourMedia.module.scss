@@ -1,0 +1,70 @@
+.media {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: none;
+  border: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  gap: 2cqw;
+  padding: 0;
+  border-radius: 2cqw;
+}
+.paper, .preferences, .question, .audio {
+  background: var(--bg-primary);
+  border: 1px solid var(--border-light);
+  box-shadow: 0 1cqw 2cqw #1325411a;
+  border-radius: 1.5cqw;
+  padding: 2cqw;
+}
+.paper {
+  width: 44cqw;
+  display: grid;
+  gap: 1cqw;
+  background: #fff7e2;
+  color: #2e261e;
+  border-radius: .5cqw;
+  font: bold 2.2cqw/1 Georgia, serif;
+  b { font-size: 4cqw; padding-bottom: .7cqw; border-bottom: .5cqw double; }
+  i { height: 4cqw; opacity: .48; background: repeating-linear-gradient(currentColor 0 .23cqw, transparent .23cqw 1cqw); }
+  .sky { height: 9cqw; border-radius: 0; }
+}
+.preferences, .question {
+  display: grid;
+  justify-items: start;
+  gap: 1.3cqw;
+  max-width: 33cqw;
+  text-align: left;
+}
+.preferences {
+  align-self: center;
+  strong { background: var(--accent); color: var(--accent-contrast); border-radius: .7cqw; padding: .6cqw 1.4cqw; }
+}
+.audio {
+  width: 66cqw;
+  text-align: left;
+  padding: 3cqw;
+  b, span { display: flex; align-items: center; gap: 1cqw; }
+  .wave { height: 12cqw; gap: .75cqw; }
+  i { flex: 1; background: var(--accent); border-radius: 1cqw; }
+  @media (prefers-reduced-motion: no-preference) { i { transition: opacity .3s; } }
+}
+.sky {
+  display: grid;
+  position: relative;
+  place-items: end center;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: 1.6cqw;
+  background: radial-gradient(circle at 78% 29%, #fff6cf 0 2cqw, transparent 2.1cqw),
+    radial-gradient(#ffffffab .1cqw, transparent .2cqw) 0 0 / 6cqw 5cqw,
+    linear-gradient(165deg, #0b1638, #505897 55%, #f8ab79);
+  &::before, &::after { content: ''; position: absolute; z-index: -1; }
+  &::before { width: 16cqw; height: .32cqw; background: linear-gradient(90deg, white, transparent); left: 20%; top: 28%; transform: rotate(-24deg); }
+  &::after { inset: 45% 0 0; background: #101935; clip-path: polygon(0 26%, 23% 60%, 42% 18%, 65% 58%, 82% 32%, 100% 52%, 100% 100%, 0 100%); }
+  b, code { padding: .7cqw 1.4cqw; border-radius: .7cqw; color: white; background: #060c1dd9; }
+  b { margin-bottom: 2cqw; font-size: 2.5cqw; }
+  code { align-self: center; white-space: pre; font: 2cqw/1.35 monospace; text-align: left; padding: 2cqw; }
+}
+.media > .sky { width: 64cqw; height: 28cqw; }

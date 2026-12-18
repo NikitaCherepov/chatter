@@ -157,7 +157,14 @@
     "defaults": "Domyślne ustawienia konta",
     "inherit": "Domyślnie · {{model}}",
     "reasoning": "Rozumowanie",
-    "levels": {"none":"Wyłączone","minimal":"Minimalne","low":"Niskie","medium":"Średnie","high":"Wysokie","xhigh":"Maksymalne"},
+    "levels": {
+      "none": "Wyłączone",
+      "minimal": "Minimalne",
+      "low": "Niskie",
+      "medium": "Średnie",
+      "high": "Wysokie",
+      "xhigh": "Maksymalne"
+    },
     "auto": "Auto",
     "manualUnavailable": "Ręczny wybór modelu jest niedostępny. Używany jest tryb automatyczny.",
     "select": "🤖 Aktualny model: {{model}}\n\nWybierz model:",
@@ -719,7 +726,8 @@
     "actions": {
       "open": "Otwórz adres",
       "click": "Kliknij element",
-      "fill": "Wprowadź tekst"
+      "fill": "Wprowadź tekst",
+      "close_tab": "Zamknij kartę"
     }
   },
   "browserDownloadConfirmation": {
@@ -770,7 +778,17 @@
     "transcribingAudioToText": "🎙 Transkrypcja audio na tekst...",
     "voiceNotRecognized": "🗣 Nie udało mi się nic odczytać.",
     "voiceRecognized": "🗣 Rozpoznano:\n{{text}}",
-    "transcriptionServerError": "❌ Błąd połączenia z serwerem transkrypcji lub błąd wewnętrzny."
+    "transcriptionServerError": "❌ Błąd połączenia z serwerem transkrypcji lub błąd wewnętrzny.",
+    "screenCaptureConfirmation": "Przechwytywanie ekranu\n\nMonitor: {{display}}\nZadanie: {{purpose}}\n\nZezwolić na zrzut ekranu?",
+    "screenCaptureConfirmationPlain": "Przechwytywanie ekranu\n\nMonitor: {{display}}\nZadanie: {{purpose}}\n\nZezwolić na zrzut ekranu?",
+    "screenCaptureAllDisplays": "Wszystkie monitory",
+    "allowScreenCaptureButton": "Zezwól na zrzut ekranu",
+    "voiceDesktopOffline": "Do transkrypcji tej wiadomości potrzebny jest Twój komputer. Otwórz Chatter na komputerze z tym samym kontem, a następnie wyślij wiadomość głosową ponownie.",
+    "voiceDesktopTimeout": "Twój komputer przekroczył limit czasu podczas transkrypcji wiadomości głosowej. Wyślij ją ponownie.",
+    "voiceDesktopBusy": "Rozpoznawanie mowy na Twoim komputerze jest zajęte. Wyślij wiadomość głosową ponownie po zakończeniu dyktowania.",
+    "voiceDesktopTooLong": "To nagranie jest zbyt długie, aby je transkrybować na Twoim komputerze. Wyślij je w krótszych częściach.",
+    "voiceDesktopInterrupted": "Transkrypcja na Twoim komputerze została przerwana. Wyślij wiadomość głosową ponownie.",
+    "voiceDesktopUnavailable": "Chatter na Twoim komputerze nie mógł transkrybować wiadomości głosowej. Sprawdź model dyktowania w ustawieniach aplikacji."
   },
   "ai": {
     "fallbackAnswer": "Mam chwilę zawahania. Spróbuj ponownie.",

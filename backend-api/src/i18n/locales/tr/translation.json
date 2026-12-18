@@ -3,7 +3,8 @@
     "defaultTitle": "Sohbet {{number}}",
     "hitlWaitingConfirmation": "Yukarıdaki onay kartına yanıtınızı bekliyorum. \"İzin Ver\", \"Reddet\" veya \"Yorumla Reddet\" seçeneklerinden birine basın — ve bu isteğe devam edeceğim.",
     "stopStopped": "Durduruldu",
-    "stopNoActiveGeneration": "Aktif üretim yok"
+    "stopNoActiveGeneration": "Aktif üretim yok",
+    "workerFailed": "Arka plan görevini tamamlayamadım."
   },
   "toolStatus": {
     "search_web": "Web'de arama yapılıyor...",
@@ -163,5 +164,14 @@
   "mcp": {
     "oauthSuccessTitle": "{{name}} bağlandı",
     "oauthSuccessHelp": "Bu sekmeyi kapatıp Chatter'a dönebilirsiniz. Bağlantı otomatik olarak güncellenir."
+  },
+  "context": {
+    "compacting": "Önceki bağlam özetleniyor…",
+    "paused": "_⚠ Bağlam özeti başarısız oldu. Tamamlanan işlemler ve özgün geçmiş korundu; üretim duraklatıldı._"
+  },
+  "desktopConnection": {
+    "waiting": "PC'nin yeniden bağlanması bekleniyor — deneme {{attempt}}/{{total}}.",
+    "failed": "PC'ye yeniden bağlanılamadı. Araç sonucu kullanılamıyor.",
+    "restored": "PC bağlantısı yeniden kuruldu. Devam ediliyor."
   }
 }

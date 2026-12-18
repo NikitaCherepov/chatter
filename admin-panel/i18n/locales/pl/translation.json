@@ -58,7 +58,8 @@
       "stop": "Zatrzymaj {{name}}",
       "start": "Uruchom {{name}}",
       "running": "uruchomiony…",
-      "notRunning": "nie uruchomiony"
+      "notRunning": "nie uruchomiony",
+      "checking": "Sprawdzanie statusu…"
     },
     "updateStatus": {
       "title": "Aktualizacje",
@@ -72,7 +73,9 @@
     "stepsDone": "{{done}} z {{total}} kroków",
     "requiredGroup": "Wymagane",
     "recommendedGroup": "Zalecane",
-    "optionalGroup": "Opcjonalne"
+    "optionalGroup": "Opcjonalne",
+    "statusUnconfirmed": "Polecenie dla {{name}} zostało wykonane. Nie udało się jeszcze potwierdzić jego statusu. Wybierz Odśwież, aby sprawdzić ponownie.",
+    "refreshFailed": "Nie udało się odświeżyć niektórych danych przeglądu."
   },
   "common": {
     "saved": "zapisano",
@@ -91,7 +94,8 @@
     "off": "Wyłączone",
     "save": "Zapisz",
     "savingChanges": "Zapisywanie…",
-    "delete": "Usuń"
+    "delete": "Usuń",
+    "settingsAppliedRefreshPending": "Ustawienia zostały zastosowane. Zaktualizowane informacje są tymczasowo niedostępne."
   },
   "models": {
     "auto": {
@@ -523,7 +527,33 @@
       "sectionTitle": "Cartesia",
       "sectionIntro": "Klucz jest przechowywany tylko po stronie serwera i używany przez backend do listowania głosów i generowania audio.",
       "apiKeyLabel": "Klucz API Cartesia",
-      "modelLabel": "Model"
+      "modelLabel": "Model",
+      "provider": "Ustawienia dostawcy",
+      "elevenlabsIntro": "Wybierz model mowy i głos z konta powiązanego z zapisanym kluczem API ElevenLabs.",
+      "firstAccountVoice": "Pierwszy głos na koncie",
+      "elevenlabsPermission": "Klucz nie ma uprawnień do wykonania tej operacji w ElevenLabs.",
+      "elevenlabsInvalidKey": "ElevenLabs zgłosił, że klucz API jest nieprawidłowy.",
+      "elevenlabsAccessDenied": "ElevenLabs odmówił dostępu do tego zasobu (HTTP 403).",
+      "catalogUnavailable": "Nie udało się załadować tej listy z ElevenLabs.",
+      "libraryVoicePlan": "ElevenLabs wymaga płatnego planu dla tego głosu z biblioteki przez API. Wybierz gotowy głos ElevenLabs.",
+      "paymentRequired": "ElevenLabs wymaga płatności. Sprawdź swój plan i saldo kredytów.",
+      "elevenlabsAuthError": "ElevenLabs odrzucił ten klucz API. Sprawdź, czy wybrany klucz jest aktywny i ma wymagane uprawnienia.",
+      "elevenlabsRateLimit": "Osiągnięto limit zapytań ElevenLabs. Spróbuj ponownie za chwilę.",
+      "elevenlabsInvalidRequest": "ElevenLabs odrzucił żądanie. Sprawdź wybrany model i głos.",
+      "openrouterIntro": "Wybierz model mowy i głos dla Chatter do użycia z zapisanym kluczem API.",
+      "voice": "Głos",
+      "selectVoice": "Szukaj głosów",
+      "noVoicesFound": "Nie znaleziono głosów",
+      "defaultVoice": "Domyślny modelu",
+      "customVoice": "Wprowadź identyfikator głosu",
+      "voicePlaceholder": "Identyfikator głosu (opcjonalny dla modeli z domyślnym)",
+      "previewText": "Tekst podglądu",
+      "previewSample": "Cześć! To jest próbka wybranego głosu.",
+      "listen": "Odsłuchaj",
+      "previewing": "Generowanie dźwięku…",
+      "previewAuthError": "OpenRouter odrzucił ten klucz API. Sprawdź, czy wybrany klucz jest aktywny i ma dostęp do modelu.",
+      "previewRateLimit": "Osiągnięto limit zapytań OpenRouter. Spróbuj ponownie za chwilę.",
+      "previewInvalidRequest": "OpenRouter odrzucił żądanie syntezy mowy. Sprawdź, czy model obsługuje wybrany głos, i spróbuj ponownie."
     },
     "imageGeneration": {
       "pageTitle": "Generowanie obrazów",
@@ -1092,7 +1122,10 @@
     "description": "Po wyłączeniu tej opcji serwer przestanie wykonywać reguły gier i pozostałą logikę motywów. Postępy zostaną zachowane, a zwykła synchronizacja będzie działać dalej.",
     "allow": "Zezwalaj na wykonywanie logiki motywów na serwerze",
     "retry": "Nie udało się wczytać ustawienia. Ponów próbę",
-    "saveError": "Nie udało się zapisać ustawienia. Spróbuj ponownie."
+    "saveError": "Nie udało się zapisać ustawienia. Spróbuj ponownie.",
+    "storage": "Przechowywanie motywów",
+    "storageLimit": "Limit miejsca na użytkownika, MiB",
+    "storageLimitHint": "Wspólna przestrzeń na osobiste motywy i powłoki. Od 1 do 10 240 MiB na użytkownika, do 256 MiB na plik ZIP. Obniżenie limitu nie usuwa istniejących plików."
   },
   "nav": {
     "overview": "Przegląd",
@@ -1505,6 +1538,63 @@
     "price": "Cena wejściowa za milion tokenów (USD)",
     "test": "Testuj połączenie",
     "connected": "Połączenie zweryfikowane",
-    "loading": "Ładowanie…"
+    "loading": "Ładowanie…",
+    "provider": "Dostawca",
+    "apiFormat": "Format API",
+    "apiFormatHelp": "Wybierz format obsługiwany przez Twój punkt końcowy. Celeris obsługuje OpenAI Decisions; API zgodne z TypeSafe korzystają z System One.",
+    "catalogHelp": "Wybierz klucz API, a następnie przeszukaj bieżący katalog OpenRouter Decision. Ceny modeli są uzupełniane automatycznie.",
+    "outputPrice": "Cena za milion tokenów wyjściowych (USD)"
+  },
+  "assistant": {
+    "title": "Asystent",
+    "close": "Zamknij asystenta",
+    "model": "Model asystenta",
+    "auto": "Automatycznie",
+    "noModels": "Brak dostępnych modeli",
+    "loading": "Ładowanie modeli…",
+    "optionsError": "Nie udało się wczytać modeli asystenta.",
+    "retry": "Ponów",
+    "intro": "Zapytaj o ustawienie administracyjne lub poproś o zmianę konfiguracji modelu.",
+    "conversation": "Rozmowa z asystentem",
+    "you": "Ty",
+    "question": "Zadaj pytanie",
+    "send": "Wyślij",
+    "stop": "Zatrzymaj",
+    "cancelled": "Żądanie zatrzymane.",
+    "thinking": "Oczekiwanie na odpowiedź…",
+    "paused": "Wstrzymano",
+    "proposal": "Proponowane zmiany modelu",
+    "cardPosition": " #{{position}}",
+    "affected_one": "{{count}} dotknięta karta modelu",
+    "affected_other": "Dotknięte karty modeli: {{count}}",
+    "saveHint": "Wstaw te zmiany do formularza Modeli. Aby je zastosować, kliknij tam Zapisz.",
+    "insert": "Wstaw do formularza",
+    "reject": "Odrzuć",
+    "inserted": "Zmiany wstawiono do formularza. Zapisz, aby je zastosować.",
+    "checking": "Sprawdzanie…",
+    "openedSection": "Otwarto {{section}}.",
+    "stale": "Formularz modelu lub lista kluczy uległy zmianie. Poproś asystenta o ponowne przygotowanie zmian.",
+    "invalidProposal": "Nie udało się przygotować tych zmian dla bieżącego formularza modelu.",
+    "groups": {
+      "pro": "PRO",
+      "lite": "LITE",
+      "manual": "Ręczny",
+      "vision": "Vision",
+      "vision-lite": "Vision LITE"
+    },
+    "actions": {
+      "pause": "Wstrzymaj",
+      "resume": "Wznów",
+      "copy": "Kopiuj do {{group}}, pozycja {{position}}",
+      "move": "Przenieś na pozycję {{position}}",
+      "set_key": "Użyj zapisanego klucza „{{keyName}}”"
+    },
+    "errors": {
+      "failed": "Asystent nie mógł zrealizować żądania. Spróbuj ponownie.",
+      "invalidRequest": "Asystent nie mógł przetworzyć tego żądania. Spróbuj skrócić pytanie.",
+      "unavailable": "Ten model jest niedostępny. Wybierz inny i spróbuj ponownie.",
+      "timeout": "Model zbyt długo nie odpowiadał. Spróbuj ponownie.",
+      "sessionExpired": "Twoja sesja wygasła. Zaloguj się ponownie, aby kontynuować."
+    }
   }
 }

@@ -157,7 +157,14 @@
     "defaults": "Impostazioni predefinite",
     "inherit": "Predefinito · {{model}}",
     "reasoning": "Ragionamento",
-    "levels": {"none":"Disattivato","minimal":"Minimo","low":"Basso","medium":"Medio","high":"Alto","xhigh":"Massimo"},
+    "levels": {
+      "none": "Disattivato",
+      "minimal": "Minimo",
+      "low": "Basso",
+      "medium": "Medio",
+      "high": "Alto",
+      "xhigh": "Massimo"
+    },
     "auto": "Auto",
     "manualUnavailable": "La selezione manuale del modello non è disponibile. Si sta utilizzando la modalità automatica.",
     "select": "🤖 Modello attuale: {{model}}\n\nScegli un modello:",
@@ -719,7 +726,8 @@
     "actions": {
       "open": "Apri indirizzo",
       "click": "Fai clic sull’elemento",
-      "fill": "Inserisci testo"
+      "fill": "Inserisci testo",
+      "close_tab": "Chiudi scheda"
     }
   },
   "browserDownloadConfirmation": {
@@ -770,7 +778,17 @@
     "transcribingAudioToText": "🎙 Trascrizione audio in testo...",
     "voiceNotRecognized": "🗣 Non ho capito nulla.",
     "voiceRecognized": "🗣 Riconosciuto:\n{{text}}",
-    "transcriptionServerError": "❌ Errore di connessione al server di trascrizione o errore interno."
+    "transcriptionServerError": "❌ Errore di connessione al server di trascrizione o errore interno.",
+    "screenCaptureConfirmation": "Acquisizione schermo\n\nMonitor: {{display}}\nAttività: {{purpose}}\n\nConsentire screenshot?",
+    "screenCaptureConfirmationPlain": "Acquisizione schermo\n\nMonitor: {{display}}\nAttività: {{purpose}}\n\nConsentire screenshot?",
+    "screenCaptureAllDisplays": "Tutti i monitor",
+    "allowScreenCaptureButton": "Consenti screenshot",
+    "voiceDesktopOffline": "Il tuo computer è necessario per trascrivere questo messaggio. Apri Chatter sul tuo computer con lo stesso account, quindi invia di nuovo il messaggio vocale.",
+    "voiceDesktopTimeout": "Il tuo computer ha impiegato troppo tempo per trascrivere il messaggio vocale. Invialo di nuovo.",
+    "voiceDesktopBusy": "Il riconoscimento vocale sul tuo computer è occupato. Invia di nuovo il messaggio vocale al termine della dettatura.",
+    "voiceDesktopTooLong": "Questa registrazione è troppo lunga per essere trascritta sul tuo computer. Inviala in parti più brevi.",
+    "voiceDesktopInterrupted": "La trascrizione sul tuo computer è stata interrotta. Invia di nuovo il messaggio vocale.",
+    "voiceDesktopUnavailable": "Chatter sul tuo computer non è riuscito a trascrivere il messaggio vocale. Controlla il modello di dettatura nelle impostazioni dell'app."
   },
   "ai": {
     "fallbackAnswer": "Sono bloccato per un momento. Per favore riprova.",

@@ -157,7 +157,14 @@
     "defaults": "Padrões da conta",
     "inherit": "Padrão · {{model}}",
     "reasoning": "Raciocínio",
-    "levels": {"none":"Desativado","minimal":"Mínimo","low":"Baixo","medium":"Médio","high":"Alto","xhigh":"Máximo"},
+    "levels": {
+      "none": "Desativado",
+      "minimal": "Mínimo",
+      "low": "Baixo",
+      "medium": "Médio",
+      "high": "Alto",
+      "xhigh": "Máximo"
+    },
     "auto": "Automático",
     "manualUnavailable": "A seleção manual de modelo não está disponível. O modo automático está sendo usado.",
     "select": "🤖 Modelo atual: {{model}}\n\nEscolha um modelo:",
@@ -719,7 +726,8 @@
     "actions": {
       "open": "Abrir endereço",
       "click": "Clicar no elemento",
-      "fill": "Inserir texto"
+      "fill": "Inserir texto",
+      "close_tab": "Fechar aba"
     }
   },
   "browserDownloadConfirmation": {
@@ -770,7 +778,17 @@
     "transcribingAudioToText": "🎙 Transcrevendo áudio para texto...",
     "voiceNotRecognized": "🗣 Não consegui entender nada.",
     "voiceRecognized": "🗣 Reconhecido:\n{{text}}",
-    "transcriptionServerError": "❌ Falha na conexão com o servidor de transcrição ou erro interno."
+    "transcriptionServerError": "❌ Falha na conexão com o servidor de transcrição ou erro interno.",
+    "screenCaptureConfirmation": "Captura de tela\n\nMonitor: {{display}}\nTarefa: {{purpose}}\n\nPermitir captura de tela?",
+    "screenCaptureConfirmationPlain": "Captura de tela\n\nMonitor: {{display}}\nTarefa: {{purpose}}\n\nPermitir captura de tela?",
+    "screenCaptureAllDisplays": "Todos os monitores",
+    "allowScreenCaptureButton": "Permitir captura de tela",
+    "voiceDesktopOffline": "Seu computador é necessário para transcrever esta mensagem. Abra o Chatter no seu computador com a mesma conta e envie a mensagem de voz novamente.",
+    "voiceDesktopTimeout": "Seu computador atingiu o tempo limite ao transcrever a mensagem de voz. Envie-a novamente.",
+    "voiceDesktopBusy": "O reconhecimento de fala no seu computador está ocupado. Envie a mensagem de voz novamente quando o ditado terminar.",
+    "voiceDesktopTooLong": "Esta gravação é longa demais para ser transcrita no seu computador. Envie-a em partes mais curtas.",
+    "voiceDesktopInterrupted": "A transcrição no seu computador foi interrompida. Envie a mensagem de voz novamente.",
+    "voiceDesktopUnavailable": "O Chatter no seu computador não conseguiu transcrever a mensagem de voz. Verifique o modelo de ditado nas configurações do aplicativo."
   },
   "ai": {
     "fallbackAnswer": "Estou travado por um momento. Por favor, tente novamente.",

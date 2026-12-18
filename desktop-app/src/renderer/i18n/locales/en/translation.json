@@ -3187,42 +3187,72 @@
     "tour": {
       "replay": "Take the full tour",
       "rooms": "Rooms",
+      "newspapers": {
+        "title": "Your personal newspaper",
+        "body": "Open Newspapers in the tools panel. Click Configure, enter your interests and preferred sources, save your settings, then click Create. Open the issue and ask about an article in the chat on the left.",
+        "headline": "Meteor shower tonight",
+        "question": "Where can I see it?"
+      },
+      "transcription": {
+        "title": "Turn a voice message into text",
+        "body": "Open Transcription in the tools panel. Drop a saved voice message or an MP3, WAV, FLAC, OGG or MP4 file. Choose local or server recognition and click Transcribe."
+      },
+      "subtitles": {
+        "title": "Subtitles for audio and video",
+        "body": "In Transcription, choose SRT or VTT as the export format. Timestamps turn on automatically. After transcription, click Save SRT or Save VTT and load the file in your player.",
+        "line": "Look, a shooting star!"
+      },
       "examples": {
-        "telegram": [
-          "Get a code in the desktop app.",
-          "Send /link to your server’s Telegram bot and enter the code.",
-          "Continue your conversation on your phone."
-        ],
-        "features": [
-          "Block PC commands or network access.",
-          "Connect Yandex or Zigbee2MQTT and ask to dim the lights.",
-          "Choose a voice and configure wake word detection."
-        ],
-        "experimental": [
-          "“How much space is left on the server?”",
-          "“Show me a walking route from the station to the museum.”",
-          "“I try to sneak past the guards.”"
-        ],
-        "rooms-bots": [
-          "How do we get into the castle?",
-          "I found a secret door.",
-          "And I have the key!"
-        ],
-        "rooms-create": [
-          "Open the room panel in the chat header.",
-          "Choose a character from your prompts.",
-          "Paste a link from the room owner."
-        ],
-        "rooms-invite": [
-          "Create an invitation for a friend.",
-          "Send the link in a private message.",
-          "Your friend pastes the link into the room panel."
-        ],
-        "rooms-nuances": [
-          "Choose who replies next.",
-          "Each bot replies once. Enable immediate replies to start after each human message.",
-          "Other participants can talk to your bot."
-        ]
+        "newspapers": {
+          "0": "Pick topics such as space and travel.",
+          "1": "The editor builds an issue around your interests.",
+          "2": "Open an article and discuss it with the assistant."
+        },
+        "transcription": {
+          "0": "Save your voice message as a file, such as OGG.",
+          "1": "For text, choose TXT, DOCX or Markdown.",
+          "2": "Chatter extracts the audio from a video. You can save it as an MP3."
+        },
+        "subtitles": {
+          "0": "Here is how the caption looks over the video.",
+          "1": "SRT separates seconds and milliseconds with a comma.",
+          "2": "WebVTT uses a decimal point and works with web players."
+        },
+        "telegram": {
+          "0": "Get a code in the desktop app.",
+          "1": "Send /link to your server’s Telegram bot and enter the code.",
+          "2": "Continue your conversation on your phone."
+        },
+        "features": {
+          "0": "Block PC commands or network access.",
+          "1": "Connect Yandex or Zigbee2MQTT and ask to dim the lights.",
+          "2": "Choose a voice and configure wake word detection."
+        },
+        "experimental": {
+          "0": "“How much space is left on the server?”",
+          "1": "“Show me a walking route from the station to the museum.”",
+          "2": "“I try to sneak past the guards.”"
+        },
+        "rooms-bots": {
+          "0": "How do we get into the castle?",
+          "1": "I found a secret door.",
+          "2": "And I have the key!"
+        },
+        "rooms-create": {
+          "0": "Open the room panel in the chat header.",
+          "1": "Choose a character from your prompts.",
+          "2": "Paste a link from the room owner."
+        },
+        "rooms-invite": {
+          "0": "Create an invitation for a friend.",
+          "1": "Send the link in a private message.",
+          "2": "Your friend pastes the link into the room panel."
+        },
+        "rooms-nuances": {
+          "0": "Choose who replies next.",
+          "1": "Each bot replies once. Enable immediate replies to start after each human message.",
+          "2": "Other participants can talk to your bot."
+        }
       },
       "skip": "Skip",
       "play": "Resume tour",

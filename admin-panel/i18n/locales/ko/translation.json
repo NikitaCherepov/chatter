@@ -58,7 +58,8 @@
       "stop": "{{name}} 중지",
       "start": "{{name}} 시작",
       "running": "실행 중…",
-      "notRunning": "실행 중 아님"
+      "notRunning": "실행 중 아님",
+      "checking": "상태 확인 중…"
     },
     "updateStatus": {
       "title": "업데이트",
@@ -72,7 +73,9 @@
     "stepsDone": "{{done}} / {{total}} 단계",
     "requiredGroup": "필수",
     "recommendedGroup": "권장",
-    "optionalGroup": "선택"
+    "optionalGroup": "선택",
+    "statusUnconfirmed": "{{name}}에 대한 명령이 완료되었습니다. 아직 상태를 확인할 수 없습니다. 다시 확인하려면 새로고침을 선택하세요.",
+    "refreshFailed": "일부 개요 데이터를 새로 고치지 못했습니다."
   },
   "common": {
     "saved": "저장됨",
@@ -91,7 +94,8 @@
     "off": "끔",
     "save": "저장",
     "savingChanges": "저장 중…",
-    "delete": "삭제"
+    "delete": "삭제",
+    "settingsAppliedRefreshPending": "설정이 적용되었습니다. 업데이트된 정보를 일시적으로 사용할 수 없습니다."
   },
   "models": {
     "auto": {
@@ -523,7 +527,33 @@
       "sectionTitle": "Cartesia",
       "sectionIntro": "키는 서버 측에만 저장되며 백엔드에서 음성 목록 및 오디오 생성에 사용됩니다.",
       "apiKeyLabel": "Cartesia API 키",
-      "modelLabel": "모델"
+      "modelLabel": "모델",
+      "provider": "공급자 설정",
+      "elevenlabsIntro": "저장된 ElevenLabs API 키에 연결된 계정에서 음성 모델과 음성을 선택하세요.",
+      "firstAccountVoice": "계정의 첫 번째 음성",
+      "elevenlabsPermission": "이 키에는 ElevenLabs에서 이 작업을 수행할 권한이 없습니다.",
+      "elevenlabsInvalidKey": "ElevenLabs에서 API 키가 유효하지 않다고 보고했습니다.",
+      "elevenlabsAccessDenied": "ElevenLabs에서 이 리소스에 대한 액세스를 거부했습니다(HTTP 403).",
+      "catalogUnavailable": "ElevenLabs에서 이 목록을 불러오지 못했습니다.",
+      "libraryVoicePlan": "ElevenLabs에서 이 라이브러리 음성을 API로 사용하려면 유료 요금제가 필요합니다. 미리 만들어진 ElevenLabs 음성을 선택하세요.",
+      "paymentRequired": "ElevenLabs 결제가 필요합니다. 요금제와 크레딧 잔액을 확인하세요.",
+      "elevenlabsAuthError": "ElevenLabs에서 이 API 키를 거부했습니다. 선택한 키가 활성 상태이고 필요한 권한이 있는지 확인하세요.",
+      "elevenlabsRateLimit": "ElevenLabs 요청 한도에 도달했습니다. 잠시 후 다시 시도하세요.",
+      "elevenlabsInvalidRequest": "ElevenLabs에서 요청을 거부했습니다. 선택한 모델과 음성을 확인하세요.",
+      "openrouterIntro": "저장된 API 키로 Chatter가 사용할 음성 모델과 음성을 선택하세요.",
+      "voice": "음성",
+      "selectVoice": "음성 검색",
+      "noVoicesFound": "음성을 찾을 수 없습니다",
+      "defaultVoice": "모델 기본값",
+      "customVoice": "음성 ID를 입력하세요",
+      "voicePlaceholder": "음성 ID(기본값이 있는 모델은 선택 사항)",
+      "previewText": "미리보기 텍스트",
+      "previewSample": "안녕하세요! 선택한 음성의 샘플입니다.",
+      "listen": "듣기",
+      "previewing": "오디오 생성 중…",
+      "previewAuthError": "OpenRouter에서 이 API 키를 거부했습니다. 선택한 키가 활성 상태이고 해당 모델에 액세스할 수 있는지 확인하세요.",
+      "previewRateLimit": "OpenRouter 요청 한도에 도달했습니다. 잠시 후 다시 시도하세요.",
+      "previewInvalidRequest": "OpenRouter에서 음성 요청을 거부했습니다. 모델이 선택한 음성을 지원하는지 확인한 후 다시 시도하세요."
     },
     "imageGeneration": {
       "pageTitle": "이미지 생성",
@@ -1092,7 +1122,10 @@
     "description": "이 옵션을 끄면 서버에서 게임 규칙과 기타 테마 로직의 실행이 중단됩니다. 진행 상황은 유지되며 일반 동기화는 계속됩니다.",
     "allow": "서버에서 테마 로직 실행 허용",
     "retry": "설정을 불러오지 못했습니다. 다시 시도",
-    "saveError": "설정을 저장하지 못했습니다. 다시 시도해 주세요."
+    "saveError": "설정을 저장하지 못했습니다. 다시 시도해 주세요.",
+    "storage": "테마 저장소",
+    "storageLimit": "사용자당 저장 공간 한도(MiB)",
+    "storageLimitHint": "개인 테마 및 셸용 공유 저장 공간입니다. 사용자당 1~10,240MiB, ZIP당 최대 256MiB입니다. 할당량을 낮춰도 기존 파일은 유지됩니다."
   },
   "nav": {
     "overview": "개요",
@@ -1505,6 +1538,63 @@
     "price": "백만 토큰당 입력 가격 (USD)",
     "test": "연결 테스트",
     "connected": "연결 확인됨",
-    "loading": "불러오는 중…"
+    "loading": "불러오는 중…",
+    "provider": "제공자",
+    "apiFormat": "API 형식",
+    "apiFormatHelp": "엔드포인트에서 지원하는 형식을 선택하세요. Celeris는 OpenAI Decisions를 지원하며, TypeSafe 호환 API는 System One을 사용합니다.",
+    "catalogHelp": "API 키를 선택한 다음 실시간 OpenRouter Decision 카탈로그를 검색하세요. 모델 가격은 자동으로 입력됩니다.",
+    "outputPrice": "백만 토큰당 출력 가격(USD)"
+  },
+  "assistant": {
+    "title": "어시스턴트",
+    "close": "어시스턴트 닫기",
+    "model": "어시스턴트 모델",
+    "auto": "자동",
+    "noModels": "사용 가능한 모델 없음",
+    "loading": "모델 불러오는 중…",
+    "optionsError": "어시스턴트 모델을 불러올 수 없습니다.",
+    "retry": "다시 시도",
+    "intro": "관리자 설정에 대해 질문하거나 모델 설정 변경을 요청하세요.",
+    "conversation": "어시스턴트 대화",
+    "you": "사용자",
+    "question": "질문하기",
+    "send": "보내기",
+    "stop": "중지",
+    "cancelled": "요청이 중지되었습니다.",
+    "thinking": "답변을 기다리는 중…",
+    "paused": "일시 중지됨",
+    "proposal": "제안된 모델 변경 사항",
+    "cardPosition": " #{{position}}",
+    "affected_one": "영향을 받는 모델 카드 {{count}}개",
+    "affected_other": "영향을 받는 모델 카드 {{count}}개",
+    "saveHint": "이 변경 사항을 모델 양식에 삽입하세요. 적용하려면 해당 양식에서 저장을 사용하세요.",
+    "insert": "양식에 삽입",
+    "reject": "거부",
+    "inserted": "변경 사항이 양식에 삽입되었습니다. 적용하려면 저장하세요.",
+    "checking": "확인 중…",
+    "openedSection": "{{section}}을(를) 열었습니다.",
+    "stale": "모델 양식 또는 키 목록이 변경되었습니다. 어시스턴트에게 변경 사항을 다시 준비하도록 요청하세요.",
+    "invalidProposal": "현재 모델 양식에 대해 이 변경 사항을 준비할 수 없습니다.",
+    "groups": {
+      "pro": "PRO",
+      "lite": "LITE",
+      "manual": "수동",
+      "vision": "비전",
+      "vision-lite": "Vision LITE"
+    },
+    "actions": {
+      "pause": "일시 중지",
+      "resume": "재개",
+      "copy": "{{group}}에 복사, 위치 {{position}}",
+      "move": "위치 {{position}}로 이동",
+      "set_key": "저장된 키 “{{keyName}}” 사용"
+    },
+    "errors": {
+      "failed": "어시스턴트가 요청을 완료할 수 없습니다. 다시 시도하세요.",
+      "invalidRequest": "어시스턴트가 이 요청을 처리할 수 없습니다. 질문을 짧게 줄여 다시 시도해 주세요.",
+      "unavailable": "이 모델은 사용할 수 없습니다. 다른 모델을 선택한 후 다시 시도해 주세요.",
+      "timeout": "모델 응답 시간이 너무 오래 걸렸습니다. 다시 시도해 주세요.",
+      "sessionExpired": "세션이 만료되었습니다. 계속하려면 다시 로그인해 주세요."
+    }
   }
 }

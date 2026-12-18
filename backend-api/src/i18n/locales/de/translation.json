@@ -94,7 +94,8 @@
     "defaultTitle": "Chat {{number}}",
     "hitlWaitingConfirmation": "Ich warte auf Ihre Antwort auf die Bestätigungskarte oben. Drücken Sie \"Erlauben\", \"Ablehnen\" oder \"Mit Kommentar ablehnen\" – und ich werde diese Anfrage fortsetzen.",
     "stopStopped": "Gestoppt",
-    "stopNoActiveGeneration": "Keine aktive Generierung"
+    "stopNoActiveGeneration": "Keine aktive Generierung",
+    "workerFailed": "Ich konnte die Hintergrundaufgabe nicht abschließen."
   },
   "confirmations": {
     "reviewSshSystem": "Sie sind ein Sicherheitsexperte. Antworten Sie kurz.",
@@ -163,5 +164,14 @@
   "mcp": {
     "oauthSuccessTitle": "{{name}} ist verbunden",
     "oauthSuccessHelp": "Sie können diesen Tab schließen und zu Chatter zurückkehren. Die Verbindung wird automatisch aktualisiert."
+  },
+  "context": {
+    "compacting": "Vorheriger Kontext wird zusammengefasst…",
+    "paused": "_⚠ Kontextzusammenfassung fehlgeschlagen. Abgeschlossene Aktionen und der ursprüngliche Verlauf wurden beibehalten; die Generierung wurde pausiert._"
+  },
+  "desktopConnection": {
+    "waiting": "Warten auf die Wiederverbindung des PCs — Versuch {{attempt}} von {{total}}.",
+    "failed": "Die Verbindung zum PC konnte nicht wiederhergestellt werden. Das Tool-Ergebnis ist nicht verfügbar.",
+    "restored": "Verbindung zum PC wiederhergestellt. Wird fortgesetzt."
   }
 }

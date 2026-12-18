@@ -3,7 +3,8 @@
     "defaultTitle": "Chat {{number}}",
     "hitlWaitingConfirmation": "Čekám na vaši odpověď na potvrzovací kartu výše. Stiskněte \"Povolit\", \"Odmítnout\" nebo \"Odmítnout s komentářem\" — a já budu pokračovat v tomto požadavku.",
     "stopStopped": "Zastaveno",
-    "stopNoActiveGeneration": "Žádná aktivní generace"
+    "stopNoActiveGeneration": "Žádná aktivní generace",
+    "workerFailed": "Nepodařilo se mi dokončit úlohu na pozadí."
   },
   "toolStatus": {
     "search_web": "Prohledávám web...",
@@ -163,5 +164,14 @@
   "mcp": {
     "oauthSuccessTitle": "{{name}} je připojeno",
     "oauthSuccessHelp": "Můžete zavřít tuto záložku a vrátit se do Chatteru. Připojení se aktualizuje automaticky."
+  },
+  "context": {
+    "compacting": "Shrnuji předchozí kontext…",
+    "paused": "_⚠ Shrnutí kontextu se nezdařilo. Dokončené akce a původní historie byly zachovány; generování bylo pozastaveno._"
+  },
+  "desktopConnection": {
+    "waiting": "Čekání na opětovné připojení PC — pokus {{attempt}} z {{total}}.",
+    "failed": "Nepodařilo se znovu připojit k PC. Výsledek nástroje není k dispozici.",
+    "restored": "Připojení k PC obnoveno. Pokračuji."
   }
 }

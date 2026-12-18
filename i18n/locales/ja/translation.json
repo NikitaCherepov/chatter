@@ -157,7 +157,14 @@
     "defaults": "アカウントの既定値",
     "inherit": "デフォルト · {{model}}",
     "reasoning": "推論",
-    "levels": {"none":"オフ","minimal":"最小","low":"低","medium":"中","high":"高","xhigh":"最大"},
+    "levels": {
+      "none": "オフ",
+      "minimal": "最小",
+      "low": "低",
+      "medium": "中",
+      "high": "高",
+      "xhigh": "最大"
+    },
     "auto": "自動",
     "manualUnavailable": "手動モデル選択は利用できません。自動モードが使用されています。",
     "select": "🤖 現在のモデル: {{model}}\n\nモデルを選択してください:",
@@ -719,7 +726,8 @@
     "actions": {
       "open": "アドレスを開く",
       "click": "要素をクリック",
-      "fill": "テキストを入力"
+      "fill": "テキストを入力",
+      "close_tab": "タブを閉じる"
     }
   },
   "browserDownloadConfirmation": {
@@ -770,7 +778,17 @@
     "transcribingAudioToText": "🎙 音声をテキストに変換中...",
     "voiceNotRecognized": "🗣 聞き取れませんでした。",
     "voiceRecognized": "🗣 認識結果:\n{{text}}",
-    "transcriptionServerError": "❌ 文字起こしサーバーへの接続失敗または内部エラー。"
+    "transcriptionServerError": "❌ 文字起こしサーバーへの接続失敗または内部エラー。",
+    "screenCaptureConfirmation": "画面キャプチャ\n\nモニター: {{display}}\nタスク: {{purpose}}\n\nスクリーンショットを許可しますか？",
+    "screenCaptureConfirmationPlain": "画面キャプチャ\n\nモニター: {{display}}\nタスク: {{purpose}}\n\nスクリーンショットを許可しますか？",
+    "screenCaptureAllDisplays": "すべてのモニター",
+    "allowScreenCaptureButton": "スクリーンショットを許可",
+    "voiceDesktopOffline": "このメッセージを文字起こしするには、お使いのコンピューターが必要です。同じアカウントでコンピューターの Chatter を開き、音声メッセージをもう一度送信してください。",
+    "voiceDesktopTimeout": "音声メッセージの文字起こし中に、コンピューターがタイムアウトしました。もう一度送信してください。",
+    "voiceDesktopBusy": "コンピューターの音声認識がビジー状態です。音声入力が完了してから、音声メッセージをもう一度送信してください。",
+    "voiceDesktopTooLong": "この録音は長すぎるため、コンピューターで文字起こしできません。短く分割して送信してください。",
+    "voiceDesktopInterrupted": "コンピューターでの文字起こしが中断されました。音声メッセージをもう一度送信してください。",
+    "voiceDesktopUnavailable": "コンピューターの Chatter で音声メッセージを文字起こしできませんでした。アプリ設定の音声入力モデルを確認してください。"
   },
   "ai": {
     "fallbackAnswer": "少し詰まってしまいました。もう一度お試しください。",

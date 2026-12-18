@@ -58,7 +58,8 @@
       "stop": "Zastavit {{name}}",
       "start": "Spustit {{name}}",
       "running": "běží…",
-      "notRunning": "neběží"
+      "notRunning": "neběží",
+      "checking": "Kontrola stavu…"
     },
     "updateStatus": {
       "title": "Aktualizace",
@@ -73,7 +74,9 @@
     "stepsDone": "{{done}} z {{total}} kroků",
     "requiredGroup": "Povinné",
     "recommendedGroup": "Doporučené",
-    "optionalGroup": "Volitelné"
+    "optionalGroup": "Volitelné",
+    "statusUnconfirmed": "Příkaz pro {{name}} byl dokončen. Jeho stav zatím nelze potvrdit. Pro kontrolu vyberte Obnovit.",
+    "refreshFailed": "Některá data přehledu se nepodařilo aktualizovat."
   },
   "common": {
     "saved": "uloženo",
@@ -92,7 +95,8 @@
     "off": "Vypnuto",
     "save": "Uložit",
     "savingChanges": "Ukládání…",
-    "delete": "Smazat"
+    "delete": "Smazat",
+    "settingsAppliedRefreshPending": "Nastavení bylo aplikováno. Aktualizované informace jsou dočasně nedostupné."
   },
   "ui": {
     "search": "Hledat…",
@@ -509,7 +513,33 @@
       "sectionTitle": "Cartesia",
       "sectionIntro": "Klíč je uložen pouze na serveru a používán backendem pro výpis hlasů a generování zvuku.",
       "apiKeyLabel": "API klíč Cartesia",
-      "modelLabel": "Model"
+      "modelLabel": "Model",
+      "provider": "Nastavení poskytovatele",
+      "elevenlabsIntro": "Vyberte model řeči a hlas z účtu propojeného s uloženým klíčem API ElevenLabs.",
+      "firstAccountVoice": "První hlas v účtu",
+      "elevenlabsPermission": "Klíč nemá v ElevenLabs oprávnění k této operaci.",
+      "elevenlabsInvalidKey": "ElevenLabs oznámil, že klíč API je neplatný.",
+      "elevenlabsAccessDenied": "ElevenLabs odepřel přístup k tomuto prostředku (HTTP 403).",
+      "catalogUnavailable": "Tento seznam se nepodařilo načíst z ElevenLabs.",
+      "libraryVoicePlan": "ElevenLabs vyžaduje pro tento hlas z knihovny přes API placený tarif. Vyberte předpřipravený hlas ElevenLabs.",
+      "paymentRequired": "ElevenLabs vyžaduje platbu. Zkontrolujte svůj tarif a zůstatek kreditů.",
+      "elevenlabsAuthError": "ElevenLabs odmítl tento API klíč. Zkontrolujte, že je vybraný klíč aktivní a má požadovaná oprávnění.",
+      "elevenlabsRateLimit": "Byl dosažen limit požadavků ElevenLabs. Zkuste to za chvíli znovu.",
+      "elevenlabsInvalidRequest": "ElevenLabs odmítl požadavek. Zkontrolujte vybraný model a hlas.",
+      "openrouterIntro": "Vyberte model řeči a hlas, které bude Chatter používat s uloženým API klíčem.",
+      "voice": "Hlas",
+      "selectVoice": "Hledat hlasy",
+      "noVoicesFound": "Nebyly nalezeny žádné hlasy",
+      "defaultVoice": "Výchozí hlas modelu",
+      "customVoice": "Zadejte ID hlasu",
+      "voicePlaceholder": "ID hlasu (volitelné u modelů s výchozím hlasem)",
+      "previewText": "Text náhledu",
+      "previewSample": "Dobrý den! Toto je ukázka vybraného hlasu.",
+      "listen": "Poslechnout",
+      "previewing": "Generuji zvuk…",
+      "previewAuthError": "OpenRouter odmítl tento API klíč. Zkontrolujte, zda je vybraný klíč aktivní a má přístup k modelu.",
+      "previewRateLimit": "Byl dosažen limit požadavků OpenRouter. Zkuste to za chvíli znovu.",
+      "previewInvalidRequest": "OpenRouter odmítl požadavek na řeč. Zkontrolujte, zda model podporuje vybraný hlas, a zkuste to znovu."
     },
     "imageGeneration": {
       "pageTitle": "Generování obrázků",
@@ -1078,7 +1108,10 @@
     "description": "Po vypnutí této možnosti server přestane vykonávat pravidla her a další logiku motivů. Postup zůstane uložený a běžná synchronizace bude pokračovat.",
     "allow": "Povolit logiku motivů na serveru",
     "retry": "Nastavení se nepodařilo načíst. Zkusit znovu",
-    "saveError": "Nastavení se nepodařilo uložit. Zkuste to znovu."
+    "saveError": "Nastavení se nepodařilo uložit. Zkuste to znovu.",
+    "storage": "Úložiště motivů",
+    "storageLimit": "Limit úložiště na uživatele, MiB",
+    "storageLimitHint": "Sdílené úložiště pro osobní motivy a shelly. Od 1 do 10 240 MiB na uživatele, maximálně 256 MiB na ZIP. Snížení kvóty zachová stávající soubory."
   },
   "nav": {
     "overview": "Přehled",
@@ -1486,6 +1519,63 @@
     "price": "Vstupní cena za milion tokenů (USD)",
     "test": "Otestovat připojení",
     "connected": "Připojení ověřeno",
-    "loading": "Načítání…"
+    "loading": "Načítání…",
+    "provider": "Poskytovatel",
+    "apiFormat": "Formát API",
+    "apiFormatHelp": "Vyberte formát podporovaný vaším koncovým bodem. Celeris podporuje OpenAI Decisions; rozhraní API kompatibilní s TypeSafe používají System One.",
+    "catalogHelp": "Vyberte klíč API a poté vyhledejte aktuální katalog OpenRouter Decision. Ceny modelů se vyplní automaticky.",
+    "outputPrice": "Cena výstupu za milion tokenů (USD)"
+  },
+  "assistant": {
+    "title": "Asistent",
+    "close": "Zavřít asistenta",
+    "model": "Model asistenta",
+    "auto": "Auto",
+    "noModels": "Nejsou k dispozici žádné modely",
+    "loading": "Načítání modelů…",
+    "optionsError": "Nepodařilo se načíst modely asistenta.",
+    "retry": "Zkusit znovu",
+    "intro": "Zeptejte se na nastavení správce nebo požádejte o změnu nastavení modelu.",
+    "conversation": "Konverzace s asistentem",
+    "you": "Vy",
+    "question": "Položte otázku",
+    "send": "Odeslat",
+    "stop": "Zastavit",
+    "cancelled": "Požadavek byl zastaven.",
+    "thinking": "Čeká se na odpověď…",
+    "paused": "Pozastaveno",
+    "proposal": "Navrhované změny modelu",
+    "cardPosition": " #{{position}}",
+    "affected_one": "{{count}} ovlivněná karta modelu",
+    "affected_other": "{{count}} ovlivněných karet modelů",
+    "saveHint": "Vložte tyto změny do formuláře modelů. Použijte tam tlačítko Uložit.",
+    "insert": "Vložit do formuláře",
+    "reject": "Odmítnout",
+    "inserted": "Změny byly vloženy do formuláře. Uložte je.",
+    "checking": "Kontroluji…",
+    "openedSection": "Otevřena sekce {{section}}.",
+    "stale": "Formulář modelu nebo seznam klíčů se změnil. Požádejte asistenta o novou přípravu změn.",
+    "invalidProposal": "Tyto změny nebylo možné připravit pro aktuální formulář modelu.",
+    "groups": {
+      "pro": "PRO",
+      "lite": "LITE",
+      "manual": "Ruční",
+      "vision": "Vision",
+      "vision-lite": "Vision LITE"
+    },
+    "actions": {
+      "pause": "Pozastavit",
+      "resume": "Pokračovat",
+      "copy": "Zkopírovat do {{group}}, pozice {{position}}",
+      "move": "Přesunout na pozici {{position}}",
+      "set_key": "Použít uložený klíč „{{keyName}}“"
+    },
+    "errors": {
+      "failed": "Asistent nemohl dokončit požadavek. Zkuste to znovu.",
+      "invalidRequest": "Asistent nemohl tento požadavek zpracovat. Zkuste otázku zkrátit.",
+      "unavailable": "Tento model není k dispozici. Vyberte jiný a zkuste to znovu.",
+      "timeout": "Model odpovídal příliš dlouho. Zkuste to znovu.",
+      "sessionExpired": "Vaše relace vypršela. Pro pokračování se znovu přihlaste."
+    }
   }
 }

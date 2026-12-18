@@ -1,7 +1,8 @@
 import type { UiSettings } from './api';
 
+const mediaScenes = ['newspapers', 'transcription', 'subtitles'] as const;
 const scenes = ['split', 'detach', 'panels', 'widgets', 'themes', 'shells', 'helper'] as const;
-export type TourScene = typeof scenes[number] | 'telegram' | 'features' | 'experimental'
+export type TourScene = typeof scenes[number] | typeof mediaScenes[number] | 'telegram' | 'features' | 'experimental'
   | 'rooms-bots' | 'rooms-invite' | 'rooms-create' | 'rooms-nuances';
 
 /** A single slide inside an announcement. */
@@ -64,6 +65,14 @@ export const DESKTOP_ANNOUNCEMENTS: Announcement[] = [
         bodyKey: 'onboarding.welcome.experimental.body',
       },
     ],
+  },
+  {
+    id: 'media_v1',
+    slides: mediaScenes.map(demo => ({
+      id: demo, demo,
+      titleKey: 'onboarding.tour.' + demo + '.title',
+      bodyKey: 'onboarding.tour.' + demo + '.body',
+    })),
   },
   {
     id: 'rooms_v2',

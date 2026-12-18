@@ -157,7 +157,14 @@
     "defaults": "Výchozí nastavení účtu",
     "inherit": "Výchozí · {{model}}",
     "reasoning": "Uvažování",
-    "levels": {"none":"Vypnuto","minimal":"Minimální","low":"Nízké","medium":"Střední","high":"Vysoké","xhigh":"Maximální"},
+    "levels": {
+      "none": "Vypnuto",
+      "minimal": "Minimální",
+      "low": "Nízké",
+      "medium": "Střední",
+      "high": "Vysoké",
+      "xhigh": "Maximální"
+    },
     "auto": "Auto",
     "manualUnavailable": "Ruční výběr modelu není k dispozici. Používá se automatický režim.",
     "select": "🤖 Aktuální model: {{model}}\n\nVyberte model:",
@@ -750,7 +757,8 @@
     "actions": {
       "open": "Otevřít adresu",
       "click": "Kliknout na prvek",
-      "fill": "Zadat text"
+      "fill": "Zadat text",
+      "close_tab": "Zavřít kartu"
     }
   },
   "browserDownloadConfirmation": {
@@ -801,7 +809,17 @@
     "transcribingAudioToText": "🎙 Přepisuji audio na text...",
     "voiceNotRecognized": "🗣 Nerozuměl jsem.",
     "voiceRecognized": "🗣 Rozpoznáno:\n{{text}}",
-    "transcriptionServerError": "❌ Selhání připojení k přepisovacímu serveru nebo interní chyba."
+    "transcriptionServerError": "❌ Selhání připojení k přepisovacímu serveru nebo interní chyba.",
+    "screenCaptureConfirmation": "Snímání obrazovky\n\nMonitor: {{display}}\nÚloha: {{purpose}}\n\nPovolit snímek obrazovky?",
+    "screenCaptureConfirmationPlain": "Snímání obrazovky\n\nMonitor: {{display}}\nÚloha: {{purpose}}\n\nPovolit snímek obrazovky?",
+    "screenCaptureAllDisplays": "Všechny monitory",
+    "allowScreenCaptureButton": "Povolit snímek obrazovky",
+    "voiceDesktopOffline": "K přepisu této zprávy je potřeba váš počítač. Otevřete Chatter na počítači se stejným účtem a hlasovou zprávu odešlete znovu.",
+    "voiceDesktopTimeout": "Při přepisu hlasové zprávy na vašem počítači vypršel časový limit. Odešlete ji prosím znovu.",
+    "voiceDesktopBusy": "Rozpoznávání řeči na vašem počítači je zaneprázdněné. Až diktování skončí, odešlete hlasovou zprávu znovu.",
+    "voiceDesktopTooLong": "Tato nahrávka je pro přepis na vašem počítači příliš dlouhá. Odešlete ji v kratších částech.",
+    "voiceDesktopInterrupted": "Přepis na vašem počítači byl přerušen. Odešlete hlasovou zprávu prosím znovu.",
+    "voiceDesktopUnavailable": "Chatter na vašem počítači nedokázal přepsat hlasovou zprávu. Zkontrolujte model pro diktování v nastavení aplikace."
   },
   "recover": {
     "noDesktopAccount": "Tento účet nemá přihlašovací jméno/heslo pro Desktop. Obnovení dat není k dispozici.",

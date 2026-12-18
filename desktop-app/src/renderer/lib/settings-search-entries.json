@@ -510,6 +510,6 @@
   {
     "section": "learning",
     "key": "onboarding.tour.replay",
-    "relatedKeys": ["onboarding.tour.split.title", "onboarding.tour.detach.title", "onboarding.tour.rooms", "settings.sections.themes", "settings.assistant.title", "workspace.layouts", "workspace.widgets", "settings.sections.shells", "telegram.title"]
+    "relatedKeys": ["onboarding.tour.split.title", "onboarding.tour.detach.title", "onboarding.tour.rooms", "settings.sections.themes", "settings.assistant.title", "workspace.layouts", "workspace.widgets", "settings.sections.shells", "telegram.title", "tools.panel.newspapers", "tools.panel.transcription", "tools.transcription.subtitles"]
   }
 ]

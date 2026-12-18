@@ -157,7 +157,14 @@
     "defaults": "Kontostandards",
     "inherit": "Standard · {{model}}",
     "reasoning": "Denkaufwand",
-    "levels": {"none":"Aus","minimal":"Minimal","low":"Niedrig","medium":"Mittel","high":"Hoch","xhigh":"Maximal"},
+    "levels": {
+      "none": "Aus",
+      "minimal": "Minimal",
+      "low": "Niedrig",
+      "medium": "Mittel",
+      "high": "Hoch",
+      "xhigh": "Maximal"
+    },
     "auto": "Auto",
     "manualUnavailable": "Manuelle Modellauswahl ist nicht verfügbar. Der automatische Modus wird verwendet.",
     "select": "🤖 Aktuelles Modell: {{model}}\n\nWählen Sie ein Modell:",
@@ -719,7 +726,8 @@
     "actions": {
       "open": "Adresse öffnen",
       "click": "Element anklicken",
-      "fill": "Text eingeben"
+      "fill": "Text eingeben",
+      "close_tab": "Tab schließen"
     }
   },
   "browserDownloadConfirmation": {
@@ -770,7 +778,17 @@
     "transcribingAudioToText": "🎙 Audio wird in Text umgewandelt...",
     "voiceNotRecognized": "🗣 Ich konnte nichts erkennen.",
     "voiceRecognized": "🗣 Erkannt:\n{{text}}",
-    "transcriptionServerError": "❌ Verbindungsfehler zum Transkriptionsserver oder interner Fehler."
+    "transcriptionServerError": "❌ Verbindungsfehler zum Transkriptionsserver oder interner Fehler.",
+    "screenCaptureConfirmation": "Bildschirmaufnahme\n\nMonitor: {{display}}\nAufgabe: {{purpose}}\n\nScreenshot erlauben?",
+    "screenCaptureConfirmationPlain": "Bildschirmaufnahme\n\nMonitor: {{display}}\nAufgabe: {{purpose}}\n\nScreenshot erlauben?",
+    "screenCaptureAllDisplays": "Alle Monitore",
+    "allowScreenCaptureButton": "Screenshot erlauben",
+    "voiceDesktopOffline": "Ihr Computer wird benötigt, um diese Nachricht zu transkribieren. Öffnen Sie Chatter auf Ihrem Computer mit demselben Konto und senden Sie die Sprachnachricht dann erneut.",
+    "voiceDesktopTimeout": "Beim Transkribieren der Sprachnachricht ist auf Ihrem Computer eine Zeitüberschreitung aufgetreten. Bitte senden Sie sie erneut.",
+    "voiceDesktopBusy": "Die Spracherkennung auf Ihrem Computer ist beschäftigt. Senden Sie die Sprachnachricht erneut, sobald das Diktieren abgeschlossen ist.",
+    "voiceDesktopTooLong": "Diese Aufnahme ist zu lang, um sie auf Ihrem Computer zu transkribieren. Senden Sie sie in kürzeren Teilen.",
+    "voiceDesktopInterrupted": "Die Transkription auf Ihrem Computer wurde unterbrochen. Bitte senden Sie die Sprachnachricht erneut.",
+    "voiceDesktopUnavailable": "Chatter auf Ihrem Computer konnte die Sprachnachricht nicht transkribieren. Prüfen Sie das Diktatmodell in den App-Einstellungen."
   },
   "ai": {
     "fallbackAnswer": "Ich habe einen Moment lang keine Antwort. Bitte versuchen Sie es erneut.",

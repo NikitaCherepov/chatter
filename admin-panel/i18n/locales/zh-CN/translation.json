@@ -58,7 +58,8 @@
       "stop": "停止 {{name}}",
       "start": "启动 {{name}}",
       "running": "运行中…",
-      "notRunning": "未运行"
+      "notRunning": "未运行",
+      "checking": "正在检查状态…"
     },
     "updateStatus": {
       "title": "更新",
@@ -72,7 +73,9 @@
     "stepsDone": "已完成 {{done}} / {{total}} 步",
     "requiredGroup": "必需",
     "recommendedGroup": "推荐",
-    "optionalGroup": "可选"
+    "optionalGroup": "可选",
+    "statusUnconfirmed": "{{name}} 的命令已完成。其状态尚无法确认。选择“刷新”以再次检查。",
+    "refreshFailed": "部分概览数据无法刷新。"
   },
   "common": {
     "saved": "已保存",
@@ -91,7 +94,8 @@
     "off": "关闭",
     "save": "保存",
     "savingChanges": "正在保存…",
-    "delete": "删除"
+    "delete": "删除",
+    "settingsAppliedRefreshPending": "设置已应用。更新后的信息暂时不可用。"
   },
   "models": {
     "auto": {
@@ -523,7 +527,33 @@
       "sectionTitle": "Cartesia",
       "sectionIntro": "密钥仅存储在服务器端，后端用于语音列表和音频生成。",
       "apiKeyLabel": "Cartesia API密钥",
-      "modelLabel": "模型"
+      "modelLabel": "模型",
+      "provider": "提供商设置",
+      "elevenlabsIntro": "从与已保存的 ElevenLabs API 密钥关联的账户中选择语音模型和声音。",
+      "firstAccountVoice": "账户中的第一个声音",
+      "elevenlabsPermission": "该密钥在 ElevenLabs 中缺少执行此操作的权限。",
+      "elevenlabsInvalidKey": "ElevenLabs 报告该 API 密钥无效。",
+      "elevenlabsAccessDenied": "ElevenLabs 拒绝访问此资源（HTTP 403）。",
+      "catalogUnavailable": "无法从 ElevenLabs 加载此列表。",
+      "libraryVoicePlan": "通过 API 使用此语音库中的语音需要 ElevenLabs 付费套餐。请选择预设的 ElevenLabs 语音。",
+      "paymentRequired": "ElevenLabs 需要付费。请检查您的套餐和额度余额。",
+      "elevenlabsAuthError": "ElevenLabs 拒绝了此 API 密钥。请检查所选密钥是否已启用并具有所需权限。",
+      "elevenlabsRateLimit": "已达到 ElevenLabs 速率限制。请稍后重试。",
+      "elevenlabsInvalidRequest": "ElevenLabs 拒绝了请求。请检查所选模型和语音。",
+      "openrouterIntro": "选择语音模型和语音，供 Chatter 使用已存储的 API 密钥。",
+      "voice": "语音",
+      "selectVoice": "搜索语音",
+      "noVoicesFound": "未找到语音",
+      "defaultVoice": "模型默认",
+      "customVoice": "输入音色 ID",
+      "voicePlaceholder": "音色 ID（有默认音色的模型可留空）",
+      "previewText": "预览文本",
+      "previewSample": "你好！这是所选音色的示例。",
+      "listen": "试听",
+      "previewing": "正在生成音频…",
+      "previewAuthError": "OpenRouter 拒绝了此 API 密钥。请检查所选密钥是否有效，并有权访问该模型。",
+      "previewRateLimit": "已达到 OpenRouter 速率限制。请稍后重试。",
+      "previewInvalidRequest": "OpenRouter 拒绝了语音请求。请检查该模型是否支持所选音色，然后重试。"
     },
     "imageGeneration": {
       "pageTitle": "图像生成",
@@ -1092,7 +1122,10 @@
     "description": "关闭此选项后，服务器将停止运行游戏规则和其他主题逻辑。已保存的进度会保留，常规同步将继续运行。",
     "allow": "允许在服务器端运行主题逻辑",
     "retry": "无法加载设置。重试",
-    "saveError": "无法保存设置，请重试。"
+    "saveError": "无法保存设置，请重试。",
+    "storage": "主题存储",
+    "storageLimit": "每用户存储上限（MiB）",
+    "storageLimitHint": "个人主题和 shell 的共享存储空间。每用户 1 至 10,240 MiB，每个 ZIP 最大 256 MiB。降低配额后现有文件仍会保留。"
   },
   "nav": {
     "overview": "概览",
@@ -1505,6 +1538,63 @@
     "price": "每百万个令牌的输入价格（美元）",
     "test": "测试连接",
     "connected": "连接已验证",
-    "loading": "加载中…"
+    "loading": "加载中…",
+    "provider": "提供商",
+    "apiFormat": "API 格式",
+    "apiFormatHelp": "选择您的端点支持的格式。Celeris 支持 OpenAI Decisions；兼容 TypeSafe 的 API 使用 System One。",
+    "catalogHelp": "选择 API 密钥，然后搜索实时 OpenRouter Decision 目录。模型价格将自动填充。",
+    "outputPrice": "每百万 token 的输出价格（美元）"
+  },
+  "assistant": {
+    "title": "助手",
+    "close": "关闭助手",
+    "model": "助手模型",
+    "auto": "自动",
+    "noModels": "无可用模型",
+    "loading": "正在加载模型…",
+    "optionsError": "无法加载助手模型。",
+    "retry": "重试",
+    "intro": "询问管理设置或请求更改模型配置。",
+    "conversation": "助手对话",
+    "you": "你",
+    "question": "提问",
+    "send": "发送",
+    "stop": "停止",
+    "cancelled": "请求已停止。",
+    "thinking": "正在等待回复…",
+    "paused": "已暂停",
+    "proposal": "建议的模型更改",
+    "cardPosition": " #{{position}}",
+    "affected_one": "{{count}} 个受影响的模型卡片",
+    "affected_other": "{{count}} 个受影响的模型卡片",
+    "saveHint": "将这些更改插入模型表单，然后在该处点击“保存”以应用。",
+    "insert": "插入表单",
+    "reject": "拒绝",
+    "inserted": "更改已插入表单。保存后即可应用。",
+    "checking": "正在检查…",
+    "openedSection": "已打开 {{section}}。",
+    "stale": "模型表单或密钥列表已更改。请让助手重新准备更改。",
+    "invalidProposal": "无法为当前模型表单准备这些更改。",
+    "groups": {
+      "pro": "PRO",
+      "lite": "LITE",
+      "manual": "手动",
+      "vision": "视觉",
+      "vision-lite": "Vision LITE"
+    },
+    "actions": {
+      "pause": "暂停",
+      "resume": "继续",
+      "copy": "复制到{{group}}，位置 {{position}}",
+      "move": "移动到位置 {{position}}",
+      "set_key": "使用已保存的密钥“{{keyName}}”"
+    },
+    "errors": {
+      "failed": "助手无法完成请求。请重试。",
+      "invalidRequest": "助手无法处理此请求。请尝试缩短问题。",
+      "unavailable": "此模型不可用。请选择其他模型后重试。",
+      "timeout": "模型响应时间过长。请重试。",
+      "sessionExpired": "您的会话已过期。请重新登录以继续。"
+    }
   }
 }

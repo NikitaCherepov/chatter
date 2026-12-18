@@ -157,7 +157,14 @@
     "defaults": "Hesap varsayılanları",
     "inherit": "Varsayılan · {{model}}",
     "reasoning": "Akıl yürütme",
-    "levels": {"none":"Kapalı","minimal":"En düşük","low":"Düşük","medium":"Orta","high":"Yüksek","xhigh":"En yüksek"},
+    "levels": {
+      "none": "Kapalı",
+      "minimal": "En düşük",
+      "low": "Düşük",
+      "medium": "Orta",
+      "high": "Yüksek",
+      "xhigh": "En yüksek"
+    },
     "auto": "Otomatik",
     "manualUnavailable": "Manuel model seçimi kullanılamıyor. Otomatik mod kullanılıyor.",
     "select": "🤖 Geçerli model: {{model}}\n\nBir model seçin:",
@@ -750,7 +757,8 @@
     "actions": {
       "open": "Adresi aç",
       "click": "Öğeye tıkla",
-      "fill": "Metin gir"
+      "fill": "Metin gir",
+      "close_tab": "Sekmeyi kapat"
     }
   },
   "browserDownloadConfirmation": {
@@ -801,7 +809,17 @@
     "transcribingAudioToText": "🎙 Ses metne dönüştürülüyor...",
     "voiceNotRecognized": "🗣 Hiçbir şey anlayamadım.",
     "voiceRecognized": "🗣 Tanınan:\n{{text}}",
-    "transcriptionServerError": "❌ Transkripsiyon sunucusu bağlantı hatası veya iç hata."
+    "transcriptionServerError": "❌ Transkripsiyon sunucusu bağlantı hatası veya iç hata.",
+    "screenCaptureConfirmation": "Ekran yakalama\n\nMonitör: {{display}}\nGörev: {{purpose}}\n\nEkran görüntüsü alınmasına izin verilsin mi?",
+    "screenCaptureConfirmationPlain": "Ekran yakalama\n\nMonitör: {{display}}\nGörev: {{purpose}}\n\nEkran görüntüsü alınmasına izin verilsin mi?",
+    "screenCaptureAllDisplays": "Tüm monitörler",
+    "allowScreenCaptureButton": "Ekran görüntüsüne izin ver",
+    "voiceDesktopOffline": "Bu mesajı yazıya dökmek için bilgisayarınız gerekli. Bilgisayarınızda aynı hesapla Chatter'ı açın, ardından sesli mesajı yeniden gönderin.",
+    "voiceDesktopTimeout": "Bilgisayarınız sesli mesajı yazıya dökerken zaman aşımına uğradı. Lütfen yeniden gönderin.",
+    "voiceDesktopBusy": "Bilgisayarınızdaki konuşma tanıma meşgul. Dikte işlemi bittiğinde sesli mesajı yeniden gönderin.",
+    "voiceDesktopTooLong": "Bu kayıt, bilgisayarınızda yazıya dökmek için çok uzun. Daha kısa parçalar halinde gönderin.",
+    "voiceDesktopInterrupted": "Bilgisayarınızdaki yazıya dökme işlemi kesintiye uğradı. Lütfen sesli mesajı yeniden gönderin.",
+    "voiceDesktopUnavailable": "Bilgisayarınızdaki Chatter sesli mesajı yazıya dökemedi. Uygulama ayarlarındaki dikte modelini kontrol edin."
   },
   "recover": {
     "noDesktopAccount": "Bu hesabın Masaüstü için giriş/şifresi yok. Veri kurtarma kullanılamıyor.",

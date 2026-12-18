@@ -58,7 +58,8 @@
       "stop": "{{name}}'i durdur",
       "start": "{{name}}'i başlat",
       "running": "çalışıyor…",
-      "notRunning": "çalışmıyor"
+      "notRunning": "çalışmıyor",
+      "checking": "Durum kontrol ediliyor…"
     },
     "updateStatus": {
       "title": "Güncellemeler",
@@ -72,7 +73,9 @@
     "stepsDone": "{{done}} / {{total}} adım",
     "requiredGroup": "Gerekli",
     "recommendedGroup": "Önerilen",
-    "optionalGroup": "İsteğe Bağlı"
+    "optionalGroup": "İsteğe Bağlı",
+    "statusUnconfirmed": "{{name}} için komut tamamlandı. Durumu henüz doğrulanamadı. Tekrar kontrol etmek için Yenile'yi seçin.",
+    "refreshFailed": "Bazı genel bakış verileri yenilenemedi."
   },
   "common": {
     "saved": "kaydedildi",
@@ -91,7 +94,8 @@
     "off": "Kapalı",
     "save": "Kaydet",
     "savingChanges": "Kaydediliyor…",
-    "delete": "Sil"
+    "delete": "Sil",
+    "settingsAppliedRefreshPending": "Ayarlar uygulandı. Güncel bilgiler geçici olarak kullanılamıyor."
   },
   "ui": {
     "search": "Ara…",
@@ -508,7 +512,33 @@
       "sectionTitle": "Cartesia",
       "sectionIntro": "Anahtar yalnızca sunucu tarafında saklanır ve ses listeleme ile ses oluşturma için arka uç tarafından kullanılır.",
       "apiKeyLabel": "Cartesia API anahtarı",
-      "modelLabel": "Model"
+      "modelLabel": "Model",
+      "provider": "Sağlayıcı ayarları",
+      "elevenlabsIntro": "Kayıtlı ElevenLabs API anahtarına bağlı hesaptan bir konuşma modeli ve ses seçin.",
+      "firstAccountVoice": "Hesaptaki ilk ses",
+      "elevenlabsPermission": "Anahtarın ElevenLabs'te bu işlem için izni yok.",
+      "elevenlabsInvalidKey": "ElevenLabs API anahtarının geçersiz olduğunu bildirdi.",
+      "elevenlabsAccessDenied": "ElevenLabs bu kaynağa erişimi reddetti (HTTP 403).",
+      "catalogUnavailable": "Bu liste ElevenLabs'ten yüklenemedi.",
+      "libraryVoicePlan": "ElevenLabs, bu kütüphane sesini API üzerinden kullanmak için ücretli bir plan gerektirir. Hazır bir ElevenLabs sesi seçin.",
+      "paymentRequired": "ElevenLabs ödeme gerektirir. Planınızı ve kredi bakiyenizi kontrol edin.",
+      "elevenlabsAuthError": "ElevenLabs bu API anahtarını reddetti. Seçilen anahtarın etkin olduğundan ve gerekli izinlere sahip olduğundan emin olun.",
+      "elevenlabsRateLimit": "ElevenLabs hız sınırına ulaşıldı. Biraz sonra tekrar deneyin.",
+      "elevenlabsInvalidRequest": "ElevenLabs isteği reddetti. Seçilen modeli ve sesi kontrol edin.",
+      "openrouterIntro": "Chatter'ın kayıtlı bir API anahtarıyla kullanacağı konuşma modelini ve sesi seçin.",
+      "voice": "Ses",
+      "selectVoice": "Ses ara",
+      "noVoicesFound": "Ses bulunamadı",
+      "defaultVoice": "Model varsayılanı",
+      "customVoice": "Bir ses kimliği girin",
+      "voicePlaceholder": "Ses kimliği (varsayılanı olan modeller için isteğe bağlı)",
+      "previewText": "Önizleme metni",
+      "previewSample": "Merhaba! Bu, seçilen sesin bir örneğidir.",
+      "listen": "Dinle",
+      "previewing": "Ses oluşturuluyor…",
+      "previewAuthError": "OpenRouter bu API anahtarını reddetti. Seçilen anahtarın etkin olduğunu ve modele erişimi olduğunu kontrol edin.",
+      "previewRateLimit": "OpenRouter hız sınırına ulaşıldı. Biraz sonra tekrar deneyin.",
+      "previewInvalidRequest": "OpenRouter konuşma isteğini reddetti. Modelin seçilen sesi desteklediğini kontrol edip tekrar deneyin."
     },
     "imageGeneration": {
       "pageTitle": "Görüntü Oluşturma",
@@ -1077,7 +1107,10 @@
     "description": "Bu seçeneği kapattığınızda sunucu oyun kurallarını ve diğer tema mantığını çalıştırmayı durdurur. İlerleme korunur ve normal eşitleme devam eder.",
     "allow": "Tema mantığının sunucuda çalışmasına izin ver",
     "retry": "Ayar yüklenemedi. Yeniden dene",
-    "saveError": "Ayar kaydedilemedi. Lütfen yeniden deneyin."
+    "saveError": "Ayar kaydedilemedi. Lütfen yeniden deneyin.",
+    "storage": "Tema depolama",
+    "storageLimit": "Kullanıcı başına depolama sınırı, MiB",
+    "storageLimitHint": "Kişisel temalar ve kabuklar için paylaşılan depolama. Kullanıcı başına 1 ile 10.240 MiB arası, ZIP başına en fazla 256 MiB. Kotayı düşürmek mevcut dosyaları korur."
   },
   "nav": {
     "overview": "Genel Bakış",
@@ -1485,6 +1518,63 @@
     "price": "Milyon token başına giriş fiyatı (USD)",
     "test": "Bağlantıyı test et",
     "connected": "Bağlantı doğrulandı",
-    "loading": "Yükleniyor…"
+    "loading": "Yükleniyor…",
+    "provider": "Sağlayıcı",
+    "apiFormat": "API biçimi",
+    "apiFormatHelp": "Uç noktanızın desteklediği biçimi seçin. Celeris, OpenAI Decisions'ı destekler; TypeSafe uyumlu API'ler System One kullanır.",
+    "catalogHelp": "Bir API anahtarı seçin, ardından canlı OpenRouter Decision kataloğunda arama yapın. Model fiyatları otomatik olarak doldurulur.",
+    "outputPrice": "Milyon token başına çıktı fiyatı (USD)"
+  },
+  "assistant": {
+    "title": "Asistan",
+    "close": "Asistanı kapat",
+    "model": "Asistan modeli",
+    "auto": "Otomatik",
+    "noModels": "Kullanılabilir model yok",
+    "loading": "Modeller yükleniyor…",
+    "optionsError": "Asistan modelleri yüklenemedi.",
+    "retry": "Yeniden dene",
+    "intro": "Bir yönetici ayarını sorun veya model kurulumunuzda değişiklik isteyin.",
+    "conversation": "Asistan sohbeti",
+    "you": "Siz",
+    "question": "Soru sor",
+    "send": "Gönder",
+    "stop": "Durdur",
+    "cancelled": "İstek durduruldu.",
+    "thinking": "Yanıt bekleniyor…",
+    "paused": "Duraklatıldı",
+    "proposal": "Önerilen model değişiklikleri",
+    "cardPosition": " #{{position}}",
+    "affected_one": "{{count}} etkilenen model kartı",
+    "affected_other": "{{count}} etkilenen model kartı",
+    "saveHint": "Bu değişiklikleri Modeller formuna ekleyin. Uygulamak için oradaki Kaydet'i kullanın.",
+    "insert": "Forma ekle",
+    "reject": "Reddet",
+    "inserted": "Değişiklikler forma eklendi. Uygulamak için kaydedin.",
+    "checking": "Kontrol ediliyor…",
+    "openedSection": "{{section}} bölümü açıldı.",
+    "stale": "Model formu veya anahtar listesi değişti. Değişiklikleri yeniden hazırlaması için asistandan isteyin.",
+    "invalidProposal": "Bu değişiklikler mevcut model formu için hazırlanamadı.",
+    "groups": {
+      "pro": "PRO",
+      "lite": "LITE",
+      "manual": "Manuel",
+      "vision": "Görüntü",
+      "vision-lite": "Görüntü LITE"
+    },
+    "actions": {
+      "pause": "Duraklat",
+      "resume": "Devam et",
+      "copy": "{{group}} grubuna kopyala, konum {{position}}",
+      "move": "{{position}} konumuna taşı",
+      "set_key": "Kayıtlı “{{keyName}}” anahtarını kullan"
+    },
+    "errors": {
+      "failed": "Asistan isteği tamamlayamadı. Tekrar deneyin.",
+      "invalidRequest": "Asistan bu isteği işleyemedi. Sorunuzu kısaltmayı deneyin.",
+      "unavailable": "Bu model kullanılamıyor. Başka bir model seçip tekrar deneyin.",
+      "timeout": "Model yanıt vermek için çok uzun sürdü. Tekrar deneyin.",
+      "sessionExpired": "Oturumunuzun süresi doldu. Devam etmek için tekrar giriş yapın."
+    }
   }
 }

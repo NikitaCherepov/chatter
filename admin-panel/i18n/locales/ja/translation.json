@@ -58,7 +58,8 @@
       "stop": "{{name}} を停止",
       "start": "{{name}} を開始",
       "running": "実行中…",
-      "notRunning": "未実行"
+      "notRunning": "未実行",
+      "checking": "ステータスを確認中…"
     },
     "updateStatus": {
       "title": "アップデート",
@@ -72,7 +73,9 @@
     "stepsDone": "{{done}} / {{total}} ステップ",
     "requiredGroup": "必須",
     "recommendedGroup": "推奨",
-    "optionalGroup": "オプション"
+    "optionalGroup": "オプション",
+    "statusUnconfirmed": "{{name}}のコマンドが完了しました。ステータスはまだ確認できません。再確認するには「更新」を選択してください。",
+    "refreshFailed": "一部の概要データを更新できませんでした。"
   },
   "common": {
     "saved": "保存しました",
@@ -91,7 +94,8 @@
     "off": "オフ",
     "save": "保存",
     "savingChanges": "保存中…",
-    "delete": "削除"
+    "delete": "削除",
+    "settingsAppliedRefreshPending": "設定を適用しました。更新された情報は一時的に利用できません。"
   },
   "models": {
     "auto": {
@@ -523,7 +527,33 @@
       "sectionTitle": "Cartesia",
       "sectionIntro": "キーはサーバーサイドのみに保存され、バックエンドで音声一覧と音声生成に使用されます。",
       "apiKeyLabel": "Cartesia API キー",
-      "modelLabel": "モデル"
+      "modelLabel": "モデル",
+      "provider": "プロバイダー設定",
+      "elevenlabsIntro": "保存されたElevenLabs APIキーにリンクされたアカウントから、音声モデルとボイスを選択してください。",
+      "firstAccountVoice": "アカウント内の最初のボイス",
+      "elevenlabsPermission": "このキーには、ElevenLabsでこの操作を行う権限がありません。",
+      "elevenlabsInvalidKey": "ElevenLabsから、APIキーが無効であると報告されました。",
+      "elevenlabsAccessDenied": "ElevenLabsがこのリソースへのアクセスを拒否しました（HTTP 403）。",
+      "catalogUnavailable": "ElevenLabsからこのリストを読み込めませんでした。",
+      "libraryVoicePlan": "ElevenLabs のこのライブラリ音声を API 経由で使用するには有料プランが必要です。ElevenLabs のプリメイド音声を選択してください。",
+      "paymentRequired": "ElevenLabs では支払いが必要です。プランとクレジット残高を確認してください。",
+      "elevenlabsAuthError": "ElevenLabs がこの API キーを拒否しました。選択したキーが有効で、必要な権限があることを確認してください。",
+      "elevenlabsRateLimit": "ElevenLabs のレート制限に達しました。しばらくしてから再試行してください。",
+      "elevenlabsInvalidRequest": "ElevenLabs がリクエストを拒否しました。選択したモデルと音声を確認してください。",
+      "openrouterIntro": "Chatter が保存済みの API キーで使用する音声モデルと音声を選択してください。",
+      "voice": "音声",
+      "selectVoice": "音声を検索",
+      "noVoicesFound": "音声が見つかりません",
+      "defaultVoice": "モデルのデフォルト",
+      "customVoice": "音声IDを入力",
+      "voicePlaceholder": "音声ID（デフォルトのあるモデルでは任意）",
+      "previewText": "プレビューテキスト",
+      "previewSample": "こんにちは！これは選択した音声のサンプルです。",
+      "listen": "試聴",
+      "previewing": "音声を生成中…",
+      "previewAuthError": "OpenRouterがこのAPIキーを拒否しました。選択したキーが有効で、モデルへのアクセス権があることを確認してください。",
+      "previewRateLimit": "OpenRouterのレート制限に達しました。しばらくしてから再試行してください。",
+      "previewInvalidRequest": "OpenRouterが音声リクエストを拒否しました。モデルが選択した音声に対応していることを確認して、再試行してください。"
     },
     "imageGeneration": {
       "pageTitle": "画像生成",
@@ -1092,7 +1122,10 @@
     "description": "オフにすると、ゲームのルールやその他のテーマの処理をサーバーで実行しなくなります。進行状況は保持され、通常の同期は続行されます。",
     "allow": "テーマのロジックをサーバーで実行することを許可する",
     "retry": "設定を読み込めませんでした。再試行",
-    "saveError": "設定を保存できませんでした。もう一度お試しください。"
+    "saveError": "設定を保存できませんでした。もう一度お試しください。",
+    "storage": "テーマの保存先",
+    "storageLimit": "ユーザーごとのストレージ上限（MiB）",
+    "storageLimitHint": "個人テーマとシェルで共有されるストレージです。ユーザーごとに 1～10,240 MiB、ZIP ごとに最大 256 MiB です。クォータを下げても既存のファイルは保持されます。"
   },
   "nav": {
     "overview": "概要",
@@ -1505,6 +1538,63 @@
     "price": "100万トークンあたりの入力料金 (USD)",
     "test": "接続テスト",
     "connected": "接続を確認しました",
-    "loading": "読み込み中…"
+    "loading": "読み込み中…",
+    "provider": "プロバイダー",
+    "apiFormat": "API形式",
+    "apiFormatHelp": "エンドポイントでサポートされている形式を選択してください。CelerisはOpenAI Decisionsをサポートし、TypeSafe互換APIはSystem Oneを使用します。",
+    "catalogHelp": "APIキーを選択してから、ライブのOpenRouter Decisionカタログを検索します。モデルの価格は自動的に入力されます。",
+    "outputPrice": "100万トークンあたりの出力価格（USD）"
+  },
+  "assistant": {
+    "title": "アシスタント",
+    "close": "アシスタントを閉じる",
+    "model": "アシスタントモデル",
+    "auto": "自動",
+    "noModels": "利用可能なモデルがありません",
+    "loading": "モデルを読み込み中…",
+    "optionsError": "アシスタントモデルを読み込めませんでした。",
+    "retry": "再試行",
+    "intro": "管理設定について質問するか、モデル設定の変更をリクエストしてください。",
+    "conversation": "アシスタントの会話",
+    "you": "あなた",
+    "question": "質問する",
+    "send": "送信",
+    "stop": "停止",
+    "cancelled": "リクエストを停止しました。",
+    "thinking": "返信を待っています…",
+    "paused": "一時停止中",
+    "proposal": "提案されたモデル変更",
+    "cardPosition": " #{{position}}",
+    "affected_one": "{{count}} 件の影響を受けるモデルカード",
+    "affected_other": "{{count}} 件の影響を受けるモデルカード",
+    "saveHint": "これらの変更をモデルフォームに挿入します。適用するには、フォームの「保存」を使用してください。",
+    "insert": "フォームに挿入",
+    "reject": "却下",
+    "inserted": "変更をフォームに挿入しました。保存して適用してください。",
+    "checking": "確認中…",
+    "openedSection": "{{section}} を開きました。",
+    "stale": "モデルフォームまたはキーリストが変更されました。アシスタントに変更を再度準備するよう依頼してください。",
+    "invalidProposal": "現在のモデルフォームに対して、これらの変更を準備できませんでした。",
+    "groups": {
+      "pro": "PRO",
+      "lite": "LITE",
+      "manual": "マニュアル",
+      "vision": "ビジョン",
+      "vision-lite": "ビジョン LITE"
+    },
+    "actions": {
+      "pause": "一時停止",
+      "resume": "再開",
+      "copy": "{{group}} の位置 {{position}} にコピー",
+      "move": "位置 {{position}} に移動",
+      "set_key": "保存済みキー「{{keyName}}」を使用"
+    },
+    "errors": {
+      "failed": "アシスタントはリクエストを完了できませんでした。もう一度お試しください。",
+      "invalidRequest": "アシスタントはこのリクエストを処理できませんでした。質問を短くして再試行してください。",
+      "unavailable": "このモデルは利用できません。別のモデルを選択して再試行してください。",
+      "timeout": "モデルの応答に時間がかかりすぎました。再試行してください。",
+      "sessionExpired": "セッションの有効期限が切れました。続行するには再度サインインしてください。"
+    }
   }
 }

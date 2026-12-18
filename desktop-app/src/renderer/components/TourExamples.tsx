@@ -1,9 +1,11 @@
 import { useTranslation } from 'react-i18next';
 import Telegram from '../assets/integrations/telegram.webp';
+import { TourMedia, mediaExamples } from './TourMedia';
 import { Icon } from './Icon';
 import s from './TourExamples.module.scss';
 
 export const examples = {
+  ...mediaExamples,
   telegram: [['monitor', 'settings.sections.connections'], ['chat', '/link'], ['check', 'Telegram']],
   features: [['shield', 'settings.sections.restrictions'], ['idea', 'settings.sections.smartHome'], ['mic', 'settings.sections.voice']],
   experimental: [['terminal', 'SSH'], ['map', 'tools.panel.map'], ['disc', 'd20']],
@@ -25,7 +27,10 @@ export function TourExample({ demo, index, select }: { demo: Example; index: num
   const invite = demo === 'rooms-invite';
 
   return <div className={s.scene} data-example={demo} data-step={index}>
-    {demo === 'telegram' ? <>
+    {demo === 'newspapers' || demo === 'transcription' || demo === 'subtitles' ? <>
+      <TourMedia demo={demo} index={index} select={select} />
+      <div className={s.hint} key={index}>{hint}</div>
+    </> : demo === 'telegram' ? <>
       <button type="button" className={s.screen} onClick={() => select(index === 0 ? 1 : 0)}>
         <b><Icon name="settings" />{t('settings.sections.connections')}</b>
         <span><img src={Telegram} alt="" />Telegram</span>

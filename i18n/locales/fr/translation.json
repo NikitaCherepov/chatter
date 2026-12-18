@@ -157,7 +157,14 @@
     "defaults": "Réglages du compte",
     "inherit": "Par défaut · {{model}}",
     "reasoning": "Raisonnement",
-    "levels": {"none":"Désactivé","minimal":"Minimal","low":"Faible","medium":"Moyen","high":"Élevé","xhigh":"Maximal"},
+    "levels": {
+      "none": "Désactivé",
+      "minimal": "Minimal",
+      "low": "Faible",
+      "medium": "Moyen",
+      "high": "Élevé",
+      "xhigh": "Maximal"
+    },
     "auto": "Auto",
     "manualUnavailable": "La sélection manuelle du modèle n'est pas disponible. Le mode automatique est utilisé.",
     "select": "🤖 Modèle actuel : {{model}}\n\nChoisissez un modèle :",
@@ -719,7 +726,8 @@
     "actions": {
       "open": "Ouvrir l’adresse",
       "click": "Cliquer sur l’élément",
-      "fill": "Saisir du texte"
+      "fill": "Saisir du texte",
+      "close_tab": "Fermer l'onglet"
     }
   },
   "browserDownloadConfirmation": {
@@ -770,7 +778,17 @@
     "transcribingAudioToText": "🎙 Transcription audio en texte...",
     "voiceNotRecognized": "🗣 Je n'ai rien compris.",
     "voiceRecognized": "🗣 Reconnu :\n{{text}}",
-    "transcriptionServerError": "❌ Échec de connexion au serveur de transcription ou erreur interne."
+    "transcriptionServerError": "❌ Échec de connexion au serveur de transcription ou erreur interne.",
+    "screenCaptureConfirmation": "Capture d'écran\n\nMoniteur : {{display}}\nTâche : {{purpose}}\n\nAutoriser la capture d'écran ?",
+    "screenCaptureConfirmationPlain": "Capture d'écran\n\nMoniteur : {{display}}\nTâche : {{purpose}}\n\nAutoriser la capture d'écran ?",
+    "screenCaptureAllDisplays": "Tous les moniteurs",
+    "allowScreenCaptureButton": "Autoriser la capture d'écran",
+    "voiceDesktopOffline": "Votre ordinateur est nécessaire pour transcrire ce message. Ouvrez Chatter sur votre ordinateur avec le même compte, puis renvoyez le message vocal.",
+    "voiceDesktopTimeout": "Le délai d'attente a expiré sur votre ordinateur pendant la transcription du message vocal. Veuillez le renvoyer.",
+    "voiceDesktopBusy": "La reconnaissance vocale de votre ordinateur est occupée. Renvoyez le message vocal une fois la dictée terminée.",
+    "voiceDesktopTooLong": "Cet enregistrement est trop long pour être transcrit sur votre ordinateur. Envoyez-le en plusieurs parties plus courtes.",
+    "voiceDesktopInterrupted": "La transcription sur votre ordinateur a été interrompue. Veuillez renvoyer le message vocal.",
+    "voiceDesktopUnavailable": "Chatter sur votre ordinateur n’a pas pu transcrire le message vocal. Vérifiez le modèle de dictée dans les paramètres de l’application."
   },
   "ai": {
     "fallbackAnswer": "Je suis bloqué un instant. Veuillez réessayer.",

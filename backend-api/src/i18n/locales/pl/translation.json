@@ -94,7 +94,8 @@
     "defaultTitle": "Czat {{number}}",
     "hitlWaitingConfirmation": "Czekam na Twoją odpowiedź na karcie potwierdzenia powyżej. Naciśnij \"Zezwól\", \"Odmów\" lub \"Odmów z komentarzem\" — a ja kontynuuję to żądanie.",
     "stopStopped": "Zatrzymano",
-    "stopNoActiveGeneration": "Brak aktywnego generowania"
+    "stopNoActiveGeneration": "Brak aktywnego generowania",
+    "workerFailed": "Nie udało mi się ukończyć zadania w tle."
   },
   "confirmations": {
     "reviewSshSystem": "Jesteś ekspertem ds. bezpieczeństwa. Odpowiedz krótko.",
@@ -163,5 +164,14 @@
   "mcp": {
     "oauthSuccessTitle": "Połączono z {{name}}",
     "oauthSuccessHelp": "Możesz zamknąć tę kartę i wrócić do Chatter. Połączenie zostanie zaktualizowane automatycznie."
+  },
+  "context": {
+    "compacting": "Podsumowywanie wcześniejszego kontekstu…",
+    "paused": "_⚠ Nie udało się podsumować kontekstu. Ukończone działania i oryginalna historia zostały zachowane; generowanie wstrzymane._"
+  },
+  "desktopConnection": {
+    "waiting": "Oczekiwanie na ponowne połączenie z komputerem — próba {{attempt}} z {{total}}.",
+    "failed": "Nie udało się ponownie połączyć z komputerem. Wynik narzędzia jest niedostępny.",
+    "restored": "Połączenie z komputerem przywrócone. Kontynuowanie."
   }
 }

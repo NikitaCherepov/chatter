@@ -94,7 +94,8 @@
     "defaultTitle": "Chat {{number}}",
     "hitlWaitingConfirmation": "Estou aguardando sua resposta ao cartão de confirmação acima. Pressione \"Permitir\", \"Negar\" ou \"Negar com comentário\" — e continuarei essa solicitação.",
     "stopStopped": "Parado",
-    "stopNoActiveGeneration": "Nenhuma geração ativa"
+    "stopNoActiveGeneration": "Nenhuma geração ativa",
+    "workerFailed": "Não consegui concluir a tarefa em segundo plano."
   },
   "confirmations": {
     "reviewSshSystem": "Você é um especialista em segurança. Responda brevemente.",
@@ -163,5 +164,14 @@
   "mcp": {
     "oauthSuccessTitle": "{{name}} está conectado",
     "oauthSuccessHelp": "Você pode fechar esta aba e voltar ao Chatter. A conexão é atualizada automaticamente."
+  },
+  "context": {
+    "compacting": "Resumindo o contexto anterior…",
+    "paused": "_⚠ Falha ao resumir o contexto. As ações concluídas e o histórico original foram mantidos; a geração foi pausada._"
+  },
+  "desktopConnection": {
+    "waiting": "Aguardando o PC se reconectar — tentativa {{attempt}} de {{total}}.",
+    "failed": "Não foi possível reconectar ao PC. O resultado da ferramenta não está disponível.",
+    "restored": "Conexão com o PC restaurada. Continuando."
   }
 }

@@ -94,7 +94,8 @@
     "defaultTitle": "聊天 {{number}}",
     "hitlWaitingConfirmation": "我正在等待您对上方确认卡的回复。请按“允许”、“拒绝”或“拒绝并评论”——我将继续该请求。",
     "stopStopped": "已停止",
-    "stopNoActiveGeneration": "没有正在进行的生成"
+    "stopNoActiveGeneration": "没有正在进行的生成",
+    "workerFailed": "我无法完成后台任务。"
   },
   "confirmations": {
     "reviewSshSystem": "您是安全专家。请简要回复。",
@@ -163,5 +164,14 @@
   "mcp": {
     "oauthSuccessTitle": "{{name}} 已连接",
     "oauthSuccessHelp": "您可以关闭此标签页并返回 Chatter。连接将自动更新。"
+  },
+  "context": {
+    "compacting": "正在总结先前的上下文…",
+    "paused": "_⚠ 上下文摘要失败。已完成的操作和原始历史记录已保留；生成已暂停。_"
+  },
+  "desktopConnection": {
+    "waiting": "正在等待电脑重新连接——第 {{attempt}} 次尝试，共 {{total}} 次。",
+    "failed": "无法重新连接到电脑。工具结果不可用。",
+    "restored": "电脑连接已恢复。正在继续。"
   }
 }

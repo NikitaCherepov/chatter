@@ -9,6 +9,9 @@ import settings from './SettingsModal.module.scss';
 import s from './LearningSettings.module.scss';
 
 const titles: Partial<Record<TourScene, string>> = {
+  newspapers: 'tools.panel.newspapers',
+  transcription: 'tools.panel.transcription',
+  subtitles: 'tools.transcription.subtitles',
   telegram: 'telegram.title',
   panels: 'workspace.layouts',
   widgets: 'workspace.widgets',

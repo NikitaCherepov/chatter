@@ -58,7 +58,8 @@
       "stop": "Detener {{name}}",
       "start": "Iniciar {{name}}",
       "running": "en ejecución…",
-      "notRunning": "no en ejecución"
+      "notRunning": "no en ejecución",
+      "checking": "Comprobando estado…"
     },
     "updateStatus": {
       "title": "Actualizaciones",
@@ -72,7 +73,9 @@
     "stepsDone": "{{done}} de {{total}} pasos",
     "requiredGroup": "Requerido",
     "recommendedGroup": "Recomendado",
-    "optionalGroup": "Opcional"
+    "optionalGroup": "Opcional",
+    "statusUnconfirmed": "El comando para {{name}} se completó. Aún no se pudo confirmar su estado. Selecciona Actualizar para comprobarlo de nuevo.",
+    "refreshFailed": "No se pudieron actualizar algunos datos de la vista general."
   },
   "common": {
     "saved": "guardado",
@@ -91,7 +94,8 @@
     "off": "Desactivado",
     "save": "Guardar",
     "savingChanges": "Guardando…",
-    "delete": "Eliminar"
+    "delete": "Eliminar",
+    "settingsAppliedRefreshPending": "Configuración aplicada. La información actualizada no está disponible temporalmente."
   },
   "models": {
     "auto": {
@@ -523,7 +527,33 @@
       "sectionTitle": "Cartesia",
       "sectionIntro": "La clave se almacena solo en el servidor y el backend la usa para listar voces y generar audio.",
       "apiKeyLabel": "Clave API de Cartesia",
-      "modelLabel": "Modelo"
+      "modelLabel": "Modelo",
+      "provider": "Configuración del proveedor",
+      "elevenlabsIntro": "Elige un modelo de voz y una voz de la cuenta vinculada a la clave API de ElevenLabs guardada.",
+      "firstAccountVoice": "Primera voz de la cuenta",
+      "elevenlabsPermission": "La clave no tiene permiso para esta operación en ElevenLabs.",
+      "elevenlabsInvalidKey": "ElevenLabs indicó que la clave API no es válida.",
+      "elevenlabsAccessDenied": "ElevenLabs denegó el acceso a este recurso (HTTP 403).",
+      "catalogUnavailable": "No se pudo cargar esta lista desde ElevenLabs.",
+      "libraryVoicePlan": "ElevenLabs requiere un plan de pago para usar esta voz de la biblioteca mediante la API. Selecciona una voz predefinida de ElevenLabs.",
+      "paymentRequired": "ElevenLabs requiere pago. Revisa tu plan y tu saldo de créditos.",
+      "elevenlabsAuthError": "ElevenLabs rechazó esta clave de API. Comprueba que la clave seleccionada esté activa y tenga los permisos necesarios.",
+      "elevenlabsRateLimit": "Se alcanzó el límite de solicitudes de ElevenLabs. Inténtalo de nuevo en un momento.",
+      "elevenlabsInvalidRequest": "ElevenLabs rechazó la solicitud. Revisa el modelo y la voz seleccionados.",
+      "openrouterIntro": "Elige un modelo de síntesis de voz y una voz para que Chatter los use con una clave de API guardada.",
+      "voice": "Voz",
+      "selectVoice": "Buscar voces",
+      "noVoicesFound": "No se encontraron voces",
+      "defaultVoice": "Predeterminada del modelo",
+      "customVoice": "Introduce un ID de voz",
+      "voicePlaceholder": "ID de voz (opcional para modelos con valor predeterminado)",
+      "previewText": "Texto de vista previa",
+      "previewSample": "¡Hola! Esta es una muestra de la voz seleccionada.",
+      "listen": "Escuchar",
+      "previewing": "Generando audio…",
+      "previewAuthError": "OpenRouter rechazó esta clave de API. Comprueba que la clave seleccionada esté activa y tenga acceso al modelo.",
+      "previewRateLimit": "Se alcanzó el límite de solicitudes de OpenRouter. Inténtalo de nuevo en un momento.",
+      "previewInvalidRequest": "OpenRouter rechazó la solicitud de voz. Comprueba que el modelo admita la voz seleccionada e inténtalo de nuevo."
     },
     "imageGeneration": {
       "pageTitle": "Generación de imágenes",
@@ -1092,7 +1122,10 @@
     "description": "Al desactivar esta opción, el servidor dejará de ejecutar las reglas de los juegos y otras funciones de los temas. Se conservará el progreso y la sincronización habitual continuará.",
     "allow": "Permitir la lógica de los temas en el servidor",
     "retry": "No se pudo cargar el ajuste. Reintentar",
-    "saveError": "No se pudo guardar el ajuste. Inténtalo de nuevo."
+    "saveError": "No se pudo guardar el ajuste. Inténtalo de nuevo.",
+    "storage": "Almacenamiento de temas",
+    "storageLimit": "Límite de almacenamiento por usuario, MiB",
+    "storageLimitHint": "Almacenamiento compartido para temas y shells personales. De 1 a 10,240 MiB por usuario, hasta 256 MiB por ZIP. Reducir la cuota conserva los archivos existentes."
   },
   "nav": {
     "overview": "Resumen",
@@ -1505,6 +1538,63 @@
     "price": "Precio de entrada por millón de tokens (USD)",
     "test": "Probar conexión",
     "connected": "Conexión verificada",
-    "loading": "Cargando…"
+    "loading": "Cargando…",
+    "provider": "Proveedor",
+    "apiFormat": "Formato de API",
+    "apiFormatHelp": "Selecciona el formato compatible con tu endpoint. Celeris admite OpenAI Decisions; las API compatibles con TypeSafe usan System One.",
+    "catalogHelp": "Elige una clave de API y busca en el catálogo en vivo de OpenRouter Decision. Los precios de los modelos se completan automáticamente.",
+    "outputPrice": "Precio de salida por millón de tokens (USD)"
+  },
+  "assistant": {
+    "title": "Asistente",
+    "close": "Cerrar asistente",
+    "model": "Modelo del asistente",
+    "auto": "Automático",
+    "noModels": "No hay modelos disponibles",
+    "loading": "Cargando modelos…",
+    "optionsError": "No se pudieron cargar los modelos del asistente.",
+    "retry": "Reintentar",
+    "intro": "Pregunta sobre una configuración de administración o solicita un cambio en la configuración de tu modelo.",
+    "conversation": "Conversación del asistente",
+    "you": "Tú",
+    "question": "Haz una pregunta",
+    "send": "Enviar",
+    "stop": "Detener",
+    "cancelled": "Solicitud detenida.",
+    "thinking": "Esperando una respuesta…",
+    "paused": "En pausa",
+    "proposal": "Cambios propuestos al modelo",
+    "cardPosition": " #{{position}}",
+    "affected_one": "{{count}} tarjeta de modelo afectada",
+    "affected_other": "{{count}} tarjetas de modelo afectadas",
+    "saveHint": "Inserta estos cambios en el formulario de Modelos. Usa Guardar allí para aplicarlos.",
+    "insert": "Insertar en el formulario",
+    "reject": "Rechazar",
+    "inserted": "Cambios insertados en el formulario. Guarda para aplicarlos.",
+    "checking": "Comprobando…",
+    "openedSection": "Se abrió {{section}}.",
+    "stale": "El formulario de modelo o la lista de claves ha cambiado. Pide al asistente que prepare los cambios de nuevo.",
+    "invalidProposal": "No se pudieron preparar estos cambios para el formulario de modelo actual.",
+    "groups": {
+      "pro": "PRO",
+      "lite": "LITE",
+      "manual": "Manual",
+      "vision": "Vision",
+      "vision-lite": "Vision LITE"
+    },
+    "actions": {
+      "pause": "Pausar",
+      "resume": "Reanudar",
+      "copy": "Copiar a {{group}}, posición {{position}}",
+      "move": "Mover a la posición {{position}}",
+      "set_key": "Usar clave guardada “{{keyName}}”"
+    },
+    "errors": {
+      "failed": "El asistente no pudo completar la solicitud. Inténtalo de nuevo.",
+      "invalidRequest": "El asistente no pudo procesar esta solicitud. Intenta acortar tu pregunta.",
+      "unavailable": "Este modelo no está disponible. Selecciona otro e inténtalo de nuevo.",
+      "timeout": "El modelo tardó demasiado en responder. Inténtalo de nuevo.",
+      "sessionExpired": "Tu sesión ha caducado. Inicia sesión de nuevo para continuar."
+    }
   }
 }

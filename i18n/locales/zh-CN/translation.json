@@ -157,7 +157,14 @@
     "defaults": "账号默认设置",
     "inherit": "默认 · {{model}}",
     "reasoning": "推理",
-    "levels": {"none":"关闭","minimal":"最低","low":"低","medium":"中","high":"高","xhigh":"最高"},
+    "levels": {
+      "none": "关闭",
+      "minimal": "最低",
+      "low": "低",
+      "medium": "中",
+      "high": "高",
+      "xhigh": "最高"
+    },
     "auto": "自动",
     "manualUnavailable": "手动选择模型不可用。正在使用自动模式。",
     "select": "🤖 当前模型：{{model}}\n\n选择一个模型：",
@@ -719,7 +726,8 @@
     "actions": {
       "open": "打开地址",
       "click": "点击元素",
-      "fill": "输入文本"
+      "fill": "输入文本",
+      "close_tab": "关闭标签页"
     }
   },
   "browserDownloadConfirmation": {
@@ -770,7 +778,17 @@
     "transcribingAudioToText": "🎙 正在将音频转录为文本...",
     "voiceNotRecognized": "🗣 我无法识别任何内容。",
     "voiceRecognized": "🗣 识别结果：\n{{text}}",
-    "transcriptionServerError": "❌ 转录服务器连接失败或内部错误。"
+    "transcriptionServerError": "❌ 转录服务器连接失败或内部错误。",
+    "screenCaptureConfirmation": "屏幕截图\n\n显示器：{{display}}\n任务：{{purpose}}\n\n允许截图？",
+    "screenCaptureConfirmationPlain": "屏幕截图\n\n显示器：{{display}}\n任务：{{purpose}}\n\n允许截图？",
+    "screenCaptureAllDisplays": "所有显示器",
+    "allowScreenCaptureButton": "允许截图",
+    "voiceDesktopOffline": "需要您的电脑转写此消息。请在电脑上使用同一账号打开 Chatter，然后重新发送语音消息。",
+    "voiceDesktopTimeout": "您的电脑在转写语音消息时超时。请重新发送。",
+    "voiceDesktopBusy": "您电脑上的语音识别正忙。请在听写完成后重新发送语音消息。",
+    "voiceDesktopTooLong": "此录音过长，无法在您的电脑上转写。请分成较短的片段发送。",
+    "voiceDesktopInterrupted": "您电脑上的转写已中断。请重新发送语音消息。",
+    "voiceDesktopUnavailable": "您电脑上的 Chatter 无法转写该语音消息。请在应用设置中检查听写模型。"
   },
   "ai": {
     "fallbackAnswer": "我暂时卡住了，请重试。",
