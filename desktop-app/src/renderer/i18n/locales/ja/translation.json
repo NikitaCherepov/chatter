@@ -2544,6 +2544,7 @@
     "thinking": "思考中…"
   },
   "workLog": {
+    "imageView": "表示 {{index}} / {{count}}",
     "title": "ワークログ",
     "actions_one": "{{count}}件のアクション",
     "actions_other": "{{count}}件のアクション",

@@ -2544,6 +2544,7 @@
     "thinking": "思考中…"
   },
   "workLog": {
+    "imageView": "视图 {{index}} / {{count}}",
     "title": "工作日志",
     "actions_one": "{{count}} 次操作",
     "actions_other": "{{count}} 次操作",

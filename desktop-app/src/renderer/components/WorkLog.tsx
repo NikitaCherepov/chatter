@@ -3,7 +3,7 @@ import { memo, useContext, useEffect, useMemo, useState, type ContextType } from
 import { ActivitySource, OpenActivity } from './ActivityPaneContext';
 import { useTranslation } from 'react-i18next';
 import type { SubagentTrace, ToolCall, WorkLogStep } from '../lib/api';
-import { describeToolCall } from '../lib/tool-activity';
+import { describeToolCall, groupImageInspections } from '../lib/tool-activity';
 import { workLogSteps, workLogSubagents } from '../lib/work-log-content';
 import { MarkdownRenderer } from './MarkdownRenderer';
 import { Icon } from './Icon';
@@ -21,7 +21,7 @@ export function WorkLog({ chatId, messageId, messages, entries, calls, subagents
   const { t } = useTranslation();
   const openActivity = useContext(OpenActivity);
   const [open, setOpen] = useState(false);
-  useEffect(() => { if (!generating) setOpen(false); }, [generating]);
+  useEffect(() => { if (generating) setOpen(false); }, [generating]);
   const steps = workLogSteps(messages, entries, calls);
   const { rows, unmatched } = useMemo(() => workLogSubagents(steps, subagents ?? []), [steps, subagents]);
   const counts = useMemo(() => ({
@@ -52,7 +52,7 @@ export function WorkLog({ chatId, messageId, messages, entries, calls, subagents
           }}><Icon name="journal" size={15} /></button>}
       </>}>
       <div className={s.entries}>
-        <WorkLogRows rows={rows} unmatched={unmatched} showTokens={showTokens}
+        <WorkLogRows rows={rows} generating={generating} onInspect={setOpen} unmatched={unmatched} showTokens={showTokens}
           current={generating ? current : null} onImageClick={onImageClick} />
         {generating && draft && <div className={s.entry}><MarkdownRenderer content={draft} onImageClick={onImageClick} /></div>}
         {generating && current && !counts.running && steps.at(-1)?.type !== 'activity' &&
@@ -63,21 +63,22 @@ export function WorkLog({ chatId, messageId, messages, entries, calls, subagents
 }
 
 type LogRows = ReturnType<typeof workLogSubagents>;
-type RowOptions = { showTokens?: boolean; onImageClick?: (src: string) => void };
+type RowOptions = { onInspect: (open: boolean) => void; showTokens?: boolean; onImageClick?: (src: string) => void };
 
 // Keep the streaming draft outside the list so text deltas skip the entire history.
-const WorkLogRows = memo(function WorkLogRows({ rows, unmatched, current, ...options }:
-  LogRows & RowOptions & { current?: string | null }) {
+const WorkLogRows = memo(function WorkLogRows({ rows, unmatched, current, generating, ...options }:
+  LogRows & RowOptions & { generating: boolean; current?: string | null }) {
+  const grouped = useMemo(() => groupImageInspections(rows), [rows]);
   return <>
-    {rows.map((row, index) => <WorkLogEntry key={index} {...row} {...options}
+    {grouped.map((row, index) => <WorkLogEntry key={index} {...row} {...options}
       deferMount={index >= 32}
-      active={index === rows.length - 1 && row.step.type === 'activity' && row.step.text === current} />)}
+      active={generating && index === grouped.length - 1 && (row.step.type !== 'activity' || row.step.text === current)} />)}
     {[...unmatched].map((trace, index) => <AgentWork key={trace.tool_call_id ?? index} trace={trace} showTokens={options.showTokens} />)}
   </>;
 });
 
-const WorkLogEntry = memo(function WorkLogEntry({ step, trace, agentName, task, showTokens, onImageClick, active, deferMount }:
-  LogRows['rows'][number] & RowOptions & { active: boolean; deferMount: boolean }) {
+const WorkLogEntry = memo(function WorkLogEntry({ step, trace, agentName, task, showTokens, onImageClick, active, deferMount, inspections, onInspect }:
+  LogRows['rows'][number] & RowOptions & { active: boolean; deferMount: boolean; inspections?: ToolCall[] }) {
   // Commands can have multiline descriptions, agents their own live output.
   const simple = step.type === 'tool' && !trace && task === undefined
     && !step.call.image_views?.length && step.call.name !== 'execute_pc_command' && step.call.name !== 'execute_ssh_command';
@@ -87,7 +88,7 @@ const WorkLogEntry = memo(function WorkLogEntry({ step, trace, agentName, task, 
     {step.type === 'tool'
       ? trace || (task !== undefined && (step.call.running || step.call.agent_tools?.length))
         ? <AgentWork trace={trace} agentName={agentName} showTokens={showTokens} call={step.call} task={task} />
-        : <ToolActivityCall call={step.call} />
+        : <ToolActivityCall call={step.call} inspections={inspections} active={active} onInspect={onInspect} />
       : step.type === 'message'
         ? <MarkdownRenderer content={step.text} onImageClick={onImageClick} deferOffscreen />
         : <div className={s.status}>{active && <Loader size={14} />}<span>{step.text}</span></div>}

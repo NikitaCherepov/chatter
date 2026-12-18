@@ -118,17 +118,19 @@ export function compileAppearanceStyles(source: string, mode: 'light' | 'dark', 
     const parts: string[] = [];
     const targets: string[] = [];
     for (const selector of selectors) {
-      const m = /^(?:\.(light|dark)\s+)?\.([a-z-]+)(\.active)?(:(?:hover|focus-within|focus-visible|disabled))?$/.exec(selector.trim());
-      if (!m || !APPEARANCE_PARTS.includes(m[2]) || (m[3] && m[2] !== 'chat-item'))
-        return fail(start, 'Unsupported selector ' + selector.trim().slice(0, 80) + '. See docs/appearance.md.');
-      const [, variant, part, active, state] = m;
+      const name = selector.trim();
+      const [, variant, part, active, state, child, indicator] =
+        /^(?:\.(light|dark)\s+)?\.([a-z-]+)(\.active)?(:(?:hover|focus-within|focus-visible|disabled))?(?:\s+\.(chat-title|chat-time|chat-action|chat-unread|chat-snippet)|(::before))?$/.exec(name) ?? [];
+      if (!part || !APPEARANCE_PARTS.includes(part) || (active && part !== 'chat-item') || ((child || indicator) && !active))
+        return fail(start, 'Unsupported selector ' + name.slice(0, 80) + '. See docs/appearance.md.');
       if (part === 'wallpaper' && (state || selectors.length > 1))
         fail(start, 'Use .wallpaper alone without a state.');
-      parts.push(part);
+      parts.push(child || part);
       if (variant && variant !== mode) continue;
       const target = part === 'avatar' ? '[data-message-avatar]' : part === 'code-block'
         ? '[data-message-id] [data-code-language]' : '[data-appearance-part="' + part + '"]';
-      targets.push(scope + ' ' + target + (active ? '[data-appearance-active]' : '') + (state || ''));
+      const suffix = child ? ' [data-appearance-part="' + child + '"]' : indicator || '';
+      targets.push(scope + ' ' + target + (active ? '[data-appearance-active]' : '') + (state || '') + suffix);
     }
     let declarations = '', transitions = '', offset = open + 1;
     for (const raw of css.slice(offset, close).split(';')) {

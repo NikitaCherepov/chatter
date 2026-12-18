@@ -2544,6 +2544,7 @@
     "thinking": "Réflexion en cours…"
   },
   "workLog": {
+    "imageView": "Vue {{index}} sur {{count}}",
     "title": "Journal de bord",
     "actions_one": "{{count}} action",
     "actions_other": "{{count}} actions",

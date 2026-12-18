@@ -2553,6 +2553,7 @@
     "thinking": "생각 중…"
   },
   "workLog": {
+    "imageView": "보기 {{index}} / {{count}}",
     "title": "작업 로그",
     "actions_one": "{{count}}개 작업",
     "actions_other": "{{count}}개 작업",

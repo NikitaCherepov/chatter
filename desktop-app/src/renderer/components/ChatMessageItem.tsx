@@ -401,7 +401,7 @@ export const MessageItem = React.memo(function MessageItem({
       />}
       {msg.role === 'assistant' && <WorkLog
         chatId={chatId} messageId={msg.id}
-        key={`${msg.id}:${activeVariantIndex}`}
+        key={`${msg.streamRenderKey ?? msg.id}:${activeVariantIndex}`}
         messages={workContent.messages}
         entries={msg.work_log}
         calls={msg.tool_calls}

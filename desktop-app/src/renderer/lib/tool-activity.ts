@@ -1,4 +1,4 @@
-import type { ToolCall } from './api';
+import type { ToolCall, WorkLogStep } from './api';
 
 export type ActivityKind = 'search' | 'note' | 'file' | 'terminal' | 'browser' | 'clock' | 'avatar' | 'tool';
 export type ToolActivity = {
@@ -64,4 +64,40 @@ export function groupToolActivities(calls: ToolCall[]) {
   const shown = new Set(visible);
   return { visible, more: publicRows.filter(row => !shown.has(row)),
     internal: rows.filter(row => row.internal && row.status !== 'error') };
+}
+
+// Group only the chat presentation. The journal and action/error counts use the original steps.
+export function groupImageInspections<T extends { step: WorkLogStep }>(rows: T[]) {
+  const result: (T & { inspections?: ToolCall[] })[] = [];
+  let group: { source: string; calls: ToolCall[] } | undefined;
+  for (const row of rows) {
+    const call = row.step.type === 'tool' ? row.step.call : undefined;
+    if (call?.name === 'describe_image' && describeToolCall(call).status !== 'error') {
+      const source = inspectionSource(call);
+      const single = call.image_views?.length === 1;
+      // The running event precedes the thumbnail. Keep the current frame until it arrives.
+      if (group && group.source === source && (single || (call.running && !call.image_views?.length))) {
+        group.calls.push(call);
+        continue;
+      }
+      if (source && single) {
+        group = { source, calls: [call] };
+        result.push({ ...row, inspections: group.calls });
+        continue;
+      }
+    }
+    group = undefined;
+    result.push(row);
+  }
+  return result;
+}
+
+function inspectionSource(call: ToolCall): string | undefined {
+  // A local file gets a new temporary thumbnail URL on each read.
+  let args = call.arguments;
+  if (typeof args === 'string') {
+    try { args = JSON.parse(args); } catch { args = null; }
+  }
+  if (typeof args?.file_path === 'string' && args.file_path.trim()) return 'file:' + args.file_path.trim();
+  return (typeof args?.image_url === 'string' && args.image_url.trim()) || call.image_views?.[0]?.url;
 }

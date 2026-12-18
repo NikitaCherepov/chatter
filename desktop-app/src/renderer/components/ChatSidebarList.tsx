@@ -361,18 +361,18 @@ export const ChatSidebarList = memo(function ChatSidebarList({
                   </Tooltip>
                 )}
                 {getUnread(chat.id) > 0 && (
-                  <span className={s.unreadBadge}>{getUnread(chat.id)}</span>
+                  <span className={s.unreadBadge} data-appearance-part="chat-unread">{getUnread(chat.id)}</span>
                 )}
                 <div className={s.chatItemControls}>
                   <button
-                    className={s.kebabBtn}
+                    className={s.kebabBtn} data-appearance-part="chat-action"
                     onClick={(e) => handleKebabClick(e, chat.id)}
                     title={t('common.actions')}
                   >
                     {menuIcon}
                   </button>
                   <button
-                    className={s.chatDragHandle}
+                    className={s.chatDragHandle} data-appearance-part="chat-action"
                     {...dragHandleProps}
                     onClick={(event) => event.stopPropagation()}
                     title={t('chat.sidebar.folders.dragChat')}
@@ -612,11 +612,11 @@ export const ChatSidebarList = memo(function ChatSidebarList({
                 {draggingChat.title || t('chat.sidebar.newChat')}
               </div>
               {getUnread(draggingChat.id) > 0 && (
-                <span className={s.unreadBadge}>{getUnread(draggingChat.id)}</span>
+                <span className={s.unreadBadge} data-appearance-part="chat-unread">{getUnread(draggingChat.id)}</span>
               )}
               <div className={s.chatItemControls} aria-hidden="true">
-                <div className={s.kebabBtn}>{menuIcon}</div>
-                <div className={s.chatDragHandle}>{dragIcon}</div>
+                <div className={s.kebabBtn} data-appearance-part="chat-action">{menuIcon}</div>
+                <div className={s.chatDragHandle} data-appearance-part="chat-action">{dragIcon}</div>
               </div>
             </div>
             <div className={s.chatItemTime} data-appearance-part="chat-time">{formatTime(draggingChat.updated_at || draggingChat.created_at)}</div>

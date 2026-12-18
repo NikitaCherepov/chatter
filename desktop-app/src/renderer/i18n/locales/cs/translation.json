@@ -2553,6 +2553,7 @@
     "thinking": "Přemýšlíí…"
   },
   "workLog": {
+    "imageView": "Náhled {{index}} z {{count}}",
     "title": "Denník práce",
     "actions_one": "{{count}} akce",
     "actions_other": "{{count}} akcí",

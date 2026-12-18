@@ -2544,6 +2544,7 @@
     "thinking": "Pensando…"
   },
   "workLog": {
+    "imageView": "Visualização {{index}} de {{count}}",
     "title": "Registro de trabalho",
     "actions_one": "{{count}} ação",
     "actions_other": "{{count}} ações",

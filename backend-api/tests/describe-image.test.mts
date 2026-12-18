@@ -23,8 +23,13 @@ const originalFetch = globalThis.fetch;
 try {
   const definition = buildDescribeImageTool();
   assert.deepEqual(definition.function.parameters.required, ['question']);
-  assert.deepEqual(Object.keys(definition.function.parameters.properties), ['question', 'image_url', 'file_path', 'x', 'y', 'width', 'height', 'image_mode']);
-  assert.match(definition.function.description, /DO NOT call if the image is already visible/);
+  const vision = imageToolSchema(definition, true);
+  const helperSchema = imageToolSchema(vision, false);
+  assert.deepEqual(Object.keys(helperSchema.function.parameters.properties).sort(), ['file_path', 'image_mode', 'image_url', 'question']);
+  assert.doesNotMatch(helperSchema.function.description, /zoom|crop|coordinates|width|height/i);
+  assert.deepEqual(Object.keys(vision.function.parameters.properties).sort(), ['file_path', 'height', 'image_url', 'width', 'x', 'y']);
+  assert.match(vision.function.description, /To zoom/);
+  assert.deepEqual(imageToolSchema(helperSchema, true), vision);
   assert.equal(getModularTool('describe_image'), describeImageTool);
 
   db.prepare("INSERT INTO users (id, name, status, plan, is_admin) VALUES (1, 'Owner', 'approved', 'free', 1)").run();

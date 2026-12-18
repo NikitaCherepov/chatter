@@ -2544,6 +2544,7 @@
     "thinking": "Nachdenken…"
   },
   "workLog": {
+    "imageView": "Ansicht {{index}} von {{count}}",
     "title": "Arbeitsprotokoll",
     "actions_one": "{{count}} Aktion",
     "actions_other": "{{count}} Aktionen",

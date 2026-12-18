@@ -24,6 +24,8 @@ import { APPEARANCE_PARTS } from './appearance-styles';
 
 const WORKSPACE_FILES = `For a new project, design an original solution from the user's brief. Start only from the built-in template below. Do not browse, read, copy or imitate the user's themes, shells or drafts unless the user explicitly requests it. This includes the active project. Use the SDK docs and bundled examples for API reference only.
 
+For images, use files the user provided for this task or search the web for existing images. Do not use generate_image or any other image generator unless the user explicitly asks you to generate images. A request to add a wallpaper or illustration alone does not count. If the search fails, ask before generating.
+
 Resolve paths from state.directory and state.draftsDirectory. Use IDs in state.profiles and state.drafts only to avoid collisions or locate an explicitly requested project. Check the exact new draft path before writing. For an edit, read only the requested project's files and preserve unrelated work. Never scan .saved.`;
 
 const APPEARANCE_GUIDE = `# Chatter app themes · Settings → Appearance → Themes
@@ -47,7 +49,8 @@ Add a top-level field to theme.json, for example "fonts": {"Night Type": "assets
 For distinctive native chat styling write styles.css beside theme.json (never embed CSS in JSON). It overrides palette/material defaults. Preserve existing CSS when editing. Up to 32 KiB, 128 flat rules, 12 selectors per rule, 512 characters per value.
 
 Selectors: ${APPEARANCE_PARTS.map(part => '.' + part).join(', ')}.
-Use .chat-item.active for the selected chat. Optional suffix :hover, :focus-within, :focus-visible or :disabled. Optional prefix ".light " or ".dark " to override common rules for one palette. Comma groups work. No other selectors, at-rules, variables, URLs, escapes or !important. Keep text readable in both modes. Keep focus and disabled states distinct.
+Use .chat-item.active for the selected chat. Its title, date, menu and drag buttons, unread badge and search snippet have their own colors. Style them with .chat-item.active .chat-title, .chat-item.active .chat-time, .chat-item.active .chat-action, .chat-item.active .chat-unread and .chat-item.active .chat-snippet. Use .chat-item.active::before for the built-in selection bar (background: none to hide it). Only these child selectors and this pseudo-element are supported. For hover, put :hover on the row, e.g. .chat-item.active:hover .chat-title.
+Optional suffix :hover, :focus-within, :focus-visible or :disabled. Optional prefix ".light " or ".dark " to override common rules for one palette. Comma groups work. No other selectors, at-rules, variables, URLs, escapes or !important. Keep text readable in both modes. Keep focus and disabled states distinct.
 
 - Colors: #RGB, #RGBA, #RRGGBB, #RRGGBBAA, rgb(), rgba(), hsl(), hsla(), transparent, currentColor, white, black.
 - color, caret-color, background-color, background (color, none or one gradient), background-image (gradient or none). linear-gradient with optional angle in deg or direction like to right, radial-gradient with optional circle/ellipse at X% Y%. Use 2–12 color stops with optional percentages.
@@ -61,7 +64,7 @@ Example:
     .composer { border-radius: 24px; transition: box-shadow 180ms ease-out; }
     .composer:focus-within { box-shadow: 0 0 16px #b185ff40; }
     .dark .message-user { background: linear-gradient(125deg, #332958, #252443); color: #fff; }
-    .chat-item.active { border-left: 3px solid #b185ff; }
+    .chat-item.active .chat-title { font-weight: 700; }
 `;
 
 const SHELL_GUIDE = `# Chatter shells · Settings → Shells

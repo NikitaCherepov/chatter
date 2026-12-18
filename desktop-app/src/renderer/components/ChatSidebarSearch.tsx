@@ -129,7 +129,7 @@ export function ChatSearchResults({
                 <div className={s.chatItemRow}>
                   <div className={s.chatItemTitle} data-appearance-part="chat-title">{result.chat_title}</div>
                 </div>
-                <div className={s.searchSnippet}>{renderSnippet(result.snippet)}</div>
+                <div className={s.searchSnippet} data-appearance-part="chat-snippet">{renderSnippet(result.snippet)}</div>
               </div>
             )}
           </VirtualRow>

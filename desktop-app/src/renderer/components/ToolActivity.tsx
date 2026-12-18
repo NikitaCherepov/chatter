@@ -1,4 +1,4 @@
-import { ImageInspection } from './ImageInspection';
+import { ImageInspectionRow } from './ImageInspection';
 import { Loader } from './Loader';
 import { memo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -25,12 +25,21 @@ export function ToolIcon({ kind }: { kind: ActivityKind }) {
 function Chevron() {
   return <svg className={s.chevron} width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="m9 5 7 7-7 7" /></svg>;
 }
-export const ToolActivityCall = memo(function ToolActivityCall({ call }: { call: ToolCall }) {
-  return <ActionRow row={describeToolCall(call)} />;
+export const ToolActivityCall = memo(function ToolActivityCall({ call, inspections, active, onInspect }: {
+  call: ToolCall; inspections?: ToolCall[]; active?: boolean; onInspect?: (open: boolean) => void;
+}) {
+  return <ActionRow row={describeToolCall(call)} inspections={inspections} active={active} onInspect={onInspect} />;
 });
 
-function ActionRow({ row }: { row: Activity }) {
+function ActionRow({ row, inspections, active, onInspect }: {
+  row: Activity; inspections?: ToolCall[]; active?: boolean; onInspect?: (open: boolean) => void;
+}) {
   const { t } = useTranslation();
+  const { call } = row;
+  if (call.name === 'describe_image' && call.image_views?.length && row.status !== 'error') {
+    return <ImageInspectionRow calls={inspections ?? [call]} active={active ?? !!call.running} onInspect={onInspect}
+      details={selected => <ToolDetails call={selected} />} />;
+  }
   const label = t(`toolActivity.names.${row.call.name}`, { defaultValue: row.call.name });
   const failed = row.status === 'error';
   const { output_id: outputId, running } = row.call;
@@ -54,7 +63,6 @@ function ActionRow({ row }: { row: Activity }) {
       ? <CommandOutput key={outputId} call={row.call}>{details}</CommandOutput>
       : details}
   </AnimatedDetails>
-    <ImageInspection call={row.call} />
     {outputId && running && <CommandOutput key={outputId} call={row.call} />}
   </>;
 }

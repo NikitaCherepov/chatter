@@ -1,36 +1,10 @@
 import { materializeAssetInput } from '../../response-attachments.js';
 import type { ImageCrop, ImageView } from '../image-input.js';
-import type { LocalImage, Tool, ToolDefinition } from '../types.js';
+import type { LocalImage, Tool } from '../types.js';
 import { inspectImages } from './inspect-images.js';
+import { buildDescribeImageTool } from './tool-schema.js';
 
-export const buildDescribeImageTool = (): ToolDefinition => ({
-  type: 'function',
-  function: {
-    name: 'describe_image',
-    description: 'Inspect an image from a web URL, chat history, or an absolute file_path on the connected user PC. Local images use the same permission/confirmation as read_file. Vision-capable models receive pixels directly to continue the current task; otherwise the configured vision helper returns an analysis. Reuse generate_image.image_url directly; never look for a server image on the PC. DO NOT call if the image is already visible unless you need more detail. To zoom, set all four x, y, width, height in ORIGINAL pixels from top left. Omit all four for the whole image and dimensions. No shell or download.',
-    parameters: {
-      type: 'object',
-      properties: {
-        question: {
-          type: 'string',
-          description: 'Specific task or question (e.g.: "Describe the image", "Read the text").',
-        },
-        image_url: {
-          type: 'string',
-          description: 'Exact public URL or stored relative /api/v1/images/... URL of the image to analyze.',
-        },
-        file_path: { type: 'string', description: 'Absolute image path on the user PC. Use instead of image_url; do not run a shell command to read it.' },
-        x: { type: 'integer', minimum: 0, description: 'Left edge in original pixels.' },
-        y: { type: 'integer', minimum: 0, description: 'Top edge in original pixels.' },
-        width: { type: 'integer', minimum: 1 },
-        height: { type: 'integer', minimum: 1 },
-        image_mode: { type: 'string', enum: ['auto', 'direct', 'description'] },
-      },
-      required: ['question'],
-      additionalProperties: false,
-    },
-  },
-});
+export { buildDescribeImageTool };
 
 function readCrop({ x, y, width, height }: Record<string, unknown>): ImageCrop | undefined {
   const values = [x, y, width, height];

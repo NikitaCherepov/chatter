@@ -103,7 +103,7 @@ export function ChatMessageFeed({
         )}
         {visibleMessages.map((msg, index) => (
           <VirtualMessage
-            key={msg.id}
+            key={msg.streamRenderKey ?? msg.id}
             id={msg.id}
             revision={msg}
             keepMounted={msg.id === streamingMsgId || msg.id === liveAvatarMessageId || msg.id === editingMsgId
