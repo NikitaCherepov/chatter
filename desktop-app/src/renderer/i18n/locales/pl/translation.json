@@ -3291,6 +3291,7 @@
       "errors": {
         "theme_draft_invalid": "Nie można odczytać wersji roboczej. Napraw ją w folderze projektu albo uniezależnij swoją kopię i dodaj ponownie oryginał.",
         "theme_quota": "Za mało miejsca na motywy i powłoki. Zwolnij miejsce lub poproś administratora o zwiększenie wspólnego limitu.",
+        "transfer_interrupted": "Transfer przerwany. Sprawdź połączenie i spróbuj ponownie.",
         "theme_oversize": "Plik ZIP przekracza limit przesyłania na serwer.",
         "theme_public_limit": "Masz już 10 publicznych motywów. Najpierw cofnij publikację jednego z nich.",
         "theme_changed": "Kopia zapasowa uległa zmianie lub została usunięta. Pobierz najnowszą wersję lub prześlij osobną kopię.",

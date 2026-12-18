@@ -44,7 +44,7 @@ function ActionRow({ row, inspections, active }: {
   const failed = row.status === 'error';
   const { output_id: outputId, running } = row.call;
   const details = <ToolDetails call={row.call} />;
-  return <><AnimatedDetails lazy className={`${s.action} ${failed ? s.failed : row.confirmed ? s.confirmed : ''}`}
+  return <><AnimatedDetails lazy summaryPart="tool-call" className={`${s.action} ${failed ? s.failed : row.confirmed ? s.confirmed : ''}`}
     summary={<>
       <ToolIcon kind={row.kind} />
       <span className={s.caption}>

@@ -3282,6 +3282,7 @@
       "errors": {
         "theme_draft_invalid": "Der Entwurf konnte nicht gelesen werden. Repariere ihn im Projektordner oder mache deine Kopie unabhängig und füge das Original erneut hinzu.",
         "theme_quota": "Nicht genügend Speicher für Themes und Shells. Gib Speicherplatz frei oder bitte deinen Administrator, das gemeinsame Kontingent zu erhöhen.",
+        "transfer_interrupted": "Übertragung unterbrochen. Prüfe die Verbindung und versuche es erneut.",
         "theme_oversize": "Die ZIP-Datei überschreitet das Upload-Limit des Servers.",
         "theme_public_limit": "Du hast bereits 10 öffentliche Themes. Mache zuerst eines unveröffentlicht.",
         "theme_changed": "Das Backup wurde geändert oder gelöscht. Hole die neueste Version oder lade eine separate Kopie hoch.",

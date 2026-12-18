@@ -3282,6 +3282,7 @@
       "errors": {
         "theme_draft_invalid": "无法读取草稿。请在项目文件夹中修复它，或将你的副本设为独立副本后重新添加原始版本。",
         "theme_quota": "主题和外壳的存储空间不足。请释放空间，或请管理员提高共享配额。",
+        "transfer_interrupted": "传输中断。请检查连接并重试。",
         "theme_oversize": "ZIP 文件超出服务器上传限制。",
         "theme_public_limit": "你已有 10 个公开主题。请先取消发布一个。",
         "theme_changed": "备份已更改或被删除。请获取最新版本，或上传单独的副本。",

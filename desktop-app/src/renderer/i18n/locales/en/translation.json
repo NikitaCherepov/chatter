@@ -282,6 +282,7 @@
       "errors": {
         "theme_draft_invalid": "Could not read the draft. Repair it in the project folder or make your copy independent and add the original again.",
         "theme_quota": "Not enough storage for themes and shells. Free up space or ask your administrator to raise the shared quota.",
+        "transfer_interrupted": "Transfer interrupted. Check your connection and try again.",
         "theme_oversize": "The ZIP exceeds the server upload limit.",
         "theme_public_limit": "You already have 10 public themes. Unpublish one first.",
         "theme_changed": "The backup changed or was deleted. Get the latest version or upload a separate copy.",

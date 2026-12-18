@@ -9,7 +9,7 @@ export const APPEARANCE_PARTS = [
   'sidebar', 'sidebar-title', 'new-chat', 'chat-search', 'folder', 'chat-item', 'chat-title', 'chat-time',
   'chat-header', 'header-title', 'tools-panel', 'tool-button', 'wallpaper',
   'avatar', 'message-name', 'message-time', 'message-user', 'message-assistant', 'message-link', 'code-block',
-  'reasoning', 'work-log', 'message-streaming',
+  'reasoning', 'work-log', 'work-log-error', 'message-streaming', 'tool-call',
   'composer', 'composer-input', 'send-button',
 ];
 
@@ -141,8 +141,10 @@ export function compileAppearanceStyles(source: string, mode: 'light' | 'dark', 
       const container = parent ? scope + ' [data-appearance-part="' + parent + '"]' : scope;
       const selectorTarget = container + ' ' + target + (active ? '[data-appearance-active]' : '') + (state || '') + suffix;
       targets.push(selectorTarget);
-      if (part === 'message-assistant' || part === 'message-user') bubbles.push(selectorTarget);
-      if (part === 'reasoning' || part === 'work-log' || part === 'message-streaming') textBlocks.push(selectorTarget);
+      if (part === 'message-assistant' || part === 'message-user' || part === 'tool-call') bubbles.push(selectorTarget);
+      // Keep log colors out of the cards and streaming reply below its summary.
+      if (part === 'work-log') textBlocks.push(selectorTarget + ' > details > summary', selectorTarget + ' [data-log-message]');
+      if (part === 'reasoning' || part === 'message-streaming' || part === 'tool-call') textBlocks.push(selectorTarget);
     }
     let declarations = '', transitions = '', offset = open + 1;
     for (const raw of css.slice(offset, close).split(';')) {
@@ -163,7 +165,7 @@ export function compileAppearanceStyles(source: string, mode: 'light' | 'dark', 
       }
       // Markdown and counters inside these blocks normally read the chat palette directly.
       if (key === 'color' && textBlocks.length) {
-        const ink = ['body', 'primary', 'muted', 'hint'].map(token => '--text-' + token + ':' + value + '!important;');
+        const ink = ['body', 'primary', 'muted', 'hint', 'secondary'].map(token => '--text-' + token + ':' + value + '!important;');
         output += textBlocks.join(',') + '{' + ink.join('') + '}\n';
       }
       // The app controls specificity, including over inline values in the editor sample.

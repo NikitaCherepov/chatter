@@ -3291,6 +3291,7 @@
       "errors": {
         "theme_draft_invalid": "Impossibile leggere la bozza. Riparala nella cartella del progetto oppure rendi indipendente la tua copia e aggiungi di nuovo l'originale.",
         "theme_quota": "Spazio insufficiente per temi e shell. Libera spazio o chiedi all'amministratore di aumentare la quota condivisa.",
+        "transfer_interrupted": "Trasferimento interrotto. Verifica la connessione e riprova.",
         "theme_oversize": "Lo ZIP supera il limite di caricamento del server.",
         "theme_public_limit": "Hai già 10 temi pubblici. Ritirane uno prima.",
         "theme_changed": "Il backup è cambiato o è stato eliminato. Ottieni la versione più recente o carica una copia separata.",

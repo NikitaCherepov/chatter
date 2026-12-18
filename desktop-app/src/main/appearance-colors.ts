@@ -236,6 +236,11 @@ export function appearanceColors(
   let bubbleCss = '';
   for (const [target, fill] of styles?.bubbleFills ?? []) {
     const bounds = paintBounds(fill, [samples[0], samples[samples.length - 1]]);
+    if (target.includes('[data-appearance-part="tool-call"]')) {
+      const ink = readable(p.text, bounds);
+      bubbleCss += target + '{--text-body:' + ink + ';--text-secondary:' + ink + ';--text-muted:' + ink + ';--text-hint:' + ink + ';}\n';
+      continue;
+    }
     // The wallpaper's link color may vanish on an opaque or tinted bubble.
     if (minimumContrast(chat['--accent-icon-light'], bounds) < 4.5) {
       bubbleCss += target + '{--message-link-color:' + readable(p.accent, bounds) + ';}\n';

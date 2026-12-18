@@ -8522,6 +8522,8 @@ const server = app.listen(PORT, async () => {
 });
 
 // Increase timeout for long-running AI requests (tool loops, streaming)
+// Allow slow, active uploads (e.g. video themes). The socket idle timeout still applies.
+server.requestTimeout = 60 * 60 * 1000;
 server.timeout = 5 * 60 * 1000;       // 5 minutes
 server.keepAliveTimeout = 5 * 60 * 1000;
 server.headersTimeout = 5 * 60 * 1000 + 1000;

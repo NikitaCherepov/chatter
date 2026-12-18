@@ -3291,6 +3291,7 @@
       "errors": {
         "theme_draft_invalid": "Nepodařilo se načíst koncept. Opravte jej ve složce projektu, nebo svou kopii osamostatněte a znovu přidejte originál.",
         "theme_quota": "Nedostatek úložného prostoru pro motivy a shelly. Uvolněte místo nebo požádejte správce o zvýšení sdílené kvóty.",
+        "transfer_interrupted": "Přenos byl přerušen. Zkontrolujte připojení a zkuste to znovu.",
         "theme_oversize": "ZIP překračuje limit pro nahrávání na server.",
         "theme_public_limit": "Už máte 10 veřejných motivů. Nejprve jeden zrušte publikování.",
         "theme_changed": "Záloha se změnila nebo byla smazána. Získejte nejnovější verzi nebo nahrajte samostatnou kopii.",

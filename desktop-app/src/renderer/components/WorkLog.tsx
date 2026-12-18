@@ -43,7 +43,7 @@ export function WorkLog({ chatId, messageId, messages, entries, calls, subagents
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="m9 5 7 7-7 7" /></svg>
         <span>{t('workLog.title')}</span>
         {actionCount > 0 && <span className={s.count}>· {t('workLog.actions', { count: actionCount })}</span>}
-        {errorCount > 0 && <span className={s.error}>· {t('workLog.errors', { count: errorCount })}</span>}
+        {errorCount > 0 && <span className={s.error} data-appearance-part="work-log-error">· {t('workLog.errors', { count: errorCount })}</span>}
         {openActivity && chatId && <button type="button" className={s.openPanel} title={t('activityPane.open')}
           aria-label={t('activityPane.open')} onClick={event => {
             event.preventDefault();
@@ -90,7 +90,7 @@ const WorkLogEntry = memo(function WorkLogEntry({ step, trace, agentName, task, 
         ? <AgentWork trace={trace} agentName={agentName} showTokens={showTokens} call={step.call} task={task} />
         : <ToolActivityCall call={step.call} inspections={inspections} active={active} />
       : step.type === 'message'
-        ? <MarkdownRenderer content={step.text} onImageClick={onImageClick} deferOffscreen />
+        ? <div data-log-message><MarkdownRenderer content={step.text} onImageClick={onImageClick} deferOffscreen /></div>
         : <div className={s.status}>{active && <Loader size={14} />}<span>{step.text}</span></div>}
   </VirtualRow>;
 });

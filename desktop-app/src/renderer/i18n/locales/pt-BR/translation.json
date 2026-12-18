@@ -3282,6 +3282,7 @@
       "errors": {
         "theme_draft_invalid": "Não foi possível ler o rascunho. Corrija-o na pasta do projeto ou torne sua cópia independente e adicione o original novamente.",
         "theme_quota": "Armazenamento insuficiente para temas e shells. Libere espaço ou peça ao administrador para aumentar a cota compartilhada.",
+        "transfer_interrupted": "Transferência interrompida. Verifique a conexão e tente novamente.",
         "theme_oversize": "O ZIP excede o limite de upload do servidor.",
         "theme_public_limit": "Você já tem 10 temas públicos. Despublique um primeiro.",
         "theme_changed": "O backup foi alterado ou excluído. Obtenha a versão mais recente ou envie uma cópia separada.",

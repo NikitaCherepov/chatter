@@ -4,7 +4,8 @@ import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from './auth';
 import { createChatAtom, type DesktopChatAtom } from './desktop-chat-view';
-import { API_BASE, apiFetch, apiFetchResponse, captureDesktopRequestScope } from './api';
+import type { TFunction } from 'i18next';
+import { API_BASE, ApiError, apiFetch, apiFetchResponse, captureDesktopRequestScope } from './api';
 import { draftStatusKey, localAppearance, type AppearanceCommand } from './appearance-service';
 import { getResolvedTheme } from './theme';
 import { coverOptions } from './theme-thumbnail';
@@ -40,6 +41,15 @@ type Operation =
 
 type Transfer = { sent: number; total: number } | null;
 type Submission = Operation & { progress?: DesktopChatAtom<Transfer> };
+
+export function themeLibraryError(error: Error, t: TFunction) {
+  const code = error instanceof ApiError && error.status === 404 && error.code !== 'theme_missing'
+    ? 'upgrade' : error instanceof ApiError && error.status === 413 ? 'theme_oversize'
+    : error.message === 'Failed to fetch' || (error instanceof ApiError && [408, 504].includes(error.status))
+      ? 'transfer_interrupted' : error.message;
+  return /^Additional library downloads (are|were) disabled/.test(code) ? t('themePackages.enableHint')
+    : t('appearance.library.errors.' + code, { defaultValue: t('appearance.errors.' + code, { defaultValue: t('appearance.failed') }) });
+}
 
 function isUpload(operation: Operation) {
   return operation.kind === 'upload' || operation.kind === 'update' || operation.kind === 'publishUpdate';
@@ -229,6 +239,8 @@ export function useThemeLibrary(
       }
     },
     onSettled: (_, error, op) => {
+      if (error && isUpload(op))
+        toast.error(op.theme.name, { description: themeLibraryError(error, t) });
       if (op.kind !== 'pull' || error) void client.invalidateQueries({ queryKey: scope });
     },
     retry: false,

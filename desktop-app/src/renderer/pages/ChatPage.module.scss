@@ -1856,6 +1856,13 @@
   .chatItemTime, .sidebarVirtualRow[data-virtual-row-placeholder]::after { margin-top: 2px; }
 }
 
+:global(html[data-appearance]) .layout [data-appearance-part='reasoning'],
+:global(html[data-appearance]) .layout [data-work-log] > details > summary {
+  @each $key in text-body, text-primary, text-muted, text-hint, text-secondary {
+    --#{$key}: var(--log-#{$key});
+  }
+}
+
 .layout[data-layout-messages='bubbles'] .messageGroupAssistant {
   .bubbleWrap[data-empty-answer] { display: none; }
 

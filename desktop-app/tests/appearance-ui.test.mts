@@ -1045,7 +1045,7 @@ app.whenReady().then(async()=>{
  await wc.debugger.detach();
 
  const answerSample='document.querySelector("[data-answer-sample]")';
- await js('window.light(); window.chatTheme=window.newAppearance("wallpaper-test"); window.chatTheme.light.accent="#C4007A"; window.chatTheme.background={...chatTheme.background,type:"image",image:"https://example.org/bg.png"};');
+ await js('window.light(); window.chatTheme=window.newAppearance("wallpaper-test"); window.chatTheme.light.text="#123456"; window.chatTheme.light.accent="#C4007A"; window.chatTheme.background={...chatTheme.background,type:"image",image:"https://example.org/bg.png"};');
  const chatStyles='.wallpaper { background-image: linear-gradient(#1A0C40A6, #12072F8C, #0B0424D6); } .message-assistant {background-color:#FFFFFFF5}';
  const previewChat=css=>js('window.previewAppearance({...chatTheme,styles:'+JSON.stringify(css)+'})');
  const ink=selector=>js('getComputedStyle('+answerSample+'.querySelector('+JSON.stringify(selector)+')).color');
@@ -1058,7 +1058,7 @@ app.whenReady().then(async()=>{
  await js(reasoningToggle+'.click()');
  await until(reasoningToggle+'.ariaExpanded==="true"');
  await until('!!'+answerSample+'.querySelector("[data-appearance-part=reasoning] p")');
- assert.equal(await ink('[data-appearance-part=reasoning] p'),'rgb(255, 255, 255)');
+ assert.equal(await ink('[data-appearance-part=reasoning] p'),'rgb(18, 52, 86)');
  await previewChat(chatStyles+' .reasoning {color:#eeeeff} .work-log {color:#ddeeff} .message-streaming {color:#ffeecc}');
  assert.equal(await ink('[data-appearance-part=reasoning] p'),'rgb(238, 238, 255)');
  for(let i=0;i<5;i++){
@@ -1085,6 +1085,15 @@ app.whenReady().then(async()=>{
  assert.ok(await js(answerSample+'.querySelector("[data-work-log]").textContent.includes("Partial answer")'));
  assert.equal(await ink('[data-work-log] summary'),'rgb(221, 238, 255)');
  assert.equal(await ink('[data-appearance-part=message-streaming] p'),'rgb(255, 238, 204)');
+ const card='[data-appearance-part=tool-call]';
+ const cardInk=await ink(card);
+ await previewChat(chatStyles);
+ assert.equal(await ink(card),cardInk);
+ await previewChat(chatStyles+' .work-log {color:#fdf8ec} .tool-call {background:#fff}');
+ assert.notEqual(await ink(card),'rgb(253, 248, 236)');
+ assert.equal(await ink('[data-log-message] p'),'rgb(253, 248, 236)');
+ await previewChat(chatStyles+' .tool-call {background:#fff;color:#123456}');
+ assert.equal(await ink(card),'rgb(18, 52, 86)');
  await previewChat(chatStyles);
  assert.equal(await ink('[data-appearance-part=message-streaming] p'),'rgb(255, 255, 255)');
  await js('window.setAnswerSample("final")');

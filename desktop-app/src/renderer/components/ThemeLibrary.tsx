@@ -1,10 +1,10 @@
 import { useSyncExternalStore, type ReactNode } from 'react';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { apiFetch, ApiError, captureDesktopRequestScope } from '../lib/api';
+import { apiFetch, captureDesktopRequestScope } from '../lib/api';
 import { formatSize } from '../lib/attachment-files';
 import { newAppearance, type AppearanceProfile } from '../lib/appearance-schema';
-import { themeEndpoint, type ThemePage, type useThemeLibrary } from '../lib/theme-library';
+import { themeEndpoint, themeLibraryError, type ThemePage, type useThemeLibrary } from '../lib/theme-library';
 import { ConfirmDialog } from './ConfirmDialog';
 import { Icon } from './Icon';
 import { Loader } from './Loader';
@@ -58,8 +58,6 @@ export function ThemeLibrary({ library, shells, sample, downloadsDisabled }: Pro
   // Older servers return a mixed page. Keep pagination offsets based on the raw page.
   const items = query.data?.pages.flatMap(page => page.items.filter(item => Boolean(item.preview.language) === shells));
   const error = library.error ?? query.error;
-  const code = error instanceof ApiError && error.status === 404 && error.code !== 'theme_missing'
-    ? 'upgrade' : error instanceof ApiError && error.status === 413 ? 'theme_oversize' : error?.message;
   const title = (kind: string) => t('appearance.library.' + kind);
   return <>
     {pending?.kind === 'pull' ? <ConfirmDialog open title={title('conflict')}
@@ -73,8 +71,7 @@ export function ThemeLibrary({ library, shells, sample, downloadsDisabled }: Pro
       confirmDisabled={busy} onConfirm={() => library.submit()} onCancel={() => confirm(null)} />}
     {busy && !library.upload && <Loader>{t('common.loading')}</Loader>}
     {error && <p role="alert" className={s.error}>
-      {/^Additional library downloads (are|were) disabled/.test(code ?? '') ? t('themePackages.enableHint')
-        : t('appearance.library.errors.' + code, { defaultValue: t('appearance.errors.' + code, { defaultValue: t('appearance.failed') }) })}
+      {themeLibraryError(error, t)}
     </p>}
     {view !== 'local' && <>
       <div className={s.libraryInfo}>

@@ -74,6 +74,9 @@ export function refreshAppearance() {
     applied.add(key);
   };
   for (const [key, value] of Object.entries(colors.shell)) set(key, value);
+  // Log and reasoning use the regular theme palette, independent of wallpaper tint.
+  for (const key of ['text-body', 'text-primary', 'text-muted', 'text-hint', 'text-secondary'])
+    set('--log-' + key, colors.shell['--' + key]);
   for (const [key, value] of Object.entries(colors.chat))
     set('--appearance-chat-' + key.slice(2), value);
   const palette = profile[mode];

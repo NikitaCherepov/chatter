@@ -10,8 +10,8 @@ export function AnimatedCollapse({open,children}:{open:boolean;children:ReactNod
 }
 
 /** Keep native details open until the closing animation has actually finished. */
-export function AnimatedDetails({children,summary,className,open:controlled,onOpenChange,locked=false,lazy=false}: {
- children:ReactNode;summary:ReactNode;className?:string;open?:boolean;onOpenChange?:(open:boolean)=>void;locked?:boolean;lazy?:boolean;
+export function AnimatedDetails({children,summary,summaryPart,className,open:controlled,onOpenChange,locked=false,lazy=false}: {
+ children:ReactNode;summary:ReactNode;summaryPart?:string;className?:string;open?:boolean;onOpenChange?:(open:boolean)=>void;locked?:boolean;lazy?:boolean;
 }) {
  const reduced=useReducedMotion();
  const [local,setLocal]=useState(false);
@@ -19,7 +19,7 @@ export function AnimatedDetails({children,summary,className,open:controlled,onOp
  const [visible,setVisible]=useState(expanded);
  useLayoutEffect(()=>{if(expanded)setVisible(true);},[expanded]);
  return <details className={className} open={expanded||visible} data-expanded={expanded}>
-  <summary aria-expanded={expanded} onClick={event=>{
+  <summary data-appearance-part={summaryPart} aria-expanded={expanded} onClick={event=>{
    event.preventDefault();if(locked)return;
    if(controlled===undefined)setLocal(!expanded);
    onOpenChange?.(!expanded);

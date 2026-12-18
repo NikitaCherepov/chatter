@@ -23,6 +23,7 @@
 @media (prefers-reduced-motion: reduce) { .workLog summary svg { transition: none; } }
 
 .error { color: var(--color-error); }
+:global(html[data-appearance]) .error { color: inherit; }
 .status { display: flex; align-items: center; gap: calc(8px * var(--appearance-density, 1)); overflow-wrap: anywhere; }
 
 .agent { border: 1px solid var(--border-light); border-radius: var(--appearance-radius, 8px); padding: calc(8px * var(--appearance-density, 1)) calc(10px * var(--appearance-density, 1)); }

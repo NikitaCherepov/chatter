@@ -3291,6 +3291,7 @@
       "errors": {
         "theme_draft_invalid": "Taslak okunamadı. Proje klasöründe onarın veya kopyanızı bağımsız yapıp orijinali yeniden ekleyin.",
         "theme_quota": "Temalar ve kabuklar için yeterli depolama yok. Alan açın veya yöneticinizden paylaşılan kotayı artırmasını isteyin.",
+        "transfer_interrupted": "Aktarım kesildi. Bağlantıyı kontrol edip tekrar deneyin.",
         "theme_oversize": "ZIP, sunucu yükleme sınırını aşıyor.",
         "theme_public_limit": "Zaten 10 genel temanız var. Önce birini yayından kaldırın.",
         "theme_changed": "Yedek değişti veya silindi. En son sürümü alın veya ayrı bir kopya yükleyin.",
