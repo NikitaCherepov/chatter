@@ -140,7 +140,7 @@ import {
 import { assignUserPlan, ensureUserMonthlyUsageWindow, getUserQuotaPeriod, type PlanDuration } from './services/monthly-usage.js';
 import { runMigrations } from './services/migrations.js';
 import { resolveImageFile, getUploadsDir } from './services/image-storage.js';
-import { attachMediaAsset, deleteMediaAssetIfUnreferenced, detachImageUrlFromEntity, getMediaAssetByUrl, pruneExpiredMediaAssets, removeMediaReferencesForEntity, saveImageAsset } from './services/media-assets.js';
+import { attachMediaAsset, deleteMediaAssetIfUnreferenced, detachImageUrlFromEntity, getMediaAssetByUrl, pruneExpiredMediaAssets, removeMediaReferencesForEntity, saveImageAsset, saveChatPhotos } from './services/media-assets.js';
 import { importCharacterCard, listCharacterCardPromptSummaries, MAX_CHARACTER_CARD_BYTES, parseCharacterCard, toCharacterCardPreview } from './services/character-card-import.js';
 import { createConfiguredChat, parseChatCreationOptions, startPromptChat } from './services/chat-creation.js';
 import { createUserPromptWithSelection } from './services/prompts.js';
@@ -1244,7 +1244,7 @@ app.get('/api/v1/images/:filename', async (req: AuthedRequest, res) => {
     try {
       const sharp = (await import('sharp')).default;
       let pipeline = sharp(filepath, { failOn: 'none', animated: preserveAnimation && !firstFrame });
-      if (firstFrame) pipeline = pipeline.autoOrient();
+      if (!preserveAnimation || firstFrame) pipeline = pipeline.autoOrient();
       if (targetWidth > 0 && targetWidth <= 1920) {
         pipeline = pipeline.resize(targetWidth, targetWidth, { fit: 'inside', withoutEnlargement: true });
       }
@@ -3302,27 +3302,10 @@ app.post('/api/v1/chat/send', async (req: AuthedRequest, res) => {
     }
   }
 
-  // Save thumbnails for user images (before SSE starts)
-  let savedUserImages: Array<{ url: string; type: 'user_photo' }> | null = null;
-  if (images.length > 0) {
-    try {
-      const { saveImageAsset } = await import('./services/media-assets.js');
-      const saved: Array<{ url: string; type: 'user_photo' }> = [];
-      for (const img of images) {
-        const result = await saveImageAsset({
-          userId,
-          data: img.base64,
-          retention: 'temporary',
-          kind: 'user_photo',
-          transform: 'thumbnail',
-        });
-        saved.push({ url: result.url, type: 'user_photo' });
-      }
-      savedUserImages = saved;
-    } catch (err) {
-      console.error('[chat/send] failed to save image thumbnails:', formatSafeError(err));
-    }
-  }
+  const chatPhotos = await saveChatPhotos(userId, images).catch(err => {
+    console.error('[chat/send] failed to save chat photos:', formatSafeError(err));
+    return { images };
+  });
 
   // Parse optional documents array (attachments)
   const documentsRaw: Array<any> = Array.isArray(req.body?.documents) ? req.body.documents : [];
@@ -3408,8 +3391,7 @@ app.post('/api/v1/chat/send', async (req: AuthedRequest, res) => {
       clientViewId:typeof req.body.view_id==='string'?req.body.view_id.slice(0,200):undefined,
       ...(isDesktop && req.body.conversation_mode === true && agentId === undefined
         ? conversationOptions(userId, targetChatId, req.body.view_id, event => broadcastToChat(targetChatId, event), req.body.conversation_playback) : {}),
-      ...(images.length > 0 ? { images } : {}),
-      userImages: savedUserImages,
+      ...chatPhotos,
       ...(savedUserAttachments ? { userAttachments: savedUserAttachments } : {}),
       displayManifest,
       currentDisplayState,
@@ -8984,27 +8966,10 @@ async function handleWsChatSend(client: WsClient, msg: any) {
     }
   }
 
-  // Save thumbnails for user images
-  let savedUserImages: Array<{ url: string; type: 'user_photo' }> | null = null;
-  if (parsedImages.length > 0) {
-    try {
-      const { saveImageAsset } = await import('./services/media-assets.js');
-      const saved: Array<{ url: string; type: 'user_photo' }> = [];
-      for (const img of parsedImages) {
-        const result = await saveImageAsset({
-          userId,
-          data: img.base64,
-          retention: 'temporary',
-          kind: 'user_photo',
-          transform: 'thumbnail',
-        });
-        saved.push({ url: result.url, type: 'user_photo' });
-      }
-      savedUserImages = saved;
-    } catch (err) {
-      console.error('[ws] failed to save image thumbnails:', formatSafeError(err));
-    }
-  }
+  const chatPhotos = await saveChatPhotos(userId, parsedImages).catch(err => {
+    console.error('[ws] failed to save chat photos:', formatSafeError(err));
+    return { images: parsedImages };
+  });
 
   // Parse, validate & save documents (attachments)
   let savedUserAttachments: any[] | null = null;
@@ -9110,8 +9075,7 @@ async function handleWsChatSend(client: WsClient, msg: any) {
       clientViewId:typeof msg.view_id==='string'?msg.view_id.slice(0,200):undefined,
       ...(msg.conversation_mode === true && requestedAgentId === undefined
         ? conversationOptions(userId, targetChatId, msg.view_id, event => broadcastToChat(targetChatId, event), msg.conversation_playback) : {}),
-      ...(parsedImages.length > 0 ? { images: parsedImages } : {}),
-      userImages: savedUserImages,
+      ...chatPhotos,
       ...(savedUserAttachments ? { userAttachments: savedUserAttachments } : {}),
       displayManifest: display_manifest,
       currentDisplayState: msg.current_display_state ?? null,

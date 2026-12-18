@@ -133,6 +133,27 @@ try {
   const rotated = await sharp(Buffer.from(directImageSink.items.at(-1)!.base64, 'base64')).removeAlpha().raw().toBuffer();
   assert.deepEqual([...rotated.slice(0, 3)], [255, 0, 0]);
 
+  // The model sees a 2048px preview, but crops and downloads use the stored 4K source.
+  const { saveChatPhotos } = await import('../src/services/media-assets.js');
+  const { prepareChatVision } = await import('../src/services/tools/images/inspect-images.js');
+  const photo = await sharp({ create: { width: 4096, height: 128, channels: 3, background: 'black' } })
+    .composite([{ input: png, left: 4094, top: 126 }]).png().toBuffer();
+  const photos = await saveChatPhotos(1, [{ base64: photo.toString('base64'), mimeType: 'image/png' }]);
+  const photoUrl = photos.userImages![0].url;
+  assert.ok((await materializeAssetInput(1, { url: photoUrl })).buffer.equals(photo));
+  const block = { type: 'image_url', image_url: { url: 'data:image/png;base64,' + photos.images![0].base64 } };
+  await prepareChatVision([{ role: 'user', content: [block] }]);
+  const delivered = await sharp(Buffer.from(block.image_url.url.split(',')[1], 'base64')).metadata();
+  assert.deepEqual([delivered.width, delivered.height], [2048, 64]);
+  const selection = { x: 2047, y: 63, width: 1, height: 1 };
+  const picked = JSON.parse(await describeImageTool.handler({ image_url: photoUrl, ...selection }, {
+    ...visionContext, onImageViews: views => { preview = views; },
+  }));
+  assert.deepEqual(picked.preview, { width: 2048, height: 64 });
+  assert.deepEqual(preview[0].crop, { x: 4094, y: 126, width: 2, height: 2 });
+  const exact = (await materializeAssetInput(1, { url: picked.crop_url })).buffer;
+  assert.ok((await sharp(exact).removeAlpha().raw().toBuffer()).equals(await sharp(png).raw().toBuffer()));
+
   const baseUrl = 'https://image-provider.test/v1';
   const apiKeyId = importModelKey('Fake provider', 'image-test-key');
   const model = {

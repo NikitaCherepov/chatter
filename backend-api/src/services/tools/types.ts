@@ -34,7 +34,7 @@ export interface ToolContext {
    * not flooded with megabytes of base64. Consumed by the response pipeline.
    */
   generatedImages?: Array<{ image_base64: string; image_url?: string; prompt_used: string }>;
-  userImages?: Array<{ base64: string; mimeType: string }>;
+  userImages?: Array<{ base64: string; mimeType: string; localUrl?: string }>;
   currentModelSupportsVision?: boolean;
   /** Shares read_file's PC permission; never reads a path on the server. */
   readLocalImage?: (filePath: string, crop?: ImageCrop) => Promise<LocalImage>;

@@ -70,6 +70,7 @@ import { mcpErrorResult } from './mcp/errors.js';
 import { localSkillTools, readLocalSkill, manageLocalSkills } from './tools/local-skills.js';
 import { getModularTool, modularToolDefinitions, desktopToolDefinitions } from './tools/registry.js';
 import { buildDescribeImageTool } from './tools/images/describe-image.js';
+import { prepareChatVision } from './tools/images/inspect-images.js';
 import { buildToolImageMessage, type DirectToolImage, type ImageView } from './tools/image-input.js';
 import { getContextSummary, getContextSnapshot, saveCompactedContext, contextSourceFingerprint, deleteContextSummary, type ContextSummaryDto } from './context-summary.js';
 import { compactContext, contextWindowTokens, isContextOverflow, summaryMessage, closeInterruptedTools, type ContextHistory } from './context-compaction.js';
@@ -7706,7 +7707,7 @@ const sendMessageThroughAiInternal = async (
     throw err;
   }
 
-  const images = options?.images?.filter(img => img.base64) ?? [];
+  const images = options?.images?.filter(img => img.base64).map((img, i) => ({ ...img, localUrl: options.userImages?.[i]?.url })) ?? [];
   const hasImages = images.length > 0;
   const hasAttachments = Boolean(options?.userAttachments?.length);
   const requestedRegenerateFromHistory = Boolean(options?.regenerateFromHistory);
@@ -8726,6 +8727,7 @@ User request: "${text}"`;
     ...executionHistory,
     { role: 'user', content: userMessageContent }
   ];
+  if (currentModelSupportsVision) await prepareChatVision(currentMessages);
   if (executionHistory !== history) { contextHistory.origins.length=0;contextHistory.checkpoints.length=0; }
   contextHistory.origins.unshift(0);
   contextHistory.origins.push(userMessageCursor || Infinity);

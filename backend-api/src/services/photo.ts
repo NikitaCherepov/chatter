@@ -1,6 +1,6 @@
 import { sendMessageThroughAi } from './ai.js';
 import { getUserById } from './chats.js';
-import { saveImageAsset } from './media-assets.js';
+import { saveChatPhotos } from './media-assets.js';
 import {
   areImageAttachmentsAllowedForPlan,
   MAX_IMAGE_ATTACHMENTS_PER_REQUEST,
@@ -59,32 +59,17 @@ export const runPhotoAnalyzeTurn = async (
     ...extraImages
   ];
 
-  // Save thumbnails for all images
-  let userImages: Array<{ url: string; type: 'user_photo' }> | null = null;
-  try {
-    const saved: Array<{ url: string; type: 'user_photo' }> = [];
-    for (const img of allImages) {
-      const result = await saveImageAsset({
-        userId,
-        data: img.base64,
-        retention: 'temporary',
-        kind: 'user_photo',
-        transform: 'thumbnail',
-      });
-      saved.push({ url: result.url, type: 'user_photo' });
-    }
-    userImages = saved;
-  } catch (err) {
-    console.error('[photo] failed to save image thumbnails:', err);
-  }
+  const chatPhotos = await saveChatPhotos(userId, allImages).catch(err => {
+    console.error('[photo] failed to save chat photos:', err);
+    return { images: allImages };
+  });
 
   const userPrompt = `${caption || ''}`.trim() || '';
   const result = await sendMessageThroughAi(userId, userPrompt, chatId, {
-    images: allImages,
+    ...chatPhotos,
     persistUserText: caption ? `[Фото${allImages.length > 1 ? ` (${allImages.length} шт)` : ''}] ${caption}` : `[Фото${allImages.length > 1 ? ` (${allImages.length} шт)` : ''}]`,
     userTelegramChatId: options?.userTelegramChatId ?? null,
     userTelegramMessageId: options?.userTelegramMessageId ?? null,
-    userImages
   });
 
   return result;

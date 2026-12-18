@@ -43,6 +43,8 @@ export const describeImageTool: Tool = {
       let imagesToAnalyze: ImgData[] = [];
 
       let localUrl: string | undefined;
+      let chatPhoto = false;
+      let preview: { width: number; height: number } | undefined;
       if (filePath) {
         if (/^(?:\/api\/v1\/images\/|\/uploads\/|https?:\/\/)/i.test(filePath))
           throw Error('Use image_url for this image. file_path is for local PC files only.');
@@ -59,10 +61,13 @@ export const describeImageTool: Tool = {
           return JSON.stringify({ status: 'error', message: 'The supplied reference is not an image.' });
         }
         localUrl = materialized.localUrl;
+        chatPhoto = materialized.mediaAsset?.kind === 'user_photo';
         imagesToAnalyze = [{ base64: materialized.buffer.toString('base64'), mimeType: materialized.mimeType }];
       } else if (context.userImages && context.userImages.length > 0) {
         if (crop && context.userImages.length !== 1) throw Error('Specify one image_url to crop a single attachment.');
         imagesToAnalyze = context.userImages;
+        if (context.userImages.length === 1) localUrl = context.userImages[0].localUrl;
+        chatPhoto = !!localUrl;
       }
 
       if (imagesToAnalyze.length === 0) {
@@ -71,8 +76,9 @@ export const describeImageTool: Tool = {
       let sizes: Array<{ width: number; height: number }> = [];
       let detail: import('../../media-assets.js').SavedMediaAsset | undefined;
       const result = await inspectImages(imagesToAnalyze.map(image => ({ ...image, localUrl })), direct ? '' : question, args.image_mode, context, {
-        crop: pc ? undefined : crop,
+        crop: pc ? undefined : crop, chatPhoto,
         async prepared(images) {
+          if (chatPhoto) preview = images[0].preview;
           sizes = images.map(({ width, height }) => pc?.original ?? { width, height });
           if (crop) {
             try {
@@ -88,7 +94,7 @@ export const describeImageTool: Tool = {
               const overview = localUrl ? undefined : await thumbnail(context.userId, source);
               const url = localUrl ?? overview?.url;
               if (!url) continue;
-              views.push({ ...sizes[i], url, crop, expires_at: overview?.expires_at,
+              views.push({ ...sizes[i], url, crop: pc ? crop : image.crop, expires_at: overview?.expires_at,
                 detail_url: detail?.url, detail_expires_at: detail?.expires_at });
             } catch { /* A missing preview must not block analysis. */ }
           }
@@ -100,7 +106,7 @@ export const describeImageTool: Tool = {
           crop_url: detail.url, crop_expires_at: detail.expires_at,
           message: 'To show this region in chat, use ![Fragment](' + detail.url + ') directly. No attachment, generation or shell needed.',
         } : { crop_url: null, message: 'Crop viewed but temporary storage failed. Do not regenerate it.' })),
-        ...(sizes.length === 1 ? { original: sizes[0], crop } : { originals: sizes }) });
+        ...(sizes.length === 1 ? { original: sizes[0], preview, crop } : { originals: sizes }) });
     } catch (err: any) {
       const message = err?.message || String(err);
       if (message.startsWith('rejected_by_user')) return JSON.stringify({ status: 'rejected', message: 'User rejected local image access.',

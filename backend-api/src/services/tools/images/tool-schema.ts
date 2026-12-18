@@ -7,7 +7,7 @@ export const buildDescribeImageTool = (supportsVision = false): ToolDefinition =
   function: {
     name: 'describe_image',
     description: imageSource + (supportsVision
-      ? ' You receive pixels directly. DO NOT call if the image is already visible unless you need more detail. To zoom, set all four x, y, width, height in ORIGINAL pixels from top left. Omit all four for the whole image and dimensions. To show a region in chat, use the returned crop_url directly in Markdown ![caption](URL).'
+      ? ' You receive pixels directly. DO NOT call if the image is already visible unless you need more detail. To zoom, set all four x, y, width, height from top left. For chat photos use the pixels of the preview you see (longest edge capped at 2048). Chatter maps them to the full photo. For other sources use original pixels. Omit all four for the whole image and dimensions. To show a region in chat, use the returned crop_url directly in Markdown ![caption](URL).'
       : ' Ask the vision helper a specific question about the image. It returns a text answer.'),
     parameters: {
       type: 'object',
@@ -15,8 +15,8 @@ export const buildDescribeImageTool = (supportsVision = false): ToolDefinition =
         image_url: { type: 'string', description: 'Exact public URL or stored relative /api/v1/images/... URL of the image to analyze.' },
         file_path: { type: 'string', description: 'Absolute image path on the user PC. Use instead of image_url.' },
         ...(supportsVision ? {
-          x: { type: 'integer', minimum: 0, description: 'Left edge in original pixels.' },
-          y: { type: 'integer', minimum: 0, description: 'Top edge in original pixels.' },
+          x: { type: 'integer', minimum: 0, description: 'Left edge in pixels.' },
+          y: { type: 'integer', minimum: 0, description: 'Top edge in pixels.' },
           width: { type: 'integer', minimum: 1 },
           height: { type: 'integer', minimum: 1 },
         } : {

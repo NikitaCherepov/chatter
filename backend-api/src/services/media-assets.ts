@@ -91,6 +91,23 @@ export const saveImageAsset = async (input: {
   }
 };
 
+export async function saveChatPhotos(userId: number, images: Array<{ base64: string; mimeType: string }>) {
+  if (!images.length) return {};
+  const userImages: Array<{ url: string; type: 'user_photo' }> = [];
+  const prepared = [];
+  for (const image of images) {
+    const saved = await saveImageAsset({
+      userId, data: image.base64, kind: 'user_photo', retention: 'temporary', transform: 'chat',
+    });
+    userImages.push({ url: saved.url, type: 'user_photo' });
+    // If the server resized the upload, use those same pixels on the first turn and in history.
+    const base64 = saved.size_bytes === Buffer.byteLength(image.base64, 'base64') ? image.base64
+      : await fs.promises.readFile(resolveImageFile(saved.storage_filename)!, 'base64');
+    prepared.push({ base64, mimeType: saved.mime_type });
+  }
+  return { images: prepared, userImages };
+}
+
 export const getMediaAssetByFilename = (filename: string): MediaAsset | null => {
   const safeFilename = path.basename(filename);
   return (db.prepare('SELECT * FROM media_assets WHERE storage_filename = ?')

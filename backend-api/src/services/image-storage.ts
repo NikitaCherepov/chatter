@@ -13,6 +13,8 @@ const UPLOADS_DIR = path.resolve(
 const THUMBNAIL_MAX_WIDTH = 1920;
 const THUMBNAIL_MAX_HEIGHT = 1080;
 const THUMBNAIL_QUALITY = 80;
+const CHAT_MAX_EDGE = 4096;
+const CHAT_MAX_BYTES = 8 * 1024 * 1024;
 
 /** Ensure uploads directory exists */
 const ensureUploadsDir = () => {
@@ -31,7 +33,7 @@ export type SavedImageFile = {
 };
 
 export type SaveImageFileOptions = {
-  transform?: 'preserve' | 'thumbnail';
+  transform?: 'preserve' | 'thumbnail' | 'chat';
 };
 
 const DISPLAY_IMAGE_FORMATS: Record<string, { extension: string; mimeType: string }> = {
@@ -63,7 +65,7 @@ export const saveImageFile = async (
     const metadata = await sharp(buffer, { failOn: 'none', animated: true, limitInputPixels: 60_000_000 }).metadata();
     format = `${metadata.format || ''}`.toLowerCase();
     width = metadata.width ?? null;
-    height = metadata.height ?? null;
+    height = (options.transform === 'chat' ? metadata.pageHeight : undefined) ?? metadata.height ?? null;
     if ((metadata.width || 0) * (metadata.height || 0) > 60_000_000) return null;
   } catch {
     return null;
@@ -88,6 +90,19 @@ export const saveImageFile = async (
       height: info.height,
       size_bytes: info.size,
     };
+  }
+
+  // Desktop already prepares uploads. Other clients can send larger originals.
+  if (options.transform === 'chat' && (Math.max(width ?? 0, height ?? 0) > CHAT_MAX_EDGE || buffer.length > CHAT_MAX_BYTES)) {
+    const filename = id + '.webp';
+    for (let limit = Math.min(CHAT_MAX_EDGE, Math.max(width ?? 0, height ?? 0)); limit >= 1; limit = Math.floor(limit * 0.8)) {
+      const { data, info } = await sharp(buffer, { limitInputPixels: 60_000_000 }).autoOrient()
+        .resize(limit, limit, { fit: 'inside', withoutEnlargement: true }).webp({ quality: 90 }).toBuffer({ resolveWithObject: true });
+      if (data.length > CHAT_MAX_BYTES) continue;
+      await fs.promises.writeFile(path.join(UPLOADS_DIR, filename), data);
+      return { url: '/api/v1/images/' + filename, filename, mime_type: 'image/webp', width: info.width, height: info.height, size_bytes: data.length };
+    }
+    return null;
   }
 
   const displayFormat = DISPLAY_IMAGE_FORMATS[format];
