@@ -1,69 +1,43 @@
 {
   "changes": {
     "en": [
-      "Added auto-confirmation of commands",
-      "Added intuition",
-      "Added theme switching"
+      "Fixed the update window for long release notes and improved download progress"
     ],
     "cs": [
-      "Přidáno automatické potvrzování příkazů",
-      "Přidána intuice",
-      "Přidáno přepínání motivů"
+      "Opravili jsme zobrazení dlouhého seznamu změn a ukazatele průběhu stahování"
     ],
     "de": [
-      "Automatische Bestätigung von Befehlen hinzugefügt",
-      "Intuition hinzugefügt",
-      "Theme-Wechsel hinzugefügt"
+      "Anzeige langer Änderungslisten und des Downloadfortschritts im Updatefenster korrigiert"
     ],
     "es": [
-      "Se agregó confirmación automática de comandos",
-      "Se agregó intuición",
-      "Se agregó cambio de tema"
+      "Se corrigieron la visualización de listas de cambios largas y el progreso de descarga en la ventana de actualización"
     ],
     "fr": [
-      "Ajout de la confirmation automatique des commandes",
-      "Ajout de l'intuition",
-      "Ajout du changement de thème"
+      "Correction de l’affichage des longues notes de version et de la progression du téléchargement dans la fenêtre de mise à jour"
     ],
     "it": [
-      "Aggiunta conferma automatica dei comandi",
-      "Aggiunta intuizione",
-      "Aggiunto cambio tema"
+      "Corretta la visualizzazione delle note di rilascio lunghe e dell’avanzamento del download nella finestra di aggiornamento"
     ],
     "ja": [
-      "コマンドの自動確認を追加しました",
-      "直感を追加しました",
-      "テーマ切り替えを追加しました"
+      "更新画面で長い変更履歴とダウンロードの進捗が正しく表示されるように修正しました"
     ],
     "ko": [
-      "명령 자동 확인 기능 추가",
-      "직관 기능 추가",
-      "테마 전환 기능 추가"
+      "업데이트 창에서 긴 변경 내역과 다운로드 진행률 표시를 수정했습니다"
     ],
     "pl": [
-      "Dodano automatyczne potwierdzanie poleceń",
-      "Dodano intuicję",
-      "Dodano przełączanie motywów"
+      "Poprawiono wyświetlanie długiej listy zmian i postępu pobierania w oknie aktualizacji"
     ],
     "pt-BR": [
-      "Adicionada confirmação automática de comandos",
-      "Adicionada intuição",
-      "Adicionada alternância de temas"
+      "Corrigimos a exibição de listas longas de alterações e do progresso do download na janela de atualização"
     ],
     "ru": [
-      "Добавлено автоподтверждение команд",
-      "Добавлена интуиция",
-      "Добавлено переключение темы"
+      "Исправили отображение длинного списка изменений и прогресса загрузки в окне обновления"
     ],
     "tr": [
-      "Komutların otomatik onaylanması eklendi",
-      "Sezgi eklendi",
-      "Tema değiştirme eklendi"
+      "Güncelleme penceresinde uzun değişiklik listelerinin ve indirme ilerlemesinin gösterimi düzeltildi"
     ],
     "zh-CN": [
-      "新增命令自动确认",
-      "新增直觉",
-      "新增主题切换"
+      "修复了更新窗口中较长的更新日志和下载进度的显示问题"
     ]
   }
 }

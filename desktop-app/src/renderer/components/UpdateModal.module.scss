@@ -1,6 +1,6 @@
 .overlay {
   position: fixed;
-  inset: 0;
+  inset: var(--titlebar-height) 0 0;
   background-color: var(--overlay-bg);
   display: flex;
   align-items: center;
@@ -12,12 +12,19 @@
   background-color: var(--bg-primary);
   border-radius: var(--appearance-radius, 12px);
   box-shadow: var(--shadow-modal);
-  width: 420px;
-  max-width: 90vw;
+  width: 600px;
+  max-width: 92vw;
+  max-height: min(760px, calc(100% - 32px));
+  box-sizing: border-box;
   padding: calc(24px * var(--appearance-density, 1));
   display: flex;
   flex-direction: column;
   gap: calc(16px * var(--appearance-density, 1));
+
+  @media (max-height: 520px) {
+    padding: 16px;
+    gap: 10px;
+  }
 }
 
 .header {
@@ -81,24 +88,38 @@
 .releaseNotes {
   font-size: calc(13px * var(--appearance-ui-scale, 1));
   color: var(--text-muted);
-  line-height: 1.4;
-  white-space: pre-wrap;
-  word-break: break-word;
+  line-height: 1.5;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  padding-inline-end: 10px;
+
+  h1, h2, h3, h4 {
+    color: var(--text-primary);
+    font-size: calc(14px * var(--appearance-ui-scale, 1));
+    font-weight: 600;
+    margin: 18px 0 6px;
+  }
+  ul, ol { margin: 0; padding-inline-start: 1.4em; }
+  ul { list-style: disc; }
+  li + li { margin-top: 5px; }
+  li::marker { color: var(--accent); }
+  pre { white-space: pre-wrap; }
+  > :first-child { margin-top: 0; }
+  > :last-child { margin-bottom: 0; }
 }
 
-.sizeInfo {
+.sizeInfo, .progressSection {
+  display: flex;
+  align-items: center;
+  min-height: 1.5em;
   font-size: calc(12px * var(--appearance-ui-scale, 1));
   color: var(--text-hint);
 }
 
-.progressSection {
-  display: flex;
-  flex-direction: column;
-  gap: calc(8px * var(--appearance-density, 1));
-}
-
 .progressBar {
-  width: 100%;
+  flex: 1;
   height: 6px;
   background-color: var(--bg-secondary);
   border-radius: var(--appearance-radius, 3px);
@@ -110,22 +131,35 @@
   background-color: var(--accent);
   border-radius: var(--appearance-radius, 3px);
   transition: width 0.3s ease;
+
+  &[data-pending='true'] {
+    width: 30%;
+    @media (prefers-reduced-motion: no-preference) {
+      animation: loading 1s ease-in-out infinite alternate;
+    }
+  }
+}
+
+@keyframes loading {
+  to { transform: translateX(233%); }
 }
 
 .progressText {
-  display: flex;
-  justify-content: space-between;
-  font-size: calc(12px * var(--appearance-ui-scale, 1));
-  color: var(--text-hint);
+  margin-inline-start: 12px;
+  font-variant-numeric: tabular-nums;
 }
 
 .errorText {
+  overflow-wrap: anywhere;
+  max-height: 16vh;
+  overflow-y: auto;
   font-size: calc(13px * var(--appearance-ui-scale, 1));
   color: var(--color-error);
 }
 
 .actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: calc(8px * var(--appearance-density, 1));
   margin-top: 4px;

@@ -1,6 +1,6 @@
 {
   "name": "chatter-desktop",
-  "version": "2.0.5",
+  "version": "2.0.6",
   "license": "AGPL-3.0-only",
   "private": true,
   "main": "dist/main/main.js",

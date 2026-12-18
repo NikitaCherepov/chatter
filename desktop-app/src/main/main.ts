@@ -1,5 +1,5 @@
 import { app, BrowserWindow, desktopCapturer, dialog, ipcMain, Menu, Notification, protocol, screen, session, shell, Tray, type OpenDialogOptions } from 'electron';
-import { autoUpdater } from 'electron-updater';
+import { autoUpdater, type UpdateInfo } from 'electron-updater';
 import {safeStorage} from 'electron';
 import {LocalMcpManager} from './local-mcp';
 import { readGithubMcpManifest } from './local-mcp-runtime';
@@ -3115,6 +3115,11 @@ ipcMain.handle('security:clear-server', (event) => {
   return { reloadRequired: true };
 });
 
+function desktopUpdateSize(info: UpdateInfo) {
+  const file = info.files?.find(item => /\.exe$/i.test(item.url)) ?? info.files?.[0];
+  return file?.size ?? 0;
+}
+
 function setupGithubDesktopUpdater() {
   const enabled = app.isPackaged;
   const logPath = path.join(app.getPath('userData'), 'updater.log');
@@ -3134,7 +3139,7 @@ function setupGithubDesktopUpdater() {
     mainWindow?.webContents.send('update:available', {
       version: info.version,
       releaseNotes,
-      size: 0,
+      size: desktopUpdateSize(info),
     });
   });
   autoUpdater.on('download-progress', (progress) => {
@@ -3161,7 +3166,7 @@ function setupGithubDesktopUpdater() {
         updateAvailable: true,
         version: result.updateInfo.version,
         releaseNotes,
-        size: 0,
+        size: desktopUpdateSize(result.updateInfo),
       };
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);

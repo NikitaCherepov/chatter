@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
+import ReactMarkdown from 'react-markdown';
 import s from './UpdateModal.module.scss';
 
 interface UpdateInfo {
@@ -16,7 +17,7 @@ interface Props {
   onClose: () => void;
 }
 
-const electronAPI = (window as any).electronAPI;
+const electronAPI = window.electronAPI;
 
 function formatBytes(bytes: number): string {
   if (bytes === 0) return '';
@@ -44,7 +45,7 @@ function localizeReleaseNotes(rawNotes: string, language: string): string {
       return rawNotes;
     }
 
-    return selectedChanges.map((entry) => `• ${entry}`).join('\n');
+    return selectedChanges.map((entry) => entry.startsWith('### ') ? `\n${entry}\n` : `- ${entry}`).join('\n').trim();
   } catch {
     return rawNotes;
   }
@@ -65,25 +66,19 @@ const modalVariants = {
 export function UpdateModal({ info, onClose }: Props) {
   const { t, i18n } = useTranslation();
   const [status, setStatus] = useState<UpdateStatus>('available');
-  const [progress, setProgress] = useState(0);
-  const [transferred, setTransferred] = useState(0);
-  const [total, setTotal] = useState(0);
+  const [progress, setProgress] = useState<{ percent: number; transferred: number; total: number }>();
   const [errorMsg, setErrorMsg] = useState('');
 
   // Listen for download progress
   useEffect(() => {
     if (!electronAPI) return;
-    return electronAPI.onUpdateProgress((data: { percent: number; transferred: number; total: number }) => {
-      setProgress(data.percent);
-      setTransferred(data.transferred);
-      setTotal(data.total);
-    });
+    return electronAPI.onUpdateProgress(setProgress);
   }, []);
 
   const handleDownload = useCallback(async () => {
     if (!electronAPI) return;
     setStatus('downloading');
-    setProgress(0);
+    setProgress(undefined);
     setErrorMsg('');
 
     const result = await electronAPI.updateDownload();
@@ -112,10 +107,25 @@ export function UpdateModal({ info, onClose }: Props) {
   }, []);
 
   const sizeLabel = info.size > 0 ? formatBytes(info.size) : '';
-  const releaseNotes = localizeReleaseNotes(
-    info.releaseNotes,
-    i18n.language || i18n.resolvedLanguage || 'en',
-  );
+  const language = i18n.language || i18n.resolvedLanguage || 'en';
+  const releaseNotes = React.useMemo(() => {
+    const notes = localizeReleaseNotes(info.releaseNotes, language);
+    // Release text is read-only. Do not fetch images or navigate the app from a release.
+    return notes ? (
+      <div className={s.releaseNotes} tabIndex={0}>
+        <ReactMarkdown skipHtml disallowedElements={['img', 'a']} unwrapDisallowed>{notes}</ReactMarkdown>
+      </div>
+    ) : null;
+  }, [info.releaseNotes, language]);
+  const percent = status !== 'downloading' ? 100
+    : progress && Number.isFinite(progress.percent) && progress.percent > 0
+      ? Math.min(100, progress.percent) : undefined;
+  const total = progress?.total || info.size;
+  const downloaded = progress?.transferred ? formatBytes(progress.transferred) : '';
+  const progressLabel = [
+    percent !== undefined && `${percent}%`,
+    downloaded && total > 0 ? `${downloaded} / ${formatBytes(total)}` : downloaded,
+  ].filter(Boolean).join(' • ');
 
   return (
     <AnimatePresence>
@@ -151,9 +161,7 @@ export function UpdateModal({ info, onClose }: Props) {
           </div>
 
           {/* Release notes */}
-          {releaseNotes && (
-            <div className={s.releaseNotes}>{releaseNotes}</div>
-          )}
+          {releaseNotes}
 
           {/* Size info */}
           {sizeLabel && status === 'available' && (
@@ -168,18 +176,15 @@ export function UpdateModal({ info, onClose }: Props) {
               <div className={s.progressBar}>
                 <div
                   className={s.progressFill}
-                  style={{ width: `${status === 'downloaded' ? 100 : progress}%` }}
+                  data-pending={percent === undefined}
+                  style={percent === undefined ? undefined : { width: `${percent}%` }}
                 />
               </div>
-              <div className={s.progressText}>
-                <span>
-                  {status === 'downloaded'
-                    ? t('update.downloadComplete')
-                    : status === 'installing'
-                      ? t('update.restarting')
-                      : `${progress}% • ${formatBytes(transferred)} / ${formatBytes(total || info.size)}`}
-                </span>
-              </div>
+              <span className={s.progressText}>
+                {status === 'downloaded'
+                  ? t('update.downloadComplete')
+                  : status === 'installing' ? t('update.restarting') : progressLabel}
+              </span>
             </div>
           )}
 
