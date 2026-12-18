@@ -17,7 +17,8 @@ import { createChatAtom, type DesktopChatAtom } from './desktop-chat-view';
 import type { RoomStreamState } from './room-stream-state';
 import type { ChatComposerOptions } from './use-chat-send';
 
-type FollowupOptions = ChatComposerOptions & {
+type FollowupOptions = Omit<ChatComposerOptions, 'roomCreated'> & {
+  isPersonalChat: boolean;
   composerScopeRef: RefObject<{ epoch: number }>;
   composerMountedRef: RefObject<boolean>;
   confirmationComposer: ConfirmationComposer;
@@ -33,7 +34,7 @@ export function useChatFollowups({
   attachments,
   manualVoiceRef,
   textareaRef,
-  roomCreated,
+  isPersonalChat,
   preferredModel,
   diceMode,
   currentAvatarStateRef,
@@ -79,8 +80,8 @@ export function useChatFollowups({
     documents: DocumentItem[];
   }>(undefined);
   const composerEpoch = composerScopeRef.current.epoch;
-  const queuedFollowups = followupState?.epoch === composerEpoch ? followupState.items : [];
-  const editingFollowup = followupEdit?.epoch === composerEpoch ? followupEdit : undefined;
+  const queuedFollowups = isPersonalChat && followupState?.epoch === composerEpoch ? followupState.items : [];
+  const editingFollowup = isPersonalChat && followupEdit?.epoch === composerEpoch ? followupEdit : undefined;
   const editedFollowup =
     editingFollowup && queuedFollowups.find((item) => item.id === editingFollowup.id);
   const canSaveFollowup =
@@ -92,7 +93,7 @@ export function useChatFollowups({
       ? [{ ...editingFollowup, text: editingFollowup.originalText }, ...queuedFollowups]
       : queuedFollowups;
   const followupBusy = followupBusyEpoch === composerEpoch;
-  const canFollowUp = !roomCreated && !confirmationComposer.comment && sending;
+  const canFollowUp = isPersonalChat && !confirmationComposer.comment && sending;
   const canQueue = canFollowUp && activeReply?.can_queue_messages === true;
   const isCurrentComposer = () =>
     composerScopeRef.current.epoch === composerEpoch && composerMountedRef.current;
@@ -105,7 +106,7 @@ export function useChatFollowups({
   };
 
   const refreshFollowups = useCallback(async () => {
-    if (!viewChatId || !userId || roomCreated) return;
+    if (!viewChatId || !userId || !isPersonalChat) return;
     const fetch = ++followupFetch.current;
     try {
       const items = await api.getChatFollowup(viewChatId);
@@ -127,10 +128,10 @@ export function useChatFollowups({
       if (!(error instanceof api.ApiError && error.status === 404))
         console.debug('Failed to load queued chat messages:', error);
     }
-  }, [composerEpoch, composerMountedRef, composerScopeRef, roomCreated, userId, viewChatId]);
+  }, [composerEpoch, composerMountedRef, composerScopeRef, isPersonalChat, userId, viewChatId]);
 
   useEffect(() => {
-    if (!viewChatId || roomCreated || !userId) return;
+    if (!viewChatId || !isPersonalChat || !userId) return;
     const unsubscribeUpdates = api.subscribeChatFollowup(({ chat_id }) => {
       if (chat_id === viewChatId) void refreshFollowups();
     });
@@ -143,7 +144,7 @@ export function useChatFollowups({
       unsubscribeUpdates();
       unsubscribeConnect();
     };
-  }, [refreshFollowups, roomCreated, userId, viewChatId]);
+  }, [refreshFollowups, isPersonalChat, userId, viewChatId]);
 
   const runFollowupAction = async (action: () => Promise<void>, conflict: string) => {
     if (followupOperation.current === composerEpoch) return;

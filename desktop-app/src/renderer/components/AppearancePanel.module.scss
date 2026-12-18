@@ -152,6 +152,24 @@
   }
 }
 
+.draftChanges {
+  display: grid;
+  gap: 6px;
+  color: var(--text-secondary);
+  font-size: calc(12px * var(--appearance-ui-scale, 1));
+  > span::before {
+    content: '';
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    margin-inline-end: 6px;
+    border-radius: 50%;
+    background: var(--color-warning, #df9235);
+  }
+  .libraryInfo { gap: 6px; }
+  button:last-child { flex: 1; }
+  svg { display: block; }
+}
 .card .apply {
   border-color: transparent;
   background: var(--bg-input);

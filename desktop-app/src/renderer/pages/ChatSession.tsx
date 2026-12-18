@@ -151,7 +151,7 @@ export function useChatSession(view: ReturnType<typeof useSessionView>, services
     composerScopeRef.current = { key: composerScope, epoch: composerScopeRef.current.epoch + 1 };
   }
   const activeReply = viewChatId ? streams.snapshot(viewChatId) : null;
-  const attachmentsBlocked = sending && (roomCreated || activeReply?.can_queue_messages !== true);
+  const attachmentsBlocked = sending && (!roomState.isPersonalChat || activeReply?.can_queue_messages !== true);
   const attachments = useChatAttachments({
     desktopView, user, composerEpoch: composerScopeRef.current.epoch, composerMountedRef, attachmentsBlocked, setShowAttachModal,
   });
@@ -181,7 +181,7 @@ export function useChatSession(view: ReturnType<typeof useSessionView>, services
   });
   const { handleSend } = send;
   const followups = useChatFollowups({
-    ...composer, composerScopeRef, composerMountedRef, confirmationComposer, activeReply, handleSend,
+    ...composer, isPersonalChat: roomState.isPersonalChat, composerScopeRef, composerMountedRef, confirmationComposer, activeReply, handleSend,
   });
 
   const voice = useChatVoice({

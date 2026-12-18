@@ -92,7 +92,7 @@ let pendingCreate: { resolve: () => void; reject: (error: Error) => void } | und
 const queueCalls: Array<{mode:string;requestId:string;text:string}> = [];
 let regularSends=0, commentSends=0;
 const queueContext:any = {
-  notifyIfUpdating:()=>false, input:'', sending:true, roomCreated:false, user:{id:1}, viewChatId:1, desktopView:{viewId:'main'},
+  notifyIfUpdating:()=>false, input:'', sending:true, isPersonalChat:true, user:{id:1}, viewChatId:1, desktopView:{viewId:'main'},
   confirmationComposer:{submit:()=>{commentSends++;}}, textareaRef:ref({focus:no}),
   composerScopeRef:ref({epoch:1}), composerMountedRef:ref(true), composerBusyRef:ref(false), manualVoiceRef:ref({pending:false}),
   activeReply:{stream_id:'run-1',can_queue_messages:true},
@@ -113,6 +113,20 @@ const queueContext:any = {
     notifyIfUpdating: () => queueContext.notifyIfUpdating(),
   }),
 };
+// Unknown chat type and shared rooms must not load or subscribe to the personal queue.
+for (const isPersonalChat of [false, true]) {
+  const calls: string[] = [];
+  let reconnect = no;
+  const api = {
+    subscribeChatFollowup: () => { calls.push('subscribe'); return no; },
+    onWebSocketConnect: (callback: () => void) => { reconnect = callback; return no; },
+    getChatFollowup: async () => { calls.push('load'); return []; },
+  };
+  vm.runInNewContext(queueCode, { ...queueContext, api, useEffect: (run: () => void) => run(),
+    options: () => ({ ...queueContext.options(), isPersonalChat }) });
+  reconnect();
+  assert.deepEqual(calls, isPersonalChat ? ['subscribe', 'load', 'load'] : []);
+}
 const composer = vm.runInNewContext(queueCode,queueContext);
 queueContext.input='Write a new reply'; // Typing no longer re-renders ChatPage.
 composer.handleKeyDown({key:'Enter',shiftKey:true,nativeEvent:{isComposing:false},preventDefault:no});

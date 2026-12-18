@@ -16,14 +16,14 @@ type Options = {
 
 type Sidebar = Omit<ComponentProps<typeof ChatRoomSidebar>, 'open' | 'onJoin'>;
 
-const emptyRoom = (): api.ChatRoom => ({
+const emptyRoom: api.ChatRoom = {
   enabled: false,
   response_mode: 'manual',
   auto_respond: true,
   next_agent_id: null,
   agents: [],
   members: [],
-});
+};
 
 function reordered<T>(rows: T[], id: (item: T) => number, active: number, over: number) {
   if (!Number.isSafeInteger(active) || !Number.isSafeInteger(over) || active === over) return;
@@ -47,8 +47,10 @@ export function useChatRoom({
   const { t } = useTranslation();
   const { chatId, controller } = view;
   // These atoms are retired on navigation. Late responses cannot update a reopened chat.
-  const [room, setRoom] = useDesktopChatValue(view, 'room', emptyRoom);
-  const [loading, setLoading] = useDesktopChatValue(view, 'roomLoading', () => false);
+  // A missing room response is not proof that the chat is personal.
+  const [loadedRoom, setRoom] = useDesktopChatValue<api.ChatRoom | null>(view, 'room', () => null);
+  const room = loadedRoom ?? emptyRoom;
+  const [loading, setLoading] = useDesktopChatValue(view, 'roomLoading', () => !!chatId);
   const [saving, setSaving] = useDesktopChatValue(view, 'roomSaving', () => false);
   const [invites, setInvites] = useDesktopChatValue<api.RoomInvite[]>(
     view,
@@ -78,23 +80,30 @@ export function useChatRoom({
   useEffect(() => {
     if (!chatId) return;
     let cancelled = false;
-    setLoading(true);
-    void api
-      .getChatRoom(chatId)
-      .then(({ room }) => {
+    let failed = false;
+    const load = async () => {
+      failed = false;
+      setLoading(true);
+      try {
+        const { room } = await api.getChatRoom(chatId);
         if (!cancelled) applyRoom(room);
-      })
-      .catch((error) => {
+      } catch (error) {
+        failed = true;
         console.error('Failed to load chat room:', error);
-        if (!cancelled) setRoom(emptyRoom());
-      })
-      .finally(() => {
+      } finally {
         if (!cancelled) setLoading(false);
-      });
+      }
+    };
+    void load();
+    const retry = () => { if (failed) void load(); };
+    const unsubscribe = api.onWebSocketConnect(retry);
+    const unsubscribeBackend = api.onBackendRestored(retry);
     return () => {
       cancelled = true;
+      unsubscribe();
+      unsubscribeBackend();
     };
-  }, [chatId, applyRoom, setLoading, setRoom]);
+  }, [chatId, applyRoom, setLoading]);
 
   function report(action: string, error: unknown) {
     console.error(`Failed to ${action}:`, error);
@@ -119,7 +128,7 @@ export function useChatRoom({
       applyRoom((await request).room);
     } catch (error) {
       // A room event may already have supplied a newer snapshot.
-      if (optimistic) setRoom((latest) => (latest === optimistic ? room : latest));
+      if (optimistic) setRoom((latest) => (latest === optimistic ? loadedRoom : latest));
       throw error;
     }
   }
@@ -214,7 +223,7 @@ export function useChatRoom({
     onLeave: () =>
       save('leave room', async (id) => {
         await api.leaveRoom(id);
-        setRoom(emptyRoom());
+        setRoom(null);
         if (current()) onClose();
         await onReloadChats();
       }),
@@ -278,6 +287,7 @@ export function useChatRoom({
 
   return {
     sidebar,
+    isPersonalChat: loadedRoom?.enabled === false,
     roomInvites,
     applyRoom,
     canRegenerateMessage,

@@ -33,6 +33,7 @@ export async function localAppearance(
     throw new Error(message);
   }
 }
+export const draftStatusKey = ['appearance-draft'] as const;
 export const themePackagesKey = ['appearance-packages'] as const;
 export function useThemePackageSettings() {
   return useQuery({
@@ -113,13 +114,13 @@ export async function updateAppearance(
   }
   return snapshot;
 }
-export async function readLocalDraft(id: string) {
-  const profile = parseAppearanceProfile(await localAppearance('read-draft', { id }));
+export async function readLocalDraft(id: string, kind?: ProjectKind) {
+  const profile = parseAppearanceProfile(await localAppearance('read-draft', { id, kind }));
   await validateAppearanceCode(profile);
   return profile;
 }
-export async function previewLocalDraft(id: string) {
-  const profile = await readLocalDraft(id);
+export async function previewLocalDraft(id: string, kind?: ProjectKind) {
+  const profile = await readLocalDraft(id, kind);
   previewAppearance(profile, id);
   return profile;
 }
@@ -215,7 +216,7 @@ export function useAppearance() {
       await client.invalidateQueries({ queryKey: key });
       return result;
     },
-    previewDraft: (id: string) => previewLocalDraft(id),
+    previewDraft: previewLocalDraft,
     saveDraft: async (profile: AppearanceProfile) => {
       await localAppearance('write-draft', { profile });
       await client.invalidateQueries({ queryKey: key });

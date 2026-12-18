@@ -4,7 +4,7 @@ import { Icon } from './Icon';
 import { AnimatedCollapse } from './AnimatedDisclosure';
 import menuStyle from './TextContextMenu.module.scss';
 import { useTranslation } from 'react-i18next';
-import { useAppearance, useThemePackageSettings } from '../lib/appearance-service';
+import { localAppearance, useAppearance, useThemePackageSettings } from '../lib/appearance-service';
 import { getResolvedTheme, type ResolvedTheme } from '../lib/theme';
 import { ThemePackageNotice } from './ThemePackageNotice';
 import {
@@ -39,7 +39,7 @@ import { AppearanceShellEditor } from './AppearanceShellEditor';
 import { ThemeCover, useWarmThemeCovers } from './ThemeCover';
 import { SegmentedControl } from './SegmentedControl';
 import { ThemeLibrary, ThemeUploadProgress } from './ThemeLibrary';
-import { useThemeLibrary, type ThemeView } from '../lib/theme-library';
+import { useDraftStatus, useThemeLibrary, type ThemeView } from '../lib/theme-library';
 import { VirtualRow } from './VirtualRows';
 import { validateAppearanceCode as validateShell } from '../lib/appearance-validation';
 import a from './SettingsModal.module.scss';
@@ -139,6 +139,45 @@ function ThemeActions({ label, children }: { label: string; children: () => Reac
   </>;
 }
 
+function PreviewIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+      <path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" />
+    </svg>
+  );
+}
+
+function DraftActions({ profile, snapshot, disabled, onPreview, onApply }: {
+  profile: AppearanceProfile;
+  snapshot: string;
+  disabled: boolean;
+  onPreview: () => Promise<void>;
+  onApply: () => Promise<void>;
+}) {
+  const { t } = useTranslation();
+  const status = useDraftStatus(profile.id, snapshot);
+  const [pending, setPending] = useState(false);
+  if (status.isError) return <span className={s.error}>{t('appearance.draftInvalid')}</span>;
+  if (!status.data) return null;
+  const busy = pending || disabled || status.isFetching;
+  const start = async (action: () => Promise<void>) => {
+    setPending(true);
+    try { await action(); } finally { setPending(false); }
+  };
+  return <div className={s.draftChanges}>
+    <span>{t('appearance.draftChanged')}</span>
+    <div className={s.libraryInfo}>
+      <button type="button" className={a.cancelBtn} disabled={busy} title={t('appearance.preview')}
+        aria-label={t('appearance.preview') + ' · ' + profile.name} onClick={() => void start(onPreview)}>
+        <PreviewIcon />
+      </button>
+      <button type="button" className={a.saveBtn} disabled={busy} onClick={() => void start(onApply)}>
+        {t('appearance.applyDraft')}
+      </button>
+    </div>
+  </div>;
+}
+
 function DraftList({ drafts, profiles, onEdit, onPreview, onFiles }: {
   drafts: { id: string; name?: string }[]; profiles: AppearanceProfile[];
   onEdit: (id: string) => void; onPreview: (id: string) => void; onFiles: (id: string) => void;
@@ -163,9 +202,7 @@ function DraftList({ drafts, profiles, onEdit, onPreview, onFiles }: {
         </button>
         <button type="button" className={s.rowIcon} title={t('appearance.preview')}
           aria-label={t('appearance.preview') + ' · ' + name} onClick={() => onPreview(id)}>
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
-            <path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" />
-          </svg>
+          <PreviewIcon />
         </button>
         <button type="button" className={s.rowIcon} title={t('appearance.openFiles')}
           aria-label={t('appearance.openFiles') + ' · ' + name} onClick={() => onFiles(id)}>
@@ -457,16 +494,26 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
       revision: 0,
       name: profile.name + ' · ' + t('appearance.copy'),
     });
-  const save = async (apply: boolean) => {
-    if (!draft) return;
-    await run(async () => {
-      const profile = parseAppearanceProfile(draft);
-      if (apply) await validateShell(profile);
-      await query.change({ action: 'save', profile, apply });
-      finishAppearancePreview(profile);
-      setDraft(null);
-    });
+  const previewDraft = (id: string) => run(async () => {
+    const profile = await query.previewDraft(id, shells ? 'shell' : 'appearance');
+    if (profile.shell) onShellPreview?.(profile);
+  });
+  const applyDraft = (saved: AppearanceProfile) => run(async () => {
+    const profile = parseAppearanceProfile(await localAppearance('read-draft', {
+      id: saved.id, kind: shells ? 'shell' : 'appearance',
+    }));
+    if (profile.revision !== saved.revision) throw Error('appearance_conflict');
+    await saveProfile(profile, true);
+  });
+  const saveProfile = async (profile: AppearanceProfile, apply: boolean) => {
+    await query.change({ action: 'save', profile, apply });
+    finishAppearancePreview(profile);
+    setDraft(null);
   };
+  const save = (apply: boolean) => run(async () => {
+    if (!draft) return;
+    await saveProfile(parseAppearanceProfile(draft), apply);
+  });
   const input = (
     label: string,
     value: string | number,
@@ -760,10 +807,7 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
         <LibrarySection title={t('appearance.localDrafts')} badge={diskDrafts.length}>
           <DraftList drafts={diskDrafts} profiles={profiles}
             onEdit={id => void run(async () => open(parseAppearanceProfile(await query.manage('read-draft', { id }))))}
-            onPreview={id => void run(async () => {
-              const profile = await query.previewDraft(id);
-              if (profile.shell) onShellPreview?.(profile);
-            })}
+            onPreview={previewDraft}
             onFiles={id => void run(() => query.manage('open', { id }))} />
         </LibrarySection>
       </div>}
@@ -774,7 +818,8 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
           <div className={s.actions}>{applyControl(null)}</div>
         </article>}
         {profiles.map((profile) => {
-          const bytes = query.workspace?.profiles.find(item => item.id === profile.id)?.bytes;
+          const saved = query.workspace?.profiles.find(item => item.id === profile.id);
+          const bytes = saved?.bytes;
           const version = library.updateFor(profile);
           const publication = library.publicationFor(profile);
           return <VirtualRow key={profile.id} id={profile.id} revision={profile}>
@@ -791,6 +836,8 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
                 onClick={() => library.confirm(publication)}><Icon name="upload" size={15} /></button>}
             </div>
             <ThemePackageNotice shell={profile.shell} downloadsDisabled={downloadsDisabled} />
+            {saved && <DraftActions profile={profile} snapshot={saved.directory} disabled={query.saving || library.busy}
+              onPreview={() => previewDraft(profile.id)} onApply={() => applyDraft(profile)} />}
             {version && <div className={s.libraryInfo}>
               <span className={s.hint}>{t('appearance.library.newVersion')}</span>
               <button type="button" className={a.saveBtn} disabled={library.busy || query.saving}
@@ -808,7 +855,7 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
                   await query.manage('prepare', { id: profile.id });
                   await query.manage('open', { id: profile.id });
                 })}>{t('appearance.openFiles')}</button>
-                {query.workspace?.profiles.find(item => item.id === profile.id)?.hasPrevious &&
+                {saved?.hasPrevious &&
                   <button type="button" className={menuStyle.item} disabled={query.saving} onClick={() => void run(async () => {
                     await query.change({ action: 'rollback', id: profile.id, revision: state.revision });
                     previewAppearance(null);

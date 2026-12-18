@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { useAuth } from './auth';
 import { createChatAtom, type DesktopChatAtom } from './desktop-chat-view';
 import { API_BASE, apiFetch, apiFetchResponse, captureDesktopRequestScope } from './api';
-import { localAppearance, type AppearanceCommand } from './appearance-service';
+import { draftStatusKey, localAppearance, type AppearanceCommand } from './appearance-service';
 import { getResolvedTheme } from './theme';
 import { coverOptions } from './theme-thumbnail';
 import type { AppearanceProfile } from './appearance-schema';
@@ -48,6 +48,19 @@ function isUpload(operation: Operation) {
 function readLinks(key: string): Map<string, Installed> {
   try { return new Map(JSON.parse(localStorage.getItem(key) ?? '[]')); }
   catch { return new Map(); }
+}
+
+const inspect = (id: string): Promise<ReturnType<LocalAppearanceStore['libraryState']>> =>
+  localAppearance('library-state', { id });
+
+export function useDraftStatus(id: string, snapshot: string) {
+  return useQuery({
+    queryKey: [...draftStatusKey, id, snapshot],
+    queryFn: async () => (await inspect(id)).editedDraft,
+    networkMode: 'always',
+    staleTime: Infinity,
+    retry: false,
+  });
 }
 
 export function useThemeLibrary(
@@ -116,8 +129,6 @@ export function useThemeLibrary(
     localStorage.setItem(key, JSON.stringify([...current]));
     refreshLinks(n => n + 1);
   };
-  const inspect = (id: string): Promise<ReturnType<LocalAppearanceStore['libraryState']>> =>
-    localAppearance('library-state', { id });
   const mutation = useMutation({
     mutationKey,
     // Sharing must fail immediately offline, never resume later under a different login.
