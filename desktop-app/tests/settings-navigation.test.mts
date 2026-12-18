@@ -21,6 +21,8 @@ const entries = [
 ];
 const find = (q: string, lang: any = ru, admin = false) => searchSettings(q, entries, translate(lang), admin);
 const sections = SETTINGS_GROUPS.flatMap((group: any) => group.sections);
+assert.equal(sections.indexOf('learning'), sections.indexOf('about') - 1);
+assert.equal(find('пройти весь тур')[0]?.section, 'learning');
 assert.equal(new Set(sections).size, sections.length);
 assert(SETTINGS_GROUPS.find((g: any) => g.id === 'profile').sections.includes('limits'));
 assert(SETTINGS_GROUPS.find((g: any) => g.id === 'ai').sections.includes('restrictions'));

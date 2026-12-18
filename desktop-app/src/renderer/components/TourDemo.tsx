@@ -1,6 +1,7 @@
 import { useEffect, useState, type CSSProperties, type PointerEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TourScene } from '../lib/announcements';
+import { examples, TourExample } from './TourExamples';
 import { Icon } from './Icon';
 import { WindowGrip } from './ChatWindowPicker';
 import { widgetCollisionTargets } from '../lib/widget-arrangement';
@@ -170,7 +171,7 @@ function WidgetDemo({ index, select }: { index: number; select: (i: number) => v
 function Assistant({ step, select }: { step: number; select: (i: number) => void }) {
   const { t } = useTranslation();
   const appearance = t('settings.app.layout.appearance');
-  const sections = [t('settings.sections.app'), appearance, t('settings.sections.widgets'), t('settings.sections.about')];
+  const sections = [t('settings.sections.app'), appearance, t('settings.sections.widgets'), t('settings.sections.learning')];
   const active = step === 2 ? 1 : 0;
   return <div className={s.preview} data-open={step > 0}>
     <div className={assistant.assistant + ' ' + s.dock}>
@@ -197,7 +198,7 @@ function Assistant({ step, select }: { step: number; select: (i: number) => void
       <header>{t('settings.title')}<Icon name="close" /></header>
       <aside>
         {sections.map((label, i) => <span key={label} data-active={active === i}>
-          <Icon name={['settings','image','widgets','info'][i]} />{label}
+          <Icon name={['settings','image','widgets','book'][i]} />{label}
         </span>)}
       </aside>
       {active ? <div className={s.swatches}><b>{t('settings.sections.themes')}</b><div /><div /><div /></div>
@@ -206,10 +207,11 @@ function Assistant({ step, select }: { step: number; select: (i: number) => void
   </div>;
 }
 
-export function TourDemo({ demo, paused, stop }: { demo: TourScene; paused: boolean; stop: () => void }) {
+export function TourDemo({ demo, paused, stop, preview = false }: { demo: TourScene; preview?: boolean; paused: boolean; stop: () => void }) {
   const { t } = useTranslation();
-  const [index, setIndex] = useState(demo === 'shells' ? 1 : 0);
+  const [index, setIndex] = useState(demo === 'shells' || (preview && ['themes', 'detach', 'panels', 'rooms-bots'].includes(demo)) ? 1 : 0);
   const select = (i: number) => { stop(); setIndex(i); };
+  const example = demo in examples ? demo as keyof typeof examples : null;
   const options = {
     split: [],
     detach: [['workspace', t('workspace.inPane')], ['external', t('widgets.place.desktop')]],
@@ -218,6 +220,7 @@ export function TourDemo({ demo, paused, stop }: { demo: TourScene; paused: bool
     themes: [['image', 'Sakura'], ['image', 'Midnight'], ['image', 'Forest']],
     shells: [['chat', t('activityPane.chat')], ...shellPreviews],
     helper: [],
+    ...examples,
   }[demo];
   const count = demo === 'helper' ? 3 : options.length;
   useEffect(() => {
@@ -226,8 +229,9 @@ export function TourDemo({ demo, paused, stop }: { demo: TourScene; paused: bool
     return () => window.clearInterval(id);
   }, [count, paused]);
 
-  return <div className={s.demo} data-scene={demo}>
+  return <div className={s.demo} data-scene={demo} data-preview={preview || undefined}>
     <div className={s.stage}>
+      {example && <TourExample demo={example} index={index} select={select} />}
       {demo === 'split' && <Split auto={!paused} stop={stop} />}
       {demo === 'detach' && <div className={s.desktop} data-out={!!index}>
         <div className={s.home}><b>Chatter</b><Icon name="chat" /><Icon name="folder" /><Icon name="settings" /></div>
@@ -245,10 +249,10 @@ export function TourDemo({ demo, paused, stop }: { demo: TourScene; paused: bool
       </div>}
       {demo === 'helper' && <Assistant step={index} select={select} />}
     </div>
-    {!!options.length && <div className={s.options}>
+    {!preview && !!options.length && <div className={s.options}>
       {options.map(([icon, label], i) => <button key={icon + i} type="button" aria-pressed={i === index}
         onClick={() => select(i)}>
-        {demo === 'themes' ? <i data-swatch={i} /> : <Icon name={icon} size={14} />}{label}
+        {demo === 'themes' ? <i data-swatch={i} /> : <Icon name={icon} size={14} />}{example && label.includes('.') ? t(label) : label}
       </button>)}
     </div>}
   </div>;

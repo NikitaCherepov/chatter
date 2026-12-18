@@ -1,12 +1,8 @@
-import TelegramIcon from '../assets/integrations/telegram.webp';
-import Rooms1 from '../assets/integrations/rooms_1.webp';
-import Rooms2 from '../assets/integrations/rooms_2.webp';
-import Rooms3 from '../assets/integrations/rooms_3.webp';
-import Rooms4 from '../assets/integrations/rooms_4.webp';
 import type { UiSettings } from './api';
 
 const scenes = ['split', 'detach', 'panels', 'widgets', 'themes', 'shells', 'helper'] as const;
-export type TourScene = typeof scenes[number];
+export type TourScene = typeof scenes[number] | 'telegram' | 'features' | 'experimental'
+  | 'rooms-bots' | 'rooms-invite' | 'rooms-create' | 'rooms-nuances';
 
 /** A single slide inside an announcement. */
 export type AnnouncementSlide = {
@@ -25,11 +21,12 @@ export type AnnouncementSlide = {
 export type Announcement = {
   /** Unique announcement id stored in `seen_announcements` on the server. */
   id: string;
+  lessonTitleKey?: string;
   slides: AnnouncementSlide[];
 };
 
 export const CHATTER_TOUR: Announcement = {
-  id: 'chatter_3_0',
+  id: 'chatter_3_0_v2',
   slides: scenes.map(demo => ({
     id: demo, demo,
     titleKey: 'onboarding.tour.' + demo + '.title',
@@ -46,54 +43,50 @@ export const CHATTER_TOUR: Announcement = {
  * it) or removed from here — removing it has no effect on existing
  * `seen_announcements` on the server.
  */
-const DESKTOP_ANNOUNCEMENTS: Announcement[] = [
+export const DESKTOP_ANNOUNCEMENTS: Announcement[] = [
   CHATTER_TOUR,
   {
-    id: 'welcome_v1',
+    id: 'welcome_v2',
     slides: [
       {
-        id: 'telegram',
+        id: 'telegram', demo: 'telegram',
         titleKey: 'onboarding.welcome.telegram.title',
-        image: TelegramIcon,
         bodyKey: 'onboarding.welcome.telegram.body',
       },
       {
-        id: 'features',
+        id: 'features', demo: 'features',
         titleKey: 'onboarding.welcome.features.title',
         bodyKey: 'onboarding.welcome.features.body',
       },
       {
-        id: 'experimental',
+        id: 'experimental', demo: 'experimental',
         titleKey: 'onboarding.welcome.experimental.title',
         bodyKey: 'onboarding.welcome.experimental.body',
       },
     ],
   },
   {
-    id: 'rooms_v1',
+    id: 'rooms_v2',
+    lessonTitleKey: 'onboarding.tour.rooms',
     slides: [
       {
-        id: 'rooms-bots',
+        id: 'rooms-bots', demo: 'rooms-bots',
         titleKey: 'onboarding.rooms.bots.title',
-        image: Rooms1,
         bodyKey: 'onboarding.rooms.bots.body',
       },
       {
-        id: 'rooms-invite',
-        titleKey: 'onboarding.rooms.invite.title',
-        image: Rooms2,
-        bodyKey: 'onboarding.rooms.invite.body',
-      },
-      {
-        id: 'rooms-create',
+        id: 'rooms-create', demo: 'rooms-create',
         titleKey: 'onboarding.rooms.create.title',
-        image: Rooms3,
         bodyKey: 'onboarding.rooms.create.body',
       },
       {
-        id: 'rooms-nuances',
+        id: 'rooms-invite', demo: 'rooms-invite',
+        titleKey: 'onboarding.rooms.invite.title',
+        bodyKey: 'onboarding.rooms.invite.body',
+      },
+      {
+        id: 'rooms-nuances', demo: 'rooms-nuances',
         titleKey: 'onboarding.rooms.nuances.title',
-        image: Rooms4,
         bodyKey: 'onboarding.rooms.nuances.body',
       },
     ],

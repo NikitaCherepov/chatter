@@ -87,6 +87,7 @@ const RestrictionsSettings = lazyView(() => import('./RestrictionsSettings').the
 const SubagentModelSettings = lazyView(() => import('./SubagentModelSettings/SubagentModelSettings').then(m => m.SubagentModelSettings));
 const ModelGenerationSettings = lazyView(() => import('./ModelGenerationSettings').then(m => m.ModelGenerationSettings));
 const ChatGptSettings = lazyView(() => import('./ChatGptSettings').then(m => m.ChatGptSettings));
+const LearningSettings = lazyView(() => import('./LearningSettings').then(m => m.LearningSettings));
 const AboutSettings = lazyView(() => import('./AboutSettings/AboutSettings').then(m => m.AboutSettings));
 const DictationSettings = lazyView(() => import('./DictationSettings').then(m => m.DictationSettings));
 const AccountPersonaCards = lazyView(() => import('./AccountPersonaCards').then(m => m.AccountPersonaCards));
@@ -123,6 +124,7 @@ const sectionPreloads: Partial<Record<Section, () => void>> = {
   agents: SubagentModelSettings.preload,
   models: ModelGenerationSettings.preload,
   admin: ChatGptSettings.preload,
+  learning: LearningSettings.preload,
   about: AboutSettings.preload,
   voice: DictationSettings.preload,
   personas: AccountPersonaCards.preload,
@@ -2957,6 +2959,8 @@ export function SettingsModal({
               <ChatGptSettings />
             </div>
           )}
+
+          {section === 'learning' && <LearningSettings />}
 
           {section === 'about' && (
             <div className={s.panel}>

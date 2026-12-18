@@ -1,0 +1,116 @@
+.scene {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  font-size: 2.05cqw;
+  padding-bottom: 6cqw;
+  --tint: color-mix(in srgb, var(--accent) 10%, var(--bg-primary));
+  --ink: color-mix(in srgb, var(--accent) 76%, var(--text-primary));
+  button { font: inherit; color: inherit; cursor: pointer; }
+  button:focus-visible { outline: .35cqw solid var(--accent); outline-offset: .25cqw; }
+  strong, b, small { display: flex; align-items: center; gap: 1cqw; }
+  strong { background: var(--accent); color: var(--accent-contrast); justify-content: center; border-radius: 1cqw; }
+}
+.hint {
+  position: absolute;
+  bottom: 3cqw;
+  text-align: center;
+  max-width: 90%;
+  font-size: 2.25cqw;
+  text-wrap: balance;
+}
+.screen, .phone, .tile, .room {
+  border-radius: 2cqw;
+  border: 1px solid var(--border-light);
+  box-shadow: 0 1.1cqw 2.6cqw #11223a14;
+  background: var(--bg-primary);
+}
+.screen, .phone {
+  display: grid;
+  place-items: center;
+  padding: 2.2cqw;
+  gap: 1.5cqw;
+  strong { height: 4.5cqw; min-width: 12cqw; padding-inline: 1.6cqw; }
+  img { width: 5cqw; height: 5cqw; object-fit: contain; }
+}
+.screen {
+  width: 40cqw;
+  > span { display: flex; align-items: center; gap: 1cqw; }
+}
+.phone {
+  width: 16cqw;
+  border: .7cqw solid var(--text-primary);
+  border-radius: 3cqw;
+  padding-inline: 0;
+  &::before { content: ''; width: 5cqw; height: .6cqw; border-radius: 1cqw; background: var(--text-primary); }
+}
+.scene .bridge {
+  position: relative;
+  width: 18cqw;
+  display: grid;
+  place-items: center;
+  color: var(--accent);
+  &::before { content: ''; position: absolute; width: 100%; border-top: .35cqw dashed currentColor; }
+  svg[aria-hidden] { position: relative; background: var(--accent); color: var(--accent-contrast); border-radius: 50%; width: 5cqw; height: 5cqw; padding: 1cqw; }
+}
+[data-step='0'] .screen, [data-step='2'] .screen, [data-step='1'] .phone {
+  box-shadow: 0 0 0 .45cqw var(--accent), 0 1cqw 4cqw #11223a20;
+}
+.scene .tile {
+  width: 26cqw;
+  height: 22cqw;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 2cqw;
+  margin: 0 1cqw;
+  text-align: center;
+  color: var(--text-secondary);
+  b { font-size: 1.95cqw; }
+  > span { width: 9cqw; height: 9cqw; background: var(--tint); border-radius: 50%; display: grid; place-items: center; font-size: 3cqw; }
+  svg[aria-hidden] { width: 5cqw; height: 5cqw; }
+  &[aria-pressed='true'] {
+    color: var(--text-primary);
+    transform: translateY(-1cqw);
+    border-color: var(--accent);
+    > span { background: var(--accent); color: var(--accent-contrast); }
+  }
+}
+.room {
+  display: grid;
+  grid-template-columns: 2fr 1fr;
+  overflow: hidden;
+  width: 87%;
+  height: 32cqw;
+  margin-top: 6cqw;
+  strong { width: 4cqw; height: 4cqw; flex: none; font-size: 1.9cqw; }
+  aside, .thread { display: flex; flex-direction: column; padding: 2cqw; gap: .55cqw; }
+  aside { background: var(--bg-secondary); border-left: 1px solid var(--border-light); }
+  aside span, .thread button, small { display: flex; gap: 1.5cqw; align-items: center; padding: 1cqw; border-radius: 1cqw; }
+  aside span { font-size: 1.9cqw; }
+  small { margin-top: auto; font-size: 1.7cqw; color: var(--ink); }
+  .thread button { text-align: left; border: 0; background: transparent; }
+  .thread button[aria-pressed='true'], [data-current='true'] { background: var(--tint); }
+  [data-wait='true'] { opacity: .4; }
+  [aria-pressed='false'] strong, [data-current='false'] strong { color: var(--text-primary); background: var(--border-light); }
+}
+.thread button span { font-size: 1.9cqw; }
+.scene .action {
+  margin: auto;
+  display: grid;
+  gap: 1.2cqw;
+  place-items: center;
+  text-align: center;
+  text-wrap: balance;
+  strong { width: 7cqw; height: 7cqw; border-radius: 2cqw; }
+  svg[aria-hidden] { width: 4cqw; height: 4cqw; }
+  b { font-size: 2.5cqw; }
+  span { color: var(--text-secondary); max-width: 48cqw; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .action, .hint { animation: enter .28s ease-out; }
+  .tile, .screen, .phone, .room strong { transition: transform .25s, background-color .25s, box-shadow .25s; }
+}
+@keyframes enter { from { opacity: 0; transform: translateY(.8cqw); } }

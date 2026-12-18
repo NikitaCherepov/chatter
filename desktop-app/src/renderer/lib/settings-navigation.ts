@@ -32,6 +32,7 @@ export type SettingsSection =
   | 'themes'
   | 'shells'
   | 'widgets'
+  | 'learning'
   | 'about';
 
 export const SETTINGS_GROUPS: { id: string; sections: SettingsSection[] }[] = [
@@ -42,7 +43,7 @@ export const SETTINGS_GROUPS: { id: string; sections: SettingsSection[] }[] = [
     sections: ['autoConfirmation', 'macros', 'skills', 'runbooks', 'pc', 'browser', 'mcp', 'servers', 'sshkeys', 'mail', 'smart_home'],
   },
   { id: 'access', sections: ['data', 'billing'] },
-  { id: 'application', sections: ['app', 'themes', 'chatLayout', 'shells', 'widgets', 'admin', 'about'] },
+  { id: 'application', sections: ['app', 'themes', 'chatLayout', 'shells', 'widgets', 'admin', 'learning', 'about'] },
 ];
 
 export function settingsSectionKey(section: SettingsSection): string {

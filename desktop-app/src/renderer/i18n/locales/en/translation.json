@@ -1034,6 +1034,7 @@
       "limits": "Limits",
       "billing": "Billing",
       "app": "Application",
+      "learning": "Tutorials",
       "about": "About"
     },
     "data": {
@@ -3184,7 +3185,45 @@
   },
   "onboarding": {
     "tour": {
-      "replay": "Tour Chatter 3.0",
+      "replay": "Take the full tour",
+      "rooms": "Rooms",
+      "examples": {
+        "telegram": [
+          "Get a code in the desktop app.",
+          "Send /link to your server’s Telegram bot and enter the code.",
+          "Continue your conversation on your phone."
+        ],
+        "features": [
+          "Block PC commands or network access.",
+          "Connect Yandex or Zigbee2MQTT and ask to dim the lights.",
+          "Choose a voice and configure wake word detection."
+        ],
+        "experimental": [
+          "“How much space is left on the server?”",
+          "“Show me a walking route from the station to the museum.”",
+          "“I try to sneak past the guards.”"
+        ],
+        "rooms-bots": [
+          "How do we get into the castle?",
+          "I found a secret door.",
+          "And I have the key!"
+        ],
+        "rooms-create": [
+          "Open the room panel in the chat header.",
+          "Choose a character from your prompts.",
+          "Paste a link from the room owner."
+        ],
+        "rooms-invite": [
+          "Create an invitation for a friend.",
+          "Send the link in a private message.",
+          "Your friend pastes the link into the room panel."
+        ],
+        "rooms-nuances": [
+          "Choose who replies next.",
+          "Each bot replies once. Enable immediate replies to start after each human message.",
+          "Other participants can talk to your bot."
+        ]
+      },
       "skip": "Skip",
       "play": "Resume tour",
       "ask": "Where can I change the theme?",
@@ -3216,7 +3255,7 @@
       },
       "helper": {
         "title": "Ask for directions",
-        "body": "Click the chat icon on the left of Settings. Ask the assistant where to find a setting, then click Show. Try the theme example here. You can replay the tour in About."
+        "body": "Click the chat icon on the left of Settings. Ask the assistant where to find a setting, then click Show. Try the theme example here. Find all the lessons in Tutorials."
       }
     },
     "back": "Back",
@@ -3225,34 +3264,34 @@
     "stepIndicator": "{{current}} / {{total}}",
     "welcome": {
       "telegram": {
-        "title": "## Connect Telegram",
-        "body": "We recommend linking your Telegram account right away.\n\n- **Account recovery**. If you forget your Desktop password, you can only restore access through a linked Telegram account.\n- **Remote access & sync**. Send requests and chat with your assistant from your phone when you're away from your computer.\n\nYou can link your account anytime in Settings."
+        "title": "Take Chatter with you",
+        "body": "Open Linked accounts in Settings and click Link next to Telegram. Linking combines data from both accounts and helps you recover access if you forget your password."
       },
       "features": {
-        "title": "## Privacy & Ecosystem",
-        "body": "You have full control over AI tools and integration with your environment:\n\n- **Restrictions**. At any time you can cut off the bot's internet access, block PC command execution, disable subagent creation, or enable Guest Mode for a clean-slate conversation.\n- **Smart Home**. Connect Yandex Smart Home or local devices via Zigbee2MQTT. The assistant can control lights, outlets and climate.\n- **Voice control**. The assistant is ready to listen. Say 'Alexa', 'Hey Jarvis', 'Hey Mycroft', or 'Hey Rhasspy'. You can choose the assistant's voice in the Voice tab or disable wake-word listening in **Settings → Voice**."
+        "title": "Choose what your assistant can do",
+        "body": "Use Restrictions to choose which tools your assistant can use. Smart home and voice have their own settings. Select an example to explore each option."
       },
       "experimental": {
-        "title": "## Experimental Features",
-        "body": "We regularly add new features. Here's what you can try right now:\n\n- **DevOps Agent**. Built-in SSH tool. Run commands on remote servers with safe manual-confirmation policies.\n- **Maps & Routes**. AI can search for places and build routes on an interactive map in the right panel.\n- **Dice Roll Mode (d20)**. For tabletop fans. Adds a virtual dice roll that determines the success of actions and guides the narrative in AI responses (enable in **Settings → Application**)."
+        "title": "More things to try",
+        "body": "Ask for directions or check a server via SSH. Review commands before running them. For tabletop games, turn on dice mode in the app settings."
       }
     },
     "rooms": {
       "bots": {
-        "title": "## Rooms with bots!",
-        "body": "Now you can create rooms and add multiple bots to them. They can talk to each other and interact in the same space."
+        "title": "A cast of characters in one chat",
+        "body": "Gather a team for a game or discussion. Give each character a role and see how one picks up where the other left off."
       },
       "invite": {
-        "title": "## Invite a friend",
-        "body": "Now you can invite friends to your rooms and chat together with them and bots.\n\nYour friend can also bring their own bot.\n\n**What you can do in a room:**\n\n- discuss various topics with bots;\n- send photos and files;\n- use bots for collaborative activities.\n\nFor example, you can ask a bot to run a D&D session. It already has tools for dice rolls.\n\nTo add a friend, click the \"Add\" button inside a created room."
+        "title": "Invite a friend",
+        "body": "In your room, choose Add participant, then Human. Copy the invitation link and send it to a friend. They can bring their own bot, share files and play along."
       },
       "create": {
-        "title": "## How to create a room?",
-        "body": "Click the two-person icon in the chat header. Select **Create room** or, if you have an invitation link, **Join**."
+        "title": "Start a room or join one",
+        "body": "Click the two people in the chat header. Create a room or paste an invitation link. To invite a character, select Add participant and choose Bot."
       },
       "nuances": {
-        "title": "## Details",
-        "body": "### 1. Response modes\n\nRooms have two modes:\n\n- **Round**. Bots respond in a set order.\n- **Manual**. You choose which bot responds at any given moment.\n\n### 2. Auto-responses\n\nThe \"Respond immediately\" option makes the bot react to every new message:\n\n- your messages;\n- messages from other participants (if the bot is shared).\n\n### 3. Bot access for other participants\n\nTo let a bot respond to other room members, make it shared:\n\n1. Hover over the bot.\n2. Click the three-dot button.\n3. Select \"Share with members\".\n\nNote: using the bot will consume **your** quotas and use **your** selected model.\n\n### 4. Data security\n\nIf another user asks your bot to perform an action (for example:\n\n- run a command on a computer;\n- check email;\n- search an archive),\n\nit will use **their own** environment:\n\n- their computer;\n- their email;\n- their archives.\n\nEven though they are using your bot.\n\nThis is done for security.\n\nAt the same time, the bot's hot memory remains accessible to them.\n\n### 5. Bot memory and owner privacy\n\nWhen using a shared bot, it still has access to the owner's short-term memory: for example, name, age, close people, and workplace. The bot may use or mention this information in conversation. Only add such a bot to rooms with people you trust.\n\nThe owner's archives, email, files, computer, and other personal integrations are not shared with participants."
+        "title": "Who answers and what bots remember",
+        "body": "Use the ⋯ menu to share a bot. It uses your model and quota and may mention personal details from your short-term memory. Only share with people you trust. Commands, email and archives use the account of the person asking."
       }
     }
   },

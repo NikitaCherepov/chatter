@@ -36,7 +36,8 @@ export function OnboardingModal({ announcements, onDone }: Props) {
   }, []);
 
   if (!slide) return null;
-  const title = t(slide.titleKey);
+  const title = t(slide.titleKey).replace(/^#+\s*/, '');
+  const body = t(slide.bodyKey, { keyName: /Mac/i.test(navigator.platform) ? '⌘' : 'Ctrl' });
   const playback = t(paused ? 'onboarding.tour.play' : 'tools.transcription.pause');
   return (
     <dialog ref={dialog} className={s.modal} aria-labelledby="announcement-heading"
@@ -64,7 +65,7 @@ export function OnboardingModal({ announcements, onDone }: Props) {
               <TourDemo demo={slide.demo} paused={paused || !!reduce} stop={() => setHold(hold ?? 'slide')} />
               <div className={s.copy} aria-live="polite">
                 <h2 id="announcement-heading">{title}</h2>
-                <p>{t(slide.bodyKey, { keyName: /Mac/i.test(navigator.platform) ? '⌘' : 'Ctrl' })}</p>
+                {body.includes('\n') ? <div className={s.notes}><MarkdownRenderer content={body} /></div> : <p>{body}</p>}
               </div>
             </> : <div className={s.legacy}>
               {slide.image && <img className={s.image} src={slide.image} alt="" />}
@@ -75,12 +76,14 @@ export function OnboardingModal({ announcements, onDone }: Props) {
         </AnimatePresence>
       </div>
       <div className={s.footer}>
-        <Button disabled={!index} onClick={() => setIndex(index - 1)}>{t('onboarding.back')}</Button>
-        <div className={s.steps}>
-          <span>{t('onboarding.stepIndicator', { current: index + 1, total: slides.length })}</span>
-          {slides.map((item, i) => <button key={item.id} type="button" aria-current={index === i ? 'step' : undefined}
-            title={t(item.titleKey).replace(/^#+\s*/, '')} onClick={() => setIndex(i)} />)}
-        </div>
+        {slides.length > 1 && <>
+          <Button disabled={!index} onClick={() => setIndex(index - 1)}>{t('onboarding.back')}</Button>
+          <div className={s.steps}>
+            <span>{t('onboarding.stepIndicator', { current: index + 1, total: slides.length })}</span>
+            {slides.map((item, i) => <button key={item.id} type="button" aria-current={index === i ? 'step' : undefined}
+              title={t(item.titleKey).replace(/^#+\s*/, '')} onClick={() => setIndex(i)} />)}
+          </div>
+        </>}
         <Button variant="primary" onClick={() => last ? finish() : setIndex(index + 1)}>
           {t(last ? 'onboarding.done' : 'onboarding.next')}<Icon name={last ? 'check' : 'next'} size={14} />
         </Button>
