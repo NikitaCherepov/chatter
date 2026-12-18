@@ -5,6 +5,9 @@ import Rooms3 from '../assets/integrations/rooms_3.webp';
 import Rooms4 from '../assets/integrations/rooms_4.webp';
 import type { UiSettings } from './api';
 
+const scenes = ['split', 'detach', 'panels', 'widgets', 'themes', 'shells', 'helper'] as const;
+export type TourScene = typeof scenes[number];
+
 /** A single slide inside an announcement. */
 export type AnnouncementSlide = {
   /** Unique id among slides of this announcement. */
@@ -15,6 +18,7 @@ export type AnnouncementSlide = {
   bodyKey: string;
   /** Optional imported image to display above the text. */
   image?: string;
+  demo?: TourScene;
 };
 
 /** A named multi-slide announcement shown to users who have not seen it yet. */
@@ -22,6 +26,15 @@ export type Announcement = {
   /** Unique announcement id stored in `seen_announcements` on the server. */
   id: string;
   slides: AnnouncementSlide[];
+};
+
+export const CHATTER_TOUR: Announcement = {
+  id: 'chatter_3_0',
+  slides: scenes.map(demo => ({
+    id: demo, demo,
+    titleKey: 'onboarding.tour.' + demo + '.title',
+    bodyKey: 'onboarding.tour.' + demo + '.body',
+  })),
 };
 
 /**
@@ -34,6 +47,7 @@ export type Announcement = {
  * `seen_announcements` on the server.
  */
 const DESKTOP_ANNOUNCEMENTS: Announcement[] = [
+  CHATTER_TOUR,
   {
     id: 'welcome_v1',
     slides: [

@@ -1,8 +1,14 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
+import { CHATTER_TOUR } from '../../lib/announcements';
+import { lazyView } from '../LazyView';
+import { Button } from '../UiPrimitives';
+import { Icon } from '../Icon';
 import boostyLogo from '../../assets/brand/boosty.svg';
 import styles from './AboutSettings.module.scss';
+
+const OnboardingModal = lazyView(() => import('../OnboardingModal').then(m => m.OnboardingModal));
 
 const GITHUB_URL = 'https://github.com/NikitaCherepov';
 const LICENSE_URL = `${GITHUB_URL}/chatter/blob/main/LICENSE`;
@@ -12,6 +18,7 @@ const WEBSITE_URL = 'https://ncherepov.ru';
 export function AboutSettings() {
   const { t } = useTranslation();
   const version = window.electronAPI?.appVersion || '';
+  const [tourOpen, setTourOpen] = useState(false);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
 
   const checkForUpdates = async () => {
@@ -51,6 +58,11 @@ export function AboutSettings() {
             ? t('settings.about.checkingUpdates')
             : t('settings.about.checkUpdates')}
         </button>
+      </div>
+
+      <div>
+        <Button onClick={() => setTourOpen(true)}><Icon name="play" size={15} />{t('onboarding.tour.replay')}</Button>
+        {tourOpen && <OnboardingModal announcements={[CHATTER_TOUR]} onDone={() => setTourOpen(false)} />}
       </div>
 
       <div className={styles.details}>

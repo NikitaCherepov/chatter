@@ -3183,6 +3183,42 @@
     "previewText": "Hi, I'm Chatter!"
   },
   "onboarding": {
+    "tour": {
+      "replay": "Tour Chatter 3.0",
+      "skip": "Skip",
+      "play": "Resume tour",
+      "ask": "Where can I change the theme?",
+      "split": {
+        "title": "Two chats side by side",
+        "body": "Drag a chat by its title to the edge of the screen. Try moving it left or right here, then click + and drag the divider."
+      },
+      "detach": {
+        "title": "Take a chat to another screen",
+        "body": "Drag the title outside Chatter or click ↗ beside it. To bring the chat back, click the panel icon to the left of the title in the new window."
+      },
+      "panels": {
+        "title": "Build a layout",
+        "body": "Click Open beside next to the chat title to arrange up to four panes. Pick a panel here and drag its title across to swap sides. In Chatter, save the result in Layouts."
+      },
+      "widgets": {
+        "title": "Lights at your fingertips",
+        "body": "Ask the bot for a light switch, timer or music player. Add it under Settings → Widgets. Try the switch here, then drag the dots to move the widget to the header or beside the message box.",
+        "light": "Light",
+        "drag": "Drag the widget by the dots"
+      },
+      "themes": {
+        "title": "A theme in your own words",
+        "body": "Ask the bot to create a night city theme with a pixel font. Preview it before applying. Find more themes in Appearance settings."
+      },
+      "shells": {
+        "title": "What if your chat became a game?",
+        "body": "A shell changes the whole interface. Ask the bot to build a retro terminal or a poker table for friends. Try the examples here or explore Shells in settings. Press {{keyName}} + Alt + Backspace to return to chat."
+      },
+      "helper": {
+        "title": "Ask for directions",
+        "body": "Click the chat icon on the left of Settings. Ask the assistant where to find a setting, then click Show. Try the theme example here. You can replay the tour in About."
+      }
+    },
     "back": "Back",
     "next": "Next",
     "done": "Got it",
@@ -3190,15 +3226,15 @@
     "welcome": {
       "telegram": {
         "title": "## Connect Telegram",
-        "body": "We recommend linking your Telegram account right away.\n\n- **Account recovery** — if you forget your Desktop password, you can only restore access through a linked Telegram account.\n- **Remote access & sync** — send requests and chat with your assistant from your phone when you're away from your computer.\n\nYou can link your account anytime in Settings."
+        "body": "We recommend linking your Telegram account right away.\n\n- **Account recovery**. If you forget your Desktop password, you can only restore access through a linked Telegram account.\n- **Remote access & sync**. Send requests and chat with your assistant from your phone when you're away from your computer.\n\nYou can link your account anytime in Settings."
       },
       "features": {
         "title": "## Privacy & Ecosystem",
-        "body": "You have full control over AI tools and integration with your environment:\n\n- **Restrictions** — at any time you can cut off the bot's internet access, block PC command execution, disable subagent creation, or enable Guest Mode for a clean-slate conversation.\n- **Smart Home** — connect Yandex Smart Home or local devices via Zigbee2MQTT. The assistant can control lights, outlets and climate.\n- **Voice control** — the assistant is ready to listen. Say 'Alexa', 'Hey Jarvis', 'Hey Mycroft', or 'Hey Rhasspy'. You can choose the assistant's voice in the Voice tab or disable wake-word listening in **Settings → Voice**."
+        "body": "You have full control over AI tools and integration with your environment:\n\n- **Restrictions**. At any time you can cut off the bot's internet access, block PC command execution, disable subagent creation, or enable Guest Mode for a clean-slate conversation.\n- **Smart Home**. Connect Yandex Smart Home or local devices via Zigbee2MQTT. The assistant can control lights, outlets and climate.\n- **Voice control**. The assistant is ready to listen. Say 'Alexa', 'Hey Jarvis', 'Hey Mycroft', or 'Hey Rhasspy'. You can choose the assistant's voice in the Voice tab or disable wake-word listening in **Settings → Voice**."
       },
       "experimental": {
         "title": "## Experimental Features",
-        "body": "We regularly add new features. Here's what you can try right now:\n\n- **DevOps Agent** — built-in SSH tool. Run commands on remote servers with safe manual-confirmation policies.\n- **Maps & Routes** — AI can search for places and build routes on an interactive map in the right panel.\n- **Dice Roll Mode (d20)** — for tabletop fans. Adds a virtual dice roll that determines the success of actions and guides the narrative in AI responses (enable in **Settings → Application**)."
+        "body": "We regularly add new features. Here's what you can try right now:\n\n- **DevOps Agent**. Built-in SSH tool. Run commands on remote servers with safe manual-confirmation policies.\n- **Maps & Routes**. AI can search for places and build routes on an interactive map in the right panel.\n- **Dice Roll Mode (d20)**. For tabletop fans. Adds a virtual dice roll that determines the success of actions and guides the narrative in AI responses (enable in **Settings → Application**)."
       }
     },
     "rooms": {
@@ -3208,15 +3244,15 @@
       },
       "invite": {
         "title": "## Invite a friend",
-        "body": "Now you can invite friends to your rooms and chat together with them and bots.\n\nYour friend can also bring their own bot.\n\n**What you can do in a room:**\n\n- discuss various topics with bots;\n- send photos and files;\n- use bots for collaborative activities.\n\nFor example, you can ask a bot to run a D&D session — it already has tools for dice rolls.\n\nTo add a friend, click the \"Add\" button inside a created room."
+        "body": "Now you can invite friends to your rooms and chat together with them and bots.\n\nYour friend can also bring their own bot.\n\n**What you can do in a room:**\n\n- discuss various topics with bots;\n- send photos and files;\n- use bots for collaborative activities.\n\nFor example, you can ask a bot to run a D&D session. It already has tools for dice rolls.\n\nTo add a friend, click the \"Add\" button inside a created room."
       },
       "create": {
         "title": "## How to create a room?",
-        "body": "In the top-right corner of any chat there is a \"+\" button.\n\nClick it and choose:\n\n- **Create room** — to create a new one;\n- **Join** — if you have an invite link."
+        "body": "Click the two-person icon in the chat header. Select **Create room** or, if you have an invitation link, **Join**."
       },
       "nuances": {
         "title": "## Details",
-        "body": "### 1. Response modes\n\nRooms have two modes:\n\n- **Round** — bots respond in a set order.\n- **Manual** — you choose which bot responds at any given moment.\n\n### 2. Auto-responses\n\nThe \"Respond immediately\" option makes the bot react to every new message:\n\n- your messages;\n- messages from other participants (if the bot is shared).\n\n### 3. Bot access for other participants\n\nTo let a bot respond to other room members, make it shared:\n\n1. Hover over the bot.\n2. Click the three-dot button.\n3. Select \"Share with members\".\n\nNote: using the bot will consume **your** quotas and use **your** selected model.\n\n### 4. Data security\n\nIf another user asks your bot to perform an action (for example:\n\n- run a command on a computer;\n- check email;\n- search an archive),\n\nit will use **their own** environment:\n\n- their computer;\n- their email;\n- their archives.\n\nEven though they are using your bot.\n\nThis is done for security.\n\nAt the same time, the bot's hot memory remains accessible to them.\n\n### 5. Bot memory and owner privacy\n\nWhen using a shared bot, it still has access to the owner's short-term memory: for example, name, age, close people, and workplace. The bot may use or mention this information in conversation. Only add such a bot to rooms with people you trust.\n\nThe owner's archives, email, files, computer, and other personal integrations are not shared with participants."
+        "body": "### 1. Response modes\n\nRooms have two modes:\n\n- **Round**. Bots respond in a set order.\n- **Manual**. You choose which bot responds at any given moment.\n\n### 2. Auto-responses\n\nThe \"Respond immediately\" option makes the bot react to every new message:\n\n- your messages;\n- messages from other participants (if the bot is shared).\n\n### 3. Bot access for other participants\n\nTo let a bot respond to other room members, make it shared:\n\n1. Hover over the bot.\n2. Click the three-dot button.\n3. Select \"Share with members\".\n\nNote: using the bot will consume **your** quotas and use **your** selected model.\n\n### 4. Data security\n\nIf another user asks your bot to perform an action (for example:\n\n- run a command on a computer;\n- check email;\n- search an archive),\n\nit will use **their own** environment:\n\n- their computer;\n- their email;\n- their archives.\n\nEven though they are using your bot.\n\nThis is done for security.\n\nAt the same time, the bot's hot memory remains accessible to them.\n\n### 5. Bot memory and owner privacy\n\nWhen using a shared bot, it still has access to the owner's short-term memory: for example, name, age, close people, and workplace. The bot may use or mention this information in conversation. Only add such a bot to rooms with people you trust.\n\nThe owner's archives, email, files, computer, and other personal integrations are not shared with participants."
       }
     }
   },
