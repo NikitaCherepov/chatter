@@ -1,7 +1,6 @@
-import { memo, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
+import { AdminMarkdown } from '../AdminMarkdown';
 import { api, ApiError } from '../../lib/api';
 import type { Settings } from '../../lib/types';
 import type { AdminSection } from '../AdminShell/AdminShell';
@@ -31,20 +30,6 @@ type Props = {
 
 const endpoint = '/api/assistant';
 const maxMessage = 4000;
-
-// Keep previous replies parsed while the administrator types the next question.
-const AssistantMarkdown = memo(function AssistantMarkdown({ text }: { text: string }) {
-  return (
-    <div className={styles.assistant__markdown}>
-      <ReactMarkdown remarkPlugins={[remarkGfm]} skipHtml components={{
-        img: ({ alt }) => <>{alt}</>,
-        a: ({ href, children }) => href && /^https?:\/\//i.test(href)
-          ? <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>
-          : <>{children}</>,
-      }}>{text}</ReactMarkdown>
-    </div>
-  );
-});
 
 function assistantError(error: unknown) {
   if (error instanceof ApiError) {
@@ -277,7 +262,7 @@ export function AdminAssistant({ section, sections, settings, saving, triggerCla
                   <span className={styles.assistant__speaker}>
                     {t(message.role === 'user' ? 'assistant.you' : 'assistant.title')}
                   </span>
-                  {message.role === 'assistant' ? <AssistantMarkdown text={message.text} /> : message.text}
+                  {message.role === 'assistant' ? <AdminMarkdown className={styles.assistant__markdown} text={message.text} /> : message.text}
                 </div>
               ))}
               {pendingText && <div data-role="user" className={styles.assistant__message}>{pendingText}</div>}

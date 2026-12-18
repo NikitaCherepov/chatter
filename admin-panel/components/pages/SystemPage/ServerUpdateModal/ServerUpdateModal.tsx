@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
+import { AdminMarkdown } from '../../../AdminMarkdown';
 import styles from './ServerUpdateModal.module.css';
 
 export type DrainState = {
@@ -89,7 +90,9 @@ export function ServerUpdateModal({
       'en';
 
     const entries = changelog[match] ?? changelog['en'] ?? [];
-    return entries.map((entry) => `• ${entry}`).join('\n');
+    return entries.map(entry => entry.trim()).filter(Boolean).map(entry =>
+      /^(?:#{1,6}|[-+*]|\d+[.)]|>)\s|^```/.test(entry) ? entry : '- ' + entry.replace(/^•\s*/, '')
+    ).join('\n');
   }, [changelog, i18n.language]);
 
   // Escape closes modal unless update is in progress.
@@ -174,7 +177,7 @@ export function ServerUpdateModal({
             {releaseNotes && (
               <>
                 <h3>{t('system.update.changes.whatsNew')}</h3>
-                <div className={styles.changelog}>{releaseNotes}</div>
+                <AdminMarkdown className={styles.changelog} text={releaseNotes} />
               </>
             )}
             <p>{t('system.update.changes.autoBackup')}</p>

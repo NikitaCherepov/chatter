@@ -63,9 +63,20 @@
   color: var(--text-secondary);
   font-size: var(--fs-sm);
   line-height: 1.55;
-  white-space: pre-wrap;
-  word-break: break-word;
+  overflow-wrap: anywhere;
 }
+
+.changelog :is(h1, h2, h3, h4, h5, h6) {
+  margin: var(--sp-3) 0 var(--sp-1);
+  font-size: inherit;
+  color: var(--text-primary);
+}
+
+.changelog > :first-child { margin-top: 0; }
+.changelog :is(ul, ol) { margin: 0; padding-inline-start: 1.3em; }
+.changelog li + li { margin-top: var(--sp-1); }
+.changelog p { color: inherit; font-size: inherit; }
+.changelog pre { white-space: pre-wrap; }
 
 .progressSection {
   display: flex;
