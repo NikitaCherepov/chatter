@@ -4,9 +4,11 @@
  */
 
 import { sendToDesktop } from '../ws-clients.js';
+import { stopWatchingConfirmationAbort, watchConfirmationAbort } from './confirmation-abort.js';
 
 export type PendingVisualClickConfirmation = {
   userId: number;
+  signal?: AbortSignal;
   display_id: string;
   x: number;
   y: number;
@@ -19,8 +21,10 @@ export type PendingVisualClickConfirmation = {
 
 const pendingConfirmations = new Map<string, PendingVisualClickConfirmation>();
 
-export const registerPendingVisualClick = (id: string, pending: PendingVisualClickConfirmation) => {
+export const registerPendingVisualClick = (id: string, pending: PendingVisualClickConfirmation, signal?: AbortSignal) => {
+  pending.signal = signal;
   pendingConfirmations.set(id, pending);
+  watchConfirmationAbort(id, pending, signal, deletePendingVisualClick);
 };
 
 export const getPendingVisualClick = (id: string): PendingVisualClickConfirmation | undefined => {
@@ -28,6 +32,9 @@ export const getPendingVisualClick = (id: string): PendingVisualClickConfirmatio
 };
 
 export const deletePendingVisualClick = (id: string): boolean => {
+  const pending = pendingConfirmations.get(id);
+  if (!pending) return false;
+  stopWatchingConfirmationAbort(pending);
   return pendingConfirmations.delete(id);
 };
 
@@ -37,7 +44,7 @@ setInterval(() => {
   for (const [id, pending] of pendingConfirmations) {
     if (now - pending.createdAt > 60 * 1000) {
       pending.reject(new Error('confirmation_expired'));
-      pendingConfirmations.delete(id);
+      deletePendingVisualClick(id);
       sendToDesktop(pending.userId, {
         type: 'desktop_action',
         action: 'confirmation_resolved',

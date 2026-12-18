@@ -5,8 +5,10 @@
  * a restricted set of tools, and a single task delegated by the main Chatter agent.
  */
 
+import type { ImageView } from '../tools/image-input.js';
 import type { MessageUsage, TokenUsageCall } from '../../types.js';
 import type { ActionAssessment } from '../action-assessment.js';
+import type { AttachmentReadContext } from '../chat-attachments.js';
 import type { Tool, ToolContext } from '../tools/types.js';
 
 export type { ToolDefinition } from '../tools/types.js';
@@ -16,12 +18,17 @@ export type SubagentTool = Tool<SubagentContext>;
 
 /** Context passed into every subagent run — mirrors the relevant parts of the main agent context. */
 export interface SubagentContext extends ToolContext {
-  onToolActivity?: (call: { id: string; name: string; arguments: string; running: boolean; result_preview?: string; assessment?: ActionAssessment }) => Promise<void> | void;
+  onToolActivity?: (call: { image_views?: ImageView[]; id: string; name: string; arguments: string; running: boolean; result_preview?: string; assessment?: ActionAssessment; output_id?: string }) => Promise<void> | void;
   isDesktop: boolean;
+  activeMacros?: Array<{ id: number; title: string; description?: string; commands: string[]; pinned?: boolean; return_output?: boolean }>;
+  autoRejectHitl?: boolean;
+  attachmentReadContext?: AttachmentReadContext;
   /** Sink for pushing desktop actions (confirmation cards, etc.) out of band. */
   desktopActionSink?: { value: any | null };
   /** Callback the runner calls when a desktop_action is produced by a shared tool. */
   onDesktopAction?: (action: any) => Promise<void> | void;
+  /** Deliver legacy actions that a tool leaves in the sink without sending itself. */
+  onBufferedDesktopAction?: (action: any) => Promise<void> | void;
   /** Broadcast tool status to the client (SSE / WS), same as onToolStatus in the main agent. */
   onToolStatus?: (text: string) => Promise<void> | void;
   /** User's preferred model (from manual model selection), passed through from the main agent. */
@@ -43,6 +50,8 @@ export interface SubagentContext extends ToolContext {
   /** Full runtime tool definitions from the main agent (executionTools), used to resolve shared tools
    *  that aren't in the static toolDefinitions array (e.g. serverOnlyTools, desktopOnlyTools). */
   runtimeToolDefs?: any[];
+  /** Require named shared tools to be present in the caller's runtime allowlist. */
+  restrictSharedTools?: boolean;
   /** Reports every provider completion so the parent request can charge quota accurately. */
   onUsageCall?: (agentName: string, usage: TokenUsageCall) => void;
   /** Reports auxiliary vision-model calls separately from the subagent model. */
@@ -59,13 +68,17 @@ export interface SubagentIteration {
   /** Tool calls на этой итерации. */
   tool_calls: Array<{ id?: string; name: string; arguments: any }>;
   /** Полные результаты для каждого tool_call этой итерации. */
-  results: Array<{ id?: string; name: string; content: string; assessment?: ActionAssessment }>;
+  results: Array<{ id?: string; name: string; content: string; assessment?: ActionAssessment; output_id?: string; browser_id?: string; image_views?: ImageView[] }>;
   /** true у финальной итерации без tool_calls (только текстовый ответ). */
   is_final?: boolean;
 }
 
 /** Trace entry for ad-hoc subagent — stored in messages.subagents_json for UI display. */
 export interface SubagentTraceEntry {
+  subagent_id?: string;
+  tool_call_id?: string;
+  background_status?: 'running' | 'completed' | 'failed' | 'cancelled';
+  current_tools?: Array<{ id: string; name: string; arguments: string; running: boolean; output_id?: string }>;
   task: string;
   system_prompt: string;
   tools: string[];
@@ -113,6 +126,6 @@ export interface SubagentConfig {
   sharedTools?: string[];
   /** Maximum agent-loop iterations for this subagent. */
   maxLoops: number;
-  /** Maximum output tokens for each model completion in this agent loop. */
-  maxTokens?: number;
+  /** Maximum output tokens per completion. null omits the limit; undefined defaults to 8192. */
+  maxTokens?: number | null;
 }

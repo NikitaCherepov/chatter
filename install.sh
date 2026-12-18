@@ -366,6 +366,7 @@ cd "$PROJECT_DIR"
 command -v openssl >/dev/null 2>&1 || { apt-get update && apt-get install -y openssl; }
 command -v ss >/dev/null 2>&1 || { apt-get update && apt-get install -y iproute2; }
 command -v curl >/dev/null 2>&1 || { apt-get update && apt-get install -y ca-certificates curl; }
+command -v python3 >/dev/null 2>&1 || { apt-get update && apt-get install -y python3; }
 
 install -d -m 700 "$CONFIG_DIR"
 exec 9>"$CONFIG_DIR/install.lock"
@@ -581,6 +582,11 @@ if [[ "$ready" == 0 ]]; then
 fi
 
 printf '\nChatter is ready.\n\n'
+install -d -m 755 /usr/local/bin
+install -m 755 "$PROJECT_DIR/deploy/chatterctl" /usr/local/bin/chatterctl
+printf '%s\n' "$CONFIG_DIR" > /etc/chatterctl.conf
+/usr/local/bin/chatterctl help
+printf '\n'
 printf '  URL:      %s\n' "${PUBLIC_URL:-$LOCAL_URL}"
 if [[ -s "$PENDING_PASSWORD_FILE" ]]; then
   ADMIN_PASSWORD="$(<"$PENDING_PASSWORD_FILE")"

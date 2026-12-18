@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { createChatAtom } from './desktop-chat-view';
 import type { ConfirmationComment, ConfirmationComposer } from '../components/ConfirmationCard';
 
 export function useConfirmationComposer(chatId: number | null): ConfirmationComposer {
@@ -8,19 +9,19 @@ export function useConfirmationComposer(chatId: number | null): ConfirmationComp
   const rejectHandlers = useRef(new Map<string, ConfirmationComment['reject']>());
   useEffect(() => { setComment(null); }, [chatId]);
   const cancel = useCallback(() => { if (!submitting.current) setComment(null); }, []);
-  const request = useCallback((target: Omit<ConfirmationComment, 'text'>) => {
+  const request = useCallback((target: Omit<ConfirmationComment, 'draft'>) => {
     if (submitting.current) return;
-    setComment(current => ({ ...target, reject: text => (rejectHandlers.current.get(target.id) || target.reject)(text), text: current?.id === target.id ? current.text : '' }));
+    setComment(current => ({ ...target, reject: text => (rejectHandlers.current.get(target.id) || target.reject)(text), draft: current?.id === target.id ? current.draft : createChatAtom('') }));
   }, []);
-  const change = useCallback((text: string) => setComment(current => current && { ...current, text }), []);
   const submit = async () => {
-    if (!comment?.text.trim() || submitting.current) return;
+    const text = comment?.draft.read().trim();
+    if (!comment || !text || submitting.current) return;
     submitting.current = true; setBusy(true);
-    try { await comment.reject(comment.text.trim()); }
+    try { await comment.reject(text); }
     catch { /* The action callback reports its error; retain the comment for retry. */ }
     finally { submitting.current = false; setBusy(false); }
     // Removal of the resolved request clears this mode in ChatPage.
   };
   const registerReject = useCallback((id: string, reject: ConfirmationComment['reject']) => { rejectHandlers.current.set(id, reject); return () => { if (rejectHandlers.current.get(id) === reject) rejectHandlers.current.delete(id); }; }, []);
-  return { comment, request, change, cancel, submit, busy, registerReject };
+  return { comment, request, cancel, submit, busy, registerReject };
 }

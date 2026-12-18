@@ -218,6 +218,13 @@ function frameDelayForPoint(): number {
 // 4. Mouse events
 // ──────────────────────────────────────────────────────────────────────────
 
+// The browser and cursor trajectories use logical viewport coordinates. Native
+// Electron input targets the fitted WebContentsView, which may be much smaller.
+const inputScales = new WeakMap<WebContents, number>();
+export function setBrowserInputScale(contents: WebContents, scale: number) {
+  inputScales.set(contents, scale);
+}
+
 function sendMouseEvent(
   webContents: WebContents,
   type: 'mouseMove' | 'mouseDown' | 'mouseUp',
@@ -226,10 +233,11 @@ function sendMouseEvent(
   button: 'left' | 'right' = 'left',
   clickCount = 1,
 ): void {
+  const scale = inputScales.get(webContents) ?? 1;
   webContents.sendInputEvent({
     type,
-    x: Math.round(x * 100) / 100,
-    y: Math.round(y * 100) / 100,
+    x: Math.round(x * scale * 100) / 100,
+    y: Math.round(y * scale * 100) / 100,
     ...(type === 'mouseDown' || type === 'mouseUp'
       ? { button, clickCount }
       : {}),
@@ -245,10 +253,11 @@ function sendWheelEvent(
   // Chromium's injected wheel delta is inverted relative to the public API
   // (negative = scroll down). Flip the sign at the boundary.
   const nativeDeltaY = -deltaY;
+  const scale = inputScales.get(webContents) ?? 1;
   webContents.sendInputEvent({
     type: 'mouseWheel',
-    x: Math.round(x * 100) / 100,
-    y: Math.round(y * 100) / 100,
+    x: Math.round(x * scale * 100) / 100,
+    y: Math.round(y * scale * 100) / 100,
     deltaY: nativeDeltaY,
     wheelTicksY: nativeDeltaY > 0 ? 1 : -1,
     canScroll: true,

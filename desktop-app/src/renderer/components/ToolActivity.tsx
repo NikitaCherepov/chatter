@@ -1,10 +1,13 @@
-import type { ReactNode } from 'react';
+import { ImageInspectionRow } from './ImageInspection';
+import { Loader } from './Loader';
+import { memo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ToolCall } from '../lib/api';
 import { describeToolCall, groupToolActivities, toolValue, type ActivityKind, type ToolActivity as Activity } from '../lib/tool-activity';
 import s from './ToolActivity.module.scss';
 import { AnimatedCollapse, AnimatedDetails } from './AnimatedDisclosure';
 import { CommandAssessmentLine } from './CommandAssessment';
+import { CommandOutput } from './CommandOutput';
 
 const paths: Record<ActivityKind, ReactNode> = {
   search: <><circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 5 5" /></>,
@@ -16,38 +19,64 @@ const paths: Record<ActivityKind, ReactNode> = {
   avatar: <><rect x="3" y="3" width="18" height="18" rx="4" /><path d="M8 9h.01M16 9h.01M8 15q4 4 8 0" /></>,
   tool: <><path d="m14.7 6.3 3 3M3 21l7-7m-2-4a6 6 0 0 1 8-8l-4 4 4 4 4-4a6 6 0 0 1-8 8L5 21H3v-2l7-7" /></>,
 };
-function Icon({ kind }: { kind: ActivityKind }) {
+export function ToolIcon({ kind }: { kind: ActivityKind }) {
   return <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[kind]}</svg>;
 }
 function Chevron() {
   return <svg className={s.chevron} width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="m9 5 7 7-7 7" /></svg>;
 }
-export function ToolActivityCall({ call }: { call: ToolCall }) {
-  return <ActionRow row={describeToolCall(call)} />;
-}
+export const ToolActivityCall = memo(function ToolActivityCall({ call, inspections, active }: {
+  call: ToolCall; inspections?: ToolCall[]; active?: boolean;
+}) {
+  return <ActionRow row={describeToolCall(call)} inspections={inspections} active={active} />;
+});
 
-function ActionRow({ row }: { row: Activity }) {
+function ActionRow({ row, inspections, active }: {
+  row: Activity; inspections?: ToolCall[]; active?: boolean;
+}) {
   const { t } = useTranslation();
+  const { call } = row;
+  if (call.name === 'describe_image' && call.image_views?.length && row.status !== 'error') {
+    return <ImageInspectionRow calls={inspections ?? [call]} active={active ?? !!call.running}
+      details={selected => <ToolDetails call={selected} />} />;
+  }
   const label = t(`toolActivity.names.${row.call.name}`, { defaultValue: row.call.name });
   const failed = row.status === 'error';
-  return <AnimatedDetails className={`${s.action} ${failed ? s.failed : row.confirmed ? s.confirmed : ''}`} summary={<>
-      <Icon kind={row.kind} />
-      <span className={s.label}>{failed ? t('toolActivity.failed', { action: label }) : label}</span>
-      {row.target && <span className={s.target} title={row.target}>{row.target}</span>}
+  const { output_id: outputId, running } = row.call;
+  const details = <ToolDetails call={row.call} />;
+  return <><AnimatedDetails lazy className={`${s.action} ${failed ? s.failed : row.confirmed ? s.confirmed : ''}`}
+    summary={<>
+      <ToolIcon kind={row.kind} />
+      <span className={s.caption}>
+        <span className={s.heading}>
+          <span className={s.label}>{failed ? t('toolActivity.failed', { action: label }) : label}</span>
+          {row.target && <span className={s.target} title={row.target}>{row.target}</span>}
+        </span>
+        {row.description && <span className={s.description}>{row.description}</span>}
+      </span>
       <span className={s.status} title={row.call.running ? undefined : t(`toolActivity.${row.status}`)}>
-        {row.call.running ? <span className={s.spinner} /> : row.status === 'returned' ? '✓' : failed ? '!' : '·'}
+        {row.call.running ? <Loader size={14} /> : row.status === 'returned' ? '✓' : failed ? '!' : '·'}
       </span>
       <Chevron />
     </>}>
-    <div className={s.detail}>
-      <div className={s.rawName}>{row.call.name}</div>
-      <div className={s.detailLabel}>{t('chat.message.arguments')}</div>
-      <pre>{toolValue(row.call.arguments) || '{}'}</pre>
-      <div className={s.detailLabel}>{t('chat.message.result')}</div>
-      {row.call.assessment && <CommandAssessmentLine assessment={row.call.assessment} />}
-      <pre>{toolValue(row.call.result_preview) || t('toolActivity.noResult')}</pre>
-    </div>
-  </AnimatedDetails>;
+    {outputId && !running
+      ? <CommandOutput key={outputId} call={row.call}>{details}</CommandOutput>
+      : details}
+  </AnimatedDetails>
+    {outputId && running && <CommandOutput key={outputId} call={row.call} />}
+  </>;
+}
+
+export function ToolDetails({ call }: { call: ToolCall }) {
+  const { t } = useTranslation();
+  return <div className={s.detail}>
+    <div className={s.rawName}>{call.name}</div>
+    <div className={s.detailLabel}>{t('chat.message.arguments')}</div>
+    <pre>{toolValue(call.arguments) || '{}'}</pre>
+    <div className={s.detailLabel}>{t('chat.message.result')}</div>
+    {call.assessment && <CommandAssessmentLine assessment={call.assessment} />}
+    <pre>{toolValue(call.result_preview) || t(call.running ? 'commandOutput.waiting' : 'toolActivity.noResult')}</pre>
+  </div>;
 }
 
 export function ToolActivity({ calls = [], current, expanded, onToggle }: {
@@ -57,7 +86,7 @@ export function ToolActivity({ calls = [], current, expanded, onToggle }: {
   const { visible, more, internal } = groupToolActivities(calls ?? []);
   if (!current && !calls?.length) return null;
   return <div className={s.activity}>
-    {current && <div className={s.current} role="status"><span className={s.spinner} /><span>{current}</span></div>}
+    {current && <div className={s.current} role="status"><Loader size={14} /><span>{current}</span></div>}
     {visible.map((row, i) => <ActionRow key={row.call.id || `visible-${i}`} row={row} />)}
     {more.length > 0 && <>
       <button type="button" className={s.more} aria-expanded={expanded} onClick={onToggle}>

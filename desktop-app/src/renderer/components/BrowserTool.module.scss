@@ -8,6 +8,20 @@
   background: var(--bg-primary);
 }
 
+.tabBar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  flex: none;
+  padding: 5px 8px 0;
+  font-size: calc(13px * var(--appearance-ui-scale, 1));
+  background: var(--bg-secondary);
+
+  .navButton { flex: none; color: var(--accent-icon); }
+  [aria-current] > svg { color: var(--accent-icon); }
+}
+
 .toolbar {
   display: flex;
   align-items: center;
@@ -31,6 +45,7 @@
   background: transparent;
   font-size: calc(20px * var(--appearance-ui-scale, 1));
   cursor: pointer;
+  transition: color 120ms, background-color 120ms;
 
   &:hover:not(:disabled) {
     background: var(--bg-modal-hover);
@@ -82,6 +97,7 @@
 }
 
 .securityIcon {
+  display: flex;
   flex: 0 0 auto;
   padding-left: calc(10px * var(--appearance-density, 1));
   color: var(--text-hint);
@@ -101,11 +117,29 @@
   font-size: calc(13px * var(--appearance-ui-scale, 1));
 }
 
+.agentView {
+  height: clamp(180px, 52cqh, 680px);
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border-light);
+  border-radius: var(--appearance-radius, 9px);
+  overflow: hidden;
+}
+
+.agentBar {
+  display: flex;
+  align-items: center;
+  background: var(--bg-secondary);
+
+  .pageTitle { flex: 1; min-width: 0; }
+  .navButton { flex: none; width: 30px; height: 26px; }
+}
+
 .pageTitle {
   flex: 0 0 auto;
   overflow: hidden;
   padding: calc(3px * var(--appearance-density, 1)) calc(12px * var(--appearance-density, 1)) calc(5px * var(--appearance-density, 1));
-  color: var(--text-hint);
+  color: var(--text-secondary);
   background: var(--bg-secondary);
   font-size: calc(11px * var(--appearance-ui-scale, 1));
   line-height: 1.2;
@@ -125,6 +159,8 @@
 .placeholder {
   display: grid;
   place-items: center;
+  align-content: center;
+  gap: 12px;
   width: 100%;
   height: 100%;
   color: var(--text-muted);

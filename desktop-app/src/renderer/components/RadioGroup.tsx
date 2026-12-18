@@ -1,4 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
+import { AnimatePresence } from 'framer-motion';
+import { PopoverSurface } from './PopoverSurface';
 import s from './RadioGroup.module.scss';
 
 export type RadioOption = {
@@ -63,8 +65,8 @@ export function RadioGroup({ options, value, onChange, icon, className, layout =
         )}
       </button>
 
-      {open && (
-        <div className={s.dropdown}>
+      <AnimatePresence>{open && (
+        <PopoverSurface className={s.dropdown}>
           {options.map(opt => (
             <label key={opt.value} className={s.option}>
               <span className={`${s.radio} ${opt.value === value ? s.radioChecked : ''}`}>
@@ -84,8 +86,8 @@ export function RadioGroup({ options, value, onChange, icon, className, layout =
               />
             </label>
           ))}
-        </div>
-      )}
+        </PopoverSurface>
+      )}</AnimatePresence>
     </div>
   );
 }

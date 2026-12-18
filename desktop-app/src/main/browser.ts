@@ -1,47 +1,15 @@
-import { app, BrowserWindow, dialog, WebContentsView, type DownloadItem, type Rectangle, type WebContents, type WebFrameMain } from 'electron';
+import { app, BrowserWindow, dialog, WebContentsView, type DownloadItem, type Rectangle, type WebContents, type WebFrameMain, type View } from 'electron';
 import path from 'node:path';
 import { showBrowserCursor, hideBrowserCursor } from './browser-cursor';
 import { BrowserVisualSession } from './browser-visual';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, statfsSync, unlinkSync } from 'node:fs';
 import { copyFile, rename, unlink } from 'node:fs/promises';
-import { click as naturalClick, driftTo, generateTrajectory, pickTargetPoint, planIdleMotion, pressHumanKey, scrollWheel, typeHumanText, type CancellationToken, type MouseEventDispatcher, type Point } from './cursor-input';
+import { click as naturalClick, driftTo, generateTrajectory, pickTargetPoint, planIdleMotion, pressHumanKey, scrollWheel, setBrowserInputScale, typeHumanText, type CancellationToken, type MouseEventDispatcher, type Point } from './cursor-input';
 import { applyBrowserIdentity, buildBrowserIdentity, type BrowserIdentityHandle } from './browser-identity';
 
-export type BrowserState = {
-  url: string;
-  title: string;
-  canGoBack: boolean;
-  canGoForward: boolean;
-  isLoading: boolean;
-  visible: boolean;
-};
-
-export type BrowserControlPayload = {
-  request_id?: string;
-  human_typing?: boolean;
-  action: 'open' | 'read' | 'back' | 'forward' | 'reload' | 'scroll' | 'click' | 'fill' | 'press_key' | 'screenshot' | 'click_coordinates' | 'click_coordinates_batch' | 'check_site_permission' | 'grant_site_permission' | 'resolve_download' | 'youtube_music';
-  snapshot_id?: string;
-  points?: { x: number; y: number }[];
-  x?: number;
-  y?: number;
-  url?: string;
-  ref?: string;
-  text?: string;
-  key?: 'Enter' | 'Space';
-  permission_action?: 'click' | 'fill';
-  origin?: string;
-  expected_origin?: string;
-  mode?: 'viewport' | 'delta' | 'full';
-  direction?: 'up' | 'down';
-  amount?: number;
-  download_id?: string;
-  approved?: boolean;
-  destination?: 'prompt' | 'downloads';
-  music_action?: 'search_and_play' | 'play' | 'pause' | 'toggle_play_pause' | 'next' | 'previous' | 'set_volume' | 'mute' | 'unmute' | 'get_state' | 'show';
-  query?: string;
-  volume?: number;
-};
+import type { BrowserState, BrowserControlPayload } from './browser-types';
+export type { BrowserState, BrowserControlPayload } from './browser-types';
 
 export type ChatterBrowserOptions = {
   homeUrl?: string;
@@ -49,6 +17,9 @@ export type ChatterBrowserOptions = {
   partition?: string;
   backgroundSize?: { width: number; height: number };
   onStateChange?: (state: BrowserState) => void;
+  onFocus?: (layoutOwner: string) => void;
+  onTabUpdate?: () => void;
+  onOpenTab?: (url: string, background: boolean) => void;
   blockDownloads?: boolean;
   blockPrivateNetwork?: boolean;
   clearStorageOnDestroy?: boolean;
@@ -171,6 +142,19 @@ const MAX_BROWSER_FRAMES = 20;
 const BROWSER_WORLD_ID = 1004;
 const DOWNLOAD_CONFIRMATION_TTL_MS = 5 * 60 * 1000;
 const YOUTUBE_MUSIC_ORIGIN = 'https://music.youtube.com';
+// An ad or a preroll may coexist with a paused copy of the track.
+const YOUTUBE_MUSIC_MEDIA = `(() => {
+  const media = Array.from(document.querySelectorAll('video, audio'));
+  const inPlayer = media.filter(el => el.closest('#movie_player, ytmusic-player'));
+  const playing = el => !el.paused && !el.ended;
+  const loaded = el => el.readyState > 0 || el.currentSrc || el.srcObject;
+  return inPlayer.find(playing) || media.find(playing) || inPlayer.find(loaded)
+    || media.find(loaded) || inPlayer[0] || media[0];
+})()`;
+// MediaSession is optional and can still say "none" while the track is playing.
+const YOUTUBE_MUSIC_PLAYBACK_STATE = `(media && (!media.paused || media.readyState > 0)
+  ? (media.paused || media.ended ? 'paused' : 'playing')
+  : navigator.mediaSession?.playbackState || 'none')`;
 const WEB_READER_REDIRECT_WAIT_MS = 12_000;
 const WEB_READER_POLL_INTERVAL_MS = 250;
 const WEB_READER_CHALLENGE_WAIT_MS = 45_000;
@@ -240,7 +224,7 @@ function buildTextDelta(previous: string, current: string): string {
   return delta.length >= current.length * 0.8 ? current : delta;
 }
 
-function normalizeBrowserUrl(value: string): string {
+export function normalizeBrowserUrl(value: string): string {
   const raw = value.trim();
   if (!raw) return HOME_URL;
 
@@ -328,11 +312,11 @@ function browserAcceptLanguage(): string {
 
 export class ChatterBrowser {
   private host: BrowserWindow;
+  get presentationHost() { return this.host; }
   private readonly view: WebContentsView;
+  private viewParent:View;
   private visible = false;
-  private activeLayoutOwner = '';
-  private nextLayoutOwnerRank = 0;
-  private readonly layoutOwnerRanks = new Map<string, number>();
+  private layout = { owner: '', nextRank: 0, ranks: new Map<string, number>() };
   private snapshotUrl = '';
   private snapshotElements = new Map<string, BrowserElement>();
   private snapshotFrames = new Map<string, BrowserFrameSnapshot>();
@@ -395,7 +379,8 @@ export class ChatterBrowser {
   private readonly blockPrivateNetwork: boolean;
   private readonly clearStorageOnDestroy: boolean;
 
-  constructor(host: BrowserWindow, options: ChatterBrowserOptions = {}) {
+  readonly id: number;
+  constructor(host: BrowserWindow, private readonly options: ChatterBrowserOptions = {}) {
     this.host = host;
     this.homeUrl = options.homeUrl || HOME_URL;
     this.stateChannel = options.stateChannel || 'browser:state';
@@ -417,6 +402,7 @@ export class ChatterBrowser {
     });
 
     host.contentView.addChildView(this.view);
+    this.viewParent=host.contentView;
     if (options.backgroundSize) {
       this.view.setBounds({
         x: 0,
@@ -428,6 +414,11 @@ export class ChatterBrowser {
     this.view.setVisible(false);
 
     const contents = this.view.webContents;
+    this.id = contents.id;
+    contents.on('did-finish-load', () => {
+      if (this.fixedViewport && this.surfaceBounds) this.fitViewport(this.surfaceBounds);
+    });
+    contents.on('focus', () => options.onFocus?.(this.layout.owner));
     const browserSession = contents.session;
 
     const defaultUA = browserSession.getUserAgent();
@@ -464,8 +455,11 @@ export class ChatterBrowser {
       });
     }
 
-    contents.setWindowOpenHandler(({ url }) => {
-      if (isAllowedRemoteUrl(url, this.blockPrivateNetwork)) void contents.loadURL(url);
+    contents.setWindowOpenHandler(({ url, disposition }) => {
+      if (isAllowedRemoteUrl(url, this.blockPrivateNetwork)) {
+        if (options.onOpenTab) options.onOpenTab(url, disposition === 'background-tab');
+        else void contents.loadURL(url);
+      }
       return { action: 'deny' };
     });
     contents.on('will-navigate', (event, url) => {
@@ -482,6 +476,12 @@ export class ChatterBrowser {
       this.emitState();
     });
     contents.on('did-navigate', () => {
+      // The bootstrap document is not a page the user visited.
+      if (options.onTabUpdate) this.syncViewVisibility();
+      const history = contents.navigationHistory;
+      if (options.onTabUpdate && history.getActiveIndex() > 0 && history.getEntryAtIndex(0)?.url === 'about:blank') {
+        history.removeEntryAtIndex(0);
+      }
       this.visualSession?.clear();
       this.abortInteraction();
       this.clearSnapshot();
@@ -516,6 +516,7 @@ export class ChatterBrowser {
       this.cancelPendingDownload(downloadId, 'browser_destroyed');
     }
     this.visible = false;
+    if (!this.host.isDestroyed()) this.viewParent.removeChildView(this.view);
     if (!this.view.webContents.isDestroyed()) this.view.webContents.close();
     // Detach the identity override debugger only after the oopif world teardown
     // above has been kicked off; after close() this is a defensive no-op.
@@ -523,17 +524,122 @@ export class ChatterBrowser {
     this.identity = null;
   }
 
-  private attachToHost(host: BrowserWindow): void {
-    if (host === this.host || host.isDestroyed()) return;
-    if (!this.host.isDestroyed()) this.host.contentView.removeChildView(this.view);
-    host.contentView.addChildView(this.view);
-    this.host = host;
+  private attachToHost(host:BrowserWindow,parent:View=host.contentView):void{
+    if(host.isDestroyed()||host===this.host&&this.viewParent===parent)return;
+    if(!this.host.isDestroyed())this.viewParent.removeChildView(this.view);
+    parent.addChildView(this.view);this.host=host;this.viewParent=parent;
+  }
+  releaseSurface(parent:View,host:BrowserWindow){if(this.viewParent===parent)this.moveToHost(host);}
+  placeSurface(host:BrowserWindow,parent:View,bounds:Rectangle,ownerId:string,visible:boolean){
+    this.setVisible(visible,undefined,ownerId,host,parent);
+    if(this.layout.owner===ownerId&&visible)this.fitViewport(bounds);
   }
 
   moveToHost(host: BrowserWindow): void {
     this.visible = false;
     this.view.setVisible(false);
     this.attachToHost(host);
+    this.fitBackground();
+  }
+
+  // Layout ownership belongs to the panel, including when a theme clips it
+  // or the panel has moved to an external window. Bounds are already in DIP.
+  takeSurfaceFrom(previous: ChatterBrowser, mainWindow: BrowserWindow, keepInput = false): void {
+    const { host, viewParent, visible } = previous;
+    const bounds = previous.fixedViewport && previous.surfaceBounds || previous.view.getBounds();
+    this.layout = previous.layout;
+    previous.layout = { owner: '', nextRank: 0, ranks: new Map() };
+    if (!keepInput) {
+      if (previous.inputRequest) previous.inputRequest.token.cancelled = true;
+      previous.abortInteraction();
+      previous.visualSession?.clear();
+    }
+    previous.moveToHost(mainWindow);
+    this.fitViewport(bounds);
+    this.setVisible(visible, undefined, undefined, host, viewParent);
+  }
+
+  private fixedViewport?: Electron.Size;
+  private surfaceBounds?: Rectangle;
+
+  // Both docking and hidden captures can span a compositor resize. Retry a
+  // fresh, validated frame on the same page, never reuse stale coordinates.
+  private async captureStablePage(visual: BrowserVisualSession, container?: BrowserWindow) {
+    const { webContents } = this.view;
+    const url = webContents.getURL();
+    for (let i = 0; i < 12; i++) {
+      if (container || i) await new Promise(resolve => setTimeout(resolve, 40));
+      if (webContents.isDestroyed() || webContents.getURL() !== url) throw Error('browser_changed_during_screenshot');
+      if (container && !container.contentView.children.includes(this.view)) break;
+      try { return await visual.capture(); }
+      catch (e) {
+        if (i === 11 || !/UnknownVizError|surface|browser_screenshot_empty|browser_changed_during_screenshot/i.test(String(e))) throw e;
+      }
+    }
+    throw Error('browser_screenshot_empty');
+  }
+
+  // Hidden native child views may have no compositor surface. Give the same
+  // document a non-interactive surface just for the duration of a capture.
+  private async captureHiddenPage(visual: BrowserVisualSession) {
+    const bounds = this.view.getBounds();
+    const { webContents } = this.view;
+    const container = new BrowserWindow({
+      show: false, frame: false, opacity: 0, skipTaskbar: true, focusable: false,
+      width: bounds.width, height: bounds.height, webPreferences: { sandbox: true },
+    });
+    try {
+      // Some platforms don't implement window opacity. Never flash the
+      // page on screen there, even if capturePage has to report no frame.
+      if (container.getOpacity() !== 0) return await visual.capture();
+      container.setIgnoreMouseEvents(true);
+      container.contentView.addChildView(this.view);
+      this.view.setBounds({ ...bounds, x: 0, y: 0 });
+      this.view.setVisible(true);
+      container.showInactive();
+      return await this.captureStablePage(visual, container);
+    } finally {
+      if (!webContents.isDestroyed() && !this.host.isDestroyed() && container.contentView.children.includes(this.view)) {
+        this.view.setVisible(false);
+        this.viewParent.addChildView(this.view);
+        this.view.setBounds(bounds);
+        this.syncViewVisibility();
+      }
+      container.destroy();
+    }
+  }
+
+  setViewport(size?: Electron.Size) {
+    this.fixedViewport = size;
+    if (this.visible && this.surfaceBounds) this.fitViewport(this.surfaceBounds);
+    else this.fitBackground();
+  }
+
+  private fitBackground() {
+    if (this.fixedViewport) this.fitViewport({ x: 0, y: 0, ...this.fixedViewport });
+  }
+
+  private fitViewport(bounds: Rectangle) {
+    this.surfaceBounds = bounds;
+    const size = this.fixedViewport;
+    if (!size) {
+      this.view.setBounds(bounds);
+      return;
+    }
+    const scale = Math.min(1, bounds.width / size.width, bounds.height / size.height);
+    if (!(scale > 0)) return;
+    const width = Math.ceil(size.width * scale), height = Math.ceil(size.height * scale);
+    this.view.setBounds({ x: bounds.x + Math.floor((bounds.width - width) / 2),
+      y: bounds.y + Math.floor((bounds.height - height) / 2), width, height });
+    const contents = this.view.webContents;
+    if (!contents.getURL() || contents.isLoadingMainFrame()) return;
+    contents.enableDeviceEmulation({ screenPosition: 'desktop', screenSize: size,
+      viewPosition: { x: 0, y: 0 }, viewSize: size, deviceScaleFactor: 0, scale });
+    setBrowserInputScale(contents, scale);
+  }
+
+  ownsDownload(id: string): boolean {
+    return this.pendingDownloads.has(id);
   }
 
   async capturePreview(width = 192, height = 192): Promise<string | null> {
@@ -575,9 +681,11 @@ export class ChatterBrowser {
 
   getState(): BrowserState {
     const contents = this.view.webContents;
+    const url = contents.isDestroyed() ? '' : contents.getURL();
+    const blankTab = this.options.onTabUpdate && url === 'about:blank';
     return {
-      url: contents.isDestroyed() ? '' : contents.getURL(),
-      title: contents.isDestroyed() ? '' : contents.getTitle(),
+      url: blankTab ? '' : url,
+      title: !url || blankTab ? '' : contents.getTitle(),
       canGoBack: !contents.isDestroyed() && contents.navigationHistory.canGoBack(),
       canGoForward: !contents.isDestroyed() && contents.navigationHistory.canGoForward(),
       // Background ads and analytics can keep Chromium's raw loading flag
@@ -587,30 +695,31 @@ export class ChatterBrowser {
     };
   }
 
-  setVisible(visible: boolean, bounds?: Rectangle, ownerId?: string, host?: BrowserWindow): BrowserState {
+  setVisible(visible: boolean, bounds?: Rectangle, ownerId?: string, host?: BrowserWindow,parent?:View): BrowserState {
     const owner = `${ownerId || ''}`.trim();
     if (owner) {
-      let rank = this.layoutOwnerRanks.get(owner);
+      let rank = this.layout.ranks.get(owner);
       if (rank === undefined) {
-        rank = ++this.nextLayoutOwnerRank;
-        this.layoutOwnerRanks.set(owner, rank);
+        rank = ++this.layout.nextRank;
+        this.layout.ranks.set(owner, rank);
       }
 
-      const activeRank = this.layoutOwnerRanks.get(this.activeLayoutOwner) || 0;
+      const activeRank = this.layout.ranks.get(this.layout.owner) || 0;
       if (visible && rank < activeRank) return this.getState();
       if (!visible) {
-        this.layoutOwnerRanks.delete(owner);
-        if (this.activeLayoutOwner !== owner) return this.getState();
-        this.activeLayoutOwner = '';
+        this.layout.ranks.delete(owner);
+        if (this.layout.owner !== owner) return this.getState();
+        this.layout.owner = '';
       } else {
-        this.activeLayoutOwner = owner;
+        this.layout.owner = owner;
       }
     }
 
-    if (visible && host) this.attachToHost(host);
+    if (visible && host) this.attachToHost(host,parent);
     this.visible = visible;
     if (bounds) this.setBounds(bounds);
-    this.view.setVisible(visible);
+    if (!visible) this.fitBackground();
+    this.syncViewVisibility();
     if (
       visible
       && !this.explicitNavigationRequested
@@ -624,7 +733,7 @@ export class ChatterBrowser {
       // The first load must happen after the CDP UA/client-hints override,
       // otherwise the very first request leaks the raw Electron fingerprint.
       const initialNavigation = this.identityReady.catch(() => {}).then(() => {
-        if (this.view.webContents.isDestroyed()) return undefined;
+        if (this.explicitNavigationRequested || this.view.webContents.isDestroyed()) return undefined;
         return this.view.webContents.loadURL(this.homeUrl);
       }).catch((error) => {
         if (!isAbortedNavigationError(error)) console.error('[browser] initial navigation failed:', error);
@@ -647,7 +756,7 @@ export class ChatterBrowser {
     const y = Math.max(0, Math.min(Math.floor((Number(bounds?.y) || 0) * zoomFactor), windowBounds.height - 1));
     const width = Math.max(1, Math.min(Math.floor((Number(bounds?.width) || 1) * zoomFactor), windowBounds.width - x));
     const height = Math.max(1, Math.min(Math.floor((Number(bounds?.height) || 1) * zoomFactor), windowBounds.height - y));
-    this.view.setBounds({ x, y, width, height });
+    this.fitViewport({ x, y, width, height });
   }
 
   private async performNaturalScroll(direction: -1 | 1, requestedAmount: number): Promise<{
@@ -696,11 +805,11 @@ export class ChatterBrowser {
     const tick = async () => {
       this.idleDriftTimer = null;
       const contents = this.view.webContents;
-      if (contents.isDestroyed()) return;
+      if (!contents || contents.isDestroyed()) return;
       let delay = 3000 + Math.random() * 5000;
-      if (!this.interactionInProgress && !this.clickToken && !this.googleAiInProgress) {
+      if ((!this.options.onTabUpdate || this.visible) && !this.interactionInProgress && !this.clickToken && !this.googleAiInProgress) {
         try {
-          const bounds = this.view.getBounds();
+          const bounds = this.fixedViewport ?? this.view.getBounds();
           if (bounds.width > 1 && bounds.height > 1) {
             const plan = planIdleMotion(this.cursorPos, bounds);
             delay = plan.pauseMs;
@@ -710,7 +819,8 @@ export class ChatterBrowser {
           // The view may be mid-teardown; the next tick re-checks liveness.
         }
       }
-      if (!this.view.webContents.isDestroyed()) scheduleNext(delay);
+      // The view can lose its webContents while an idle movement is in flight.
+      if (!contents.isDestroyed()) scheduleNext(delay);
     };
     scheduleNext(3000 + Math.random() * 5000);
   }
@@ -774,7 +884,8 @@ export class ChatterBrowser {
     const visual = this.visualSession ??= new BrowserVisualSession(contents, code => this.executeInBrowserWorld(code), () => this.visible);
     if (action === 'screenshot') {
       if (this.interactionInProgress) throw new Error('browser_interaction_in_progress');
-      return visual.capture();
+      if (this.visible && this.host.isVisible() && !this.host.isMinimized()) return this.captureStablePage(visual);
+      return this.captureHiddenPage(visual);
     }
     if (action === 'click_coordinates' || action === 'click_coordinates_batch') {
       if (this.interactionInProgress) throw new Error('browser_interaction_in_progress');
@@ -1854,6 +1965,16 @@ export class ChatterBrowser {
       throw new Error('youtube_music_action_required');
     }
 
+    // A status check must not stop navigation or disturb an ongoing player action.
+    if (musicAction === 'get_state') {
+      if (this.view.webContents.isCrashed()) throw new Error('youtube_music_renderer_crashed');
+      if (!this.isYouTubeMusicPage()) {
+        if (this.initialNavigationPromise) return { status: 'loading', action: musicAction };
+        throw new Error('youtube_music_not_open');
+      }
+      return { status: 'success', action: musicAction, ...(await this.readYouTubeMusicState(true)) };
+    }
+
     if (this.interactionInProgress) this.abortInteraction();
     this.interactionInProgress = true;
     this.explicitNavigationRequested = true;
@@ -1901,54 +2022,91 @@ export class ChatterBrowser {
       if (!this.isYouTubeMusicPage()) {
         throw new Error('youtube_music_not_open');
       }
-      if (musicAction === 'get_state') {
-        return { status: 'success', action: musicAction, ...(await this.readYouTubeMusicState()) };
-      }
 
       if (musicAction === 'set_volume' || musicAction === 'mute' || musicAction === 'unmute') {
         const volume = Number(payload.volume);
         if (musicAction === 'set_volume' && (!Number.isFinite(volume) || volume < 0 || volume > 100)) {
           throw new Error('youtube_music_volume_out_of_range');
         }
+        // YouTube defines these methods in its own JS world. Only send a fixed
+        // player operation there, so the site's volume slider and preference follow.
+        const applied = await this.view.webContents.executeJavaScript(`(() => {
+          if (location.origin !== ${JSON.stringify(YOUTUBE_MUSIC_ORIGIN)}) return false;
+          const player = document.querySelector('#movie_player');
+          const action = ${JSON.stringify(musicAction)};
+          if (action === 'set_volume' && typeof player?.setVolume === 'function') {
+            player.setVolume(${JSON.stringify(Number.isFinite(volume) ? volume : 0)});
+            if (${JSON.stringify(volume > 0)} && typeof player.unMute === 'function') player.unMute();
+          } else if (action === 'mute' && typeof player?.mute === 'function') player.mute();
+          else if (action === 'unmute' && typeof player?.unMute === 'function') player.unMute();
+          else return false;
+          return true;
+        })()`, true).catch(() => false);
+        const matches = (state: Awaited<ReturnType<ChatterBrowser['readYouTubeMusicState']>>) =>
+          musicAction === 'set_volume'
+            ? state.volume_percent === Math.round(volume) && (volume === 0 || state.muted === false)
+            : state.muted === (musicAction === 'mute');
+        if (applied) {
+          await new Promise(resolve => setTimeout(resolve, 100));
+          const state = await this.readYouTubeMusicState();
+          if (matches(state)) return { status: 'success', action: musicAction, ...state };
+        }
+
         const changed = await this.executeInBrowserWorld<boolean>(`(() => {
-          const media = document.querySelector('video, audio');
-          if (!(media instanceof HTMLMediaElement)) return false;
+          if (location.origin !== ${JSON.stringify(YOUTUBE_MUSIC_ORIGIN)}) return false;
+          const media = ${YOUTUBE_MUSIC_MEDIA};
+          if (!media) return false;
           const action = ${JSON.stringify(musicAction)};
           if (action === 'set_volume') {
             media.volume = ${JSON.stringify(Number.isFinite(volume) ? volume / 100 : 0)};
             if (media.volume > 0) media.muted = false;
-          } else {
-            media.muted = action === 'mute';
-          }
+          } else media.muted = action === 'mute';
           return true;
         })()`);
         if (!changed) throw new Error('youtube_music_control_unavailable');
         await new Promise(resolve => setTimeout(resolve, 100));
-        return { status: 'success', action: musicAction, ...(await this.readYouTubeMusicState()) };
+        const state = await this.readYouTubeMusicState();
+        if (!matches(state)) throw new Error('youtube_music_volume_not_applied');
+        return { status: 'success', action: musicAction, ...state };
       }
 
-      const result = await this.executeInBrowserWorld<{ clicked: boolean; already?: boolean; playback_state?: string }>(`(() => {
+      const result = await this.executeInBrowserWorld<{ clicked: boolean; already?: boolean; mediaChanged?: boolean; expected?: string }>(`(() => {
         const action = ${JSON.stringify(musicAction)};
-        const playbackState = navigator.mediaSession?.playbackState || 'none';
+        const media = ${YOUTUBE_MUSIC_MEDIA};
+        const playbackState = ${YOUTUBE_MUSIC_PLAYBACK_STATE};
         const playerBar = document.querySelector('ytmusic-player-bar');
-        if (!playerBar) return { clicked: false, playback_state: playbackState };
-        if (action === 'play' && playbackState === 'playing') return { clicked: false, already: true, playback_state: playbackState };
-        if (action === 'pause' && playbackState === 'paused') return { clicked: false, already: true, playback_state: playbackState };
-        if (action === 'pause' && playbackState === 'none') return { clicked: false, playback_state: playbackState };
+        const expected = action === 'play' ? 'playing' : action === 'pause' ? 'paused'
+          : action === 'toggle_play_pause' && playbackState !== 'none' ? (playbackState === 'playing' ? 'paused' : 'playing') : undefined;
+        if (expected === playbackState) return { clicked: false, already: true };
+        if (action === 'pause' && playbackState === 'none') return { clicked: false };
 
         const selector = action === 'next'
           ? '.next-button'
           : action === 'previous'
             ? '.previous-button'
             : '.play-pause-button';
-        const button = playerBar.querySelector(selector);
-        if (!(button instanceof HTMLElement)) return { clicked: false, playback_state: playbackState };
-        button.click();
-        return { clicked: true, playback_state: playbackState };
+        const button = playerBar?.querySelector(selector);
+        if (button instanceof HTMLElement) {
+          button.click();
+          return { clicked: true, expected };
+        }
+        if (!expected || !media) return { clicked: false };
+        if (expected === 'paused') media.pause();
+        else void media.play().catch(() => {});
+        return { clicked: false, mediaChanged: true, expected };
       })()`);
-      if (!result.clicked && !result.already) throw new Error('youtube_music_control_unavailable');
-      await new Promise(resolve => setTimeout(resolve, 350));
-      return { status: 'success', action: musicAction, ...result, ...(await this.readYouTubeMusicState()) };
+      if (!result.clicked && !result.already && !result.mediaChanged) throw new Error('youtube_music_control_unavailable');
+      if (!result.already) await new Promise(resolve => setTimeout(resolve, 350));
+      let state = await this.readYouTubeMusicState();
+      if (result.expected) {
+        const deadline = Date.now() + 2000;
+        while (state.playback_state !== result.expected && Date.now() < deadline) {
+          await new Promise(resolve => setTimeout(resolve, 150));
+          state = await this.readYouTubeMusicState();
+        }
+        if (state.playback_state !== result.expected) throw new Error('youtube_music_playback_not_applied');
+      }
+      return { status: 'success', action: musicAction, clicked: result.clicked, already: result.already, ...state };
     } finally {
       this.interactionInProgress = false;
     }
@@ -1962,13 +2120,14 @@ export class ChatterBrowser {
     }
   }
 
-  private async readYouTubeMusicState(): Promise<{
+  private async readYouTubeMusicState(inspectIssue = false): Promise<{
     url: string;
     track: string | null;
     artist: string | null;
     album: string | null;
     artwork_url: string | null;
     playback_state: string;
+    playback_issue?: { kind: 'player_error' | 'confirmation_dialog' | 'media_error'; message?: string; code?: number };
     volume_percent: number | null;
     muted: boolean | null;
   }> {
@@ -1981,14 +2140,30 @@ export class ChatterBrowser {
       const playerBar = document.querySelector('ytmusic-player-bar');
       const text = (selector) => playerBar?.querySelector(selector)?.textContent?.trim() || null;
       const artwork = metadata?.artwork;
-      const media = document.querySelector('video, audio');
+      const media = ${YOUTUBE_MUSIC_MEDIA};
+      const readIssue = () => {
+        if (!${inspectIssue} || location.origin !== ${JSON.stringify(YOUTUBE_MUSIC_ORIGIN)}) return;
+        const visibleText = selector => {
+          for (const el of document.querySelectorAll(selector)) {
+            if (!el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) || !el.getClientRects().length) continue;
+            const text = el.innerText?.trim().slice(0, 400);
+            if (text) return text;
+          }
+        };
+        const error = visibleText('.ytp-error-content-wrap, ytmusic-player-error-message-renderer, yt-playability-error-supported-renderers');
+        if (error) return { kind: 'player_error', message: error };
+        const prompt = visibleText('ytmusic-you-there-renderer, yt-confirm-dialog-renderer, ytmusic-confirm-dialog-renderer');
+        if (prompt) return { kind: 'confirmation_dialog', message: prompt };
+        if (media?.error) return { kind: 'media_error', code: media.error.code };
+      };
       return {
         url: location.href,
         track: metadata?.title || text('.title'),
         artist: metadata?.artist || text('.byline'),
         album: metadata?.album || null,
         artwork_url: Array.isArray(artwork) && artwork.length ? artwork[artwork.length - 1]?.src || null : null,
-        playback_state: navigator.mediaSession?.playbackState || 'none',
+        playback_state: ${YOUTUBE_MUSIC_PLAYBACK_STATE},
+        playback_issue: readIssue(),
         volume_percent: media instanceof HTMLMediaElement ? Math.round(media.volume * 100) : null,
         muted: media instanceof HTMLMediaElement ? media.muted : null,
       };
@@ -2067,9 +2242,19 @@ export class ChatterBrowser {
     this.clickToken = null;
   }
 
+  private syncViewVisibility(): void {
+    // Let the renderer show its themed empty tab instead of a white about:blank.
+    const url = this.view.webContents.getURL();
+    this.view.setVisible(this.visible && (!this.options.onTabUpdate || !!url && url !== 'about:blank'));
+  }
+
   private emitState(): void {
+    if (this.options.onTabUpdate) return this.options.onTabUpdate();
+    this.publishState(this.getState());
+  }
+
+  publishState(state: BrowserState): void {
     if (this.host.isDestroyed()) return;
-    const state = this.getState();
     this.host.webContents.send(this.stateChannel, state);
     this.onStateChange?.(state);
   }

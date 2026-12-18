@@ -11,18 +11,21 @@
  */
 
 import { sendToDesktop } from '../ws-clients.js';
+import { stopWatchingConfirmationAbort, watchConfirmationAbort } from './confirmation-abort.js';
 
-export type PendingActionKind = 'mcp_action' | 'pc_command' | 'file_action' | 'webcam_capture' | 'browser_action' | 'browser_download';
+export type PendingActionKind = 'mcp_action' | 'pc_command' | 'file_action' | 'screen_capture' | 'webcam_capture' | 'browser_action' | 'browser_download';
 
 type ExecutePayload = {
   ipcType: 'execute_commands';
-  ipcPayload: { commands: string[]; background?: boolean };
+  ipcPayload: { commands: string[]; background?: boolean; output_id?: string };
 };
 
 type FileActionPayload = {
   ipcType: 'read_file' | 'write_file' | 'edit_file_lines' | 'search_file_keywords';
-  ipcPayload: { file_path: string; start_line?: number; max_lines?: number; line_numbers?: boolean; content?: string; mode?: 'overwrite' | 'append'; end_line?: number; new_content?: string; expected_content?: string; expected_file_version?: string; query?: string; max_matches?: number };
+  ipcPayload: { file_path: string; format?: 'image'; start_line?: number; max_lines?: number; line_numbers?: boolean; content?: string; mode?: 'overwrite' | 'append'; end_line?: number; new_content?: string; expected_content?: string; expected_file_version?: string; query?: string; max_matches?: number };
 };
+
+type ScreenCapturePayload = { ipcType: 'capture_screen'; ipcPayload: Record<string, never> };
 
 type WebcamCapturePayload = {
   ipcType: 'capture_webcam';
@@ -32,7 +35,12 @@ type WebcamCapturePayload = {
 type BrowserActionPayload = {
   ipcType: 'browser_control';
   ipcPayload: {
-    action: 'open' | 'click' | 'click_coordinates' | 'click_coordinates_batch' | 'fill' | 'press_key' | 'resolve_download';
+    agent?: { key: string; chatId?: number; name?: string; callId: string };
+    viewport?: { width: number; height: number };
+    placement?: string;
+    shared_preview?: boolean;
+    tab_id?: number;
+    action: 'open' | 'new_tab' | 'close_tab' | 'click' | 'click_coordinates' | 'click_coordinates_batch' | 'fill' | 'press_key' | 'resolve_download';
     url?: string;
     ref?: string;
     text?: string;
@@ -50,10 +58,11 @@ type BrowserActionPayload = {
 };
 
 type McpActionPayload={ipcType:'mcp';ipcPayload:{connection_id?:number;operation:'tool'|'resource'|'install'|'install_config'|'authorize'|'config_read'|'config_update';target:string;arguments:unknown}};
-type ActionPayload = McpActionPayload | ExecutePayload | FileActionPayload | WebcamCapturePayload | BrowserActionPayload;
+type ActionPayload = McpActionPayload | ExecutePayload | FileActionPayload | ScreenCapturePayload | WebcamCapturePayload | BrowserActionPayload;
 
 export type PendingPcCommandConfirmation = {
   userId: number;
+  signal?: AbortSignal;
   /** What kind of action this confirmation represents. */
   kind: PendingActionKind;
   /** Human-readable label for logs (command text, file path, etc.). */
@@ -86,8 +95,10 @@ const notifyIfUserHasNoPending = (userId: number) => {
   for (const resolve of waiters) resolve();
 };
 
-export const registerPendingPcConfirmation = (id: string, pending: PendingPcCommandConfirmation) => {
+export const registerPendingPcConfirmation = (id: string, pending: PendingPcCommandConfirmation, signal?: AbortSignal) => {
+  pending.signal = signal;
   pendingConfirmations.set(id, pending);
+  watchConfirmationAbort(id, pending, signal, deletePendingPcConfirmation);
 };
 
 export const getPendingPcConfirmation = (id: string): PendingPcCommandConfirmation | undefined => {
@@ -97,7 +108,10 @@ export const getPendingPcConfirmation = (id: string): PendingPcCommandConfirmati
 export const deletePendingPcConfirmation = (id: string): boolean => {
   const pending = pendingConfirmations.get(id);
   const deleted = pendingConfirmations.delete(id);
-  if (deleted && pending) notifyIfUserHasNoPending(pending.userId);
+  if (deleted && pending) {
+    stopWatchingConfirmationAbort(pending);
+    notifyIfUserHasNoPending(pending.userId);
+  }
   return deleted;
 };
 
@@ -119,14 +133,13 @@ const cleanupTimer=setInterval(() => {
   for (const [id, pending] of pendingConfirmations) {
     if (now - pending.createdAt > 5 * 60 * 1000) {
       pending.reject(new Error('confirmation_expired'));
-      pendingConfirmations.delete(id);
+      deletePendingPcConfirmation(id);
       pending.onExpired?.();
       sendToDesktop(pending.userId, {
         type: 'desktop_action',
         action: 'confirmation_resolved',
         value: { confirmation_id: id, status: 'expired' },
       });
-      notifyIfUserHasNoPending(pending.userId);
     }
   }
 }, 30_000);

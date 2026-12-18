@@ -1,3 +1,9 @@
+import type { UserRecord } from '../types.js';
+
+export function parseFeatureFlags(user: UserRecord): Record<string, boolean> {
+  try { return JSON.parse(user.feature_flags || '{}'); } catch { return {}; }
+}
+
 export type ToolRestrictionFlags = {
   disable_memory_write?: boolean;
   disable_pc_control_lite?: boolean;

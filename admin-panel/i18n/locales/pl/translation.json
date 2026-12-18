@@ -1019,7 +1019,14 @@
     "revoked": "unieważniony",
     "revoke": "Unieważnij",
     "confirmRevoke": "Unieważnić klucz «{{name}}»?",
-    "keyCreated": "Klucz utworzony. Pełna wartość jest wyświetlana tylko teraz.",
+    "keyCreated": "Utworzono klucz.",
+    "copyKey": "Kopiuj klucz",
+    "keyCopied": "Skopiowano klucz.",
+    "link": "Link do połączenia",
+    "copyFailed": "Schowek niedostępny. Zaznacz wartość i skopiuj ją ręcznie.",
+    "unavailable": "Nie udało się pobrać klucza. Sprawdź jego stan i szyfrowanie serwera.",
+    "legacy": "Kopiowanie będzie możliwe po następnym połączeniu z tym kluczem.",
+    "noCopy": "Serwer nie przechowuje kopii. Zapisz link podczas tworzenia klucza.",
     "keyRevoked": "Klucz unieważniony. JWT wydane przez niego nie są już ważne.",
     "emptyState": "Brak kluczy. Stare logowanie pozostaje dostępne do czasu utworzenia pierwszego klucza.",
     "error": "Błąd: {{message}}"
@@ -1077,6 +1084,15 @@
     "webReaderLabel": "Odczyty stron bez przeglądarki na miesiąc",
     "maxPromptLengthLabel": "Maks. długość niestandardowego promptu (znaki)",
     "maxPromptLengthHint": "0 = niestandardowe prompty są zablokowane dla tego planu."
+  },
+  "themes": {
+    "title": "Motywy",
+    "subtitle": "Ustawienia motywów dla wszystkich użytkowników serwera",
+    "sessions": "Sesje sieciowe",
+    "description": "Po wyłączeniu tej opcji serwer przestanie wykonywać reguły gier i pozostałą logikę motywów. Postępy zostaną zachowane, a zwykła synchronizacja będzie działać dalej.",
+    "allow": "Zezwalaj na wykonywanie logiki motywów na serwerze",
+    "retry": "Nie udało się wczytać ustawienia. Ponów próbę",
+    "saveError": "Nie udało się zapisać ustawienia. Spróbuj ponownie."
   },
   "nav": {
     "overview": "Przegląd",

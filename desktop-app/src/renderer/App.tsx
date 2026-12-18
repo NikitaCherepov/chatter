@@ -1,7 +1,9 @@
+import { Loader } from './components/Loader';
+import { RendererRecoveryProvider, useRendererRecovery } from './components/RendererRecovery';
 import { AppearanceController } from './components/AppearanceController';
 import React, { useEffect, useRef, useState, useMemo, useCallback } from 'react';
 import { HashRouter, Routes, Route, Navigate } from 'react-router-dom';
-import { Toaster } from 'sonner';
+import { NotificationHost } from './components/NotificationHost';
 import { AnimatePresence } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 import { AuthPage } from './pages/AuthPage';
@@ -10,18 +12,20 @@ import { ForcePasswordChangePage } from './pages/ForcePasswordChangePage';
 import { useAuth, AuthProvider } from './lib/auth';
 import * as api from './lib/api';
 import { getUnseenAnnouncements } from './lib/announcements';
-import { UpdateModal } from './components/UpdateModal';
-import { OnboardingModal } from './components/OnboardingModal';
+import { lazyView } from './components/LazyView';
 import { CustomTitleBar } from './components/CustomTitleBar';
 import { getResolvedTheme, THEME_CHANGE_EVENT, type ResolvedTheme } from './lib/theme';
 import s from './App.module.scss';
+
+const UpdateModal = lazyView(() => import('./components/UpdateModal').then(m => m.UpdateModal));
+const OnboardingModal = lazyView(() => import('./components/OnboardingModal').then(m => m.OnboardingModal));
 
 function PrivateRoute({ children }: { children: React.ReactNode }) {
   const { user, initialized } = useAuth();
   const { t } = useTranslation();
 
   if (!initialized) {
-    return <div className={s.loading}>{t('common.loading')}</div>;
+    return <div className={s.loading}><Loader inline>{t('common.loading')}</Loader></div>;
   }
 
   if (!user) return <Navigate to="/login" replace />;
@@ -35,7 +39,7 @@ function PublicRoute({ children }: { children: React.ReactNode }) {
   const { t } = useTranslation();
 
   if (!initialized) {
-    return <div className={s.loading}>{t('common.loading')}</div>;
+    return <div className={s.loading}><Loader inline>{t('common.loading')}</Loader></div>;
   }
 
   return user ? <Navigate to="/chat" replace /> : <>{children}</>;
@@ -46,7 +50,7 @@ function ChangePasswordRoute() {
   const { t } = useTranslation();
 
   if (!initialized) {
-    return <div className={s.loading}>{t('common.loading')}</div>;
+    return <div className={s.loading}><Loader inline>{t('common.loading')}</Loader></div>;
   }
   if (!user) return <Navigate to="/login" replace />;
   if (!user.must_change_password) return <Navigate to="/chat" replace />;
@@ -54,6 +58,10 @@ function ChangePasswordRoute() {
 }
 
 export function App() {
+  return <AuthProvider><RendererRecoveryProvider><AppContent /></RendererRecoveryProvider></AuthProvider>;
+}
+function AppContent() {
+  const recovery = useRendererRecovery();
   const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>(() => getResolvedTheme());
 
   useEffect(() => {
@@ -65,8 +73,9 @@ export function App() {
   }, []);
 
   return (
-    <AuthProvider>
-      <AppearanceController />
+    <>
+      <NativeWidgetSession ready={recovery.ready} />
+      {recovery.ready && !recovery.safeMode && <AppearanceController />}
       <div className={s.appShell}>
         <CustomTitleBar />
         <div className={s.appContent}>
@@ -97,11 +106,32 @@ export function App() {
           </HashRouter>
         </div>
       </div>
-      <Toaster position="top-right" richColors closeButton offset={52} theme={resolvedTheme} />
+      <NotificationHost theme={resolvedTheme} />
       <AnnouncementOverlay />
       <UpdateListener />
-    </AuthProvider>
+    </>
   );
+}
+
+// Native widgets recover in their own windows, independently of the chat renderer.
+function NativeWidgetSession({ ready }: { ready: boolean }) {
+  const { user, initialized } = useAuth();
+  const scope = user && !user.must_change_password
+    ? JSON.stringify([api.API_BASE, user.id])
+    : null;
+  useEffect(() => {
+    if (initialized && ready) {
+      void window.electronAPI?.syncNativeWidgets?.(scope)?.catch(error => console.warn('Widget session sync failed', error));
+    }
+  }, [initialized, ready, scope]);
+  useEffect(() => {
+    if (initialized && ready && scope) {
+      return api.onRuntimeResourceUpdate(event => {
+        void window.electronAPI?.publishNativeWidgetResource?.(event)?.catch(error => console.warn('Widget resource relay failed', error));
+      });
+    }
+  }, [initialized, ready, scope]);
+  return null;
 }
 
 /** Shows announcements (welcome, feature releases) the user hasn't seen yet.

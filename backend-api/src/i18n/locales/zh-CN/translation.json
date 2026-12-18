@@ -149,7 +149,7 @@
     "priceSwitchDisabled": "未配置自动切换提供商。提供商未更改。"
   },
   "models": {
-    "selectionReset": "所选模型不再可用。Chatter 已将您切换到自动模型选择。"
+    "selectionReset": "所选模型已不可用，已恢复默认设置。"
   },
   "tasks": {
     "emptyInstruction": "空的AI指令 — 任务未执行。",

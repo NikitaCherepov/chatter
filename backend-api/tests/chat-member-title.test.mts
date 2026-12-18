@@ -14,6 +14,7 @@ const {
   moveUserChatToFolder,
 } = await import('../src/services/chats.js');
 const { joinChatRoomByInvite } = await import('../src/services/chat-rooms.js');
+const { getChatModels, listChatModels, setChatModel } = await import('../src/services/chat-models.js');
 
 db.prepare('INSERT INTO users (id, name, language) VALUES (?, ?, ?)').run(101, 'Owner', 'en');
 db.prepare('INSERT INTO users (id, name, language) VALUES (?, ?, ?)').run(202, 'Member', 'en');
@@ -83,5 +84,17 @@ assert.equal(memberCounts.total_count, 3);
 assert.equal(memberCounts.unfiled_count, listUserChats(202, 100, 0, { folderId: null }).length);
 assert.equal(listChatFolders(202, { folderId: memberFolder.id }).total_count, 1);
 assert.equal(listChatFolders(101).folders.find(folder => folder.id === ownerFolderA.id)?.chat_count, 1, 'member moves do not change owner counts');
+
+// Model and reasoning preferences belong to the member, even in a shared chat.
+assert.deepEqual(getChatModels(101, chatId), {});
+setChatModel(101, chatId, 'model_id', 'owner-model');
+setChatModel(202, chatId, 'model_id', null);
+setChatModel(202, chatId, 'reasoning_level', 'high');
+assert.deepEqual(listChatModels(202, new Set()).result, { [chatId]: { model_id: null, reasoning_level: 'high' } });
+assert.deepEqual(setChatModel(202, chatId, 'model_id', undefined), { reasoning_level: 'high' });
+assert.deepEqual(getChatModels(101, chatId), { model_id: 'owner-model' });
+assert.throws(() => setChatModel(303, roomIds[1], 'model_id', null), /chat_not_found/);
+assert.equal(listChatModels(101, new Set()).reset, true);
+assert.deepEqual(getChatModels(101, chatId), {});
 db.close();
-console.log('chat member title and folder count tests passed');
+console.log('chat member title, folder count and model preference tests passed');

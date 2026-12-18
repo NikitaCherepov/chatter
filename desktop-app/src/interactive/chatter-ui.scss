@@ -1,0 +1,51 @@
+.chatter-sortable {
+  display: grid;
+  gap: .4rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  &--grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); }
+  &__item {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: .4rem;
+    min-width: 0;
+    padding: .3rem .6rem .3rem .25rem;
+    border-radius: var(--appearance-radius, 9px);
+    background: var(--bg-bubble, color-mix(in srgb, currentColor 6%, transparent));
+    &[data-dragging] {
+      z-index: 1;
+      box-shadow: 0 5px 16px #0002, 0 0 0 1px var(--accent-icon, currentColor);
+    }
+  }
+  &__body { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  & &__handle {
+    padding: .25rem;
+    min-width: 1.8rem;
+    min-height: 2rem;
+    flex-shrink: 0;
+    touch-action: none;
+    cursor: grab;
+    &:active { cursor: grabbing; }
+    &:disabled { cursor: default; }
+  }
+}
+.chatter-virtual-list { min-width: 0; min-height: 0; max-height: 65vh; overflow-y: auto; }
+.chatter-virtual-list__content, .chatter-virtual-list__content > [data-virtual-row-id] { display: flow-root; }
+.chatter-markdown { min-width: 0; overflow-wrap: anywhere; }
+.chatter-markdown a { color: var(--accent, currentColor); cursor: pointer; }
+.chatter-markdown code { font-family: var(--appearance-code-font, monospace); }
+.chatter-code { border: 1px solid var(--border-light, color-mix(in srgb, currentColor 20%, transparent)); border-radius: var(--appearance-radius, 8px); overflow: hidden; margin: .75em 0; }
+.chatter-code header { display: flex; justify-content: space-between; align-items: center; padding: .35em .75em; background: var(--bg-bubble, color-mix(in srgb, currentColor 8%, transparent)); }
+.chatter-code pre { overflow-x: auto; white-space: pre; padding: .75em; margin: 0; }
+.chatter-message-images { display: flex; gap: 12px; flex-wrap: wrap; }
+.chatter-message-images:empty, .chatter-attachments:empty { display: none; }
+.chatter-message-images figure { margin: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.chatter-message-images img { max-width: min(100%, 560px); max-height: 360px; object-fit: contain; border-radius: var(--appearance-radius, 8px); cursor: zoom-in; }
+.chatter-markdown img { cursor: zoom-in; }
+.chatter-attachments { display: grid; gap: 8px; }
+.chatter-attachment { display: flex; gap: 8px; }
+.chatter-attachment > button:first-child { min-width: 0; display: flex; flex-direction: column; text-align: start; }
+.chatter-attachment span { overflow-wrap: anywhere; }
+.chatter-attachment small { opacity: .7; }

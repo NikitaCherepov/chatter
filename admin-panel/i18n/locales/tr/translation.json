@@ -1004,7 +1004,14 @@
     "revoked": "iptal edildi",
     "revoke": "İptal Et",
     "confirmRevoke": "«{{name}}» anahtarı iptal edilsin mi?",
-    "keyCreated": "Anahtar oluşturuldu. Tam değer yalnızca şimdi gösterilir.",
+    "keyCreated": "Anahtar oluşturuldu.",
+    "copyKey": "Anahtarı kopyala",
+    "keyCopied": "Anahtar kopyalandı.",
+    "link": "Bağlantı adresi",
+    "copyFailed": "Pano kullanılamıyor. Değeri seçip elle kopyalayın.",
+    "unavailable": "Anahtar alınamadı. Durumu ve sunucunun şifreleme ayarlarını kontrol edin.",
+    "legacy": "Bu anahtarla bir sonraki bağlantıdan sonra kopyalayabilirsiniz.",
+    "noCopy": "Sunucu kopya saklamaz. Anahtarı oluştururken bağlantıyı kaydedin.",
     "keyRevoked": "Anahtar iptal edildi. Bu anahtar aracılığıyla verilen JWT'ler artık geçerli değil.",
     "emptyState": "Henüz anahtar yok. İlk anahtar oluşturulana kadar eski giriş kullanılabilir.",
     "error": "Hata: {{message}}"
@@ -1062,6 +1069,15 @@
     "webReaderLabel": "Aylık tarayıcısız sayfa okumaları",
     "maxPromptLengthLabel": "Maks. özel istem uzunluğu (karakter)",
     "maxPromptLengthHint": "0 = bu plan için özel istemler engellenir."
+  },
+  "themes": {
+    "title": "Temalar",
+    "subtitle": "Sunucudaki tüm kullanıcılar için tema ayarları",
+    "sessions": "Ağ oturumları",
+    "description": "Bu seçeneği kapattığınızda sunucu oyun kurallarını ve diğer tema mantığını çalıştırmayı durdurur. İlerleme korunur ve normal eşitleme devam eder.",
+    "allow": "Tema mantığının sunucuda çalışmasına izin ver",
+    "retry": "Ayar yüklenemedi. Yeniden dene",
+    "saveError": "Ayar kaydedilemedi. Lütfen yeniden deneyin."
   },
   "nav": {
     "overview": "Genel Bakış",

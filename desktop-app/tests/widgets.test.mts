@@ -1,0 +1,289 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url),
+  { WidgetStore, widgetStorageId } = require('../src/main/widgets.ts');
+const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'chatter-widgets-'));
+try {
+  const root = path.join(directory, 'projects'),
+    state = path.join(directory, 'state'),
+    store = new WidgetStore(root, state);
+  assert.equal(store.load('account-a').instances.length, 0);
+  assert.equal(store.load('account-a').projects.length, 2);
+  {
+    const project = { ...store.projects.readDraft('clock'), id: 'portable', name: 'Portable' };
+    const source = "throw Error('widget code must only run in a renderer'); export default function App() { return null; }";
+    project.shell.files['App.tsx'] = source;
+    store.projects.writeDraft(project);
+    const folder = path.join(root, '.drafts', 'portable');
+    const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9ZlS8AAAAASUVORK5CYII=', 'base64');
+    fs.mkdirSync(path.join(folder, 'assets'));
+    fs.writeFileSync(path.join(folder, 'assets/pixel.png'), pixel);
+    fs.writeFileSync(path.join(folder, '.env'), 'private');
+    const bundle = store.manage('account-a', { action: 'export-bundle', projectId: 'portable' });
+    const { unzipSync, zipSync } = require('fflate');
+    const entries = unzipSync(bundle);
+    assert(!('.env' in entries));
+    const receiver = new WidgetStore(path.join(directory, 'other-library'), path.join(directory, 'other-state'));
+    const importWidget = (data: Uint8Array) => receiver.manage('b', { action: 'import-bundle', data });
+    const incoming = importWidget(bundle);
+    assert.equal(incoming.projectId, 'portable');
+    assert.equal(receiver.load('b').instances.length, 0);
+    assert.equal(receiver.load('b').profiles.length, 0);
+    assert.equal(receiver.preview('portable').profile.shell.files['App.tsx'], source);
+    const asset = receiver.preview('portable').profile.shell.assets['assets/pixel.png'];
+    assert.deepEqual(Buffer.from(receiver.projects.readAsset(asset).data), pixel);
+    receiver.manage('b', { action: 'install', projectId: 'portable' });
+    const edited = source + ' // unpublished change';
+    fs.writeFileSync(path.join(receiver.directory, '.drafts/portable/App.tsx'), edited);
+    const saved = receiver.manage('b', { action: 'export-bundle', projectId: 'portable' });
+    assert.equal(new TextDecoder().decode(unzipSync(saved)['App.tsx']), source);
+    const second = importWidget(saved);
+    assert.notEqual(second.projectId, 'portable');
+    assert.equal(receiver.preview(second.projectId).profile.name, 'Portable (2)');
+    assert.equal(receiver.preview(importWidget(saved).projectId).profile.name, 'Portable (3)');
+    assert.equal(receiver.preview('portable').profile.shell.files['App.tsx'], edited);
+    assert.equal(receiver.load('b').instances.length, 1);
+    const before = receiver.load('b').projects.length;
+    assert.throws(() => importWidget(zipSync({ ...entries, '../bad': new Uint8Array() })), /appearance_invalid_archive/);
+    assert.throws(() => importWidget(zipSync({ ...entries, 'App.tsx': new TextEncoder().encode('export default {') })), /widget_build_failed/);
+    assert.equal(receiver.load('b').projects.length, before, 'failed imports leave no draft');
+    store.manage('account-a', { action: 'delete-project', projectId: 'portable' });
+    console.log('PASS widget archive: draft and installed exports, portable assets, explicit apply, collisions, invalid archives');
+  }
+  let result = store.manage('account-a', { action: 'install', projectId: 'clock' });
+  const first = result.instances[0];
+  result = store.manage('account-a', { action: 'install', projectId: 'clock' });
+  const second = result.instances[1];
+  assert.notEqual(first.id, second.id);
+  assert.equal(store.load('account-b').instances.length, 0);
+  assert.notEqual(widgetStorageId('account-a', first.id), widgetStorageId('account-b', first.id));
+  assert.throws(() => store.storageId('account-b', first.id), /widget_not_found/);
+  store.manage('account-a', {
+    action: 'layout',
+    id: first.id,
+    patch: { placement: 'top', chrome: 'minimal', x: -100, width: 240 },
+  });
+  store.manage('account-a', {
+    action: 'layout',
+    id: second.id,
+    patch: { placement: 'top', beforeId: first.id },
+  });
+  result = store.load('account-a');
+  assert.equal(result.instances[0].id, second.id);
+  assert.equal(result.instances[1].x, 0);
+  assert.equal(result.instances[1].chrome, 'minimal');
+  assert.throws(
+    () => store.manage('account-a', { action: 'layout', id: first.id, patch: { width: NaN } }),
+    /widget_invalid_layout/,
+  );
+  const before = result.profiles.find((p: any) => p.id === 'clock').revision;
+  const file = path.join(root, '.drafts', 'clock', 'App.tsx');
+  fs.writeFileSync(file, 'export default function App( {');
+  assert.throws(
+    () => store.manage('account-a', { action: 'install', projectId: 'clock', updateOnly: true }),
+    /widget_build_failed/,
+  );
+  assert.equal(
+    store.load('account-a').profiles.find((p: any) => p.id === 'clock').revision,
+    before,
+    'invalid update keeps the installed version',
+  );
+  const watch = () => {
+    let close: () => void;
+    return new Promise<void>((resolve, reject) => {
+      const timeout = setTimeout(() => {
+        close();
+        reject(Error('Widget change was not delivered'));
+      }, 5_000);
+      close = store.watch(() => {
+        clearTimeout(timeout);
+        close();
+        resolve();
+      });
+    });
+  };
+  const layouts = result.instances;
+  const beforeFix = watch();
+  fs.writeFileSync(file, 'export default function App() { return null; } // valid update');
+  await beforeFix;
+  assert.equal(store.load('account-a').profiles[0].revision, before, 'valid edits remain a draft');
+  assert.equal(store.load('account-a').projects.find((item: any) => item.id === 'clock').pending, true);
+  const preview = store.manage('account-a', { action: 'preview', projectId: 'clock' });
+  assert.match(preview.profile.shell.files['App.tsx'], /valid update/);
+  assert.equal(store.load('account-a').profiles[0].revision, before, 'preview never publishes');
+  assert.throws(() => store.manage('account-a', { action: 'apply', projectId: 'clock', version: 'old' }), /widget_draft_changed/);
+  const revised = store.manage('account-a', { action: 'apply', projectId: 'clock', version: preview.version });
+  assert.equal(revised.profiles[0].revision, before + 1);
+  assert.equal(revised.projects.find((item: any) => item.id === 'clock').pending, false);
+  assert.match(revised.profiles[0].shell.files['App.tsx'], /valid update/);
+  assert.deepEqual(revised.instances, layouts, 'updates keep each instance and its layout');
+  assert.equal(store.storageId('account-a', first.id), widgetStorageId('account-a', first.id));
+  const unchanged = watch();
+  fs.writeFileSync(file, revised.profiles[0].shell.files['App.tsx']);
+  await unchanged;
+  assert.equal(store.load('account-a').profiles[0].revision, before + 1, 'same content does not republish');
+  const invalid = watch();
+  fs.writeFileSync(file, 'export default function App( {');
+  await invalid;
+  assert.equal(store.load('account-a').profiles[0].revision, before + 1);
+  assert.match(store.load('account-a').projects.find((item: any) => item.id === 'clock').error, /widget_build_failed/);
+  fs.writeFileSync(file, 'export default function App() { return null; } // closed app');
+  const clockDir = path.dirname(file);
+  fs.writeFileSync(path.join(clockDir, 'ai-sdk.d.ts'), '// obsolete generated declarations');
+  fs.writeFileSync(path.join(clockDir, 'author.d.ts'), 'export type Local = number;');
+  const restored = new WidgetStore(root, state);
+  assert.equal(fs.readFileSync(path.join(clockDir, 'ai-sdk.d.ts'), 'utf8'), fs.readFileSync(path.join(root, 'ai-sdk.d.ts'), 'utf8'));
+  assert.equal(fs.readFileSync(path.join(clockDir, 'author.d.ts'), 'utf8'), 'export type Local = number;');
+  assert.equal(restored.load('account-a').profiles[0].revision, before + 1, 'startup keeps last applied version');
+  assert.match(restored.load('account-a').profiles[0].shell.files['App.tsx'], /valid update/);
+  const stale = restored.preview('clock');
+  fs.writeFileSync(file, 'export default function App() { return null; } // newer than preview');
+  assert.throws(() => restored.manage('account-a', { action: 'apply', projectId: 'clock', version: stale.version }), /widget_draft_changed/);
+  assert.equal(restored.load('account-a').profiles[0].revision, before + 1, 'stale apply keeps active snapshot');
+  const latest = restored.preview('clock');
+  const applied = restored.manage('account-a', { action: 'apply', projectId: 'clock', version: latest.version });
+  assert.equal(applied.profiles[0].revision, before + 2);
+  assert.equal(applied.instances.length, layouts.length, 'applying an update does not add an instance');
+  assert.deepEqual(applied.instances, layouts, 'apply preserves instance geometry and identity');
+  assert.equal(restored.load('account-a').profiles.length, 1, 'watching leaves new draft projects uninstalled');
+  assert.equal(restored.load('account-a').instances[0].id, second.id, 'layout survives restart');
+  restored.manage('account-a', { action: 'remove', id: first.id });
+  assert.equal(restored.load('account-a').instances.length, 1);
+  assert.equal(restored.load('account-a').profiles.length, 1, 'remove instance keeps project');
+  const docs = restored.manage('account-a', { action: 'docs' });
+  assert(!('profiles' in docs.workspace), 'discovery returns metadata, not entire source files');
+  assert.match(docs.readme, /docs\/runtime-tools.md/);
+  const [manifest, source] = Array.from(
+    docs.readme.matchAll(/\`\`\`(?:json|tsx)\n([\s\S]*?)\n\`\`\`/g),
+    (match: RegExpMatchArray) => match[1],
+  );
+  const starter = JSON.parse(manifest);
+  restored.projects.writeDraft({
+    ...starter,
+    shell: { ...starter.shell, files: { 'App.tsx': source } },
+  });
+  const initial = restored.preview(starter.id);
+  const fromGuide = restored.manage('starter', { action: 'apply', projectId: starter.id, version: initial.version });
+  assert.equal(fromGuide.instances.length, 1, 'applying a new project creates its first instance');
+  assert.equal(fromGuide.instances[0].sizing, 'fixed');
+  assert.equal(fromGuide.instances[0].width, 320);
+  restored.projects.writeDraft({ ...starter, id:'preview-mini', shell:{ ...starter.shell, files:{'App.tsx':source} } });
+  const miniDraft = restored.preview('preview-mini');
+  const miniInstance = restored.manage('mini-preview',{action:'apply',projectId:'preview-mini',version:miniDraft.version,
+    initialLayout:{shape:'mini',width:96,height:72}}).instances[0];
+  assert.deepEqual([miniInstance.width,miniInstance.height,miniInstance.shape,miniInstance.sizing],[96,72,'mini','fixed']);
+  const sameMini = restored.manage('mini-preview',{action:'apply',projectId:'preview-mini',version:miniDraft.version,
+    initialLayout:{shape:'auto',width:900,height:600}}).instances[0];
+  assert.deepEqual(sameMini,miniInstance,'preview testing does not change geometry of installed instances');
+  const aiExample = Array.from(docs.readme.matchAll(/```tsx\n([\s\S]*?)\n```/g), (match: RegExpMatchArray) => match[1])
+    .find(source => source.includes('agent.run('));
+  assert.ok(aiExample, 'widget guide includes a complete agent example');
+  restored.projects.writeDraft({
+    ...starter,
+    id: 'example-agent',
+    name: 'Writing exercise',
+    shell: { ...starter.shell, files: { 'App.tsx': aiExample } },
+  });
+  assert.equal(restored.manage('agent-starter', { action: 'install', projectId: 'example-agent' }).instances.length, 1);
+  const taskResultExample = Array.from(docs.readme.matchAll(/```tsx\n([\s\S]*?)\n```/g), (match: RegExpMatchArray) => match[1])
+    .find(source => source.includes('get_task_result'));
+  assert.ok(taskResultExample, 'get_widget_docs includes a complete task result component');
+  restored.projects.writeDraft({
+    ...starter,
+    id: 'example-task-result',
+    shell: { ...starter.shell, files: { 'App.tsx': taskResultExample } },
+  });
+  assert.equal(restored.manage('task-result-starter', { action: 'install', projectId: 'example-task-result' }).instances.length, 1);
+  assert.match(docs.readme, /schedule_task/);
+  assert.match(docs.readme, /suggest_widget/);
+  assert.doesNotMatch(docs.readme, /There is currently no built-in widget visual-test/);
+
+
+  assert.match(fs.readFileSync(path.join(root,'docs/runtime-tools.md'),'utf8'), /useToolResource/);
+  assert.throws(() => restored.manage('account-a', { action: 'read-draft', id: '../escape' }));
+  const home = restored.manage('account-b', { action: 'install', projectId: 'smart-home' });
+  assert.equal(home.instances.length, 1, 'smart-home example compiles and installs');
+  const homeSource = home.profiles.find((item: any) => item.id === 'smart-home').shell.files['App.tsx'];
+  assert.match(homeSource, /controls=\{<Select\b/);
+  assert.doesNotMatch(homeSource, /<select\b/);
+  for(const placement of ['composer-left','composer-right','top','desktop','tray','taskbar']){
+    restored.manage('account-a',{action:'layout',id:second.id,patch:{placement}});
+    assert.equal(new WidgetStore(root,state).load('account-a').instances[0].placement,placement,'embedded placements survive restart');
+  }
+  restored.manage('account-a',{action:'layout',id:second.id,patch:{dockPosition:.73}});
+  assert.equal(new WidgetStore(root,state).load('account-a').instances[0].dockPosition,.73,'relative header position survives restart');
+  const {ThemeStorage}=require('../src/main/theme-storage.ts');
+  new ThemeStorage(state).request(widgetStorageId('legacy','layout'),{operation:'set',key:'instances',value:[{...second,placement:'bottom'}]});
+  assert.equal(restored.load('legacy').instances[0].placement,'composer-left','legacy lower strips migrate to an existing composer gutter');
+  const fit = restored.manage('sizing-test', {action:'install',projectId:'smart-home'}).instances[0];
+  assert.equal(fit.sizing,'fixed');
+  assert.equal(fit.shape ?? 'auto', 'auto');
+  restored.manage('sizing-test',{action:'layout',id:fit.id,patch:{shape:'vertical'}});
+  const shaped = new WidgetStore(root,state).load('sizing-test').instances[0];
+  assert.deepEqual(shaped, {...fit, shape:'vertical', width:180, height:120});
+  assert.throws(()=>restored.manage('sizing-test',{action:'layout',id:fit.id,patch:{shape:'round'}}), /widget_invalid_layout/);
+  restored.manage('sizing-test',{action:'layout',id:fit.id,patch:{shape:'auto'}});
+  assert.equal(new WidgetStore(root,state).load('sizing-test').instances[0].shape, 'auto');
+  restored.manage('sizing-test',{action:'layout',id:fit.id,patch:{height:48,sizing:'fixed'}});
+  const fixed = new WidgetStore(root,state).load('sizing-test').instances[0];
+  assert.equal(fixed.sizing,'fixed');assert.equal(fixed.height,48);
+  restored.manage('sizing-test',{action:'layout',id:fit.id,patch:{sizing:'content'}});
+  assert.equal(new WidgetStore(root,state).load('sizing-test').instances[0].sizing,'fixed','legacy content sizing no longer controls geometry');
+  assert.throws(()=>restored.manage('sizing-test',{action:'layout',id:fit.id,patch:{sizing:'invalid'}}));
+  const { WIDGET_PRESETS, resolveWidgetShapeSize } = require('../src/main/widget-shape.ts');
+  assert.equal(WIDGET_PRESETS.length, 4);
+  for (const preset of WIDGET_PRESETS) {
+    const snapshot = restored.manage('sizing-test', {action:'layout',id:fit.id,patch:{shape:preset.shape}});
+    const instance = snapshot.instances.find((item:any)=>item.id===fit.id);
+    assert.deepEqual([instance.width,instance.height],[preset.width,preset.height]);
+    assert.deepEqual(resolveWidgetShapeSize(instance,preset.shape),{width:preset.width,height:preset.height});
+  }
+  assert.deepEqual(resolveWidgetShapeSize({width:1400,height:1000},'auto'),{width:1400,height:1000},'full has no artificial maximum');
+  const custom = restored.manage('sizing-test',{action:'layout',id:fit.id,patch:{shape:'auto',width:740,height:540}}).instances[0];
+  assert.deepEqual([custom.width,custom.height],[740,540]);
+  assert.match(docs.readme,/BEM/);
+  assert.match(docs.readme,/Chatter owns the rectangle/);
+  assert.ok(fs.existsSync(path.join(root,'ui-components.d.ts')));
+  assert.ok(fs.existsSync(path.join(root,'docs/ui-components.md')));
+  const deletionRoot = path.join(directory, 'deletion-projects');
+  const deletionState = path.join(directory, 'deletion-state');
+  const deletions = new WidgetStore(deletionRoot, deletionState);
+  const keptDraft = { ...deletions.projects.readDraft('clock'), id: 'kept', name: 'Keep me' };
+  deletions.projects.writeDraft(keptDraft);
+  const kept = deletions.manage('account-a', { action: 'install', projectId: 'kept' }).instances[0];
+  deletions.manage('account-a', { action: 'install', projectId: 'clock' });
+  const otherAccount = deletions.manage('account-b', { action: 'install', projectId: 'clock' }).instances[0];
+  const deleted = deletions.manage('account-a', { action: 'delete-project', projectId: 'clock' });
+  assert(!deleted.projects.some((item:any) => item.id === 'clock'));
+  assert(!deleted.profiles.some((item:any) => item.id === 'clock'));
+  assert.deepEqual(deleted.instances, [kept], 'deleting a project preserves other widgets');
+  assert.equal(deletions.load('account-b').instances.length, 0, 'global library deletion removes other account instances too');
+  assert.throws(() => deletions.storageId('account-b', otherAccount.id), /widget_not_found/);
+  assert(!fs.existsSync(path.join(deletionRoot, '.drafts/clock')));
+  assert(fs.readdirSync(path.join(deletionRoot, '.trash')).some(file => file.startsWith('clock-')), 'source uses the existing theme trash');
+  const restarted = new WidgetStore(deletionRoot, deletionState);
+  assert(!restarted.load('account-a').projects.some((item:any) => item.id === 'clock'), 'deleted builtins do not reappear after restart');
+  assert.deepEqual(restarted.load('account-a').instances, [kept]);
+  // Draft-only and broken projects must be deletable without compiling or publishing them.
+  restarted.projects.writeDraft({ ...keptDraft, id: 'broken' });
+  fs.writeFileSync(path.join(deletionRoot, '.drafts/broken/theme.json'), '{');
+  restarted.manage('account-a', { action: 'delete-project', projectId: 'broken' });
+  restarted.manage('account-a', { action: 'delete-project', projectId: 'smart-home' });
+  assert.deepEqual(restarted.load('account-a').projects.map((item:any) => item.id), ['kept']);
+  assert.throws(() => restarted.manage('account-a', { action: 'delete-project', projectId: '../kept' }), /widget_not_found/);
+  assert.throws(() => restarted.manage('account-a', { action: 'delete-project', projectId: 'missing' }), /appearance_not_found/);
+  // An author can intentionally create a new project with the same id later.
+  restarted.projects.writeDraft({ ...keptDraft, id: 'clock' });
+  const recreated = restarted.manage('account-b', { action: 'install', projectId: 'clock' });
+  assert.equal(recreated.instances.length, 1);
+  assert.notEqual(recreated.instances[0].id, otherAccount.id, 'old removed instances never resurrect');
+  console.log('PASS library deletion: installed, draft-only, broken, all account layouts, restart, path guards and recreation');
+  console.log(
+    'PASS widgets: shared projects, independent/account-scoped instances, layout/reorder persistence, invalid-update retention, metadata-only docs and path guards',
+  );
+} finally {
+  fs.rmSync(directory, { recursive: true, force: true });
+}

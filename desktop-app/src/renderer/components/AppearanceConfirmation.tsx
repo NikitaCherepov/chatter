@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ComponentProps } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ConfirmationCard } from './ConfirmationCard';
 import { AppearanceSample } from './AppearancePanel';
+import { ThemeCover } from './ThemeCover';
 import { useAppearance } from '../lib/appearance-service';
 import {
   APPEARANCE_APPLIED_EVENT,
@@ -11,14 +12,15 @@ import {
 import type { AppearanceProfile } from '../lib/appearance-schema';
 import s from './SettingsModal.module.scss';
 import styles from './AppearancePanel.module.scss';
-export type AppearanceProposal = { proposal_id: string; profile: AppearanceProfile };
+export type AppearanceProposal = { proposal_id: string; profile: AppearanceProfile; local_draft?: string };
 export function AppearanceConfirmation({
   proposal,
   onResolved,
+  ...queueProps
 }: {
   proposal: AppearanceProposal;
   onResolved: () => void;
-}) {
+} & Pick<ComponentProps<typeof ConfirmationCard>, 'queueControl' | 'onBusyChange'>) {
   useEffect(() => {
     const done = (event: Event) => {
       const detail = (event as CustomEvent).detail;
@@ -33,8 +35,9 @@ export function AppearanceConfirmation({
     [error, setError] = useState('');
   return (
     <ConfirmationCard
+      {...queueProps}
       id={proposal.proposal_id}
-      title={t('appearance.proposal')}
+      title={t(proposal.profile.shell ? 'appearance.shellProposal' : 'appearance.proposal')}
       actions={
         <>
           <button
@@ -43,7 +46,7 @@ export function AppearanceConfirmation({
             onClick={async () => {
               try {
                 const profile =
-                  query.data?.activeId === proposal.profile.id
+                  (query.data?.activeId === proposal.profile.id || query.baseId === proposal.profile.id)
                     ? {
                         ...proposal.profile,
                         id: crypto.randomUUID(),
@@ -59,11 +62,11 @@ export function AppearanceConfirmation({
               }
             }}
           >
-            {query.data?.activeId === proposal.profile.id
+            {query.data?.activeId === proposal.profile.id || query.baseId === proposal.profile.id
               ? t('appearance.copy')
               : t('appearance.save')}
           </button>
-          <button className={s.cancelBtn} onClick={() => previewAppearance(proposal.profile)}>
+          <button className={s.cancelBtn} onClick={() => previewAppearance(proposal.profile, proposal.local_draft)}>
             {t('appearance.preview')}
           </button>
           <button
@@ -96,8 +99,9 @@ export function AppearanceConfirmation({
     >
       <div className={styles.section}>
         <strong>{proposal.profile.name}</strong>
-        <AppearanceSample profile={proposal.profile} />
+        <ThemeCover profile={proposal.profile}><AppearanceSample profile={proposal.profile} /></ThemeCover>
         <p className={styles.hint}>{t('appearance.proposalHelp')}</p>
+        {proposal.profile.shell && <p className={styles.hint}>{t('appearance.shellWarning')}</p>}
         {error && (
           <p role="alert" className={styles.error}>
             {error}

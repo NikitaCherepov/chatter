@@ -1,3 +1,4 @@
+import { Loader } from './Loader';
 import { AnimatedCollapse } from './AnimatedDisclosure';
 import { Icon } from './Icon';
 import layout from './SmartHomeSettings.module.scss';
@@ -133,7 +134,7 @@ export function SmartHomeSettings() {
   };
 
   if (loading) {
-    return <div className={s.panel}><div className={s.promptLoading}>{t('common.loading')}</div></div>;
+    return <div className={s.panel}><Loader>{t('common.loading')}</Loader></div>;
   }
 
   const yandexSettings = settings.find(x => x.provider === 'yandex') || null;

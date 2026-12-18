@@ -6,6 +6,8 @@ Electron + React + Vite десктоп-клиент для Chatter.
 
 ## Быстрый старт
 
+Используйте Node.js 24 и npm, как при сборке релиза.
+
 ```bash
 npm install
 npm run dev
@@ -118,7 +120,7 @@ Main process повторяет openWakeWord pipeline:
 |---|---|---|
 | **Piper** (по умолчанию) | Локальный `piper.exe` через IPC → WAV → Web Audio API | Автоматически читаются из `.onnx.json`; в стандартной сборке — Ruslan и Irina (ru), HFC Male и HFC Female (en-US) |
 | **Встроенный (Chromium)** | `window.speechSynthesis` — системные голоса Windows | Все голоса ОС |
-| **Cartesia (облачная)** | Backend-прокси → Cartesia.ai API → MP3 → Web Audio API | Голоса для поддерживаемых backend языков интерфейса, подгружаются с сервера |
+| **Cartesia (облачная)** | Backend-прокси → Cartesia.ai API → MP3 → Web Audio API | Все доступные голоса провайдера с фильтрами языка и характера звучания |
 
 ### Архитектура
 
@@ -209,6 +211,37 @@ src/
         ├── audioManager.ts # Web Audio API плеер с fade-in/out
         └── tools.ts       # Tools panel state + desktop_action роутер
 ```
+
+### Отложенная загрузка модалок и панелей
+
+Для тяжёлых модалок, разделов настроек и инструментов используйте [lazyView](src/renderer/components/LazyView.tsx). Объявляйте обёртку на уровне модуля, чтобы предзагрузка и открытие использовали один запрос и кэш.
+
+```tsx
+import { useState } from 'react';
+import { AnimatePresence } from 'framer-motion';
+import { lazyView, preloadOnIntent } from '../components/LazyView';
+
+const ForgotPasswordModal = lazyView(() =>
+  import('../components/ForgotPasswordModal').then(m => m.ForgotPasswordModal)
+);
+
+function ResetPassword({ label }: { label: string }) {
+  const [open, setOpen] = useState(false);
+  return <>
+    <button type="button" {...preloadOnIntent(ForgotPasswordModal.preload)} onClick={() => setOpen(true)}>
+      {label}
+    </button>
+    <AnimatePresence>
+      {open && <ForgotPasswordModal key="reset" onClose={() => setOpen(false)} />}
+    </AnimatePresence>
+  </>;
+}
+```
+
+- `preloadOnIntent` запускает импорт при фокусе или через 100 мс наведения. Если курсор ушёл раньше, таймер отменяется.
+- Монтируйте компонент по условию внутри `AnimatePresence`. Одного `open={false}` недостаточно — при монтировании уже начинается импорт.
+- При долгой загрузке виден индикатор, при ошибке можно повторить попытку. С `onClose` или `onCancel` появляется оверлей с кнопкой закрытия, без них индикатор остаётся внутри панели.
+- Для анимации фона и окна берите `backdropVariants` и `modalVariants` из [dialog-motion](src/renderer/lib/dialog-motion.ts). Задайте `initial="hidden" animate="visible" exit="exit"` на `motion.div`.
 
 ## Layout
 

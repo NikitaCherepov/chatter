@@ -11,6 +11,10 @@ const { MESSAGE_ACCENT_STYLES, getMessageAccentStyle, stripMessageAccents, prepa
 const render = (content: string) => renderToStaticMarkup(React.createElement(ReactMarkdown, {
   remarkPlugins: [remarkGfm, remarkMessageAccents], children: prepareMessageAccents(content),
 }));
+assert.match(render('> [!TIP]\n> **Bring water**'), /<aside data-message-callout="tip">[\s\S]*<strong>Bring water<\/strong>/);
+assert.match(render('> [!DETAILS] Route\n> Take the train'), /<details[^>]*>\s*<summary>Route<\/summary>\s*<p>Take the train<\/p>/);
+assert.match(render('> [!UNKNOWN]\n> Plain'), /<blockquote>/);
+assert.doesNotMatch(render('```md\n> [!TIP]\n> Literal\n```'), /<aside/);
 for (const style of MESSAGE_ACCENT_STYLES) {
   const source = `[Hello **world**](style:${style})`;
   const html = render(source);

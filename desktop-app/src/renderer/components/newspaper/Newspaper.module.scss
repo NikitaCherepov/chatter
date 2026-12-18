@@ -13,7 +13,11 @@
 .dialog {
   position: relative;
   display: flex;
-  width: min(900px, calc(100vw - 28px));
+  // Reserve the same space on both sides, including the 8px hover travel.
+  --tab-width: clamp(30px, 5vw, 46px);
+  --handle-width: min(42px, var(--tab-width));
+  --reader-width: min(900px, calc(100vw - 2 * (var(--tab-width) + 8px)));
+  width: var(--reader-width);
   height: min(920px, calc(100vh - var(--titlebar-height) - 28px));
   overflow: visible;
   flex-direction: column;
@@ -72,8 +76,8 @@
   position: absolute;
   z-index: 1;
   top: 28px;
-  left: -42px;
-  width: 72px;
+  left: calc(-1 * var(--handle-width));
+  width: calc(var(--handle-width) + 10px);
   height: 132px;
   padding: 0;
   border: 1px solid var(--reader-accent);
@@ -125,7 +129,7 @@
   z-index: 1;
   inset: 0 auto 0 0;
   display: grid;
-  width: 42px;
+  width: var(--handle-width);
   place-items: center;
   font-size: 8px;
   font-weight: 900;
@@ -249,7 +253,7 @@
   position: absolute;
   z-index: 1;
   top: calc(50% - 44px);
-  width: 76px;
+  width: calc(var(--tab-width) + 10px);
   height: 88px;
   padding: 0;
   border: 1px solid var(--reader-line);
@@ -261,12 +265,12 @@
   filter: drop-shadow(0 8px 14px rgba(0, 0, 0, .34));
 }
 .readerPageTabPrevious {
-  left: -46px;
+  left: calc(-1 * var(--tab-width));
   border-right: 0;
   clip-path: polygon(10px 0, 100% 0, 100% 100%, 10px 100%, 0 76%, 9px 50%, 0 24%);
 }
 .readerPageTabNext {
-  right: -46px;
+  right: calc(-1 * var(--tab-width));
   border-left: 0;
   clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 24%, calc(100% - 9px) 50%, 100% 76%, calc(100% - 10px) 100%, 0 100%);
 }
@@ -274,7 +278,7 @@
   position: absolute;
   inset-block: 0;
   display: flex;
-  width: 46px;
+  width: var(--tab-width);
   align-items: center;
   justify-content: center;
   flex-direction: column;
@@ -340,8 +344,8 @@
   position: absolute;
   z-index: 1;
   bottom: 38px;
-  left: -42px;
-  width: 72px;
+  left: calc(-1 * var(--handle-width));
+  width: calc(var(--handle-width) + 10px);
   height: 144px;
   padding: 0;
   border: 1px solid var(--reader-line);
@@ -358,7 +362,7 @@
   position: absolute;
   inset: 0 auto 0 0;
   display: grid;
-  width: 42px;
+  width: var(--handle-width);
   place-items: center;
   font: 900 8px/1 Bahnschrift, 'Segoe UI', sans-serif;
   letter-spacing: .14em;
@@ -933,7 +937,7 @@
   transform-origin: top center;
 }
 .page {
-  width: min(900px, calc(100vw - 28px));
+  width: var(--reader-width);
   min-height: 100%;
   margin: 0 auto;
   box-shadow: 0 16px 42px rgba(0, 0, 0, 0.35);
@@ -1982,8 +1986,7 @@
     padding: 0;
   }
   .dialog {
-    width: 100vw;
-    height: 100vh;
+    height: calc(100vh - var(--titlebar-height));
     border: 0;
     border-radius: 0;
   }
@@ -2059,40 +2062,37 @@
     font-size: 23px;
   }
 }
-@media (max-width: 1500px) {
-  .readerHandle {
-    left: -34px;
-  }
-  .readerPanel {
+@media (max-width: 1600px) {
+  .readerPanel,
+  .readerChatPanel {
     z-index: 23;
     right: auto;
     left: 0;
-  }
-  .readerChatHandle {
-    z-index: 23;
-    left: 0;
+    max-width: 100%;
   }
   .readerChatPanel {
     z-index: 24;
-    right: auto;
-    left: 0;
-  }
-  .readerHandleGlyph {
-    width: 34px;
-  }
-  .readerPageTab {
-    z-index: 23;
-  }
-  .readerPageTabPrevious {
-    left: 0;
-  }
-  .readerPageTabNext {
-    right: 0;
   }
 }
-@media (max-width: 760px) {
+@media (max-width: 919px) {
+  .readerPageTabContent small {
+    display: none;
+  }
+}
+@media (max-height: 540px) {
   .readerHandle,
   .readerChatHandle {
-    left: 0;
+    height: min(104px, 28%);
+  }
+  .readerHandle {
+    top: 3%;
+  }
+  .readerChatHandle {
+    bottom: 3%;
+  }
+  .readerPanel {
+    top: 0;
+    max-height: 100%;
+    overflow-y: auto;
   }
 }

@@ -16,7 +16,8 @@ const modulePath = (file: string) =>
 
 // Run the actual ChatPage history callbacks with a controlled API and real scroll DOM.
 const ts = desktopRequire('typescript');
-const pageSource = fs.readFileSync(path.join(desktopRoot, 'src/renderer/pages/ChatPage.tsx'), 'utf8');
+const pageSource = ['lib/use-chat-stream-recovery.ts', 'lib/use-chat-history.ts', 'lib/use-chat-message-actions.ts']
+  .map(file => fs.readFileSync(path.join(desktopRoot, 'src/renderer', file), 'utf8')).join('\n');
 const pageAst = ts.createSourceFile('ChatPage.tsx', pageSource, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 function pageSnippet(name: string): string {
   let result: string | undefined;
@@ -43,6 +44,50 @@ function pageEffect(marker: string): string {
   assert.ok(result, 'ChatPage effect not found: ' + marker);
   return result;
 }
+const editFixture = String.raw`
+function EditHistoryApp() {
+  window.historyRenders = (window.historyRenders ?? 0) + 1;
+  const [messages, setMessages] = useState(() => Array.from({length: 40}, (_, n) =>
+    ({...(n < 30 ? makeItem(n + 1) : {id: n + 1, content: n === 35 ? 'Ок' : 'Короткое сообщение ' + (n + 1)}), role: 'user', user_id: 1})));
+  const [editingMsgId, setEditingMsgId] = useState(null);
+  const editingDraft = useChatDraft();
+  const [editingWidth, setEditingWidth] = useState();
+  window.replaceLastEditMessage = (content, role = 'user') => setMessages(prev => prev.map(m => m.id === 40 ? {...m, content, role} : m));
+  const messagesScrollRef = scroller;
+  const closeMsgMenu = () => {};
+  const viewChatIdRef = useRef(1);
+  const messagesRef = useRef(messages);
+  messagesRef.current = messages;
+  const userId = 1;
+  const api = {async editMessage(chatId, id, text) {
+    window.savedEdit = {chatId, id, text};
+    return {token_count: 7};
+  }};
+  const handleSaveEdit = ${pageSnippet('handleSaveEdit')};
+  const handleStartEdit = ${pageSnippet('handleStartEdit')};
+  const handleCancelEdit = ${pageSnippet('handleCancelEdit')};
+  const onCancelEdit = handleCancelEdit;
+  const onSaveEdit = handleSaveEdit;
+  return <ChatMessagesScroll ref={scroller} className={s.messages} contentClassName={s.messagesContent}
+    resetKey={1} positionScope="edit-fixture" virtualize>
+    {messages.map(msg => <VirtualMessage key={msg.id} id={msg.id} revision={msg} keepMounted={msg.id === editingMsgId}>
+      <div className={s.messageGroup + ' ' + (msg.role === 'assistant' ? s.messageGroupAssistant : s.messageGroupUser)} data-message-id={msg.id}
+        data-editing={msg.id === editingMsgId || undefined}
+        data-last-assistant={msg.role === 'assistant' && msg === messages.at(-1) || undefined}
+        style={msg.role === 'user' && msg.id === editingMsgId ? {width:editingWidth} : undefined}>
+        <div className={s.messageLayout}><div className={s.messageColumn}>
+          <div className={s.metaRow}>Vega</div>
+          <button data-edit={msg.id} onClick={() => handleStartEdit(msg.id)}>Редактировать</button>
+          <div className={s.bubbleWrap}><div className={msg.role === 'assistant' ? s.bubble : s.bubbleUser}>
+            {msg.id === editingMsgId ? <MessageEditor draft={editingDraft} onSave={() => onSaveEdit(msg.id)} onCancel={onCancelEdit}/> :
+              <div className={s.bubbleTextPlain}>{msg.content}</div>}
+          </div></div>
+        </div></div>
+      </div>
+    </VirtualMessage>)}
+  </ChatMessagesScroll>;
+}
+`;
 const autoFixture = String.raw`
 const MESSAGE_PAGE_SIZE = 50;
 const MIN_VISIBLE_MESSAGES = 8;
@@ -53,11 +98,11 @@ function AutoHistoryApp() {
   const initialItems = () => Array.from({ length: short ? 8 : 24 }, (_, index) =>
     short ? { id: index + 1, content: 'Короткое сообщение' } : makeItem(index + 1));
   const [messages, setMessages] = useState(initialItems);
-  const [activeChatId, setActiveChatId] = useState(1);
-  const activeChatIdRef = useRef(activeChatId);
-  activeChatIdRef.current = activeChatId;
-  const messagesChatIdRef = useRef(activeChatId);
-  messagesChatIdRef.current = activeChatId;
+  const [viewChatId, setViewChatId] = useState(1);
+  const viewChatIdRef = useRef(viewChatId);
+  viewChatIdRef.current = viewChatId;
+  const messagesChatIdRef = useRef(viewChatId);
+  messagesChatIdRef.current = viewChatId;
   const [loadingMessages, setLoadingMessages] = useState(false);
   const [loadingOlderMessages, setLoadingOlderMessages] = useState(false);
   const [olderMessagesError, setOlderMessagesError] = useState(false);
@@ -77,13 +122,14 @@ function AutoHistoryApp() {
   const hiddenMessagesCount = messages.length - visibleMessages.length;
   const showMoreHidden = ${pageSnippet('showMoreHidden')};
   const messagesScrollRef = scroller;
+  const historyReady = !loadingMessages;
   ${pageEffect('if (suppressNextMessageAutoScrollRef.current)')};
-  window.historyState = { chatId: activeChatId, visible: visibleMessages.length, total: messages.length,
+  window.historyState = { chatId: viewChatId, visible: visibleMessages.length, total: messages.length,
     hidden: hiddenMessagesCount, loading: loadingOlderMessages, error: olderMessagesError, ready: !loadingMessages };
   window.retryOlder = loadOlderMessages;
   window.historyReady = (ready) => flushSync(() => setLoadingMessages(!ready));
   window.switchHistory = (id) => flushSync(() => {
-    setActiveChatId(id);
+    setViewChatId(id);
     setMessages(initialItems());
     setCharBudget(2000);
     setHasMoreMessages(true);
@@ -96,7 +142,7 @@ function AutoHistoryApp() {
       ({ id: -count + index, content: short ? 'Раннее сообщение' : makeItem(-count + index).content })) });
   };
   return <ChatMessagesScroll ref={scroller} className={s.messages} contentClassName={s.messagesContent}
-    resetKey={activeChatId} positionScope="auto-fixture" ready={!loadingMessages} virtualize
+    resetKey={viewChatId} positionScope="auto-fixture" ready={historyReady} virtualize
     onReachStart={!loadingMessages && !loadingOlderMessages && !olderMessagesError
       && (hiddenMessagesCount > 0 || hasMoreMessages) ? showMoreHidden : undefined}>
     {(loadingOlderMessages || olderMessagesError) && <div className={s.loadingRow} role="status">
@@ -117,6 +163,9 @@ import { I18nextProvider } from 'react-i18next';
 import { ChatMessagesScroll } from ${modulePath('components/ChatMessagesScroll.tsx')};
 import { VirtualMessage } from ${modulePath('components/VirtualMessage.tsx')};
 import { MarkdownRenderer } from ${modulePath('components/MarkdownRenderer.tsx')};
+import { useChatDraft } from ${modulePath('lib/desktop-chat-view.ts')};
+import { MessageEditor } from ${modulePath('components/MessageEditors.tsx')};
+import { canEditChatMessage } from ${modulePath('lib/appearance-message-actions.ts')};
 import ru from ${modulePath('i18n/locales/ru/translation.json')};
 import s from ${modulePath('pages/ChatPage.module.scss')};
 import ${modulePath('global.scss')};
@@ -218,6 +267,7 @@ function App() {
   );
 }
 ${autoFixture}
+${editFixture}
 const i18n = createInstance();
 i18n
   .init({
@@ -228,7 +278,7 @@ i18n
   .then(() => {
     window.historyRequests = [];
     window.historyResponses = [];
-    createRoot(document.getElementById('root')).render(location.hash.startsWith('#auto') ? <AutoHistoryApp /> : <App />);
+    createRoot(document.getElementById('root')).render(location.hash.startsWith('#auto') ? <AutoHistoryApp /> : location.hash === '#edit' ? <EditHistoryApp /> : <App />);
     window.fixtureReady = true;
   });
 `;
@@ -279,7 +329,7 @@ app
       await win.loadURL('about:blank');
       await win.loadFile(path.join(__dirname, 'renderer/index.html'), { hash });
       await until(
-        'window.fixtureReady && (location.hash.startsWith("#auto") ? !!window.historyState : location.hash === "#baseline" ? document.querySelectorAll("[data-message-id]").length === 60 : document.querySelectorAll("[data-virtual-row-id]").length === 60)',
+        'window.fixtureReady && (location.hash.startsWith("#auto") ? !!window.historyState : location.hash === "#edit" ? document.querySelectorAll("[data-virtual-row-id]").length === 40 : location.hash === "#baseline" ? document.querySelectorAll("[data-message-id]").length === 60 : document.querySelectorAll("[data-virtual-row-id]").length === 60)',
       );
       await sleep(200);
     };
@@ -392,8 +442,11 @@ app
     const beforeWidth = await js(
       'document.querySelector("[data-message-id=\\"30\\"]").getBoundingClientRect().top',
     );
+    const unmountsBeforeResize = await js('window.unmounts');
     win.setContentSize(650, 700);
     await sleep(350);
+    assert.ok((await metrics()).mounted < 10 && await js('window.unmounts') - unmountsBeforeResize < 10,
+      'resizing must not remount the entire history, even transiently');
     await until(
       'Math.abs((Array.from(document.querySelectorAll("[data-message-id]")).find(element=>element.dataset.messageId==="30")?.getBoundingClientRect().top ?? Infinity)-' +
         beforeWidth +
@@ -423,6 +476,89 @@ app
         ')<=2',
     );
     assert.deepEqual(errors, []);
+
+    // Editing must neither focus-scroll nor keep following the tail during layout changes.
+    await load('edit');
+    for (const id of [35, 36, 40, 15]) {
+      if (id !== 40) await js('window.scroller.current.scrollToMessage('+id+',{immediate:true})');
+      else await js('window.scroller.current.scrollTo("end",{immediate:true})');
+      await until('!!Array.from(document.querySelectorAll("[data-message-id]")).find(e=>e.dataset.messageId==="' + id + '")');
+      await sleep(100);
+      const messageTop = 'Array.from(document.querySelectorAll("[data-message-id]")).find(e=>e.dataset.messageId==="' + id + '").getBoundingClientRect().top';
+      const before = await js(messageTop);
+      const beforeWidth = await js('Array.from(document.querySelectorAll("[data-message-id]")).find(e=>e.dataset.messageId==="' + id + '").getBoundingClientRect().width');
+      await js('Array.from(document.querySelectorAll("[data-edit]")).find(e=>e.dataset.edit==="' + id + '").click()');
+      await until('document.activeElement?.tagName === "TEXTAREA"');
+      await sleep(150);
+      assert.ok(Math.abs(await js(messageTop) - before) <= 2, 'opening editor must keep message ' + id + ' in place');
+      const editor = await js('(()=>{const e=document.querySelector("textarea");return {top:e.getBoundingClientRect().top,bottom:e.getBoundingClientRect().bottom,scroll:e.scrollHeight,height:e.clientHeight,width:e.getBoundingClientRect().width,messageWidth:e.closest("[data-message-id]").getBoundingClientRect().width,actionsFit:[...e.parentElement.querySelectorAll("button")].every(b=>b.getBoundingClientRect().right<=e.parentElement.getBoundingClientRect().right+1)}})()');
+      assert.ok(editor.top < 700 && editor.bottom > 0, 'editor must stay visible');
+      assert.ok(Math.abs(editor.messageWidth-beforeWidth)<=1, 'editor must preserve the exact original message width');
+      assert.ok(editor.actionsFit,'editor actions fit even a very short message');
+      if (id === 15) assert.ok(editor.scroll > editor.height, 'long editor uses its own scroll');
+      if (id === 35) {
+        const renders = await js('window.historyRenders');
+        await wc.insertText('Правка ');
+        assert.equal(await js('window.historyRenders'), renders, 'typing should only update the message editor');
+        await js('document.querySelector("textarea").dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",ctrlKey:true,bubbles:true}))');
+        await until('window.savedEdit?.id === 35 && !document.querySelector("textarea")');
+        const saved = await js('window.savedEdit');
+        assert.equal(saved.chatId, 1);
+        assert.ok(saved.text.includes('Правка'), 'typed edit must reach the save API');
+      } else {
+        await js('document.querySelector("textarea").dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}))');
+      }
+      await until('!document.querySelector("textarea")');
+      await sleep(150);
+      assert.ok(Math.abs(await js(messageTop) - before) <= 2, 'saving or cancelling editor must preserve reading position');
+    }
+    // A long last user message can shrink below the viewport when edited.
+    // At the exact bottom Chromium otherwise clamps scrollTop and rearms bottom pinning.
+    await js('window.replaceLastEditMessage(Array.from({length:12},(_,i)=>"Paragraph "+i+"\\n\\n").join(""))');
+    await sleep(100);
+    await js('window.scroller.current.scrollTo("end",{immediate:true})');
+    await sleep(100);
+    const lastTop = 'document.querySelector("[data-message-id=\\"40\\"]").getBoundingClientRect().top';
+    const lastBefore = await js(lastTop);
+    await js('document.querySelector("[data-edit=\\"40\\"]").click()');
+    await until('!!document.querySelector("textarea")');
+    await sleep(120);
+    assert.ok(Math.abs(await js(lastTop) - Math.max(0,lastBefore)) <= 2, 'a shrinking last editor must keep its anchor, including when scroll was at the exact bottom');
+    await js('document.querySelector("textarea").dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}))');
+    await until('!document.querySelector("textarea")');
+    await sleep(120);
+    assert.ok(Math.abs(await js(lastTop) - Math.max(0,lastBefore)) <= 2, 'cancelling the last editor must not rearm bottom following');
+    await js('document.querySelector("[data-edit=\\"40\\"]").click()');
+    await until('!!document.querySelector("textarea")');
+    await js('document.querySelector("textarea").select()');
+    await wc.insertText('Короткая правка');
+    await js('document.querySelector("textarea").dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",ctrlKey:true,bubbles:true}))');
+    await until('!document.querySelector("textarea")');
+    await sleep(120);
+    assert.ok(Math.abs(await js(lastTop) - Math.max(0,lastBefore)) <= 2, 'saving a shorter last message must preserve the editor anchor');
+    await js('document.querySelector("[data-chat-messages]").dispatchEvent(new WheelEvent("wheel",{deltaY:-40,bubbles:true}))');
+    assert.equal(await js('document.querySelector("[data-chat-messages] > div").style.minHeight'),'', 'normal scrolling releases the temporary edit range');
+    // A tall final answer must not leave the original rendered height below its editor.
+    await js('window.replaceLastEditMessage("Paragraph\\n\\n".repeat(20), "assistant")');
+    await until('!!document.querySelector("[data-last-assistant]")');
+    await js('window.scroller.current.scrollTo("end",{immediate:true})');
+    const tailGap = '(()=>{const v=document.querySelector("[data-chat-messages]");return Math.abs(v.getBoundingClientRect().bottom-parseFloat(getComputedStyle(v).paddingBottom)-v.querySelector("[data-last-assistant]").getBoundingClientRect().bottom)})()';
+    await until(tailGap + '<2');
+    for (const action of ['cancel', 'save']) {
+      await js('document.querySelector("[data-last-assistant] [data-edit]").click()');
+      await until('!!document.querySelector("textarea")');
+      await until(tailGap + '<2');
+      await wc.insertText('Правка ');
+      await until(tailGap + '<2');
+      if (action === 'save') {
+        await js('document.querySelector("textarea").select()');
+        await wc.insertText('Короткий ответ');
+      }
+      await js('document.querySelector("textarea").dispatchEvent(new KeyboardEvent("keydown",{key:"'+(action === 'save' ? 'Enter' : 'Escape')+'",ctrlKey:true,bubbles:true}))');
+      await until('!document.querySelector("textarea")');
+      await until(tailGap + '<2');
+    }
+    console.log('PASS: classic message editing preserves position in history and at the bottom, focuses editor without scrolling, keeps long text scrollable and restores position on save/cancel');
 
     // Automatic cached batches, then a single remote request near the top.
     await load('auto');

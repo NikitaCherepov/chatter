@@ -1,3 +1,4 @@
+import { Loader } from './Loader';
 import { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
@@ -209,16 +210,16 @@ export function McpSettings({
       <div className={s.panel}>
         <div className={s.panelTitle}>MCP</div>
         <p className={s.connectionsHelp}>{t('mcp.design.intro')}</p>
-        <div className={styles.empty} role={query.isError ? 'alert' : 'status'}>
-          {t(query.isError ? 'mcp.error' : 'common.loading')}
-          {query.isError && (
+        {query.isError ? (
+          <div className={styles.empty} role="alert">
+            {t('mcp.error')}
             <div className={styles.actions}>
               <button className={s.cancelBtn} onClick={() => void query.refetch()}>
                 {t('mcp.refresh')}
               </button>
             </div>
-          )}
-        </div>
+          </div>
+        ) : <Loader>{t('common.loading')}</Loader>}
       </div>
     );
   const data = query.data!,
@@ -637,11 +638,7 @@ export function McpSettings({
                 </button>
               )}
             </form>
-            {showingRegistry && registry.isPending && (
-              <p className={styles.empty} role="status">
-                {t('common.loading')}
-              </p>
-            )}
+            {showingRegistry && registry.isPending && <Loader>{t('common.loading')}</Loader>}
             {showingRegistry && registry.isError && (
               <p className={styles.empty} role="alert">
                 {t('mcp.error')}
@@ -805,7 +802,7 @@ function GithubMcpImport({
     status === 'invalidUrl' ||
     status === 'invalidManifest';
   const [asking, setAsking] = useState(false);
-  const request = useRef<AbortController>();
+  const request = useRef<AbortController>(undefined);
   useEffect(() => () => request.current?.abort(), []);
   const load = async () => {
     request.current?.abort();
@@ -896,7 +893,7 @@ function GithubMcpImport({
         ))}
       <div className={styles.actions}>
         <button className={s.saveBtn} type="submit" disabled={status === 'loading' || !link.trim()}>
-          {t(status === 'loading' ? 'mcp.github.loading' : 'mcp.github.load')}
+          {status === 'loading' ? <Loader inline>{t('mcp.github.loading')}</Loader> : t('mcp.github.load')}
         </button>
         {onAskMcpHelp && (
           <button

@@ -9,6 +9,7 @@ import { ManualModelListEditor } from './ManualModelListEditor';
 import { ModelListEditor, ProviderModelFields } from './ModelListEditor';
 import { OpenRouterMonitorPanel } from './OpenRouterMonitorPanel';
 import { AnimatedDetails } from './AnimatedDetails';
+import { ModelPauseSwitch } from './ModelPauseSwitch';
 import styles from './ModelsPage.module.css';
 import { ModelConfigTransfer } from './ModelConfigTransfer';
 
@@ -98,10 +99,17 @@ export function ModelsPage({ settings, setSettings, saving, saveState, onSave }:
         open={isSectionOpen('vision')}
         onToggle={(next) => setSectionOpen('vision', next)}
         summary={
-          <span>
-            <strong>Vision</strong>
-            <small>{t('models.vision.subtitle')}</small>
-          </span>
+          <>
+            <span>
+              <strong>Vision</strong>
+              <small>{t('models.vision.subtitle')}</small>
+            </span>
+            <ModelPauseSwitch
+              model={settings.visionModel}
+              onChange={(paused) => updateVision({ paused })}
+              disabled={!settings.visionModel.model}
+            />
+          </>
         }
       >
         <div className={styles.sectionBody}>
@@ -117,6 +125,15 @@ export function ModelsPage({ settings, setSettings, saving, saveState, onSave }:
               coefficientManager={coefficientManager}
             />
           </div>
+          {!!settings.visionLiteModels?.length && (
+            <ModelListEditor
+              title="Vision LITE"
+              models={settings.visionLiteModels}
+              onChange={(visionLiteModels) => setSettings((current) => ({ ...current, visionLiteModels }))}
+              coefficientManager={coefficientManager}
+              storageKey="vision-lite"
+            />
+          )}
           {coeffState && <p className={styles.empty}>{coeffState}</p>}
         </div>
       </AnimatedDetails>

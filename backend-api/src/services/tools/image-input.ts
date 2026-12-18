@@ -1,3 +1,10 @@
+export type ImageCrop = { x: number; y: number; width: number; height: number };
+export type ImageView = {
+  step?: number;
+  url: string; width: number; height: number; crop?: ImageCrop;
+  detail_url?: string; detail_expires_at?: number; expires_at?: number;
+};
+
 export type DirectToolImage = {
   base64: string;
   mimeType: string;

@@ -39,6 +39,7 @@ export function AnimatedDetails({
     <details open className={`${className} ${open ? styles.detailsOpen : ''}`}>
       <summary
         onClick={(event) => {
+          if (event.target instanceof Element && event.target.closest('button')) return;
           event.preventDefault();
           onToggle(!open);
         }}

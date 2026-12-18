@@ -19,6 +19,10 @@ export const rehypeSearchHighlights = (options: { query?: string } = {}) => (tre
         ? [{ type: 'element', tagName: 'mark', properties: {}, children: [{ type: 'text', value: part }] }]
         : [{ type: 'text', value: part }]);
     });
+    if (node.tagName === 'details' && node.properties?.['data-message-details']) {
+      const match = (child: SearchNode): boolean => child.tagName === 'mark' || !!child.children?.some(match);
+      if (node.children.some(match)) node.properties.open = true;
+    }
   };
   highlight(tree);
 };

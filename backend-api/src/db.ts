@@ -99,6 +99,19 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_user_chats_user_id_id
   ON user_chats(user_id, id DESC);
 
+  CREATE TABLE IF NOT EXISTS chat_stream_checkpoints (
+    chat_id INTEGER PRIMARY KEY REFERENCES user_chats(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    last_id INTEGER NOT NULL,
+    last_variant INTEGER NOT NULL,
+    content TEXT NOT NULL,
+    reasoning TEXT,
+    prompt_id INTEGER,
+    prompt_name TEXT,
+    agent_id INTEGER,
+    regenerate_id INTEGER
+  );
+
   CREATE TABLE IF NOT EXISTS chat_agents (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     chat_id INTEGER NOT NULL,
@@ -611,6 +624,9 @@ ensureChatMessageColumn('reasoning_content', 'ALTER TABLE chat_messages ADD COLU
 ensureChatMessageColumn('tool_calls_json', 'ALTER TABLE chat_messages ADD COLUMN tool_calls_json TEXT');
 ensureChatMessageColumn('archived', 'ALTER TABLE chat_messages ADD COLUMN archived INTEGER NOT NULL DEFAULT 0');
 ensureChatMessageColumn('archived_at', 'ALTER TABLE chat_messages ADD COLUMN archived_at DATETIME');
+if (!(db.prepare('PRAGMA table_info(chat_context_summaries)').all() as {name:string}[]).some(column => column.name === 'snapshot_json')) {
+  db.exec('ALTER TABLE chat_context_summaries ADD COLUMN snapshot_json TEXT');
+}
 // Token accounting (фаза 1: отображение). token_count не включает reasoning_content.
 ensureChatMessageColumn('token_count', 'ALTER TABLE chat_messages ADD COLUMN token_count INTEGER NOT NULL DEFAULT 0');
 ensureChatMessageColumn('reasoning_tokens', 'ALTER TABLE chat_messages ADD COLUMN reasoning_tokens INTEGER NOT NULL DEFAULT 0');
@@ -631,6 +647,7 @@ ensureChatMessageColumn('subagents_json', 'ALTER TABLE chat_messages ADD COLUMN 
 ensureChatMessageColumn('timeline_index', 'ALTER TABLE chat_messages ADD COLUMN timeline_index INTEGER');
 ensureChatMessageColumn('active_variant_index', 'ALTER TABLE chat_messages ADD COLUMN active_variant_index INTEGER NOT NULL DEFAULT 0');
 ensureChatMessageColumn('questionnaire_response', 'ALTER TABLE chat_messages ADD COLUMN questionnaire_response TEXT');
+ensureChatMessageColumn('user_local_time', 'ALTER TABLE chat_messages ADD COLUMN user_local_time TEXT');
 db.exec(`
   CREATE TABLE IF NOT EXISTS chat_message_variants (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1621,6 +1638,9 @@ db.exec(`
   WHERE import_source IS NOT NULL AND import_key IS NOT NULL
 `);
 ensureMemoryColumn('chat_memory_settings', 'persona_override_id', 'ALTER TABLE chat_memory_settings ADD COLUMN persona_override_id INTEGER');
+// NULL inherits the account preference, an empty string explicitly selects Auto.
+ensureMemoryColumn('chat_memory_settings', 'model_override', 'ALTER TABLE chat_memory_settings ADD COLUMN model_override TEXT');
+ensureMemoryColumn('chat_memory_settings', 'reasoning_override', 'ALTER TABLE chat_memory_settings ADD COLUMN reasoning_override TEXT');
 ensureMemoryColumn('chat_memory_settings', 'message_search_scope', "ALTER TABLE chat_memory_settings ADD COLUMN message_search_scope TEXT NOT NULL DEFAULT 'all'");
 ensureMemoryColumn('chat_memory_settings', 'roleplay_mode', 'ALTER TABLE chat_memory_settings ADD COLUMN roleplay_mode INTEGER NOT NULL DEFAULT 0 CHECK (roleplay_mode IN (0, 1))');
 ensureMemoryColumn('chat_memory_settings', 'prompt_injection_protection', "ALTER TABLE chat_memory_settings ADD COLUMN prompt_injection_protection TEXT NOT NULL DEFAULT 'automatic' CHECK (prompt_injection_protection IN ('automatic', 'enabled', 'disabled'))");

@@ -1,4 +1,4 @@
-import { getIntermediateMessages, getWorkLog } from './intermediate-messages.js';
+import { getIntermediateMessages, getWorkLog, savedOutputId } from './intermediate-messages.js';
 import { separateCommandAssessment, toolContentForModel } from './command-assessment-result.js';
 import type { ActionAssessment } from './action-assessment.js';
 import { countActivityDays } from './chat-activity-counts.js';
@@ -15,6 +15,7 @@ import {
   detachImageUrlFromEntity,
   getMediaAssetByFilename,
 } from './media-assets.js';
+import type { ImageView } from './tools/image-input.js';
 import type { ToolIteration } from './ai.js';
 import { countTokens, countMessageTokens, countToolCallTokens, countToolResultTokens } from './tokenizer.js';
 import { buildBaseSystemPromptForUser } from './system-prompt.js';
@@ -43,7 +44,8 @@ import { formatAutomaticChatTitle } from '../i18n/index.js';
 import { getPlanLimits, getDefaultUserPlanLimits, loadPlanLimitsFromDb } from './plan-limits.js';
 import { withAttachmentMetadata } from './chat-attachments.js';
 import { applyUserPlanEntitlements, clampContextTokensOnPlanChange, ensureUserMonthlyUsageWindow, refreshCurrentQuotaLimits } from './monthly-usage.js';
-import { deleteContextSummary, deleteContextSummariesForChat, deleteContextSummariesForUser, getContextSummary, type ContextSummaryDto } from './context-summary.js';
+import { deleteContextSummary, deleteContextSummariesForChat, deleteContextSummariesForUser, getContextSummary, getContextSnapshot, type ContextSummaryDto } from './context-summary.js';
+import { contextWindowTokens, type ContextHistory } from './context-compaction.js';
 
 export const getRawUserById = (userId: number) => db
   .prepare('SELECT * FROM users WHERE id = ?')
@@ -176,6 +178,11 @@ export const getUserChatById = (userId: number, chatId: number) => db.prepare(`
   FROM user_chats
   WHERE user_id = ? AND id = ?
 `).get(userId, chatId) as { id: number; user_id: number; title: string; created_at: string; updated_at: string } | undefined;
+
+export const ownsPersonalChat = (userId: number, chatId: number): boolean =>
+  Number.isSafeInteger(chatId) && chatId > 0 && Boolean(db.prepare(
+    'SELECT 1 FROM user_chats WHERE id = ? AND user_id = ? AND COALESCE(room_enabled, 0) = 0',
+  ).get(chatId, userId));
 
 export const ensureActiveChat = (userId: number) => {
   const user = db.prepare('SELECT active_chat_id, language FROM users WHERE id = ?').get(userId) as { active_chat_id: number | null; language: string | null } | undefined;
@@ -511,13 +518,13 @@ export const moveUserChatToFolder = (userId: number, chatId: number, folderId: n
   return true;
 };
 
-export const createUserChat = (userId: number, title: string) => {
+export const createUserChat = (userId: number, title: string, activate = true) => {
   const language = (db.prepare('SELECT language FROM users WHERE id = ?').get(userId) as { language: string | null } | undefined)?.language;
   const chatCount = (db.prepare('SELECT COUNT(*) AS count FROM user_chats WHERE user_id = ?').get(userId) as { count: number }).count;
   const normalized = (title || '').trim() || formatAutomaticChatTitle(language, chatCount + 1);
   const result = createChat(userId, normalized.slice(0, 120));
   const chatId = Number(result.lastInsertRowid);
-  db.prepare('UPDATE users SET active_chat_id = ? WHERE id = ?').run(chatId, userId);
+  if (activate) db.prepare('UPDATE users SET active_chat_id = ? WHERE id = ?').run(chatId, userId);
   return chatId;
 };
 
@@ -615,7 +622,8 @@ export const forkChat = (
   userId: number,
   sourceChatId: number,
   fromMessageId: number,
-  customTitle?: string
+  customTitle?: string,
+  activate = true
 ): { chat_id: number; forked_messages: number; anchor_timeline_index: number } | null => {
   // Verify the source chat belongs to the user.
   const sourceChat = db.prepare(`
@@ -649,8 +657,8 @@ export const forkChat = (
     : buildForkTitle(sourceChat.title, userLanguage);
 
   const tx = db.transaction(() => {
-    // 1. Create the new chat and activate it.
-    const newChatId = createUserChat(userId, title);
+    // 1. Create the branch; desktop navigation does not change Telegram selection.
+    const newChatId = createUserChat(userId, title, activate);
 
     // A room branch needs its own agents: message.agent_id values cannot keep
     // pointing at agents that belong to the source chat. Copy both active and
@@ -744,18 +752,20 @@ export const forkChat = (
     // emptied room). Copied rows are re-attributed to the forking user below,
     // because single-reader chats filter messages by user_id on read.
     const rows = db.prepare(`
-      SELECT id, role, content, images, audio, reasoning_content,
+      SELECT id, user_id, role, content, images, audio, reasoning_content,
              tool_calls_json, token_count, reasoning_tokens,
              attachments, subagents_json, usage_json, prompt_id, prompt_name, model_name, provider_name,
-             agent_id, archived, timeline_index, active_variant_index, created_at
+             agent_id, archived, timeline_index, active_variant_index, created_at, user_local_time
       FROM chat_messages
       WHERE chat_id = ? AND id <= ?
       ORDER BY id ASC
     `).all(sourceChatId, fromMessageId) as Array<{
       id: number;
+      user_id: number;
       role: ChatRole;
       content: string;
       created_at: string;
+      user_local_time: string | null;
       images: string | null;
       audio: string | null;
       reasoning_content: string | null;
@@ -781,9 +791,9 @@ export const forkChat = (
         telegram_chat_id, telegram_message_id,
         images, audio, reasoning_content, tool_calls_json,
         token_count, reasoning_tokens, attachments, subagents_json,
-        usage_json, prompt_id, prompt_name, model_name, provider_name, agent_id, archived, timeline_index, active_variant_index, created_at
+        usage_json, prompt_id, prompt_name, model_name, provider_name, agent_id, archived, timeline_index, active_variant_index, created_at, user_local_time
       )
-      VALUES (?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
 
     const questionnaireMessageIds = new Map<number, number>();
@@ -811,6 +821,25 @@ export const forkChat = (
         }
       }
 
+      // Re-attribution during a fork must not grant access to another
+      // participant's terminal. Keep the existing chat/model result, never
+      // copy the private tail. An explicit null distinguishes this from legacy.
+      const copyTrace = (raw: string | null, agents = false) => {
+        if (!raw || row.user_id === userId || !/execute_(pc|ssh)_command/.test(raw)) return raw;
+        let trace;
+        try { trace = JSON.parse(raw); } catch { return null; }
+        if (!Array.isArray(trace)) return null;
+        const steps = agents ? trace.flatMap(a => a?.iterations ?? []) : trace;
+        for (const step of steps) {
+          if (!Array.isArray(step?.results)) continue;
+          for (const result of step.results) {
+            if (!savedOutputId(result)) continue;
+            delete result.console_tail;
+            result.output_id = null;
+          }
+        }
+        return JSON.stringify(trace);
+      };
       const inserted = insertStmt.run(
         userId,
         row.role,
@@ -819,11 +848,11 @@ export const forkChat = (
         row.images,            // shared references — no copy
         row.audio,             // shared reference — no copy
         row.reasoning_content,
-        row.tool_calls_json,
+        copyTrace(row.tool_calls_json),
         row.token_count,       // already computed, deterministic
         row.reasoning_tokens,
         newAttachmentsJson,
-        row.subagents_json,
+        copyTrace(row.subagents_json, true),
         row.usage_json,
         row.prompt_id,
         row.prompt_name,
@@ -833,7 +862,8 @@ export const forkChat = (
         row.archived,          // preserve archived state
         row.timeline_index,    // stable branch cursor for memory provenance
         row.active_variant_index,
-        row.created_at         // preserve original timestamps
+        row.created_at,
+        row.user_local_time
       );
       const copiedMessageId = Number(inserted.lastInsertRowid);
       questionnaireMessageIds.set(row.id, copiedMessageId);
@@ -876,7 +906,7 @@ export const forkChat = (
         }
         insertVariant.run(
           copiedMessageId, variant.variant_index, variant.content, variant.reasoning_content,
-          variant.tool_calls_json, variant.images, copiedVariantAttachments, variant.subagents_json,
+          copyTrace(variant.tool_calls_json), variant.images, copiedVariantAttachments, copyTrace(variant.subagents_json, true),
           variant.usage_json, variant.prompt_id, variant.prompt_name, variant.model_name,
           variant.provider_name,
           variant.agent_id === null ? null : (agentIdMap.get(variant.agent_id) ?? null),
@@ -915,13 +945,39 @@ export const forkChat = (
       .run(newChatId, userId, sourceChatId);
 
     // Player instructions must survive a fork even when vector-memory cloning is unavailable.
-    const sourceInstructions = db.prepare('SELECT user_instructions, use_user_instructions, user_instructions_mode, persona_override_id FROM chat_memory_settings WHERE user_id = ? AND chat_id = ?')
-      .get(userId, sourceChatId) as { user_instructions: string; use_user_instructions: number; user_instructions_mode: string; persona_override_id: number | null } | undefined;
+    const sourceInstructions = db.prepare('SELECT user_instructions, use_user_instructions, user_instructions_mode, persona_override_id, model_override, reasoning_override FROM chat_memory_settings WHERE user_id = ? AND chat_id = ?')
+      .get(userId, sourceChatId) as { user_instructions: string; use_user_instructions: number; user_instructions_mode: string; persona_override_id: number | null; model_override: string | null; reasoning_override: string | null } | undefined;
     if (sourceInstructions) {
       getChatMemorySettings(userId, newChatId);
-      db.prepare('UPDATE chat_memory_settings SET user_instructions = ?, use_user_instructions = ?, user_instructions_mode = ?, persona_override_id = ? WHERE user_id = ? AND chat_id = ?')
-        .run(sourceInstructions.user_instructions, sourceInstructions.use_user_instructions, sourceInstructions.user_instructions_mode, sourceInstructions.persona_override_id, userId, newChatId);
+      db.prepare('UPDATE chat_memory_settings SET user_instructions = ?, use_user_instructions = ?, user_instructions_mode = ?, persona_override_id = ?, model_override = ?, reasoning_override = ? WHERE user_id = ? AND chat_id = ?')
+        .run(sourceInstructions.user_instructions, sourceInstructions.use_user_instructions, sourceInstructions.user_instructions_mode, sourceInstructions.persona_override_id, sourceInstructions.model_override, sourceInstructions.reasoning_override, userId, newChatId);
     }
+    // Surveys are private account settings, copied independently of the message anchor.
+    // New ids isolate answers/drafts and the desktop's questionnaire draft storage.
+    const sourceSurveys = db.prepare(`
+      SELECT id, input_json FROM player_instruction_surveys
+      WHERE user_id = ? AND scope = 'chat' AND target_id = ?
+      ORDER BY created_at ASC, rowid ASC
+    `).all(userId, sourceChatId) as Array<{ id: string; input_json: string }>;
+    const surveyIds = new Map(sourceSurveys.map(survey => [survey.id, crypto.randomUUID()]));
+    const copySurvey = db.prepare(`
+      INSERT INTO player_instruction_surveys (
+        id, user_id, scope, target_id, chat_id, model_id, brief, include_history,
+        base_instructions, input_json, questionnaire_json, answers_json, draft, applied_text, created_at
+      ) SELECT ?, user_id, scope, ?, ?, model_id, brief, include_history,
+        base_instructions, ?, questionnaire_json, answers_json, draft, applied_text, created_at
+      FROM player_instruction_surveys WHERE id = ? AND user_id = ?
+    `);
+    for (const survey of sourceSurveys) {
+      const input = JSON.parse(survey.input_json);
+      if (typeof input.parent_survey_id === 'string') {
+        const parentId = surveyIds.get(input.parent_survey_id);
+        if (parentId) input.parent_survey_id = parentId;
+        else delete input.parent_survey_id;
+      }
+      copySurvey.run(surveyIds.get(survey.id), newChatId, newChatId, JSON.stringify(input), survey.id, userId);
+    }
+
     // 3. Bump the new chat's updated_at.
     db.prepare('UPDATE user_chats SET updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ?')
       .run(newChatId, userId);
@@ -1147,6 +1203,10 @@ const cleanupUnreferencedImages = (filenames: Iterable<string>): void => {
   }
 };
 
+// This prefix belongs only to the model context. Never recalculate it on replay.
+export const withUserMessageTime = (content: string, localTime: string | null) =>
+  localTime ? `[User local time: ${localTime}]\n\n${content}` : content;
+
 export const editUserMessage = (
   userId: number,
   chatId: number,
@@ -1156,12 +1216,12 @@ export const editUserMessage = (
   // Submitted answers are immutable; do not let displayed text diverge from the snapshot.
   if ((db.prepare('SELECT questionnaire_response FROM chat_messages WHERE id = ? AND user_id = ? AND chat_id = ?').get(messageId, userId, chatId) as { questionnaire_response?: string } | undefined)?.questionnaire_response) return { ok: false };
   const row = db.prepare(
-    'SELECT role FROM chat_messages WHERE id = ? AND user_id = ? AND chat_id = ?'
-  ).get(messageId, userId, chatId) as { role: ChatRole } | undefined;
+    'SELECT role, user_local_time FROM chat_messages WHERE id = ? AND user_id = ? AND chat_id = ?'
+  ).get(messageId, userId, chatId) as { role: ChatRole; user_local_time: string | null } | undefined;
   if (!row) return { ok: false };
 
   // Пересчитываем токены для нового content
-  const tokenCount = countMessageTokens(row.role, newContent);
+  const tokenCount = countMessageTokens(row.role, withUserMessageTime(newContent, row.user_local_time));
 
   db.prepare(
     'UPDATE chat_messages SET content = ?, token_count = ? WHERE id = ? AND user_id = ? AND chat_id = ?'
@@ -1236,8 +1296,8 @@ export const deleteMessageAttachment = (
   filename: string
 ): { ok: boolean; token_count?: number } => {
   const row = db.prepare(
-    'SELECT role, content, attachments FROM chat_messages WHERE id = ? AND user_id = ? AND chat_id = ?'
-  ).get(messageId, userId, chatId) as { role: ChatRole; content: string; attachments: string | null } | undefined;
+    'SELECT role, content, attachments, user_local_time FROM chat_messages WHERE id = ? AND user_id = ? AND chat_id = ?'
+  ).get(messageId, userId, chatId) as { role: ChatRole; content: string; attachments: string | null; user_local_time: string | null } | undefined;
 
   if (!row || !row.attachments) return { ok: false };
 
@@ -1264,7 +1324,7 @@ export const deleteMessageAttachment = (
   let newTokenCount: number | undefined;
   if (row.role === 'user') {
     const injected = remaining.length > 0 ? injectAttachments(remaining) : '';
-    newTokenCount = countMessageTokens('user', row.content + (injected ? '\n\n' + injected : ''));
+    newTokenCount = countMessageTokens('user', withUserMessageTime(row.content, row.user_local_time) + (injected ? '\n\n' + injected : ''));
   }
 
   // 4. UPDATE
@@ -1358,7 +1418,13 @@ export const getChatMessages = (userId: number, chatId: number, limit = 20, offs
   return rows.reverse().map(messageRowToDto);
 };
 
+function conversationInterruption(usageJson: string | null): MessageUsage['conversation_interrupted'] {
+  if (!usageJson) return;
+  try { return (JSON.parse(usageJson) as MessageUsage | null)?.conversation_interrupted; } catch { return; }
+}
+
 const messageRowToDto = (row: any): MessageDto => {
+    const interrupted = conversationInterruption(row.usage_json);
     let parsedImages: MessageImage[] | null = null;
     if (row.images) {
       try { parsedImages = JSON.parse(row.images); } catch { parsedImages = null; }
@@ -1385,7 +1451,7 @@ const messageRowToDto = (row: any): MessageDto => {
         //   - Новый (trace):     [{ step, content, tool_calls, results, is_final? }, ...]
         // Новый разворачиваем обратно в плоский массив для UI popover.
         if (Array.isArray(raw) && raw.length > 0 && raw[0] && typeof raw[0].step === 'number') {
-          const flat: Array<{ id?: string; name: string; arguments: any; result_preview?: string; assessment?: ActionAssessment }> = [];
+          const flat: Array<{ image_views?: ImageView[]; id?: string; name: string; arguments: any; result_preview?: string; assessment?: ActionAssessment }> = [];
           for (const iter of raw as ToolIteration[]) {
             const calls = Array.isArray(iter.tool_calls) ? iter.tool_calls : [];
             const results = Array.isArray(iter.results) ? iter.results : [];
@@ -1399,6 +1465,7 @@ const messageRowToDto = (row: any): MessageDto => {
                 arguments: tc.arguments,
                 // result_preview обрезаем так же, как formatToolResultPreview в ai.ts
                 result_preview: separated.content ? separated.content.slice(0, 250) : undefined,
+                ...(r?.image_views && { image_views: r.image_views }),
                 assessment: r?.assessment ?? separated.assessment,
               });
             }
@@ -1425,7 +1492,7 @@ const messageRowToDto = (row: any): MessageDto => {
       work_log: workLog,
       images: parsedImages,
       attachments: parsedAttachments,
-      audio: parsedAudio,
+      audio: interrupted ? null : parsedAudio,
       telegram_chat_id: row.telegram_chat_id,
       telegram_message_id: row.telegram_message_id,
       created_at: toUnix(row.created_at),
@@ -1451,10 +1518,55 @@ const messageRowToDto = (row: any): MessageDto => {
       })(),
       subagents: (() => {
         if (!row.subagents_json) return null;
-        try { const arr = JSON.parse(row.subagents_json); return Array.isArray(arr) ? arr : null; } catch { return null; }
+        try {
+          const agents = JSON.parse(row.subagents_json);
+          if (!Array.isArray(agents)) return null;
+          for (const agent of agents) {
+            for (const step of agent.iterations ?? []) {
+              for (const result of step.results ?? []) {
+                if (result.output_id === undefined) result.output_id = savedOutputId(result);
+              }
+            }
+          }
+          return agents;
+        } catch { return null; }
       })()
     };
 };
+
+// Command output is private to the executing account, even in shared rooms.
+// Resolve the exact output id inside this reply, never a provider's reusable call id.
+export function getSavedCommandOutput(userId: number, chatId: number, messageId: number, outputId: string) {
+  if (!listRoomReaderUserIds(chatId)?.includes(userId)) return;
+  const message = db.prepare(`SELECT tool_calls_json, subagents_json FROM chat_messages
+    WHERE id = ? AND chat_id = ? AND user_id = ? AND role = 'assistant'`).get(messageId, chatId, userId);
+  if (!message) return;
+  const read = (row: any) => {
+    try {
+      const steps = JSON.parse(row.tool_calls_json || '[]') ?? [];
+      const agents = JSON.parse(row.subagents_json || '[]') ?? [];
+      for (const step of [...steps, ...agents.flatMap((agent: any) => agent.iterations ?? [])]) {
+        const item = step.results?.find((r: any) => savedOutputId(r) === outputId);
+        if (!item) continue;
+        if (item.console_tail) return item.console_tail;
+        const value = JSON.parse(item.content);
+        const stdout = value.stdout ?? value.output ?? '';
+        const stderr = value.stderr || (!stdout && value.message) || '';
+        if (typeof stdout !== 'string' || typeof stderr !== 'string') return;
+        return { stdout, stderr, exit_code: value.exit_code, truncated: item.name === 'execute_ssh_command'
+          ? stdout.length >= 3000 || stderr.length >= 1000 : stdout.length >= 60000 };
+      }
+    } catch { /* Older or interrupted results may only have a preview. */ }
+  };
+  const saved = read(message);
+  if (saved) return saved;
+  for (const row of db.prepare(`SELECT tool_calls_json, subagents_json FROM chat_message_variants
+    WHERE message_id = ? AND (? OR instr(tool_calls_json, ?) OR instr(subagents_json, ?))`)
+    .iterate(messageId, Number(outputId.startsWith('saved-')), outputId, outputId)) {
+    const variant = read(row);
+    if (variant) return variant;
+  }
+}
 
 /** Saved variants of the latest message, with the same access and DTO as history. */
 export const getChatMessageVariants = (userId: number, chatId: number, messageId: number): MessageDto[] => {
@@ -1471,6 +1583,43 @@ export const getChatMessageVariants = (userId: number, chatId: number, messageId
     viewer_audio: null,
   }));
 };
+
+export function markConversationPlaybackInterrupted(userId: number, chatId: number, message: MessageDto, heardText: string): MessageDto | undefined {
+  if (!ownsPersonalChat(userId, chatId) || !message.usage) return;
+  const variant = message.variant_index ?? 0;
+  const usage = JSON.stringify({ ...message.usage, conversation_interrupted: { heard_text: heardText } });
+  const changed = db.transaction(() => {
+    const updated = db.prepare(`UPDATE chat_messages SET usage_json = ?
+      WHERE id = ? AND chat_id = ? AND user_id = ? AND role = 'assistant'
+        AND active_variant_index = ? AND content = ?`)
+      .run(usage, message.id, chatId, userId, variant, message.content);
+    if (!updated.changes) return false;
+    db.prepare(`UPDATE chat_message_variants SET usage_json = ?
+      WHERE message_id = ? AND variant_index = ? AND content = ?`)
+      .run(usage, message.id, variant, message.content);
+    return true;
+  })();
+  if (changed) return getChatMessages(userId, chatId, 100, 0).find(item => item.id === message.id);
+}
+
+export function updateChatSubagentTrace(
+  userId: number, chatId: number, id: number, variant: number, trace: import('./subagents/types.js').SubagentTraceEntry,
+): boolean {
+  if (!trace.tool_call_id) return false;
+  return db.transaction(() => {
+    const row = db.prepare(`SELECT v.subagents_json FROM chat_message_variants v JOIN chat_messages m ON m.id = v.message_id
+      WHERE m.id = ? AND m.chat_id = ? AND m.user_id = ? AND m.role = 'assistant' AND v.variant_index = ?`)
+      .get(id, chatId, userId, variant) as { subagents_json: string | null } | undefined;
+    if (!row) return false;
+    const traces = JSON.parse(row.subagents_json || '[]') as import('./subagents/types.js').SubagentTraceEntry[];
+    const serialized = JSON.stringify([...traces.filter(item => item.tool_call_id !== trace.tool_call_id), trace]);
+    db.prepare('UPDATE chat_message_variants SET subagents_json = ? WHERE message_id = ? AND variant_index = ?')
+      .run(serialized, id, variant);
+    db.prepare('UPDATE chat_messages SET subagents_json = ? WHERE id = ? AND active_variant_index = ?')
+      .run(serialized, id, variant);
+    return true;
+  })();
+}
 
 /** Resolve against the current source variant; repeat inside the insertion transaction. */
 export function resolveQuestionnaireSubmission(userId: number, chatId: number, value: unknown): QuestionnaireResponse {
@@ -1571,8 +1720,19 @@ export const appendChatMessage = async (
     agentId?: number | null;
     regenerateMessageId?: number | null;
     questionnaireSubmission?: QuestionnaireSubmission;
+    userLocalTime?: string | null;
   }
 ) => {
+  // Inline inspection images use normal message retention, deletion and deduplication.
+  if (role === 'assistant' && content.includes('/api/v1/images/')) {
+    const text = content.replace(/```[\s\S]*?```|`[^`\n]*`/g, '');
+    for (const match of text.matchAll(/!\[[^\]\n]*\]\(<?(\/api\/v1\/images\/([\w.-]+))>?(?=[\s)])/g)) {
+      if (images?.some(image => image.url === match[1])) continue;
+      const asset = getMediaAssetByFilename(match[2]);
+      if (asset?.user_id === userId && asset.retention === 'temporary' && asset.local_url === match[1])
+        images = [...(images ?? []), { url: asset.local_url, type: 'external' }];
+    }
+  }
   const imagesJson = images && images.length > 0 ? JSON.stringify(images) : null;
   if (metadata?.questionnaireSubmission && role !== 'user') throw new Error('questionnaire_invalid');
   const attachmentsJson = attachments && attachments.length > 0 ? JSON.stringify(attachments) : null;
@@ -1580,6 +1740,7 @@ export const appendChatMessage = async (
   const tcJson = role === 'assistant' && toolCallsJson?.trim() ? toolCallsJson.trim() : null;
   const saj = role === 'assistant' && subagentsJson?.trim() ? subagentsJson.trim() : null;
   const usageJson = role === 'assistant' && metadata?.usage ? JSON.stringify(metadata.usage) : null;
+  const userLocalTime = role === 'user' ? metadata?.userLocalTime ?? null : null;
   const promptId = role === 'assistant' && Number.isSafeInteger(metadata?.promptId) ? Number(metadata?.promptId) : null;
   const promptName = role === 'assistant' ? metadata?.promptName?.trim() || null : null;
   const modelName = role === 'assistant' ? metadata?.modelName?.trim() || null : null;
@@ -1595,7 +1756,7 @@ export const appendChatMessage = async (
   if (role === 'user') {
     // Для user-сообщений считаем текст + инъекцию attachments + images.
     const injected = attachments && attachments.length > 0 ? injectAttachments(attachments) : '';
-    const fullContent = content + (injected ? '\n\n' + injected : '');
+    const fullContent = withUserMessageTime(content, userLocalTime) + (injected ? '\n\n' + injected : '');
     tokenCount = countMessageTokens('user', fullContent);
 
     if (images && images.length > 0) {
@@ -1763,13 +1924,13 @@ export const appendChatMessage = async (
       INSERT INTO chat_messages (
         user_id, role, content, chat_id, telegram_chat_id, telegram_message_id,
         images, reasoning_content, tool_calls_json, token_count, reasoning_tokens,
-        attachments, subagents_json, usage_json, prompt_id, prompt_name, model_name, provider_name, agent_id
+        attachments, subagents_json, usage_json, prompt_id, prompt_name, model_name, provider_name, agent_id, user_local_time
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       userId, role, content, chatId, telegramChatId, telegramMessageId,
       imagesJson, reasoning, tcJson, tokenCount, reasoningTokens,
-      attachmentsJson, saj, usageJson, promptId, promptName, modelName, providerName, agentId
+      attachmentsJson, saj, usageJson, promptId, promptName, modelName, providerName, agentId, userLocalTime
     );
     const insertedId = Number(inserted.lastInsertRowid);
     if (response) db.prepare('UPDATE chat_messages SET questionnaire_response = ? WHERE id = ?').run(JSON.stringify(response), insertedId);
@@ -1849,6 +2010,7 @@ export const activateChatMessageVariant = (
     );
     db.prepare('UPDATE messages_fts SET content = ? WHERE message_id = ?').run(variant.content, messageId);
     db.prepare('DELETE FROM chat_message_audio WHERE message_id = ?').run(messageId);
+    deleteContextSummary(userId,chatId);
   })();
   return { ok: true };
 };
@@ -1889,9 +2051,13 @@ export const getChatMessageOwner = (messageId: number): number | null => {
  * Используется в sendMessageThroughAi для добавления токенов в AiSendResult,
  * чтобы клиент получил их в `done` событии без повторного запроса.
  */
-export const getMessageTokens = (messageId: number): { token_count: number; reasoning_tokens: number } => {
-  const row = db.prepare('SELECT token_count, reasoning_tokens FROM chat_messages WHERE id = ?').get(messageId) as { token_count: number; reasoning_tokens: number } | undefined;
-  return { token_count: row?.token_count ?? 0, reasoning_tokens: row?.reasoning_tokens ?? 0 };
+export const getMessageTokens = (messageId: number) => {
+  const row = db.prepare('SELECT token_count, reasoning_tokens, timeline_index FROM chat_messages WHERE id = ?')
+    .get(messageId) as { token_count: number; reasoning_tokens: number; timeline_index: number } | undefined;
+  return {
+    token_count: row?.token_count ?? 0, reasoning_tokens: row?.reasoning_tokens ?? 0,
+    ...(typeof row?.timeline_index === 'number' ? { message_timeline_index: row.timeline_index } : {}),
+  };
 };
 
 export type ChatMediaItem = {
@@ -2015,7 +2181,7 @@ export const getAllUserMedia = (userId: number, limit = 100, offset = 0): ChatMe
  *
  * Возвращает массив сообщений {role, content?, tool_calls?, tool_call_id?, name?}.
  */
-function expandAssistantMessage(content: string, toolCallsJson: string | null): any[] {
+function expandAssistantMessage(content: string, toolCallsJson: string | null, interrupted = false): any[] {
   // Нет tool_calls — обычное текстовое сообщение
   let parsed: any = null;
   if (toolCallsJson) {
@@ -2035,6 +2201,7 @@ function expandAssistantMessage(content: string, toolCallsJson: string | null): 
   }
 
   const iterations = parsed as ToolIteration[];
+  const generatedContent = iterations.map(iter => iter.content?.trim()).filter(Boolean).join('\n\n');
   const messages: any[] = [];
 
   for (const iter of iterations) {
@@ -2043,7 +2210,7 @@ function expandAssistantMessage(content: string, toolCallsJson: string | null): 
     if (hasToolCalls) {
       messages.push({
         role: 'assistant',
-        content: iter.content && iter.content.length > 0 ? iter.content : null,
+        content: !interrupted && iter.content && iter.content.length > 0 ? iter.content : null,
         tool_calls: iter.tool_calls.map(tc => ({
           id: tc.id ?? `call_${iter.step}_${tc.name}`,
           type: 'function',
@@ -2068,14 +2235,14 @@ function expandAssistantMessage(content: string, toolCallsJson: string | null): 
       }
     }
 
-    if (!hasToolCalls) {
+    if (!hasToolCalls && !interrupted) {
       // Для финальной итерации берём content из колонки БД — он может быть
       // отредактирован пользователем через editUserMessage (обновляется только
       // chat_messages.content, не tool_calls_json). Колонка также единственный
       // источник текста, если ответ провайдера целиком ушёл в reasoning:
       // тогда iter.content пуст, а восстановленный текст лежит в БД.
       const isLast = iter === iterations[iterations.length - 1];
-      const text = isLast
+      const text = isLast && content !== generatedContent
         ? (content && content.length > 0 ? content : iter.content)
         : iter.content;
       if (text && text.length > 0) {
@@ -2084,6 +2251,7 @@ function expandAssistantMessage(content: string, toolCallsJson: string | null): 
     }
   }
 
+  if (interrupted && content) messages.push({ role: 'assistant', content });
   return messages;
 }
 
@@ -2166,6 +2334,7 @@ export const getHistoryForAi = (
   roomHistoryAfterTimelineIndex = 0,
   roomHistoryThroughTimelineIndex?: number,
   regeneration?: { messageId?: number },
+  contextHistory?: ContextHistory,
 ): any[] => {
   const activeRoomAgents = responseAgentId !== null
     ? db.prepare(`
@@ -2182,17 +2351,22 @@ export const getHistoryForAi = (
   const readerIds = listRoomReaderUserIds(chatId) ?? [userId];
   const multiUserRoom = readerIds.includes(userId) && readerIds.length > 1;
   const historyUserIds = multiUserRoom ? readerIds : [userId];
+  const storedSnapshot = regeneration ? null : getContextSnapshot(userId,chatId);
+  const snapshot = storedSnapshot?.responseAgentId!==undefined && storedSnapshot.responseAgentId!==responseAgentId ? null : storedSnapshot;
   const placeholders = historyUserIds.map(() => '?').join(', ');
   const roomTimelineFilter = multiUserRoom
     ? ' AND COALESCE(cm.timeline_index, cm.id) > ? AND COALESCE(cm.timeline_index, cm.id) <= ?'
     : '';
+  const snapshotFilter=snapshot
+    ? snapshot.coveredTimelineIndices?' AND COALESCE(cm.timeline_index,cm.id) NOT IN (SELECT value FROM json_each(?))':' AND COALESCE(cm.timeline_index,cm.id)>?'
+    : '';
   const rowsQuery = db.prepare(`
-    SELECT cm.id, cm.timeline_index, cm.role, cm.content, cm.tool_calls_json, cm.attachments, cm.images, cm.usage_json,
+    SELECT cm.id, cm.timeline_index, cm.role, cm.content, cm.user_local_time, cm.tool_calls_json, cm.attachments, cm.images, cm.usage_json,
            cm.agent_id, ca.name AS agent_name, u.name AS author_name, cm.token_count
     FROM chat_messages cm
     LEFT JOIN chat_agents ca ON ca.id = cm.agent_id
     LEFT JOIN users u ON u.id = cm.user_id
-    WHERE cm.user_id IN (${placeholders}) AND cm.chat_id = ? AND cm.archived = 0${roomTimelineFilter}
+    WHERE cm.user_id IN (${placeholders}) AND cm.chat_id = ? ${regeneration ? '' : 'AND cm.archived = 0'}${roomTimelineFilter}${snapshotFilter}
     ORDER BY ${multiUserRoom ? 'COALESCE(cm.timeline_index, cm.id)' : 'cm.id'} DESC, cm.id DESC
   `);
   const roomThrough = roomHistoryThroughTimelineIndex ?? Number.MAX_SAFE_INTEGER;
@@ -2200,7 +2374,8 @@ export const getHistoryForAi = (
     ...historyUserIds,
     chatId,
     ...(multiUserRoom ? [roomHistoryAfterTimelineIndex, roomThrough] : []),
-  ) as Array<{ id: number; timeline_index: number | null; role: ChatRole; content: string; tool_calls_json: string | null; attachments: string | null; images: string | null; agent_id: number | null; agent_name: string | null; author_name: string | null; token_count: number | null; usage_json: string | null }>;
+    ...(snapshot?[snapshot.coveredTimelineIndices?JSON.stringify(snapshot.coveredTimelineIndices):snapshot.throughTimelineIndex]:[]),
+  ) as Array<{ id: number; timeline_index: number | null; role: ChatRole; content: string; user_local_time: string | null; tool_calls_json: string | null; attachments: string | null; images: string | null; agent_id: number | null; agent_name: string | null; author_name: string | null; token_count: number | null; usage_json: string | null }>;
 
   // Remove the complete stored response before expanding its tool iterations.
   // Filtering expanded API messages by role leaves tool results and earlier
@@ -2231,7 +2406,12 @@ export const getHistoryForAi = (
   }
   rows.reverse();
 
-  const messages: any[] = [];
+  const messages: any[] = snapshot ? [...snapshot.messages] : [];
+  if (contextHistory && snapshot) {
+    contextHistory.origins.push(...snapshot.origins);
+    contextHistory.checkpoints.push(...snapshot.checkpoints);
+    contextHistory.awaitingProvider=snapshot.awaitingProvider;
+  }
   const attachmentBudget = attachmentBudgetState ?? { remaining: attachmentMaxTokens };
   const attachmentInjectionByMessage = new Map<number, string>();
 
@@ -2254,6 +2434,8 @@ export const getHistoryForAi = (
   }
 
   for (const row of rows) {
+    const before = messages.length;
+    try {
     if (row.role === 'user') {
       // Достаём attachments (если есть) и инъектируем в content.
       let injected = attachmentInjectionByMessage.get(row.id) || '';
@@ -2273,7 +2455,7 @@ export const getHistoryForAi = (
       }
       const allImages = parsedImages ?? [];
 
-      let textContent = row.content;
+      let textContent = withUserMessageTime(row.content, row.user_local_time);
       if (injected) textContent += '\n\n' + injected;
       // Multi-user room: label human messages with the author's name so room
       // agents can tell participants apart (same convention as agent messages).
@@ -2344,7 +2526,8 @@ export const getHistoryForAi = (
       }
       continue;
     }
-    const expanded = expandAssistantMessage(row.content, row.tool_calls_json);
+    const interrupted = conversationInterruption(row.usage_json);
+    const expanded = expandAssistantMessage(interrupted?.heard_text ?? row.content, row.tool_calls_json, Boolean(interrupted));
 
     // Assistant images (скриншоты, generate_image) не добавляются в AI-контекст.
     // image_url в role: 'assistant' не поддерживается многими провайдерами,
@@ -2352,22 +2535,26 @@ export const getHistoryForAi = (
     // Картинки остаются в БД и UI; модель может получить к ним доступ через describe_image.
 
     messages.push(...expanded);
+    } finally {
+      if (contextHistory) {
+        for (let index=before;index<messages.length;index++) contextHistory.origins.push(row.timeline_index ?? row.id);
+        if (row.role === 'assistant' && row.usage_json) {
+          try {
+            const usage=JSON.parse(row.usage_json) as MessageUsage;
+            const measured=usage.context_window;
+            if (measured) contextHistory.checkpoints.push({index:before,tokens:measured.beforeTokens,epoch:measured.epoch},
+              {index:messages.length,tokens:measured.afterTokens,epoch:measured.epoch});
+            else if (contextWindowTokens(usage.latest)!>0) contextHistory.checkpoints.push({index:messages.length,tokens:contextWindowTokens(usage.latest)!,epoch:'legacy'});
+          } catch { /* Malformed old usage is not a provider checkpoint. */ }
+        }
+      }
+    }
   }
 
   return messages;
 };
 
-/**
- * Epoch Trimming — архивация по токенам, а не по количеству сообщений.
- *
- * Алгоритм:
- * 1. Считаем SUM(token_count) всех неархивных сообщений + system_prompt_tokens.
- * 2. Если сумма ≤ maxContextTokens — ничего не делаем.
- * 3. Если превышено — архивируем самые старые сообщения, пока контекст
- *    не схлопнется до ~50% от лимита. Один UPDATE, минимум дёрганья кэша.
- *
- * возвращает { archived_count, tokens_before, tokens_after } для логирования.
- */
+/** Last measured MAIN context size. Never adjust provider usage with local token weights. */
 const getProviderContextEstimateForUsers = (userIds: number[], chatId: number): number | null => {
   if (userIds.length === 0) return null;
   const placeholders = userIds.map(() => '?').join(', ');
@@ -2387,49 +2574,10 @@ const getProviderContextEstimateForUsers = (userIds: number[], chatId: number): 
     const latest = usage?.latest;
     if (!latest || latest.prompt_tokens <= 0) return null;
 
-    const activeLocal = db.prepare(`
-      SELECT COALESCE(SUM(token_count), 0) AS tokens
-      FROM chat_messages
-      WHERE user_id IN (${placeholders}) AND chat_id = ? AND archived = 0
-    `).get(...userIds, chatId) as { tokens: number };
+    return usage.context_window?.afterTokens > 0
+      ? usage.context_window.afterTokens
+      : contextWindowTokens(latest);
 
-    if (
-      Number.isFinite(usage.context_estimate_tokens)
-      && Number.isFinite(usage.context_local_tokens)
-    ) {
-      return Math.max(
-        0,
-        Number(usage.context_estimate_tokens)
-          + Number(activeLocal?.tokens || 0)
-          - Number(usage.context_local_tokens)
-      );
-    }
-
-    // Provider prompt already contains system prompt, tools, history and tool-loop.
-    // The visible final answer is added because it becomes part of the next request;
-    // hidden reasoning is not persisted into the AI context.
-    const visibleCompletionTokens = Math.max(0, latest.completion_tokens - latest.reasoning_tokens);
-    const providerContextAtResponse = latest.prompt_tokens + visibleCompletionTokens;
-
-    // Messages archived after this response are no longer in the current context.
-    const archivedAfter = db.prepare(`
-      SELECT COALESCE(SUM(token_count), 0) AS tokens
-      FROM chat_messages
-      WHERE user_id IN (${placeholders}) AND chat_id = ? AND archived = 1
-        AND id <= ? AND archived_at >= ?
-    `).get(...userIds, chatId, latestAssistant.id, latestAssistant.created_at) as { tokens: number };
-
-    // Defensive support for persisted rows added after the latest assistant message.
-    const activeAfter = db.prepare(`
-      SELECT COALESCE(SUM(token_count), 0) AS tokens
-      FROM chat_messages
-      WHERE user_id IN (${placeholders}) AND chat_id = ? AND archived = 0 AND id > ?
-    `).get(...userIds, chatId, latestAssistant.id) as { tokens: number };
-
-    return Math.max(
-      0,
-      providerContextAtResponse - Number(archivedAfter?.tokens || 0) + Number(activeAfter?.tokens || 0)
-    );
   } catch {
     return null;
   }
@@ -2437,172 +2585,6 @@ const getProviderContextEstimateForUsers = (userIds: number[], chatId: number): 
 
 export const getProviderContextEstimate = (userId: number, chatId: number): number | null =>
   getProviderContextEstimateForUsers([userId], chatId);
-
-const saveProviderContextAnchor = (
-  userId: number,
-  chatId: number,
-  contextEstimate: number,
-  localTokens: number
-) => {
-  const latestAssistant = db.prepare(`
-    SELECT id, usage_json
-    FROM chat_messages
-    WHERE user_id = ? AND chat_id = ? AND role = 'assistant' AND usage_json IS NOT NULL
-    ORDER BY id DESC
-    LIMIT 1
-  `).get(userId, chatId) as { id: number; usage_json: string | null } | undefined;
-
-  if (!latestAssistant?.usage_json) return;
-  try {
-    const usage = JSON.parse(latestAssistant.usage_json) as MessageUsage;
-    usage.context_estimate_tokens = Math.max(0, Math.floor(contextEstimate));
-    usage.context_local_tokens = Math.max(0, Math.floor(localTokens));
-    db.prepare('UPDATE chat_messages SET usage_json = ? WHERE id = ? AND user_id = ?')
-      .run(JSON.stringify(usage), latestAssistant.id, userId);
-  } catch {
-    // Ignore malformed legacy usage JSON.
-  }
-};
-
-export const trimUserHistoryByChat = (userId: number, chatId: number, maxContextTokens: number): { archived_count: number; tokens_before: number; tokens_after: number } => {
-  const tokenLimit = Math.max(1000, Math.floor(maxContextTokens));
-
-  // 1. Берём все неархивные сообщения (id, token_count), старые → новые.
-  const rows = db.prepare(`
-    SELECT id, token_count
-    FROM chat_messages
-    WHERE user_id = ? AND chat_id = ? AND archived = 0
-    ORDER BY id ASC
-  `).all(userId, chatId) as Array<{ id: number; token_count: number }>;
-
-  if (rows.length === 0) return { archived_count: 0, tokens_before: 0, tokens_after: 0 };
-
-  // Provider usage is the source of truth for total context size. Local
-  // token_count remains only as a per-message weight for selecting old rows.
-  const providerContextEstimate = getProviderContextEstimate(userId, chatId);
-  const providerAnchored = providerContextEstimate !== null;
-
-  // Fallback for chats without provider usage yet.
-  let systemPromptTokens = 0;
-  const user = providerAnchored ? null : getUserById(userId);
-  if (!providerAnchored && user) {
-    const promptContent = resolvePromptForUser(user).content;
-    const coreMemory = user.core_memory || '';
-    const pinnedMacros = getEnabledMacros(userId).filter(m => m.pinned);
-    const pinnedMacrosHint = pinnedMacros.length > 0
-      ? `\n\n[ЗАКРЕПЛЁННЫЕ МАКРОСЫ]\nУ пользователя есть часто используемые макросы: ${pinnedMacros.map(m => `"${m.title}"`).join(', ')}. Если запрос пользователя явно совпадает с назначением одного из них — вызови list_my_macros чтобы посмотреть подробности, затем execute_macro для запуска.`
-      : '';
-    const systemPrompt = buildBaseSystemPromptForUser(
-      user, promptContent, coreMemory, pinnedMacrosHint, false,
-      getChatMemorySettings(userId, chatId).prompt_injection_protection,
-      getIntuitionSettings(userId, chatId).effective.enabled,
-    );
-    systemPromptTokens = countMessageTokens('system', systemPrompt + playerInstructionsForPrompt(userId, chatId));
-  }
-
-  // 3. Сумма токенов всех неархивных сообщений.
-  let totalMessageTokens = rows.reduce((sum, r) => sum + (r.token_count || 0), 0);
-  let totalContextTokens = providerContextEstimate ?? (totalMessageTokens + systemPromptTokens);
-
-  // 3b. РАЗАРХИВАЦИЯ: если лимит позволяет, возвращаем свежие архивные сообщения.
-  // Критически важно чтобы пользователь мог увеличить лимит и получить историю назад.
-  // Используем 80% лимита как порог разархивации (буфер, чтобы не разархивировать
-  // и тут же заархивировать в одном проходе).
-  if (totalContextTokens < tokenLimit) {
-    const unarchiveThreshold = Math.floor(tokenLimit * 0.8);
-    const availableBudget = unarchiveThreshold - totalContextTokens;
-
-    if (availableBudget > 0) {
-      // Берём архивные сообщения, свежие → старые (id DESC).
-      const archivedRows = db.prepare(`
-        SELECT id, token_count
-        FROM chat_messages
-        WHERE user_id = ? AND chat_id = ? AND archived = 1
-        ORDER BY id DESC
-      `).all(userId, chatId) as Array<{ id: number; token_count: number }>;
-
-      if (archivedRows.length > 0) {
-        const idsToUnarchive: number[] = [];
-        let unarchiveAccumulated = 0;
-
-        for (const row of archivedRows) {
-          if (unarchiveAccumulated + (row.token_count || 0) > availableBudget) break;
-          idsToUnarchive.push(row.id);
-          unarchiveAccumulated += row.token_count || 0;
-        }
-
-        if (idsToUnarchive.length > 0) {
-          const ph = idsToUnarchive.map(() => '?').join(',');
-          db.prepare(`
-            UPDATE chat_messages
-            SET archived = 0,
-                archived_at = NULL
-            WHERE id IN (${ph})
-          `).run(...idsToUnarchive);
-          totalMessageTokens += unarchiveAccumulated;
-          totalContextTokens += unarchiveAccumulated;
-        }
-      }
-    }
-  }
-
-  // 4. Если контекст в пределах лимита — ничего не делаем.
-  if (totalContextTokens <= tokenLimit) {
-    if (providerAnchored) {
-      saveProviderContextAnchor(userId, chatId, totalContextTokens, totalMessageTokens);
-    }
-    return { archived_count: 0, tokens_before: totalContextTokens, tokens_after: totalContextTokens };
-  }
-
-  // 5. Схлопываем до 50% лимита.
-  const targetTokens = Math.floor(tokenLimit * 0.5);
-  // Сколько токенов нужно срезать (минимум, чтобы оказаться в районе target).
-  const tokensToArchive = providerAnchored
-    ? Math.max(0, totalContextTokens - targetTokens)
-    : totalMessageTokens - Math.max(0, targetTokens - systemPromptTokens);
-
-  // 6. Идём от самых старых, собираем ID для архивации.
-  const idsToArchive: number[] = [];
-  let accumulated = 0;
-  for (const row of rows) {
-    if (accumulated >= tokensToArchive) break;
-    idsToArchive.push(row.id);
-    accumulated += row.token_count || 0;
-  }
-
-  // Гарантия: всегда оставляем хотя бы 1 сообщение активным.
-  if (idsToArchive.length >= rows.length) {
-    idsToArchive.pop(); // оставляем самое свежее из тех, что попали в список
-  }
-
-  if (idsToArchive.length === 0) {
-    if (providerAnchored) {
-      saveProviderContextAnchor(userId, chatId, totalContextTokens, totalMessageTokens);
-    }
-    return { archived_count: 0, tokens_before: totalContextTokens, tokens_after: totalContextTokens };
-  }
-
-  // 7. Один пакетный UPDATE.
-  const placeholders = idsToArchive.map(() => '?').join(',');
-  db.prepare(`
-    UPDATE chat_messages
-    SET archived = 1,
-        archived_at = CURRENT_TIMESTAMP
-    WHERE id IN (${placeholders})
-  `).run(...idsToArchive);
-
-  const tokensAfter = totalContextTokens - accumulated;
-  if (providerAnchored) {
-    saveProviderContextAnchor(
-      userId,
-      chatId,
-      Math.max(0, tokensAfter),
-      Math.max(0, totalMessageTokens - accumulated)
-    );
-  }
-
-  return { archived_count: idsToArchive.length, tokens_before: totalContextTokens, tokens_after: Math.max(0, tokensAfter) };
-};
 
 export const resetDailyMessageCounters = () => db.prepare(`
   UPDATE users
@@ -3148,7 +3130,7 @@ export type SearchResult = {
   rank: number;
 };
 
-export const searchUserChats = (userId: number, query: string, limit = 20): SearchResult[] => {
+export const searchUserChats = (userId: number, query: string, limit = 20,filters:ChatListFilters={}): SearchResult[] => {
   // Sanitize: strip FTS5 special chars, keep word chars + cyrillic
   const safeQuery = query.replace(/[^\w\sа-яА-ЯёЁ]/g, ' ').trim();
   if (safeQuery.length < 3) return [];
@@ -3158,6 +3140,7 @@ export const searchUserChats = (userId: number, query: string, limit = 20): Sear
 
   // Use MATCH with prefix search (trailing *) for partial word matches
   const ftsQuery = safeQuery.split(/\s+/).filter(Boolean).map(w => `${w}*`).join(' ');
+  const filtered=buildUserChatFilter(userId,filters);
 
   // Step 1: get distinct chat_ids sorted by the latest message in each chat.
   // Relevance is still used below to choose the best matching snippet.
@@ -3179,10 +3162,11 @@ export const searchUserChats = (userId: number, query: string, limit = 20): Sear
       ), '') AS last_message_at
     FROM messages_fts
     WHERE user_id = ? AND messages_fts MATCH ?
+      AND chat_id IN (SELECT uc.id FROM user_chats uc WHERE ${filtered.where})
     GROUP BY chat_id
     ORDER BY last_message_at DESC, chat_id DESC
     LIMIT ?
-  `).all(userId, ftsQuery, safeLimit) as Array<{
+  `).all(userId, ftsQuery, ...filtered.params, safeLimit) as Array<{
     chat_id: number;
     best_rank: number;
     last_message_at: string;
@@ -3263,6 +3247,8 @@ export type ChatContextTokens = {
   latest_reasoning_tokens: number;
   latest_model_name: string | null;
   current_context_tokens: number;
+  context_source:'provider'|'local';
+  context_measurement_stale:boolean;
   context_summary: ContextSummaryDto | null;
 };
 
@@ -3303,12 +3289,13 @@ export const getChatContextTokens = (userId: number, chatId: number): ChatContex
   >;
 
   const latestAssistant = db.prepare(`
-    SELECT usage_json, model_name
+    SELECT usage_json, model_name, timeline_index, id
     FROM chat_messages
     WHERE user_id IN (${placeholders}) AND chat_id = ? AND role = 'assistant' AND usage_json IS NOT NULL
+      AND CASE WHEN json_valid(usage_json) THEN json_extract(usage_json, '$.latest.prompt_tokens') > 0 ELSE 0 END
     ORDER BY id DESC
     LIMIT 1
-  `).get(...scopedUserIds, chatId) as { usage_json: string | null; model_name: string | null } | undefined;
+  `).get(...scopedUserIds, chatId) as { usage_json: string | null; model_name: string | null; timeline_index:number;id:number } | undefined;
 
   let latestUsage: MessageUsage['latest'] | null = null;
   if (latestAssistant?.usage_json) {
@@ -3341,6 +3328,9 @@ export const getChatContextTokens = (userId: number, chatId: number): ChatContex
     system_prompt_tokens = countMessageTokens('system', systemPrompt + playerInstructionsForPrompt(userId, chatId));
   }
 
+  const measured=getProviderContextEstimateForUsers(scopedUserIds,chatId);
+  const snapshot=getContextSnapshot(userId,chatId);
+  const latestRow=db.prepare('SELECT id FROM chat_messages WHERE chat_id=? ORDER BY id DESC LIMIT 1').get(chatId) as {id:number}|undefined;
   return {
     ...row,
     system_prompt_tokens,
@@ -3351,8 +3341,10 @@ export const getChatContextTokens = (userId: number, chatId: number): ChatContex
     latest_cache_miss_tokens: latestUsage?.cache_miss_tokens ?? 0,
     latest_reasoning_tokens: latestUsage?.reasoning_tokens ?? 0,
     latest_model_name: latestAssistant?.model_name ?? null,
-    current_context_tokens: getProviderContextEstimateForUsers(scopedUserIds, chatId)
-      ?? (row.messages_tokens + system_prompt_tokens),
+    current_context_tokens: measured ?? (row.messages_tokens + system_prompt_tokens),
+    context_source:measured===null?'local':'provider',
+    context_measurement_stale:measured!==null&&((Boolean(snapshot?.awaitingProvider)&&snapshot!.throughTimelineIndex>=(latestAssistant?.timeline_index??0))
+      ||(latestRow?.id??0)>(latestAssistant?.id??0)),
     context_summary: getContextSummary(userId, chatId),
   };
 };

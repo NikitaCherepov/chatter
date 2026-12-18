@@ -1,4 +1,8 @@
 // Canonical appearance contract. Run scripts/sync-appearance.mjs after editing.
+import { isWallpaperVideoPath, parseAppearanceProject, APPEARANCE_PROJECT_LIMITS, APPEARANCE_PROJECT_MODULES, type AppearanceProject } from './appearance-project.js';
+import { APPEARANCE_FONTS, compileAppearanceStyles } from './appearance-styles.js';
+import { APPEARANCE_ASSET_LIMITS, isAppearanceAssetPath, isAppearanceAssetURL } from './appearance-project.js';
+export { APPEARANCE_FONTS };
 export type Palette = {
   background: string;
   text: string;
@@ -43,10 +47,22 @@ export function appearanceMotionValues(motion: AppearanceMotion): AppearanceMoti
   };
 }
 
+export type AppearanceShell = {
+  version: 1;
+  language: 'html' | 'tsx';
+  scope?: 'navigator' | 'workspace';
+} & AppearanceProject;
+
 export type AppearanceProfile = {
   id: string;
   name: string;
   revision: number;
+  /** Internal transport for the separate README.md file; never runtime source. */
+  readme?: string;
+  /** Native themes only. Transport for styles.css, never a field of theme.json. */
+  styles?: string;
+  /** Native font family -> relative asset on disk, content-addressed URL at runtime. */
+  fonts?: Record<string, string>;
   light: Palette;
   dark: Palette;
   typography: {
@@ -60,8 +76,9 @@ export type AppearanceProfile = {
   };
   geometry: { radius: number; density: number };
   materials?: { panels?: AppearanceMaterial; composer?: AppearanceMaterial };
+  shell?: AppearanceShell;
   background: {
-    type: 'solid' | 'gradient' | 'image';
+    type: 'solid' | 'gradient' | 'image' | 'video';
     color: string;
     color2: string;
     angle: number;
@@ -83,17 +100,7 @@ export const DEFAULT_APPEARANCE: AppearanceSettings = {
   activeId: null,
   profiles: [],
 };
-export const APPEARANCE_FONTS = [
-  'Inter',
-  'Segoe UI',
-  'Arial',
-  'Georgia',
-  'Verdana',
-  'Trebuchet MS',
-  'Consolas',
-  'Cascadia Code',
-  'JetBrains Mono',
-];
+export const APPEARANCE_README_MAX_BYTES = 256 * 1024;
 export function newAppearance(id = 'custom'): AppearanceProfile {
   return {
     id,
@@ -148,6 +155,15 @@ const font = (v: unknown): string => {
   const s = text(v, 100);
   return /^[\p{L}\p{N} _.-]+$/u.test(s) ? s : fail();
 };
+export function parseAppearanceFonts(value: unknown): Record<string, string> {
+  if (!object(value) || Object.keys(value).length > APPEARANCE_ASSET_LIMITS.files) return fail();
+  return Object.fromEntries(Object.entries(value).map(([name, file]) => {
+    if (font(name) !== name || name.includes('  ') || ['__proto__', 'prototype', 'constructor'].includes(name)
+        || typeof file !== 'string' || !/\.(ttf|woff2?)$/.test(file)
+        || !(isAppearanceAssetPath(file) || isAppearanceAssetURL(file))) return fail();
+    return [name, file];
+  }));
+}
 export function parseAppearanceMotion(value: unknown): AppearanceMotion {
   const motion = keys(value, ['preset', 'duration', 'distance', 'scale', 'easing']);
   return {
@@ -171,9 +187,15 @@ export function parseAppearanceProfile(value: unknown): AppearanceProfile {
     'background',
     'motion',
     'materials',
+    'shell',
+    'readme',
+    'styles',
+    'fonts',
   ]);
   const id = text(v.id, 64);
   if (!/^[a-zA-Z0-9_-]+$/.test(id)) fail();
+  if (v.readme !== undefined && (typeof v.readme !== 'string'
+      || new TextEncoder().encode(v.readme).byteLength > APPEARANCE_README_MAX_BYTES)) fail();
   const palette = (p: any): Palette => {
     keys(p, ['background', 'text', 'accent', 'surface', 'chat']);
     return {
@@ -197,7 +219,12 @@ export function parseAppearanceProfile(value: unknown): AppearanceProfile {
   const b = keys(v.background, ['type', 'color', 'color2', 'angle', 'image', 'dim', 'position']);
   if (typeof b.image !== 'string' || b.image.length > 2048) fail();
   if (b.type === 'image' && !b.image) fail();
-  if (b.image && !/^\/api\/v1\/images\/[a-zA-Z0-9_.-]+$/.test(b.image)) {
+  const localImage = /^chatter-theme:\/\/[a-f0-9]{24}\/[a-f0-9]{64}\.(png|jpg|webp|gif)$/.test(b.image)
+    || /^assets\/(?:[a-zA-Z0-9_-][a-zA-Z0-9_.-]*\/)*[a-zA-Z0-9_-][a-zA-Z0-9_.-]*\.(png|jpe?g|webp|gif)$/.test(b.image);
+  if (b.type === 'video') {
+    if (v.shell !== undefined) fail();
+    if (!isWallpaperVideoPath(b.image) && !/^chatter-theme:\/\/[a-f0-9]{24}\/[a-f0-9]{64}\.(mp4|webm)$/.test(b.image)) fail();
+  } else if (b.image && !localImage && !/^\/api\/v1\/images\/[a-zA-Z0-9_.-]+$/.test(b.image)) {
     try {
       const url = new URL(b.image);
       if (url.protocol !== 'https:' || url.username || url.password) fail();
@@ -221,9 +248,32 @@ export function parseAppearanceProfile(value: unknown): AppearanceProfile {
       };
     }
   }
+  let shell: AppearanceShell | undefined;
+  const fonts = v.fonts === undefined ? undefined : parseAppearanceFonts(v.fonts);
+  if (fonts && v.shell !== undefined) fail();
+  if (v.styles !== undefined) {
+    if (v.shell !== undefined) fail();
+    compileAppearanceStyles(v.styles, 'light', '[data-chat-view]', fonts);
+  }
+  if (v.shell !== undefined) {
+    const source = keys(v.shell, ['version', 'language', 'scope', 'entry', 'files', 'assets']);
+    if (source.version !== 1) fail();
+    const project = parseAppearanceProject(source);
+    if ((source.language === 'html') !== project.entry.endsWith('.html')) fail();
+    shell = {
+      version: 1,
+      language: choice(source.language, ['html', 'tsx']),
+      ...project,
+      ...(source.scope !== undefined ? { scope: choice(source.scope, ['navigator', 'workspace'] as const) } : {}),
+    };
+  }
   return {
     id,
     name: text(v.name, 80),
+    ...(v.readme !== undefined ? { readme: v.readme as string } : {}),
+    ...(v.styles !== undefined ? { styles: v.styles as string } : {}),
+    ...(fonts && Object.keys(fonts).length ? { fonts } : {}),
+    ...(shell ? { shell } : {}),
     revision: revision(v.revision ?? 0),
     ...(materials !== undefined ? { materials } : {}),
     light: palette(v.light),
@@ -239,7 +289,7 @@ export function parseAppearanceProfile(value: unknown): AppearanceProfile {
     },
     geometry: { radius: number(g.radius, 0, 24), density: number(g.density, 0.7, 1.4) },
     background: {
-      type: choice(b.type, ['solid', 'gradient', 'image']),
+      type: choice(b.type, ['solid', 'gradient', 'image', 'video']),
       color: color(b.color),
       color2: color(b.color2),
       angle: number(b.angle, 0, 360),
@@ -252,7 +302,7 @@ export function parseAppearanceProfile(value: unknown): AppearanceProfile {
 }
 export function parseAppearanceSettings(value: unknown): AppearanceSettings {
   const v = keys(value, ['version', 'revision', 'activeId', 'profiles']);
-  if (v.version !== 1 || !Array.isArray(v.profiles) || v.profiles.length > 32) fail();
+  if (v.version !== 1 || !Array.isArray(v.profiles)) fail();
   const profiles: AppearanceProfile[] = v.profiles.map(parseAppearanceProfile);
   if (new Set(profiles.map((p) => p.id)).size !== profiles.length) fail();
   if (v.activeId !== null && !profiles.some((p) => p.id === v.activeId)) fail();
@@ -264,9 +314,139 @@ export function parseAppearanceSettings(value: unknown): AppearanceSettings {
   };
 }
 export const APPEARANCE_CAPABILITIES = {
+  shell: {
+    project: {
+      description: 'A shell is a file project with entry and files. On disk theme.json stores entry and the app discovers files; files is assembled internally. HTML entries end in .html; React entries use JS/TS/JSX/TSX. All files stay inside one theme. Relative imports support TSX, TS, JSX, JS, CSS (side effects) and JSON. Extra browser packages may be declared in package.json with exact versions; Chatter prepares them when downloads are allowed. The running shell has no package installation, disk or network access. See docs/packages.md.',
+      limits: APPEARANCE_PROJECT_LIMITS,
+      modules: APPEARANCE_PROJECT_MODULES,
+      template: { version: 1, language: 'tsx', scope: 'workspace', entry: 'App.tsx', files: {
+        'App.tsx': 'import React from "react";\nimport {useChatterState} from "@chatter/ui";\nimport ChatList from "./components/ChatList";\nimport Conversation from "./components/Conversation";\nimport Confirmations from "./components/Confirmations";\nimport "./global.css";\nimport "./styles.css";\nexport default function App(){const state=useChatterState({navigation:true,confirmations:true});if(!state)return <p>Loading…</p>;return <><Confirmations state={state}/>{state.view==="home"?<ChatList state={state}/>:<Conversation state={state}/>}</>;}',
+        'components/ChatList.tsx': 'import React from "react";\nexport default function ChatList({state}){return <main><header><h1>{state.labels.allChats}</h1><button onClick={()=>window.chatter.newChat()}>{state.labels.newChat}</button><button onClick={()=>window.chatter.openLibrary()}>{state.labels.allChats}</button></header><input aria-label={state.labels.search} placeholder={state.labels.search} value={state.query} onChange={event=>window.chatter.search(event.target.value)}/>{state.chats.map(chat=><button className="chat" key={chat.id} onClick={()=>window.chatter.openChat(chat.id)}>{chat.title}</button>)}{state.query.trim().length<3&&state.sections.filter(section=>section.hasMore).map(section=><button key={section.folderId??"unfiled"} disabled={section.loading} onClick={()=>window.chatter.loadMore(section.folderId)}>{state.labels.loadMore}</button>)}</main>;}',
+        'components/Conversation.tsx': String.raw`import React from "react";
+import Composer from "./Composer";
+import MessageActions from "./MessageActions";
+import WorkLog from "./WorkLog";
+import {Markdown as MessageMarkdown, MessageImages, Attachments} from "@chatter/ui";
+export default function Conversation({state}){
+  const visible=state.messages.filter(message=>message.content.trim()||message.workLog?.length||message.reasoningContent||message.streaming||message.images?.length||message.attachments?.length);
+  const recap=state.context?.summary;
+  const recapBefore=recap?(visible.find(message=>message.timelineIndex>recap.throughTimelineIndex)?.id??visible[0]?.id):null;
+  return <main><header><button onClick={()=>window.chatter.showHome()}>{state.labels.allChats}</button><button onClick={()=>window.chatter.openConversation()}>…</button></header>
+    {state.hasOlderMessages&&<button disabled={state.olderMessagesLoading} onClick={()=>window.chatter.loadOlderMessages()}>{state.labels.loadMore}</button>}
+    <section className="messages">{recap&&!visible.length&&<aside aria-label={recap.title}><strong>{recap.title}</strong><p>{recap.content}</p></aside>}{visible.map(message=><React.Fragment key={message.id}>
+    {recap&&message.id===recapBefore&&<aside aria-label={recap.title}><strong>{recap.title}</strong><p style={{whiteSpace:'pre-wrap'}}>{recap.content}</p></aside>}
+    <article data-role={message.role}>
+      {message.reasoningContent&&<details><summary>{state.labels.reasoning}</summary><MessageMarkdown messageId={message.id} content={message.reasoningContent}/></details>}
+      <WorkLog message={message} labels={state.labels}/>
+      <MessageImages message={message}/><Attachments message={message}/>
+      {message.content.trim()&&<MessageMarkdown messageId={message.id} content={message.content}/>}
+      {message.streaming&&!message.content.trim()&&!message.workLog?.length&&!message.reasoningContent&&<p role="status">{state.labels.loading}</p>}
+      <MessageActions message={message} state={state}/>
+    </article></React.Fragment>)}</section><Composer state={state}/></main>;
+}`,
+        'components/WorkLog.tsx': String.raw`import React from "react";
+import {Markdown} from "@chatter/ui";
+const value=text=>typeof text==='string'?text:JSON.stringify(text,null,2);
+function Tool({call}){
+  return <details data-tool-name={call.name} data-status={call.status}>
+    <summary><span>{call.label||call.name}</span> {call.target} <span title={call.status}>{{running:'…',returned:'✓',error:'!',unknown:'·'}[call.status]}</span></summary>
+    <code>{call.name}</code><pre>{value(call.arguments)}</pre>
+    {call.resultPreview&&<pre>{call.resultPreview}</pre>}
+    {call.children?.map((child,index)=><Tool key={child.id??index} call={child}/>)}
+  </details>;
+}
+export default function WorkLog({message,labels}){
+  const steps=message.workLog??[],current=message.toolStatus;
+  const showCurrent=current&&!steps.some(step=>step.type==='activity'&&step.text===current||step.type==='tool'&&step.call.status==='running');
+  if(!steps.length&&!current)return null;
+  return <details open={message.streaming||undefined} className="work-log"><summary>{labels.workLog}</summary>
+    {steps.map((step,index)=>step.type==='tool'?<Tool key={step.call.id??index} call={step.call}/>:step.type==='message'?<Markdown key={index} messageId={message.id} content={step.text}/>:<p key={index}>{step.text}</p>)}
+    {showCurrent&&<p role="status">{current}</p>}
+  </details>;
+}`,
+        'components/Confirmations.tsx': String.raw`import React from "react";
+import Content from "./ConfirmationContent";
+import Actions from "./ConfirmationActions";
+function Card({card,state}){
+  const [pending,setPending]=React.useState({});
+  React.useEffect(()=>setPending(current=>{
+    const next={...current};for(const id of Object.keys(next)){const field=card.fields.find(item=>item.id===id);if(!field||field.disabled||field.value===next[id])delete next[id];}
+    return Object.keys(next).length===Object.keys(current).length?current:next;
+  }),[card.fields]);
+  const change=(field,value)=>{if(window.chatter.setConfirmationField(card.id,field.id,value))setPending(current=>({...current,[field.id]:value}));};
+  const waiting=Object.keys(pending).length>0;
+  return <section className="confirmation"><h2>{card.title}</h2><p>{card.summary}</p>{!card.ready?<p>{state.labels.loading}</p>:<>
+    <Content nodes={card.content} card={card} pending={pending} change={change} waiting={waiting}/>
+    {['primary','review','permissions'].map(group=><div data-action-group={group} key={group}><Actions card={card} actions={card.actions.filter(action=>action.group===group)} waiting={waiting}/></div>)}
+  </>}</section>;
+}
+export default function Confirmations({state}){return <aside aria-live="polite">{(state.confirmations??[]).map(card=><Card key={card.id} card={card} state={state}/>)}</aside>;}`,
+        'components/ConfirmationContent.tsx': String.raw`import React from "react";
+import Markdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+import Actions from "./ConfirmationActions";
+export default function Content({nodes,card,pending,change,waiting}){return <>{nodes.map((node,index)=>{
+  if(node.type==='group')return <section key={index}>{node.label&&<strong>{node.label}</strong>}<Content nodes={node.children} card={card} pending={pending} change={change} waiting={waiting}/></section>;
+  if(node.type==='diff')return <section key={index}><pre data-diff="before">{node.before}</pre><pre data-diff="after">{node.after}</pre></section>;
+  if(node.type==='markdown')return <Markdown key={index} remarkPlugins={[remarkGfm]}>{node.text}</Markdown>;
+  if(node.type==='action')return <Actions key={index} card={card} actions={card.actions.filter(action=>action.id===node.actionId)} waiting={waiting}/>;
+  if(node.type==='field'){
+    const field=card.fields.find(item=>item.id===node.fieldId);if(!field)return null;
+    const value=Object.prototype.hasOwnProperty.call(pending,field.id)?pending[field.id]:field.value;
+    const props={disabled:field.disabled||card.busy,'aria-label':field.label};
+    return <label key={field.id}>{field.label}{field.type==='select'?<select {...props} value={String(value)} onChange={e=>change(field,e.target.value)}>{field.options?.map(option=><option key={option.value} value={option.value}>{option.label}</option>)}</select>:field.type==='textarea'?<textarea {...props} value={String(value)} onChange={e=>change(field,e.target.value)}/>:field.type==='checkbox'?<input {...props} type="checkbox" checked={Boolean(value)} onChange={e=>change(field,e.target.checked)}/>:<input {...props} type={field.type} value={String(value)} onChange={e=>change(field,e.target.value)}/>}</label>;
+  }
+  return node.type==='text'?<span key={index} style={{whiteSpace:'pre-wrap'}}>{node.text}</span>:<pre key={index}>{node.text}</pre>;
+})}</>;}`,
+        'components/ConfirmationActions.tsx': String.raw`import React from "react";
+function Action({card,action,waiting}){
+  const [comment,setComment]=React.useState('');
+  const disabled=card.busy||action.disabled||waiting;
+  const run=()=>window.chatter.runConfirmationAction(card.id,action.id,card.revision,action.comment?comment:undefined);
+  return action.comment?<form onSubmit={event=>{event.preventDefault();if(!disabled&&comment.trim())run();}}><textarea aria-label={action.label} value={comment} disabled={disabled} onChange={event=>setComment(event.target.value)}/><button disabled={disabled||!comment.trim()}>{action.label}</button></form>:<button type="button" disabled={disabled} onClick={run}>{action.label}</button>;
+}
+export default function Actions({card,actions,waiting}){return <>{actions.map(action=><Action key={action.id} card={card} action={action} waiting={waiting}/>)}</>;}`,
+        'components/MessageActions.tsx': String.raw`import React from "react";
+export default function MessageActions({message,state}){
+  const api=window.chatter,id=message.id,actions=message.actions??[],speech=state.speech??{},current=speech.messageId===id;
+  const [editor,setEditor]=React.useState(null),[hint,setHint]=React.useState(null);
+  const calls={copy:()=>api.copyMessage(id),downloadDocx:()=>api.downloadMessageDocx(id),sendTelegram:()=>api.sendMessageToTelegram(id),fork:()=>api.forkFromMessage(id),
+    edit:()=>setEditor({text:message.editableContent??message.content,variantIndex:message.variantIndex}),delete:()=>api.deleteMessage(id),regenerate:()=>api.regenerateMessage(id),regenerateHint:()=>setHint(''),
+    regenerateSpeech:()=>api.regenerateSpeech(id),
+    speak:()=>current?speech.status==='paused'?api.resumeSpeech():api.pauseSpeech():api.speakMessage(id)};
+  const label=action=>current&&action==='speak'?state.labels[speech.status==='paused'?'resumeSpeech':'pauseSpeech']:state.labels[action];
+  return <footer className="message-actions">{actions.filter(action=>calls[action]).map(action=><button type="button" key={action} onClick={calls[action]} aria-label={label(action)}>{label(action)}</button>)}
+    {current&&<button onClick={()=>api.stopSpeech()}>{state.labels.stopSpeech}</button>}
+    {editor&&<form onSubmit={event=>{event.preventDefault();if(api.editMessage(id,editor.text,editor.variantIndex))setEditor(null);}}><textarea aria-label={state.labels.edit} value={editor.text} onChange={event=>setEditor({...editor,text:event.target.value})}/><button disabled={!editor.text.trim()||editor.variantIndex!==message.variantIndex||!actions.includes('edit')}>{state.labels.save}</button><button type="button" onClick={()=>setEditor(null)}>{state.labels.cancel}</button></form>}
+    {hint!==null&&<form onSubmit={event=>{event.preventDefault();if(api.regenerateMessage(id,hint))setHint(null);}}><textarea aria-label={state.labels.regenerateHint} value={hint} onChange={event=>setHint(event.target.value)}/><button disabled={!hint.trim()||!actions.includes('regenerate')}>{state.labels.regenerate}</button><button type="button" onClick={()=>setHint(null)}>{state.labels.cancel}</button></form>}
+    {actions.includes('activateVariant')&&<><button disabled={!message.variantIndex} onClick={()=>api.activateMessageVariant(id,message.variantIndex-1)} aria-label={state.labels.previousVariant}>Previous</button><span>{message.variantIndex+1}/{message.variantCount}</span><button disabled={message.variantIndex+1>=message.variantCount} onClick={()=>api.activateMessageVariant(id,message.variantIndex+1)} aria-label={state.labels.nextVariant}>Next</button></>}
+  </footer>;
+}`,
+        'components/Composer.tsx': String.raw`import React from "react";
+export default function Composer({state}){
+  const [text,setText]=React.useState("");const composer=state.composer??{items:[],busy:false,error:null};
+  return <section><ul>{composer.items.map(item=><li key={item.id}>
+    {item.kind==='image'&&<img src={window.chatter.pendingAttachmentSource(item.id)} alt={item.name} style={{maxWidth:80,maxHeight:60}}/>}
+    {item.name} · {item.sizeBytes} B <button type="button" disabled={composer.busy||state.sending} onClick={()=>window.chatter.removePendingAttachment(item.id)}>Remove</button>
+  </li>)}</ul>{composer.busy&&<p role="status">{state.labels.loading}</p>}{composer.error&&<p role="alert">{composer.error}</p>}
+  <form onSubmit={event=>{event.preventDefault();if(state.canSend&&(text.trim()||state.attachmentCount)&&window.chatter.sendMessage(text))setText("");}}>
+    <button type="button" disabled={!state.canSend||composer.busy} onClick={()=>window.chatter.chooseAttachments()}>Attach files</button>
+    <textarea aria-label="Message" value={text} onChange={event=>setText(event.target.value)} onPaste={event=>{if(window.chatter.attachPastedFiles())event.preventDefault();}}/>
+    {state.sending?<button type="button" onClick={()=>window.chatter.stopGeneration()}>Stop</button>:<button disabled={!state.canSend||(!text.trim()&&!state.attachmentCount)}>Send</button>}
+  </form></section>;
+}`,
+        'global.css': ':root{--color-bg:#101722;--color-text:#e4ebf3;--color-panel:#182536;--color-border:#445566;--font-ui:system-ui,sans-serif;--font-size-ui:15px;--line-height:1.6}',
+        'styles.css': 'body{margin:0;font:var(--font-size-ui)/var(--line-height) var(--font-ui);background:var(--color-bg);color:var(--color-text)}main{max-width:900px;margin:auto;padding:24px}header,form{display:flex;gap:12px;align-items:center}button,input,textarea{padding:12px;border-radius:8px;border:1px solid var(--color-border);background:var(--color-panel);color:inherit}.chat{display:block;width:100%;margin-top:8px;text-align:left}article{padding:12px;margin:12px 0;background:var(--color-panel);border-radius:8px}textarea{flex:1;min-width:0}',
+      } },
+    },
+    description: 'Optional independently coded full-screen UI inside this appearance. scope navigator opens selected chats in the native conversation; scope workspace keeps the shell visible and supplies actual messages and generation state. The shell owns its HTML/CSS/JS or React TSX. React, react-markdown and remark-gfm imports are bundled. No external resources or direct app/OS access.',
+    template: { version: 1, language: 'html', entry: 'index.html', files: { 'index.html': '<main id="chats"></main><script>window.chatter.subscribe(state => { document.getElementById("chats").replaceChildren(...state.chats.map(chat => { const button = document.createElement("button"); button.textContent = chat.title; button.onclick = () => window.chatter.openChat(chat.id); return button; })); });</script>' } },
+    documentation: 'Read THEMES.md, docs/ and chatter.d.ts in the local theme directory.',
+    scopes: ['navigator', 'workspace'],
+  },
   version: 1,
   fonts: APPEARANCE_FONTS,
-  customFont: 'Installed font family name; other devices use a fallback. Installation is separate.',
+  customFont: 'Installed font names fall back on other devices. For portable native themes add fonts: {"Night Type":"assets/night.woff2"} to theme.json. Use that exact family in typography or styles.css. TTF, WOFF and WOFF2 only.',
   colors:
     'Six-digit hex. light/dark each contain background (application shell), text and accent. Optional surface colors panels, header, composer and settings; optional chat colors the solid conversation backdrop. Omit optional colors for automatic legacy behavior. Text contrast adapts independently in each region.',
   paletteExample: {
@@ -277,7 +457,6 @@ export const APPEARANCE_CAPABILITIES = {
     accent: '#f59542',
   },
   limits: {
-    profiles: 32,
     uiSize: [12, 20],
     messageSize: [12, 28],
     codeSize: [11, 24],
@@ -291,8 +470,9 @@ export const APPEARANCE_CAPABILITIES = {
   background: {
     scope:
       'Conversation only. solid follows light/dark.chat or falls back to light/dark.background; gradient/image override that solid color. Never changes the application shell or theme preference.',
-    type: ['solid', 'gradient', 'image'],
-    image: 'An existing /api/v1/images/file or HTTPS URL',
+    type: ['solid', 'gradient', 'image', 'video'],
+    video: 'Use type "video" and image "assets/city.mp4" (local MP4 or WebM, up to 1 GiB). Muted loop, position and dim as for images. No remote video. Prefer H.264 or VP9 for compatibility.',
+    image: 'On disk use a relative assets/image.png (PNG/JPEG/WebP/GIF, up to 8 MiB) or an HTTPS URL. Local uploads are managed by the app. Legacy /api/v1/images/file references remain supported for migration.',
     position: ['center', 'top', 'bottom'],
   },
   motion: {

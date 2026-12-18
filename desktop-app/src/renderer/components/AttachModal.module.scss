@@ -1,3 +1,4 @@
+@use '../styles/motion';
 .overlay {
   position: fixed;
   inset: 0;
@@ -58,7 +59,16 @@
   justify-content: center;
   gap: calc(10px * var(--appearance-density, 1));
   cursor: pointer;
-  transition: opacity 0.15s, border-color 0.15s, background-color 0.15s;
+  background: transparent;
+  font: inherit;
+  transition: border-color 150ms, background-color 150ms;
+  > * { pointer-events: none; }
+  &[data-dragging='true'] {
+    background: color-mix(in srgb, var(--accent-icon) 10%, transparent);
+    border-color: var(--accent-icon);
+    .dropText { color: var(--text-primary); }
+    .dropIcon { background: var(--accent); color: var(--accent-contrast); }
+  }
   min-height: 140px;
 
   &:hover {
@@ -67,7 +77,12 @@
 }
 
 .dropIcon {
-  color: var(--text-hint);
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  color: var(--accent-icon);
+  background: color-mix(in srgb, var(--accent-icon) 10%, transparent);
+  svg { width: 26px; height: 26px; }
   display: flex;
   align-items: center;
   justify-content: center;
@@ -250,4 +265,16 @@
   font-size: calc(12px * var(--appearance-ui-scale, 1));
   color: var(--color-error);
   margin-top: 8px;
+}
+
+.modal { overflow-y: auto; }
+.previewItem, .docItem, .errorText { @include motion.reveal(4px, .98); }
+.btnAttach, .btnCancel, .docRemove, .previewRemove { @include motion.press; }
+.closeBtn { @include motion.icon; }
+@media (prefers-reduced-motion: no-preference) {
+  .dropIcon {
+    transition: rotate 210ms motion.$settle, background-color 150ms, color 150ms;
+  }
+  .dropZone:is(:hover, :focus-visible) .dropIcon { rotate: -10deg; }
+  .dropZone[data-dragging='true'] .dropIcon { rotate: -45deg; }
 }

@@ -9,11 +9,13 @@ process.env.API_DB_PATH = path.join(temp, 'test.sqlite');
 process.env.UPLOADS_DIR = path.join(temp, 'images');
 const { db } = await import('../src/db.js');
 const schema = await import('../src/services/appearance-schema.js');
-const { getAppearance, changeAppearance, appearanceFromJson } =
+const { getAppearance, getLegacyAppearance, changeAppearance, appearanceFromJson } =
   await import('../src/services/appearance.js');
 const { getChatLayouts, changeChatLayouts } = await import('../src/services/chat-layout.js');
 const layoutSchema = await import('../src/services/chat-layout-schema.js');
 const media = await import('../src/services/media-assets.js');
+const { desktopToolDefinitions, modularToolDefinitions, getModularTool } = await import('../src/services/tools/registry.js');
+const { wsClients } = await import('../src/ws-clients.js');
 try {
   for (const id of [101, 202])
     db.prepare('INSERT INTO users (id,name,ui_settings) VALUES (?,?,?)').run(
@@ -22,10 +24,18 @@ try {
       JSON.stringify({ show_tokens: false, browser_confirm_open: true }),
     );
   const p = schema.newAppearance('evening');
+  db.prepare('INSERT INTO users(id,name) VALUES(9991,?)').run('Many themes');
+  for(let i=0;i<40;i++)changeAppearance(9991,{action:'save',profile:schema.newAppearance('many-'+i),apply:i===39});
+  const manySaved=getAppearance(9991);
+  assert.equal(manySaved.profiles.length,40,'legacy API saves more than 32 themes');
+  assert.equal(manySaved.activeId,'many-39');
+  assert.equal(appearanceFromJson(JSON.stringify({appearance:manySaved})).profiles.length,40,'large collections are not reset to defaults');
+  assert.equal('profiles' in schema.APPEARANCE_CAPABILITIES.limits,false);
   assert.deepEqual(schema.parseAppearanceProfile(p), p, 'legacy profiles retain their data');
   const extended = {
     ...p,
     light: { ...p.light, surface: '#112233', chat: '#223344' },
+    shell: { version: 1, language: 'html', entry: 'index.html', files: { 'index.html': '<button onclick="chatter.newChat()">New chat</button>' } },
     materials: {
       composer: {
         opacity: 0.75,
@@ -55,6 +65,12 @@ try {
   const saved = changeAppearance(101, { action: 'save', profile: extended, apply: false });
   assert.equal(getAppearance(101).profiles[0].light.chat, '#223344');
   assert.equal(saved.profiles[0].light.surface, '#112233');
+  assert.deepEqual(saved.profiles[0].shell, extended.shell);
+  for (const shell of [
+    null, { ...extended.shell, version: 2 }, { ...extended.shell, language: 'javascript' },
+    { ...extended.shell, source: '' }, { ...extended.shell, source: 'x'.repeat(100_001) },
+    { ...extended.shell, unexpected: true },
+  ]) assert.throws(() => schema.parseAppearanceProfile({ ...p, shell }), /appearance_invalid/);
   assert.equal(saved.profiles[0].materials?.composer?.blur, 16);
   assert.equal(saved.profiles[0].materials?.composer?.opacity, 0.75);
   assert.equal(saved.activeId, null);
@@ -178,6 +194,7 @@ try {
     parseAppearanceSettings: schema.parseAppearanceSettings,
     appearanceFromJson,
     getAppearance,
+    getLegacyAppearance,
     changeAppearance,
     getChatLayouts,
     changeChatLayouts,
@@ -218,6 +235,13 @@ try {
     return { status, result };
   }
   const before = getAppearance(101);
+  const rawLegacy = { version: 1, revision: 4, activeId: 'old', profiles: [{ ...schema.newAppearance('old'), old_future_field: 'preserve me' }] };
+  db.prepare('INSERT INTO users (id,name,ui_settings) VALUES (?,?,?)').run(303, 'legacy', JSON.stringify({ appearance: rawLegacy, unrelated: 'private' }));
+  const rawRead = await request('get', '/api/v1/user/appearance/legacy', {}, 303);
+  assert.equal(rawRead.status, 200);
+  assert.deepEqual(rawRead.result.appearance, rawLegacy);
+  assert.equal(rawRead.result.unrelated, undefined);
+  assert.equal(getAppearance(303).profiles.length, 0, 'legacy migration read preserves data that strict current reads cannot parse');
   const layoutUrl = '/api/v1/user/chat-layout';
   const profile = { ...layoutSchema.CHAT_LAYOUT_CAPABILITIES.template, id: 'reading', chatSide: 'right', sidebarWidth: 290 };
   const saveLayout = (profile: unknown, apply: boolean) => request('post', layoutUrl, { action: 'save', profile, apply });
@@ -265,6 +289,13 @@ try {
     ai.indexOf("  if (toolName === 'get_chat_layout')"),
     ai.indexOf("  if (toolName === 'suggest_macro')"),
   );
+  const modularDispatch = ai.slice(ai.indexOf('  const modularTool = getModularTool('), ai.indexOf("  if (toolName === 'get_user_time')"));
+  assert.ok(modularDispatch.includes('modularTool.handler'));
+  context.definitions = desktopToolDefinitions;
+  Object.assign(context, {
+    getModularTool, billingUser: undefined, timezoneOffset: 0,
+    generatedImages: undefined, userImages: undefined, runTrackedVisionCompletion: undefined,
+  });
   context.CHAT_LAYOUT_CAPABILITIES = layoutSchema.CHAT_LAYOUT_CAPABILITIES;
   context.parseChatLayoutProfile = layoutSchema.parseChatLayoutProfile;
   context.subagentExtra = { onDesktopAction: () => undefined };
@@ -277,54 +308,120 @@ try {
   vm.runInContext(
     ts.transpileModule(
       builder +
-        '\nglobalThis.definitions=buildAppearanceTools();\nglobalThis.layoutDefinitions=buildChatLayoutTools();\nglobalThis.tool=(toolName,parsed)=>{' +
-        handlers +
+        '\nglobalThis.layoutDefinitions=buildChatLayoutTools();\nglobalThis.tool=async(toolName,parsed)=>{' +
+        modularDispatch + handlers +
         '};',
       { compilerOptions: { target: ts.ScriptTarget.ES2022 } },
     ).outputText,
     context,
   );
-  assert.equal(context.definitions.length, 2);
-  const proposed = JSON.parse(
-    context.tool('suggest_appearance', { profile: schema.newAppearance('bot-theme') }),
-  );
-  assert.equal(proposed.status, 'proposed');
-  assert.equal(context.desktopActionSink.value.action, 'suggest_appearance');
-  assert.deepEqual(getAppearance(101), before);
-  context.desktopActionSink = null;
-  context.sendToDesktop = () => false;
-  assert.equal(
-    JSON.parse(context.tool('suggest_appearance', { profile: schema.newAppearance('offline') }))
-      .error,
-    'desktop_offline',
-  );
-  const caps = JSON.parse(context.tool('get_appearance', { view: 'capabilities' }));
-  assert.ok(caps.template);
-  assert.equal(caps.limits.profiles, 32);
-  for (const motion of Object.values(caps.motion.presets)) {
-    assert.deepEqual(
-      schema.parseAppearanceProfile({ ...schema.newAppearance(), motion }).motion,
-      motion,
-    );
+  for (const name of ['get_theme_docs', 'suggest_appearance', 'get_shell_docs', 'suggest_shell'])
+    assert.equal(context.definitions.filter((item: any) => item.function.name === name).length, 1);
+  assert.equal(modularToolDefinitions.some(tool => desktopToolDefinitions.includes(tool)), false, 'desktop tools must not become generic server tools');
+  const docsTool = context.definitions.find((item: any) => item.function.name === 'get_theme_docs').function;
+  const proposalTool = context.definitions.find((item: any) => item.function.name === 'suggest_appearance').function;
+  assert.deepEqual(JSON.parse(JSON.stringify(docsTool.parameters.properties)), {});
+  assert.equal(docsTool.parameters.additionalProperties, false);
+  assert.equal(proposalTool.parameters.properties.profile, undefined);
+  assert.ok(proposalTool.description.includes('get_theme_docs'));
+  assert.deepEqual(proposalTool.parameters.required, ['id']);
+  assert.deepEqual(Object.keys(proposalTool.parameters.properties), ['id', 'checkOnly']);
+  context.signal = undefined;
+  context.appearanceIpc = [];
+  context.appearanceOffline = false;
+  const pendingIpc = new Map();
+  wsClients.set(101, {
+    accountId: 101, connectionId: 'appearance-test', lastPongAt: Date.now(), pendingIpc,
+    ws: {
+      get readyState() { return context.appearanceOffline ? 3 : 1; },
+      send(raw: string, done?: () => void) {
+        const { request_id, ipc_type, payload } = JSON.parse(raw);
+        context.appearanceIpc.push({ userId: 101, type: ipc_type, payload });
+        done?.();
+        queueMicrotask(() => {
+          if (context.appearanceIpcResult) {
+            pendingIpc.get(request_id)?.resolve(context.appearanceIpcResult);
+            pendingIpc.delete(request_id);
+            return;
+          }
+          if (context.appearanceIpcError) {
+            pendingIpc.get(request_id)?.reject(new Error(context.appearanceIpcError));
+            pendingIpc.delete(request_id);
+            return;
+          }
+          const result = payload.action === 'docs' ? { readme: '# Desktop guide', desktopVersion: '2.0.5',
+            state: { directory: 'C:/TestThemes', activeId: 'local-theme', profiles: [{ id: 'local-theme', name: 'Local theme' }], drafts: ['local-theme'] } }
+            : payload.checkOnly ? { status: 'valid', id: payload.id } : { status: 'proposed', id: payload.id };
+          pendingIpc.get(request_id)?.resolve(result);
+          pendingIpc.delete(request_id);
+        });
+      },
+    },
+  } as any);
+  assert.equal(JSON.parse(await context.tool('suggest_appearance', { id: 'local-theme' })).status, 'proposed');
+  assert.deepEqual(JSON.parse(JSON.stringify(context.appearanceIpc[0])), { userId: 101, type: 'appearance_workspace', payload: { action: 'preview', kind: 'appearance', id: 'local-theme', checkOnly: false } });
+  assert.equal(JSON.parse(await context.tool('suggest_appearance', { id: 'local-theme', checkOnly: true })).status, 'valid');
+  context.appearanceIpcError = 'appearance_invalid';
+  const invalidDraft = JSON.parse(await context.tool('suggest_appearance', { id: 'local-theme', checkOnly: true }));
+  assert.equal(invalidDraft.error, 'appearance_invalid');
+  assert.equal(invalidDraft.message.includes('updated desktop'), false, 'draft errors must not claim the app is outdated');
+  assert.ok(invalidDraft.message.includes('draft'));
+  context.appearanceIpcError = 'appearance_desktop_upgrade_required';
+  assert.ok(JSON.parse(await context.tool('get_theme_docs', {})).message.includes('Update Chatter Desktop'));
+  context.appearanceIpcError = 'ipc_timeout';
+  assert.ok(JSON.parse(await context.tool('get_theme_docs', {})).message.includes('did not respond'));
+  context.appearanceIpcError = undefined;
+  context.appearanceIpcResult = { error: 'appearance_project_limit', diagnostics: [{ file: 'App.tsx', line: 1, column: 1,
+    message: 'Theme project contains 500001 source characters; the total limit is 500000.' }] };
+  assert.deepEqual(JSON.parse(await context.tool('suggest_appearance', { id: 'local-theme', checkOnly: true })), context.appearanceIpcResult);
+  context.appearanceIpcResult = undefined;
+  assert.equal(JSON.parse(await context.tool('suggest_appearance', {})).error, 'appearance_invalid');
+  assert.equal(JSON.parse(await context.tool('suggest_appearance', { profile: schema.newAppearance() })).error, 'appearance_use_local_files');
+  assert.equal(JSON.parse(await context.tool('suggest_appearance', { id: '../escape' })).error, 'appearance_invalid');
+  const proposalBeforeDocs = context.desktopActionSink?.value;
+  assert.deepEqual(JSON.parse(await context.tool('get_theme_docs', {})), { readme: '# Desktop guide', desktopVersion: '2.0.5',
+    state: { directory: 'C:/TestThemes', activeId: 'local-theme', profiles: [{ id: 'local-theme', name: 'Local theme' }], drafts: ['local-theme'] } });
+  assert.deepEqual(context.appearanceIpc.at(-1).payload, { action: 'docs', kind: 'appearance' });
+  await context.tool('get_shell_docs', {});
+  assert.deepEqual(context.appearanceIpc.at(-1).payload, { action: 'docs', kind: 'shell' });
+  await context.tool('suggest_shell', { id: 'bar', kind: 'appearance', checkOnly: true });
+  assert.deepEqual(context.appearanceIpc.at(-1).payload, { action: 'preview', kind: 'shell', id: 'bar', checkOnly: true });
+  assert.equal(context.desktopActionSink?.value, proposalBeforeDocs, 'reading docs never proposes a theme');
+  context.appearanceIpcError = 'desktop_reconnect_exhausted';
+  assert.match(JSON.parse(await context.tool('get_shell_docs', {})).message, /Connect Chatter Desktop/);
+  context.appearanceIpcError = undefined;
+  context.appearanceOffline = true;
+  // Before dispatch there is no in-flight request to reconnect.
+  for (const name of ['get_theme_docs', 'suggest_appearance', 'get_shell_docs', 'suggest_shell']) {
+    const result = JSON.parse(await context.tool(name, { id: 'local-theme' }));
+    assert.equal(result.error, 'desktop_not_connected');
+    assert.match(result.message, /Connect Chatter Desktop/);
   }
-  const motionProposal = {
-    ...schema.newAppearance('bot-motion'),
-    motion: caps.motion.presets.scale,
-  };
+  assert.deepEqual(getAppearance(101), before, 'local theme tools never read, save or apply database themes');
+  context.appearanceOffline = false;
+  const widgetTool = context.definitions.find((item: any) => item.function.name === 'suggest_widget').function;
+  assert.deepEqual(widgetTool.parameters.required, ['id']);
+  assert.equal(widgetTool.parameters.properties.apply, undefined, 'bot cannot apply a widget');
+  assert.equal(JSON.parse(await context.tool('suggest_widget', { id: 'clock' })).status, 'proposed');
+  assert.deepEqual(JSON.parse(JSON.stringify(context.appearanceIpc.at(-1))), { userId: 101, type: 'widget_workspace', payload: { action: 'preview', id: 'clock', checkOnly: false } });
+  assert.equal(JSON.parse(await context.tool('suggest_widget', { id: 'clock', checkOnly: true })).status, 'valid');
+  assert.equal(JSON.parse(await context.tool('suggest_widget', { id: '../escape' })).error, 'widget_invalid');
+  assert.equal(JSON.parse(await context.tool('suggest_widget', { id: 'clock', files: {} })).error, 'widget_invalid');
+  assert.deepEqual(getAppearance(101), before, 'widget proposals do not apply themes');
   context.desktopActionSink = { value: null };
-  assert.equal(
-    JSON.parse(context.tool('suggest_appearance', { profile: motionProposal })).status,
-    'proposed',
-  );
-  assert.equal(context.desktopActionSink.value.value.profile.motion.scale, 0.97);
+  const caps = schema.APPEARANCE_CAPABILITIES;
+  for (const motion of Object.values(caps.motion.presets)) {
+    assert.deepEqual(schema.parseAppearanceProfile({ ...schema.newAppearance(), motion }).motion, motion);
+  }
   assert.equal(context.layoutDefinitions.length, 2);
-  assert.equal(JSON.parse(context.tool('get_chat_layout', {})).active.sidebarWidth, 290);
-  assert.equal(JSON.parse(context.tool('suggest_chat_layout', { profile })).error, 'chat_layout_conflict');
-  assert.equal(JSON.parse(context.tool('suggest_chat_layout', { profile: { ...profile, id: 'bot-layout' } })).status, 'proposed');
+  assert.equal(JSON.parse(await context.tool('get_chat_layout', {})).active.sidebarWidth, 290);
+  assert.equal(JSON.parse(await context.tool('suggest_chat_layout', { profile })).error, 'chat_layout_conflict');
+  assert.equal(JSON.parse(await context.tool('suggest_chat_layout', { profile: { ...profile, id: 'bot-layout' } })).status, 'proposed');
   assert.equal(context.desktopActionSink.value.action, 'suggest_chat_layout');
   assert.deepEqual(getChatLayouts(101), activeLayout, 'a bot proposal must never save or apply');
   context.subagentExtra = undefined;
-  assert.equal(JSON.parse(context.tool('suggest_chat_layout', { profile: { ...profile, id: 'bot-layout' } })).error, 'desktop_offline');
+  context.sendToDesktop = () => false;
+  assert.equal(JSON.parse(await context.tool('suggest_chat_layout', { profile: { ...profile, id: 'bot-layout' } })).error, 'desktop_offline');
   const remove = await request('post', layoutUrl, { action: 'delete', id: 'reading', revision: activeLayout.revision });
   assert.equal(remove.result.layout.activeId, null);
   assert.deepEqual(Array.from(remove.result.layout.profiles, (item: { id: string }) => item.id), ['workspace']);
@@ -333,6 +430,7 @@ try {
     'PASS: strict appearance contract, atomic revision conflicts, inactive saves, explicit application, account isolation, media lifetime, UI settings preservation, real HTTP handlers and read-only bot proposals, independent layout profiles and approval',
   );
 } finally {
+  wsClients.delete(101);
   db.close();
   assert.equal(path.dirname(path.resolve(temp)), path.resolve(os.tmpdir()));
   assert.ok(path.basename(temp).startsWith('chatter-appearance-'));

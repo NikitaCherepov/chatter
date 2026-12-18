@@ -8,6 +8,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { createSecretRotation } = require('./secret-rotation');
+const { allowsControl, listenControlSocket } = require('./control-socket');
 const { containerEnvironment, assertSecretEnvironment } = require('./secret-config');
 const { createQdrantBackup, validateQdrantBackup, snapshotPattern } = require('./qdrant-backup');
 
@@ -1295,8 +1296,22 @@ function attachUpdateOperation(snapshot) {
   return { ...snapshot, operation: readUpdateState() };
 }
 
-function getServerUpdateInfo(options) {
-  return runDeploymentExclusive(() => getServerUpdateInfoUnlocked(options));
+const lastCheckFile = path.join(CONFIG_DIR, 'server-update-check.json');
+let savedCheckTime;
+let managerVersion;
+async function getServerUpdateInfo(options) {
+  const result = await runDeploymentExclusive(() => getServerUpdateInfoUnlocked(options));
+  const snapshot = serverUpdateSnapshotCache;
+  if (result.supported && snapshot && snapshot.checkedAtMs !== savedCheckTime
+      && !['queued', 'pulling', 'backup', 'restarting'].includes(result.operation.status)) {
+    try {
+      const { installedHash, latestHash, available, changedServices } = result;
+      atomicWrite(lastCheckFile, JSON.stringify({ key: snapshot.key, checkedAt: new Date(snapshot.checkedAtMs).toISOString(),
+        installedHash, latestHash, available, changedServices }));
+      savedCheckTime = snapshot.checkedAtMs;
+    } catch (error) { console.warn('[manager] could not cache update check:', error.message); }
+  }
+  return result;
 }
 
 async function launchServerUpdateHelper(targetHash, selection, rollbackSelection, updatedDeploymentFiles, targetImageId, operationId) {
@@ -2307,6 +2322,8 @@ async function controlService(service, action) {
   if (!config) throw new Error('unknown_service');
   if (!['start', 'stop', 'restart'].includes(action)) throw new Error('unknown_service_action');
   const profileArgs = config.profile ? ['--profile', config.profile] : [];
+  const changedSettings = {};
+  let hasVoiceToken;
   if (service === 'voice' && action !== 'restart') {
     const enabled = action === 'start';
     const backendEnv = parseEnv(BACKEND_ENV_FILE);
@@ -2316,6 +2333,7 @@ async function controlService(service, action) {
     backendEnv.VOICE_TRANSCRIBE_URL = enabled ? 'http://voice:3030/api/voice' : '';
     backendEnv.VOICE_TRANSCRIBE_TOKEN = enabled ? voiceToken : '';
     voiceEnv.VOICE_TRANSCRIBE_TOKEN = voiceToken;
+    hasVoiceToken = Boolean(voiceToken);
     writeEnv(BACKEND_ENV_FILE, backendEnv);
     writeEnv(VOICE_ENV_FILE, voiceEnv);
   }
@@ -2335,13 +2353,15 @@ async function controlService(service, action) {
   if (action !== 'restart') {
     const running = action === 'start';
     const settings = loadSettings();
-    if (service === 'telegram-bot') settings.telegramEnabled = running;
-    if (service === 'webapp-notes') settings.notesEnabled = running;
-    if (service === 'voice') settings.voiceMode = running ? 'local' : 'off';
+    if (service === 'telegram-bot') changedSettings.telegramEnabled = running;
+    if (service === 'webapp-notes') changedSettings.notesEnabled = running;
+    if (service === 'voice') changedSettings.voiceMode = running ? 'local' : 'off';
+    Object.assign(settings, changedSettings);
     settings.updatedAt = new Date().toISOString();
     atomicWrite(SETTINGS_FILE, `${JSON.stringify(settings, null, 2)}\n`);
   }
-  return { ok: true, service, action };
+  if (hasVoiceToken !== undefined) changedSettings.hasVoiceToken = hasVoiceToken;
+  return { ok: true, service, action, changedSettings };
 }
 
 function redactLogLine(line) {
@@ -2546,6 +2566,17 @@ async function listOpenRouterRerankModels(query, apiKeyId) {
   return { ...payload, data };
 }
 
+async function listOpenRouterDecisionModels(query, apiKeyId) {
+  const payload = await openRouterAuthenticatedFetch('/models?output_modalities=decisions', apiKeyId);
+  const needle = `${query || ''}`.trim().toLowerCase();
+  const models = Array.isArray(payload?.data) ? payload.data : [];
+  const data = models.filter(model =>
+    Array.isArray(model?.architecture?.output_modalities)
+    && model.architecture.output_modalities.includes('decisions')
+    && (!needle || `${model?.id || ''} ${model?.name || ''}`.toLowerCase().includes(needle)));
+  return { ...payload, data };
+}
+
 async function listOpenRouterTranscriptionModels(query, apiKeyId) {
   const payload = await openRouterAuthenticatedFetch('/models?output_modalities=transcription', apiKeyId);
   const needle = `${query || ''}`.trim().toLowerCase();
@@ -2691,6 +2722,7 @@ async function backendInternalRequest(pathname, options = {}) {
   const internalToken = parseEnv(BACKEND_ENV_FILE).BACKEND_INTERNAL_TOKEN || '';
   if (!internalToken) throw new Error('backend_internal_token_not_configured');
 
+  const timeout = AbortSignal.timeout(options.timeoutMs || 5000);
   const response = await fetch(new URL(pathname, BACKEND_INTERNAL_URL), {
     ...options,
     headers: {
@@ -2698,10 +2730,17 @@ async function backendInternalRequest(pathname, options = {}) {
       ...(options.body ? { 'Content-Type': 'application/json' } : {}),
       ...(options.headers || {}),
     },
-    signal: AbortSignal.timeout(options.timeoutMs || 5000),
+    signal: options.signal ? AbortSignal.any([options.signal, timeout]) : timeout,
   });
+  if (response.ok && options.responseType === 'buffer') {
+    return Buffer.from(await response.arrayBuffer());
+  }
   const body = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(body.error || `backend_http_${response.status}`);
+  if (!response.ok) {
+    throw Object.assign(new Error(body.error || `backend_http_${response.status}`), {
+      status: response.status,
+    });
+  }
   return body;
 }
 
@@ -2754,9 +2793,10 @@ function proxyAdminPanel(req, res) {
   req.pipe(proxy);
 }
 
-async function handleRequest(req, res) {
+async function handleRequest(req, res, localControl = false) {
   const url = new URL(req.url, 'http://localhost');
   const pathname = url.pathname;
+  if (localControl && !allowsControl(req.method, pathname)) return sendJson(res, 403, { error: 'command_not_allowed' });
   if (req.method === 'GET' && pathname === '/health') return sendJson(res, 200, { status: 'ok' });
   if (!pathname.startsWith('/api/')) return proxyAdminPanel(req, res);
   if (pathname.startsWith('/api/') && req.method !== 'GET' && !sameOrigin(req)) return sendJson(res, 403, { error: 'origin_rejected' });
@@ -2788,7 +2828,7 @@ async function handleRequest(req, res) {
     const session = getSession(req);
     return sendJson(res, session ? 200 : 401, session ? { authenticated: true, username: authConfig.username } : { authenticated: false });
   }
-  if (!pathname.startsWith('/api/') || !requireSession(req, res)) return;
+  if (!pathname.startsWith('/api/') || (!localControl && !requireSession(req, res))) return;
   if (req.method === 'GET' && pathname === '/api/security/rotation') return sendJson(res, 200, secretRotation.status());
   if (req.method === 'POST' && ['/api/security/rotation', '/api/security/rotation/recover'].includes(pathname)) {
     const body = await readJson(req);
@@ -2810,6 +2850,28 @@ async function handleRequest(req, res) {
   // Reads can also migrate legacy configuration; block all normal admin API
   // requests while env files and the DB are being switched.
   if (secretRotation.blocked()) return sendJson(res, 503, { error: 'secret_rotation_in_progress' });
+  if (req.method === 'GET' && pathname === '/api/ctl/operation') return sendJson(res, 200, readUpdateState());
+  if (req.method === 'GET' && pathname === '/api/ctl/status') {
+    const last = loadJson(lastCheckFile, null);
+    const services = await getServiceStatus();
+    if (services.some(item => item.service === 'docker' && item.state === 'error')) return sendJson(res, 503, { error: 'docker_status_unavailable' });
+    const tag = currentImageTag();
+    if (!managerVersion) {
+      // Only local Docker metadata. Opening a widget must not contact the registry.
+      const id = await runDocker(composeArgs('--profile', 'admin', 'ps', '-q', 'chatter-manager'), 10000);
+      const metadata = await runDocker(['inspect', '--format', '{{.Image}} {{index .Config.Labels "org.opencontainers.image.revision"}}', id], 10000);
+      const [image, revision] = metadata.split(/\s+/);
+      managerVersion = /^[0-9a-f]{7,64}$/i.test(revision || '') ? revision.slice(0, 7) : image.replace(/^sha256:/, '').slice(0, 12);
+    }
+    return sendJson(res, 200, { services, installedVersion: managerVersion, imageTag: tag, supported: serverUpdatesSupported(),
+      lastCheck: last?.key === currentImagePrefix() + ':' + tag ? last : null, operation: readUpdateState() });
+  }
+  if (req.method === 'GET' && pathname === '/api/ctl/logs') {
+    const service = url.searchParams.get('service');
+    if (!Object.hasOwn(LOG_SERVICES, service)) return sendJson(res, 400, { error: 'unknown_log_service' });
+    const output = await runDocker(composeArgs('--profile', '*', 'logs', '--no-color', '--timestamps', '--tail', '80', ...LOG_SERVICES[service]), 30000);
+    return sendJson(res, 200, { service, lines: output ? output.split(/\r?\n/).map(redactLogLine) : [] });
+  }
   if (req.method === 'GET' && pathname === '/api/logs/stream') {
     const service = `${url.searchParams.get('service') || 'all'}`;
     const tail = Math.min(1000, Math.max(50, Number.parseInt(url.searchParams.get('tail') || '200', 10) || 200));
@@ -2931,6 +2993,28 @@ async function handleRequest(req, res) {
   }
   if (pathname === '/api/model-access-users' && req.method === 'GET') {
     return sendJson(res, 200, await backendInternalRequest('/internal/admin/model-access-users'));
+  }
+  if (pathname === '/api/themes/settings') {
+    if (!['GET', 'PUT'].includes(req.method)) return sendJson(res, 405, { error: 'method_not_allowed' });
+    const body = req.method === 'PUT' ? JSON.stringify(await readJson(req)) : undefined;
+    return sendJson(res, 200, await backendInternalRequest('/internal/admin/themes/settings', { method: req.method, body }));
+  }
+  if (pathname === '/api/assistant' && ['GET', 'POST'].includes(req.method)) {
+    const connection = new AbortController();
+    res.once('close', () => connection.abort());
+    res.setHeader('Cache-Control', 'no-store');
+    const body = req.method === 'POST' ? JSON.stringify(await readJson(req, 1024 * 1024)) : undefined;
+    try {
+      const result = await backendInternalRequest('/internal/admin/assistant', {
+        method: req.method, body, signal: connection.signal, timeoutMs: 125000,
+      });
+      if (!res.destroyed) return sendJson(res, 200, result);
+    } catch (error) {
+      if (!res.destroyed) return sendJson(res, error.status || 502, {
+        error: error.status ? error.message : 'assistant_failed',
+      });
+    }
+    return;
   }
   if (pathname === '/api/model-settings' && req.method === 'PUT') {
     const body = await readJson(req, 2 * 1024 * 1024);
@@ -3071,6 +3155,16 @@ async function handleRequest(req, res) {
       method: 'POST',
       body: JSON.stringify({ name: `${body.name || ''}`.trim() }),
     }));
+  }
+  const revealKeyMatch = pathname.match(/^\/api\/server-access-keys\/(\d+)\/reveal$/);
+  if (req.method === 'POST' && revealKeyMatch) {
+    try {
+      return sendJson(res, 200, await backendInternalRequest(`/internal/admin/server-access-keys/${revealKeyMatch[1]}/reveal`, {
+        method: 'POST',
+      }));
+    } catch (error) {
+      return sendJson(res, error.status || 502, { error: error.message || 'key_not_available' });
+    }
   }
   const serverAccessKeyMatch = pathname.match(/^\/api\/server-access-keys\/(\d+)$/);
   if (req.method === 'DELETE' && serverAccessKeyMatch) {
@@ -3431,6 +3525,50 @@ async function handleRequest(req, res) {
     }
   }
 
+  if (req.method === 'GET' && pathname === '/api/openrouter/decision-models') {
+    const query = `${url.searchParams.get('q') || ''}`.trim();
+    const apiKeyId = url.searchParams.get('apiKeyId');
+    try {
+      return sendJson(res, 200, await listOpenRouterDecisionModels(query, apiKeyId));
+    } catch (error) {
+      return sendJson(res, 502, { error: error.message || 'openrouter_decision_models_failed' });
+    }
+  }
+
+  if (req.method === 'GET' && pathname === '/api/openrouter/speech-models') {
+    try {
+      const catalogs = await Promise.allSettled([
+        openRouterFetch('/models?output_modalities=speech'),
+        openRouterFetch('/audio/speech/models'),
+      ]);
+      const data = new Map();
+      let foundCatalog = false;
+      for (const result of catalogs) {
+        if (result.status !== 'fulfilled') continue;
+        const payload = result.value;
+        const models = Array.isArray(payload) ? payload : payload?.data;
+        if (!Array.isArray(models)) continue;
+        foundCatalog = true;
+        for (const model of models) {
+          if (!model?.id) continue;
+          const speech = model.output_modalities?.find((output) => output.type === 'speech');
+          const voices = speech?.supported_parameters?.voice?.values ?? model.supported_voices;
+          data.set(model.id, {
+            id: model.id,
+            name: model.name || model.id,
+            voices: Array.isArray(voices)
+              ? voices.filter((voice) => typeof voice === 'string')
+              : data.get(model.id)?.voices ?? [],
+          });
+        }
+      }
+      if (!foundCatalog) throw new Error('invalid_openrouter_speech_catalog');
+      return sendJson(res, 200, { data: [...data.values()] });
+    } catch (error) {
+      return sendJson(res, 502, { error: error.message || 'openrouter_speech_models_failed' });
+    }
+  }
+
   if (req.method === 'GET' && pathname === '/api/openrouter/transcription-models') {
     const query = `${url.searchParams.get('q') || ''}`.trim();
     const apiKeyId = url.searchParams.get('apiKeyId');
@@ -3506,6 +3644,57 @@ async function handleRequest(req, res) {
       if (req.method !== 'GET') options.body = JSON.stringify(await readJson(req));
       return sendJson(res, 200, await backendInternalRequest('/internal/admin' + pathname.slice(4), options));
     } catch { return sendJson(res, 400, { error: 'decision_request_failed' }); }
+  }
+
+  if (['/api/cloud-tts/settings', '/api/elevenlabs-tts/settings'].includes(pathname) && ['GET', 'PUT'].includes(req.method)) {
+    try {
+      const body = req.method === 'PUT' ? JSON.stringify(await readJson(req)) : undefined;
+      const runtime = await backendInternalRequest(pathname.replace('/api/', '/internal/admin/'), {
+        method: req.method,
+        body,
+      });
+      return sendJson(res, 200, runtime);
+    } catch (error) {
+      return sendJson(res, 502, { error: error.message || 'cloud_tts_settings_failed' });
+    }
+  }
+
+  if (req.method === 'POST' && pathname === '/api/elevenlabs-tts/catalog') {
+    try {
+      return sendJson(res, 200, await backendInternalRequest('/internal/admin/elevenlabs-tts/catalog', {
+        method: 'POST',
+        body: JSON.stringify(await readJson(req)),
+        timeoutMs: 35000,
+      }));
+    } catch (error) {
+      return sendJson(res, error.status || 502, { error: error.message || 'elevenlabs_tts_catalog_failed' });
+    }
+  }
+
+  if (req.method === 'POST' && ['/api/cloud-tts/preview', '/api/elevenlabs-tts/preview'].includes(pathname)) {
+    const connection = new AbortController();
+    const stop = () => connection.abort();
+    res.once('close', stop);
+    try {
+      const audio = await backendInternalRequest(pathname.replace('/api/', '/internal/admin/'), {
+        method: 'POST',
+        body: JSON.stringify(await readJson(req)),
+        responseType: 'buffer',
+        timeoutMs: 65000,
+        signal: connection.signal,
+      });
+      res.writeHead(200, {
+        'Content-Type': 'audio/wav',
+        'Content-Length': audio.length,
+        'Cache-Control': 'no-store',
+      });
+      return res.end(audio);
+    } catch (error) {
+      if (connection.signal.aborted) return;
+      return sendJson(res, error.status || 502, { error: error.message || 'cloud_tts_preview_failed' });
+    } finally {
+      res.removeListener('close', stop);
+    }
   }
 
   if (pathname === '/api/transcription/settings') {
@@ -3804,10 +3993,10 @@ async function handleRequest(req, res) {
   return sendJson(res, 404, { error: 'not_found' });
 }
 
-const requestHandler = (req, res) => {
+const requestHandler = (req, res, localControl = false) => {
   const track = req.url.startsWith('/api/') && !req.url.startsWith('/api/security/rotation');
   if (track) activeApiRequests++;
-  return Promise.resolve(handleRequest(req, res)).catch((error) => {
+  return Promise.resolve(handleRequest(req, res, localControl)).catch((error) => {
   console.error('[manager]', error);
   if (!res.headersSent) sendJson(res, 500, { error: error.message || 'internal_error' });
   else res.end();
@@ -3826,6 +4015,10 @@ if (process.env.ADMIN_TLS === '1') {
 server.requestTimeout = 60 * 60 * 1000;
 
 server.listen(PORT, '0.0.0.0', () => console.log(`Chatter Manager is listening on ${process.env.ADMIN_TLS === '1' ? 'https' : 'http'}://0.0.0.0:${PORT}`));
+if (process.platform === 'linux') {
+  try { listenControlSocket(CONFIG_DIR, requestHandler); }
+  catch (error) { console.error('[manager] local control socket unavailable:', error.message); }
+}
 scheduleComposeBootstrap();
 // Never reconcile/start data services ahead of interrupted rotation recovery.
 void secretRotation.recover().catch(() => { console.error('[manager] secret rotation recovery requires attention'); });

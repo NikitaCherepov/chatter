@@ -24,7 +24,8 @@ export type RunAgentParams = {
   input: string;
   tools?: AgentTool[];
   maxLoops?: number;
-  maxTokens?: number;
+  /** null omits the output token limit; undefined keeps the agent default. */
+  maxTokens?: number | null;
   preferredModel?: string | null;
   reasoningLevel?: ReasoningLevel | null;
   modelSettings?: import('./ai.js').ModelSettings | null;
@@ -155,7 +156,7 @@ const runAgentInternal = async (params: RunAgentParams): Promise<RunAgentResult>
     systemPrompt: params.systemPrompt,
     tools: params.tools || [],
     maxLoops: Math.max(1, Math.floor(params.maxLoops || 32)),
-    maxTokens: Math.max(256, Math.floor(params.maxTokens || 8192)),
+    maxTokens: params.maxTokens === null ? null : Math.max(256, Math.floor(params.maxTokens || 8192)),
   };
   const result = await runSubagent({
     agent,

@@ -1,0 +1,43 @@
+.shell {
+  position: absolute;
+  inset: 0 0 var(--appearance-recovery-space, 0px);
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  &[hidden] {
+    display: none;
+  }
+}
+
+// Keep the control outside the native shell surface so it can receive pointer input.
+.returnHint {
+  align-self: center;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  max-width: calc(100% - 16px);
+  margin: 4px 0;
+  padding: 5px 12px;
+  border: 1px solid var(--border-light);
+  border-radius: var(--appearance-radius, 8px);
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: calc(12px * var(--appearance-ui-scale, 1));
+  cursor: pointer;
+  animation: returnHintLifetime 6s linear both;
+
+  kbd { color: var(--text-muted); font: inherit; }
+  &:hover, &:focus { animation-play-state: paused; opacity: 1 !important; }
+  @media (prefers-reduced-motion: reduce) { animation-timing-function: step-end; }
+}
+@keyframes returnHintLifetime {
+  0%, 96% { opacity: 1; }
+  100% { opacity: 0; }
+}

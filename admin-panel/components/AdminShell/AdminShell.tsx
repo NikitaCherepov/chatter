@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
-import type { Service } from '../../lib/types';
+import type { Service, Settings } from '../../lib/types';
 import { useTranslation } from 'react-i18next';
 import { Brand } from '../Brand/Brand';
+import { AdminAssistant } from '../AdminAssistant/AdminAssistant';
 import { Icon, type IconName } from '../icons/icons';
 import { useServerUpdate } from '../../lib/hooks/useServerUpdate';
 import styles from './AdminShell.module.css';
@@ -14,6 +15,7 @@ export type AdminSection =
   | 'modelApi'
   | 'models'
   | 'prompts'
+  | 'themes'
   | 'limits'
   | 'integrations'
   | 'services'
@@ -28,18 +30,24 @@ type Props = {
   section: AdminSection;
   username: string;
   services: Service[];
+  settings: Settings;
+  saving: boolean;
   children: ReactNode;
   onSectionChange: (section: AdminSection) => void;
   onLogout: () => void;
+  onInsertModelChanges: (update: (current: Settings) => Settings) => void;
 };
 
 export function AdminShell({
   section,
   username,
   services,
+  settings,
+  saving,
   children,
   onSectionChange,
   onLogout,
+  onInsertModelChanges,
 }: Props) {
   const { t } = useTranslation();
   const updateQuery = useServerUpdate();
@@ -53,6 +61,7 @@ export function AdminShell({
     { id: 'modelApi', label: t('modelApi.nav'), icon: 'integrations' },
     { id: 'models', label: t('nav.models'), icon: 'models' },
     { id: 'prompts', label: t('nav.prompts'), icon: 'prompts' },
+    { id: 'themes', label: t('themes.title'), icon: 'themes' },
     { id: 'limits', label: t('nav.limits'), icon: 'limits' },
     { id: 'integrations', label: t('nav.integrations'), icon: 'integrations' },
     { id: 'services', label: t('nav.services'), icon: 'services' },
@@ -74,6 +83,7 @@ export function AdminShell({
     modelApi: [t('modelApi.title'), t('modelApi.description')],
     models: [t('nav.modelsTitle'), t('nav.modelsDesc')],
     prompts: [t('nav.promptsTitle'), t('nav.promptsDesc')],
+    themes: [t('themes.title'), t('themes.subtitle')],
     limits: [t('nav.limitsTitle'), t('nav.limitsDesc')],
     integrations: [t('nav.integrationsTitle'), t('nav.integrationsDesc')],
     services: [t('nav.servicesTitle'), t('nav.servicesDesc')],
@@ -100,6 +110,17 @@ export function AdminShell({
           <div className={styles.divider} />
           <NavigationItems items={secondaryItems} active={section} onSelect={onSectionChange} />
         </nav>
+        <AdminAssistant
+          section={section}
+          sections={[...primaryItems, ...secondaryItems].map(({ id }) => ({
+            id, title: titles[id][0], detail: titles[id][1],
+          }))}
+          settings={settings}
+          saving={saving}
+          onNavigate={onSectionChange}
+          onInsert={onInsertModelChanges}
+          triggerClassName={styles.navItem}
+        />
         <div className={styles.account}>
           <span className={styles.avatar}>{username.slice(0, 1).toUpperCase()}</span>
           <span className={styles.username}>{username}</span>

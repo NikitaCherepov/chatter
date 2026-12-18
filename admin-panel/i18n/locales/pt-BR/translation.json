@@ -1019,7 +1019,14 @@
     "revoked": "revogada",
     "revoke": "Revogar",
     "confirmRevoke": "Revogar chave «{{name}}»?",
-    "keyCreated": "Chave criada. O valor completo é mostrado apenas agora.",
+    "keyCreated": "Chave criada.",
+    "copyKey": "Copiar chave",
+    "keyCopied": "Chave copiada.",
+    "link": "Link de conexão",
+    "copyFailed": "Área de transferência indisponível. Selecione o valor e copie manualmente.",
+    "unavailable": "Não foi possível obter a chave. Verifique o status e a criptografia do servidor.",
+    "legacy": "Você poderá copiar após a próxima conexão com esta chave.",
+    "noCopy": "O servidor não guarda uma cópia. Salve o link ao criar a chave.",
     "keyRevoked": "Chave revogada. JWTs emitidos através dela não são mais válidos.",
     "emptyState": "Nenhuma chave ainda. O login antigo permanece disponível até que a primeira chave seja criada.",
     "error": "Erro: {{message}}"
@@ -1077,6 +1084,15 @@
     "webReaderLabel": "Leituras de página sem navegador por mês",
     "maxPromptLengthLabel": "Comprimento máximo do prompt personalizado (caracteres)",
     "maxPromptLengthHint": "0 = prompts personalizados são bloqueados para este plano."
+  },
+  "themes": {
+    "title": "Temas",
+    "subtitle": "Configurações de temas para todos os usuários do servidor",
+    "sessions": "Sessões de rede",
+    "description": "Ao desativar esta opção, o servidor deixará de executar as regras dos jogos e outras funções dos temas. O progresso será mantido e a sincronização normal continuará.",
+    "allow": "Permitir lógica de temas no servidor",
+    "retry": "Não foi possível carregar a configuração. Tentar de novo",
+    "saveError": "Não foi possível salvar a configuração. Tente novamente."
   },
   "nav": {
     "overview": "Visão Geral",

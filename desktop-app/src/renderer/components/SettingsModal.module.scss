@@ -1,3 +1,5 @@
+@use '../styles/motion';
+@use '../styles/controls';
 @use '../styles/appearance';
 .overlay {
   position: fixed;
@@ -15,16 +17,25 @@
   pointer-events: none;
 }
 
-.modal {
-  background-color: var(--bg-primary);
-  border-radius: var(--appearance-radius, 12px);
-  box-shadow: var(--shadow-modal);
+.frame {
+  position: relative;
+  --handle-width: clamp(30px, 5vw, 42px);
+  --settings-nav-width: 236px;
+  @media (max-width: 680px) { --settings-nav-width: 176px; }
   width: 82vw;
   min-width: 480px;
   max-width: 1020px;
   height: 75vh;
   min-height: 360px;
   max-height: 800px;
+}
+
+.modal {
+  background-color: var(--bg-primary);
+  border-radius: var(--appearance-radius, 12px);
+  box-shadow: var(--shadow-modal);
+  height: 100%;
+  z-index: 2;
   display: flex;
   flex-direction: column;
   position: relative;
@@ -63,6 +74,7 @@
 }
 
 .body {
+  position: relative;
   flex: 1;
   display: flex;
   min-height: 0;
@@ -407,27 +419,7 @@
   }
 }
 
-.saveBtn {
-  padding: calc(8px * var(--appearance-density, 1)) calc(20px * var(--appearance-density, 1));
-  border-radius: var(--appearance-radius, 6px);
-  border: none;
-  background-color: var(--accent);
-  color: var(--accent-contrast);
-  font-size: calc(13px * var(--appearance-ui-scale, 1));
-  font-weight: 500;
-  cursor: pointer;
-  transition: opacity 0.15s;
-  align-self: flex-start;
-
-  &:hover {
-    opacity: 0.85;
-  }
-
-  &:disabled {
-    opacity: 0.4;
-    cursor: default;
-  }
-}
+.saveBtn { @include controls.primary-button; }
 
 // ====== PROMPT PANEL ======
 
@@ -936,21 +928,7 @@
   gap: calc(10px * var(--appearance-density, 1));
 }
 
-.cancelBtn {
-  padding: calc(8px * var(--appearance-density, 1)) calc(16px * var(--appearance-density, 1));
-  border-radius: var(--appearance-radius, 6px);
-  border: 1px solid var(--border-input);
-  background: none;
-  color: var(--text-secondary);
-  font-size: calc(13px * var(--appearance-ui-scale, 1));
-  font-weight: 500;
-  cursor: pointer;
-  transition: background-color 0.1s;
-
-  &:hover {
-    background-color: var(--bg-modal-hover);
-  }
-}
+.cancelBtn { @include controls.secondary-button; }
 
 .explainOverlay {
   position: fixed;
@@ -993,6 +971,10 @@
   text-align: right;
   padding-right: calc(8px * var(--appearance-density, 1));
   align-self: center;
+}
+
+.modelDefaults {
+  margin-bottom: calc(16px * var(--appearance-density, 1));
 }
 
 // Model settings: row with Checkbox (auto) + Slider
@@ -1200,10 +1182,34 @@
   line-height: 1.5;
 }
 @media (max-width: 680px) {
-  .modal { width: calc(100vw - 24px); min-width: 0; height: calc(100dvh - 24px); min-height: 0; }
+  .frame {
+    width: calc(100vw - 24px - var(--handle-width));
+    margin-left: var(--handle-width);
+    min-width: 0;
+    height: calc(100dvh - 24px);
+    min-height: 0;
+  }
   .settingsPanelHost > .panel { padding: calc(18px * var(--appearance-density, 1)) calc(16px * var(--appearance-density, 1)); }
+}
+
+.appearanceHeader {
+  @include motion.reveal(5px);
+  flex: none;
+  margin-bottom: 0;
+  padding: calc(14px * var(--appearance-density, 1)) calc(24px * var(--appearance-density, 1));
+  border-bottom: 1px solid var(--border-light);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  > div { font-size: calc(12px * var(--appearance-ui-scale, 1)); }
+  @media (max-width: 680px) { padding-inline: calc(16px * var(--appearance-density, 1)); }
 }
 
 :global([data-appearance-panels]) .modal { @include appearance.scope(panel); }
 
 :global([data-material-panels]) .modal { @include appearance.material(panels); border-radius: var(--material-panels-radius); }
+
+.settingsPanelHost > * { @include motion.reveal(5px); }
+.closeBtn { @include motion.icon; }

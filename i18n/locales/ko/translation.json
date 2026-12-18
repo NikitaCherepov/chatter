@@ -153,6 +153,11 @@
     "defaultDescription": "기본 Chatter 대화 스타일"
   },
   "model": {
+    "chat": "채팅 #{{id}}",
+    "defaults": "계정 기본값",
+    "inherit": "기본값 · {{model}}",
+    "reasoning": "추론",
+    "levels": {"none":"끄기","minimal":"최소","low":"낮음","medium":"보통","high":"높음","xhigh":"최대"},
     "auto": "자동",
     "manualUnavailable": "수동 모델 선택을 사용할 수 없습니다. 자동 모드가 사용 중입니다.",
     "select": "🤖 현재 모델: {{model}}\n\n모델을 선택하세요:",

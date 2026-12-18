@@ -1,28 +1,47 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import './global.scss';
-import { App } from './App';
-import { ToolWindowApp } from './ToolWindowApp';
 import { initializeI18n } from './i18n';
 import { initializeTheme } from './lib/theme';
-import { QueryProvider } from './lib/QueryProvider';
-import { TextContextMenu } from './components/TextContextMenu';
+
+async function loadView(query: URLSearchParams) {
+  if (query.has('widgetCapture')) {
+    const { WidgetCaptureApp } = await import('./WidgetCaptureApp');
+    return <WidgetCaptureApp />;
+  }
+  if (query.has('nativeWidget')) {
+    const { NativeWidgetApp } = await import('./NativeWidgetApp');
+    return <NativeWidgetApp />;
+  }
+
+  const isToolWindow = query.has('toolWindow');
+  const [View, { QueryProvider }, { MotionConfig }, { TextContextMenu }] = await Promise.all([
+    isToolWindow ? import('./ToolWindowApp').then(m => m.ToolWindowApp) : import('./App').then(m => m.App),
+    import('./lib/QueryProvider'),
+    import('framer-motion'),
+    import('./components/TextContextMenu'),
+  ]);
+  if (!isToolWindow) {
+    const [speech, dictation] = await Promise.all([import('./lib/tts'), import('./lib/speechRecognition')]);
+    speech.initializeSpeechWarmupSync();
+    dictation.initializeDictationWarmupSync();
+  }
+  return (
+    <QueryProvider>
+      <MotionConfig reducedMotion="user">
+        <TextContextMenu><View /></TextContextMenu>
+      </MotionConfig>
+    </QueryProvider>
+  );
+}
 
 async function bootstrap() {
   initializeTheme();
-  await initializeI18n();
-
-  const rootEl = document.getElementById('root');
-  if (rootEl) {
-    const root = createRoot(rootEl);
-    const isToolWindow = new URLSearchParams(window.location.search).has('toolWindow');
-    root.render(
-      <QueryProvider>
-        {isToolWindow ? <ToolWindowApp /> : <App />}
-        <TextContextMenu />
-      </QueryProvider>,
-    );
-  }
+  const root = document.getElementById('root');
+  if (!root) return;
+  const query = new URLSearchParams(window.location.search);
+  const [view] = await Promise.all([loadView(query), initializeI18n()]);
+  createRoot(root).render(view);
 }
 
 void bootstrap();

@@ -1,3 +1,4 @@
+import { Loader } from './Loader';
 import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AvatarImage } from './AvatarImage';
@@ -35,11 +36,7 @@ export function AccountPersonaCards({
   return (
     <div className={a.personaPicker}>
       <div className={a.personaGrid} id={gridId} aria-label={t('settings.account.redesign.personas')}>
-        {loading && (
-          <span className={a.help} role="status">
-            {t('common.loading')}
-          </span>
-        )}
+        {loading && <Loader inline>{t('common.loading')}</Loader>}
         {visiblePersonas.map((persona) => (
           <button
             type="button"

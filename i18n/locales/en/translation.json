@@ -154,6 +154,11 @@
     }
   },
   "model": {
+    "chat": "Chat #{{id}}",
+    "defaults": "Account defaults",
+    "inherit": "Default · {{model}}",
+    "reasoning": "Reasoning",
+    "levels": {"none":"Off","minimal":"Minimal","low":"Low","medium":"Medium","high":"High","xhigh":"Maximum"},
     "auto": "Auto",
     "manualUnavailable": "Manual model selection is unavailable. Automatic mode is being used.",
     "select": "🤖 Current model: {{model}}\n\nChoose a model:",
@@ -626,6 +631,7 @@
     "siteAllowedSession": "✅ Allowed on this site until Chatter closes.",
     "actualTarget": "Actual page element",
     "actions": {
+      "close_tab": "Close tab",
       "open": "Open address",
       "click": "Click element",
       "fill": "Enter text"
@@ -644,7 +650,7 @@
     "expired": "⌛ Download request expired.",
     "failed": "Could not process the download."
   },
-  "generated": {
+  "generated": {"screenCaptureConfirmation":"Screen capture\n\nMonitor: {{display}}\nTask: {{purpose}}\n\nAllow screenshot?","screenCaptureConfirmationPlain":"Screen capture\n\nMonitor: {{display}}\nTask: {{purpose}}\n\nAllow screenshot?","screenCaptureAllDisplays":"All monitors","allowScreenCaptureButton":"Allow screenshot",
     "freePlanButton": "FREE ({{value}}k tokens, web {{free}})",
     "standardPlanButton": "STANDART ({{value}}k tokens, web {{standart}})",
     "proPlanButton": "PRO ({{value}}k tokens, web {{pro}})",
@@ -679,6 +685,12 @@
     "transcribingAudioToText": "🎙 Transcribing audio to text...",
     "voiceNotRecognized": "🗣 I couldn't make anything out.",
     "voiceRecognized": "🗣 Recognized:\n{{text}}",
+    "voiceDesktopOffline": "Your computer is needed to transcribe this message. Open Chatter on your computer with the same account, then send the voice message again.",
+    "voiceDesktopTimeout": "Your computer timed out while transcribing the voice message. Please send it again.",
+    "voiceDesktopBusy": "Speech recognition on your computer is busy. Send the voice message again once dictation finishes.",
+    "voiceDesktopTooLong": "This recording is too long to transcribe on your computer. Send it in shorter parts.",
+    "voiceDesktopInterrupted": "Transcription on your computer was interrupted. Please send the voice message again.",
+    "voiceDesktopUnavailable": "Chatter on your computer could not transcribe the voice message. Check the dictation model in the app settings.",
     "transcriptionServerError": "❌ Transcription server connection failure or internal error."
   }
 }

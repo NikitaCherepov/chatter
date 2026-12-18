@@ -1,3 +1,6 @@
+import { CHAT_LAYOUT_OPTIONS, CHAT_LAYOUT_SIDEBAR_WIDTH } from './chat-layout-schema';
+import fieldEntries from './settings-search-entries.json';
+
 export type SettingsSection =
   | 'account'
   | 'personas'
@@ -16,6 +19,7 @@ export type SettingsSection =
   | 'macros'
   | 'pc'
   | 'mcp'
+  | 'skills'
   | 'browser'
   | 'servers'
   | 'runbooks'
@@ -25,6 +29,9 @@ export type SettingsSection =
   | 'restrictions'
   | 'agents'
   | 'models'
+  | 'themes'
+  | 'shells'
+  | 'widgets'
   | 'about';
 
 export const SETTINGS_GROUPS: { id: string; sections: SettingsSection[] }[] = [
@@ -32,19 +39,41 @@ export const SETTINGS_GROUPS: { id: string; sections: SettingsSection[] }[] = [
   { id: 'ai', sections: ['models', 'agents', 'prompt', 'voice', 'intuition', 'restrictions'] },
   {
     id: 'automation',
-    sections: ['autoConfirmation', 'macros', 'runbooks', 'pc', 'browser', 'mcp', 'servers', 'sshkeys', 'mail', 'smart_home'],
+    sections: ['autoConfirmation', 'macros', 'skills', 'runbooks', 'pc', 'browser', 'mcp', 'servers', 'sshkeys', 'mail', 'smart_home'],
   },
   { id: 'access', sections: ['data', 'billing'] },
-  { id: 'application', sections: ['app', 'chatLayout', 'admin', 'about'] },
+  { id: 'application', sections: ['app', 'themes', 'chatLayout', 'shells', 'widgets', 'admin', 'about'] },
 ];
 
 export function settingsSectionKey(section: SettingsSection): string {
+  if (section === 'themes') return 'settings.app.layout.appearance';
   if (section === 'chatLayout') return 'chatLayout.title';
   return `settings.sections.${section === 'smart_home' ? 'smartHome' : section}`;
 }
 
 export type SettingsSearchEntry = { section: SettingsSection; key: string; relatedKeys?: string[]; label?: string; relatedText?: string[] };
 export type SettingsSearchResult = SettingsSearchEntry & { title: string; sectionTitle: string };
+
+/** Static labels shared by desktop search and the settings assistant. */
+export function desktopSettingsFieldEntries(isWindows: boolean): SettingsSearchEntry[] {
+  return [
+    ...fieldEntries as SettingsSearchEntry[],
+    ...Object.entries(CHAT_LAYOUT_OPTIONS).map(([field, options]): SettingsSearchEntry => ({
+      section: 'chatLayout',
+      key: 'chatLayout.fields.' + field,
+      relatedKeys: [
+        ...options.map(value => 'chatLayout.options.' + value),
+        ...(field === 'tools' ? ['chatLayout.railHint'] : []),
+      ],
+    })),
+    {
+      section: 'chatLayout', key: 'chatLayout.width',
+      relatedKeys: ['chatLayout.options.top', 'chatLayout.libraryWidth'],
+      relatedText: [`${CHAT_LAYOUT_SIDEBAR_WIDTH.min}–${CHAT_LAYOUT_SIDEBAR_WIDTH.max} px`],
+    },
+    ...(isWindows ? [{ section: 'app' as const, key: 'settings.app.startAtLogin', relatedKeys: ['settings.app.startup'] }] : []),
+  ];
+}
 
 export function normalizeSettingsSearch(text: string): string {
   return text

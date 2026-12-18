@@ -198,7 +198,7 @@ export function importModelConfig(input: TransferConfig) {
       const signature = (m: ConfiguredModel) => JSON.stringify([m.baseUrl.replace(/\/$/, ''), m.model, m.apiKeyId, m.proxyUrl || '']);
       let m: ConfiguredModel = { ...source, apiKeyId, uniqueId: source.uniqueId || source.id || `import-${crypto.randomUUID()}` };
       const duplicate = known.find(k => signature(k) === signature(m) && (k.uniqueId === m.uniqueId || k.uniqueId.startsWith(`${m.uniqueId}-import-`)));
-      if (duplicate) m = duplicate;
+      if (duplicate) m = { ...duplicate, paused: source.paused };
       else {
         const original = m.uniqueId;
         let n = 1;

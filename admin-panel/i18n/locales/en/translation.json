@@ -1,5 +1,57 @@
 {
-  "decision": {
+  "assistant": {
+    "title": "Assistant",
+    "close": "Close assistant",
+    "model": "Assistant model",
+    "auto": "Auto",
+    "noModels": "No models available",
+    "loading": "Loading models…",
+    "optionsError": "Could not load assistant models.",
+    "retry": "Retry",
+    "intro": "Ask about an admin setting or request a change to your model setup.",
+    "conversation": "Assistant conversation",
+    "you": "You",
+    "question": "Ask a question",
+    "send": "Send",
+    "stop": "Stop",
+    "cancelled": "Request stopped.",
+    "thinking": "Waiting for a reply…",
+    "paused": "Paused",
+    "proposal": "Proposed model changes",
+    "cardPosition": " #{{position}}",
+    "affected_one": "{{count}} affected model card",
+    "affected_other": "{{count}} affected model cards",
+    "saveHint": "Insert these changes into the Models form. Use Save there to apply them.",
+    "insert": "Insert into form",
+    "reject": "Reject",
+    "inserted": "Changes inserted into the form. Save to apply.",
+    "checking": "Checking…",
+    "openedSection": "Opened {{section}}.",
+    "stale": "The model form or key list has changed. Ask the assistant to prepare the changes again.",
+    "invalidProposal": "These changes could not be prepared for the current model form.",
+    "groups": {
+      "pro": "PRO",
+      "lite": "LITE",
+      "manual": "Manual",
+      "vision": "Vision",
+      "vision-lite": "Vision LITE"
+    },
+    "actions": {
+      "pause": "Pause",
+      "resume": "Resume",
+      "copy": "Copy to {{group}}, position {{position}}",
+      "move": "Move to position {{position}}",
+      "set_key": "Use saved key “{{keyName}}”"
+    },
+    "errors": {
+      "failed": "The assistant could not complete the request. Try again.",
+      "invalidRequest": "The assistant could not process this request. Try shortening your question.",
+      "unavailable": "This model is unavailable. Select another one and try again.",
+      "timeout": "The model took too long to reply. Try again.",
+      "sessionExpired": "Your session has expired. Sign in again to continue."
+    }
+  },
+  "decision": {"provider":"Provider","apiFormat":"API format","apiFormatHelp":"Select the format supported by your endpoint. Celeris supports OpenAI Decisions; TypeSafe-compatible APIs use System One.","catalogHelp":"Choose an API key, then search the live OpenRouter Decision catalog. Model prices are filled automatically.","outputPrice":"Output price per million tokens (USD)",
     "connectionTitle": "Connection",
     "parametersTitle": "Request settings",
     "title": "Decision",
@@ -164,6 +216,8 @@
     "updatesAfterApply": "Updates after applying settings",
     "refresh": "Refresh",
     "actionError": "Action failed: {{error}}",
+    "statusUnconfirmed": "The command for {{name}} completed. Its status could not be confirmed yet. Select Refresh to check again.",
+    "refreshFailed": "Some overview data could not be refreshed.",
     "quickSetup": {
       "title": "First Launch",
       "description": "Complete the steps below — the bot won't work without the required ones"
@@ -217,6 +271,7 @@
       "keysSummary": "{{count}} of 3 core keys saved"
     },
     "serviceCard": {
+      "checking": "Checking status…",
       "restart": "Restart {{name}}",
       "stop": "Stop {{name}}",
       "start": "Start {{name}}",
@@ -235,6 +290,7 @@
     "sectionReady": "Section ready",
     "savingSettings": "Saving settings and starting containers…",
     "settingsApplied": "Settings applied.",
+    "settingsAppliedRefreshPending": "Settings applied. Updated information is temporarily unavailable.",
     "changedRelogin": "Changed. Log in again.",
     "coefficientLoadError": "Failed to load coefficients",
     "coefficientSaved": "Coefficient saved",
@@ -466,7 +522,7 @@
       },
       "cloud-tts": {
         "name": "Cloud TTS",
-        "description": "Cartesia cloud voices",
+        "description": "Cloud speech with Cartesia, OpenRouter, and ElevenLabs",
         "group": "Media"
       },
       "image-generation": {
@@ -637,11 +693,37 @@
       "statsLastFailure": "Last failure"
     },
     "cloudTts": {
-      "pageDescription": "Cloud TTS and Cartesia voice catalog.",
+      "pageDescription": "Cloud speech synthesis with Cartesia, OpenRouter, and ElevenLabs.",
       "sectionTitle": "Cartesia",
       "sectionIntro": "The key is stored server-side only and used by the backend for voice listing and audio generation.",
       "apiKeyLabel": "Cartesia API key",
-      "modelLabel": "Model"
+      "modelLabel": "Model",
+      "provider": "Provider settings",
+      "elevenlabsIntro": "Choose a speech model and a voice from the account linked to the stored ElevenLabs API key.",
+      "firstAccountVoice": "First voice in the account",
+      "elevenlabsPermission": "The key lacks permission for this operation in ElevenLabs.",
+      "elevenlabsInvalidKey": "ElevenLabs reported that the API key is invalid.",
+      "elevenlabsAccessDenied": "ElevenLabs denied access to this resource (HTTP 403).",
+      "catalogUnavailable": "Could not load this list from ElevenLabs.",
+      "libraryVoicePlan": "ElevenLabs requires a paid plan for this library voice over the API. Select a premade ElevenLabs voice.",
+      "paymentRequired": "ElevenLabs requires payment. Check your plan and credit balance.",
+      "elevenlabsAuthError": "ElevenLabs rejected this API key. Check that the selected key is active and has the required permissions.",
+      "elevenlabsRateLimit": "ElevenLabs rate limit reached. Try again in a moment.",
+      "elevenlabsInvalidRequest": "ElevenLabs rejected the request. Check the selected model and voice.",
+      "openrouterIntro": "Choose a speech model and voice for Chatter to use with a stored API key.",
+      "voice": "Voice",
+      "selectVoice": "Search voices",
+      "noVoicesFound": "No voices found",
+      "defaultVoice": "Model default",
+      "customVoice": "Enter a voice ID",
+      "voicePlaceholder": "Voice ID (optional for models with a default)",
+      "previewText": "Preview text",
+      "previewSample": "Hello! This is a sample of the selected voice.",
+      "listen": "Listen",
+      "previewing": "Generating audio…",
+      "previewAuthError": "OpenRouter rejected this API key. Check that the selected key is active and has access to the model.",
+      "previewRateLimit": "OpenRouter rate limit reached. Try again in a moment.",
+      "previewInvalidRequest": "OpenRouter rejected the speech request. Check that the model supports the selected voice and try again."
     },
     "imageGeneration": {
       "enabled": "Image generation enabled",
@@ -1136,7 +1218,14 @@
     "revoked": "revoked",
     "revoke": "Revoke",
     "confirmRevoke": "Revoke key «{{name}}»?",
-    "keyCreated": "Key created. The full value is only shown now.",
+    "keyCreated": "Key created.",
+    "copyKey": "Copy key",
+    "keyCopied": "Key copied.",
+    "link": "Connection link",
+    "copyFailed": "Clipboard unavailable. Select the value and copy it manually.",
+    "unavailable": "Could not retrieve the key. Check its status and server encryption settings.",
+    "legacy": "Available to copy after the next connection using this key.",
+    "noCopy": "The server does not store a copy. Save the link when you create the key.",
     "keyRevoked": "Key revoked. JWTs issued through it are no longer valid.",
     "emptyState": "No keys yet. Old login remains available until the first key is created.",
     "error": "Error: {{message}}"
@@ -1194,6 +1283,18 @@
     "resetUsageConfirm": "Reset weekly usage for ALL users?",
     "resetting": "Resetting...",
     "resetUsageDone": "Reset done: {{count}} users updated."
+  },
+  "themes": {
+    "title": "Themes",
+    "subtitle": "Theme settings for everyone on this server",
+    "sessions": "Network sessions",
+    "description": "Turning this off stops the server from running game rules and other theme logic. Saved progress is kept and regular synchronization continues.",
+    "allow": "Allow server-side theme logic",
+    "storage": "Theme storage",
+    "storageLimit": "Storage limit per user, MiB",
+    "storageLimitHint": "Shared storage for personal themes and shells. From 1 to 10,240 MiB per user, up to 256 MiB per ZIP. Lowering the quota keeps existing files.",
+    "retry": "Could not load the setting. Retry",
+    "saveError": "Could not save the setting. Please try again."
   },
   "nav": {
     "overview": "Overview",

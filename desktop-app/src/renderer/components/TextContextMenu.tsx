@@ -1,24 +1,82 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
+import { toast } from 'sonner';
+import { openToolInLastLayout } from '../lib/tools';
+import { Icon } from './Icon';
 import s from './TextContextMenu.module.scss';
 
-type MenuState = Parameters<Parameters<Window['electronAPI']['onTextContextMenu']>[0]>[0];
-type Action = MenuState['items'][number]['action'];
+type TextMenu = Parameters<Parameters<Window['electronAPI']['onTextContextMenu']>[0]>[0];
+type Action = TextMenu['items'][number]['action'] | 'openInChatter' | 'openInBrowser' | 'copyLink' | 'askInChat';
+type MenuState = {
+  x: number; y: number;
+  items: { action: Action; enabled: boolean; separator?: boolean; icon?: string }[];
+  url?: string;
+  selection?: string;
+  askInChat?: (text: string) => void;
+};
 
-export function TextContextMenu() {
+type OpenMenu = (event: MouseEvent | React.MouseEvent, askInChat?: MenuState['askInChat']) => void;
+export const TextMenuContext = React.createContext<OpenMenu | undefined>(undefined);
+
+export function TextContextMenu({ children }: React.PropsWithChildren) {
   const { t } = useTranslation();
   const reducedMotion = useReducedMotion();
   const [menu, setMenu] = useState<MenuState | null>(null);
+  // Keep the portal in its chat window until the close animation finishes.
+  const [owner, setOwner] = useState(document);
   const [active, setActive] = useState(-1);
   const [position, setPosition] = useState({ left: 0, top: 0 });
   const rootRef = useRef<HTMLDivElement>(null);
   const modifier = window.electronAPI.platform === 'darwin' ? '⌘' : 'Ctrl+';
-  const shortcuts: Record<Action, string> = {
+  const shortcuts: Partial<Record<Action, string>> = {
     undo: `${modifier}Z`, redo: window.electronAPI.platform === 'darwin' ? '⌘⇧Z' : 'Ctrl+Y',
     cut: `${modifier}X`, copy: `${modifier}C`, paste: `${modifier}V`, selectAll: `${modifier}A`,
   };
+
+  const openMenu = useCallback<OpenMenu>((event, askInChat) => {
+    const target = event.target as Element;
+    const { ownerDocument } = target;
+    const href = target.closest('a')?.href;
+    const url = href && /^https?:\/\//i.test(href) ? href : undefined;
+    const selection = ownerDocument.getSelection()?.toString() || '';
+    if (!url && !(askInChat && selection.trim())) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const items: MenuState['items'] = url ? [
+      { action: 'openInChatter', enabled: true, icon: 'globe' },
+      { action: 'openInBrowser', enabled: true, icon: 'external' },
+      { action: 'copyLink', enabled: true, separator: true, icon: 'copy' },
+    ] : [];
+    if (askInChat && selection.trim()) items.unshift({ action: 'askInChat', enabled: true });
+    if (selection) items.push({ action: 'copy', enabled: true });
+    setActive(-1);
+    setOwner(ownerDocument);
+    setMenu({ x: event.clientX, y: event.clientY, items, url, selection, askInChat });
+  }, []);
+
+  const run = useCallback((action: Action) => {
+    const url = menu?.url;
+    setMenu(null);
+    if (action === 'askInChat') {
+      if (menu?.selection) menu.askInChat?.(menu.selection);
+    } else if (action === 'openInChatter') {
+      if (!url) return;
+      void window.electronAPI.browserControl({ action: 'new_tab', url })
+        .catch(() => toast.error(t('tools.browser.navigationFailed')));
+      openToolInLastLayout('browser', { title: t('tools.browser.title') });
+    } else if (action === 'openInBrowser') {
+      if (url) window.open(url, '_blank', 'noopener,noreferrer');
+    } else if (action === 'copyLink' || (action === 'copy' && menu?.selection)) {
+      const text = action === 'copyLink' ? url : menu?.selection;
+      if (!text) return;
+      void window.electronAPI.writeClipboardText(text)
+        .catch(() => toast.error(t('chat.toasts.copyFailed')));
+    } else {
+      void window.electronAPI.textContextMenuAction(action).catch(console.error);
+    }
+  }, [menu, t]);
 
   useEffect(() => {
     let clickPosition: { x: number; y: number } | null = null;
@@ -28,6 +86,7 @@ export function TextContextMenu() {
     };
     document.addEventListener('contextmenu', rememberClick, true);
     const unsubscribe = window.electronAPI.onTextContextMenu(next => {
+      setOwner(document);
       setMenu({ ...next, ...clickPosition });
       clickPosition = null;
       setActive(-1);
@@ -38,15 +97,16 @@ export function TextContextMenu() {
     };
   }, []);
 
+  const view = owner.defaultView ?? window;
   useLayoutEffect(() => {
     if (!menu || !rootRef.current) return;
     // Animation transforms must not affect the final viewport bounds.
     const { offsetWidth: width, offsetHeight: height } = rootRef.current;
     setPosition({
-      left: Math.max(8, Math.min(menu.x, window.innerWidth - width - 8)),
-      top: Math.max(8, Math.min(menu.y, window.innerHeight - height - 8)),
+      left: Math.max(8, Math.min(menu.x, view.innerWidth - width - 8)),
+      top: Math.max(8, Math.min(menu.y, view.innerHeight - height - 8)),
     });
-  }, [menu]);
+  }, [menu, view]);
 
   useEffect(() => {
     if (!menu) return;
@@ -55,7 +115,7 @@ export function TextContextMenu() {
       if (!rootRef.current?.contains(event.target as Node)) close();
     };
     const scroll = (event: Event) => {
-      if (event.target instanceof Node && rootRef.current?.contains(event.target)) return;
+      if (rootRef.current && event.composedPath().includes(rootRef.current)) return;
       close();
     };
     const key = (event: KeyboardEvent) => {
@@ -77,32 +137,34 @@ export function TextContextMenu() {
         event.preventDefault();
         event.stopPropagation();
         const item = menu.items[active];
-        if (item?.enabled) {
-          void window.electronAPI.textContextMenuAction(item.action).catch(console.error);
-          close();
-        }
+        if (item?.enabled) run(item.action);
       } else {
         close();
       }
     };
-    document.addEventListener('pointerdown', pointer, true);
-    document.addEventListener('keydown', key, true);
-    window.addEventListener('blur', close);
-    window.addEventListener('resize', close);
-    window.addEventListener('scroll', scroll, true);
+    owner.addEventListener('pointerdown', pointer, true);
+    owner.addEventListener('keydown', key, true);
+    view.addEventListener('blur', close);
+    view.addEventListener('pagehide', close);
+    view.addEventListener('resize', close);
+    view.addEventListener('scroll', scroll, true);
     return () => {
-      document.removeEventListener('pointerdown', pointer, true);
-      document.removeEventListener('keydown', key, true);
-      window.removeEventListener('blur', close);
-      window.removeEventListener('resize', close);
-      window.removeEventListener('scroll', scroll, true);
+      owner.removeEventListener('pointerdown', pointer, true);
+      owner.removeEventListener('keydown', key, true);
+      view.removeEventListener('blur', close);
+      view.removeEventListener('pagehide', close);
+      view.removeEventListener('resize', close);
+      view.removeEventListener('scroll', scroll, true);
     };
-  }, [menu, active]);
+  }, [menu, active, owner, view, run]);
 
-  return createPortal(<AnimatePresence>
+  return <TextMenuContext.Provider value={openMenu}>
+    {children}
+    {createPortal(<AnimatePresence onExitComplete={() => { if (!menu) setOwner(document); }}>
     {menu && <motion.div
       ref={rootRef}
-      className={s.menu}
+      className={menu.url || menu.askInChat ? `${s.menu} ${s.menu_link}` : s.menu}
+      data-native-overlay
       role="menu"
       aria-label={t('common.actions')}
       aria-activedescendant={active >= 0 ? `text-menu-${menu.items[active].action}` : undefined}
@@ -124,15 +186,14 @@ export function TextContextMenu() {
           disabled={!item.enabled}
           className={`${s.item} ${active === index ? s.active : ''}`}
           onMouseEnter={() => setActive(item.enabled ? index : -1)}
-          onClick={() => {
-            void window.electronAPI.textContextMenuAction(item.action).catch(console.error);
-            setMenu(null);
-          }}
+          onClick={() => run(item.action)}
         >
-          <span>{t(`common.${item.action}`)}</span>
-          <span className={s.shortcut}>{shortcuts[item.action]}</span>
+          {item.icon && <Icon name={item.icon} size={16} />}
+          <span>{t(item.action === 'askInChat' ? 'chat.composer.askInChat' : `common.${item.action}`)}</span>
+          {shortcuts[item.action] && <span className={s.shortcut}>{shortcuts[item.action]}</span>}
         </button>
       </React.Fragment>)}
     </motion.div>}
-  </AnimatePresence>, document.body);
+    </AnimatePresence>, owner.body)}
+  </TextMenuContext.Provider>;
 }

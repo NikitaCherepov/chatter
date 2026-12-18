@@ -1019,7 +1019,14 @@
     "revoked": "revocata",
     "revoke": "Revoca",
     "confirmRevoke": "Revocare la chiave «{{name}}»?",
-    "keyCreated": "Chiave creata. Il valore completo viene mostrato solo ora.",
+    "keyCreated": "Chiave creata.",
+    "copyKey": "Copia chiave",
+    "keyCopied": "Chiave copiata.",
+    "link": "Link di connessione",
+    "copyFailed": "Appunti non disponibili. Seleziona e copia il valore manualmente.",
+    "unavailable": "Chiave non disponibile. Controlla lo stato e la crittografia del server.",
+    "legacy": "Potrai copiarla alla prossima connessione con questa chiave.",
+    "noCopy": "Il server non conserva copie. Salva il link alla creazione.",
     "keyRevoked": "Chiave revocata. I JWT emessi tramite essa non sono più validi.",
     "emptyState": "Ancora nessuna chiave. Il vecchio login rimane disponibile fino alla creazione della prima chiave.",
     "error": "Errore: {{message}}"
@@ -1077,6 +1084,15 @@
     "webReaderLabel": "Letture di pagine senza browser al mese",
     "maxPromptLengthLabel": "Lunghezza massima prompt personalizzato (caratteri)",
     "maxPromptLengthHint": "0 = prompt personalizzati bloccati per questo piano."
+  },
+  "themes": {
+    "title": "Temi",
+    "subtitle": "Impostazioni dei temi per tutti gli utenti del server",
+    "sessions": "Sessioni di rete",
+    "description": "Disattivando questa opzione il server smetterà di eseguire le regole dei giochi e altre funzioni dei temi. I progressi saranno conservati e la normale sincronizzazione continuerà.",
+    "allow": "Consenti la logica dei temi sul server",
+    "retry": "Impossibile caricare l’impostazione. Riprova",
+    "saveError": "Impossibile salvare l’impostazione. Riprova."
   },
   "nav": {
     "overview": "Panoramica",

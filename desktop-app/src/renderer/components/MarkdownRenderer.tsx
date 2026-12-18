@@ -1,22 +1,18 @@
-import React, { createContext, useContext, useMemo, useRef } from 'react';
-import ReactMarkdown, { type Components, type ExtraProps } from 'react-markdown';
-import remarkGfm from 'remark-gfm';
-import rehypeHighlight from 'rehype-highlight';
-import { remarkMessageAccents } from '../lib/remark-message-accents';
-import { prepareMessageAccents } from '../lib/message-accents';
-import { isMessageImageUrl, remarkMessageImages } from '../lib/remark-message-images';
-import { remarkMessageLayouts } from '../lib/remark-message-layouts';
-import { remarkInteractiveCode } from '../lib/remark-interactive-code';
+import React, { createContext, useContext, useMemo } from 'react';
+import type { Components, ExtraProps } from 'react-markdown';
+import { MessageMarkdown } from './MessageMarkdown';
+import { isMessageImageUrl } from '../lib/remark-message-images';
 import { Icon } from './Icon';
 import { Tooltip } from './Tooltip';
+import { useTranslation } from 'react-i18next';
+import { MessageCopyButton } from './MessageCopyButton';
+import { TextMenuContext } from './TextContextMenu';
 import { MarkdownCode } from './MarkdownCode';
 import { MarkdownSearchContext } from './MarkdownSearchContext';
-import { rehypeSearchHighlights } from '../lib/markdown-search';
 import { ImageClickContext, MarkdownImage } from './MessageImage';
 import { QuestionnaireContext, type QuestionnaireContextValue } from './Questionnaire';
 import { resolveImageUrl } from '../lib/api';
-import { formatMessageFilePath, parseMessageLink, remarkLocalFileLinks, transformMessageLink, type MessageLink } from '../lib/message-links';
-import { useDeferredMarkdown } from '../lib/useDeferredMarkdown';
+import { formatMessageFilePath, parseMessageLink, type MessageLink } from '../lib/message-links';
 import s from './MarkdownRenderer.module.scss';
 
 const MessageLinkContext = createContext<((link: MessageLink) => void) | undefined>(undefined);
@@ -60,6 +56,7 @@ function MessageLinkButton({ link, onOpen, children }: {
 }
 
 function MarkdownLink({ href, children, node }: React.ComponentProps<'a'> & ExtraProps) {
+  const openLinkMenu = useContext(TextMenuContext);
   const onImageClick = useContext(ImageClickContext);
   const onMessageLink = useContext(MessageLinkContext);
   const messageLink = href && parseMessageLink(href);
@@ -73,6 +70,7 @@ function MarkdownLink({ href, children, node }: React.ComponentProps<'a'> & Extr
     ? imageNode.properties.src : '';
   const localImage = imageLink && href?.startsWith('/') && isMessageImageUrl(href);
   return <a className={imageLink ? s.imageLink : s.link} href={localImage ? resolveImageUrl(href!) : href}
+    onContextMenu={href && /^https?:\/\//i.test(href) ? openLinkMenu : undefined}
     onClick={event => {
       if (!onImageClick || !isMessageImageUrl(imageSrc) || event.button !== 0
         || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
@@ -83,107 +81,40 @@ function MarkdownLink({ href, children, node }: React.ComponentProps<'a'> & Extr
     target="_blank" rel="noopener noreferrer" title={href}>{children}</a>;
 }
 
-function MarkdownParagraph({ children }: React.ComponentProps<'p'>) {
-  return <p className={s.paragraph}>{children}</p>;
+function MessageTable({ children }: React.ComponentProps<'table'>) {
+  const ref = React.useRef<HTMLTableElement>(null);
+  const rows = () => Array.from(ref.current?.rows ?? [], row =>
+    Array.from(row.cells, cell => cell.innerText.replace(/[\t\r\n]+/g, ' ').trim()).join('\t')
+  ).join('\n');
+  return <div className={s.tableWrapper}>
+    <div className={s.tableBlock}>
+      <table ref={ref}>{children}</table>
+      <MessageCopyButton className={s.copyBtn} text={rows} />
+    </div>
+  </div>;
+}
+
+function MessageCallout({ children, node }: React.ComponentProps<'aside'> & ExtraProps) {
+  const { t } = useTranslation();
+  const kind = String(node?.properties?.['data-message-callout']);
+  return <aside data-message-callout={kind}>
+    <div className={s.calloutTitle}>
+      <Icon name={kind === 'tip' ? 'idea' : kind === 'warning' || kind === 'caution' ? 'warning' : 'info'} size={17} />
+      {t(`messageCallout.${kind}`)}
+    </div>
+    {children}
+  </aside>;
 }
 
 export function MarkdownRenderer({ content, className, highlightQuery = '', onImageClick, questionnaire, onMessageLink, deferOffscreen = false }: MarkdownRendererProps) {
-  const containerRef = useRef<HTMLDivElement>(null);
-  useDeferredMarkdown(containerRef, deferOffscreen && content.length >= 8_000, content);
-  const components = useMemo<Components>(() => ({
-    img: MarkdownImage,
-    // --- Code blocks ---
-    code: MarkdownCode,
-
-    // --- Pre tag: render children directly (code block wrapper is handled above) ---
-    pre({ children }) {
-      return <>{children}</>;
-    },
-
-    // --- Links ---
-    a: MarkdownLink,
-
-    // --- Tables ---
-    table({ children }) {
-      return (
-        <div className={s.tableWrapper}>
-          <table>{children}</table>
-        </div>
-      );
-    },
-
-    // --- Paragraphs ---
-    p: MarkdownParagraph,
-
-    // --- Lists ---
-    ul({ children }) {
-      return <ul className={s.ul}>{children}</ul>;
-    },
-    ol({ children }) {
-      return <ol className={s.ol}>{children}</ol>;
-    },
-    li({ children }) {
-      return <li className={s.li}>{children}</li>;
-    },
-
-    // --- Blockquote ---
-    blockquote({ children }) {
-      return <blockquote className={s.blockquote}>{children}</blockquote>;
-    },
-
-    // --- Headings ---
-    h1({ children }) {
-      return <h1 className={s.h1}>{children}</h1>;
-    },
-    h2({ children }) {
-      return <h2 className={s.h2}>{children}</h2>;
-    },
-    h3({ children }) {
-      return <h3 className={s.h3}>{children}</h3>;
-    },
-    h4({ children }) {
-      return <h4 className={s.h4}>{children}</h4>;
-    },
-
-    // --- Horizontal rule ---
-    hr() {
-      return <hr className={s.hr} />;
-    },
-
-    // --- Strong / Em ---
-    strong({ children }) {
-      return <strong className={s.strong}>{children}</strong>;
-    },
-    em({ children }) {
-      return <em className={s.em}>{children}</em>;
-    },
-    mark({ children }) {
-      return <mark className={s.searchHighlight}>{children}</mark>;
-    },
-  }), []);
-  // Context providers may update buttons/forms without reparsing the Markdown.
-  const markdown = useMemo(() => (
-      <ReactMarkdown
-        urlTransform={transformMessageLink}
-        remarkPlugins={[remarkGfm, remarkMessageLayouts, remarkMessageAccents, remarkLocalFileLinks, remarkMessageImages, remarkInteractiveCode]}
-        rehypePlugins={[[rehypeHighlight, { ignoreMissing: true }], [rehypeSearchHighlights, { query: highlightQuery }]]}
-        components={components}
-      >
-        {prepareMessageAccents(content)}
-      </ReactMarkdown>
-  ), [content, highlightQuery, components]);
-
-  return (
-    <MarkdownSearchContext.Provider value={highlightQuery}>
+  const components = useMemo<Components>(() => ({ img: MarkdownImage, code: MarkdownCode, a: MarkdownLink, table: MessageTable, aside: MessageCallout }), []);
+  return <MarkdownSearchContext.Provider value={highlightQuery}>
     <QuestionnaireContext.Provider value={questionnaire}>
-    <ImageClickContext.Provider value={onImageClick}>
-    <MessageLinkContext.Provider value={onMessageLink}>
-    <div ref={containerRef} className={className ? `${s.md} ${className}` : s.md}>
-      {markdown}
-    </div>
-    </MessageLinkContext.Provider>
-    </ImageClickContext.Provider>
+      <ImageClickContext.Provider value={onImageClick}>
+        <MessageLinkContext.Provider value={onMessageLink}>
+          <MessageMarkdown content={content} className={className} highlightQuery={highlightQuery} deferOffscreen={deferOffscreen} components={components}/>
+        </MessageLinkContext.Provider>
+      </ImageClickContext.Provider>
     </QuestionnaireContext.Provider>
-    </MarkdownSearchContext.Provider>
-  );
+  </MarkdownSearchContext.Provider>;
 }

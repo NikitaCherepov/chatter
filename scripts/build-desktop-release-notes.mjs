@@ -73,7 +73,11 @@ if (checkOnly) {
   console.log(`Desktop release notes written to ${path.relative(projectRoot, outputPath)}.`);
 
   if (markdownOutput) {
-    const markdown = `## What's new\n\n${changes.en.map((entry) => `- ${entry}`).join('\n')}\n`;
+    const body = changes.en
+      .map((entry) => entry.startsWith('### ') ? `\n${entry}\n` : `- ${entry}`)
+      .join('\n')
+      .trim();
+    const markdown = `## What's new\n\n${body}\n`;
     fs.mkdirSync(path.dirname(markdownOutput), { recursive: true });
     fs.writeFileSync(markdownOutput, markdown, 'utf8');
     console.log(`GitHub release notes written to ${path.relative(projectRoot, markdownOutput)}.`);

@@ -1,15 +1,17 @@
+import { redactSecrets } from './services/redact-secrets.js';
 import { getChatLayouts, changeChatLayouts } from './services/chat-layout.js';
 import { parseChatLayoutSettings, type ChatLayoutSettings } from './services/chat-layout-schema.js';
-import { appearanceFromJson, getAppearance, changeAppearance } from './services/appearance.js';
+import { appearanceFromJson, getAppearance, getLegacyAppearance, changeAppearance } from './services/appearance.js';
 import { parseAppearanceSettings, type AppearanceSettings } from './services/appearance-schema.js';
 ﻿import { browserInputTimeout } from './services/browser-input-timeout.js';
 import express from 'express';
+import { recoverInterruptedChatStreams } from './services/chat-stream-recovery.js';
 import { userMcpRouter, adminMcpRouter, oauthCallback, syncDesktopMcp } from './services/mcp/routes.js';
 import {dropLocalConnections} from './services/mcp/local.js';
 import path from 'path';
 import { listTaskPage } from './services/tasks.js';
 import { uploadBackupSession, startBackupSession, backupSessionStatus, cancelBackupSession } from './services/sillytavern-backup-session.js';
-import { getModelSettings, publicModelSettings, updateModelSettings, allModels, replaceModelKeyReference } from './services/model-settings.js';
+import { getModelSettings, isManualModelPaused, publicModelSettings, updateModelSettings, allModels, replaceModelKeyReference } from './services/model-settings.js';
 import { listChatGptConnections, beginChatGptAuthorization, completeChatGptAuthorization, renameChatGptConnection, disconnectChatGptConnection, listChatGptModels, withChatGptActor } from './services/chatgpt-connections.js';
 import { chatGptCompletion } from './services/chatgpt-responses.js';
 import { exportModelConfig, parseModelArchive, parseModelConfig, importModelConfig } from './services/model-config-transfer.js';
@@ -17,26 +19,35 @@ import { refreshConfiguredModels } from './services/ai.js';
 import { withModelActor } from './services/model-access.js';
 import fs from 'fs';
 import crypto from 'node:crypto';
+import { once } from 'node:events';
 import { getEncryptionKey } from './utils/encryption.js';
 
 import dotenv from 'dotenv';
 import { WebSocketServer, WebSocket } from 'ws';
-import { wsClients, registerWsClient, unregisterWsClient, isDesktopOnline, sendIpcToDesktop, sendToDesktop, WS_HEARTBEAT_GRACE_MS, WS_HEARTBEAT_INTERVAL_MS, type WsClient } from './ws-clients.js';
+import { parseSkillCatalog } from './services/tools/local-skills.js';
+import { getChatModels, listChatModels, setChatModel } from './services/chat-models.js';
+import { broadcastToDesktops, wsClients, registerWsClient, unregisterWsClient, handleIpcResult, isDesktopOnline, sendIpcToDesktop, sendToDesktop, WS_HEARTBEAT_GRACE_MS, WS_HEARTBEAT_INTERVAL_MS, type WsClient } from './ws-clients.js';
 import { adminMiddleware, authMiddleware, issueAuthTokens, makePasswordHash, refreshAccessToken, validateTelegramInitData, verifyPassword, verifyToken, verifyTokenIgnoreExpiry, type AuthedRequest } from './auth.js';
 import { getUnfiledActivityCounts, getChatMessageVariants, activateChatMessageVariant, activateUserChat, bindChatMessageTelegramMeta, clearAllUserMessages, clearUserChatMessages, countUserChats, createPasswordAccount, createOrUpdateUserForApiRegistration, createUserChat, deleteUserHistoryByRole, deleteUserHistoryMessage, ensureActiveChat, forkChat, getPasswordAccountByLogin, getChatMessages, getChatMedia, getAllUserMedia, getRecentUserHistory, getUserById, getUserChatById, getUserChatListItem, listUserChats, listUserChatPreviews, promoteTemporaryChat, upsertUserFromTelegram, setUserTimezone, updateUserPrompt, selectUserCustomPrompt, updateUserCustomPrompt, resetUsersPromptIfDeleted, resetDailyMessageCounters, upsertTelegramUser, createPendingTelegramUser, updateUserStatus, updateUserRole, updateUserName, updateUserTelegramUsername, removeUser, getAllUsers, getUsersCount, getUsersPage, getPendingUsersCount, getPendingUsersPage, getBannedUsersCount, getBannedUsersPage, syncAllUsersPlanLimits, resetUserWeeklyUsage, resetAllUsersWeeklyUsage, updateUserWeeklyCostQuota, revokeUserAuthTokens, generateLinkCode, verifyLinkCode, getLinkCodeForUser, generatePasswordResetCode, verifyPasswordResetCode, signPasswordResetToken, verifyPasswordResetToken, adminApplyGeneratedPassword, renameUserChat, deleteUserChat, deleteUserMessage, editUserMessage, searchUserChats, searchCurrentChatMessages, updateChatMessageAudio, getChatContextTokens, resolveMaxContextTokens, updateUserMaxContextTokens, getChatAttachments, deleteMessageAttachment, deleteMessageImage, resolveAttachmentMaxTokens, updateUserAttachmentMaxTokens, setChatBotHidden, listChatFolders, createChatFolder, renameChatFolder, deleteChatFolder, moveUserChatToFolder, listChatFilterOptions, listStaleTemporaryChats, touchUserChat, getChatPromptSettings, updateChatPromptSettings } from './services/chats.js';
 import { createNote, countNotes, deleteNote, getNoteById, getNoteStats, getNoteStatsForUsers, listNotes, updateNoteContent } from './services/notes.js';
 import { createTask, deletePendingTask, getPendingTaskCount, getUserTaskById, isOwnNonRoomChat, listTaskTargetChats, listTasks, MAX_PENDING_TASKS_PER_USER, updatePendingTask } from './services/tasks.js';
-import { createDemoNewspaperIssue, createNewspaper, createNewspaperRun, deleteNewspaperIssue, ensureDefaultNewspaper, getNewspaperIssue, getNewspaperRun, listNewspaperIssues, listNewspaperRuns, listNewspapers, markInterruptedNewspaperRuns, updateNewspaper } from './services/newspapers.js';
+import { createDemoNewspaperIssue, createNewspaper, createNewspaperRun, deleteNewspaperIssue, ensureDefaultNewspaper, getNewspaperIssue, getNewspaperRun, listNewspaperIssues, listNewspaperRuns, listNewspapers, markInterruptedNewspaperRuns, ownsNewspaper, updateNewspaper } from './services/newspapers.js';
 import { cancelNewspaperAgentRun, cancelNewspaperRun, startNewspaperRun } from './services/newspaper-runner.js';
 import { getOrCreateNewspaperChat, injectNewspaperContext, parseNewspaperChatView } from './services/newspaper-chat.js';
 import { suggestNewspaperSettings } from './services/newspaper-settings-agent.js';
 import { listMapPins, getMapPinById, createMapPin, updateMapPin, deleteMapPin } from './services/map-pins.js';
-import { sendMessageThroughAi, generateAdminOutreach, callLiteAi, ensureUtilityAiQuota, chargeUtilityAiCompletion, getModelsCatalog, getAutoReasoningLevels, getAutoVisionSupport, abortChatGeneration, abortUserGenerations, beginActiveHitlWait, endActiveHitlWait, getUpdateState, setUpdatePrepare, forceAbortActiveGenerations, clearUpdatePrepare, resolveManualModel } from './services/ai.js';
+import { sendMessageThroughAi, generateAdminOutreach, callLiteAi, ensureUtilityAiQuota, chargeUtilityAiCompletion, getModelsCatalog, getAutoReasoningLevels, getAutoVisionSupport, abortChatGeneration, abortUserGenerations, beginActiveHitlWait, endActiveHitlWait, getUpdatePreparing, getUpdateState, setUpdatePrepare, forceAbortActiveGenerations, clearUpdatePrepare, resolveManualModel } from './services/ai.js';
 import { initSubagentRunner } from './services/subagents/runner.js';
 import { listSubagentCatalog, validateSubagentCatalogMetadata } from './services/subagents/registry.js';
+import {registerRuntimeServices} from './services/runtime-services.js';
+import { utilityAiStream } from './services/utility-ai-stream.js';
 import { runCompletion, runTool, throwIfAborted, withAbort, toolDefinitions, normalizeTokenUsage, getTaskAllowedToolNames, buildDescribeImageTool, modelSupportsVision } from './services/ai.js';
 import { listMacros, getMacroById, getEnabledMacros, createMacro, updateMacro, deleteMacro } from './services/macros.js';
 import { listServers, getServerById, createServer, updateServer, deleteServer, listPolicies, createPolicy, deletePolicy, isAutoApproved, serverHasSudoPassword, listRunbooks, getRunbookById, createRunbook, updateRunbook, deleteRunbook, attachRunbookToServer, listSshKeys, createSshKey, deleteSshKey, buildInstallKeyScript, getSshPublicKey, listPublicRunbooks, getPublicRunbookById, createPublicRunbook, updatePublicRunbook, deletePublicRunbook } from './services/devops.js';
+import { sshTerminals } from './services/terminal.js';
+import { handleRoomSession, disconnectRoomSessions, pruneRoomSessions, listRoomSessions, deleteRoomSession, ROOM_SESSION_LIMIT } from './services/room-sessions.js';
+import { getThemeSettings, setThemeServerLogic } from './services/room-rules.js';
+import { getThemeStorageMiB, isThemeStorageMiB, setThemeStorageMiB } from './services/theme-quota.js';
 import { execSshCommand, testSshConnection } from './services/ssh.js';
 import { getPendingConfirmation, deletePendingConfirmation } from './services/devops-confirmations.js';
 import { getPcCommandsSettings, updatePcCommandsSettings, listPcCommandPolicies, createPcCommandPolicy, deletePcCommandPolicy } from './services/pc-commands.js';
@@ -54,6 +65,7 @@ import { getWebSearchRuntimeSettings, getWebSearchStats, updateWebSearchRuntimeS
 import { getWebReaderRuntimeSettings, getWebReaderStats, updateWebReaderRuntimeSettings } from './services/web-reader-runtime.js';
 import { getSmartHomeSettings, setSmartHomeToken, deleteSmartHomeToken, setZigbeeToken, deleteZigbeeToken, listSmartDevices, syncSmartHomeDevices } from './services/smart-home.js';
 import { db } from './db.js';
+import { getSavedCommandOutput } from './services/chats.js';
 import { getCleanTextFromUrl } from './services/web-reader.js';
 import { startTaskScheduler, runScheduledTask } from './services/scheduler.js';
 import {
@@ -63,7 +75,9 @@ import {
 import { getOpenRouterMonitoredModels } from './services/ai.js';
 import { saveParsedChatAttachment } from './services/chat-attachments.js';
 import { runVoiceTurn } from './services/voice.js';
+import { isMessengerVoiceLanguage, isMessengerVoiceSource, MessengerTranscriptionError, messengerVoiceSettings, type MessengerVoiceSource } from './services/messenger-transcription.js';
 import { getTranscriptionStatus, transcribeAudio } from './services/transcription.js';
+import { transcriptTranslationRequest, translatedLines } from './services/transcript-translation.js';
 import {
   getTranscriptionApiKeyUsage,
   getTranscriptionSettings,
@@ -126,8 +140,13 @@ import {
 import { assignUserPlan, ensureUserMonthlyUsageWindow, getUserQuotaPeriod, type PlanDuration } from './services/monthly-usage.js';
 import { runMigrations } from './services/migrations.js';
 import { resolveImageFile, getUploadsDir } from './services/image-storage.js';
-import { attachMediaAsset, deleteMediaAssetIfUnreferenced, detachImageUrlFromEntity, getMediaAssetByUrl, pruneExpiredMediaAssets, removeMediaReferencesForEntity, saveImageAsset } from './services/media-assets.js';
-import { importCharacterCard, listCharacterCardPromptSummaries, MAX_CHARACTER_CARD_BYTES, parseCharacterCard, startCharacterCardChat, toCharacterCardPreview } from './services/character-card-import.js';
+import { attachMediaAsset, deleteMediaAssetIfUnreferenced, detachImageUrlFromEntity, getMediaAssetByUrl, pruneExpiredMediaAssets, removeMediaReferencesForEntity, saveImageAsset, saveChatPhotos } from './services/media-assets.js';
+import { importCharacterCard, listCharacterCardPromptSummaries, MAX_CHARACTER_CARD_BYTES, parseCharacterCard, toCharacterCardPreview } from './services/character-card-import.js';
+import { createConfiguredChat, parseChatCreationOptions, startPromptChat } from './services/chat-creation.js';
+import { createUserPromptWithSelection } from './services/prompts.js';
+import { registerThemeAiRoutes } from './services/theme-ai.js';
+import { assistantResponse, desktopConsultation } from './services/settings-assistant.js';
+import { adminAssistantCatalog, adminConsultation } from './services/admin-assistant.js';
 import { importSillyTavernPersonas, previewSillyTavernPersonas } from './services/persona-import.js';
 import { importSillyTavernChats, previewSillyTavernChats } from './services/sillytavern-chat-import.js';
 import { canUserReadRegisteredImage } from './services/media-access.js';
@@ -149,7 +168,12 @@ import {
   updateExtractionItem,
 } from './services/document-extractor.js';
 import { resolveAudioFile, saveTtsAudio } from './services/audio-storage.js';
-import { isCartesiaConfigured, fetchCartesiaVoices, generateTtsAudio } from './services/tts-cartesia.js';
+import { cartesiaStreamingProvider, isCartesiaConfigured, fetchCartesiaVoices, generateTtsAudio } from './services/tts-cartesia.js';
+import { pcmWave, TtsStreamError, TtsStreams, type TtsProvider } from './services/tts-stream.js';
+import { cloudTtsInput, cloudTtsProvider, getCloudTtsSettings, updateCloudTtsSettings } from './services/cloud-tts.js';
+import { elevenLabsCatalog } from './services/tts-elevenlabs.js';
+import { modelApiKey } from './services/model-settings.js';
+import type { MessageAudio } from './types.js';
 import type { DesktopActionPayload, UserRecord } from './types.js';
 import {
   getAccountIdByTelegramId,
@@ -161,21 +185,38 @@ import {
 } from './services/accounts.js';
 import { normalizeSupportedLanguage, SUPPORTED_LANGUAGES } from './i18n/languages.js';
 import { translateForLanguage } from './i18n/index.js';
-import { associateServerAccessKeyUser, createServerAccessKey, getLastServerAccessKeyForUser, isServerAccessKeyGateEnabled, listServerAccessKeys, revokeServerAccessKey, validateServerAccessKey } from './services/server-access-keys.js';
+import { ownsPersonalChat } from './services/chats.js';
+import { conversationOptions, conversationWorkerReportsReady, deliverConversationWorkerResult, endConversationWork } from './services/conversation-chat.js';
+import { parseFeatureFlags } from './services/chat-roleplay.js';
+import { associateServerAccessKeyUser, createServerAccessKey, getLastServerAccessKeyForUser, isServerAccessKeyGateEnabled, listServerAccessKeys, revealServerAccessKey, revokeServerAccessKey, validateServerAccessKey } from './services/server-access-keys.js';
 import { addChatAgent, canReadChatMessages, createChatRoom, createChatRoomInvite, deleteChatRoom, getChatAgentForResponse, getChatRoom, getChatRoomInviteInfo, joinChatRoomByInvite, leaveChatRoom, listChatReaderUserIds, listChatRoomInvites, removeChatAgent, removeChatRoomMember, revokeChatRoomInvite, reorderChatAgents, reorderChatMembers, updateChatAgent, updateChatRoomSettings } from './services/chat-rooms.js';
-import { runChatSteps, hasActiveChatRun, getChatRunStatus } from './services/chat-runner.js';
+import { runChatSteps, hasActiveChatRun, getChatRunStatus, enqueuePendingChatMessage, getPendingChatMessages,
+  editPendingChatMessage, removePendingChatMessage, promotePendingChatMessage, flushChatStreams } from './services/chat-runner.js';
 import { questionnaireAnswerText } from './services/message-questionnaires.js';
 import { registerIntuitionRoutes } from './services/intuition-routes.js';
 import { registerAutoConfirmationRoutes } from './services/auto-confirmation-routes.js';
+import { registerThemeLibraryRoutes } from './services/theme-library-routes.js';
 import { decisionPublicSettings, setDecisionSettings, decisionKeyUsage, replaceDecisionKey } from './services/decision-settings.js';
 import { runDecision } from './services/decision-runner.js';
 import { registerPlayerInstructionRoutes } from './services/player-instructions-routes.js';
 import { isRoomChat, runRoomAgents, runRoomResponseQueue, stopRoomQueue } from './services/room-runner.js';
 
-/** Fire-and-forget WS broadcast to every chat reader (owner for single, owner+members for rooms). */
+// A personal desktop chat opened through the HTTP fallback follows the same
+// run events until its queue drains, including messages accepted mid-reply.
+type ChatEventSink = (event: Record<string, unknown>, data: string) => void;
+const personalChatStreams = new Map<number, Set<ChatEventSink>>();
+
 const broadcastToChat = (chatId: number, payload: Record<string, unknown>) => {
   const readerIds = listChatReaderUserIds(chatId) || [];
-  const data = JSON.stringify(payload);
+  const subscribers = personalChatStreams.get(chatId);
+  if (payload.type === 'chat_conversation_worker_ready') {
+    console.info('[conversation-worker] ready broadcast', {
+      chatId, readers: readerIds.length, sseSubscribers: subscribers?.size ?? 0,
+      openSockets: readerIds.filter(id => wsClients.get(id)?.ws.readyState === WebSocket.OPEN).length,
+    });
+  }
+  const data = JSON.stringify(subscribers?.size ? { ...payload, also_sse: true } : payload);
+  subscribers?.forEach(write => write(payload, data));
   for (const readerId of readerIds) {
     const client = wsClients.get(readerId);
     if (client?.ws.readyState === WebSocket.OPEN) {
@@ -186,11 +227,7 @@ const broadcastToChat = (chatId: number, payload: Record<string, unknown>) => {
 
 /** Notify every connected desktop that model metadata or availability changed. */
 const broadcastModelCatalogUpdated = () => {
-  const data = JSON.stringify({ type: 'model_catalog_updated' });
-  for (const client of wsClients.values()) {
-    if (client.ws.readyState !== WebSocket.OPEN) continue;
-    try { client.ws.send(data); } catch { /* disconnected client */ }
-  }
+  broadcastToDesktops({ type: 'model_catalog_updated' });
 };
 
 dotenv.config();
@@ -208,7 +245,7 @@ db.transaction(() => {
   }
 })();
 
-const formatSafeError = (error: unknown) => error instanceof Error ? error.message : String(error);
+const formatSafeError = (error: unknown) => redactSecrets(error instanceof Error ? error.message : String(error));
 
 type ExternalDesktopActionRoute = {
   deliver: (action: DesktopActionPayload) => Promise<void> | void;
@@ -368,7 +405,7 @@ app.get('/internal/users/:id/chats', internalAuth, (req, res) => {
   const limit = Number(req.query.limit ?? 100);
   const offset = Number(req.query.offset ?? 0);
   const activeChatId = ensureActiveChat(userId);
-  return res.json({ chats: listUserChats(userId, limit, offset), active_chat_id: activeChatId });
+  return res.json({ chats: listUserChats(userId, limit, offset), active_chat_id: activeChatId, preferences: getChatModels(userId, activeChatId) });
 });
 
 app.get('/internal/users/:id/chats/:chatId', internalAuth, (req, res) => {
@@ -778,22 +815,54 @@ app.get('/internal/users/:id/preferred-model', internalAuth, (req, res) => {
   const user = getUserById(userId);
   if (!user) return res.status(404).json({ error: 'user_not_found' });
   const catalog = getModelsCatalog(user.is_admin === 1 || user.role === 'admin', user.id);
-  return res.json({ models: catalog, preferred_model: user.preferred_model || null });
+  const chatId = req.query.chat_id === 'active' ? ensureActiveChat(userId) : Number(req.query.chat_id);
+  if (req.query.chat_id !== undefined && (!Number.isSafeInteger(chatId) || !canReadChatMessages(userId, chatId)))
+    return res.status(404).json({ error: 'chat_not_found' });
+  const preferences = chatId ? getChatModels(userId, chatId) : {};
+  if (preferences.model_id && !catalog.some(m => m.id === preferences.model_id)) delete preferences.model_id;
+  return res.json({
+    models: catalog, preferred_model: catalog.find(m => m.id === user.preferred_model)?.id ?? null,
+    reasoning_level: user.reasoning_level || null, auto_reasoning_levels: getAutoReasoningLevels(),
+    ...(chatId ? { chat_id: chatId, preferences } : {}),
+  });
 });
+
+function changeModelPreference(userId: number, chatId: number | null, body: { field?: string; value?: string | null; inherit?: boolean }, res: any) {
+  const user = getUserById(userId);
+  if (!user) return res.status(404).json({ error: 'user_not_found' });
+  if (chatId !== null && (!Number.isSafeInteger(chatId) || chatId <= 0 || !canReadChatMessages(userId, chatId)))
+    return res.status(404).json({ error: 'chat_not_found' });
+  const field = body?.field;
+  if ((field !== 'model_id' && field !== 'reasoning_level') ||
+      (body.inherit === true ? !chatId : body.value === undefined))
+    return res.status(400).json({ error: 'bad_model_preference' });
+  const value = body.inherit === true ? undefined : body.value;
+  if (value != null) {
+    if (typeof value !== 'string')
+      return res.status(400).json({ error: field === 'model_id' ? 'bad_model_id' : 'bad_reasoning_level' });
+    if (field === 'model_id') {
+      if (!resolveManualModel(value, user.is_admin === 1 || user.role === 'admin', userId))
+        return res.status(400).json({ error: 'model_not_found' });
+    } else if (!VALID_REASONING_LEVELS.some(level => level === value)) return res.status(400).json({ error: 'bad_reasoning_level' });
+  }
+  if (chatId !== null) {
+    const preferences = setChatModel(userId, chatId, field, value);
+    sendToDesktop(userId, { type: 'model_preferences_updated', chat_id: chatId, preferences });
+    return res.json({ ok: true, chat_id: chatId, preferences });
+  }
+  if (field === 'model_id') db.prepare('UPDATE users SET preferred_model = ? WHERE id = ?').run(value, userId);
+  else db.prepare('UPDATE users SET reasoning_level = ? WHERE id = ?').run(value, userId);
+  const result = field === 'model_id' ? { preferred_model: value } : { reasoning_level: value };
+  sendToDesktop(userId, { type: 'model_preferences_updated', ...result });
+  return res.json({ ok: true, ...result });
+}
 
 app.put('/internal/users/:id/preferred-model', internalAuth, (req, res) => {
   const userId = resolveInternalAccountId(req.params.id);
   if (!Number.isFinite(userId) || userId <= 0) return res.status(400).json({ error: 'bad_user_id' });
-  const user = getUserById(userId);
-  if (!user) return res.status(404).json({ error: 'user_not_found' });
-  const modelId = req.body?.model_id ?? null;
-  if (modelId !== null && typeof modelId !== 'string') return res.status(400).json({ error: 'bad_model_id' });
-  if (modelId !== null) {
-    const catalog = getModelsCatalog(user.is_admin === 1 || user.role === 'admin', user.id);
-    if (!catalog.some(m => m.id === modelId)) return res.status(400).json({ error: 'model_not_found' });
-  }
-  db.prepare('UPDATE users SET preferred_model = ? WHERE id = ?').run(modelId, userId);
-  return res.json({ ok: true, preferred_model: modelId });
+  const chatId = req.body?.chat_id === undefined ? null : Number(req.body.chat_id);
+  const body = req.body?.field ? req.body : { field: 'model_id', value: req.body?.model_id };
+  return changeModelPreference(userId, chatId, body, res);
 });
 
 app.post('/internal/reset-daily-counters', internalAuth, (_req, res) => {
@@ -864,21 +933,19 @@ app.post('/internal/messages/bind-telegram', internalAuth, (req, res) => {
 });
 
 app.post('/internal/voice/turn', internalAuth, async (req, res) => {
-  // Also allowed when the Transcription integration is enabled (no voice-api container needed).
-  if (!BACKEND_VOICE_API_ENABLED && !getTranscriptionSettings().enabled) {
-    return res.status(503).json({ error: 'backend_voice_api_disabled' });
-  }
-
   const userId = resolveInternalAccountId(req.body?.user_id);
-  const audioBase64 = `${req.body?.audio_base64 || ''}`;
-  const mimeType = `${req.body?.mime_type || 'audio/ogg'}`;
+  const audioBase64: unknown = req.body?.audio_base64;
+  const requestedMime: unknown = req.body?.mime_type;
+  const mimeType = typeof requestedMime === 'string' && requestedMime.length <= 120 &&
+    /^(?:(?:audio|video)\/[a-z\d.+-]+|application\/(?:ogg|octet-stream))(?:;[^\r\n]+)?$/i.test(requestedMime)
+    ? requestedMime : 'audio/ogg';
   const chatIdRaw = req.body?.chat_id;
-  const chatId = Number.isFinite(Number(chatIdRaw)) ? Math.floor(Number(chatIdRaw)) : undefined;
-  const transcriptionLanguage = `${req.body?.language || ''}`.trim() || null;
+  const chatId = chatIdRaw === undefined || chatIdRaw === null ? undefined : Number(chatIdRaw);
+  const transcriptionLanguage = isMessengerVoiceLanguage(req.body?.language) ? req.body.language : null;
   const optionsRaw = req.body?.options || {};
 
   if (!Number.isFinite(userId) || userId <= 0) return res.status(400).json({ error: 'bad_user_id' });
-  if (!audioBase64.trim()) return res.status(400).json({ error: 'empty_audio' });
+  if (chatId !== undefined && (!Number.isSafeInteger(chatId) || chatId <= 0)) return res.status(400).json({ error: 'bad_chat_id' });
 
   try {
     const result = await runVoiceTurn(
@@ -890,11 +957,13 @@ app.post('/internal/voice/turn', internalAuth, async (req, res) => {
         userTelegramChatId: Number.isFinite(Number(optionsRaw.userTelegramChatId)) ? Math.floor(Number(optionsRaw.userTelegramChatId)) : null,
         userTelegramMessageId: Number.isFinite(Number(optionsRaw.userTelegramMessageId)) ? Math.floor(Number(optionsRaw.userTelegramMessageId)) : null,
         assistantTelegramChatId: Number.isFinite(Number(optionsRaw.assistantTelegramChatId)) ? Math.floor(Number(optionsRaw.assistantTelegramChatId)) : null,
-        transcriptionLanguage
+        transcriptionLanguage,
+        legacyVoiceEnabled: BACKEND_VOICE_API_ENABLED,
       }
     );
     return res.json(result);
   } catch (err: any) {
+    if (err instanceof MessengerTranscriptionError) return res.status(err.status).json({ error: err.message });
     const code = `${err?.message || 'voice_turn_failed'}`;
     if (code === 'user_not_approved') return res.status(403).json({ error: code });
     if (code === 'empty_audio') return res.status(400).json({ error: code });
@@ -981,19 +1050,16 @@ app.post('/api/v1/auth/register', (req, res) => {
   });
 });
 
-const parseFeatureFlags = (user: UserRecord): Record<string, boolean> => {
-  try {
-    return JSON.parse(user.feature_flags || '{}');
-  } catch { return {}; }
-};
-
 /** UI settings: configurable display options stored per-user. */
 export const parseUiSettings = (user: UserRecord): {
   appearance: AppearanceSettings;
   chat_layout?: ChatLayoutSettings;
   show_tokens?: boolean;
   dice_roll_enabled?: boolean;
+  include_message_time?: boolean;
   seen_announcements?: string[];
+  voice_recognition_source?: MessengerVoiceSource;
+  voice_recognition_language?: string;
   browser_confirm_open: boolean;
   browser_confirm_click: boolean;
   browser_confirm_fill: boolean;
@@ -1005,8 +1071,10 @@ export const parseUiSettings = (user: UserRecord): {
     return {
       appearance: appearanceFromJson(user.ui_settings),
       chat_layout: chatLayout,
+      ...messengerVoiceSettings(parsed),
       ...(typeof parsed.show_tokens === 'boolean' ? { show_tokens: parsed.show_tokens } : {}),
       ...(typeof parsed.dice_roll_enabled === 'boolean' ? { dice_roll_enabled: parsed.dice_roll_enabled } : {}),
+      ...(typeof parsed.include_message_time === 'boolean' ? { include_message_time: parsed.include_message_time } : {}),
       ...(Array.isArray(parsed.seen_announcements) && parsed.seen_announcements.every((id: unknown) => typeof id === 'string')
         ? { seen_announcements: parsed.seen_announcements as string[] }
         : {}),
@@ -1176,6 +1244,7 @@ app.get('/api/v1/images/:filename', async (req: AuthedRequest, res) => {
     try {
       const sharp = (await import('sharp')).default;
       let pipeline = sharp(filepath, { failOn: 'none', animated: preserveAnimation && !firstFrame });
+      if (!preserveAnimation || firstFrame) pipeline = pipeline.autoOrient();
       if (targetWidth > 0 && targetWidth <= 1920) {
         pipeline = pipeline.resize(targetWidth, targetWidth, { fit: 'inside', withoutEnlargement: true });
       }
@@ -1419,6 +1488,53 @@ app.get('/api/v1/transcription/status', async (_req: AuthedRequest, res) => {
   }
 });
 
+app.post('/api/v1/transcription/translate', async (req: AuthedRequest, res) => {
+  const messages = transcriptTranslationRequest(req.body);
+  if (!messages) return res.status(400).json({ error: 'invalid_translation_request' });
+  const level = req.body.reasoning_level ?? null;
+  if (level !== null && !VALID_REASONING_LEVELS.includes(level)) return res.status(400).json({ error: 'bad_reasoning_level' });
+  const userId = accountIdFromRequest(req);
+  const user = getUserById(userId);
+  const selected = typeof req.body.preferred_model === 'string' ? req.body.preferred_model.trim() : user?.preferred_model;
+  const manual = selected ? resolveManualModel(selected, user?.is_admin === 1 || user?.role === 'admin', userId) : undefined;
+  if (selected && !manual) return res.status(400).json({ error: 'model_unavailable' });
+  const stream = utilityAiStream(req, res);
+  const cancel = new AbortController();
+  const close = () => cancel.abort();
+  res.once('close', close);
+  const deadline = setTimeout(close, 180000);
+  try {
+    const preferredModelId = manual?.id ?? null;
+    ensureUtilityAiQuota(userId, preferredModelId, 'pro');
+    // Report phase changes only. Keep partial JSON and model reasoning on the server.
+    let phase = '';
+    const report = (text: string) => {
+      if (text !== phase) stream.send({ type: 'status', text });
+      phase = text;
+    };
+    report('waiting');
+    const result = await withAbort(runCompletion('pro', { messages, max_tokens: 8192 }, manual, cancel.signal,
+      level, undefined, stream.enabled ? {
+        onReasoningToken: () => report('reasoning'),
+        onToken: () => report('writing'),
+      } : undefined), cancel.signal);
+    chargeUtilityAiCompletion({ userId, route: 'utility:transcript-translation', preferredModelId }, result);
+    const lines = translatedLines(result.response?.choices?.[0]?.message?.content, req.body.lines.length);
+    return stream.done({ lines });
+  } catch (error: any) {
+    if (res.destroyed) return;
+    if (cancel.signal.aborted) return stream.error('translation_timeout', 504);
+    if (error?.message === 'quota_exceeded') return res.status(429).json(buildLocalizedAiError(error, userId));
+    if (error?.message === 'translation_incomplete') return stream.error('translation_incomplete', 502);
+    console.error('[transcription/translate]', formatSafeError(error));
+    return stream.error('ai_call_failed', 502);
+  } finally {
+    stream.dispose();
+    clearTimeout(deadline);
+    res.removeListener('close', close);
+  }
+});
+
 app.post('/api/v1/transcription', async (req: AuthedRequest, res) => {
   try {
     const audioBase64 = `${req.body?.audio_base64 || ''}`.trim();
@@ -1580,6 +1696,7 @@ app.get('/api/v1/memory/personas', (req: AuthedRequest, res: any) => {
 registerPlayerInstructionRoutes(app, req => accountIdFromRequest(req));
 registerIntuitionRoutes(app, req => accountIdFromRequest(req));
 registerAutoConfirmationRoutes(app, req => accountIdFromRequest(req));
+registerThemeLibraryRoutes(app, req => accountIdFromRequest(req));
 app.get('/internal/admin/decision/settings', internalAuth, (_req, res) => res.json(decisionPublicSettings()));
 app.put('/internal/admin/decision/settings', internalAuth, (req, res) => {
   try { res.json(setDecisionSettings(req.body)); }
@@ -2155,7 +2272,7 @@ app.get('/api/v1/chats', (req: AuthedRequest, res) => {
   };
   const chats = listUserChats(userId, limit, offset, filters);
   const total = countUserChats(userId, filters);
-  const activeChatId = ensureActiveChat(userId);
+  const activeChatId = req.query.client === 'desktop' ? null : ensureActiveChat(userId);
   const safeLimit = Math.max(1, Math.min(100, Number.isFinite(limit) ? limit : 50));
   const safeOffset = Math.max(0, Number.isFinite(offset) ? offset : 0);
   res.json({ chats, active_chat_id: activeChatId, total, limit: safeLimit, offset: safeOffset });
@@ -2185,12 +2302,15 @@ app.get('/api/v1/chat-folders', (req: AuthedRequest, res) => {
     promptId, modelName: modelName || undefined,
     hasFiles: req.query.has_files === '1', hasImages: req.query.has_images === '1',
   };
-  const activeChatId = ensureActiveChat(userId);
+  const desktop = req.query.client === 'desktop';
+  const selected = req.query.chat_id === undefined ? null : Number(req.query.chat_id);
+  if (selected !== null && (!Number.isSafeInteger(selected) || selected <= 0)) return res.status(400).json({error:'bad_chat_id'});
+  const activeChatId = desktop ? selected : ensureActiveChat(userId);
   return res.json({
     ...listChatFolders(userId, filters),
     unfiled_activity_days: getUnfiledActivityCounts(userId, filters, timeZone),
     active_chat_id: activeChatId,
-    active_chat: getUserChatListItem(userId, activeChatId) || null,
+    active_chat: activeChatId ? getUserChatListItem(userId, activeChatId) || null : null,
     ...(previewLimit === undefined ? {} : { chat_previews: listUserChatPreviews(userId, previewLimit, filters) }),
   });
 });
@@ -2227,7 +2347,9 @@ app.get('/api/v1/chats/search', (req: AuthedRequest, res) => {
 
   if (query.length < 3) return res.status(400).json({ error: 'query_too_short_min_3' });
 
-  const results = searchUserChats(userId, query, limit);
+  const promptId=req.query.prompt_id===undefined?undefined:Number(req.query.prompt_id);
+  if(promptId!==undefined&&(!Number.isSafeInteger(promptId)||promptId===0))return res.status(400).json({error:'bad_prompt_id'});
+  const results = searchUserChats(userId, query, limit,{promptId,modelName:String(req.query.model??'').trim(),hasFiles:req.query.has_files==='1',hasImages:req.query.has_images==='1'});
   return res.json({ results });
 });
 
@@ -2243,11 +2365,18 @@ app.get('/api/v1/chats/:id/messages/search', (req: AuthedRequest, res) => {
   return res.json({ results: searchCurrentChatMessages(userId, chatId, query, limit) });
 });
 
-app.post('/api/v1/chats', (req: AuthedRequest, res) => {
+app.post('/api/v1/chats', async (req: AuthedRequest, res) => {
   const userId = accountIdFromRequest(req);
-  const title = `${req.body?.title || ''}`;
-  const chatId = createUserChat(userId, title);
-  res.status(201).json({ chat_id: chatId, chat: getUserChatListItem(userId, chatId) });
+  try {
+    const result = await createConfiguredChat(userId, parseChatCreationOptions(req.body ?? {}));
+    res.status(201).json({ chat_id: result.chatId, message_id: result.messageId, chat: getUserChatListItem(userId, result.chatId) });
+  } catch (error: any) {
+    const code = error?.message;
+    if (['prompt_not_found','persona_not_found','user_not_found'].includes(code)) return res.status(404).json({error:code});
+    if (['bad_chat_options','bad_first_message','chat_image_unavailable'].includes(code)) return res.status(400).json({error:code});
+    console.error('[chats/create]', formatSafeError(error));
+    return res.status(500).json({error:'chat_create_failed'});
+  }
 });
 
 const sendChatRoomError = (res: any, err: unknown) => {
@@ -2255,7 +2384,7 @@ const sendChatRoomError = (res: any, err: unknown) => {
   if (['bad_prompt_id', 'bad_agent_order', 'bad_member_order', 'prompt_content_required'].includes(error)) {
     return res.status(400).json({ error });
   }
-  if (['chat_not_found', 'agent_not_found', 'prompt_not_found', 'user_not_found', 'invite_not_found', 'member_not_found'].includes(error)) {
+  if (['chat_not_found', 'agent_not_found', 'prompt_not_found', 'user_not_found', 'invite_not_found', 'member_not_found', 'session_not_found'].includes(error)) {
     return res.status(404).json({ error });
   }
   if (['room_not_created', 'room_has_agents', 'owner_cannot_leave', 'owner_cannot_be_removed'].includes(error)) {
@@ -2293,7 +2422,9 @@ app.delete('/api/v1/chats/:id/room', (req: AuthedRequest, res) => {
   const chatId = Number.parseInt(req.params.id, 10);
   if (!Number.isSafeInteger(chatId) || chatId <= 0) return res.status(400).json({ error: 'bad_chat_id' });
   try {
-    return res.json({ room: deleteChatRoom(userId, chatId) });
+    const room = deleteChatRoom(userId, chatId);
+    pruneRoomSessions(chatId);
+    return res.json({ room });
   } catch (err) {
     return sendChatRoomError(res, err);
   }
@@ -2420,6 +2551,25 @@ app.patch('/api/v1/chats/:id/room/settings', (req: AuthedRequest, res) => {
   }
 });
 
+// ── Room sessions ──────────────────────────────────────────────────────────
+
+app.get('/api/v1/chats/:id/room/sessions', (req: AuthedRequest, res) => {
+  const chatId = Number(req.params.id);
+  if (!Number.isSafeInteger(chatId) || chatId <= 0) return res.status(400).json({ error: 'bad_chat_id' });
+  try {
+    return res.json({ sessions: listRoomSessions(accountIdFromRequest(req), chatId), limit: ROOM_SESSION_LIMIT });
+  } catch (err) { return sendChatRoomError(res, err); }
+});
+
+app.delete('/api/v1/chats/:id/room/sessions/:sessionId', (req: AuthedRequest, res) => {
+  const chatId = Number(req.params.id);
+  if (!Number.isSafeInteger(chatId) || chatId <= 0) return res.status(400).json({ error: 'bad_chat_id' });
+  try {
+    deleteRoomSession(accountIdFromRequest(req), chatId, String(req.params.sessionId));
+    return res.json({ ok: true });
+  } catch (err) { return sendChatRoomError(res, err); }
+});
+
 // ── Room invites ───────────────────────────────────────────────────────────
 
 app.post('/api/v1/chats/:id/room/invites', (req: AuthedRequest, res) => {
@@ -2483,6 +2633,7 @@ app.post('/api/v1/chats/:id/room/leave', (req: AuthedRequest, res) => {
   if (!Number.isSafeInteger(chatId) || chatId <= 0) return res.status(400).json({ error: 'bad_chat_id' });
   try {
     leaveChatRoom(userId, chatId);
+    pruneRoomSessions(chatId);
     // Notify remaining readers to refresh members (the leaver already knows).
     broadcastToChat(chatId, { type: 'room_members_updated', chat_id: chatId });
     return res.json({ ok: true });
@@ -2500,6 +2651,7 @@ app.delete('/api/v1/chats/:id/room/members/:memberId', (req: AuthedRequest, res)
   if (!Number.isSafeInteger(memberId) || memberId <= 0) return res.status(400).json({ error: 'bad_member_id' });
   try {
     removeChatRoomMember(userId, chatId, memberId);
+    pruneRoomSessions(chatId);
     broadcastToChat(chatId, { type: 'room_members_updated', chat_id: chatId });
     return res.json({ ok: true });
   } catch (err) {
@@ -2540,7 +2692,56 @@ app.get('/api/v1/chats/:id/room/status', (req: AuthedRequest, res) => {
   const chatId = Number.parseInt(req.params.id, 10);
   if (!Number.isSafeInteger(chatId) || chatId <= 0) return res.status(400).json({ error: 'bad_chat_id' });
   if (!canReadChatMessages(userId, chatId)) return res.status(404).json({ error: 'chat_not_found' });
-  return res.set('Cache-Control', 'no-store').json(getChatRunStatus(chatId));
+  const viewId = typeof req.query.view_id === 'string' ? req.query.view_id : undefined;
+  const readyReports = conversationWorkerReportsReady(userId, chatId, viewId);
+  return res.set('Cache-Control', 'no-store').json({
+    ...getChatRunStatus(chatId),
+    conversation_worker_ready: readyReports[0],
+    ...(readyReports.length ? { conversation_worker_reports_ready: readyReports } : {}),
+  });
+});
+
+const isQueueId = (id: unknown): id is string =>
+  typeof id === 'string' && /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(id);
+function pendingChatError(res: { status: (code: number) => { json: (body: { error: string }) => unknown } }, error: unknown) {
+  if (error instanceof Error && ['chat_run_finished', 'pending_message_not_found', 'pending_message_changed', 'followup_conflict'].includes(error.message)) {
+    return res.status(409).json({ error: error.message });
+  }
+  console.error('[chat/queue]', formatSafeError(error));
+  return res.status(500).json({ error: 'chat_followup_failed' });
+}
+
+app.use('/api/v1/chats/:id/followups', (req: AuthedRequest, res, next) => {
+  if (!ownsPersonalChat(accountIdFromRequest(req), Number(req.params.id))) return res.status(404).json({ error: 'chat_not_found' });
+  next();
+});
+
+app.get('/api/v1/chats/:id/followups', (req: AuthedRequest, res) => {
+  return res.set('Cache-Control', 'no-store').json(getPendingChatMessages(Number(req.params.id), accountIdFromRequest(req)));
+});
+
+app.patch('/api/v1/chats/:id/followups/:requestId', (req: AuthedRequest, res) => {
+  const { text, expected_text } = req.body ?? {};
+  if (typeof text !== 'string' || !text.trim() || typeof expected_text !== 'string') return res.status(400).json({ error: 'invalid_followup' });
+  try {
+    editPendingChatMessage(Number(req.params.id), accountIdFromRequest(req), req.params.requestId, text.trim(), expected_text);
+    return res.json({ ok: true });
+  } catch (error) { return pendingChatError(res, error); }
+});
+
+app.delete('/api/v1/chats/:id/followups/:requestId', (req: AuthedRequest, res) => {
+  try {
+    removePendingChatMessage(Number(req.params.id), accountIdFromRequest(req), req.params.requestId);
+    return res.json({ ok: true });
+  } catch (error) { return pendingChatError(res, error); }
+});
+
+app.post('/api/v1/chats/:id/followups/:requestId/interrupt', (req: AuthedRequest, res) => {
+  if (!isQueueId(req.body?.stream_id)) return res.status(400).json({ error: 'invalid_followup' });
+  try {
+    promotePendingChatMessage(Number(req.params.id), accountIdFromRequest(req), req.params.requestId, req.body.stream_id);
+    return res.json({ ok: true });
+  } catch (error) { return pendingChatError(res, error); }
 });
 
 app.post('/api/v1/chats/:id/fork', async (req: AuthedRequest, res) => {
@@ -2562,9 +2763,12 @@ app.post('/api/v1/chats/:id/fork', async (req: AuthedRequest, res) => {
   if (readerIds && readerIds.length > 1) {
     return res.status(403).json({ error: 'fork_not_allowed_in_shared_room' });
   }
-  const result = forkChat(userId, sourceChatId, fromMessageId, title);
+  const result = forkChat(userId, sourceChatId, fromMessageId, title, req.body?.activate !== false);
   if (!result) return res.status(404).json({ error: 'chat_or_message_not_found' });
   const { anchor_timeline_index, ...forkResult } = result;
+  const preferences = getChatModels(userId, result.chat_id);
+  if (preferences.model_id !== undefined || preferences.reasoning_level !== undefined)
+    sendToDesktop(userId, { type: 'model_preferences_updated', chat_id: result.chat_id, preferences });
   try {
     const memoryClone = await VectorMemoryService.cloneChatMemoryForFork(
       userId,
@@ -2840,6 +3044,7 @@ app.delete('/api/v1/chats/:chatId', async (req: AuthedRequest, res) => {
   try {
     await VectorMemoryService.deleteChatMemory(userId, chatId);
     const ok = deleteUserChat(userId, chatId);
+    if (ok) pruneRoomSessions(chatId);
     if (!ok) return res.status(404).json({ error: 'chat_not_found' });
     return res.json({ ok: true });
   } catch (error) {
@@ -2994,6 +3199,15 @@ app.post('/api/v1/messages/:id/send-to-telegram', async (req: AuthedRequest, res
   }
 });
 
+app.get('/api/v1/chats/:id/messages/:messageId/output/:outputId', (req: AuthedRequest, res) => {
+  const { id, messageId, outputId } = req.params;
+  if (!/^(?:[a-f0-9-]{36}|saved-[a-f0-9]{64})$/i.test(outputId) || !Number.isSafeInteger(+id) || !Number.isSafeInteger(+messageId))
+    return res.status(400).json({ error: 'invalid_id' });
+  const result = getSavedCommandOutput(accountIdFromRequest(req), +id, +messageId, outputId);
+  res.set('Cache-Control', 'no-store');
+  return result ? res.json(result) : res.status(404).json({ error: 'not_found' });
+});
+
 app.get('/api/v1/chats/:id/messages', (req: AuthedRequest, res) => {
   const userId = accountIdFromRequest(req);
   const chatId = Number.parseInt(req.params.id, 10);
@@ -3042,7 +3256,18 @@ app.post('/api/v1/chat/send', async (req: AuthedRequest, res) => {
   const userId = accountIdFromRequest(req);
   const text = `${req.body?.text || ''}`;
   const chatIdRaw = req.body?.chat_id;
-  const chatId = Number.isFinite(Number(chatIdRaw)) ? Math.floor(Number(chatIdRaw)) : undefined;
+  const chatId = typeof chatIdRaw === 'number' && Number.isSafeInteger(chatIdRaw) && chatIdRaw > 0 ? chatIdRaw : undefined;
+  if (req.body?.is_desktop && chatId === undefined && !req.body?.newspaper_context) return res.status(400).json({error:'chat_id_required'});
+  const delivery = req.body?.delivery;
+  if (delivery !== undefined) {
+    if (!chatId || !ownsPersonalChat(userId, chatId)) return res.status(404).json({ error: 'chat_not_found' });
+    if (!['next', 'interrupt'].includes(delivery) || !isQueueId(req.body.request_id) || !isQueueId(req.body.stream_id)
+      || !req.body.is_desktop || req.body.user_only || req.body.agent_id !== undefined || req.body.newspaper_context
+      || req.body.skip_user_history || req.body.regenerate_from_history || req.body.regenerate_message_id
+      || req.body.regenerate_hint || req.body.questionnaire_submission || req.body.count_as_user_message === false) {
+      return res.status(400).json({ error: 'invalid_followup' });
+    }
+  }
 
   // Parse optional images array
   const imagesRaw: Array<any> = Array.isArray(req.body?.images) ? req.body.images : [];
@@ -3077,27 +3302,10 @@ app.post('/api/v1/chat/send', async (req: AuthedRequest, res) => {
     }
   }
 
-  // Save thumbnails for user images (before SSE starts)
-  let savedUserImages: Array<{ url: string; type: 'user_photo' }> | null = null;
-  if (images.length > 0) {
-    try {
-      const { saveImageAsset } = await import('./services/media-assets.js');
-      const saved: Array<{ url: string; type: 'user_photo' }> = [];
-      for (const img of images) {
-        const result = await saveImageAsset({
-          userId,
-          data: img.base64,
-          retention: 'temporary',
-          kind: 'user_photo',
-          transform: 'thumbnail',
-        });
-        saved.push({ url: result.url, type: 'user_photo' });
-      }
-      savedUserImages = saved;
-    } catch (err) {
-      console.error('[chat/send] failed to save image thumbnails:', formatSafeError(err));
-    }
-  }
+  const chatPhotos = await saveChatPhotos(userId, images).catch(err => {
+    console.error('[chat/send] failed to save chat photos:', formatSafeError(err));
+    return { images };
+  });
 
   // Parse optional documents array (attachments)
   const documentsRaw: Array<any> = Array.isArray(req.body?.documents) ? req.body.documents : [];
@@ -3133,6 +3341,7 @@ app.post('/api/v1/chat/send', async (req: AuthedRequest, res) => {
   const currentDisplayState = req.body?.current_display_state ?? null;
   const isDesktop = Boolean(req.body?.is_desktop);
   const isVoice = Boolean(req.body?.is_voice);
+  const voiceRequestId = isVoice && typeof req.body?.voice_request_id === 'string' ? req.body.voice_request_id.slice(0, 100) : undefined;
   const agentId = req.body?.agent_id === undefined ? undefined : Number(req.body.agent_id);
   if (agentId !== undefined && (!Number.isSafeInteger(agentId) || agentId <= 0)) {
     return res.status(400).json({ error: 'bad_agent_id' });
@@ -3157,13 +3366,6 @@ app.post('/api/v1/chat/send', async (req: AuthedRequest, res) => {
   // block so error events carry the correct chat_id.
   let resolvedChatId: number | null = Number.isFinite(chatId) && chatId > 0 ? chatId : null;
 
-  // SSE-заголовки
-  res.setHeader('Content-Type', 'text/event-stream');
-  res.setHeader('Cache-Control', 'no-cache');
-  res.setHeader('Connection', 'keep-alive');
-  res.setHeader('X-Accel-Buffering', 'no'); // отключаем буферизацию nginx
-  res.write(': connected\n\n');
-
   try {
     const rawUserRecord = getUserById(userId);
     const targetChatId = newspaperContext
@@ -3178,16 +3380,23 @@ app.post('/api/v1/chat/send', async (req: AuthedRequest, res) => {
     }
 
     const writeEvent = (payload: Record<string, unknown>) => {
-      res.write(`data: ${JSON.stringify(payload)}\n\n`);
+      if (!res.destroyed && !res.writableEnded) {
+        res.write(`data: ${JSON.stringify(payload)}\n\n`);
+      } else if (payload.type === 'chat_subagent_trace' && typeof payload.message_id === 'number') {
+        broadcastToChat(targetChatId, payload);
+      }
     };
 
     const commonOptions = {
-      ...(images.length > 0 ? { images } : {}),
-      userImages: savedUserImages,
+      clientViewId:typeof req.body.view_id==='string'?req.body.view_id.slice(0,200):undefined,
+      ...(isDesktop && req.body.conversation_mode === true && agentId === undefined
+        ? conversationOptions(userId, targetChatId, req.body.view_id, event => broadcastToChat(targetChatId, event), req.body.conversation_playback) : {}),
+      ...chatPhotos,
       ...(savedUserAttachments ? { userAttachments: savedUserAttachments } : {}),
       displayManifest,
       currentDisplayState,
       isVoice,
+      voiceRequestId,
       activeMacros: enabledMacros,
       preferredModel: req.body?.preferred_model || undefined,
       countAsUserMessage: req.body?.count_as_user_message !== false,
@@ -3203,6 +3412,23 @@ app.post('/api/v1/chat/send', async (req: AuthedRequest, res) => {
       ...(() => { const fv = resolveDiceForceValue(req.body?.dice_mode); return fv !== undefined ? { diceRollForceValue: fv } : {}; })(),
     };
 
+    if (delivery !== undefined) {
+      if (typeof req.body.text !== 'string' || (!text.trim() && !images.length && !savedUserAttachments?.length)) {
+        return res.status(400).json({ error: 'empty_text' });
+      }
+      const message = enqueuePendingChatMessage(targetChatId, {
+        kind: 'default', ownerUserId: userId, initiatorUserId: userId, prompt: text.trim(), options: commonOptions,
+      }, event => broadcastToChat(targetChatId, event), req.body.request_id, req.body.stream_id,
+      delivery === 'interrupt' ? 'now' : 'queue');
+      return res.status(202).json(message);
+    }
+
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.write(': connected\n\n');
+
     // Rooms: user_only persists the human message; the server then runs the queue.
     if (req.body?.user_only && isRoomChat(targetChatId)) {
       const result = await sendMessageThroughAi(userId, text, targetChatId, {
@@ -3214,6 +3440,7 @@ app.post('/api/v1/chat/send', async (req: AuthedRequest, res) => {
       writeEvent({
         // Use server-normalized labels/answers for room readers as well.
         type: 'chat_user_message_saved',
+        view_id:typeof req.body.view_id==='string'?req.body.view_id.slice(0,200):undefined,
         questionnaire_response: result.user_questionnaire_response,
         chat_id: targetChatId,
         message_id: result.user_message_id ?? null,
@@ -3223,6 +3450,7 @@ app.post('/api/v1/chat/send', async (req: AuthedRequest, res) => {
       res.end();
       broadcastToChat(targetChatId, {
         type: 'room_user_message',
+        view_id:typeof req.body.view_id==='string'?req.body.view_id.slice(0,200):undefined,
         questionnaire_response: result.user_questionnaire_response,
         chat_id: targetChatId,
         message_id: result.user_message_id ?? null,
@@ -3237,17 +3465,33 @@ app.post('/api/v1/chat/send', async (req: AuthedRequest, res) => {
         userId,
         result.user_questionnaire_response ? questionnaireAnswerText(result.user_questionnaire_response.questionnaire, result.user_questionnaire_response.answers) : text,
         (payload) => broadcastToChat(targetChatId, payload),
-        { isVoice },
+        { isVoice,voiceRequestId,clientViewId:typeof req.body.view_id==='string'?req.body.view_id.slice(0,200):undefined },
       );
       return;
     }
 
     if (agentId === undefined) {
+      const personalStream = isDesktop && ownsPersonalChat(userId, targetChatId);
+      if (personalStream) {
+        const subscribers = personalChatStreams.get(targetChatId) ?? new Set<ChatEventSink>();
+        const sink: ChatEventSink = (event, data) => {
+          if (res.destroyed || res.writableEnded) return;
+          res.write(`data: ${data}\n\n`);
+          if (event.type === 'chat_queue_done') res.end();
+        };
+        subscribers.add(sink);
+        personalChatStreams.set(targetChatId, subscribers);
+        res.on('close', () => {
+          subscribers.delete(sink);
+          if (!subscribers.size) personalChatStreams.delete(targetChatId);
+        });
+      }
       await runChatSteps(
         targetChatId,
         [{ kind: 'default', ownerUserId: userId, initiatorUserId: userId, prompt: `${text || ''}`.trim() || ' ', options: commonOptions }],
-        writeEvent,
+        personalStream ? event => broadcastToChat(targetChatId, event) : writeEvent,
       );
+      if (personalStream) return; // chat_queue_done closes every subscribed response.
     } else {
       const agent = getChatAgentForResponse(userId, targetChatId, agentId);
       await runChatSteps(
@@ -3258,7 +3502,9 @@ app.post('/api/v1/chat/send', async (req: AuthedRequest, res) => {
     }
     res.end();
   } catch (err: any) {
+    if (delivery !== undefined) return pendingChatError(res, err);
     const payload = buildLocalizedAiError(err, userId);
+    if (!res.headersSent) return res.status(500).json(payload ?? { error: 'chat_send_failed' });
     res.write(`data: ${JSON.stringify({ type: 'chat_agent_error', chat_id: resolvedChatId, agent_id: null, error: payload?.error || 'chat_send_failed', message: payload?.message })}\n\n`);
     res.end();
   }
@@ -3296,41 +3542,118 @@ app.post('/api/v1/chat/stop', authMiddleware, (req: AuthedRequest, res) => {
   return res.json(abortUserGenerations(userId) > 0 ? stoppedMessage() : noActiveMessage());
 });
 
-// ── TTS (Cartesia cloud) ────────────────────────────────────────────────
+// ── Cloud text-to-speech ───────────────────────────────────────────────
+
+function readTtsMessage(userId: number, messageId: number) {
+  const message = db.prepare(`
+    SELECT m.user_id, m.chat_id, m.content, m.active_variant_index, m.archived_at,
+           COALESCE(a.audio, CASE WHEN m.user_id = ? THEN m.audio END) AS audio
+    FROM chat_messages m
+    LEFT JOIN chat_message_audio a ON a.message_id = m.id AND a.user_id = ?
+    WHERE m.id = ?
+  `).get(userId, userId, messageId) as { user_id: number; chat_id: number; content: string; active_variant_index: number;
+    archived_at: string | null; audio: string | null } | undefined;
+  if (!message || (message.user_id !== userId && !canReadChatMessages(userId, message.chat_id))) {
+    throw new TtsStreamError(403, 'access_denied');
+  }
+  const version = crypto.createHash('sha256').update(JSON.stringify([
+    message.chat_id, message.user_id, message.active_variant_index, message.archived_at, message.content,
+  ])).digest('hex');
+  let audio: MessageAudio | undefined;
+  try {
+    const saved = message.audio ? JSON.parse(message.audio) as MessageAudio : undefined;
+    if (typeof saved?.url === 'string' && /^\/api\/v1\/audio\/[a-f0-9]+\.(?:mp3|wav)$/i.test(saved.url) &&
+      resolveAudioFile(path.basename(saved.url))) audio = saved;
+  } catch { /* Treat unavailable or malformed legacy audio as missing. */ }
+  return { version, content: message.content, audio };
+}
+
+// Discovery and synthesis use the same registered adapters.
+function serverVoiceProviders() {
+  const providers = new Map<string, TtsProvider & {
+    name: string;
+    voices(): Promise<Array<{ id: string; name: string; language?: string }>>;
+  }>([
+    ['cartesia', { ...cartesiaStreamingProvider, name: 'Cartesia', voices: fetchCartesiaVoices }],
+  ]);
+  const openrouter = cloudTtsProvider();
+  if (openrouter) providers.set(openrouter.id, openrouter);
+  const elevenlabs = cloudTtsProvider(getCloudTtsSettings('elevenlabs'), 'elevenlabs');
+  if (elevenlabs) providers.set(elevenlabs.id, elevenlabs);
+  return providers;
+}
+
+const ttsStreams = new TtsStreams({
+  providers: { get: id => serverVoiceProviders().get(id) },
+  readMessage: readTtsMessage,
+  async saveMessage(userId, messageId, version, audio, wave) {
+    const validate = () => {
+      if (readTtsMessage(userId, messageId).version !== version) throw new TtsStreamError(409, 'tts_message_changed');
+    };
+    validate();
+    const saved = await saveTtsAudio(wave, '.wav');
+    try {
+      validate();
+      const messageAudio = { ...audio, url: saved.url };
+      updateChatMessageAudio(userId, messageId, messageAudio);
+      return messageAudio;
+    } catch (error) {
+      const filename = resolveAudioFile(saved.filename);
+      if (filename) await fs.promises.rm(filename, { force: true }).catch(() => {});
+      throw error;
+    }
+  },
+  onError: error => console.error('[tts/stream]', error instanceof Error ? error.message : error),
+});
+
+app.post('/api/v1/tts/stream', async (req: AuthedRequest, res) => {
+  const connection = new AbortController();
+  const cancel = () => connection.abort();
+  const deadline = setTimeout(() => res.destroy(), 15 * 60_000).unref();
+  res.once('close', cancel);
+  try {
+    const frames = ttsStreams.open(accountIdFromRequest(req), req.body, connection.signal);
+    res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders();
+    for await (const frame of frames) {
+      if (connection.signal.aborted) return;
+      if (!res.write(JSON.stringify(frame) + '\n')) await once(res, 'drain', { signal: connection.signal });
+    }
+    if (!connection.signal.aborted) res.end();
+  } catch (error) {
+    if (connection.signal.aborted) return;
+    const code = error instanceof TtsStreamError ? error.message : 'tts_generation_error';
+    if (!res.headersSent) res.status(error instanceof TtsStreamError ? error.status : 500).json({ error: code });
+    else res.end(JSON.stringify({ type: 'error', error: code }) + '\n');
+  } finally {
+    clearTimeout(deadline);
+    res.removeListener('close', cancel);
+  }
+});
+
+app.post('/api/v1/tts/stream/finish', async (req: AuthedRequest, res) => {
+  try {
+    return res.json({ audio: await ttsStreams.finish(accountIdFromRequest(req), req.body) });
+  } catch (error) {
+    return res.status(error instanceof TtsStreamError ? error.status : 500)
+      .json({ error: error instanceof TtsStreamError ? error.message : 'tts_generation_error' });
+  }
+});
 
 app.get('/api/v1/tts/providers', async (_req: AuthedRequest, res) => {
-  const providers: Array<{
-    id: string;
-    name: string;
-    voices: Array<{
-      id: string;
-      name: string;
-      description?: string;
-      language?: string;
-      gender?: string;
-    }>;
-  }> = [];
-
-  if (isCartesiaConfigured()) {
+  const entries = await Promise.all(Array.from(serverVoiceProviders(), async ([id, provider]) => {
+    if (!provider.available()) return null;
     try {
-      const allVoices = await fetchCartesiaVoices();
-      const supportedLanguageBases = new Set(
-        SUPPORTED_LANGUAGES.map(language => language.toLowerCase().split('-')[0]),
-      );
-      const voices = allVoices.filter(voice => {
-        const languageBase = `${voice.language || ''}`.trim().toLowerCase().replace(/_/g, '-').split('-')[0];
-        return supportedLanguageBases.has(languageBase);
-      });
-
-      if (voices.length > 0) {
-        providers.push({ id: 'cartesia', name: 'Cartesia', voices });
-      }
-    } catch (err: any) {
-      console.error('[tts/providers] failed to load Cartesia:', err.message);
+      const voices = await provider.voices();
+      return voices.length ? { id, name: provider.name, voices, streamedAudio: true } : null;
+    } catch (error) {
+      console.error('[tts/providers] failed to load', id, error instanceof Error ? error.message : error);
+      return null;
     }
-  }
-
-  return res.json({ providers });
+  }));
+  return res.json({ providers: entries.filter(Boolean) });
 });
 
 // Generate TTS audio and bind to message
@@ -3462,8 +3785,8 @@ app.get('/api/v1/notes/:id', (req: AuthedRequest, res) => {
 
 app.get('/api/v1/newspapers', (req: AuthedRequest, res) => {
   const userId = accountIdFromRequest(req);
-  ensureDefaultNewspaper(userId);
-  return res.json({ newspapers: listNewspapers(userId) });
+  const newspapers = listNewspapers(userId);
+  return res.json({ newspapers: newspapers.length ? newspapers : [ensureDefaultNewspaper(userId)] });
 });
 
 app.post('/api/v1/newspapers', (req: AuthedRequest, res) => {
@@ -3505,8 +3828,7 @@ app.get('/api/v1/newspapers/:id/issues', (req: AuthedRequest, res) => {
   const newspaperId = Number.parseInt(req.params.id, 10);
   const limit = Number.parseInt(`${req.query.limit || '30'}`, 10);
   if (!Number.isFinite(newspaperId) || newspaperId <= 0) return res.status(400).json({ error: 'bad_newspaper_id' });
-  const ownsNewspaper = listNewspapers(userId).some(item => item.id === newspaperId);
-  if (!ownsNewspaper) return res.status(404).json({ error: 'newspaper_not_found' });
+  if (!ownsNewspaper(userId, newspaperId)) return res.status(404).json({ error: 'newspaper_not_found' });
   return res.json({ issues: listNewspaperIssues(userId, newspaperId, limit) });
 });
 
@@ -3528,9 +3850,8 @@ app.get('/api/v1/newspapers/:id/runs', (req: AuthedRequest, res) => {
   const newspaperId = Number.parseInt(req.params.id, 10);
   const limit = Number.parseInt(`${req.query.limit || '10'}`, 10);
   if (!Number.isFinite(newspaperId) || newspaperId <= 0) return res.status(400).json({ error: 'bad_newspaper_id' });
-  const ownsNewspaper = listNewspapers(userId).some(item => item.id === newspaperId);
-  if (!ownsNewspaper) return res.status(404).json({ error: 'newspaper_not_found' });
-  return res.json({ runs: listNewspaperRuns(userId, newspaperId, limit) });
+  if (!ownsNewspaper(userId, newspaperId)) return res.status(404).json({ error: 'newspaper_not_found' });
+  return res.json({ runs: listNewspaperRuns(userId, newspaperId, limit, req.query.summary === '1') });
 });
 
 app.get('/api/v1/newspaper-runs/:id', (req: AuthedRequest, res) => {
@@ -3642,7 +3963,7 @@ app.get('/api/v1/tasks', (req: AuthedRequest, res) => {
 
 app.get('/api/v1/tasks/options', (req: AuthedRequest, res) => {
   const userId = accountIdFromRequest(req);
-  const activeChatId = ensureActiveChat(userId);
+  const activeChatId = req.query.client==='desktop'?null:ensureActiveChat(userId);
   return res.json({
     active_chat_id: activeChatId,
     chats: listTaskTargetChats(userId),
@@ -4076,9 +4397,10 @@ app.post('/api/v1/prompts/import/character-card', async (req: AuthedRequest, res
 
 app.post('/api/v1/prompts/:promptId/start-chat', async (req: AuthedRequest, res) => {
   const selectedPromptId = Number(req.params.promptId);
-  if (!Number.isSafeInteger(selectedPromptId)) return res.status(400).json({ error: 'bad_prompt_id' });
+  if (!Number.isSafeInteger(selectedPromptId) || selectedPromptId===0) return res.status(400).json({ error: 'bad_prompt_id' });
   try {
-    const result = await startCharacterCardChat(req.authUserId!, selectedPromptId);
+    const { promptId: _ignored, ...options } = parseChatCreationOptions(req.body ?? {});
+    const result = await startPromptChat(req.authUserId!, selectedPromptId, options);
     return res.status(201).json({
       chat_id: result.chatId,
       message_id: result.messageId,
@@ -4086,7 +4408,8 @@ app.post('/api/v1/prompts/:promptId/start-chat', async (req: AuthedRequest, res)
     });
   } catch (error) {
     const code = formatSafeError(error);
-    if (code === 'character_card_not_found') return res.status(404).json({ error: code });
+    if (['character_card_not_found','prompt_not_found','persona_not_found'].includes(code)) return res.status(404).json({ error: code });
+    if (['bad_chat_options','bad_first_message','chat_image_unavailable'].includes(code)) return res.status(400).json({error:code});
     console.error('[prompts/character-card] start chat failed:', code);
     return res.status(500).json({ error: 'character_card_chat_failed' });
   }
@@ -4099,16 +4422,13 @@ app.post('/api/v1/prompts/custom', (req: AuthedRequest, res) => {
   const description = `${req.body?.description || ''}`.trim();
   const content = `${req.body?.content || ''}`;
   if (!name) return res.status(400).json({ error: 'name_required' });
+  if (req.body?.select !== undefined && typeof req.body.select !== 'boolean') return res.status(400).json({ error: 'bad_select' });
   const user = getUserById(userId);
   if (content.length > getMaxCustomPromptLength(user?.plan)) {
     return res.status(400).json({ error: 'content_too_long', limit: getMaxCustomPromptLength(user?.plan) });
   }
 
-  const result = createUserPrompt(userId, name, description, content);
-  const newRowId = Number(result.lastInsertRowid);
-  const selectedId = toUserPromptSelectedId(newRowId);
-  // Auto-select the newly created prompt
-  updateUserPrompt(userId, selectedId);
+  const selectedId = createUserPromptWithSelection(userId, name, description, content, req.body?.select !== false);
   return res.json({ ok: true, prompt_id: selectedId });
 });
 
@@ -4260,7 +4580,13 @@ app.put('/api/v1/prompts/custom', (req: AuthedRequest, res) => {
 });
 
 // AI prompt generation — uses user's preferred model (or auto PRO)
+registerThemeAiRoutes(app,accountIdFromRequest);
+app.post('/api/v1/settings/assistant', (req: AuthedRequest, res) =>
+  assistantResponse(req, res, (signal, onToken) => desktopConsultation(accountIdFromRequest(req), req.body, signal, onToken)));
+registerRuntimeServices(app,accountIdFromRequest);
 app.post('/api/v1/prompts/generate', async (req: AuthedRequest, res) => {
+  const stream = utilityAiStream(req, res);
+  res.setTimeout(600000);
   const userId = accountIdFromRequest(req);
   const instruction = `${req.body?.instruction || ''}`.trim();
   const currentContent = `${req.body?.current_content || ''}`;
@@ -4286,6 +4612,9 @@ app.post('/api/v1/prompts/generate', async (req: AuthedRequest, res) => {
     ? translateForLanguage(user?.language, 'confirmations.promptGenUserEdit', { instruction, currentContent })
     : translateForLanguage(user?.language, 'confirmations.promptGenUserNew', { instruction });
 
+  const cancel=new AbortController(),close=()=>cancel.abort();
+  const deadline=setTimeout(()=>cancel.abort(),600000);res.once('close',close);
+
   try {
     const requestedModelId = typeof req.body?.preferred_model === 'string' ? req.body.preferred_model.trim() : '';
     const preferredModelId = requestedModelId || user?.preferred_model || null;
@@ -4305,13 +4634,17 @@ app.post('/api/v1/prompts/generate', async (req: AuthedRequest, res) => {
     }
 
     ensureUtilityAiQuota(userId, manualModel?.id || null, 'pro');
+    stream.send({type:'status',text:'running'});
     const result = await runCompletion('pro', {
       messages: [
         { role: 'system', content: systemPrompt },
         { role: 'user', content: userPrompt },
       ],
       max_tokens: 25000,
-    }, manualModel);
+    }, manualModel, cancel.signal, undefined, undefined, stream.enabled ? {
+      onToken: text => { stream.send({type:'text',text}); },
+      onReasoningToken: text => { stream.send({type:'reasoning',text}); },
+    } : undefined);
     chargeUtilityAiCompletion({
       userId,
       route: 'utility:prompt-generation',
@@ -4328,16 +4661,19 @@ app.post('/api/v1/prompts/generate', async (req: AuthedRequest, res) => {
 
     const generated = result.response?.choices?.[0]?.message?.content;
     if (typeof generated !== 'string' || !generated.trim()) {
-      return res.status(500).json({ error: 'empty_ai_response' });
+      return stream.error('empty_ai_response', 500);
     }
-    return res.json({ generated_prompt: generated.trim() });
+    cancel.signal.throwIfAborted();
+    return stream.done({ generated_prompt: generated.trim() });
   } catch (err: any) {
+    if(cancel.signal.aborted&&res.destroyed)return;
     console.error('[prompts/generate]', formatSafeError(err));
     if (err?.message === 'quota_exceeded') {
+      if (stream.enabled) return stream.error('quota_exceeded', 429);
       return res.status(429).json(buildLocalizedAiError(err, userId));
     }
-    return res.status(500).json({ error: 'ai_call_failed' });
-  }
+    return stream.error(cancel.signal.aborted ? 'ai_canceled' : 'ai_call_failed', 500);
+  }finally{stream.dispose();clearTimeout(deadline);res.removeListener('close',close);}
 });
 
 // ── Internal: Telegram Link Verify (bot) ──────────────────────────────────
@@ -5079,11 +5415,25 @@ app.delete('/internal/admin/model-api/keys/:id', internalAuth, (req,res)=>{
 });
 
 app.get('/internal/admin/server-access-keys', internalAuth, (_req, res) => {
-  return res.json({ keys: listServerAccessKeys(), enabled: isServerAccessKeyGateEnabled() });
+  return res.json({ keys: listServerAccessKeys(), enabled: isServerAccessKeyGateEnabled(), encryption_enabled: Boolean(process.env.ENCRYPTION_KEY) });
 });
 
 app.post('/internal/admin/server-access-keys', internalAuth, (req, res) => {
+  res.set('Cache-Control', 'no-store');
   return res.status(201).json({ key: createServerAccessKey(`${req.body?.name || ''}`) });
+});
+
+app.post('/internal/admin/server-access-keys/:id/reveal', internalAuth, (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id <= 0) return res.status(400).json({ error: 'bad_key_id' });
+  try {
+    const key = revealServerAccessKey(id);
+    if (!key) return res.status(404).json({ error: 'key_not_available' });
+    return res.json({ key });
+  } catch {
+    return res.status(409).json({ error: 'key_decryption_failed' });
+  }
 });
 
 app.delete('/internal/admin/server-access-keys/:id', internalAuth, (req, res) => {
@@ -5316,6 +5666,7 @@ app.delete('/internal/users/:id', internalAuth, (req, res) => {
   if (user.role === 'admin') return res.status(422).json({ error: 'cannot_delete_admin' });
 
   removeUser(userId);
+  pruneRoomSessions();
   return res.json({ ok: true });
 });
 
@@ -5557,6 +5908,7 @@ app.delete('/api/v1/admin/users/:id', adminMiddleware, (req: AuthedRequest, res)
   if (user.role === 'admin') return res.status(422).json({ error: 'cannot_delete_admin' });
 
   removeUser(userId);
+  pruneRoomSessions();
   return res.json({ ok: true });
 });
 
@@ -5614,6 +5966,21 @@ app.delete('/api/v1/admin/users/:id/ban', adminMiddleware, async (req: AuthedReq
   return res.json({ ok: true, status: 'none' });
 });
 
+const adminThemeSettings = () => ({ ...getThemeSettings(), storageMiB: getThemeStorageMiB() });
+app.get('/internal/admin/themes/settings', internalAuth, (_req, res) => res.json(adminThemeSettings()));
+app.put('/internal/admin/themes/settings', internalAuth, (req, res) => {
+  const { serverLogicEnabled, storageMiB } = req.body ?? {};
+  if ((serverLogicEnabled === undefined && storageMiB === undefined) ||
+      (serverLogicEnabled !== undefined && typeof serverLogicEnabled !== 'boolean') ||
+      (storageMiB !== undefined && !isThemeStorageMiB(storageMiB)))
+    return res.status(400).json({ error: 'bad_theme_settings' });
+  db.transaction(() => {
+    if (serverLogicEnabled !== undefined) setThemeServerLogic(serverLogicEnabled);
+    if (storageMiB !== undefined) setThemeStorageMiB(storageMiB);
+  })();
+  return res.json(adminThemeSettings());
+});
+
 // ─── Image generation runtime settings (admin-editable, DB-backed) ─────────
 
 app.get('/internal/admin/image-generation/settings', internalAuth, (_req, res) => {
@@ -5634,6 +6001,57 @@ app.put('/internal/admin/image-generation/settings', internalAuth, (req, res) =>
 app.get('/internal/admin/transcription/settings', internalAuth, (_req, res) => {
   return res.json(getTranscriptionSettings());
 });
+
+app.post('/internal/admin/elevenlabs-tts/catalog', internalAuth, async (req, res) => {
+  const id = req.body?.apiKeyId;
+  if (!Number.isSafeInteger(id) || id <= 0) return res.status(400).json({ error: 'api_key_not_found' });
+  const key = modelApiKey(id);
+  if (!key) return res.status(400).json({ error: 'api_key_not_found' });
+  return res.json(await elevenLabsCatalog(key));
+});
+
+for (const vendor of ['openrouter', 'elevenlabs'] as const) {
+  const base = vendor === 'openrouter' ? '/internal/admin/cloud-tts' : '/internal/admin/elevenlabs-tts';
+  app.get(base + '/settings', internalAuth, (_req, res) => res.json(getCloudTtsSettings(vendor)));
+
+  app.put(base + '/settings', internalAuth, (req, res) => {
+    try { return res.json(updateCloudTtsSettings(req.body, vendor)); }
+    catch (error) { return res.status(400).json({ error: error instanceof Error ? error.message : 'bad_cloud_tts_settings' }); }
+  });
+
+  app.post(base + '/preview', internalAuth, async (req, res) => {
+    const text = req.body?.text;
+    if (typeof text !== 'string' || !text.trim() || text.length > 300) return res.status(400).json({ error: 'invalid_tts_text' });
+    let settings;
+    try { settings = cloudTtsInput(req.body, vendor); }
+    catch (error) { return res.status(400).json({ error: error instanceof Error ? error.message : 'bad_cloud_tts_settings' }); }
+    const provider = cloudTtsProvider(settings, vendor);
+    if (!provider?.available()) return res.status(400).json({ error: 'tts_not_configured' });
+    const connection = new AbortController();
+    const stop = () => connection.abort();
+    res.once('close', stop);
+    try {
+      const blocks: Buffer[] = [];
+      let size = 0;
+      const voiceId = settings.voice || (vendor === 'elevenlabs' ? (await provider.voices())[0]?.id : '__default__');
+      if (!voiceId) return res.status(400).json({ error: 'voice_id_required' });
+      for await (const chunk of provider.stream({ provider: provider.id, voiceId, language: '', text },
+        AbortSignal.any([connection.signal, AbortSignal.timeout(60000)]))) {
+        size += chunk.length;
+        if (size > 12 * 1024 * 1024) throw Error('tts_audio_too_large');
+        blocks.push(Buffer.from(chunk));
+      }
+      if (!size || size % 2) throw Error('tts_invalid_audio');
+      return res.type('audio/wav').set('Cache-Control', 'no-store').send(pcmWave(blocks, provider.sampleRate));
+    } catch (error) {
+      if (!connection.signal.aborted) {
+        console.error('[tts/admin-preview]', error instanceof Error ? error.message : 'tts_preview_error');
+        return res.status(error instanceof TtsStreamError ? error.status : 502)
+          .json({ error: error instanceof TtsStreamError ? error.message : 'tts_preview_error' });
+      }
+    } finally { res.removeListener('close', stop); }
+  });
+}
 
 app.put('/internal/admin/transcription/settings', internalAuth, (req, res) => {
   try {
@@ -6199,20 +6617,30 @@ app.post('/internal/admin/api-keys', internalAuth, async (req, res) => {
   }
 });
 
+function apiKeyUsage(keyId: number) {
+  const models = db.prepare(
+    'SELECT model_id FROM model_overrides WHERE selected_api_key_id = ?'
+  ).all(keyId) as Array<{ model_id: string }>;
+  return [...new Set([
+    ...allModels(getModelSettings()).filter(m => m.apiKeyId === keyId && m.model).map(m => m.uniqueId),
+    ...models.map(m => m.model_id),
+    ...getImageGenerationApiKeyUsage(keyId),
+    ...getVectorMemoryApiKeyUsage(keyId),
+    ...decisionKeyUsage(keyId),
+    ...getTranscriptionApiKeyUsage(keyId),
+    ...(getCloudTtsSettings().apiKeyId === keyId ? ['OpenRouter TTS'] : []),
+    ...(getCloudTtsSettings('elevenlabs').apiKeyId === keyId ? ['ElevenLabs TTS'] : []),
+    ])];
+}
+
+app.get('/internal/admin/assistant', internalAuth, (_req, res) =>
+  res.set('Cache-Control', 'no-store').json(adminAssistantCatalog()));
+app.post('/internal/admin/assistant', internalAuth, (req, res) =>
+  assistantResponse(req, res, signal => adminConsultation(req.body, signal, apiKeyUsage)));
+
 app.get('/internal/admin/api-keys/:id/used-by', internalAuth, async (req, res) => {
   try {
-    const keyId = Number(req.params.id);
-    const models = db.prepare(
-      'SELECT model_id FROM model_overrides WHERE selected_api_key_id = ?'
-    ).all(keyId) as Array<{ model_id: string }>;
-    res.json({ models: [...new Set([
-      ...allModels(getModelSettings()).filter(m => m.apiKeyId === keyId && m.model).map(m => m.uniqueId),
-      ...models.map(m => m.model_id),
-      ...getImageGenerationApiKeyUsage(keyId),
-      ...getVectorMemoryApiKeyUsage(keyId),
-      ...decisionKeyUsage(keyId),
-      ...getTranscriptionApiKeyUsage(keyId),
-    ])] });
+    res.json({ models: apiKeyUsage(Number(req.params.id)) });
   } catch (error: any) {
     res.status(500).json({ error: error.message || 'internal_error' });
   }
@@ -6250,6 +6678,8 @@ app.delete('/internal/admin/api-keys/:id', internalAuth, async (req, res) => {
       replaceVectorMemoryApiKeyReference(keyId, replacementIdNum);
       replaceDecisionKey(keyId, replacementIdNum);
       replaceTranscriptionApiKeyReference(keyId, replacementIdNum);
+      if (getCloudTtsSettings().apiKeyId === keyId) updateCloudTtsSettings({ apiKeyId: replacementIdNum });
+      if (getCloudTtsSettings('elevenlabs').apiKeyId === keyId) updateCloudTtsSettings({ apiKeyId: replacementIdNum }, 'elevenlabs');
       replaceModelKeyReference(keyId, replacementIdNum);
       if (replacementIdNum === null) {
         db.prepare('UPDATE model_overrides SET selected_api_key_id = NULL WHERE selected_api_key_id = ?').run(keyId);
@@ -6348,18 +6778,21 @@ app.get('/api/v1/models', (req: AuthedRequest, res) => {
   const user = getUserById(userId);
   const catalog = getModelsCatalog(user?.is_admin === 1 || user?.role === 'admin', user?.id);
   const availableIds = new Set(catalog.map(model => model.id));
-  let modelSelectionReset = false;
+  const chats = listChatModels(userId, availableIds);
+  let modelSelectionReset = chats.reset;
   let preferredModel = user?.preferred_model || null;
   if (preferredModel && !availableIds.has(preferredModel)) {
-    db.prepare('UPDATE users SET preferred_model = NULL WHERE id = ? AND preferred_model = ?')
-      .run(userId, preferredModel);
+    if (!isManualModelPaused(preferredModel)) {
+      db.prepare('UPDATE users SET preferred_model = NULL WHERE id = ? AND preferred_model = ?')
+        .run(userId, preferredModel);
+      modelSelectionReset = true;
+    }
     preferredModel = null;
-    modelSelectionReset = true;
   }
   const subagentModel = user?.subagent_mode && user.subagent_mode !== 'auto'
     ? user.subagent_mode
     : null;
-  if (subagentModel && !availableIds.has(subagentModel)) {
+  if (subagentModel && !availableIds.has(subagentModel) && !isManualModelPaused(subagentModel)) {
     db.prepare("UPDATE users SET subagent_mode = 'auto' WHERE id = ? AND subagent_mode = ?")
       .run(userId, subagentModel);
     modelSelectionReset = true;
@@ -6367,6 +6800,8 @@ app.get('/api/v1/models', (req: AuthedRequest, res) => {
   return res.json({
     models: catalog,
     preferred_model: preferredModel,
+    reasoning_level: user?.reasoning_level ?? null,
+    chat_preferences: chats.result,
     model_selection_reset: modelSelectionReset,
     model_selection_reset_notice: modelSelectionReset
       ? translateForLanguage(user?.language, 'models.selectionReset')
@@ -6376,23 +6811,11 @@ app.get('/api/v1/models', (req: AuthedRequest, res) => {
   });
 });
 
-app.put('/api/v1/user/preferred-model', (req: AuthedRequest, res) => {
-  const userId = accountIdFromRequest(req);
-  const modelId = req.body?.model_id ?? null; // null = auto
-  if (modelId !== null && typeof modelId !== 'string') {
-    return res.status(400).json({ error: 'bad_model_id' });
-  }
-  // Валидация: если не null, модель должна быть в каталоге
-  if (modelId !== null) {
-    const user = getUserById(userId);
-    const catalog = getModelsCatalog(user?.is_admin === 1 || user?.role === 'admin', user?.id);
-    if (!catalog.some(m => m.id === modelId)) {
-      return res.status(400).json({ error: 'model_not_found' });
-    }
-  }
-  db.prepare('UPDATE users SET preferred_model = ? WHERE id = ?').run(modelId, userId);
-  return res.json({ ok: true, preferred_model: modelId });
-});
+app.put('/api/v1/chats/:chatId/model', (req: AuthedRequest, res) =>
+  changeModelPreference(accountIdFromRequest(req), Number(req.params.chatId), req.body, res));
+
+app.put('/api/v1/user/preferred-model', (req: AuthedRequest, res) =>
+  changeModelPreference(accountIdFromRequest(req), null, { field: 'model_id', value: req.body?.model_id ?? null }, res));
 
 // ─── Subagent preferred model ───────────────────────────────────────────────
 
@@ -6405,7 +6828,8 @@ app.get('/api/v1/subagents/catalog', (req: AuthedRequest, res) => {
 app.get('/api/v1/user/subagent-model', (req: AuthedRequest, res) => {
   const userId = accountIdFromRequest(req);
   const user = getUserById(userId);
-  return res.json({ subagent_model: user?.subagent_mode && user.subagent_mode !== 'auto' ? user.subagent_mode : null });
+  const model = user?.subagent_mode;
+  return res.json({ subagent_model: model && model !== 'auto' && !isManualModelPaused(model) ? model : null });
 });
 
 app.put('/api/v1/user/subagent-model', (req: AuthedRequest, res: any) => {
@@ -6435,17 +6859,8 @@ app.get('/api/v1/user/reasoning-level', (req: AuthedRequest, res) => {
   return res.json({ reasoning_level: user?.reasoning_level || null });
 });
 
-app.put('/api/v1/user/reasoning-level', (req: AuthedRequest, res: any) => {
-  const userId = accountIdFromRequest(req);
-  const level = req.body?.reasoning_level ?? null;
-  if (level !== null) {
-    if (typeof level !== 'string' || !VALID_REASONING_LEVELS.includes(level as any)) {
-      return res.status(400).json({ error: 'bad_reasoning_level' });
-    }
-  }
-  db.prepare('UPDATE users SET reasoning_level = ? WHERE id = ?').run(level, userId);
-  return res.json({ ok: true, reasoning_level: level });
-});
+app.put('/api/v1/user/reasoning-level', (req: AuthedRequest, res) =>
+  changeModelPreference(accountIdFromRequest(req), null, { field: 'reasoning_level', value: req.body?.reasoning_level ?? null }, res));
 
 app.get('/api/v1/user/subagent-reasoning-level', (req: AuthedRequest, res) => {
   const userId = accountIdFromRequest(req);
@@ -6589,6 +7004,10 @@ app.get('/api/v1/user/appearance', (req: AuthedRequest,res) => {
  try{return res.json({appearance:getAppearance(accountIdFromRequest(req))});}
  catch{return res.status(404).json({error:'user_not_found'});}
 });
+app.get('/api/v1/user/appearance/legacy', (req: AuthedRequest, res) => {
+  try { return res.json({ appearance: getLegacyAppearance(accountIdFromRequest(req)) }); }
+  catch (error: any) { return res.status(error.message === 'user_not_found' ? 404 : 400).json({ error: error.message }); }
+});
 app.post('/api/v1/user/appearance/image', async (req: AuthedRequest,res) => {
  try{
   const data=Buffer.from(String(req.body?.base64||''),'base64');
@@ -6626,14 +7045,17 @@ const VALID_UI_KEYS = [
   'chat_layout',
   'show_tokens',
   'dice_roll_enabled',
+  'include_message_time',
   'seen_announcements',
   'browser_confirm_open',
   'browser_confirm_click',
   'browser_confirm_fill',
   'browser_human_typing',
+  'voice_recognition_source',
+  'voice_recognition_language',
 ] as const;
 
-type UiSettingValue = boolean | string[] | AppearanceSettings | ChatLayoutSettings;
+type UiSettingValue = boolean | string | string[] | AppearanceSettings | ChatLayoutSettings;
 
 /** Преобразует dice_mode из body запроса в форсированное значение d20. */
 const resolveDiceForceValue = (mode: unknown): number | undefined => {
@@ -6645,6 +7067,8 @@ const resolveDiceForceValue = (mode: unknown): number | undefined => {
 const isValidUiValue = (key: string, value: unknown): value is UiSettingValue => {
   if (key === 'appearance') {try{parseAppearanceSettings(value);return true;}catch{return false;}}
   if (key === 'chat_layout') { try { parseChatLayoutSettings(value); return true; } catch { return false; } }
+  if (key === 'voice_recognition_source') return isMessengerVoiceSource(value);
+  if (key === 'voice_recognition_language') return isMessengerVoiceLanguage(value);
   if (key === 'seen_announcements') {
     return Array.isArray(value) && value.every((v: unknown) => typeof v === 'string');
   }
@@ -6658,6 +7082,7 @@ app.get('/api/v1/user/ui-settings', (req: AuthedRequest, res: any) => {
   const settings: Record<string, UiSettingValue> = {
     show_tokens: true,
     dice_roll_enabled: false,
+    include_message_time: false,
     seen_announcements: [],
     browser_confirm_open: true,
     browser_confirm_click: true,
@@ -7626,9 +8051,9 @@ const cancelRejectedBrowserDownload = (pending: PendingPcCommandConfirmation) =>
 
 const getBrowserSessionPermissionGrant = (pending: PendingPcCommandConfirmation) => {
   if (pending.kind !== 'browser_action' || pending.payload.ipcType !== 'browser_control') return null;
-  const { action, expected_origin: origin } = pending.payload.ipcPayload;
+  const { action, expected_origin: origin, tab_id, agent } = pending.payload.ipcPayload;
   if ((action !== 'click' && action !== 'click_coordinates' && action !== 'click_coordinates_batch' && action !== 'fill' && action !== 'press_key') || typeof origin !== 'string' || !origin) return null;
-  return { action: action === 'press_key' || action === 'click_coordinates' || action === 'click_coordinates_batch' ? 'click' as const : action, origin };
+  return { action: action === 'press_key' || action === 'click_coordinates' || action === 'click_coordinates_batch' ? 'click' as const : action, origin, tab_id, agent };
 };
 
 app.post('/api/v1/pc-commands/approve', async (req: AuthedRequest, res: any) => {
@@ -7699,27 +8124,18 @@ app.post('/api/v1/pc-commands/approve', async (req: AuthedRequest, res: any) => 
     if (browserPermissionGrant) {
       await sendIpcToDesktop(userId, 'browser_control', {
         action: 'grant_site_permission',
+        agent: browserPermissionGrant.agent,
         permission_action: browserPermissionGrant.action,
         origin: browserPermissionGrant.origin,
-      }, 15000);
+        tab_id: browserPermissionGrant.tab_id,
+      }, 15000, pending.signal);
     }
-    console.log('[pc_action] approved, executing via desktop ipc', {
-      userId,
-      confirmationId,
-      kind: pending.kind,
-      label: pending.label.slice(0, 500),
-    });
     const ipcTimeout = pending.kind === 'browser_download'
       ? 270000
       : pending.payload.ipcType === 'execute_commands' ? 150000 : 60000;
     const result = pending.kind==='mcp_action'
       ? await pending.execute!({remember:req.body?.remember_mcp===true})
-      : await sendIpcToDesktop(userId, pending.payload.ipcType, pending.payload.ipcPayload, browserInputTimeout(pending.payload.ipcType, pending.payload.ipcPayload, ipcTimeout));
-    console.log('[pc_action] desktop ipc completed', {
-      userId,
-      confirmationId,
-      resultPreview: pending.kind !== 'mcp_action' && typeof result === 'string' ? result.slice(0, 500) : undefined,
-    });
+      : await sendIpcToDesktop(userId, pending.payload.ipcType, pending.payload.ipcPayload, browserInputTimeout(pending.payload.ipcType, pending.payload.ipcPayload, ipcTimeout), pending.signal);
     pending.resolve(result);
     const resolvedStatus = pending.kind === 'browser_download'
       && result && typeof result === 'object' && result.status === 'cancelled'
@@ -7731,7 +8147,7 @@ app.post('/api/v1/pc-commands/approve', async (req: AuthedRequest, res: any) => 
     console.error('[pc_action] desktop ipc failed', {
       userId,
       confirmationId,
-      error: err?.message || String(err),
+      error: 'pc_exec_failed',
     });
     pending.reject(err);
     notifyPcConfirmationResolved(pending, confirmationId, 'failed');
@@ -7798,6 +8214,7 @@ app.post('/internal/pc-commands/approve', internalAuth, async (req, res) => {
           'grant_session_write_workspace',
           { file_path: filePath },
           15000,
+          pending.signal,
         );
       } catch (error: any) {
         workspace = { granted: false, reason: error?.message || 'workspace_grant_failed' };
@@ -7806,9 +8223,11 @@ app.post('/internal/pc-commands/approve', internalAuth, async (req, res) => {
     if (browserPermissionGrant) {
       await sendIpcToDesktop(pending.userId, 'browser_control', {
         action: 'grant_site_permission',
+        agent: browserPermissionGrant.agent,
         permission_action: browserPermissionGrant.action,
         origin: browserPermissionGrant.origin,
-      }, 15000);
+        tab_id: browserPermissionGrant.tab_id,
+      }, 15000, pending.signal);
     }
     const ipcTimeout = pending.kind === 'browser_download'
       ? 270000
@@ -7818,7 +8237,7 @@ app.post('/internal/pc-commands/approve', internalAuth, async (req, res) => {
       : pending.payload.ipcPayload;
     const result = pending.kind==='mcp_action'
       ? await pending.execute!({remember:req.body?.remember_mcp===true})
-      : await sendIpcToDesktop(pending.userId, pending.payload.ipcType, ipcPayload, browserInputTimeout(pending.payload.ipcType, ipcPayload, ipcTimeout));
+      : await sendIpcToDesktop(pending.userId, pending.payload.ipcType, ipcPayload, browserInputTimeout(pending.payload.ipcType, ipcPayload, ipcTimeout), pending.signal);
     pending.resolve(result);
     const resolvedStatus = pending.kind === 'browser_download'
       && result && typeof result === 'object' && result.status === 'cancelled'
@@ -7880,7 +8299,7 @@ app.post('/internal/visual-click/approve', internalAuth, async (req, res) => {
       pending.userId,
       'visual_click',
       { display_id: pending.display_id, x: pending.x, y: pending.y, button: pending.button },
-      15000
+      15000, pending.signal,
     );
     pending.resolve(result);
     notifyConfirmationResolved(userId, confirmationId, 'executed');
@@ -8051,7 +8470,14 @@ markInterruptedNewspaperRuns();
 
 for (const issue of validateSubagentCatalogMetadata()) console.warn(`[subagents] ${issue}`);
 
-const server = app.listen(PORT, () => {
+// Flush the last unsaved tokens without swallowing a fatal exception.
+process.on('uncaughtExceptionMonitor', flushChatStreams);
+const server = app.listen(PORT, async () => {
+  try {
+    await recoverInterruptedChatStreams();
+  } catch (error) {
+    console.warn('[chat] could not load stream checkpoints:', formatSafeError(error));
+  }
   console.log(`[backend-api] started on :${PORT}`);
   // Seed plan_limits_config with defaults if empty (first run only).
   try {
@@ -8060,9 +8486,9 @@ const server = app.listen(PORT, () => {
     console.warn('[plan-limits] seed failed:', formatSafeError(err));
   }
   if (BACKEND_VOICE_API_ENABLED) {
-    console.log('[backend-voice] enabled (BACKEND_VOICE_API_ENABLED=1), endpoint: POST /internal/voice/turn');
+    console.log('[backend-voice] legacy voice service enabled for POST /internal/voice/turn');
   } else {
-    console.log('[backend-voice] disabled (BACKEND_VOICE_API_ENABLED != 1)');
+    console.log('[backend-voice] legacy voice service disabled; desktop and configured transcription integration remain available');
   }
   console.log('[backend-photo] endpoint enabled: POST /internal/photo/analyze');
   if (BACKEND_VECTOR_MEMORY_API_ENABLED) {
@@ -8224,12 +8650,9 @@ wss.on('connection', (ws, req) => {
   // 2. Kick existing connection for this user
   const existing = wsClients.get(accountId);
   if (existing) {
+    disconnectRoomSessions(existing);
     unregisterWsClient(existing);
-    for (const [, pending] of existing.pendingIpc) {
-      clearTimeout(pending.timer);
-      pending.reject(new Error('ws_replaced'));
-    }
-    existing.pendingIpc.clear();
+    // Pending requests remain keyed by request ID and transfer to the new socket.
     existing.ws.removeAllListeners();
     existing.ws.close(4002, 'replaced');
   }
@@ -8250,6 +8673,7 @@ wss.on('connection', (ws, req) => {
     authRefreshInFlight: false,
   };
   registerWsClient(client);
+  const terminals = sshTerminals(client);
   console.log('[ws] account connected', {
     accountId,
     connectionId: client.connectionId,
@@ -8303,7 +8727,7 @@ wss.on('connection', (ws, req) => {
           client.lastPongAt = Date.now();
           client.missedPongs = 0;
           if (msg.type === 'ping') {
-            try { ws.send(JSON.stringify({ type: 'pong' })); } catch { /* ignore */ }
+            try { ws.send(JSON.stringify({ type: 'pong', server_updating: getUpdatePreparing() })); } catch { /* ignore */ }
           }
           return;
         }
@@ -8315,13 +8739,37 @@ wss.on('connection', (ws, req) => {
         return;
       }
 
-      if (msg.type === 'chat_send') {
+      if (msg.type === 'room_session') {
+        await handleRoomSession(client, msg);
+      } else if (msg.type === 'terminal') {
+        terminals.handle(msg);
+      } else if (msg.type === 'chat_send') {
         await handleWsChatSend(client, msg);
+      } else if (msg.type === 'chat_conversation_worker_deliver') {
+        const { chat_id, worker_id, view_id, voice_request_id } = msg;
+        if (!Number.isSafeInteger(chat_id) || chat_id <= 0 || !isQueueId(worker_id)
+          || typeof view_id !== 'string' || !view_id || view_id.length > 200
+          || typeof voice_request_id !== 'string' || !voice_request_id || voice_request_id.length > 100) return;
+        const status = deliverConversationWorkerResult(
+          client.accountId, chat_id, worker_id, view_id, voice_request_id, event => broadcastToChat(chat_id, event),
+          typeof msg.preferred_model === 'string' ? msg.preferred_model.slice(0, 200) : undefined,
+        );
+        console.info('[conversation-worker] delivery request', { chatId: chat_id, workerId: worker_id, status });
+        ws.send(JSON.stringify({ type: 'chat_conversation_worker_delivery', chat_id, worker_id, view_id, voice_request_id, status }));
+      } else if (msg.type === 'chat_conversation_end') {
+        const { chat_id, view_id } = msg;
+        if (Number.isSafeInteger(chat_id) && chat_id > 0 && typeof view_id === 'string' && view_id && view_id.length <= 200) {
+          endConversationWork(client.accountId, chat_id, view_id);
+        }
       } else if (msg.type === 'room_stop') {
         const chatId = Number(msg.chat_id);
         if (Number.isSafeInteger(chatId) && chatId > 0 && canReadChatMessages(client.accountId, chatId)) {
           stopRoomQueue(chatId);
         }
+      } else if (msg.type === 'skills_local_sync') {
+        client.skills = parseSkillCatalog(msg.skills);
+        client.skillCount = msg.management === true && Number.isSafeInteger(msg.total) && msg.total >= client.skills.length
+          ? msg.total : undefined;
       } else if (msg.type === 'mcp_local_sync') {
         try {
           const count=syncDesktopMcp(client,msg.connections);
@@ -8338,7 +8786,7 @@ wss.on('connection', (ws, req) => {
       } else if (msg.type === 'ping') {
         client.lastPongAt = Date.now();
         client.missedPongs = 0;
-        ws.send(JSON.stringify({ type: 'pong' }));
+        ws.send(JSON.stringify({ type: 'pong', server_updating: getUpdatePreparing() }));
       } else if (msg.type === 'pong') {
         client.lastPongAt = Date.now();
         client.missedPongs = 0;
@@ -8353,15 +8801,13 @@ wss.on('connection', (ws, req) => {
   });
 
   ws.on('close', (code, reason) => {
+    disconnectRoomSessions(client);
+    terminals.dispose();
     dropLocalConnections(client);
     // Check if this socket was already superseded by a newer connection.
     const wasAlreadyReplaced = wsClients.get(accountId) !== client;
     unregisterWsClient(client);
-    // Reject all pending IPC requests
-    for (const [, pending] of client.pendingIpc) {
-      clearTimeout(pending.timer);
-      pending.reject(new Error('ws_disconnected'));
-    }
+    // unregisterWsClient suspends pending IPC while the desktop reconnects.
     const reasonStr = reason?.toString() || '';
     const replacement = wsClients.get(accountId);
     console.log('[ws] account disconnected', {
@@ -8445,7 +8891,7 @@ setInterval(() => {
         if (hasActiveChatRun(row.id)) continue;
         try {
           await VectorMemoryService.deleteChatMemory(row.user_id, row.id);
-          deleteUserChat(row.user_id, row.id);
+          if (deleteUserChat(row.user_id, row.id)) pruneRoomSessions(row.id);
         } catch (err: any) {
           console.error('[temporary-chats] TTL sweep failed:', err?.message || String(err));
         }
@@ -8459,7 +8905,11 @@ setInterval(() => {
 // ── WS chat_send handler ────────────────────────────────────────────────────
 
 async function handleWsChatSend(client: WsClient, msg: any) {
+  if ((!Number.isSafeInteger(msg.chat_id) || msg.chat_id <= 0) && !msg.newspaper_context) {
+    client.ws.send(JSON.stringify({type:'error',error:'chat_id_required'})); return;
+  }
   const { text, chat_id, images, documents, display_manifest, is_voice, preferred_model, regenerate_hint, regenerate_from_history } = msg;
+  const voiceRequestId = is_voice && typeof msg.voice_request_id === 'string' ? msg.voice_request_id.slice(0, 100) : undefined;
   const userId = client.accountId;
   const requestedAgentId = msg.agent_id === undefined ? undefined : Number(msg.agent_id);
   if (requestedAgentId !== undefined && (!Number.isSafeInteger(requestedAgentId) || requestedAgentId <= 0)) {
@@ -8516,27 +8966,10 @@ async function handleWsChatSend(client: WsClient, msg: any) {
     }
   }
 
-  // Save thumbnails for user images
-  let savedUserImages: Array<{ url: string; type: 'user_photo' }> | null = null;
-  if (parsedImages.length > 0) {
-    try {
-      const { saveImageAsset } = await import('./services/media-assets.js');
-      const saved: Array<{ url: string; type: 'user_photo' }> = [];
-      for (const img of parsedImages) {
-        const result = await saveImageAsset({
-          userId,
-          data: img.base64,
-          retention: 'temporary',
-          kind: 'user_photo',
-          transform: 'thumbnail',
-        });
-        saved.push({ url: result.url, type: 'user_photo' });
-      }
-      savedUserImages = saved;
-    } catch (err) {
-      console.error('[ws] failed to save image thumbnails:', formatSafeError(err));
-    }
-  }
+  const chatPhotos = await saveChatPhotos(userId, parsedImages).catch(err => {
+    console.error('[ws] failed to save chat photos:', formatSafeError(err));
+    return { images: parsedImages };
+  });
 
   // Parse, validate & save documents (attachments)
   let savedUserAttachments: any[] | null = null;
@@ -8629,7 +9062,7 @@ async function handleWsChatSend(client: WsClient, msg: any) {
     const rawUserRecord = getUserById(userId);
     const targetChatId = newspaperContext
       ? getOrCreateNewspaperChat(userId)
-      : (Number.isFinite(chat_id) && chat_id > 0 ? chat_id : ensureActiveChat(userId));
+      : chat_id;
     resolvedChatId = targetChatId;
 
     // Newspaper reader context rows must land BEFORE the queued run reads the
@@ -8639,12 +9072,15 @@ async function handleWsChatSend(client: WsClient, msg: any) {
     }
 
     const commonOptions = {
-      ...(parsedImages.length > 0 ? { images: parsedImages } : {}),
-      userImages: savedUserImages,
+      clientViewId:typeof msg.view_id==='string'?msg.view_id.slice(0,200):undefined,
+      ...(msg.conversation_mode === true && requestedAgentId === undefined
+        ? conversationOptions(userId, targetChatId, msg.view_id, event => broadcastToChat(targetChatId, event), msg.conversation_playback) : {}),
+      ...chatPhotos,
       ...(savedUserAttachments ? { userAttachments: savedUserAttachments } : {}),
       displayManifest: display_manifest,
       currentDisplayState: msg.current_display_state ?? null,
       isVoice: Boolean(is_voice),
+      voiceRequestId,
       activeMacros: enabledMacros,
       preferredModel: preferred_model || undefined,
       countAsUserMessage: msg.count_as_user_message !== false,
@@ -8674,6 +9110,7 @@ async function handleWsChatSend(client: WsClient, msg: any) {
       // bubble); other members get room_user_message below.
       sendWsJson({
         type: 'chat_user_message_saved',
+        view_id:typeof msg.view_id==='string'?msg.view_id.slice(0,200):undefined,
         questionnaire_response: result.user_questionnaire_response,
         chat_id: targetChatId,
         message_id: result.user_message_id ?? null,
@@ -8682,6 +9119,7 @@ async function handleWsChatSend(client: WsClient, msg: any) {
       });
       broadcastToChat(targetChatId, {
         type: 'room_user_message',
+        view_id:typeof msg.view_id==='string'?msg.view_id.slice(0,200):undefined,
         questionnaire_response: result.user_questionnaire_response,
         chat_id: targetChatId,
         message_id: result.user_message_id ?? null,
@@ -8696,7 +9134,7 @@ async function handleWsChatSend(client: WsClient, msg: any) {
         userId,
         result.user_questionnaire_response ? questionnaireAnswerText(result.user_questionnaire_response.questionnaire, result.user_questionnaire_response.answers) : text,
         (payload) => broadcastToChat(targetChatId, payload),
-        { isVoice: Boolean(is_voice) },
+        { isVoice: Boolean(is_voice),voiceRequestId,clientViewId:typeof msg.view_id==='string'?msg.view_id.slice(0,200):undefined },
       );
       return;
     }
@@ -8739,26 +9177,3 @@ async function handleWsChatSend(client: WsClient, msg: any) {
   }
 }
 // ── WS ipc_result handler ────────────────────────────────────────────────────
-
-function handleIpcResult(client: WsClient, msg: any) {
-  const { request_id, data, error } = msg;
-  const pending = client.pendingIpc.get(request_id);
-  console.log('[ipc] ipc_result received', {
-    accountId: client.accountId,
-    requestId: request_id,
-    hasPending: Boolean(pending),
-    hasError: Boolean(error),
-    dataType: typeof data,
-    dataPreview: typeof data === 'string' ? data.slice(0, 300) : undefined,
-  });
-  if (!pending) return;
-
-  clearTimeout(pending.timer);
-  client.pendingIpc.delete(request_id);
-
-  if (error) {
-    pending.reject(new Error(error));
-  } else {
-    pending.resolve(data);
-  }
-}

@@ -1,3 +1,4 @@
+@use '../styles/motion';
 .root { position: relative; min-width: 0; }
 .trigger {
   display: flex;
@@ -5,7 +6,8 @@
   gap: calc(8px * var(--appearance-density, 1));
   width: 100%;
   min-width: 0;
-  height: 34px;
+  height: 100%;
+  min-height: 34px;
   padding: 0 calc(10px * var(--appearance-density, 1));
   border: 1px solid var(--border-light);
   border-radius: var(--appearance-radius, 8px);
@@ -18,19 +20,67 @@
   svg { flex-shrink: 0; margin-left: auto; }
   &:hover, &[aria-expanded='true'] { background: var(--bg-modal-hover); color: var(--text-primary); }
   &:focus-visible { outline: 2px solid var(--accent-icon); outline-offset: 2px; }
+  transition: background-color 120ms, color 120ms, border-color 120ms;
+  &[aria-expanded='true'] {
+    border-color: var(--accent-icon);
+    svg { rotate: 180deg; }
+    span { @include motion.reveal(4px); }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    svg { transition: rotate 180ms motion.$settle; }
+  }
 }
+
+@mixin folded {
+  width: 100%;
+  grid-template-rows: 0fr;
+  translate: 0 -8px;
+  opacity: 0;
+}
+
 .panel {
+  --panel-width: min(340px, 100vw - 48px);
   position: absolute;
   top: calc(100% + 10px);
   right: 0;
   z-index: 50;
-  width: min(340px, calc(100vw - 48px));
-  padding: calc(14px * var(--appearance-density, 1));
+  display: grid;
+  justify-content: end;
+  grid-template-rows: 1fr;
+  overflow: clip;
+  width: var(--panel-width);
+  transform: translateX(max(0px, 100% - var(--model-anchor-right) + 8px));
   border: 1px solid var(--border-light);
   border-radius: var(--appearance-radius, 12px);
   background: var(--bg-primary);
   box-shadow: var(--shadow-card);
+
+  &[inert] { pointer-events: none; }
+  @media (prefers-reduced-motion: no-preference) {
+    transition: width 175ms motion.$settle, grid-template-rows 220ms motion.$settle,
+      translate 190ms motion.$settle, opacity 110ms ease-out;
+    @starting-style { @include folded; }
+    &[inert] {
+      @include folded;
+      transition-duration: 145ms;
+      transition-timing-function: ease-in;
+    }
+  }
 }
+
+// Only the frame unfolds. Keep the text at its final width between the two borders.
+.content {
+  min-height: 0;
+  width: calc(var(--panel-width) - 2px);
+  padding: calc(14px * var(--appearance-density, 1));
+
+  // Let the list shrink first, keeping the heading and reasoning slider accessible.
+  :has(> [role='listbox']) {
+    max-height: max(80px, 100dvh - var(--model-anchor-bottom) - 150px);
+  }
+  [role='listbox'] { overscroll-behavior: contain; scroll-padding-block: 4px; }
+}
+
 .heading {
   display: flex;
   align-items: center;

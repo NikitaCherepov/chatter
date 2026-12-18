@@ -20,8 +20,10 @@ import { McpPage } from '../components/pages/McpPage/McpPage';
 import { ModelApiPage } from '../components/pages/ModelApiPage/ModelApiPage';
 import { PlanLimitsPage } from '../components/pages/PlanLimitsPage/PlanLimitsPage';
 import { SettingsPage } from '../components/pages/SettingsPage/SettingsPage';
+import { ThemesPage } from '../components/pages/ThemesPage/ThemesPage';
 import { PromptsPage } from '../components/pages/PromptsPage/PromptsPage';
 import { api, ApiError } from '../lib/api';
+import { readServices, waitForStatus } from '../lib/services/systemService';
 import { emptySettings, type Service, type Settings } from '../lib/types';
 import { useBackendRestartDrain } from '../lib/hooks/useBackendRestartDrain';
 import { ServerUpdateModal } from '../components/pages/SystemPage/ServerUpdateModal/ServerUpdateModal';
@@ -34,6 +36,7 @@ const ADMIN_SECTIONS: ReadonlySet<AdminSection> = new Set([
   'modelApi',
   'models',
   'prompts',
+  'themes',
   'limits',
   'integrations',
   'services',
@@ -82,24 +85,28 @@ export default function Home() {
     return () => window.removeEventListener('popstate', syncUserRoute);
   }, []);
 
-  const loadData = useCallback(async () => {
+  const refreshServices = useCallback(async (signal?: AbortSignal) => {
+    const result = await readServices(signal);
+    setServices(result);
+    return result;
+  }, []);
+
+  const loadData = useCallback(async (signal?: AbortSignal) => {
     const [loadedSettings, status, session] = await Promise.all([
-      api<Settings>('/api/settings'),
-      api<{ services: Service[] }>('/api/status'),
-      api<{ username: string }>('/api/session'),
+      api<Settings>('/api/settings', { signal }),
+      refreshServices(signal),
+      api<{ username: string }>('/api/session', { signal }),
     ]);
-    const loadedServices = status.services || [];
     const isRunning = (serviceName: string) =>
-      loadedServices.some((service) => service.service === serviceName && service.state === 'running');
+      status.some((service) => service.service === serviceName && service.state === 'running');
     setSettings({
       ...emptySettings,
       ...loadedSettings,
       telegramEnabled: isRunning('telegram-bot'),
       notesEnabled: isRunning('webapp-notes'),
     });
-    setServices(loadedServices);
     setUsername(session.username);
-  }, []);
+  }, [refreshServices]);
 
   const applySettings = useCallback(async () => {
     const payload = pendingSettingsRef.current;
@@ -115,7 +122,11 @@ export default function Home() {
       setTelegramToken('');
       setVoiceToken('');
       setSaveState(t('common.settingsApplied'));
-      await loadData();
+      try {
+        await waitForStatus(async signal => { await loadData(signal); return true; }, AbortSignal.timeout(30_000));
+      } catch {
+        setSaveState(t('common.settingsAppliedRefreshPending'));
+      }
     } finally {
       setSaving(false);
     }
@@ -189,6 +200,7 @@ export default function Home() {
         const result = await api<Partial<Settings>>('/api/model-settings', { method: 'PUT', body: JSON.stringify({
           proModels: settings.proModels, liteModels: settings.liteModels,
           manualModels: settings.manualModels, visionModel: settings.visionModel,
+          visionLiteModels: settings.visionLiteModels,
         }) });
         setSettings(current => ({ ...current, ...result }));
         setSaveState(t('common.settingsApplied'));
@@ -265,14 +277,23 @@ export default function Home() {
       section={section}
       username={username}
       services={services}
+      settings={settings}
+      saving={saving}
       onSectionChange={navigateSection}
       onLogout={logout}
+      onInsertModelChanges={update => {
+        setSettings(update);
+        setSaveState(t('assistant.inserted'));
+        if (section !== 'models') navigateSection('models');
+      }}
     >
       {section === 'overview' && (
         <OverviewPage
           services={services}
           settings={settings}
           onRefresh={loadData}
+          refreshServices={refreshServices}
+          onServiceChanged={patch => setSettings(current => ({ ...current, ...patch }))}
           onNavigate={navigateSection}
         />
       )}
@@ -313,6 +334,7 @@ export default function Home() {
       )}
       {section === 'settings' && <SettingsPage />}
       {section === 'prompts' && <PromptsPage />}
+      {section === 'themes' && <ThemesPage />}
     </AdminShell>
     {settingsRestart.open && (
       <ServerUpdateModal

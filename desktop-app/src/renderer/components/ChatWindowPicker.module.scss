@@ -1,0 +1,106 @@
+@use '../styles/motion';
+
+.popup {
+  @include motion.popover(top left);
+  position: fixed;
+  z-index: 10000;
+  width: min(322px, calc(100vw - 16px));
+  border: 1px solid var(--border-medium);
+  border-radius: var(--appearance-radius, 12px);
+  background: var(--bg-primary);
+  box-shadow: 0 8px 26px rgb(7 20 38 / 14%);
+  &:has([data-dragging='true']) { opacity: 0; pointer-events: none; }
+}
+.picker {
+  width: min(100%, 340px);
+  height: 394px;
+  max-height: min(100%, 420px);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  gap: 9px;
+  color: var(--text-body);
+  font-size: calc(13px * var(--appearance-ui-scale, 1));
+  .popup & {
+    width: 100%; height: auto; max-height: min(420px, var(--picker-height, calc(100vh - 20px)));
+    padding: 10px; box-sizing: border-box;
+  }
+  button {
+    background: transparent;
+    color: var(--text-secondary);
+    font: inherit;
+    border: 0; cursor: pointer;
+    border-radius: var(--appearance-radius, 7px);
+    &:hover { background: var(--bg-modal-hover); color: var(--text-primary); }
+    &:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+    &:disabled { cursor: wait; opacity: .7; }
+  }
+  &:not([data-window-picker='empty']) { @include motion.reveal(4px); }
+}
+.heading, .search, .choice, .held, .sides { display: flex; align-items: center; }
+.heading {
+  gap: 8px; padding-left: 4px; justify-content: space-between;
+  strong { font-size: 1.14em; color: var(--text-primary); font-weight: 600; }
+  span { font-size: .9em; color: var(--text-muted); }
+  .close { display: grid; place-items: center; width: 27px; height: 27px; }
+  .close:hover { color: var(--color-error); }
+}
+.sides {
+  gap: 2px;
+  button {
+    display: grid; place-items: center; padding: 6px; border-radius: 6px;
+    &[aria-pressed='true'] { background: var(--bg-secondary); color: var(--text-primary); }
+  }
+  i {
+    width: 15px; height: 13px; box-sizing: border-box;
+    border: 1.4px solid currentColor; border-radius: 3px;
+    display: flex; padding: 1px;
+    &::before { content: ''; width: 48%; border-radius: 1px; background: currentColor; }
+  }
+  [data-side='right'] { justify-content: flex-end; }
+  [data-side='top']::before, [data-side='bottom']::before { width: 100%; height: 48%; }
+  [data-side='bottom'] { align-items: flex-end; }
+}
+.search {
+  flex-shrink: 0; gap: 8px; padding: 0 10px; height: 35px;
+  color: var(--text-muted); background: var(--bg-input);
+  border: 1px solid var(--border-medium); border-radius: var(--appearance-radius, 8px);
+  &:focus-within { border-color: var(--text-secondary); }
+  input {
+    background: transparent; border: 0; outline: 0; padding: 0;
+    color: var(--text-body); font: inherit; min-width: 0; flex: 1;
+    &::placeholder { color: var(--text-muted); }
+  }
+}
+.list {
+  min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+  display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 2px;
+}
+.choice, .held {
+  gap: 10px; min-width: 0; padding: 9px 10px; text-align: start;
+  svg { flex-shrink: 0; }
+  span { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--text-body); }
+}
+.picker .choice {
+  width: 100%; touch-action: pan-y;
+  > svg:last-child { color: var(--text-hint); opacity: .55; cursor: grab; }
+  &:hover > svg:last-child { opacity: 1; }
+  &[data-dragging='true'] { opacity: .4; }
+  &[data-choice='new'], &[data-choice='activity'], &[data-tools] { font-weight: 500; }
+  &[data-tools] > svg:last-child { cursor: pointer; }
+  &[data-tools][aria-expanded='true'] { position: sticky; top: 0; background: var(--bg-secondary); }
+}
+.held {
+  width: max-content; min-width: 134px; max-width: 280px;
+  color: var(--text-secondary); font-size: 13px;
+  background: var(--bg-primary); border: 1px solid var(--border-medium);
+  border-radius: var(--appearance-radius, 8px); box-shadow: 0 7px 22px #0002;
+  pointer-events: none;
+  @include motion.reveal(-3px, .975);
+}
+.section {
+  margin: 5px 4px 0; padding: 10px 6px 4px;
+  border-top: 1px solid var(--border-light);
+  color: var(--text-muted); font-weight: 500; font-size: .91em;
+}
+.note { padding: 10px 6px; color: var(--text-muted); }

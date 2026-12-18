@@ -1,15 +1,23 @@
-import { ChatLayoutPanel } from './ChatLayoutPanel';
+import { Loader } from './Loader';
+import { backdropVariants, modalContentVariants, modalVariants } from '../lib/dialog-motion';
+import {useUtilityGeneration,isGenerationCanceled} from '../lib/use-utility-generation';
+import {UtilityGeneration} from './UtilityGeneration';
+import { SegmentedControl } from './SegmentedControl';
+import { readAnimationPreferences } from '../lib/animation-preferences';
+import { animationOptions, APP_SETTING_KEYS } from '../lib/app-settings-fields';
 import type { ChatLayoutProfile } from '../lib/chat-layout-schema';
 import type { ChatLayouts } from '../lib/chat-layout-service';
-import { AppearancePanel } from './AppearancePanel';
+import { useVirtualRows, VirtualRowsContext } from './VirtualRows';
+import {ThemeEffectsControls} from './ThemeEffectsControls';
+import type { AppearanceProfile } from '../lib/appearance-schema';
 import { useSettingsQueries } from '../lib/useSettingsQueries';
 import appLayout from './AppSettings.module.scss';
 import settingsRows from './RestrictionsSettings.module.scss';
 import switchStyles from './MemoryPopover.module.scss';
 import { useFeatureFlags } from '../lib/useFeatureFlags';
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { motion, AnimatePresence } from 'framer-motion';
+import { queryOptions, useMutation, useMutationState, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import { motion, AnimatePresence, useIsPresent } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 import { diffLines } from 'diff';
 import { toast } from 'sonner';
@@ -17,20 +25,14 @@ import { useAuth } from '../lib/auth';
 import * as api from '../lib/api';
 import { PromptCatalog, PromptSelection } from './PromptCatalog';
 import promptStyles from './PromptCatalog.module.scss';
-import { getTtsModels, getTtsSettings, setTtsSettings, ttsPreview, ttsStopPreview, getVoicesForModel, fetchRemoteTtsProviders, fetchPiperVoiceList } from '../lib/tts';
-import type { TtsSettings } from '../lib/tts';
-import {
-  getSpeechRecognitionLanguage,
-  getSpeechRecognitionSource,
-  setSpeechRecognitionLanguage,
-  setSpeechRecognitionSource,
-  type SpeechRecognitionLanguage,
-  type SpeechRecognitionSource,
-} from '../lib/speechRecognition';
-import { WakeWordSettings } from './WakeWordSettings';
+import { getTtsModels, getTtsSettings, isLocalSpeechEngine, isLocalTtsModel, setTtsSettings, supportsParallelSpeech, ttsPreview, getVoicesForModel, fetchRemoteTtsProviders, fetchLocalTtsModels } from '../lib/tts';
+import type { TtsModel, TtsSettings } from '../lib/tts';
+import { DEFAULT_LOCAL_VOICE, DOWNLOADABLE_SPEECH_IDS, isDownloadableSpeechId, type DownloadableSpeechId } from '../../main/local-speech-catalog';
+import type { SpeechModelStatus } from '../../main/speech-models';
+import { ModelActionButton } from './ModelActionButton';
 import voiceStyles from './VoiceSettings.module.scss';
-import { getRenderPerfLevel, setRenderPerfLevel, type RenderPerfLevel } from '../lib/renderPerf';
-import { getThemePreference, getThemeSchedule, setThemePreference, setThemeSchedule, type ThemePreference } from '../lib/theme';
+import { getRenderPerfLevel, type RenderPerfLevel } from '../lib/renderPerf';
+import { getThemePreference, getThemeSchedule, type ThemePreference } from '../lib/theme';
 import { parsePromptSections, serializePromptSections, type PromptSectionKey, type PromptSections } from '../lib/promptSections';
 import { Select } from './Select';
 import { TimePicker } from './TimePicker';
@@ -40,55 +42,103 @@ import {
   getLanguageDisplayName,
   getLanguagePreference,
   isLanguagePreference,
-  setLanguagePreference,
   SUPPORTED_LANGUAGES,
   type LanguagePreference,
 } from '../i18n';
 import Slider from './Slider';
 import Checkbox from './Checkbox';
-import { RestrictionsSettings } from './RestrictionsSettings';
-import { MacroSettings } from './MacroSettings';
-import { ServerSettings } from './ServerSettings';
-import { RunbookSettings } from './RunbookSettings';
-import { SshKeySettings } from './SshKeySettings';
-import { SmartHomeSettings } from './SmartHomeSettings';
-import { MailSettings } from './MailSettings';
-import { PCSettings } from './PCSettings';
-import { McpSettings } from './McpSettings';
-import { BrowserSettings } from './BrowserSettings';
-import { LinkTelegramModal } from './LinkTelegramModal';
 import { QuotaWidget } from './QuotaWidget';
 import limitsStyles from './SettingsLimits.module.scss';
-import { SubagentModelSettings } from './SubagentModelSettings/SubagentModelSettings';
-import { ModelGenerationSettings } from './ModelGenerationSettings';
 import agentsStyles from './AgentsSettings.module.scss';
-import { AboutSettings } from './AboutSettings/AboutSettings';
-import { IntuitionSettings } from './IntuitionSettings';
-import { AutoConfirmationSettings } from './AutoConfirmationSettings';
-import { GlobalMemorySettings } from './GlobalMemorySettings';
-import { ChatGptSettings } from './ChatGptSettings';
-import { PromptImageCropDialog } from './PromptImageCropDialog';
-import { CharacterCardImportDialog } from './CharacterCardImportDialog';
-import { PersonaImportDialog } from './PersonaImportDialog';
-import { PlayerInstructionsEditor } from './PlayerInstructionsEditor';
-import { SillyTavernChatImportDialog } from './SillyTavernChatImportDialog';
-import { SillyTavernBackupImportDialog } from './SillyTavernBackupImportDialog';
 import telegramIcon from '../assets/integrations/telegram.webp';
+import { AccountModelControls } from './ChatModelControls';
+import type { useModelCatalog } from '../lib/use-chat-models';
 import s from './SettingsModal.module.scss';
 import a from './AccountSettings.module.scss';
-import { AccountPersonaCards } from './AccountPersonaCards';
 import { AvatarImage } from './AvatarImage';
 import { Icon } from './Icon';
 import { ConfirmDialog } from './ConfirmDialog';
 import { SettingsNavigation } from './SettingsNavigation';
-import type { SettingsSection as Section } from '../lib/settings-navigation';
+import { SettingsAssistant } from './SettingsAssistant';
+import type { SettingsSection as Section, SettingsSearchResult } from '../lib/settings-navigation';
 import { useSettingsSearchTarget } from '../lib/useSettingsSearchTarget';
+import { APP_SETTINGS_CHANGED, saveAppLanguage, saveAppLocalSetting, saveAppUiSettings, setAppZoomPercent,
+  ZOOM_STEP_PCT, ZOOM_MIN_PCT, ZOOM_MAX_PCT, zoomLevelToPercent, clampZoomPct } from '../lib/app-settings';
+
+import { lazyView } from './LazyView';
+
+const ChatLayoutPanel = lazyView(() => import('./ChatLayoutPanel').then(m => m.ChatLayoutPanel));
+const WidgetsPanel = lazyView(() => import('./WidgetsPanel').then(m => m.WidgetsPanel));
+const AppearancePanel = lazyView(() => import('./AppearancePanel').then(m => m.AppearancePanel));
+const GlobalMemorySettings = lazyView(() => import('./GlobalMemorySettings').then(m => m.GlobalMemorySettings));
+const IntuitionSettings = lazyView(() => import('./IntuitionSettings').then(m => m.IntuitionSettings));
+const AutoConfirmationSettings = lazyView(() => import('./AutoConfirmationSettings').then(m => m.AutoConfirmationSettings));
+const MacroSettings = lazyView(() => import('./MacroSettings').then(m => m.MacroSettings));
+const PCSettings = lazyView(() => import('./PCSettings').then(m => m.PCSettings));
+const McpSettings = lazyView(() => import('./McpSettings').then(m => m.McpSettings));
+const SkillSettings = lazyView(() => import('./SkillSettings').then(m => m.SkillSettings));
+const BrowserSettings = lazyView(() => import('./BrowserSettings').then(m => m.BrowserSettings));
+const ServerSettings = lazyView(() => import('./ServerSettings').then(m => m.ServerSettings));
+const RunbookSettings = lazyView(() => import('./RunbookSettings').then(m => m.RunbookSettings));
+const SshKeySettings = lazyView(() => import('./SshKeySettings').then(m => m.SshKeySettings));
+const SmartHomeSettings = lazyView(() => import('./SmartHomeSettings').then(m => m.SmartHomeSettings));
+const MailSettings = lazyView(() => import('./MailSettings').then(m => m.MailSettings));
+const RestrictionsSettings = lazyView(() => import('./RestrictionsSettings').then(m => m.RestrictionsSettings));
+const SubagentModelSettings = lazyView(() => import('./SubagentModelSettings/SubagentModelSettings').then(m => m.SubagentModelSettings));
+const ModelGenerationSettings = lazyView(() => import('./ModelGenerationSettings').then(m => m.ModelGenerationSettings));
+const ChatGptSettings = lazyView(() => import('./ChatGptSettings').then(m => m.ChatGptSettings));
+const AboutSettings = lazyView(() => import('./AboutSettings/AboutSettings').then(m => m.AboutSettings));
+const DictationSettings = lazyView(() => import('./DictationSettings').then(m => m.DictationSettings));
+const AccountPersonaCards = lazyView(() => import('./AccountPersonaCards').then(m => m.AccountPersonaCards));
+const ThemePackagesSetting = lazyView(() => import('./ThemePackagesSetting').then(m => m.ThemePackagesSetting));
+const WakeWordSettings = lazyView(() => import('./WakeWordSettings').then(m => m.WakeWordSettings));
+const TtsVoicePicker = lazyView(() => import('./TtsVoicePicker').then(m => m.TtsVoicePicker));
+const LinkTelegramModal = lazyView(() => import('./LinkTelegramModal').then(m => m.LinkTelegramModal));
+const PlayerInstructionsEditor = lazyView(() => import('./PlayerInstructionsEditor').then(m => m.PlayerInstructionsEditor));
+const SillyTavernBackupImportDialog = lazyView(() => import('./SillyTavernBackupImportDialog').then(m => m.SillyTavernBackupImportDialog));
+const SillyTavernChatImportDialog = lazyView(() => import('./SillyTavernChatImportDialog').then(m => m.SillyTavernChatImportDialog));
+const PersonaImportDialog = lazyView(() => import('./PersonaImportDialog').then(m => m.PersonaImportDialog));
+const PromptImageCropDialog = lazyView(() => import('./PromptImageCropDialog').then(m => m.PromptImageCropDialog));
+const CharacterCardImportDialog = lazyView(() => import('./CharacterCardImportDialog').then(m => m.CharacterCardImportDialog));
+
+const sectionPreloads: Partial<Record<Section, () => void>> = {
+  chatLayout: ChatLayoutPanel.preload,
+  widgets: WidgetsPanel.preload,
+  themes: AppearancePanel.preload,
+  shells: AppearancePanel.preload,
+  memory: GlobalMemorySettings.preload,
+  intuition: IntuitionSettings.preload,
+  autoConfirmation: AutoConfirmationSettings.preload,
+  macros: MacroSettings.preload,
+  pc: PCSettings.preload,
+  mcp: McpSettings.preload,
+  skills: SkillSettings.preload,
+  browser: BrowserSettings.preload,
+  servers: ServerSettings.preload,
+  runbooks: RunbookSettings.preload,
+  sshkeys: SshKeySettings.preload,
+  smart_home: SmartHomeSettings.preload,
+  mail: MailSettings.preload,
+  restrictions: RestrictionsSettings.preload,
+  agents: SubagentModelSettings.preload,
+  models: ModelGenerationSettings.preload,
+  admin: ChatGptSettings.preload,
+  about: AboutSettings.preload,
+  voice: DictationSettings.preload,
+  personas: AccountPersonaCards.preload,
+};
 
 type Props = {
   onClose: () => void;
+  initialSection?: Section;
+  initialTarget?: SettingsSearchResult;
+  widgetProjectId?: string;
+  layoutProfileId?: string;
   chatLayouts: ChatLayouts;
-  initialLayoutDraft?: ChatLayoutProfile;
-  onLayoutPreview: (profile: ChatLayoutProfile) => void;
+  modelCatalog: ReturnType<typeof useModelCatalog>;
+  onEditLayout: (profile: ChatLayoutProfile) => void;
+  initialAppearanceDraft?: AppearanceProfile;
+  onAppearancePreview?: (profile: AppearanceProfile) => void;
   onAccountChanged?: () => void | Promise<void>;
   onChatCreated?: (chatId: number) => void | Promise<void>;
   onAskMcpHelp?: (message: string) => Promise<void>;
@@ -112,9 +162,6 @@ type PersonaInfo = {
   is_default: number;
 };
 
-const ZOOM_STEP_PCT = 5;
-const ZOOM_MIN_PCT = 40;
-const ZOOM_MAX_PCT = 200;
 
 const COMMON_TIMEZONE_OFFSETS = [
   -12, -11, -10, -9.5, -9, -8, -7, -6, -5, -4, -3.5, -3, -2, -1,
@@ -133,43 +180,109 @@ const formatTimezoneOffset = (offset: number) => {
 };
 
 
-const backdropVariants = {
-  hidden: { opacity: 0 },
-  visible: { opacity: 1 },
-  exit: { opacity: 0 },
-};
 
-const modalVariants = {
-  hidden: { opacity: 0, y: 16 },
-  visible: { opacity: 1, y: 0, transition: { duration: 0.2, ease: 'easeOut' as const } },
-  exit: { opacity: 0, y: 16, transition: { duration: 0.15 } },
-};
+const windowsStartupKey = ['windows-startup'] as const;
 
-
-// Electron uses logarithmic zoom: zoomFactor = 1.2^level
-function zoomLevelToPercent(level: number): number {
-  return Math.round(Math.pow(1.2, level) * 100);
+function WindowsStartupSetting() {
+  const { t } = useTranslation();
+  const client = useQueryClient();
+  const startup = useQuery({
+    queryKey: windowsStartupKey,
+    queryFn: () => window.electronAPI.getWindowsStartup(),
+    networkMode: 'always',
+    retry: false,
+  });
+  const change = useMutation({
+    mutationFn: (enabled: boolean) => window.electronAPI.setWindowsStartup(enabled),
+    networkMode: 'always',
+    onSuccess: enabled => client.setQueryData(windowsStartupKey, enabled),
+    onError: () => {
+      toast.error(t('settings.app.startupError'));
+      void startup.refetch();
+    },
+  });
+  const { refetch } = startup;
+  useEffect(() => {
+    const refresh = () => { void refetch(); };
+    window.addEventListener('focus', refresh);
+    return () => window.removeEventListener('focus', refresh);
+  }, [refetch]);
+  return (
+    <section className={settingsRows.group}>
+      <h3>{t('settings.app.startup')}</h3>
+      <div className={settingsRows.row}>
+        <div className={settingsRows.text}>
+          <label htmlFor="app-start-at-login" className={settingsRows.label}>{t('settings.app.startAtLogin')}</label>
+          {startup.data === null && <p>{t('settings.app.startupInstalledOnly')}</p>}
+          {startup.isError && <p role="alert">{t('settings.app.startupError')}{' '}
+            <button type="button" className={settingsRows.details} onClick={() => void refetch()}>{t('common.tryAgain')}</button>
+          </p>}
+        </div>
+        <button id="app-start-at-login" type="button" role="switch" aria-checked={startup.data === true}
+          className={`${switchStyles.toggle} ${startup.data ? switchStyles.toggleActive : ''}`}
+          disabled={typeof startup.data !== 'boolean' || startup.isError || change.isPending}
+          onClick={() => change.mutate(!startup.data)}><span /></button>
+      </div>
+    </section>
+  );
 }
 
-function percentToZoomLevel(pct: number): number {
-  return Math.log(pct / 100) / Math.log(1.2);
+function ThemesPanel({ children }: { children: React.ReactNode }) {
+  const scroller = useRef<HTMLDivElement>(null);
+  const viewport = useVirtualRows(scroller, 'themes', true);
+  return <div ref={scroller} className={s.panel}>
+    <VirtualRowsContext.Provider value={viewport}>{children}</VirtualRowsContext.Provider>
+  </div>;
 }
 
-function clampZoomPct(pct: number): number {
-  const snapped = Math.round(pct / ZOOM_STEP_PCT) * ZOOM_STEP_PCT;
-  return Math.min(ZOOM_MAX_PCT, Math.max(ZOOM_MIN_PCT, snapped));
+type LocalVoicePackageAction = { modelId: DownloadableSpeechId } & (
+  { action: 'install'; activeAtStart: string } | { action: 'cancel' | 'remove' }
+);
+
+const localVoicePackageActionKey = ['tts', 'local-voice-package-action'] as const;
+const localVoiceStatusKey = (modelId: DownloadableSpeechId) => ['tts', 'local-voice-package', modelId] as const;
+
+function findTtsFallback(models: TtsModel[]): { modelId: string; voiceId: string } | undefined {
+  const model = models.find(item => item.id === DEFAULT_LOCAL_VOICE.modelId && item.voices.length > 0)
+    ?? models.find(item => item.id === 'builtin' && item.voices.length > 0);
+  if (!model) return;
+  const voice = model.voices.find(item => model.id === DEFAULT_LOCAL_VOICE.modelId && item.id === DEFAULT_LOCAL_VOICE.voiceId) ?? model.voices[0];
+  return { modelId: model.id, voiceId: voice.id };
 }
 
 export function SettingsModal({
-  onClose, chatLayouts, initialLayoutDraft, onLayoutPreview,
+  onClose, chatLayouts, modelCatalog, onEditLayout, initialAppearanceDraft, onAppearancePreview, initialSection, initialTarget, widgetProjectId, layoutProfileId,
   onAccountChanged, onChatCreated, onAuthInvalidated, onAskMcpHelp,
 }: Props) {
   const { user, setUser } = useAuth();
   const queryClient = useQueryClient();
   const isAdmin = user?.is_admin === 1 || user?.role === 'admin';
   const { t, i18n } = useTranslation();
-  const [section, setSection] = useState<Section>(initialLayoutDraft ? 'chatLayout' : 'account');
+  const present = useIsPresent();
+  const [section, setSection] = useState<Section>(initialAppearanceDraft ? (initialAppearanceDraft.shell ? 'shells' : 'themes')
+    : initialSection === 'admin' && !isAdmin ? 'account' : initialSection ?? 'account');
+  const [importedProfile, setImportedProfile] = useState<AppearanceProfile>();
+  const profileDraft = importedProfile ?? initialAppearanceDraft;
+  const openImportedProfile = (profile: AppearanceProfile) => {
+    setImportedProfile(profile);
+    setSection(profile.shell ? 'shells' : 'themes');
+    selectTarget();
+  };
   const { panelRef, selectTarget, unavailable } = useSettingsSearchTarget(section);
+  const selectSettingsSection = (next: Section, result?: SettingsSearchResult) => {
+    if (next !== section) setImportedProfile(undefined);
+    setSection(next);
+    selectTarget(result);
+  };
+  const appScope = JSON.stringify([api.API_BASE, user?.id]);
+  const appScopeRef = useRef<string | null>(appScope); appScopeRef.current = appScope;
+  useEffect(() => { appScopeRef.current = appScope; return () => { appScopeRef.current = null; }; }, [appScope]);
+  useEffect(() => {
+    if (initialAppearanceDraft) return;
+    if (!initialSection || initialSection === 'admin' && !isAdmin) return;
+    setImportedProfile(undefined);
+    setSection(initialSection); selectTarget(initialTarget);
+  }, [initialAppearanceDraft, initialSection, initialTarget, isAdmin]);
 
   // Account
   const [nameValue, setNameValue] = useState('');
@@ -217,7 +330,6 @@ export function SettingsModal({
   const promptImageInputRef = useRef<HTMLInputElement>(null);
   /** Plan-derived custom prompt limit; 20000 fallback until the server responds. */
   const [maxPromptLength, setMaxPromptLength] = useState(20000);
-  const [promptsLoading, setPromptsLoading] = useState(false);
   const [promptSaving, setPromptSaving] = useState(false);
   const [promptDeleting, setPromptDeleting] = useState(false);
   const [characterCardReading, setCharacterCardReading] = useState(false);
@@ -236,6 +348,7 @@ export function SettingsModal({
   const [aiInstruction, setAiInstruction] = useState('');
   const [aiDetail, setAiDetail] = useState<string>('medium');
   const [aiGenerating, setAiGenerating] = useState(false);
+  const promptGeneration = useUtilityGeneration(JSON.stringify([appScope, section, selectedPromptId]));
   const [aiGenerated, setAiGenerated] = useState<string | null>(null);
   const [aiPreferredModel, setAiPreferredModel] = useState<string | null>(null);
 
@@ -248,43 +361,84 @@ export function SettingsModal({
   const [ttsModels, setTtsModels] = useState(() => getTtsModels());
   const [ttsSettings, setTtsSettingsState] = useState<TtsSettings>(() => getTtsSettings());
   const [previewPlaying, setPreviewPlaying] = useState(false);
-  const [piperLoading, setPiperLoading] = useState(false);
-  const [piperVoicesReady, setPiperVoicesReady] = useState(false);
+  const previewRequest = useRef<AbortController | null>(null);
+  const [localVoicesLoading, setLocalVoicesLoading] = useState(false);
+  const [localVoicesReady, setLocalVoicesReady] = useState(false);
   const [remoteProvidersReady, setRemoteProvidersReady] = useState(false);
-  const [recognitionLanguage, setRecognitionLanguage] = useState<SpeechRecognitionLanguage>(
-    () => getSpeechRecognitionLanguage(),
-  );
-  const [recognitionSource, setRecognitionSourceState] = useState<SpeechRecognitionSource>(
-    () => getSpeechRecognitionSource(),
-  );
-
-  const recognitionLanguageOptions = useMemo<SelectOption[]>(() => [
-    { value: 'auto', label: t('settings.voice.recognitionAuto') },
-    ...SUPPORTED_LANGUAGES.map((language) => ({ value: language, label: getLanguageDisplayName(language) })),
-  ], [i18n.language, t]);
-
-  const transcriptionStatusQuery = useQuery({
-    queryKey: ['transcription', 'status'],
-    queryFn: api.fetchTranscriptionStatus,
-    enabled: section === 'voice',
-    staleTime: 30_000,
+  const [localVoicePreview, setLocalVoicePreview] = useState<DownloadableSpeechId | null>(null);
+  const localVoicePreviewRef = useRef<DownloadableSpeechId | null>(null);
+  const pendingLocalVoiceActions = useMutationState({
+    filters: { mutationKey: localVoicePackageActionKey, status: 'pending' },
+    select: mutation => mutation.state.variables as LocalVoicePackageAction,
+  });
+  const localVoiceStatuses = useQueries({
+    queries: DOWNLOADABLE_SPEECH_IDS.map(modelId => queryOptions({
+      queryKey: localVoiceStatusKey(modelId),
+      queryFn: () => window.electronAPI.localVoicePackageStatus(modelId),
+      enabled: section === 'voice' && typeof window.electronAPI?.localVoicePackageStatus === 'function',
+      networkMode: 'always',
+      refetchInterval: query => query.state.data?.downloading
+        || pendingLocalVoiceActions.some(item => item.modelId === modelId && item.action === 'install') ? 750 : false,
+    })),
   });
 
-  const recognitionSourceOptions = useMemo<SelectOption[]>(() => [
-    {
-      value: 'local',
-      label: t('settings.voice.recognitionSourceLocal'),
-      hint: t('settings.voice.recognitionSourceLocalHint'),
+  const localModelIsUsable = useCallback((modelId: string): boolean => {
+    if (!isDownloadableSpeechId(modelId)) return true;
+    const status = queryClient.getQueryData<SpeechModelStatus>(localVoiceStatusKey(modelId));
+    const removing = queryClient.isMutating({
+      mutationKey: localVoicePackageActionKey,
+      predicate: mutation => {
+        const item = mutation.state.variables as LocalVoicePackageAction | undefined;
+        return item?.modelId === modelId && item.action === 'remove';
+      },
+    }) > 0;
+    return status?.installed === true && status.runtimeAvailable !== false && !removing;
+  }, [queryClient]);
+
+  const localVoicePackage = useMutation({
+    mutationKey: localVoicePackageActionKey,
+    mutationFn: ({ action, modelId }: LocalVoicePackageAction) => window.electronAPI.localVoicePackageAction(modelId, action),
+    networkMode: 'always',
+    onSuccess: (_, item) => {
+      if (item.action === 'cancel') return;
+      const current = getTtsSettings();
+      if (item.action === 'install') {
+        if (localVoicePreviewRef.current === item.modelId && current.modelId === item.activeAtStart) applyTtsModel(item.modelId);
+        return;
+      }
+      if (item.action !== 'remove' || current.modelId !== item.modelId) return;
+      const fallback = findTtsFallback(getTtsModels());
+      if (fallback) setTtsSettings({ ...current, ...fallback });
     },
-    {
-      value: 'server',
-      label: t('settings.voice.recognitionSourceServer'),
-      hint: transcriptionStatusQuery.data?.available
-        ? t('settings.voice.recognitionSourceServerReady', { model: transcriptionStatusQuery.data.model })
-        : t('settings.voice.recognitionSourceServerUnavailable'),
-      disabled: !transcriptionStatusQuery.data?.available,
+    onError: (error: Error, { action }) => {
+      if (error.message.includes('speech_download_cancelled')) return;
+      const key = error.message.includes('speech_model_in_use') ? 'localVoiceModelInUse'
+        : action === 'install' ? 'localVoiceInstallFailed' : action === 'remove' ? 'localVoiceRemoveFailed' : 'localVoiceCancelFailed';
+      toast.error(t(`settings.voice.${key}`), { description: error.message });
     },
-  ], [transcriptionStatusQuery.data, t]);
+    onSettled: async (_, __, { modelId }) => {
+      await queryClient.invalidateQueries({ queryKey: localVoiceStatusKey(modelId) });
+      window.dispatchEvent(new Event('chatter-local-voice-packages-changed'));
+    },
+  });
+
+  useEffect(() => {
+    const sync = () => setTtsSettingsState(getTtsSettings());
+    window.addEventListener('chatter-voice-settings-changed', sync);
+    return () => window.removeEventListener('chatter-voice-settings-changed', sync);
+  }, []);
+
+  useEffect(() => {
+    if (section !== 'voice') {
+      setLocalVoicePreview(null);
+      setPreviewPlaying(false);
+    }
+    return () => {
+      localVoicePreviewRef.current = null;
+      previewRequest.current?.abort();
+      previewRequest.current = null;
+    };
+  }, [section]);
 
   const remoteProvidersQuery = useQuery({
     queryKey: ['tts', 'remote-providers'],
@@ -294,53 +448,45 @@ export function SettingsModal({
     gcTime: Infinity,
   });
 
+  const currentLocalModelReady = localModelIsUsable(ttsSettings.modelId);
   const syncAvailableTtsModels = useCallback(() => {
     const models = getTtsModels();
     setTtsModels(models);
-    setTtsSettingsState(current => {
-      const selectedModel = models.find(model => model.id === current.modelId);
-      const selectedVoiceExists = selectedModel?.voices.some(voice => voice.id === current.voiceId) ?? false;
-      if (selectedVoiceExists) return current;
+    const current = getTtsSettings();
+    const selectedModel = models.find(model => model.id === current.modelId);
+    if (selectedModel?.voices.some(voice => voice.id === current.voiceId)) return;
+    if (isLocalSpeechEngine(current.modelId) && (!selectedModel?.voices.length || !localModelIsUsable(current.modelId))) return;
 
-      const fallbackModel = selectedModel && selectedModel.voices.length > 0
-        ? selectedModel
-        : models.find(model => model.id === 'piper' && model.voices.length > 0)
-          || models.find(model => model.id === 'builtin' && model.voices.length > 0);
-      if (!fallbackModel) return current;
+    const fallback = selectedModel?.voices.length
+      ? { modelId: selectedModel.id, voiceId: selectedModel.voices[0].id }
+      : findTtsFallback(models);
+    if (fallback) setTtsSettings({ ...current, ...fallback });
+  }, [localModelIsUsable]);
 
-      const fallbackVoice = fallbackModel.id === 'piper'
-        ? fallbackModel.voices.find(voice => voice.id === 'ruslan') || fallbackModel.voices[0]
-        : fallbackModel.voices[0];
-      const nextSettings = {
-        ...current,
-        modelId: fallbackModel.id,
-        voiceId: fallbackVoice.id,
-      };
-      setTtsSettings(nextSettings);
-      return nextSettings;
-    });
-  }, []);
-
-  // Refresh local Piper voices when voice settings open.
+  // Refresh the native voice catalog when voice settings open.
   useEffect(() => {
-    if (section !== 'voice') return;
+    if (section !== 'voice') {
+      setLocalVoicesReady(false);
+      return;
+    }
 
     let cancelled = false;
     setTtsModels(getTtsModels());
-    setPiperLoading(true);
+    setLocalVoicesLoading(true);
 
-    void fetchPiperVoiceList()
+    void fetchLocalTtsModels()
+      .catch(() => undefined)
       .then(() => {
         if (cancelled) return;
         setTtsModels(getTtsModels());
-        setPiperVoicesReady(true);
+        setLocalVoicesReady(true);
       })
-      .finally(() => { if (!cancelled) setPiperLoading(false); });
+      .finally(() => { if (!cancelled) setLocalVoicesLoading(false); });
 
     return () => {
       cancelled = true;
     };
-  }, [section, syncAvailableTtsModels]);
+  }, [section]);
 
   useEffect(() => {
     if (section !== 'voice' || !remoteProvidersQuery.data) return;
@@ -349,10 +495,11 @@ export function SettingsModal({
   }, [remoteProvidersQuery.data, section]);
 
   useEffect(() => {
-    if (section !== 'voice' || !piperVoicesReady || !remoteProvidersReady) return;
+    if (section !== 'voice' || !localVoicesReady || !remoteProvidersReady) return;
     syncAvailableTtsModels();
   }, [
-    piperVoicesReady,
+    currentLocalModelReady,
+    localVoicesReady,
     remoteProvidersReady,
     section,
     syncAvailableTtsModels,
@@ -408,21 +555,21 @@ export function SettingsModal({
     setFlag, retry: retryFlags } = useFeatureFlags(section === 'restrictions');
 
   // Models (per-model generation settings)
-  const [modelsCatalog, setModelsCatalog] = useState<api.ModelCatalogEntry[]>([]);
   const [modelSettingsMap, setModelSettingsMap] = useState<api.ModelSettingsMap>({});
-  const [modelsLoading, setModelsLoading] = useState(false);
   const [modelsSavingId, setModelsSavingId] = useState<string | null>(null);
   const agentCatalogQuery = useQuery({ queryKey: ['subagent-catalog', api.API_BASE, user?.id, i18n.resolvedLanguage || i18n.language], queryFn: () => api.getSubagentCatalog(i18n.resolvedLanguage || i18n.language), enabled: section === 'agents' && Boolean(user), staleTime: 60_000, retry: 1 });
 
   // UI settings (app tab)
-  const [uiSettings, setUiSettingsState] = useState<api.UiSettings>({ show_tokens: true });
+  const [uiSettings, setUiSettingsState] = useState<api.UiSettings>(user?.ui_settings ?? { show_tokens: true });
   const [uiSettingsSaving, setUiSettingsSaving] = useState(false);
   const [desktopBrowserSettings, setDesktopBrowserSettingsState] = useState({ concurrency: 2, searchEnabled: true, readerEnabled: true });
   const [desktopBrowserSettingsReady, setDesktopBrowserSettingsReady] = useState(false);
   const [desktopBrowserSettingsSaving, setDesktopBrowserSettingsSaving] = useState(false);
+  const [languageSaving, setLanguageSaving] = useState(false);
   const [languagePreference, setLanguagePreferenceState] = useState<LanguagePreference>(
     () => getLanguagePreference(),
   );
+  const [animations, setAnimations] = useState(readAnimationPreferences);
   const [renderPerf, setRenderPerfState] = useState<RenderPerfLevel>(() => getRenderPerfLevel());
   const [themeSchedule, setThemeScheduleState] = useState(getThemeSchedule);
   const [themePreference, setThemePreferenceState] = useState<ThemePreference>(() => getThemePreference());
@@ -433,11 +580,25 @@ export function SettingsModal({
       ...SUPPORTED_LANGUAGES.map((language) => ({ value: language, label: getLanguageDisplayName(language) })),
     ];
   }, [i18n.language, t]);
+  useEffect(() => {
+    let mounted = true;
+    const refresh = (event: Event) => {
+      setLanguagePreferenceState(getLanguagePreference()); setThemePreferenceState(getThemePreference());
+      setThemeScheduleState(getThemeSchedule()); setRenderPerfState(getRenderPerfLevel());
+      setAnimations(readAnimationPreferences());
+      const settings = (event as CustomEvent<Partial<api.UiSettings> | undefined>).detail;
+      if (settings) setUiSettingsState(previous => ({ ...previous, ...settings }));
+      void window.electronAPI.getZoomLevel().then(level => {
+        if (mounted) { const percent = zoomLevelToPercent(level); setZoomPct(percent); if (!zoomEditing) setZoomInputValue(String(percent)); }
+      }).catch(() => {});
+    };
+    window.addEventListener(APP_SETTINGS_CHANGED, refresh);
+    return () => { mounted = false; window.removeEventListener(APP_SETTINGS_CHANGED, refresh); };
+  }, [zoomEditing]);
   const [subagentModel, setSubagentModelState] = useState<string | null>(null);
   const [subagentModelSaving, setSubagentModelSaving] = useState(false);
   const [subagentReasoningLevel, setSubagentReasoningLevelState] = useState<api.ReasoningLevel | null>(null);
   const [subagentReasoningSaving, setSubagentReasoningSaving] = useState(false);
-  const [autoReasoningLevels, setAutoReasoningLevels] = useState<api.ReasoningLevel[]>([]);
   const [contextTokenLimit, setContextTokenLimitState] = useState<api.ContextTokenLimit | null>(null);
   const [contextTokenLimitSaving, setContextTokenLimitSaving] = useState(false);
   const savedContextTokenLimitRef = useRef<number | null>(null);
@@ -446,7 +607,6 @@ export function SettingsModal({
 
   // Linked accounts
   const [linkStatus, setLinkStatus] = useState<api.LinkStatusResponse | null>(null);
-  const [linkStatusLoading, setLinkStatusLoading] = useState(false);
   const [showTelegramLinkModal, setShowTelegramLinkModal] = useState(false);
   const [showTelegramUnlinkModal, setShowTelegramUnlinkModal] = useState(false);
   const [unlinkDataOwner, setUnlinkDataOwner] = useState<api.UnlinkDataOwner>('desktop');
@@ -534,16 +694,11 @@ export function SettingsModal({
     void queryClient.invalidateQueries({ queryKey: ['settings', api.API_BASE, user?.id, key] });
   };
 
-  useEffect(() => {
-    if (!reads.models.data) return;
-    setModelsCatalog(reads.models.data.models);
-    setAutoReasoningLevels(reads.models.data.auto_reasoning_levels ?? []);
-  }, [reads.models.data]);
-  useEffect(() => {
-    setModelsLoading(section === 'models'
-      ? reads.models.isLoading || reads.modelSettings.isLoading
-      : section === 'agents' && (reads.models.isLoading || reads.agentModel.isLoading || reads.agentReasoning.isLoading));
-  }, [section, reads.models.isLoading, reads.modelSettings.isLoading, reads.agentModel.isLoading, reads.agentReasoning.isLoading]);
+  const modelsCatalog = reads.models.data?.models ?? [];
+  const autoReasoningLevels = reads.models.data?.auto_reasoning_levels ?? [];
+  const modelsLoading = section === 'models'
+    ? reads.models.isLoading || reads.modelSettings.isLoading
+    : section === 'agents' && (reads.models.isLoading || reads.agentModel.isLoading || reads.agentReasoning.isLoading);
   useEffect(() => { if (reads.modelSettings.data) setModelSettingsMap(reads.modelSettings.data.model_settings); }, [reads.modelSettings.data]);
   useEffect(() => { if (reads.agentModel.data) setSubagentModelState(reads.agentModel.data.subagent_model); }, [reads.agentModel.data]);
   useEffect(() => { if (reads.agentReasoning.data) setSubagentReasoningLevelState(reads.agentReasoning.data.reasoning_level); }, [reads.agentReasoning.data]);
@@ -554,10 +709,9 @@ export function SettingsModal({
       setDesktopBrowserSettingsReady(true);
     }
   }, [reads.desktopBrowser.data]);
-  useEffect(() => {
+  React.useLayoutEffect(() => {
     setLinkStatus(reads.link.data ?? null);
-    setLinkStatusLoading(reads.link.isLoading);
-  }, [reads.link.data, reads.link.isLoading]);
+  }, [reads.link.data]);
   useEffect(() => {
     if (reads.context.data) {
       setContextTokenLimitState(reads.context.data);
@@ -570,24 +724,27 @@ export function SettingsModal({
     if (!isLanguagePreference(value)) return;
 
     const previousPreference = languagePreference;
+    const scope = appScopeRef.current, current = () => scope !== null && scope === appScopeRef.current;
     setLanguagePreferenceState(value);
+    setLanguageSaving(true);
 
     try {
-      const language = await setLanguagePreference(value);
-      const result = await api.setUserLanguage(language);
+      const result = await saveAppLanguage(value, current);
+      if (!current()) return;
       if (user) {
-        const updatedUser = { ...user, language: result.language };
-        setUser(updatedUser);
-        localStorage.setItem('chatter_user', JSON.stringify(updatedUser));
+        setUser(previous => {
+          if (!previous || !current() || previous.id !== user.id) return previous;
+          const updatedUser = { ...previous, language: result.language };
+          try { localStorage.setItem('chatter_user', JSON.stringify(updatedUser)); } catch { /* Session state remains current. */ }
+          return updatedUser;
+        });
       }
     } catch {
+      if (!current()) return;
       setLanguagePreferenceState(previousPreference);
-      try {
-        await setLanguagePreference(previousPreference);
-      } catch {
-        // The save error below is enough; keep the modal responsive.
-      }
       toast.error(t('settings.toasts.saveSettingFailed'));
+    } finally {
+      if (current()) setLanguageSaving(false);
     }
   };
 
@@ -608,13 +765,13 @@ export function SettingsModal({
   const handleThemeChange = (value: string) => {
     if (value !== 'system' && value !== 'light' && value !== 'dark' && value !== 'schedule') return;
     setThemePreferenceState(value);
-    setThemePreference(value);
+    saveAppLocalSetting('theme', value);
   };
 
   const handleRenderPerfChange = (value: string) => {
     if (value !== 'low' && value !== 'medium' && value !== 'high' && value !== 'ultra') return;
     setRenderPerfState(value as RenderPerfLevel);
-    setRenderPerfLevel(value as RenderPerfLevel);
+    saveAppLocalSetting('renderPerf', value);
     toast.success(t('settings.app.renderPerfSaved'));
   };
 
@@ -681,40 +838,23 @@ export function SettingsModal({
     }
   };
 
-  const handleToggleShowTokens = async () => {
-    const newValue = !(uiSettings.show_tokens !== false);
+  const toggleUiSetting = async (key: 'show_tokens' | 'dice_roll_enabled' | 'include_message_time') => {
+    const scope = appScopeRef.current, current = () => scope !== null && scope === appScopeRef.current;
+    const newValue = !(uiSettings[key] ?? (key === 'show_tokens'));
     const prev = uiSettings;
-    setUiSettingsState({ show_tokens: newValue });
+    setUiSettingsState({ ...prev, [key]: newValue });
     setUiSettingsSaving(true);
     try {
-      const res = await api.setUiSettings({ show_tokens: newValue });
+      const res = await saveAppUiSettings({ [key]: newValue }, current);
+      if (!current()) return;
       invalidateSettingsRead('ui');
       setUiSettingsState(res.settings);
       // Обновляем user в AuthProvider чтобы ChatPage сразу перерисовался
       if (user) {
-        setUser({ ...user, ui_settings: res.settings });
+        setUser(previous => previous && current() && previous.id === user.id ? { ...previous, ui_settings: res.settings } : previous);
       }
     } catch {
-      setUiSettingsState(prev); // rollback
-      toast.error(t('settings.toasts.saveSettingFailed'));
-    } finally {
-      setUiSettingsSaving(false);
-    }
-  };
-
-  const handleToggleDiceRoll = async () => {
-    const newValue = !uiSettings.dice_roll_enabled;
-    const prev = uiSettings;
-    setUiSettingsState({ dice_roll_enabled: newValue });
-    setUiSettingsSaving(true);
-    try {
-      const res = await api.setUiSettings({ dice_roll_enabled: newValue });
-      invalidateSettingsRead('ui');
-      setUiSettingsState(res.settings);
-      if (user) {
-        setUser({ ...user, ui_settings: res.settings });
-      }
-    } catch {
+      if (!current()) return;
       setUiSettingsState(prev); // rollback
       toast.error(t('settings.toasts.saveSettingFailed'));
     } finally {
@@ -850,8 +990,7 @@ export function SettingsModal({
   }, []);
 
   const promptsInitialized = useRef(false);
-  useEffect(() => {
-    setPromptsLoading(reads.prompts.isLoading);
+  React.useLayoutEffect(() => {
     const res = reads.prompts.data;
     if (!res || promptsInitialized.current) return;
     promptsInitialized.current = true;
@@ -862,7 +1001,7 @@ export function SettingsModal({
     if (typeof res.max_custom_prompt_length === 'number' && res.max_custom_prompt_length >= 0) {
       setMaxPromptLength(res.max_custom_prompt_length);
     }
-  }, [reads.prompts.data, reads.prompts.isLoading]);
+  }, [reads.prompts.data]);
 
   // Sync name/desc/content fields when selectedPromptId changes
   useEffect(() => {
@@ -942,10 +1081,7 @@ export function SettingsModal({
     }
     setPasswordSaving(true);
     try {
-      await api.apiFetch('/api/v1/user/password', {
-        method: 'PUT',
-        body: JSON.stringify({ current_password: pwdCurrent, new_password: newPassword }),
-      });
+      await api.changeAccountPassword(pwdCurrent, newPassword);
       setPwdCurrent('');
       setNewPassword('');
       toast.success(t('settings.toasts.passwordChanged'));
@@ -970,10 +1106,7 @@ export function SettingsModal({
     }
     setLoginSaving(true);
     try {
-      const res = await api.apiFetch<{ ok: boolean; login: string }>('/api/v1/user/login', {
-        method: 'PUT',
-        body: JSON.stringify({ password: loginCurrent, new_login: newLogin.trim() }),
-      });
+      const res = await api.changeAccountLogin(loginCurrent, newLogin.trim());
       setLoginCurrent('');
       setNewLogin('');
       toast.success(t('settings.toasts.loginChanged', { login: res.login }));
@@ -1561,14 +1694,15 @@ export function SettingsModal({
     setAiGenerating(true);
     setAiGenerated(null);
     try {
-      const res = await api.generatePrompt({
+      const res = await promptGeneration.run(({signal,onProgress}) => api.generatePrompt({
         instruction,
         current_content: customContent,
         detail: aiDetail as 'minimal' | 'medium' | 'detailed' | 'none',
         preferred_model: aiPreferredModel || undefined,
-      });
+      },signal,onProgress));
       setAiGenerated(res.generated_prompt);
     } catch (err) {
+      if (isGenerationCanceled(err)) return;
       console.error('AI prompt generation failed:', err);
       toast.error(api.getApiErrorMessage(err, t('settings.toasts.promptGenerateFailed')));
     } finally {
@@ -1595,9 +1729,10 @@ export function SettingsModal({
   }, [aiGenerated, customContent]);
 
   const applyZoom = async (newPct: number) => {
-    setZoomPct(newPct);
-    setZoomInputValue(String(newPct));
-    await window.electronAPI?.setZoomLevel(percentToZoomLevel(newPct));
+    const previous = zoomPct;
+    setZoomPct(newPct); setZoomInputValue(String(newPct));
+    try { await setAppZoomPercent(newPct); }
+    catch { setZoomPct(previous); setZoomInputValue(String(previous)); toast.error(t('settings.toasts.saveSettingFailed')); }
   };
 
   const handleZoomChange = (deltaPct: number) => {
@@ -1622,36 +1757,74 @@ export function SettingsModal({
 
   // ── Voice handlers ──
 
-  const voiceOptions: SelectOption[] = useMemo(() => {
-    return getVoicesForModel(ttsSettings.modelId).map((v) => ({
-      value: v.id,
-      label: v.name,
-      hint: v.lang,
-    }));
-  }, [ttsSettings.modelId, ttsModels]);
+  const modelOptions: SelectOption[] = ttsModels.map(({ id, name, voices }) => {
+    const isDownloadable = isDownloadableSpeechId(id);
+    const status = isDownloadable ? localVoiceStatuses[DOWNLOADABLE_SPEECH_IDS.indexOf(id)].data : undefined;
+    const downloading = status?.downloading
+      || pendingLocalVoiceActions.some(item => item.modelId === id && item.action === 'install');
+    return {
+      value: id,
+      label: name,
+      hint: isDownloadable ? t(status?.runtimeAvailable === false ? 'settings.voice.dictationRuntimeUnavailable' : 'settings.voice.localVoicePackageHint') : undefined,
+      disabled: status?.runtimeAvailable === false || (!isDownloadable && isLocalSpeechEngine(id) && voices.length === 0),
+      badge: isDownloadable && (status || downloading) ? {
+        color: status?.runtimeAvailable === false ? 'warning' : status?.installed ? 'success' : 'info',
+        text: t(status?.runtimeAvailable === false ? 'settings.voice.dictationUnavailable' : downloading ? 'settings.voice.dictationDownloading'
+          : status?.installed ? 'settings.voice.dictationInstalled' : 'settings.voice.dictationDownloadRequired'),
+      } : undefined,
+    };
+  });
 
-  const modelOptions: SelectOption[] = useMemo(() => {
-    return ttsModels.map((m) => ({
-      value: m.id,
-      label: m.name,
-    }));
-  }, [ttsModels]);
+  const selectedVoiceListLoading = isLocalSpeechEngine(ttsSettings.modelId)
+    ? localVoicesLoading
+    : !isLocalTtsModel(ttsSettings.modelId) && remoteProvidersQuery.isPending;
 
-  const selectedVoiceListLoading = ttsSettings.modelId === 'piper'
-    ? piperLoading
-    : !['piper', 'builtin'].includes(ttsSettings.modelId) && remoteProvidersQuery.isPending;
+  const shownTtsModel = localVoicePreview ?? ttsSettings.modelId;
+  const selectedLocalVoiceId = isDownloadableSpeechId(shownTtsModel) ? shownTtsModel : null;
+  const localVoiceStatus = selectedLocalVoiceId ? localVoiceStatuses[DOWNLOADABLE_SPEECH_IDS.indexOf(selectedLocalVoiceId)] : undefined;
+  const selectedLocalVoice = localVoiceStatus?.data;
+  const localVoiceUnavailable = selectedLocalVoice?.runtimeAvailable === false;
+  const localVoiceInstalled = selectedLocalVoice?.installed === true && !localVoiceUnavailable;
+  const localVoiceDownloading = selectedLocalVoice?.downloading
+    || pendingLocalVoiceActions.some(item => item.modelId === selectedLocalVoiceId && item.action === 'install');
+  const localVoiceManaging = pendingLocalVoiceActions.some(item => item.modelId === selectedLocalVoiceId && item.action !== 'install');
+  const currentVoiceSelectable = !selectedLocalVoiceId || (localVoiceInstalled && !localVoicePreview && !localVoiceManaging);
+  const localVoicePercent = selectedLocalVoice?.total
+    ? Math.min(100, Math.floor(100 * selectedLocalVoice.received / selectedLocalVoice.total))
+    : null;
+  const localVoiceSize = selectedLocalVoice?.total
+    ? new Intl.NumberFormat(i18n.resolvedLanguage, { style: 'unit', unit: 'megabyte', maximumFractionDigits: 0 })
+      .format(selectedLocalVoice.total / 1_000_000)
+    : null;
 
-  const handleModelChange = (modelId: string) => {
+  const applyTtsModel = (modelId: string) => {
     const voices = getVoicesForModel(modelId);
+    if (isLocalSpeechEngine(modelId) && voices.length === 0) return;
+    localVoicePreviewRef.current = null;
+    setLocalVoicePreview(null);
+    const current = getTtsSettings();
+    const matchingVoice = isLocalSpeechEngine(modelId) && isLocalSpeechEngine(current.modelId)
+      ? voices.find(voice => voice.id === current.voiceId) : undefined;
     const newSettings: TtsSettings = {
+      ...current,
       modelId,
-      voiceId: voices.length > 0 ? voices[0].id : '',
-      volume: ttsSettings.volume,
-      sfxVolume: ttsSettings.sfxVolume,
+      voiceId: matchingVoice?.id ?? voices[0]?.id ?? '',
     };
     setTtsSettingsState(newSettings);
     setTtsSettings(newSettings);
     setPreviewPlaying(false);
+  };
+
+  const handleModelChange = (modelId: string) => {
+    previewRequest.current?.abort();
+    previewRequest.current = null;
+    setPreviewPlaying(false);
+    if (isDownloadableSpeechId(modelId) && !localModelIsUsable(modelId)) {
+      localVoicePreviewRef.current = modelId;
+      setLocalVoicePreview(modelId);
+      return;
+    }
+    applyTtsModel(modelId);
   };
 
   const handleVoiceChange = (voiceId: string) => {
@@ -1659,18 +1832,6 @@ export function SettingsModal({
     setTtsSettingsState(newSettings);
     setTtsSettings(newSettings);
     setPreviewPlaying(false);
-  };
-
-  const handleRecognitionLanguageChange = (language: string) => {
-    const nextLanguage = language as SpeechRecognitionLanguage;
-    setRecognitionLanguage(nextLanguage);
-    setSpeechRecognitionLanguage(nextLanguage);
-  };
-
-  const handleRecognitionSourceChange = (source: string) => {
-    if (source !== 'local' && source !== 'server') return;
-    setRecognitionSourceState(source);
-    setSpeechRecognitionSource(source);
   };
 
   const handleVolumeChange = (volume: number) => {
@@ -1686,16 +1847,17 @@ export function SettingsModal({
   };
 
   const handlePreview = () => {
-    ttsStopPreview();
-    setPreviewPlaying(false);
-    setTimeout(() => {
-      setPreviewPlaying(true);
-      ttsPreview(ttsSettings.modelId, ttsSettings.voiceId).finally(() => {
+    previewRequest.current?.abort();
+    const request = new AbortController();
+    previewRequest.current = request;
+    const { modelId, voiceId } = getTtsSettings();
+    setPreviewPlaying(true);
+    void ttsPreview(modelId, voiceId, { signal: request.signal }).finally(() => {
+      if (previewRequest.current === request) {
+        previewRequest.current = null;
         setPreviewPlaying(false);
-      });
-      // Safety net: auto-reset after 15s (first cartesia generation can be slow)
-      setTimeout(() => setPreviewPlaying(false), 15000);
-    }, 50);
+      }
+    });
   };
 
   const selectedPersona = personas.find(persona => persona.id === selectedPersonaId);
@@ -1711,7 +1873,7 @@ export function SettingsModal({
   const selectedCharacterCard = customPrompts.find(prompt => prompt.id === selectedPromptId)?.character_card;
 
   return (
-    <div className={s.overlay}>
+    <div className={s.overlay} style={{ pointerEvents: present ? undefined : 'none' }}>
       {/* Fading the wrapper changes what backdrop-filter can see during opening. */}
       <motion.div
         className={s.backdrop}
@@ -1722,14 +1884,16 @@ export function SettingsModal({
         exit="exit"
       />
       <motion.div
-        className={s.modal}
+        className={s.frame}
         onClick={(e) => e.stopPropagation()}
         variants={modalVariants}
         initial="hidden"
         animate="visible"
         exit="exit"
       >
-        <div className={s.header}>
+        {present && <SettingsAssistant key={appScope} section={section} isAdmin={isAdmin} onSelect={selectSettingsSection} />}
+        <div className={s.modal}>
+        <motion.div className={s.header} variants={modalContentVariants}>
           <span className={s.title}>{t('settings.title')}</span>
           <span className={s.versionLabel}>v{(window as any).electronAPI?.appVersion || ''}</span>
           <button className={s.closeBtn} onClick={onClose} aria-label={t('common.close')}>
@@ -1738,16 +1902,23 @@ export function SettingsModal({
               <line x1="6" y1="6" x2="18" y2="18" />
             </svg>
           </button>
-        </div>
+        </motion.div>
 
-        <div className={s.body}>
-          <SettingsNavigation section={section} isAdmin={isAdmin}
-            searchEntries={agentCatalogQuery.data?.agents.map(agent => ({ section: 'agents' as const, key: `subagent:${agent.id}`, label: agent.name, relatedText: [agent.description] }))} onSelect={(next, result) => {
-            setSection(next);
-            selectTarget(result);
-          }} />
+        <motion.div className={s.body} variants={modalContentVariants}>
+          <SettingsNavigation section={section} isAdmin={isAdmin} preloads={sectionPreloads}
+            searchEntries={agentCatalogQuery.data?.agents.map(agent => ({ section: 'agents' as const, key: `subagent:${agent.id}`, label: agent.name, relatedText: [agent.description] }))}
+            onSelect={selectSettingsSection} />
           <div className={s.settingsContent}>
             {unavailable && <div className={s.searchNotice} role="status">{t('settings.navigation.hiddenField')}</div>}
+            {(section === 'themes' || section === 'chatLayout') && (
+              <header className={`${s.panelTitle} ${s.appearanceHeader}`}>
+                <span>{t('settings.app.layout.appearance')}</span>
+                <SegmentedControl label={t('settings.app.layout.appearance')} value={section}
+                  options={[{ value: 'themes', label: t('settings.sections.themes') },
+                    { value: 'chatLayout', label: t('chatLayout.title') }]}
+                  onChange={value => selectSettingsSection(value === 'chatLayout' ? 'chatLayout' : 'themes')} />
+              </header>
+            )}
             <div className={s.settingsPanelHost} ref={panelRef}>
           {/* Right panel */}
           {section === 'account' && (
@@ -1767,7 +1938,18 @@ export function SettingsModal({
                   <label className={s.fieldLabel}>{t('settings.account.timezone')}</label>
                   <span className={a.help}>{t('settings.account.timezoneHelp')}{!user?.timezone_confirmed ? ` ${t('settings.account.timezoneNotConfigured')}` : ''}</span>
                   <Select options={timezoneOptions} value={timezoneValue} onChange={setTimezoneValue} searchable maxVisibleItems={7} />
-                  <button className={s.saveBtn} onClick={handleSaveTimezone} disabled={timezoneSaving || !timezoneValue}>{timezoneSaving ? t('common.saving') : t('common.save')}</button>
+                  <button className={s.saveBtn} onClick={handleSaveTimezone} disabled={timezoneSaving || uiSettingsSaving || !timezoneValue}>{timezoneSaving ? t('common.saving') : t('common.save')}</button>
+                </div>
+                <div className={settingsRows.row}>
+                  <div className={settingsRows.text}>
+                    <span id="account-messageTime" className={settingsRows.label}>{t('settings.account.messageTime')}</span>
+                    <p id="account-messageTime-help">{t('settings.account.messageTimeHelp')}{!user?.timezone_confirmed && ` ${t('settings.account.messageTimeNeedsTimezone')}`}</p>
+                  </div>
+                  <button type="button" role="switch" aria-labelledby="account-messageTime" aria-describedby="account-messageTime-help"
+                    aria-checked={Boolean(uiSettings.include_message_time)}
+                    className={`${switchStyles.toggle} ${uiSettings.include_message_time ? switchStyles.toggleActive : ''}`}
+                    disabled={uiSettingsSaving || timezoneSaving || !user?.timezone_confirmed || reads.ui.isPending}
+                    onClick={() => toggleUiSetting('include_message_time')}><span /></button>
                 </div>
               </section>
               <section className={a.security}>
@@ -1863,8 +2045,8 @@ export function SettingsModal({
               <div className={s.panelTitle}>{t('settings.sections.connections')}</div>
               <div className={s.connectionsHelp}>{t('settings.connections.help')}</div>
 
-              {linkStatusLoading ? (
-                <div className={s.promptLoading}>{t('common.loading')}</div>
+              {reads.link.isLoading ? (
+                <Loader>{t('common.loading')}</Loader>
               ) : (
                 <div className={s.connectionCard}>
                   <div className={s.connectionIconWrap}>
@@ -1923,8 +2105,8 @@ export function SettingsModal({
               <div className={s.panelTitle}>{t('settings.sections.prompt')}</div>
               <p className={agentsStyles.intro}>{t('settings.prompt.catalog.help')}</p>
 
-              {promptsLoading ? (
-                <div className={s.promptLoading}>{t('common.loading')}</div>
+              {reads.prompts.isLoading ? (
+                <Loader>{t('common.loading')}</Loader>
               ) : (
                 <div className={promptStyles.workspace}>
                   <PromptCatalog
@@ -2140,15 +2322,17 @@ export function SettingsModal({
                                     onChange={setAiDetail}
                                   />
                                 </div>
-                                <button
+                                {!aiGenerating && <button
                                   className={s.saveBtn}
                                   onClick={handleAiGenerate}
                                   disabled={aiGenerating || !aiInstruction.trim()}
                                   style={{ marginTop: '8px' }}
                                   type="button"
                                 >
-                                  {aiGenerating ? t('settings.prompt.generating') : t('settings.prompt.generate')}
-                                </button>
+                                  {t('settings.prompt.generate')}
+                                </button>}
+
+                                <UtilityGeneration generation={promptGeneration} />
 
                                 {/* Diff preview */}
                                 {aiDiff && (
@@ -2294,7 +2478,7 @@ export function SettingsModal({
                   </div>
                   <div className={s.dataImportActions}>
                     <button className={s.cancelBtn} type="button" onClick={() => personaImportInputRef.current?.click()} disabled={personaImportReading || personaImporting}>
-                      {personaImportReading ? t('common.loading') : t('settings.data.personas.button')}
+                      {personaImportReading ? <Loader inline>{t('common.loading')}</Loader> : t('settings.data.personas.button')}
                     </button>
                     <input
                       ref={personaImportInputRef}
@@ -2320,7 +2504,7 @@ export function SettingsModal({
                   </div>
                   <div className={s.dataImportActions}>
                     <button className={s.cancelBtn} type="button" onClick={() => sillyTavernChatInputRef.current?.click()} disabled={sillyTavernChatsReading || sillyTavernChatsImporting}>
-                      {sillyTavernChatsReading ? t('common.loading') : t('settings.data.chats.button')}
+                      {sillyTavernChatsReading ? <Loader inline>{t('common.loading')}</Loader> : t('settings.data.chats.button')}
                     </button>
                     <input
                       ref={sillyTavernChatInputRef}
@@ -2361,66 +2545,64 @@ export function SettingsModal({
               <div className={s.panelTitle}>{t('settings.sections.voice')}</div>
 
               <WakeWordSettings />
-              <section className={voiceStyles.block}>
-              <h3>{t('settings.voice.recognitionTitle')}</h3>
-              <div className={voiceStyles.grid}>
-              <div className={s.fieldGroup}>
-                <label className={s.fieldLabel}>{t('settings.voice.recognitionSource')}</label>
-                <Select
-                  options={recognitionSourceOptions}
-                  value={recognitionSource}
-                  onChange={handleRecognitionSourceChange}
-                  disabled={transcriptionStatusQuery.isPending}
-                />
-                <div className={s.voiceHint}>{t('settings.voice.recognitionSourceHint')}</div>
-              </div>
-              <div className={s.fieldGroup}>
-                <label className={s.fieldLabel}>{t('settings.voice.recognitionLanguage')}</label>
-                <Select
-                  options={recognitionLanguageOptions}
-                  value={recognitionLanguage}
-                  onChange={handleRecognitionLanguageChange}
-                  placeholder={t('settings.voice.recognitionAuto')}
-                  searchable
-                  maxVisibleItems={6}
-                />
-                <div className={s.voiceHint}>{t('settings.voice.recognitionHint')}</div>
-              </div>
-
-              </div>
-              </section>
+              <DictationSettings />
               <section className={voiceStyles.block}>
               <h3>{t('settings.voice.synthesisTitle')}</h3>
               <div className={voiceStyles.grid}>
 
               <div className={s.fieldGroup}>
                 <label className={s.fieldLabel}>{t('settings.voice.model')}</label>
-                <Select
-                  options={modelOptions}
-                  value={ttsSettings.modelId}
-                  onChange={handleModelChange}
-                  placeholder={t('settings.voice.modelPlaceholder')}
-                  disabled={!piperVoicesReady || !remoteProvidersReady}
-                />
+                <div className={voiceStyles.modelRow}>
+                  <Select
+                    className={voiceStyles.modelSelect}
+                    options={modelOptions}
+                    value={shownTtsModel}
+                    onChange={handleModelChange}
+                    ariaLabel={t('settings.voice.model')}
+                    placeholder={t('settings.voice.modelPlaceholder')}
+                    disabled={modelOptions.length === 0}
+                  />
+                  {selectedLocalVoiceId && !localVoiceUnavailable && (selectedLocalVoice || localVoiceDownloading) && (
+                    <div className={voiceStyles.modelActions}>
+                      {localVoiceDownloading ? <>
+                        <span className={voiceStyles.modelProgress} role="status" aria-label={t('settings.voice.dictationDownloading')}>
+                          {localVoicePercent === null ? '…' : `${localVoicePercent}%`}
+                        </span>
+                        <ModelActionButton icon="close" label={t('settings.voice.dictationCancelDownload')}
+                          disabled={!selectedLocalVoice?.downloading || localVoiceManaging}
+                          onClick={() => localVoicePackage.mutate({ action: 'cancel', modelId: selectedLocalVoiceId })} />
+                      </> : localVoiceInstalled ? <>
+                        {localVoicePreview && <ModelActionButton icon="check" label={t('settings.voice.dictationUseModel')}
+                          onClick={() => applyTtsModel(selectedLocalVoiceId)} />}
+                        {!selectedLocalVoice?.bundled && <ModelActionButton icon="trash" label={t('settings.voice.dictationRemoveDownload')}
+                          disabled={localVoiceManaging} onClick={() => localVoicePackage.mutate({ action: 'remove', modelId: selectedLocalVoiceId })} />}
+                      </> : (
+                        <ModelActionButton icon="download" caption={localVoiceSize ?? undefined}
+                          label={localVoiceSize ? t('settings.voice.dictationDownloadWithSize', { size: localVoiceSize }) : t('settings.voice.dictationDownload')}
+                          disabled={localVoiceManaging}
+                          onClick={() => localVoicePackage.mutate({ action: 'install', modelId: selectedLocalVoiceId, activeAtStart: getTtsSettings().modelId })} />
+                      )}
+                    </div>
+                  )}
+                </div>
+                {selectedLocalVoiceId && (
+                  <div className={voiceStyles.hint}>
+                    {localVoicePreview && ttsSettings.modelId !== localVoicePreview
+                      ? t('settings.voice.dictationCurrentlyUsing', { model: ttsModels.find(model => model.id === ttsSettings.modelId)?.name ?? ttsSettings.modelId })
+                      : t(localVoiceUnavailable ? 'settings.voice.dictationRuntimeUnavailable' : 'settings.voice.localVoicePackageHint')}
+                  </div>
+                )}
+                {selectedLocalVoiceId && localVoiceStatus?.isError && !selectedLocalVoice && (
+                  <div className={voiceStyles.hint} role="status">{t('settings.voice.dictationStatusFailed')}</div>
+                )}
               </div>
 
-              <div className={s.fieldGroup}>
+              {currentVoiceSelectable && <div className={s.fieldGroup} style={{gridColumn:'1 / -1'}}>
                 <label className={s.fieldLabel}>{t('settings.sections.voice')}</label>
-                <div className={s.voiceRow}>
-                  <div className={s.voiceSelect}>
-                    {selectedVoiceListLoading ? (
-                      <div style={{ color: 'var(--text-muted)', fontSize: 'calc(13px * var(--appearance-ui-scale, 1))', padding: 'calc(8px * var(--appearance-density, 1)) 0' }}>{t('settings.voice.loadingVoices')}</div>
-                    ) : (
-                      <Select
-                        options={voiceOptions}
-                        value={ttsSettings.voiceId}
-                        onChange={handleVoiceChange}
-                        placeholder={t('settings.voice.voicePlaceholder')}
-                        searchable
-                        maxVisibleItems={6}
-                      />
-                    )}
-                  </div>
+                {selectedVoiceListLoading ? (
+                  <p className={voiceStyles.hint}><Loader inline>{t('settings.voice.loadingVoices')}</Loader></p>
+                ) : <TtsVoicePicker key={ttsSettings.modelId}
+                  voices={getVoicesForModel(ttsSettings.modelId)} value={ttsSettings.voiceId} onChange={handleVoiceChange}>
                   <button
                     className={`${s.previewBtn} ${previewPlaying ? s.previewBtnPlaying : ''}`}
                     onClick={handlePreview}
@@ -2433,8 +2615,41 @@ export function SettingsModal({
                       <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
                     </svg>
                   </button>
+                </TtsVoicePicker>}
+              </div>}
+
+              {supportsParallelSpeech(ttsSettings.modelId) && (
+                <div className={s.fieldGroup} style={{ gridColumn: '1 / -1' }}>
+                  <div className={settingsRows.row}>
+                    <div className={settingsRows.text}>
+                      <span id="voice-parallel-label" className={settingsRows.label}>{t('settings.voice.parallelPhrases')}</span>
+                      <p id="voice-parallel-help">{t('settings.voice.parallelPhrasesHelp')}</p>
+                    </div>
+                    <button type="button" role="switch" aria-labelledby="voice-parallel-label" aria-describedby="voice-parallel-help"
+                      aria-checked={ttsSettings.parallelPhrases} className={`${switchStyles.toggle} ${ttsSettings.parallelPhrases ? switchStyles.toggleActive : ''}`}
+                      onClick={() => {
+                        const current = getTtsSettings();
+                        setTtsSettings({ ...current, parallelPhrases: !current.parallelPhrases });
+                      }}><span /></button>
+                  </div>
                 </div>
-              </div>
+              )}
+              {currentVoiceSelectable && isLocalSpeechEngine(ttsSettings.modelId) && (
+                <div className={s.fieldGroup} style={{ gridColumn: '1 / -1' }}>
+                  <div className={settingsRows.row}>
+                    <div className={settingsRows.text}>
+                      <span id="voice-warmup-label" className={settingsRows.label}>{t('settings.voice.warmOnStartup')}</span>
+                      <p id="voice-warmup-help">{t('settings.voice.warmOnStartupHelp')}</p>
+                    </div>
+                    <button type="button" role="switch" aria-labelledby="voice-warmup-label" aria-describedby="voice-warmup-help"
+                      aria-checked={ttsSettings.warmOnStartup} className={`${switchStyles.toggle} ${ttsSettings.warmOnStartup ? switchStyles.toggleActive : ''}`}
+                      onClick={() => {
+                        const current = getTtsSettings();
+                        setTtsSettings({ ...current, warmOnStartup: !current.warmOnStartup });
+                      }}><span /></button>
+                  </div>
+                </div>
+              )}
 
               <div className={s.fieldGroup}>
                 <label className={s.fieldLabel}>{t('settings.voice.speechVolume')}</label>
@@ -2483,6 +2698,7 @@ export function SettingsModal({
           )}
 
           {section === 'mcp' && <McpSettings onAskMcpHelp={onAskMcpHelp} />}
+          {section === 'skills' && <SkillSettings />}
           {section === 'browser' && (
             <BrowserSettings />
           )}
@@ -2516,7 +2732,7 @@ export function SettingsModal({
             <div className={s.panel}>
               <div className={s.panelTitle}>{t('settings.sections.agents')}</div>
               <p className={agentsStyles.intro}>{t('settings.agents.help')}</p>
-              {modelsLoading ? <div className={s.promptLoading}>{t('common.loading')}</div> : <>
+              {modelsLoading ? <Loader>{t('common.loading')}</Loader> : <>
               <SubagentModelSettings
                 models={modelsCatalog}
                 model={subagentModel}
@@ -2531,7 +2747,7 @@ export function SettingsModal({
               </>}
               <h3 className={agentsStyles.heading}>{t('settings.agents.specialists')}</h3>
               <p className={agentsStyles.hint}>{t('settings.agents.specialistsHelp')}</p>
-              {agentCatalogQuery.isLoading && <p className={agentsStyles.hint} role="status">{t('common.loading')}</p>}
+              {!modelsLoading && agentCatalogQuery.isLoading && <Loader>{t('common.loading')}</Loader>}
               {agentCatalogQuery.isError && <div role="alert"><p className={agentsStyles.hint}>{t('settings.agents.catalogFailed')}</p><button className={s.cancelBtn} onClick={() => void agentCatalogQuery.refetch()}>{t('memoryMap.retry')}</button></div>}
               {agentCatalogQuery.isSuccess && <div className={agentsStyles.list}>
                 {agentCatalogQuery.data.agents.length === 0 && <p className={agentsStyles.hint}>{t('settings.agents.empty')}</p>}
@@ -2547,6 +2763,7 @@ export function SettingsModal({
           {section === 'models' && (
             <div className={s.panel}>
               <div className={s.panelTitle}>{t('settings.models.title')}</div>
+              <div className={s.modelDefaults}><AccountModelControls catalog={modelCatalog} /></div>
               <p className={agentsStyles.intro}>{t('settings.models.help')}</p>
               <ModelGenerationSettings models={modelsCatalog} settings={modelSettingsMap} loading={modelsLoading} savingId={modelsSavingId}
                 onDraftChange={(id, settings) => setModelSettingsMap(previous => ({ ...previous, [id]: settings }))}
@@ -2567,66 +2784,98 @@ export function SettingsModal({
             </div>
           )}
 
+          {section === 'widgets' && <WidgetsPanel key={widgetProjectId} initialProjectId={widgetProjectId} onArrange={onClose}/>}
           {section === 'chatLayout' && (
             <div className={s.panel}>
-              <div className={s.panelTitle}>{t('chatLayout.title')}</div>
-              <ChatLayoutPanel layouts={chatLayouts} initialDraft={initialLayoutDraft} onPreview={onLayoutPreview} />
+              <ChatLayoutPanel layouts={chatLayouts} initialProfileId={layoutProfileId} onEdit={onEditLayout} />
             </div>
           )}
+          {section === 'themes' && (
+            <ThemesPanel>
+              <section className={`${settingsRows.group} ${appLayout.colorMode}`}>
+                <h3>{t('settings.app.theme')}</h3>
+                <div className={appLayout.themes} role="group" aria-label={t('settings.app.theme')}>
+                  {themeOptions.map(option => (
+                    <button type="button" key={option.value} aria-pressed={themePreference === option.value}
+                      onClick={() => handleThemeChange(option.value)}>
+                      <span className={appLayout.preview} data-mode={option.value} aria-hidden="true">
+                        <i /><i />
+                        {option.value === 'schedule' && <Icon name="calendar" size={16} />}
+                      </span>
+                      <span>{option.label}</span>
+                    </button>
+                  ))}
+                </div>
+                {themePreference === 'schedule' && (
+                  <>
+                    <div className={appLayout.themeHours}>
+                      {(['light', 'dark'] as const).map(mode => {
+                        const label = t(mode === 'light' ? 'settings.app.themeLightFrom' : 'settings.app.themeDarkFrom');
+                        return (
+                          <div key={mode} className={appLayout.themeTime} role="group" aria-label={label}>
+                            <span className={s.fieldLabel}>{label}</span>
+                            <TimePicker value={themeSchedule[mode]}
+                              hourLabel={t('settings.app.themeHour')}
+                              minuteLabel={t('settings.app.themeMinute')}
+                              onChange={value => {
+                                const next = { ...themeSchedule, [mode]: value };
+                                setThemeScheduleState(next);
+                                saveAppLocalSetting(mode === 'light' ? 'lightFrom' : 'darkFrom', value);
+                              }} />
+                          </div>
+                        );
+                      })}
+                    </div>
+                    <p className={appLayout.hint}>{t('settings.app.themeScheduleHelp')}</p>
+                  </>
+                )}
+              </section>
 
+              <section className={settingsRows.group}>
+                <h3>{t('settings.app.animations.title')}</h3>
+                {(['modalAnimation', 'sendAnimation'] as const).map(field => (
+                  <div key={field} className={[settingsRows.row, appLayout.animationRow].join(' ')} data-settings-field={field}>
+                    <span className={settingsRows.label}>{t(APP_SETTING_KEYS[field])}</span>
+                    <SegmentedControl accent label={t(APP_SETTING_KEYS[field])} value={animations[field]}
+                      options={animationOptions(field, t)} onChange={value => {
+                        try { saveAppLocalSetting(field, value); }
+                        catch { toast.error(t('settings.toasts.saveSettingFailed')); }
+                      }} />
+                  </div>
+                ))}
+              </section>
+
+              <AppearancePanel initialDraft={profileDraft?.shell ? undefined : profileDraft}
+                onImportOther={openImportedProfile} onShellPreview={onAppearancePreview} />
+            </ThemesPanel>
+          )}
+          {section === 'shells' && (
+            <ThemesPanel key="shells">
+              <div className={s.panelTitle}>{t('settings.sections.shells')}</div>
+              <AppearancePanel shells initialDraft={profileDraft?.shell ? profileDraft : undefined}
+                onImportOther={openImportedProfile} onShellPreview={onAppearancePreview} />
+              <ThemePackagesSetting />
+              <ThemeEffectsControls />
+            </ThemesPanel>
+          )}
           {section === 'app' && (
             <div className={s.panel}>
               <div className={s.panelTitle}>{t('settings.sections.app')}</div>
+              {window.electronAPI?.platform === 'win32' && <WindowsStartupSetting />}
               <section className={settingsRows.group}>
-                <h3>{t('settings.app.layout.appearance')}</h3>
+                <h3>{t('chatLayout.groups.interface')}</h3>
 
                 <div className={s.fieldGroup}>
                   <label className={s.fieldLabel}>{t('settings.app.interfaceLanguage')}</label>
                   <Select
                     options={languageOptions}
                     value={languagePreference}
+                    disabled={languageSaving}
                     onChange={handleLanguagePreferenceChange}
                     placeholder={t('settings.language.system')}
                   />
                 </div>
 
-                <div className={s.fieldGroup}>
-                  <label className={s.fieldLabel}>{t('settings.app.theme')}</label>
-                  <div className={appLayout.themes} role="group" aria-label={t('settings.app.theme')}>
-                    {themeOptions.map(option => (
-                      <button type="button" key={option.value} aria-pressed={themePreference === option.value}
-                        onClick={() => handleThemeChange(option.value)}>
-                        <span className={appLayout.preview} data-mode={option.value} aria-hidden="true"><i /><i /></span>
-                        <span>{option.label}</span>
-                      </button>
-                    ))}
-                  </div>
-                  {themePreference === 'schedule' && (
-                    <>
-                      <div className={appLayout.themeHours}>
-                        {(['light', 'dark'] as const).map(mode => {
-                          const label = t(mode === 'light' ? 'settings.app.themeLightFrom' : 'settings.app.themeDarkFrom');
-                          return (
-                            <div key={mode} className={appLayout.themeTime} role="group" aria-label={label}>
-                              <span className={s.fieldLabel}>{label}</span>
-                              <TimePicker value={themeSchedule[mode]}
-                                hourLabel={t('settings.app.themeHour')}
-                                minuteLabel={t('settings.app.themeMinute')}
-                                onChange={value => {
-                                  const next = { ...themeSchedule, [mode]: value };
-                                  setThemeScheduleState(next);
-                                  setThemeSchedule(next);
-                                }} />
-                            </div>
-                          );
-                        })}
-                      </div>
-                      <p className={appLayout.hint}>{t('settings.app.themeScheduleHelp')}</p>
-                    </>
-                  )}
-                </div>
-
-                <AppearancePanel />
                 <div className={s.fieldGroup}>
                   <label className={s.fieldLabel}>{t('settings.app.zoom')}</label>
                   <div className={s.zoomControl}>
@@ -2686,7 +2935,7 @@ export function SettingsModal({
                   </div>
                   <button type="button" role="switch" aria-labelledby="app-showTokens" aria-checked={uiSettings.show_tokens !== false}
                     className={`${switchStyles.toggle} ${uiSettings.show_tokens !== false ? switchStyles.toggleActive : ''}`}
-                    disabled={uiSettingsSaving} onClick={handleToggleShowTokens}><span /></button>
+                    disabled={uiSettingsSaving} onClick={() => toggleUiSetting('show_tokens')}><span /></button>
                 </div>
 
                 <div className={settingsRows.row}>
@@ -2696,7 +2945,7 @@ export function SettingsModal({
                   </div>
                   <button type="button" role="switch" aria-labelledby="app-diceMode" aria-checked={Boolean(uiSettings.dice_roll_enabled)}
                     className={`${switchStyles.toggle} ${Boolean(uiSettings.dice_roll_enabled) ? switchStyles.toggleActive : ''}`}
-                    disabled={uiSettingsSaving} onClick={handleToggleDiceRoll}><span /></button>
+                    disabled={uiSettingsSaving} onClick={() => toggleUiSetting('dice_roll_enabled')}><span /></button>
                 </div>
               </section>
             </div>
@@ -2823,6 +3072,7 @@ export function SettingsModal({
           )}
             </div>
           </div>
+        </motion.div>
         </div>
       </motion.div>
 

@@ -1,134 +1,11 @@
+import { backdropVariants, modalContentVariants, modalVariants } from '../lib/dialog-motion';
 import React, { useRef, useState } from 'react';
-import { motion } from 'framer-motion';
+import { motion, useIsPresent } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
-import { prepareImageForUpload } from '../lib/imageCompression';
+import { prepareAttachmentFiles, ALLOWED_IMAGE_FORMATS, IMAGE_FORMAT_LABELS, ALLOWED_DOC_EXTENSIONS, formatSize, type ImageItem, type DocumentItem } from '../lib/attachment-files';
+export { prepareAttachmentFiles } from '../lib/attachment-files';
+export type { ImageItem, DocumentItem, AttachmentProcessingError } from '../lib/attachment-files';
 import s from './AttachModal.module.scss';
-
-/* ── Image config ── */
-const ALLOWED_IMAGE_FORMATS: string[] = (() => {
-  const raw = import.meta.env.VITE_ALLOWED_IMAGE_FORMATS || '';
-  if (!raw.trim()) {
-    return ['image/png', 'image/jpeg', 'image/webp'];
-  }
-  return raw.split(',').map((f: string) => f.trim()).filter(Boolean);
-})();
-
-const MIME_TO_EXT: Record<string, string> = {
-  'image/png': 'PNG',
-  'image/jpeg': 'JPEG',
-  'image/webp': 'WebP',
-  'image/gif': 'GIF',
-  'image/bmp': 'BMP',
-  'image/svg+xml': 'SVG',
-  'image/avif': 'AVIF',
-  'image/tiff': 'TIFF',
-};
-
-const IMAGE_FORMAT_LABELS: string = ALLOWED_IMAGE_FORMATS
-  .map((mime) => MIME_TO_EXT[mime] || mime.split('/')[1]?.toUpperCase() || mime)
-  .join(', ');
-
-/* ── Document config ── */
-const ALLOWED_DOC_EXTENSIONS = [
-  'txt', 'md', 'markdown', 'json', 'csv', 'tsv', 'log', 'xml',
-  'yaml', 'yml', 'ini', 'toml', 'env', 'conf', 'cfg',
-  'py', 'js', 'mjs', 'ts', 'tsx', 'jsx', 'go', 'rs', 'java',
-  'c', 'cpp', 'cc', 'h', 'hpp', 'cs', 'rb', 'php', 'pl', 'lua',
-  'sh', 'bash', 'zsh', 'fish', 'bat', 'ps1',
-  'sql', 'graphql', 'gql',
-  'html', 'htm', 'css', 'scss', 'sass', 'less',
-  'rtf', 'docx', 'pdf', 'xlsx',
-];
-
-const MAX_DOC_SIZE = 5 * 1024 * 1024; // 5 MB
-
-/* ── Types ── */
-export type ImageItem = {
-  file: File;
-  preview: string;
-  base64: string;
-  mime_type: string;
-  size_bytes: number;
-};
-
-export type DocumentItem = {
-  file: File;
-  base64: string;
-  filename: string;
-  size_bytes: number;
-};
-
-export type AttachmentProcessingError = {
-  key: string;
-  values?: Record<string, string | number>;
-};
-
-export async function prepareAttachmentFiles(
-  files: FileList | File[],
-  options: {
-    currentImageCount: number;
-    maxImageCount: number;
-    currentImageBytes: number;
-    maxTotalImageBytes: number;
-  },
-): Promise<{
-  images: ImageItem[];
-  documents: DocumentItem[];
-  error?: AttachmentProcessingError;
-}> {
-  const images: ImageItem[] = [];
-  const documents: DocumentItem[] = [];
-  let error: AttachmentProcessingError | undefined;
-
-  for (const file of Array.from(files)) {
-    if (ALLOWED_IMAGE_FORMATS.includes(file.type)) {
-      if (options.currentImageCount + images.length >= options.maxImageCount) {
-        error = { key: 'attach.error.imageLimit', values: { count: options.maxImageCount } };
-        break;
-      }
-      try {
-        const prepared = await prepareImageForUpload(file);
-        const pendingBytes = images.reduce((sum, image) => sum + image.size_bytes, 0);
-        if (options.currentImageBytes + pendingBytes + prepared.size_bytes > options.maxTotalImageBytes) {
-          URL.revokeObjectURL(prepared.preview);
-          error = {
-            key: 'attach.error.imageTotalTooLarge',
-            values: { size: formatSize(options.maxTotalImageBytes) },
-          };
-          continue;
-        }
-        images.push(prepared);
-      } catch {
-        error = { key: 'attach.error.imagePrepare', values: { name: file.name } };
-      }
-      continue;
-    }
-
-    const ext = getExt(file.name);
-    if (ALLOWED_DOC_EXTENSIONS.includes(ext)) {
-      if (file.size > MAX_DOC_SIZE) {
-        error = { key: 'attach.error.documentTooLarge', values: { name: file.name } };
-        continue;
-      }
-      try {
-        const base64 = await fileToBase64(file);
-        documents.push({
-          file,
-          base64: base64.split(',')[1] || base64,
-          filename: file.name,
-          size_bytes: file.size,
-        });
-      } catch {
-        error = { key: 'attach.error.read', values: { name: file.name } };
-      }
-      continue;
-    }
-
-    error = { key: 'attach.error.unsupported', values: { name: file.name } };
-  }
-
-  return { images, documents, error };
-}
 
 type Props = {
   onClose: () => void;
@@ -139,30 +16,6 @@ type Props = {
   maxTotalImageBytes: number;
 };
 
-const overlayVariants = {
-  hidden: { opacity: 0 },
-  visible: { opacity: 1 },
-  exit: { opacity: 0 },
-};
-
-const modalVariants = {
-  hidden: { opacity: 0, y: 16 },
-  visible: { opacity: 1, y: 0, transition: { duration: 0.2, ease: 'easeOut' as const } },
-  exit: { opacity: 0, y: 16, transition: { duration: 0.15 } },
-};
-
-function formatSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-function getExt(name: string): string {
-  const dot = name.lastIndexOf('.');
-  if (dot < 0 || dot === name.length - 1) return '';
-  return name.slice(dot + 1).toLowerCase();
-}
-
 export function AttachModal({
   onClose,
   onAttach,
@@ -172,6 +25,7 @@ export function AttachModal({
   maxTotalImageBytes,
 }: Props) {
   const { t } = useTranslation();
+  const present = useIsPresent();
   const [images, setImages] = useState<ImageItem[]>([]);
   const [documents, setDocuments] = useState<DocumentItem[]>([]);
   const [dragOver, setDragOver] = useState(false);
@@ -196,7 +50,7 @@ export function AttachModal({
       setDocuments((prev) => [...prev, ...result.documents]);
     }
     if (result.error) {
-      setError(t(result.error.key, result.error.values));
+      setError(t(result.error.key, result.error.values ?? {}));
     }
   };
 
@@ -210,6 +64,8 @@ export function AttachModal({
 
   const handleDragOver = (e: React.DragEvent) => {
     e.preventDefault();
+    if (!e.dataTransfer.types.includes('Files')) return;
+    e.dataTransfer.dropEffect = 'copy';
     setDragOver(true);
   };
 
@@ -258,8 +114,9 @@ export function AttachModal({
   return (
     <motion.div
       className={s.overlay}
+      style={{ pointerEvents: present ? undefined : 'none' }}
       onClick={onClose}
-      variants={overlayVariants}
+      variants={backdropVariants}
       initial="hidden"
       animate="visible"
       exit="exit"
@@ -272,7 +129,7 @@ export function AttachModal({
           animate="visible"
           exit="exit"
         >
-          <button className={s.closeBtn} onClick={onClose}>
+          <button className={s.closeBtn} aria-label={t('common.close')} onClick={onClose}>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" strokeWidth="2" strokeLinecap="round">
               <line x1="18" y1="6" x2="6" y2="18" />
               <line x1="6" y1="6" x2="18" y2="18" />
@@ -281,19 +138,21 @@ export function AttachModal({
 
           <h2 className={s.title}>{t('attach.title')}</h2>
 
-          <div
+          <motion.button
+            variants={modalContentVariants}
+            type="button"
             className={s.dropZone}
-            style={dragOver ? { opacity: 0.6, borderColor: 'var(--accent)', backgroundColor: 'var(--bg-input)' } : undefined}
+            data-dragging={dragOver}
             onClick={() => fileInputRef.current?.click()}
             onDrop={handleDrop}
             onDragOver={handleDragOver}
             onDragLeave={handleDragLeave}
           >
-            <div className={s.dropIcon}>
+            <span className={s.dropIcon}>
               <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48" />
               </svg>
-            </div>
+            </span>
             <span className={s.dropText}>{t('attach.drop')}</span>
             <span className={s.dropHint}>
               {t('attach.imageHint', {
@@ -304,7 +163,7 @@ export function AttachModal({
             <span className={s.dropHint}>
               {t('attach.documentHint')}
             </span>
-          </div>
+          </motion.button>
 
           <input
             ref={fileInputRef}
@@ -315,13 +174,13 @@ export function AttachModal({
             onChange={handleFileChange}
           />
 
-          {error && <p className={s.errorText}>{error}</p>}
+          {error && <p role="alert" className={s.errorText}>{error}</p>}
 
           {/* Image previews */}
           {images.length > 0 && (
             <div className={s.previews}>
               {images.map((img, i) => (
-                <div key={`img-${i}`} className={s.previewItem}>
+                <div key={img.preview} className={s.previewItem}>
                   <img className={s.previewImg} src={img.preview} alt="" />
                   <button className={s.previewRemove} onClick={() => handleRemoveImage(i)}>
                     &times;
@@ -363,13 +222,4 @@ export function AttachModal({
         </motion.div>
       </motion.div>
   );
-}
-
-function fileToBase64(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(reader.result as string);
-    reader.onerror = reject;
-    reader.readAsDataURL(file);
-  });
 }

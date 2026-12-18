@@ -94,6 +94,7 @@ export type NewspaperRunDto = {
   user_id: number;
   status: NewspaperRunStatus;
   phase: string;
+  log_deferred?: boolean;
   draft: unknown;
   editor_trace: unknown;
   issue_id: number | null;
@@ -181,6 +182,7 @@ export type MessageAttachment = {
 
 export type MessageAudio = {
   source_text?: string;
+  language?: string;
   url: string;
   tts_type: string;
   voice_id: string;
@@ -206,12 +208,14 @@ export type TokenUsageCall = NormalizedTokenUsage & {
 };
 
 export type MessageUsage = {
+  generation_interrupted?: boolean;
+  conversation_interrupted?: { heard_text: string };
   intuition?: import('./services/intuition.js').IntuitionSnapshot | null;
   latest: NormalizedTokenUsage;
   aggregate: NormalizedTokenUsage;
   calls: TokenUsageCall[];
-  context_estimate_tokens?: number;
-  context_local_tokens?: number;
+  /** Measurements of this MAIN model exchange. Auxiliary calls have separate windows. */
+  context_window?: { epoch:string; beforeTokens:number; afterTokens:number };
   /** Generation performance (computed locally, providers don't report it). */
   perf?: {
     /** ms from sending the first request to the first token (TTFT). */
@@ -335,11 +339,15 @@ export type GeneratedImage = {
 };
 
 export type AiSendResult = {
+  connection_error?: string;
   task_result?: import('./services/task-completion.js').TaskCompletion;
   task_trace?: unknown[];
   reply_text: string;
   /** Final assistant text only, excluding intermediate tool-call narration. */
   final_reply_text?: string;
+  /** Transient delivery hints for the live player, never part of chat history. */
+  speech_text?: string;
+  speech_intermediates?: string[];
   user_only?: boolean;
   reasoning_content?: string | null;
   intermediate_messages?: string[];
@@ -393,6 +401,7 @@ export type AiSendResult = {
   model_name?: string | null;
   provider_name?: string | null;
   message_usage?: MessageUsage | null;
+  message_variants?: MessageDto[];
   variant_index?: number;
   variant_count?: number;
   /** Результат броска d20 (1..20) в режиме Dice Roll Mode, иначе отсутствует. */
@@ -409,7 +418,7 @@ export type DisplayStatePayload = {
 };
 
 export type DesktopActionPayload = {
-  action: 'open_widget' | 'close_widget' | 'set_widget_data' | 'open_note' | 'read_widget_state' | 'toggle_panel' | 'execute_macro' | 'suggest_macro' | 'suggest_appearance' | 'suggest_chat_layout' | 'devops_confirmation' | 'mcp_confirmation' | 'pc_command_confirmation' | 'confirmation_resolved' | 'browser_action_confirmation' | 'browser_action_confirmation_resolved' | 'browser_download_confirmation' | 'browser_download_confirmation_resolved' | 'file_action_confirmation' | 'edit_file_lines_confirmation' | 'email_confirmation' | 'suggest_devops_runbook' | 'suggest_server_creds_update' | 'chat_title_update' | 'webcam_capture_confirmation' | 'suggest_chat_link';
+  action: 'open_widget' | 'close_widget' | 'set_widget_data' | 'open_note' | 'read_widget_state' | 'toggle_panel' | 'execute_macro' | 'suggest_macro' | 'suggest_appearance' | 'suggest_widget' | 'suggest_chat_layout' | 'devops_confirmation' | 'mcp_confirmation' | 'pc_command_confirmation' | 'confirmation_resolved' | 'browser_action_confirmation' | 'browser_action_confirmation_resolved' | 'browser_download_confirmation' | 'browser_download_confirmation_resolved' | 'file_action_confirmation' | 'edit_file_lines_confirmation' | 'email_confirmation' | 'suggest_devops_runbook' | 'suggest_server_creds_update' | 'chat_title_update' | 'screen_capture_confirmation' | 'webcam_capture_confirmation' | 'suggest_chat_link';
   target?: 'notebook' | string;
   value?: unknown;
 };

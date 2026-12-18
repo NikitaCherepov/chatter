@@ -1,4 +1,5 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { useToolViewport } from '../lib/use-tool-viewport';
 import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
 import s from './BrowserTool.module.scss';
@@ -21,21 +22,9 @@ const EMPTY_STATE: BrowserState = {
   visible: false,
 };
 
-function getBounds(element: HTMLElement) {
-  const rect = element.getBoundingClientRect();
-  return {
-    x: Math.round(rect.x),
-    y: Math.round(rect.y),
-    width: Math.max(1, Math.round(rect.width)),
-    height: Math.max(1, Math.round(rect.height)),
-  };
-}
-
 export function YouTubeMusicTool() {
   const { t } = useTranslation();
-  const viewportRef = useRef<HTMLDivElement | null>(null);
-  const ownerIdRef = useRef(`youtube-music-tool-${crypto.randomUUID()}`);
-  const lastBoundsRef = useRef('');
+  const viewportRef = useToolViewport('youtube-music');
   const [state, setState] = useState<BrowserState>(EMPTY_STATE);
 
   useEffect(() => {
@@ -43,34 +32,6 @@ export function YouTubeMusicTool() {
     const unsubscribe = api.onYouTubeMusicState(setState);
     api.youtubeMusicGetState().then(setState).catch(() => {});
     return unsubscribe;
-  }, []);
-
-  useLayoutEffect(() => {
-    const api = window.electronAPI;
-    let frame = 0;
-    let disposed = false;
-
-    const syncBounds = () => {
-      if (disposed) return;
-      const element = viewportRef.current;
-      if (element) {
-        const bounds = getBounds(element);
-        const key = `${bounds.x}:${bounds.y}:${bounds.width}:${bounds.height}:${window.devicePixelRatio}`;
-        if (key !== lastBoundsRef.current) {
-          lastBoundsRef.current = key;
-          void api.youtubeMusicSetVisible({ visible: true, ownerId: ownerIdRef.current, bounds }).catch(console.error);
-        }
-      }
-      frame = requestAnimationFrame(syncBounds);
-    };
-
-    frame = requestAnimationFrame(syncBounds);
-    return () => {
-      disposed = true;
-      cancelAnimationFrame(frame);
-      lastBoundsRef.current = '';
-      void api.youtubeMusicSetVisible({ visible: false, ownerId: ownerIdRef.current }).catch(console.error);
-    };
   }, []);
 
   const run = async (action: 'back' | 'forward' | 'reload' | 'open') => {

@@ -1,3 +1,4 @@
+import { Loader } from './Loader';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type * as api from '../lib/api';
@@ -36,7 +37,7 @@ export function ModelGenerationSettings({ models, settings, loading, savingId, o
     <input type="search" className={`${shared.fieldInput} ${s.search}`} value={query}
       placeholder={t('settings.models.search')} aria-label={t('settings.models.search')}
       onChange={event => setQuery(event.target.value)} />
-    {loading ? <div className={shared.promptLoading}>{t('common.loading')}</div>
+    {loading ? <Loader>{t('common.loading')}</Loader>
       : models.length === 0 ? <p className={s.hint}>{t('settings.models.empty')}</p>
       : visible.length === 0 ? <p className={s.hint}>{t('settings.models.noResults')}</p>
       : <div className={s.models}>{visible.map(model => {

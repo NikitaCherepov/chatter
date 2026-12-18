@@ -3,11 +3,12 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const {
   searchSettings,
+  desktopSettingsFieldEntries,
   normalizeSettingsSearch,
   SETTINGS_GROUPS,
   settingsSectionKey,
 } = require('../src/renderer/lib/settings-navigation.ts');
-const fields = require('../src/renderer/lib/settings-search-entries.json');
+const fields = desktopSettingsFieldEntries(false);
 const en = require('../src/renderer/i18n/locales/en/translation.json');
 const ru = require('../src/renderer/i18n/locales/ru/translation.json');
 const translate = (data: any) => (key: string) =>
@@ -23,6 +24,7 @@ const sections = SETTINGS_GROUPS.flatMap((group: any) => group.sections);
 assert.equal(new Set(sections).size, sections.length);
 assert(SETTINGS_GROUPS.find((g: any) => g.id === 'profile').sections.includes('limits'));
 assert(SETTINGS_GROUPS.find((g: any) => g.id === 'ai').sections.includes('restrictions'));
+assert(SETTINGS_GROUPS.find((g: any) => g.id === 'automation').sections.includes('skills'));
 assert(!SETTINGS_GROUPS.find((g: any) => g.id === 'access').sections.includes('restrictions'));
 assert.deepEqual(SETTINGS_GROUPS.find((g: any) => g.id === 'profile').sections.slice(0, 3), ['account', 'personas', 'memory']);
 assert.equal(find('горячая память').find((item: any) => item.key === 'settings.account.personas.coreMemory')?.section, 'personas');
@@ -32,7 +34,26 @@ assert.equal(find('модель субагентов').find((item: any) => item.
 assert.equal(find('квоты').find((item: any) => item.key === 'quota.title')?.section, 'limits');
 
 assert.equal(find('компоновка')[0]?.section, 'chatLayout');
+assert.equal(find('панель инструментов')[0]?.key, 'chatLayout.fields.tools');
+assert.equal(find('сайдбар')[0]?.section, 'chatLayout');
+assert.equal(find('вкладки сверху')[0]?.key, 'chatLayout.fields.chatSide');
+assert.equal(find('ширина списка чатов')[0]?.key, 'chatLayout.width');
+assert.equal(find('side rail', en)[0]?.key, 'chatLayout.fields.tools');
+assert.equal(find('внешний вид')[0]?.section, 'themes');
+assert.equal(find('с перелётом')[0]?.section, 'themes');
+assert.equal(find('из центра')[0]?.section, 'themes');
+assert.equal(find('оболочки')[0]?.section, 'shells');
+assert.equal(find('дополнительные библиотеки')[0]?.section, 'shells');
+assert.equal(find('shells', en)[0]?.section, 'shells');
 assert.equal(find('chat layout', en)[0]?.section, 'chatLayout');
+assert.equal(find('темы')[0]?.section, 'themes');
+assert.equal(find('SKILL.md')[0]?.section, 'skills');
+assert.equal(find('Codex', en)[0]?.section, 'skills');
+assert.equal(find('по расписанию').find((item: any) => item.key === 'settings.app.theme')?.section, 'themes');
+assert.equal(find('импорт оформления').find((item: any) => item.key === 'appearance.title')?.section, 'themes');
+assert.equal(find('темы')[0]?.section, 'themes');
+assert.equal(find('по расписанию').find((item: any) => item.key === 'settings.app.theme')?.section, 'themes');
+assert.equal(find('импорт оформления').find((item: any) => item.key === 'appearance.title')?.section, 'themes');
 assert.equal(find('масштаб')[0].key, 'settings.app.zoom');
 assert.equal(find('scale', en)[0].key, 'settings.app.zoom');
 assert.equal(find('Whisper', en)[0].key, 'settings.voice.recognitionSource');

@@ -2,6 +2,7 @@ import { getResolvedTheme } from './theme';
 import { appearanceColors, materialColors } from './appearance-colors';
 import {
   DEFAULT_APPEARANCE,
+  APPEARANCE_MOTION_PRESETS,
   appearanceMotionValues,
   type AppearanceMotion,
   parseAppearanceProfile,
@@ -12,12 +13,19 @@ import {
 export const APPEARANCE_CHANGE_EVENT = 'chatter-appearance-change';
 export const APPEARANCE_STYLE_EVENT = 'chatter-appearance-style';
 let settings: AppearanceSettings = DEFAULT_APPEARANCE;
-let preview: AppearanceProfile | null = null;
+let nativeProfile: AppearanceProfile | null = null;
+let shellHidden = false;
+let preview: { profile: AppearanceProfile; draft?: string; error?: string; runtimeError?:string } | null = null;
 let imageUrl = (url: string) => url;
 const subscribers = new Set<() => void>();
 const applied = new Set<string>();
 let measuredSignature = '';
-export const getAppearancePreview = () => preview;
+export const getAppearancePreview = () => preview?.profile ?? null;
+export const getAppearancePreviewDraft = () => preview?.draft;
+export const getAppearancePreviewError = () => preview?.error || preview?.runtimeError || '';
+export function setAppearancePreviewError(error: string,source:'validation'|'runtime'='validation') {
+  if (preview) { preview = { ...preview, [source==='runtime'?'runtimeError':'error']:error }; for (const fn of subscribers) fn(); }
+}
 export const subscribeAppearancePreview = (fn: () => void) => {
   subscribers.add(fn);
   return () => {
@@ -25,12 +33,22 @@ export const subscribeAppearancePreview = (fn: () => void) => {
   };
 };
 export const currentAppearance = () =>
-  preview ?? settings.profiles.find((p) => p.id === settings.activeId) ?? null;
+  preview?.profile ?? settings.profiles.find((p) => p.id === settings.activeId) ?? null;
+// Keep the shell mounted for quick return, but style the native chat independently.
+export const visibleAppearance = () => shellHidden && !preview ? nativeProfile : currentAppearance();
+export function setShellHidden(hidden: boolean) {
+  if (shellHidden === hidden) return;
+  shellHidden = hidden;
+  refreshAppearance();
+}
 export function refreshAppearance() {
   const root = document.documentElement;
   for (const key of applied) root.style.removeProperty(key);
   applied.clear();
-  const profile = currentAppearance();
+  const profile = visibleAppearance();
+  const mode = getResolvedTheme();
+  const styles = document.head.querySelector('style#native-appearance-styles');
+  if (!profile?.styles && !profile?.fonts) styles?.remove();
   if (!profile) {
     delete root.dataset.appearance;
     delete root.dataset.appearancePanels;
@@ -44,7 +62,13 @@ export function refreshAppearance() {
     return;
   }
   root.dataset.appearance = profile.id;
-  const colors = appearanceColors(profile, getResolvedTheme(), imageUrl);
+  const colors = appearanceColors(profile, mode, imageUrl);
+  if (profile.styles || profile.fonts) {
+    const sheet = styles ?? document.createElement('style');
+    sheet.id = 'native-appearance-styles';
+    if (sheet.textContent !== colors.css) sheet.textContent = colors.css;
+    if (!styles) document.head.append(sheet);
+  }
   const set = (key: string, value: string | number) => {
     root.style.setProperty(key, String(value));
     applied.add(key);
@@ -52,7 +76,7 @@ export function refreshAppearance() {
   for (const [key, value] of Object.entries(colors.shell)) set(key, value);
   for (const [key, value] of Object.entries(colors.chat))
     set('--appearance-chat-' + key.slice(2), value);
-  const palette = profile[getResolvedTheme()];
+  const palette = profile[mode];
   const panelMaterial = profile.materials?.panels;
   if (palette.surface || panelMaterial) {
     root.dataset.appearancePanels = 'custom';
@@ -80,9 +104,9 @@ export function refreshAppearance() {
     set('--material-' + region + '-radius', (result.radius ?? profile.geometry.radius) + 'px');
   }
   const t = profile.typography;
-  set('--appearance-ui-font', JSON.stringify(t.uiFont) + ', system-ui, sans-serif');
-  set('--appearance-message-font', JSON.stringify(t.messageFont) + ', system-ui, sans-serif');
-  set('--appearance-code-font', JSON.stringify(t.codeFont) + ', monospace');
+  set('--appearance-ui-font', colors.fontFamily(t.uiFont) + ', system-ui, sans-serif');
+  set('--appearance-message-font', colors.fontFamily(t.messageFont) + ', system-ui, sans-serif');
+  set('--appearance-code-font', colors.fontFamily(t.codeFont) + ', monospace');
   set('--appearance-ui-scale', t.uiSize / 14);
   set('--appearance-message-size', t.messageSize + 'px');
   set('--appearance-code-size', t.codeSize + 'px');
@@ -93,7 +117,7 @@ export function refreshAppearance() {
   set('--appearance-chat-background', colors.background);
   set('--appearance-chat-position', b.position);
   window.dispatchEvent(new Event(APPEARANCE_STYLE_EVENT));
-  const signature = JSON.stringify([profile.typography, profile.geometry]);
+  const signature = JSON.stringify([profile.typography, profile.geometry, profile.fonts, profile.styles, profile.styles && mode]);
   if (signature !== measuredSignature) {
     measuredSignature = signature;
     window.dispatchEvent(new Event(APPEARANCE_CHANGE_EVENT));
@@ -102,26 +126,27 @@ export function refreshAppearance() {
 export function configureAppearance(
   value: AppearanceSettings,
   resolveImage: (url: string) => string,
+  baseId?: string | null,
 ) {
   try {
     settings = parseAppearanceSettings(value);
   } catch {
     settings = DEFAULT_APPEARANCE;
   }
+  nativeProfile = settings.profiles.find(p => p.id === baseId && !p.shell) ?? null;
   imageUrl = resolveImage;
   refreshAppearance();
 }
-export function previewAppearance(value: AppearanceProfile | null) {
-  preview = value ? parseAppearanceProfile(value) : null;
+export function previewAppearance(value: AppearanceProfile | null, draft?: string) {
+  preview = value ? { profile: parseAppearanceProfile(value), draft } : null;
   refreshAppearance();
   for (const fn of subscribers) fn();
 }
 export function animateMessageArrival(
   element: HTMLElement,
-  motion: AppearanceMotion | undefined = currentAppearance()?.motion,
+  motion: AppearanceMotion = visibleAppearance()?.motion ?? APPEARANCE_MOTION_PRESETS.slide,
 ) {
   if (
-    !motion ||
     motion.preset === 'none' ||
     !motion.duration ||
     window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -140,6 +165,20 @@ export function animateMessageArrival(
 }
 
 export const APPEARANCE_APPLIED_EVENT = 'chatter-appearance-applied';
+// A successful application may finish while Settings is still covering the shell.
+export const SHELL_RETURN_HINT_EVENT = 'chatter-shell-return-hint';
+type ShellApplication = Pick<AppearanceProfile, 'id' | 'revision'>;
+let pendingShellReturn: ShellApplication | null = null;
+export function queueShellReturnHint(settings: AppearanceSettings) {
+  const profile = settings.profiles.find(item => item.id === settings.activeId);
+  pendingShellReturn = profile?.shell ? { id: profile.id, revision: profile.revision } : null;
+  window.dispatchEvent(new Event(SHELL_RETURN_HINT_EVENT));
+}
+export function takeShellReturnHint(theme: ShellApplication) {
+  if (pendingShellReturn?.id !== theme.id || pendingShellReturn.revision !== theme.revision) return false;
+  pendingShellReturn = null;
+  return true;
+}
 export function finishAppearancePreview(profile: AppearanceProfile) {
   previewAppearance(null);
   window.dispatchEvent(

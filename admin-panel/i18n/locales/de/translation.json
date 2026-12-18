@@ -1019,7 +1019,14 @@
     "revoked": "widerrufen",
     "revoke": "Widerrufen",
     "confirmRevoke": "Schlüssel «{{name}}» widerrufen?",
-    "keyCreated": "Schlüssel erstellt. Der vollständige Wert wird nur jetzt angezeigt.",
+    "keyCreated": "Schlüssel erstellt.",
+    "copyKey": "Schlüssel kopieren",
+    "keyCopied": "Schlüssel kopiert.",
+    "link": "Verbindungslink",
+    "copyFailed": "Wert markieren und manuell kopieren. Die Zwischenablage ist nicht verfügbar.",
+    "unavailable": "Schlüssel nicht verfügbar. Prüfe Status und Serververschlüsselung.",
+    "legacy": "Nach der nächsten Verbindung mit diesem Schlüssel kopierbar.",
+    "noCopy": "Der Server speichert keine Kopie. Sichere den Link beim Erstellen.",
     "keyRevoked": "Schlüssel widerrufen. Darüber ausgestellte JWTs sind nicht mehr gültig.",
     "emptyState": "Noch keine Schlüssel. Der alte Login bleibt verfügbar, bis der erste Schlüssel erstellt wird.",
     "error": "Fehler: {{message}}"
@@ -1077,6 +1084,15 @@
     "webReaderLabel": "Browserless-Seitenaufrufe pro Monat",
     "maxPromptLengthLabel": "Max. Länge benutzerdefinierter Prompts (Zeichen)",
     "maxPromptLengthHint": "0 = benutzerdefinierte Prompts sind für diesen Plan blockiert."
+  },
+  "themes": {
+    "title": "Designs",
+    "subtitle": "Designeinstellungen für alle Nutzer dieses Servers",
+    "sessions": "Netzwerksitzungen",
+    "description": "Wenn diese Option deaktiviert ist, führt der Server keine Spielregeln oder andere Designlogik mehr aus. Der Spielstand bleibt erhalten und die normale Synchronisierung läuft weiter.",
+    "allow": "Serverseitige Designlogik erlauben",
+    "retry": "Einstellung konnte nicht geladen werden. Erneut versuchen",
+    "saveError": "Einstellung konnte nicht gespeichert werden. Bitte erneut versuchen."
   },
   "nav": {
     "overview": "Übersicht",

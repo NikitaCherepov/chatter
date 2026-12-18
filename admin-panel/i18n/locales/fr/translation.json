@@ -1019,7 +1019,14 @@
     "revoked": "révoquée",
     "revoke": "Révoquer",
     "confirmRevoke": "Révoquer la clé «{{name}}» ?",
-    "keyCreated": "Clé créée. La valeur complète n'est affichée que maintenant.",
+    "keyCreated": "Clé créée.",
+    "copyKey": "Copier la clé",
+    "keyCopied": "Clé copiée.",
+    "link": "Lien de connexion",
+    "copyFailed": "Presse-papiers indisponible. Sélectionnez et copiez la valeur manuellement.",
+    "unavailable": "Clé indisponible. Vérifiez son état et le chiffrement du serveur.",
+    "legacy": "Copie possible après la prochaine connexion avec cette clé.",
+    "noCopy": "Le serveur ne garde aucune copie. Enregistrez le lien à la création.",
     "keyRevoked": "Clé révoquée. Les JWT émis via celle-ci ne sont plus valides.",
     "emptyState": "Aucune clé pour l'instant. L'ancienne connexion reste disponible jusqu'à la création de la première clé.",
     "error": "Erreur : {{message}}"
@@ -1077,6 +1084,15 @@
     "webReaderLabel": "Lectures de pages sans navigateur par mois",
     "maxPromptLengthLabel": "Longueur maximale du prompt personnalisé (caractères)",
     "maxPromptLengthHint": "0 = les prompts personnalisés sont bloqués pour ce plan."
+  },
+  "themes": {
+    "title": "Thèmes",
+    "subtitle": "Paramètres des thèmes pour tous les utilisateurs du serveur",
+    "sessions": "Sessions réseau",
+    "description": "Si vous désactivez cette option, le serveur cessera d’exécuter les règles des jeux et les autres fonctions des thèmes. La progression sera conservée et la synchronisation habituelle continuera.",
+    "allow": "Autoriser la logique des thèmes côté serveur",
+    "retry": "Impossible de charger le paramètre. Réessayer",
+    "saveError": "Impossible d’enregistrer le paramètre. Réessayez."
   },
   "nav": {
     "overview": "Aperçu",

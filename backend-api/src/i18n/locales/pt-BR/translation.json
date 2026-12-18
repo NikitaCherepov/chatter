@@ -149,7 +149,7 @@
     "priceSwitchDisabled": "A troca automática de provedor não está configurada. O provedor não foi alterado."
   },
   "models": {
-    "selectionReset": "O modelo selecionado não está mais disponível. O Chatter mudou você para a seleção automática de modelo."
+    "selectionReset": "O modelo selecionado não está mais disponível. A configuração padrão foi restaurada."
   },
   "tasks": {
     "emptyInstruction": "Instrução de IA vazia — a tarefa não foi executada.",

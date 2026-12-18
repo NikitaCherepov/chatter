@@ -14,7 +14,8 @@ const upstream = http.createServer(async (req, res) => {
   const finish = (notify: boolean, message: string) => ({ role: 'assistant', content: '', tool_calls: [{ id: `finish-${turn}`, type: 'function', function: { name: 'finish_task', arguments: JSON.stringify({ notify_user: notify, message }) } }] });
   const message = mode === 'empty-whitelist' ? finish(false, '') : mode === 'missing' ? { role: 'assistant', content: 'Ordinary text is not completion' }
     : turn === 1 ? { role: 'assistant', content: 'Internal checking narration', tool_calls: [{ id: 'clock', type: 'function', function: { name: 'get_user_time', arguments: '{}' } }] }
-    : mode === 'invalid' && turn === 2 ? finish(true, '') : finish(mode === 'notify', mode === 'notify' ? 'Public result' : '');
+    : mode === 'invalid' && turn === 2 ? finish(true, '')
+      : finish(mode === 'notify', mode === 'notify' ? 'Public result' : mode === 'silent-result' ? 'Saved widget result' : '');
   const usage = { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 };
   if (body.stream) {
     res.writeHead(200, { 'Content-Type': 'text/event-stream' });
@@ -62,6 +63,28 @@ try {
   assert.ok(!('question' in directBrowser.function.parameters.properties), 'vision tool schema omits question in the real provider request');
   assert.ok(!('image_mode' in directBrowser.function.parameters.properties), 'vision defaults to direct pixels without a mode selector');
   assert.ok(directBrowser.function.description.includes('PNG pixels directly'));
+  const { runScheduledTask } = await import('../src/services/scheduler.js');
+  const { createTask, getUserTaskById, getTaskResult } = await import('../src/services/tasks.js');
+  const { wsClients } = await import('../src/ws-clients.js');
+  const updates: unknown[] = [];
+  wsClients.set(81, {
+    lastPongAt: Date.now(),
+    ws: { readyState: 1, send: (text: string) => updates.push(JSON.parse(text)) },
+  } as any);
+  db.prepare("UPDATE users SET preferred_model = 'task-model' WHERE id = 81").run();
+  const taskId = createTask(81, Math.floor(Date.now() / 1000), 'ai_instruction',
+    'Save a result every run and do not send a notification.', 'once', null, 0, 'never', 'new_chat', null, true, ['get_user_time']);
+  mode = 'silent-result'; turn = 0;
+  const silent = await runScheduledTask({ ...getUserTaskById(81, taskId)!, user_id: 81 });
+  wsClients.delete(81);
+  assert.equal(silent.ok, true);
+  assert.equal(silent.delivered, false);
+  assert.equal(silent.chatId, null);
+  assert.equal(silent.resultText, 'Saved widget result');
+  assert.equal(getTaskResult(81, taskId)?.last_success?.result_text, 'Saved widget result');
+  assert.deepEqual(updates, [{ type: 'resource_changed', operation: 'get_task_result', params: { task_id: taskId } }]);
+  assert.equal(turn, 2, 'nonempty silent completion is terminal without another request');
+  console.log('PASS actual scheduled producer: silent final result persisted with notify_mode never and only owner invalidation emitted');
   const requestCount = received.length;
   settings.updateModelSettings({ manualModels: [{ ...model, supportsTools: false }] }); ai.refreshConfiguredModels();
   await assert.rejects(() => run([]), /task_model_requires_tools/);

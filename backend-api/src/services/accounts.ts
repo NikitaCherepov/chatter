@@ -237,6 +237,7 @@ const moveSimpleOwnership = (sourceAccountId: number, targetAccountId: number) =
     'pc_commands_policies',
     'telegram_link_codes',
     'mcp_connections',
+    'theme_library',
   ];
 
   for (const table of tables) {

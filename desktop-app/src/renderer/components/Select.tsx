@@ -1,5 +1,7 @@
-import React, { useState, useRef, useEffect, useLayoutEffect, useMemo, type ReactNode } from 'react';
+import React, { useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback, useId, type ReactNode } from 'react';
+import { AnimatePresence } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
+import { PopoverSurface } from './PopoverSurface';
 import s from './Select.module.scss';
 
 /** Ограниченный набор цветов бейджа — каждый берётся из CSS-переменной. */
@@ -31,12 +33,13 @@ export type SelectOption = {
   value: string;
   label: string;
   hint?: string;
+  searchText?: string;
   badge?: SelectBadge;
   meta?: SelectOptionMeta;
   disabled?: boolean;
 };
 
-type Props = {
+export type SelectProps = {
   options: SelectOption[];
   value: string;
   onChange: (value: string) => void;
@@ -48,9 +51,42 @@ type Props = {
   maxVisibleItems?: number;
   inline?: boolean;
   floating?: boolean;
+  floatingMinWidth?: number;
+  compact?: boolean;
+  className?: string;
+  searchPlaceholder?: string;
+  emptyMessage?: string;
 };
 
-export function Select({
+type SelectControlProps = SelectProps & {
+  translate?: (key: string) => string;
+};
+
+const defaultStrings: Record<string, string> = {
+  'common.selectPlaceholder': 'Select…',
+  'common.searchPlaceholder': 'Search…',
+  'common.nothingFound': 'Nothing found',
+  'chat.model.meta.intel.label': 'Intelligence',
+  'chat.model.meta.speed.label': 'Speed',
+  'chat.model.meta.price.label': 'Price',
+  'chat.model.meta.intel.low': 'Low',
+  'chat.model.meta.intel.mid': 'Medium',
+  'chat.model.meta.intel.high': 'High',
+  'chat.model.meta.speed.low': 'Low',
+  'chat.model.meta.speed.mid': 'Medium',
+  'chat.model.meta.speed.high': 'High',
+  'chat.model.meta.price.low': 'Low',
+  'chat.model.meta.price.mid': 'Medium',
+  'chat.model.meta.price.high': 'High',
+};
+
+export function Select(props: SelectProps) {
+  const { t } = useTranslation();
+  return <SelectControl {...props} translate={t} />;
+}
+
+/** Shared control for the native app and the independently mounted widget SDK. */
+export function SelectControl({
   options,
   value,
   onChange,
@@ -62,21 +98,30 @@ export function Select({
   maxVisibleItems = 8,
   inline = false,
   floating = false,
-}: Props) {
-  const { t } = useTranslation();
+  floatingMinWidth,
+  compact = false,
+  className,
+  searchPlaceholder,
+  emptyMessage,
+  translate: t = key => defaultStrings[key] ?? key,
+}: SelectControlProps) {
   const resolvedPlaceholder = placeholder ?? t('common.selectPlaceholder');
   const [isOpen, setIsOpen] = useState(false);
   const [search, setSearch] = useState('');
   const rootRef = useRef<HTMLDivElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const optionsId = useId();
+  const valueId = useId();
+  const openDirection = useRef<'first' | 'last'>('first');
 
   const filtered = useMemo(() => {
     if (!searchable) return options;
     const q = search.toLowerCase().trim();
     if (!q) return options;
     return options.filter(
-      (o) => o.label.toLowerCase().includes(q) || (o.hint?.toLowerCase().includes(q) ?? false)
+      (o) => [o.label,o.hint,o.searchText].some(text => text?.toLocaleLowerCase().includes(q))
     );
   }, [search, options, searchable]);
 
@@ -86,67 +131,151 @@ export function Select({
 
   const selectedLabel = selectedOption ? selectedOption.label : resolvedPlaceholder;
 
+  const Dropdown = inline ? 'div' : PopoverSurface;
   const useTopLayer = floating && !inline && typeof HTMLElement.prototype.showPopover === 'function';
+  const close = useCallback((restoreFocus = false) => {
+    setIsOpen(false);
+    setSearch('');
+    if (restoreFocus) triggerRef.current?.focus({ preventScroll: true });
+  }, []);
 
   useLayoutEffect(() => {
-    if (!useTopLayer || !isOpen || !rootRef.current || !dropdownRef.current) return;
+    if (!isOpen || !rootRef.current || !dropdownRef.current) return;
+    const root = rootRef.current;
     const dropdown = dropdownRef.current;
-    // Keep the menu in the normal tab order while rendering it outside ancestor clipping.
-    dropdown.setAttribute('popover', 'manual');
-    dropdown.showPopover();
+    const viewport = root.ownerDocument.defaultView;
+    if (useTopLayer && viewport) {
+      // Render outside clipping while keeping the menu in the same ShadowRoot and theme.
+      dropdown.setAttribute('popover', 'manual');
+      // A quick reopen may reuse the still-visible top-layer element.
+      if (!dropdown.matches(':popover-open')) dropdown.showPopover();
+      dropdown.style.cssText = '';
 
-    const anchor = rootRef.current.getBoundingClientRect();
-    const gap = 4;
-    const viewportMargin = 8;
-    const spaceBelow = window.innerHeight - anchor.bottom - gap - viewportMargin;
-    const spaceAbove = anchor.top - gap - viewportMargin;
+      const anchor = root.getBoundingClientRect();
+      const gap = 4;
+      const margin = 8;
+      const spaceBelow = viewport.innerHeight - anchor.bottom - gap - margin;
+      const spaceAbove = anchor.top - gap - margin;
+      const width = Math.min(Math.max(0, viewport.innerWidth - 2 * margin), Math.max(anchor.width, floatingMinWidth ?? 176));
+      const start = floatingMinWidth ? anchor.right - width : anchor.left;
+      const left = Math.max(margin, Math.min(start, viewport.innerWidth - margin - width));
 
-    dropdown.style.left = anchor.left + 'px';
-    dropdown.style.width = anchor.width + 'px';
-    const openAbove = dropdown.offsetHeight > spaceBelow && spaceAbove > spaceBelow;
-    if (openAbove) dropdown.style.bottom = window.innerHeight - anchor.top + gap + 'px';
-    else dropdown.style.top = anchor.bottom + gap + 'px';
-    dropdown.style.maxHeight = Math.max(0, openAbove ? spaceAbove : spaceBelow) + 'px';
-  }, [isOpen, useTopLayer]);
+      dropdown.style.left = left + 'px';
+      dropdown.style.width = width + 'px';
+      const openAbove = dropdown.offsetHeight > spaceBelow && spaceAbove > spaceBelow;
+      if (openAbove) {
+        dropdown.style.transformOrigin = 'bottom center';
+        dropdown.style.setProperty('--menu-offset', '3px');
+        dropdown.style.bottom = viewport.innerHeight - anchor.top + gap + 'px';
+      } else {
+        dropdown.style.top = anchor.bottom + gap + 'px';
+      }
+      dropdown.style.maxHeight = Math.max(0, openAbove ? spaceAbove : spaceBelow) + 'px';
+    } else if (dropdown.hasAttribute('popover')) {
+      dropdown.removeAttribute('popover');
+      dropdown.style.cssText = '';
+    }
+
+    const enabled = Array.from(dropdown.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'));
+    const selected = enabled.find(button => button.getAttribute('aria-selected') === 'true');
+    const first = openDirection.current === 'last' ? enabled[enabled.length - 1] : enabled[0];
+    (searchRef.current ?? selected ?? first)?.focus({ preventScroll: true });
+  }, [isOpen, useTopLayer, floatingMinWidth]);
 
   useEffect(() => {
-    if (!isOpen) return;
-    const close = () => {
-      setIsOpen(false);
-      setSearch('');
-    };
-    const outside = (event: MouseEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) close();
+    const root = rootRef.current;
+    if (!isOpen || !root) return;
+    const owner = root.ownerDocument;
+    const viewport = owner.defaultView;
+    const outside = (event: Event) => {
+      if (!event.composedPath().includes(root)) close();
     };
     const scroll = (event: Event) => {
-      if (!(event.target instanceof Node) || !dropdownRef.current?.contains(event.target)) close();
+      const dropdown = dropdownRef.current;
+      if (dropdown && !event.composedPath().includes(dropdown)) close();
     };
-    document.addEventListener('mousedown', outside);
+    const onResize = () => close();
+    owner.addEventListener('pointerdown', outside, true);
+    owner.addEventListener('focusin', outside, true);
     if (useTopLayer) {
-      window.addEventListener('scroll', scroll, true);
-      window.addEventListener('resize', close);
+      viewport?.addEventListener('scroll', scroll, true);
+      viewport?.addEventListener('resize', onResize);
     }
     return () => {
-      document.removeEventListener('mousedown', outside);
-      if (useTopLayer) {
-        window.removeEventListener('scroll', scroll, true);
-        window.removeEventListener('resize', close);
-      }
+      owner.removeEventListener('pointerdown', outside, true);
+      owner.removeEventListener('focusin', outside, true);
+      viewport?.removeEventListener('scroll', scroll, true);
+      viewport?.removeEventListener('resize', onResize);
     };
-  }, [isOpen, useTopLayer]);
+  }, [close, isOpen, useTopLayer]);
 
-  // Focus search on open
-  useEffect(() => {
-    if (isOpen && searchable) {
-      setTimeout(() => searchRef.current?.focus(), 0);
+  const handleKeys = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    // Enter in a filter field must never submit the surrounding form.
+    if (event.key === 'Enter' && event.target === searchRef.current && searchRef.current?.form) {
+      event.preventDefault();
+      if (disabled || event.nativeEvent.isComposing || !search.trim()) return;
+      const match = filtered.find(o => !o.disabled && o.value === search.trim()) ?? filtered.find(o => !o.disabled);
+      if (match) handleSelect(match);
+      return;
     }
-  }, [isOpen, searchable]);
+    if (event.key === 'Escape' && isOpen) {
+      event.preventDefault();
+      event.stopPropagation();
+      close(true);
+      return;
+    }
+    if (!disabled && (event.key === 'Enter' || event.key === ' ')) {
+      if (event.target === triggerRef.current) {
+        event.preventDefault();
+        if (isOpen) close();
+        else {
+          openDirection.current = 'first';
+          setIsOpen(true);
+        }
+        return;
+      }
+      const target = event.target;
+      if (target instanceof HTMLButtonElement && target.getAttribute('role') === 'option') {
+        event.preventDefault();
+        const option = filtered.find(item => item.value === target.value);
+        if (option) handleSelect(option);
+        return;
+      }
+    }
+    const arrow = event.key === 'ArrowDown' || event.key === 'ArrowUp';
+    const edge = event.key === 'Home' || event.key === 'End';
+    const fromSearch = event.target === searchRef.current;
+    if (disabled || (!arrow && (!edge || fromSearch))) return;
+
+    if (!inline && !isOpen) {
+      if (!arrow) return;
+      event.preventDefault();
+      openDirection.current = event.key === 'ArrowUp' ? 'last' : 'first';
+      setIsOpen(true);
+      return;
+    }
+
+    const buttons = Array.from(dropdownRef.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? []);
+    if (!buttons.length) return;
+    const current = buttons.findIndex(button => button === event.target);
+    let next;
+    if (event.key === 'Home') next = 0;
+    else if (event.key === 'End') next = buttons.length - 1;
+    else if (event.key === 'ArrowDown') next = (current + 1) % buttons.length;
+    else if (current < 0) next = buttons.length - 1;
+    else if (current === 0 && searchRef.current) {
+      event.preventDefault();
+      searchRef.current.focus();
+      return;
+    } else next = (current + buttons.length - 1) % buttons.length;
+    event.preventDefault();
+    buttons[next]?.focus();
+  };
 
   const handleSelect = (option: SelectOption) => {
     if (option.disabled) return;
+    close(!inline);
     onChange(option.value);
-    setIsOpen(false);
-    setSearch('');
   };
 
   const renderBadge = (badge: SelectBadge) => {
@@ -218,20 +347,32 @@ export function Select({
   };
 
   return (
-    <div className={`${s.root} ${inline ? s.inline : ''}`} ref={rootRef}>
+    <div className={[s.root, inline && s.inline, compact && s.compact, className].filter(Boolean).join(' ')}
+      ref={rootRef} onKeyDown={handleKeys}>
       {!inline && <button
+        ref={triggerRef}
         aria-label={ariaLabel}
+        aria-describedby={ariaLabel ? valueId : undefined}
+        aria-haspopup="listbox"
+        aria-expanded={isOpen}
+        aria-controls={isOpen ? optionsId : undefined}
         className={s.trigger}
-        onClick={() => { if (!disabled) setIsOpen((v) => !v); }}
+        onClick={() => {
+          if (isOpen) close();
+          else {
+            openDirection.current = 'first';
+            setIsOpen(true);
+          }
+        }}
         disabled={disabled}
         type="button"
       >
-        {selectedOption ? (
-          <span className={s.triggerContent}>
+        {selectedOption || displayLabel ? (
+          <span id={valueId} className={s.triggerContent}>
             {displayLabel ?? selectedLabel}
           </span>
         ) : (
-          <span className={s.triggerPlaceholder}>{resolvedPlaceholder}</span>
+          <span id={valueId} className={s.triggerPlaceholder}>{resolvedPlaceholder}</span>
         )}
         <span className={`${s.triggerArrow} ${isOpen ? s.triggerArrowOpen : ''}`}>
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -240,11 +381,11 @@ export function Select({
         </span>
       </button>}
 
-      {(inline || isOpen) && (
-        <div
+      <AnimatePresence>{(inline || isOpen) && (
+        <Dropdown
           ref={dropdownRef}
           className={useTopLayer ? s.dropdown + ' ' + s.floatingDropdown : s.dropdown}
-          data-native-overlay={!inline || undefined}
+          data-native-overlay
         >
           {searchable && (
             <div className={s.searchWrap}>
@@ -254,17 +395,22 @@ export function Select({
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder={t('common.searchPlaceholder')}
+                aria-label={searchPlaceholder ?? t('common.searchPlaceholder')}
+                placeholder={searchPlaceholder ?? t('common.searchPlaceholder')}
               />
             </div>
           )}
-          <div className={s.list} style={{ maxHeight: `${maxVisibleItems * 44}px` }}>
+          <div id={optionsId} role="listbox" aria-label={ariaLabel ?? selectedLabel} className={s.list} style={{ maxHeight: `${maxVisibleItems * 44}px` }}>
             {filtered.map((opt) => (
               <button
                 key={opt.value}
+                value={opt.value}
                 className={`${s.option} ${opt.value === value ? s.optionActive : ''}`}
                 onClick={() => handleSelect(opt)}
                 disabled={opt.disabled}
+                role="option"
+                aria-selected={opt.value === value}
+                tabIndex={inline ? undefined : -1}
                 type="button"
               >
                 <div className={s.optionMain}>
@@ -277,11 +423,11 @@ export function Select({
             ))}
 
             {filtered.length === 0 && (
-              <div className={s.emptyState}>{t('common.nothingFound')}</div>
+              <div className={s.emptyState}>{emptyMessage ?? t('common.nothingFound')}</div>
             )}
           </div>
-        </div>
-      )}
+        </Dropdown>
+      )}</AnimatePresence>
     </div>
   );
 }

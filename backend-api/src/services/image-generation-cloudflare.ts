@@ -102,6 +102,7 @@ export const generateCloudflare = async (
   prompt: string,
   inputImages: Array<{ base64: string; mimeType: string }> | undefined,
   aspectRatio: ImageAspectRatio,
+  signal?:AbortSignal,
 ): Promise<ImageGenResult | ImageGenError> => {
   const { apiToken, accountId, model } = settings.cloudflare;
   if (!apiToken || !accountId) {
@@ -155,7 +156,7 @@ export const generateCloudflare = async (
       method: 'POST',
       headers: { Authorization: `Bearer ${apiToken}` },
       body: form,
-      signal: AbortSignal.timeout(360_000),
+      signal: signal?AbortSignal.any([signal,AbortSignal.timeout(360_000)]):AbortSignal.timeout(360_000),
     },
   );
 

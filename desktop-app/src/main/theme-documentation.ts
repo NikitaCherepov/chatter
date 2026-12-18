@@ -1,0 +1,1269 @@
+import {THEME_NOTIFICATIONS_GUIDE} from './theme-notifications-documentation';
+import {DESKTOP_SESSIONS_GUIDE} from './theme-desktop-sessions-documentation';
+import {CUSTOM_TOOLS_GUIDE} from './theme-custom-tools-documentation';
+import {THEME_ROOMS_GUIDE} from './theme-room-documentation';
+import {TOOL_SURFACES_GUIDE} from './theme-tool-surfaces-documentation';
+import {SETTINGS_INTEGRATION_GUIDES} from './theme-settings-integrations-documentation';
+import { APPEARANCE_LABEL_KEYS } from './appearance-shell-types';
+
+// Handbook index and focused guides. API signatures live in chatter.d.ts.
+import { SETTINGS_OPERATIONS_GUIDE } from './theme-settings-request-documentation';
+import { THEME_SETTINGS_RESOURCE_EXAMPLES } from './theme-settings-resource-examples';
+import { CHAT_SDK_GUIDE } from './theme-chat-sdk-documentation';
+import { THEME_CHAT_EXAMPLES } from './theme-chat-sdk-examples';
+import {THEME_EFFECTS_GUIDE} from './theme-effects-documentation';
+import {THEME_DND_GUIDE} from './theme-dnd-documentation';
+import { THEME_PACKAGES_GUIDE } from './theme-packages-documentation';
+import { UI_TESTING_GUIDE } from './theme-ui-testing-documentation';
+import {THEME_STORAGE_GUIDE} from './theme-storage-documentation';
+import {THEME_CHARACTER_CHATS_GUIDE} from './theme-character-chats-documentation';
+import {THEME_AI_GUIDE} from './theme-ai-documentation';
+import {THEME_CHAT_SETTINGS_GUIDE} from './theme-chat-settings-documentation';
+
+import { APPEARANCE_PARTS } from './appearance-styles';
+
+const WORKSPACE_FILES = `For a new project, design an original solution from the user's brief. Start only from the built-in template below. Do not browse, read, copy or imitate the user's themes, shells or drafts unless the user explicitly requests it. This includes the active project. Use the SDK docs and bundled examples for API reference only.
+
+For images, use files the user provided for this task or search the web for existing images. Do not use generate_image or any other image generator unless the user explicitly asks you to generate images. A request to add a wallpaper or illustration alone does not count. If the search fails, ask before generating.
+
+Resolve paths from state.directory and state.draftsDirectory. Use IDs in state.profiles and state.drafts only to avoid collisions or locate an explicitly requested project. Check the exact new draft path before writing. For an edit, read only the requested project's files and preserve unrelated work. Never scan .saved.`;
+
+const APPEARANCE_GUIDE = `# Chatter app themes · Settings → Appearance → Themes
+
+Style the standard Chatter interface with theme.json and optional styles.css. Colors, wallpaper, fonts, density, corners and motion are part of an appearance. For custom screens, games or interactive controls use get_shell_docs.
+
+${WORKSPACE_FILES}
+
+1. For a new theme choose an unused ID and copy template.json to .drafts/<id>/theme.json. For an edit keep the requested theme's ID and revision. If the user asks for the current theme, state.activeAppearanceId identifies it (null means standard), even under an active shell.
+2. Set id to the folder name and give the theme a name. Start with light and dark palettes. Each has background, text and accent in #RRGGBB. Keep text readable. For optional settings and allowed ranges read docs/appearance.json. For wallpaper use background.type "image" and background.image with an HTTPS URL or a file in assets/ (PNG, JPEG, WebP or GIF up to 8 MiB). For a silent looping wallpaper set background.type "video" and background.image "assets/city.mp4" (local MP4 or WebM up to 1 GiB, prefer H.264 or VP9). Use position and dim as for images. Keep the file in the project, never inline it in JSON or CSS. ZIP transfers are limited to 256 MiB and uploads also share the account storage quota with shells. Keep unrelated settings intact.
+3. Keep the shell field absent. No component, scripts, SDK imports or packages are needed. Leave .saved and .state.json to Chatter.
+4. Validate with suggest_appearance({id,checkOnly:true}), then offer suggest_appearance({id}). The user chooses whether to save or apply. Publishing is a separate manual action.
+
+## Portable fonts
+
+Put WOFF2 (preferred), WOFF or TTF files under assets/ in the draft. Check language coverage, including Cyrillic when needed. Use one file per family alias, e.g. a variable font or separate aliases for distinct faces. The same size budgets as shell assets apply (32 MiB per file, 64 MiB total).
+Add a top-level field to theme.json, for example "fonts": {"Night Type": "assets/night.woff2"}. Set typography.messageFont, uiFont or codeFont to "Night Type", or reference the exact alias in styles.css, e.g. .chat-title { font-family: "Night Type"; }. Chatter loads these files only for this appearance and includes them in the ZIP. No system installation, external URLs, @import or @font-face rules. Preserve existing mappings and files when editing.
+
+## Optional styles.css
+
+For distinctive native chat styling write styles.css beside theme.json (never embed CSS in JSON). It overrides palette/material defaults. Preserve existing CSS when editing. Up to 32 KiB, 128 flat rules, 12 selectors per rule, 512 characters per value.
+
+Selectors: ${APPEARANCE_PARTS.map(part => '.' + part).join(', ')}.
+Use .chat-item.active for the selected chat. Its title, date, menu and drag buttons, unread badge and search snippet have their own colors. Style them with .chat-item.active .chat-title, .chat-item.active .chat-time, .chat-item.active .chat-action, .chat-item.active .chat-unread and .chat-item.active .chat-snippet. Use .chat-item.active::before for the built-in selection bar (background: none to hide it). Only these child selectors and this pseudo-element are supported. For hover, put :hover on the row, e.g. .chat-item.active:hover .chat-title.
+Optional suffix :hover, :focus-within, :focus-visible or :disabled. Optional prefix ".light " or ".dark " to override common rules for one palette. Comma groups work. No other selectors, at-rules, variables, URLs, escapes or !important. Keep text readable in both modes. Keep focus and disabled states distinct.
+
+- Colors: #RGB, #RGBA, #RRGGBB, #RRGGBBAA, rgb(), rgba(), hsl(), hsla(), transparent, currentColor, white, black.
+- color, caret-color, background-color, background (color, none or one gradient), background-image (gradient or none). linear-gradient with optional angle in deg or direction like to right, radial-gradient with optional circle/ellipse at X% Y%. Use 2–12 color stops with optional percentages.
+- border and border-top/right/bottom/left: none, 0 or 0–4px solid/dashed/dotted/double color, also border-color and individual side colors. border-radius: 1–4 px or % values. padding: 1–4 values 0–28px on .composer, .message-user and .message-assistant only.
+- box-shadow up to 10 layers, text-shadow up to 4. Use none or comma-separated layers. Optional inset first for boxes, x/y offsets ±24px, blur 0–48px, box spread ±8px, color.
+- font-family: one name from docs/appearance.json fonts (Pixelify Sans is bundled with Latin and Cyrillic) or the theme's fonts map. font-size 12–22px, font-weight normal/bold/100–900, font-style normal/italic, letter-spacing -0.5–2px. text-transform uppercase/lowercase/capitalize/none on .sidebar-title, .new-chat, .folder, .chat-title, .header-title and .message-name. On .avatar use image-rendering: pixelated or auto.
+- .wallpaper only accepts background-image with a gradient. On image backgrounds this replaces the automatic contrast tint, keeping the original picture. Use a dark or light enough gradient, paint readable message backgrounds and verify contrast on both palettes. No states or selector groups for .wallpaper.
+- transition: color, background-color, border-color, box-shadow, text-shadow or border-radius, each with duration in ms (0–999) and optional ease, ease-in, ease-out, ease-in-out or linear.
+
+Example:
+    .composer { border-radius: 24px; transition: box-shadow 180ms ease-out; }
+    .composer:focus-within { box-shadow: 0 0 16px #b185ff40; }
+    .dark .message-user { background: linear-gradient(125deg, #332958, #252443); color: #fff; }
+    .chat-item.active .chat-title { font-weight: 700; }
+`;
+
+const SHELL_GUIDE = `# Chatter shells · Settings → Shells
+
+A shell replaces the workspace with a custom UI, such as a bar, a game or an interactive dashboard. For a palette or wallpaper in the native UI use get_theme_docs. state.activeShellId identifies the active shell. state.activeAppearanceId is the native theme remembered underneath.
+
+## Start here
+
+${WORKSPACE_FILES}
+
+1. Edit .drafts/<id> with ordinary file tools. For an update keep the requested shell's ID and work in its existing draft.
+2. For a new shell only, choose an unused ID and copy templates/component/ (React) or templates/html/ into the new draft. Set the theme.json id to the folder name and set name. Leave revision, .saved and .state.json to Chatter.
+3. Read chatter.d.ts and the relevant guides below for the APIs you use.
+4. Use shell:{version:1,language:"tsx",scope:"workspace",entry:"App.tsx"} or language:"html",entry:"index.html". Keep sources beside theme.json. Omit source, sourceFile, files and assets from the manifest.
+5. Update README.md with controls, files and limitations. See docs/theme-files.md.
+6. suggest_shell({id,checkOnly:true}) validates. suggest_shell({id}) offers a live preview. Only the user applies changes. Cancel keeps the draft. Publishing is a separate manual action.
+
+## SDK shortcuts
+
+- Chat → useConversation and MessageList. Mixed logs → VirtualList with followEnd. See examples/chat/Conversation.tsx and VirtualConsole.tsx.
+- Reorder rows or cards → SortableList. See examples/dnd/SortableList.tsx.
+- Tool windows → useTools, useToolWindow and ToolViewport. See examples/tools/ToolDesktop.tsx.
+- Widgets in a theme → WidgetPicker for adding from the library, useWidgetLibrary for custom controls, useWidgets and WidgetViewport for live instances. Keep the picker visible even when empty. See examples/tools/WidgetDesktop.tsx and docs/tool-surfaces.md.
+- Widget drafts → WIDGETS.md and useWidget. Reuse WidgetSurface for cards.
+- Bundled files → assetSource. User-selected models → useLocalAsset. See examples/effects/ModelPicker.tsx.
+
+## Build with reuse
+
+- Prefer existing SDK state, loading, drafts, save and error handling. Read useChatterState({select:s=>s.dark}) or other fields where displayed. Keep chat subscriptions near message views.
+- Compose panels and shared components. Extract repeated behavior while preserving custom markup, layouts and animation. SDK components are optional.
+- MUST centralize colors and font families/sizes as CSS variables in global.css (import once). Use var(...) in components, inline styles and SVG. Reuse CSS classes. See docs/styling.md.
+- Style and test text, code, links, images, galleries, attachments, errors and viewers in text-only, media-only and mixed messages.
+- Provide a visible return button using useChatLibrary().openNative() or openNativeConversation(). Ctrl/Cmd+Alt+Backspace remains available for recovery.
+
+## Guides
+
+- docs/notifications.md: internal notification data, actions and custom rendering.
+- docs/theme-files.md: portable sources and README.
+- docs/ui-components.md: optional native controls and widget layouts.
+- docs/storage.md: persistent theme variables.
+- docs/packages.md: extra npm libraries.
+- docs/testing-ui.md: inspect_ui checks.
+- docs/effects.md: 3D, animation, assets and audio.
+- docs/drag-and-drop.md: SortableList, sortable grids and custom dnd-kit interactions.
+- docs/chat-sdk.md: chat, composer, models and media.
+- docs/tool-surfaces.md: tool catalog and native content slots.
+- docs/library.md: chat and folder menus.
+- docs/runtime.md: state, navigation and isolation.
+- docs/messages.md: content, streaming, workLog, tools, message actions, variants and speech.
+- docs/session.md: context, models and voice.
+- docs/custom-tools.md: tools callable by the model.
+- docs/desktop-sessions.md: chat/view ownership.
+- docs/rooms.md: shared rooms, invitations, agents, multiplayer, useRoomSession, server.ts rules, private hands and dispatch.
+- docs/chat-settings.md: per-chat preferences.
+- docs/settings-sdk.md: headless settings editors.
+- docs/settings.md: catalog and lower-level bridge.
+- docs/settings-integrations.md: automation, connections and import.
+- docs/settings-operations.md: account, memory, quotas and themes.
+- docs/settings-intuition.md: intuition questions.
+- docs/settings-profiles.md: prompts, personas and avatars.
+- docs/character-chats.md: character binding and openings.
+- docs/ai.md: streaming agents and images.
+- docs/settings-instructions.md: questionnaire workflow.
+- docs/settings-profile-images.md: avatar pickers and cropping.
+- docs/media.md: images, viewers, documents and attachments.
+- docs/confirmations.md: decisions and native fallback.
+- docs/appearance.json: appearance fields and ranges.
+- chatter.d.ts: bridge signatures and ThemeState. chatter-ui.d.ts: headless SDK and optional components.
+- templates/component/ and templates/html/ contain shell examples.
+
+## Project rules and limits
+
+Up to 256 runtime files, 500,000 source characters TOTAL including unused files. Extensions .ts/.tsx/.js/.jsx/.css/.json/.html, depth 8. Excludes theme.json, tsconfig.json, .d.ts, node_modules and hidden folders. See docs/theme-files.md.
+React supports relative/index imports, JS-to-TS resolution and @/ aliases. Default-export a component. HTML uses relative scripts/styles with explicit filenames. General network access is blocked.
+Backgrounds use assets/image.png (PNG/JPEG/WebP/GIF ≤8 MiB) or external HTTPS. See docs/appearance.md for native fonts and video. ZIP limits are 1024 entries, 96 MiB excluding video, 256 MiB overall. Uploads share a per-user quota.
+- docs/runtime-tools.md covers direct tool calls, live catalog, arguments and approvals for themes and widgets.
+`;
+
+// Keep the root handbook for people opening the directory and older servers with a single tool pair.
+export const THEME_README = `# Local Chatter themes and shells
+
+Native styling uses template.json and docs/appearance.md. For custom interfaces see docs/shells.md below.
+On servers without suggest_shell, use suggest_appearance for both.
+
+${SHELL_GUIDE}`;
+
+export const THEME_GUIDES: Record<string, string> = {
+  'appearance.md': APPEARANCE_GUIDE,
+  'shells.md': SHELL_GUIDE,
+  'packages.md': THEME_PACKAGES_GUIDE,
+  'testing-ui.md': UI_TESTING_GUIDE,
+ 'ui-components.md': `# Optional Chatter UI components
+
+Import Button, Toggle, Select, WidgetSurface, WidgetRow, WidgetMetric and WidgetSlider from @chatter/ui. They reuse Chatter control styles, typography, theme colors, density and radius. Custom JSX and CSS can use the same theme tokens.
+
+
+## Theme variables
+
+For a widget that matches Chatter, use the SDK components and the host variables below. Chatter supplies their current values to the widget automatically and updates them when the theme changes. Use this reference for the widget's theme colors, fonts and geometry.
+
+| Variable | Use |
+| --- | --- |
+| \`--bg-primary\` | Widget background supplied by the host. |
+| \`--bg-secondary\` | Secondary surfaces and nested panels. |
+| \`--bg-input\` | Input and control backgrounds. |
+| \`--bg-modal-hover\` | Hovered menu items and controls. |
+| \`--text-primary\` | Main readable text. |
+| \`--text-secondary\` | Supporting text and labels. |
+| \`--text-muted\` | Subdued or disabled text. |
+| \`--accent\` | Primary actions, active state and focus accents. |
+| \`--accent-contrast\` | Text and icons on an accent background. |
+| \`--accent-icon\` | Accent-colored icons. |
+| \`--border-light\` | Subtle borders and separators. |
+| \`--border-input\` | Input and control borders. |
+| \`--border-medium\` | Stronger borders. |
+| \`--font-ui\` | Complete CSS font shorthand. Apply with font: var(--font-ui). |
+| \`--appearance-radius\` | Border-radius length, such as 8px. |
+| \`--appearance-ui-scale\` | Unitless UI size multiplier. |
+| \`--appearance-density\` | Unitless spacing multiplier. |
+
+Example CSS for custom content matching Chatter:
+
+\`\`\`css
+.widget-panel {
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font: var(--font-ui);
+  border: 1px solid var(--border-light);
+  border-radius: var(--appearance-radius, 8px);
+  padding: calc(12px * var(--appearance-density, 1));
+}
+.widget-panel__label { color: var(--text-secondary); }
+.widget-panel__status { color: var(--accent-icon); }
+\`\`\`
+
+WidgetSurface already provides its own spacing. Use the example for a custom container. Keep application colors in the host variables so they follow the active light or dark theme. For a user-requested custom palette, define project-owned variables in global.css and read useChatterState({select:s=>s.dark}) to choose its light or dark values.
+
+## VirtualList
+
+Use VirtualList from @chatter/ui for long collections of variable-height rows. A file list starts at the top.
+
+\`\`\`tsx
+function renderFile(file: FileEntry) {
+  return <FileRow file={file} />;
+}
+
+<VirtualList items={files} listKey={folderId} getKey={file => file.path} renderItem={renderFile} />
+\`\`\`
+
+Use a unique, stable string or number for each row key. Both callbacks also receive the row index.
+Change listKey when switching folders or sessions. Set followEnd for logs or consoles. New entries
+stay in view until the reader scrolls up. Returning to the bottom resumes following. While waiting
+for the initial data, pass ready={false} to defer measurement and scroll restoration.
+
+The list measures rendered rows and replaces distant content with equal-height placeholders.
+Use immutable items and a stable renderItem function so unchanged rows skip rendering on updates.
+If you rebuild items, getRevision={row => row.version} can replace object identity. Its value must
+change whenever the rendered data or actions change. Keep durable state outside rows.
+Use keepMounted={row => row.editing} to pin specific rows, or virtualize={false} to keep all rows.
+Set className or style to override the default max-height of 65vh.
+
+## Components
+
+Use WidgetSurface with an optional title, icon and actions such as a power switch. Pass readings as children and interactive controls such as a slider and mode picker in the controls slot. The surface supplies native styling and a simple arrangement based on available width and height. It does not resize the host or generate alternate contents. WidgetRow groups children. WidgetMetric takes a label, value and optional unit. For custom content, cover the four example sizes in WIDGETS.md, including the intermediate compact card around 180 × 120 and the much smaller mini around 96 × 72. Choose detail using the actual width and height of the slot, including wide shallow slots such as 196 × 64. Preserve the main reading/item and useful action in the small view; a collection preview needs a way to reach the other loaded items. Follow WIDGETS.md, "Interaction and overflow", for list scrolling, navigation and detail views.
+
+Button accepts primary, secondary and ghost variants, a busy state and ordinary button props. Toggle takes a label, checked state and onCheckedChange callback. Set hideLabel for a compact switch that keeps its accessible name. WidgetSlider takes a label, min, max, value and optional step and displayValue. Pass stepButtons with decreaseLabel, increaseLabel and onStep to offer step buttons when space allows.
+
+Use Select for a mode or other set of named choices. Provide options with value and label, the current value, onChange and ariaLabel. Optional hints and disabled choices appear in the same Chatter menu. Select uses a compact trigger in the header and its menu can extend outside an embedded widget within the current application window. A menu or dialog cannot extend beyond a separate operating-system window or enlarge it automatically. Set searchable when the list is long. Match the trigger height to adjacent toolbar controls. For long addresses or names, keep the label on one line with ellipsis and retain the full accessible name. If using a custom initial badge instead, center it in a fixed-size box and keep the full name in its tooltip; avoid repeating the initial before the same name.
+
+\`\`\`tsx
+import {Select, Toggle, WidgetMetric, WidgetRow, WidgetSurface} from '@chatter/ui';
+
+<WidgetSurface
+  title="Увлажнитель"
+  actions={<Toggle label="Питание" checked={on} onCheckedChange={setOn} />}
+  controls={<Select ariaLabel="Режим работы" options={modes} value={mode} onChange={setMode} />}
+>
+  <WidgetRow>
+    <WidgetMetric label="Влажность" value={humidity} unit="%" />
+    <WidgetMetric label="Температура" value={temperature} unit="°C" />
+  </WidgetRow>
+</WidgetSurface>
+\`\`\`
+
+A widget body normally needs only body{margin:0;padding:0}. WidgetSurface supplies its inner spacing. Chatter assigns widget width and height in every placement. Fill that rectangle with flex/grid and responsive CSS; contents never resize the host. The four size presets and detailed BEM/component guidelines are in WIDGETS.md. For geometry see WIDGETS.md. Full signatures are in ui-components.d.ts, ui-primitives.d.ts and select-control.d.ts.
+`,
+ 'notifications.md':THEME_NOTIFICATIONS_GUIDE,
+ 'desktop-sessions.md':DESKTOP_SESSIONS_GUIDE,
+ 'custom-tools.md':CUSTOM_TOOLS_GUIDE,
+ 'rooms.md':THEME_ROOMS_GUIDE,
+  'tool-surfaces.md':TOOL_SURFACES_GUIDE,
+  ...SETTINGS_INTEGRATION_GUIDES,
+  'styling.md': `# Shared theme styling
+
+MUST define palette and typography in global.css and reuse them in every component. Import it
+once from the React entry, or link it before component styles in HTML. Do not scatter fixed
+colors, font families or font sizes across component CSS, JSX styles or SVG attributes. This
+includes backgrounds, text, borders, focus/hover/disabled/error colors and code typography.
+Literal values belong in the shared variable definitions; aliases may reference other tokens.
+
+Example global.css:
+:root { --color-bg:#101722; --color-text:#e4ebf3; --color-panel:#182536;
+  --color-border:#445566; --font-ui:system-ui,sans-serif; --font-size-ui:15px; }
+
+Example component CSS:
+.panel { background:var(--color-panel); color:var(--color-text);
+  font-family:var(--font-ui); font-size:var(--font-size-ui);
+  border:1px solid var(--color-border); }
+
+In React use style={{color:'var(--color-text)'}}; SVG fills/strokes may use CSS variables or
+currentColor. For Canvas/WebGL resolve shared CSS tokens with getComputedStyle before passing
+colors to a library. Dynamic geometry/coordinates and user-provided media are not palette tokens.
+Scope reusable base classes, modifiers and variables by purpose rather than copying entire
+rules for each screen. Your own layout and component markup remain unrestricted.
+`,
+  'drag-and-drop.md':THEME_DND_GUIDE,
+  'effects.md':THEME_EFFECTS_GUIDE,
+  'storage.md':THEME_STORAGE_GUIDE,
+  'character-chats.md':THEME_CHARACTER_CHATS_GUIDE,
+  'ai.md':THEME_AI_GUIDE,
+  'chat-settings.md':THEME_CHAT_SETTINGS_GUIDE,
+  'chat-sdk.md': CHAT_SDK_GUIDE,
+  'settings-sdk.md': `# Settings SDK: behavior without markup
+
+Use the bundled @chatter/ui SDK for new React settings interfaces. The SDK has no modal, styles,
+layout, routing or required controls. It exposes data, state and methods. Draw a page, cards,
+floating panels or command UI. The lower-level window.chatter methods remain available for HTML
+and custom workflows. The host's endpoints, gesture checks and conflict guards are unchanged.
+
+## Smallest useful editor
+
+const form = usePersonaEditor(personaId); // number for an existing persona, null for a new draft
+return <form onSubmit={form.submit}>
+  <textarea {...form.bind('coreMemory')}/>
+  <button disabled={!form.canSave}>Save</button>
+  <button type="button" onClick={form.discard}>Discard</button>
+</form>;
+
+Render form.loading, busy, error, errors and conflict where appropriate. bind supplies only input
+value/checked/onChange/disabled/aria-invalid; it has no markup or style. Use draft and set instead
+for custom controls or commands. View choices (selected tab, dialog visibility, filters, zoom)
+remain your UI state. Do not recreate loading effects, draft baselines or stale-response guards.
+
+## Sessions and ownership
+
+Hooks open their section automatically with openSettingsSession. Host state.settings.editors has
+one canonical session per opened section. Several sections can coexist. state.settings.editor
+remains the legacy active-section pointer; SDK code should use hooks, not that pointer.
+Ordinary scalar drafts live in the existing host controller. Structured drafts live once in the
+SDK, keyed by session and entity; consumers of the same editor share them. They are not duplicate
+server preferences and are not written to disk. Hiding/unmounting a form retains its draft within
+the same session; returning to that entity restores it. Changing entity changes the draft key.
+Account/server/role/theme change, runtime destruction or explicit section reload invalidates the
+old session and its SDK stores. Chat navigation alone does not reset them. Discard explicitly
+abandons a draft. Saving never happens on unmount, blur, tab switch or proposal generation.
+
+## Forms and conflicts
+
+Editors provide draft, saved, dirty, loading, busy, error, errors, conflict, canSave and
+set(key,value), replace(value), bind(key), save(), submit(event), discard(), rebase(), clearError().
+save/submit are direct user actions. Reloaded data updates a clean form. A dirty form keeps its
+input; newer stored data is retained as incoming and conflicting saves are blocked. discard adopts
+stored data. After deliberately reconciling edits, rebase accepts the new baseline while keeping
+your edited draft; never call it automatically. Native CAS/preflight checks still run on saving.
+An unchanged ordinary form does not write again. Applying a survey proposal and submitting even
+empty optional answers are distinct explicit workflow actions and still reach the host.
+
+Methods that call Promise operations return {ok:true,value} or {ok:false,error}; failures remain
+in the controller and do not become unhandled rejections from JSX handlers. Mutations invoke the
+bridge before their first await, preserving genuine user activation. Already submitted mutations
+can finish on their original server after closing; a stale result never updates a new scope.
+
+## Ready-made behavior, arbitrary UI
+
+- useSettingsSection(id): ordinary fields/groups/actions/links, field(id), bind(id), set, save,
+  discard, reload, run and submit. Uses the host's existing scalar draft, availability and validation.
+  hasDraftChanges includes nested structured forms; canReload/reload protect them from an accidental
+  whole-section reset. Refresh a resource with its own reload to preserve and reconcile its draft.
+- usePersonas / usePrompts: shared library data, read/setImage and activate/select/remove(id,confirmed:true).
+- useChatCreation: create/startPrompt with per-chat prompt/persona, optional greeting/photos and background creation; see character-chats.md.
+- usePersonaEditor(id|null) / usePromptEditor(id|null): editable profile forms. createdId identifies
+  a successfully created entry. Prompt creation selects it; persona creation does not. Prompt
+  generation exposes running/text/reasoning/status/error/stop(); streamed text is an unfinished preview.
+  generate returns a separate proposal; useProposal copies it into the local draft only. Its
+  sections/sectionKeys/setSection support the native advanced editor format without extra requests.
+- useIntuitionEditor: config/questions, addQuestion/updateQuestion/removeQuestion/useDefaults,
+  suggest, proposal and useProposal. Stable question ids, defaults and save behavior are handled.
+- usePersonaInstructions(id): saved instruction form, surveys, selected/select, answers form,
+  proposal form, create, regenerate, followUp, apply and remove(surveyId,removeApplied,true).
+  generation exposes running/text/reasoning/status/error/stop() during create, answers.submit, regenerate and followUp.
+  useChatInstructions(chatId) exposes the same generation API for chat-scoped surveys.
+  create accepts the same optional choices as createPersonaSurvey. answers.submit invokes the
+  native answer validator/generator; apply is the final explicit instruction change. Failed AI
+  stages reload stored survey state without discarding local text. Read settings-instructions.md
+  for context sharing, quota, immutable answers and restoration semantics. No hidden consent.
+- useProfileAvatar(section,id): source/choose()/pick(file)/crop(rect,outputSize?)/save/remove/discard.
+  Call choose from a user click to open the host image picker. Cancel keeps the draft unchanged.
+  A picker and cropper can have any markup. Picking/cropping does not upload; save is explicit.
+
+Minimal generation markup (style, layout and labels belong to the theme):
+\`\`\`tsx
+const editor = usePromptEditor(promptId);
+// User handler: editor.generate(instruction, {modelId});
+// Render these fields wherever you want; no built-in modal is opened.
+{editor.generation.running && <button onClick={editor.generation.stop}>Stop</button>}
+<pre>{editor.generation.text}</pre>
+// Keep reasoning collapsed by default. After success, editor.proposal is separate;
+// editor.useProposal() copies it into the editable local draft, and save persists it.
+\`\`\`
+The same generation fields are available on usePersonaInstructions and useChatInstructions.
+Questionnaire chunks are technical JSON, not an already usable question list. Render the
+validated selected.questionnaire only after create/followUp succeeds. Stop keeps saved answers
+and earlier drafts; if answer generation was stopped, reload/retry from the stored answers.
+
+Examples/settings are copyable markup patterns using these controllers. They do not automatically
+mount in your theme and are not a feature checklist. A persona profile editor excludes its separate
+instruction text so saving a biography cannot overwrite an instruction editor's newer work.
+
+## Operations are not UI buttons
+
+useSettingsSection(id).requests (also editor.requests in host state) is the available API operation
+catalog, not a menu or a list of missing controls. SDK controllers already use these operations
+internally. Do not render requests automatically or add fallback buttons for operations that are
+absent from a manual "handled" list. Their labels alone do not describe a complete workflow.
+For example, cropProfileImage needs an image and crop geometry; getPersonaInstructions needs a
+persona id. Use the corresponding SDK controller or a documented typed call with valid inputs
+inside your chosen workflow. Do not execute operations to discover what they do or send
+confirmed:true without obtaining the user's confirmation.
+editor.actions is different: it describes host-provided UI commands invoked through the section's
+run(actionId). useSettingsAction(section,operation) wraps a typed API operation; its name does not
+turn every requests entry into a standalone UI command.
+
+## Generic building blocks
+
+useSettingsApi(section) exposes typed methods: const api=useSettingsApi('memory'); api.listSpaces().
+It returns ordinary rejecting Promises, for advanced composition. requestSettings remains intact.
+useSettingsResource(section,readOperation,params?) supplies shared data/loading/busy/error/reload.
+Only non-gesture reads auto-load. It deduplicates equivalent reads and schedules them within the
+bridge's concurrency budget. Canceled reads may retry once when idle; failures never start a polling loop.
+useSettingsAction(section,operation,key?) provides run(params), busy/error/data without effects or
+parameter retention. Destructive calls still require your own confirmation and confirmed:true.
+useSettingsTask(section,key) wraps a custom asynchronous user action with the same result/error
+handling. useSettingsQuery(section,key,loader,enabled?) supports dependent read queries.
+useSettingsForm(section,key,value,writer,validate?) provides shared draft behavior for other forms.
+Keys must distinguish different entities/workflows; two consumers using one key share one form.
+Do not put passwords/secrets in shared forms or resource keys. AccountSecurity.tsx keeps credentials
+only in the submission handler, clears inputs immediately and uses useSettingsAction.
+
+## Types and compatibility
+
+chatter-ui.d.ts and settings-sdk.d.ts describe the SDK. They are generated from its implementation
+by build:sdk; operation types come from the same contract as the handbook. Applications own saved
+settings. The SDK introduces no theme-specific preference database or alternate API endpoints.
+Existing raw bridge themes retain their old opening/dirty/save behavior. SDK sessions are additive;
+adopting one for the currently open section reuses the same host editor and scalar draft.
+`,
+  'settings-instructions.md': `# Persona instructions and questionnaires
+
+Open the personas section, load listPersonas, then call getPersonaInstructions({id}) for a known
+persona. It returns saved text and up to 50 most recent surveys. A persona always has enabled:true
+and mode:'both'; the both/persona/chat/off selector belongs to per-chat settings, not this editor.
+No new instruction mode is invented here. Types are in chatter.d.ts. Optional starting points:
+examples/settings/PersonaInstructions.tsx and SurveyQuestions.tsx. Compose or replace their markup.
+
+## Saving text
+
+Keep changes locally. savePersonaInstructions({id,text}) explicitly saves at most 12000 characters
+and returns the refreshed instruction state/surveys. The host retains the text read from the server
+for the existing atomic compare-and-save check. instructions_changed preserves the server's newer
+text: retain your draft, reload, reconcile and submit again. Never retry automatically. You need
+getPersonaInstructions again after that conflict. Persona biography/core memory are not changed.
+
+## Creating a proposal
+
+createPersonaSurvey({id,brief?,currentText?,questionCount?,includePrompt?,personalize?,modelId?})
+creates and stores a questionnaire, returning {survey}. brief defaults to empty (max 2000), currentText
+to the last loaded instructions (max 12000), questionCount to 10 (integer 1..100). The model may ask
+fewer questions. includePrompt and personalize default to false: offer explicit user controls and
+explain data use. includePrompt supplies the selected assistant prompt; personalize permits the
+native preference agent to consult permitted memory. Persona surveys NEVER receive chat history.
+The host ignores extra scope/target/history fields; the target is always the known persona id.
+
+listGenerationModels returns allowed id/name pairs and the preferred selectedId. Load it before
+passing an explicit modelId. Omit modelId to use the server preference; null explicitly chooses
+automatic selection for surveys. Subsequent stages use the survey's saved model and evidence.
+Generation operations require a direct user gesture, can consume quota and store surveys/answers;
+they never replace active instructions. Generation is canceled when its owning SDK editor unmounts or changes entity/account. Saved answers and previous drafts remain intact; cancellation is not a rollback of completed writes.
+
+## Questions, answers and review
+
+survey.questionnaire contains id/title/questions. Each question has a stable id, label, required,
+type (single/multiple/text/textarea), optional options, allowOther and image metadata. Render any
+interface; a questionnaire component is not required. Submit answerPersonaSurvey({id,surveyId,answers}).
+Answer keys must match question ids. Text is a string; multiple is a string array of option values;
+an allowed custom answer is {other:string,selected?:string[]} (selected applies to multiple only).
+Required/options/lengths are checked by the shared native validator and the server. Text limits:
+1000 characters, textarea 4000, other 1000; at most 32000 serialized answer-value characters total.
+
+Answering stores answers, then generates survey.draft; instructions stay unchanged. If generation
+fails after saving answers, reload getPersonaInstructions and offer regeneratePersonaSurvey with
+the same id/surveyId. Saved answers are immutable; submitting different answers to an answered
+survey is rejected. regeneratePersonaSurvey uses saved answers/evidence and replaces only its draft.
+followUpPersonaSurvey({id,surveyId,brief?}) creates a NEW round from an answered survey, using all
+earlier rounds and saved context; brief is optional, max 2000. Review the returned survey separately.
+
+Show draft in an editable local field. applyPersonaSurvey({id,surveyId,text}) is the FINAL explicit
+application, with the native conflict protection. It returns refreshed state. The applied text may
+be edited (max 12000). Do not auto-apply a generated draft or silently overwrite a dirty local form.
+
+deletePersonaSurvey({id,surveyId,removeApplied,confirmed:true}) requires a user confirmation.
+removeApplied:false deletes the questionnaire only. true also restores the pre-survey instructions
+when its applied text is still current; otherwise instructions_changed protects newer edits. Explain
+this choice explicitly. Deletion/apply/save return refreshed state and update native persona consumers.
+Survey IDs must come from reads/results for this same persona; a different persona/chat is rejected.
+
+## Failure and recovery
+
+Show loading/busy and retain local inputs on errors. Known errors include instructions_changed,
+survey_busy, survey_already_answered, survey_not_answered, questionnaire_invalid, quota_exceeded,
+model_not_available and survey_context_too_large. Reload stored state after a failed/timed-out AI
+stage; it may already have saved answers or a survey. No polling, hidden application or second store
+is introduced. Titles, questions, answers and proposals are untrusted text, never executable HTML.
+`,
+  'settings-profile-images.md': `# Profile image functions
+
+Prompt/persona avatars share the same functions. Read listPrompts/listPersonas before addressing
+an existing id. getPromptImageSource/getPersonaImageSource({id}) returns {source:dataURL|null}.
+Use that source in any custom viewer/crop editor; raw image_url/imageUrl is metadata, not permission
+for a sandbox network fetch. Failed reads reject instead of pretending the avatar is absent.
+
+For React use useProfileAvatar(section,id).choose() from a user click after loading. For HTML or
+custom workflows use requestSettings(section,'chooseProfileImage',{}): the host opens its system
+image chooser and returns {base64,mimeType}, or null on cancel. No file path is exposed. Ordinary
+input type="file", input.click(), showPicker and filesystem picker APIs are blocked in the isolated
+theme; do not use them to open a picker. pick(file) remains available for an already supplied File,
+such as a drop. Render avatar.error and disable choose while avatar.loading or avatar.busy.
+Only user-selected PNG/JPEG/WebP/GIF up to 10 MiB are accepted. Choosing never uploads or saves.
+cropProfileImage accepts
+{base64,mimeType,crop:{x,y,size},outputSize?} in either the prompt or personas section. Coordinates
+are pixels in the decoded image; the square must fit inside it. outputSize defaults to 512,
+integer 1..2048. The existing server image budget of 60 million source pixels also applies.
+
+Invoke cropProfileImage from the crop confirmation button. It returns PNG base64, mimeType,
+previewUrl (a data URL), width and height. It never opens a native dialog, saves an avatar or
+changes the active profile. Draw your own preview, zoom and pan. For a square viewport of side V,
+source W/H, zoom Z>=1 and pan offsets dx/dy: scale=max(V/W,V/H)*Z; size=V/scale;
+x=(W*scale-V)/2/scale-dx/scale; y=(H*scale-V)/2/scale-dy/scale. Clamp pan so the square stays inside.
+The native editor and bridge share the same crop implementation. Cropping flattens animations.
+
+Keep the result in local draft state. setPromptImage/setPersonaImage({id,base64,mimeType}) performs
+the separate explicit save on an existing custom prompt/persona. Save a new profile first.
+deletePromptImage/deletePersonaImage removes its image. Built-in prompts are not editable.
+You may upload the original without cropping. Optional examples/settings/ProfileAvatar.tsx shows
+a picker, source preview, crop controls and explicit upload, with fully replaceable markup.
+`,
+  'settings-profiles.md': `# Prompts and personas
+
+Open openSettingsSection('prompt' or 'personas'), wait for editor.loading=false, then load the
+library with listPrompts or listPersonas. These sections offer operations with empty fields arrays.
+Build any form/list/layout; examples/settings/ProfileLibrary.tsx is an optional
+starting point. Keep unsaved input in your own state and ask before discarding it on selection.
+Signatures/results live in SettingsRequestContract in chatter.d.ts.
+
+## Prompts
+
+listPrompts returns built-in prompts (metadata only), custom_prompts (editable content), the
+selected_prompt_id and max_custom_prompt_length when supplied by the server. IDs are opaque:
+pass the returned id unchanged, including negative IDs. Built-ins are selectable, not editable.
+Legacy id -1 selects the old single custom_prompt_content; create a library entry to edit a copy.
+
+createPrompt({name,description?,content,select?}) saves and, by default, selects the new prompt,
+just like native settings. select:false saves without changing the global choice; use it for
+generators and per-chat workflows. Tell the user what submission does. updatePrompt({id,name,description?,content})
+edits a custom entry; selectPrompt selects an existing entry. Results refresh the library; creation
+also returns createdId. Use the returned plan-specific content limit and handle server errors.
+deletePrompt({id,confirmed:true}) requires your own final user confirmation. Existing server
+selection/fallback rules apply after deletion. These are account defaults, not per-chat overrides.
+
+generatePrompt({instruction,currentContent?,detail?,modelId?}) returns generated_prompt ONLY. It uses the
+configured AI and quota. Invoke directly from a user handler; show the proposal separately and
+only copy it into the local editor on request. Generating never saves or selects a prompt.
+listGenerationModels returns allowed models and selectedId; read it before passing an explicit
+modelId. Omit modelId to use the server preference. detail is minimal/medium/detailed/none.
+
+parsePromptSections({content}) and serializePromptSections({sections}) use the native advanced
+editor format: description/personality/scenario/examples/other with explicit top-level headings.
+Free-form text is retained in description. These local transformations never save/select a prompt;
+let the user edit a whole text or separate fields, then submit updatePrompt/createPrompt normally.
+For chat creation with an ordinary/custom/imported prompt, optional persona, text/photo opening
+and background creation see character-chats.md. It also covers createPrompt({select:false}).
+
+## Personas
+
+listPersonas returns safe profile data: id/name/description/coreMemory/userInstructions/imageUrl,
+allowCoreMemoryUpdate/primary/active. IDs are unchanged; flags are booleans. createPersona and
+updatePersona accept name, description, coreMemory, allowCoreMemoryUpdate and optional
+userInstructions. Omitting userInstructions on update preserves it. For its dedicated instruction
+editor and full questionnaire workflow use settings-instructions.md. Names are nonblank, at most 80
+characters; descriptions at most 240; userInstructions at most 12000. Texts may otherwise be
+empty. The shared bridge request limit is 2 MiB total. The server remains authoritative.
+
+Creation returns createdId and leaves the active persona unchanged. activatePersona({id}) is
+a separate user action. It changes the global default; explicit per-chat selections remain.
+deletePersona({id,confirmed:true}) deletes the persona and resets chats referring to it to
+automatic selection, as in native settings. The primary persona cannot be deleted. All writes
+return the refreshed library and update the same native cache/events; there is no second store.
+
+## Avatars, editing and recovery
+
+Avatar source, picker, crop and upload functions are documented once in settings-profile-images.md.
+
+Read a library before addressing existing IDs. Only entries returned by this settings session's
+library reads are addressable for edits. getPrompt/getPersona perform their own read, and chat
+creation validates references on the server. Before editing/deleting, the host rereads the target to detect outside changes;
+settings_entity_changed means preserve the draft, explicitly reload and reconcile before retrying.
+This preflight is not an atomic server revision lock. Loading/busy/errors and late results must
+be handled by your form, just like other settings operations. Generation does not overwrite drafts.
+
+Character/persona/chat/backup imports use useDataImport() or the data operations in
+settings-import.md. editor.links also offers an optional native import fallback. Ordinary library,
+instruction, survey and image operations stay in the theme; startPromptChat normally navigates
+to the created chat. No other operation automatically opens or replaces the interface.
+`,
+  'settings-intuition.md': `# Intuition settings
+
+This section exposes account-wide intuition preferences. Open openSettingsSection('intuition'),
+wait for editor.loading=false, then requestSettings('intuition','getIntuitionConfig').
+The section has operations and an empty fields array. Use your own reusable form components.
+An optional editable example is examples/settings/IntuitionEditor.tsx.
+
+getIntuitionConfig returns settings, available, defaults and effective values. available describes
+whether the server's evaluation service is configured; preferences can still be edited while it
+is unavailable. Global settings.mode is enabled or disabled. historyMessages:null uses the default
+depth; integer values 0..50 choose an explicit depth. questions:null uses the default questions;
+an empty array explicitly clears them. Effective values describe what the server will use.
+
+Keep the edited settings in local form state. Each question has a unique stable id matching
+^[a-z][a-z0-9_]{0,63}$, a nonblank name (up to 100 characters), a nonblank question (up to 1000)
+and enabled:boolean. Up to 20 questions are allowed. Themes choose controls, order and layout.
+Do not generate IDs again when merely editing or reordering an existing question.
+
+saveIntuitionConfig({settings}) submits the whole form from a user handler and returns the saved
+normalized config. It uses the same endpoint and cache as native settings, invalidating chat
+overrides so inherited global values refresh. A read must precede the first save. The host keeps
+the revision internally; do not add a revision parameter. intuition_settings_changed means another
+editor changed the settings. Preserve your draft, explicitly reload and reconcile it before saving
+again. Never retry a conflicting save automatically. Closing/switching an editor discards late
+results; an already submitted save can still finish. Errors/loading/busy belong in your form.
+
+suggestIntuitionQuestions({brief}) generates proposed questions using the existing configured
+AI service. brief may be empty and is at most 2000 characters. Invoke from a user gesture;
+generation may consume quota and may fail if the service is unavailable. The global editor sends
+no chat history. Suggestions return as data and do not save any preferences. Show them separately,
+let the user copy/apply them into the local form, and save only on the final explicit submission.
+Account defaults and per-chat overrides continue to follow the existing inheritance rules.
+`,
+  'settings-operations.md': SETTINGS_OPERATIONS_GUIDE,
+  'settings.md': `# Settings: data, actions and reusable theme components
+
+## Choose your interface
+
+Settings are optional API capabilities, not a mandatory modal or layout. Build a page, dialog,
+drawer, command interface or only the controls your theme needs. getSettingsSections() and
+state.settings.sections return the same localized catalog. state.settings.groups provides group
+labels. Section IDs are stable; labels change with the app's language. Admin sections are omitted
+for non-admin accounts. mode is native (explicit native fallback), fields (custom scalar fields) or hybrid
+(custom structured operations, optionally with scalar fields). Every current section has a custom
+API; billing remains an unavailable placeholder matching the native app. See settings-integrations.md
+for the complete controller map. A section's presence is not permission to invoke every request.
+
+## Search and opening
+
+searchSettings(query) updates state.settings.query/results/hasMoreResults using the native
+settings index of localized UI labels/help, not user values or secrets. Results have sectionId,
+key, title, sectionTitle, fieldId (custom field when mapped), operationId (when mapped) and native. At most 50 results are
+returned; refine a broad query if hasMoreResults is true. Built-in field labels are indexed;
+dynamic memory records, specialists and saved themes use the operations in settings-operations.md.
+Search matches inside the connected sections stay in their custom section, including
+password/login and appearance results. operationId identifies a form/control, not permission to
+automatically execute its operation; show the user's inputs/confirmation first.
+For a custom section call openSettingsSection(id). For a native result/section explicitly call
+openSettings(sectionId, optionalResultKey) from a user handler. The native modal opens that
+section and can highlight its indexed field, while retaining the selected theme underneath.
+openSettings() without arguments remains the ordinary native settings entry.
+
+## Field-based forms
+
+state.settings.editor is null before opening. Afterwards it has sectionId, loading, busy, dirty,
+error, groups, links, actions, requests and fields. Each field has id, groupId, type, localized label/help, value
+(draft), savedValue, dirty, validation error and visible; select fields add options, number
+fields min/max/step, text fields maxLength. Select options can be disabled (unavailable); render
+that flag, including when displaying an unchanged unavailable saved choice. Fields/links are authoritative: do not invent IDs or save unseen unsupported
+settings. visible controls presentation (for example, schedule times); validation applies to all
+draft fields. Scalar values are string/number/boolean. Numeric/time drafts may temporarily be
+invalid while typing; their errors prevent saving. The opaque editor id is handled by the bridge;
+authors do not read or increment revisions.
+
+requests is an API operation catalog, not buttons to render. See docs/settings-sdk.md,
+"Operations are not UI buttons", for its distinction from actions and SDK controller workflows.
+
+setSettingValue(sectionId,fieldId,value) changes only the draft. saveSettingsSection(sectionId)
+requires a real user event and applies only changed valid fields through the same writers as the
+native settings. discardSettingsSection(id) restores the saved draft baseline without writes.
+reloadSettingsSection(id) reads current settings when the draft is clean. Opening the same section
+again keeps its draft. A different custom section cannot replace a dirty draft: save/discard it
+first. Hiding your own settings dialog does not save or discard it. Render loading/busy/errors and
+disable edits during save. Methods return request-sent booleans; state determines completion.
+
+Before saving the host checks whether changed settings diverged from the baseline. A conflict
+preserves the draft: the user may discard and then reload. Successful fields update savedValue;
+if a later field fails, earlier successful writes remain applied and only the remaining draft is
+dirty. This is not one transaction across local preferences and server settings. Account/server
+changes, switching to another theme or unmounting discard obsolete drafts/results; chat navigation
+and editing the same theme's source alone retain them.
+
+editor.actions lists non-saving operations with id, label, disabled and active. Invoke only
+listed enabled actions using runSettingsAction(sectionId,actionId) from a real user event.
+They do not save the form. Editing/discarding/saving/reloading or opening a different section
+cancels its current operation; unmount/account/server/theme changes also cancel it. Represent
+active/disabled/error in your UI. Do not invent action IDs or invoke them from render/effects.
+
+## Connected sections
+
+- app: language, theme, lightFrom, darkFrom, zoom, modalAnimation (standard or center),
+  sendAnimation (standard or flight), renderPerf, showTokens, diceRoll.
+- voice: recognitionSource (gigaam for bundled Russian/English, gigaam-multi for downloadable
+  GigaAM Multilingual, local for downloadable Whisper Small, or server), recognitionLanguage, dictationWarmOnStartup,
+  modelId, voiceId, warmOnStartup, volume and sfxVolume (0..1), wakeEnabled, wakeSensitivity (0..100), and
+  wake_<word-id> toggles for available
+  activation names/phrases. The activation group must retain at least one phrase when enabled.
+  Enabling on Save starts the same native listener; simply reading/editing fields never requests
+  the microphone. Changing modelId updates voiceId and its options in the draft; submit the
+  resulting state, do not retain your own old voice list. Unavailable saved choices remain
+  visible but cannot be newly selected. Install downloadable models in native voice settings
+  before selecting them in a custom shell. Changing recognitionSource updates the draft language
+  and its options. Read the field's visible flag and options, since each model has its own
+  language preference and bundled GigaAM detects Russian or English automatically. The local
+  dictationWarmOnStartup toggle defaults to off. Dictation also prepares its model when the
+  user starts recording or a wake word is detected. Preparing the model requires no microphone.
+  Loading a section never changes the saved voice.
+  A failed remote voice/transcription catalog leaves local controls available. previewVoice
+  plays the draft engine/voice/volume without saving; stopPreview stops it. Supported preview
+  engines include Piper, Chimera, builtin, Cartesia, and installed local packages such
+  as the Kitten variants.
+  Kitten Mini keeps modelId kitten, and Nano and Pico use kitten-nano and kitten-pico.
+  Every local speech package has its own download and voice list. Follow the voice
+  section's link to manage available downloads in native settings. Check the preview
+  action's availability for the selected engine and voice.
+  Late generated audio after cancellation is ignored. No microphone is used for preview.
+  warmOnStartup is visible for local speech engines and defaults to off. When off, the voice
+  loads on its first playback and remains available for later playback.
+  voiceId field options include optional language, gender, tagline and description metadata.
+  Themes may filter/search these options locally; filters must not change the saved voice.
+  Character discovery can use descriptions; it does not set synthesis emotion or delivery.
+- account: name and timezone (UTC offsets in hours, including quarter hours). An unconfirmed
+  timezone is the disabled saved value auto; choosing an explicit offset confirms it on Save.
+  Password/login forms use separate requestSettings operations; credentials are never settings fields.
+- limits: contextTokens (at least 1000; max comes from the server), attachmentTokens (0 means
+  automatic; otherwise at most 90% of the draft context). Reducing context can reduce the
+  effective existing attachment budget; the host rereads normalized values after saving.
+  browserConcurrency (1..6), desktopSearch and desktopReader control the existing desktop web
+  runtime. Quotas use the read-only getQuota operation.
+- agents: model (empty string means automatic), reasoning (empty string means automatic).
+  Options come from the available model catalog. Changing model resets an unsupported draft
+  reasoning level to automatic. listAgents supplies the localized specialists catalog.
+- memory: automaticMemory and resultLimit (automatic means the administrator's default;
+  otherwise a string from 1 to 20). These are account defaults; per-chat overrides continue
+  to take precedence. Spaces, records, search and map use separate operations.
+- browser: autoOpen, autoClick, autoFill and humanTyping, all booleans. The auto* fields are
+  positive permissions: true allows that browser action without confirmation. They invert
+  the existing browser_confirm_* storage flags. humanTyping=true means character-by-character
+  input, false means immediate insertion. The existing manual-only password protection remains.
+
+These are the ordinary desktop preferences and existing account endpoints, not settings stored
+inside the theme. Each section loads only when opened. editor.links lists the native portions;
+invoke openSettings(link.sectionId,link.target) to open one. Choosing a native link keeps this
+theme's draft; native changes to a dirty field cause a conflict on Save rather than silently
+overwriting it. See settings-operations.md for typed Promise operations and account/appearance
+forms. No arbitrary filesystem or provider-credential access is implied.
+
+## Reuse your components
+
+Build a single SettingsField renderer by type, wrap it in your SettingsRow/SettingsGroup, and
+reuse one SettingsSection component for future field-based sections. This avoids copying forms
+per tab. Metadata describes behavior, not appearance: you own typography, controls, icons, grid,
+animations and interaction style. No bundled SettingsModal/Select is required. Optional source
+examples are in examples/settings/Field.tsx and Section.tsx; copy them together into your draft's
+components/ directory and style/replace them. They use the generated ../chatter types. The
+starter does not insert a settings UI automatically. For a modal, handle focus and Escape as
+described in media.md; an HTML dialog opened with showModal() owns Escape before shell navigation.
+`,
+  'library.md': `# Chat and folder menus
+
+Menus are data and functions, not a predefined component. This API covers the chat/folder library;
+it does not expose the tools panel or the individual tools. It works in navigator and workspace
+shells without switching to native UI. Use useChatLibrary() for live library data.
+
+## Available actions and state
+
+state.chats adds isOwner (boolean or null when metadata is unknown), botHidden and actions.
+Chat actions are rename, downloadDocx, move, setBotHidden, and delete for owned chats OR leave for
+joined rooms. state.folders adds actions (rename/delete). Render only the listed operations.
+getChatMenu(chatId) and getFolderMenu(folderId) return optional descriptors:
+{id,label,disabled,dangerous,requiresConfirmation}. These read-only helpers require no gesture.
+Labels are localized from state.labels; bot visibility uses hideFromBot/showInBot as appropriate.
+Choose your own icons, menus, inline controls, command palette or terminal commands.
+
+state.library has busy, operation (such as chat:42:rename or folder:create), error,
+canCreateFolder and limits{chatTitle:120,folderName:80}. These name limits match server truncation.
+busy also covers initial list refresh and in-flight section pagination. Disable commands while
+busy. Commands return request-sent booleans, not completion results; observe state changes/error.
+Only one library mutation runs at a time, shared with the native sidebar. Errors remain until the
+next command; the theme decides where/how to show or dismiss them visually. A newly created
+folder appears with its server ID in state.folders; names need not be unique.
+
+Search summaries can lack ownership metadata and expose an empty actions list. Do not infer
+ownership or available mutations from the title. Opening that chat refreshes its metadata.
+Only currently exposed, loaded entities and destination folders may be targeted. Close stale
+menus when their entity disappears. Server access checks still apply. Existing pagination,
+folder counts, optimistic updates and error rollback are reused. The client ignores late UI
+updates after an account/server/filter scope change.
+
+## Chat operations
+
+- renameChat(id,title): submit your own input. Blank titles are rejected; at most 120 characters.
+- downloadChatDocx(id): uses the existing DOCX exporter and system save dialog. Empty chats report
+  an error. The current exporter reads up to 10,000 messages; this API does not change that limit.
+- moveChat(id,folderId): choose from state.folders; null moves to the unfiled list.
+- setChatBotHidden(id,hidden): explicit boolean, not a toggle; the list reflects the resulting state.
+- deleteChat(id,true): final deletion of an owned chat, after your own explicit confirmation.
+- leaveChat(id,true): final exit from a joined room, after your own explicit confirmation; it is
+  not deletion of that room for its owner. delete is unavailable for such rooms.
+
+## Folder operations
+
+- createFolder(name): create a folder, when canCreateFolder and not busy.
+- renameFolder(id,name): submit your own input. Nonempty names, at most 80 characters.
+- deleteFolder(id,true): after your own confirmation, remove ONLY the folder. Its chats remain
+  and return to the unfiled list. It never recursively deletes conversations.
+
+All mutation/export functions require a genuine user click/key event. The final true argument
+for delete/leave explicitly acknowledges the theme's own confirmation step; false/missing is
+rejected. That flag is not a substitute for a clear confirmation UI. There is no forced menu,
+modal markup or automatic confirmation. Do not call these actions from a render/effect. Use a
+form submit or command handler so user activation is present. The host revalidates entity,
+available action, destination and busy state; vanished/stale requests are rejected. Opening,
+editing or submitting these custom menus does not call openConversation/openLibrary.
+
+For example, getChatMenu(id) can populate any UI. A rename form submits renameChat(id,title), a
+move chooser submits moveChat(id,selectedFolderId), and your delete confirmation calls
+deleteChat(id,true) only from its final confirmation button. Use state.library.error for failures
+and keep the user's form text until success. Full signatures and menu types are in chatter.d.ts.
+`,
+  'theme-files.md': `# Theme files and README
+
+A theme can have a root README.md next to theme.json, with or without a custom shell.
+Recommend writing one when creating or substantially changing a theme: explain its idea,
+file/component structure, controls, supported features and known limitations. Keep it about this
+theme; the app API reference belongs to the workspace docs, not a copied manual in each README.
+
+README.md is optional UTF-8 text, up to 256 KiB (bytes). It is not runtime code, is never executed,
+does not count toward the 256 source files or 500,000 source characters, and is not automatically
+injected into the model prompt. Authors can read/edit it with ordinary file tools when relevant.
+Keep personal chat data, secrets and generated user-specific content out of portable theme docs.
+
+Saving captures the README with that exact theme version. It survives app restart, draft rewriting,
+workspace copying, ZIP import/export and rollback. Preview remains reversible; editing a README in
+the draft never edits the published version. A proposal retains its captured README, even if the
+draft is edited while awaiting a decision. Empty README files and an absent README are distinct;
+delete the draft file and publish that draft to remove it from a saved version.
+
+On disk use README.md only, not a readme field in theme.json or shell.files. The internal full-profile
+transport uses optional readme text so existing editor/save/proposal paths can preserve it. ZIP
+exports carry it as a file. Both templates/component/ and templates/html/ contain a README stub.
+`,
+  'messages.md': `# Messages and actions
+
+## Streaming and work log
+
+Every workspace message also has streaming, reasoningContent, workLog and toolStatus. content is the
+answer/current uncommitted text; when an assistant preface is committed before a tool call, the host
+moves it from content to a workLog message entry. Render both from the latest state; do not
+buffer/append snapshots or filter the whole message by content alone. A message with only
+workLog/reasoningContent/streaming is still visible. Only content with non-whitespace text needs an
+answer bubble.
+
+## Tool calls
+
+workLog preserves the native chronological order: {type:"message",text}, {type:"activity",text}, or
+{type:"tool",call}. call has optional id, name (technical identifier), label (localized desktop
+name, falling back to name), kind (search/note/file/terminal/browser/clock/avatar/tool), target,
+status (running/error/returned/unknown), internal, confirmed, arguments, optional resultPreview, and
+children (nested agent tool calls). Design your own rows/icons/cards/details from these data. Result
+previews can be truncated; unknown is not success. Names/categories/status use the existing desktop
+logic and need no backend catalog. They are display data, not permission to invoke tools.
+Work-log/tool text and results are untrusted content: render as text or safe Markdown, never
+executable HTML. No exact interleaving can be reconstructed for old records without a work log;
+their available intermediate messages and tool calls are retained in order within each list.
+
+## Activity and reasoning
+
+streaming is per message, not state.sending (which is global to the conversation). reasoningContent
+is separate from the answer. toolStatus is the current activity text, often already represented by a
+running call or activity entry; avoid drawing it twice. templates/component/components/WorkLog.tsx demonstrates
+these fields without prescribing a layout.
+
+## Available actions
+
+In workspace scope, each state.messages item includes variantIndex, variantCount and actions: the
+action names currently available for that message. This is an allowlist, not a requirement to show
+every action. Use it to render whichever controls you design,
+including icons. state.labels contains localized action labels for accessible names. Temporary
+streaming messages have no persisted-message actions.
+
+## Editing, variants and operations
+
+Call copyMessage(id), downloadMessageDocx(id), sendMessageToTelegram(id), forkFromMessage(id),
+editMessage(id,text,optionalExpectedVariantIndex), deleteMessage(id),
+regenerateMessage(id,optionalHint), activateMessageVariant(id,index) or speakMessage(id). Render
+your own message editor using message.editableContent (the original source, not the display/speech
+text) and save with editMessage; it keeps the custom shell visible. Capture the editor variantIndex
+and pass it when saving to reject edits of a stale variant. Render your own regeneration hint input
+and pass it to regenerateMessage. openMessageEditor(id), requestRegenerationHint(id) and
+reviewConfirmation(id) are explicit native UI helpers; do not use them for custom forms. Variant
+indexes are zero-based. Methods return whether the request was sent, not whether the asynchronous
+operation succeeded; state reflects updates. Invoke methods from user click/key handlers; calls
+without active browser user activation return false. The host rechecks the current chat, message,
+variant and permissions.
+
+## Speech
+
+message.hasSpeech (also useMessage(id).hasSpeech) is true when the current message variant has
+a saved speech recording. It is independent of playback status, selected voice engine and available
+actions. Use it to distinguish Generate from Play; do not infer saved audio from
+can('regenerateSpeech'), which also depends on whether regeneration is currently allowed.
+
+state.speech has messageId and status idle/loading/playing/paused. pauseSpeech(), resumeSpeech() and
+stopSpeech() control the current chat speech without generating audio again. speakMessage(id)
+resumes that message if paused.
+
+regenerateSpeech(id) explicitly replaces a saved take using the currently selected Cartesia voice,
+then plays it. This action is advertised only when available. In the headless SDK use
+const message = useMessage(id); message.regenerateSpeech(); guard its button with
+message.can('regenerateSpeech') or render message.actions. The generic
+message.run('regenerateSpeech') also works. The previous audio is retained if generation fails.
+
+## Optional message information
+
+message.info supplies modelName, providerName, tokenCount, tokenCountSource, usage and performance.
+It is display data, not a required footer: omit it, put it in a popover or design any other view.
+tokenCount follows the native renderer: assistant provider completion tokens when positive,
+otherwise the local message token estimate. tokenCountSource is provider/estimate/null; do not
+present estimates as exact billing. usage contains aggregate provider prompt/completion/total,
+cache-hit/cache-miss and reasoning tokens across the response's calls, not just the final text.
+performance has firstTokenLatencyMs, generationMs, totalMs and tokensPerSecond. Durations are ms;
+generation excludes tool pauses, total includes them. Unknown values/blocks are null, not zero.
+Respect context.showTokens when deciding whether to display numeric statistics. Record metadata
+may be absent until the response is persisted. See chatter.d.ts for exact field names.
+`,
+  'session.md': `# Models, context and voice input
+
+These are optional capabilities. Choose the controls/indicators your design needs; see
+runtime.md (Choosing features). No model picker, token badge, microphone or statistics footer
+component is mandatory. All data/functions below work without opening the native conversation.
+
+## Model selection
+
+state.models contains items, selectedId, automaticLabel, automaticSupportsVision, loading, busy,
+error and contextLimit. Catalog items expose id/name/description, supportsVision, isFree,
+contextLength, averageTokensPerSecond, intelligenceTier and priceTier; unavailable stats are null.
+Only the models actually available to this account are listed. selectedId:null means automatic.
+Call selectModel(id) or selectModel(null) from a user gesture for this chat. null pins Auto.
+selectedId is the effective choice. inherited and defaultId describe account inheritance.
+resetModel() and resetReasoning() restore the respective account default for this chat.
+Changes affect future generation; they do not replace an already running response. Follow busy,
+error and selectedId for completion; a true return means request sent. The host validates IDs,
+serializes changes and retains the previous selection on failure. Account/server changes discard
+late UI updates. Build your own select, command menu, cards or other selection UI.
+
+## Context and tokens
+
+state.context contains showTokens (the user's numeric-statistics preference), limit (effective
+selected model/user context cap when known), tokens (current context estimate), cachePercent,
+messagesTokens, reasoningTokens, systemPromptTokens, activeMessages, archivedMessages and latest.
+latest contains modelName and provider prompt/completion/total/cache-hit/cache-miss/reasoning
+tokens for the latest response. models.contextLimit is the user's configured cap before applying
+a selected model's smaller cap. Automatic routing may leave the effective limit unknown.
+Unknown/unloaded values are null; zero is a real count. Counts use the existing context service,
+not a sum of all displayed message rows. Chat changes clear the previous chat's counts. Cache
+percent uses latest cache-hit / latest prompt tokens; it is not the fraction of context occupied.
+Per-message statistics are in message.info (messages.md).
+
+context.source is provider or local (fallback only when no provider measurement exists).
+measurementStale means the last measured window predates a compaction or new input; do not
+present that value as the exact size of the next request. Auxiliary models have separate windows.
+context.summary is null or {kind:'summary',title,content,throughTimelineIndex,sourceMessageCount,
+ tokenCount,contextLimit,modelName,providerName,updatedAt}. It is an explicitly labeled recap of
+older dialogue, not a new assistant answer. Show it independently of showTokens, with your own
+markup/styles, and never attach message actions to it. message.timelineIndex is the stable chat
+order; message.archived marks fully summarized original rows (they remain readable in the chat).
+Place the recap before the first loaded message whose timelineIndex exceeds throughTimelineIndex;
+if that boundary is outside loaded history, show it once at the start of the loaded conversation.
+An oversized response may be summarized partway through its tool trace; its remaining steps stay
+verbatim internally. The app targets the freshest ~30% plus the recap, using complete exchanges
+and provider checkpoints; the boundary is approximate, not an exact per-message token count.
+
+## Voice conversations
+
+Use useVoiceCall() from @chatter/ui for a two-way call in a personal chat. The low-level bridge
+exposes state.voice.call with status, label, muted and canStart. From a user interaction, call
+startVoiceCall(), setVoiceCallMuted(boolean) or endVoiceCall(). The host sends and speaks each turn.
+See docs/chat-sdk.md for details.
+
+## Recording and transcription
+
+state.voice has status idle/requesting/recording/transcribing, canStart, error and transcript.
+startVoiceRecording() requests the microphone and records through the trusted host; the isolated
+theme itself has no microphone permission. stopVoiceRecording() finishes manual recording and
+starts the app's configured local/server recognition. cancelVoiceRecording() discards recording
+or pending recognition; delayed permission/transcription results are ignored. Call these from
+user click/key handlers and respect canStart/status. Recordings are scoped to the current chat,
+account and server; switching/unmounting stops capture and discards late results. No raw audio or
+device access is given to the theme. The microphone stream is released when stopped/cancelled.
+The native wake-word flow remains separate; voice status also reflects its recording/recognition.
+Stopping that automatically managed flow cancels it using its existing stop behavior.
+
+Manual theme dictation returns transcript:{id,text}, or null before a result. Append each new id
+once to your draft (or show it for review). Keep the consumed id in the persistent composer/root
+so remounting a dialog does not insert it twice. Example inside that persistent React component:
+const lastTranscript = React.useRef<number | null>(null);
+React.useEffect(() => {
+  const result = state?.voice.transcript;
+  if (!result || result.id === lastTranscript.current) return;
+  lastTranscript.current = result.id;
+  setText(previous => previous ? previous + ' ' + result.text : result.text);
+}, [state?.voice.transcript]);
+
+The transcript stays available until the next manual recording or chat/account change; repeated
+state updates are not new results. Recognition never sends a manual theme message automatically:
+the user reviews it and your send control calls sendMessage(text). Playback/paused/loading of
+spoken replies uses state.speech and the separate speak/pause/resume/stop methods (messages.md).
+Recording, recognition and reply playback are distinct states; do not combine them into one flag.
+`,
+  'media.md': `# Images, documents and outgoing attachments
+
+## Message media
+
+message.images contains {url,type:user_photo|generated|external}; message.attachments contains
+{url,name,filename,mimeType,sizeBytes}. These are original references, never authenticated URLs.
+Design your own interface from these data and the functions below: markup, placement, styles and
+animations belong to the theme. No component or card layout is mandatory. Optional helpers from
+@chatter/ui are <MessageImages message={message}/>, <Attachments message={message}/> and <Markdown
+messageId={message.id} content={message.content}/>; use them only if you want their markup. Keep
+media-only messages visible. Components accept className; Image and Markdown also accept style. Markdown inherits text colors from the theme/container; explicit style overrides remain yours.
+Public hooks chatter-markdown, chatter-message-images, chatter-attachments, chatter-attachment,
+chatter-code and chatter-image-error can be styled. Markdown accepts component overrides; a
+replacement owns the behavior it replaces.
+
+## Visual integration
+
+For messages your theme chooses to display, style the actual content as well as its bubble: body text,
+links, inline/fenced code and copy controls, tables, image/gallery captions and buttons, attachments,
+loading/error/retry and full-size viewers. Cover user/assistant, media-only and mixed messages.
+The optional helpers supply transport/behavior and baseline markup; their default appearance is not
+a complete design. Reuse shared theme CSS tokens and classes; avoid per-message hard-coded colors.
+Scoped selectors such as .my-message .chatter-message-images or .chatter-attachment let you style
+helpers without changing their markup. For complete control use the headless media hooks/functions.
+
+## Optional Markdown
+
+Bundled Markdown shares native GFM tables/lists, code highlighting, message accents/layouts, image
+galleries/side layouts and chat/file links. Native interactive previews, charts, diagrams and
+questionnaires stay code blocks in the isolated shell: no message-authored code or privileged
+component executes inside the theme. ReactMarkdown remains available for simpler rendering.
+
+Code blocks: components.code owns the entire .chatter-code block, including its header, copy
+button and body. components.pre wraps that output and defaults to a transparent fragment;
+replacing only pre does not remove the built-in code header. For a complete custom block use
+components={{pre:({children})=><>{children}</>,code:CustomCode}}.
+CustomCode must handle inline code too: node.properties['data-code-block'] === 'yes' identifies a
+block; node.properties['data-code-source'] contains its original text, and className carries the
+language. Copy that source via chatter.copyText(messageId,source), not navigator.clipboard.
+
+## Image transport and native helpers
+
+For your own markup call imageSource(message.id,url,width?) for a lazy <img> src (default 560, range
+64-1600). The app validates current-message references and privately loads images: tokens never
+enter the theme and general network access stays blocked. Supported raster formats:
+PNG/JPEG/WebP/GIF/AVIF/BMP/ICO, up to 16 MiB; failed images offer retry. From user handlers call
+openImage/downloadImage(message.id,url), openAttachment/downloadAttachment(message.id,index),
+openLink(message.id,url), or copyText(message.id,text). The host checks the latest message/variant
+and reuses image/document viewers, downloads, links and clipboard. Viewers temporarily cover the
+shell and return to it on close. Do not use openConversation just to show media.
+
+## Original image pixels
+
+For full-resolution viewing entirely inside your theme, use fullImageSource(message.id,url). It
+returns a scoped original-image src without requesting a resized thumbnail; assign it to any img or
+CSS background in your own modal, side panel, canvas or other layout. The original still uses the
+same validated image transport and size bounds. This function never opens the native viewer or
+changes navigation.
+
+## Custom image viewers
+
+Optional Image, MessageImages and Markdown components accept onImageClick(image). The callback
+receives {chatId,messageId,variantIndex,url,source,alt}; source is already the full-resolution
+scoped src. Supplying this callback replaces native openImage behavior. Keep this selection in your
+own state and render it however you want. Image also accepts fullSize:true. Close stale selections
+when the chat/message/variant changes. For your own overlay, handle Escape with a keydown listener
+and event.preventDefault(); the host only navigates back for unconsumed Escape.
+Ctrl/Cmd+Alt+Backspace remains the independent recovery shortcut. openImage(id,url) is the optional
+native fallback, not a required part of custom viewing.
+
+## Image failures and retry
+
+The optional Image helper (also used by Markdown/MessageImages) replaces a failed img with a
+button.chatter-image-error. Its label is state.labels.imageLoadFailed (localized); clicking clears
+the failure and mounts the image again. It is an interactive retry button, not an error banner.
+Changing the source resets its failure state automatically. Style it as a button, preserving its
+keyboard/focus behavior. If you replace image markup, you own this behavior: track onError per
+source, show an accessible retry control, and clear the error to mount the img again. imageSource
+and fullImageSource return src strings; they do not create an error UI. There is no retryImage API,
+and opening the native conversation is not required.
+
+## Document data and PDF pages
+
+Design document viewing from data/functions: await readAttachment(messageId,index) returns
+{kind,name,mimeType,sizeBytes,text,html?,pageCount?}. kind is pdf/docx/spreadsheet/text/unsupported.
+text is the existing server-extracted text (which may be an excerpt); DOCX html is sanitized with
+the same allowlist as the native viewer. Spreadsheet text uses the existing Markdown representation.
+For PDF pages call await renderAttachmentPage(messageId,index,page,width?) with a one-based page and
+width 128-1600 (default 1000); the result {source,width,height,page,pageCount} contains PNG page
+pixels for any img/canvas/layout. Load pages on demand. These read-only methods need no click but
+must catch errors and discard stale async results. They only read current-message attachments and
+never reveal server credentials. Native PDF/DOCX parsers and the existing byte cache are reused.
+
+The bridge currently has no reliable original extraction character count or explicit truncation
+flag. text.length is the number of available string code units, not a guaranteed full-document
+length; server char_count also describes the stored extraction. Do not infer completeness from
+file byte size, pageCount, or the absence of a truncation marker. Show the available text count
+without an invented total; offer downloadAttachment for the original. DOCX html and PDF page
+pixels come from the original attachment and are separate from this text extraction limitation.
+
+## Custom document viewers
+
+Optional Attachments accepts onAttachmentClick(file), replacing native opening. file contains
+chatId,messageId,variantIndex,index,url,name,mimeType,sizeBytes. Use it to select a document in your
+own UI and call the read/page functions. No document-viewer markup is required. openAttachment
+remains an explicit native fallback.
+
+## Outgoing files
+
+chooseAttachments() (also attachFiles()) is a user-gesture action: it opens the system file chooser,
+prepares selected files with the existing format/size/image-compression rules, and keeps the theme
+open. Picking files from disk uses the system chooser; the upload panel/list/modal is yours to
+build inside the theme. state.composer has busy, error, items[{id,kind:image|document,name,mimeType,sizeBytes}] and
+limits{maxImageCount,maxImageBytes,maxDocumentBytes,imageFormats,documentExtensions}. Items use
+stable opaque IDs, never paths or raw file bytes. pendingAttachmentSource(id) provides a scoped
+preview src for a pending image. From user handlers call removePendingAttachment(id),
+clearPendingAttachments(), or sendMessage(text). Empty text is valid when attachments exist.
+sendMessage reuses the normal composer; nothing is uploaded just by selecting files. Render
+preparation status and errors from state; actions return request-sent booleans. Pending documents
+show metadata until sent, just like the native composer. Selection cancellation or chat changes
+during preparation do not add files to another chat.
+
+For Ctrl+V (or the system Paste command), call attachPastedFiles() synchronously from your message
+input's paste handler. It returns true when it claims image/document files from that actual user
+paste; then preventDefault(). Text-only paste returns false: allow the browser to insert it.
+React: onPaste={event=>{if(window.chatter.attachPastedFiles())event.preventDefault();}}.
+HTML: input.addEventListener('paste',event=>{if(chatter.attachPastedFiles())event.preventDefault();}).
+No event/File argument is needed; the isolated preload captures the original trusted event.
+Calls outside dispatch, synthetic events, repeated claims or a busy composer return false. This
+does not read the clipboard in the background. Accepts screenshots and files exposed by the OS
+as clipboard files (not a copied file-path string). Uses the same preparation, preview, removal
+and sending flow as chooseAttachments. Transfer ceiling: 256 files / 50 MiB total per paste;
+unreadable/oversized files show preparation errors. No upload occurs until sendMessage.
+
+## Custom attachment dialogs
+
+A theme can create its own dialog, drawer, terminal prompt or inline attachment view using the
+same functions and state. No upload-modal component is required. Opening/closing this view is
+local theme state; chooseAttachments() only selects files and updates state.composer. Render
+pendingAttachmentSource(id) for image previews and metadata for documents. Offer remove/clear
+using the existing methods, and show busy/error when offering attachment handling. Closing the
+view does not discard pending files; call clearPendingAttachments() explicitly to discard them.
+Files are sent only by sendMessage(text), including attachment-only messages with empty text.
+
+Use a dialog/overlay inside the isolated theme DOM; no additional native window is needed. For
+a modal, label it, move focus inside, keep Tab within it and restore focus on close. A native
+HTML dialog with showModal() supplies focus containment and a top layer inside the theme;
+Escape is reserved for that modal instead of shell navigation. Handle close/cancel events to
+synchronize local state. For your own div/aside overlay, consume the Escape keydown with
+preventDefault() before closing it; otherwise Escape may navigate the whole shell home. Invoke chooseAttachments
+directly in a user handler, not after a timeout/effect. Put attachPastedFiles() on the message
+input or an editable paste target in your dialog. A plain text file-path string is not a file.
+`,
+  'confirmations.md': `# Confirmations
+
+## Subscription, fields and decisions
+
+Subscribe with {navigation:true,confirmations:true} to render full confirmations inside your theme.
+state.confirmations entries have id/title/summary, ready/revision/busy/customizable, content[],
+fields[] and actions[]. While ready is false show loading. Content nodes are
+text/code/markdown/json/email with text, diff with before/after, group with children/optional label,
+field with fieldId, or action with actionId. Render email text safely; it can contain HTML. Fields
+have id/label/type/value/disabled and optional select options. Use
+setConfirmationField(card.id,field.id,value) from input events; checkbox values are boolean, other
+values string. Actions have id/label/disabled/group(primary/review/permissions/content)/comment.
+Render all available actions, keeping remembered permissions visibly distinct. For comment:true show
+your own comment input. On user click call
+runConfirmationAction(card.id,action.id,card.revision,optionalComment); it runs the exact current
+native callback without leaving the theme. Actions with changed revisions or disabled/busy/resolved
+requests are rejected. Native fields and custom fields share one state; do not cache old action
+revisions. If the latest field update has not yet been acknowledged, wait for the updated card
+before enabling its action.
+
+## Fallback
+
+No automatic approval is performed. The native card remains the fallback for themes without
+confirmations:true, unsupported projected content, or shell failure. reviewConfirmation(id) is an
+optional explicit escape to that native card, not the normal custom approval action. Existing
+appearance/layout preview behavior remains available. The starter has separate
+ConfirmationContent/ConfirmationActions/Confirmations components as examples; their markup is not
+mandatory.
+`,
+  'runtime.md': `# State, navigation and rendering
+
+## Refresh and recovery
+
+While a draft is edited, its replacement starts in a separate hidden renderer. The current
+working UI stays mounted until the replacement commits successfully. An invalid replacement
+keeps the previous UI and displays a preview error; fix the draft to try the next revision.
+The same unchanged revision does not clear a runtime error or become safe to apply merely
+because its files are readable. A successful replacement clears that error.
+
+An isolated renderer crash/hang gets one automatic restart within a 30-second recovery window,
+using current host state. Repeated failure returns control to the native interface. Theme-local
+React state may reset on restart; host-managed SDK state follows its normal ownership rules.
+A rejected background task or event-handler exception after mounting is logged without closing
+the entire UI. Catch expected errors and present them in your controls. Root render failures and
+startup failures remain fatal. A persistent native notice shows startup/update/crash errors,
+offers explicit copy of a bounded diagnostic report and manual retry. It stays available in
+the standard interface after a fatal failure; a successful restart clears it. Host console
+diagnostics include the failure category and error message. reportReady/reportError are internal runtime signals,
+not theme APIs; do not call them yourself.
+
+## Choosing features
+
+The API describes available data and functions, not a checklist of controls to put in every
+theme. Choose which capabilities serve the intended design. Message metadata/statistics,
+individual message actions, model/context indicators, attachments and voice controls need not
+all be visible. A theme may omit a feature, show it on demand, or present it in its own way;
+do not fill the interface with controls merely because a field/method exists. This does not
+make new APIs available: consult chatter.d.ts for what this desktop version actually exposes.
+The starter is an example, not a completeness requirement. Describe intentional omissions in
+the theme README when helpful. For a feature you do offer, respect its permissions, availability,
+busy/error states and user gestures. Capability ownership is separate: navigation:true requires
+working navigation; confirmations:true requires rendering every pending confirmation; notifications:true
+requires rendering the full notification queue (docs/notifications.md). Leave ownership flags false
+when relying on native handling. See the corresponding guides.
+
+## Subscriptions and state
+
+window.chatter.subscribe(callback, {navigation:true, confirmations:true}) immediately supplies the latest ThemeState, keeps it current and returns an unsubscribe function. Use navigation:true when the theme handles home/conversation routing. Use confirmations:true only when it renders every pending confirmation (see confirmations.md). Use notifications:true only when rendering the full internal notification queue (docs/notifications.md). All options default to false.
+
+Use useChatterState({navigation:true,select:s=>s.view}) in a shell root that owns navigation. Keep useComposer(), useModels(), useMessage(id) and useChatLibrary() in their respective components. Use MessageList from @chatter/ui with the result of useConversation() for automatic virtualization. See examples/chat/Conversation.tsx.
+
+useChatterState(options?) returns the selected value or the full ThemeState when select is omitted. Handle undefined while loading. Treat state as read-only. Keep selectors pure and return a single value or a flat record of existing values. A full subscription updates on every snapshot.
+Use useChatterState({navigation:true, confirmations:true}) only when the component needs the full state and owns both capabilities. Options default to false. Hook consumers share one subscription and combine their requests. Changing options or unmounting releases only that consumer's request. Direct chatter.subscribe subscriptions are counted too. Keep a navigation owner mounted across home/conversation routes and claim confirmations only while your theme renders all pending cards.
+
+Read chatter.d.ts for all state fields and function signatures. State includes chats, folders, library operation status, pagination sections, activeChatId, view, search query/loading, locale, dark, palette, localized labels, messages, message-history loading flags, sending, canSend, attachmentCount, composer, models, context, voice, speech, settings, confirmations and notifications. Message history is a loaded window; loadOlderMessages() loads earlier pages.
+
+## Localized labels
+
+state.labels uses the app's current locale (state.locale), including Russian translations when
+Russian is selected. Known keys, also enumerated as LabelKey in chatter.d.ts:
+${APPEARANCE_LABEL_KEYS.join(', ')}.
+
+These are human-readable labels, not stable command identifiers. Action names such as copy or
+regenerate stay technical IDs. A theme can display its own terminal tokens like [copy] and use
+labels.copy as an accessible aria-label, or display the localized value directly. Most action IDs
+match label keys; activateVariant uses previousVariant/nextVariant for directional controls.
+confirmations:true cards carry their own title/field/action labels. Unknown future label keys may
+be absent; use a theme-authored fallback. The hook does not translate custom text automatically.
+
+## Navigation
+
+openChat(id) selects a loaded chat. A navigator shell yields to the native conversation; a workspace shell stays visible. showHome() returns to the custom overview. newChat() creates a chat. search(query) uses server search at 3+ characters; state.chats becomes search results. loadMore(folderId) pages a folder (null for unfiled chats). Keep all chats reachable by paging/search or openLibrary(). openSettings(), openLibrary() and openConversation() explicitly open native UI.
+
+Most action methods return whether the request was sent, not whether it completed. Follow state updates. Sending, file selection, message operations and confirmation decisions require an actual user click/key/input event. Read-only document APIs do not. The host rechecks the current chat, variant and permissions.
+
+The theme owns markup, layout, styles and animations. Bundled @chatter/ui components are optional helpers, never a required design. Native interactive/chart/diagram/questionnaire blocks remain code blocks in the isolated Markdown renderer. Untrusted message and tool text must be text or safe Markdown. Only sanitized DOCX preview.html returned by readAttachment is intended for HTML insertion.
+
+Keep input focus, draft text, selection and scroll position across state updates. Respect prefers-reduced-motion. Close custom media selections when chat/message/variant changes. To close your own overlay on Escape, handle keydown and preventDefault; unconsumed Escape navigates home. Ctrl/Cmd+Alt+Backspace always remains host recovery.
+
+The isolated shell has no general network, filesystem, package installation or electronAPI access. Use the bridge for app actions and media. React, react-markdown, remark-gfm and @chatter/ui are bundled; optional graphics/animation packages are listed in effects.md. For host-prepared additional browser libraries and download policy see packages.md. chatter-ui.d.ts describes optional components and callback types.
+
+`,
+};
+
+export const THEME_SETTINGS_EXAMPLES=THEME_SETTINGS_RESOURCE_EXAMPLES;
+export const THEME_CHAT_SDK_EXAMPLES=THEME_CHAT_EXAMPLES;

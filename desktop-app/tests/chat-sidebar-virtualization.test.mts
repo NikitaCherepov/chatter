@@ -15,69 +15,25 @@ const modulePath = (file: string) =>
   JSON.stringify(path.resolve(desktopRoot, 'src/renderer', file).replaceAll('\\', '/'));
 
 // Render the actual sidebar rows, folders and DnD handlers with controlled chat data.
-const ts = desktopRequire('typescript');
-const pageSource = fs.readFileSync(path.join(desktopRoot, 'src/renderer/pages/ChatPage.tsx'), 'utf8');
-const pageAst = ts.createSourceFile('ChatPage.tsx', pageSource, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-function pageSnippet(name: string): string {
-  let result: string | undefined;
-  const visit = (node: any) => {
-    if (ts.isVariableDeclaration(node) && node.name.getText(pageAst) === name) {
-      result = node.initializer.getText(pageAst);
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(pageAst);
-  assert.ok(result, 'ChatPage callback not found: ' + name);
-  return result;
-}
-
-function pageFunction(name: string): string {
-  const node = pageAst.statements.find((node: any) => ts.isFunctionDeclaration(node) && node.name?.text === name);
-  assert.ok(node, 'ChatPage function not found: ' + name);
-  return node.getText(pageAst);
-}
-function pageJsx(marker: string, tag: string): string {
-  let result: string | undefined;
-  const visit = (node: any) => {
-    if (ts.isJsxElement(node) && node.openingElement.tagName.getText(pageAst) === tag) {
-      const text = node.getText(pageAst);
-      if (text.includes(marker)) result = text;
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(pageAst);
-  assert.ok(result, 'ChatPage JSX not found: ' + marker);
-  return result;
-}
-const plainChat = pageJsx('chatDragHandle', 'DemoDraggableChat');
-const searchMarkup = pageJsx('searchResults.map', 'div');
-const plainSearchRow = pageJsx('result.chat_id === activeChatId', 'div')
-  .replace('<div', '<div key={result.chat_id}');
-const plainSearchMarkup = searchMarkup.replace(pageJsx('revision={result}', 'VirtualRow'), plainSearchRow);
+const page = fs.readFileSync(path.join(desktopRoot, 'src/renderer/components/ChatLibrarySidebar.tsx'), 'utf8');
+const openResult = page.slice(page.indexOf('  const openSearchResult ='), page.indexOf('  const chatMenu ='));
+assert.ok(openResult.includes('pendingMessageJumpRef.current'));
 
 const fixture = String.raw`
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
-import { AnimatePresence, motion } from 'framer-motion';
-import { DndContext, DragOverlay, closestCenter, pointerWithin, useDraggable, useDroppable } from '@dnd-kit/core';
 import { createInstance } from 'i18next';
-import { I18nextProvider, useTranslation } from 'react-i18next';
-import { VirtualRow, VirtualRowsContext, useVirtualRows } from ${modulePath('components/VirtualRows.tsx')};
-import { Tooltip } from ${modulePath('components/Tooltip.tsx')};
-import { groupChatsByActivity } from ${modulePath('lib/chat-date-groups.ts')};
+import { I18nextProvider } from 'react-i18next';
+import { VirtualRowsContext, useVirtualRows } from ${modulePath('components/VirtualRows.tsx')};
+import { ChatSidebarList } from ${modulePath('components/ChatSidebarList.tsx')};
+import { ChatSearchResults } from ${modulePath('components/ChatSidebarSearch.tsx')};
+import { useChatDraft } from ${modulePath('lib/desktop-chat-view.ts')};
 import ru from ${modulePath('i18n/locales/ru/translation.json')};
 import s from ${modulePath('pages/ChatPage.module.scss')};
 import ${modulePath('global.scss')};
-${pageFunction('DemoDraggableChat')}
-${pageFunction('DemoDroppableFolder')}
-${pageFunction('ChatSectionSentinel')}
-${pageFunction('FolderIcon')}
-const chatFolderCollisionDetection = ${pageSnippet('chatFolderCollisionDetection')};
 function Sidebar() {
   const baseline = location.hash === '#baseline';
-  const { t, i18n } = useTranslation();
-  const locale = i18n.language;
   const [chats, setChats] = useState(() => Array.from({length:600}, (_, index) => ({
     id: index + 1,
     title: 'Чат ' + (index + 1) + ' — длинное название для проверки сокращения текста',
@@ -88,6 +44,8 @@ function Sidebar() {
     id: index + 1, name:'Папка ' + (index + 1), chat_count: chats.filter(chat => chat.folder_id === index + 1).length,
   })), [chats]);
   const [activeChatId, setActiveChatId] = useState(1);
+  const viewChatId=activeChatId;
+  const prefetchChat = () => {};
   const [searching, setSearching] = useState(false);
   const searchQuery = 'search';
   const searchLoading = false;
@@ -96,51 +54,31 @@ function Sidebar() {
     created_at:Date.now()/1000,folder_id:null,
     snippet:Array.from({length:2+(index%4)},()=> 'Разная длина найденного фрагмента.').join(' '),
   })), []);
-  const renderSnippet = ${pageSnippet('renderSnippet')};
   const pendingMessageJumpRef = useRef(null);
+  const jumpToPane = (id, messageId, query) => {
+    if (id !== 1003) return false;
+    window.sideJump = {id, messageId, query};
+    return true;
+  };
   const setHighlightedMessageId = () => {};
   const loadMessages = () => {};
-  const handleSearchClear = () => setSearching(false);
+  ${openResult}
   const [renamingChatId, setRenamingChatId] = useState(null);
-  const [renamingTitle, setRenamingTitle] = useState('');
+  const renamingTitle = useChatDraft();
   const [contextMenuChatId, setContextMenuChatId] = useState(null);
-  const [demoDraggingChatId, setDemoDraggingChatId] = useState(null);
-  const [demoDraggingChatSize, setDemoDraggingChatSize] = useState(null);
-  const [demoExpandedFolders, setDemoExpandedFolders] = useState({});
-  const [demoRenamingFolderId, setDemoRenamingFolderId] = useState(null);
-  const [demoRenamingFolderName, setDemoRenamingFolderName] = useState('');
-  const [demoFolderMenuId, setDemoFolderMenuId] = useState(null);
-  const demoFolderMenuPos = {x:0,y:0};
+  const [expandedFolders, setExpandedFolders] = useState({});
   const [sectionPaging, setSectionPaging] = useState({ unfiled: {hasMore:false,loading:false} });
   const [width, setWidth] = useState(300);
   const sidebarScrollRef = useRef(null);
   const sidebarViewport = useVirtualRows(sidebarScrollRef, 'sidebar-test', !baseline);
   const getUnread = (id) => id % 7 === 0 ? 3 : 0;
-  const formatTime = () => '19 нояб., 14:50';
   const selectChat = (id) => setActiveChatId(id);
   const handleKebabClick = (event, id) => {event.stopPropagation();setContextMenuChatId(id);};
-  const handleConfirmRename = () => {};
-  const handleRenameKeyDown = () => {};
-  const finishDemoFolderRename = () => setDemoRenamingFolderId(null);
-  const startDemoFolderRename = (id, name) => {setDemoRenamingFolderId(id);setDemoRenamingFolderName(name);};
-  const toggleDemoFolderMenu = (event, id) => {event.stopPropagation();setDemoFolderMenuId(id);};
-  const deleteDemoFolder = () => {};
-  const toggleDemoFolder = ${pageSnippet('toggleDemoFolder')};
-  const moveDemoChat = (chatId, folderId) => {
+  const moveSidebarChat = (chatId, folderId) => {
     window.lastDrop = {chatId, folderId};
     setChats(prev => prev.map(chat => chat.id === chatId ? {...chat, folder_id:folderId} : chat));
   };
-  const handleDemoChatDragStart = ${pageSnippet('handleDemoChatDragStart')};
-  const handleDemoChatDragEnd = ${pageSnippet('handleDemoChatDragEnd')};
-  const renderSidebarChat = baseline ? ((chat, nested = false) => (${plainChat})) : ${pageSnippet('renderSidebarChat')};
-  const demoFolders = ${pageSnippet('demoFolders')};
-  const demoUnfiledChats = ${pageSnippet('demoUnfiledChats')};
-  const chatGroupingNow = useMemo(() => new Date(), []);
-  const unfiledDateGroups = ${pageSnippet('unfiledDateGroups')};
-  const dateGroupCounts = undefined;
-  const demoDraggingChat = chats.find(chat => chat.id === demoDraggingChatId);
-  const unfiledChatCount = demoUnfiledChats.length;
-  const loadingChats = false;
+  const unfiledChatCount = chats.filter(chat => chat.folder_id === null).length;
   const loadChatSection = (folderId) => {
     if (folderId !== null || window.pageRequests) return;
     window.pageRequests++;
@@ -150,15 +88,30 @@ function Sidebar() {
     }))]);
   };
   window.classes = s;
-  window.sidebarState = {activeChatId, searching, renamingChatId, contextMenuChatId, demoDraggingChatId, total:chats.length};
+  window.sidebarState = {activeChatId, searching, renamingChatId, contextMenuChatId, total:chats.length};
   window.jumpToChat = id => sidebarViewport.reveal('chat-' + id, () => {
     const row = document.querySelector('[data-virtual-row-id="chat-' + id + '"]');
     row.scrollIntoView({block:'center'});
   });
   window.scrollSidebar = top => { sidebarScrollRef.current.scrollTop = top === 'end' ? sidebarScrollRef.current.scrollHeight : top; };
-  window.renameChat = id => flushSync(() => { setRenamingChatId(id);setRenamingTitle('Черновик имени'); });
+  window.renameChat = id => flushSync(() => { setRenamingChatId(id);renamingTitle.set('Черновик имени'); });
+  const folderHeader = id => document.querySelectorAll('.' + s.demoFolderHeader)[id - 1];
+  window.menuFolder = id => flushSync(() => {
+    if (id) folderHeader(id).querySelector('button').click();
+    else document.body.click();
+  });
+  window.folderSurface = () => document.querySelector('.' + s.demoFolderActions + ' .' + s.contextMenu);
   window.menuChat = id => flushSync(() => setContextMenuChatId(id));
-  window.toggleFolder = id => flushSync(() => toggleDemoFolder(id));
+  window.toggleFolder = id => {
+    const header = folderHeader(id);
+    flushSync(() => header.click());
+    const list = header.parentElement.querySelector('.' + s.demoFolderChats);
+    const available = sidebarScrollRef.current.getBoundingClientRect().bottom - list.getBoundingClientRect().top;
+    return {
+      capped: Math.abs(parseFloat(getComputedStyle(list).maxHeight) - available) < 1,
+      rows: list.querySelectorAll('[aria-roledescription=draggable]').length,
+    };
+  };
   window.narrowSidebar = () => flushSync(() => setWidth(230));
   window.searchSidebar = () => flushSync(() => {setWidth(300);setSearching(true);});
   window.pendingResult = pendingMessageJumpRef;
@@ -166,8 +119,14 @@ function Sidebar() {
   return <div className={s.sidebar} style={{width,height:'100%'}}>
     <div ref={sidebarScrollRef} className={s.sidebarContentBody} data-sidebar-scroll>
       <VirtualRowsContext.Provider value={sidebarViewport}>
-        {searching ? baseline ? (${plainSearchMarkup}) : (${searchMarkup}) : (
-          ${pageJsx('collisionDetection={chatFolderCollisionDetection}', 'DndContext')}
+        {searching ? (
+          <ChatSearchResults viewChatId={viewChatId} results={searchResults} loading={searchLoading} onSelect={openSearchResult} />
+        ) : (
+          <ChatSidebarList {...{ chats, chatFolders, sectionPaging, unfiledChatCount, viewChatId, contextMenuChatId,
+            renamingChatId, renamingTitle, setRenamingChatId, expandedFolders, setExpandedFolders, getUnread,
+            prefetchChat, selectChat, handleKebabClick, loadChatSection, moveSidebarChat }}
+            loadingChats={false} libraryBusy={false} renameSidebarChat={async () => true}
+            renameSidebarFolder={() => {}} deleteSidebarFolder={() => {}} />
         )}
       </VirtualRowsContext.Provider>
     </div>
@@ -228,12 +187,36 @@ app.whenReady().then(async () => {
   assert.equal(baseline.height,virtual.height,'virtual rows must preserve the original sidebar height and margins');
   assert.deepEqual(virtual.headers,baseline.headers,'folder positions must match the original layout');
   assert.ok(virtual.draggables < 45 && virtual.nodes < baseline.nodes / 4,'offscreen chat hooks and DOM must be released');
-  await js('window.toggleFolder(1)');
+  // The actual folder menu must become inert immediately, including during rapid reversals.
+  wc.debugger.attach('1.3');
+  const motionPreference = value => wc.debugger.sendCommand('Emulation.setEmulatedMedia',
+    {features:[{name:'prefers-reduced-motion',value}]});
+  await motionPreference('no-preference');
+  await js('window.menuFolder(1)');
+  await until('window.folderSurface() && getComputedStyle(window.folderSurface()).opacity === "1"');
+  assert.ok(await js('(()=>{const menu=window.folderSurface(); window.menuFolder(null); return menu.isConnected && menu.inert && menu.getAnimations().some(a=>a.transitionProperty==="opacity");})()'),
+    'closing must retain a non-interactive menu until the fade ends');
+  await js('window.menuFolder(1)');
+  await sleep(220);
+  assert.ok(await js('window.folderSurface() && !window.folderSurface().inert && getComputedStyle(window.folderSurface()).opacity==="1"'),
+    'completion of a cancelled exit must not remove a reopened menu');
+  await js('window.menuFolder(null)');
+  await until('!window.folderSurface()');
+  await motionPreference('reduce');
+  assert.ok(await js('(()=>{window.menuFolder(1);const menu=window.folderSurface();getComputedStyle(menu).opacity;window.menuFolder(null);return !menu.getAnimations().length;})()'),
+    'reduced motion must not animate the exit');
+  await until('!window.folderSurface()');
+  await motionPreference('no-preference');
+  wc.debugger.detach();
+  const closing = await js('window.toggleFolder(1)');
+  assert.ok(closing.capped,'collapse must start at the visible bottom of the sidebar');
   await wc.capturePage();
   await until('document.querySelectorAll("." + window.classes.demoFolderChats).length === 4');
   const collapsed = await metrics();
   assert.equal(collapsed.height,collapsedBaseline.height,'folder collapse must keep its original animation/layout');
-  await js('window.toggleFolder(1)');
+  const opening = await js('window.toggleFolder(1)');
+  assert.ok(opening.capped,'expansion must animate only the visible part of a long folder');
+  assert.ok(opening.rows > 1 && opening.rows < 45,'opening a folder should show the first chats without mounting every draggable row');
   await wc.capturePage();
   await until('document.querySelectorAll("." + window.classes.demoFolderChats).length === 5 && document.querySelector("[data-sidebar-scroll]").scrollHeight === ' + baseline.height);
   await js('window.jumpToChat(3)');
@@ -262,7 +245,7 @@ app.whenReady().then(async () => {
   wc.sendInputEvent({type:'mouseMove',...point});
   wc.sendInputEvent({type:'mouseDown',button:'left',clickCount:1,...point});
   await js('window.moveDrag(' + (point.x+15) + ',' + (point.y+15) + ')');
-  await until('window.sidebarState.demoDraggingChatId === 3');
+  await until('!!document.querySelector("[data-virtual-row-id=chat-3] ." + window.classes.demoDraggableChatDragging)');
   await js('window.scrollSidebar("end")');
   await sleep(120);
   assert.ok(await js('!!document.querySelector("[data-virtual-row-id=chat-3] [aria-roledescription=draggable]")'),
@@ -272,7 +255,7 @@ app.whenReady().then(async () => {
   wc.sendInputEvent({type:'mouseUp',button:'left',clickCount:1,x:160,y:600});
   await until('!!window.lastDrop');
   assert.deepEqual(await js('window.lastDrop'),{chatId:3,folderId:null},'drag and drop into the unfiled section must survive virtualization');
-  await until('window.sidebarState.demoDraggingChatId === null');
+  await until('!document.querySelector("." + window.classes.demoDraggableChatDragging)');
   const topBeforeResize = await js('document.querySelector("[data-sidebar-scroll]").scrollTop');
   await js('window.narrowSidebar()');
   await sleep(150);
@@ -284,9 +267,15 @@ app.whenReady().then(async () => {
   assert.equal(virtualSearch.height,baselineSearch.height,'variable search snippets must preserve their original height and spacing');
   assert.ok(virtualSearch.nodes < baselineSearch.nodes / 3,'search results must be virtualized too');
   await js('document.querySelector("[data-virtual-row-id=search-1001-2001] ."+window.classes.chatItem).click()');
-  await until('window.sidebarState.activeChatId === 1001 && !window.sidebarState.searching');
+  await until('window.sidebarState.activeChatId === 1001 && window.sidebarState.searching');
   assert.deepEqual(await js('window.pendingResult.current'), {chatId:1001,messageId:2001,query:'search'},
     'selecting a virtualized result must preserve the jump to its matching message');
+  await js('document.querySelector("[data-virtual-row-id=search-1002-2002] ."+window.classes.chatItem).click()');
+  await until('window.sidebarState.activeChatId === 1002 && window.sidebarState.searching');
+  assert.deepEqual(await js('window.pendingResult.current'), {chatId:1002,messageId:2002,query:'search'});
+  await js('document.querySelector("[data-virtual-row-id=search-1003-2003] ."+window.classes.chatItem).click()');
+  assert.deepEqual(await js('window.sideJump'), {id:1003,messageId:2003,query:'search'});
+  assert.equal(await js('window.sidebarState.activeChatId'),1002);
   assert.deepEqual(errors,[]);
   win.destroy();
   console.log('PASS: sidebar DOM reduction, exact spacing, folder animation, renaming/menu pins, automatic pagination, pointer-sensor drag across a virtualized list, width changes, variable search snippets, search-result jumps and no renderer errors');

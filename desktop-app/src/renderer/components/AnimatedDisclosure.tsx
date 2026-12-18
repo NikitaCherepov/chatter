@@ -10,8 +10,8 @@ export function AnimatedCollapse({open,children}:{open:boolean;children:ReactNod
 }
 
 /** Keep native details open until the closing animation has actually finished. */
-export function AnimatedDetails({children,summary,className,open:controlled,onOpenChange,locked=false}: {
- children:ReactNode;summary:ReactNode;className?:string;open?:boolean;onOpenChange?:(open:boolean)=>void;locked?:boolean;
+export function AnimatedDetails({children,summary,className,open:controlled,onOpenChange,locked=false,lazy=false}: {
+ children:ReactNode;summary:ReactNode;className?:string;open?:boolean;onOpenChange?:(open:boolean)=>void;locked?:boolean;lazy?:boolean;
 }) {
  const reduced=useReducedMotion();
  const [local,setLocal]=useState(false);
@@ -24,9 +24,11 @@ export function AnimatedDetails({children,summary,className,open:controlled,onOp
    if(controlled===undefined)setLocal(!expanded);
    onOpenChange?.(!expanded);
   }}>{summary}</summary>
-  <motion.div initial={false} animate={{height:expanded?'auto':0,opacity:expanded?1:0}}
+  {(!lazy || expanded || visible) && <motion.div
+   initial={lazy && !visible ? {height:0,opacity:0} : false}
+   animate={{height:expanded?'auto':0,opacity:expanded?1:0}}
    transition={{duration:reduced?0:.2,ease:[.22,1,.36,1]}} style={{overflow:'hidden'}}
    onAnimationComplete={()=>{if(!expanded)setVisible(false);}}
-  >{children}</motion.div>
+  >{children}</motion.div>}
  </details>;
 }

@@ -19,12 +19,6 @@
   color: var(--text-hint);
   font-size: var(--fs-xs);
 }
-.created {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: var(--sp-2);
-  margin-top: var(--sp-3);
-}
 .state {
   min-height: 14px;
   margin: var(--sp-2) 0 0;
@@ -32,6 +26,7 @@
   font-size: var(--fs-xs);
 }
 .table {
+  container-type: inline-size;
   overflow: hidden;
   border: 1px solid var(--border-light);
   border-radius: var(--radius);
@@ -39,7 +34,7 @@
 .header,
 .row {
   display: grid;
-  grid-template-columns: 1.4fr 0.65fr 0.8fr 0.8fr 1fr auto;
+  grid-template-columns: minmax(0, 1.45fr) 0.8fr 0.95fr 1fr minmax(350px, 1.65fr);
   align-items: center;
   gap: var(--sp-3);
   padding: var(--sp-2) var(--sp-3);
@@ -56,7 +51,8 @@
   color: var(--text-muted);
   font-size: var(--fs-xs);
 }
-.row > span:first-child {
+.identity {
+  overflow-wrap: anywhere;
   display: flex;
   min-width: 0;
   flex-direction: column;
@@ -74,14 +70,51 @@
   font-size: var(--fs-xs);
   text-align: center;
 }
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--sp-2);
+}
+.actions button {
+  padding-inline: var(--sp-2);
+}
+.details {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--sp-2);
+  padding-bottom: var(--sp-1);
+}
+.details input {
+  font-family: monospace;
+  font-size: var(--fs-xs);
+}
+.feedback {
+  grid-column: 1 / -1;
+}
 @media (max-width: 950px) {
-  .createForm {
-    grid-template-columns: 1fr;
-  }
-  .header {
-    display: none;
-  }
+  .createForm { grid-template-columns: minmax(0, 1fr); }
+}
+@container (max-width: 970px) {
+  .header { display: none; }
   .row {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    align-items: start;
   }
+  .row:first-of-type, .header + .row { border-top: 0; }
+  .identity, .actions { grid-column: 1 / -1; }
+  .actions { justify-content: flex-start; }
+  .row [data-label]::before {
+    content: attr(data-label);
+    display: block;
+    color: var(--text-hint);
+    margin-bottom: var(--sp-1);
+  }
+}
+@container (max-width: 480px) {
+  .row, .details { grid-template-columns: minmax(0, 1fr); }
+  .row [data-label] { display: flex; justify-content: space-between; gap: var(--sp-2); }
+  .actions button { flex-grow: 1; white-space: normal; }
 }

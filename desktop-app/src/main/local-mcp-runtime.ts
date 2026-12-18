@@ -43,7 +43,7 @@ async function download(url: string, maximum: number, uvAsset = false): Promise<
   return readBoundedResponse(response, maximum);
 }
 
-async function readBoundedResponse(response: Response, maximum: number) {
+export async function readBoundedResponse(response: Response, maximum: number) {
   const chunks: Uint8Array[] = [];
   let size = 0;
   for await (const part of response.body as any) {

@@ -146,6 +146,8 @@ export const hasActiveRoomRun = hasActiveChatRun;
 
 type RoomResponseOptions = {
   isVoice?: boolean;
+  voiceRequestId?: string;
+  clientViewId?:string;
 };
 
 const toChatSteps = (steps: RoomResponseStep[], initiatorId: number, options?: RoomResponseOptions): ChatRunStep[] =>

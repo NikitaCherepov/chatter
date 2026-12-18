@@ -1,3 +1,4 @@
+@use '../styles/motion';
 // ── Donut SVG ──
 .donutSvg {
   display: block;
@@ -169,3 +170,5 @@
 @media (prefers-reduced-motion: reduce) {
   .quotaTrack > span, .monthlyBarFill { transition: none; }
 }
+
+.captionTrack > span { @include motion.meter; }

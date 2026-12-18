@@ -8,6 +8,17 @@ const {
   mixColor,
 } = require('../src/renderer/lib/appearance-colors.ts');
 const { newAppearance } = require('../src/renderer/lib/appearance-schema.ts');
+const selected = {
+  ...newAppearance('selected-chat'),
+  styles: '.dark .chat-item.active:hover .chat-title { color: #fff; } .chat-item.active::before { background: none; }',
+};
+const selectedCSS = appearanceColors(selected, 'dark').css;
+assert.ok(selectedCSS.includes('[data-appearance-part="chat-item"][data-appearance-active]:hover [data-appearance-part="chat-title"]'));
+assert.ok(selectedCSS.includes('[data-appearance-active]::before{background:none!important;'));
+assert.ok(!appearanceColors(selected, 'light').css.includes('chat-title'));
+for (const selector of ['.sidebar .chat-title', '.chat-item.active .composer', '.chat-item.active::after'])
+  assert.throws(() => appearanceColors({ ...selected, styles: selector + ' { color: #fff; }' }, 'light'), /appearance_css_invalid/);
+
 const textTokens = [
   '--text-primary',
   '--text-body',

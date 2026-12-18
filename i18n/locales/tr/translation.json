@@ -153,6 +153,11 @@
     }
   },
   "model": {
+    "chat": "Sohbet #{{id}}",
+    "defaults": "Hesap varsayılanları",
+    "inherit": "Varsayılan · {{model}}",
+    "reasoning": "Akıl yürütme",
+    "levels": {"none":"Kapalı","minimal":"En düşük","low":"Düşük","medium":"Orta","high":"Yüksek","xhigh":"En yüksek"},
     "auto": "Otomatik",
     "manualUnavailable": "Manuel model seçimi kullanılamıyor. Otomatik mod kullanılıyor.",
     "select": "🤖 Geçerli model: {{model}}\n\nBir model seçin:",

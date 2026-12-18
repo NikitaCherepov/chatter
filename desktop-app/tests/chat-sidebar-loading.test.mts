@@ -73,9 +73,9 @@ const stale = { ...legacy,getChats:async (...args:any[])=>{current=false;return 
 assert.equal(await loadChatSidebar(stale,{}, {},()=>current),null);
 assert.ok(legacyCalls<=4,'a superseded filter/account must stop remaining queued work');
 
-// Run the actual page callback, including atomic refresh, errors and selection races.
-const page = fs.readFileSync(new URL('../src/renderer/pages/ChatPage.tsx',import.meta.url),'utf8');
-const ast = ts.createSourceFile('ChatPage.tsx',page,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
+// Run the actual library callback, including atomic refresh, errors and selection races.
+const page = fs.readFileSync(new URL('../src/renderer/lib/use-chat-library.ts',import.meta.url),'utf8');
+const ast = ts.createSourceFile('use-chat-library.ts',page,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
 let handler='';
 function visit(node:any) {
   if(ts.isVariableDeclaration(node) && node.name.getText(ast)==='loadChats') handler=node.initializer.getText(ast);
@@ -92,12 +92,12 @@ const apply=(key:string)=>(value:any)=>{state[key]=typeof value==='function'?val
 const paging={current:{'folder:1':{offset:75,total:120,hasMore:true,loading:false}}};
 const context:any={
   loadChatSidebar,api:{...source,API_BASE:'server-a',getChatFolders:()=>sourceMetadata(),getChatFilterOptions:async()=>({prompts:[],models:[]})},
-  user:{id:1},useCallback:(fn:any)=>fn,getCurrentChatFilters:()=>filters,
+  userId:1,useCallback:(fn:any)=>fn,getCurrentChatFilters:()=>filters,
   chatListGenerationRef:{current:0},chatSelectionVersionRef:{current:0},
   chatListScopeRef:{current:JSON.stringify(['server-a',1,{}])},sectionPagingRef:paging,
   activityRevisionRef:{current:0},pendingActivityRef:{current:new Map()},
   setChats:apply('chats'),setChatFolders:apply('folders'),setUnfiledChatCount:apply('unfiled'),
-  setActivityDays:apply('activity'),setLoadingChats:apply('loading'),setActiveChatId:apply('selected'),
+  setActivityDays:apply('activity'),setLoadingChats:apply('loading'),setViewChatId:apply('selected'),desktopView:{initialize:()=>{throw Error('refresh cannot replace an initialized desktop selection');}},viewChatIdRef:{current:777},
   setChatFilterOptions:apply('options'),updateSectionPaging:(value:any)=>{paging.current=value;},
   console:{error:()=>{}},
 };

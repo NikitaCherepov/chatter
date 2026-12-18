@@ -1,3 +1,4 @@
+import { Loader } from './Loader';
 import { RUNBOOK_COMMAND_TOOLS_ENABLED } from '../lib/runbook-ui';
 import { useTranslation } from 'react-i18next';
 import { useState, useEffect, useRef, useCallback, useId } from 'react';
@@ -143,7 +144,7 @@ export function ServerSettings() {
   </div>;
   return <div className={`${shared.panel} ${s.panel}`}>
     <div className={shared.panelTitle}>{t('settings.sections.servers')}</div><p className={s.intro}>{copy('intro')}</p>
-    {loading ? <div role="status">{t('common.loading')}</div> : failed ? <div role="alert"><p>{copy('loadFailed')}</p><button type="button" className={shared.cancelBtn} onClick={() => void load()}>{copy('retry')}</button></div> :
+    {loading ? <Loader>{t('common.loading')}</Loader> : failed ? <div role="alert"><p>{copy('loadFailed')}</p><button type="button" className={shared.cancelBtn} onClick={() => void load()}>{copy('retry')}</button></div> :
     <div className={s.workspace}>
       <aside className={s.catalog} aria-label={t('advanced.server.addedServers')}>
         <input type="search" className={shared.fieldInput} value={query} onChange={event => setQuery(event.target.value)} placeholder={copy('search')} aria-label={copy('search')} />
@@ -198,7 +199,7 @@ export function ServerSettings() {
           <h4 className={s.sectionTitle}>{t('advanced.pc.layout.exceptions')}</h4>
           <p className={s.hint}>{copy('policiesHelp')}</p>
           {selected.auto_approve_all && <p className={s.hint}>{copy('allApproved')}</p>}
-          {policiesLoading ? <p className={s.hint} role="status">{t('common.loading')}</p> : policiesFailed ? <div role="alert"><p className={s.hint}>{copy('policiesFailed')}</p><button type="button" className={shared.cancelBtn} onClick={() => setPolicyRevision(value => value + 1)}>{copy('retry')}</button></div> : policies.length ? <ul className={s.policyList}>{policies.map(policy => <li key={policy.id}><code>{policy.pattern}</code><button type="button" className={shared.removeCmdBtn} disabled={busy} title={t('advanced.server.deletePolicy')} aria-label={`${t('advanced.server.deletePolicy')}: ${policy.pattern}`} onClick={() => deletePolicy(policy)}>×</button></li>)}</ul> : <p className={s.hint}>{copy('noPolicies')}</p>}
+          {policiesLoading ? <Loader>{t('common.loading')}</Loader> : policiesFailed ? <div role="alert"><p className={s.hint}>{copy('policiesFailed')}</p><button type="button" className={shared.cancelBtn} onClick={() => setPolicyRevision(value => value + 1)}>{copy('retry')}</button></div> : policies.length ? <ul className={s.policyList}>{policies.map(policy => <li key={policy.id}><code>{policy.pattern}</code><button type="button" className={shared.removeCmdBtn} disabled={busy} title={t('advanced.server.deletePolicy')} aria-label={`${t('advanced.server.deletePolicy')}: ${policy.pattern}`} onClick={() => deletePolicy(policy)}>×</button></li>)}</ul> : <p className={s.hint}>{copy('noPolicies')}</p>}
           {RUNBOOK_COMMAND_TOOLS_ENABLED && runbooks.length > 0 && <section><h4 className={s.sectionTitle}>{t('advanced.server.linkRunbook')}</h4><div className={catalog.actions}>{runbooks.map(runbook => <button type="button" className={shared.cancelBtn} key={runbook.id} disabled={busy} onClick={() => attachRunbook(runbook.id)}>{runbook.title}</button>)}</div></section>}
           {!editing && <div className={s.deleteArea}><button type="button" disabled={busy} onClick={() => setConfirm('delete')}>{t('common.delete')}</button></div>}
           </>}

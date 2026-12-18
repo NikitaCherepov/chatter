@@ -1,0 +1,1431 @@
+import {UI_COMPONENT_TYPES,UI_PRIMITIVE_TYPES,SELECT_CONTROL_TYPES,UI_COMPONENT_EXPORTS} from './ui-components-declarations';
+import {RUNTIME_TOOLS_GUIDE} from './runtime-tools-documentation';
+import {RUNTIME_SDK_TYPES,RUNTIME_SERVICES_TYPES,RUNTIME_SDK_UI_EXPORTS} from './runtime-sdk-declarations';
+import {TOOL_SURFACES_EXAMPLES} from './theme-tool-surfaces-documentation';
+import {TOOL_SURFACES_SDK_TYPES,TOOL_SURFACES_TYPES,TOOL_SURFACES_UI_EXPORTS} from './theme-tool-surfaces-sdk-declarations';
+import {SETTINGS_INTEGRATIONS_SDK_TYPES,SETTINGS_INTEGRATIONS_CONTRACT_TYPES,SETTINGS_IMPORT_TYPES,SETTINGS_LOCAL_MCP_TYPES,SETTINGS_INTEGRATIONS_UI_EXPORTS} from './theme-settings-integrations-sdk-declarations';
+import { APPEARANCE_LABEL_KEYS } from './appearance-shell-types';
+import { APPEARANCE_CSS_BYTES } from './appearance-styles';
+import { THEME_README, THEME_GUIDES, THEME_SETTINGS_EXAMPLES, THEME_CHAT_SDK_EXAMPLES } from './theme-documentation';
+import {SETTINGS_SDK_TYPES,SETTINGS_STORE_TYPES,SETTINGS_SDK_UI_EXPORTS} from './theme-settings-sdk-declarations';
+import {CHAT_SDK_TYPES,CHAT_STORE_TYPES,CHAT_SDK_UI_EXPORTS} from './theme-chat-sdk-declarations';
+import {EFFECTS_SDK_TYPES,EFFECTS_CONTRACT_TYPES} from './theme-effects-sdk-declarations';
+import {STORAGE_SDK_TYPES,STORAGE_CONTRACT_TYPES} from './theme-storage-sdk-declarations';
+import {AI_SDK_TYPES,AI_CONTRACT_TYPES} from './theme-ai-sdk-declarations';
+import {NOTIFICATIONS_SDK_TYPES,NOTIFICATIONS_CONTRACT_TYPES,NOTIFICATIONS_UI_EXPORTS} from './theme-notifications-sdk-declarations';
+import {CUSTOM_TOOLS_TYPES} from './theme-custom-tools-declarations';
+import {CHAT_SETTINGS_SDK_TYPES} from './theme-chat-settings-sdk-declarations';
+import {SESSION_SDK_TYPES, SESSION_CONTRACT_TYPES} from './theme-room-session-declarations';
+import {THEME_CHAT_STARTER} from './theme-chat-sdk-examples';
+import {THEME_EFFECTS_EXAMPLES} from './theme-effects-documentation';
+import {THEME_DND_EXAMPLES} from './theme-dnd-documentation';
+import { SETTINGS_REQUEST_DECLARATIONS } from './theme-settings-request-documentation';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import { createHash, randomUUID } from 'node:crypto';
+import { zipSync, unzipSync } from 'fflate';
+import { cacheVideo, importVideo, videoResponse } from './video-wallpaper';
+import { isWallpaperVideoPath, THEME_ARCHIVE_BYTES } from './appearance-project';
+import {
+  DEFAULT_APPEARANCE,
+  APPEARANCE_CAPABILITIES,
+  APPEARANCE_README_MAX_BYTES,
+  newAppearance,
+  parseAppearanceFonts,
+  parseAppearanceProfile,
+  type AppearanceProfile,
+  type AppearanceSettings,
+} from './appearance-schema';
+import { isAppearanceFilePath, APPEARANCE_PROJECT_LIMITS, APPEARANCE_ASSET_LIMITS, APPEARANCE_ASSET_MIME, isAppearanceAssetPath, isAppearanceAssetURL } from './appearance-project';
+
+export type AppearanceWorkspace = {
+  directory: string;
+  draftsDirectory: string;
+  documentation: string;
+  activeId: string | null;
+  /** Native appearance to show when the shell is closed. */
+  baseId?: string | null;
+  profiles: Array<{
+    id: string;
+    name: string;
+    directory: string;
+    draftDirectory: string;
+    bytes: number;
+    videoBytes?: number;
+    hasPrevious: boolean;
+    shell?: boolean;
+  }>;
+  drafts: Array<{ id: string; directory: string; shell?: boolean; name?: string }>;
+  migrationComplete: boolean;
+  migrationErrors: string[];
+  issues: string[];
+};
+export type LocalAppearanceSnapshot = {
+  appearance: AppearanceSettings;
+  workspace: AppearanceWorkspace;
+};
+type RecordEntry = { current: string; previous?: string };
+type Index = {
+  version: 1;
+  revision: number;
+  activeId: string | null;
+  baseId?: string | null;
+  records: Record<string, RecordEntry>;
+  migrationComplete: boolean;
+  migrationErrors: string[];
+  importedWorkspaces?: string[];
+  deletedIds?: string[];
+};
+const validId = (id: unknown): id is string =>
+  typeof id === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(id);
+function profileContent(profile: AppearanceProfile): string {
+  const sort = (value: any): any => Array.isArray(value) ? value.map(sort)
+    : value && typeof value === 'object' ? Object.fromEntries(Object.keys(value).sort().map(key => [key, sort(value[key])])) : value;
+  const { revision: _revision, ...content } = profile;
+  return JSON.stringify(sort(content));
+}
+
+function fingerprint(profile: AppearanceProfile) {
+  return createHash('sha256').update(profileContent(profile)).digest('hex');
+}
+
+export type LibraryUpdate = { token: string; copyName?: string };
+
+export function openAppearanceWorkspace(userData: string) {
+  const configPath = path.join(userData, 'theme-location.json');
+  const config = fs.existsSync(configPath) ? JSON.parse(fs.readFileSync(configPath, 'utf8')) : undefined;
+  const directory = config?.directory ?? path.join(userData, 'themes');
+  const store = new LocalAppearanceStore(directory);
+  if (!config) {
+    const oldConfig = path.join(userData, 'theme-locations.json');
+    const locations = fs.existsSync(oldConfig) ? Object.values(JSON.parse(fs.readFileSync(oldConfig, 'utf8'))) : [];
+    const oldRoot = path.join(userData, 'themes');
+    const candidates = new Set<string>(locations.filter((item): item is string => typeof item === 'string').map(item => path.resolve(item)));
+    for (const item of fs.readdirSync(oldRoot, { withFileTypes: true })) {
+      if (item.isDirectory() && /^[a-f0-9]{24}$/.test(item.name)) candidates.add(path.join(oldRoot, item.name));
+    }
+    const modified = (folder: string) => {
+      try { return fs.statSync(path.join(folder, '.state.json')).mtimeMs; } catch { return 0; }
+    };
+    for (const folder of [...candidates].filter(item => fs.existsSync(item) && path.resolve(item) !== path.resolve(directory)).sort((a, b) => modified(b) - modified(a)))
+      store.importLegacyWorkspace(folder);
+    saveAppearanceLocation(userData, directory);
+  }
+  return store;
+}
+export function saveAppearanceLocation(userData: string, directory: string) {
+  const target = path.join(userData, 'theme-location.json');
+  const temporary = target + '.tmp';
+  fs.writeFileSync(temporary, JSON.stringify({ directory: path.resolve(directory) }, null, 2));
+  fs.renameSync(temporary, target);
+}
+export function appearanceImageResponse(
+  request: { url: string; method: string; headers?: Headers },
+  resolve: (host: string) => LocalAppearanceStore | undefined,
+  allowFontOrigin?: (origin: string) => boolean,
+) {
+  try {
+    const url = new URL(request.url),
+      store = resolve(url.hostname);
+    if (!store || request.method !== 'GET' || url.search || url.hash)
+      return new Response('', { status: 403 });
+    const name = url.pathname.slice(1);
+    if (/^[a-f0-9]{64}\.(mp4|webm)$/.test(name))
+      return videoResponse(store.videoAsset(name), request.headers?.get('range'));
+    if (/^[a-f0-9]{64}\.(ttf|woff2?)$/.test(name)) {
+      const origin = request.headers?.get('origin');
+      if (!origin || !allowFontOrigin?.(origin)) return new Response(null, { status: 403 });
+      const { data, mimeType } = store.readAsset(request.url);
+      return new Response(new Uint8Array(data), { headers: {
+        'Content-Type': mimeType, 'X-Content-Type-Options': 'nosniff',
+        'Access-Control-Allow-Origin': origin, 'Vary': 'Origin',
+        'Cache-Control': 'private, max-age=31536000, immutable',
+      } });
+    }
+    const data = store.readImage(name);
+    const type = name.endsWith('.jpg') ? 'image/jpeg' : 'image/' + name.split('.').pop();
+    return new Response(new Uint8Array(data), {
+      headers: {
+        'Content-Type': type,
+        'X-Content-Type-Options': 'nosniff',
+        'Cache-Control': 'private, max-age=31536000, immutable',
+        'Access-Control-Allow-Origin': '*',
+      },
+    });
+  } catch {
+    return new Response('', { status: 404 });
+  }
+}
+export function copyAppearanceWorkspace(store: LocalAppearanceStore, selected: string) {
+  const target = path.resolve(selected);
+  if (fs.lstatSync(target).isSymbolicLink()) throw new Error('appearance_symlink_not_allowed');
+  const sourceReal = fs.realpathSync(store.directory),
+    targetReal = fs.realpathSync(target);
+  if (sourceReal === targetReal) return store;
+  const within = (base: string, child: string) => {
+    const relative = path.relative(base, child);
+    return (
+      relative === '' ||
+      (!relative.startsWith('..' + path.sep) && relative !== '..' && !path.isAbsolute(relative))
+    );
+  };
+  if (within(sourceReal, targetReal) || within(targetReal, sourceReal))
+    throw new Error('appearance_directory_overlap');
+  if (fs.readdirSync(target).length) {
+    if (!['.workspace.json', '.scope.json'].some(name => fs.existsSync(path.join(target, name))))
+      throw new Error('appearance_directory_not_empty');
+    const existing = new LocalAppearanceStore(target);
+    existing.load();
+    return existing;
+  }
+  fs.cpSync(store.directory, target, {
+    recursive: true,
+    force: false,
+    errorOnExist: true,
+    filter: (source) => {
+      if (fs.lstatSync(source).isSymbolicLink()) throw new Error('appearance_symlink_not_allowed');
+      return !['node_modules', '.git'].includes(path.basename(source));
+    },
+  });
+  const copy = new LocalAppearanceStore(target);
+  copy.load();
+  return copy;
+}
+
+/** Files are confined to a local workspace. Published snapshots are immutable. */
+export class LocalAppearanceStore {
+  readonly assetHost: string;
+  constructor(readonly directory: string) {
+    fs.mkdirSync(directory, { recursive: true });
+    const marker = ['.workspace.json', '.scope.json'].find(name => fs.existsSync(this.location(name)));
+    this.assetHost = marker ? JSON.parse(this.read(marker)).key
+      : createHash('sha256').update(path.resolve(directory)).digest('hex').slice(0, 24);
+    if (!/^[a-f0-9]{24}$/.test(this.assetHost)) throw new Error('appearance_invalid');
+    if (!marker) this.write('.workspace.json', JSON.stringify({ version: 1, key: this.assetHost }));
+    this.ensureDirectory('.drafts');
+    this.ensureDirectory('.saved');
+    this.ensureDirectory('.assets');
+    this.writeDocumentation();
+  }
+  private location(relative: string) {
+    const target = path.resolve(this.directory, relative);
+    if (
+      target !== path.resolve(this.directory) &&
+      !target.startsWith(path.resolve(this.directory) + path.sep)
+    )
+      throw new Error('appearance_invalid_path');
+    let current = path.resolve(this.directory);
+    if (fs.lstatSync(current).isSymbolicLink()) throw new Error('appearance_symlink_not_allowed');
+    for (const segment of path.relative(current, target).split(path.sep).filter(Boolean)) {
+      current = path.join(current, segment);
+      try {
+        if (fs.lstatSync(current).isSymbolicLink())
+          throw new Error('appearance_symlink_not_allowed');
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      }
+    }
+    return target;
+  }
+  private ensureDirectory(relative: string) {
+    const target = this.location(relative);
+    fs.mkdirSync(target, { recursive: true });
+    return target;
+  }
+  private write(relative: string, value: string) {
+    const target = this.location(relative);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    const descriptor = fs.openSync(target, 'w');
+    try {
+      fs.writeFileSync(descriptor, value, 'utf8');
+      fs.fsyncSync(descriptor);
+    } finally {
+      fs.closeSync(descriptor);
+    }
+  }
+  private read(relative: string, limit = 1_000_000) {
+    const target = this.location(relative);
+    if (fs.statSync(target).size > limit)
+      throw new Error(limit === APPEARANCE_CSS_BYTES ? 'appearance_css_limit' : 'appearance_file_too_large');
+    return fs.readFileSync(target, 'utf8');
+  }
+  private readonly videoCache = new Map<string, { stamp: string; name: string }>();
+  videoAsset(name: string) {
+    if (!/^[a-f0-9]{64}\.(mp4|webm)$/.test(name)) throw Error('appearance_video_invalid');
+    return this.location('.assets/' + name);
+  }
+  async importVideo(file: string) {
+    const { name, size } = await importVideo(file, key => this.location('.assets/' + key));
+    return { image: 'chatter-theme://' + this.assetHost + '/' + name, size };
+  }
+  private projectVideo(file: string, saved: boolean) {
+    const key = path.basename(file);
+    if (saved && /^[a-f0-9]{64}\.(mp4|webm)$/.test(key) && fs.existsSync(this.videoAsset(key))) return key;
+    const stat = fs.lstatSync(file);
+    const stamp = [stat.ino, stat.ctimeMs, stat.mtimeMs, stat.size].join(':');
+    const cached = this.videoCache.get(file);
+    if (cached?.stamp === stamp && fs.existsSync(this.videoAsset(cached.name))) return cached.name;
+    const name = cacheVideo(file, key => this.videoAsset(key));
+    if (this.videoCache.size > 128) this.videoCache.clear();
+    this.videoCache.set(file, { stamp, name });
+    return name;
+  }
+  importImage(base64: string) {
+    if (typeof base64 !== 'string' || base64.length > 12_000_000)
+      throw new Error('appearance_image_invalid');
+    return this.storeImage(Buffer.from(base64, 'base64'));
+  }
+  private storeImage(data: Buffer) {
+    if (!data.length || data.length > 8 * 1024 * 1024) throw new Error('appearance_image_invalid');
+    const extension = data.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
+      ? 'png'
+      : data[0] === 255 && data[1] === 216
+        ? 'jpg'
+        : /^GIF8[79]a$/.test(data.subarray(0, 6).toString())
+          ? 'gif'
+          : data.subarray(0, 4).toString() === 'RIFF' && data.subarray(8, 12).toString() === 'WEBP'
+            ? 'webp'
+            : undefined;
+    if (!extension) throw new Error('appearance_image_invalid');
+    const name = createHash('sha256').update(data).digest('hex') + '.' + extension;
+    const target = this.location('.assets/' + name);
+    if (!fs.existsSync(target)) fs.writeFileSync(target, data);
+    return 'chatter-theme://' + this.assetHost + '/' + name;
+  }
+  readImage(name: string) {
+    if (!/^[a-f0-9]{64}\.(png|jpg|webp|gif)$/.test(name))
+      throw new Error('appearance_image_invalid');
+    const target = this.location('.assets/' + name);
+    if (fs.statSync(target).size > 8 * 1024 * 1024) throw new Error('appearance_image_invalid');
+    const data = fs.readFileSync(target);
+    if (createHash('sha256').update(data).digest('hex') !== name.split('.')[0])
+      throw new Error('appearance_image_invalid');
+    return data;
+  }
+  readAsset(url:string) {
+    if(!isAppearanceAssetURL(url)||new URL(url).hostname!==this.assetHost)throw new Error('appearance_asset_unavailable');
+    const name=new URL(url).pathname.slice(1),target=this.location('.assets/'+name),stat=fs.lstatSync(target);
+    if(!stat.isFile()||stat.isSymbolicLink()||stat.size>APPEARANCE_ASSET_LIMITS.fileBytes)throw new Error('appearance_asset_invalid');
+    const data=fs.readFileSync(target);
+    if(createHash('sha256').update(data).digest('hex')!==name.split('.')[0])throw new Error('appearance_asset_invalid');
+    return {data,mimeType:APPEARANCE_ASSET_MIME[name.split('.').at(-1)!]};
+  }
+  private storeAsset(data:Buffer,name:string) {
+    if(!isAppearanceAssetPath(name)||!data.length||data.length>APPEARANCE_ASSET_LIMITS.fileBytes)throw new Error('appearance_asset_invalid');
+    const file=createHash('sha256').update(data).digest('hex')+'.'+name.split('.').at(-1);
+    const target=this.location('.assets/'+file);
+    if(!fs.existsSync(target))fs.writeFileSync(target,data);
+    return 'chatter-theme://'+this.assetHost+'/'+file;
+  }
+  private index(): Index {
+    const target = this.location('.state.json');
+    if (!fs.existsSync(target))
+      return {
+        version: 1,
+        revision: 0,
+        activeId: null,
+        records: Object.create(null),
+        migrationComplete: false,
+        migrationErrors: [],
+      };
+    const value = JSON.parse(this.read('.state.json')) as Index;
+    if (
+      value.version !== 1 ||
+      !Number.isSafeInteger(value.revision) ||
+      value.revision < 0 ||
+      !value.records ||
+      Array.isArray(value.records) ||
+      (value.activeId !== null && !validId(value.activeId)) ||
+      (value.baseId != null && !validId(value.baseId)) ||
+      (value.deletedIds !== undefined && (!Array.isArray(value.deletedIds) || value.deletedIds.some(id => !validId(id))))
+    )
+      throw new Error('appearance_index_invalid');
+    for (const [id, record] of Object.entries(value.records)) {
+      if (
+        !validId(id) ||
+        !record ||
+        !this.isSnapshot(id, record.current) ||
+        (record.previous !== undefined && !this.isSnapshot(id, record.previous))
+      )
+        throw new Error('appearance_index_invalid');
+    }
+    value.records = Object.assign(Object.create(null), value.records);
+    // Older workspaces stored only the foreground profile.
+    const active = value.activeId && value.records[value.activeId];
+    if (active && value.baseId === undefined && this.projectInfo(active.current)?.shell)
+      value.baseId = null;
+    return value;
+  }
+  private projectInfo(directory: string) {
+    try {
+      const { name, shell } = JSON.parse(this.read(directory + '/theme.json'));
+      return { shell: Boolean(shell), name: typeof name === 'string' ? name.trim().slice(0, 80) || undefined : undefined };
+    }
+    catch { return undefined; } // Incomplete drafts must still be listed for repair.
+  }
+  private isSnapshot(id: string, value: unknown): value is string {
+    return (
+      typeof value === 'string' && new RegExp('^\\.saved/' + id + '/[a-f0-9-]{36}$').test(value)
+    );
+  }
+  private commit(index: Index) {
+    const temporary = '.state-' + randomUUID() + '.json';
+    this.write(temporary, JSON.stringify(index, null, 2));
+    fs.renameSync(this.location(temporary), this.location('.state.json'));
+  }
+  private readProject(directory: string): AppearanceProfile {
+    let manifest: any;
+    try {
+      manifest = JSON.parse(this.read(directory + '/theme.json'));
+    } catch (error) {
+      throw new Error('theme.json: ' + (error as Error).message);
+    }
+    // README is a separate document on disk, carried in the profile only across app boundaries.
+    if (manifest.readme !== undefined || manifest.styles !== undefined) throw new Error('appearance_invalid');
+    if (!manifest.shell && fs.existsSync(this.location(directory + '/styles.css')))
+      manifest.styles = this.read(directory + '/styles.css', APPEARANCE_CSS_BYTES);
+    if (fs.existsSync(this.location(directory + '/README.md')))
+      manifest.readme = this.read(directory + '/README.md', APPEARANCE_README_MAX_BYTES);
+    if (manifest.fonts !== undefined) {
+      if (manifest.shell) throw Error('appearance_invalid');
+      const fonts = parseAppearanceFonts(manifest.fonts);
+      const stored = new Map<string, string>();
+      let total = 0;
+      for (const [family, file] of Object.entries(fonts)) {
+        if (!isAppearanceAssetPath(file)) throw Error('appearance_invalid_path');
+        if (!stored.has(file)) {
+          const target = this.location(directory + '/' + file);
+          if (!fs.existsSync(target)) throw Error('appearance_font_invalid');
+          const stat = fs.lstatSync(target);
+          total += stat.size;
+          if (!stat.isFile() || stat.size > APPEARANCE_ASSET_LIMITS.fileBytes || total > APPEARANCE_ASSET_LIMITS.totalBytes)
+            throw Error('appearance_asset_limit');
+          const bytes = fs.readFileSync(target);
+          const signature = bytes.toString('latin1', 0, 4);
+          const valid = file.endsWith('.woff2') ? signature === 'wOF2' : file.endsWith('.woff')
+            ? signature === 'wOFF' : signature === '\x00\x01\x00\x00' || signature === 'true';
+          if (!valid || bytes.length < 12) throw Error('appearance_font_invalid');
+          stored.set(file, this.storeAsset(bytes, file));
+        }
+        fonts[family] = stored.get(file)!;
+      }
+      manifest.fonts = fonts;
+    }
+    if (manifest?.background?.type === 'video') {
+      const file = manifest.background.image;
+      if (manifest.shell || typeof file !== 'string' || !isWallpaperVideoPath(file)) throw Error('appearance_video_invalid');
+      const name = this.projectVideo(this.location(directory + '/' + file), directory.startsWith('.saved/'));
+      manifest.background.image = 'chatter-theme://' + this.assetHost + '/' + name;
+    } else if (
+      typeof manifest?.background?.image === 'string' &&
+      manifest.background.image.startsWith('assets/')
+    ) {
+      const image = manifest.background.image;
+      if (
+        !/^assets\/(?:[a-zA-Z0-9_-][a-zA-Z0-9_.-]*\/)*[a-zA-Z0-9_-][a-zA-Z0-9_.-]*\.(png|jpe?g|webp|gif)$/.test(
+          image,
+        )
+      )
+        throw new Error('appearance_invalid_path');
+      const target = this.location(directory + '/' + image);
+      if (fs.statSync(target).size > 8 * 1024 * 1024) throw new Error('appearance_image_invalid');
+      const name = path.basename(image);
+      if (
+        directory.startsWith('.saved/') &&
+        /^[a-f0-9]{64}\.(png|jpg|webp|gif)$/.test(name) &&
+        fs.existsSync(this.location('.assets/' + name))
+      )
+        manifest.background.image = 'chatter-theme://' + this.assetHost + '/' + name;
+      else manifest.background.image = this.storeImage(fs.readFileSync(target));
+    }
+    if (manifest.shell) {
+      const shell = manifest.shell;
+      if (
+        Object.keys(shell).some((key) => !['version', 'language', 'scope', 'entry'].includes(key))
+      )
+        throw new Error('appearance_invalid');
+      const files: Record<string, string> = {};
+      const assets:Record<string,string>={};let assetBytes=0;
+      let visited = 0,
+        sourceLength = 0;
+      const walk = (folder: string) => {
+        for (const item of fs.readdirSync(this.location(directory + (folder ? '/' + folder : '')), {
+          withFileTypes: true,
+        })) {
+          if (item.name.startsWith('.') || item.name === 'node_modules') continue;
+          if (++visited > 2048) throw new Error('appearance_project_limit');
+          const name = folder ? folder + '/' + item.name : item.name;
+          if (item.isSymbolicLink()) throw new Error('appearance_symlink_not_allowed');
+          if (item.isDirectory()) {
+            if (name.split('/').length > 8) throw new Error('appearance_invalid_path');
+            walk(name);
+          } else if (isAppearanceAssetPath(name)) {
+            const stat=fs.statSync(this.location(directory+'/'+name));assetBytes+=stat.size;
+            if(Object.keys(assets).length>=APPEARANCE_ASSET_LIMITS.files||stat.size>APPEARANCE_ASSET_LIMITS.fileBytes||assetBytes>APPEARANCE_ASSET_LIMITS.totalBytes)throw new Error('appearance_asset_limit');
+            assets[name]=this.storeAsset(fs.readFileSync(this.location(directory+'/'+name)),name);
+          } else if (
+            name !== 'theme.json' &&
+            name !== 'tsconfig.json' &&
+            !name.endsWith('.d.ts') &&
+            isAppearanceFilePath(name)
+          ) {
+            if (Object.keys(files).length >= APPEARANCE_PROJECT_LIMITS.files)
+              throw Object.assign(new Error('appearance_project_limit'), {
+                diagnostics: [
+                  {
+                    file: name,
+                    line: 1,
+                    column: 1,
+                    message: `Theme project exceeds the limit of ${APPEARANCE_PROJECT_LIMITS.files} runtime files.`,
+                  },
+                ],
+              });
+            files[name] = this.read(
+              directory + '/' + name,
+              APPEARANCE_PROJECT_LIMITS.sourceLength * 4,
+            );
+            sourceLength += files[name].length;
+            if (sourceLength > APPEARANCE_PROJECT_LIMITS.sourceLength)
+              throw Object.assign(new Error('appearance_project_limit'), {
+                diagnostics: [
+                  {
+                    file: name,
+                    line: 1,
+                    column: 1,
+                    message: `Theme project exceeds the total limit of ${APPEARANCE_PROJECT_LIMITS.sourceLength} source characters.`,
+                  },
+                ],
+              });
+          }
+        }
+      };
+      walk('');
+      manifest.shell = { ...shell, files, ...(Object.keys(assets).length?{assets}:{}) };
+    }
+    return parseAppearanceProfile(manifest);
+  }
+  private writeProject(directory: string, value: AppearanceProfile) {
+    const profile = parseAppearanceProfile(value);
+    const { readme, styles, ...manifest }: any = structuredClone(profile);
+    this.ensureDirectory(directory);
+    if (readme !== undefined) this.write(directory + '/README.md', readme);
+    if (styles !== undefined) this.write(directory + '/styles.css', styles);
+    if (profile.fonts) {
+      this.ensureDirectory(directory + '/assets');
+      for (const [family, url] of Object.entries(profile.fonts)) {
+        if (!isAppearanceAssetURL(url)) throw Error('appearance_font_invalid');
+        const file = 'assets/' + new URL(url).pathname.slice(1);
+        const target = this.location(directory + '/' + file);
+        if (!fs.existsSync(target)) fs.writeFileSync(target, this.readAsset(url).data);
+        manifest.fonts[family] = file;
+      }
+    }
+    if (profile.background.image.startsWith('chatter-theme:')) {
+      const image = new URL(profile.background.image);
+      if (image.hostname !== this.assetHost) throw new Error('appearance_image_not_found');
+      const name = image.pathname.slice(1);
+      this.ensureDirectory(directory + '/assets');
+      const target = this.location(directory + '/assets/' + name);
+      if (profile.background.type === 'video') {
+        const source = this.videoAsset(name);
+        // Saved snapshots are immutable. Editable drafts must have independent bytes.
+        if (directory.startsWith('.saved/')) {
+          try { fs.linkSync(source, target); }
+          catch { fs.copyFileSync(source, target, fs.constants.COPYFILE_EXCL); }
+        } else fs.copyFileSync(source, target, fs.constants.COPYFILE_EXCL);
+      } else fs.writeFileSync(target, this.readImage(name));
+      manifest.background.image = 'assets/' + name;
+    }
+    if (profile.shell) {
+      const { version, language, scope } = profile.shell;
+      if (Object.prototype.hasOwnProperty.call(profile.shell.files, 'theme.json'))
+        throw new Error('appearance_reserved_file');
+      manifest.shell = { version, language, scope, entry: profile.shell.entry };
+      for (const [file, source] of Object.entries(profile.shell.files))
+        this.write(directory + '/' + file, source);
+      for(const [file,url] of Object.entries(profile.shell.assets??{})) {
+        const asset=this.readAsset(url),target=this.location(directory+'/'+file);
+        fs.mkdirSync(path.dirname(target),{recursive:true});fs.writeFileSync(target,asset.data);
+      }
+    }
+    this.write(directory + '/theme.json', JSON.stringify(manifest, null, 2) + '\n');
+    if (profile.shell?.language === 'tsx') {
+      this.writeSdkDeclarations(directory);
+      this.write(
+        directory + '/tsconfig.json',
+        JSON.stringify(
+          {
+            compilerOptions: {
+              target: 'ES2020',
+              module: 'ESNext',
+              moduleResolution: 'Bundler',
+              jsx: 'react',
+              noEmit: true,
+              allowJs: true,
+              paths: { '@/*': ['./*'], 'three':[path.relative(this.location(directory),this.location('types/node_modules/@types/three/build/three.module.d.ts')).split('\\').join('/')], '*':[path.relative(this.location(directory),this.location('types/node_modules')).split('\\').join('/')+'/*',path.relative(this.location(directory),this.location('types/node_modules/@types')).split('\\').join('/')+'/*'] },
+              skipLibCheck:true,
+              lib: ['ES2020', 'DOM'],
+            },
+            include: ['**/*.ts', '**/*.tsx', '**/*.jsx'],
+          },
+          null,
+          2,
+        ),
+      );
+    }
+  }
+  private snapshot(profile: AppearanceProfile) {
+    const relative = '.saved/' + profile.id + '/' + randomUUID();
+    this.writeProject(relative, profile);
+    // Reading back guarantees the published pointer references a complete, valid project.
+    this.readProject(relative);
+    return relative;
+  }
+  private pruneSnapshots(id: string, record: RecordEntry) {
+    const parent = '.saved/' + id;
+    for (const item of fs.readdirSync(this.location(parent), { withFileTypes: true })) {
+      const relative = parent + '/' + item.name;
+      if (
+        item.isDirectory() &&
+        this.isSnapshot(id, relative) &&
+        relative !== record.current &&
+        relative !== record.previous
+      )
+        fs.rmSync(this.location(relative), { recursive: true, force: true });
+    }
+  }
+  private draft(id: string) {
+    if (!validId(id)) throw new Error('appearance_invalid');
+    return '.drafts/' + id;
+  }
+  private ensureDraft(profile: AppearanceProfile) {
+    const draft = this.draft(profile.id);
+    if (!fs.existsSync(this.location(draft))) this.writeProject(draft, profile);
+  }
+  importLegacyWorkspace(directory: string) {
+    const index = this.index();
+    const sourceKey = createHash('sha256').update(path.resolve(directory)).digest('hex').slice(0, 12);
+    if (index.importedWorkspaces?.includes(sourceKey)) return;
+    try {
+      const source = new LocalAppearanceStore(directory), old = source.index();
+      const idFor = (id: string) => id.slice(0, 50) + '-' + sourceKey;
+      const copyProject = (from: string, to: string, id: string) => {
+        if (fs.existsSync(this.location(to))) return;
+        const staging = '.importing/' + randomUUID();
+        fs.cpSync(source.location(from), this.location(staging), {
+          recursive: true, errorOnExist: true, force: false,
+          filter: file => {
+            if (fs.lstatSync(file).isSymbolicLink()) throw new Error('appearance_symlink_not_allowed');
+            return !['node_modules', '.git'].includes(path.basename(file));
+          },
+        });
+        // Preserve unfinished/invalid drafts too; they remain available for repair.
+        try {
+          const manifest = JSON.parse(this.read(staging + '/theme.json'));
+          manifest.id = id;
+          this.write(staging + '/theme.json', JSON.stringify(manifest, null, 2));
+        } catch (error) { index.migrationErrors.push(to + ': ' + (error as Error).message); }
+        this.ensureDirectory(path.dirname(to));
+        fs.renameSync(this.location(staging), this.location(to));
+      };
+      for (const [oldId, record] of Object.entries(old.records)) {
+        const id = idFor(oldId);
+        const current = '.saved/' + id + '/' + path.basename(record.current);
+        copyProject(record.current, current, id);
+        const previous = record.previous ? '.saved/' + id + '/' + path.basename(record.previous) : undefined;
+        if (previous) copyProject(record.previous!, previous, id);
+        if (!index.records[id]) {
+          index.records[id] = { current, ...(previous ? { previous } : {}) };
+        }
+      }
+      for (const draft of fs.readdirSync(source.location('.drafts'), { withFileTypes: true }))
+        if (draft.isDirectory() && validId(draft.name)) copyProject(source.draft(draft.name), this.draft(idFor(draft.name)), idFor(draft.name));
+      if (index.revision === 0) index.activeId = old.activeId && index.records[idFor(old.activeId)] ? idFor(old.activeId) : null;
+      index.migrationComplete ||= old.migrationComplete;
+      index.migrationErrors.push(...old.migrationErrors);
+      (index.importedWorkspaces ??= []).push(sourceKey);
+      index.revision++;
+    } catch (error) { index.migrationErrors.push(directory + ': ' + (error as Error).message); }
+    this.commit(index);
+  }
+  migrate(
+    legacy: unknown,
+    images: Record<string, string> = {},
+    imageErrors: string[] = [],
+  ): LocalAppearanceSnapshot {
+    const index = this.index();
+    if (index.migrationComplete) return this.load();
+    const settings = legacy as Partial<AppearanceSettings> | undefined;
+    if (!settings || !Array.isArray(settings.profiles))
+      throw new Error('appearance_migration_unavailable');
+    if (!fs.existsSync(this.location('.migration-backup.json')))
+      this.write('.migration-backup.json', JSON.stringify(legacy, null, 2));
+    const wasEmpty = index.revision === 0;
+    index.migrationErrors.push(
+      ...imageErrors.slice(0, 32).map((error) => String(error).slice(0, 2048)),
+    );
+    for (const raw of settings.profiles) {
+      try {
+        const profile = parseAppearanceProfile(raw);
+        if (Object.prototype.hasOwnProperty.call(images, profile.background.image))
+          profile.background.image = images[profile.background.image];
+        if (index.records[profile.id]) continue;
+        index.records[profile.id] = { current: this.snapshot(profile) };
+        this.ensureDraft(profile);
+      } catch (error) {
+        index.migrationErrors.push(
+          String((raw as any)?.id ?? 'unknown') + ': ' + (error as Error).message,
+        );
+      }
+    }
+    if (wasEmpty && settings.activeId && index.records[settings.activeId])
+      index.activeId = settings.activeId;
+    index.migrationComplete = true;
+    index.revision++;
+    this.commit(index);
+    return this.load();
+  }
+  load(): LocalAppearanceSnapshot {
+    const index = this.index();
+    const profiles: AppearanceProfile[] = [];
+    const issues: string[] = [];
+    let recovered = false;
+    for (const [id, record] of Object.entries(index.records)) {
+      try {
+        profiles.push(this.readProject(record.current));
+      } catch (error) {
+        if (!record.previous) {
+          issues.push(id + ': ' + (error as Error).message);
+          continue;
+        }
+        try {
+          const fallback = this.readProject(record.previous);
+          const restored = {
+            ...fallback,
+            revision: Math.max(fallback.revision, index.revision) + 1,
+          };
+          profiles.push(restored);
+          record.current = this.snapshot(restored);
+          issues.push(id + ': appearance_previous_restored');
+          recovered = true;
+        } catch {
+          issues.push(id + ': appearance_snapshot_invalid');
+        }
+      }
+    }
+    if (recovered) {
+      index.revision++;
+      this.commit(index);
+    }
+    for (const profile of profiles) this.ensureDraft(profile);
+    const drafts = fs
+      .readdirSync(this.location('.drafts'), { withFileTypes: true })
+      .filter((item) => item.isDirectory() && validId(item.name))
+      .map(({ name: id }) => ({
+        id, directory: this.location(this.draft(id)), ...this.projectInfo(this.draft(id)),
+      }));
+    const active = profiles.find(profile => profile.id === index.activeId);
+    const baseId = (active && !active.shell ? active : profiles.find(p => p.id === index.baseId && !p.shell))?.id ?? null;
+    const activeId = active?.id ?? baseId;
+    return {
+      appearance: {
+        ...DEFAULT_APPEARANCE,
+        revision: index.revision,
+        activeId,
+        profiles,
+      },
+      workspace: {
+        directory: this.directory,
+        draftsDirectory: this.location('.drafts'),
+        documentation: this.location('THEMES.md'),
+        activeId, baseId,
+        migrationComplete: index.migrationComplete,
+        migrationErrors: index.migrationErrors,
+        issues,
+        profiles: profiles.map((profile) => ({
+          id: profile.id,
+          bytes: this.projectBytes(index.records[profile.id].current, profile),
+          ...(profile.background.type === 'video' && {
+            videoBytes: fs.statSync(this.videoAsset(new URL(profile.background.image).pathname.slice(1))).size,
+          }),
+          name: profile.name,
+          directory: this.location(index.records[profile.id].current),
+          draftDirectory: this.location(this.draft(profile.id)),
+          hasPrevious: Boolean(index.records[profile.id].previous),
+          shell: Boolean(profile.shell),
+        })),
+        drafts,
+      },
+    };
+  }
+  writeDependencyLock(id: string, project: import('./appearance-project').AppearanceProject, lock: string) {
+    const current = this.readDraft(id);
+    if (JSON.stringify(current.shell?.files) !== JSON.stringify(project.files)) throw Error('appearance_draft_changed');
+    if (project.files['package-lock.json'] !== lock) this.write(this.draft(id) + '/package-lock.json', lock);
+  }
+  readDraft(id: string): AppearanceProfile {
+    const profile = this.readProject(this.draft(id));
+    if (profile.id !== id) throw new Error('appearance_id_mismatch');
+    const current = this.index().records[id];
+    // Revision is managed by the application; editing files never needs a revision bump.
+    return { ...profile, revision: current ? this.readProject(current.current).revision : 0 };
+  }
+  writeDraft(profile: AppearanceProfile): LocalAppearanceSnapshot {
+    profile = parseAppearanceProfile(profile);
+    const staging = '.editing/' + randomUUID();
+    this.writeProject(staging, profile);
+    this.readProject(staging);
+    const draft = this.draft(profile.id),
+      backup = '.trash/' + profile.id + '-' + randomUUID();
+    const exists = fs.existsSync(this.location(draft));
+    if (exists) {
+      this.ensureDirectory('.trash');
+      fs.renameSync(this.location(draft), this.location(backup));
+    }
+    try {
+      fs.renameSync(this.location(staging), this.location(draft));
+    } catch (error) {
+      if (exists) fs.renameSync(this.location(backup), this.location(draft));
+      throw error;
+    }
+    return this.load();
+  }
+  private projectFiles(profile: AppearanceProfile) {
+    const files = new Set(['theme.json', ...Object.keys(profile.shell?.files ?? {}), ...Object.keys(profile.shell?.assets ?? {})]);
+    if (profile.readme !== undefined) files.add('README.md');
+    if (profile.styles !== undefined) files.add('styles.css');
+    for (const url of Object.values(profile.fonts ?? {})) files.add('assets/' + new URL(url).pathname.slice(1));
+    if (profile.background.image.startsWith('chatter-theme:'))
+      files.add('assets/' + new URL(profile.background.image).pathname.slice(1));
+    return files;
+  }
+  private projectBytes(directory: string, profile: AppearanceProfile) {
+    let bytes = 0;
+    for (const file of this.projectFiles(profile)) {
+      try { bytes += fs.statSync(this.location(directory + '/' + file)).size; }
+      catch { /* Missing optional or legacy files have no local size. */ }
+    }
+    return bytes;
+  }
+  exportBundle(id: string, options: { allowDraft?: boolean; server?: { revision: number; thumbnail?: string } } = {}): Uint8Array {
+    if (!validId(id)) throw new Error('appearance_invalid');
+    const record = this.index().records[id];
+    if (record && options.server) {
+      const profile = this.readProject(record.current);
+      if (profile.revision !== options.server.revision) throw Error('appearance_conflict');
+      // Share only the saved project. SDK declarations and editor configuration are regenerated on import.
+      const files = this.projectFiles(profile);
+      const cover = options.server.thumbnail;
+      return this.packDirectory(record.current, files,
+        typeof cover === 'string' && cover.startsWith('data:image/webp;base64,') && cover.length <= 350_000
+          ? Buffer.from(cover.split(',')[1], 'base64') : undefined);
+    }
+    if (record) return this.packDirectory(record.current);
+    if (!options.allowDraft) throw new Error('appearance_not_found');
+    const profile = this.readDraft(id);
+    // Export only project sources and assets, even if the working folder also contains private files.
+    const staging = '.exports/' + randomUUID();
+    try {
+      this.writeProject(staging, profile);
+      return this.packDirectory(staging);
+    } finally {
+      fs.rmSync(this.location(staging), { recursive: true, force: true });
+    }
+  }
+  private packDirectory(directory: string, include?: Set<string>, thumbnail?: Buffer): Uint8Array {
+    const files: import('fflate').Zippable = {};
+    let total = 0, videoBytes = 0;
+    const walk = (folder: string) => {
+      for (const item of fs.readdirSync(this.location(directory + '/' + folder), {
+        withFileTypes: true,
+      })) {
+        const file = folder ? folder + '/' + item.name : item.name;
+        if (item.isSymbolicLink()) throw new Error('appearance_symlink_not_allowed');
+        if (item.isDirectory()) {
+          walk(file);
+          continue;
+        }
+        if (include && !include.has(file)) continue;
+        const target = this.location(directory + '/' + file),
+          size = fs.statSync(target).size;
+        const video = isWallpaperVideoPath(file);
+        if (video) videoBytes += size;
+        else total += size;
+        if (total + videoBytes + (thumbnail?.length ?? 0) > THEME_ARCHIVE_BYTES) throw Error('appearance_archive_limit');
+        if (total > APPEARANCE_ASSET_LIMITS.archiveBytes || Object.keys(files).length >= 1024)
+          throw new Error('appearance_asset_limit');
+        files[file] = video ? [fs.readFileSync(target), { level: 0 }] : fs.readFileSync(target);
+      }
+    };
+    walk('');
+    if (thumbnail?.length) files['preview.webp'] = thumbnail;
+    const result = zipSync(files, { level: 6 });
+    if (result.length > THEME_ARCHIVE_BYTES) throw Error('appearance_archive_limit');
+    return result;
+  }
+  importBundle(data: Uint8Array, options: {
+    keepAvailableId?: boolean;
+    targetId?: string;
+    prepareDraft?: (profile: AppearanceProfile) => void;
+  } = {}): AppearanceProfile {
+    if (!(data instanceof Uint8Array) || data.length > THEME_ARCHIVE_BYTES)
+      throw new Error('appearance_invalid');
+    let total = 0, videoBytes = 0,
+      count = 0;
+    const entries = unzipSync(data, {
+      filter: (item) => {
+        if (isWallpaperVideoPath(item.name.replace(/^[^/]+\/assets\//, 'assets/'))) {
+          if (options.prepareDraft || videoBytes || !item.originalSize) throw Error('appearance_invalid_archive');
+          videoBytes = item.originalSize;
+        } else total += item.originalSize;
+        if (
+          ++count > 1024 ||
+          !Number.isSafeInteger(item.originalSize) ||
+          total > APPEARANCE_ASSET_LIMITS.archiveBytes ||
+          total + videoBytes > THEME_ARCHIVE_BYTES ||
+          item.name
+            .split('/')
+            .some((part) => ['__proto__', 'constructor', 'prototype'].includes(part)) ||
+          !/^(?:[a-zA-Z0-9_-][a-zA-Z0-9_.-]*\/)*[a-zA-Z0-9_-][a-zA-Z0-9_.-]*\/?$/.test(item.name)
+        )
+          throw new Error('appearance_invalid_archive');
+        return !item.name.endsWith('/');
+      },
+    });
+    const manifests = Object.keys(entries).filter(
+      (file) => file === 'theme.json' || file.endsWith('/theme.json'),
+    );
+    const manifest = Object.prototype.hasOwnProperty.call(entries, 'theme.json')
+      ? 'theme.json'
+      : manifests.length === 1
+        ? manifests[0]
+        : undefined;
+    if (!manifest) throw new Error('appearance_invalid_archive');
+    const prefix = manifest.slice(0, -'theme.json'.length),
+      staging = '.imports/' + randomUUID();
+    try {
+      this.ensureDirectory(staging);
+      for (const [file, content] of Object.entries(entries)) {
+        if (!file.startsWith(prefix)) throw new Error('appearance_invalid_archive');
+        const relative = file.slice(prefix.length);
+        const target = this.location(staging + '/' + relative);
+        fs.mkdirSync(path.dirname(target), { recursive: true });
+        fs.writeFileSync(target, content);
+      }
+      const profile = this.readProject(staging);
+      // Updates are validated before saving. Never overwrite the working folder during extraction.
+      if (options.targetId !== undefined) {
+        if (!validId(options.targetId)) throw Error('appearance_invalid');
+        return { ...profile, id: options.targetId, revision: 0 };
+      }
+      options.prepareDraft?.(profile);
+      if (!options.keepAvailableId || this.index().records[profile.id] || fs.existsSync(this.location(this.draft(profile.id))))
+        profile.id = randomUUID();
+      profile.revision = 0;
+      this.writeDraft(profile);
+      return profile;
+    } finally {
+      if (fs.existsSync(this.location(staging)))
+        fs.rmSync(this.location(staging), { recursive: true, force: true });
+    }
+  }
+  prepareDraft(id: string, project = false): LocalAppearanceSnapshot {
+    const current = this.index().records[id];
+    const profile = current ? this.readProject(current.current) : newAppearance(id);
+    if (project && !current)
+      profile.shell = structuredClone(
+        { ...APPEARANCE_CAPABILITIES.shell.project.template, files: THEME_CHAT_STARTER },
+      ) as AppearanceProfile['shell'];
+    this.ensureDraft(profile);
+    return this.load();
+  }
+  private activate(index: Index, id: string | null, shell: boolean, keepShell: boolean) {
+    if (shell) {
+      if (index.baseId === undefined) index.baseId = index.activeId;
+      if (index.baseId === id) index.baseId = null;
+    } else if (keepShell && index.baseId !== undefined && index.activeId !== id) {
+      index.baseId = id;
+      return;
+    } else {
+      delete index.baseId;
+    }
+    index.activeId = id;
+  }
+  private libraryFiles(id: string) {
+    if (!validId(id)) throw Error('appearance_invalid');
+    const index = this.index();
+    const record = index.records[id];
+    const saved = record ? this.readProject(record.current) : undefined;
+    let draft: AppearanceProfile | undefined;
+    if (fs.existsSync(this.location(this.draft(id)))) {
+      try {
+        draft = this.readProject(this.draft(id));
+        if (draft.id !== id) throw Error('appearance_id_mismatch');
+      }
+      catch { throw Error('theme_draft_invalid'); }
+    }
+    const local = saved ?? draft;
+    if (!local) throw Error('appearance_not_found');
+    const hash = fingerprint(local);
+    const working = draft && fingerprint(draft);
+    const active = index.activeId === id;
+    const token = JSON.stringify([record?.current, hash, working, active]);
+    return { saved, draft, state: { hash, token, active, shell: Boolean(local.shell),
+      revision: saved?.revision ?? 0, editedDraft: !!working && working !== hash } };
+  }
+  libraryState(id: string) {
+    return this.libraryFiles(id).state;
+  }
+  private applyLibraryUpdate(profile: AppearanceProfile, apply: boolean, update: LibraryUpdate) {
+    // Recheck after the dialog, network request and package preparation, including edits outside Chatter.
+    const { state, saved, draft } = this.libraryFiles(profile.id);
+    if (update.token !== state.token || apply !== state.active || profile.revision !== state.revision ||
+        Boolean(profile.shell) !== state.shell) throw Error('appearance_conflict');
+    if (update.copyName) {
+      const copy = { id: randomUUID(), revision: 0, name: update.copyName.slice(0, 80) };
+      if (saved) this.save({ ...saved, ...copy }, false);
+      if (draft && (!saved || state.editedDraft)) this.writeDraft({ ...draft, ...copy,
+        name: saved && draft.name !== saved.name ? draft.name : copy.name });
+      if (this.libraryState(profile.id).token !== update.token) throw Error('appearance_conflict');
+    }
+    if (!saved) return this.writeDraft(profile);
+    return this.save(profile, apply, false, true);
+  }
+  save(profile: AppearanceProfile, apply: boolean, keepShell = false, replaceDraft = false): LocalAppearanceSnapshot {
+    profile = parseAppearanceProfile(profile);
+    const index = this.index(),
+      previous = index.records[profile.id];
+    const current = previous ? this.readProject(previous.current) : null;
+    let draftBefore: string | undefined;
+    let refreshDraft = false;
+    try {
+      const working = this.readDraft(profile.id);
+      draftBefore = profileContent(working);
+      refreshDraft = Boolean(current && (replaceDraft || draftBefore === profileContent(current)) && draftBefore !== profileContent(profile));
+    } catch { /* An unfinished or invalid external draft must be retained. */ }
+    if ((current?.revision ?? 0) !== profile.revision) throw new Error('appearance_conflict');
+    if (index.activeId === profile.id && !apply)
+      throw new Error('appearance_active_requires_apply');
+    const published = { ...profile, revision: (current?.revision ?? 0) + 1 };
+    const snapshot = this.snapshot(published);
+    index.records[profile.id] = {
+      current: snapshot,
+      ...(previous ? { previous: previous.current } : {}),
+    };
+    if (apply) this.activate(index, profile.id, Boolean(profile.shell), keepShell);
+    else if (profile.shell && index.baseId === profile.id) index.baseId = null;
+    index.revision++;
+    this.commit(index);
+    this.ensureDraft(published);
+    if (refreshDraft) {
+      try {
+        if (profileContent(this.readDraft(profile.id)) === draftBefore) this.writeDraft(published);
+      } catch { /* The published snapshot is committed; leave any newer draft intact. */ }
+    }
+    try {
+      this.pruneSnapshots(profile.id, index.records[profile.id]);
+    } catch {
+      /* Publication already committed; cleanup may be retried later. */
+    }
+    return this.load();
+  }
+  change(command: any): LocalAppearanceSnapshot {
+    if (command?.action === 'save' && command.libraryUpdate)
+      return this.applyLibraryUpdate(parseAppearanceProfile(command.profile), command.apply, command.libraryUpdate);
+    if (command?.action === 'save' && typeof command.apply === 'boolean')
+      return this.save(command.profile, command.apply, command.keepShell === true);
+    const index = this.index();
+    if (command?.revision !== index.revision) throw new Error('appearance_conflict');
+    if (command.action === 'activate') {
+      if (command.id !== null && (!validId(command.id) || !index.records[command.id]))
+        throw new Error('appearance_not_found');
+      const shell = command.id && this.projectInfo(index.records[command.id].current)?.shell;
+      this.activate(index, command.id, Boolean(shell), command.keepShell === true);
+    } else if (command.action === 'delete') {
+      if (!validId(command.id)) throw new Error('appearance_not_found');
+      const draft = this.draft(command.id);
+      if (!index.records[command.id] && !fs.existsSync(this.location(draft)))
+        throw new Error('appearance_not_found');
+      delete index.records[command.id];
+      index.deletedIds = [...new Set([...(index.deletedIds ?? []), command.id])];
+      if (index.baseId === command.id) index.baseId = null;
+      if (index.activeId === command.id) {
+        index.activeId = index.baseId ?? null;
+        delete index.baseId;
+      }
+      if (fs.existsSync(this.location(draft))) {
+        this.ensureDirectory('.trash');
+        fs.renameSync(
+          this.location(draft),
+          this.location('.trash/' + command.id + '-' + randomUUID()),
+        );
+      }
+    } else if (command.action === 'rollback') {
+      if (!validId(command.id) || !index.records[command.id]?.previous)
+        throw new Error('appearance_not_found');
+      const record = index.records[command.id];
+      const current = this.readProject(record.current),
+        previous = this.readProject(record.previous!);
+      return this.save({ ...previous, revision: current.revision }, index.activeId === command.id);
+    } else throw new Error('appearance_invalid');
+    index.revision++;
+    this.commit(index);
+    return this.load();
+  }
+  wasDeleted(id: string): boolean {
+    return this.index().deletedIds?.includes(id) ?? false;
+  }
+  watch(callback: () => void) {
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    const watcher = fs.watch(this.location('.drafts'), { recursive: true }, () => {
+      clearTimeout(timeout);
+      timeout = setTimeout(callback, 180);
+    });
+    watcher.on('error', callback);
+    return () => {
+      clearTimeout(timeout);
+      watcher.close();
+    };
+  }
+  documentation(kind?: 'appearance' | 'shell') {
+    const file = kind === 'appearance' ? 'docs/appearance.md' : kind === 'shell' ? 'docs/shells.md' : 'THEMES.md';
+    return { path: this.location(file), readme: this.read(file, 256_000) };
+  }
+  readDocumentation(): string {
+    return this.documentation().readme;
+  }
+  private writeDocumentation() {
+    this.installLibraryTypes();
+    this.write('THEMES.md', THEME_README);
+    this.ensureDirectory('docs');
+    this.write('docs/runtime-tools.md', RUNTIME_TOOLS_GUIDE);
+    for(const [name,text]of Object.entries(TOOL_SURFACES_EXAMPLES))this.write('examples/tools/'+name,text);
+    for (const [name, text] of Object.entries(THEME_GUIDES)) this.write('docs/' + name, text);
+    for (const [name, text] of Object.entries(THEME_SETTINGS_EXAMPLES)) this.write('examples/settings/' + name, text);
+    for (const [name, text] of Object.entries(THEME_CHAT_SDK_EXAMPLES)) this.write('examples/chat/' + name, text);
+    for(const [name,text] of Object.entries(THEME_EFFECTS_EXAMPLES))this.write('examples/effects/'+name,text);
+    for(const [name,text] of Object.entries(THEME_DND_EXAMPLES))this.write('examples/dnd/'+name,text);
+    const { shell: _shell, template: _template, paletteExample: _paletteExample, ...appearance } = APPEARANCE_CAPABILITIES;
+    const { template: _materialTemplate, ...materials } = appearance.materials;
+    this.write('docs/appearance.json', JSON.stringify({ ...appearance, materials }, null, 2) + '\n');
+    this.writeProject('templates/component', {
+      ...newAppearance('my-theme'),
+      readme: '# My shell\n\nDescribe the visual idea, component structure, supported features and known limitations here.\n\nThe entry and appearance settings are in theme.json. Read docs/shells.md in the workspace for the app API.\n',
+      shell: { ...APPEARANCE_CAPABILITIES.shell.project.template, files: THEME_CHAT_STARTER } as AppearanceProfile['shell'],
+    });
+    this.writeProject('templates/html', {
+      ...newAppearance('my-theme'),
+      readme: '# My HTML shell\n\nDescribe the visual idea, local scripts/styles, supported features and known limitations here.\n\nThe entry is declared in theme.json. Read docs/shells.md in the workspace for the app API.\n',
+      shell: APPEARANCE_CAPABILITIES.shell.template as AppearanceProfile['shell'],
+    });
+    this.write('template.json', JSON.stringify(newAppearance('my-theme'), null, 2) + '\n');
+    this.writeSdkDeclarations('');
+    this.refreshDraftDeclarations();
+  }
+  private writeSdkDeclarations(directory: string) {
+    const files: Record<string, string> = {
+      'chatter.d.ts': appearanceDeclarations,
+      'chatter-ui.d.ts': appearanceUIDeclarations,
+      'runtime-sdk.d.ts': RUNTIME_SDK_TYPES,
+      'ui-components.d.ts': UI_COMPONENT_TYPES,
+      'ui-primitives.d.ts': UI_PRIMITIVE_TYPES,
+      'select-control.d.ts': SELECT_CONTROL_TYPES,
+      'runtime-services-types.d.ts': RUNTIME_SERVICES_TYPES,
+      'settings-sdk.d.ts': SETTINGS_SDK_TYPES,
+      'settings-store.d.ts': SETTINGS_STORE_TYPES,
+      'chat-sdk.d.ts': CHAT_SDK_TYPES,
+      'chat-store.d.ts': CHAT_STORE_TYPES,
+      'effects-sdk.d.ts': EFFECTS_SDK_TYPES,
+      'theme-storage-sdk.d.ts': STORAGE_SDK_TYPES,
+      'theme-storage-types.d.ts': STORAGE_CONTRACT_TYPES,
+      'ai-sdk.d.ts': AI_SDK_TYPES,
+      'custom-tools-sdk.d.ts': CUSTOM_TOOLS_TYPES,
+      'notifications-sdk.d.ts': NOTIFICATIONS_SDK_TYPES,
+      'theme-notifications-types.d.ts': NOTIFICATIONS_CONTRACT_TYPES,
+      'chat-settings-sdk.d.ts': CHAT_SETTINGS_SDK_TYPES,
+      'room-session-sdk.d.ts': SESSION_SDK_TYPES,
+      'room-session-types.d.ts': SESSION_CONTRACT_TYPES,
+      'tool-surfaces-sdk.d.ts': TOOL_SURFACES_SDK_TYPES,
+      'tool-surfaces-types.d.ts': TOOL_SURFACES_TYPES,
+      'settings-integrations-sdk.d.ts': SETTINGS_INTEGRATIONS_SDK_TYPES,
+      'settings-integrations-contract.d.ts': SETTINGS_INTEGRATIONS_CONTRACT_TYPES,
+      'settings-import-types.d.ts': SETTINGS_IMPORT_TYPES,
+      'local-mcp-spec.d.ts': SETTINGS_LOCAL_MCP_TYPES,
+      'theme-ai-types.d.ts': AI_CONTRACT_TYPES,
+      'theme-effects-types.d.ts': EFFECTS_CONTRACT_TYPES,
+    };
+    for (const [name, source] of Object.entries(files)) {
+      const file = path.posix.join(directory, name);
+      const target = this.location(file);
+      if (fs.existsSync(target) && fs.statSync(target).size === Buffer.byteLength(source)
+        && fs.readFileSync(target, 'utf8') === source) continue;
+      this.write(file, source);
+    }
+  }
+  private refreshDraftDeclarations() {
+    for (const entry of fs.readdirSync(this.location('.drafts'), { withFileTypes: true })) {
+      if (!entry.isDirectory() || !validId(entry.name)) continue;
+      const directory = this.draft(entry.name);
+      try {
+        const manifest = JSON.parse(this.read(directory + '/theme.json'));
+        if (manifest.shell?.language === 'tsx') this.writeSdkDeclarations(directory);
+      } catch {
+        // An external editor may still be creating this project.
+      }
+    }
+  }
+  private installLibraryTypes(){
+    const source=[path.join(__dirname,'../theme-libraries'),path.join(__dirname,'../../dist/theme-libraries')].find(folder=>fs.existsSync(path.join(folder,'types.zip')));
+    if(!source)return; // Source-only tests do not need optional build artifacts.
+    const data=fs.readFileSync(path.join(source,'types.zip')),digest=createHash('sha256').update(data).digest('hex');
+    if(!fs.existsSync(this.location('types/.version'))||this.read('types/.version')!==digest){
+      for(const [name,bytes] of Object.entries(unzipSync(data))){
+        if(name.includes('\\')||name.split('/').some(part=>!part||part==='..'||part==='.'||part.startsWith('.')))throw new Error('appearance_invalid_library_types');
+        const target='types/node_modules/'+name;this.ensureDirectory(path.posix.dirname(target));fs.writeFileSync(this.location(target),bytes);
+      }
+      this.write('types/.version',digest);
+    }
+    this.write('docs/libraries.json',fs.readFileSync(path.join(source,'versions.json'),'utf8'));
+  }
+}
+
+const appearanceDeclarations = `export type MessageAction = 'copy'|'downloadDocx'|'sendTelegram'|'fork'|'edit'|'delete'|'regenerate'|'regenerateHint'|'speak'|'regenerateSpeech'|'activateVariant';
+export type ToolCall={id?:string;name:string;label:string;kind:'search'|'note'|'file'|'terminal'|'browser'|'clock'|'avatar'|'tool';target:string;status:'running'|'error'|'returned'|'unknown';internal:boolean;confirmed:boolean;arguments:unknown;resultPreview?:string;children:ToolCall[]};
+export type WorkLogStep={type:'message'|'activity';text:string}|{type:'tool';call:ToolCall};
+export type DocumentPreview={kind:'pdf'|'docx'|'spreadsheet'|'text'|'unsupported';name:string;mimeType:string;sizeBytes:number;text:string;html?:string;pageCount?:number};
+export type DocumentPage={source:string;width:number;height:number;page:number;pageCount:number};
+export type TokenUsage={promptTokens:number;completionTokens:number;totalTokens:number;cacheHitTokens:number;cacheMissTokens:number;reasoningTokens:number};
+export type MessageInfo={modelName:string|null;providerName:string|null;tokenCount:number|null;tokenCountSource:'provider'|'estimate'|null;usage:TokenUsage|null;performance:{firstTokenLatencyMs:number;generationMs:number;totalMs:number;tokensPerSecond:number}|null};
+export type ReasoningLevel='none'|'minimal'|'low'|'medium'|'high'|'xhigh';
+export type Models={loading:boolean;busy:boolean;error:string|null;selectedId:string|null;automaticLabel:string;defaultId?:string|null;inherited?:boolean;inheritedLabel?:string;automaticSupportsVision:boolean;contextLimit:number|null;reasoning?:{label:string;selectedLevel:ReasoningLevel|null;defaultLevel?:ReasoningLevel|null;inherited?:boolean;options:{value:ReasoningLevel|null;label:string;disabled?:boolean}[]};items:{id:string;name:string;description:string;supportsVision:boolean;isFree:boolean;contextLength:number|null;averageTokensPerSecond:number|null;intelligenceTier:number|null;priceTier:number|null}[]};
+export type ContextSummary={kind:"summary";title:string;content:string;throughTimelineIndex:number;sourceMessageCount:number;tokenCount:number;contextLimit:number;modelName:string|null;providerName:string|null;updatedAt:number};
+export type Context={summary:ContextSummary|null;source:"provider"|"local"|null;measurementStale:boolean;showTokens:boolean;limit:number|null;tokens:number|null;cachePercent:number|null;messagesTokens:number|null;reasoningTokens:number|null;systemPromptTokens:number|null;activeMessages:number|null;archivedMessages:number|null;latest:(TokenUsage&{modelName:string|null})|null};
+export type DiceMode='normal'|'always_one'|'always_twenty';
+export type DiceStatus='idle'|'rolling'|'success'|'crit'|'fail'|'crit_fail';
+export type AppearanceDiceMode=DiceMode;
+export type AppearanceDiceStatus=DiceStatus;
+export type Dice={enabled:boolean;mode:DiceMode;status:DiceStatus;value:number|null;canControl?:boolean};
+export type Voice={status:'idle'|'requesting'|'recording'|'transcribing';canStart:boolean;error:string|null;partialText:string;transcript:{id:number;text:string}|null;
+  call?:{canStart:boolean;muted:boolean;label:string;status:'idle'|'connecting'|'listening'|'transcribing'|'thinking'|'speaking'|'muted'}};
+export type SettingValue=string|number|boolean;
+export type SettingsField={id:string;groupId:string;label:string;help:string;type:'select'|'toggle'|'number'|'time'|'text';value:SettingValue;savedValue:SettingValue;dirty:boolean;error:string|null;visible:boolean;options?:{value:string;label:string;disabled?:boolean;language?:string;gender?:string;description?:string;tagline?:string}[];min?:number;max?:number;step?:number;maxLength?:number};
+export type SettingsSection={id:string;groupId:string;label:string;mode:'native'|'hybrid'|'fields'};
+export type SettingsSearchResult={sectionId:string;key:string;title:string;sectionTitle:string;fieldId:string|null;operationId:string|null;native:boolean};
+export type SettingsState={scopeId?:string;groups:{id:string;label:string}[];sections:SettingsSection[];query:string;results:SettingsSearchResult[];hasMoreResults:boolean;editors?:Record<string,NonNullable<SettingsState['editor']>>;editor:{id:string;sectionId:string;loading:boolean;busy:boolean;dirty:boolean;error:string|null;progress?:{phase:string;message?:string;done?:number;total?:number}|null;fields:SettingsField[];groups:{id:string;label:string}[];actions:{id:string;label:string;disabled:boolean;active:boolean}[];requests:SettingsRequestDescriptor[];links:{id:string;label:string;sectionId:string;target:string}[]}|null};
+${SETTINGS_REQUEST_DECLARATIONS}
+export type Message={timelineIndex:number|null;archived:boolean;agentId?:number|null;agentName?:string|null;authorId?:number|null;authorName?:string|null;isOwn?:boolean;id:number;role:string;content:string;createdAt:number;streaming:boolean;hasSpeech:boolean;reasoningContent:string;workLog:WorkLogStep[];toolStatus:string|null;variantIndex:number;variantCount:number;actions:MessageAction[];editableContent?:string;info:MessageInfo;images:{url:string;type:'user_photo'|'generated'|'external'}[];attachments:{url:string;name:string;filename:string;mimeType:string;sizeBytes:number}[]};
+export type MessageContent=Pick<Message,'content'|'reasoningContent'|'workLog'|'toolStatus'|'streaming'|'hasSpeech'|'images'|'attachments'>;
+export type ConfirmationNode={type:'text'|'code'|'markdown'|'json'|'email';text:string}|{type:'diff';before:string;after:string}|{type:'group';label?:string;children:ConfirmationNode[]}|{type:'field';fieldId:string}|{type:'action';actionId:string};
+export type ConfirmationField={id:string;label:string;type:string;value:string|boolean;disabled:boolean;options?:{value:string;label:string}[]};
+export type ConfirmationAction={id:string;label:string;disabled:boolean;group:'primary'|'review'|'permissions'|'content';comment?:boolean};
+export type Confirmation={id:string;title:string;summary:string;ready:boolean;revision:number;busy:boolean;customizable:boolean;content:ConfirmationNode[];fields:ConfirmationField[];actions:ConfirmationAction[]};
+export type LabelKey=${APPEARANCE_LABEL_KEYS.map(key => JSON.stringify(key)).join('|')};
+export type Labels=Record<LabelKey,string>&Partial<Record<string,string>>;
+export type ChatMenuAction='rename'|'downloadDocx'|'move'|'setBotHidden'|'delete'|'leave';
+export type FolderMenuAction='create'|'rename'|'delete';
+export type MenuItem={id:string;label:string;disabled:boolean;dangerous:boolean;requiresConfirmation:boolean};
+export type ThemeWidgetInfo = { id:string; projectId:string; name:string; width:number; height:number };
+export type ThemeWidgetProject = {id:string;name:string;installed:boolean;pending:boolean;unavailable:boolean};
+export type ThemeWidgetLibrary = {
+  projects:ThemeWidgetProject[]; loading:boolean; adding:string|null; error:string|null;
+  labels:Record<'title'|'add'|'preview'|'update'|'unavailable'|'search'|'nothingFound'|'empty'|'loading',string>;
+};
+export type ThemeState = {
+  widgets?:ThemeWidgetInfo[];
+  widgetLibrary?:ThemeWidgetLibrary;
+  notifications?:import('./theme-notifications-types').ThemeNotificationsState;
+  themeEffects?:import('./theme-effects-types').ThemeEffectsPreferences;
+  themeAudio?:import('./theme-effects-types').ThemeAudioState;
+  widget?:{instanceId:string;projectId:string;layout:{placement:string;width:number;height:number;sizing?:'content'|'fixed';shape:'auto'|'horizontal'|'vertical'|'square'};palette:Record<string,string>};
+  scopeId?:string;
+  chats: {id:number;title:string;folderId:number|null;updatedAt:number;isOwner:boolean|null;botHidden:boolean;actions:ChatMenuAction[]}[];
+  folders: {id:number;name:string;count:number;actions:('rename'|'delete')[]}[];
+  library:{busy:boolean;operation:string|null;error:string|null;canCreateFolder:boolean;filters?:ChatLibraryFilters;filterOptions?:{prompts:{id:number;name:string}[];models:string[]};limits:{chatTitle:number;folderName:number}};
+  sections: {folderId:number|null;total:number;loaded:number;hasMore:boolean;loading:boolean}[];
+  view:'home'|'conversation';conversation?:{viewId:string;chatId:number|null};/** @deprecated Use conversation.chatId. */activeChatId:number|null;query:string;loading:boolean;
+  messages:Message[];
+  models:Models;context:Context;voice:Voice;dice?:Dice;
+  room?:SettingsChatRoom;
+  tools?:import('./tool-surfaces-types').ThemeToolsState;
+  settings:SettingsState;
+  speech:{messageId:number|null;status:'idle'|'loading'|'playing'|'paused';canControl?:boolean};
+  confirmations:Confirmation[];
+  messagesLoading:boolean;hasOlderMessages:boolean;olderMessagesLoading:boolean;sending:boolean;canSend:boolean;attachmentCount:number;
+  composer:{busy:boolean;error:string|null;items:{id:string;kind:'image'|'document';name:string;mimeType:string;sizeBytes:number}[];limits:{maxImageCount:number;maxImageBytes:number;maxDocumentBytes:number;imageFormats:string[];documentExtensions:string[]}};
+  locale:string;dark:boolean;palette:{background:string;text:string;accent:string;surface:string};labels:Labels;
+};
+export interface ThemeAPI {
+  notificationAction(id:string,revision:number,action:'dismiss'|'action'|'cancel'):boolean;
+  runDecision(options:import('./theme-ai-types').ThemeDecisionOptions,onProgress?:(event:import('./theme-ai-types').ThemeAiEvent)=>void,key?:string):Promise<import('./theme-ai-types').ThemeDecisionResult>;
+  runAgent(options:import('./theme-ai-types').ThemeTextAgentOptions,onProgress?:(event:import('./theme-ai-types').ThemeAiEvent)=>void,key?:string):Promise<import('./theme-ai-types').ThemeAgentResult>;
+  generateImage(options:import('./theme-ai-types').ThemeImageOptions,onProgress?:(event:import('./theme-ai-types').ThemeAiEvent)=>void,key?:string):Promise<import('./theme-ai-types').ThemeGeneratedImage>;
+  tools:{list():Promise<{tools:import('./runtime-services-types').RuntimeToolDefinition[]}>;call(operation:string,params?:Record<string,unknown>,key?:string):Promise<any>;cancel(requestId:string):boolean};
+    callService(operation:string,params?:Record<string,unknown>,requestId?:string):Promise<unknown>;
+  cancelServiceRequest(requestId:string):boolean;
+  cancelAiRequest(key:string):boolean;
+  assetSource(path:string):string;
+  subscribeLocalAssets(listener:(files:Record<string,{name:string;size:number;url:string}>|null)=>void):()=>void;
+  changeLocalAsset(key:string,operation:'glb'|'image'|'hdr'|'remove'):Promise<boolean>;
+  requestThemeStorage(request:import('./theme-storage-types').ThemeStorageRequest):Promise<import('./theme-storage-types').ThemeStorageSnapshot>;
+  subscribeThemeStorage(listener:(snapshot:import('./theme-storage-types').ThemeStorageSnapshot)=>void):()=>void;
+  addWidget(scopeId:string,projectId:string):boolean;
+  previewWidget(scopeId:string,projectId:string):boolean;
+  placeWidgetSurface(placement:import('./tool-surfaces-types').SurfacePlacement):boolean;
+  getToolsState():import('./tool-surfaces-types').ThemeToolsState|undefined;
+  openTool(id:import('./tool-surfaces-types').ToolKind,options?:{presentation?:'theme'|'native'|'external'}):boolean;
+  closeTool(id:import('./tool-surfaces-types').ToolKind):boolean;
+  minimizeTool(id:import('./tool-surfaces-types').ToolKind):boolean;
+  restoreTool(id:import('./tool-surfaces-types').ToolKind):boolean;
+  focusTool(id:import('./tool-surfaces-types').ToolKind):boolean;
+  placeToolSurface(placement:import('./tool-surfaces-types').ThemeToolPlacement):boolean;
+  getToolSurface(id:string):{id:string;ready:boolean;error?:string}|undefined;
+  subscribeToolSurfaces(listener:()=>void):()=>void;
+  getThemeEnvironment():{visible:boolean;scopeId?:string;preferences?:import('./theme-effects-types').ThemeEffectsPreferences;audio?:import('./theme-effects-types').ThemeAudioState};
+  subscribeThemeEnvironment(listener:(environment:ReturnType<ThemeAPI['getThemeEnvironment']>)=>void):()=>void;
+  setThemeEffectsPreferences(patch:Partial<import('./theme-effects-types').ThemeEffectsPreferences>):boolean;
+  themeAudio(action:import('./theme-effects-types').ThemeAudioAction['action'],options?:Omit<import('./theme-effects-types').ThemeAudioAction,'type'|'action'>):boolean;
+  requestSettings<S extends keyof SettingsRequestContract,O extends keyof SettingsRequestContract[S]>(sectionId:S,operation:O,...args:SettingsRequestParameters<S,O>):Promise<SettingsRequestResult<S,O>>;
+  requestSettings<S extends keyof SettingsRequestContract,O extends keyof SettingsRequestContract[S]>(sectionId:S,operation:O,params:SettingsRequestParameters<S,O>[0],onProgress?:(event:{type:'text'|'reasoning'|'status';text:string})=>void,key?:string):Promise<SettingsRequestResult<S,O>>;
+  getSettingsSections():SettingsSection[];searchSettings(query:string):boolean;openSettingsSection(sectionId:string):boolean;openSettingsSession(sectionId:string):boolean;
+  setSettingValue(sectionId:string,fieldId:string,value:SettingValue):boolean;saveSettingsSection(sectionId:string):boolean;
+  discardSettingsSection(sectionId:string):boolean;reloadSettingsSection(sectionId:string):boolean;
+  runSettingsAction(sectionId:string,actionId:string):boolean;
+  cancelSettingsRequest(requestId:string):boolean;
+  cancelSettingsRequests(sectionId:string):boolean;
+  setDiceMode(mode:DiceMode):boolean;
+  resetModel():boolean;
+  resetReasoning():boolean;
+  selectModel(id:string|null):boolean;
+  selectReasoning(level:ReasoningLevel|null):boolean;
+  startVoiceRecording():boolean;stopVoiceRecording():boolean;cancelVoiceRecording():boolean;
+  startVoiceCall():boolean;endVoiceCall():boolean;setVoiceCallMuted(muted:boolean):boolean;
+  getChatMenu(id:number):MenuItem[];getFolderMenu(id:number):MenuItem[];
+  renameChat(id:number,title:string):boolean;downloadChatDocx(id:number):boolean;
+  moveChat(id:number,folderId:number|null):boolean;setChatBotHidden(id:number,hidden:boolean):boolean;
+  deleteChat(id:number,confirmed:boolean):boolean;leaveChat(id:number,confirmed:boolean):boolean;
+  createFolder(name:string):boolean;renameFolder(id:number,name:string):boolean;deleteFolder(id:number,confirmed:boolean):boolean;
+  imageSource(messageId:number,url:string,width?:number):string;
+  fullImageSource(messageId:number,url:string):string;
+  readAttachment(messageId:number,index:number):Promise<DocumentPreview>;
+  renderAttachmentPage(messageId:number,index:number,page:number,width?:number):Promise<DocumentPage>;
+  chooseAttachments():boolean;attachPastedFiles():boolean;removePendingAttachment(id:string):boolean;clearPendingAttachments():boolean;pendingAttachmentSource(id:string):string;
+  openImage(messageId:number,url:string):boolean;downloadImage(messageId:number,url:string):boolean;
+  openAttachment(messageId:number,index:number):boolean;downloadAttachment(messageId:number,index:number):boolean;
+  openLink(messageId:number,url:string):boolean;copyText(messageId:number,text:string):boolean;
+  subscribe(callback:(state:ThemeState)=>void,options?:{navigation?:boolean;confirmations?:boolean;notifications?:boolean}):()=>void;
+  openChat(id:number):void;newChat():void;showHome():void;openConversation():void;
+  sendMessage(text:string):boolean;stopGeneration():void;loadOlderMessages():void;
+  loadMore(folderId:number|null):void;search(query:string,filters?:ChatLibraryFilters):void;attachFiles():boolean;openLibrary():void;openSettings(sectionId?:string,target?:string):boolean;
+  copyMessage(id:number):boolean;downloadMessageDocx(id:number):boolean;sendMessageToTelegram(id:number):boolean;
+  forkFromMessage(id:number):boolean;editMessage(id:number,text:string,expectedVariantIndex?:number):boolean;openMessageEditor(id:number):boolean;deleteMessage(id:number):boolean;
+  regenerateMessage(id:number,hint?:string):boolean;requestRegenerationHint(id:number):boolean;
+  activateMessageVariant(id:number,index:number):boolean;speakMessage(id:number):boolean;regenerateSpeech(id:number):boolean;
+  getSpeechLevel(messageId:number):number|null;subscribeSpeechLevel(listener:()=>void):()=>void;
+  pauseSpeech():boolean;resumeSpeech():boolean;stopSpeech():boolean;reviewConfirmation(id:string):boolean;
+  setConfirmationField(id:string,fieldId:string,value:string|boolean):boolean;
+  runConfirmationAction(id:string,actionId:string,revision:number,comment?:string):boolean;
+}
+export type ChatLibraryFilters={promptId?:number|null;model?:string|null;hasFiles?:boolean;hasImages?:boolean};
+declare global {interface Window {chatter:ThemeAPI}}
+`;
+
+const appearanceUIDeclarations = `declare module '*.css';
+declare module '@chatter/ui' {
+  export const useThemeTools:typeof import('./custom-tools-sdk').useThemeTools;
+  export type ThemeTool=import('./custom-tools-sdk').ThemeTool;
+  export const useChatSettings:typeof import('./chat-settings-sdk').useChatSettings;
+  export const useChatRoom:typeof import('./chat-settings-sdk').useChatRoom;
+  export const useRoomSession:typeof import('./room-session-sdk').useRoomSession;
+  export type RoomSessionState=import('./room-session-sdk').RoomSessionState;
+  export type RoomSessionSchema=import('./room-session-sdk').RoomSessionSchema;
+  export type RoomRuleContext=import('./room-session-types').RoomRuleContext;
+  export type RoomRuleResult=import('./room-session-types').RoomRuleResult;
+  export const useRoomInvites:typeof import('./chat-settings-sdk').useRoomInvites;
+  export const useRoomInvitation:typeof import('./chat-settings-sdk').useRoomInvitation;
+  export type SettingsChatRoom=import('./chatter').SettingsChatRoom;
+  export type SettingsRoomAgent=import('./chatter').SettingsRoomAgent;
+  export type SettingsRoomPatch=import('./chatter').SettingsRoomPatch;
+  export type SettingsRoomAgentPatch=import('./chatter').SettingsRoomAgentPatch;
+  export type SettingsRoomInvite=import('./chatter').SettingsRoomInvite;
+  export type SettingsRoomInviteInfo=import('./chatter').SettingsRoomInviteInfo;
+  export type SettingsChatPreferences=import('./chatter').SettingsChatPreferences;
+  export type SettingsChatConfiguration=import('./chatter').SettingsChatConfiguration;
+  export type SettingsChatMemory=import('./chatter').SettingsChatMemory;
+  export const useDecision:typeof import('./ai-sdk').useDecision;
+  export type ThemeDecisionOptions=import('./theme-ai-types').ThemeDecisionOptions;
+  export type ThemeDecisionResult=import('./theme-ai-types').ThemeDecisionResult;
+  export const useAgent:typeof import('./ai-sdk').useAgent;
+  export const useImageGenerator:typeof import('./ai-sdk').useImageGenerator;
+  export type ThemeAgentOptions=import('./theme-ai-types').ThemeAgentOptions;
+  export type ThemeTextAgentOptions=import('./theme-ai-types').ThemeTextAgentOptions;
+  export type ThemeImageOptions=import('./theme-ai-types').ThemeImageOptions;
+  export type ThemeAgentResult=import('./theme-ai-types').ThemeAgentResult;
+  export type ThemeGeneratedImage=import('./theme-ai-types').ThemeGeneratedImage;
+  export type ThemeAiEvent=import('./theme-ai-types').ThemeAiEvent;
+  export const useThemeEffects:typeof import('./effects-sdk').useThemeEffects;
+  export const useThemeStorage:typeof import('./theme-storage-sdk').useThemeStorage;
+  export type ThemeStorageMeta=import('./theme-storage-sdk').ThemeStorageMeta;
+  export type ThemeStorageValue=import('./theme-storage-types').ThemeStorageValue;
+  export const useThemeAudio:typeof import('./effects-sdk').useThemeAudio;
+  export const assetSource:typeof import('./effects-sdk').assetSource;
+  export type LocalAsset={name:string;size:number;url:string};
+  export type LocalAssetKind='glb'|'image'|'hdr';
+  export function useLocalAsset(key:string):{
+    file:LocalAsset|null; ready:boolean; available:boolean; busy:boolean; error:string|null;
+    choose(kind:LocalAssetKind):Promise<boolean>; remove():Promise<boolean>;
+  };
+${SETTINGS_SDK_UI_EXPORTS}
+${TOOL_SURFACES_UI_EXPORTS}
+  export type ThemeWidgetInfo = import('./chatter').ThemeWidgetInfo;
+  export function useWidgets():readonly ThemeWidgetInfo[];
+  export type ThemeWidgetProject = import('./chatter').ThemeWidgetProject;
+  export type ThemeWidgetLibrary = import('./chatter').ThemeWidgetLibrary;
+  export function useWidgetLibrary():{
+    projects:readonly ThemeWidgetProject[]; loading:boolean; adding:string|null; error:string|null;
+    labels?:ThemeWidgetLibrary['labels']; add(projectId:string):boolean; preview(projectId:string):boolean;
+  };
+  export function WidgetPicker(props:import('react').HTMLAttributes<HTMLDivElement>):import('react').ReactElement|null;
+  export function WidgetViewport(props:import('react').HTMLAttributes<HTMLDivElement> & {instanceId:string;enabled?:boolean}):import('react').ReactElement;
+${SETTINGS_INTEGRATIONS_UI_EXPORTS}
+${CHAT_SDK_UI_EXPORTS}
+${NOTIFICATIONS_UI_EXPORTS}
+  export type ImageTarget={chatId:number;messageId:number;variantIndex:number;url:string;source:string;alt:string};
+  export type AttachmentTarget={chatId:number;messageId:number;variantIndex:number;index:number;url:string;name:string;mimeType:string;sizeBytes:number};
+  export type ChatterStateOptions={navigation?:boolean;confirmations?:boolean;notifications?:boolean};
+  export function useChatterState<T>(options:ChatterStateOptions & {select:(state:import('./chatter').ThemeState)=>T}):T|undefined;
+  export function useChatterState(options?:ChatterStateOptions):import('./chatter').ThemeState|undefined;
+  export type SortableListProps<T>={
+    items:readonly T[]; getKey:(item:T)=>string|number; handleLabel:(item:T)=>string;
+    renderItem:(item:T,index:number)=>import('react').ReactNode; onReorder:(items:T[])=>void;
+    layout?:'list'|'grid'; disabled?:boolean; className?:string;
+  };
+  export function SortableList<T>(props:SortableListProps<T>):import('react').ReactElement;
+  export type VirtualListProps<T>={
+    items:readonly T[];
+    getKey:(item:T,index:number)=>string|number;
+    renderItem:(item:T,index:number)=>import('react').ReactNode;
+    getRevision?:(item:T)=>unknown;
+    keepMounted?:(item:T)=>boolean;
+    listKey?:string|number|null;
+    followEnd?:boolean;
+    virtualize?:boolean;
+    ready?:boolean;
+    className?:string;
+    style?:import('react').CSSProperties;
+  };
+  export function VirtualList<T>(props:VirtualListProps<T>):import('react').ReactElement;
+  export function MessageList(props:{
+    conversation:Pick<ReturnType<typeof useConversation>,'chatId'|'timeline'|'loading'>;
+    Message:import('react').ComponentType<{id:number;message:ChatMessage}>;
+    Summary?:import('react').ComponentType<{summary:NonNullable<ReturnType<typeof useConversation>['summary']>}>;
+    className?:string;
+    virtualize?:boolean;
+  }):import('react').ReactElement;
+${RUNTIME_SDK_UI_EXPORTS}
+${UI_COMPONENT_EXPORTS}
+  export function Markdown(props:{messageId:number;content:string;className?:string;style?:import('react').CSSProperties;components?:import('react-markdown').Components;onImageClick?:(image:ImageTarget)=>void}):import('react').ReactElement;
+  export function Image(props:{messageId:number;url:string;alt?:string;className?:string;style?:import('react').CSSProperties;fullSize?:boolean;onImageClick?:(image:ImageTarget)=>void}):import('react').ReactElement;
+  export function MessageImages(props:{message:Pick<import('./chatter').Message,'id'|'images'>;className?:string;onImageClick?:(image:ImageTarget)=>void}):import('react').ReactElement;
+  export function Attachments(props:{message:Pick<import('./chatter').Message,'id'|'variantIndex'|'attachments'>;className?:string;onAttachmentClick?:(file:AttachmentTarget)=>void}):import('react').ReactElement;
+}
+`;

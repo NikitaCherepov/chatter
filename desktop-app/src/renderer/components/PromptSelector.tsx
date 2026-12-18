@@ -1,4 +1,6 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
+import { AnimatePresence } from 'framer-motion';
+import { PopoverSurface } from './PopoverSurface';
 import { useTranslation } from 'react-i18next';
 import s from './PromptSelector.module.scss';
 
@@ -66,9 +68,7 @@ export function PromptSelector({ options, value, onChange, disabled = false, pla
 
   // Focus search on open
   useEffect(() => {
-    if (isOpen) {
-      setTimeout(() => searchRef.current?.focus(), 0);
-    }
+    if (isOpen) searchRef.current?.focus({ preventScroll: true });
   }, [isOpen]);
 
   const handleSelect = (id: number) => {
@@ -103,8 +103,8 @@ export function PromptSelector({ options, value, onChange, disabled = false, pla
         </span>
       </button>
 
-      {isOpen && (
-        <div className={s.dropdown} data-native-overlay>
+      <AnimatePresence>{isOpen && (
+        <PopoverSurface className={s.dropdown} data-native-overlay>
           <div className={s.searchWrap}>
             <input
               ref={searchRef}
@@ -172,8 +172,8 @@ export function PromptSelector({ options, value, onChange, disabled = false, pla
               </>
             )}
           </div>
-        </div>
-      )}
+        </PopoverSurface>
+      )}</AnimatePresence>
     </div>
   );
 }

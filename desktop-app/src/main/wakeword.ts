@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as ort from 'onnxruntime-node';
 import { normalizeWakeWordConfig, selectWakeWord, type WakeWordConfig } from './wakeword-config';
+import { SileroVad, SILERO_FRAME_SAMPLES } from './silero-vad';
 
 type WakeWordPayload = {
   type: 'wakeword';
@@ -100,6 +101,7 @@ export class WakeWordOnnxService {
   private melspecSession: ort.InferenceSession | null = null;
   private embeddingSession: ort.InferenceSession | null = null;
   private vadSession: ort.InferenceSession | null = null;
+  private vad: SileroVad | null = null;
   private models: LoadedWakeWordModel[] = [];
   private active = false;
   private config: WakeWordConfig = normalizeWakeWordConfig(null);
@@ -115,8 +117,6 @@ export class WakeWordOnnxService {
   private accumulatedSamples = 0;
   private predictionBuffer = new Map<string, number[]>();
   private vadPredictionBuffer: number[] = [];
-  private vadH = new Float32Array(2 * 1 * 64);
-  private vadC = new Float32Array(2 * 1 * 64);
   private lastDetectionAt = 0;
 
   constructor(options: WakeWordOptions) {
@@ -207,8 +207,7 @@ export class WakeWordOnnxService {
     this.accumulatedSamples = 0;
     this.predictionBuffer = new Map();
     this.vadPredictionBuffer = [];
-    this.vadH = new Float32Array(2 * 1 * 64);
-    this.vadC = new Float32Array(2 * 1 * 64);
+    this.vad = this.vadSession ? new SileroVad(this.vadSession, 32767) : null;
     this.lastDetectionAt = 0;
 
     const warmupAudio = new Int16Array(SAMPLE_RATE * 4);
@@ -439,28 +438,11 @@ export class WakeWordOnnxService {
   }
 
   private async predictVad(chunk: Int16Array) {
-    if (!this.vadSession) throw new Error('VAD session is not initialized');
-
-    const frameSize = 160 * 4;
+    const vad = this.vad;
+    if (!vad) throw new Error('VAD session is not initialized');
     const scores: number[] = [];
-
-    for (let offset = 0; offset + frameSize <= chunk.length; offset += frameSize) {
-      const input = new Float32Array(frameSize);
-      for (let i = 0; i < frameSize; i += 1) {
-        input[i] = chunk[offset + i] / 32767;
-      }
-
-      const result = await this.vadSession.run({
-        input: new ort.Tensor('float32', input, [1, frameSize]),
-        sr: new ort.Tensor('int64', BigInt64Array.from([BigInt(SAMPLE_RATE)]), []),
-        h: new ort.Tensor('float32', this.vadH, [2, 1, 64]),
-        c: new ort.Tensor('float32', this.vadC, [2, 1, 64]),
-      });
-
-      const output = result.output.data as Float32Array;
-      this.vadH = Float32Array.from(result.hn.data as Float32Array);
-      this.vadC = Float32Array.from(result.cn.data as Float32Array);
-      scores.push(output[0] ?? 0);
+    for (let offset = 0; offset + SILERO_FRAME_SAMPLES <= chunk.length; offset += SILERO_FRAME_SAMPLES) {
+      scores.push(await vad.predict(chunk.subarray(offset, offset + SILERO_FRAME_SAMPLES)));
     }
 
     if (scores.length === 0) return 0;

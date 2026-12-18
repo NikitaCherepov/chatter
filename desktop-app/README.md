@@ -6,6 +6,8 @@ Electron + React + Vite desktop client for Chatter.
 
 ## Quick Start
 
+Use Node.js 24 and npm, as in the desktop release workflow.
+
 ```bash
 npm install
 npm run dev
@@ -118,7 +120,7 @@ Bot message voiceover — three models, unified state, smooth transitions.
 |---|---|---|
 | **Piper** (default) | Local `piper.exe` via IPC → WAV → Web Audio API | Discovered from installed `.onnx.json` files; the default build uses Ruslan and Irina (ru), HFC Male and HFC Female (en-US) |
 | **Built-in (Chromium)** | `window.speechSynthesis` — Windows system voices | All OS voices |
-| **Cartesia (cloud)** | Backend proxy → Cartesia.ai API → MP3 → Web Audio API | Voices matching the backend's supported interface languages, loaded from the server |
+| **Cartesia (cloud)** | Backend proxy → Cartesia.ai API → MP3 → Web Audio API | All available provider voices, with language and voice-character filters |
 
 ### Architecture
 
@@ -147,7 +149,7 @@ AudioManager (Web Audio API)
 
 - `lib/tts.ts` — unified TTS service: models, voices, state subscriptions, `generationTicket` for cancellation
 - `lib/audioManager.ts` — Web Audio API player: `playBuffer()` with 40ms fade-in / 15ms fade-out before end of buffer, `stopWithFade()` 150ms
-- `ChatPage.tsx` — play/stop button in each message's metaRow
+- `components/ChatMessageItem.tsx` renders `MessageSpeechActions` for each message.
 - `SettingsModal.tsx` — "Voice" tab: recognition language, synthesis model, voice, volume, preview
 
 ### Playback Control
@@ -209,6 +211,37 @@ src/
         ├── audioManager.ts # Web Audio API player with fade-in/out
         └── tools.ts       # Tools panel state + desktop_action router
 ```
+
+### Lazy loading dialogs and panels
+
+Use [lazyView](src/renderer/components/LazyView.tsx) for heavy dialogs, settings sections and tools. Declare the wrapper at module scope so preloading and opening share one request and cache.
+
+```tsx
+import { useState } from 'react';
+import { AnimatePresence } from 'framer-motion';
+import { lazyView, preloadOnIntent } from '../components/LazyView';
+
+const ForgotPasswordModal = lazyView(() =>
+  import('../components/ForgotPasswordModal').then(m => m.ForgotPasswordModal)
+);
+
+function ResetPassword({ label }: { label: string }) {
+  const [open, setOpen] = useState(false);
+  return <>
+    <button type="button" {...preloadOnIntent(ForgotPasswordModal.preload)} onClick={() => setOpen(true)}>
+      {label}
+    </button>
+    <AnimatePresence>
+      {open && <ForgotPasswordModal key="reset" onClose={() => setOpen(false)} />}
+    </AnimatePresence>
+  </>;
+}
+```
+
+- `preloadOnIntent` starts the import on focus or after 100 ms of hover. Leaving earlier cancels the timer.
+- Mount the component conditionally inside `AnimatePresence`. Passing `open={false}` alone still starts the import on mount.
+- Slow imports show a loading indicator and failed imports offer a retry. With `onClose` or `onCancel`, the indicator appears in a dismissible overlay. Otherwise it stays inline.
+- For backdrop and dialog animations, use `backdropVariants` and `modalVariants` from [dialog-motion](src/renderer/lib/dialog-motion.ts). Set `initial="hidden" animate="visible" exit="exit"` on the corresponding `motion.div`.
 
 ## Layout
 
@@ -327,7 +360,7 @@ The bot can open tasks via `desktop_action` with `action: open_widget, target: t
 
 ### Scheduler task_result (server push)
 
-When the scheduler executes a task, the result is pushed to the desktop via WS `{ type: 'task_result', chat_id, text, is_new_chat }`. Handled in `ChatPage.tsx`:
+The scheduler pushes completed tasks over WebSocket as `{ type: 'task_result', chat_id, text, is_new_chat }`. `lib/use-chat-stream-recovery.ts` handles the event.
 
 - If the chat is open — messages are reloaded from the DB
 - If a different chat — the unread badge is incremented via the `useUnreadChats` hook
@@ -369,9 +402,17 @@ Leaflet map with three layers (light/satellite/standard), controlled via a custo
 
 **Pins API:** `GET/POST/PUT/DELETE /api/v1/map-pins[/:id]`. Coordinates are encrypted on the backend via `MAP_PINS_ENCRYPTION_KEY`.
 
+## Activity and terminals
+
+Open a command in the chat to see its compact read-only output. Click the log to pin that action in Activity. Auto follows the focused chat, Chat follows one conversation, and Action stays on a particular tool call, including a subagent command. Scrolling up pauses automatic scrolling inside a log.
+
+`CommandOutput` subscribes to live output by ID. After a reload it requests saved output for the specific chat, reply and output ID on demand. Only the executing account can fetch it. History can contain a shortened result. Keep display-only metadata out of model context.
+
+The workspace picker also offers an interactive Terminal. It shares `TerminalSurface` with Activity and loads xterm only after the user picks a target. Local sessions use Electron's main process and node-pty. SSH sessions use the authenticated desktop socket and a saved server ID. Closing a pane ends the session. Moving it keeps the session alive. Agent commands still use the existing confirmation flows.
+
 ## Browser (BrowserTool)
 
-The ToolsPanel contains a real Chromium page rendered by Electron's `WebContentsView`. It supports sidebar, floating, fullscreen, and detached-window layouts; the same browser view and session move between layouts instead of creating a new tab.
+Each tab has a Chromium `WebContentsView`. The browser, a workspace pane or Activity can present a tab in one place at a time. A lock marks a tab displayed elsewhere. Closing its workspace pane returns the tab to the browser. The browser and YouTube Music have separate instances.
 
 **User features:**
 - Address/search field, back, forward, and reload controls.
@@ -382,7 +423,11 @@ The ToolsPanel contains a real Chromium page rendered by Electron's `WebContents
 
 **Model control:**
 - `desktop_action` can open a tool with `value.layout`: `sidebar`, `fullscreen`, `floating`, or `external`; `value.maximize: true` maximizes an external window. Omitting the layout preserves the current one.
-- `browser_control` supports `open`, `read`, `back`, `forward`, `reload`, `scroll`, `click`, and `fill` through renderer → main-process IPC.
+- `browser_control` supports `list_tabs`, `new_tab`, `switch_tab`, `close_tab`, `open`, `read`, `back`, `forward`, `reload`, `scroll`, `click`, and `fill` through renderer → main-process IPC.
+- All tabs belong to the same Browser tool. Each agent run has its own selection. Check `list_tabs` for owned and busy tabs. Use `new_tab` for checks and pass `tab_id` on subsequent actions to leave the user's selection alone. An unseen page starts at 1280 × 800 and fits its panel when shown. Only an explicit `viewport` fixes the size for layout tests.
+- To open a link for the user, call `open` with the URL. To show an existing tab, use `switch_tab` with `tab_id` and `shared_preview: true`. Both use the normal Browser tool. Activity can borrow a tab until the user selects it in Browser. Closing the panel keeps the page alive. Only provide `placement` with `shared_preview: true` on `new_tab` or `switch_tab` for an explicitly requested split or external window. Check `visible` and reuse the returned tab if the area is unavailable.
+- Select a tab to bring it back from Activity or a split without reloading. Hidden tabs support reads and screenshots. A page already shown by `browser_control` needs no further `desktop_action.open_widget`.
+- In development, Electron resolves `localhost:5173` to Vite on IPv4 to keep its storage origin stable. Start project previews on a different free loopback port and use the exact URL served by the project.
 - Reads return structured visible text and interactive elements with temporary refs. `viewport`, `delta`, and `full` modes avoid repeatedly sending the whole document.
 - When structured interaction fails, `browser_control(action="screenshot")` captures the full visible browser viewport as PNG. Vision-capable current models receive the pixels directly through the existing image channel, and their tool schema has no `question` parameter. Other models receive a `question` parameter for the configured vision helper's analysis.
 - `click_coordinates` accepts that `snapshot_id` and normalized `x`/`y` in 0..1. It uses the existing click confirmations and site permissions. Snapshots are single-use and become stale after navigation, scrolling, resizing, zoom changes, or five minutes.
@@ -446,7 +491,11 @@ A right-panel tool for viewing and managing attached documents in a chat. A mirr
 |---|---|
 | `components/DocumentsTool.tsx` | ToolsPanel component: document list, delete, download |
 | `components/AttachModal.tsx` | Unified photo + document attachment modal: drag-drop, preview, validation |
-| `pages/ChatPage.tsx` | Paperclip button, previews, attachment rendering in messages |
+| `components/ChatComposer.tsx` | Paperclip button, drop target and pending attachment previews |
+| `lib/use-chat-attachments.ts` | Per-chat attachment drafts, paste, drop, picker and shell previews |
+| `lib/use-chat-send.ts` | Optimistic message and submission of prepared attachments |
+| `components/ChatMessageItem.tsx` | Attachments in sent messages |
+| `components/AttachmentViewerModal.tsx` | Lazy document preview |
 | `components/SettingsModal.tsx` | Document token limit slider |
 | `lib/api.ts` | Types `MessageAttachment`, `ChatAttachmentItem`, `AttachmentTokenLimit` + API functions |
 
@@ -460,7 +509,7 @@ The bot can control the interface via the `desktop_action` tool. Same pattern as
 
 1. Backend receives `is_desktop: true` in the body → adds the `desktop_action` tool to the AI
 2. AI calls the tool → backend sends a WS `desktop_action` (or SSE fallback)
-3. Frontend catches it via `onDesktopAction` → `handleDesktopAction()` in `lib/tools.ts`
+3. `useChatDesktopActions` routes `desktop_action` and `chat_desktop_action` through the same handler. `useChatConfirmations` tracks pending reviews and forwards tool events to `handleDesktopAction()` in `lib/tools.ts`.
 
 **Actions:**
 
@@ -473,9 +522,9 @@ The bot can control the interface via the `desktop_action` tool. Same pattern as
 | `read_widget_state` | Read the current widget state |
 | `toggle_panel` | Open/close the tools panel |
 | `execute_macro` | Execute a macro — commands arrive in `value.commands` from the SSE payload. If `target === '__explore_fs__'` — directory read via `readDirectory` IPC |
-| `suggest_macro` | Suggest a macro — renders a "Save/Reject" card in ChatPage |
+| `suggest_macro` | Shows a Save/Reject card in `ChatMessageFeed` |
 | `devops_confirmation` | SSH command confirmation — card with "Allow"/"Always allow"/"? Check"/"Reject" buttons |
-| `pc_command_confirmation` | `execute_pc_command` confirmation — PC command card. `ChatPage` handles it through the shared `handleIncomingDesktopAction` in all `streamChatMessage` flows: normal send, regenerate, and regenerate-with-hint. |
+| `pc_command_confirmation` | `execute_pc_command` review. `ChatConfirmations/commands.tsx` builds the card for ordinary and regenerated replies. |
 | `file_action_confirmation` | `read_file` (when `file_read_enabled=false`) or `write_file` (always) confirmation. Card shows path, mode (overwrite/append), size, and content preview. "Write"/"Read" and "Reject" buttons. TG bot renders via inline buttons `fileconfirm:allow`/`fileconfirm:reject`. |
 | `edit_file_lines_confirmation` | `edit_file_lines` (always) confirmation. Card shows path, line range, and a **diff preview**: red "Removed" block (old lines) + green "Added" block (new lines). TG bot renders a similar diff via inline buttons `fileconfirm:allow`/`fileconfirm:reject`. |
 | `email_confirmation` | `send_email` confirmation — card with From, To, Subject, and Body preview (via MarkdownRenderer). "Send" / "Reject" buttons. Deduplication by `confirmation_id`. |
@@ -495,7 +544,7 @@ User-defined sets of console commands that the AI can run on the desktop. Stored
   - Buttons: edit, execute, AI-explain, AI-describe, delete
   - Create/edit form: title, description, commands (dynamic list), enabled/pinned checkboxes
   - AI assistants: explain (what the commands do) and describe (suggest title/description) via `/api/v1/macro/explain` and `/api/v1/macro/describe`
-- **ChatPage** — `suggest_macro` card (`pendingMacros` array, multiple can be present simultaneously)
+- `ChatMessageFeed` renders the pending macro suggestions from `useChatDesktopActions`. Several suggestions can be open at once.
   - "Save" button → POST `/api/v1/macros`
   - "Reject" button → removes from array
 
@@ -645,7 +694,7 @@ AI: write_file(file_path, content, mode?)
 ```
 AI: suggest_macro(title, description, commands)
   → WS/SSE: desktop_action { action: 'suggest_macro', value: { title, description, commands } }
-  → ChatPage: setPendingMacros(prev => [...prev, newMacro])
+  → useChatDesktopActions adds a suggestion to pendingMacros
   → Renders card with "Save"/"Reject" buttons
   → Save: POST /api/v1/macros → DB
 ```
@@ -701,7 +750,7 @@ AI: execute_ssh_command(server_id, command)
 
 ### DevOps: current cards and passwords
 
-Desktop receives DevOps actions through WS `desktop_action` and renders them in `ChatPage.tsx`.
+Desktop receives DevOps actions through WS `desktop_action` and routes them through `useChatDesktopActions` to the shared confirmation queue.
 
 **`devops_confirmation`**
 - Used for SSH commands, `create_server_user`, and `change_server_user_password`.
@@ -838,7 +887,8 @@ The backend appends a hint with the roll result to the final user message so the
 
 | File | Role |
 |---|---|
-| `pages/ChatPage.tsx` | Dice state (`diceRolling`, `diceValue`, `diceStatus`), `startDiceRollAnimation`, `finishDiceRoll`, circle rendering |
+| `lib/use-chat-dice.ts` | Dice mode, animation and last result for the composer and shell |
+| `components/ChatComposer.tsx` | Dice control and result |
 | `pages/ChatPage.module.scss` | `.diceRoll` + states (`.diceRolling`, `.diceRollCrit`, `.diceRollSuccess`, `.diceRollFail`, `.diceRollCritFail`) + `@keyframes diceSpin` |
 | `lib/api.ts` | `onDiceRoll` in `StreamCallbacks`, handling WS `type: 'dice_roll'` and SSE `event: dice_roll` |
 | `components/SettingsModal.tsx` | Checkbox in `app` tab, `handleToggleDiceRoll` |
@@ -902,18 +952,67 @@ Both values are propagated through `SubagentContext` in `runner.ts` and applied 
 | `lib/api.ts` | `getSubagentModel()` / `setSubagentModel()` / `getSubagentReasoningLevel()` / `setSubagentReasoningLevel()` |
 | `components/SettingsModal.tsx` | Subagent model selector + reasoning level slider |
 
+## Theme and widget SDK
+
+- Applied shells can use `<WidgetPicker />` or `useWidgetLibrary()` to add a saved widget or review a draft. Keep the picker available with zero instances. New copies use the same installed version and per-account storage rules as Settings → Widgets.
+- Applied shells can arrange live in-app widgets with `useWidgets()` and `<WidgetViewport instanceId={item.id} />`. See `examples/tools/WidgetDesktop.tsx` for per-theme ordering. The trusted renderer moves the existing portal into a reserved child view. Keep native placement, storage and subscriptions with the owner. Never pass widget code or the child's window to a theme.
+
+- For drag handles, keyboard controls and reordering in themes and widgets, use `SortableList` from `@chatter/ui`. The isolated runtime and widget host both load the dnd-kit implementation on demand. See `examples/dnd/SortableList.tsx` and `examples/tools/ToolDesktop.tsx`.
+- Applied themes use `useLocalAsset('scene.model')` with `choose('glb')`, `choose('image')`, `choose('hdr')` and `remove()`. Bind the account at the trusted owner. One private copy per slot lives under `theme-state/local-assets` for that server, account and theme ID, outside project exports. Previews and widgets get no personal files. Bundled resources still use `assetSource`.
+
+- `src/interactive/chatter-state.ts` shares a single bridge subscription per runtime. Keep navigation, approval and notification ownership separate from data selection. Use `useChatterState({select: s => s.dark})` for individual fields. Selectors can also return flat records. Treat snapshots as immutable.
+- Use `VirtualList` from `@chatter/ui` with `items`, `getKey` and `renderItem`. Ordinary lists use the sidebar's measured rows. Set `followEnd` for console output. See `examples/chat/VirtualConsole.tsx` in the generated theme workspace.
+- Use `<MessageList conversation={chat} Message={Message}/>` with `chat = useConversation()` and a stable row component accepting `{id, message}`. This uses `VirtualList` with `followEnd` and pins streaming messages. Distant rows may unmount after measurement, so keep drafts in the SDK. Embedded widgets load the list on first use.
+- Keep the starter in `src/main/theme-chat-sdk-examples.ts` and the public declarations in `src/main/local-appearance.ts` in sync. Run `npm run build:interactive` before the Electron SDK tests.
+
+## Widget recovery
+
+`EmbeddedWidgets` arms one `RendererRecovery` per window from the first mounted module until the last release. Electron main probes the isolated preload every three seconds. Four missed replies or a renderer crash put that window into safe mode. Sleep pauses the checks. Captures and isolated appearance shells keep their own timeouts.
+
+Embedded widgets share the chat renderer. A blocked main window reloads with its custom appearance and embedded widgets paused until the user restores them. A reload ends live terminal sessions. Desktop, taskbar and tray windows recover independently and offer a retry. The saved layout and widget storage stay intact.
+
 ## ChatPage Messages
 
-The main chat feed lives in `pages/ChatPage.tsx`.
+[ChatPage](src/renderer/pages/ChatPage.tsx) coordinates one desktop view per server, account and view ID. Keep chat selection, workspace tabs and layout here. Components live in `src/renderer/components/` and hooks in `src/renderer/lib/`.
+
+- `ChatWindows` owns the shared drag context. A `widget:<instanceId>` pane reuses the live widget host through `PaneSlot`. Its SDK layout reports `placement: "workspace"` and the measured content size. Closing the pane restores the previous widget placement.
+- `WorkspaceMenu` saves named layouts in the existing per-view `chatter_workspace:` entry. Snapshots include pane proportions, chat IDs, tabs, favorites and in-app widget geometry. External windows, transient browser tab IDs, terminal sessions and widget data stay out of presets.
+- Drag a pane header outside Chatter or use its pop-out button. `DetachedWindow` renders chats, Activity, terminals and individual web tabs in same-origin Electron windows. Catalog tools use the existing tool-window IPC. Use `useChatWindow()` or the element's owner document for events and overlays.
+- On Windows, dragging a widget outside Chatter uses the standard desktop placement. `NativeWidgetWindows` centers it on the drop point and preserves its shape and manual size. Menu placements reuse saved geometry. Desktop, taskbar and tray widgets keep their native controls.
+- `PaneSlot` moves live panel content between documents. The return button keeps the terminal session alive and restores the original split when possible. Closing the window ends the session. A browser tab keeps one native view and returns to the browser on close.
+- `ChatLibrarySidebar.tsx` connects the chat list, search, menus and desktop notifications. `ChatConversationHeader.tsx` renders the active chat header and exports the empty state.
+- `ChatMessageFeed.tsx` connects virtual rows, typing indicators, message actions and suggested macros. `ChatComposerPanel.tsx` groups confirmations, queued turns and the composer. `lib/use-chat-avatars.ts` supplies persona images and avatar updates.
+
+- `ChatMessageItem.tsx` renders a single message, its editors and actions. `ChatMessagesScroll.tsx` handles virtualization and scroll position.
+- `ChatDialogs.tsx` hosts lazy dialogs and confirmations. Open them through `useChatDialogs` so only the subscribers render. Settings belong to the view. Attachments, media, confirmations and invites belong to the selected chat.
+- `ChatSidebar.tsx` hosts the panel and drawer. `ChatSidebarList.tsx` renders virtual rows, folders, drag targets and pagination sentinels. Keep callbacks passed to the memoized list stable during streaming.
+- `lib/use-chat-library.ts` owns loading, activity, mutations and the shell's library data. Native menus, widgets and themes share these operations. `lib/use-chat-search.ts` owns the search draft, filters and request cancellation. `ChatSidebarSearch.tsx` renders filters and results.
+- `ChatContextMenus.tsx` handles chat and message menus. `ChatRoomSidebar.tsx` owns the participant menus, drafts and drag state. `lib/useChatRoom.ts` handles room membership, settings and invitations for the current chat.
+- `ChatModelControls.tsx` renders model selection, reasoning and context usage. `lib/use-chat-models.ts` shares model settings with shells and keeps context data tied to the selected chat.
+- `lib/useChatVoice.ts` manages microphone ownership, dictation, wake word, calls and tray actions. `lib/use-chat-voice-replies.ts` tracks reply ownership, worker delivery and playback across chat switches.
+- `lib/use-chat-history.ts` owns the history cache, prefetch, paging and jumps to messages. Check both the view selection and the cache revision before applying a response. Returning to the same chat creates a new selection.
+- `lib/use-chat-message-actions.ts` handles edits, deletes, forks, variants and exports for the native UI and shell. A failed deletion restores only the removed message or attachment.
+- `lib/use-chat-attachments.ts` prepares files and retains each draft in its desktop view. `lib/use-chat-send.ts` handles text, voice, questionnaire answers and regeneration. Questionnaire submission waits for persistence.
+- `lib/use-chat-delivery.ts` tracks temporary message IDs and acknowledgement timers per chat. `lib/use-chat-followups.ts` handles queue updates, retries and submission from the composer. Read the draft atom at submit time.
+- `ChatFindBar.tsx` handles Ctrl/Cmd+F, search requests and match navigation within the active chat. The sidebar has its own search.
+- `ChatComposer.tsx` renders draft input, file previews, dictation and call controls. `ChatFollowupQueue.tsx` renders queued turns and their editor. Use `ChatDraft` to subscribe at the field or button that needs the text.
+- `ChatConfirmations/useChatDesktopActions.tsx` shares one handler for desktop and room actions. It combines proposals with requests from `useChatConfirmations.ts`, which owns submission locks and notification actions. Keep original card props and actions available for custom interfaces.
+- `lib/use-chat-shell-state.ts` publishes the state for themes and widgets. `lib/chat-shell-content.ts` prepares message and context data. Home-only themes omit messages, call details and the context summary, even with a widget active. `lib/use-chat-shell-actions.ts` checks permissions and routes both surfaces to the same chat operations.
+
+### Chat events
+
+`lib/use-chat-streams.ts` subscribes to `api.subscribeRoomEvents` once per mounted view. `useEffectEvent` gives the listener the latest committed handlers. `lib/room-stream-state.ts` tracks background streams and replacements before the active chat check. `lib/room-stream-buffer.ts` orders the deltas. `lib/chat-message-events.ts` updates the cache and turns acknowledgements, streaming activity and completed replies into message rows.
+
+`lib/use-chat-stream-recovery.ts` reconciles history with live events on selection and reconnect, and handles task results and changes from other clients. `lib/use-chat-connection.ts` owns reconnect and server update notices.
 
 ### Feed Optimization
 
 - Messages are rendered via memoized `MessageItem` (`React.memo`), so changes to input, TTS, popover states, or WS events don't re-render the entire history.
 - Active states are passed to `MessageItem` as booleans (`isTtsPlaying`, `isReasoningOpen`, `isToolCallsOpen`, `isRegenHintOpen`), not as global ids. This way, toggling TTS/reasoning/tool calls only affects the involved messages.
 - Initial history load takes the last `MESSAGE_PAGE_SIZE = 50` messages.
-- Older messages are loaded via the "Load older messages" button through `GET /api/v1/chats/:id/messages?limit=&offset=`.
-- The chat sidebar loads the list in batches of `CHAT_PAGE_SIZE = 50` via `GET /api/v1/chats?limit=&offset=`; chat search remains a separate `/api/v1/chats/search` without this pagination.
-- When prepending older messages, ChatPage preserves `scrollHeight`/`scrollTop` and restores the position via `useLayoutEffect`, so the screen doesn't jump down.
+- Scrolling near the start of the visible history reveals cached messages, then requests older pages through `GET /api/v1/chats/:id/messages?limit=&offset=`.
+- `lib/chat-sidebar-service.ts` loads previews and maintains a separate cursor for each folder and the unfiled section. `CHAT_LIST_PAGE_SIZE` is 25. Search uses the separate `/api/v1/chats/search` endpoint.
+- `ChatMessagesScroll` preserves the reading position when older messages are prepended.
 - Auto-scroll down is skipped when prepending older messages.
 - Archived messages (`msg.archived === true`) are displayed with reduced opacity (0.55) and an "archived" label in metaRow. Archived messages are not sent to the AI context, but remain in the DB and are available for viewing and searching.
 
@@ -930,8 +1029,7 @@ UI:
 
 - The `Reasoning` button appears only if `reasoning_content` is non-empty.
 - During token streaming, the `Reasoning` button turns into the same toggle control with text `Reasoning...`: chevron and popover expansion work immediately, without waiting for `done`.
-- If `reasoning_token` arrives first, `ChatPage` immediately creates a temporary assistant message with `reasoning_content`, so reasoning can be opened during generation. While regular `content` is still empty, the bubble shows the same typing dots but with a more active streaming animation.
-- After the first `stream_token`, the state transitions to `content`: typing dots are replaced by Markdown text, and `streamAppenderRef` continues to rAF-batch text and reasoning into a single update per frame.
+- `RoomStreamBuffer` keeps the ordered stream for each chat. `useChatStreams` handles `chat_agent_reasoning` and `chat_agent_token` events. `MessageItem` renders reasoning and the answer separately.
 - The tools button appears only if `tool_calls.length > 0`.
 - The `N subagent(s)` button appears only if `subagents.length > 0`. Opens a panel with a detailed trace of each subagent: task, prompt (truncated to 500 characters), list of provided tools, list of executed tools, answer.
 - Aborted subagents are marked with `⏹ aborted`.
@@ -941,17 +1039,7 @@ UI:
 
 ### Regeneration
 
-ChatPage has a regular regeneration of the last assistant message and a regeneration with a hint.
-
-Flow:
-
-1. The client finds the last user message before the assistant message.
-2. The old assistant message is optimistically deleted from the UI and on the backend via `DELETE /api/v1/chats/:id/messages/:messageId`.
-3. `streamChatMessage()` sends the same user text, `skip_user_history: true`, and `regenerate_from_history: true`.
-4. For a hint, `regenerate_hint` is additionally sent.
-5. The backend doesn't save a new user message and doesn't duplicate the user text in AI history; it uses the last user message from history as the current request once.
-
-WS doesn't break this: `streamChatMessage()` still receives `intermediate`, `tool_status`, `display_state`, `desktop_action`, `map_update`, `done`, `error`; memoized rendering only affects React re-renders.
+Both regeneration buttons in `ChatMessageItem.tsx` call `handleRegenerate(messageId, hint?)` from `lib/use-chat-send.ts`. `RegenerationHint` keeps the draft local. The original response stays visible until the first activity. The hook passes `regenerate_message_id`, `skip_user_history`, `regenerate_from_history` and the optional `regenerate_hint` to `api.sendChatTrigger`. A failed send clears the pending state and leaves the original response available.
 
 ### Message Editing
 
@@ -1029,8 +1117,8 @@ The desktop client uses **WebSocket** for bidirectional communication with the s
 | type | Description |
 |---|---|
 | `intermediate` | Intermediate AI text |
-| `stream_token` | Chunk of regular response text. On the `ChatPage` side, goes to `onStreamToken` → `streamAppenderRef.appendText()` and transitions the UI to the `content` state. |
-| `reasoning_token` | Chunk of reasoning/thinking. On the `ChatPage` side, goes to `onReasoningStream` → `streamAppenderRef.appendReasoning()` and transitions the UI to the `reasoning` state. |
+| `stream_token` | Chunk of regular response text. The chat event for a room stream is `chat_agent_token`. |
+| `reasoning_token` | Chunk of reasoning text. The chat event for a room stream is `chat_agent_reasoning`. |
 | `tool_status` | Tool execution status ("Searching for information...") |
 | `display_state` | Avatar state change |
 | `desktop_action` | UI control command / macro |
@@ -1060,7 +1148,7 @@ The server can request the desktop to execute an IPC command and return the resu
 
 - `stopChatStream()` sends `{ type: 'chat_stop' }` over WS when connected and also calls `POST /api/v1/chat/stop` as a fallback/backup.
 - In `ChatPage`, `sending` means "There is an active chat request" and keeps the stop button visible until `done`, `error`, or aborted `done`.
-- `showTyping` is separate from `sending`: it controls the pre-message typing bubble before an assistant message exists. The first `reasoning_token`, `stream_token`, `tool_status`, or `intermediate` hides `showTyping` and switches to the temporary assistant message managed by `streamAppenderRef`.
+- `showTyping` controls the typing bubble until the temporary assistant message takes over.
 
 **Soft abort:** on generation stop, the bot doesn't delete the accumulated content. Instead:
 - If `res.aborted === true` and there is a `res.message_id` — the temporary message is finalized with the real ID, all accumulated content (`reasoning_content`, `tool_calls`, `subagents`), and the text `_⏹ Generation stopped by user_`.

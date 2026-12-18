@@ -9,27 +9,48 @@ import { spawn } from 'node:child_process';
 const root = path.resolve(fileURLToPath(new URL('../..', import.meta.url)));
 const desktopRoot = path.join(root, 'desktop-app');
 const desktopRequire = createRequire(path.join(desktopRoot, 'package.json'));
-const { build, transformWithEsbuild } = desktopRequire('vite');
+const { build, transformWithOxc } = await import('vite');
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'chatter-appearance-ui-'));
 const modulePath = (file: string) =>
   JSON.stringify(path.resolve(desktopRoot, 'src/renderer', file).replaceAll('\\', '/'));
 
 const pageSource = fs.readFileSync(new URL('../src/renderer/pages/ChatPage.tsx', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+const itemSource = fs.readFileSync(new URL('../src/renderer/components/ChatMessageItem.tsx', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+const attachmentsSource = fs.readFileSync(new URL('../src/renderer/lib/use-chat-attachments.ts', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+const chooseAttachmentsSource = attachmentsSource.slice(attachmentsSource.indexOf('  const chooseComposerAttachments ='), attachmentsSource.indexOf('  const handlePaste ='));
+const { Document, Packer, Paragraph } = desktopRequire('docx');
+const docxFixture = (await Packer.toBuffer(new Document({ sections: [{ children: [new Paragraph('Document fixture text')] }] }))).toString('base64');
+function pdfFixture() {
+  const stream = 'BT /F1 12 Tf 10 50 Td (Document fixture) Tj ET';
+  const objects = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>',
+    '<< /Length ' + stream.length + ' >>\nstream\n' + stream + '\nendstream', '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'];
+  let source = '%PDF-1.4\n'; const offsets = [0];
+  objects.forEach((object, index) => { offsets.push(Buffer.byteLength(source)); source += (index + 1) + ' 0 obj\n' + object + '\nendobj\n'; });
+  const xref = Buffer.byteLength(source);
+  source += 'xref\n0 6\n0000000000 65535 f \n' + offsets.slice(1).map(offset => String(offset).padStart(10, '0') + ' 00000 n \n').join('')
+    + 'trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n' + xref + '\n%%EOF';
+  return Buffer.from(source).toString('base64');
+}
+const pdfFixtureBase64 = pdfFixture();
 const shellOrder = pageSource.match(/\{layout\.chatSide === 'right'\s*\? \[toolsSidebar, conversation, roomSidebar, chatSidebar\]\s*:\s*\[chatSidebar, conversation, roomSidebar, toolsSidebar\]\}/)?.[0];
 assert.ok(shellOrder);
-const workspaceBar = pageSource.slice(pageSource.indexOf("        {(tabsEnabled || layout.tools === 'toolbar')"), pageSource.indexOf('        {layoutPreview && (', pageSource.indexOf('  const conversation = (')));
+const workspaceBar = pageSource.slice(pageSource.indexOf("        {(tabsEnabled || layout.tools === 'toolbar')"), pageSource.indexOf('        {layoutPreview && ', pageSource.indexOf('  const conversation = (')));
 assert.ok(workspaceBar.includes('<ChatWorkspaceTabs') && workspaceBar.includes('<ToolsToolbar'));
-const workspaceTitle = pageSource.slice(pageSource.indexOf('  const activeChatTitle ='), pageSource.indexOf('  const [libraryOpen,'));
+const workspaceTitle = pageSource.slice(pageSource.indexOf('  const viewChatTitle ='), pageSource.indexOf('  const [libraryOpen,'));
 assert.ok(workspaceTitle.includes('workspace.tabs.find'));
-const libraryState = pageSource.slice(pageSource.indexOf('  const [libraryOpen,'), pageSource.indexOf('  const [effectivePersonaImageUrl,'));
-const libraryFrameStart = pageSource.indexOf('      <motion.aside key="chat-list"');
-const libraryFrame = pageSource.slice(libraryFrameStart, pageSource.indexOf('        <div className={s.sidebarHeader}>', libraryFrameStart));
+const libraryState = pageSource.slice(pageSource.indexOf('  const [libraryOpen,'), pageSource.indexOf('  const unread = useUnreadChats()'));
 const libraryBackdrop = pageSource.match(/\{tabsEnabled && <div className=\{s\.chatLibraryBackdrop\}[^\n]+\}/)?.[0];
-assert.ok(libraryState.includes('chatSidebarRef') && libraryFrame.includes('data-chat-library') && libraryBackdrop);
-const answerStateStart = pageSource.indexOf('  const workContent = splitWorkContent(displayedVariantContent,');
-const answerState = pageSource.slice(answerStateStart, pageSource.indexOf('\n\n  return (', answerStateStart));
-const answerBubbleStart = pageSource.indexOf('      <div className={s.bubbleWrap}', answerStateStart);
-const answerBubble = pageSource.slice(answerBubbleStart, pageSource.indexOf("      {(msg.role === 'assistant' || msg.role === 'user')", answerBubbleStart));
+assert.ok(libraryState.includes('chatSidebarRef') && libraryState.includes('const returnToAppearanceShell') && libraryBackdrop);
+const shellReturnStart = pageSource.indexOf('  const shellReturnButton =');
+const shellReturnButton = pageSource.slice(shellReturnStart, pageSource.indexOf('  const chatSidebar =', shellReturnStart));
+const shellNavigationStart = pageSource.indexOf('        {appearanceShell && (', pageSource.indexOf('  const conversation ='));
+const shellNavigation = pageSource.slice(shellNavigationStart, pageSource.indexOf("        {(tabsEnabled || layout.tools === 'toolbar')", shellNavigationStart));
+assert.ok(shellReturnButton.includes('returnToAppearanceShell') && shellNavigation.includes('shellReturnButton'));
+const answerStateStart = itemSource.indexOf('  const workContent = splitWorkContent(displayedVariantContent,');
+const answerState = itemSource.slice(answerStateStart, itemSource.indexOf('\n\n  return (', answerStateStart));
+const answerBubbleStart = itemSource.indexOf('      <div className={s.bubbleWrap}', answerStateStart);
+const answerBubble = itemSource.slice(answerBubbleStart, itemSource.indexOf("      {(msg.role === 'assistant' || msg.role === 'user')", answerBubbleStart));
 assert.ok(answerState.includes('hasAnswerBody') && answerBubble.includes('data-answer-bubble'));
 const authModule = String.raw`
 import React from 'react';
@@ -47,6 +68,11 @@ export const createNote=async()=>({note_id:46});
 export const deleteNote=async()=>({ok:true});
 export const apiFetch=async(path,options)=>{
  await new Promise(resolve=>setTimeout(resolve,5));
+ if(path==='/api/v1/user/appearance/legacy'||path==='/api/v1/user/appearance'){
+  (window.migrationRequests??=[]).push({userId:window.testAccount,path});
+  if(window.forceOldThemeServer&&path.endsWith('/legacy'))throw {status:404};
+ }
+ if(path==='/api/v1/user/appearance'&&options?.method==='POST'){window.serverAppearanceWrites=(window.serverAppearanceWrites??0)+1;throw new Error('Desktop themes must be stored locally');}
  const userId=window.testAccount;
  if(path==='/api/v1/user/chat-layout'){
   const current=window.layoutDb[userId]??{revision:0,activeId:null,profiles:[]};
@@ -76,109 +102,197 @@ export const apiFetch=async(path,options)=>{
 };
 `;
 const fixture = String.raw`
-import React,{useState,useRef,useEffect,useLayoutEffect} from 'react';
+import React,{useState,useRef,useEffect,useLayoutEffect,useMemo,useCallback} from 'react';
 import {createRoot} from 'react-dom/client';
 import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
 import {createInstance} from 'i18next';
-import {I18nextProvider} from 'react-i18next';
-import {AnimatePresence,motion} from 'framer-motion';
+import {I18nextProvider,useTranslation} from 'react-i18next';
 import {TestAuth} from 'test-auth';
 import {AppearancePanel} from ${modulePath('components/AppearancePanel.tsx')};
-import {ChatLayoutPanel,ChatLayoutConfirmation,ChatLayoutPreviewBar} from ${modulePath('components/ChatLayoutPanel.tsx')};
+import {executeAppearanceWorkspace} from ${modulePath('lib/appearance-service.ts')};
+import {DndContext} from '@dnd-kit/core';
+import {ChatLayoutPanel,ChatLayoutEditor,ChatLayoutConfirmation,ChatLayoutPreviewBar} from ${modulePath('components/ChatLayoutPanel.tsx')};
 import {useChatLayouts} from ${modulePath('lib/chat-layout-service.ts')};
 import {setNotebookDraftState,setToolsPanelState} from ${modulePath('lib/tools.ts')};
 import notebook from ${modulePath('components/NotebookTool.module.scss')};
 import {CHAT_LAYOUT_CAPABILITIES,DEFAULT_CHAT_LAYOUT} from ${modulePath('lib/chat-layout-schema.ts')};
 import {ToolsPanel,ToolsHeaderButton,ToolsToolbar} from ${modulePath('components/ToolsPanel.tsx')};
+import {ChatSidebar} from ${modulePath('components/ChatSidebar.tsx')};
+import {useChatDraft} from ${modulePath('lib/desktop-chat-view.ts')};
 import {ChatWorkspaceBar,ChatWorkspaceTabs} from ${modulePath('components/ChatWorkspaceTabs.tsx')};
 import {useChatWorkspace} from ${modulePath('lib/chat-workspace.ts')};
+import {nativeViewCovered} from ${modulePath('lib/use-tool-viewport.ts')};
 import {AppearanceController} from ${modulePath('components/AppearanceController.tsx')};
 import {AppearanceConfirmation} from ${modulePath('components/AppearanceConfirmation.tsx')};
+import {ConfirmationCard,ConfirmationQueue,ConfirmationFileDiff} from ${modulePath('components/ConfirmationCard.tsx')};
+import {useConfirmationComposer} from ${modulePath('lib/useConfirmationComposer.ts')};
+import {useConfirmationBridge} from ${modulePath('lib/useConfirmationBridge.ts')};
+import {RejectWithComment} from ${modulePath('components/RejectWithComment.tsx')};
 import {newAppearance} from ${modulePath('lib/appearance-schema.ts')};
-import {previewAppearance,animateMessageArrival} from ${modulePath('lib/appearance-runtime.ts')};
+import {previewAppearance,animateMessageArrival,getAppearancePreview} from ${modulePath('lib/appearance-runtime.ts')};
 import {appearanceColors,contrastRatio} from ${modulePath('lib/appearance-colors.ts')};
 import {ToolActivityCall} from ${modulePath('components/ToolActivity.tsx')};
 import {WorkLog} from ${modulePath('components/WorkLog.tsx')};
 import {splitWorkContent} from ${modulePath('lib/work-log-content.ts')};
+import {messageImageAttachments} from ${modulePath('lib/message-media.ts')};
 import {ReasoningDisclosure} from ${modulePath('components/ReasoningDisclosure.tsx')};
 import {useMessageArrival} from ${modulePath('lib/use-message-arrival.ts')};
-import {ChatComposerDock} from ${modulePath('components/ChatComposerDock.tsx')};
-import {ConfirmationCard} from ${modulePath('components/ConfirmationCard.tsx')};
+import {ChatComposerDock,ChatComposerRow} from ${modulePath('components/ChatComposerDock.tsx')};
 import {ChatMessagesScroll} from ${modulePath('components/ChatMessagesScroll.tsx')};
 import {VirtualMessage} from ${modulePath('components/VirtualMessage.tsx')};
 import {MarkdownRenderer} from ${modulePath('components/MarkdownRenderer.tsx')};
+import {ImageViewerModal} from ${modulePath('components/ImageViewerModal.tsx')};
+import {readAttachmentPreview,renderAttachmentPage,sanitizeDocxHtml} from ${modulePath('lib/attachment-preview.ts')};
+import {prepareAttachmentFiles,selectedFileMime,ALLOWED_DOC_EXTENSIONS,MAX_DOC_SIZE} from ${modulePath('lib/attachment-files.ts')};
 import {setThemePreference} from ${modulePath('lib/theme.ts')};
 import ru from ${modulePath('i18n/locales/ru/translation.json')};
 import chat from ${modulePath('pages/ChatPage.module.scss')};
 import ${modulePath('global.scss')};
 window.newAppearance=newAppearance;window.previewAppearance=previewAppearance;window.appearanceColors=appearanceColors;window.contrastRatio=contrastRatio;window.light=()=>setThemePreference("light");
 window.messageViewport=()=>document.querySelector('.'+chat.messages);
+window.chatPanel=()=>window.messageViewport().closest('.'+chat.main);
+window.libraryPart=key=>document.querySelector('[data-chat-list] .'+chat[key]);
 window.notebookList=()=>document.querySelector('.'+notebook.notesList);
-window.testAccount=1;window.testDb={};window.layoutDb={};
-window.electronAPI={onToolWindowClosed:()=>()=>{}};window.animationCount=0;window.motionSamples=[];
+window.testAccount=1;window.testDb={};window.layoutDb={};window.forceOldThemeServer=true;
+window.callThemeTool=payload=>executeAppearanceWorkspace(payload,profile=>{window.lastLocalThemeProposal=profile;});
+localStorage.setItem('chatter_user',JSON.stringify({id:1}));
+window.localDrafts={};window.localThemeHistory={};window.localThemeMigrated={};window.themeLocations={};
+const localThemeListeners=new Set();
+window.emitThemeChange=()=>{for(const listener of localThemeListeners)listener();};
+const localThemeSnapshot=userId=>{
+ const appearance=window.testDb[userId]??{version:1,revision:0,activeId:null,profiles:[]};
+ const drafts=window.localDrafts[userId]??={};
+ for(const profile of appearance.profiles)drafts[profile.id]??=structuredClone(profile);
+ const directory=window.themeLocations[userId]??('C:/TestThemes/'+userId);
+ return {appearance:structuredClone(appearance),workspace:{directory,draftsDirectory:directory+'/.drafts',documentation:directory+'/THEMES.md',activeId:appearance.activeId,
+  migrationComplete:!!window.localThemeMigrated[userId],migrationErrors:[],issues:[],
+  profiles:appearance.profiles.map(profile=>({id:profile.id,name:profile.name,directory:directory+'/.saved/'+profile.id,draftDirectory:directory+'/.drafts/'+profile.id,hasPrevious:!!window.localThemeHistory[userId]?.[profile.id]})),
+  drafts:Object.keys(drafts).map(id=>({id,directory:directory+'/.drafts/'+id}))}};
+};
+window.electronAPI={onToolWindowClosed:()=>()=>{},
+ onLocalAppearanceChanged:listener=>{localThemeListeners.add(listener);return()=>localThemeListeners.delete(listener);},
+ localAppearance:async payload=>{
+  if('scope' in payload)throw new Error('Local themes must not be scoped to an account/server');
+  await new Promise(resolve=>setTimeout(resolve,5));
+  const userId=1;
+  if(payload.action==='docs')return {readme:window.themeGuideText??'# Local desktop guide',desktopVersion:'test-desktop',workspace:localThemeSnapshot(userId).workspace};
+  if(payload.action==='migrate'){
+   if(!window.localThemeMigrated[userId])window.testDb[userId]??=structuredClone(payload.legacy);
+   window.localThemeMigrated[userId]=true;
+  } else if(payload.action==='change'){
+   if(window.failSave){window.failSave=false;throw {data:{error:'appearance_conflict'}};}
+   const current=window.testDb[userId]??={version:1,revision:0,activeId:null,profiles:[]},command=payload.command;
+   if(command.action==='save'){
+    const profile=structuredClone(command.profile),old=current.profiles.find(item=>item.id===profile.id);
+    profile.revision=(old?.revision??0)+1;
+    if(old){(window.localThemeHistory[userId]??={})[profile.id]=old;}
+    current.profiles=[...current.profiles.filter(item=>item.id!==profile.id),profile];
+    if(command.apply)current.activeId=profile.id;
+   }else if(command.action==='activate')current.activeId=command.id;
+   else if(command.action==='delete'){current.profiles=current.profiles.filter(item=>item.id!==command.id);if(current.activeId===command.id)current.activeId=null;delete window.localDrafts[userId]?.[command.id];}
+   current.revision++;
+  } else if(payload.action==='read-draft'){
+   const profile=structuredClone(window.localDrafts[userId]?.[payload.id]);
+   if(!profile)throw new Error('appearance_not_found');
+   profile.revision=window.testDb[userId]?.profiles.find(item=>item.id===profile.id)?.revision??0;
+   return profile;
+  } else if(payload.action==='write-draft'){
+   (window.localDrafts[userId]??={})[payload.profile.id]=structuredClone(payload.profile);
+  } else if(payload.action==='prepare'){
+   (window.localDrafts[userId]??={})[payload.id]??=window.newAppearance(payload.id);
+  } else if(payload.action==='choose-directory')window.themeLocations[userId]='C:/ChosenThemes/'+userId;
+  else if(payload.action==='open')window.openedThemeFolder=payload.id??'root';
+  return localThemeSnapshot(userId);
+ }};window.peekThemePreview=getAppearancePreview;window.animationCount=0;window.motionSamples=[];
 const nativeAnimate=Element.prototype.animate;
 Element.prototype.animate=function(...args){
- if(this.hasAttribute('data-message-id'))window.animationCount++;
+ if(this.hasAttribute('data-message-layout'))window.animationCount++;
  if(this.hasAttribute('data-motion-sample'))window.motionSamples.push(args);
  return nativeAnimate.apply(this,args);
 };
 function Conversation({mode='floating'}={}){
  const [items,setItems]=useState(()=>Array.from({length:60},(_,n)=>({id:n+1,content:'# Message '+(n+1)+'\n\n'+Array.from({length:12},()=> 'A paragraph with **formatting** and words to wrap.').join('\n\n')})));
  const [chatId,setChatId]=useState(1),[extra,setExtra]=useState("none");window.setComposerExtra=setExtra;
- useMessageArrival(items,chatId,true);
  const ref=useRef(null);window.scrollRef=ref;
+ const captureSendOrigin=useMessageArrival(items,chatId,true,ref);
+ const inputRef=useRef(null);
+ const sendText=()=>{
+   const input=inputRef.current;
+   if(!input.value)return;
+   const content=input.value;
+   captureSendOrigin(-1,input);
+   setItems(prev=>[...prev,{id:-1,role:'user',content}]);
+   input.value='';
+ };
  window.appendMessage=()=>setItems(prev=>[...prev,{id:prev.at(-1).id+1,content:'New message'}]);
  window.prependMessage=()=>setItems(prev=>[{id:-10,content:'Earlier message'},...prev]);
  window.switchChat=()=>setChatId(id=>id+1);
- return <><ChatMessagesScroll ref={ref} className={chat.messages} contentClassName={chat.messagesContent} resetKey={chatId} virtualize>
+ window.setConversation=setItems;
+ return <><div className={chat.messageViewport}><ChatMessagesScroll ref={ref} className={chat.messages} contentClassName={chat.messagesContent} resetKey={chatId} virtualize>
   {items.map(item=><VirtualMessage id={item.id} key={item.id} revision={item}>
-   <div data-message-id={item.id} className={chat.messageGroup}>
+   <div data-message-id={item.id} className={chat.messageGroup+' '+(item.role==='user'?chat.messageGroupUser:'')}>
+    <div data-message-layout className={chat.messageLayout}>
     <div className={chat.messageIdentity}><span>Vega</span><span className={chat.messageTime}>23:11</span></div>
+    {item.role==='user'?<div className={chat.bubbleUser} data-sent-text><div className={chat.bubbleTextPlain}>{item.content}</div></div>:<>
     <ReasoningDisclosure content="Reasoning text" streaming={false} open={false} onToggle={()=>{}} tokens={141}/>
     <ToolActivityCall call={{id:'search-'+item.id,name:'search_web',arguments:{query:'Interface design'},result_preview:'Done'}}/>
     <div className={item.id%2?chat.bubbleText:chat.bubbleUser}><MarkdownRenderer content={item.content}/></div>
+    </>}
+    </div>
    </div>
   </VirtualMessage>)}
- </ChatMessagesScroll><ChatComposerDock mode={mode}><div className={chat.composerWrap}>
+ </ChatMessagesScroll></div><ChatComposerDock mode={mode}><div className={chat.composerWrap}>
  {extra==='image'&&<div className={chat.imagePreviews}><div style={{height:56,width:56}}>Image</div></div>}
- <div className={chat.composerBody}><div className={chat.composerReview}>
+ <ChatComposerRow><div data-composer-frame className={chat.composerBody}><div className={chat.composerReview}>
  {(extra==='card'||extra==='large')&&<ConfirmationCard id="dock-check" title="Confirmation" actions={<button>Apply</button>}><div style={{height:extra==='large'?1200:120}}>Review</div></ConfirmationCard>}
- </div><div className={chat.inputArea}><textarea aria-label="Dock input" rows={2}/><button>Send</button></div></div>
- <div className={chat.composerFootnote}>Enter to send</div></div></ChatComposerDock></>;
+ </div><div className={chat.inputArea}><textarea ref={inputRef} aria-label="Dock input" rows={2}/><button onClick={sendText}>Send</button></div></div>
+ </ChatComposerRow><div className={chat.composerFootnote}>Enter to send</div></div></ChatComposerDock></>;
 
 }
 const testChats=[{id:101,title:'Рабочий чат'},{id:102,title:'Второй чат'}];
 function AnswerSample({phase}){
  const s=chat;
+ const [reasoningOpen,setReasoningOpen]=useState(false);
+ const [reasoning,updateReasoning]=useState('Start of reasoning.\n\n');
+ window.updateReasoning=updateReasoning;
  const msg={role:'assistant',intermediate_messages:phase==='reasoning'?[]:['Checking the files.']};
  const displayedVariantContent=phase==='reasoning'?'':phase==='draft'?'Checking the files.\n\nPartial answer':'Checking the files.\n\nFinal answer';
  const isGenerating=phase!=='final',isStreamingContent=phase==='draft',isStreamingReasoning=phase==='reasoning';
- const isEditing=false,isOwnUser=false,isVariantMorphing=false,isRegenerating=false;
- const searchHighlightQuery='',questionnaire=undefined,onSetViewerImageSrc=()=>{},onMessageLink=()=>{};
+ const isEditing=false,isOwnUser=false,isRegenerating=false;
+ const searchHighlightQuery='',questionnaire=undefined,resolveImageUrl=url=>url,onSetViewerImageSrc=()=>{},onMessageLink=()=>{};
  ${answerState}
  return <div className={s.layout} data-layout-messages="bubbles" data-answer-sample
    style={{position:'absolute',top:90,left:'25%',right:0,width:'75%',height:'auto',padding:20,zIndex:95}}>
   <div className={s.messageGroupAssistant}>
-   <WorkLog messages={workContent.messages} generating={isGenerating} draft={isGenerating?workContent.answer:undefined}/>
+   {isStreamingReasoning&&<ReasoningDisclosure content={reasoning} streaming open={reasoningOpen} onToggle={()=>setReasoningOpen(!reasoningOpen)}/>}
+   <WorkLog messages={workContent.messages} generating={isGenerating} draft={isGenerating?workContent.answer:undefined}
+    calls={phase==='reasoning'?[]:[{id:'sample',name:'read_file',arguments:{path:'demo.ts'},result_preview:'Saved result'}]}/>
    ${answerBubble}
   </div>
  </div>;
 }
 function LayoutFixture({initialEditor=true}){
+ const {t}=useTranslation();
  const layouts=useChatLayouts();
+ const [appearanceShell,setAppearanceShell]=useState(null),[shellOpen,setShellOpen]=useState(false),[shellView,setShellView]=useState('conversation');
+ window.enableShellReturn=()=>{setAppearanceShell({scope:'navigator'});setShellOpen(false);setShellView('conversation');};
  const [editor,setEditor]=useState(initialEditor),[draft,setDraft]=useState(),[preview,setPreview]=useState(),[proposal,setProposal]=useState();
  const active=layouts.state?.profiles.find(item=>item.id===layouts.state.activeId);
- const layout=preview?.profile??active??DEFAULT_CHAT_LAYOUT;
+ const layout=draft??preview?.profile??active??DEFAULT_CHAT_LAYOUT;
  const [activeChatId,setActiveChatId]=useState(window.testActiveChat??101);
+ const viewChatId=activeChatId,setViewChatId=setActiveChatId;
+ const desktopView={viewId:'fixture',focus:()=>{},isFocused:()=>true};
  const [chats,setVisibleChats]=useState(testChats);
  window.filterWorkspaceChats=()=>setVisibleChats(testChats.slice(0,1));
  const tabsEnabled=layout.chatSide==='top';
  ${libraryState}
+ window.shellReturnState={open:shellOpen,view:shellView,activeChatId,libraryOpen};
  const workspace=useChatWorkspace('fixture:'+window.testAccount,activeChatId,chats,tabsEnabled);
  ${workspaceTitle}
- window.workspaceChatTitle=activeChatTitle;
+ window.workspaceChatTitle=viewChatTitle;
  const setRoomOpen=()=>{};
  const selectChat=id=>{setActiveChatId(id);window.testActiveChat=id;if(libraryOpen)closeChatLibrary();};
+ const chooseChat=selectChat;
  const closeWorkspaceTab=id=>{
   workspace.removeTab(id);
   if(id===activeChatId)selectChat(workspace.tabs.find(tab=>tab.id!==id)?.id??null);
@@ -190,29 +304,30 @@ function LayoutFixture({initialEditor=true}){
   setToolsPanelState({isOpen:false,openTools:[]});
  };
  window.layoutProposal=()=>setProposal({proposal_id:'layout-bot',profile:{...CHAT_LAYOUT_CAPABILITIES.template,name:'Bot layout',id:'from-bot-layout',chatSide:'left'}});
- const s=chat, sidebarCollapsed=false, sidebarWidth=layout.sidebarWidth??260;
+ const s=chat, sidebarWidth=layout.sidebarWidth??260;
+ ${shellReturnButton}
  const [notifications,setNotifications]=useState(false);
  const [answerSample,setAnswerSample]=useState(null);
  window.setAnswerSample=setAnswerSample;
+ const searchDraft=useChatDraft();
+ window.expandSidebar=()=>chatSidebarRef.current.expand();
  const chatSidebar=(
- ${libraryFrame}
-  <input ref={librarySearch} aria-label="Library search"/>
-  <div className={chat.sidebarContentBody} data-library-scroll>
+  <ChatSidebar key="chat-list" ref={chatSidebarRef} width={sidebarWidth} scope="layout-fixture"
+   libraryOpen={tabsEnabled?libraryOpen:undefined} onCloseLibrary={closeChatLibrary} shellReturnButton={shellReturnButton}
+   searchDraft={searchDraft} onSearchChange={searchDraft.set} onClearSearch={()=>searchDraft.set('')}
+   renderFilters={()=>null} onNewChat={()=>{}} onCreateFolder={async()=>false} libraryBusy={false}
+   userName="Test" onSettings={()=>setEditor(true)} onLogout={()=>{}}
+   notificationsEnabled={notifications} onToggleNotifications={()=>setNotifications(value=>!value)}>
    <details open><summary>Folder</summary>{testChats.map(item=><button key={item.id} onClick={()=>selectChat(item.id)}>{item.title}</button>)}</details>
    {Array.from({length:65},(_,i)=><div key={i} className={chat.chatItem}>Chat {i+1}</div>)}
-  </div>
-  <div className={chat.sidebarFooter}>
-   <button className={chat.userInfo} data-library-settings onClick={()=>setEditor(true)}>Settings</button>
-   <button className={chat.iconBtn} data-library-notifications aria-pressed={notifications} onClick={()=>setNotifications(value=>!value)}>Notifications</button>
-  </div>
- </motion.aside>);
+  </ChatSidebar>);
  const toolsSidebar=<ToolsPanel key="tools" placement={layout.tools} side={layout.chatSide==='right'?'left':'right'} plan="free" isAdmin={0}/>;
  const roomSidebar=null;
  const conversation=<main key="conversation" className={chat.main}>
+  ${shellNavigation}
   ${workspaceBar}
-  {preview&&<ChatLayoutPreviewBar profile={preview.profile} layouts={layouts} fromSettings={preview.editor}
-   onClose={()=>{if(preview.editor){setDraft(preview.profile);setEditor(true);}setPreview(undefined);}}
-   onApply={()=>{if(!preview.editor)setProposal(undefined);setPreview(undefined);}}/>}
+  {preview&&<ChatLayoutPreviewBar profile={preview.profile} layouts={layouts} fromSettings={false}
+   onClose={()=>setPreview(undefined)} onApply={()=>{setProposal(undefined);setPreview(undefined);}}/>}
   {layout.tools==='header'&&<div className={chat.chatTopBar}><ToolsHeaderButton className={chat.chatFindTrigger} onOpen={()=>{}}/></div>}
   <Conversation mode={layout.composer}/>
   {proposal&&<div style={{position:'absolute',bottom:12,left:0,right:0,zIndex:60}}>
@@ -221,40 +336,110 @@ function LayoutFixture({initialEditor=true}){
   </div>}
  </main>;
  return <div className={chat.layout} data-layout-side={layout.chatSide} data-layout-column={layout.column}
-  data-layout-density={layout.chatList} data-layout-messages={layout.messages} data-layout-custom={!!(active||preview)}>
+  data-layout-density={layout.chatList} data-layout-messages={layout.messages} data-layout-custom={!!(active||preview||draft)}>
   ${libraryBackdrop}
   ${shellOrder}
   {answerSample&&<AnswerSample phase={answerSample}/>}
   {editor&&<div id="layout-editor-fixture" style={{position:'absolute',zIndex:95,top:20,left:20,width:'min(680px, 90vw)',maxHeight:'90vh',overflow:'auto',background:'var(--bg-primary)',padding:20}}>
-   <ChatLayoutPanel layouts={layouts} initialDraft={draft} onPreview={profile=>{setPreview({profile,editor:true});setEditor(false);}}/>
+   {draft?<DndContext><ChatLayoutEditor layouts={layouts} draft={draft} onChange={setDraft} onClose={()=>{setDraft(undefined);setEditor(false);}}/></DndContext>
+     :<ChatLayoutPanel layouts={layouts} onEdit={setDraft}/>}
   </div>}
+ </div>;
+}
+function WrappedQueueCard({proposal,...props}){return <ConfirmationCard {...props} id={proposal.proposal_id} title="Second request"
+ actions={<button onClick={()=>{window.queueCalls.push('second');}}>Approve second</button>}>Second request details</ConfirmationCard>;}
+function QueueFixture(){
+ const [request,setRequest]=useState(null),composer=useConfirmationComposer(1),bridge=useConfirmationBridge();
+ const [custom,setCustom]=useState(false),[password,setPassword]=useState(''),[remember,setRemember]=useState(false),[unsupported,setUnsupported]=useState(false);
+ window.enableCustomConfirmations=()=>setCustom(true);window.setUnsupportedConfirmation=setUnsupported;
+ window.projectedConfirmations=bridge.cards;window.runProjectedConfirmation=(...args)=>bridge.api.execute(...args);window.setProjectedField=(...args)=>bridge.api.change(...args);
+ window.pickRequest=id=>setRequest({id});window.queueCalls??=[];
+ const UnknownBody=()=> <p>Unsupported native widget</p>;
+ const items=[<ConfirmationCard key="first" id="first" title="First request" actions={<><button onClick={async()=>{window.queueLastValues={password,remember};window.queueCalls.push('first');await new Promise(resolve=>{window.finishQueueAction=resolve;});}}>Approve first</button><RejectWithComment onReject={text=>{window.queueLastComment=text;}}/></>}>
+ First request details<label>Password<input type="password" value={password} onChange={event=>setPassword(event.target.value)}/></label><label>Remember<input type="checkbox" checked={remember} onChange={event=>setRemember(event.target.checked)}/></label><ConfirmationFileDiff oldContent="before source" newContent="after source"/>{unsupported&&<UnknownBody/>}</ConfirmationCard>,
+ <WrappedQueueCard key="second" proposal={{proposal_id:'second'}}/>];
+ return <ConfirmationQueue items={items} composer={composer} order={new Map([['first',1],['second',2]])} request={request}
+   bridge={custom?bridge.api:undefined} custom={custom&&!bridge.cards.some(card=>!card.customizable)}/>;
+}
+function NativeImageFixture(){
+ const [enabled,setEnabled]=useState(false),[open,setOpen]=useState(false);
+ window.showNativeImageFixture=()=>{setEnabled(true);setOpen(true);};window.hideNativeImageFixture=()=>setEnabled(false);
+ window.hasBlockingNativeModal=()=>{
+  const element=document.querySelector('#native-image-fixture [data-appearance-shell]');
+  return nativeViewCovered(element,element.getBoundingClientRect());
+ };
+ if(!enabled)return null;
+ return <div id="native-image-fixture" className={chat.layout} data-shell-open="true" style={{position:'fixed',inset:0,zIndex:9000,'--titlebar-height':'0px'}}>
+  <section data-appearance-shell>Custom shell stays mounted</section><main data-native-chat>Native conversation</main>
+  <div role="dialog" aria-modal="true" style={{visibility:'hidden'}}>Hidden dialog</div>
+  {open&&<ImageViewerModal src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jF1kAAAAASUVORK5CYII="
+   closeLabel="Close image" downloadLabel="Download image" onClose={()=>setOpen(false)} onDownload={()=>{}}/>}
  </div>;
 }
 function App(){
  const [user,setUser]=useState({id:1,ui_settings:{}}),[proposal,setProposal]=useState(null),[layoutFixture,setLayoutFixture]=useState(false);
  const [workspaceEpoch,setWorkspaceEpoch]=useState(0);
+ const [queueFixture,setQueueFixture]=useState(false);window.openQueueFixture=()=>setQueueFixture(true);
+ const [shells,setShells]=useState(false);window.openShells=()=>setShells(true);
  window.openLayoutFixture=()=>setLayoutFixture(true);
  window.reloadWorkspace=()=>setWorkspaceEpoch(epoch=>epoch+1);
- window.changeAccount=()=>{window.testAccount=2;setUser({id:2,ui_settings:{}});};
+ window.logoutAccount=()=>{localStorage.removeItem('chatter_user');setUser(null);};
+ window.changeAccount=()=>{window.testAccount=2;window.forceOldThemeServer=false;localStorage.setItem('chatter_user',JSON.stringify({id:2}));setUser({id:2,ui_settings:{}});};
  window.propose=()=>setProposal({proposal_id:'bot-proposal',profile:{...newAppearance('from-bot'),name:'Bot look'}});
  window.proposeDraft=()=>setProposal({proposal_id:'bot-draft',profile:{...newAppearance('saved-bot'),name:'Saved bot draft'}});
  window.motionPreview=()=>previewAppearance({...newAppearance('motion'),motion:{preset:'custom',duration:100,distance:12,scale:0.97,easing:'ease-out'}});
  window.dark=()=>{setThemePreference('dark');window.dispatchEvent(new CustomEvent('chatter-theme-change',{detail:'dark'}));};
- return <TestAuth.Provider value={{user,setUser}}>{layoutFixture ? <LayoutFixture key={workspaceEpoch} initialEditor={!workspaceEpoch}/> : <><AppearanceController/>
-  <div id="panel-fixture" className={chat.sidebar} style={{width:'48%',height:'100%',overflow:'auto',padding:20}}><AppearancePanel/>{proposal&&<AppearanceConfirmation proposal={proposal} onResolved={()=>setProposal(null)}/>}</div>
+ return <TestAuth.Provider value={{user,setUser}}><NativeImageFixture/>{queueFixture ? <QueueFixture/> : layoutFixture ? <LayoutFixture key={workspaceEpoch} initialEditor={!workspaceEpoch}/> : <><AppearanceController/>
+  <div id="panel-fixture" className={chat.sidebar} style={{width:'48%',height:'100%',overflow:'auto',padding:20}}><AppearancePanel key={String(shells)} shells={shells}/>{proposal&&<AppearanceConfirmation proposal={proposal} onResolved={()=>setProposal(null)}/>}</div>
   <div className={chat.main} style={{width:'52%',height:'100%',display:'flex',flexDirection:'column'}}><Conversation/></div>
  </>}</TestAuth.Provider>;
 }
-window.clickText=text=>{const button=[...document.querySelectorAll('button')].find(el=>el.textContent.trim()===text&&!el.disabled&&el.getBoundingClientRect().height>0);if(!button)throw new Error('Button missing: '+text);button.click();};
+window.testDocumentPreviews=async()=>{
+ const file={name:'test.pdf',filename:'test.pdf',url:'/api/v1/attachments/test.pdf',mime_type:'application/pdf',size_bytes:1,extracted_text:'Extracted PDF text'};
+ const pdfSource='data:application/pdf;base64,${pdfFixtureBase64}';
+ const pdf=await readAttachmentPreview(file,pdfSource),page=await renderAttachmentPage(file,pdfSource,1,400);
+ const badPage=await renderAttachmentPage(file,pdfSource,2,400).catch(error=>error.message);
+ const docx=await readAttachmentPreview({...file,name:'test.docx',filename:'test.docx',mime_type:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',extracted_text:'Document fixture text'},'data:application/vnd.openxmlformats-officedocument.wordprocessingml.document;base64,${docxFixture}');
+ const table=await readAttachmentPreview({...file,name:'test.xlsx',mime_type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',extracted_text:'|A|B|\n|-|-|\n|1|2|'},'unused');
+ const json=await readAttachmentPreview({...file,name:'test.json',mime_type:'application/json',extracted_text:'{"a":1}'},'unused');
+ const sanitized=sanitizeDocxHtml('<p onclick="bad()">Safe</p><script>bad()</script><img src="https://evil.invalid/img" onerror="bad()">');
+ return {pdf,page:{...page,source:page.source.slice(0,30)},badPage,docx,table,json,sanitized};
+};
+window.testChooseComposer=async(options={})=>{
+ const images=[],documents=[],errors=[],busy=[];let reads=0,releases=0;
+ const composerContextRef={current:{chatId:options.newChat?null:1,epoch:1,sending:false,images,documents,maxImageCount:1,maxImageBytes:32*1024*1024}};
+ const composerMountedRef={current:true},composerBusyRef={current:false};
+ const useCallback=fn=>fn,setPreparingAttachments=value=>busy.push(value),setAttachmentError=value=>{if(value)errors.push(value);};
+ const t=(key,values)=>key+':'+JSON.stringify(values??{});
+ const handleAttachFromModal=items=>{images.push(...items.images);documents.push(...items.documents);};
+ const original={pick:window.electronAPI.pickAttachmentFiles,read:window.electronAPI.readPickedAttachment,release:window.electronAPI.releasePickedAttachments};
+ const canvas=document.createElement('canvas');canvas.width=1;canvas.height=1;canvas.getContext('2d').fillRect(0,0,1,1);const png=canvas.toDataURL('image/png').split(',')[1];
+ window.electronAPI.pickAttachmentFiles=async()=>({canceled:!!options.cancel,selectionId:options.cancel?undefined:'selected',files:[{index:0,name:'note.txt',size:5},{index:1,name:'photo.png',size:10},{index:2,name:'second.png',size:10}]});
+ window.electronAPI.readPickedAttachment=async(id,index)=>{reads++;if(options.changeChat)composerContextRef.current={...composerContextRef.current,chatId:2};const encoded=index===0?btoa('hello'):png;return Uint8Array.from(atob(encoded),char=>char.charCodeAt(0)).buffer;};
+ window.electronAPI.releasePickedAttachments=async()=>{releases++;};
+ ${chooseAttachmentsSource}
+ const pasteFiles=options.paste?[{name:'pasted.txt',type:'text/plain',bytes:new TextEncoder().encode('hello').buffer},{name:'clipboard.png',type:'image/png',bytes:Uint8Array.from(atob(png),char=>char.charCodeAt(0)).buffer},...(options.broken?[{name:'broken.txt',type:'text/plain',bytes:null}]:[])]:undefined;
+ if(options.native&&pasteFiles)for(let i=0;i<pasteFiles.length;i++){const value=pasteFiles[i];pasteFiles[i]=new File([value.bytes],value.name,{type:value.type});if(options.scopeChange)pasteFiles[i].arrayBuffer=async()=>{composerContextRef.current={...composerContextRef.current,epoch:3};return value.bytes;};}
+ try{await chooseComposerAttachments(pasteFiles);return {images:images.map(image=>({name:image.file.name,bytes:image.size_bytes})),documents:documents.map(file=>({name:file.filename,base64:file.base64})),reads,releases,errors,busy};}
+ finally{images.forEach(image=>URL.revokeObjectURL(image.preview));window.electronAPI.pickAttachmentFiles=original.pick;window.electronAPI.readPickedAttachment=original.read;window.electronAPI.releasePickedAttachments=original.release;}
+};
+window.clickText=text=>{const button=[...document.querySelectorAll('button')].find(el=>el.textContent.trim()===text&&!el.disabled&&!el.closest('details:not([open])')&&el.getBoundingClientRect().height>0);if(!button)throw new Error('Button missing: '+text);button.click();};
 window.inputText=(label,value)=>{
  const input=document.querySelector('input[aria-label="'+label+'"]')??[...document.querySelectorAll('label')].find(el=>el.textContent.trim()===label)?.querySelector('input');
  if(!input)throw new Error('Input missing: '+label);
  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,String(value));
  input.dispatchEvent(new Event('input',{bubbles:true}));input.dispatchEvent(new Event('change',{bubbles:true}));
 };
+window.sourceText=value=>{
+ const input=document.querySelector('#panel-fixture textarea');
+ if(!input)throw new Error('Source editor missing');
+ Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input,value);
+ input.dispatchEvent(new Event('input',{bubbles:true}));
+};
 const i18n=createInstance();
 i18n.init({lng:'ru',resources:{ru:{translation:ru}},interpolation:{escapeValue:false}}).then(()=>{
  const client=new QueryClient({defaultOptions:{queries:{retry:false},mutations:{retry:false}}});
+ window.reloadLocalAppearance=()=>client.resetQueries({queryKey:['appearance']});
  createRoot(document.getElementById('root')).render(<QueryClientProvider client={client}><I18nextProvider i18n={i18n}><App/></I18nextProvider></QueryClientProvider>);
  window.fixtureReady=true;
 });
@@ -274,22 +459,86 @@ app.whenReady().then(async()=>{
  const until=async code=>{for(let n=0;n<120;n++){if(await js(code))return;await sleep(25);}throw new Error('Timed out: '+code+'\nRenderer errors: '+errors.join('\n'));};
  await win.loadFile(path.join(__dirname,'renderer/index.html'));
  await until('window.fixtureReady && [...document.querySelectorAll("button")].some(el=>el.textContent==="Создать оформление")');
+ await js('window.showNativeImageFixture()');
+ await until('!!document.querySelector("#native-image-fixture button[aria-label^=Close]")');
+ assert.equal(await js('getComputedStyle(document.querySelector("#native-image-fixture [aria-label^=Close][role=dialog]")).visibility'),'visible','native viewer must remain visible beside the custom shell');
+ assert.equal(await js('getComputedStyle(document.querySelector("#native-image-fixture [data-native-chat]")).visibility'),'hidden');
+ assert.equal(await js('window.hasBlockingNativeModal()'),true,'a visible native viewer must yield the isolated surface');
+ const imageClose=await js('(()=>{const r=document.querySelector("#native-image-fixture button[aria-label^=Close]").getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)}})()');
+ wc.sendInputEvent({type:'mouseDown',...imageClose,button:'left',clickCount:1});wc.sendInputEvent({type:'mouseUp',...imageClose,button:'left',clickCount:1});
+ await until('!document.querySelector("#native-image-fixture button[aria-label^=Close]")');
+ assert.equal(await js('window.hasBlockingNativeModal()'),false,'hidden native dialogs must not hide the isolated shell');
+ assert.equal(await js('getComputedStyle(document.querySelector("#native-image-fixture [data-appearance-shell]")).visibility'),'visible');
+ await js('window.hideNativeImageFixture()');
+ console.log('PASS: native image viewer remains visible above the custom shell, close is clickable and hidden dialogs do not blank the shell');
+ const docs=await js('window.testDocumentPreviews()');
+ assert.equal(docs.pdf.kind,'pdf');assert.equal(docs.pdf.pageCount,1);assert.equal(docs.pdf.text,'Extracted PDF text');
+ assert.equal(docs.page.width,400);assert.equal(docs.page.height,200);assert.ok(docs.page.source.startsWith('data:image/png;base64,'));
+ assert.equal(docs.badPage,'attachment_page_unavailable');assert.equal(docs.docx.kind,'docx');assert.ok(docs.docx.html.includes('Document fixture text'));
+ assert.equal(docs.table.kind,'spreadsheet');assert.equal(docs.json.kind,'text');assert.ok(docs.json.text.includes('\n'));
+ assert.equal(/onclick|onerror|<script|https:\/\/evil/.test(docs.sanitized),false);
+ const picked=await js('window.testChooseComposer()');
+ assert.equal(picked.images.length,1);assert.equal(picked.documents[0].base64,'aGVsbG8=');assert.equal(picked.releases,1);assert.deepEqual(picked.busy,[true,false]);
+ assert.ok(picked.errors.some(message=>message.includes('imageLimit')));
+ const canceledFiles=await js('window.testChooseComposer({cancel:true})');assert.equal(canceledFiles.reads,0);assert.equal(canceledFiles.documents.length,0);
+ const changedFiles=await js('window.testChooseComposer({changeChat:true})');assert.equal(changedFiles.images.length,0);assert.equal(changedFiles.documents.length,0);assert.equal(changedFiles.releases,1);
+ for(const native of [false,true]){
+  const pasted=await js('window.testChooseComposer('+JSON.stringify({paste:true,native,newChat:native})+')');
+  assert.equal(pasted.images.length,1);assert.equal(pasted.documents[0].base64,'aGVsbG8=');assert.equal(pasted.reads,0);assert.equal(pasted.releases,0);assert.deepEqual(pasted.busy,[true,false]);
+ }
+ const brokenPaste=await js('window.testChooseComposer({paste:true,broken:true})');assert.equal(brokenPaste.images.length,1);assert.equal(brokenPaste.documents.length,1);assert.ok(brokenPaste.errors.some(message=>message.includes('attach.error.read')));
+ const stalePaste=await js('window.testChooseComposer({paste:true,native:true,scopeChange:true})');assert.equal(stalePaste.images.length,0);assert.equal(stalePaste.documents.length,0);
+ console.log('PASS: pasted images/documents use real preparation in native and custom composers, preserve attachment-only sending, report read failures and discard stale contexts');
+ console.log('PASS: real PDF page pixels, DOCX sanitization, text/spreadsheet data, selected-file preparation, native image limits, cancellation and chat-switch isolation');
+ assert.ok(await js('window.migrationRequests.some(item=>item.userId===1&&item.path.endsWith("/legacy"))&&window.migrationRequests.some(item=>item.userId===1&&item.path==="/api/v1/user/appearance")'),'older-server migration fallback is supported');
  await until('document.querySelectorAll("[data-virtual-row-placeholder]").length>30');
  // The floating dock must reserve space without shrinking or recoloring the viewport.
- const dockMetrics=()=>js('(()=>{const v=window.messageViewport(),dock=document.querySelector("[data-chat-composer-dock]"),input=dock.querySelector("textarea"),last=[...document.querySelectorAll("[data-message-id]")].at(-1);return {height:v.clientHeight,bottom:v.getBoundingClientRect().bottom,dockTop:dock.getBoundingClientRect().top,inputBottom:input.getBoundingClientRect().bottom,reserve:parseFloat(v.parentElement.style.getPropertyValue("--chat-composer-height")),lastBottom:last.getBoundingClientRect().bottom,background:getComputedStyle(v).backgroundImage};})()');
- await until('parseFloat(window.messageViewport().parentElement.style.getPropertyValue("--chat-composer-height"))>0');
+ // This fixture gives the conversation 52% of the window. Leave room for both side widgets.
+ win.setContentSize(1800,1000);
+ await until('document.querySelector("[data-widget-dock=composer-left]").offsetWidth>=64');
+ const dockMetrics=()=>js('(()=>{const v=window.messageViewport(),dock=document.querySelector("[data-chat-composer-dock]"),input=dock.querySelector("textarea"),last=[...document.querySelectorAll("[data-message-id]")].at(-1);return {height:v.clientHeight,bottom:v.getBoundingClientRect().bottom,dockTop:dock.getBoundingClientRect().top,inputBottom:input.getBoundingClientRect().bottom,reserve:parseFloat(window.chatPanel().style.getPropertyValue("--chat-composer-height")),lastBottom:last.getBoundingClientRect().bottom,background:getComputedStyle(v).backgroundImage};})()');
+ await until('parseFloat(window.chatPanel().style.getPropertyValue("--chat-composer-height"))>0');
  const initialDock=await dockMetrics();
+ // The composer can resize while its pane is still a scaled drag thumbnail.
+ await js('window.chatPanel().style.transform="scale(.25)";window.setComposerExtra("image")');
+ await until('document.querySelector("[data-chat-composer-dock]").offsetHeight > '+initialDock.reserve);
+ await js('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))');
+ await js('window.chatPanel().style.transform=""');
+ const landed=await dockMetrics();
+ assert.ok(Math.abs(landed.reserve-(landed.bottom-landed.dockTop))<1,'drag scale must not shrink the composer reserve');
+ assert.ok(landed.lastBottom<=landed.dockTop+1,'last message clears the composer after landing');
  for(const kind of ['image','card','large','none']){
   await js('window.setComposerExtra('+JSON.stringify(kind)+')');
-  await until('Math.abs(parseFloat(window.messageViewport().parentElement.style.getPropertyValue("--chat-composer-height"))-document.querySelector("[data-chat-composer-dock]").getBoundingClientRect().height)<1');
+  await until('Math.abs(parseFloat(window.chatPanel().style.getPropertyValue("--chat-composer-height"))-document.querySelector("[data-chat-composer-dock]").getBoundingClientRect().height)<1');
   await sleep(100);
   const next=await dockMetrics();assert.equal(next.height,initialDock.height,'extras must not shrink message viewport');
+  const [frame,left,right]=await js('["[data-composer-frame]","[data-widget-dock=composer-left]","[data-widget-dock=composer-right]"].map(selector=>{const {top,bottom}=document.querySelector(selector).getBoundingClientRect();return [top,bottom]})');
+  assert.deepEqual(left,frame,'left widget matches composer frame with '+kind);
+  assert.deepEqual(right,frame,'right widget matches composer frame with '+kind);
   assert.ok(next.inputBottom<=next.bottom,'input remains visible even with a large confirmation');
   assert.ok(next.lastBottom<=next.dockTop+1,'last message remains above floating composer '+kind+' '+JSON.stringify(next));
   assert.equal(next.background,initialDock.background);
  }
+ win.setContentSize(1440,1000);
+ await until('document.querySelector("[data-widget-dock=composer-left]").offsetWidth===0');
  const originalHeight=await js('window.scrollRef.current.getMetrics().scrollHeight');
- await js('window.clickText("Создать оформление")');
+ await js('window.light();window.clickText("Создать оформление")');
+ await until('!!document.querySelector("input[aria-label=Название]")');
+ assert.equal(await js('document.querySelectorAll("input[type=color]").length'),3);
+ assert.equal(await js('!!document.querySelector("input[list=appearance-fonts]")'),false);
+ await js('window.clickText("Тёмная")');
+ await until('[...document.querySelectorAll("input")].some(el=>el.getAttribute("aria-label")==="Тёмная палитра Акцент")');
+ assert.equal(await js('document.documentElement.dataset.theme'),'light');
+ await js('window.inputText("Тёмная палитра Акцент","#89aacc")');
+ await js('window.clickText("Светлая")');
+ const editorWidth = () => js('(()=>{const e=document.querySelector("input[aria-label=Название]").closest("section"); return e.scrollWidth-e.clientWidth})()');
+ await js('window.clickText("Градиент")');
+ assert.equal(await editorWidth(),0,'gradient fields must fit the editor');
+ await js('window.clickText("Изображение")');
+ await until('!!document.querySelector("input[type=url]")');
+ assert.equal(await editorWidth(),0,'the image slider must fit the editor');
+ await js('window.clickText("Однотонный")');
+ await js('window.clickText("Дополнительно")');
  await until('!!document.querySelector("input[list=appearance-fonts]")');
  await js('window.inputText("Название","My evening");window.inputText("Размер сообщений",22);window.inputText("Шрифт сообщений","Georgia");window.inputText("Плотность",1.2)');
  const motionLabel='Появление сообщения';
@@ -317,12 +566,14 @@ app.whenReady().then(async()=>{
 
  await js('window.clickText("Сохранить вариант")');
  await until('window.testDb[1]?.profiles.length===1');
+ assert.equal(await js('window.testDb[1].profiles[0].dark.accent'),'#89aacc');
+ assert.notEqual(await js('window.testDb[1].profiles[0].light.accent'),'#89aacc');
  assert.deepEqual(await js('window.testDb[1].profiles[0].motion'),{preset:'custom',duration:180,distance:8,scale:1,easing:'ease-out'});
 
  assert.equal(await js('document.documentElement.dataset.appearance??null'),null,'saving a variant must not activate it');
  assert.equal(await js('window.testDb[1].activeId'),null);
  await js('window.clickText("Изменить")');
- await until('!!document.querySelector("input[list=appearance-fonts]")');
+ await until('!!document.querySelector("input[aria-label=Название]")');
  await js('window.inputText("Название","Preview change");window.clickText("Предпросмотр")');
  await until('!!document.querySelector("[aria-label=Предпросмотр]")');
  assert.equal(await js('window.testDb[1].profiles[0].name'),'My evening','preview must not mutate stored data');
@@ -353,6 +604,7 @@ app.whenReady().then(async()=>{
  assert.equal(await js('window.testDb[1].activeId'),'from-bot','saving a bot variant must not change active appearance');
  // Set each region through the real editor, preview without saving, and reset to Auto.
  await js('window.light();window.clickText("Изменить")');
+ await js('window.clickText("Дополнительно")');
  await until('!!document.querySelector("input[list=appearance-fonts]")');
  await js('window.inputText("Светлая палитра Панели и окна","#081a2b");window.inputText("Светлая палитра Однотонный фон переписки","#253443");window.clickText("Предпросмотр")');
  await until('document.documentElement.dataset.appearancePanels==="custom"');
@@ -380,9 +632,11 @@ app.whenReady().then(async()=>{
  await until('document.documentElement.dataset.appearance==="from-bot"');
  // Real renderer/editor materials: only surfaces change opacity; text stays fully opaque.
  await js('window.clickText("Изменить")');
+ await js('window.clickText("Дополнительно")');
  await until('!!document.querySelector("input[list=appearance-fonts]")');
  await js('window.clickText("Настроить материал")');
  await js('window.clickText("Настроить материал")');
+ assert.equal(await editorWidth(),0,'both sets of material sliders must fit the editor');
  await js('window.clickText("Предпросмотр")');
  await until('document.documentElement.dataset.materialPanels==="custom" && document.documentElement.dataset.materialComposer==="custom"');
  const materialStyle=await js('(()=>{const panel=document.querySelector("#panel-fixture"),input=document.querySelector("[data-chat-composer-dock] textarea"),surface=input.parentElement;return {panelFilter:getComputedStyle(panel).backdropFilter,filter:getComputedStyle(surface).backdropFilter,fill:getComputedStyle(surface).backgroundColor,opacity:getComputedStyle(input).opacity,shadow:getComputedStyle(surface).boxShadow};})()');
@@ -395,7 +649,7 @@ app.whenReady().then(async()=>{
 
  // A mid-grey fill previously jumped from 80% to 100%. Check the actual CSS
  // and captured pixels, so an opaque ancestor/child cannot hide behind a rgba assertion.
- await js('(()=>{const p=window.newAppearance("alpha-regression");p.light.surface=p.dark.surface="#777777";p.materials={panels:{opacity:0.8,blur:16,shadow:"soft",border:"subtle"},composer:{opacity:0.8,blur:16,shadow:"soft",border:"subtle"}};window.previewAppearance(p);const bg=document.createElement("div");bg.id="alpha-backdrop";bg.style.cssText="position:absolute;z-index:1;bottom:0;left:0;right:0;height:220px;background:rgb(255,0,0);pointer-events:none";window.messageViewport().parentElement.append(bg);})()');
+ await js('(()=>{const p=window.newAppearance("alpha-regression");p.light.surface=p.dark.surface="#777777";p.materials={panels:{opacity:0.8,blur:16,shadow:"soft",border:"subtle"},composer:{opacity:0.8,blur:16,shadow:"soft",border:"subtle"}};window.previewAppearance(p);const bg=document.createElement("div");bg.id="alpha-backdrop";bg.style.cssText="position:absolute;z-index:1;bottom:0;left:0;right:0;height:220px;background:rgb(255,0,0);pointer-events:none";window.chatPanel().append(bg);})()');
  await until('document.documentElement.dataset.appearance==="alpha-regression"');
  const actualFill=await js('getComputedStyle(document.querySelector("[data-chat-composer-dock] textarea").parentElement).backgroundColor');
  assert.ok(/rgba\(119, 119, 119, 0\.8\)/.test(actualFill),actualFill);
@@ -442,41 +696,201 @@ app.whenReady().then(async()=>{
  await js('window.motionPreview()');
  await js('window.dispatchEvent(new KeyboardEvent("keydown",{code:"Backspace",key:"Backspace",ctrlKey:true,altKey:true,bubbles:true}))');
  await until('window.testDb[1].activeId===null && !document.documentElement.dataset.appearance');
- // Account changes clear both the selected profile and any unfinished preview.
- await js('window.changeAccount()');
- await until('!document.documentElement.dataset.appearance && !document.querySelector("[aria-label=Предпросмотр]")');
- assert.ok(await js('window.testDb[1].profiles.length===3'));
+ // Sending while reading older rows must jump before the flight becomes visible.
+ const bottomGap='(()=>{const v=document.querySelector("[data-chat-messages]");return v.scrollHeight-v.clientHeight-v.scrollTop})()';
+ await js('window.scrollRef.current.scrollTo(0,{immediate:true})');
+ await until(bottomGap+'>1000');
+ await js('document.querySelector("[data-chat-composer-dock] textarea").value="From history";window.clickText("Send")');
+ await until('!!document.querySelector("[data-send-flight]")');
+ assert.ok(await js(bottomGap+'<=4'),'flight starts at the end of the history');
+ assert.equal(await js('getComputedStyle(document.querySelector("[data-sent-text]").parentElement).opacity'),'0');
+ await until('!document.querySelector("[data-send-flight]") && getComputedStyle(document.querySelector("[data-sent-text]").parentElement).opacity==="1"');
+ // Native defaults, including the first send and the streamed reply in an empty chat.
+ await js('window.switchChat();window.setConversation([])');
+ await until('!document.querySelector("[data-message-id]")');
+ const startCount = await js('window.animationCount');
+ await js('document.querySelector("[data-chat-composer-dock] textarea").value="Hello";window.clickText("Send")');
+ await until('document.querySelector("[data-message-id]")?.dataset.messageId==="-1"');
+ const flightState=()=>js('(()=>{const copy=document.querySelector("[data-send-flight]"),bubble=document.querySelector("[data-sent-text]");if(!copy||!bubble)return null;const a=copy.getBoundingClientRect(),b=bubble.getBoundingClientRect();return {text:copy.textContent,hidden:copy.getAttribute("aria-hidden"),inert:copy.inert,width:a.width,actualWidth:b.width,x:a.left,y:a.top,targetY:b.top,opacity:getComputedStyle(bubble.parentElement).opacity}})()');
+ const launch=await flightState();
+ assert.ok(launch && launch.inert && launch.hidden==="true" && launch.text==="Hello",JSON.stringify(launch));
+ assert.ok(launch.y>launch.targetY && Math.abs(launch.width-launch.actualWidth)<1 && launch.opacity==="0",JSON.stringify(launch));
+ assert.equal(await js('window.animationCount'), startCount+1, 'first outgoing message should animate without a theme');
+ await js('window.setConversation([{id:1,role:"user",content:"Hello"},{id:-2,role:"assistant",content:"Hi"}])');
+ await until('document.querySelectorAll("[data-message-id]").length===2');
+ assert.equal(await js('window.animationCount'), startCount+2, 'only the new assistant row should animate');
+ // Hidden Electron windows may not have painted their first frame after the acknowledgement.
+ let moving=await flightState();
+ for(let frame=0;moving && moving.y===launch.y && frame<12;frame++){
+  await sleep(16);
+  moving=await flightState();
+ }
+ assert.ok(moving && moving.y<launch.y && moving.x>launch.x,'flight continues after server acknowledgement: '+JSON.stringify(moving));
+ await until('!document.querySelector("[data-send-flight]") && getComputedStyle(document.querySelector("[data-sent-text]").parentElement).opacity==="1"');
+ await js('window.setConversation(items=>[items[0],{...items[1],content:"Hi there"}])');
+ await until('document.body.innerText.includes("Hi there")');
+ await js('window.setConversation(items=>[items[0],{...items[1],id:2}])');
+ await until('document.querySelectorAll("[data-message-id]")[1]?.dataset.messageId==="2"');
+ assert.equal(await js('window.animationCount'), startCount+2, 'tokens and server IDs must not replay arrival');
+ await js('window.previewAppearance({...window.newAppearance("still"),motion:{preset:"none",duration:0,distance:0,scale:1,easing:"ease-out"}});window.appendMessage()');
+ await until('document.querySelectorAll("[data-message-id]").length===3');
+ assert.equal(await js('window.animationCount'), startCount+2, 'explicitly disabled motion must be respected');
+ // A themed send still flies. The wallpaper wrapper has no box of its own.
+ await js('document.querySelector("[data-chat-composer-dock] textarea").value="Switch";window.clickText("Send")');
+ await until('!!document.querySelector("[data-send-flight]")');
+ const landingError=await js('(()=>{'+
+   'const copy=document.querySelector("[data-send-flight]");'+
+   'const target=Array.from(document.querySelectorAll("[data-sent-text]")).at(-1);'+
+   'copy.getAnimations().forEach(animation=>animation.finish());'+
+   'return Math.abs(copy.getBoundingClientRect().left-target.getBoundingClientRect().left);})()');
+ assert.ok(landingError<1,'the travelling copy should land on the outgoing bubble');
+ await js('window.switchChat()');
+ await until('!document.querySelector("[data-send-flight]")');
+ await js('window.previewAppearance(null)');
+ console.log('PASS: native first send and reply, acknowledgements, streamed tokens, explicit no-motion profile');
+ // Account changes and logout retain the shared selection, library and preview.
+ await js('window.electronAPI.localAppearance({action:"change",command:{action:"activate",id:window.testDb[1].profiles[0].id}}).then(()=>window.emitThemeChange())');
+ await until('document.documentElement.dataset.appearance===window.testDb[1].activeId');
+ const selectedBeforeAccount=await js('window.testDb[1].activeId');
+ await js('window.motionPreview();window.changeAccount()');
+ await until('!!document.querySelector("[aria-label=Предпросмотр]")');
+ assert.equal(await js('window.peekThemePreview().id'),'motion');
+ assert.equal((await js('window.callThemeTool({action:"docs"})')).state.activeId,selectedBeforeAccount);
+ await js('window.logoutAccount()');
+ await sleep(50);
+ const requestsBeforeLoggedOutReload=await js('window.migrationRequests.length');
+ await js('window.reloadLocalAppearance()');
+ await until('document.documentElement.dataset.appearance==="motion"');
+ assert.equal(await js('window.migrationRequests.length'),requestsBeforeLoggedOutReload,'loading local themes while signed out needs no server request');
+ assert.equal((await js('window.callThemeTool({action:"docs"})')).state.activeId,selectedBeforeAccount);
+ assert.equal(await js('window.testDb[1].profiles.length'),3);
+ await js('window.changeAccount();window.previewAppearance(null)');
+ await until('document.documentElement.dataset.appearance===window.testDb[1].activeId');
  assert.deepEqual(errors,[]);
+ // Start the separate project-editor scenario with an empty fixture library.
+ await js('window.testDb[1]={version:1,revision:0,activeId:null,profiles:[]};window.localDrafts[1]={};window.emitThemeChange()');
+ await until('!document.documentElement.dataset.appearance');
  // Leave a reviewable screenshot of the real catalog/editor.
- await until('[...document.querySelectorAll("button")].some(el=>el.textContent==="Создать оформление"&&!el.disabled)');
- await js('window.clickText("Создать оформление")');
- await until('!!document.querySelector("input[list=appearance-fonts]")');
+ await js('window.openShells()');
+ await until('[...document.querySelectorAll("button")].some(el=>el.textContent==="Создать оболочку"&&!el.disabled)');
+ assert.ok(await js('document.querySelector("#panel-fixture").innerText.includes("попросить бота")'));
+ await js('window.clickText("Создать оболочку")');
+ await until('!!document.querySelector("button[aria-label=\\"Формат исходного кода\\"]")');
+ assert.equal(await js('!!document.querySelector("input[list=appearance-fonts]")'),false);
  await sleep(400);
  await wc.capturePage();await sleep(100);
  const shot=await wc.capturePage();
  fs.writeFileSync(path.join(process.env.TEMP,'chatter-appearance-review.png'),shot.toPNG());
+ // Exercise the real project editor and compiler before applying a profile.
+ assert.equal(await js('document.body.innerText.includes("Создать оформление")'),false);
+ const choose=async(label,value)=>{
+  await js('[...document.querySelectorAll("button")].find(button=>button.getAttribute("aria-label")==='+JSON.stringify(label)+').click()');
+  await until('[...document.querySelectorAll("[data-native-overlay] button")].some(button=>button.textContent.trim()==='+JSON.stringify(value)+')');
+  await js('[...document.querySelectorAll("[data-native-overlay] button")].find(button=>button.textContent.trim()==='+JSON.stringify(value)+').click()');
+ };
+ await choose('Формат исходного кода','tsx');
+ await js('window.sourceText("export default function App(){return <main>Project</main>}")');
+ await until('!!document.querySelector("button[aria-label=\\\"Файл проекта\\\"]")');
+ assert.equal(await js('[...document.querySelectorAll("button")].find(button=>button.textContent.trim()==="Удалить файл").disabled'),true,'entry deletion is disabled');
+ await js('window.inputText("Путь нового файла","added.css")');
+ await js('window.clickText("Добавить файл")');
+ await js('window.sourceText("main { color: blue; }")');
+ await choose('Файл проекта','App.tsx');
+ await js('window.sourceText(\'import "./added.css"; export default function App(){return <main>Project</main>}\')');
+ await choose('Файл проекта','added.css');
+ await js('window.clickText("Удалить файл")');
+ await js('window.clickText("Предпросмотр")');
+ await until('[...document.querySelectorAll("#panel-fixture [role=alert]")].some(element=>element.textContent.includes("App.tsx:1:") && element.textContent.includes("added.css"))');
+ assert.equal(await js('document.documentElement.dataset.appearance??null'),null,'invalid code must not start a preview');
+ await js('window.inputText("Путь нового файла","added.css")');
+ await js('window.clickText("Добавить файл")');
+ await js('window.sourceText("main { color: blue; }")');
+ await js('window.clickText("Предпросмотр")');
+ await until('!!document.documentElement.dataset.appearance');
+ await js('window.clickText("Вернуть оформление")');
+ await until('!document.documentElement.dataset.appearance');
+ await js('window.clickText("Сохранить вариант")');
+ await until('window.testDb[1]?.profiles.length===1');
+ assert.equal(await js('window.testDb[1].profiles[0].shell.files["added.css"]'),'main { color: blue; }');
+ assert.equal(await js('window.testDb[1].profiles[0].shell.entry'),'App.tsx');
+ assert.equal(await js('window.testDb[1].activeId'),null);
+ await js('document.querySelector("#panel-fixture [data-theme-drafts] button[aria-expanded]").click()');
+ await until('!!document.querySelector("#panel-fixture [data-theme-drafts] button[aria-label^=Предпросмотр]")');
+ await js('document.querySelector("#panel-fixture [data-theme-drafts] button[aria-label^=Предпросмотр]").click()');
+ await until('window.peekThemePreview()?.id===window.testDb[1].profiles[0].id');
+ await js('(()=>{const id=window.testDb[1].profiles[0].id;window.localDrafts[1][id].shell.files["added.css"]="main { color: red; }";window.emitThemeChange();})()');
+ await until('window.peekThemePreview()?.shell.files["added.css"]==="main { color: red; }"');
+ const themeId=await js('window.testDb[1].profiles[0].id');
+ const themeDocs=await js('window.callThemeTool({action:"docs"})');
+ assert.equal(themeDocs.readme,'# Local desktop guide');
+ assert.equal(themeDocs.desktopVersion,'test-desktop');
+ assert.equal(themeDocs.state.directory,await js('window.themeLocations[1]??"C:/TestThemes/1"'));
+ assert.equal(themeDocs.state.activeId,null);
+ assert.ok(themeDocs.state.profiles.some(profile=>profile.id===themeId));
+ assert.ok(themeDocs.state.drafts.includes(themeId));
+ assert.equal(JSON.stringify(themeDocs.state).includes('export default'),false,'state contains metadata only');
+ await js('window.themeGuideText="# Updated local guide"');
+ assert.equal((await js('window.callThemeTool({action:"docs"})')).readme,'# Updated local guide');
+ await js('window.localDrafts[1]["new-draft"]=structuredClone(window.localDrafts[1]['+JSON.stringify(themeId)+'])');
+ assert.ok((await js('window.callThemeTool({action:"docs"})')).state.drafts.includes('new-draft'),'each call reads current state');
+ await js('delete window.localDrafts[1]["new-draft"]');
+ assert.equal(await js('window.testDb[1].activeId'),null,'reading docs never applies a theme');
+ assert.equal(await js('window.lastLocalThemeProposal'),undefined,'reading docs never opens a proposal');
+ assert.equal((await js('window.callThemeTool({id:'+JSON.stringify(themeId)+',checkOnly:true})')).status,'valid');
+ assert.equal(await js('window.lastLocalThemeProposal'),undefined);
+ assert.equal((await js('window.callThemeTool({id:'+JSON.stringify(themeId)+'})')).status,'proposed');
+ assert.equal(await js('window.lastLocalThemeProposal.shell.files["added.css"]'),'main { color: red; }');
+ assert.equal(await js('window.testDb[1].profiles[0].shell.files["added.css"]'),'main { color: blue; }','watching a draft must not save or apply it');
+ await js('(()=>{const id=window.testDb[1].profiles[0].id;window.validEntry=window.localDrafts[1][id].shell.files["App.tsx"];window.localDrafts[1][id].shell.files["App.tsx"]="export default function App(){return <main> }";window.emitThemeChange();})()');
+ await until('document.querySelector("[aria-label=Предпросмотр] [role=alert]")?.textContent.includes("App.tsx")');
+ assert.equal((await js('window.callThemeTool({id:'+JSON.stringify(themeId)+',checkOnly:true})')).error,'appearance_build_failed');
+ assert.ok(await js('[...document.querySelectorAll("[aria-label=Предпросмотр] button")].find(button=>button.textContent==="Сохранить и применить").disabled'));
+ await js('(()=>{const id=window.testDb[1].profiles[0].id;window.localDrafts[1][id].shell.files["App.tsx"]=window.validEntry;window.emitThemeChange();})()');
+ await until('!document.querySelector("[aria-label=Предпросмотр] [role=alert]")');
+ await js('window.clickText("Вернуть оформление")');
+ await js('(()=>{const id=window.testDb[1].profiles[0].id;window.localDrafts[1][id].shell.files["added.css"]="main { color: green; }";window.emitThemeChange();})()');
+ await sleep(100);
+ assert.equal(await js('window.peekThemePreview()'),null,'file edits after cancellation must not reopen a preview');
+ assert.equal(await js('window.serverAppearanceWrites??0'),0);
+ await js('document.querySelector("#panel-fixture [data-theme-files] button[aria-expanded]").click()');
+ await until('[...document.querySelectorAll("[data-theme-files] button")].some(el=>el.textContent==="Выбрать другой каталог"&&el.getBoundingClientRect().height>0)');
+ await js('window.clickText("Выбрать другой каталог")');
+ await until('document.querySelector("#panel-fixture").textContent.includes("C:/ChosenThemes/1")');
+ assert.equal(await js('window.testDb[1].activeId'),null,'moving the theme directory does not activate a theme');
+ console.log('PASS: local draft live reload, error diagnostics and apply guard, cancellation, directory selection and no server appearance writes');
+ console.log('PASS: actual project file editor, entry protection, file diagnostics before preview, and complete inactive project save');
  await js('window.openLayoutFixture()');
  await until('[...document.querySelectorAll("#layout-editor-fixture button")].some(el=>el.getAttribute("aria-label")==="Сохранённые компоновки")');
  await until('document.querySelectorAll("[data-virtual-row-placeholder]").length>30');
  await js('window.originalViewport=window.messageViewport();window.originalList=document.querySelector("[data-chat-list]");window.originalList.querySelector("details").open=false');
+ await js('window.listBody=window.libraryPart("sidebarContentBody");window.listWidth=window.listBody.clientWidth;window.libraryPart("burgerBtn").click()');
+ await until('window.originalList.offsetWidth===65 && window.listBody.inert');
+ assert.ok(await js('window.listBody.clientWidth===window.listWidth && window.listBody===window.libraryPart("sidebarContentBody")'));
+ await js('window.expandSidebar()');
+ await until('window.originalList.offsetWidth>200 && !window.listBody.inert');
  await js('window.clickText("Широкая")');
  await until('!!document.querySelector("#layout-editor-fixture input[type=range]")');
+ const editorVisible = await js('(()=>{const r=document.querySelector("#layout-editor-fixture [role=dialog]").getBoundingClientRect();return r.width>0 && r.height>0 && r.left>=0 && r.top>=0 && r.right<=innerWidth && r.bottom<=innerHeight})()');
+ assert.ok(editorVisible, 'floating layout editor must open fully inside the app window');
  await js('window.clickText("Кнопка в шапке")');
  await js('window.inputText("Название","Wide layout")');
  await sleep(200);await wc.capturePage();await sleep(100);
  fs.writeFileSync(path.join(process.env.TEMP,'chatter-layout-review.png'),(await wc.capturePage()).toPNG());
- await js('window.clickText("Посмотреть в чате")');
  await until('document.querySelector("[data-layout-side]").dataset.layoutSide==="right" && document.querySelector("[data-composer-mode]").dataset.composerMode==="docked"');
  assert.ok(await js('window.messageViewport()===window.originalViewport && document.querySelector("[data-chat-list]")===window.originalList && !window.originalList.querySelector("details").open'));
  assert.ok(await js('window.originalList.getBoundingClientRect().left>window.messageViewport().getBoundingClientRect().left'));
  assert.equal(await js('window.layoutDb[2]'),undefined,'preview must not write settings');
  await until('Math.abs(window.messageViewport().scrollHeight-window.messageViewport().clientHeight-window.messageViewport().scrollTop)<=4');
- assert.equal(await js('window.messageViewport().parentElement.style.getPropertyValue("--chat-composer-height")'),'');
- await js('window.clickText("К настройкам")');
- await until('document.querySelector("#layout-editor-fixture input")?.value==="Wide layout"');
- assert.equal(await js('document.querySelector("[data-layout-side]").dataset.layoutSide'),'left');
- await js('window.clickText("Посмотреть в чате")');
+ assert.equal(await js('window.chatPanel().style.getPropertyValue("--chat-composer-height")'),'');
+ await js('document.querySelector("#layout-editor-fixture footer button").click()');
  await until('!document.querySelector("#layout-editor-fixture")');
+ assert.equal(await js('document.querySelector("[data-layout-side]").dataset.layoutSide'),'left');
+ assert.equal(await js('window.layoutDb[2]'),undefined,'cancel must not write settings');
+ await js('window.openLayoutEditor()');
+ await until('!!document.querySelector("#layout-editor-fixture")');
+ await js('window.clickText("Широкая")');
+ await js('window.clickText("Кнопка в шапке")');
+ await js('window.inputText("Название","Wide layout")');
  await js('window.clickText("Сохранить и применить")');
  await until('!!window.layoutDb[2]?.activeId && ![...document.querySelectorAll("aside[aria-label]")].some(el=>el.getAttribute("aria-label")==="Предпросмотр компоновки")');
  win.setSize(740,810);
@@ -495,15 +909,14 @@ app.whenReady().then(async()=>{
  await until('window.layoutDb[2].profiles.length===2');
  assert.equal(await js('window.layoutDb[2].profiles.find(p=>p.id===window.layoutDb[2].activeId).name'),'Wide layout');
  await js('window.openLayoutEditor()');
- await until('!!document.querySelector("#layout-editor-fixture input")');
- await js('window.clickText("Новая компоновка")');
+ await until('!!document.querySelector("#layout-editor-fixture")');
+ await js('window.clickText("Классическая")');
  await js('window.clickText("Вкладки сверху")');
  await js('window.clickText("Полоска сверху")');
- await js('window.clickText("Посмотреть в чате")');
  await until('document.querySelector("[data-layout-side]").dataset.layoutSide==="top" && document.querySelector("[data-workspace-chat]")?.dataset.workspaceChat==="101"');
  assert.ok(await js('window.originalList===document.querySelector("#chat-library") && window.originalList.inert && window.messageViewport()===window.originalViewport'));
  await js('window.clickText("Все чаты")');
- await until('document.activeElement.getAttribute("aria-label")==="Library search"');
+ await until('document.activeElement===window.libraryPart("searchInput")');
  assert.ok(await js('!document.querySelector("#chat-library details").open'));
  await js('document.activeElement.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}))');
  await until('document.querySelector("#chat-library").inert && document.activeElement.getAttribute("aria-controls")==="chat-library"');
@@ -556,7 +969,7 @@ app.whenReady().then(async()=>{
  console.log('PASS: hidden native scrollbar, overflow arrows, horizontal wheel scrolling and active tab visibility after resize');
  // Exercise Chromium hit testing and real input after a fresh mount with the top preset.
  const target=async expression=>{
-  const result=await js('(()=>{const element='+expression+';const r=element.getBoundingClientRect(),x=Math.round(r.left+r.width/2),y=Math.round(r.top+r.height/2),hit=document.elementFromPoint(x,y);return {x,y,receiver:hit?.tagName,hit:element.contains(hit)};})()');
+  const result=await js('(()=>{const element='+expression+';const r=element.getBoundingClientRect(),x=Math.round(r.left+r.width/2),y=Math.round(r.top+r.height/2),hit=document.elementFromPoint(x,y);return {x,y,receiver:hit?.outerHTML.slice(0,250),hit:element.contains(hit)};})()');
   assert.ok(result.hit,expression+' was blocked '+JSON.stringify(result));
   return {x:result.x,y:result.y};
  };
@@ -576,13 +989,13 @@ app.whenReady().then(async()=>{
   await js('window.resetWorkspaceTools();window.reloadWorkspace()');
   await until('document.querySelector("#chat-library")?.inert && document.querySelector("#chat-tools-panel")?.inert');
   await clickAt('document.querySelector("button[aria-controls=chat-library]")');
-  await until('!document.querySelector("#chat-library").inert && document.activeElement.getAttribute("aria-label")==="Library search" && Math.abs(document.querySelector("#chat-library").getBoundingClientRect().left)<1');
+  await until('!document.querySelector("#chat-library").inert && document.activeElement===window.libraryPart("searchInput") && Math.abs(document.querySelector("#chat-library").getBoundingClientRect().left)<1');
   assert.ok(await js('getComputedStyle(document.querySelector("#chat-library")).transitionProperty.includes("translate")'));
-  await wheelAt('document.querySelector("[data-library-scroll]")');
-  await until('document.querySelector("[data-library-scroll]").scrollTop>0');
-  await clickAt('document.querySelector("[data-library-notifications]")');
-  await until('document.querySelector("[data-library-notifications]").getAttribute("aria-pressed")==="true"');
-  await clickAt('document.querySelector("[data-library-settings]")');
+  await wheelAt('window.libraryPart("sidebarContentBody")');
+  await until('window.libraryPart("sidebarContentBody").scrollTop>0');
+  await clickAt('window.libraryPart("footerBtns").querySelector("button[aria-pressed]")');
+  await until('window.libraryPart("footerBtns").querySelector("button[aria-pressed]").getAttribute("aria-pressed")==="true"');
+  await clickAt('window.libraryPart("userInfo")');
   await until('!!document.querySelector("#layout-editor-fixture")');
   await js('window.closeLayoutEditor()');
   await until('!document.querySelector("#layout-editor-fixture")');
@@ -608,12 +1021,55 @@ app.whenReady().then(async()=>{
    assert.equal(await js('getComputedStyle(document.querySelector("#chat-tools-panel")).position'),'absolute');
   }
  }
+ // Return controls must work both in the native conversation and above the library backdrop.
+ for(const width of [320,740,1450]){
+  win.setSize(width,850);
+  await js('window.resetWorkspaceTools();window.reloadWorkspace()');
+  await until('document.querySelector("#chat-library")?.inert');
+  await until('![...document.querySelectorAll("button")].some(button=>button.textContent.trim()==="Вернуться к своему интерфейсу")');
+  const before=await js('window.shellReturnState.activeChatId');
+  await js('window.enableShellReturn()');
+  const nativeReturn='[...document.querySelectorAll("main button")].find(button=>button.textContent.trim()==="Вернуться к своему интерфейсу")';
+  await until('Boolean('+nativeReturn+')');
+  await clickAt(nativeReturn);
+  await until('window.shellReturnState.open && window.shellReturnState.view==="home"');
+  assert.equal(await js('window.shellReturnState.activeChatId'),before);
+  await js('window.enableShellReturn()');
+  await clickAt('document.querySelector("button[aria-controls=chat-library]")');
+  await until('!document.querySelector("#chat-library").inert && Math.abs(document.querySelector("#chat-library").getBoundingClientRect().left)<1');
+  await clickAt('[...document.querySelectorAll("#chat-library button")].find(button=>button.textContent.trim()==="Вернуться к своему интерфейсу")');
+  await until('document.querySelector("#chat-library").inert && window.shellReturnState.open && window.shellReturnState.view==="home" && !window.shellReturnState.libraryOpen');
+  assert.equal(await js('window.shellReturnState.activeChatId'),before);
+ }
+ console.log('PASS: custom interface return is clickable in the native conversation and chat drawer at narrow/wide widths, closes the drawer and preserves the active chat');
  await wc.debugger.detach();
 
  const answerSample='document.querySelector("[data-answer-sample]")';
  await js('window.setAnswerSample("reasoning")');
  await until('!!'+answerSample);
  assert.equal(await js('Boolean('+answerSample+'.querySelector("[data-answer-bubble]"))'),false);
+ const reasoningToggle=answerSample+'.querySelector("[data-reasoning-toggle]")';
+ const reasoningPanel=reasoningToggle+'.nextElementSibling.firstElementChild';
+ await js(reasoningToggle+'.click()');
+ await until(reasoningToggle+'.ariaExpanded==="true"');
+ for(let i=0;i<5;i++){
+  await js('window.updateReasoning(s=>s+("Paragraph with **formatting** and text. ".repeat(35)+"\\n\\n").repeat(5)+"End '+i+'\\n\\n")');
+  await new Promise(resolve=>setTimeout(resolve,45));
+ }
+ await until('((p)=>p.querySelector("[data-virtual-row-placeholder]") && p.innerText.includes("End 4") && p.scrollHeight-p.clientHeight-p.scrollTop<2)('+reasoningPanel+')');
+ // Simulate a measured page shrinking and new text arriving before the browser delivers scroll.
+ await js('((p)=>{p.style.maxHeight="480px"; void p.scrollTop; p.style.maxHeight="240px";})('+reasoningPanel+')');
+ await until('((p)=>p.scrollHeight-p.clientHeight-p.scrollTop<2)('+reasoningPanel+')');
+ await js(reasoningPanel+'.style.maxHeight=""');
+ await until('((p)=>p.scrollHeight-p.clientHeight-p.scrollTop<2)('+reasoningPanel+')');
+ await js(reasoningPanel+'.scrollTop=0');
+ await until(reasoningPanel+'.innerText.includes("Start of reasoning")');
+ await js('window.updateReasoning(s=>s+"More text. ".repeat(400))');
+ await new Promise(resolve=>setTimeout(resolve,160));
+ assert.equal(await js(reasoningPanel+'.scrollTop'),0);
+ await js(reasoningToggle+'.click()');
+ await until('!'+reasoningToggle+'.nextElementSibling');
+ console.log('PASS: long reasoning follows new blocks, pauses while reading and releases hidden content');
  await js('window.setAnswerSample("draft")');
  await until('Boolean('+answerSample+'.querySelector("[data-empty-answer]"))');
  assert.equal(await js('getComputedStyle('+answerSample+'.querySelector("[data-empty-answer]")).display'),'none');
@@ -622,18 +1078,72 @@ app.whenReady().then(async()=>{
  await until('Boolean('+answerSample+'.querySelector("[data-answer-bubble]"))');
  assert.equal(await js('getComputedStyle('+answerSample+'.querySelector("[data-answer-bubble]")).paddingTop'),'12px');
  assert.ok(await js(answerSample+'.querySelector("[data-answer-bubble]").textContent.includes("Final answer")'));
+ const log=answerSample+'.querySelector("[data-work-log]")';
+ await until('!'+log+'.querySelector("details details")');
+ await js(log+'.querySelector("summary").click()');
+ await until('!!'+log+'.querySelector("details details")');
+ assert.equal(await js(log+'.querySelectorAll("pre").length'),0);
+ await js(log+'.querySelector("details details summary").click()');
+ await until(log+'.textContent.includes("Saved result")');
+ await js(log+'.querySelector("details details summary").click()');
+ await until('!'+log+'.querySelector("pre")');
+ console.log('PASS: collapsed work log and tool details mount on demand and release after closing');
  console.log('PASS: thinking and work-log drafts have no answer bubble, final answer has top padding after the work log');
  assert.deepEqual(errors,[]);
  console.log('PASS: real pointer clicks and wheel scrolling in the chat library and Notebook with the persisted top layout');
  console.log('PASS: top workspace preview, mounted library and folder state, Escape/focus, tab pin and close, tool favorites and persistence');
  console.log('PASS: layout editor, in-chat preview, stateful panel reorder, docked composer bottom follow, narrow tools panel, and inactive bot layout save');
+ await js('window.openQueueFixture()');
+ await until('!!document.querySelector("[data-confirmation-id=first]")');
+ await js('window.pickRequest("second")');
+ await until('!!document.querySelector("[data-confirmation-id=second]")');
+ assert.deepEqual(await js('window.queueCalls'),[],'reviewing a request never approves it');
+ await js('window.pickRequest("first")');
+ await until('!!document.querySelector("[data-confirmation-id=first]")');
+ await js('window.clickText("Approve first")');
+ await until('!!window.finishQueueAction');
+ await js('window.pickRequest("second")');
+ await sleep(50);
+ assert.ok(await js('!!document.querySelector("[data-confirmation-id=first]")'),'review waits for a running native action');
+ await js('window.finishQueueAction()');
+ await until('!!document.querySelector("[data-confirmation-id=second]")');
+ assert.deepEqual(await js('window.queueCalls'),['first']);
+ await js('window.clickText("Approve second")');
+ assert.deepEqual(await js('window.queueCalls'),['first','second']);
+ await js('window.enableCustomConfirmations()');
+ await until('window.projectedConfirmations?.length===2&&window.projectedConfirmations.every(card=>card.ready)');
+ assert.equal(await js('document.querySelectorAll("[data-confirmation-id]").length'),0,'custom cards do not reveal native UI');
+ const customCard=await js('window.projectedConfirmations.find(card=>card.id==="first")');
+ assert.equal(customCard.fields.length,2);
+ assert.ok(JSON.stringify(customCard.content).includes('before source'));
+ assert.ok(JSON.stringify(customCard.content).includes('after source'));
+ const passwordField=customCard.fields.find(field=>field.type==='password').id,rememberField=customCard.fields.find(field=>field.type==='checkbox').id;
+ await js('window.setProjectedField("first",'+JSON.stringify(passwordField)+',"new password")');
+ await js('window.setProjectedField("first",'+JSON.stringify(rememberField)+',true)');
+ await until('window.projectedConfirmations.find(card=>card.id==="first").fields.some(field=>field.type==="password"&&field.value==="new password")');
+ const customApprove=customCard.actions.find(action=>action.label==='Approve first').id;
+ assert.equal(await js('window.runProjectedConfirmation("first",'+JSON.stringify(customApprove)+','+customCard.revision+').then(()=>"ran",error=>error.message)'),'confirmation_changed','old action revisions cannot approve changed fields');
+ await js('void (window.pendingProjectedAction=window.runProjectedConfirmation("first",'+JSON.stringify(customApprove)+',window.projectedConfirmations.find(card=>card.id==="first").revision))');
+ await until('window.projectedConfirmations.find(card=>card.id==="first").busy');
+ assert.deepEqual(await js('window.queueLastValues'),{password:'new password',remember:true},'the original handler consumes current custom field values');
+ assert.equal(await js('window.runProjectedConfirmation("first",'+JSON.stringify(customApprove)+',window.projectedConfirmations.find(card=>card.id==="first").revision).then(()=>"ran",error=>error.message)'),'confirmation_unavailable');
+ await js('window.finishQueueAction();window.pendingProjectedAction');
+ await until('!window.projectedConfirmations.find(card=>card.id==="first").busy');
+ await js('(()=>{const card=window.projectedConfirmations.find(card=>card.id==="first");return window.runProjectedConfirmation(card.id,card.actions.find(action=>action.comment).id,card.revision,"  Please change the command  ");})()');
+ assert.equal(await js('window.queueLastComment'),'Please change the command');
+ await js('window.setUnsupportedConfirmation(true)');
+ await until('window.projectedConfirmations.some(card=>!card.customizable)&&document.querySelectorAll("[data-confirmation-id]").length>0');
+ assert.deepEqual(errors,[]);
+ console.log('PASS: full custom confirmation projection, fields/diff data, native callback reuse, comments, stale/busy guards and unsupported-content fallback');
+ console.log('PASS: requested native confirmation selection, wrapped card IDs, busy-action protection and no automatic approval');
  win.destroy();
- console.log('PASS: actual appearance editor and cards, inactive saves, reversible preview, palette/typography/density, virtual height restoration, applying proposals from recovery bar, arrival-only animation, reduced motion and account isolation');
+ console.log('PASS: actual appearance editor and cards, inactive saves, reversible preview, palette/typography/density, virtual height restoration, applying proposals from recovery bar, arrival-only animation, reduced motion and app-wide themes across account changes/logout');
  app.exit(0);
 }).catch(error=>{console.error(error);app.exit(1);});
 `;
 try {
   await build({
+    base: './',
     configFile: false,
     root: desktopRoot,
     logLevel: 'error',
@@ -655,27 +1165,21 @@ try {
         async load(id: string) {
           if (id === '\0layout-fixture-tools') return `import { createElement } from 'react';
             import { NotebookTool } from ${modulePath('components/NotebookTool.tsx')};
+            export const toolIntent = () => undefined;
             export const ToolContent = ({toolId, contentMax}) => toolId === 'notebook' ? createElement(NotebookTool, {contentMax}) : null;
             export const FloatingWidget = () => null;`;
           if (id === '\0test-auth')
-            return transformWithEsbuild(authModule, 'auth.tsx', {
-              loader: 'tsx',
-              jsx: 'automatic',
-            });
+            return transformWithOxc(authModule, 'auth.tsx');
           if (id === '\0test-api')
-            return transformWithEsbuild(apiModule, 'api.ts', { loader: 'ts' });
+            return transformWithOxc(apiModule, 'api.ts');
           if (id === '\0appearance-ui.tsx')
-            return transformWithEsbuild(fixture, 'fixture.tsx', {
-              loader: 'tsx',
-              jsx: 'automatic',
-            });
+            return transformWithOxc(fixture, 'fixture.tsx');
         },
       },
     ],
-    css: { preprocessorOptions: { scss: { api: 'modern-compiler' } } },
     build: {
       outDir: path.join(directory, 'renderer'),
-      rollupOptions: {
+      rolldownOptions: {
         input: 'appearance-ui.tsx',
         output: { entryFileNames: 'entry.js' },
         onwarn(warning: { code?: string }, warn: (warning: unknown) => void) {

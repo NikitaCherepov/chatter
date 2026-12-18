@@ -1,0 +1,293 @@
+--- a/crates/chimera/src/phonetics/russian.rs
++++ b/crates/chimera/src/phonetics/russian.rs
+@@ -8,9 +8,10 @@
+ //! articulation; щ is a long /ʃ/ with that glide; р is one tap. Stress and voicing do not cross
+ //! word boundaries, except that a preposition takes its voicing from the word after it
+ //! (`word_before`).
++use super::english::{Phrase, is_phrase_punct, split_keeping};
+ use super::inventory::phoneme;
+ use super::syllables::{is_english_onset, syllabify_with, FrontEnd};
+-use super::{Segment, Syllable};
++use super::{Intonation, Segment, Syllable};
+ use crate::anatomy::human::BodyMix;
+ 
+ pub fn is_letter(c: char) -> bool {
+@@ -75,6 +76,70 @@
+     Voice,
+     /// a preposition before a vowel or sonorant (над ле́сом keeps its d)
+     Keep,
++}
++
++/// Russian prose for the native speech planner. A preposition can look ahead within its phrase.
++pub fn to_phrases(text: &str) -> Vec<Phrase> {
++    let parts = split_keeping(text, |c| is_phrase_punct(c) || matches!(c, '\n' | '\r' | '…' | '—'));
++    let mut phrases = Vec::new();
++    for pair in parts.chunks(2) {
++        let words: Vec<String> = pair[0]
++            .split(|c| !(is_letter(c) || matches!(c, '-' | '\u{301}' | '\u{308}' | '\u{306}')))
++            .map(|w| w.trim_matches('-'))
++            .filter(|w| w.chars().any(|c| is_letter(c) && !"ьъЬЪ".contains(c)))
++            .map(str::to_lowercase)
++            .collect();
++        if words.is_empty() {
++            continue;
++        }
++        let mut segments = Vec::new();
++        for (i, word) in words.iter().enumerate() {
++            let next = words.get(i + 1).map(String::as_str);
++            let mut sounds = word_before(word, next, true);
++            if let Some(last) = sounds.last_mut() {
++                last.word_end = Some(true);
++            }
++            segments.extend(sounds);
++        }
++        let delimiter = pair.get(1).map_or("", String::as_str);
++        let intonation = if delimiter.contains('?') { Intonation::Question } else { Intonation::Statement };
++        let pause = if delimiter.is_empty() {
++            0.3
++        } else if delimiter.contains(['.', '!', '?', '…', '\n', '\r']) {
++            0.35
++        } else {
++            0.18
++        };
++        phrases.push(Phrase { segments, words, intonation, pause });
++    }
++    phrases
++}
++
++/// Silence the lip preparation at a phrase-initial /p/. The release itself starts slightly
++/// before the planned end of the stop; leave it and all connected speech intact.
++/// Sample indices are absolute so a streaming renderer can apply the same envelope per block.
++pub fn quiet_p_lead(plan: &super::Plan, rate: f64, first_sample: usize, samples: &mut [f32]) {
++    let mut previous_end = None;
++    for segment in &plan.segments {
++        let phrase_start = previous_end.is_none_or(|end| segment.t0 > end);
++        previous_end = Some(segment.t1);
++        if !phrase_start || segment.ipa != "p" {
++            continue;
++        }
++        // Start in the preceding pause, ahead of the planner's 60 ms breath lead.
++        let start = ((segment.t0 - 0.080).max(0.0) * rate).round() as usize;
++        let end = ((segment.t1 - 0.025).max(0.0) * rate).round() as usize;
++        let fade = (0.003 * rate).max(1.0) as f32;
++        let from = start.saturating_sub(first_sample);
++        let to = end.saturating_sub(first_sample).min(samples.len());
++        if from < to {
++            for (offset, sample) in samples[from..to].iter_mut().enumerate() {
++                let index = first_sample + from + offset;
++                let edge = (index - start).min(end - index) as f32;
++                *sample *= (1.0 - edge / fade).max(0.0);
++            }
++        }
++    }
+ }
+ 
+ pub fn word(input: &str, reduce: bool) -> Vec<Segment> {
+@@ -243,6 +308,21 @@
+             out[i].ipa = s.to_owned();
+         }
+     }
++    // Russian /p/ releases into a voiced sound with a short lag. Ringen & Kulikov
++    // measured 18 ms for word-initial bilabials. Use the planner's short-release
++    // gesture after voicing assimilation, including before the softness glide.
++    if reduce {
++        for i in 0..out.len().saturating_sub(1) {
++            let next = &out[i + 1];
++            if out[i].ipa == "p"
++                && (next.stress.is_some() || matches!(next.ipa.as_str(), "j" | "ɾ" | "ɫ" | "l" | "m" | "n"))
++            {
++                out[i].aspirated = Some(true);
++                out[i].vot = Some(0.018);
++                out[i].short_ramp = Some(true);
++            }
++        }
++    }
+     out
+ }
+ 
+--- a/crates/chimera-cli/src/main.rs
++++ b/crates/chimera-cli/src/main.rs
+@@ -9,6 +9,7 @@
+ mod js;
+ mod render;
+ mod wav;
++mod stream;
+ 
+ use chimera::anatomy::human::{BODY_CHILD, BODY_FEMALE, BODY_MALE, BodyMix, HumanBody};
+ use chimera::phonetics::syllables::Lang;
+@@ -17,9 +18,11 @@
+ const USAGE: &str = "\
+ usage: chimera <command> [args] [--float]
+ 
++  stream         (pull PCM16 mono 48 kHz on stdout; JSON utterance then blank lines on stdin)
+   render speech  <out> [\"ipa / ipa\"] [male|female|child]
+   render text    <out> [\"English text.\"] [male|female|child]
+   render turkish <out> [\"Türkçe metin.\"] [male|female|child]
++  render russian <out> [\"Русский текст.\"] [male|female|child]
+   render finnish <out> [\"Suomenkielinen teksti.\"] [male|female|child]
+   render song    [outdir] [male|female|child]
+   render notes   <in.json> <out> [male|female|child] [--artic tracks.json] [--tele voice.tele]
+@@ -103,12 +106,14 @@
+     let ctx = Ctx { float };
+     let cmd: Vec<&str> = args.iter().take(2).map(String::as_str).collect();
+     match cmd.as_slice() {
++        ["stream"] => stream::run(),
+         ["render", kind, ..] => {
+             let rest = &args[2..];
+             match *kind {
+                 "speech" => render::speech(&ctx, rest),
+                 "text" => render::text(&ctx, rest),
+                 "turkish" => render::turkish(&ctx, rest),
++                "russian" => render::russian(&ctx, rest),
+                 "finnish" => render::finnish(&ctx, rest),
+                 "song" => render::song(&ctx, rest),
+                 "notes" => render::notes(&ctx, rest),
+--- a/crates/chimera-cli/src/render.rs
++++ b/crates/chimera-cli/src/render.rs
+@@ -204,24 +204,15 @@
+ }
+ 
+ /// Say phrases from any G2P the way `render text` does (see [`say`]).
+-fn say_phrases(phrases: &[Phrase], body_name: &str, english_speech: bool) -> Result<Spoken, String> {
++pub struct SpeechRender {
++    pub voice: HumanVoice,
++    pub plan: Plan,
++    pub total: usize,
++}
++
++pub fn prepare_speech(phrases: &[Phrase], body_name: &str, english_speech: bool) -> Result<SpeechRender, String> {
+     let b = body(body_name)?;
+     let f0 = text_f0(body_name);
+-    let shown: Vec<String> = phrases
+-        .iter()
+-        .map(|p| {
+-            let s: String = p
+-                .segments
+-                .iter()
+-                .map(|s| format!("{}{}", if s.stress == Some(1) { "ˈ" } else { "" }, s.ipa))
+-                .collect();
+-            s + if p.intonation == Intonation::Question {
+-                "?"
+-            } else {
+-                ""
+-            }
+-        })
+-        .collect();
+     let mut voice = HumanVoice::new(FS, b, 2);
+     voice.set_source(&SourcePatch::f0(f0));
+     let inputs: Vec<PhraseInput> = phrases
+@@ -244,6 +235,26 @@
+     );
+     voice.schedule(&plan.gestures);
+     let total = js_round(FS * (plan.end + 0.3)) as usize;
++    Ok(SpeechRender { voice, plan, total })
++}
++
++fn say_phrases(phrases: &[Phrase], body_name: &str, english_speech: bool) -> Result<Spoken, String> {
++    let SpeechRender { mut voice, plan, total } = prepare_speech(phrases, body_name, english_speech)?;
++    let shown: Vec<String> = phrases
++        .iter()
++        .map(|p| {
++            let s: String = p
++                .segments
++                .iter()
++                .map(|s| format!("{}{}", if s.stress == Some(1) { "ˈ" } else { "" }, s.ipa))
++                .collect();
++            s + if p.intonation == Intonation::Question {
++                "?"
++            } else {
++                ""
++            }
++        })
++        .collect();
+     let mut out = vec![0f32; total];
+     render_blocks(&mut voice, &mut out);
+     Ok(Spoken { out, plan, shown: shown.join(" | ") })
+@@ -266,6 +277,24 @@
+         fixed(s.out.len() as f64 / FS, 2),
+         fixed(ms, 0)
+     );
++    Ok(())
++}
++
++/// Russian prose through the speech planner with spoken vowel reduction and phrase intonation.
++pub fn russian(ctx: &Ctx, a: &[String]) -> Result<(), String> {
++    let text = arg(a, 1, "Привет! Как дела?");
++    let phrases = chimera::phonetics::russian::to_phrases(text);
++    if text.chars().any(|c| c.is_alphanumeric() && !chimera::phonetics::russian::is_letter(c)) {
++        return Err("render russian accepts Russian words; spell out numbers and foreign words".into());
++    }
++    if phrases.is_empty() || phrases.iter().all(|p| p.segments.is_empty()) {
++        return Err("no pronounceable Russian text".into());
++    }
++    let mut speech = say_phrases(&phrases, arg(a, 2, "male"), false)?;
++    chimera::phonetics::russian::quiet_p_lead(&speech.plan, FS, 0, &mut speech.out);
++    let file = wav_name(arg(a, 0, "out/russian"));
++    ctx.write_wav(&file, &speech.out)?;
++    println!("wrote {file}  {} s", fixed(speech.out.len() as f64 / FS, 2));
+     Ok(())
+ }
+ 
+--- /dev/null
++++ b/crates/chimera-cli/src/stream.rs
+@@ -0,0 +1,60 @@
++//! One stdin line requests one frame: [language, body, text] starts an utterance, an empty
++//! line pulls its next block. Each reply is a little-endian byte count followed by PCM16.
++use crate::render::{SpeechRender, prepare_speech};
++use crate::FS;
++use chimera::phonetics::{english::EnglishG2P, russian};
++use std::io::{self, BufRead, Read, Write};
++
++fn english() -> Result<EnglishG2P, String> {
++    let gz = include_bytes!("../../../public/data/cmudict.txt.gz");
++    let mut dictionary = String::new();
++    flate2::read::GzDecoder::new(&gz[..]).read_to_string(&mut dictionary).map_err(|e| e.to_string())?;
++    let mut engine = EnglishG2P::new();
++    engine.load_dict(&dictionary);
++    Ok(engine)
++}
++
++pub fn run() -> Result<(), String> {
++    let mut dictionary = None;
++    let mut active: Option<SpeechRender> = None;
++    let mut first = 0;
++    let mut ru = false;
++    let mut output = io::BufWriter::new(io::stdout().lock());
++    let mut pcm = [0f32; 4096];
++    for line in io::stdin().lock().lines() {
++        let line = line.map_err(|e| e.to_string())?;
++        if !line.is_empty() {
++            let (language, body, text): (String, String, String) =
++                serde_json::from_str(&line).map_err(|e| e.to_string())?;
++            if text.chars().count() > 1024 { return Err("speech fragment too long".into()); }
++            ru = language == "ru";
++            let phrases = match language.as_str() {
++                "ru" => russian::to_phrases(&text),
++                "en" => {
++                    if dictionary.is_none() { dictionary = Some(english()?); }
++                    dictionary.as_ref().unwrap().to_phrases(&text)
++                }
++                _ => return Err("unsupported speech language".into()),
++            };
++            first = 0;
++            active = if phrases.is_empty() { None } else { Some(prepare_speech(&phrases, &body, !ru)?) };
++        }
++        let count = active.as_ref().map_or(0, |s| (s.total - first).min(pcm.len()));
++        if count > 0 {
++            let speech = active.as_mut().unwrap();
++            let block = &mut pcm[..count];
++            for frames in block.chunks_mut(128) { speech.voice.render(frames); }
++            if ru { russian::quiet_p_lead(&speech.plan, FS, first, block); }
++            first += count;
++        } else {
++            active = None;
++        }
++        output.write_all(&((count * 2) as u32).to_le_bytes()).map_err(|e| e.to_string())?;
++        for sample in &pcm[..count] {
++            let value = (sample.clamp(-1.0, 1.0) * 32767.0).round() as i16;
++            output.write_all(&value.to_le_bytes()).map_err(|e| e.to_string())?;
++        }
++        output.flush().map_err(|e| e.to_string())?;
++    }
++    Ok(())
++}

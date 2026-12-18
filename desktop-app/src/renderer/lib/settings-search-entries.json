@@ -1,4 +1,6 @@
 [
+  { "section": "widgets", "key": "widgets.importZip" },
+  { "section": "widgets", "key": "widgets.exportZip", "relatedKeys": ["widgets.title", "widgets.exportInstalled"] },
   { "section": "autoConfirmation", "key": "autoConfirmation.title", "relatedKeys": ["autoConfirmation.description", "autoConfirmation.strictness", "autoConfirmation.override"] },
   { "section": "intuition", "key": "intuition.title", "relatedKeys": ["intuition.description", "intuition.history"] },
   {
@@ -17,6 +19,11 @@
     "section": "account",
     "key": "settings.account.timezone",
     "relatedKeys": ["settings.account.timezoneHelp"]
+  },
+  {
+    "section": "account",
+    "key": "settings.account.messageTime",
+    "relatedKeys": ["settings.account.messageTimeHelp"]
   },
   {
     "section": "limits",
@@ -75,6 +82,11 @@
   },
   {
     "section": "voice",
+    "key": "settings.voice.dictationWarmOnStartup",
+    "relatedKeys": ["settings.voice.dictationWarmOnStartupHelp"]
+  },
+  {
+    "section": "voice",
     "key": "settings.voice.synthesisTitle"
   },
   {
@@ -84,6 +96,11 @@
   {
     "section": "voice",
     "key": "settings.sections.voice"
+  },
+  {
+    "section": "voice",
+    "key": "settings.voice.warmOnStartup",
+    "relatedKeys": ["settings.voice.warmOnStartupHelp"]
   },
   {
     "section": "voice",
@@ -102,13 +119,44 @@
     "key": "settings.app.interfaceLanguage"
   },
   {
-    "section": "app",
+    "section": "themes",
+    "key": "settings.sections.themes"
+  },
+  {
+    "section": "themes",
+    "key": "appearance.title",
+    "relatedKeys": ["appearance.preview", "appearance.import", "appearance.export"]
+  },
+  {
+    "section": "shells",
+    "key": "themePackages.title",
+    "relatedKeys": ["themePackages.allow", "themePackages.help"]
+  },
+  {
+    "section": "shells",
+    "key": "themeEffects.title",
+    "relatedKeys": ["themeEffects.enabled", "themeEffects.soundEnabled", "themeEffects.musicEnabled", "themeEffects.intensity", "themeEffects.soundVolume", "themeEffects.musicVolume"]
+  },
+  {
+    "section": "themes",
     "key": "settings.app.theme",
     "relatedKeys": ["settings.app.themeSystem", "settings.app.themeLight", "settings.app.themeDark", "settings.app.themeSchedule", "settings.app.themeLightFrom", "settings.app.themeDarkFrom"]
   },
   {
     "section": "app",
     "key": "settings.app.zoom"
+  },
+  {
+    "section": "themes",
+    "sdkSection": "app",
+    "key": "settings.app.animations.modal",
+    "relatedKeys": ["settings.app.animations.title", "settings.app.animations.modalStandard", "settings.app.animations.modalEffect"]
+  },
+  {
+    "section": "themes",
+    "sdkSection": "app",
+    "key": "settings.app.animations.send",
+    "relatedKeys": ["settings.app.animations.title", "settings.app.animations.sendStandard", "settings.app.animations.sendEffect"]
   },
   {
     "section": "app",
@@ -160,6 +208,12 @@
   {
     "section": "memory",
     "key": "chat.memory.globalSettings.spaceLabel"
+  },
+  {
+    "section": "skills",
+    "key": "skills.import",
+    "relatedKeys": ["skills.help", "skills.folder"],
+    "relatedText": ["SKILL.md", "Claude", "Codex", "Agent Skills", "ZIP", "навыки"]
   },
   {
     "section": "macros",

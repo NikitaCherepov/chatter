@@ -1,9 +1,28 @@
+@use '../styles/motion';
 @use '../styles/appearance';
 .layout {
   display: flex;
   height: 100%;
   width: 100vw;
   position: relative;
+}
+
+.layout[data-shell-open='true'] > :not([data-appearance-shell]):not([aria-modal='true']) {
+  visibility: hidden;
+}
+.shellNavigation {
+  flex-shrink: 0; display: flex; gap: 8px;
+  padding: 8px 16px; border-bottom: 1px solid var(--border-light);
+  .roomTrigger {
+    flex-shrink: 1;
+    min-width: 0;
+    height: auto;
+    min-height: 36px;
+    color: var(--text-primary);
+    text-align: left;
+    white-space: normal;
+    svg { flex-shrink: 0; }
+  }
 }
 
 // ====== SIDEBAR ======
@@ -18,8 +37,12 @@
   overflow: hidden;
 }
 
-.sidebarCollapsed {
-  // Nothing — burger and avatar stay in place, overflow:hidden clips the rest
+// Clip the full-width list while the outer panel slides. Rows keep their measured sizes.
+.sidebarInner {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
 }
 
 .burgerBtn {
@@ -640,9 +663,12 @@
 }
 
 .roomTurnBar {
+  min-width: 0;
+  flex-wrap: wrap;
   min-height: 48px;
-  padding: calc(8px * var(--appearance-density, 1)) 10%;
-  border-top: 1px solid var(--border-light);
+  padding: calc(10px * var(--appearance-density, 1)) 6%;
+  border-bottom: 1px solid var(--border-light);
+  background: var(--bg-secondary);
   display: flex;
   align-items: center;
   gap: calc(12px * var(--appearance-density, 1));
@@ -651,9 +677,11 @@
 
 .roomTurnLabel { color: var(--text-muted); font-size: calc(11px * var(--appearance-ui-scale, 1)); white-space: nowrap; }
 .roomTurnParticipants,
-.roomRoundOrder { min-width: 0; display: flex; align-items: center; gap: calc(6px * var(--appearance-density, 1)); }
+.roomRoundOrder { flex: 1; overflow-x: auto; scrollbar-width: thin; min-width: 0; display: flex; align-items: center; gap: calc(6px * var(--appearance-density, 1)); }
 
 .roomTurnParticipant {
+  flex-shrink: 0;
+  white-space: nowrap;
   height: 30px;
   padding: 0 calc(9px * var(--appearance-density, 1)) 0 calc(5px * var(--appearance-density, 1));
   border: 1px solid var(--border-light);
@@ -678,7 +706,7 @@
   color: var(--text-muted);
   font-size: calc(11px * var(--appearance-ui-scale, 1));
 
-  span { display: inline-flex; align-items: center; gap: calc(4px * var(--appearance-density, 1)); white-space: nowrap; }
+  span { flex-shrink: 0; display: inline-flex; align-items: center; gap: calc(4px * var(--appearance-density, 1)); white-space: nowrap; }
 
   b {
     width: 18px;
@@ -1029,6 +1057,16 @@
 .sidebarVirtualRow {
   // Match the existing collapsed vertical margins, including empty row shells.
   margin: 3px 0;
+
+  // Reserve the title and timestamp line boxes until VirtualRow measures the chat.
+  &[data-virtual-row-placeholder] {
+    &::before, &::after {
+      display: block;
+      content: '\00a0';
+    }
+
+    &.sidebarVirtualRowUnread::before { min-height: 18px; }
+  }
 }
 
 .demoDraggableChat {
@@ -1058,6 +1096,7 @@
 }
 
 .demoFolderHeader {
+  user-select: none;
   width: 100%;
   height: 35px;
   display: flex;
@@ -1072,6 +1111,8 @@
   font-size: calc(12px * var(--appearance-ui-scale, 1));
   font-weight: 600;
   transition: background-color 0.1s, color 0.1s;
+
+  > svg { flex-shrink: 0; }
 
   &:hover {
     color: var(--text-primary);
@@ -1092,7 +1133,6 @@
 }
 
 .demoFolderChevron {
-  flex-shrink: 0;
   transition: transform 0.15s ease;
 }
 
@@ -1113,6 +1153,7 @@
 }
 
 .demoFolderRenameInput {
+  user-select: text;
   flex: 1;
   min-width: 0;
   height: 24px;
@@ -1170,9 +1211,13 @@
   flex-direction: column;
 }
 
+.chatItem, .sidebarVirtualRow[data-virtual-row-placeholder] {
+  padding-block: calc(12px * var(--appearance-density, 1));
+}
+
 .chatItem {
   position: relative;
-  padding: calc(12px * var(--appearance-density, 1)) calc(16px * var(--appearance-density, 1));
+  padding-left: calc(16px * var(--appearance-density, 1));
   padding-right: calc(42px * var(--appearance-density, 1));
   cursor: pointer;
   margin: 3px 10px;
@@ -1313,6 +1358,19 @@
   min-width: 160px;
 }
 
+.chatActionsMenu {
+  --menu-width: min(calc(240px * var(--appearance-ui-scale, 1)), 100vw - 16px);
+  width: var(--menu-width);
+  min-width: 0;
+  max-height: calc(100dvh - 56px); // Leave room for the title bar and edge gaps.
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  left: clamp(8px, var(--menu-x), 100vw - var(--menu-width) - 8px);
+  top: var(--menu-y);
+  // Follow the animated height only when the menu reaches the bottom edge.
+  transform: translateY(min(0px, 100dvh - var(--menu-y) - 100% - 8px));
+}
+
 .contextMenuItem {
   display: flex;
   align-items: center;
@@ -1350,7 +1408,7 @@
 
 .demoMoveMenuChevron {
   margin-left: auto;
-  transition: transform 0.15s;
+  @media (prefers-reduced-motion: no-preference) { transition: transform 0.15s; }
 }
 
 .demoMoveMenuChevronOpen {
@@ -1358,6 +1416,9 @@
 }
 
 .demoMoveMenuOptions {
+  max-height: min(30dvh, 240px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   margin: 2px 8px 5px 30px;
   padding-left: calc(7px * var(--appearance-density, 1));
   border-left: 1px solid var(--border-light);
@@ -1366,6 +1427,7 @@
   gap: calc(1px * var(--appearance-density, 1));
 
   button {
+    flex-shrink: 0;
     min-width: 0;
     width: 100%;
     display: flex;
@@ -1399,10 +1461,13 @@
   color: var(--accent) !important;
 }
 
+.chatItemTitle, .sidebarVirtualRow[data-virtual-row-placeholder]::before {
+  font-size: calc(13px * var(--appearance-ui-scale, 1));
+}
+
 .chatItemTitle {
   flex: 1;
   min-width: 0;
-  font-size: calc(13px * var(--appearance-ui-scale, 1));
   font-weight: 500;
   color: var(--text-primary);
   overflow: hidden;
@@ -1410,7 +1475,7 @@
   white-space: nowrap;
 }
 
-.chatItemTime {
+.chatItemTime, .sidebarVirtualRow[data-virtual-row-placeholder]::after {
   font-size: calc(11px * var(--appearance-ui-scale, 1));
   color: var(--text-muted);
   margin-top: 4px;
@@ -1509,6 +1574,7 @@
 // ====== MAIN ======
 
 .main {
+  container: conversation / inline-size;
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -1520,6 +1586,9 @@
 .emptyState {
   position: relative;
   flex: 1;
+  min-width: 0; min-height: 0;
+  padding: 16px; overflow: auto;
+  &:has(.emptyToolsTrigger) { padding-top: 48px; }
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1527,19 +1596,15 @@
   gap: calc(16px * var(--appearance-density, 1));
 }
 
-.emptyStateText {
-  color: var(--text-hint);
-  font-size: calc(14px * var(--appearance-ui-scale, 1));
-}
-
 // ====== TOP BAR (model selector) ======
 
 .chatTopBar {
+  --widget-panel-inset: calc(18px * var(--appearance-density, 1));
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(100px, 220px) auto;
   align-items: center;
   gap: calc(16px * var(--appearance-density, 1));
-  padding: calc(18px * var(--appearance-density, 1)) 6%;
+  padding: var(--widget-panel-inset) 6%;
   border-bottom: 1px solid var(--border-light);
   flex-shrink: 0;
 }
@@ -1561,6 +1626,7 @@
 .modelSettings {
   grid-column: 2;
   grid-row: 1;
+  align-self: stretch;
   min-width: 0;
 }
 
@@ -1602,6 +1668,7 @@
 .chatTopActions {
   grid-column: 3;
   grid-row: 1;
+  align-self: stretch;
   display: flex;
   align-items: center;
   justify-content: flex-end;
@@ -1611,13 +1678,20 @@
   .chatFindTrigger { margin-left: 0; }
 }
 
-.chatTopBarCompact {
-  padding: calc(12px * var(--appearance-density, 1)) calc(16px * var(--appearance-density, 1));
-  gap: calc(10px * var(--appearance-density, 1));
-  grid-template-columns: minmax(0, 1fr) minmax(100px, 180px) auto;
-  .chatTopActions { gap: calc(2px * var(--appearance-density, 1)); margin-left: 0; }
-  .roomTriggerText, .contextTokensCompact { display: none; }
-  .roomAvatar:nth-child(n + 3) { display: none; }
+@container conversation (width < 850px) {
+  .chatTopBar + .roomTurnBar {
+    padding-inline: calc(16px * var(--appearance-density, 1));
+  }
+
+  .chatTopBar {
+    --widget-panel-inset: calc(12px * var(--appearance-density, 1));
+    padding: var(--widget-panel-inset) calc(16px * var(--appearance-density, 1));
+    gap: calc(10px * var(--appearance-density, 1));
+    grid-template-columns: minmax(0, 1fr) minmax(100px, 180px) auto;
+    .chatTopActions { gap: calc(2px * var(--appearance-density, 1)); margin-left: 0; }
+    .roomTriggerText, .contextTokensCompact { display: none; }
+    .roomAvatar:nth-child(n + 3) { display: none; }
+  }
 }
 
 .contextCacheTokens {
@@ -1635,6 +1709,12 @@
   gap: calc(6px * var(--appearance-density, 1));
   margin-left: 12px;
   min-width: 0;
+
+  // Reserve the same space for inherited and explicit values while dragging.
+  &[data-inheritable] {
+    > div { width: 100%; min-width: 0; }
+    input + span { width: 10.5em; min-width: 0; white-space: normal; }
+  }
 }
 
 .reasoningSlider {
@@ -1687,6 +1767,19 @@
 }
 
 // ====== MESSAGES ======
+.messageViewport {
+  display: contents;
+  &:has(> [data-video-wallpaper]) {
+    position: relative;
+    isolation: isolate;
+    flex: 1;
+    min-height: 0;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    > .messages { background-color: transparent; }
+  }
+}
 
 // The chat backdrop can have a different tone from the surrounding application.
 :global([data-appearance]) .messages {
@@ -1757,9 +1850,10 @@
 .layout[data-layout-column='reading'] { --chat-layout-column: 820px; }
 .layout[data-layout-column='wide'] { --chat-layout-inset: 6%; }
 
-.layout[data-layout-density='compact'] {
-  .chatItem { padding-block: calc(6px * var(--appearance-density, 1)); margin-block: 1px; }
-  .chatItemTime { margin-top: 2px; }
+:global(body):has(.layout[data-layout-density='compact']) {
+  .chatItem { margin-block: 1px; }
+  .chatItem, .sidebarVirtualRow[data-virtual-row-placeholder] { padding-block: calc(6px * var(--appearance-density, 1)); }
+  .chatItemTime, .sidebarVirtualRow[data-virtual-row-placeholder]::after { margin-top: 2px; }
 }
 
 .layout[data-layout-messages='bubbles'] .messageGroupAssistant {
@@ -1774,10 +1868,17 @@
 }
 
 .emptyToolsTrigger { position: absolute; top: 12px; right: 16px; }
+[data-chat-windows][data-split='true'] {
+  .emptyState { padding-block-start: 44px; }
+  .emptyToolsTrigger { right: 48px; }
+}
 
 @media (max-width: 1100px) {
   .layout[data-layout-custom='true'] {
-    .sidebar:not(.sidebarCollapsed) { max-width: 34vw; }
+    .sidebar:not([data-chat-library]) {
+      max-width: 34vw;
+      .sidebarInner { max-width: calc(34vw - 1px); }
+    }
     .roomPanel,
     [data-tools-panel-open='true'],
     [data-tools-panel-overlay] {
@@ -1939,6 +2040,123 @@
   min-width: 0;
 }
 
+.followupAction {
+  color: var(--text-muted);
+  flex: none;
+  padding: 0;
+  font: inherit;
+  &:enabled:hover, &:focus-visible { color: var(--accent-icon); }
+  &[data-icon='hangUp']:is(:enabled:hover, :focus-visible) {
+    color: color-mix(in srgb, var(--color-error) 78%, var(--text-muted));
+  }
+  &:focus-visible { outline: 2px solid var(--accent-icon); outline-offset: -2px; }
+  &:disabled { opacity: .45; cursor: default; }
+}
+
+.followupQueue {
+  order: -2;
+  flex: 1 0 100%;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+  min-width: 0;
+  min-height: 0;
+  padding-bottom: calc(6px * var(--appearance-density, 1));
+  border-bottom: 1px solid var(--border-light);
+}
+
+.followupQueueTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  color: var(--text-muted);
+  font-size: calc(12px * var(--appearance-ui-scale, 1));
+}
+
+.followupQueueList {
+  width: fit-content;
+  max-width: 100%;
+  max-height: min(28vh, 220px);
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+}
+
+.followupQueueItem {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 4px 10px;
+  & + & { margin-top: 4px; }
+}
+
+.followupEditor {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 5px 8px;
+  border: 1px solid var(--border-input);
+  border-radius: var(--appearance-radius, 6px);
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font: inherit;
+  resize: vertical;
+  &:focus-visible { outline: 1px solid var(--accent-icon); outline-offset: -1px; }
+}
+
+.followupQueueText {
+  padding-block: 5px;
+  line-height: 20px;
+  color: var(--text-primary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.followupQueueActions {
+  display: flex;
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.followupEditNotice {
+  grid-column: 1 / -1;
+  color: var(--text-secondary);
+  font-size: .85em;
+}
+
+.followupQueueList:has(.followupEditor) { width: min(100%, 54ch); }
+
+.followupComposeActions {
+  display: flex;
+  align-items: center;
+  order: 2;
+  padding: 2px;
+  border: 1px solid var(--border-input);
+  border-radius: var(--appearance-radius, 9px);
+}
+
+.followupLabeledAction {
+  width: auto;
+  gap: 6px;
+  padding-inline: 8px;
+  font-size: calc(13px * var(--appearance-ui-scale, 1));
+  color: var(--text-secondary);
+}
+
+@container composer (max-width: 440px) {
+  .followupLabeledAction { width: 30px; padding: 0; }
+  .followupLabeledAction span { display: none; }
+}
+
+@container composer (max-width: 340px) {
+  .followupQueue { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .followupQueueTitle { min-height: 22px; }
+}
+
 .playBtn {
   width: 18px;
   height: 18px;
@@ -1958,6 +2176,8 @@
     color: var(--accent-icon);
     background-color: var(--bg-modal-hover);
   }
+
+  &:disabled { opacity: .4; cursor: default; }
 
   &Playing {
     color: var(--accent-icon);
@@ -2316,7 +2536,6 @@
   font-family: var(--appearance-message-font, inherit);
   font-size: var(--appearance-message-size, 14px);
   line-height: var(--appearance-line-height, 1.6);
-  color: var(--text-body);
   word-break: break-word;
 }
 
@@ -2326,6 +2545,7 @@
 }
 
 .editWrap {
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: calc(8px * var(--appearance-density, 1));
@@ -2333,7 +2553,8 @@
 
 .editTextarea {
   width: 100%;
-  min-height: unset;
+  field-sizing: content;
+  min-height: calc(2lh + 16px * var(--appearance-density, 1) + 2px);
   max-height: 400px;
   overflow-y: auto;
   resize: vertical;
@@ -2354,7 +2575,14 @@
 
 .editActions {
   display: flex;
+  flex-wrap: wrap;
   gap: calc(8px * var(--appearance-density, 1));
+}
+
+.editActions > button {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
 .editSaveBtn {
@@ -2399,19 +2627,15 @@
   height: 7px;
   border-radius: 50%;
   background-color: var(--text-hint);
-  animation: pulse 1.4s infinite ease-in-out both;
 
-  &:nth-child(1) { animation-delay: 0s; }
-  &:nth-child(2) { animation-delay: 0.2s; }
-  &:nth-child(3) { animation-delay: 0.4s; }
+  @media (prefers-reduced-motion: no-preference) {
+    animation: typingWave 1.35s ease-in-out infinite;
+    &:nth-child(2) { animation-delay: 120ms; }
+    &:nth-child(3) { animation-delay: 240ms; }
+  }
 }
 
-.typingDotsStreaming .dot {
-  background-color: var(--accent-icon);
-  animation-name: dotBounce;
-  animation-duration: 1s;
-  animation-timing-function: ease-in-out;
-}
+.typingDotsStreaming .dot { background-color: var(--accent-icon); }
 
 .streamingLabel {
   font-size: calc(12px * var(--appearance-ui-scale, 1));
@@ -2419,20 +2643,14 @@
   font-style: italic;
 }
 
-@keyframes dotBounce {
-  0%, 80%, 100% {
-    transform: translateY(0);
-    opacity: 0.5;
-  }
-  40% {
-    transform: translateY(-4px);
-    opacity: 1;
-  }
+@keyframes typingWave {
+  0%, 62%, 100% { translate: 0 0; opacity: .48; }
+  31% { translate: 0 -2px; opacity: 1; }
 }
 
 // Плавное появление текста при стриминге
 .bubbleTextStreaming {
-  animation: textFadeIn 0.15s ease-out;
+  @media (prefers-reduced-motion: no-preference) { animation: textFadeIn 0.15s ease-out; }
 }
 
 @keyframes textFadeIn {
@@ -2509,6 +2727,7 @@
 }
 
 .inputArea {
+  &:has(.followupQueue, .followupComposeActions) { container: composer / inline-size; }
   position: relative;
   border: 1px solid var(--border-input);
   border-radius: var(--appearance-radius, 16px);
@@ -2524,24 +2743,26 @@
   &:focus-within { border-color: var(--accent-icon); }
   & > :not(.composerInputSlot) { margin-bottom: 0; }
   .composerInputSlot { order: -1; flex: 1 0 100%; }
-  .textarea { padding: calc(2px * var(--appearance-density, 1)) 0 calc(4px * var(--appearance-density, 1)); border: 0; background: transparent; min-height: 32px; }
-  .sendIcon, .sendIconDisabled {
-    order: 2;
+  .textarea, .voicePartial { min-height: 32px; padding: calc(2px * var(--appearance-density, 1)) 0 calc(4px * var(--appearance-density, 1)); }
+  .textarea { border: 0; background: transparent; }
+  .sendIcon {
+    order: 3;
     margin-left: 0;
     width: 38px;
     height: 38px;
     padding: calc(9px * var(--appearance-density, 1));
     border-radius: var(--appearance-radius, 12px);
     background: var(--accent);
-    stroke: var(--accent-contrast);
+    color: var(--accent-contrast);
   }
-  .sendIcon[stroke='none'] { stroke: none; fill: var(--accent-contrast); }
   .micIcon, .micIconRecording, .micIconTranscribing { order: 1; margin-left: auto; }
+  .conversationIcon { order: 2; margin-left: 0; }
 }
 
 .contextTokensCompact {
   margin-left: 0;
   display: inline-flex;
+  align-self: stretch;
   align-items: center;
   gap: calc(4px * var(--appearance-density, 1));
   min-height: 30px;
@@ -2555,7 +2776,7 @@
   user-select: none;
   cursor: help;
   flex-shrink: 0;
-  .contextTokensValue { color: inherit; font-weight: 400; }
+  .contextTokensValue { color: inherit; font-weight: 400; min-inline-size: 8ch; text-align: end; font-variant-numeric: tabular-nums; }
 }
 
 .contextTokensValue,
@@ -2571,12 +2792,7 @@
   color: var(--text-muted);
 }
 
-.inputIcon {
-  width: 20px;
-  height: 20px;
-  flex-shrink: 0;
-  margin-bottom: 10px;
-}
+.inputIcon, .micIcon, .conversationIcon { @include motion.composer-icon; }
 
 // ── Dice Roll Mode (d20) ──
 .diceRoll {
@@ -2664,12 +2880,9 @@
   border: 1px solid var(--border-input);
   background-color: var(--bg-input);
   color: var(--text-body);
-  font-size: calc(14px * var(--appearance-ui-scale, 1));
   resize: none;
   outline: none;
   min-height: 42px;
-  max-height: 120px;
-  line-height: 1.5;
 
   &::placeholder {
     color: var(--text-hint);
@@ -2688,16 +2901,63 @@
   position: relative;
   flex: 1;
   min-width: 0;
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
 
-  .textarea {
+  .textarea, .voicePartial {
     width: 100%;
+    font-size: calc(14px * var(--appearance-ui-scale, 1));
+    line-height: 1.5;
+  }
+
+  .textarea { grid-area: 1 / 1; field-sizing: content; max-height: 120px; }
+  // During exit only the pointer remains visible, anchored to the bottom of the composer.
+  &:not([data-preview]) .voicePartial { position: absolute; bottom: 0; visibility: hidden; }
+  &[data-preview] .textarea:placeholder-shown {
+    caret-color: transparent;
+    &::placeholder { color: transparent; }
+    & + .voicePartial { grid-area: 1 / 1; }
+  }
+}
+
+// Keep the newest words visible even when the composer changes width.
+.voicePartial > span:first-child, .conversationCaption output {
+  display: block;
+  align-self: start;
+  align-content: unsafe end;
+  max-height: 5lh;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.voicePartial {
+  @include motion.reveal(2px);
+  align-self: start;
+  color: var(--text-secondary);
+  pointer-events: none;
+  // Clip older lines above the preview, leaving room below for the pointer.
+  clip-path: inset(0 -16px -28px) content-box;
+}
+
+.voicePointer {
+  position: absolute;
+  left: 0;
+  margin-block-start: 1lh;
+  margin-inline-start: -10px;
+  visibility: visible;
+  color: var(--accent-icon);
+
+  svg {
+    display: block;
+    rotate: 32deg;
+    fill: currentColor;
+    stroke-width: 2;
   }
 }
 
 .composerDropTarget {
   position: absolute;
-  inset: 0;
+  inset: 4px;
   z-index: 2;
   padding: calc(10px * var(--appearance-density, 1)) calc(16px * var(--appearance-density, 1));
   border: 1px dashed var(--accent);
@@ -2711,12 +2971,11 @@
   font-size: calc(14px * var(--appearance-ui-scale, 1));
   font-weight: 500;
   cursor: copy;
-  animation: composerDropAppear 0.12s ease-out;
-}
-
-@keyframes composerDropAppear {
-  from { opacity: 0.4; }
-  to { opacity: 1; }
+  pointer-events: none;
+  text-align: center;
+  background: linear-gradient(color-mix(in srgb, var(--accent-icon) 9%, transparent) 0 0), var(--bg-primary);
+  @include motion.reveal(0, .985);
+  svg { flex-shrink: 0; @include motion.reveal(-6px); }
 }
 
 .sendIcon {
@@ -2724,28 +2983,54 @@
   height: 20px;
   flex-shrink: 0;
   margin-bottom: 10px;
+  border: 0;
+  display: grid;
+  place-items: center;
   cursor: pointer;
-  transition: opacity 0.15s;
+  transition: opacity 150ms, background-color 120ms;
+  &:enabled:is(:hover, :focus-visible) {
+    background-color: color-mix(in srgb, var(--accent) 90%, var(--accent-contrast));
+  }
 
-  &Disabled {
-    composes: sendIcon;
+  svg { width: 100%; height: 100%; }
+  &:disabled {
     cursor: default;
     opacity: 0.35;
   }
 }
 
-.micIcon {
-  width: 20px;
-  height: 20px;
-  flex-shrink: 0;
-  margin-bottom: 10px;
-  margin-left: 8px;
-  cursor: pointer;
-  transition: opacity 0.15s;
+.conversationBar {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm, 8px);
+  flex: 1 1 100%;
+  min-width: 0;
+  color: var(--text-primary);
+}
 
-  &:hover {
-    opacity: 0.7;
+.conversationMeter {
+  flex: none;
+  color: var(--accent-icon);
+  path {
+    vector-effect: non-scaling-stroke;
+    transform-origin: center;
+    transform: scaleY(calc(.2 + .8 * var(--mic-level, 0)));
+    @media (prefers-reduced-motion: no-preference) {
+      transition: transform 85ms ease-out;
+      &:nth-child(2) { transition-duration: 135ms; }
+      &:nth-child(3) { transition-duration: 185ms; }
+    }
   }
+}
+
+.conversationCaption {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+  @media (prefers-reduced-motion: no-preference) { transition: opacity 130ms ease-out; }
+  strong { font-weight: 600; }
+  output { color: var(--text-muted); overflow: hidden; }
 }
 
 .micIconRecording {
@@ -3323,11 +3608,11 @@
 }
 
 .sidebarNewChat {
-  display: flex;
+  display: grid;
+  grid-template-columns: min(100%, 14px + 22px * var(--appearance-density, 1)) minmax(0, 1fr);
   align-items: center;
-  gap: calc(10px * var(--appearance-density, 1));
-  margin: 0 16px 14px;
-  padding: calc(10px * var(--appearance-density, 1)) calc(12px * var(--appearance-density, 1));
+  margin: 0 min(16px, 20%) 14px;
+  padding: calc(10px * var(--appearance-density, 1)) 0;
   border: 1px solid var(--border-light);
   border-radius: var(--appearance-radius, 8px);
   background: var(--bg-primary);
@@ -3336,7 +3621,19 @@
   font-size: calc(13px * var(--appearance-ui-scale, 1));
   text-align: left;
   cursor: pointer;
-  &:hover { background: var(--bg-modal-hover); }
+  svg { justify-self: center; }
+  span {
+    white-space: nowrap;
+    overflow: hidden;
+    @media (prefers-reduced-motion: no-preference) { transition: opacity 120ms ease-out; }
+  }
+  .sidebarCollapsed & {
+    background: transparent;
+    border-color: transparent;
+    color: var(--text-secondary);
+    span { opacity: 0; }
+  }
+  &:is(:hover, :focus-visible) { background: var(--bg-modal-hover); }
 }
 
 .searchInput { background: transparent; border-color: transparent; }
@@ -3344,11 +3641,11 @@
 .demoFolder { border-bottom: 0; }
 .demoFolderHeader { width: calc(100% - 20px); margin: 2px 10px; border-radius: var(--appearance-radius, 8px); padding-left: calc(6px * var(--appearance-density, 1)); padding-right: calc(6px * var(--appearance-density, 1)); }
 .chatItemActive .chatItemTitle { font-weight: 600; }
-.sidebarCollapsed .chatItem { margin-left: 0; margin-right: 0; }
 
 .chatTopActions {
   gap: calc(6px * var(--appearance-density, 1));
   .chatFindTrigger, .roomTriggerEmpty, > div > button {
+    transition: color 120ms, background-color 120ms, border-color 120ms;
     width: 34px;
     height: 34px;
     flex-basis: 34px;
@@ -3395,7 +3692,9 @@
   summary { cursor: pointer; padding-bottom: calc(4px * var(--appearance-density, 1)); overflow-wrap: anywhere; }
 }
 .composerWrap { margin: 12px 0 16px; flex-shrink: 0; min-width: 0; }
-.composerWrapCompact { margin: 10px 0 12px; }
+@container conversation (width < 640px) {
+  .composerWrap { margin: 10px 0 12px; }
+}
 .composerFootnote {
   display: flex;
   justify-content: space-between;
@@ -3408,13 +3707,36 @@
 }
 
 .modelSettings {
-  .modelControls { display: flex; flex-direction: column; align-items: stretch; gap: calc(16px * var(--appearance-density, 1)); }
+  .modelControls { display: flex; flex-flow: column nowrap; align-items: stretch; gap: 0; }
   .modelLabel { display: none; }
   .modelSelector { display: block; width: 100%; }
   .modelSelectWrap { width: 100%; max-width: none; }
-  .reasoningControl { margin: 0; padding-top: calc(14px * var(--appearance-density, 1)); border-top: 1px solid var(--border-light); }
+  .reasoningControl { margin: calc(16px * var(--appearance-density, 1)) 0 0; padding-top: calc(14px * var(--appearance-density, 1)); border-top: 1px solid var(--border-light); }
 }
 .chatTopBar { position: relative; z-index: 40; }
+
+[data-chat-pane][data-short='true'] {
+  .composerFootnote { display: none; }
+  .chatTopBar { --widget-panel-inset: 7px; }
+}
+@container conversation (width < 550px) {
+  [data-chat-windows][data-split='true'] .chatTopBar {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 5px;
+    padding: 7px 10px;
+    .headerIdentity { grid-column: 1 / -1; }
+    .chatTitle { font-size: calc(14px * var(--appearance-ui-scale, 1)); }
+    .modelSettings { grid-column: 1; grid-row: 2; }
+    .chatTopActions {
+      grid-column: 2;
+      grid-row: 2;
+      .chatFindTrigger, .roomTriggerEmpty, > div > button {
+        width: 26px;
+        flex-basis: 26px;
+      }
+    }
+  }
+}
 
 .chatDateHeading {
   display: flex;
@@ -3450,6 +3772,8 @@
 .assistantName { color: var(--text-body); font-size: calc(13px * var(--appearance-ui-scale, 1)); font-weight: 600; }
 
 .answerToolbar {
+  .playBtn { width: 22px; height: 22px; }
+  .playBtn > svg { width: 14px; height: 14px; }
   position: relative;
   display: flex;
   align-items: center;
@@ -3502,7 +3826,7 @@
   background: var(--border-light);
   > span { display: block; height: 100%; border-radius: inherit; background: var(--accent-icon); }
 }
-.contextCachePercent { font-variant-numeric: tabular-nums; }
+.contextCachePercent { inline-size: calc(3ch + 1em); text-align: end; font-variant-numeric: tabular-nums; }
 
 .composerWithConfirmations {
   min-width: 0;
@@ -3522,7 +3846,8 @@
 }
 
 :global([data-appearance-panels]) {
-  .sidebar, .roomPanel, .chatTopBar { @include appearance.scope(panel); background-color: var(--bg-secondary); }
+  .sidebar, .chatActionsMenu, .roomPanel, .chatTopBar { @include appearance.scope(panel); background-color: var(--bg-secondary); }
+  .demoChatDragOverlay, .roomParticipantCardOverlay { @include appearance.scope(panel); }
   .composerWrap { @include appearance.scope(panel); }
 }
 
@@ -3558,4 +3883,82 @@
   .composerWithConfirmations { @include appearance.material(composer); border-radius: var(--material-composer-radius); }
   .composerWithConfirmations .inputArea { background: transparent; }
   .composerReview > section { background: transparent; }
+}
+
+.roomCommandDescription { color: var(--text-secondary); font-size: calc(12px * var(--appearance-ui-scale, 1)); margin: 0 0 8px; overflow-wrap: anywhere; }
+
+// Inline widgets share the existing first header cell; no additional chat row.
+.headerIdentity {
+  grid-column: 1;
+  grid-row: 1;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  align-self: stretch;
+
+  &:has([data-dock-active='true']) {
+    gap: calc(16px * var(--appearance-density, 1));
+    // Keep the dock's coordinate space independent of the current chat title.
+    > :first-child { flex: 0 0 min(50%, 19em); }
+  }
+}
+// The header controls and inline widgets share the same grid row height.
+.headerWidgetSpace {
+  flex: 1;
+  min-width: 0;
+  align-self: stretch;
+}
+
+.interruptedMessage {
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+  line-height: 1.45;
+  border-inline-start: 2px solid var(--border-color);
+  padding-inline-start: 10px;
+  margin-block: 4px 8px;
+}
+
+// Navigation and commands. Don't animate mounting virtualized history rows.
+.chatItemActive:not(.demoChatDragOverlay) { @include motion.indicator; }
+.chatTitle { @include motion.reveal(3px); }
+.contextMenu { @include motion.popover(top left); }
+.regenHintPopup { @include motion.popover(bottom left, 3px); }
+.roomParticipantContextMenu { @include motion.popover(top right); }
+.roomPromptPicker { @include motion.popover(bottom center, 3px); }
+.sidebarNewChat { @include motion.press; }
+.searchIcon { transition: stroke 140ms; }
+.searchContainer:focus-within .searchIcon { stroke: var(--accent-icon); }
+.burgerBtn, .newChatBtn, .sidebarActionBtn, .iconBtn, .chatFindTrigger,
+.chatFindButton, .roomTriggerEmpty, .playBtn, .messageVariantButton,
+.msgKebabBtn, .sendIcon { @include motion.icon; }
+.roomActionButton { @include motion.press; }
+
+.inputArea {
+  outline: 3px solid transparent;
+  transition: border-color 150ms, outline-color 160ms;
+  &:has(.textarea:focus) { outline-color: color-mix(in srgb, var(--accent-icon) 12%, transparent); }
+}
+.contextCacheTrack > span { @include motion.meter; }
+.imagePreviewItem, .docPreviewItem, .followupQueueItem { @include motion.reveal(4px, .99); }
+.imagePreviewRemove { @include motion.press; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .gearIcon { transition: rotate 260ms motion.$settle; }
+  .userInfo:is(:hover, :focus-visible) .gearIcon { rotate: 45deg; }
+  .sidebarNewChat { transition-property: background-color, color, border-color, scale; }
+  .sidebarNewChat > svg { transition: rotate 240ms motion.$settle; }
+  .sidebarNewChat:is(:hover, :focus-visible) > svg { rotate: 90deg; }
+  .answerToolbar:not(.answerToolbarVisible) > button {
+    transition: translate 150ms motion.$settle, color 100ms, background-color 100ms;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .messageGroup:not(:hover, :focus-within) .answerToolbar:not(.answerToolbarVisible, :has(details[open])) > button {
+      translate: 0 3px;
+    }
+  }
+}
+
+.main:has(> [data-send-flight]) {
+  .textarea::placeholder { color: transparent; }
+  .conversationCaption { opacity: 0; transition: none; }
 }

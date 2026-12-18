@@ -1,3 +1,6 @@
+import { useChatWindow } from '../lib/chat-window-context';
+import { Loader } from './Loader';
+import { MessageCopyButton } from './MessageCopyButton';
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
@@ -16,11 +19,11 @@ export function MessageDiagram({ source, closed }: { source: string; closed: boo
 
 function Diagram({ source, diagram }: { source: string; diagram: DiagramData }) {
   const { t } = useTranslation();
+  const window = useChatWindow(), { document } = window;
   const [layout, setLayout] = useState<DiagramLayout | null>(null);
   const [failed, setFailed] = useState(false);
   const [code, setCode] = useState(false);
   const [expanded, setExpanded] = useState(false);
-  const [copied, setCopied] = useState(false);
   const root = useRef<HTMLElement>(null), dialog = useRef<HTMLDivElement>(null);
   const expandButton = useRef<HTMLButtonElement>(null), closeButton = useRef<HTMLButtonElement>(null);
   const title = diagram.title || t(`diagram.${diagram.type}`);
@@ -63,12 +66,12 @@ function Diagram({ source, diagram }: { source: string; diagram: DiagramData }) 
     return () => { document.body.style.overflow = overflow; window.removeEventListener('keydown', keydown, true); expandButton.current?.focus({ preventScroll: true }); };
   }, [expanded]);
   const picture = (large = false) => layout ? <DiagramCanvas diagram={diagram} layout={layout} large={large} />
-    : <p role={failed ? 'alert' : 'status'}>{t(failed ? 'diagram.failed' : 'diagram.loading')}</p>;
+    : failed ? <p role="alert">{t('diagram.failed')}</p> : <Loader>{t('diagram.loading')}</Loader>;
   return <>
     <section className={s.card} ref={root} data-message-diagram>
       <div className={s.toolbar}><strong>{title}</strong><div>
         <button type="button" onClick={() => setCode(v => !v)}>{t(code ? 'diagram.preview' : 'diagram.code')}</button>
-        <button type="button" onClick={() => { void navigator.clipboard.writeText(source).then(() => setCopied(true)).catch(() => {}); }}>{t(copied ? 'diagram.copied' : 'common.copy')}</button>
+        <MessageCopyButton text={source} />
         <button ref={expandButton} type="button" disabled={!layout} onClick={() => setExpanded(true)}>{t('diagram.expand')}</button>
       </div></div>
       {code || failed ? <pre><code>{source}</code></pre> : picture()}

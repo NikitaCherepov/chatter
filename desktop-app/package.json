@@ -4,15 +4,23 @@
   "license": "AGPL-3.0-only",
   "private": true,
   "main": "dist/main/main.js",
+  "engines": {
+    "node": ">=22.13.0"
+  },
   "scripts": {
-    "dev": "concurrently \"npm run dev:vite\" \"npm run dev:electron\"",
+    "dev": "concurrently --kill-others-on-fail \"npm run dev:vite\" \"npm run dev:electron\"",
     "dev:vite": "vite",
-    "dev:electron": "npm run build:interactive && node scripts/ensure-dev-cookie-encryption.cjs && tsc -p tsconfig.main.json && electron .",
-    "build:interactive": "vite build --config vite.interactive.config.ts",
-    "build": "tsc -p tsconfig.main.json && vite build && npm run build:interactive",
-    "build:win": "npm run build && electron-builder --win",
-    "build:mac": "npm run build && electron-builder --mac",
-    "build:linux": "npm run build && electron-builder --linux",
+    "dev:electron": "npm run gigaam:prepare && npm run build:interactive && node scripts/ensure-dev-cookie-encryption.cjs && tsc -p tsconfig.main.json && electron .",
+    "build:sdk": "node scripts/generate-settings-sdk.cjs",
+    "build:theme-libraries": "node scripts/build-theme-libraries.cjs",
+    "build:interactive": "npm run build:sdk && vite build --config vite.interactive.config.mts && npm run build:theme-libraries",
+    "build": "npm run build:sdk && tsc -p tsconfig.main.json && vite build && npm run build:interactive",
+    "chimera:prepare": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/prepare-chimera.ps1",
+    "gigaam:prepare": "node scripts/prepare-gigaam.cjs",
+    "resources:prepare": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/prepare-release-resources.ps1",
+    "build:win": "npm run resources:prepare && npm run chimera:prepare && npm run build && electron-builder --win",
+    "build:mac": "npm run gigaam:prepare && npm run build && electron-builder --mac",
+    "build:linux": "npm run gigaam:prepare && npm run build && electron-builder --linux",
     "voices:download": "powershell -ExecutionPolicy Bypass -File scripts/download-default-piper-voices.ps1",
     "i18n:translate": "node ../scripts/translate-i18n.mjs --locales desktop-app/src/renderer/i18n/locales --languages desktop-app/src/renderer/i18n/languages.ts --env .env.i18n",
     "i18n:translate:all": "node ../scripts/translate-i18n.mjs --locales desktop-app/src/renderer/i18n/locales --languages desktop-app/src/renderer/i18n/languages.ts --env .env.i18n --all"
@@ -20,61 +28,74 @@
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
     "@dnd-kit/modifiers": "^9.0.0",
+    "@dnd-kit/sortable": "10.0.0",
     "@dnd-kit/utilities": "^3.2.2",
+    "@echogarden/espeak-ng-emscripten": "0.3.5",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@nut-tree-fork/nut-js": "^4.2.6",
-    "@radix-ui/react-tooltip": "^1.2.16",
-    "@react-three/drei": "^9.122.0",
-    "@react-three/fiber": "^8.18.0",
-    "@tanstack/react-query": "^5.102.8",
+    "@pipedog/espeak-ng": "0.11.0",
+    "@radix-ui/react-tooltip": "^1.4.4",
+    "@react-three/drei": "^10.7.9",
+    "@react-three/fiber": "^9.8.2",
+    "@tanstack/react-query": "^5.108.7",
     "@types/diff": "^7.0.2",
-    "@types/three": "^0.170.0",
+    "@types/three": "^0.187.0",
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/xterm": "^6.0.0",
     "diff": "^9.0.0",
-    "docx": "^9.7.1",
-    "dompurify": "^3.4.14",
-    "dotenv": "^17.4.2",
-    "electron-updater": "^6.8.9",
-    "elkjs": "0.12.0",
+    "docx": "^9.16.2",
+    "dompurify": "^3.5.1",
+    "dotenv": "^18.0.10",
+    "electron-updater": "^6.8.11",
+    "elkjs": "0.12.2",
+    "esbuild": "0.28.2",
+    "fflate": "^0.8.4",
     "ffmpeg-static": "^5.3.0",
     "file-saver": "^2.0.5",
     "fluent-ffmpeg": "^2.1.3",
-    "framer-motion": "^12.38.0",
+    "framer-motion": "^15.0.2",
+    "gsap": "3.15.1",
     "hark": "^1.2.3",
-    "highlight.js": "^11.11.1",
-    "i18next": "^26.3.6",
+    "highlight.js": "^11.12.0",
+    "i18next": "^27.2.12",
     "leaflet": "^1.9.4",
-    "lenis": "^1.3.26",
-    "mammoth": "^1.12.0",
-    "marked": "^18.0.2",
-    "onnxruntime-node": "^1.27.0",
-    "pdfjs-dist": "4.10.38",
-    "prettier": "^3.9.10",
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1",
-    "react-i18next": "^17.0.9",
-    "react-is": "18.3.1",
-    "react-leaflet": "^4.2.1",
+    "lenis": "^1.3.30",
+    "mammoth": "^1.13.1",
+    "marked": "^18.4.1",
+    "node-pty": "^1.1.0",
+    "onnxruntime-node": "^1.31.1",
+    "pdfjs-dist": "6.5.438",
+    "prettier": "^3.10.2",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-i18next": "^18.0.3",
+    "react-is": "19.3.1",
+    "react-leaflet": "^5.0.0",
     "react-markdown": "^10.1.0",
-    "react-router-dom": "^6.26.0",
-    "recharts": "3.10.1",
+    "react-router-dom": "^7.18.7",
+    "recharts": "3.11.3",
     "rehype-highlight": "^7.0.2",
     "remark-gfm": "^4.0.1",
-    "sonner": "^2.0.7",
-    "three": "^0.170.0"
+    "sonner": "^2.0.8",
+    "three": "^0.187.0",
+    "typescript": "^6.0.3",
+    "use-sync-external-store": "^1.7.0",
+    "yaml": "2.9.1"
   },
   "devDependencies": {
-    "@electron/fuses": "^1.8.0",
+    "@electron/fuses": "^2.1.3",
     "@types/hark": "^1.2.5",
-    "@types/leaflet": "^1.9.21",
-    "@types/react": "^18.3.0",
-    "@types/react-dom": "^18.3.0",
-    "@vitejs/plugin-react": "^4.3.0",
-    "concurrently": "^8.2.2",
-    "electron": "^33.0.0",
-    "electron-builder": "^25.0.0",
-    "sass": "^1.99.0",
-    "typescript": "^5.5.0",
-    "vite": "^5.4.0"
+    "@types/leaflet": "^1.9.23",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@types/use-sync-external-store": "^0.0.6",
+    "@vitejs/plugin-react": "^6.3.1",
+    "concurrently": "^10.1.0",
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
+    "rolldown": "~1.4.0",
+    "sass": "^1.109.0",
+    "vite": "^8.4.2"
   },
   "build": {
     "appId": "com.ncherepov.chatter",
@@ -87,8 +108,12 @@
       "!dist/wakeword-listener/**"
     ],
     "asarUnpack": [
+      "node_modules/node-pty/**/*",
       "node_modules/ffmpeg-static/**/*",
-      "node_modules/onnxruntime-node/**/*"
+      "node_modules/onnxruntime-node/**/*",
+      "node_modules/@echogarden/espeak-ng-emscripten/**/*",
+      "node_modules/@esbuild/**/*",
+      "node_modules/esbuild/**/*"
     ],
     "directories": {
       "output": "release"
@@ -99,6 +124,11 @@
         "to": "models",
         "filter": [
           "**/*",
+          "!ggml-small.bin",
+          "!whisper-small/**/*",
+          "!gigaam-multilingual-v2/**/*",
+          "!kitten-tts-2-*/**/*",
+          "!.gigaam-*/**/*",
           "!vosk.tar.gz",
           "!vosk-model-small-ru/**/*",
           "!piper-voices/denis/**/*",
@@ -120,6 +150,30 @@
         ]
       },
       {
+        "from": "scripts/gigaam-LICENSE.txt",
+        "to": "models/gigaam/LICENSE.txt"
+      },
+      {
+        "from": "scripts/kitten-LICENSE.txt",
+        "to": "licenses/KittenTTS-2.txt"
+      },
+      {
+        "from": "node_modules/@pipedog/espeak-ng/LICENSE",
+        "to": "licenses/Pipedog-eSpeak.txt"
+      },
+      {
+        "from": "node_modules/@pipedog/espeak-ng/NOTICE",
+        "to": "licenses/Pipedog-eSpeak-NOTICE.txt"
+      },
+      {
+        "from": "node_modules/@echogarden/espeak-ng-emscripten/COPYING",
+        "to": "licenses/eSpeak-NG-GPL-3.0.txt"
+      },
+      {
+        "from": "node_modules/@echogarden/espeak-ng-emscripten/README.md",
+        "to": "licenses/eSpeak-NG-source.md"
+      },
+      {
         "from": "build/icon.ico",
         "to": "icon.ico"
       }
@@ -133,7 +187,12 @@
     },
     "nsis": {
       "oneClick": false,
-      "allowToChangeInstallationDirectory": true,
+      "allowToChangeInstallationDirectory": false,
+      "include": "build/installer.nsh",
+      "installerLanguages": [
+        "en_US",
+        "ru_RU"
+      ],
       "artifactName": "${productName}-Setup-${version}.${ext}"
     },
     "publish": [

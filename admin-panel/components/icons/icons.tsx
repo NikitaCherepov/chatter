@@ -4,6 +4,7 @@ export type IconName =
   | 'overview'
   | 'users'
   | 'models'
+  | 'themes'
   | 'limits'
   | 'integrations'
   | 'services'
@@ -16,9 +17,13 @@ export type IconName =
   | 'copy'
   | 'arrow'
   | 'settings'
-  | 'prompts';
+  | 'prompts'
+  | 'assistant';
 
 const paths: Record<IconName, ReactNode> = {
+  assistant: (
+    <path d="M8 16H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-6l-5 4v-4ZM7 10h10" />
+  ),
   overview: (
     <>
       <rect x="3" y="3" width="7" height="7" rx="1" />
@@ -32,6 +37,12 @@ const paths: Record<IconName, ReactNode> = {
       <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
       <circle cx="9" cy="7" r="4" />
       <path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" />
+    </>
+  ),
+  themes: (
+    <>
+      <path d="M12 3a9 9 0 1 0 0 18h1a2 2 0 0 0 1.6-3.2l-.4-.6A2 2 0 0 1 15.8 14H18a3 3 0 0 0 3-3c0-4.4-4-8-9-8Z" />
+      <path d="M7 12h.01M10 8h.01M15 8h.01" strokeWidth="2.6" />
     </>
   ),
   models: (

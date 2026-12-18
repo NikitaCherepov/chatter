@@ -24,7 +24,28 @@ type ToolsPanelState = {
 type Listener = (state: ToolsPanelState) => void;
 
 const listeners = new Set<Listener>();
+const toolListeners = new Set<() => void>();
+let toolVersion = 0;
+export const subscribeToolInstances = (listener: () => void) => {
+  toolListeners.add(listener);
+  return () => {
+    toolListeners.delete(listener);
+  };
+};
+export const toolInstancesVersion = () => toolVersion;
+const notifyToolInstances = () => {
+  toolVersion++;
+  toolListeners.forEach((listener) => listener());
+};
+
 let currentState: ToolsPanelState = { isOpen: false, openTools: [] };
+
+export const readToolsPanel = () => currentState;
+
+export function readSidebarTool() {
+  const { isOpen, openTools } = readToolsPanel();
+  return isOpen ? openTools.find(id => getToolLayout(id).mode === 'sidebar') ?? null : null;
+}
 
 export function getToolsPanelState(): ToolsPanelState {
   return { ...currentState, openTools: [...currentState.openTools] };
@@ -33,6 +54,8 @@ export function getToolsPanelState(): ToolsPanelState {
 export function setToolsPanelState(patch: Partial<ToolsPanelState>) {
   currentState = { ...currentState, ...patch };
   listeners.forEach((fn) => fn(getToolsPanelState()));
+  // Panel visibility is not part of the tool instances exposed to themes and widgets.
+  if (patch.openTools) notifyToolInstances();
 }
 
 export function subscribeToolsPanel(fn: Listener): () => void {
@@ -45,6 +68,7 @@ export function subscribeToolsPanel(fn: Listener): () => void {
  * This is the primary API for external callers (e.g. bot).
  */
 export function openTool(toolId?: ToolId) {
+  if (toolId && getToolLayout(toolId).mode === 'workspace') return getToolLayout(toolId).focusPane?.();
   if (!toolId) {
     setToolsPanelState({ isOpen: true });
     return;
@@ -53,12 +77,23 @@ export function openTool(toolId?: ToolId) {
   setToolsPanelState({ isOpen: true, openTools: next });
 }
 
+export function detachTool(toolId: string, title: string, activeChatId: number | null, point?: { x: number; y: number }) {
+  setToolLayout(toolId, { mode: 'external' });
+  setToolsPanelState({ isOpen: false });
+  return window.electronAPI.openToolWindow({ toolId, title, activeChatId, point }).catch(error => {
+    setToolLayout(toolId, { mode: 'sidebar' });
+    openTool(toolId);
+    throw error;
+  });
+}
+
 /** Open a tool using its current layout instead of forcing it into the sidebar. */
 export function openToolInLastLayout(
   toolId: ToolId,
   options: { title?: string; activeChatId?: number | null } = {},
 ) {
   const layout = getToolLayout(toolId);
+  if (layout.mode === 'workspace') return layout.focusPane?.();
   const next = [toolId, ...currentState.openTools.filter(id => id !== toolId)];
   setToolsPanelState({
     openTools: next,
@@ -104,11 +139,14 @@ export function toggleToolsPanel() {
 
 // ── Tool Layout Mode ─────────────────────────────────────────────────────
 
-export type LayoutMode = 'sidebar' | 'fullscreen' | 'floating' | 'external';
+export type LayoutMode = 'sidebar' | 'fullscreen' | 'floating' | 'external' | 'theme' | 'workspace';
 
 export type ToolLayoutState = {
   mode: LayoutMode;
+  focusPane?: () => void;
   floatingPos: { x: number; y: number };
+  minimized?:boolean;
+  chatId?:number|null;
 };
 
 type LayoutListener = (state: ToolLayoutState) => void;
@@ -123,10 +161,12 @@ export function getToolLayout(toolId: ToolId): ToolLayoutState {
 export function setToolLayout(toolId: ToolId, patch: Partial<ToolLayoutState>) {
   const current = getToolLayout(toolId);
   const next = { ...current, ...patch };
+  if (next.mode !== 'workspace') delete next.focusPane;
   if (patch.floatingPos) {
     next.floatingPos = { ...current.floatingPos, ...patch.floatingPos };
   }
   layoutState.set(toolId, next);
+  notifyToolInstances();
   layoutListeners.get(toolId)?.forEach(fn => fn(next));
 }
 
@@ -141,6 +181,11 @@ export function subscribeToolLayout(toolId: ToolId, fn: LayoutListener): () => v
 type NavListener = () => void;
 
 const navCallbacks = new Map<ToolId, NavListener>();
+const navListeners = new Set<NavListener>();
+export function subscribeToolNav(listener: NavListener) {
+  navListeners.add(listener);
+  return () => { navListeners.delete(listener); };
+}
 
 /** Register an onBack callback for a tool. Returns unsubscribe fn. */
 export function registerToolNav(toolId: ToolId, onBack: NavListener | null): () => void {
@@ -149,7 +194,10 @@ export function registerToolNav(toolId: ToolId, onBack: NavListener | null): () 
   } else {
     navCallbacks.delete(toolId);
   }
-  return () => { navCallbacks.delete(toolId); };
+  navListeners.forEach(fn => fn());
+  return () => {
+    if (navCallbacks.get(toolId) === onBack && navCallbacks.delete(toolId)) navListeners.forEach(fn => fn());
+  };
 }
 
 /** Get the current onBack callback for a tool (or null). Used by ToolsPanel. */
@@ -282,23 +330,50 @@ export function subscribeMapData(fn: MapDataListener): () => void {
 
 // ── Widget State Queries (bot reads widget state) ─────────────────────────
 
-const NOTEBOOK_DRAFT_STORAGE_KEY = 'chatter_tool_notebook_draft';
-let notebookDraftState: { title: string; content: string; isOpen: boolean } = (() => {
+type NotebookDraft = {
+  title: string;
+  content: string;
+  isOpen: boolean;
+  editId?: number | null;
+  originalTitle?: string;
+  originalContent?: string;
+};
+const emptyNotebook = (): NotebookDraft => ({ title: '', content: '', isOpen: false });
+function notebookDraftKey() {
   try {
-    return JSON.parse(localStorage.getItem(NOTEBOOK_DRAFT_STORAGE_KEY) || 'null')
-      || { title: '', content: '', isOpen: false };
+    const user = JSON.parse(localStorage.getItem('chatter_user') || 'null'),
+      server = JSON.parse(localStorage.getItem('chatter_server_connection') || 'null');
+    return (
+      'chatter_tool_notebook_draft:' + JSON.stringify([server?.apiBase ?? '', user?.id ?? null])
+    );
   } catch {
-    return { title: '', content: '', isOpen: false };
+    return 'chatter_tool_notebook_draft:anonymous';
   }
-})();
-
-export function setNotebookDraftState(state: { title: string; content: string; isOpen: boolean }) {
-  notebookDraftState = state;
-  try { localStorage.setItem(NOTEBOOK_DRAFT_STORAGE_KEY, JSON.stringify(state)); } catch {}
 }
-
-export function getNotebookDraftState() {
-  return { ...notebookDraftState };
+let notebookDraftState = emptyNotebook(),
+  notebookScope = '';
+export function setNotebookDraftState(state: NotebookDraft) {
+  notebookDraftState = state;
+  notebookScope = notebookDraftKey();
+  try {
+    localStorage.setItem(notebookScope, JSON.stringify(state));
+  } catch {}
+}
+export function getNotebookDraftState(): NotebookDraft {
+  const scope = notebookDraftKey();
+  try {
+    let text = localStorage.getItem(scope);
+    if (!text && !localStorage.getItem('chatter_tool_notebook_draft_migrated')) {
+      text = localStorage.getItem('chatter_tool_notebook_draft');
+      if (text) {
+        localStorage.setItem(scope, text);
+        localStorage.setItem('chatter_tool_notebook_draft_migrated', scope);
+      }
+    }
+    const saved = JSON.parse(text || 'null');
+    if (saved && typeof saved.title === 'string' && typeof saved.content === 'string') return saved;
+  } catch {}
+  return scope === notebookScope ? { ...notebookDraftState } : emptyNotebook();
 }
 
 // ── Handle incoming desktop_action from bot ───────────────────────────────
@@ -469,7 +544,7 @@ export function handleDesktopAction(action: { action: string; target?: string; v
 
   // ── Webcam Capture confirmation ──
 
-  if (a === 'webcam_capture_confirmation') {
+  if (a === 'webcam_capture_confirmation' || a === 'screen_capture_confirmation') {
     // Handled by ChatPage via the webcamCaptureConfirmation callback
     // Renders a confirmation card: [Approve] [Reject]
     return;
@@ -505,6 +580,7 @@ export type DevopsConfirmationPayload = {
   server_id: number;
   host: string;
   command: string;
+  description?: string;
 };
 
 type DevopsConfirmationListener = (payload: DevopsConfirmationPayload) => void;
@@ -571,6 +647,7 @@ export function emitSuggestServerCredsUpdate(payload: SuggestServerCredsUpdatePa
 export type PcCommandConfirmationPayload = {
   confirmation_id: string;
   command: string;
+  description?: string;
 };
 
 type PcCommandConfirmationListener = (payload: PcCommandConfirmationPayload) => void;

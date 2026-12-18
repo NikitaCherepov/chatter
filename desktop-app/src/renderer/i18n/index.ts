@@ -28,31 +28,17 @@ export {
 const LANGUAGE_PREFERENCE_STORAGE_KEY = 'chatter_language_preference';
 let detectedSystemLanguage: SupportedLanguage = DEFAULT_LANGUAGE;
 
-/**
- * Default language is statically imported so the initial render always has
- * translations ready.  All other languages are loaded asynchronously —
- * the bundler resolves `import()` paths at build time.
- *
- * Adding a language is one step: append its code to `languages.ts`.
- * The translation JSON is discovered automatically via the dynamic import.
- */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const resources: any = {
-  [DEFAULT_LANGUAGE]: { translation: enTranslation },
-};
+// English is always available, including offline or while a new locale loads.
+const dictionaries = import.meta.glob<{ default: typeof enTranslation }>(
+  ['./locales/*/translation.json', '!./locales/en/translation.json'],
+);
 
-async function loadRemainingLocales(): Promise<void> {
-  const tasks = SUPPORTED_LANGUAGE_CODES
-    .filter((lang) => lang !== DEFAULT_LANGUAGE)
-    .map(async (lang) => {
-      try {
-        const mod = await import(`./locales/${lang}/translation.json`);
-        i18n.addResourceBundle(lang, 'translation', (mod as { default?: unknown }).default ?? mod, true, true);
-      } catch {
-        // Translation file not yet generated — user sees fallbackLng until then.
-      }
-    });
-  await Promise.all(tasks);
+async function loadLanguage(language: SupportedLanguage) {
+  if (language === DEFAULT_LANGUAGE || i18n.hasResourceBundle(language, 'translation')) return;
+  const load = dictionaries[`./locales/${language}/translation.json`];
+  if (!load) throw new Error('missing_locale: ' + language);
+  const { default: translations } = await load();
+  i18n.addResourceBundle(language, 'translation', translations);
 }
 
 export function getLanguagePreference(): LanguagePreference {
@@ -108,7 +94,19 @@ function syncDocumentLanguage(language: string): void {
 }
 
 export async function initializeI18n() {
-  const preference = getLanguagePreference();
+  let preference = getLanguagePreference();
+  try {
+    const stored = localStorage.getItem(LANGUAGE_PREFERENCE_STORAGE_KEY);
+    if (!stored || !isLanguagePreference(stored)) {
+      const initial = normalizeSupportedLanguage(await window.electronAPI?.getInstallationLanguage?.());
+      if (initial) {
+        localStorage.setItem(LANGUAGE_PREFERENCE_STORAGE_KEY, initial);
+        preference = initial;
+      }
+    }
+  } catch {
+    // Existing/system language remains available if the installer default cannot be read.
+  }
   const systemLanguage = await detectSystemLanguage();
   const language = preference === 'system' ? systemLanguage : preference;
 
@@ -116,40 +114,36 @@ export async function initializeI18n() {
     await i18n
       .use(initReactI18next)
       .init({
-        resources,
-        lng: language,
+        resources: { [DEFAULT_LANGUAGE]: { translation: enTranslation } },
+        lng: DEFAULT_LANGUAGE,
         fallbackLng: DEFAULT_LANGUAGE,
         supportedLngs: SUPPORTED_LANGUAGE_CODES,
         load: 'currentOnly',
-        interpolation: {
-          escapeValue: false,
-        },
+        interpolation: { escapeValue: false },
       });
-
     i18n.on('languageChanged', syncDocumentLanguage);
-    void loadRemainingLocales().then(async () => {
-      if (i18n.language && i18n.language !== i18n.resolvedLanguage) {
-        await i18n.changeLanguage(i18n.language);
-      }
-    });
-  } else {
-    await i18n.changeLanguage(language);
   }
 
+  // A missing generated dictionary must not prevent startup.
+  await loadLanguage(language).catch(() => {});
+  await i18n.changeLanguage(language);
   syncDocumentLanguage(i18n.resolvedLanguage ?? language);
   return i18n;
 }
 
 export async function setLanguagePreference(
   preference: LanguagePreference,
+  current: () => boolean = () => true,
 ): Promise<SupportedLanguage> {
+  const language = await resolveLanguagePreference(preference);
+  await loadLanguage(language);
+  if (!current()) throw new Error('settings_scope_changed');
   try {
     localStorage.setItem(LANGUAGE_PREFERENCE_STORAGE_KEY, preference);
   } catch {
     // Apply the preference for the current session even if persistence fails.
   }
 
-  const language = await resolveLanguagePreference(preference);
   await i18n.changeLanguage(language);
   syncDocumentLanguage(i18n.resolvedLanguage ?? language);
   return language;

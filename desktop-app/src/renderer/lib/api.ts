@@ -1,4 +1,8 @@
+import { createRuntimeResourceEvents } from './runtime-resource-events';
+import { acceptCommandOutput, clearCommandOutput } from './command-output';
 import type { AppearanceSettings } from './appearance-schema';
+import { MAX_INCOMING_VOICE_BASE64 } from '../../main/voice-transcription-contract';
+import type { SpeechRecognitionSource } from './speechRecognition';
 const DEFAULT_API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:3050';
 const CONNECTION_KEY = 'chatter_server_connection';
 
@@ -58,11 +62,14 @@ export type UiSettings = {
   chat_layout?: import('./chat-layout-schema').ChatLayoutSettings;
   show_tokens?: boolean;
   dice_roll_enabled?: boolean;
+  include_message_time?: boolean;
   seen_announcements?: string[];
   browser_confirm_open?: boolean;
   browser_confirm_click?: boolean;
   browser_confirm_fill?: boolean;
   browser_human_typing?: boolean;
+  voice_recognition_source?: SpeechRecognitionSource;
+  voice_recognition_language?: string;
 };
 
 type User = {
@@ -96,6 +103,12 @@ type User = {
 // ---------- Token storage ----------
 
 const TOKEN_KEY = 'chatter_tokens';
+let desktopSessionEpoch=0;
+export function captureDesktopRequestScope(){
+ const identity=()=>{try{const value=loadTokens()?.access_token?.split('.')[1];if(!value)return null;const claims=JSON.parse(atob(value.replace(/-/g,'+').replace(/_/g,'/')));return JSON.stringify([claims.sub,claims.ver]);}catch{return null;}};
+ const base=API_BASE,epoch=desktopSessionEpoch,owner=identity();
+ return ()=>base===API_BASE&&epoch===desktopSessionEpoch&&owner===identity();
+}
 
 export function loadTokens(): Tokens | null {
   try {
@@ -111,6 +124,8 @@ export function saveTokens(tokens: Tokens) {
 }
 
 export function clearTokens() {
+  desktopSessionEpoch++;
+  clearCommandOutput();
   localStorage.removeItem(TOKEN_KEY);
 }
 
@@ -136,9 +151,9 @@ function getServerConnectionHeaders(): Record<string, string> {
 }
 
 function notifyBackendRestored() {
-  // HTTP recovery must not close an open socket and discard in-flight IPC.
-  // initWebSocket already preserves OPEN/CONNECTING connections.
-  initWebSocket();
+  // HTTP-only renderers share this client but do not own a desktop channel.
+  // Restore an existing channel without creating one in a widget/tool context.
+  if (wsConnectionState.status !== 'idle') initWebSocket();
   for (const listener of backendRestoredListeners) {
     try { listener(); } catch (error) { console.error('[recovery] listener failed', error); }
   }
@@ -202,9 +217,37 @@ function startBackendRecovery(confirmed = false) {
   scheduleBackendHealthCheck();
 }
 
-async function fetchWithRecovery(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+type UploadProgress = (sent: number, total: number) => void;
+type ApiRequestInit = RequestInit & { onUploadProgress?: UploadProgress };
+
+// Fetch has no upload events. Keep authentication, retries and errors in apiFetchResponse.
+function uploadBlob(url: string, init: RequestInit, body: Blob, progress: UploadProgress) {
+  return new Promise<Response>((resolve, reject) => {
+    init.signal?.throwIfAborted();
+    const xhr = new XMLHttpRequest();
+    xhr.open(init.method ?? 'POST', url);
+    new Headers(init.headers).forEach((value, key) => xhr.setRequestHeader(key, value));
+    xhr.responseType = 'blob';
+    xhr.upload.onprogress = event => progress(event.loaded, body.size);
+    xhr.upload.onload = () => progress(body.size, body.size);
+    xhr.onload = () => resolve(new Response([204, 205, 304].includes(xhr.status) ? null : xhr.response, {
+      status: xhr.status, statusText: xhr.statusText,
+    }));
+    xhr.onerror = () => reject(new TypeError('Failed to fetch'));
+    xhr.onabort = () => reject(new DOMException('Aborted', 'AbortError'));
+    const abort = () => xhr.abort();
+    init.signal?.addEventListener('abort', abort);
+    xhr.onloadend = () => init.signal?.removeEventListener('abort', abort);
+    progress(0, body.size);
+    xhr.send(body);
+  });
+}
+
+async function fetchWithRecovery(input: string, init: ApiRequestInit): Promise<Response> {
   try {
-    const response = await fetch(input, init);
+    const response = init.onUploadProgress && init.body instanceof Blob
+      ? await uploadBlob(input, init, init.body, init.onUploadProgress)
+      : await fetch(input, init);
     if (isRecoverableHttpStatus(response.status)) startBackendRecovery();
     return response;
   } catch (error) {
@@ -221,7 +264,13 @@ export function onBackendRestored(callback: () => void) {
   };
 }
 
-export async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
+export async function apiFetchResponse(path: string, options: ApiRequestInit = {}, scopeCurrent?: () => boolean): Promise<Response> {
+  const guard = (response?: Response) => {
+    if (!scopeCurrent || scopeCurrent()) return;
+    void response?.body?.cancel().catch(() => {});
+    throw new Error('api_scope_changed');
+  };
+  guard();
   const tokens = loadTokens();
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -235,6 +284,7 @@ export async function apiFetch<T>(path: string, options: RequestInit = {}): Prom
   if (connection?.key) headers['X-Chatter-Server-Key'] = connection.key;
 
   const res = await fetchWithRecovery(`${API_BASE}${path}`, { ...options, headers });
+  guard(res);
 
   const refreshExcludedPaths = new Set([
     '/api/v1/auth/login',
@@ -244,18 +294,21 @@ export async function apiFetch<T>(path: string, options: RequestInit = {}): Prom
 
   if (res.status === 401 && tokens?.refresh_token && !refreshExcludedPaths.has(path)) {
     const refreshed = await refreshToken(tokens.refresh_token);
+    guard();
     if (refreshed) {
       saveTokens(refreshed);
       // Reconnect WebSocket with new token
-      reconnectWebSocket();
+      reconnectAuthenticatedWebSocket();
       headers['Authorization'] = `Bearer ${refreshed.access_token}`;
       const retry = await fetchWithRecovery(`${API_BASE}${path}`, { ...options, headers });
+      guard(retry);
       if (!retry.ok) {
         const body = await retry.json().catch(() => ({}));
+        guard();
         if (retry.status === 401) clearTokens();
         throw new ApiError(retry.status, body.error || 'unknown_error', body);
       }
-      return retry.json();
+      return retry;
     }
     clearTokens();
     throw new ApiError(401, 'session_expired');
@@ -266,8 +319,10 @@ export async function apiFetch<T>(path: string, options: RequestInit = {}): Prom
     throw new ApiError(res.status, body.error || 'unknown_error', body);
   }
 
-  return res.json();
+  return res;
 }
+
+export async function apiFetch<T>(path:string,options:ApiRequestInit={},scopeCurrent?:()=>boolean):Promise<T>{return (await apiFetchResponse(path,options,scopeCurrent)).json();}
 
 export class ApiError extends Error {
   constructor(
@@ -374,6 +429,8 @@ export type TokenUsageCall = NormalizedTokenUsage & {
 };
 
 export type MessageUsage = {
+  generation_interrupted?: boolean;
+  conversation_interrupted?: { heard_text: string };
   intuition?: import('./intuition-service').IntuitionSnapshot | null;
   latest: NormalizedTokenUsage;
   aggregate: NormalizedTokenUsage;
@@ -395,18 +452,27 @@ export type MessageUsage = {
 
 export type WorkLogStep = { type: 'message' | 'activity'; text: string } | { type: 'tool'; call: ToolCall };
 
-export type ToolCall = { assessment?: import('./auto-confirmation-service').CommandAssessment; agent_tools?: ToolCall[]; running?: boolean; id?: string; name: string; arguments: any; result_preview?: string };
+export type ImageView = {
+  step?: number;
+  url: string; width: number; height: number; detail_url?: string; detail_expires_at?: number; expires_at?: number;
+  crop?: { x: number; y: number; width: number; height: number };
+};
+export type ToolCall = { image_views?: ImageView[]; assessment?: import('./auto-confirmation-service').CommandAssessment; agent_tools?: ToolCall[]; running?: boolean; id?: string; output_id?: string; browser_id?: string; name: string; arguments: any; result_preview?: string };
 
 /** Полный trace ad-hoc субагента — для UI-блока «Сабагенты». */
 export type SubagentIteration = {
   step: number;
   content: string;
   tool_calls: Array<{ id?: string; name: string; arguments: any }>;
-  results: Array<{ id?: string; name: string; content: string; assessment?: import('./auto-confirmation-service').CommandAssessment }>;
+  results: Array<{ id?: string; name: string; content: string; assessment?: import('./auto-confirmation-service').CommandAssessment; output_id?: string; browser_id?: string; image_views?: ImageView[] }>;
   is_final?: boolean;
 };
 
 export type SubagentTrace = {
+  tool_call_id?: string;
+  subagent_id?: string;
+  background_status?: 'running' | 'completed' | 'failed' | 'cancelled';
+  current_tools?: ToolCall[];
   task: string;
   system_prompt: string;
   tools: string[];
@@ -419,6 +485,8 @@ export type SubagentTrace = {
 };
 
 export type Message = {
+  /** Renderer-only identity for an interactive work log when the stream gets its saved ID. */
+  streamRenderKey?: number;
   questionnaire_response?: import('./message-questionnaires').QuestionnaireResponse | null;
   id: number;
   timeline_index?: number;
@@ -430,6 +498,7 @@ export type Message = {
   tool_calls?: ToolCall[] | null;
   /** Transient current activity; never persisted as answer text. */
   tool_status?: string | null;
+  stream_error?: string;
   intermediate_messages?: string[];
   work_log?: WorkLogStep[];
   images?: MessageImage[] | null;
@@ -504,8 +573,9 @@ export type ChatFolderList = {
   chat_previews?: ChatInfo[];
 };
 
-export async function getChatFolders(filters: ChatListFilters = {}, previewLimit?: number): Promise<ChatFolderList> {
-  const params = new URLSearchParams();
+export async function getChatFolders(filters: ChatListFilters = {}, previewLimit?: number, chatId?: number | null): Promise<ChatFolderList> {
+  const params = new URLSearchParams({client:'desktop'});
+  if(chatId != null) params.set('chat_id',String(chatId));
   params.set('time_zone', Intl.DateTimeFormat().resolvedOptions().timeZone);
   if (previewLimit !== undefined) params.set('preview_limit', String(previewLimit));
   if (filters.promptId !== undefined) params.set('prompt_id', `${filters.promptId}`);
@@ -647,8 +717,65 @@ export async function getRoomRunStatus(chatId: number): Promise<boolean> {
   return Boolean((res as any)?.active);
 }
 
-export async function getRoomStreamStatus(chatId: number): Promise<{ active: boolean; stream: import('./room-stream-buffer').RoomStreamSnapshot | null }> {
-  return apiFetch(`/api/v1/chats/${chatId}/room/status`);
+type ConversationWorkerEvent = { chat_id: number; worker_id: string; view_id?: string; owner_user_id: number };
+export type ConversationWorkerReady = ConversationWorkerEvent & { type: 'chat_conversation_worker_ready'; task?: string };
+export type ConversationPlayback = { stream_id: string; heard_text: string };
+export function endConversation(chatId: number, viewId: string) {
+  if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'chat_conversation_end', chat_id: chatId, view_id: viewId }));
+}
+export function deliverConversationWorker(chatId: number, viewId: string, workerId: string, voiceRequestId: string, preferredModel?: string | null) {
+  if (ws?.readyState !== WebSocket.OPEN) return false;
+  try {
+    ws.send(JSON.stringify({ type: 'chat_conversation_worker_deliver', chat_id: chatId, view_id: viewId, worker_id: workerId, voice_request_id: voiceRequestId, preferred_model: preferredModel }));
+    return true;
+  } catch { return false; }
+}
+export async function getRoomStreamStatus(chatId: number, viewId?: string): Promise<{
+  active: boolean; stream: import('./room-stream-buffer').RoomStreamSnapshot | null;
+  conversation_worker_ready?: ConversationWorkerReady; conversation_worker_reports_ready?: ConversationWorkerReady[];
+}> {
+  return apiFetch(`/api/v1/chats/${chatId}/room/status` + (viewId ? '?view_id=' + encodeURIComponent(viewId) : ''));
+}
+
+export type ChatFollowup = { id: string; text: string };
+
+export function getChatFollowup(chatId: number) {
+  return apiFetch<ChatFollowup[]>(`/api/v1/chats/${chatId}/followups`, {}, captureDesktopRequestScope());
+}
+
+export async function createChatFollowup(payload: ChatTriggerInput & {
+  requestId: string; streamId: string; mode?: 'next' | 'interrupt';
+}) {
+  const scopeCurrent = captureDesktopRequestScope();
+  await pendingVariantActivations.get(variantActivationKey(payload.chatId));
+  return apiFetch<ChatFollowup>('/api/v1/chat/send', {
+    method: 'POST', body: JSON.stringify({ ...serializeChatTrigger(payload), is_desktop: true,
+      delivery: payload.mode ?? 'next', request_id: payload.requestId, stream_id: payload.streamId }),
+  }, scopeCurrent);
+}
+
+export function editChatFollowup(chatId: number, id: string, text: string, expectedText: string) {
+  return apiFetch(`/api/v1/chats/${chatId}/followups/${encodeURIComponent(id)}`, {
+    method: 'PATCH', body: JSON.stringify({ text, expected_text: expectedText }),
+  }, captureDesktopRequestScope());
+}
+
+export function cancelChatFollowup(chatId: number, id: string) {
+  return apiFetch(`/api/v1/chats/${chatId}/followups/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  }, captureDesktopRequestScope());
+}
+
+export function promoteChatFollowup(chatId: number, id: string, streamId: string) {
+  return apiFetch(`/api/v1/chats/${chatId}/followups/${encodeURIComponent(id)}/interrupt`, {
+    method: 'POST', body: JSON.stringify({ stream_id: streamId }),
+  }, captureDesktopRequestScope());
+}
+
+export function subscribeChatFollowup(listener: (event: { chat_id: number }) => void) {
+  return subscribeRoomEvents(event => {
+    if (event.type === 'chat_pending_messages_changed') listener(event);
+  });
 }
 
 // ── Room invites ───────────────────────────────────────────────────────────
@@ -668,8 +795,8 @@ export type RoomInviteInfo = {
 };
 
 /** Build a chatter:// deep link like the existing server connection link. */
-export function buildRoomInviteLink(invite: RoomInvite): string {
-  const serverBase = (typeof API_BASE === 'string' ? API_BASE : '').replace(/\/+$/, '');
+export function buildRoomInviteLink(invite: RoomInvite, apiBase = API_BASE): string {
+  const serverBase = (typeof apiBase === 'string' ? apiBase : '').replace(/\/+$/, '');
   return `chatter://join-room?server=${encodeURIComponent(serverBase)}&token=${encodeURIComponent(invite.token)}`;
 }
 
@@ -686,6 +813,16 @@ export function parseRoomInviteToken(link: string): string | null {
   } catch {
     return null;
   }
+}
+
+export type RoomSessionInfo = { id: string; name: string; online: number; governed: boolean; revision: number };
+export function listRoomSessions(chatId: number, signal?: AbortSignal) {
+  return apiFetch<{ sessions: RoomSessionInfo[]; limit: number }>(
+    `/api/v1/chats/${chatId}/room/sessions`, { signal }, captureDesktopRequestScope());
+}
+export function deleteRoomSession(chatId: number, id: string) {
+  return apiFetch<{ ok: boolean }>(
+    `/api/v1/chats/${chatId}/room/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' }, captureDesktopRequestScope());
 }
 
 export async function createRoomInvite(chatId: number): Promise<{ invite: RoomInvite }> {
@@ -726,8 +863,13 @@ export type ChatSearchResult = {
   rank: number;
 };
 
-export async function searchChats(query: string, limit = 20): Promise<{ results: ChatSearchResult[] }> {
-  return apiFetch(`/api/v1/chats/search?q=${encodeURIComponent(query)}&limit=${limit}`);
+export async function searchChats(query: string, limit = 20,filters:ChatListFilters={},signal?:AbortSignal): Promise<{ results: ChatSearchResult[] }> {
+  const params=new URLSearchParams({q:query,limit:String(limit)});
+  if(filters.promptId!==undefined)params.set('prompt_id',String(filters.promptId));
+  if(filters.model)params.set('model',filters.model);
+  if(filters.hasFiles)params.set('has_files','1');
+  if(filters.hasImages)params.set('has_images','1');
+  return apiFetch(`/api/v1/chats/search?${params}`,{signal});
 }
 
 export type CurrentChatMessageSearchResult = {
@@ -744,10 +886,15 @@ export async function searchCurrentChatMessages(
   return apiFetch(`/api/v1/chats/${chatId}/messages/search?q=${encodeURIComponent(query)}&limit=${limit}`);
 }
 
-export async function createChat(title?: string): Promise<{ chat_id: number; chat?: ChatInfo }> {
+export type CreateChatOptions = {title?:string;promptId?:number|null;personaId?:number|null;activate?:boolean;firstMessage?:{
+  content?:string;images?:({promptId:number}|{personaId:number}|{url:string})[]}|null};
+const chatCreationBody = (options:CreateChatOptions) => ({title:options.title,prompt_id:options.promptId,persona_id:options.personaId,activate:false,
+  first_message:options.firstMessage===null?null:options.firstMessage===undefined?undefined:{content:options.firstMessage.content,
+    images:options.firstMessage.images?.map(image=>'promptId' in image?{prompt_id:image.promptId}:'personaId' in image?{persona_id:image.personaId}:{url:image.url})}});
+export async function createChat(title?: string | CreateChatOptions): Promise<{ chat_id: number; message_id?:number|null; chat?: ChatInfo }> {
   return apiFetch('/api/v1/chats', {
     method: 'POST',
-    body: JSON.stringify({ title }),
+    body: JSON.stringify(chatCreationBody(typeof title==='object'?title:{title})),
   });
 }
 
@@ -758,12 +905,8 @@ export async function forkChatFromMessage(
 ): Promise<{ chat_id: number; forked_messages: number }> {
   return apiFetch(`/api/v1/chats/${sourceChatId}/fork`, {
     method: 'POST',
-    body: JSON.stringify({ from_message_id: fromMessageId, title }),
+    body: JSON.stringify({ from_message_id: fromMessageId, title, activate:false }),
   });
-}
-
-export async function activateChat(chatId: number): Promise<{ ok: boolean; active_chat_id: number }> {
-  return apiFetch(`/api/v1/chats/${chatId}/activate`, { method: 'POST' });
 }
 
 export async function renameChat(chatId: number, title: string): Promise<{ ok: boolean }> {
@@ -785,7 +928,7 @@ export async function deleteChat(chatId: number): Promise<{ ok: boolean }> {
 }
 
 export async function getMessages(chatId: number, limit = 50, offset = 0): Promise<{ messages: Message[]; variants?: Message[] }> {
-  return apiFetch(`/api/v1/chats/${chatId}/messages?limit=${limit}&offset=${offset}`);
+  return apiFetch(`/api/v1/chats/${chatId}/messages?limit=${limit}&offset=${offset}`, {}, captureDesktopRequestScope());
 }
 
 export async function deleteMessage(chatId: number, messageId: number): Promise<{ ok: boolean }> {
@@ -923,6 +1066,8 @@ export type ChatContextTokens = {
   latest_reasoning_tokens: number;
   latest_model_name: string | null;
   current_context_tokens: number;
+  context_source?:'provider'|'local';
+  context_measurement_stale?:boolean;
   context_summary: ContextSummary | null;
 };
 
@@ -941,8 +1086,9 @@ export async function getChatContextTokens(chatId: number): Promise<ChatContextT
   return apiFetch(`/api/v1/chats/${chatId}/context-tokens`);
 }
 
-export async function sendChatMessage(text: string, chatId?: number, images?: ChatSendImage[], displayManifest?: { moods: string[]; reactions: string[] }, currentDisplayState?: DisplayStatePayload | null): Promise<ChatSendResponse> {
-  const body: Record<string, unknown> = { text };
+export async function sendChatMessage(text: string, chatId: number, images?: ChatSendImage[], displayManifest?: { moods: string[]; reactions: string[] }, currentDisplayState?: DisplayStatePayload | null): Promise<ChatSendResponse> {
+  const body: Record<string, unknown> = { text, is_desktop:true };
+  if(!Number.isSafeInteger(chatId)||chatId<=0)throw Error('chat_id_required');
   if (chatId) body.chat_id = chatId;
   if (images && images.length > 0) body.images = images;
   if (displayManifest) body.display_manifest = displayManifest;
@@ -956,9 +1102,9 @@ export async function sendChatMessage(text: string, chatId?: number, images?: Ch
 // ---------- SSE Streaming (fallback, kept for reference) ----------
 
 export type DesktopActionPayload = {
-  action: 'open_widget' | 'close_widget' | 'set_widget_data' | 'open_note' | 'read_widget_state' | 'toggle_panel' | 'execute_macro' | 'suggest_macro' | 'suggest_appearance' | 'suggest_chat_layout' | 'devops_confirmation' | 'suggest_devops_runbook' | 'suggest_server_creds_update' | 'mcp_confirmation' | 'mcp_install_progress' | 'pc_command_confirmation' | 'confirmation_resolved' | 'browser_action_confirmation' | 'browser_action_confirmation_resolved' | 'browser_download_confirmation' | 'browser_download_confirmation_resolved' | 'file_action_confirmation' | 'edit_file_lines_confirmation' | 'email_confirmation' | 'chat_title_update' | 'webcam_capture_confirmation' | 'suggest_chat_link';
+  action: 'open_widget' | 'close_widget' | 'set_widget_data' | 'open_note' | 'read_widget_state' | 'toggle_panel' | 'execute_macro' | 'suggest_macro' | 'suggest_appearance' | 'suggest_widget' | 'suggest_skill' | 'suggest_chat_layout' | 'devops_confirmation' | 'suggest_devops_runbook' | 'suggest_server_creds_update' | 'mcp_confirmation' | 'mcp_install_progress' | 'pc_command_confirmation' | 'confirmation_resolved' | 'browser_action_confirmation' | 'browser_action_confirmation_resolved' | 'browser_download_confirmation' | 'browser_download_confirmation_resolved' | 'file_action_confirmation' | 'edit_file_lines_confirmation' | 'email_confirmation' | 'chat_title_update' | 'screen_capture_confirmation' | 'webcam_capture_confirmation' | 'suggest_chat_link';
   target?: string;
-  value?: { title?: string; content?: string; note_id?: number; macro_name?: string; target_path?: string; description?: string; commands?: string[]; confirmation_id?: string; server_name?: string; server_id?: number; host?: string; command?: string; current_username?: string; new_username?: string; reason?: string; use_ssh_key?: boolean; remove_password?: boolean; chat_id?: number; from?: string; to?: string; subject?: string; body?: string; purpose?: string; camera_name?: string };
+  value?: { projectId?: string; scope?: string; name?: string; version?: string; proposal_id?: string; profile?: import('./appearance-schema').AppearanceProfile | import('./chat-layout-schema').ChatLayoutProfile; local_draft?: string; title?: string; content?: string; note_id?: number; macro_name?: string; target_path?: string; description?: string; commands?: string[]; confirmation_id?: string; server_name?: string; server_id?: number; host?: string; command?: string; current_username?: string; new_username?: string; reason?: string; use_ssh_key?: boolean; remove_password?: boolean; chat_id?: number; from?: string; to?: string; subject?: string; body?: string; purpose?: string; camera_name?: string };
 };
 
 export type TransitStop = {
@@ -1012,24 +1158,89 @@ export type StreamCallbacks = {
 // ---------- WebSocket ----------
 
 let ws: WebSocket | null = null;
+const resourceEvents = createRuntimeResourceEvents(captureDesktopRequestScope);
+export const onRuntimeResourceUpdate = resourceEvents.subscribe;
+export const receiveNativeWidgetResource = resourceEvents.relay;
 const pendingBrowserDownloadEvents = new Map<string, Record<string, unknown>>();
 let browserDownloadBridgeInitialized = false;
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 let wsTokenRefreshTimer: ReturnType<typeof setTimeout> | null = null;
 let wsAuthRefreshAckTimer: ReturnType<typeof setTimeout> | null = null;
-let reconnectDelay = 1000;
-const MAX_RECONNECT_DELAY = 30000;
+const WS_RECONNECT_ATTEMPTS = 5;
+const WS_RECONNECT_DELAY_MS = 5_000;
+// Scheduled backups and restarts can outlast the usual five attempts.
+const WS_UPDATE_RECONNECT_ATTEMPTS = Math.ceil(5 * 60_000 / WS_RECONNECT_DELAY_MS);
+const WS_CONNECT_TIMEOUT_MS = 5_000;
+let reconnectAttempt = 0, reconnectEpoch = 0;
+let wsConnectTimer: ReturnType<typeof setTimeout> | null = null;
+let wsLivenessTimer: ReturnType<typeof setTimeout> | null = null;
+export type WebSocketConnectionState = { status: 'idle' | 'connecting' | 'connected' | 'reconnecting' | 'failed'; attempt: number; maxAttempts: number; serverUpdating: boolean };
+let wsConnectionState: WebSocketConnectionState = { status: 'idle', attempt: 0, maxAttempts: WS_RECONNECT_ATTEMPTS, serverUpdating: false };
+const wsConnectionListeners = new Set<() => void>();
+export const getWebSocketConnectionState = () => wsConnectionState;
+export const onWebSocketConnectionState = (listener: () => void) => { wsConnectionListeners.add(listener); return () => { wsConnectionListeners.delete(listener); }; };
+function publishWsConnection(status: WebSocketConnectionState['status'], attempt = reconnectAttempt, serverUpdating = wsConnectionState.serverUpdating) {
+  const maxAttempts = serverUpdating ? WS_UPDATE_RECONNECT_ATTEMPTS : WS_RECONNECT_ATTEMPTS;
+  wsConnectionState = { status, attempt, maxAttempts, serverUpdating };
+  for (const listener of [...wsConnectionListeners]) { try { listener(); } catch {} }
+}
+function scheduleWsReconnect(refresh = false) {
+  if (reconnectTimer || wsConnectionState.status === 'failed') return;
+  if (reconnectAttempt >= (refresh ? WS_RECONNECT_ATTEMPTS : wsConnectionState.maxAttempts)) { publishWsConnection('failed'); return; }
+  reconnectAttempt++;
+  publishWsConnection('reconnecting');
+  const epoch = reconnectEpoch;
+  reconnectTimer = setTimeout(() => {
+    reconnectTimer = null;
+    void (async () => {
+      if (epoch !== reconnectEpoch) return;
+      if (refresh) {
+        let timeout: ReturnType<typeof setTimeout> | undefined;
+        let refreshed = false;
+        try { refreshed = await Promise.race([refreshWebSocketAccessToken(), new Promise<boolean>(resolve => { timeout = setTimeout(() => resolve(false), WS_CONNECT_TIMEOUT_MS); })]); }
+        catch {} finally { clearTimeout(timeout); }
+        if (epoch !== reconnectEpoch) return;
+        if (!refreshed) { scheduleWsReconnect(true); return; }
+      }
+      initWebSocket();
+    })();
+  }, WS_RECONNECT_DELAY_MS);
+}
+
+// Only results are replayed after reconnect; execute_ipc is never replayed.
+const ipcResultOutbox = new Map<string, { payload: Record<string, unknown>; current: () => boolean; timer: ReturnType<typeof setTimeout> }>();
+function acknowledgeIpcResult(id: string) { const result = ipcResultOutbox.get(id); if (result) clearTimeout(result.timer); ipcResultOutbox.delete(id); }
+function flushIpcResults() {
+  if (!ws || ws.readyState !== WebSocket.OPEN) return;
+  for (const [id, result] of ipcResultOutbox) {
+    if (!result.current()) { acknowledgeIpcResult(id); continue; }
+    try { ws.send(JSON.stringify(result.payload)); } catch { break; }
+  }
+}
+function queueIpcResult(payload: Record<string, unknown> & { request_id: string }, current: () => boolean) {
+  if (!current()) return;
+  acknowledgeIpcResult(payload.request_id);
+  while (ipcResultOutbox.size >= 100) acknowledgeIpcResult(ipcResultOutbox.keys().next().value!);
+  ipcResultOutbox.set(payload.request_id, { payload, current, timer: setTimeout(() => acknowledgeIpcResult(payload.request_id), 120_000) });
+  flushIpcResults();
+}
 let wsTokenRefreshPromise: Promise<boolean> | null = null;
 
-export type RoomEvent = { stream_id?: string; sequence?: number; content?: string; reasoning_content?: string; created_at?: number; regenerate_message_id?: number | null } & (
-  | { type: 'room_user_message'; chat_id: number; message_id: number | null; timeline_index?: number; sender_user_id: number; text: string; images?: MessageImage[]; attachments?: MessageAttachment[]; questionnaire_response?: import('./message-questionnaires').QuestionnaireResponse }
-  | { type: 'chat_agent_start'; chat_id: number; agent_id: number | null; agent_name: string; owner_user_id: number; reason: 'mention' | 'auto' | 'manual'; prompt_id?: number | null; prompt_name?: string | null; prompt_image_url?: string | null }
-  | { type: 'chat_agent_token'; chat_id: number; agent_id: number | null; text: string }
+export type RoomEvent = { stream_id?: string; sequence?: number; can_queue_messages?: boolean; content?: string; reasoning_content?: string; created_at?: number; regenerate_message_id?: number | null } & (
+  | { type: 'room_user_message'; chat_id: number; message_id: number | null; timeline_index?: number; sender_user_id: number; text: string; view_id?:string; images?: MessageImage[]; attachments?: MessageAttachment[]; questionnaire_response?: import('./message-questionnaires').QuestionnaireResponse }
+  | { type: 'chat_agent_start'; chat_id: number; agent_id: number | null; agent_name: string; owner_user_id: number; initiator_user_id?: number; is_voice?: boolean; view_id?: string; voice_request_id?: string; speech_text?: string; speech_intermediates?: string[]; intermediate_messages?: string[]; conversation_worker_result?: boolean; reason: 'mention' | 'auto' | 'manual'; prompt_id?: number | null; prompt_name?: string | null; prompt_image_url?: string | null }
+  | ConversationWorkerReady
+  | { type: 'chat_conversation_worker_delivery_failed'; chat_id: number; worker_id: string; owner_user_id: number; view_id?: string }
+  | { type: 'chat_conversation_worker_consumed'; chat_id: number; worker_id: string; owner_user_id: number }
+  | { type: 'chat_conversation_worker_delivery'; chat_id: number; worker_id: string; view_id: string; voice_request_id: string; status: 'started' | 'busy' | 'missing' }
+  | { type: 'chat_agent_token'; chat_id: number; agent_id: number | null; text: string; speech_delta?: string }
   | { type: 'chat_agent_reasoning'; chat_id: number; agent_id: number | null; text: string }
-  | { type: 'chat_agent_done'; chat_id: number; agent_id: number | null; owner_user_id: number; initiator_user_id: number; is_voice?: boolean; result: any }
-  | { type: 'chat_agent_error'; chat_id: number; agent_id: number | null; error: string; message?: string }
+  | { type: 'chat_agent_done'; chat_id: number; agent_id: number | null; owner_user_id: number; initiator_user_id: number; is_voice?: boolean; view_id?:string; voice_request_id?: string; conversation_worker_result?: boolean; result: any }
+  | { type: 'chat_agent_error'; chat_id: number; agent_id: number | null; initiator_user_id?: number; is_voice?: boolean; view_id?: string; voice_request_id?: string; error: string; message?: string }
   | { type: 'room_message_variant_changed'; chat_id: number; message: Message; initiator_user_id: number }
-  | { type: 'chat_intermediate'; chat_id: number; text: string }
+  | { type: 'chat_conversation_playback_interrupted'; chat_id: number; message: Message }
+  | { type: 'chat_subagent_trace'; chat_id: number; message_id?: number; variant_index?: number; trace: SubagentTrace }
+  | { type: 'chat_intermediate'; chat_id: number; text: string; speech?: string }
   | { type: 'chat_tool_status'; chat_id: number; text: string; call?: ToolCall }
   | { type: 'chat_intuition'; chat_id: number; agent_id: number | null; snapshot: import('./intuition-service').IntuitionSnapshot | null }
   | { type: 'chat_desktop_action'; chat_id: number; action: string; target?: string; value?: any }
@@ -1039,13 +1250,14 @@ export type RoomEvent = { stream_id?: string; sequence?: number; content?: strin
   | { type: 'room_members_updated'; chat_id: number }
   | { type: 'room_message_deleted'; chat_id: number; message_id: number; initiator_user_id: number }
   | { type: 'room_message_edited'; chat_id: number; message_id: number; initiator_user_id: number; content: string }
-  | { type: 'chat_user_message_saved'; chat_id: number; message_id: number | null; timeline_index?: number; images?: MessageImage[]; questionnaire_response?: import('./message-questionnaires').QuestionnaireResponse }
+  | { type: 'chat_user_message_saved'; chat_id: number; message_id: number | null; view_id?:string; text?:string; sender_user_id?:number; attachments?:MessageAttachment[]; timeline_index?: number; images?: MessageImage[]; questionnaire_response?: import('./message-questionnaires').QuestionnaireResponse }
+  | { type: 'chat_pending_messages_changed'; chat_id: number }
   | { type: 'chat_queue_done'; chat_id: number });
 
 type WsCallbacks = StreamCallbacks & {
   onConnect?: () => void;
   onDisconnect?: () => void;
-  onModelCatalogUpdated?: () => void;
+  onModelCatalogUpdated?: (change?: ModelPreferenceChange) => void;
   onMcpSettingsUpdated?: () => void;
   onTaskResult?: (data: { chat_id: number; text: string; is_new_chat: boolean }) => void;
   onNewspaperRunEvent?: (run: NewspaperRun) => void;
@@ -1063,6 +1275,25 @@ export function localMcpScope(userId?:number):string {
   if(!Number.isSafeInteger(id)||id<=0)throw new Error('mcp_account_not_ready');
   return String(id);
 }
+export function localSkillScope() {
+  return JSON.stringify([API_BASE, localMcpScope()]);
+}
+
+export async function enabledLocalSkills(scope = localSkillScope()) {
+  const entries = await window.electronAPI?.skills?.list(scope) ?? [];
+  return entries.filter(s => s.enabled).map(({ name, description }) => ({ name, description }));
+}
+
+let skillSyncRevision = 0;
+export async function syncLocalSkills(socket = ws) {
+  if (!socket || socket.readyState !== WebSocket.OPEN || !window.electronAPI?.skills) return;
+  const scope = localSkillScope(), revision = ++skillSyncRevision;
+  const skills = await enabledLocalSkills(scope);
+  if (revision !== skillSyncRevision || ws !== socket || socket.readyState !== WebSocket.OPEN || scope !== localSkillScope()) return;
+  socket.send(JSON.stringify({ type: 'skills_local_sync', skills: skills.slice(0, 64).map(({ name, description }) =>
+    ({ name, description: description.slice(0, 240) })), total: skills.length, management: !!window.electronAPI.skills.manage }));
+}
+
 export async function syncLocalMcp(socket=ws){
   if(!socket||socket.readyState!==WebSocket.OPEN||!window.electronAPI?.localMcpManage)return;
   const scope=localMcpScope();
@@ -1077,6 +1308,7 @@ const localMcpRequests=new Set<string>();
 
 // Multi-subscriber room events (newspaper reader chat etc.), filtered by chat_id.
 const roomEventSubscribers = new Set<(event: RoomEvent) => void>();
+const activeChatSse = new Map<number, () => boolean>();
 
 /** Subscribe to the unified chat event stream (chat_agent_*, room_*, chat_*).
  *  Returns an unsubscribe function. */
@@ -1176,7 +1408,7 @@ const scheduleWebSocketTokenRefresh = (socket: WebSocket) => {
       if (refreshed) {
         const accessToken = loadTokens()?.access_token;
         if (!accessToken || socket.readyState !== WebSocket.OPEN) {
-          reconnectWebSocket();
+          reconnectAuthenticatedWebSocket();
           return;
         }
 
@@ -1185,10 +1417,10 @@ const scheduleWebSocketTokenRefresh = (socket: WebSocket) => {
           if (wsAuthRefreshAckTimer) clearTimeout(wsAuthRefreshAckTimer);
           wsAuthRefreshAckTimer = setTimeout(() => {
             wsAuthRefreshAckTimer = null;
-            if (ws === socket) reconnectWebSocket();
+            if (ws === socket) reconnectAuthenticatedWebSocket();
           }, 10_000);
         } catch {
-          reconnectWebSocket();
+          reconnectAuthenticatedWebSocket();
         }
         return;
       }
@@ -1202,14 +1434,13 @@ const scheduleWebSocketTokenRefresh = (socket: WebSocket) => {
   }, delayMs);
 };
 
+const taskResultSubscribers=new Set<NonNullable<WsCallbacks['onTaskResult']>>();
+const chatUpdatedSubscribers=new Set<NonNullable<WsCallbacks['onChatUpdated']>>();
+const connectionSubscribers=new Set<NonNullable<WsCallbacks['onConnect']>>();
+const notifySubscribers=<T extends (...args:any[])=>void>(subscribers:Set<T>,...args:Parameters<T>)=>{for(const subscriber of [...subscribers])try{subscriber(...args);}catch(error){console.warn('[ws] subscriber failed',error);}};
 /** Register a global handler for task_result events (scheduler push). */
 export function onTaskResult(cb: WsCallbacks['onTaskResult']) {
-  wsCallbacks.onTaskResult = cb;
-  return () => {
-    if (wsCallbacks.onTaskResult === cb) {
-      wsCallbacks.onTaskResult = undefined;
-    }
-  };
+  if(!cb)return()=>{};taskResultSubscribers.add(cb);return()=>{taskResultSubscribers.delete(cb);};
 }
 
 export function onNewspaperRunEvent(cb: WsCallbacks['onNewspaperRunEvent']) {
@@ -1233,12 +1464,7 @@ export function onRoomEvent(cb: WsCallbacks['onRoomEvent']) {
 
 /** Register a handler for messages added to a chat by another client, such as Telegram. */
 export function onChatUpdated(cb: NonNullable<WsCallbacks['onChatUpdated']>) {
-  wsCallbacks.onChatUpdated = cb;
-  return () => {
-    if (wsCallbacks.onChatUpdated === cb) {
-      wsCallbacks.onChatUpdated = undefined;
-    }
-  };
+ chatUpdatedSubscribers.add(cb);return()=>{chatUpdatedSubscribers.delete(cb);};
 }
 
 /** Register a persistent handler for desktop actions that may arrive after a chat request has finished. */
@@ -1263,10 +1489,7 @@ export function onMapUpdate(cb: StreamCallbacks['onMapUpdate']) {
 
 /** Refresh model-dependent UI after a real WS connection or reconnection. */
 export function onWebSocketConnect(cb: NonNullable<WsCallbacks['onConnect']>) {
-  wsCallbacks.onConnect = cb;
-  return () => {
-    if (wsCallbacks.onConnect === cb) wsCallbacks.onConnect = undefined;
-  };
+ connectionSubscribers.add(cb);return()=>{connectionSubscribers.delete(cb);};
 }
 
 /** Refresh model-dependent UI after an explicit server catalog update. */
@@ -1293,6 +1516,7 @@ export function onMcpOAuthCompleted(callback: (connectionId: number) => void) {
 export function initWebSocket(callbacks?: WsCallbacks) {
   if (callbacks) wsCallbacks = { ...wsCallbacks, ...callbacks };
   ensureBrowserDownloadBridge();
+  if (wsConnectionState.status === 'failed') return;
 
   // Already connecting or open — skip
   if (ws && (ws.readyState === WebSocket.CONNECTING || ws.readyState === WebSocket.OPEN)) {
@@ -1305,25 +1529,58 @@ export function initWebSocket(callbacks?: WsCallbacks) {
   const wsBase = API_BASE.replace(/^http/, 'ws');
   const socket = new WebSocket(`${wsBase}/ws?token=${tokens.access_token}`);
   ws = socket;
+  if (!reconnectAttempt) publishWsConnection('connecting');
+  wsConnectTimer = setTimeout(() => { if (ws === socket && socket.readyState === WebSocket.CONNECTING) socket.close(); }, WS_CONNECT_TIMEOUT_MS);
+  const touchSocket = () => { if (wsLivenessTimer) clearTimeout(wsLivenessTimer); wsLivenessTimer = setTimeout(() => { if (ws === socket) socket.close(); }, 90_000); };
+  const receiveResourceEvent = resourceEvents.connect(() => ws === socket);
 
   socket.onopen = () => {
-    reconnectDelay = 1000;
+    if (ws !== socket) return;
+    try { socket.send(JSON.stringify({ type: 'ping' })); } catch { /* socket already closed */ }
+    if (wsConnectTimer) clearTimeout(wsConnectTimer); wsConnectTimer = null;
+    publishWsConnection('connected'); touchSocket(); flushIpcResults();
     console.log('[ws] connected');
     scheduleWebSocketTokenRefresh(socket);
-    wsCallbacks.onConnect?.();
+    wsCallbacks.onConnect?.();notifySubscribers(connectionSubscribers);
     wsCallbacks.onMcpSettingsUpdated?.();
     void syncLocalMcp(socket).catch(error=>console.warn('[mcp] sync failed',error?.message));
+    void syncLocalSkills(socket).catch(() => console.warn('[skills] sync failed'));
     flushBrowserDownloadEvents(socket);
+    const current = captureDesktopRequestScope();
+    void import('./speechRecognition').then(module => {
+      if (current() && ws === socket) module.syncIncomingVoicePreference();
+    }).catch(() => {});
   };
 
   socket.onmessage = (ev) => {
+    if(ws!==socket)return;
+    touchSocket();
     try {
       const msg = JSON.parse(ev.data as string);
 
       switch (msg.type) {
-        case 'task_result': wsCallbacks.onTaskResult?.({ chat_id: msg.chat_id, text: msg.text, is_new_chat: msg.is_new_chat }); break;
+        case 'room_session':
+          roomSessionListeners.forEach(listener => listener(msg));
+          break;
+        case 'terminal':
+          sshTerminalListeners.forEach(listener => listener(msg));
+          break;
+        case 'browser_release':
+          if (typeof msg.key === 'string') void window.electronAPI?.releaseBrowserAgent?.(msg.key);
+          break;
+        case 'command_output':
+          acceptCommandOutput(msg);
+          break;
+        case 'ipc_result_ack':
+          if (typeof msg.request_id === 'string') acknowledgeIpcResult(msg.request_id);
+          break;
+        case 'resource_changed':
+          receiveResourceEvent(msg);
+          break;
+        case 'task_result': {const data={chat_id:msg.chat_id,text:msg.text,is_new_chat:msg.is_new_chat};wsCallbacks.onTaskResult?.(data);notifySubscribers(taskResultSubscribers,data);break;}
         case 'newspaper_run_updated': wsCallbacks.onNewspaperRunEvent?.(msg.run); break;
         case 'model_catalog_updated': wsCallbacks.onModelCatalogUpdated?.(); break;
+        case 'model_preferences_updated': wsCallbacks.onModelCatalogUpdated?.(msg); break;
         case 'mcp_settings_updated':
           wsCallbacks.onMcpSettingsUpdated?.();
           if (Number.isSafeInteger(msg.oauth_connection_id))
@@ -1333,6 +1590,12 @@ export function initWebSocket(callbacks?: WsCallbacks) {
         case 'mcp_local_synced':
           window.dispatchEvent(new CustomEvent('mcp-local-sync',{detail:{error:msg.error||null}}));
           break;
+        case 'chat_conversation_worker_ready':
+        case 'chat_conversation_playback_interrupted':
+        case 'chat_subagent_trace':
+        case 'chat_conversation_worker_delivery_failed':
+        case 'chat_conversation_worker_consumed':
+        case 'chat_conversation_worker_delivery':
         case 'chat_agent_start':
         case 'chat_agent_token':
         case 'chat_agent_reasoning':
@@ -1352,6 +1615,13 @@ export function initWebSocket(callbacks?: WsCallbacks) {
         case 'room_message_edited':
         case 'room_message_variant_changed':
         case 'chat_queue_done':
+        case 'chat_pending_messages_changed':
+          if (msg.type === 'chat_conversation_worker_ready') {
+            console.info('[conversation-worker] ready websocket', {
+              chatId: msg.chat_id, alsoSse: Boolean(msg.also_sse), activeSse: Boolean(activeChatSse.get(msg.chat_id)?.()),
+            });
+          }
+          if (msg.also_sse && activeChatSse.get(msg.chat_id)?.()) break;
           dispatchRoomEvent(msg);
           break;
         // Legacy push channel still used for unwrapped backend events,
@@ -1360,11 +1630,12 @@ export function initWebSocket(callbacks?: WsCallbacks) {
           wsCallbacks.onDesktopAction?.(msg);
           break;
         case 'chat_updated':
-          wsCallbacks.onChatUpdated?.({
+          const update = {
             chat_id: Number(msg.chat_id),
             message_id: Number(msg.message_id),
-            phase: msg.phase === 'assistant' ? 'assistant' : 'user',
-          });
+            phase: (msg.phase === 'assistant' ? 'assistant' : 'user') as 'assistant'|'user',
+          };
+          wsCallbacks.onChatUpdated?.(update);notifySubscribers(chatUpdatedSubscribers,update);
           break;
         case 'auth_refreshed':
           if (wsAuthRefreshAckTimer) clearTimeout(wsAuthRefreshAckTimer);
@@ -1377,12 +1648,12 @@ export function initWebSocket(callbacks?: WsCallbacks) {
           void refreshWebSocketAccessToken().then((refreshed) => {
             if (ws !== socket) return;
             if (!refreshed) {
-              reconnectWebSocket();
+              reconnectAuthenticatedWebSocket();
               return;
             }
             const accessToken = loadTokens()?.access_token;
             if (!accessToken || socket.readyState !== WebSocket.OPEN) {
-              reconnectWebSocket();
+              reconnectAuthenticatedWebSocket();
               return;
             }
             try {
@@ -1390,33 +1661,20 @@ export function initWebSocket(callbacks?: WsCallbacks) {
               if (wsAuthRefreshAckTimer) clearTimeout(wsAuthRefreshAckTimer);
               wsAuthRefreshAckTimer = setTimeout(() => {
                 wsAuthRefreshAckTimer = null;
-                if (ws === socket) reconnectWebSocket();
+                if (ws === socket) reconnectAuthenticatedWebSocket();
               }, 10_000);
             } catch {
-              reconnectWebSocket();
+              reconnectAuthenticatedWebSocket();
             }
           });
           break;
         case 'execute_ipc':
-          console.log('[ws] execute_ipc received', {
-            requestId: msg.request_id,
-            ipcType: msg.ipc_type,
-            payloadPreview: msg.ipc_type === 'mcp_control' ? JSON.stringify({action:msg.payload?.action,tool:msg.payload?.tool}) : msg.ipc_type === 'google_ai'
-              ? JSON.stringify({
-                  action: msg.payload?.action,
-                  messageLength: typeof msg.payload?.message === 'string' ? msg.payload.message.length : 0,
-                })
-              : JSON.stringify(msg.payload).slice(0, 500),
-          });
           handleExecuteIpc(msg);
           break;
         case 'cancel_ipc':
-          console.log('[ws] cancel_ipc received', {
-            requestId: msg.request_id,
-            ipcType: msg.ipc_type,
-            reason: msg.reason,
-          });
-          if (msg.ipc_type === 'convert_video') {
+          if (msg.ipc_type === 'transcribe_voice' && typeof msg.request_id === 'string') {
+            cancelIncomingVoiceRequest(incomingVoiceRequests.get(msg.request_id));
+          } else if (msg.ipc_type === 'convert_video') {
             (window as any).electronAPI?.cancelVideoConversion(msg.request_id).catch(console.error);
           } else if (msg.ipc_type === 'google_ai') {
             (window as any).electronAPI?.cancelGoogleAi(googleAiRequestChats.get(msg.request_id)).catch(console.error);
@@ -1426,6 +1684,8 @@ export function initWebSocket(callbacks?: WsCallbacks) {
             (window as any).electronAPI?.cancelBrowserControl?.(msg.request_id).catch(console.error);
           } else if (msg.ipc_type === 'read_webpage') {
             (window as any).electronAPI?.cancelWebPageRead().catch(console.error);
+          } else if (msg.ipc_type === 'widget_workspace' || msg.ipc_type === 'ui_inspection') {
+            widgetCaptureRequests.get(msg.request_id)?.abort();
           }
           break;
         case 'ping':
@@ -1433,7 +1693,20 @@ export function initWebSocket(callbacks?: WsCallbacks) {
             socket.send(JSON.stringify({ type: 'pong', t: msg.t || Date.now() }));
           }
           break;
-        case 'pong': break;
+        case 'server_update':
+        case 'pong': {
+          // A restarted server has no memory of the old lock. The authenticated
+          // ping reply is our snapshot, including after a rollback to an older API.
+          if (msg.type === 'pong') {
+            reconnectAttempt = 0;
+            receiveResourceEvent(msg);
+          } else if (typeof msg.server_updating !== 'boolean') break;
+          const updating = msg.server_updating === true;
+          if (updating !== wsConnectionState.serverUpdating) {
+            publishWsConnection('connected', reconnectAttempt, updating);
+          }
+          break;
+        }
       }
     } catch { /* ignore malformed JSON */ }
   };
@@ -1441,7 +1714,11 @@ export function initWebSocket(callbacks?: WsCallbacks) {
   socket.onclose = (ev) => {
     console.warn('[ws] closed', { code: ev.code, reason: ev.reason });
     const wasCurrentSocket = ws === socket;
-    if (wasCurrentSocket) ws = null;
+    for (const request of incomingVoiceRequests.values()) if (request.socket === socket) cancelIncomingVoiceRequest(request);
+    if (wasCurrentSocket) {
+      ws = null;
+      void window.electronAPI?.releaseBrowserAgent?.();
+    }
     if (wasCurrentSocket && wsTokenRefreshTimer) {
       clearTimeout(wsTokenRefreshTimer);
       wsTokenRefreshTimer = null;
@@ -1452,35 +1729,15 @@ export function initWebSocket(callbacks?: WsCallbacks) {
     }
     if (wasCurrentSocket) {
       for(const id of localMcpRequests)void window.electronAPI?.cancelLocalMcp?.(id);
+      for (const controller of widgetCaptureRequests.values()) controller.abort();
       wsCallbacks.onDisconnect?.();
     }
 
-    // 4001 means that the access token is no longer valid (usually expired).
-    // Refresh it before reconnecting, otherwise every retry would reuse the same token.
-    if (wasCurrentSocket && ev.code === 4001) {
-      const delay = reconnectDelay;
-      reconnectDelay = Math.min(reconnectDelay * 2, MAX_RECONNECT_DELAY);
-      reconnectTimer = setTimeout(() => {
-        reconnectTimer = null;
-        void refreshWebSocketAccessToken().then((refreshed) => {
-          if (!refreshed) {
-            console.warn('[ws] token refresh failed; waiting for the next authenticated HTTP request');
-            return;
-          }
-          reconnectDelay = 1000;
-          initWebSocket();
-        });
-      }, delay);
-      return;
-    }
-
-    // Auto-reconnect if not intentional close and not replaced by a newer connection
-    if (wasCurrentSocket && ev.code !== 1000 && ev.code !== 4002) {
-      reconnectTimer = setTimeout(() => {
-        reconnectTimer = null;
-        reconnectDelay = Math.min(reconnectDelay * 2, MAX_RECONNECT_DELAY);
-        initWebSocket();
-      }, reconnectDelay);
+    if (wasCurrentSocket) {
+      if (wsConnectTimer) clearTimeout(wsConnectTimer); wsConnectTimer = null;
+      if (wsLivenessTimer) clearTimeout(wsLivenessTimer); wsLivenessTimer = null;
+      if (ev.code === 4002) publishWsConnection('failed');
+      else scheduleWsReconnect(ev.code === 4001);
     }
   };
 
@@ -1489,7 +1746,13 @@ export function initWebSocket(callbacks?: WsCallbacks) {
   };
 }
 
-export function closeWebSocket() {
+export function closeWebSocket(preserveUpdate = false) {
+  if (!preserveUpdate) void window.electronAPI?.releaseBrowserAgent?.();
+  if (!preserveUpdate) clearCommandOutput();
+  reconnectEpoch++; reconnectAttempt = 0;
+  publishWsConnection('idle', 0, preserveUpdate && wsConnectionState.serverUpdating);
+  if (wsConnectTimer) clearTimeout(wsConnectTimer); wsConnectTimer = null;
+  if (wsLivenessTimer) clearTimeout(wsLivenessTimer); wsLivenessTimer = null;
   if (reconnectTimer) clearTimeout(reconnectTimer);
   if (wsTokenRefreshTimer) clearTimeout(wsTokenRefreshTimer);
   if (wsAuthRefreshAckTimer) clearTimeout(wsAuthRefreshAckTimer);
@@ -1501,9 +1764,40 @@ export function closeWebSocket() {
 }
 
 export function reconnectWebSocket() {
-  closeWebSocket();
-  reconnectDelay = 1000;
+  closeWebSocket(true);
   initWebSocket();
+}
+
+// Token maintenance must not silently restart an exhausted user-visible budget.
+function reconnectAuthenticatedWebSocket() {
+  if (wsConnectionState.status === 'idle' || wsConnectionState.status === 'failed') return;
+  const attempt = reconnectAttempt;
+  closeWebSocket(true);
+  reconnectAttempt = attempt;
+  if (attempt) publishWsConnection('reconnecting');
+  initWebSocket();
+}
+
+type SessionListener = (message: import('../../main/room-session-types').RoomSessionNotice & { id: string }) => void;
+const roomSessionListeners = new Set<SessionListener>();
+export function onRoomSession(listener: SessionListener) {
+  roomSessionListeners.add(listener);
+  return () => { roomSessionListeners.delete(listener); };
+}
+export function sendRoomSession(message: Record<string, unknown>) {
+  if (ws?.readyState !== WebSocket.OPEN) return false;
+  ws.send(JSON.stringify({ ...message, type: 'room_session' }));
+  return true;
+}
+
+const sshTerminalListeners = new Set<(event: import('../../main/terminal-types').TerminalEvent) => void>();
+export function onSshTerminal(listener: (event: import('../../main/terminal-types').TerminalEvent) => void) {
+  sshTerminalListeners.add(listener);
+  return () => { sshTerminalListeners.delete(listener); };
+}
+export async function sendSshTerminal(message: import('../../main/terminal-types').TerminalRequest) {
+  if (ws?.readyState !== WebSocket.OPEN) throw new Error('not_connected');
+  ws.send(JSON.stringify({ ...message, type: 'terminal' }));
 }
 
 export function isWsConnected(): boolean {
@@ -1515,15 +1809,19 @@ export function isWsConnected(): boolean {
 /** Unified trigger. Streaming is delivered via unified chat events.
  * Resolves to false when the trigger could not be delivered at all
  * (WS send failed and the SSE fallback failed to open). */
-export async function sendChatTrigger(payload: {
+type ChatTriggerInput = {
   questionnaire_submission?: import('./message-questionnaires').QuestionnaireSubmission;
   text: string;
-  chatId?: number;
+  chatId: number;
+  viewId?: string;
   images?: ChatSendImage[];
   documents?: ChatSendDocument[];
   displayManifest?: { moods: string[]; reactions: string[] };
   currentDisplayState?: DisplayStatePayload | null;
   isVoice?: boolean;
+  conversation_mode?: boolean;
+  conversation_playback?: ConversationPlayback;
+  voiceRequestId?: string;
   preferredModel?: string | null;
   regenerate_hint?: string;
   skip_user_history?: boolean;
@@ -1534,27 +1832,43 @@ export async function sendChatTrigger(payload: {
   userOnly?: boolean;
   countAsUserMessage?: boolean;
   newspaperContext?: NewspaperChatContext;
-}) {
+};
+
+function serializeChatTrigger(payload: Omit<ChatTriggerInput, 'chatId'> & { chatId?: number }) {
+  const msg: Record<string, unknown> = { text: payload.text };
+  if (payload.questionnaire_submission) msg.questionnaire_submission = payload.questionnaire_submission;
+  if (payload.chatId) msg.chat_id = payload.chatId;
+  if (payload.viewId) msg.view_id = payload.viewId;
+  if (payload.images?.length) msg.images = payload.images;
+  if (payload.documents?.length) msg.documents = payload.documents;
+  if (payload.displayManifest) msg.display_manifest = payload.displayManifest;
+  if (payload.currentDisplayState) msg.current_display_state = payload.currentDisplayState;
+  if (payload.isVoice) msg.is_voice = true;
+  if (payload.conversation_mode) {
+    msg.conversation_mode = true;
+    if (payload.conversation_playback) msg.conversation_playback = payload.conversation_playback;
+  }
+  if (payload.voiceRequestId) msg.voice_request_id = payload.voiceRequestId;
+  if (payload.preferredModel) msg.preferred_model = payload.preferredModel;
+  if (payload.regenerate_hint) msg.regenerate_hint = payload.regenerate_hint;
+  if (payload.skip_user_history) msg.skip_user_history = true;
+  if (payload.regenerate_from_history) msg.regenerate_from_history = true;
+  if (payload.regenerate_message_id) msg.regenerate_message_id = payload.regenerate_message_id;
+  if (payload.dice_mode) msg.dice_mode = payload.dice_mode;
+  if (payload.agentId) msg.agent_id = payload.agentId;
+  if (payload.userOnly) msg.user_only = true;
+  if (payload.countAsUserMessage === false) msg.count_as_user_message = false;
+  if (payload.newspaperContext) msg.newspaper_context = payload.newspaperContext;
+  return msg;
+}
+
+export async function sendChatTrigger(input: ChatTriggerInput) {
+  const payload={...input},scopeCurrent=captureDesktopRequestScope();
+  if(!Number.isSafeInteger(payload.chatId)||payload.chatId<=0)throw Error('chat_id_required');
   if (payload.chatId) await pendingVariantActivations.get(variantActivationKey(payload.chatId));
+  if(!scopeCurrent())throw Error('chat_scope_changed');
   if (ws && ws.readyState === WebSocket.OPEN) {
-    const msg: Record<string, unknown> = { type: 'chat_send', text: payload.text };
-    if (payload.questionnaire_submission) msg.questionnaire_submission = payload.questionnaire_submission;
-    if (payload.chatId) msg.chat_id = payload.chatId;
-    if (payload.images?.length) msg.images = payload.images;
-    if (payload.documents?.length) msg.documents = payload.documents;
-    if (payload.displayManifest) msg.display_manifest = payload.displayManifest;
-    if (payload.currentDisplayState) msg.current_display_state = payload.currentDisplayState;
-    if (payload.isVoice) msg.is_voice = true;
-    if (payload.preferredModel) msg.preferred_model = payload.preferredModel;
-    if (payload.regenerate_hint) msg.regenerate_hint = payload.regenerate_hint;
-    if (payload.skip_user_history) msg.skip_user_history = true;
-    if (payload.regenerate_from_history) msg.regenerate_from_history = true;
-    if (payload.regenerate_message_id) msg.regenerate_message_id = payload.regenerate_message_id;
-    if (payload.dice_mode) msg.dice_mode = payload.dice_mode;
-    if (payload.agentId) msg.agent_id = payload.agentId;
-    if (payload.userOnly) msg.user_only = true;
-    if (payload.countAsUserMessage === false) msg.count_as_user_message = false;
-    if (payload.newspaperContext) msg.newspaper_context = payload.newspaperContext;
+    const msg = { type: 'chat_send', ...serializeChatTrigger(payload) };
     let wsSent = false;
     try {
       ws.send(JSON.stringify(msg));
@@ -1566,7 +1880,7 @@ export async function sendChatTrigger(payload: {
   }
 
   // Fallback: SSE (same unified event stream).
-  return sendChatTriggerSSE(payload);
+  return sendChatTriggerSSE(payload,scopeCurrent);
 }
 
 // ── Stop chat generation ──
@@ -1577,6 +1891,7 @@ export function sendQuestionnaireTrigger(payload: Parameters<typeof sendChatTrig
     const finish = (error?: Error) => { clearTimeout(timer); unsubscribe(); error ? reject(error) : resolve(); };
     const unsubscribe = subscribeRoomEvents(event => {
       if (event.chat_id !== payload.chatId) return;
+      if(event.type==='chat_user_message_saved'&&payload.viewId&&event.view_id&&payload.viewId!==event.view_id)return;
       if (event.type === 'chat_user_message_saved' && event.message_id && event.questionnaire_response) {
         const r = event.questionnaire_response;
         if (r.source_message_id === submission.source_message_id && r.source_variant_index === submission.source_variant_index && r.form_id === submission.form_id && r.schema === submission.schema) finish();
@@ -1601,49 +1916,14 @@ export function stopRoomStream(chatId: number) {
 
 // ── SSE fallback (kept for when WS is not connected) ──
 
-async function sendChatTriggerSSE(payload: {
-  questionnaire_submission?: import('./message-questionnaires').QuestionnaireSubmission;
-  text: string;
-  chatId?: number;
-  images?: ChatSendImage[];
-  documents?: ChatSendDocument[];
-  displayManifest?: { moods: string[]; reactions: string[] };
-  currentDisplayState?: DisplayStatePayload | null;
-  isVoice?: boolean;
-  preferredModel?: string | null;
-  regenerate_hint?: string;
-  skip_user_history?: boolean;
-  regenerate_from_history?: boolean;
-  regenerate_message_id?: number;
-  dice_mode?: 'normal' | 'always_one' | 'always_twenty';
-  agentId?: number;
-  userOnly?: boolean;
-  countAsUserMessage?: boolean;
-  newspaperContext?: NewspaperChatContext;
-}) {
+async function sendChatTriggerSSE(payload: ChatTriggerInput, scopeCurrent: () => boolean = captureDesktopRequestScope()) {
   const attempt = async (isRetry = false): Promise<boolean> => {
+    if(!scopeCurrent())throw Error('chat_scope_changed');
     const tokens = loadTokens();
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     if (tokens?.access_token) headers['Authorization'] = `Bearer ${tokens.access_token}`;
 
-    const body: Record<string, unknown> = { text: payload.text, is_desktop: true };
-    if (payload.questionnaire_submission) body.questionnaire_submission = payload.questionnaire_submission;
-    if (payload.chatId) body.chat_id = payload.chatId;
-    if (payload.images?.length) body.images = payload.images;
-    if (payload.documents?.length) body.documents = payload.documents;
-    if (payload.displayManifest) body.display_manifest = payload.displayManifest;
-    if (payload.currentDisplayState) body.current_display_state = payload.currentDisplayState;
-    if (payload.isVoice) body.is_voice = true;
-    if (payload.preferredModel) body.preferred_model = payload.preferredModel;
-    if (payload.regenerate_hint) body.regenerate_hint = payload.regenerate_hint;
-    if (payload.skip_user_history) body.skip_user_history = true;
-    if (payload.regenerate_from_history) body.regenerate_from_history = true;
-    if (payload.regenerate_message_id) body.regenerate_message_id = payload.regenerate_message_id;
-    if (payload.dice_mode) body.dice_mode = payload.dice_mode;
-    if (payload.agentId) body.agent_id = payload.agentId;
-    if (payload.userOnly) body.user_only = true;
-    if (payload.countAsUserMessage === false) body.count_as_user_message = false;
-    if (payload.newspaperContext) body.newspaper_context = payload.newspaperContext;
+    const body = { ...serializeChatTrigger(payload), is_desktop: true };
 
     const res = await fetch(`${API_BASE}/api/v1/chat/send`, {
       method: 'POST',
@@ -1651,8 +1931,10 @@ async function sendChatTriggerSSE(payload: {
       body: JSON.stringify(body),
     });
 
+    if(!scopeCurrent()){await res.body?.cancel();throw Error('chat_scope_changed');}
     if (res.status === 401 && !isRetry && tokens?.refresh_token) {
       const refreshed = await refreshToken(tokens.refresh_token);
+      if(!scopeCurrent())throw Error('chat_scope_changed');
       if (refreshed) {
         saveTokens(refreshed);
         return attempt(true);
@@ -1669,6 +1951,7 @@ async function sendChatTriggerSSE(payload: {
     // transport failures surface as a synthetic chat_agent_error so the
     // client can reset its composer state.
     const sseChatId = payload.chatId ?? null;
+    if (sseChatId) activeChatSse.set(sseChatId, scopeCurrent);
     void (async () => {
       const reader = res.body!.getReader();
       const decoder = new TextDecoder('utf-8');
@@ -1676,6 +1959,7 @@ async function sendChatTriggerSSE(payload: {
       try {
         while (true) {
           const { done, value } = await reader.read();
+          if(!scopeCurrent()){await reader.cancel();return;}
           if (done) break;
 
           buffer += decoder.decode(value, { stream: true });
@@ -1703,9 +1987,12 @@ async function sendChatTriggerSSE(payload: {
         }
       } catch (err: any) {
         console.warn('[sse] unified chat stream failed mid-stream:', err?.message || String(err));
-        if (sseChatId) {
-          dispatchRoomEvent({ type: 'chat_agent_error', chat_id: sseChatId, agent_id: null, error: 'connection_lost' });
+        if (sseChatId && scopeCurrent()) {
+          dispatchRoomEvent({ type: 'chat_agent_error', chat_id: sseChatId, agent_id: null, error: 'connection_lost',
+            is_voice: payload.isVoice, view_id: payload.viewId, voice_request_id: payload.voiceRequestId });
         }
+      } finally {
+        if (sseChatId && activeChatSse.get(sseChatId) === scopeCurrent) activeChatSse.delete(sseChatId);
       }
     })();
     return true;
@@ -1722,34 +2009,125 @@ async function sendChatTriggerSSE(payload: {
 // ── Handle execute_ipc from server ──
 
 const googleAiRequestChats = new Map<string, number | undefined>();
+const widgetCaptureRequests = new Map<string, AbortController>();
+
+type IncomingVoiceRequest = { id: string; socket: WebSocket | null; cancelled: boolean };
+const incomingVoiceRequests = new Map<string, IncomingVoiceRequest>();
+
+function cancelIncomingVoiceRequest(request?: IncomingVoiceRequest) {
+  if (!request || request.cancelled) return;
+  request.cancelled = true;
+  void window.electronAPI.cancelIncomingVoice(request.id).catch(() => {});
+}
 
 async function handleExecuteIpc(msg: { request_id: string; ipc_type: string; payload: any }) {
   const { request_id, ipc_type, payload } = msg;
   const requestSocket = ws;
+  const currentRequest = captureDesktopRequestScope();
   const scopedMcp = ipc_type === 'mcp_control' && ['install', 'read_settings', 'update_settings'].includes(payload?.action);
+  const scopedAppearance = ipc_type === 'appearance_workspace'||ipc_type==='widget_workspace'||ipc_type==='ui_inspection';
+  const scopedImageRead = ipc_type === 'read_file' && payload?.format === 'image';
   const stopProgress = (ipc_type === 'mcp_control' || ipc_type === 'google_ai' || (ipc_type === 'browser_control' && payload?.action === 'fill'))
     ? window.electronAPI?.onBrowserInputProgress?.(progress => {
-        if (progress.request_id === request_id && ws === requestSocket && requestSocket?.readyState === WebSocket.OPEN) {
-          requestSocket.send(JSON.stringify({ type: 'ipc_progress', ...progress }));
+        const socket = ws;
+        if (progress.request_id === request_id && currentRequest() && socket?.readyState === WebSocket.OPEN) {
+          socket.send(JSON.stringify({ type: 'ipc_progress', ...progress }));
         }
       })
     : undefined;
 
+  let incomingVoiceRequest: IncomingVoiceRequest | undefined;
   try {
     let result: any;
-    console.log('[ipc] renderer start', {
-      requestId: request_id,
-      ipcType: ipc_type,
-      payloadPreview: ipc_type === 'mcp_control' ? JSON.stringify({action:payload?.action,tool:payload?.tool}) : ipc_type === 'google_ai'
-        ? JSON.stringify({
-            action: payload?.action,
-            messageLength: typeof payload?.message === 'string' ? payload.message.length : 0,
-          })
-        : JSON.stringify(payload).slice(0, 500),
-      hasElectronApi: Boolean((window as any).electronAPI),
-    });
 
-    if(ipc_type==='mcp_control'){
+    if (ipc_type === 'transcribe_voice') {
+      if (typeof window.electronAPI?.transcribeIncomingVoice !== 'function') throw Error('voice_desktop_unavailable');
+      const audio = payload?.audio_base64;
+      if (typeof audio !== 'string' || !audio.length || audio.length > MAX_INCOMING_VOICE_BASE64) throw Error('voice_desktop_invalid_audio');
+      if (incomingVoiceRequests.has(request_id)) return;
+      const request = { id: crypto.randomUUID(), socket: requestSocket, cancelled: false };
+      incomingVoiceRequest = request;
+      incomingVoiceRequests.set(request_id, request);
+      const { getIncomingVoicePreferences } = await import('./speechRecognition');
+      if (!currentRequest() || request.cancelled) throw Error('voice_desktop_cancelled');
+      result = await window.electronAPI.transcribeIncomingVoice(request.id, audio, getIncomingVoicePreferences());
+      if (request.cancelled) throw Error('voice_desktop_cancelled');
+    } else if (ipc_type === 'manage_skills') {
+      if (!currentRequest() || !window.electronAPI?.skills?.manage) throw Error('skill_unavailable');
+      const scope = localSkillScope();
+      const reply = await window.electronAPI.skills.manage(scope, payload);
+      if (!currentRequest() || scope !== localSkillScope()) throw Error('skill_unavailable');
+      if (payload.action === 'edit' || payload.action === 'install') window.dispatchEvent(new Event('skills-changed'));
+      if (reply.proposal) {
+        if (!wsCallbacks.onDesktopAction) throw Error('skill_desktop_not_ready');
+        wsCallbacks.onDesktopAction({ action: 'suggest_skill', value: {
+          ...reply.proposal, scope, proposal_id: crypto.randomUUID(),
+        } });
+      }
+      result = reply.result;
+    } else if (ipc_type === 'read_skill') {
+      if (!currentRequest() || !window.electronAPI?.skills) throw Error('skill_unavailable');
+      result = await window.electronAPI.skills.read(localSkillScope(), payload);
+    } else if (ipc_type === 'ui_inspection') {
+      const requestId = crypto.randomUUID();
+      const controller = new AbortController(); widgetCaptureRequests.set(request_id, controller);
+      let scope: string | undefined;
+      const abort = () => { if (scope) void window.electronAPI.inspectUi(scope, { action: 'cancel', request_id: requestId }); };
+      controller.signal.addEventListener('abort', abort, { once: true });
+      try {
+        const me = await fetchMe();
+        if (!currentRequest() || controller.signal.aborted) throw Error('ui_scope_changed');
+        scope = JSON.stringify([API_BASE, me.id]);
+        const css = getComputedStyle(document.documentElement);
+        const palette = Object.fromEntries([...css].filter(key => key.startsWith('--')).map(key => [key, css.getPropertyValue(key)]));
+        const { widgetFont } = await import('./widget-shell-state'); palette['--font-ui'] = widgetFont();
+        result = await window.electronAPI.inspectUi(scope, { ...payload, request_id: requestId, palette,
+          dark: payload.dark ?? document.documentElement.dataset.theme === 'dark' });
+        if (!currentRequest() || controller.signal.aborted) {
+          if (result?.session_id) void window.electronAPI.inspectUi(scope, { action: 'close', session_id: result.session_id });
+          throw Error('ui_scope_changed');
+        }
+      } finally { controller.signal.removeEventListener('abort', abort); }
+    } else if(ipc_type==='widget_workspace'){
+      if (!['docs', 'preview'].includes(payload?.action)) throw Error('widget_bad_command');
+      const me = await fetchMe();
+      if (ws !== requestSocket) throw Error('widget_scope_changed');
+      const scope = JSON.stringify([API_BASE, me.id]);
+      if (payload.action === 'docs') result = await window.electronAPI.localWidgets({ action: 'docs', scope });
+      else {
+        const preview = await window.electronAPI.localWidgets({ action: 'preview', scope, projectId: payload.id });
+        if (ws !== requestSocket) throw Error('widget_scope_changed');
+        let inspection: any;
+        if (payload.screenshots !== undefined) {
+          const { captureWidgetPreview } = await import('./widget-preview');
+          const controller = new AbortController();
+          widgetCaptureRequests.set(request_id, controller);
+          inspection = await captureWidgetPreview({ scope, projectId: preview.profile.id }, payload.screenshots, payload.wait_ms,
+            () => ws === requestSocket && requestSocket?.readyState === WebSocket.OPEN, controller.signal);
+          if (inspection.version !== preview.version) throw Error('widget_draft_changed');
+          const current = await window.electronAPI.localWidgets({ action: 'preview', scope, projectId: payload.id });
+          if (current.version !== preview.version) throw Error('widget_draft_changed');
+          if (ws !== requestSocket) throw Error('widget_scope_changed');
+        }
+        if (payload.screenshots !== undefined || payload.checkOnly === true) result = { status: 'valid', id: preview.profile.id, name: preview.profile.name };
+        else {
+          if (!wsCallbacks.onDesktopAction) throw Error('widget_desktop_not_ready');
+          wsCallbacks.onDesktopAction({ action: 'suggest_widget', value: { proposal_id: crypto.randomUUID(), projectId: preview.profile.id,
+            name: preview.profile.name, version: preview.version, scope } });
+          result = { status: 'proposed', id: preview.profile.id, name: preview.profile.name, message: 'Sent for user preview and explicit application. Files remain a draft.' };
+        }
+        if (inspection) Object.assign(result, { version: preview.version, captures: inspection.captures });
+      }
+    } else if (scopedAppearance) {
+      const service = await import('./appearance-service');
+      result = await service.executeAppearanceWorkspace(payload, wsCallbacks.onDesktopAction ? profile => {
+        if (ws !== requestSocket || requestSocket?.readyState !== WebSocket.OPEN) throw new Error('appearance_scope_changed');
+        wsCallbacks.onDesktopAction?.({ action: 'suggest_appearance', value: { proposal_id: crypto.randomUUID(), profile, local_draft: profile.id } });
+      } : undefined);
+    } else if(ipc_type==='theme_tool'){
+      result=await (window.electronAPI as any)?.customThemeTool(payload);
+      if(ws!==requestSocket)throw Error('theme_tool_scope_changed');
+    } else if(ipc_type==='mcp_control'){
       if(!window.electronAPI?.localMcpControl)throw new Error('mcp_desktop_upgrade_required');
       localMcpRequests.add(request_id);
       result=await window.electronAPI.localMcpControl({...payload,config_revision:payload.config_revision,scope:localMcpScope(),request_id});
@@ -1761,111 +2139,60 @@ async function handleExecuteIpc(msg: { request_id: string; ipc_type: string; pay
       result=await window.electronAPI.localMcpManage({action:'configure',scope:localMcpScope(),id:payload.local_id,patch:{approval_policy:payload.approval_policy,expected_revision:payload.config_revision}});
       void syncLocalMcp(requestSocket).catch(()=>{});
     } else if (ipc_type === 'execute_commands') {
-      console.log('[ipc] renderer invoke executeCommands', {
-        requestId: request_id,
-        commands: Array.isArray(payload.commands) ? payload.commands : undefined,
-        background: payload?.background === true,
-      });
-      result = await (window as any).electronAPI?.executeCommands(payload.commands, { background: payload?.background === true });
+      const outputId = payload.output_id;
+      const stopOutput = outputId ? window.electronAPI?.onCommandOutput?.(value => {
+        if (currentRequest()) acceptCommandOutput(value, outputId);
+      }) : undefined;
+      try {
+        result = await window.electronAPI?.executeCommands(payload.commands, { background: payload.background === true, outputId });
+      } finally {
+        stopOutput?.();
+      }
     } else if (ipc_type === 'read_directory') {
-      console.log('[ipc] renderer invoke readDirectory', {
-        requestId: request_id,
-        targetPath: payload.target_path,
-      });
       result = await (window as any).electronAPI?.readDirectory(payload.target_path);
     } else if (ipc_type === 'convert_video') {
-      console.log('[ipc] renderer invoke convertVideo', {
-        requestId: request_id,
-        sourcePath: payload?.source_path,
-        outputPath: payload?.output_path,
-        outputFormat: payload?.output_format,
-        quality: payload?.quality,
-      });
       result = await (window as any).electronAPI?.convertVideo({ ...payload, request_id });
     } else if (ipc_type === 'get_file_info') {
-      console.log('[ipc] renderer invoke getFileInfo', {
-        requestId: request_id,
-        filePath: payload?.file_path,
-      });
       result = await (window as any).electronAPI?.getFileInfo(payload);
+    } else if (ipc_type === 'list_monitors') {
+      result = await (window as any).electronAPI?.listMonitors();
     } else if (ipc_type === 'capture_screen') {
-      console.log('[ipc] renderer invoke captureScreen', { requestId: request_id });
       result = await (window as any).electronAPI?.captureScreen();
     } else if (ipc_type === 'capture_webcam') {
-      console.log('[ipc] renderer invoke captureWebcam', { requestId: request_id, payload });
       result = await (window as any).electronAPI?.captureWebcam(payload);
 
     } else if (ipc_type === 'visual_click') {
-      console.log('[ipc] renderer invoke visualClick', {
-        requestId: request_id,
-        payload,
-      });
       result = await (window as any).electronAPI?.visualClick(payload);
     } else if (ipc_type === 'read_file') {
-      console.log('[ipc] renderer invoke readFile', {
-        requestId: request_id,
-        filePath: payload?.file_path,
-      });
-      result = await (window as any).electronAPI?.readFile(payload);
+      result = await window.electronAPI?.readFile(payload);
+      if (scopedImageRead && result?.source) {
+        const { prepareImageForInspection } = await import('./imageCompression');
+        result = await prepareImageForInspection(result.source, payload.crop);
+      }
     } else if (ipc_type === 'search_file_keywords') {
-      console.log('[ipc] renderer invoke searchFileKeywords', {
-        requestId: request_id,
-        filePath: payload?.file_path,
-        query: payload?.query,
-      });
       result = await (window as any).electronAPI?.searchFileKeywords(payload);
     } else if (ipc_type === 'write_file') {
-      console.log('[ipc] renderer invoke writeFile', {
-        requestId: request_id,
-        filePath: payload?.file_path,
-        mode: payload?.mode,
-        contentLength: typeof payload?.content === 'string' ? payload.content.length : 0,
-      });
       result = await (window as any).electronAPI?.writeFile(payload);
     } else if (ipc_type === 'edit_file_lines') {
-      console.log('[ipc] renderer invoke editFileLines', {
-        requestId: request_id,
-        filePath: payload?.file_path,
-        startLine: payload?.start_line,
-        endLine: payload?.end_line,
-        newContentLength: typeof payload?.new_content === 'string' ? payload.new_content.length : 0,
-      });
       result = await (window as any).electronAPI?.editFileLines(payload);
     } else if (ipc_type === 'grant_session_write_workspace') {
-      console.log('[ipc] renderer grant detected workspace', {
-        requestId: request_id,
-        filePath: payload?.file_path,
-      });
       result = await (window as any).electronAPI?.grantDetectedSessionWriteFolder(payload?.file_path);
     } else if (ipc_type === 'browser_control') {
-      console.log('[ipc] renderer invoke browserControl', {
-        requestId: request_id,
-        action: payload?.action,
-        ref: payload?.ref,
-        url: payload?.url,
-      });
-      result = await (window as any).electronAPI?.browserControl({ ...payload, request_id });
+      if (payload.agent) {
+        const { controlAgentBrowser } = await import('./browser-placement');
+        result = await controlAgentBrowser({ ...payload, request_id });
+      } else {
+        result = await (window as any).electronAPI?.browserControl({ ...payload, request_id });
+      }
     } else if (ipc_type === 'web_search') {
-      console.log('[ipc] renderer invoke searchWeb', {
-        requestId: request_id,
-        mode: payload?.mode,
-        page: payload?.page,
-        query: payload?.query,
-      });
       const searchWeb = (window as any).electronAPI?.searchWeb;
       if (typeof searchWeb !== 'function') throw new Error('desktop_search_unsupported');
       result = await searchWeb(payload);
     } else if (ipc_type === 'read_webpage') {
-      console.log('[ipc] renderer invoke readWebPage', { requestId: request_id, url: payload?.url });
       const readWebPage = (window as any).electronAPI?.readWebPage;
       if (typeof readWebPage !== 'function') throw new Error('desktop_web_reader_unsupported');
       result = await readWebPage(payload);
     } else if (ipc_type === 'google_ai') {
-      console.log('[ipc] renderer invoke googleAi', {
-        requestId: request_id,
-        action: payload?.action,
-        messageLength: typeof payload?.message === 'string' ? payload.message.length : 0,
-      });
       const googleAi = (window as any).electronAPI?.googleAi;
       if (typeof googleAi !== 'function') throw new Error('desktop_google_ai_unsupported');
       googleAiRequestChats.set(request_id, Number.isInteger(payload?.chat_id) ? Number(payload.chat_id) : undefined);
@@ -1874,32 +2201,26 @@ async function handleExecuteIpc(msg: { request_id: string; ipc_type: string; pay
       throw new Error(`unknown ipc_type: ${ipc_type}`);
     }
 
-    console.log('[ipc] renderer result', {
-      requestId: request_id,
-      resultType: typeof result,
-      resultPreview: typeof result === 'string' ? result.slice(0, 500) : undefined,
-      wsReadyState: ws?.readyState,
-    });
-    if(scopedMcp&&(ws!==requestSocket||requestSocket?.readyState!==WebSocket.OPEN))return;
-    ws?.send(JSON.stringify({ type: 'ipc_result', request_id, data: result }));
-    console.log('[ipc] renderer ipc_result sent', { requestId: request_id });
+    queueIpcResult({ type: 'ipc_result', request_id, data: result }, currentRequest);
   } catch (err: any) {
     console.error('[ipc] renderer error', {
       requestId: request_id,
       ipcType: ipc_type,
-      error: err?.message || String(err),
+      error: 'ipc_execution_failed',
       wsReadyState: ws?.readyState,
     });
     const ipcErrorMessage = err?.message || String(err);
     const mcpErrorCode = (ipc_type === 'mcp_control' || ipc_type === 'mcp_permission')
       ? /(?:^|Error: )(mcp_[a-z_]+)$/.exec(ipcErrorMessage)?.[1] : undefined;
-    if(scopedMcp&&(ws!==requestSocket||requestSocket?.readyState!==WebSocket.OPEN))return;
-    ws?.send(JSON.stringify({ type: 'ipc_result', request_id, error: mcpErrorCode || ipcErrorMessage }));
-    console.log('[ipc] renderer ipc_result error sent', { requestId: request_id });
+    const voiceError = ipc_type === 'transcribe_voice'
+      ? /(?:^|Error: )(voice_desktop_[a-z_]+)$/.exec(ipcErrorMessage)?.[1] || 'voice_desktop_unavailable' : undefined;
+    queueIpcResult({ type: 'ipc_result', request_id, error: voiceError || mcpErrorCode || ipcErrorMessage }, currentRequest);
   } finally {
     stopProgress?.();
     googleAiRequestChats.delete(request_id);
     localMcpRequests.delete(request_id);
+    widgetCaptureRequests.delete(request_id);
+    if (incomingVoiceRequest && incomingVoiceRequests.get(request_id) === incomingVoiceRequest) incomingVoiceRequests.delete(request_id);
   }
 }
 
@@ -1969,84 +2290,29 @@ export type CustomPromptInfo = {
   character_card?: { first_message_present: boolean } | null;
 };
 
-export type CharacterCardPreview = {
-  source_format: 'json' | 'png';
-  spec: 'v1' | 'v2' | 'v3';
-  spec_version: string | null;
-  name: string;
-  description: string;
-  content: string;
-  sections: { description: string; personality: string; scenario: string; examples: string; other: string };
-  has_avatar: boolean;
-  avatar_data_url: string | null;
-  first_message_present: boolean;
-  alternate_greetings_count: number;
-  group_greetings_count: number;
-  has_character_book: boolean;
-  asset_count: number;
-  warnings: string[];
-};
+export type {
+  CharacterCardPreview,
+  CharacterCardFile,
+  PersonaImportEntry,
+  PersonaImportPreview,
+  SillyTavernChatFile,
+  SillyTavernChatPreview,
+  SillyTavernBackupPreview,
+  SillyTavernBackupImportResult,
+} from '../../main/settings-import-types';
+import type {
+  CharacterCardPreview,
+  CharacterCardFile,
+  PersonaImportPreview,
+  SillyTavernChatFile,
+  SillyTavernChatPreview,
+  SillyTavernBackupPreview,
+  SillyTavernBackupImportResult,
+} from '../../main/settings-import-types';
 
-export type CharacterCardFile = { file_name: string; mime_type: string; base64: string };
-
-export type PersonaImportEntry = {
-  key: string;
-  name: string;
-  description: string;
-  core_memory: string;
-  is_default: boolean;
-  exists: boolean;
-};
-
-export type PersonaImportPreview = {
-  entries: PersonaImportEntry[];
-  count: number;
-  create_count: number;
-  update_count: number;
-  default_name: string | null;
-  warnings: string[];
-};
-
-export type SillyTavernChatFile = { file_name: string; base64: string };
-export type SillyTavernChatPreview = {
-  file_name: string;
-  title: string;
-  character_name: string;
-  user_name: string;
-  message_count: number;
-  user_message_count: number;
-  assistant_message_count: number;
-  matched_prompt_id: number | null;
-  matched_prompt_name: string | null;
-  matched_persona_id: number | null;
-  matched_persona_name: string | null;
-  already_imported_chat_id: number | null;
-  warnings: string[];
-};
-
-export type SillyTavernBackupPreview = {
-  groups: { count: number; history_count: number; create_count: number; existing_count: number; missing_cards: number };
-  characters: { count: number; create_count: number; existing_count: number; names: string[] };
-  personas: { count: number; create_count: number; update_count: number; avatar_count: number };
-  chats: { count: number; create_count: number; existing_count: number; message_count: number };
-  chat_memory: { chat_count: number; message_count: number };
-  media: { images: number; files: number; missing: number; bytes: number };
-  storage?: { available_bytes: number; required_bytes: number; sufficient: boolean };
-  ignored: { group_chats: number; worlds: number; other: number };
-  warnings: string[];
-};
-
-export type SillyTavernBackupImportResult = {
-  groups: { created: number; existing: number };
-  characters: { created: number; existing: number };
-  personas: { created: number; updated: number; avatars: number; avatar_errors: number };
-  chats: { created: number; existing: number; message_count: number; chat_ids: number[] };
-  chat_memory: { detected: number; indexed: number; messages_indexed: number; messages_skipped: number; errors: number };
-  media: { images: number; files: number; missing: number; errors: number };
-  warnings: string[];
-};
-
-export async function previewSillyTavernBackup(data: Blob): Promise<{ import_id: string; preview: SillyTavernBackupPreview }> {
+export async function previewSillyTavernBackup(
+  data: Blob,
+): Promise<{ import_id: string; preview: SillyTavernBackupPreview }> {
   return apiFetch('/api/v1/data/import/sillytavern/backup/preview', {
     method: 'POST',
     headers: { 'Content-Type': 'application/zip' },
@@ -2054,26 +2320,63 @@ export async function previewSillyTavernBackup(data: Blob): Promise<{ import_id:
   });
 }
 
-export type BackupImportProgress = { status: 'ready' | 'running' | 'complete' | 'failed' | 'cancelled'; stage: string; done: number; total: number; result?: SillyTavernBackupImportResult; error?: string };
+export type BackupImportProgress = {
+  status: 'ready' | 'running' | 'complete' | 'failed' | 'cancelled';
+  stage: string;
+  done: number;
+  total: number;
+  result?: SillyTavernBackupImportResult;
+  error?: string;
+};
 export async function cancelSillyTavernBackup(importId: string) {
-  await apiFetch('/api/v1/data/import/sillytavern/backup/' + encodeURIComponent(importId), { method: 'DELETE' });
+  await apiFetch('/api/v1/data/import/sillytavern/backup/' + encodeURIComponent(importId), {
+    method: 'DELETE',
+  });
 }
-export async function importSillyTavernBackup(importId: string, onProgress?: (progress: BackupImportProgress) => void): Promise<{ result: SillyTavernBackupImportResult }> {
+function backupImportDelay(signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    signal?.throwIfAborted();
+    const cancel = () => {
+      clearTimeout(timer);
+      reject(signal?.reason ?? new Error('settings_request_canceled'));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', cancel);
+      resolve();
+    }, 2000);
+    signal?.addEventListener('abort', cancel, { once: true });
+  });
+}
+export async function importSillyTavernBackup(
+  importId: string,
+  onProgress?: (progress: BackupImportProgress) => void,
+  signal?: AbortSignal,
+): Promise<{ result: SillyTavernBackupImportResult }> {
   const url = '/api/v1/data/import/sillytavern/backup/' + encodeURIComponent(importId);
-  let progress = await apiFetch(url) as BackupImportProgress;
-  if (progress.status === 'ready') await apiFetch('/api/v1/data/import/sillytavern/backup', { method: 'POST', body: JSON.stringify({ import_id: importId }) });
+  let progress = (await apiFetch(url, { signal })) as BackupImportProgress;
+  if (progress.status === 'ready')
+    await apiFetch('/api/v1/data/import/sillytavern/backup', {
+      method: 'POST',
+      body: JSON.stringify({ import_id: importId }),
+      signal,
+    });
   let failures = 0;
   while (true) {
-    try { progress = await apiFetch(url) as BackupImportProgress; failures = 0; }
-    catch (error) {
+    signal?.throwIfAborted();
+    try {
+      progress = (await apiFetch(url, { signal })) as BackupImportProgress;
+      failures = 0;
+    } catch (error) {
+      signal?.throwIfAborted();
       if (++failures >= 10) throw error;
-      await new Promise(resolve => setTimeout(resolve, 2000));
+      await backupImportDelay(signal);
       continue;
     }
     onProgress?.(progress);
     if (progress.status === 'complete' && progress.result) return { result: progress.result };
-    if (progress.status === 'failed' || progress.status === 'cancelled') throw new Error(progress.error || 'sillytavern_backup_import_failed');
-    await new Promise(resolve => setTimeout(resolve, 2000));
+    if (progress.status === 'failed' || progress.status === 'cancelled')
+      throw new Error(progress.error || 'sillytavern_backup_import_failed');
+    await backupImportDelay(signal);
   }
 }
 
@@ -2126,8 +2429,8 @@ export async function importCharacterCard(file: CharacterCardFile): Promise<{ ok
   return apiFetch('/api/v1/prompts/import/character-card', { method: 'POST', body: JSON.stringify(file) });
 }
 
-export async function startCharacterCardChat(promptId: number): Promise<{ chat_id: number; message_id: number | null; chat?: ChatInfo }> {
-  return apiFetch(`/api/v1/prompts/${promptId}/start-chat`, { method: 'POST' });
+export async function startCharacterCardChat(promptId: number,options:Omit<CreateChatOptions,'promptId'>={}): Promise<{ chat_id: number; message_id: number | null; chat?: ChatInfo }> {
+  return apiFetch(`/api/v1/prompts/${promptId}/start-chat`, { method: 'POST',body:JSON.stringify(chatCreationBody(options)) });
 }
 
 export type PromptsResponse = {
@@ -2153,6 +2456,7 @@ export async function selectPrompt(promptId: number): Promise<{ ok: boolean }> {
 /** Create a new custom prompt. Auto-selects it server-side. */
 export async function createCustomPrompt(data: {
   name: string;
+  select?: boolean;
   description?: string;
   content: string;
 }): Promise<{ ok: boolean; prompt_id: number }> {
@@ -2210,10 +2514,15 @@ export async function generatePrompt(data: {
   current_content?: string;
   detail?: 'minimal' | 'medium' | 'detailed' | 'none';
   preferred_model?: string;
-}): Promise<{ generated_prompt: string }> {
+}, signal?:AbortSignal, onProgress?: import('./utility-ai').GenerationOptions['onProgress']): Promise<{ generated_prompt: string }> {
+  if (signal && onProgress) {
+    const {generateUtility} = await import('./utility-ai');
+    return generateUtility('/api/v1/prompts/generate', data, {signal,onProgress});
+  }
   return apiFetch('/api/v1/prompts/generate', {
     method: 'POST',
     body: JSON.stringify(data),
+    signal,
   });
 }
 
@@ -2305,7 +2614,7 @@ export type TaskUpdateInput = {
 };
 
 export async function getTaskOptions(): Promise<TaskOptions> {
-  return apiFetch('/api/v1/tasks/options');
+  return apiFetch('/api/v1/tasks/options?client=desktop');
 }
 
 export async function updateTask(taskId: number, input: TaskUpdateInput): Promise<{ ok: boolean; task: TaskDto }> {
@@ -2419,6 +2728,7 @@ export type NewspaperRun = {
   user_id: number;
   status: NewspaperRunStatus;
   phase: string;
+  log_deferred?: boolean;
   draft: unknown;
   editor_trace: unknown;
   issue_id: number | null;
@@ -2513,8 +2823,12 @@ export async function getNewspaperIssue(issueId: number): Promise<{ issue: Newsp
   return apiFetch(`/api/v1/newspaper-issues/${issueId}`);
 }
 
-export async function listNewspaperRuns(newspaperId: number, limit = 10): Promise<{ runs: NewspaperRun[] }> {
-  return apiFetch(`/api/v1/newspapers/${newspaperId}/runs?limit=${limit}`);
+export async function listNewspaperRuns(newspaperId: number, limit = 10, summary = false): Promise<{ runs: NewspaperRun[] }> {
+  return apiFetch(`/api/v1/newspapers/${newspaperId}/runs?limit=${limit}${summary ? '&summary=1' : ''}`);
+}
+
+export async function getNewspaperRun(runId: number): Promise<{ run: NewspaperRun }> {
+  return apiFetch(`/api/v1/newspaper-runs/${runId}`);
 }
 
 export async function startNewspaperRun(newspaperId: number): Promise<{ run: NewspaperRun }> {
@@ -2590,7 +2904,20 @@ export type ModelCatalogEntry = {
   context_length?: number | null;
 };
 
-export async function getModels(): Promise<{ models: ModelCatalogEntry[]; preferred_model: string | null; model_selection_reset?: boolean; model_selection_reset_notice?: string | null; auto_reasoning_levels?: ReasoningLevel[]; auto_supports_vision?: { pro: boolean; lite: boolean } }> {
+export type ChatModelPreferences = { model_id?: string | null; reasoning_level?: ReasoningLevel | null };
+export type ModelPreferenceChange =
+  | { chat_id: number; preferences: ChatModelPreferences }
+  | { preferred_model: string | null }
+  | { reasoning_level: ReasoningLevel | null };
+
+export async function setChatModel(chatId: number, field: keyof ChatModelPreferences, value?: string | null): Promise<{ chat_id: number; preferences: ChatModelPreferences }> {
+  return apiFetch(`/api/v1/chats/${chatId}/model`, {
+    method: 'PUT',
+    body: JSON.stringify({ field, value, inherit: value === undefined }),
+  });
+}
+
+export async function getModels(): Promise<{ models: ModelCatalogEntry[]; preferred_model: string | null; reasoning_level?: ReasoningLevel | null; chat_preferences?: Record<number, ChatModelPreferences>; model_selection_reset?: boolean; model_selection_reset_notice?: string | null; auto_reasoning_levels?: ReasoningLevel[]; auto_supports_vision?: { pro: boolean; lite: boolean } }> {
   return apiFetch('/api/v1/models');
 }
 
@@ -2709,6 +3036,13 @@ export type MemoryPreferences = {
   effective_result_limit: number;
 };
 
+export function getMemoryPreferences(): Promise<{ preferences: MemoryPreferences }> {
+  return apiFetch('/api/v1/user/memory-preferences');
+}
+export function patchMemoryPreferences(patch: Partial<Pick<MemoryPreferences, 'automatic_memory' | 'result_limit'>>): Promise<{ preferences: MemoryPreferences }> {
+  return apiFetch('/api/v1/user/memory-preferences', { method: 'PATCH', body: JSON.stringify(patch) });
+}
+
 export async function setFeatureFlags(flags: Partial<FeatureFlags>): Promise<{ ok: boolean; flags: FeatureFlags }> {
   return apiFetch('/api/v1/user/feature-flags', {
     method: 'PUT',
@@ -2719,16 +3053,16 @@ export async function setFeatureFlags(flags: Partial<FeatureFlags>): Promise<{ o
 
 // ---------- UI settings ----------
 
-export async function getUiSettings(): Promise<{ settings: UiSettings }> {
-  return apiFetch('/api/v1/user/ui-settings');
+export async function getUiSettings(scopeCurrent?: () => boolean): Promise<{ settings: UiSettings }> {
+  return apiFetch('/api/v1/user/ui-settings', {}, scopeCurrent);
 }
 
-export async function setUiSettings(settings: Partial<UiSettings>): Promise<{ ok: boolean; settings: UiSettings }> {
+export async function setUiSettings(settings: Partial<UiSettings>, scopeCurrent?: () => boolean): Promise<{ ok: boolean; settings: UiSettings }> {
   return apiFetch('/api/v1/user/ui-settings', {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ settings }),
-  });
+  }, scopeCurrent);
 }
 
 // ---------- Interface language ----------
@@ -2751,6 +3085,12 @@ export async function setUserName(name: string): Promise<{ ok: boolean; name: st
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ name }),
   });
+}
+export function changeAccountPassword(currentPassword: string, newPassword: string): Promise<{ ok: boolean }> {
+  return apiFetch('/api/v1/user/password', { method: 'PUT', body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }) });
+}
+export function changeAccountLogin(currentPassword: string, newLogin: string): Promise<{ ok: boolean; login: string }> {
+  return apiFetch('/api/v1/user/login', { method: 'PUT', body: JSON.stringify({ password: currentPassword, new_login: newLogin.trim() }) });
 }
 
 export async function setUserTimezone(timezoneOffset: number): Promise<{
@@ -2830,8 +3170,8 @@ export type QuotaInfo = {
   quota?: QuotaPeriodInfo | null;
 };
 
-export async function fetchQuota(): Promise<QuotaInfo> {
-  return apiFetch('/api/v1/account/quota');
+export async function fetchQuota(signal?: AbortSignal): Promise<QuotaInfo> {
+  return apiFetch('/api/v1/account/quota', { signal });
 }
 
 // ---------- Chat Attachments (Documents) ----------
@@ -3003,16 +3343,20 @@ export type RemoteTtsVoice = {
   description?: string;
   language?: string;
   gender?: string;
+  tagline?: string;
+  country?: string;
+  accents?: Array<{ accent: string; locale: string; is_native: boolean }>;
 };
 
 export type RemoteTtsProvider = {
   id: string;
   name: string;
   voices: RemoteTtsVoice[];
+  streamedAudio?: boolean;
 };
 
-export async function fetchTtsProviders(): Promise<{ providers: RemoteTtsProvider[] }> {
-  return apiFetch('/api/v1/tts/providers');
+export async function fetchTtsProviders(scopeCurrent?: () => boolean): Promise<{ providers: RemoteTtsProvider[] }> {
+  return apiFetch('/api/v1/tts/providers', {}, scopeCurrent);
 }
 
 export type TranscriptionStatus = {
@@ -3028,11 +3372,12 @@ export async function fetchTranscriptionStatus(): Promise<TranscriptionStatus> {
   return apiFetch('/api/v1/transcription/status');
 }
 
-export async function transcribeAudioOnServer(audioBase64: string, language: string): Promise<{ text: string }> {
+export async function transcribeAudioOnServer(audioBase64: string, language: string, signal?: AbortSignal, scope?: () => boolean): Promise<{ text: string }> {
   return apiFetch('/api/v1/transcription', {
     method: 'POST',
+    signal,
     body: JSON.stringify({ audio_base64: audioBase64, language }),
-  });
+  }, scope);
 }
 
 export async function fetchTtsVoicePreview(
@@ -3045,24 +3390,71 @@ export async function fetchTtsVoicePreview(
   return apiFetch(`/api/v1/tts/preview?${params.toString()}`);
 }
 
-export type TtsGenerateResponse = {
-  audio_url: string;
-  tts_type: string;
+export interface ServerTtsStreamRequest {
+  speech_text?: string;
+  parallel_phrases?: boolean;
+  provider: string;
   voice_id: string;
-};
+  language: string;
+  text: string;
+  message_id?: number;
+  message_content?: string;
+  regenerate?: boolean;
+  live_id?: string;
+  part?: number;
+  recover_phrase?: boolean;
+}
 
-export async function generateTts(
-  text: string,
-  voiceId: string,
-  language: string = 'ru',
-  messageId?: number,
-): Promise<TtsGenerateResponse> {
-  const body: Record<string, unknown> = { text, voice_id: voiceId, language };
-  if (messageId) body.message_id = messageId;
-  return apiFetch('/api/v1/tts/generate', {
+export async function* streamServerTts(request: ServerTtsStreamRequest, scopeCurrent?: () => boolean,
+  options?: { onOpen?: () => void; signal?: AbortSignal }): AsyncGenerator<
+  { bytes: Uint8Array; sampleRate: number }, MessageAudio | undefined
+> {
+  const response = await apiFetchResponse('/api/v1/tts/stream', {
     method: 'POST',
-    body: JSON.stringify(body),
-  });
+    body: JSON.stringify(request),
+    signal: options?.signal,
+  }, scopeCurrent);
+  if (!response.body) throw new Error('tts_stream_missing_body');
+  options?.onOpen?.();
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let pending = '';
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      pending += decoder.decode(value, { stream: !done });
+      if (done && pending) pending += '\n';
+      let newline = pending.indexOf('\n');
+      while (newline !== -1) {
+        const line = pending.slice(0, newline).trim();
+        pending = pending.slice(newline + 1);
+        newline = pending.indexOf('\n');
+        if (!line) continue;
+        const frame = JSON.parse(line);
+        if (frame.type === 'error') throw new Error(frame.error || 'tts_stream_error');
+        if (frame.type === 'done') return frame.audio;
+        if (frame.type !== 'audio' || typeof frame.data !== 'string' || !Number.isInteger(frame.sample_rate)
+            || frame.sample_rate < 8_000 || frame.sample_rate > 96_000) throw new Error('tts_stream_invalid_frame');
+        const bytes = Uint8Array.from(atob(frame.data), char => char.charCodeAt(0));
+        if (bytes.length === 0 || bytes.length % 2 !== 0) throw new Error('tts_stream_invalid_audio');
+        yield { bytes, sampleRate: frame.sample_rate };
+      }
+      if (pending.length > 2_000_000) throw new Error('tts_stream_invalid_frame');
+      if (done) throw new Error('tts_stream_incomplete');
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+}
+
+export async function finishServerTtsStream(liveId: string, messageId: number, text: string, parts: number[],
+  messageContent?: string, scopeCurrent?: () => boolean): Promise<MessageAudio> {
+  const { audio } = await apiFetch<{ audio: MessageAudio }>('/api/v1/tts/stream/finish', {
+    method: 'POST',
+    body: JSON.stringify({ live_id: liveId, message_id: messageId, text, parts, message_content: messageContent }),
+  }, scopeCurrent);
+  return audio;
 }
 
 /**

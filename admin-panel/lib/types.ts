@@ -1,4 +1,5 @@
 export type ProviderModelConfig = {
+  paused?: boolean;
   accessMode?: 'all' | 'admins' | 'selected';
   allowedUserIds?: number[];
   adminOnly?: boolean;
@@ -87,6 +88,12 @@ export type CloudTtsSettings = {
   model: string;
 };
 
+export type VaultTtsSettings = {
+  apiKeyId: number | null;
+  model: string;
+  voice: string;
+};
+
 /** Allowlist for one request parameter; `default` is used when the tool call omits it. */
 export type ImageGenParamPolicy = {
   allowed: string[];
@@ -149,6 +156,7 @@ export type Settings = {
   proModels: ProviderModelConfig[];
   liteModels: ProviderModelConfig[];
   visionModel: ProviderModelConfig;
+  visionLiteModels?: ProviderModelConfig[];
   manualModels: ManualModelConfig[];
   pinecone: PineconeSettings;
   webSearch: WebSearchSettings;

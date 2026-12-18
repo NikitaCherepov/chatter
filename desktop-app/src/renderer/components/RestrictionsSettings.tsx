@@ -1,3 +1,4 @@
+import { Loader } from './Loader';
 import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { FeatureFlags } from '../lib/api';
@@ -41,7 +42,7 @@ export function RestrictionsSettings({ flags, loading, saving, loadFailed, onRet
   return <div className={shared.panel}>
     <div className={shared.panelTitle}>{t('settings.sections.restrictions')}</div>
     <p className={s.intro}>{t('settings.restrictions.help')}</p>
-    {loading ? <div role="status" className={shared.promptLoading}>{t('common.loading')}</div>
+    {loading ? <Loader>{t('common.loading')}</Loader>
       : loadFailed ? <div className={s.error} role="alert"><p>{t('settings.restrictions.layout.loadFailed')}</p><button type="button" className={shared.cancelBtn} onClick={onRetry}>{t('settings.restrictions.layout.retry')}</button></div>
       : groups.map(group => <section className={s.group} key={group.title} aria-labelledby={`${id}-${group.title}`}>
         <h3 id={`${id}-${group.title}`}>{t(`settings.restrictions.layout.${group.title}`)}</h3>

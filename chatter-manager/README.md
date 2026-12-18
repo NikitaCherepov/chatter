@@ -8,6 +8,43 @@ Manager settings are stored in a private host directory. Docker operations are
 restricted to a fixed service list: `backend`, `telegram-bot`, `webapp-notes`,
 and `voice`. The main backend never receives access to the Docker socket.
 
+## SSH console
+
+On the server, run `sudo chatterctl` to open the numbered menu. It shows the
+running services, release channel, installed manager version and most recent
+update operation. The same actions are available directly:
+
+```sh
+sudo chatterctl status --json
+sudo chatterctl update check --json
+sudo chatterctl update apply --json
+sudo chatterctl update status --json
+sudo chatterctl service restart backend
+sudo chatterctl logs backend
+```
+
+`status` reads local service state and the last registry check (null before the
+first check). Use `update check` to request fresh release information. The menu
+shows the changed services before asking for confirmation. Direct commands run
+the specified action. Backend-disrupting actions use the panel's drain and
+leave active generations running if the 15-second wait expires.
+
+`update apply` returns the accepted operation ID. A widget can poll
+`update status` for that ID, including after reconnecting over SSH. During
+manager replacement, it can read the last persisted operation (`lastKnown: true`).
+Never resubmit an update just because SSH disconnected. All commands support
+`--json`; failures exit nonzero. Opening without a terminal returns status.
+
+The installer installs the Python 3 standard-library client at
+`/usr/local/bin/chatterctl`. After upgrading an existing deployment,
+run `sudo install -m 755 deploy/chatterctl /usr/local/bin/chatterctl` from its
+project directory if the command is missing, or invoke `sudo python3 -I deploy/chatterctl`
+directly. The default configuration directory is `/var/lib/chatter`. The installer
+records a custom directory in `/etc/chatterctl.conf` (one absolute path).
+The CLI uses the manager's private Unix socket in this directory. Web logins
+and SSH permissions stay independent; no admin password or Docker socket is
+passed to a widget.
+
 On first start the installer provides the generated password through the
 one-use `/config/admin.bootstrap` file. Manager stores only its scrypt hash in
 `/config/auth.json` and immediately deletes the bootstrap file. The password is

@@ -63,6 +63,10 @@ export const resolveImageUrl=url=>url;
 export const apiFetch=async(url,options)=>{const body=JSON.parse(options.body);record('approve',body);return {ok:true,status:['install-card','remote-install-card','key-card'].includes(body.confirmation_id)?'executing':undefined}};
 export const getApiErrorMessage=(error,fallback)=>fallback;
 export const API_BASE='https://chatter.example';
+export const captureDesktopRequestScope=()=>()=>true;
+export const onRuntimeResourceUpdate=()=>()=>{};
+const unexpectedAudio=async()=>{throw new Error('Unexpected speech request in MCP UI test');};
+export const fetchAudioBuffer=unexpectedAudio, finishServerTtsStream=unexpectedAudio, streamServerTts=unexpectedAudio;
 let mcpUpdate;
 export const onMcpSettingsUpdated=fn=>{mcpUpdate=fn;return()=>{mcpUpdate=undefined}};
 export const onMcpOAuthCompleted=fn=>{const listener=e=>fn(e.detail);window.addEventListener('mcp-oauth-completed',listener);return()=>window.removeEventListener('mcp-oauth-completed',listener);};
@@ -168,7 +172,7 @@ await require('../../node_modules/esbuild').build({
   platform: 'browser',
   format: 'iife',
   jsx: 'automatic',
-  define: { 'process.env.NODE_ENV': '"development"' },
+  define: { 'process.env.NODE_ENV': '"development"', 'import.meta.env': '{}' },
   logLevel: 'silent',
   plugins: [
     {
@@ -181,6 +185,8 @@ await require('../../node_modules/esbuild').build({
           },
           (args: any) => ({ path: desktopRequire.resolve(args.path) }),
         );
+        // Use the fixture's initialized dictionaries in modules normally bundled by Vite.
+        builder.onResolve({ filter: /^\.\.\/i18n$/ }, () => ({ path: desktopRequire.resolve('i18next') }));
         builder.onResolve({ filter: /(mcp-service|\/auth|\/api)$/ }, () => ({
           path: path.join(dir, 'fixture.js'),
         }));
@@ -228,7 +234,7 @@ let win;const errors=[];
  wc.on('console-message',(_e,level,message)=>{if(level>=3)errors.push(message)});
  await win.loadFile(path.join(__dirname,'index.html'));
  const js=code=>wc.executeJavaScript(code).catch(error=>{throw new Error('UI script: '+code+'; '+error.message)});
- const until=async(code,attempts=100)=>{for(let n=0;n<attempts;n++){if(await js(code))return;await new Promise(r=>setTimeout(r,30));}throw new Error('UI condition: '+code)};
+ const until=async(code,attempts=100)=>{for(let n=0;n<attempts;n++){if(await js("Boolean("+code+")"))return;await new Promise(r=>setTimeout(r,30));}throw new Error('UI condition: '+code)};
  const click=async(text)=>{await js('Array.from(document.querySelectorAll("button")).find(b=>b.getClientRects().length&&b.textContent.trim()==='+JSON.stringify(text)+').click()');};
  await until('document.body.innerText.includes("Рекомендованные")');
  if(process.env.MCP_UI_SCREENSHOT_DIR) {
@@ -584,6 +590,7 @@ let win;const errors=[];
  await until('document.body.innerText.includes("GitHub account")&&!document.body.innerText.includes("Каталог MCP")');
  await js('window.renderFixture("admin")');
  await until('document.body.innerText.includes("Политика доступа")');
+ await until('document.querySelector("button[role=switch]:enabled")?.getAttribute("aria-checked")==="true"');
  await js('document.querySelector("button[role=switch]").click()');
  await until('window.__calls.some(c=>c.name==="/api/mcp/policy"&&c.body.enabled===false)');
  await until('!!document.querySelector(\'button[aria-label="Добавление собственных MCP"]\')');

@@ -1019,7 +1019,14 @@
     "revoked": "已撤销",
     "revoke": "撤销",
     "confirmRevoke": "撤销密钥 «{{name}}»？",
-    "keyCreated": "密钥已创建。完整值仅在此刻显示。",
+    "keyCreated": "密钥已创建。",
+    "copyKey": "复制密钥",
+    "keyCopied": "密钥已复制。",
+    "link": "连接链接",
+    "copyFailed": "剪贴板不可用。请选择内容并手动复制。",
+    "unavailable": "无法获取密钥。请检查密钥状态和服务器加密设置。",
+    "legacy": "下次使用此密钥连接后即可复制。",
+    "noCopy": "服务器不保存副本。请在创建时保存链接。",
     "keyRevoked": "密钥已撤销。通过它签发的 JWT 不再有效。",
     "emptyState": "暂无密钥。在创建第一个密钥之前，旧登录方式仍然可用。",
     "error": "错误：{{message}}"
@@ -1077,6 +1084,15 @@
     "webReaderLabel": "每月无浏览器页面读取次数",
     "maxPromptLengthLabel": "最大自定义提示长度（字符）",
     "maxPromptLengthHint": "0 = 此计划的自定义提示被阻止。"
+  },
+  "themes": {
+    "title": "主题",
+    "subtitle": "适用于此服务器所有用户的主题设置",
+    "sessions": "网络会话",
+    "description": "关闭此选项后，服务器将停止运行游戏规则和其他主题逻辑。已保存的进度会保留，常规同步将继续运行。",
+    "allow": "允许在服务器端运行主题逻辑",
+    "retry": "无法加载设置。重试",
+    "saveError": "无法保存设置，请重试。"
   },
   "nav": {
     "overview": "概览",

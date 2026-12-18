@@ -106,6 +106,8 @@ const readSettings = (): TranscriptionSettings => {
   return normalized;
 };
 
+export const isTranscriptionEnabled = () => readSettings().enabled;
+
 export const getTranscriptionSettings = (): TranscriptionPublicSettings => {
   const settings = readSettings();
   return { ...settings, hasApiKey: Boolean(readSecret(settings.apiKeyId)) };

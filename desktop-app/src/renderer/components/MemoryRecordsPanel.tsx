@@ -1,3 +1,4 @@
+import { Loader } from './Loader';
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -101,18 +102,18 @@ export function MemoryRecordsPanel({
             </button>
           </div>
           <button type="button" className={`${settingsStyles.saveBtn} ${s.findButton}`} disabled={searching || (!query.trim() && !(mode === 'text' ? textQuery : submitted))} onClick={runSearch}>
-            {searching ? t('chat.memory.search.searching') : t('chat.memory.search.action')}
+            {searching ? <Loader inline>{t('chat.memory.search.searching')}</Loader> : t('chat.memory.search.action')}
           </button>
           {query.length > 0 && <span className={s.counter}>{query.length}/300</span>}
         </div>
       </div>
-      {mapOpened && <Suspense fallback={view === 'map' ? <div className={s.empty}>{t('memoryMap.loading')}</div> : null}>
+      {mapOpened && <Suspense fallback={view === 'map' ? <div className={s.empty}><Loader inline>{t('memoryMap.loading')}</Loader></div> : null}>
         <MemoryMap active={view === 'map'} endpoint={recordsEndpoint}
           matches={semanticIds} textQuery={mode === 'text' ? textQuery : ''}
           compact={compact} onEdit={onEdit} onDelete={onDelete} />
       </Suspense>}
       {view === 'list' && <div className={`${s.records} ${constrainList ? s.compactRecords : ''}`}>
-        {(pages.isFetching || searching) && <div className={s.mapHint}>{t('memoryMap.loading')}</div>}
+        {pages.isFetching && !searching && <div className={s.mapHint}><Loader inline>{t('memoryMap.loading')}</Loader></div>}
         {visibleRecords.length === 0 && !pages.isFetching && !searching && <div className={s.empty}>{(mode === 'text' ? textQuery : submitted) ? t('chat.memory.search.noResults') : emptyLabel}</div>}
         {visibleRecords.map(record => (
           <MemoryRecordCard key={record.id} record={record} compact={compact} appearance={appearance} onEdit={onEdit} onDelete={onDelete} />

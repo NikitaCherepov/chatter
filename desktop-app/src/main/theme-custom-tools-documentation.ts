@@ -1,0 +1,30 @@
+export const CUSTOM_TOOLS_GUIDE = `# Custom tools from shells and widgets
+
+Import useThemeTools and ThemeTool from @chatter/ui. Call the hook once in the mounted root of your shell or widget.
+It registers an array of {name,description,parameters,execute}. parameters is an object JSON Schema;
+execute(args,{chatId,signal}) returns a JSON-serializable value or a Promise. Throw to report failure.
+Handlers use the latest render values. Reuse stable definitions; changing the schema changes registrationId.
+
+useThemeTools([{name:'set_light',description:'Set the local scene lighting',
+ parameters:{type:'object',properties:{brightness:{type:'number',minimum:0,maximum:1}},required:['brightness'],additionalProperties:false},
+ execute:async(args,{signal})=>{if(signal.aborted)throw Error('canceled');setBrightness(args.brightness);return {brightness:args.brightness};}}]);
+
+The model calls list_theme_tools to discover a combined catalog from the visible ready shell and
+visible registered widgets for the originating chat. It calls call_theme_tool with the catalog's
+registrationId, exact name and matching args. The server validates the schema; the owning shell or
+widget executes the handler locally. Choose distinct names across surfaces. If names collide, the
+visible shell takes precedence, then the first eligible widget in the host's ordered list.
+Discover again after navigation or a change to the available sources. Desktop offline, a hidden
+or replaced surface, stale registration, invalid arguments and handler failures produce errors.
+
+Handlers receive AbortSignal when the chat/account changes, registration is removed or the call
+expires. Honor it before side effects and in long operations. There is a 30-second execution timeout;
+start longer animations as local jobs and expose a status tool. Completed side effects cannot be
+rolled back by cancellation. On unmount the hook unregisters. React StrictMode cleanup is supported.
+
+Discovery lists at most 64 tool names. Each registration manifest, argument object and result has
+a 64,000-character JSON limit; the shell and widget dispatchers limit pending calls. Use
+serializable results, keep secrets out of schemas and outputs, and rely on the same SDK permissions
+and confirmations as other shell or widget actions. A custom tool acts locally on the owning
+surface. Keep reusable handlers in separate modules.
+`;

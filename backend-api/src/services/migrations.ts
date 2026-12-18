@@ -391,6 +391,65 @@ const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    name: '0013_theme_library',
+    run: () => db.exec(`
+      CREATE TABLE theme_library (
+        id TEXT PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        current_version TEXT NOT NULL,
+        public_version TEXT,
+        published_at INTEGER
+      );
+      CREATE INDEX theme_owner ON theme_library(user_id);
+      CREATE INDEX theme_catalog ON theme_library(published_at DESC) WHERE public_version IS NOT NULL;
+      CREATE TABLE theme_versions (
+        version TEXT PRIMARY KEY,
+        theme_id TEXT NOT NULL REFERENCES theme_library(id) ON DELETE CASCADE,
+        saved_at INTEGER NOT NULL,
+        name TEXT NOT NULL,
+        preview TEXT NOT NULL,
+        bytes INTEGER NOT NULL,
+        bundle BLOB NOT NULL
+      );
+      CREATE INDEX theme_versions_owner ON theme_versions(theme_id);
+    `),
+  },
+  {
+    name: '0014_room_sessions',
+    run: () => db.exec(`
+      CREATE TABLE room_sessions (
+        chat_id INTEGER NOT NULL REFERENCES user_chats(id) ON DELETE CASCADE,
+        name TEXT NOT NULL, schema_json TEXT NOT NULL,
+        PRIMARY KEY (chat_id, name)
+      );
+      CREATE TABLE room_session_values (
+        chat_id INTEGER NOT NULL, name TEXT NOT NULL, member_id INTEGER NOT NULL,
+        field TEXT NOT NULL, value_json TEXT NOT NULL,
+        PRIMARY KEY (chat_id, name, member_id, field),
+        FOREIGN KEY (chat_id, name) REFERENCES room_sessions(chat_id, name) ON DELETE CASCADE
+      );
+      CREATE TRIGGER room_session_member_removed AFTER DELETE ON chat_members BEGIN
+        DELETE FROM room_session_values WHERE chat_id = OLD.chat_id AND member_id = OLD.user_id;
+        DELETE FROM room_sessions WHERE chat_id = OLD.chat_id AND OLD.role = 'admin';
+      END;
+    `),
+  },
+  {
+    name: '0015_room_rules',
+    run: () => db.exec(`
+      ALTER TABLE room_sessions ADD COLUMN session_id TEXT;
+      UPDATE room_sessions SET session_id = lower(hex(randomblob(16)));
+      CREATE UNIQUE INDEX room_session_id ON room_sessions(session_id);
+      ALTER TABLE room_sessions ADD COLUMN rules TEXT;
+      ALTER TABLE room_sessions ADD COLUMN revision INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE room_sessions ADD COLUMN secret_json TEXT;
+    `),
+  },
+  {
+    name: '0016_server_access_key_copies',
+    run: () => db.exec('ALTER TABLE server_access_keys ADD COLUMN key_encrypted TEXT'),
+  },
 ];
 
 /**

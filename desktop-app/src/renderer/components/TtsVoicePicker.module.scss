@@ -1,0 +1,7 @@
+.picker { min-width: 0; width: 100%; }
+.filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: calc(8px * var(--appearance-density, 1)); }
+.selection { display: flex; align-items: flex-start; gap: calc(8px * var(--appearance-density, 1)); > div { flex: 1; min-width: 0; } }
+.summary { display: flex; justify-content: space-between; gap: 8px; align-items: center; margin: 8px 0; color: var(--text-hint); font-size: calc(11px * var(--appearance-ui-scale, 1));
+  button { border: 0; background: transparent; padding: 2px 0; color: var(--accent); font: inherit; cursor: pointer; &:hover { text-decoration: underline; } }
+}
+.description { color: var(--text-muted); font-size: calc(11px * var(--appearance-ui-scale, 1)); line-height: 1.6; margin: 8px 0 0; overflow-wrap: anywhere; }

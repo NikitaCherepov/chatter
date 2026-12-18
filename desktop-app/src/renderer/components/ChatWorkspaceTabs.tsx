@@ -53,11 +53,35 @@ export function ChatWorkspaceTabs({
   tabs: WorkspaceTab[];
   activeId: number | null;
   libraryOpen: boolean;
-  libraryTrigger: RefObject<HTMLButtonElement>;
+  libraryTrigger: RefObject<HTMLButtonElement | null>;
   onToggleLibrary: () => void;
   onSelect: (id: number) => void;
   onClose: (id: number) => void;
   onPin: (id: number) => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <nav className={s.chats} aria-label={t('chat.sidebar.chats')}>
+      <button ref={libraryTrigger} type="button" className={s.action}
+        aria-expanded={libraryOpen} aria-controls="chat-library" onClick={onToggleLibrary}>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+          <rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9 4v16m-4-11h2m-2 4h2" />
+        </svg>
+        <span>{t('chatWorkspace.allChats')}</span>
+      </button>
+      <WorkspaceTabStrip tabs={tabs} activeId={activeId} fallbackFocus={libraryTrigger}
+        onSelect={onSelect} onClose={onClose} onPin={onPin} />
+    </nav>
+  );
+}
+
+export function WorkspaceTabStrip({ tabs, activeId, fallbackFocus, onSelect, onClose, onPin }: {
+  tabs: { id: number; title: string; pinned?: boolean; icon?: ReactNode; tooltip?: string }[];
+  activeId: number | null;
+  fallbackFocus: RefObject<HTMLButtonElement | null>;
+  onSelect: (id: number) => void;
+  onClose: (id: number) => void;
+  onPin?: (id: number) => void;
 }) {
   const { t } = useTranslation();
   const selected = useRef<HTMLButtonElement>(null);
@@ -109,9 +133,11 @@ export function ChatWorkspaceTabs({
     };
   }, []);
 
+  // A page can replace its short provisional title after the tab is selected.
+  const activeTitle = tabs.find(tab => tab.id === activeId)?.title;
   useLayoutEffect(() => {
     revealTab(tabList.current, selected.current);
-  }, [activeId, tabs.length, scroll.overflow]);
+  }, [activeId, activeTitle, tabs.length, scroll.overflow]);
 
   const scrollButton = (direction: 'left' | 'right') => {
     const label = t(direction === 'left' ? 'chatWorkspace.scrollTabsLeft' : 'chatWorkspace.scrollTabsRight');
@@ -136,53 +162,47 @@ export function ChatWorkspaceTabs({
   };
 
   return (
-    <nav className={s.chats} aria-label={t('chat.sidebar.chats')}>
-      <button ref={libraryTrigger} type="button" className={s.action}
-        aria-expanded={libraryOpen} aria-controls="chat-library" onClick={onToggleLibrary}>
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
-          <rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9 4v16m-4-11h2m-2 4h2" />
-        </svg>
-        <span>{t('chatWorkspace.allChats')}</span>
-      </button>
-      <div className={s.tabLane} ref={tabLane}>
-        {scroll.overflow && scrollButton('left')}
-        <div className={s.tabs} ref={tabList} data-workspace-tab-strip>
-          <div className={s.tabItems} ref={tabItems}>
-            {tabs.map((tab, index) => {
-              const title = tab.title || t('chatWorkspace.untitled', { id: tab.id });
-              const active = tab.id === activeId;
-              return (
-                <div className={s.tab} data-active={active} data-pinned={tab.pinned} key={tab.id}>
-                  <button type="button" className={s.tabLink} ref={active ? selected : undefined}
-                    data-workspace-chat={tab.id} aria-current={active ? 'page' : undefined} onClick={() => onSelect(tab.id)} title={title}>
-                    <span className={s.tabMark} aria-hidden="true">{[...title.trim()][0]?.toUpperCase()}</span>
-                    <span className={s.tabText}>{title}</span>
-                  </button>
-                  <button type="button" className={s.iconButton} aria-pressed={tab.pinned}
-                    title={t(tab.pinned ? 'chatWorkspace.unpin' : 'chatWorkspace.pin')}
-                    aria-label={t(tab.pinned ? 'chatWorkspace.unpinChat' : 'chatWorkspace.pinChat', { title })}
-                    onClick={() => onPin(tab.id)}>
-                    <WorkspacePin filled={tab.pinned} />
-                  </button>
-                  <button type="button" className={s.iconButton}
-                    title={t('chatWorkspace.closeTab')} aria-label={t('chatWorkspace.closeChat', { title })}
-                    onClick={() => {
-                      const next = tabs[index + 1] ?? tabs[index - 1];
-                      const nextButton = next && tabList.current?.querySelector<HTMLButtonElement>(`[data-workspace-chat="${next.id}"]`);
-                      (nextButton || libraryTrigger.current)?.focus({ preventScroll: true });
-                      onClose(tab.id);
-                    }}>
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
-                      <path d="m6 6 12 12M18 6 6 18" />
-                    </svg>
-                  </button>
-                </div>
-              );
-            })}
-          </div>
+    <div className={s.tabLane} ref={tabLane}>
+      {scroll.overflow && scrollButton('left')}
+      <div className={s.tabs} ref={tabList} data-workspace-tab-strip={onPin ? true : undefined}>
+        <div className={s.tabItems} ref={tabItems}>
+          {tabs.map((tab, index) => {
+            const title = tab.title || t('chatWorkspace.untitled', { id: tab.id });
+            const active = tab.id === activeId;
+            return (
+              <div className={s.tab} data-active={active} data-pinned={tab.pinned} key={tab.id}>
+                <button type="button" className={s.tabLink} ref={active ? selected : undefined}
+                  data-tab-id={tab.id} data-workspace-chat={onPin ? tab.id : undefined} aria-current={active ? 'page' : undefined} onClick={() => onSelect(tab.id)}
+                  title={tab.tooltip || title}
+                  onMouseDown={event => { if (!onPin && event.button === 1) event.preventDefault(); }}
+                  onAuxClick={event => { if (!onPin && event.button === 1) onClose(tab.id); }}>
+                  {tab.icon ?? <span className={s.tabMark} aria-hidden="true">{[...title.trim()][0]?.toUpperCase()}</span>}
+                  <span className={s.tabText}>{title}</span>
+                </button>
+                {onPin && <button type="button" className={s.iconButton} aria-pressed={tab.pinned}
+                  title={t(tab.pinned ? 'chatWorkspace.unpin' : 'chatWorkspace.pin')}
+                  aria-label={t(tab.pinned ? 'chatWorkspace.unpinChat' : 'chatWorkspace.pinChat', { title })}
+                  onClick={() => onPin(tab.id)}>
+                  <WorkspacePin filled={tab.pinned} />
+                </button>}
+                <button type="button" className={s.iconButton}
+                  title={t('chatWorkspace.closeTab')} aria-label={t('chatWorkspace.closeChat', { title })}
+                  onClick={() => {
+                    const next = tabs[index + 1] ?? tabs[index - 1];
+                    const nextButton = next && tabList.current?.querySelector<HTMLButtonElement>(`[data-tab-id="${next.id}"]`);
+                    (nextButton || fallbackFocus.current)?.focus({ preventScroll: true });
+                    onClose(tab.id);
+                  }}>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+                    <path d="m6 6 12 12M18 6 6 18" />
+                  </svg>
+                </button>
+              </div>
+            );
+          })}
         </div>
-        {scroll.overflow && scrollButton('right')}
       </div>
-    </nav>
+      {scroll.overflow && scrollButton('right')}
+    </div>
   );
 }

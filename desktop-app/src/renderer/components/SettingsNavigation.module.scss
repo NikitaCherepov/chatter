@@ -1,6 +1,7 @@
+@use '../styles/motion';
 .navigation {
-  width: 236px;
-  flex: 0 0 236px;
+  width: var(--settings-nav-width);
+  flex: 0 0 var(--settings-nav-width);
   min-height: 0;
   display: flex;
   flex-direction: column;
@@ -133,10 +134,6 @@
   line-height: 1.6;
 }
 @media (max-width: 680px) {
-  .navigation {
-    width: 176px;
-    flex-basis: 176px;
-  }
   .scroll {
     padding-inline: 6px;
   }
@@ -158,3 +155,6 @@
 
 // The dialog paints the material once; navigation must not cover it with solid paint.
 :global([data-material-panels]) .navigation { background: transparent; }
+
+.item { @include motion.icon; }
+.active { @include motion.indicator; }

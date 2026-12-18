@@ -1,8 +1,9 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { AdminSection } from '../../AdminShell/AdminShell';
 import type { Service, Settings } from '../../../lib/types';
 import { api } from '../../../lib/api';
+import { serviceActionReady, waitForStatus, type ServiceAction } from '../../../lib/services/systemService';
 import { Icon } from '../../icons/icons';
 import { Card } from '../../ui/Card/Card';
 import { UpdateStatusCard } from './UpdateStatusCard';
@@ -21,18 +22,35 @@ export function OverviewPage({
   services,
   settings,
   onRefresh,
+  refreshServices,
+  onServiceChanged,
   onNavigate,
 }: {
   services: Service[];
   settings: Settings;
   onRefresh: () => Promise<void>;
+  refreshServices: (signal?: AbortSignal) => Promise<Service[]>;
+  onServiceChanged: (patch: Partial<Settings>) => void;
   onNavigate: (section: AdminSection) => void;
 }) {
   const [busyService, setBusyService] = useState('');
   const [actionError, setActionError] = useState('');
-  const pendingServiceActionRef = useRef<{ service: string; action: 'start' | 'stop' | 'restart' } | null>(null);
+  const [notice, setNotice] = useState('');
+  const [checking, setChecking] = useState<{ service: string; action: ServiceAction } | null>(null);
+  const pendingServiceActionRef = useRef<{ service: string; action: ServiceAction } | null>(null);
   const { t } = useTranslation();
   const serviceMap = new Map(services.map((service) => [service.service, service]));
+  useEffect(() => {
+    if (!checking) return;
+    const controller = new AbortController();
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(120_000)]);
+    waitForStatus(async signal => serviceActionReady(await refreshServices(signal), checking.service, checking.action), signal)
+      .catch(() => {
+        if (!controller.signal.aborted) setNotice(t('overview.statusUnconfirmed', { name: serviceNames[checking.service] }));
+      })
+      .finally(() => { if (!controller.signal.aborted) setChecking(null); });
+    return () => controller.abort();
+  }, [checking, refreshServices, t]);
 
   const serviceRestart = useBackendRestartDrain({
     apply: applyPendingServiceAction,
@@ -47,22 +65,24 @@ export function OverviewPage({
     pendingServiceActionRef.current = null;
   }
 
-  async function runServiceAction(service: string, action: 'start' | 'stop' | 'restart') {
+  async function runServiceAction(service: string, action: ServiceAction) {
     setBusyService(service);
     setActionError('');
     try {
-      await api(`/api/services/${encodeURIComponent(service)}/${action}`, {
+      const { changedSettings } = await api<{ changedSettings?: Partial<Settings> }>(`/api/services/${encodeURIComponent(service)}/${action}`, {
         method: 'POST',
         body: '{}',
       });
-      await onRefresh();
+      if (changedSettings) onServiceChanged(changedSettings);
+      setChecking({ service, action });
     } finally {
       setBusyService('');
     }
   }
 
-  async function controlService(service: string, action: 'start' | 'stop' | 'restart') {
+  async function controlService(service: string, action: ServiceAction) {
     setActionError('');
+    setNotice('');
     const interruptsBackend = (service === 'backend' && action !== 'start')
       || (service === 'voice' && action !== 'restart');
     if (interruptsBackend) {
@@ -108,7 +128,10 @@ export function OverviewPage({
           <strong>{t('overview.componentStatus')}</strong>
           <span>{t('overview.updatesAfterApply')}</span>
         </div>
-        <button type="button" className="buttonSecondary" onClick={() => void onRefresh()}>
+        <button type="button" className="buttonSecondary" onClick={() => {
+          setNotice('');
+          void onRefresh().catch(() => setNotice(t('overview.refreshFailed')));
+        }}>
           <Icon name="refresh" />
           {t('overview.refresh')}
         </button>
@@ -120,11 +143,14 @@ export function OverviewPage({
             name={serviceNames[name]}
             service={serviceMap.get(name)}
             busy={busyService === name}
+            checking={checking?.service === name}
+            locked={Boolean(busyService || checking)}
             onAction={(action) => void controlService(name, action)}
           />
         ))}
       </div>
       {actionError && <div className={styles.actionError}>{t('overview.actionError', { error: actionError })}</div>}
+      {notice && <p role="status">{notice}</p>}
       <div className={styles.columns}>
         <Card
           title={t('overview.quickSetup.title')}
@@ -218,12 +244,16 @@ function ServiceCard({
   name,
   service,
   busy,
+  checking,
+  locked,
   onAction,
 }: {
   name: string;
   service?: Service;
   busy: boolean;
-  onAction: (action: 'start' | 'stop' | 'restart') => void;
+  checking: boolean;
+  locked: boolean;
+  onAction: (action: ServiceAction) => void;
 }) {
   const { t } = useTranslation();
   const running = service?.state === 'running';
@@ -237,16 +267,16 @@ function ServiceCard({
           <div className={styles.statusActions}>
             {running ? (
               <>
-                <button type="button" disabled={busy} onClick={() => onAction('restart')} title={t('overview.serviceCard.restart', { name })} aria-label={t('overview.serviceCard.restart', { name })}>↻</button>
-                <button type="button" disabled={busy} onClick={() => onAction('stop')} title={t('overview.serviceCard.stop', { name })} aria-label={t('overview.serviceCard.stop', { name })}>■</button>
+                <button type="button" disabled={locked} onClick={() => onAction('restart')} title={t('overview.serviceCard.restart', { name })} aria-label={t('overview.serviceCard.restart', { name })}>↻</button>
+                <button type="button" disabled={locked} onClick={() => onAction('stop')} title={t('overview.serviceCard.stop', { name })} aria-label={t('overview.serviceCard.stop', { name })}>■</button>
               </>
             ) : (
-              <button type="button" disabled={busy} onClick={() => onAction('start')} title={t('overview.serviceCard.start', { name })} aria-label={t('overview.serviceCard.start', { name })}>▶</button>
+              <button type="button" disabled={locked} onClick={() => onAction('start')} title={t('overview.serviceCard.start', { name })} aria-label={t('overview.serviceCard.start', { name })}>▶</button>
             )}
           </div>
         </div>
       </div>
-      <p>{busy ? t('overview.serviceCard.running') : service?.health || service?.status || t('overview.serviceCard.notRunning')}</p>
+      <p>{busy ? t('overview.serviceCard.running') : checking ? t('overview.serviceCard.checking') : service?.health || service?.status || t('overview.serviceCard.notRunning')}</p>
     </article>
   );
 }

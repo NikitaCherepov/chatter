@@ -1,3 +1,4 @@
+@use '../styles/motion';
 .root {
   position: relative;
   width: 100%;
@@ -193,3 +194,6 @@
   font-size: calc(12px * var(--appearance-ui-scale, 1));
   text-align: center;
 }
+
+.dropdown { @include motion.popover; }
+@media (prefers-reduced-motion: reduce) { .triggerArrow { transition: none; } }

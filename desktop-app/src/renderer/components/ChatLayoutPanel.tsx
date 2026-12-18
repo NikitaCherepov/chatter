@@ -1,6 +1,16 @@
-import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
+import { Loader } from './Loader';
+import { toast } from 'sonner';
+import { useDndMonitor, useDraggable } from '@dnd-kit/core';
+import { modalVariants } from '../lib/dialog-motion';
+import { WindowGrip } from './ChatWindowPicker';
+import floating from './FloatingWidget.module.scss';
+import { useEffect, useId, useRef, useState, type CSSProperties, type ComponentProps } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AnimatePresence } from 'framer-motion';
+import { AnimatePresence, motion } from 'framer-motion';
+import Slider from './Slider';
+import { Icon } from './Icon';
+import rows from './RestrictionsSettings.module.scss';
+import { SegmentedControl } from './SegmentedControl';
 import { Select } from './Select';
 import { ConfirmDialog } from './ConfirmDialog';
 import { ConfirmationCard } from './ConfirmationCard';
@@ -27,8 +37,12 @@ const templates = {
 } satisfies Record<string, ChatLayout>;
 
 const fields = Object.keys(CHAT_LAYOUT_OPTIONS) as (keyof ChatLayout)[];
+const groups = {
+  list: ['chatSide', 'sidebarWidth', 'chatList'],
+  conversation: ['column', 'messages', 'composer'],
+  interface: ['headerDetails', 'tools'],
+} as const;
 const standardId = '@standard';
-const newId = '@new';
 
 function sameLayout(first: ChatLayoutProfile, second: ChatLayoutProfile) {
   return first.name.trim() === second.name && first.sidebarWidth === second.sidebarWidth
@@ -57,46 +71,29 @@ function LayoutSample({ layout }: { layout: ChatLayout & { sidebarWidth?: number
   );
 }
 
-export function ChatLayoutPanel({
-  layouts, initialDraft, onPreview,
-}: {
+export function ChatLayoutPanel({ layouts, onEdit, initialProfileId }: {
   layouts: ChatLayouts;
-  initialDraft?: ChatLayoutProfile;
-  onPreview: (profile: ChatLayoutProfile) => void;
+  initialProfileId?: string;
+  onEdit: (profile: ChatLayoutProfile) => void;
 }) {
   const { t } = useTranslation();
   const { state, saving } = layouts;
-  const nameId = useId();
-  const widthId = useId();
-  const [edited, setEdited] = useState<ChatLayoutProfile | undefined>(initialDraft);
-  const [selection, setSelection] = useState<string>();
+  const [selection, setSelection] = useState(initialProfileId);
   const [error, setError] = useState('');
   const [deleting, setDeleting] = useState(false);
-  const selected = selection ?? state?.activeId ?? standardId;
-  const saved = state?.profiles.find(item => item.id === (edited?.id ?? selected));
-  const draft = edited ?? saved;
-  const atLimit = (state?.profiles.length ?? 0) >= MAX_CHAT_LAYOUT_PROFILES;
-
-  function choose(value: string) {
-    setSelection(value);
-    setEdited(undefined);
-    setError('');
-  }
 
   function create(template: keyof typeof templates) {
-    setSelection(newId);
-    setEdited({
+    onEdit({
       ...templates[template], id: crypto.randomUUID(), revision: 0,
       name: t(`chatLayout.templates.${template}`), sidebarWidth: CHAT_LAYOUT_SIDEBAR_WIDTH.default,
     });
-    setError('');
   }
 
   async function change(command: ChatLayoutCommand) {
     setError('');
     try {
-      const next = await layouts.change(command);
-      choose(command.action === 'save' ? command.profile.id : next.activeId ?? standardId);
+      await layouts.change(command);
+      setSelection(undefined);
       setDeleting(false);
     } catch {
       setError(t('chatLayout.failed'));
@@ -108,59 +105,41 @@ export function ChatLayoutPanel({
         <p role="alert" className={s.error}>{t('chatLayout.loadFailed')}</p>
         <button type="button" className={settings.cancelBtn} onClick={() => void layouts.retry()}>{t('chatLayout.retry')}</button>
       </div>
-    : <p className={s.hint} role="status">{t('chatLayout.loading')}</p>;
+    : <Loader>{t('chatLayout.loading')}</Loader>;
 
-  const valid = Boolean(draft?.name.trim()) && Boolean(saved || !atLimit);
-  const dirty = Boolean(edited && (!saved || !sameLayout(edited, saved)));
-  const stale = Boolean(draft && (saved?.revision ?? 0) !== draft.revision);
-  const active = draft ? draft.id === state.activeId : state.activeId === null;
+  const saved = state.profiles.find(item => item.id === (selection ?? state.activeId));
+  const active = (saved?.id ?? null) === state.activeId;
+  const atLimit = state.profiles.length >= MAX_CHAT_LAYOUT_PROFILES;
   const profiles = [
     { value: standardId, label: t('chatLayout.standard') },
     ...state.profiles.map(item => ({
-      value: item.id, label: item.name, hint: item.id === state.activeId ? t('chatLayout.active') : undefined,
+      value: item.id, label: item.name,
+      hint: item.id === state.activeId ? t('chatLayout.active') : undefined,
     })),
-    ...(draft && !saved ? [{ value: newId, label: t('chatLayout.draft') }] : []),
   ];
 
   return (
     <div className={s.section}>
       <div className={s.picker}>
-        <Select options={profiles} value={draft ? saved?.id ?? newId : standardId}
-          ariaLabel={t('chatLayout.profiles')} disabled={saving} onChange={choose} />
-        <button type="button" className={settings.cancelBtn} disabled={saving || atLimit} onClick={() => create('classic')}>
-          {t('chatLayout.newProfile')}
+        <Select options={profiles} value={saved?.id ?? standardId} ariaLabel={t('chatLayout.profiles')}
+          disabled={saving} onChange={value => { setSelection(value); setError(''); }} />
+        <button type="button" data-settings-editor="chatLayout" className={settings.cancelBtn} disabled={saving || (!saved && atLimit)}
+          onClick={() => saved ? onEdit(saved) : create('classic')}>
+          {t('chatLayout.configure')}
         </button>
+        <button type="button" className={settings.saveBtn} disabled={saving || active}
+          onClick={() => void change({ action: 'activate', id: saved?.id ?? null, revision: state.revision })}>
+          {t('chatLayout.apply')}
+        </button>
+        {saved && <button type="button" className={`${settings.cancelBtn} ${s.delete}`} disabled={saving}
+          title={t('common.delete')} aria-label={t('common.delete')} onClick={() => setDeleting(true)}>
+          <Icon name="trash" size={16} />
+        </button>}
       </div>
-      {draft ? (
-        <>
-          <LayoutSample layout={draft} />
-          <div className={s.editGrid}>
-            <label className={s.field} htmlFor={nameId}>
-              <span>{t('chatLayout.name')}</span>
-              <input className={settings.fieldInput} id={nameId} value={draft.name} maxLength={80} disabled={saving}
-                onChange={event => setEdited({ ...draft, name: event.target.value })} />
-            </label>
-            <label className={s.field} htmlFor={widthId}>
-              <span>{t(draft.chatSide === 'top' ? 'chatLayout.libraryWidth' : 'chatLayout.width')} <output>{draft.sidebarWidth} px</output></span>
-              <input id={widthId} type="range" min={CHAT_LAYOUT_SIDEBAR_WIDTH.min} max={CHAT_LAYOUT_SIDEBAR_WIDTH.max}
-                value={draft.sidebarWidth} disabled={saving} onChange={event => setEdited({ ...draft, sidebarWidth: Number(event.target.value) })} />
-            </label>
-            {fields.map(key => (
-              <fieldset key={key} className={s.field} disabled={saving}>
-                <legend>{t(`chatLayout.fields.${key}`)}</legend>
-                <div className={s.segments}>
-                  {CHAT_LAYOUT_OPTIONS[key].map(value => (
-                    <button type="button" key={value} aria-pressed={draft[key] === value}
-                      onClick={() => setEdited({ ...draft, [key]: value })}>
-                      {t(`chatLayout.options.${value}`)}
-                    </button>
-                  ))}
-                </div>
-              </fieldset>
-            ))}
-          </div>
-        </>
-      ) : (
+      {active && <p className={s.hint} role="status">{t('chatLayout.active')}</p>}
+      {error && !deleting && <p role="alert" className={s.error}>{error}</p>}
+      <section className={rows.group}>
+        <h3>{t('chatLayout.newProfile')}</h3>
         <div className={s.templates}>
           {Object.entries(templates).map(([key, template]) => (
             <button type="button" className={s.template} key={key} disabled={saving || atLimit}
@@ -170,31 +149,8 @@ export function ChatLayoutPanel({
             </button>
           ))}
         </div>
-      )}
-      <div className={s.actions}>
-        {draft && (
-          <button type="button" className={settings.cancelBtn} onClick={() => onPreview(draft)} disabled={!valid || stale || saving}>
-            {t('chatLayout.preview')}
-          </button>
-        )}
-        {draft && dirty && !active && (
-          <button type="button" className={settings.cancelBtn} onClick={() => void change({ action: 'save', profile: draft, apply: false })}
-            disabled={!valid || stale || saving}>{t('chatLayout.save')}</button>
-        )}
-        <button type="button" className={settings.saveBtn} disabled={saving || stale || (draft ? !valid || (active && !dirty) : active)}
-          onClick={() => void change(draft && dirty
-            ? { action: 'save', profile: draft, apply: true }
-            : { action: 'activate', id: draft?.id ?? null, revision: state.revision })}>
-          {t(dirty ? 'chatLayout.saveApply' : 'chatLayout.apply')}
-        </button>
-        {saved && (
-          <button type="button" className={`${settings.cancelBtn} ${s.delete}`} disabled={saving}
-            onClick={() => setDeleting(true)}>{t('common.delete')}</button>
-        )}
-      </div>
-      {active && !dirty && <p className={s.hint} role="status">{t('chatLayout.active')}</p>}
-      {(error || stale) && <p role="alert" className={s.error}>{error || t('chatLayout.stale')}</p>}
-      {atLimit && !draft && <p className={s.hint}>{t('chatLayout.limit')}</p>}
+      </section>
+      {atLimit && <p className={s.hint}>{t('chatLayout.limit')}</p>}
       <AnimatePresence>
         {deleting && saved && (
           <ConfirmDialog open title={t('chatLayout.deleteTitle', { name: saved.name })}
@@ -207,12 +163,138 @@ export function ChatLayoutPanel({
   );
 }
 
-export function ChatLayoutConfirmation({ proposal, layouts, onPreview, onResolved }: {
+export function ChatLayoutEditor({ layouts, draft, onChange, onClose }: {
+  layouts: ChatLayouts;
+  draft: ChatLayoutProfile;
+  onChange: (draft: ChatLayoutProfile) => void;
+  onClose: (profileId?: string) => void;
+}) {
+  const { t } = useTranslation();
+  const { state, saving } = layouts;
+  const [error, setError] = useState('');
+  const nameId = useId();
+  const [closing, setClosing] = useState<{ profileId?: string }>();
+  const dragId = useId();
+  const [position, setPosition] = useState<{ x: number; y: number }>();
+  const { attributes, listeners, setNodeRef, isDragging, transform } = useDraggable({
+    id: dragId, data: { floating: true },
+  });
+  useDndMonitor({
+    onDragEnd({ active, delta }) {
+      const rect = active.rect.current.initial;
+      if (active.id === dragId && rect) setPosition({ x: rect.left + delta.x, y: rect.top + delta.y });
+    },
+  });
+  const saved = state?.profiles.find(item => item.id === draft.id);
+  const cancel = () => setClosing({ profileId: saved?.id });
+  const active = state?.activeId === draft.id;
+  const stale = (saved?.revision ?? 0) !== draft.revision;
+  const dirty = !saved || !sameLayout(draft, saved);
+  const atLimit = (state?.profiles.length ?? 0) >= MAX_CHAT_LAYOUT_PROFILES;
+  const disabled = !state || saving || stale || !draft.name.trim() || (!saved && atLimit);
+  const widthLabel = t(draft.chatSide === 'top' ? 'chatLayout.libraryWidth' : 'chatLayout.width');
+
+  async function save(apply: boolean) {
+    if (!state || disabled) return;
+    setError('');
+    try {
+      const profile = !apply && active ? {
+        ...draft, id: crypto.randomUUID(), revision: 0,
+        name: draft.name.trim() === saved?.name ? t('chatLayout.copyOf', { name: draft.name }).slice(0, 80) : draft.name,
+      } : draft;
+      await layouts.change(apply && !dirty
+        ? { action: 'activate', id: draft.id, revision: state.revision }
+        : { action: 'save', profile, apply });
+      if (!apply) toast.success(t('chatLayout.saved', { name: profile.name.trim() }));
+      setClosing({ profileId: profile.id });
+    } catch {
+      setError(t('chatLayout.failed'));
+    }
+  }
+
+  return (
+    <motion.div ref={setNodeRef} className={`${floating.floating} ${s.editor}`} data-native-overlay
+      role="dialog" aria-label={t('chatLayout.title')} inert={!!closing}
+      variants={modalVariants} initial="hidden" animate={closing ? 'exit' : 'visible'}
+      onAnimationComplete={phase => { if (phase === 'exit' && closing) onClose(closing.profileId); }}
+      style={{
+        '--editor-x': position && `${position.x}px`,
+        '--editor-y': position && `${position.y}px`,
+        translate: transform ? `${transform.x}px ${transform.y}px` : undefined,
+      } as CSSProperties}
+      onKeyDown={event => {
+        if (event.key !== 'Escape' || event.nativeEvent.isComposing || isDragging || saving) return;
+        event.stopPropagation();
+        cancel();
+      }}>
+      <div className={floating.header}>
+        <div className={floating.dragHandle} {...attributes} {...listeners}>
+          <WindowGrip />
+          <span className={floating.headerTitle}>{t('chatLayout.title')}</span>
+        </div>
+        <div className={floating.headerBtns}>
+          <button type="button" className={floating.modeBtn} disabled={saving} onClick={cancel} aria-label={t('common.close')}>
+            <Icon name="close" size={15} />
+          </button>
+        </div>
+      </div>
+      <div className={s.editorBody}>
+        <p className={s.hint}>{t('chatLayout.livePreview')}</p>
+        <label className={s.field} htmlFor={nameId}>
+          <span className={rows.label}>{t('chatLayout.name')}</span>
+          <input autoFocus className={settings.fieldInput} id={nameId} value={draft.name} maxLength={80}
+            disabled={saving} onChange={event => onChange({ ...draft, name: event.target.value })} />
+        </label>
+        {Object.entries(groups).map(([group, keys]) => (
+          <section key={group} className={rows.group}>
+            <h3>{t('chatLayout.groups.' + group)}</h3>
+            {keys.map(key => {
+              const label = key === 'sidebarWidth' ? widthLabel : t('chatLayout.fields.' + key);
+              return (
+                <div key={key} className={s.field} data-settings-field={key}>
+                  <span className={rows.label}>{label}</span>
+                  {key === 'sidebarWidth' ? (
+                    <div className={s.width}>
+                      <Slider mode="numeric" layout="standalone" label={label} disabled={saving}
+                        min={CHAT_LAYOUT_SIDEBAR_WIDTH.min} max={CHAT_LAYOUT_SIDEBAR_WIDTH.max} step={1}
+                        value={draft.sidebarWidth} onChange={value => onChange({ ...draft, sidebarWidth: value ?? draft.sidebarWidth })} />
+                      <output>{draft.sidebarWidth} px</output>
+                    </div>
+                  ) : (
+                    <SegmentedControl accent label={label} disabled={saving} value={draft[key]}
+                      options={CHAT_LAYOUT_OPTIONS[key].map(value => ({ value, label: t('chatLayout.options.' + value) }))}
+                      onChange={value => onChange({ ...draft, [key]: value })} />
+                  )}
+                </div>
+              );
+            })}
+          </section>
+        ))}
+      </div>
+      <footer className={s.editorFooter}>
+        {(stale || error || (!saved && atLimit)) && <p role="alert" className={s.error}>
+          {stale ? t('chatLayout.stale') : error || t('chatLayout.limit')}
+        </p>}
+        <div className={s.actions}>
+          <button type="button" className={settings.cancelBtn} disabled={saving} onClick={cancel}>
+            {t('common.cancel')}
+          </button>
+          <button type="button" className={settings.cancelBtn} disabled={disabled || !dirty || (active && atLimit)}
+            onClick={() => void save(false)}>{t(active ? 'chatLayout.copy' : 'chatLayout.save')}</button>
+          <button type="button" className={settings.saveBtn} disabled={disabled || (active && !dirty)}
+            onClick={() => void save(true)}>{t(dirty ? 'chatLayout.saveApply' : 'chatLayout.apply')}</button>
+        </div>
+      </footer>
+    </motion.div>
+  );
+}
+
+export function ChatLayoutConfirmation({ proposal, layouts, onPreview, onResolved, ...queueProps }: {
   proposal: ChatLayoutProposal;
   layouts: ChatLayouts;
   onPreview: () => void;
   onResolved: () => void;
-}) {
+} & Pick<ComponentProps<typeof ConfirmationCard>, 'queueControl' | 'onBusyChange'>) {
   const { t } = useTranslation();
   const [error, setError] = useState('');
   const { profile } = proposal;
@@ -231,7 +313,7 @@ export function ChatLayoutConfirmation({ proposal, layouts, onPreview, onResolve
   }
 
   return (
-    <ConfirmationCard id={proposal.proposal_id} title={t('chatLayout.proposal')} actions={
+    <ConfirmationCard {...queueProps} id={proposal.proposal_id} title={t('chatLayout.proposal')} actions={
       <>
         <button type="button" className={settings.cancelBtn} onClick={onPreview} disabled={layouts.saving || stale || !layouts.state}>{t('chatLayout.preview')}</button>
         <button type="button" className={settings.cancelBtn} disabled={layouts.saving || stale || !layouts.state}

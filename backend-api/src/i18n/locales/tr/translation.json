@@ -149,7 +149,7 @@
     "priceSwitchDisabled": "Otomatik sağlayıcı değiştirme yapılandırılmamış. Sağlayıcı değiştirilmedi."
   },
   "models": {
-    "selectionReset": "Seçilen model artık mevcut değil. Chatter sizi otomatik model seçimine geçirdi."
+    "selectionReset": "Seçilen model artık kullanılamıyor. Varsayılan ayara dönüldü."
   },
   "tasks": {
     "emptyInstruction": "Boş AI talimatı — görev yürütülmedi.",

@@ -1,3 +1,4 @@
+import { Loader } from './Loader';
 import { Component, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Canvas, useThree, type ThreeEvent } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei/core/OrbitControls';
@@ -10,6 +11,7 @@ import s from './MemoryRecordsPanel.module.scss';
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { computeMemoryProjection, memoryPageUrl, useMemoryKey, type MemoryPage } from '../lib/memory-queries';
+import { loadMemoryMapData } from '../lib/memory-settings-service';
 import { Select } from './Select';
 import { ConfirmDialog } from './ConfirmDialog';
 class MapBoundary extends Component<{ children: ReactNode; fallback: ReactNode }, { failed: boolean }> {
@@ -73,21 +75,7 @@ export default function MemoryMap({ active, endpoint, matches, textQuery, compac
   const vectorKey = [...key, 'vectors', generated];
   const vectorsQuery = useQuery({
     queryKey: vectorKey,
-    queryFn: async ({ signal }) => {
-      const records = new Map<string, MemoryRecord>(), vectors = new Map<string, MapVector>();
-      let offset = 0, total = 0;
-      while (offset < generated) {
-        signal.throwIfAborted();
-        const page = await api.apiFetch<MemoryPage>(memoryPageUrl(endpoint, { limit: Math.min(500, generated - offset), offset, include_vectors: 1 }), { signal });
-        total = page.total;
-        page.records.forEach(record => records.set(record.id, record));
-        (page.vectors ?? []).forEach(vector => vectors.set(vector.record_id, vector));
-        if (page.nextOffset === null || !page.records.length) break;
-        if (page.nextOffset <= offset) throw new Error('invalid_memory_page');
-        offset = page.nextOffset;
-      }
-      return { records: [...records.values()], vectors: [...vectors.values()], total };
-    },
+    queryFn: ({ signal }) => loadMemoryMapData(endpoint, generated, signal),
     enabled: active && generated > 0,
     staleTime: 300_000, gcTime: 300_000, retry: false,
   });
@@ -126,7 +114,7 @@ export default function MemoryMap({ active, endpoint, matches, textQuery, compac
     <ConfirmDialog open={confirm} title={t('memoryMap.build')} text={t('memoryMap.warning', { count: Math.min(Number(limit), countQuery.data?.total ?? 0), total: countQuery.data?.total ?? 0 })} confirmLabel={t('memoryMap.build')} confirmTone="primary"
       onCancel={() => setConfirm(false)} onConfirm={() => { setGenerated(Number(limit)); setSelected(null); setConfirm(false); }} />
     {(countQuery.isError || vectorsQuery.isError || projectionQuery.isError) && <div className={s.empty}>{t('memoryMap.failed')} <button className={s.searchButton} onClick={() => { void countQuery.refetch(); if (generated) { void vectorsQuery.refetch(); void projectionQuery.refetch(); } }}>{t('memoryMap.retry')}</button></div>}
-    {building && <div className={s.empty}>{t('memoryMap.loading')} <button className={s.searchButton} onClick={cancel}>{t('common.cancel')}</button></div>}
+    {building && <div className={s.empty}><Loader inline>{t('memoryMap.loading')}</Loader> <button className={s.searchButton} onClick={cancel}>{t('common.cancel')}</button></div>}
     {generated > 0 && projection && !building && !vectorsQuery.isError && !projectionQuery.isError && <>
       <div className={s.mapToolbar}>
         <span>{t('memoryMap.count', { shown: projection.points.length, total: vectorsQuery.data?.total ?? 0 })}</span>

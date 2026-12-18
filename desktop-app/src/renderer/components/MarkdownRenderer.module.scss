@@ -1,3 +1,5 @@
+@use '../styles/motion';
+
 // Scoped to message content; the same palette covers formatted and streamed code.
 .md {
   --code-keyword: var(--syntax-keyword, #a626a4);
@@ -93,8 +95,8 @@
 
 .md [data-message-accent^='badge-'] {
   display: inline;
-  color: var(--message-tone);
-  background: color-mix(in srgb, var(--message-tone) 12%, var(--bg-primary));
+  color: color-mix(in srgb, var(--message-tone) 70%, var(--text-primary));
+  background: color-mix(in srgb, var(--message-tone) 10%, var(--bg-primary));
   border: 1px solid color-mix(in srgb, var(--message-tone) 30%, transparent);
   border-radius: 999px;
   padding: .12em .55em;
@@ -112,6 +114,7 @@
   font-size: var(--appearance-message-size, 14px);
   line-height: var(--appearance-line-height, 1.6);
   color: var(--text-body);
+  min-width: 0;
   word-break: break-word;
 
   // --- Reset first/last paragraph margins inside bubbles ---
@@ -126,7 +129,7 @@
 
 // --- Paragraphs ---
 .paragraph {
-  margin: 0.5em 0;
+  margin: .72em 0;
 
   &:first-child {
     margin-top: 0;
@@ -150,7 +153,10 @@
 
 // --- Code block wrapper ---
 .codeBlockWrapper {
-  margin: 0.75em 0;
+  margin: 1em 0;
+  min-width: 0;
+  max-width: 100%;
+  &[data-live] { max-width: 960px; }
   border-radius: var(--appearance-radius, 8px);
   border: 1px solid var(--border-light);
   overflow: hidden;
@@ -161,7 +167,9 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: calc(6px * var(--appearance-density, 1)) calc(12px * var(--appearance-density, 1));
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 6px 10px 6px 14px;
   background-color: var(--bg-bubble);
   border-bottom: 1px solid var(--border-light);
 }
@@ -174,26 +182,23 @@
   letter-spacing: 0.5px;
 }
 
-.codeActions { display: flex; align-items: center; gap: calc(4px * var(--appearance-density, 1)); }
+.codeActions { display: flex; margin-inline-start: auto; flex-wrap: wrap; align-items: center; gap: calc(4px * var(--appearance-density, 1)); }
 .previewPending { padding: calc(16px * var(--appearance-density, 1)); color: var(--text-muted); font-size: calc(13px * var(--appearance-ui-scale, 1)); }
 
 .copyBtn {
-  border: none;
-  background: none;
-  font-size: calc(11px * var(--appearance-ui-scale, 1));
-  font-weight: 500;
-  color: var(--accent-icon-light);
-  cursor: pointer;
-  padding: calc(2px * var(--appearance-density, 1)) calc(8px * var(--appearance-density, 1));
-  border-radius: var(--appearance-radius, 4px);
-  transition: background-color 0.15s, color 0.15s;
-
-  &:hover {
-    background-color: var(--bg-primary);
-    color: var(--accent);
-  }
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  min-height: 28px; min-width: 28px; padding: 4px 6px;
+  border: none; background: none;
+  font-size: calc(12px * var(--appearance-ui-scale, 1)); font-weight: 500;
+  color: var(--text-secondary); cursor: pointer;
+  border-radius: var(--appearance-radius, 5px);
+  transition: background-color .15s, color .15s;
+  &:enabled:hover, &[aria-pressed='true'] { background: var(--bg-primary); color: var(--accent); }
+  &:disabled { opacity: .5; cursor: default; }
+  &:focus-visible { outline: 2px solid var(--accent-icon); }
 }
 
+.codeBlockWrapper pre[data-wrap] { white-space: pre-wrap; overflow-wrap: anywhere; }
 // Override pre/code inside code block
 .codeBlockWrapper pre {
   margin: 0;
@@ -257,12 +262,13 @@
 
 .link {
   color: var(--accent-icon-light);
-  text-decoration: none;
-  border-bottom: 1px solid transparent;
-  transition: border-color 0.15s;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
+  text-underline-offset: .18em;
+  transition: text-decoration-color .15s;
 
   &:hover {
-    border-bottom-color: var(--accent-icon-light);
+    text-decoration-color: currentColor;
   }
 }
 
@@ -273,29 +279,10 @@
   line-height: 1.3;
 }
 
-.h1 {
-  font-size: 1.4em;
-  margin: 1em 0 0.5em;
-  padding-bottom: 0.3em;
-  border-bottom: 1px solid var(--border-light);
-}
-
-.h2 {
-  font-size: 1.2em;
-  margin: 0.8em 0 0.4em;
-  padding-bottom: 0.2em;
-  border-bottom: 1px solid var(--border-light);
-}
-
-.h3 {
-  font-size: 1.1em;
-  margin: 0.7em 0 0.3em;
-}
-
-.h4 {
-  font-size: 1em;
-  margin: 0.6em 0 0.3em;
-}
+.h1 { font-size: 1.5em; margin: 1.4em 0 .58em; letter-spacing: -.02em; }
+.h2 { font-size: 1.26em; margin: 1.35em 0 .52em; letter-spacing: -.015em; }
+.h3 { font-size: 1.12em; margin: 1.18em 0 .45em; }
+.h4 { font-size: 1em; margin: 1em 0 .4em; }
 
 // --- Lists ---
 .ul, .ol {
@@ -304,7 +291,8 @@
 }
 
 .li {
-  margin: 0.25em 0;
+  margin: .32em 0;
+  &::marker { color: var(--text-muted); font-weight: 500; }
 
   > :first-child {
     margin-top: 0;
@@ -330,12 +318,12 @@
 }
 
 .md :global(.task-list-item) {
-  display: flex;
-  align-items: flex-start;
-  gap: calc(6px * var(--appearance-density, 1));
+  list-style: none;
+  padding-inline-start: 1.68em;
+  position: relative;
 
   input[type='checkbox'] {
-    margin-top: 4px;
+    position: absolute; inset-inline-start: 0; top: .27em; margin: 0; width: 1.08em; height: 1.08em;
     accent-color: var(--accent);
   }
 }
@@ -343,8 +331,9 @@
 // --- Blockquote ---
 .blockquote {
   margin: 0.75em 0;
-  padding: 0.5em 1em;
-  border-left: 3px solid var(--accent);
+  padding: .8em 1.1em;
+  max-width: 80ch;
+  border-inline-start: 3px solid var(--accent-icon);
   background-color: var(--bg-bubble);
   border-radius: 0 var(--appearance-radius, 6px) var(--appearance-radius, 6px) 0;
   color: var(--text-secondary);
@@ -371,50 +360,89 @@
   color: var(--text-primary);
 }
 
+// Keep the theme's message color through the Markdown wrappers.
+:where([data-appearance] [data-assistant-answer]) :is(.md, .strong, .h1, .h2, .h3, .h4) {
+  color: inherit;
+}
+
 .em {
   font-style: italic;
 }
 
-// --- Tables ---
-.tableWrapper {
-  margin: 0.75em 0;
-  overflow-x: auto;
-  border-radius: var(--appearance-radius, 6px);
+// --- Notices and optional detail ---
+.md [data-message-callout], .md [data-message-details] {
+  margin: 1em 0;
+  max-width: 80ch;
+  > :last-child { margin-bottom: 0; }
+}
+.md [data-message-callout] {
+  --tone: var(--accent-icon);
+  --stripe: 45%;
+  padding: .55em .9em;
+  border-inline-start: 3px solid color-mix(in srgb, var(--tone) var(--stripe), transparent);
+  border-start-end-radius: var(--appearance-radius, 6px);
+  border-end-end-radius: var(--appearance-radius, 6px);
+  background: color-mix(in srgb, var(--tone) 4%, transparent);
+}
+.md [data-message-callout='tip'] { --tone: var(--color-success); }
+.md [data-message-callout='warning'] { --tone: var(--message-warning); --stripe: 75%; }
+.md [data-message-callout='caution'] { --tone: var(--color-error); --stripe: 75%; }
+.md [data-message-callout='important'] { --tone: var(--accent); --stripe: 65%; }
+.calloutTitle {
+  display: flex; gap: .4em; align-items: center;
+  font-weight: 600; font-size: .92em;
+  color: color-mix(in srgb, var(--tone) 45%, var(--text-primary));
+  + .paragraph { margin-top: .2em; }
+}
+.md [data-message-details] {
+  background: var(--bg-bubble);
   border: 1px solid var(--border-light);
+  border-radius: var(--appearance-radius, 10px);
+  padding: 0 1.12em;
+  > summary {
+    display: flex; align-items: center; gap: .8em;
+    list-style: none; font-weight: 500; cursor: pointer; padding: .8em 0;
+    &::before {
+      content: ''; width: .43em; height: .43em; flex: none;
+      color: var(--accent-icon); border: solid currentColor; border-width: 0 1.5px 1.5px 0;
+      rotate: -45deg; transition: rotate .17s ease-out;
+    }
+  }
+  &[open] {
+    > summary::before { rotate: 45deg; }
+    > summary + * { margin-top: 0; }
+    > :last-child:not(summary) { margin-bottom: .95em; }
+    > :not(summary) { @include motion.reveal(2px); }
+  }
 }
 
-.tableWrapper table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: calc(13px * var(--appearance-ui-scale, 1));
+// --- Tables ---
+.tableBlock {
+  position: relative; width: fit-content; min-width: 100%;
+  > .copyBtn { position: absolute; inset-inline-end: 6px; top: 5px; background: var(--bg-bubble); }
+  th:last-child { padding-inline-end: 44px; }
 }
-
-.tableWrapper th {
-  background-color: var(--bg-bubble);
-  font-weight: 600;
-  text-align: left;
-  padding: calc(8px * var(--appearance-density, 1)) calc(12px * var(--appearance-density, 1));
-  border-bottom: 2px solid var(--border-light);
-  color: var(--text-primary);
-}
-
-.tableWrapper td {
-  padding: calc(8px * var(--appearance-density, 1)) calc(12px * var(--appearance-density, 1));
-  border-bottom: 1px solid var(--border-light);
-  color: var(--text-body);
-}
-
-.tableWrapper th:not(:last-child),
-.tableWrapper td:not(:last-child) {
-  border-inline-end: 1px solid var(--border-light);
-}
-
-.tableWrapper tr:last-child td {
-  border-bottom: none;
-}
-
-.tableWrapper tr:hover td {
-  background-color: var(--bg-bubble);
+.tableWrapper {
+  max-width: 100%; margin: 1em 0; min-width: 0; width: fit-content;
+  overflow-x: auto;
+  border-radius: var(--appearance-radius, 9px);
+  border: 1px solid var(--border-light);
+  background: color-mix(in srgb, var(--bg-primary) 61%, transparent);
+  table {
+    width: 100%; border-collapse: collapse;
+    font-size: .95em; font-variant-numeric: tabular-nums;
+    word-break: normal; overflow-wrap: break-word;
+  }
+  th, td {
+    min-width: 6.5em; max-width: 42em;
+    text-align: start; padding: .72em 1.1em; vertical-align: top;
+    border-bottom: 1px solid var(--border-light);
+  }
+  :is(th, td) + :is(th, td) { border-inline-start: 1px solid var(--border-light); }
+  th { background: var(--bg-bubble); font-weight: 600; color: var(--text-primary); }
+  td { color: var(--text-body); }
+  tbody tr:last-child td { border-bottom: none; }
+  tbody tr:hover { background: var(--bg-bubble); }
 }
 
 // --- Images ---
@@ -434,7 +462,7 @@
 
 .md [data-message-layout='grid'] {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(160px, calc((100% - (var(--layout-columns) - 1) * var(--layout-gap)) / var(--layout-columns)))), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(215px, calc((100% - (var(--layout-columns) - 1) * var(--layout-gap)) / var(--layout-columns)))), 1fr));
   > * { margin-top: 0; margin-bottom: 0; }
 }
 

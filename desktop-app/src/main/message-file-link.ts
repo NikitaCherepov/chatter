@@ -10,10 +10,11 @@ export async function getMessageFilePath(value: unknown): Promise<string | undef
     if (/[\x00-\x1f\x7f]/.test(filePath)) return undefined;
 
     // Require a local drive path on Windows, excluding UNC, device paths and alternate data streams.
-    if (process.platform === 'win32' && !/^[A-Za-z]:\\[^:]+$/.test(filePath)) return undefined;
-    if ((await stat(filePath)).isFile()) return filePath;
+    if (process.platform === 'win32' && !/^[A-Za-z]:\\[^:]*$/.test(filePath)) return undefined;
+    const target = await stat(filePath);
+    if (target.isFile() || target.isDirectory()) return filePath;
   } catch {
-    // Malformed URL or unavailable file.
+    // Malformed URL or unavailable local path.
   }
   return undefined;
 }

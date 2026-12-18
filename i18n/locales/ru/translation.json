@@ -154,6 +154,11 @@
     }
   },
   "model": {
+    "chat": "Чат №{{id}}",
+    "defaults": "Настройки по умолчанию",
+    "inherit": "По умолчанию · {{model}}",
+    "reasoning": "Рассуждение",
+    "levels": {"none":"Выкл.","minimal":"Минимальное","low":"Низкое","medium":"Среднее","high":"Высокое","xhigh":"Максимальное"},
     "auto": "Авто",
     "manualUnavailable": "Ручной выбор моделей недоступен. Используется автоматический режим.",
     "select": "🤖 Текущая модель: {{model}}\n\nВыберите модель:",
@@ -763,6 +768,7 @@
     "siteAllowedSession": "✅ Разрешено на этом сайте до закрытия Chatter.",
     "actualTarget": "Фактический элемент страницы",
     "actions": {
+      "close_tab": "Закрыть вкладку",
       "open": "Открыть адрес",
       "click": "Нажать на элемент",
       "fill": "Ввести текст"
@@ -781,7 +787,7 @@
     "expired": "⌛ Запрос на загрузку истёк.",
     "failed": "Не удалось обработать загрузку."
   },
-  "generated": {
+  "generated": {"screenCaptureConfirmation":"Снимок рабочего стола\n\nМонитор: {{display}}\nЗадача: {{purpose}}\n\nРазрешить скриншот?","screenCaptureConfirmationPlain":"Снимок рабочего стола\n\nМонитор: {{display}}\nЗадача: {{purpose}}\n\nРазрешить скриншот?","screenCaptureAllDisplays":"Все мониторы","allowScreenCaptureButton":"Разрешить скриншот",
     "freePlanButton": "FREE ({{value}}k tokens, web {{free}})",
     "standardPlanButton": "STANDART ({{value}}k tokens, web {{standart}})",
     "proPlanButton": "PRO ({{value}}k tokens, web {{pro}})",
@@ -816,6 +822,12 @@
     "transcribingAudioToText": "🎙 Перевариваю аудио в текст...",
     "voiceNotRecognized": "🗣 Ничего не расслышал.",
     "voiceRecognized": "🗣 Распознано:\n{{text}}",
+    "voiceDesktopOffline": "Для расшифровки нужен ваш ПК. Откройте Chatter на компьютере под тем же аккаунтом и отправьте голосовое ещё раз.",
+    "voiceDesktopTimeout": "Компьютер не успел расшифровать голосовое. Отправьте его ещё раз.",
+    "voiceDesktopBusy": "Распознавание на компьютере занято. Отправьте голосовое ещё раз, когда диктовка закончится.",
+    "voiceDesktopTooLong": "Запись слишком длинная для расшифровки на компьютере. Отправьте её по частям.",
+    "voiceDesktopInterrupted": "Распознавание на компьютере прервалось. Отправьте голосовое ещё раз.",
+    "voiceDesktopUnavailable": "Chatter на вашем ПК не смог расшифровать голосовое. Проверьте модель диктовки в настройках приложения.",
     "transcriptionServerError": "❌ Сбой связи с сервером расшифровки или внутренняя ошибка."
   }
 }

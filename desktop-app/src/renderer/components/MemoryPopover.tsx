@@ -1,3 +1,6 @@
+import { useChatWindow } from '../lib/chat-window-context';
+import { Loader } from './Loader';
+import { backdropVariants, modalContentVariants, modalVariants } from '../lib/dialog-motion';
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -9,13 +12,16 @@ import { useInvalidateMemory } from '../lib/memory-queries';
 import { useQueryClient } from '@tanstack/react-query';
 import { useChatPromptKey, type ChatPromptSettings } from '../lib/chat-prompt-queries';
 import { ChatPersonaSelector } from './ChatPersonaSelector';
-import { IntuitionSettings } from './IntuitionSettings';
-import { PlayerInstructionsEditor } from './PlayerInstructionsEditor';
+import { lazyView } from './LazyView';
 import { ConfirmDialog } from './ConfirmDialog';
-import { MemoryRecordsPanel, type MemoryRecord } from './MemoryRecordsPanel';
+import type { MemoryRecord } from './MemoryRecordsPanel';
 import { Select } from './Select';
 import { Tooltip } from './Tooltip';
 import s from './MemoryPopover.module.scss';
+
+const IntuitionSettings = lazyView(() => import('./IntuitionSettings').then(m => m.IntuitionSettings));
+const PlayerInstructionsEditor = lazyView(() => import('./PlayerInstructionsEditor').then(m => m.PlayerInstructionsEditor));
+const MemoryRecordsPanel = lazyView(() => import('./MemoryRecordsPanel').then(m => m.MemoryRecordsPanel));
 
 type MemorySettings = {
   general_space_id: number;
@@ -33,6 +39,7 @@ type MemorySettings = {
 type RecordDialog = { type: 'edit' | 'delete'; record: MemoryRecord };
 
 export function MemoryPopover({ chatId, compactTrigger = false, preferredModel }: { chatId: number; compactTrigger?: boolean; preferredModel?: string | null }) {
+  const { document } = useChatWindow();
   const { t } = useTranslation();
   const modalRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
@@ -218,9 +225,9 @@ export function MemoryPopover({ chatId, compactTrigger = false, preferredModel }
         {!compactTrigger && <span>{t('chat.memory.trigger')}</span>}
       </button>
       {createPortal(<AnimatePresence>{open && (
-        <motion.div key="chat-settings" className={s.overlay} initial={{opacity:0}} animate={{opacity:1}} exit={{opacity:0}} transition={{duration:.15}} data-native-overlay onMouseDown={event => { if (event.target === event.currentTarget && !dialog) setOpen(false); }}>
-        <motion.div className={s.popover} initial={{opacity:0,y:16}} animate={{opacity:1,y:0}} exit={{opacity:0,y:16}} transition={{duration:.2,ease:'easeOut'}} ref={modalRef} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}>
-          <div className={s.header}><strong id={titleId}>{t('chat.memory.headerTitle')}</strong><span>{loading ? t('common.loading') : t('chat.memory.headerHint')}</span><button type="button" className={s.close} aria-label={t('common.close')} onClick={() => setOpen(false)}>×</button></div>
+        <motion.div key="chat-settings" className={s.overlay} variants={backdropVariants} initial="hidden" animate="visible" exit="exit" data-native-overlay onMouseDown={event => { if (event.target === event.currentTarget && !dialog) setOpen(false); }}>
+        <motion.div className={s.popover} variants={modalVariants} initial="hidden" animate="visible" exit="exit" ref={modalRef} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}>
+          <div className={s.header}><strong id={titleId}>{t('chat.memory.headerTitle')}</strong><span>{loading ? <Loader inline>{t('common.loading')}</Loader> : t('chat.memory.headerHint')}</span><button type="button" className={s.close} aria-label={t('common.close')} onClick={() => setOpen(false)}>×</button></div>
           {showChatMemory && (
             <div className={s.sections} role="group" aria-labelledby={titleId}>
               <button type="button" aria-pressed={!memorySelected} onClick={() => setSection('settings')}>
@@ -231,7 +238,7 @@ export function MemoryPopover({ chatId, compactTrigger = false, preferredModel }
               </button>
             </div>
           )}
-          <div key={chatId} ref={bodyRef} className={s.body}>
+          <motion.div key={chatId} ref={bodyRef} className={s.body} variants={modalContentVariants}>
           <MemorySetupNotice />
           {settings && (
             <div>
@@ -381,7 +388,7 @@ export function MemoryPopover({ chatId, compactTrigger = false, preferredModel }
               )}
             </div>
           )}
-          </div>
+          </motion.div>
           {dialog?.type === 'edit' && (
             <ConfirmDialog
               open

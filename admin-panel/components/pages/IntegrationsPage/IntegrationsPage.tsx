@@ -3,7 +3,7 @@
 import { useEffect, useState, type Dispatch, type FormEvent, type SetStateAction } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { AdminSection } from '../../AdminShell/AdminShell';
-import type { Settings } from '../../../lib/types';
+import type { VaultTtsSettings, Settings } from '../../../lib/types';
 import { Icon } from '../../icons/icons';
 import { CloudTtsPage } from './CloudTtsPage';
 import { ImageGenerationPage } from './ImageGenerationPage';
@@ -49,6 +49,7 @@ export function IntegrationsPage({
   const [transcriptionConfigured, setTranscriptionConfigured] = useState(false);
   const [chatGptConfigured, setChatGptConfigured] = useState(false);
   const [decisionConfigured, setDecisionConfigured] = useState(false);
+  const [vaultTtsConfigured, setVaultTtsConfigured] = useState(false);
 
   useEffect(() => {
     void api<{ enabled: boolean; hasApiKey: boolean }>('/api/decision/settings')
@@ -57,6 +58,14 @@ export function IntegrationsPage({
     void api<{ enabled: boolean; hasApiKey: boolean }>('/api/transcription/settings')
       .then(value => setTranscriptionConfigured(value.enabled && value.hasApiKey))
       .catch(() => setTranscriptionConfigured(false));
+    if (selected === null) {
+      void Promise.allSettled([
+        api<VaultTtsSettings>('/api/cloud-tts/settings'),
+        api<VaultTtsSettings>('/api/elevenlabs-tts/settings'),
+      ]).then(results => setVaultTtsConfigured(
+        results.some(result => result.status === 'fulfilled' && Boolean(result.value.apiKeyId && result.value.model)),
+      ));
+    }
   }, [selected]);
 
   if (selected === 'decision') return <DecisionPage onBack={() => setSelected(null)} />;
@@ -151,7 +160,7 @@ export function IntegrationsPage({
     'web-search': settings.webSearch.enabled,
     'web-reader': settings.webReader.enabled
       && (settings.webReader.desktopEnabled || (settings.webReader.browserlessEnabled && settings.webReader.hasToken)),
-    'cloud-tts': settings.cloudTts.hasApiKey,
+    'cloud-tts': settings.cloudTts.hasApiKey || vaultTtsConfigured,
     'image-generation': settings.imageGeneration.enabled && (
       settings.imageGeneration.provider === 'cloudflare'
         ? settings.imageGeneration.cloudflare.hasApiToken

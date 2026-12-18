@@ -1,3 +1,4 @@
+import { Loader } from './Loader';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 import React, { useState, useEffect } from 'react';
@@ -139,7 +140,7 @@ export function SshKeySettings() {
     }
   };
 
-  if (loading) return <div className={s.panel}><div className={s.promptLoading}>{t('common.loading')}</div></div>;
+  if (loading) return <div className={s.panel}><Loader>{t('common.loading')}</Loader></div>;
 
   return (
     <div className={s.panel}>

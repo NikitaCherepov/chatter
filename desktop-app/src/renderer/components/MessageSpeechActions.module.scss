@@ -1,0 +1,17 @@
+.button { position: relative; }
+
+.meter {
+  position: absolute;
+  inset-inline: 3px;
+  inset-block-end: 0;
+  block-size: 2px;
+  border-radius: 1px;
+  background: currentColor;
+  transform-origin: center;
+  transition: transform 80ms linear;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .meter { transition: none; }
+}

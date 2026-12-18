@@ -2,13 +2,15 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   SETTINGS_GROUPS,
+  desktopSettingsFieldEntries,
   searchSettings,
   settingsSectionKey,
   type SettingsSection,
   type SettingsSearchEntry,
   type SettingsSearchResult,
 } from '../lib/settings-navigation';
-import fieldEntries from '../lib/settings-search-entries.json';
+import { preloadOnIntent } from './LazyView';
+
 import s from './SettingsNavigation.module.scss';
 
 const ICONS: Record<SettingsSection, string> = {
@@ -24,6 +26,7 @@ const ICONS: Record<SettingsSection, string> = {
   voice: 'M9 3a3 3 0 0 1 6 0v9a3 3 0 0 1-6 0z M5 10v2a7 7 0 0 0 14 0v-2 M12 19v4m-4 0h8',
   limits: 'M3 18a9 9 0 1 1 18 0 M12 14l5-5 M5 18h14',
   macros: 'M13 2 4 14h7l-1 8 10-13h-7z',
+  skills: 'm12 3 10 5-10 5L2 8l10-5z M6 10v6q6 5 12 0v-6 M22 8v7',
   runbooks: 'M8 5h13M8 12h13M8 19h13M3 5h.01M3 12h.01M3 19h.01',
   pc: 'M3 3h18v13H3z M12 16v5m-5 0h10',
   mcp: 'M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-2 2 M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l2-2',
@@ -36,8 +39,11 @@ const ICONS: Record<SettingsSection, string> = {
   restrictions: 'M12 2l9 4v6c0 5-9 10-9 10S3 17 3 12V6z M9 12l2 2 4-4',
   billing: 'M3 4h18v16H3z M3 9h18 M7 16h4',
   app: 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
+  themes: 'M12 3a9 9 0 1 0 0 18h1a2 2 0 0 0 1-3.7 1.5 1.5 0 0 1 1-2.8h2.5a4 4 0 0 0 4-4C21 6.3 17 3 12 3z M7.5 10h.01 M10 7h.01 M14 7h.01 M17 10h.01',
   chatLayout: 'M3 4h18v16H3z M9 4v16m0-11h12',
+  shells: 'M12 3 2 8l10 5 10-5-10-5z M2 12l10 5 10-5 M2 16l10 5 10-5',
   admin: 'M12 2l9 4v6c0 5-9 10-9 10S3 17 3 12V6z M9 12h6M12 9v6',
+  widgets:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
   about: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0 M12 11v6 M12 7h.01',
 };
 
@@ -62,17 +68,19 @@ function SectionIcon({ section }: { section: SettingsSection }) {
 type Props = {
   section: SettingsSection;
   isAdmin: boolean;
+  preloads?: Partial<Record<SettingsSection, () => void>>;
   searchEntries?: SettingsSearchEntry[];
   onSelect: (section: SettingsSection, result?: SettingsSearchResult) => void;
 };
 
-export function SettingsNavigation({ section, isAdmin, searchEntries, onSelect }: Props) {
+export function SettingsNavigation({ section, isAdmin, preloads, searchEntries, onSelect }: Props) {
   const { t, i18n } = useTranslation();
   const [query, setQuery] = useState('');
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const resultsRef = useRef<HTMLDivElement>(null);
   const searching = query.trim().length > 0;
+  const activeSection = section === 'chatLayout' ? 'themes' : section;
   const results = useMemo(() => {
     const sections = SETTINGS_GROUPS.flatMap((group) => group.sections).map((section) => ({
       section,
@@ -80,7 +88,7 @@ export function SettingsNavigation({ section, isAdmin, searchEntries, onSelect }
     }));
     return searchSettings(
       query,
-      [...sections, ...(fieldEntries as SettingsSearchEntry[]), ...(searchEntries ?? [])],
+      [...sections, ...desktopSettingsFieldEntries(window.electronAPI?.platform === 'win32'), ...(searchEntries ?? [])],
       (key) => t(key),
       isAdmin
     );
@@ -91,7 +99,7 @@ export function SettingsNavigation({ section, isAdmin, searchEntries, onSelect }
     resultsRef.current
       ?.querySelector<HTMLElement>('[aria-current="page"]')
       ?.scrollIntoView({ block: 'nearest' });
-  }, [section, searching]);
+  }, [activeSection, searching]);
   const select = (result: SettingsSearchResult) => {
     setSelectedKey(`${result.section}:${result.key}`);
     onSelect(result.section, result);
@@ -168,6 +176,7 @@ export function SettingsNavigation({ section, isAdmin, searchEntries, onSelect }
                   type="button"
                   key={`${result.section}:${result.key}`}
                   className={`${s.item} ${selectedKey === `${result.section}:${result.key}` && section === result.section ? s.active : ''}`}
+                  {...preloadOnIntent(preloads?.[result.section])}
                   onClick={() => select(result)}
                 >
                   <SectionIcon section={result.section} />
@@ -186,13 +195,14 @@ export function SettingsNavigation({ section, isAdmin, searchEntries, onSelect }
             <div className={s.group} key={group.id}>
               <div className={s.groupTitle}>{t(`settings.navigation.groups.${group.id}`)}</div>
               {group.sections
-                .filter((id) => id !== 'admin' || isAdmin)
+                .filter(id => id !== 'chatLayout' && (id !== 'admin' || isAdmin))
                 .map((id) => (
                   <button
                     type="button"
                     key={id}
-                    className={`${s.item} ${section === id ? s.active : ''}`}
-                    aria-current={section === id ? 'page' : undefined}
+                    className={`${s.item} ${activeSection === id ? s.active : ''}`}
+                    aria-current={activeSection === id ? 'page' : undefined}
+                    {...preloadOnIntent(preloads?.[id])}
                     onClick={() => onSelect(id)}
                   >
                     <SectionIcon section={id} />

@@ -1,3 +1,5 @@
+import { Loader } from './Loader';
+import { backdropVariants, modalVariants } from '../lib/dialog-motion';
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { motion } from 'framer-motion';
 import { Trans, useTranslation } from 'react-i18next';
@@ -10,18 +12,6 @@ type Props = {
   onLinked: () => void;
 };
 
-const overlayVariants = {
-  hidden: { opacity: 0 },
-  visible: { opacity: 1 },
-  exit: { opacity: 0 },
-};
-
-const modalVariants = {
-  hidden: { opacity: 0, y: 16 },
-  visible: { opacity: 1, y: 0, transition: { duration: 0.2, ease: 'easeOut' as const } },
-  exit: { opacity: 0, y: 16, transition: { duration: 0.15 } },
-};
-
 export function LinkTelegramModal({ onClose, onLinked }: Props) {
   const { t } = useTranslation();
   const [code, setCode] = useState<string | null>(null);
@@ -29,7 +19,7 @@ export function LinkTelegramModal({ onClose, onLinked }: Props) {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [linked, setLinked] = useState(false);
-  const pollRef = useRef<ReturnType<typeof setInterval>>();
+  const pollRef = useRef<ReturnType<typeof setInterval>>(undefined);
 
   const generate = useCallback(async () => {
     setLoading(true);
@@ -80,7 +70,7 @@ export function LinkTelegramModal({ onClose, onLinked }: Props) {
     <motion.div
       className={s.overlay}
       onClick={onClose}
-      variants={overlayVariants}
+      variants={backdropVariants}
       initial="hidden"
       animate="visible"
       exit="exit"
@@ -121,12 +111,7 @@ export function LinkTelegramModal({ onClose, onLinked }: Props) {
           </div>
         )}
 
-        {!linked && loading && (
-          <div className={s.loadingState}>
-            <div className={s.spinner} />
-            <p className={s.loadingText}>{t('telegram.generating')}</p>
-          </div>
-        )}
+        {!linked && loading && <Loader>{t('telegram.generating')}</Loader>}
 
         {!linked && !loading && error && (
           <div className={s.errorBlock}>

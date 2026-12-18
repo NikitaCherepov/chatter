@@ -1,5 +1,6 @@
 param(
-  [switch]$Force
+  [switch]$Force,
+  [string]$GigaAmArchive
 )
 
 $ErrorActionPreference = 'Stop'
@@ -48,8 +49,15 @@ function Find-WhisperCli {
 }
 
 try {
+  $gigaAmArguments = @()
+  if ($Force) { $gigaAmArguments += '--force' }
+  if ($GigaAmArchive) { $gigaAmArguments += @('--archive', $GigaAmArchive) }
+  & node (Join-Path $PSScriptRoot 'prepare-gigaam.cjs') @gigaAmArguments
+  if ($LASTEXITCODE -ne 0) { throw 'Bundled GigaAM model preparation failed.' }
+
   $whisperExe = Find-WhisperCli -Directory $modelsDirectory
-  if ($Force -or -not $whisperExe) {
+  $whisperServer = Join-Path $modelsDirectory 'whisper-server.exe'
+  if ($Force -or -not $whisperExe -or -not (Test-Path -LiteralPath $whisperServer)) {
     $archive = Join-Path $tempDirectory 'whisper.zip'
     $expanded = Join-Path $tempDirectory 'whisper'
     Download-File `
@@ -62,6 +70,7 @@ try {
 
     $whisperExe = Join-Path $modelsDirectory $sourceExe.Name
     Copy-Item -LiteralPath $sourceExe.FullName -Destination $whisperExe -Force
+    Copy-Item -LiteralPath (Join-Path $sourceExe.Directory.FullName 'whisper-server.exe') -Destination $whisperServer -Force
     Get-ChildItem -LiteralPath $sourceExe.Directory.FullName -Filter '*.dll' -File |
       Copy-Item -Destination $modelsDirectory -Force
   } else {
@@ -81,13 +90,6 @@ try {
   $whisperCheck.WaitForExit()
   if ($whisperCheck.ExitCode -ne 0) {
     throw "The selected Whisper CLI failed its startup check: $whisperExe"
-  }
-
-  $whisperModel = Join-Path $modelsDirectory 'ggml-small.bin'
-  if ($Force -or -not (Test-Path -LiteralPath $whisperModel)) {
-    Download-File `
-      -Url 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin?download=true' `
-      -Destination $whisperModel
   }
 
   $piperDirectory = Join-Path $modelsDirectory 'piper'
@@ -113,7 +115,7 @@ try {
 
   $requiredFiles = @(
     $whisperExe,
-    $whisperModel,
+    $whisperServer,
     $piperExe,
     (Join-Path $modelsDirectory 'piper-voices\ruslan\ru_RU-ruslan-medium.onnx'),
     (Join-Path $modelsDirectory 'piper-voices\irina\ru_RU-irina-medium.onnx'),

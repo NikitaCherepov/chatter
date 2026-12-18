@@ -149,7 +149,7 @@
     "priceSwitchDisabled": "Automatické přepínání poskytovatelů není nastaveno. Poskytovatel nebyl změněn."
   },
   "models": {
-    "selectionReset": "Vybraný model již není dostupný. Chatter vás přepnul na automatický výběr modelu."
+    "selectionReset": "Vybraný model již není dostupný. Bylo obnoveno výchozí nastavení."
   },
   "tasks": {
     "emptyInstruction": "Prázdná instrukce AI — úloha nebyla provedena.",

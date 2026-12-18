@@ -149,7 +149,7 @@
     "priceSwitchDisabled": "자동 제공자 전환이 구성되지 않았습니다. 제공자가 변경되지 않았습니다."
   },
   "models": {
-    "selectionReset": "선택한 모델을 더 이상 사용할 수 없습니다. Chatter가 자동 모델 선택으로 전환했습니다."
+    "selectionReset": "선택한 모델을 더 이상 사용할 수 없어 기본 설정으로 복원했습니다."
   },
   "tasks": {
     "emptyInstruction": "빈 AI 지침 — 작업이 실행되지 않았습니다.",

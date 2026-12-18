@@ -310,6 +310,15 @@ const optionalImport = async (moduleName: string) => {
   }
 };
 
+async function connectImap(client: import('imapflow').ImapFlow) {
+  // A socket close during login can emit a second error after connect() rejects.
+  // Keep the listener for the entire client lifetime, including logout.
+  client.on('error', (err: NodeJS.ErrnoException) => {
+    console.warn('[mail] IMAP client error', { code: err.code ?? err.name });
+  });
+  await client.connect();
+}
+
 const mailboxKey = (value: string): string => value.trim().toLocaleLowerCase();
 
 const isSentMailboxFallback = (value: string): boolean => {
@@ -522,7 +531,7 @@ export const runEmailCheck = async (
   });
 
   try {
-    await client.connect();
+    await connectImap(client);
     const mailboxes = await resolveReadableMailboxes(client, scope);
     if (!mailboxes.length) {
       return wrapUntrustedContent(JSON.stringify({
@@ -675,7 +684,7 @@ export const runEmailRead = async (
   });
 
   try {
-    await client.connect();
+    await connectImap(client);
     const mailboxes = await resolveReadableMailboxes(client, 'all', mailboxPath || '');
     if (!mailboxes.length) return JSON.stringify({ status: 'mailbox_not_found_or_forbidden' });
     const mailbox = mailboxes[0];
@@ -770,7 +779,7 @@ export const resolveEmailAttachmentReference = async (
   });
 
   try {
-    await client.connect();
+    await connectImap(client);
     const mailboxes = await resolveReadableMailboxes(client, 'all', reference.mailbox_path);
     if (!mailboxes.length) throw new Error('mailbox_not_found_or_forbidden');
     const lock = await client.getMailboxLock(mailboxes[0].path, { readOnly: true });
@@ -850,7 +859,7 @@ export const runEmailAttachmentRead = async (
   });
 
   try {
-    await client.connect();
+    await connectImap(client);
     const mailboxes = await resolveReadableMailboxes(client, 'all', mailboxPath);
     if (!mailboxes.length) return JSON.stringify({ status: 'mailbox_not_found_or_forbidden' });
     const mailbox = mailboxes[0];
@@ -1066,7 +1075,7 @@ export const verifyMailAccountConnection = async (
   });
 
   try {
-    await client.connect();
+    await connectImap(client);
   } catch (error: any) {
     const message = `${error?.message || ''}`;
     if (/auth|credential|login|password|invalid user|authenticationfailed/i.test(message)) {
@@ -1257,7 +1266,7 @@ const appendEmailToSentMailbox = async (
   });
 
   try {
-    await client.connect();
+    await connectImap(client);
     const sentMailboxes = await resolveReadableMailboxes(client, 'sent');
     const sentPath = sentMailboxes.find(mailbox => mailbox.direction === 'outgoing')?.path;
     if (!sentPath) return false;
