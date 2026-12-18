@@ -1132,6 +1132,7 @@ async function inspectRemoteImage(reference) {
   const annotations = selected?.Descriptor?.annotations || manifest?.annotations || {};
   return {
     id,
+    configSize: Number(manifest.config.size),
     revision: `${annotations['org.opencontainers.image.revision'] || ''}`,
     changelog: decodeImageChangelog(annotations['io.chatter.server.changelog-base64']),
     compressedSize,
@@ -1171,6 +1172,25 @@ function buildUpdateStorageInfo(comparisons) {
     backupWorkingBytes,
     sufficient: requiredBytes === 0 || disk.availableBytes >= requiredBytes,
   };
+}
+
+// docker manifest inspect omits image config labels. Fetch only the public
+// GHCR config pinned by the manifest, never the layers or a mutable tag.
+async function fetchGhcrChangelog(reference, digest) {
+  const repository = reference.split('@')[0].replace(/:[^/:]+$/, '').match(/^ghcr\.io\/([a-z0-9._-]+\/[a-z0-9._-]+)$/)?.[1];
+  if (!repository || !/^sha256:[a-f0-9]{64}$/.test(digest)) return {};
+  const signal = AbortSignal.timeout(8000);
+  const auth = await fetch(`https://ghcr.io/token?service=ghcr.io&scope=repository:${repository}:pull`, { signal });
+  if (!auth.ok) return {};
+  const { token } = await auth.json();
+  if (!token) return {};
+  const response = await fetch(`https://ghcr.io/v2/${repository}/blobs/${digest}`, {
+    signal, headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!response.ok) return {};
+  const bytes = Buffer.from(await response.arrayBuffer());
+  if ('sha256:' + crypto.createHash('sha256').update(bytes).digest('hex') !== digest) return {};
+  return decodeImageChangelog(JSON.parse(bytes.toString('utf8')).config?.Labels?.['io.chatter.server.changelog-base64']);
 }
 
 function decodeImageChangelog(value) {
@@ -1283,6 +1303,11 @@ async function getServerUpdateInfoUnlocked({ pull = false, forcePull = false } =
   result.changelog = manager?.latest?.changelog || {};
   result.changedServices = comparisons.filter(item => item.changed).map(item => item.service);
   result.available = result.changedServices.length > 0;
+  if (result.available && manager && !Object.keys(result.changelog).length
+      && manager.latest.configSize > 0 && manager.latest.configSize <= 1024 * 1024) {
+    // Release notes are optional. A registry timeout must not block an update.
+    result.changelog = await fetchGhcrChangelog(selection.images['chatter-manager'], manager.latest.id).catch(() => ({}));
+  }
   result.rebuiltFromSameCommit = false;
   result.storage = buildUpdateStorageInfo(comparisons);
   if (pull) result.checkedAt = new Date().toISOString();

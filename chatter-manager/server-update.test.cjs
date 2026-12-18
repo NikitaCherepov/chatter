@@ -34,7 +34,7 @@ const selection = { profiles: ['*'], services: ['chatter-manager'], releaseServi
 function manifest(id = CONFIG_ID) {
   return [
     { Descriptor: { platform: { architecture: 'unknown', os: 'unknown' } }, OCIManifest: { config: { digest: 'attestation' } } },
-    { Descriptor: { digest: MANIFEST_ID, platform: { architecture: 'amd64', os: 'linux' } }, OCIManifest: { config: { digest: id }, layers: [{ size: 20 }] } },
+    { Descriptor: { digest: MANIFEST_ID, platform: { architecture: 'amd64', os: 'linux' } }, OCIManifest: { config: { digest: id, size: 45724 }, layers: [{ size: 20 }] } },
   ];
 }
 function fixture({ classic = false, old = false } = {}) {
@@ -42,6 +42,7 @@ function fixture({ classic = false, old = false } = {}) {
   let operation = { status: 'idle', updatedAt: null, targetHash: '' };
   const calls = [];
   const ctx = manager(['inspectImage', 'imageContentId', 'dockerArchitecture', 'inspectRemoteImage', 'decodeImageChangelog', 'inspectRunningService', 'shortImageHash', 'getServerUpdateInfoUnlocked', 'attachUpdateOperation'], {
+    fetchGhcrChangelog: async () => ({}),
     os: { arch: () => 'x64' },
     imageContentIdCache: new Map(), serverUpdateSnapshotCache: null, PULL_COOLDOWN_MS: 300000,
     currentImagePrefix: () => 'ghcr.io/nikitacherepov/chatter', currentImageTag: () => 'updater-fixing',
@@ -65,6 +66,27 @@ function fixture({ classic = false, old = false } = {}) {
   });
   return { ctx, calls, setRunning: id => { runningId = id; }, setOperation: value => { operation = value; } };
 }
+
+test('missing manifest notes use the remote manager config without pulling layers', async () => {
+  const { ctx, calls } = fixture({ old: true });
+  const requests = [];
+  ctx.fetchGhcrChangelog = async (...args) => {
+    requests.push(args);
+    return { ru: ['Новое'] };
+  };
+  const info = await ctx.getServerUpdateInfoUnlocked();
+  assert.deepEqual(requests, [[REF, CONFIG_ID]]);
+  assert.equal(info.changelog.ru[0], 'Новое');
+  assert.ok(!calls.some(args => args.includes('pull')));
+});
+
+test('missing release notes do not block updates', async () => {
+  const { ctx } = fixture({ old: true });
+  ctx.fetchGhcrChangelog = async () => { throw Error('timeout'); };
+  const info = await ctx.getServerUpdateInfoUnlocked();
+  assert.equal(info.available, true);
+  assert.equal(Object.keys(info.changelog).length, 0);
+});
 
 test('containerd: the exact two hashes in the failure log are the same installed release', async () => {
   const { ctx, calls } = fixture();
