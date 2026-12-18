@@ -232,9 +232,14 @@ export function appearanceColors(
   const text = readable(preferred, samples);
   // A light answer bubble may sit on dark wallpaper or vice versa.
   // Normal priority preserves explicit theme colors (compiled with !important).
+  const chat = paletteTokens({ ...p, background: backgroundColor, text }, samples);
   let bubbleCss = '';
   for (const [target, fill] of styles?.bubbleFills ?? []) {
     const bounds = paintBounds(fill, [samples[0], samples[samples.length - 1]]);
+    // The wallpaper's link color may vanish on an opaque or tinted bubble.
+    if (minimumContrast(chat['--accent-icon-light'], bounds) < 4.5) {
+      bubbleCss += target + '{--message-link-color:' + readable(p.accent, bounds) + ';}\n';
+    }
     if (minimumContrast(text, bounds) < 4.5) {
       bubbleCss += target + '{color:' + readable(p.text, bounds) + ';}\n';
     }
@@ -242,7 +247,7 @@ export function appearanceColors(
   return {
     shell,
     panel,
-    chat: paletteTokens({ ...p, background: backgroundColor, text }, samples),
+    chat,
     fontFamily,
     css: faces + bubbleCss + (styles?.css ?? ''),
     background,

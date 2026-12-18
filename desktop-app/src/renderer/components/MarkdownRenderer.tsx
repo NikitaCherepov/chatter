@@ -69,7 +69,7 @@ function MarkdownLink({ href, children, node }: React.ComponentProps<'a'> & Extr
   const imageSrc = imageNode?.type === 'element' && typeof imageNode.properties.src === 'string'
     ? imageNode.properties.src : '';
   const localImage = imageLink && href?.startsWith('/') && isMessageImageUrl(href);
-  return <a className={imageLink ? s.imageLink : s.link} href={localImage ? resolveImageUrl(href!) : href}
+  return <a data-appearance-part={imageLink ? undefined : 'message-link'} className={imageLink ? s.imageLink : s.link} href={localImage ? resolveImageUrl(href!) : href}
     onContextMenu={href && /^https?:\/\//i.test(href) ? openLinkMenu : undefined}
     onClick={event => {
       if (!onImageClick || !isMessageImageUrl(imageSrc) || event.button !== 0

@@ -8,7 +8,7 @@ export const APPEARANCE_FONTS = [
 export const APPEARANCE_PARTS = [
   'sidebar', 'sidebar-title', 'new-chat', 'chat-search', 'folder', 'chat-item', 'chat-title', 'chat-time',
   'chat-header', 'header-title', 'tools-panel', 'tool-button', 'wallpaper',
-  'avatar', 'message-name', 'message-time', 'message-user', 'message-assistant', 'code-block',
+  'avatar', 'message-name', 'message-time', 'message-user', 'message-assistant', 'message-link', 'code-block',
   'reasoning', 'work-log', 'message-streaming',
   'composer', 'composer-input', 'send-button',
 ];
@@ -126,9 +126,10 @@ export function compileAppearanceStyles(source: string, mode: 'light' | 'dark', 
     const bubbles: string[] = [], textBlocks: string[] = [];
     for (const selector of selectors) {
       const name = selector.trim();
-      const [, variant, part, active, state, child, indicator] =
-        /^(?:\.(light|dark)\s+)?\.([a-z-]+)(\.active)?(:(?:hover|focus-within|focus-visible|disabled))?(?:\s+\.(chat-title|chat-time|chat-action|chat-unread|chat-snippet)|(::before))?$/.exec(name) ?? [];
-      if (!part || !APPEARANCE_PARTS.includes(part) || (active && part !== 'chat-item') || ((child || indicator) && !active))
+      const [, variant, parent, part, active, state, child, indicator] =
+        /^(?:\.(light|dark)\s+)?(?:\.(message-assistant|message-user|message-streaming|reasoning|work-log)\s+)?\.([a-z-]+)(\.active)?(:(?:hover|focus-within|focus-visible|disabled))?(?:\s+\.(chat-title|chat-time|chat-action|chat-unread|chat-snippet)|(::before))?$/.exec(name) ?? [];
+      if (!part || !APPEARANCE_PARTS.includes(part) || (parent && part !== 'message-link')
+        || (active && part !== 'chat-item') || ((child || indicator) && !active))
         return fail(start, 'Unsupported selector ' + name.slice(0, 80) + '. See docs/appearance.md.');
       if (part === 'wallpaper' && (state || selectors.length > 1))
         fail(start, 'Use .wallpaper alone without a state.');
@@ -137,7 +138,8 @@ export function compileAppearanceStyles(source: string, mode: 'light' | 'dark', 
       const target = part === 'avatar' ? '[data-message-avatar]' : part === 'code-block'
         ? '[data-message-id] [data-code-language]' : '[data-appearance-part="' + part + '"]';
       const suffix = child ? ' [data-appearance-part="' + child + '"]' : indicator || '';
-      const selectorTarget = scope + ' ' + target + (active ? '[data-appearance-active]' : '') + (state || '') + suffix;
+      const container = parent ? scope + ' [data-appearance-part="' + parent + '"]' : scope;
+      const selectorTarget = container + ' ' + target + (active ? '[data-appearance-active]' : '') + (state || '') + suffix;
       targets.push(selectorTarget);
       if (part === 'message-assistant' || part === 'message-user') bubbles.push(selectorTarget);
       if (part === 'reasoning' || part === 'work-log' || part === 'message-streaming') textBlocks.push(selectorTarget);

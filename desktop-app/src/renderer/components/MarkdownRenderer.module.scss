@@ -261,7 +261,7 @@
 }
 
 .link {
-  color: var(--accent-icon-light);
+  color: var(--message-link-color, var(--accent-icon-light));
   text-decoration: underline;
   text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
   text-underline-offset: .18em;

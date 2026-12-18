@@ -256,7 +256,7 @@ function AnswerSample({phase}){
  const [reasoning,updateReasoning]=useState('Start of reasoning.\n\n');
  window.updateReasoning=updateReasoning;
  const msg={role:'assistant',intermediate_messages:phase==='reasoning'?[]:['Checking the files.']};
- const displayedVariantContent=phase==='reasoning'?'':phase==='draft'?'Checking the files.\n\nPartial answer':'Checking the files.\n\nFinal answer';
+ const displayedVariantContent=phase==='reasoning'?'':phase==='draft'?'Checking the files.\n\nPartial answer':'Checking the files.\n\nFinal answer [Plan](https://example.com/plan)';
  const isGenerating=phase!=='final',isStreamingContent=phase==='draft',isStreamingReasoning=phase==='reasoning';
  const isEditing=false,isOwnUser=false,isRegenerating=false;
  const searchHighlightQuery='',questionnaire=undefined,resolveImageUrl=url=>url,onSetViewerImageSrc=()=>{},onMessageLink=()=>{};
@@ -1045,7 +1045,7 @@ app.whenReady().then(async()=>{
  await wc.debugger.detach();
 
  const answerSample='document.querySelector("[data-answer-sample]")';
- await js('window.light(); window.chatTheme=window.newAppearance("wallpaper-test"); window.chatTheme.background={...chatTheme.background,type:"image",image:"https://example.org/bg.png"};');
+ await js('window.light(); window.chatTheme=window.newAppearance("wallpaper-test"); window.chatTheme.light.accent="#C4007A"; window.chatTheme.background={...chatTheme.background,type:"image",image:"https://example.org/bg.png"};');
  const chatStyles='.wallpaper { background-image: linear-gradient(#1A0C40A6, #12072F8C, #0B0424D6); } .message-assistant {background-color:#FFFFFFF5}';
  const previewChat=css=>js('window.previewAppearance({...chatTheme,styles:'+JSON.stringify(css)+'})');
  const ink=selector=>js('getComputedStyle('+answerSample+'.querySelector('+JSON.stringify(selector)+')).color');
@@ -1092,6 +1092,10 @@ app.whenReady().then(async()=>{
  assert.equal(await js('getComputedStyle('+answerSample+'.querySelector("[data-answer-bubble]")).paddingTop'),'12px');
  assert.ok(await js(answerSample+'.querySelector("[data-answer-bubble]").textContent.includes("Final answer")'));
  assert.notEqual(await ink('[data-answer-bubble] p'),'rgb(255, 255, 255)');
+ const link='[data-answer-bubble] a';
+ assert.equal(await ink(link),'rgb(196, 0, 122)');
+ await previewChat(chatStyles+' .message-link {color:#004488} .light .message-assistant .message-link {color:#8A0056}');
+ assert.equal(await ink(link),'rgb(138, 0, 86)');
  await previewChat(chatStyles+' .message-assistant {color:#123456}');
  assert.equal(await ink('[data-answer-bubble] p'),'rgb(18, 52, 86)');
  await js('window.previewAppearance(null)');

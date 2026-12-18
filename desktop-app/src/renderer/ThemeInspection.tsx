@@ -72,7 +72,7 @@ function DemoChat() {
         <ChatVideoWallpaper />
         <div className={s.messages}><div className={s.messagesContent}>
           {row(-1, demoChat.question, true)}
-          {row(-2, demoChat.reply)}
+          {row(-2, demoChat.reply + ' [View plan](https://example.com/plan)')}
           {sent && row(-4, sent, true)}
           {row(-3, 'First, let’s make a **short list** of your most important tasks…', false, true)}
         </div></div>
