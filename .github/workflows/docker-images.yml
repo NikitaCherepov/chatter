@@ -136,6 +136,10 @@ jobs:
           push: true
           tags: ${{ steps.metadata.outputs.tags }}
           labels: ${{ steps.metadata.outputs.labels }}
+          # Older managers read the platform descriptor or manifest before pulling.
+          annotations: |
+            ${{ matrix.image == 'manager' && format('manifest-descriptor:io.chatter.server.changelog-base64={0}', steps.changelog.outputs.value) || '' }}
+            ${{ matrix.image == 'manager' && format('manifest:io.chatter.server.changelog-base64={0}', steps.changelog.outputs.value) || '' }}
           cache-from: type=gha,scope=${{ matrix.image }}
           cache-to: type=gha,mode=max,scope=${{ matrix.image }}
           provenance: mode=max
