@@ -4,6 +4,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.IO.Compression.FileSystem
 
 $modelsDirectory = Join-Path $PSScriptRoot '..\models'
 $whisperVersion = '1.8.6'
@@ -63,7 +64,7 @@ try {
     Download-File `
       -Url "https://github.com/ggml-org/whisper.cpp/releases/download/v$whisperVersion/whisper-bin-x64.zip" `
       -Destination $archive
-    Expand-Archive -LiteralPath $archive -DestinationPath $expanded -Force
+    [System.IO.Compression.ZipFile]::ExtractToDirectory($archive, $expanded)
 
     $sourceExe = Find-WhisperCli -Directory $expanded -Recurse
     if (-not $sourceExe) { throw 'The Whisper archive does not contain a working CLI executable.' }
@@ -100,7 +101,7 @@ try {
     Download-File `
       -Url "https://github.com/rhasspy/piper/releases/download/$piperVersion/piper_windows_amd64.zip" `
       -Destination $archive
-    Expand-Archive -LiteralPath $archive -DestinationPath $expanded -Force
+    [System.IO.Compression.ZipFile]::ExtractToDirectory($archive, $expanded)
 
     $sourceExe = Get-ChildItem -LiteralPath $expanded -Recurse -Filter 'piper.exe' -File | Select-Object -First 1
     if (-not $sourceExe) { throw 'The Piper archive does not contain piper.exe.' }
