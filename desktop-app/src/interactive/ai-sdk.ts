@@ -1,16 +1,21 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useMemo, useCallback, useEffect, useRef, useState } from 'react';
 import { useChatterState } from './chatter-state';
 import type { SettingsResult } from './settings-store';
 import type {
   ThemeDecisionOptions,
   ThemeDecisionResult,
   ThemeAgentOptions,
+  ThemeAgentHistory,
+  ThemeSessionOperation,
   ThemeImageOptions,
   ThemeAgentResult,
   ThemeGeneratedImage,
   ThemeAiEvent,
 } from '../main/theme-ai-types';
 export type {
+  ThemeAgentSession,
+  ThemeAgentTurn,
+  ThemeAgentHistory,
   ThemeDecisionOptions,
   ThemeDecisionResult,
   ThemeAgentOptions,
@@ -56,7 +61,7 @@ async function runToolAgent(
   id: string,
   scope: 'account' | 'chat',
 ): Promise<ThemeAgentResult> {
-  for (const option of ['name', 'modelId', 'reasoningLevel', 'maxTokens'] as const) {
+  for (const option of ['name', 'modelId', 'reasoningLevel', 'maxTokens', 'sessionId', 'requestId'] as const) {
     if (params[option] !== undefined) throw Error('ai_tool_option_unavailable:' + option);
   }
   const { input, systemPrompt, tools, maxLoops } = params;
@@ -247,6 +252,27 @@ function useAiOperation<P, T>(method: 'runAgent' | 'generateImage' | 'runDecisio
 }
 
 /** Independent generation. Pass tool names to run an authorized ad-hoc subagent. */
+export function useAgentSessions() {
+  const scope = useChatterState({ select: s => s.scopeId });
+  const current = useRef(scope);
+  current.current = scope;
+  return useMemo(() => {
+    async function request<T>(params: ThemeSessionOperation): Promise<T> {
+      const bridge = (window as any).chatter;
+      if (!scope || scope !== current.current || typeof bridge?.agentSession !== 'function')
+        throw Error('ai_session_unavailable');
+      const result = await bridge.agentSession(params);
+      if (scope !== current.current) throw Error('ai_scope_changed');
+      return result;
+    }
+    return {
+      get: (sessionId: string, before?: number) => request<ThemeAgentHistory>({ action: 'get', sessionId, before }),
+      clear: (sessionId: string) => request<{ ok: true }>({ action: 'clear', sessionId }),
+      remove: (sessionId: string) => request<{ ok: true }>({ action: 'remove', sessionId }),
+    };
+  }, [scope]);
+}
+
 export function useAgent() {
   return useAiOperation<ThemeAgentOptions, ThemeAgentResult>('runAgent');
 }

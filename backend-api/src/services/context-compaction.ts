@@ -5,6 +5,8 @@ export type ContextHistory = {
   origins: number[];
   checkpoints: ContextCheckpoint[];
   awaitingProvider?: boolean;
+  /** Text sessions archive whole user/assistant pairs. */
+  keepPairs?: boolean;
 };
 export type ContextSnapshot = ContextHistory & {
   throughTimelineIndex: number;
@@ -57,6 +59,7 @@ export function planContextCompaction(
   limit: number,
   force = false,
   awaitingProvider = false,
+  keepPairs = false,
 ): { cut: number; source: 'provider' | 'local'; measuredTokens: number } | null {
   if (awaitingProvider && !force) return null;
   const latest = checkpoints.at(-1);
@@ -71,7 +74,7 @@ export function planContextCompaction(
   let pending = new Set<string>();
   for (let index = start; index < messages.length; index += 1) {
     const message = messages[index];
-    if (!pending.size && message.role !== 'tool') safe.push(index);
+    if (!pending.size && message.role !== 'tool' && (!keepPairs || message.role === 'user')) safe.push(index);
     if (message.role === 'assistant')
       for (const call of message.tool_calls || []) if (call.id) pending.add(call.id);
     if (message.role === 'tool') pending.delete(message.tool_call_id);
@@ -158,6 +161,7 @@ export async function compactContext(input: {
     input.limit,
     input.force,
     input.history.awaitingProvider,
+    input.history.keepPairs,
   );
   if (!plan) return null;
   const prefix = input.messages.slice(1, plan.cut);

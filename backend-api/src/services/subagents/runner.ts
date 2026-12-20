@@ -143,6 +143,7 @@ export interface RunSubagentParams {
   agent?: RegisteredSubagent;
   /** The task description from the main agent. */
   task: string;
+  conversation?: { role: string; content: string }[];
   /** Extra context / data from the main agent. */
   context?: Record<string, any>;
   /** Execution context (userId, desktop, etc.). */
@@ -288,7 +289,7 @@ export async function runSubagent(params: RunSubagentParams): Promise<SubagentRe
     userMessageParts.push(`Контекст: ${JSON.stringify(context)}`);
   }
 
-  const messages: any[] = [
+  const messages: any[] = params.conversation ? [...params.conversation] : [
     { role: 'system', content: agent.systemPrompt },
     { role: 'user', content: userMessageParts.join('\n\n') },
   ];

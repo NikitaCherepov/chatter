@@ -479,6 +479,12 @@ const resolveConfiguredModelContextLimit = (uniqueIds: Array<string | null | und
   return limits.length ? Math.min(...limits) : null;
 };
 
+export function modelContextBudget(user: Parameters<typeof resolveMaxContextTokens>[0], modelId?: string | null) {
+  return resolveMaxContextTokens(user, resolveConfiguredModelContextLimit(
+    modelId ? [modelId] : PRO_PROVIDERS.flatMap(provider => provider.uniqueIds),
+  ));
+}
+
 const modelReasoningLevels = (model: ManualModelEntry): ReasoningLevel[] | null =>
   chatGptConnectionForClient(model.client) ? [...CHATGPT_REASONING_LEVELS] : getReasoningLevelsForBaseURL(model.baseURL, model.apiModelName);
 

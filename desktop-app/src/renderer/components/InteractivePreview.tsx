@@ -177,7 +177,7 @@ export function InteractivePreview({ source, language, visible, actions, appeara
           const shell = appearanceRef.current;
           if (event.request.method === 'service' && !ownsRuntimeSession()) throw Error('runtime_scope_changed');
           if (!shell?.onReadDocument || !canReadAppearanceRequest(shell.state, event.request)) throw new Error(event.request.method === 'ai' ? 'ai_scope_changed' : event.request.method === 'settings' ? 'settings_scope_changed' : 'attachment_scope_changed');
-          result = await shell.onReadDocument(event.request,{signal:abort.signal,onProgress:progress => {
+          result = await shell.onReadDocument(event.request,{themeId:!sample && localAssetAccount ? themeId : undefined,signal:abort.signal,onProgress:progress => {
             if (abort.signal.aborted || disposed) return;
             for(let start=0;start<progress.text.length;start+=16000)
               void api.appearanceDocumentProgress?.(event.id,event.request.requestId,{...progress,text:progress.text.slice(start,start+16000)}).catch(()=>{});

@@ -1486,6 +1486,20 @@
     "agents": {
       "help": "Nastavení pro pomococníky, na kterých Chatter deleguje jednotlivé úkoly.",
       "specialists": "Specializovaní agenti",
+      "sessions": {
+        "title": "Relace agentů",
+        "refresh": "Obnovit",
+        "empty": "Žádné uložené relace.",
+        "failed": "Požadavek selhal. Zkontrolujte připojení a verzi serveru.",
+        "stats": "Kola {{turns}} · Kontext {{context}} · Tokenů celkem {{total}}",
+        "usage": "Tokenů celkem {{total}} · Z mezipaměti {{hit}}",
+        "prompt": "Systémové zadání",
+        "summary": "Souhrn",
+        "older": "Ukázat předchozí kola",
+        "input": "Vstup",
+        "clear": "Trvale vymazat historii a souhrn?",
+        "delete": "Trvale odstranit relaci a její historii?"
+      },
       "specialistsHelp": "V内置ní agentí pomocníci s konkrétním úkolem. Chatter je volá během své práce.",
       "loadFailed": "Nelzeze načíst nastavení agentů.",
       "catalogFailed": "Nepodařilo nahrát katalog agentů.",

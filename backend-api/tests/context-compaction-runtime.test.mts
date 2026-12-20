@@ -614,6 +614,26 @@ try {
   assert.equal(requests.at(-1).max_tokens, 15360, 'room recap has no fixed 4096 output cap');
   assert.equal(summaries.getContextSummary(81, roomSummaryChat)?.content.startsWith('FACTUAL RECAP'), true);
 
+  // A persistent theme agent uses the same provider and compactor, outside user_chats.
+  const { runThemeAgent } = await import('../src/services/theme-ai.js');
+  const ask = (input: string) => runThemeAgent(81, {
+    sessionScope: 'quarter', sessionId: 'game:vera', systemPrompt: 'Vera',
+    input, modelId: model.uniqueId,
+  }, () => {}, new AbortController().signal);
+  db.prepare('UPDATE users SET max_context_tokens=10000 WHERE id=81').run();
+  mode = 'postfinal';
+  conversationReply = undefined;
+  mainCalls = summaryCalls = 0;
+  await ask('event 149');
+  await ask('event 150');
+  assert.equal(summaryCalls, 1);
+  assert.match(requests.at(-1).messages[1].content, /FACTUAL RECAP/);
+  assert.equal(requests.at(-1).messages.at(-1).content, 'event 150');
+  await ask('event 151');
+  assert.equal(summaryCalls, 1);
+  assert.deepEqual(requests.at(-1).messages.slice(-3).map((m:any)=>m.content),
+    ['event 150', 'Work complete.', 'event 151']);
+
   console.log(
     'PASS: main loop, provider usage, context compaction, overflow retry, preserved history, and model output limits',
   );

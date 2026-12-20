@@ -34,8 +34,34 @@ null explicitly requests auto routing. An explicit model must be available to th
 reasoningLevel is optional. maxTokens
 is an optional output ceiling (256..65536), still subject to provider/model capabilities.
 Omit tools or use [] to run the streaming, tool-free agent.
-For persistence or a new character chat, deliberately use the prompt/chat SDK after success;
+For a visible character chat, deliberately use the prompt/chat SDK after success;
 see docs/character-chats.md. Prompt and instruction SDK editors expose streaming and stop via their generation controller; see docs/settings-sdk.md. Their existing final result shapes remain unchanged.
+
+## Private agent history in installed themes
+
+const sessions = useAgentSessions(); // @chatter/ui
+const previous = await sessions.get('game42:pilot');
+const next = await agent.run({
+  sessionId:'game42:pilot', requestId:'turn17', systemPrompt:'You are the pilot.',
+  input:'Since the last turn: the engine stopped. Choose your action.'
+});
+if (next.ok) console.log(next.value.session);
+
+A session belongs to this account and installed theme. Use a distinct sessionId for each
+game and character. Neither previews with sample data nor widgets can access sessions.
+Both IDs accept 1..160 ASCII letters, digits, dot, underscore, colon and hyphen. The optional
+requestId identifies one logical turn. Reuse it only when retrying the same request.
+Keep the system prompt stable and send only new observations in input. The server persists
+input and assistant text on success and manages context compaction. Provider caching varies.
+No nonempty tools or scope. Without sessionId each run remains independent.
+Result.session reports turnCount, contextTokens and totalTokens. On older servers check
+sessions.get before running. A response without session metadata cannot confirm persistence.
+
+sessions.get(id) resolves to {session,turns,more}. A missing session returns session:null.
+Turns are chronological, use sessions.get(id, turns[0].id) for earlier pages when more.
+sessions.clear(id) clears history, sessions.remove(id) deletes the session. Both resolve to
+{ok:true}. All three reject on errors. Confirm destructive actions with the user.
+The account owner can inspect or remove these sessions in Settings. Never include secrets.
 
 ## Agent with tools
 
@@ -126,7 +152,7 @@ A mounted shell or widget may orchestrate user-enabled timer or event-driven AI 
 useAgent or the lower-level chatter.runDecision/runAgent APIs. Keep a loop's calls sequential,
 handle failures and stop scheduling when disabled or disposed. Respect simulation pause and
 visibility when those are part of the theme's behavior; raw JavaScript timers do not do this
-for you. Independent runAgent does not inherit conversation history; supply its input
+for you. Unless using sessionId, runAgent does not inherit conversation history; supply its input
 explicitly. Omit tools for pure generation, or pass eligible tools through the React useAgent
 controller when a task needs them.
 A custom module Worker does not receive React hooks or window.chatter automatically; its

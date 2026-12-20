@@ -22,6 +22,7 @@ export type RunAgentParams = {
   name: string;
   systemPrompt: string;
   input: string;
+  conversation?: { role: string; content: string }[];
   tools?: AgentTool[];
   maxLoops?: number;
   /** null omits the output token limit; undefined keeps the agent default. */
@@ -99,7 +100,7 @@ const buildUsage = (calls: TokenUsageCall[]): MessageUsage | null => {
   };
 };
 
-const chargeAgentCall = (userId: number, agentName: string, call: TokenUsageCall) => {
+export const chargeAgentCall = (userId: number, agentName: string, call: TokenUsageCall) => {
   chargeTokens({
     userId,
     route: `agent:${agentName}`,
@@ -161,6 +162,7 @@ const runAgentInternal = async (params: RunAgentParams): Promise<RunAgentResult>
   const result = await runSubagent({
     agent,
     task: params.input,
+    conversation: params.conversation,
     ctx: {
       userId: params.userId,
       user,

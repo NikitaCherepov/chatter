@@ -1006,6 +1006,20 @@
     "agents": {
       "help": "Configuración de los asistentes a los que Chatter delega tareas individuales.",
       "specialists": "Agentes especializados",
+      "sessions": {
+        "title": "Sesiones de agentes",
+        "refresh": "Actualizar",
+        "empty": "No hay sesiones guardadas.",
+        "failed": "Error de solicitud. Comprueba la conexión y la versión del servidor.",
+        "stats": "Turnos {{turns}} · Contexto {{context}} · Tokens totales {{total}}",
+        "usage": "Tokens totales {{total}} · En caché {{hit}}",
+        "prompt": "Instrucciones del sistema",
+        "summary": "Resumen",
+        "older": "Ver turnos anteriores",
+        "input": "Entrada",
+        "clear": "¿Borrar definitivamente el historial y el resumen?",
+        "delete": "¿Eliminar definitivamente la sesión y su historial?"
+      },
       "specialistsHelp": "Asentes integrados con una tarea específica. Chatter los llama mientras trabaja.",
       "loadFailed": "No se pudo cargar la configuración del agente.",
       "catalogFailed": "No se pudo cargar el catálogo de agentes.",

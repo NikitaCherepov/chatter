@@ -1257,6 +1257,7 @@ export type ThemeState = {
 export interface ThemeAPI {
   notificationAction(id:string,revision:number,action:'dismiss'|'action'|'cancel'):boolean;
   runDecision(options:import('./theme-ai-types').ThemeDecisionOptions,onProgress?:(event:import('./theme-ai-types').ThemeAiEvent)=>void,key?:string):Promise<import('./theme-ai-types').ThemeDecisionResult>;
+  agentSession(options:import('./theme-ai-types').ThemeSessionOperation):Promise<import('./theme-ai-types').ThemeAgentHistory | {ok:true}>;
   runAgent(options:import('./theme-ai-types').ThemeTextAgentOptions,onProgress?:(event:import('./theme-ai-types').ThemeAiEvent)=>void,key?:string):Promise<import('./theme-ai-types').ThemeAgentResult>;
   generateImage(options:import('./theme-ai-types').ThemeImageOptions,onProgress?:(event:import('./theme-ai-types').ThemeAiEvent)=>void,key?:string):Promise<import('./theme-ai-types').ThemeGeneratedImage>;
   tools:{list():Promise<{tools:import('./runtime-services-types').RuntimeToolDefinition[]}>;call(operation:string,params?:Record<string,unknown>,key?:string):Promise<any>;cancel(requestId:string):boolean};
@@ -1354,6 +1355,10 @@ declare module '@chatter/ui' {
   export const useDecision:typeof import('./ai-sdk').useDecision;
   export type ThemeDecisionOptions=import('./theme-ai-types').ThemeDecisionOptions;
   export type ThemeDecisionResult=import('./theme-ai-types').ThemeDecisionResult;
+  export const useAgentSessions:typeof import('./ai-sdk').useAgentSessions;
+  export type ThemeAgentHistory=import('./theme-ai-types').ThemeAgentHistory;
+  export type ThemeAgentSession=import('./theme-ai-types').ThemeAgentSession;
+  export type ThemeAgentTurn=import('./theme-ai-types').ThemeAgentTurn;
   export const useAgent:typeof import('./ai-sdk').useAgent;
   export const useImageGenerator:typeof import('./ai-sdk').useImageGenerator;
   export type ThemeAgentOptions=import('./theme-ai-types').ThemeAgentOptions;

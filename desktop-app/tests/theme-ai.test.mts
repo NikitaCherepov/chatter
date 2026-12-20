@@ -218,6 +218,21 @@ console.log(
   'PASS: fragmented UTF-8/CRLF SSE, errors/interrupted stream/abort, request validation, actual sandbox preload progress/cancel/scope cleanup and ten-minute fake-clock deadline',
 );
 
+const sessionRequest = {method:'ai', operation:'runAgent', requestId:'u', scopeId:'scope'};
+const sessionParams = {input:'x', sessionId:'match:agent-42', requestId:'turn.5'};
+assert(parseThemeAiRequest({...sessionRequest, params:sessionParams}));
+for (const patch of [{sessionId:''}, {sessionId:undefined}, {sessionId:'../'}, {requestId:'a'.repeat(161)}, {sessionScope:'other'}, {sessionVersion:1}])
+  assert.equal(parseThemeAiRequest({...sessionRequest,params:{...sessionParams,...patch}}),null);
+for (const action of ['get','clear','remove']) {
+  const operation = bridge.agentSession({sessionId:sessionParams.sessionId,action});
+  const request = sent.at(-1)[1];
+  assert.equal(request.operation,'agentSession');
+  assert(parseThemeAiRequest(request));
+  assert.equal(parseThemeAiRequest({...request,params:{...request.params,before:0}}),null);
+  listeners.get('appearance-shell:result')!({}, {requestId:request.requestId,result:{ok:true}});
+  assert.equal((await operation).ok,true);
+}
+
 const decisionRequest={method:'ai',operation:'runDecision',requestId:'d',scopeId:'scope',params:{input:'Guest',questions:[{id:'hello',question:'Greeting?'}]}};
 assert(parseThemeAiRequest(decisionRequest));
 for(const questions of [[],[null],[{id:'Bad ID',question:'x'}],[{id:'hello',question:''}],[{id:'a',question:'x'},{id:'a',question:'x'}]])assert.equal(parseThemeAiRequest({...decisionRequest,params:{...decisionRequest.params,questions}}),null);

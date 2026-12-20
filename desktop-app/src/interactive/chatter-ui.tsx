@@ -28,7 +28,7 @@ export {useThemeEffects,useThemeAudio,assetSource} from './effects-sdk';
 export {useThemeStorage} from './theme-storage-sdk';
 export { useRoomSession, type RoomSessionState, type RoomSessionSchema } from './room-session-sdk';
 export {useLocalAsset, type LocalAsset, type LocalAssetKind} from './local-asset-sdk';
-export {useAgent,useImageGenerator,useDecision} from './ai-sdk';
+export {type ThemeAgentSession,type ThemeAgentHistory,type ThemeAgentTurn,useAgentSessions,useAgent,useImageGenerator,useDecision} from './ai-sdk';
 export {useChatSettings,useChatRoom,useRoomInvites,useRoomInvitation} from './chat-settings-sdk';
 export {useChatInstructions} from './settings-sdk';
 export type {SettingsChatPreferences,SettingsChatConfiguration,SettingsChatMemory,SettingsChatRoom,SettingsRoomAgent,SettingsRoomPatch,SettingsRoomAgentPatch} from './chat-settings-sdk';

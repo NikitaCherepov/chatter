@@ -5,3 +5,31 @@
 .icon { width: 32px; height: 32px; flex-shrink: 0; display: grid; place-items: center; color: var(--accent-icon); border-radius: var(--appearance-radius, 8px); background: var(--bg-input); }
 .agent h4 { margin: 0 0 5px; color: var(--text-primary); font-size: calc(12px * var(--appearance-ui-scale, 1)); font-weight: 600; }
 .agent p, .hint { margin: 0; color: var(--text-muted); font-size: calc(11px * var(--appearance-ui-scale, 1)); line-height: 1.6; }
+
+.sessions {
+  overflow-wrap: anywhere;
+  color: var(--text-primary);
+  font-size: calc(12px * var(--appearance-ui-scale, 1));
+  &__actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+  &__scroll {
+    max-height: 48vh;
+    overflow: auto;
+    margin-top: 8px;
+    summary { cursor: pointer; padding: 8px 0; color: var(--accent-icon); }
+    p { white-space: pre-wrap; user-select: text; line-height: 1.5; margin: 0 0 8px; }
+  }
+  &__row {
+    display: grid;
+    gap: 4px;
+    padding: 12px 8px;
+    border-bottom: 1px solid var(--border-light);
+  }
+  button.sessions__row {
+    width: 100%;
+    text-align: start;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+    &:hover { background: var(--bg-input); }
+  }
+}

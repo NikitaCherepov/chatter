@@ -5,11 +5,15 @@ import sharp from 'sharp';
 import { runAgent, type RunAgentParams, type RunAgentResult } from './agent-runner.js';
 import { runImageGeneration } from './image-generation.js';
 import { getUserById } from './chats.js';
-import { resolveManualModel } from './ai.js';
+import { registerSessionRoutes, validSession, runSession } from './theme-agent-sessions.js';
+import { resolveManualModel, modelContextBudget } from './ai.js';
 import { getMediaAssetByUrl, saveImageAsset } from './media-assets.js';
 import { resolveImageFile } from './image-storage.js';
 type AgentInput = {
   input: string;
+  sessionScope?: string;
+  sessionId?: string;
+  requestId?: string;
   systemPrompt?: string;
   name?: string;
   modelId?: string | null;
@@ -43,6 +47,7 @@ export function parseThemeAgentInput(raw: unknown): AgentInput {
     throw new Error('ai_invalid_request');
   if (p.tools !== undefined && (!Array.isArray(p.tools) || p.tools.length))
     throw new Error('ai_tools_unavailable');
+  if ((p.sessionId !== undefined || p.requestId !== undefined || p.sessionScope !== undefined) && !validSession(p)) throw Error('ai_invalid_request');
   return p;
 }
 function approved(userId: number) {
@@ -65,7 +70,7 @@ export async function runThemeAgent(
     !resolveManualModel(p.modelId, user.is_admin === 1 || user.role === 'admin', userId)
   )
     throw new Error('ai_model_unavailable');
-  const result = await runner({
+  const params: RunAgentParams = {
     userId,
     name: p.name ?? 'theme-agent',
     systemPrompt: p.systemPrompt ?? 'Respond to the user request.',
@@ -79,7 +84,9 @@ export async function runThemeAgent(
     onStreamToken: (text) => onEvent({ type: 'text', text }),
     onReasoningStream: (text) => onEvent({ type: 'reasoning', text }),
     onToolStatus: (text) => onEvent({ type: 'status', text }),
-  });
+  };
+  if(validSession(p))return runSession(p,params,modelContextBudget(user,p.modelId === undefined ? user.preferred_model : p.modelId),runner);
+  const result = await runner(params);
   signal.throwIfAborted();
   return { text: result.finalText, aborted: result.aborted, usage: result.usage };
 }
@@ -157,6 +164,7 @@ export function registerThemeAiRoutes(
   accountId: (req: any) => number,
   deps: { agent?: typeof runThemeAgent; image?: typeof generateThemeImage;decision?: typeof runDecision } = {},
 ) {
+  registerSessionRoutes(app,accountId);
   app.post('/api/v1/ai/decision',async(req,res)=>{
     const controller=new AbortController(),close=()=>controller.abort();
     res.once('close',close);

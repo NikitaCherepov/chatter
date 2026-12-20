@@ -1006,6 +1006,20 @@
     "agents": {
       "help": "Paramètres des assistants auxquels Chatter délgue des tâches individuelles.",
       "specialists": "Agents spécialisés",
+      "sessions": {
+        "title": "Sessions des agents",
+        "refresh": "Actualiser",
+        "empty": "Aucune session enregistrée.",
+        "failed": "Échec de la requête. Vérifiez la connexion et la version du serveur.",
+        "stats": "Tours {{turns}} · Contexte {{context}} · Total de jetons {{total}}",
+        "usage": "Total de jetons {{total}} · En cache {{hit}}",
+        "prompt": "Invite système",
+        "summary": "Résumé",
+        "older": "Voir les tours précédents",
+        "input": "Entrée",
+        "clear": "Effacer définitivement l’historique et le résumé ?",
+        "delete": "Supprimer définitivement la session et son historique ?"
+      },
       "specialistsHelp": "Assistants intégrés avec une tâche spécifique. Chatter les sollicite pendant son travail.",
       "loadFailed": "Impossible de charger les paramètres de l'agent.",
       "catalogFailed": "Impossible de charger le catalogue d'agents.",

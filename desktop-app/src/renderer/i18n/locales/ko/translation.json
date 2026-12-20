@@ -1486,6 +1486,20 @@
     "agents": {
       "help": "Chatter가 개별 작업을 위임하는 도우미에 대한 설정입니다.",
       "specialists": "전문 에이전트",
+      "sessions": {
+        "title": "에이전트 세션",
+        "refresh": "새로고침",
+        "empty": "저장된 세션이 없습니다.",
+        "failed": "연결 및 서버 버전을 확인하세요.",
+        "stats": "턴 {{turns}} · 컨텍스트 {{context}} · 총 토큰 {{total}}",
+        "usage": "총 토큰 {{total}} · 캐시 {{hit}}",
+        "prompt": "시스템 프롬프트",
+        "summary": "요약",
+        "older": "이전 턴 보기",
+        "input": "입력",
+        "clear": "기록과 요약을 영구적으로 지울까요?",
+        "delete": "세션과 기록을 영구적으로 삭제할까요?"
+      },
       "specialistsHelp": "특정 작업을 수행하는 내장 도우미입니다. Chatter가 작업 중에 호출합니다.",
       "loadFailed": "에이전트 설정을 불러오지 못했습니다.",
       "catalogFailed": "에이전트 카탈로그를 불러올 수 없습니다.",

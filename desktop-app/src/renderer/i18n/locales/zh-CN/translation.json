@@ -1006,6 +1006,20 @@
     "agents": {
       "help": "Chatter 委托单个任务给助手的设置。",
       "specialists": "专业代理",
+      "sessions": {
+        "title": "智能体会话",
+        "refresh": "刷新",
+        "empty": "暂无已保存的会话。",
+        "failed": "请求失败，请检查连接和服务器版本。",
+        "stats": "轮次 {{turns}} · 上下文 {{context}} · 总令牌 {{total}}",
+        "usage": "总令牌 {{total}} · 缓存 {{hit}}",
+        "prompt": "系统提示词",
+        "summary": "历史摘要",
+        "older": "显示之前的轮次",
+        "input": "输入",
+        "clear": "永久清空历史和摘要？",
+        "delete": "永久删除会话及其历史记录？"
+      },
       "specialistsHelp": "具有特定任务的内置助手。Chatter 在工作时会调用它们。",
       "loadFailed": "无法加载代理设置。",
       "catalogFailed": "无法加载代理目录。",

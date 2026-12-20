@@ -1486,6 +1486,20 @@
     "agents": {
       "help": "Chatter'ın bireysel görevleri devrettiği yardımcılar için ayarlar.",
       "specialists": "Uzman ajanlar",
+      "sessions": {
+        "title": "Aracı oturumları",
+        "refresh": "Yenile",
+        "empty": "Kayıtlı oturum yok.",
+        "failed": "İstek başarısız. Bağlantıyı ve sunucu sürümünü kontrol edin.",
+        "stats": "Tur {{turns}} · Bağlam {{context}} · Toplam token {{total}}",
+        "usage": "Toplam token {{total}} · Önbellekten {{hit}}",
+        "prompt": "Sistem istemi",
+        "summary": "Özet",
+        "older": "Önceki turları göster",
+        "input": "Girdi",
+        "clear": "Geçmiş ve özet kalıcı olarak temizlensin mi?",
+        "delete": "Oturum ve geçmişi kalıcı olarak silinsin mi?"
+      },
       "specialistsHelp": "Belirli bir görevi olan yerleşik yardımcılar. Chatter çalışırken onları çağırır.",
       "loadFailed": "Ajan ayarları yüklenemedi.",
       "catalogFailed": "Ajan kataloğu yüklenmedi.",

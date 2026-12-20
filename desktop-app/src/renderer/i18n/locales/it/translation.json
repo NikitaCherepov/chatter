@@ -1486,6 +1486,20 @@
     "agents": {
       "help": "Impostazioni per gli assist a cui Chatter delega singoli task.",
       "specialists": "Agenti specializzati",
+      "sessions": {
+        "title": "Sessioni degli agenti",
+        "refresh": "Aggiorna",
+        "empty": "Nessuna sessione salvata.",
+        "failed": "Richiesta non riuscita. Controlla la connessione e la versione del server.",
+        "stats": "Turni {{turns}} · Contesto {{context}} · Token totali {{total}}",
+        "usage": "Token totali {{total}} · In cache {{hit}}",
+        "prompt": "Prompt di sistema",
+        "summary": "Riepilogo",
+        "older": "Mostra turni precedenti",
+        "input": "Input",
+        "clear": "Cancellare definitivamente cronologia e riepilogo?",
+        "delete": "Eliminare definitivamente sessione e cronologia?"
+      },
       "specialistsHelp": "Assist integrati con compiti specifici. Chatter li chiama durante il lavoro.",
       "loadFailed": "Impossibile caricare le impostazioni dell'agente.",
       "catalogFailed": "Impossibile caricare il catalogo degli agent.",

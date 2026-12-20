@@ -1486,6 +1486,20 @@
     "agents": {
       "help": "Ustawienia pomocników, którym Chatter zleca poszczególne zadania.",
       "specialists": "Wyspecjalizowani agenci",
+      "sessions": {
+        "title": "Sesje agentów",
+        "refresh": "Odśwież",
+        "empty": "Brak zapisanych sesji.",
+        "failed": "Niepowodzenie żądania. Sprawdź połączenie i wersję serwera.",
+        "stats": "Tury {{turns}} · Kontekst {{context}} · Tokeny łącznie {{total}}",
+        "usage": "Tokeny łącznie {{total}} · Z pamięci podręcznej {{hit}}",
+        "prompt": "Polecenie systemowe",
+        "summary": "Podsumowanie",
+        "older": "Pokaż wcześniejsze tury",
+        "input": "Wejście",
+        "clear": "Trwale wyczyścić historię i podsumowanie?",
+        "delete": "Trwale usunąć sesję i jej historię?"
+      },
       "specialistsHelp": "Wbudowani pomocnicy realizujący określone zadania. Chatter wywołuje ich podczas pracy.",
       "loadFailed": "Nie udało się wczytać ustawień agentów.",
       "catalogFailed": "Nie udało się wczytać katalogu agentów.",

@@ -49,6 +49,7 @@ import Slider from './Slider';
 import Checkbox from './Checkbox';
 import { QuotaWidget } from './QuotaWidget';
 import limitsStyles from './SettingsLimits.module.scss';
+import { AgentSessions } from './AgentSessions';
 import agentsStyles from './AgentsSettings.module.scss';
 import telegramIcon from '../assets/integrations/telegram.webp';
 import { AccountModelControls } from './ChatModelControls';
@@ -2747,6 +2748,7 @@ export function SettingsModal({
                 onReasoningCommit={handleSubagentReasoningCommit}
               />
               </>}
+              {user && <AgentSessions userId={user.id} key={user.id} />}
               <h3 className={agentsStyles.heading}>{t('settings.agents.specialists')}</h3>
               <p className={agentsStyles.hint}>{t('settings.agents.specialistsHelp')}</p>
               {!modelsLoading && agentCatalogQuery.isLoading && <Loader>{t('common.loading')}</Loader>}

@@ -1,7 +1,21 @@
 export type ThemeDecisionOptions={input:unknown;questions:{id:string;question:string}[]};
 export type ThemeDecisionResult={model:string;answers:{id:string;probability:number}[];inputTokens:number;outputTokens:number;elapsedMs:number};
 export const THEME_AI_TIMEOUT_MS = 600000;
+export type ThemeAgentSession = {
+  id: number; scope: string; sessionId: string; name: string; updatedAt: number;
+  turnCount: number; totalTokens: number; contextTokens: number;
+  summary?: string; systemPrompt?: string; lastRequestId?: string | null;
+};
+export type ThemeAgentTurn = {
+  id: number; input: string; output: string; createdAt: number; totalTokens: number; cacheHitTokens: number;
+};
+export type ThemeAgentHistory = { session: ThemeAgentSession | null; turns: ThemeAgentTurn[]; more: boolean };
+export type ThemeSessionOperation =
+  | { action: 'get'; sessionId: string; before?: number }
+  | { action: 'clear' | 'remove'; sessionId: string };
 export type ThemeTextAgentOptions = {
+  sessionId?: string;
+  requestId?: string;
   systemPrompt?: string;
   input: string;
   name?: string;
@@ -21,6 +35,7 @@ export type ThemeAgentResult = {
   text: string;
   aborted: boolean;
   usage: unknown | null;
+  session?: Pick<ThemeAgentSession, 'turnCount' | 'contextTokens' | 'totalTokens'>;
   toolsGranted?: string[];
   toolsRejected?: string[];
 };
@@ -43,10 +58,11 @@ export type ThemeAiRequest = {
   method: 'ai';
   requestId: string;
   scopeId: string;
-  operation: 'runAgent' | 'generateImage' | 'runDecision';
+  operation: 'runAgent' | 'generateImage' | 'runDecision' | 'agentSession';
   params: Record<string, unknown>;
 };
 export type ThemeRequestContext = {
+  themeId?: string;
   signal: AbortSignal;
   onProgress: (event: ThemeAiEvent) => void;
 };
@@ -70,7 +86,14 @@ export function parseThemeAiRequest(value: unknown): ThemeAiRequest | null {
   } catch {
     return null;
   }
-  if (input.operation === 'runAgent') {
+  const validKey = (key: unknown) => typeof key === 'string' && /^[a-zA-Z0-9._:-]{1,160}$/.test(key);
+  if (p.sessionScope !== undefined || p.sessionVersion !== undefined) return null;
+  if (input.operation === 'agentSession') {
+    if (!validKey(p.sessionId) || !['get', 'clear', 'remove'].some(action => action === p.action) ||
+        (p.before !== undefined && (p.action !== 'get' || !Number.isSafeInteger(p.before) || Number(p.before) <= 0))) return null;
+  } else if (input.operation === 'runAgent') {
+    if ((p.sessionId !== undefined && !validKey(p.sessionId)) ||
+        (p.requestId !== undefined && (!validKey(p.requestId) || !p.sessionId))) return null;
     if (
       !text(p.input, 1024 * 1024) ||
       (p.systemPrompt !== undefined && !text(p.systemPrompt, 1024 * 1024, true)) ||

@@ -1006,6 +1006,20 @@
     "agents": {
       "help": "Einstellungen für Helfer, an denen Chatter Einzelaufgaben delegiert.",
       "specialists": "Spezialisierte Agent",
+      "sessions": {
+        "title": "Agentensitzungen",
+        "refresh": "Aktualisieren",
+        "empty": "Keine gespeicherten Sitzungen.",
+        "failed": "Anfrage fehlgeschlagen. Verbindung und Serverversion prüfen.",
+        "stats": "Runden {{turns}} · Kontext {{context}} · Token gesamt {{total}}",
+        "usage": "Token gesamt {{total}} · Cache {{hit}}",
+        "prompt": "Systemprompt",
+        "summary": "Zusammenfassung",
+        "older": "Ältere anzeigen",
+        "input": "Eingabe",
+        "clear": "Verlauf und Zusammenfassung endgültig löschen?",
+        "delete": "Sitzung und Verlauf endgültig löschen?"
+      },
       "specialistsHelp": "Integrierte Helfer mit einer bestimmten Aufgabe. Chatter ruft sie während der Arbeit auf.",
       "loadFailed": "Agent-Einstellungen konnten nicht geladen werden.",
       "catalogFailed": "Agenten-Katalog konnte nicht geladen werden.",

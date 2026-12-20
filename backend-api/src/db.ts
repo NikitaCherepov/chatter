@@ -68,6 +68,26 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_chat_messages_user_id_id
   ON chat_messages(user_id, id);
 
+  CREATE TABLE IF NOT EXISTS theme_agent_sessions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    scope TEXT NOT NULL, sessionId TEXT NOT NULL, name TEXT NOT NULL,
+    updatedAt INTEGER NOT NULL, systemPrompt TEXT NOT NULL DEFAULT '',
+    summary TEXT NOT NULL DEFAULT '', archivedThrough INTEGER NOT NULL DEFAULT 0,
+    turnCount INTEGER NOT NULL DEFAULT 0, totalTokens INTEGER NOT NULL DEFAULT 0,
+    contextTokens INTEGER NOT NULL DEFAULT 0, lastRequestId TEXT,
+    lease TEXT, expires INTEGER, UNIQUE(user_id,scope,sessionId)
+  );
+  CREATE TABLE IF NOT EXISTS theme_agent_turns (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session INTEGER NOT NULL REFERENCES theme_agent_sessions(id) ON DELETE CASCADE,
+    requestId TEXT, input TEXT NOT NULL, output TEXT NOT NULL, createdAt INTEGER NOT NULL,
+    totalTokens INTEGER NOT NULL, cacheHitTokens INTEGER NOT NULL,
+    contextTokens INTEGER NOT NULL, epoch TEXT NOT NULL,
+    UNIQUE(session,requestId)
+  );
+  CREATE INDEX IF NOT EXISTS idx_theme_agent_turns ON theme_agent_turns(session,id);
+
   CREATE TABLE IF NOT EXISTS chat_context_summaries (
     chat_id INTEGER NOT NULL,
     user_id INTEGER NOT NULL,

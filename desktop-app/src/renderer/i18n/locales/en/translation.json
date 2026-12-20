@@ -1573,6 +1573,20 @@
     "agents": {
       "help": "Settings for helpers that Chatter delegates individual tasks to.",
       "specialists": "Specialized agents",
+      "sessions": {
+        "title": "Agent sessions",
+        "refresh": "Refresh",
+        "empty": "No saved sessions yet.",
+        "failed": "Request failed. Check your connection and server version.",
+        "stats": "Turns {{turns}} · Context {{context}} · Total tokens {{total}}",
+        "usage": "Total tokens {{total}} · Cached {{hit}}",
+        "prompt": "System prompt",
+        "summary": "Earlier message summary",
+        "older": "Show earlier turns",
+        "input": "Input",
+        "clear": "Permanently clear history and summary?",
+        "delete": "Permanently delete this session and its history?"
+      },
       "specialistsHelp": "Built-in helpers with a specific task. Chatter calls them while working.",
       "loadFailed": "Could not load agent settings.",
       "catalogFailed": "Could not load the agent catalog.",
