@@ -815,6 +815,7 @@
       "admin": "Amministratore",
       "personas": "Personas",
       "agents": "Agenti",
+      "agentSessions": "Chat in background",
       "mcp": "MCP",
       "autoConfirmation": "Conferma automatica",
       "intuition": "Intuito",
@@ -1487,7 +1488,7 @@
       "help": "Impostazioni per gli assist a cui Chatter delega singoli task.",
       "specialists": "Agenti specializzati",
       "sessions": {
-        "title": "Sessioni degli agenti",
+        "help": "Cronologia delle conversazioni dei personaggi IA nei giochi e nelle altre interfacce.",
         "refresh": "Aggiorna",
         "empty": "Nessuna sessione salvata.",
         "failed": "Richiesta non riuscita. Controlla la connessione e la versione del server.",

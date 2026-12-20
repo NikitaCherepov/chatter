@@ -47,6 +47,7 @@ export async function dispatchCustomTool(sources: CustomToolSource[], chatId: nu
         registry.set(tool.name, { tool, source });
     }
   }
+  if (request.action === 'count') return registry.size;
   if (!registry.size) throw Error('theme_tools_unavailable');
   const registrationId = createHash('sha256').update(JSON.stringify([
     chatId,

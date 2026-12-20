@@ -815,6 +815,7 @@
       "admin": "관리자",
       "personas": "페르소나",
       "agents": "에이전트",
+      "agentSessions": "백그라운드 대화",
       "mcp": "MCP",
       "autoConfirmation": "자동 확인",
       "intuition": "직관",
@@ -1487,7 +1488,7 @@
       "help": "Chatter가 개별 작업을 위임하는 도우미에 대한 설정입니다.",
       "specialists": "전문 에이전트",
       "sessions": {
-        "title": "에이전트 세션",
+        "help": "게임 및 기타 셸에서 AI 캐릭터가 나눈 대화 기록입니다.",
         "refresh": "새로고침",
         "empty": "저장된 세션이 없습니다.",
         "failed": "연결 및 서버 버전을 확인하세요.",

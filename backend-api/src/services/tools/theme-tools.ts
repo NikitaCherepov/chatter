@@ -2,6 +2,12 @@ import {compileMcpInputSchema} from '../mcp/input-schema.js';
 import {sendIpcToDesktop} from '../../ws-clients.js';
 import type {Tool,ToolContext} from './types.js';
 const request=(context:ToolContext,payload:object)=>sendIpcToDesktop(context.userId,'theme_tool',{...payload,chatId:context.chatId},35000,context.signal);
+export function themeToolHint(count: unknown): string {
+  if (typeof count !== 'number' || !Number.isInteger(count) || count < 1 || count > 64) return '';
+  return '\n\n[Desktop context] Available custom shell/widget tools: ' + count +
+    '. If relevant to the user request, discover them with list_theme_tools before using call_theme_tool.';
+}
+
 const parameters={type:'object' as const,properties:{},additionalProperties:false,required:[]};
 export const listThemeTools:Tool={definition:{type:'function',function:{name:'list_theme_tools',description:'Discover custom tools registered by the active desktop shell and visible widgets for this chat. Returns names, descriptions, JSON argument schemas and registrationId. Read before calling call_theme_tool.',parameters}},handler:async(_args,context)=>{
  try{return JSON.stringify(await request(context,{action:'list'}));}catch(error:any){return JSON.stringify({error:error.message});}

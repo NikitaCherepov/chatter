@@ -335,6 +335,7 @@
       "admin": "Administration",
       "personas": "Personas",
       "agents": "Agents",
+      "agentSessions": "Chats en arrière-plan",
       "mcp": "MCP",
       "autoConfirmation": "Confirmation automatique",
       "intuition": "Intuition",
@@ -1007,7 +1008,7 @@
       "help": "Paramètres des assistants auxquels Chatter délgue des tâches individuelles.",
       "specialists": "Agents spécialisés",
       "sessions": {
-        "title": "Sessions des agents",
+        "help": "Historique des conversations des personnages IA dans les jeux et autres interfaces.",
         "refresh": "Actualiser",
         "empty": "Aucune session enregistrée.",
         "failed": "Échec de la requête. Vérifiez la connexion et la version du serveur.",

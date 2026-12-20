@@ -335,6 +335,7 @@
       "admin": "管理者",
       "personas": "ペルソナ",
       "agents": "エージェント",
+      "agentSessions": "バックグラウンド対話",
       "mcp": "MCP",
       "autoConfirmation": "自動確認",
       "intuition": "直感",
@@ -1007,7 +1008,7 @@
       "help": "Chatterが個別のタスクを委任するヘルパーの設定です。",
       "specialists": "専門的なエージェント",
       "sessions": {
-        "title": "エージェントのセッション",
+        "help": "ゲームやその他のシェルでのAIキャラクターの会話履歴です。",
         "refresh": "更新",
         "empty": "保存されたセッションはありません。",
         "failed": "接続とサーバーのバージョンを確認してください。",

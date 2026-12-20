@@ -748,8 +748,10 @@ export async function createChatFollowup(payload: ChatTriggerInput & {
 }) {
   const scopeCurrent = captureDesktopRequestScope();
   await pendingVariantActivations.get(variantActivationKey(payload.chatId));
+  const themeToolCount = payload.agentId == null ? await countThemeTools(payload.chatId) : 0;
+  if (!scopeCurrent()) throw Error('chat_scope_changed');
   return apiFetch<ChatFollowup>('/api/v1/chat/send', {
-    method: 'POST', body: JSON.stringify({ ...serializeChatTrigger(payload), is_desktop: true,
+    method: 'POST', body: JSON.stringify({ ...serializeChatTrigger({ ...payload, themeToolCount }), is_desktop: true,
       delivery: payload.mode ?? 'next', request_id: payload.requestId, stream_id: payload.streamId }),
   }, scopeCurrent);
 }
@@ -1091,6 +1093,10 @@ export async function sendChatMessage(text: string, chatId: number, images?: Cha
   if(!Number.isSafeInteger(chatId)||chatId<=0)throw Error('chat_id_required');
   if (chatId) body.chat_id = chatId;
   if (images && images.length > 0) body.images = images;
+  const scopeCurrent = captureDesktopRequestScope();
+  const count = await countThemeTools(chatId);
+  if (!scopeCurrent()) throw Error('chat_scope_changed');
+  if (count) body.theme_tool_count = count;
   if (displayManifest) body.display_manifest = displayManifest;
   if (currentDisplayState) body.current_display_state = currentDisplayState;
   return apiFetch('/api/v1/chat/send', {
@@ -1834,13 +1840,24 @@ type ChatTriggerInput = {
   newspaperContext?: NewspaperChatContext;
 };
 
-function serializeChatTrigger(payload: Omit<ChatTriggerInput, 'chatId'> & { chatId?: number }) {
+async function countThemeTools(chatId: number): Promise<number> {
+  try {
+    const count = await (window.electronAPI as any)?.customThemeTool?.({ action: 'count', chatId });
+    return Number.isInteger(count) && count > 0 && count <= 64 ? count : 0;
+  } catch {
+    // Older desktop builds or a closing shell must not block sending a message.
+    return 0;
+  }
+}
+
+function serializeChatTrigger(payload: Omit<ChatTriggerInput, 'chatId'> & { chatId?: number; themeToolCount?: number }) {
   const msg: Record<string, unknown> = { text: payload.text };
   if (payload.questionnaire_submission) msg.questionnaire_submission = payload.questionnaire_submission;
   if (payload.chatId) msg.chat_id = payload.chatId;
   if (payload.viewId) msg.view_id = payload.viewId;
   if (payload.images?.length) msg.images = payload.images;
   if (payload.documents?.length) msg.documents = payload.documents;
+  if (payload.themeToolCount) msg.theme_tool_count = payload.themeToolCount;
   if (payload.displayManifest) msg.display_manifest = payload.displayManifest;
   if (payload.currentDisplayState) msg.current_display_state = payload.currentDisplayState;
   if (payload.isVoice) msg.is_voice = true;
@@ -1863,9 +1880,12 @@ function serializeChatTrigger(payload: Omit<ChatTriggerInput, 'chatId'> & { chat
 }
 
 export async function sendChatTrigger(input: ChatTriggerInput) {
-  const payload={...input},scopeCurrent=captureDesktopRequestScope();
+  const payload: ChatTriggerInput & { themeToolCount?: number } = { ...input };
+  const scopeCurrent = captureDesktopRequestScope();
   if(!Number.isSafeInteger(payload.chatId)||payload.chatId<=0)throw Error('chat_id_required');
-  if (payload.chatId) await pendingVariantActivations.get(variantActivationKey(payload.chatId));
+  await pendingVariantActivations.get(variantActivationKey(payload.chatId));
+  if (scopeCurrent() && payload.agentId == null && !payload.conversation_mode && !payload.userOnly)
+    payload.themeToolCount = await countThemeTools(payload.chatId);
   if(!scopeCurrent())throw Error('chat_scope_changed');
   if (ws && ws.readyState === WebSocket.OPEN) {
     const msg = { type: 'chat_send', ...serializeChatTrigger(payload) };

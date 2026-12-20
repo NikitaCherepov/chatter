@@ -1032,6 +1032,7 @@
       "smartHome": "Smart home",
       "restrictions": "Restrictions",
       "agents": "Agents",
+      "agentSessions": "Background chats",
       "models": "Models",
       "limits": "Limits",
       "billing": "Billing",
@@ -1575,7 +1576,7 @@
       "help": "Settings for helpers that Chatter delegates individual tasks to.",
       "specialists": "Specialized agents",
       "sessions": {
-        "title": "Agent sessions",
+        "help": "Conversation history for AI characters in games and other shells.",
         "refresh": "Refresh",
         "empty": "No saved sessions yet.",
         "failed": "Request failed. Check your connection and server version.",

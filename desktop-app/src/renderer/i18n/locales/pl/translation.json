@@ -815,6 +815,7 @@
       "admin": "Administrator",
       "personas": "Persony",
       "agents": "Agenci",
+      "agentSessions": "Rozmowy w tle",
       "mcp": "MCP",
       "autoConfirmation": "Automatyczne potwierdzanie",
       "intuition": "Intuicja",
@@ -1487,7 +1488,7 @@
       "help": "Ustawienia pomocników, którym Chatter zleca poszczególne zadania.",
       "specialists": "Wyspecjalizowani agenci",
       "sessions": {
-        "title": "Sesje agentów",
+        "help": "Historia rozmów postaci AI w grach i innych interfejsach.",
         "refresh": "Odśwież",
         "empty": "Brak zapisanych sesji.",
         "failed": "Niepowodzenie żądania. Sprawdź połączenie i wersję serwera.",

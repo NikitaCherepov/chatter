@@ -815,6 +815,7 @@
       "admin": "Yönetici",
       "personas": "Kişiler",
       "agents": "Ajanlar",
+      "agentSessions": "Arka plan sohbetleri",
       "mcp": "MCP",
       "autoConfirmation": "Otomatik onay",
       "intuition": "Sezgi",
@@ -1487,7 +1488,7 @@
       "help": "Chatter'ın bireysel görevleri devrettiği yardımcılar için ayarlar.",
       "specialists": "Uzman ajanlar",
       "sessions": {
-        "title": "Aracı oturumları",
+        "help": "Oyunlardaki ve diğer arayüzlerdeki yapay zekâ karakterlerinin konuşma geçmişi.",
         "refresh": "Yenile",
         "empty": "Kayıtlı oturum yok.",
         "failed": "İstek başarısız. Bağlantıyı ve sunucu sürümünü kontrol edin.",

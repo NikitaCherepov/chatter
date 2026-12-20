@@ -20,6 +20,7 @@ const ICONS: Record<SettingsSection, string> = {
   autoConfirmation: 'm9 12 2 2 4-4 M12 3 4 6v6c0 5 8 9 8 9s8-4 8-9V6l-8-3',
   memory: 'M5 3h14v18l-7-4-7 4z',
   connections: 'M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-2 2 M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l2-2',
+  agentSessions: 'M4 4h13v10H9l-5 4z M17 8h4v13l-4-4h-5v-3',
   agents: 'M8 8h8v8H8z M12 3v5 M3 12h5 M16 12h5 M12 16v5 M10 3h4 M3 10v4 M21 10v4 M10 21h4',
   models: 'M7 7h10v10H7z M9 1v3m6-3v3M9 20v3m6-3v3M1 9h3m-3 6h3M20 9h3m-3 6h3 M10 10h4v4h-4z',
   prompt: 'M4 3h16v13H9l-5 5z',

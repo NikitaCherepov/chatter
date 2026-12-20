@@ -335,6 +335,7 @@
       "admin": "管理员",
       "personas": "角色",
       "agents": "代理",
+      "agentSessions": "后台对话",
       "mcp": "MCP",
       "autoConfirmation": "自动确认",
       "intuition": "直觉",
@@ -1007,7 +1008,7 @@
       "help": "Chatter 委托单个任务给助手的设置。",
       "specialists": "专业代理",
       "sessions": {
-        "title": "智能体会话",
+        "help": "游戏和其他界面中 AI 角色的对话记录。",
         "refresh": "刷新",
         "empty": "暂无已保存的会话。",
         "failed": "请求失败，请检查连接和服务器版本。",

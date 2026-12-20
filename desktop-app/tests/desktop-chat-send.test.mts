@@ -12,18 +12,20 @@ const node = tree.statements.find(
 const serializer = tree.statements.find(
   (node: any) => ts.isFunctionDeclaration(node) && node.name?.text === 'serializeChatTrigger',
 );
-assert(node && serializer);
+const count = tree.statements.find((n: any) => ts.isFunctionDeclaration(n) && n.name?.text === 'countThemeTools');
+assert(node && serializer && count);
 let resolve: () => void = () => {},
   scope = true;
 const pending = new Map(),
   sent: any[] = [],
   exports: any = {};
 vm.runInNewContext(
-  ts.transpileModule(serializer.getText(tree) + '\n' + node.getText(tree), {
+  ts.transpileModule(count.getText(tree) + '\n' + serializer.getText(tree) + '\n' + node.getText(tree), {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   }).outputText,
   {
     exports,
+    window: { electronAPI: { customThemeTool: ({ chatId }: any) => chatId === 1 ? 3 : 0 } },
     captureDesktopRequestScope: () => () => scope,
     pendingVariantActivations: pending,
     variantActivationKey: (id: number) => id,
@@ -49,6 +51,8 @@ request.chatId = 2;
 resolve();
 assert.equal(await send, true);
 assert.equal(sent[0].chat_id, 1);
+assert.equal(sent[0].theme_tool_count, 3);
+assert.equal(sent[0].text, 'Hello');
 assert.equal(sent[0].view_id, 'left');
 assert.equal('conversation_mode' in sent[0], false);
 pending.set(
@@ -70,6 +74,7 @@ assert.equal(await exports.sendChatTrigger({
   voiceRequestId: 'voice-request', conversation_mode: true,
 }), true);
 assert.equal(sent[1].conversation_mode, true);
+assert.equal('theme_tool_count' in sent[1], false);
 assert.equal(sent[1].is_voice, true);
 assert.equal(sent[1].voice_request_id, 'voice-request');
 console.log(

@@ -815,6 +815,7 @@
       "admin": "Správa",
       "personas": "Personýy",
       "agents": "Agenti",
+      "agentSessions": "Dialogy na pozadí",
       "mcp": "MCP",
       "autoConfirmation": "Automatické potvrzení",
       "intuition": "Intuice",
@@ -1487,7 +1488,7 @@
       "help": "Nastavení pro pomococníky, na kterých Chatter deleguje jednotlivé úkoly.",
       "specialists": "Specializovaní agenti",
       "sessions": {
-        "title": "Relace agentů",
+        "help": "Historie konverzací postav s AI ve hrách a dalších prostředích.",
         "refresh": "Obnovit",
         "empty": "Žádné uložené relace.",
         "failed": "Požadavek selhal. Zkontrolujte připojení a verzi serveru.",

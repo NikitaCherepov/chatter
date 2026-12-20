@@ -335,6 +335,7 @@
       "admin": "Administrator",
       "personas": "Personas",
       "agents": "Agenten",
+      "agentSessions": "Hintergrundchats",
       "mcp": "MCP",
       "autoConfirmation": "Automatische Bestätigung",
       "intuition": "Intuition",
@@ -1007,7 +1008,7 @@
       "help": "Einstellungen für Helfer, an denen Chatter Einzelaufgaben delegiert.",
       "specialists": "Spezialisierte Agent",
       "sessions": {
-        "title": "Agentensitzungen",
+        "help": "Gespräche von KI-Figuren in Spielen und anderen Oberflächen.",
         "refresh": "Aktualisieren",
         "empty": "Keine gespeicherten Sitzungen.",
         "failed": "Anfrage fehlgeschlagen. Verbindung und Serverversion prüfen.",

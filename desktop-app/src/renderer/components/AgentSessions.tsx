@@ -57,7 +57,6 @@ export function AgentSessions({ userId }: { userId: number }) {
   const query = selected === null ? list : history;
   const busy = mutation.isPending;
   return <section className={s.sessions}>
-    <h3 className={s.heading}>{t('settings.agents.sessions.title')}</h3>
     <div className={s.sessions__actions}>
       {selected !== null && <button className={buttons.cancelBtn} disabled={busy}
         onClick={() => select(null)}>{t('common.back')}</button>}

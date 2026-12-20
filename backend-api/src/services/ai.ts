@@ -1,4 +1,5 @@
 import { readDesktopFile } from './desktop-file-read.js';
+import { themeToolHint } from './tools/theme-tools.js';
 import { imageToolSchema } from './tools/images/tool-schema.js';
 import { getChatLayouts } from './chat-layout.js';
 import { CHAT_LAYOUT_CAPABILITIES, parseChatLayoutProfile } from './chat-layout-schema.js';
@@ -7598,6 +7599,7 @@ const sendMessageThroughAiInternal = async (
     userTelegramChatId?: number | null;
     userTelegramMessageId?: number | null;
     assistantTelegramChatId?: number | null;
+    themeToolCount?: number;
     displayManifest?: { moods?: string[]; reactions?: string[] } | null;
     currentDisplayState?: DisplayStatePayload | null;
     isDesktop?: boolean;
@@ -8789,6 +8791,10 @@ User request: "${text}"`;
     savedContextWindow={epoch,beforeTokens:savedContextWindow?.epoch===epoch?savedContextWindow.beforeTokens:usage.prompt_tokens,
       afterTokens:contextWindowTokens(usage)!};
   };
+  // Keep the prefix, stored messages and compaction snapshots free of transient UI state.
+  const currentTurn = currentMessages.at(-1);
+  const themeHint = options?.isDesktop && options.agentId == null && !multiUserRoom && !conversationMode && !options.scheduledTask
+    ? themeToolHint(options.themeToolCount) : '';
   const runMainCompletion = async(payload:Record<string,unknown>) => {
     generationSignal.throwIfAborted();
     await compactForContext();
@@ -8796,7 +8802,14 @@ User request: "${text}"`;
       generationSignal.throwIfAborted();
       const before=currentMessages.length;
       try {
-        const result=await runCompletion(executionMode,{...payload,messages:currentMessages},manualModel,generationSignal,
+        const tools = payload.tools;
+        const showHint = themeHint && Array.isArray(tools) && ['list_theme_tools', 'call_theme_tool']
+          .every(name => tools.some(tool => tool.function?.name === name));
+        const messages = showHint ? currentMessages.map(message => message !== currentTurn ? message : {
+          ...message, content: Array.isArray(message.content)
+            ? [...message.content, { type: 'text', text: themeHint }] : message.content + themeHint,
+        }) : currentMessages;
+        const result=await runCompletion(executionMode,{...payload,messages},manualModel,generationSignal,
           executionMode==='lite'?'none':reasoningLevel,executionMode==='lite'?null:resolvedModelSettings,streamCallbacks);
         recordMainContext(result,before);
         return result;

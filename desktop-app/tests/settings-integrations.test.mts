@@ -351,8 +351,8 @@ const handlers = {
 };
 for (const section of SETTINGS_GROUPS.flatMap((g: any) => g.sections))
   assert(
-    // Voice and browser use field editors. Themes and widgets open their native panels.
-    section in SETTINGS_REQUESTS || ['voice', 'browser', 'themes', 'shells', 'widgets', 'learning'].includes(section),
+    // Voice and browser use field editors. Account-wide session history opens only in the native panel, like themes and widgets.
+    section in SETTINGS_REQUESTS || ['voice', 'browser', 'agentSessions', 'themes', 'shells', 'widgets', 'learning'].includes(section),
     'missing SDK section ' + section,
   );
 for (const [section, ops] of Object.entries(contract.SETTINGS_INTEGRATIONS) as any)

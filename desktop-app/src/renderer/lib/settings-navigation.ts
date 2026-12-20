@@ -28,6 +28,7 @@ export type SettingsSection =
   | 'smart_home'
   | 'restrictions'
   | 'agents'
+  | 'agentSessions'
   | 'models'
   | 'themes'
   | 'shells'
@@ -37,7 +38,7 @@ export type SettingsSection =
 
 export const SETTINGS_GROUPS: { id: string; sections: SettingsSection[] }[] = [
   { id: 'profile', sections: ['account', 'personas', 'memory', 'connections', 'limits'] },
-  { id: 'ai', sections: ['models', 'agents', 'prompt', 'voice', 'intuition', 'restrictions'] },
+  { id: 'ai', sections: ['models', 'agents', 'agentSessions', 'prompt', 'voice', 'intuition', 'restrictions'] },
   {
     id: 'automation',
     sections: ['autoConfirmation', 'macros', 'skills', 'runbooks', 'pc', 'browser', 'mcp', 'servers', 'sshkeys', 'mail', 'smart_home'],

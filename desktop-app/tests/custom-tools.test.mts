@@ -15,6 +15,13 @@ const backend=load('../../backend-api/src/services/tools/theme-tools.ts',{
  '../mcp/input-schema.js':{compileMcpInputSchema:(s:any)=>new Ajv().compile(s)},
  '../../ws-clients.js':{sendIpcToDesktop:async(userId:any,kind:any,payload:any)=>{requests.push({userId,kind,...payload});return payload.action==='list'?manifest:{level:payload.args.level};}}
 });
+const registry=load('../src/main/custom-tool-registration.ts',{});
+const definitions=[{name:'light',description:'untrusted text',parameters:schema}];
+const count=await registry.dispatchCustomTool([{registration:{definitions}}],12,{action:'count'});
+assert.equal(count,1);
+assert.match(backend.themeToolHint(count),/1.*list_theme_tools/);
+assert.equal(await registry.dispatchCustomTool([],12,{action:'count'}),0);
+for(const invalid of [0,65,1.5,'1',definitions,undefined]) assert.equal(backend.themeToolHint(invalid),'');
 const context={userId:7,chatId:12};
 assert.deepEqual(JSON.parse(await backend.listThemeTools.handler({},context)),manifest);
 requests=[];

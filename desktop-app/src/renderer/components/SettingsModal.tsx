@@ -2731,6 +2731,14 @@ export function SettingsModal({
               loadFailed={flagsLoadFailed} onRetry={retryFlags} onToggle={handleToggleFlag} />
           )}
 
+          {section === 'agentSessions' && (
+            <div className={s.panel}>
+              <div className={s.panelTitle}>{t('settings.sections.agentSessions')}</div>
+              <p className={agentsStyles.intro}>{t('settings.agents.sessions.help')}</p>
+              {user && <AgentSessions userId={user.id} key={user.id} />}
+            </div>
+          )}
+
           {section === 'agents' && (
             <div className={s.panel}>
               <div className={s.panelTitle}>{t('settings.sections.agents')}</div>
@@ -2748,7 +2756,6 @@ export function SettingsModal({
                 onReasoningCommit={handleSubagentReasoningCommit}
               />
               </>}
-              {user && <AgentSessions userId={user.id} key={user.id} />}
               <h3 className={agentsStyles.heading}>{t('settings.agents.specialists')}</h3>
               <p className={agentsStyles.hint}>{t('settings.agents.specialistsHelp')}</p>
               {!modelsLoading && agentCatalogQuery.isLoading && <Loader>{t('common.loading')}</Loader>}
