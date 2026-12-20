@@ -1,3 +1,4 @@
+import { startPractice, WindowPractice, type Practice } from '../components/WindowPractice';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo, useSyncExternalStore, type ComponentProps } from 'react';
 import { createPortal } from 'react-dom';
@@ -17,7 +18,7 @@ import { useRendererRecovery } from '../components/RendererRecovery';
 import { ToolsPanel, ToolsHeaderButton, ToolsToolbar } from '../components/ToolsPanel';
 import { createToolHosts, ToolPane } from '../components/ToolPane';
 import { toolKind, type ToolKind } from '../../main/tool-surfaces-types';
-import { detachTool, getToolLayout, setToolLayout, setToolsPanelState } from '../lib/tools';
+import { detachTool, getToolLayout, getToolsPanelState, setToolLayout, setToolsPanelState } from '../lib/tools';
 import { usePaneWidgets, WidgetPane } from '../components/WidgetPane';
 import { themeWidgetCatalog, useThemeWidgetLibrary } from '../lib/theme-widget-slots';
 import { WidgetsHost } from '../components/WidgetsHost';
@@ -132,7 +133,9 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
   const tabsEnabled = layout.chatSide === 'top';
   const workspaceKey = JSON.stringify(viewId === 'main' ? account : [...account, viewId]);
   const onStorageError = useCallback(() => { toast.error(t('workspace.storageError')); }, [t]);
-  const workspace = useChatWorkspace(workspaceKey, viewChatId, chats, tabsEnabled, onStorageError);
+  const [lesson, setLesson] = useState<Practice>();
+  const practice = lesson?.scope === workspaceKey ? lesson : undefined;
+  const workspace = useChatWorkspace(workspaceKey, viewChatId, chats, tabsEnabled, onStorageError, !!practice);
   const viewChatTitle = chats.find(chat => chat.id === viewChatId)?.title
     || (tabsEnabled ? workspace.tabs.find(tab => tab.id === viewChatId)?.title : undefined);
   const [libraryOpen, setLibraryOpen] = useState(false);
@@ -188,6 +191,52 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
   const [activities] = useState(() => new Map(activityIds.map(id => [id, createChatAtom<ActivityPin | undefined>(undefined)])));
   const [focus] = useState(() => createChatAtom<number | null>(null));
   const setFocusedChat = focus.set;
+  const outsideChat = practice && detached.ids.find((id): id is number => typeof id === 'number' && !practice.detached.includes(id));
+  const twoChats = !!viewChatId && openIds.some(id => typeof id === 'number');
+  const step = practice?.returned && twoChats ? 5 : outsideChat ? 4 : !viewChatId ? -1
+    : twoChats ? practice?.resized ? 3 : 2 : vacant ? 1 : 0;
+  useEffect(() => {
+    const start = (event: Event) => {
+      if (event.defaultPrevented || practice || !desktopView.isWorkspaceFocused()) return;
+      event.preventDefault();
+      const settings = settingsDialog.read();
+      const resume = (event as CustomEvent<() => void>).detail;
+      setLesson({
+        scope: workspaceKey, main: viewChatId, maximized, panel: getToolsPanelState(), shell: shellRequested, detached: detached.ids,
+        before: { windows, tabs: workspace.tabs, tools: workspace.tools },
+        resume: settings ? () => settingsDialog.set({ section: 'learning' }) : resume,
+      });
+      settingsDialog.set(null);
+      maximize(null);
+      setShellOpen(false);
+      if (!hasMain || (!twoChats && !vacant && windows !== 'main')) setWindows(() => 'main');
+    };
+    window.addEventListener(startPractice, start);
+    return () => window.removeEventListener(startPractice, start);
+  }, [workspaceKey, practice, desktopView.isWorkspaceFocused, settingsDialog, viewChatId, maximized,
+    shellRequested, detached.ids, windows, workspace.tabs, workspace.tools, hasMain, twoChats, vacant, setWindows]);
+  const finishPractice = (restore: boolean) => {
+    if (!practice) return;
+    if (restore) {
+      for (const id of detached.ids) if (typeof id === 'number' && !practice.detached.includes(id)) detached.close(id);
+      // Return the existing browser host to the sidebar before the pane unmounts.
+      if (openIds.includes('browser') && !panes(practice.before.windows).includes('browser'))
+        setToolLayout('browser', { mode: 'sidebar', chatId: null });
+      const panel = getToolsPanelState();
+      if (openIds.includes('browser') || panel.openTools[0] === 'browser') {
+        const previous = practice.panel.openTools.filter(id => panel.openTools.includes(id));
+        setToolsPanelState({ isOpen: practice.panel.isOpen,
+          openTools: [...previous, ...panel.openTools.filter(id => !previous.includes(id))] });
+      }
+      workspace.restore(practice.before);
+      setViewChatId(practice.main);
+      setFocusedChat(null);
+      maximize(practice.maximized);
+    }
+    setLesson(undefined);
+    setShellOpen(practice.shell);
+    practice.resume();
+  };
   const focusChat = (target: EventTarget) => {
     if (!(target instanceof Element)) return;
     const pane = target.closest<HTMLElement>('[data-chat-pane]')?.dataset.chatPane;
@@ -407,6 +456,7 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
     window.focus();
     if (full && (viewChatId || !hasMain)) return void toast.info(t('chatWindows.limit'));
     detached.close(id);
+    if (practice && id === outsideChat && practice.resized) setLesson({ ...practice, returned: true });
     // Restore the exact split only while the remaining workspace still matches.
     const left = origin.mainId === id ? closeMainPane(origin.tree)
       : { next: origin.mainId, tree: removePane(origin.tree, id) };
@@ -694,7 +744,17 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
             }}
           />
         )}
-      <ChatWindows tree={windows} mainId={viewChatId} update={setWindows} close={closeWindow}
+      {practice && <WindowPractice step={step} finish={finishPractice}
+        browserLesson={!full && !openIds.includes('browser') && getToolLayout('browser').mode === 'sidebar'} />}
+      <ChatWindows tree={windows} mainId={viewChatId} practice={!!practice} update={change => {
+        if (practice && step === 2) {
+          const next = change(windows);
+          if (next !== windows && panes(next).join() === openIds.join()) setLesson({ ...practice, resized: true });
+          setWindows(() => next);
+          return;
+        }
+        setWindows(change);
+      }} close={closeWindow}
         maximized={maximized && (toolKind(maximized) || openIds.includes(maximized)) ? maximized : null} maximize={maximize}
         renderPane={id => isWidgetPane(id) ? <WidgetPane id={id} scope={widgets.scope} toolsTrigger={!hasMain ? toolsTrigger : null} />
           : isTabPane(id) ? <BrowserPane tabId={Number(id.slice(4))}
@@ -730,7 +790,7 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
     {detached.ids.map(id => {
       if (typeof id !== 'number') return null;
       const child = externalWindows.get(id)?.child;
-      return child && !child.closed && <DetachedWindow key={id} child={child} id={id} layout={layout}
+      return child && !child.closed && <DetachedWindow key={id} guide={id === outsideChat} child={child} id={id} layout={layout}
         title={chats.find(chat => chat.id === id)?.title} dock={() => returnPane(id)}>
         {companion(id, detached.close)}
       </DetachedWindow>;

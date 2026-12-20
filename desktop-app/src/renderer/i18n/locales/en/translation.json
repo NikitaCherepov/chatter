@@ -3201,6 +3201,7 @@
   },
   "onboarding": {
     "tour": {
+      "practice": {"start":"Try it yourself","move":"Drag the chat by the dots in its header to the marked edge.","add":"Click + and pick another chat or select one in the sidebar.","resize":"Move the divider between chats.","detach":"Click ↗ beside either chat title.","dock":"In the new window, click the icon to the left of the title to dock the chat.","success":"Done! Which layout would you like to keep?","open":"Open a chat or create one.","keep":"Keep this layout","restore":"Restore previous","browser":"Open Browser from the tools panel.","placeBrowser":"Drag the dots beside the browser title to the edge of the chat."},
       "replay": "Take the full tour",
       "rooms": "Rooms",
       "newspapers": {

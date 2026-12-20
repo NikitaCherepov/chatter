@@ -2628,6 +2628,7 @@
       }
     },
     "tour": {
+      "practice": {"start":"Vyzkoušet","move":"Přetáhněte chat za tečky ke zvýrazněnému okraji.","add":"Vyberte jiný chat pomocí + nebo ze seznamu.","resize":"Posuňte dělicí čáru.","detach":"Klikněte na ↗ vedle názvu chatu.","dock":"V novém okně klikněte na ikonu vlevo od názvu a vraťte chat zpět.","success":"Hotovo! Které rozložení chcete?","open":"Otevřete nebo vytvořte chat.","keep":"Toto","restore":"Předchozí","browser":"Otevřete prohlížeč v nástrojích.","placeBrowser":"Přetáhněte prohlížeč za tečky u názvu k okraji chatu."},
       "replay": "Projít celou prohlídku",
       "rooms": "Místnosti",
       "examples": {

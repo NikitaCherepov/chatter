@@ -2628,6 +2628,7 @@
       }
     },
     "tour": {
+      "practice": {"start":"Wypróbuj","move":"Przeciągnij czat za kropki do zaznaczonej krawędzi.","add":"Wybierz inny czat przez + lub z listy.","resize":"Przesuń separator.","detach":"Kliknij ↗ obok tytułu czatu.","dock":"W nowym oknie kliknij ikonę po lewej stronie tytułu, aby przywrócić czat.","success":"Gotowe! Który układ zachować?","open":"Otwórz lub utwórz czat.","keep":"Obecny","restore":"Poprzedni","browser":"Otwórz przeglądarkę w narzędziach.","placeBrowser":"Przeciągnij przeglądarkę za kropki obok tytułu do krawędzi czatu."},
       "replay": "Przejdź pełną prezentację",
       "rooms": "Pokoje",
       "examples": {

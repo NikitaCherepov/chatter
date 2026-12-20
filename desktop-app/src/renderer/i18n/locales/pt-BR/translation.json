@@ -2619,6 +2619,7 @@
       }
     },
     "tour": {
+      "practice": {"start":"Experimentar","move":"Arraste o chat pelos pontos até a borda marcada.","add":"Escolha outro chat pelo + ou na lista.","resize":"Mova a divisória.","detach":"Clique em ↗ junto ao título de um chat.","dock":"Na nova janela, clique no ícone à esquerda do título para encaixar o chat.","success":"Pronto! Qual layout deseja manter?","open":"Abra ou crie um chat.","keep":"Este","restore":"O anterior","browser":"Abra o navegador nas ferramentas.","placeBrowser":"Arraste o navegador pelos pontos ao lado do título até a borda do chat."},
       "replay": "Fazer o tour completo",
       "rooms": "Cômodos",
       "examples": {

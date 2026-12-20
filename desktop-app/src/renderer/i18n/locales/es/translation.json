@@ -2619,6 +2619,7 @@
       }
     },
     "tour": {
+      "practice": {"start":"Probar","move":"Arrastra el chat desde los puntos al borde marcado.","add":"Elige otro chat con + o en la lista.","resize":"Mueve el separador.","detach":"Pulsa ↗ junto al título de un chat.","dock":"En la nueva ventana pulsa el icono a la izquierda del título para acoplar el chat.","success":"¡Listo! ¿Qué diseño prefieres?","open":"Abre o crea un chat.","keep":"Este","restore":"El anterior","browser":"Abre el navegador en las herramientas.","placeBrowser":"Arrastra el navegador desde los puntos junto al título hasta el borde del chat."},
       "replay": "Hacer el recorrido completo",
       "rooms": "Habitaciones",
       "examples": {

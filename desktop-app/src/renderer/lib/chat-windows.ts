@@ -214,12 +214,12 @@ export function availablePlacements(tree: WindowLayout) {
   return slots;
 }
 
-export function windowAreas(tree: WindowLayout, width: number, height: number) {
+export function windowAreas(tree: WindowLayout, width: number, height: number, minimumPane = { x: 330, y: 270 }) {
   const windows = new Map<PaneId, Area>();
   let space: Area | undefined;
   const handles: { split: Split; area: Area; offset: number; min: number; max: number }[] = [];
   const minimum = (node: WindowLayout, axis: Split['axis']): number => {
-    if (typeof node !== 'object') return axis === 'x' ? 330 : 270;
+    if (typeof node !== 'object') return minimumPane[axis];
     const a = minimum(node.first, axis), b = minimum(node.second, axis);
     return node.axis === axis ? a + b : Math.max(a, b);
   };

@@ -2619,6 +2619,7 @@
       }
     },
     "tour": {
+      "practice": {"start":"Essayer","move":"Faites glisser le titre par les points vers le bord indiqué.","add":"Choisissez une autre discussion via + ou dans la liste.","resize":"Déplacez la séparation.","detach":"Cliquez sur ↗ à côté du titre.","dock":"Dans cette fenêtre, cliquez sur l’icône à gauche du titre pour rattacher la discussion.","success":"Terminé ! Quelle disposition garder ?","open":"Ouvrez ou créez une discussion.","keep":"Celle-ci","restore":"La précédente","browser":"Ouvrez le navigateur dans les outils.","placeBrowser":"Faites glisser les points près du titre du navigateur vers le bord du chat."},
       "replay": "Faire la visite complète",
       "rooms": "Pièces",
       "examples": {

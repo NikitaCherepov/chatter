@@ -2628,6 +2628,7 @@
       }
     },
     "tour": {
+      "practice": {"start":"Dene","move":"Sohbeti noktalardan tutup vurgulanan kenara sürükle.","add":"+ ile veya listeden başka bir sohbet seç.","resize":"Ayırıcıyı taşı.","detach":"Sohbet başlığının yanındaki ↗ simgesine bas.","dock":"Sohbeti geri almak için yeni pencerede başlığın solundaki simgeye bas.","success":"Bitti! Hangi düzen kalsın?","open":"Bir sohbet aç veya oluştur.","keep":"Bu düzen","restore":"Önceki düzen","browser":"Araçlardan tarayıcıyı aç.","placeBrowser":"Tarayıcıyı başlığın yanındaki noktalardan tutup sohbetin kenarına sürükle."},
       "replay": "Tam turu başlat",
       "rooms": "Odalar",
       "examples": {

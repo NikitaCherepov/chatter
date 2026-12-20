@@ -5,6 +5,7 @@ import { MarkdownRenderer } from './MarkdownRenderer';
 import type { Announcement } from '../lib/announcements';
 import { Button } from './UiPrimitives';
 import { Icon } from './Icon';
+import { startPractice } from './WindowPractice';
 import { TourDemo } from './TourDemo';
 import s from './OnboardingModal.module.scss';
 
@@ -17,6 +18,7 @@ export function OnboardingModal({ announcements, onDone }: Props) {
   const { t } = useTranslation();
   const dialog = useRef<HTMLDialogElement>(null);
   const reduce = useReducedMotion();
+  const [practice, setPractice] = useState(false);
   const [index, setStep] = useState(0);
   const [hold, setHold] = useState<'all' | 'slide'>();
   const paused = !!hold;
@@ -33,9 +35,9 @@ export function OnboardingModal({ announcements, onDone }: Props) {
     const node = dialog.current;
     node?.showModal();
     return () => node?.close();
-  }, []);
+  }, [practice]);
 
-  if (!slide) return null;
+  if (practice || !slide) return null;
   const title = t(slide.titleKey).replace(/^#+\s*/, '');
   const body = t(slide.bodyKey, { keyName: /Mac/i.test(navigator.platform) ? '⌘' : 'Ctrl' });
   const playback = t(paused ? 'onboarding.tour.play' : 'tools.transcription.pause');
@@ -75,6 +77,10 @@ export function OnboardingModal({ announcements, onDone }: Props) {
           </motion.div>
         </AnimatePresence>
       </div>
+      {slide.demo === 'split' && <Button className={s.tryIt} onClick={() => {
+        const event = new CustomEvent(startPractice, { cancelable: true, detail: () => setPractice(false) });
+        if (!window.dispatchEvent(event)) setPractice(true);
+      }}>{t('onboarding.tour.practice.start')}</Button>}
       <div className={s.footer}>
         {slides.length > 1 && <>
           <Button disabled={!index} onClick={() => setIndex(index - 1)}>{t('onboarding.back')}</Button>

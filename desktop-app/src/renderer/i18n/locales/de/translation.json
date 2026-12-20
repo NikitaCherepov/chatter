@@ -2619,6 +2619,7 @@
       }
     },
     "tour": {
+      "practice": {"start":"Ausprobieren","move":"Ziehe den Chat an den Punkten zum markierten Rand.","add":"Wähle über + oder die Seitenleiste einen zweiten Chat.","resize":"Verschiebe die Trennlinie.","detach":"Klicke neben einem Chattitel auf ↗.","dock":"Klicke im neuen Fenster links neben dem Titel auf das Symbol zum Andocken.","success":"Fertig! Welches Layout möchtest du behalten?","open":"Öffne oder erstelle einen Chat.","keep":"Dieses behalten","restore":"Vorheriges Layout","browser":"Öffne den Browser in den Werkzeugen.","placeBrowser":"Ziehe den Browser an den Punkten neben dem Titel zum Chatrand."},
       "replay": "Vollständige Tour ansehen",
       "rooms": "Räume",
       "examples": {

@@ -198,7 +198,7 @@ export function PaneControls({ children, actions, onDock, onRestore }: {
   const { t } = useTranslation();
   const external = useContext(ChatWindowContext);
   if (external || !pane) return external ? <div className={s.controls}>
-    <button type="button" title={t('workspace.dockChat')} aria-label={t('workspace.dockChat')} onClick={external.dock}>
+    <button type="button" data-guide-dock title={t('workspace.dockChat')} aria-label={t('workspace.dockChat')} onClick={external.dock}>
       <Icon name="sidebar" size={16} />
     </button>
     {children}
@@ -209,7 +209,7 @@ export function PaneControls({ children, actions, onDock, onRestore }: {
   return <div className={s.controls} data-tool-controls={actions ? true : undefined}>
     <div className={s.caption} {...drag.listeners}>
       <button type="button" ref={drag.setActivatorNodeRef} {...drag.attributes}
-        title={t('chatWindows.move')} aria-label={t('chatWindows.move')} className={s.grip}>
+        title={t('chatWindows.move')} aria-label={t('chatWindows.move')} data-guide-move className={s.grip}>
         <WindowGrip />
       </button>
       {children}
@@ -217,7 +217,7 @@ export function PaneControls({ children, actions, onDock, onRestore }: {
     {onDock ? <button type="button" title={t('chatWindows.dockTool')} onClick={onDock}><Icon name="split" size={16} /></button>
       : <WindowMenuButton source={pane.id} />}
     {actions}
-    {pane.detach && <button type="button" title={t(detachLabel(pane.id))} aria-label={t(detachLabel(pane.id))}
+    {pane.detach && <button type="button" data-guide-detach={typeof pane.id === "number" || pane.id === "main" || undefined} title={t(detachLabel(pane.id))} aria-label={t(detachLabel(pane.id))}
       onClick={() => pane.detach?.()}><Icon name={isWidgetPane(pane.id) ? "monitor" : "external"} size={15} /></button>}
     {maximize && <button type="button" title={size} aria-label={size} aria-pressed={maximized} onClick={onRestore ?? maximize}><Icon name="expand" size={14} /></button>}
     <button type="button" onClick={close} title={closeLabel} aria-label={closeLabel}><Icon name="close" size={15} /></button>
@@ -226,6 +226,7 @@ export function PaneControls({ children, actions, onDock, onRestore }: {
 
 type Props = {
   tree: WindowLayout;
+  practice?: boolean;
   mainId: number | null;
   update: (change: (tree: WindowLayout) => WindowLayout) => void;
   close: (id: PaneId) => void;
@@ -369,7 +370,7 @@ function Vacancy({ open, onOpen, onCollapse }: { open: boolean; onOpen: () => vo
   </>;
 }
 
-export function ChatWindows({ tree, mainId, update, close, children, renderPane, maximized, maximize }: Props) {
+export function ChatWindows({ tree, practice, mainId, update, close, children, renderPane, maximized, maximize }: Props) {
   const { t } = useTranslation();
   const frame = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
@@ -390,13 +391,14 @@ export function ChatWindows({ tree, mainId, update, close, children, renderPane,
   useLayoutEffect(() => {
     const node = frame.current;
     if (!node || !split) return;
-    const measure = () => setSize({ width: node.clientWidth, height: node.clientHeight });
-    measure();
-    const observer = new ResizeObserver(measure);
+    // clientWidth/Height round fractional pixels, which can toggle both scrollbars every frame.
+    const measure = ({ width, height }: DOMRectReadOnly) => setSize({ width, height });
+    measure(node.getBoundingClientRect());
+    const observer = new ResizeObserver(([entry]) => measure(entry.contentRect));
     observer.observe(node);
     return () => observer.disconnect();
   }, [split]);
-  const { windows, handles, width, height, space } = windowAreas(layout, size.width, size.height);
+  const { windows, handles, width, height, space } = windowAreas(layout, size.width, size.height, practice ? { x: 260, y: 220 } : undefined);
   // When one slot is filled, 'space' becomes 'empty'. Never move the old menu's exit there.
   const vacancies = space ? 2 : ids.includes('empty') ? 1 : 0;
   const [pickerFor, setPickerFor] = useState<number>();

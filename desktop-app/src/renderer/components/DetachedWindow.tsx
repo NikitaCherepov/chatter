@@ -84,14 +84,14 @@ export function syncAppearance(child: Window) {
   return () => { palette.disconnect(); sheets.disconnect(); };
 }
 
-export function DetachedWindow({ child, id, layout, title, dock, children }: {
-  child: Window; id: PaneId; layout?: ChatLayout; title?: string; dock: () => void; children: ReactNode;
+export function DetachedWindow({ child, id, layout, title, dock, guide, children }: {
+  child: Window; id: PaneId; layout?: ChatLayout; title?: string; guide?: boolean; dock: () => void; children: ReactNode;
 }) {
   // Install the theme before child components measure and animate their first frame.
   useInsertionEffect(() => syncAppearance(child), [child]);
   useLayoutEffect(() => { child.document.title = title || 'Chatter'; }, [child, title]);
   return createPortal(<ChatWindowContext.Provider value={{ child, dock }}>
-    <div className={s.layout} data-chat-windows data-split="true" data-chat-pane={id} data-detached-chat={typeof id === 'number' || undefined} data-detached-pane={id}
+    <div className={s.layout} data-chat-windows data-split="true" data-chat-pane={id} data-detached-chat={typeof id === 'number' || undefined} data-detached-pane={id} data-guide-return={guide || undefined}
       data-layout-column={layout?.column} data-layout-density={layout?.chatList} data-layout-messages={layout?.messages}>
       {children}
     </div>

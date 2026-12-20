@@ -70,6 +70,7 @@ export function useChatWorkspace(
   chats: readonly { id: number; title: string }[],
   tabsEnabled: boolean,
   onStorageError?: () => void,
+  temporary = false,
 ) {
   const key = 'chatter_workspace:' + scope;
   const initial = useMemo(() => readWorkspace(key), [key]);
@@ -85,10 +86,10 @@ export function useChatWorkspace(
   }, [key, initial]);
 
   useEffect(() => {
-    if (saved.key !== key) return;
+    if (temporary || saved.key !== key) return;
     const windows = persistentWindows(saved.value.windows);
     try { localStorage.setItem(key, JSON.stringify({ ...saved.value, windows })); } catch { onStorageError?.(); }
-  }, [saved, key, onStorageError]);
+  }, [saved, key, onStorageError, temporary]);
 
   useEffect(() => {
     update(current => {
