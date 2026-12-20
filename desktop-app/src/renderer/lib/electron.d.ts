@@ -231,6 +231,7 @@ declare global {
         version?: string;
         releaseNotes?: string;
         size?: number;
+        estimatedSize?: number;
         error?: string;
         disabled?: boolean;
       }>;
@@ -240,6 +241,7 @@ declare global {
         version: string;
         releaseNotes: string;
         size: number;
+        estimatedSize?: number;
       }) => void) => () => void;
       onUpdateProgress: (callback: (progress: {
         percent: number;

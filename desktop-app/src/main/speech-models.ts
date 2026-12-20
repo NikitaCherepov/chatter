@@ -10,12 +10,18 @@ import manifest from './speech-model-manifest.json';
 type PackageId = keyof typeof manifest;
 export type SpeechModelId = Extract<PackageId, 'local' | 'gigaam' | 'gigaam-multi'>;
 export type OptionalSpeechModel = Exclude<SpeechModelId, 'gigaam'>;
-type DownloadablePackage = Exclude<PackageId, 'gigaam'>;
+type DownloadablePackage = Exclude<PackageId, 'gigaam' | 'kitten-nano'>;
+function isBundled(id: PackageId): id is 'gigaam' | 'kitten-nano' {
+  return id === 'gigaam' || id === 'kitten-nano';
+}
 export type SpeechModelAction = 'install' | 'remove' | 'cancel';
 export type SpeechModelStatus = { installed: boolean; bundled: boolean; downloading: boolean; received: number; total: number; runtimeAvailable?: boolean };
 export type SpeechModelStatuses = Record<SpeechModelId, SpeechModelStatus>;
 type Download = (url: string, init: { signal: AbortSignal }) => Promise<Response>;
-type FilePackage = { directory: string; url: string; bytes: number; files: Record<string, number> } & (
+type FilePackage = {
+  runtime?: { url: string; bytes: number; sha256: string; files: Record<string, number> };
+  folders?: Record<string, string>;
+  directory: string; url: string; bytes: number; files: Record<string, number> } & (
   { sha256: string; archive?: string; fileHashes?: Record<string, string> } |
   { sha256?: never; archive?: never; fileHashes: Record<string, string> }
 );
@@ -28,18 +34,18 @@ export class SpeechModels {
     private readonly specs: Record<PackageId, FilePackage> = manifest) {}
 
   directory(id: PackageId) {
-    return join(id === 'gigaam' ? this.bundledModels : this.root, this.specs[id].directory);
+    return join(isBundled(id) ? this.bundledModels : this.root, this.specs[id].directory);
   }
 
-  private installed(id: PackageId) {
-    const dir = this.directory(id);
-    return Object.entries(this.specs[id].files).every(([name, size]) =>
+  private installed(id: PackageId, dir = this.directory(id)) {
+    const spec = this.specs[id];
+    return Object.entries({ ...spec.files, ...spec.runtime?.files }).every(([name, size]) =>
       statSync(join(dir, name), { throwIfNoEntry: false })?.size === size);
   }
 
   packageStatus(id: PackageId): SpeechModelStatus {
-    const job = id === 'gigaam' ? undefined : this.jobs.get(id);
-    return { installed: this.installed(id), bundled: id === 'gigaam', downloading: job?.action === 'install',
+    const job = isBundled(id) ? undefined : this.jobs.get(id);
+    return { installed: this.installed(id), bundled: isBundled(id), downloading: job?.action === 'install',
       received: job?.received ?? 0, total: this.specs[id].bytes };
   }
 
@@ -48,7 +54,7 @@ export class SpeechModels {
   }
 
   available(id: PackageId) {
-    return (id === 'gigaam' || this.jobs.get(id)?.action !== 'remove') && this.installed(id);
+    return (isBundled(id) || this.jobs.get(id)?.action !== 'remove') && this.installed(id);
   }
 
   // Hold model files through streaming, full-recording retries and CLI fallback.
@@ -64,7 +70,7 @@ export class SpeechModels {
   }
 
   async change(id: DownloadablePackage, action: SpeechModelAction, unload?: () => void) {
-    if (!Object.prototype.hasOwnProperty.call(this.specs, id) || (id as PackageId) === 'gigaam') throw new Error('invalid_speech_model');
+    if (!Object.prototype.hasOwnProperty.call(this.specs, id) || isBundled(id)) throw new Error('invalid_speech_model');
     const pending = this.jobs.get(id);
     if (action === 'cancel') {
       if (pending?.action === 'install') {
@@ -126,15 +132,20 @@ export class SpeechModels {
           await fs.unlink(downloaded);
         }
       } else {
+        if (spec.runtime) {
+          const archive = join(staging, 'runtime.zip');
+          await this.download(spec.runtime.url, archive, spec.runtime.bytes, spec.runtime.sha256, signal, job);
+          await promisify(execFile)('tar.exe', ['-xf', archive, '-C', staging], { signal, windowsHide: true });
+          await fs.unlink(archive);
+        }
         for (const name of names) {
+          const remote = spec.folders ? name.replace(/^[^/]+/, folder => spec.folders![folder]) : name;
           const dest = join(staging, name);
           await fs.mkdir(dirname(dest), { recursive: true });
-          await this.download(new URL(name, spec.url).href, dest, spec.files[name], spec.fileHashes[name], signal, job);
+          await this.download(new URL(remote, spec.url).href, dest, spec.files[name], spec.fileHashes[name], signal, job);
         }
       }
-      for (const name of names) {
-        if ((await fs.stat(join(staging, name))).size !== spec.files[name]) throw new Error('Incomplete model package');
-      }
+      if (!this.installed(id, staging)) throw new Error('Incomplete model package');
       if (this.installed(id)) return;
       const destination = this.directory(id);
       await fs.rm(destination, { recursive: true, force: true });

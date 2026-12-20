@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { ChimeraSpeech } from './chimera-speech';
 import { KittenSpeech } from './kitten-speech';
 import { PiperSpeech } from './piper-speech';
-import { listPiperVoices, resolvePiperModel } from './piper-voices';
+import { resolvePiperModel } from './piper-voices';
 import { LOCAL_SPEECH_MODELS, synthesisProcess, type LocalSpeechDefinition, type LocalSpeechId, type LocalSpeechModelInfo, type LocalSpeechVoice } from './local-speech-catalog';
 import type { LocalSpeech } from './local-speech';
 import type { SpeechModels } from './speech-models';
@@ -18,11 +18,11 @@ interface LocalSpeechDriver {
 function createDriver(model: LocalSpeechDefinition, bundledDir: string, packages: SpeechModels): LocalSpeechDriver {
   switch (model.driver) {
     case 'piper': {
-      const executable = join(bundledDir, 'piper', 'piper.exe');
-      const voices = join(bundledDir, 'piper-voices');
+      const voices = packages.directory(model.id);
+      const executable = join(voices, 'piper', 'piper.exe');
       return {
-        engine: new PiperSpeech(executable, voice => resolvePiperModel(voices, voice)),
-        listVoices: () => existsSync(executable) ? listPiperVoices(voices) : null,
+        engine: new PiperSpeech(executable, voice => packages.available(model.id) ? resolvePiperModel(voices, voice) : null),
+        listVoices: () => process.platform === 'win32' ? model.voices : null,
       };
     }
     case 'chimera': {
@@ -33,7 +33,7 @@ function createDriver(model: LocalSpeechDefinition, bundledDir: string, packages
       };
     }
     case 'kitten': return {
-      engine: new KittenSpeech(packages.directory(model.packageId), () => packages.retain(model.packageId), model.id),
+      engine: new KittenSpeech(packages.directory(model.id), () => packages.retain(model.id), model.id),
       listVoices: () => model.voices,
     };
   }

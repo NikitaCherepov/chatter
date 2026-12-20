@@ -4,7 +4,7 @@ const { createReadStream, createWriteStream, promises: fs } = require('node:fs')
 const path = require('node:path');
 const { pipeline } = require('node:stream/promises');
 const { parseArgs, promisify } = require('node:util');
-const { gigaam: model } = require('../src/main/speech-model-manifest.json');
+const { gigaam: model, 'kitten-nano': nano } = require('../src/main/speech-model-manifest.json');
 
 const run = promisify(execFile);
 const modelsDirectory = path.resolve(__dirname, '../models');
@@ -32,10 +32,29 @@ async function validMembers(directory) {
   return valid.every(Boolean);
 }
 
+async function prepareNano(force) {
+  const directory = path.join(modelsDirectory, nano.directory);
+  for (const [name, size] of Object.entries(nano.files)) {
+    const dest = path.join(directory, name);
+    if (!force && await matches(dest, size, nano.fileHashes[name])) continue;
+    console.log('Preparing Kitten Nano:', name);
+    await fs.mkdir(path.dirname(dest), { recursive: true });
+    const temp = dest + '.part';
+    try {
+      const response = await fetch(new URL(name, nano.url), { signal: AbortSignal.timeout(15 * 60_000) });
+      if (!response.ok || !response.body) throw Error('Kitten Nano download failed: ' + response.status);
+      await pipeline(response.body, createWriteStream(temp));
+      if (!await matches(temp, size, nano.fileHashes[name])) throw Error('Kitten Nano checksum mismatch: ' + name);
+      await fs.rename(temp, dest);
+    } finally { await fs.rm(temp, { force: true }); }
+  }
+}
+
 async function prepare() {
   const { values } = parseArgs({
     options: { force: { type: 'boolean' }, archive: { type: 'string' } },
   });
+  await prepareNano(values.force);
   if (!values.force && !values.archive && await validMembers(modelDirectory)) return;
 
   await fs.mkdir(modelsDirectory, { recursive: true });

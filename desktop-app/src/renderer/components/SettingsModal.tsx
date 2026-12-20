@@ -353,7 +353,6 @@ export function SettingsModal({
   const [aiGenerating, setAiGenerating] = useState(false);
   const promptGeneration = useUtilityGeneration(JSON.stringify([appScope, section, selectedPromptId]));
   const [aiGenerated, setAiGenerated] = useState<string | null>(null);
-  const [aiPreferredModel, setAiPreferredModel] = useState<string | null>(null);
 
   // App zoom (stored as honest percentages)
   const [zoomPct, setZoomPct] = useState(100);
@@ -1701,7 +1700,6 @@ export function SettingsModal({
         instruction,
         current_content: customContent,
         detail: aiDetail as 'minimal' | 'medium' | 'detailed' | 'none',
-        preferred_model: aiPreferredModel || undefined,
       },signal,onProgress));
       setAiGenerated(res.generated_prompt);
     } catch (err) {
@@ -2265,12 +2263,7 @@ export function SettingsModal({
                       <div className={s.fieldGroup}>
                         <div className={s.macroFormDivider} />
                         <button
-                          onClick={() => {
-                            if (!aiPanelOpen) {
-                              void reads.models.refetch().then(({ data }) => { if (data) setAiPreferredModel(data.preferred_model); });
-                            }
-                            setAiPanelOpen(v => !v);
-                          }}
+                          onClick={() => setAiPanelOpen(v => !v)}
                           style={{
                             display: 'flex', alignItems: 'center', gap: 'calc(6px * var(--appearance-density, 1))',
                             background: 'transparent', border: 'none', cursor: 'pointer',
@@ -2300,7 +2293,9 @@ export function SettingsModal({
                             >
                               <div style={{ marginTop: '10px' }}>
                                 <span className={s.fieldLabel} style={{ display: 'block', marginBottom: '6px' }}>
-                                  {t('settings.prompt.primaryModelHelp')}
+                                  {modelCatalog.data ? t('chat.model.inherit', {
+                                    model: modelCatalog.data.models.find(model => model.id === modelCatalog.data?.preferred_model)?.name ?? t('chat.reasoning.auto'),
+                                  }) : t('settings.prompt.primaryModelHelp')}
                                 </span>
                                 <textarea
                                   className={s.textareaInput}
@@ -2592,6 +2587,8 @@ export function SettingsModal({
                   <div className={voiceStyles.hint}>
                     {localVoicePreview && ttsSettings.modelId !== localVoicePreview
                       ? t('settings.voice.dictationCurrentlyUsing', { model: ttsModels.find(model => model.id === ttsSettings.modelId)?.name ?? ttsSettings.modelId })
+                      : shownTtsModel === 'piper' && selectedLocalVoice && !localVoiceInstalled
+                      ? t('settings.voice.piperFallback')
                       : t(localVoiceUnavailable ? 'settings.voice.dictationRuntimeUnavailable' : 'settings.voice.localVoicePackageHint')}
                   </div>
                 )}

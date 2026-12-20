@@ -392,6 +392,13 @@ async function* localSpeechFrames(engine: LocalSpeechProcessId, text: string, vo
   localStreams.set(engine, id);
   let start: { voice: string; text: string } | undefined = { voice, text };
   try {
+    // Keep an existing Piper preference across the move to on-demand downloads.
+    if (engine === 'piper' && !(await window.electronAPI.localVoicePackageStatus(engine)).installed) {
+      if (localStreams.get(engine) !== id) return;
+      localStreams.delete(engine);
+      const fallback = new Map([['irina', 'ru:olga'], ['hfc_male', 'en:otis'], ['hfc_female', 'en:eleanor']]);
+      return yield* localSpeechFrames('kitten-nano', text, fallback.get(voice) ?? DEFAULT_LOCAL_VOICE.voiceId);
+    }
     while (localStreams.get(engine) === id) {
       const block = await window.electronAPI.localSpeechPull(engine, id, start);
       if (!block || localStreams.get(engine) !== id) return;

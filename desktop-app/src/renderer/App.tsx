@@ -188,6 +188,7 @@ function UpdateListener() {
     version: string;
     releaseNotes: string;
     size: number;
+    estimatedSize?: number;
   } | null>(null);
 
   useEffect(() => {

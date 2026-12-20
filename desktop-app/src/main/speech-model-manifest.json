@@ -115,5 +115,56 @@
       "g2p/cmu_misaki_us.json": "ae564e1a76df3501058a5ec99d135d016759c9475042fb6c3811374daee1ef04",
       "README.md": "ebb56326d2bfd9dd89b9cf7e11e966fc39b4714d5c3a716c7512cba29c788a56"
     }
+  },
+  "piper": {
+    "directory": "piper-2023.11.14-2-a60bfb13",
+    "url": "https://huggingface.co/rhasspy/piper-voices/resolve/a60bfb1358818a92675b3a2d9d48fb8ea47035c1/",
+    "bytes": 275303415,
+    "runtime": {
+      "url": "https://github.com/rhasspy/piper/releases/download/2023.11.14-2/piper_windows_amd64.zip",
+      "bytes": 22477236,
+      "sha256": "f3c58906402b24f3a96d92145f58acba6d86c9b5db896d207f78dc80811efcea",
+      "files": {
+        "piper/piper.exe": 509952,
+        "piper/piper_phonemize.dll": 407040,
+        "piper/onnxruntime.dll": 9271704,
+        "piper/espeak-ng.dll": 380928,
+        "piper/espeak-ng-data/phontab": 55796
+      }
+    },
+    "folders": {
+      "hfc_female": "en/en_US/hfc_female/medium",
+      "hfc_male": "en/en_US/hfc_male/medium",
+      "irina": "ru/ru_RU/irina/medium",
+      "ruslan": "ru/ru_RU/ruslan/medium"
+    },
+    "files": {
+      "hfc_female/en_US-hfc_female-medium.onnx": 63201294,
+      "hfc_female/en_US-hfc_female-medium.onnx.json": 5033,
+      "hfc_female/MODEL_CARD": 354,
+      "hfc_male/en_US-hfc_male-medium.onnx": 63201294,
+      "hfc_male/en_US-hfc_male-medium.onnx.json": 5033,
+      "hfc_male/MODEL_CARD": 352,
+      "irina/MODEL_CARD": 271,
+      "irina/ru_RU-irina-medium.onnx": 63201294,
+      "irina/ru_RU-irina-medium.onnx.json": 4765,
+      "ruslan/MODEL_CARD": 313,
+      "ruslan/ru_RU-ruslan-medium.onnx": 63201294,
+      "ruslan/ru_RU-ruslan-medium.onnx.json": 4882
+    },
+    "fileHashes": {
+      "hfc_female/en_US-hfc_female-medium.onnx": "914c473788fc1fa8b63ace1cdcdb44588f4ae523d3ab37df1536616835a140b7",
+      "hfc_female/en_US-hfc_female-medium.onnx.json": "03f1fa0622b80463283592d97aca9f6e89aec345a5c56b7257723e0093c58b6c",
+      "hfc_female/MODEL_CARD": "108e287f2128ef724e67b0e7b5f886c3f9b5ec7eaa0e07554b815d7d683c4fc3",
+      "hfc_male/en_US-hfc_male-medium.onnx": "d11e403a02bdf5a670c877b3dc56e0e1c8cece6fb30289586314dffdc0a78cb0",
+      "hfc_male/en_US-hfc_male-medium.onnx.json": "f66847424aed0bf99ecbb5d7cfde47c0a906f426a0daf7c46f305e7d21afd886",
+      "hfc_male/MODEL_CARD": "acd9f3607969454dead836c1939d4906a7b7b618f38dfd2c282856d13e4e968c",
+      "irina/MODEL_CARD": "f4fc2deb0e8c6219f29202b8dd06c9638c5ffd50ad5c6b2c90cf1aa59d507593",
+      "irina/ru_RU-irina-medium.onnx": "8ff38212d23da300bbe3705c645e6e5b9475f0bfde01558eb17813e22acaaaaa",
+      "irina/ru_RU-irina-medium.onnx.json": "c2ec28bb38e2b59e93b959b3e40348c1afebbd272f30fed5d41205d08e98a9d7",
+      "ruslan/MODEL_CARD": "28f5c0381c1234eb17bfd77e77f893b008948c29bc351fb811abd2d6a69e7662",
+      "ruslan/ru_RU-ruslan-medium.onnx": "72a5f88e0b20928064eb45d88e1daa21f8af62d18613580d32cbb4aed48dcf7f",
+      "ruslan/ru_RU-ruslan-medium.onnx.json": "706a4fb17bc304abd07809b552deae615e64dcbffbfbd09854ba37ca59e88117"
+    }
   }
 }

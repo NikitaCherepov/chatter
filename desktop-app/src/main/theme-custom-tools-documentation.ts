@@ -17,7 +17,9 @@ useThemeTools([{name:'set_light',description:'Set the local scene lighting',
  execute:async(args,{signal})=>{if(signal.aborted)throw Error('canceled');setBrightness(args.brightness);return {brightness:args.brightness};}}]);
 
 The model calls list_theme_tools to discover a combined catalog from the visible ready shell and
-visible registered widgets for the originating chat. It calls call_theme_tool with the catalog's
+visible installed widgets on the same account, including desktop windows. The chatId passed to
+execute identifies the requesting chat, which can differ from the active chat. Draft previews
+do not publish tools. It calls call_theme_tool with the catalog's
 registrationId, exact name and matching args. The server validates the schema; the owning shell or
 widget executes the handler locally. Choose distinct names across surfaces. If names collide, the
 visible shell takes precedence, then the first eligible widget in the host's ordered list.

@@ -110,6 +110,13 @@
   > :last-child { margin-bottom: 0; }
 }
 
+.sizeInfo {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 16px;
+  > div { color: var(--text-primary); font-weight: 500; }
+}
+
 .sizeInfo, .progressSection {
   display: flex;
   align-items: center;

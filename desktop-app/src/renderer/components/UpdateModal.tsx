@@ -9,6 +9,7 @@ interface UpdateInfo {
   version: string;
   releaseNotes: string;
   size: number;
+  estimatedSize?: number;
 }
 
 type UpdateStatus = 'available' | 'downloading' | 'downloaded' | 'installing' | 'error';
@@ -96,6 +97,7 @@ export function UpdateModal({ info, onClose }: Props) {
   }, []);
 
   const sizeLabel = info.size > 0 ? formatBytes(info.size) : '';
+  const quick = (progress?.total || info.estimatedSize || info.size) < info.size;
   const language = i18n.language || i18n.resolvedLanguage || 'en';
   const releaseNotes = React.useMemo(() => {
     const notes = localizeReleaseNotes(info.releaseNotes, language);
@@ -138,9 +140,9 @@ export function UpdateModal({ info, onClose }: Props) {
               <div className={s.title}>
                 {t('update.available', { version: info.version })}
               </div>
-              <div className={`${s.badge} ${s.minor}`}>
-                {t('update.quick')}
-              </div>
+              {quick && status !== 'error' && (
+                <div className={`${s.badge} ${s.minor}`}>{t('update.quick')}</div>
+              )}
             </div>
             <button className={s.closeBtn} onClick={onClose} aria-label={t('common.close')}>
               <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
@@ -155,7 +157,8 @@ export function UpdateModal({ info, onClose }: Props) {
           {/* Size info */}
           {sizeLabel && status === 'available' && (
             <div className={s.sizeInfo}>
-              {t('update.downloadSize', { size: sizeLabel })}
+              {info.estimatedSize && <div>{t('update.downloadSize', { size: formatBytes(info.estimatedSize) })}</div>}
+              <span>{t('update.installerSize', { size: sizeLabel })}</span>
             </div>
           )}
 
@@ -171,7 +174,7 @@ export function UpdateModal({ info, onClose }: Props) {
               </div>
               <span className={s.progressText}>
                 {status === 'downloaded'
-                  ? t('update.downloadComplete')
+                  ? [t('update.downloadComplete'), downloaded].filter(Boolean).join(' · ')
                   : status === 'installing' ? t('update.restarting') : progressLabel}
               </span>
             </div>

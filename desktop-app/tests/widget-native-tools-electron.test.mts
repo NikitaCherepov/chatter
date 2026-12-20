@@ -49,7 +49,7 @@ app.whenReady().then(async()=>{
     channel:'appearance-shell:custom-tools',value:{registrationId,definitions:[{name,description:name,parameters:{type:'object',properties:{}}}]},
   });
   const context=(token,chatId,visible=true,instanceId=token)=>native.message(owner,token,{channel:'context',value:ctx(instanceId,chatId,visible)});
-  const source=(chatId=chat)=>native.sources(owner,chatId);
+  const source=(chatId=chat)=>native.sources(account,chatId);
   const request=(payload,chatId=chat)=>dispatchCustomTool(source(chatId),chatId,payload);
   const definition={name:'shared',description:'Shared shell tool',parameters:{type:'object',properties:{}}};
   const shell={key:'shell',registration:{registrationId:'shell-version',definitions:[definition]},call:async()=> 'shell'};
@@ -85,7 +85,28 @@ app.whenReady().then(async()=>{
   await rejected;
   assert.equal(events.at(-1).token,'two');
   assert.equal(events.at(-1).channel,'appearance-shell:custom-tool-cancel');
-  assert.deepEqual(source().map(x=>x.registration.registrationId),['one']);
+  assert.deepEqual(source().map(x=>x.registration.registrationId),['one','two']);
+  assert.deepEqual(native.sources('another-account',chat),[]);
+  native.attach(outsider,'desktop',true,{scope:account,instanceId:'desktop'});
+  native.attach(outsider,'draft',true,{scope:account,instanceId:'draft'},false);
+  for (const token of ['desktop','draft']) {
+    register(token,token,token,outsider);
+    native.message(outsider,token,{channel:'context',value:ctx(token,null)});
+  }
+  assert.equal(await request({action:'count'}),3);
+  const remote=await request({action:'list'},chat+2);
+  await assert.rejects(request({action:'call',registrationId:remote.registrationId,name:'desktop',args:{}}),/theme_tool_unavailable/);
+  const received=[];
+  outsider.send=(_channel,event)=>received.push(event);
+  const desktopCall=request({action:'call',registrationId:remote.registrationId,name:'desktop',args:{}},chat+2);
+  assert.equal(received[0].value.chatId,chat+2);
+  const cancelled=assert.rejects(desktopCall,/theme_tool_scope_changed/);
+  native.cancelAccount(account);
+  await cancelled;
+  native.updateWindow(outsider,false);
+  assert.equal(await request({action:'count'}),2);
+  native.release('desktop');
+  native.release('draft');
   await assert.rejects(request({action:'call',registrationId:manifest.registrationId,name:'shared',args:{}}),/theme_tool_unavailable/);
   native.updateWindow(owner,false);
   assert.deepEqual(source(),[]);

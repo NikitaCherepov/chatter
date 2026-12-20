@@ -20,6 +20,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
   resetNativeWidgetSize: () => ipcRenderer.invoke('widgets:native-reset-size'),
   fitNativeWidgetContent: (size: { width?: number; height: number }) => ipcRenderer.invoke('widgets:native-fit-content', size),
   closeNativeWidget: () => ipcRenderer.invoke('widgets:native-close'),
+  sendWidgetNativeCommand: (token: string, command: import('./widget-native-tools-types').WidgetNativeCommand) =>
+    ipcRenderer.invoke('widgets:native-command', token, command),
+  onWidgetNativeEvent: (callback: (event: import('./widget-native-tools-types').WidgetNativeEvent) => void) =>
+    subscribe('widgets:native-event', callback),
   prepareEmbeddedWidget: (payload: unknown) => ipcRenderer.invoke('widgets:prepare-dom', payload),
   embeddedWidgetStorage: (token: string, request: unknown) => ipcRenderer.invoke('widgets:dom-storage', token, request),
   releaseEmbeddedWidget: (token: string) => ipcRenderer.invoke('widgets:release-dom', token),

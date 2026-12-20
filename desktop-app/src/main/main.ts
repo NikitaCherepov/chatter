@@ -30,6 +30,8 @@ import {ThemeToolHosts} from './theme-tool-hosts';
 import {TOOL_CATALOG} from './tool-surfaces-types';
 import { app, BrowserWindow, clipboard, desktopCapturer, dialog, ipcMain, Menu, Notification, powerMonitor, protocol, screen, session, shell, Tray, type OpenDialogOptions } from 'electron';
 import { normalRendererState, RendererRecovery } from './renderer-recovery';
+import { desktopUpdateSize } from './desktop-update-size';
+import { getAppCacheDir } from 'electron-updater/out/AppAdapter';
 import { autoUpdater, type UpdateInfo } from 'electron-updater';
 import { ThemeStorage } from './theme-storage';
 import {safeStorage} from 'electron';
@@ -520,7 +522,7 @@ const nativeWidgets = new NativeWidgetWindows({
 });
 
 function refreshNativeWidgetWindows(store: WidgetStore, drop?: Electron.Point & { id: string }) {
-  if (!nativeWidgetScope) return;
+  if (!nativeWidgetScope || process.platform !== 'win32') return;
   try {
     const snapshot = store.load(nativeWidgetScope);
     nativeWidgets.sync(nativeWidgetScope, snapshot, drop);
@@ -547,8 +549,9 @@ ipcMain.handle('widgets:sync-native', (event, scope: string | null) => {
   assertTrustedIpcSender(event);
   if (event.sender !== mainWindow?.webContents
     || (scope !== null && (typeof scope !== 'string' || !scope || scope.length > 1000))) throw Error('widget_scope_required');
-  if (process.platform !== 'win32') return;
+  if (nativeWidgetScope !== scope) widgetNativeTools.cancelAccount(nativeWidgetScope);
   nativeWidgetScope = scope;
+  if (process.platform !== 'win32') return;
   if (scope) refreshNativeWidgetWindows(widgetStore(event.sender));
   else {
     nativeWidgets.sync(null);
@@ -737,7 +740,10 @@ ipcMain.handle('widgets:prepare-dom', async (event, payload: any) => {
   return embeddedWidgets.prepareAsync(event.sender, { entry: profile.shell.entry, files: profile.shell.files, assets: profile.shell.assets }, storageId, { scope: payload.scope, instanceId: instance.id });
 });
 ipcMain.handle('widgets:native-command', (event, token: string, command: WidgetNativeCommand) => {
-  assertTrustedIpcSender(event);
+  if (nativeWidgets.owns(event.sender)) {
+    assertNativeWidgetSender(event);
+    if (command?.channel === 'appearance-shell:tool-place') return;
+  } else assertTrustedIpcSender(event);
   widgetNativeTools.message(event.sender, token, command);
 });
 ipcMain.handle('widgets:dom-storage', (event, token: string, request: any) => { assertWidgetRuntimeSender(event); return embeddedWidgets.storageRequest(event.sender, token, request); });
@@ -836,7 +842,7 @@ ipcMain.handle('theme-tools:request', (event, payload) => {
   const chatId = payload?.chatId;
   if (!Number.isSafeInteger(chatId) || chatId <= 0) throw Error('theme_tool_chat_required');
   const shell = interactivePreviews.customToolSource(event.sender, chatId);
-  const widgets = widgetNativeTools.sources(event.sender, chatId);
+  const widgets = nativeWidgetScope ? widgetNativeTools.sources(nativeWidgetScope, chatId) : [];
   return dispatchCustomTool(shell ? [shell, ...widgets] : widgets, chatId, payload);
 });
 ipcMain.handle('interactive-preview:speech-level', (event, id: string, sample: import('./appearance-shell-types').AppearanceSpeechLevel) => {
@@ -3141,6 +3147,9 @@ function createWindow() {
   ipcMain.handle('tts:configure-warmup', (event, settings: SpeechWarmupSettings) => {
     assertTrustedIpcSender(event);
     if (event.sender !== mainWindow?.webContents) throw Error('untrusted_ipc_sender');
+    if (settings?.engine === 'piper' && !speechModels.available('piper')) {
+      return warmup.configure({ ...settings, warmOnStartup: false });
+    }
     return warmup.configure(settings);
   });
   ipcMain.handle('tts:local-package-status', (event, id: unknown) => {
@@ -4258,11 +4267,6 @@ ipcMain.handle('security:clear-server', (event) => {
   return { reloadRequired: true };
 });
 
-function desktopUpdateSize(info: UpdateInfo) {
-  const file = info.files?.find(item => /\.exe$/i.test(item.url)) ?? info.files?.[0];
-  return file?.size ?? 0;
-}
-
 function setupGithubDesktopUpdater() {
   const enabled = app.isPackaged;
   const logPath = path.join(app.getPath('userData'), 'updater.log');
@@ -4271,6 +4275,18 @@ function setupGithubDesktopUpdater() {
     console.log(`[updater] ${message}`);
   };
 
+  const cache = path.join(getAppCacheDir(), 'chatter-desktop-updater');
+  const pending = new Map<string, Promise<{ size: number; estimatedSize?: number }>>();
+  function sizes(info: UpdateInfo) {
+    const existing = pending.get(info.version);
+    if (existing) return existing;
+    const result = desktopUpdateSize(info, app.getVersion(), cache, log)
+      .finally(() => pending.delete(info.version));
+    pending.set(info.version, result);
+    return result;
+  }
+  let transferred = 0;
+  let previousTotal = 0;
   autoUpdater.autoDownload = false;
   autoUpdater.autoInstallOnAppQuit = false;
 
@@ -4278,21 +4294,26 @@ function setupGithubDesktopUpdater() {
   autoUpdater.on('update-not-available', (info) => log(`up to date: ${info.version}`));
   autoUpdater.on('update-available', async (info) => {
     log(`update available: ${info.version}`);
-    const releaseNotes = await loadDesktopReleaseNotes(info.version, info.releaseNotes, log);
+    const [releaseNotes, download] = await Promise.all([loadDesktopReleaseNotes(info.version, info.releaseNotes, log), sizes(info)]);
     mainWindow?.webContents.send('update:available', {
       version: info.version,
       releaseNotes,
-      size: desktopUpdateSize(info),
+      ...download,
     });
   });
   autoUpdater.on('download-progress', (progress) => {
+    if (previousTotal !== progress.total) {
+      log(`download payload: ${progress.total} bytes (previous transfer: ${transferred} bytes)`);
+      previousTotal = progress.total;
+    }
+    transferred = progress.transferred;
     mainWindow?.webContents.send('update:progress', {
       percent: Math.round(progress.percent),
       transferred: progress.transferred,
       total: progress.total,
     });
   });
-  autoUpdater.on('update-downloaded', (info) => log(`update downloaded: ${info.version}`));
+  autoUpdater.on('update-downloaded', (info) => log(`update downloaded: ${info.version}, final transfer: ${previousTotal ? transferred + " bytes" : "cached or no progress reported"}`));
   autoUpdater.on('error', (error) => log(`error: ${error.message}`));
 
   ipcMain.handle('update:check', async (event) => {
@@ -4304,12 +4325,13 @@ function setupGithubDesktopUpdater() {
       if (!result?.updateInfo || result.updateInfo.version === app.getVersion()) {
         return { updateAvailable: false };
       }
-      const releaseNotes = await loadDesktopReleaseNotes(result.updateInfo.version, result.updateInfo.releaseNotes, log);
+      const info = result.updateInfo;
+      const [releaseNotes, download] = await Promise.all([loadDesktopReleaseNotes(info.version, info.releaseNotes, log), sizes(info)]);
       return {
         updateAvailable: true,
         version: result.updateInfo.version,
         releaseNotes,
-        size: desktopUpdateSize(result.updateInfo),
+        ...download,
       };
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -4323,6 +4345,7 @@ function setupGithubDesktopUpdater() {
     if (!enabled) return { error: 'updates_disabled' };
 
     try {
+      transferred = previousTotal = 0;
       await autoUpdater.downloadUpdate();
       return { success: true };
     } catch (error) {

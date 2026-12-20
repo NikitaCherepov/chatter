@@ -7,7 +7,12 @@
       "Practice moving your chats, resizing panes, detaching a chat and docking the browser alongside it. You can restore your layout at the end",
       "Fixed pane jitter when resizing the window",
       "Theme and shell downloads now show progress and indicate when files are being saved locally",
-      "Removed the 10-publication cap for themes and shells. Archive size and storage limits still apply"
+      "Removed the 10-publication cap for themes and shells. Archive size and storage limits still apply",
+      "The assistant can control visible widgets, including desktop widgets, from any regular chat",
+      "The prompt generator shows the default model and picks up changes immediately",
+      "The update window now shows the estimated download separately from the installer size",
+      "Kitten Nano is now the built-in default voice engine. On Windows, download Piper separately in Voice settings",
+      "Fixed speech synthesis in Piper"
     ],
     "cs": [
       "Rozhraní mohou ukládat dialogy postav s AI na pozadí a pokračovat v nich s využitím předchozích zpráv",
@@ -16,7 +21,12 @@
       "V praktické lekci si vyzkoušíte přesouvání chatů, změnu velikosti panelů, otevření chatu v samostatném okně a umístění prohlížeče vedle chatu. Na konci můžete obnovit původní rozložení",
       "Opravili jsme chvění panelů při změně velikosti okna",
       "Při stahování motivů a rozhraní nyní vidíte průběh stahování i ukládání do zařízení",
-      "Zrušili jsme limit 10 publikací motivů a rozhraní. Limity velikosti archivu a kapacity úložiště zůstávají"
+      "Zrušili jsme limit 10 publikací motivů a rozhraní. Limity velikosti archivu a kapacity úložiště zůstávají",
+      "Asistent může z běžných chatů ovládat viditelné widgety i na ploše",
+      "Generátor promptů zobrazuje výchozí model a ihned reaguje na jeho změnu",
+      "Okno aktualizace rozlišuje odhad velikosti stahování a velikost instalátoru",
+      "Výchozím hlasovým modulem je nyní vestavěný Kitten Nano. Ve Windows lze Piper stáhnout v nastavení hlasu",
+      "Opravili jsme syntézu řeči v Piperu"
     ],
     "de": [
       "Oberflächen können Hintergrundchats von KI-Figuren speichern und mit dem bisherigen Gesprächsverlauf fortsetzen",
@@ -25,7 +35,12 @@
       "Üben Sie mit Ihren Chats, wie Sie Bereiche verschieben und skalieren, Chats in eigene Fenster auslagern und den Browser daneben andocken. Anschließend können Sie das alte Layout wiederherstellen",
       "Das Zittern der Bereiche beim Ändern der Fenstergröße wurde behoben",
       "Beim Herunterladen von Designs und Oberflächen sehen Sie den Fortschritt und erfahren, wann die Dateien lokal gespeichert werden",
-      "Die Grenze von 10 Veröffentlichungen für Designs und Oberflächen entfällt. Die Limits für Archivgröße und Speicherplatz bleiben bestehen"
+      "Die Grenze von 10 Veröffentlichungen für Designs und Oberflächen entfällt. Die Limits für Archivgröße und Speicherplatz bleiben bestehen",
+      "Der Assistent kann sichtbare Widgets einschließlich Desktop-Widgets aus jedem normalen Chat steuern",
+      "Der Prompt-Generator zeigt das Standardmodell an und übernimmt Änderungen sofort",
+      "Das Updatefenster zeigt die geschätzte Downloadgröße getrennt von der Größe des Installationsprogramms an",
+      "Kitten Nano ist jetzt als Standard für die Sprachausgabe integriert. Unter Windows lässt sich Piper in den Spracheinstellungen separat herunterladen",
+      "Sprachausgabe mit Piper korrigiert"
     ],
     "es": [
       "Las interfaces pueden guardar chats en segundo plano de personajes de IA y retomarlos con los mensajes anteriores como contexto",
@@ -34,7 +49,12 @@
       "Practica cómo mover tus chats, cambiar el tamaño de los paneles, abrir un chat en otra ventana y acoplar el navegador a su lado. Al final puedes recuperar la distribución anterior",
       "Se corrigió el temblor de los paneles al cambiar el tamaño de la ventana",
       "Las descargas de temas e interfaces muestran el progreso y avisan cuando se guardan los archivos en el dispositivo",
-      "Se eliminó el límite de 10 publicaciones de temas e interfaces. Se mantienen los límites de tamaño del archivo comprimido y de almacenamiento"
+      "Se eliminó el límite de 10 publicaciones de temas e interfaces. Se mantienen los límites de tamaño del archivo comprimido y de almacenamiento",
+      "El asistente puede controlar los widgets visibles, incluidos los del escritorio, desde cualquier chat normal",
+      "El generador de prompts muestra el modelo predeterminado y aplica los cambios al instante",
+      "La ventana de actualización distingue la descarga estimada del tamaño del instalador",
+      "Kitten Nano es el motor de voz predeterminado integrado. En Windows puedes descargar Piper por separado en los ajustes de voz",
+      "Corregimos la síntesis de voz en Piper"
     ],
     "fr": [
       "Les interfaces peuvent enregistrer les chats en arrière-plan des personnages IA et les reprendre en tenant compte des messages précédents",
@@ -43,7 +63,12 @@
       "Entraînez-vous à déplacer vos chats, à redimensionner les panneaux, à détacher un chat et à placer le navigateur à côté. Vous pourrez ensuite rétablir la disposition initiale",
       "Correction du tremblement des panneaux lors du redimensionnement de la fenêtre",
       "Le téléchargement des thèmes et interfaces affiche sa progression et indique quand les fichiers sont enregistrés sur l’appareil",
-      "La limite de 10 publications de thèmes et d’interfaces est levée. Les limites de taille des archives et de stockage restent en vigueur"
+      "La limite de 10 publications de thèmes et d’interfaces est levée. Les limites de taille des archives et de stockage restent en vigueur",
+      "L’assistant peut contrôler les widgets visibles, y compris ceux du bureau, depuis toute discussion classique",
+      "Le générateur de prompts affiche le modèle par défaut et tient immédiatement compte des changements",
+      "La fenêtre de mise à jour distingue le volume estimé du téléchargement de la taille du programme d’installation",
+      "Kitten Nano est intégré par défaut pour la synthèse vocale. Sous Windows, Piper se télécharge séparément dans les paramètres vocaux",
+      "Correction de la synthèse vocale avec Piper"
     ],
     "it": [
       "Le interfacce possono salvare le chat in background dei personaggi IA e riprenderle tenendo conto dei messaggi precedenti",
@@ -52,7 +77,12 @@
       "Prova a spostare le tue chat, ridimensionare i pannelli, aprire una chat in una finestra separata e affiancarle il browser. Alla fine puoi ripristinare la disposizione precedente",
       "Risolto il tremolio dei pannelli durante il ridimensionamento della finestra",
       "Ora puoi vedere l’avanzamento del download di temi e interfacce e quando i file vengono salvati sul dispositivo",
-      "Rimosso il limite di 10 pubblicazioni per temi e interfacce. Restano i limiti per le dimensioni degli archivi e lo spazio di archiviazione"
+      "Rimosso il limite di 10 pubblicazioni per temi e interfacce. Restano i limiti per le dimensioni degli archivi e lo spazio di archiviazione",
+      "L’assistente può controllare i widget visibili, inclusi quelli sul desktop, da qualsiasi chat normale",
+      "Il generatore di prompt mostra il modello predefinito e recepisce subito le modifiche",
+      "La finestra di aggiornamento distingue la dimensione stimata del download da quella del programma di installazione",
+      "Kitten Nano è il nuovo motore vocale integrato e predefinito. Su Windows puoi scaricare Piper separatamente nelle impostazioni vocali",
+      "Corretta la sintesi vocale con Piper"
     ],
     "ja": [
       "シェルでAIキャラクターのバックグラウンド対話を保存し、過去のメッセージを踏まえて再開できるようになりました",
@@ -61,7 +91,12 @@
       "実際のチャットを使って、移動やパネルのサイズ変更、別ウィンドウへの切り離し、ブラウザーの横並び配置を練習できます。終了後は元のレイアウトに戻せます",
       "ウィンドウのサイズ変更時にパネルが揺れる問題を修正しました",
       "テーマやシェルのダウンロードの進み具合と端末への保存状況が表示されます",
-      "テーマとシェルの公開数の上限（10件）を撤廃しました。アーカイブのサイズとストレージ容量の制限は引き続き適用されます"
+      "テーマとシェルの公開数の上限（10件）を撤廃しました。アーカイブのサイズとストレージ容量の制限は引き続き適用されます",
+      "通常のチャットからデスクトップ上を含む表示中のウィジェットを操作できるようになりました",
+      "プロンプト生成画面に既定のモデルを表示し、変更をすぐに反映します",
+      "更新画面でダウンロードの推定サイズとインストーラーのサイズを分けて表示します",
+      "標準の読み上げエンジンとして Kitten Nano を内蔵しました。Windows では音声設定から Piper を別途ダウンロードできます",
+      "Piper の読み上げの問題を修正しました"
     ],
     "ko": [
       "셸에서 AI 캐릭터의 백그라운드 대화를 저장하고 이전 메시지를 바탕으로 대화를 이어갈 수 있습니다",
@@ -70,7 +105,12 @@
       "내 채팅으로 이동, 패널 크기 조절, 별도 창으로 분리, 브라우저를 옆에 배치하는 방법을 연습할 수 있습니다. 마치면 원래 배치로 돌아갈 수 있습니다",
       "창 크기를 조절할 때 패널이 떨리는 문제를 수정했습니다",
       "테마와 셸을 다운로드할 때 진행 상황과 기기에 저장 중인지 여부가 표시됩니다",
-      "테마와 셸의 게시 수 제한인 10개를 없앴습니다. 압축 파일 크기와 저장 공간 제한은 유지됩니다"
+      "테마와 셸의 게시 수 제한인 10개를 없앴습니다. 압축 파일 크기와 저장 공간 제한은 유지됩니다",
+      "일반 채팅 어디에서나 데스크톱 위젯을 포함해 화면에 보이는 위젯을 제어할 수 있습니다",
+      "프롬프트 생성기에 기본 모델이 표시되며 변경 사항이 즉시 반영됩니다",
+      "업데이트 창에서 예상 다운로드 크기와 설치 파일 크기를 구분해 표시합니다",
+      "기본 음성 합성 엔진으로 Kitten Nano를 내장했습니다. Windows에서는 음성 설정에서 Piper를 별도로 다운로드할 수 있습니다",
+      "Piper 음성 합성 문제를 수정했습니다"
     ],
     "pl": [
       "Interfejsy mogą zapisywać rozmowy postaci AI w tle i wznawiać je z uwzględnieniem wcześniejszych wiadomości",
@@ -79,7 +119,12 @@
       "Przećwicz na swoich czatach przesuwanie i zmianę rozmiaru paneli, odłączanie czatu do osobnego okna i dokowanie obok przeglądarki. Na koniec możesz przywrócić poprzedni układ",
       "Usunięto drgania paneli przy zmianie rozmiaru okna",
       "Podczas pobierania motywów i interfejsów widać postęp pobierania i moment zapisu na urządzeniu",
-      "Zniesiono limit 10 publikacji motywów i interfejsów. Nadal obowiązują limity rozmiaru archiwum i miejsca na dane"
+      "Zniesiono limit 10 publikacji motywów i interfejsów. Nadal obowiązują limity rozmiaru archiwum i miejsca na dane",
+      "Asystent może sterować widocznymi widżetami, także na pulpicie, z każdego zwykłego czatu",
+      "Generator promptów pokazuje domyślny model i od razu uwzględnia jego zmianę",
+      "Okno aktualizacji pokazuje osobno szacowany rozmiar pobierania i rozmiar instalatora",
+      "Kitten Nano jest teraz wbudowanym domyślnym silnikiem mowy. W systemie Windows można pobrać Piper osobno w ustawieniach głosu",
+      "Naprawiono syntezę mowy w Piper"
     ],
     "pt-BR": [
       "As interfaces podem salvar conversas em segundo plano de personagens de IA e retomá-las com o contexto das mensagens anteriores",
@@ -88,16 +133,26 @@
       "Pratique como mover suas conversas, redimensionar painéis, abrir uma conversa em outra janela e encaixar o navegador ao lado. Ao final, você pode restaurar o layout anterior",
       "Corrigida a tremulação dos painéis ao redimensionar a janela",
       "Agora você pode acompanhar o progresso do download de temas e interfaces e ver quando os arquivos estão sendo salvos no dispositivo",
-      "Removido o limite de 10 publicações de temas e interfaces. Os limites de tamanho do arquivo compactado e de armazenamento continuam valendo"
+      "Removido o limite de 10 publicações de temas e interfaces. Os limites de tamanho do arquivo compactado e de armazenamento continuam valendo",
+      "O assistente pode controlar widgets visíveis, inclusive os da área de trabalho, em qualquer conversa comum",
+      "O gerador de prompts mostra o modelo padrão e aplica as mudanças imediatamente",
+      "A janela de atualização separa o tamanho estimado do download do tamanho do instalador",
+      "Kitten Nano é o novo mecanismo de voz padrão integrado. No Windows, você pode baixar o Piper separadamente nas configurações de voz",
+      "Corrigimos a síntese de fala no Piper"
     ],
     "ru": [
       "Оболочки теперь могут сохранять фоновые диалоги ИИ-персонажей и продолжать их с учётом прошлых сообщений",
       "В настройках появился раздел «Фоновые диалоги». Здесь можно просмотреть переписку и расход токенов, очистить историю или удалить диалог",
       "Если у активной оболочки или видимых виджетов есть свои инструменты, Chatter подскажет об этом боту в основном чате",
       "В новом практическом уроке можно перетаскивать свои чаты, менять размеры панелей, выносить чат в отдельное окно и размещать браузер рядом. В конце можно вернуть прежнюю раскладку",
-      "Исправили дрожание панелей при изменении размеров окна",
+      "Панели больше не дрожат при изменении размера окна",
       "При скачивании тем и оболочек с сервера теперь видно, сколько уже загружено и когда файлы сохраняются на устройстве",
-      "Сняли ограничение в 10 публикаций для тем и оболочек. Лимиты на размер архива и общий объём хранилища остались"
+      "Снято ограничение в 10 публикаций для тем и оболочек. Лимиты на размер архива и общий объём хранилища сохранены",
+      "Бот может управлять видимыми виджетами из любого обычного чата, в том числе виджетами на рабочем столе",
+      "Генератор промптов показывает текущую модель по умолчанию и сразу учитывает её смену",
+      "В окне обновления отдельно указаны размер установщика и примерный объём загрузки",
+      "Для озвучки по умолчанию используется встроенная модель Kitten Nano. В Windows Piper доступен для скачивания в настройках голоса",
+      "Исправлена озвучка в Piper"
     ],
     "tr": [
       "Arayüzler artık yapay zekâ karakterlerinin arka plan sohbetlerini kaydedip önceki mesajları dikkate alarak sürdürebiliyor",
@@ -106,7 +161,12 @@
       "Kendi sohbetlerinizi taşımayı, panelleri yeniden boyutlandırmayı, sohbeti ayrı bir pencereye almayı ve tarayıcıyı yanına yerleştirmeyi deneyin. Sonunda eski düzene dönebilirsiniz",
       "Pencere boyutu değişirken panellerin titremesi düzeltildi",
       "Tema ve arayüzleri indirirken indirme ilerlemesini ve dosyaların cihaza kaydedildiğini görebilirsiniz",
-      "Tema ve arayüzler için 10 yayın sınırı kaldırıldı. Arşiv boyutu ve depolama sınırları devam ediyor"
+      "Tema ve arayüzler için 10 yayın sınırı kaldırıldı. Arşiv boyutu ve depolama sınırları devam ediyor",
+      "Asistan artık masaüstündekiler dahil görünür widget’ları her normal sohbetten yönetebilir",
+      "İstem oluşturucu varsayılan modeli gösterir ve değişiklikleri hemen uygular",
+      "Güncelleme penceresi tahmini indirme boyutunu ve kurulum dosyasının boyutunu ayrı gösterir",
+      "Kitten Nano artık yerleşik varsayılan ses motoru. Windows’ta Piper’ı ses ayarlarından ayrıca indirebilirsiniz",
+      "Piper’daki seslendirme sorunu düzeltildi"
     ],
     "zh-CN": [
       "外壳现在可以保存 AI 角色的后台对话，并结合之前的消息继续交流",
@@ -115,7 +175,12 @@
       "使用自己的聊天练习移动窗口、调整面板大小、将聊天移到独立窗口以及将浏览器停靠在旁边。练习结束后可以恢复原来的布局",
       "修复了调整窗口大小时面板抖动的问题",
       "下载主题和外壳时，现在可以查看下载进度和本地保存状态",
-      "取消了主题和外壳最多发布 10 项的限制。压缩包大小和存储空间仍有限制"
+      "取消了主题和外壳最多发布 10 项的限制。压缩包大小和存储空间仍有限制",
+      "助手可以在任何普通聊天中控制可见的小组件，包括桌面小组件",
+      "提示词生成器会显示默认模型，并立即应用模型变更",
+      "更新窗口分别显示预计下载大小和安装包大小",
+      "内置 Kitten Nano 作为默认语音合成引擎。Windows 用户可在语音设置中单独下载 Piper",
+      "修复了 Piper 的语音合成问题"
     ]
   }
 }

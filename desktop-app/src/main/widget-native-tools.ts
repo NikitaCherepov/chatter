@@ -11,6 +11,7 @@ type Entry = {
   owner: WebContents;
   token: string;
   accountScope: string;
+  published: boolean;
   instanceId: string;
   windowVisible: boolean;
   revision: number;
@@ -33,8 +34,8 @@ export class WidgetNativeTools {
 
   constructor(private hosts: ThemeToolHosts) {}
 
-  attach(owner: WebContents, token: string, windowVisible: boolean, identity: { scope: string; instanceId: string }) {
-    this.entries.set(token, { owner, token, windowVisible, revision: 0, placements: new Map(), accountScope: identity.scope, instanceId: identity.instanceId });
+  attach(owner: WebContents, token: string, windowVisible: boolean, identity: { scope: string; instanceId: string }, published = true) {
+    this.entries.set(token, { owner, token, windowVisible, published, revision: 0, placements: new Map(), accountScope: identity.scope, instanceId: identity.instanceId });
   }
 
   updateWindow(owner: WebContents, visible: boolean) {
@@ -160,10 +161,16 @@ export class WidgetNativeTools {
     }
   }
 
-  sources(owner: WebContents, chatId: number): CustomToolSource[] {
+  cancelAccount(scope: string | null) {
+    for (const entry of this.entries.values())
+      if (entry.accountScope === scope) this.cancelCalls(entry);
+  }
+
+  // Widgets belong to the account. The caller supplies the chat for this invocation.
+  sources(scope: string, chatId: number): CustomToolSource[] {
     return [...this.entries.values()].flatMap(entry => {
       const registration = entry.registration;
-      if (entry.owner !== owner || !registration || !this.isVisible(entry) || entry.context?.chatId !== chatId)
+      if (entry.accountScope !== scope || !entry.published || !registration || !this.isVisible(entry))
         return [];
       const revision = entry.revision;
       return [{
@@ -176,7 +183,7 @@ export class WidgetNativeTools {
 
   private call(entry: Entry, revision: number, registrationId: string, chatId: number, name: string, args: Record<string, unknown>) {
     if (this.entries.get(entry.token) !== entry || entry.revision !== revision || !this.isVisible(entry)
-      || entry.context?.chatId !== chatId || entry.registration?.registrationId !== registrationId)
+      || entry.registration?.registrationId !== registrationId)
       throw Error('theme_tool_scope_changed');
     if (this.pending.size >= 16) throw Error('theme_tools_busy');
     return new Promise<unknown>((resolve, reject) => {

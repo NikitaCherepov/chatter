@@ -1,6 +1,6 @@
 {
   "name": "chatter-desktop",
-  "version": "3.0.1",
+  "version": "3.0.2",
   "license": "AGPL-3.0-only",
   "private": true,
   "main": "dist/main/main.js",
@@ -127,12 +127,13 @@
           "!ggml-small.bin",
           "!whisper-small/**/*",
           "!gigaam-multilingual-v2/**/*",
-          "!kitten-tts-2-*/**/*",
+          "!kitten-tts-2-mini-*/**/*",
+          "!kitten-tts-2-pico-*/**/*",
           "!.gigaam-*/**/*",
           "!vosk.tar.gz",
           "!vosk-model-small-ru/**/*",
-          "!piper-voices/denis/**/*",
-          "!piper-voices/dmitri/**/*"
+          "!piper/**/*",
+          "!piper-voices/**/*"
         ]
       },
       {

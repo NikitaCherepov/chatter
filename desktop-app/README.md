@@ -118,7 +118,8 @@ Bot message voiceover — three models, unified state, smooth transitions.
 
 | Model | Engine | Voices |
 |---|---|---|
-| **Piper** (default) | Local `piper.exe` via IPC → WAV → Web Audio API | Discovered from installed `.onnx.json` files; the default build uses Ruslan and Irina (ru), HFC Male and HFC Female (en-US) |
+| **Kitten Nano** (default) | Local ONNX model bundled with Chatter | 4 Russian and 10 English voices. Sergei is selected by default. |
+| **Piper** (Windows) | Optional local download in Settings → Voice | Ruslan and Irina (Russian), HFC Male and HFC Female (English) |
 | **Built-in (Chromium)** | `window.speechSynthesis` — Windows system voices | All OS voices |
 | **Cartesia (cloud)** | Backend proxy → Cartesia.ai API → MP3 → Web Audio API | All available provider voices, with language and voice-character filters |
 
@@ -129,9 +130,8 @@ Renderer (tts.ts)          Main (main.ts)          FileSystem / Server
 ─────────────────          ──────────────          ────────────────────
 ttsSpeak(msgId, text, audio)
   │
-  ├─ Piper? ──► IPC tts:generate ──► spawn piper.exe ──► models/piper-voices/*/
-  │              (text)              -m model.onnx -f out.wav
-  │                                  ◄── WAV buffer ──── temp file
+  ├─ Local? ──► IPC tts:local-pull ──► Kitten, Piper or Chimera
+  │             ◄── PCM audio blocks
   │
   ├─ Cartesia? ► audio.url exists? ──► GET /api/v1/audio/xxx.mp3 ──► playBuffer()
   │              no? ──► POST /api/v1/tts/generate ──► server → Cartesia API
@@ -158,18 +158,11 @@ AudioManager (Web Audio API)
 - **Generation ticket** — `ttsStop()` invalidates in-flight IPC requests, buffer is discarded
 - **Settings** — model + voice + volume (0–1) in `localStorage` (`chatter_tts_settings`)
 
-### Piper Resources
+### Local voice models
 
-Dev: `models/piper/piper.exe` + `models/piper-voices/<voice>/*.onnx`
-Packaged: `resources/models/piper/` + `resources/models/piper-voices/`
+The desktop build downloads and verifies Kitten Nano alongside GigaAM. The default voices work offline on first launch.
 
-Install the default Russian and English voice models before building:
-
-```powershell
-npm run voices:download
-```
-
-Piper voices are discovered dynamically from their `.onnx.json` metadata. The default packaged build includes Ruslan and Irina for Russian plus HFC Male and HFC Female for English; the legacy Denis and Dmitri models are excluded to keep its size down.
+On Windows, open Settings → Voice, select Piper and download its runtime and four voices (275 MB). Chatter stores the package in the user profile under `speech-models`. If Piper was already selected before the update, Kitten Nano reads aloud until the download finishes. The saved Piper voice then resumes automatically.
 
 ## Architecture
 
@@ -207,7 +200,7 @@ src/
     └── lib/
         ├── api.ts         # API + WebSocket streaming (SSE fallback)
         ├── auth.tsx       # Auth context + WS lifecycle
-        ├── tts.ts         # TTS service (Piper + Chromium SpeechSynthesis + Cartesia)
+        ├── tts.ts         # TTS service (Kitten + Piper + Chimera + Chromium SpeechSynthesis + Cartesia)
         ├── audioManager.ts # Web Audio API player with fade-in/out
         └── tools.ts       # Tools panel state + desktop_action router
 ```

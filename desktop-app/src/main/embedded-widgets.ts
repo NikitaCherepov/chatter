@@ -176,7 +176,7 @@ export class EmbeddedWidgets {
       storage,
     };
     this.entries.set(token, entry);
-    if (nativeToken && identity) this.nativeTools?.attach(owner, nativeToken, this.visibility.get(owner) ?? true, identity);
+    if (nativeToken && identity) this.nativeTools?.attach(owner, nativeToken, this.visibility.get(owner) ?? true, identity, storage === this.storage);
     if (storageId)
       entry.unsubscribe = storage.subscribe(storageId, (snapshot) => {
         if (!owner.isDestroyed())

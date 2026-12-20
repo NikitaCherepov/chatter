@@ -517,7 +517,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.invoke('update:install'),
 
   // Listen for auto-check result on startup
-  onUpdateAvailable: (callback: (info: { version: string; releaseNotes: string; size: number }) => void) => {
+  onUpdateAvailable: (callback: (info: { version: string; releaseNotes: string; size: number; estimatedSize?: number }) => void) => {
     const handler = (_event: Electron.IpcRendererEvent, info: unknown) => callback(info as any);
     ipcRenderer.on('update:available', handler);
     return () => ipcRenderer.removeListener('update:available', handler);

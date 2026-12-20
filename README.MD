@@ -146,7 +146,7 @@ You can always see if someone has shared your key, and you can revoke it at any 
     ![Chatter voice activation and UI control](docs/assets/chatter-voice-activation.gif)
 
  3. Built into the Desktop app:
-    - local Piper model for TTS;
+    - bundled Kitten Nano for TTS, with optional Piper on Windows;
     - native Chrome TTS model;
     - [Cartesia](https://www.cartesia.ai/) integration.
  4. Execute commands on the PC, as well as edit and read files. It can be used as a CLI.
