@@ -1,6 +1,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
+import { CUSTOM_TOOL_GUIDANCE } from './theme-custom-tools-documentation';
 import { LocalAppearanceStore } from './local-appearance';
 import { newAppearance, type AppearanceProfile } from './appearance-schema';
 import { isDeepStrictEqual } from 'node:util';
@@ -480,6 +481,8 @@ export class WidgetStore {
 
 Write the widget's React content in .drafts/<id>. Call suggest_widget({id}) when a draft is ready for user preview and application. New projects can also be added from Settings → Widgets. Installed projects use the shared @chatter/ui SDK and scope their CSS to the widget. Chatter supplies placement, sizing, dragging and removal. Widget code owns its content, navigation and any expand/collapse action inside that content. Widget code runs as trusted local application code.
 
+${CUSTOM_TOOL_GUIDANCE}
+
 ## Pick the behavior the user asked for
 
 - Read account data with useToolResource. Use refresh() for a manual reread, intervalMs for polling, or live:true when the server publishes changes for that resource. Use scope:'chat' for operations that belong to the current conversation.
@@ -586,7 +589,7 @@ For a d20 indicator, use useDice() from @chatter/ui for enabled/value/status/rol
 
 For a speech indicator, read useSpeech().status and useSpeechLevel(messageId?) from @chatter/ui. Desktop, taskbar and tray widgets follow the current conversation in the main Chatter window. Render a resting state for null, including with a system voice that provides no audio samples. A silent sample can be zero. Pause, resume and stop are available in the main Chatter window. See [chat SDK](docs/chat-sdk.md).
 
-Register tools the model can call with useThemeTools. See [custom tools](docs/custom-tools.md). Place an existing native tool in the widget with ToolViewport. See [native tool surfaces](docs/tool-surfaces.md). For widget-local sound or music, use useThemeAudio with project assets and the app's shared effect preferences. See [effects and audio](docs/effects.md).
+To expose an action to the main chat, use useThemeTools. See [custom tools](docs/custom-tools.md). Place an existing native tool in the widget with ToolViewport. See [native tool surfaces](docs/tool-surfaces.md). For widget-local sound or music, use useThemeAudio with project assets and the app's shared effect preferences. See [effects and audio](docs/effects.md).
 
 ### Direct tools and local state
 

@@ -1,6 +1,6 @@
 import {THEME_NOTIFICATIONS_GUIDE} from './theme-notifications-documentation';
 import {DESKTOP_SESSIONS_GUIDE} from './theme-desktop-sessions-documentation';
-import {CUSTOM_TOOLS_GUIDE} from './theme-custom-tools-documentation';
+import {CUSTOM_TOOLS_GUIDE, CUSTOM_TOOL_GUIDANCE} from './theme-custom-tools-documentation';
 import {THEME_ROOMS_GUIDE} from './theme-room-documentation';
 import {TOOL_SURFACES_GUIDE} from './theme-tool-surfaces-documentation';
 import {SETTINGS_INTEGRATION_GUIDES} from './theme-settings-integrations-documentation';
@@ -87,6 +87,8 @@ ${WORKSPACE_FILES}
 4. Use shell:{version:1,language:"tsx",scope:"workspace",entry:"App.tsx"} or language:"html",entry:"index.html". Keep sources beside theme.json. Omit source, sourceFile, files and assets from the manifest.
 5. Update README.md with controls, files and limitations. See docs/theme-files.md.
 6. suggest_shell({id,checkOnly:true}) validates. suggest_shell({id}) offers a live preview. Only the user applies changes. Cancel keeps the draft. Publishing is a separate manual action.
+
+${CUSTOM_TOOL_GUIDANCE}
 
 ## SDK shortcuts
 

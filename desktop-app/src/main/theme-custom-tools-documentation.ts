@@ -1,4 +1,11 @@
+export const CUSTOM_TOOL_GUIDANCE = `When creating or updating a shell or widget, consider which actions would be useful from the main chat via custom tools (useThemeTools).
+If useful, suggest a concrete example in the user's language. Otherwise, briefly mention once that chat controls can be added.
+If the request neither asks for nor clearly implies chat control, tell the user which actions you propose to expose BEFORE implementing them. A suggestion alone is not a request to add them.
+If chat controls are already available, tell the user what they can do and give a working example. Distinguish available commands from ideas.`;
+
 export const CUSTOM_TOOLS_GUIDE = `# Custom tools from shells and widgets
+
+${CUSTOM_TOOL_GUIDANCE}
 
 Import useThemeTools and ThemeTool from @chatter/ui. Call the hook once in the mounted root of your shell or widget.
 It registers an array of {name,description,parameters,execute}. parameters is an object JSON Schema;
