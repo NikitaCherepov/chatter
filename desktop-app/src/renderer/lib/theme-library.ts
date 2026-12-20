@@ -23,7 +23,7 @@ export type ServerTheme = Link & {
 export type ThemePage = {
   items: ServerTheme[]; more: boolean;
   usage: { bytes: number; publications: number };
-  limits: { bytes: number; archive: number; publications: number };
+  limits: { bytes: number; archive: number };
 };
 export const themeEndpoint = '/api/v1/themes';
 type Installed = Link & { hash?: string };
@@ -49,6 +49,26 @@ export function themeLibraryError(error: Error, t: TFunction) {
       ? 'transfer_interrupted' : error.message;
   return /^Additional library downloads (are|were) disabled/.test(code) ? t('themePackages.enableHint')
     : t('appearance.library.errors.' + code, { defaultValue: t('appearance.errors.' + code, { defaultValue: t('appearance.failed') }) });
+}
+
+async function downloadBundle(response: Response, progress: Submission['progress']) {
+  const total = Number(response.headers.get('content-length'));
+  if (!progress || !response.body || !total || response.headers.has('content-encoding'))
+    return new Uint8Array(await response.arrayBuffer());
+
+  let sent = 0, last = 0;
+  const stream = response.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, controller) {
+      controller.enqueue(chunk);
+      sent += chunk.byteLength;
+      const now = performance.now();
+      if (sent >= total || now - last >= 100) {
+        progress.set({ sent, total });
+        last = now;
+      }
+    },
+  }));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 
 function isUpload(operation: Operation) {
@@ -170,7 +190,7 @@ export function useThemeLibrary(
           return;
         }
         const response = await apiFetchResponse(themeEndpoint + '/' + version, {}, current);
-        const data = new Uint8Array(await response.arrayBuffer());
+        const data = await downloadBundle(response, operation.progress);
         if (!current()) return;
         const profile: AppearanceProfile = await localAppearance('library-bundle', { data, id: theme.id });
         if (!current()) return;
@@ -218,7 +238,7 @@ export function useThemeLibrary(
       } else if (operation.kind === 'add') {
         const { id, version, mine } = operation.theme;
         const response = await apiFetchResponse(themeEndpoint + '/' + version, {}, current);
-        const data = new Uint8Array(await response.arrayBuffer());
+        const data = await downloadBundle(response, operation.progress);
         if (!current()) return;
         const profile: AppearanceProfile = await localAppearance('library-bundle', { data, id: crypto.randomUUID() });
         if (!current()) return;
@@ -239,7 +259,7 @@ export function useThemeLibrary(
       }
     },
     onSettled: (_, error, op) => {
-      if (error && isUpload(op))
+      if (error && op.progress)
         toast.error(op.theme.name, { description: themeLibraryError(error, t) });
       if (op.kind !== 'pull' || error) void client.invalidateQueries({ queryKey: scope });
     },
@@ -249,20 +269,23 @@ export function useThemeLibrary(
   const busy = Boolean(running);
   return {
     view, scope, pending, confirm, busy, error: mutation.error,
-    upload: running?.progress ? { id: running.theme.id, progress: running.progress } : null,
+    transfer: running?.progress ? {
+      id: running.theme.id, progress: running.progress,
+      version: running.kind === 'pull' ? running.version : running.kind === 'add' ? running.theme.version : null,
+    } : null,
     switchView(next: ThemeView) { mutation.reset(); setView(next); },
-    add(theme: ServerTheme) { if (!busy) mutation.mutate({ kind: 'add', theme }); },
+    add(theme: ServerTheme) { if (!busy) mutation.mutate({ kind: 'add', theme, progress: createChatAtom<Transfer>(null) }); },
     resume(theme: Local) { if (!busy) mutation.mutate({ kind: 'resume', theme }); },
     submit(copyName?: string) {
       if (!pending || busy) return;
       confirm(null);
       if (isUpload(pending)) mutation.mutate({ ...pending, progress: createChatAtom<Transfer>(null) });
-      else mutation.mutate(pending.kind === 'pull' ? { ...pending, copyName } : pending);
+      else mutation.mutate(pending.kind === 'pull' ? { ...pending, copyName, progress: createChatAtom<Transfer>(null) } : pending);
     },
     linked: (id: string) => links.has(id),
     active: (id: string) => workspace?.activeId === id,
     pull(theme: Local, version: string) {
-      if (!busy) mutation.mutate({ kind: 'pull', theme, version });
+      if (!busy) mutation.mutate({ kind: 'pull', theme, version, progress: createChatAtom<Transfer>(null) });
     },
     updateFor(profile: AppearanceProfile) {
       if (versions.isFetching || versions.isError) return;

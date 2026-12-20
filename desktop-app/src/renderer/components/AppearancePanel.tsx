@@ -38,7 +38,7 @@ import Slider from './Slider';
 import { AppearanceShellEditor } from './AppearanceShellEditor';
 import { ThemeCover, useWarmThemeCovers } from './ThemeCover';
 import { SegmentedControl } from './SegmentedControl';
-import { ThemeLibrary, ThemeUploadProgress } from './ThemeLibrary';
+import { ThemeLibrary, ThemeTransferProgress } from './ThemeLibrary';
 import { useDraftStatus, useThemeLibrary, type ThemeView } from '../lib/theme-library';
 import { VirtualRow } from './VirtualRows';
 import { validateAppearanceCode as validateShell } from '../lib/appearance-validation';
@@ -845,7 +845,7 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
                 {t(library.active(profile.id) ? 'appearance.library.pullActive' : 'appearance.library.pull')}
               </button>
             </div>}
-            {library.upload?.id === profile.id ? <ThemeUploadProgress {...library.upload} /> : <div className={s.actions}>
+            {library.transfer?.id === profile.id ? <ThemeTransferProgress {...library.transfer} /> : <div className={s.actions}>
               {applyControl(profile.id)}
               <button className={a.cancelBtn} disabled={query.saving || library.busy} onClick={() => open(profile, true)}>
                 {t('appearance.edit')}

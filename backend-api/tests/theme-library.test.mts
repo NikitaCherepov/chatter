@@ -176,8 +176,8 @@ try {
     await a('/' + item.version, 'PATCH', true);
   }
   const extra = await a('', 'POST', next);
-  assert.equal((await a('/' + extra.version, 'PATCH', true, 409)).error, 'theme_public_limit');
-  assert.equal((await b('?scope=catalog')).items.length, 10);
+  await a('/' + extra.version, 'PATCH', true);
+  assert.equal((await b('?scope=catalog')).items.length, 11);
   db.prepare('DELETE FROM users WHERE id = ?').run(10);
   assert.equal(db.prepare('SELECT COUNT(*) FROM theme_versions').pluck().get(), 0);
   console.log('Theme library: private access, publish, replace, revoke, quotas and cleanup passed');

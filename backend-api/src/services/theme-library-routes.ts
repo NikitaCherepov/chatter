@@ -10,7 +10,7 @@ export function registerThemeLibraryRoutes(app: ReturnType<typeof express>, acco
     } catch (error: any) {
       const status = new Map([
         ['theme_oversize', 413], ['theme_invalid', 400], ['theme_quota', 409],
-        ['theme_public_limit', 409], ['theme_missing', 404], ['theme_changed', 409],
+        ['theme_missing', 404], ['theme_changed', 409],
       ]).get(error?.message);
       if (!status) console.error('[theme-library]', error);
       res.status(status ?? 500).json({ error: status ? error.message : 'request_failed' });

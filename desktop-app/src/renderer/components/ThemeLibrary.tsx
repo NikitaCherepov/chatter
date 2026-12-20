@@ -21,20 +21,20 @@ type Props = {
   sample: (profile: AppearanceProfile) => ReactNode;
 };
 
-export function ThemeUploadProgress({ progress }: NonNullable<Props['library']['upload']>) {
+export function ThemeTransferProgress({ progress, version }: NonNullable<Props['library']['transfer']>) {
   const { t } = useTranslation();
   const transfer = useSyncExternalStore(progress.subscribe, progress.read);
   if (!transfer || transfer.sent >= transfer.total) {
     return <div className={s.uploadProgress}>
-      <Loader inline>{t(transfer ? 'appearance.library.savingUpload' : 'appearance.library.preparingArchive')}</Loader>
+      <Loader inline>{version ? t(transfer ? 'appearance.library.savingLocal' : 'common.loading') : t(transfer ? 'appearance.library.savingUpload' : 'appearance.library.preparingArchive')}</Loader>
     </div>;
   }
   const { sent, total } = transfer;
   return <div className={s.uploadProgress}>
-    <span><Icon name="upload" size={14} /> {formatSize(sent)} / {formatSize(total)}
+    <span><Icon name={version ? "download" : "upload"} size={14} /> {formatSize(sent)} / {formatSize(total)}
       <strong>{Math.floor(sent * 100 / total)}%</strong>
     </span>
-    <progress max={total} value={sent} aria-label={t('appearance.library.upload')} />
+    <progress max={total} value={sent} aria-label={t(version ? 'common.loading' : 'appearance.library.upload')} />
   </div>;
 }
 
@@ -69,7 +69,7 @@ export function ThemeLibrary({ library, shells, sample, downloadsDisabled }: Pro
       confirmLabel={title(pending.kind)}
       confirmTone={pending.kind === 'remove' ? 'danger' : 'primary'}
       confirmDisabled={busy} onConfirm={() => library.submit()} onCancel={() => confirm(null)} />}
-    {busy && !library.upload && <Loader>{t('common.loading')}</Loader>}
+    {busy && !library.transfer && <Loader>{t('common.loading')}</Loader>}
     {error && <p role="alert" className={s.error}>
       {themeLibraryError(error, t)}
     </p>}
@@ -78,7 +78,7 @@ export function ThemeLibrary({ library, shells, sample, downloadsDisabled }: Pro
         <div className={s.hint}>
           {catalog ? title(shells ? 'shellCatalogHint' : 'catalogHint') : first && t('appearance.library.usage', {
             used: formatSize(first.usage.bytes), limit: formatSize(first.limits.bytes),
-            archive: formatSize(first.limits.archive), count: first.usage.publications, max: first.limits.publications,
+            archive: formatSize(first.limits.archive),
           })}
         </div>
         <button type="button" className={s.moreButton} disabled={busy || query.isFetching}
@@ -113,7 +113,7 @@ export function ThemeLibrary({ library, shells, sample, downloadsDisabled }: Pro
                 {saved && !saved.current && <div>{title('newVersion')}</div>}
               </div>
               <ThemePackageNotice dependencies={theme.preview.dependencies} downloadsDisabled={downloadsDisabled} />
-              <div className={s.actions}>
+              {library.transfer?.version === theme.version ? <ThemeTransferProgress {...library.transfer} /> : <div className={s.actions}>
                 {saved?.current && saved.draft ? <button type="button" className={a.cancelBtn} disabled={busy}
                     onClick={() => library.resume(saved)}>{title('resume')}</button>
                   : saved?.current ? <span className={s.active}><Icon name="check" size={15} />{title('installed')}</span>
@@ -131,7 +131,7 @@ export function ThemeLibrary({ library, shells, sample, downloadsDisabled }: Pro
                   {theme.published && <button type="button" disabled={busy} className={a.cancelBtn}
                     onClick={() => confirm({ kind: 'unpublish', theme })}>{title('unpublish')}</button>}
                 </>}
-              </div>
+              </div>}
             </article>}
           </VirtualRow>;
         })}

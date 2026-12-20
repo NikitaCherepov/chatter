@@ -11,7 +11,6 @@ const MiB = 1024 * 1024;
 export const themeLimits = {
   get bytes() { return themeStorageBytes(); },
   archive: THEME_ARCHIVE_BYTES,
-  publications: 10,
 };
 const pageSize = 24;
 
@@ -170,8 +169,6 @@ export async function uploadTheme(user: number, data: Buffer, previous?: string,
 
 export const setPublication = db.transaction((user: number, version: string, publish: boolean) => {
   const entry = ownerEntry(user, version);
-  if (publish && !entry.published && usage(user).publications >= themeLimits.publications)
-    throw Error('theme_public_limit');
   db.prepare('UPDATE theme_library SET public_version = ?, published_at = ? WHERE id = ?')
     .run(publish ? version : null, publish ? Date.now() : null, entry.id);
   prune(entry.id);
