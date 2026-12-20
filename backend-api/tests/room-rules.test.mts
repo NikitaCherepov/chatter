@@ -25,12 +25,13 @@ try {
     table: { scope: 'room', write: 'server' }, card: { scope: 'private', write: 'server' },
     name: { scope: 'member' }, bell: { scope: 'event', write: 'server' },
   };
-  const rules = `exports.default = ({isAdmin,userId,action,secret,randomInt}) => {
+  const source = `exports.default = ({isAdmin,userId,action,secret,randomInt}) => {
     if (action === 'bad') return {state:{table:'bad'}, private:{30:{card:'oops'}}};
     if (action === 'show') return {state:{table:secret.deck},events:{bell:userId}};
     if (!isAdmin) return {reject:'owner_only'};
     return {state:{table:randomInt(52)}, secret:{deck:'hidden-deck'}, private:{10:{card:'top-secret'},20:{card:'other-card'}}};
   }`;
+  const rules = source.padEnd(144 * 1024);
   const ruleHash = createHash('sha256').update(rules).digest('hex');
   function connect(accountId: number) {
     const received: any[] = [];
@@ -59,7 +60,10 @@ try {
   deleteRoomSession(10,1,legacy.id);
   await guest.join({rules});
   assert.equal(guest.last().error,'session_missing');
-  await owner.join({rules:rules+'x'});
+  const oversized = rules + 'x';
+  await owner.join({rules:oversized, ruleHash:createHash('sha256').update(oversized).digest('hex')});
+  assert.equal(owner.last().error,'session_rules_missing');
+  await owner.join({rules:source});
   assert.equal(owner.last().error,'session_rules_missing');
   await owner.join();
   await guest.join({ruleHash:'0'.repeat(64)});

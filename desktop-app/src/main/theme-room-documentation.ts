@@ -195,7 +195,7 @@ state before requesting another turn. For session_timeout use reload() to resync
 
 Synchronous TypeScript only, one default export, type-only imports. The isolated runtime has
 no Node APIs, network, timers or runtime imports. Keep turns small (40 ms interrupt budget,
-8 MiB VM heap, 48 KiB source and compiled code each, 8 KiB per field or payload, 32 KiB secret,
+8 MiB VM heap, 144 KiB source and compiled code each, 8 KiB per field or payload, 32 KiB secret,
 64 KiB result, 512 KiB combined input). Use send for ordinary movement alongside dispatch.
 
 If joining or dispatching returns session_rules_disabled, the server administrator has disabled

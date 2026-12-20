@@ -22,6 +22,8 @@ import type { ThemeStorage } from './theme-storage';
 import { ThemeLocalAssets } from './theme-local-assets';
 import {THEME_AI_TIMEOUT_MS,type ThemeAiEvent} from './theme-ai-types';
 
+const ROOM_RULE_MAX_BYTES = 144 * 1024;
+
 type Entry = {
   id: string; host: BrowserWindow; owner: WebContents; clip: View; view: WebContentsView;
   toolPlacements:Map<string,ThemeToolPlacement>;
@@ -279,12 +281,12 @@ export class InteractivePreviews {
             try {
               if (!ruleBundle) {
                 const source = input.project?.files['server.ts'];
-                if (!source || Buffer.byteLength(source) > 49152) throw Error();
+                if (!source || Buffer.byteLength(source) > ROOM_RULE_MAX_BYTES) throw Error();
                 const { compiled, diagnostics } = compileAppearanceProject({
                   entry: 'server.ts', files: { 'server.ts': source },
                 }, require('typescript'));
                 const rules = compiled['server.ts'];
-                if (diagnostics.length || !rules || Buffer.byteLength(rules) > 49152) throw Error();
+                if (diagnostics.length || !rules || Buffer.byteLength(rules) > ROOM_RULE_MAX_BYTES) throw Error();
                 ruleBundle = { rules, ruleHash: createHash('sha256').update(rules).digest('hex') };
               }
               Object.assign(join, { ruleHash: ruleBundle.ruleHash },

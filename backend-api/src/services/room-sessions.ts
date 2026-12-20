@@ -15,6 +15,7 @@ type Session = {
 type Peer = { client: WsClient; id: string; session: Session };
 const byClient = new WeakMap<WsClient, Map<string, Peer>>();
 export const ROOM_SESSION_LIMIT = 16;
+const ROOM_RULE_MAX_BYTES = 144 * 1024;
 const sessions = new Map<string, Session>();
 const validName = (key: string) => typeof key === 'string' && /^[a-zA-Z][\w.-]{0,63}$/.test(key)
   && key !== 'constructor' && key !== 'prototype';
@@ -135,7 +136,7 @@ function join(client: WsClient, id: string, msg: Data) {
       if (Number(db.prepare('SELECT count(*) FROM room_sessions WHERE chat_id = ?').pluck().get(chatId)) >= ROOM_SESSION_LIMIT)
         throw Error('session_limit');
       if (governed) {
-        if (typeof msg.rules !== 'string' || !msg.rules || Buffer.byteLength(msg.rules) > 49152
+        if (typeof msg.rules !== 'string' || !msg.rules || Buffer.byteLength(msg.rules) > ROOM_RULE_MAX_BYTES
           || hashRules(msg.rules) !== msg.ruleHash) throw Error('session_rules_missing');
         rules = msg.rules;
       }

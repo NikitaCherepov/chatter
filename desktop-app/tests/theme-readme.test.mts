@@ -67,7 +67,7 @@ try {
 
   const readme = 'я'.repeat(APPEARANCE_README_MAX_BYTES / 2);
   const prefix = 'export default function App(){return null}/*', suffix = '*/';
-  const source = prefix + 'x'.repeat(500_000 - prefix.length - suffix.length) + suffix;
+  const source = prefix + 'x'.repeat(1_500_000 - prefix.length - suffix.length) + suffix;
   const project = { ...newAppearance('project'), readme, shell: { version: 1, language: 'tsx', entry: 'App.tsx', files: { 'App.tsx': source } } };
   store.writeDraft(project);
   const readProject = store.readDraft('project');

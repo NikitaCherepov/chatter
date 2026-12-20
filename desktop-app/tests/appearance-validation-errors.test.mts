@@ -8,11 +8,12 @@ const { parseAppearanceProject, APPEARANCE_PROJECT_LIMITS } = require('../src/ma
 const { newAppearance, parseAppearanceProfile } = require('../src/main/appearance-schema.ts');
 const { validateAppearanceCode } = require('../src/renderer/lib/appearance-validation.ts');
 const project = { entry: 'App.tsx', files: { 'App.tsx': 'export default function App(){return <main>Theme</main>}', 'styles.css': '/*' + 'x'.repeat(114585) + '*/' } };
+assert.equal(APPEARANCE_PROJECT_LIMITS.sourceLength, 1_500_000);
 assert.ok(parseAppearanceProject(project));
 const tooLarge = { ...project, files: { ...project.files, 'styles.css': 'x'.repeat(APPEARANCE_PROJECT_LIMITS.sourceLength + 1) } };
 assert.throws(() => parseAppearanceProject(tooLarge), (error: any) => {
   assert.equal(error.message, 'appearance_project_limit');
-  assert.ok(error.diagnostics[0].message.includes('500000'));
+  assert.ok(error.diagnostics[0].message.includes(String(APPEARANCE_PROJECT_LIMITS.sourceLength)));
   assert.ok(error.diagnostics[0].message.includes('2 files'));
   return true;
 });
@@ -33,7 +34,7 @@ vm.runInContext(ts.transpileModule('async function readFromMain(payload){switch(
   { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText, context);
 const rejected = await context.executeAppearanceWorkspace({ action: 'preview', id: 'test', checkOnly: true });
 assert.equal(rejected.error, 'appearance_project_limit');
-assert.ok(rejected.diagnostics[0].message.includes('500000'), 'main IPC must retain structured diagnostics instead of serializing an exception');
+assert.ok(rejected.diagnostics[0].message.includes(String(APPEARANCE_PROJECT_LIMITS.sourceLength)), 'main IPC must retain structured diagnostics instead of serializing an exception');
 draft = { ...draft, shell: { ...draft.shell, files: project.files } };
 const wrong = await context.executeAppearanceWorkspace({ action: 'preview', kind: 'appearance', id: 'test' });
 assert.equal(wrong.error, 'appearance_kind_mismatch');

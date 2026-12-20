@@ -372,7 +372,7 @@ try {
   assert.ok(JSON.parse(await context.tool('get_theme_docs', {})).message.includes('did not respond'));
   context.appearanceIpcError = undefined;
   context.appearanceIpcResult = { error: 'appearance_project_limit', diagnostics: [{ file: 'App.tsx', line: 1, column: 1,
-    message: 'Theme project contains 500001 source characters; the total limit is 500000.' }] };
+    message: 'Theme project contains 1500001 source characters; the total limit is 1500000.' }] };
   assert.deepEqual(JSON.parse(await context.tool('suggest_appearance', { id: 'local-theme', checkOnly: true })), context.appearanceIpcResult);
   context.appearanceIpcResult = undefined;
   assert.equal(JSON.parse(await context.tool('suggest_appearance', {})).error, 'appearance_invalid');

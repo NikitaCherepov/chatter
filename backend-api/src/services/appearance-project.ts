@@ -28,7 +28,7 @@ export type AppearanceCodeDiagnostic = {
   column: number;
   message: string;
 };
-export const APPEARANCE_PROJECT_LIMITS = { files: 256, sourceLength: 500_000 } as const;
+export const APPEARANCE_PROJECT_LIMITS = { files: 256, sourceLength: 1_500_000 } as const;
 export const APPEARANCE_PROJECT_MODULES = ['react', 'react-dom', 'react-dom/client', 'react/jsx-runtime', 'react/jsx-dev-runtime', 'react-markdown', 'remark-gfm', '@chatter/ui',
   'three','@react-three/fiber','@react-three/drei','framer-motion','gsap',
   '@dnd-kit/core','@dnd-kit/sortable','@dnd-kit/modifiers','@dnd-kit/utilities'] as const;

@@ -145,7 +145,7 @@ const SHELL_INDEX = `## Guides
 
 const SHELL_LIMITS = `## Project rules and limits
 
-Up to 256 runtime files, 500,000 source characters TOTAL including unused files. Extensions .ts/.tsx/.js/.jsx/.css/.json/.html, depth 8. Excludes theme.json, tsconfig.json, .d.ts, node_modules and hidden folders. See docs/theme-files.md.
+Up to 256 runtime files, 1,500,000 source characters TOTAL including unused files. Extensions .ts/.tsx/.js/.jsx/.css/.json/.html, depth 8. Excludes theme.json, tsconfig.json, .d.ts, node_modules and hidden folders. See docs/theme-files.md.
 React supports relative/index imports, JS-to-TS resolution and @/ aliases. Default-export a component. HTML uses relative scripts/styles with explicit filenames. General network access is blocked.
 Backgrounds use assets/image.png (PNG/JPEG/WebP/GIF ≤8 MiB) or external HTTPS. See docs/appearance.md for native fonts and video. ZIP limits are 1024 entries, 96 MiB excluding video, 256 MiB overall. Uploads share a per-user quota.
 - docs/runtime-tools.md covers direct tool calls, live catalog, arguments and approvals for themes and widgets.
@@ -838,7 +838,7 @@ file/component structure, controls, supported features and known limitations. Ke
 theme; the app API reference belongs to the workspace docs, not a copied manual in each README.
 
 README.md is optional UTF-8 text, up to 256 KiB (bytes). It is not runtime code, is never executed,
-does not count toward the 256 source files or 500,000 source characters, and is not automatically
+does not count toward the 256 source files or 1,500,000 source characters, and is not automatically
 injected into the model prompt. Authors can read/edit it with ordinary file tools when relevant.
 Keep personal chat data, secrets and generated user-specific content out of portable theme docs.
 

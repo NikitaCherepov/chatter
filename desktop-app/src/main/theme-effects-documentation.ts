@@ -48,7 +48,7 @@ the same bridge; optional library imports are for React projects.
 Asset files are discovered automatically; do not add an assets property to theme.json. Internal
 shell.assets is an app-owned registry. Assets are saved, restored and exported with the theme.
 Limits per theme: 128 assets, 32 MiB per file, 64 MiB combined. These are separate from the 256
-runtime files / 500,000 source characters. ZIP imports/exports allow 1024 entries and 96 MiB
+runtime files / 1,500,000 source characters. ZIP imports/exports allow 1024 entries and 96 MiB
 total uncompressed data. Keep loops and textures small for quick preview and low memory use.
 
 ## Personal files in an applied theme
