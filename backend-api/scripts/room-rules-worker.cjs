@@ -5,7 +5,12 @@ const { parentPort } = require('node:worker_threads');
 const { randomFillSync } = require('node:crypto');
 const { newQuickJSWASMModuleFromVariant } = require('quickjs-emscripten-core');
 const variant = require('@jitl/quickjs-wasmfile-release-sync').default;
-const ready = newQuickJSWASMModuleFromVariant(variant);
+// Warm up the WASM execution path once, outside the first room's turn.
+// run() creates and disposes a separate context, with the same limits as any turn.
+const ready = newQuickJSWASMModuleFromVariant(variant).then(engine => {
+  run(engine, 'exports.default = () => ({})', '{}');
+  return engine;
+});
 
 function run(engine, code, input) {
   const context = engine.newContext();
