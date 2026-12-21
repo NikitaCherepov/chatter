@@ -749,6 +749,8 @@ export class InteractivePreviews {
     const entry=this.entries.get(id),pending=entry?.documentRequests.get(requestId);
     if(!entry||entry.owner!==owner||(pending?.request.method!=='ai'&&pending?.request.method!=='settings')||!entry.appearance?.state||!canReadAppearanceRequest(entry.appearance.state,pending.request))return;
     if(!event||!['text','reasoning','status'].includes(event.type)||typeof event.text!=='string'||event.text.length>32768)return;
+    if(pending.request.method==='ai' && event.type==='status' &&
+      (event.text==='context.compacting'||event.text==='context.compacted')) pending.timer.refresh();
     if(!entry.view.webContents.isDestroyed())entry.view.webContents.send('appearance-shell:progress',{requestId,event});
   }
 

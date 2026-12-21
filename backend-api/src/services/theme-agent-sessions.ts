@@ -125,6 +125,7 @@ export function registerSessionRoutes(
   });
 }
 
+const leaseDuration = 610000;
 const acquire = db.transaction((userId: number, key: Key, name: string, lease: string) => {
   const now = Date.now();
   db.prepare(
@@ -142,7 +143,7 @@ const acquire = db.transaction((userId: number, key: Key, name: string, lease: s
       .prepare(
         'UPDATE theme_agent_sessions SET lease=?,expires=? WHERE id=? AND (lease IS NULL OR expires<=?)',
       )
-      .run(lease, now + 610000, session.id, now).changes
+      .run(lease, now + leaseDuration, session.id, now).changes
   )
     throw Error('ai_session_busy');
   return { session, replay };
@@ -176,6 +177,8 @@ export async function runSession(
     const messages = [{ role: 'system', content: systemPrompt }];
     const history: ContextHistory = { origins: [0], checkpoints: [], keepPairs: true };
     if (s.summary) {
+      // After an interrupted generation, wait for a fresh provider measurement.
+      history.awaitingProvider = s.contextTokens === 0;
       messages.push(summaryMessage(s.summary));
       history.origins.push(0);
     }
@@ -209,6 +212,8 @@ export async function runSession(
         force,
         summarize: async (source) => {
           signal?.throwIfAborted();
+          if (!db.prepare('UPDATE theme_agent_sessions SET expires=? WHERE id=? AND lease=?')
+            .run(Date.now() + leaseDuration, s.id, lease).changes) throw Error('ai_session_reset');
           params.onToolStatus?.('context.compacting');
           const record = (calls: Awaited<ReturnType<typeof summarize>>['usageCalls']) => {
             for (const call of calls) {
@@ -242,10 +247,21 @@ export async function runSession(
       if (!result) return false;
       s.summary = result.content;
       s.archivedThrough = Math.max(s.archivedThrough, result.archivedThrough);
+      // The summary covers committed pairs only. Keep the lease until the reply finishes.
+      const now = Date.now();
+      if (!db.prepare(
+        'UPDATE theme_agent_sessions SET summary=?,archivedThrough=?,contextTokens=0,totalTokens=?,updatedAt=?,expires=? WHERE id=? AND lease=?',
+      ).run(s.summary, s.archivedThrough, s.totalTokens + summaryTokens, now,
+        now + leaseDuration, s.id, lease).changes) throw Error('ai_session_reset');
+      signal?.throwIfAborted();
+      params.onToolStatus?.('context.compacted');
       return true;
     }
     await compact(false);
-    const run = () => runner({ ...params, maxTokens, conversation: messages });
+    const run = () => {
+      signal?.throwIfAborted();
+      return runner({ ...params, maxTokens, conversation: messages });
+    };
     const result = await run().catch(async (error) => {
       if (!isContextOverflow(error) || !(await compact(true))) throw error;
       return run();

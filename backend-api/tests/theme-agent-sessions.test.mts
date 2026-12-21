@@ -86,6 +86,31 @@ try {
   const history = await (await call('sessions/' + s.id)).json();
   assert.equal(history.turns.length, 3);
   assert.equal(history.session.summary, 'facts');
+
+  // A canceled response must not discard a completed history summary.
+  const resume = { ...key, sessionId: 'game:boris' };
+  const cancel = new AbortController();
+  const phases: string[] = [];
+  let summaries = 0;
+  const recap = async () => {
+    summaries++;
+    return { content: 'Boris recap', usageCalls: [] };
+  };
+  await runSession(resume, params, 5000, runner);
+  await assert.rejects(runSession(resume, {
+    ...params, signal: cancel.signal, onToolStatus: (value) => phases.push(value),
+  }, 1000, async (p) => {
+    cancel.abort();
+    return runner(p);
+  }, recap), /abort/i);
+  const saved = await (await call('session', 301, { ...resume, action: 'get' })).json();
+  assert.equal(saved.session.summary, 'Boris recap');
+  assert.equal(saved.turns.length, 1);
+  assert.deepEqual(phases, ['context.compacting', 'context.compacted']);
+  await runSession(resume, params, 1000, runner, recap);
+  assert.equal(summaries, 1);
+  assert.match(seen.at(-1)[1].content, /Boris recap/);
+  assert.equal(seen.at(-1).length, 3);
   const busy = runSession(key, params, 5000, runner);
   await assert.rejects(runSession(key, params, 5000, runner), /busy/);
   await busy;

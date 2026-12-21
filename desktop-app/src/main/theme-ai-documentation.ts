@@ -53,6 +53,9 @@ Both IDs accept 1..160 ASCII letters, digits, dot, underscore, colon and hyphen.
 requestId identifies one logical turn. Reuse it only when retrying the same request.
 Keep the system prompt stable and send only new observations in input. The server persists
 input and assistant text on success and manages context compaction. Provider caching varies.
+During history summarization status is context.compacting. After saving the summary it
+changes to context.compacted and the reply gets a fresh timeout. Stopping a reply keeps
+the completed summary but adds no incomplete turn. Use stop() for manual cancellation.
 No nonempty tools or scope. Without sessionId each run remains independent.
 Result.session reports turnCount, contextTokens and totalTokens. On older servers check
 sessions.get before running. A response without session metadata cannot confirm persistence.

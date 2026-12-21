@@ -145,8 +145,23 @@ function aiRequest(operation:'agentSession'|'runAgent'|'generateImage'|'runDecis
   let checked:Record<string,unknown>;try{const text=JSON.stringify(params);if(text.length>2*1024*1024)throw Error();checked=JSON.parse(text);}catch{return Promise.reject(new Error('ai_invalid_request'));}
   const request={method:'ai' as const,operation,params:checked,requestId,scopeId:state.scopeId};
   return new Promise((resolve,reject)=>{
-    const timer=setTimeout(()=>{documentRequests.delete(requestId);ipcRenderer.send('appearance-shell:cancel-request',requestId);reject(new Error('ai_timeout'));},THEME_AI_TIMEOUT_MS);
-    documentRequests.set(requestId,{request,resolve,reject,timer,onProgress});ipcRenderer.send('appearance-shell:request',request);
+    const expire = () => {
+      documentRequests.delete(requestId);
+      ipcRenderer.send('appearance-shell:cancel-request',requestId);
+      reject(new Error('ai_timeout'));
+    };
+    const pending = {
+      request, resolve, reject, timer: setTimeout(expire, THEME_AI_TIMEOUT_MS),
+      onProgress(event: ThemeAiEvent) {
+        if (event.type === 'status' && (event.text === 'context.compacting' || event.text === 'context.compacted')) {
+          clearTimeout(pending.timer);
+          pending.timer = setTimeout(expire, THEME_AI_TIMEOUT_MS);
+        }
+        onProgress?.(event);
+      },
+    };
+    documentRequests.set(requestId,pending);
+    ipcRenderer.send('appearance-shell:request',request);
   });
 }
 ipcRenderer.on('appearance-shell:result', (_event, reply: { requestId: string; result?: unknown; error?: string }) => {

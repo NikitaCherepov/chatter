@@ -125,6 +125,13 @@ listeners.get('appearance-shell:progress')!(
   { requestId: 'job', event: { type: 'text', text: 'hello' } },
 );
 assert.equal(delta, 'hello');
+for (const text of ['context.compacting', 'context.compacted']) {
+  const prior = [...timers.keys()][0];
+  listeners.get('appearance-shell:progress')!({}, { requestId: 'job', event: { type: 'status', text } });
+  assert.equal(timers.has(prior), false);
+  assert.equal(timers.size, 1);
+  assert.equal([...timers.values()][0].ms, THEME_AI_TIMEOUT_MS);
+}
 listeners.get('appearance-shell:result')!(
   {},
   { requestId: 'job', result: { text: 'hello', aborted: false, usage: null } },

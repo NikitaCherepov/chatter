@@ -184,15 +184,18 @@ export function registerThemeAiRoutes(
     } catch (error: any) {
       return res.status(400).json({ error: error.message });
     }
-    const controller = new AbortController(),
-      signal = AbortSignal.any([controller.signal, AbortSignal.timeout(600000)]);
+    const controller = new AbortController();
+    const signal = controller.signal;
+    const deadline = setTimeout(() => controller.abort(), 600000);
     const close = () => controller.abort();
     res.once('close', close);
     res.setHeader('Content-Type', 'text/event-stream');
     res.setHeader('Cache-Control', 'no-cache');
     res.setHeader('X-Accel-Buffering', 'no');
     res.flushHeaders();
-    const send = (event: unknown) => {
+    const send = (event: { type: string; text?: string; [key: string]: unknown }) => {
+      if (event.type === 'status' && (event.text === 'context.compacting' || event.text === 'context.compacted'))
+        deadline.refresh();
       if (!res.destroyed && !res.writableEnded)
         res.write('data: ' + JSON.stringify(event) + '\n\n');
     };
@@ -209,6 +212,7 @@ export function registerThemeAiRoutes(
         error: signal.aborted ? 'ai_canceled' : (error?.message ?? 'ai_failed'),
       });
     } finally {
+      clearTimeout(deadline);
       clearInterval(heartbeat);
       res.removeListener('close', close);
       res.end();
