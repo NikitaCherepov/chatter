@@ -137,7 +137,7 @@ function NativeWidgetSession({ ready }: { ready: boolean }) {
 /** Shows announcements (welcome, feature releases) the user hasn't seen yet.
  *  Only renders when the user is authenticated and initialized. */
 function AnnouncementOverlay() {
-  const { user, initialized } = useAuth();
+  const { user, initialized, usingCachedUser } = useAuth();
   const [visible, setVisible] = useState(true);
   const prevUserIdRef = useRef<number | null>(null);
 
@@ -157,6 +157,7 @@ function AnnouncementOverlay() {
 
   const handleDone = useCallback(
     async (seenIds: string[]) => {
+      setVisible(false);
       try {
         const existing = user?.ui_settings?.seen_announcements ?? [];
         const merged = [...new Set([...existing, ...seenIds])];
@@ -164,12 +165,11 @@ function AnnouncementOverlay() {
       } catch {
         // If saving fails, show again next time.
       }
-      setVisible(false);
     },
     [user],
   );
 
-  if (!initialized || !user || unseen.length === 0 || !visible) return null;
+  if (!initialized || !user || usingCachedUser || unseen.length === 0 || !visible) return null;
 
   return (
     <AnimatePresence>

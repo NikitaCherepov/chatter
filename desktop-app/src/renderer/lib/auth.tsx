@@ -6,6 +6,7 @@ type UserInfo = api.AuthResponse['user'];
 type AuthContextValue = {
   user: UserInfo | null;
   initialized: boolean;
+  usingCachedUser: boolean;
   setUser: React.Dispatch<React.SetStateAction<UserInfo | null>>;
   loginAndSet: (login: string, password: string) => Promise<api.AuthResponse>;
   registerAndSet: (login: string, password: string, name?: string) => Promise<api.AuthResponse>;
@@ -18,8 +19,46 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<UserInfo | null>(null);
   const [initialized, setInitialized] = useState(false);
 
+  const [usingCachedUser, setUsingCachedUser] = useState(false);
+
+  const logoutFn = useCallback(() => {
+    api.closeWebSocket();
+    api.logout();
+    setUsingCachedUser(false);
+    setUser(null);
+    localStorage.removeItem('chatter_user');
+  }, []);
+
   useEffect(() => {
     let disposed = false;
+
+    const restoreSession = async (allowCache: boolean) => {
+      if (!api.loadTokens()?.access_token) return;
+      try {
+        const profile = await api.fetchMe();
+        if (disposed) return;
+        setUsingCachedUser(false);
+        setUser(profile);
+        api.initWebSocket();
+      } catch (error) {
+        if (disposed) return;
+        if (error instanceof api.ApiError && (
+          error.status === 401 || (error.status === 404 && error.code === 'user_not_found')
+        )) {
+          logoutFn();
+          return;
+        }
+        if (!allowCache) return;
+        // Allow offline access, but defer server-backed onboarding until verification.
+        try {
+          const stored = localStorage.getItem('chatter_user');
+          if (stored) {
+            setUser(JSON.parse(stored));
+            setUsingCachedUser(true);
+          }
+        } catch { /* Ignore unavailable or invalid cached profiles. */ }
+      }
+    };
 
     const initialize = async () => {
       try {
@@ -32,54 +71,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
 
       if (disposed) return;
-      const tokens = api.loadTokens();
-      if (tokens?.access_token) {
-        api.fetchMe()
-        .then((user) => {
-          if (disposed) return;
-          setUser(user);
-          localStorage.setItem('chatter_user', JSON.stringify(user));
-          // Initialize WebSocket after successful auth
-          api.initWebSocket();
-        })
-        .catch((error) => {
-          if (disposed) return;
-          if (error instanceof api.ApiError && error.status === 401) {
-            api.clearTokens();
-            localStorage.removeItem('chatter_user');
-            setUser(null);
-            return;
-          }
-          // A temporary network error should not sign the user out.
-          const stored = localStorage.getItem('chatter_user');
-          if (stored) {
-            try { setUser(JSON.parse(stored)); } catch {}
-          }
-        })
-        .finally(() => { if (!disposed) setInitialized(true); });
-      } else {
-        setInitialized(true);
-      }
+      await restoreSession(true);
+      if (!disposed) setInitialized(true);
     };
 
     void initialize();
 
     const unsubscribeBackendRestored = api.onBackendRestored(() => {
-      const tokens = api.loadTokens();
-      if (!tokens?.access_token) return;
-      void api.fetchMe()
-        .then((restoredUser) => {
-          if (disposed) return;
-          setUser(restoredUser);
-          localStorage.setItem('chatter_user', JSON.stringify(restoredUser));
-          api.initWebSocket();
-        })
-        .catch((error) => {
-          if (disposed || !(error instanceof api.ApiError) || error.status !== 401) return;
-          api.clearTokens();
-          localStorage.removeItem('chatter_user');
-          setUser(null);
-        });
+      void restoreSession(false);
     });
 
     // Close WebSocket on unmount
@@ -88,7 +87,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       unsubscribeBackendRestored();
       api.closeWebSocket();
     };
-  }, []);
+  }, [logoutFn]);
 
   // Keep the existing offline user snapshot in sync with explicit settings changes.
   useEffect(() => {
@@ -101,6 +100,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const loginAndSet = useCallback(async (login: string, password: string) => {
     const res = await api.login(login, password);
+    setUsingCachedUser(false);
     setUser(res.user);
     localStorage.setItem('chatter_user', JSON.stringify(res.user));
     // Initialize WebSocket after login
@@ -110,6 +110,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const registerAndSet = useCallback(async (login: string, password: string, name?: string) => {
     const res = await api.register(login, password, name);
+    setUsingCachedUser(false);
     setUser(res.user);
     localStorage.setItem('chatter_user', JSON.stringify(res.user));
     // Initialize WebSocket after registration
@@ -117,15 +118,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return res;
   }, []);
 
-  const logoutFn = useCallback(() => {
-    api.closeWebSocket();
-    api.logout();
-    setUser(null);
-    localStorage.removeItem('chatter_user');
-  }, []);
-
   return (
-    <AuthContext.Provider value={{ user, initialized, setUser, loginAndSet, registerAndSet, logout: logoutFn }}>
+    <AuthContext.Provider value={{ user, initialized, usingCachedUser, setUser, loginAndSet, registerAndSet, logout: logoutFn }}>
       {children}
     </AuthContext.Provider>
   );
