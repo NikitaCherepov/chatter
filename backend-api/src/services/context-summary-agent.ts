@@ -1,3 +1,6 @@
+import { contextSettings } from './context-settings.js';
+import { isContextOverflow } from './context-compaction.js';
+import { countTokens } from './tokenizer.js';
 import type { TokenUsageCall } from '../types.js';
 import type { ModelSettings, ReasoningLevel } from './ai.js';
 import { runAgent } from './agent-runner.js';
@@ -40,6 +43,59 @@ function factualSummaryContent(result: Awaited<ReturnType<typeof runAgent>>): st
   return final.content.trim();
 }
 
+function summaryBudget(limit: number) {
+  return Math.max(256, Math.floor(limit * contextSettings().summaryPercent / 100));
+}
+
+async function mergeSummary(
+  params: Parameters<typeof prepareContextSummary>[0],
+  parts: string[],
+  maxTokens: number,
+  initial = '',
+) {
+  const usageCalls: PrepareContextSummaryResult['usageCalls'] = [];
+  const modelSettings = enforceContextSummaryModelSettings(params.modelSettings, maxTokens);
+  let content = initial;
+  async function merge(batch: string[]): Promise<void> {
+    params.signal?.throwIfAborted();
+    try {
+      const result = await runAgent({
+        userId: params.userId,
+        name: 'context_summary',
+        systemPrompt: SUMMARY_SYSTEM_PROMPT,
+        input: (content ? 'Existing factual summary:\n' + content + '\n\n' : '') +
+          'Conversation data to merge:\n' + batch.join('\n\n'),
+        tools: [],
+        maxLoops: 1,
+        maxTokens,
+        preferredModel: params.preferredModel,
+        reasoningLevel: params.reasoningLevel,
+        modelSettings,
+        deferBilling: true,
+        signal: params.signal,
+      });
+      content = factualSummaryContent(result);
+      usageCalls.push(...result.usageCalls);
+    } catch (error: any) {
+      usageCalls.push(...(error.usageCalls || []));
+      if (params.signal?.aborted || error.name === 'AbortError' || !isContextOverflow(error)) throw error;
+      // Only subdivide rejected input. Keep complete messages whenever possible.
+      const mid = Math.ceil(batch.length / 2);
+      const chunks = batch.length > 1 ? [batch.slice(0, mid), batch.slice(mid)]
+        : chunkContextSummarySource(batch, Math.floor(countTokens(batch[0]) / 2)).map(text => [text]);
+      if (chunks.length < 2) throw error;
+      for (const chunk of chunks) await merge(chunk);
+    }
+  }
+  try {
+    if (parts.length) await merge(parts);
+  } catch (error: any) {
+    error.usageCalls = usageCalls;
+    throw error;
+  }
+  return { content, usageCalls };
+}
+
 export const prepareContextSummary = async (params: {
   userId: number;
   chatId: number;
@@ -56,8 +112,9 @@ export const prepareContextSummary = async (params: {
     return { summary: null, usageCalls: [] };
   }
 
+  const maxTokens = summaryBudget(params.contextLimit);
   const cacheKey = JSON.stringify({
-    version: 3,
+    version: 3, maxTokens,
     source: source.hash,
     model: params.preferredModel || 'auto',
     reasoning: params.reasoningLevel || 'default',
@@ -66,44 +123,13 @@ export const prepareContextSummary = async (params: {
   const cached = getMatchingContextSummary(params.userId, params.chatId, cacheKey);
   if (cached) return { summary: cached, usageCalls: [] };
 
-  const summaryMaxTokens = Math.max(384, Math.floor(params.contextLimit * 0.12));
-  const summaryModelSettings = enforceContextSummaryModelSettings(
-    params.modelSettings,
-    summaryMaxTokens,
+  const { content: rollingSummary, usageCalls } = await mergeSummary(
+    params, source.formattedMessages,
+    maxTokens,
   );
-  const chunks = chunkContextSummarySource(
-    source.formattedMessages,
-    Math.max(1000, Math.floor(params.contextLimit * 0.55) - summaryMaxTokens),
-  );
-  const usageCalls: Array<TokenUsageCall & { agentName: string }> = [];
-  let rollingSummary = '';
-  let generatedModel: string | null = null;
-  let generatedProvider: string | null = null;
-
-  for (const chunk of chunks) {
-    const result = await runAgent({
-      userId: params.userId,
-      name: 'context_summary',
-      systemPrompt: SUMMARY_SYSTEM_PROMPT,
-      input: `${rollingSummary ? `Existing summary:\n${rollingSummary}\n\n` : ''}Conversation continuation to merge:\n${chunk}`,
-      tools: [],
-      maxLoops: 1,
-      maxTokens: summaryMaxTokens,
-      preferredModel: params.preferredModel,
-      reasoningLevel: params.reasoningLevel,
-      modelSettings: summaryModelSettings,
-      deferBilling: true,
-      signal: params.signal,
-    });
-    const content = factualSummaryContent(result);
-    rollingSummary = content;
-    usageCalls.push(...result.usageCalls);
-    const latest = result.usageCalls[result.usageCalls.length - 1];
-    if (latest) {
-      generatedModel = params.preferredModelDisplayName || latest.model || generatedModel;
-      generatedProvider = latest.upstreamProviderSlug || latest.provider || generatedProvider;
-    }
-  }
+  const latest = usageCalls.at(-1);
+  const generatedModel = params.preferredModelDisplayName || latest?.model || null;
+  const generatedProvider = latest?.upstreamProviderSlug || latest?.provider || null;
 
   return {
     summary: saveContextSummary({
@@ -126,48 +152,12 @@ export async function summarizeContextMessages(
   params: Parameters<typeof prepareContextSummary>[0],
   messages: any[],
 ): Promise<{ content: string; usageCalls: PrepareContextSummaryResult['usageCalls'] }> {
-  const source = JSON.stringify(messages, (key, value) => {
+  const source = messages.map(message => JSON.stringify(message, (key, value) => {
     if (key === 'reasoning_content' || key === 'reasoning') return undefined;
     if (key === 'image_url') return '[Image attached in earlier conversation]';
     return value;
-  });
-  const maxTokens = Math.max(128, Math.floor(params.contextLimit * 0.08));
-  // Bound transport size in characters; this is not a local token measurement.
-  // The summary request has its own provider usage, separate from the main context.
-  const chunkSize = Math.max(128, Math.floor(params.contextLimit * 0.8) - maxTokens * 4 - 1000);
-  let content = '';
-  const usageCalls: PrepareContextSummaryResult['usageCalls'] = [];
-  for (let offset = 0; offset < source.length; offset += chunkSize) {
-    params.signal?.throwIfAborted();
-    let result: Awaited<ReturnType<typeof runAgent>>;
-    try {
-      result = await runAgent({
-        userId: params.userId,
-        name: 'context_summary',
-        systemPrompt: SUMMARY_SYSTEM_PROMPT,
-        input: `${content ? `Existing factual summary:\n${content}\n\n` : ''}Conversation data to merge:\n${source.slice(offset, offset + chunkSize)}`,
-        tools: [],
-        maxLoops: 1,
-        maxTokens,
-        preferredModel: params.preferredModel,
-        reasoningLevel: params.reasoningLevel,
-        modelSettings: enforceContextSummaryModelSettings(params.modelSettings, maxTokens),
-        deferBilling: true,
-        signal: params.signal,
-      });
-    } catch (error: any) {
-      error.usageCalls = [...usageCalls, ...(error.usageCalls || [])];
-      throw error;
-    }
-    usageCalls.push(...result.usageCalls);
-    try {
-      content = factualSummaryContent(result);
-    } catch (error: any) {
-      error.usageCalls = usageCalls;
-      throw error;
-    }
-  }
-  return { content, usageCalls };
+  }));
+  return mergeSummary(params, source, summaryBudget(params.contextLimit));
 }
 
 export const prepareRoomContextSummary = async (params: {
@@ -196,44 +186,13 @@ export const prepareRoomContextSummary = async (params: {
   );
   if (!source) return { summary: existing, usageCalls: [] };
 
-  const summaryMaxTokens = Math.max(384, Math.floor(params.contextLimit * 0.12));
-  const summaryModelSettings = enforceContextSummaryModelSettings(
-    params.modelSettings,
-    summaryMaxTokens,
+  const { content: rollingSummary, usageCalls } = await mergeSummary(
+    { ...params, userId: params.billingUserId }, source.formattedMessages,
+    summaryBudget(params.contextLimit), existing?.content,
   );
-  const chunks = chunkContextSummarySource(
-    source.formattedMessages,
-    Math.max(1000, Math.floor(params.contextLimit * 0.55) - summaryMaxTokens),
-  );
-  const usageCalls: Array<TokenUsageCall & { agentName: string }> = [];
-  let rollingSummary = existing?.content ?? '';
-  let generatedModel = existing?.model_name ?? null;
-  let generatedProvider = existing?.provider_name ?? null;
-
-  for (const chunk of chunks) {
-    const result = await runAgent({
-      userId: params.billingUserId,
-      name: 'context_summary',
-      systemPrompt: SUMMARY_SYSTEM_PROMPT,
-      input: `${rollingSummary ? `Existing summary:\n${rollingSummary}\n\n` : ''}Conversation continuation to merge:\n${chunk}`,
-      tools: [],
-      maxLoops: 1,
-      maxTokens: summaryMaxTokens,
-      preferredModel: params.preferredModel,
-      reasoningLevel: params.reasoningLevel,
-      modelSettings: summaryModelSettings,
-      deferBilling: true,
-      signal: params.signal,
-    });
-    const content = factualSummaryContent(result);
-    rollingSummary = content;
-    usageCalls.push(...result.usageCalls);
-    const latest = result.usageCalls[result.usageCalls.length - 1];
-    if (latest) {
-      generatedModel = params.preferredModelDisplayName || latest.model || generatedModel;
-      generatedProvider = latest.upstreamProviderSlug || latest.provider || generatedProvider;
-    }
-  }
+  const latest = usageCalls.at(-1);
+  const generatedModel = params.preferredModelDisplayName || latest?.model || existing?.model_name || null;
+  const generatedProvider = latest?.upstreamProviderSlug || latest?.provider || existing?.provider_name || null;
 
   const cacheKey = JSON.stringify({
     version: 1,

@@ -1412,6 +1412,12 @@
     "apiKeyNotUsed": "This key is not used by any model. Safe to delete."
   },
   "settings": {
+    "contextTitle": "Context compaction",
+    "contextHint": "Percentages of the full model window. A summary replaces older messages. Recent messages stay intact along with their tool results.",
+    "tailPercent": "Recent history, %",
+    "summaryPercent": "Summary limit, %",
+    "contextError": "Enter whole numbers from 1 to 79, adding up to at most 80%.",
+    "contextSaveError": "Could not save compaction settings.",
     "languageTitle": "Interface language",
     "languageDescription": "Language used to display the admin panel",
     "languageLabel": "Language",

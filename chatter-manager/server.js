@@ -3019,10 +3019,10 @@ async function handleRequest(req, res, localControl = false) {
   if (pathname === '/api/model-access-users' && req.method === 'GET') {
     return sendJson(res, 200, await backendInternalRequest('/internal/admin/model-access-users'));
   }
-  if (pathname === '/api/themes/settings') {
+  if (pathname === '/api/themes/settings' || pathname === '/api/context/settings') {
     if (!['GET', 'PUT'].includes(req.method)) return sendJson(res, 405, { error: 'method_not_allowed' });
     const body = req.method === 'PUT' ? JSON.stringify(await readJson(req)) : undefined;
-    return sendJson(res, 200, await backendInternalRequest('/internal/admin/themes/settings', { method: req.method, body }));
+    return sendJson(res, 200, await backendInternalRequest('/internal/admin' + pathname.slice(4), { method: req.method, body }));
   }
   if (pathname === '/api/assistant' && ['GET', 'POST'].includes(req.method)) {
     const connection = new AbortController();

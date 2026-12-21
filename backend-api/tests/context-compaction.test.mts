@@ -29,7 +29,16 @@ try {
   };
   const plan = planContextCompaction(messages, history.checkpoints, 10000)!;
   assert.equal(plan.source, 'provider');
-  assert.equal(plan.cut, 7, 'retain the measured freshest 30% at a complete exchange boundary');
+  assert.equal(plan.cut, 9, 'retain the measured freshest 15% at a complete exchange boundary');
+  const { saveContextSettings, contextSettings } = await import('../src/services/context-settings.js');
+  const defaults = contextSettings();
+  assert.equal(saveContextSettings({tailPercent:70,summaryPercent:20}), null);
+  assert.deepEqual(contextSettings(), defaults);
+  saveContextSettings({tailPercent:30,summaryPercent:12});
+  assert.equal(planContextCompaction(messages, history.checkpoints, 10000)!.cut, 7);
+  saveContextSettings(defaults);
+  assert.equal(planContextCompaction(messages, history.checkpoints, 8000, false, false, false, 20000)!.cut, 7,
+    'percentages use the full window before the response reserve');
   const unchanged = structuredClone({ messages, history });
   await assert.rejects(
     compactContext({
@@ -54,8 +63,8 @@ try {
     summarize: async () => 'Old factual decisions. Continue task.',
   });
   assert.ok(messages[1].content.startsWith('[SUMMARY OF EARLIER CONVERSATION]'));
-  assert.equal(messages.length, 6);
-  assert.equal(summary!.archivedThrough, 6);
+  assert.equal(messages.length, 4);
+  assert.equal(summary!.archivedThrough, 8);
   assert.equal(
     await compactContext({
       messages,
@@ -257,7 +266,7 @@ try {
   );
   assert.equal(getContextSummary(91, room), null);
   console.log(
-    'PASS: provider-only 30% boundary, tool pairs, failure atomicity, stable archive, snapshots, regeneration, room privacy/concurrency',
+    'PASS: configurable context boundary, tool pairs, failure atomicity, stable archive, snapshots, regeneration, room privacy/concurrency',
   );
 } finally {
   db.close();

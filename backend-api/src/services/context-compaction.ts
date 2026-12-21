@@ -1,3 +1,4 @@
+import { contextSettings } from './context-settings.js';
 import { countTokens } from './tokenizer.js';
 
 export type ContextCheckpoint = { index: number; tokens: number; epoch: string };
@@ -14,7 +15,6 @@ export type ContextSnapshot = ContextHistory & {
   coveredTimelineIndices?: number[];
   responseAgentId?: number | null;
 };
-export const CONTEXT_TAIL_RATIO = 0.3;
 export const CONTEXT_SUMMARY_MARKER = '[SUMMARY OF EARLIER CONVERSATION]';
 export const summaryMessage = (content: string) => ({
   role: 'system',
@@ -60,18 +60,20 @@ export function planContextCompaction(
   force = false,
   awaitingProvider = false,
   keepPairs = false,
+  windowTokens = limit,
 ): { cut: number; source: 'provider' | 'local'; measuredTokens: number } | null {
   if (awaitingProvider && !force) return null;
   const latest = checkpoints.at(-1);
   const measuredTokens =
     latest?.tokens ?? (awaitingProvider ? limit : countTokens(JSON.stringify(messages)));
   if (!force && measuredTokens < limit) return null;
+  const tailBudget = Math.floor(windowTokens * contextSettings().tailPercent / 100);
   const start =
     messages[1]?.role === 'system' && String(messages[1].content).startsWith(CONTEXT_SUMMARY_MARKER)
       ? 2
       : 1;
   const safe: number[] = [];
-  let pending = new Set<string>();
+  const pending = new Set<string>();
   for (let index = start; index < messages.length; index += 1) {
     const message = messages[index];
     if (!pending.size && message.role !== 'tool' && (!keepPairs || message.role === 'user')) safe.push(index);
@@ -81,30 +83,26 @@ export function planContextCompaction(
   }
   const candidates = safe.filter((index) => index > start || (start === 2 && index === 2));
   if (!candidates.length) return null;
-  let cut: number | undefined;
-  if (latest || awaitingProvider) {
-    if (latest)
-      cut = candidates.find((index) =>
-        checkpoints.some(
-          (point) =>
-            point.index === index &&
-            point.epoch === latest.epoch &&
-            point.tokens <= latest.tokens &&
-            latest.tokens - point.tokens <= limit * CONTEXT_TAIL_RATIO,
-        ),
-      );
-    // No comparable measurements (legacy data, a model switch, or a single huge
-    // result): retain the freshest complete exchange(s). The next provider call
-    // supplies the new measurement. Do not claim this boundary is token-exact.
-    cut ??=
-      candidates[
-        Math.min(candidates.length - 1, Math.floor(candidates.length * (1 - CONTEXT_TAIL_RATIO)))
-      ];
-  } else {
-    cut =
-      candidates.find(
-        (index) => countTokens(JSON.stringify(messages.slice(index))) <= limit * CONTEXT_TAIL_RATIO,
-      ) ?? candidates.at(-1);
+  // Match provider measurements only within one prompt/model epoch.
+  const measured = latest && new Map(checkpoints.filter(p => p.epoch === latest.epoch)
+    .map(p => [p.index, p.tokens]));
+  let cut = candidates.find(index => {
+    const before = measured?.get(index);
+    return latest && index < latest.index && before !== undefined && before <= latest.tokens &&
+      latest.tokens - before <= tailBudget;
+  });
+  if (cut === undefined) {
+    // Sparse measurements: estimate complete groups backwards, never by message count.
+    let used = 0;
+    let end = messages.length;
+    for (let i = candidates.length - 1; i >= 0; i--) {
+      const index = candidates[i];
+      used += countTokens(JSON.stringify(messages.slice(index, end)));
+      if (used > tailBudget && cut !== undefined) break;
+      cut = index;
+      end = index;
+      if (used >= tailBudget) break;
+    }
   }
   return { cut: cut!, source: latest || awaitingProvider ? 'provider' : 'local', measuredTokens };
 }
@@ -147,6 +145,7 @@ export async function compactContext(input: {
   messages: any[];
   history: ContextHistory;
   limit: number;
+  windowTokens?: number;
   force?: boolean;
   summarize: (source: any[]) => Promise<string>;
 }): Promise<{
@@ -162,6 +161,7 @@ export async function compactContext(input: {
     input.force,
     input.history.awaitingProvider,
     input.history.keepPairs,
+    input.windowTokens,
   );
   if (!plan) return null;
   const prefix = input.messages.slice(1, plan.cut);

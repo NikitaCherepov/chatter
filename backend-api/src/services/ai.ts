@@ -8270,7 +8270,7 @@ const sendMessageThroughAiInternal = async (
   if (chatId && !multiUserRoom && !requestedRegenerateFromHistory && !generationSignal.aborted && !getContextSnapshot(userId,chatId)) {
     const {prepareContextSummary} = await import('./context-summary-agent.js');
     try {
-      const prepared = await prepareContextSummary({userId,chatId,contextLimit:maxContextTokens,
+      const prepared = await prepareContextSummary({userId,chatId,contextLimit:effectiveContextTokens,
         preferredModel:preferredModelId,preferredModelDisplayName:selectedManualModelName,reasoningLevel,
         modelSettings:resolvedModelSettings,signal:generationSignal});
       activeContextSummary=prepared.summary;
@@ -8754,12 +8754,12 @@ User request: "${text}"`;
   };
   const compactForContext = async(force=false) => {
     syncContextOrigins();
-    const compacted = await compactContext({messages:currentMessages,history:contextHistory,limit:maxContextTokens,force,
+    const compacted = await compactContext({messages:currentMessages,history:contextHistory,limit:maxContextTokens,windowTokens:effectiveContextTokens,force,
       summarize:async(source) => {
         if (safeOnToolStatus) await safeOnToolStatus(translateForLanguage(user.language,'context.compacting'));
         const {summarizeContextMessages}=await import('./context-summary-agent.js');
         try {
-          const result=await summarizeContextMessages({userId,chatId,contextLimit:maxContextTokens,preferredModel:preferredModelId,
+          const result=await summarizeContextMessages({userId,chatId,contextLimit:effectiveContextTokens,preferredModel:preferredModelId,
             preferredModelDisplayName:selectedManualModelName,reasoningLevel,modelSettings:resolvedModelSettings,signal:generationSignal},source);
           subagentUsageCalls.push(...result.usageCalls);
           const last=result.usageCalls.at(-1);

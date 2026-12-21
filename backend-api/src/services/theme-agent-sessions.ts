@@ -209,6 +209,7 @@ export async function runSession(
         messages,
         history,
         limit,
+        windowTokens: budget,
         force,
         summarize: async (source) => {
           signal?.throwIfAborted();
@@ -227,7 +228,7 @@ export async function runSession(
               {
                 userId,
                 chatId: 0,
-                contextLimit: limit,
+                contextLimit: budget,
                 preferredModel: params.preferredModel ?? null,
                 preferredModelDisplayName: null,
                 reasoningLevel: params.reasoningLevel ?? null,

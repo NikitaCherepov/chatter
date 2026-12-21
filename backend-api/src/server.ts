@@ -196,6 +196,7 @@ import { questionnaireAnswerText } from './services/message-questionnaires.js';
 import { registerIntuitionRoutes } from './services/intuition-routes.js';
 import { registerAutoConfirmationRoutes } from './services/auto-confirmation-routes.js';
 import { registerThemeLibraryRoutes } from './services/theme-library-routes.js';
+import { contextSettings, saveContextSettings } from './services/context-settings.js';
 import { decisionPublicSettings, setDecisionSettings, decisionKeyUsage, replaceDecisionKey } from './services/decision-settings.js';
 import { runDecision } from './services/decision-runner.js';
 import { registerPlayerInstructionRoutes } from './services/player-instructions-routes.js';
@@ -5965,6 +5966,13 @@ app.delete('/api/v1/admin/users/:id/ban', adminMiddleware, async (req: AuthedReq
   updateUserStatus(userId, 'none');
   if (user.status === 'banned') queueUserMessengerNotification(userId, 'unbanned');
   return res.json({ ok: true, status: 'none' });
+});
+
+app.get('/internal/admin/context/settings', internalAuth, (_req, res) => res.json(contextSettings()));
+app.put('/internal/admin/context/settings', internalAuth, (req, res) => {
+  const settings = saveContextSettings(req.body);
+  if (!settings) return res.status(400).json({ error: 'bad_context_settings' });
+  return res.json(settings);
 });
 
 const adminThemeSettings = () => ({ ...getThemeSettings(), storageMiB: getThemeStorageMiB() });

@@ -33,7 +33,7 @@ const upstream = http.createServer(async (req, res) => {
   const summary = String(body.messages[0]?.content).startsWith('Summarize the older part');
   if (summary) summaryCalls++;
   else mainCalls++;
-  if (mode === 'overflow' && !summary && !overflowed) {
+  if (((mode === 'overflow' && !summary) || (mode === 'summary-overflow' && summary)) && !overflowed) {
     overflowed = true;
     res.writeHead(400, { 'Content-Type': 'application/json' });
     res.end(
@@ -594,12 +594,27 @@ try {
     reasoningLevel: null, modelSettings: null,
   };
   requests.length = 0;
-  await summaryAgent.summarizeContextMessages(summaryParams, [{role:'user',content:'Keep the earlier decision.'}]);
-  assert.equal(requests.at(-1).max_tokens, 10240, 'mid-turn recap has no fixed 4096 output cap');
+  await summaryAgent.summarizeContextMessages(summaryParams, [{role:'user',content:'Keep the earlier decision. '.repeat(4000)}]);
+  assert.equal(requests.at(-1).max_tokens, 12800, 'mid-turn recap has no fixed 4096 output cap');
 
+  assert.equal(requests.length, 1, 'a long but accepted transcript needs one summary');
+  const { saveContextSettings } = await import('../src/services/context-settings.js');
+  saveContextSettings({ tailPercent: 21, summaryPercent: 12 });
+  await summaryAgent.summarizeContextMessages(summaryParams, [{role:'user', content:'Custom budget'}]);
+  assert.equal(requests.at(-1).max_tokens, 15360);
+  saveContextSettings({ tailPercent: 15, summaryPercent: 10 });
+  mode = 'summary-overflow';
+  overflowed = false;
+  requests.length = 0;
+  await summaryAgent.summarizeContextMessages(summaryParams, [
+    {role:'user', content:'alpha '.repeat(4000)}, {role:'assistant',content:'omega '.repeat(4000)},
+  ]);
+  assert.equal(requests.length, 3, 'one overflow then two summaries');
+  assert.match(requests.at(-1).messages.at(-1).content, /FACTUAL RECAP/);
+  mode = 'postfinal';
   db.prepare('UPDATE chat_messages SET archived=1 WHERE chat_id=?').run(summaryParams.chatId);
   await summaryAgent.prepareContextSummary(summaryParams);
-  assert.equal(requests.at(-1).max_tokens, 15360, 'archived-history recap has no fixed 4096 output cap');
+  assert.equal(requests.at(-1).max_tokens, 12800, 'archived-history recap has no fixed 4096 output cap');
 
   const roomSummaryChat = await create();
   db.prepare("INSERT INTO users(id,name,status) VALUES(82,'Room reader','approved')").run();
@@ -611,7 +626,7 @@ try {
     preferredModel:model.uniqueId, preferredModelDisplayName:'Context model',
     reasoningLevel:null, modelSettings:null,
   });
-  assert.equal(requests.at(-1).max_tokens, 15360, 'room recap has no fixed 4096 output cap');
+  assert.equal(requests.at(-1).max_tokens, 12800, 'room recap has no fixed 4096 output cap');
   assert.equal(summaries.getContextSummary(81, roomSummaryChat)?.content.startsWith('FACTUAL RECAP'), true);
 
   // A persistent theme agent uses the same provider and compactor, outside user_chats.
