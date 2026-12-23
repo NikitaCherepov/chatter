@@ -3340,7 +3340,8 @@
       "removeHelp": "Bu yedek ve yayını silinsin mi? Cihazlardaki kopyalar korunacak.",
       "errors": {
         "theme_draft_invalid": "Taslak okunamadı. Proje klasöründe onarın veya kopyanızı bağımsız yapıp orijinali yeniden ekleyin.",
-        "theme_quota": "Temalar ve kabuklar için yeterli depolama yok. Alan açın veya yöneticinizden paylaşılan kotayı artırmasını isteyin.",
+        "theme_author_required": "Yayınlamak için hesap ayarlarında bir ad belirleyin. Bu ad katalogda görünecektir.",
+        "theme_quota": "Temalar, kabuklar ve widget’lar için alan yetersiz. Yer açın veya yöneticiden ortak kotayı artırmasını isteyin.",
         "transfer_interrupted": "Aktarım kesildi. Bağlantıyı kontrol edip tekrar deneyin.",
         "theme_oversize": "ZIP, sunucu yükleme sınırını aşıyor.",
         "theme_public_limit": "Zaten 10 genel temanız var. Önce birini yayından kaldırın.",
@@ -3853,6 +3854,8 @@
     "editArrangement": "Yerleşimi düzenle",
     "finishArrangement": "Düzenlemeyi bitir",
     "dragHelp": "Veya herhangi bir widget'ın üzerine gelip tutamacını sürükleyin. Escape düzenleme modunu sonlandırır.",
+    "catalogHint": "Widget’lar taslak olarak indirilir. Önizleme kodu çalıştırır. Yalnızca güvendiğiniz projeleri açın.",
+    "shareHelp": "Kod, kaynaklar ve örnek verilerle alınan bir ekran görüntüsü sunucuya gönderilir. Görüntüyü almak için Chatter yüklü sürümü, yoksa taslağı çalıştırır.",
     "galleryHelp": "Widget'lar oluşturun ve yerleştirin. Taslak değişiklikleri uygulamadan önce önizleyin.",
     "library": "Kitaplık",
     "readyToAdd": "Eklemeye hazır",

@@ -1,4 +1,5 @@
-import { useSyncExternalStore, type ReactNode } from 'react';
+import menuStyle from './TextContextMenu.module.scss';
+import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { apiFetch, captureDesktopRequestScope } from '../lib/api';
@@ -16,9 +17,8 @@ import s from './AppearancePanel.module.scss';
 
 type Props = {
   library: ReturnType<typeof useThemeLibrary>;
-  shells: boolean;
   downloadsDisabled: boolean;
-  sample: (profile: AppearanceProfile) => ReactNode;
+  sample?: (profile: AppearanceProfile) => ReactNode;
 };
 
 export function ThemeTransferProgress({ progress, version }: NonNullable<Props['library']['transfer']>) {
@@ -38,11 +38,12 @@ export function ThemeTransferProgress({ progress, version }: NonNullable<Props['
   </div>;
 }
 
-export function ThemeLibrary({ library, shells, sample, downloadsDisabled }: Props) {
+export function ThemeLibrary({ library, sample, downloadsDisabled }: Props) {
   const { t, i18n } = useTranslation();
   const { pending, busy, view, confirm } = library;
   const catalog = view === 'catalog';
-  const kind = shells ? 'shell' : 'appearance';
+  const { kind } = library;
+  const widgets = kind === 'widget';
   const query = useInfiniteQuery({
     queryKey: [...library.scope, view, kind],
     enabled: view !== 'local',
@@ -56,27 +57,37 @@ export function ThemeLibrary({ library, shells, sample, downloadsDisabled }: Pro
   });
   const first = query.data?.pages[0];
   // Older servers return a mixed page. Keep pagination offsets based on the raw page.
-  const items = query.data?.pages.flatMap(page => page.items.filter(item => Boolean(item.preview.language) === shells));
+  const items = query.data?.pages.flatMap(page => page.items.filter(item =>
+    widgets ? item.preview.widget : !item.preview.widget && Boolean(item.preview.language) === (kind === 'shell')));
   const error = library.error ?? query.error;
-  const title = (kind: string) => t('appearance.library.' + kind);
+  const title = (key: string) => t('appearance.library.' + key);
+  const hint = widgets ? t('widgets.catalogHint') : title(kind === 'shell' ? 'shellCatalogHint' : 'catalogHint');
+  const help = (action: string) => {
+    if (widgets && ['upload', 'update', 'publishUpdate'].includes(action)) {
+      return (action === 'publishUpdate' ? title('republishHelp') + ' ' : '') + t('widgets.shareHelp');
+    }
+    if (pending?.kind === 'publishUpdate' && !('shell' in pending.theme && pending.theme.shell)) return title('publishAppearanceHelp');
+    return title(action + 'Help');
+  };
   return <>
     {pending?.kind === 'pull' ? <ConfirmDialog open title={title('conflict')}
       text={t('appearance.library.conflictHelp', { name: pending.theme.name })} confirmLabel={title('keepCopy')} confirmTone="primary" confirmFirst
       confirmDisabled={busy} onConfirm={() => library.submit(pending.theme.name.slice(0, 60) + ' · ' + title('personal'))}
       alternative={{ label: title('replace'), onClick: () => library.submit() }}
       onCancel={() => confirm(null)} /> : pending && <ConfirmDialog open title={title(pending.kind) + ' · ' + pending.theme.name}
-      text={title(pending.kind === 'publishUpdate' && !pending.theme.shell ? 'publishAppearanceHelp' : pending.kind + 'Help')}
+      text={help(pending.kind)}
       confirmLabel={title(pending.kind)}
       confirmTone={pending.kind === 'remove' ? 'danger' : 'primary'}
       confirmDisabled={busy} onConfirm={() => library.submit()} onCancel={() => confirm(null)} />}
     {busy && !library.transfer && <Loader>{t('common.loading')}</Loader>}
     {error && <p role="alert" className={s.error}>
-      {themeLibraryError(error, t)}
+      {widgets && query.error?.message === 'theme_invalid'
+        ? title('errors.upgrade') : themeLibraryError(error, t)}
     </p>}
     {view !== 'local' && <>
       <div className={s.libraryInfo}>
         <div className={s.hint}>
-          {catalog ? title(shells ? 'shellCatalogHint' : 'catalogHint') : first && t('appearance.library.usage', {
+          {catalog ? hint : first && t('appearance.library.usage', {
             used: formatSize(first.usage.bytes), limit: formatSize(first.limits.bytes),
             archive: formatSize(first.limits.archive),
           })}
@@ -96,8 +107,9 @@ export function ThemeLibrary({ library, shells, sample, downloadsDisabled }: Pro
           return <VirtualRow key={theme.version} id={theme.version} revision={theme}>
             {() => <article className={s.card}>
               {theme.preview.cover
-                ? <div className={cover.cover}><img src={theme.preview.cover} alt="" decoding="async" /></div>
-                : sample({ ...newAppearance(), ...theme.preview })}
+                ? <div className={cover.cover} data-widget={widgets || undefined}><img src={theme.preview.cover} alt="" decoding="async" /></div>
+                : sample ? sample({ ...newAppearance(), ...theme.preview })
+                  : <div className={`${cover.cover} ${cover.placeholder}`} data-widget><Icon name="code" size={32} /></div>}
               <div className={s.libraryTitle}>
                 <div className={s.name}>{theme.name}</div>
                 {!catalog && <button type="button" disabled={busy} className={s.moreButton}
@@ -105,7 +117,7 @@ export function ThemeLibrary({ library, shells, sample, downloadsDisabled }: Pro
                   onClick={() => confirm({ kind: 'remove', theme })}><Icon name="trash" size={15} /></button>}
               </div>
               <div className={s.hint}>
-                {catalog && <>{theme.mine ? title('mine') : theme.author || title('anonymous')} · </>}
+                {catalog && <>{theme.author || title(theme.mine ? 'mine' : 'anonymous')} · </>}
                 {new Date(theme.updated).toLocaleDateString(i18n.language)} · {formatSize(theme.bytes)}
                 {theme.preview.video && <> · {t('appearance.values.video')}</>}
                 {theme.preview.language && <> · {theme.preview.language.toUpperCase()}</>}
@@ -114,7 +126,7 @@ export function ThemeLibrary({ library, shells, sample, downloadsDisabled }: Pro
               </div>
               <ThemePackageNotice dependencies={theme.preview.dependencies} downloadsDisabled={downloadsDisabled} />
               {library.transfer?.version === theme.version ? <ThemeTransferProgress {...library.transfer} /> : <div className={s.actions}>
-                {saved?.current && saved.draft ? <button type="button" className={a.cancelBtn} disabled={busy}
+                {saved?.current && saved.draft && !widgets ? <button type="button" className={a.cancelBtn} disabled={busy}
                     onClick={() => library.resume(saved)}>{title('resume')}</button>
                   : saved?.current ? <span className={s.active}><Icon name="check" size={15} />{title('installed')}</span>
                   : saved ? <button type="button" disabled={busy} className={a.saveBtn}
@@ -139,5 +151,91 @@ export function ThemeLibrary({ library, shells, sample, downloadsDisabled }: Pro
       {query.hasNextPage && <button type="button" disabled={query.isFetching} className={a.cancelBtn}
         onClick={() => void query.fetchNextPage()}>{title('more')}</button>}
     </>}
+  </>;
+}
+
+export function ThemeActions({ label, children }: { label: string; children: () => ReactNode }) {
+  const id = useId();
+  const menu = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const [visited, setVisited] = useState(false);
+  useEffect(() => {
+    const element = menu.current!;
+    function beforeToggle(event: Event) {
+      const opening = (event as ToggleEvent).newState === 'open';
+      if (opening) setVisited(true);
+      setOpen(opening);
+    }
+    element.addEventListener('beforetoggle', beforeToggle);
+    return () => element.removeEventListener('beforetoggle', beforeToggle);
+  }, []);
+  useLayoutEffect(() => {
+    if (!open || !trigger.current || !menu.current) return;
+    const element = menu.current;
+    const anchor = trigger.current.getBoundingClientRect();
+    const margin = 8, gap = 4;
+    const below = window.innerHeight - anchor.bottom - margin - gap;
+    const above = anchor.top - margin - gap;
+    element.style.maxHeight = '';
+    const flip = element.offsetHeight > below && above > below;
+    element.style.maxHeight = Math.max(0, flip ? above : below) + 'px';
+    element.style.left = Math.max(margin, Math.min(anchor.right - element.offsetWidth, window.innerWidth - element.offsetWidth - margin)) + 'px';
+    element.style.top = (flip ? anchor.top - element.offsetHeight - gap : anchor.bottom + gap) + 'px';
+    element.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true });
+    const dismiss = (event: Event) => { if (!event.composedPath().includes(element)) element.hidePopover(); };
+    window.addEventListener('resize', dismiss);
+    window.addEventListener('scroll', dismiss, true);
+    return () => {
+      window.removeEventListener('resize', dismiss);
+      window.removeEventListener('scroll', dismiss, true);
+    };
+  }, [open]);
+  function close() {
+    menu.current?.hidePopover();
+    trigger.current?.focus({ preventScroll: true });
+  }
+  return <>
+    <button ref={trigger} type="button" className={s.moreButton} title={label} aria-label={label}
+      aria-controls={id} aria-expanded={open} popoverTarget={id}>
+      <svg viewBox="0 0 20 20" width="18" height="18" fill="currentColor" aria-hidden="true">
+        <circle cx="4" cy="10" r="1.5" /><circle cx="10" cy="10" r="1.5" /><circle cx="16" cy="10" r="1.5" />
+      </svg>
+    </button>
+    <div ref={menu} id={id} {...{ popover: 'auto' }} data-native-overlay role="group" aria-label={label}
+      className={`${menuStyle.menu} ${s.extraActions}`} onClick={event => {
+        if ((event.target as Element).closest('button')) close();
+      }} onKeyDown={event => {
+        if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); }
+      }}>
+      {visited && children()}
+    </div>
+  </>;
+}
+
+export function LibraryActions({ library, profile, disabled, editing }: {
+  library: Props['library'];
+  profile: Parameters<Props['library']['updateFor']>[0];
+  disabled: boolean;
+  editing?: boolean;
+}) {
+  const { t } = useTranslation();
+  const version = library.updateFor(profile);
+  return <>
+    {library.linked(profile.id) && <button type="button" className={menuStyle.item}
+      disabled={library.busy || disabled}
+      onClick={() => library.confirm({ kind: 'detach', theme: profile })}>
+      {t('appearance.library.detach')}
+    </button>}
+    {library.ownLink(profile) && !version && <button type="button" className={menuStyle.item}
+      disabled={library.busy || disabled || editing}
+      onClick={() => library.confirm({ kind: 'update', theme: profile, link: library.ownLink(profile)! })}>
+      {t('appearance.library.update')}
+    </button>}
+    <button type="button" className={menuStyle.item}
+      disabled={library.busy || disabled || editing}
+      onClick={() => library.confirm({ kind: 'upload', theme: profile })}>
+      {t(library.ownLink(profile) ? 'appearance.library.newCopy' : 'appearance.library.upload')}
+    </button>
   </>;
 }

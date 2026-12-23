@@ -3331,7 +3331,8 @@
       "removeHelp": "Supprimer cette sauvegarde et sa publication ? Les copies sur les appareils seront conservées.",
       "errors": {
         "theme_draft_invalid": "Impossible de lire le brouillon. Réparez-le dans le dossier du projet ou rendez votre copie indépendante et ajoutez à nouveau l’original.",
-        "theme_quota": "Espace de stockage insuffisant pour les thèmes et les shells. Libérez de l’espace ou demandez à votre administrateur d’augmenter le quota partagé.",
+        "theme_author_required": "Pour publier, indiquez votre nom dans les paramètres du compte. Il apparaîtra dans le catalogue.",
+        "theme_quota": "Espace insuffisant pour les thèmes, les interfaces et les widgets. Libérez de l’espace ou demandez une augmentation du quota partagé.",
         "transfer_interrupted": "Transfert interrompu. Vérifiez la connexion et réessayez.",
         "theme_oversize": "Le fichier ZIP dépasse la limite de téléversement du serveur.",
         "theme_public_limit": "Vous avez déjà 10 thèmes publics. Dépubliez-en un d’abord.",
@@ -3844,6 +3845,8 @@
     "editArrangement": "Modifier la disposition",
     "finishArrangement": "Terminer la disposition",
     "dragHelp": "Ou survolez un widget et faites glisser sa poignée. Échap quitte le mode disposition.",
+    "catalogHint": "Les widgets sont téléchargés comme brouillons. L’aperçu exécute leur code. Ouvrez uniquement des projets de confiance.",
+    "shareHelp": "Le code, les ressources et une capture avec des données de démonstration seront envoyés au serveur. Pour créer la capture, Chatter exécutera la version installée ou, à défaut, le brouillon.",
     "galleryHelp": "Créez et placez des widgets. Prévisualisez les modifications en brouillon avant de les appliquer.",
     "library": "Bibliothèque",
     "readyToAdd": "Prêt à ajouter",

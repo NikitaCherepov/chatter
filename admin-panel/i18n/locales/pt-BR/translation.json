@@ -1125,7 +1125,7 @@
     "saveError": "Não foi possível salvar a configuração. Tente novamente.",
     "storage": "Armazenamento de temas",
     "storageLimit": "Limite de armazenamento por usuário, MiB",
-    "storageLimitHint": "Armazenamento compartilhado para temas e shells pessoais. De 1 a 10,240 MiB por usuário, até 256 MiB por ZIP. Reduzir a cota mantém os arquivos existentes."
+    "storageLimitHint": "Armazenamento compartilhado para temas, shells e widgets. De 1 a 10,240 MiB por usuário, até 256 MiB por ZIP. Reduzir a cota mantém os arquivos existentes."
   },
   "nav": {
     "overview": "Visão Geral",

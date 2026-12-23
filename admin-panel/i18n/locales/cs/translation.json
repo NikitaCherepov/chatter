@@ -1111,7 +1111,7 @@
     "saveError": "Nastavení se nepodařilo uložit. Zkuste to znovu.",
     "storage": "Úložiště motivů",
     "storageLimit": "Limit úložiště na uživatele, MiB",
-    "storageLimitHint": "Sdílené úložiště pro osobní motivy a shelly. Od 1 do 10 240 MiB na uživatele, maximálně 256 MiB na ZIP. Snížení kvóty zachová stávající soubory."
+    "storageLimitHint": "Sdílené úložiště pro motivy, shelly a widgety. Od 1 do 10 240 MiB na uživatele, maximálně 256 MiB na ZIP. Snížení kvóty zachová stávající soubory."
   },
   "nav": {
     "overview": "Přehled",

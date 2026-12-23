@@ -1125,7 +1125,7 @@
     "saveError": "Impossibile salvare l’impostazione. Riprova.",
     "storage": "Archiviazione tema",
     "storageLimit": "Limite di archiviazione per utente, MiB",
-    "storageLimitHint": "Archiviazione condivisa per temi e shell personali. Da 1 a 10,240 MiB per utente, fino a 256 MiB per ZIP. Ridurre la quota mantiene i file esistenti."
+    "storageLimitHint": "Archiviazione condivisa per temi, shell e widget. Da 1 a 10,240 MiB per utente, fino a 256 MiB per ZIP. Ridurre la quota mantiene i file esistenti."
   },
   "nav": {
     "overview": "Panoramica",

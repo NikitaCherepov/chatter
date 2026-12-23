@@ -1110,7 +1110,7 @@
     "saveError": "Ayar kaydedilemedi. Lütfen yeniden deneyin.",
     "storage": "Tema depolama",
     "storageLimit": "Kullanıcı başına depolama sınırı, MiB",
-    "storageLimitHint": "Kişisel temalar ve kabuklar için paylaşılan depolama. Kullanıcı başına 1 ile 10.240 MiB arası, ZIP başına en fazla 256 MiB. Kotayı düşürmek mevcut dosyaları korur."
+    "storageLimitHint": "Temalar, kabuklar ve widget’lar için paylaşılan depolama. Kullanıcı başına 1 ile 10.240 MiB arası, ZIP başına en fazla 256 MiB. Kotayı düşürmek mevcut dosyaları korur."
   },
   "nav": {
     "overview": "Genel Bakış",

@@ -4,7 +4,7 @@ import { EmbeddedWidget } from './EmbeddedWidget';
 import { WidgetWorkspaceContext } from '../lib/widget-workspace-context';
 import { useWidgets } from '../lib/widgets';
 import { localWidgetSpeechSource } from '../lib/native-widget-speech';
-import { widgetFont, widgetShellState } from '../lib/widget-shell-state';
+import { widgetPalette, widgetShellState } from '../lib/widget-shell-state';
 import { THEME_CHANGE_EVENT } from '../lib/theme';
 import { getWidgetPreview, openWidgetPreview, readWidgetPreview, subscribeWidgetPreview, widgetApplied, type WidgetPreviewTarget } from '../lib/widget-preview';
 import { WIDGET_PRESETS, DEFAULT_WIDGET_SIZE } from '../../main/widget-shape';
@@ -70,9 +70,7 @@ function WidgetPreview({ target }: { target: WidgetPreviewTarget }) {
   }, []);
   useEffect(() => {
     const read = () => {
-      const css = getComputedStyle(document.documentElement);
-      const names = ['--bg-primary', '--bg-secondary', '--bg-input', '--bg-modal-hover', '--text-primary', '--text-secondary', '--text-muted', '--border-light', '--border-input', '--border-medium', '--accent', '--accent-icon', '--accent-contrast', '--appearance-radius', '--appearance-ui-scale', '--appearance-density'];
-      setPalette({ ...Object.fromEntries(names.map(key => [key, css.getPropertyValue(key)])), '--font-ui': widgetFont() });
+      setPalette(widgetPalette());
     };
     read(); window.addEventListener(THEME_CHANGE_EVENT, read);
     return () => window.removeEventListener(THEME_CHANGE_EVENT, read);

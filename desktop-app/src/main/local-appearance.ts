@@ -85,7 +85,7 @@ function profileContent(profile: AppearanceProfile): string {
   return JSON.stringify(sort(content));
 }
 
-function fingerprint(profile: AppearanceProfile) {
+export function fingerprint(profile: AppearanceProfile) {
   return createHash('sha256').update(profileContent(profile)).digest('hex');
 }
 
@@ -810,15 +810,15 @@ export class LocalAppearanceStore {
   exportBundle(id: string, options: { allowDraft?: boolean; server?: { revision: number; thumbnail?: string } } = {}): Uint8Array {
     if (!validId(id)) throw new Error('appearance_invalid');
     const record = this.index().records[id];
+    const cover = options.server?.thumbnail;
+    const thumbnail = typeof cover === 'string' && cover.startsWith('data:image/webp;base64,') && cover.length <= 350_000
+      ? Buffer.from(cover.split(',')[1], 'base64') : undefined;
     if (record && options.server) {
       const profile = this.readProject(record.current);
       if (profile.revision !== options.server.revision) throw Error('appearance_conflict');
       // Share only the saved project. SDK declarations and editor configuration are regenerated on import.
       const files = this.projectFiles(profile);
-      const cover = options.server.thumbnail;
-      return this.packDirectory(record.current, files,
-        typeof cover === 'string' && cover.startsWith('data:image/webp;base64,') && cover.length <= 350_000
-          ? Buffer.from(cover.split(',')[1], 'base64') : undefined);
+      return this.packDirectory(record.current, files, thumbnail);
     }
     if (record) return this.packDirectory(record.current);
     if (!options.allowDraft) throw new Error('appearance_not_found');
@@ -827,7 +827,7 @@ export class LocalAppearanceStore {
     const staging = '.exports/' + randomUUID();
     try {
       this.writeProject(staging, profile);
-      return this.packDirectory(staging);
+      return this.packDirectory(staging, this.projectFiles(profile), thumbnail);
     } finally {
       fs.rmSync(this.location(staging), { recursive: true, force: true });
     }
@@ -971,12 +971,12 @@ export class LocalAppearanceStore {
     const active = index.activeId === id;
     const token = JSON.stringify([record?.current, hash, working, active]);
     return { saved, draft, state: { hash, token, active, shell: Boolean(local.shell),
-      revision: saved?.revision ?? 0, editedDraft: !!working && working !== hash } };
+      revision: saved?.revision ?? 0, draftHash: working, editedDraft: !!working && working !== hash } };
   }
   libraryState(id: string) {
     return this.libraryFiles(id).state;
   }
-  private applyLibraryUpdate(profile: AppearanceProfile, apply: boolean, update: LibraryUpdate) {
+  applyLibraryUpdate(profile: AppearanceProfile, apply: boolean, update: LibraryUpdate, draftOnly = false) {
     // Recheck after the dialog, network request and package preparation, including edits outside Chatter.
     const { state, saved, draft } = this.libraryFiles(profile.id);
     if (update.token !== state.token || apply !== state.active || profile.revision !== state.revision ||
@@ -988,7 +988,7 @@ export class LocalAppearanceStore {
         name: saved && draft.name !== saved.name ? draft.name : copy.name });
       if (this.libraryState(profile.id).token !== update.token) throw Error('appearance_conflict');
     }
-    if (!saved) return this.writeDraft(profile);
+    if (!saved || draftOnly) return this.writeDraft(profile);
     return this.save(profile, apply, false, true);
   }
   save(profile: AppearanceProfile, apply: boolean, keepShell = false, replaceDraft = false): LocalAppearanceSnapshot {

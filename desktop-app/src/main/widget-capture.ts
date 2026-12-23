@@ -107,12 +107,12 @@ export class WidgetCaptures {
     void running.catch(error => { reject(error); });
     return opened;
   }
-  async capture(owner: WebContents, input: { id: string; scope: string; projectId: string; version: string; screenshots: string; waitMs: number; state: AppearanceShellState; sample?: boolean }, inspect?: (surface: InspectionSurface) => Promise<void>) {
+  async capture(owner: WebContents, input: { id: string; scope: string; projectId: string; version: string; screenshots: string; waitMs: number; state: AppearanceShellState; sample?: boolean; installedOnly?: boolean }, inspect?: (surface: InspectionSurface) => Promise<void>) {
     if (this.jobs.size) throw Error('widget_capture_busy');
     if (!/^[a-f0-9-]{36}$/.test(input.id)) throw Error('widget_capture_invalid');
     const presets = input.screenshots === 'all' ? [...WIDGET_PRESETS] : WIDGET_PRESETS.filter(item => item.id === input.screenshots);
     if (!presets.length || !Number.isInteger(input.waitMs) || input.waitMs < 0 || input.waitMs > 5000) throw Error('widget_capture_invalid');
-    const store = this.options.store(owner), draft = store.preview(input.projectId);
+    const store = this.options.store(owner), draft = store.preview(input.projectId, input.installedOnly);
     if (draft.version !== input.version) throw Error('widget_draft_changed');
     if (!input.state.widget || input.state.widget.projectId !== input.projectId) throw Error('widget_capture_invalid');
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'chatter-widget-capture-'));
@@ -183,7 +183,7 @@ export class WidgetCaptures {
           // capturePage returns device pixels on HiDPI displays; the tool's sizes are CSS pixels.
           screenshot_base64: image.resize({ width: preset.width, height: preset.height }).toPNG().toString('base64') });
       }
-      if (store.preview(input.projectId).version !== draft.version) throw Error('widget_draft_changed');
+      if (store.preview(input.projectId, input.installedOnly).version !== draft.version) throw Error('widget_draft_changed');
       return { version: draft.version, captures };
     } finally {
       clearTimeout(timeout); this.jobs.delete(job.id);

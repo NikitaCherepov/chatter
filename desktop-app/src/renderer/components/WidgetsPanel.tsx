@@ -1,3 +1,8 @@
+import { useThemeLibrary, type ThemeView } from '../lib/theme-library';
+import { useThemePackageSettings } from '../lib/appearance-service';
+import { ThemeLibrary, ThemeTransferProgress, ThemeActions, LibraryActions } from './ThemeLibrary';
+import { SegmentedControl } from './SegmentedControl';
+import menuStyle from './TextContextMenu.module.scss';
 import { Loader } from './Loader';
 import { WIDGET_SHAPES } from "../../main/widget-shape";
 import { widgetPlacementOptions } from "../lib/widget-arrangement";
@@ -25,7 +30,7 @@ export function WidgetsPanel({onArrange, initialProjectId}:{onArrange?:()=>void;
     widgets = useWidgets();
   const workspace = useContext(WindowChoices);
   const [selected, setSelected] = useState(initialProjectId ?? ''),
-    [busy, setBusy] = useState(false),
+    [localBusy, setBusy] = useState(false),
     [error, setError] = useState(''),
     [deleting, setDeleting] = useState<{ id: string; name: string } | null>(null),
     [arranging, setArranging] = useState(widgetArrangementActive);
@@ -39,6 +44,12 @@ export function WidgetsPanel({onArrange, initialProjectId}:{onArrange?:()=>void;
   const selectedId = projects.some((p) => p.id === selected) ? selected : projects[0]?.id;
   const project = projects.find((p) => p.id === selectedId),
     installed = instances.filter((i) => i.projectId === selectedId);
+  const library = useThemeLibrary(widgets.data, { kind: 'widget', scope: widgets.scope, select: setSelected });
+  const downloadsDisabled = useThemePackageSettings().data?.downloadsAllowed === false;
+  const local = library.view === 'local';
+  const busy = localBusy || library.busy;
+  const update = project && library.updateFor(project);
+  const publication = project && library.publicationFor(project);
   const fileInput = useRef<HTMLInputElement>(null);
   async function perform(operation: () => Promise<unknown>) {
     setBusy(true);
@@ -71,16 +82,23 @@ export function WidgetsPanel({onArrange, initialProjectId}:{onArrange?:()=>void;
     <section className={`${a.panel} ${s.panel}`}>
       <header className={s.header}>
         <div className={s.headerRow}>
-          <h2 className={a.panelTitle}>{t('widgets.title')}</h2>
-          <Button disabled={busy} onClick={() => fileInput.current?.click()}>{t('widgets.importZip')}</Button>
+          <div className={shared.libraryTabs}>
+            <h2 className={a.panelTitle}>{t('widgets.title')}</h2>
+            <SegmentedControl label={t('widgets.title')} value={library.view} disabled={busy}
+              options={['local', 'mine', 'catalog'].map(value => ({ value, label: t('appearance.library.' + value) }))}
+              onChange={value => { setError(''); library.switchView(value as ThemeView); }} />
+          </div>
+          {local && <Button disabled={busy} onClick={() => fileInput.current?.click()}>{t('widgets.importZip')}</Button>}
           <input ref={fileInput} hidden type="file" accept=".zip,application/zip" onChange={event => {
             const file = event.currentTarget.files?.[0];
             event.currentTarget.value = '';
             if (file) void importFile(file);
           }} />
         </div>
-        <p className={shared.hint}>{t('widgets.galleryHelp')}</p>
+        {local && <p className={shared.hint}>{t('widgets.galleryHelp')}</p>}
       </header>
+      <ThemeLibrary library={library} downloadsDisabled={downloadsDisabled} />
+      {local && <>
       {(error || widgets.error) && (
         <p className={s.error} role="alert">
           {error || String(widgets.error)}
@@ -116,6 +134,7 @@ export function WidgetsPanel({onArrange, initialProjectId}:{onArrange?:()=>void;
                   key={item.id}
                   className={s.project}
                   aria-pressed={selectedId === item.id}
+                  disabled={library.busy}
                   onClick={() => setSelected(item.id)}
                 >
                   <span className={s.projectIcon}>
@@ -158,16 +177,24 @@ export function WidgetsPanel({onArrange, initialProjectId}:{onArrange?:()=>void;
                     onClick={() => openWidgetPreview({ projectId: project.id, scope: widgets.scope })}>
                     {t(project.pending ? 'widgets.preview.reviewUpdate' : 'appearance.preview')}
                   </Button>}
-                  <Button variant="ghost" className={s.previewButton} disabled={busy}
-                    onClick={() => void exportFile(project.id)}>
-                    {t(project.installed && project.pending ? 'widgets.exportInstalled' : 'widgets.exportZip')}
-                  </Button>
-                  <Button variant="ghost" className={s.previewButton} disabled={busy}
-                    onClick={() => setDeleting({ id: project.id, name: project.name })}>
-                    {t('common.delete')}
-                  </Button>
+                  {publication && <Button variant="ghost" className={s.previewButton} disabled={busy}
+                    onClick={() => library.confirm(publication)}>{t('appearance.library.publishUpdate')}</Button>}
+                  <ThemeActions label={t('common.actions') + ' · ' + project.name}>{() => <>
+                    <LibraryActions library={library} profile={project} disabled={busy || (!project.installed && !!project.error)} />
+                    <button type="button" className={menuStyle.item} disabled={busy} onClick={() => void exportFile(project.id)}>
+                      {t(project.installed && project.pending ? 'widgets.exportInstalled' : 'widgets.exportZip')}
+                    </button>
+                    <button type="button" className={menuStyle.item} disabled={busy} onClick={() => setDeleting({ id: project.id, name: project.name })}>
+                      {t('common.delete')}
+                    </button>
+                  </>}</ThemeActions>
                 </div>
               </div>
+              {library.transfer?.id === project.id ? <ThemeTransferProgress {...library.transfer} /> : update &&
+                <div className={shared.libraryInfo}>
+                  <span className={shared.hint}>{t('appearance.library.newVersion')}</span>
+                  <Button disabled={busy} onClick={() => library.pull(project, update)}>{t('appearance.library.pull')}</Button>
+                </div>}
               {project.error && <p className={s.error} role="alert">{project.error}</p>}
               <div className={s.addBar}>
                 <p>{t('widgets.placementHelp')}</p>
@@ -278,6 +305,7 @@ export function WidgetsPanel({onArrange, initialProjectId}:{onArrange?:()=>void;
         <p>{t('widgets.filesHelp')}</p>
         <code>{widgets.data?.directory}</code>
       </details>
+      </>}
       {deleting && <ConfirmDialog open
         title={t('widgets.deleteProjectTitle', { name: deleting.name })}
         text={t('widgets.deleteProjectHelp')}
@@ -286,7 +314,10 @@ export function WidgetsPanel({onArrange, initialProjectId}:{onArrange?:()=>void;
         onConfirm={() => {
           const target = deleting;
           setDeleting(null);
-          void run('delete-project', { projectId: target.id });
+          void perform(async () => {
+            await widgets.command('delete-project', { projectId: target.id });
+            library.forget(target.id);
+          });
         }}
       />}
     </section>

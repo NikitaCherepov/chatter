@@ -3331,7 +3331,8 @@
       "removeHelp": "要删除此备份及其发布版本吗？设备上的副本将保留。",
       "errors": {
         "theme_draft_invalid": "无法读取草稿。请在项目文件夹中修复它，或将你的副本设为独立副本后重新添加原始版本。",
-        "theme_quota": "主题和外壳的存储空间不足。请释放空间，或请管理员提高共享配额。",
+        "theme_author_required": "发布前，请在账号设置中填写名称。名称会显示在共享目录中。",
+        "theme_quota": "主题、外壳和组件的空间不足。请释放空间或联系管理员提高共享配额。",
         "transfer_interrupted": "传输中断。请检查连接并重试。",
         "theme_oversize": "ZIP 文件超出服务器上传限制。",
         "theme_public_limit": "你已有 10 个公开主题。请先取消发布一个。",
@@ -3844,6 +3845,8 @@
     "editArrangement": "编辑布局",
     "finishArrangement": "完成排列",
     "dragHelp": "也可以将鼠标悬停在任意小组件上并拖动其手柄。按 Esc 键退出排列模式。",
+    "catalogHint": "下载的组件将保存为草稿。预览时会运行组件代码，请仅打开可信的项目。",
+    "shareHelp": "将向服务器上传代码、资源和使用示例数据生成的截图。截图时，Chatter 将运行已安装的版本，尚未安装时则运行草稿。",
     "galleryHelp": "创建并放置小组件。应用前可预览草稿更改。",
     "library": "库",
     "readyToAdd": "可添加",

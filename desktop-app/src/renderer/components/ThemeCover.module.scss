@@ -2,6 +2,7 @@
   position: relative;
   width: 100%;
   aspect-ratio: 5 / 3;
+  &[data-widget] { aspect-ratio: 4 / 3; outline: 1px solid var(--border-light); outline-offset: -1px; }
   overflow: hidden;
   border-radius: var(--appearance-radius, 8px);
   background: var(--bg-secondary);
@@ -29,4 +30,10 @@
     .cover:hover &, &:focus-visible { opacity: 1; }
   }
   @media (prefers-reduced-motion: no-preference) { transition: opacity .16s; }
+}
+
+.placeholder {
+  display: grid;
+  place-items: center;
+  color: var(--text-muted);
 }

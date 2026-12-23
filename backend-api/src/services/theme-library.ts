@@ -15,7 +15,7 @@ export const themeLimits = {
 const pageSize = 24;
 
 // Only inspect the project. Never execute it, fetch dependencies or expose its source in listings.
-async function inspectBundle(data: Buffer) {
+async function inspectBundle(data: Buffer, widget: boolean) {
   let total = 0, assets = 0, assetBytes = 0, textBytes = 0;
   let video: string | undefined, videoBytes = 0;
   const seen = new Set<string>(), assetNames = new Set<string>();
@@ -62,6 +62,7 @@ async function inspectBundle(data: Buffer) {
     manifest.shell.files = Object.fromEntries(sources.map(([name, bytes]) => [name, decode.decode(bytes)]));
   } else if (sources.length) throw Error();
   const { name, light, dark, geometry, materials, shell, background, fonts } = parseAppearanceProfile(manifest);
+  if (widget && (!shell || video)) throw Error();
   const { image } = background;
   if (background.type === 'video') {
     if (image !== video) throw Error();
@@ -77,18 +78,19 @@ async function inspectBundle(data: Buffer) {
     const input = Buffer.from(thumbnail);
     if (input.toString('ascii', 0, 4) !== 'RIFF' || input.toString('ascii', 8, 12) !== 'WEBP') throw Error();
     const webp = await sharp(input, { limitInputPixels: 2_000_000 })
-      .resize(360, 216, { fit: 'contain' }).webp({ quality: 80 }).toBuffer();
+      .resize(360, 216, { fit: widget ? 'inside' : 'contain' }).webp({ quality: 80 }).toBuffer();
     cover = 'data:image/webp;base64,' + webp.toString('base64');
   }
   return { name, preview: JSON.stringify({ light, dark, geometry, materials, cover, language: shell?.language, dependencies,
-    ...(video && { video: true }),
+    ...(widget && { widget: true }), ...(video && { video: true }),
     background: { ...background, type: image ? 'solid' : background.type, image: '' } }) };
 }
 
-type Entry = { id: string; version: string; published: string | null };
+type Entry = { id: string; version: string; published: string | null; widget: number | null };
 function ownerEntry(user: number, version: string) {
-  const row = db.prepare(`SELECT id, current_version AS version, public_version AS published
-    FROM theme_library WHERE user_id = ? AND current_version = ?`).get(user, version) as Entry | undefined;
+  const row = db.prepare(`SELECT id, current_version AS version, public_version AS published,
+      json_extract(v.preview, '$.widget') AS widget
+    FROM theme_library JOIN theme_versions v ON v.version = current_version WHERE user_id = ? AND current_version = ?`).get(user, version) as Entry | undefined;
   if (!row) throw Error('theme_changed');
   return row;
 }
@@ -99,9 +101,12 @@ function usage(user: number) {
     .get(user) as { bytes: number; publications: number };
 }
 
-export function listThemes(user: number, catalog: boolean, offset: number, kind?: 'shell' | 'appearance') {
+export function listThemes(user: number, catalog: boolean, offset: number, kind?: 'shell' | 'appearance' | 'widget') {
   // Filter the selected version before pagination: the public copy may differ from the private one.
-  const filter = kind ? `AND json_extract(v.preview, '$.language') IS ${kind === 'shell' ? 'NOT ' : ''}NULL` : '';
+  // Older desktops request the mixed gallery and would treat widgets as shells.
+  const filter = kind === 'widget' ? "AND json_extract(v.preview, '$.widget') = 1"
+    : "AND json_extract(v.preview, '$.widget') IS NULL" +
+      (kind ? ` AND json_extract(v.preview, '$.language') IS ${kind === 'shell' ? 'NOT ' : ''}NULL` : '');
   const rows = db.prepare(`SELECT l.id, v.version, v.name, v.bytes, v.preview,
       l.user_id = ? AS mine, l.public_version AS published, u.name AS author,
       ${catalog ? 'l.published_at' : 'v.saved_at'} AS updated
@@ -141,20 +146,21 @@ function prune(id: string) {
     UNION SELECT public_version FROM theme_library WHERE id = ? AND public_version IS NOT NULL)`).run(id, id, id);
 }
 
-export async function uploadTheme(user: number, data: Buffer, previous?: string, publication?: string) {
+export async function uploadTheme(user: number, data: Buffer, previous?: string, publication?: string, widget = false) {
   if (!Buffer.isBuffer(data) || !data.length) throw Error('theme_invalid');
   if (data.length > themeLimits.archive) throw Error('theme_oversize');
   let meta: Awaited<ReturnType<typeof inspectBundle>>;
-  try { meta = await inspectBundle(data); } catch { throw Error('theme_invalid'); }
+  try { meta = await inspectBundle(data, widget); } catch { throw Error('theme_invalid'); }
   return db.transaction(() => {
     const old = previous && ownerEntry(user, previous);
+    if (old && Boolean(old.widget) !== widget) throw Error('theme_changed');
     // A card can refresh an existing publication only. Recheck both versions inside the write lock.
     if (publication !== undefined && (!old || !old.published || old.published !== publication))
       throw Error('theme_changed');
     const id = old ? old.id : randomUUID(), version = randomUUID();
     if (old) {
       db.prepare('UPDATE theme_library SET current_version = ? WHERE id = ?').run(version, id);
-      if (publication) setPublication(user, version, true);
+      if (publication) publishEntry(user, id, version);
       else prune(id);
     } else {
       db.prepare('INSERT INTO theme_library (id, user_id, current_version) VALUES (?, ?, ?)').run(id, user, version);
@@ -167,11 +173,18 @@ export async function uploadTheme(user: number, data: Buffer, previous?: string,
   }).immediate();
 }
 
+function publishEntry(user: number, id: string, version: string | null) {
+  // A login or a Telegram identifier must never stand in for a public profile name.
+  if (version && !(db.prepare('SELECT name FROM users WHERE id = ?').pluck().get(user) as string | null)?.trim())
+    throw Error('theme_author_required');
+  db.prepare('UPDATE theme_library SET public_version = ?, published_at = ? WHERE id = ?')
+    .run(version, version ? Date.now() : null, id);
+  prune(id);
+}
+
 export const setPublication = db.transaction((user: number, version: string, publish: boolean) => {
   const entry = ownerEntry(user, version);
-  db.prepare('UPDATE theme_library SET public_version = ?, published_at = ? WHERE id = ?')
-    .run(publish ? version : null, publish ? Date.now() : null, entry.id);
-  prune(entry.id);
+  publishEntry(user, entry.id, publish ? version : null);
 });
 
 export function deleteTheme(user: number, version: string) {

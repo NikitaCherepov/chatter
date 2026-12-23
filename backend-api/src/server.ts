@@ -6723,6 +6723,9 @@ app.get('/internal/admin/users/:id/usage', internalAuth, (req, res) => {
     request_count: number;
   }>;
 
+  // Different cards can share a provider model, including across PRO, LITE and manual routes.
+  const modelNames = new Map(allModels(getModelSettings()).filter(m => m.model).map(m => [m.uniqueId, m.name?.trim()]));
+
   return res.json({
     user: {
       id: user.id,
@@ -6732,7 +6735,10 @@ app.get('/internal/admin/users/:id/usage', internalAuth, (req, res) => {
       weekly_window_started_at: windowStart,
       weekly_window_ends_at: windowEnd,
     },
-    by_model: byModel,
+    by_model: byModel.map(row => ({
+      ...row,
+      model_name: (row.model_id && modelNames.get(row.model_id)) || row.model_name?.trim() || null,
+    })),
   });
 });
 

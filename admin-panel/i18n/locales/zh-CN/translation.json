@@ -1125,7 +1125,7 @@
     "saveError": "无法保存设置，请重试。",
     "storage": "主题存储",
     "storageLimit": "每用户存储上限（MiB）",
-    "storageLimitHint": "个人主题和 shell 的共享存储空间。每用户 1 至 10,240 MiB，每个 ZIP 最大 256 MiB。降低配额后现有文件仍会保留。"
+    "storageLimitHint": "主题、shell 和组件 的共享存储空间。每用户 1 至 10,240 MiB，每个 ZIP 最大 256 MiB。降低配额后现有文件仍会保留。"
   },
   "nav": {
     "overview": "概览",

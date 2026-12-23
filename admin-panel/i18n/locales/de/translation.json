@@ -1125,7 +1125,7 @@
     "saveError": "Einstellung konnte nicht gespeichert werden. Bitte erneut versuchen.",
     "storage": "Design-Speicher",
     "storageLimit": "Speicherlimit pro Benutzer, MiB",
-    "storageLimitHint": "Gemeinsam genutzter Speicher für persönliche Themes und Shells. 1 bis 10.240 MiB pro Benutzer, bis zu 256 MiB pro ZIP. Eine Verringerung des Kontingents lässt vorhandene Dateien bestehen."
+    "storageLimitHint": "Gemeinsam genutzter Speicher für Themes, Shells und Widgets. 1 bis 10.240 MiB pro Benutzer, bis zu 256 MiB pro ZIP. Eine Verringerung des Kontingents lässt vorhandene Dateien bestehen."
   },
   "nav": {
     "overview": "Übersicht",

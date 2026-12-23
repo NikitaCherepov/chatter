@@ -3331,7 +3331,8 @@
       "removeHelp": "Diese Sicherung und ihre Veröffentlichung löschen? Kopien auf Geräten bleiben erhalten.",
       "errors": {
         "theme_draft_invalid": "Der Entwurf konnte nicht gelesen werden. Repariere ihn im Projektordner oder mache deine Kopie unabhängig und füge das Original erneut hinzu.",
-        "theme_quota": "Nicht genügend Speicher für Themes und Shells. Gib Speicherplatz frei oder bitte deinen Administrator, das gemeinsame Kontingent zu erhöhen.",
+        "theme_author_required": "Gib zum Veröffentlichen in den Kontoeinstellungen einen Namen an. Er erscheint im Katalog.",
+        "theme_quota": "Nicht genug Platz für Designs, Oberflächen und Widgets. Gib Speicher frei oder bitte den Administrator, das gemeinsame Limit zu erhöhen.",
         "transfer_interrupted": "Übertragung unterbrochen. Prüfe die Verbindung und versuche es erneut.",
         "theme_oversize": "Die ZIP-Datei überschreitet das Upload-Limit des Servers.",
         "theme_public_limit": "Du hast bereits 10 öffentliche Themes. Mache zuerst eines unveröffentlicht.",
@@ -3844,6 +3845,8 @@
     "editArrangement": "Anordnung bearbeiten",
     "finishArrangement": "Anordnen abschließen",
     "dragHelp": "Oder über ein Widget fahren und seinen Griff ziehen. Escape beendet den Anordnungsmodus.",
+    "catalogHint": "Widgets werden als Entwürfe geladen. Die Vorschau führt ihren Code aus. Öffne nur vertrauenswürdige Projekte.",
+    "shareHelp": "Code, Ressourcen und ein Bild mit Beispieldaten werden hochgeladen. Dafür führt Chatter die installierte Version aus, sonst den Entwurf.",
     "galleryHelp": "Widgets erstellen und platzieren. Entwurfsänderungen vor dem Anwenden in der Vorschau ansehen.",
     "library": "Bibliothek",
     "readyToAdd": "Bereit zum Hinzufügen",

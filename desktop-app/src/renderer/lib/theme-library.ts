@@ -7,6 +7,8 @@ import { createChatAtom, type DesktopChatAtom } from './desktop-chat-view';
 import type { TFunction } from 'i18next';
 import { API_BASE, ApiError, apiFetch, apiFetchResponse, captureDesktopRequestScope } from './api';
 import { draftStatusKey, localAppearance, type AppearanceCommand } from './appearance-service';
+import type { WidgetSnapshot } from '../../main/widgets';
+import { widgetCover } from './widget-cover';
 import { getResolvedTheme } from './theme';
 import { coverOptions } from './theme-thumbnail';
 import type { AppearanceProfile } from './appearance-schema';
@@ -17,7 +19,7 @@ type Link = { id: string; version: string; mine: boolean };
 export type ServerTheme = Link & {
   name: string; author: string | null; published: string | null; updated: number; bytes: number;
   preview: Pick<AppearanceProfile, 'light' | 'dark' | 'geometry' | 'materials' | 'background'> & {
-    language?: string; cover?: string; video?: boolean; dependencies?: Record<string, string>;
+    widget?: boolean; language?: string; cover?: string; video?: boolean; dependencies?: Record<string, string>;
   };
 };
 export type ThemePage = {
@@ -29,14 +31,20 @@ export const themeEndpoint = '/api/v1/themes';
 type Installed = Link & { hash?: string };
 type Version = Pick<ServerTheme, 'id' | 'version' | 'published'> & { language: string | null };
 type Local = { id: string; name: string };
+type Shareable = AppearanceProfile | Local;
+type Target = { kind: 'widget'; scope: string; select: (id: string) => void } | {
+  kind: 'appearance' | 'shell';
+  open: (profile: AppearanceProfile) => void;
+  save: (command: Extract<AppearanceCommand, { action: 'save' }>) => Promise<void>;
+};
 type Pull = { kind: 'pull'; theme: Local; version: string; token?: string; copyName?: string };
 type Operation =
   | Pull
   | { kind: 'detach'; theme: Local }
   | { kind: 'resume'; theme: Local }
-  | { kind: 'upload'; theme: AppearanceProfile }
-  | { kind: 'update'; theme: AppearanceProfile; link: Link }
-  | { kind: 'publishUpdate'; theme: AppearanceProfile; link: Installed; published: string }
+  | { kind: 'upload'; theme: Shareable }
+  | { kind: 'update'; theme: Shareable; link: Link }
+  | { kind: 'publishUpdate'; theme: Shareable; link: Installed; published: string }
   | { kind: 'publish' | 'republish' | 'unpublish' | 'remove' | 'add'; theme: ServerTheme };
 
 type Transfer = { sent: number; total: number } | null;
@@ -94,11 +102,21 @@ export function useDraftStatus(id: string, snapshot: string) {
 }
 
 export function useThemeLibrary(
-  workspace: AppearanceWorkspace | undefined,
-  shells: boolean,
-  open: (profile: AppearanceProfile) => void,
-  save: (command: Extract<AppearanceCommand, { action: 'save' }>) => Promise<void>,
+  workspace: AppearanceWorkspace | WidgetSnapshot | undefined,
+  target: Target,
 ) {
+  const widgets = target.kind === 'widget';
+  const activeId = workspace && 'activeId' in workspace ? workspace.activeId : null;
+  const widgetCommand = async (action: string, projectId: string, args: object = {}) => {
+    if (target.kind !== 'widget') throw Error('theme_invalid');
+    try {
+      return await window.electronAPI.localWidgets({ action, projectId, scope: target.scope, ...args });
+    } catch (error: any) {
+      throw Error(error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, ''));
+    }
+  };
+  const stateFor = (id: string): ReturnType<typeof inspect> =>
+    widgets ? widgetCommand('library-state', id) : inspect(id);
   const { user } = useAuth();
   const client = useQueryClient();
   const { t } = useTranslation();
@@ -108,7 +126,7 @@ export function useThemeLibrary(
   const scope = ['theme-library', API_BASE, user?.id] as const;
   const key = JSON.stringify([...scope, workspace?.directory]);
   // Keep the transfer visible if settings are reopened. Only its card subscribes to byte updates.
-  const mutationKey = [...scope, workspace?.directory, 'operation', shells];
+  const mutationKey = [...scope, workspace?.directory, 'operation', target.kind];
   const [active] = useMutationState({
     filters: { mutationKey, status: 'pending' },
     select: mutation => mutation.state.variables as Submission,
@@ -118,14 +136,17 @@ export function useThemeLibrary(
   const { localIds, sources, ids } = useMemo(() => {
     const localIds = new Set<string>();
     const sources = new Map<string, Array<Local & { shell: boolean; draft: boolean; version: string }>>();
-    for (const item of [...(workspace?.profiles ?? []), ...(workspace?.drafts ?? [])]) {
+    const projects = !workspace ? [] : 'projects' in workspace
+      ? workspace.projects.map(p => ({ ...p, shell: true, draft: !p.installed }))
+      : [...workspace.profiles, ...workspace.drafts].map(p => ({ ...p, draft: !('hasPrevious' in p) }));
+    for (const item of projects) {
       if (localIds.has(item.id)) continue;
       localIds.add(item.id);
       const link = links.get(item.id);
       if (!link) continue;
       const copies = sources.get(link.id) ?? [];
       copies.push({ id: item.id, name: item.name ?? item.id, shell: Boolean(item.shell),
-        draft: !('hasPrevious' in item), version: link.version });
+        draft: item.draft, version: link.version });
       sources.set(link.id, copies);
     }
     return { localIds, sources, ids: [...sources.keys()].sort() };
@@ -166,8 +187,12 @@ export function useThemeLibrary(
     mutationFn: async (operation: Submission) => {
       const current = captureDesktopRequestScope();
       if (operation.kind === 'resume') {
-        const draft = await localAppearance('read-draft', { id: operation.theme.id });
-        if (current()) { open(draft); setView('local'); }
+        if (target.kind === 'widget') target.select(operation.theme.id);
+        else {
+          const draft = await localAppearance('read-draft', { id: operation.theme.id });
+          if (current()) target.open(draft);
+        }
+        if (current()) setView('local');
         return;
       }
       if (operation.kind === 'detach') {
@@ -180,54 +205,74 @@ export function useThemeLibrary(
         const link = readLinks(key).get(theme.id);
         if (!link || link.version !== links.get(theme.id)?.version) throw Error('appearance_conflict');
         if (link.version === version) return;
-        const state = await inspect(theme.id);
+        const state = await stateFor(theme.id);
         if (!current()) return;
-        if (state.active !== (workspace?.activeId === theme.id) || (token && state.token !== token))
+        if (state.active !== (activeId === theme.id) || (token && state.token !== token))
           throw Error('appearance_conflict');
         // Older installations have no baseline. Offer a safe copy instead of guessing.
-        if (!token && (link.hash !== state.hash || state.editedDraft)) {
+        const changed = widgets ? link.hash !== (state.draftHash ?? state.hash) : link.hash !== state.hash || state.editedDraft;
+        if (!token && changed) {
           confirm({ ...operation, token: state.token });
           return;
         }
         const response = await apiFetchResponse(themeEndpoint + '/' + version, {}, current);
         const data = await downloadBundle(response, operation.progress);
         if (!current()) return;
+        if (target.kind === 'widget') {
+          await widgetCommand('library-update', theme.id, { data, revision: state.revision, update: { token: state.token, copyName } });
+          await client.invalidateQueries({ queryKey: ['widgets'] });
+          const updated = await stateFor(theme.id);
+          if (!current()) return;
+          remember(theme.id, { ...link, version, hash: updated.draftHash });
+          target.select(theme.id);
+          setView('local');
+          return;
+        }
         const profile: AppearanceProfile = await localAppearance('library-bundle', { data, id: theme.id });
         if (!current()) return;
         if (Boolean(profile.shell) !== state.shell) throw Error('theme_changed');
         profile.revision = state.revision;
-        await save({ action: 'save', profile, apply: state.active, libraryUpdate: { token: state.token, copyName } });
+        await target.save({ action: 'save', profile, apply: state.active, libraryUpdate: { token: state.token, copyName } });
         const installed = await inspect(theme.id);
         if (!current()) return;
         remember(theme.id, { ...link, version, hash: installed.hash });
-        if (!state.revision) open(profile);
+        if (!state.revision) target.open(profile);
         setView('local');
         toast.success(t(copyName ? 'appearance.library.kept' : 'appearance.library.updated', { name: profile.name, copyName }));
         return;
       }
       if (isUpload(operation)) {
-        const { id, revision } = operation.theme;
-        const source = await inspect(id).catch(() => undefined);
+        const { id } = operation.theme;
+        const source = widgets ? await stateFor(id) : await inspect(id).catch(() => undefined);
+        if (!current()) return;
         if (operation.kind === 'publishUpdate' && source && source.hash === operation.link.hash &&
             operation.published === operation.link.version) {
           if (current()) toast.info(t('appearance.library.publicationCurrent'));
           return;
         }
         // Video bytes are stored verbatim. Skip packaging if the video alone exceeds the quota.
-        const videoBytes = workspace?.profiles.find(p => p.id === id)?.videoBytes;
+        const videoBytes = workspace && 'drafts' in workspace && workspace.profiles.find(p => p.id === id)?.videoBytes;
         if (videoBytes) {
           const limits = await apiFetch<ThemePage['limits']>(themeEndpoint + '/limits', {}, current);
           if (!current()) return;
           if (videoBytes > limits.archive) throw Error('appearance_archive_limit');
           if (videoBytes > limits.bytes) throw Error('theme_quota');
         }
-        const thumbnail = client.getQueryData(coverOptions(operation.theme, getResolvedTheme()).queryKey);
-        const bytes = await localAppearance('export-bundle', { id, server: { revision, thumbnail } });
+        let bytes: Uint8Array;
+        if (target.kind === 'widget' && source) {
+          const thumbnail = await widgetCover(target.scope, id, source.hash, !!source.revision);
+          if (!current()) return;
+          bytes = await widgetCommand('export-bundle', id, { server: { revision: source.revision, token: source.token, thumbnail } });
+        } else if ('revision' in operation.theme) {
+          const thumbnail = client.getQueryData(coverOptions(operation.theme, getResolvedTheme()).queryKey);
+          bytes = await localAppearance('export-bundle', { id, server: { revision: operation.theme.revision, thumbnail } });
+        } else throw Error('theme_invalid');
+        if (!current()) return;
         const path = operation.kind === 'upload' ? '' : '/' + operation.link.version +
           (operation.kind === 'publishUpdate' ? '/publication/' + operation.published : '');
-        const result = await apiFetch<Pick<Link, 'id' | 'version'>>(themeEndpoint + path, {
+        const result = await apiFetch<Pick<Link, 'id' | 'version'>>(themeEndpoint + (widgets ? '/widgets' : '') + path, {
           method: path ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/zip' },
-          body: new Blob([bytes], { type: 'application/zip' }),
+          body: new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'application/zip' }),
           onUploadProgress: (sent, total) => operation.progress?.set({ sent, total }),
         }, current);
         if (!current()) return;
@@ -240,10 +285,20 @@ export function useThemeLibrary(
         const response = await apiFetchResponse(themeEndpoint + '/' + version, {}, current);
         const data = await downloadBundle(response, operation.progress);
         if (!current()) return;
+        if (target.kind === 'widget') {
+          const { projectId } = await widgetCommand('import-bundle', '', { data });
+          await client.invalidateQueries({ queryKey: ['widgets'] });
+          const { hash } = await stateFor(projectId);
+          if (!current()) return;
+          remember(projectId, { id, version, mine, hash });
+          target.select(projectId);
+          setView('local');
+          return;
+        }
         const profile: AppearanceProfile = await localAppearance('library-bundle', { data, id: crypto.randomUUID() });
         if (!current()) return;
         if (Boolean(profile.shell) !== Boolean(operation.theme.preview.language)) throw new Error('theme_invalid');
-        await save({ action: 'save', profile, apply: false });
+        await target.save({ action: 'save', profile, apply: false });
         if (!current()) return;
         const { hash } = await inspect(profile.id);
         if (!current()) return;
@@ -268,7 +323,7 @@ export function useThemeLibrary(
   const running = mutation.isPending ? mutation.variables : active;
   const busy = Boolean(running);
   return {
-    view, scope, pending, confirm, busy, error: mutation.error,
+    kind: target.kind, view, scope, pending, confirm, busy, error: mutation.error,
     transfer: running?.progress ? {
       id: running.theme.id, progress: running.progress,
       version: running.kind === 'pull' ? running.version : running.kind === 'add' ? running.theme.version : null,
@@ -283,27 +338,28 @@ export function useThemeLibrary(
       else mutation.mutate(pending.kind === 'pull' ? { ...pending, copyName, progress: createChatAtom<Transfer>(null) } : pending);
     },
     linked: (id: string) => links.has(id),
-    active: (id: string) => workspace?.activeId === id,
+    forget: (id: string) => remember(id),
+    active: (id: string) => activeId === id,
     pull(theme: Local, version: string) {
       if (!busy) mutation.mutate({ kind: 'pull', theme, version, progress: createChatAtom<Transfer>(null) });
     },
-    updateFor(profile: AppearanceProfile) {
+    updateFor(profile: Shareable) {
       if (versions.isFetching || versions.isError) return;
       const link = links.get(profile.id);
       const latest = link && versions.data?.get(link.id);
-      if (latest && latest.version !== link.version && Boolean(latest.language) === Boolean(profile.shell))
+      if (latest && latest.version !== link.version && Boolean(latest.language) === (widgets || ('shell' in profile && Boolean(profile.shell))))
         return latest.version;
     },
-    ownLink(profile: AppearanceProfile) {
+    ownLink(profile: Local) {
       const link = links.get(profile.id);
       return link?.mine ? link : undefined;
     },
-    publicationFor(theme: AppearanceProfile) {
+    publicationFor(theme: Shareable) {
       if (versions.isFetching || versions.isError) return;
       const link = links.get(theme.id);
       if (!link?.mine) return;
       const latest = versions.data?.get(link.id);
-      if (latest?.published && latest.version === link.version && Boolean(latest.language) === Boolean(theme.shell))
+      if (latest?.published && latest.version === link.version && Boolean(latest.language) === (widgets || ('shell' in theme && Boolean(theme.shell))))
         return { kind: 'publishUpdate' as const, theme, link, published: latest.published };
     },
     installed(theme: ServerTheme) {

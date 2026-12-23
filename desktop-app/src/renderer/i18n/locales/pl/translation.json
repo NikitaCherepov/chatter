@@ -3340,7 +3340,8 @@
       "removeHelp": "Usunąć tę kopię zapasową i jej publikację? Kopie na urządzeniach zostaną zachowane.",
       "errors": {
         "theme_draft_invalid": "Nie można odczytać wersji roboczej. Napraw ją w folderze projektu albo uniezależnij swoją kopię i dodaj ponownie oryginał.",
-        "theme_quota": "Za mało miejsca na motywy i powłoki. Zwolnij miejsce lub poproś administratora o zwiększenie wspólnego limitu.",
+        "theme_author_required": "Aby opublikować projekt, ustaw nazwę profilu w ustawieniach konta. Będzie widoczna w katalogu.",
+        "theme_quota": "Za mało miejsca na motywy, powłoki i widżety. Zwolnij miejsce lub poproś o zwiększenie wspólnego limitu.",
         "transfer_interrupted": "Transfer przerwany. Sprawdź połączenie i spróbuj ponownie.",
         "theme_oversize": "Plik ZIP przekracza limit przesyłania na serwer.",
         "theme_public_limit": "Masz już 10 publicznych motywów. Najpierw cofnij publikację jednego z nich.",
@@ -3853,6 +3854,8 @@
     "editArrangement": "Edytuj układ",
     "finishArrangement": "Zakończ rozmieszczanie",
     "dragHelp": "Możesz też najechać na dowolny widżet i przeciągnąć jego uchwyt. Escape kończy tryb rozmieszczania.",
+    "catalogHint": "Widżety są pobierane jako szkice. Podgląd uruchamia ich kod. Otwieraj tylko zaufane projekty.",
+    "shareHelp": "Na serwer trafią kod, zasoby i zrzut ekranu z przykładowymi danymi. Aby go utworzyć, Chatter uruchomi zainstalowaną wersję lub szkic, jeśli widżet nie jest zainstalowany.",
     "galleryHelp": "Twórz i umieszczaj widżety. Przed zastosowaniem podejrzyj zmiany robocze.",
     "library": "Biblioteka",
     "readyToAdd": "Gotowy do dodania",

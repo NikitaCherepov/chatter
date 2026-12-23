@@ -3331,7 +3331,8 @@
       "removeHelp": "¿Eliminar esta copia de seguridad y su publicación? Las copias en los dispositivos se conservarán.",
       "errors": {
         "theme_draft_invalid": "No se pudo leer el borrador. Repáralo en la carpeta del proyecto o haz tu copia independiente y vuelve a añadir el original.",
-        "theme_quota": "No hay suficiente almacenamiento para temas y shells. Libera espacio o pide a tu administrador que aumente la cuota compartida.",
+        "theme_author_required": "Para publicar, indica tu nombre en los ajustes de la cuenta. Se mostrará en el catálogo.",
+        "theme_quota": "No hay espacio suficiente para temas, interfaces y widgets. Libera espacio o pide al administrador que aumente la cuota compartida.",
         "transfer_interrupted": "Transferencia interrumpida. Comprueba la conexión e inténtalo de nuevo.",
         "theme_oversize": "El ZIP supera el límite de carga del servidor.",
         "theme_public_limit": "Ya tienes 10 temas públicos. Despublica uno primero.",
@@ -3844,6 +3845,8 @@
     "editArrangement": "Editar disposición",
     "finishArrangement": "Terminar de organizar",
     "dragHelp": "O pasa el cursor sobre cualquier widget y arrastra su controlador. Escape finaliza el modo de organización.",
+    "catalogHint": "Los widgets se descargan como borradores. La vista previa ejecuta su código. Abre solo proyectos de confianza.",
+    "shareHelp": "Se subirán el código, los recursos y una captura con datos de ejemplo. Para crearla, Chatter ejecutará la versión instalada o, si no la hay, el borrador.",
     "galleryHelp": "Crea y coloca widgets. Previsualiza los cambios en borrador antes de aplicarlos.",
     "library": "Biblioteca",
     "readyToAdd": "Listo para añadir",

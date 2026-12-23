@@ -2,7 +2,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { CUSTOM_TOOL_GUIDANCE } from './theme-custom-tools-documentation';
-import { LocalAppearanceStore } from './local-appearance';
+import { LocalAppearanceStore, fingerprint as draftVersion } from './local-appearance';
 import { newAppearance, type AppearanceProfile } from './appearance-schema';
 import { isDeepStrictEqual } from 'node:util';
 import { buildEmbeddedWidget } from './embedded-widgets';
@@ -30,12 +30,6 @@ export type WidgetSnapshot = {
   profiles: AppearanceProfile[];
 };
 export type WidgetDraftPreview = { profile: AppearanceProfile; version: string };
-function draftVersion(profile: AppearanceProfile): string {
-  const canonical = (value: any): any => Array.isArray(value) ? value.map(canonical)
-    : value && typeof value === 'object' ? Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical(value[key])])) : value;
-  const { revision, ...content } = profile;
-  return createHash('sha256').update(JSON.stringify(canonical(content))).digest('hex');
-}
 export const widgetStorageId = (scope: string, id: string) =>
   'widget-' +
   createHash('sha256')
@@ -269,8 +263,9 @@ export class WidgetStore {
       } catch { /* load() reports incomplete drafts without replacing the saved version. */ }
     }
   }
-  preview(id: string): WidgetDraftPreview {
-    const profile = this.projects.readDraft(id);
+  preview(id: string, installedOnly = false): WidgetDraftPreview {
+    const profile = installedOnly ? this.projects.load().appearance.profiles.find(item => item.id === id) : this.projects.readDraft(id);
+    if (!profile) throw Error('widget_not_installed');
     this.validateProject(profile);
     return { profile, version: draftVersion(profile) };
   }
@@ -328,7 +323,10 @@ export class WidgetStore {
     return {
       directory: this.directory,
       projects: [...catalog.values()],
-      instances: this.instances(scope),
+      instances: this.instances(scope).map(instance => ({
+        ...instance,
+        name: snapshot.appearance.profiles.find(p => p.id === instance.projectId)?.name ?? instance.name,
+      })),
       profiles: snapshot.appearance.profiles,
     };
   }
@@ -343,8 +341,20 @@ export class WidgetStore {
       };
     }
     if (command?.action === 'read-draft') return this.projects.readDraft(command.id);
-    if (command?.action === 'export-bundle')
-      return this.projects.exportBundle(command.projectId, { allowDraft: true });
+    if (command?.action === 'library-state') return this.projects.libraryState(command.projectId);
+    if (command?.action === 'export-bundle') {
+      if (command.server && this.projects.libraryState(command.projectId).token !== command.server.token)
+        throw Error('appearance_conflict');
+      return this.projects.exportBundle(command.projectId, { allowDraft: true, server: command.server });
+    }
+    if (command?.action === 'library-update') {
+      // Keep every running instance on the reviewed version until the user applies this draft.
+      const profile = this.projects.importBundle(command.data, { targetId: command.projectId });
+      this.validateProject(profile);
+      profile.revision = command.revision;
+      this.projects.applyLibraryUpdate(profile, false, command.update, true);
+      return { projectId: profile.id };
+    }
     if (command?.action === 'import-bundle') {
       const profile = this.projects.importBundle(command.data, {
         keepAvailableId: true,

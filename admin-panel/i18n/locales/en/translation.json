@@ -1291,7 +1291,7 @@
     "allow": "Allow server-side theme logic",
     "storage": "Theme storage",
     "storageLimit": "Storage limit per user, MiB",
-    "storageLimitHint": "Shared storage for personal themes and shells. From 1 to 10,240 MiB per user, up to 256 MiB per ZIP. Lowering the quota keeps existing files.",
+    "storageLimitHint": "Shared storage for themes, shells and widgets. From 1 to 10,240 MiB per user, up to 256 MiB per ZIP. Lowering the quota keeps existing files.",
     "retry": "Could not load the setting. Retry",
     "saveError": "Could not save the setting. Please try again."
   },
@@ -1477,7 +1477,7 @@
     "logs": "Logs",
     "other": "System, Docker and other",
     "pool": "Chat attachments",
-    "poolHint": "Shared by all users. Themes and shells are counted separately.",
+    "poolHint": "Shared by all users. Themes, shells and widgets are counted separately.",
     "configuration": "Upload settings",
     "poolMiB": "All attachments combined",
     "reserveMiB": "Keep free on disk",

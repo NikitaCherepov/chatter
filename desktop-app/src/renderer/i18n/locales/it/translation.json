@@ -3340,7 +3340,8 @@
       "removeHelp": "Eliminare questo backup e la relativa pubblicazione? Le copie sui dispositivi verranno mantenute.",
       "errors": {
         "theme_draft_invalid": "Impossibile leggere la bozza. Riparala nella cartella del progetto oppure rendi indipendente la tua copia e aggiungi di nuovo l'originale.",
-        "theme_quota": "Spazio insufficiente per temi e shell. Libera spazio o chiedi all'amministratore di aumentare la quota condivisa.",
+        "theme_author_required": "Per pubblicare, imposta un nome nelle impostazioni dell’account. Sarà visibile nel catalogo.",
+        "theme_quota": "Spazio insufficiente per temi, interfacce e widget. Libera spazio o chiedi di aumentare la quota condivisa.",
         "transfer_interrupted": "Trasferimento interrotto. Verifica la connessione e riprova.",
         "theme_oversize": "Lo ZIP supera il limite di caricamento del server.",
         "theme_public_limit": "Hai già 10 temi pubblici. Ritirane uno prima.",
@@ -3853,6 +3854,8 @@
     "editArrangement": "Modifica disposizione",
     "finishArrangement": "Termina disposizione",
     "dragHelp": "Oppure passa il cursore su un widget e trascina la maniglia. Esc termina la modalità di disposizione.",
+    "catalogHint": "I widget vengono scaricati come bozze. L’anteprima esegue il codice del widget. Apri solo progetti affidabili.",
+    "shareHelp": "Verranno caricati il codice, le risorse e un’immagine con dati di esempio. Per crearla, Chatter eseguirà la versione installata o, se assente, la bozza.",
     "galleryHelp": "Crea e posiziona widget. Visualizza in anteprima le modifiche bozza prima di applicarle.",
     "library": "Libreria",
     "readyToAdd": "Pronto da aggiungere",

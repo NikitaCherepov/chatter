@@ -3331,7 +3331,8 @@
       "removeHelp": "Excluir este backup e sua publicação? As cópias nos dispositivos serão mantidas.",
       "errors": {
         "theme_draft_invalid": "Não foi possível ler o rascunho. Corrija-o na pasta do projeto ou torne sua cópia independente e adicione o original novamente.",
-        "theme_quota": "Armazenamento insuficiente para temas e shells. Libere espaço ou peça ao administrador para aumentar a cota compartilhada.",
+        "theme_author_required": "Para publicar, defina seu nome nas configurações da conta. Ele aparecerá no catálogo.",
+        "theme_quota": "Não há espaço para temas, interfaces e widgets. Libere espaço ou peça ao administrador para aumentar a cota compartilhada.",
         "transfer_interrupted": "Transferência interrompida. Verifique a conexão e tente novamente.",
         "theme_oversize": "O ZIP excede o limite de upload do servidor.",
         "theme_public_limit": "Você já tem 10 temas públicos. Despublique um primeiro.",
@@ -3844,6 +3845,8 @@
     "editArrangement": "Editar disposição",
     "finishArrangement": "Concluir organização",
     "dragHelp": "Ou passe o mouse sobre qualquer widget e arraste a alça. Esc encerra o modo de organização.",
+    "catalogHint": "Os widgets são baixados como rascunhos. A prévia executa o código do widget. Abra apenas projetos confiáveis.",
+    "shareHelp": "O código, os recursos e uma captura com dados de exemplo serão enviados ao servidor. Para a captura, o Chatter executará a versão instalada ou, se não houver, o rascunho.",
     "galleryHelp": "Crie e posicione widgets. Visualize as alterações de rascunho antes de aplicá-las.",
     "library": "Biblioteca",
     "readyToAdd": "Pronto para adicionar",

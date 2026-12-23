@@ -1125,7 +1125,7 @@
     "saveError": "Impossible d’enregistrer le paramètre. Réessayez.",
     "storage": "Stockage des thèmes",
     "storageLimit": "Limite de stockage par utilisateur, Mio",
-    "storageLimitHint": "Stockage partagé pour les thèmes et shells personnels. De 1 à 10,240 Mio par utilisateur, jusqu’à 256 Mio par ZIP. La réduction du quota conserve les fichiers existants."
+    "storageLimitHint": "Stockage partagé pour les thèmes, les shells et les widgets. De 1 à 10,240 Mio par utilisateur, jusqu’à 256 Mio par ZIP. La réduction du quota conserve les fichiers existants."
   },
   "nav": {
     "overview": "Aperçu",

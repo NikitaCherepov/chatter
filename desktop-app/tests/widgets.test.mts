@@ -46,6 +46,16 @@ try {
     assert.equal(receiver.preview(importWidget(saved).projectId).profile.name, 'Portable (3)');
     assert.equal(receiver.preview('portable').profile.shell.files['App.tsx'], edited);
     assert.equal(receiver.load('b').instances.length, 1);
+    const state = receiver.manage('b', { action: 'library-state', projectId: 'portable' });
+    const update = { action: 'library-update', projectId: 'portable', revision: state.revision,
+      data: zipSync({ ...entries, 'App.tsx': new TextEncoder().encode(source + ' // server') }),
+      update: { token: state.token, copyName: 'Local edits' } };
+    receiver.manage('b', update);
+    assert.equal(receiver.preview('portable').profile.shell.files['App.tsx'], source + ' // server');
+    assert.equal(receiver.preview('portable', true).profile.shell.files['App.tsx'], source);
+    const copy = receiver.load('b').projects.find(p => p.name === 'Local edits');
+    assert.equal(receiver.preview(copy.id).profile.shell.files['App.tsx'], edited);
+    assert.throws(() => receiver.manage('b', update), /appearance_conflict/);
     const before = receiver.load('b').projects.length;
     assert.throws(() => importWidget(zipSync({ ...entries, '../bad': new Uint8Array() })), /appearance_invalid_archive/);
     assert.throws(() => importWidget(zipSync({ ...entries, 'App.tsx': new TextEncoder().encode('export default {') })), /widget_build_failed/);

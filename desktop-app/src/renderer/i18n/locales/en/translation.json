@@ -282,7 +282,8 @@
       "removeHelp": "Delete this backup and its publication? Copies on devices will be kept.",
       "errors": {
         "theme_draft_invalid": "Could not read the draft. Repair it in the project folder or make your copy independent and add the original again.",
-        "theme_quota": "Not enough storage for themes and shells. Free up space or ask your administrator to raise the shared quota.",
+        "theme_author_required": "Set a profile name in account settings to publish. It will be shown in the shared catalog.",
+        "theme_quota": "Not enough space for themes, shells and widgets. Free up space or ask your administrator to raise the shared quota.",
         "transfer_interrupted": "Transfer interrupted. Check your connection and try again.",
         "theme_oversize": "The ZIP exceeds the server upload limit.",
         "theme_public_limit": "You already have 10 public themes. Unpublish one first.",
@@ -3391,6 +3392,8 @@
   "editArrangement": "Edit arrangement",
   "finishArrangement": "Finish arranging",
   "dragHelp": "Or hover any widget and drag its handle. Escape ends arrangement mode.",
+  "catalogHint": "Widgets download as drafts. Previewing a widget runs its code. Only open projects you trust.",
+  "shareHelp": "The server will receive the code, assets and a snapshot with sample data. To take it, Chatter will run the installed version or the draft if the widget is not installed yet.",
 "galleryHelp": "Create and place widgets. Preview draft changes before applying them.",
   "library": "Library",
   "readyToAdd": "Ready to add",

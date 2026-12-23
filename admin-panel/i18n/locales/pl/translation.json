@@ -1125,7 +1125,7 @@
     "saveError": "Nie udało się zapisać ustawienia. Spróbuj ponownie.",
     "storage": "Przechowywanie motywów",
     "storageLimit": "Limit miejsca na użytkownika, MiB",
-    "storageLimitHint": "Wspólna przestrzeń na osobiste motywy i powłoki. Od 1 do 10 240 MiB na użytkownika, do 256 MiB na plik ZIP. Obniżenie limitu nie usuwa istniejących plików."
+    "storageLimitHint": "Wspólna przestrzeń na motywy, powłoki i widżety. Od 1 do 10 240 MiB na użytkownika, do 256 MiB na plik ZIP. Obniżenie limitu nie usuwa istniejących plików."
   },
   "nav": {
     "overview": "Przegląd",

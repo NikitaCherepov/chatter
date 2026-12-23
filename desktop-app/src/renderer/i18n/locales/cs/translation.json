@@ -3340,7 +3340,8 @@
       "removeHelp": "Smazat tuto zálohu a její publikaci? Kopie v zařízeních zůstanou zachovány.",
       "errors": {
         "theme_draft_invalid": "Nepodařilo se načíst koncept. Opravte jej ve složce projektu, nebo svou kopii osamostatněte a znovu přidejte originál.",
-        "theme_quota": "Nedostatek úložného prostoru pro motivy a shelly. Uvolněte místo nebo požádejte správce o zvýšení sdílené kvóty.",
+        "theme_author_required": "Pro zveřejnění zadejte v nastavení účtu jméno. Bude viditelné v katalogu.",
+        "theme_quota": "Nedostatek místa pro motivy, prostředí a widgety. Uvolněte místo nebo požádejte správce o zvýšení sdíleného limitu.",
         "transfer_interrupted": "Přenos byl přerušen. Zkontrolujte připojení a zkuste to znovu.",
         "theme_oversize": "ZIP překračuje limit pro nahrávání na server.",
         "theme_public_limit": "Už máte 10 veřejných motivů. Nejprve jeden zrušte publikování.",
@@ -3853,6 +3854,8 @@
     "editArrangement": "Upravit uspořádání",
     "finishArrangement": "Dokončit uspořádání",
     "dragHelp": "Nebo najeďte na libovolný widget a přetáhněte jeho úchyt. Klávesa Esc ukončí režim uspořádání.",
+    "catalogHint": "Widgety se stahují jako koncepty. Náhled spouští jejich kód. Otevírejte jen důvěryhodné projekty.",
+    "shareHelp": "Na server se odešle kód, soubory a snímek s ukázkovými daty. Chatter kvůli snímku spustí nainstalovanou verzi, případně koncept, pokud widget ještě není nainstalován.",
     "galleryHelp": "Vytvářejte a umisťujte widgety. Před použitím si prohlédněte návrh změn.",
     "library": "Knihovna",
     "readyToAdd": "Připraveno k přidání",

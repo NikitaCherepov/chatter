@@ -38,7 +38,7 @@ import Slider from './Slider';
 import { AppearanceShellEditor } from './AppearanceShellEditor';
 import { ThemeCover, useWarmThemeCovers } from './ThemeCover';
 import { SegmentedControl } from './SegmentedControl';
-import { ThemeLibrary, ThemeTransferProgress } from './ThemeLibrary';
+import { ThemeActions, ThemeLibrary, ThemeTransferProgress, LibraryActions } from './ThemeLibrary';
 import { useDraftStatus, useThemeLibrary, type ThemeView } from '../lib/theme-library';
 import { VirtualRow } from './VirtualRows';
 import { validateAppearanceCode as validateShell } from '../lib/appearance-validation';
@@ -78,65 +78,6 @@ function LibrarySection({ title, badge, warning, initiallyOpen = false, children
     </button>
     <div id={id}><AnimatedCollapse open={open}>{children}</AnimatedCollapse></div>
   </section>;
-}
-
-function ThemeActions({ label, children }: { label: string; children: () => ReactNode }) {
-  const id = useId();
-  const menu = useRef<HTMLDivElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const [open, setOpen] = useState(false);
-  const [visited, setVisited] = useState(false);
-  useEffect(() => {
-    const element = menu.current!;
-    function beforeToggle(event: Event) {
-      const opening = (event as ToggleEvent).newState === 'open';
-      if (opening) setVisited(true);
-      setOpen(opening);
-    }
-    element.addEventListener('beforetoggle', beforeToggle);
-    return () => element.removeEventListener('beforetoggle', beforeToggle);
-  }, []);
-  useLayoutEffect(() => {
-    if (!open || !trigger.current || !menu.current) return;
-    const element = menu.current;
-    const anchor = trigger.current.getBoundingClientRect();
-    const margin = 8, gap = 4;
-    const below = window.innerHeight - anchor.bottom - margin - gap;
-    const above = anchor.top - margin - gap;
-    element.style.maxHeight = '';
-    const flip = element.offsetHeight > below && above > below;
-    element.style.maxHeight = Math.max(0, flip ? above : below) + 'px';
-    element.style.left = Math.max(margin, Math.min(anchor.right - element.offsetWidth, window.innerWidth - element.offsetWidth - margin)) + 'px';
-    element.style.top = (flip ? anchor.top - element.offsetHeight - gap : anchor.bottom + gap) + 'px';
-    element.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true });
-    const dismiss = (event: Event) => { if (!event.composedPath().includes(element)) element.hidePopover(); };
-    window.addEventListener('resize', dismiss);
-    window.addEventListener('scroll', dismiss, true);
-    return () => {
-      window.removeEventListener('resize', dismiss);
-      window.removeEventListener('scroll', dismiss, true);
-    };
-  }, [open]);
-  function close() {
-    menu.current?.hidePopover();
-    trigger.current?.focus({ preventScroll: true });
-  }
-  return <>
-    <button ref={trigger} type="button" className={s.moreButton} title={label} aria-label={label}
-      aria-controls={id} aria-expanded={open} popoverTarget={id}>
-      <svg viewBox="0 0 20 20" width="18" height="18" fill="currentColor" aria-hidden="true">
-        <circle cx="4" cy="10" r="1.5" /><circle cx="10" cy="10" r="1.5" /><circle cx="16" cy="10" r="1.5" />
-      </svg>
-    </button>
-    <div ref={menu} id={id} {...{ popover: 'auto' }} data-native-overlay role="group" aria-label={label}
-      className={`${menuStyle.menu} ${s.extraActions}`} onClick={event => {
-        if ((event.target as Element).closest('button')) close();
-      }} onKeyDown={event => {
-        if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); }
-      }}>
-      {visited && children()}
-    </div>
-  </>;
 }
 
 function PreviewIcon() {
@@ -442,10 +383,10 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
     setPalette(getResolvedTheme());
     setDraft(structuredClone(profile));
   };
-  const library = useThemeLibrary(query.workspace, shells, open, async command => {
+  const library = useThemeLibrary(query.workspace, { kind: shells ? 'shell' : 'appearance', open, save: async command => {
     await query.change(command);
     if (library.view !== 'local') savedCard.current = command.profile.id;
-  });
+  }});
   useLayoutEffect(() => {
     const panel = gallery.current?.parentElement;
     if (!panel || library.view !== 'local') return;
@@ -795,7 +736,7 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
         </div>
         </>}
       </div>
-      <ThemeLibrary library={library} shells={shells} downloadsDisabled={downloadsDisabled} sample={profile => <AppearanceSample profile={profile} />} />
+      <ThemeLibrary library={library} downloadsDisabled={downloadsDisabled} sample={profile => <AppearanceSample profile={profile} />} />
       {library.view === 'local' && <>
       {error && !draft && (
         <p role="alert" className={s.error}>
@@ -863,21 +804,7 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
                 <button type="button" className={menuStyle.item} onClick={() => void run(() => exportProfile(profile))}>
                   {t('appearance.export')}
                 </button>
-                {library.linked(profile.id) && <button type="button" className={menuStyle.item}
-                  disabled={library.busy || query.saving}
-                  onClick={() => library.confirm({ kind: 'detach', theme: profile })}>
-                  {t('appearance.library.detach')}
-                </button>}
-                {library.ownLink(profile) && !version && <button type="button" className={menuStyle.item}
-                  disabled={library.busy || query.saving || Boolean(draft)}
-                  onClick={() => library.confirm({ kind: 'update', theme: profile, link: library.ownLink(profile)! })}>
-                  {t('appearance.library.update')}
-                </button>}
-                <button type="button" className={menuStyle.item}
-                  disabled={library.busy || query.saving || Boolean(draft)}
-                  onClick={() => library.confirm({ kind: 'upload', theme: profile })}>
-                  {t(library.ownLink(profile) ? 'appearance.library.newCopy' : 'appearance.library.upload')}
-                </button>
+                <LibraryActions library={library} profile={profile} disabled={query.saving} editing={Boolean(draft)} />
                 <button
                   className={menuStyle.item}
                   disabled={query.saving}
