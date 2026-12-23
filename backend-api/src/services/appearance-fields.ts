@@ -1,22 +1,30 @@
-const MAX_DIAGNOSTICS = 20;
+export const MAX_DIAGNOSTICS = 20;
+type Diagnostic = { file: string; message: string; path?: string };
 
 // Only catch structured validation failures. I/O errors and programming errors still abort.
 export class AppearanceDiagnostics {
-  private failure?: Error & { diagnostics: { path?: string }[] };
+  private failure?: Error & { diagnostics: Diagnostic[] };
+
+  get failed() { return !!this.failure; }
 
   check<T>(run: () => T): T | undefined {
     try {
       return run();
     } catch (error: any) {
-      if (!Array.isArray(error?.diagnostics) || !error.diagnostics.length) throw error;
-      this.failure ??= Object.assign(new Error(error.message), { diagnostics: [] as { path?: string }[] });
-      const items = this.failure.diagnostics;
-      for (const item of error.diagnostics) {
-        // Disk checks and the shared manifest may reject the same field.
-        if (item.path && items.some(previous => previous.path === item.path)) continue;
-        items.push(item);
-        if (items.length >= MAX_DIAGNOSTICS) throw this.failure;
-      }
+      if (error === this.failure || !Array.isArray(error?.diagnostics) || !error.diagnostics.length) throw error;
+      this.add(error.message, error.diagnostics);
+    }
+  }
+
+  add(code: string, diagnostics: readonly Diagnostic[]) {
+    if (!diagnostics.length) return;
+    this.failure ??= Object.assign(new Error(code), { diagnostics: [] as Diagnostic[] });
+    const items = this.failure.diagnostics;
+    for (const item of diagnostics) {
+      // Disk checks and the shared manifest may reject the same field.
+      if (item.path && items.some(previous => previous.path === item.path)) continue;
+      items.push(item);
+      if (items.length >= MAX_DIAGNOSTICS) throw this.failure;
     }
   }
 

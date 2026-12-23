@@ -238,7 +238,7 @@ ipcMain.handle('themes:manage', async (event, payload: any) => {
       return store.change(command);
     }
     case 'read-draft': {
-      try { const profile = store.readDraft(payload.id);
+      try { const profile = store.readDraft(payload.id, { diagnoseShell: payload.kind !== 'appearance' });
         if (payload.kind && payload.kind !== (profile.shell ? 'shell' : 'appearance'))
           return { error: 'appearance_kind_mismatch' };
         const bundle = profile.shell && await appearancePackages.prepare(profile.shell);

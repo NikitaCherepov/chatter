@@ -38,7 +38,7 @@ import {
   type AppearanceProfile,
   type AppearanceSettings,
 } from './appearance-schema';
-import { isAppearanceFilePath, APPEARANCE_PROJECT_LIMITS, APPEARANCE_ASSET_LIMITS, APPEARANCE_ASSET_MIME, isAppearanceAssetPath, isAppearanceAssetURL } from './appearance-project';
+import { rejectedShellDiagnostics, isAppearanceFilePath, APPEARANCE_PROJECT_LIMITS, APPEARANCE_ASSET_LIMITS, APPEARANCE_ASSET_MIME, isAppearanceAssetPath, isAppearanceAssetURL } from './appearance-project';
 
 export type AppearanceWorkspace = {
   directory: string;
@@ -380,7 +380,9 @@ export class LocalAppearanceStore {
     this.write(temporary, JSON.stringify(index, null, 2));
     fs.renameSync(this.location(temporary), this.location('.state.json'));
   }
-  private readProject(directory: string, importedVideos?: Set<string>): AppearanceProfile {
+  private readProject(directory: string, { importedVideos, diagnoseShell = false }: {
+    importedVideos?: Set<string>; diagnoseShell?: boolean;
+  } = {}): AppearanceProfile {
     let manifest: any;
     try {
       manifest = JSON.parse(this.read(directory + '/theme.json'));
@@ -462,8 +464,8 @@ export class LocalAppearanceStore {
     if (importedVideos &&
         (videos.size !== importedVideos.size || [...videos].some(file => !importedVideos.has(file))))
       throw Error('appearance_invalid_archive');
-    if (manifest.shell) {
-      const shell = keys(manifest.shell, 'shell', ['version', 'language', 'scope', 'entry']);
+    if (manifest.shell && typeof manifest.shell === 'object' && !Array.isArray(manifest.shell)) {
+      const shell = keys(manifest.shell, 'shell', ['version', 'language', 'scope', 'entry'], issues);
       const files: Record<string, string> = {};
       const assets:Record<string,string>={};let assetBytes=0;
       let visited = 0,
@@ -523,6 +525,12 @@ export class LocalAppearanceStore {
       manifest.shell = { ...shell, files, ...(Object.keys(assets).length?{assets}:{}) };
     }
     const profile = issues.check(() => parseAppearanceProfile(manifest));
+    // Valid shells go through the normal preview compiler. For rejected drafts only,
+    // inspect the same in-memory files before returning the manifest errors.
+    const entry = manifest.shell?.entry;
+    if (diagnoseShell && issues.failed && manifest.shell?.files && !(typeof entry === 'string' && entry.endsWith('.html'))) {
+      issues.add('appearance_build_failed', rejectedShellDiagnostics(manifest.shell.files, entry, require('typescript')));
+    }
     issues.finish();
     const files = artworkFiles(profile!);
     if (files.size) {
@@ -814,8 +822,8 @@ export class LocalAppearanceStore {
     if (JSON.stringify(current.shell?.files) !== JSON.stringify(project.files)) throw Error('appearance_draft_changed');
     if (project.files['package-lock.json'] !== lock) this.write(this.draft(id) + '/package-lock.json', lock);
   }
-  readDraft(id: string): AppearanceProfile {
-    const profile = this.readProject(this.draft(id));
+  readDraft(id: string, options?: { diagnoseShell?: boolean }): AppearanceProfile {
+    const profile = this.readProject(this.draft(id), options);
     if (profile.id !== id) invalid('id', profile.id, 'the draft folder name ' + id, 'appearance_id_mismatch');
     const current = this.index().records[id];
     // Revision is managed by the application; editing files never needs a revision bump.
@@ -966,7 +974,7 @@ export class LocalAppearanceStore {
         fs.mkdirSync(path.dirname(target), { recursive: true });
         fs.writeFileSync(target, content);
       }
-      const profile = this.readProject(staging, new Set([...videos].map(file => file.slice(prefix.length))));
+      const profile = this.readProject(staging, { importedVideos: new Set([...videos].map(file => file.slice(prefix.length))) });
       // Updates are validated before saving. Never overwrite the working folder during extraction.
       if (options.targetId !== undefined) {
         if (!validId(options.targetId)) throw Error('appearance_invalid');

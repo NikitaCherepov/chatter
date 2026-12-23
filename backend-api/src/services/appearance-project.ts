@@ -1,5 +1,6 @@
 // Canonical virtual appearance project. Synced by scripts/sync-appearance.mjs.
 import type * as TypeScript from 'typescript';
+import { invalid as invalidField, MAX_DIAGNOSTICS } from './appearance-fields.js';
 
 export type AppearanceProject = { entry: string; files: Record<string, string>; assets?: Record<string,string> };
 export const APPEARANCE_ASSET_LIMITS = { files:128, fileBytes:32*1024*1024, totalBytes:64*1024*1024, archiveBytes:96*1024*1024 } as const;
@@ -43,16 +44,14 @@ export function isAppearanceFilePath(value: unknown): value is string {
   );
 }
 
-export function parseAppearanceProject(value: unknown): AppearanceProject {
+export function parseAppearanceProject(value: unknown, entryPath = 'entry'): AppearanceProject {
   const project = value as Partial<AppearanceProject> | null;
   const invalid = (message = 'Invalid theme project entry or source files.', code = 'appearance_invalid') => {
     throw Object.assign(new Error(code), { diagnostics: [{ file: typeof project?.entry === 'string' ? project.entry : 'theme.json', line: 1, column: 1, message }] });
   };
+  if (!project || !isAppearanceFilePath(project.entry) || !/\.(?:[jt]sx?|html)$/.test(project.entry) || /\.d\.ts$/.test(project.entry))
+    return invalidField(entryPath, project?.entry, 'a relative .js, .jsx, .ts, .tsx or .html entry file');
   if (
-    !project ||
-    !isAppearanceFilePath(project.entry) ||
-    !/\.(?:[jt]sx?|html)$/.test(project.entry) ||
-    /\.d\.ts$/.test(project.entry) ||
     !project.files ||
     typeof project.files !== 'object' ||
     Array.isArray(project.files)
@@ -62,7 +61,7 @@ export function parseAppearanceProject(value: unknown): AppearanceProject {
   if (!files.length) return invalid('The theme project has no runtime source files.');
   if (files.length > APPEARANCE_PROJECT_LIMITS.files)
     return invalid(`Theme project has ${files.length} runtime files; the limit is ${APPEARANCE_PROJECT_LIMITS.files}.`, 'appearance_project_limit');
-  if (!own(project.files, project.entry)) return invalid(`Entry file ${project.entry} is missing from the theme project.`);
+  if (!own(project.files, project.entry)) return invalidField(entryPath, project.entry, 'an existing entry file in the project');
   let length = 0;
   for (const [file, source] of files) {
     if (!isAppearanceFilePath(file) || typeof source !== 'string') return invalid(`Invalid theme source file: ${file}.`);
@@ -70,7 +69,7 @@ export function parseAppearanceProject(value: unknown): AppearanceProject {
   }
   if (length > APPEARANCE_PROJECT_LIMITS.sourceLength)
     return invalid(`Theme project contains ${length} source characters across ${files.length} files; the total limit is ${APPEARANCE_PROJECT_LIMITS.sourceLength}. This counts every runtime file together; splitting files does not reduce the total.`, 'appearance_project_limit');
-  if (!project.files[project.entry].trim()) return invalid(`Entry file ${project.entry} is empty.`);
+  if (!project.files[project.entry].trim()) return invalidField(entryPath, project.entry, 'a non-empty entry file');
   if(project.assets!==undefined && (!project.assets || typeof project.assets!=='object' || Array.isArray(project.assets)
     || Object.keys(project.assets).length>APPEARANCE_ASSET_LIMITS.files
     || Object.entries(project.assets).some(([name,url])=>!isAppearanceAssetPath(name)||!isAppearanceAssetURL(url))))
@@ -152,11 +151,29 @@ export function resolveAppearanceImport(
 export function compileAppearanceProject(value: AppearanceProject, ts: typeof TypeScript) {
   const project = parseAppearanceProject(value);
   appearanceDependencies(project);
+  return compileSources(project, ts);
+}
+
+/** Only for diagnostics after a rejected manifest. The disk loader already bounded and
+ * checked the file tree. No entry point, package installation or evaluation is required. */
+export function rejectedShellDiagnostics(files: Record<string, string>, entry: unknown, ts: typeof TypeScript) {
+  const project = { files, entry: isAppearanceFilePath(entry) ? entry : '' };
+  try {
+    appearanceDependencies(project);
+  } catch (error) {
+    return [{ file: 'package.json', line: 1, column: 1, message: (error as Error).message }];
+  }
+  return compileSources(project, ts).diagnostics;
+}
+
+function compileSources(project: AppearanceProject, ts: typeof TypeScript) {
   const diagnostics: AppearanceCodeDiagnostic[] = [];
   const compiled: Record<string, string> = {};
   for (const [file, source] of Object.entries(project.files)) {
+    if (diagnostics.length >= MAX_DIAGNOSTICS) break;
     if (file.endsWith('.d.ts') || file.endsWith('.html')) continue;
     const report = (message: string, offset = 0) => {
+      if (diagnostics.length >= MAX_DIAGNOSTICS) return;
       const before = source.slice(0, offset).split('\n');
       diagnostics.push({
         file,
@@ -264,5 +281,5 @@ export function compileAppearanceProject(value: AppearanceProject, ts: typeof Ty
     )
       report('The entry file must export a default React component.');
   }
-  return { project, compiled, diagnostics: diagnostics.slice(0, 20) };
+  return { project, compiled, diagnostics };
 }

@@ -254,16 +254,16 @@ export function parseAppearanceProfile(value: unknown): AppearanceProfile {
   const frames = compiled || v.styles === undefined ? new Set(compiled?.keyframes.keys()) : undefined;
   issues.check(() => validateNativeEffects(v, frames));
   if (v.shell !== undefined) issues.check(() => {
-    const source = keys(v.shell, 'shell', ['version', 'language', 'scope', 'entry', 'files', 'assets']);
-    if (source.version !== 1) invalid('shell.version', source.version, '1');
-    const language = choice('html', 'tsx')(source.language, 'shell.language');
-    const project = parseAppearanceProject(source);
+    const source = keys(v.shell, 'shell', ['version', 'language', 'scope', 'entry', 'files', 'assets'], issues);
+    if (source.version !== 1) issues.check(() => invalid('shell.version', source.version, '1'));
+    const language = issues.check(() => choice('html', 'tsx')(source.language, 'shell.language'));
+    const scope = source.scope === undefined ? undefined
+      : issues.check(() => choice('navigator', 'workspace')(source.scope, 'shell.scope'));
+    const project = issues.check(() => parseAppearanceProject(source, 'shell.entry'));
+    if (!project || !language) return;
     if ((language === 'html') !== project.entry.endsWith('.html'))
       invalid('shell.entry', project.entry, language === 'html' ? 'an .html entry' : 'a JS or TS entry');
-    shell = {
-      version: 1, language, ...project,
-      ...(source.scope !== undefined ? { scope: choice('navigator', 'workspace')(source.scope, 'shell.scope') } : {}),
-    };
+    shell = { version: 1, language, ...project, ...(scope && { scope }) };
   });
   const name = issues.check(() => text(80)(v.name, 'name'));
   const version = issues.check(() => revision(v.revision ?? 0, 'revision'));

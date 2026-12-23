@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
@@ -89,4 +91,29 @@ assert.equal(limited.diagnostics.length, 20);
 assert.equal(limited.diagnostics[19].path, 'unknown19');
 draft = native;
 assert.equal((await context.executeAppearanceWorkspace({ action: 'preview', id: 'test', checkOnly: true })).status, 'valid');
-console.log('PASS: multi-file budget, exact limit/missing-entry diagnostics, actual main-to-renderer error transport and checkOnly validation without proposal');
+// A broken manifest used to hide all source diagnostics until a second tool call.
+const { LocalAppearanceStore } = require('../src/main/local-appearance.ts');
+const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'chatter-validate-shell-'));
+try {
+  context.store = new LocalAppearanceStore(directory);
+  const folder = path.join(directory, '.drafts', 'test');
+  fs.mkdirSync(folder, { recursive: true });
+  const shell = { version: 2, scope: 'bad', language: 'react', entry: 'Missing.tsx' };
+  fs.writeFileSync(path.join(folder, 'theme.json'), JSON.stringify({ ...native, shell }));
+  const broken = 'const invalid = ; export default function App() { return null }';
+  for (const file of ['App.tsx', 'Panel.tsx']) fs.writeFileSync(path.join(folder, file), broken);
+  for (const checkOnly of [true, false]) {
+    const result = await context.executeAppearanceWorkspace({ action: 'preview', kind: 'shell', id: 'test', checkOnly },
+      () => assert.fail('a rejected shell must not trigger preview'));
+    assert.equal(result.error, 'appearance_invalid');
+    assert.deepEqual(result.diagnostics.map((item: any) => item.path ?? item.file).sort(),
+      ['App.tsx', 'Panel.tsx', 'shell.entry', 'shell.language', 'shell.scope', 'shell.version']);
+  }
+  fs.writeFileSync(path.join(folder, 'Panel.tsx'), 'const bad = ;\n'.repeat(30));
+  const capped = await context.executeAppearanceWorkspace({ action: 'preview', kind: 'shell', id: 'test', checkOnly: true });
+  assert.equal(capped.diagnostics.length, 20);
+  assert.ok(capped.diagnostics.some((item: any) => item.file === 'Panel.tsx'));
+} finally {
+  fs.rmSync(directory, { recursive: true, force: true });
+}
+console.log('PASS: combined manifest and TSX diagnostics, shared cap, multi-file budget, exact limit/missing-entry diagnostics, actual main-to-renderer error transport and checkOnly validation without proposal');
