@@ -828,7 +828,7 @@
       "admin": "Administrator",
       "personas": "Persony",
       "agents": "Agenci",
-      "agentSessions": "Rozmowy w tle",
+      "agentSessions": "Rozmowy z interfejsów",
       "mcp": "MCP",
       "autoConfirmation": "Automatyczne potwierdzanie",
       "intuition": "Intuicja",
@@ -1503,7 +1503,8 @@
       "help": "Ustawienia pomocników, którym Chatter zleca poszczególne zadania.",
       "specialists": "Wyspecjalizowani agenci",
       "sessions": {
-        "help": "Historia rozmów postaci AI w grach i innych interfejsach.",
+        "help": "Interfejsy zapisują rozmowy oddzielnie od czatów. W grze możesz sprawdzić, jakie informacje postać otrzymała przed swoją turą i jak odpowiedziała.",
+        "guide": "Zadania podagentów są osobne. Otwórz rozmowę, aby zobaczyć ostatnie tury i zużycie tokenów. Przewiń w dół do starszych tur. Kliknij statystyki, aby zobaczyć zapisany prompt systemowy i podsumowanie, jeśli są dostępne. Możesz wyczyścić historię lub usunąć rozmowę.",
         "refresh": "Odśwież",
         "empty": "Brak zapisanych sesji.",
         "failed": "Niepowodzenie żądania. Sprawdź połączenie i wersję serwera.",

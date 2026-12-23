@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const {
+  agentSessionsHelp,
   searchSettings,
   desktopSettingsFieldEntries,
   normalizeSettingsSearch,
@@ -22,7 +23,8 @@ const entries = [
 const find = (q: string, lang: any = ru, admin = false) => searchSettings(q, entries, translate(lang), admin);
 const sections = SETTINGS_GROUPS.flatMap((group: any) => group.sections);
 assert.equal(sections.indexOf('agentSessions'), sections.indexOf('agents') + 1);
-assert.equal(find('фоновые диалоги')[0]?.section, 'agentSessions');
+assert.equal(find('диалоги из оболочек')[0]?.section, 'agentSessions');
+assert.equal(find('shell conversations', en)[0]?.section, 'agentSessions');
 assert.equal(sections.indexOf('learning'), sections.indexOf('about') - 1);
 assert.equal(find('пройти весь тур')[0]?.section, 'learning');
 assert.equal(new Set(sections).size, sections.length);
@@ -87,6 +89,8 @@ for (const field of fields) {
 }
 for (const lang of ['cs', 'de', 'en', 'es', 'fr', 'it', 'ja', 'ko', 'pl', 'pt-BR', 'ru', 'tr', 'zh-CN']) {
   const dict = require(`../src/renderer/i18n/locales/${lang}/translation.json`);
+  const help = agentSessionsHelp(translate(dict));
+  assert(!help.includes('settings.agents.sessions.') && help.length <= 500, lang);
   assert.equal(typeof dict.settings.navigation.search, 'string', lang);
   for (const g of SETTINGS_GROUPS)
     assert.equal(typeof dict.settings.navigation.groups[g.id], 'string', lang + ':' + g.id);

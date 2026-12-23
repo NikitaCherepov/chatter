@@ -348,7 +348,7 @@
       "admin": "Administração",
       "personas": "Personas",
       "agents": "Agentes",
-      "agentSessions": "Conversas em segundo plano",
+      "agentSessions": "Conversas das interfaces",
       "mcp": "MCP",
       "autoConfirmation": "Confirmação automática",
       "intuition": "Intuição",
@@ -1023,7 +1023,8 @@
       "help": "Configurações para assistentes a quem o Chatter delega tarefas individuais.",
       "specialists": "Agentes especializados",
       "sessions": {
-        "help": "Histórico de conversas de personagens de IA em jogos e outras interfaces.",
+        "help": "As interfaces salvam conversas separadas dos seus chats. Em um jogo, você pode ver quais informações o personagem recebeu antes da jogada e como respondeu.",
+        "guide": "As tarefas de subagentes ficam à parte. Abra uma conversa para ver as últimas jogadas e o uso de tokens. Role para baixo para ver as anteriores. Clique nas estatísticas para ver o prompt do sistema e o resumo, se salvos. É possível limpar o histórico ou excluir a conversa.",
         "refresh": "Atualizar",
         "empty": "Nenhuma sessão salva.",
         "failed": "Falha na solicitação. Confira a conexão e a versão do servidor.",

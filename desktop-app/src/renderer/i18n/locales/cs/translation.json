@@ -828,7 +828,7 @@
       "admin": "Správa",
       "personas": "Personýy",
       "agents": "Agenti",
-      "agentSessions": "Dialogy na pozadí",
+      "agentSessions": "Dialogy z rozhraní",
       "mcp": "MCP",
       "autoConfirmation": "Automatické potvrzení",
       "intuition": "Intuice",
@@ -1503,7 +1503,8 @@
       "help": "Nastavení pro pomococníky, na kterých Chatter deleguje jednotlivé úkoly.",
       "specialists": "Specializovaní agenti",
       "sessions": {
-        "help": "Historie konverzací postav s AI ve hrách a dalších prostředích.",
+        "help": "Rozhraní mohou ukládat dialogy odděleně od vašich chatů. Ve hře například uvidíte, jaké informace postava dostala před tahem a jak odpověděla.",
+        "guide": "Úkoly dílčích agentů jsou zvlášť. Otevřete dialog a uvidíte poslední tahy a spotřebu tokenů. Starší tahy najdete níže. Kliknutím na statistiky zobrazíte systémový prompt a souhrn, pokud jsou uložené. Můžete vymazat historii nebo smazat dialog.",
         "refresh": "Obnovit",
         "empty": "Žádné uložené relace.",
         "failed": "Požadavek selhal. Zkontrolujte připojení a verzi serveru.",

@@ -1045,7 +1045,7 @@
       "smartHome": "Smart home",
       "restrictions": "Restrictions",
       "agents": "Agents",
-      "agentSessions": "Background chats",
+      "agentSessions": "Shell conversations",
       "models": "Models",
       "limits": "Limits",
       "billing": "Billing",
@@ -1591,7 +1591,8 @@
       "help": "Settings for helpers that Chatter delegates individual tasks to.",
       "specialists": "Specialized agents",
       "sessions": {
-        "help": "Conversation history for AI characters in games and other shells.",
+        "help": "Shells can save conversations separately from your chats. In a game, for example, you can see what a character was told before a turn and how they responded.",
+        "guide": "Subagent tasks are separate. Open a conversation to see recent turns and token usage. Scroll down for older turns. Click the stats to see the system prompt and summary if saved. You can clear the history or delete the conversation.",
         "refresh": "Refresh",
         "empty": "No saved sessions yet.",
         "failed": "Request failed. Check your connection and server version.",

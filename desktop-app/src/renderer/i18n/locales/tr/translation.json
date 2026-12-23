@@ -828,7 +828,7 @@
       "admin": "Yönetici",
       "personas": "Kişiler",
       "agents": "Ajanlar",
-      "agentSessions": "Arka plan sohbetleri",
+      "agentSessions": "Arayüz sohbetleri",
       "mcp": "MCP",
       "autoConfirmation": "Otomatik onay",
       "intuition": "Sezgi",
@@ -1503,7 +1503,8 @@
       "help": "Chatter'ın bireysel görevleri devrettiği yardımcılar için ayarlar.",
       "specialists": "Uzman ajanlar",
       "sessions": {
-        "help": "Oyunlardaki ve diğer arayüzlerdeki yapay zekâ karakterlerinin konuşma geçmişi.",
+        "help": "Arayüzler bu konuşmaları sohbetlerinizden ayrı kaydeder. Örneğin bir oyunda karakterin hamlesinden önce hangi bilgileri aldığını ve nasıl yanıt verdiğini görebilirsiniz.",
+        "guide": "Alt ajan görevleri ayrıdır. Son hamleleri ve token kullanımını görmek için konuşmayı açın. Önceki hamleler için aşağı kaydırın. Varsa kayıtlı sistem istemini ve özeti görmek için istatistiklere tıklayın. Geçmişi temizleyebilir veya konuşmayı silebilirsiniz.",
         "refresh": "Yenile",
         "empty": "Kayıtlı oturum yok.",
         "failed": "İstek başarısız. Bağlantıyı ve sunucu sürümünü kontrol edin.",

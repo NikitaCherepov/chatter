@@ -54,6 +54,10 @@ export function settingsSectionKey(section: SettingsSection): string {
   return `settings.sections.${section === 'smart_home' ? 'smartHome' : section}`;
 }
 
+export function agentSessionsHelp(t: (key: string) => string): string {
+  return [t('settings.agents.sessions.help'), t('settings.agents.sessions.guide')].join(' ');
+}
+
 export type SettingsSearchEntry = { section: SettingsSection; key: string; relatedKeys?: string[]; label?: string; relatedText?: string[] };
 export type SettingsSearchResult = SettingsSearchEntry & { title: string; sectionTitle: string };
 
@@ -104,8 +108,9 @@ export function searchSettings(
     if (!title || title === entry.key) continue;
     const sectionTitle = translate(settingsSectionKey(entry.section));
     const heading = normalizeSettingsSearch(title);
+    const help = entry.key === 'settings.sections.agentSessions' ? agentSessionsHelp(translate) : '';
     const corpus = normalizeSettingsSearch(
-      [title, sectionTitle, ...(entry.relatedKeys ?? []).map(translate), ...(entry.relatedText ?? [])].join(' ')
+      [title, sectionTitle, help, ...(entry.relatedKeys ?? []).map(translate), ...(entry.relatedText ?? [])].join(' ')
     );
     if (!tokens.every((token) => corpus.includes(token))) continue;
     const score =

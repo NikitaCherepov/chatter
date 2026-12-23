@@ -4,6 +4,7 @@ import { generateUtility } from '../lib/utility-ai';
 import { Icon } from './Icon';
 import {
   SETTINGS_GROUPS,
+  agentSessionsHelp,
   desktopSettingsFieldEntries,
   settingsSectionKey,
   type SettingsSearchResult,
@@ -43,7 +44,7 @@ export function SettingsAssistant({ section, isAdmin, onSelect }: Props) {
         detail: id === 'chatLayout' ? [
           [t(settingsSectionKey('themes')), t('chatLayout.title'), t('chatLayout.configure')].join(' → '),
           t('chatLayout.livePreview'), t('chatLayout.saveApply'),
-        ].join(' · ') : undefined,
+        ].join(' · ') : id === 'agentSessions' ? agentSessionsHelp(t) : undefined,
       }));
     const entries = desktopSettingsFieldEntries(window.electronAPI?.platform === 'win32')
       .filter(entry => sections.some(({ id }) => id === entry.section))

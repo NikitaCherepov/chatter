@@ -348,7 +348,7 @@
       "admin": "Administrator",
       "personas": "Personas",
       "agents": "Agenten",
-      "agentSessions": "Hintergrundchats",
+      "agentSessions": "Chats aus Oberflächen",
       "mcp": "MCP",
       "autoConfirmation": "Automatische Bestätigung",
       "intuition": "Intuition",
@@ -1023,7 +1023,8 @@
       "help": "Einstellungen für Helfer, an denen Chatter Einzelaufgaben delegiert.",
       "specialists": "Spezialisierte Agent",
       "sessions": {
-        "help": "Gespräche von KI-Figuren in Spielen und anderen Oberflächen.",
+        "help": "Oberflächen können Dialoge getrennt von deinen Chats speichern. In einem Spiel siehst du etwa, welche Informationen eine Figur vor ihrem Zug erhielt und wie sie antwortete.",
+        "guide": "Aufgaben von Unteragenten sind separat. Öffne einen Chat für die letzten Züge und den Tokenverbrauch. Scrolle für ältere Züge nach unten. Die Statistik zeigt beim Anklicken den gespeicherten Systemprompt und die Zusammenfassung, falls vorhanden. Du kannst den Verlauf leeren oder den Chat löschen.",
         "refresh": "Aktualisieren",
         "empty": "Keine gespeicherten Sitzungen.",
         "failed": "Anfrage fehlgeschlagen. Verbindung und Serverversion prüfen.",

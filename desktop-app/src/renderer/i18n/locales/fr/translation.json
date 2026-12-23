@@ -348,7 +348,7 @@
       "admin": "Administration",
       "personas": "Personas",
       "agents": "Agents",
-      "agentSessions": "Chats en arrière-plan",
+      "agentSessions": "Chats des interfaces",
       "mcp": "MCP",
       "autoConfirmation": "Confirmation automatique",
       "intuition": "Intuition",
@@ -1023,7 +1023,8 @@
       "help": "Paramètres des assistants auxquels Chatter délgue des tâches individuelles.",
       "specialists": "Agents spécialisés",
       "sessions": {
-        "help": "Historique des conversations des personnages IA dans les jeux et autres interfaces.",
+        "help": "Les interfaces peuvent enregistrer des échanges à part. Dans un jeu, vous pouvez voir ce qu’un personnage a appris avant son tour et sa réponse.",
+        "guide": "Les tâches des sous-agents sont à part. Ouvrez un échange pour voir les tours récents et les jetons utilisés. Faites défiler vers le bas pour les anciens tours. Cliquez sur les statistiques pour voir le prompt système et le résumé si disponibles. Vous pouvez effacer l’historique ou supprimer le dialogue.",
         "refresh": "Actualiser",
         "empty": "Aucune session enregistrée.",
         "failed": "Échec de la requête. Vérifiez la connexion et la version du serveur.",

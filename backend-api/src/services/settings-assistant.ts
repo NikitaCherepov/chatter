@@ -2,6 +2,7 @@ import type { ServerResponse } from 'node:http';
 import { utilityAiStream } from './utility-ai-stream.js';
 import { runAgent, type AgentTool } from './agent-runner.js';
 import { getUserById } from './chats.js';
+import { getIntermediateMessages } from './intermediate-messages.js';
 
 type Section = { id: string; title: string; detail?: string };
 type Entry = { section: string; key: string; title: string; detail?: string };
@@ -79,7 +80,11 @@ export async function desktopConsultation(userId: number, body: AssistantRequest
   const result = await runAgent({ userId, name: 'settings_assistant', tools: chat.tools, input: chat.input,
     systemPrompt: chat.systemPrompt + ' You can only explain and navigate. Distinguish PC permissions from server access, and appearance themes from interactive shells.',
     signal, onStreamToken, maxLoops: 6, maxTokens: 2048 });
-  return chat.result(result.finalText);
+  const parts = getIntermediateMessages(result.iterations);
+  const final = result.finalText.trim();
+  // The runner reuses the last preface when the final turn is empty.
+  if (final && final !== parts.at(-1)) parts.push(final);
+  return chat.result(parts.join('\n\n'));
 }
 
 type AssistantResponse = ServerResponse & {

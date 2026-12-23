@@ -828,7 +828,7 @@
       "admin": "Amministratore",
       "personas": "Personas",
       "agents": "Agenti",
-      "agentSessions": "Chat in background",
+      "agentSessions": "Chat delle interfacce",
       "mcp": "MCP",
       "autoConfirmation": "Conferma automatica",
       "intuition": "Intuito",
@@ -1503,7 +1503,8 @@
       "help": "Impostazioni per gli assist a cui Chatter delega singoli task.",
       "specialists": "Agenti specializzati",
       "sessions": {
-        "help": "Cronologia delle conversazioni dei personaggi IA nei giochi e nelle altre interfacce.",
+        "help": "Le interfacce salvano i dialoghi separatamente dalle tue chat. In un gioco puoi vedere cosa ha appreso un personaggio prima del turno e come ha risposto.",
+        "guide": "Le attività dei sottoagenti sono separate. Apri un dialogo per vedere i turni recenti e i token usati. Scorri in basso per i turni precedenti. Fai clic sulle statistiche per vedere il prompt di sistema e il riepilogo, se salvati. Puoi cancellare la cronologia o eliminare il dialogo.",
         "refresh": "Aggiorna",
         "empty": "Nessuna sessione salvata.",
         "failed": "Richiesta non riuscita. Controlla la connessione e la versione del server.",
