@@ -14,7 +14,7 @@ type Card = {
 };
 type Change = Pick<Card, 'group' | 'id'> & {
   action: 'pause' | 'resume' | 'move' | 'copy' | 'set_key';
-  to?: 'lite' | 'pro'; position?: number; apiKeyId?: number;
+  to?: Group; position?: number; apiKeyId?: number;
 };
 
 function keyNames() {
@@ -66,11 +66,11 @@ export async function adminConsultation(body: AssistantRequest & { modelId: stri
         const key = keys.find(k => k.id === apiKeyId);
         return key ? { ...key, savedUsage: keyUsage(key.id), form: cards.filter(c => c.apiKeyId === key.id) } : { error: 'unknown_key' };
       }),
-    tool('propose_model_changes', 'Stage a batch for review, never save. For pause/resume select ref or all cards matching one exact host or provider. For copy use manual ref, destination and optional 1-based position. For move use position within group. For set_key use an existing key ID.',
+    tool('propose_model_changes', 'Stage a batch for review, never save. For pause/resume select ref or all cards matching one exact host or provider. For copy use a source ref, a different destination group (to) and optional 1-based position. vision has ONE slot: copying there replaces the current card. vision-lite is a separate list. For move use position within group. For set_key use an existing key ID.',
       { changes: { type: 'array', minItems: 1, maxItems: 100, items: {
         type: 'object', additionalProperties: false, required: ['action'], properties: {
           action: { type: 'string', enum: actions }, ref: number, host: { type: 'string' }, provider: { type: 'string' },
-          to: { type: 'string', enum: ['lite', 'pro'] }, position: number, apiKeyId: number,
+          to: { type: 'string', enum: groups }, position: number, apiKeyId: number,
         },
       } } }, ['changes'], args => {
         if (!Array.isArray(args.changes) || !args.changes.length || args.changes.length > 100) return { error: 'invalid_batch' };
@@ -91,11 +91,15 @@ export async function adminConsultation(body: AssistantRequest & { modelId: stri
               change.apiKeyId = edit.apiKeyId;
             }
             if (edit.action === 'copy') {
-              if (card.group !== 'manual' || !['lite', 'pro'].includes(edit.to)) return { error: 'invalid_copy' };
+              if (!groups.includes(edit.to) || edit.to === card.group) return { error: 'invalid_copy' };
+              if (edit.to === 'vision') {
+                if (edit.position !== undefined && edit.position !== 1) return { error: 'invalid_position' };
+                if ([...changes, ...batch].some(c => c.to === 'vision')) return { error: 'vision_already_replaced' };
+              }
               change.to = edit.to;
             }
             if (edit.action === 'move' || (edit.action === 'copy' && edit.position !== undefined)) {
-              if (!Number.isSafeInteger(edit.position) || edit.position < 1 || card.group === 'vision') return { error: 'invalid_position' };
+              if (!Number.isSafeInteger(edit.position) || edit.position < 1 || (edit.action === 'move' && card.group === 'vision')) return { error: 'invalid_position' };
               change.position = edit.position;
             }
             if (batch.length + changes.length >= 1000) return { error: 'too_many_changes' };
@@ -108,7 +112,7 @@ export async function adminConsultation(body: AssistantRequest & { modelId: stri
   ];
   const systemPrompt = chat.systemPrompt + `
 You may inspect model form metadata and named API key references. These tools never expose credentials.
-Call list_models before edits. Use list_api_keys before assigning a key. Confirm ambiguous choices with the admin. Only propose changes explicitly requested. Preserve unrelated cards and order. A pause lasts until manual resume, with no timer. A copy retains the billing identity and key. Changing a key affects copies sharing that identity.
+Call list_models before edits. Use list_api_keys before assigning a key. Confirm ambiguous choices with the admin. Only propose changes explicitly requested. Preserve unrelated cards and order. A pause lasts until manual resume, with no timer. A copy retains the billing identity and key. For vision, explain which model will be replaced. Copying a card does not give the model image support. Changing a key affects copies sharing that identity.
 Use one batch where possible. Explain the proposal and that the admin must review it, insert it into Models and save. For navigation use open_setting.`;
   // A manager session is not a desktop account. No user chats, quota or shared user tools.
   const result = await withModelActor({ isAdmin: true }, () => withChatGptActor(true, () => runSubagent({

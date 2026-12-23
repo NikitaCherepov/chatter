@@ -279,11 +279,13 @@ export function AdminAssistant({ section, sections, settings, saving, triggerCla
                         {item.group !== 'vision' && t('assistant.cardPosition', { position: item.cardPosition })}
                       </strong>
                       <small>{[item.model !== item.name ? item.model : '', item.provider, item.host].filter(Boolean).join(' · ')}</small>
-                      <span>{t(`assistant.actions.${item.action}`, {
+                      {item.to === 'vision' ? (
+                        <span>{item.replacedModel || t('models.vision.fallbackModel')} → {item.model}</span>
+                      ) : <span>{t(`assistant.actions.${item.action}`, {
                         group: item.to && t(`assistant.groups.${item.to}`),
                         position: item.position,
                         keyName: item.keyName,
-                      })}</span>
+                      })}</span>}
                     </li>
                   ))}
                 </ul>

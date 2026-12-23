@@ -1,19 +1,18 @@
 import type { ManualModelConfig, ProviderModelConfig, Settings } from '../../lib/types';
 
-type ModelGroup = 'pro' | 'lite' | 'manual' | 'vision' | 'vision-lite';
-type Chain = 'pro' | 'lite';
+type ModelGroup = keyof typeof groups;
 
 export type AssistantChange = {
   group: ModelGroup;
   id: string;
   action: 'pause' | 'resume' | 'copy' | 'move' | 'set_key';
-  to?: Chain;
+  to?: ModelGroup;
   position?: number;
   apiKeyId?: number;
 };
 
 export type AssistantKey = { id: number; name: string };
-type ModelCard = ProviderModelConfig & { name?: string };
+type ModelCard = ProviderModelConfig & Partial<ManualModelConfig>;
 type PreviewEntry = {
   group: ModelGroup;
   id: string;
@@ -22,10 +21,11 @@ type PreviewEntry = {
   host: string;
   provider?: string;
   action: AssistantChange['action'];
-  to?: Chain;
+  to?: ModelGroup;
   position?: number;
   keyName?: string;
   cardPosition?: number;
+  replacedModel?: string;
 };
 
 const groups = {
@@ -126,16 +126,30 @@ export function planModelChanges(
       }
       case 'copy': {
         const to = change.to;
-        if (group !== 'manual' || (to !== 'pro' && to !== 'lite')) return null;
+        if (!to || !Object.hasOwn(groups, to) || to === group) return null;
         const target = cards[to];
-        const position = change.position ?? target.length + 1;
+        const position = change.position ?? (to === 'vision' ? 1 : target.length + 1);
+        if (to === 'vision' && (position !== 1 || target[0].id !== original.vision[0].id)) return null;
         if (!Number.isInteger(position) || position < 1 || position > target.length + 1 || target.length >= 200) return null;
         if (target.some((card) =>
           (model.uniqueId && card.uniqueId === model.uniqueId) ||
           (card.model === model.model && card.baseUrl === model.baseUrl && card.auth === model.auth)
         )) return null;
-        checks.push({ ...model, coefficient: undefined }, target.map((card) => card.id));
+        checks.push({ ...model, coefficient: undefined }, to === 'vision' ? target[0] : target.map((card) => card.id));
         const copy = { ...model, id: newId?.() ?? `assistant-copy-${step}` };
+        if (to === 'vision') {
+          update(to, [copy]);
+          record(to, copy, { action, to, replacedModel: target[0].model });
+          break;
+        }
+        if (to === 'manual') {
+          copy.name ||= copy.model;
+          copy.description ??= '';
+          copy.uniqueId ||= copy.id;
+          copy.supportsVision ??= false;
+          copy.supportsTools ??= true;
+          copy.adminOnly ??= copy.accessMode === 'admins';
+        }
         update(to, [...target.slice(0, position - 1), copy, ...target.slice(position - 1)]);
         record(to, copy, { action, to });
         break;
@@ -183,6 +197,7 @@ export function planModelChanges(
     const beforeIndex = originalModels.findIndex((model) => model.id === item.id);
     const before = originalModels[beforeIndex];
     const after = models[index];
+    if (!after) return []; // A later Vision replacement supersedes edits to the old card.
     if (item.action === 'move' && originalModels[index]?.id === item.id) return [];
     if ((item.action === 'pause' || item.action === 'resume') && Boolean(before?.paused) === Boolean(after.paused)) return [];
     if (item.action === 'set_key' && before?.apiKeyId === after.apiKeyId && before?.apiKey === after.apiKey) return [];
