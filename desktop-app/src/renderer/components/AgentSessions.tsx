@@ -1,6 +1,8 @@
-import { useVirtualRows, VirtualRowsContext, VirtualRow } from './VirtualRows';
+import { VirtualMessage } from './VirtualMessage';
+import { useVirtualRows, VirtualRowsContext } from './VirtualRows';
 import {
   CollectionHeader,
+  refreshCollection,
   CollectionAction,
   CollectionSearch,
   CollectionRows,
@@ -9,12 +11,16 @@ import {
 } from './CollectionHeader';
 import c from './SettingsCollection.module.scss';
 import { Icon } from './Icon';
-import { memo, useCallback, useMemo, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, memo, useCallback, useMemo, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import * as api from '../lib/api';
 import { Loader } from './Loader';
+import { MarkdownCode } from './MarkdownCode';
+import { MessageCopyButton } from './MessageCopyButton';
+import md from './MarkdownRenderer.module.scss';
+import { AnimatedDetails } from './AnimatedDisclosure';
 import { ConfirmDialog } from './ConfirmDialog';
 import s from './AgentsSettings.module.scss';
 import buttons from './SettingsModal.module.scss';
@@ -45,23 +51,25 @@ const endpoint = '/api/v1/ai/sessions';
 
 const SessionRow = memo(function SessionRow({
   item,
+  disabled,
   go,
   number,
   when,
 }: {
   item: Session;
+  disabled: boolean;
   go: (id: number) => void;
   number: (n: number) => string;
   when: (date: number) => string;
 }) {
   const { t } = useTranslation();
   return (
-    <button type="button" className={s.sessions__row} onClick={() => go(item.id)}>
+    <button type="button" className={s.sessions__row} disabled={disabled} onClick={() => go(item.id)}>
       <span className={s.sessions__avatar}>
-        <Icon name="chat" />
+        <Icon name="agent" />
       </span>
       <span className={s.sessions__name}>
-        <strong>{item.name || item.scope}</strong>
+        <strong title={item.name || item.scope}>{item.name || item.scope}</strong>
         <time>{when(item.updatedAt)}</time>
       </span>
       <span className={s.sessions__numbers}>
@@ -73,6 +81,122 @@ const SessionRow = memo(function SessionRow({
   );
 });
 
+const TurnOutput = memo(function TurnOutput({ text }: { text: string }) {
+  if (/^\s*[\[{]/.test(text)) {
+    try {
+      JSON.parse(text);
+      return (
+        <div className={md.md}>
+          <MarkdownCode className="language-json" codeText={text} />
+        </div>
+      );
+    } catch {
+      /* Partial JSON is still a readable message. */
+    }
+  }
+  return <p>{text}</p>;
+});
+
+function SessionInfo({ item, number }: { item: Session; number: (n: number) => string }) {
+  const { t } = useTranslation();
+  return (
+    <AnimatedDetails
+      className={s.sessions__info}
+      lazy
+      summary={
+        <>
+          <span className={s.sessions__stats}>
+            <span>
+              <small>{t('settings.agents.sessions.turnLabel')}</small>
+              <b>{number(item.turnCount)}</b>
+            </span>
+            <span>
+              <small>{t('settings.agents.sessions.contextLabel')}</small>
+              <b>{number(item.contextTokens)}</b>
+            </span>
+            <span>
+              <small>{t('settings.agents.sessions.totalLabel')}</small>
+              <b>{number(item.totalTokens)}</b>
+            </span>
+          </span>
+          <Icon name="next" size={15} />
+        </>
+      }
+    >
+      <div className={s.sessions__details}>
+        {item.systemPrompt && (
+          <AnimatedDetails
+            lazy
+            summary={
+              <>
+                <Icon name="next" size={14} />
+                {t('settings.agents.sessions.prompt')}
+              </>
+            }
+          >
+            <p>{item.systemPrompt}</p>
+          </AnimatedDetails>
+        )}
+        {item.summary && (
+          <AnimatedDetails
+            lazy
+            summary={
+              <>
+                <Icon name="next" size={14} />
+                {t('settings.agents.sessions.summary')}
+              </>
+            }
+          >
+            <p>{item.summary}</p>
+          </AnimatedDetails>
+        )}
+        <AnimatedDetails
+          lazy
+          summary={
+            <>
+              <Icon name="next" size={14} />
+              {t('utilityGeneration.technicalDetails')}
+            </>
+          }
+        >
+          <div className={s.sessions__id}>
+            <code>{item.sessionId}</code>
+            <MessageCopyButton className={c.collection__action} text={item.sessionId} />
+          </div>
+        </AnimatedDetails>
+      </div>
+    </AnimatedDetails>
+  );
+}
+
+function TurnInput({ text }: { text: string }) {
+  const { t } = useTranslation();
+  const title = t('settings.agents.sessions.input');
+  const long = text.length > 320 || text.split('\n', 6).length > 5;
+  return (
+    <div className={s.sessions__incoming}>
+      {long ? (
+        <AnimatedDetails
+          lazy
+          summary={
+            <>
+              <Icon name="next" size={14} />
+              <strong>{title}</strong>
+              <span className={s.sessions__preview}>{text.slice(0, 320)}</span>
+            </>
+          }
+        >
+          <p>{text}</p>
+        </AnimatedDetails>
+      ) : (
+        <>
+          <strong>{title}</strong>
+          <p>{text}</p>
+        </>
+      )}
+    </div>
+  );
+}
 export function AgentSessions({ userId }: { userId: number }) {
   const { t, i18n } = useTranslation();
   const client = useQueryClient();
@@ -96,6 +220,8 @@ export function AgentSessions({ userId }: { userId: number }) {
         { signal },
         api.captureDesktopRequestScope(),
       ),
+    placeholderData: (data, previous) =>
+      previous?.queryKey[1] === api.API_BASE && previous?.queryKey[2] === userId ? data : undefined,
     getNextPageParam: (page, _pages, offset) => (page.more ? offset + page.sessions.length : undefined),
   });
   const history = useInfiniteQuery({
@@ -125,12 +251,6 @@ export function AgentSessions({ userId }: { userId: number }) {
     () => new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium', timeStyle: 'short' }).format,
     [i18n.language],
   );
-  const stats = (item: Session) =>
-    t('settings.agents.sessions.stats', {
-      turns: number(item.turnCount),
-      context: number(item.contextTokens),
-      total: number(item.totalTokens),
-    });
   const query = selected === null ? list : history;
   const busy = mutation.isPending;
   const groups = useMemo(() => {
@@ -165,23 +285,33 @@ export function AgentSessions({ userId }: { userId: number }) {
   return (
     <VirtualRowsContext.Provider value={viewport}>
       <div ref={panel} className={buttons.panel + ' ' + c.collection}>
-        <CollectionHeader
-          title={t('settings.sections.agentSessions')}
-          disabled={busy || query.isFetching}
-          refresh={() =>
-            void (selected === null
-              ? client.resetQueries({ queryKey: listKey, exact: true })
-              : history.refetch())
-          }
-        >
-          {selected === null && <CollectionSearch value={search} change={setSearch} />}
-        </CollectionHeader>
-        {selected !== null && (
+        {selected === null ? (
+          <CollectionHeader
+            title={t('settings.sections.agentSessions')}
+            disabled={busy || list.isFetching}
+            refreshing={list.isFetching && !list.isPending && !list.isFetchingNextPage}
+            refresh={() => void refreshCollection(client, listKey)}
+          >
+            <CollectionSearch value={search} change={setSearch} />
+          </CollectionHeader>
+        ) : (
           <div className={s.sessions__actions}>
-            <button className={buttons.cancelBtn} disabled={busy} onClick={() => go(null)}>
-              <Icon name="back" size={14} />
-              {t('common.back')}
-            </button>
+            <CollectionAction icon="back" label={t('common.back')} disabled={busy} onClick={() => go(null)} />
+            <div className={s.sessions__title}>
+              <strong title={current?.name || current?.scope}>
+                {current?.name || current?.scope || t('settings.sections.agentSessions')}
+              </strong>
+              {current?.name && current.name !== current.scope && (
+                <span title={current.scope}>{current.scope}</span>
+              )}
+            </div>
+            <CollectionAction
+              label={t('settings.agents.sessions.refresh')}
+              icon="refresh"
+              loading={history.isRefetching && !history.isFetchingNextPage}
+              disabled={busy || history.isFetching}
+              onClick={() => void history.refetch()}
+            />
             {current && (
               <>
                 <button
@@ -203,7 +333,7 @@ export function AgentSessions({ userId }: { userId: number }) {
           </div>
         )}
         {query.isPending && <Loader>{t('common.loading')}</Loader>}
-        {(query.isError || (history.data && !current)) && (
+        {((query.isError && !query.isFetchNextPageError) || (history.data && !current)) && (
           <p className={c.collection__muted} role="alert">
             {t('settings.agents.sessions.failed')}
           </p>
@@ -224,7 +354,16 @@ export function AgentSessions({ userId }: { userId: number }) {
                   <small className={c.collection__count}>{items[0].scopeCount ?? items.length}</small>
                 </h4>
                 <CollectionRows items={items} rowHeight={42}>
-                  {(item) => <SessionRow key={item.id} item={item} go={go} number={number} when={when} />}
+                  {(item) => (
+                    <SessionRow
+                      disabled={list.isPlaceholderData}
+                      key={item.id}
+                      item={item}
+                      go={go}
+                      number={number}
+                      when={when}
+                    />
+                  )}
                 </CollectionRows>
               </section>
             ))}
@@ -233,66 +372,56 @@ export function AgentSessions({ userId }: { userId: number }) {
         )}
         {current && (
           <>
-            <div className={s.sessions__info}>
-              <strong>{current.name || current.scope}</strong>
-              <p className={c.collection__muted}>{stats(current)}</p>
-              <details>
-                <summary>{current.scope}</summary>
-                <code>{current.sessionId}</code>
-              </details>
-              {current.systemPrompt && (
-                <details>
-                  <summary>{t('settings.agents.sessions.prompt')}</summary>
-                  <p>{current.systemPrompt}</p>
-                </details>
-              )}
-              {current.summary && (
-                <details>
-                  <summary>{t('settings.agents.sessions.summary')}</summary>
-                  <p>{current.summary}</p>
-                </details>
-              )}
-            </div>
-            {history.hasNextPage && (
-              <button
-                className={buttons.cancelBtn}
-                disabled={history.isFetching}
-                onClick={() => void history.fetchNextPage()}
-              >
-                {t('settings.agents.sessions.older')}
-              </button>
-            )}
+            <SessionInfo item={current} number={number} />
+            {/* The API returns newest pages first, but each page is chronological. Keep its cursor intact. */}
             {history.data?.pages
-              .slice()
-              .reverse()
-              .flatMap((page) => page.turns)
+              .flatMap((page) => page.turns.slice().reverse())
               .map((turn) => (
-                <VirtualRow observeHeight key={turn.id} id={turn.id} estimatedHeight="175px">
-                  {() => (
-                    <article className={s.sessions__turn}>
-                      <div className={s.sessions__meta}>
-                        <time>{when(turn.createdAt)}</time>
-                        <span>
-                          {t('settings.agents.sessions.usage', {
-                            total: number(turn.totalTokens),
-                            hit: number(turn.cacheHitTokens),
-                          })}
-                        </span>
+                <Fragment key={turn.id}>
+                  <VirtualMessage
+                    observeHeight
+                    id={'input-' + turn.id}
+                    revision={turn.input}
+                    estimatedHeight="120px"
+                  >
+                    {() => (
+                      <div className={s.sessions__request}>
+                        <div className={s.sessions__meta}>
+                          <time>{when(turn.createdAt)}</time>
+                          <span>
+                            {t('settings.agents.sessions.usage', {
+                              total: number(turn.totalTokens),
+                              hit: number(turn.cacheHitTokens),
+                            })}
+                          </span>
+                        </div>
+                        <TurnInput text={turn.input} />
                       </div>
-                      <div className={s.sessions__incoming}>
-                        <strong>{t('settings.agents.sessions.input')}</strong>
-                        <p>{turn.input}</p>
+                    )}
+                  </VirtualMessage>
+                  <VirtualMessage
+                    observeHeight
+                    id={turn.id}
+                    revision={turn.output}
+                    estimatedHeight={/^\s*[\[{]/.test(turn.output) ? '320px' : '80px'}
+                  >
+                    {() => (
+                      <div className={s.sessions__turn}>
+                        <strong className={s.sessions__author}>
+                          <Icon name="agent" size={15} />
+                          {current.name || current.scope}
+                        </strong>
+                        <TurnOutput text={turn.output} />
                       </div>
-                      <strong>{current.name}</strong>
-                      <p>{turn.output}</p>
-                    </article>
-                  )}
-                </VirtualRow>
+                    )}
+                  </VirtualMessage>
+                </Fragment>
               ))}
+            <CollectionMore query={history} autoOnly />
             {pending && (
               <ConfirmDialog
                 open
-                title={current.name}
+                title={current.name || current.scope}
                 text={t(
                   pending === 'clear' ? 'settings.agents.sessions.clear' : 'settings.agents.sessions.delete',
                 )}

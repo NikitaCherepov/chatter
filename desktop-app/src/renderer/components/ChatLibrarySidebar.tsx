@@ -86,6 +86,11 @@ export function ChatLibrarySidebar({
   openBeside,
   jumpToPane,
 }: Props) {
+  useEffect(() => {
+    const idle = window.requestIdleCallback(() => void preloadChatSettings());
+    return () => window.cancelIdleCallback(idle);
+  }, []);
+
   const viewChatId = desktopView.chatId;
   const { chatAnchor, closeChatMenu, handleKebabClick } = menus;
   const { settings: settingsDialog } = dialogs;

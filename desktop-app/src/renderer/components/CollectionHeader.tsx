@@ -1,5 +1,5 @@
 import { VirtualRow } from './VirtualRows';
-import type { UseInfiniteQueryResult } from '@tanstack/react-query';
+import type { QueryClient, QueryKey, InfiniteData, UseInfiniteQueryResult } from '@tanstack/react-query';
 import { Loader } from './Loader';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -14,12 +14,14 @@ export function CollectionAction({
   onClick,
   disabled,
   danger,
+  loading,
 }: {
   label: string;
   icon: string;
   onClick: () => void;
   disabled?: boolean;
   danger?: boolean;
+  loading?: boolean;
 }) {
   return (
     <button
@@ -29,9 +31,10 @@ export function CollectionAction({
       title={label}
       aria-label={label}
       disabled={disabled}
+      aria-busy={loading}
       onClick={onClick}
     >
-      <Icon name={icon} size={16} />
+      {loading ? <Loader size={16} /> : <Icon name={icon} size={16} />}
     </button>
   );
 }
@@ -39,11 +42,13 @@ export function CollectionAction({
 export function CollectionHeader({
   title,
   refresh,
+  refreshing,
   disabled,
   children,
 }: {
   title: string;
   refresh: () => void;
+  refreshing: boolean;
   disabled: boolean;
   children?: ReactNode;
 }) {
@@ -52,7 +57,13 @@ export function CollectionHeader({
     <header className={s.collection__header}>
       <h3 className={shared.panelTitle}>{title}</h3>
       {children}
-      <CollectionAction label={t('storage.refresh')} icon="restart" onClick={refresh} disabled={disabled} />
+      <CollectionAction
+        label={t('storage.refresh')}
+        icon="refresh"
+        loading={refreshing}
+        onClick={refresh}
+        disabled={disabled}
+      />
     </header>
   );
 }
@@ -73,6 +84,16 @@ export function CollectionSearch({ value, change }: { value: string; change: (va
   );
 }
 
+// Refresh from the top without blanking the panel or refetching every page visited.
+export function refreshCollection(client: QueryClient, queryKey: QueryKey) {
+  client.setQueryData<InfiniteData<unknown>>(queryKey, (data) =>
+    data && data.pages.length > 1
+      ? { pages: data.pages.slice(0, 1), pageParams: data.pageParams.slice(0, 1) }
+      : undefined,
+  );
+  return client.invalidateQueries({ queryKey, exact: true });
+}
+
 // Both lists keep the same panel mounted while filters change.
 export function useCollectionSearch() {
   const [search, setSearch] = useState('');
@@ -86,38 +107,48 @@ export function useCollectionSearch() {
 
 export function CollectionMore({
   query,
+  autoOnly = false,
 }: {
+  autoOnly?: boolean;
   query: Pick<
     UseInfiniteQueryResult,
-    'hasNextPage' | 'isFetching' | 'isFetchNextPageError' | 'fetchNextPage'
+    'hasNextPage' | 'isFetching' | 'isFetchingNextPage' | 'isFetchNextPageError' | 'fetchNextPage'
   >;
 }) {
   const { t } = useTranslation();
-  const ref = useRef<HTMLButtonElement>(null);
+  const ref = useRef<HTMLDivElement>(null);
   const { hasNextPage, isFetching, isFetchNextPageError, fetchNextPage } = query;
   useEffect(() => {
-    const button = ref.current;
-    if (!button || !hasNextPage || isFetching || isFetchNextPageError) return;
+    const end = ref.current;
+    if (!end || !hasNextPage || isFetching || isFetchNextPageError) return;
     const observer = new IntersectionObserver(
       ([entry]) => {
         if (entry.isIntersecting) void fetchNextPage({ cancelRefetch: false });
       },
-      { root: button.closest('.' + shared.panel), rootMargin: '900px 0px' },
+      { root: end.closest('.' + shared.panel), rootMargin: '900px 0px' },
     );
-    observer.observe(button);
+    observer.observe(end);
     return () => observer.disconnect();
   }, [hasNextPage, isFetching, isFetchNextPageError, fetchNextPage]);
-  if (!hasNextPage) return null;
+  if (!hasNextPage && !isFetchNextPageError) return null;
+  if (autoOnly && !isFetchNextPageError)
+    return <div ref={ref}>{query.isFetchingNextPage && <Loader>{t('chat.messages.loading')}</Loader>}</div>;
   return (
-    <button
-      type="button"
-      ref={ref}
-      className={shared.cancelBtn}
-      disabled={isFetching}
-      onClick={() => void fetchNextPage({ cancelRefetch: false })}
-    >
-      {isFetching ? <Loader inline /> : t(isFetchNextPageError ? 'memoryMap.retry' : 'memoryMap.more')}
-    </button>
+    <>
+      <div ref={ref} />
+      <button
+        type="button"
+        className={shared.cancelBtn}
+        disabled={isFetching}
+        onClick={() => void fetchNextPage({ cancelRefetch: false })}
+      >
+        {query.isFetchingNextPage ? (
+          <Loader inline />
+        ) : (
+          t(isFetchNextPageError ? 'memoryMap.retry' : 'memoryMap.more')
+        )}
+      </button>
+    </>
   );
 }
 

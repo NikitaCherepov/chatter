@@ -1,6 +1,7 @@
 import { useVirtualRows, VirtualRowsContext } from './VirtualRows';
 import {
   CollectionHeader,
+  refreshCollection,
   CollectionAction,
   CollectionSearch,
   CollectionRows,
@@ -9,7 +10,7 @@ import {
 } from './CollectionHeader';
 import c from './SettingsCollection.module.scss';
 import { Icon } from './Icon';
-import { useInfiniteQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { API_BASE, resolveAuthenticatedAssetUrl } from '../lib/api';
 import { memo, useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -103,8 +104,9 @@ export function StorageSettings({ userId, onOpenMessage }: { userId: number; onO
     retry: false,
     gcTime: 0,
     refetchOnWindowFocus: false,
-    placeholderData: keepPreviousData,
     queryFn: ({ signal, pageParam }) => getStorage(pageParam, filter, kind, signal),
+    placeholderData: (data, previous) =>
+      previous?.queryKey[1] === API_BASE && previous?.queryKey[2] === userId ? data : undefined,
     getNextPageParam: (page, _pages, offset) => (page.more ? offset + page.files.length : undefined),
   });
   const refresh = () => client.resetQueries({ queryKey: key, exact: true });
@@ -159,10 +161,13 @@ export function StorageSettings({ userId, onOpenMessage }: { userId: number; onO
       <div ref={panel} className={shared.panel + ' ' + c.collection}>
         <CollectionHeader
           title={t('settings.sections.storage')}
-          refresh={() => void refresh()}
+          refresh={() => void refreshCollection(client, key)}
+          refreshing={loading && !list.isPending && !list.isFetchingNextPage}
           disabled={loading || deleting}
-        />
-        {loading && !data && <Loader />}
+        >
+          <CollectionSearch value={search} change={setSearch} />
+        </CollectionHeader>
+        {list.isPending && <Loader>{t('common.loading')}</Loader>}
         {list.isError && <p role="alert">{t('storage.loadFailed')}</p>}
         {data && totals && (
           <>
@@ -216,7 +221,6 @@ export function StorageSettings({ userId, onOpenMessage }: { userId: number; onO
                 {kind ? t('storage.kinds.' + kind) : t('storage.largest')}{' '}
                 <span className={c.collection__count}>{data.total}</span>
               </strong>
-              <CollectionSearch value={search} change={setSearch} />
             </div>
             {!files.length && (
               <div className={c.collection__empty}>

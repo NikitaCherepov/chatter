@@ -1,3 +1,5 @@
+@use '../styles/motion';
+
 .collection {
   min-width: 0;
   color: var(--text-primary);
@@ -35,6 +37,10 @@
     }
   }
   &__action {
+    @include motion.press;
+    @media (prefers-reduced-motion: no-preference) {
+      @include motion.icon;
+    }
     display: grid;
     place-items: center;
     flex: none;
@@ -72,6 +78,9 @@
     border-radius: var(--appearance-radius, 8px);
     width: min(220px, 100%);
     box-sizing: border-box;
+    @media (prefers-reduced-motion: no-preference) {
+      transition: border-color 120ms;
+    }
     &:focus-within {
       border-color: var(--accent-icon);
     }

@@ -49,7 +49,6 @@ import Slider from './Slider';
 import Checkbox from './Checkbox';
 import { QuotaWidget } from './QuotaWidget';
 import limitsStyles from './SettingsLimits.module.scss';
-import { AgentSessions } from './AgentSessions';
 import agentsStyles from './AgentsSettings.module.scss';
 import telegramIcon from '../assets/integrations/telegram.webp';
 import { AccountModelControls } from './ChatModelControls';
@@ -82,6 +81,7 @@ const BrowserSettings = lazyView(() => import('./BrowserSettings').then(m => m.B
 const ServerSettings = lazyView(() => import('./ServerSettings').then(m => m.ServerSettings));
 const RunbookSettings = lazyView(() => import('./RunbookSettings').then(m => m.RunbookSettings));
 const StorageSettings = lazyView(() => import('./StorageSettings').then(m => m.StorageSettings));
+const AgentSessions = lazyView(() => import('./AgentSessions').then(m => m.AgentSessions));
 const SshKeySettings = lazyView(() => import('./SshKeySettings').then(m => m.SshKeySettings));
 const SmartHomeSettings = lazyView(() => import('./SmartHomeSettings').then(m => m.SmartHomeSettings));
 const MailSettings = lazyView(() => import('./MailSettings').then(m => m.MailSettings));
@@ -120,6 +120,7 @@ const sectionPreloads: Partial<Record<Section, () => void>> = {
   servers: ServerSettings.preload,
   runbooks: RunbookSettings.preload,
   storage: StorageSettings.preload,
+  agentSessions: AgentSessions.preload,
   sshkeys: SshKeySettings.preload,
   smart_home: SmartHomeSettings.preload,
   mail: MailSettings.preload,

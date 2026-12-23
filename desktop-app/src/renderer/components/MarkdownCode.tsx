@@ -18,18 +18,18 @@ function text(node: { value?: string; children?: unknown[] }): string {
 }
 
 // Stable identity preserves previews while the rest of the message streams.
-export function MarkdownCode({ className, children, node, ...props }: React.ComponentProps<'code'> & ExtraProps) {
+export function MarkdownCode({ className, children, node, codeText, ...props }: React.ComponentProps<'code'> & ExtraProps & { codeText?: string }) {
   const { t } = useTranslation();
   const highlightQuery = useContext(MarkdownSearchContext);
   const lang = normalizeCodeLanguage(/language-([\w-]+)/i.exec(className ?? '')?.[1] || '');
   const properties = node?.properties ?? {};
   const isBlock = properties['data-code-block'] === 'yes' || Boolean(lang);
   const previewLanguage = properties['data-preview-language'] as InteractiveLanguage | undefined;
-  const source = typeof properties['data-code-source'] === 'string' ? properties['data-code-source']
-    : typeof properties['data-preview-source'] === 'string' ? properties['data-preview-source'] : text(node ?? {});
-  const closed = properties['data-code-closed'] === 'yes' || properties['data-preview-closed'] === 'yes';
+  const source = codeText ?? (typeof properties['data-code-source'] === 'string' ? properties['data-code-source']
+    : typeof properties['data-preview-source'] === 'string' ? properties['data-preview-source'] : text(node ?? {}));
+  const closed = codeText !== undefined || properties['data-code-closed'] === 'yes' || properties['data-preview-closed'] === 'yes';
   const automatic = previewLanguage === 'interactive';
-  const [wrap, setWrap] = useState(false);
+  const [wrap, setWrap] = useState(codeText !== undefined);
   const [showPreview, setShowPreview] = useState(automatic);
   const [approvedSource, setApprovedSource] = useState<string | null>(null);
   const sourceKey = `${previewLanguage}\u0000${source}`;
@@ -82,7 +82,7 @@ export function MarkdownCode({ className, children, node, ...props }: React.Comp
     <div hidden={showPreview && !!previewLanguage}>
       <pre data-wrap={wrap || undefined}>{highlightedHtml !== null
         ? <code className={className} dangerouslySetInnerHTML={{ __html: highlightedHtml }} />
-        : <code className={className} {...props}>{rendered ? rendered.text : children}</code>}</pre>
+        : <code className={className} {...props}>{rendered ? rendered.text : codeText ?? children}</code>}</pre>
     </div>
   </div>;
 }

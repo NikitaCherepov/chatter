@@ -1,3 +1,5 @@
+@use '../styles/motion';
+
 .intro {
   margin: -4px 0 20px;
   color: var(--text-muted);
@@ -46,16 +48,44 @@
 
 .sessions {
   &__actions {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--bg-primary);
+    padding-block: 6px;
+    border-bottom: 1px solid var(--border-light);
+    &::before {
+      content: '';
+      position: absolute;
+      inset: auto 0 100%;
+      height: calc(21px * var(--appearance-density, 1));
+      background: inherit;
+      pointer-events: none;
+    }
     display: flex;
     align-items: center;
     gap: calc(8px * var(--appearance-density, 1));
-    flex-wrap: wrap;
-    margin-bottom: calc(12px * var(--appearance-density, 1));
-    button:first-child {
-      margin-right: auto;
-      display: flex;
-      align-items: center;
-      gap: calc(5px * var(--appearance-density, 1));
+    margin-bottom: 12px;
+  }
+  &__title {
+    display: grid;
+    flex: 1;
+    min-width: 0;
+    gap: 2px;
+    strong,
+    span {
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+    strong {
+      font-size: 1.16em;
+    }
+    span {
+      color: var(--text-muted);
+      &::first-letter {
+        text-transform: uppercase;
+      }
     }
   }
   &__group {
@@ -76,6 +106,11 @@
     }
   }
   &__row {
+    @media (prefers-reduced-motion: no-preference) {
+      transition:
+        background-color 120ms,
+        border-radius 120ms;
+    }
     border: 0;
     border-bottom: 1px solid var(--border-light);
     width: 100%;
@@ -168,19 +203,111 @@
     margin-bottom: calc(13px * var(--appearance-density, 1));
   }
   &__info {
-    strong {
-      font-size: 1.12em;
+    @include motion.reveal(5px);
+    max-height: 45%;
+    overflow-y: auto;
+    box-sizing: border-box;
+  }
+  &__stats {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    flex: 1;
+    align-items: end;
+    gap: 4px;
+    > span + span {
+      padding-inline-start: clamp(6px, 3cqi, 24px);
+      border-inline-start: 1px solid var(--border-light);
     }
-    details {
-      margin-top: calc(7px * var(--appearance-density, 1));
+    small {
+      display: block;
+      font-size: 1em;
+      color: var(--text-muted);
     }
-    summary {
-      cursor: pointer;
-      color: var(--text-secondary);
+    b {
+      margin: 0;
+      font-size: 1.15em;
+      font-weight: 600;
+    }
+    @container (max-width:340px) {
+      grid-template-columns: 1fr;
+      > span,
+      > span + span {
+        display: flex;
+        justify-content: space-between;
+        border: 0;
+        padding: 0;
+      }
     }
   }
+  &__id {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    justify-content: space-between;
+  }
+  &__details {
+    margin-top: 8px;
+    padding-top: 6px;
+    border-top: 1px solid var(--border-light);
+    summary {
+      padding: 5px 0;
+    }
+    p,
+    code {
+      display: block;
+      padding: 6px 0 10px 19px;
+    }
+  }
+  &__info,
+  &__incoming {
+    summary {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      flex-wrap: wrap;
+      padding-block: 3px;
+      cursor: pointer;
+      color: var(--text-secondary);
+      &:hover {
+        color: var(--accent-icon);
+      }
+      svg {
+        @media (prefers-reduced-motion: no-preference) {
+          transition: rotate 150ms ease-out;
+        }
+      }
+      &[aria-expanded='true'] svg {
+        rotate: 90deg;
+      }
+    }
+  }
+  &__incoming {
+    margin-inline-start: 8%;
+    @container (max-width:440px) {
+      margin-inline-start: 0;
+    }
+  }
+  &__preview {
+    flex-basis: 100%;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    color: var(--text-muted);
+    [aria-expanded='true'] & {
+      display: none;
+    }
+  }
+  &__request {
+    padding-top: calc(16px * var(--appearance-density, 1));
+  }
+  &__author {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--accent-icon);
+  }
   &__turn {
-    padding: calc(16px * var(--appearance-density, 1)) 0;
+    padding-bottom: calc(16px * var(--appearance-density, 1));
     border-bottom: 1px solid var(--border-light);
   }
   &__meta {
