@@ -38,6 +38,7 @@ export function initStorage() {
         pending_until INTEGER, expires_at INTEGER
       );
       CREATE INDEX IF NOT EXISTS storage_owner ON storage_documents(user_id);
+      CREATE INDEX IF NOT EXISTS storage_page ON storage_documents(user_id,size_bytes,filename) WHERE message_id IS NOT NULL;
       CREATE INDEX IF NOT EXISTS storage_message ON storage_documents(message_id);
       CREATE INDEX IF NOT EXISTS storage_expires ON storage_documents(expires_at);
       CREATE INDEX IF NOT EXISTS storage_pending ON storage_documents(pending_until);

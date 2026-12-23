@@ -5,12 +5,14 @@ import { pipeline } from 'node:stream/promises';
 import type { IncomingMessage } from 'node:http';
 import { db } from '../db.js';
 import {
+  MAX_EXTRACTED_TEXT_CHARS,
   createAttachmentTarget,
   deleteAttachmentFile,
   resolveAttachmentFile,
   saveUserDocument,
 } from './attachment-storage.js';
-import { guessMimeType, parseDocument, SUPPORTED_EXTENSIONS } from './document-parser.js';
+import { guessMimeType, TEXT_EXTENSIONS, SUPPORTED_EXTENSIONS } from './document-parser.js';
+import { inspectDocument } from './attachment-reader.js';
 import { withAttachmentMetadata } from './chat-attachments.js';
 import { MiB, reserveStorage, storageConfig, expiry } from './storage-quota.js';
 
@@ -121,17 +123,29 @@ export async function chatDocuments(userId: number, docs: any[], chatId?: number
       claims.push({ id, filename: file.filename });
       const filepath = resolveAttachmentFile(file.filename);
       if (!filepath) throw Error('upload_expired');
+      const ext = path.extname(file.name).slice(1).toLowerCase();
+      const supported = !humanOnly && SUPPORTED_EXTENSIONS.has(ext);
       let text = '';
-      if (!humanOnly && canAnalyze(file.name, file.size_bytes)) {
-        const bytes = await fs.promises.readFile(filepath);
-        // File delivery must still work for scans or unsupported document variants.
-        text = await parseDocument(bytes, file.name).catch(() => '');
+      let page_count: number | undefined;
+      if (supported && canAnalyze(file.name, file.size_bytes)) {
+        if (TEXT_EXTENSIONS.has(ext)) {
+          if (file.size_bytes <= MAX_EXTRACTED_TEXT_CHARS)
+            text = await fs.promises.readFile(filepath, 'utf8');
+        } else {
+          const preview = await inspectDocument(file.filename, file.name, { page: 1, auto: true }).catch(
+            () => null,
+          );
+          page_count = preview?.total_pages;
+          text = preview?.text || '';
+        }
       }
       saved.push(
         withAttachmentMetadata({
           ...file,
           mime_type: guessMimeType(file.name),
           extracted_text: text,
+          on_demand: supported && !text,
+          page_count,
           url: '/api/v1/attachments/' + file.filename,
         }),
       );

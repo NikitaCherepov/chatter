@@ -60,6 +60,7 @@ export function AttachModal({
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<{ file: string; percent: number } | null>(null);
+  const [onDemand, setOnDemand] = useState<string[]>([]);
   const [analysisMiB, setAnalysisMiB] = useState(25);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const controller = useRef<AbortController | null>(null);
@@ -71,9 +72,12 @@ export function AttachModal({
   useEffect(() => () => busyListener.current?.(false), []);
   useEffect(() => {
     let alive = true;
-    apiFetch<{ config: { analysisMiB: number } }>('/api/v1/storage/limits')
+    apiFetch<{ config: { analysisMiB: number; onDemandExtensions?: string[] } }>('/api/v1/storage/limits')
       .then((value) => {
-        if (alive) setAnalysisMiB(value.config.analysisMiB);
+        if (alive) {
+          setAnalysisMiB(value.config.analysisMiB);
+          setOnDemand(value.config.onDemandExtensions ?? []);
+        }
       })
       .catch(() => {});
     return () => {
@@ -219,7 +223,11 @@ export function AttachModal({
                   <span className={s.docName}>{file.name}</span>
                   <span className={s.docSize}>{formatSize(file.size)}</span>
                   {!ALLOWED_IMAGE_FORMATS.includes(file.type) && file.size > analysisMiB * 1024 * 1024 && (
-                    <span className={s.errorText}>{t('attach.analysisWarning', { size: analysisMiB })}</span>
+                    onDemand.includes(file.name.split('.').pop()?.toLowerCase() || '') ? (
+                      <span className={s.docSize}>{t('attach.onDemand')}</span>
+                    ) : (
+                      <span className={s.errorText}>{t('attach.analysisWarning', { size: analysisMiB })}</span>
+                    )
                   )}
                 </div>
                 <button

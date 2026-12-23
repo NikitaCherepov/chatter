@@ -301,6 +301,7 @@
     "forever": "Unbegrenzt",
     "days": "{{count}} Tage",
     "fileHint": "Dokumente, ZIP-Archive und andere Dateien",
+    "onDemand": "Der Assistent kann das Dokument bei Bedarf abschnittsweise lesen.",
     "analysisWarning": "Über {{size}} MB: gespeichert und herunterladbar, aber nicht von der KI analysiert.",
     "preparing": "Dateien werden vorbereitet…"
   },
@@ -1026,6 +1027,8 @@
         "refresh": "Aktualisieren",
         "empty": "Keine gespeicherten Sitzungen.",
         "failed": "Anfrage fehlgeschlagen. Verbindung und Serverversion prüfen.",
+        "turns": "Züge {{countText}}",
+        "tokens": "Tokens {{countText}}",
         "stats": "Runden {{turns}} · Kontext {{context}} · Token gesamt {{total}}",
         "usage": "Token gesamt {{total}} · Cache {{hit}}",
         "prompt": "Systemprompt",
@@ -3949,7 +3952,7 @@
     "unlimited": "unbegrenzt",
     "usage": "Speichernutzung",
     "warning": "Der Speicher ist zu über 90 % belegt. Löschen Sie unnötige Dateien.",
-    "fileLimits": "Maximale Dateigröße: {{fileMiB}} MiB. Inhaltsanalyse: bis {{analysisMiB}} MiB.",
+    "fileLimits": "Pro Datei bis {{fileMiB}} MB. Automatische Verarbeitung bis {{analysisMiB}} MB.",
     "largest": "Dateien nach Größe",
     "empty": "Noch keine gespeicherten Dateien.",
     "expires": "Automatische Löschung: {{date}}",
@@ -3957,6 +3960,7 @@
     "deleteTitle": "Datei löschen?",
     "deleteText": "„{{name}}“ wird vom Server gelöscht und ist in Nachrichten nicht mehr verfügbar.",
     "kinds": {
+      "other": "Sonstiges",
       "document": "Dokumente",
       "image": "Bilder",
       "audio": "Audio",

@@ -301,6 +301,7 @@
     "forever": "Indéfiniment",
     "days": "{{count}} jours",
     "fileHint": "Documents, archives ZIP et autres fichiers",
+    "onDemand": "L’assistant peut lire le document par sections à la demande.",
     "analysisWarning": "Au-delà de {{size}} Mo : fichier conservé et téléchargeable, mais non analysé par l’IA.",
     "preparing": "Préparation des fichiers…"
   },
@@ -1026,6 +1027,8 @@
         "refresh": "Actualiser",
         "empty": "Aucune session enregistrée.",
         "failed": "Échec de la requête. Vérifiez la connexion et la version du serveur.",
+        "turns": "Tours {{countText}}",
+        "tokens": "Jetons {{countText}}",
         "stats": "Tours {{turns}} · Contexte {{context}} · Total de jetons {{total}}",
         "usage": "Total de jetons {{total}} · En cache {{hit}}",
         "prompt": "Invite système",
@@ -3949,7 +3952,7 @@
     "unlimited": "illimité",
     "usage": "Utilisation du stockage",
     "warning": "Le stockage est rempli à plus de 90 %. Supprimez les fichiers inutiles.",
-    "fileLimits": "Taille maximale : {{fileMiB}} MiB. Analyse du contenu : jusqu’à {{analysisMiB}} MiB.",
+    "fileLimits": "{{fileMiB}} Mo par fichier. Traitement automatique jusqu’à {{analysisMiB}} Mo.",
     "largest": "Fichiers par taille",
     "empty": "Aucun fichier enregistré.",
     "expires": "Suppression automatique : {{date}}",
@@ -3957,6 +3960,7 @@
     "deleteTitle": "Supprimer le fichier ?",
     "deleteText": "« {{name}} » sera supprimé du serveur et ne sera plus disponible dans les messages.",
     "kinds": {
+      "other": "Autres",
       "document": "Documents",
       "image": "Images",
       "audio": "Audio",

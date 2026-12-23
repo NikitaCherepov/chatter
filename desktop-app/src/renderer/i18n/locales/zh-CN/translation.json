@@ -301,6 +301,7 @@
     "forever": "永久",
     "days": "{{count}} 天",
     "fileHint": "文档、ZIP 压缩包及其他文件",
+    "onDemand": "助手可以按需分段阅读此文档。",
     "analysisWarning": "超过 {{size}} MB：可以保存和下载，但 AI 不会分析。",
     "preparing": "正在准备文件…"
   },
@@ -1026,6 +1027,8 @@
         "refresh": "刷新",
         "empty": "暂无已保存的会话。",
         "failed": "请求失败，请检查连接和服务器版本。",
+        "turns": "轮数 {{countText}}",
+        "tokens": "令牌数 {{countText}}",
         "stats": "轮次 {{turns}} · 上下文 {{context}} · 总令牌 {{total}}",
         "usage": "总令牌 {{total}} · 缓存 {{hit}}",
         "prompt": "系统提示词",
@@ -3949,7 +3952,7 @@
     "unlimited": "不限",
     "usage": "存储使用量",
     "warning": "存储空间已使用超过90%。请删除不需要的文件。",
-    "fileLimits": "最大文件大小：{{fileMiB}} MiB。内容分析：最多 {{analysisMiB}} MiB。",
+    "fileLimits": "单个文件上限为 {{fileMiB}} MB。自动处理文档上限为 {{analysisMiB}} MB。",
     "largest": "按大小排列的文件",
     "empty": "暂无已保存的文件。",
     "expires": "自动删除：{{date}}",
@@ -3957,6 +3960,7 @@
     "deleteTitle": "删除文件？",
     "deleteText": "“{{name}}”将从服务器删除，无法再从消息中访问。",
     "kinds": {
+      "other": "其他",
       "document": "文档",
       "image": "图片",
       "audio": "音频",

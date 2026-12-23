@@ -781,6 +781,7 @@
     "forever": "Trvale",
     "days": "{{count}} dní",
     "fileHint": "Dokumenty, archivy ZIP a další soubory",
+    "onDemand": "Asistent může dokument podle potřeby číst po částech.",
     "analysisWarning": "Nad {{size}} MB: soubor se uloží a lze jej stáhnout, ale AI jej neanalyzuje.",
     "preparing": "Příprava souborů…"
   },
@@ -1506,6 +1507,8 @@
         "refresh": "Obnovit",
         "empty": "Žádné uložené relace.",
         "failed": "Požadavek selhal. Zkontrolujte připojení a verzi serveru.",
+        "turns": "Tahy {{countText}}",
+        "tokens": "Tokeny {{countText}}",
         "stats": "Kola {{turns}} · Kontext {{context}} · Tokenů celkem {{total}}",
         "usage": "Tokenů celkem {{total}} · Z mezipaměti {{hit}}",
         "prompt": "Systémové zadání",
@@ -3958,7 +3961,7 @@
     "unlimited": "neomezeně",
     "usage": "Využití úložiště",
     "warning": "Úložiště je zaplněno z více než 90 %. Smažte nepotřebné soubory.",
-    "fileLimits": "Maximální velikost: {{fileMiB}} MiB. Analýza obsahu: do {{analysisMiB}} MiB.",
+    "fileLimits": "Na soubor až {{fileMiB}} MB. Automatické zpracování do {{analysisMiB}} MB.",
     "largest": "Soubory podle velikosti",
     "empty": "Zatím žádné uložené soubory.",
     "expires": "Automatické smazání: {{date}}",
@@ -3966,6 +3969,7 @@
     "deleteTitle": "Smazat soubor?",
     "deleteText": "Soubor „{{name}}“ bude smazán ze serveru a nebude dostupný ve zprávách.",
     "kinds": {
+      "other": "Ostatní",
       "document": "Dokumenty",
       "image": "Obrázky",
       "audio": "Zvuk",

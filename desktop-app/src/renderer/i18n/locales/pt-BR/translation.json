@@ -301,6 +301,7 @@
     "forever": "Para sempre",
     "days": "{{count}} dias",
     "fileHint": "Documentos, arquivos ZIP e outros arquivos",
+    "onDemand": "O assistente pode ler o documento em partes quando necessário.",
     "analysisWarning": "Acima de {{size}} MB: salvo e disponível para download, mas não analisado pela IA.",
     "preparing": "Preparando arquivos…"
   },
@@ -1026,6 +1027,8 @@
         "refresh": "Atualizar",
         "empty": "Nenhuma sessão salva.",
         "failed": "Falha na solicitação. Confira a conexão e a versão do servidor.",
+        "turns": "Turnos {{countText}}",
+        "tokens": "Tokens {{countText}}",
         "stats": "Turnos {{turns}} · Contexto {{context}} · Total de tokens {{total}}",
         "usage": "Total de tokens {{total}} · Em cache {{hit}}",
         "prompt": "Prompt do sistema",
@@ -3949,7 +3952,7 @@
     "unlimited": "ilimitado",
     "usage": "Uso do armazenamento",
     "warning": "O armazenamento está mais de 90% cheio. Exclua arquivos desnecessários.",
-    "fileLimits": "Tamanho máximo: {{fileMiB}} MiB. Análise do conteúdo: até {{analysisMiB}} MiB.",
+    "fileLimits": "Até {{fileMiB}} MB por arquivo. Processamento automático até {{analysisMiB}} MB.",
     "largest": "Arquivos por tamanho",
     "empty": "Nenhum arquivo salvo.",
     "expires": "Exclusão automática: {{date}}",
@@ -3957,6 +3960,7 @@
     "deleteTitle": "Excluir arquivo?",
     "deleteText": "“{{name}}” será excluído do servidor e ficará indisponível nas mensagens.",
     "kinds": {
+      "other": "Outros",
       "document": "Documentos",
       "image": "Imagens",
       "audio": "Áudio",

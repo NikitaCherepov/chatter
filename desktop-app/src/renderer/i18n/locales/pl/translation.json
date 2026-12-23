@@ -781,6 +781,7 @@
     "forever": "Bezterminowo",
     "days": "{{count}} dni",
     "fileHint": "Dokumenty, archiwa ZIP i inne pliki",
+    "onDemand": "Asystent może w razie potrzeby czytać dokument we fragmentach.",
     "analysisWarning": "Powyżej {{size}} MB: plik zostanie zapisany i będzie dostępny do pobrania, ale AI go nie przeanalizuje.",
     "preparing": "Przygotowywanie plików…"
   },
@@ -1506,6 +1507,8 @@
         "refresh": "Odśwież",
         "empty": "Brak zapisanych sesji.",
         "failed": "Niepowodzenie żądania. Sprawdź połączenie i wersję serwera.",
+        "turns": "Tury {{countText}}",
+        "tokens": "Tokeny {{countText}}",
         "stats": "Tury {{turns}} · Kontekst {{context}} · Tokeny łącznie {{total}}",
         "usage": "Tokeny łącznie {{total}} · Z pamięci podręcznej {{hit}}",
         "prompt": "Polecenie systemowe",
@@ -3958,7 +3961,7 @@
     "unlimited": "bez limitu",
     "usage": "Wykorzystanie pamięci",
     "warning": "Pamięć jest zapełniona w ponad 90%. Usuń zbędne pliki.",
-    "fileLimits": "Maksymalny rozmiar: {{fileMiB}} MiB. Analiza treści: do {{analysisMiB}} MiB.",
+    "fileLimits": "Do {{fileMiB}} MB na plik. Automatyczne przetwarzanie do {{analysisMiB}} MB.",
     "largest": "Pliki według rozmiaru",
     "empty": "Brak zapisanych plików.",
     "expires": "Automatyczne usunięcie: {{date}}",
@@ -3966,6 +3969,7 @@
     "deleteTitle": "Usunąć plik?",
     "deleteText": "Plik „{{name}}” zostanie usunięty z serwera i nie będzie dostępny w wiadomościach.",
     "kinds": {
+      "other": "Inne",
       "document": "Dokumenty",
       "image": "Obrazy",
       "audio": "Dźwięk",

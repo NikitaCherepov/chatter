@@ -1,3 +1,4 @@
+import { parseListPage } from './list-page.js';
 import type express from 'express';
 import { randomUUID } from 'node:crypto';
 import { db } from '../db.js';
@@ -77,13 +78,22 @@ export function registerSessionRoutes(
 ) {
   const base = '/api/v1/ai/sessions';
   app.get(base, (req, res) => {
-    res.json({
-      sessions: db
-        .prepare(
-          'SELECT ' + fields + ' FROM theme_agent_sessions WHERE user_id=? ORDER BY updatedAt DESC',
-        )
-        .all(account(req)),
-    });
+    const page = parseListPage(req.query, 500);
+    if (!page) return res.status(400).json({ error: 'ai_invalid_request' });
+    const { limit, offset, search } = page;
+    const where = search ? ' AND text_contains(name||char(10)||scope||char(10)||sessionId,@search)' : '';
+    const sessions = db
+      .prepare(
+        'SELECT ' +
+          fields +
+          ',COUNT(*) OVER(PARTITION BY scope) scopeCount FROM theme_agent_sessions WHERE user_id=@userId' +
+          where +
+          ' ORDER BY MAX(updatedAt) OVER(PARTITION BY scope) DESC,scope,updatedAt DESC,id DESC LIMIT @limit OFFSET @offset',
+      )
+      .all({ userId: account(req), search, limit: limit + 1, offset });
+    const more = sessions.length > limit;
+    if (more) sessions.pop();
+    res.json({ sessions, more });
   });
   const invalid = (res: import('node:http').ServerResponse & { status(code: number): any }) =>
     res.status(400).json({ error: 'ai_invalid_request' });

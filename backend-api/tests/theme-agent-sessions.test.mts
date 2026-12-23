@@ -79,6 +79,13 @@ try {
     (await (await call('session', 301, { ...key, action: 'get' })).json()).turns.length,
     2,
   );
+  const first = await (await call('sessions?limit=1')).json();
+  const next = await (await call('sessions?offset=1&limit=1')).json();
+  assert.ok(first.more && first.sessions.length === 1);
+  assert.notEqual(first.sessions[0].id, next.sessions[0].id);
+  assert.equal((await call('sessions?limit=501')).status, 400);
+  const found = await (await call('sessions?query=GAME%3AVERA')).json();
+  assert.equal(found.sessions.length, 2);
   const params = { name: 'Vera', systemPrompt: 'persona', userId: 301, input: '151' };
   const summarize = async () => ({ content: 'facts', usageCalls: [] });
   await runSession(key, params, 1000, runner, summarize);

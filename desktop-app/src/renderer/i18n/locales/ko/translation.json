@@ -781,6 +781,7 @@
     "forever": "무기한",
     "days": "{{count}}일",
     "fileHint": "문서, ZIP 압축 파일 및 기타 파일",
+    "onDemand": "필요할 때 도우미가 문서를 나누어 읽을 수 있습니다.",
     "analysisWarning": "{{size}} MB 초과: 저장 및 다운로드는 가능하지만 AI 분석은 제공되지 않습니다.",
     "preparing": "파일 준비 중…"
   },
@@ -1506,6 +1507,8 @@
         "refresh": "새로고침",
         "empty": "저장된 세션이 없습니다.",
         "failed": "연결 및 서버 버전을 확인하세요.",
+        "turns": "턴 수 {{countText}}",
+        "tokens": "토큰 수 {{countText}}",
         "stats": "턴 {{turns}} · 컨텍스트 {{context}} · 총 토큰 {{total}}",
         "usage": "총 토큰 {{total}} · 캐시 {{hit}}",
         "prompt": "시스템 프롬프트",
@@ -3958,7 +3961,7 @@
     "unlimited": "무제한",
     "usage": "저장 공간 사용량",
     "warning": "저장 공간이 90% 넘게 찼습니다. 불필요한 파일을 삭제하세요.",
-    "fileLimits": "최대 파일 크기: {{fileMiB}} MiB. 내용 분석: 최대 {{analysisMiB}} MiB.",
+    "fileLimits": "파일당 최대 {{fileMiB}} MB. 문서 자동 처리 한도 {{analysisMiB}} MB.",
     "largest": "크기순 파일",
     "empty": "저장된 파일이 없습니다.",
     "expires": "자동 삭제: {{date}}",
@@ -3966,6 +3969,7 @@
     "deleteTitle": "파일을 삭제할까요?",
     "deleteText": "“{{name}}” 파일이 서버에서 삭제되어 메시지에서 사용할 수 없게 됩니다.",
     "kinds": {
+      "other": "기타",
       "document": "문서",
       "image": "이미지",
       "audio": "오디오",

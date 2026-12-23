@@ -2714,7 +2714,7 @@ export function SettingsModal({
             <RunbookSettings isAdmin={user?.is_admin || 0} />
           )}
 
-          {section === 'storage' && <StorageSettings onOpenMessage={onOpenStorageMessage} />}
+          {section === 'storage' && user && <StorageSettings key={user.id} userId={user.id} onOpenMessage={onOpenStorageMessage} />}
 
           {section === 'sshkeys' && (
             <SshKeySettings />
@@ -2733,13 +2733,7 @@ export function SettingsModal({
               loadFailed={flagsLoadFailed} onRetry={retryFlags} onToggle={handleToggleFlag} />
           )}
 
-          {section === 'agentSessions' && (
-            <div className={s.panel}>
-              <div className={s.panelTitle}>{t('settings.sections.agentSessions')}</div>
-              <p className={agentsStyles.intro}>{t('settings.agents.sessions.help')}</p>
-              {user && <AgentSessions userId={user.id} key={user.id} />}
-            </div>
-          )}
+          {section === 'agentSessions' && user && <AgentSessions userId={user.id} key={user.id} />}
 
           {section === 'agents' && (
             <div className={s.panel}>

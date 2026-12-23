@@ -4,7 +4,7 @@ import { MAX_EXTRACTED_TEXT_CHARS } from './attachment-storage';
 /**
  * Extensions we accept as plain text (extracted as-is, UTF-8).
  */
-const TEXT_EXTENSIONS = new Set([
+export const TEXT_EXTENSIONS = new Set([
   'txt', 'md', 'markdown', 'json', 'csv', 'tsv', 'log', 'xml',
   'yaml', 'yml', 'ini', 'toml', 'env', 'conf', 'cfg',
   'py', 'js', 'mjs', 'ts', 'tsx', 'jsx', 'go', 'rs', 'java',
@@ -59,11 +59,12 @@ const markdownCell = (value: unknown): string => {
 
 const spreadsheetToMarkdown = (
   sheets: Array<{ sheet: string; data: Array<Array<unknown>> }>,
+  unabridged = false,
 ): string => {
   const chunks: string[] = [];
   let outputLength = 0;
   let truncated = false;
-  const outputLimit = MAX_EXTRACTED_TEXT_CHARS - SPREADSHEET_OUTPUT_RESERVE;
+  const outputLimit = unabridged ? Infinity : MAX_EXTRACTED_TEXT_CHARS - SPREADSHEET_OUTPUT_RESERVE;
   const append = (text: string): boolean => {
     if (outputLength + text.length > outputLimit) {
       truncated = true;
@@ -135,7 +136,7 @@ const clampText = (text: string): string => {
  */
 export const parseDocument = async (
   buffer: Buffer,
-  originalName: string
+  originalName: string,
 ): Promise<string> => {
   const ext = getExt(originalName);
 
@@ -151,11 +152,8 @@ export const parseDocument = async (
 
   if (TEXT_EXTENSIONS.has(ext)) {
     raw = buffer.toString('utf-8');
-  } else if (DOCX_EXTENSIONS.has(ext)) {
-    // mammoth — извлекает чистый текст из .docx
-    const mammoth = await import('mammoth');
-    const result = await mammoth.extractRawText({ buffer });
-    raw = result.value || '';
+  } else if (DOCX_EXTENSIONS.has(ext) || SPREADSHEET_EXTENSIONS.has(ext)) {
+    raw = await parseOfficeDocument(buffer, ext);
   } else if (PDF_EXTENSIONS.has(ext)) {
     // pdf-parse — извлекает текст из .pdf
     const { PDFParse } = await import('pdf-parse');
@@ -166,10 +164,6 @@ export const parseDocument = async (
     } finally {
       await parser.destroy();
     }
-  } else if (SPREADSHEET_EXTENSIONS.has(ext)) {
-    const { default: readXlsxFile } = await import('read-excel-file/node');
-    const sheets = await readXlsxFile(buffer);
-    raw = spreadsheetToMarkdown(sheets);
   } else {
     // defensive
     throw new Error(`Неподдерживаемый формат документа: .${ext}`);
@@ -240,3 +234,14 @@ export const guessMimeType = (filename: string): string => {
   };
   return map[ext] || 'application/octet-stream';
 };
+
+export async function parseOfficeDocument(input: Buffer | string, ext: string, unabridged = false) {
+  if (DOCX_EXTENSIONS.has(ext)) {
+    const mammoth = await import('mammoth');
+    const result = await mammoth.extractRawText(typeof input === 'string' ? { path: input } : { buffer: input });
+    return result.value || '';
+  }
+  if (!SPREADSHEET_EXTENSIONS.has(ext)) throw Error('unsupported_document_type');
+  const { default: readXlsxFile } = await import('read-excel-file/node');
+  return spreadsheetToMarkdown(await readXlsxFile(input), unabridged);
+}

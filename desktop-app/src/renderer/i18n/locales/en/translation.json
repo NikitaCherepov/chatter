@@ -989,6 +989,7 @@
     "forever": "Forever",
     "days": "{{count}} days",
     "fileHint": "Documents, ZIP archives and other files",
+    "onDemand": "The assistant can read this document in parts on demand.",
     "analysisWarning": "Above {{size}} MB: stored and downloadable, but not analyzed by AI.",
     "preparing": "Preparing files…"
   },
@@ -1594,6 +1595,8 @@
         "refresh": "Refresh",
         "empty": "No saved sessions yet.",
         "failed": "Request failed. Check your connection and server version.",
+        "turns": "Turns {{countText}}",
+        "tokens": "Tokens {{countText}}",
         "stats": "Turns {{turns}} · Context {{context}} · Total tokens {{total}}",
         "usage": "Total tokens {{total}} · Cached {{hit}}",
         "prompt": "System prompt",
@@ -3494,7 +3497,7 @@
     "unlimited": "unlimited",
     "usage": "Storage usage",
     "warning": "Storage is over 90% full. Delete files you no longer need.",
-    "fileLimits": "Maximum file size: {{fileMiB}} MiB. Content analysis: up to {{analysisMiB}} MiB.",
+    "fileLimits": "Up to {{fileMiB}} MB per file. Automatic document processing up to {{analysisMiB}} MB.",
     "largest": "Files by size",
     "empty": "No saved files yet.",
     "expires": "Automatic deletion: {{date}}",
@@ -3502,6 +3505,7 @@
     "deleteTitle": "Delete file?",
     "deleteText": "“{{name}}” will be deleted from the server and become unavailable in messages.",
     "kinds": {
+      "other": "Other",
       "document": "Documents",
       "image": "Images",
       "audio": "Audio",

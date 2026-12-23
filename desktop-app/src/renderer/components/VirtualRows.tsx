@@ -6,7 +6,7 @@ type Row = {
   reveal: (ready?: () => void) => void;
   remeasure: () => void;
   release: () => void;
-  resize: () => void;
+  resize: (height?: number) => void;
 };
 type Viewport = {
   register: (element: HTMLElement, row: Row) => () => void;
@@ -77,7 +77,7 @@ export function useVirtualRows(rootRef: RefObject<HTMLDivElement | null>, scope:
     resize.current = new ResizeObserver(entries => {
       for (const entry of entries) {
         if (entry.target !== root) {
-          rows.get(entry.target as HTMLElement)?.resize();
+          rows.get(entry.target as HTMLElement)?.resize(entry.borderBoxSize?.[0]?.blockSize);
           continue;
         }
         // Mounted rows already report their new heights. Keep distant placeholders
@@ -142,6 +142,8 @@ export type VirtualRowProps = {
   deferAtWidth?: number;
   /** Reserve space for unvisited content until its first real measurement. */
   estimatedHeight?: string;
+  /** Simple list rows can wait for ResizeObserver instead of forcing synchronous layout. */
+  observeHeight?: boolean;
   revision?: unknown;
   keepMounted?: boolean;
   className?: string;
@@ -149,7 +151,7 @@ export type VirtualRowProps = {
 };
 
 /** Keep a measured shell while distant row contents are unmounted. */
-export function VirtualRow({ id, deferAtWidth, estimatedHeight, revision, keepMounted = false, className, children }: VirtualRowProps) {
+export function VirtualRow({ id, deferAtWidth, estimatedHeight, observeHeight = false, revision, keepMounted = false, className, children }: VirtualRowProps) {
   const viewport = useContext(VirtualRowsContext);
   const elementRef = useRef<HTMLDivElement>(null);
   const estimated = !!estimatedHeight;
@@ -163,15 +165,17 @@ export function VirtualRow({ id, deferAtWidth, estimatedHeight, revision, keepMo
   const onReady = useRef<(() => void) | undefined>(undefined);
   const frame = useRef(0);
   const row = useMemo<Row>(() => {
-    const measure = () => {
+    const measure = (height?: number) => {
       if (mountedRef.current && elementRef.current) {
-        measuredHeight.current = elementRef.current.getBoundingClientRect().height;
+        if (observeHeight) {
+          if (height) measuredHeight.current = height;
+        } else measuredHeight.current = elementRef.current.getBoundingClientRect().height;
       }
     };
     const release = () => {
       const element = elementRef.current;
-      if (!element || nearby.current || pinned.current || viewport?.protected() || viewport?.nearby(element)
-        || !measuredHeight.current || element.contains(element.ownerDocument.activeElement)
+      if (!element || nearby.current || pinned.current || viewport?.protected() || (!observeHeight && viewport?.nearby(element))
+        || (!measuredHeight.current && !(observeHeight && estimated)) || element.contains(element.ownerDocument.activeElement)
         || element.querySelector(
           'details[open], [aria-expanded="true"], iframe, canvas, video, audio, input, textarea, select, '
           + '[data-message-chart], [data-message-diagram], [data-interactive-preview], [data-virtual-row-pinned]',
@@ -199,7 +203,7 @@ export function VirtualRow({ id, deferAtWidth, estimatedHeight, revision, keepMo
       release,
       resize: measure,
     };
-  }, [viewport, estimated]);
+  }, [viewport, estimated, observeHeight]);
   useLayoutEffect(() => {
     const element = elementRef.current;
     if (!element || !viewport) return;

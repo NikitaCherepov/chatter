@@ -781,6 +781,7 @@
     "forever": "Süresiz",
     "days": "{{count}} gün",
     "fileHint": "Belgeler, ZIP arşivleri ve diğer dosyalar",
+    "onDemand": "Asistan gerektiğinde belgeyi bölüm bölüm okuyabilir.",
     "analysisWarning": "{{size}} MB üzeri: saklanır ve indirilebilir, ancak yapay zekâ tarafından analiz edilmez.",
     "preparing": "Dosyalar hazırlanıyor…"
   },
@@ -1506,6 +1507,8 @@
         "refresh": "Yenile",
         "empty": "Kayıtlı oturum yok.",
         "failed": "İstek başarısız. Bağlantıyı ve sunucu sürümünü kontrol edin.",
+        "turns": "Tur {{countText}}",
+        "tokens": "Token {{countText}}",
         "stats": "Tur {{turns}} · Bağlam {{context}} · Toplam token {{total}}",
         "usage": "Toplam token {{total}} · Önbellekten {{hit}}",
         "prompt": "Sistem istemi",
@@ -3958,7 +3961,7 @@
     "unlimited": "sınırsız",
     "usage": "Depolama kullanımı",
     "warning": "Depolama %90’dan fazla dolu. Gereksiz dosyaları silin.",
-    "fileLimits": "En büyük dosya: {{fileMiB}} MiB. İçerik analizi: {{analysisMiB}} MiB’ye kadar.",
+    "fileLimits": "Dosya başına {{fileMiB}} MB. Otomatik işleme sınırı {{analysisMiB}} MB.",
     "largest": "Boyuta göre dosyalar",
     "empty": "Henüz kaydedilmiş dosya yok.",
     "expires": "Otomatik silinme: {{date}}",
@@ -3966,6 +3969,7 @@
     "deleteTitle": "Dosya silinsin mi?",
     "deleteText": "“{{name}}” sunucudan silinecek ve mesajlarda kullanılamayacak.",
     "kinds": {
+      "other": "Diğer",
       "document": "Belgeler",
       "image": "Görseller",
       "audio": "Ses",

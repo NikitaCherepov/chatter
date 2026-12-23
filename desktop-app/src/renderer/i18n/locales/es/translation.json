@@ -301,6 +301,7 @@
     "forever": "Para siempre",
     "days": "{{count}} días",
     "fileHint": "Documentos, archivos ZIP y otros archivos",
+    "onDemand": "El asistente puede leer el documento por partes cuando sea necesario.",
     "analysisWarning": "Más de {{size}} MB: se guarda y puede descargarse, pero la IA no lo analiza.",
     "preparing": "Preparando archivos…"
   },
@@ -1026,6 +1027,8 @@
         "refresh": "Actualizar",
         "empty": "No hay sesiones guardadas.",
         "failed": "Error de solicitud. Comprueba la conexión y la versión del servidor.",
+        "turns": "Turnos {{countText}}",
+        "tokens": "Tokens {{countText}}",
         "stats": "Turnos {{turns}} · Contexto {{context}} · Tokens totales {{total}}",
         "usage": "Tokens totales {{total}} · En caché {{hit}}",
         "prompt": "Instrucciones del sistema",
@@ -3949,7 +3952,7 @@
     "unlimited": "ilimitado",
     "usage": "Uso del almacenamiento",
     "warning": "El almacenamiento supera el 90 %. Elimina archivos innecesarios.",
-    "fileLimits": "Tamaño máximo: {{fileMiB}} MiB. Análisis del contenido: hasta {{analysisMiB}} MiB.",
+    "fileLimits": "Hasta {{fileMiB}} MB por archivo. Procesamiento automático hasta {{analysisMiB}} MB.",
     "largest": "Archivos por tamaño",
     "empty": "Todavía no hay archivos guardados.",
     "expires": "Eliminación automática: {{date}}",
@@ -3957,6 +3960,7 @@
     "deleteTitle": "¿Eliminar archivo?",
     "deleteText": "«{{name}}» se eliminará del servidor y dejará de estar disponible en los mensajes.",
     "kinds": {
+      "other": "Otros",
       "document": "Documentos",
       "image": "Imágenes",
       "audio": "Audio",

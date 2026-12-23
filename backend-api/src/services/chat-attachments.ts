@@ -2,8 +2,10 @@ import { db } from '../db.js';
 import type { MessageAttachment } from '../types.js';
 import { countTokens } from './tokenizer.js';
 import { canReadChatMessages } from './chat-rooms.js';
-import { saveUserDocument } from './attachment-storage.js';
-import { guessMimeType } from './document-parser.js';
+import path from 'node:path';
+import { inspectDocument } from './attachment-reader.js';
+import { MAX_EXTRACTED_TEXT_CHARS, saveUserDocument } from './attachment-storage.js';
+import { guessMimeType, SUPPORTED_EXTENSIONS } from './document-parser.js';
 import { wrapUntrustedContent } from './web-reader.js';
 
 export const ATTACHMENT_CHUNK_TARGET_TOKENS = 12_000;
@@ -187,6 +189,66 @@ export const readExtractedDocument = (
   });
 };
 
+export function pagedAttachment(a: MessageAttachment) {
+  return (
+    a.on_demand ??
+    ((!a.extracted_text ||
+      a.extracted_text.length > MAX_EXTRACTED_TEXT_CHARS ||
+      a.extracted_text.endsWith(
+        'Spreadsheet preview was truncated because it exceeded the document text limit._\n',
+      )) &&
+      isReadableFile(a))
+  );
+}
+function isReadableFile(a: MessageAttachment) {
+  return (
+    !!a.filename &&
+    a.url === '/api/v1/attachments/' + a.filename &&
+    !/[\\/]/.test(a.filename) &&
+    SUPPORTED_EXTENSIONS.has(path.extname(a.name).slice(1).toLowerCase())
+  );
+}
+async function inspectPage(
+  userId: number,
+  a: MessageAttachment,
+  context: AttachmentReadContext,
+  page: number,
+  offset: number,
+  query?: string,
+  limit?: number,
+) {
+  const status = (status: string) => JSON.stringify({ status });
+  if (!Number.isSafeInteger(page) || page < 1 || !Number.isSafeInteger(offset) || offset < 0)
+    return status('invalid_page_or_offset');
+  if (query && query.length > 512) return status('query_too_long');
+  const allowed = () =>
+    isReadableFile(a) &&
+    !db
+      .prepare('SELECT 1 FROM storage_documents WHERE filename=? AND expires_at<=unixepoch()')
+      .get(a.filename);
+  if (!allowed()) return status('not_found_or_forbidden');
+  const result = await inspectDocument(a.filename, a.name, {
+    page,
+    offset,
+    query,
+    limit: Math.min(10, Math.max(1, Math.floor(limit || 5))),
+  }).catch(() => null);
+  if (!result) return status('reader_unavailable');
+  if (!allowed() || !resolveAttachmentInChat(userId, context.chatId, a.url))
+    return status('not_found_or_forbidden');
+  const payload = { attachment_url: a.url, name: a.name, ...result };
+  const tokens = countTokens(JSON.stringify(payload));
+  const error = verifyReadCapacity(tokens, context);
+  if (error) return error;
+  context.readBudget.remaining -= tokens;
+  context.capacityState.unreflectedTokens += tokens;
+  return untrustedAttachmentResult({
+    ...payload,
+    estimated_tokens: tokens,
+    remaining_attachment_tokens: context.readBudget.remaining,
+  });
+}
+
 export const readChatAttachment = (
   userId: number,
   attachmentUrl: string,
@@ -194,9 +256,16 @@ export const readChatAttachment = (
   chunkIndex: number,
   adjacentChunks: number,
   context: AttachmentReadContext,
-): string => {
+  page?: number,
+  offset = 0,
+): string | Promise<string> => {
   const attachment = resolveAttachmentInChat(userId, context.chatId, attachmentUrl);
   if (!attachment) return JSON.stringify({ status: 'not_found_or_forbidden' });
+  if (
+    pagedAttachment(attachment) ||
+    (page !== undefined && !!attachment.extracted_text && isReadableFile(attachment))
+  )
+    return inspectPage(userId, attachment, context, page ?? chunkIndex, offset);
   return readExtractedDocument(
     attachment.name,
     { attachment_url: attachment.url },
@@ -214,12 +283,19 @@ export const searchChatAttachment = (
   query: string,
   maxResults: number,
   context: AttachmentReadContext,
-): string => {
+  page?: number,
+  offset = 0,
+): string | Promise<string> => {
   const attachment = resolveAttachmentInChat(userId, context.chatId, attachmentUrl);
   if (!attachment) return JSON.stringify({ status: 'not_found_or_forbidden' });
   const normalizedQuery = query.trim().toLocaleLowerCase();
   if (!normalizedQuery) return JSON.stringify({ status: 'empty_query' });
 
+  if (
+    pagedAttachment(attachment) ||
+    (attachment.extracted_text && /\.pdf$/i.test(attachment.name) && isReadableFile(attachment))
+  )
+    return inspectPage(userId, attachment, context, page ?? 1, offset, query.trim(), maxResults);
   const text = attachment.extracted_text || '';
   const normalizedText = text.toLocaleLowerCase();
   const chunks = splitAttachmentText(text);
@@ -231,12 +307,12 @@ export const searchChatAttachment = (
     if (found < 0) break;
     const snippetStart = Math.max(0, found - 350);
     const snippetEnd = Math.min(text.length, found + query.length + 350);
-    const chunk = chunks.find(item => found >= item.start && found < item.end);
+    const chunk = chunks.find((item) => found >= item.start && found < item.end);
     matches.push({ chunk: chunk?.index ?? 1, snippet: text.slice(snippetStart, snippetEnd) });
     cursor = Math.max(found + normalizedQuery.length, found + 1);
   }
 
-  const requestedTokens = countTokens(matches.map(match => match.snippet).join('\n'));
+  const requestedTokens = countTokens(matches.map((match) => match.snippet).join('\n'));
   const capacityError = verifyReadCapacity(requestedTokens, context);
   if (capacityError) return capacityError;
   context.readBudget.remaining = Math.max(0, context.readBudget.remaining - requestedTokens);

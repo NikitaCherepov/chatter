@@ -301,6 +301,7 @@
     "forever": "無期限",
     "days": "{{count}}日間",
     "fileHint": "ドキュメント、ZIPアーカイブ、その他のファイル",
+    "onDemand": "必要に応じてアシスタントが文書を分割して読み取れます。",
     "analysisWarning": "{{size}} MBを超えるファイルは保存・ダウンロードできますが、AIによる解析は行われません。",
     "preparing": "ファイルを準備中…"
   },
@@ -1026,6 +1027,8 @@
         "refresh": "更新",
         "empty": "保存されたセッションはありません。",
         "failed": "接続とサーバーのバージョンを確認してください。",
+        "turns": "ターン数 {{countText}}",
+        "tokens": "トークン数 {{countText}}",
         "stats": "ターン {{turns}} · コンテキスト {{context}} · 合計トークン {{total}}",
         "usage": "合計トークン {{total}} · キャッシュ {{hit}}",
         "prompt": "システムプロンプト",
@@ -3949,7 +3952,7 @@
     "unlimited": "無制限",
     "usage": "ストレージ使用量",
     "warning": "ストレージの使用率が90%を超えています。不要なファイルを削除してください。",
-    "fileLimits": "最大ファイルサイズ：{{fileMiB}} MiB。内容分析：{{analysisMiB}} MiBまで。",
+    "fileLimits": "ファイルごとに最大 {{fileMiB}} MB。自動処理は {{analysisMiB}} MB まで。",
     "largest": "サイズ順のファイル",
     "empty": "保存されたファイルはありません。",
     "expires": "自動削除：{{date}}",
@@ -3957,6 +3960,7 @@
     "deleteTitle": "ファイルを削除しますか？",
     "deleteText": "「{{name}}」はサーバーから削除され、メッセージで利用できなくなります。",
     "kinds": {
+      "other": "その他",
       "document": "ドキュメント",
       "image": "画像",
       "audio": "音声",

@@ -42,7 +42,7 @@ import {
 import { normalizeSupportedLanguage } from '../i18n/languages.js';
 import { formatAutomaticChatTitle } from '../i18n/index.js';
 import { getPlanLimits, getDefaultUserPlanLimits, loadPlanLimitsFromDb } from './plan-limits.js';
-import { withAttachmentMetadata } from './chat-attachments.js';
+import { pagedAttachment, withAttachmentMetadata } from './chat-attachments.js';
 import { applyUserPlanEntitlements, clampContextTokensOnPlanChange, ensureUserMonthlyUsageWindow, refreshCurrentQuotaLimits } from './monthly-usage.js';
 import { deleteContextSummary, deleteContextSummariesForChat, deleteContextSummariesForUser, getContextSummary, getContextSnapshot, type ContextSummaryDto } from './context-summary.js';
 import { contextWindowTokens, type ContextHistory } from './context-compaction.js';
@@ -1656,11 +1656,16 @@ export const injectAttachments = (
         `name: ${att.name}`,
         `attachment_url: ${att.url}`,
         `size_bytes: ${att.size_bytes}`,
-        `char_count: ${att.char_count}`,
-        `estimated_tokens: ${att.estimated_tokens}`,
-        `chunks: ${att.chunk_count}`,
-        att.extracted_text ? 'Use read_attachment_file or search_attachment_file to inspect this document.'
+        ...(pagedAttachment(att) ? [
+          'Read on demand via read_attachment_file(page=1) or search_attachment_file(query). Use the exact attachment_url, never local tools. Follow next_page and next_offset for more. PDF page numbers start at 1, other files use virtual pages.',
+          ...(att.page_count ? ['pages: '+att.page_count] : [])
+        ] : [
+          'char_count: '+att.char_count,
+          'estimated_tokens: '+att.estimated_tokens,
+          'chunks: '+att.chunk_count,
+          att.extracted_text ? 'Use read_attachment_file or search_attachment_file to inspect this document.'
           : 'File shared for download only. No text available. Do not try to open it on the user’s computer.',
+        ]),
         '[/ATTACHED_DOCUMENT]',
       ].join('\n');
     })

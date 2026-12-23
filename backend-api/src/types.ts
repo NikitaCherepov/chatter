@@ -172,6 +172,8 @@ export type MessageAttachment = {
   size_bytes: number;
   mime_type: string;
   extracted_text: string;
+  on_demand?: boolean;
+  page_count?: number;
   url: string;
   filename: string;
   /** Extracted text metadata. Optional for attachments saved before this feature. */
