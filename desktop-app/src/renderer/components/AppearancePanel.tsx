@@ -1,3 +1,5 @@
+import { WallpaperEffects } from './WallpaperEffects';
+import { NativeEffectsEditor } from './NativeEffectsEditor';
 import { Loader } from './Loader';
 import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Icon } from './Icon';
@@ -9,6 +11,7 @@ import { getResolvedTheme, type ResolvedTheme } from '../lib/theme';
 import { ThemePackageNotice } from './ThemePackageNotice';
 import {
   APPEARANCE_FONTS,
+  modeBackground, backgrounds,
   APPEARANCE_CAPABILITIES,
   APPEARANCE_MOTION_PRESETS,
   appearanceMotionValues,
@@ -157,10 +160,10 @@ function DraftList({ drafts, profiles, onEdit, onPreview, onFiles }: {
   </div>;
 }
 function sampleColors(profile: AppearanceProfile, mode: ResolvedTheme, scope?: string) {
-  const { background } = profile;
+  const background = modeBackground(profile, mode);
   const colors = appearanceColors(
     (background.type === 'image' || background.type === 'video') && !background.image
-      ? { ...profile, background: { ...background, type: 'solid' } }
+      ? { ...profile, backgroundLight: undefined, backgroundDark: undefined, background: { ...background, type: 'solid' } }
       : profile,
     mode,
     resolveAuthenticatedAssetUrl,
@@ -187,13 +190,14 @@ function ChatSample({ profile, mode, onVideoError }: { profile: AppearanceProfil
   const { t } = useTranslation();
   const id = useId();
   const { colors, composer } = sampleColors(profile, mode, '#' + CSS.escape(id));
+  const background = modeBackground(profile, mode);
   const input = composer?.tokens ?? colors.panel;
   const { typography, geometry } = profile;
   return (
     <div id={id} className={s.chatSample} aria-hidden="true" style={{
       backgroundColor: colors.chat['--bg-secondary'],
       backgroundImage: colors.background,
-      backgroundPosition: profile.background.position,
+      backgroundPosition: background.position,
       color: colors.chat['--text-body'],
       fontFamily: colors.fontFamily(typography.messageFont) + ', system-ui, sans-serif',
       fontSize: typography.messageSize * .9,
@@ -201,8 +205,9 @@ function ChatSample({ profile, mode, onVideoError }: { profile: AppearanceProfil
       gap: 12 * geometry.density,
     }}>
       {colors.css && <style>{colors.css}</style>}
-      {profile.background.type === 'video' && profile.background.image &&
-        <VideoWallpaper value={profile.background} overlay={colors.background} onError={onVideoError} />}
+      {background.type === 'video' && background.image &&
+        <VideoWallpaper value={background} overlay={colors.background} onError={onVideoError} />}
+      {profile.effects?.length ? <WallpaperEffects profile={profile} mode={mode} /> : null}
       <div className={s.sampleQuestion} data-appearance-part="message-user" style={{
         background: colors.chat['--bg-bubble'], borderRadius: geometry.radius,
       }}>{t('appearance.sampleQuestion')}</div>
@@ -323,11 +328,18 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
   currentDraft.current = draft;
   const importFile = useRef<HTMLInputElement>(null);
   const backgroundFile = useRef<HTMLInputElement>(null);
-  const mediaSources = useRef({ image: '', video: '' });
+  const mediaSources = useRef<Record<string, string>>({});
+  const overrides = useRef<Partial<Pick<AppearanceProfile, 'backgroundDark' | 'backgroundLight'>>>({});
+  const variant = palette === 'light' ? 'backgroundLight' : 'backgroundDark';
+  const backgroundKey = draft?.[variant] ? variant : 'background';
+  const active = draft?.[backgroundKey];
+  const [sampleRole, setSampleRole] = useState<'user' | 'assistant'>('assistant');
   const [failedVideo, setFailedVideo] = useState('');
   const motionSample = useRef<HTMLDivElement>(null);
   const sampleAnimation = useRef<Animation | undefined>(undefined);
   const motion = draft ? appearanceMotionValues(draft.motion) : undefined;
+  const arrivals = draft?.animations;
+  const usesDefaultMotion = !arrivals?.userMessage || !arrivals?.assistantMessage;
   const motionPreset = motion ? selectedMotionPreset(motion) : 'none';
   useEffect(() => () => sampleAnimation.current?.cancel(), [draft?.motion]);
   useEffect(() => {
@@ -371,7 +383,8 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
     }
   };
   const open = (profile: AppearanceProfile, showCode = false) => {
-    mediaSources.current = { image: '', video: '' };
+    mediaSources.current = {};
+    overrides.current = {};
     setFailedVideo('');
     if (Boolean(profile.shell) !== shells && onImportOther) {
       onImportOther(profile);
@@ -499,12 +512,13 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
   const editMotion = (patch: Partial<AppearanceMotion>) => {
     if (motion) part('motion', { ...motion, ...patch, preset: 'custom' });
   };
-  const playMotion = () => {
+  const playMotion = (role: 'user' | 'assistant') => {
     if (!draft || !motionSample.current) return;
     const element = motionSample.current;
     sampleAnimation.current?.cancel();
     void run(async () => {
-      sampleAnimation.current = animateMessageArrival(element, parseAppearanceMotion(draft.motion));
+      setSampleRole(role);
+      sampleAnimation.current = animateMessageArrival(element, parseAppearanceMotion(draft.motion), role, draft);
     });
   };
   const material = (region: 'panels' | 'composer', value: AppearanceMaterial | undefined) => {
@@ -522,8 +536,8 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
     await run(async () => {
       const result = await query.manage('pick-video');
       if (result) setFailedVideo('');
-      if (result) setDraft(current => current && current.id === draft?.id && current.background.type === 'video'
-        ? { ...current, background: { ...current.background, image: result.image } } : current);
+      if (result) setDraft(current => current && current.id === draft?.id && current[backgroundKey]?.type === 'video'
+        ? { ...current, [backgroundKey]: { ...current[backgroundKey], image: result.image } } : current);
     });
     setUploading(false);
   };
@@ -538,10 +552,10 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
       });
       const result = await query.manage('image', { base64: data });
       setDraft((current) =>
-        current && current.id === draft?.id && current.background.type === 'image'
+        current && current.id === draft?.id && current[backgroundKey]?.type === 'image'
           ? {
               ...current,
-              background: { ...current.background, type: 'image', image: result.image },
+              [backgroundKey]: { ...current[backgroundKey], type: 'image', image: result.image },
             }
           : current,
       );
@@ -590,68 +604,85 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
         value => setDraft({ ...profile, [mode]: { ...profile[mode], [key]: value } }),
         t('appearance.' + mode) + ' ' + label);
     });
-  const localImage = isAppearanceAssetURL(draft?.background.image);
-  const missingVideo = draft?.background.type === 'video' && (!draft.background.image || failedVideo === draft.background.image);
-  const video = draft?.background.type === 'video';
+  const localImage = isAppearanceAssetURL(active?.image);
+  const missingVideo = draft && backgrounds(draft).some(bg => bg.type === 'video' && (!bg.image || failedVideo === bg.image));
+  const video = active?.type === 'video';
+  const editBackground = (patch: Partial<AppearanceProfile['background']>) => {
+    if (draft && active) setDraft({ ...draft, [backgroundKey]: { ...active, ...patch } });
+  };
   const selectBackground = (type: string) => {
     setError('');
-    if (draft) mediaSources.current[video ? 'video' : 'image'] = draft.background.image;
-    part('background', { type: type as AppearanceProfile['background']['type'],
-      image: mediaSources.current[type === 'video' ? 'video' : 'image'] });
+    if (active) mediaSources.current[backgroundKey + active.type] = active.image;
+    editBackground({ type: type as AppearanceProfile['background']['type'],
+      image: mediaSources.current[backgroundKey + type] ?? '' });
   };
-  const backgrounds = ['solid', 'gradient', 'image', ...(!shells ? ['video'] : [])];
-  const background = draft && (
+  const backgroundTypes = ['solid', 'gradient', 'image', ...(!shells ? ['video'] : [])];
+  const background = draft && active && (
     <>
+      {compact && <div className={s.backgroundChoice}>
+        <span>{t('appearance.background')} · {t('appearance.' + palette)}</span>
+        <SegmentedControl label={t('appearance.background')} value={draft[variant] ? 'separate' : 'shared'}
+          options={['shared','separate'].map(value => ({ value, label: t('appearance.fx.' + value) }))}
+          onChange={value => {
+            const next = { ...draft };
+            if (value === 'shared') {
+              overrides.current[variant] = draft[variant];
+              delete next[variant];
+            } else next[variant] = overrides.current[variant] ?? { ...draft.background };
+            setError('');
+            setDraft(next);
+          }} />
+      </div>}
       {compact ? (
         <div className={s.backgroundChoice}>
-          <span>{t('appearance.background')}</span>
-          <SegmentedControl label={t('appearance.backgroundType')} value={draft.background.type}
-            options={backgrounds.map(value => ({ value, label: t('appearance.values.' + value) }))}
+          <span>{t('appearance.backgroundType')}</span>
+          <SegmentedControl label={t('appearance.backgroundType')} value={active.type}
+            options={backgroundTypes.map(value => ({ value, label: t('appearance.values.' + value) }))}
             onChange={selectBackground} />
         </div>
       ) : <h4>{t('appearance.background')}</h4>}
       {!compact && options(
         t('appearance.backgroundType'),
-        draft.background.type,
-        backgrounds,
+        active.type,
+        backgroundTypes,
         selectBackground,
       )}
-      {draft.background.type === 'gradient' && (
+      {active.type === 'gradient' && (
         <div className={s.gradientFields}>
           {(['color', 'color2'] as const).map(key => colorChoice(
-            key, t('appearance.' + key), draft.background[key],
-            value => part('background', { [key]: value }),
+            key, t('appearance.' + key), active[key],
+            value => editBackground({ [key]: value }),
           ))}
           {input(
             t('appearance.angle'),
-            draft.background.angle,
-            (v) => part('background', { angle: Number(v) }),
+            active.angle,
+            (v) => editBackground({ angle: Number(v) }),
             'number',
             { min: 0, max: 360 },
           )}
         </div>
       )}
-      {(draft.background.type === 'image' || video) && (
+      {(active.type === 'image' || video) && (
         <div className={s.imageFields}>
           {video ? <>
             <span className={s.videoHint + ' ' + s.hint}>{t('appearance.videoHelp')}</span>
             <button type="button" className={a.cancelBtn + ' ' + s.uploadImage}
               disabled={uploading} onClick={() => void pickVideo()}>
               <Icon name="upload" size={15} />
-              {t(uploading ? 'common.loading' : draft.background.image ? 'appearance.replaceVideo' : 'appearance.pickVideo')}
+              {t(uploading ? 'common.loading' : active.image ? 'appearance.replaceVideo' : 'appearance.pickVideo')}
             </button>
           </> : <>
           <div className={s.imageSource}>
             {input(
               t('appearance.image'),
-              localImage ? '' : draft.background.image,
-              image => part('background', { image }),
+              localImage ? '' : active.image,
+              image => editBackground({ image }),
               'url',
               { placeholder: localImage ? t('appearance.localImage') : 'https://…', disabled: uploading },
             )}
             {localImage && <button type="button" className={s.rowIcon} disabled={uploading}
               title={t('common.clear')} aria-label={t('common.clear') + ' · ' + t('appearance.localImage')}
-              onClick={() => part('background', { image: '' })}>
+              onClick={() => editBackground({ image: '' })}>
               <Icon name="close" size={16} />
             </button>}
           </div>
@@ -671,9 +702,9 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
           </>}
           {options(
             t('appearance.position'),
-            draft.background.position,
+            active.position,
             ['center', 'top', 'bottom'],
-            (v) => part('background', { position: v as AppearanceProfile['background']['position'] }),
+            (v) => editBackground({ position: v as AppearanceProfile['background']['position'] }),
           )}
           <Slider
             mode="numeric" layout="stacked"
@@ -681,13 +712,13 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
             min={0}
             max={0.9}
             step={0.05}
-            value={draft.background.dim}
+            value={active.dim}
             formatValue={v => Math.round(v * 100) + '%'}
-            onChange={(v) => part('background', { dim: v ?? 0 })}
+            onChange={(v) => editBackground({ dim: v ?? 0 })}
           />
         </div>
       )}
-      {!video && (!compact || draft.background.type !== 'solid') && (
+      {!video && (!compact || active.type !== 'solid') && (
         <p className={s.hint}>{t('appearance.backgroundHelp')}</p>
       )}
     </>
@@ -769,7 +800,7 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
             <div className={s.libraryTitle}>
               <div className={s.name}>{profile.name}</div>
               {bytes !== undefined && <span className={s.projectSize}>
-                {profile.background.type === 'video' && t('appearance.values.video') + ' · '}{formatSize(bytes)}
+                {backgrounds(profile).some(b => b.type === 'video') && t('appearance.values.video') + ' · '}{formatSize(bytes)}
               </span>}
               {publication && <button type="button" className={s.moreButton}
                 title={t('appearance.library.publishUpdate')} aria-label={t('appearance.library.publishUpdate') + ' · ' + profile.name}
@@ -884,7 +915,7 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
           )}
           {compact ? <>
             <ChatSample profile={draft} mode={palette} onVideoError={() => {
-              setFailedVideo(draft.background.image);
+              setFailedVideo(modeBackground(draft, palette).image);
               setError(t('appearance.errors.appearance_video_codec'));
             }} />
             <div className={s.swatches}>{basicColors(draft, palette)}</div>
@@ -1139,64 +1170,69 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
             })}
           </div>
           {!compact && background}
+          {compact && <NativeEffectsEditor profile={draft} onChange={setDraft} />}
           <h4>{t('appearance.motion')}</h4>
           {motion && (
             <>
-              <div className={s.fields}>
-                {options(
-                  t('appearance.motionPreset'),
-                  motionPreset,
-                  motionPreset === 'custom' ? [...motionPresets, 'custom'] : [...motionPresets],
-                  (value) => {
-                    if (value !== 'custom')
-                      part('motion', APPEARANCE_MOTION_PRESETS[value as MotionPreset]);
-                  },
-                )}
-                {motion.preset !== 'none' && options(
-                  t('appearance.easing'),
-                  motion.easing,
-                  ['ease-out', 'ease-in-out', 'linear'],
-                  (value) => editMotion({ easing: value as AppearanceMotion['easing'] }),
-                )}
-              </div>
-              {motion.preset !== 'none' && (
+              {usesDefaultMotion && <>
                 <div className={s.fields}>
-                  {input(
-                    t('appearance.duration'),
-                    motion.duration,
-                    (v) => editMotion({ duration: Number(v) }),
-                    'number',
-                    { min: 0, max: 800, step: 1 },
+                  {options(
+                    arrivals?.userMessage ? t('appearance.fx.assistantMessage')
+                      : arrivals?.assistantMessage ? t('appearance.fx.userMessage')
+                      : t('appearance.motionPreset'),
+                    motionPreset,
+                    motionPreset === 'custom' ? [...motionPresets, 'custom'] : [...motionPresets],
+                    (value) => {
+                      if (value !== 'custom')
+                        part('motion', APPEARANCE_MOTION_PRESETS[value as MotionPreset]);
+                    },
                   )}
-                  {input(
-                    t('appearance.distance'),
-                    motion.distance,
-                    (v) => editMotion({ distance: Number(v) }),
-                    'number',
-                    { min: 0, max: 40, step: 'any' },
-                  )}
-                  {input(
-                    t('appearance.scale'),
-                    motion.scale,
-                    (v) => editMotion({ scale: Number(v) }),
-                    'number',
-                    { min: 0.9, max: 1, step: 0.01 },
+                  {motion.preset !== 'none' && options(
+                    t('appearance.easing'),
+                    motion.easing,
+                    ['ease-out', 'ease-in-out', 'linear'],
+                    (value) => editMotion({ easing: value as AppearanceMotion['easing'] }),
                   )}
                 </div>
-              )}
+                {motion.preset !== 'none' && (
+                  <div className={s.fields}>
+                    {input(
+                      t('appearance.duration'),
+                      motion.duration,
+                      (v) => editMotion({ duration: Number(v) }),
+                      'number',
+                      { min: 0, max: 800, step: 1 },
+                    )}
+                    {input(
+                      t('appearance.distance'),
+                      motion.distance,
+                      (v) => editMotion({ distance: Number(v) }),
+                      'number',
+                      { min: 0, max: 40, step: 'any' },
+                    )}
+                    {input(
+                      t('appearance.scale'),
+                      motion.scale,
+                      (v) => editMotion({ scale: Number(v) }),
+                      'number',
+                      { min: 0.9, max: 1, step: 0.01 },
+                    )}
+                  </div>
+                )}
+              </>}
               <div className={s.motionPreview}>
                 <div ref={motionSample} data-motion-sample className={s.motionMessage}>
-                  <strong>Vega</strong>
+                  <strong>{sampleRole === 'user' ? t('chat.message.you') : 'Vega'}</strong>
                   <p>{t('appearance.motionExample')}</p>
                 </div>
-                <button
-                  type="button"
-                  className={a.cancelBtn}
-                  onClick={playMotion}
-                  disabled={motion.preset === 'none' || motion.duration === 0}
-                >
-                  {t('appearance.motionPlay')}
-                </button>
+                {(['user','assistant'] as const).map(role => {
+                  const custom = draft.animations?.[role === 'user' ? 'userMessage' : 'assistantMessage'];
+                  if (role === 'user' && !draft.animations) return null;
+                  return <button key={role} type="button" className={a.cancelBtn} onClick={() => playMotion(role)}
+                    disabled={!custom && (motion.preset === 'none' || motion.duration === 0)}>
+                    {t('appearance.motionPlay')}{draft.animations && ' · ' + (role === 'user' ? t('chat.message.you') : 'Vega')}
+                  </button>;
+                })}
               </div>
             </>
           )}
@@ -1206,7 +1242,7 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
             {error && <p role="alert" className={s.error}>{error}</p>}
             <button
               className={a.cancelBtn}
-              disabled={missingVideo || uploading || query.saving}
+              disabled={!!missingVideo || uploading || query.saving}
               onClick={() =>
                 void run(async () => {
                   const profile = parseAppearanceProfile(draft);
@@ -1226,7 +1262,7 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
             {selectedId !== draft.id && (
               <button
                 className={a.cancelBtn}
-                disabled={missingVideo || uploading || query.saving}
+                disabled={!!missingVideo || uploading || query.saving}
                 onClick={() => void save(false)}
               >
                 {t('appearance.save')}
@@ -1234,7 +1270,7 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
             )}
             <button
               className={a.saveBtn}
-              disabled={missingVideo || uploading || query.saving}
+              disabled={!!missingVideo || uploading || query.saving}
               onClick={() => void save(true)}
             >
               {t('appearance.saveApply')}

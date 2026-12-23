@@ -1,3 +1,6 @@
+import { themedArrival } from './theme-arrival';
+import { readThemeEffectsPreferences, subscribeThemeEffects } from './theme-effects-preferences';
+import { modeBackground } from './appearance-schema';
 import { getResolvedTheme } from './theme';
 import { appearanceColors, materialColors } from './appearance-colors';
 import {
@@ -41,7 +44,17 @@ export function setShellHidden(hidden: boolean) {
   shellHidden = hidden;
   refreshAppearance();
 }
+function updateAnimationState() {
+  const prefs = readThemeEffectsPreferences();
+  document.documentElement.style.setProperty('--appearance-animation-state',
+    prefs.effectsEnabled && prefs.intensity && !document.hidden ? 'running' : 'paused');
+}
+if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+  subscribeThemeEffects(updateAnimationState);
+  document.addEventListener('visibilitychange', updateAnimationState);
+}
 export function refreshAppearance() {
+  updateAnimationState();
   const root = document.documentElement;
   for (const key of applied) root.style.removeProperty(key);
   applied.clear();
@@ -116,7 +129,7 @@ export function refreshAppearance() {
   set('--appearance-line-height', t.lineHeight);
   set('--appearance-radius', profile.geometry.radius + 'px');
   set('--appearance-density', profile.geometry.density);
-  const b = profile.background;
+  const b = modeBackground(profile, mode);
   set('--appearance-chat-background', colors.background);
   set('--appearance-chat-position', b.position);
   window.dispatchEvent(new Event(APPEARANCE_STYLE_EVENT));
@@ -148,13 +161,14 @@ export function previewAppearance(value: AppearanceProfile | null, draft?: strin
 export function animateMessageArrival(
   element: HTMLElement,
   motion: AppearanceMotion = visibleAppearance()?.motion ?? APPEARANCE_MOTION_PRESETS.slide,
+  role?: string,
+  profile = visibleAppearance(),
 ) {
-  if (
-    motion.preset === 'none' ||
-    !motion.duration ||
-    window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  )
-    return;
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const spec = role === 'user' ? profile?.animations?.userMessage :
+    role === 'assistant' ? profile?.animations?.assistantMessage : undefined;
+  if (spec && profile) return themedArrival(element, profile, spec);
+  if (motion.preset === 'none' || !motion.duration) return;
   const { distance, scale } = appearanceMotionValues(motion);
   const transform =
     distance === 0 && scale === 1 ? 'none' : `translateY(${distance}px) scale(${scale})`;

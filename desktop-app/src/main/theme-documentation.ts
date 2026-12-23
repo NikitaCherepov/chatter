@@ -42,6 +42,12 @@ ${WORKSPACE_FILES}
 4. Check the sample chat with inspect_ui({action:"open",surface:"shell",id,dark:false}) and dark:true. Check reasoning, work log, streaming and final text. Close each session. See docs/testing-ui.md.
 5. Validate with suggest_appearance({id,checkOnly:true}), then offer suggest_appearance({id}). The user chooses whether to save or apply. Publishing is a separate manual action.
 
+## Day and night, layers and message animation
+
+Keep background as the shared default. Optionally copy the entire background object to backgroundLight or backgroundDark (or both) and edit those independently. For example, use a daytime WebM and a different MP4 at night. Only the active wallpaper plays. The combined ZIP must fit 256 MiB.
+
+For leaves, vines, snow, parallax, glowing lights or custom message reveals use native effects. See docs/native-effects.md for complete examples, controls and limits. Use effects for layers and animations.userMessage or animations.assistantMessage for arrivals. Respect the user's motion settings.
+
 ## Portable fonts
 
 Put WOFF2 (preferred), WOFF or TTF files under assets/ in the draft. Check language coverage, including Cyrillic when needed. Use one file per family alias, e.g. a variable font or separate aliases for distinct faces. The same size budgets as shell assets apply (32 MiB per file, 64 MiB total).
@@ -49,17 +55,17 @@ Add a top-level field to theme.json, for example "fonts": {"Night Type": "assets
 
 ## Optional styles.css
 
-For distinctive native chat styling write styles.css beside theme.json (never embed CSS in JSON). It overrides palette/material defaults. Preserve existing CSS when editing. Up to 32 KiB, 128 flat rules, 12 selectors per rule, 512 characters per value.
+For distinctive native chat styling write styles.css beside theme.json (never embed CSS in JSON). It overrides palette/material defaults. Preserve existing CSS when editing. Up to 32 KiB, 128 rules, 12 selectors per rule, 512 characters per value.
 
 Selectors: ${APPEARANCE_PARTS.map(part => '.' + part).join(', ')}.
 .message-user styles your own message bubble. .message-assistant styles the answer bubble after generation. .message-name and .message-time target the author and timestamp.
 .reasoning covers the reasoning toggle and text. .reasoning and .work-log default to the regular theme palette without wallpaper correction. Check readability on the actual wallpaper. .work-log colors the activity summary, error count and intermediate messages. Use .work-log-error for a separate error count color. Use .tool-call for individual action cards (including :hover). Card text defaults to the card palette, independent of the summary. Set color explicitly only when it contrasts with the card background. The live reply is .message-streaming inside the work log. Set its color separately if needed. These parts sit on the wallpaper outside the final answer bubble. Check both palettes while generating and after completion.
 .message-link styles Markdown text links, excluding images and file/chat buttons. Defaults adapt to the bubble background. To override only links in one context, use e.g. .light .message-assistant .message-link { color: #8A0056; }. Also supported inside .message-user, .message-streaming, .reasoning or .work-log. Check links on the bubble and wallpaper separately.
-Use .chat-item.active for the selected chat. Its title, date, menu and drag buttons, unread badge and search snippet have their own colors. Style them with .chat-item.active .chat-title, .chat-item.active .chat-time, .chat-item.active .chat-action, .chat-item.active .chat-unread and .chat-item.active .chat-snippet. Use .chat-item.active::before for the built-in selection bar (background: none to hide it). Only the listed child selectors and this pseudo-element are supported. For hover, put :hover on the row, e.g. .chat-item.active:hover .chat-title.
-Optional suffix :hover, :focus-within, :focus-visible or :disabled. Optional prefix ".light " or ".dark " to override common rules for one palette. Comma groups work. No other selectors, at-rules, variables, URLs, escapes or !important. Keep text readable in both modes. Keep focus and disabled states distinct.
+Use .chat-item.active for the selected chat. Its title, date, menu and drag buttons, unread badge and search snippet have their own colors. Style them with .chat-item.active .chat-title, .chat-item.active .chat-time, .chat-item.active .chat-action, .chat-item.active .chat-unread and .chat-item.active .chat-snippet. Use .chat-item.active::before for the built-in selection bar (background: none to hide it). For decorative ::before and ::after use the parts in docs/native-effects.md. For hover, put :hover on the row, e.g. .chat-item.active:hover .chat-title.
+Optional suffix :hover, :focus-within, :focus-visible or :disabled. Optional prefix ".light " or ".dark " to override common rules for one palette. Comma groups work. Only @keyframes and local background-image URLs as described in docs/native-effects.md are allowed. No other selectors, at-rules, variables, escapes or !important. Keep text readable in both modes. Keep focus and disabled states distinct.
 
 - Colors: #RGB, #RGBA, #RRGGBB, #RRGGBBAA, rgb(), rgba(), hsl(), hsla(), transparent, currentColor, white, black.
-- color, caret-color, background-color, background (color, none or one gradient), background-image (gradient or none). linear-gradient with optional angle in deg or direction like to right, radial-gradient with optional circle/ellipse at X% Y%. Use 2–12 color stops with optional percentages.
+- color, caret-color, background-color, background (color, none or one gradient), background-image (gradient, none or local url("assets/leaves.png")). linear-gradient with optional angle in deg or direction like to right, radial-gradient with optional circle/ellipse at X% Y%. Use 2–12 color stops with optional percentages.
 - border and border-top/right/bottom/left: none, 0 or 0–4px solid/dashed/dotted/double color, also border-color and individual side colors. border-radius: 1–4 px or % values. padding: 1–4 values 0–28px on .composer, .message-user and .message-assistant only.
 - box-shadow up to 10 layers, text-shadow up to 4. Use none or comma-separated layers. Optional inset first for boxes, x/y offsets ±24px, blur 0–48px, box spread ±8px, color.
 - font-family: one name from docs/appearance.json fonts (Pixelify Sans is bundled with Latin and Cyrillic) or the theme's fonts map. font-size 12–22px, font-weight normal/bold/100–900, font-style normal/italic, letter-spacing -0.5–2px. text-transform uppercase/lowercase/capitalize/none on .sidebar-title, .new-chat, .folder, .chat-title, .header-title and .message-name. On .avatar use image-rendering: pixelated or auto.
@@ -90,7 +96,9 @@ ${WORKSPACE_FILES}
 
 ${CUSTOM_TOOL_GUIDANCE}
 
-## SDK shortcuts
+`;
+
+const SHELL_SHORTCUTS = `## SDK shortcuts
 
 - Chat → useConversation and MessageList. Mixed logs → VirtualList with followEnd. See examples/chat/Conversation.tsx and VirtualConsole.tsx.
 - Reorder rows or cards → SortableList. See examples/dnd/SortableList.tsx.
@@ -99,7 +107,9 @@ ${CUSTOM_TOOL_GUIDANCE}
 - Widget drafts → WIDGETS.md and useWidget. Reuse WidgetSurface for cards.
 - Bundled files → assetSource. User-selected models → useLocalAsset. See examples/effects/ModelPicker.tsx.
 
-## Build with reuse
+`;
+
+const REUSE_GUIDE = `## Build with reuse
 
 - Prefer existing SDK state, loading, drafts, save and error handling. Read useChatterState({select:s=>s.dark}) or other fields where displayed. Keep chat subscriptions near message views.
 - Compose panels and shared components. Extract repeated behavior while preserving custom markup, layouts and animation. SDK components are optional.
@@ -158,14 +168,61 @@ Native styling uses template.json and docs/appearance.md. For custom interfaces 
 On servers without suggest_shell, use suggest_appearance for both.
 
 ${SHELL_START}
+${REUSE_GUIDE}
 
+See docs/native-effects.md for native layers and animations.
 See docs/messages.md for streaming, workLog and message actions. For embedded tools see docs/tool-surfaces.md. For room sessions read docs/rooms.md.
 
 ${SHELL_LIMITS}`;
 
 export const THEME_GUIDES: Record<string, string> = {
   'appearance.md': APPEARANCE_GUIDE,
-  'shells.md': [SHELL_START, SHELL_INDEX, SHELL_LIMITS].join('\n\n'),
+  'native-effects.md': `# Ordinary themes · visual effects
+
+Merge these optional fields into a copy of template.json. Use existing project files or add your own assets first. Leave shell absent. The preview, reduced motion and visual effects setting also apply here.
+
+{
+  "effects": [
+    {"type":"image","image":"assets/trees.webp","fit":"cover","parallax":10,"opacity":0.35},
+    {"type":"particles","kind":"petals","count":36,"size":[7,19],"speed":[12,42],"sway":0.8,"rotation":true,"interaction":"repel"},
+    {"type":"particles","kind":"fireflies","count":15,"mode":"dark"}
+  ],
+  "animations": {
+    "userMessage":{"duration":400,"mask":{"type":"pixels","size":8,"direction":"bottom-up"}},
+    "assistantMessage":{"effect":"petals","duration":520,"keyframes":"bloom","particles":{"kind":"petals","motion":"gather","count":24}}
+  }
+}
+
+## styles.css example for the same project
+
+    .message-assistant::after, .message-user::after {
+      content: ""; width: 96px; height: 32px; right: 6px; top: -20px;
+      background-image: url("assets/vine.png");
+      animation: sway 4s ease-in-out infinite alternate;
+    }
+    .composer { backdrop-filter: blur(12px); }
+    @keyframes sway { from { transform: rotate(-4deg); } to { transform: rotate(4deg); } }
+    @keyframes bloom { 0% { opacity: 0; transform: scale(0.94); } 100% { opacity: 1; transform: scale(1); } }
+
+Use PNG, JPEG, WebP or GIF under assets/ for all decorations (8 MiB each). The app includes referenced files in exports. No external URLs, HTML, scripts or artwork field. Check contrast and keep decorations clear of text and actions.
+
+## Layers
+
+List up to 8 objects in drawing order above the wallpaper and behind the chat. Each can have mode light or dark (omit for both), parallax -60 to 60 px. An image needs image, optional opacity 0..1, fit cover/contain/stretch, position top/center/bottom, animation sway/float/pulse, speed 0..10.
+For particles choose kind snow/rain/petals/fireflies/sparks, color #RRGGBB or an image. count 1..160 (32 default, 320 total). size 1..128 px, speed 0..600 px/s and opacity 0..1 take a number or [min,max]. Optional rotation boolean, wind -5..5, sway 0..5, interaction repel/attract.
+
+## Arrivals
+
+A per-role setting replaces motion for new messages of that role. The user's send flight takes priority. Use effect pixels/petals/glitch/ink/dust/scan/dissolve or combine components. duration 50..1600 ms, delay 0..800 ms. Optional keyframes names a definition in styles.css.
+Optional mask types pixels, dissolve, ink, scan, image. Set image for an image mask (alpha channel), size 3..96 px for pixels, direction bottom-up/top-down/left-right/right-left for a sweep. Optional particles use kind/image, color, count, size, speed, opacity, wind, motion gather/scatter and delay in ms.
+
+## CSS limits
+
+Use local background-image with background-size cover/contain/auto/100% 100%, background-position keywords and background-repeat repeat/no-repeat/repeat-x/repeat-y. backdrop-filter accepts blur(0px) through blur(32px) or none.
+Decorative ::before and ::after work on .message-assistant, .message-user, .composer, .sidebar, .chat-header, .new-chat, .avatar and .tool-call. They are absolute, empty and ignore clicks. Width and height up to 256px, top/right/bottom/left -48..96px.
+Use up to 16 @keyframes definitions, each with 2..24 increasing integer percentages (from and to allowed). Supported paint properties are color, background-color, border-color, box-shadow, text-shadow. For decorations and message arrivals also use opacity 0..1 and transform with translateX/translateY up to ±32px, rotate in degrees or scale 0.5..1.5. CSS animation syntax is name duration [easing] [infinite or 1..9] [alternate], 150ms..60s. No arbitrary CSS or JavaScript.
+`,
+  'shells.md': [SHELL_START, SHELL_SHORTCUTS, REUSE_GUIDE, SHELL_INDEX, SHELL_LIMITS].join('\n\n'),
   'packages.md': THEME_PACKAGES_GUIDE,
   'testing-ui.md': UI_TESTING_GUIDE,
  'ui-components.md': `# Optional Chatter UI components

@@ -65,7 +65,7 @@ export async function fetchAppearance(
       const urls = [
         ...new Set(
           (Array.isArray((legacy as any).profiles) ? (legacy as any).profiles : [])
-            .map((profile: any) => profile?.background?.image)
+            .flatMap((p: any) => [p?.background?.image, p?.backgroundLight?.image, p?.backgroundDark?.image])
             .filter(
               (url: unknown): url is string =>
                 typeof url === 'string' && /^\/api\/v1\/images\//.test(url),

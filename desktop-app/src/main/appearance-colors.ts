@@ -1,3 +1,4 @@
+import { modeBackground } from './appearance-schema';
 import type { AppearanceProfile, Palette, AppearanceMaterial } from './appearance-schema';
 import { appearanceFontFamily, compileAppearanceStyles, gradientColors } from './appearance-styles';
 import { isAppearanceAssetURL } from './appearance-project';
@@ -171,16 +172,17 @@ export function appearanceColors(
   mode: 'light' | 'dark',
   resolveImage = (url: string) => url,
   scope?: string,
-  resolveFont = (url: string) => url,
+  resolveAsset = (url: string) => url,
 ) {
-  const styles = profile.styles ? compileAppearanceStyles(profile.styles, mode, scope, profile.fonts) : undefined;
+  const styles = profile.styles ? compileAppearanceStyles(profile.styles, mode, scope, profile.fonts,
+    path => profile.artwork?.[path] && resolveAsset(profile.artwork[path])) : undefined;
   const fontFamily = (name: string) => JSON.stringify(appearanceFontFamily(name, profile.fonts));
   const faces = Object.entries(profile.fonts ?? {}).map(([name, url]) => {
     if (!isAppearanceAssetURL(url)) return '';
-    return '@font-face{font-family:' + fontFamily(name) + ';src:url(' + JSON.stringify(resolveFont(url)) + ');font-display:swap}\n';
+    return '@font-face{font-family:' + fontFamily(name) + ';src:url(' + JSON.stringify(resolveAsset(url)) + ');font-display:swap}\n';
   }).join('');
   const p = profile[mode],
-    b = profile.background,
+    b = modeBackground(profile, mode),
     shell = paletteTokens(p);
   const panel = p.surface ? paletteTokens({ ...p, background: p.surface }) : shell;
   if (p.surface) panel['--bg-primary'] = p.surface;

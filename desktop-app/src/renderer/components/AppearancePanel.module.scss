@@ -426,7 +426,7 @@
 .shellSource { width: 100%; resize: vertical; font-family: var(--appearance-code-font, monospace); }
 .localPath { overflow-wrap: anywhere; font-size: 12px; }
 .error { white-space: pre-wrap; overflow-wrap: anywhere; }
-.fields, .pairs, .imageFields, .gradientFields {
+.fields, .effectsGrid, .pairs, .imageFields, .gradientFields {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
   gap: calc(12px * var(--appearance-density, 1));

@@ -2,6 +2,7 @@
 import { isWallpaperVideoPath, parseAppearanceProject, APPEARANCE_PROJECT_LIMITS, APPEARANCE_PROJECT_MODULES, type AppearanceProject } from './appearance-project.js';
 import { APPEARANCE_FONTS, compileAppearanceStyles } from './appearance-styles.js';
 import { APPEARANCE_ASSET_LIMITS, isAppearanceAssetPath, isAppearanceAssetURL } from './appearance-project.js';
+import { decorationFiles, validNativeEffects, type NativeEffects } from './appearance-effects.js';
 export { APPEARANCE_FONTS };
 export type Palette = {
   background: string;
@@ -53,7 +54,7 @@ export type AppearanceShell = {
   scope?: 'navigator' | 'workspace';
 } & AppearanceProject;
 
-export type AppearanceProfile = {
+export type AppearanceProfile = NativeEffects & {
   id: string;
   name: string;
   revision: number;
@@ -77,17 +78,31 @@ export type AppearanceProfile = {
   geometry: { radius: number; density: number };
   materials?: { panels?: AppearanceMaterial; composer?: AppearanceMaterial };
   shell?: AppearanceShell;
-  background: {
-    type: 'solid' | 'gradient' | 'image' | 'video';
-    color: string;
-    color2: string;
-    angle: number;
-    image: string;
-    dim: number;
-    position: 'center' | 'top' | 'bottom';
-  };
+  background: AppearanceBackground;
+  backgroundLight?: AppearanceBackground;
+  backgroundDark?: AppearanceBackground;
   motion: AppearanceMotion;
 };
+export type AppearanceBackground = {
+  type: 'solid' | 'gradient' | 'image' | 'video';
+  color: string;
+  color2: string;
+  angle: number;
+  image: string;
+  dim: number;
+  position: 'center' | 'top' | 'bottom';
+};
+
+export const backgroundKeys = ['background','backgroundLight','backgroundDark'] as const;
+export function backgrounds(profile: AppearanceProfile) {
+  return backgroundKeys.map(k => profile[k]).filter((b): b is AppearanceBackground => !!b);
+}
+export function modeBackground(profile: AppearanceProfile, mode: 'light' | 'dark') {
+  return (mode === 'light' ? profile.backgroundLight : profile.backgroundDark) ?? profile.background;
+}
+export function artworkFiles(profile: AppearanceProfile) {
+  return decorationFiles(profile, profile.styles?.includes('url(') ? compileAppearanceStyles(profile.styles, 'light', undefined, profile.fonts).assets : undefined);
+}
 export type AppearanceSettings = {
   version: 1;
   revision: number;
@@ -175,6 +190,34 @@ export function parseAppearanceMotion(value: unknown): AppearanceMotion {
   };
 }
 
+function parseBackground(value: unknown, shell: boolean): AppearanceBackground {
+  const b = keys(value, ['type', 'color', 'color2', 'angle', 'image', 'dim', 'position']);
+  if (typeof b.image !== 'string' || b.image.length > 2048) fail();
+  if (b.type === 'image' && !b.image) fail();
+  const localImage = /^chatter-theme:\/\/[a-f0-9]{24}\/[a-f0-9]{64}\.(png|jpg|webp|gif)$/.test(b.image)
+    || /^assets\/(?:[a-zA-Z0-9_-][a-zA-Z0-9_.-]*\/)*[a-zA-Z0-9_-][a-zA-Z0-9_.-]*\.(png|jpe?g|webp|gif)$/.test(b.image);
+  if (b.type === 'video') {
+    if (shell) fail();
+    if (!isWallpaperVideoPath(b.image) && !/^chatter-theme:\/\/[a-f0-9]{24}\/[a-f0-9]{64}\.(mp4|webm)$/.test(b.image)) fail();
+  } else if (b.image && !localImage && !/^\/api\/v1\/images\/[a-zA-Z0-9_.-]+$/.test(b.image)) {
+    try {
+      const url = new URL(b.image);
+      if (url.protocol !== 'https:' || url.username || url.password) fail();
+    } catch {
+      fail();
+    }
+  }
+  return {
+    type: choice(b.type, ['solid', 'gradient', 'image', 'video']),
+    color: color(b.color),
+    color2: color(b.color2),
+    angle: number(b.angle, 0, 360),
+    image: b.image,
+    dim: number(b.dim, 0, 0.9),
+    position: choice(b.position, ['center', 'top', 'bottom']),
+  };
+}
+
 export function parseAppearanceProfile(value: unknown): AppearanceProfile {
   const v = keys(value, [
     'id',
@@ -184,7 +227,7 @@ export function parseAppearanceProfile(value: unknown): AppearanceProfile {
     'dark',
     'typography',
     'geometry',
-    'background',
+    ...backgroundKeys, 'effects', 'animations', 'artwork',
     'motion',
     'materials',
     'shell',
@@ -216,22 +259,12 @@ export function parseAppearanceProfile(value: unknown): AppearanceProfile {
     'lineHeight',
   ]);
   const g = keys(v.geometry, ['radius', 'density']);
-  const b = keys(v.background, ['type', 'color', 'color2', 'angle', 'image', 'dim', 'position']);
-  if (typeof b.image !== 'string' || b.image.length > 2048) fail();
-  if (b.type === 'image' && !b.image) fail();
-  const localImage = /^chatter-theme:\/\/[a-f0-9]{24}\/[a-f0-9]{64}\.(png|jpg|webp|gif)$/.test(b.image)
-    || /^assets\/(?:[a-zA-Z0-9_-][a-zA-Z0-9_.-]*\/)*[a-zA-Z0-9_-][a-zA-Z0-9_.-]*\.(png|jpe?g|webp|gif)$/.test(b.image);
-  if (b.type === 'video') {
-    if (v.shell !== undefined) fail();
-    if (!isWallpaperVideoPath(b.image) && !/^chatter-theme:\/\/[a-f0-9]{24}\/[a-f0-9]{64}\.(mp4|webm)$/.test(b.image)) fail();
-  } else if (b.image && !localImage && !/^\/api\/v1\/images\/[a-zA-Z0-9_.-]+$/.test(b.image)) {
-    try {
-      const url = new URL(b.image);
-      if (url.protocol !== 'https:' || url.username || url.password) fail();
-    } catch {
-      fail();
-    }
-  }
+  const background = parseBackground(v.background, v.shell !== undefined);
+  const override = (value: unknown) => {
+    if (!object(value)) return fail();
+    // Inherit positioning and tint, never silently reuse the other wallpaper file.
+    return parseBackground({ ...background, image: '', ...value }, false);
+  };
   let materials: AppearanceProfile['materials'];
   if (v.materials !== undefined) {
     const source = keys(v.materials, ['panels', 'composer']);
@@ -251,10 +284,15 @@ export function parseAppearanceProfile(value: unknown): AppearanceProfile {
   let shell: AppearanceShell | undefined;
   const fonts = v.fonts === undefined ? undefined : parseAppearanceFonts(v.fonts);
   if (fonts && v.shell !== undefined) fail();
-  if (v.styles !== undefined) {
-    if (v.shell !== undefined) fail();
-    compileAppearanceStyles(v.styles, 'light', '[data-chat-view]', fonts);
-  }
+  if (v.shell !== undefined && ['styles','backgroundLight','backgroundDark','effects','animations','artwork']
+      .some(key => v[key] !== undefined)) fail();
+  const compiled = v.styles !== undefined ? compileAppearanceStyles(v.styles, 'light', '[data-chat-view]', fonts) : undefined;
+  if (!validNativeEffects(v, new Set(compiled?.keyframes.keys()))) fail();
+  const files = decorationFiles(v, compiled?.assets);
+  if (files.size > APPEARANCE_ASSET_LIMITS.files) fail();
+  if (v.artwork !== undefined && (!object(v.artwork) || Object.keys(v.artwork).length !== files.size ||
+      Object.entries(v.artwork).some(([path, url]) => !files.has(path) || typeof url !== 'string' ||
+        !isAppearanceAssetURL(url) || !/\.(png|jpg|webp|gif)$/.test(url)))) fail();
   if (v.shell !== undefined) {
     const source = keys(v.shell, ['version', 'language', 'scope', 'entry', 'files', 'assets']);
     if (source.version !== 1) fail();
@@ -288,15 +326,12 @@ export function parseAppearanceProfile(value: unknown): AppearanceProfile {
       lineHeight: number(t.lineHeight, 1.2, 2),
     },
     geometry: { radius: number(g.radius, 0, 24), density: number(g.density, 0.7, 1.4) },
-    background: {
-      type: choice(b.type, ['solid', 'gradient', 'image', 'video']),
-      color: color(b.color),
-      color2: color(b.color2),
-      angle: number(b.angle, 0, 360),
-      image: b.image,
-      dim: number(b.dim, 0, 0.9),
-      position: choice(b.position, ['center', 'top', 'bottom']),
-    },
+    background,
+    ...(v.backgroundLight !== undefined && { backgroundLight: override(v.backgroundLight) }),
+    ...(v.backgroundDark !== undefined && { backgroundDark: override(v.backgroundDark) }),
+    ...(v.effects !== undefined && { effects: v.effects }),
+    ...(v.animations !== undefined && { animations: v.animations }),
+    ...(v.artwork !== undefined && { artwork: v.artwork }),
     motion: parseAppearanceMotion(v.motion),
   };
 }
@@ -475,6 +510,10 @@ export default function Composer({state}){
     image: 'On disk use a relative assets/image.png (PNG/JPEG/WebP/GIF, up to 8 MiB) or an HTTPS URL. Local uploads are managed by the app. Legacy /api/v1/images/file references remain supported for migration.',
     position: ['center', 'top', 'bottom'],
   },
+  backgroundLight: 'Optional background override for light mode. Falls back to background.',
+  backgroundDark: 'Optional background override for dark mode. Falls back to background.',
+  effects: 'Up to 8 image or particle layers. See docs/native-effects.md.',
+  animations: 'Optional userMessage and assistantMessage arrival effects, masks and particles. See docs/native-effects.md.',
   motion: {
     preset: ['none', 'fade', 'slide', 'custom'],
     easing: ['ease-out', 'ease-in-out', 'linear'],

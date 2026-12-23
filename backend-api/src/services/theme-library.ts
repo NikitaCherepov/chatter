@@ -4,7 +4,7 @@ import sharp from 'sharp';
 import { db } from '../db.js';
 import { themeStorageBytes } from './theme-quota.js';
 import { isWallpaperVideoPath, THEME_ARCHIVE_BYTES } from './appearance-project.js';
-import { parseAppearanceProfile } from './appearance-schema.js';
+import { parseAppearanceProfile, artworkFiles, backgroundKeys, backgrounds } from './appearance-schema.js';
 import { APPEARANCE_ASSET_LIMITS, appearanceDependencies, isAppearanceAssetPath, isAppearanceFilePath } from './appearance-project.js';
 
 const MiB = 1024 * 1024;
@@ -17,28 +17,29 @@ const pageSize = 24;
 // Only inspect the project. Never execute it, fetch dependencies or expose its source in listings.
 async function inspectBundle(data: Buffer, widget: boolean) {
   let total = 0, assets = 0, assetBytes = 0, textBytes = 0;
-  let video: string | undefined, videoBytes = 0;
-  const seen = new Set<string>(), assetNames = new Set<string>();
+  const videos = new Set<string>();
+  let videoBytes = 0;
+  const seen = new Set<string>(), assetNames = new Map<string, number>();
   const entries = unzipSync(data, { filter(entry) {
     const { name, originalSize: size } = entry;
     const canonical = name.toLowerCase();
     if (isWallpaperVideoPath(name)) {
-      if (video || !size || entry.compression !== 0 || size !== entry.size) throw Error();
-      video = name;
-      videoBytes = size;
+      if (videos.size >= backgroundKeys.length || !size || entry.compression !== 0 || size !== entry.size) throw Error();
+      videos.add(name);
+      videoBytes += size;
     } else total += size;
     if (seen.has(canonical) || seen.size >= 1024 || !Number.isSafeInteger(size) ||
         total > APPEARANCE_ASSET_LIMITS.archiveBytes || total + videoBytes > THEME_ARCHIVE_BYTES || name.split('/').length > 8 ||
         name.split('/').some(part => ['__proto__', 'prototype', 'constructor'].includes(part)))
       throw Error();
     seen.add(canonical);
-    if (name === video) return false;
+    if (videos.has(name)) return false;
     if (name === 'preview.webp') {
       if (size > 256 * 1024) throw Error();
       return true;
     }
     if (isAppearanceAssetPath(name)) {
-      assetNames.add(name);
+      assetNames.set(name, size);
       assetBytes += size;
       if (!size || ++assets > APPEARANCE_ASSET_LIMITS.files || size > APPEARANCE_ASSET_LIMITS.fileBytes ||
           assetBytes > APPEARANCE_ASSET_LIMITS.totalBytes) throw Error();
@@ -50,7 +51,7 @@ async function inspectBundle(data: Buffer, widget: boolean) {
   } });
   const decode = new TextDecoder('utf-8', { fatal: true });
   const manifest = JSON.parse(decode.decode(entries['theme.json']));
-  if (manifest.readme !== undefined || manifest.styles !== undefined) throw Error();
+  if (manifest.readme !== undefined || manifest.styles !== undefined || manifest.artwork !== undefined) throw Error();
   if (entries['README.md']) manifest.readme = decode.decode(entries['README.md']);
   if (!manifest.shell && entries['styles.css']) {
     manifest.styles = decode.decode(entries['styles.css']);
@@ -61,12 +62,21 @@ async function inspectBundle(data: Buffer, widget: boolean) {
     if (manifest.shell.files || manifest.shell.assets) throw Error();
     manifest.shell.files = Object.fromEntries(sources.map(([name, bytes]) => [name, decode.decode(bytes)]));
   } else if (sources.length) throw Error();
-  const { name, light, dark, geometry, materials, shell, background, fonts } = parseAppearanceProfile(manifest);
+  const profile = parseAppearanceProfile(manifest);
+  const { name, light, dark, geometry, materials, shell, background, fonts } = profile;
+  const video = videos.size > 0;
   if (widget && (!shell || video)) throw Error();
-  const { image } = background;
-  if (background.type === 'video') {
-    if (image !== video) throw Error();
-  } else if (video || (image && !assetNames.delete(image))) throw Error();
+  const usedVideos = new Set<string>();
+  const usedImages = artworkFiles(profile);
+  for (const bg of backgrounds(profile)) {
+    if (bg.type === 'video') usedVideos.add(bg.image);
+    else if (bg.image) usedImages.add(bg.image);
+  }
+  if (usedVideos.size !== videos.size || [...usedVideos].some(file => !videos.has(file))) throw Error();
+  for (const file of usedImages) {
+    if (!assetNames.has(file) || assetNames.get(file)! > 8 * MiB) throw Error();
+    assetNames.delete(file);
+  }
   if (!shell) {
     const fontNames = new Set(Object.values(fonts ?? {}));
     if (assetNames.size !== fontNames.size || [...fontNames].some(name => !assetNames.has(name))) throw Error();
@@ -83,7 +93,7 @@ async function inspectBundle(data: Buffer, widget: boolean) {
   }
   return { name, preview: JSON.stringify({ light, dark, geometry, materials, cover, language: shell?.language, dependencies,
     ...(widget && { widget: true }), ...(video && { video: true }),
-    background: { ...background, type: image ? 'solid' : background.type, image: '' } }) };
+    background: { ...background, type: background.image ? 'solid' : background.type, image: '' } }) };
 }
 
 type Entry = { id: string; version: string; published: string | null; widget: number | null };

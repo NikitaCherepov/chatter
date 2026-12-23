@@ -37,6 +37,8 @@ The host registers per-section adapters; the shared ThemeSettingsController hand
 
 On first load, the desktop reads /api/v1/user/appearance/legacy, which preserves raw appearance entries instead of filtering unknown older fields. Older servers fall back to /api/v1/user/appearance; a fresh login snapshot can seed migration if the server is unavailable. All valid profiles are materialized into local manifests/source files; active selection is preserved only for a previously empty workspace. Existing local profiles, selection and draft files are never overwritten by migration. .migration-backup.json retains the original collection, including any invalid entries, and migration errors are shown in settings. The database collection is not deleted. After successful migration, the desktop no longer reads or writes it for normal appearance operations. A pending migration can be retried in settings.
 
+Native themes can set backgroundLight and backgroundDark independently. Both fall back to background. ZIP exports include all referenced wallpaper videos within the existing combined archive limit. Optional effects and animations configure image layers, particles, parallax and per-role message reveals. The generated docs/native-effects.md in the local theme workspace contains the format and CSS examples.
+
 Ordinary appearances remain ordinary configuration. They need only theme.json with palettes, typography, geometry, materials, background and motion. No HTML is required. The existing CSS tokens, contrast correction, fonts, density, material and animation runtime apply these values as before. A null activeId selects the built-in appearance. Existing system/light/dark/scheduled palette selection is unchanged.
 
 ## Per-theme documentation

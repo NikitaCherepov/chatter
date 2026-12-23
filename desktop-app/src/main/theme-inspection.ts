@@ -1,7 +1,7 @@
 import { BrowserWindow } from 'electron';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
-import type { AppearanceProfile } from './appearance-schema';
+import { backgrounds, type AppearanceProfile } from './appearance-schema';
 import { appearanceImageResponse, type LocalAppearanceStore } from './local-appearance';
 import type { InspectionSurface } from './ui-inspection';
 import { widgetCaptureWindowOptions } from './widget-capture';
@@ -15,7 +15,7 @@ export async function inspectTheme(store: LocalAppearanceStore, profile: Appeara
   const host = new BrowserWindow(options);
   const contents = host.webContents;
   const session = contents.session;
-  const resources = new Set([profile.background.image, ...Object.values(profile.fonts ?? {})]);
+  const resources = new Set([...backgrounds(profile).map(bg => bg.image), ...Object.values(profile.artwork ?? {}), ...Object.values(profile.fonts ?? {})]);
   const origin = new URL(entry).origin;
   const close = () => { if (!host.isDestroyed()) host.destroy(); };
   host.once('closed', () => {

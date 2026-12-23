@@ -1,3 +1,4 @@
+import { backgroundKeys } from './appearance-schema.js';
 import {
   attachMediaAsset,
   removeMediaReferencesForEntity,
@@ -80,26 +81,26 @@ export function changeAppearance(userId: number, command: any): AppearanceSettin
     state.revision++;
     settings.appearance = parseAppearanceSettings(state);
     // Only owned images can become durable appearance assets.
-    const images = state.profiles
-      .filter((p) => p.background.type === 'image' && p.background.image.startsWith('/'))
-      .map((p) => {
-        const asset = getMediaAssetByUrl(p.background.image);
+    const images = state.profiles.flatMap(p => backgroundKeys.map(key => {
+        const bg = p[key];
+        if (bg?.type !== 'image' || !bg.image.startsWith('/')) return null;
+        const asset = getMediaAssetByUrl(bg.image);
         if (!asset || asset.user_id !== userId) {
           if ((command.action === 'save' && p.id === command.profile.id) || p.id === state.activeId)
             throw new Error('appearance_image_not_found');
           return null;
         }
-        return { profile: p, asset };
-      });
+        return { slot: key === 'background' ? p.id : p.id + ':' + key, asset };
+      }));
     oldAssets.push(...removeMediaReferencesForEntity('appearance', userId));
-    for (const { profile, asset } of images.filter(
+    for (const { slot, asset } of images.filter(
       (entry): entry is NonNullable<typeof entry> => entry !== null,
     ))
       attachMediaAsset({
         assetId: asset.id,
         entityType: 'appearance',
         entityId: userId,
-        slot: profile.id,
+        slot,
       });
     db.prepare('UPDATE users SET ui_settings=? WHERE id=?').run(JSON.stringify(settings), userId);
     return state;

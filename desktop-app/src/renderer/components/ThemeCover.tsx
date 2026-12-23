@@ -1,3 +1,4 @@
+import { modeBackground } from '../lib/appearance-schema';
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { coverOptions, warmThemeCovers } from '../lib/theme-thumbnail';
@@ -49,7 +50,7 @@ function CachedCover({ profile, children }: CoverProps) {
   }, []);
   const image = nearby && query.data;
   const [unavailable, setUnavailable] = useState('');
-  const bg = profile.background;
+  const bg = modeBackground(profile, mode);
   if (bg.type === 'video' && unavailable !== bg.image) return <div ref={root} className={s.cover}>
     {nearby && <video src={bg.image} muted playsInline preload="metadata" disablePictureInPicture
       style={{ objectPosition: bg.position }} aria-label={t('appearance.coverAlt', { name: profile.name })}

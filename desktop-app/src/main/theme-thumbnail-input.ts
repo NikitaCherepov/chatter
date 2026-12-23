@@ -1,3 +1,4 @@
+import { modeBackground } from './appearance-schema';
 import type { AppearanceProfile } from './appearance-schema';
 import type { AppearanceProject } from './appearance-project';
 import { isAppearanceAssetURL } from './appearance-project';
@@ -8,7 +9,7 @@ import { demoChat } from './theme-thumbnail-demo';
 export type ThemeThumbnailMode = 'light' | 'dark';
 
 function palettePreview(profile: AppearanceProfile, mode: ThemeThumbnailMode): AppearanceProject {
-  const bg = profile.background;
+  const bg = modeBackground(profile, mode);
   const asset = bg.type === 'image' && isAppearanceAssetURL(bg.image) ? 'assets/background.' + bg.image.split('.').at(-1) : null;
   const assets: Record<string, string> = asset ? { [asset]: bg.image } : {};
   const colors = appearanceColors(profile, mode, () => asset ? '/_asset/' + asset : '', 'body', url => {

@@ -1769,7 +1769,22 @@
 // ====== MESSAGES ======
 .messageViewport {
   display: contents;
-  &:has(> [data-video-wallpaper]) {
+  &:has(> [data-decoration-wallpaper]) {
+    background-image: var(--appearance-chat-background, none);
+    background-position: var(--appearance-chat-position, center);
+    background-repeat: no-repeat;
+    background-size: cover;
+    background-color: var(--appearance-chat-bg-secondary);
+    > .messages { background-image: none; }
+    &:has(> [data-video-wallpaper]) { background-image: none; }
+    > [data-video-wallpaper]::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background-image: var(--appearance-chat-background);
+    }
+  }
+  &:has(> [data-video-wallpaper]), &:has(> [data-decoration-wallpaper]) {
     position: relative;
     isolation: isolate;
     flex: 1;

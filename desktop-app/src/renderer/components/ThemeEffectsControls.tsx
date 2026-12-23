@@ -16,14 +16,16 @@ const controls = [
   ['themeMusicEnabled', 'musicEnabled', 'musicEnabled', 'themeMusicVolume', 'musicVolume'],
 ] as const;
 
-export function ThemeEffectsControls() {
+export function ThemeEffectsControls({ visualOnly = false }: { visualOnly?: boolean } = {}) {
   const { t } = useTranslation(),
     prefs = useSyncExternalStore(subscribeThemeEffects, readThemeEffectsPreferences);
   return (
     <section className={`${rows.group} ${s.section}`}>
-      <h3>{t('themeEffects.title')}</h3>
-      <p className={s.help}>{t('themeEffects.help')}</p>
-      {controls.map(([field, key, label, levelField, levelKey]) => {
+      {!visualOnly && <>
+        <h3>{t('themeEffects.title')}</h3>
+        <p className={s.help}>{t('themeEffects.help')}</p>
+      </>}
+      {controls.slice(0, visualOnly ? 1 : controls.length).map(([field, key, label, levelField, levelKey]) => {
         const enabled = prefs[key];
         const percent = Math.round(prefs[levelKey] * 100);
         return <div key={field} className={s.row}>

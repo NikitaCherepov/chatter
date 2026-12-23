@@ -1,3 +1,6 @@
+import { modeBackground } from '../lib/appearance-schema';
+import { getResolvedTheme } from '../lib/theme';
+import { WallpaperEffects } from './WallpaperEffects';
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { APPEARANCE_STYLE_EVENT, visibleAppearance } from '../lib/appearance-runtime';
 import type { AppearanceProfile } from '../lib/appearance-schema';
@@ -7,11 +10,15 @@ function subscribe(listener: () => void) {
   window.addEventListener(APPEARANCE_STYLE_EVENT, listener);
   return () => window.removeEventListener(APPEARANCE_STYLE_EVENT, listener);
 }
-const background = () => visibleAppearance()?.background;
-
 export function ChatVideoWallpaper() {
-  const active = useSyncExternalStore(subscribe, background);
-  return active?.type === 'video' ? <VideoWallpaper value={active} /> : null;
+  const profile = useSyncExternalStore(subscribe, visibleAppearance);
+  const mode = useSyncExternalStore(subscribe, getResolvedTheme);
+  if (!profile) return null;
+  const bg = modeBackground(profile, mode);
+  return <>
+    {bg.type === 'video' && <VideoWallpaper value={bg} />}
+    {!!profile.effects?.length && <WallpaperEffects profile={profile} mode={mode} />}
+  </>;
 }
 
 export function VideoWallpaper({ value, overlay, onError }: {

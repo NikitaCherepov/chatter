@@ -58,7 +58,22 @@ try {
   assert.throws(() => parseAppearanceProfile({ ...city, background: { ...city.background, image: 'https://example.org/a.mp4' } }));
   const cityZip = cssStore.exportBundle(city.id, { server: { revision: 1 } });
   assert.equal(cssStore.importBundle(cityZip).background.image, image);
-  for (const styles of ['body { color: #fff }', '.composer { position: fixed }', '.composer { background: url(x) }',
+  const secondVideo = Buffer.concat([videoBytes, Buffer.of(1)]);
+  fs.writeFileSync(videoFile, secondVideo);
+  const night = { ...city.background, image: (await cssStore.importVideo(videoFile)).image, dim: .8 };
+  const dual = { ...city, id: 'dual', backgroundLight: city.background, backgroundDark: night,
+    effects: [{ type: 'particles', kind: 'petals', count: 40 }],
+    styles: '@keyframes bloom {from{opacity:0}to{opacity:1}} .message-assistant::after {animation:bloom 5s infinite}',
+    animations: { assistantMessage: { keyframes: 'bloom', mask: { type: 'pixels' } } } };
+  const summary = cssStore.save(dual, false).workspace.profiles.find((item: any) => item.id === dual.id);
+  assert.equal(summary.videoBytes, videoBytes.length + secondVideo.length);
+  const dualBundle = cssStore.exportBundle(dual.id, { server: { revision: 1 } });
+  assert.equal(Object.keys(unzipSync(dualBundle)).filter(k => k.endsWith('.mp4')).length, 2);
+  assert.deepEqual(cssStore.importBundle(dualBundle).backgroundDark, night);
+  assert.throws(() => parseAppearanceProfile({ ...dual, effects: [{ type: 'particles', count: 9000 }] }));
+  assert.throws(() => parseAppearanceProfile({ ...dual, animations: { userMessage: { keyframes: 'missing' } } }));
+  for (const styles of ['.composer::after{background-image:url("assets/../file.png")}',
+    '@keyframes bad{from{position:fixed}to{opacity:0}}', '.message-user::before{content:"fake"}', 'body { color: #fff }', '.composer { position: fixed }', '.composer { background: url(x) }',
     '.composer { background: var(--color) }', '.chat-item { color: #fff !important }', '.chat-item { box-shadow: 0 0 999px black }',
     '@import "x";', '.composer { color: #fff; } .composer, * { color: #fff }',
     '.wallpaper { background-image: linear-gradient(black, url(x)) }',

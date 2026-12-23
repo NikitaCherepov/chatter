@@ -1,5 +1,6 @@
 // Native styles are a small CSS dialect, shared by the library, disk loader and renderer.
 // Only generated selectors and fully matched paint values may reach the stylesheet.
+import { isDecorationPath } from './appearance-effects.js';
 export const APPEARANCE_CSS_BYTES = 32 * 1024;
 export const APPEARANCE_FONTS = [
   'Inter', 'Segoe UI', 'Arial', 'Georgia', 'Verdana', 'Trebuchet MS',
@@ -70,8 +71,68 @@ export function appearanceFontFamily(name: string, fonts?: Record<string, string
   return hash ? 'ChatterFont-' + hash : name;
 }
 
+
+const decorativeParts = new Set(['message-assistant','message-user','composer','chat-header','sidebar','new-chat','tool-call','avatar']);
+function transform(value: string) {
+  const functions = split(value, ' ');
+  return functions.length <= 4 && functions.every(fn => {
+    const [, type, amount] = /^(translate[XY]|rotate|scale)\((-?\d*\.?\d+(?:px|deg)?)\)$/.exec(fn) ?? [];
+    if (!type) return false;
+    if (type === 'scale') return Number(amount) >= .5 && Number(amount) <= 1.5;
+    if (type === 'rotate') return /^-?\d{1,3}(?:\.\d+)?deg$/.test(amount);
+    return pixels(amount, -32, 32);
+  });
+}
+function decorativeProperty(key: string, value: string) {
+  if (key === 'content') return value === '""' || value === "''";
+  if (key === 'position') return value === 'absolute';
+  if (/^(top|left|bottom|right)$/.test(key)) return pixels(value, -48, 96);
+  if (key === 'width' || key === 'height') return pixels(value, 0, 256);
+  if (key === 'opacity') return /^(0?(\.\d+)|0|1(\.0+)?)$/.test(value);
+  if (key === 'transform') return transform(value);
+  if (key === 'pointer-events') return value === 'none';
+  return false;
+}
+type Frame = { offset: number; [prop: string]: string | number };
+function parseFrames(body: string, fail: () => never) {
+  const frames: Frame[] = [];
+  let css = '', paintOnly = true;
+  const pattern = /\s*(from|to|(?:100|\d{1,2})%)\s*\{([^{}]*)\}\s*/gy;
+  let cursor = 0;
+  while (cursor < body.length) {
+    const match = pattern.exec(body);
+    if (!match || frames.length >= 24) return fail();
+    cursor = pattern.lastIndex;
+    const [, stop, block] = match;
+    const offset = stop === 'from' ? 0 : stop === 'to' ? 1 : parseInt(stop) / 100;
+    if (frames.length && offset <= frames[frames.length - 1].offset) return fail();
+    const frame: Frame = { offset };
+    css += stop + '{';
+    for (const raw of block.split(';')) {
+      if (!raw.trim()) continue;
+      const [key, value, extra] = raw.trim().split(/\s*:\s*/);
+      if (!value || value.length > 512 || extra !== undefined) return fail();
+      if (key === 'opacity' || key === 'transform') {
+        paintOnly = false;
+        if (!decorativeProperty(key, value)) return fail();
+      } else if (!/^(color|background-color|box-shadow|text-shadow|border-color)$/.test(key)
+        || !allowed(key, value, '', [])) return fail();
+      frame[key.replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = value;
+      css += key + ':' + value + ';';
+    }
+    css += '}';
+    frames.push(frame);
+  }
+  if (frames.length < 2) return fail();
+  return { frames, css, paintOnly };
+}
+
 function allowed(key: string, value: string, part: string, fonts: string[]) {
   if (part === 'wallpaper') return key === 'background-image' && gradient(value);
+  if (key === 'background-size') return /^(cover|contain|100% 100%|auto)$/.test(value);
+  if (key === 'background-position') return /^(top|center|bottom|left|right)( (top|center|bottom|left|right))?$/.test(value);
+  if (key === 'background-repeat') return /^(no-repeat|repeat|repeat-x|repeat-y)$/.test(value);
+  if (key === 'backdrop-filter') return value === 'none' || /^blur\((?:[0-9]|[12]\d|3[0-2])px\)$/.test(value);
   if (key === 'background' || key === 'background-image')
     return value === 'none' || (key === 'background' && color.test(value)) || gradient(value);
   if (/^(color|background-color|caret-color|border(-(top|right|bottom|left))?-color)$/.test(key))
@@ -102,16 +163,30 @@ function allowed(key: string, value: string, part: string, fonts: string[]) {
   return false;
 }
 
-export function compileAppearanceStyles(source: string, mode: 'light' | 'dark', scope = '[data-chat-view]', fonts?: Record<string, string>) {
+export function compileAppearanceStyles(source: string, mode: 'light' | 'dark', scope = '[data-chat-view]', fonts?: Record<string, string>,
+  resolveArt?: (path: string) => string | undefined) {
   const families = [...APPEARANCE_FONTS, ...Object.keys(fonts ?? {})];
   if (typeof source !== 'string' || source.length > APPEARANCE_CSS_BYTES
     || new TextEncoder().encode(source).length > APPEARANCE_CSS_BYTES) throw Error('appearance_css_limit');
-  const css = source.replace(/\/\*[\s\S]*?\*\//g, match => match.replace(/[^\n]/g, ' '));
+  let css = source.replace(/\/\*[\s\S]*?\*\//g, match => match.replace(/[^\n]/g, ' '));
   const fail = (index: number, message: string): never => {
     const at = css.slice(0, index).split('\n');
     const diagnostic = { file: 'styles.css', line: at.length, column: at[at.length - 1].length + 1, message };
     throw Object.assign(Error('appearance_css_invalid'), { diagnostics: [diagnostic] });
   };
+  const assets = new Set<string>();
+  const keyframes = new Map<string, ReturnType<typeof parseFrames>>();
+  // Parse definitions before references. Preserve source offsets for diagnostics.
+  const framePrefix = 'chatter-' + scope.replace(/[^a-zA-Z0-9_-]/g, '') + '-';
+  let definitions = '';
+  css = css.replace(/@keyframes\s+([a-zA-Z][\w-]{0,47})\s*\{((?:[^{}]|\{[^{}]*\})*)\}/g,
+    (all, name, body, index) => {
+      if (keyframes.has(name) || keyframes.size >= 16) fail(index, 'Duplicate or excessive @keyframes.');
+      const definition = parseFrames(body, () => fail(index, 'Invalid @keyframes ' + name));
+      keyframes.set(name, definition);
+      definitions += '@keyframes ' + framePrefix + name + '{' + definition.css + '}\n';
+      return all.replace(/[^\n]/g, ' ');
+    });
   let start = 0, rules = 0, output = '', overlay = '';
   const bubbleFills = new Map<string, string>();
   while (start < css.length) {
@@ -121,16 +196,21 @@ export function compileAppearanceStyles(source: string, mode: 'light' | 'dark', 
     if (open < 0 || close < open || ++rules > 128) fail(start, 'Expected a flat CSS rule (maximum 128).');
     const selectors = css.slice(start, open).split(',');
     if (selectors.length > 12) fail(start, 'Maximum 12 selectors per rule.');
+    let decoration: boolean | undefined;
     const parts: string[] = [];
     const targets: string[] = [];
     const bubbles: string[] = [], textBlocks: string[] = [];
     for (const selector of selectors) {
       const name = selector.trim();
       const [, variant, parent, part, active, state, child, indicator] =
-        /^(?:\.(light|dark)\s+)?(?:\.(message-assistant|message-user|message-streaming|reasoning|work-log)\s+)?\.([a-z-]+)(\.active)?(:(?:hover|focus-within|focus-visible|disabled))?(?:\s+\.(chat-title|chat-time|chat-action|chat-unread|chat-snippet)|(::before))?$/.exec(name) ?? [];
+        /^(?:\.(light|dark)\s+)?(?:\.(message-assistant|message-user|message-streaming|reasoning|work-log)\s+)?\.([a-z-]+)(\.active)?(:(?:hover|focus-within|focus-visible|disabled))?(?:\s+\.(chat-title|chat-time|chat-action|chat-unread|chat-snippet)|(::before|::after))?$/.exec(name) ?? [];
       if (!part || !APPEARANCE_PARTS.includes(part) || (parent && part !== 'message-link')
-        || (active && part !== 'chat-item') || ((child || indicator) && !active))
+        || (active && part !== 'chat-item') || (child && !active) ||
+        (indicator && !(active && indicator === '::before') && !decorativeParts.has(part)))
         return fail(start, 'Unsupported selector ' + name.slice(0, 80) + '. See docs/appearance.md.');
+      const ornament = !!indicator && !active;
+      if (decoration !== undefined && decoration !== ornament) fail(start, 'Separate decorative selectors.');
+      decoration = ornament;
       if (part === 'wallpaper' && (state || selectors.length > 1))
         fail(start, 'Use .wallpaper alone without a state.');
       parts.push(child || part);
@@ -140,20 +220,47 @@ export function compileAppearanceStyles(source: string, mode: 'light' | 'dark', 
       const suffix = child ? ' [data-appearance-part="' + child + '"]' : indicator || '';
       const container = parent ? scope + ' [data-appearance-part="' + parent + '"]' : scope;
       const selectorTarget = container + ' ' + target + (active ? '[data-appearance-active]' : '') + (state || '') + suffix;
+      if (ornament) {
+        const anchor = selectorTarget.slice(0, -indicator.length);
+        output += ':where(' + anchor + '){position:relative}\n' + selectorTarget
+          + '{content:"";position:absolute;pointer-events:none!important;background-repeat:no-repeat;background-size:contain}\n';
+        targets.push(selectorTarget);
+        continue;
+      }
       targets.push(selectorTarget);
       if (part === 'message-assistant' || part === 'message-user' || part === 'tool-call') bubbles.push(selectorTarget);
       // Keep log colors out of the cards and streaming reply below its summary.
       if (part === 'work-log') textBlocks.push(selectorTarget + ' > details > summary', selectorTarget + ' [data-log-message]');
       if (part === 'reasoning' || part === 'message-streaming' || part === 'tool-call') textBlocks.push(selectorTarget);
     }
-    let declarations = '', transitions = '', offset = open + 1;
+    let declarations = '', transitions = '', blur = '', offset = open + 1;
     for (const raw of css.slice(offset, close).split(';')) {
       const index = offset + raw.search(/\S/);
       offset += raw.length + 1;
       if (!raw.trim()) continue;
       const colon = raw.indexOf(':');
       const key = raw.slice(0, colon).trim(), value = raw.slice(colon + 1).trim().replace(/\s+/g, ' ');
-      if (colon < 1 || !value || value.length > 512 || parts.some(part => !allowed(key, value, part, families)))
+      const url = key === 'background-image' && !parts.includes('wallpaper')
+        ? /^url\((["']?)(assets\/[a-zA-Z0-9_.\/-]+)\1\)$/.exec(value)?.[2] : undefined;
+      if (url && isDecorationPath(url)) {
+        assets.add(url);
+        const resolved = resolveArt?.(url);
+        if (resolved) declarations += 'background-image:url(' + JSON.stringify(resolved) + ')!important;';
+        continue;
+      }
+      if (key === 'animation' && !parts.includes('wallpaper')) {
+        const match = /^([a-zA-Z][\w-]{0,47}) (\d{1,5}(?:\.\d+)?)(ms|s)( (?:linear|ease|ease-in|ease-out|ease-in-out))?( (?:infinite|[1-9]))?( alternate)?$/.exec(value);
+        const definition = match && keyframes.get(match[1]);
+        if (match && definition && (decoration || definition.paintOnly)) {
+          const duration = Number(match[2]) * (match[3] === 's' ? 1000 : 1);
+          if (duration >= 150 && duration <= 60000) {
+            transitions += 'animation:' + framePrefix + value + '!important;animation-play-state:var(--appearance-animation-state,running)!important;';
+            continue;
+          }
+        }
+      }
+      if (colon < 1 || !value || value.length > 512 || !(decoration && decorativeProperty(key, value)) &&
+          parts.some(part => !allowed(key, value, part, families)))
         fail(index, 'Unsupported property or value: ' + raw.trim().slice(0, 100) + '. See docs/appearance.md.');
       // Only replace the tint. The photo URL always comes from the validated theme manifest.
       if (parts[0] === 'wallpaper') {
@@ -172,13 +279,16 @@ export function compileAppearanceStyles(source: string, mode: 'light' | 'dark', 
       const resolved = key === 'font-family' && fonts
         ? JSON.stringify(appearanceFontFamily(value.replace(/^['"]|['"]$/g, ''), fonts)) : value;
       const declaration = key + ':' + resolved + '!important;';
-      if (key === 'transition') transitions += declaration;
+      if (key === 'backdrop-filter') blur += declaration;
+      else if (key === 'transition') transitions += declaration;
       else declarations += declaration;
     }
     if (targets.length && declarations) output += targets.join(',') + '{' + declarations + '}\n';
+    if (targets.length && blur) output += '@media not (prefers-reduced-transparency:reduce){'
+      + targets.join(',') + '{' + blur + '}}\n';
     if (targets.length && transitions) output += '@media (prefers-reduced-motion:no-preference){'
       + targets.join(',') + '{' + transitions + '}}\n';
     start = close + 1;
   }
-  return { css: output, overlay, bubbleFills };
+  return { css: definitions + output, overlay, bubbleFills, assets, keyframes };
 }

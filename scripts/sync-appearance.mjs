@@ -20,7 +20,7 @@ for (const [name, directory] of ['appearance', 'chat-layout'].flatMap(name => [
     }
   } else fs.writeFileSync(file, source);
 }
-for (const name of ['appearance-project.ts', 'appearance-styles.ts']) {
+for (const name of ['appearance-project.ts', 'appearance-styles.ts', 'appearance-effects.ts']) {
   const source = fs.readFileSync(path.join(root, 'shared', name), 'utf8');
   for (const directory of ['backend-api/src/services', 'desktop-app/src/renderer/lib', 'desktop-app/src/main']) {
     const target = path.join(root, directory, name);

@@ -104,6 +104,22 @@ try {
   assert.equal(videoPreview.fonts, undefined);
   assert.equal(videoPreview.background.image, '');
   await a(filmPath, 'DELETE');
+  const seasonal = {
+    'theme.json': strToU8(JSON.stringify({ ...movie, backgroundDark: { ...movie.background, image: 'assets/night.webm' },
+      effects: [{ type: 'particles', image: 'assets/leaf.webp' }], animations: { userMessage: { effect: 'pixels' } } })),
+    'styles.css': strToU8('.message-user::before { background-image: url("assets/leaf.webp"); width: 28px; }'),
+    [fontPath]: fontBytes, 'assets/leaf.webp': cover,
+    'assets/city.mp4': [new Uint8Array(1024), { level: 0 }] as [Uint8Array, { level: 0 }],
+    'assets/night.webm': [new Uint8Array(2048), { level: 0 }] as [Uint8Array, { level: 0 }],
+  };
+  const dayNight = zipSync(seasonal);
+  const dayPath = '/' + (await a('', 'POST', dayNight)).version;
+  await a(dayPath, 'PATCH', true);
+  assert.deepEqual(await b(dayPath), dayNight);
+  await a(dayPath, 'DELETE');
+  await a('', 'POST', zipSync({ ...seasonal, 'assets/other.mp4': [new Uint8Array(512), { level: 0 }] }), 400);
+  const { 'assets/leaf.webp': removed, ...missingLeaf } = seasonal;
+  await a('', 'POST', zipSync(missingLeaf), 400);
   const imageTheme = { ...movie, background: { ...movie.background, type: 'image', image: 'assets/city.webp' } };
   const withImage = {
     'theme.json': strToU8(JSON.stringify(imageTheme)), 'assets/city.webp': cover,

@@ -156,7 +156,7 @@ export function useMessageArrival(
     const tail = count ? messages.findIndex(row => row.id === old.messages[count - 1].id) : -1;
     // The old tail can be acknowledged in the same commit as the first reply.
     const start = tail < 0 ? count : tail + 1;
-    for (const { id } of messages.slice(start)) {
+    for (const { id, role } of messages.slice(start)) {
       const element = arrivalTarget(id, document);
       if (!element) continue;
       const source = origin.current;
@@ -164,7 +164,7 @@ export function useMessageArrival(
         origin.current = null;
         flight.current = animateSend(element, source, scrollRef.current);
       }
-      const animation = source?.id === id && flight.current || animateMessageArrival(element);
+      const animation = source?.id === id && flight.current || animateMessageArrival(element, undefined, role);
       if (id < 0 && animation) pending.current.set(id, animation);
     }
   }, [messages, chatId, ready, scrollRef]);

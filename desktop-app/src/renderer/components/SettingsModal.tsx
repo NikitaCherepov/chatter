@@ -2853,6 +2853,7 @@ export function SettingsModal({
                 ))}
               </section>
 
+              <ThemeEffectsControls visualOnly />
               <AppearancePanel initialDraft={profileDraft?.shell ? undefined : profileDraft}
                 onImportOther={openImportedProfile} onShellPreview={onAppearancePreview} />
             </ThemesPanel>
