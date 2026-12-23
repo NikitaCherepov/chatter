@@ -1,15 +1,26 @@
-import { backdropVariants, modalContentVariants, modalVariants } from '../lib/dialog-motion';
-import React, { useRef, useState } from 'react';
+import { backdropVariants, modalVariants } from '../lib/dialog-motion';
+import React, { useEffect, useRef, useState } from 'react';
 import { motion, useIsPresent } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
-import { prepareAttachmentFiles, ALLOWED_IMAGE_FORMATS, IMAGE_FORMAT_LABELS, ALLOWED_DOC_EXTENSIONS, formatSize, type ImageItem, type DocumentItem } from '../lib/attachment-files';
+import {
+  prepareAttachmentFiles,
+  ALLOWED_IMAGE_FORMATS,
+  IMAGE_FORMAT_LABELS,
+  formatSize,
+  type ImageItem,
+  type DocumentItem,
+} from '../lib/attachment-files';
 export { prepareAttachmentFiles } from '../lib/attachment-files';
 export type { ImageItem, DocumentItem, AttachmentProcessingError } from '../lib/attachment-files';
 import s from './AttachModal.module.scss';
+import { apiFetch } from '../lib/api';
+import { toast } from 'sonner';
 
 type Props = {
   onClose: () => void;
   onAttach: (items: { images: ImageItem[]; documents: DocumentItem[] }) => void;
+  initialFiles?: File[];
+  onBusyChange?: (busy: boolean) => void;
   currentImageCount: number;
   maxImageCount: number;
   currentImageBytes: number;
@@ -23,203 +34,231 @@ export function AttachModal({
   maxImageCount,
   currentImageBytes,
   maxTotalImageBytes,
+  initialFiles,
+  onBusyChange,
 }: Props) {
   const { t } = useTranslation();
   const present = useIsPresent();
-  const [images, setImages] = useState<ImageItem[]>([]);
-  const [documents, setDocuments] = useState<DocumentItem[]>([]);
+  const [files, setFiles] = useState<File[]>(initialFiles ?? []);
+  // AnimatePresence can reuse the exiting dialog when another selection opens immediately.
+  useEffect(() => {
+    if (!present) return;
+    setFiles(initialFiles ?? []);
+    setTtlDays(0);
+    setError('');
+  }, [initialFiles, present]);
+  const [imagePreviews, setImagePreviews] = useState<{ file: File; url: string }[]>([]);
+  useEffect(() => {
+    const previews = files
+      .filter((file) => ALLOWED_IMAGE_FORMATS.includes(file.type))
+      .map((file) => ({ file, url: URL.createObjectURL(file) }));
+    setImagePreviews(previews);
+    return () => previews.forEach((preview) => URL.revokeObjectURL(preview.url));
+  }, [files]);
+  const [ttlDays, setTtlDays] = useState(0);
   const [dragOver, setDragOver] = useState(false);
   const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState<{ file: string; percent: number } | null>(null);
+  const [analysisMiB, setAnalysisMiB] = useState(25);
   const fileInputRef = useRef<HTMLInputElement>(null);
-
-  const totalCount = images.length + documents.length;
-
-  const processFiles = async (files: FileList | File[]) => {
+  const controller = useRef<AbortController | null>(null);
+  const busyListener = useRef(onBusyChange);
+  busyListener.current = onBusyChange;
+  useEffect(() => {
+    busyListener.current?.(busy);
+  }, [busy]);
+  useEffect(() => () => busyListener.current?.(false), []);
+  useEffect(() => {
+    let alive = true;
+    apiFetch<{ config: { analysisMiB: number } }>('/api/v1/storage/limits')
+      .then((value) => {
+        if (alive) setAnalysisMiB(value.config.analysisMiB);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+      controller.current?.abort();
+    };
+  }, []);
+  const addFiles = (selected: FileList | File[]) => {
+    if (!busy) {
+      setFiles((prev) => [...prev, ...Array.from(selected)]);
+      setError('');
+    }
+  };
+  const handleAttach = async () => {
+    if (busy || !files.length) return;
+    const abort = new AbortController();
+    controller.current = abort;
+    setBusy(true);
     setError('');
-    const result = await prepareAttachmentFiles(files, {
-      currentImageCount: currentImageCount + images.length,
-      maxImageCount,
-      currentImageBytes: currentImageBytes + images.reduce((sum, image) => sum + image.size_bytes, 0),
-      maxTotalImageBytes,
-    });
-
-    if (result.images.length > 0) {
-      setImages((prev) => [...prev, ...result.images]);
-    }
-    if (result.documents.length > 0) {
-      setDocuments((prev) => [...prev, ...result.documents]);
-    }
-    if (result.error) {
-      setError(t(result.error.key, result.error.values ?? {}));
-    }
-  };
-
-  const handleDrop = (e: React.DragEvent) => {
-    e.preventDefault();
-    setDragOver(false);
-    if (e.dataTransfer.files.length > 0) {
-      processFiles(e.dataTransfer.files);
-    }
-  };
-
-  const handleDragOver = (e: React.DragEvent) => {
-    e.preventDefault();
-    if (!e.dataTransfer.types.includes('Files')) return;
-    e.dataTransfer.dropEffect = 'copy';
-    setDragOver(true);
-  };
-
-  const handleDragLeave = (e: React.DragEvent) => {
-    e.preventDefault();
-    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    const x = e.clientX;
-    const y = e.clientY;
-    if (x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) {
-      setDragOver(false);
+    try {
+      const result = await prepareAttachmentFiles(files, {
+        currentImageCount,
+        maxImageCount,
+        currentImageBytes,
+        maxTotalImageBytes,
+        ttlDays,
+        signal: abort.signal,
+        onProgress: (file, percent) => setProgress({ file: file.name, percent }),
+      });
+      if (abort.signal.aborted) return;
+      if (result.images.length || result.documents.length) {
+        onAttach(result);
+      } else if (result.error) setError(t(result.error.key, result.error.values ?? {}));
+      if (result.error && (result.images.length || result.documents.length))
+        toast.error(t(result.error.key, result.error.values ?? {}));
+    } catch (e) {
+      if (!abort.signal.aborted) setError(t('attach.error.upload_failed'));
+    } finally {
+      setBusy(false);
+      setProgress(null);
+      controller.current = null;
     }
   };
-
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files.length > 0) {
-      processFiles(e.target.files);
-      e.target.value = '';
-    }
-  };
-
-  const handleRemoveImage = (index: number) => {
-    setImages((prev) => {
-      const removed = prev[index];
-      if (removed) URL.revokeObjectURL(removed.preview);
-      return prev.filter((_, i) => i !== index);
-    });
-    setError('');
-  };
-
-  const handleRemoveDoc = (index: number) => {
-    setDocuments((prev) => prev.filter((_, i) => i !== index));
-    setError('');
-  };
-
-  const handleAttach = () => {
-    if (totalCount > 0) {
-      onAttach({ images, documents });
-    }
-  };
-
-  const acceptAttr = [
-    ...ALLOWED_IMAGE_FORMATS,
-    ...ALLOWED_DOC_EXTENSIONS.map((e) => `.${e}`),
-  ].join(',');
-
   return (
     <motion.div
       className={s.overlay}
       style={{ pointerEvents: present ? undefined : 'none' }}
-      onClick={onClose}
+      onClick={() => {
+        controller.current?.abort();
+        onClose();
+      }}
       variants={backdropVariants}
       initial="hidden"
       animate="visible"
       exit="exit"
     >
-        <motion.div
-          className={s.modal}
-          onClick={(e) => e.stopPropagation()}
-          variants={modalVariants}
-          initial="hidden"
-          animate="visible"
-          exit="exit"
+      <motion.div
+        className={s.modal}
+        onClick={(event) => event.stopPropagation()}
+        variants={modalVariants}
+        initial="hidden"
+        animate="visible"
+        exit="exit"
+      >
+        <button
+          className={s.closeBtn}
+          aria-label={t('common.close')}
+          onClick={() => {
+            controller.current?.abort();
+            onClose();
+          }}
         >
-          <button className={s.closeBtn} aria-label={t('common.close')} onClick={onClose}>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" strokeWidth="2" strokeLinecap="round">
-              <line x1="18" y1="6" x2="6" y2="18" />
-              <line x1="6" y1="6" x2="18" y2="18" />
-            </svg>
-          </button>
-
-          <h2 className={s.title}>{t('attach.title')}</h2>
-
-          <motion.button
-            variants={modalContentVariants}
-            type="button"
-            className={s.dropZone}
-            data-dragging={dragOver}
-            onClick={() => fileInputRef.current?.click()}
-            onDrop={handleDrop}
-            onDragOver={handleDragOver}
-            onDragLeave={handleDragLeave}
+          ×
+        </button>
+        <h2 className={s.title}>{t('attach.title')}</h2>
+        <label className={s.expiry}>
+          {t('attach.expiry')}
+          <select
+            className={s.expiry__select}
+            disabled={busy}
+            value={ttlDays}
+            onChange={(event) => setTtlDays(Number(event.target.value))}
           >
-            <span className={s.dropIcon}>
-              <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48" />
-              </svg>
-            </span>
-            <span className={s.dropText}>{t('attach.drop')}</span>
-            <span className={s.dropHint}>
-              {t('attach.imageHint', {
-                formats: IMAGE_FORMAT_LABELS,
-                size: formatSize(maxTotalImageBytes),
-              })}
-            </span>
-            <span className={s.dropHint}>
-              {t('attach.documentHint')}
-            </span>
-          </motion.button>
-
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept={acceptAttr}
-            multiple
-            style={{ display: 'none' }}
-            onChange={handleFileChange}
-          />
-
-          {error && <p role="alert" className={s.errorText}>{error}</p>}
-
-          {/* Image previews */}
-          {images.length > 0 && (
-            <div className={s.previews}>
-              {images.map((img, i) => (
-                <div key={img.preview} className={s.previewItem}>
-                  <img className={s.previewImg} src={img.preview} alt="" />
-                  <button className={s.previewRemove} onClick={() => handleRemoveImage(i)}>
-                    &times;
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {/* Document list */}
-          {documents.length > 0 && (
-            <div className={s.docsList}>
-              {documents.map((doc, i) => (
-                <div key={`doc-${i}`} className={s.docItem}>
-                  <div className={s.docIcon}>
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-                      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-                      <polyline points="14 2 14 8 20 8" />
-                    </svg>
-                  </div>
-                  <div className={s.docInfo}>
-                    <span className={s.docName}>{doc.filename}</span>
-                    <span className={s.docSize}>{formatSize(doc.size_bytes)}</span>
-                  </div>
-                  <button className={s.docRemove} onClick={() => handleRemoveDoc(i)} title={t('common.delete')}>
-                    &times;
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-
-          <div className={s.footer}>
-            <button className={s.btnCancel} onClick={onClose}>{t('common.cancel')}</button>
-            <button className={s.btnAttach} disabled={totalCount === 0} onClick={handleAttach}>
-              {t('attach.action', { count: totalCount })}
-            </button>
+            {[0, 1, 7, 30].map((days) => (
+              <option key={days} value={days}>
+                {days === 0 ? t('attach.forever') : t('attach.days', { count: days })}
+              </option>
+            ))}
+          </select>
+        </label>
+        <motion.button
+          type="button"
+          className={s.dropZone}
+          data-dragging={dragOver}
+          disabled={busy}
+          onClick={() => fileInputRef.current?.click()}
+          onDragOver={(event) => {
+            event.preventDefault();
+            setDragOver(true);
+          }}
+          onDragLeave={() => setDragOver(false)}
+          onDrop={(event) => {
+            event.preventDefault();
+            setDragOver(false);
+            addFiles(event.dataTransfer.files);
+          }}
+        >
+          <span className={s.dropText}>{t('attach.drop')}</span>
+          <span className={s.dropHint}>
+            {t('attach.imageHint', { formats: IMAGE_FORMAT_LABELS, size: formatSize(maxTotalImageBytes) })}
+          </span>
+          <span className={s.dropHint}>{t('attach.fileHint')}</span>
+        </motion.button>
+        <input
+          ref={fileInputRef}
+          type="file"
+          multiple
+          style={{ display: 'none' }}
+          onChange={(event) => {
+            if (event.target.files) addFiles(event.target.files);
+            event.target.value = '';
+          }}
+        />
+        {error && (
+          <p role="alert" className={s.errorText}>
+            {error}
+          </p>
+        )}
+        {!!imagePreviews.length && (
+          <div className={s.previews}>
+            {imagePreviews.map((preview) => (
+              <div key={preview.url} className={s.previewItem}>
+                <img src={preview.url} className={s.previewImg} alt={preview.file.name} />
+              </div>
+            ))}
           </div>
-        </motion.div>
+        )}
+        {!!files.length && (
+          <div className={s.docsList}>
+            {files.map((file, index) => (
+              <div key={index} className={s.docItem}>
+                <div className={s.docInfo}>
+                  <span className={s.docName}>{file.name}</span>
+                  <span className={s.docSize}>{formatSize(file.size)}</span>
+                  {!ALLOWED_IMAGE_FORMATS.includes(file.type) && file.size > analysisMiB * 1024 * 1024 && (
+                    <span className={s.errorText}>{t('attach.analysisWarning', { size: analysisMiB })}</span>
+                  )}
+                </div>
+                <button
+                  disabled={busy}
+                  className={s.docRemove}
+                  aria-label={t('common.delete')}
+                  onClick={() => setFiles((prev) => prev.filter((_, i) => i !== index))}
+                >
+                  ×
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+        {busy && (
+          <div role="status" className={s.dropHint}>
+            {progress ? `${progress.file} — ${progress.percent}%` : t('attach.preparing')}
+            <progress max={100} value={progress?.percent} style={{ width: '100%' }} />
+          </div>
+        )}
+        <div className={s.footer}>
+          <button
+            className={s.btnCancel}
+            onClick={() => {
+              controller.current?.abort();
+              onClose();
+            }}
+          >
+            {t('common.cancel')}
+          </button>
+          <button
+            className={s.btnAttach}
+            disabled={busy || files.length === 0}
+            onClick={() => void handleAttach()}
+          >
+            {t('attach.action', { count: files.length })}
+          </button>
+        </div>
       </motion.div>
+    </motion.div>
   );
 }

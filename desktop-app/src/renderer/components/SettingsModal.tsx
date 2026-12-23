@@ -81,6 +81,7 @@ const SkillSettings = lazyView(() => import('./SkillSettings').then(m => m.Skill
 const BrowserSettings = lazyView(() => import('./BrowserSettings').then(m => m.BrowserSettings));
 const ServerSettings = lazyView(() => import('./ServerSettings').then(m => m.ServerSettings));
 const RunbookSettings = lazyView(() => import('./RunbookSettings').then(m => m.RunbookSettings));
+const StorageSettings = lazyView(() => import('./StorageSettings').then(m => m.StorageSettings));
 const SshKeySettings = lazyView(() => import('./SshKeySettings').then(m => m.SshKeySettings));
 const SmartHomeSettings = lazyView(() => import('./SmartHomeSettings').then(m => m.SmartHomeSettings));
 const MailSettings = lazyView(() => import('./MailSettings').then(m => m.MailSettings));
@@ -118,6 +119,7 @@ const sectionPreloads: Partial<Record<Section, () => void>> = {
   browser: BrowserSettings.preload,
   servers: ServerSettings.preload,
   runbooks: RunbookSettings.preload,
+  storage: StorageSettings.preload,
   sshkeys: SshKeySettings.preload,
   smart_home: SmartHomeSettings.preload,
   mail: MailSettings.preload,
@@ -143,6 +145,7 @@ type Props = {
   initialAppearanceDraft?: AppearanceProfile;
   onAppearancePreview?: (profile: AppearanceProfile) => void;
   onAccountChanged?: () => void | Promise<void>;
+  onOpenStorageMessage?: (chatId: number, messageId?: number) => void | Promise<void>;
   onChatCreated?: (chatId: number) => void | Promise<void>;
   onAskMcpHelp?: (message: string) => Promise<void>;
   /** Called when the user changed their password or login and server tokens
@@ -255,7 +258,7 @@ function findTtsFallback(models: TtsModel[]): { modelId: string; voiceId: string
 
 export function SettingsModal({
   onClose, chatLayouts, modelCatalog, onEditLayout, initialAppearanceDraft, onAppearancePreview, initialSection, initialTarget, widgetProjectId, layoutProfileId,
-  onAccountChanged, onChatCreated, onAuthInvalidated, onAskMcpHelp,
+  onAccountChanged, onChatCreated, onOpenStorageMessage, onAuthInvalidated, onAskMcpHelp,
 }: Props) {
   const { user, setUser } = useAuth();
   const queryClient = useQueryClient();
@@ -2710,6 +2713,8 @@ export function SettingsModal({
           {section === 'runbooks' && (
             <RunbookSettings isAdmin={user?.is_admin || 0} />
           )}
+
+          {section === 'storage' && <StorageSettings onOpenMessage={onOpenStorageMessage} />}
 
           {section === 'sshkeys' && (
             <SshKeySettings />

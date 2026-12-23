@@ -1659,7 +1659,8 @@ export const injectAttachments = (
         `char_count: ${att.char_count}`,
         `estimated_tokens: ${att.estimated_tokens}`,
         `chunks: ${att.chunk_count}`,
-        'Use read_attachment_file or search_attachment_file to inspect this document.',
+        att.extracted_text ? 'Use read_attachment_file or search_attachment_file to inspect this document.'
+          : 'File shared for download only. No text available. Do not try to open it on the user’s computer.',
         '[/ATTACHED_DOCUMENT]',
       ].join('\n');
     })

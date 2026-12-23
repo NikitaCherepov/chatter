@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState, type ClipboardEvent, type RefObject } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ClipboardEvent, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import type {
@@ -6,13 +6,11 @@ import type {
   AppearancePasteAction,
   AppearanceShellState,
 } from '../../main/appearance-shell-types';
-import type { AuthResponse } from './api';
+import { apiFetch, captureDesktopRequestScope, type AuthResponse } from './api';
 import {
   ALLOWED_DOC_EXTENSIONS,
   ALLOWED_IMAGE_FORMATS,
   MAX_DOC_SIZE,
-  prepareAttachmentFiles,
-  selectedFileMime,
   type ImageItem,
   type DocumentItem,
 } from './attachment-files';
@@ -29,6 +27,10 @@ type Options = {
   setShowAttachModal: (open: boolean) => void;
 };
 
+function discardDocuments(documents: DocumentItem[]) {
+  for (const document of documents) if (document.uploadId) void apiFetch(`/api/v1/storage/uploads/${encodeURIComponent(document.uploadId)}`, { method: 'DELETE' }).catch(() => {});
+}
+
 function releasePreviews(images: ImageItem[]) {
   images.forEach((image) => URL.revokeObjectURL(image.preview));
 }
@@ -44,6 +46,11 @@ export function useChatAttachments({
 }: Options) {
   const { t } = useTranslation();
   const composerBusyRef = useRef(false);
+  const [maxDocumentBytes, setMaxDocumentBytes] = useState(MAX_DOC_SIZE);
+  useEffect(() => {
+    const current = captureDesktopRequestScope();
+    apiFetch<{ config: { fileMiB: number } }>('/api/v1/storage/limits', {}, current).then(value => setMaxDocumentBytes(value.config.fileMiB * 1024 * 1024)).catch(() => {});
+  }, [user?.id]);
   const [attachedImages, setAttachedImages] = useDesktopChatValue<ImageItem[]>(
     desktopView,
     'images',
@@ -55,10 +62,11 @@ export function useChatAttachments({
     desktopView,
     'documents',
     () => [],
-    undefined,
+    discardDocuments,
     true,
   );
   const [preparingAttachments, setPreparingAttachments] = useState(false);
+  const [initialFiles, setInitialFiles] = useDesktopChatValue<File[]>(desktopView, 'attachment-selection', () => [], undefined, true);
   const [attachmentError, setAttachmentError] = useDesktopChatValue<string | null>(
     desktopView,
     'attachment-error',
@@ -119,10 +127,10 @@ export function useChatAttachments({
 
     return {
       images: attachedImages.length
-        ? attachedImages.map(({ base64, mime_type }) => ({ base64, mime_type }))
+        ? attachedImages.map(({ base64, mime_type, ttlDays }) => ({ base64, mime_type, ttlDays: ttlDays ?? 0 }))
         : undefined,
       documents: attachedDocuments.length
-        ? attachedDocuments.map(({ base64, filename }) => ({ base64, filename }))
+        ? attachedDocuments.map(({ base64, uploadId, filename }) => uploadId ? ({ uploadId, filename }) : ({ base64, filename }))
         : undefined,
     };
   }, [attachedImages, attachedDocuments, attachedImageBytes, maxImageBytes, maxImageCount, t]);
@@ -155,122 +163,26 @@ export function useChatAttachments({
   const handleAttachFromModal = useCallback(
     (items: Attachments) => {
       appendAttachments(items);
+      setInitialFiles([]);
       setShowAttachModal(false);
     },
     [appendAttachments, setShowAttachModal],
   );
 
   const handleDroppedFiles = useCallback(
-    async (files: FileList) => {
-      if (attachmentsBlocked || files.length === 0) return;
-      const origin = desktopView.capture();
-      const result = await prepareAttachmentFiles(files, imageLimits);
-      // Drop targets the original retained draft, even if the user has switched chats.
-      if (!origin.current()) {
-        releasePreviews(result.images);
-        return;
-      }
-      appendAttachments(result);
-      if (result.error) toast.error(t(result.error.key, result.error.values ?? {}));
-    },
-    [attachmentsBlocked, desktopView.capture, imageLimits, appendAttachments, t],
+    (files: FileList) => {
+      if (attachmentsBlocked || !files.length) return;
+      setInitialFiles(Array.from(files));
+      setShowAttachModal(true);
+    }, [attachmentsBlocked, setShowAttachModal],
   );
 
   const chooseComposerAttachments = useCallback(
     async (pastedFiles?: File[] | AppearancePasteAction['files']) => {
-      const origin = composerContextRef.current;
-      if (
-        (!pastedFiles && !origin.chatId) ||
-        origin.attachmentsBlocked ||
-        composerBusyRef.current ||
-        !composerMountedRef.current
-      )
-        return;
-      // The epoch also catches A -> B -> A while the picker or an image decoder is open.
-      const current = () => {
-        const latest = composerContextRef.current;
-        return latest.epoch === origin.epoch &&
-          latest.chatId === origin.chatId &&
-          !latest.attachmentsBlocked &&
-          composerMountedRef.current
-          ? latest
-          : null;
-      };
-      composerBusyRef.current = true;
-      setPreparingAttachments(true);
-      setAttachmentError(null);
-      let selectionId: string | undefined;
-      const images: ImageItem[] = [],
-        documents: DocumentItem[] = [];
-      let committed = false;
-      try {
-        const selection = pastedFiles
-          ? {
-              canceled: false,
-              selectionId: undefined,
-              files: pastedFiles.map((file, index) => ({
-                index,
-                name: file.name,
-                size: file instanceof File ? file.size : (file.bytes?.byteLength ?? 0),
-              })),
-            }
-          : await window.electronAPI.pickAttachmentFiles();
-        selectionId = selection.selectionId;
-        if (selection.canceled || (!pastedFiles && !selectionId)) return;
-        for (const selected of selection.files) {
-          const context = current();
-          if (!context) break;
-          try {
-            if (
-              selected.size > MAX_DOC_SIZE &&
-              ALLOWED_DOC_EXTENSIONS.includes(selected.name.split('.').pop()?.toLowerCase() ?? '')
-            ) {
-              setAttachmentError(t('attach.error.documentTooLarge', { name: selected.name }));
-              continue;
-            }
-            const pasted = pastedFiles?.[selected.index];
-            if (selected.size > 50 * 1024 * 1024) throw new Error('attachment_source_too_large');
-            const bytes = pasted
-              ? pasted instanceof File
-                ? await pasted.arrayBuffer()
-                : pasted.bytes
-              : await window.electronAPI.readPickedAttachment(selectionId!, selected.index);
-            if (bytes === null) throw new Error('attachment_read_failed');
-            if (!current()) break;
-            const file = new File([bytes], selected.name, {
-              type: pasted?.type || selectedFileMime(selected.name),
-            });
-            const prepared = await prepareAttachmentFiles([file], {
-              currentImageCount: context.images.length + images.length,
-              maxImageCount: context.maxImageCount,
-              currentImageBytes:
-                context.images.reduce((sum, image) => sum + image.size_bytes, 0) +
-                images.reduce((sum, image) => sum + image.size_bytes, 0),
-              maxTotalImageBytes: context.maxImageBytes,
-            });
-            images.push(...prepared.images);
-            documents.push(...prepared.documents);
-            if (prepared.error && current())
-              setAttachmentError(t(prepared.error.key, prepared.error.values ?? {}));
-          } catch {
-            if (current()) setAttachmentError(t('attach.error.read', { name: selected.name }));
-          }
-        }
-        if (current()) {
-          handleAttachFromModal({ images, documents });
-          committed = true;
-        }
-      } catch {
-        if (current()) setAttachmentError(t('attach.error.read', { name: '' }));
-      } finally {
-        if (!committed) for (const image of images) URL.revokeObjectURL(image.preview);
-        if (selectionId)
-          await window.electronAPI.releasePickedAttachments(selectionId).catch(() => {});
-        composerBusyRef.current = false;
-        if (composerMountedRef.current) setPreparingAttachments(false);
-      }
-    },
-    [composerBusyRef, composerMountedRef, handleAttachFromModal, t, setAttachmentError],
+      if (composerContextRef.current.attachmentsBlocked || !composerMountedRef.current) return;
+      setInitialFiles((pastedFiles ?? []).flatMap(file => file instanceof File ? [file] : file.bytes ? [new File([file.bytes], file.name, { type: file.type })] : []));
+      setShowAttachModal(true);
+    }, [composerMountedRef, setShowAttachModal],
   );
 
   const handlePaste = useCallback(
@@ -325,7 +237,7 @@ export function useChatAttachments({
       limits: {
         maxImageCount,
         maxImageBytes,
-        maxDocumentBytes: MAX_DOC_SIZE,
+        maxDocumentBytes,
         imageFormats: ALLOWED_IMAGE_FORMATS,
         documentExtensions: ALLOWED_DOC_EXTENSIONS,
       },
@@ -338,6 +250,7 @@ export function useChatAttachments({
       maxImageCount,
       maxImageBytes,
       pendingAttachmentId,
+      maxDocumentBytes,
     ],
   );
 
@@ -347,11 +260,11 @@ export function useChatAttachments({
       return;
     }
     removeImages((image) => action.action === 'clear' || pendingAttachmentId(image) === action.id);
-    setAttachedDocuments((files) =>
-      action.action === 'clear'
-        ? []
-        : files.filter((file) => pendingAttachmentId(file) !== action.id),
-    );
+    setAttachedDocuments((files) => {
+      const removed = files.filter(file => action.action === 'clear' || pendingAttachmentId(file) === action.id);
+      discardDocuments(removed);
+      return files.filter(file => !removed.includes(file));
+    });
     setAttachmentError(null);
   }
 
@@ -382,10 +295,10 @@ export function useChatAttachments({
       onRemoveImage: (index: number) => removeImages((_, i) => i === index),
       onClearImages: () => removeImages(() => true),
       onRemoveDocument: (index: number) =>
-        setAttachedDocuments((files) => files.filter((_, i) => i !== index)),
-      onClearDocuments: () => setAttachedDocuments([]),
+        setAttachedDocuments((files) => { discardDocuments(files.filter((_, i) => i === index)); return files.filter((_, i) => i !== index); }),
+      onClearDocuments: () => { discardDocuments(attachedDocuments); setAttachedDocuments([]); },
     },
-    modal: { ...imageLimits, onAttach: handleAttachFromModal },
+    modal: { ...imageLimits, initialFiles, onClose: () => { setInitialFiles([]); setShowAttachModal(false); }, onBusyChange: (busy: boolean) => { composerBusyRef.current = busy; setPreparingAttachments(busy); }, onAttach: handleAttachFromModal },
     shellComposer,
     handleComposerAction,
     chooseComposerAttachments,

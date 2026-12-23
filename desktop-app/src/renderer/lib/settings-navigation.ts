@@ -14,6 +14,7 @@ export type SettingsSection =
   | 'app'
   | 'chatLayout'
   | 'admin'
+  | 'storage'
   | 'limits'
   | 'billing'
   | 'macros'
@@ -37,7 +38,7 @@ export type SettingsSection =
   | 'about';
 
 export const SETTINGS_GROUPS: { id: string; sections: SettingsSection[] }[] = [
-  { id: 'profile', sections: ['account', 'personas', 'memory', 'connections', 'limits'] },
+  { id: 'profile', sections: ['account', 'personas', 'memory', 'connections', 'limits', 'storage'] },
   { id: 'ai', sections: ['models', 'agents', 'agentSessions', 'prompt', 'voice', 'intuition', 'restrictions'] },
   {
     id: 'automation',

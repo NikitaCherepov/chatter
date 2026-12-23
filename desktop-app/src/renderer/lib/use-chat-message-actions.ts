@@ -331,12 +331,12 @@ export function useChatMessageActions({
   );
 
   const handleDownloadImage = useCallback(
-    async (src: string) => {
+    async (src: string, fileName?: string) => {
       try {
-        if (await saveImageFile(src)) toast.success(t('chat.toasts.imageSaved'));
+        if (await saveImageFile(src, fileName)) toast.success(t(fileName ? 'chat.toasts.fileSaved' : 'chat.toasts.imageSaved'));
       } catch (err) {
-        console.error('Failed to download image:', err);
-        toast.error(t('chat.toasts.imageSaveFailed'));
+        console.error('Failed to download file:', err);
+        toast.error(t(fileName ? 'chat.toasts.fileSaveFailed' : 'chat.toasts.imageSaveFailed'));
       }
     },
     [t],

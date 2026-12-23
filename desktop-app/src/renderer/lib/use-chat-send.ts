@@ -1,4 +1,5 @@
-import { useCallback, useMemo, useState, type RefObject } from 'react';
+import { storageAttachmentErrorCodes } from './attachment-upload';
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { toast } from 'sonner';
 import type { TFunction } from 'i18next';
 import { getAvatarManifest, type SetDisplayStatePayload } from '../components/PixelAvatar';
@@ -93,6 +94,18 @@ export function useChatSend({
     composerBusyRef,
   } = attachments;
   const typingIdentity = roomCreated ? null : expectedTypingIdentity;
+  const pendingDrafts = useRef(new Map<number, () => void>());
+  useEffect(() => api.subscribeRoomEvents(event => {
+    if (event.type === 'chat_user_message_saved' || event.type === 'room_user_message') {
+      if (event.sender_user_id && event.sender_user_id !== userId) return;
+      if (!event.view_id || event.view_id === viewId) pendingDrafts.current.delete(event.chat_id);
+    } else if (event.type === 'chat_agent_error' && storageAttachmentErrorCodes.includes(event.error)) {
+      if (event.view_id && event.view_id !== viewId) return;
+      pendingDrafts.current.get(event.chat_id)?.();
+      pendingDrafts.current.delete(event.chat_id);
+    }
+  }), [viewId, userId]);
+
 
   const handleSend = useCallback(
     async (
@@ -128,6 +141,16 @@ export function useChatSend({
             : textareaRef.current;
         captureSendOrigin(tempUserId, source);
       }
+      const restoreDraft = () => {
+        if (keepDraft) return;
+        inputDraft.set(previous => previous.trim() ? previous : input);
+        setAttachedImages(previous => [...attachedImages.filter(item => !previous.includes(item)), ...previous]);
+        setAttachedDocuments(previous => [...attachedDocuments.filter(item => !previous.includes(item)), ...previous]);
+      };
+      if (!keepDraft && (hasImages || hasDocuments)) pendingDrafts.current.set(viewChatId, () => {
+        restoreDraft();
+        if (reconcileSend(viewChatId, tempUserId)) rollbackActivity(viewChatId);
+      });
       if (!keepDraft) {
         inputDraft.set('');
         setAttachedImages([]);
@@ -168,6 +191,7 @@ export function useChatSend({
         cancelVoiceReply(viewChatId);
         voiceRequests.current.set(viewChatId, { id: voiceRequestId, completed: new Set() });
       }
+      let storageError: string | undefined;
       const delivered = await api
         .sendChatTrigger({
           viewId,
@@ -184,13 +208,18 @@ export function useChatSend({
           dice_mode: diceMode,
           userOnly: roomCreated,
         })
-        .catch(() => false);
+        .catch(error => {
+          if (error instanceof api.ApiError && storageAttachmentErrorCodes.includes(error.code)) storageError = error.code;
+          return false;
+        });
       if (!delivered) {
+        restoreDraft();
+        pendingDrafts.current.delete(viewChatId);
         if (voiceRequestId && voiceRequests.current.get(viewChatId)?.id === voiceRequestId)
           cancelVoiceReply(viewChatId);
         if (reconcileSend(viewChatId, tempUserId)) {
           rollbackActivity(viewChatId);
-          toast.error(t('chat.connectionLostBeforeSend'));
+          toast.error(t(storageError ? `attach.error.${storageError}` : 'chat.connectionLostBeforeSend'));
         }
         return false;
       }

@@ -5,7 +5,7 @@ import { motion } from 'framer-motion';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import type { MessageAttachment } from '../lib/api';
 import {
-  isPdfAttachment, isDocxAttachment, isSpreadsheetAttachment,
+  ATTACHMENT_PREVIEW_MAX_BYTES, isPdfAttachment, isDocxAttachment, isSpreadsheetAttachment,
   formatTextAttachment, loadAttachmentBytes, readAttachmentPreview,
 } from '../lib/attachment-preview';
 import { MarkdownRenderer } from './MarkdownRenderer';
@@ -201,7 +201,9 @@ export function AttachmentViewerModal({ attachment, src, onClose, onDownload }: 
           </div>
         </div>
         <div className={s.documentViewerBody}>
-          {src && isPdfAttachment(attachment) ? (
+          {attachment.size_bytes > ATTACHMENT_PREVIEW_MAX_BYTES ? (
+            <div className={s.documentViewerEmpty}>{t('chat.attachmentPreview.unavailable')}</div>
+          ) : src && isPdfAttachment(attachment) ? (
             <PdfAttachmentPreview attachment={attachment} src={src} />
           ) : src && isDocxAttachment(attachment) ? (
             <DocxAttachmentPreview attachment={attachment} src={src} />

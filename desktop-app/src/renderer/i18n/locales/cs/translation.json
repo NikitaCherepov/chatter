@@ -770,8 +770,19 @@
       "read": "Nelze přečíst: {{name}}",
       "unsupported": "Nepodporovaný formát: {{name}}",
       "imageTotalTooLarge": "Připravené obrázky překračují celkový limit {{size}}",
-      "imagePrepare": "Nelze připravit obrázek: {{name}}"
-    }
+      "imagePrepare": "Nelze připravit obrázek: {{name}}",
+      "file_too_large": "Soubor překračuje limit nahrávání serveru.",
+      "user_storage_full": "Vaše úložiště je plné. Smažte soubory v nastavení úložiště.",
+      "server_storage_full": "Úložiště serveru je plné.",
+      "upload_expired": "Platnost nahraného souboru vypršela. Přiložte jej znovu.",
+      "upload_failed": "Nahrávání souboru selhalo. Zkuste to znovu."
+    },
+    "expiry": "Uchovávat soubory",
+    "forever": "Trvale",
+    "days": "{{count}} dní",
+    "fileHint": "Dokumenty, archivy ZIP a další soubory",
+    "analysisWarning": "Nad {{size}} MB: soubor se uloží a lze jej stáhnout, ale AI jej neanalyzuje.",
+    "preparing": "Příprava souborů…"
   },
   "settings": {
     "navigation": {
@@ -821,7 +832,8 @@
       "autoConfirmation": "Automatické potvrzení",
       "intuition": "Intuice",
       "widgets": "Widgety",
-      "skills": "Dovednosti"
+      "skills": "Dovednosti",
+      "storage": "Úložiště"
     },
     "browser": {
       "help": "Vyberte, které akce AI v prohlížeči vyžadují vaše potvrzení. Ruční akce nejsou ovlivněny.",
@@ -2631,7 +2643,20 @@
       }
     },
     "tour": {
-      "practice": {"start":"Vyzkoušet","move":"Přetáhněte chat za tečky ke zvýrazněnému okraji.","add":"Vyberte jiný chat pomocí + nebo ze seznamu.","resize":"Posuňte dělicí čáru.","detach":"Klikněte na ↗ vedle názvu chatu.","dock":"V novém okně klikněte na ikonu vlevo od názvu a vraťte chat zpět.","success":"Hotovo! Které rozložení chcete?","open":"Otevřete nebo vytvořte chat.","keep":"Toto","restore":"Předchozí","browser":"Otevřete prohlížeč v nástrojích.","placeBrowser":"Přetáhněte prohlížeč za tečky u názvu k okraji chatu."},
+      "practice": {
+        "start": "Vyzkoušet",
+        "move": "Přetáhněte chat za tečky ke zvýrazněnému okraji.",
+        "add": "Vyberte jiný chat pomocí + nebo ze seznamu.",
+        "resize": "Posuňte dělicí čáru.",
+        "detach": "Klikněte na ↗ vedle názvu chatu.",
+        "dock": "V novém okně klikněte na ikonu vlevo od názvu a vraťte chat zpět.",
+        "success": "Hotovo! Které rozložení chcete?",
+        "open": "Otevřete nebo vytvořte chat.",
+        "keep": "Toto",
+        "restore": "Předchozí",
+        "browser": "Otevřete prohlížeč v nástrojích.",
+        "placeBrowser": "Přetáhněte prohlížeč za tečky u názvu k okraji chatu."
+      },
       "replay": "Projít celou prohlídku",
       "rooms": "Místnosti",
       "examples": {
@@ -3923,5 +3948,28 @@
     "enableHint": "Stahování knihoven je vypnuté. Pokud tento projekt ještě nebyl na tomto zařízení připraven, zapněte v nastavení Shells možnost „Povolit stahování dalších knihoven“.",
     "allow": "Povolit stahování dalších knihoven",
     "help": "Motivy a widgety mohou používat další knihovny prohlížeče z npm. Chatter je před náhledem připraví a uloží do mezipaměti. Vestavěné knihovny jsou vždy dostupné. Vypnutím této možnosti zůstanou již připravené projekty funkční."
+  },
+  "storage": {
+    "description": "Soubory uložené v chatech. Smazáním uvolníte místo na serveru.",
+    "refresh": "Obnovit",
+    "loadFailed": "Úložiště se nepodařilo načíst. Zkuste to znovu.",
+    "deleteFailed": "Soubor se nepodařilo smazat.",
+    "used": "Využito {{used}} z {{limit}}",
+    "unlimited": "neomezeně",
+    "usage": "Využití úložiště",
+    "warning": "Úložiště je zaplněno z více než 90 %. Smažte nepotřebné soubory.",
+    "fileLimits": "Maximální velikost: {{fileMiB}} MiB. Analýza obsahu: do {{analysisMiB}} MiB.",
+    "largest": "Soubory podle velikosti",
+    "empty": "Zatím žádné uložené soubory.",
+    "expires": "Automatické smazání: {{date}}",
+    "openMessage": "Přejít na zprávu",
+    "deleteTitle": "Smazat soubor?",
+    "deleteText": "Soubor „{{name}}“ bude smazán ze serveru a nebude dostupný ve zprávách.",
+    "kinds": {
+      "document": "Dokumenty",
+      "image": "Obrázky",
+      "audio": "Zvuk",
+      "video": "Video"
+    }
   }
 }

@@ -770,8 +770,19 @@
       "read": "Impossibile leggere: {{name}}",
       "unsupported": "Formato non supportato: {{name}}",
       "imageTotalTooLarge": "Le immagini preparate superano il limite totale di {{size}}",
-      "imagePrepare": "Impossibile preparare l'immagine: {{name}}"
-    }
+      "imagePrepare": "Impossibile preparare l'immagine: {{name}}",
+      "file_too_large": "Il file supera il limite di caricamento del server.",
+      "user_storage_full": "Il tuo spazio di archiviazione è pieno. Elimina dei file nelle impostazioni di archiviazione.",
+      "server_storage_full": "Lo spazio di archiviazione del server è pieno.",
+      "upload_expired": "Il file caricato è scaduto. Allegalo di nuovo.",
+      "upload_failed": "Caricamento del file non riuscito. Riprova."
+    },
+    "expiry": "Conserva i file",
+    "forever": "Per sempre",
+    "days": "{{count}} giorni",
+    "fileHint": "Documenti, archivi ZIP e altri file",
+    "analysisWarning": "Oltre {{size}} MB: salvato e scaricabile, ma non analizzato dall’IA.",
+    "preparing": "Preparazione dei file…"
   },
   "settings": {
     "navigation": {
@@ -821,7 +832,8 @@
       "autoConfirmation": "Conferma automatica",
       "intuition": "Intuito",
       "widgets": "Widget",
-      "skills": "Competenze"
+      "skills": "Competenze",
+      "storage": "Archiviazione"
     },
     "browser": {
       "help": "Scegli quali azioni del browser eseguite dall’IA richiedono la tua approvazione. Le azioni manuali non vengono modificate.",
@@ -2631,7 +2643,20 @@
       }
     },
     "tour": {
-      "practice": {"start":"Prova","move":"Trascina la chat dai puntini al bordo evidenziato.","add":"Scegli un’altra chat con + o dalla lista.","resize":"Sposta il divisore.","detach":"Premi ↗ accanto al titolo di una chat.","dock":"Nella nuova finestra premi l’icona a sinistra del titolo per riagganciare la chat.","success":"Fatto! Quale disposizione vuoi tenere?","open":"Apri o crea una chat.","keep":"Questa","restore":"La precedente","browser":"Apri il browser dagli strumenti.","placeBrowser":"Trascina il browser dai puntini accanto al titolo al bordo della chat."},
+      "practice": {
+        "start": "Prova",
+        "move": "Trascina la chat dai puntini al bordo evidenziato.",
+        "add": "Scegli un’altra chat con + o dalla lista.",
+        "resize": "Sposta il divisore.",
+        "detach": "Premi ↗ accanto al titolo di una chat.",
+        "dock": "Nella nuova finestra premi l’icona a sinistra del titolo per riagganciare la chat.",
+        "success": "Fatto! Quale disposizione vuoi tenere?",
+        "open": "Apri o crea una chat.",
+        "keep": "Questa",
+        "restore": "La precedente",
+        "browser": "Apri il browser dagli strumenti.",
+        "placeBrowser": "Trascina il browser dai puntini accanto al titolo al bordo della chat."
+      },
       "replay": "Fai il tour completo",
       "rooms": "Stanze",
       "examples": {
@@ -3923,5 +3948,28 @@
     "enableHint": "I download delle librerie sono disattivati. Se questo progetto non è ancora stato preparato su questo dispositivo, attiva “Consenti download di librerie aggiuntive” nelle impostazioni di Shells.",
     "allow": "Consenti download di librerie aggiuntive",
     "help": "Temi e widget possono usare librerie browser aggiuntive da npm. Chatter le prepara e le memorizza nella cache prima dell'anteprima. Le librerie integrate sono sempre disponibili. Disattivando questa opzione, i progetti già preparati continuano a funzionare."
+  },
+  "storage": {
+    "description": "File salvati nelle tue chat. Eliminali per liberare spazio sul server.",
+    "refresh": "Aggiorna",
+    "loadFailed": "Impossibile caricare lo spazio di archiviazione. Riprova.",
+    "deleteFailed": "Impossibile eliminare il file.",
+    "used": "{{used}} utilizzati su {{limit}}",
+    "unlimited": "illimitato",
+    "usage": "Utilizzo dello spazio",
+    "warning": "Lo spazio è occupato per oltre il 90 %. Elimina i file inutili.",
+    "fileLimits": "Dimensione massima: {{fileMiB}} MiB. Analisi del contenuto: fino a {{analysisMiB}} MiB.",
+    "largest": "File per dimensione",
+    "empty": "Nessun file salvato.",
+    "expires": "Eliminazione automatica: {{date}}",
+    "openMessage": "Vai al messaggio",
+    "deleteTitle": "Eliminare il file?",
+    "deleteText": "«{{name}}» verrà eliminato dal server e non sarà più disponibile nei messaggi.",
+    "kinds": {
+      "document": "Documenti",
+      "image": "Immagini",
+      "audio": "Audio",
+      "video": "Video"
+    }
   }
 }

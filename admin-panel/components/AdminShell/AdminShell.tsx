@@ -21,6 +21,7 @@ export type AdminSection =
   | 'services'
   | 'system'
   | 'backups'
+  | 'storage'
   | 'logs'
   | 'security'
   | 'settings';
@@ -69,6 +70,7 @@ export function AdminShell({
 
   const secondaryItems: NavItem[] = [
     { id: 'system', label: t('nav.system'), icon: 'system' },
+    { id: 'storage', label: t('storage.title'), icon: 'backups' },
     { id: 'backups', label: t('nav.backups'), icon: 'backups' },
     { id: 'logs', label: t('nav.logs'), icon: 'logs' },
     { id: 'security', label: t('nav.security'), icon: 'security' },
@@ -88,6 +90,7 @@ export function AdminShell({
     integrations: [t('nav.integrationsTitle'), t('nav.integrationsDesc')],
     services: [t('nav.servicesTitle'), t('nav.servicesDesc')],
     system: [t('nav.systemTitle'), t('nav.systemDesc')],
+    storage: [t('storage.title'), t('storage.description')],
     backups: [t('nav.backupsTitle'), t('nav.backupsDesc')],
     logs: [t('nav.logsTitle'), t('nav.logsDesc')],
     security: [t('nav.securityTitle'), t('nav.securityDesc')],

@@ -290,8 +290,19 @@
       "read": "No se pudo leer: {{name}}",
       "unsupported": "Formato no compatible: {{name}}",
       "imageTotalTooLarge": "Las imágenes preparadas superan el límite total de {{size}}",
-      "imagePrepare": "No se pudo preparar la imagen: {{name}}"
-    }
+      "imagePrepare": "No se pudo preparar la imagen: {{name}}",
+      "file_too_large": "El archivo supera el límite de carga del servidor.",
+      "user_storage_full": "Tu almacenamiento está lleno. Elimina archivos en los ajustes de almacenamiento.",
+      "server_storage_full": "El almacenamiento del servidor está lleno.",
+      "upload_expired": "El archivo cargado ha caducado. Adjúntalo de nuevo.",
+      "upload_failed": "No se pudo cargar el archivo. Inténtalo de nuevo."
+    },
+    "expiry": "Conservar archivos",
+    "forever": "Para siempre",
+    "days": "{{count}} días",
+    "fileHint": "Documentos, archivos ZIP y otros archivos",
+    "analysisWarning": "Más de {{size}} MB: se guarda y puede descargarse, pero la IA no lo analiza.",
+    "preparing": "Preparando archivos…"
   },
   "settings": {
     "navigation": {
@@ -341,7 +352,8 @@
       "autoConfirmation": "Confirmación automática",
       "intuition": "Intuición",
       "widgets": "Widgets",
-      "skills": "Habilidades"
+      "skills": "Habilidades",
+      "storage": "Almacenamiento"
     },
     "browser": {
       "help": "Elige qué acciones del navegador realizadas por la IA requieren tu aprobación. Las acciones manuales no se ven afectadas.",
@@ -2622,7 +2634,20 @@
       }
     },
     "tour": {
-      "practice": {"start":"Probar","move":"Arrastra el chat desde los puntos al borde marcado.","add":"Elige otro chat con + o en la lista.","resize":"Mueve el separador.","detach":"Pulsa ↗ junto al título de un chat.","dock":"En la nueva ventana pulsa el icono a la izquierda del título para acoplar el chat.","success":"¡Listo! ¿Qué diseño prefieres?","open":"Abre o crea un chat.","keep":"Este","restore":"El anterior","browser":"Abre el navegador en las herramientas.","placeBrowser":"Arrastra el navegador desde los puntos junto al título hasta el borde del chat."},
+      "practice": {
+        "start": "Probar",
+        "move": "Arrastra el chat desde los puntos al borde marcado.",
+        "add": "Elige otro chat con + o en la lista.",
+        "resize": "Mueve el separador.",
+        "detach": "Pulsa ↗ junto al título de un chat.",
+        "dock": "En la nueva ventana pulsa el icono a la izquierda del título para acoplar el chat.",
+        "success": "¡Listo! ¿Qué diseño prefieres?",
+        "open": "Abre o crea un chat.",
+        "keep": "Este",
+        "restore": "El anterior",
+        "browser": "Abre el navegador en las herramientas.",
+        "placeBrowser": "Arrastra el navegador desde los puntos junto al título hasta el borde del chat."
+      },
       "replay": "Hacer el recorrido completo",
       "rooms": "Habitaciones",
       "examples": {
@@ -3914,5 +3939,28 @@
     "enableHint": "Las descargas de bibliotecas están desactivadas. Si este proyecto aún no se ha preparado en este dispositivo, activa “Permitir la descarga de bibliotecas adicionales” en la configuración de Shells.",
     "allow": "Permitir la descarga de bibliotecas adicionales",
     "help": "Los temas y widgets pueden usar bibliotecas adicionales del navegador desde npm. Chatter las prepara y almacena en caché antes de mostrar la vista previa. Las bibliotecas integradas siempre están disponibles. Si desactivas esta opción, los proyectos ya preparados seguirán funcionando."
+  },
+  "storage": {
+    "description": "Archivos guardados en tus chats. Elimínalos para liberar espacio en el servidor.",
+    "refresh": "Actualizar",
+    "loadFailed": "No se pudo cargar el almacenamiento. Inténtalo de nuevo.",
+    "deleteFailed": "No se pudo eliminar el archivo.",
+    "used": "{{used}} usados de {{limit}}",
+    "unlimited": "ilimitado",
+    "usage": "Uso del almacenamiento",
+    "warning": "El almacenamiento supera el 90 %. Elimina archivos innecesarios.",
+    "fileLimits": "Tamaño máximo: {{fileMiB}} MiB. Análisis del contenido: hasta {{analysisMiB}} MiB.",
+    "largest": "Archivos por tamaño",
+    "empty": "Todavía no hay archivos guardados.",
+    "expires": "Eliminación automática: {{date}}",
+    "openMessage": "Ir al mensaje",
+    "deleteTitle": "¿Eliminar archivo?",
+    "deleteText": "«{{name}}» se eliminará del servidor y dejará de estar disponible en los mensajes.",
+    "kinds": {
+      "document": "Documentos",
+      "image": "Imágenes",
+      "audio": "Audio",
+      "video": "Vídeos"
+    }
   }
 }

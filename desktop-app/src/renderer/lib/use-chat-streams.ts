@@ -1,3 +1,4 @@
+import { storageAttachmentErrorCodes } from './attachment-upload';
 import { useCallback, useEffect, useEffectEvent, type RefObject } from 'react';
 import { toast } from 'sonner';
 import type { TFunction } from 'i18next';
@@ -341,6 +342,7 @@ export function useChatStreams(options: ChatStreamOptions) {
         const updating = event.error === 'server_update_in_progress';
         const error = updating
           ? t('chat.desktopConnection.updating')
+          : storageAttachmentErrorCodes.includes(event.error) ? t(`attach.error.${event.error}`)
           : (event.message ?? t('chat.room.agentError', { error: event.error }));
         if (stream) {
           setMessages((prev) => {

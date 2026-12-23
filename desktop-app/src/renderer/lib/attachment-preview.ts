@@ -25,7 +25,8 @@ export const formatTextAttachment = (attachment: api.MessageAttachment): string 
   }
 };
 
-const ATTACHMENT_PREVIEW_CACHE_MAX_BYTES = 64 * 1024 * 1024;
+export const ATTACHMENT_PREVIEW_MAX_BYTES = 64 * 1024 * 1024;
+const ATTACHMENT_PREVIEW_CACHE_MAX_BYTES = ATTACHMENT_PREVIEW_MAX_BYTES;
 const attachmentPreviewCache = new Map<string, Uint8Array>();
 let attachmentPreviewCacheBytes = 0;
 
@@ -40,6 +41,10 @@ export const loadAttachmentBytes = async (src: string, cacheKey: string): Promis
 
   const response = await fetch(src);
   if (!response.ok) throw new Error(`Attachment request failed with status ${response.status}`);
+  if (Number(response.headers.get('content-length')) > ATTACHMENT_PREVIEW_MAX_BYTES) {
+    await response.body?.cancel();
+    throw new Error('attachment_preview_too_large');
+  }
   const bytes = new Uint8Array(await response.arrayBuffer());
 
   if (bytes.byteLength <= ATTACHMENT_PREVIEW_CACHE_MAX_BYTES) {
@@ -113,6 +118,7 @@ async function withPdf<T>(src: string, key: string, use: (pdf: import('pdfjs-dis
 
 export async function readAttachmentPreview(file: api.MessageAttachment, src: string): Promise<AppearanceDocumentPreview> {
   const common = { name: file.name, mimeType: file.mime_type, sizeBytes: file.size_bytes, text: file.extracted_text ?? '' };
+  if (file.size_bytes > ATTACHMENT_PREVIEW_MAX_BYTES) return { ...common, kind: 'unsupported' };
   if (isPdfAttachment(file)) return withPdf(src, file.filename, async pdf => ({ ...common, kind: 'pdf', pageCount: pdf.numPages }));
   if (isDocxAttachment(file)) {
     const [module, bytes] = await Promise.all([import('mammoth'), loadAttachmentBytes(src, file.filename)]);
@@ -127,6 +133,7 @@ export async function readAttachmentPreview(file: api.MessageAttachment, src: st
 
 export async function renderAttachmentPage(file: api.MessageAttachment, src: string, pageNumber: number, width: number): Promise<AppearanceDocumentPage> {
   if (!isPdfAttachment(file)) throw new Error('attachment_not_pdf');
+  if (file.size_bytes > ATTACHMENT_PREVIEW_MAX_BYTES) throw new Error('attachment_preview_too_large');
   return withPdf(src, file.filename, async pdf => {
     if (pageNumber < 1 || pageNumber > pdf.numPages) throw new Error('attachment_page_unavailable');
     const page = await pdf.getPage(pageNumber), natural = page.getViewport({ scale: 1 });

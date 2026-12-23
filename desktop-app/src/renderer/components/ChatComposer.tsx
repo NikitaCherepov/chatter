@@ -3,7 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Compone
 import { AnimatePresence, motion, useReducedMotion, useSpring, useTransform } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 import type { AppearanceDiceMode, AppearanceDiceStatus } from '../../main/appearance-shell-types';
-import type { DocumentItem, ImageItem } from '../lib/attachment-files';
+import { formatSize, type DocumentItem, type ImageItem } from '../lib/attachment-files';
 import type { ChatLayout } from '../lib/chat-layout-schema';
 import type { DesktopChatAtom } from '../lib/desktop-chat-view';
 import { BackgroundActivityManager } from './BackgroundActivityManager';
@@ -109,7 +109,7 @@ function AttachmentPreviews({ images, documents, onRemoveImage, onClearImages, o
                 {doc.filename}
               </span>
               <span style={{ color: 'var(--text-hint)', fontSize: 'calc(11px * var(--appearance-ui-scale, 1))' }}>
-                {(doc.size_bytes / 1024).toFixed(1)} KB
+                {formatSize(doc.size_bytes)}
               </span>
               <button
                 style={{ border: 'none', background: 'transparent', color: 'var(--text-muted)', cursor: 'pointer', fontSize: 'calc(16px * var(--appearance-ui-scale, 1))', padding: "0 calc(4px * var(--appearance-density, 1))", lineHeight: 1 }}

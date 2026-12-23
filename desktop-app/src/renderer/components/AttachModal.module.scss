@@ -49,6 +49,27 @@
   margin-bottom: 16px;
 }
 
+.expiry {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+  color: var(--text-secondary);
+  font-size: calc(13px * var(--appearance-ui-scale, 1));
+
+  &__select {
+    padding: 6px 10px;
+    background: var(--bg-secondary);
+    color: var(--text-primary);
+    border: 1px solid var(--border-medium);
+    border-radius: var(--appearance-radius, 6px);
+    font: inherit;
+    cursor: pointer;
+  }
+}
+
 .dropZone {
   border: 2px dashed var(--border-medium);
   border-radius: var(--appearance-radius, 10px);

@@ -697,6 +697,10 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
        },
        onAccountChanged: loadChats,
        onAskMcpHelp: handleCreateChat,
+       onOpenStorageMessage: async (chatId, messageId) => {
+         settingsDialog.set(null);
+         await history.openMessageLink({ kind: 'chat', chatId, messageId });
+       },
        onChatCreated: async chatId => {
          await loadChats();
          await selectChat(chatId);

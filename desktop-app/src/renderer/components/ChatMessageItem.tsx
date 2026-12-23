@@ -92,7 +92,7 @@ type MessageItemProps = {
   onMessageLink: (link: MessageLink) => void;
   onSetViewerImageSrc: (src: string, messageId?: number, url?: string) => void;
   onOpenAttachment: (attachment: api.MessageAttachment) => void;
-  onDownloadImage: (src: string) => void;
+  onDownloadImage: (src: string, fileName?: string) => void;
   onToggleReasoning: (messageId: number) => void;
   onToggleToolCalls: (messageId: number) => void;
   onRegenerate: (messageId: number) => void;
@@ -475,7 +475,7 @@ export const MessageItem = React.memo(function MessageItem({
                       <span className={s.attachmentSize}>{att.size_bytes < 1024 * 1024 ? `${(att.size_bytes / 1024).toFixed(1)} KB` : `${(att.size_bytes / (1024 * 1024)).toFixed(1)} MB`}</span>
                     </div>
                     {downloadUrl && (
-                      <button className={s.attachmentDownload} onClick={(e) => { e.stopPropagation(); onDownloadImage(downloadUrl); }} title={t('common.download')}>
+                      <button className={s.attachmentDownload} onClick={(e) => { e.stopPropagation(); onDownloadImage(downloadUrl, att.name); }} title={t('common.download')}>
                         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                           <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
                           <polyline points="7 10 12 15 17 10" />
@@ -512,6 +512,7 @@ export const MessageItem = React.memo(function MessageItem({
                 )
               )
               : msg.questionnaire_response ? <QuestionnaireResult response={msg.questionnaire_response} onImageClick={onSetViewerImageSrc} />
+                : msg.attachments?.length && msg.content === '[Document]' ? null
                 : <div className={s.bubbleTextPlain}>{renderHighlightedPlainText(msg.content, searchHighlightQuery)}</div>
           )}
         </div>

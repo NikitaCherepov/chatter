@@ -770,8 +770,19 @@
       "read": "Nie udało się odczytać: {{name}}",
       "unsupported": "Nieobsługiwany format: {{name}}",
       "imageTotalTooLarge": "Przygotowane obrazy przekraczają limit {{size}}",
-      "imagePrepare": "Nie można przygotować obrazu: {{name}}"
-    }
+      "imagePrepare": "Nie można przygotować obrazu: {{name}}",
+      "file_too_large": "Plik przekracza limit przesyłania serwera.",
+      "user_storage_full": "Twoje miejsce na pliki jest pełne. Usuń pliki w ustawieniach przechowywania.",
+      "server_storage_full": "Miejsce na pliki na serwerze jest pełne.",
+      "upload_expired": "Przesłany plik wygasł. Załącz go ponownie.",
+      "upload_failed": "Nie udało się przesłać pliku. Spróbuj ponownie."
+    },
+    "expiry": "Przechowuj pliki",
+    "forever": "Bezterminowo",
+    "days": "{{count}} dni",
+    "fileHint": "Dokumenty, archiwa ZIP i inne pliki",
+    "analysisWarning": "Powyżej {{size}} MB: plik zostanie zapisany i będzie dostępny do pobrania, ale AI go nie przeanalizuje.",
+    "preparing": "Przygotowywanie plików…"
   },
   "settings": {
     "navigation": {
@@ -821,7 +832,8 @@
       "autoConfirmation": "Automatyczne potwierdzanie",
       "intuition": "Intuicja",
       "widgets": "Widżety",
-      "skills": "Umiejętności"
+      "skills": "Umiejętności",
+      "storage": "Pamięć"
     },
     "browser": {
       "help": "Wybierz, które działania AI w przeglądarce wymagają Twojego potwierdzenia. Działania ręczne pozostają bez zmian.",
@@ -2631,7 +2643,20 @@
       }
     },
     "tour": {
-      "practice": {"start":"Wypróbuj","move":"Przeciągnij czat za kropki do zaznaczonej krawędzi.","add":"Wybierz inny czat przez + lub z listy.","resize":"Przesuń separator.","detach":"Kliknij ↗ obok tytułu czatu.","dock":"W nowym oknie kliknij ikonę po lewej stronie tytułu, aby przywrócić czat.","success":"Gotowe! Który układ zachować?","open":"Otwórz lub utwórz czat.","keep":"Obecny","restore":"Poprzedni","browser":"Otwórz przeglądarkę w narzędziach.","placeBrowser":"Przeciągnij przeglądarkę za kropki obok tytułu do krawędzi czatu."},
+      "practice": {
+        "start": "Wypróbuj",
+        "move": "Przeciągnij czat za kropki do zaznaczonej krawędzi.",
+        "add": "Wybierz inny czat przez + lub z listy.",
+        "resize": "Przesuń separator.",
+        "detach": "Kliknij ↗ obok tytułu czatu.",
+        "dock": "W nowym oknie kliknij ikonę po lewej stronie tytułu, aby przywrócić czat.",
+        "success": "Gotowe! Który układ zachować?",
+        "open": "Otwórz lub utwórz czat.",
+        "keep": "Obecny",
+        "restore": "Poprzedni",
+        "browser": "Otwórz przeglądarkę w narzędziach.",
+        "placeBrowser": "Przeciągnij przeglądarkę za kropki obok tytułu do krawędzi czatu."
+      },
       "replay": "Przejdź pełną prezentację",
       "rooms": "Pokoje",
       "examples": {
@@ -3923,5 +3948,28 @@
     "enableHint": "Pobieranie bibliotek jest wyłączone. Jeśli ten projekt nie został jeszcze przygotowany na tym urządzeniu, włącz „Zezwalaj na pobieranie dodatkowych bibliotek” w ustawieniach Shells.",
     "allow": "Zezwalaj na pobieranie dodatkowych bibliotek",
     "help": "Motywy i widżety mogą korzystać z dodatkowych bibliotek przeglądarki z npm. Chatter przygotowuje je i buforuje przed wyświetleniem podglądu. Wbudowane biblioteki są zawsze dostępne. Wyłączenie tej opcji nie przerywa działania już przygotowanych projektów."
+  },
+  "storage": {
+    "description": "Pliki zapisane w rozmowach. Usuń pliki, aby zwolnić miejsce na serwerze.",
+    "refresh": "Odśwież",
+    "loadFailed": "Nie udało się wczytać pamięci. Spróbuj ponownie.",
+    "deleteFailed": "Nie udało się usunąć pliku.",
+    "used": "Zajęto {{used}} z {{limit}}",
+    "unlimited": "bez limitu",
+    "usage": "Wykorzystanie pamięci",
+    "warning": "Pamięć jest zapełniona w ponad 90%. Usuń zbędne pliki.",
+    "fileLimits": "Maksymalny rozmiar: {{fileMiB}} MiB. Analiza treści: do {{analysisMiB}} MiB.",
+    "largest": "Pliki według rozmiaru",
+    "empty": "Brak zapisanych plików.",
+    "expires": "Automatyczne usunięcie: {{date}}",
+    "openMessage": "Przejdź do wiadomości",
+    "deleteTitle": "Usunąć plik?",
+    "deleteText": "Plik „{{name}}” zostanie usunięty z serwera i nie będzie dostępny w wiadomościach.",
+    "kinds": {
+      "document": "Dokumenty",
+      "image": "Obrazy",
+      "audio": "Dźwięk",
+      "video": "Wideo"
+    }
   }
 }

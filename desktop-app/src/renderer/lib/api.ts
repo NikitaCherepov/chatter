@@ -987,10 +987,12 @@ export async function sendMessageToTelegram(messageId: number): Promise<{ ok: bo
 export type ChatSendImage = {
   base64: string;
   mime_type: string;
+  ttlDays?: number;
 };
 
 export type ChatSendDocument = {
-  base64: string;
+  base64?: string;
+  uploadId?: string;
   filename: string;
   mime_type?: string;
 };
@@ -1694,6 +1696,11 @@ export function initWebSocket(callbacks?: WsCallbacks) {
             widgetCaptureRequests.get(msg.request_id)?.abort();
           }
           break;
+        case 'error':
+          if (['file_too_large', 'user_storage_full', 'server_storage_full', 'upload_expired', 'upload_failed'].includes(msg.error) && Number.isSafeInteger(msg.chat_id) && msg.chat_id > 0) {
+            dispatchRoomEvent({ type: 'chat_agent_error', chat_id: msg.chat_id, agent_id: null, error: msg.error, view_id: msg.view_id });
+          }
+          break;
         case 'ping':
           if (socket.readyState === WebSocket.OPEN) {
             socket.send(JSON.stringify({ type: 'pong', t: msg.t || Date.now() }));
@@ -1940,7 +1947,7 @@ async function sendChatTriggerSSE(payload: ChatTriggerInput, scopeCurrent: () =>
   const attempt = async (isRetry = false): Promise<boolean> => {
     if(!scopeCurrent())throw Error('chat_scope_changed');
     const tokens = loadTokens();
-    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    const headers: Record<string, string> = { 'Content-Type': 'application/json', ...getServerConnectionHeaders() };
     if (tokens?.access_token) headers['Authorization'] = `Bearer ${tokens.access_token}`;
 
     const body = { ...serializeChatTrigger(payload), is_desktop: true };
@@ -1963,7 +1970,10 @@ async function sendChatTriggerSSE(payload: ChatTriggerInput, scopeCurrent: () =>
       throw new Error('Session expired');
     }
 
-    if (!res.ok) throw new Error(await res.text());
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new ApiError(res.status, body.error || 'unknown_error', body);
+    }
     if (!res.body) throw new Error('ReadableStream not supported');
 
     // Stream opened — the trigger is delivered. Keep reading in the
@@ -2022,6 +2032,7 @@ async function sendChatTriggerSSE(payload: ChatTriggerInput, scopeCurrent: () =>
     return await attempt();
   } catch (err: any) {
     console.warn('[sse] unified chat trigger failed:', err?.message || String(err));
+    if (err instanceof ApiError && ['file_too_large', 'user_storage_full', 'server_storage_full', 'upload_expired', 'upload_failed'].includes(err.code)) throw err;
     return false;
   }
 }

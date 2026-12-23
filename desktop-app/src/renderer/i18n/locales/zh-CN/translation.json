@@ -290,8 +290,19 @@
       "read": "无法读取: {{name}}",
       "unsupported": "不支持的格式: {{name}}",
       "imageTotalTooLarge": "准备的图片超过{{size}}总限制",
-      "imagePrepare": "无法准备图片：{{name}}"
-    }
+      "imagePrepare": "无法准备图片：{{name}}",
+      "file_too_large": "文件超过服务器上传限制。",
+      "user_storage_full": "你的文件存储空间已满。请在存储设置中删除文件。",
+      "server_storage_full": "服务器文件存储空间已满。",
+      "upload_expired": "上传的文件已过期。请重新添加附件。",
+      "upload_failed": "文件上传失败。请重试。"
+    },
+    "expiry": "文件保留时间",
+    "forever": "永久",
+    "days": "{{count}} 天",
+    "fileHint": "文档、ZIP 压缩包及其他文件",
+    "analysisWarning": "超过 {{size}} MB：可以保存和下载，但 AI 不会分析。",
+    "preparing": "正在准备文件…"
   },
   "settings": {
     "navigation": {
@@ -341,7 +352,8 @@
       "autoConfirmation": "自动确认",
       "intuition": "直觉",
       "widgets": "小组件",
-      "skills": "技能"
+      "skills": "技能",
+      "storage": "存储空间"
     },
     "browser": {
       "help": "选择哪些 AI 浏览器操作需要你的确认。手动操作不受影响。",
@@ -2622,7 +2634,20 @@
       }
     },
     "tour": {
-      "practice": {"start":"亲自试试","move":"拖动标题旁的圆点到高亮边缘。","add":"点击 + 或从列表中选择另一个聊天。","resize":"移动聊天之间的分隔线。","detach":"点击聊天标题旁的 ↗。","dock":"在新窗口点击标题左侧的图标，将聊天移回。","success":"完成！保留哪个布局？","open":"打开或新建聊天。","keep":"保留当前布局","restore":"恢复原布局","browser":"在工具面板中打开浏览器。","placeBrowser":"拖动浏览器标题旁的圆点到聊天边缘。"},
+      "practice": {
+        "start": "亲自试试",
+        "move": "拖动标题旁的圆点到高亮边缘。",
+        "add": "点击 + 或从列表中选择另一个聊天。",
+        "resize": "移动聊天之间的分隔线。",
+        "detach": "点击聊天标题旁的 ↗。",
+        "dock": "在新窗口点击标题左侧的图标，将聊天移回。",
+        "success": "完成！保留哪个布局？",
+        "open": "打开或新建聊天。",
+        "keep": "保留当前布局",
+        "restore": "恢复原布局",
+        "browser": "在工具面板中打开浏览器。",
+        "placeBrowser": "拖动浏览器标题旁的圆点到聊天边缘。"
+      },
       "replay": "查看完整导览",
       "rooms": "房间",
       "examples": {
@@ -3914,5 +3939,28 @@
     "enableHint": "库下载已关闭。如果此项目尚未在此设备上准备就绪，请在 Shells 设置中开启“允许下载额外库”。",
     "allow": "允许下载额外库",
     "help": "主题和小组件可以使用 npm 中的额外浏览器库。Chatter 会在预览前准备并缓存这些库。内置库始终可用。关闭此选项后，已准备就绪的项目仍可正常使用。"
+  },
+  "storage": {
+    "description": "聊天中保存的文件。删除文件可释放服务器空间。",
+    "refresh": "刷新",
+    "loadFailed": "无法加载存储空间。请重试。",
+    "deleteFailed": "无法删除文件。",
+    "used": "已使用 {{used}}，共 {{limit}}",
+    "unlimited": "不限",
+    "usage": "存储使用量",
+    "warning": "存储空间已使用超过90%。请删除不需要的文件。",
+    "fileLimits": "最大文件大小：{{fileMiB}} MiB。内容分析：最多 {{analysisMiB}} MiB。",
+    "largest": "按大小排列的文件",
+    "empty": "暂无已保存的文件。",
+    "expires": "自动删除：{{date}}",
+    "openMessage": "前往消息",
+    "deleteTitle": "删除文件？",
+    "deleteText": "“{{name}}”将从服务器删除，无法再从消息中访问。",
+    "kinds": {
+      "document": "文档",
+      "image": "图片",
+      "audio": "音频",
+      "video": "视频"
+    }
   }
 }

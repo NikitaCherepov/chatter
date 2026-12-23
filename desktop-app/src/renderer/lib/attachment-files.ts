@@ -1,3 +1,5 @@
+import { ApiError, apiFetch, captureDesktopRequestScope } from './api';
+import { uploadAttachment, storageAttachmentErrorCodes } from './attachment-upload';
 import { prepareImageForUpload } from './imageCompression';
 /* ── Image config ── */
 export const ALLOWED_IMAGE_FORMATS: string[] = (() => {
@@ -32,7 +34,7 @@ export const ALLOWED_DOC_EXTENSIONS = [
   'sh', 'bash', 'zsh', 'fish', 'bat', 'ps1',
   'sql', 'graphql', 'gql',
   'html', 'htm', 'css', 'scss', 'sass', 'less',
-  'rtf', 'docx', 'pdf', 'xlsx',
+  'rtf', 'docx', 'pdf', 'xlsx', 'zip', '7z', 'rar', 'tar', 'gz', 'pptx', 'odt', 'ods', 'mp3', 'mp4', 'wav',
 ];
 
 export const MAX_DOC_SIZE = 5 * 1024 * 1024; // 5 MB
@@ -44,11 +46,14 @@ export type ImageItem = {
   base64: string;
   mime_type: string;
   size_bytes: number;
+  ttlDays?: number;
 };
 
 export type DocumentItem = {
   file: File;
-  base64: string;
+  base64?: string;
+  uploadId?: string;
+  analyzed?: boolean;
   filename: string;
   size_bytes: number;
 };
@@ -65,6 +70,9 @@ export async function prepareAttachmentFiles(
     maxImageCount: number;
     currentImageBytes: number;
     maxTotalImageBytes: number;
+    ttlDays?: number;
+    signal?: AbortSignal;
+    onProgress?: (file: File, percent: number) => void;
   },
 ): Promise<{
   images: ImageItem[];
@@ -75,7 +83,14 @@ export async function prepareAttachmentFiles(
   const documents: DocumentItem[] = [];
   let error: AttachmentProcessingError | undefined;
 
+  const current = captureDesktopRequestScope();
+  let storage: { config: { fileMiB: number; analysisMiB: number } } | null = null;
+  try { storage = await apiFetch('/api/v1/storage/limits', {}, current); } catch (e) {
+    if (!(e instanceof ApiError) || ![404, 405].includes(e.status)) throw e;
+  }
+  try {
   for (const file of Array.from(files)) {
+    options.signal?.throwIfAborted();
     if (ALLOWED_IMAGE_FORMATS.includes(file.type)) {
       if (options.currentImageCount + images.length >= options.maxImageCount) {
         error = { key: 'attach.error.imageLimit', values: { count: options.maxImageCount } };
@@ -92,7 +107,7 @@ export async function prepareAttachmentFiles(
           };
           continue;
         }
-        images.push(prepared);
+        images.push({ ...prepared, ttlDays: options.ttlDays ?? 0 });
       } catch {
         error = { key: 'attach.error.imagePrepare', values: { name: file.name } };
       }
@@ -100,7 +115,21 @@ export async function prepareAttachmentFiles(
     }
 
     const ext = getExt(file.name);
-    if (ALLOWED_DOC_EXTENSIONS.includes(ext)) {
+    if (storage) {
+      if (file.size > storage.config.fileMiB * 1024 * 1024) {
+        error = { key: 'attach.error.file_too_large' };
+        continue;
+      }
+      try {
+        const uploaded = await uploadAttachment(file, options.ttlDays ?? 0, options.signal, percent => options.onProgress?.(file, percent));
+        documents.push({ file, ...uploaded, filename: file.name, size_bytes: file.size });
+      } catch (e) {
+        if (options.signal?.aborted) throw e;
+        error = { key: `attach.error.${e instanceof Error && storageAttachmentErrorCodes.includes(e.message) ? e.message : 'upload_failed'}` };
+      }
+      continue;
+    }
+    if (ALLOWED_DOC_EXTENSIONS.includes(ext) && !['zip', '7z', 'rar', 'tar', 'gz', 'pptx', 'odt', 'ods', 'mp3', 'mp4', 'wav'].includes(ext)) {
       if (file.size > MAX_DOC_SIZE) {
         error = { key: 'attach.error.documentTooLarge', values: { name: file.name } };
         continue;
@@ -121,7 +150,12 @@ export async function prepareAttachmentFiles(
 
     error = { key: 'attach.error.unsupported', values: { name: file.name } };
   }
-
+  options.signal?.throwIfAborted();
+  } catch (e) {
+    for (const image of images) URL.revokeObjectURL(image.preview);
+    if (current()) await Promise.allSettled(documents.filter(doc => doc.uploadId).map(doc => apiFetch(`/api/v1/storage/uploads/${encodeURIComponent(doc.uploadId!)}`, { method: 'DELETE' }, current)));
+    throw e;
+  }
   return { images, documents, error };
 }
 

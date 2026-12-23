@@ -770,8 +770,19 @@
       "read": "{{name}} okunamadı",
       "unsupported": "Desteklenmeyen biçim: {{name}}",
       "imageTotalTooLarge": "Hazırlanan görseller {{size}} toplam sınırını aşıyor",
-      "imagePrepare": "Görsel hazırlanamadı: {{name}}"
-    }
+      "imagePrepare": "Görsel hazırlanamadı: {{name}}",
+      "file_too_large": "Dosya, sunucunun yükleme sınırını aşıyor.",
+      "user_storage_full": "Dosya depolama alanınız dolu. Depolama ayarlarından dosyaları silin.",
+      "server_storage_full": "Sunucunun dosya depolama alanı dolu.",
+      "upload_expired": "Yüklenen dosyanın süresi doldu. Yeniden ekleyin.",
+      "upload_failed": "Dosya yüklenemedi. Lütfen tekrar deneyin."
+    },
+    "expiry": "Dosyaları sakla",
+    "forever": "Süresiz",
+    "days": "{{count}} gün",
+    "fileHint": "Belgeler, ZIP arşivleri ve diğer dosyalar",
+    "analysisWarning": "{{size}} MB üzeri: saklanır ve indirilebilir, ancak yapay zekâ tarafından analiz edilmez.",
+    "preparing": "Dosyalar hazırlanıyor…"
   },
   "settings": {
     "navigation": {
@@ -821,7 +832,8 @@
       "autoConfirmation": "Otomatik onay",
       "intuition": "Sezgi",
       "widgets": "Widget'lar",
-      "skills": "Beceriler"
+      "skills": "Beceriler",
+      "storage": "Depolama"
     },
     "browser": {
       "help": "Yapay zekânın hangi tarayıcı işlemleri için onayınızı isteyeceğini seçin. Manuel işlemler etkilenmez.",
@@ -2631,7 +2643,20 @@
       }
     },
     "tour": {
-      "practice": {"start":"Dene","move":"Sohbeti noktalardan tutup vurgulanan kenara sürükle.","add":"+ ile veya listeden başka bir sohbet seç.","resize":"Ayırıcıyı taşı.","detach":"Sohbet başlığının yanındaki ↗ simgesine bas.","dock":"Sohbeti geri almak için yeni pencerede başlığın solundaki simgeye bas.","success":"Bitti! Hangi düzen kalsın?","open":"Bir sohbet aç veya oluştur.","keep":"Bu düzen","restore":"Önceki düzen","browser":"Araçlardan tarayıcıyı aç.","placeBrowser":"Tarayıcıyı başlığın yanındaki noktalardan tutup sohbetin kenarına sürükle."},
+      "practice": {
+        "start": "Dene",
+        "move": "Sohbeti noktalardan tutup vurgulanan kenara sürükle.",
+        "add": "+ ile veya listeden başka bir sohbet seç.",
+        "resize": "Ayırıcıyı taşı.",
+        "detach": "Sohbet başlığının yanındaki ↗ simgesine bas.",
+        "dock": "Sohbeti geri almak için yeni pencerede başlığın solundaki simgeye bas.",
+        "success": "Bitti! Hangi düzen kalsın?",
+        "open": "Bir sohbet aç veya oluştur.",
+        "keep": "Bu düzen",
+        "restore": "Önceki düzen",
+        "browser": "Araçlardan tarayıcıyı aç.",
+        "placeBrowser": "Tarayıcıyı başlığın yanındaki noktalardan tutup sohbetin kenarına sürükle."
+      },
       "replay": "Tam turu başlat",
       "rooms": "Odalar",
       "examples": {
@@ -3923,5 +3948,28 @@
     "enableHint": "Kütüphane indirmeleri kapalı. Bu proje henüz bu cihazda hazırlanmadıysa Shells ayarlarında “Ek kütüphanelerin indirilmesine izin ver” seçeneğini açın.",
     "allow": "Ek kütüphanelerin indirilmesine izin ver",
     "help": "Temalar ve widget'lar npm'den ek tarayıcı kütüphaneleri kullanabilir. Chatter, önizlemeden önce bunları hazırlar ve önbelleğe alır. Yerleşik kütüphaneler her zaman kullanılabilir. Bunu kapatmak, önceden hazırlanmış projelerin çalışmaya devam etmesini sağlar."
+  },
+  "storage": {
+    "description": "Sohbetlerinizde kaydedilen dosyalar. Sunucuda yer açmak için dosyaları silin.",
+    "refresh": "Yenile",
+    "loadFailed": "Depolama yüklenemedi. Tekrar deneyin.",
+    "deleteFailed": "Dosya silinemedi.",
+    "used": "{{limit}} alanın {{used}} kadarı kullanılıyor",
+    "unlimited": "sınırsız",
+    "usage": "Depolama kullanımı",
+    "warning": "Depolama %90’dan fazla dolu. Gereksiz dosyaları silin.",
+    "fileLimits": "En büyük dosya: {{fileMiB}} MiB. İçerik analizi: {{analysisMiB}} MiB’ye kadar.",
+    "largest": "Boyuta göre dosyalar",
+    "empty": "Henüz kaydedilmiş dosya yok.",
+    "expires": "Otomatik silinme: {{date}}",
+    "openMessage": "Mesaja git",
+    "deleteTitle": "Dosya silinsin mi?",
+    "deleteText": "“{{name}}” sunucudan silinecek ve mesajlarda kullanılamayacak.",
+    "kinds": {
+      "document": "Belgeler",
+      "image": "Görseller",
+      "audio": "Ses",
+      "video": "Video"
+    }
   }
 }

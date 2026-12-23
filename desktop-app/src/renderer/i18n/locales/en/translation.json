@@ -978,8 +978,19 @@
       "imageTotalTooLarge": "The prepared images exceed the {{size}} total limit",
       "imagePrepare": "Could not prepare image: {{name}}",
       "read": "Could not read: {{name}}",
-      "unsupported": "Unsupported format: {{name}}"
-    }
+      "unsupported": "Unsupported format: {{name}}",
+      "file_too_large": "File exceeds the server upload limit.",
+      "user_storage_full": "Your file storage is full. Delete files in Settings → Storage.",
+      "server_storage_full": "Server file storage is full.",
+      "upload_expired": "The uploaded file has expired. Attach it again.",
+      "upload_failed": "File upload failed. Please try again."
+    },
+    "expiry": "Keep files",
+    "forever": "Forever",
+    "days": "{{count}} days",
+    "fileHint": "Documents, ZIP archives and other files",
+    "analysisWarning": "Above {{size}} MB: stored and downloadable, but not analyzed by AI.",
+    "preparing": "Preparing files…"
   },
   "settings": {
     "assistant": {
@@ -1039,7 +1050,8 @@
       "billing": "Billing",
       "app": "Application",
       "learning": "Tutorials",
-      "about": "About"
+      "about": "About",
+      "storage": "Storage"
     },
     "data": {
       "individualImports": "Import individual items",
@@ -3472,5 +3484,28 @@
     "enableHint": "Library downloads are off. If this project hasn't been prepared on this device yet, turn on “Allow downloading additional libraries” in Shells settings.",
     "allow": "Allow downloading additional libraries",
     "help": "Themes and widgets can use extra browser libraries from npm. Chatter prepares and caches them before previewing. Built-in libraries are always available. Turning this off keeps already prepared projects working."
+  },
+  "storage": {
+    "description": "Files saved in your chats. Delete files to free server space.",
+    "refresh": "Refresh",
+    "loadFailed": "Unable to load storage. Please try again.",
+    "deleteFailed": "Unable to delete file.",
+    "used": "Used {{used}} of {{limit}}",
+    "unlimited": "unlimited",
+    "usage": "Storage usage",
+    "warning": "Storage is over 90% full. Delete files you no longer need.",
+    "fileLimits": "Maximum file size: {{fileMiB}} MiB. Content analysis: up to {{analysisMiB}} MiB.",
+    "largest": "Files by size",
+    "empty": "No saved files yet.",
+    "expires": "Automatic deletion: {{date}}",
+    "openMessage": "Go to message",
+    "deleteTitle": "Delete file?",
+    "deleteText": "“{{name}}” will be deleted from the server and become unavailable in messages.",
+    "kinds": {
+      "document": "Documents",
+      "image": "Images",
+      "audio": "Audio",
+      "video": "Video"
+    }
   }
 }

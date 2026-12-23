@@ -770,8 +770,19 @@
       "read": "읽을 수 없음: {{name}}",
       "unsupported": "지원되지 않는 형식: {{name}}",
       "imageTotalTooLarge": "준비된 이미지가 {{size}} 총 제한을 초과합니다",
-      "imagePrepare": "이미지를 준비할 수 없습니다: {{name}}"
-    }
+      "imagePrepare": "이미지를 준비할 수 없습니다: {{name}}",
+      "file_too_large": "파일이 서버 업로드 한도를 초과합니다.",
+      "user_storage_full": "파일 저장 공간이 가득 찼습니다. 저장소 설정에서 파일을 삭제하세요.",
+      "server_storage_full": "서버의 파일 저장 공간이 가득 찼습니다.",
+      "upload_expired": "업로드한 파일이 만료되었습니다. 다시 첨부하세요.",
+      "upload_failed": "파일 업로드에 실패했습니다. 다시 시도하세요."
+    },
+    "expiry": "파일 보관 기간",
+    "forever": "무기한",
+    "days": "{{count}}일",
+    "fileHint": "문서, ZIP 압축 파일 및 기타 파일",
+    "analysisWarning": "{{size}} MB 초과: 저장 및 다운로드는 가능하지만 AI 분석은 제공되지 않습니다.",
+    "preparing": "파일 준비 중…"
   },
   "settings": {
     "navigation": {
@@ -821,7 +832,8 @@
       "autoConfirmation": "자동 확인",
       "intuition": "직관",
       "widgets": "위젯",
-      "skills": "스킬"
+      "skills": "스킬",
+      "storage": "저장 공간"
     },
     "browser": {
       "help": "AI 브라우저 작업 중 승인이 필요한 항목을 선택하세요. 수동 작업에는 영향을 주지 않습니다.",
@@ -2631,7 +2643,20 @@
       }
     },
     "tour": {
-      "practice": {"start":"직접 해보기","move":"제목 옆 점을 강조된 가장자리로 끌어 놓으세요.","add":"+ 또는 목록에서 다른 채팅을 선택하세요.","resize":"구분선을 옮기세요.","detach":"채팅 제목 옆 ↗ 를 누르세요.","dock":"새 창에서 제목 왼쪽 아이콘을 눌러 채팅을 되돌리세요.","success":"완료! 어떤 레이아웃을 유지할까요?","open":"채팅을 열거나 만드세요.","keep":"현재 레이아웃","restore":"이전 레이아웃","browser":"도구에서 브라우저를 여세요.","placeBrowser":"브라우저 제목 옆 점을 채팅 가장자리로 끌어 놓으세요."},
+      "practice": {
+        "start": "직접 해보기",
+        "move": "제목 옆 점을 강조된 가장자리로 끌어 놓으세요.",
+        "add": "+ 또는 목록에서 다른 채팅을 선택하세요.",
+        "resize": "구분선을 옮기세요.",
+        "detach": "채팅 제목 옆 ↗ 를 누르세요.",
+        "dock": "새 창에서 제목 왼쪽 아이콘을 눌러 채팅을 되돌리세요.",
+        "success": "완료! 어떤 레이아웃을 유지할까요?",
+        "open": "채팅을 열거나 만드세요.",
+        "keep": "현재 레이아웃",
+        "restore": "이전 레이아웃",
+        "browser": "도구에서 브라우저를 여세요.",
+        "placeBrowser": "브라우저 제목 옆 점을 채팅 가장자리로 끌어 놓으세요."
+      },
       "replay": "전체 투어 보기",
       "rooms": "방",
       "examples": {
@@ -3923,5 +3948,28 @@
     "enableHint": "라이브러리 다운로드가 꺼져 있습니다. 이 프로젝트가 아직 이 기기에서 준비되지 않았다면 Shells 설정에서 “추가 라이브러리 다운로드 허용”을 켜세요.",
     "allow": "추가 라이브러리 다운로드 허용",
     "help": "테마와 위젯은 npm의 추가 브라우저 라이브러리를 사용할 수 있습니다. Chatter는 미리 보기 전에 이를 준비하고 캐시합니다. 기본 제공 라이브러리는 항상 사용할 수 있습니다. 이 기능을 끄면 이미 준비된 프로젝트는 계속 작동합니다."
+  },
+  "storage": {
+    "description": "채팅에 저장된 파일입니다. 파일을 삭제하면 서버 공간이 확보됩니다.",
+    "refresh": "새로고침",
+    "loadFailed": "저장 공간을 불러오지 못했습니다. 다시 시도하세요.",
+    "deleteFailed": "파일을 삭제하지 못했습니다.",
+    "used": "{{limit}} 중 {{used}} 사용",
+    "unlimited": "무제한",
+    "usage": "저장 공간 사용량",
+    "warning": "저장 공간이 90% 넘게 찼습니다. 불필요한 파일을 삭제하세요.",
+    "fileLimits": "최대 파일 크기: {{fileMiB}} MiB. 내용 분석: 최대 {{analysisMiB}} MiB.",
+    "largest": "크기순 파일",
+    "empty": "저장된 파일이 없습니다.",
+    "expires": "자동 삭제: {{date}}",
+    "openMessage": "메시지로 이동",
+    "deleteTitle": "파일을 삭제할까요?",
+    "deleteText": "“{{name}}” 파일이 서버에서 삭제되어 메시지에서 사용할 수 없게 됩니다.",
+    "kinds": {
+      "document": "문서",
+      "image": "이미지",
+      "audio": "오디오",
+      "video": "동영상"
+    }
   }
 }

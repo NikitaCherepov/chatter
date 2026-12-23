@@ -57,10 +57,10 @@ export function useChatDialogs(view: ReturnType<typeof useDesktopChatView>, shel
 type Props = {
   dialogs: ReturnType<typeof useChatDialogs>;
   settings: Omit<ComponentProps<typeof SettingsModal>, 'initialSection' | 'initialTarget' | 'widgetProjectId' | 'layoutProfileId'>;
-  attachments: Omit<ComponentProps<typeof AttachModal>, 'onClose'>;
+  attachments: ComponentProps<typeof AttachModal>;
   roomInvites: Omit<ComponentProps<typeof RoomInvitesModal>, 'onClose'>;
   resolveImageUrl: (url: string) => string;
-  onDownload: (url: string) => void;
+  onDownload: (url: string, fileName?: string) => void;
   onLogout: () => void;
   onDeleteChat: (chatId: number) => Promise<boolean>;
   onDeleteImage: (messageId: number, url: string) => Promise<boolean>;
@@ -121,7 +121,7 @@ export function ChatDialogs({
         initialSection={target.section} initialTarget={target.result} widgetProjectId={target.widgetProjectId}
         layoutProfileId={target.layoutProfileId} />}
       {managingInvites && <RoomInvitesModal key="room-invites-modal" {...roomInvites} onClose={() => invites.set(false)} />}
-      {attaching && <AttachModal key="attach-modal" {...attachments} onClose={() => attach.set(false)} />}
+      {attaching && <AttachModal key="attach-modal" {...attachments} />}
       {action && confirmation && <ConfirmDialog key={action.kind} open {...confirmation}
         confirmLabel={action.kind === 'logout' ? t('chat.logoutDialog.confirm') : deleting === action ? '...' : t('common.delete')}
         confirmDisabled={deleting === action} onCancel={cancel} onConfirm={submit} />}
@@ -139,7 +139,7 @@ export function ChatDialogs({
       {media?.kind === 'document' && <AttachmentViewerModal
         key="attachment-viewer" attachment={media.attachment}
         src={media.attachment.url ? resolveImageUrl(media.attachment.url) : ''}
-        onClose={() => viewer.set(null)} onDownload={onDownload}
+        onClose={() => viewer.set(null)} onDownload={src => onDownload(src, media.attachment.name)}
       />}
     </AnimatePresence>
   );

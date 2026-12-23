@@ -4,6 +4,7 @@ import type { UserPlan } from '../types.js';
 export type BillingMode = 'tokens' | 'budget';
 
 export type PlanLimits = {
+  storage_mib: number;
   monthly_web_search_limit: number;
   monthly_web_reader_limit: number;
   monthly_image_gen_limit: number;
@@ -34,6 +35,7 @@ export const DEFAULT_BILLING_MODE: BillingMode = 'tokens';
  */
 export const DEFAULT_PLAN_LIMITS: Record<UserPlan, PlanLimits> = {
   free: {
+    storage_mib: 500,
     monthly_web_search_limit: 0,
     monthly_web_reader_limit: 0,
     monthly_image_gen_limit: 0,
@@ -46,6 +48,7 @@ export const DEFAULT_PLAN_LIMITS: Record<UserPlan, PlanLimits> = {
     max_custom_prompt_length: 5_000,
   },
   standart: {
+    storage_mib: 1024,
     monthly_web_search_limit: 5,
     monthly_web_reader_limit: 5,
     monthly_image_gen_limit: 2,
@@ -58,6 +61,7 @@ export const DEFAULT_PLAN_LIMITS: Record<UserPlan, PlanLimits> = {
     max_custom_prompt_length: 10_000,
   },
   pro: {
+    storage_mib: 4096,
     monthly_web_search_limit: 20,
     monthly_web_reader_limit: 20,
     monthly_image_gen_limit: 5,
@@ -88,6 +92,7 @@ const sanitizeConfig = (raw: unknown, plan: UserPlan): PlanLimits => {
   };
   const monthlyWebSearchLimit = num(cfg.monthly_web_search_limit ?? cfg.daily_web_search_limit, fallback.monthly_web_search_limit);
   return {
+    storage_mib: num(cfg.storage_mib, fallback.storage_mib) || fallback.storage_mib,
     monthly_web_search_limit: monthlyWebSearchLimit,
     // Accept legacy daily keys once during upgrades; saves use monthly keys.
     monthly_web_reader_limit: num(cfg.monthly_web_reader_limit ?? cfg.daily_web_reader_limit, monthlyWebSearchLimit),

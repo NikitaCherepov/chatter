@@ -1,3 +1,4 @@
+import { reserveStorage, expiry } from './storage-quota.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { db } from '../db.js';
@@ -91,21 +92,34 @@ export const saveImageAsset = async (input: {
   }
 };
 
-export async function saveChatPhotos(userId: number, images: Array<{ base64: string; mimeType: string }>) {
+export async function saveChatPhotos(userId: number, images: Array<{ base64: string; mimeType: string; ttlDays?: number }>) {
   if (!images.length) return {};
   const userImages: Array<{ url: string; type: 'user_photo' }> = [];
   const prepared = [];
-  for (const image of images) {
-    const saved = await saveImageAsset({
-      userId, data: image.base64, kind: 'user_photo', retention: 'temporary', transform: 'chat',
-    });
-    userImages.push({ url: saved.url, type: 'user_photo' });
-    // If the server resized the upload, use those same pixels on the first turn and in history.
-    const base64 = saved.size_bytes === Buffer.byteLength(image.base64, 'base64') ? image.base64
-      : await fs.promises.readFile(resolveImageFile(saved.storage_filename)!, 'base64');
-    prepared.push({ base64, mimeType: saved.mime_type });
+  try {
+    for (const image of images) {
+      const release = reserveStorage(userId, Buffer.byteLength(image.base64, 'base64'));
+      let saved: SavedMediaAsset;
+      try {
+        saved = await saveImageAsset({
+          userId, data: image.base64, kind: 'user_photo', retention: 'temporary', transform: 'chat',
+          metadata: { chatExpiresAt: expiry(image.ttlDays) },
+        });
+      } finally { release(); }
+      userImages.push({ url: saved.url, type: 'user_photo' });
+      // If the server resized the upload, use those same pixels on the first turn and in history.
+      const base64 = saved.size_bytes === Buffer.byteLength(image.base64, 'base64') ? image.base64
+        : await fs.promises.readFile(resolveImageFile(saved.storage_filename)!, 'base64');
+      prepared.push({ base64, mimeType: saved.mime_type });
+    }
+    return { images: prepared, userImages };
+  } catch (error) {
+    for (const image of userImages) {
+      const asset = getMediaAssetByUrl(image.url);
+      if (asset) deleteMediaAssetIfUnreferenced(asset.id);
+    }
+    throw error;
   }
-  return { images: prepared, userImages };
 }
 
 export const getMediaAssetByFilename = (filename: string): MediaAsset | null => {

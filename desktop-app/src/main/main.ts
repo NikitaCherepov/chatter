@@ -42,6 +42,8 @@ import type { LocalMcpInstallPhase } from './local-mcp-spec';
 import dotenv from 'dotenv';
 import * as path from 'path';
 import * as fs from 'fs';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import * as os from 'os';
 import { execFile, spawn } from 'child_process';
 import { executeForegroundCommand } from './command-output';
@@ -2711,6 +2713,29 @@ function createWindow() {
     if (!filePath) return false;
     shell.showItemInFolder(filePath);
     return true;
+  });
+
+  // Stream server attachments to disk without copying them through renderer IPC.
+  ipcMain.handle('save-remote-file', async (event, fileName: string, source: string) => {
+    assertTrustedIpcSender(event);
+    if (!mainWindow) return { canceled: true };
+    if (typeof source !== 'string' || source.length > 16384 || typeof fileName !== 'string' || fileName.length > 255) throw new Error('invalid_download');
+    const url = new URL(source);
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password
+      || url.origin !== (trustedServerOrigin || 'http://127.0.0.1:3050') || !/^\/(?:.*\/)?api\/v1\/attachments\/[^/]+$/.test(url.pathname)) throw new Error('untrusted_download');
+    const chosen = await dialog.showSaveDialog(mainWindow, { defaultPath: path.basename(fileName), filters: [{ name: 'All files', extensions: ['*'] }] });
+    if (chosen.canceled || !chosen.filePath) return { canceled: true };
+    const temporary = chosen.filePath + '.chatter-' + randomUUID() + '.part';
+    try {
+      const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(30 * 60 * 1000) });
+      if (!response.ok || !response.body) throw new Error('download_failed_' + response.status);
+      await pipeline(Readable.fromWeb(response.body as any), fs.createWriteStream(temporary, { flags: 'wx' }));
+      await fs.promises.rename(temporary, chosen.filePath);
+      return { canceled: false, filePath: chosen.filePath };
+    } catch (error) {
+      await fs.promises.rm(temporary, { force: true }).catch(() => {});
+      throw error;
+    }
   });
 
   // ── IPC: save-file (shows save dialog, writes blob to disk) ─────────────

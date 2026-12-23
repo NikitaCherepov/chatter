@@ -37,6 +37,12 @@ const sanitizeName = (name: string): string => {
   return cleaned.slice(0, 80) || 'document';
 };
 
+export function createAttachmentTarget(originalName:string) {
+  ensureUploadsDir();
+  const filename = crypto.randomBytes(12).toString('hex') + '_' + sanitizeName(originalName);
+  return {filename, filepath:path.join(UPLOADS_DIR,filename)};
+}
+
 /**
  * Save a user-uploaded document to disk (no transformations).
  * Original extension is preserved.
@@ -45,13 +51,7 @@ export const saveUserDocument = async (
   buffer: Buffer,
   originalName: string
 ): Promise<SavedDocument> => {
-  ensureUploadsDir();
-
-  const id = crypto.randomBytes(12).toString('hex');
-  const safeName = sanitizeName(originalName);
-  const filename = `${id}_${safeName}`;
-  const filepath = path.join(UPLOADS_DIR, filename);
-
+  const {filename,filepath} = createAttachmentTarget(originalName);
   await fs.promises.writeFile(filepath, buffer);
 
   return {

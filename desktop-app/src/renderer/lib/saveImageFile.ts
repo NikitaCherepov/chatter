@@ -6,7 +6,13 @@ const MIME_EXTENSIONS: Record<string, string> = {
   'image/svg+xml': 'svg',
 };
 
-export async function saveImageFile(src: string): Promise<boolean> {
+export async function saveImageFile(src: string, originalName?: string): Promise<boolean> {
+  // Attachments may be hundreds of MiB; stream them in the main process.
+  if (window.electronAPI?.saveRemoteFile && /^https?:/.test(src) && /\/api\/v1\/attachments\//.test(new URL(src).pathname)) {
+    const fileName = originalName || decodeURIComponent(new URL(src).pathname.split('/').pop() || 'download');
+    const result = await window.electronAPI.saveRemoteFile(fileName, src);
+    return !result.canceled;
+  }
   const response = await fetch(src);
   if (!response.ok) throw new Error('Image download failed');
 

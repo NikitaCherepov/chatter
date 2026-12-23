@@ -3239,6 +3239,27 @@ async function handleRequest(req, res, localControl = false) {
   }
 
   // ── Plan limits (token quotas per plan) ────────────────────────────────
+  if (pathname === '/api/storage' && ['GET', 'PUT'].includes(req.method)) {
+    const body = req.method === 'PUT' ? JSON.stringify(await readJson(req)) : undefined;
+    const snapshot = await backendInternalRequest('/internal/admin/storage', { method: req.method, body, timeoutMs: 30000 });
+    // Measure disjoint paths only on the data filesystem. Pool usage is a logical
+    // quota metric and is never subtracted again from physical disk categories.
+    const disk = diskSpaceAt(DATA_DIR);
+    const device = fs.statSync(DATA_DIR).dev;
+    const sameDevice = target => { try { return fs.statSync(target).dev === device; } catch { return false; } };
+    const fileSize = file => { try { return sameDevice(file) ? fs.statSync(file).size : 0; } catch { return 0; } };
+    const size = async target => sameDevice(target) ? pathSize(target) : 0;
+    const [uploadsBytes, backupsBytes, logSizes] = await Promise.all([
+      size(UPLOADS_DIR), size(BACKUPS_DIR),
+      Promise.all([UPDATER_LOG_FILE, path.join(CONFIG_DIR, 'deployment-sync.log')].map(size))
+    ]);
+    const dbBytes = [DATABASE_FILE, `${DATABASE_FILE}-wal`, `${DATABASE_FILE}-shm`]
+      .reduce((sum, file) => sum + fileSize(file), 0);
+    const logsBytes = logSizes.reduce((sum, value) => sum + value, 0);
+    const otherBytes = Math.max(0, disk.totalBytes - disk.availableBytes - dbBytes - uploadsBytes - backupsBytes - logsBytes);
+    return sendJson(res, 200, { ...snapshot, disk: { ...disk, dbBytes, uploadsBytes, backupsBytes, logsBytes, otherBytes } });
+  }
+
   if (req.method === 'GET' && pathname === '/api/plan-limits') {
     return sendJson(res, 200, await backendInternalRequest('/internal/admin/plan-limits'));
   }

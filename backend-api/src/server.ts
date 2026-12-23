@@ -73,7 +73,9 @@ import {
   startOpenRouterMonitor, restartOpenRouterMonitor, sendTestNotification,
 } from './services/openrouter-monitor.js';
 import { getOpenRouterMonitoredModels } from './services/ai.js';
-import { saveParsedChatAttachment } from './services/chat-attachments.js';
+import { initStorage, reserveStorage } from './services/storage-quota.js';
+import { storageRouter, adminStorageRouter, pruneStorage } from './services/storage-routes.js';
+import { chatDocuments, storageError } from './services/storage-uploads.js';
 import { runVoiceTurn } from './services/voice.js';
 import { isMessengerVoiceLanguage, isMessengerVoiceSource, MessengerTranscriptionError, messengerVoiceSettings, type MessengerVoiceSource } from './services/messenger-transcription.js';
 import { getTranscriptionStatus, transcribeAudio } from './services/transcription.js';
@@ -150,9 +152,9 @@ import { adminAssistantCatalog, adminConsultation } from './services/admin-assis
 import { importSillyTavernPersonas, previewSillyTavernPersonas } from './services/persona-import.js';
 import { importSillyTavernChats, previewSillyTavernChats } from './services/sillytavern-chat-import.js';
 import { canUserReadRegisteredImage } from './services/media-access.js';
-import { resolveAttachmentFile, MAX_RAW_FILE_SIZE as MAX_ATTACHMENT_BYTES } from './services/attachment-storage.js';
+import { resolveAttachmentFile } from './services/attachment-storage.js';
 import { materializeAssetInput } from './services/response-attachments.js';
-import { parseDocument, SUPPORTED_EXTENSIONS } from './services/document-parser.js';
+
 import {
   cancelExtractionJob,
   confirmExtractionItems,
@@ -237,6 +239,11 @@ ensureDefaultPrompt();
 // before any runtime code touches quota periods.
 runMigrations();
 pruneExpiredMediaAssets();
+initStorage();
+pruneStorage();
+setInterval(() => {
+  try { pruneStorage(broadcastToChat); } catch (e) { console.error('[storage] cleanup:', formatSafeError(e)); }
+}, 60_000).unref();
 db.transaction(() => {
   for (const user of getAllUsers()) {
     const activeChatId = ensureActiveChat(user.id);
@@ -598,33 +605,9 @@ app.post('/internal/ai/send', internalAuth, async (req, res) => {
   if (!text.trim()) return res.status(400).json({ error: 'empty_text' });
 
   // Parse optional documents array (attachments) — mirrors /api/v1/chat/send
-  const documentsRawInternal: Array<any> = Array.isArray(req.body?.documents) ? req.body.documents : [];
-  let savedUserAttachmentsInternal: any[] | null = null;
-  if (documentsRawInternal.length > 0) {
-    try {
-      const saved: any[] = [];
-      for (const doc of documentsRawInternal) {
-        const base64 = `${doc?.base64 || ''}`.trim();
-        const filename = `${doc?.filename || 'document'}`.trim();
-        if (!base64) continue;
-        const buf = Buffer.from(base64, 'base64');
-        if (!buf.length) continue;
-        if (buf.length > MAX_ATTACHMENT_BYTES) {
-          return res.status(413).json({ error: 'document_too_large', filename });
-        }
-        const ext = filename.split('.').pop()?.toLowerCase() || '';
-        if (!SUPPORTED_EXTENSIONS.has(ext)) {
-          return res.status(400).json({ error: 'unsupported_document_format', filename, ext });
-        }
-        const extractedText = await parseDocument(buf, filename);
-        saved.push(await saveParsedChatAttachment(buf, filename, extractedText));
-      }
-      savedUserAttachmentsInternal = saved.length > 0 ? saved : null;
-    } catch (err: any) {
-      console.error('[internal/ai/send] failed to save documents:', formatSafeError(err));
-      return res.status(400).json({ error: 'document_parse_failed', detail: err?.message || String(err) });
-    }
-  }
+  let savedUserAttachmentsInternal;
+  try { savedUserAttachmentsInternal = await chatDocuments(userId,req.body?.documents); }
+  catch(e) { return res.status(400).json({error:storageError(e)}); }
 
   try {
     const enabledMacros = getEnabledMacros(userId);
@@ -682,33 +665,9 @@ app.post('/internal/ai/stream', internalAuth, async (req: any, res: any) => {
   if (!text.trim()) return res.status(400).json({ error: 'empty_text' });
 
   // Parse optional documents array (attachments) — mirrors /api/v1/chat/send
-  const documentsRawStream: Array<any> = Array.isArray(req.body?.documents) ? req.body.documents : [];
-  let savedUserAttachmentsStream: any[] | null = null;
-  if (documentsRawStream.length > 0) {
-    try {
-      const saved: any[] = [];
-      for (const doc of documentsRawStream) {
-        const base64 = `${doc?.base64 || ''}`.trim();
-        const filename = `${doc?.filename || 'document'}`.trim();
-        if (!base64) continue;
-        const buf = Buffer.from(base64, 'base64');
-        if (!buf.length) continue;
-        if (buf.length > MAX_ATTACHMENT_BYTES) {
-          return res.status(413).json({ error: 'document_too_large', filename });
-        }
-        const ext = filename.split('.').pop()?.toLowerCase() || '';
-        if (!SUPPORTED_EXTENSIONS.has(ext)) {
-          return res.status(400).json({ error: 'unsupported_document_format', filename, ext });
-        }
-        const extractedText = await parseDocument(buf, filename);
-        saved.push(await saveParsedChatAttachment(buf, filename, extractedText));
-      }
-      savedUserAttachmentsStream = saved.length > 0 ? saved : null;
-    } catch (err: any) {
-      console.error('[internal/ai/stream] failed to save documents:', formatSafeError(err));
-      return res.status(400).json({ error: 'document_parse_failed', detail: err?.message || String(err) });
-    }
-  }
+  let savedUserAttachmentsStream;
+  try { savedUserAttachmentsStream = await chatDocuments(userId,req.body?.documents); }
+  catch(e) { return res.status(400).json({error:storageError(e)}); }
 
   res.setHeader('Content-Type', 'text/event-stream');
   res.setHeader('Cache-Control', 'no-cache');
@@ -1212,6 +1171,8 @@ app.get('/api/v1/images/:filename', async (req: AuthedRequest, res) => {
   const filename = path.basename(req.params.filename || '');
   if (!filename) return res.status(400).json({ error: 'bad_filename' });
 
+  if (db.prepare("SELECT 1 FROM media_assets WHERE storage_filename=? AND kind='user_photo' AND json_extract(metadata_json,'$.chatExpiresAt')<=unixepoch()").get(filename))
+    return res.status(404).json({error:'image_not_found'});
   const filepath = resolveImageFile(filename);
   if (!filepath) return res.status(404).json({ error: 'image_not_found' });
 
@@ -1282,17 +1243,23 @@ app.get('/api/v1/attachments/:filename', (req: AuthedRequest, res) => {
   const filename = path.basename(req.params.filename || '');
   if (!filename) return res.status(400).json({ error: 'bad_filename' });
 
+  const tracked = db.prepare('SELECT user_id,chat_id,message_id,expires_at FROM storage_documents WHERE filename=?')
+    .get(filename) as {user_id:number;chat_id:number;message_id:number|null;expires_at:number|null}|undefined;
+  if (tracked && (!tracked.message_id || (tracked.expires_at && tracked.expires_at <= Date.now()/1000)))
+    return res.status(404).json({error:'attachment_not_found'});
   const filepath = resolveAttachmentFile(filename);
   if (!filepath) return res.status(404).json({ error: 'attachment_not_found' });
 
   // Verify access: the requester owns the message OR can read the chat it
   // belongs to (room members see each other's attachments).
   const likePattern = `%${filename}%`;
-  const rows = db.prepare(`
-    SELECT user_id, chat_id FROM chat_messages
-    WHERE attachments LIKE ?
-    LIMIT 10
-  `).all(likePattern) as Array<{ user_id: number; chat_id: number }>;
+  const rows = tracked ? [tracked] : db.prepare(`
+    SELECT user_id, chat_id FROM chat_messages m
+    WHERE attachments LIKE ? AND EXISTS (
+      SELECT 1 FROM json_each(CASE WHEN json_valid(m.attachments) THEN m.attachments ELSE '[]' END) a
+      WHERE a.type='object' AND json_extract(a.value,'$.filename')=?
+    )
+  `).all(likePattern,filename) as Array<{ user_id: number; chat_id: number }>;
 
   const allowed = rows.some(r => r.user_id === effectiveId || canReadChatMessages(effectiveId, r.chat_id));
   const temporaryAllowed = Boolean(db.prepare(`
@@ -1475,6 +1442,8 @@ app.post('/api/v1/auth/reset-password', (req, res) => {
 app.use('/api/v1', authMiddleware);
 app.use('/api/v1/mcp', userMcpRouter(req => accountIdFromRequest(req)));
 app.use('/internal/admin/mcp', internalAuth, adminMcpRouter());
+app.use('/internal/admin/storage', internalAuth, adminStorageRouter());
+app.use('/api/v1/storage', storageRouter(req => accountIdFromRequest(req),broadcastToChat));
 app.use('/api/v1', (req: AuthedRequest, _res, next) => {
   const user = getUserById(resolveAccountId(req.authUserId!));
   const isAdmin = user?.is_admin === 1 || user?.role === 'admin';
@@ -2764,7 +2733,18 @@ app.post('/api/v1/chats/:id/fork', async (req: AuthedRequest, res) => {
   if (readerIds && readerIds.length > 1) {
     return res.status(403).json({ error: 'fork_not_allowed_in_shared_room' });
   }
-  const result = forkChat(userId, sourceChatId, fromMessageId, title, req.body?.activate !== false);
+  // A fork creates physical document copies. Check the batch before copying any file.
+  const copyBytes = db.prepare('SELECT SUM(size_bytes) FROM storage_documents WHERE chat_id=? AND message_id<=? AND user_id=?')
+    .pluck().get(sourceChatId, fromMessageId, userId) as number;
+  let release: (() => void) | undefined;
+  try {
+    if (copyBytes) release = reserveStorage(userId, copyBytes, true);
+  } catch (e) {
+    return res.status(507).json({error: storageError(e)});
+  }
+  let result: ReturnType<typeof forkChat>;
+  try { result = forkChat(userId, sourceChatId, fromMessageId, title, req.body?.activate !== false); }
+  finally { release?.(); }
   if (!result) return res.status(404).json({ error: 'chat_or_message_not_found' });
   const { anchor_timeline_index, ...forkResult } = result;
   const preferences = getChatModels(userId, result.chat_id);
@@ -3281,7 +3261,7 @@ app.post('/api/v1/chat/send', async (req: AuthedRequest, res) => {
     .map((img: any) => {
       const base64 = `${img?.base64 || ''}`.trim();
       const mimeType = `${img?.mime_type || 'image/jpeg'}`.trim() || 'image/jpeg';
-      return { base64, mimeType };
+      return { base64, mimeType, ttlDays: img?.ttlDays };
     })
     .filter(img => img.base64.length > 0);
 
@@ -3303,38 +3283,13 @@ app.post('/api/v1/chat/send', async (req: AuthedRequest, res) => {
     }
   }
 
-  const chatPhotos = await saveChatPhotos(userId, images).catch(err => {
-    console.error('[chat/send] failed to save chat photos:', formatSafeError(err));
-    return { images };
-  });
-
-  // Parse optional documents array (attachments)
-  const documentsRaw: Array<any> = Array.isArray(req.body?.documents) ? req.body.documents : [];
-  let savedUserAttachments: any[] | null = null;
-  if (documentsRaw.length > 0) {
-    try {
-      const saved: any[] = [];
-      for (const doc of documentsRaw) {
-        const base64 = `${doc?.base64 || ''}`.trim();
-        const filename = `${doc?.filename || 'document'}`.trim();
-        if (!base64) continue;
-        const buf = Buffer.from(base64, 'base64');
-        if (!buf.length) continue;
-        if (buf.length > MAX_ATTACHMENT_BYTES) {
-          return res.status(413).json({ error: 'document_too_large', filename });
-        }
-        const ext = filename.split('.').pop()?.toLowerCase() || '';
-        if (!SUPPORTED_EXTENSIONS.has(ext)) {
-          return res.status(400).json({ error: 'unsupported_document_format', filename, ext });
-        }
-        const extractedText = await parseDocument(buf, filename);
-        saved.push(await saveParsedChatAttachment(buf, filename, extractedText));
-      }
-      savedUserAttachments = saved.length > 0 ? saved : null;
-    } catch (err: any) {
-      console.error('[chat/send] failed to save documents:', formatSafeError(err));
-      return res.status(400).json({ error: 'document_parse_failed', detail: err?.message || String(err) });
-    }
+  let chatPhotos, savedUserAttachments;
+  try {
+    chatPhotos = await saveChatPhotos(userId,images);
+    savedUserAttachments = await chatDocuments(userId,req.body?.documents,chatId);
+  } catch (e) {
+    const error = storageError(e);
+    return res.status(error === 'file_too_large' ? 413 : error.endsWith('_full') ? 507 : 400).json({error});
   }
 
   // Parse optional display manifest from desktop client
@@ -3442,6 +3397,7 @@ app.post('/api/v1/chat/send', async (req: AuthedRequest, res) => {
       writeEvent({
         // Use server-normalized labels/answers for room readers as well.
         type: 'chat_user_message_saved',
+        ...(savedUserAttachments ? { attachments: savedUserAttachments } : {}),
         view_id:typeof req.body.view_id==='string'?req.body.view_id.slice(0,200):undefined,
         questionnaire_response: result.user_questionnaire_response,
         chat_id: targetChatId,
@@ -6184,7 +6140,10 @@ app.put('/internal/admin/plan-limits', internalAuth, (req, res) => {
     if (!entry || typeof entry !== 'object') {
       return res.status(400).json({ error: `missing_plan_${plan}` });
     }
+    const storage = entry.storage_mib ?? loadPlanLimitsFromDb()[plan].storage_mib;
+    if (!Number.isSafeInteger(storage) || storage < 1 || storage > 1048576) return res.status(400).json({error:'invalid_storage_limit'});
     next[plan] = {
+      storage_mib: storage,
       monthly_web_search_limit: Math.max(0, Math.floor(Number(entry.monthly_web_search_limit) || 0)),
       monthly_web_reader_limit: Math.max(0, Math.floor(Number(entry.monthly_web_reader_limit) || 0)),
       monthly_image_gen_limit: Math.max(0, Math.floor(Number(entry.monthly_image_gen_limit) || 0)),
@@ -8952,6 +8911,7 @@ async function handleWsChatSend(client: WsClient, msg: any) {
   }
   const parsedImages = imagesRaw
     .map((img: any) => ({
+      ttlDays: img?.ttlDays,
       base64: `${img?.base64 || ''}`.trim(),
       mimeType: `${img?.mime_type || 'image/jpeg'}`.trim() || 'image/jpeg',
     }))
@@ -8977,41 +8937,13 @@ async function handleWsChatSend(client: WsClient, msg: any) {
     }
   }
 
-  const chatPhotos = await saveChatPhotos(userId, parsedImages).catch(err => {
-    console.error('[ws] failed to save chat photos:', formatSafeError(err));
-    return { images: parsedImages };
-  });
-
-  // Parse, validate & save documents (attachments)
-  let savedUserAttachments: any[] | null = null;
-  const documentsRaw: Array<any> = Array.isArray(documents) ? documents : [];
-  if (documentsRaw.length > 0) {
-    try {
-      const saved: any[] = [];
-      for (const doc of documentsRaw) {
-        const base64 = `${doc?.base64 || ''}`.trim();
-        const filename = `${doc?.filename || 'document'}`.trim();
-        if (!base64) continue;
-        const buf = Buffer.from(base64, 'base64');
-        if (!buf.length) continue;
-        if (buf.length > MAX_ATTACHMENT_BYTES) {
-          client.ws.send(JSON.stringify({ type: 'error', error: 'document_too_large', filename }));
-          return;
-        }
-        const ext = filename.split('.').pop()?.toLowerCase() || '';
-        if (!SUPPORTED_EXTENSIONS.has(ext)) {
-          client.ws.send(JSON.stringify({ type: 'error', error: 'unsupported_document_format', filename, ext }));
-          return;
-        }
-        const extractedText = await parseDocument(buf, filename);
-        saved.push(await saveParsedChatAttachment(buf, filename, extractedText));
-      }
-      savedUserAttachments = saved.length > 0 ? saved : null;
-    } catch (err: any) {
-      console.error('[ws] failed to save documents:', formatSafeError(err));
-      client.ws.send(JSON.stringify({ type: 'error', error: 'document_parse_failed', detail: err?.message || String(err) }));
-      return;
-    }
+  let chatPhotos, savedUserAttachments;
+  try {
+    chatPhotos = await saveChatPhotos(userId,parsedImages);
+    savedUserAttachments = await chatDocuments(userId,documents,chat_id);
+  } catch(e) {
+    client.ws.send(JSON.stringify({type:'error',chat_id,view_id:typeof msg.view_id==='string'?msg.view_id.slice(0,200):undefined,error:storageError(e)}));
+    return;
   }
 
   // A desktop message may consist only of images or documents. Validate the
@@ -9122,6 +9054,7 @@ async function handleWsChatSend(client: WsClient, msg: any) {
       // bubble); other members get room_user_message below.
       sendWsJson({
         type: 'chat_user_message_saved',
+        ...(savedUserAttachments ? { attachments: savedUserAttachments } : {}),
         view_id:typeof msg.view_id==='string'?msg.view_id.slice(0,200):undefined,
         questionnaire_response: result.user_questionnaire_response,
         chat_id: targetChatId,

@@ -290,8 +290,19 @@
       "read": "Impossible de lire : {{name}}",
       "unsupported": "Format non pris en charge : {{name}}",
       "imageTotalTooLarge": "Les images préparées dépassent la limite totale de {{size}}",
-      "imagePrepare": "Impossible de préparer l'image : {{name}}"
-    }
+      "imagePrepare": "Impossible de préparer l'image : {{name}}",
+      "file_too_large": "Le fichier dépasse la limite d’envoi du serveur.",
+      "user_storage_full": "Votre espace de stockage est plein. Supprimez des fichiers dans les paramètres de stockage.",
+      "server_storage_full": "L’espace de stockage du serveur est plein.",
+      "upload_expired": "Le fichier envoyé a expiré. Joignez-le à nouveau.",
+      "upload_failed": "Échec de l’envoi du fichier. Réessayez."
+    },
+    "expiry": "Conserver les fichiers",
+    "forever": "Indéfiniment",
+    "days": "{{count}} jours",
+    "fileHint": "Documents, archives ZIP et autres fichiers",
+    "analysisWarning": "Au-delà de {{size}} Mo : fichier conservé et téléchargeable, mais non analysé par l’IA.",
+    "preparing": "Préparation des fichiers…"
   },
   "settings": {
     "navigation": {
@@ -341,7 +352,8 @@
       "autoConfirmation": "Confirmation automatique",
       "intuition": "Intuition",
       "widgets": "Widgets",
-      "skills": "Compétences"
+      "skills": "Compétences",
+      "storage": "Stockage"
     },
     "browser": {
       "help": "Choisissez les actions du navigateur effectuées par l’IA qui nécessitent votre accord. Les actions manuelles ne sont pas concernées.",
@@ -2622,7 +2634,20 @@
       }
     },
     "tour": {
-      "practice": {"start":"Essayer","move":"Faites glisser le titre par les points vers le bord indiqué.","add":"Choisissez une autre discussion via + ou dans la liste.","resize":"Déplacez la séparation.","detach":"Cliquez sur ↗ à côté du titre.","dock":"Dans cette fenêtre, cliquez sur l’icône à gauche du titre pour rattacher la discussion.","success":"Terminé ! Quelle disposition garder ?","open":"Ouvrez ou créez une discussion.","keep":"Celle-ci","restore":"La précédente","browser":"Ouvrez le navigateur dans les outils.","placeBrowser":"Faites glisser les points près du titre du navigateur vers le bord du chat."},
+      "practice": {
+        "start": "Essayer",
+        "move": "Faites glisser le titre par les points vers le bord indiqué.",
+        "add": "Choisissez une autre discussion via + ou dans la liste.",
+        "resize": "Déplacez la séparation.",
+        "detach": "Cliquez sur ↗ à côté du titre.",
+        "dock": "Dans cette fenêtre, cliquez sur l’icône à gauche du titre pour rattacher la discussion.",
+        "success": "Terminé ! Quelle disposition garder ?",
+        "open": "Ouvrez ou créez une discussion.",
+        "keep": "Celle-ci",
+        "restore": "La précédente",
+        "browser": "Ouvrez le navigateur dans les outils.",
+        "placeBrowser": "Faites glisser les points près du titre du navigateur vers le bord du chat."
+      },
       "replay": "Faire la visite complète",
       "rooms": "Pièces",
       "examples": {
@@ -3914,5 +3939,28 @@
     "enableHint": "Les téléchargements de bibliothèques sont désactivés. Si ce projet n’a pas encore été préparé sur cet appareil, activez « Autoriser le téléchargement de bibliothèques supplémentaires » dans les paramètres de Shells.",
     "allow": "Autoriser le téléchargement de bibliothèques supplémentaires",
     "help": "Les thèmes et widgets peuvent utiliser des bibliothèques de navigateur supplémentaires provenant de npm. Chatter les prépare et les met en cache avant l’aperçu. Les bibliothèques intégrées sont toujours disponibles. Désactiver cette option permet aux projets déjà préparés de continuer à fonctionner."
+  },
+  "storage": {
+    "description": "Fichiers enregistrés dans vos discussions. Supprimez-les pour libérer de l’espace serveur.",
+    "refresh": "Actualiser",
+    "loadFailed": "Impossible de charger le stockage. Réessayez.",
+    "deleteFailed": "Impossible de supprimer le fichier.",
+    "used": "{{used}} utilisés sur {{limit}}",
+    "unlimited": "illimité",
+    "usage": "Utilisation du stockage",
+    "warning": "Le stockage est rempli à plus de 90 %. Supprimez les fichiers inutiles.",
+    "fileLimits": "Taille maximale : {{fileMiB}} MiB. Analyse du contenu : jusqu’à {{analysisMiB}} MiB.",
+    "largest": "Fichiers par taille",
+    "empty": "Aucun fichier enregistré.",
+    "expires": "Suppression automatique : {{date}}",
+    "openMessage": "Voir le message",
+    "deleteTitle": "Supprimer le fichier ?",
+    "deleteText": "« {{name}} » sera supprimé du serveur et ne sera plus disponible dans les messages.",
+    "kinds": {
+      "document": "Documents",
+      "image": "Images",
+      "audio": "Audio",
+      "video": "Vidéos"
+    }
   }
 }
