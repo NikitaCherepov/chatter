@@ -202,7 +202,6 @@ export default function Home() {
         const result = await api<Partial<Settings>>('/api/model-settings', { method: 'PUT', body: JSON.stringify({
           proModels: settings.proModels, liteModels: settings.liteModels,
           manualModels: settings.manualModels, visionModel: settings.visionModel,
-          visionLiteModels: settings.visionLiteModels,
         }) });
         setSettings(current => ({ ...current, ...result }));
         setSaveState(t('common.settingsApplied'));

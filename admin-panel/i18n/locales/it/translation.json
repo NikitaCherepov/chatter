@@ -1579,8 +1579,7 @@
       "pro": "PRO",
       "lite": "LITE",
       "manual": "Manuale",
-      "vision": "Visione",
-      "vision-lite": "Vision LITE"
+      "vision": "Visione"
     },
     "actions": {
       "pause": "Pausa",

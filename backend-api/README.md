@@ -328,23 +328,11 @@ The `getProviderSupportedParams(baseURL)` function returns a Set of supported pa
 
 ### AI Providers (vision, optional)
 
-Vision requests (photo analysis) can use separate models/keys. If not set — fallback to the main PRO/LITE providers.
+One optional Vision model handles `describe_image` and screenshot analysis. When it is unset or paused, the PRO chain handles these requests. Make sure the PRO models can accept images in that case.
 
-- `TIMEWEB_VISION_BASE_URL` — defaults to `TIMEWEB_BASE_URL`.
-- `TIMEWEB_VISION_API_KEY` — defaults to `TIMEWEB_API_KEY`.
-- `TIMEWEB_VISION_MODEL` — defaults to the first of `TIMEWEB_MODEL`.
-- `TIMEWEB_LITE_VISION_BASE_URL` — defaults to `TIMEWEB_LITE_BASE_URL`.
-- `TIMEWEB_LITE_VISION_API_KEY` — defaults to `TIMEWEB_LITE_API_KEY`.
-- `TIMEWEB_LITE_VISION_MODEL` — defaults to `TIMEWEB_VISION_MODEL`.
+Auto uses each PRO and LITE card's image and tool capabilities just like manual selection. An image alone does not force a PRO reply. On provider fallback, the server adapts the request to the next model. The Auto Vision badge reflects the first available model in each chain.
 
-### Vision support for auto-routing
-
-Determines whether the main model natively supports receiving images. If yes — the photo is sent directly to the model. If no — the model uses the `describe_image` tool (via a vision provider).
-
-- `TIMEWEB_MODEL_SUPPORTS_VISION` — `1`/`true` if the PRO model supports vision (default `false`).
-- `TIMEWEB_LITE_MODEL_SUPPORTS_VISION` — `1`/`true` if the LITE model supports vision (default `false`).
-
-For manual models, the vision flag is set in `MODELS_MANUAL` (7th field `supports_vision`).
+Initial legacy import reads `TIMEWEB_VISION_BASE_URL`, `TIMEWEB_VISION_API_KEY` and `TIMEWEB_VISION_MODEL` for the separate Vision model, `TIMEWEB_MODEL_SUPPORTS_VISION` and `TIMEWEB_LITE_MODEL_SUPPORTS_VISION` for PRO and LITE cards, and field 7 of `MODELS_MANUAL` for manual models.
 
 **Capability API:** `GET /api/v1/models` returns `supports_vision` for each manual model and `auto_supports_vision: { pro: boolean, lite: boolean }` for auto mode. The client uses these flags to display a "Vision" badge in the model selector.
 
@@ -355,13 +343,13 @@ Images (user photos and generated) are handled differently depending on the mode
 **Vision model** (`supports_vision=1`):
 - The photo is sent directly to the model as `image_url` (base64) — the model sees the image natively
 - In history (on the next message), the photo is restored from disk and passed again as `image_url`
-- Generated images are also included in history
+- Generated images can be inspected with `describe_image` using their URL
 
 **Non-vision model** (`supports_vision=0`):
-- A marker `[Images attached N: /api/v1/images/xxx.webp]` is added to the message text
-- The model can call the `describe_image({ question, image_url?, image_index? })` tool for analysis via a vision provider
+- A marker `[Attached image 1: /api/v1/images/xxx.webp]` is added to the message text
+- The model can call the `describe_image({ question, image_url })` tool for analysis via a vision provider
 - `image_url` allows analyzing any photo from history (file is read from disk)
-- The tool is always available in the tool list (static list, does not depend on photo presence)
+- The model must have tool support enabled to call `describe_image`
 
 **Storage:**
 - DB: `images` column (JSON `[{ url, type }]`), `content` remains plain text
@@ -1682,7 +1670,7 @@ streamAndAssemble (throttle 50ms)
 ```
 
 **What is NOT streamed:**
-- Vision requests (`vision-pro`, `vision-lite`) — photo analysis, not a dialog.
+- Vision requests (`vision-pro`) — photo analysis, not a dialog.
 - Lite router (intent classification) — a fast single request.
 - Scheduler tasks (background) — nowhere to push the stream.
 - Subagents — may be added later.

@@ -65,7 +65,7 @@ export function exportModelConfig(includeKeys: boolean): TransferConfig {
       keyRef: addKey(image.cloudflare.apiTokenId, 'Image generation · Cloudflare'),
     },
   };
-  return { format: 'chatter-models', version: 1, models, keys: [...keys.values()], warnings: [], autoVision: { pro: s.proSupportsVision, lite: s.liteSupportsVision }, imageGeneration };
+  return { format: 'chatter-models', version: 1, models, keys: [...keys.values()], warnings: [], imageGeneration };
 }
 
 function validateImageGeneration(value: TransferImageGeneration | undefined) {
@@ -198,7 +198,9 @@ export function importModelConfig(input: TransferConfig) {
       const signature = (m: ConfiguredModel) => JSON.stringify([m.baseUrl.replace(/\/$/, ''), m.model, m.apiKeyId, m.proxyUrl || '']);
       let m: ConfiguredModel = { ...source, apiKeyId, uniqueId: source.uniqueId || source.id || `import-${crypto.randomUUID()}` };
       const duplicate = known.find(k => signature(k) === signature(m) && (k.uniqueId === m.uniqueId || k.uniqueId.startsWith(`${m.uniqueId}-import-`)));
-      if (duplicate) m = { ...duplicate, paused: source.paused };
+      if (duplicate) m = { ...duplicate, paused: source.paused,
+        supportsVision: source.supportsVision ?? duplicate.supportsVision,
+        supportsTools: source.supportsTools ?? duplicate.supportsTools };
       else {
         const original = m.uniqueId;
         let n = 1;
@@ -216,11 +218,10 @@ export function importModelConfig(input: TransferConfig) {
         }
         const target = role === 'pro' ? next.proModels : role === 'lite' ? next.liteModels : next.manualModels;
         if (target.some(k => k.uniqueId === m.uniqueId)) { skipped++; continue; }
-        target.push(m); added++;
+        const legacyVision = role !== 'manual' && input.autoVision?.[role] === true;
+        target.push(legacyVision ? { ...m, supportsVision: true } : m); added++;
       }
     }
-    if (!current.proModels.length && input.autoVision && typeof input.autoVision.pro === 'boolean') next.proSupportsVision = input.autoVision.pro;
-    if (!current.liteModels.length && input.autoVision && typeof input.autoVision.lite === 'boolean') next.liteSupportsVision = input.autoVision.lite;
     updateModelSettings(next);
     for (const entry of billing) if (!getModelOverride(entry.id)) setModelProvider(entry.id, entry.value);
     if (input.imageGeneration) {

@@ -1559,8 +1559,7 @@
       "pro": "PRO",
       "lite": "LITE",
       "manual": "Manuel",
-      "vision": "Görüntü",
-      "vision-lite": "Görüntü LITE"
+      "vision": "Görüntü"
     },
     "actions": {
       "pause": "Duraklat",

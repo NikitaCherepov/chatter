@@ -1579,8 +1579,7 @@
       "pro": "PRO",
       "lite": "LITE",
       "manual": "マニュアル",
-      "vision": "ビジョン",
-      "vision-lite": "ビジョン LITE"
+      "vision": "ビジョン"
     },
     "actions": {
       "pause": "一時停止",

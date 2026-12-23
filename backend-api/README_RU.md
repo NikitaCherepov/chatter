@@ -192,23 +192,11 @@ POST /tts/generate { text, voice_id, message_id }
 
 ### AI-провайдеры (vision, опционально)
 
-Vision-запросы (анализ фото) могут использовать отдельные модели/ключи. Если не заданы — fallback на основные PRO/LITE провайдеры.
+Для `describe_image` и анализа снимков экрана есть одна отдельная модель Vision. Если она не настроена или на паузе, запрос обрабатывает цепочка PRO. Убедитесь, что в этом случае модели PRO умеют принимать изображения.
 
-- `TIMEWEB_VISION_BASE_URL` - по умолчанию `TIMEWEB_BASE_URL`.
-- `TIMEWEB_VISION_API_KEY` - по умолчанию `TIMEWEB_API_KEY`.
-- `TIMEWEB_VISION_MODEL` - по умолчанию первая из `TIMEWEB_MODEL`.
-- `TIMEWEB_LITE_VISION_BASE_URL` - по умолчанию `TIMEWEB_LITE_BASE_URL`.
-- `TIMEWEB_LITE_VISION_API_KEY` - по умолчанию `TIMEWEB_LITE_API_KEY`.
-- `TIMEWEB_LITE_VISION_MODEL` - по умолчанию `TIMEWEB_VISION_MODEL`.
+В режиме «Авто» поддержка изображений и инструментов задаётся в каждой карточке PRO и LITE, как при ручном выборе. Фото само по себе не переключает чат на PRO. При смене провайдера сервер учитывает возможности следующей модели. Значок Vision в «Авто» отражает возможности первой доступной модели каждой цепочки.
 
-### Vision support для auto-роутинга
-
-Определяет, поддерживает ли основная модель нативный приём изображений. Если да — фото отправляется прямо в модель. Если нет — модель использует tool `describe_image` (через vision-провайдер).
-
-- `TIMEWEB_MODEL_SUPPORTS_VISION` - `1`/`true`, если PRO-модель поддерживает vision (по умолчанию `false`).
-- `TIMEWEB_LITE_MODEL_SUPPORTS_VISION` - `1`/`true`, если LITE-модель поддерживает vision (по умолчанию `false`).
-
-Для manual-моделей vision-флаг задаётся в `MODELS_MANUAL` (7-е поле `supports_vision`).
+При первичном импорте старых настроек используются `TIMEWEB_VISION_BASE_URL`, `TIMEWEB_VISION_API_KEY` и `TIMEWEB_VISION_MODEL` для отдельной Vision, `TIMEWEB_MODEL_SUPPORTS_VISION` и `TIMEWEB_LITE_MODEL_SUPPORTS_VISION` для карточек PRO и LITE и седьмое поле `MODELS_MANUAL` для ручных моделей.
 
 **Capability API:** `GET /api/v1/models` возвращает `supports_vision` для каждой ручной модели и `auto_supports_vision: { pro: boolean, lite: boolean }` для auto-режима. Клиент использует эти флаги для отображения бейджа «Vision» в селекторе моделей.
 
@@ -219,13 +207,13 @@ Vision-запросы (анализ фото) могут использоват�
 **Vision-модель** (`supports_vision=1`):
 - Фото отправляется напрямую в модель как `image_url` (base64) — модель видит изображение нативно
 - В истории (при следующем сообщении) фото восстанавливается с диска и снова передаётся как `image_url`
-- Сгенерированные изображения тоже попадают в историю
+- Сгенерированное изображение можно рассмотреть через `describe_image` по его URL
 
 **Не-vision модель** (`supports_vision=0`):
-- В текст сообщения добавляется маркер `[Images attached N: /api/v1/images/xxx.webp]`
-- Модель может вызвать tool `describe_image({ question, image_url?, image_index? })` для анализа через vision-провайдер
+- В текст сообщения добавляется маркер `[Attached image 1: /api/v1/images/xxx.webp]`
+- Модель может вызвать tool `describe_image({ question, image_url })` для анализа через vision-провайдер
 - `image_url` позволяет анализировать любое фото из истории (файл читается с диска)
-- Tool всегда доступен в списке инструментов (статичный список, не зависит от наличия фото)
+- Для вызова `describe_image` у модели должна быть включена поддержка инструментов
 
 **Хранилище:**
 - БД: колонка `images` (JSON `[{ url, type }]`), `content` остаётся чистым текстом
@@ -1552,7 +1540,7 @@ streamAndAssemble (throttle 50ms)
 ```
 
 **Что НЕ стримится:**
-- Vision-запросы (`vision-pro`, `vision-lite`) — анализ фото, не диалог.
+- Vision-запросы (`vision-pro`) — анализ фото, не диалог.
 - Lite router (классификация intent) — быстрый одиночный запрос.
 - Scheduler tasks (background) — стрим некуда пушить.
 - Subagents — могут добавить позже.

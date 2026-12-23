@@ -35,7 +35,7 @@ let _modelSupportsVision: typeof import('../ai.js').modelSupportsVision;
 let _normalizeTokenUsage: (rawUsage: any) => NormalizedTokenUsage;
 
 type RunCompletionFn = (
-  mode: 'pro' | 'lite' | 'vision-pro' | 'vision-lite',
+  mode: 'pro' | 'lite' | 'vision-pro',
   requestPayload: Record<string, unknown>,
   manualModel?: any,
   signal?: AbortSignal,
@@ -190,7 +190,8 @@ export async function runSubagent(params: RunSubagentParams): Promise<SubagentRe
   // Resolve user's preferred model (manual model selection)
   const manualModel = ctx.subagentMode === 'manual' ? (ctx.manualModel || undefined) : undefined;
   const mode = resolveMode(ctx);
-  const supportsVision = _modelSupportsVision(manualModel, mode);
+  let supportsVision = _modelSupportsVision(manualModel, mode);
+  let supportsTools = manualModel?.supportsTools !== false;
   const reasoningLevel = (ctx.subagentReasoningLevel === 'auto' ? null : (ctx.subagentReasoningLevel ?? null)) as import('../ai.js').ReasoningLevel | null;
 
   // 1. Resolve agent config — either from registry or direct (ad-hoc)
@@ -229,6 +230,11 @@ export async function runSubagent(params: RunSubagentParams): Promise<SubagentRe
           ? (text) => { void ctx.onReasoningStream?.(text); }
           : undefined,
       } : undefined,
+      model => {
+        supportsVision = model.supportsVision;
+        supportsTools = model.supportsTools;
+        return {};
+      },
     );
     recordUsage(completion);
     return completion;
@@ -380,7 +386,7 @@ export async function runSubagent(params: RunSubagentParams): Promise<SubagentRe
     };
 
     // If no tool calls — we have the final answer
-    const toolCalls = finalizeForQuota ? undefined : message.tool_calls;
+    const toolCalls = finalizeForQuota || !supportsTools ? undefined : message.tool_calls;
     if (!toolCalls || toolCalls.length === 0) {
       const previousContent = messages
         .slice(0, -1)

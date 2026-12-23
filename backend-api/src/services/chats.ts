@@ -2331,7 +2331,7 @@ export const getHistoryForAi = (
   userId: number,
   chatId: number,
   attachmentMaxTokens = 0,
-  supportsVision = false,
+  supportsVision: boolean | Map<object, () => any[]> = false,
   attachmentBudgetState?: { remaining: number },
   responseAgentId: number | null = null,
   /** Virtual truncation budget (tokens) for multi-user rooms: keep newest
@@ -2469,48 +2469,39 @@ export const getHistoryForAi = (
         textContent = `[ROOM MESSAGE FROM ${JSON.stringify(row.author_name)}]\n${textContent}`;
       }
 
-      if (allImages.length > 0 && supportsVision) {
-        // Vision: загружаем файлы с диска, формируем content как массив text + image_url.
-        // Маркеры с URL добавляются в text — чтобы модель могла передать их в generate_image / describe_image.
-        const imageMarker = allImages.map((img, i) => `[Attached image ${i + 1}: ${img.url}]`).join('\n');
-        const textWithMarkers = textContent + (imageMarker ? '\n' + imageMarker : '');
+      if (allImages.length) {
+        const markers = allImages.map((img, i) => `[Attached image ${i + 1}: ${img.url}]`).join('\n');
+        textContent += '\n' + markers;
+      }
+      const message: { role: string; content: any } = { role: row.role, content: textContent };
+      messages.push(message);
+      if (allImages.length && supportsVision) {
+        // Auto may reach a vision model only on fallback. Defer disk reads until then.
+        const loadImages = () => {
+          const imageBlocks: any[] = [];
+          for (const img of allImages) {
+            try {
+              const filename = filenameFromUrl(img.url);
+              if (!filename) continue;
+              const filepath = resolveImageFile(filename);
+              if (!filepath) continue;
+              const buf = fs.readFileSync(filepath);
+              const ext = path.extname(filename).toLowerCase();
+              const mimeType = ext === '.webp' ? 'image/webp' : ext === '.png' ? 'image/png' : 'image/jpeg';
+              imageBlocks.push({
+                type: 'image_url',
+                image_url: { url: `data:${mimeType};base64,${buf.toString('base64')}` }
+              });
+            } catch { /* skip unreadable */ }
+          }
 
-        const imageBlocks: any[] = [];
-        for (const img of allImages) {
-          try {
-            const filename = filenameFromUrl(img.url);
-            if (!filename) continue;
-            const filepath = resolveImageFile(filename);
-            if (!filepath) continue;
-            const buf = fs.readFileSync(filepath);
-            const ext = path.extname(filename).toLowerCase();
-            const mimeType = ext === '.webp' ? 'image/webp' : ext === '.png' ? 'image/png' : 'image/jpeg';
-            imageBlocks.push({
-              type: 'image_url',
-              image_url: { url: `data:${mimeType};base64,${buf.toString('base64')}` }
-            });
-          } catch { /* skip unreadable */ }
+          return imageBlocks;
+        };
+        if (supportsVision instanceof Map) supportsVision.set(message, loadImages);
+        else {
+          const blocks = loadImages();
+          if (blocks.length) message.content = [{ type: 'text', text: textContent }, ...blocks];
         }
-
-        if (imageBlocks.length > 0) {
-          messages.push({
-            role: row.role,
-            content: [
-              { type: 'text', text: textWithMarkers },
-              ...imageBlocks,
-            ]
-          });
-        } else {
-          // Файлы не читаются — fallback на маркер
-          messages.push({ role: row.role, content: textWithMarkers });
-        }
-      } else if (allImages.length > 0) {
-        // Не-vision: текстовый маркер с URL
-        const imageMarker = allImages.map((img, i) => `[Attached image ${i + 1}: ${img.url}]`).join('\n');
-        messages.push({ role: row.role, content: textContent + '\n' + imageMarker });
-      } else {
-        // Нет фото — обычный content
-        messages.push({ role: row.role, content: textContent });
       }
       continue;
     }

@@ -1579,8 +1579,7 @@
       "pro": "PRO",
       "lite": "LITE",
       "manual": "手动",
-      "vision": "视觉",
-      "vision-lite": "Vision LITE"
+      "vision": "视觉"
     },
     "actions": {
       "pause": "暂停",

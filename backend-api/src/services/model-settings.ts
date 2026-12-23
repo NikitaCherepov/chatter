@@ -12,8 +12,7 @@ export type ConfiguredModel = {
 };
 export type ModelSettings = {
   proModels: ConfiguredModel[]; liteModels: ConfiguredModel[]; manualModels: ConfiguredModel[];
-  visionModel: ConfiguredModel; visionLiteModels?: ConfiguredModel[];
-  proSupportsVision: boolean; liteSupportsVision: boolean;
+  visionModel: ConfiguredModel;
 };
 const KEY = 'ai_model_settings_v1';
 const emptyVision = (): ConfiguredModel => ({ id: 'vision', uniqueId: 'vision', baseUrl: '', model: '', apiKeyId: null });
@@ -46,7 +45,7 @@ export function importModelKey(name: string, value: string, preferredId?: number
   return Number(db.prepare('INSERT INTO api_keys (id, name, key_encrypted, key_prefix) VALUES (?, ?, ?, ?)')
     .run(id, name.trim().slice(0, 200) || 'Imported model key', encrypted, prefix).lastInsertRowid);
 }
-export const allModels = (s: ModelSettings) => [...s.proModels, ...s.liteModels, ...s.manualModels, s.visionModel, ...(s.visionLiteModels || [])];
+export const allModels = (s: ModelSettings) => [...s.proModels, ...s.liteModels, ...s.manualModels, s.visionModel];
 export function isManualModelPaused(id: string): boolean {
   return getModelSettings().manualModels.some(model => model.uniqueId === id && model.paused === true);
 }
@@ -68,6 +67,7 @@ export function legacyModelSettings(env: NodeJS.ProcessEnv = process.env): Model
       const [url, secret, names, ids, proxy] = chunk.split('|').map(s => s.trim());
       return chain(names, models).map((model, i) => ({
         id: `${kind}-${p}-${i}`, uniqueId: ids?.split(',')[i]?.trim() || `${kind}-${slug(model)}-${p}-${i}`,
+        supportsVision: flag(lite ? env.TIMEWEB_LITE_MODEL_SUPPORTS_VISION : env.TIMEWEB_MODEL_SUPPORTS_VISION),
         baseUrl: url || base, model, apiKey: secret || key, apiKeyId: null,
         proxyUrl: proxy || (lite ? env.TIMEWEB_LITE_PROXY_URL : '') || env.TIMEWEB_PROXY_URL || '',
       })).filter(m => m.baseUrl && m.apiKey);
@@ -88,15 +88,7 @@ export function legacyModelSettings(env: NodeJS.ProcessEnv = process.env): Model
     return { id: uniqueId || `manual-${i}`, uniqueId: uniqueId || `manual-${i}`, baseUrl, apiKey, model, name: name || model,
       description, supportsVision: flag(vision), supportsTools: flag(tools), adminOnly: flag(admin), proxyUrl, apiKeyId: null };
   }).filter(m => m.baseUrl && m.apiKey && m.model);
-  const visionLiteModels = env.TIMEWEB_LITE_VISION_MODEL || env.TIMEWEB_LITE_VISION_BASE_URL || env.TIMEWEB_LITE_VISION_API_KEY
-    ? chain(env.TIMEWEB_LITE_VISION_MODEL, [visionModel.model || proModels[0]?.model || 'glm-4v']).map((model, i) => ({
-      id: `vision-lite-${i}`, uniqueId: i ? `vision-lite-${slug(model)}-${i}` : `${visionModel.uniqueId}-lite`, model,
-      baseUrl: env.TIMEWEB_LITE_VISION_BASE_URL || env.TIMEWEB_LITE_BASE_URL || visionModel.baseUrl || env.TIMEWEB_BASE_URL || '',
-      apiKey: env.TIMEWEB_LITE_VISION_API_KEY || env.TIMEWEB_LITE_API_KEY || visionModel.apiKey || env.TIMEWEB_API_KEY || '',
-      proxyUrl: env.TIMEWEB_LITE_VISION_PROXY_URL || env.TIMEWEB_LITE_PROXY_URL || env.TIMEWEB_PROXY_URL || '', apiKeyId: null,
-    })) : undefined;
-  return { proModels, liteModels, manualModels, visionModel, visionLiteModels,
-    proSupportsVision: flag(env.TIMEWEB_MODEL_SUPPORTS_VISION), liteSupportsVision: flag(env.TIMEWEB_LITE_MODEL_SUPPORTS_VISION) };
+  return { proModels, liteModels, manualModels, visionModel };
 }
 function store(settings: ModelSettings) {
   db.prepare('INSERT INTO system_settings (key, value_json, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at')
@@ -104,7 +96,21 @@ function store(settings: ModelSettings) {
 }
 export function getModelSettings(): ModelSettings {
   const row = db.prepare('SELECT value_json FROM system_settings WHERE key = ?').get(KEY) as { value_json: string } | undefined;
-  if (row) return JSON.parse(row.value_json);
+  if (row) {
+    const settings = JSON.parse(row.value_json);
+    // Previous versions wrote false on every Auto card even when the chain enabled vision.
+    if ('proSupportsVision' in settings || 'liteSupportsVision' in settings || 'visionLiteModels' in settings) {
+      for (const tier of ['pro', 'lite']) {
+        if (settings[tier + 'SupportsVision']) {
+          for (const card of settings[tier + 'Models']) card.supportsVision = true;
+        }
+        delete settings[tier + 'SupportsVision'];
+      }
+      delete settings.visionLiteModels;
+      store(settings);
+    }
+    return settings;
+  }
   return db.transaction(() => {
     const settings = legacyModelSettings();
     for (const model of allModels(settings)) {
@@ -126,7 +132,7 @@ export function publicModelSettings() {
   return { ...settings, hasAiApiKey: settings.proModels.some(hasCredentials),
     aiBaseUrl: settings.proModels[0]?.baseUrl || 'https://openrouter.ai/api/v1', aiModel: settings.proModels.map(m => m.model).join(','),
     proModels: settings.proModels.map(redact), liteModels: settings.liteModels.map(redact),
-    manualModels: settings.manualModels.map(redact), visionModel: redact(settings.visionModel), visionLiteModels: settings.visionLiteModels?.map(redact) };
+    manualModels: settings.manualModels.map(redact), visionModel: redact(settings.visionModel) };
 }
 export function updateModelSettings(input: any): ModelSettings {
   const current = getModelSettings();
@@ -177,13 +183,10 @@ export function updateModelSettings(input: any): ModelSettings {
   };
   return db.transaction(() => {
     const next = { ...current,
-      proSupportsVision: typeof input.proSupportsVision === 'boolean' ? input.proSupportsVision : current.proSupportsVision,
-      liteSupportsVision: typeof input.liteSupportsVision === 'boolean' ? input.liteSupportsVision : current.liteSupportsVision,
       proModels: validate(input.proModels ?? current.proModels, current.proModels, 'pro'),
       liteModels: validate(input.liteModels ?? current.liteModels, current.liteModels, 'lite'),
       manualModels: validate(input.manualModels ?? current.manualModels, current.manualModels, 'manual'),
       visionModel: validate([input.visionModel ?? current.visionModel], [current.visionModel], 'vision')[0],
-      ...(input.visionLiteModels !== undefined && { visionLiteModels: validate(input.visionLiteModels, current.visionLiteModels || [], 'vision-lite') }),
     };
     const byId = new Map<string, ConfiguredModel>();
     for (const m of allModels(next).filter(m => m.model)) {

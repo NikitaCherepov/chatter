@@ -343,7 +343,8 @@ const createOpenAIClient = (apiKey: string, baseURL: string, proxyUrl = ''): Ope
   });
 };
 
-type LiteProvider = {
+type ModelCapabilities = Pick<ManualModelEntry, 'supportsVision' | 'supportsTools'>;
+type LiteProvider = ModelCapabilities & {
   name: string;
   baseURL: string;
   client: OpenAI;
@@ -390,7 +391,7 @@ type SetTimezoneArgs = {
 const slugifyModelId = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'model';
 let PRO_PROVIDERS: LiteProvider[] = [];
 let LITE_PROVIDERS: LiteProvider[] = [];
-let VISION_PROVIDERS: { pro: LiteProvider[]; lite: LiteProvider[] } = { pro: [], lite: [] };
+let VISION_PROVIDERS: LiteProvider[] = [];
 let MANUAL_MODELS: ManualModelEntry[] = [];
 let MANUAL_MODELS_MAP = new Map<string, ManualModelEntry>();
 
@@ -444,18 +445,11 @@ export const getOpenRouterMonitoredModels = () => {
       if (uniqueId) models.push({ uniqueId, route: 'Lite', modelSlug: model });
     });
   }
-  for (const provider of VISION_PROVIDERS.pro) {
+  for (const provider of VISION_PROVIDERS) {
     if (!isOpenRouterUrl(provider.baseURL)) continue;
     provider.modelChain.forEach((model, i) => {
       const uniqueId = provider.uniqueIds[i];
-      if (uniqueId) models.push({ uniqueId, route: 'Vision Pro', modelSlug: model });
-    });
-  }
-  for (const provider of VISION_PROVIDERS.lite) {
-    if (!isOpenRouterUrl(provider.baseURL)) continue;
-    provider.modelChain.forEach((model, i) => {
-      const uniqueId = provider.uniqueIds[i];
-      if (uniqueId) models.push({ uniqueId, route: 'Vision Lite', modelSlug: model });
+      if (uniqueId) models.push({ uniqueId, route: 'Vision', modelSlug: model });
     });
   }
   return models;
@@ -468,8 +462,7 @@ const KNOWN_UNIQUE_IDS = new Set<string>([
   ...MANUAL_MODELS.map(m => m.id),
   ...PRO_PROVIDERS.flatMap(p => p.uniqueIds.filter((id): id is string => !!id)),
   ...LITE_PROVIDERS.flatMap(p => p.uniqueIds.filter((id): id is string => !!id)),
-  ...VISION_PROVIDERS.pro.flatMap(p => p.uniqueIds.filter((id): id is string => !!id)),
-  ...VISION_PROVIDERS.lite.flatMap(p => p.uniqueIds.filter((id): id is string => !!id)),
+  ...VISION_PROVIDERS.flatMap(p => p.uniqueIds.filter((id): id is string => !!id)),
 ]);
 setKnownModelStatsFilter(() => KNOWN_UNIQUE_IDS);
 
@@ -543,8 +536,8 @@ export function resolveSubagentModelPolicy(user: Pick<UserRecord, 'id' | 'is_adm
 
 /** Vision-флаги для auto-роутинга (PRO / LITE). */
 export const getAutoVisionSupport = () => ({
-  pro: PRO_MODEL_SUPPORTS_VISION,
-  lite: LITE_MODEL_SUPPORTS_VISION,
+  pro: modelSupportsVision(undefined, 'pro'),
+  lite: modelSupportsVision(undefined, 'lite'),
 });
 
 const ALL_REASONING_LEVELS: ReasoningLevel[] = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh'];
@@ -655,10 +648,6 @@ const DEBUG_AI_RAW_MAIN_RESPONSE = process.env.DEBUG_AI_RAW_MAIN_RESPONSE === '1
 const DEBUG_AI_RAW_LITE_RESPONSE = process.env.DEBUG_AI_RAW_LITE_RESPONSE === '1';
 const LITE_ROUTER_ENABLED = process.env.TIMEWEB_LITE_ROUTER_ENABLED !== '0';
 
-// ── Vision support flags for auto-routing models ──────────────────────────
-let PRO_MODEL_SUPPORTS_VISION = false;
-let LITE_MODEL_SUPPORTS_VISION = false;
-
 export function refreshConfiguredModels() {
   const usable = (m: ConfiguredModel) => {
     if (m.paused) return false;
@@ -681,11 +670,11 @@ export function refreshConfiguredModels() {
     name: `${prefix}-${i + 1}`, baseURL: m.baseUrl,
     client: configuredClient(m, prefix),
     modelChain: [m.model], uniqueIds: [m.uniqueId],
+    supportsVision: Boolean(m.supportsVision), supportsTools: m.supportsTools !== false,
   }));
   const pro = providers(settings.proModels, 'pro');
   const lite = providers(settings.liteModels, 'lite');
-  const vision = settings.visionModel.model && !settings.visionModel.paused ? providers([settings.visionModel], 'vision-pro') : pro;
-  const visionLite = settings.visionLiteModels?.filter(model => !model.paused);
+  const vision = providers([settings.visionModel], 'vision-pro');
   const manual: ManualModelEntry[] = settings.manualModels.filter(usable).map(m => ({
     id: m.uniqueId, apiModelName: m.model, name: m.name || m.model, description: m.description || '',
     client: configuredClient(m, 'manual'), baseURL: m.baseUrl,
@@ -693,21 +682,20 @@ export function refreshConfiguredModels() {
   }));
   PRO_PROVIDERS = pro;
   LITE_PROVIDERS = lite;
-  VISION_PROVIDERS = { pro: vision, lite: visionLite?.length ? providers(visionLite, 'vision-lite') : vision };
+  VISION_PROVIDERS = vision;
   MANUAL_MODELS = manual;
   MANUAL_MODELS_MAP = new Map(manual.map(m => [m.id, m]));
   assistantModels = choices;
-  PRO_MODEL_SUPPORTS_VISION = settings.proSupportsVision;
-  LITE_MODEL_SUPPORTS_VISION = settings.liteSupportsVision;
   KNOWN_UNIQUE_IDS.clear();
-  for (const m of [...settings.proModels, ...settings.liteModels, ...settings.manualModels, settings.visionModel, ...(settings.visionLiteModels || [])]) {
+  for (const m of [...settings.proModels, ...settings.liteModels, ...settings.manualModels, settings.visionModel]) {
     if (m.model) KNOWN_UNIQUE_IDS.add(m.uniqueId);
   }
 }
 refreshConfiguredModels();
 
 export const modelSupportsVision = (manualModel: ManualModelEntry | undefined, mode: 'pro' | 'lite'): boolean =>
-  manualModel?.supportsVision ?? (mode === 'pro' ? PRO_MODEL_SUPPORTS_VISION : LITE_MODEL_SUPPORTS_VISION);
+  manualModel?.supportsVision ?? Boolean((mode === 'pro' ? PRO_PROVIDERS : LITE_PROVIDERS)
+    .find(provider => canUseModel(provider.uniqueIds[0], undefined, provider.client))?.supportsVision);
 
 const toSafeTokenCount = (value: unknown): number => {
   const numberValue = Number(value);
@@ -1554,14 +1542,18 @@ const createCompletionWithModelFallback = async (
   });
 };
 
-const createCompletionWithProProviderFallback = async (requestBody: Record<string, unknown>, signal?: AbortSignal, reasoningLevel?: ReasoningLevel | null, modelSettings?: ModelSettings | null, streamCallbacks?: StreamCallbacks) => {
+type ModelRequest = Record<string, unknown> | ((model: ModelCapabilities) => Promise<Record<string, unknown>>);
+
+const createCompletionWithProviderFallback = async (mode: 'pro' | 'lite' | 'vision', request: ModelRequest, signal?: AbortSignal, reasoningLevel?: ReasoningLevel | null, modelSettings?: ModelSettings | null, streamCallbacks?: StreamCallbacks) => {
   const failedProviders: string[] = [];
   const failedModels: string[] = [];
 
-  for (const provider of PRO_PROVIDERS) {
+  const providers = mode === 'vision' ? VISION_PROVIDERS : mode === 'pro' ? PRO_PROVIDERS : LITE_PROVIDERS;
+  for (const provider of providers) {
     if (provider.uniqueIds.length && provider.uniqueIds.every(id => !canUseModel(id, undefined, provider.client))) continue;
+    const requestBody = typeof request === 'function' ? await request(provider) : request;
     try {
-      console.warn('[ai] trying pro provider', {
+      console.warn(`[ai] trying ${mode} provider`, {
         provider: provider.name,
         baseURL: provider.baseURL,
         models: provider.modelChain
@@ -1570,7 +1562,7 @@ const createCompletionWithProProviderFallback = async (requestBody: Record<strin
       if (completion.failedModels.length) {
         failedModels.push(...completion.failedModels.map(m => `${provider.name}:${m}`));
       }
-      console.warn('[ai] pro provider succeeded', {
+      console.warn(`[ai] ${mode} provider succeeded`, {
         provider: provider.name,
         baseURL: provider.baseURL,
         model: completion.modelUsed
@@ -1588,7 +1580,7 @@ const createCompletionWithProProviderFallback = async (requestBody: Record<strin
       };
     } catch (err: any) {
       if (isAbortError(err) || isContextOverflow(err)) throw err;
-      console.warn('[ai] pro provider failed', {
+      console.warn(`[ai] ${mode} provider failed`, {
         provider: provider.name,
         baseURL: provider.baseURL,
         models: provider.modelChain,
@@ -1602,58 +1594,7 @@ const createCompletionWithProProviderFallback = async (requestBody: Record<strin
     }
   }
 
-  throw Object.assign(new Error('pro_providers_failed'), { failedProviders, failedModels });
-};
-
-const createCompletionWithLiteProviderFallback = async (requestBody: Record<string, unknown>, signal?: AbortSignal, reasoningLevel?: ReasoningLevel | null, modelSettings?: ModelSettings | null, streamCallbacks?: StreamCallbacks) => {
-  const failedProviders: string[] = [];
-  const failedModels: string[] = [];
-
-  for (const provider of LITE_PROVIDERS) {
-    if (provider.uniqueIds.length && provider.uniqueIds.every(id => !canUseModel(id, undefined, provider.client))) continue;
-    try {
-      console.warn('[ai] trying lite provider', {
-        provider: provider.name,
-        baseURL: provider.baseURL,
-        models: provider.modelChain
-      });
-      const completion = await createCompletionWithModelFallback(provider.client, provider.modelChain, requestBody, provider.name, provider.baseURL, signal, reasoningLevel, modelSettings, streamCallbacks, provider.uniqueIds);
-      if (completion.failedModels.length) {
-        failedModels.push(...completion.failedModels.map(m => `${provider.name}:${m}`));
-      }
-      console.warn('[ai] lite provider succeeded', {
-        provider: provider.name,
-        baseURL: provider.baseURL,
-        model: completion.modelUsed
-      });
-      return {
-        response: completion.response,
-        modelUsed: completion.modelUsed,
-        uniqueIdUsed: completion.uniqueIdUsed,
-        providerUsed: provider.name,
-        baseURLUsed: provider.baseURL,
-        upstreamProviderSlug: completion.upstreamProviderSlug || null,
-        actualCostUsd: completion.actualCostUsd || null,
-        failedProviders,
-        failedModels
-      };
-    } catch (err: any) {
-      if (isAbortError(err) || isContextOverflow(err)) throw err;
-      console.warn('[ai] lite provider failed', {
-        provider: provider.name,
-        baseURL: provider.baseURL,
-        models: provider.modelChain,
-        failedModels: Array.isArray(err?.failedModels) ? err.failedModels : [],
-        providerError: err?.providerError
-      });
-      failedProviders.push(provider.name);
-      if (Array.isArray(err?.failedModels)) {
-        failedModels.push(...err.failedModels.map((m: string) => `${provider.name}:${m}`));
-      }
-    }
-  }
-
-  throw Object.assign(new Error('lite_providers_failed'), { failedProviders, failedModels });
+  throw Object.assign(new Error(`${mode}_providers_failed`), { failedProviders, failedModels });
 };
 
 type UtilityAiAccounting = {
@@ -1763,7 +1704,7 @@ const callLiteAiInternal = async (
     temperature: options?.temperature ?? 0.7
   };
 
-  const meta = await createCompletionWithLiteProviderFallback(requestBody, undefined, 'none');
+  const meta = await createCompletionWithProviderFallback('lite', requestBody, undefined, 'none');
   if (options?.accounting) chargeUtilityAiCompletion(options.accounting, meta);
   const msg = meta.response?.choices?.[0]?.message;
   const content = msg?.content;
@@ -4111,13 +4052,36 @@ const formatTaskAllowedToolsText = (tools: string[] | null): string => {
   if (tools.length === 0) return 'none (no tools)';
   return tools.length <= 6 ? tools.join(', ') : `${tools.slice(0, 6).join(', ')} (+${tools.length - 6} more)`;
 };
-export const runCompletion = async (mode: 'pro' | 'lite' | 'vision-pro' | 'vision-lite', requestPayload: Record<string, unknown>, manualModel?: ManualModelEntry, signal?: AbortSignal, reasoningLevel?: ReasoningLevel | null, modelSettings?: ModelSettings | null, streamCallbacks?: StreamCallbacks): Promise<CompletionMeta & { manualFallback?: boolean }> => {
-  requestPayload = { ...requestPayload, messages: prepareProtectionMessages(requestPayload.messages) };
+export const runCompletion = async (mode: 'pro' | 'lite' | 'vision-pro', requestPayload: Record<string, unknown>, manualModel?: ManualModelEntry, signal?: AbortSignal, reasoningLevel?: ReasoningLevel | null, modelSettings?: ModelSettings | null, streamCallbacks?: StreamCallbacks,
+  prepareChat?: (model: ModelCapabilities) => Promise<Record<string, unknown>> | Record<string, unknown>,
+): Promise<CompletionMeta & { manualFallback?: boolean }> => {
+  // The model is only known here, after checking access and choosing a fallback.
+  const request = async (model: ModelCapabilities) => {
+    const body = prepareChat ? { ...requestPayload, ...await prepareChat(model) } : { ...requestPayload };
+    if (prepareChat) {
+      if (!model.supportsVision && Array.isArray(body.messages)) {
+        body.messages = body.messages.map(message => {
+          if (!Array.isArray(message.content) || !message.content.some((part: any) => part.type === 'image_url')) return message;
+          const text = message.content.filter((part: any) => part.type === 'text').map((part: any) => part.text).join('\n');
+          return { ...message, content: text || '[Image unavailable]' };
+        });
+      }
+      if (!model.supportsTools) {
+        delete body.tools;
+        delete body.tool_choice;
+      } else if (Array.isArray(body.tools)) {
+        body.tools = body.tools.map(tool => tool.function?.name === 'browser_control'
+          ? buildBrowserControlTool(model.supportsVision) : imageToolSchema(tool, model.supportsVision));
+      }
+    }
+    body.messages = prepareProtectionMessages(body.messages);
+    return body;
+  };
   // If the user selected a specific model — send directly, ignoring mode
   if (manualModel) {
     assertModelAccess(manualModel.id, manualModel.client);
     try {
-      const completion = await createCompletionWithModelFallback(manualModel.client, [manualModel.apiModelName], requestPayload, 'manual', manualModel.baseURL, signal, reasoningLevel, modelSettings, streamCallbacks, [manualModel.id]);
+      const completion = await createCompletionWithModelFallback(manualModel.client, [manualModel.apiModelName], await request(manualModel), 'manual', manualModel.baseURL, signal, reasoningLevel, modelSettings, streamCallbacks, [manualModel.id]);
       return {
         response: completion.response,
         usedModel: completion.modelUsed,
@@ -4132,70 +4096,18 @@ export const runCompletion = async (mode: 'pro' | 'lite' | 'vision-pro' | 'visio
     } catch (err: any) {
       if (manualModel.allowAutoFallback === false || isAbortError(err) || isContextOverflow(err)) throw err;
       console.warn(`[ai] manual model "${manualModel.apiModelName}" failed, falling back to auto`, err?.message || err);
-      // Don't throw — fallback to normal routing
-      // Continue execution below as if manualModel was not set
-      // When falling back to auto — modelSettings are not applied (only for manual model)
-      // При fallback на auto — стримКолбеки тоже не пробрасываем (см. ниже)
+      // Keep streaming, but do not apply the failed manual model's sampling settings to Auto.
+      modelSettings = null;
     }
   }
 
-  if (mode === 'vision-pro' || mode === 'vision-lite') {
-    const providers = mode === 'vision-pro' ? VISION_PROVIDERS.pro : VISION_PROVIDERS.lite;
-    if (!providers.length) {
-      // Vision без провайдеров → fallback на обычный режим, стрим не нужен
-      return runCompletion(mode === 'vision-pro' ? 'pro' : 'lite', requestPayload, undefined, signal, reasoningLevel);
-    }
-    const failedProviders: string[] = [];
-    const failedModels: string[] = [];
-    for (const provider of providers) {
-      try {
-        // Vision-запросы не стримим (анализ фото — не диалог)
-        if (provider.uniqueIds.length && provider.uniqueIds.every(id => !canUseModel(id, undefined, provider.client))) continue;
-        const completion = await createCompletionWithModelFallback(provider.client, provider.modelChain, requestPayload, provider.name, provider.baseURL, signal, reasoningLevel, undefined, undefined, provider.uniqueIds);
-        if (completion.failedModels.length) {
-          failedModels.push(...completion.failedModels.map(m => `${provider.name}:${m}`));
-        }
-        return {
-          response: completion.response,
-          usedModel: completion.modelUsed,
-          usedUniqueId: completion.uniqueIdUsed,
-          usedProvider: provider.name,
-          baseURLUsed: provider.baseURL,
-          upstreamProviderSlug: completion.upstreamProviderSlug || null,
-          actualCostUsd: completion.actualCostUsd || null,
-          failedModels,
-          failedProviders
-        };
-      } catch (err: any) {
-        if (isAbortError(err) || isContextOverflow(err)) throw err;
-        failedProviders.push(provider.name);
-        if (Array.isArray(err?.failedModels)) {
-          failedModels.push(...err.failedModels.map((m: string) => `${provider.name}:${m}`));
-        }
-      }
-    }
-    throw Object.assign(new Error('vision_providers_failed'), { failedProviders, failedModels });
-  }
-  if (mode === 'pro') {
-    if (PRO_PROVIDERS.length > 0) {
-      const res = await createCompletionWithProProviderFallback(requestPayload, signal, reasoningLevel, modelSettings, streamCallbacks);
-      return {
-        response: res.response,
-        usedModel: res.modelUsed,
-        usedUniqueId: res.uniqueIdUsed,
-        usedProvider: res.providerUsed,
-        baseURLUsed: res.baseURLUsed,
-        upstreamProviderSlug: res.upstreamProviderSlug || null,
-        actualCostUsd: res.actualCostUsd || null,
-        failedModels: res.failedModels,
-        failedProviders: res.failedProviders
-      };
-    }
-    throw new Error('pro_model_not_configured');
-  }
-  const res = await createCompletionWithLiteProviderFallback(requestPayload, signal, reasoningLevel, modelSettings, streamCallbacks);
+  // The optional image helper is independent of the model handling the conversation.
+  const route = mode === 'vision-pro' ? (VISION_PROVIDERS.length ? 'vision' : 'pro') : mode;
+  if (route === 'pro' && !PRO_PROVIDERS.length) throw new Error('pro_model_not_configured');
+  const res = await createCompletionWithProviderFallback(route, request, signal, reasoningLevel, modelSettings, streamCallbacks);
   return {
     response: res.response,
+    manualFallback: !!manualModel,
     usedModel: res.modelUsed,
     usedUniqueId: res.uniqueIdUsed,
     usedProvider: res.providerUsed,
@@ -7731,8 +7643,7 @@ const sendMessageThroughAiInternal = async (
     text = questionnaireAnswerText(questionnaireResponse.questionnaire, questionnaireResponse.answers);
   }
   if (!text && !hasImages && !hasAttachments) throw new Error('empty_text');
-  // Фото форсирует PRO-маршрут (минуя LITE-роутер), но не переключает модель на vision-pro/lite.
-  const forceProRoute = Boolean(options?.forcePro) || text.startsWith('!!!') || hasImages;
+  const forceProRoute = Boolean(options?.forcePro) || text.startsWith('!!!');
   if (forceProRoute && !options?.forcePro && !hasImages) {
     text = text.replace(/^!{3,}/, '').trim();
     if (!text) throw new Error('empty_text');
@@ -7753,11 +7664,8 @@ const sendMessageThroughAiInternal = async (
   if (preferredModelId && !manualModel) {
     console.warn(`[ai] preferred_model "${preferredModelId}" not found in MODELS_MANUAL, falling back to auto`);
   }
-  // Проверяем, whether the current model supports native vision
-  const currentModelSupportsVision = modelSupportsVision(manualModel, 'pro');
-  // Auto routes are expected to support tools. Manual models can explicitly
-  // disable them (OpenRouter capability is detected by the admin panel).
-  const currentModelSupportsTools = manualModel?.supportsTools !== false;
+  let currentModelSupportsVision = modelSupportsVision(manualModel, 'pro');
+  let currentModelSupportsTools = manualModel?.supportsTools !== false;
   const subagentPolicy = resolveSubagentModelPolicy(user);
   const { manualModel: subagentManualModel, subagentMode, subagentReasoningLevel } = subagentPolicy;
   modelSelectionReset ||= subagentPolicy.modelSelectionReset;
@@ -8055,16 +7963,15 @@ const sendMessageThroughAiInternal = async (
       const aggregate = sumTokenUsage(group);
       if (aggregate.total_tokens <= 0) continue;
       const firstCall = group[0];
-      const route = manualModel
+      const route = firstCall.provider === 'manual'
         ? 'manual'
-        : (forceProRoute ? 'auto-pro' : 'auto-lite');
-      const coefficientKey = manualModel?.id
-        || firstCall.uniqueId
+        : (firstCall.provider?.startsWith('lite-') ? 'auto-lite' : 'auto-pro');
+      const coefficientKey = firstCall.uniqueId
         || usedUniqueId
         || firstCall.model
         || usedModel
         || null;
-      const displayName = (manualModel?.name || usedModel || firstCall.model || null);
+      const displayName = (route === 'manual' && selectedManualModelName) || firstCall.model || usedModel || null;
 
       chargeTokens({
         userId,
@@ -8294,11 +8201,12 @@ const sendMessageThroughAiInternal = async (
       attachmentBudgetState.remaining - countTokens(pendingAttachmentText)
     );
   }
+  const pendingImages = new Map<object, () => any[]>();
   let history = getHistoryForAi(
     contextOwnerId,
     chatId,
     attachmentMaxTokens,
-    currentModelSupportsVision,
+    pendingImages,
     attachmentBudgetState,
     responseAgent?.id ?? null,
     effectiveRoomHistoryTokenBudget,
@@ -8467,7 +8375,7 @@ const sendMessageThroughAiInternal = async (
   responsePromptImageUrl = getUserPromptImageBySelectedId(responseAgent?.owner_user_id ?? userId, responsePromptId);
   const avatarControlEnabled = avatarControlAllowed(flags, responsePromptImageUrl);
   const timezone = Number.isFinite(Number(user.timezone_offset)) ? Number(user.timezone_offset) : 5;
-  const usesOrdinaryChatTools = currentModelSupportsTools && !conversationMode;
+  const usesOrdinaryChatTools = !conversationMode;
   const dynamicContextToolHint = usesOrdinaryChatTools && !roleplayMode
     ? `\n\n[DYNAMIC CONTEXT]\nCurrent user time is available via the get_user_time tool. Do not guess current date/time: call get_user_time when it matters for answering or scheduling.${avatarControlEnabled ? '\nCurrent pixel avatar state is available via the get_avatar_state tool. To change emotions, use set_display_state.' : ''}`
     : '';
@@ -8492,7 +8400,7 @@ Before using a tool, briefly tell the user what you are going to do in ordinary 
     : '';
   const activePersona = isGuestMode ? null : resolvePersonaForChat(toolUser.id, chatId);
   const coreMemoryForPrompt = activePersona?.useCoreMemory ? activePersona.persona.core_memory : '';
-  const pinnedHintForPrompt = isGuestMode || roleplayMode || !currentModelSupportsTools ? '' : pinnedHint;
+  const pinnedHintForPrompt = isGuestMode || roleplayMode ? '' : pinnedHint;
 
   // ── Dice Roll Mode (d20 roleplay) ──
   // Backend rolls the dice and immediately pushes the result to clients via onDiceRoll
@@ -8517,18 +8425,21 @@ Before using a tool, briefly tell the user what you are going to do in ordinary 
   let delegationBlocker: string | undefined;
   if (!isRoleplayToolAllowed('spawn_subagent', roleplayMode)) delegationBlocker = 'roleplay mode restricts subagents in this chat';
   else if (disabledToolSet.has('spawn_subagent')) delegationBlocker = 'ad-hoc subagents are disabled in the account settings';
-  else if (!currentModelSupportsTools) delegationBlocker = 'the selected model does not support tool calls';
   else if (!options?.isDesktop) delegationBlocker = 'this connection does not support desktop delegation';
   const canDelegateConversationWork = !delegationBlocker;
-  const conversationPrompt = conversationMode ? conversationModePrompt(delegationBlocker) : '';
-  const proSystemPrompt = `${voicePromptHint}${buildSystemPrompt(`${roomIdentityPrompt}${promptContent}`, activePersona?.persona.name || toolUser.name || 'User', coreMemoryForPrompt, usesOrdinaryChatTools, undefined, includeIntuitionHint)}${playerInstructions}${pinnedHintForPrompt}${dynamicContextToolHint}${avatarPromptHint}${conversationPrompt}`;
-
-  // executionMode больше не переключается на vision-pro/lite при наличии фото.
-  let executionMode: 'pro' | 'lite' | 'vision-pro' | 'vision-lite' = 'pro';
+  const chatPrompt = (tools: boolean) => {
+    const base = buildSystemPrompt(`${roomIdentityPrompt}${promptContent}`, activePersona?.persona.name || toolUser.name || 'User',
+      coreMemoryForPrompt, tools && usesOrdinaryChatTools, undefined, includeIntuitionHint);
+    const hints = tools ? pinnedHintForPrompt + dynamicContextToolHint + avatarPromptHint : '';
+    const conversation = conversationMode
+      ? conversationModePrompt(tools ? delegationBlocker : 'the selected model does not support tool calls') : '';
+    return voicePromptHint + base + playerInstructions + hints + conversation;
+  };
+  const proSystemPrompt = chatPrompt(true);
+  let executionMode: 'pro' | 'lite' = 'pro';
   const subagentTool = options?.isDesktop ? buildInvokeSubagentTool() : null;
   // Tools that work from the server (SSH, maps, DevOps DB, PC command via WS) — available to ALL clients
   const desktopUiAvailable = Boolean(options?.isDesktop || isDesktopOnline(userId) || (toolUser !== user && isDesktopOnline(toolUser.id)));
-  const baseToolDefinitions = avatarControlEnabled ? [...toolDefinitions] : withoutAvatarTools(toolDefinitions);
   const allBaseToolDefs = getAvailableToolDefinitions(toolUser.id, {
     desktop: desktopUiAvailable, supportsVision: currentModelSupportsVision, avatar: avatarControlEnabled,
     displayManifest: options?.displayManifest, flags,
@@ -8546,14 +8457,12 @@ Before using a tool, briefly tell the user what you are going to do in ordinary 
       && isRoleplayToolAllowed(toolName, roleplayMode);
   });
 
-  const ordinaryChatTools: any[] = currentModelSupportsTools
-    ? applyAllowedToolsFilter([
+  const ordinaryChatTools: any[] = applyAllowedToolsFilter([
         ...allBaseToolDefs,
         ...(subagentTool ? [subagentTool] : []),
         ...(spawnSubagentTool ? [spawnSubagentTool] : []),
         ...(options?.isDesktop ? [...backgroundSubagentControlTools, backgroundSubagentStatusTool] : []),
-      ].filter(t => !disabledToolSet.has(t?.function?.name || '')) as any[])
-    : [];
+      ].filter(t => !disabledToolSet.has(t?.function?.name || '')) as any[]);
 
   let executionTools = conversationMode
     ? canDelegateConversationWork ? [buildSpawnSubagentTool(undefined, true), ...backgroundSubagentControlTools] : []
@@ -8656,7 +8565,12 @@ User request: "${text}"`;
     const allowedToolNames = cheapMap[routeLabel];
 
     if (allowedToolNames.length && !allowedToolNames.some(n => disabledToolSet.has(n))) {
-      executionTools = applyAllowedToolsFilter(buildLiteExecutionTools(allowedToolNames));
+      const liteTools = buildLiteExecutionTools(allowedToolNames);
+      if (hasImages) {
+        const inspect = ordinaryChatTools.find(tool => tool.function?.name === 'describe_image');
+        if (inspect) liteTools.push(inspect);
+      }
+      executionTools = applyAllowedToolsFilter(liteTools);
       executionHistory = [];
       executionSystemPrompt = LITE_ROUTER_INSTRUCTIONS;
       executionMode = 'lite';
@@ -8678,17 +8592,7 @@ User request: "${text}"`;
     : '';
 
   const modelText = withUserMessageTime(text, userLocalTime) + (imageMarker ? '\n' + imageMarker : '');
-  let userMessageContent: any = regenerateUserMessage
-    ? regenerateUserMessage.content
-    : (hasImages && currentModelSupportsVision)
-      ? [
-          { type: 'text', text: modelText },
-          ...images.map(img => ({
-            type: 'image_url',
-            image_url: { url: `data:${img.mimeType};base64,${img.base64}` }
-          }))
-        ]
-      : modelText;
+  let userMessageContent: any = regenerateUserMessage?.content ?? modelText;
 
   if (conversationMode && (options?.conversationReports?.length || options?.conversationPlayback)) {
     const privateContext = '\n\n[Private conversation context]\n' + JSON.stringify({
@@ -8739,7 +8643,26 @@ User request: "${text}"`;
     ...executionHistory,
     { role: 'user', content: userMessageContent }
   ];
-  if (currentModelSupportsVision) await prepareChatVision(currentMessages);
+  let currentTurn = currentMessages.at(-1);
+  if (regenerateUserMessage) {
+    const loadImages = pendingImages.get(regenerateUserMessage);
+    if (loadImages) pendingImages.set(currentTurn, loadImages);
+  } else if (hasImages) {
+    pendingImages.set(currentTurn, () => images.map(img => ({
+      type: 'image_url', image_url: { url: `data:${img.mimeType};base64,${img.base64}` }
+    })));
+  }
+  let visionPrepared = false;
+  const prepareImages = async () => {
+    if (visionPrepared) return;
+    for (const message of currentMessages) {
+      const blocks = pendingImages.get(message)?.();
+      pendingImages.delete(message);
+      if (blocks?.length) message.content = [{ type: 'text', text: message.content }, ...blocks];
+    }
+    await prepareChatVision(currentMessages);
+    visionPrepared = true;
+  };
   if (executionHistory !== history) { contextHistory.origins.length=0;contextHistory.checkpoints.length=0; }
   contextHistory.origins.unshift(0);
   contextHistory.origins.push(userMessageCursor || Infinity);
@@ -8796,7 +8719,7 @@ User request: "${text}"`;
       afterTokens:contextWindowTokens(usage)!};
   };
   // Keep the prefix, stored messages and compaction snapshots free of transient UI state.
-  const currentTurn = currentMessages.at(-1);
+  let promptWithoutTools: string | undefined;
   const themeHint = options?.isDesktop && options.agentId == null && !multiUserRoom && !conversationMode && !options.scheduledTask
     ? themeToolHint(options.themeToolCount) : '';
   const runMainCompletion = async(payload:Record<string,unknown>) => {
@@ -8806,15 +8729,27 @@ User request: "${text}"`;
       generationSignal.throwIfAborted();
       const before=currentMessages.length;
       try {
-        const tools = payload.tools;
-        const showHint = themeHint && Array.isArray(tools) && ['list_theme_tools', 'call_theme_tool']
-          .every(name => tools.some(tool => tool.function?.name === name));
-        const messages = showHint ? currentMessages.map(message => message !== currentTurn ? message : {
-          ...message, content: Array.isArray(message.content)
-            ? [...message.content, { type: 'text', text: themeHint }] : message.content + themeHint,
-        }) : currentMessages;
-        const result=await runCompletion(executionMode,{...payload,messages},manualModel,generationSignal,
-          executionMode==='lite'?'none':reasoningLevel,executionMode==='lite'?null:resolvedModelSettings,streamCallbacks);
+        const result = await runCompletion(executionMode, payload, manualModel, generationSignal,
+          executionMode === 'lite' ? 'none' : reasoningLevel, manualModel ? resolvedModelSettings : null,
+          streamCallbacks, async model => {
+            currentModelSupportsVision = model.supportsVision;
+            currentModelSupportsTools = model.supportsTools;
+            if (model.supportsVision) await prepareImages();
+            if (!model.supportsTools && options?.scheduledTask) throw new Error('task_model_requires_tools');
+            const tools = payload.tools;
+            const showHint = model.supportsTools && themeHint && Array.isArray(tools) && ['list_theme_tools', 'call_theme_tool']
+              .every(name => tools.some(tool => tool.function?.name === name));
+            let messages = currentMessages;
+            if (!model.supportsTools && executionMode === 'pro') {
+              promptWithoutTools ??= chatPrompt(false) + (automaticMemoryEnabled ? AUTOMATIC_MEMORY_HINT : '');
+              messages = [{ role: 'system', content: promptWithoutTools }, ...currentMessages.slice(1)];
+            }
+            if (showHint) messages = messages.map(message => message !== currentTurn ? message : {
+              ...message, content: Array.isArray(message.content)
+                ? [...message.content, { type: 'text', text: themeHint }] : message.content + themeHint,
+            });
+            return { messages };
+          });
         recordMainContext(result,before);
         return result;
       } catch(error) {
@@ -8986,11 +8921,10 @@ User request: "${text}"`;
       parts.push(`Response received from ${completion.usedProvider}/${completion.usedModel}.`);
       modelFallbackNotice = `⚙️ ${parts.join(' ')}`;
     }
+    if (completion.manualFallback) manualModel = undefined;
     if (completion.manualFallback && !modelFallbackNoticeSent) {
       modelFallbackNoticeSent = true;
       modelFallbackNotice = `⚙️ Selected model is unavailable. Response received automatically from ${completion.usedProvider}/${completion.usedModel}.`;
-      // Не пытаться снова стучаться в упавшую модель в последующих итерациях
-      manualModel = undefined;
     }
     usedModel = completion.usedModel;
     usedProvider = completion.usedProvider;
@@ -8998,7 +8932,7 @@ User request: "${text}"`;
     const response = completion.response;
     recordCompletionUsage(completion);
     const message = response?.choices?.[0]?.message || {};
-    if (finalizeForQuota && message.tool_calls?.length) {
+    if ((!currentModelSupportsTools || finalizeForQuota) && message.tool_calls?.length) {
       delete message.tool_calls;
     }
     const stepReasoning = extractReasoning(message, response);
@@ -9227,7 +9161,7 @@ const runOneToolCall = async (toolCall: any, emitStatus = true): Promise<Execute
             capacityState: attachmentCapacityState,
           },
     ...(!options?.skipHistory || options?.scheduledTask ? { responseFileSink } : {}),
-          currentModelSupportsVision: executionMode === 'pro' && currentModelSupportsVision,
+          currentModelSupportsVision,
           directImageSink,
         },
         options?.autoRejectHitl,
@@ -9355,17 +9289,13 @@ for (let toolCallIndex = 0; toolCallIndex < toolCalls.length; toolCallIndex += 1
     }
 
     executionMode = 'pro';
-    executionTools = applyAllowedToolsFilter([
-      ...baseToolDefinitions,
-      ...(avatarControlEnabled ? [buildDisplayStateTool(options?.displayManifest)] : []),
-      ...(desktopUiAvailable ? [buildDesktopActionTool()] : []),
-    ].filter((tool: any) => !disabledToolSet.has(tool?.function?.name || '')) as any[]);
-    currentMessages.length = 0;
-    currentMessages.push(
-      { role: 'system', content: proSystemPrompt },
-      ...history,
-      { role: 'user', content: originalQuery }
+    executionTools = ordinaryChatTools;
+    if (!hasImages) currentTurn = { role: 'user', content: originalQuery };
+    currentMessages.splice(0, currentMessages.length,
+      { role: 'system', content: proSystemPrompt + (automaticMemoryEnabled ? AUTOMATIC_MEMORY_HINT : '') },
+      ...history, currentTurn
     );
+    visionPrepared = false;
 
     contextHistory.origins.splice(0,contextHistory.origins.length,0,...contextHistory.origins.slice(1,history.length+1),userMessageCursor||Infinity);
     contextHistory.checkpoints.length=0;

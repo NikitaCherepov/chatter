@@ -78,6 +78,66 @@ function formatPriceChip(value: number | null | undefined) {
   return value == null ? '—' : String(value);
 }
 
+export function modelBadges(model: ProviderModelConfig, t: (key: string) => string) {
+  return [
+    ...(model.supportsVision ? [t('models.manual.supportsVision')] : []),
+    ...(model.supportsTools === false ? [t('models.manual.noTools')] : []),
+    ...(model.adminOnly ? [t('models.manual.adminOnly')] : []),
+  ];
+}
+
+export function ModelCardOptions({ model, onChange, manual }: {
+  model: ProviderModelConfig;
+  onChange: (patch: Partial<ProviderModelConfig>) => void;
+  manual?: boolean;
+}) {
+  const { t } = useTranslation();
+  return (
+    <>
+      <div className={manual ? styles.twoColumns : undefined}>
+        <FormField label={t('models.manual.nameLabel')}>
+          <input
+            value={model.name ?? ''}
+            onChange={(event) => onChange({ name: event.target.value })}
+            placeholder={t('models.manual.namePlaceholder')}
+            required
+          />
+        </FormField>
+        {manual && (
+          <FormField label={t('models.manual.uniqueIdLabel')}>
+            <input
+              value={model.uniqueId ?? ''}
+              onChange={(event) => onChange({ uniqueId: event.target.value })}
+              required
+            />
+          </FormField>
+        )}
+      </div>
+      <FormField label={t('models.manual.descriptionLabel')}>
+        <input
+          value={model.description ?? ''}
+          onChange={(event) => onChange({ description: event.target.value })}
+          placeholder={t('models.manual.descriptionPlaceholder')}
+        />
+      </FormField>
+      <div className={styles.toggleRow}>
+        <Toggle
+          checked={!!model.supportsVision}
+          onChange={(supportsVision) => onChange({ supportsVision })}
+          label={t('models.manual.supportsVision')}
+        />
+        {resolveProviderKind(model.baseUrl) === 'custom' && (
+          <Toggle
+            checked={model.supportsTools === false}
+            onChange={(textOnly) => onChange({ supportsTools: !textOnly })}
+            label={t('models.manual.textOnly')}
+          />
+        )}
+      </div>
+    </>
+  );
+}
+
 export function ModelSummaryChips({
   providerKind,
   prices,
@@ -214,6 +274,7 @@ export function ModelListEditor({
                             }
                           : null
                       }
+                      badges={modelBadges(model, t)}
                       coefficient={coefficientManager?.get?.(model.uniqueId)}
                     />
                     <SecretState configured={model.hasApiKey || Boolean(model.apiKey)} />
@@ -227,6 +288,7 @@ export function ModelListEditor({
                     onChange={(p) => update(index, p)}
                     coefficientManager={coefficientManager}
                   />
+                  <ModelCardOptions model={model} onChange={(p) => update(index, p)} />
                   <div className={styles.modelActions}>
                     <button
                       className={styles.dangerButton}

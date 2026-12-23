@@ -110,7 +110,15 @@ try {
   assert.equal(restored.manualModels[0].supportsTools, false);
   assert.equal(restored.manualModels[0].paused, true);
   assert.equal(restored.visionModel.model, 'vision-one');
-  assert.equal(restored.proSupportsVision, true);
+  assert.ok(restored.proModels.every(m => m.supportsVision));
+  const legacy = { ...restored, proSupportsVision: true, liteSupportsVision: false,
+    proModels: restored.proModels.map(m => ({ ...m, supportsVision: false })), visionLiteModels: [restored.liteModels[0]] };
+  db.prepare("UPDATE system_settings SET value_json = ? WHERE key = 'ai_model_settings_v1'").run(JSON.stringify(legacy));
+  const migrated = settings.getModelSettings();
+  assert.ok(migrated.proModels.every(m => m.supportsVision));
+  assert.deepEqual(migrated.visionModel, restored.visionModel);
+  assert.equal('visionLiteModels' in migrated, false);
+  assert.equal('proSupportsVision' in migrated, false);
   const sharedCard = exported.models.find(model => model.uniqueId === 'stable-one')!;
   assert.equal(transfer.importModelConfig({ ...exported, models: [{ ...sharedCard, roles: ['manual'], paused: true }] }).added, 1);
   assert.equal(settings.getModelSettings().manualModels.at(-1)?.paused, true);

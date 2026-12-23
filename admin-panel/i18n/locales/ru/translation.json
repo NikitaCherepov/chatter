@@ -35,8 +35,7 @@
       "pro": "PRO",
       "lite": "LITE",
       "manual": "Ручной выбор",
-      "vision": "Vision",
-      "vision-lite": "Vision LITE"
+      "vision": "Vision"
     },
     "actions": {
       "pause": "Поставить на паузу",

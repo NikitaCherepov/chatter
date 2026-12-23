@@ -4,11 +4,10 @@ import type { ManualModelConfig } from '../../../lib/types';
 import { useModelCoefficients } from '../../../lib/useModelCoefficients';
 import { usePersistentOpenState } from '../../../lib/usePersistentOpenState';
 import { FormField } from '../../ui/FormField/FormField';
-import { Toggle } from '../../ui/Toggle/Toggle';
 import { AnimatedDetails } from './AnimatedDetails';
 import { ModelPauseSwitch } from './ModelPauseSwitch';
 import { DragGrip, ModelOverlaySummary, SortableModelsDnd } from './SortableModels';
-import { ModelSummaryChips, ProviderModelFields, resolveProviderKind } from './ModelListEditor';
+import { ModelCardOptions, modelBadges, ModelSummaryChips, ProviderModelFields, resolveProviderKind } from './ModelListEditor';
 import styles from './ModelsPage.module.css';
 
 const newManualModel = (): ManualModelConfig => {
@@ -149,11 +148,7 @@ export function ManualModelListEditor({
                           : null
                       }
                       coefficient={model.coefficient}
-                      badges={[
-                        ...(model.supportsVision ? [t('models.manual.supportsVision')] : []),
-                        ...(!model.supportsTools ? [t('models.manual.noTools')] : []),
-                        ...(model.adminOnly ? [t('models.manual.adminOnly')] : []),
-                      ]}
+                      badges={modelBadges(model, t)}
                     />
                     <ModelPauseSwitch model={model} onChange={(paused) => update(index, { paused })} />
                   </>
@@ -165,30 +160,7 @@ export function ManualModelListEditor({
                     onChange={(patch) => update(index, patch)}
                     coefficientManager={billingManager}
                   />
-                  <div className={styles.twoColumns}>
-                    <FormField label={t('models.manual.nameLabel')}>
-                      <input
-                        value={model.name}
-                        onChange={(event) => update(index, { name: event.target.value })}
-                        placeholder={t('models.manual.namePlaceholder')}
-                        required
-                      />
-                    </FormField>
-                    <FormField label={t('models.manual.uniqueIdLabel')}>
-                      <input
-                        value={model.uniqueId}
-                        onChange={(event) => update(index, { uniqueId: event.target.value })}
-                        required
-                      />
-                    </FormField>
-                  </div>
-                  <FormField label={t('models.manual.descriptionLabel')}>
-                    <input
-                      value={model.description}
-                      onChange={(event) => update(index, { description: event.target.value })}
-                      placeholder={t('models.manual.descriptionPlaceholder')}
-                    />
-                  </FormField>
+                  <ModelCardOptions model={model} onChange={(p) => update(index, p)} manual />
                   <FormField
                     label={t('models.providerFields.coefficient')}
                     hint={t('models.providerFields.coefficientHint')}
@@ -209,20 +181,6 @@ export function ManualModelListEditor({
                       }
                     />
                   </FormField>
-                  <div className={styles.toggleRow}>
-                    <Toggle
-                      checked={model.supportsVision}
-                      onChange={(supportsVision) => update(index, { supportsVision })}
-                      label={t('models.manual.supportsVision')}
-                    />
-                    {resolveProviderKind(model.baseUrl) === 'custom' && (
-                      <Toggle
-                        checked={!model.supportsTools}
-                        onChange={(textOnly) => update(index, { supportsTools: !textOnly })}
-                        label={t('models.manual.textOnly')}
-                      />
-                    )}
-                  </div>
                   <div className={styles.modelActions}>
                     <button
                       className={styles.dangerButton}

@@ -8,11 +8,16 @@ process.env.API_DB_PATH = path.join(directory, 'test.sqlite');
 process.env.ENCRYPTION_KEY = 'runtime-test-key';
 process.env.TIMEWEB_MODEL_RETRIES_PER_MODEL = '0';
 process.env.TIMEWEB_MODEL_RETRY_SECONDS = '0';
-const requests: { model: string; auth: string; messages: any[] }[] = [];
+const requests: { model: string; auth: string; messages: any[]; tools?: any[] }[] = [];
 const server = http.createServer(async (req, res) => {
   let body = ''; for await (const chunk of req) body += chunk;
   const payload = JSON.parse(body);
-  requests.push({ model: payload.model, auth: String(req.headers.authorization), messages: payload.messages });
+  requests.push({ model: payload.model, auth: String(req.headers.authorization), messages: payload.messages, tools: payload.tools });
+  if (payload.model === 'unavailable') {
+    res.writeHead(400, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: { message: 'Unavailable test model' } }));
+    return;
+  }
   res.writeHead(200, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify({ id: 'test', object: 'chat.completion', created: 1, model: payload.model,
     choices: [{ index: 0, message: { role: 'assistant', content: 'Test reply' }, finish_reason: 'stop' }],
@@ -133,7 +138,6 @@ try {
   const fallbackPro = { ...pro, id: 'fallback-pro', uniqueId: 'fallback-pro', model: 'fallback-pro-model' };
   const fallbackLite = { ...lite, id: 'fallback-lite', uniqueId: 'fallback-lite', model: 'fallback-lite-model' };
   const vision = { ...pro, id: 'vision', uniqueId: 'vision', model: 'vision-model' };
-  const visionLite = { ...lite, id: 'vision-lite', uniqueId: 'vision-lite', model: 'vision-lite-model' };
   setChatModel(101, chatId, 'model_id', manual.uniqueId);
   const pause = { paused: true };
   config.updateModelSettings({
@@ -141,7 +145,6 @@ try {
     liteModels: [{ ...lite, ...pause }, fallbackLite],
     manualModels: [{ ...manual, ...pause }],
     visionModel: { ...vision, ...pause },
-    visionLiteModels: [{ ...visionLite, ...pause }],
   });
   ai.refreshConfiguredModels();
   assert.equal(config.publicModelSettings().manualModels[0].paused, true);
@@ -153,19 +156,45 @@ try {
   assert.equal((await ai.runCompletion('pro', payload)).usedUniqueId, fallbackPro.uniqueId);
   assert.equal((await ai.runCompletion('lite', payload)).usedUniqueId, fallbackLite.uniqueId);
   assert.equal((await ai.runCompletion('vision-pro', payload)).usedUniqueId, fallbackPro.uniqueId);
-  assert.equal((await ai.runCompletion('vision-lite', payload)).usedUniqueId, fallbackPro.uniqueId);
   await ai.sendMessageThroughAi(101, 'Paused model', chatId, sendOptions);
   assert.equal(requests.at(-1).model, fallbackPro.model);
   config.updateModelSettings({
     proModels: [{ ...pro, paused: false }, fallbackPro], manualModels: [{ ...manual, paused: false }],
-    visionModel: { ...vision, paused: false }, visionLiteModels: [{ ...visionLite, paused: false }],
+    visionModel: { ...vision, paused: false },
   });
   ai.refreshConfiguredModels();
   assert.equal(getChatModels(101, chatId).model_id, manual.uniqueId);
   assert.equal((await ai.runCompletion('vision-pro', payload)).usedUniqueId, vision.uniqueId);
-  assert.equal((await ai.runCompletion('vision-lite', payload)).usedUniqueId, visionLite.uniqueId);
   await ai.sendMessageThroughAi(101, 'Resumed model', chatId, sendOptions);
   assert.equal(ai.resolveManualModel(manual.uniqueId, true, 101)?.apiModelName, requests.at(-1).model);
+  // The same photo must be delivered according to the actual candidate, even on retry.
+  const png = await (await import('sharp')).default({
+    create: { width: 8, height: 8, channels: 3, background: 'white' },
+  }).png().toBuffer();
+  setChatModel(101, chatId, 'model_id', null);
+  for (const direct of [true, false]) {
+    config.updateModelSettings({ proModels: [
+      { ...pro, model: 'unavailable', supportsVision: !direct },
+      { ...fallbackPro, supportsVision: direct },
+    ] });
+    ai.refreshConfiguredModels();
+    await ai.sendMessageThroughAi(101, 'Photo', chatId, {
+      ...sendOptions, preferredModel: null,
+      images: [{ base64: png.toString('base64'), mimeType: 'image/png' }],
+      userImages: [{ url: '/api/v1/images/test.png', type: 'user_photo' }],
+    });
+    const attempts = requests.slice(-2);
+    assert.deepEqual(attempts.map(r => r.model), ['unavailable', fallbackPro.model]);
+    for (const [i, request] of attempts.entries()) {
+      const seesImage = i ? direct : !direct;
+      const props = request.tools?.find(t => t.function.name === 'describe_image').function.parameters.properties;
+      const content = request.messages.at(-1).content;
+      assert.equal(Array.isArray(content) && content.some(p => p.type === 'image_url'), seesImage);
+      assert.match(JSON.stringify(content), /test\.png/);
+      assert.equal('question' in props, !seesImage);
+      assert.equal('x' in props, seesImage);
+    }
+  }
   config.updateModelSettings({ proModels: [] });
   ai.refreshConfiguredModels();
   await assert.rejects(() => ai.runCompletion('pro', payload), /pro_model_not_configured/);

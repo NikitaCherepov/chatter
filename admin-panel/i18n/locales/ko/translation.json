@@ -1579,8 +1579,7 @@
       "pro": "PRO",
       "lite": "LITE",
       "manual": "수동",
-      "vision": "비전",
-      "vision-lite": "Vision LITE"
+      "vision": "비전"
     },
     "actions": {
       "pause": "일시 중지",

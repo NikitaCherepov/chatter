@@ -33,7 +33,6 @@ const groups = {
   lite: 'liteModels',
   manual: 'manualModels',
   vision: 'visionModel',
-  'vision-lite': 'visionLiteModels',
 } as const;
 
 function modelGroups(settings: Settings): Record<ModelGroup, ModelCard[]> {
@@ -42,7 +41,6 @@ function modelGroups(settings: Settings): Record<ModelGroup, ModelCard[]> {
     lite: settings.liteModels,
     manual: settings.manualModels,
     vision: [settings.visionModel],
-    'vision-lite': settings.visionLiteModels ?? [],
   };
 }
 

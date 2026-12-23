@@ -125,15 +125,6 @@ export function ModelsPage({ settings, setSettings, saving, saveState, onSave }:
               coefficientManager={coefficientManager}
             />
           </div>
-          {!!settings.visionLiteModels?.length && (
-            <ModelListEditor
-              title="Vision LITE"
-              models={settings.visionLiteModels}
-              onChange={(visionLiteModels) => setSettings((current) => ({ ...current, visionLiteModels }))}
-              coefficientManager={coefficientManager}
-              storageKey="vision-lite"
-            />
-          )}
           {coeffState && <p className={styles.empty}>{coeffState}</p>}
         </div>
       </AnimatedDetails>

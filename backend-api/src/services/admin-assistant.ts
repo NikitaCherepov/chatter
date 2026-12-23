@@ -6,7 +6,7 @@ import { getOverrideMap } from './token-quota.js';
 import { runSubagent } from './subagents/runner.js';
 import { consultation, check, tool, type AssistantRequest } from './settings-assistant.js';
 
-const groups = ['manual', 'pro', 'lite', 'vision', 'vision-lite'] as const;
+const groups = ['manual', 'pro', 'lite', 'vision'] as const;
 type Group = typeof groups[number];
 type Card = {
   group: Group; id: string; name: string; model: string; host: string; provider?: string;
@@ -66,7 +66,7 @@ export async function adminConsultation(body: AssistantRequest & { modelId: stri
         const key = keys.find(k => k.id === apiKeyId);
         return key ? { ...key, savedUsage: keyUsage(key.id), form: cards.filter(c => c.apiKeyId === key.id) } : { error: 'unknown_key' };
       }),
-    tool('propose_model_changes', 'Stage a batch for review, never save. For pause/resume select ref or all cards matching one exact host or provider. For copy use a source ref, a different destination group (to) and optional 1-based position. vision has ONE slot: copying there replaces the current card. vision-lite is a separate list. For move use position within group. For set_key use an existing key ID.',
+    tool('propose_model_changes', 'Stage a batch for review, never save. For pause/resume select ref or all cards matching one exact host or provider. For copy use a source ref, a different destination group (to) and optional 1-based position. vision has ONE slot: copying there replaces the current card. For move use position within group. For set_key use an existing key ID.',
       { changes: { type: 'array', minItems: 1, maxItems: 100, items: {
         type: 'object', additionalProperties: false, required: ['action'], properties: {
           action: { type: 'string', enum: actions }, ref: number, host: { type: 'string' }, provider: { type: 'string' },
