@@ -1,3 +1,4 @@
+import { AppearanceDiagnostics, choice, color, fields, invalid, record, scalar } from './appearance-fields.js';
 import { isAppearanceAssetPath } from './appearance-project.js';
 
 export const ARRIVAL_EFFECTS = ['pixels', 'petals', 'glitch', 'ink', 'dust', 'scan', 'dissolve'] as const;
@@ -32,56 +33,78 @@ export function isDecorationPath(path: unknown): path is string {
   return typeof path === 'string' && isAppearanceAssetPath(path) && /\.(png|jpe?g|webp|gif)$/.test(path);
 }
 
-type Rule = (value: any) => boolean;
-const choice = (...items: readonly string[]): Rule => v => items.includes(v);
-const scalar = (min: number, max: number): Rule => v => Number.isFinite(v) && v >= min && v <= max;
-const range = (min: number, max: number): Rule => {
-  const valid = scalar(min, max);
-  return v => valid(v) || (Array.isArray(v) && v.length === 2 && v.every(valid) && v[0] <= v[1]);
+const range = (min: number, max: number) => {
+  const number = scalar(min, max);
+  return (value: unknown, path: string) => {
+    if (typeof value === 'number') return number(value, path);
+    if (!Array.isArray(value) || value.length !== 2)
+      invalid(path, value, `a number or [min, max] within ${min}..${max}`);
+    const issues = new AppearanceDiagnostics();
+    const low = issues.check(() => number(value[0], path + '[0]'));
+    issues.check(() => scalar(low ?? min, max)(value[1], path + '[1]'));
+    issues.finish();
+  };
 };
-function fields(value: any, rules: Record<string, Rule>) {
-  return !!value && typeof value === 'object' && !Array.isArray(value) &&
-    Object.keys(value).every(k => Object.prototype.hasOwnProperty.call(rules, k) && rules[k](value[k]));
-}
+const image = (value: unknown, path: string) => isDecorationPath(value)
+  ? value : invalid(path, value, 'a PNG, JPEG, WebP or GIF path under assets/');
 const common = { mode: choice('light','dark'), parallax: scalar(-60,60) };
-const particles: Record<string, Rule> = {
-  kind: choice(...PARTICLE_KINDS), image: isDecorationPath, color: v => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v),
-  count: v => Number.isInteger(v) && v > 0 && v <= 160, size: range(1,128), speed: range(0,600),
-  opacity: range(0,1), rotation: v => typeof v === 'boolean', wind: scalar(-5,5), sway: scalar(0,5),
-  interaction: choice('attract','repel'),
+const particles = {
+  kind: choice(...PARTICLE_KINDS), image, color,
+  count: scalar(1,160,true), size: range(1,128), speed: range(0,600),
+  opacity: range(0,1), rotation: (v: unknown, path: string) => typeof v === 'boolean' ? v : invalid(path, v, 'a boolean'),
+  wind: scalar(-5,5), sway: scalar(0,5), interaction: choice('attract','repel'),
 };
 const delay = scalar(0,800);
 const gridSize = scalar(3,96);
-function arrival(v: any, frames: Set<string>) {
-  return fields(v, {
-    effect: choice(...ARRIVAL_EFFECTS), duration: scalar(50,1600), delay, pixelSize: gridSize,
-    keyframes: name => frames.has(name),
-    mask: m => fields(m, { type: choice('pixels','dissolve','scan','ink','image'), image: isDecorationPath,
-      size: gridSize, direction: choice('bottom-up','top-down','left-right','right-left') }) &&
-      m.type && (m.type === 'image' ? !!m.image : !m.image),
-    particles: p => fields(p, { ...particles, delay, motion: choice('scatter','gather') }),
-  }) && Boolean(v.effect || v.mask || v.keyframes || v.particles);
+function mask(value: unknown, path: string) {
+  const m = fields(value, path, { type: choice('pixels','dissolve','scan','ink','image') }, {
+    image, size: gridSize, direction: choice('bottom-up','top-down','left-right','right-left'),
+  });
+  if (m.type === 'image' && !m.image) image(m.image, path + '.image');
+  if (m.type !== 'image' && m.image) invalid(path + '.image', m.image, 'image only for an image mask');
 }
 
-export function validNativeEffects(profile: NativeEffects, frames: Set<string>) {
-  const { effects, animations } = profile;
-  if (effects !== undefined) {
-    if (!Array.isArray(effects) || effects.length > 8) return false;
-    let count = 0;
-    for (const layer of effects) {
-      if (layer?.type === 'particles') {
-        if (!fields(layer, { ...common, ...particles, type: choice('particles') })) return false;
-        count += layer.count ?? 32;
-      } else if (layer?.type !== 'image' || !layer.image || !fields(layer, {
-        ...common, type: choice('image'), image: isDecorationPath, opacity: scalar(0,1),
-        fit: choice('cover','contain','stretch'), position: choice('top','center','bottom'),
-        animation: choice('sway','pulse','float'), speed: scalar(0,10),
-      })) return false;
-    }
-    if (count > 320) return false;
+function validateLayers(effects: Decoration[]) {
+  if (!Array.isArray(effects) || effects.length > 8) invalid('effects', effects, 'an array of up to 8 layers');
+  const issues = new AppearanceDiagnostics();
+  const type = choice('particles','image');
+  let count = 0;
+  for (const [index, layer] of effects.entries()) {
+    const path = `effects[${index}]`;
+    issues.check(() => {
+      if (type(record(layer, path).type, path + '.type') === 'particles') {
+        const parsed = fields(layer, path, { type }, { ...common, ...particles });
+        count += parsed.count ?? 32;
+      } else {
+        fields(layer, path, { type, image }, {
+          ...common, opacity: scalar(0,1), fit: choice('cover','contain','stretch'),
+          position: choice('top','center','bottom'), animation: choice('sway','pulse','float'), speed: scalar(0,10),
+        });
+      }
+    });
   }
-  const check = (v: any) => arrival(v, frames);
-  return animations === undefined || fields(animations, { userMessage: check, assistantMessage: check });
+  issues.finish();
+  if (count > 320) invalid('effects', count, 'at most 320 particles across all layers (default 32 per layer)');
+}
+
+export function validateNativeEffects({ effects, animations }: NativeEffects, frames: Set<string> | undefined) {
+  const issues = new AppearanceDiagnostics();
+  if (effects !== undefined) issues.check(() => validateLayers(effects));
+  const arrival = (v: any, path: string) => {
+    fields(v, path, {}, {
+      effect: choice(...ARRIVAL_EFFECTS), duration: scalar(50,1600), delay, pixelSize: gridSize,
+      keyframes: (name: string, key: string) => {
+        if (frames && !frames.has(name)) invalid(key, name, 'a matching @keyframes name defined in styles.css');
+      },
+      mask,
+      particles: (p: unknown, key: string) => fields(p, key, {}, { ...particles, delay, motion: choice('scatter','gather') }),
+    });
+    if (!v.effect && !v.mask && !v.keyframes && !v.particles)
+      invalid(path, v, 'at least one of effect, mask, keyframes, particles');
+  };
+  if (animations !== undefined)
+    issues.check(() => fields(animations, 'animations', {}, { userMessage: arrival, assistantMessage: arrival }));
+  issues.finish();
 }
 
 export function decorationFiles(profile: NativeEffects, cssFiles?: Iterable<string>) {

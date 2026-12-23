@@ -1,3 +1,4 @@
+import { formatAppearanceDiagnostic } from '../lib/appearance-validation';
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { createPortal } from 'react-dom';
@@ -44,7 +45,7 @@ export function AppearanceController() {
         }
       }).catch(error => {
         if (generation !== current || getAppearancePreviewDraft() !== draft) return;
-        const detail = error.diagnostics?.map((item: any) => `${item.file}:${item.line}:${item.column} ${item.message}`).join('\n');
+        const detail = error.diagnostics?.map(formatAppearanceDiagnostic).join('\n');
         setAppearancePreviewError(detail || error.message);
       });
     });

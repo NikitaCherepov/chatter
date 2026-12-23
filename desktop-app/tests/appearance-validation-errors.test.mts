@@ -47,4 +47,46 @@ assert.equal(syntax.error, 'appearance_build_failed');
 assert.equal(syntax.diagnostics[0].file, 'App.tsx');
 draft = newAppearance('test');
 assert.match((await context.executeAppearanceWorkspace({ action: 'preview', kind: 'shell', id: 'test' })).message, /suggest_appearance/);
+const native = draft;
+for (const [patch, path, received, expected] of [
+  [{ effects: [{ type: 'particles', count: 161 }] }, 'effects[0].count', 161, '1 to 160'],
+  [{ effects: [{ type: 'particles', size: [10, 4] }] }, 'effects[0].size[1]', 4, '10 to 128'],
+  [{ animations: { assistantMessage: { effect: 'ink', duration: 2000 } } }, 'animations.assistantMessage.duration', 2000, '50 to 1600'],
+  [{ dark: { ...native.dark, text: 'red' } }, 'dark.text', 'red', '#RRGGBB'],
+  [{ geometry: { ...native.geometry, radiuss: 7 } }, 'geometry.radiuss', 'radiuss', 'radius'],
+  [{ backgroundDark: { type: 'image', image: 'http://user:secret@host/image.png' } }, 'backgroundDark.image', '<string>', 'HTTPS'],
+] as const) {
+  draft = { ...native, ...patch };
+  for (const checkOnly of [true, false]) {
+    const result = await context.executeAppearanceWorkspace({ action: 'preview', kind: 'appearance', id: 'test', checkOnly },
+      () => assert.fail('an invalid draft must not produce a proposal'));
+    assert.equal(result.error, 'appearance_invalid');
+    const [diagnostic] = result.diagnostics;
+    assert.equal(diagnostic.file, 'theme.json');
+    assert.equal(diagnostic.path, path);
+    assert.equal(diagnostic.received, received);
+    assert.ok(diagnostic.expected.includes(expected));
+    assert.ok(!JSON.stringify(result).includes('secret'));
+  }
+}
+draft = {
+  ...native, light: { ...native.light, text: '#fff' }, geometry: { ...native.geometry, radiuss: 12 },
+  effects: [{ type: 'particles', count: '100', speed: [-1, 999] }, null],
+  styles: '.message-assistant::after { width:999px; height:800px; }',
+  animations: { userMessage: { keyframes: 'bloom', duration: 2000 } },
+};
+for (const checkOnly of [true, false]) {
+  const result = await context.executeAppearanceWorkspace({ action: 'preview', id: 'test', checkOnly },
+    () => assert.fail('a partially valid draft must not produce a proposal'));
+  assert.deepEqual(result.diagnostics.map((item: any) => item.path ?? item.column), [
+    29, 42, 'effects[0].count', 'effects[0].speed[0]', 'effects[0].speed[1]', 'effects[1]',
+    'animations.userMessage.duration', 'light.text', 'geometry.radiuss',
+  ]);
+}
+draft = { ...native, ...Object.fromEntries(Array.from({ length: 30 }, (_, i) => ['unknown' + i, true])) };
+const limited = await context.executeAppearanceWorkspace({ action: 'preview', id: 'test', checkOnly: true });
+assert.equal(limited.diagnostics.length, 20);
+assert.equal(limited.diagnostics[19].path, 'unknown19');
+draft = native;
+assert.equal((await context.executeAppearanceWorkspace({ action: 'preview', id: 'test', checkOnly: true })).status, 'valid');
 console.log('PASS: multi-file budget, exact limit/missing-entry diagnostics, actual main-to-renderer error transport and checkOnly validation without proposal');

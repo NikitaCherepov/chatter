@@ -2,7 +2,8 @@
 import { isWallpaperVideoPath, parseAppearanceProject, APPEARANCE_PROJECT_LIMITS, APPEARANCE_PROJECT_MODULES, type AppearanceProject } from './appearance-project.js';
 import { APPEARANCE_FONTS, compileAppearanceStyles } from './appearance-styles.js';
 import { APPEARANCE_ASSET_LIMITS, isAppearanceAssetPath, isAppearanceAssetURL } from './appearance-project.js';
-import { decorationFiles, validNativeEffects, type NativeEffects } from './appearance-effects.js';
+import { AppearanceDiagnostics, choice, color, fieldPath, fields, invalid, keys, record, scalar } from './appearance-fields.js';
+import { decorationFiles, validateNativeEffects, type NativeEffects } from './appearance-effects.js';
 export { APPEARANCE_FONTS };
 export type Palette = {
   background: string;
@@ -145,205 +146,183 @@ export function newAppearance(id = 'custom'): AppearanceProfile {
     motion: { ...APPEARANCE_MOTION_PRESETS.none },
   };
 }
-const object = (v: unknown): v is Record<string, any> =>
-  !!v && typeof v === 'object' && !Array.isArray(v);
-const fail = (): never => {
-  throw new Error('appearance_invalid');
+const text = (max: number) => (v: unknown, path: string) =>
+  typeof v === 'string' && v.trim().length > 0 && v.length <= max
+    ? v.trim() : invalid(path, v, `a non-empty string up to ${max} characters`);
+const revision = scalar(0, 1e9, true);
+const font = (value: unknown, path: string) => {
+  const name = text(100)(value, path);
+  return /^[\p{L}\p{N} _.-]+$/u.test(name) ? name : invalid(path, value, 'a font name using letters, digits, spaces, _, . or -');
 };
-const keys = (v: any, allowed: string[]) => {
-  if (!object(v) || Object.keys(v).some((k) => !allowed.includes(k))) fail();
-  return v;
-};
-const text = (v: unknown, max: number) =>
-  typeof v === 'string' && v.trim().length > 0 && v.length <= max ? v.trim() : fail();
-const number = (v: unknown, min: number, max: number) =>
-  typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max ? v : fail();
-const revision = (value: unknown): number => {
-  const n = number(value, 0, 1e9);
-  return Number.isSafeInteger(n) ? n : fail();
-};
-const choice = <T extends string>(v: unknown, items: readonly T[]): T =>
-  items.includes(v as T) ? (v as T) : fail();
-const color = (v: unknown): string =>
-  typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v : fail();
-const font = (v: unknown): string => {
-  const s = text(v, 100);
-  return /^[\p{L}\p{N} _.-]+$/u.test(s) ? s : fail();
-};
+
 export function parseAppearanceFonts(value: unknown): Record<string, string> {
-  if (!object(value) || Object.keys(value).length > APPEARANCE_ASSET_LIMITS.files) return fail();
-  return Object.fromEntries(Object.entries(value).map(([name, file]) => {
-    if (font(name) !== name || name.includes('  ') || ['__proto__', 'prototype', 'constructor'].includes(name)
-        || typeof file !== 'string' || !/\.(ttf|woff2?)$/.test(file)
-        || !(isAppearanceAssetPath(file) || isAppearanceAssetURL(file))) return fail();
-    return [name, file];
-  }));
-}
-export function parseAppearanceMotion(value: unknown): AppearanceMotion {
-  const motion = keys(value, ['preset', 'duration', 'distance', 'scale', 'easing']);
-  return {
-    preset: choice(motion.preset, ['none', 'fade', 'slide', 'custom']),
-    duration: number(motion.duration, 0, 800),
-    distance: number(motion.distance, 0, 40),
-    scale: number(motion.scale, 0.9, 1),
-    easing: choice(motion.easing, ['ease-out', 'ease-in-out', 'linear']),
-  };
+  const entries = Object.entries(record(value, 'fonts'));
+  if (entries.length > APPEARANCE_ASSET_LIMITS.files)
+    invalid('fonts', entries.length, `at most ${APPEARANCE_ASSET_LIMITS.files} fonts`);
+  const issues = new AppearanceDiagnostics();
+  const fonts: Record<string, string> = {};
+  for (const [name, file] of entries) issues.check(() => {
+    const path = fieldPath('fonts', name);
+    if (font(name, path) !== name || name.includes('  ') || ['__proto__', 'prototype', 'constructor'].includes(name))
+      invalid(path, name, 'a non-reserved font name without leading, trailing or repeated spaces');
+    if (typeof file !== 'string' || !/\.(ttf|woff2?)$/.test(file) || !(isAppearanceAssetPath(file) || isAppearanceAssetURL(file)))
+      invalid(path, file, 'a .ttf, .woff or .woff2 file under assets/');
+    fonts[name] = file;
+  });
+  issues.finish();
+  return fonts;
 }
 
-function parseBackground(value: unknown, shell: boolean): AppearanceBackground {
-  const b = keys(value, ['type', 'color', 'color2', 'angle', 'image', 'dim', 'position']);
-  if (typeof b.image !== 'string' || b.image.length > 2048) fail();
-  if (b.type === 'image' && !b.image) fail();
+export function parseAppearanceMotion(value: unknown): AppearanceMotion {
+  return fields(value, 'motion', {
+    preset: choice('none', 'fade', 'slide', 'custom'),
+    duration: scalar(0, 800),
+    distance: scalar(0, 40),
+    scale: scalar(0.9, 1),
+    easing: choice('ease-out', 'ease-in-out', 'linear'),
+  });
+}
+
+function parseBackground(value: unknown, path: string, shell = false): AppearanceBackground {
+  const b = fields(value, path, {
+    type: choice('solid', 'gradient', 'image', 'video'), color, color2: color,
+    angle: scalar(0, 360), dim: scalar(0, 0.9), position: choice('center', 'top', 'bottom'),
+    image: (v: unknown, key: string) => typeof v === 'string' && v.length <= 2048
+      ? v : invalid(key, v, 'a file path or URL up to 2048 characters, or an empty string'),
+  });
+  const imagePath = path + '.image';
+  if (b.type === 'image' && !b.image) invalid(imagePath, b.image, 'a non-empty image path or HTTPS URL');
   const localImage = /^chatter-theme:\/\/[a-f0-9]{24}\/[a-f0-9]{64}\.(png|jpg|webp|gif)$/.test(b.image)
     || /^assets\/(?:[a-zA-Z0-9_-][a-zA-Z0-9_.-]*\/)*[a-zA-Z0-9_-][a-zA-Z0-9_.-]*\.(png|jpe?g|webp|gif)$/.test(b.image);
   if (b.type === 'video') {
-    if (shell) fail();
-    if (!isWallpaperVideoPath(b.image) && !/^chatter-theme:\/\/[a-f0-9]{24}\/[a-f0-9]{64}\.(mp4|webm)$/.test(b.image)) fail();
+    if (shell) invalid(path + '.type', b.type, 'solid, gradient or image for a shell');
+    if (!isWallpaperVideoPath(b.image) && !/^chatter-theme:\/\/[a-f0-9]{24}\/[a-f0-9]{64}\.(mp4|webm)$/.test(b.image))
+      invalid(imagePath, b.image, 'a .mp4 or .webm file under assets/');
   } else if (b.image && !localImage && !/^\/api\/v1\/images\/[a-zA-Z0-9_.-]+$/.test(b.image)) {
-    try {
-      const url = new URL(b.image);
-      if (url.protocol !== 'https:' || url.username || url.password) fail();
-    } catch {
-      fail();
-    }
+    const url = URL.canParse(b.image) ? new URL(b.image) : null;
+    if (url?.protocol !== 'https:' || url.username || url.password)
+      invalid(imagePath, b.image, 'a local image under assets/, /api/v1/images/... or an HTTPS URL without credentials');
   }
-  return {
-    type: choice(b.type, ['solid', 'gradient', 'image', 'video']),
-    color: color(b.color),
-    color2: color(b.color2),
-    angle: number(b.angle, 0, 360),
-    image: b.image,
-    dim: number(b.dim, 0, 0.9),
-    position: choice(b.position, ['center', 'top', 'bottom']),
-  };
+  return b;
+}
+
+const palette = (value: unknown, path: string): Palette =>
+  fields(value, path, { background: color, text: color, accent: color }, { surface: color, chat: color });
+
+function material(value: unknown, path: string): AppearanceMaterial {
+  return fields(value, path, {
+    opacity: scalar(0.55, 1), blur: scalar(0, 32),
+    shadow: choice('none', 'soft', 'medium', 'strong'), border: choice('none', 'subtle', 'defined'),
+  }, { radius: scalar(0, 24) });
 }
 
 export function parseAppearanceProfile(value: unknown): AppearanceProfile {
-  const v = keys(value, [
-    'id',
-    'name',
-    'revision',
-    'light',
-    'dark',
-    'typography',
-    'geometry',
-    ...backgroundKeys, 'effects', 'animations', 'artwork',
-    'motion',
-    'materials',
-    'shell',
-    'readme',
-    'styles',
-    'fonts',
-  ]);
-  const id = text(v.id, 64);
-  if (!/^[a-zA-Z0-9_-]+$/.test(id)) fail();
-  if (v.readme !== undefined && (typeof v.readme !== 'string'
-      || new TextEncoder().encode(v.readme).byteLength > APPEARANCE_README_MAX_BYTES)) fail();
-  const palette = (p: any): Palette => {
-    keys(p, ['background', 'text', 'accent', 'surface', 'chat']);
-    return {
-      background: color(p.background),
-      text: color(p.text),
-      accent: color(p.accent),
-      ...(p.surface !== undefined ? { surface: color(p.surface) } : {}),
-      ...(p.chat !== undefined ? { chat: color(p.chat) } : {}),
-    };
-  };
-  const t = keys(v.typography, [
-    'uiFont',
-    'messageFont',
-    'codeFont',
-    'uiSize',
-    'messageSize',
-    'codeSize',
-    'lineHeight',
-  ]);
-  const g = keys(v.geometry, ['radius', 'density']);
-  const background = parseBackground(v.background, v.shell !== undefined);
-  const override = (value: unknown) => {
-    if (!object(value)) return fail();
+  const issues = new AppearanceDiagnostics();
+  const v = keys(value, '', [
+    'id', 'name', 'revision', 'light', 'dark', 'typography', 'geometry',
+    ...backgroundKeys, 'effects', 'animations', 'artwork', 'motion', 'materials',
+    'shell', 'readme', 'styles', 'fonts',
+  ], issues);
+  const id = issues.check(() => {
+    const name = text(64)(v.id, 'id');
+    if (!/^[a-zA-Z0-9_-]+$/.test(name)) invalid('id', v.id, 'letters A-Z, a-z, digits, _ or -');
+    return name;
+  });
+  if (v.readme !== undefined) issues.check(() => {
+    const size = typeof v.readme === 'string' ? new TextEncoder().encode(v.readme).byteLength : undefined;
+    if (size === undefined || size > APPEARANCE_README_MAX_BYTES)
+      invalid('readme', size ?? v.readme, `README.md up to ${APPEARANCE_README_MAX_BYTES} bytes`);
+  });
+  const background = issues.check(() => parseBackground(v.background, 'background', v.shell !== undefined));
+  const override = (key: 'backgroundLight' | 'backgroundDark') => {
     // Inherit positioning and tint, never silently reuse the other wallpaper file.
-    return parseBackground({ ...background, image: '', ...value }, false);
+    if (v[key] === undefined || !background) return;
+    return issues.check(() => parseBackground({ ...background, image: '', ...record(v[key], key) }, key));
   };
-  let materials: AppearanceProfile['materials'];
-  if (v.materials !== undefined) {
-    const source = keys(v.materials, ['panels', 'composer']);
-    materials = {};
-    for (const region of ['panels', 'composer'] as const) {
-      if (source[region] === undefined) continue;
-      const item = keys(source[region], ['opacity', 'blur', 'shadow', 'border', 'radius']);
-      materials[region] = {
-        opacity: number(item.opacity, 0.55, 1),
-        blur: number(item.blur, 0, 32),
-        shadow: choice(item.shadow, ['none', 'soft', 'medium', 'strong']),
-        border: choice(item.border, ['none', 'subtle', 'defined']),
-        ...(item.radius !== undefined ? { radius: number(item.radius, 0, 24) } : {}),
-      };
+  const materials = v.materials === undefined ? undefined
+    : issues.check(() => fields(v.materials, 'materials', {}, { panels: material, composer: material }));
+  let shell: AppearanceShell | undefined;
+  const fonts = v.fonts === undefined ? undefined : issues.check(() => parseAppearanceFonts(v.fonts));
+  if (v.shell !== undefined) {
+    for (const key of ['fonts','styles','backgroundLight','backgroundDark','effects','animations','artwork']) {
+      if (v[key] !== undefined) issues.check(() => invalid(key, key, 'a native theme without shell to use this field'));
     }
   }
-  let shell: AppearanceShell | undefined;
-  const fonts = v.fonts === undefined ? undefined : parseAppearanceFonts(v.fonts);
-  if (fonts && v.shell !== undefined) fail();
-  if (v.shell !== undefined && ['styles','backgroundLight','backgroundDark','effects','animations','artwork']
-      .some(key => v[key] !== undefined)) fail();
-  const compiled = v.styles !== undefined ? compileAppearanceStyles(v.styles, 'light', '[data-chat-view]', fonts) : undefined;
-  if (!validNativeEffects(v, new Set(compiled?.keyframes.keys()))) fail();
-  const files = decorationFiles(v, compiled?.assets);
-  if (files.size > APPEARANCE_ASSET_LIMITS.files) fail();
-  if (v.artwork !== undefined && (!object(v.artwork) || Object.keys(v.artwork).length !== files.size ||
-      Object.entries(v.artwork).some(([path, url]) => !files.has(path) || typeof url !== 'string' ||
-        !isAppearanceAssetURL(url) || !/\.(png|jpg|webp|gif)$/.test(url)))) fail();
-  if (v.shell !== undefined) {
-    const source = keys(v.shell, ['version', 'language', 'scope', 'entry', 'files', 'assets']);
-    if (source.version !== 1) fail();
+  const compiled = v.styles !== undefined && (v.fonts === undefined || fonts)
+    ? issues.check(() => compileAppearanceStyles(v.styles, 'light', '[data-chat-view]', fonts)) : undefined;
+  // A stylesheet failure leaves the available keyframes unknown.
+  const frames = compiled || v.styles === undefined ? new Set(compiled?.keyframes.keys()) : undefined;
+  issues.check(() => validateNativeEffects(v, frames));
+  if (v.shell !== undefined) issues.check(() => {
+    const source = keys(v.shell, 'shell', ['version', 'language', 'scope', 'entry', 'files', 'assets']);
+    if (source.version !== 1) invalid('shell.version', source.version, '1');
+    const language = choice('html', 'tsx')(source.language, 'shell.language');
     const project = parseAppearanceProject(source);
-    if ((source.language === 'html') !== project.entry.endsWith('.html')) fail();
+    if ((language === 'html') !== project.entry.endsWith('.html'))
+      invalid('shell.entry', project.entry, language === 'html' ? 'an .html entry' : 'a JS or TS entry');
     shell = {
-      version: 1,
-      language: choice(source.language, ['html', 'tsx']),
-      ...project,
-      ...(source.scope !== undefined ? { scope: choice(source.scope, ['navigator', 'workspace'] as const) } : {}),
+      version: 1, language, ...project,
+      ...(source.scope !== undefined ? { scope: choice('navigator', 'workspace')(source.scope, 'shell.scope') } : {}),
     };
+  });
+  const name = issues.check(() => text(80)(v.name, 'name'));
+  const version = issues.check(() => revision(v.revision ?? 0, 'revision'));
+  const light = issues.check(() => palette(v.light, 'light'));
+  const dark = issues.check(() => palette(v.dark, 'dark'));
+  const typography = issues.check(() => fields(v.typography, 'typography', {
+    uiFont: font, messageFont: font, codeFont: font,
+    uiSize: scalar(12, 20), messageSize: scalar(12, 28), codeSize: scalar(11, 24), lineHeight: scalar(1.2, 2),
+  }));
+  const geometry = issues.check(() => fields(v.geometry, 'geometry', { radius: scalar(0, 24), density: scalar(0.7, 1.4) }));
+  const backgroundLight = override('backgroundLight');
+  const backgroundDark = override('backgroundDark');
+  const motion = issues.check(() => parseAppearanceMotion(v.motion));
+  issues.finish();
+
+  // Only inspect references after the nested objects have been validated.
+  const files = decorationFiles(v, compiled?.assets);
+  if (files.size > APPEARANCE_ASSET_LIMITS.files)
+    invalid('artwork', files.size, `at most ${APPEARANCE_ASSET_LIMITS.files} unique decoration files`);
+  if (v.artwork !== undefined) {
+    const entries = Object.entries(record(v.artwork, 'artwork'));
+    if (entries.length !== files.size) invalid('artwork', entries.length, `${files.size} referenced decoration files`);
+    for (const [file, url] of entries) {
+      if (!files.has(file) || typeof url !== 'string' || !isAppearanceAssetURL(url) || !/\.(png|jpg|webp|gif)$/.test(url))
+        invalid(fieldPath('artwork', file), url, 'a referenced local decoration image');
+    }
   }
   return {
-    id,
-    name: text(v.name, 80),
+    id: id!,
+    name: name!,
     ...(v.readme !== undefined ? { readme: v.readme as string } : {}),
     ...(v.styles !== undefined ? { styles: v.styles as string } : {}),
     ...(fonts && Object.keys(fonts).length ? { fonts } : {}),
     ...(shell ? { shell } : {}),
-    revision: revision(v.revision ?? 0),
+    revision: version!,
     ...(materials !== undefined ? { materials } : {}),
-    light: palette(v.light),
-    dark: palette(v.dark),
-    typography: {
-      uiFont: font(t.uiFont),
-      messageFont: font(t.messageFont),
-      codeFont: font(t.codeFont),
-      uiSize: number(t.uiSize, 12, 20),
-      messageSize: number(t.messageSize, 12, 28),
-      codeSize: number(t.codeSize, 11, 24),
-      lineHeight: number(t.lineHeight, 1.2, 2),
-    },
-    geometry: { radius: number(g.radius, 0, 24), density: number(g.density, 0.7, 1.4) },
-    background,
-    ...(v.backgroundLight !== undefined && { backgroundLight: override(v.backgroundLight) }),
-    ...(v.backgroundDark !== undefined && { backgroundDark: override(v.backgroundDark) }),
+    light: light!,
+    dark: dark!,
+    typography: typography!,
+    geometry: geometry!,
+    background: background!,
+    ...(backgroundLight && { backgroundLight }),
+    ...(backgroundDark && { backgroundDark }),
     ...(v.effects !== undefined && { effects: v.effects }),
     ...(v.animations !== undefined && { animations: v.animations }),
     ...(v.artwork !== undefined && { artwork: v.artwork }),
-    motion: parseAppearanceMotion(v.motion),
+    motion: motion!,
   };
 }
 export function parseAppearanceSettings(value: unknown): AppearanceSettings {
-  const v = keys(value, ['version', 'revision', 'activeId', 'profiles']);
-  if (v.version !== 1 || !Array.isArray(v.profiles)) fail();
+  const v = keys(value, '', ['version', 'revision', 'activeId', 'profiles']);
+  if (v.version !== 1) invalid('version', v.version, '1');
+  if (!Array.isArray(v.profiles)) invalid('profiles', v.profiles, 'an array of profiles');
   const profiles: AppearanceProfile[] = v.profiles.map(parseAppearanceProfile);
-  if (new Set(profiles.map((p) => p.id)).size !== profiles.length) fail();
-  if (v.activeId !== null && !profiles.some((p) => p.id === v.activeId)) fail();
+  if (new Set(profiles.map((p) => p.id)).size !== profiles.length) invalid('profiles', v.profiles, 'unique profile IDs');
+  if (v.activeId !== null && !profiles.some((p) => p.id === v.activeId)) invalid('activeId', v.activeId, 'an existing profile ID or null');
   return {
     version: 1,
-    revision: revision(v.revision),
+    revision: revision(v.revision, 'revision'),
     activeId: v.activeId,
     profiles,
   };

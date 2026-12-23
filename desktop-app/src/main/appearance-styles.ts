@@ -1,5 +1,6 @@
 // Native styles are a small CSS dialect, shared by the library, disk loader and renderer.
 // Only generated selectors and fully matched paint values may reach the stylesheet.
+import { AppearanceDiagnostics } from './appearance-fields.js';
 import { isDecorationPath } from './appearance-effects.js';
 export const APPEARANCE_CSS_BYTES = 32 * 1024;
 export const APPEARANCE_FONTS = [
@@ -174,6 +175,8 @@ export function compileAppearanceStyles(source: string, mode: 'light' | 'dark', 
     const diagnostic = { file: 'styles.css', line: at.length, column: at[at.length - 1].length + 1, message };
     throw Object.assign(Error('appearance_css_invalid'), { diagnostics: [diagnostic] });
   };
+  const issues = new AppearanceDiagnostics();
+  const report = (index: number, message: string) => issues.check(() => fail(index, message));
   const assets = new Set<string>();
   const keyframes = new Map<string, ReturnType<typeof parseFrames>>();
   // Parse definitions before references. Preserve source offsets for diagnostics.
@@ -181,21 +184,31 @@ export function compileAppearanceStyles(source: string, mode: 'light' | 'dark', 
   let definitions = '';
   css = css.replace(/@keyframes\s+([a-zA-Z][\w-]{0,47})\s*\{((?:[^{}]|\{[^{}]*\})*)\}/g,
     (all, name, body, index) => {
-      if (keyframes.has(name) || keyframes.size >= 16) fail(index, 'Duplicate or excessive @keyframes.');
-      const definition = parseFrames(body, () => fail(index, 'Invalid @keyframes ' + name));
-      keyframes.set(name, definition);
-      definitions += '@keyframes ' + framePrefix + name + '{' + definition.css + '}\n';
+      issues.check(() => {
+        if (keyframes.has(name) || keyframes.size >= 16) fail(index, 'Duplicate or excessive @keyframes.');
+        const definition = parseFrames(body, () => fail(index, 'Invalid @keyframes ' + name));
+        keyframes.set(name, definition);
+        definitions += '@keyframes ' + framePrefix + name + '{' + definition.css + '}\n';
+      });
       return all.replace(/[^\n]/g, ' ');
     });
   let start = 0, rules = 0, output = '', overlay = '';
   const bubbleFills = new Map<string, string>();
-  while (start < css.length) {
+  rule: while (start < css.length) {
     while (start < css.length && /\s/.test(css[start])) start++;
     if (start === css.length) break;
     const open = css.indexOf('{', start), close = css.indexOf('}', start);
-    if (open < 0 || close < open || ++rules > 128) fail(start, 'Expected a flat CSS rule (maximum 128).');
+    if (open < 0 || close < open || ++rules > 128) {
+      report(start, 'Expected a flat CSS rule (maximum 128).');
+      break;
+    }
+    const ruleStart = start;
     const selectors = css.slice(start, open).split(',');
-    if (selectors.length > 12) fail(start, 'Maximum 12 selectors per rule.');
+    start = close + 1;
+    if (selectors.length > 12) {
+      report(ruleStart, 'Maximum 12 selectors per rule.');
+      continue;
+    }
     let decoration: boolean | undefined;
     const parts: string[] = [];
     const targets: string[] = [];
@@ -206,13 +219,20 @@ export function compileAppearanceStyles(source: string, mode: 'light' | 'dark', 
         /^(?:\.(light|dark)\s+)?(?:\.(message-assistant|message-user|message-streaming|reasoning|work-log)\s+)?\.([a-z-]+)(\.active)?(:(?:hover|focus-within|focus-visible|disabled))?(?:\s+\.(chat-title|chat-time|chat-action|chat-unread|chat-snippet)|(::before|::after))?$/.exec(name) ?? [];
       if (!part || !APPEARANCE_PARTS.includes(part) || (parent && part !== 'message-link')
         || (active && part !== 'chat-item') || (child && !active) ||
-        (indicator && !(active && indicator === '::before') && !decorativeParts.has(part)))
-        return fail(start, 'Unsupported selector ' + name.slice(0, 80) + '. See docs/appearance.md.');
+        (indicator && !(active && indicator === '::before') && !decorativeParts.has(part))) {
+        report(ruleStart, 'Unsupported selector ' + name.slice(0, 80) + '. See docs/appearance.md.');
+        continue rule;
+      }
       const ornament = !!indicator && !active;
-      if (decoration !== undefined && decoration !== ornament) fail(start, 'Separate decorative selectors.');
+      if (decoration !== undefined && decoration !== ornament) {
+        report(ruleStart, 'Separate decorative selectors.');
+        continue rule;
+      }
       decoration = ornament;
-      if (part === 'wallpaper' && (state || selectors.length > 1))
-        fail(start, 'Use .wallpaper alone without a state.');
+      if (part === 'wallpaper' && (state || selectors.length > 1)) {
+        report(ruleStart, 'Use .wallpaper alone without a state.');
+        continue rule;
+      }
       parts.push(child || part);
       if (variant && variant !== mode) continue;
       const target = part === 'avatar' ? '[data-message-avatar]' : part === 'code-block'
@@ -260,8 +280,10 @@ export function compileAppearanceStyles(source: string, mode: 'light' | 'dark', 
         }
       }
       if (colon < 1 || !value || value.length > 512 || !(decoration && decorativeProperty(key, value)) &&
-          parts.some(part => !allowed(key, value, part, families)))
-        fail(index, 'Unsupported property or value: ' + raw.trim().slice(0, 100) + '. See docs/appearance.md.');
+          parts.some(part => !allowed(key, value, part, families))) {
+        report(index, 'Unsupported property or value: ' + raw.trim().slice(0, 100) + '. See docs/appearance.md.');
+        continue;
+      }
       // Only replace the tint. The photo URL always comes from the validated theme manifest.
       if (parts[0] === 'wallpaper') {
         if (targets.length) overlay = value;
@@ -288,7 +310,7 @@ export function compileAppearanceStyles(source: string, mode: 'light' | 'dark', 
       + targets.join(',') + '{' + blur + '}}\n';
     if (targets.length && transitions) output += '@media (prefers-reduced-motion:no-preference){'
       + targets.join(',') + '{' + transitions + '}}\n';
-    start = close + 1;
   }
+  issues.finish();
   return { css: definitions + output, overlay, bubbleFills, assets, keyframes };
 }

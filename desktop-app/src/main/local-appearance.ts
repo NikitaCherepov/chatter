@@ -25,6 +25,7 @@ import * as path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { zipSync, unzipSync } from 'fflate';
 import { cacheVideo, importVideo, videoResponse } from './video-wallpaper';
+import { AppearanceDiagnostics, fieldPath, invalid, keys, record } from './appearance-fields';
 import { isWallpaperVideoPath, THEME_ARCHIVE_BYTES } from './appearance-project';
 import {
   DEFAULT_APPEARANCE,
@@ -387,21 +388,27 @@ export class LocalAppearanceStore {
       throw new Error('theme.json: ' + (error as Error).message);
     }
     // README is a separate document on disk, carried in the profile only across app boundaries.
-    if (manifest.readme !== undefined || manifest.styles !== undefined || manifest.artwork !== undefined) throw new Error('appearance_invalid');
+    const issues = new AppearanceDiagnostics();
+    record(manifest, '');
+    for (const [key, source] of Object.entries({ readme: 'README.md', styles: 'styles.css', artwork: 'assets/' })) {
+      if (manifest[key] === undefined) continue;
+      issues.check(() => invalid(key, key, 'a separate ' + source + ' outside theme.json'));
+      delete manifest[key];
+    }
     if (!manifest.shell && fs.existsSync(this.location(directory + '/styles.css')))
       manifest.styles = this.read(directory + '/styles.css', APPEARANCE_CSS_BYTES);
     if (fs.existsSync(this.location(directory + '/README.md')))
       manifest.readme = this.read(directory + '/README.md', APPEARANCE_README_MAX_BYTES);
-    if (manifest.fonts !== undefined) {
-      if (manifest.shell) throw Error('appearance_invalid');
-      const fonts = parseAppearanceFonts(manifest.fonts);
+    if (manifest.fonts !== undefined && !manifest.shell) {
+      const fonts = issues.check(() => parseAppearanceFonts(manifest.fonts)) ?? {};
       const stored = new Map<string, string>();
       let total = 0;
-      for (const [family, file] of Object.entries(fonts)) {
-        if (!isAppearanceAssetPath(file)) throw Error('appearance_invalid_path');
+      for (const [family, file] of Object.entries(fonts)) issues.check(() => {
+        const fontPath = fieldPath('fonts', family);
+        if (!isAppearanceAssetPath(file)) invalid(fontPath, file, 'a font path under assets/', 'appearance_invalid_path');
         if (!stored.has(file)) {
           const target = this.location(directory + '/' + file);
-          if (!fs.existsSync(target)) throw Error('appearance_font_invalid');
+          if (!fs.existsSync(target)) invalid(fontPath, file, 'an existing font file', 'appearance_font_invalid');
           const stat = fs.lstatSync(target);
           total += stat.size;
           if (!stat.isFile() || stat.size > APPEARANCE_ASSET_LIMITS.fileBytes || total > APPEARANCE_ASSET_LIMITS.totalBytes)
@@ -410,24 +417,34 @@ export class LocalAppearanceStore {
           const signature = bytes.toString('latin1', 0, 4);
           const valid = file.endsWith('.woff2') ? signature === 'wOF2' : file.endsWith('.woff')
             ? signature === 'wOFF' : signature === '\x00\x01\x00\x00' || signature === 'true';
-          if (!valid || bytes.length < 12) throw Error('appearance_font_invalid');
+          if (!valid || bytes.length < 12) invalid(fontPath, file, 'a valid TTF, WOFF or WOFF2 file', 'appearance_font_invalid');
           stored.set(file, this.storeAsset(bytes, file));
         }
         fonts[family] = stored.get(file)!;
-      }
+      });
       manifest.fonts = fonts;
     }
     const saved = directory.startsWith('.saved/');
-    const media = (file: string, video = false) => 'chatter-theme://' + this.assetHost + '/' +
-      this.projectMedia(this.location(directory + '/' + file), saved, video);
+    const media = (file: string, field: string, video = false) => {
+      try {
+        return 'chatter-theme://' + this.assetHost + '/' + this.projectMedia(this.location(directory + '/' + file), saved, video);
+      } catch (error: any) {
+        if (error.code === 'ENOENT') invalid(field, file, 'an existing file in the draft', 'appearance_invalid_path');
+        if (error.message === 'appearance_image_invalid' || error.message === 'appearance_video_invalid')
+          invalid(field, file, video ? 'a valid MP4 or WebM wallpaper' : 'a valid PNG, JPEG, WebP or GIF up to 8 MiB', error.message);
+        throw error;
+      }
+    };
     const videos = new Set<string>();
-    for (const key of backgroundKeys) {
+    for (const key of backgroundKeys) issues.check(() => {
       const background = manifest[key];
       if (background?.type === 'video') {
         const file = background.image;
-        if (manifest.shell || typeof file !== 'string' || !isWallpaperVideoPath(file)) throw Error('appearance_video_invalid');
+        if (manifest.shell) invalid(key + '.type', 'video', 'solid, gradient or image for a shell', 'appearance_video_invalid');
+        if (typeof file !== 'string' || !isWallpaperVideoPath(file))
+          invalid(key + '.image', file, 'a .mp4 or .webm file under assets/', 'appearance_video_invalid');
         videos.add(file);
-        background.image = media(file, true);
+        background.image = media(file, key + '.image', true);
       } else if (
         typeof background?.image === 'string' &&
         background.image.startsWith('assets/')
@@ -438,19 +455,15 @@ export class LocalAppearanceStore {
             image,
           )
         )
-          throw new Error('appearance_invalid_path');
-        background.image = media(image);
+          invalid(key + '.image', image, 'a PNG, JPEG, WebP or GIF path under assets/', 'appearance_invalid_path');
+        background.image = media(image, key + '.image');
       }
-    }
+    });
     if (importedVideos &&
         (videos.size !== importedVideos.size || [...videos].some(file => !importedVideos.has(file))))
       throw Error('appearance_invalid_archive');
     if (manifest.shell) {
-      const shell = manifest.shell;
-      if (
-        Object.keys(shell).some((key) => !['version', 'language', 'scope', 'entry'].includes(key))
-      )
-        throw new Error('appearance_invalid');
+      const shell = keys(manifest.shell, 'shell', ['version', 'language', 'scope', 'entry']);
       const files: Record<string, string> = {};
       const assets:Record<string,string>={};let assetBytes=0;
       let visited = 0,
@@ -509,22 +522,25 @@ export class LocalAppearanceStore {
       walk('');
       manifest.shell = { ...shell, files, ...(Object.keys(assets).length?{assets}:{}) };
     }
-    const profile = parseAppearanceProfile(manifest);
-    const files = artworkFiles(profile);
+    const profile = issues.check(() => parseAppearanceProfile(manifest));
+    issues.finish();
+    const files = artworkFiles(profile!);
     if (files.size) {
       const artwork: Record<string, string> = {};
       let bytes = 0;
-      for (const file of files) {
+      for (const file of files) issues.check(() => {
         const pathOnDisk = this.location(directory + '/' + file);
-        const stat = fs.lstatSync(pathOnDisk);
+        const stat = fs.lstatSync(pathOnDisk, { throwIfNoEntry: false });
+        if (!stat) invalid(file, file, 'an existing decoration in the draft', 'appearance_invalid_path');
         bytes += stat.size;
         if (!stat.isFile() || stat.size > 8 * 1024 * 1024 || bytes > APPEARANCE_ASSET_LIMITS.totalBytes)
           throw Error('appearance_asset_limit');
-        artwork[file] = media(file);
-      }
-      profile.artwork = artwork;
+        artwork[file] = media(file, file);
+      });
+      issues.finish();
+      profile!.artwork = artwork;
     }
-    return profile;
+    return profile!;
   }
   private writeProject(directory: string, value: AppearanceProfile) {
     const profile = parseAppearanceProfile(value);
@@ -800,7 +816,7 @@ export class LocalAppearanceStore {
   }
   readDraft(id: string): AppearanceProfile {
     const profile = this.readProject(this.draft(id));
-    if (profile.id !== id) throw new Error('appearance_id_mismatch');
+    if (profile.id !== id) invalid('id', profile.id, 'the draft folder name ' + id, 'appearance_id_mismatch');
     const current = this.index().records[id];
     // Revision is managed by the application; editing files never needs a revision bump.
     return { ...profile, revision: current ? this.readProject(current.current).revision : 0 };

@@ -44,7 +44,7 @@ import { SegmentedControl } from './SegmentedControl';
 import { ThemeActions, ThemeLibrary, ThemeTransferProgress, LibraryActions } from './ThemeLibrary';
 import { useDraftStatus, useThemeLibrary, type ThemeView } from '../lib/theme-library';
 import { VirtualRow } from './VirtualRows';
-import { validateAppearanceCode as validateShell } from '../lib/appearance-validation';
+import { formatAppearanceDiagnostic, validateAppearanceCode as validateShell } from '../lib/appearance-validation';
 import a from './SettingsModal.module.scss';
 import rows from './RestrictionsSettings.module.scss';
 import s from './AppearancePanel.module.scss';
@@ -371,8 +371,8 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
         return;
       }
       if (Array.isArray(e?.diagnostics)) {
-        setError(t('appearance.errors.appearance_build_failed') + '\n' + e.diagnostics
-          .map((item: { file: string; line: number; column: number; message: string }) => `${item.file}:${item.line}:${item.column} ${item.message}`).join('\n'));
+        const title = e.diagnostics[0]?.path !== undefined ? 'appearance_invalid' : 'appearance_build_failed';
+        setError(t('appearance.errors.' + title) + '\n' + e.diagnostics.map(formatAppearanceDiagnostic).join('\n'));
         return;
       }
       setError(
