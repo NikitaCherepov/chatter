@@ -59,15 +59,7 @@
   color: var(--text-secondary);
   font-size: calc(13px * var(--appearance-ui-scale, 1));
 
-  &__select {
-    padding: 6px 10px;
-    background: var(--bg-secondary);
-    color: var(--text-primary);
-    border: 1px solid var(--border-medium);
-    border-radius: var(--appearance-radius, 6px);
-    font: inherit;
-    cursor: pointer;
-  }
+  &__select { width: min(100%, 148px); }
 }
 
 .dropZone {
@@ -121,122 +113,13 @@
   text-align: center;
 }
 
-.previews {
-  display: flex;
-  flex-wrap: wrap;
-  gap: calc(8px * var(--appearance-density, 1));
-  margin-top: 12px;
-  max-height: 200px;
-  overflow-y: auto;
-}
-
-.previewItem {
-  position: relative;
-  width: 72px;
-  height: 72px;
-  border-radius: var(--appearance-radius, 6px);
-  overflow: hidden;
-  border: 1px solid var(--border-light);
-}
-
-.previewImg {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.previewRemove {
-  position: absolute;
-  top: 2px;
-  right: 2px;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  border: none;
-  background-color: rgba(0, 0, 0, 0.55);
-  color: #fff;
-  font-size: calc(11px * var(--appearance-ui-scale, 1));
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  line-height: 1;
-
-  &:hover {
-    background-color: rgba(0, 0, 0, 0.8);
-  }
-}
-
 .docsList {
   display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
   gap: calc(6px * var(--appearance-density, 1));
   margin-top: 12px;
   max-height: 240px;
   overflow-y: auto;
-}
-
-.docItem {
-  display: flex;
-  align-items: center;
-  gap: calc(10px * var(--appearance-density, 1));
-  padding: calc(8px * var(--appearance-density, 1)) calc(10px * var(--appearance-density, 1));
-  border-radius: var(--appearance-radius, 8px);
-  border: 1px solid var(--border-light);
-  background-color: var(--bg-secondary);
-}
-
-.docIcon {
-  flex-shrink: 0;
-  color: var(--accent-icon);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.docInfo {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: calc(2px * var(--appearance-density, 1));
-}
-
-.docName {
-  font-size: calc(13px * var(--appearance-ui-scale, 1));
-  color: var(--text-primary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.docSize {
-  font-size: calc(11px * var(--appearance-ui-scale, 1));
-  color: var(--text-hint);
-}
-
-.docRemove {
-  flex-shrink: 0;
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  border: none;
-  background-color: transparent;
-  color: var(--text-muted);
-  font-size: calc(16px * var(--appearance-ui-scale, 1));
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  line-height: 1;
-  transition: background-color 0.1s, color 0.1s;
-
-  &:hover {
-    background-color: var(--bg-modal-hover);
-    color: var(--color-error);
-  }
 }
 
 .footer {
@@ -282,15 +165,8 @@
   }
 }
 
-.errorText {
-  font-size: calc(12px * var(--appearance-ui-scale, 1));
-  color: var(--color-error);
-  margin-top: 8px;
-}
-
 .modal { overflow-y: auto; }
-.previewItem, .docItem, .errorText { @include motion.reveal(4px, .98); }
-.btnAttach, .btnCancel, .docRemove, .previewRemove { @include motion.press; }
+.btnAttach, .btnCancel { @include motion.press; }
 .closeBtn { @include motion.icon; }
 @media (prefers-reduced-motion: no-preference) {
   .dropIcon {

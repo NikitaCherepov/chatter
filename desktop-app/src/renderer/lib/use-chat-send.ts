@@ -1,4 +1,4 @@
-import { storageAttachmentErrorCodes } from './attachment-upload';
+import { discardUploads, storageAttachmentErrorCodes } from './attachment-upload';
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { toast } from 'sonner';
 import type { TFunction } from 'i18next';
@@ -88,8 +88,8 @@ export function useChatSend({
   const {
     attachedImages,
     attachedDocuments,
-    setAttachedImages,
-    setAttachedDocuments,
+    removeSent,
+    restoreSent,
     prepareComposerAttachments,
     composerBusyRef,
   } = attachments;
@@ -129,8 +129,14 @@ export function useChatSend({
       )
         return;
       if (notifyIfUpdating()) return false;
-      const files = keepDraft ? {} : prepareComposerAttachments();
-      if (!files) return;
+      const prepared = keepDraft ? { documents: undefined } : prepareComposerAttachments();
+      // Snapshot the outgoing text while the user types the next message.
+      if (hasDocuments) inputDraft.set('');
+      const files = prepared instanceof Promise ? await prepared : prepared;
+      if (!files) {
+        if (hasDocuments && input) inputDraft.set(next => next ? input + '\n' + next : input);
+        return false;
+      }
 
       const tempUserId = -Date.now();
       if ((textOverride === undefined || isVoice) && text && !hasImages && !hasDocuments) {
@@ -143,18 +149,17 @@ export function useChatSend({
       }
       const restoreDraft = () => {
         if (keepDraft) return;
-        inputDraft.set(previous => previous.trim() ? previous : input);
-        setAttachedImages(previous => [...attachedImages.filter(item => !previous.includes(item)), ...previous]);
-        setAttachedDocuments(previous => [...attachedDocuments.filter(item => !previous.includes(item)), ...previous]);
+        discardUploads(files.documents);
+        inputDraft.set(previous => input && previous ? input + '\n' + previous : input || previous);
+        if (hasImages || hasDocuments) restoreSent();
       };
       if (!keepDraft && (hasImages || hasDocuments)) pendingDrafts.current.set(viewChatId, () => {
         restoreDraft();
         if (reconcileSend(viewChatId, tempUserId)) rollbackActivity(viewChatId);
       });
       if (!keepDraft) {
-        inputDraft.set('');
-        setAttachedImages([]);
-        setAttachedDocuments([]);
+        if (!hasDocuments) inputDraft.set('');
+        if (hasImages || hasDocuments) removeSent();
       }
       startDiceRollAnimation?.();
 
@@ -246,8 +251,8 @@ export function useChatSend({
       beginSend,
       reconcileSend,
       typingIdentity,
-      setAttachedImages,
-      setAttachedDocuments,
+      removeSent,
+      restoreSent,
       composerBusyRef,
       manualVoiceRef,
       conversationCaptionRef,

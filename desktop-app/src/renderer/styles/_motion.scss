@@ -34,18 +34,22 @@ $spring: cubic-bezier(.2, .85, .3, 1.25);
   &:enabled:active #{$child} { opacity: .7; transition-duration: 55ms; }
 }
 
-@mixin composer-icon {
-  display: grid;
-  place-items: center;
+@mixin composer-glyph {
   width: 20px;
   height: 20px;
   flex-shrink: 0;
+  color: var(--accent-icon-light);
+}
+
+@mixin composer-icon {
+  @include composer-glyph;
+  display: grid;
+  place-items: center;
   padding: 0;
   border: 0;
   border-radius: var(--appearance-radius, 4px);
   background: transparent;
   cursor: pointer;
-  color: var(--accent-icon-light);
   transition: color 120ms, opacity 120ms;
   > svg { display: block; width: 100%; height: 100%; }
   &:enabled:is(:hover, :focus-visible), &[aria-expanded='true'], &[aria-pressed='true'] { color: var(--accent-icon); }

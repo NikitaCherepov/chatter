@@ -155,9 +155,9 @@ export function useChatSession(view: ReturnType<typeof useSessionView>, services
   const attachments = useChatAttachments({
     desktopView, user, composerEpoch: composerScopeRef.current.epoch, composerMountedRef, attachmentsBlocked, setShowAttachModal,
   });
-  const { preparingAttachments, resolvePendingImage } = attachments;
+  const { resolvePendingImage } = attachments;
   const composerDrop = useComposerDrop(
-    !attachmentsBlocked && !confirmationComposer.comment && !preparingAttachments,
+    !attachmentsBlocked && !confirmationComposer.comment,
     attachments.handleDroppedFiles,
   );
   useEffect(() => {

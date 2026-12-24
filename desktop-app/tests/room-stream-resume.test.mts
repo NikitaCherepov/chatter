@@ -49,6 +49,7 @@ const queueCode = ts.transpileModule(queueHook.replace(/^export /, '') + '\nuseC
   compilerOptions:{ target:ts.ScriptTarget.ES2022, module:ts.ModuleKind.CommonJS },
 }).outputText;
 const context:any = {
+  storageAttachmentErrorCodes: ['upload_failed'],
   desktopView:{viewId:'main'},voiceRequests:ref(new Map()),liveVoice:ref(undefined),audibleVoice:ref(undefined),legacyVoiceMessage:ref(undefined),library:{clearPendingActivity:()=>false},loadChats:no,
   LiveVoiceReply, matchesVoiceOrigin, composerMountedRef:ref(true),
   conversationRef:ref(undefined), composerScopeRef:ref({epoch:1}),
@@ -92,13 +93,12 @@ let pendingCreate: { resolve: () => void; reject: (error: Error) => void } | und
 const queueCalls: Array<{mode:string;requestId:string;text:string}> = [];
 let regularSends=0, commentSends=0;
 const queueContext:any = {
+  discardUploads: no,
   notifyIfUpdating:()=>false, input:'', sending:true, isPersonalChat:true, user:{id:1}, viewChatId:1, desktopView:{viewId:'main'},
   confirmationComposer:{submit:()=>{commentSends++;}}, textareaRef:ref({focus:no}),
   composerScopeRef:ref({epoch:1}), composerMountedRef:ref(true), composerBusyRef:ref(false), manualVoiceRef:ref({pending:false}),
   activeReply:{stream_id:'run-1',can_queue_messages:true},
   prepareComposerAttachments:()=>({ images:queueContext.attachedImages,documents:queueContext.attachedDocuments }),
-  setAttachedImages:(fn:any)=>{ queueContext.attachedImages=fn(queueContext.attachedImages); },
-  setAttachedDocuments:(fn:any)=>{ queueContext.attachedDocuments=fn(queueContext.attachedDocuments); },
   attachedImages:[],attachedDocuments:[], preferredModel:null, diceMode:'normal', getAvatarManifest:no,
   currentAvatarStateRef:ref(null), useState:()=>[undefined,no], useRef:ref, useCallback:(fn:any)=>fn, useEffect:no,
   t:(key:string)=>key, toast:{error:no,message:no}, crypto, handleSend:()=>{regularSends++;},
@@ -109,7 +109,13 @@ const queueContext:any = {
   inputDraft: { read: () => queueContext.input, set: (update:any) => { queueContext.input = update(queueContext.input); } },
   options: () => ({
     ...queueContext, userId: 1, desktopView: { viewId: 'main', chatId: 1 },
-    attachments: { ...queueContext, hasAttachments: !!(queueContext.attachedImages.length || queueContext.attachedDocuments.length) },
+    attachments: { ...queueContext, removeSent: (() => {
+      const { attachedImages, attachedDocuments } = queueContext;
+      return () => {
+        queueContext.attachedImages = queueContext.attachedImages.filter((item:any) => !attachedImages.includes(item));
+        queueContext.attachedDocuments = queueContext.attachedDocuments.filter((item:any) => !attachedDocuments.includes(item));
+      };
+    })(), hasAttachments: !!(queueContext.attachedImages.length || queueContext.attachedDocuments.length) },
     notifyIfUpdating: () => queueContext.notifyIfUpdating(),
   }),
 };

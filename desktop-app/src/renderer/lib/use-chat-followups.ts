@@ -8,6 +8,7 @@ import {
   type RefObject,
 } from 'react';
 import { toast } from 'sonner';
+import { discardUploads } from './attachment-upload';
 import type { ChatFollowupQueue } from '../components/ChatFollowupQueue';
 import type { ConfirmationComposer } from '../components/ConfirmationCard';
 import { getAvatarManifest } from '../components/PixelAvatar';
@@ -50,8 +51,7 @@ export function useChatFollowups({
   const {
     attachedImages,
     attachedDocuments,
-    setAttachedImages,
-    setAttachedDocuments,
+    removeSent,
     hasAttachments,
     composerBusyRef,
     prepareComposerAttachments,
@@ -182,8 +182,6 @@ export function useChatFollowups({
     )
       return;
     if (notifyIfUpdating()) return;
-    const files = prepareComposerAttachments();
-    if (!files) return;
     const conflict = t(
       mode === 'interrupt' ? 'chat.composer.interruptUnavailable' : 'chat.composer.queueNotReady',
     );
@@ -192,6 +190,9 @@ export function useChatFollowups({
       return;
     }
     await runFollowupAction(async () => {
+      const prepared = prepareComposerAttachments();
+      const files = prepared instanceof Promise ? await prepared : prepared;
+      if (!files) return;
       const streamId = activeReply.stream_id;
       const previous = retryFollowup.current;
       const id =
@@ -224,18 +225,14 @@ export function useChatFollowups({
         displayManifest: getAvatarManifest(),
         currentDisplayState: currentAvatarStateRef.current,
         dice_mode: diceMode,
+      }).catch(error => {
+        discardUploads(files.documents);
+        throw error;
       });
       if (retryFollowup.current?.id === id) retryFollowup.current = undefined;
       if (isCurrentComposer()) {
         inputDraft.set((current) => (current === input ? '' : current));
-        if (attachedImages.length)
-          setAttachedImages((current) =>
-            current.filter((image) => !attachedImages.includes(image)),
-          );
-        if (attachedDocuments.length)
-          setAttachedDocuments((current) =>
-            current.filter((document) => !attachedDocuments.includes(document)),
-          );
+        if (hasAttachments) removeSent();
       }
     }, conflict);
   };

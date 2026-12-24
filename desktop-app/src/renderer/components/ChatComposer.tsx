@@ -3,7 +3,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Compone
 import { AnimatePresence, motion, useReducedMotion, useSpring, useTransform } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 import type { AppearanceDiceMode, AppearanceDiceStatus } from '../../main/appearance-shell-types';
-import { formatSize, type DocumentItem, type ImageItem } from '../lib/attachment-files';
+import { ChatAttachmentPreviews } from './ChatAttachmentPreviews';
+import { AttachmentExpiry } from './AttachmentExpiry';
 import type { ChatLayout } from '../lib/chat-layout-schema';
 import type { DesktopChatAtom } from '../lib/desktop-chat-view';
 import { BackgroundActivityManager } from './BackgroundActivityManager';
@@ -68,70 +69,9 @@ export function useComposerDrop(canDropFiles: boolean, onDropFiles: (files: File
   };
 }
 
-type AttachmentProps = {
-  images: ImageItem[];
-  documents: DocumentItem[];
-  onRemoveImage: (index: number) => void;
-  onClearImages: () => void;
-  onRemoveDocument: (index: number) => void;
-  onClearDocuments: () => void;
-};
-
-function AttachmentPreviews({ images, documents, onRemoveImage, onClearImages, onRemoveDocument, onClearDocuments }: AttachmentProps) {
-  const { t } = useTranslation();
-  return (
-    <>
-      {images.length > 0 && (
-        <div className={s.imagePreviews}>
-          {images.map((img, i) => (
-            <div key={img.preview} className={s.imagePreviewItem}>
-              <img className={s.imagePreviewImg} src={img.preview} alt="" />
-              <button className={s.imagePreviewRemove} onClick={() => onRemoveImage(i)}>
-                &times;
-              </button>
-            </div>
-          ))}
-          <button className={s.imageClearAll} onClick={onClearImages}>
-            {t('common.clear')}
-          </button>
-        </div>
-      )}
-
-      {documents.length > 0 && (
-        <div className={s.imagePreviews} style={{ flexDirection: 'column', alignItems: 'stretch', gap: 'calc(4px * var(--appearance-density, 1))' }}>
-          {documents.map((doc, i) => (
-            <div key={i} className={s.docPreviewItem} style={{ display: 'flex', alignItems: 'center', gap: 'calc(6px * var(--appearance-density, 1))', padding: 'calc(4px * var(--appearance-density, 1)) calc(8px * var(--appearance-density, 1))', borderRadius: 'var(--appearance-radius, 6px)', backgroundColor: 'var(--bg-secondary)', fontSize: 'calc(12px * var(--appearance-ui-scale, 1))' }}>
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--accent-icon)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}>
-                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-                <polyline points="14 2 14 8 20 8" />
-              </svg>
-              <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--text-primary)' }}>
-                {doc.filename}
-              </span>
-              <span style={{ color: 'var(--text-hint)', fontSize: 'calc(11px * var(--appearance-ui-scale, 1))' }}>
-                {formatSize(doc.size_bytes)}
-              </span>
-              <button
-                style={{ border: 'none', background: 'transparent', color: 'var(--text-muted)', cursor: 'pointer', fontSize: 'calc(16px * var(--appearance-ui-scale, 1))', padding: "0 calc(4px * var(--appearance-density, 1))", lineHeight: 1 }}
-                onClick={() => onRemoveDocument(i)}
-                title={t('common.delete')}
-              >
-                &times;
-              </button>
-            </div>
-          ))}
-          <button className={s.imageClearAll} onClick={onClearDocuments}>
-            {t('common.clear')}
-          </button>
-        </div>
-      )}
-    </>
-  );
-}
-
 export function ChatComposer({ mode, attachments, confirmations, drop, conversationActive, children }: {
   mode: ChatLayout['composer'];
-  attachments: AttachmentProps;
+  attachments: ComponentProps<typeof ChatAttachmentPreviews>;
   confirmations: ComponentProps<typeof ConfirmationQueue>;
   drop: ReturnType<typeof useComposerDrop>;
   conversationActive: boolean;
@@ -141,7 +81,7 @@ export function ChatComposer({ mode, attachments, confirmations, drop, conversat
   return (
     <ChatComposerDock mode={mode}>
       <div className={s.composerWrap}>
-        <AttachmentPreviews {...attachments} />
+        <ChatAttachmentPreviews {...attachments} />
         <ChatComposerRow>
           <div className={`${s.composerBody} ${confirmations.items.length ? s.composerWithConfirmations : ''}`}>
             <div className={s.composerReview}>
@@ -328,17 +268,19 @@ function ComposerDice({ status, mode, rolling, value, onCycle }: {
   );
 }
 
-export function ChatComposerTools({ chatId, dice, allowImages, onAttach }: {
+export function ChatComposerTools({ chatId, dice, allowImages, onAttach, expiry, busy }: {
   chatId: number;
   dice?: ComponentProps<typeof ComposerDice>;
   allowImages: boolean;
+  expiry?: ComponentProps<typeof AttachmentExpiry>;
+  busy: boolean;
   onAttach: () => void;
 }) {
   const { t } = useTranslation();
   return (
     <>
       {dice && <ComposerDice {...dice} />}
-      <button type="button" className={s.inputIcon} {...preloadOnIntent(preloadAttachments)} onClick={onAttach}
+      <button type="button" className={s.inputIcon} disabled={busy} {...preloadOnIntent(preloadAttachments)} onClick={onAttach}
         aria-label={t('attach.title')} title={t('attach.title')}>
         <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
           {allowImages ? (
@@ -350,12 +292,18 @@ export function ChatComposerTools({ chatId, dice, allowImages, onAttach }: {
       </button>
 
       <BackgroundActivityManager chatId={chatId} />
+      {expiry && <div className={s.attachmentExpiry} title={t('attach.expiry')}>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="9" /><path d="M12 6v6l4 2" />
+        </svg>
+        <AttachmentExpiry {...expiry} compact disabled={busy} />
+      </div>}
     </>
   );
 }
 
 export function ChatComposerInput({
-  draft, textareaRef, voicePreview, voicePreviewRef, confirmation, hasConfirmations, hasAttachments,
+  draft, textareaRef, voicePreview, voicePreviewRef, confirmation, hasConfirmations, hasAttachments, preparing,
   sending, canFollowUp, canQueue, onPaste, onKeyDown, onQueue, onStop, onSubmit,
 }: {
   draft: DesktopChatAtom<string>;
@@ -365,6 +313,7 @@ export function ChatComposerInput({
   confirmation: ConfirmationComposer;
   hasConfirmations: boolean;
   hasAttachments: boolean;
+  preparing: boolean;
   sending: boolean;
   canFollowUp: boolean;
   canQueue: boolean;
@@ -382,7 +331,7 @@ export function ChatComposerInput({
       const hasDraft = Boolean(input.trim() || hasAttachments);
       const sendDisabled = comment
         ? !input.trim() || busy
-        : canFollowUp ? !hasDraft || !canQueue : !hasDraft;
+        : preparing || !hasDraft || (canFollowUp && !canQueue);
       return <>
         <div className={s.composerInputSlot} data-preview={voicePreview ? true : undefined}>
           <textarea
@@ -408,7 +357,7 @@ export function ChatComposerInput({
         </div>
 
         {canFollowUp && hasDraft && <div className={s.followupComposeActions}>
-          <FollowupAction icon="queue" label={t('chat.composer.queue')} showLabel disabled={!canQueue} onClick={onQueue} />
+          <FollowupAction icon="queue" label={t('chat.composer.queue')} showLabel disabled={!canQueue || preparing} onClick={onQueue} />
         </div>}
         {sending && !comment && (
           <button

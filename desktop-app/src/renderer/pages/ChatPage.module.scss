@@ -2719,66 +2719,14 @@
 
 // ====== INPUT AREA ======
 
-.imagePreviews {
-  display: flex;
+.attachmentExpiry {
+  display: inline-flex;
   align-items: center;
-  gap: calc(8px * var(--appearance-density, 1));
-  padding: calc(10px * var(--appearance-density, 1)) 10% 0;
-  overflow-x: auto;
-}
-
-.imagePreviewItem {
-  position: relative;
-  width: 56px;
-  height: 56px;
-  border-radius: var(--appearance-radius, 6px);
-  overflow: hidden;
-  border: 1px solid var(--border-light);
-  flex-shrink: 0;
-}
-
-.imagePreviewImg {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.imagePreviewRemove {
-  position: absolute;
-  top: 2px;
-  right: 2px;
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  border: none;
-  background-color: rgba(0, 0, 0, 0.55);
-  color: #fff;
-  font-size: calc(10px * var(--appearance-ui-scale, 1));
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  line-height: 1;
-
-  &:hover {
-    background-color: rgba(0, 0, 0, 0.8);
-  }
-}
-
-.imageClearAll {
-  border: none;
-  background: none;
-  color: var(--text-hint);
-  font-size: calc(12px * var(--appearance-ui-scale, 1));
-  cursor: pointer;
-  padding: calc(4px * var(--appearance-density, 1)) calc(8px * var(--appearance-density, 1));
-  white-space: nowrap;
-  flex-shrink: 0;
-
-  &:hover {
-    color: var(--color-error);
-  }
+  gap: 5px;
+  max-width: 100%;
+  color: var(--accent-icon);
+  > svg { @include motion.composer-glyph; }
+  > div { width: auto; }
 }
 
 .inputArea {
@@ -3906,15 +3854,6 @@
   .composerWrap { @include appearance.scope(panel); }
 }
 
-.composerWrap .imagePreviews {
-  padding: calc(8px * var(--appearance-density, 1));
-  margin-bottom: 8px;
-  border: 1px solid var(--border-input);
-  border-radius: var(--appearance-radius, 8px);
-  background: var(--bg-input);
-  max-height: 20vh;
-  overflow: auto;
-}
 :global([data-appearance]) .composerFootnote { @include appearance.scope(chat); }
 
 .composerWrap {
@@ -3994,8 +3933,7 @@
   &:has(.textarea:focus) { outline-color: color-mix(in srgb, var(--accent-icon) 12%, transparent); }
 }
 .contextCacheTrack > span { @include motion.meter; }
-.imagePreviewItem, .docPreviewItem, .followupQueueItem { @include motion.reveal(4px, .99); }
-.imagePreviewRemove { @include motion.press; }
+.followupQueueItem { @include motion.reveal(4px, .99); }
 
 @media (prefers-reduced-motion: no-preference) {
   .gearIcon { transition: rotate 260ms motion.$settle; }

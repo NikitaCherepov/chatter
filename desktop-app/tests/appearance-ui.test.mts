@@ -16,8 +16,6 @@ const modulePath = (file: string) =>
 
 const pageSource = fs.readFileSync(new URL('../src/renderer/pages/ChatPage.tsx', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const itemSource = fs.readFileSync(new URL('../src/renderer/components/ChatMessageItem.tsx', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-const attachmentsSource = fs.readFileSync(new URL('../src/renderer/lib/use-chat-attachments.ts', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-const chooseAttachmentsSource = attachmentsSource.slice(attachmentsSource.indexOf('  const chooseComposerAttachments ='), attachmentsSource.indexOf('  const handlePaste ='));
 const { Document, Packer, Paragraph } = desktopRequire('docx');
 const docxFixture = (await Packer.toBuffer(new Document({ sections: [{ children: [new Paragraph('Document fixture text')] }] }))).toString('base64');
 function pdfFixture() {
@@ -60,6 +58,9 @@ export const useAuth=()=>React.useContext(TestAuth);
 const apiModule = String.raw`
 import { parseAppearanceProfile } from ${modulePath('lib/appearance-schema.ts')};
 export const API_BASE='test-server';
+export const captureDesktopRequestScope=()=>()=>true;
+export const loadTokens=()=>null,loadServerConnection=()=>null;
+export class ApiError extends Error {}
 export const resolveAuthenticatedAssetUrl=(url)=>url;
 const notes=Array.from({length:45},(_,i)=>({id:i+1,title:'Notebook note '+(i+1),content:'Test note text',created_at:1700000000}));
 export const listNotes=async()=>({notes,total:notes.length});
@@ -67,6 +68,7 @@ export const getNoteById=async(id)=>({note:notes.find(note=>note.id===id)});
 export const createNote=async()=>({note_id:46});
 export const deleteNote=async()=>({ok:true});
 export const apiFetch=async(path,options)=>{
+ if(path==='/api/v1/storage/limits')return {config:{fileMiB:500,analysisMiB:25}};
  await new Promise(resolve=>setTimeout(resolve,5));
  if(path==='/api/v1/user/appearance/legacy'||path==='/api/v1/user/appearance'){
   (window.migrationRequests??=[]).push({userId:window.testAccount,path});
@@ -138,12 +140,15 @@ import {messageImageAttachments} from ${modulePath('lib/message-media.ts')};
 import {ReasoningDisclosure} from ${modulePath('components/ReasoningDisclosure.tsx')};
 import {useMessageArrival} from ${modulePath('lib/use-message-arrival.ts')};
 import {ChatComposerDock,ChatComposerRow} from ${modulePath('components/ChatComposerDock.tsx')};
+import {ChatAttachmentPreviews} from ${modulePath('components/ChatAttachmentPreviews.tsx')};
 import {ChatMessagesScroll} from ${modulePath('components/ChatMessagesScroll.tsx')};
 import {VirtualMessage} from ${modulePath('components/VirtualMessage.tsx')};
 import {MarkdownRenderer} from ${modulePath('components/MarkdownRenderer.tsx')};
 import {ImageViewerModal} from ${modulePath('components/ImageViewerModal.tsx')};
 import {readAttachmentPreview,renderAttachmentPage,sanitizeDocxHtml} from ${modulePath('lib/attachment-preview.ts')};
-import {prepareAttachmentFiles,selectedFileMime,ALLOWED_DOC_EXTENSIONS,MAX_DOC_SIZE} from ${modulePath('lib/attachment-files.ts')};
+import {flushSync} from 'react-dom';
+import {useChatAttachments} from ${modulePath('lib/use-chat-attachments.ts')};
+import {createChatAtom,useDesktopChatView} from ${modulePath('lib/desktop-chat-view.ts')};
 import {setThemePreference} from ${modulePath('lib/theme.ts')};
 import ru from ${modulePath('i18n/locales/ru/translation.json')};
 import chat from ${modulePath('pages/ChatPage.module.scss')};
@@ -242,7 +247,8 @@ function Conversation({mode='floating'}={}){
    </div>
   </VirtualMessage>)}
  </ChatMessagesScroll></div><ChatComposerDock mode={mode}><div className={chat.composerWrap}>
- {extra==='image'&&<div className={chat.imagePreviews}><div style={{height:56,width:56}}>Image</div></div>}
+ {extra==='image'&&<ChatAttachmentPreviews items={[{id:'sample',file:new File(['example'],'sample.txt'),filename:'sample.txt'}]}
+   progress={createChatAtom(null)} onRemove={()=>{}}/>}
  <ChatComposerRow><div data-composer-frame className={chat.composerBody}><div className={chat.composerReview}>
  {(extra==='card'||extra==='large')&&<ConfirmationCard id="dock-check" title="Confirmation" actions={<button>Apply</button>}><div style={{height:extra==='large'?1200:120}}>Review</div></ConfirmationCard>}
  </div><div className={chat.inputArea}><textarea ref={inputRef} aria-label="Dock input" rows={2}/><button onClick={sendText}>Send</button></div></div>
@@ -285,6 +291,7 @@ function LayoutFixture({initialEditor=true}){
  const [chats,setVisibleChats]=useState(testChats);
  window.filterWorkspaceChats=()=>setVisibleChats(testChats.slice(0,1));
  const tabsEnabled=layout.chatSide==='top';
+ const approvalButton=null,pendingCounts=new Map();
  ${libraryState}
  window.shellReturnState={open:shellOpen,view:shellView,activeChatId,libraryOpen};
  const workspace=useChatWorkspace('fixture:'+window.testAccount,activeChatId,chats,tabsEnabled);
@@ -406,22 +413,30 @@ window.testDocumentPreviews=async()=>{
  return {pdf,page:{...page,source:page.source.slice(0,30)},badPage,docx,table,json,sanitized};
 };
 window.testChooseComposer=async(options={})=>{
- const images=[],documents=[],errors=[],busy=[];let reads=0,releases=0;
- const composerContextRef={current:{chatId:options.newChat?null:1,epoch:1,sending:false,images,documents,maxImageCount:1,maxImageBytes:32*1024*1024}};
- const composerMountedRef={current:true},composerBusyRef={current:false};
- const useCallback=fn=>fn,setPreparingAttachments=value=>busy.push(value),setAttachmentError=value=>{if(value)errors.push(value);};
- const t=(key,values)=>key+':'+JSON.stringify(values??{});
- const handleAttachFromModal=items=>{images.push(...items.images);documents.push(...items.documents);};
- const original={pick:window.electronAPI.pickAttachmentFiles,read:window.electronAPI.readPickedAttachment,release:window.electronAPI.releasePickedAttachments};
- const canvas=document.createElement('canvas');canvas.width=1;canvas.height=1;canvas.getContext('2d').fillRect(0,0,1,1);const png=canvas.toDataURL('image/png').split(',')[1];
- window.electronAPI.pickAttachmentFiles=async()=>({canceled:!!options.cancel,selectionId:options.cancel?undefined:'selected',files:[{index:0,name:'note.txt',size:5},{index:1,name:'photo.png',size:10},{index:2,name:'second.png',size:10}]});
- window.electronAPI.readPickedAttachment=async(id,index)=>{reads++;if(options.changeChat)composerContextRef.current={...composerContextRef.current,chatId:2};const encoded=index===0?btoa('hello'):png;return Uint8Array.from(atob(encoded),char=>char.charCodeAt(0)).buffer;};
- window.electronAPI.releasePickedAttachments=async()=>{releases++;};
- ${chooseAttachmentsSource}
- const pasteFiles=options.paste?[{name:'pasted.txt',type:'text/plain',bytes:new TextEncoder().encode('hello').buffer},{name:'clipboard.png',type:'image/png',bytes:Uint8Array.from(atob(png),char=>char.charCodeAt(0)).buffer},...(options.broken?[{name:'broken.txt',type:'text/plain',bytes:null}]:[])]:undefined;
- if(options.native&&pasteFiles)for(let i=0;i<pasteFiles.length;i++){const value=pasteFiles[i];pasteFiles[i]=new File([value.bytes],value.name,{type:value.type});if(options.scopeChange)pasteFiles[i].arrayBuffer=async()=>{composerContextRef.current={...composerContextRef.current,epoch:3};return value.bytes;};}
- try{await chooseComposerAttachments(pasteFiles);return {images:images.map(image=>({name:image.file.name,bytes:image.size_bytes})),documents:documents.map(file=>({name:file.filename,base64:file.base64})),reads,releases,errors,busy};}
- finally{images.forEach(image=>URL.revokeObjectURL(image.preview));window.electronAPI.pickAttachmentFiles=original.pick;window.electronAPI.readPickedAttachment=original.read;window.electronAPI.releasePickedAttachments=original.release;}
+ let draft, open=false;
+ const root=createRoot(document.createElement('div'));
+ function Draft({epoch}){
+  const desktopView=useDesktopChatView('fixture','attachments',options.newChat?undefined:epoch);
+  draft=useChatAttachments({desktopView,user:{id:1,image_attachments_allowed:true,max_image_attachments_per_request:1},
+    composerMountedRef:useRef(true),composerEpoch:epoch,attachmentsBlocked:false,setShowAttachModal:value=>open=value});
+  return null;
+ }
+ const render=epoch=>flushSync(()=>root.render(<I18nextProvider i18n={i18n}><Draft epoch={epoch}/></I18nextProvider>));
+ render(1);
+ try{
+  if(options.pick){draft.chooseComposerAttachments();const opened=open;draft.modal.onClose();return {closed:opened&&!open,count:draft.attachedDocuments.length};}
+  const canvas=document.createElement('canvas');canvas.width=1;canvas.height=1;
+  const png=Uint8Array.from(atob(canvas.toDataURL('image/png').split(',')[1]),char=>char.charCodeAt(0)).buffer;
+  const files=[{name:'note.txt',type:'text/plain',bytes:new TextEncoder().encode('hello').buffer},{name:'photo.png',type:'image/png',bytes:png}];
+  if(options.broken)files.push({name:'broken.txt',type:'text/plain',bytes:null});
+  const paste=batch=>draft.chooseComposerAttachments(options.native?batch.map(f=>new File([f.bytes],f.name,{type:f.type})):batch);
+  const pending=paste(files);
+  const next=options.repeat?paste([files[1],files[0]]):null;
+  if(options.scopeChange)render(2);
+  await Promise.all([pending,next]);await new Promise(resolve=>setTimeout(resolve,30));
+  return {open,images:draft.attachedImages.length,documents:await Promise.all(draft.attachedDocuments.map(item=>item.file.text())),
+    error:draft.shellComposer.error,busy:draft.shellComposer.busy,ready:draft.hasAttachments};
+ }finally{root.unmount();}
 };
 window.clickText=text=>{const button=[...document.querySelectorAll('button')].find(el=>el.textContent.trim()===text&&!el.disabled&&!el.closest('details:not([open])')&&el.getBoundingClientRect().height>0);if(!button)throw new Error('Button missing: '+text);button.click();};
 window.inputText=(label,value)=>{
@@ -477,18 +492,19 @@ app.whenReady().then(async()=>{
  assert.equal(docs.badPage,'attachment_page_unavailable');assert.equal(docs.docx.kind,'docx');assert.ok(docs.docx.html.includes('Document fixture text'));
  assert.equal(docs.table.kind,'spreadsheet');assert.equal(docs.json.kind,'text');assert.ok(docs.json.text.includes('\n'));
  assert.equal(/onclick|onerror|<script|https:\/\/evil/.test(docs.sanitized),false);
- const picked=await js('window.testChooseComposer()');
- assert.equal(picked.images.length,1);assert.equal(picked.documents[0].base64,'aGVsbG8=');assert.equal(picked.releases,1);assert.deepEqual(picked.busy,[true,false]);
- assert.ok(picked.errors.some(message=>message.includes('imageLimit')));
- const canceledFiles=await js('window.testChooseComposer({cancel:true})');assert.equal(canceledFiles.reads,0);assert.equal(canceledFiles.documents.length,0);
- const changedFiles=await js('window.testChooseComposer({changeChat:true})');assert.equal(changedFiles.images.length,0);assert.equal(changedFiles.documents.length,0);assert.equal(changedFiles.releases,1);
+ const picked=await js('window.testChooseComposer({pick:true})');
+ assert.deepEqual(picked,{closed:true,count:0});
  for(const native of [false,true]){
-  const pasted=await js('window.testChooseComposer('+JSON.stringify({paste:true,native,newChat:native})+')');
-  assert.equal(pasted.images.length,1);assert.equal(pasted.documents[0].base64,'aGVsbG8=');assert.equal(pasted.reads,0);assert.equal(pasted.releases,0);assert.deepEqual(pasted.busy,[true,false]);
+  const pasted=await js('window.testChooseComposer('+JSON.stringify({native,newChat:native})+')');
+  assert.deepEqual(pasted,{open:false,images:1,documents:['hello'],error:null,busy:false,ready:true});
  }
- const brokenPaste=await js('window.testChooseComposer({paste:true,broken:true})');assert.equal(brokenPaste.images.length,1);assert.equal(brokenPaste.documents.length,1);assert.ok(brokenPaste.errors.some(message=>message.includes('attach.error.read')));
- const stalePaste=await js('window.testChooseComposer({paste:true,native:true,scopeChange:true})');assert.equal(stalePaste.images.length,0);assert.equal(stalePaste.documents.length,0);
- console.log('PASS: pasted images/documents use real preparation in native and custom composers, preserve attachment-only sending, report read failures and discard stale contexts');
+ const repeated=await js('window.testChooseComposer({native:true,repeat:true})');
+ assert.equal(repeated.images,1);assert.deepEqual(repeated.documents,['hello','hello']);assert.ok(repeated.error);
+ const brokenPaste=await js('window.testChooseComposer({broken:true})');
+ assert.equal(brokenPaste.images,1);assert.deepEqual(brokenPaste.documents,['hello']);assert.match(brokenPaste.error,/broken.txt/);
+ const stalePaste=await js('window.testChooseComposer({native:true,scopeChange:true})');
+ assert.equal(stalePaste.ready,false);
+ console.log('PASS: native and shell paste stay local, respect limits across batches and ignore stale chats');
  console.log('PASS: real PDF page pixels, DOCX sanitization, text/spreadsheet data, selected-file preparation, native image limits, cancellation and chat-switch isolation');
  assert.ok(await js('window.migrationRequests.some(item=>item.userId===1&&item.path.endsWith("/legacy"))&&window.migrationRequests.some(item=>item.userId===1&&item.path==="/api/v1/user/appearance")'),'older-server migration fallback is supported');
  await until('document.querySelectorAll("[data-virtual-row-placeholder]").length>30');
@@ -1187,7 +1203,7 @@ try {
             return '\0test-auth';
           if (
             (id.endsWith('/lib/api') || id === './api') &&
-            /AppearancePanel|AppearanceController|appearance-service|chat-layout-service|NotebookTool/.test(importer ?? '')
+            /AppearancePanel|AppearanceController|appearance-service|chat-layout-service|NotebookTool|use-chat-attachments|attachment-upload/.test(importer ?? '')
           )
             return '\0test-api';
           if (['./ToolContent', './FloatingWidget'].includes(id) && importer?.endsWith('ToolsPanel.tsx')) return '\0layout-fixture-tools';

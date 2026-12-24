@@ -48,6 +48,9 @@ export function ChatComposerPanel({
           )}
           <ChatComposerTools
             chatId={chatId} allowImages={attachments.modal.maxTotalImageBytes > 0} onAttach={onAttach}
+            busy={attachments.preparingAttachments}
+            expiry={attachments.hasAttachments && !confirmationComposer.comment
+              ? { days: attachments.previews.ttlDays, onChange: attachments.previews.setTtlDays } : undefined}
             dice={dice && {
               mode: dice.diceMode, status: dice.diceStatus, rolling: dice.diceStatus === 'rolling',
               value: dice.diceValue, onCycle: dice.cycleDiceMode,
@@ -56,7 +59,8 @@ export function ChatComposerPanel({
           <ChatComposerInput
             draft={inputDraft} textareaRef={textareaRef} voicePreview={voicePreview} voicePreviewRef={voicePreviewRef}
             confirmation={confirmationComposer} hasConfirmations={!!confirmations.items.length}
-            hasAttachments={attachments.hasAttachments} sending={sending} canFollowUp={canFollowUp} canQueue={canQueue}
+            hasAttachments={attachments.hasAttachments} preparing={attachments.preparingAttachments}
+            sending={sending} canFollowUp={canFollowUp} canQueue={canQueue}
             onKeyDown={handleKeyDown} onPaste={attachments.handlePaste}
             onQueue={() => { void sendFollowup('next'); focusComposer(); }}
             onStop={onStop}
