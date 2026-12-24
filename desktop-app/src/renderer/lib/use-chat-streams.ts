@@ -314,9 +314,8 @@ export function useChatStreams(options: ChatStreamOptions) {
           break;
         }
         const finalMessage = completedChatMessage(event, messageCache);
-        if (tempId !== undefined && finalMessage.work_log?.some(step => step.type === 'tool' && step.call.image_views?.length)) {
-          finalMessage.streamRenderKey = tempId;
-        }
+        // Keep the live bubble, its entrance animation and the work log mounted on commit.
+        if (tempId !== undefined) finalMessage.streamRenderKey = tempId;
         messageCache.accept(event.chat_id, finalMessage);
         finishVoiceReply(event, finalMessage);
         setMessages((prev) => {

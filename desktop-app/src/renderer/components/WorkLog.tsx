@@ -12,16 +12,15 @@ import s from './WorkLog.module.scss';
 import { AnimatedDetails } from './AnimatedDisclosure';
 import { VirtualRow } from './VirtualRows';
 
-export function WorkLog({ chatId, messageId, messages, entries, calls, subagents, showTokens, current, draft, generating, onImageClick }: {
+export function WorkLog({ chatId, messageId, messages, entries, calls, subagents, showTokens, current, generating, answering, onImageClick }: {
   chatId?: number | null; messageId?: number;
   messages: string[]; entries?: WorkLogStep[]; calls?: ToolCall[] | null;
   subagents?: SubagentTrace[] | null; showTokens?: boolean;
-  current?: string | null; draft?: string; generating: boolean; onImageClick?: (src: string) => void;
+  current?: string | null; generating: boolean; answering: boolean; onImageClick?: (src: string) => void;
 }) {
   const { t } = useTranslation();
   const openActivity = useContext(OpenActivity);
   const [open, setOpen] = useState(false);
-  useEffect(() => { if (generating) setOpen(false); }, [generating]);
   const steps = workLogSteps(messages, entries, calls);
   const { rows, unmatched } = useMemo(() => workLogSubagents(steps, subagents ?? []), [steps, subagents]);
   const counts = useMemo(() => ({
@@ -30,16 +29,20 @@ export function WorkLog({ chatId, messageId, messages, entries, calls, subagents
     running: steps.some(step => step.type === 'tool' && step.call.running),
   }), [steps]);
   const actionCount = counts.actions + unmatched.size;
+  // A preface can become a work-log step when the model calls another tool.
+  const autoOpen = generating && (!answering || !!current || counts.running);
+  useEffect(() => { if (autoOpen) setOpen(false); }, [autoOpen]);
   const errorCount = counts.errors;
   const source = useMemo<ContextType<typeof ActivitySource>>(() => {
     if (!chatId) return null;
     const savedId = generating ? undefined : messageId;
     return { chatId, messageId: savedId, open: openActivity ? action => openActivity(chatId, savedId, action) : undefined };
   }, [chatId, generating, messageId, openActivity]);
-  if (!steps.length && !unmatched.size && !current && !draft) return null;
+  if (!steps.length && !unmatched.size && !current) return null;
   return <ActivitySource.Provider value={source}>
     <div className={s.workLog} data-work-log data-appearance-part="work-log">
-    <AnimatedDetails lazy open={generating || open} onOpenChange={setOpen} locked={generating} summary={<>
+    <AnimatedDetails lazy open={autoOpen || open} onOpenChange={setOpen} locked={autoOpen}
+      collapseTransition={{ duration: .32, ease: 'easeInOut' }} summary={<>
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="m9 5 7 7-7 7" /></svg>
         <span>{t('workLog.title')}</span>
         {actionCount > 0 && <span className={s.count}>· {t('workLog.actions', { count: actionCount })}</span>}
@@ -54,7 +57,6 @@ export function WorkLog({ chatId, messageId, messages, entries, calls, subagents
       <div className={s.entries}>
         <WorkLogRows rows={rows} generating={generating} unmatched={unmatched} showTokens={showTokens}
           current={generating ? current : null} onImageClick={onImageClick} />
-        {generating && draft && <div className={s.entry} data-appearance-part="message-streaming"><MarkdownRenderer content={draft} onImageClick={onImageClick} /></div>}
         {generating && current && !counts.running && steps.at(-1)?.type !== 'activity' &&
           <div className={s.status} role="status"><Loader size={14} />{current}</div>}
       </div>

@@ -18,6 +18,13 @@ export const APPEARANCE_PARTS = [
 
 const color = /^(?:#[a-f\d]{3,4}|#[a-f\d]{6}(?:[a-f\d]{2})?|transparent|currentcolor|white|black|(?:rgb|hsl)a?\([\d.,% /+-]{5,64}\))$/i;
 const length = /^(-?(?:\d+(?:\.\d+)?|\.\d+))px$/;
+function partSelector(part: string) {
+  // The streaming state keeps the answer's base styles, including link and ornament rules.
+  return part === 'message-assistant'
+    ? ':is([data-appearance-part="message-assistant"],[data-appearance-part="message-streaming"])'
+    : '[data-appearance-part="' + part + '"]';
+}
+
 function pixels(s: string, min: number, max: number) {
   const n = s === '0' ? 0 : Number(length.exec(s)?.[1]);
   return n >= min && n <= max;
@@ -147,7 +154,7 @@ function allowed(key: string, value: string, part: string, fonts: string[]) {
   }
   if (key === 'border-radius' || key === 'padding') {
     const sizes = value.split(' ');
-    if (key === 'padding') return ['message-user', 'message-assistant', 'composer'].includes(part)
+    if (key === 'padding') return ['message-user', 'message-assistant', 'message-streaming', 'composer'].includes(part)
       && sizes.length <= 4 && sizes.every(s => pixels(s, 0, 28));
     return sizes.length <= 4 && sizes.every(s => pixels(s, 0, 9999) || /^\d{1,2}%$/.test(s));
   }
@@ -238,9 +245,9 @@ export function compileAppearanceStyles(source: string, mode: 'light' | 'dark', 
       parts.push(child || part);
       if (variant && variant !== mode) continue;
       const target = part === 'avatar' ? '[data-message-avatar]' : part === 'code-block'
-        ? '[data-message-id] [data-code-language]' : '[data-appearance-part="' + part + '"]';
+        ? '[data-message-id] [data-code-language]' : partSelector(part);
       const suffix = child ? ' [data-appearance-part="' + child + '"]' : indicator || '';
-      const container = parent ? scope + ' [data-appearance-part="' + parent + '"]' : scope;
+      const container = parent ? scope + ' ' + partSelector(parent) : scope;
       const selectorTarget = container + ' ' + target + (active ? '[data-appearance-active]' : '') + (state || '') + suffix;
       if (ornament) {
         const anchor = selectorTarget.slice(0, -indicator.length);
@@ -250,8 +257,8 @@ export function compileAppearanceStyles(source: string, mode: 'light' | 'dark', 
         continue;
       }
       targets.push(selectorTarget);
-      if (part === 'message-assistant' || part === 'message-user' || part === 'tool-call') bubbles.push(selectorTarget);
-      // Keep log colors out of the cards and streaming reply below its summary.
+      if (part === 'message-assistant' || part === 'message-streaming' || part === 'message-user' || part === 'tool-call') bubbles.push(selectorTarget);
+      // Keep log colors out of the cards below its summary.
       if (part === 'work-log') textBlocks.push(selectorTarget + ' > details > summary', selectorTarget + ' [data-log-message]');
       if (part === 'reasoning' || part === 'message-streaming' || part === 'tool-call') textBlocks.push(selectorTarget);
     }

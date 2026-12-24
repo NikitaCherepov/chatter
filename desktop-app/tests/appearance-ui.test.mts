@@ -45,7 +45,7 @@ const shellReturnButton = pageSource.slice(shellReturnStart, pageSource.indexOf(
 const shellNavigationStart = pageSource.indexOf('        {appearanceShell && (', pageSource.indexOf('  const conversation ='));
 const shellNavigation = pageSource.slice(shellNavigationStart, pageSource.indexOf("        {(tabsEnabled || layout.tools === 'toolbar')", shellNavigationStart));
 assert.ok(shellReturnButton.includes('returnToAppearanceShell') && shellNavigation.includes('shellReturnButton'));
-const answerStateStart = itemSource.indexOf('  const workContent = splitWorkContent(displayedVariantContent,');
+const answerStateStart = itemSource.indexOf('  const workContent = splitWorkContent(');
 const answerState = itemSource.slice(answerStateStart, itemSource.indexOf('\n\n  return (', answerStateStart));
 const answerBubbleStart = itemSource.indexOf('      <div className={s.bubbleWrap}', answerStateStart);
 const answerBubble = itemSource.slice(answerBubbleStart, itemSource.indexOf("      {(msg.role === 'assistant' || msg.role === 'user')", answerBubbleStart));
@@ -211,7 +211,7 @@ window.electronAPI={onToolWindowClosed:()=>()=>{},
  }};window.peekThemePreview=getAppearancePreview;window.animationCount=0;window.motionSamples=[];
 const nativeAnimate=Element.prototype.animate;
 Element.prototype.animate=function(...args){
- if(this.hasAttribute('data-message-layout'))window.animationCount++;
+ if(this.matches('[data-message-layout], [data-assistant-answer], [data-answer-bubble]'))window.animationCount++;
  if(this.hasAttribute('data-motion-sample'))window.motionSamples.push(args);
  return nativeAnimate.apply(this,args);
 };
@@ -219,7 +219,8 @@ function Conversation({mode='floating'}={}){
  const [items,setItems]=useState(()=>Array.from({length:60},(_,n)=>({id:n+1,content:'# Message '+(n+1)+'\n\n'+Array.from({length:12},()=> 'A paragraph with **formatting** and words to wrap.').join('\n\n')})));
  const [chatId,setChatId]=useState(1),[extra,setExtra]=useState("none");window.setComposerExtra=setExtra;
  const ref=useRef(null);window.scrollRef=ref;
- const captureSendOrigin=useMessageArrival(items,chatId,true,ref);
+ const live=items.find(item=>item.role==='assistant'&&item.id<0);
+ const captureSendOrigin=useMessageArrival(items,chatId,true,ref,live?.id);
  const inputRef=useRef(null);
  const sendText=()=>{
    const input=inputRef.current;
@@ -234,14 +235,15 @@ function Conversation({mode='floating'}={}){
  window.switchChat=()=>setChatId(id=>id+1);
  window.setConversation=setItems;
  return <><div className={chat.messageViewport}><ChatMessagesScroll ref={ref} className={chat.messages} contentClassName={chat.messagesContent} resetKey={chatId} virtualize>
-  {items.map(item=><VirtualMessage id={item.id} key={item.id} revision={item}>
+  {items.map(item=><VirtualMessage id={item.id} key={item.streamRenderKey??item.id} revision={item}>
    <div data-message-id={item.id} className={chat.messageGroup+' '+(item.role==='user'?chat.messageGroupUser:'')}>
     <div data-message-layout className={chat.messageLayout}>
     <div className={chat.messageIdentity}><span>Vega</span><span className={chat.messageTime}>23:11</span></div>
     {item.role==='user'?<div className={chat.bubbleUser} data-sent-text><div className={chat.bubbleTextPlain}>{item.content}</div></div>:<>
     <ReasoningDisclosure content="Reasoning text" streaming={false} open={false} onToggle={()=>{}} tokens={141}/>
     <ToolActivityCall call={{id:'search-'+item.id,name:'search_web',arguments:{query:'Interface design'},result_preview:'Done'}}/>
-    <div className={item.id%2?chat.bubbleText:chat.bubbleUser}><MarkdownRenderer content={item.content}/></div>
+    {item.role==='assistant'?<div data-answer-bubble={!!item.content||undefined}><div data-assistant-answer><MarkdownRenderer content={item.content}/></div></div>
+      :<div className={item.id%2?chat.bubbleText:chat.bubbleUser}><MarkdownRenderer content={item.content}/></div>}
     </>}
     </div>
    </div>
@@ -262,7 +264,8 @@ function AnswerSample({phase}){
  const [reasoning,updateReasoning]=useState('Start of reasoning.\n\n');
  window.updateReasoning=updateReasoning;
  const msg={role:'assistant',intermediate_messages:phase==='reasoning'?[]:['Checking the files.']};
- const displayedVariantContent=phase==='reasoning'?'':phase==='draft'?'Checking the files.\n\nPartial answer':'Checking the files.\n\nFinal answer [Plan](https://example.com/plan)';
+ const displayedVariantContent=phase==='reasoning'?'':phase==='work'?'Checking the files.':phase==='draft'?'Checking the files.\n\nPartial answer':'Checking the files.\n\nFinal answer [Plan](https://example.com/plan)';
+ msg.content=displayedVariantContent;
  const isGenerating=phase!=='final',isStreamingContent=phase==='draft',isStreamingReasoning=phase==='reasoning';
  const isEditing=false,isOwnUser=false,isRegenerating=false;
  const searchHighlightQuery='',questionnaire=undefined,resolveImageUrl=url=>url,onSetViewerImageSrc=()=>{},onMessageLink=()=>{};
@@ -271,7 +274,7 @@ function AnswerSample({phase}){
    style={{position:'absolute',top:90,left:'25%',right:0,width:'75%',height:'auto',padding:20,zIndex:95}}>
   <div className={s.messageGroupAssistant}>
    {isStreamingReasoning&&<ReasoningDisclosure content={reasoning} streaming open={reasoningOpen} onToggle={()=>setReasoningOpen(!reasoningOpen)}/>}
-   <WorkLog messages={workContent.messages} generating={isGenerating} draft={isGenerating?workContent.answer:undefined}
+   <WorkLog messages={workContent.messages} generating={isGenerating} answering={hasAnswerBody}
     calls={phase==='reasoning'?[]:[{id:'sample',name:'read_file',arguments:{path:'demo.ts'},result_preview:'Saved result'}]}/>
    ${answerBubble}
   </div>
@@ -745,9 +748,20 @@ app.whenReady().then(async()=>{
  await until('!document.querySelector("[data-send-flight]") && getComputedStyle(document.querySelector("[data-sent-text]").parentElement).opacity==="1"');
  await js('window.setConversation(items=>[items[0],{...items[1],content:"Hi there"}])');
  await until('document.body.innerText.includes("Hi there")');
- await js('window.setConversation(items=>[items[0],{...items[1],id:2}])');
+ await js('window.setConversation(items=>[items[0],{...items[1],id:2,streamRenderKey:-2}])');
  await until('document.querySelectorAll("[data-message-id]")[1]?.dataset.messageId==="2"');
  assert.equal(await js('window.animationCount'), startCount+2, 'tokens and server IDs must not replay arrival');
+ await js('window.previewAppearance({...window.newAppearance("ink"),effectSource:"export function Foreground(){return null}",'+
+   'animations:{assistantMessage:{effect:"ink",duration:1020,particles:{kind:"petals",count:3}}}})');
+ await js('window.arrivals=[];document.addEventListener("chatter-message-effect",e=>window.arrivals.push(e.detail))');
+ await js('window.setConversation(items=>[items[0],{id:-3,role:"assistant",content:"Streaming"}])');
+ await until('document.querySelector("[data-message-id=\\"-3\\"]")?.textContent.includes("Streaming")');
+ await js('window.setConversation(items=>[items[0],{...items[1],id:3,streamRenderKey:-3}])');
+ await until('window.arrivals.some(e=>e.type==="complete")');
+ assert.deepEqual(await js('window.arrivals'),[{type:"complete",role:"assistant",duration:1020,delay:0}]);
+ await until('document.querySelector("body > canvas[aria-hidden]")');
+ assert.equal(await js('window.animationCount'), startCount+2, 'decorating a streamed reply must leave the row and bubble visible');
+ await until('!document.querySelector("body > canvas[aria-hidden]")');
  await js('window.previewAppearance({...window.newAppearance("still"),motion:{preset:"none",duration:0,distance:0,scale:1,easing:"ease-out"}});window.appendMessage()');
  await until('document.querySelectorAll("[data-message-id]").length===3');
  assert.equal(await js('window.animationCount'), startCount+2, 'explicitly disabled motion must be respected');
@@ -1075,7 +1089,7 @@ app.whenReady().then(async()=>{
  await until(reasoningToggle+'.ariaExpanded==="true"');
  await until('!!'+answerSample+'.querySelector("[data-appearance-part=reasoning] p")');
  assert.equal(await ink('[data-appearance-part=reasoning] p'),'rgb(18, 52, 86)');
- await previewChat(chatStyles+' .reasoning {color:#eeeeff} .work-log {color:#ddeeff} .message-streaming {color:#ffeecc}');
+ await previewChat(chatStyles+' .reasoning {color:#eeeeff} .work-log {color:#ddeeff} .message-streaming {color:#ffeecc} .message-assistant {padding:12px 16px; border-radius:21px}');
  assert.equal(await ink('[data-appearance-part=reasoning] p'),'rgb(238, 238, 255)');
  for(let i=0;i<5;i++){
   await js('window.updateReasoning(s=>s+("Paragraph with **formatting** and text. ".repeat(35)+"\\n\\n").repeat(5)+"End '+i+'\\n\\n")');
@@ -1095,12 +1109,19 @@ app.whenReady().then(async()=>{
  await js(reasoningToggle+'.click()');
  await until('!'+reasoningToggle+'.nextElementSibling');
  console.log('PASS: long reasoning follows new blocks, pauses while reading and releases hidden content');
+ const log=answerSample+'.querySelector("[data-work-log]")';
+ await js('window.setAnswerSample("work")');
+ await until('!!'+log+'?.querySelector("details[open] [data-log-message]")');
  await js('window.setAnswerSample("draft")');
- await until('Boolean('+answerSample+'.querySelector("[data-empty-answer]"))');
- assert.equal(await js('getComputedStyle('+answerSample+'.querySelector("[data-empty-answer]")).display'),'none');
- assert.ok(await js(answerSample+'.querySelector("[data-work-log]").textContent.includes("Partial answer")'));
+ await until('Boolean('+answerSample+'.querySelector("[data-answer-bubble]"))');
+ await until('!!'+log+'.querySelector("details:not([open])")');
+ await js(log+'.querySelector("summary").click()');
+ await until('!!'+log+'.querySelector("details details")');
+ assert.equal(await js(answerSample+'.querySelector("[data-work-log]").textContent.includes("Partial answer")'),false);
+ assert.ok(await js('(window.liveAnswer='+answerSample+'.querySelector("[data-answer-bubble]")).textContent.includes("Partial answer")'));
  assert.equal(await ink('[data-work-log] summary'),'rgb(221, 238, 255)');
  assert.equal(await ink('[data-appearance-part=message-streaming] p'),'rgb(255, 238, 204)');
+ assert.deepEqual(await js('((s)=>[s.padding,s.borderRadius])(getComputedStyle('+answerSample+'.querySelector("[data-appearance-part=message-streaming]")))'),['12px 16px','21px']);
  const card='[data-appearance-part=tool-call]';
  const cardInk=await ink(card);
  await previewChat(chatStyles);
@@ -1111,9 +1132,12 @@ app.whenReady().then(async()=>{
  await previewChat(chatStyles+' .tool-call {background:#fff;color:#123456}');
  assert.equal(await ink(card),'rgb(18, 52, 86)');
  await previewChat(chatStyles);
- assert.equal(await ink('[data-appearance-part=message-streaming] p'),'rgb(255, 255, 255)');
+ assert.notEqual(await ink('[data-appearance-part=message-streaming] p'),'rgb(255, 255, 255)');
  await js('window.setAnswerSample("final")');
- await until('Boolean('+answerSample+'.querySelector("[data-answer-bubble]"))');
+ await until('Boolean('+answerSample+'.querySelector("[data-appearance-part=message-assistant]"))');
+ assert.ok(await js(log+'.querySelector("details").open'));
+ await js(log+'.querySelector("summary").click()');
+ assert.ok(await js('window.liveAnswer==='+answerSample+'.querySelector("[data-answer-bubble]")'));
  assert.equal(await js('getComputedStyle('+answerSample+'.querySelector("[data-answer-bubble]")).paddingTop'),'12px');
  assert.ok(await js(answerSample+'.querySelector("[data-answer-bubble]").textContent.includes("Final answer")'));
  assert.notEqual(await ink('[data-answer-bubble] p'),'rgb(255, 255, 255)');
@@ -1125,7 +1149,6 @@ app.whenReady().then(async()=>{
  assert.equal(await ink('[data-answer-bubble] p'),'rgb(18, 52, 86)');
  await js('window.previewAppearance(null)');
  console.log('PASS: wallpaper contrast, scoped reasoning/log/stream colors and separate answer bubble');
- const log=answerSample+'.querySelector("[data-work-log]")';
  await until('!'+log+'.querySelector("details details")');
  await js(log+'.querySelector("summary").click()');
  await until('!!'+log+'.querySelector("details details")');
@@ -1135,7 +1158,7 @@ app.whenReady().then(async()=>{
  await js(log+'.querySelector("details details summary").click()');
  await until('!'+log+'.querySelector("pre")');
  console.log('PASS: collapsed work log and tool details mount on demand and release after closing');
- console.log('PASS: thinking and work-log drafts have no answer bubble, final answer has top padding after the work log');
+ console.log('PASS: reasoning has no empty bubble, streamed text and final answer share one bubble outside the work log');
  assert.deepEqual(errors,[]);
  console.log('PASS: real pointer clicks and wheel scrolling in the chat library and Notebook with the persisted top layout');
  console.log('PASS: top workspace preview, mounted library and folder state, Escape/focus, tab pin and close, tool favorites and persistence');

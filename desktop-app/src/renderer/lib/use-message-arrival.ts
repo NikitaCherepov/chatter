@@ -5,6 +5,8 @@ import { getAnimationPreference } from './animation-preferences';
 import { animateMessageArrival, visibleAppearance } from './appearance-runtime';
 import { MESSAGE_EFFECT, type MessageEffect } from './native-effect-scene';
 import { readThemeEffectsPreferences } from './theme-effects-preferences';
+import { burst } from './theme-arrival';
+import type { Arrival } from './appearance-effects';
 
 type Row = { id: number; role?: string };
 
@@ -115,14 +117,14 @@ function animateSend(layout: HTMLElement, origin: SendOrigin, scroll: ChatMessag
   return animation;
 }
 
-function notifyArrival(element: HTMLElement, role: MessageEffect['role'], complete: boolean, animation?: Animation) {
+function notifyArrival(element: HTMLElement, role: MessageEffect['role'], complete: boolean, animation?: Animation, spec?: Arrival) {
   // Measure after layout/auto-scroll. An optimistic row may already have handed off.
   element.ownerDocument.defaultView?.requestAnimationFrame(() => {
     const owner = animation?.effect instanceof KeyframeEffect && animation.effect.target || element;
     const bubble = owner.matches('[data-answer-bubble]') ? owner :
       owner.querySelector('[data-appearance-part="message-' + role + '"]');
     if (!bubble?.isConnected) return;
-    const timing = animation?.effect?.getTiming();
+    const timing = animation?.effect?.getTiming() ?? spec;
     const detail: MessageEffect = {
       type: complete ? 'complete' : 'arrival', role,
       duration: Number(timing?.duration) || 450, delay: timing?.delay ?? 0,
@@ -174,9 +176,11 @@ export function useMessageArrival(
     const completing = old.streamingId != null && streamingId == null;
     if (messages.length <= count && !completing) return;
     const profile = visibleAppearance();
-    const prefs = profile?.effectSource && readThemeEffectsPreferences();
-    const decorate = prefs && prefs.effectsEnabled && prefs.intensity &&
+    const hasReplyEffects = profile?.effectSource || profile?.animations?.assistantMessage;
+    const prefs = hasReplyEffects && readThemeEffectsPreferences();
+    const effects = prefs && prefs.effectsEnabled && prefs.intensity &&
       !document.defaultView?.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const decorate = effects && profile?.effectSource;
     const tail = count ? messages.findIndex(row => row.id === old.messages[count - 1].id) : -1;
     // A completed stream normally replaces its temporary row, keeping the count unchanged.
     const start = tail < 0 ? count : tail + 1;
@@ -184,29 +188,29 @@ export function useMessageArrival(
     const last = messages.at(-1);
     const completed = completing && last?.role === 'assistant' && last.id > 0 &&
       !old.messages.some(row => row.id === last.id) ? last : undefined;
-    if (completed && !appended.includes(completed) && decorate) appended.push(completed);
+    // Saving a streamed answer is not a second entrance. Keep the bubble untouched.
+    if (completed && effects && profile) {
+      const answer = arrivalTarget(completed.id, scope)?.querySelector<HTMLElement>('[data-answer-bubble]');
+      const spec = profile.animations?.assistantMessage;
+      if (answer && spec) burst(answer, spec, profile, prefs.intensity);
+      if (answer && decorate) notifyArrival(answer, 'assistant', true, undefined, spec);
+    }
     for (const row of appended) {
       const { id, role } = row;
+      if (row === completed || (id === streamingId && hasReplyEffects)) continue;
       const element = arrivalTarget(id, scope);
       if (!element) continue;
       const source = origin.current;
       const spec = role === 'user' ? profile?.animations?.userMessage : profile?.animations?.assistantMessage;
-      const complete = row === completed;
-      const answer = decorate && role === 'assistant' ? element.querySelector<HTMLElement>('[data-answer-bubble]') : null;
       if (source?.id === id) {
         origin.current = null;
         flight.current = decorate && spec ? undefined : animateSend(element, source, scrollRef.current);
       }
-      // A stream's work log is already on screen. Reveal only the newly committed answer.
-      let animation = source?.id === id ? flight.current : undefined;
-      if (complete && decorate) {
-        if (spec && answer) animation = animateMessageArrival(answer, undefined, role);
-      } else if (!animation) {
-        animation = animateMessageArrival(element, undefined, role);
-      }
+      const animation = (source?.id === id ? flight.current : undefined) ?? animateMessageArrival(element, undefined, role);
       if (id < 0 && animation) pending.current.set(id, animation);
-      if (!decorate || (role !== 'user' && role !== 'assistant') || (role === 'assistant' && !answer)) continue;
-      notifyArrival(element, role, complete, animation);
+      if (decorate && id !== streamingId && (role === 'user' || role === 'assistant')) {
+        notifyArrival(element, role, false, animation);
+      }
     }
   }, [messages, chatId, ready, scrollRef, streamingId, document]);
 

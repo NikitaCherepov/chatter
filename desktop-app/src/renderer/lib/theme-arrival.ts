@@ -49,13 +49,16 @@ function maskFrames(spec: Arrival, profile: AppearanceProfile): Keyframe[] {
   return frames;
 }
 
-function burst(animation: Animation, spec: Arrival, profile: AppearanceProfile, duration: number, intensity: number) {
+export function burst(element: HTMLElement, spec: Arrival, profile: AppearanceProfile, intensity: number, reveal?: Animation) {
   const p = spec.particles ?? (spec.effect === 'petals' ? { kind: 'petals' as const, motion: 'gather' as const }
     : spec.effect === 'dust' ? { kind: 'sparks' as const, size: 3 } : null);
   if (!p) return;
-  const canvas = document.createElement('canvas');
+  const canvas = element.ownerDocument.createElement('canvas');
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
+  const duration = spec.duration ?? 450;
+  // A streamed reply is already visible. Only the particle layer needs a timeline.
+  const animation = reveal ?? canvas.animate([], { duration, delay: spec.delay ?? 0 });
   canvas.setAttribute('aria-hidden', 'true');
   canvas.style.cssText = 'position:fixed;pointer-events:none;z-index:31';
   const image = sprite(p, profile.artwork);
@@ -66,7 +69,7 @@ function burst(animation: Animation, spec: Arrival, profile: AppearanceProfile, 
   let frame = 0;
   const clear = () => { cancelAnimationFrame(frame); canvas.remove(); };
   const draw = () => {
-    const target = (animation.effect as KeyframeEffect).target;
+    const target = reveal ? (reveal.effect as KeyframeEffect).target : element;
     if (!target?.isConnected || animation.playState !== 'running') return clear();
     const delay = Math.min(p.delay ?? 0, duration * .9);
     const progress = (Number(animation.currentTime) - (spec.delay ?? 0) - delay) / (duration - delay);
@@ -124,6 +127,6 @@ export function themedArrival(element: HTMLElement, profile: AppearanceProfile, 
   const frames = [...base, ...maskFrames(spec, profile)].sort((a,b) => Number(a.offset)-Number(b.offset));
   // One effect, so the existing optimistic-message handoff also transfers the reveal.
   const animation = element.animate(frames, { duration, delay: spec.delay ?? 0, fill: 'backwards', easing: 'ease-out' });
-  burst(animation, spec, profile, duration, prefs.intensity);
+  burst(element, spec, profile, prefs.intensity, animation);
   return animation;
 }

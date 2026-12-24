@@ -485,7 +485,7 @@ export type SubagentTrace = {
 };
 
 export type Message = {
-  /** Renderer-only identity for an interactive work log when the stream gets its saved ID. */
+  /** Renderer-only identity for the same message before and after the stream gets its saved ID. */
   streamRenderKey?: number;
   questionnaire_response?: import('./message-questionnaires').QuestionnaireResponse | null;
   id: number;

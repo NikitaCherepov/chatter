@@ -342,8 +342,8 @@ export const MessageItem = React.memo(function MessageItem({
     content: msg.content,
     disabled: questionnaires.disabled || msg.id <= 0,
   }), [questionnaires, msg.id, msg.variant_index, msg.content]);
-  const workContent = splitWorkContent(displayedVariantContent, msg.intermediate_messages);
-  const answer = isGenerating ? '' : workContent.answer;
+  const workContent = splitWorkContent(isGenerating ? msg.content : displayedVariantContent, msg.intermediate_messages);
+  const answer = workContent.answer;
   // Use the committed variant, not the partial Markdown shown during the switch animation.
   const topImages = useMemo(() => {
     if (!msg.images?.length) return [];
@@ -409,14 +409,14 @@ export const MessageItem = React.memo(function MessageItem({
         showTokens={showTokens}
         current={msg.tool_status}
         generating={isGenerating}
-        draft={isGenerating ? workContent.answer : undefined}
+        answering={hasAnswerBody}
         onImageClick={onSetViewerImageSrc}
       />}
       <div className={s.bubbleWrap} data-empty-answer={msg.role === 'assistant' && !hasAnswerBody && !showReasoningDots || undefined}>
         <div
           className={msg.role === 'user' && isOwnUser ? s.bubbleUser : s.bubble}
           data-appearance-part={isEditing ? undefined : msg.role === 'user' ? 'message-user'
-            : msg.role === 'assistant' && hasAnswerBody ? 'message-assistant' : undefined}
+            : msg.role === 'assistant' && hasAnswerBody ? (isGenerating ? 'message-streaming' : 'message-assistant') : undefined}
           data-sent-text={msg.role === 'user' && isOwnUser && !isEditing && !msg.images?.length && !msg.attachments?.length && !msg.questionnaire_response || undefined}
           data-answer-bubble={msg.role === 'assistant' && hasAnswerBody || undefined}
         >
