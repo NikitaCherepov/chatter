@@ -1,28 +1,84 @@
 import type { Palette } from './appearance-schema';
 
 type Point = { x: number; y: number };
-type Anchor = { id: number; kind: string; rect: Point & { width: number; height: number } };
+type Rect = Point & { width: number; height: number };
+type Anchor = { id: number; kind: string; rect: Rect; contentRect: Rect; hasBackground: boolean; seed: number };
 export type Scene = {
   width: number; height: number; mode: 'light' | 'dark'; palette: Palette;
   cursor: Point | null; anchors: Anchor[]; visible: boolean; intensity: number; reducedMotion: boolean;
 };
+export type MessageEffect = {
+  type: 'arrival' | 'complete'; role: 'user' | 'assistant'; duration: number; delay: number;
+};
+export type EffectEvent =
+  | { kind: 'pointer'; type: 'down' | 'up' | 'click' | 'move' | 'leave'; x: number; y: number; vx: number; vy: number; button: number; anchor?: Anchor }
+  | { kind: 'scroll'; top: number; delta: number }
+  | ({ kind: 'message'; anchor: Anchor } & MessageEffect);
 
-const selector = ['message-user', 'message-assistant', 'message-streaming', 'composer', 'send-button']
-  .map(part => '[data-appearance-part="' + part + '"]').concat('[data-message-avatar]').join(',');
+export const MESSAGE_EFFECT = 'chatter-message-effect';
+const selector = ['message-user', 'message-assistant', 'message-streaming', 'composer', 'send-button',
+  'message-name', 'reasoning', 'work-log', 'tool-call', 'chat-header', 'header-title']
+  .map(part => '[data-appearance-part="' + part + '"]').concat('[data-message-avatar]', '[data-effect-image]',
+    '[data-assistant-answer] img', '[data-chat-messages]', '[data-chat-composer-dock]').join(',');
 
-// One observer set per chat, shared by both layers. Only geometry crosses the frame boundary.
-export function observeEffectScene(host: HTMLElement, send: (patch: Partial<Scene>) => void) {
+function seedFor(key: string) {
+  let n = 2166136261;
+  for (let i = 0; i < key.length; i++) n = Math.imul(n ^ key.charCodeAt(i), 16777619);
+  return n >>> 0;
+}
+
+// Measure inline content, since a paragraph box stretches across its column.
+// Keep offsets relative to the bubble so scrolling does not remeasure text.
+function messageContent(el: Element, box: DOMRect) {
+  let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+  const range = el.ownerDocument.createRange();
+  const parts = el.querySelectorAll('[data-effect-text],p,h1,h2,h3,h4,h5,h6,pre,table,li,img,canvas,video');
+  if (parts.length > 64) return;
+  for (const part of parts.length ? parts : [el]) {
+    range.selectNodeContents(part);
+    const r = part.matches('img,canvas,video,pre,table') ? part.getBoundingClientRect() : range.getBoundingClientRect();
+    if (!r.width || !r.height) continue;
+    left = Math.min(left, r.left); top = Math.min(top, r.top);
+    right = Math.max(right, r.right); bottom = Math.max(bottom, r.bottom);
+  }
+  if (right > left) return { x: left - box.left, y: top - box.top, width: right - left, height: bottom - top };
+}
+
+// One observer set per chat, shared by both layers. No text or database IDs cross the frame boundary.
+export function observeEffectScene(host: HTMLElement, send: (patch: Partial<Scene>) => void, emit: (event: EffectEvent) => void) {
   const pane = host.closest('[data-chat-pane]') ?? host;
-  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  const viewport = host.querySelector<HTMLElement>('[data-chat-messages]');
+  const win = host.ownerDocument.defaultView!;
+  const reduced = win.matchMedia('(prefers-reduced-motion: reduce)');
   const ids = new WeakMap<Element, number>();
-  let seq = 0, raf = 0, dirty = true, rescan = true, intersecting = false, windowVisible = true;
+  const contents = new WeakMap<Element, Rect | undefined>();
+  let seq = 0, raf = 0, dirty = true, rescan = true, intersecting = false;
   let elements = new Set<Element>(), pointer: Point | null = null;
-  let visible = false;
+  let visible = false, windowVisible = true, scrollTop = viewport?.scrollTop ?? 0;
+  let lastMove = 0, lastPoint: Point | null = null;
   function schedule() {
-    if (!raf && visible) raf = requestAnimationFrame(flush);
+    if (!raf && visible) raf = win.requestAnimationFrame(flush);
   }
   function geometry() { dirty = true; schedule(); }
-  function flush() {
+  function measure(el: Element, box: DOMRect, r = el.getBoundingClientRect()): Anchor {
+    if (!ids.has(el)) ids.set(el, ++seq);
+    const id = ids.get(el)!;
+    const kind = el.getAttribute('data-appearance-part') ??
+      (el.hasAttribute('data-message-avatar') ? 'avatar' : el === viewport ? 'messages-panel' :
+        el.hasAttribute('data-chat-composer-dock') ? 'composer-panel' : 'message-image');
+    const rect = { x: r.left - box.left, y: r.top - box.top, width: r.width, height: r.height };
+    const style = win.getComputedStyle(el);
+    const hasBackground = style.backgroundImage !== 'none' ||
+      !/^(transparent|rgba\(.*?, 0\)|.* \/ 0\))$/.test(style.backgroundColor);
+    const message = el.closest<HTMLElement>('[data-message-id]')?.dataset.messageId;
+    if (kind === 'message-user' || kind === 'message-assistant' || kind === 'message-streaming') {
+      if (!contents.has(el)) contents.set(el, messageContent(el, r));
+    }
+    const offset = contents.get(el);
+    const contentRect = offset ? { ...offset, x: rect.x + offset.x, y: rect.y + offset.y } : rect;
+    return { id, kind, rect, contentRect, hasBackground, seed: message ? seedFor(message) : id };
+  }
+  function flush(now: number) {
     raf = 0;
     const box = host.getBoundingClientRect();
     const cursor = pointer && { x: pointer.x - box.left, y: pointer.y - box.top };
@@ -37,23 +93,33 @@ export function observeEffectScene(host: HTMLElement, send: (patch: Partial<Scen
         elements = next;
       }
       const anchors: Anchor[] = [];
+      const bounds = pane.getBoundingClientRect();
       for (const el of elements) {
+        if (el.closest('[data-send-flight]')) continue;
         const r = el.getBoundingClientRect();
-        if (!r.width || !r.height || r.bottom <= box.top || r.top >= box.bottom || r.left >= box.right || r.right <= box.left) continue;
-        if (!ids.has(el)) ids.set(el, ++seq);
-        anchors.push({ id: ids.get(el)!, kind: el.getAttribute('data-appearance-part') ?? 'avatar',
-          rect: { x: r.left - box.left, y: r.top - box.top, width: r.width, height: r.height } });
+        const clip = host.contains(el) ? box : bounds;
+        if (!r.width || !r.height || r.bottom <= clip.top || r.top >= clip.bottom || r.left >= clip.right || r.right <= clip.left) continue;
+        anchors.push(measure(el, box, r));
       }
       Object.assign(patch, { width: box.width, height: box.height, anchors, reducedMotion: reduced.matches });
     }
     send(patch);
+    const top = viewport?.scrollTop ?? 0;
+    if (top !== scrollTop && !reduced.matches) emit({ kind: 'scroll', top, delta: top - scrollTop });
+    scrollTop = top;
+    if (cursor && !reduced.matches && (cursor.x !== lastPoint?.x || cursor.y !== lastPoint?.y)) {
+      const rate = lastPoint && now - lastMove < 150 ? 1000 / Math.max(1, now - lastMove) : 0;
+      emit({ kind: 'pointer', type: 'move', ...cursor, button: -1,
+        vx: (cursor.x - (lastPoint?.x ?? 0)) * rate, vy: (cursor.y - (lastPoint?.y ?? 0)) * rate });
+      lastPoint = cursor; lastMove = now;
+    }
   }
   function visibility() {
-    visible = intersecting && windowVisible && !document.hidden;
+    visible = intersecting && windowVisible && !host.ownerDocument.hidden;
     if (!visible) {
-      cancelAnimationFrame(raf);
+      win.cancelAnimationFrame(raf);
       raf = 0;
-      pointer = null;
+      pointer = lastPoint = null;
     }
     send({ visible });
     geometry();
@@ -63,12 +129,43 @@ export function observeEffectScene(host: HTMLElement, send: (patch: Partial<Scen
     pointer = { x: e.clientX, y: e.clientY };
     schedule();
   }
-  function leave() { pointer = null; schedule(); }
-  const resize = new ResizeObserver(geometry);
+  function leave() {
+    if (lastPoint && visible && !reduced.matches)
+      emit({ kind: 'pointer', type: 'leave', ...lastPoint, vx: 0, vy: 0, button: -1 });
+    pointer = lastPoint = null;
+    schedule();
+  }
+  function press(event: Event) {
+    const e = event as MouseEvent;
+    if (!visible || reduced.matches || (e.type === 'click' && !e.detail)) return;
+    const box = host.getBoundingClientRect();
+    const x = e.clientX - box.left, y = e.clientY - box.top;
+    if (x < 0 || y < 0 || x > box.width || y > box.height) return;
+    const part = (e.target as Element).closest(selector);
+    const anchor = part && host.contains(part) ? measure(part, box) : undefined;
+    emit({ kind: 'pointer', anchor, type: e.type === 'click' ? 'click' : e.type === 'pointerdown' ? 'down' : 'up',
+      x, y, button: e.button, vx: 0, vy: 0 });
+  }
+  function message(e: Event) {
+    const target = e.target as HTMLElement;
+    if (!visible || reduced.matches || !target.getBoundingClientRect) return;
+    const box = host.getBoundingClientRect(), r = target.getBoundingClientRect();
+    if (!r.width || !r.height || r.top >= box.bottom || r.bottom <= box.top) return;
+    const { type, role, duration, delay } = (e as CustomEvent<MessageEffect>).detail;
+    emit({ kind: 'message', type, role, duration, delay, anchor: measure(target, box, r) });
+  }
+  const resize = new ResizeObserver(entries => {
+    for (const { target } of entries) contents.delete(target);
+    geometry();
+  });
   resize.observe(host);
   const changes = new MutationObserver(records => {
-    // Streaming text changes are measured by ResizeObserver. Only rediscover
-    // anchors when a whole message or another supported element changes.
+    for (const record of records) {
+      const target = record.target.nodeType === 3 ? record.target.parentElement : record.target as Element;
+      const bubble = target?.closest('[data-appearance-part^="message-"]');
+      if (bubble) contents.delete(bubble);
+    }
+    // Only rediscover anchors when a whole message or another supported element changes.
     for (const record of records) {
       if (record.type === 'attributes' || [...record.addedNodes, ...record.removedNodes]
         .some(node => node instanceof Element && (node.matches(selector) || node.querySelector(selector)))) {
@@ -77,29 +174,34 @@ export function observeEffectScene(host: HTMLElement, send: (patch: Partial<Scen
         return;
       }
     }
-    if (records.some(record => !elements.has(record.target as Element))) geometry();
+    if (records.some(record => record.type === 'characterData' || !elements.has(record.target as Element))) geometry();
   });
-  changes.observe(pane, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-appearance-part', 'data-message-avatar'] });
+  changes.observe(pane, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ['data-appearance-part', 'data-message-avatar', 'data-message-id'] });
   const visibilityObserver = new IntersectionObserver(([entry]) => { intersecting = entry.isIntersecting; visibility(); });
   visibilityObserver.observe(host);
   const unsubscribe = window.electronAPI?.onWindowVisibility?.(value => { windowVisible = value; visibility(); });
-  document.addEventListener('visibilitychange', visibility);
+  host.ownerDocument.addEventListener('visibilitychange', visibility);
   reduced.addEventListener('change', geometry);
+  const presses = ['pointerdown', 'pointerup', 'click'];
+  for (const name of presses) host.addEventListener(name, press, true);
+  host.addEventListener(MESSAGE_EFFECT, message);
   host.addEventListener('scroll', geometry, true);
   host.addEventListener('pointermove', move);
   host.addEventListener('pointerleave', leave);
-  window.addEventListener('blur', leave);
+  win.addEventListener('blur', leave);
   return () => {
-    cancelAnimationFrame(raf);
+    win.cancelAnimationFrame(raf);
     resize.disconnect();
     changes.disconnect();
     visibilityObserver.disconnect();
     unsubscribe?.();
-    document.removeEventListener('visibilitychange', visibility);
+    host.ownerDocument.removeEventListener('visibilitychange', visibility);
     reduced.removeEventListener('change', geometry);
+    for (const name of presses) host.removeEventListener(name, press, true);
+    host.removeEventListener(MESSAGE_EFFECT, message);
     host.removeEventListener('scroll', geometry, true);
     host.removeEventListener('pointermove', move);
     host.removeEventListener('pointerleave', leave);
-    window.removeEventListener('blur', leave);
+    win.removeEventListener('blur', leave);
   };
 }

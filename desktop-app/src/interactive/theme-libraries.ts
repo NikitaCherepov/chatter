@@ -22,7 +22,11 @@ export async function loadThemeLibraries(sources: string[]) {
   for (const source of sources)
     for (const match of source.matchAll(/\brequire\(["']([^"']+)["']\)/g))
       if (definitions[match[1]]) names.add(match[1]);
-  await Promise.all([...names].map(name => loadLibrary(definitions[name].file)));
+  await loadNamedLibraries([...names]);
+}
+
+export async function loadNamedLibraries(names: string[]) {
+  await Promise.all(names.map(name => loadLibrary(definitions[name].file)));
 }
 
 export function loadLibrary(file: string) {

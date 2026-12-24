@@ -427,7 +427,7 @@ export const MessageItem = React.memo(function MessageItem({
                 const thumbSrc = resolveImageUrl(img.url, 560);
                 return (
                   <div key={i} className={s.messageImageWrap}>
-                    <img className={`${s.messageImage} ${img.type !== 'user_photo' ? s.generatedMessageImage : ''}`} src={thumbSrc} alt={img.type === 'user_photo' ? t('chat.image.photoAlt') : t('chat.image.generatedAlt')} loading="lazy" onClick={() => onSetViewerImageSrc(fullSrc, msg.id, img.url)} />
+                    <img data-effect-image className={`${s.messageImage} ${img.type !== 'user_photo' ? s.generatedMessageImage : ''}`} src={thumbSrc} alt={img.type === 'user_photo' ? t('chat.image.photoAlt') : t('chat.image.generatedAlt')} loading="lazy" onClick={() => onSetViewerImageSrc(fullSrc, msg.id, img.url)} />
                     {msg.id > 0 && <button className={s.messageImageDelete} onClick={(e) => { e.stopPropagation(); onDeleteImage(msg.id, img.url); }} title={t('common.delete')}>
                       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                         <polyline points="3 6 5 6 21 6" />
@@ -513,7 +513,7 @@ export const MessageItem = React.memo(function MessageItem({
               )
               : msg.questionnaire_response ? <QuestionnaireResult response={msg.questionnaire_response} onImageClick={onSetViewerImageSrc} />
                 : msg.attachments?.length && msg.content === '[Document]' ? null
-                : <div className={s.bubbleTextPlain}>{renderHighlightedPlainText(msg.content, searchHighlightQuery)}</div>
+                : <div className={s.bubbleTextPlain} data-effect-text>{renderHighlightedPlainText(msg.content, searchHighlightQuery)}</div>
           )}
         </div>
       </div>

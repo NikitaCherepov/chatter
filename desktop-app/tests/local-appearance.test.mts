@@ -34,6 +34,10 @@ try {
   assert.throws(() => parseAppearanceProfile({ ...decorated, effectAssets: ['../icon.png'] }));
   const { compileEffect } = require('../src/main/native-effect-frame.ts');
   assert.deepEqual((await compileEffect(decorated.effectSource)).layers, ['Foreground']);
+  const fx = await compileEffect("import * as THREE from 'three'; import gsap from 'gsap'; import {motion} from 'framer-motion'; export function Background(){ return <motion.div>{gsap.version + THREE.REVISION}</motion.div> }");
+  assert.deepEqual(fx.libraries.sort(), ['framer-motion', 'gsap', 'three']);
+  assert.deepEqual(fx.layers, ['Background']);
+  await assert.rejects(compileEffect("import './local'; export default () => null"), /imports/);
   await assert.rejects(compileEffect('export default () => <svg>'), /effects\.tsx:1:/);
   await assert.rejects(compileEffect("import 'other'; export function Background(){}"), /imports/);
   const { appearanceImageResponse } = require('../src/main/local-appearance.ts');

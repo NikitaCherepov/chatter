@@ -57,9 +57,13 @@ Add a top-level field to theme.json, for example "fonts": {"Night Type": "assets
 
 Prefer the built-in layers above for simple effects. For custom drawing or motion tied to a message, explain that the theme includes executable code. Add effects.tsx beside theme.json (up to 256 KiB). Never put source in JSON. Theme cards indicate that code is present. It runs automatically when previewing or applying the theme with visual effects enabled.
 
-Export Background for drawing behind the chat, Foreground (or default) for drawing on top. Each is an independent transparent frame per chat pane. Use React, SVG, Canvas or WebGL. No imports, packages, network, shell SDK, message text, parent DOM, inputs or tools. Keep text and controls clear. React and the following functions are globals.
+Export Background for drawing behind the chat, Foreground (or default) for drawing on top. Each is an independent transparent frame per chat pane. Use React, SVG, Canvas or WebGL. Static imports are limited to 'three', 'gsap' and 'framer-motion'. These ship with Desktop and load only when imported. No npm installation, remote resources, shell SDK, message text, parent DOM, input contents or tools. Keep text and controls clear. React and the following functions are globals.
 
-- useAnchors(kind?) returns visible {id,kind,rect:{x,y,width,height}} in pane CSS pixels. IDs are temporary, valid while mounted. Kinds include message-user, message-assistant, message-streaming, avatar, composer and send-button.
+- useAnchors(kind?) returns visible {id,kind,rect,contentRect,hasBackground,seed}. Rects have x,y,width,height in CSS pixels from the top left of the wallpaper. Parts outside the drawing area (e.g. chat-header) can have negative coordinates. The layer stays inside its own conversation.
+- id is a temporary React key. Use seed for deterministic variations per saved message, including after scrolling or reopening. Temporary outgoing rows may get a new seed on server acknowledgement. Do not retain offscreen messages. For a solid or translucent bubble use rect. For a transparent message prefer contentRect (approximate union of rendered content, falls back to rect for complex layouts). hasBackground describes the element's own background color/image.
+- Kinds include message-user, message-assistant, message-streaming, avatar, message-name, message-image, reasoning, work-log, tool-call, chat-header, header-title, messages-panel, composer-panel, composer and send-button.
+- usePointer(e => {...}) reports type down/up/click/move/leave, x, y, button, vx and vy (CSS px/s). For click-only ripples check e.type === 'click' && e.button === 0. e.anchor on a press or click identifies the nearest supported part. useScroll(({top,delta}) => {...}) reports conversation scroll in CSS pixels. Call hooks at component top level.
+- useMessageEvents(({type,role,anchor,duration,delay}) => {...}) runs once per new visible message. Type arrival is a new row and complete is a committed streamed answer. No replay for old history. Times are milliseconds. Use useArrival(({role,anchor,progress}) => {...}) for coordinated drawing on each frame after delay through progress 1. Release temporary objects at 1. The hook runs alongside the native reveal. See docs/native-effects.md.
 - useCursor() returns {x,y} or null. useScene() subscribes to the whole scene. getScene() reads once. Fields are width, height, palette, mode, intensity (0..1), cursor, anchors, visible and reducedMotion.
 - useFrame((scene, dt) => { ... }) runs while visible. dt is seconds. For animation draw into a ref here instead of setting React state on every frame. Respect reducedMotion (draw a still frame) and intensity. The effects switch disables both layers.
 - For local images list paths in theme.json, e.g. "effectAssets":["assets/leaf.png"], then use asset("assets/leaf.png") as an image source. PNG, JPEG, WebP or GIF only.
@@ -247,8 +251,46 @@ On a wallpaper particle layer, set interaction to attract or repel. Particles dr
 
 ## Arrivals
 
-A per-role setting replaces motion for new messages of that role. The user's send flight takes priority. Use effect pixels/petals/glitch/ink/dust/scan/dissolve or combine components. duration 50..1600 ms, delay 0..800 ms. Optional keyframes names a definition in styles.css.
+A per-role setting replaces motion for new messages of that role. An explicit userMessage animation in a theme with effects.tsx takes priority over the send flight while visual effects are enabled. Otherwise the user's flight preference takes priority. Use effect pixels/petals/glitch/ink/dust/scan/dissolve or combine components. duration 50..1600 ms, delay 0..800 ms. Optional keyframes names a definition in styles.css.
 Optional mask types pixels, dissolve, ink, scan, image. Set image for an image mask (alpha channel), size 3..96 px for pixels, direction bottom-up/top-down/left-right/right-left for a sweep. Optional particles use kind/image, color, count, size, speed, opacity, wind, motion gather/scatter and delay in ms.
+
+## Drawing with effects.tsx
+
+Export Background or Foreground (or both). Each layer gets its own canvas or SVG, isolated document and module state. Minimize GPU work in split panes. Keep the rendering resolution bounded, reuse textures and dispose resources on unmount. Drawing hooks stop while hidden. Under reduced motion render a still image, without pointer, scroll or arrival events.
+
+For a pixel assembly use animations.userMessage with effect "pixels" in theme.json. For butterflies gathering around a reply, set animations.assistantMessage to {"effect":"ink","duration":950} and draw butterflies following useArrival progress in the foreground. The native mask reveals the selectable message while the overlay draws only decoration. For a custom reveal, define safe @keyframes in styles.css and set the matching keyframes name on the role. Avoid covering controls or leaving particles on the text.
+
+Example of a click and arrival layer without a permanent drawing loop
+
+    import { gsap } from 'gsap';
+    export function Foreground() {
+      const group = React.useRef(null);
+      usePointer(e => {
+        if (e.type !== 'click' || e.button !== 0) return;
+        const ring = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+        ring.setAttribute('cx', String(e.x));
+        ring.setAttribute('cy', String(e.y));
+        group.current.append(ring);
+        gsap.fromTo(ring, {attr:{r:2}}, {attr:{r:75}, opacity:0, duration:0.8, onComplete:()=>ring.remove()});
+      });
+      useArrival(({anchor, progress}) => {
+        const r = anchor.hasBackground ? anchor.rect : anchor.contentRect;
+        // Approach the text from different sides, then vanish.
+        const x = anchor.kind === 'message-user' ? r.x - 6 : r.x + r.width + 6;
+        const key = 'arrival-' + anchor.id;
+        let dot = document.getElementById(key);
+        if (progress === 1) { dot?.remove(); return; }
+        if (!dot) {
+          dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+          dot.id = key;
+          group.current.append(dot);
+        }
+        dot.setAttribute('cx', String(x));
+        dot.setAttribute('cy', String(r.y - 36 * (1 - progress)));
+        dot.setAttribute('r', String(5 * Math.sin(Math.PI * progress)));
+      });
+      return <svg ref={group} width="100%" height="100%" stroke="#78e4d0" fill="none" />;
+    }
 
 ## CSS limits
 

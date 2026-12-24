@@ -10,6 +10,14 @@ let runtime: string | undefined;
 
 // Only the bundled renderer is served here. No theme data, Chatter preload or shell bridge.
 export function effectDocument(url: string) {
+  const library = /^chatter-effect:\/\/layer\/_library\/(three|motion|gsap)\.js$/.exec(url);
+  if (library) {
+    try {
+      return new Response(readFileSync(join(__dirname, '../theme-libraries', library[1] + '.js'), 'utf8'), {
+        headers: { 'Content-Type': 'text/javascript', 'X-Content-Type-Options': 'nosniff' },
+      });
+    } catch { return new Response(null, { status: 404 }); }
+  }
   if (url !== EFFECT_SCHEME + '://layer/') return new Response(null, { status: 404 });
   runtime ??= readFileSync(join(__dirname, '../theme-libraries/native-effect.js'), 'utf8')
     .replace(/<\/script/gi, '<\\/script');
@@ -19,7 +27,7 @@ export function effectDocument(url: string) {
     <div id="root"></div><script nonce="${nonce}">${lockdown}\n${runtime}</script>`, {
     headers: {
       'Content-Type': 'text/html; charset=utf-8',
-      'Content-Security-Policy': `sandbox allow-scripts; default-src 'none'; script-src 'nonce-${nonce}' blob:; style-src 'unsafe-inline'; img-src data: blob:; worker-src 'none'; base-uri 'none'; form-action 'none'`,
+      'Content-Security-Policy': `sandbox allow-scripts; default-src 'none'; script-src 'nonce-${nonce}' blob: chatter-effect://layer/_library/; style-src 'unsafe-inline'; img-src data: blob:; worker-src 'none'; base-uri 'none'; form-action 'none'`,
       'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), display-capture=(), autoplay=()',
     },
   });
@@ -29,17 +37,31 @@ export async function compileEffect(source: string) {
   if (typeof source !== 'string' || Buffer.byteLength(source) > APPEARANCE_README_MAX_BYTES)
     throw Error('Invalid effects.tsx');
   try {
+    const libraries = new Set<string>();
     const result = await build({
+      bundle: true,
+      // Never resolve imports against the user's filesystem or npm.
+      plugins: [{ name: 'effect-libraries', setup(builder) {
+        builder.onResolve({ filter: /.*/ }, ({ path, kind }) => {
+          if (kind !== 'import-statement' || !['three', 'gsap', 'framer-motion'].includes(path))
+            return { errors: [{ text: 'Allowed effects.tsx imports: three, gsap, framer-motion. React is global.' }] };
+          libraries.add(path);
+          return { path, namespace: 'builtin' };
+        });
+        builder.onLoad({ filter: /.*/, namespace: 'builtin' }, ({ path }) => ({
+          contents: 'module.exports = globalThis.__effectLibraries[' + JSON.stringify(path) + ']',
+        }));
+      } }],
       stdin: { contents: source, sourcefile: 'effects.tsx', loader: 'tsx' },
       write: false, format: 'esm', platform: 'browser', metafile: true, logLevel: 'silent',
       jsx: 'transform', target: 'es2022',
     });
     const output = Object.values(result.metafile.outputs)[0];
-    if (output.imports.length) throw Error('effects.tsx: React and hooks are provided globally. Remove imports.');
+    if (output.imports.length) throw Error('effects.tsx: React and hooks are provided globally. Use static imports from three, gsap or framer-motion.');
     const layers = ['Background', 'Foreground'].filter(name =>
       output.exports.includes(name) || (name === 'Foreground' && output.exports.includes('default')));
     if (!layers.length) throw Error('effects.tsx: export default function Effect(), Background or Foreground.');
-    return { code: result.outputFiles[0].text, layers };
+    return { code: result.outputFiles[0].text, layers, libraries: [...libraries] };
   } catch (error) {
     const diagnostic = (error as BuildFailure).errors?.[0];
     if (!diagnostic) throw error;

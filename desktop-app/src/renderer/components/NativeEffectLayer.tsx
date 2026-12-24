@@ -9,7 +9,7 @@ import { formatAppearanceDiagnostic } from '../lib/appearance-validation';
 import s from './VideoWallpaper.module.scss';
 
 type Props = { profile: AppearanceProfile; mode: 'light' | 'dark' };
-type Program = { code: string; layers: string[]; images: Record<string, Blob> };
+type Program = { code: string; libraries: string[]; layers: string[]; images: Record<string, Blob> };
 // Share the compilation and blobs, never the running code or chat geometry.
 const preparations = new WeakMap<AppearanceProfile, Promise<Program>>();
 async function prepare(profile: AppearanceProfile): Promise<Program> {
@@ -59,7 +59,9 @@ function EffectHost({ profile, mode, intensity }: Props & { intensity: number })
   useEffect(() => { update({ mode, palette: profile[mode], intensity }); }, [profile, mode, intensity]);
   useEffect(() => {
     if (!program || !marker.current) return;
-    const stop = observeEffectScene(marker.current.parentElement!, update);
+    const stop = observeEffectScene(marker.current.parentElement!, update, event => {
+      for (const port of channels.current.values()) port.postMessage({ event });
+    });
     return () => {
       stop();
       channels.current.forEach(port => port.close());
@@ -79,7 +81,7 @@ function EffectHost({ profile, mode, intensity }: Props & { intensity: number })
           port1.onmessage = ({ data }) => {
             if (typeof data === 'string') fail('effects.tsx · ' + data.slice(0, 500));
           };
-          frame.contentWindow?.postMessage({ layer, code: program.code, images: program.images, initial: scene.current }, '*', [port2]);
+          frame.contentWindow?.postMessage({ layer, code: program.code, libraries: program.libraries, images: program.images, initial: scene.current }, '*', [port2]);
         }} />
     ))}
   </>;

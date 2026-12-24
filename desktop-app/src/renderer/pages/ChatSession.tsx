@@ -91,7 +91,7 @@ export function useChatSession(view: ReturnType<typeof useSessionView>, services
   const delivery = useChatDelivery({
     t, desktopView, connectionStatus: connection.status, streams, setMessages, setSending, cancelVoiceReply,
   });
-  const captureSendOrigin = useMessageArrival(messages, viewChatId, historyReady, history.messagesScrollRef);
+  const captureSendOrigin = useMessageArrival(messages, viewChatId, historyReady, history.messagesScrollRef, delivery.streamingMsgId);
   const setShowAttachModal = dialogs.attach.set;
   const voicePreviewRef = useRef<HTMLOutputElement>(null);
   const conversationCaptionRef = useRef<HTMLDivElement>(null);
