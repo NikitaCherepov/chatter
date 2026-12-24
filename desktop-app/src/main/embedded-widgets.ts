@@ -5,6 +5,7 @@ import type { WebContents } from "electron";
 import {
   compileAppearanceProject,
   resolveAppearanceImport,
+  type AppearanceCodeDiagnostic,
   type AppearanceProject,
 } from "./appearance-project";
 import { ThemeStorage } from "./theme-storage";
@@ -23,15 +24,16 @@ type Entry = {
   unsubscribe?: () => void;
 };
 
+function widgetBuildError(diagnostics: (AppearanceCodeDiagnostic | { file: string; message: string })[]) {
+  const details = diagnostics.map(item =>
+    ("line" in item ? [item.file, item.line, item.column].join(":") : item.file) + " " + item.message
+  ).join("\n");
+  return Object.assign(Error("widget_build_failed: " + details), { code: "widget_build_failed", diagnostics });
+}
+
 export function buildEmbeddedWidget(project: AppearanceProject, packages?: import('./appearance-packages').AppearancePackageBundle) {
   const result = compileAppearanceProject(project, ts);
-  if (result.diagnostics.length)
-    throw Error(
-      "widget_build_failed: " +
-        result.diagnostics
-        .map(({ file, line, column, message }) => [file, line, column].join(":") + " " + message)
-        .join("\n"),
-    );
+  if (result.diagnostics.length) throw widgetBuildError(result.diagnostics);
   const resolutions: Record<string, Record<string, string>> = {};
   const imports = new Set<string>();
   for (const [file, code] of Object.entries(result.compiled)) {
@@ -131,7 +133,7 @@ export function buildEmbeddedWidget(project: AppearanceProject, packages?: impor
     try {
       new Script('"use strict"; (' + code.slice("export default ".length) + ")");
     } catch (error) {
-      throw Error("widget_build_failed: " + project.entry + " " + (error as Error).message);
+      throw widgetBuildError([{ file: project.entry, message: (error as Error).message }]);
     }
   }
   if (packages) {

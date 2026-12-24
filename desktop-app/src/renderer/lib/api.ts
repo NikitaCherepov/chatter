@@ -2126,8 +2126,9 @@ async function handleExecuteIpc(msg: { request_id: string; ipc_type: string; pay
       const scope = JSON.stringify([API_BASE, me.id]);
       if (payload.action === 'docs') result = await window.electronAPI.localWidgets({ action: 'docs', scope });
       else {
-        const preview = await window.electronAPI.localWidgets({ action: 'preview', scope, projectId: payload.id });
+        const preview = await window.electronAPI.localWidgets({ action: 'preview', scope, projectId: payload.id, diagnostics: true });
         if (ws !== requestSocket) throw Error('widget_scope_changed');
+        if (preview.error) return queueIpcResult({ type: 'ipc_result', request_id, data: preview }, currentRequest);
         let inspection: any;
         if (payload.screenshots !== undefined) {
           const { captureWidgetPreview } = await import('./widget-preview');

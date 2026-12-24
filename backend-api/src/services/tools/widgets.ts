@@ -57,6 +57,7 @@ export const suggestWidgetTool: Tool = {
     try {
       const result = await sendIpcToDesktop(context.userId, 'widget_workspace',
         { action: 'preview', id: args.id, checkOnly: args.screenshots !== undefined || args.checkOnly === true, screenshots: args.screenshots, wait_ms: args.wait_ms }, 600_000, context.signal);
+      if (result.error) return JSON.stringify({ error: result.error, diagnostics: result.diagnostics });
       if (!result.captures) {
         if (args.screenshots) throw Error('widget_screenshots_unavailable');
         return JSON.stringify(result);
@@ -71,7 +72,7 @@ export const suggestWidgetTool: Tool = {
         typeof args.question === 'string' && args.question.trim() ? args.question.trim() : 'Check each widget size for clipping, readable text, layout and reachable primary controls.', args.image_mode, context);
       return JSON.stringify({ ...metadata, inspection, screenshots: captures.map(({ screenshot_base64, ...capture }: any) => capture) });
     } catch (error: any) {
-      return JSON.stringify({ error: error?.message || 'widget_desktop_unavailable', message: 'Unable to preview the widget draft. Check the returned error and the Desktop connection.' });
+      return JSON.stringify({ error: error?.message || 'widget_desktop_unavailable', message: 'Unable to preview the widget draft. Check the returned error.' });
     }
   },
 };

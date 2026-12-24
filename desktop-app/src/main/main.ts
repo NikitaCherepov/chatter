@@ -166,12 +166,21 @@ ipcMain.handle('widgets:manage', async (event, payload: any) => {
   }
   if (payload?.action === 'docs') return { ...store.manage(payload.scope, payload), packages: await appearancePackages.settings() };
   if (['read-draft', 'preview', 'install', 'apply'].includes(payload?.action)) {
-    const id = payload.action === 'read-draft' ? payload.id : payload.projectId;
-    const profile = payload.installedOnly ? store.load(payload.scope).profiles.find(item => item.id === id) : store.projects.readDraft(id);
-    if (profile?.shell) {
-      const bundle = await appearancePackages.prepare(profile.shell);
-      if (bundle && !payload.installedOnly && payload.action !== 'apply')
-        store.projects.writeDependencyLock(id, profile.shell, bundle.lock);
+    const diagnose = payload.action === 'preview' && payload.diagnostics === true;
+    try {
+      const id = payload.action === 'read-draft' ? payload.id : payload.projectId;
+      const profile = payload.installedOnly ? store.load(payload.scope).profiles.find(item => item.id === id)
+        : store.projects.readDraft(id, { diagnoseShell: diagnose });
+      if (profile?.shell) {
+        const bundle = await appearancePackages.prepare(profile.shell);
+        if (bundle && !payload.installedOnly && payload.action !== 'apply')
+          store.projects.writeDependencyLock(id, profile.shell, bundle.lock);
+      }
+      if (payload.action === 'preview') return store.manage(payload.scope, payload);
+    } catch (error: any) {
+      // Electron drops custom Error properties across invoke(). Keep manual previews throwing.
+      if (!diagnose) throw error;
+      return { error: error?.code || error?.message || 'widget_invalid', diagnostics: error?.diagnostics };
     }
   }
   // Capture the release point before saving and reloading the widget snapshot.
