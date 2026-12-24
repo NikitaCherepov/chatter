@@ -95,7 +95,7 @@ export function DetachedWindow({ child, id, layout, title, dock, guide, children
     <div className={s.layout} data-chat-view="detached" data-chat-windows data-split="true" data-chat-pane={id} data-detached-chat={typeof id === 'number' || undefined} data-detached-pane={id} data-guide-return={guide || undefined}
       data-layout-column={layout?.column} data-layout-density={layout?.chatList} data-layout-messages={layout?.messages}>
       {children}
-      {typeof id === 'number' && <ChatVideoWallpaper windowLayer />}
+      {typeof id === 'number' && <ChatVideoWallpaper overlay="WindowOverlay" />}
     </div>
   </ChatWindowContext.Provider>, child.document.body);
 }

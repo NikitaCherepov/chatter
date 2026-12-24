@@ -17,6 +17,9 @@ export type EffectEvent =
   | ({ kind: 'message'; anchor: Anchor } & MessageEffect);
 
 export const MESSAGE_EFFECT = 'chatter-message-effect';
+export type EffectOverlay = 'WindowOverlay' | 'SettingsOverlay';
+const settingsSelector = ['settings', 'settings-header', 'settings-title', 'settings-nav', 'settings-group', 'settings-item', 'settings-content']
+  .map(part => '[data-appearance-part="' + part + '"]').join(',');
 const windowSelector = ['sidebar', 'sidebar-title', 'new-chat', 'chat-search', 'folder', 'chat-item',
   'chat-header', 'header-title', 'tools-panel', 'tool-button', 'settings', 'settings-nav', 'settings-header', 'settings-item']
   .map(part => '[data-appearance-part="' + part + '"]').join(',');
@@ -49,8 +52,9 @@ function messageContent(el: Element, box: DOMRect) {
 }
 
 // One observer per surface. The window layer never measures message contents.
-export function observeEffectScene(host: HTMLElement, send: (patch: Partial<Scene>) => void, emit: (event: EffectEvent) => void, windowLayer = false) {
-  const selector = windowLayer ? windowSelector : chatSelector;
+export function observeEffectScene(host: HTMLElement, send: (patch: Partial<Scene>) => void, emit: (event: EffectEvent) => void, overlay?: EffectOverlay) {
+  const windowLayer = !!overlay;
+  const selector = overlay === 'SettingsOverlay' ? settingsSelector : overlay ? windowSelector : chatSelector;
   const observed = windowLayer ? selector + ',[data-effect-layout],[data-effect-clip]' : selector;
   const pane = windowLayer ? host : host.closest('[data-chat-pane]') ?? host;
   const viewport = windowLayer ? null : host.querySelector<HTMLElement>('[data-chat-messages]');

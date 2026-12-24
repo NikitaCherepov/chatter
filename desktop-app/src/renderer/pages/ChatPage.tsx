@@ -868,7 +868,7 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
       {layout.chatSide === 'right'
         ? [toolsSidebar, conversation, roomSidebar, chatSidebar]
         : [chatSidebar, conversation, roomSidebar, toolsSidebar]}
-      {!shellVisible && <ChatVideoWallpaper windowLayer />}
+      {!shellVisible && <ChatVideoWallpaper overlay="WindowOverlay" />}
       <ChatDialogs
         dialogs={dialogs}
         resolveImageUrl={api.resolveImageUrl}

@@ -64,7 +64,7 @@ function DemoChat() {
         <span className={s.chatItemTime} data-appearance-part="chat-time">10:0{i}</span>
       </button>)}
     </aside>
-    <ChatVideoWallpaper windowLayer />
+    <ChatVideoWallpaper overlay="WindowOverlay" />
     <main className={s.main}>
       <header className={s.chatTopBar} data-appearance-part="chat-header">
         <strong className={s.chatTitle} data-appearance-part="header-title">{demoChat.titles[active]}</strong>

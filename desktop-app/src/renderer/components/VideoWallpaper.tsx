@@ -2,6 +2,7 @@ import { modeBackground } from '../lib/appearance-schema';
 import { getResolvedTheme } from '../lib/theme';
 import { WallpaperEffects } from './WallpaperEffects';
 import { NativeEffectLayer } from './NativeEffectLayer';
+import type { EffectOverlay } from '../lib/native-effect-scene';
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { APPEARANCE_STYLE_EVENT, visibleAppearance } from '../lib/appearance-runtime';
 import type { AppearanceProfile } from '../lib/appearance-schema';
@@ -11,11 +12,11 @@ function subscribe(listener: () => void) {
   window.addEventListener(APPEARANCE_STYLE_EVENT, listener);
   return () => window.removeEventListener(APPEARANCE_STYLE_EVENT, listener);
 }
-export function ChatVideoWallpaper({ windowLayer = false }: { windowLayer?: boolean } = {}) {
+export function ChatVideoWallpaper({ overlay }: { overlay?: EffectOverlay } = {}) {
   const profile = useSyncExternalStore(subscribe, visibleAppearance);
   const mode = useSyncExternalStore(subscribe, getResolvedTheme);
   if (!profile) return null;
-  if (windowLayer) return profile.effectSource ? <NativeEffectLayer profile={profile} mode={mode} windowLayer /> : null;
+  if (overlay) return profile.effectSource ? <NativeEffectLayer profile={profile} mode={mode} overlay={overlay} /> : null;
   const bg = modeBackground(profile, mode);
   return <>
     {bg.type === 'video' && <VideoWallpaper value={bg} />}

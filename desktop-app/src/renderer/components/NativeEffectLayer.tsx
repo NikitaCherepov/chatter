@@ -3,12 +3,12 @@ import { toast } from 'sonner';
 import type { AppearanceProfile } from '../lib/appearance-schema';
 import { localAppearance } from '../lib/appearance-service';
 import { readThemeEffectsPreferences, subscribeThemeEffects } from '../lib/theme-effects-preferences';
-import { observeEffectScene, type Scene } from '../lib/native-effect-scene';
+import { observeEffectScene, type Scene, type EffectOverlay } from '../lib/native-effect-scene';
 import { setAppearancePreviewError } from '../lib/appearance-runtime';
 import { formatAppearanceDiagnostic } from '../lib/appearance-validation';
 import s from './VideoWallpaper.module.scss';
 
-type Props = { profile: AppearanceProfile; mode: 'light' | 'dark'; windowLayer?: boolean };
+type Props = { profile: AppearanceProfile; mode: 'light' | 'dark'; overlay?: EffectOverlay };
 type Program = { code: string; libraries: string[]; layers: string[]; images: Record<string, Blob> };
 // Share the compilation and blobs, never the running code or chat geometry.
 const preparations = new WeakMap<AppearanceProfile, Promise<Program>>();
@@ -29,7 +29,7 @@ export function NativeEffectLayer(props: Props) {
   return <EffectHost {...props} intensity={prefs.intensity} />;
 }
 
-function EffectHost({ profile, mode, windowLayer = false, intensity }: Props & { intensity: number }) {
+function EffectHost({ profile, mode, overlay, intensity }: Props & { intensity: number }) {
   const [prepared, setPrepared] = useState<{ profile: AppearanceProfile; program?: Program }>();
   // Unmount the previous frames when a preset or a live draft changes.
   const program = prepared?.profile === profile ? prepared.program : undefined;
@@ -61,15 +61,15 @@ function EffectHost({ profile, mode, windowLayer = false, intensity }: Props & {
     if (!program || !marker.current) return;
     const stop = observeEffectScene(marker.current.parentElement!, update, event => {
       for (const port of channels.current.values()) port.postMessage({ event });
-    }, windowLayer);
+    }, overlay);
     return () => {
       stop();
       channels.current.forEach(port => port.close());
       channels.current.clear();
     };
-  }, [program, windowLayer]);
+  }, [program, overlay]);
   if (!program) return null;
-  const layers = program.layers.filter(layer => (layer === 'WindowOverlay') === windowLayer);
+  const layers = program.layers.filter(layer => overlay ? layer === overlay : layer === 'Background' || layer === 'Foreground');
   if (!layers.length) return null;
   return <>
     <div ref={marker} hidden data-decoration-wallpaper />

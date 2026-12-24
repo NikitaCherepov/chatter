@@ -1,5 +1,6 @@
 import { Loader } from './Loader';
 import { backdropVariants, modalContentVariants, modalVariants } from '../lib/dialog-motion';
+import { ChatVideoWallpaper } from './VideoWallpaper';
 import {useUtilityGeneration,isGenerationCanceled} from '../lib/use-utility-generation';
 import {UtilityGeneration} from './UtilityGeneration';
 import { SegmentedControl } from './SegmentedControl';
@@ -266,6 +267,7 @@ export function SettingsModal({
   const isAdmin = user?.is_admin === 1 || user?.role === 'admin';
   const { t, i18n } = useTranslation();
   const present = useIsPresent();
+  const [frameReady, setFrameReady] = useState(false);
   const [section, setSection] = useState<Section>(initialAppearanceDraft ? (initialAppearanceDraft.shell ? 'shells' : 'themes')
     : initialSection === 'admin' && !isAdmin ? 'account' : initialSection ?? 'account');
   const [importedProfile, setImportedProfile] = useState<AppearanceProfile>();
@@ -1891,6 +1893,7 @@ export function SettingsModal({
       <motion.div
         className={s.frame}
         onClick={(e) => e.stopPropagation()}
+        onAnimationComplete={phase => { if (phase === 'visible') setFrameReady(true); }}
         variants={modalVariants}
         initial="hidden"
         animate="visible"
@@ -3086,6 +3089,8 @@ export function SettingsModal({
         </motion.div>
         </div>
       </motion.div>
+      {/* Measure the settled dialog from the backdrop, outside the rounded clip. */}
+      {present && frameReady && <ChatVideoWallpaper overlay="SettingsOverlay" />}
 
       <AnimatePresence>
         {pendingPromptSelection !== null && <ConfirmDialog open title={t('settings.prompt.catalog.discardTitle')}
