@@ -237,6 +237,11 @@ export function appearanceColors(
   const chat = paletteTokens({ ...p, background: backgroundColor, text }, samples);
   let bubbleCss = '';
   for (const [target, fill] of styles?.bubbleFills ?? []) {
+    // Hover and focus should never resize a message under the pointer.
+    if (/\[data-appearance-part="message-(assistant|streaming)"\]\)?$/.test(target)) {
+      const painted = !/^(transparent|none)$/i.test(fill) && paintColor(fill)?.alpha !== 0;
+      bubbleCss += target + '{--answer-width:' + (painted ? 'fit-content' : 'auto') + ';}\n';
+    }
     const bounds = paintBounds(fill, [samples[0], samples[samples.length - 1]]);
     if (target.includes('[data-appearance-part="tool-call"]')) {
       const ink = readable(p.text, bounds);

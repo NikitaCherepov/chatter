@@ -274,7 +274,11 @@ export function compileAppearanceStyles(source: string, mode: 'light' | 'dark', 
       if (url && isDecorationPath(url)) {
         assets.add(url);
         const resolved = resolveArt?.(url);
-        if (resolved) declarations += 'background-image:url(' + JSON.stringify(resolved) + ')!important;';
+        if (resolved) {
+          declarations += 'background-image:url(' + JSON.stringify(resolved) + ')!important;';
+          // Record image-only bubbles without replacing a known color used for contrast.
+          for (const target of bubbles) if (!bubbleFills.has(target)) bubbleFills.set(target, value);
+        }
         continue;
       }
       if (key === 'animation' && !parts.includes('wallpaper')) {

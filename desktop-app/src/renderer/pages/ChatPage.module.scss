@@ -1915,6 +1915,7 @@
   .bubbleWrap[data-empty-answer] { display: none; }
 
   .bubble[data-answer-bubble] {
+    --answer-default-width: fit-content;
     background: var(--bg-bubble);
     border-color: var(--border-light);
     border-radius: var(--appearance-radius, 12px);
@@ -3600,6 +3601,11 @@
 .messageGroupAssistant {
   [data-work-log] + .bubbleWrap > .bubble { padding-top: 0; }
   .bubble { background: transparent; border-color: transparent; padding: calc(8px * var(--appearance-density, 1)) 0; }
+  // Keep the full column available to the editor and responsive Markdown blocks.
+  .bubble[data-answer-bubble][data-appearance-part]:not(:has(form, [data-code-language], [data-message-chart], [data-message-diagram], [data-message-layout])) {
+    width: var(--answer-width, var(--answer-default-width, auto));
+    max-width: 100%;
+  }
 }
 
 .messageUsageDetails {

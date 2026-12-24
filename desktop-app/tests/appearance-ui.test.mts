@@ -1119,6 +1119,8 @@ app.whenReady().then(async()=>{
  await until('!!'+log+'.querySelector("details details")');
  assert.equal(await js(answerSample+'.querySelector("[data-work-log]").textContent.includes("Partial answer")'),false);
  assert.ok(await js('(window.liveAnswer='+answerSample+'.querySelector("[data-answer-bubble]")).textContent.includes("Partial answer")'));
+ const compactAnswer=()=>js('window.liveAnswer.offsetWidth < window.liveAnswer.parentElement.clientWidth');
+ assert.ok(await compactAnswer(), 'a short streaming reply fits its content');
  assert.equal(await ink('[data-work-log] summary'),'rgb(221, 238, 255)');
  assert.equal(await ink('[data-appearance-part=message-streaming] p'),'rgb(255, 238, 204)');
  assert.deepEqual(await js('((s)=>[s.padding,s.borderRadius])(getComputedStyle('+answerSample+'.querySelector("[data-appearance-part=message-streaming]")))'),['12px 16px','21px']);
@@ -1138,6 +1140,7 @@ app.whenReady().then(async()=>{
  assert.ok(await js(log+'.querySelector("details").open'));
  await js(log+'.querySelector("summary").click()');
  assert.ok(await js('window.liveAnswer==='+answerSample+'.querySelector("[data-answer-bubble]")'));
+ assert.ok(await compactAnswer(), 'saving keeps the short reply compact');
  assert.equal(await js('getComputedStyle('+answerSample+'.querySelector("[data-answer-bubble]")).paddingTop'),'12px');
  assert.ok(await js(answerSample+'.querySelector("[data-answer-bubble]").textContent.includes("Final answer")'));
  assert.notEqual(await ink('[data-answer-bubble] p'),'rgb(255, 255, 255)');
@@ -1147,6 +1150,14 @@ app.whenReady().then(async()=>{
  assert.equal(await ink(link),'rgb(138, 0, 86)');
  await previewChat(chatStyles+' .message-assistant {color:#123456}');
  assert.equal(await ink('[data-answer-bubble] p'),'rgb(18, 52, 86)');
+ await previewChat('.message-assistant {background:rgba(0,0,0,0)}');
+ assert.equal(await compactAnswer(),false,'transparent replies keep the full column');
+ await js('window.previewAppearance(null)');
+ assert.ok(await compactAnswer(),'the built-in bubble layout fits short answers');
+ await js(answerSample+'.dataset.layoutMessages="classic"');
+ assert.equal(await compactAnswer(),false,'classic replies without a background keep the full column');
+ await previewChat('.message-assistant {background:linear-gradient(#fff,#ddd)}');
+ assert.ok(await compactAnswer(),'the theme can add a bubble to the classic layout');
  await js('window.previewAppearance(null)');
  console.log('PASS: wallpaper contrast, scoped reasoning/log/stream colors and separate answer bubble');
  await until('!'+log+'.querySelector("details details")');
