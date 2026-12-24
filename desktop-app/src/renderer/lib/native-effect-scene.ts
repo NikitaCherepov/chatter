@@ -9,7 +9,7 @@ export type Scene = {
   cursor: Point | null; anchors: Anchor[]; visible: boolean; intensity: number; reducedMotion: boolean;
 };
 export type MessageEffect = {
-  type: 'arrival' | 'complete'; role: 'user' | 'assistant'; duration: number; delay: number;
+  type: 'arrival' | 'streamStart' | 'complete'; role: 'user' | 'assistant'; duration: number; delay: number;
 };
 export type EffectEvent =
   | { kind: 'pointer'; type: 'down' | 'up' | 'click' | 'move' | 'leave'; x: number; y: number; vx: number; vy: number; button: number; anchor?: Anchor }

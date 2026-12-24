@@ -560,7 +560,7 @@ app.whenReady().then(async()=>{
  await js('window.clickText("Дополнительно")');
  await until('!!document.querySelector("input[list=appearance-fonts]")');
  await js('window.inputText("Название","My evening");window.inputText("Размер сообщений",22);window.inputText("Шрифт сообщений","Georgia");window.inputText("Плотность",1.2)');
- const motionLabel='Появление сообщения';
+ const motionLabel='Появление вашего сообщения';
  const motionMenu='[...document.querySelectorAll("button")].find(el=>el.getAttribute("aria-label")==='+JSON.stringify(motionLabel)+')';
  const pickMotion=async label=>{
   await js(motionMenu+'.click()');
@@ -581,6 +581,20 @@ app.whenReady().then(async()=>{
  await until(motionMenu+'.textContent.trim()==="Свой вариант"');
  await js('window.clickText("Проиграть")');
  assert.equal(await js('window.motionSamples.at(-1)[1].duration'),180);
+ const replyMenu='document.querySelector(\'button[aria-label="После ответа"]\')';
+ await js(replyMenu+'.click()');
+ const replyChoices='[...document.querySelectorAll(\'[role="listbox"][aria-label="После ответа"] [role="option"]\')]';
+ await until(replyChoices+'.length===3');
+ assert.deepEqual(await js(replyChoices+'.map(el=>el.textContent.trim())'),['Без анимации','Лепестки','Пыль']);
+ await js(replyChoices+'[1].click()');
+ const previewCount=await js('window.motionSamples.length');
+ await js('document.querySelector("[data-motion-sample]").scrollIntoView({block:"center",behavior:"instant"});window.clickText("Проиграть · Vega")');
+ await until('document.querySelector("body > canvas[aria-hidden]")');
+ assert.equal(await js('window.motionSamples.length'),previewCount,'reply preview animates only particles');
+ await js(replyMenu+'.click()');
+ await until(replyChoices+'.length===3');
+ await js(replyChoices+'[0].click()');
+ await until('!document.querySelector("body > canvas[aria-hidden]")');
  assert.equal(await js('window.testDb[1]?.profiles.length??0'),0,'replaying a draft must not save it');
 
  await js('window.clickText("Сохранить вариант")');
@@ -737,7 +751,7 @@ app.whenReady().then(async()=>{
  assert.equal(await js('window.animationCount'), startCount+1, 'first outgoing message should animate without a theme');
  await js('window.setConversation([{id:1,role:"user",content:"Hello"},{id:-2,role:"assistant",content:"Hi"}])');
  await until('document.querySelectorAll("[data-message-id]").length===2');
- assert.equal(await js('window.animationCount'), startCount+2, 'only the new assistant row should animate');
+ assert.equal(await js('window.animationCount'), startCount+1, 'a streaming row must never slide in');
  // Hidden Electron windows may not have painted their first frame after the acknowledgement.
  let moving=await flightState();
  for(let frame=0;moving && moving.y===launch.y && frame<12;frame++){
@@ -750,21 +764,30 @@ app.whenReady().then(async()=>{
  await until('document.body.innerText.includes("Hi there")');
  await js('window.setConversation(items=>[items[0],{...items[1],id:2,streamRenderKey:-2}])');
  await until('document.querySelectorAll("[data-message-id]")[1]?.dataset.messageId==="2"');
- assert.equal(await js('window.animationCount'), startCount+2, 'tokens and server IDs must not replay arrival');
+ assert.equal(await js('window.animationCount'), startCount+1, 'tokens and server IDs must not replay arrival');
  await js('window.previewAppearance({...window.newAppearance("ink"),effectSource:"export function Foreground(){return null}",'+
    'animations:{assistantMessage:{effect:"ink",duration:1020,particles:{kind:"petals",count:3}}}})');
  await js('window.arrivals=[];document.addEventListener("chatter-message-effect",e=>window.arrivals.push(e.detail))');
- await js('window.setConversation(items=>[items[0],{id:-3,role:"assistant",content:"Streaming"}])');
+ await js('window.setConversation(items=>[items[0],{id:-3,role:"assistant",content:""}])');
+ await until('document.querySelectorAll("[data-message-id]")[1]?.dataset.messageId==="-3"');
+ assert.deepEqual(await js('window.arrivals'),[],'tools without visible answer text are not a stream start');
+ await js('window.setConversation(items=>[items[0],{...items[1],content:"Streaming"}])');
  await until('document.querySelector("[data-message-id=\\"-3\\"]")?.textContent.includes("Streaming")');
+ await until('window.arrivals.length===1');
+ await js('window.setConversation(items=>[items[0],{...items[1],content:"Streaming again"}])');
+ await until('document.body.innerText.includes("Streaming again")');
  await js('window.setConversation(items=>[items[0],{...items[1],id:3,streamRenderKey:-3}])');
  await until('window.arrivals.some(e=>e.type==="complete")');
- assert.deepEqual(await js('window.arrivals'),[{type:"complete",role:"assistant",duration:1020,delay:0}]);
+ assert.deepEqual(await js('window.arrivals'),[
+   {type:"streamStart",role:"assistant",duration:0,delay:0},
+   {type:"complete",role:"assistant",duration:1020,delay:0},
+ ]);
  await until('document.querySelector("body > canvas[aria-hidden]")');
- assert.equal(await js('window.animationCount'), startCount+2, 'decorating a streamed reply must leave the row and bubble visible');
+ assert.equal(await js('window.animationCount'), startCount+1, 'decorating a streamed reply must leave the row and bubble visible');
  await until('!document.querySelector("body > canvas[aria-hidden]")');
  await js('window.previewAppearance({...window.newAppearance("still"),motion:{preset:"none",duration:0,distance:0,scale:1,easing:"ease-out"}});window.appendMessage()');
  await until('document.querySelectorAll("[data-message-id]").length===3');
- assert.equal(await js('window.animationCount'), startCount+2, 'explicitly disabled motion must be respected');
+ assert.equal(await js('window.animationCount'), startCount+1, 'explicitly disabled motion must be respected');
  // A themed send still flies. The wallpaper wrapper has no box of its own.
  await js('document.querySelector("[data-chat-composer-dock] textarea").value="Switch";window.clickText("Send")');
  await until('!!document.querySelector("[data-send-flight]")');

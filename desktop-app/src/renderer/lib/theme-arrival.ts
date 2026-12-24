@@ -49,9 +49,13 @@ function maskFrames(spec: Arrival, profile: AppearanceProfile): Keyframe[] {
   return frames;
 }
 
-export function burst(element: HTMLElement, spec: Arrival, profile: AppearanceProfile, intensity: number, reveal?: Animation) {
-  const p = spec.particles ?? (spec.effect === 'petals' ? { kind: 'petals' as const, motion: 'gather' as const }
-    : spec.effect === 'dust' ? { kind: 'sparks' as const, size: 3 } : null);
+export function arrivalParticles(spec?: Arrival) {
+  return spec?.particles ?? (spec?.effect === 'petals' ? { kind: 'petals' as const, motion: 'gather' as const }
+    : spec?.effect === 'dust' ? { kind: 'sparks' as const, size: 3 } : null);
+}
+
+function burst(element: HTMLElement, spec: Arrival, profile: AppearanceProfile, intensity: number, reveal?: Animation) {
+  const p = arrivalParticles(spec);
   if (!p) return;
   const canvas = element.ownerDocument.createElement('canvas');
   const ctx = canvas.getContext('2d');
@@ -61,6 +65,7 @@ export function burst(element: HTMLElement, spec: Arrival, profile: AppearancePr
   const animation = reveal ?? canvas.animate([], { duration, delay: spec.delay ?? 0 });
   canvas.setAttribute('aria-hidden', 'true');
   canvas.style.cssText = 'position:fixed;pointer-events:none;z-index:31';
+  if (element.hasAttribute('data-motion-sample')) canvas.style.zIndex = '1000';
   const image = sprite(p, profile.artwork);
   const items = Array.from({ length: Math.ceil((p.count ?? 22)*intensity) }, () => ({
     x: Math.random(), y: Math.random(), angle: Math.random()*Math.PI*2,
@@ -99,6 +104,7 @@ export function burst(element: HTMLElement, spec: Arrival, profile: AppearancePr
   };
   frame = requestAnimationFrame(draw);
   animation.finished.then(clear, clear);
+  return animation;
 }
 
 const frameCache = new WeakMap<AppearanceProfile, ReturnType<typeof compileAppearanceStyles>['keyframes']>();
@@ -112,9 +118,10 @@ function framesFor(profile: AppearanceProfile, name: string) {
   return frames.get(name)?.frames;
 }
 
-export function themedArrival(element: HTMLElement, profile: AppearanceProfile, spec: Arrival) {
+export function themedArrival(element: HTMLElement, profile: AppearanceProfile, spec: Arrival, role: string) {
   const prefs = readThemeEffectsPreferences();
   if (!prefs.effectsEnabled || !prefs.intensity) return;
+  if (role === 'assistant') return burst(element, spec, profile, prefs.intensity);
   const duration = spec.duration ?? 450;
   const custom = spec.keyframes ? framesFor(profile, spec.keyframes) : undefined;
   const base: Keyframe[] = custom ?? (spec.effect === 'glitch' ? [

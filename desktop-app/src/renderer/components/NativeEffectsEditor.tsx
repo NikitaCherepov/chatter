@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { ARRIVAL_EFFECTS, PARTICLE_KINDS, type Arrival } from '../lib/appearance-effects';
+import { arrivalParticles } from '../lib/theme-arrival';
 import { artworkFiles, type AppearanceProfile } from '../lib/appearance-schema';
 import { Select } from './Select';
 import s from './AppearancePanel.module.scss';
@@ -27,7 +28,7 @@ export function NativeEffectsEditor({ profile: draft, onChange }: {
       <Select ariaLabel={t('appearance.fx.' + key)} value={value}
         options={['none', ...choices, ...(value === 'custom' ? ['custom'] : [])].map(id => ({
           value: id, label: id === 'custom' ? t('appearance.values.custom') : id === 'none'
-            ? t(key === 'ambient' ? 'appearance.values.none' : 'appearance.standard') : t('appearance.fx.' + id),
+            ? t(key === 'userMessage' ? 'appearance.standard' : 'appearance.values.none') : t('appearance.fx.' + id),
         }))} onChange={choice => { if (choice !== 'custom') change(choice); }} />
     </label>
   );
@@ -39,8 +40,11 @@ export function NativeEffectsEditor({ profile: draft, onChange }: {
           [{ type: 'particles', kind: kind as typeof PARTICLE_KINDS[number] }] }))}
       {(['userMessage','assistantMessage'] as const).map(key => {
         const arrival = draft.animations?.[key];
-        const value = !arrival ? 'none' : Object.keys(arrival).length === 1 && arrival.effect || 'custom';
-        return effectChoice(key, value, ARRIVAL_EFFECTS, effect => {
+        const reply = key === 'assistantMessage';
+        const value = !arrival || (reply && !arrivalParticles(arrival)) ? 'none'
+          : Object.keys(arrival).length === 1 && arrival.effect || 'custom';
+        const choices = reply ? ARRIVAL_EFFECTS.filter(effect => arrivalParticles({ effect })) : ARRIVAL_EFFECTS;
+        return effectChoice(key, value, choices, effect => {
           const animations = { ...draft.animations };
           if (effect === 'none') delete animations[key];
           else animations[key] = { effect: effect as Arrival['effect'] };

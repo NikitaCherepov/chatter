@@ -1,5 +1,6 @@
 import { WallpaperEffects } from './WallpaperEffects';
 import { NativeEffectsEditor } from './NativeEffectsEditor';
+import { arrivalParticles } from '../lib/theme-arrival';
 import { Loader } from './Loader';
 import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Icon } from './Icon';
@@ -337,15 +338,15 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
   const variant = palette === 'light' ? 'backgroundLight' : 'backgroundDark';
   const backgroundKey = draft?.[variant] ? variant : 'background';
   const active = draft?.[backgroundKey];
-  const [sampleRole, setSampleRole] = useState<'user' | 'assistant'>('assistant');
+  const [sampleRole, setSampleRole] = useState<'user' | 'assistant'>('user');
   const [failedVideo, setFailedVideo] = useState('');
   const motionSample = useRef<HTMLDivElement>(null);
   const sampleAnimation = useRef<Animation | undefined>(undefined);
   const motion = draft ? appearanceMotionValues(draft.motion) : undefined;
   const arrivals = draft?.animations;
-  const usesDefaultMotion = !arrivals?.userMessage || !arrivals?.assistantMessage;
+  const hasReplyParticles = !!arrivalParticles(arrivals?.assistantMessage);
   const motionPreset = motion ? selectedMotionPreset(motion) : 'none';
-  useEffect(() => () => sampleAnimation.current?.cancel(), [draft?.motion]);
+  useEffect(() => () => sampleAnimation.current?.cancel(), [draft?.motion, arrivals]);
   useEffect(() => {
     const done = (event: Event) => {
       const detail = (event as CustomEvent).detail;
@@ -1184,12 +1185,10 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
           <h4>{t('appearance.motion')}</h4>
           {motion && (
             <>
-              {usesDefaultMotion && <>
+              {!arrivals?.userMessage && <>
                 <div className={s.fields}>
                   {options(
-                    arrivals?.userMessage ? t('appearance.fx.assistantMessage')
-                      : arrivals?.assistantMessage ? t('appearance.fx.userMessage')
-                      : t('appearance.motionPreset'),
+                    t('appearance.motionPreset'),
                     motionPreset,
                     motionPreset === 'custom' ? [...motionPresets, 'custom'] : [...motionPresets],
                     (value) => {
@@ -1232,15 +1231,15 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
               </>}
               <div className={s.motionPreview}>
                 <div ref={motionSample} data-motion-sample className={s.motionMessage}>
-                  <strong>{sampleRole === 'user' ? t('chat.message.you') : 'Vega'}</strong>
+                  <strong>{hasReplyParticles && sampleRole === 'assistant' ? 'Vega' : t('chat.message.you')}</strong>
                   <p>{t('appearance.motionExample')}</p>
                 </div>
                 {(['user','assistant'] as const).map(role => {
                   const custom = draft.animations?.[role === 'user' ? 'userMessage' : 'assistantMessage'];
-                  if (role === 'user' && !draft.animations) return null;
+                  if (role === 'assistant' && !hasReplyParticles) return null;
                   return <button key={role} type="button" className={a.cancelBtn} onClick={() => playMotion(role)}
                     disabled={!custom && (motion.preset === 'none' || motion.duration === 0)}>
-                    {t('appearance.motionPlay')}{draft.animations && ' · ' + (role === 'user' ? t('chat.message.you') : 'Vega')}
+                    {t('appearance.motionPlay')}{hasReplyParticles && ' · ' + (role === 'user' ? t('chat.message.you') : 'Vega')}
                   </button>;
                 })}
               </div>

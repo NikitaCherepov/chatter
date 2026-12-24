@@ -513,13 +513,13 @@ export default function Composer({state}){
   backgroundLight: 'Optional background override for light mode. Falls back to background.',
   backgroundDark: 'Optional background override for dark mode. Falls back to background.',
   effects: 'Up to 8 image or particle layers. See docs/native-effects.md.',
-  animations: 'Optional userMessage and assistantMessage arrival effects, masks and particles. See docs/native-effects.md.',
+  animations: 'userMessage supports reveals, masks, keyframes and particles. assistantMessage only decorates replies with particles after completion. For streamStart and complete events see docs/native-effects.md.',
   motion: {
     preset: ['none', 'fade', 'slide', 'custom'],
     easing: ['ease-out', 'ease-in-out', 'linear'],
     presets: APPEARANCE_MOTION_PRESETS,
     description:
-      'For a ready-made message arrival, copy one complete value from motion.presets into profile.motion. For custom motion, use preset custom with duration in milliseconds, distance in pixels, starting scale and easing. Only new arrivals animate.',
+      'For a ready-made outgoing message animation, copy one complete value from motion.presets into profile.motion. For custom motion, use preset custom with duration in milliseconds, distance in pixels, starting scale and easing. Only new outgoing messages animate.',
   },
   materials: {
     regions: ['panels', 'composer'],

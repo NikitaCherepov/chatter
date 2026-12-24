@@ -58,6 +58,8 @@ function useArrival(draw: (event: Signal<'message'> & { progress: number }) => v
     active.current.clear();
   }, []);
   useMessageEvents(event => {
+    // The first text is a signal for live decorations, not a second arrival timeline.
+    if (event.type === 'streamStart') return;
     const start = performance.now() + event.delay;
     const tick = () => {
       const elapsed = performance.now() - start;

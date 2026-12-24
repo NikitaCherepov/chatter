@@ -5,10 +5,9 @@ import { getAnimationPreference } from './animation-preferences';
 import { animateMessageArrival, visibleAppearance } from './appearance-runtime';
 import { MESSAGE_EFFECT, type MessageEffect } from './native-effect-scene';
 import { readThemeEffectsPreferences } from './theme-effects-preferences';
-import { burst } from './theme-arrival';
 import type { Arrival } from './appearance-effects';
 
-type Row = { id: number; role?: string };
+type Row = { id: number; role?: string; content?: string };
 
 function arrivalTarget(id: number, document: ParentNode) {
   const row = document.querySelector<HTMLElement>('[data-message-id="' + id + '"]');
@@ -117,17 +116,16 @@ function animateSend(layout: HTMLElement, origin: SendOrigin, scroll: ChatMessag
   return animation;
 }
 
-function notifyArrival(element: HTMLElement, role: MessageEffect['role'], complete: boolean, animation?: Animation, spec?: Arrival) {
+function notifyArrival(element: HTMLElement, role: MessageEffect['role'], type: MessageEffect['type'], animation?: Animation, spec?: Arrival) {
   // Measure after layout/auto-scroll. An optimistic row may already have handed off.
   element.ownerDocument.defaultView?.requestAnimationFrame(() => {
-    const owner = animation?.effect instanceof KeyframeEffect && animation.effect.target || element;
+    const owner = role === 'user' && animation?.effect instanceof KeyframeEffect && animation.effect.target || element;
     const bubble = owner.matches('[data-answer-bubble]') ? owner :
       owner.querySelector('[data-appearance-part="message-' + role + '"]');
     if (!bubble?.isConnected) return;
     const timing = animation?.effect?.getTiming() ?? spec;
     const detail: MessageEffect = {
-      type: complete ? 'complete' : 'arrival', role,
-      duration: Number(timing?.duration) || 450, delay: timing?.delay ?? 0,
+      type, role, duration: type === 'streamStart' ? 0 : Number(timing?.duration) || 450, delay: timing?.delay ?? 0,
     };
     bubble.dispatchEvent(new CustomEvent(MESSAGE_EFFECT, { bubbles: true, detail }));
   });
@@ -140,6 +138,7 @@ export function useMessageArrival(
   const { document } = useChatWindow();
   const previous = useRef<{ chatId: number; messages: readonly Row[]; streamingId?: number | null } | null>(null);
   const pending = useRef(new Map<number, Animation>());
+  const startedStream = useRef<number | null>(null);
   const origin = useRef<SendOrigin | null>(null);
   const flight = useRef<Animation | undefined>(undefined);
 
@@ -153,6 +152,7 @@ export function useMessageArrival(
     previous.current = ready && chatId !== null ? { chatId, messages, streamingId } : null;
     if (!ready || !old || old.chatId !== chatId) {
       pending.current.clear();
+      startedStream.current = streamingId ?? null;
       return;
     }
 
@@ -174,30 +174,40 @@ export function useMessageArrival(
 
     const count = old.messages.length;
     const completing = old.streamingId != null && streamingId == null;
-    if (messages.length <= count && !completing) return;
+    if (old.streamingId !== streamingId) startedStream.current = null;
+    const last = messages.at(-1);
+    const starting = streamingId != null && startedStream.current !== streamingId &&
+      last?.id === streamingId && last.content;
+    if (messages.length <= count && !completing && !starting) return;
     const profile = visibleAppearance();
-    const hasReplyEffects = profile?.effectSource || profile?.animations?.assistantMessage;
-    const prefs = hasReplyEffects && readThemeEffectsPreferences();
-    const effects = prefs && prefs.effectsEnabled && prefs.intensity &&
+    const prefs = profile?.effectSource && readThemeEffectsPreferences();
+    const decorate = prefs && prefs.effectsEnabled && prefs.intensity &&
       !document.defaultView?.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const decorate = effects && profile?.effectSource;
+    // Reasoning and tool calls can create the row long before any answer is rendered.
+    if (starting) {
+      const answer = decorate && arrivalTarget(streamingId, scope)?.querySelector<HTMLElement>('[data-answer-bubble]');
+      if (!decorate || (answer && answer.querySelector('[data-assistant-answer]')?.textContent?.trim())) {
+        startedStream.current = streamingId;
+        if (answer) notifyArrival(answer, 'assistant', 'streamStart');
+      }
+      if (messages.length <= count) return;
+    }
     const tail = count ? messages.findIndex(row => row.id === old.messages[count - 1].id) : -1;
     // A completed stream normally replaces its temporary row, keeping the count unchanged.
     const start = tail < 0 ? count : tail + 1;
     const appended = messages.slice(start);
-    const last = messages.at(-1);
     const completed = completing && last?.role === 'assistant' && last.id > 0 &&
       !old.messages.some(row => row.id === last.id) ? last : undefined;
     // Saving a streamed answer is not a second entrance. Keep the bubble untouched.
-    if (completed && effects && profile) {
+    if (completed && profile && (decorate || profile.animations?.assistantMessage)) {
       const answer = arrivalTarget(completed.id, scope)?.querySelector<HTMLElement>('[data-answer-bubble]');
       const spec = profile.animations?.assistantMessage;
-      if (answer && spec) burst(answer, spec, profile, prefs.intensity);
-      if (answer && decorate) notifyArrival(answer, 'assistant', true, undefined, spec);
+      if (answer && spec) animateMessageArrival(answer, undefined, 'assistant', profile);
+      if (answer && decorate) notifyArrival(answer, 'assistant', 'complete', undefined, spec);
     }
     for (const row of appended) {
       const { id, role } = row;
-      if (row === completed || (id === streamingId && hasReplyEffects)) continue;
+      if (row === completed || id === streamingId) continue;
       const element = arrivalTarget(id, scope);
       if (!element) continue;
       const source = origin.current;
@@ -207,9 +217,9 @@ export function useMessageArrival(
         flight.current = decorate && spec ? undefined : animateSend(element, source, scrollRef.current);
       }
       const animation = (source?.id === id ? flight.current : undefined) ?? animateMessageArrival(element, undefined, role);
-      if (id < 0 && animation) pending.current.set(id, animation);
-      if (decorate && id !== streamingId && (role === 'user' || role === 'assistant')) {
-        notifyArrival(element, role, false, animation);
+      if (id < 0 && animation && role !== 'assistant') pending.current.set(id, animation);
+      if (decorate && (role === 'user' || role === 'assistant')) {
+        notifyArrival(element, role, 'arrival', animation, spec);
       }
     }
   }, [messages, chatId, ready, scrollRef, streamingId, document]);

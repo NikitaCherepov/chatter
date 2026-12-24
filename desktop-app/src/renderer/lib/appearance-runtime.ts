@@ -167,7 +167,8 @@ export function animateMessageArrival(
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const spec = role === 'user' ? profile?.animations?.userMessage :
     role === 'assistant' ? profile?.animations?.assistantMessage : undefined;
-  if (spec && profile) return themedArrival(element, profile, spec);
+  if (spec && profile && role) return themedArrival(element, profile, spec, role);
+  if (role === 'assistant') return;
   if (motion.preset === 'none' || !motion.duration) return;
   const { distance, scale } = appearanceMotionValues(motion);
   const transform =

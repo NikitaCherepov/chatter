@@ -46,7 +46,7 @@ ${WORKSPACE_FILES}
 
 Keep background as the shared default. Optionally copy the entire background object to backgroundLight or backgroundDark (or both) and edit those independently. For example, use a daytime WebM and a different MP4 at night. Only the active wallpaper plays. The combined ZIP must fit 256 MiB.
 
-For leaves, vines, snow, parallax, glowing lights or custom message reveals use native effects. See docs/native-effects.md for complete examples, controls and limits. Use effects for layers and animations.userMessage or animations.assistantMessage for arrivals. Respect the user's motion settings.
+For leaves, vines, snow, parallax, glowing lights or custom message reveals use native effects. See docs/native-effects.md for examples and limits. Use effects for layers, animations.userMessage for the outgoing reveal and animations.assistantMessage for particles after a reply. Keep the reply visible as it grows. Respect the user's motion settings.
 
 ## Portable fonts
 
@@ -65,7 +65,8 @@ Export Background for drawing behind the chat, Foreground (or default) for drawi
 - WindowOverlay has sidebar, sidebar-title, new-chat, chat-search, folder, chat-item, tools-panel, tool-button, chat-header, header-title, settings, settings-header, settings-nav and settings-item. Check anchor.active for the selected chat, open tool or current settings item and anchor.expanded for folders and panels. No names or chat IDs are exposed. Scroll or resize can remove anchors. Dialogs cover this layer. Message events and useScroll are per conversation only.
 - Export SettingsOverlay to decorate the settings dialog and its surroundings after it opens. The layer spans the app window. Use useAnchors('settings')[0]?.rect for the dialog bounds. Anchor rects, cursor and usePointer events share the layer's top-left origin. Other anchors include settings-header, settings-title, settings-nav, settings-group, settings-item (active for the selected item) and settings-content. No values, labels or field contents. Leave room for the title, close button and assistant on the left. Drawing passes clicks through. Allow for narrow margins on small windows.
 - usePointer(e => {...}) reports type down/up/click/move/leave, x, y, button, vx and vy (CSS px/s). For click-only ripples check e.type === 'click' && e.button === 0. e.anchor on a press or click identifies the nearest supported part. useScroll(({top,delta}) => {...}) reports conversation scroll in CSS pixels. Call hooks at component top level.
-- useMessageEvents(({type,role,anchor,duration,delay}) => {...}) runs once per new visible message. Streamed replies emit complete when saved and keep their text and background visible. Other new messages emit arrival. No replay for old history. Times are milliseconds. Use useArrival(({role,anchor,progress}) => {...}) for coordinated drawing on each frame after delay through progress 1. Release temporary objects at 1. See docs/native-effects.md.
+- useMessageEvents(({type,role,anchor,duration,delay}) => {...}) reports visible events. Check type. A streamed reply can emit streamStart once on its first visible text (duration and delay are zero), then complete when saved. Other new messages emit arrival. Old history never replays. Times are milliseconds.
+- useArrival(({type,role,anchor,progress}) => {...}) draws only for arrival and complete, from the end of the delay through progress 1. Release temporary objects at 1. See docs/native-effects.md.
 - useCursor() returns {x,y} or null. useScene() subscribes to the whole scene. getScene() reads once. Fields are width, height, palette, mode, intensity (0..1), cursor, anchors, visible and reducedMotion.
 - useFrame((scene, dt) => { ... }) runs while visible. dt is seconds. For animation draw into a ref here instead of setting React state on every frame. Respect reducedMotion (draw a still frame) and intensity. The effects switch disables both layers.
 - For local images list paths in theme.json, e.g. "effectAssets":["assets/leaf.png"], then use asset("assets/leaf.png") as an image source. PNG, JPEG, WebP or GIF only.
@@ -253,7 +254,7 @@ On a wallpaper particle layer, set interaction to attract or repel. Particles dr
 
 ## Arrivals
 
-A per-role setting replaces motion for new messages of that role. An explicit userMessage animation in a theme with effects.tsx takes priority over the send flight while visual effects are enabled. Otherwise the user's flight preference takes priority. Use effect pixels/petals/glitch/ink/dust/scan/dissolve or combine components. duration 50..1600 ms, delay 0..800 ms. Optional keyframes names a definition in styles.css.
+Outgoing messages use animations.userMessage or fall back to motion. An explicit userMessage animation in a theme with effects.tsx takes priority over the send flight while visual effects are enabled. Otherwise the user's flight preference takes priority. Use effect pixels/petals/glitch/ink/dust/scan/dissolve or combine components. duration 50..1600 ms, delay 0..800 ms. Optional keyframes names a definition in styles.css.
 Optional mask types pixels, dissolve, ink, scan, image. Set image for an image mask (alpha channel), size 3..96 px for pixels, direction bottom-up/top-down/left-right/right-left for a sweep. Optional particles use kind/image, color, count, size, speed, opacity, wind, motion gather/scatter and delay in ms.
 
 ## Drawing with effects.tsx
@@ -273,7 +274,9 @@ Export Background and/or Foreground per chat, WindowOverlay once for the whole n
       return <svg width="100%" height="100%"><circle cx={x+width-10} cy={y+height/2} r={3} fill="gold"/></svg>;
     }
 
-For a pixel assembly use animations.userMessage with effect "pixels" in theme.json. Streamed replies skip masks and keyframes. Their completion can trigger particles and foreground decorations using the assistantMessage duration and delay. For example, draw butterflies around the reply with useArrival. Avoid covering controls or leaving particles on the text.
+For a pixel assembly use animations.userMessage with effect "pixels" in theme.json. Assistant text and its growing background stay visible. animations.assistantMessage supports particles, including presets "petals" and "dust", duration and delay. Legacy masks, reveal effects and keyframes on replies are ignored.
+
+For a streamed reply, listen for type === 'streamStart' in useMessageEvents to decorate the first visible words. Reasoning and tool calls alone do not trigger it. A brief introduction before a tool can be the first text. Later chunks do not restart the effect. Follow useAnchors('message-streaming') for live geometry. On save, useArrival receives type === 'complete' and can scatter butterflies around the finished reply. Handle completion independently because a fast reply can finish without a visible streaming frame. Avoid covering controls or leaving particles on the text.
 
 Example of a click and arrival layer without a permanent drawing loop
 
@@ -311,7 +314,7 @@ Example of a click and arrival layer without a permanent drawing loop
 
 Use local background-image with background-size cover/contain/auto/100% 100%, background-position keywords and background-repeat repeat/no-repeat/repeat-x/repeat-y. backdrop-filter accepts blur(0px) through blur(32px) or none.
 Decorative ::before and ::after work on .message-assistant, .message-user, .composer, .sidebar, .chat-header, .new-chat, .avatar, .tool-call, .tools-panel, .settings-header, .settings-nav and .settings-item. They are absolute, empty and ignore clicks. Width and height up to 256px, top/right/bottom/left -48..96px.
-Use up to 16 @keyframes definitions, each with 2..24 increasing integer percentages (from and to allowed). Supported paint properties are color, background-color, border-color, box-shadow, text-shadow. For decorations and message arrivals also use opacity 0..1 and transform with translateX/translateY up to ±32px, rotate in degrees or scale 0.5..1.5. CSS animation syntax is name duration [easing] [infinite or 1..9] [alternate], 150ms..60s. No arbitrary CSS or JavaScript.
+Use up to 16 @keyframes definitions, each with 2..24 increasing integer percentages (from and to allowed). Supported paint properties are color, background-color, border-color, box-shadow, text-shadow. For decorations and outgoing message arrivals also use opacity 0..1 and transform with translateX/translateY up to ±32px, rotate in degrees or scale 0.5..1.5. CSS animation syntax is name duration [easing] [infinite or 1..9] [alternate], 150ms..60s. No arbitrary CSS or JavaScript.
 `,
   'shells.md': [SHELL_START, SHELL_SHORTCUTS, REUSE_GUIDE, SHELL_INDEX, SHELL_LIMITS].join('\n\n'),
   'packages.md': THEME_PACKAGES_GUIDE,
