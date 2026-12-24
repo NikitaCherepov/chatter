@@ -56,6 +56,7 @@ export function ModelSettingsPopover({ label, className, children }: {
   return (
     <div ref={rootRef} className={`${s.root} ${className || ''}`}>
       <button ref={triggerRef} type="button" className={s.trigger} title={label}
+        data-appearance-part="model-select" data-effect-expanded={open}
         aria-expanded={open} onClick={() => setOpen(value => !value)}
         onKeyDown={event => {
           if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;

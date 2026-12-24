@@ -9,7 +9,8 @@ export const APPEARANCE_FONTS = [
 ];
 export const APPEARANCE_PARTS = [
   'sidebar', 'sidebar-title', 'new-chat', 'chat-search', 'folder', 'chat-item', 'chat-title', 'chat-time',
-  'chat-header', 'header-title', 'tools-panel', 'tool-button', 'wallpaper',
+  'chat-header', 'header-title', 'model-select', 'context-usage', 'cache-track', 'cache-fill',
+  'tools-panel', 'tool-button', 'wallpaper',
   'avatar', 'message-name', 'message-time', 'message-user', 'message-assistant', 'message-link', 'code-block',
   'reasoning', 'work-log', 'work-log-error', 'message-streaming', 'tool-call',
   'composer', 'composer-input', 'send-button',
@@ -82,7 +83,7 @@ export function appearanceFontFamily(name: string, fonts?: Record<string, string
 
 
 const decorativeParts = new Set(['message-assistant','message-user','composer','chat-header','sidebar','new-chat','tool-call','avatar',
-  'tools-panel', 'settings-header', 'settings-nav', 'settings-item']);
+  'reasoning', 'work-log', 'model-select', 'context-usage', 'tools-panel', 'settings-header', 'settings-nav', 'settings-item']);
 function transform(value: string) {
   const functions = split(value, ' ');
   return functions.length <= 4 && functions.every(fn => {
@@ -154,7 +155,7 @@ function allowed(key: string, value: string, part: string, fonts: string[]) {
   }
   if (key === 'border-radius' || key === 'padding') {
     const sizes = value.split(' ');
-    if (key === 'padding') return ['message-user', 'message-assistant', 'message-streaming', 'composer'].includes(part)
+    if (key === 'padding') return ['message-user', 'message-assistant', 'message-streaming', 'composer', 'reasoning', 'work-log'].includes(part)
       && sizes.length <= 4 && sizes.every(s => pixels(s, 0, 28));
     return sizes.length <= 4 && sizes.every(s => pixels(s, 0, 9999) || /^\d{1,2}%$/.test(s));
   }

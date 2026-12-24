@@ -20,11 +20,12 @@ export const MESSAGE_EFFECT = 'chatter-message-effect';
 export type EffectOverlay = 'WindowOverlay' | 'SettingsOverlay';
 const settingsSelector = ['settings', 'settings-header', 'settings-title', 'settings-nav', 'settings-group', 'settings-item', 'settings-content']
   .map(part => '[data-appearance-part="' + part + '"]').join(',');
+const headerParts = ['chat-header', 'header-title', 'model-select', 'context-usage', 'cache-track', 'cache-fill'];
 const windowSelector = ['sidebar', 'sidebar-title', 'new-chat', 'chat-search', 'folder', 'chat-item',
-  'chat-header', 'header-title', 'tools-panel', 'tool-button', 'settings', 'settings-nav', 'settings-header', 'settings-item']
+  ...headerParts, 'tools-panel', 'tool-button', 'settings', 'settings-nav', 'settings-header', 'settings-item']
   .map(part => '[data-appearance-part="' + part + '"]').join(',');
 const chatSelector = ['message-user', 'message-assistant', 'message-streaming', 'composer', 'send-button',
-  'message-name', 'reasoning', 'work-log', 'tool-call', 'chat-header', 'header-title']
+  'message-name', 'reasoning', 'work-log', 'tool-call', ...headerParts]
   .map(part => '[data-appearance-part="' + part + '"]').concat('[data-message-avatar]', '[data-effect-image]',
     '[data-assistant-answer] img', '[data-chat-messages]', '[data-chat-composer-dock]').join(',');
 

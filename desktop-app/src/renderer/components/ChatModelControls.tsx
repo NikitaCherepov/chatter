@@ -99,6 +99,7 @@ export const ChatContextUsage = memo(function ChatContextUsage({
   return (
     <div
       className={s.contextTokensCompact}
+      data-appearance-part="context-usage"
       title={
         !contextTokens
           ? undefined
@@ -130,13 +131,14 @@ export const ChatContextUsage = memo(function ChatContextUsage({
         <span>{t('chat.context.cache')}</span>
         <span
           className={s.contextCacheTrack}
+          data-appearance-part="cache-track"
           role="progressbar"
           aria-label={t('chat.context.cache')}
           aria-valuemin={0}
           aria-valuemax={100}
           aria-valuenow={cachePercent ?? undefined}
         >
-          <span style={{ width: `${cachePercent ?? 0}%` }} />
+          <span data-appearance-part="cache-fill" style={{ width: `${cachePercent ?? 0}%` }} />
         </span>
         <span className={s.contextCachePercent}>{cachePercent ?? '—'}%</span>
       </span>

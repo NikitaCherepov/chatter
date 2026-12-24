@@ -81,7 +81,12 @@ try {
   const dual = { ...city, id: 'dual', backgroundLight: city.background, backgroundDark: night,
     effects: [{ type: 'particles', kind: 'petals', count: 40, interaction: 'attract',
       strength: .8, radius: 180, inertia: .85, damping: .96, returnSpeed: .15 }],
-    styles: '@keyframes bloom {from{opacity:0}to{opacity:1}} .message-assistant::after {animation:bloom 5s infinite}',
+    styles: `@keyframes bloom {from{opacity:0}to{opacity:1}}
+      .message-assistant::after {animation:bloom 5s infinite}
+      .reasoning, .work-log {padding: 4px 8px}
+      .reasoning::before, .work-log::after, .model-select::after, .context-usage::before {width: 12px; height: 12px}
+      .cache-track {background: #253044}
+      .cache-fill {background: #70bdff}`,
     animations: { assistantMessage: { keyframes: 'bloom', mask: { type: 'pixels' } } } };
   const summary = cssStore.save(dual, false).workspace.profiles.find((item: any) => item.id === dual.id);
   assert.equal(summary.videoBytes, videoBytes.length + secondVideo.length);
@@ -90,6 +95,7 @@ try {
   const importedDual = cssStore.importBundle(dualBundle);
   assert.deepEqual(importedDual.backgroundDark, night);
   assert.deepEqual(importedDual.effects, dual.effects);
+  assert.equal(importedDual.styles, dual.styles);
   assert.throws(() => parseAppearanceProfile({ ...dual, effects: [{ ...dual.effects[0], radius: -1 }] }),
     (error: any) => error.diagnostics?.[0]?.path === 'effects[0].radius');
   assert.throws(() => parseAppearanceProfile({ ...dual, effects: [{ type: 'particles', count: 9000 }] }));

@@ -1,5 +1,12 @@
 @use '../styles/motion';
-.workLog { margin: 0; min-width: 0; color: var(--text-muted); font-size: calc(12px * var(--appearance-ui-scale, 1)); }
+.workLog {
+  margin: 0;
+  width: fit-content;
+  max-width: 100%;
+  min-width: 0;
+  color: var(--text-muted);
+  font-size: calc(12px * var(--appearance-ui-scale, 1));
+}
 .workLog > details > summary {
   display: flex; width: fit-content; align-items: center; gap: calc(6px * var(--appearance-density, 1)); padding: 0; cursor: pointer; list-style: none;
   &::-webkit-details-marker { display: none; }

@@ -1,5 +1,13 @@
 @use '../styles/motion';
-.reasoning { display: flex; flex-direction: column; min-width: 0; color: var(--text-muted); font-size: calc(12px * var(--appearance-ui-scale, 1)); }
+.reasoning {
+  display: flex;
+  flex-direction: column;
+  width: fit-content;
+  max-width: 100%;
+  min-width: 0;
+  color: var(--text-muted);
+  font-size: calc(12px * var(--appearance-ui-scale, 1));
+}
 .toggle { display: flex; align-items: center; gap: calc(6px * var(--appearance-density, 1)); padding: 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; text-align: left;
   &:hover { color: var(--text-body); }
   svg { flex-shrink: 0; transition: transform .15s; }

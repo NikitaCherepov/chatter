@@ -272,11 +272,13 @@ function AnswerSample({phase}){
  ${answerState}
  return <div className={s.layout+" "+s.messages} data-chat-view data-layout-messages="bubbles" data-answer-sample
    style={{position:'absolute',top:90,left:'25%',right:0,width:'75%',height:'auto',padding:20,zIndex:95}}>
-  <div className={s.messageGroupAssistant}>
+  <div className={s.messageGroup+" "+s.messageGroupAssistant}>
+   <div className={s.messageColumn}>
    {isStreamingReasoning&&<ReasoningDisclosure content={reasoning} streaming open={reasoningOpen} onToggle={()=>setReasoningOpen(!reasoningOpen)}/>}
    <WorkLog messages={workContent.messages} generating={isGenerating} answering={hasAnswerBody}
     calls={phase==='reasoning'?[]:[{id:'sample',name:'read_file',arguments:{path:'demo.ts'},result_preview:'Saved result'}]}/>
    ${answerBubble}
+   </div>
   </div>
  </div>;
 }
@@ -1108,10 +1110,13 @@ app.whenReady().then(async()=>{
  assert.equal(await js('Boolean('+answerSample+'.querySelector("[data-answer-bubble]"))'),false);
  const reasoningToggle=answerSample+'.querySelector("[data-reasoning-toggle]")';
  const reasoningPanel=reasoningToggle+'.nextElementSibling.firstElementChild';
+ const compactBlock=(element)=>js('((e)=>e.offsetWidth>0 && e.offsetWidth<e.parentElement.clientWidth)('+element+')');
+ assert.ok(await compactBlock(reasoningToggle+'.parentElement'), 'collapsed reasoning fits the toggle');
  await js(reasoningToggle+'.click()');
  await until(reasoningToggle+'.ariaExpanded==="true"');
  await until('!!'+answerSample+'.querySelector("[data-appearance-part=reasoning] p")');
  assert.equal(await ink('[data-appearance-part=reasoning] p'),'rgb(18, 52, 86)');
+ assert.ok(await compactBlock(reasoningToggle+'.parentElement'), 'short reasoning fits its content');
  await previewChat(chatStyles+' .reasoning {color:#eeeeff} .work-log {color:#ddeeff} .message-streaming {color:#ffeecc} .message-assistant {padding:12px 16px; border-radius:21px}');
  assert.equal(await ink('[data-appearance-part=reasoning] p'),'rgb(238, 238, 255)');
  for(let i=0;i<5;i++){
@@ -1131,6 +1136,7 @@ app.whenReady().then(async()=>{
  assert.equal(await js(reasoningPanel+'.scrollTop'),0);
  await js(reasoningToggle+'.click()');
  await until('!'+reasoningToggle+'.nextElementSibling');
+ assert.ok(await compactBlock(reasoningToggle+'.parentElement'), 'closing long reasoning releases its width');
  console.log('PASS: long reasoning follows new blocks, pauses while reading and releases hidden content');
  const log=answerSample+'.querySelector("[data-work-log]")';
  await js('window.setAnswerSample("work")');
@@ -1138,8 +1144,10 @@ app.whenReady().then(async()=>{
  await js('window.setAnswerSample("draft")');
  await until('Boolean('+answerSample+'.querySelector("[data-answer-bubble]"))');
  await until('!!'+log+'.querySelector("details:not([open])")');
+ assert.ok(await compactBlock(log), 'collapsed work log fits its summary');
  await js(log+'.querySelector("summary").click()');
  await until('!!'+log+'.querySelector("details details")');
+ assert.ok(await compactBlock(log), 'a single short tool call keeps the work log compact');
  assert.equal(await js(answerSample+'.querySelector("[data-work-log]").textContent.includes("Partial answer")'),false);
  assert.ok(await js('(window.liveAnswer='+answerSample+'.querySelector("[data-answer-bubble]")).textContent.includes("Partial answer")'));
  const compactAnswer=()=>js('window.liveAnswer.offsetWidth < window.liveAnswer.parentElement.clientWidth');
