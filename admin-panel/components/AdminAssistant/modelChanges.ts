@@ -1,11 +1,16 @@
-import type { ManualModelConfig, ProviderModelConfig, Settings } from '../../lib/types';
+import type { BillingDraft, ManualModelConfig, ProviderModelConfig, Settings } from '../../lib/types';
 
 type ModelGroup = keyof typeof groups;
 
 export type AssistantChange = {
   group: ModelGroup;
   id: string;
-  action: 'pause' | 'resume' | 'copy' | 'move' | 'set_key';
+  action: 'pause' | 'resume' | 'copy' | 'move' | 'set_key' | 'create' | 'update';
+  fields?: Partial<Pick<ProviderModelConfig, 'model' | 'name' | 'uniqueId' | 'baseUrl' | 'description' |
+    'supportsVision' | 'supportsTools' | 'accessMode' | 'allowedUserIds' | 'paused' | 'apiKeyId'>>;
+  endpointId?: string;
+  endpointGroup?: ModelGroup;
+  billing?: BillingDraft;
   to?: ModelGroup;
   position?: number;
   apiKeyId?: number;
@@ -26,6 +31,9 @@ type PreviewEntry = {
   keyName?: string;
   cardPosition?: number;
   replacedModel?: string;
+  billingId?: string;
+  sharedGroups?: ModelGroup[];
+  details?: { field: string; before?: string; after: string }[];
 };
 
 const groups = {
@@ -63,11 +71,25 @@ function modelProvider(model: ModelCard, providers?: Record<string, string>) {
 }
 
 export function assistantCards(settings: Settings, providers?: Record<string, string>) {
+  const pending = new Map(settings.billingDrafts?.map(d => [d.uniqueId, d.patch]));
+  const endpoints = new Map<string, number>();
+  function endpoint(url: string) {
+    if (!endpoints.has(url)) endpoints.set(url, endpoints.size + 1);
+    return endpoints.get(url);
+  }
   return (Object.entries(modelGroups(settings)) as [ModelGroup, ModelCard[]][]).flatMap(
     ([group, models]) => models.filter((model) => group !== 'vision' || model.model.trim()).map((model) => ({
       group,
       id: model.id,
       ...modelLabel(model),
+      uniqueId: model.uniqueId,
+      endpoint: endpoint(model.baseUrl),
+      description: model.description,
+      accessMode: model.accessMode ?? (model.adminOnly ? 'admins' : 'all'),
+      allowedUserIds: model.allowedUserIds,
+      supportsVision: Boolean(model.supportsVision),
+      supportsTools: model.supportsTools !== false,
+      pending: pending.get(model.uniqueId ?? ''),
       provider: modelProvider(model, providers),
       apiKeyId: model.apiKeyId ?? null,
       paused: Boolean(model.paused),
@@ -87,7 +109,9 @@ export function planModelChanges(
   const cards = { ...original };
   const updates: Partial<Settings> = {};
   const entries = new Map<string, PreviewEntry>();
-  const checks: unknown[] = [];
+  const checks: unknown[] = [settings.billingDrafts];
+  const drafts = new Map(settings.billingDrafts?.map(d => [d.uniqueId, d]));
+  const display = (value: unknown) => Array.isArray(value) ? value.join(', ') : String(value ?? '—');
 
   function update(group: ModelGroup, models: ModelCard[]) {
     cards[group] = models;
@@ -98,7 +122,18 @@ export function planModelChanges(
 
   function record(group: ModelGroup, model: ModelCard, change: Partial<PreviewEntry> & { action: AssistantChange['action'] }) {
     const field = change.action === 'pause' || change.action === 'resume' ? 'paused' : change.action;
-    entries.set(JSON.stringify([group, model.id, field, change.to]), {
+    const key = JSON.stringify([group, model.id, field, change.to]);
+    const prior = entries.get(key);
+    if (prior?.details && change.details) {
+      const byField = new Map(prior.details.map(detail => [detail.field, detail]));
+      for (const detail of change.details) {
+        const first = byField.get(detail.field);
+        byField.set(detail.field, first ? { ...detail, before: first.before } : detail);
+      }
+      change.details = [...byField.values()].filter(d => d.before !== d.after);
+      change.billingId ??= prior.billingId;
+    }
+    entries.set(key, {
       ...modelLabel(model), provider: modelProvider(model, providers), group, id: model.id, ...change,
     });
   }
@@ -109,8 +144,10 @@ export function planModelChanges(
     const models = cards[group];
     const index = models.findIndex((model) => model.id === change.id);
     const model = models[index];
-    if (!model?.model.trim()) return null;
-    checks.push([group, model.id, model.uniqueId, model.baseUrl, model.auth]);
+    if (action !== 'create') {
+      if (!model || (!model.model.trim() && action !== 'update')) return null;
+      checks.push([group, model.id, model.uniqueId, model.baseUrl, model.auth]);
+    }
 
     switch (action) {
       case 'pause':
@@ -122,34 +159,77 @@ export function planModelChanges(
         record(group, model, { action });
         break;
       }
+      case 'create':
+      case 'update':
       case 'copy': {
-        const to = change.to;
-        if (!to || !Object.hasOwn(groups, to) || to === group) return null;
+        const to = action === 'update' ? group : change.to;
+        if (!to || !Object.hasOwn(groups, to) || (action === 'copy' && to === group)) return null;
         const target = cards[to];
+        const fields = { ...change.fields };
+        if (change.endpointGroup) {
+          const endpoint = original[change.endpointGroup].find(c => c.id === change.endpointId);
+          if (!endpoint || endpoint.auth === 'chatgpt') return null;
+          fields.baseUrl = endpoint.baseUrl;
+        }
+        const billingId = change.billing?.uniqueId;
+        const next: ModelCard = action === 'create'
+          ? { id: newId?.() ?? `assistant-new-${step}`, baseUrl: '', model: '', apiKey: '', hasApiKey: false, supportsTools: true, ...fields }
+          : { ...model, ...fields };
+        if (action === 'copy') next.id = newId?.() ?? `assistant-copy-${step}`;
+        if (next.accessMode === 'selected' && !next.allowedUserIds?.length && fields.accessMode) return null;
+        if (!next.model.trim() || !modelHost(next.baseUrl)) return null;
+        if (fields.accessMode) next.adminOnly = fields.accessMode === 'admins';
+        const key = keys.find(k => k.id === fields.apiKeyId);
+        if (fields.apiKeyId !== undefined || action === 'create') {
+          if (!key || next.auth === 'chatgpt' || (action === 'update' && model.apiKey?.trim())) return null;
+          next.apiKey = '';
+          next.hasApiKey = true;
+        }
+        const details: PreviewEntry['details'] = [];
+        const before = action === 'create' ? undefined : model;
+        checks.push(before, next.baseUrl, key?.name);
+        for (const [field, value] of Object.entries(fields)) {
+          const old = before?.[field as keyof ModelCard];
+          if (before && JSON.stringify(old) === JSON.stringify(value)) continue;
+          details.push({ field, before: before && (field === 'baseUrl' ? modelHost(before.baseUrl) : display(old)),
+            after: field === 'apiKeyId' ? `${key?.name} (#${value})` : field === 'baseUrl' && change.endpointId ? modelHost(next.baseUrl) : display(value) });
+        }
+        if (change.billing) {
+          const { uniqueId, patch, before: saved } = change.billing;
+          if (!uniqueId || uniqueId !== next.uniqueId) return null;
+          const previous = drafts.get(uniqueId);
+          if (previous && JSON.stringify(previous.before) !== JSON.stringify(saved)) return null;
+          const existing = { ...saved, ...previous?.patch };
+          for (const [field, value] of Object.entries(patch)) {
+            const old = existing[field as keyof typeof existing];
+            if (old !== value) details.push({ field, before: display(old), after: display(value) });
+          }
+          if (Object.entries(patch).some(([field, value]) => existing[field as keyof typeof existing] !== value)) {
+            drafts.set(uniqueId, { uniqueId, before: saved, patch: { ...previous?.patch, ...patch } });
+            updates.billingDrafts = [...drafts.values()];
+          }
+        }
+        if (action === 'update') {
+          if (!details.length) break;
+          update(to, target.map(m => m === model ? next : m));
+          record(to, next, { action, billingId, details });
+          break;
+        }
         const position = change.position ?? (to === 'vision' ? 1 : target.length + 1);
         if (to === 'vision' && (position !== 1 || target[0].id !== original.vision[0].id)) return null;
         if (!Number.isInteger(position) || position < 1 || position > target.length + 1 || target.length >= 200) return null;
-        if (target.some((card) =>
-          (model.uniqueId && card.uniqueId === model.uniqueId) ||
-          (card.model === model.model && card.baseUrl === model.baseUrl && card.auth === model.auth)
-        )) return null;
-        checks.push({ ...model, coefficient: undefined }, to === 'vision' ? target[0] : target.map((card) => card.id));
-        const copy = { ...model, id: newId?.() ?? `assistant-copy-${step}` };
-        if (to === 'vision') {
-          update(to, [copy]);
-          record(to, copy, { action, to, replacedModel: target[0].model });
-          break;
-        }
+        if (to !== 'vision' && target.some(c => c.model === next.model && c.baseUrl === next.baseUrl && c.auth === next.auth)) return null;
+        checks.push(to === 'vision' ? target[0] : target.map(c => c.id));
         if (to === 'manual') {
-          copy.name ||= copy.model;
-          copy.description ??= '';
-          copy.uniqueId ||= copy.id;
-          copy.supportsVision ??= false;
-          copy.supportsTools ??= true;
-          copy.adminOnly ??= copy.accessMode === 'admins';
+          next.name ||= next.model;
+          next.description ??= '';
+          next.uniqueId ||= next.id;
+          next.supportsVision ??= false;
+          next.supportsTools ??= true;
+          next.adminOnly ??= next.accessMode === 'admins';
         }
-        update(to, [...target.slice(0, position - 1), copy, ...target.slice(position - 1)]);
-        record(to, copy, { action, to });
+        update(to, to === 'vision' ? [next] : [...target.slice(0, position - 1), next, ...target.slice(position - 1)]);
+        record(to, next, { action, to, billingId, details, replacedModel: to === 'vision' ? target[0].model : undefined });
         break;
       }
       case 'move': {
@@ -188,6 +268,19 @@ export function planModelChanges(
     }
   }
 
+  const identities = new Map<string, ModelCard>();
+  for (const models of Object.values(cards)) {
+    const seen = new Set<string>();
+    for (const card of models) {
+      if (!card.uniqueId || !card.model) continue;
+      const linked = identities.get(card.uniqueId);
+      if (seen.has(card.uniqueId) || (linked && (linked.model !== card.model ||
+        linked.baseUrl !== card.baseUrl || linked.apiKeyId !== card.apiKeyId))) return null;
+      identities.set(card.uniqueId, card);
+      seen.add(card.uniqueId);
+    }
+  }
+  if ([...drafts.keys()].some(id => !identities.has(id))) return null;
   const items = [...entries.values()].flatMap((item) => {
     const models = cards[item.group];
     const originalModels = original[item.group];
@@ -195,12 +288,16 @@ export function planModelChanges(
     const beforeIndex = originalModels.findIndex((model) => model.id === item.id);
     const before = originalModels[beforeIndex];
     const after = models[index];
-    if (!after) return []; // A later Vision replacement supersedes edits to the old card.
+    if (!after || (item.action === 'update' && !item.details?.length)) return []; // A later Vision replacement supersedes edits to the old card.
     if (item.action === 'move' && originalModels[index]?.id === item.id) return [];
     if ((item.action === 'pause' || item.action === 'resume') && Boolean(before?.paused) === Boolean(after.paused)) return [];
     if (item.action === 'set_key' && before?.apiKeyId === after.apiKeyId && before?.apiKey === after.apiKey) return [];
     const entry = { ...item, cardPosition: beforeIndex >= 0 ? beforeIndex + 1 : index + 1 };
-    if (item.action === 'copy' || item.action === 'move') entry.position = index + 1;
+    if (item.billingId) {
+      entry.sharedGroups = (Object.keys(groups) as ModelGroup[]).filter(g =>
+        cards[g].some(c => c.model && c.uniqueId === item.billingId));
+    }
+    if (item.action === 'create' || item.action === 'copy' || item.action === 'move') entry.position = index + 1;
     return [entry];
   });
   const count = new Set(items.map(({ group, id }) => JSON.stringify([group, id]))).size;

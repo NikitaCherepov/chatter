@@ -210,7 +210,7 @@ export function StoragePage() {
           <Card title={t('storage.configuration')}>
             <div className={styles.storage__fields}>
               {(Object.keys(bounds) as (keyof Config)[]).map((key) => (
-                <div key={key} className={styles.storage__field}>
+                <div key={key} data-admin-field={key} className={styles.storage__field}>
                   <SizeChoice
                     key={data.config[key]}
                     label={t('storage.' + key)}

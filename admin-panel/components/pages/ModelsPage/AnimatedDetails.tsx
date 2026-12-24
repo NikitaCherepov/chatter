@@ -9,13 +9,16 @@ const ANIMATION_MS = 220;
 export function AnimatedDetails({
   open,
   onToggle,
-  className,
+  className, section, cardId, group,
   summary,
   children,
 }: {
   open: boolean;
   onToggle: (nextOpen: boolean) => void;
   className: string;
+  section?: string;
+  cardId?: string;
+  group?: string;
   summary: ReactNode;
   children: ReactNode;
 }) {
@@ -36,7 +39,7 @@ export function AnimatedDetails({
   }, [open]);
 
   return (
-    <details open className={`${className} ${open ? styles.detailsOpen : ''}`}>
+    <details open data-model-section={section} data-model-card={cardId} data-model-group={group} data-expanded={open} data-settled={settled} className={`${className} ${open ? styles.detailsOpen : ''}`}>
       <summary
         onClick={(event) => {
           if (event.target instanceof Element && event.target.closest('button')) return;

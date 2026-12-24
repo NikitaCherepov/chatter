@@ -8,12 +8,13 @@ import { Icon } from '../icons/icons';
 import { Select } from '../ui/Select/Select';
 import { Textarea } from '../ui/Textarea/Textarea';
 import { assistantCards, planModelChanges, type AssistantChange, type AssistantKey } from './modelChanges';
+import { fieldDocs, fieldLabel, fieldValue, revealField } from './fields';
 import styles from './AdminAssistant.module.css';
 
 type Section = { id: AdminSection; title: string; detail?: string };
 type Message = { role: 'assistant' | 'user'; text: string };
 type Options = { models: { id: string; name: string }[]; keys: AssistantKey[]; providers?: Record<string, string> };
-type Reply = { text: string; target?: { section: string }; changes?: AssistantChange[] };
+type Reply = { text: string; target?: { section: string; key?: string; ref?: number }; changes?: AssistantChange[] };
 type Proposal = {
   changes: AssistantChange[];
   preview: NonNullable<ReturnType<typeof planModelChanges>>;
@@ -53,8 +54,11 @@ export function AdminAssistant({ section, sections, settings, saving, triggerCla
   const [pendingText, setPendingText] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [fieldLink, setFieldLink] = useState<{ section: string; key: string; card?: { group: string; id: string } }>();
   const [proposal, setProposal] = useState<Proposal>();
   const [checking, setChecking] = useState(false);
+  const reveal = useRef<() => void>();
+  useEffect(() => () => reveal.current?.(), []);
   const trigger = useRef<HTMLButtonElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
   const transcript = useRef<HTMLDivElement>(null);
@@ -118,12 +122,14 @@ export function AdminAssistant({ section, sections, settings, saving, triggerCla
     replyRequest.current = request;
     setPendingText(text);
     setNotice('');
+    setFieldLink(undefined);
     setError('');
     const userMessage: Message = { role: 'user', text };
     const context = [...messages, userMessage].slice(-12)
       .map(message => ({ ...message, text: message.text.slice(0, maxMessage) }));
 
     try {
+      const cards = assistantCards(settings, options?.providers);
       const reply = await api<Reply>(endpoint, {
         method: 'POST',
         signal: request.signal,
@@ -132,7 +138,7 @@ export function AdminAssistant({ section, sections, settings, saving, triggerCla
           messages: context,
           current: section,
           sections,
-          cards: assistantCards(settings, options?.providers),
+          cards, entries: fieldDocs(t),
         }),
       });
       if (request.signal.aborted) return;
@@ -147,8 +153,15 @@ export function AdminAssistant({ section, sections, settings, saving, triggerCla
         else setError(t('assistant.invalidProposal'));
       } else {
         const target = sections.find(item => item.id === reply.target?.section);
-        if (target && latest.current.section !== target.id) {
-          latest.current.onNavigate(target.id);
+        if (target) {
+          if (latest.current.section !== target.id) latest.current.onNavigate(target.id);
+          const key = reply.target?.key;
+          if (key) {
+            reveal.current?.();
+            const card = target.id === 'models' ? cards[(reply.target?.ref ?? 1) - 1] : undefined;
+            setFieldLink({ section: target.id, key, card });
+            reveal.current = revealField(t, key, card);
+          }
           setNotice(t('assistant.openedSection', { section: target.title }));
         }
       }
@@ -169,7 +182,7 @@ export function AdminAssistant({ section, sections, settings, saving, triggerCla
     setChecking(true);
     setError('');
     try {
-      const fresh = proposal.changes.some(change => change.action === 'set_key')
+      const fresh = proposal.changes.some(change => change.action === 'set_key' || change.fields?.apiKeyId)
         ? await api<Options>(endpoint, { signal: request.signal })
         : options;
       if (request.signal.aborted) return;
@@ -182,7 +195,7 @@ export function AdminAssistant({ section, sections, settings, saving, triggerCla
         setError(t('assistant.stale'));
         return;
       }
-      const copyIds = proposal.changes.filter(change => change.action === 'copy')
+      const copyIds = proposal.changes.filter(change => change.action === 'copy' || change.action === 'create')
         .map(() => `model-${crypto.getRandomValues(new Uint32Array(4)).join('-')}`);
       latest.current.onInsert(currentSettings => {
         const stillCurrent = planModelChanges(currentSettings, proposal.changes, keys, undefined, providers);
@@ -281,11 +294,21 @@ export function AdminAssistant({ section, sections, settings, saving, triggerCla
                       <small>{[item.model !== item.name ? item.model : '', item.provider, item.host].filter(Boolean).join(' · ')}</small>
                       {item.to === 'vision' ? (
                         <span>{item.replacedModel || t('models.vision.fallbackModel')} → {item.model}</span>
+                      ) : item.action === 'update' ? null : item.action === 'create' ? (
+                        <span>{t('models.common.newModel')} · {item.position}</span>
                       ) : <span>{t(`assistant.actions.${item.action}`, {
                         group: item.to && t(`assistant.groups.${item.to}`),
                         position: item.position,
                         keyName: item.keyName,
                       })}</span>}
+                      {item.sharedGroups && item.sharedGroups.length > 1 && (
+                        <strong>{t('models.providerFields.quotaId')} · {item.billingId} ({item.sharedGroups.map(g => t('assistant.groups.' + g)).join(', ')})</strong>
+                      )}
+                      {item.details?.map(detail => (
+                        <span key={detail.field}>
+                          {fieldLabel(t, detail.field)} · {detail.before !== undefined && <>{fieldValue(t, detail.field, detail.before)} → </>}{fieldValue(t, detail.field, detail.after)}
+                        </span>
+                      ))}
                     </li>
                   ))}
                 </ul>
@@ -302,7 +325,16 @@ export function AdminAssistant({ section, sections, settings, saving, triggerCla
                 </div>
               </section>
             )}
-            {notice && <p className={styles.assistant__feedback} role="status">{notice}</p>}
+            {notice && <div className={styles.assistant__feedback} role="status">
+              {notice}
+              {fieldLink && section === fieldLink.section && (
+                <button type="button" className="buttonSecondary" onClick={() => {
+                  closePanel();
+                  reveal.current?.();
+                  reveal.current = revealField(t, fieldLink.key, fieldLink.card);
+                }}>{fieldLink.section === 'storage' ? t('storage.' + fieldLink.key) : fieldLabel(t, fieldLink.key)}</button>
+              )}
+            </div>}
             {error && <p className={styles.assistant__error} role="alert">{error}</p>}
           </div>
           <form className={styles.assistant__composer} onSubmit={send}>

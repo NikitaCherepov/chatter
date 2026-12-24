@@ -1,13 +1,10 @@
-import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ManualModelConfig } from '../../../lib/types';
-import { useModelCoefficients } from '../../../lib/useModelCoefficients';
 import { usePersistentOpenState } from '../../../lib/usePersistentOpenState';
-import { FormField } from '../../ui/FormField/FormField';
 import { AnimatedDetails } from './AnimatedDetails';
 import { ModelPauseSwitch } from './ModelPauseSwitch';
 import { DragGrip, ModelOverlaySummary, SortableModelsDnd } from './SortableModels';
-import { ModelCardOptions, modelBadges, ModelSummaryChips, ProviderModelFields, resolveProviderKind } from './ModelListEditor';
+import { type CoefficientManager, ModelCardOptions, modelBadges, ModelSummaryChips, ProviderModelFields, resolveProviderKind } from './ModelListEditor';
 import styles from './ModelsPage.module.css';
 
 const newManualModel = (): ManualModelConfig => {
@@ -30,40 +27,16 @@ const newManualModel = (): ManualModelConfig => {
 };
 
 export function ManualModelListEditor({
-  models,
+  models, coefficientManager,
   onChange,
 }: {
+  coefficientManager: CoefficientManager;
   models: ManualModelConfig[];
   onChange: (models: ManualModelConfig[]) => void;
 }) {
-  // Load coefficients once on first mount; inject server values into models
-  // that have NOT been locally edited since.
-  const {
-    getCoefficient,
-    saveCoefficient,
-    getOverride,
-    saveOverride,
-    state: coeffState,
-  } = useModelCoefficients();
+  const { getOverride } = coefficientManager;
   const { t } = useTranslation();
   const { isOpen, setOpen, setAll } = usePersistentOpenState('cards:manual');
-  // Billing-only manager for ProviderModelFields — manual editor handles coefficients separately.
-  const billingManager = { getOverride, saveOverride };
-  const hydratedRef = useRef(false);
-
-  useEffect(() => {
-    if (hydratedRef.current) return;
-    hydratedRef.current = true;
-    onChange(
-      models.map((model) => {
-        const fromServer = getCoefficient(model.uniqueId);
-        if (fromServer === undefined) return model;
-        return { ...model, coefficient: fromServer };
-      }),
-    );
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
   const update = (index: number, patch: Partial<ManualModelConfig>) => {
     onChange(
       models.map((model, itemIndex) => (itemIndex === index ? { ...model, ...patch } : model)),
@@ -119,7 +92,7 @@ export function ManualModelListEditor({
               {index > 0 && (
                 <span className={styles.nextLabel}>{t('models.common.nextModel')}</span>
               )}
-              <AnimatedDetails
+              <AnimatedDetails cardId={model.id} group="manual"
                 className={styles.modelCard}
                 open={isOpen(key, index === 0)}
                 onToggle={(next) => setOpen(key, next)}
@@ -136,18 +109,18 @@ export function ManualModelListEditor({
                     </span>
                     <ModelSummaryChips
                       providerKind={
-                        getOverride(model.uniqueId)?.providerKind ||
+                        getOverride?.(model.uniqueId)?.providerKind ||
                         resolveProviderKind(model.baseUrl)
                       }
                       prices={
-                        getOverride(model.uniqueId)
+                        getOverride?.(model.uniqueId)
                           ? {
-                              input: getOverride(model.uniqueId)?.inputPricePerMillion,
-                              output: getOverride(model.uniqueId)?.outputPricePerMillion,
+                              input: getOverride?.(model.uniqueId)?.inputPricePerMillion,
+                              output: getOverride?.(model.uniqueId)?.outputPricePerMillion,
                             }
                           : null
                       }
-                      coefficient={model.coefficient}
+                      coefficient={coefficientManager.get?.(model.uniqueId)}
                       badges={modelBadges(model, t)}
                     />
                     <ModelPauseSwitch model={model} onChange={(paused) => update(index, { paused })} />
@@ -158,29 +131,9 @@ export function ManualModelListEditor({
                   <ProviderModelFields
                     model={model}
                     onChange={(patch) => update(index, patch)}
-                    coefficientManager={billingManager}
+                    coefficientManager={coefficientManager}
                   />
                   <ModelCardOptions model={model} onChange={(p) => update(index, p)} manual />
-                  <FormField
-                    label={t('models.providerFields.coefficient')}
-                    hint={t('models.providerFields.coefficientHint')}
-                  >
-                    <input
-                      type="number"
-                      min={0}
-                      step={0.1}
-                      value={model.coefficient ?? 1}
-                      onChange={(event) => {
-                        const value = Number(event.target.value);
-                        update(index, {
-                          coefficient: Number.isFinite(value) && value >= 0 ? value : 1,
-                        });
-                      }}
-                      onBlur={(event) =>
-                        void saveCoefficient(model.uniqueId, Number(event.target.value))
-                      }
-                    />
-                  </FormField>
                   <div className={styles.modelActions}>
                     <button
                       className={styles.dangerButton}
@@ -203,7 +156,6 @@ export function ManualModelListEditor({
       >
         {t('models.manual.addModel')}
       </button>
-      {coeffState && <p className={styles.empty}>{coeffState}</p>}
     </div>
   );
 }

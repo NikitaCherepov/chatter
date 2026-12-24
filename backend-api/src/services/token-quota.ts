@@ -230,7 +230,8 @@ export const setModelProvider = (
     priceTier?: number | null;
     /** Maximum total context accepted by this model/provider endpoint. */
     contextLength?: number | null;
-  }
+  },
+  { deferRefresh = false } = {},
 ): void => {
   const now = getNowUnix();
   const existing = getModelOverride(modelId);
@@ -299,7 +300,7 @@ export const setModelProvider = (
     priceTier,
     contextLength
   );
-  refreshOverrideCache();
+  if (!deferRefresh) refreshOverrideCache();
 };
 
 /** Remove overrides for model_ids no longer in the catalog. */

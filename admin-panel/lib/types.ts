@@ -144,7 +144,11 @@ export type ImageGenerationSettings = {
   };
 };
 
+export type BillingPatch = Partial<ModelOverrideData> & { coefficient?: number };
+export type BillingDraft = { uniqueId: string; patch: BillingPatch; before: BillingPatch };
+
 export type Settings = {
+  billingDrafts?: BillingDraft[];
   telegramEnabled: boolean;
   telegramRichStreaming: boolean;
   notesEnabled: boolean;

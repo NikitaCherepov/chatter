@@ -1,6 +1,8 @@
 import crypto from 'node:crypto';
 import { db } from '../db.js';
 import { getEncryptionKey } from '../utils/encryption.js';
+import { applyBillingDrafts } from './model-draft.js';
+import { refreshOverrideCache } from './token-quota.js';
 import { getChatGptConnection } from './chatgpt-connections.js';
 
 export type ConfiguredModel = {
@@ -181,7 +183,7 @@ export function updateModelSettings(input: any): ModelSettings {
         supportsVision: Boolean(item.supportsVision), supportsTools: item.supportsTools !== false, ...access, ...availability };
     });
   };
-  return db.transaction(() => {
+  const saved = db.transaction(() => {
     const next = { ...current,
       proModels: validate(input.proModels ?? current.proModels, current.proModels, 'pro'),
       liteModels: validate(input.liteModels ?? current.liteModels, current.liteModels, 'lite'),
@@ -195,6 +197,9 @@ export function updateModelSettings(input: any): ModelSettings {
       byId.set(m.uniqueId, m);
     }
     store(next);
+    if (input.billingDrafts !== undefined) applyBillingDrafts(input.billingDrafts, new Set(byId.keys()));
     return next;
   })();
+  if (input.billingDrafts?.length) refreshOverrideCache();
+  return saved;
 }

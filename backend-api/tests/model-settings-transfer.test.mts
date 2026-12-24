@@ -123,5 +123,19 @@ try {
   assert.equal(transfer.importModelConfig({ ...exported, models: [{ ...sharedCard, roles: ['manual'], paused: true }] }).added, 1);
   assert.equal(settings.getModelSettings().manualModels.at(-1)?.paused, true);
   assert.equal(settings.getModelSettings().proModels[0].paused, undefined);
+  // A stale proposal must roll back both the model form and its shared pricing.
+  const { billingSnapshot } = await import('../src/services/model-draft.js');
+  const before = billingSnapshot('stable-one');
+  const draft = { uniqueId: 'stable-one', before, patch: { coefficient: 0.75, contextLength: 256000 } };
+  settings.updateModelSettings({ billingDrafts: [draft] });
+  assert.equal(getModelOverride('stable-one').context_length, 256000);
+  assert.equal(getModelOverride('stable-one').input_price_per_million, 0.9);
+  const saved = settings.getModelSettings();
+  assert.throws(() => settings.updateModelSettings({ liteModels: [], billingDrafts: [draft] }), /stale_billing_draft/);
+  assert.deepEqual(settings.getModelSettings(), saved);
+  assert.throws(() => settings.updateModelSettings({ billingDrafts: [{
+    ...draft, before: billingSnapshot('stable-one'), patch: { selectedApiKeyId: 1 },
+  }] }), /invalid_billing_draft/);
+  assert.equal(getModelOverride('stable-one').coefficient, 0.75);
   console.log('model-settings-transfer tests passed');
 } finally { db.close(); fs.rmSync(directory, { recursive: true, force: true }); }

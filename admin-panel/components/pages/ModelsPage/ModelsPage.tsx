@@ -1,12 +1,13 @@
 import type { Dispatch, FormEvent, SetStateAction } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { ProviderModelConfig, Settings } from '../../../lib/types';
+import type { BillingPatch, ModelOverrideData, ProviderModelConfig, Settings } from '../../../lib/types';
+import { fieldLabel, fieldValue } from '../../AdminAssistant/fields';
 import { useModelCoefficients } from '../../../lib/useModelCoefficients';
 import { usePersistentOpenState } from '../../../lib/usePersistentOpenState';
 import { ActionBar } from '../../ui/ActionBar/ActionBar';
 import grid from '../../ui/PageGrid/PageGrid.module.css';
 import { ManualModelListEditor } from './ManualModelListEditor';
-import { ModelListEditor, ProviderModelFields } from './ModelListEditor';
+import { type CoefficientManager, ModelListEditor, ProviderModelFields } from './ModelListEditor';
 import { OpenRouterMonitorPanel } from './OpenRouterMonitorPanel';
 import { AnimatedDetails } from './AnimatedDetails';
 import { ModelPauseSwitch } from './ModelPauseSwitch';
@@ -22,22 +23,29 @@ type Props = {
 };
 
 export function ModelsPage({ settings, setSettings, saving, saveState, onSave }: Props) {
-  // One shared coefficient manager for PRO / LITE / Vision (Manual has its own
-  // because its editor hydrates coefficient into ManualModelConfig).
-  const {
-    getCoefficient,
-    setCoefficient,
-    saveCoefficient,
-    getOverride,
-    saveOverride,
-    state: coeffState,
-  } = useModelCoefficients();
-  const coefficientManager = {
-    get: getCoefficient,
-    set: setCoefficient,
-    save: saveCoefficient,
-    getOverride,
-    saveOverride,
+  const billing = useModelCoefficients();
+  const drafts = settings.billingDrafts;
+  const draft = (id?: string | null) => id ? drafts?.find(d => d.uniqueId === id) : undefined;
+  // A proposal must stay local even for controls that normally persist on blur.
+  function stage(id: string, patch: BillingPatch) {
+    setSettings(current => ({ ...current, billingDrafts: current.billingDrafts?.map(d =>
+      d.uniqueId === id ? { ...d, patch: { ...d.patch, ...patch } } : d) }));
+  }
+  const coefficientManager: CoefficientManager = {
+    get: id => draft(id)?.patch.coefficient ?? billing.getCoefficient(id),
+    set: (id, value) => draft(id) ? stage(id, { coefficient: value }) : billing.setCoefficient(id, value),
+    save: (id, value) => draft(id) ? stage(id, { coefficient: value }) : billing.saveCoefficient(id, value),
+    getOverride: id => {
+      const pending = draft(id);
+      const saved = billing.getOverride(id);
+      return pending ? { ...saved, ...pending.before, ...pending.patch } as ModelOverrideData : saved;
+    },
+    pending: id => !!draft(id),
+    saveOverride: (id, patch) => {
+      if (!draft(id)) return billing.saveOverride(id, patch);
+      const { pricingSource, selectedApiKeyId, ...fields } = patch;
+      if (Object.keys(fields).length) stage(id, fields);
+    },
   };
   const { t } = useTranslation();
   // Which top-level sections (Auto / Vision / Manual / Monitor) stay open — persisted.
@@ -53,8 +61,9 @@ export function ModelsPage({ settings, setSettings, saving, saveState, onSave }:
 
   return (
     <form className={grid.stack} onSubmit={onSave} noValidate>
-      <ModelConfigTransfer onImported={result => setSettings(current => ({ ...current, ...result }))} />
+      <ModelConfigTransfer onImported={result => setSettings(current => ({ ...current, ...result, billingDrafts: undefined }))} />
       <AnimatedDetails
+        section="auto"
         className={styles.section}
         open={isSectionOpen('auto', true)}
         onToggle={(next) => setSectionOpen('auto', next)}
@@ -90,11 +99,12 @@ export function ModelsPage({ settings, setSettings, saving, saveState, onSave }:
             coefficientManager={coefficientManager}
             storageKey="lite"
           />
-          {coeffState && <p className={styles.empty}>{coeffState}</p>}
+          {billing.state && <p className={styles.empty}>{billing.state}</p>}
         </div>
       </AnimatedDetails>
 
       <AnimatedDetails
+        section="vision"
         className={styles.section}
         open={isSectionOpen('vision')}
         onToggle={(next) => setSectionOpen('vision', next)}
@@ -125,11 +135,12 @@ export function ModelsPage({ settings, setSettings, saving, saveState, onSave }:
               coefficientManager={coefficientManager}
             />
           </div>
-          {coeffState && <p className={styles.empty}>{coeffState}</p>}
+          {billing.state && <p className={styles.empty}>{billing.state}</p>}
         </div>
       </AnimatedDetails>
 
       <AnimatedDetails
+        section="manual"
         className={styles.section}
         open={isSectionOpen('manual')}
         onToggle={(next) => setSectionOpen('manual', next)}
@@ -141,7 +152,7 @@ export function ModelsPage({ settings, setSettings, saving, saveState, onSave }:
         }
       >
         <div className={styles.sectionBody}>
-          <ManualModelListEditor
+          <ManualModelListEditor coefficientManager={coefficientManager}
             models={settings.manualModels}
             onChange={(manualModels) => setSettings((current) => ({ ...current, manualModels }))}
           />
@@ -149,6 +160,7 @@ export function ModelsPage({ settings, setSettings, saving, saveState, onSave }:
       </AnimatedDetails>
 
       <AnimatedDetails
+        section="monitor"
         className={styles.section}
         open={isSectionOpen('monitor')}
         onToggle={(next) => setSectionOpen('monitor', next)}
@@ -165,6 +177,17 @@ export function ModelsPage({ settings, setSettings, saving, saveState, onSave }:
         <OpenRouterMonitorPanel />
       </AnimatedDetails>
 
+      {drafts?.map(d => (
+        <div key={d.uniqueId} className={styles.listHeading}>
+          <div>
+            <strong>{t('models.providerFields.quotaId')} · {d.uniqueId}</strong>
+            <p>{Object.entries(d.patch).map(([field, value]) => fieldLabel(t, field) + ' ' + fieldValue(t, field, String(value ?? '—'))).join(' · ')}</p>
+          </div>
+          <button type="button" className="buttonSecondary" onClick={() => setSettings(current => ({
+            ...current, billingDrafts: current.billingDrafts?.filter(item => item.uniqueId !== d.uniqueId),
+          }))}>{t('common.cancel')}</button>
+        </div>
+      ))}
       <ActionBar saving={saving} state={saveState} actionLabel={t('common.save')} />
     </form>
   );

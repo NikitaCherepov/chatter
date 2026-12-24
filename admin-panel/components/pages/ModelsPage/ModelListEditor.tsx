@@ -37,7 +37,8 @@ import styles from './ModelsPage.module.css';
 import { ChatGptModelFields } from './ChatGptModelFields';
 import { ModelAccessFields } from './ModelAccessFields';
 
-type CoefficientManager = {
+export type CoefficientManager = {
+  pending?: (id?: string) => boolean;
   get?: (uniqueId: string | undefined | null) => number | undefined;
   set?: (uniqueId: string, coefficient: number) => void;
   save?: (uniqueId: string, coefficient: number) => void | Promise<void>;
@@ -120,7 +121,7 @@ export function ModelCardOptions({ model, onChange, manual }: {
           placeholder={t('models.manual.descriptionPlaceholder')}
         />
       </FormField>
-      <div className={styles.toggleRow}>
+      <div className={styles.toggleRow} data-admin-field="capabilities">
         <Toggle
           checked={!!model.supportsVision}
           onChange={(supportsVision) => onChange({ supportsVision })}
@@ -244,7 +245,7 @@ export function ModelListEditor({
               {index > 0 && (
                 <span className={styles.nextLabel}>{t('models.common.nextModel')}</span>
               )}
-              <AnimatedDetails
+              <AnimatedDetails cardId={model.id} group={storageKey}
                 className={styles.modelCard}
                 open={isOpen(key, index === 0)}
                 onToggle={(next) => setOpen(key, next)}
@@ -704,6 +705,7 @@ export function ProviderModelFields({
       const detectedContextLength = selectedSlug
         ? (result.contextBySlug.get(selectedSlug) ?? null)
         : result.baseContextLength;
+      if (coefficientManager?.pending?.(model.uniqueId)) return;
       if (model.supportsTools !== supportsTools) onChange({ supportsTools });
       if (override?.contextLength !== detectedContextLength) {
         setContextLength(detectedContextLength);

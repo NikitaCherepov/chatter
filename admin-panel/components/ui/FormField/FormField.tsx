@@ -13,7 +13,7 @@ export function FormField({
   children: ReactNode;
 }) {
   return (
-    <label className={styles.field}>
+    <label className={styles.field} data-admin-label={label}>
       <span className={styles.label}>
         {label}
         {state}

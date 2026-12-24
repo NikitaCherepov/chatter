@@ -201,15 +201,19 @@ export default function Home() {
       try {
         const result = await api<Partial<Settings>>('/api/model-settings', { method: 'PUT', body: JSON.stringify({
           proModels: settings.proModels, liteModels: settings.liteModels,
-          manualModels: settings.manualModels, visionModel: settings.visionModel,
+          manualModels: settings.manualModels, visionModel: settings.visionModel, billingDrafts: settings.billingDrafts,
         }) });
-        setSettings(current => ({ ...current, ...result }));
+        setSettings(current => ({ ...current, ...result, billingDrafts: undefined }));
+        if (settings.billingDrafts?.length) window.dispatchEvent(new Event('chatter:model-settings-changed'));
         setSaveState(t('common.settingsApplied'));
-      } catch (error) { setSaveState(`${t('common.error')}: ${error instanceof Error ? error.message : String(error)}`); }
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        setSaveState(message.includes('stale_billing_draft') ? t('assistant.stale') : `${t('common.error')}: ${message}`);
+      }
       finally { setSaving(false); }
       return;
     }
-    pendingSettingsRef.current = { ...settings, telegramToken, voiceToken };
+    pendingSettingsRef.current = { ...settings, billingDrafts: undefined, telegramToken, voiceToken };
     await settingsRestart.show();
   }
 

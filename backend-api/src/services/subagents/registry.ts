@@ -30,7 +30,7 @@ const LOCAL_PROMPTS_DIR = join(__dirname, 'prompts');
 
 const promptCache = new Map<string, SubagentPromptDocument>();
 
-function loadPrompt(filename: string): SubagentPromptDocument {
+export function loadPrompt(filename: string): SubagentPromptDocument {
   const cached = promptCache.get(filename);
   if (cached) return cached;
   let content: string;
