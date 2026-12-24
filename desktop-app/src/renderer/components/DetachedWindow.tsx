@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import type { PaneId, WindowLayout } from '../lib/chat-windows';
 import type { ChatLayout } from '../lib/chat-layout-schema';
 import { ChatWindowContext } from '../lib/chat-window-context';
+import { ChatVideoWallpaper } from './VideoWallpaper';
 import s from '../pages/ChatPage.module.scss';
 
 // The original renderer owns chat streams, widgets and terminal sessions.
@@ -91,9 +92,10 @@ export function DetachedWindow({ child, id, layout, title, dock, guide, children
   useInsertionEffect(() => syncAppearance(child), [child]);
   useLayoutEffect(() => { child.document.title = title || 'Chatter'; }, [child, title]);
   return createPortal(<ChatWindowContext.Provider value={{ child, dock }}>
-    <div className={s.layout} data-chat-windows data-split="true" data-chat-pane={id} data-detached-chat={typeof id === 'number' || undefined} data-detached-pane={id} data-guide-return={guide || undefined}
+    <div className={s.layout} data-chat-view="detached" data-chat-windows data-split="true" data-chat-pane={id} data-detached-chat={typeof id === 'number' || undefined} data-detached-pane={id} data-guide-return={guide || undefined}
       data-layout-column={layout?.column} data-layout-density={layout?.chatList} data-layout-messages={layout?.messages}>
       {children}
+      {typeof id === 'number' && <ChatVideoWallpaper windowLayer />}
     </div>
   </ChatWindowContext.Provider>, child.document.body);
 }

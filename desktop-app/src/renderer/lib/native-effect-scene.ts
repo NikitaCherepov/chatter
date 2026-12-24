@@ -2,7 +2,8 @@ import type { Palette } from './appearance-schema';
 
 type Point = { x: number; y: number };
 type Rect = Point & { width: number; height: number };
-type Anchor = { id: number; kind: string; rect: Rect; contentRect: Rect; hasBackground: boolean; seed: number };
+type Anchor = { id: number; kind: string; rect: Rect; contentRect: Rect; hasBackground: boolean; seed: number;
+  active?: boolean; expanded?: boolean };
 export type Scene = {
   width: number; height: number; mode: 'light' | 'dark'; palette: Palette;
   cursor: Point | null; anchors: Anchor[]; visible: boolean; intensity: number; reducedMotion: boolean;
@@ -16,7 +17,10 @@ export type EffectEvent =
   | ({ kind: 'message'; anchor: Anchor } & MessageEffect);
 
 export const MESSAGE_EFFECT = 'chatter-message-effect';
-const selector = ['message-user', 'message-assistant', 'message-streaming', 'composer', 'send-button',
+const windowSelector = ['sidebar', 'sidebar-title', 'new-chat', 'chat-search', 'folder', 'chat-item',
+  'chat-header', 'header-title', 'tools-panel', 'tool-button', 'settings', 'settings-nav', 'settings-header', 'settings-item']
+  .map(part => '[data-appearance-part="' + part + '"]').join(',');
+const chatSelector = ['message-user', 'message-assistant', 'message-streaming', 'composer', 'send-button',
   'message-name', 'reasoning', 'work-log', 'tool-call', 'chat-header', 'header-title']
   .map(part => '[data-appearance-part="' + part + '"]').concat('[data-message-avatar]', '[data-effect-image]',
     '[data-assistant-answer] img', '[data-chat-messages]', '[data-chat-composer-dock]').join(',');
@@ -44,10 +48,12 @@ function messageContent(el: Element, box: DOMRect) {
   if (right > left) return { x: left - box.left, y: top - box.top, width: right - left, height: bottom - top };
 }
 
-// One observer set per chat, shared by both layers. No text or database IDs cross the frame boundary.
-export function observeEffectScene(host: HTMLElement, send: (patch: Partial<Scene>) => void, emit: (event: EffectEvent) => void) {
-  const pane = host.closest('[data-chat-pane]') ?? host;
-  const viewport = host.querySelector<HTMLElement>('[data-chat-messages]');
+// One observer per surface. The window layer never measures message contents.
+export function observeEffectScene(host: HTMLElement, send: (patch: Partial<Scene>) => void, emit: (event: EffectEvent) => void, windowLayer = false) {
+  const selector = windowLayer ? windowSelector : chatSelector;
+  const observed = windowLayer ? selector + ',[data-effect-layout],[data-effect-clip]' : selector;
+  const pane = windowLayer ? host : host.closest('[data-chat-pane]') ?? host;
+  const viewport = windowLayer ? null : host.querySelector<HTMLElement>('[data-chat-messages]');
   const win = host.ownerDocument.defaultView!;
   const reduced = win.matchMedia('(prefers-reduced-motion: reduce)');
   const ids = new WeakMap<Element, number>();
@@ -70,6 +76,11 @@ export function observeEffectScene(host: HTMLElement, send: (patch: Partial<Scen
     const style = win.getComputedStyle(el);
     const hasBackground = style.backgroundImage !== 'none' ||
       !/^(transparent|rgba\(.*?, 0\)|.* \/ 0\))$/.test(style.backgroundColor);
+    if (windowLayer) {
+      const expanded = el.getAttribute('data-effect-expanded') ?? el.getAttribute('data-tools-panel-open');
+      return { id, kind, rect, contentRect: rect, hasBackground, seed: id,
+        active: el.hasAttribute('data-appearance-active'), expanded: expanded === null ? undefined : expanded === 'true' };
+    }
     const message = el.closest<HTMLElement>('[data-message-id]')?.dataset.messageId;
     if (kind === 'message-user' || kind === 'message-assistant' || kind === 'message-streaming') {
       if (!contents.has(el)) contents.set(el, messageContent(el, r));
@@ -87,18 +98,28 @@ export function observeEffectScene(host: HTMLElement, send: (patch: Partial<Scen
       dirty = false;
       if (rescan) {
         rescan = false;
-        const next = new Set(pane.querySelectorAll(selector));
+        const next = new Set(pane.querySelectorAll(observed));
         for (const el of elements) if (!next.has(el)) resize.unobserve(el);
         for (const el of next) if (!elements.has(el)) resize.observe(el);
         elements = next;
       }
       const anchors: Anchor[] = [];
       const bounds = pane.getBoundingClientRect();
+      const clips = new Map<Element, DOMRect>();
       for (const el of elements) {
-        if (el.closest('[data-send-flight]')) continue;
+        if (windowLayer ? !el.hasAttribute('data-appearance-part') : el.closest('[data-send-flight]')) continue;
         const r = el.getBoundingClientRect();
         const clip = host.contains(el) ? box : bounds;
         if (!r.width || !r.height || r.bottom <= clip.top || r.top >= clip.bottom || r.left >= clip.right || r.right <= clip.left) continue;
+        if (windowLayer) {
+          if (el.closest('[inert], [data-held="true"]') || !el.checkVisibility({ visibilityProperty: true })) continue;
+          const list = el.closest('[data-effect-clip]');
+          if (list) {
+            if (!clips.has(list)) clips.set(list, list.getBoundingClientRect());
+            const view = clips.get(list)!;
+            if (r.bottom <= view.top || r.top >= view.bottom || r.left >= view.right || r.right <= view.left) continue;
+          }
+        }
         anchors.push(measure(el, box, r));
       }
       Object.assign(patch, { width: box.width, height: box.height, anchors, reducedMotion: reduced.matches });
@@ -160,32 +181,42 @@ export function observeEffectScene(host: HTMLElement, send: (patch: Partial<Scen
   });
   resize.observe(host);
   const changes = new MutationObserver(records => {
+    let changed = false;
     for (const record of records) {
       const target = record.target.nodeType === 3 ? record.target.parentElement : record.target as Element;
-      const bubble = target?.closest('[data-appearance-part^="message-"]');
-      if (bubble) contents.delete(bubble);
-    }
-    // Only rediscover anchors when a whole message or another supported element changes.
-    for (const record of records) {
-      if (record.type === 'attributes' || [...record.addedNodes, ...record.removedNodes]
-        .some(node => node instanceof Element && (node.matches(selector) || node.querySelector(selector)))) {
-        rescan = true;
-        geometry();
-        return;
+      if (windowLayer) {
+        // Streaming and message virtualization don't move the window chrome.
+        if (target?.closest('[data-chat-messages], [data-chat-composer-dock]')) continue;
+        if (record.type === 'attributes' && record.attributeName !== 'data-appearance-part') {
+          if (target && (elements.has(target) || target.hasAttribute('data-chat-pane'))) changed = true;
+          continue;
+        }
+      } else {
+        const bubble = target?.closest('[data-appearance-part^="message-"]');
+        if (bubble) contents.delete(bubble);
+        if (record.type === 'characterData' || !elements.has(record.target as Element)) changed = true;
       }
+      if (!rescan && (record.type === 'attributes' || [...record.addedNodes, ...record.removedNodes]
+        .some(node => node.nodeType === 1 && ((node as Element).matches(observed) || (node as Element).querySelector(observed))))) rescan = true;
     }
-    if (records.some(record => record.type === 'characterData' || !elements.has(record.target as Element))) geometry();
+    if (changed || rescan) geometry();
   });
-  changes.observe(pane, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ['data-appearance-part', 'data-message-avatar', 'data-message-id'] });
+  changes.observe(pane, { childList: true, characterData: !windowLayer, subtree: true, attributes: true,
+    attributeFilter: windowLayer
+      ? ['data-appearance-part', 'data-appearance-active', 'data-effect-expanded', 'data-tools-panel-open', 'hidden', 'inert', 'data-held', 'data-settling']
+      : ['data-appearance-part', 'data-message-avatar', 'data-message-id'] });
   const visibilityObserver = new IntersectionObserver(([entry]) => { intersecting = entry.isIntersecting; visibility(); });
   visibilityObserver.observe(host);
-  const unsubscribe = window.electronAPI?.onWindowVisibility?.(value => { windowVisible = value; visibility(); });
+  const unsubscribe = win.electronAPI?.onWindowVisibility?.(value => { windowVisible = value; visibility(); });
   host.ownerDocument.addEventListener('visibilitychange', visibility);
   reduced.addEventListener('change', geometry);
   const presses = ['pointerdown', 'pointerup', 'click'];
   for (const name of presses) host.addEventListener(name, press, true);
-  host.addEventListener(MESSAGE_EFFECT, message);
-  host.addEventListener('scroll', geometry, true);
+  function scroll(event: Event) {
+    if (!windowLayer || (event.target as Element).matches('[data-effect-clip], [data-chat-windows], [data-appearance-part="tools-panel"]')) geometry();
+  }
+  if (!windowLayer) host.addEventListener(MESSAGE_EFFECT, message);
+  host.addEventListener('scroll', scroll, true);
   host.addEventListener('pointermove', move);
   host.addEventListener('pointerleave', leave);
   win.addEventListener('blur', leave);
@@ -199,7 +230,7 @@ export function observeEffectScene(host: HTMLElement, send: (patch: Partial<Scen
     reduced.removeEventListener('change', geometry);
     for (const name of presses) host.removeEventListener(name, press, true);
     host.removeEventListener(MESSAGE_EFFECT, message);
-    host.removeEventListener('scroll', geometry, true);
+    host.removeEventListener('scroll', scroll, true);
     host.removeEventListener('pointermove', move);
     host.removeEventListener('pointerleave', leave);
     win.removeEventListener('blur', leave);

@@ -8,7 +8,7 @@ import { setAppearancePreviewError } from '../lib/appearance-runtime';
 import { formatAppearanceDiagnostic } from '../lib/appearance-validation';
 import s from './VideoWallpaper.module.scss';
 
-type Props = { profile: AppearanceProfile; mode: 'light' | 'dark' };
+type Props = { profile: AppearanceProfile; mode: 'light' | 'dark'; windowLayer?: boolean };
 type Program = { code: string; libraries: string[]; layers: string[]; images: Record<string, Blob> };
 // Share the compilation and blobs, never the running code or chat geometry.
 const preparations = new WeakMap<AppearanceProfile, Promise<Program>>();
@@ -23,13 +23,13 @@ async function prepare(profile: AppearanceProfile): Promise<Program> {
   }
   return { ...result, images };
 }
-export function NativeEffectLayer({ profile, mode }: Props) {
+export function NativeEffectLayer(props: Props) {
   const prefs = useSyncExternalStore(subscribeThemeEffects, readThemeEffectsPreferences);
   if (!prefs.effectsEnabled || !prefs.intensity) return null;
-  return <EffectHost profile={profile} mode={mode} intensity={prefs.intensity} />;
+  return <EffectHost {...props} intensity={prefs.intensity} />;
 }
 
-function EffectHost({ profile, mode, intensity }: Props & { intensity: number }) {
+function EffectHost({ profile, mode, windowLayer = false, intensity }: Props & { intensity: number }) {
   const [prepared, setPrepared] = useState<{ profile: AppearanceProfile; program?: Program }>();
   // Unmount the previous frames when a preset or a live draft changes.
   const program = prepared?.profile === profile ? prepared.program : undefined;
@@ -61,17 +61,19 @@ function EffectHost({ profile, mode, intensity }: Props & { intensity: number })
     if (!program || !marker.current) return;
     const stop = observeEffectScene(marker.current.parentElement!, update, event => {
       for (const port of channels.current.values()) port.postMessage({ event });
-    });
+    }, windowLayer);
     return () => {
       stop();
       channels.current.forEach(port => port.close());
       channels.current.clear();
     };
-  }, [program]);
+  }, [program, windowLayer]);
   if (!program) return null;
+  const layers = program.layers.filter(layer => (layer === 'WindowOverlay') === windowLayer);
+  if (!layers.length) return null;
   return <>
     <div ref={marker} hidden data-decoration-wallpaper />
-    {program.layers.map(layer => (
+    {layers.map(layer => (
       <iframe key={layer} className={s.layer} data-effect-layer={layer} aria-hidden="true" inert tabIndex={-1}
         sandbox="allow-scripts" referrerPolicy="no-referrer" src="chatter-effect://layer/"
         onLoad={({ currentTarget: frame }) => {

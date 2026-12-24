@@ -351,6 +351,7 @@ export function ToolsPanel({ hosts, plan, isAdmin, placement = 'rail', side = 'r
           <motion.nav
             key="collapsed-tool-rail"
             className={s.toolRail}
+            data-effect-clip
             aria-label={t('tools.panel.tools')}
             initial={{ opacity: 0 }}
             animate={{ opacity: 1, transition: { duration: reduceMotion ? 0 : 0.14, delay: reduceMotion ? 0 : 0.1 } }}
@@ -362,6 +363,7 @@ export function ToolsPanel({ hosts, plan, isAdmin, placement = 'rail', side = 'r
                 type="button"
                 className={s.railButton}
                 data-appearance-part="tool-button"
+                data-appearance-active={workspace?.openIds.includes(tool.id) || undefined}
                 aria-current={workspace?.openIds.includes(tool.id) ? 'true' : undefined}
                 {...toolIntent(tool.id)} onClick={() => launch(tool)}
                 title={tool.title}
@@ -399,12 +401,15 @@ export function ToolsPanel({ hosts, plan, isAdmin, placement = 'rail', side = 'r
               <motion.div
                 key="tool-list"
                 className={s.toolList}
+                data-effect-clip
                 {...toolTransition(-toolOffset)}
               >
                 {tools.map((tool) => (
                   <WindowChoiceButton choice={tool.id} label={tool.title} icon={tool.icon}
                     key={tool.id}
                     className={s.toolItem} aria-current={workspace?.openIds.includes(tool.id) || undefined}
+                    data-appearance-part={isOpen ? 'tool-button' : undefined}
+                    data-appearance-active={workspace?.openIds.includes(tool.id) || undefined}
                     {...toolIntent(tool.id)} onClick={() => launch(tool)}
                     title={tool.title}
                     aria-label={tool.title}

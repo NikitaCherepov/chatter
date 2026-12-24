@@ -11,10 +11,11 @@ function subscribe(listener: () => void) {
   window.addEventListener(APPEARANCE_STYLE_EVENT, listener);
   return () => window.removeEventListener(APPEARANCE_STYLE_EVENT, listener);
 }
-export function ChatVideoWallpaper() {
+export function ChatVideoWallpaper({ windowLayer = false }: { windowLayer?: boolean } = {}) {
   const profile = useSyncExternalStore(subscribe, visibleAppearance);
   const mode = useSyncExternalStore(subscribe, getResolvedTheme);
   if (!profile) return null;
+  if (windowLayer) return profile.effectSource ? <NativeEffectLayer profile={profile} mode={mode} windowLayer /> : null;
   const bg = modeBackground(profile, mode);
   return <>
     {bg.type === 'video' && <VideoWallpaper value={bg} />}

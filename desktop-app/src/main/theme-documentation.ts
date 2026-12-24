@@ -57,11 +57,12 @@ Add a top-level field to theme.json, for example "fonts": {"Night Type": "assets
 
 Prefer the built-in layers above for simple effects. For custom drawing or motion tied to a message, explain that the theme includes executable code. Add effects.tsx beside theme.json (up to 256 KiB). Never put source in JSON. Theme cards indicate that code is present. It runs automatically when previewing or applying the theme with visual effects enabled.
 
-Export Background for drawing behind the chat, Foreground (or default) for drawing on top. Each is an independent transparent frame per chat pane. Use React, SVG, Canvas or WebGL. Static imports are limited to 'three', 'gsap' and 'framer-motion'. These ship with Desktop and load only when imported. No npm installation, remote resources, shell SDK, message text, parent DOM, input contents or tools. Keep text and controls clear. React and the following functions are globals.
+Export Background for drawing behind the chat, Foreground (or default) for drawing on top. Each is an independent transparent frame per chat pane. Export WindowOverlay for one shared decoration across the native workspace in each window, even in a split layout. Use React, SVG, Canvas or WebGL. Static imports are limited to 'three', 'gsap' and 'framer-motion'. These ship with Desktop and load only when imported. No npm installation, remote resources, shell SDK, message text, parent DOM, input contents or tools. Keep text and controls clear. React and the following functions are globals.
 
-- useAnchors(kind?) returns visible {id,kind,rect,contentRect,hasBackground,seed}. Rects have x,y,width,height in CSS pixels from the top left of the wallpaper. Parts outside the drawing area (e.g. chat-header) can have negative coordinates. The layer stays inside its own conversation.
+- useAnchors(kind?) returns visible {id,kind,rect,contentRect,hasBackground,seed}. Rects have x,y,width,height in CSS pixels from the top left of the layer. The two conversation layers are clipped to their wallpaper. Headers can have negative coordinates there. Draw header ornaments in WindowOverlay.
 - id is a temporary React key. Use seed for deterministic variations per saved message, including after scrolling or reopening. Temporary outgoing rows may get a new seed on server acknowledgement. Do not retain offscreen messages. For a solid or translucent bubble use rect. For a transparent message prefer contentRect (approximate union of rendered content, falls back to rect for complex layouts). hasBackground describes the element's own background color/image.
-- Kinds include message-user, message-assistant, message-streaming, avatar, message-name, message-image, reasoning, work-log, tool-call, chat-header, header-title, messages-panel, composer-panel, composer and send-button.
+- Chat kinds include message-user, message-assistant, message-streaming, avatar, message-name, message-image, reasoning, work-log, tool-call, chat-header, header-title, messages-panel, composer-panel, composer and send-button.
+- WindowOverlay has sidebar, sidebar-title, new-chat, chat-search, folder, chat-item, tools-panel, tool-button, chat-header, header-title, settings, settings-header, settings-nav and settings-item. Check anchor.active for the selected chat, open tool or current settings item and anchor.expanded for folders and panels. No names or chat IDs are exposed. Scroll or resize can remove anchors. Dialogs cover this layer. Use CSS for their interiors. Message events and useScroll are per conversation only.
 - usePointer(e => {...}) reports type down/up/click/move/leave, x, y, button, vx and vy (CSS px/s). For click-only ripples check e.type === 'click' && e.button === 0. e.anchor on a press or click identifies the nearest supported part. useScroll(({top,delta}) => {...}) reports conversation scroll in CSS pixels. Call hooks at component top level.
 - useMessageEvents(({type,role,anchor,duration,delay}) => {...}) runs once per new visible message. Type arrival is a new row and complete is a committed streamed answer. No replay for old history. Times are milliseconds. Use useArrival(({role,anchor,progress}) => {...}) for coordinated drawing on each frame after delay through progress 1. Release temporary objects at 1. The hook runs alongside the native reveal. See docs/native-effects.md.
 - useCursor() returns {x,y} or null. useScene() subscribes to the whole scene. getScene() reads once. Fields are width, height, palette, mode, intensity (0..1), cursor, anchors, visible and reducedMotion.
@@ -85,6 +86,7 @@ Example with a dot beside each visible user message. The dot grows near the poin
 For distinctive native chat styling write styles.css beside theme.json (never embed CSS in JSON). It overrides palette/material defaults. Preserve existing CSS when editing. Up to 32 KiB, 128 rules, 12 selectors per rule, 512 characters per value.
 
 Selectors: ${APPEARANCE_PARTS.map(part => '.' + part).join(', ')}.
+.settings is the settings dialog. Use .settings-header, .settings-title, .settings-nav, .settings-group, .settings-item, .settings-item.active and .settings-content for its parts. .tool-button.active targets an open tool. Keep controls readable and unobstructed.
 .message-user styles your own message bubble. .message-assistant styles the answer bubble after generation. .message-name and .message-time target the author and timestamp.
 .reasoning covers the reasoning toggle and text. .reasoning and .work-log default to the regular theme palette without wallpaper correction. Check readability on the actual wallpaper. .work-log colors the activity summary, error count and intermediate messages. Use .work-log-error for a separate error count color. Use .tool-call for individual action cards (including :hover). Card text defaults to the card palette, independent of the summary. Set color explicitly only when it contrasts with the card background. The live reply is .message-streaming inside the work log. Set its color separately if needed. These parts sit on the wallpaper outside the final answer bubble. Check both palettes while generating and after completion.
 .message-link styles Markdown text links, excluding images and file/chat buttons. Defaults adapt to the bubble background. To override only links in one context, use e.g. .light .message-assistant .message-link { color: #8A0056; }. Also supported inside .message-user, .message-streaming, .reasoning or .work-log. Check links on the bubble and wallpaper separately.
@@ -256,7 +258,14 @@ Optional mask types pixels, dissolve, ink, scan, image. Set image for an image m
 
 ## Drawing with effects.tsx
 
-Export Background or Foreground (or both). Each layer gets its own canvas or SVG, isolated document and module state. Minimize GPU work in split panes. Keep the rendering resolution bounded, reuse textures and dispose resources on unmount. Drawing hooks stop while hidden. Under reduced motion render a still image, without pointer, scroll or arrival events.
+Export Background and/or Foreground per chat, or WindowOverlay once for the whole native workspace below dialogs. Each layer gets its own canvas or SVG, isolated document and module state. Minimize GPU work in split panes. Keep the rendering resolution bounded, reuse textures and dispose resources on unmount. Drawing hooks stop while hidden. Under reduced motion render a still image, without pointer, scroll or arrival events.
+
+    export function WindowOverlay() {
+      const current = useAnchors('chat-item').find(row => row.active);
+      if (!current) return null;
+      const {x,y,width,height} = current.rect;
+      return <svg width="100%" height="100%"><circle cx={x+width-10} cy={y+height/2} r={3} fill="gold"/></svg>;
+    }
 
 For a pixel assembly use animations.userMessage with effect "pixels" in theme.json. For butterflies gathering around a reply, set animations.assistantMessage to {"effect":"ink","duration":950} and draw butterflies following useArrival progress in the foreground. The native mask reveals the selectable message while the overlay draws only decoration. For a custom reveal, define safe @keyframes in styles.css and set the matching keyframes name on the role. Avoid covering controls or leaving particles on the text.
 
@@ -295,7 +304,7 @@ Example of a click and arrival layer without a permanent drawing loop
 ## CSS limits
 
 Use local background-image with background-size cover/contain/auto/100% 100%, background-position keywords and background-repeat repeat/no-repeat/repeat-x/repeat-y. backdrop-filter accepts blur(0px) through blur(32px) or none.
-Decorative ::before and ::after work on .message-assistant, .message-user, .composer, .sidebar, .chat-header, .new-chat, .avatar and .tool-call. They are absolute, empty and ignore clicks. Width and height up to 256px, top/right/bottom/left -48..96px.
+Decorative ::before and ::after work on .message-assistant, .message-user, .composer, .sidebar, .chat-header, .new-chat, .avatar, .tool-call, .tools-panel, .settings-header, .settings-nav and .settings-item. They are absolute, empty and ignore clicks. Width and height up to 256px, top/right/bottom/left -48..96px.
 Use up to 16 @keyframes definitions, each with 2..24 increasing integer percentages (from and to allowed). Supported paint properties are color, background-color, border-color, box-shadow, text-shadow. For decorations and message arrivals also use opacity 0..1 and transform with translateX/translateY up to ±32px, rotate in degrees or scale 0.5..1.5. CSS animation syntax is name duration [easing] [infinite or 1..9] [alternate], 150ms..60s. No arbitrary CSS or JavaScript.
 `,
   'shells.md': [SHELL_START, SHELL_SHORTCUTS, REUSE_GUIDE, SHELL_INDEX, SHELL_LIMITS].join('\n\n'),

@@ -149,6 +149,7 @@ function FolderChats({ children }: { children: React.ReactNode }) {
     <motion.div
       ref={ref}
       className={s.demoFolderChats}
+      data-effect-layout
       initial={{ height: 0, opacity: 0 }}
       animate={{ height: 'auto', opacity: 1 }}
       exit={{ height: 0, opacity: 0 }}
@@ -472,7 +473,7 @@ export const ChatSidebarList = memo(function ChatSidebarList({
           return (
             <DroppableFolder folderId={folder.id} key={folder.id}>
               <div className={s.demoFolder}>
-                <div className={s.demoFolderHeader} data-appearance-part="folder" onClick={() => toggleFolder(folder.id)}>
+                <div className={s.demoFolderHeader} data-appearance-part="folder" data-effect-expanded={expanded} onClick={() => toggleFolder(folder.id)}>
                   <svg
                     className={`${s.demoFolderChevron} ${expanded ? s.demoFolderChevronExpanded : ''}`}
                     width="13"

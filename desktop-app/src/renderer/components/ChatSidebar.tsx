@@ -106,6 +106,7 @@ export function ChatSidebar({
       data-chat-list
       className={`${s.sidebar} ${compact ? s.sidebarCollapsed : ''}`}
       data-appearance-part="sidebar"
+      data-effect-expanded={!compact}
       initial={false}
       animate={{ width: compact ? 65 : width }}
       transition={{ duration: reduced ? 0 : 0.2, ease: 'easeInOut' }}
@@ -209,7 +210,7 @@ export function ChatSidebar({
           )}
         </AnimatePresence>
 
-        <motion.div ref={scroller} data-chat-search className={s.sidebarContentBody} {...fade}>
+        <motion.div ref={scroller} data-chat-search data-effect-clip className={s.sidebarContentBody} {...fade}>
           <VirtualRowsContext.Provider value={viewport}>{children}</VirtualRowsContext.Provider>
         </motion.div>
 

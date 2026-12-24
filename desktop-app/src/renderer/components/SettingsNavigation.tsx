@@ -109,7 +109,7 @@ export function SettingsNavigation({ section, isAdmin, preloads, searchEntries, 
   };
 
   return (
-    <nav className={s.navigation} aria-label={t('settings.title')}>
+    <nav className={s.navigation} data-appearance-part="settings-nav" aria-label={t('settings.title')}>
       <div className={s.search}>
         <svg
           width="16"
@@ -167,7 +167,7 @@ export function SettingsNavigation({ section, isAdmin, preloads, searchEntries, 
           </button>
         )}
       </div>
-      <div className={s.scroll} ref={resultsRef}>
+      <div className={s.scroll} ref={resultsRef} data-effect-clip>
         {searching ? (
           <>
             <div className={s.groupTitle} role="status">
@@ -178,6 +178,8 @@ export function SettingsNavigation({ section, isAdmin, preloads, searchEntries, 
                 <button
                   type="button"
                   key={`${result.section}:${result.key}`}
+                  data-appearance-part="settings-item"
+                  data-appearance-active={selectedKey === `${result.section}:${result.key}` && section === result.section || undefined}
                   className={`${s.item} ${selectedKey === `${result.section}:${result.key}` && section === result.section ? s.active : ''}`}
                   {...preloadOnIntent(preloads?.[result.section])}
                   onClick={() => select(result)}
@@ -196,13 +198,15 @@ export function SettingsNavigation({ section, isAdmin, preloads, searchEntries, 
         ) : (
           SETTINGS_GROUPS.map((group) => (
             <div className={s.group} key={group.id}>
-              <div className={s.groupTitle}>{t(`settings.navigation.groups.${group.id}`)}</div>
+              <div className={s.groupTitle} data-appearance-part="settings-group">{t(`settings.navigation.groups.${group.id}`)}</div>
               {group.sections
                 .filter(id => id !== 'chatLayout' && (id !== 'admin' || isAdmin))
                 .map((id) => (
                   <button
                     type="button"
                     key={id}
+                    data-appearance-part="settings-item"
+                    data-appearance-active={activeSection === id || undefined}
                     className={`${s.item} ${activeSection === id ? s.active : ''}`}
                     aria-current={activeSection === id ? 'page' : undefined}
                     {...preloadOnIntent(preloads?.[id])}

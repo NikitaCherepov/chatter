@@ -1897,9 +1897,9 @@ export function SettingsModal({
         exit="exit"
       >
         {present && <SettingsAssistant key={appScope} section={section} isAdmin={isAdmin} onSelect={selectSettingsSection} />}
-        <div className={s.modal}>
-        <motion.div className={s.header} variants={modalContentVariants}>
-          <span className={s.title}>{t('settings.title')}</span>
+        <div className={s.modal} data-appearance-part="settings">
+        <motion.div className={s.header} data-appearance-part="settings-header" variants={modalContentVariants}>
+          <span className={s.title} data-appearance-part="settings-title">{t('settings.title')}</span>
           <span className={s.versionLabel}>v{(window as any).electronAPI?.appVersion || ''}</span>
           <button className={s.closeBtn} onClick={onClose} aria-label={t('common.close')}>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" strokeWidth="2" strokeLinecap="round">
@@ -1913,7 +1913,7 @@ export function SettingsModal({
           <SettingsNavigation section={section} isAdmin={isAdmin} preloads={sectionPreloads}
             searchEntries={agentCatalogQuery.data?.agents.map(agent => ({ section: 'agents' as const, key: `subagent:${agent.id}`, label: agent.name, relatedText: [agent.description] }))}
             onSelect={selectSettingsSection} />
-          <div className={s.settingsContent}>
+          <div className={s.settingsContent} data-appearance-part="settings-content">
             {unavailable && <div className={s.searchNotice} role="status">{t('settings.navigation.hiddenField')}</div>}
             {(section === 'themes' || section === 'chatLayout') && (
               <header className={`${s.panelTitle} ${s.appearanceHeader}`}>

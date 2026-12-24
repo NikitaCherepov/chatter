@@ -8,6 +8,7 @@ import { toast } from 'sonner';
 import { AppearanceShell, useCurrentAppearance, useAppearanceShellTheme } from '../components/AppearanceShell';
 import { useChatDesktopActions, type ChatLayoutPreview } from '../components/ChatConfirmations/useChatDesktopActions';
 import { ChatDialogs } from '../components/ChatDialogs';
+import { ChatVideoWallpaper } from '../components/VideoWallpaper';
 import { ChatLibrarySidebar } from '../components/ChatLibrarySidebar';
 import { ChatRoomSidebar } from '../components/ChatRoomSidebar';
 import type { ChatSidebarHandle } from '../components/ChatSidebar';
@@ -867,6 +868,7 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
       {layout.chatSide === 'right'
         ? [toolsSidebar, conversation, roomSidebar, chatSidebar]
         : [chatSidebar, conversation, roomSidebar, toolsSidebar]}
+      {!shellVisible && <ChatVideoWallpaper windowLayer />}
       <ChatDialogs
         dialogs={dialogs}
         resolveImageUrl={api.resolveImageUrl}

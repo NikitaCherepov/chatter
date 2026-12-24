@@ -13,6 +13,7 @@ export const APPEARANCE_PARTS = [
   'avatar', 'message-name', 'message-time', 'message-user', 'message-assistant', 'message-link', 'code-block',
   'reasoning', 'work-log', 'work-log-error', 'message-streaming', 'tool-call',
   'composer', 'composer-input', 'send-button',
+  'settings', 'settings-header', 'settings-title', 'settings-nav', 'settings-group', 'settings-item', 'settings-content',
 ];
 
 const color = /^(?:#[a-f\d]{3,4}|#[a-f\d]{6}(?:[a-f\d]{2})?|transparent|currentcolor|white|black|(?:rgb|hsl)a?\([\d.,% /+-]{5,64}\))$/i;
@@ -73,7 +74,8 @@ export function appearanceFontFamily(name: string, fonts?: Record<string, string
 }
 
 
-const decorativeParts = new Set(['message-assistant','message-user','composer','chat-header','sidebar','new-chat','tool-call','avatar']);
+const decorativeParts = new Set(['message-assistant','message-user','composer','chat-header','sidebar','new-chat','tool-call','avatar',
+  'tools-panel', 'settings-header', 'settings-nav', 'settings-item']);
 function transform(value: string) {
   const functions = split(value, ' ');
   return functions.length <= 4 && functions.every(fn => {
@@ -218,12 +220,12 @@ export function compileAppearanceStyles(source: string, mode: 'light' | 'dark', 
       const [, variant, parent, part, active, state, child, indicator] =
         /^(?:\.(light|dark)\s+)?(?:\.(message-assistant|message-user|message-streaming|reasoning|work-log)\s+)?\.([a-z-]+)(\.active)?(:(?:hover|focus-within|focus-visible|disabled))?(?:\s+\.(chat-title|chat-time|chat-action|chat-unread|chat-snippet)|(::before|::after))?$/.exec(name) ?? [];
       if (!part || !APPEARANCE_PARTS.includes(part) || (parent && part !== 'message-link')
-        || (active && part !== 'chat-item') || (child && !active) ||
-        (indicator && !(active && indicator === '::before') && !decorativeParts.has(part))) {
+        || (active && !['chat-item', 'settings-item', 'tool-button'].includes(part)) || (child && (!active || part !== 'chat-item')) ||
+        (indicator && !(part === 'chat-item' && active && indicator === '::before') && !decorativeParts.has(part))) {
         report(ruleStart, 'Unsupported selector ' + name.slice(0, 80) + '. See docs/appearance.md.');
         continue rule;
       }
-      const ornament = !!indicator && !active;
+      const ornament = !!indicator && part !== 'chat-item';
       if (decoration !== undefined && decoration !== ornament) {
         report(ruleStart, 'Separate decorative selectors.');
         continue rule;
