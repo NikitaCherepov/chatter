@@ -267,7 +267,7 @@ export function SettingsModal({
   const isAdmin = user?.is_admin === 1 || user?.role === 'admin';
   const { t, i18n } = useTranslation();
   const present = useIsPresent();
-  const [frameReady, setFrameReady] = useState(false);
+  const [headerReady, setHeaderReady] = useState(false);
   const [section, setSection] = useState<Section>(initialAppearanceDraft ? (initialAppearanceDraft.shell ? 'shells' : 'themes')
     : initialSection === 'admin' && !isAdmin ? 'account' : initialSection ?? 'account');
   const [importedProfile, setImportedProfile] = useState<AppearanceProfile>();
@@ -1880,7 +1880,7 @@ export function SettingsModal({
   const selectedCharacterCard = customPrompts.find(prompt => prompt.id === selectedPromptId)?.character_card;
 
   return (
-    <div className={s.overlay} style={{ pointerEvents: present ? undefined : 'none' }}>
+    <div className={s.overlay} data-show-decoration={present && headerReady} style={{ pointerEvents: present ? undefined : 'none' }}>
       {/* Fading the wrapper changes what backdrop-filter can see during opening. */}
       <motion.div
         className={s.backdrop}
@@ -1893,15 +1893,15 @@ export function SettingsModal({
       <motion.div
         className={s.frame}
         onClick={(e) => e.stopPropagation()}
-        onAnimationComplete={phase => { if (phase === 'visible') setFrameReady(true); }}
         variants={modalVariants}
         initial="hidden"
         animate="visible"
         exit="exit"
       >
         {present && <SettingsAssistant key={appScope} section={section} isAdmin={isAdmin} onSelect={selectSettingsSection} />}
-        <div className={s.modal} data-appearance-part="settings">
-        <motion.div className={s.header} data-appearance-part="settings-header" variants={modalContentVariants}>
+        <div className={s.modal} data-appearance-part="settings" data-settling={!headerReady}>
+        <motion.div className={s.header} data-appearance-part="settings-header" variants={modalContentVariants}
+          onAnimationComplete={phase => { if (phase === 'visible') setHeaderReady(true); }}>
           <span className={s.title} data-appearance-part="settings-title">{t('settings.title')}</span>
           <span className={s.versionLabel}>v{(window as any).electronAPI?.appVersion || ''}</span>
           <button className={s.closeBtn} onClick={onClose} aria-label={t('common.close')}>
@@ -3089,8 +3089,8 @@ export function SettingsModal({
         </motion.div>
         </div>
       </motion.div>
-      {/* Measure the settled dialog from the backdrop, outside the rounded clip. */}
-      {present && frameReady && <ChatVideoWallpaper overlay="SettingsOverlay" />}
+      {/* Prepare the isolated layer during opening and keep it through the exit. */}
+      <ChatVideoWallpaper overlay="SettingsOverlay" />
 
       <AnimatePresence>
         {pendingPromptSelection !== null && <ConfirmDialog open title={t('settings.prompt.catalog.discardTitle')}

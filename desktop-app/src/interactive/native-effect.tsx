@@ -123,7 +123,14 @@ window.addEventListener('message', async event => {
     }
     const mod = await import(/* @vite-ignore */ url);
     const Effect = mod[layer] ?? mod.default;
-    createRoot(document.getElementById('root')!, { onUncaughtError: report }).render(<Effect />);
+    // The iframe load event precedes library imports and the first React commit.
+    function SettingsDecoration() {
+      React.useLayoutEffect(() => { port.postMessage({ ready: true }); }, []);
+      return <Effect />;
+    }
+    createRoot(document.getElementById('root')!, { onUncaughtError: report }).render(
+      layer === 'SettingsOverlay' ? <SettingsDecoration /> : <Effect />
+    );
   } catch (error) {
     report(error);
   } finally {

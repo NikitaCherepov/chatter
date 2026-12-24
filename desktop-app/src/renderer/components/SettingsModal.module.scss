@@ -8,6 +8,19 @@
   align-items: center;
   justify-content: center;
   z-index: 100;
+
+  > [data-effect-layer='SettingsOverlay'] {
+    opacity: 0;
+    @media (prefers-reduced-motion: no-preference) {
+      transition: opacity 100ms ease-out;
+    }
+  }
+  &[data-show-decoration='true'] > [data-effect-layer='SettingsOverlay'][data-ready] {
+    opacity: 1;
+    @media (prefers-reduced-motion: no-preference) {
+      transition: opacity 170ms ease-in-out;
+    }
+  }
 }
 
 .backdrop {

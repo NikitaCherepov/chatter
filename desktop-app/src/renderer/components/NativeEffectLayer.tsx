@@ -82,6 +82,7 @@ function EffectHost({ profile, mode, overlay, intensity }: Props & { intensity: 
           channels.current.set(frame, port1);
           port1.onmessage = ({ data }) => {
             if (typeof data === 'string') fail('effects.tsx · ' + data.slice(0, 500));
+            else if (data?.ready && layer === 'SettingsOverlay') frame.dataset.ready = '';
           };
           frame.contentWindow?.postMessage({ layer, code: program.code, libraries: program.libraries, images: program.images, initial: scene.current }, '*', [port2]);
         }} />
