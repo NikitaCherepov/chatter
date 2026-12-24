@@ -62,14 +62,19 @@ try {
   fs.writeFileSync(videoFile, secondVideo);
   const night = { ...city.background, image: (await cssStore.importVideo(videoFile)).image, dim: .8 };
   const dual = { ...city, id: 'dual', backgroundLight: city.background, backgroundDark: night,
-    effects: [{ type: 'particles', kind: 'petals', count: 40 }],
+    effects: [{ type: 'particles', kind: 'petals', count: 40, interaction: 'attract',
+      strength: .8, radius: 180, inertia: .85, damping: .96, returnSpeed: .15 }],
     styles: '@keyframes bloom {from{opacity:0}to{opacity:1}} .message-assistant::after {animation:bloom 5s infinite}',
     animations: { assistantMessage: { keyframes: 'bloom', mask: { type: 'pixels' } } } };
   const summary = cssStore.save(dual, false).workspace.profiles.find((item: any) => item.id === dual.id);
   assert.equal(summary.videoBytes, videoBytes.length + secondVideo.length);
   const dualBundle = cssStore.exportBundle(dual.id, { server: { revision: 1 } });
   assert.equal(Object.keys(unzipSync(dualBundle)).filter(k => k.endsWith('.mp4')).length, 2);
-  assert.deepEqual(cssStore.importBundle(dualBundle).backgroundDark, night);
+  const importedDual = cssStore.importBundle(dualBundle);
+  assert.deepEqual(importedDual.backgroundDark, night);
+  assert.deepEqual(importedDual.effects, dual.effects);
+  assert.throws(() => parseAppearanceProfile({ ...dual, effects: [{ ...dual.effects[0], radius: -1 }] }),
+    (error: any) => error.diagnostics?.[0]?.path === 'effects[0].radius');
   assert.throws(() => parseAppearanceProfile({ ...dual, effects: [{ type: 'particles', count: 9000 }] }));
   assert.throws(() => parseAppearanceProfile({ ...dual, animations: { userMessage: { keyframes: 'missing' } } }));
   for (const styles of ['.composer::after{background-image:url("assets/../file.png")}',

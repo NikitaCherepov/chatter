@@ -5,13 +5,16 @@ export const ARRIVAL_EFFECTS = ['pixels', 'petals', 'glitch', 'ink', 'dust', 'sc
 export const PARTICLE_KINDS = ['snow', 'rain', 'petals', 'fireflies', 'sparks'] as const;
 type Range = number | [number, number];
 type Layer = { mode?: 'light' | 'dark'; parallax?: number };
+type ParticleInteraction = {
+  strength?: number; radius?: number; inertia?: number; damping?: number; returnSpeed?: number;
+};
 export type Particles = {
   kind?: typeof PARTICLE_KINDS[number]; image?: string; color?: string;
   count?: number; size?: Range; speed?: Range; opacity?: Range;
   rotation?: boolean; wind?: number; sway?: number; interaction?: 'repel' | 'attract';
 };
 export type Decoration = Layer & (
-  | ({ type: 'particles' } & Particles)
+  | ({ type: 'particles' } & Particles & ParticleInteraction)
   | { type: 'image'; image: string; opacity?: number; fit?: 'cover' | 'contain' | 'stretch';
       position?: 'top' | 'center' | 'bottom'; animation?: 'sway' | 'float' | 'pulse'; speed?: number }
 );
@@ -73,7 +76,10 @@ function validateLayers(effects: Decoration[]) {
     const path = `effects[${index}]`;
     issues.check(() => {
       if (type(record(layer, path).type, path + '.type') === 'particles') {
-        const parsed = fields(layer, path, { type }, { ...common, ...particles });
+        const parsed = fields(layer, path, { type }, {
+          ...common, ...particles, strength: scalar(0,3), radius: scalar(1,600),
+          inertia: scalar(0,1), damping: scalar(.1,1), returnSpeed: scalar(.01,1),
+        });
         count += parsed.count ?? 32;
       } else {
         fields(layer, path, { type, image }, {

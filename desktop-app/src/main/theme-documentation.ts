@@ -184,7 +184,8 @@ Merge these optional fields into a copy of template.json. Use existing project f
 {
   "effects": [
     {"type":"image","image":"assets/trees.webp","fit":"cover","parallax":10,"opacity":0.35},
-    {"type":"particles","kind":"petals","count":36,"size":[7,19],"speed":[12,42],"sway":0.8,"rotation":true,"interaction":"repel"},
+    {"type":"particles","kind":"petals","count":36,"size":[7,19],"speed":[12,42],"sway":0.8,"rotation":true,
+     "interaction":"attract","strength":0.8,"radius":180,"inertia":0.85,"damping":0.96,"returnSpeed":0.15},
     {"type":"particles","kind":"fireflies","count":15,"mode":"dark"}
   ],
   "animations": {
@@ -210,6 +211,16 @@ Use PNG, JPEG, WebP or GIF under assets/ for all decorations (8 MiB each). The a
 
 List up to 8 objects in drawing order above the wallpaper and behind the chat. Each can have mode light or dark (omit for both), parallax -60 to 60 px. An image needs image, optional opacity 0..1, fit cover/contain/stretch, position top/center/bottom, animation sway/float/pulse, speed 0..10.
 For particles choose kind snow/rain/petals/fireflies/sparks, color #RRGGBB or an image. count 1..160 (32 default, 320 total). size 1..128 px, speed 0..600 px/s and opacity 0..1 take a number or [min,max]. Optional rotation boolean, wind -5..5, sway 0..5, interaction repel/attract.
+
+### Cursor interaction
+
+On a wallpaper particle layer, set interaction to attract or repel. Particles drift back to their natural path after the pointer moves away. Leave parallax out to keep the wallpaper still. The following optional numbers go alongside interaction in the same layer and do not apply to message animations.
+
+- strength 0..3 controls the pull or push (default 1 for attract, 1.8 for repel, 0 disables it).
+- radius 1..600 sets the reach in CSS pixels from the natural path (default 140).
+- inertia 0..1 controls how slowly particles respond to changes (default 0.8). Higher values feel heavier.
+- damping 0.1..1 controls how quickly oscillations settle (default 0.96). Lower values give more bounce.
+- returnSpeed 0.01..1 sets the restoring force (default 0.15). Higher values bring particles back faster and keep them closer to their natural path.
 
 ## Arrivals
 
