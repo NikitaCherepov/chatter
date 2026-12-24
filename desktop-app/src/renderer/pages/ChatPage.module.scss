@@ -1264,15 +1264,16 @@
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  min-height: 30px;
-  padding: 2px;
+  width: 30px;
+  height: 30px;
+  padding: 0;
   border: none;
   border-radius: var(--appearance-radius, 6px);
   background: transparent;
   cursor: pointer;
   font: inherit;
   &:hover { background: var(--bg-modal-hover); }
-  .sidebarCollapsed & { align-self: flex-start; margin-inline-start: 12px; }
+  .sidebarCollapsed & { align-self: flex-start; margin-inline-start: 17px; }
 }
 
 .shellApprovals {
@@ -1283,17 +1284,12 @@
 }
 
 .approvalBadge {
-  display: inline-flex;
-  align-items: center;
-  flex-shrink: 0;
-  gap: 3px;
-  padding: 2px 5px;
-  border-radius: var(--appearance-radius, 9px);
-  color: var(--text-primary);
-  background: color-mix(in srgb, var(--color-warning) 45%, var(--bg-primary));
-  font-size: calc(11px * var(--appearance-ui-scale, 1));
-  line-height: 1;
-  font-weight: 600;
+  display: inline-block;
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--color-warning) 45%, #ffc52b);
 }
 
 .chatItemControls {

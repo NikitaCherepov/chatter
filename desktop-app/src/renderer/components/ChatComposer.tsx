@@ -395,7 +395,8 @@ export function ChatComposerInput({
             onPaste={comment ? undefined : onPaste}
             placeholder={comment ? t('review.commentPlaceholder') : t('chat.composer.placeholder')}
             rows={1}
-            disabled={comment ? busy : sending && !canFollowUp && !hasConfirmations}
+            disabled={!!comment && busy}
+            readOnly={!comment && sending && !canFollowUp && !hasConfirmations}
           />
           <AnimatePresence>
             {voicePreview && (
