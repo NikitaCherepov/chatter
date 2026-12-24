@@ -280,6 +280,7 @@ export default function Home() {
     <>
     <AdminShell
       section={section}
+      selectedUserId={selectedUserId}
       username={username}
       services={services}
       settings={settings}

@@ -1,73 +1,69 @@
-import { db } from '../../../db.js';
-import { adminStorage } from '../../storage-quota.js';
+import { resolveAccountId } from '../../accounts.js';
+import { adminUser, adminUsers, adminUserUsage } from '../../admin-users.js';
 import { getMonitorStates } from '../../openrouter-monitor.js';
 import { tool } from '../../settings-assistant.js';
+import { adminStorage } from '../../storage-quota.js';
 
-const dimensions = {
-  model: 'model_id', route: 'route', user: 'user_id',
-  provider: "COALESCE(NULLIF(upstream_provider_slug,''),provider_name)",
-  day: "date(created_at,'unixepoch')",
-};
-const measures = {
-  cost: 'usd', requests: 'requests', tokens: 'tokens', aborted: 'aborted', charged: 'charged',
-};
-const totals = `COUNT(*) requests, SUM(total_tokens) tokens, SUM(charged_tokens) charged,
-  SUM(prompt_tokens) prompt, SUM(completion_tokens) completion, SUM(cache_hit_tokens) cacheHit,
-  SUM(cache_miss_tokens) cacheMiss, SUM(aborted) aborted,
-  SUM(actual_cost_usd) actualUsd, SUM(CASE WHEN actual_cost_usd IS NULL THEN estimated_cost_usd END) estimatedUsd,
-  SUM(COALESCE(actual_cost_usd,estimated_cost_usd)) usd,
-  COUNT(*)-COUNT(COALESCE(actual_cost_usd,estimated_cost_usd)) unpriced`;
+const userId = { type: 'integer', minimum: 1 };
+const offset = { type: 'integer', minimum: 0, description: 'Continue from nextOffset in the previous result.' };
 
-export function adminStatisticsTool() {
-  const options = (values: string[]) => ({ type: 'string', enum: values });
-  return tool('get_statistics',
-    'Read usage, storage or current OpenRouter monitor. Usage defaults to last 7 UTC days including today. from inclusive, until exclusive YYYY-MM-DD. Top 20 plus totals, usd includes estimates where actual cost is missing.',
-    { report: options(['usage','storage','monitor']), groupBy: options(Object.keys(dimensions)),
-      orderBy: options(Object.keys(measures)), from: { type: 'string' }, until: { type: 'string' },
-      userId: { type: 'integer', minimum: 1 }, uniqueId: { type: 'string' }, route: { type: 'string' } },
-    ['report'], ({ report, groupBy = 'model', orderBy = 'cost', from, until, userId, uniqueId, route }) => {
-      if (report !== 'usage' && [from, until, route].some(v => v !== undefined))
-        return { error: 'snapshot_only', hint: 'Only usage accepts a period or route.' };
-      if ((report === 'storage' && uniqueId !== undefined) || (report === 'monitor' && userId !== undefined))
-        return { error: 'invalid_filter', hint: 'Use uniqueId for monitor, userId for storage.' };
-      if (report === 'storage') {
-        const { config, disk, users, usedBytes } = adminStorage();
-        return { config, disk, usedBytes, accounts: users.length, users: users.filter(u => userId === undefined || u.id === userId).slice(0, 20) };
-      }
-      if (report === 'monitor') {
-        const rows = getMonitorStates().filter(m => uniqueId === undefined || m.model_id === uniqueId);
-        return { total: rows.length, states: rows.slice(0, 40).map(m => ({
+// Page the panel's results without imposing a second cutoff on the assistant.
+function page<T>(rows: T[], start = 0) {
+  if (!Number.isSafeInteger(start) || start < 0) return { error: 'invalid_offset' };
+  const end = start + 50;
+  return { rows: rows.slice(start, end), matches: rows.length, nextOffset: end < rows.length ? end : null };
+}
+
+function account(id: number) {
+  return Number.isSafeInteger(id) && id > 0 ? resolveAccountId(id) : null;
+}
+
+export function adminStatisticsTools() {
+  return [
+    tool('list_users', 'Users page, including accounts with no usage. Search by name, username or account ID. total is server-wide, limited means the UI list is incomplete. total_cost_usd is lifetime cost.',
+      { query: { type: 'string' }, offset }, [], args => {
+        if (args.query !== undefined && typeof args.query !== 'string') return { error: 'invalid_query' };
+        const needle = args.query?.trim().toLowerCase().replace(/^@/, '') || '';
+        const { users, total, limited } = adminUsers();
+        const matches = users.filter(u => !needle ||
+          [u.name, String(u.id), ...u.identities.map(i => i.username)].some(v => v?.toLowerCase().includes(needle)));
+        return { total, limited, ...page(matches.map(u => ({
+          id: u.id, name: u.name, role: u.role, is_admin: u.is_admin, status: u.status, plan: u.plan,
+          online: u.desktop.online, message_count: u.message_count, last_message_at: u.last_message_at,
+          quota_percent: u.quota_percent, total_cost_usd: u.total_cost_usd,
+        })), args.offset) };
+      }),
+    tool('get_user', 'User details page: account, subscription, quotas, activity and lifetime cost. No chats, credentials or identity records.',
+      { userId }, ['userId'], args => {
+        const id = account(args.userId);
+        if (!id) return { error: 'bad_user_id' };
+        const result = adminUser(id);
+        if (!result) return { error: 'user_not_found' };
+        const { identities, last_server_access_key, ban, ...user } = result.user;
+        return user;
+      }),
+    tool('get_user_usage', 'Model and route table from a user card, for its current quota window. Timestamps are Unix seconds. Use actual_cost_usd when positive, else positive estimated_cost_usd, else price unavailable.',
+      { userId, offset }, ['userId'], args => {
+        const id = account(args.userId);
+        if (!id) return { error: 'bad_user_id' };
+        const result = adminUserUsage(id);
+        if (!result) return { error: 'user_not_found' };
+        return { user: result.user, ...page(result.by_model, args.offset) };
+      }),
+    tool('get_storage', 'Storage page: shared attachment usage, limits and users by space used. Filter by userId. Host disk categories are only available in the panel.',
+      { userId, offset }, [], args => {
+        const id = account(args.userId);
+        if (args.userId !== undefined && !id) return { error: 'bad_user_id' };
+        const { config, usedBytes, users } = adminStorage();
+        return { config, usedBytes, ...page(id ? users.filter(u => u.id === id) : users, args.offset) };
+      }),
+    tool('get_monitor_status', 'Current OpenRouter monitor states from Models. Filter by billing ID. No historical failure counts.',
+      { uniqueId: { type: 'string' }, offset }, [], args => {
+        const states = getMonitorStates().filter(m => args.uniqueId === undefined || m.model_id === args.uniqueId);
+        return page(states.map(m => ({
           model: m.model_id, provider: m.provider_slug, status: m.status, checkedAt: m.last_check_at,
           missingSince: m.unavailable_since, replacement: m.replacement_provider_slug,
-        })) };
-      }
-      if (report !== 'usage' || typeof groupBy !== 'string' || typeof orderBy !== 'string' ||
-          !Object.hasOwn(dimensions, groupBy) || !Object.hasOwn(measures, orderBy))
-        return { error: 'invalid_report' };
-      const date = (v: string) => {
-        const ms = typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? Date.parse(v) : NaN;
-        return Number.isFinite(ms) && new Date(ms).toISOString().startsWith(v) ? ms / 1000 : NaN;
-      };
-      const day = 86400;
-      const end = until === undefined ? (Math.floor(Date.now() / 86400000) + 1) * day : date(until);
-      const start = from === undefined ? end - 7 * day : date(from);
-      if (!(end > start) || end - start > 366 * day) return { error: 'invalid_period', hint: 'Use 1–366 UTC days. until is exclusive.' };
-      const params: (number | string)[] = [start, end];
-      let where = 'FROM user_token_usage WHERE created_at >= ? AND created_at < ?';
-      for (const [key, value] of Object.entries({ user_id: userId, model_id: uniqueId, route })) {
-        if (value === undefined) continue;
-        if (key === 'user_id' ? !Number.isSafeInteger(value) || value <= 0 : typeof value !== 'string')
-          return { error: 'invalid_filter', key };
-        where += ' AND ' + key + ' = ?';
-        params.push(value);
-      }
-      const dimension = dimensions[groupBy as keyof typeof dimensions];
-      const order = measures[orderBy as keyof typeof measures];
-      const label = groupBy === 'user' ? ', (SELECT name FROM users WHERE id=user_id) AS name' :
-        groupBy === 'model' ? ', MAX(model_name) AS name' : '';
-      return { fromUTC: new Date(start * 1000).toISOString(), untilExclusiveUTC: new Date(end * 1000).toISOString(),
-        groupBy, totals: db.prepare('SELECT ' + totals + ' ' + where).get(...params),
-        rows: db.prepare(`SELECT ${dimension} AS bucket ${label}, ${totals} ${where}
-          GROUP BY ${dimension} ORDER BY ${order} DESC, bucket LIMIT 20`).all(...params) };
-    });
+        })), args.offset);
+      }),
+  ];
 }

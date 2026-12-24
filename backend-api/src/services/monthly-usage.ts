@@ -265,6 +265,32 @@ export const ensureUserMonthlyUsageWindow = (userId: number, now = nowEpoch()) =
 
 export const getUserQuotaPeriod = (userId: number, now = nowEpoch()) => ensureUserMonthlyUsageWindow(userId, now);
 
+// Shared monthly quota view (web_search / web_reader / image_gen) consumed by
+// the desktop app, the Telegram bot and the admin panel. The quota period is
+// the single source of truth; legacy users.monthly_* columns are never read.
+export const quotaView = (userId: number) => {
+  const period = getUserQuotaPeriod(userId);
+  if (!period) return null;
+  return {
+    period: {
+      starts_at: period.starts_at,
+      ends_at: period.ends_at,
+    },
+    web_search: {
+      used: Math.max(0, Math.floor(Number(period.web_search_used) || 0)),
+      limit: Math.max(0, Math.floor(Number(period.web_search_limit) || 0)),
+    },
+    web_reader: {
+      used: Math.max(0, Math.floor(Number(period.web_reader_used) || 0)),
+      limit: Math.max(0, Math.floor(Number(period.web_reader_limit) || 0)),
+    },
+    image_gen: {
+      used: Math.max(0, Math.floor(Number(period.image_gen_used) || 0)),
+      limit: Math.max(0, Math.floor(Number(period.image_gen_limit) || 0)),
+    },
+  };
+};
+
 export const getUserQuota = (userId: number, kind: QuotaKind) => {
   const period = ensureUserMonthlyUsageWindow(userId);
   if (!period) return null;

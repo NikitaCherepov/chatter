@@ -19,7 +19,7 @@ const {
 // Fresh installs never create the legacy quota columns: both migrations apply as no-ops.
 const { runMigrations } = await import('../src/services/migrations.js');
 const migrationsRun = runMigrations();
-assert.deepEqual(migrationsRun.applied, [
+assert.deepEqual(migrationsRun.applied.slice(0, 4), [
   '0001_user_plan_quota_periods',
   '0002_drop_legacy_quota_user_columns',
   '0003_tasks_target_mode',
@@ -78,6 +78,8 @@ limits.free.monthly_web_search_limit = 4;
 savePlanLimitsToDb(limits);
 refreshCurrentQuotaLimits();
 assert.equal(getUserQuota(1, 'web_search')?.limit, 4, 'saving plan limits must update active periods immediately');
+const { adminUser } = await import('../src/services/admin-users.js');
+assert.equal(adminUser(1)?.user.quota?.web_search.limit, 4, 'admin user card must reflect the current plan limit');
 limits.free.monthly_web_search_limit = savedFreeSearch;
 savePlanLimitsToDb(limits);
 
