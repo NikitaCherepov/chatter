@@ -1,7 +1,9 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { useIsPresent } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 import { ALLOWED_IMAGE_FORMATS, formatSize, getExt, isDraftImage } from '../lib/attachment-files';
 import type { useChatAttachments } from '../lib/use-chat-attachments';
+import { AnimatedCollapse } from './AnimatedDisclosure';
 import { Loader } from './Loader';
 import { Icon } from './Icon';
 import { Tooltip } from './Tooltip';
@@ -73,8 +75,17 @@ export function AttachmentCard({ file, preview, pending, percent, error, limits,
   );
 }
 
-export function ChatAttachmentPreviews({ items, progress, limits, onRemove }: Props) {
+export function ChatAttachmentPreviews(props: Props) {
+  return (
+    <AnimatedCollapse open={props.items.length > 0}>
+      <AttachmentTray {...props} />
+    </AnimatedCollapse>
+  );
+}
+
+function AttachmentTray({ items, progress, limits, onRemove }: Props) {
   const { t } = useTranslation();
+  const present = useIsPresent();
   const transfer = useSyncExternalStore(progress.subscribe, progress.read);
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -87,9 +98,8 @@ export function ChatAttachmentPreviews({ items, progress, limits, onRemove }: Pr
     else if (card.offsetTop + card.offsetHeight > container.scrollTop + container.clientHeight)
       container.scrollTop = card.offsetTop + card.offsetHeight - container.clientHeight;
   }, [items.length, transfer?.item]);
-  if (!items.length) return null;
   return (
-    <div className={s.tray}>
+    <div className={s.tray} inert={!present}>
       <div ref={list} className={s.tray__list}>
         {items.map(item => {
           const status = transfer?.item === item ? transfer : null;
