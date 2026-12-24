@@ -102,11 +102,13 @@ Optional suffix :hover, :focus-within, :focus-visible or :disabled. Optional pre
 - color, caret-color, background-color, background (color, none or one gradient), background-image (gradient, none or local url("assets/leaves.png")). linear-gradient with optional angle in deg or direction like to right, radial-gradient with optional circle/ellipse at X% Y%. Use 2–12 color stops with optional percentages.
 - border and border-top/right/bottom/left: none, 0 or 0–4px solid/dashed/dotted/double color, also border-color and individual side colors. border-radius: 1–4 px or % values. padding: 1–4 values 0–28px on .composer, .message-user, .message-assistant, .message-streaming, .reasoning and .work-log only.
 - box-shadow up to 10 layers, text-shadow up to 4. Use none or comma-separated layers. Optional inset first for boxes, x/y offsets ±24px, blur 0–48px, box spread ±8px, color.
+  Use padding for inner spacing. Avoid simulating padding with box-shadow. Outer shadows take up no layout space, so two 4px spreads overlap across a 6px gap. Check the author line, reasoning, work log and reply together in preview.
 - font-family: one name from docs/appearance.json fonts (Pixelify Sans is bundled with Latin and Cyrillic) or the theme's fonts map. font-size 12–22px, font-weight normal/bold/100–900, font-style normal/italic, letter-spacing -0.5–2px. text-transform uppercase/lowercase/capitalize/none on .sidebar-title, .new-chat, .folder, .chat-title, .header-title and .message-name. On .avatar use image-rendering: pixelated or auto.
 - .wallpaper only accepts background-image with a gradient. On images and videos Chatter uses the gradient to choose readable chat colors and adds a neutral tint only if needed. Explicit CSS text colors override automatic colors. No states or selector groups for .wallpaper.
 - transition: color, background-color, border-color, box-shadow, text-shadow or border-radius, each with duration in ms (0–999) and optional ease, ease-in, ease-out, ease-in-out or linear.
 
 Example:
+    .reasoning, .work-log { padding: 4px 8px; border-radius: 10px; }
     .composer { border-radius: 24px; transition: box-shadow 180ms ease-out; }
     .composer:focus-within { box-shadow: 0 0 16px #b185ff40; }
     .dark .message-user { background: linear-gradient(125deg, #332958, #252443); color: #fff; }
