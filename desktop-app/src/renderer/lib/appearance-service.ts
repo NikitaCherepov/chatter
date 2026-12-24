@@ -34,6 +34,14 @@ export async function localAppearance(
   }
 }
 export const draftStatusKey = ['appearance-draft'] as const;
+export function useDraftTimes() {
+  return useQuery({
+    queryKey: [...draftStatusKey, 'times'],
+    queryFn: async () => (await localAppearance('draft-times')).times as Record<string, number>,
+    networkMode: 'always',
+    retry: false,
+  });
+}
 export const themePackagesKey = ['appearance-packages'] as const;
 export function useThemePackageSettings() {
   return useQuery({

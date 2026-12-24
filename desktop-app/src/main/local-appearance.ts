@@ -384,6 +384,46 @@ export class LocalAppearanceStore {
     this.write(temporary, JSON.stringify(index, null, 2));
     fs.renameSync(this.location(temporary), this.location('.state.json'));
   }
+  private walkProject(directory: string, visit: (name: string) => void) {
+    let visited = 0;
+    const walk = (folder: string) => {
+      for (const item of fs.readdirSync(this.location(directory + (folder ? '/' + folder : '')), {
+        withFileTypes: true,
+      })) {
+        if (item.name.startsWith('.') || item.name === 'node_modules') continue;
+        if (++visited > 2048) throw new Error('appearance_project_limit');
+        const name = folder ? folder + '/' + item.name : item.name;
+        if (item.isSymbolicLink()) throw new Error('appearance_symlink_not_allowed');
+        if (item.isDirectory()) {
+          if (name.split('/').length > 8) throw new Error('appearance_invalid_path');
+          walk(name);
+        } else if (item.isFile()) visit(name);
+      }
+    };
+    walk('');
+  }
+
+  draftTimes(): Record<string, number> {
+    const times: Record<string, number> = Object.create(null);
+    for (const item of fs.readdirSync(this.location('.drafts'), { withFileTypes: true })) {
+      if (!item.isDirectory() || !validId(item.name)) continue;
+      const directory = this.draft(item.name);
+      let latest = 0;
+      try {
+        const root = this.location(directory);
+        this.walkProject(directory, name => {
+          // SDK declarations and build metadata can change without an author edit.
+          if (name.endsWith('.d.ts') || name === 'tsconfig.json' || name === 'package-lock.json') return;
+          if (name !== 'README.md' && !isAppearanceFilePath(name) && !isAppearanceAssetPath(name) && !isWallpaperVideoPath(name)) return;
+          const file = fs.lstatSync(path.join(root, name), { throwIfNoEntry: false });
+          if (file?.isFile()) latest = Math.max(latest, file.mtimeMs);
+        });
+      } catch { /* Keep partial results for unreadable or unfinished projects. */ }
+      times[item.name] = latest;
+    }
+    return times;
+  }
+
   private readProject(directory: string, { importedVideos, diagnoseShell = false }: {
     importedVideos?: Set<string>; diagnoseShell?: boolean;
   } = {}): AppearanceProfile {
@@ -474,60 +514,47 @@ export class LocalAppearanceStore {
       const shell = keys(manifest.shell, 'shell', ['version', 'language', 'scope', 'entry'], issues);
       const files: Record<string, string> = {};
       const assets:Record<string,string>={};let assetBytes=0;
-      let visited = 0,
-        sourceLength = 0;
-      const walk = (folder: string) => {
-        for (const item of fs.readdirSync(this.location(directory + (folder ? '/' + folder : '')), {
-          withFileTypes: true,
-        })) {
-          if (item.name.startsWith('.') || item.name === 'node_modules') continue;
-          if (++visited > 2048) throw new Error('appearance_project_limit');
-          const name = folder ? folder + '/' + item.name : item.name;
-          if (item.isSymbolicLink()) throw new Error('appearance_symlink_not_allowed');
-          if (item.isDirectory()) {
-            if (name.split('/').length > 8) throw new Error('appearance_invalid_path');
-            walk(name);
-          } else if (isAppearanceAssetPath(name)) {
-            const stat=fs.statSync(this.location(directory+'/'+name));assetBytes+=stat.size;
-            if(Object.keys(assets).length>=APPEARANCE_ASSET_LIMITS.files||stat.size>APPEARANCE_ASSET_LIMITS.fileBytes||assetBytes>APPEARANCE_ASSET_LIMITS.totalBytes)throw new Error('appearance_asset_limit');
-            assets[name]=this.storeAsset(fs.readFileSync(this.location(directory+'/'+name)),name);
-          } else if (
-            name !== 'theme.json' &&
-            name !== 'tsconfig.json' &&
-            !name.endsWith('.d.ts') &&
-            isAppearanceFilePath(name)
-          ) {
-            if (Object.keys(files).length >= APPEARANCE_PROJECT_LIMITS.files)
-              throw Object.assign(new Error('appearance_project_limit'), {
-                diagnostics: [
-                  {
-                    file: name,
-                    line: 1,
-                    column: 1,
-                    message: `Theme project exceeds the limit of ${APPEARANCE_PROJECT_LIMITS.files} runtime files.`,
-                  },
-                ],
-              });
-            files[name] = this.read(
-              directory + '/' + name,
-              APPEARANCE_PROJECT_LIMITS.sourceLength * 4,
-            );
-            sourceLength += files[name].length;
-            if (sourceLength > APPEARANCE_PROJECT_LIMITS.sourceLength)
-              throw Object.assign(new Error('appearance_project_limit'), {
-                diagnostics: [
-                  {
-                    file: name,
-                    line: 1,
-                    column: 1,
-                    message: `Theme project exceeds the total limit of ${APPEARANCE_PROJECT_LIMITS.sourceLength} source characters.`,
-                  },
-                ],
-              });
-          }
+      let sourceLength = 0;
+      this.walkProject(directory, name => {
+        if (isAppearanceAssetPath(name)) {
+          const stat=fs.statSync(this.location(directory+'/'+name));assetBytes+=stat.size;
+          if(Object.keys(assets).length>=APPEARANCE_ASSET_LIMITS.files||stat.size>APPEARANCE_ASSET_LIMITS.fileBytes||assetBytes>APPEARANCE_ASSET_LIMITS.totalBytes)throw new Error('appearance_asset_limit');
+          assets[name]=this.storeAsset(fs.readFileSync(this.location(directory+'/'+name)),name);
+        } else if (
+          name !== 'theme.json' &&
+          name !== 'tsconfig.json' &&
+          !name.endsWith('.d.ts') &&
+          isAppearanceFilePath(name)
+        ) {
+          if (Object.keys(files).length >= APPEARANCE_PROJECT_LIMITS.files)
+            throw Object.assign(new Error('appearance_project_limit'), {
+              diagnostics: [
+                {
+                  file: name,
+                  line: 1,
+                  column: 1,
+                  message: `Theme project exceeds the limit of ${APPEARANCE_PROJECT_LIMITS.files} runtime files.`,
+                },
+              ],
+            });
+          files[name] = this.read(
+            directory + '/' + name,
+            APPEARANCE_PROJECT_LIMITS.sourceLength * 4,
+          );
+          sourceLength += files[name].length;
+          if (sourceLength > APPEARANCE_PROJECT_LIMITS.sourceLength)
+            throw Object.assign(new Error('appearance_project_limit'), {
+              diagnostics: [
+                {
+                  file: name,
+                  line: 1,
+                  column: 1,
+                  message: `Theme project exceeds the total limit of ${APPEARANCE_PROJECT_LIMITS.sourceLength} source characters.`,
+                },
+              ],
+            });
         }
-      };
-      walk('');
+      });
       manifest.shell = { ...shell, files, ...(Object.keys(assets).length?{assets}:{}) };
     }
     const profile = issues.check(() => parseAppearanceProfile(manifest));

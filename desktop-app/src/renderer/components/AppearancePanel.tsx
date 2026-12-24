@@ -6,7 +6,7 @@ import { Icon } from './Icon';
 import { AnimatedCollapse } from './AnimatedDisclosure';
 import menuStyle from './TextContextMenu.module.scss';
 import { useTranslation } from 'react-i18next';
-import { localAppearance, useAppearance, useThemePackageSettings } from '../lib/appearance-service';
+import { localAppearance, useAppearance, useDraftTimes, useThemePackageSettings } from '../lib/appearance-service';
 import { getResolvedTheme, type ResolvedTheme } from '../lib/theme';
 import { ThemeCodeNotice, ThemePackageNotice } from './ThemePackageNotice';
 import {
@@ -131,10 +131,11 @@ function DraftList({ drafts, profiles, onEdit, onPreview, onFiles }: {
   const { t } = useTranslation();
   const [search, setSearch] = useState('');
   const term = search.trim().toLocaleLowerCase();
+  const { data: times } = useDraftTimes();
   const names = new Map(profiles.map(profile => [profile.id, profile.name]));
   const visible = drafts.map(({ id, name, hasEffectCode }) => ({ id, name: name || names.get(id) || id, saved: names.has(id), hasEffectCode }))
     .filter(({ id, name }) => !term || [id, name].some(value => value.toLocaleLowerCase().includes(term)))
-    .sort((a, b) => Number(a.saved) - Number(b.saved));
+    .sort((a, b) => (times?.[b.id] ?? 0) - (times?.[a.id] ?? 0) || a.id.localeCompare(b.id));
   return <div className={s.draftContent}>
     {(drafts.length > 8 || search) && <input className={a.fieldInput} type="search" value={search}
       aria-label={t('appearance.localDrafts') + ' · ' + t('common.search')} placeholder={t('common.searchPlaceholder')}

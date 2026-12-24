@@ -222,6 +222,7 @@ ipcMain.handle('themes:manage', async (event, payload: any) => {
       return bytes && themeThumbnails.write(key, bytes);
     }
     case 'load': return store.load();
+    case 'draft-times': return { times: store.draftTimes() };
     case 'package-settings': return appearancePackages.settings();
     case 'set-package-settings': return appearancePackages.setDownloadsAllowed(payload.downloadsAllowed);
     case 'prepare-packages': { try { const bundle = await appearancePackages.prepare(payload.project); return { lock: bundle?.lock }; } catch (error: any) { return { error: error.message, diagnostics: error.diagnostics }; } }
