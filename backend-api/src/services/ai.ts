@@ -7378,7 +7378,7 @@ export const runTool: typeof runToolImplementation = (...args) => {
   return withDesktopConnectionContext(user.id, progress => {
     const key = progress.status === 'waiting' ? 'desktopConnection.waiting' : progress.status === 'failed' ? 'desktopConnection.failed' : 'desktopConnection.restored';
     void Promise.resolve(extra?.onToolStatus?.(translateForLanguage(user.language, key, { attempt: progress.attempt, total: progress.maxAttempts }))).catch(() => {});
-  }, () => runToolImplementation(...args));
+  }, () => runToolImplementation(...args), extra?.chatId);
 };
 
 
@@ -8834,7 +8834,7 @@ User request: "${text}"`;
 
   while (loop < MAX_TOOL_LOOPS) {
     loop += 1;
-    if (!conversationMode) await withAbort(waitForNoPendingPcConfirmations(userId), generationSignal);
+    if (!conversationMode) await withAbort(waitForNoPendingPcConfirmations(toolUser.id, chatId || undefined), generationSignal);
     await compactForContext();
 
     const latestUsage = latestRequestUsage;
@@ -9007,7 +9007,7 @@ User request: "${text}"`;
         currentMessages.push({ role: 'user', content: 'Finish this run by calling finish_task alone with notify_user and message. Ordinary text or an empty answer does not complete the task.' });
         continue;
       }
-      if (!conversationMode) await withAbort(waitForNoPendingPcConfirmations(userId), abortController.signal);
+      if (!conversationMode) await withAbort(waitForNoPendingPcConfirmations(toolUser.id, chatId || undefined), abortController.signal);
       const finishReason = response?.choices?.[0]?.finish_reason;
 
       // Form response на выход из функции

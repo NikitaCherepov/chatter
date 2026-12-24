@@ -1259,6 +1259,43 @@
   flex-shrink: 0;
 }
 
+.approvalButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  min-height: 30px;
+  padding: 2px;
+  border: none;
+  border-radius: var(--appearance-radius, 6px);
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  &:hover { background: var(--bg-modal-hover); }
+  .sidebarCollapsed & { align-self: flex-start; margin-inline-start: 12px; }
+}
+
+.shellApprovals {
+  position: fixed;
+  bottom: 12px;
+  inset-inline-start: 12px;
+  z-index: 90;
+}
+
+.approvalBadge {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 3px;
+  padding: 2px 5px;
+  border-radius: var(--appearance-radius, 9px);
+  color: var(--text-primary);
+  background: color-mix(in srgb, var(--color-warning) 45%, var(--bg-primary));
+  font-size: calc(11px * var(--appearance-ui-scale, 1));
+  line-height: 1;
+  font-weight: 600;
+}
+
 .chatItemControls {
   position: absolute;
   z-index: 2;

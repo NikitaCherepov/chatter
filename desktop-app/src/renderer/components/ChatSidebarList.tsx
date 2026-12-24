@@ -1,4 +1,5 @@
 import { Loader } from './Loader';
+import { ChatApprovalBadge } from './ChatConfirmations/ChatApprovalBadge';
 import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useChatWindow } from '../lib/chat-window-context';
@@ -218,6 +219,7 @@ type Props = {
   expandedFolders: Record<number, boolean>;
   setExpandedFolders: React.Dispatch<React.SetStateAction<Record<number, boolean>>>;
   getUnread: (chatId: number) => number;
+  pendingCounts?: ReadonlyMap<number, number>;
   prefetchChat: (chatId: number) => void;
   selectChat: (chatId: number) => void;
   handleKebabClick: (event: React.MouseEvent<HTMLElement>, chatId: number) => void;
@@ -245,6 +247,7 @@ export const ChatSidebarList = memo(function ChatSidebarList({
   expandedFolders,
   setExpandedFolders,
   getUnread,
+  pendingCounts,
   prefetchChat,
   selectChat,
   handleKebabClick,
@@ -360,6 +363,7 @@ export const ChatSidebarList = memo(function ChatSidebarList({
                     </div>
                   </Tooltip>
                 )}
+                {pendingCounts?.has(chat.id) && <ChatApprovalBadge count={pendingCounts.get(chat.id)!} />}
                 {getUnread(chat.id) > 0 && (
                   <span className={s.unreadBadge} data-appearance-part="chat-unread">{getUnread(chat.id)}</span>
                 )}

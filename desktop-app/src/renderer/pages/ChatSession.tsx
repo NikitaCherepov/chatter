@@ -134,7 +134,7 @@ export function useChatSession(view: ReturnType<typeof useSessionView>, services
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const confirmationComposer = useConfirmationComposer(viewChatId);
   useEffect(() => {
-    if (confirmationComposer.comment && !document.querySelector('[data-confirmation-expanded]')) {
+    if (confirmationComposer.comment && !textareaRef.current?.ownerDocument.querySelector('[data-confirmation-expanded]')) {
       textareaRef.current?.focus();
     }
   }, [confirmationComposer.comment?.id]);
@@ -252,14 +252,14 @@ export function ChatContent({ session, layout, title: viewChatTitle, toolsTrigge
           voicePreviewRef={voicePreviewRef} conversationCaptionRef={conversationCaptionRef}
           onAttach={() => setShowAttachModal(true)}
           onStop={() => { cancelVoiceReply(viewChatId); api.stopRoomStream(viewChatId); }}
-          confirmations={{ items: [], order: new Map(), ...confirmations, composer: confirmationComposer }}
+          confirmations={{ items: [], ...confirmations, composer: confirmationComposer }}
         />
       </>
     )}
   </main>;
 }
 
-export function CompanionChat({ chatId, owner, layout, title, services, close, dialogProps, libraryJump }: {
+export function CompanionChat({ chatId, owner, layout, title, services, close, dialogProps, libraryJump, confirmations, macros }: Pick<ContentProps, 'confirmations' | 'macros'> & {
   chatId: number; owner: DesktopChatView; layout: ChatLayout; title?: string;
   libraryJump: ReturnType<typeof useChatHistory>['pendingMessageJumpRef'];
   services: Omit<Services, 'companion' | 'ownsChat'>;
@@ -301,7 +301,7 @@ export function CompanionChat({ chatId, owner, layout, title, services, close, d
     }
   }, [desktopView.chatId, desktopView.select, chatId, close, selectChat]);
   return <>
-    <ChatContent session={session} layout={layout} title={title || fallbackTitle} />
+    <ChatContent session={session} layout={layout} title={title || fallbackTitle} confirmations={confirmations} macros={macros} />
     <ChatRoomSidebar open={session.roomOpen} onJoin={async id => {
       await services.library.loadChats();
       await selectChat(id);

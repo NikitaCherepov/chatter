@@ -194,7 +194,8 @@ test('clarification during a tool call preserves completed work in the next requ
   assert.equal(result.result.toolCallsHistory.length, 1);
 });
 
-test('cancelling the worker removes its actionable confirmation and releases user waiters', async () => {
+test('a pending worker confirmation blocks only its chat until cancellation', async () => {
+  const ctx = { chatId: 4, userId: 11, isDesktop: false, timezoneOffset: 0 };
   const toolStarted = deferred<void>();
   const confirmationId = 'worker-read-confirmation';
   let resolution: Promise<string> | undefined;
@@ -205,6 +206,7 @@ test('cancelling the worker removes its actionable confirmation and releases use
     resolution = new Promise<string>((resolve, reject) => {
       registerPendingPcConfirmation(confirmationId, {
         userId: user.id,
+        chatId: ctx.chatId,
         kind: 'file_action',
         label: 'Fixture inspection',
         payload: { ipcType: 'read_file', ipcPayload: { file_path: 'fixture.txt' } },
@@ -217,17 +219,22 @@ test('cancelling the worker removes its actionable confirmation and releases use
     return resolution;
   });
 
-  const ctx = { chatId: 4, userId: 11, isDesktop: false, timezoneOffset: 0 };
   const start = startBackgroundSubagent(ctx, { agent, task: 'Inspect fixture', ctx });
   await toolStarted.promise;
   assert.ok(getPendingPcConfirmation(confirmationId));
-  const cleared = waitForNoPendingPcConfirmations(ctx.userId);
+  const released: number[] = [];
+  const wait = (chatId: number) => waitForNoPendingPcConfirmations(ctx.userId, chatId).then(() => released.push(chatId));
+  const cleared = wait(ctx.chatId);
+  const other = wait(ctx.chatId + 1);
+  await Promise.resolve();
+  assert.deepEqual(released, [ctx.chatId + 1]);
   assert.equal(cancelBackgroundSubagent(ctx, start.subagent_id).status, 'cancelled');
 
   assert.equal(getPendingPcConfirmation(confirmationId), undefined);
   assert.ok(resolution);
   await assert.rejects(resolution, { message: 'operation_cancelled' });
-  await cleared;
+  await Promise.all([cleared, other]);
+  assert.deepEqual(released, [ctx.chatId + 1, ctx.chatId]);
   assert.equal(clarifyBackgroundSubagent(ctx, 'After cancel').status, 'idle');
 });
 

@@ -21,6 +21,8 @@ type Props = {
   library: ReturnType<typeof useChatLibrary>;
   history: ReturnType<typeof useChatHistory>;
   getUnread: ReturnType<typeof useUnreadChats>['getUnread'];
+  pendingCounts?: ReadonlyMap<number, number>;
+  approvalButton?: ReactNode;
   menus: ReturnType<typeof useChatContextMenus>;
   dialogs: ReturnType<typeof useChatDialogs>;
   selectChat: (chatId: number, options?: { keepLibraryOpen?: boolean }) => Promise<void>;
@@ -76,6 +78,8 @@ export function ChatLibrarySidebar({
   library,
   history,
   getUnread,
+  pendingCounts,
+  approvalButton,
   menus,
   dialogs,
   selectChat,
@@ -193,6 +197,7 @@ export function ChatLibrarySidebar({
       onSettings={() => settingsDialog.set({})}
       preloadSettings={preloadChatSettings}
       notificationsEnabled={notificationsEnabled}
+      approvalButton={approvalButton}
       onToggleNotifications={toggleNotifications}
       onLogout={() => dialogs.confirm.set({ kind: 'logout' })}
       menu={chatMenu}
@@ -213,6 +218,7 @@ export function ChatLibrarySidebar({
           renamingTitle={renamingTitle}
           setRenamingChatId={setRenamingChatId}
           getUnread={getUnread}
+          pendingCounts={pendingCounts}
           prefetchChat={prefetchChat}
           selectChat={selectChat}
           handleKebabClick={handleKebabClick}

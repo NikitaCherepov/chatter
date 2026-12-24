@@ -1110,6 +1110,8 @@ export async function sendChatMessage(text: string, chatId: number, images?: Cha
 // ---------- SSE Streaming (fallback, kept for reference) ----------
 
 export type DesktopActionPayload = {
+  /** Originating conversation. value.chat_id can instead be the target of a link. */
+  chat_id?: number;
   action: 'open_widget' | 'close_widget' | 'set_widget_data' | 'open_note' | 'read_widget_state' | 'toggle_panel' | 'execute_macro' | 'suggest_macro' | 'suggest_appearance' | 'suggest_widget' | 'suggest_skill' | 'suggest_chat_layout' | 'devops_confirmation' | 'suggest_devops_runbook' | 'suggest_server_creds_update' | 'mcp_confirmation' | 'mcp_install_progress' | 'pc_command_confirmation' | 'confirmation_resolved' | 'browser_action_confirmation' | 'browser_action_confirmation_resolved' | 'browser_download_confirmation' | 'browser_download_confirmation_resolved' | 'file_action_confirmation' | 'edit_file_lines_confirmation' | 'email_confirmation' | 'chat_title_update' | 'screen_capture_confirmation' | 'webcam_capture_confirmation' | 'suggest_chat_link';
   target?: string;
   value?: { projectId?: string; scope?: string; name?: string; version?: string; proposal_id?: string; profile?: import('./appearance-schema').AppearanceProfile | import('./chat-layout-schema').ChatLayoutProfile; local_draft?: string; title?: string; content?: string; note_id?: number; macro_name?: string; target_path?: string; description?: string; commands?: string[]; confirmation_id?: string; server_name?: string; server_id?: number; host?: string; command?: string; current_username?: string; new_username?: string; reason?: string; use_ssh_key?: boolean; remove_password?: boolean; chat_id?: number; from?: string; to?: string; subject?: string; body?: string; purpose?: string; camera_name?: string };
@@ -2051,7 +2053,7 @@ function cancelIncomingVoiceRequest(request?: IncomingVoiceRequest) {
   void window.electronAPI.cancelIncomingVoice(request.id).catch(() => {});
 }
 
-async function handleExecuteIpc(msg: { request_id: string; ipc_type: string; payload: any }) {
+async function handleExecuteIpc(msg: { request_id: string; ipc_type: string; payload: any; chat_id?: number }) {
   const { request_id, ipc_type, payload } = msg;
   const requestSocket = ws;
   const currentRequest = captureDesktopRequestScope();
@@ -2091,7 +2093,7 @@ async function handleExecuteIpc(msg: { request_id: string; ipc_type: string; pay
       if (payload.action === 'edit' || payload.action === 'install') window.dispatchEvent(new Event('skills-changed'));
       if (reply.proposal) {
         if (!wsCallbacks.onDesktopAction) throw Error('skill_desktop_not_ready');
-        wsCallbacks.onDesktopAction({ action: 'suggest_skill', value: {
+        wsCallbacks.onDesktopAction({ action: 'suggest_skill', chat_id: msg.chat_id, value: {
           ...reply.proposal, scope, proposal_id: crypto.randomUUID(),
         } });
       }
@@ -2144,7 +2146,7 @@ async function handleExecuteIpc(msg: { request_id: string; ipc_type: string; pay
         if (payload.screenshots !== undefined || payload.checkOnly === true) result = { status: 'valid', id: preview.profile.id, name: preview.profile.name };
         else {
           if (!wsCallbacks.onDesktopAction) throw Error('widget_desktop_not_ready');
-          wsCallbacks.onDesktopAction({ action: 'suggest_widget', value: { proposal_id: crypto.randomUUID(), projectId: preview.profile.id,
+          wsCallbacks.onDesktopAction({ action: 'suggest_widget', chat_id: msg.chat_id, value: { proposal_id: crypto.randomUUID(), projectId: preview.profile.id,
             name: preview.profile.name, version: preview.version, scope } });
           result = { status: 'proposed', id: preview.profile.id, name: preview.profile.name, message: 'Sent for user preview and explicit application. Files remain a draft.' };
         }
@@ -2154,7 +2156,7 @@ async function handleExecuteIpc(msg: { request_id: string; ipc_type: string; pay
       const service = await import('./appearance-service');
       result = await service.executeAppearanceWorkspace(payload, wsCallbacks.onDesktopAction ? profile => {
         if (ws !== requestSocket || requestSocket?.readyState !== WebSocket.OPEN) throw new Error('appearance_scope_changed');
-        wsCallbacks.onDesktopAction?.({ action: 'suggest_appearance', value: { proposal_id: crypto.randomUUID(), profile, local_draft: profile.id } });
+        wsCallbacks.onDesktopAction?.({ action: 'suggest_appearance', chat_id: msg.chat_id, value: { proposal_id: crypto.randomUUID(), profile, local_draft: profile.id } });
       } : undefined);
     } else if(ipc_type==='theme_tool'){
       result=await (window.electronAPI as any)?.customThemeTool(payload);

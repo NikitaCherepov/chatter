@@ -22,7 +22,7 @@ export type ConfirmationSubmissions = {
 type Review = { _reviewing?: boolean; _verdict?: string };
 type CommandReview = Review & { assessment?: CommandAssessment | null };
 
-export type PendingChatLink = { chat_id: number; title: string };
+export type PendingChatLink = { id: string; chat_id: number; title: string };
 export type PendingRunbook = SuggestDevopsRunbookPayload & Review & { id: string };
 export type PendingCredsUpdate = SuggestServerCredsUpdatePayload & { confirmation_id?: string };
 export type PcCommandConfirmation = PcCommandConfirmationPayload & CommandReview;

@@ -142,8 +142,8 @@ export function chatLinkCard(
   t: TFunction,
   setViewChatId: (chatId: number) => void,
 ) {
-  const id = `chat-link-${link.chat_id}`;
-  const dismiss = () => setPendingChatLinks((previous) => previous.filter((item) => item.chat_id !== link.chat_id));
+  const id = link.id;
+  const dismiss = () => setPendingChatLinks((previous) => previous.filter((item) => item.id !== id));
   return (
     <ConfirmationCard
       key={id}

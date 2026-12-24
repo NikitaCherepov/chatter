@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { ChatApprovalBadge } from './ChatConfirmations/ChatApprovalBadge';
 import { useTranslation } from 'react-i18next';
 import type { WorkspaceTab } from '../lib/chat-workspace';
 import s from './ChatWorkspaceNav.module.scss';
@@ -48,9 +49,10 @@ function revealTab(scroller: HTMLDivElement | null, active: HTMLButtonElement | 
 }
 
 export function ChatWorkspaceTabs({
-  tabs, activeId, libraryOpen, libraryTrigger, onToggleLibrary, onSelect, onClose, onPin,
+  tabs, activeId, libraryOpen, libraryTrigger, onToggleLibrary, onSelect, onClose, onPin, pendingCounts,
 }: {
   tabs: WorkspaceTab[];
+  pendingCounts?: ReadonlyMap<number, number>;
   activeId: number | null;
   libraryOpen: boolean;
   libraryTrigger: RefObject<HTMLButtonElement | null>;
@@ -69,7 +71,9 @@ export function ChatWorkspaceTabs({
         </svg>
         <span>{t('chatWorkspace.allChats')}</span>
       </button>
-      <WorkspaceTabStrip tabs={tabs} activeId={activeId} fallbackFocus={libraryTrigger}
+      <WorkspaceTabStrip tabs={pendingCounts ? tabs.map(tab => pendingCounts.has(tab.id)
+        ? { ...tab, icon: <ChatApprovalBadge count={pendingCounts.get(tab.id)!} /> } : tab) : tabs}
+        activeId={activeId} fallbackFocus={libraryTrigger}
         onSelect={onSelect} onClose={onClose} onPin={onPin} />
     </nav>
   );

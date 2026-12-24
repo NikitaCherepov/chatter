@@ -53,6 +53,7 @@ type Props = {
   onSettings: () => void;
   preloadSettings: () => void;
   notificationsEnabled: boolean;
+  approvalButton?: ReactNode;
   onToggleNotifications: () => void;
   onLogout: () => void;
   menu?: ReactNode;
@@ -60,7 +61,7 @@ type Props = {
 };
 
 export function ChatSidebar({
-  ref, width, scope, libraryOpen, onCloseLibrary, shellReturnButton,
+  ref, width, scope, libraryOpen, onCloseLibrary, shellReturnButton, approvalButton,
   onNewChat, searchDraft, onSearchChange, onClearSearch, renderFilters, onCreateFolder, libraryBusy,
   userName, onSettings, preloadSettings, notificationsEnabled, onToggleNotifications, onLogout, menu, children,
 }: Props) {
@@ -215,6 +216,7 @@ export function ChatSidebar({
         {/* Keep the menu outside panels that clip fixed descendants (e.g. backdrop-filter). */}
         {createPortal(<AnimatePresence>{!compact && libraryOpen !== false && menu}</AnimatePresence>, document.body)}
 
+        {compact && approvalButton}
         <div className={s.sidebarFooter}>
           <button type="button" className={s.userInfo} {...preloadOnIntent(preloadSettings)} onClick={onSettings} title={t('settings.title')} aria-label={t('settings.title')}>
             <span className={s.avatar}>
@@ -241,6 +243,7 @@ export function ChatSidebar({
             </motion.svg>
           </button>
           <motion.div className={s.footerBtns} {...fade}>
+            {!compact && approvalButton}
             <button
               className={s.iconBtn}
               onClick={onToggleNotifications}

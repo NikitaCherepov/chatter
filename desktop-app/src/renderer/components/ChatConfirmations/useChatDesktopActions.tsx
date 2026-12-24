@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useEffectEvent,
+  useMemo,
   useState,
   type Dispatch,
   type SetStateAction,
@@ -19,7 +20,7 @@ import type { WidgetProposal } from '../../lib/widget-preview';
 import type { useChatDialogs } from '../ChatDialogs';
 import type { AppearanceProposal } from '../AppearanceConfirmation';
 import type { ChatLayoutProposal } from '../ChatLayoutPanel';
-import { confirmationCardId, type ConfirmationComposer } from '../ConfirmationCard';
+import { confirmationCardId } from '../ConfirmationCard';
 import { lazyView } from '../LazyView';
 import { WidgetConfirmation } from '../WidgetConfirmation';
 import type { SkillPrompt } from '../SkillConfirmation';
@@ -45,7 +46,7 @@ type DesktopActionsOptions = {
   layouts: ChatLayouts;
   setLayoutPreview: Dispatch<SetStateAction<ChatLayoutPreview | undefined>>;
   appearancePreview: AppearanceProfile | null;
-  confirmationComposer: ConfirmationComposer;
+  fallbackChatId: number | null;
 };
 
 /** Direct desktop requests and actions forwarded from a chat stream share the same review queue. */
@@ -58,12 +59,12 @@ export function useChatDesktopActions({
   layouts,
   setLayoutPreview,
   appearancePreview,
-  confirmationComposer,
+  fallbackChatId,
 }: DesktopActionsOptions) {
   const { chatId: viewChatId, select: setViewChatId } = desktopView;
   const { openAttachment, openMessageImage } = dialogs;
   const [pendingMacros, setPendingMacros] = useState<
-    Array<{ title: string; description?: string; commands: string[] }>
+    Array<{ chatId?: number; title: string; description?: string; commands: string[] }>
   >([]);
   const [appearanceProposals, setAppearanceProposals] = useState<AppearanceProposal[]>([]);
   const [widgetProposals, setWidgetProposals] = useState<WidgetProposal[]>([]);
@@ -74,7 +75,8 @@ export function useChatDesktopActions({
     setWidgetProposals([]);
     setSkillProposals([]);
     setLayoutProposals([]);
-  }, [viewChatId, userId]);
+    setPendingMacros([]);
+  }, [userId]);
 
   const resolveLayoutProposal = (id: string) => {
     setLayoutProposals((items) => items.filter((item) => item.proposal_id !== id));
@@ -124,24 +126,20 @@ export function useChatDesktopActions({
     [messagesRef, openMessageImage, openAttachment],
   );
 
-  const { handleDesktopRequest, confirmationArrivalRef, pendingCards } = useChatConfirmations({
-    viewChatId,
+  const { handleDesktopRequest, arrivals, recordArrival, pendingCards } = useChatConfirmations({
     setViewChatId,
     handleOpenEmailAttachment,
   });
 
-  const recordArrival = (id: string) => {
-    const order = confirmationArrivalRef.current;
-    if (!order.has(id)) order.set(id, order.size);
-  };
-
   const handleIncomingDesktopAction = (action: api.DesktopActionPayload) => {
+    if (action.chat_id !== undefined && (!Number.isSafeInteger(action.chat_id) || action.chat_id <= 0 || api.isNewspaperChat(action.chat_id)))
+      action = { ...action, chat_id: undefined };
     if (action.action === 'suggest_chat_layout' && action.value) {
       try {
         const value = action.value as ChatLayoutProposal;
         if (typeof value.proposal_id !== 'string') return;
         const profile = parseChatLayoutProfile(value.profile);
-        recordArrival(value.proposal_id);
+        recordArrival(value.proposal_id, action.chat_id);
         setLayoutProposals((items) =>
           items.some((item) => item.proposal_id === value.proposal_id)
             ? items
@@ -155,8 +153,8 @@ export function useChatDesktopActions({
     if (action.action === 'suggest_skill' && action.value) {
       const value = action.value as SkillPrompt;
       if (!value.proposal_id || !value.id || !value.version || value.scope !== api.localSkillScope()) return;
-      recordArrival(value.proposal_id);
-      setSkillProposals(items => [...items.filter(item => item.id !== value.id), value]);
+      recordArrival(value.proposal_id, action.chat_id);
+      setSkillProposals(items => [...items.filter(item => item.id !== value.id || arrivals.current.get(item.proposal_id)?.chatId !== action.chat_id), value]);
       return;
     }
     if (action.action === 'suggest_widget' && action.value) {
@@ -168,9 +166,10 @@ export function useChatDesktopActions({
         typeof value.scope !== 'string'
       )
         return;
-      recordArrival(value.proposal_id);
+      recordArrival(value.proposal_id, action.chat_id);
       setWidgetProposals((items) => [
-        ...items.filter((item) => item.projectId !== value.projectId || item.scope !== value.scope),
+        ...items.filter((item) => item.projectId !== value.projectId || item.scope !== value.scope ||
+          arrivals.current.get(item.proposal_id)?.chatId !== action.chat_id),
         value,
       ]);
       return;
@@ -180,7 +179,7 @@ export function useChatDesktopActions({
         const value = action.value as AppearanceProposal,
           profile = parseAppearanceProfile(value.profile);
         if (typeof value.proposal_id !== 'string') return;
-        recordArrival(value.proposal_id);
+        recordArrival(value.proposal_id, action.chat_id);
         setAppearanceProposals((items) =>
           items.some((item) => item.proposal_id === value.proposal_id)
             ? items
@@ -199,7 +198,7 @@ export function useChatDesktopActions({
       if (val.title && val.commands?.length) {
         setPendingMacros((prev) => [
           ...prev,
-          { title: val.title!, description: val.description, commands: val.commands! },
+          { chatId: action.chat_id, title: val.title!, description: val.description, commands: val.commands! },
         ]);
       }
     }
@@ -232,7 +231,26 @@ export function useChatDesktopActions({
     };
   }, []);
 
-  const confirmationCards = [
+  // A preview temporarily hides the proposal from both the queue and the sidebar.
+  const visibleAppearances = useMemo(() => appearanceProposals.filter(
+    proposal => proposal.profile.id !== appearancePreview?.id,
+  ), [appearanceProposals, appearancePreview?.id]);
+
+  // Keep the memoized chat list stable while replies are streaming.
+  const pendingCounts = useMemo(() => {
+    const counts = new Map<number, number>();
+    const count = (id?: number) => {
+      if (id) counts.set(id, (counts.get(id) ?? 0) + 1);
+    };
+    for (const card of pendingCards) count(arrivals.current.get(confirmationCardId(card))?.chatId);
+    for (const proposal of [...skillProposals, ...layoutProposals, ...widgetProposals, ...visibleAppearances]) {
+      count(arrivals.current.get(proposal.proposal_id)?.chatId);
+    }
+    for (const macro of pendingMacros) count(macro.chatId);
+    return counts.size ? counts : undefined;
+  }, [arrivals, pendingCards, skillProposals, layoutProposals, widgetProposals, visibleAppearances, pendingMacros]);
+
+  const cards = [
     ...skillProposals.map(proposal => (
       <SkillConfirmation key={proposal.proposal_id} proposal={proposal}
         onResolved={() => setSkillProposals(items => items.filter(item => item.proposal_id !== proposal.proposal_id))} />
@@ -259,40 +277,42 @@ export function useChatDesktopActions({
         }
       />
     )),
-    // Keep the proposal for cancel/restore, but remove both its native dialog
-    // and projected theme card while the user is trying the proposed interface.
-    ...appearanceProposals
-      .filter((proposal) => proposal.profile.id !== appearancePreview?.id)
-      .map((proposal) => (
-        <AppearanceConfirmation
-          key={proposal.proposal_id}
-          proposal={proposal}
-          onResolved={() =>
-            setAppearanceProposals((items) =>
-              items.filter((item) => item.proposal_id !== proposal.proposal_id),
-            )
-          }
-        />
-      )),
+    ...visibleAppearances.map((proposal) => (
+      <AppearanceConfirmation
+        key={proposal.proposal_id}
+        proposal={proposal}
+        onResolved={() =>
+          setAppearanceProposals((items) =>
+            items.filter((item) => item.proposal_id !== proposal.proposal_id),
+          )
+        }
+      />
+    )),
     ...pendingCards,
   ];
-  const pendingConfirmationIds = confirmationCards.map(confirmationCardId).join('\n');
-  useEffect(() => {
-    if (
-      confirmationComposer.comment &&
-      !pendingConfirmationIds.split('\n').includes(confirmationComposer.comment.id)
-    )
-      confirmationComposer.cancel();
-  }, [pendingConfirmationIds, confirmationComposer.comment?.id, confirmationComposer.busy]);
+  // Keep requests alive across pane changes. The null group belongs to the app dialog.
+  const arrival = (card: typeof cards[number]) => arrivals.current.get(confirmationCardId(card));
+  const byChat = new Map<number | null, typeof cards>();
+  cards.sort((a, b) => (arrival(a)?.order ?? Infinity) - (arrival(b)?.order ?? Infinity));
+  for (const card of cards) {
+    const id = arrival(card)?.chatId ?? null;
+    const group = byChat.get(id) ?? [];
+    group.push(card);
+    byChat.set(id, group);
+  }
+  const macrosFor = (chatId: number | null) => {
+    const items = pendingMacros.filter(item => (item.chatId ?? fallbackChatId) === chatId);
+    return { items, onDismiss: (index: number) => setPendingMacros(all => all.filter(item => item !== items[index])) };
+  };
 
   return {
     handleIncomingDesktopAction,
     handleOpenEmailAttachment,
-    confirmationCards,
-    confirmationArrivalRef,
-    hasPendingRequests: pendingCards.length > 0,
-    pendingMacros,
-    setPendingMacros,
+    cardsFor: (chatId: number) => byChat.get(chatId) ?? [],
+    globalCards: byChat.get(null) ?? [],
+    pendingCounts,
+    hasPendingRequests: pendingCards.some(card => arrival(card)?.chatId === viewChatId),
+    macrosFor,
     resolveLayoutProposal,
     appearanceEditorDraft,
     setAppearanceEditorDraft,

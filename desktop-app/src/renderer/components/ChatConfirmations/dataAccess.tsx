@@ -126,7 +126,7 @@ export function fileActionCard(
         success: conf.action_type === 'write' ? t('chat.toasts.fileWritten') : t('chat.toasts.fileRead'),
         failure: t('chat.toasts.commandExecutionFailed'),
       })}
-      extraActions={<>{conf.action_type === 'write' && folderPermission(conf, dismiss, t, autoApprovedFileIdsRef)}</>}
+      extraActions={conf.action_type === 'write' && folderPermission(conf, dismiss, t, autoApprovedFileIdsRef)}
     >
       <div className={s.suggestMacroCommands}>
         <code className={s.suggestMacroCmd}>{conf.file_path}</code>

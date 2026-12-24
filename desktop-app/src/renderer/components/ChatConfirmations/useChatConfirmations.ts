@@ -16,15 +16,17 @@ import type {
 } from './types';
 
 type Options = {
-  viewChatId: number | null;
   setViewChatId: (chatId: number) => void;
   handleOpenEmailAttachment: (attachment: EmailAttachment) => void;
 };
 
 /** One pending list and submission lock for the composer, shell and native notification actions. */
-export function useChatConfirmations({ viewChatId, setViewChatId, handleOpenEmailAttachment }: Options) {
+export function useChatConfirmations({ setViewChatId, handleOpenEmailAttachment }: Options) {
   const { t } = useTranslation();
-  const confirmationArrivalRef = useRef(new Map<string, number>());
+  const arrivals = useRef(new Map<string, { order: number; chatId?: number }>());
+  const recordArrival = (id: string, chatId?: number) => {
+    if (!arrivals.current.has(id)) arrivals.current.set(id, { order: arrivals.current.size, chatId });
+  };
   const [pendingChatLinks, setPendingChatLinks] = useState<PendingChatLink[]>([]);
   const [devopsConfirmations, setDevopsConfirmations] = useState<DevopsConfirmation[]>([]);
   const [pendingRunbooks, setPendingRunbooks] = useState<PendingRunbook[]>([]);
@@ -95,9 +97,10 @@ export function useChatConfirmations({ viewChatId, setViewChatId, handleOpenEmai
 
   const handleDesktopRequest = (action: api.DesktopActionPayload) => {
     const incomingConfirmationId = (action.value as { confirmation_id?: string } | undefined)?.confirmation_id;
-    if (incomingConfirmationId && (action.action.endsWith('_confirmation') || action.action === 'suggest_server_creds_update')
-      && !confirmationArrivalRef.current.has(incomingConfirmationId)) {
-      confirmationArrivalRef.current.set(incomingConfirmationId, confirmationArrivalRef.current.size);
+    if (incomingConfirmationId && (action.action.endsWith('_confirmation') || action.action === 'suggest_server_creds_update')) {
+      // The same approval can arrive on the chat stream and the desktop socket.
+      if (arrivals.current.has(incomingConfirmationId)) return;
+      recordArrival(incomingConfirmationId, action.chat_id);
     }
     if (action.action === 'confirmation_resolved' && action.value) {
       const val = action.value as { confirmation_id?: string; status?: string };
@@ -109,7 +112,7 @@ export function useChatConfirmations({ viewChatId, setViewChatId, handleOpenEmai
       return;
     }
     if (action.action !== 'file_action_confirmation' && action.action !== 'edit_file_lines_confirmation') {
-      notifyConfirmationAction(action, viewChatId, t);
+      notifyConfirmationAction(action, t);
     }
     if (action.action === 'devops_confirmation' && action.value) {
       const val = action.value as Partial<DevopsConfirmation>;
@@ -135,7 +138,7 @@ export function useChatConfirmations({ viewChatId, setViewChatId, handleOpenEmai
       const val = action.value as Partial<PendingRunbook>;
       if (val.title && val.content) {
         const id = 'runbook-' + crypto.randomUUID();
-        confirmationArrivalRef.current.set(id, confirmationArrivalRef.current.size);
+        recordArrival(id, action.chat_id);
         setPendingRunbooks(prev => [...prev, { id, title: val.title!, content: val.content!, commands: val.commands || [] }]);
       }
     }
@@ -247,11 +250,12 @@ export function useChatConfirmations({ viewChatId, setViewChatId, handleOpenEmai
         });
         if (action_type === 'write') {
           void checkWriteGrant(confirmation_id, file_path, () => {
-            notifyConfirmationAction(action, viewChatId, t);
+            notifyConfirmationAction(action, t);
             enqueue();
           });
           return;
         }
+        notifyConfirmationAction(action, t);
         enqueue();
       }
     }
@@ -260,7 +264,7 @@ export function useChatConfirmations({ viewChatId, setViewChatId, handleOpenEmai
       const { confirmation_id, file_path } = val;
       if (confirmation_id && file_path) {
         void checkWriteGrant(confirmation_id, file_path, () => {
-          notifyConfirmationAction(action, viewChatId, t);
+          notifyConfirmationAction(action, t);
           setEditFileLinesConfirmations(prev => {
             if (prev.some(c => c.confirmation_id === confirmation_id)) return prev;
             return [...prev, {
@@ -322,13 +326,11 @@ export function useChatConfirmations({ viewChatId, setViewChatId, handleOpenEmai
     if (action.action === 'suggest_chat_link' && action.value) {
       const val = action.value as Partial<PendingChatLink>;
       if (val.chat_id && val.title) {
-        const id = `chat-link-${val.chat_id}`;
-        if (!confirmationArrivalRef.current.has(id)) {
-          confirmationArrivalRef.current.set(id, confirmationArrivalRef.current.size);
-        }
+        const id = `chat-link-${action.chat_id ?? 'global'}-${val.chat_id}`;
+        recordArrival(id, action.chat_id);
         setPendingChatLinks(prev => {
-          if (prev.some(c => c.chat_id === val.chat_id)) return prev;
-          return [...prev, { chat_id: val.chat_id!, title: val.title! }];
+          if (prev.some(c => c.id === id)) return prev;
+          return [...prev, { id, chat_id: val.chat_id!, title: val.title! }];
         });
       }
     }
@@ -414,5 +416,5 @@ export function useChatConfirmations({ viewChatId, setViewChatId, handleOpenEmai
     emailConfirmations, handleOpenEmailAttachment, pendingCredsUpdates,
   ]);
 
-  return { handleDesktopRequest, confirmationArrivalRef, pendingCards };
+  return { handleDesktopRequest, arrivals, recordArrival, pendingCards };
 }

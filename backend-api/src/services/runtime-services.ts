@@ -126,7 +126,7 @@ export async function callRuntimeTool(
       );
       signal.throwIfAborted();
       if (desktopAction.value)
-        sendToDesktop(userId, { type: 'desktop_action', ...desktopAction.value });
+        sendToDesktop(userId, { type: 'desktop_action', ...desktopAction.value, chat_id: chatId });
       if (mapUpdate.value) sendToDesktop(userId, { type: 'map_update', ...mapUpdate.value });
       let value: unknown;
       try {

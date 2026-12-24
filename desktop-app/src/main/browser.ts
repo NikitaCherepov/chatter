@@ -19,6 +19,7 @@ export type ChatterBrowserOptions = {
   onStateChange?: (state: BrowserState) => void;
   onFocus?: (layoutOwner: string) => void;
   onTabUpdate?: () => void;
+  downloadChatId?: (tabId: number) => number | undefined;
   onOpenTab?: (url: string, background: boolean) => void;
   blockDownloads?: boolean;
   blockPrivateNetwork?: boolean;
@@ -59,6 +60,7 @@ export type GoogleAiPayload = {
 };
 
 export type BrowserDownloadRequest = {
+  chat_id?: number;
   download_id: string;
   filename: string;
   url: string;
@@ -2301,6 +2303,7 @@ export class ChatterBrowser {
     }
 
     const request: BrowserDownloadRequest = {
+      chat_id: this.options.downloadChatId?.(this.id),
       download_id: downloadId,
       filename,
       url: displayUrl.slice(0, 4000),

@@ -169,6 +169,11 @@ export function useChatStreams(options: ChatStreamOptions) {
 
     updateChatCache(messageCache, event, userId, variantSwitchBusyRef.current);
     if (event.chat_id !== viewChatIdRef.current) {
+      // Requests still belong to the chat after its pane has been closed.
+      if (event.type === 'chat_desktop_action' &&
+          (event.action.endsWith('_confirmation') || event.action.startsWith('suggest_'))) {
+        handleIncomingDesktopAction(event as api.DesktopActionPayload);
+      }
       // Background run finished in another chat: light the unread badge
       // (same as scheduled tasks) and push a native notification with the
       // bot's reply preview. Aborted runs with nothing saved are ignored.

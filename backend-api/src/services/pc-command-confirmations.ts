@@ -10,7 +10,7 @@
  *  - 'browser_download': resume or cancel a paused embedded-browser download
  */
 
-import { sendToDesktop } from '../ws-clients.js';
+import { desktopChatId, sendToDesktop } from '../ws-clients.js';
 import { stopWatchingConfirmationAbort, watchConfirmationAbort } from './confirmation-abort.js';
 
 export type PendingActionKind = 'mcp_action' | 'pc_command' | 'file_action' | 'screen_capture' | 'webcam_capture' | 'browser_action' | 'browser_download';
@@ -62,6 +62,7 @@ type ActionPayload = McpActionPayload | ExecutePayload | FileActionPayload | Scr
 
 export type PendingPcCommandConfirmation = {
   userId: number;
+  chatId?: number;
   signal?: AbortSignal;
   /** What kind of action this confirmation represents. */
   kind: PendingActionKind;
@@ -78,25 +79,27 @@ export type PendingPcCommandConfirmation = {
 };
 
 const pendingConfirmations = new Map<string, PendingPcCommandConfirmation>();
-const emptyWaiters = new Map<number, Set<() => void>>();
+const emptyWaiters = new Map<string, Set<() => void>>();
+const scopeKey = (userId: number, chatId?: number) => `${userId}:${chatId ?? 0}`;
 
-const hasPendingForUser = (userId: number) => {
+const hasPending = (userId: number, chatId?: number) => {
   for (const pending of pendingConfirmations.values()) {
-    if (pending.userId === userId) return true;
+    if (pending.userId === userId && pending.chatId === chatId) return true;
   }
   return false;
 };
 
-const notifyIfUserHasNoPending = (userId: number) => {
-  if (hasPendingForUser(userId)) return;
-  const waiters = emptyWaiters.get(userId);
-  if (!waiters) return;
-  emptyWaiters.delete(userId);
+const notifyIfEmpty = ({ userId, chatId }: PendingPcCommandConfirmation) => {
+  const key = scopeKey(userId, chatId);
+  const waiters = emptyWaiters.get(key);
+  if (!waiters || hasPending(userId, chatId)) return;
+  emptyWaiters.delete(key);
   for (const resolve of waiters) resolve();
 };
 
 export const registerPendingPcConfirmation = (id: string, pending: PendingPcCommandConfirmation, signal?: AbortSignal) => {
   pending.signal = signal;
+  pending.chatId ??= desktopChatId(pending.userId);
   pendingConfirmations.set(id, pending);
   watchConfirmationAbort(id, pending, signal, deletePendingPcConfirmation);
 };
@@ -110,18 +113,19 @@ export const deletePendingPcConfirmation = (id: string): boolean => {
   const deleted = pendingConfirmations.delete(id);
   if (deleted && pending) {
     stopWatchingConfirmationAbort(pending);
-    notifyIfUserHasNoPending(pending.userId);
+    notifyIfEmpty(pending);
   }
   return deleted;
 };
 
-export const waitForNoPendingPcConfirmations = (userId: number): Promise<void> => {
-  if (!hasPendingForUser(userId)) return Promise.resolve();
+export const waitForNoPendingPcConfirmations = (userId: number, chatId?: number): Promise<void> => {
+  if (!hasPending(userId, chatId)) return Promise.resolve();
+  const key = scopeKey(userId, chatId);
   return new Promise(resolve => {
-    let waiters = emptyWaiters.get(userId);
+    let waiters = emptyWaiters.get(key);
     if (!waiters) {
       waiters = new Set();
-      emptyWaiters.set(userId, waiters);
+      emptyWaiters.set(key, waiters);
     }
     waiters.add(resolve);
   });

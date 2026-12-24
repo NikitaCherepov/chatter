@@ -35,6 +35,7 @@ export class BrowserTabs {
       ...this.options,
       homeUrl,
       onTabUpdate: () => this.publish(),
+      downloadChatId: id => this.optionsById.get(id)?.agent?.chatId,
       onOpenTab: (url, background) => {
         if (!this.pages.has(page.id)) return;
         const owner = this.optionsById.get(page.id);

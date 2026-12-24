@@ -20,7 +20,7 @@ export function showNativeNotification(payload: Parameters<typeof window.electro
   });
 }
 
-export function notifyConfirmationAction(action: DesktopActionPayload, viewChatId: number | null, t: TFunction) {
+export function notifyConfirmationAction(action: DesktopActionPayload, t: TFunction) {
   const value = action.value as Record<string, unknown> | undefined;
   const confirmationId = typeof value?.confirmation_id === 'string' ? value.confirmation_id : '';
   if (!confirmationId) return;
@@ -99,7 +99,7 @@ export function notifyConfirmationAction(action: DesktopActionPayload, viewChatI
       ? t('chat.desktopNotifications.sensitiveTitle')
       : t('chat.desktopNotifications.commandTitle'),
     body: `${cleanNotificationText(body, 300)}\n\n${warning}`,
-    chatId: viewChatId ?? undefined,
+    chatId: action.chat_id,
     confirmationId,
     sensitive,
     reviewOnly,

@@ -55,14 +55,19 @@ export const WS_HEARTBEAT_GRACE_MS = 75_000;
 export const DESKTOP_RECONNECT_ATTEMPTS = 5;
 export const DESKTOP_RECONNECT_INTERVAL_MS = 10_000;
 export type DesktopReconnectProgress = { status: 'waiting' | 'connected' | 'failed'; attempt: number; maxAttempts: number };
-type DesktopConnectionContext = { userId: number; progress?: (value: DesktopReconnectProgress) => void };
+type DesktopConnectionContext = { userId: number; chatId?: number; progress?: (value: DesktopReconnectProgress) => void };
 const desktopContext = new AsyncLocalStorage<DesktopConnectionContext>();
 const desktopWaiters = new Map<number, Set<() => void>>();
 const disconnectedIpc = new Map<number, WsClient['pendingIpc']>();
 export const isDesktopReconnectError = (error: unknown) => error instanceof Error && error.message === 'desktop_reconnect_exhausted';
 
-export async function withDesktopConnectionContext<T>(userId: number, progress: DesktopConnectionContext['progress'], action: () => Promise<T>): Promise<T> {
-  return desktopContext.run({ userId, progress }, action);
+export async function withDesktopConnectionContext<T>(userId: number, progress: DesktopConnectionContext['progress'], action: () => Promise<T>, chatId?: number): Promise<T> {
+  return desktopContext.run({ userId, progress, chatId }, action);
+}
+
+export function desktopChatId(userId: number) {
+  const context = desktopContext.getStore();
+  return context?.userId === userId && context.chatId && context.chatId > 0 ? context.chatId : undefined;
 }
 
 /** Wait only for availability. An already sent command is NEVER sent again. */
@@ -201,7 +206,7 @@ export async function sendIpcToDesktop(userId: number, ipcType: string, payload:
     });
     const sentClient = client;
     try {
-      client.ws.send(JSON.stringify({ type: 'execute_ipc', request_id: requestId, ipc_type: ipcType, payload }), (err) => {
+      client.ws.send(JSON.stringify({ type: 'execute_ipc', request_id: requestId, ipc_type: ipcType, chat_id: desktopChatId(userId), payload }), (err) => {
         if (!err) {
           return;
         }
@@ -242,7 +247,8 @@ export function sendToDesktop(userId: number, data: any): boolean {
     return false;
   }
   try {
-    client.ws.send(JSON.stringify(data), (err) => {
+    const chatId = data?.type === 'desktop_action' && desktopChatId(userId);
+    client.ws.send(JSON.stringify(chatId ? { ...data, chat_id: chatId } : data), (err) => {
       if (err) console.error(`[ws] sendToDesktop failed for userId=${userId}:`, 'ipc_transport_failed');
     });
     return true;

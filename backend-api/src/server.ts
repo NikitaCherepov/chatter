@@ -8505,6 +8505,7 @@ server.headersTimeout = 5 * 60 * 1000 + 1000;
 // ── WebSocket Server ─────────────────────────────────────────────────────────
 
 type BrowserDownloadEvent = {
+  chat_id?: number;
   download_id: string;
   filename: string;
   url: string;
@@ -8522,6 +8523,7 @@ const parseBrowserDownloadEvent = (raw: unknown): BrowserDownloadEvent | null =>
   const filename = typeof value.filename === 'string' ? path.basename(value.filename).slice(0, 300) : '';
   if (!downloadId || downloadId.length > 200 || !filename) return null;
   return {
+    chat_id: typeof value.chat_id === 'number' && Number.isSafeInteger(value.chat_id) && value.chat_id > 0 ? value.chat_id : undefined,
     download_id: downloadId,
     filename,
     url: typeof value.url === 'string' ? value.url.slice(0, 1500) : '',
@@ -8552,6 +8554,7 @@ const handleBrowserDownloadEvent = async (userId: number, raw: unknown) => {
   const confirmationPromise = new Promise<unknown>((resolve, reject) => {
     registerPendingPcConfirmation(confirmationId, {
       userId,
+      chatId: download.chat_id,
       kind: 'browser_download',
       label: `Download browser file ${download.filename}`,
       payload: {
@@ -8598,6 +8601,7 @@ const handleBrowserDownloadEvent = async (userId: number, raw: unknown) => {
 
   const confirmationAction = {
     action: 'browser_download_confirmation' as const,
+    chat_id: download.chat_id,
     value: { confirmation_id: confirmationId, ...download },
   };
   sendToDesktop(userId, {

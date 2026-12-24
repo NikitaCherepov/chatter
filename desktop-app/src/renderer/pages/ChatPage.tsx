@@ -12,7 +12,9 @@ import { ChatLibrarySidebar } from '../components/ChatLibrarySidebar';
 import { ChatRoomSidebar } from '../components/ChatRoomSidebar';
 import type { ChatSidebarHandle } from '../components/ChatSidebar';
 import { ChatWorkspaceBar, ChatWorkspaceTabs } from '../components/ChatWorkspaceTabs';
-import { confirmationCardId } from '../components/ConfirmationCard';
+import { confirmationCardId, ConfirmationQueue } from '../components/ConfirmationCard';
+import { ChatApprovalBadge } from '../components/ChatConfirmations/ChatApprovalBadge';
+import { useConfirmationComposer } from '../lib/useConfirmationComposer';
 import { lazyView } from '../components/LazyView';
 import { useRendererRecovery } from '../components/RendererRecovery';
 import { ToolsPanel, ToolsHeaderButton, ToolsToolbar } from '../components/ToolsPanel';
@@ -567,16 +569,25 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
   }, []);
 
   const {
-    handleIncomingDesktopAction, handleOpenEmailAttachment, confirmationCards, confirmationArrivalRef,
-    hasPendingRequests, pendingMacros, setPendingMacros, resolveLayoutProposal,
+    handleIncomingDesktopAction, handleOpenEmailAttachment, cardsFor, pendingCounts, globalCards,
+    hasPendingRequests, macrosFor, resolveLayoutProposal,
     appearanceEditorDraft, setAppearanceEditorDraft,
   } = useChatDesktopActions({
     desktopView, userId: user?.id, dialogs, messagesRef, setChats, layouts, setLayoutPreview,
-    appearancePreview, confirmationComposer,
+    appearancePreview, fallbackChatId: (hasMain && viewChatId) || openIds.find(id => typeof id === 'number')
+      || detached.ids.find(id => typeof id === 'number') || null,
   });
+  const confirmationCards = hasMain && viewChatId ? cardsFor(viewChatId) : [];
+  const globalComposer = useConfirmationComposer(null);
+  const [approvalsMinimized, setApprovalsMinimized] = useState(false);
+  const minimizeApprovals = useCallback(() => setApprovalsMinimized(true), []);
+  // A polling widget must not steal focus again while the user has deferred the queue.
   useEffect(() => {
-    if (confirmationCards.length) maximize(null);
-  }, [confirmationCards.length]);
+    if (!globalCards.length) setApprovalsMinimized(false);
+  }, [globalCards.length]);
+  const approvalButton = approvalsMinimized && globalCards.length > 0
+    ? <ChatApprovalBadge count={globalCards.length} onOpen={() => setApprovalsMinimized(false)} />
+    : null;
 
   const performLogout = () => {
     logout();
@@ -630,10 +641,11 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
   ) : null;
   const chatSidebar = (
     <ChatLibrarySidebar key="chat-list" ref={chatSidebarRef}
+      approvalButton={!tabsEnabled || libraryOpen ? approvalButton : null}
       openBeside={viewChatId || !hasMain ? (vacant ? chooseChat : id => dock(id, { target: hasMain ? 'main' : 'workspace', edge: 'right' })) : undefined}
       jumpToPane={jumpToPane}
       sidebarWidth={sidebarWidth} desktopView={desktopView} user={user} library={library}
-      history={history} getUnread={getUnread} menus={menus} dialogs={dialogs} selectChat={chooseChat}
+      history={history} getUnread={getUnread} pendingCounts={pendingCounts} menus={menus} dialogs={dialogs} selectChat={chooseChat}
       handleCreateChat={handleCreateChat} libraryOpen={tabsEnabled ? libraryOpen : undefined}
       closeChatLibrary={closeChatLibrary} shellReturnButton={shellReturnButton}
     />
@@ -709,6 +721,7 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
     },
   };
   const companion = (id: number, close: (id: number) => void) => <CompanionChat chatId={id} owner={desktopView.controller}
+    confirmations={{ items: cardsFor(id) }} macros={macrosFor(id)}
     libraryJump={history.pendingMessageJumpRef}
     title={chats.find(chat => chat.id === id)?.title} services={{ ...services, openOtherChat: history.openMessageLink }}
     close={close} layout={layout} dialogProps={dialogProps} />;
@@ -722,8 +735,9 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
         )}
         {(tabsEnabled || layout.tools === 'toolbar') && (
           <ChatWorkspaceBar>
+            {tabsEnabled && !libraryOpen && approvalButton}
             {tabsEnabled && (
-              <ChatWorkspaceTabs tabs={workspace.tabs} activeId={viewChatId}
+              <ChatWorkspaceTabs tabs={workspace.tabs} activeId={viewChatId} pendingCounts={pendingCounts}
                 libraryOpen={libraryOpen} libraryTrigger={libraryTrigger}
                 onToggleLibrary={() => setLibraryOpen(open => !open)}
                 onSelect={id => void chooseChat(id)} onClose={closeWorkspaceTab}
@@ -772,9 +786,9 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
               toolsTrigger={id === (maximized ?? (!hasMain ? openIds.find(toolKind) : null)) ? toolsTrigger : null} />
           : companion(id, closePane)}>
         <ChatContent session={session} layout={layout} title={viewChatTitle} toolsTrigger={toolsTrigger}
-          macros={{ items: pendingMacros, onDismiss: index => setPendingMacros(items => items.filter((_, i) => i !== index)) }}
+          macros={macrosFor(viewChatId)}
           confirmations={{
-            items: confirmationCards, order: confirmationArrivalRef.current,
+            items: confirmationCards,
             request: shellConfirmationRequest, custom: customConfirmationRendering,
             bridge: hasWidgets || (appearanceShell && shellHandlesConfirmations) ? confirmationBridge.api : undefined,
           }} />
@@ -863,6 +877,11 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
         roomInvites={roomInvites}
       />
     </div>
+    {shellVisible && approvalButton && createPortal(
+      <div className={s.shellApprovals} data-native-overlay>{approvalButton}</div>, document.body,
+    )}
+    <ConfirmationQueue items={globalCards} composer={globalComposer}
+      dialog={{ minimized: approvalsMinimized, minimize: minimizeApprovals }} />
     {layoutEditor && <ChatLayoutEditor key={layoutEditor.id} layouts={layouts} draft={layoutEditor}
       onChange={setLayoutEditor} onClose={layoutProfileId => {
         setLayoutEditor(undefined);
