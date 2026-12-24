@@ -19,7 +19,7 @@ type Link = { id: string; version: string; mine: boolean };
 export type ServerTheme = Link & {
   name: string; author: string | null; published: string | null; updated: number; bytes: number;
   preview: Pick<AppearanceProfile, 'light' | 'dark' | 'geometry' | 'materials' | 'background'> & {
-    widget?: boolean; language?: string; cover?: string; video?: boolean; dependencies?: Record<string, string>;
+    widget?: boolean; language?: string; cover?: string; video?: boolean; hasEffectCode?: boolean; dependencies?: Record<string, string>;
   };
 };
 export type ThemePage = {
@@ -29,7 +29,7 @@ export type ThemePage = {
 };
 export const themeEndpoint = '/api/v1/themes';
 type Installed = Link & { hash?: string };
-type Version = Pick<ServerTheme, 'id' | 'version' | 'published'> & { language: string | null };
+type Version = Pick<ServerTheme, 'id' | 'version' | 'published'> & { language: string | null; hasEffectCode?: number | null };
 type Local = { id: string; name: string };
 type Shareable = AppearanceProfile | Local;
 type Target = { kind: 'widget'; scope: string; select: (id: string) => void } | {
@@ -340,7 +340,7 @@ export function useThemeLibrary(
     linked: (id: string) => links.has(id),
     forget: (id: string) => remember(id),
     active: (id: string) => activeId === id,
-    pull(theme: Local, version: string) {
+    pull(theme: Local, { version }: Pick<Version, 'version'>) {
       if (!busy) mutation.mutate({ kind: 'pull', theme, version, progress: createChatAtom<Transfer>(null) });
     },
     updateFor(profile: Shareable) {
@@ -348,7 +348,7 @@ export function useThemeLibrary(
       const link = links.get(profile.id);
       const latest = link && versions.data?.get(link.id);
       if (latest && latest.version !== link.version && Boolean(latest.language) === (widgets || ('shell' in profile && Boolean(profile.shell))))
-        return latest.version;
+        return latest;
     },
     ownLink(profile: Local) {
       const link = links.get(profile.id);

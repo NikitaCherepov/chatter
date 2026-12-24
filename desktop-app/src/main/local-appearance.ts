@@ -57,7 +57,7 @@ export type AppearanceWorkspace = {
     hasPrevious: boolean;
     shell?: boolean;
   }>;
-  drafts: Array<{ id: string; directory: string; shell?: boolean; name?: string }>;
+  drafts: Array<{ id: string; directory: string; shell?: boolean; name?: string; hasEffectCode?: boolean }>;
   migrationComplete: boolean;
   migrationErrors: string[];
   issues: string[];
@@ -366,7 +366,11 @@ export class LocalAppearanceStore {
   private projectInfo(directory: string) {
     try {
       const { name, shell } = JSON.parse(this.read(directory + '/theme.json'));
-      return { shell: Boolean(shell), name: typeof name === 'string' ? name.trim().slice(0, 80) || undefined : undefined };
+      return {
+        shell: Boolean(shell),
+        name: typeof name === 'string' ? name.trim().slice(0, 80) || undefined : undefined,
+        ...(!shell && fs.existsSync(this.location(directory + '/effects.tsx')) && { hasEffectCode: true }),
+      };
     }
     catch { return undefined; } // Incomplete drafts must still be listed for repair.
   }
@@ -392,13 +396,15 @@ export class LocalAppearanceStore {
     // README is a separate document on disk, carried in the profile only across app boundaries.
     const issues = new AppearanceDiagnostics();
     record(manifest, '');
-    for (const [key, source] of Object.entries({ readme: 'README.md', styles: 'styles.css', artwork: 'assets/' })) {
+    for (const [key, source] of Object.entries({ readme: 'README.md', styles: 'styles.css', effectSource: 'effects.tsx', artwork: 'assets/' })) {
       if (manifest[key] === undefined) continue;
       issues.check(() => invalid(key, key, 'a separate ' + source + ' outside theme.json'));
       delete manifest[key];
     }
     if (!manifest.shell && fs.existsSync(this.location(directory + '/styles.css')))
       manifest.styles = this.read(directory + '/styles.css', APPEARANCE_CSS_BYTES);
+    if (!manifest.shell && fs.existsSync(this.location(directory + '/effects.tsx')))
+      manifest.effectSource = this.read(directory + '/effects.tsx', APPEARANCE_README_MAX_BYTES);
     if (fs.existsSync(this.location(directory + '/README.md')))
       manifest.readme = this.read(directory + '/README.md', APPEARANCE_README_MAX_BYTES);
     if (manifest.fonts !== undefined && !manifest.shell) {
@@ -552,10 +558,11 @@ export class LocalAppearanceStore {
   }
   private writeProject(directory: string, value: AppearanceProfile) {
     const profile = parseAppearanceProfile(value);
-    const { readme, styles, artwork: _artwork, ...manifest }: any = structuredClone(profile);
+    const { readme, styles, effectSource, artwork: _artwork, ...manifest }: any = structuredClone(profile);
     this.ensureDirectory(directory);
     if (readme !== undefined) this.write(directory + '/README.md', readme);
     if (styles !== undefined) this.write(directory + '/styles.css', styles);
+    if (effectSource !== undefined) this.write(directory + '/effects.tsx', effectSource);
     if (profile.fonts) {
       this.ensureDirectory(directory + '/assets');
       for (const [family, url] of Object.entries(profile.fonts)) {
@@ -853,6 +860,7 @@ export class LocalAppearanceStore {
     const files = new Set(['theme.json', ...Object.keys(profile.shell?.files ?? {}), ...Object.keys(profile.shell?.assets ?? {})]);
     if (profile.readme !== undefined) files.add('README.md');
     if (profile.styles !== undefined) files.add('styles.css');
+    if (profile.effectSource !== undefined) files.add('effects.tsx');
     for (const url of Object.values(profile.fonts ?? {})) files.add('assets/' + new URL(url).pathname.slice(1));
     for (const bg of backgrounds(profile))
       if (bg.image.startsWith('chatter-theme:')) files.add('assets/' + new URL(bg.image).pathname.slice(1));

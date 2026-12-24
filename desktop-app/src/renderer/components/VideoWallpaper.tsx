@@ -1,6 +1,7 @@
 import { modeBackground } from '../lib/appearance-schema';
 import { getResolvedTheme } from '../lib/theme';
 import { WallpaperEffects } from './WallpaperEffects';
+import { NativeEffectLayer } from './NativeEffectLayer';
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { APPEARANCE_STYLE_EVENT, visibleAppearance } from '../lib/appearance-runtime';
 import type { AppearanceProfile } from '../lib/appearance-schema';
@@ -18,6 +19,7 @@ export function ChatVideoWallpaper() {
   return <>
     {bg.type === 'video' && <VideoWallpaper value={bg} />}
     {!!profile.effects?.length && <WallpaperEffects profile={profile} mode={mode} />}
+    {profile.effectSource && <NativeEffectLayer profile={profile} mode={mode} />}
   </>;
 }
 

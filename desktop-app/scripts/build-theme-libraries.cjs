@@ -9,6 +9,15 @@ const root = path.resolve(__dirname, '..'),
   out = path.join(root, 'dist/theme-libraries');
 async function main() {
   fs.mkdirSync(out, { recursive: true });
+  await build({
+    configFile: false,
+    define: { 'process.env.NODE_ENV': JSON.stringify('production') },
+    build: {
+      outDir: out, emptyOutDir: false,
+      lib: { entry: path.join(root, 'src/interactive/native-effect.tsx'), name: 'ChatterEffect',
+        formats: ['iife'], fileName: () => 'native-effect.js' },
+    },
+  });
   for (const [entry, name, global] of [
     ['three', 'three', 'ChatterThree'],
     ['motion', 'motion', 'ChatterMotion'],

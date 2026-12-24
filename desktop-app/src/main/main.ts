@@ -22,6 +22,7 @@ import { dispatchCustomTool } from './custom-tool-registration';
 import { WidgetNativeTools, WIDGET_TOOL_KEY } from './widget-native-tools';
 import type { WidgetNativeCommand } from './widget-native-tools-types';
 import { EmbeddedWidgets, EMBEDDED_WIDGET_SCHEME } from './embedded-widgets';
+import { compileEffect, EFFECT_SCHEME, effectDocument } from './native-effect-frame';
 import { WidgetStore, widgetStorageId, type WidgetInstance } from './widgets';
 import { createWidgetTrayIcon } from './widget-tray-icon';
 import { widgetPlacementOptions } from './widget-placements';
@@ -197,6 +198,17 @@ ipcMain.handle('widgets:storage-id',(event,scope:string,id:string)=>{assertTrust
 const themeThumbnails = new ThemeThumbnailCache(path.join(app.getPath('userData'), 'theme-thumbnails'));
 ipcMain.handle('themes:manage', async (event, payload: any) => {
   assertTrustedIpcSender(event);
+  if (payload?.action === 'compile-effect') {
+    try { return await compileEffect(payload.source); }
+    catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      const match = /^effects\.tsx:(\d+):(\d+) (.+)$/s.exec(message);
+      const diagnostic = match
+        ? { file: 'effects.tsx', line: Number(match[1]), column: Number(match[2]), message: match[3] }
+        : { file: 'effects.tsx', message };
+      return { error: 'appearance_build_failed', diagnostics: [diagnostic] };
+    }
+  }
   const store = themeStore(event.sender);
   switch (payload?.action) {
     case 'read-thumbnail': {
@@ -326,6 +338,7 @@ ipcMain.handle('mcp:cancel',(event,requestId:string)=>{
 });
 const execFileAsync = util.promisify(execFile);
 protocol.registerSchemesAsPrivileged([
+  { scheme: EFFECT_SCHEME, privileges: { standard: true, secure: true } },
   { scheme: transcriptScheme, privileges: { standard: true, secure: true, stream: true } },
   { scheme: EMBEDDED_WIDGET_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
   { scheme: INTERACTIVE_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI:true, corsEnabled:true } },
@@ -1969,6 +1982,9 @@ ipcMain.handle('app:set-windows-startup', (event, enabled: boolean) => {
 
 const textMenuActions = new WeakMap<Electron.WebContents, Set<TextMenuAction>>();
 app.on('web-contents-created', (_event, contents) => {
+  contents.on('will-frame-navigate', event => {
+    if (event.frame?.url.startsWith(EFFECT_SCHEME + ':')) event.preventDefault();
+  });
   contents.on('context-menu', (event, params) => {
     const belongsToApp = themeToolHosts.trusted(contents)||contents === mainWindow?.webContents
       || [...detachedToolWindows.values()].some(window => !window.isDestroyed() && window.webContents === contents);
@@ -4243,7 +4259,7 @@ function setupContentSecurityPolicy(): void {
       `connect-src ${connectSources.join(' ')}`,
       "worker-src 'self' blob:",
       "object-src 'none'",
-      "frame-src 'none'",
+      `frame-src ${EFFECT_SCHEME}:`,
       "base-uri 'none'",
       "form-action 'self'",
     ].join('; ');
@@ -4443,6 +4459,7 @@ if (!hasSingleInstanceLock) {
       catch { return new Response(null, { status: 404 }); }
     });
     protocol.handle(EMBEDDED_WIDGET_SCHEME, request => embeddedWidgets.response(request.url));
+    protocol.handle(EFFECT_SCHEME, request => effectDocument(request.url));
     protocol.handle('chatter-theme', request => appearanceImageResponse(request,
       host => localAppearanceStore?.store.assetHost === host ? localAppearanceStore.store : localWidgets?.projects.assetHost === host ? localWidgets.projects : undefined,
       origin => app.isPackaged ? origin === 'file://' : isTrustedRendererUrl(origin)));

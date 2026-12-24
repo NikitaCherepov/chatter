@@ -51,7 +51,11 @@ async function inspectBundle(data: Buffer, widget: boolean) {
   } });
   const decode = new TextDecoder('utf-8', { fatal: true });
   const manifest = JSON.parse(decode.decode(entries['theme.json']));
-  if (manifest.readme !== undefined || manifest.styles !== undefined || manifest.artwork !== undefined) throw Error();
+  if (manifest.readme !== undefined || manifest.styles !== undefined || manifest.artwork !== undefined || manifest.effectSource !== undefined) throw Error();
+  if (!manifest.shell && entries['effects.tsx']) {
+    manifest.effectSource = decode.decode(entries['effects.tsx']);
+    delete entries['effects.tsx'];
+  }
   if (entries['README.md']) manifest.readme = decode.decode(entries['README.md']);
   if (!manifest.shell && entries['styles.css']) {
     manifest.styles = decode.decode(entries['styles.css']);
@@ -92,6 +96,7 @@ async function inspectBundle(data: Buffer, widget: boolean) {
     cover = 'data:image/webp;base64,' + webp.toString('base64');
   }
   return { name, preview: JSON.stringify({ light, dark, geometry, materials, cover, language: shell?.language, dependencies,
+    ...(profile.effectSource && { hasEffectCode: true }),
     ...(widget && { widget: true }), ...(video && { video: true }),
     background: { ...background, type: background.image ? 'solid' : background.type, image: '' } }) };
 }
@@ -133,7 +138,8 @@ export function listThemes(user: number, catalog: boolean, offset: number, kind?
 // Only report the version this account can install. Never expose a private edit to subscribers.
 export function themeVersions(user: number, ids: string[]) {
   if (!ids.length || ids.length > 64 || ids.some(id => !/^[a-f0-9-]{36}$/i.test(id))) throw Error('theme_invalid');
-  return db.prepare(`SELECT l.id, v.version, l.public_version AS published, json_extract(v.preview, '$.language') AS language
+  return db.prepare(`SELECT l.id, v.version, l.public_version AS published, json_extract(v.preview, '$.language') AS language,
+      json_extract(v.preview, '$.hasEffectCode') AS hasEffectCode
     FROM theme_library l JOIN users u ON u.id = l.user_id
     JOIN theme_versions v ON v.version = CASE WHEN l.user_id = ? THEN l.current_version
       WHEN u.status = 'approved' THEN l.public_version END

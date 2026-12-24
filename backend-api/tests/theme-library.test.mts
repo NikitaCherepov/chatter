@@ -138,7 +138,7 @@ try {
   const versions = '/versions?ids=' + id + ',' + randomUUID();
   await b('/versions?ids=' + Array(65).fill(id).join(','), 'GET', undefined, 400);
   assert.deepEqual(await b(versions), []);
-  assert.deepEqual(await a(versions), [{ id, version, published: null, language: 'tsx' }]);
+  assert.deepEqual(await a(versions), [{ id, version, published: null, language: 'tsx', hasEffectCode: null }]);
   assert.deepEqual((await a()).items[0].preview.dependencies, dependencies);
   assert.equal((await a('?kind=shell')).items[0].version, version);
   assert.deepEqual((await a('?kind=appearance')).items, []);
@@ -157,10 +157,14 @@ try {
   assert.match((await b('?scope=catalog')).items[0].preview.cover, /^data:image\/webp;base64,/);
   assert.equal((await a()).usage.bytes, first.length);
   assert(!JSON.stringify(await b('?scope=catalog')).includes('private details'));
-  const next = zip('Second', { 'styles.css': strToU8('.chat-item.active { border-left: 3px solid #ffc9ee; }') });
+  const next = zip('Second', {
+    'styles.css': strToU8('.chat-item.active { border-left: 3px solid #ffc9ee; }'),
+    'effects.tsx': strToU8('export default function Snow(){return null}'),
+  });
   const nextPath = '/' + (await a(path, 'PUT', next)).version;
-  assert.deepEqual(await a(versions), [{ id, version: nextPath.slice(1), published: version, language: null }]);
-  assert.deepEqual(await b(versions), [{ id, version, published: version, language: 'tsx' }]);
+  assert.deepEqual(await a(versions), [{ id, version: nextPath.slice(1), published: version, language: null, hasEffectCode: 1 }]);
+  assert.deepEqual(await b(versions), [{ id, version, published: version, language: 'tsx', hasEffectCode: null }]);
+  assert.equal((await a()).items[0].preview.hasEffectCode, true);
   await a(path, 'PUT', first, 409);
   assert.equal((await a()).usage.bytes, first.length + next.length);
   assert.equal((await b('?scope=catalog')).items[0].name, 'First');
@@ -174,6 +178,7 @@ try {
   await b(nextPath, 'GET', undefined, 404);
   await a(nextPath, 'PATCH', true);
   assert.deepEqual(await b(versions), await a(versions));
+  assert.equal((await b('?scope=catalog')).items[0].preview.hasEffectCode, true);
   assert.deepEqual((await b('?scope=catalog')).items[0].preview.dependencies, {});
   await b(path, 'GET', undefined, 404);
   assert.equal((await a()).usage.bytes, next.length);

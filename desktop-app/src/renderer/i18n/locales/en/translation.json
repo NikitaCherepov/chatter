@@ -211,6 +211,8 @@
     }
   },
   "appearance": {
+    "effectCode": "Contains executable code",
+    "effectCodeHint": "When visual effects are enabled, the effects code runs as you preview or apply this theme.",
     "shellCreate": "Create shell",
     "shellImport": "Import shell",
     "shellNewName": "New shell",

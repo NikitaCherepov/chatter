@@ -23,7 +23,7 @@ export function interactiveContentSecurityPolicy(input: InteractiveInput): strin
 
 
 /** Runs before model HTML; optional appearance access is provided only by its narrow isolated preload. */
-const lockdown = `(() => {
+export const lockdown = `(() => {
   const deny = () => { throw new Error('Unavailable in isolated preview'); };
   for (const name of ['RTCPeerConnection','webkitRTCPeerConnection','RTCDataChannel','WebTransport',
     'open','showOpenFilePicker','showSaveFilePicker','showDirectoryPicker','alert','confirm','prompt','print']) {

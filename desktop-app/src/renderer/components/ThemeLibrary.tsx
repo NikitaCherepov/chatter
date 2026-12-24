@@ -9,7 +9,7 @@ import { themeEndpoint, themeLibraryError, type ThemePage, type useThemeLibrary 
 import { ConfirmDialog } from './ConfirmDialog';
 import { Icon } from './Icon';
 import { Loader } from './Loader';
-import { ThemePackageNotice } from './ThemePackageNotice';
+import { ThemeCodeNotice, ThemePackageNotice } from './ThemePackageNotice';
 import { VirtualRow } from './VirtualRows';
 import cover from './ThemeCover.module.scss';
 import a from './SettingsModal.module.scss';
@@ -124,13 +124,14 @@ export function ThemeLibrary({ library, sample, downloadsDisabled }: Props) {
                 {!catalog && <div>{title(published ? 'published' : theme.published ? 'outdated' : 'private')}</div>}
                 {saved && !saved.current && <div>{title('newVersion')}</div>}
               </div>
+              {theme.preview.hasEffectCode && <ThemeCodeNotice />}
               <ThemePackageNotice dependencies={theme.preview.dependencies} downloadsDisabled={downloadsDisabled} />
               {library.transfer?.version === theme.version ? <ThemeTransferProgress {...library.transfer} /> : <div className={s.actions}>
                 {saved?.current && saved.draft && !widgets ? <button type="button" className={a.cancelBtn} disabled={busy}
                     onClick={() => library.resume(saved)}>{title('resume')}</button>
                   : saved?.current ? <span className={s.active}><Icon name="check" size={15} />{title('installed')}</span>
                   : saved ? <button type="button" disabled={busy} className={a.saveBtn}
-                    onClick={() => library.pull(saved, theme.version)}>
+                    onClick={() => library.pull(saved, theme)}>
                     {title(library.active(saved.id) ? 'pullActive' : 'pull')}
                   </button>
                   : <button type="button" disabled={busy} className={a.cancelBtn}

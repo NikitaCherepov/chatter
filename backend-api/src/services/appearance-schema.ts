@@ -63,6 +63,9 @@ export type AppearanceProfile = NativeEffects & {
   readme?: string;
   /** Native themes only. Transport for styles.css, never a field of theme.json. */
   styles?: string;
+  /** Optional isolated visual layer from effects.tsx. */
+  effectSource?: string;
+  effectAssets?: string[];
   /** Native font family -> relative asset on disk, content-addressed URL at runtime. */
   fonts?: Record<string, string>;
   light: Palette;
@@ -102,7 +105,9 @@ export function modeBackground(profile: AppearanceProfile, mode: 'light' | 'dark
   return (mode === 'light' ? profile.backgroundLight : profile.backgroundDark) ?? profile.background;
 }
 export function artworkFiles(profile: AppearanceProfile) {
-  return decorationFiles(profile, profile.styles?.includes('url(') ? compileAppearanceStyles(profile.styles, 'light', undefined, profile.fonts).assets : undefined);
+  const files = decorationFiles(profile, profile.styles?.includes('url(') ? compileAppearanceStyles(profile.styles, 'light', undefined, profile.fonts).assets : undefined);
+  for (const file of profile.effectAssets ?? []) files.add(file);
+  return files;
 }
 export type AppearanceSettings = {
   version: 1;
@@ -221,7 +226,7 @@ export function parseAppearanceProfile(value: unknown): AppearanceProfile {
   const v = keys(value, '', [
     'id', 'name', 'revision', 'light', 'dark', 'typography', 'geometry',
     ...backgroundKeys, 'effects', 'animations', 'artwork', 'motion', 'materials',
-    'shell', 'readme', 'styles', 'fonts',
+    'shell', 'readme', 'styles', 'fonts', 'effectSource', 'effectAssets',
   ], issues);
   const id = issues.check(() => {
     const name = text(64)(v.id, 'id');
@@ -232,6 +237,11 @@ export function parseAppearanceProfile(value: unknown): AppearanceProfile {
     const size = typeof v.readme === 'string' ? new TextEncoder().encode(v.readme).byteLength : undefined;
     if (size === undefined || size > APPEARANCE_README_MAX_BYTES)
       invalid('readme', size ?? v.readme, `README.md up to ${APPEARANCE_README_MAX_BYTES} bytes`);
+  });
+  if (v.effectSource !== undefined) issues.check(() => {
+    if (v.shell !== undefined || typeof v.effectSource !== 'string' || !v.effectSource.trim()
+      || new TextEncoder().encode(v.effectSource).byteLength > APPEARANCE_README_MAX_BYTES)
+      invalid('effectSource', typeof v.effectSource, 'effects.tsx for a native theme, up to 256 KiB');
   });
   const background = issues.check(() => parseBackground(v.background, 'background', v.shell !== undefined));
   const override = (key: 'backgroundLight' | 'backgroundDark') => {
@@ -281,6 +291,15 @@ export function parseAppearanceProfile(value: unknown): AppearanceProfile {
 
   // Only inspect references after the nested objects have been validated.
   const files = decorationFiles(v, compiled?.assets);
+  if (v.effectAssets !== undefined) {
+    if (!v.effectSource || !Array.isArray(v.effectAssets) || v.effectAssets.length > APPEARANCE_ASSET_LIMITS.files)
+      invalid('effectAssets', v.effectAssets, 'an image path array for effects.tsx');
+    for (const file of v.effectAssets) {
+      if (typeof file !== 'string' || !isAppearanceAssetPath(file) || !/\.(png|jpe?g|webp|gif)$/i.test(file))
+        invalid('effectAssets', file, 'an image under assets/');
+      files.add(file);
+    }
+  }
   if (files.size > APPEARANCE_ASSET_LIMITS.files)
     invalid('artwork', files.size, `at most ${APPEARANCE_ASSET_LIMITS.files} unique decoration files`);
   if (v.artwork !== undefined) {
@@ -296,6 +315,8 @@ export function parseAppearanceProfile(value: unknown): AppearanceProfile {
     name: name!,
     ...(v.readme !== undefined ? { readme: v.readme as string } : {}),
     ...(v.styles !== undefined ? { styles: v.styles as string } : {}),
+    ...(v.effectSource !== undefined ? { effectSource: v.effectSource as string } : {}),
+    ...(v.effectAssets !== undefined ? { effectAssets: v.effectAssets as string[] } : {}),
     ...(fonts && Object.keys(fonts).length ? { fonts } : {}),
     ...(shell ? { shell } : {}),
     revision: version!,

@@ -23,6 +23,19 @@ try {
   assert.equal(Buffer.from(styledFiles['styles.css']).toString(), styled.styles);
   assert.equal(JSON.parse(Buffer.from(styledFiles['theme.json']).toString()).styles, undefined);
   assert.equal(cssStore.importBundle(styledZip).styles, styled.styles);
+  const decorated = { ...styled, id: 'ivy', effectSource: 'export default function Ivy(){return <svg/>}' };
+  cssStore.save(decorated, false);
+  const ivyZip = cssStore.exportBundle(decorated.id);
+  const ivyFiles = unzipSync(ivyZip);
+  assert.equal(JSON.parse(Buffer.from(ivyFiles['theme.json']).toString()).effectSource, undefined);
+  const ivyDraft = cssStore.importBundle(ivyZip);
+  assert.equal(ivyDraft.effectSource, decorated.effectSource);
+  assert.equal(cssStore.load().workspace.drafts.find(item => item.id === ivyDraft.id)?.hasEffectCode, true);
+  assert.throws(() => parseAppearanceProfile({ ...decorated, effectAssets: ['../icon.png'] }));
+  const { compileEffect } = require('../src/main/native-effect-frame.ts');
+  assert.deepEqual((await compileEffect(decorated.effectSource)).layers, ['Foreground']);
+  await assert.rejects(compileEffect('export default () => <svg>'), /effects\.tsx:1:/);
+  await assert.rejects(compileEffect("import 'other'; export function Background(){}"), /imports/);
   const { appearanceImageResponse } = require('../src/main/local-appearance.ts');
   const portable = { ...styled, id: 'portable', fonts: { 'Night Type': 'assets/night.woff2' },
     styles: '.chat-title { font-family: "Night Type"; }' };

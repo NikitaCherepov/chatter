@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { appearanceDependencies } from '../lib/appearance-project';
 import type { AppearanceProfile } from '../lib/appearance-schema';
 import { Tooltip } from './Tooltip';
+import { Icon } from './Icon';
 import s from './AppearancePanel.module.scss';
 
 type Props = {
@@ -10,6 +11,13 @@ type Props = {
   dependencies?: Record<string, string>;
   downloadsDisabled: boolean;
 };
+
+export function ThemeCodeNotice() {
+  const { t } = useTranslation();
+  return <Tooltip content={t('appearance.effectCodeHint')}>
+    <span className={s.codeNotice}><Icon name="code" size={14} />{t('appearance.effectCode')}</span>
+  </Tooltip>;
+}
 
 function showPackageSetting() {
   const toggle = document.getElementById('theme-package-downloads');

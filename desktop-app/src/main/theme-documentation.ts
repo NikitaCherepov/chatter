@@ -53,6 +53,29 @@ For leaves, vines, snow, parallax, glowing lights or custom message reveals use 
 Put WOFF2 (preferred), WOFF or TTF files under assets/ in the draft. Check language coverage, including Cyrillic when needed. Use one file per family alias, e.g. a variable font or separate aliases for distinct faces. The same size budgets as shell assets apply (32 MiB per file, 64 MiB total).
 Add a top-level field to theme.json, for example "fonts": {"Night Type": "assets/night.woff2"}. Set typography.messageFont, uiFont or codeFont to "Night Type", or reference the exact alias in styles.css, e.g. .chat-title { font-family: "Night Type"; }. Chatter loads these files only for this appearance and includes them in the ZIP. No system installation, external URLs, @import or @font-face rules. Preserve existing mappings and files when editing.
 
+## Custom native decorations with effects.tsx
+
+Prefer the built-in layers above for simple effects. For custom drawing or motion tied to a message, explain that the theme includes executable code. Add effects.tsx beside theme.json (up to 256 KiB). Never put source in JSON. Theme cards indicate that code is present. It runs automatically when previewing or applying the theme with visual effects enabled.
+
+Export Background for drawing behind the chat, Foreground (or default) for drawing on top. Each is an independent transparent frame per chat pane. Use React, SVG, Canvas or WebGL. No imports, packages, network, shell SDK, message text, parent DOM, inputs or tools. Keep text and controls clear. React and the following functions are globals.
+
+- useAnchors(kind?) returns visible {id,kind,rect:{x,y,width,height}} in pane CSS pixels. IDs are temporary, valid while mounted. Kinds include message-user, message-assistant, message-streaming, avatar, composer and send-button.
+- useCursor() returns {x,y} or null. useScene() subscribes to the whole scene. getScene() reads once. Fields are width, height, palette, mode, intensity (0..1), cursor, anchors, visible and reducedMotion.
+- useFrame((scene, dt) => { ... }) runs while visible. dt is seconds. For animation draw into a ref here instead of setting React state on every frame. Respect reducedMotion (draw a still frame) and intensity. The effects switch disables both layers.
+- For local images list paths in theme.json, e.g. "effectAssets":["assets/leaf.png"], then use asset("assets/leaf.png") as an image source. PNG, JPEG, WebP or GIF only.
+
+Example with a dot beside each visible user message. The dot grows near the pointer.
+
+    export default function Dew() {
+      const cursor = useCursor();
+      const messages = useAnchors('message-user');
+      return <svg width="100%" height="100%">{messages.map(({id,rect}) => {
+        const x = rect.x - 8, y = rect.y + 12;
+        const near = cursor && Math.hypot(x - cursor.x, y - cursor.y) < 70;
+        return <circle key={id} cx={x} cy={y} r={near ? 5 : 3} fill="#69a58a"/>;
+      })}</svg>;
+    }
+
 ## Optional styles.css
 
 For distinctive native chat styling write styles.css beside theme.json (never embed CSS in JSON). It overrides palette/material defaults. Preserve existing CSS when editing. Up to 32 KiB, 128 rules, 12 selectors per rule, 512 characters per value.

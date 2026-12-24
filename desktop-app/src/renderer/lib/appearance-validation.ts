@@ -1,6 +1,10 @@
 import { compileAppearanceProject } from './appearance-project';
 import type { AppearanceProfile } from './appearance-schema';
 export async function validateAppearanceCode(profile: AppearanceProfile) {
+  if (profile.effectSource && window.electronAPI?.localAppearance) {
+    const result = await window.electronAPI.localAppearance({ action: 'compile-effect', source: profile.effectSource });
+    if (result?.error) throw Object.assign(new Error(result.error), { diagnostics: result.diagnostics });
+  }
   if (!profile.shell || profile.shell.language === 'html') return;
   const compiler = await import('typescript');
   const { diagnostics } = compileAppearanceProject(

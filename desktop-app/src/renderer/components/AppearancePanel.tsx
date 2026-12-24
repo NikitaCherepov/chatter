@@ -8,7 +8,7 @@ import menuStyle from './TextContextMenu.module.scss';
 import { useTranslation } from 'react-i18next';
 import { localAppearance, useAppearance, useThemePackageSettings } from '../lib/appearance-service';
 import { getResolvedTheme, type ResolvedTheme } from '../lib/theme';
-import { ThemePackageNotice } from './ThemePackageNotice';
+import { ThemeCodeNotice, ThemePackageNotice } from './ThemePackageNotice';
 import {
   APPEARANCE_FONTS,
   modeBackground, backgrounds,
@@ -91,8 +91,9 @@ function PreviewIcon() {
   );
 }
 
-function DraftActions({ profile, snapshot, disabled, onPreview, onApply }: {
+function DraftActions({ profile, snapshot, disabled, hasEffectCode, onPreview, onApply }: {
   profile: AppearanceProfile;
+  hasEffectCode?: boolean;
   snapshot: string;
   disabled: boolean;
   onPreview: () => Promise<void>;
@@ -110,6 +111,7 @@ function DraftActions({ profile, snapshot, disabled, onPreview, onApply }: {
   };
   return <div className={s.draftChanges}>
     <span>{t('appearance.draftChanged')}</span>
+    {hasEffectCode && !profile.effectSource && <ThemeCodeNotice />}
     <div className={s.libraryInfo}>
       <button type="button" className={a.cancelBtn} disabled={busy} title={t('appearance.preview')}
         aria-label={t('appearance.preview') + ' · ' + profile.name} onClick={() => void start(onPreview)}>
@@ -123,14 +125,14 @@ function DraftActions({ profile, snapshot, disabled, onPreview, onApply }: {
 }
 
 function DraftList({ drafts, profiles, onEdit, onPreview, onFiles }: {
-  drafts: { id: string; name?: string }[]; profiles: AppearanceProfile[];
+  drafts: { id: string; name?: string; hasEffectCode?: boolean }[]; profiles: AppearanceProfile[];
   onEdit: (id: string) => void; onPreview: (id: string) => void; onFiles: (id: string) => void;
 }) {
   const { t } = useTranslation();
   const [search, setSearch] = useState('');
   const term = search.trim().toLocaleLowerCase();
   const names = new Map(profiles.map(profile => [profile.id, profile.name]));
-  const visible = drafts.map(({ id, name }) => ({ id, name: name || names.get(id) || id, saved: names.has(id) }))
+  const visible = drafts.map(({ id, name, hasEffectCode }) => ({ id, name: name || names.get(id) || id, saved: names.has(id), hasEffectCode }))
     .filter(({ id, name }) => !term || [id, name].some(value => value.toLocaleLowerCase().includes(term)))
     .sort((a, b) => Number(a.saved) - Number(b.saved));
   return <div className={s.draftContent}>
@@ -138,11 +140,12 @@ function DraftList({ drafts, profiles, onEdit, onPreview, onFiles }: {
       aria-label={t('appearance.localDrafts') + ' · ' + t('common.search')} placeholder={t('common.searchPlaceholder')}
       onChange={event => setSearch(event.target.value)} />}
     <div className={s.draftList}>
-      {visible.map(({ id, name, saved }) => <div key={id} className={s.draftRow}>
+      {visible.map(({ id, name, saved, hasEffectCode }) => <div key={id} className={s.draftRow}>
         <button type="button" className={s.draftPreview} title={name + ' · ' + id}
           aria-label={t('appearance.edit') + ' · ' + name} onClick={() => onEdit(id)}>
           <span>{name}</span>
           <small>{t(saved ? 'appearance.workingCopy' : 'appearance.draftLabel')}</small>
+          {hasEffectCode && <ThemeCodeNotice />}
         </button>
         <button type="button" className={s.rowIcon} title={t('appearance.preview')}
           aria-label={t('appearance.preview') + ' · ' + name} onClick={() => onPreview(id)}>
@@ -589,6 +592,7 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
 
   const diskDrafts = (query.workspace?.drafts ?? []).filter(item =>
     (item.shell ?? Boolean(state.profiles.find(p => p.id === item.id)?.shell)) === shells);
+  const codeDrafts = new Set(diskDrafts.filter(item => item.hasEffectCode).map(item => item.id));
   const importLabel = t(shells ? 'appearance.shellImport' : 'appearance.import');
   const fileIssues = [...(query.workspace?.migrationErrors ?? []), ...(query.workspace?.issues ?? [])];
   const colorChoice = (key: string, label: string, value: string, change: (color: string) => void, ariaLabel = label) => (
@@ -792,7 +796,7 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
         {profiles.map((profile) => {
           const saved = query.workspace?.profiles.find(item => item.id === profile.id);
           const bytes = saved?.bytes;
-          const version = library.updateFor(profile);
+          const update = library.updateFor(profile);
           const publication = library.publicationFor(profile);
           return <VirtualRow key={profile.id} id={profile.id} revision={profile}>
           {() => <article className={s.card} data-active={selectedId === profile.id}>
@@ -807,13 +811,17 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
                 disabled={query.saving || library.busy || editing}
                 onClick={() => library.confirm(publication)}><Icon name="upload" size={15} /></button>}
             </div>
+            {profile.effectSource && <ThemeCodeNotice />}
             <ThemePackageNotice shell={profile.shell} downloadsDisabled={downloadsDisabled} />
             {saved && <DraftActions profile={profile} snapshot={saved.directory} disabled={query.saving || library.busy}
+              hasEffectCode={codeDrafts.has(profile.id)}
               onPreview={() => previewDraft(profile.id)} onApply={() => applyDraft(profile)} />}
-            {version && <div className={s.libraryInfo}>
-              <span className={s.hint}>{t('appearance.library.newVersion')}</span>
+            {update && <div className={s.libraryInfo}>
+              <div className={s.hint}>{t('appearance.library.newVersion')}
+                {!!update.hasEffectCode && !profile.effectSource && <ThemeCodeNotice />}
+              </div>
               <button type="button" className={a.saveBtn} disabled={library.busy || query.saving}
-                onClick={() => library.pull(profile, version)}>
+                onClick={() => library.pull(profile, update)}>
                 {t(library.active(profile.id) ? 'appearance.library.pullActive' : 'appearance.library.pull')}
               </button>
             </div>}
@@ -914,6 +922,7 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
             <p className={s.hint}>{t('appearance.draftHelp')}</p>
           )}
           {compact ? <>
+            {draft.effectSource && <ThemeCodeNotice />}
             <ChatSample profile={draft} mode={palette} onVideoError={() => {
               setFailedVideo(modeBackground(draft, palette).image);
               setError(t('appearance.errors.appearance_video_codec'));

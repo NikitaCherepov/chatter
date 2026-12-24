@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { ConfirmationCard } from './ConfirmationCard';
 import { AppearanceSample } from './AppearancePanel';
 import { ThemeCover } from './ThemeCover';
+import { ThemeCodeNotice } from './ThemePackageNotice';
 import { useAppearance } from '../lib/appearance-service';
 import {
   APPEARANCE_APPLIED_EVENT,
@@ -99,6 +100,7 @@ export function AppearanceConfirmation({
     >
       <div className={styles.section}>
         <strong>{proposal.profile.name}</strong>
+        {proposal.profile.effectSource && <ThemeCodeNotice />}
         <ThemeCover profile={proposal.profile}><AppearanceSample profile={proposal.profile} /></ThemeCover>
         <p className={styles.hint}>{t('appearance.proposalHelp')}</p>
         {proposal.profile.shell && <p className={styles.hint}>{t('appearance.shellWarning')}</p>}
