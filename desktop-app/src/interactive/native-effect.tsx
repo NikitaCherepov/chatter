@@ -122,7 +122,13 @@ function controller(port: MessagePort, targets: EffectTarget[], sdk: ReturnType<
     port.postMessage({ snapshot });
     for (const notify of observers) notify();
   }
-  const map = effectWorld(getWorld, subscribe, targets, sdk?.open ?? (async () => { throw Error('runtime_unavailable'); }));
+  const map = effectWorld(getWorld, subscribe, targets, sdk?.navigate ?? (async () => { throw Error('runtime_unavailable'); }));
+  Object.assign(map.ui, {
+    transform: ({ surface, id }: Anchor & { surface: number }, pose: import('../renderer/lib/message-transforms').MessagePose) =>
+      port.postMessage({ transform: { surface, id, pose } }),
+    release: ({ surface, id }: Anchor & { surface: number }) =>
+      port.postMessage({ transform: { surface, id, pose: null } }),
+  });
   Object.assign(window, { getWorld, useWorld, publish, world: map.world, ui: map.ui });
   return (update?: Surface, removed?: number, catalog?: EffectTarget[]) => {
     if (catalog) {

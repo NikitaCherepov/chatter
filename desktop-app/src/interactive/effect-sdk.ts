@@ -1,12 +1,13 @@
 import { useActivity, useSdkCapabilities, useSpeechLevel } from './chat-sdk';
 import { useThemeStorage } from './theme-storage-sdk';
+import { useChannel, channels } from './channels-sdk';
 import { useThemeTools } from './custom-tools-sdk';
 import { useClock, useTool, useToolResource, useToolCatalog } from './runtime-sdk';
 import type { ThemeStorageRequest } from '../main/theme-storage-types';
 import type { RuntimeResourceEvent, RuntimeServiceContext } from '../main/runtime-services-types';
 
 const sdk = { useActivity, useSdkCapabilities, useSpeechLevel, useThemeStorage,
-  useTool, useToolResource, useToolCatalog, useClock, useThemeTools };
+  useTool, useToolResource, useToolCatalog, useClock, useThemeTools, useChannel, channels };
 
 // Only the applied Runtime has a live port. The other layers can use these same
 // imports and render fallback values, including in an offline preview.
@@ -46,7 +47,10 @@ export function effectSdk(port: MessagePort, enabled: boolean, visible: boolean)
     if (error) job?.reject(Error(error));
     else job?.resolve(result);
   }
+  let channelListener: ((msg: unknown) => void) | undefined;
   Object.assign(window, { chatter: {
+    sendChannel: (message: unknown) => port.postMessage({ channelMessage: message }),
+    listenChannel: (fn: (msg: unknown) => void) => { channelListener = fn; },
     subscribe: state.subscribe,
     subscribeSpeechLevel: levels.subscribe,
     getSpeechLevel: (id: number) => sample?.messageId === id ? sample.level : null,
@@ -70,6 +74,7 @@ export function effectSdk(port: MessagePort, enabled: boolean, visible: boolean)
   } });
   function receive(name: string, value: any) {
     switch (name) {
+      case 'channel': channelListener?.(value); break;
       case 'state':
         revision = value.conversation.viewId;
         state.notify(value);
@@ -83,5 +88,6 @@ export function effectSdk(port: MessagePort, enabled: boolean, visible: boolean)
         break;
     }
   }
-  return { receive, open: (target: string) => request('navigation-' + ++sequence, { method: 'navigate', target }) };
+  return { receive, navigate: (target: string, action: 'open' | 'close') =>
+    request('navigation-' + ++sequence, { method: 'navigate', target, action }) };
 }

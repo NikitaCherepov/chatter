@@ -178,7 +178,9 @@ export class EmbeddedWidgets {
       storage,
     };
     this.entries.set(token, entry);
-    if (nativeToken && identity) this.nativeTools?.attach(owner, nativeToken, this.visibility.get(owner) ?? true, identity, storage === this.storage);
+    const channelPeer = nativeToken && identity
+      ? this.nativeTools?.attach(owner, nativeToken, this.visibility.get(owner) ?? true, identity, storage === this.storage)
+      : undefined;
     if (storageId)
       entry.unsubscribe = storage.subscribe(storageId, (snapshot) => {
         if (!owner.isDestroyed())
@@ -205,7 +207,7 @@ export class EmbeddedWidgets {
     }
     return {
       token,
-      nativeToken,
+      nativeToken, channelPeer,
       url: `${EMBEDDED_WIDGET_SCHEME}://modules/${hash}.js`,
       assetBase: `${EMBEDDED_WIDGET_SCHEME}://${token}/`,
       hostVisible: this.visibility.get(owner) ?? true,

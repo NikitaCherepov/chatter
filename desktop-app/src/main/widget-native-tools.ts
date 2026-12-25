@@ -1,3 +1,4 @@
+import { offlineChannel, type ChannelPeer, type ExtensionChannels } from './extension-channels';
 import { randomUUID } from 'node:crypto';
 import { BrowserWindow, type WebContents } from 'electron';
 import { parseToolPlacement, toolKind, type ThemeToolPlacement, type ToolKind } from './tool-surfaces-types';
@@ -12,6 +13,7 @@ type Entry = {
   token: string;
   accountScope: string;
   published: boolean;
+  peer?: ChannelPeer;
   instanceId: string;
   windowVisible: boolean;
   revision: number;
@@ -32,10 +34,15 @@ export class WidgetNativeTools {
   private entries = new Map<string, Entry>();
   private pending = new Map<string, Pending>();
 
-  constructor(private hosts: ThemeToolHosts) {}
+  constructor(private hosts: ThemeToolHosts, private channels?: ExtensionChannels) {}
 
   attach(owner: WebContents, token: string, windowVisible: boolean, identity: { scope: string; instanceId: string }, published = true) {
-    this.entries.set(token, { owner, token, windowVisible, published, revision: 0, placements: new Map(), accountScope: identity.scope, instanceId: identity.instanceId });
+    const entry: Entry = { owner, token, windowVisible, published, revision: 0, placements: new Map(), accountScope: identity.scope, instanceId: identity.instanceId };
+    this.entries.set(token, entry);
+    if (published) entry.peer = this.channels?.attach(token.startsWith('effect:') ? 'theme' : 'widget',
+      () => this.isVisible(entry) ? entry.accountScope : undefined,
+      value => this.emit(entry, 'appearance-shell:channel', value));
+    return entry.peer?.id;
   }
 
   updateWindow(owner: WebContents, visible: boolean) {
@@ -51,6 +58,7 @@ export class WidgetNativeTools {
     const entry = this.entries.get(token);
     if (!entry) return;
     this.entries.delete(token);
+    entry.peer?.dispose();
     this.suspend(entry);
     this.hosts.release(this.key(entry));
   }
@@ -83,6 +91,7 @@ export class WidgetNativeTools {
 
   private suspend(entry: Entry) {
     this.cancelCalls(entry);
+    entry.peer?.suspend();
     this.hosts.hide(this.key(entry));
   }
 
@@ -93,6 +102,7 @@ export class WidgetNativeTools {
 
   private context(entry: Entry, next: WidgetNativeContext | null) {
     if (next === null) {
+      entry.peer?.suspend();
       this.cancelCalls(entry);
       entry.context = undefined;
       entry.placements.clear();
@@ -136,6 +146,10 @@ export class WidgetNativeTools {
     const entry = this.entries.get(token);
     if (!entry || entry.owner !== owner || !command || typeof command !== 'object') return;
     switch (command.channel) {
+      case 'appearance-shell:channel':
+        if (entry.peer) entry.peer.receive(command.value);
+        else offlineChannel(command.value, value => this.emit(entry, 'appearance-shell:channel', value));
+        break;
       case 'context':
         this.context(entry, command.value);
         break;
@@ -163,7 +177,7 @@ export class WidgetNativeTools {
 
   cancelAccount(scope: string | null) {
     for (const entry of this.entries.values())
-      if (entry.accountScope === scope) this.cancelCalls(entry);
+      if (entry.accountScope === scope) { this.cancelCalls(entry); entry.peer?.dispose(); }
   }
 
   // Widgets belong to the account. The caller supplies the chat for this invocation.

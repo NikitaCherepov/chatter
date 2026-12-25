@@ -9,7 +9,7 @@ import path from 'node:path';
 const require = createRequire(import.meta.url);
 const ts = require('typescript');
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'chatter-widget-tools-'));
-for (const name of ['custom-tool-registration', 'widget-native-tools', 'theme-tool-hosts', 'tool-surfaces-types']) {
+for (const name of ['custom-tool-registration', 'extension-channels', 'widget-native-tools', 'theme-tool-hosts', 'tool-surfaces-types']) {
   const source = fs.readFileSync(new URL('../src/main/' + name + '.ts', import.meta.url), 'utf8');
   const compiled = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },

@@ -1,5 +1,5 @@
 import type { Anchor, Point } from '../renderer/lib/native-effect-scene';
-import type { EffectTarget } from '../renderer/lib/native-effect-targets';
+import type { EffectAction, EffectTarget } from '../renderer/lib/native-effect-targets';
 
 type WorldAnchor = Anchor & { surface: number };
 type Rect = Anchor['rect'];
@@ -14,7 +14,7 @@ function distance({ x, y, width, height }: Rect, px: number, py: number) {
 }
 
 export function effectWorld(read: () => WorldAnchor[], subscribe: (fn: () => void) => () => void,
-  catalog: EffectTarget[], open: (target: string) => Promise<unknown>) {
+  catalog: EffectTarget[], navigate: (target: string, action: EffectAction) => Promise<unknown>) {
   const match = (a: WorldAnchor, key?: string) => key === undefined || a.kind === key || a.target === key;
   function find(target: string, kind?: string) {
     return read().find(a => match(a, target) && (!kind || a.kind === kind));
@@ -74,7 +74,9 @@ export function effectWorld(read: () => WorldAnchor[], subscribe: (fn: () => voi
     return catalog.map(item => place(item, groups.get(item.target) ?? []));
   }
   const ui = {
-    listTargets, open,
+    listTargets,
+    open: (target: string) => navigate(target, 'open'),
+    close: (target: string) => navigate(target, 'close'),
     getTarget(target: string) {
       const item = catalog.find(entry => entry.target === target);
       return item && place(item, read().filter(a => a.target === target));

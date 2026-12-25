@@ -19,6 +19,7 @@ import { inspectTheme } from './theme-inspection';
 import { WidgetCaptures, widgetCaptureWindowOptions } from './widget-capture';
 import { parseRuntimeResourceEvent } from './runtime-services-types';
 import { dispatchCustomTool } from './custom-tool-registration';
+import { ExtensionChannels } from './extension-channels';
 import { WidgetNativeTools, WIDGET_TOOL_KEY } from './widget-native-tools';
 import type { WidgetNativeCommand } from './widget-native-tools-types';
 import { EmbeddedWidgets, EMBEDDED_WIDGET_SCHEME } from './embedded-widgets';
@@ -403,7 +404,8 @@ const themeToolHosts = new ThemeToolHosts({
     : contents.loadFile(getRendererEntryPath(), { query }),
 });
 const themeStorage = new ThemeStorage(path.join(app.getPath('userData'), 'theme-state'));
-const widgetNativeTools = new WidgetNativeTools(themeToolHosts);
+const extensionChannels = new ExtensionChannels();
+const widgetNativeTools = new WidgetNativeTools(themeToolHosts, extensionChannels);
 const embeddedWidgets = new EmbeddedWidgets(themeStorage,
   url => widgetStore(mainWindow!.webContents).projects.readAsset(url), widgetNativeTools, project => appearancePackages.prepare(project), watchWidgetOwner);
 const widgetCaptures = new WidgetCaptures({
@@ -715,7 +717,7 @@ ipcMain.handle('widgets:native-resource', (event, raw: unknown) => {
   if (resource) nativeWidgets.publish('widgets:native-resource', resource);
 });
 
-const interactivePreviews = new InteractivePreviews(undefined,(owner,url)=>{try{return themeStore(owner).readAsset(url);}catch{return widgetStore(owner).projects.readAsset(url);}}, themeStorage,themeToolHosts);
+const interactivePreviews = new InteractivePreviews(undefined,(owner,url)=>{try{return themeStore(owner).readAsset(url);}catch{return widgetStore(owner).projects.readAsset(url);}}, themeStorage,themeToolHosts,extensionChannels);
 // Preview state uses the same storage implementation in a disposable namespace.
 const widgetPreviewStores = new Map<string, { storage: ThemeStorage; id: string; owner: Electron.WebContents; tokens: Set<string> }>();
 let widgetPreviewDirectory: string | undefined;

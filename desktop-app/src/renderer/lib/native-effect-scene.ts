@@ -1,9 +1,10 @@
+import { MessageTransforms } from './message-transforms';
 import type { Palette } from './appearance-schema';
 
 export type Point = { x: number; y: number };
 type Rect = Point & { width: number; height: number };
 export type Anchor = { id: number; kind: string; rect: Rect; contentRect: Rect; hasBackground: boolean; seed: number;
-  target?: string; active?: boolean; expanded?: boolean };
+  peer?: string; target?: string; active?: boolean; expanded?: boolean };
 export type Scene = {
   surface: number; origin: Point; scrollTop: number;
   width: number; height: number; mode: 'light' | 'dark'; palette: Palette;
@@ -19,12 +20,12 @@ export type EffectEvent =
 
 export const MESSAGE_EFFECT = 'chatter-message-effect';
 export type EffectOverlay = 'WindowOverlay' | 'SettingsOverlay';
-const settingsSelector = ['settings', 'settings-header', 'settings-title', 'settings-nav', 'settings-group', 'settings-item', 'settings-content']
+const settingsSelector = ['settings', 'settings-header', 'settings-title', 'settings-close', 'settings-nav', 'settings-group', 'settings-item', 'settings-content']
   .map(part => '[data-appearance-part="' + part + '"]').join(',');
 const headerParts = ['chat-header', 'header-title', 'model-select', 'context-usage', 'cache-track', 'cache-fill'];
 const windowSelector = ['sidebar', 'sidebar-title', 'new-chat', 'chat-search', 'folder', 'chat-item',
-  ...headerParts, 'tools-panel', 'tools-button', 'tool-button', 'tool-content', 'settings-button',
-  'settings', 'settings-nav', 'settings-header', 'settings-item', 'settings-group', 'settings-content']
+  ...headerParts, 'widget', 'tools-panel', 'tools-button', 'tool-button', 'tool-content', 'settings-button',
+  'settings', 'settings-nav', 'settings-header', 'settings-close', 'settings-item', 'settings-group', 'settings-content']
   .map(part => '[data-appearance-part="' + part + '"]').join(',');
 const chatSelector = ['message-user', 'message-assistant', 'message-streaming', 'composer', 'send-button',
   'message-name', 'reasoning', 'work-log', 'tool-call', ...headerParts]
@@ -56,10 +57,12 @@ function messageContent(el: Element, box: DOMRect) {
 
 // The same header can be seen by both the workspace and a chat observer.
 const ids = new WeakMap<Element, number>();
+const bubbleKeys = new WeakMap<Element, string | undefined>();
 let seq = 0;
 
 // One observer per surface. The window layer never measures message contents.
-export function observeEffectScene(host: HTMLElement, send: (patch: Partial<Scene>) => void, emit: (event: EffectEvent) => void, overlay?: EffectOverlay) {
+export function observeEffectScene(host: HTMLElement, send: (patch: Partial<Scene>) => void, emit: (event: EffectEvent) => void, overlay?: EffectOverlay,
+  bind?: (messages: MessageTransforms) => () => void) {
   const windowLayer = !!overlay;
   const selector = overlay === 'SettingsOverlay' ? settingsSelector : overlay ? windowSelector : chatSelector;
   const observed = windowLayer ? selector + ',[data-effect-layout],[data-effect-clip]' : selector;
@@ -77,12 +80,24 @@ export function observeEffectScene(host: HTMLElement, send: (patch: Partial<Scen
     if (!raf && visible) raf = win.requestAnimationFrame(flush);
   }
   function geometry() { dirty = true; schedule(); }
+  const messages = viewport && bind ? new MessageTransforms(viewport, geometry) : undefined;
+  const unbind = messages && bind?.(messages);
+  // Floating widgets are portalled outside the workspace. Observe just their positioning nodes.
+  const widgets = overlay === 'WindowOverlay' ? new MutationObserver(geometry) : undefined;
+  function refreshWidgets() { rescan = true; geometry(); }
+  if (widgets) host.ownerDocument.addEventListener('chatter-widget-layout', refreshWidgets);
   function measure(el: Element, box: DOMRect, r = el.getBoundingClientRect()): Anchor {
-    if (!ids.has(el)) ids.set(el, ++seq);
-    const id = ids.get(el)!;
     const kind = el.getAttribute('data-appearance-part') ??
       (el.hasAttribute('data-message-avatar') ? 'avatar' : el === viewport ? 'messages-panel' :
         el.hasAttribute('data-chat-composer-dock') ? 'composer-panel' : 'message-image');
+    const message = windowLayer ? undefined : el.closest<HTMLElement>('[data-message-id]')?.dataset.messageId;
+    // A recycled row must never accept commands for the previous message.
+    if (!ids.has(el) || (!windowLayer && bubbleKeys.get(el) !== message)) {
+      ids.set(el, ++seq);
+      if (!windowLayer) bubbleKeys.set(el, message);
+      contents.delete(el);
+    }
+    const id = ids.get(el)!;
     const rect = { x: r.left - box.left, y: r.top - box.top, width: r.width, height: r.height };
     const style = win.getComputedStyle(el);
     const hasBackground = style.backgroundImage !== 'none' ||
@@ -90,16 +105,17 @@ export function observeEffectScene(host: HTMLElement, send: (patch: Partial<Scen
     if (windowLayer) {
       const expanded = el.getAttribute('data-effect-expanded') ?? el.getAttribute('data-tools-panel-open') ?? el.getAttribute('aria-expanded');
       return { id, kind, rect, contentRect: rect, hasBackground, seed: id,
+        peer: el.getAttribute('data-effect-peer') ?? undefined,
         target: el.getAttribute('data-effect-target') ?? undefined,
         active: el.hasAttribute('data-appearance-active') || el.getAttribute('aria-pressed') === 'true'
           || kind === 'tool-content' || kind === 'settings-content' || kind === 'settings',
         expanded: expanded === null ? undefined : expanded === 'true' };
     }
-    const message = el.closest<HTMLElement>('[data-message-id]')?.dataset.messageId;
-    if (kind === 'message-user' || kind === 'message-assistant' || kind === 'message-streaming') {
+    const moved = messages?.moved(id);
+    if (!moved && (kind === 'message-user' || kind === 'message-assistant' || kind === 'message-streaming')) {
       if (!contents.has(el)) contents.set(el, messageContent(el, r));
     }
-    const offset = contents.get(el);
+    const offset = moved ? messageContent(el, r) : contents.get(el);
     const contentRect = offset ? { ...offset, x: rect.x + offset.x, y: rect.y + offset.y } : rect;
     return { id, kind, rect, contentRect, hasBackground, seed: message ? seedFor(message) : id };
   }
@@ -113,10 +129,19 @@ export function observeEffectScene(host: HTMLElement, send: (patch: Partial<Scen
       if (rescan) {
         rescan = false;
         const next = new Set(pane.querySelectorAll(observed));
+        if (widgets) {
+          widgets.disconnect();
+          for (const el of host.ownerDocument.querySelectorAll('[data-embedded-widget][data-effect-peer][data-appearance-part="widget"]')) {
+            next.add(el);
+            const frame = el.closest('[data-widget-instance]');
+            if (frame) widgets.observe(frame, { attributes: true, attributeFilter: ['style', 'data-widget-held'] });
+          }
+        }
         for (const el of elements) if (!next.has(el)) resize.unobserve(el);
         for (const el of next) if (!elements.has(el)) resize.observe(el);
         elements = next;
       }
+      messages?.begin();
       const anchors: Anchor[] = [];
       const bounds = pane.getBoundingClientRect();
       const clips = new Map<Element, DOMRect>();
@@ -137,8 +162,11 @@ export function observeEffectScene(host: HTMLElement, send: (patch: Partial<Scen
             if (r.bottom <= view.top || r.top >= view.bottom || r.left >= view.right || r.right <= view.left) continue;
           }
         }
-        anchors.push(measure(el, box, r));
+        const anchor = measure(el, box, r);
+        if (!reduced.matches) messages?.track(anchor, el, bubbleKeys.get(el));
+        anchors.push(anchor);
       }
+      messages?.end();
       Object.assign(patch, { width: box.width, height: box.height, anchors, reducedMotion: reduced.matches,
         origin: { x: box.left, y: box.top }, scrollTop: viewport?.scrollTop ?? 0 });
     }
@@ -232,7 +260,7 @@ export function observeEffectScene(host: HTMLElement, send: (patch: Partial<Scen
   changes.observe(pane, { childList: true, characterData: !windowLayer, subtree: true, attributes: true,
     attributeFilter: windowLayer
       ? ['data-appearance-part', 'data-appearance-active', 'data-effect-target', 'data-effect-expanded', 'aria-hidden', 'data-dragging',
-        'data-tools-panel-open', 'aria-expanded', 'aria-pressed', 'hidden', 'inert', 'data-held', 'data-settling']
+        'data-effect-peer', 'data-tools-panel-open', 'aria-expanded', 'aria-pressed', 'hidden', 'inert', 'data-held', 'data-settling']
       : ['data-appearance-part', 'data-message-avatar', 'data-message-id', 'data-settling', 'data-held'] });
   const visibilityObserver = new IntersectionObserver(([entry]) => { intersecting = entry.isIntersecting; visibility(); });
   visibilityObserver.observe(host);
@@ -253,10 +281,13 @@ export function observeEffectScene(host: HTMLElement, send: (patch: Partial<Scen
   host.addEventListener('pointerleave', leave);
   win.addEventListener('blur', leave);
   return () => {
+    unbind?.();
     win.cancelAnimationFrame(raf);
     resize.disconnect();
     workspace?.removeEventListener('scroll', geometry);
     changes.disconnect();
+    widgets?.disconnect();
+    host.ownerDocument.removeEventListener('chatter-widget-layout', refreshWidgets);
     visibilityObserver.disconnect();
     unsubscribe?.();
     host.ownerDocument.removeEventListener('visibilitychange', visibility);

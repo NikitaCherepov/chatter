@@ -1,6 +1,5 @@
 import { Loader } from './Loader';
-import { backdropVariants, modalContentVariants, modalVariants } from '../lib/dialog-motion';
-import { ChatVideoWallpaper } from './VideoWallpaper';
+import { SettingsFrame } from './SettingsFrame';
 import {useUtilityGeneration,isGenerationCanceled} from '../lib/use-utility-generation';
 import {UtilityGeneration} from './UtilityGeneration';
 import { SegmentedControl } from './SegmentedControl';
@@ -18,7 +17,7 @@ import switchStyles from './MemoryPopover.module.scss';
 import { useFeatureFlags } from '../lib/useFeatureFlags';
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { queryOptions, useMutation, useMutationState, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
-import { motion, AnimatePresence, useIsPresent } from 'framer-motion';
+import { motion, AnimatePresence } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 import { diffLines } from 'diff';
 import { toast } from 'sonner';
@@ -59,7 +58,7 @@ import a from './AccountSettings.module.scss';
 import { AvatarImage } from './AvatarImage';
 import { Icon } from './Icon';
 import { ConfirmDialog } from './ConfirmDialog';
-import { SettingsNavigation } from './SettingsNavigation';
+import { AccountPreferences } from './AccountPreferences';
 import { SettingsAssistant } from './SettingsAssistant';
 import type { SettingsSection as Section, SettingsSearchResult } from '../lib/settings-navigation';
 import { useSettingsSearchTarget } from '../lib/useSettingsSearchTarget';
@@ -171,23 +170,7 @@ type PersonaInfo = {
 };
 
 
-const COMMON_TIMEZONE_OFFSETS = [
-  -12, -11, -10, -9.5, -9, -8, -7, -6, -5, -4, -3.5, -3, -2, -1,
-  0, 1, 2, 3, 3.5, 4, 4.5, 5, 5.5, 5.75, 6, 6.5, 7, 8, 8.75,
-  9, 9.5, 10, 10.5, 11, 12, 12.75, 13, 13.75, 14,
-];
-
 const normalizeTimezoneOffset = (offset: number) => Math.min(14, Math.max(-12, Math.round(offset * 4) / 4));
-
-const formatTimezoneOffset = (offset: number) => {
-  const sign = offset >= 0 ? '+' : '-';
-  const absolute = Math.abs(offset);
-  const hours = Math.floor(absolute);
-  const minutes = Math.round((absolute - hours) * 60);
-  return `UTC${sign}${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
-};
-
-
 
 const windowsStartupKey = ['windows-startup'] as const;
 
@@ -266,8 +249,6 @@ export function SettingsModal({
   const queryClient = useQueryClient();
   const isAdmin = user?.is_admin === 1 || user?.role === 'admin';
   const { t, i18n } = useTranslation();
-  const present = useIsPresent();
-  const [headerReady, setHeaderReady] = useState(false);
   const [section, setSection] = useState<Section>(initialAppearanceDraft ? (initialAppearanceDraft.shell ? 'shells' : 'themes')
     : initialSection === 'admin' && !isAdmin ? 'account' : initialSection ?? 'account');
   const [importedProfile, setImportedProfile] = useState<AppearanceProfile>();
@@ -302,16 +283,6 @@ export function SettingsModal({
   );
   const [timezoneValue, setTimezoneValue] = useState('');
   const [timezoneSaving, setTimezoneSaving] = useState(false);
-  const timezoneOptions = useMemo<SelectOption[]>(() => {
-    const offsets = COMMON_TIMEZONE_OFFSETS.includes(detectedTimezoneOffset)
-      ? COMMON_TIMEZONE_OFFSETS
-      : [...COMMON_TIMEZONE_OFFSETS, detectedTimezoneOffset].sort((a, b) => a - b);
-    return offsets.map(offset => ({
-      value: String(offset),
-      label: formatTimezoneOffset(offset),
-      hint: offset === detectedTimezoneOffset ? t('settings.account.timezoneDevice') : undefined,
-    }));
-  }, [detectedTimezoneOffset, t]);
   // Password & login change — keep separate states so the two forms do not
   // interact (clearing one must not clear the other).
   const [pwdCurrent, setPwdCurrent] = useState('');
@@ -1051,13 +1022,6 @@ export function SettingsModal({
       toast.error(t('settings.toasts.nameSaveFailed'));
     } finally {
       setSaving(false);
-    }
-  };
-
-  const handleNameKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      handleSaveName();
     }
   };
 
@@ -1880,86 +1844,36 @@ export function SettingsModal({
   const selectedCharacterCard = customPrompts.find(prompt => prompt.id === selectedPromptId)?.character_card;
 
   return (
-    <div className={s.overlay} data-show-decoration={present && headerReady} style={{ pointerEvents: present ? undefined : 'none' }}>
-      {/* Fading the wrapper changes what backdrop-filter can see during opening. */}
-      <motion.div
-        className={s.backdrop}
-        aria-hidden="true"
-        variants={backdropVariants}
-        initial="hidden"
-        animate="visible"
-        exit="exit"
-      />
-      <motion.div
-        className={s.frame}
-        onClick={(e) => e.stopPropagation()}
-        variants={modalVariants}
-        initial="hidden"
-        animate="visible"
-        exit="exit"
-      >
-        {present && <SettingsAssistant key={appScope} section={section} isAdmin={isAdmin} onSelect={selectSettingsSection} />}
-        <div className={s.modal} data-appearance-part="settings" data-effect-target="settings" data-settling={!headerReady}>
-        <motion.div className={s.header} data-appearance-part="settings-header" variants={modalContentVariants}
-          onAnimationComplete={phase => { if (phase === 'visible') setHeaderReady(true); }}>
-          <span className={s.title} data-appearance-part="settings-title">{t('settings.title')}</span>
-          <span className={s.versionLabel}>v{(window as any).electronAPI?.appVersion || ''}</span>
-          <button className={s.closeBtn} onClick={onClose} aria-label={t('common.close')}>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" strokeWidth="2" strokeLinecap="round">
-              <line x1="18" y1="6" x2="6" y2="18" />
-              <line x1="6" y1="6" x2="18" y2="18" />
-            </svg>
-          </button>
-        </motion.div>
-
-        <motion.div className={s.body} variants={modalContentVariants}>
-          <SettingsNavigation section={section} isAdmin={isAdmin} preloads={sectionPreloads}
-            searchEntries={agentCatalogQuery.data?.agents.map(agent => ({ section: 'agents' as const, key: `subagent:${agent.id}`, label: agent.name, relatedText: [agent.description] }))}
-            onSelect={selectSettingsSection} />
-          <div className={s.settingsContent} data-appearance-part="settings-content" data-effect-target={`settings.${section}`}>
-            {unavailable && <div className={s.searchNotice} role="status">{t('settings.navigation.hiddenField')}</div>}
-            {(section === 'themes' || section === 'chatLayout') && (
-              <header className={`${s.panelTitle} ${s.appearanceHeader}`}>
-                <span>{t('settings.app.layout.appearance')}</span>
-                <SegmentedControl label={t('settings.app.layout.appearance')} value={section}
-                  options={[{ value: 'themes', label: t('settings.sections.themes') },
-                    { value: 'chatLayout', label: t('chatLayout.title') }]}
-                  onChange={value => selectSettingsSection(value === 'chatLayout' ? 'chatLayout' : 'themes')} />
-              </header>
-            )}
-            <div className={s.settingsPanelHost} ref={panelRef}>
-          {/* Right panel */}
+    <SettingsFrame section={section} isAdmin={isAdmin} onClose={onClose} onSelect={selectSettingsSection}
+      caption={'v' + (window.electronAPI?.appVersion || '')} preloads={sectionPreloads} panelRef={panelRef}
+      searchEntries={agentCatalogQuery.data?.agents.map(agent => ({ section: 'agents' as const, key: `subagent:${agent.id}`, label: agent.name, relatedText: [agent.description] }))}
+      assistant={<SettingsAssistant key={appScope} section={section} isAdmin={isAdmin} onSelect={selectSettingsSection} />}
+      panelHeader={<>
+        {unavailable && <div className={s.searchNotice} role="status">{t('settings.navigation.hiddenField')}</div>}
+        {(section === 'themes' || section === 'chatLayout') && (
+          <header className={`${s.panelTitle} ${s.appearanceHeader}`}>
+            <span>{t('settings.app.layout.appearance')}</span>
+            <SegmentedControl label={t('settings.app.layout.appearance')} value={section}
+              options={[{ value: 'themes', label: t('settings.sections.themes') },
+                { value: 'chatLayout', label: t('chatLayout.title') }]}
+              onChange={value => selectSettingsSection(value === 'chatLayout' ? 'chatLayout' : 'themes')} />
+          </header>
+        )}
+      </>}
+      panel={<>
           {section === 'account' && (
             <div className={`${s.panel} ${a.accountPanel}`}>
               <div className={s.panelTitle}>
                 {t('settings.sections.account')}
                 <span className={s.planBadge}>{(user?.plan || 'free').toUpperCase()}</span>
               </div>
-              <section className={a.accountFields}>
-                  <label className={s.fieldLabel} htmlFor="account-display-name">{t('settings.account.personas.accountName')}</label>
-                  <input id="account-display-name" className={s.fieldInput} type="text" value={nameValue} onChange={event => setNameValue(event.target.value)} onKeyDown={handleNameKeyDown} placeholder={t('settings.account.namePlaceholder')} disabled={saving} />
-                  <span className={a.help}>{t('settings.account.redesign.accountNameHelp')}</span>
-                  <button className={s.saveBtn} onClick={handleSaveName} disabled={saving || !nameValue.trim() || nameValue.trim() === user?.name}>{saving ? t('common.saving') : t('common.save')}</button>
-              </section>
-              <section className={a.preferences}>
-                <div className={s.fieldGroup}>
-                  <label className={s.fieldLabel}>{t('settings.account.timezone')}</label>
-                  <span className={a.help}>{t('settings.account.timezoneHelp')}{!user?.timezone_confirmed ? ` ${t('settings.account.timezoneNotConfigured')}` : ''}</span>
-                  <Select options={timezoneOptions} value={timezoneValue} onChange={setTimezoneValue} searchable maxVisibleItems={7} />
-                  <button className={s.saveBtn} onClick={handleSaveTimezone} disabled={timezoneSaving || uiSettingsSaving || !timezoneValue}>{timezoneSaving ? t('common.saving') : t('common.save')}</button>
-                </div>
-                <div className={settingsRows.row}>
-                  <div className={settingsRows.text}>
-                    <span id="account-messageTime" className={settingsRows.label}>{t('settings.account.messageTime')}</span>
-                    <p id="account-messageTime-help">{t('settings.account.messageTimeHelp')}{!user?.timezone_confirmed && ` ${t('settings.account.messageTimeNeedsTimezone')}`}</p>
-                  </div>
-                  <button type="button" role="switch" aria-labelledby="account-messageTime" aria-describedby="account-messageTime-help"
-                    aria-checked={Boolean(uiSettings.include_message_time)}
-                    className={`${switchStyles.toggle} ${uiSettings.include_message_time ? switchStyles.toggleActive : ''}`}
-                    disabled={uiSettingsSaving || timezoneSaving || !user?.timezone_confirmed || reads.ui.isPending}
-                    onClick={() => toggleUiSetting('include_message_time')}><span /></button>
-                </div>
-              </section>
+              <AccountPreferences
+                name={{ value: nameValue, saved: user?.name, saving, onChange: setNameValue, onSave: handleSaveName }}
+                timezone={{ value: timezoneValue, detected: detectedTimezoneOffset, confirmed: !!user?.timezone_confirmed,
+                  saving: timezoneSaving, onChange: setTimezoneValue, onSave: handleSaveTimezone }}
+                messageTime={{ checked: !!uiSettings.include_message_time, saving: uiSettingsSaving, loading: reads.ui.isPending,
+                  onToggle: () => toggleUiSetting('include_message_time') }}
+              />
               <section className={a.security}>
                 <section className={a.accountFields}>
                   <h3 className={a.heading}>{t('settings.account.changePassword')}</h3>
@@ -3084,14 +2998,7 @@ export function SettingsModal({
               </section>}
             </div>
           )}
-            </div>
-          </div>
-        </motion.div>
-        </div>
-      </motion.div>
-      {/* Prepare the isolated layer during opening and keep it through the exit. */}
-      <ChatVideoWallpaper overlay="SettingsOverlay" />
-
+      </>}>
       <AnimatePresence>
         {pendingPromptSelection !== null && <ConfirmDialog open title={t('settings.prompt.catalog.discardTitle')}
           text={t('settings.prompt.catalog.discardHelp')} confirmLabel={t('settings.prompt.catalog.discard')}
@@ -3251,6 +3158,6 @@ export function SettingsModal({
           onImport={handleCharacterCardImport}
         />
       )}
-    </div>
+    </SettingsFrame>
   );
 }

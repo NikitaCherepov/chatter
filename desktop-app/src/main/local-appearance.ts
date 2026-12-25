@@ -13,6 +13,7 @@ import {EFFECTS_SDK_TYPES,EFFECTS_CONTRACT_TYPES} from './theme-effects-sdk-decl
 import {STORAGE_SDK_TYPES,STORAGE_CONTRACT_TYPES} from './theme-storage-sdk-declarations';
 import {AI_SDK_TYPES,AI_CONTRACT_TYPES} from './theme-ai-sdk-declarations';
 import {NOTIFICATIONS_SDK_TYPES,NOTIFICATIONS_CONTRACT_TYPES,NOTIFICATIONS_UI_EXPORTS} from './theme-notifications-sdk-declarations';
+import { CHANNELS_TYPES } from './theme-channels-declarations';
 import {CUSTOM_TOOLS_TYPES} from './theme-custom-tools-declarations';
 import {CHAT_SETTINGS_SDK_TYPES} from './theme-chat-settings-sdk-declarations';
 import {SESSION_SDK_TYPES, SESSION_CONTRACT_TYPES} from './theme-room-session-declarations';
@@ -1237,6 +1238,7 @@ export class LocalAppearanceStore {
       'theme-storage-types.d.ts': STORAGE_CONTRACT_TYPES,
       'ai-sdk.d.ts': AI_SDK_TYPES,
       'custom-tools-sdk.d.ts': CUSTOM_TOOLS_TYPES,
+      'channels-sdk.d.ts': CHANNELS_TYPES,
       'notifications-sdk.d.ts': NOTIFICATIONS_SDK_TYPES,
       'theme-notifications-types.d.ts': NOTIFICATIONS_CONTRACT_TYPES,
       'chat-settings-sdk.d.ts': CHAT_SETTINGS_SDK_TYPES,
@@ -1429,6 +1431,11 @@ declare global {interface Window {chatter:ThemeAPI}}
 
 const appearanceUIDeclarations = `declare module '*.css';
 declare module '@chatter/ui' {
+  export const useChannel:typeof import('./channels-sdk').useChannel;
+  export const channels:typeof import('./channels-sdk').channels;
+  export type ChannelSource=import('./channels-sdk').ChannelSource;
+  export type ChannelSpec=import('./channels-sdk').ChannelSpec;
+  export type ChannelInfo=import('./channels-sdk').ChannelInfo;
   export const useThemeTools:typeof import('./custom-tools-sdk').useThemeTools;
   export type ThemeTool=import('./custom-tools-sdk').ThemeTool;
   export const useChatSettings:typeof import('./chat-settings-sdk').useChatSettings;

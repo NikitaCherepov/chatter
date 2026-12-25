@@ -13,6 +13,7 @@ export type EffectPermission = { kind: Access; resolve: (allowed: boolean) => vo
 export function connectEffectSdk(port: MessagePort, actions: EffectActions, themeId: string,
   scene: { visible: boolean }, ask: (permission: EffectPermission | null) => void) {
   const ownsSession = captureDesktopRequestScope();
+  const { inspection } = actions;
   let disposed = false, watching = false, wantsLevel = false, wantsResources = false;
   let stopLevel: (() => void) | undefined, stopResources: (() => void) | undefined;
   // Never bundle permission to use account tools with permission to navigate.
@@ -54,6 +55,7 @@ export function connectEffectSdk(port: MessagePort, actions: EffectActions, them
       if (!(await consent('service'))) throw Error('runtime_access_denied');
       context.signal.throwIfAborted();
       if (!ownsSession()) throw Error('runtime_scope_changed');
+      if (inspection) return inspection.service(request);
       const result = await readRuntimeRequest(request, context, conversation.chatId, 'widget');
       if (!ownsSession()) throw Error('runtime_scope_changed');
       return result;
@@ -99,7 +101,7 @@ export function connectEffectSdk(port: MessagePort, actions: EffectActions, them
       if (previousSample !== null) send('level', null);
       previousSample = null;
     }
-    if (granted && wantsResources && scene.visible) {
+    if (!inspection && granted && wantsResources && scene.visible) {
       stopResources ??= onRuntimeResourceUpdate(event => send('resources', event));
     } else {
       stopResources?.();
@@ -108,16 +110,16 @@ export function connectEffectSdk(port: MessagePort, actions: EffectActions, them
   }
   let unsubscribe: (() => void) | undefined;
   let storing = false, navigating = false;
-  async function navigate(id: string, target: unknown) {
+  async function navigate(id: string, target: unknown, action: unknown) {
     if (navigating) return error(id, 'runtime_busy');
-    if (!scene.visible || !effectDestination(actions, target)) return error(id, 'target_unavailable');
+    if (!scene.visible || !effectDestination(actions, target, action)) return error(id, 'target_unavailable');
     navigating = true;
     try {
       if (!(await consent('navigate'))) return error(id, 'runtime_access_denied');
       if (disposed || !ownsSession() || !scene.visible) return error(id, 'runtime_scope_changed');
-      const open = effectDestination(actions, target);
-      if (!open) return error(id, 'target_unavailable');
-      open();
+      const perform = effectDestination(actions, target, action);
+      if (!perform) return error(id, 'target_unavailable');
+      perform();
       send('result', { requestId: id, result: true });
     } catch {
       error(id, 'target_unavailable');
@@ -140,11 +142,14 @@ export function connectEffectSdk(port: MessagePort, actions: EffectActions, them
         const id = value?.requestId;
         if (typeof id !== 'string' || id.length > 100) return;
         if (!ownsSession()) return error(id, 'runtime_scope_changed');
-        if (value.method === 'navigate') return void navigate(id, value.target);
+        if (value.method === 'navigate') return void navigate(id, value.target, value.action);
         if (value.method === 'storage') {
           if (storing) return error(id, 'theme_storage_busy');
           storing = true;
-          void window.electronAPI.effectStorage(actions.scope, themeId, value.request)
+          const operation = inspection
+            ? inspection.storage(value.request)
+            : window.electronAPI.effectStorage(actions.scope, themeId, value.request);
+          void operation
             .then(result => send('result', { requestId: id, result }),
               reason => error(id, /theme_storage_\w+/.exec(String(reason))?.[0] ?? 'theme_storage_unavailable'))
             .finally(() => { storing = false; });

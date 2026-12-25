@@ -97,7 +97,11 @@ export class UiInspections {
       if (request.cancelled) throw Error('ui_cancelled');
       if (!entry.current()) throw Error('ui_draft_changed: reopen the current draft');
       const contents = entry.view.contents;
-      if (contents.isDestroyed()) throw Error(entry.view.failure?.() || 'ui_renderer_closed');
+      const checkRenderer = () => {
+        const failure = entry.view.failure?.();
+        if (failure || contents.isDestroyed()) throw Error(failure || 'ui_renderer_closed');
+      };
+      checkRenderer();
       const run = async (code: string) => {
         const result = await this.timed(entry!, contents.executeJavaScriptInIsolatedWorld(WORLD, [{ code:
           `(async()=>{try{return {ok:true,value:await (${code})}}catch(error){return {ok:false,error:String(error?.message??error)}}})()` }])) as any;
@@ -133,9 +137,10 @@ export class UiInspections {
       await new Promise(resolve => setTimeout(resolve, delay));
       if (request.cancelled) throw Error('ui_cancelled');
       if (!entry.current()) throw Error('ui_draft_changed: reopen the current draft');
-      if (contents.isDestroyed()) throw Error(entry.view.failure?.() || 'ui_renderer_closed');
+      checkRenderer();
       const dom = await run(`(${inspectPreviewDom.toString()})()`) as object;
       const image = input.screenshot === false ? undefined : await this.timed(entry, capturePreviewFrame(contents, () => this.sessions.get(entry!.id) === entry));
+      checkRenderer();
       if (input.screenshot !== false && !image) throw Error('ui_capture_failed');
       return { status: 'ready', session_id: entry.id, surface: entry.surface, id: entry.projectId, version: entry.version,
         data_source: 'sample', width: entry.width, height: entry.height, ...dom, errors: entry.errors,

@@ -82,13 +82,30 @@ test('world resolves a known destination before it is on screen and waits for it
   const { effectTargets, effectDestination } = require('../src/renderer/lib/native-effect-targets');
   const state = { labels: {}, settings: { groups: [{ id: 'ai' }], sections: [{ id: 'voice', groupId: 'ai' }] },
     tools: { catalog: [{ id: 'gallery', available: false }] } };
-  const host = { current: () => state, handle: (action: unknown) => action };
+  const host = { current: () => state, handle: (action: unknown) => action, closeSettings: () => 'closed' };
   const listeners = new Set<() => void>();
   const anchors: any[] = [];
   const { world, ui } = effectWorld(() => anchors, (fn: () => void) => {
     listeners.add(fn);
     return () => listeners.delete(fn);
-  }, effectTargets(state), async () => {});
+  }, effectTargets(state), async (key: string, action: string) => effectDestination(host, key, action)());
+  assert.deepEqual(ui.getTarget('settings').actions, ['open', 'close']);
+  assert.deepEqual(ui.getTarget('tools').actions, ['open', 'close']);
+  assert.deepEqual(ui.getTarget('settings.voice').actions, ['open']);
+  assert.equal(await ui.close('settings'), 'closed');
+  const panel = require('../src/renderer/lib/tools');
+  const before = panel.getToolsPanelState();
+  try {
+    panel.openTool('notebook');
+    await ui.close('tools');
+    await ui.close('tools');
+    assert.equal(panel.readToolsPanel().isOpen, false);
+    await ui.open('tools');
+    assert.equal(panel.readSidebarTool(), 'notebook');
+  } finally { panel.setToolsPanelState(before); }
+  for (const key of ['settings.voice', 'tools.notebook', 'chats.new'])
+    assert.equal(effectDestination(host, key, 'close'), undefined);
+  assert.equal(effectDestination(host, 'settings', 'toggle'), undefined);
   assert.equal(ui.tree().find((node: any) => node.target === 'settings').children[0].children[0].visible, false);
   assert.deepEqual(effectDestination(host, 'settings.voice')(), { type: 'openSettings', sectionId: 'voice' });
   for (const key of ['settings.admin', 'tools.gallery', 'tools.unknown', 'chats.new', 'settings.group.ai'])

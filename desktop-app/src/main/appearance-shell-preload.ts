@@ -459,6 +459,10 @@ contextBridge.exposeInMainWorld('chatter', {
   assetSource, subscribeLocalAssets, changeLocalAsset,
   getThemeEnvironment:environment,
   subscribeThemeEnvironment:(listener:(value:unknown)=>void)=>{environmentListeners.add(listener);listener(environment());return()=>{environmentListeners.delete(listener);};},
+  sendChannel: (message: unknown) => ipcRenderer.send('appearance-shell:channel', message),
+  listenChannel: (listener: (message: unknown) => void) => {
+    ipcRenderer.on('appearance-shell:channel', (_, message) => listener(message));
+  },
   registerTools:(definitions:unknown,handler:(name:string,args:any,context:any)=>unknown)=>{
     const registrationId=crypto.randomUUID();toolRegistration=registrationId;toolHandler=handler;
     ipcRenderer.send('appearance-shell:custom-tools',{registrationId,definitions});

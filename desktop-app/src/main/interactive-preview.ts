@@ -1,4 +1,5 @@
 import { capturePreviewFrame } from './preview-capture';
+import { offlineChannel, type ChannelPeer, type ExtensionChannels } from './extension-channels';
 import { boundedCustomToolJson, parseCustomToolRegistration, type CustomToolRegistration, type CustomToolSource } from './custom-tool-registration';
 import { parseRuntimeResourceEvent } from './runtime-services-types';
 import {InteractiveSample} from './interactive-sample';
@@ -31,6 +32,7 @@ type Entry = {
   widgetSlots?: ThemeWidgetSlots;
   visible: boolean; timer?: ReturnType<typeof setInterval>; deadline?: ReturnType<typeof setTimeout>;
   runtimeVisible?:boolean;
+  peer?: ChannelPeer;
   ready?:boolean;
   sample?: boolean;
   inspection?: boolean;
@@ -99,7 +101,7 @@ export class InteractivePreviews {
   }
   private runtime: string | null = null;
   private localAssets?: ThemeLocalAssets;
-  constructor(private runtimeFile = path.join(__dirname, '../interactive/runtime.js'),private readAsset?:(owner:WebContents,url:string)=>{data:Uint8Array;mimeType:string}, private storage?: ThemeStorage,private tools?:ThemeToolHosts) {
+  constructor(private runtimeFile = path.join(__dirname, '../interactive/runtime.js'),private readAsset?:(owner:WebContents,url:string)=>{data:Uint8Array;mimeType:string}, private storage?: ThemeStorage,private tools?:ThemeToolHosts, private channels?:ExtensionChannels) {
     if (storage) this.localAssets = new ThemeLocalAssets(storage.directory);
   }
 
@@ -201,6 +203,9 @@ export class InteractivePreviews {
     };
     if (input.galleryOnly) entry.thumbnail = { mode: input.dark ? 'dark' : 'light', project: input.project!, key: input.thumbnailKey! };
     this.entries.set(id, entry);
+    if (entry.appearance?.applied) entry.peer = this.channels?.attach('shell',
+      () => entry.visible && entry.runtimeVisible ? entry.appearance?.state?.tools?.scopeId : undefined,
+      value => { if (!contents.isDestroyed()) contents.send('appearance-shell:channel', value); });
     owner.once('destroyed', gone);
     const contents = view.webContents;
     if (assets && assetScope) {
@@ -247,6 +252,11 @@ export class InteractivePreviews {
     let ruleBundle: { rules: string; ruleHash: string } | undefined;
     contents.on('ipc-message', (event, channel, value) => {
       if (!entry.appearance || event.senderFrame !== contents.mainFrame || !this.entries.has(id)) return;
+      if (channel === 'appearance-shell:channel') {
+        if (entry.peer) entry.peer.receive(value);
+        else offlineChannel(value, reply => contents.send(channel, reply));
+        return;
+      }
       if(sample&&!['appearance-shell:ready','appearance-shell:failed','appearance-shell:diagnostic'].includes(channel)){
         if (entry.inspection && channel === 'appearance-shell:action' && entry.appearance?.state) {
           const action = parseAppearanceShellAction(value);
@@ -577,6 +587,7 @@ export class InteractivePreviews {
     }
     const toolsChanged = JSON.stringify(entry.appearance.state?.tools) !== JSON.stringify(state.tools);
     if (entry.appearance.state?.tools?.scopeId !== state.tools?.scopeId) {
+      entry.peer?.suspend();
       this.tools?.release(entry.id);
       entry.toolPlacements.clear();
     }
@@ -651,7 +662,7 @@ export class InteractivePreviews {
   private notifyVisibility(entry:Entry,force=false){
     const visible=Boolean(entry.thumbnail || entry.inspection)||entry.visible&&entry.host.isVisible()&&!entry.host.isMinimized();
     if(!force&&entry.runtimeVisible===visible)return;entry.runtimeVisible=visible;
-    if(!visible)this.cancelCustomTools(entry.id);
+    if (!visible) { this.cancelCustomTools(entry.id); entry.peer?.suspend(); }
     if(visible)this.syncTools(entry);else this.tools?.hide(entry.id);
     if(!entry.view.webContents.isDestroyed())entry.view.webContents.send('appearance-shell:visibility',visible);
     if(entry.appearance&&!entry.view.webContents.isLoading())this.emit(entry,'ready',{visible});
@@ -827,6 +838,7 @@ export class InteractivePreviews {
     const entry = this.entries.get(id);
     if (!entry) return;
     this.entries.delete(id);
+    entry.peer?.dispose();
     this.customTools.delete(id);
     for(const [requestId,pending] of this.customCalls)if(pending.entryId===id){clearTimeout(pending.timer);pending.reject(Error('theme_tool_unavailable'));this.customCalls.delete(requestId);}
     this.tools?.release(id);

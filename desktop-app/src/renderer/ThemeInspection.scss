@@ -7,7 +7,7 @@
   [data-appearance-part="chat-time"] { display: block; }
   [data-answer-toolbar], [data-message-layout] button[aria-haspopup], [data-message-id] [class*="msgKebabBtn"] { display: none; }
   [data-appearance-part="composer"] { display: flex; flex-direction: row; margin-inline: 8%; padding: 10px; }
-  input { min-width: 0; flex: 1; background: transparent; color: var(--text-primary); font: inherit; border: none; }
+  [data-appearance-part="composer-input"] { min-width: 0; flex: 1; background: transparent; color: var(--text-primary); font: inherit; border: none; }
   [data-appearance-part="send-button"] { width: 36px; height: 36px; border: 0; border-radius: 8px; background: var(--accent); color: var(--accent-contrast); }
   @media (max-width: 660px) {
     [data-appearance-part="sidebar"] { display: none; }

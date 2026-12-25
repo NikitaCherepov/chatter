@@ -1,6 +1,6 @@
 import {THEME_NOTIFICATIONS_GUIDE} from './theme-notifications-documentation';
 import {DESKTOP_SESSIONS_GUIDE} from './theme-desktop-sessions-documentation';
-import {CUSTOM_TOOLS_GUIDE, CUSTOM_TOOL_GUIDANCE} from './theme-custom-tools-documentation';
+import {CHANNELS_GUIDE, CUSTOM_TOOLS_GUIDE, CUSTOM_TOOL_GUIDANCE} from './theme-custom-tools-documentation';
 import {THEME_ROOMS_GUIDE} from './theme-room-documentation';
 import {TOOL_SURFACES_GUIDE} from './theme-tool-surfaces-documentation';
 import {SETTINGS_INTEGRATION_GUIDES} from './theme-settings-integrations-documentation';
@@ -64,10 +64,10 @@ Export Background for drawing behind the chat, Foreground (or default) for drawi
 - id is a temporary React key. Use seed for deterministic variations per saved message, including after scrolling or reopening. Temporary outgoing rows may get a new seed on server acknowledgement. Do not retain offscreen messages. For a solid or translucent bubble use rect. For a transparent message prefer contentRect (approximate union of rendered content, falls back to rect for complex layouts). hasBackground describes the element's own background color/image.
 - Chat kinds include message-user, message-assistant, message-streaming, avatar, message-name, message-image, reasoning, work-log, tool-call, chat-header, header-title, model-select, context-usage, cache-track, cache-fill, messages-panel, composer-panel, composer and send-button.
 - Use WindowOverlay to draw on model-select (anchor.expanded follows its menu), context-usage, cache-track and cache-fill in the header. Hidden controls and a zero-width fill have no anchor.
-- WindowOverlay has sidebar, sidebar-title, new-chat, chat-search, folder, chat-item, tools-panel, tools-button, tool-button, tool-content, chat-header, header-title, settings-button, settings, settings-header, settings-nav, settings-group, settings-item and settings-content. Check anchor.active for the selected chat, open tool or current settings item and anchor.expanded for folders and panels. No names or chat IDs are exposed. Scroll or resize can remove anchors. Dialogs cover this layer. Message events and useScroll are per conversation only.
-- Export SettingsOverlay to decorate the settings dialog and its surroundings after it opens. The layer spans the app window. Use useAnchors('settings')[0]?.rect for the dialog bounds. Anchor rects, cursor and usePointer events share the layer's top-left origin. Other anchors include settings-header, settings-title, settings-nav, settings-group, settings-item (active for the selected item) and settings-content. No values, labels or field contents. Leave room for the title, close button and assistant on the left. Drawing passes clicks through. Allow for narrow margins on small windows.
+- WindowOverlay has sidebar, sidebar-title, new-chat, chat-search, folder, chat-item, tools-panel, tools-button, tool-button, tool-content, chat-header, header-title, settings-button, settings, settings-header, settings-close, settings-nav, settings-group, settings-item and settings-content. Check anchor.active for the selected chat, open tool or current settings item and anchor.expanded for folders and panels. No names or chat IDs are exposed. Scroll or resize can remove anchors. Dialogs cover this layer. Message events and useScroll are per conversation only.
+- Export SettingsOverlay to decorate the settings dialog and its surroundings after it opens. The layer spans the app window. Use useAnchors('settings')[0]?.rect for the dialog bounds. Anchor rects, cursor and usePointer events share the layer's top-left origin. Other anchors include settings-header, settings-title, settings-close, settings-nav, settings-group, settings-item (active for the selected item) and settings-content. No values, labels or field contents. Leave room for the title, close button and assistant on the left. Drawing passes clicks through. Allow for narrow margins on small windows.
 - usePointer(e => {...}) reports type down/up/click/move/leave, x, y, button, vx and vy (CSS px/s). For click-only ripples check e.type === 'click' && e.button === 0. e.anchor on a press or click identifies the nearest supported part. useScroll(({top,delta}) => {...}) reports conversation scroll in CSS pixels. Call hooks at component top level.
-- Runtime has world queries in window pixels and a JSON map of native destinations via ui.tree(). See docs/native-effects.md for world.waitFor and optional ui.open navigation.
+- Runtime has world queries in window pixels and a JSON map of native destinations via ui.tree(). See docs/native-effects.md for world.waitFor and optional ui.open and ui.close navigation.
 - For interactive designs see useInteraction, navigation and optional useThemeTools in docs/native-effects.md. With Runtime, use emit(name, payload, {chatId}) and useEvent for one-off commands in the calling chat. Ordinary decorations pass input through by default.
 - useMessageEvents(({type,role,anchor,duration,delay}) => {...}) reports visible events. Check type. A streamed reply can emit streamStart once on its first visible text (duration and delay are zero), then complete when saved. Other new messages emit arrival. Old history never replays. Times are milliseconds.
 - useArrival(({type,role,anchor,progress}) => {...}) draws only for arrival and complete, from the end of the delay through progress 1. Release temporary objects at 1. See docs/native-effects.md.
@@ -173,6 +173,7 @@ const SHELL_INDEX = `## Guides
 - docs/messages.md: content, streaming, workLog, tools, message actions, variants and speech.
 - docs/session.md: context, models and voice.
 - docs/custom-tools.md: tools callable by the model.
+- docs/channels.md: direct events between widgets, shells and native themes.
 - docs/desktop-sessions.md: chat/view ownership.
 - docs/rooms.md: shared rooms, invitations, agents, multiplayer, useRoomSession, server.ts rules, private hands and dispatch.
 - docs/chat-settings.md: per-chat preferences.
@@ -222,7 +223,7 @@ export const THEME_GUIDES: Record<string, string> = {
 Import named hooks from '@chatter/ui'. In effects.tsx these hooks are also globals.
 Keep host subscriptions and side effects in one persistent component. Skip hooks your design does not use.
 
-- useSdkCapabilities() reports bridge support for activity, speechLevel, storage, tools and themeTools. Check support before mounting a component that needs the host. This does not grant tool permissions.
+- useSdkCapabilities() reports bridge support for activity, speechLevel, storage, tools, themeTools and channels. Check support before mounting a component that needs the host. This does not grant tool permissions.
 - useActivity() returns {generation, generating, streaming, speech, voice, call, muted}. Generation progresses through idle, waiting, optional reasoning and content. generating tracks the pending response, streaming means answer text has started. Speech is idle/loading/playing/paused for message playback. Voice input is idle/requesting/recording/transcribing. Voice call is idle/connecting/listening/transcribing/thinking/speaking/muted. No transcripts are needed.
 - useSpeechLevel() reads post-volume playback level 0..1 or null when inactive or unavailable. It measures message playback, not microphone audio. Subscribe only where the level is used.
 - useThemeStorage(key, initial) returns [value, setValue, meta]. Keep infrequent device-local JSON preferences here. Check meta.ready and meta.error. See docs/storage.md.
@@ -230,7 +231,7 @@ Keep host subscriptions and side effects in one persistent component. Skip hooks
 
 ## Native effects
 
-These are the supported @chatter/ui exports in effects.tsx. Only the applied main window's Runtime frame connects to the host. Preview, detached windows and other layers can draw and use local events. Keep a visual fallback there. The activity source is the main conversation. Use per-layer useMessageEvents for pane-specific events. Persisted keys belong to this theme ID and account. Use publish for transient values and read them with useShared in drawing layers.
+These are the supported @chatter/ui exports in effects.tsx. The applied main window's Runtime connects to the live host. inspect_ui connects Runtime to disposable sample data. Release previews, detached windows and other layers can draw and use local events. Keep a visual fallback there. The activity source is the main conversation. Use per-layer useMessageEvents for pane-specific events. Persisted keys belong to this theme ID and account. Use publish for transient values and read them with useShared in drawing layers.
 
     import { useActivity, useSdkCapabilities } from '@chatter/ui'
     export function Runtime() {
@@ -330,6 +331,13 @@ Publish compact JSON on state changes from Runtime (up to 65536 characters). Eac
       return state?.active ? null : <div style={{height:2,background:'#69a58a'}}/>;
     }
 
+## Moving a native bubble and communicating with widgets
+
+In Runtime, pass a current getWorld() anchor to ui.transform(anchor, {x:15,y:-30,rotation:12,scale:1.05,origin:'top-left'}). This sets an absolute visual offset from layout. Use ui.release(anchor) to restore the bubble. Aim relative to the original position, since subsequent rect and contentRect reflect motion. The virtual row stays in place. Only visible message-user and message-assistant bubbles are eligible. Editing, streaming, leaving the scene, reduced motion and unloading release the pose. Use useInteraction on a small handle for dragging, and release on cancellation too.
+Offsets are CSS pixels up to ±160, rotation ±25 degrees, scale 0.8–1.15, origin center (default), top-left, top-right, bottom-left or bottom-right. Motion may be limited at scroll edges.
+
+Visible widget anchors expose a temporary peer matching channels.list(). In Runtime use useChannel and channels.emit for direct events and acknowledgements across extensions. See docs/channels.md. Within one theme keep using publish and layer events.
+
 ## Finding places and navigating
 
 In Runtime (or its WindowOverlay frame), world queries read getWorld() in window CSS pixels. Use toWindow(point) before sending a point from another layer. Re-read geometry during motion. Anchors are snapshots and can leave the viewport.
@@ -338,9 +346,11 @@ In Runtime (or its WindowOverlay frame), world queries read getWorld() in window
 - world.at(x,y,key?), world.near(x,y,radius,key?) and world.intersect(rect,key?) return arrays. world.nearest({x,y},key?) returns one anchor or undefined. Distance is to the closest point of rect. Overlapping anchors can include containers and covered elements. Results do not imply click order.
 - await world.waitFor(key, {kind, active, expanded, timeout, signal}) resolves on the first match, including an existing one. All options are optional. The timeout defaults to 3000 ms (target_timeout). Cancel with AbortSignal. Use a specific kind to wait for the desired view.
 
-The applied main-window Runtime also has a catalog. ui.tree() returns nested JSON with children. ui.listTargets() is flat. ui.getTarget('settings.voice') returns a node or undefined. Nodes have target, localized label, parent, available, actions, visible, active, optional expanded and anchors. Use target for logic. A destination can exist before it is visible. A closed tool can still have a visible tool-button. Its open view has kind tool-content. Settings use settings-button, settings (dialog), settings-item and settings-content. Groups and chat landmarks are for positioning only. No chat names, settings values or arbitrary clicks. Preview and detached windows have geometry only and an empty catalog.
+The applied main-window Runtime also has a catalog. ui.tree() returns nested JSON with children. ui.listTargets() is flat. ui.getTarget('settings.voice') returns a node or undefined. Nodes have target, localized label, parent, available, actions, visible, active, optional expanded and anchors. Use target for logic. A destination can exist before it is visible. A closed tool can still have a visible tool-button. Its open view has kind tool-content. Settings use settings-button, settings (dialog), settings-close (close button), settings-item and settings-content. Groups and chat landmarks are for positioning only. No chat names, settings values or arbitrary clicks. Detached windows and release previews have geometry only. inspect_ui gives Runtime the non-admin catalog with sample data. Settings open with the real navigation and one sample form. Tool destinations are recorded without rendering the tool. See docs/testing-ui.md.
 
-For requested navigation, call ui.open(target) from a script or the same function in a useThemeTools execute handler. The first call asks for session permission separately from account tools. Do not retry on denial. Check actions and handle runtime_unavailable, runtime_access_denied, runtime_scope_changed, runtime_busy and target_unavailable. Success means the host accepted the request. Wait for geometry before drawing. Tools keep their native layout. External windows are excluded. Opening 'tools' expands the panel and may restore a previous tool, so a specific destination can also be opened directly.
+For requested navigation, call ui.open(target) or ui.close(target) from a script or the same function in a useThemeTools execute handler. The first call asks for session permission separately from account tools. Do not retry on denial. Check actions and handle runtime_unavailable, runtime_access_denied, runtime_scope_changed, runtime_busy and target_unavailable. Success means the host accepted the request. Wait for geometry before drawing. Tools keep their native layout. External windows are excluded. Opening 'tools' expands the panel and may restore a previous tool, so a specific destination can also be opened directly.
+
+Only 'settings' and 'tools' support close. ui.close('settings') closes the dialog like its X. ui.close('tools') collapses the sidebar without closing individual tools or detached windows. Closing an already closed target keeps it closed. Check ui.getTarget(target)?.actions.includes('close') before using it. To check state, use ui.getTarget('settings')?.active and ui.getTarget('tools')?.expanded, not visible. The same navigation permission covers both actions. A visual gesture alone never invokes a control.
 
     async function showNotebook(signal) {
       if (!ui.getTarget('tools.notebook')?.actions.includes('open')) return;
@@ -387,11 +397,11 @@ The handler receives {type,x,y,dx,dy}. Track enter and leave for hover. On down 
       return <div ref={ref} style={{position:'absolute',right:24,top:32}}>⚙</div>;
     }
 
-From a click handler in an applied main-window theme call openSettings(sectionId?), openLibrary() or openConversation() once. Preview and detached windows support local interactions only. These functions request native navigation. They do not read settings or issue commands.
+From a click handler in an applied main-window theme call openSettings(sectionId?), openLibrary() or openConversation() once. Release previews and detached windows support local interactions only. inspect_ui records navigation in sample_actions. These functions request native navigation. They do not read settings or issue commands.
 
 ## Optional custom tools
 
-When the user requests bot interaction, register one array via global useThemeTools in Runtime. Explain the tools and their effects. Each definition has name, description, parameters (JSON object schema) and execute(args, {chatId,signal}). Return small JSON, respect cancellation and finish within 30 seconds. The calling chat supplies chatId. Use it as a routing option for chat-specific events. Tools are account-wide and only available from the active main window while visible with effects enabled. Preview and detached frames never register tools. Events stay within the theme and cannot start a bot response.
+When the user requests bot interaction, register one array via global useThemeTools in Runtime. Explain the tools and their effects. Each definition has name, description, parameters (JSON object schema) and execute(args, {chatId,signal}). Return small JSON, respect cancellation and finish within 30 seconds. The calling chat supplies chatId. Use it as a routing option for chat-specific events. Tools are account-wide and only available from the active main window while visible with effects enabled. Release previews and detached frames never register tools. inspect_ui reports the registered names locally. Layer events stay within the theme. Cross-extension channel events cannot start a bot response.
 
 ## Other layer examples
 
@@ -551,6 +561,7 @@ A widget body normally needs only body{margin:0;padding:0}. WidgetSurface suppli
  'notifications.md':THEME_NOTIFICATIONS_GUIDE,
  'desktop-sessions.md':DESKTOP_SESSIONS_GUIDE,
  'custom-tools.md':CUSTOM_TOOLS_GUIDE,
+ 'channels.md':CHANNELS_GUIDE,
  'rooms.md':THEME_ROOMS_GUIDE,
   'tool-surfaces.md':TOOL_SURFACES_GUIDE,
   ...SETTINGS_INTEGRATION_GUIDES,

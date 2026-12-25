@@ -250,6 +250,10 @@ export function EmbeddedWidget(props: {
         void window.electronAPI.releaseEmbeddedWidget(token);
         return;
       }
+      if (prepared.channelPeer) {
+        element.dataset.effectPeer = prepared.channelPeer;
+        element.ownerDocument.dispatchEvent(new Event('chatter-widget-layout'));
+      }
       setAssets({ base: prepared.assetBase, files: prepared.assets });
       nativeTools = createWidgetNativeTools(prepared.nativeToken, emit, id => {
         workspace.send('appearance-shell:action', { type: 'toolAction', action: 'focus', id });
@@ -410,6 +414,10 @@ export function EmbeddedWidget(props: {
       unsubscribeResources();
       unsubscribeSpeech?.();
       nativeTools?.dispose();
+      if (element.dataset.effectPeer) {
+        delete element.dataset.effectPeer;
+        element.ownerDocument.dispatchEvent(new Event('chatter-widget-layout'));
+      }
       media?.dispose();
       unsubscribe?.();
       unsubscribeVisibility?.();
@@ -431,6 +439,9 @@ export function EmbeddedWidget(props: {
   React.useLayoutEffect(() => {
     if (props.hostSize) runtime.current?.resize(props.hostSize);
   }, [props.hostSize]);
+  React.useLayoutEffect(() => {
+    if (host.current?.dataset.effectPeer) host.current.ownerDocument.dispatchEvent(new Event('chatter-widget-layout'));
+  }, [props.visible]);
   React.useLayoutEffect(() => { runtime.current?.measure(); }, [props.fitContent, props.visible, !!props.onContentHeight, !!props.onContentSize]);
   React.useEffect(
     () => { runtime.current?.refresh(); runtime.current?.emit("appearance-shell:visibility", props.visible); runtime.current?.publishSpeechLevel(); },
@@ -440,6 +451,7 @@ export function EmbeddedWidget(props: {
     <>
       <div
         ref={host}
+        data-appearance-part={props.visible && !props.preview ? "widget" : undefined}
         data-embedded-widget
         data-fit-content={props.fitContent || undefined}
         data-fill-shape={props.fillShape || undefined}

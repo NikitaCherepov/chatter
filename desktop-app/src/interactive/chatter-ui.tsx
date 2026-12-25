@@ -9,6 +9,8 @@ export {useWidgets, useWidgetLibrary, WidgetPicker, WidgetViewport} from './widg
 export type {ThemeWidgetInfo, ThemeWidgetProject, ThemeWidgetLibrary} from '../main/appearance-shell-types';
 export type {ToolKind,ToolInstance,ThemeToolsState} from './tool-surfaces-sdk';
 export * from './settings-integrations-sdk';
+export { useChannel, channels } from './channels-sdk';
+export type { ChannelSource, ChannelSpec, ChannelInfo } from './channels-sdk';
 export {useThemeTools} from './custom-tools-sdk';
 export type {ThemeTool} from './custom-tools-sdk';
 import React, { useMemo } from 'react';

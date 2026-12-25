@@ -4,6 +4,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const { app, BrowserWindow, protocol, ipcMain, nativeImage } = require('electron');
+const { pathToFileURL } = require('node:url');
+const { inspectTheme } = require('../dist/main/theme-inspection');
+const { LocalAppearanceStore } = require('../dist/main/local-appearance');
+const { EFFECT_SCHEME } = require('../dist/main/native-effect-frame');
 const { UiInspections } = require('../dist/main/ui-inspection');
 const { InteractivePreviews } = require('../dist/main/interactive-preview');
 const { EmbeddedWidgets, EMBEDDED_WIDGET_SCHEME } = require('../dist/main/embedded-widgets');
@@ -17,6 +21,8 @@ const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'chatter-ui-inspection-'
 app.setPath('userData', path.join(directory, 'profile'));
 app.commandLine.appendSwitch('force-device-scale-factor', '1.5');
 protocol.registerSchemesAsPrivileged([
+  { scheme: EFFECT_SCHEME, privileges: { standard: true, secure: true } },
+  { scheme: 'chatter-theme', privileges: { standard: true, secure: true } },
   { scheme: 'chatter-interactive', privileges: { standard: true, secure: true } },
   { scheme: EMBEDDED_WIDGET_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
 ]);
@@ -56,12 +62,29 @@ app.whenReady().then(async () => {
   ipcMain.handle('widgets:dom-storage', (e, token, request) => embedded.storageRequest(e.sender, token, request));
   ipcMain.handle('widgets:release-dom', (e, token) => embedded.release(e.sender, token));
   const liveActions = []; owner.webContents.on('ipc-message', (_e, channel, value) => liveActions.push([channel, value]));
-  let version = 'v1';
-  const manager = new UiInspections(async (host, scope, input) => {
+  let version = 'v1', inspectionContents;
+  const themes = new LocalAppearanceStore(path.join(directory, 'themes'));
+  const native = { ...newAppearance('native-test'), effectSource: `
+    export function Runtime() {
+      const [value,set,meta] = useThemeStorage('counter',0);
+      React.useEffect(() => { if (meta.ready && value === 0) set(1); }, [meta.ready]);
+      const ok = value === 1 && ui.getTarget('settings.voice') && ui.getTarget('tools.notebook') && !ui.getTarget('settings.admin');
+      useThemeTools(ok ? [{name:'sample_ready',description:'test',parameters:{type:'object',properties:{}},execute(){}}] : []);
+      return null;
+    }
+    export function SettingsOverlay() {
+      const anchor = useAnchors('settings')[0];
+      return anchor ? <div style={{position:'fixed',left:8,top:8,width:24,height:24,background:'#fa0000'}}/> : null;
+    }` };
+  const manager = new UiInspections(async (host, scope, input, signal) => {
     const state = { ...thumbnailDemoState(profile, 'light'), canSend: true };
     const size = { width: input.width ?? 420, height: input.height ?? 300 };
     let view;
-    if (input.surface === 'widget') {
+    if (input.id === native.id) {
+      const entry = pathToFileURL(path.resolve(__dirname, '../dist/renderer/index.html')).href;
+      view = await inspectTheme(themes, native, true, size, signal, entry + '?themeInspection=1');
+      inspectionContents = view.contents;
+    } else if (input.surface === 'widget') {
       state.widget = { instanceId: 'fixture', projectId: profile.id, layout: { placement: 'floating', ...size, shape: 'auto' }, palette: { '--bg-primary': '#dce4ef', '--text-primary': '#132e4c' } };
       const draft = store.preview(profile.id);
       view = await captures.openInspection(host, { id: input.request_id, scope, projectId: profile.id, version: draft.version, screenshots: 'full', waitMs: 0, state });
@@ -74,7 +97,7 @@ app.whenReady().then(async () => {
     }
     return { view, ...size, version, current: () => version === 'v1' };
   });
-  const command = args => manager.command(owner.webContents, 'account-a', { ...args, request_id: require('node:crypto').randomUUID(), wait_ms: 100 });
+  const command = args => manager.command(owner.webContents, 'account-a', { ...args, request_id: require('node:crypto').randomUUID(), wait_ms: args.wait_ms ?? 100 });
   const find = (snapshot, name) => { const element = snapshot.elements.find(item => item.name === name); assert.ok(element, name + ': ' + JSON.stringify(snapshot.elements)); return element.ref; };
   for (const surface of ['shell', 'widget']) {
     let result = await command({ action: 'open', surface, id: profile.id, width: 420, height: 300 });
@@ -121,6 +144,26 @@ app.whenReady().then(async () => {
     await assert.rejects(command({action:'click',session_id:test.session_id,snapshot_id:test.snapshot_id,ref:find(test,'Break UI')}), /fixture_runtime_error/);
     await assert.rejects(command({action:'snapshot',session_id:test.session_id}), /session_not_found/);
   }
+  let preview = await command({ action: 'open', surface: 'shell', id: native.id, width: 900, height: 640 });
+  // Frame readiness precedes asynchronous storage hydration and hook registration.
+  const registered = () => preview.sample_actions.some(a => a.type === 'registerTools' && a.names.includes('sample_ready'));
+  for (let i = 0; i < 10 && !registered(); i++)
+    preview = await command({ action: 'snapshot', session_id: preview.session_id, screenshot: false });
+  assert.deepEqual(preview.errors, []);
+  assert.ok(registered(),
+    'native Runtime sees the SDK catalog, reads and writes session storage and registers locally');
+  const settingsLabel = await inspectionContents.executeJavaScript(
+    `document.querySelector('[data-appearance-part="settings-button"]').getAttribute('aria-label')`);
+  preview = await command({ action: 'click', session_id: preview.session_id, snapshot_id: preview.snapshot_id,
+    ref: find(preview, settingsLabel), wait_ms: 600 });
+  assert.ok(preview.elements.some(item => item.value === 'Alex'), 'settings form uses sample data');
+  assert.ok(preview.elements.some(item => item.role === 'switch' && item.name), 'switch has its visible label');
+  const bitmap = nativeImage.createFromBuffer(Buffer.from(preview.captures[0].screenshot_base64, 'base64')).toBitmap();
+  const pixel = (16 * preview.width + 16) * 4;
+  assert.ok(bitmap[pixel + 2] > 220 && bitmap[pixel] < 35, 'SettingsOverlay sees the modal anchor');
+  await command({ action: 'close', session_id: preview.session_id });
+  native.effectSource = "export function Foreground(){throw Error('native_fixture_error')}";
+  await assert.rejects(command({ action: 'open', surface: 'shell', id: native.id }), /native_fixture_error/);
   let result = await command({ action: 'open', surface: 'shell', id: profile.id });
   version = 'v2'; await assert.rejects(command({ action: 'snapshot', session_id: result.session_id }), /draft_changed/); version = 'v1';
   result = await command({ action: 'open', surface: 'widget', id: profile.id });
@@ -129,7 +172,7 @@ app.whenReady().then(async () => {
   assert.equal((await owner.webContents.executeJavaScript('document.body.textContent')), 'untouched host');
   assert.equal(liveActions.length, 0);
   await manager.stopOwner(owner.webContents);
-  console.log('PASS production shell + EmbeddedWidget: trusted clicks, controlled React input, details, nested scroll, resize/state retention, HiDPI bounds, stale refs/drafts, owner/account guards and cleanup; live host unchanged');
+  console.log('PASS native effects + production shell + EmbeddedWidget: trusted clicks, controlled React input, details, nested scroll, resize/state retention, HiDPI bounds, stale refs/drafts, owner/account guards and cleanup; live host unchanged');
 }).then(() => finish(0)).catch(error => { console.error(error); finish(1); });
 function finish(code) {
   clearTimeout(deadline); shells?.destroy(); for (const win of windows) if (!win.isDestroyed()) win.destroy();

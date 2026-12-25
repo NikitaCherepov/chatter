@@ -331,6 +331,7 @@ export function useSdkCapabilities() {
     storage: !!api?.requestThemeStorage,
     tools: !!api?.callService,
     themeTools: !!api?.registerTools,
+    channels: !!api?.sendChannel && !!api?.listenChannel,
   }), [api]);
 }
 

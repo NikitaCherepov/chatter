@@ -6,7 +6,18 @@ user's preview modal, changes the live chat, proposes an update, or applies file
 Read text/elements and look at the screenshots together: DOM alone cannot prove
 readability, colors, spacing or clipping; screenshots alone cannot prove a control works.
 
-Use surface "shell" for ordinary themes too. They render real messages with sample data. Remote wallpapers are offline.
+Use surface "shell" for ordinary themes too. They render real message components with sample data. Remote wallpapers are offline.
+For effects.tsx the chat and window layers run with the bundled libraries and draft assets.
+Runtime can query the non-admin ui.tree() and live sample geometry. The sample shows a
+streaming reply with idle voice. SDK storage lasts only for this inspection session.
+Click Settings in the sample chat header to inspect the dialog, real navigation and
+SettingsOverlay. Allow the entrance and layer fade to settle (try wait_ms:600).
+Every section uses the same sample account controls. Use them to check layout, contrast
+and input states. Saving changes only this session. Close with the dialog's close button.
+For ui.open, ui.close or service requests, use click on the permission dialog. Check sample_actions
+for openSettings, closeSettings, openTool, closeToolsPanel, service and registerTools (names only). Settings destinations
+have real geometry. Tool panels are recorded only, so do not wait for their content.
+Inspection cannot run account tools or expose draft tools to a chat.
 
 ## A complete check
 

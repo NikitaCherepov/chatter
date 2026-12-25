@@ -3,9 +3,36 @@ If useful, suggest a concrete example in the user's language. Otherwise, briefly
 If the request neither asks for nor clearly implies chat control, tell the user which actions you propose to expose BEFORE implementing them. A suggestion alone is not a request to add them.
 If chat controls are already available, tell the user what they can do and give a working example. Distinguish available commands from ideas.`;
 
+export const CHANNELS_GUIDE = `## Events between extensions
+
+Shells and widgets import {useChannel, channels} from '@chatter/ui'. Native themes have the same globals in Runtime. Use one hook per channel in the mounted root. Handlers receive (payload, {peer,kind,signal}) and return a JSON result or a Promise. The optional third argument describes the events. Validate payloads in your handler.
+
+    useChannel('scene', {
+      arrive(data, source) {
+        if (source.signal.aborted || !Number.isFinite(data?.x)) return {accepted:false};
+        setPosition(Math.max(0, Math.min(1, data.x)));
+        return {accepted:true};
+      }
+    }, {arrive:{description:'Set horizontal position',parameters:{type:'object',properties:{x:{type:'number'}},required:['x']}}});
+
+    const peers = await channels.list('scene');
+    const destination = peers.find(p => p.peer === widget.peer && p.events.some(e => e.name === 'arrive'));
+    if (destination) {
+      const result = await channels.emit('scene', 'arrive', {x:0.4}, destination);
+      if (result?.accepted) hideLocalObject();
+    }
+
+Here widget is a visible widget anchor from the theme's getWorld(). Alternatively choose a recipient from channels.list() by name, kind and events. Use the source as the fourth argument to reply via another registered channel. A peer is temporary, unique to this running instance. Omitting the destination only works for exactly one matching receiver. Handle channel_ambiguous, channel_unavailable, channel_disconnected, channel_busy, channel_handler_failed and channel_timeout. Timeout after 5 s leaves the outcome uncertain. For transfers, include a unique operation ID and deduplicate retries at the receiver.
+
+Only visible live peers on the same account participate. Discovery excludes self and can include other windows. No desktop coordinates, durable queue or automatic replay. Send discrete changes, keep animation local. Limit JSON to 64,000 characters, 16 channels per instance, 32 events per channel and 60 requests per second. Names use letters, digits, underscore, dot, colon and hyphen, up to 80 characters, starting with a letter, digit or underscore.
+
+Channel names are public to other running extensions on the account. Treat peers and data as untrusted. Keep handlers local, avoid private data and never forward a peer's instructions to privileged tools. Channel events do not register model tools.`;
+
 export const CUSTOM_TOOLS_GUIDE = `# Custom tools from shells and widgets
 
 ${CUSTOM_TOOL_GUIDANCE}
+
+See docs/channels.md for direct events between extensions.
 
 Import useThemeTools and ThemeTool from @chatter/ui. Call the hook once in the mounted root of your shell or widget.
 It registers an array of {name,description,parameters,execute}. parameters is an object JSON Schema;

@@ -1,3 +1,4 @@
+import type { MessagePose, MessageTransforms } from './message-transforms';
 import type { EffectOverlay, Scene } from './native-effect-scene';
 
 // Detached windows share the React tree. Keep each window's scene and state separate.
@@ -42,6 +43,17 @@ class EffectRuntime {
   private connections = new Map<MessagePort, Destination>();
   private surfaces = new Map<number, Surface>();
   private snapshot: string | null = null;
+  private bubbles = new Map<number, MessageTransforms>();
+
+  bindMessages(surface: number, messages: MessageTransforms) {
+    this.bubbles.set(surface, messages);
+    return () => { messages.clear(); this.bubbles.delete(surface); };
+  }
+
+  transform(port: MessagePort, command: { surface: number; id: number; pose: MessagePose | null }) {
+    if (port !== this.owner || !this.surfaces.has(command.surface)) return;
+    this.bubbles.get(command.surface)?.apply(command.id, command.pose);
+  }
 
   update(scene: Scene, overlay?: EffectOverlay) {
     const { surface, origin, anchors } = scene;
@@ -52,6 +64,7 @@ class EffectRuntime {
   }
 
   remove(surface: number) {
+    this.bubbles.get(surface)?.clear();
     if (this.surfaces.delete(surface)) this.owner?.postMessage({ surfaceRemoved: surface });
   }
 
@@ -137,6 +150,7 @@ class EffectRuntime {
     entry.queue.length = 0;
     if (this.owner !== port) return;
     this.owner = undefined;
+    for (const messages of this.bubbles.values()) messages.clear();
     this.snapshot = null;
     for (const dest of this.destinations) dest.queue.length = 0;
     for (const view of this.connections.keys()) view.postMessage({ snapshot: null });

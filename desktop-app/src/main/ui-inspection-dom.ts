@@ -19,7 +19,8 @@ export function inspectPreviewDom() {
       const ref = 'e' + (elements.length + 1);
       store.refs.set(ref, element);
       const input = element as HTMLInputElement;
-      const name = element.getAttribute('aria-label') || element.getAttribute('title')
+      const name = element.ariaLabelledByElements?.map(label => label.textContent).join(' ').trim()
+        || element.getAttribute('aria-label') || element.getAttribute('title')
         || input.labels?.[0]?.textContent || element.textContent || input.placeholder || '';
       elements.push({ ref, tag: element.tagName.toLowerCase(), role: element.getAttribute('role') || undefined,
         name: name.trim().replace(/\s+/g, ' ').slice(0, 200), text: (element.textContent ?? '').trim().slice(0, 300), type: input.type || undefined,

@@ -35,13 +35,13 @@ type Prepared = {
 let nextSurface = 0;
 // Compiled code and assets can be reused even across detached windows.
 const preparations = new WeakMap<AppearanceProfile, Promise<Program>>();
-async function prepare(profile: AppearanceProfile): Promise<Program> {
-  const result = await localAppearance('compile-effect', { source: profile.effectSource });
+async function prepare(profile: AppearanceProfile, request = localAppearance): Promise<Program> {
+  const result = await request('compile-effect', { source: profile.effectSource });
   const images: Record<string, Blob> = {};
   for (const file of profile.effectAssets ?? []) {
     const url = profile.artwork?.[file];
     if (!url) throw new Error('effects.tsx · ' + file);
-    const { data, mimeType } = await localAppearance('asset', { url });
+    const { data, mimeType } = await request('asset', { url });
     images[file] = new Blob([data], { type: mimeType });
   }
   return { ...result, images };
@@ -93,11 +93,12 @@ function EffectHost({ profile, mode, overlay, chatId, intensity, detached, actio
   function fail(message: string) {
     setPrepared({ profile });
     setAppearancePreviewError(message, 'runtime');
+    actions?.inspection?.failed(message);
     toast.error(message, { id: 'effect-' + profile.id });
   }
   useEffect(() => {
     let live = true;
-    const ready = preparations.get(profile) ?? prepare(profile);
+    const ready = preparations.get(profile) ?? prepare(profile, actions?.inspection?.effect);
     preparations.set(profile, ready);
     ready.then(program => {
       if (!live || !marker.current) return;
@@ -121,7 +122,7 @@ function EffectHost({ profile, mode, overlay, chatId, intensity, detached, actio
     if (!observing || !marker.current) return;
     const stop = observeEffectScene(marker.current.parentElement!, update, event => {
       for (const { port } of channels.current.values()) port.postMessage({ event });
-    }, overlay);
+    }, overlay, runtime && !overlay ? messages => runtime.bindMessages(surface, messages) : undefined);
     return () => {
       stop();
       runtime?.remove(surface);
@@ -159,7 +160,9 @@ function EffectHost({ profile, mode, overlay, chatId, intensity, detached, actio
       else if (data?.ready) {
         if (layer === 'SettingsOverlay') frame.dataset.ready = '';
         runtime?.ready(port1);
+        actions?.inspection?.ready(layer);
       } else if (data?.listen) runtime?.listen(port1, data.listen, data.enabled);
+      else if (data?.transform) runtime?.transform(port1, data.transform);
       else if (data?.emit) runtime?.emit(port1, data.emit);
       else if (data?.snapshot !== undefined) runtime?.publish(port1, data.snapshot);
       else if (data?.zone) {
@@ -168,7 +171,17 @@ function EffectHost({ profile, mode, overlay, chatId, intensity, detached, actio
       } else if (data?.navigate && actions && channel.interaction?.consumeClick()) {
         const action = effectNavigation(data.navigate);
         if (action) actions.handle(action);
+      } else if (tools && data?.channelMessage) {
+        if (actions.inspection) {
+          const { type, id } = data.channelMessage;
+          if (type === 'list' || type === 'emit') port1.postMessage({ sdk: 'channel',
+            value: { type: 'reply', id, result: [], error: type === 'emit' ? 'channel_unavailable' : undefined } });
+          return;
+        }
+        channel.tools ??= connectEffectTools(port1, actions.scope);
+        channel.tools.channel(data.channelMessage);
       } else if (tools && data?.registration) {
+        if (actions.inspection) return actions.inspection.register(data.registration);
         channel.tools ??= connectEffectTools(port1, actions.scope);
         channel.tools.register(data.registration);
       } else if (data?.toolResult) channel.tools?.complete(data.toolResult);

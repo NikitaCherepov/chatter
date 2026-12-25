@@ -30,7 +30,7 @@ export function createWidgetNativeTools(
       }
     },
     send(channel: string, value: unknown) {
-      if (channel !== 'appearance-shell:custom-tools' && channel !== 'appearance-shell:custom-tool-result'
+      if (channel !== 'appearance-shell:channel' && channel !== 'appearance-shell:custom-tools' && channel !== 'appearance-shell:custom-tool-result'
         && channel !== 'appearance-shell:tool-place') return false;
       forward({ channel, value });
       return true;

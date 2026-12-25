@@ -69,6 +69,9 @@ const ChatLayoutPreviewBar = lazyView(() =>
   import('../components/ChatLayoutPanel').then(m => m.ChatLayoutPreviewBar),
 );
 
+// Temporary for testing effects.tsx. Set to false to isolate previews again.
+const ENABLE_PREVIEW_EFFECT_SDK = import.meta.env.DEV;
+
 export function ChatPage({ viewId = 'main' }: { viewId?: string } = {}) {
   const { user } = useAuth();
   const key = JSON.stringify([api.API_BASE, user?.id ?? null, viewId]);
@@ -683,11 +686,19 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
     cancelVoiceReply, send,
   });
 
-  const effectScope = widgetsEnabled && user?.id && !appearancePreview && !shellVisible ? JSON.stringify(account) : null;
-  const shellAction = useRef(handleShellAction);
-  shellAction.current = handleShellAction;
+  const allowEffects = !appearancePreview || (ENABLE_PREVIEW_EFFECT_SDK && !appearancePreview.shell);
+  const effectScope = widgetsEnabled && user?.id && allowEffects && !shellVisible ? JSON.stringify(account) : null;
+  function closeSettings() {
+    if (!settingsDialog.read()) return;
+    if (appearanceEditorDraft) setAppearanceEditorDraft(undefined);
+    settingsDialog.set(null);
+    void queryClient.invalidateQueries({ queryKey: chatPromptKey.slice(0, 3) });
+  }
+  const navigation = useRef({ handleShellAction, closeSettings });
+  navigation.current = { handleShellAction, closeSettings };
   const effectActions = useMemo(() => effectScope
-    ? createEffectActions(effectScope, action => shellAction.current(action, true), widgetState)
+    ? createEffectActions(effectScope, action => navigation.current.handleShellAction(action, true), widgetState,
+        () => navigation.current.closeSettings())
     : null, [effectScope]);
   useLayoutEffect(() => effectActions?.update(widgetState), [effectActions, widgetState]);
 
@@ -712,11 +723,7 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
          settingsDialog.set(null);
          setShellOpen(true);
        },
-       onClose: () => {
-         if (appearanceEditorDraft) setAppearanceEditorDraft(undefined);
-         settingsDialog.set(null);
-         void queryClient.invalidateQueries({ queryKey: chatPromptKey.slice(0, 3) });
-       },
+       onClose: closeSettings,
        onAccountChanged: loadChats,
        onAskMcpHelp: handleCreateChat,
        onOpenStorageMessage: async (chatId, messageId) => {
