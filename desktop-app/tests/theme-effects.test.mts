@@ -77,6 +77,45 @@ test('a decoration captures its own gesture, never a native control or a drag as
   layer.dispose();
 });
 
+test('world resolves a known destination before it is on screen and waits for its requested view', async () => {
+  const { effectWorld } = require('../src/interactive/effect-world');
+  const { effectTargets, effectDestination } = require('../src/renderer/lib/native-effect-targets');
+  const state = { labels: {}, settings: { groups: [{ id: 'ai' }], sections: [{ id: 'voice', groupId: 'ai' }] },
+    tools: { catalog: [{ id: 'gallery', available: false }] } };
+  const host = { current: () => state, handle: (action: unknown) => action };
+  const listeners = new Set<() => void>();
+  const anchors: any[] = [];
+  const { world, ui } = effectWorld(() => anchors, (fn: () => void) => {
+    listeners.add(fn);
+    return () => listeners.delete(fn);
+  }, effectTargets(state), async () => {});
+  assert.equal(ui.tree().find((node: any) => node.target === 'settings').children[0].children[0].visible, false);
+  assert.deepEqual(effectDestination(host, 'settings.voice')(), { type: 'openSettings', sectionId: 'voice' });
+  for (const key of ['settings.admin', 'tools.gallery', 'tools.unknown', 'chats.new', 'settings.group.ai'])
+    assert.equal(effectDestination(host, key), undefined);
+  const target = 'settings.voice';
+  const ready = world.waitFor(target, { kind: 'settings-content' });
+  const button = { target, kind: 'settings-item', rect: { x: 10, y: 10, width: 30, height: 20 } };
+  anchors.push(button);
+  listeners.forEach(fn => fn());
+  assert.equal(listeners.size, 1);
+  const content = { target, kind: 'settings-content', rect: { x: 50, y: 0, width: 800, height: 100 } };
+  anchors.push(content);
+  listeners.forEach(fn => fn());
+  assert.equal(await ready, content);
+  assert.equal(ui.getTarget(target).anchors.length, 2);
+  assert.equal(world.nearest({ x: 49, y: 11 }), content);
+  assert.deepEqual(world.at(12, 12), [button]);
+  assert.deepEqual(world.near(46, 11, 6), [button, content]);
+  assert.deepEqual(world.intersect({ x: 40, y: 0, width: 11, height: 20 }), [content]);
+  const abort = new AbortController();
+  const waiting = world.waitFor('missing', { signal: abort.signal });
+  abort.abort();
+  await assert.rejects(waiting, { name: 'AbortError' });
+  await assert.rejects(world.waitFor('missing', { timeout: 1 }), /target_timeout/);
+  assert.equal(listeners.size, 0);
+});
+
 test('ordered theme events wait for the addressed layer, with bounded lifetime and no replay', t => {
   const { effectRuntime } = require('../src/renderer/lib/native-effect-runtime');
   const runtime = effectRuntime({}, {});

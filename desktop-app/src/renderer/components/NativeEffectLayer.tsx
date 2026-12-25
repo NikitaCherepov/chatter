@@ -3,7 +3,8 @@ import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
 import { ConfirmDialog } from './ConfirmDialog';
-import { connectEffectSdk } from '../lib/native-effect-sdk';
+import { effectTargets } from '../lib/native-effect-targets';
+import { connectEffectSdk, type EffectPermission } from '../lib/native-effect-sdk';
 import type { AppearanceProfile } from '../lib/appearance-schema';
 import { localAppearance } from '../lib/appearance-service';
 import { readThemeEffectsPreferences, subscribeThemeEffects } from '../lib/theme-effects-preferences';
@@ -22,6 +23,7 @@ type Channel = {
   interaction?: ReturnType<typeof effectInteraction>;
   tools?: ReturnType<typeof connectEffectTools>;
   sdk?: ReturnType<typeof connectEffectSdk>;
+  stopTargets?: () => void;
 };
 type Program = { code: string; libraries: string[]; layers: string[]; runtime?: boolean; images: Record<string, Blob> };
 type Prepared = {
@@ -60,7 +62,7 @@ function EffectHost({ profile, mode, overlay, chatId, intensity, detached, actio
   intensity: number; detached: boolean; actions: React.ContextType<typeof NativeEffectActions>;
 }) {
   const { t } = useTranslation();
-  const [permission, setPermission] = useState<((allowed: boolean) => void) | null>(null);
+  const [permission, setPermission] = useState<EffectPermission | null>(null);
   const [prepared, setPrepared] = useState<Prepared>();
   // Unmount the previous frames when a preset or a live draft changes.
   const program = prepared?.profile === profile ? prepared.program : undefined;
@@ -79,7 +81,8 @@ function EffectHost({ profile, mode, overlay, chatId, intensity, detached, actio
       port.postMessage(patch);
     }
   }
-  function disconnect({ port, interaction, tools, sdk }: Channel) {
+  function disconnect({ port, interaction, tools, sdk, stopTargets }: Channel) {
+    stopTargets?.();
     port.onmessage = null;
     interaction?.dispose();
     sdk?.dispose();
@@ -135,10 +138,21 @@ function EffectHost({ profile, mode, overlay, chatId, intensity, detached, actio
     const channel: Channel = { port: port1 };
     channels.current.set(frame, channel);
     const tools = !!runtime && layer === 'WindowOverlay' && !!actions;
+    let targets;
+    if (tools) {
+      let state = actions.current();
+      targets = effectTargets(state);
+      channel.stopTargets = actions.subscribe(() => {
+        const next = actions.current();
+        if (state.settings !== next.settings || state.tools !== next.tools || state.labels !== next.labels)
+          port1.postMessage({ targets: effectTargets(next) });
+        state = next;
+      });
+    }
     port1.onmessage = ({ data }) => {
       if (data?.sdk && tools) {
         channel.sdk ??= connectEffectSdk(port1, actions, profile.id, scene.current,
-          callback => setPermission(() => callback));
+          setPermission);
         return channel.sdk.receive(data.sdk, data.value);
       }
       if (typeof data === 'string') fail('effects.tsx · ' + data.slice(0, 500));
@@ -160,15 +174,15 @@ function EffectHost({ profile, mode, overlay, chatId, intensity, detached, actio
       } else if (data?.toolResult) channel.tools?.complete(data.toolResult);
     };
     const { code, libraries, images } = program;
-    frame.contentWindow?.postMessage({ layer, runtime: !!runtime, tools, code, libraries, images, initial: scene.current }, '*', [port2]);
+    frame.contentWindow?.postMessage({ layer, runtime: !!runtime, tools, targets, code, libraries, images, initial: scene.current }, '*', [port2]);
     runtime?.connect(port1, surface, layer);
   }
   return <>
-    {permission && createPortal(<ConfirmDialog open
-      title={t('appearance.effectToolsTitle')}
-      text={t('appearance.effectToolsText', { name: profile.name })}
+    {permission && createPortal(<ConfirmDialog key={permission.kind} open
+      title={t(permission.kind === 'navigate' ? 'appearance.effectNavigationTitle' : 'appearance.effectToolsTitle')}
+      text={t(permission.kind === 'navigate' ? 'appearance.effectNavigationText' : 'appearance.effectToolsText', { name: profile.name })}
       confirmLabel={t('appearance.effectToolsAllow')} confirmTone="primary"
-      onCancel={() => permission(false)} onConfirm={() => permission(true)}
+      onCancel={() => permission.resolve(false)} onConfirm={() => permission.resolve(true)}
     />, document.body)}
     <div ref={marker} hidden data-decoration-wallpaper={observing ? '' : undefined} />
     {layers.map(layer => {

@@ -3,7 +3,7 @@ import type { Palette } from './appearance-schema';
 export type Point = { x: number; y: number };
 type Rect = Point & { width: number; height: number };
 export type Anchor = { id: number; kind: string; rect: Rect; contentRect: Rect; hasBackground: boolean; seed: number;
-  active?: boolean; expanded?: boolean };
+  target?: string; active?: boolean; expanded?: boolean };
 export type Scene = {
   surface: number; origin: Point; scrollTop: number;
   width: number; height: number; mode: 'light' | 'dark'; palette: Palette;
@@ -23,7 +23,8 @@ const settingsSelector = ['settings', 'settings-header', 'settings-title', 'sett
   .map(part => '[data-appearance-part="' + part + '"]').join(',');
 const headerParts = ['chat-header', 'header-title', 'model-select', 'context-usage', 'cache-track', 'cache-fill'];
 const windowSelector = ['sidebar', 'sidebar-title', 'new-chat', 'chat-search', 'folder', 'chat-item',
-  ...headerParts, 'tools-panel', 'tool-button', 'settings', 'settings-nav', 'settings-header', 'settings-item']
+  ...headerParts, 'tools-panel', 'tools-button', 'tool-button', 'tool-content', 'settings-button',
+  'settings', 'settings-nav', 'settings-header', 'settings-item', 'settings-group', 'settings-content']
   .map(part => '[data-appearance-part="' + part + '"]').join(',');
 const chatSelector = ['message-user', 'message-assistant', 'message-streaming', 'composer', 'send-button',
   'message-name', 'reasoning', 'work-log', 'tool-call', ...headerParts]
@@ -87,9 +88,12 @@ export function observeEffectScene(host: HTMLElement, send: (patch: Partial<Scen
     const hasBackground = style.backgroundImage !== 'none' ||
       !/^(transparent|rgba\(.*?, 0\)|.* \/ 0\))$/.test(style.backgroundColor);
     if (windowLayer) {
-      const expanded = el.getAttribute('data-effect-expanded') ?? el.getAttribute('data-tools-panel-open');
+      const expanded = el.getAttribute('data-effect-expanded') ?? el.getAttribute('data-tools-panel-open') ?? el.getAttribute('aria-expanded');
       return { id, kind, rect, contentRect: rect, hasBackground, seed: id,
-        active: el.hasAttribute('data-appearance-active'), expanded: expanded === null ? undefined : expanded === 'true' };
+        target: el.getAttribute('data-effect-target') ?? undefined,
+        active: el.hasAttribute('data-appearance-active') || el.getAttribute('aria-pressed') === 'true'
+          || kind === 'tool-content' || kind === 'settings-content' || kind === 'settings',
+        expanded: expanded === null ? undefined : expanded === 'true' };
     }
     const message = el.closest<HTMLElement>('[data-message-id]')?.dataset.messageId;
     if (kind === 'message-user' || kind === 'message-assistant' || kind === 'message-streaming') {
@@ -122,7 +126,10 @@ export function observeEffectScene(host: HTMLElement, send: (patch: Partial<Scen
         const clip = host.contains(el) ? box : bounds;
         if (!r.width || !r.height || r.bottom <= clip.top || r.top >= clip.bottom || r.left >= clip.right || r.right <= clip.left) continue;
         if (windowLayer) {
-          if (el.closest('[inert], [data-held="true"]') || !el.checkVisibility({ visibilityProperty: true })) continue;
+          if (el.closest('[inert], [data-held="true"], [data-effect-layout][aria-hidden="true"]') || !el.checkVisibility({ visibilityProperty: true })) continue;
+          if (el.hasAttribute('data-effect-target') && (el.getAttribute('data-settling') === 'true'
+            || el.getAttribute('data-dragging') === 'true')) geometry();
+          if (el.closest('[data-tools-panel-open="true"] [data-effect-rail]')) continue;
           const list = el.closest('[data-effect-clip]');
           if (list) {
             if (!clips.has(list)) clips.set(list, list.getBoundingClientRect());
@@ -224,7 +231,8 @@ export function observeEffectScene(host: HTMLElement, send: (patch: Partial<Scen
   });
   changes.observe(pane, { childList: true, characterData: !windowLayer, subtree: true, attributes: true,
     attributeFilter: windowLayer
-      ? ['data-appearance-part', 'data-appearance-active', 'data-effect-expanded', 'data-tools-panel-open', 'hidden', 'inert', 'data-held', 'data-settling']
+      ? ['data-appearance-part', 'data-appearance-active', 'data-effect-target', 'data-effect-expanded', 'aria-hidden', 'data-dragging',
+        'data-tools-panel-open', 'aria-expanded', 'aria-pressed', 'hidden', 'inert', 'data-held', 'data-settling']
       : ['data-appearance-part', 'data-message-avatar', 'data-message-id', 'data-settling', 'data-held'] });
   const visibilityObserver = new IntersectionObserver(([entry]) => { intersecting = entry.isIntersecting; visibility(); });
   visibilityObserver.observe(host);

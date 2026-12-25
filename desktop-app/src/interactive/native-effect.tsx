@@ -4,6 +4,8 @@ import { loadNamedLibraries, themeLibrary } from './theme-libraries';
 import type { Scene, EffectEvent, Point, Anchor } from '../renderer/lib/native-effect-scene';
 import type { LayerEvent, LayerTarget, Surface } from '../renderer/lib/native-effect-runtime';
 import type { Interaction } from '../renderer/lib/native-effect-interaction';
+import { effectWorld } from './effect-world';
+import type { EffectTarget } from '../renderer/lib/native-effect-targets';
 import { effectSdk } from './effect-sdk';
 import { effectTools } from './effect-tools';
 
@@ -105,7 +107,7 @@ function layerEvents(port: MessagePort) {
 }
 
 // Allocated only in the single workspace frame of themes exporting Runtime.
-function controller(port: MessagePort) {
+function controller(port: MessagePort, targets: EffectTarget[], sdk: ReturnType<typeof effectSdk>) {
   const surfaces = new Map<number, Surface>();
   let previous: string | undefined;
   let world: (Anchor & { surface: number })[] = [];
@@ -120,8 +122,14 @@ function controller(port: MessagePort) {
     port.postMessage({ snapshot });
     for (const notify of observers) notify();
   }
-  Object.assign(window, { getWorld, useWorld, publish });
-  return (update?: Surface, removed?: number) => {
+  const map = effectWorld(getWorld, subscribe, targets, sdk?.open ?? (async () => { throw Error('runtime_unavailable'); }));
+  Object.assign(window, { getWorld, useWorld, publish, world: map.world, ui: map.ui });
+  return (update?: Surface, removed?: number, catalog?: EffectTarget[]) => {
+    if (catalog) {
+      map.updateTargets(catalog);
+      world = world.slice(); // Refresh useWorld subscribers even if only availability changed.
+      return;
+    }
     if (update) surfaces.set(update.surface, update);
     if (removed !== undefined) surfaces.delete(removed);
     const byId = new Map<number, typeof world[number]>();
@@ -253,9 +261,10 @@ window.addEventListener('message', async event => {
   window.addEventListener('error', e => report(e.error || e.message));
   window.addEventListener('unhandledrejection', e => report(e.reason));
   const { code, layer, initial, images, libraries = [], runtime, tools } = event.data;
-  const updateWorld = runtime && layer === 'WindowOverlay' ? controller(port) : undefined;
+  const controlsWorld = runtime && layer === 'WindowOverlay';
+  const sdk = effectSdk(port, !!controlsWorld && tools, initial.visible);
+  const updateWorld = controlsWorld ? controller(port, event.data.targets ?? [], sdk) : undefined;
   const receiveEvent = runtime ? layerEvents(port) : undefined;
-  const receiveSdk = effectSdk(port, !!updateWorld && tools, initial.visible);
   const toolCall = updateWorld ? effectTools(port, tools) : undefined;
   const interact = interactions(port, layer === 'ContentOverlay');
   const assets = Object.fromEntries(Object.entries(images as Record<string, Blob>).map(([k, v]) => [k, URL.createObjectURL(v)]));
@@ -263,8 +272,8 @@ window.addEventListener('message', async event => {
     Attached, toWindow, toLocal, useShared, getShared: () => shared, asset: (file: string) => assets[file] });
   scene = initial;
   port.onmessage = ({ data }) => {
-    if (data.sdk) return receiveSdk?.(data.sdk, data.value);
-    if (data.visible !== undefined) receiveSdk?.('visible', data.visible);
+    if (data.sdk) return sdk?.receive(data.sdk, data.value);
+    if (data.visible !== undefined) sdk?.receive('visible', data.visible);
     if (data.layerEvent || data.emitted) return receiveEvent?.(data);
     if (data.interaction) return interact(data.interaction);
     if (data.toolCall) return void toolCall?.(data.toolCall);
@@ -272,7 +281,7 @@ window.addEventListener('message', async event => {
       for (const receive of listeners) receive(data.event);
       return;
     }
-    if (data.surfaceUpdate || data.surfaceRemoved !== undefined) updateWorld?.(data.surfaceUpdate, data.surfaceRemoved);
+    if (data.surfaceUpdate || data.surfaceRemoved !== undefined || data.targets) updateWorld?.(data.surfaceUpdate, data.surfaceRemoved, data.targets);
     else if (data.snapshot !== undefined) shared = JSON.parse(data.snapshot);
     else scene = { ...scene, ...data };
     if (!scene.visible) {

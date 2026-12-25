@@ -103,7 +103,7 @@ export function FloatingWidget({
     <div
       ref={setNodeRef}
       className={cls}
-      data-native-overlay data-dragging={isDragging}
+      data-native-overlay data-dragging={isDragging} data-appearance-part="tool-content" data-effect-target={`tools.${toolId}`}
       style={style}
       onAnimationEnd={handleAnimationEnd}
     >

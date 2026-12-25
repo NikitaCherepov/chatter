@@ -75,7 +75,7 @@ export function ToolPane({ id, host, close, restore, focus, mainId, onDock, tool
     setToolsPanelState({ isOpen: mode === 'sidebar', openTools: [id, ...openTools.filter(key => key !== id)] });
   }
 
-  return <section ref={root} tabIndex={-1} aria-label={t(tool.title)} className={s.panel}>
+  return <section ref={root} data-appearance-part="tool-content" data-effect-target={`tools.${id}`} tabIndex={-1} aria-label={t(tool.title)} className={s.panel}>
     <header className={s.header}>
       <ToolBack id={id} className={s.back} />
       <PaneControls onDock={onDock} onRestore={onDock ? () => move(previousMode) : undefined} actions={<>

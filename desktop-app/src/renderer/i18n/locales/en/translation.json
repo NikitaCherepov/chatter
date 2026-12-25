@@ -211,6 +211,8 @@
     }
   },
   "appearance": {
+    "effectNavigationTitle": "Allow this theme to navigate Chatter?",
+    "effectNavigationText": "While active, “{{name}}” can open settings and tool panels in this window. This permission does not allow changing settings or running commands.",
     "effectToolsTitle": "Allow this theme to use tools?",
     "effectToolsText": "While active, “{{name}}” will be able to call Chatter tools automatically and receive results. Your auto-approval rules apply, including those for computer commands. If you decline, visual effects will keep working.",
     "effectToolsAllow": "Allow for this session",

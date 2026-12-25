@@ -74,7 +74,7 @@ export function ToolsHeaderButton({ className, onOpen }: { className: string; on
   const open = useSyncExternalStore(subscribeToolsPanel, readToolsOpen);
   const label = t(open ? 'tools.panel.collapse' : 'tools.panel.tools');
   return (
-    <button type="button" className={className} aria-expanded={open} aria-controls="chat-tools-panel"
+    <button type="button" className={className} data-appearance-part="tools-button" data-effect-target="tools" aria-expanded={open} aria-controls="chat-tools-panel"
       title={label} aria-label={label} onClick={() => {
         if (!open) onOpen();
         setToolsPanelState({ isOpen: !open });
@@ -133,13 +133,14 @@ export function ToolsToolbar({ favorites, onFavorite, activeChatId, onOpen }: {
       {pinned.map(tool => (
         <Tooltip key={tool.id} content={tool.title} side="bottom">
           <WindowChoiceButton choice={tool.id} label={tool.title} icon={tool.icon} className={`${nav.action} ${nav.toolFavorite}`}
+            data-appearance-part="tool-button" data-effect-target={`tools.${tool.id}`}
             aria-label={tool.title} aria-pressed={activeTool === tool.id} {...(getToolLayout(tool.id).mode !== 'external' && toolIntent(tool.id))} onClick={() => open(tool)}>
             <Icon name={tool.icon} />
           </WindowChoiceButton>
         </Tooltip>
       ))}
       <button type="button" ref={trigger} className={nav.action}
-        aria-expanded={menuOpen} aria-label={t('chatWorkspace.allToolsLabel')} aria-controls="workspace-tool-menu" onClick={() => setMenuOpen(!menuOpen)}>
+        data-appearance-part="tools-button" data-effect-target="tools" aria-expanded={menuOpen} aria-label={t('chatWorkspace.allToolsLabel')} aria-controls="workspace-tool-menu" onClick={() => setMenuOpen(!menuOpen)}>
         <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
           <circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" />
         </svg>
@@ -153,7 +154,8 @@ export function ToolsToolbar({ favorites, onFavorite, activeChatId, onOpen }: {
             const pinLabel = t(full ? 'chatWorkspace.toolsLimit' : favorite ? 'chatWorkspace.unpin' : 'chatWorkspace.pin', { count: MAX_TOOL_FAVORITES });
             return (
               <div className={nav.toolMenuRow} key={tool.id}>
-                <WindowChoiceButton choice={tool.id} label={tool.title} icon={tool.icon} className={nav.action} aria-pressed={activeTool === tool.id}
+                <WindowChoiceButton choice={tool.id} label={tool.title} icon={tool.icon} className={nav.action}
+                  data-appearance-part="tool-button" data-effect-target={`tools.${tool.id}`} aria-pressed={activeTool === tool.id}
                   {...(getToolLayout(tool.id).mode !== 'external' && toolIntent(tool.id))} onClick={() => open(tool)}>
                   <Icon name={tool.icon} />{tool.title}
                 </WindowChoiceButton>
@@ -176,13 +178,16 @@ export function ToolsPanel({ hosts, plan, isAdmin, placement = 'rail', side = 'r
   const { t } = useTranslation();
   const reduceMotion = useReducedMotion();
   const toolOffset = reduceMotion ? 0 : side === 'right' ? 12 : -12;
+  const panelRef = useRef<HTMLElement>(null);
   const toolTransition = (offset: number) => ({
+    // The content slides independently after the panel has finished resizing.
+    onAnimationStart: () => panelRef.current?.setAttribute('data-settling', 'true'),
+    onAnimationComplete: () => panelRef.current?.removeAttribute('data-settling'),
     initial: { x: offset, opacity: 0 },
     animate: { x: 0, opacity: 1 },
     exit: { x: offset, opacity: 0, transition: { duration: reduceMotion ? 0 : .08 } },
     transition: { duration: reduceMotion ? 0 : .15, ease: 'easeOut' as const },
   });
-  const panelRef = useRef<HTMLElement>(null);
   const { isOpen, openTools } = useSyncExternalStore(subscribeToolsPanel, readToolsPanel);
   const version = useSyncExternalStore(subscribeToolInstances, toolInstancesVersion);
   const { workspace, launch } = useToolLauncher(activeChatId);
@@ -295,7 +300,7 @@ export function ToolsPanel({ hosts, plan, isAdmin, placement = 'rail', side = 'r
       {/* Sidebar (always rendered) */}
       <motion.aside
         id="chat-tools-panel"
-        data-appearance-part="tools-panel"
+        data-appearance-part="tools-panel" data-effect-target="tools"
         data-tools-panel-open={isOpen}
         data-tools-panel-side={side}
         data-tools-panel-overlay={placement !== 'rail' || undefined}
@@ -341,7 +346,7 @@ export function ToolsPanel({ hosts, plan, isAdmin, placement = 'rail', side = 'r
             )}
           </div>
 
-          <button className={s.toolsIconBtn} onClick={handleToggle} aria-expanded={isOpen} aria-label={isOpen ? t('tools.panel.collapse') : t('tools.panel.tools')} title={isOpen ? t('tools.panel.collapse') : t('tools.panel.tools')}>
+          <button className={s.toolsIconBtn} data-appearance-part="tools-button" data-effect-target="tools" onClick={handleToggle} aria-expanded={isOpen} aria-label={isOpen ? t('tools.panel.collapse') : t('tools.panel.tools')} title={isOpen ? t('tools.panel.collapse') : t('tools.panel.tools')}>
             <Icon name="tools" />
           </button>
         </div>
@@ -351,7 +356,7 @@ export function ToolsPanel({ hosts, plan, isAdmin, placement = 'rail', side = 'r
           <motion.nav
             key="collapsed-tool-rail"
             className={s.toolRail}
-            data-effect-clip
+            data-effect-clip data-effect-rail
             aria-label={t('tools.panel.tools')}
             initial={{ opacity: 0 }}
             animate={{ opacity: 1, transition: { duration: reduceMotion ? 0 : 0.14, delay: reduceMotion ? 0 : 0.1 } }}
@@ -362,7 +367,7 @@ export function ToolsPanel({ hosts, plan, isAdmin, placement = 'rail', side = 'r
                 key={tool.id}
                 type="button"
                 className={s.railButton}
-                data-appearance-part="tool-button"
+                data-appearance-part="tool-button" data-effect-target={`tools.${tool.id}`}
                 data-appearance-active={workspace?.openIds.includes(tool.id) || undefined}
                 aria-current={workspace?.openIds.includes(tool.id) ? 'true' : undefined}
                 {...toolIntent(tool.id)} onClick={() => launch(tool)}
@@ -382,7 +387,7 @@ export function ToolsPanel({ hosts, plan, isAdmin, placement = 'rail', side = 'r
           initial={false}
           animate={isOpen ? { opacity: 1, visibility: 'visible' } : { opacity: 0, transitionEnd: { visibility: 'hidden' } }}
           transition={{ duration: reduceMotion ? 0 : 0.12, delay: isOpen && !reduceMotion ? 0.08 : 0 }}
-          aria-hidden={!isOpen}
+          aria-hidden={!isOpen} data-effect-layout
           style={{
             pointerEvents: isOpen ? 'auto' : 'none',
             width: contentWidth,
@@ -392,7 +397,7 @@ export function ToolsPanel({ hosts, plan, isAdmin, placement = 'rail', side = 'r
             {sidebarToolId && sidebarTool ? (
               <motion.div
                 key={sidebarToolId}
-                className={s.toolContent}
+                className={s.toolContent} data-appearance-part={isOpen ? 'tool-content' : undefined} data-effect-target={`tools.${sidebarToolId}`}
                 {...toolTransition(toolOffset)}
               >
                 {slot(sidebarToolId)}
@@ -408,7 +413,7 @@ export function ToolsPanel({ hosts, plan, isAdmin, placement = 'rail', side = 'r
                   <WindowChoiceButton choice={tool.id} label={tool.title} icon={tool.icon}
                     key={tool.id}
                     className={s.toolItem} aria-current={workspace?.openIds.includes(tool.id) || undefined}
-                    data-appearance-part={isOpen ? 'tool-button' : undefined}
+                    data-appearance-part={isOpen ? 'tool-button' : undefined} data-effect-target={`tools.${tool.id}`}
                     data-appearance-active={workspace?.openIds.includes(tool.id) || undefined}
                     {...toolIntent(tool.id)} onClick={() => launch(tool)}
                     title={tool.title}

@@ -105,7 +105,7 @@ export function ChatSidebar({
       }}
       data-chat-list
       className={`${s.sidebar} ${compact ? s.sidebarCollapsed : ''}`}
-      data-appearance-part="sidebar"
+      data-appearance-part="sidebar" data-effect-target="chats"
       data-effect-expanded={!compact}
       initial={false}
       animate={{ width: compact ? 65 : width }}
@@ -148,7 +148,7 @@ export function ChatSidebar({
           </motion.div>
         </div>
 
-        <button type="button" className={s.sidebarNewChat} data-appearance-part="new-chat" onClick={onNewChat} title={t('chat.sidebar.newChat')}>
+        <button type="button" className={s.sidebarNewChat} data-appearance-part="new-chat" data-effect-target="chats.new" onClick={onNewChat} title={t('chat.sidebar.newChat')}>
           <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
             <line x1="7" y1="1" x2="7" y2="13" />
             <line x1="1" y1="7" x2="13" y2="7" />
@@ -165,7 +165,7 @@ export function ChatSidebar({
             <input
               ref={search}
               className={s.searchInput}
-              data-appearance-part="chat-search"
+              data-appearance-part="chat-search" data-effect-target="chats.search"
               type="text"
               placeholder={t('chat.sidebar.searchPlaceholder')}
               value={query}
@@ -219,7 +219,7 @@ export function ChatSidebar({
 
         {compact && approvalButton}
         <div className={s.sidebarFooter}>
-          <button type="button" className={s.userInfo} {...preloadOnIntent(preloadSettings)} onClick={onSettings} title={t('settings.title')} aria-label={t('settings.title')}>
+          <button type="button" className={s.userInfo} data-appearance-part="settings-button" data-effect-target="settings" {...preloadOnIntent(preloadSettings)} onClick={onSettings} title={t('settings.title')} aria-label={t('settings.title')}>
             <span className={s.avatar}>
               {(userName || 'U')[0].toUpperCase()}
             </span>

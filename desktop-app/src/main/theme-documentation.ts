@@ -64,9 +64,10 @@ Export Background for drawing behind the chat, Foreground (or default) for drawi
 - id is a temporary React key. Use seed for deterministic variations per saved message, including after scrolling or reopening. Temporary outgoing rows may get a new seed on server acknowledgement. Do not retain offscreen messages. For a solid or translucent bubble use rect. For a transparent message prefer contentRect (approximate union of rendered content, falls back to rect for complex layouts). hasBackground describes the element's own background color/image.
 - Chat kinds include message-user, message-assistant, message-streaming, avatar, message-name, message-image, reasoning, work-log, tool-call, chat-header, header-title, model-select, context-usage, cache-track, cache-fill, messages-panel, composer-panel, composer and send-button.
 - Use WindowOverlay to draw on model-select (anchor.expanded follows its menu), context-usage, cache-track and cache-fill in the header. Hidden controls and a zero-width fill have no anchor.
-- WindowOverlay has sidebar, sidebar-title, new-chat, chat-search, folder, chat-item, tools-panel, tool-button, chat-header, header-title, settings, settings-header, settings-nav and settings-item. Check anchor.active for the selected chat, open tool or current settings item and anchor.expanded for folders and panels. No names or chat IDs are exposed. Scroll or resize can remove anchors. Dialogs cover this layer. Message events and useScroll are per conversation only.
+- WindowOverlay has sidebar, sidebar-title, new-chat, chat-search, folder, chat-item, tools-panel, tools-button, tool-button, tool-content, chat-header, header-title, settings-button, settings, settings-header, settings-nav, settings-group, settings-item and settings-content. Check anchor.active for the selected chat, open tool or current settings item and anchor.expanded for folders and panels. No names or chat IDs are exposed. Scroll or resize can remove anchors. Dialogs cover this layer. Message events and useScroll are per conversation only.
 - Export SettingsOverlay to decorate the settings dialog and its surroundings after it opens. The layer spans the app window. Use useAnchors('settings')[0]?.rect for the dialog bounds. Anchor rects, cursor and usePointer events share the layer's top-left origin. Other anchors include settings-header, settings-title, settings-nav, settings-group, settings-item (active for the selected item) and settings-content. No values, labels or field contents. Leave room for the title, close button and assistant on the left. Drawing passes clicks through. Allow for narrow margins on small windows.
 - usePointer(e => {...}) reports type down/up/click/move/leave, x, y, button, vx and vy (CSS px/s). For click-only ripples check e.type === 'click' && e.button === 0. e.anchor on a press or click identifies the nearest supported part. useScroll(({top,delta}) => {...}) reports conversation scroll in CSS pixels. Call hooks at component top level.
+- Runtime has world queries in window pixels and a JSON map of native destinations via ui.tree(). See docs/native-effects.md for world.waitFor and optional ui.open navigation.
 - For interactive designs see useInteraction, navigation and optional useThemeTools in docs/native-effects.md. With Runtime, use emit(name, payload, {chatId}) and useEvent for one-off commands in the calling chat. Ordinary decorations pass input through by default.
 - useMessageEvents(({type,role,anchor,duration,delay}) => {...}) reports visible events. Check type. A streamed reply can emit streamStart once on its first visible text (duration and delay are zero), then complete when saved. Other new messages emit arrival. Old history never replays. Times are milliseconds.
 - useArrival(({type,role,anchor,progress}) => {...}) draws only for arrival and complete, from the end of the delay through progress 1. Release temporary objects at 1. See docs/native-effects.md.
@@ -327,6 +328,27 @@ Publish compact JSON on state changes from Runtime (up to 65536 characters). Eac
     export function WindowOverlay() {
       const state = useShared();
       return state?.active ? null : <div style={{height:2,background:'#69a58a'}}/>;
+    }
+
+## Finding places and navigating
+
+In Runtime (or its WindowOverlay frame), world queries read getWorld() in window CSS pixels. Use toWindow(point) before sending a point from another layer. Re-read geometry during motion. Anchors are snapshots and can leave the viewport.
+
+- world.find(key, kind?) returns the first matching anchor or undefined. A key is a stable target like 'tools.browser' or a kind like 'message-assistant'. Pass the kind as a second filter to distinguish a button from the open panel.
+- world.at(x,y,key?), world.near(x,y,radius,key?) and world.intersect(rect,key?) return arrays. world.nearest({x,y},key?) returns one anchor or undefined. Distance is to the closest point of rect. Overlapping anchors can include containers and covered elements. Results do not imply click order.
+- await world.waitFor(key, {kind, active, expanded, timeout, signal}) resolves on the first match, including an existing one. All options are optional. The timeout defaults to 3000 ms (target_timeout). Cancel with AbortSignal. Use a specific kind to wait for the desired view.
+
+The applied main-window Runtime also has a catalog. ui.tree() returns nested JSON with children. ui.listTargets() is flat. ui.getTarget('settings.voice') returns a node or undefined. Nodes have target, localized label, parent, available, actions, visible, active, optional expanded and anchors. Use target for logic. A destination can exist before it is visible. A closed tool can still have a visible tool-button. Its open view has kind tool-content. Settings use settings-button, settings (dialog), settings-item and settings-content. Groups and chat landmarks are for positioning only. No chat names, settings values or arbitrary clicks. Preview and detached windows have geometry only and an empty catalog.
+
+For requested navigation, call ui.open(target) from a script or the same function in a useThemeTools execute handler. The first call asks for session permission separately from account tools. Do not retry on denial. Check actions and handle runtime_unavailable, runtime_access_denied, runtime_scope_changed, runtime_busy and target_unavailable. Success means the host accepted the request. Wait for geometry before drawing. Tools keep their native layout. External windows are excluded. Opening 'tools' expands the panel and may restore a previous tool, so a specific destination can also be opened directly.
+
+    async function showNotebook(signal) {
+      if (!ui.getTarget('tools.notebook')?.actions.includes('open')) return;
+      await ui.open('tools');
+      await world.waitFor('tools', {kind:'tools-panel', expanded:true, signal});
+      signal?.throwIfAborted();
+      await ui.open('tools.notebook');
+      return world.waitFor('tools.notebook', {kind:'tool-content', signal});
     }
 
 ## Events between layers

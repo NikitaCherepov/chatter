@@ -1,18 +1,43 @@
 import { appearanceConversation } from '../../main/appearance-shell-types';
 import { captureDesktopRequestScope, onRuntimeResourceUpdate } from './api';
+import { effectDestination } from './native-effect-targets';
 import type { EffectActions } from './native-effect-actions';
 import { localWidgetSpeechSource } from './native-widget-speech';
 import { createWidgetWorkspaceBridge, readRuntimeRequest } from './widget-workspace';
 
+type Access = 'navigate' | 'service';
+export type EffectPermission = { kind: Access; resolve: (allowed: boolean) => void };
+
 // The trusted renderer owns the account, conversation and storage key. Only the
 // WindowOverlay controller can connect. A layer cannot forward arbitrary IPC.
 export function connectEffectSdk(port: MessagePort, actions: EffectActions, themeId: string,
-  scene: { visible: boolean }, ask: (resolve: ((allowed: boolean) => void) | null) => void) {
+  scene: { visible: boolean }, ask: (permission: EffectPermission | null) => void) {
   const ownsSession = captureDesktopRequestScope();
   let disposed = false, watching = false, wantsLevel = false, wantsResources = false;
   let stopLevel: (() => void) | undefined, stopResources: (() => void) | undefined;
-  let consent: Promise<boolean> | undefined, decide: ((allowed: boolean) => void) | undefined;
+  // Never bundle permission to use account tools with permission to navigate.
+  const decisions = new Map<Access, Promise<boolean>>();
+  let prompt: EffectPermission | null = null;
   let granted = false;
+  function consent(kind: Access): Promise<boolean> {
+    const known = decisions.get(kind);
+    if (known) return known;
+    if (disposed || !ownsSession() || !scene.visible) return Promise.resolve(false);
+    if (prompt) return decisions.get(prompt.kind)!.then(() => consent(kind));
+    const decision = new Promise<boolean>(resolve => {
+      prompt = { kind, resolve(allowed) {
+        if (prompt?.kind !== kind) return;
+        prompt = null;
+        if (kind === 'service') granted = allowed;
+        ask(null);
+        refresh();
+        resolve(allowed);
+      } };
+      ask(prompt);
+    });
+    decisions.set(kind, decision);
+    return decision;
+  }
   let previous = '';
   let previousSample: { messageId: number; level: number } | null = null;
   let conversation = appearanceConversation(actions.current());
@@ -26,19 +51,7 @@ export function connectEffectSdk(port: MessagePort, actions: EffectActions, them
     onAction: actions.handle,
     async onRequest(request, context) {
       if (request.method !== 'service' || !ownsSession()) throw Error('runtime_unavailable');
-      if (!consent) {
-        consent = new Promise<boolean>(resolve => {
-          decide = allowed => {
-            decide = undefined;
-            granted = allowed;
-            ask(null);
-            refresh();
-            resolve(allowed);
-          };
-          ask(decide);
-        });
-      }
-      if (!(await consent)) throw Error('runtime_access_denied');
+      if (!(await consent('service'))) throw Error('runtime_access_denied');
       context.signal.throwIfAborted();
       if (!ownsSession()) throw Error('runtime_scope_changed');
       const result = await readRuntimeRequest(request, context, conversation.chatId, 'widget');
@@ -94,7 +107,22 @@ export function connectEffectSdk(port: MessagePort, actions: EffectActions, them
     }
   }
   let unsubscribe: (() => void) | undefined;
-  let storing = false;
+  let storing = false, navigating = false;
+  async function navigate(id: string, target: unknown) {
+    if (navigating) return error(id, 'runtime_busy');
+    if (!scene.visible || !effectDestination(actions, target)) return error(id, 'target_unavailable');
+    navigating = true;
+    try {
+      if (!(await consent('navigate'))) return error(id, 'runtime_access_denied');
+      if (disposed || !ownsSession() || !scene.visible) return error(id, 'runtime_scope_changed');
+      const open = effectDestination(actions, target);
+      if (!open) return error(id, 'target_unavailable');
+      open();
+      send('result', { requestId: id, result: true });
+    } catch {
+      error(id, 'target_unavailable');
+    } finally { navigating = false; }
+  }
   return {
     refresh,
     receive(name: string, value: any) {
@@ -112,6 +140,7 @@ export function connectEffectSdk(port: MessagePort, actions: EffectActions, them
         const id = value?.requestId;
         if (typeof id !== 'string' || id.length > 100) return;
         if (!ownsSession()) return error(id, 'runtime_scope_changed');
+        if (value.method === 'navigate') return void navigate(id, value.target);
         if (value.method === 'storage') {
           if (storing) return error(id, 'theme_storage_busy');
           storing = true;
@@ -134,7 +163,7 @@ export function connectEffectSdk(port: MessagePort, actions: EffectActions, them
       workspace.dispose();
       stopLevel?.();
       stopResources?.();
-      decide?.(false);
+      prompt?.resolve(false);
     },
   };
 }

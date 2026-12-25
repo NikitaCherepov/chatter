@@ -207,6 +207,7 @@ export function useChatShellState(options: Options) {
     () => ({
       newChat: t('chat.sidebar.newChat'),
       allChats: t('chatWorkspace.allChats'),
+      tools: t('tools.panel.tools'),
       settings: t('settings.title'),
       search: t('chat.sidebar.searchPlaceholder'),
       loadMore: t('appearance.shellLoadMore'),

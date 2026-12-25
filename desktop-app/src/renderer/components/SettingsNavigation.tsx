@@ -178,7 +178,7 @@ export function SettingsNavigation({ section, isAdmin, preloads, searchEntries, 
                 <button
                   type="button"
                   key={`${result.section}:${result.key}`}
-                  data-appearance-part="settings-item"
+                  data-appearance-part="settings-item" data-effect-target={`settings.${result.section}`}
                   data-appearance-active={selectedKey === `${result.section}:${result.key}` && section === result.section || undefined}
                   className={`${s.item} ${selectedKey === `${result.section}:${result.key}` && section === result.section ? s.active : ''}`}
                   {...preloadOnIntent(preloads?.[result.section])}
@@ -198,14 +198,14 @@ export function SettingsNavigation({ section, isAdmin, preloads, searchEntries, 
         ) : (
           SETTINGS_GROUPS.map((group) => (
             <div className={s.group} key={group.id}>
-              <div className={s.groupTitle} data-appearance-part="settings-group">{t(`settings.navigation.groups.${group.id}`)}</div>
+              <div className={s.groupTitle} data-appearance-part="settings-group" data-effect-target={`settings.group.${group.id}`}>{t(`settings.navigation.groups.${group.id}`)}</div>
               {group.sections
                 .filter(id => id !== 'chatLayout' && (id !== 'admin' || isAdmin))
                 .map((id) => (
                   <button
                     type="button"
                     key={id}
-                    data-appearance-part="settings-item"
+                    data-appearance-part="settings-item" data-effect-target={`settings.${id}`}
                     data-appearance-active={activeSection === id || undefined}
                     className={`${s.item} ${activeSection === id ? s.active : ''}`}
                     aria-current={activeSection === id ? 'page' : undefined}

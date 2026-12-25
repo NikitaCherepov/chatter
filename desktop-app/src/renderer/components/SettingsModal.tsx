@@ -1899,7 +1899,7 @@ export function SettingsModal({
         exit="exit"
       >
         {present && <SettingsAssistant key={appScope} section={section} isAdmin={isAdmin} onSelect={selectSettingsSection} />}
-        <div className={s.modal} data-appearance-part="settings" data-settling={!headerReady}>
+        <div className={s.modal} data-appearance-part="settings" data-effect-target="settings" data-settling={!headerReady}>
         <motion.div className={s.header} data-appearance-part="settings-header" variants={modalContentVariants}
           onAnimationComplete={phase => { if (phase === 'visible') setHeaderReady(true); }}>
           <span className={s.title} data-appearance-part="settings-title">{t('settings.title')}</span>
@@ -1916,7 +1916,7 @@ export function SettingsModal({
           <SettingsNavigation section={section} isAdmin={isAdmin} preloads={sectionPreloads}
             searchEntries={agentCatalogQuery.data?.agents.map(agent => ({ section: 'agents' as const, key: `subagent:${agent.id}`, label: agent.name, relatedText: [agent.description] }))}
             onSelect={selectSettingsSection} />
-          <div className={s.settingsContent} data-appearance-part="settings-content">
+          <div className={s.settingsContent} data-appearance-part="settings-content" data-effect-target={`settings.${section}`}>
             {unavailable && <div className={s.searchNotice} role="status">{t('settings.navigation.hiddenField')}</div>}
             {(section === 'themes' || section === 'chatLayout') && (
               <header className={`${s.panelTitle} ${s.appearanceHeader}`}>

@@ -68,7 +68,7 @@ export function effectSdk(port: MessagePort, enabled: boolean, visible: boolean)
       return true;
     },
   } });
-  return (name: string, value: any) => {
+  function receive(name: string, value: any) {
     switch (name) {
       case 'state':
         revision = value.conversation.viewId;
@@ -82,5 +82,6 @@ export function effectSdk(port: MessagePort, enabled: boolean, visible: boolean)
         environment.forEach(fn => fn({ visible }));
         break;
     }
-  };
+  }
+  return { receive, open: (target: string) => request('navigation-' + ++sequence, { method: 'navigate', target }) };
 }
