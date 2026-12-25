@@ -9,7 +9,7 @@ import { AppearanceShell, useCurrentAppearance, useAppearanceShellTheme } from '
 import { useChatDesktopActions, type ChatLayoutPreview } from '../components/ChatConfirmations/useChatDesktopActions';
 import { ChatDialogs } from '../components/ChatDialogs';
 import { ChatVideoWallpaper } from '../components/VideoWallpaper';
-import { NativeEffectActions } from '../lib/native-effect-actions';
+import { createEffectActions, NativeEffectActions } from '../lib/native-effect-actions';
 import { ChatLibrarySidebar } from '../components/ChatLibrarySidebar';
 import { ChatRoomSidebar } from '../components/ChatRoomSidebar';
 import type { ChatSidebarHandle } from '../components/ChatSidebar';
@@ -686,10 +686,10 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
   const effectScope = widgetsEnabled && user?.id && !appearancePreview && !shellVisible ? JSON.stringify(account) : null;
   const shellAction = useRef(handleShellAction);
   shellAction.current = handleShellAction;
-  const effectActions = useMemo(() => effectScope ? {
-    scope: effectScope,
-    handle: (action: Parameters<typeof handleShellAction>[0]) => shellAction.current(action, true),
-  } : null, [effectScope]);
+  const effectActions = useMemo(() => effectScope
+    ? createEffectActions(effectScope, action => shellAction.current(action, true), widgetState)
+    : null, [effectScope]);
+  useLayoutEffect(() => effectActions?.update(widgetState), [effectActions, widgetState]);
 
   function openLayoutEditor(profile: ChatLayoutProfile) {
     setLayoutEditor(profile);

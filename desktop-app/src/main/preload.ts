@@ -59,6 +59,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   interactiveCreate: (input: InteractiveInput) => ipcRenderer.invoke('interactive-preview:create', input),
   customThemeTool: (payload:unknown)=>ipcRenderer.invoke('theme-tools:request',payload),
   syncNativeWidgets: (scope: string | null) => ipcRenderer.invoke('widgets:sync-native', scope),
+  effectStorage: (scope: string, id: string, request: import('./theme-storage-types').ThemeStorageRequest) =>
+    ipcRenderer.invoke('theme-effects:storage', scope, id, request),
   setEffectTools: (token: string, scope: string | null) => ipcRenderer.invoke('theme-tools:effect', token, scope),
   publishNativeWidgetSpeech: (scope: string, value: import('./native-widget-windows').NativeWidgetSpeechContext | null) =>
     ipcRenderer.invoke('widgets:native-speech', scope, value),

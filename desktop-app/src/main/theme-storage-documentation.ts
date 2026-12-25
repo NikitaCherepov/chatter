@@ -33,6 +33,10 @@ it becomes visible. Other live renderers for the same theme receive committed up
 
 ## Scope and location
 
+For ordinary effects.tsx, call the hook from the applied main Runtime. Its separate store is scoped to the theme ID and account on this device. Preview and detached layers have no storage access. See docs/shared-sdk.md.
+
+### Shells
+
 The host binds storage to the theme's id; theme code cannot supply a different theme id or path.
 State lives on this PC under the app userData/theme-state/<theme-id>.json directory, outside the
 selected themes workspace. It survives restarts, renderer recovery, theme updates, theme changes

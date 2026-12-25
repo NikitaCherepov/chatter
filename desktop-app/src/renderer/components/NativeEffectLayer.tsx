@@ -1,6 +1,9 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
+import { useTranslation } from 'react-i18next';
+import { ConfirmDialog } from './ConfirmDialog';
+import { connectEffectSdk } from '../lib/native-effect-sdk';
 import type { AppearanceProfile } from '../lib/appearance-schema';
 import { localAppearance } from '../lib/appearance-service';
 import { readThemeEffectsPreferences, subscribeThemeEffects } from '../lib/theme-effects-preferences';
@@ -18,6 +21,7 @@ type Channel = {
   port: MessagePort;
   interaction?: ReturnType<typeof effectInteraction>;
   tools?: ReturnType<typeof connectEffectTools>;
+  sdk?: ReturnType<typeof connectEffectSdk>;
 };
 type Program = { code: string; libraries: string[]; layers: string[]; runtime?: boolean; images: Record<string, Blob> };
 type Prepared = {
@@ -55,6 +59,8 @@ export function NativeEffectLayer(props: Props) {
 function EffectHost({ profile, mode, overlay, chatId, intensity, detached, actions }: Props & {
   intensity: number; detached: boolean; actions: React.ContextType<typeof NativeEffectActions>;
 }) {
+  const { t } = useTranslation();
+  const [permission, setPermission] = useState<((allowed: boolean) => void) | null>(null);
   const [prepared, setPrepared] = useState<Prepared>();
   // Unmount the previous frames when a preset or a live draft changes.
   const program = prepared?.profile === profile ? prepared.program : undefined;
@@ -67,14 +73,16 @@ function EffectHost({ profile, mode, overlay, chatId, intensity, detached, actio
   function update(patch: Partial<Scene>) {
     Object.assign(scene.current, patch);
     if (patch.anchors || patch.visible !== undefined) runtime?.update(scene.current, overlay);
-    for (const { port, interaction } of channels.current.values()) {
+    for (const { port, interaction, sdk } of channels.current.values()) {
+      if (patch.visible !== undefined) sdk?.refresh();
       if (patch.visible === false) interaction?.reset();
       port.postMessage(patch);
     }
   }
-  function disconnect({ port, interaction, tools }: Channel) {
+  function disconnect({ port, interaction, tools, sdk }: Channel) {
     port.onmessage = null;
     interaction?.dispose();
+    sdk?.dispose();
     tools?.dispose();
     runtime?.disconnect(port);
     port.close();
@@ -128,6 +136,11 @@ function EffectHost({ profile, mode, overlay, chatId, intensity, detached, actio
     channels.current.set(frame, channel);
     const tools = !!runtime && layer === 'WindowOverlay' && !!actions;
     port1.onmessage = ({ data }) => {
+      if (data?.sdk && tools) {
+        channel.sdk ??= connectEffectSdk(port1, actions, profile.id, scene.current,
+          callback => setPermission(() => callback));
+        return channel.sdk.receive(data.sdk, data.value);
+      }
       if (typeof data === 'string') fail('effects.tsx · ' + data.slice(0, 500));
       else if (data?.ready) {
         if (layer === 'SettingsOverlay') frame.dataset.ready = '';
@@ -151,6 +164,12 @@ function EffectHost({ profile, mode, overlay, chatId, intensity, detached, actio
     runtime?.connect(port1, surface, layer);
   }
   return <>
+    {permission && createPortal(<ConfirmDialog open
+      title={t('appearance.effectToolsTitle')}
+      text={t('appearance.effectToolsText', { name: profile.name })}
+      confirmLabel={t('appearance.effectToolsAllow')} confirmTone="primary"
+      onCancel={() => permission(false)} onConfirm={() => permission(true)}
+    />, document.body)}
     <div ref={marker} hidden data-decoration-wallpaper={observing ? '' : undefined} />
     {layers.map(layer => {
       const element = (

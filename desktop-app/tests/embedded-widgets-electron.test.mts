@@ -24,12 +24,12 @@ const project = {
   files: {
     "styles.css": css,
     "AgentControl.tsx": `import React from 'react';
-import { useAgent, Markdown, MessageImages, MessageList, VirtualList, SortableList, useConversation } from '@chatter/ui';
+import { useAgent, useActivity, useSdkCapabilities, Markdown, MessageImages, MessageList, VirtualList, SortableList, useConversation } from '@chatter/ui';
 function Row({message}) { return <article>{message.content}</article>; }
 export function AgentControl() {
-  const agent = useAgent(), chat = useConversation();
+  const agent = useAgent(), chat = useConversation(), caps = useSdkCapabilities(), activity = useActivity();
   return <section><button data-run-agent onClick={() => agent.run({input:'fixture'})}>Run</button>
-    <output data-agent>{agent.result?.text ?? agent.error ?? agent.text}</output>
+    <output data-agent data-status={caps.activity && caps.storage && caps.tools ? activity.generation : 'unsupported'}>{agent.result?.text ?? agent.error ?? agent.text}</output>
     {!agent.result && <VirtualList items={['File']} getKey={value=>value} renderItem={value=><span data-file>{value}</span>}/>}
     {!agent.result && <SortableList layout="grid" items={['a','b']} getKey={s=>s} handleLabel={s=>'Move '+s}
       renderItem={s=><span>{s}</span>} onReorder={()=>{}}/>}
@@ -49,7 +49,7 @@ fs.writeFileSync(
 import React from 'react';import{createRoot}from'react-dom/client';import{EmbeddedWidget}from ${JSON.stringify(path.join(desktop, "src/renderer/components/EmbeddedWidget.tsx").replaceAll("\\", "/"))};
 const project=${JSON.stringify(project)};
 function state(id,width,placement='floating',height=160){return {scopeId:id,chats:[],folders:[],sections:[],messages:[],view:'home',activeChatId:null,speech:{messageId:null,status:'idle'},confirmations:[],widget:{instanceId:id,projectId:'clock',layout:{placement,width,height},palette:{'--bg-primary':'white','--text-primary':'black','--font-ui':'400 14px/1.5 sans-serif','--accent':'rgb(20, 50, 80)','--accent-contrast':'white','--text-muted':'rgb(60, 90, 120)','--border-input':'rgb(190, 200, 210)','--text-secondary':'rgb(30, 45, 70)'}}}}
-const a=state('a',120),b=state('b',320),select=state('select',120,'top',22);b.labels={};window.failures=[];
+const a=state('a',120),b=state('b',320),select=state('select',120,'top',22);b.labels={};b.generation='reasoning';window.failures=[];
 const workspace = {
   state: b, onAction() {},
   async onRequest(request, context) {
@@ -96,6 +96,7 @@ await build({
 for (const name of [
   "embedded-widgets",
   "appearance-project",
+  "appearance-fields",
   "theme-storage",
   "theme-storage-types",
 ]) {
@@ -147,6 +148,7 @@ app.whenReady().then(async()=>{
 
  await js(q('b')+'.querySelector("[data-run-agent]").click()');
  await wait(q('b')+'.querySelector("[data-agent]").textContent==="streaming"');
+ assert.equal(await js(q('b')+'.querySelector("[data-agent]").dataset.status'),'reasoning');
  await js('window.finishAgent()');
  await wait(q('b')+'.querySelector(".chatter-markdown strong")?.textContent==="Ready" && !!'+q('b')+'.querySelector(".chatter-message-images")');
  await wait('!!'+q('b')+'.querySelector(".chatter-message-list")');

@@ -57,7 +57,7 @@ Add a top-level field to theme.json, for example "fonts": {"Night Type": "assets
 
 Prefer the built-in layers above for simple effects. For custom drawing or motion tied to a message, explain that the theme includes executable code. Add effects.tsx beside theme.json (up to 256 KiB). Never put source in JSON. Theme cards indicate that code is present. It runs automatically when previewing or applying the theme with visual effects enabled.
 
-Export Background for drawing behind the chat, Foreground (or default) for drawing on top. Each is an independent transparent frame per chat pane. Export WindowOverlay for one shared decoration across the native workspace in each window, even in a split layout. Use React, SVG, Canvas or WebGL. Static imports are limited to 'three', 'gsap' and 'framer-motion'. These ship with Desktop and load only when imported. No npm installation, remote resources, shell SDK, message text, parent DOM or input contents. Keep text and controls clear. React and the following functions are globals.
+Export Background for drawing behind the chat, Foreground (or default) for drawing on top. Each is an independent transparent frame per chat pane. Export WindowOverlay for one shared decoration across the native workspace in each window, even in a split layout. Use React, SVG, Canvas or WebGL. Static imports are limited to 'three', 'gsap', 'framer-motion' and the shared subset of '@chatter/ui' in docs/shared-sdk.md. No npm installation, remote resources, unrestricted shell bridge, parent DOM or input contents. Keep text and controls clear. React and the following functions are globals.
 
 - useAnchors(kind?) returns visible {id,kind,rect,contentRect,hasBackground,seed}. Rects have x,y,width,height in CSS pixels from the top left of the layer. Conversation layers are clipped to the chat. Draw header ornaments in WindowOverlay.
 - Export ContentOverlay for decoration attached to scrolling messages. Use the same viewport coordinates as Foreground. The browser handles scrolling between draws. Use Foreground for stationary controls such as the composer. For coordination across layers see docs/native-effects.md.
@@ -196,6 +196,7 @@ const SHELL_LIMITS = `## Project rules and limits
 Up to 256 runtime files, 1,500,000 source characters TOTAL including unused files. Extensions .ts/.tsx/.js/.jsx/.css/.json/.html, depth 8. Excludes theme.json, tsconfig.json, .d.ts, node_modules and hidden folders. See docs/theme-files.md.
 React supports relative/index imports, JS-to-TS resolution and @/ aliases. Default-export a component. HTML uses relative scripts/styles with explicit filenames. General network access is blocked.
 Backgrounds use assets/image.png (PNG/JPEG/WebP/GIF ≤8 MiB) or external HTTPS. See docs/appearance.md for native fonts and video. ZIP limits are 1024 entries, 96 MiB excluding video, 256 MiB overall. Uploads share a per-user quota.
+- docs/shared-sdk.md covers activity, speech levels, storage and tool support across shells, widgets and native themes.
 - docs/runtime-tools.md covers direct tool calls, live catalog, arguments and approvals for themes and widgets.
 `;
 
@@ -215,7 +216,40 @@ ${SHELL_LIMITS}`;
 
 export const THEME_GUIDES: Record<string, string> = {
   'appearance.md': APPEARANCE_GUIDE,
+  'shared-sdk.md': `# Shared hooks for native themes, shells and widgets
+
+Import named hooks from '@chatter/ui'. In effects.tsx these hooks are also globals.
+Keep host subscriptions and side effects in one persistent component. Skip hooks your design does not use.
+
+- useSdkCapabilities() reports bridge support for activity, speechLevel, storage, tools and themeTools. Check support before mounting a component that needs the host. This does not grant tool permissions.
+- useActivity() returns {generation, generating, streaming, speech, voice, call, muted}. Generation progresses through idle, waiting, optional reasoning and content. generating tracks the pending response, streaming means answer text has started. Speech is idle/loading/playing/paused for message playback. Voice input is idle/requesting/recording/transcribing. Voice call is idle/connecting/listening/transcribing/thinking/speaking/muted. No transcripts are needed.
+- useSpeechLevel() reads post-volume playback level 0..1 or null when inactive or unavailable. It measures message playback, not microphone audio. Subscribe only where the level is used.
+- useThemeStorage(key, initial) returns [value, setValue, meta]. Keep infrequent device-local JSON preferences here. Check meta.ready and meta.error. See docs/storage.md.
+- useClock(intervalMs) pauses while hidden. useThemeTools registers tools the bot can call. useTool, useToolCatalog and useToolResource request built-in Chatter tools. See docs/runtime-tools.md for argument schemas, result handling, cancellation and approvals.
+
+## Native effects
+
+These are the supported @chatter/ui exports in effects.tsx. Only the applied main window's Runtime frame connects to the host. Preview, detached windows and other layers can draw and use local events. Keep a visual fallback there. The activity source is the main conversation. Use per-layer useMessageEvents for pane-specific events. Persisted keys belong to this theme ID and account. Use publish for transient values and read them with useShared in drawing layers.
+
+    import { useActivity, useSdkCapabilities } from '@chatter/ui'
+    export function Runtime() {
+      const caps = useSdkCapabilities()
+      const { generation, speech } = useActivity()
+      React.useEffect(() => {
+        publish({ generation, speech, live: caps.activity })
+      }, [generation, speech, caps.activity])
+      return null
+    }
+    export function Foreground() {
+      const state = useShared()
+      return state?.speech === 'playing' ? <div>♫</div> : null
+    }
+
+Use tools only for requested behavior. A native theme's first service request, including a catalog read, asks for tool access for this controller session. Declining gives runtime_access_denied and leaves drawing enabled. Normal server checks and confirmations still apply. The default scope is the main chat. Pass {scope:'account'} for account operations. Never poll a command or repeat it on render. No raw Electron, settings, message or microphone bridge is available to effects.
+`,
   'native-effects.md': `# Ordinary themes · visual effects
+
+For shared hooks, activity, playback, persistence and invoking tools from Runtime see docs/shared-sdk.md.
 
 Merge these optional fields into a copy of template.json. Use existing project files or add your own assets first. Leave shell absent. The preview, reduced motion and visual effects setting also apply here.
 
@@ -1141,6 +1175,8 @@ message.hasSpeech (also useMessage(id).hasSpeech) is true when the current messa
 a saved speech recording. It is independent of playback status, selected voice engine and available
 actions. Use it to distinguish Generate from Play; do not infer saved audio from
 can('regenerateSpeech'), which also depends on whether regeneration is currently allowed.
+
+useActivity() subscribes to generation, speech, voice input and call status without reading messages. See docs/shared-sdk.md.
 
 state.speech has messageId and status idle/loading/playing/paused. pauseSpeech(), resumeSpeech() and
 stopSpeech() control the current chat speech without generating audio again. speakMessage(id)

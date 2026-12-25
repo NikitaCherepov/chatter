@@ -1,11 +1,26 @@
 import { createContext } from 'react';
-import { parseAppearanceShellAction, type AppearanceShellAction } from '../../main/appearance-shell-types';
+import { parseAppearanceShellAction, type AppearanceShellAction, type AppearanceShellState } from '../../main/appearance-shell-types';
 import { createWidgetNativeTools } from './widget-native-tools';
 
-export const NativeEffectActions = createContext<{
-  scope: string;
-  handle: (action: AppearanceShellAction) => void;
-} | null>(null);
+export function createEffectActions(scope: string, handle: (action: AppearanceShellAction) => void, initial: AppearanceShellState) {
+  const listeners = new Set<() => void>();
+  let state = initial;
+  return {
+    scope, handle,
+    current: () => state,
+    update(next: AppearanceShellState) {
+      state = next;
+      listeners.forEach(fn => fn());
+    },
+    subscribe(fn: () => void) {
+      listeners.add(fn);
+      return () => listeners.delete(fn);
+    },
+  };
+}
+
+export type EffectActions = ReturnType<typeof createEffectActions>;
+export const NativeEffectActions = createContext<EffectActions | null>(null);
 
 // The untrusted layer can request navigation once per actual click, never
 // arbitrary shell commands. Reuse the same target validation as native widgets.

@@ -1347,7 +1347,7 @@ export type ThemeState = {
   settings:SettingsState;
   speech:{messageId:number|null;status:'idle'|'loading'|'playing'|'paused';canControl?:boolean};
   confirmations:Confirmation[];
-  messagesLoading:boolean;hasOlderMessages:boolean;olderMessagesLoading:boolean;sending:boolean;canSend:boolean;attachmentCount:number;
+  messagesLoading:boolean;hasOlderMessages:boolean;olderMessagesLoading:boolean;sending:boolean;generation?:'idle'|'waiting'|'reasoning'|'content';canSend:boolean;attachmentCount:number;
   composer:{busy:boolean;error:string|null;items:{id:string;kind:'image'|'document';name:string;mimeType:string;sizeBytes:number}[];limits:{maxImageCount:number;maxImageBytes:number;maxDocumentBytes:number;imageFormats:string[];documentExtensions:string[]}};
   locale:string;dark:boolean;palette:{background:string;text:string;accent:string;surface:string};labels:Labels;
 };

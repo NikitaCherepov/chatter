@@ -772,8 +772,15 @@ ipcMain.handle('widgets:prepare-dom', async (event, payload: any) => {
   if (!profile?.shell) throw Error('widget_shell_required');
   return embeddedWidgets.prepareAsync(event.sender, { entry: profile.shell.entry, files: profile.shell.files, assets: profile.shell.assets }, storageId, { scope: payload.scope, instanceId: instance.id });
 });
-// A native theme has one controller per window. Only the main workspace publishes
-// tools. Reuse the account registry, visibility, timeouts and cancellation of widgets.
+ipcMain.handle('theme-effects:storage', (event, scope: string, id: string, request: import('./theme-storage-types').ThemeStorageRequest) => {
+  assertTrustedIpcSender(event);
+  if (!mainWindow || event.sender !== mainWindow.webContents || !scope || scope !== nativeWidgetScope
+    || typeof id !== 'string' || !id || id.length > 200) throw Error('theme_storage_unavailable');
+  // One controller per applied theme. Separate its device state from shells and from other accounts.
+  const key = createHash('sha256').update(JSON.stringify(['effect', scope, id])).digest('hex');
+  return themeStorage.request(key, request);
+});
+// Only the main workspace publishes tools. Reuse widget registration and cancellation.
 ipcMain.handle('theme-tools:effect', (event, token: string, scope: string | null) => {
   assertTrustedIpcSender(event);
   if (!mainWindow || event.sender !== mainWindow.webContents || typeof token !== 'string'

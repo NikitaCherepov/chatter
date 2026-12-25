@@ -211,6 +211,9 @@
     }
   },
   "appearance": {
+    "effectToolsTitle": "Allow this theme to use tools?",
+    "effectToolsText": "While active, “{{name}}” will be able to call Chatter tools automatically and receive results. Your auto-approval rules apply, including those for computer commands. If you decline, visual effects will keep working.",
+    "effectToolsAllow": "Allow for this session",
     "effectCode": "Contains executable code",
     "effectCodeHint": "When visual effects are enabled, the effects code runs as you preview or apply this theme.",
     "shellCreate": "Create shell",

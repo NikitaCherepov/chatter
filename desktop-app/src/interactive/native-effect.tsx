@@ -4,6 +4,7 @@ import { loadNamedLibraries, themeLibrary } from './theme-libraries';
 import type { Scene, EffectEvent, Point, Anchor } from '../renderer/lib/native-effect-scene';
 import type { LayerEvent, LayerTarget, Surface } from '../renderer/lib/native-effect-runtime';
 import type { Interaction } from '../renderer/lib/native-effect-interaction';
+import { effectSdk } from './effect-sdk';
 import { effectTools } from './effect-tools';
 
 // Runs only in the opaque-origin effect frame. The parent owns the scene.
@@ -254,6 +255,7 @@ window.addEventListener('message', async event => {
   const { code, layer, initial, images, libraries = [], runtime, tools } = event.data;
   const updateWorld = runtime && layer === 'WindowOverlay' ? controller(port) : undefined;
   const receiveEvent = runtime ? layerEvents(port) : undefined;
+  const receiveSdk = effectSdk(port, !!updateWorld && tools, initial.visible);
   const toolCall = updateWorld ? effectTools(port, tools) : undefined;
   const interact = interactions(port, layer === 'ContentOverlay');
   const assets = Object.fromEntries(Object.entries(images as Record<string, Blob>).map(([k, v]) => [k, URL.createObjectURL(v)]));
@@ -261,6 +263,8 @@ window.addEventListener('message', async event => {
     Attached, toWindow, toLocal, useShared, getShared: () => shared, asset: (file: string) => assets[file] });
   scene = initial;
   port.onmessage = ({ data }) => {
+    if (data.sdk) return receiveSdk?.(data.sdk, data.value);
+    if (data.visible !== undefined) receiveSdk?.('visible', data.visible);
     if (data.layerEvent || data.emitted) return receiveEvent?.(data);
     if (data.interaction) return interact(data.interaction);
     if (data.toolCall) return void toolCall?.(data.toolCall);

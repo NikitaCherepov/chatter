@@ -103,7 +103,7 @@ export function useChatShellState(options: Options) {
     hasMoreMessages,
     contextTokens,
   } = options.history;
-  const { streamingMsgId } = options.delivery;
+  const { streamingMsgId, streamingState } = options.delivery;
   const { forking, switchingVariantId } = options.messageActions;
   const { shellModels, contextLimit } = options.models;
   const {
@@ -316,6 +316,9 @@ export function useChatShellState(options: Options) {
       hasOlderMessages: hasMoreMessages,
       olderMessagesLoading: loadingOlderMessages,
       sending,
+      // Agent completion can precede chat_queue_done. Don't flash "waiting" after the final token.
+      generation: !sending || streamingState === 'done' ? 'idle'
+        : currentHistory && streamingMsgId != null && streamingState !== 'idle' ? streamingState : 'waiting',
       canSend: Boolean(canCompose && voiceStatus === 'idle'),
       attachmentCount: shellComposer.items.length,
       composer: shellComposer,
@@ -343,6 +346,8 @@ export function useChatShellState(options: Options) {
     labels,
     playingHere,
     shellMessages,
+    streamingState,
+    streamingMsgId,
     loadingMessages,
     hasMoreMessages,
     loadingOlderMessages,

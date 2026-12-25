@@ -38,7 +38,8 @@ try {
   assert.deepEqual(fx.libraries.sort(), ['framer-motion', 'gsap', 'three']);
   assert.deepEqual(fx.layers, ['Background']);
   assert.equal(fx.runtime, false);
-  const layered = await compileEffect('export function ContentOverlay(){} export function Runtime(){}');
+  const layered = await compileEffect("import { useActivity } from '@chatter/ui'; export function ContentOverlay(){} export function Runtime(){ useActivity(); return null }");
+  assert.deepEqual(layered.libraries, []);
   assert.equal(layered.runtime, true);
   assert.deepEqual(layered.layers, ['ContentOverlay', 'WindowOverlay']);
   await assert.rejects(compileEffect("import './local'; export default () => null"), /imports/);

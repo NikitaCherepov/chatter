@@ -43,13 +43,15 @@ export async function compileEffect(source: string) {
       // Never resolve imports against the user's filesystem or npm.
       plugins: [{ name: 'effect-libraries', setup(builder) {
         builder.onResolve({ filter: /.*/ }, ({ path, kind }) => {
-          if (kind !== 'import-statement' || !['three', 'gsap', 'framer-motion'].includes(path))
-            return { errors: [{ text: 'Allowed effects.tsx imports: three, gsap, framer-motion. React is global.' }] };
-          libraries.add(path);
+          if (kind !== 'import-statement' || !['three', 'gsap', 'framer-motion', '@chatter/ui'].includes(path))
+            return { errors: [{ text: 'Allowed effects.tsx imports: @chatter/ui, three, gsap, framer-motion. React is global.' }] };
+          if (path !== '@chatter/ui') libraries.add(path);
           return { path, namespace: 'builtin' };
         });
         builder.onLoad({ filter: /.*/, namespace: 'builtin' }, ({ path }) => ({
-          contents: 'module.exports = globalThis.__effectLibraries[' + JSON.stringify(path) + ']',
+          contents: path === '@chatter/ui'
+            ? 'module.exports = globalThis.__effectSdk'
+            : 'module.exports = globalThis.__effectLibraries[' + JSON.stringify(path) + ']',
         }));
       } }],
       stdin: { contents: source, sourcefile: 'effects.tsx', loader: 'tsx' },
@@ -57,7 +59,7 @@ export async function compileEffect(source: string) {
       jsx: 'transform', target: 'es2022',
     });
     const output = Object.values(result.metafile.outputs)[0];
-    if (output.imports.length) throw Error('effects.tsx: React and hooks are provided globally. Use static imports from three, gsap or framer-motion.');
+    if (output.imports.length) throw Error('effects.tsx: React and hooks are provided globally. Use static imports from @chatter/ui, three, gsap or framer-motion.');
     const runtime = output.exports.includes('Runtime');
     const layers = ['Background', 'ContentOverlay', 'Foreground', 'WindowOverlay', 'SettingsOverlay'].filter(name =>
       output.exports.includes(name) || (name === 'Foreground' && output.exports.includes('default'))

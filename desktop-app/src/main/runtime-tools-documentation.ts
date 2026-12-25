@@ -1,4 +1,7 @@
 export const RUNTIME_TOOLS_GUIDE = `# Shared Chatter tool API
+
+Native effects.tsx exposes the React hooks from docs/shared-sdk.md in the applied Runtime. The first request asks for session access. The imperative chatter.tools interface below is for shells and widgets.
+
 Tools use Chatter's EXISTING catalog, argument schemas, execution and confirmations. No service adapters or per-tool SDK registration are needed. useToolCatalog() returns {data:{tools},loading,error,refresh,stop}; each entry contains function.name/description/parameters. chatter.tools.list() reads the same live catalog. Inspect the returned schema; do not guess argument names.
 
 useTool(name) returns {run(args),data,running,error,stop}; run resolves {ok:true,value} or {ok:false,error}. chatter.tools.call(name,args,key?) and chatter.tools.cancel(key) are the imperative equivalents. useToolResource(name,args,{intervalMs?,enabled?}) adds non-overlapping refresh, visibility pause and cancellation. Poll only operations whose repeated effects the user wants; a resource hook does not make an action read-only. useRuntimeAction and useRuntimeResource use the same API.

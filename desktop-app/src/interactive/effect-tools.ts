@@ -17,7 +17,7 @@ export function effectTools(port: MessagePort, enabled: boolean) {
       port.postMessage({ registration: { registrationId, definitions: [] } });
     };
   }
-  Object.assign(window, { chatter: { registerTools } });
+  Object.assign((window as any).chatter, { registerTools });
   return async (call: { id: string; chatId: number; registrationId: string; name: string; args: unknown } | string) => {
     if (typeof call === 'string') return handler?.('', {}, { id: call, cancelled: true });
     const { id, chatId, registrationId, name, args } = call;

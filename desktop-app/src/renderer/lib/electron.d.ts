@@ -28,6 +28,8 @@ declare global {
       releasePickedAttachments: (id: string) => Promise<void>;
       interactiveCreate: (input: InteractiveInput) => Promise<string>;
       syncNativeWidgets: (scope: string | null) => Promise<void>;
+      effectStorage: (scope: string, id: string, request: import('../../main/theme-storage-types').ThemeStorageRequest) =>
+        Promise<import('../../main/theme-storage-types').ThemeStorageSnapshot>;
       setEffectTools: (token: string, scope: string | null) => Promise<void>;
       publishNativeWidgetSpeech: (scope: string, value: import('../../main/native-widget-windows').NativeWidgetSpeechContext | null) => Promise<void>;
       onNativeWidgetSpeech: (callback: (event: import('../../main/native-widget-windows').NativeWidgetSpeechUpdate) => void) => () => void;

@@ -306,6 +306,34 @@ export function useVoiceCall() {
   };
 }
 
+/** Read-only activity without messages, transcripts, or microphone controls. */
+export function useActivity() {
+  const activity = useChatterState({ select: s => ({
+    generation: s.generation ?? (s.sending ? 'waiting' : 'idle'),
+    generating: s.generation ? s.generation !== 'idle' : !!s.sending, streaming: s.generation === 'content',
+    speech: s.speech?.status ?? 'idle',
+    voice: s.voice?.status ?? 'idle',
+    call: s.voice?.call?.status ?? 'idle',
+    muted: !!s.voice?.call?.muted,
+  }) });
+  return activity ?? idleActivity;
+}
+const idleActivity = {
+  generation: 'idle', generating: false, streaming: false, speech: 'idle', voice: 'idle', call: 'idle', muted: false,
+} as const;
+
+/** Transport support. Actual tool availability and approvals are checked at invocation. */
+export function useSdkCapabilities() {
+  const api = (window as any).chatter;
+  return React.useMemo(() => ({
+    activity: !!api?.subscribe,
+    speechLevel: !!api?.subscribeSpeechLevel,
+    storage: !!api?.requestThemeStorage,
+    tools: !!api?.callService,
+    themeTools: !!api?.registerTools,
+  }), [api]);
+}
+
 export function useSpeech() {
   const state = useChatterState({ select: s => ({ ...chatIdentity(s), speech: s.speech }) }),
     owner = state?.owner,
