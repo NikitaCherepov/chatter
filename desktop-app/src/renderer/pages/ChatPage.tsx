@@ -9,6 +9,7 @@ import { AppearanceShell, useCurrentAppearance, useAppearanceShellTheme } from '
 import { useChatDesktopActions, type ChatLayoutPreview } from '../components/ChatConfirmations/useChatDesktopActions';
 import { ChatDialogs } from '../components/ChatDialogs';
 import { ChatVideoWallpaper } from '../components/VideoWallpaper';
+import { NativeEffectActions } from '../lib/native-effect-actions';
 import { ChatLibrarySidebar } from '../components/ChatLibrarySidebar';
 import { ChatRoomSidebar } from '../components/ChatRoomSidebar';
 import type { ChatSidebarHandle } from '../components/ChatSidebar';
@@ -682,6 +683,14 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
     cancelVoiceReply, send,
   });
 
+  const effectScope = widgetsEnabled && user?.id && !appearancePreview && !shellVisible ? JSON.stringify(account) : null;
+  const shellAction = useRef(handleShellAction);
+  shellAction.current = handleShellAction;
+  const effectActions = useMemo(() => effectScope ? {
+    scope: effectScope,
+    handle: (action: Parameters<typeof handleShellAction>[0]) => shellAction.current(action, true),
+  } : null, [effectScope]);
+
   function openLayoutEditor(profile: ChatLayoutProfile) {
     setLayoutEditor(profile);
     setAppearanceEditorDraft(undefined);
@@ -821,6 +830,7 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
         return entry && !entry.child.closed ? { child: entry.child, title: entry.title, dock: () => returnPane(id) } : undefined;
       },
     }}>
+    <NativeEffectActions.Provider value={effectActions}>
     <ChatWindowDrag dock={dock} addWindow={addWindow}>
     <div ref={layoutRef} className={s.layout} data-chat-view={viewId}
       onPointerDownCapture={event => {
@@ -890,6 +900,7 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
         if (!settingsDialog.read()) settingsDialog.set({ section: 'chatLayout', layoutProfileId });
       }} />}
     </ChatWindowDrag>
+    </NativeEffectActions.Provider>
     </WindowChoices.Provider>
   </OpenActivity.Provider>;
 }

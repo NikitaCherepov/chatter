@@ -138,6 +138,11 @@ ipcMain.handle('renderer:recovery-enable', event => {
 });
 let localWidgets:WidgetStore|undefined;
 let nativeWidgetScope: string | null = null;
+let effectToolToken: string | undefined;
+function releaseEffectTools() {
+  if (effectToolToken) widgetNativeTools.release(effectToolToken);
+  effectToolToken = undefined;
+}
 function widgetStore(owner: Electron.WebContents) {
   if (!localWidgets) {
     const store = new WidgetStore(path.join(app.getPath('userData'), 'widgets'), path.join(app.getPath('userData'), 'widget-state'));
@@ -574,7 +579,10 @@ ipcMain.handle('widgets:sync-native', (event, scope: string | null) => {
   assertTrustedIpcSender(event);
   if (event.sender !== mainWindow?.webContents
     || (scope !== null && (typeof scope !== 'string' || !scope || scope.length > 1000))) throw Error('widget_scope_required');
-  if (nativeWidgetScope !== scope) widgetNativeTools.cancelAccount(nativeWidgetScope);
+  if (nativeWidgetScope !== scope) {
+    releaseEffectTools();
+    widgetNativeTools.cancelAccount(nativeWidgetScope);
+  }
   nativeWidgetScope = scope;
   if (process.platform !== 'win32') return;
   if (scope) refreshNativeWidgetWindows(widgetStore(event.sender));
@@ -763,6 +771,24 @@ ipcMain.handle('widgets:prepare-dom', async (event, payload: any) => {
   const profile = snapshot.profiles.find(item => item.id === instance.projectId);
   if (!profile?.shell) throw Error('widget_shell_required');
   return embeddedWidgets.prepareAsync(event.sender, { entry: profile.shell.entry, files: profile.shell.files, assets: profile.shell.assets }, storageId, { scope: payload.scope, instanceId: instance.id });
+});
+// A native theme has one controller per window. Only the main workspace publishes
+// tools. Reuse the account registry, visibility, timeouts and cancellation of widgets.
+ipcMain.handle('theme-tools:effect', (event, token: string, scope: string | null) => {
+  assertTrustedIpcSender(event);
+  if (!mainWindow || event.sender !== mainWindow.webContents || typeof token !== 'string'
+    || !/^effect:[a-f0-9-]{36}$/.test(token)) return;
+  if (scope === null) {
+    if (token === effectToolToken) releaseEffectTools();
+    return;
+  }
+  if (!scope || scope !== nativeWidgetScope) return;
+  releaseEffectTools();
+  effectToolToken = token;
+  widgetNativeTools.attach(event.sender, token, mainWindow.isVisible() && !mainWindow.isMinimized(), { scope, instanceId: token });
+  widgetNativeTools.message(event.sender, token, { channel: 'context', value: {
+    scopeId: JSON.stringify([scope, token]), viewId: 'main', chatId: null, visible: true,
+  } });
 });
 ipcMain.handle('widgets:native-command', (event, token: string, command: WidgetNativeCommand) => {
   if (nativeWidgets.owns(event.sender)) {
@@ -2217,6 +2243,7 @@ function createWindow() {
   widgetWindow.once('closed', () => {
     widgetWindow.removeListener('show', syncWidgetVisibility).removeListener('hide', syncWidgetVisibility).removeListener('minimize', syncWidgetVisibility).removeListener('restore', syncWidgetVisibility);
     embeddedWidgets.releaseOwner(widgetContents);
+    releaseEffectTools();
   });
   if (isDev) {
     mainWindow.loadURL('http://localhost:5173');
@@ -2237,6 +2264,7 @@ function createWindow() {
 
   const clearVoiceTray = () => { if (voiceTray) { voiceTray = undefined; rebuildTrayMenu(); } };
   const releaseWorkspace = () => {
+    releaseEffectTools();
     terminals.dispose();
     chatterBrowser?.resetWorkspace();
   };

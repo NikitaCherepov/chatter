@@ -20,6 +20,114 @@ Object.assign(globalThis, {
   },
 });
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+test('one controller per native theme and window, including late layers and surface removal', () => {
+  const { effectRuntime } = require('../src/renderer/lib/native-effect-runtime');
+  const doc = {}, program = {}, runtime = effectRuntime(doc, program);
+  assert.equal(effectRuntime(doc, program), runtime);
+  assert.notEqual(effectRuntime({}, program), runtime);
+  assert.notEqual(effectRuntime(doc, {}), runtime);
+  const controller: unknown[] = [], layer: unknown[] = [];
+  const owner = { postMessage: (data: unknown) => controller.push(data) };
+  const view = { postMessage: (data: unknown) => layer.push(data) };
+  const scene = { surface: 7, origin: { x: 90, y: 30 }, anchors: [] };
+  runtime.update({ ...scene, visible: true });
+  runtime.mount(1, ['WindowOverlay']);
+  runtime.connect(owner, 1, 'WindowOverlay');
+  runtime.publish(owner, '{"count":1}');
+  runtime.mount(7, ['ContentOverlay'], 42);
+  runtime.connect(view, 7, 'ContentOverlay');
+  runtime.publish(view, '{"count":2}');
+  runtime.update({ ...scene, visible: false });
+  runtime.disconnect(owner);
+  assert.deepEqual(controller, [{ surfaceUpdate: { ...scene, kind: 'chat' } }, { surfaceRemoved: 7 }]);
+  assert.deepEqual(layer, [{ snapshot: '{"count":1}' }, { snapshot: null }]);
+});
+
+test('a decoration captures its own gesture, never a native control or a drag as a click', () => {
+  const { effectInteraction } = require('../src/renderer/lib/native-effect-interaction');
+  const { effectNavigation } = require('../src/renderer/lib/native-effect-actions');
+  const events: string[] = [];
+  const listeners = new Map<string, Function>();
+  const root = {
+    ownerDocument: { defaultView: new EventTarget() },
+    addEventListener: (type: string, fn: Function) => listeners.set(type, fn),
+    setPointerCapture() {},
+  };
+  const frame = { parentElement: root, dataset: {}, getBoundingClientRect: () => ({ left: 20, top: -300 }) };
+  const layer = effectInteraction(frame, { visible: true, origin: { x: 20, y: 0 } },
+    { postMessage: ({ interaction }: any) => events.push(interaction.type) });
+  layer.update({ id: 1, x: 10, y: 310, width: 40, height: 40 });
+  const fire = (type: string, clientX = 40, control = false) => listeners.get(type)!({
+    type, clientX, clientY: 20, pointerId: 1, button: 0, isPrimary: true, isTrusted: true,
+    target: { closest: () => control }, preventDefault() {}, stopImmediatePropagation() {},
+  });
+  fire('pointerdown', 40, true);
+  fire('pointerdown');
+  fire('pointermove', 150);
+  fire('pointerup', 150);
+  assert.deepEqual(events, ['enter', 'down', 'drag', 'up', 'leave']);
+  assert.equal(layer.consumeClick(), false);
+  fire('pointerdown');
+  fire('pointerup');
+  assert.equal(layer.consumeClick(), true);
+  assert.equal(layer.consumeClick(), false);
+  assert.equal(effectNavigation({ type: 'openSettings' })?.type, 'openSettings');
+  assert.equal(effectNavigation({ type: 'newChat' }), null);
+  layer.dispose();
+});
+
+test('ordered theme events wait for the addressed layer, with bounded lifetime and no replay', t => {
+  const { effectRuntime } = require('../src/renderer/lib/native-effect-runtime');
+  const runtime = effectRuntime({}, {});
+  const port = () => ({ received: [] as any[], postMessage(data: any) { this.received.push(data); } });
+  const owner = port(), left = port(), right = port();
+  runtime.mount(1, ['WindowOverlay']);
+  runtime.connect(owner, 1, 'WindowOverlay');
+  runtime.listen(owner, 'reply', true);
+  runtime.ready(owner);
+  const close = runtime.mount(2, ['ContentOverlay'], 7);
+  runtime.mount(3, ['ContentOverlay'], 8);
+  runtime.connect(right, 3, 'ContentOverlay');
+  runtime.listen(right, 'play', true);
+  runtime.ready(right);
+  let now = 0;
+  t.mock.method(performance, 'now', () => now);
+  const send = (id: number, chatId = 7) =>
+    runtime.emit(owner, { id, name: 'play', json: String(id), target: { chatId } });
+  runtime.emit(owner, { id: 8, name: 'play', json: '0', target: { chatId: undefined, layer: 'ContentOverlay' } });
+  assert.equal(owner.received.at(-1).accepted, 0);
+  send(1);
+  now += 11_000;
+  send(2);
+  runtime.connect(left, 2, 'ContentOverlay');
+  send(2);
+  send(3);
+  runtime.listen(left, 'play', true);
+  runtime.ready(left);
+  send(4);
+  assert.deepEqual(left.received.map(m => m.layerEvent.json), ['2', '2', '3', '4']);
+  assert.equal(right.received.length, 0);
+  runtime.emit(left, { id: 1, name: 'reply', json: '{}' });
+  const source = owner.received.at(-1).layerEvent.source;
+  assert.deepEqual(source, { surface: 2, layer: 'ContentOverlay' });
+  runtime.emit(owner, { id: 5, name: 'play', json: '5', target: source });
+  assert.equal(left.received.at(-1).layerEvent.json, '5');
+  close();
+  send(6);
+  assert.equal(owner.received.at(-1).accepted, 0);
+  const drop = runtime.mount(4, ['ContentOverlay'], 7);
+  for (let i = 0; i < 65; i++) send(i);
+  assert.deepEqual(owner.received.slice(-2).map(m => m.accepted), [1, 0]);
+  drop();
+  runtime.mount(5, ['ContentOverlay'], 7);
+  runtime.connect(left, 5, 'ContentOverlay');
+  runtime.listen(left, 'play', true);
+  runtime.ready(left);
+  assert.equal(left.received.at(-1).layerEvent.json, '5');
+  assert.equal(right.received.length, 0);
+});
+
 class Param {
   value = 0;
   setTargetAtTime(value: number) {

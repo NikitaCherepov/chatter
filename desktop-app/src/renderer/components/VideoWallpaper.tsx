@@ -12,7 +12,7 @@ function subscribe(listener: () => void) {
   window.addEventListener(APPEARANCE_STYLE_EVENT, listener);
   return () => window.removeEventListener(APPEARANCE_STYLE_EVENT, listener);
 }
-export function ChatVideoWallpaper({ overlay }: { overlay?: EffectOverlay } = {}) {
+export function ChatVideoWallpaper({ overlay, chatId }: { overlay?: EffectOverlay; chatId?: number } = {}) {
   const profile = useSyncExternalStore(subscribe, visibleAppearance);
   const mode = useSyncExternalStore(subscribe, getResolvedTheme);
   if (!profile) return null;
@@ -21,7 +21,7 @@ export function ChatVideoWallpaper({ overlay }: { overlay?: EffectOverlay } = {}
   return <>
     {bg.type === 'video' && <VideoWallpaper value={bg} />}
     {!!profile.effects?.length && <WallpaperEffects profile={profile} mode={mode} />}
-    {profile.effectSource && <NativeEffectLayer profile={profile} mode={mode} />}
+    {profile.effectSource && <NativeEffectLayer profile={profile} mode={mode} chatId={chatId} />}
   </>;
 }
 

@@ -1,0 +1,144 @@
+import type { EffectOverlay, Scene } from './native-effect-scene';
+
+// Detached windows share the React tree. Keep each window's scene and state separate.
+export type Surface = Pick<Scene, 'surface' | 'origin' | 'anchors'> & {
+  kind: EffectOverlay | 'chat';
+};
+export type LayerTarget = { chatId?: number; surface?: number; layer?: string };
+export type LayerEvent = {
+  name: string; json: string; source: { surface: number; layer: string };
+};
+type Destination = {
+  surface: number; layer: string; chatId?: number; port?: MessagePort;
+  ready: boolean; names: Set<string>; queue: { event: LayerEvent; expires: number }[];
+};
+const MAX_PENDING = 64;
+const LIFETIME_MS = 10_000;
+const validName = (name: unknown): name is string => typeof name === 'string' && name.length > 0 && name.length <= 128;
+// Preserve the distinction between an omitted destination and a malformed one.
+// In particular, {chatId: undefined, layer} must never turn into a broadcast.
+function matches(source: Destination, dest: Destination, target?: LayerTarget) {
+  if (target === undefined)
+    return source.layer === 'WindowOverlay' ? dest !== source : dest.layer === 'WindowOverlay';
+  if (!target || typeof target !== 'object') return false;
+  const keys = Object.keys(target);
+  return keys.length > 0 && keys.every(key =>
+    (key === 'surface' || key === 'chatId' || key === 'layer') && target[key] !== undefined && target[key] === dest[key]);
+}
+const windows = new WeakMap<Document, WeakMap<object, EffectRuntime>>();
+
+export function effectRuntime(doc: Document, program: object) {
+  let themes = windows.get(doc);
+  if (!themes) windows.set(doc, themes = new WeakMap());
+  let runtime = themes.get(program);
+  if (!runtime) themes.set(program, runtime = new EffectRuntime());
+  return runtime;
+}
+
+// Only WindowOverlay runs the controller. No theme code runs in the host.
+class EffectRuntime {
+  private owner?: MessagePort;
+  private destinations = new Set<Destination>();
+  private connections = new Map<MessagePort, Destination>();
+  private surfaces = new Map<number, Surface>();
+  private snapshot: string | null = null;
+
+  update(scene: Scene, overlay?: EffectOverlay) {
+    const { surface, origin, anchors } = scene;
+    if (!scene.visible) return this.remove(surface);
+    const value: Surface = { surface, origin, anchors, kind: overlay ?? 'chat' };
+    this.surfaces.set(surface, value);
+    this.owner?.postMessage({ surfaceUpdate: value });
+  }
+
+  remove(surface: number) {
+    if (this.surfaces.delete(surface)) this.owner?.postMessage({ surfaceRemoved: surface });
+  }
+
+  mount(surface: number, layers: string[], chatId?: number) {
+    const entries = layers.map((layer): Destination => ({
+      surface, layer, chatId, names: new Set(), ready: false, queue: [],
+    }));
+    for (const entry of entries) this.destinations.add(entry);
+    return () => {
+      for (const entry of entries) {
+        this.destinations.delete(entry);
+        if (entry.port) this.disconnect(entry.port);
+      }
+    };
+  }
+
+  connect(port: MessagePort, surface: number, layer: string) {
+    const entry = [...this.destinations].find(d => d.surface === surface && d.layer === layer);
+    if (!entry) return;
+    entry.port = port;
+    this.connections.set(port, entry);
+    if (layer === 'WindowOverlay') {
+      this.owner = port;
+      for (const surface of this.surfaces.values()) port.postMessage({ surfaceUpdate: surface });
+    } else if (this.snapshot !== null) port.postMessage({ snapshot: this.snapshot });
+  }
+
+  listen(port: MessagePort, name: string, enabled: boolean) {
+    const entry = this.connections.get(port);
+    if (!entry || !validName(name)) return;
+    if (!enabled) entry.names.delete(name);
+    else if (entry.names.size < 128) entry.names.add(name);
+  }
+
+  ready(port: MessagePort) {
+    const entry = this.connections.get(port);
+    if (!entry || entry.ready) return;
+    entry.ready = true;
+    const now = performance.now();
+    for (const { event, expires } of entry.queue)
+      if (expires > now && entry.names.has(event.name)) port.postMessage({ layerEvent: event });
+    entry.queue.length = 0;
+  }
+
+  emit(port: MessagePort, request: { id: number; name: string; json: string; target?: LayerTarget }) {
+    const source = this.connections.get(port);
+    if (!source || !Number.isSafeInteger(request.id)) return;
+    const { id, name, json, target } = request;
+    let accepted = 0;
+    if (validName(name) && typeof json === 'string' && json.length <= 65536) {
+      const event = { name, json, source: { surface: source.surface, layer: source.layer } };
+      const now = performance.now();
+      for (const dest of this.destinations) {
+        // Resolve chat IDs here. Neither the route nor other chat IDs enter the scene.
+        if (!matches(source, dest, target)) continue;
+        if (dest.ready) {
+          if (!dest.names.has(name)) continue;
+          dest.port!.postMessage({ layerEvent: event });
+        } else {
+          while (dest.queue.length && dest.queue[0].expires <= now) dest.queue.shift();
+          if (dest.queue.length >= MAX_PENDING) continue;
+          dest.queue.push({ event, expires: now + LIFETIME_MS });
+        }
+        accepted++;
+      }
+    }
+    port.postMessage({ emitted: id, accepted });
+  }
+
+  publish(port: MessagePort, snapshot: unknown) {
+    if (port !== this.owner || typeof snapshot !== 'string' || snapshot.length > 65536 || this.snapshot === snapshot) return;
+    this.snapshot = snapshot;
+    for (const view of this.connections.keys()) if (view !== port) view.postMessage({ snapshot });
+  }
+
+  disconnect(port: MessagePort) {
+    const entry = this.connections.get(port);
+    if (!entry) return;
+    this.connections.delete(port);
+    entry.port = undefined;
+    entry.ready = false;
+    entry.names.clear();
+    entry.queue.length = 0;
+    if (this.owner !== port) return;
+    this.owner = undefined;
+    this.snapshot = null;
+    for (const dest of this.destinations) dest.queue.length = 0;
+    for (const view of this.connections.keys()) view.postMessage({ snapshot: null });
+  }
+}

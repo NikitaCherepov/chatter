@@ -58,10 +58,12 @@ export async function compileEffect(source: string) {
     });
     const output = Object.values(result.metafile.outputs)[0];
     if (output.imports.length) throw Error('effects.tsx: React and hooks are provided globally. Use static imports from three, gsap or framer-motion.');
-    const layers = ['Background', 'Foreground', 'WindowOverlay', 'SettingsOverlay'].filter(name =>
-      output.exports.includes(name) || (name === 'Foreground' && output.exports.includes('default')));
-    if (!layers.length) throw Error('effects.tsx: export default function Effect(), Background, Foreground, WindowOverlay or SettingsOverlay.');
-    return { code: result.outputFiles[0].text, layers, libraries: [...libraries] };
+    const runtime = output.exports.includes('Runtime');
+    const layers = ['Background', 'ContentOverlay', 'Foreground', 'WindowOverlay', 'SettingsOverlay'].filter(name =>
+      output.exports.includes(name) || (name === 'Foreground' && output.exports.includes('default'))
+        || (name === 'WindowOverlay' && runtime));
+    if (!layers.length) throw Error('effects.tsx: export default function Effect(), Background, ContentOverlay, Foreground, WindowOverlay or SettingsOverlay.');
+    return { code: result.outputFiles[0].text, layers, libraries: [...libraries], runtime };
   } catch (error) {
     const diagnostic = (error as BuildFailure).errors?.[0];
     if (!diagnostic) throw error;

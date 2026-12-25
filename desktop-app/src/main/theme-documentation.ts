@@ -57,24 +57,26 @@ Add a top-level field to theme.json, for example "fonts": {"Night Type": "assets
 
 Prefer the built-in layers above for simple effects. For custom drawing or motion tied to a message, explain that the theme includes executable code. Add effects.tsx beside theme.json (up to 256 KiB). Never put source in JSON. Theme cards indicate that code is present. It runs automatically when previewing or applying the theme with visual effects enabled.
 
-Export Background for drawing behind the chat, Foreground (or default) for drawing on top. Each is an independent transparent frame per chat pane. Export WindowOverlay for one shared decoration across the native workspace in each window, even in a split layout. Use React, SVG, Canvas or WebGL. Static imports are limited to 'three', 'gsap' and 'framer-motion'. These ship with Desktop and load only when imported. No npm installation, remote resources, shell SDK, message text, parent DOM, input contents or tools. Keep text and controls clear. React and the following functions are globals.
+Export Background for drawing behind the chat, Foreground (or default) for drawing on top. Each is an independent transparent frame per chat pane. Export WindowOverlay for one shared decoration across the native workspace in each window, even in a split layout. Use React, SVG, Canvas or WebGL. Static imports are limited to 'three', 'gsap' and 'framer-motion'. These ship with Desktop and load only when imported. No npm installation, remote resources, shell SDK, message text, parent DOM or input contents. Keep text and controls clear. React and the following functions are globals.
 
-- useAnchors(kind?) returns visible {id,kind,rect,contentRect,hasBackground,seed}. Rects have x,y,width,height in CSS pixels from the top left of the layer. The two conversation layers are clipped to their wallpaper. Headers can have negative coordinates there. Draw header ornaments in WindowOverlay.
+- useAnchors(kind?) returns visible {id,kind,rect,contentRect,hasBackground,seed}. Rects have x,y,width,height in CSS pixels from the top left of the layer. Conversation layers are clipped to the chat. Draw header ornaments in WindowOverlay.
+- Export ContentOverlay for decoration attached to scrolling messages. Use the same viewport coordinates as Foreground. The browser handles scrolling between draws. Use Foreground for stationary controls such as the composer. For coordination across layers see docs/native-effects.md.
 - id is a temporary React key. Use seed for deterministic variations per saved message, including after scrolling or reopening. Temporary outgoing rows may get a new seed on server acknowledgement. Do not retain offscreen messages. For a solid or translucent bubble use rect. For a transparent message prefer contentRect (approximate union of rendered content, falls back to rect for complex layouts). hasBackground describes the element's own background color/image.
 - Chat kinds include message-user, message-assistant, message-streaming, avatar, message-name, message-image, reasoning, work-log, tool-call, chat-header, header-title, model-select, context-usage, cache-track, cache-fill, messages-panel, composer-panel, composer and send-button.
 - Use WindowOverlay to draw on model-select (anchor.expanded follows its menu), context-usage, cache-track and cache-fill in the header. Hidden controls and a zero-width fill have no anchor.
 - WindowOverlay has sidebar, sidebar-title, new-chat, chat-search, folder, chat-item, tools-panel, tool-button, chat-header, header-title, settings, settings-header, settings-nav and settings-item. Check anchor.active for the selected chat, open tool or current settings item and anchor.expanded for folders and panels. No names or chat IDs are exposed. Scroll or resize can remove anchors. Dialogs cover this layer. Message events and useScroll are per conversation only.
 - Export SettingsOverlay to decorate the settings dialog and its surroundings after it opens. The layer spans the app window. Use useAnchors('settings')[0]?.rect for the dialog bounds. Anchor rects, cursor and usePointer events share the layer's top-left origin. Other anchors include settings-header, settings-title, settings-nav, settings-group, settings-item (active for the selected item) and settings-content. No values, labels or field contents. Leave room for the title, close button and assistant on the left. Drawing passes clicks through. Allow for narrow margins on small windows.
 - usePointer(e => {...}) reports type down/up/click/move/leave, x, y, button, vx and vy (CSS px/s). For click-only ripples check e.type === 'click' && e.button === 0. e.anchor on a press or click identifies the nearest supported part. useScroll(({top,delta}) => {...}) reports conversation scroll in CSS pixels. Call hooks at component top level.
+- For interactive designs see useInteraction, navigation and optional useThemeTools in docs/native-effects.md. With Runtime, use emit(name, payload, {chatId}) and useEvent for one-off commands in the calling chat. Ordinary decorations pass input through by default.
 - useMessageEvents(({type,role,anchor,duration,delay}) => {...}) reports visible events. Check type. A streamed reply can emit streamStart once on its first visible text (duration and delay are zero), then complete when saved. Other new messages emit arrival. Old history never replays. Times are milliseconds.
 - useArrival(({type,role,anchor,progress}) => {...}) draws only for arrival and complete, from the end of the delay through progress 1. Release temporary objects at 1. See docs/native-effects.md.
 - useCursor() returns {x,y} or null. useScene() subscribes to the whole scene. getScene() reads once. Fields are width, height, palette, mode, intensity (0..1), cursor, anchors, visible and reducedMotion.
-- useFrame((scene, dt) => { ... }) runs while visible. dt is seconds. For animation draw into a ref here instead of setting React state on every frame. Respect reducedMotion (draw a still frame) and intensity. The effects switch disables both layers.
+- useFrame((scene, dt) => { ... }) runs while visible. dt is seconds. For animation draw into a ref here instead of setting React state on every frame. Respect reducedMotion (draw a still frame) and intensity. The effects switch disables all layers.
 - For local images list paths in theme.json, e.g. "effectAssets":["assets/leaf.png"], then use asset("assets/leaf.png") as an image source. PNG, JPEG, WebP or GIF only.
 
 Example with a dot beside each visible user message. The dot grows near the pointer.
 
-    export default function Dew() {
+    export function ContentOverlay() {
       const cursor = useCursor();
       const messages = useAnchors('message-user');
       return <svg width="100%" height="100%">{messages.map(({id,rect}) => {
@@ -264,7 +266,78 @@ Optional mask types pixels, dissolve, ink, scan, image. Set image for an image m
 
 ## Drawing with effects.tsx
 
-Export Background and/or Foreground per chat, WindowOverlay once for the whole native workspace below dialogs, or SettingsOverlay across the window while settings are open. Each layer gets its own canvas or SVG, isolated document and module state. Minimize GPU work in split panes. Keep the rendering resolution bounded, reuse textures and dispose resources on unmount. Drawing hooks stop while hidden. Under reduced motion render a still image, without pointer, scroll or arrival events.
+Choose the simplest drawing surface that fits the design. Background and Foreground stay in the chat viewport. ContentOverlay scrolls with the history. WindowOverlay covers the workspace below dialogs. SettingsOverlay covers the window while settings are open. Each layer gets an isolated document and module state. Keep rendering resolution bounded, reuse textures and dispose resources on unmount. Drawing hooks stop while hidden. Under reduced motion render a still image.
+
+## Coordinates and attachment
+
+Local hooks use CSS pixels from the top left of the viewport, including in ContentOverlay. Use scene.width and scene.height for drawing, even in a long history. Chatter handles scene.scrollTop automatically. Keep only the visible anchors. Attach DOM, SVG or a small canvas to an anchor or its id. x and y are fractions of the anchor width and height, default 0. Set content to follow contentRect. Children unmount when the anchor leaves view, so keep simulation state in their parent.
+
+    export function ContentOverlay() {
+      return useAnchors('message-user').map(a =>
+        <Attached key={a.id} anchor={a} x={1} y={0.5}>
+          <div style={{marginLeft:4,width:6,height:6,borderRadius:6,background:'#69a58a'}}/>
+        </Attached>);
+    }
+
+## Optional shared state within one window
+
+For coordinated views export a Runtime React component. It mounts once in the WindowOverlay frame, including when no WindowOverlay component is exported. Keep persistent logic in Runtime and return null. useWorld() subscribes to visible anchors across panes and settings in window CSS pixels. getWorld() reads once. Each anchor has a surface number matching the local scene.surface. IDs and surfaces are temporary. Track disappearance and re-entry. toWindow(p) and toLocal(p) project points or rects using scene.origin. <Attached point={p}> accepts a window point directly in any layer.
+
+Publish compact JSON on state changes from Runtime (up to 65536 characters). Each view receives the latest snapshot via useShared() or getShared(), initially null. Newly opened views pick it up too. Keep animation ticks local. State ends with the controller and stays within the current window and theme.
+
+    export function Runtime() {
+      const active = useWorld().some(a => a.kind === 'settings');
+      React.useEffect(() => { publish({active}); }, [active]);
+      return null;
+    }
+    export function WindowOverlay() {
+      const state = useShared();
+      return state?.active ? null : <div style={{height:2,background:'#69a58a'}}/>;
+    }
+
+## Events between layers
+
+Export Runtime to enable the global emit and useEvent functions. Use publish for state a new view should receive. Use events for individual actions, including repeated identical payloads.
+
+- useEvent(name, (payload, source) => { ... }) subscribes for the lifetime of the component. Put it in the root of the receiving layer. source contains the sender's temporary surface and layer. Pass source as the third argument of emit to reply to that layer.
+- emit(name, payload) routes from the controller to other layers in the window, or from a layer back to the controller. Runtime and WindowOverlay share one frame.
+- emit(name, payload, {chatId, layer}) routes only to that chat's layer. Use the chatId supplied by execute. Omit layer to reach all subscribed layers in that chat. A target can also specify surface or layer alone. All specified fields must match. A closed chat, a different window or an unknown destination never falls back to the focused chat.
+- await emit(...) returns the number of layers that accepted the event for delivery or startup buffering. Zero means no delivery. Acceptance does not guarantee completion of an animation. Handlers run in order of receipt. Schedule sequential animations in the receiving layer if needed.
+- A mounted layer buffers up to 64 events during startup for up to 10 seconds. Closing or switching the chat discards the queue. No replay to newly opened panels. Use short names (1–128 characters), up to 128 distinct subscriptions per layer and compact JSON (up to 65536 characters). At most 64 sends can be pending per sender. Keep frame updates local.
+
+    // Inside a tool definition in Runtime
+    async execute(args, {chatId}) {
+      const count = await emit('highlight', args, {chatId, layer:'Foreground'});
+      return {accepted: count > 0};
+    }
+
+    // Inside Foreground
+    useEvent('highlight', (args, source) => {
+      startHighlight(args);
+      emit('highlight.started', null, source);
+    });
+
+## Pointer interaction and navigation
+
+Use useInteraction(ref, handler) on a small DOM or SVG element, or useInteraction(() => rect, handler) for canvas drawings. Return a local {x,y,width,height} in viewport CSS pixels or null while absent. Chatter handles scrolling. Each layer supports up to 64 targets, each up to 512 by 512 CSS pixels. Keep these areas clear of text and controls. Native buttons and inputs take priority. Wheel scrolling passes through.
+
+The handler receives {type,x,y,dx,dy}. Track enter and leave for hover. On down remember your starting position. During drag, dx and dy are total CSS pixel offsets from down. Release on up or cancel. A short press produces click after up. Use refs for transient movement.
+
+    export function Foreground() {
+      const ref = React.useRef(null);
+      useInteraction(ref, e => {
+        if (e.type === 'click') openSettings();
+      });
+      return <div ref={ref} style={{position:'absolute',right:24,top:32}}>⚙</div>;
+    }
+
+From a click handler in an applied main-window theme call openSettings(sectionId?), openLibrary() or openConversation() once. Preview and detached windows support local interactions only. These functions request native navigation. They do not read settings or issue commands.
+
+## Optional custom tools
+
+When the user requests bot interaction, register one array via global useThemeTools in Runtime. Explain the tools and their effects. Each definition has name, description, parameters (JSON object schema) and execute(args, {chatId,signal}). Return small JSON, respect cancellation and finish within 30 seconds. The calling chat supplies chatId. Use it as a routing option for chat-specific events. Tools are account-wide and only available from the active main window while visible with effects enabled. Preview and detached frames never register tools. Events stay within the theme and cannot start a bot response.
+
+## Other layer examples
 
     export function SettingsOverlay() {
       const box = useAnchors('settings')[0]?.rect;

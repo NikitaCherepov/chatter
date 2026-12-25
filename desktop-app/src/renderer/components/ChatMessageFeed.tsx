@@ -76,7 +76,7 @@ export function ChatMessageFeed({
   return (
     <>
       <div className={s.messageViewport}>
-      <ChatVideoWallpaper />
+      <ChatVideoWallpaper chatId={chatId} />
       <ChatMessagesScroll
         ref={messagesScrollRef}
         className={s.messages}
@@ -88,6 +88,7 @@ export function ChatMessageFeed({
         positionScope={`${api.API_BASE}:${user?.id ?? ''}`}
         ready={historyReady}
       >
+        <div data-effect-content="" aria-hidden="true" inert />
         {loadingMessages && (
           <div className={s.loadingRow}><Loader inline>{t('chat.messages.loading')}</Loader></div>
         )}

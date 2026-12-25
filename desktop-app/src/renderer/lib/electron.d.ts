@@ -28,6 +28,7 @@ declare global {
       releasePickedAttachments: (id: string) => Promise<void>;
       interactiveCreate: (input: InteractiveInput) => Promise<string>;
       syncNativeWidgets: (scope: string | null) => Promise<void>;
+      setEffectTools: (token: string, scope: string | null) => Promise<void>;
       publishNativeWidgetSpeech: (scope: string, value: import('../../main/native-widget-windows').NativeWidgetSpeechContext | null) => Promise<void>;
       onNativeWidgetSpeech: (callback: (event: import('../../main/native-widget-windows').NativeWidgetSpeechUpdate) => void) => () => void;
       publishNativeWidgetResource: (event: import('../../main/runtime-services-types').RuntimeResourceEvent) => Promise<void>;

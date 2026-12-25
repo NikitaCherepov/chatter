@@ -1,16 +1,33 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
 import type { AppearanceProfile } from '../lib/appearance-schema';
 import { localAppearance } from '../lib/appearance-service';
 import { readThemeEffectsPreferences, subscribeThemeEffects } from '../lib/theme-effects-preferences';
 import { observeEffectScene, type Scene, type EffectOverlay } from '../lib/native-effect-scene';
+import { effectRuntime } from '../lib/native-effect-runtime';
+import { connectEffectTools, effectNavigation, NativeEffectActions } from '../lib/native-effect-actions';
+import { effectInteraction } from '../lib/native-effect-interaction';
+import { useChatWindow } from '../lib/chat-window-context';
 import { setAppearancePreviewError } from '../lib/appearance-runtime';
 import { formatAppearanceDiagnostic } from '../lib/appearance-validation';
 import s from './VideoWallpaper.module.scss';
 
-type Props = { profile: AppearanceProfile; mode: 'light' | 'dark'; overlay?: EffectOverlay };
-type Program = { code: string; libraries: string[]; layers: string[]; images: Record<string, Blob> };
-// Share the compilation and blobs, never the running code or chat geometry.
+type Props = { profile: AppearanceProfile; mode: 'light' | 'dark'; overlay?: EffectOverlay; chatId?: number };
+type Channel = {
+  port: MessagePort;
+  interaction?: ReturnType<typeof effectInteraction>;
+  tools?: ReturnType<typeof connectEffectTools>;
+};
+type Program = { code: string; libraries: string[]; layers: string[]; runtime?: boolean; images: Record<string, Blob> };
+type Prepared = {
+  profile: AppearanceProfile;
+  program?: Program;
+  content?: Element | null;
+  runtime?: ReturnType<typeof effectRuntime>;
+};
+let nextSurface = 0;
+// Compiled code and assets can be reused even across detached windows.
 const preparations = new WeakMap<AppearanceProfile, Promise<Program>>();
 async function prepare(profile: AppearanceProfile): Promise<Program> {
   const result = await localAppearance('compile-effect', { source: profile.effectSource });
@@ -25,21 +42,42 @@ async function prepare(profile: AppearanceProfile): Promise<Program> {
 }
 export function NativeEffectLayer(props: Props) {
   const prefs = useSyncExternalStore(subscribeThemeEffects, readThemeEffectsPreferences);
+  const detached = useChatWindow() !== window;
+  const actions = useContext(NativeEffectActions);
   if (!prefs.effectsEnabled || !prefs.intensity) return null;
-  return <EffectHost {...props} intensity={prefs.intensity} />;
+  const scope = detached ? 'detached' : actions?.scope ?? 'preview';
+  // ChatMessagesScroll replaces its content slot when the pane changes chat.
+  // Retire that slot, its surface ID and queued events together.
+  return <EffectHost key={scope + ':' + (props.chatId ?? '')} {...props}
+    actions={detached ? null : actions} detached={detached} intensity={prefs.intensity} />;
 }
 
-function EffectHost({ profile, mode, overlay, intensity }: Props & { intensity: number }) {
-  const [prepared, setPrepared] = useState<{ profile: AppearanceProfile; program?: Program }>();
+function EffectHost({ profile, mode, overlay, chatId, intensity, detached, actions }: Props & {
+  intensity: number; detached: boolean; actions: React.ContextType<typeof NativeEffectActions>;
+}) {
+  const [prepared, setPrepared] = useState<Prepared>();
   // Unmount the previous frames when a preset or a live draft changes.
   const program = prepared?.profile === profile ? prepared.program : undefined;
+  const runtime = program && prepared?.runtime;
   const marker = useRef<HTMLDivElement>(null);
-  const channels = useRef(new Map<HTMLIFrameElement, MessagePort>());
-  const scene = useRef<Scene>({ cursor: null, anchors: [], width: 0, height: 0, visible: false,
+  const channels = useRef(new Map<HTMLIFrameElement, Channel>());
+  const [surface] = useState(() => ++nextSurface);
+  const scene = useRef<Scene>({ surface, origin: { x: 0, y: 0 }, scrollTop: 0, cursor: null, anchors: [], width: 0, height: 0, visible: false,
     intensity, mode, palette: profile[mode], reducedMotion: false });
   function update(patch: Partial<Scene>) {
     Object.assign(scene.current, patch);
-    for (const port of channels.current.values()) port.postMessage(patch);
+    if (patch.anchors || patch.visible !== undefined) runtime?.update(scene.current, overlay);
+    for (const { port, interaction } of channels.current.values()) {
+      if (patch.visible === false) interaction?.reset();
+      port.postMessage(patch);
+    }
+  }
+  function disconnect({ port, interaction, tools }: Channel) {
+    port.onmessage = null;
+    interaction?.dispose();
+    tools?.dispose();
+    runtime?.disconnect(port);
+    port.close();
   }
   function fail(message: string) {
     setPrepared({ profile });
@@ -50,42 +88,79 @@ function EffectHost({ profile, mode, overlay, intensity }: Props & { intensity: 
     let live = true;
     const ready = preparations.get(profile) ?? prepare(profile);
     preparations.set(profile, ready);
-    ready.then(program => { if (live) setPrepared({ profile, program }); }, error => {
+    ready.then(program => {
+      if (!live || !marker.current) return;
+      const content = !overlay && program.layers.includes('ContentOverlay')
+        ? marker.current.parentElement?.querySelector('[data-effect-content]') : null;
+      setPrepared({ profile, program, content,
+        runtime: program.runtime ? effectRuntime(marker.current.ownerDocument, program) : undefined });
+    }, error => {
       preparations.delete(profile);
       if (live) fail(error.diagnostics?.length ? formatAppearanceDiagnostic(error.diagnostics[0]) : error.message);
     });
     return () => { live = false; };
-  }, [profile]);
+  }, [profile, overlay]);
+  const layers = program?.layers.filter(layer => overlay ? layer === overlay :
+    layer === 'Background' || layer === 'Foreground' || layer === 'ContentOverlay') ?? [];
+  const observing = !!runtime || layers.length > 0;
+  // Reserve destinations before the frames load.
+  useLayoutEffect(() => runtime?.mount(surface, layers, chatId), [runtime, surface, overlay, chatId]);
   useEffect(() => { update({ mode, palette: profile[mode], intensity }); }, [profile, mode, intensity]);
-  useEffect(() => {
-    if (!program || !marker.current) return;
+  useLayoutEffect(() => {
+    if (!observing || !marker.current) return;
     const stop = observeEffectScene(marker.current.parentElement!, update, event => {
-      for (const port of channels.current.values()) port.postMessage({ event });
+      for (const { port } of channels.current.values()) port.postMessage({ event });
     }, overlay);
     return () => {
       stop();
-      channels.current.forEach(port => port.close());
+      runtime?.remove(surface);
+      channels.current.forEach(disconnect);
       channels.current.clear();
+      Object.assign(scene.current, { visible: false, anchors: [], cursor: null });
     };
-  }, [program, overlay]);
-  if (!program) return null;
-  const layers = program.layers.filter(layer => overlay ? layer === overlay : layer === 'Background' || layer === 'Foreground');
-  if (!layers.length) return null;
+  }, [program, overlay, observing, surface]);
+  function connect(frame: HTMLIFrameElement, layer: string) {
+    if (!program) return;
+    const previous = channels.current.get(frame);
+    if (previous) disconnect(previous);
+    const { port1, port2 } = new MessageChannel();
+    const channel: Channel = { port: port1 };
+    channels.current.set(frame, channel);
+    const tools = !!runtime && layer === 'WindowOverlay' && !!actions;
+    port1.onmessage = ({ data }) => {
+      if (typeof data === 'string') fail('effects.tsx · ' + data.slice(0, 500));
+      else if (data?.ready) {
+        if (layer === 'SettingsOverlay') frame.dataset.ready = '';
+        runtime?.ready(port1);
+      } else if (data?.listen) runtime?.listen(port1, data.listen, data.enabled);
+      else if (data?.emit) runtime?.emit(port1, data.emit);
+      else if (data?.snapshot !== undefined) runtime?.publish(port1, data.snapshot);
+      else if (data?.zone) {
+        channel.interaction ??= effectInteraction(frame, scene.current, port1);
+        channel.interaction.update(data.zone);
+      } else if (data?.navigate && actions && channel.interaction?.consumeClick()) {
+        const action = effectNavigation(data.navigate);
+        if (action) actions.handle(action);
+      } else if (tools && data?.registration) {
+        channel.tools ??= connectEffectTools(port1, actions.scope);
+        channel.tools.register(data.registration);
+      } else if (data?.toolResult) channel.tools?.complete(data.toolResult);
+    };
+    const { code, libraries, images } = program;
+    frame.contentWindow?.postMessage({ layer, runtime: !!runtime, tools, code, libraries, images, initial: scene.current }, '*', [port2]);
+    runtime?.connect(port1, surface, layer);
+  }
   return <>
-    <div ref={marker} hidden data-decoration-wallpaper />
-    {layers.map(layer => (
-      <iframe key={layer} className={s.layer} data-effect-layer={layer} aria-hidden="true" inert tabIndex={-1}
-        sandbox="allow-scripts" referrerPolicy="no-referrer" src="chatter-effect://layer/"
-        onLoad={({ currentTarget: frame }) => {
-          channels.current.get(frame)?.close();
-          const { port1, port2 } = new MessageChannel();
-          channels.current.set(frame, port1);
-          port1.onmessage = ({ data }) => {
-            if (typeof data === 'string') fail('effects.tsx · ' + data.slice(0, 500));
-            else if (data?.ready && layer === 'SettingsOverlay') frame.dataset.ready = '';
-          };
-          frame.contentWindow?.postMessage({ layer, code: program.code, libraries: program.libraries, images: program.images, initial: scene.current }, '*', [port2]);
-        }} />
-    ))}
+    <div ref={marker} hidden data-decoration-wallpaper={observing ? '' : undefined} />
+    {layers.map(layer => {
+      const element = (
+        <iframe key={layer} className={s.layer} data-effect-layer={layer} aria-hidden="true" inert tabIndex={-1}
+          name={detached ? 'chatter-detached-effect' : undefined}
+          sandbox="allow-scripts" referrerPolicy="no-referrer" src="chatter-effect://layer/"
+          onLoad={event => connect(event.currentTarget, layer)} />
+      );
+      if (layer !== 'ContentOverlay') return element;
+      return prepared?.content ? createPortal(element, prepared.content, layer) : null;
+    })}
   </>;
 }

@@ -84,7 +84,8 @@ function DemoChat() {
       </header>
       <div className={s.messageViewport}>
         <ChatVideoWallpaper />
-        <div className={s.messages}><div className={s.messagesContent}>
+        <div data-chat-messages className={s.messages}><div className={s.messagesContent}>
+          <div data-effect-content="" aria-hidden="true" inert />
           {row(-1, demoChat.question, true)}
           {row(-2, demoChat.reply + ' [View plan](https://example.com/plan)')}
           {sent && row(-4, sent, true)}

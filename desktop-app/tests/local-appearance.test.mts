@@ -37,6 +37,10 @@ try {
   const fx = await compileEffect("import * as THREE from 'three'; import gsap from 'gsap'; import {motion} from 'framer-motion'; export function Background(){ return <motion.div>{gsap.version + THREE.REVISION}</motion.div> }");
   assert.deepEqual(fx.libraries.sort(), ['framer-motion', 'gsap', 'three']);
   assert.deepEqual(fx.layers, ['Background']);
+  assert.equal(fx.runtime, false);
+  const layered = await compileEffect('export function ContentOverlay(){} export function Runtime(){}');
+  assert.equal(layered.runtime, true);
+  assert.deepEqual(layered.layers, ['ContentOverlay', 'WindowOverlay']);
   await assert.rejects(compileEffect("import './local'; export default () => null"), /imports/);
   await assert.rejects(compileEffect('export default () => <svg>'), /effects\.tsx:1:/);
   await assert.rejects(compileEffect("import 'other'; export function Background(){}"), /imports/);

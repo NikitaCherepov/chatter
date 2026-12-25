@@ -1,7 +1,10 @@
 import * as React from 'react';
 import { createRoot } from 'react-dom/client';
 import { loadNamedLibraries, themeLibrary } from './theme-libraries';
-import type { Scene, EffectEvent } from '../renderer/lib/native-effect-scene';
+import type { Scene, EffectEvent, Point, Anchor } from '../renderer/lib/native-effect-scene';
+import type { LayerEvent, LayerTarget, Surface } from '../renderer/lib/native-effect-runtime';
+import type { Interaction } from '../renderer/lib/native-effect-interaction';
+import { effectTools } from './effect-tools';
 
 // Runs only in the opaque-origin effect frame. The parent owns the scene.
 const observers = new Set<() => void>();
@@ -20,6 +23,116 @@ function useAnchors(kind?: string) {
 }
 function useCursor() {
   return React.useSyncExternalStore(subscribe, () => scene.cursor);
+}
+
+function translate<T extends Point>(p: T, origin: Point, sign = 1): T {
+  return { ...p, x: p.x + sign * origin.x, y: p.y + sign * origin.y };
+}
+const toWindow = (p: Point) => translate(p, scene.origin);
+const toLocal = (p: Point) => translate(p, scene.origin, -1);
+
+// Keep the full document transparent. Only the viewport-sized subtree draws.
+// React commits its offset and the new local anchors together. In between commits
+// Chromium scrolls the previous drawing along with the messages.
+function ContentView({ children }: React.PropsWithChildren) {
+  const top = React.useSyncExternalStore(subscribe, () => scene.scrollTop);
+  const height = React.useSyncExternalStore(subscribe, () => scene.height);
+  return <div style={{ position: 'absolute', top, width: '100%', height }}>{children}</div>;
+}
+
+function Attached({ anchor, point, x = 0, y = 0, content = false, children }: React.PropsWithChildren<{
+  anchor?: number | Anchor; point?: Point; x?: number; y?: number; content?: boolean;
+}>) {
+  const id = typeof anchor === 'number' ? anchor : anchor?.id;
+  const origin = React.useSyncExternalStore(subscribe, () => scene.origin);
+  const target = useAnchors().find(a => a.id === id);
+  const r = content ? target?.contentRect : target?.rect;
+  const p = r ? { x: r.x + r.width * x, y: r.y + r.height * y } : point && translate(point, origin, -1);
+  if (!p) return null;
+  return <div style={{ position: 'absolute', left: p.x, top: p.y }}>{children}</div>;
+}
+
+let shared: unknown = null;
+const useShared = () => React.useSyncExternalStore(subscribe, () => shared);
+
+// Messages share the scene's ordered port but never become React snapshots.
+function layerEvents(port: MessagePort) {
+  type Listener = (payload: unknown, source: LayerEvent['source']) => void;
+  const subscriptions = new Map<string, Set<Listener>>();
+  const pending = new Map<number, (accepted: number) => void>();
+  let sequence = 0;
+  function useEvent(name: string, handler: Listener) {
+    const ref = React.useRef(handler);
+    ref.current = handler;
+    React.useLayoutEffect(() => {
+      const receive: Listener = (payload, source) => ref.current(payload, source);
+      const group = subscriptions.get(name) ?? new Set<Listener>();
+      if (!group.size) {
+        subscriptions.set(name, group);
+        port.postMessage({ listen: name, enabled: true });
+      }
+      group.add(receive);
+      return () => {
+        group.delete(receive);
+        if (!group.size) {
+          subscriptions.delete(name);
+          port.postMessage({ listen: name, enabled: false });
+        }
+      };
+    }, [name]);
+  }
+  function emit(name: string, payload: unknown = null, target?: LayerTarget) {
+    const json = JSON.stringify(payload);
+    if (!name || name.length > 128 || !json || json.length > 65536) throw Error('Invalid event name or payload');
+    if (pending.size >= 64) return Promise.resolve(0);
+    const id = ++sequence;
+    port.postMessage({ emit: { id, name, json, target } });
+    return new Promise<number>(resolve => pending.set(id, resolve));
+  }
+  Object.assign(window, { useEvent, emit });
+  return ({ layerEvent, emitted, accepted }: { layerEvent?: LayerEvent; emitted?: number; accepted: number }) => {
+    if (layerEvent) {
+      const group = subscriptions.get(layerEvent.name);
+      if (!group) return;
+      const payload = JSON.parse(layerEvent.json);
+      for (const receive of group) receive(payload, layerEvent.source);
+    } else if (emitted) {
+      pending.get(emitted)?.(accepted);
+      pending.delete(emitted);
+    }
+  };
+}
+
+// Allocated only in the single workspace frame of themes exporting Runtime.
+function controller(port: MessagePort) {
+  const surfaces = new Map<number, Surface>();
+  let previous: string | undefined;
+  let world: (Anchor & { surface: number })[] = [];
+  const getWorld = () => world;
+  const useWorld = () => React.useSyncExternalStore(subscribe, getWorld);
+  function publish(value: unknown) {
+    const snapshot = JSON.stringify(value);
+    if (!snapshot || snapshot.length > 65536) throw Error('publish expects up to 65536 JSON characters');
+    if (snapshot === previous) return;
+    previous = snapshot;
+    shared = JSON.parse(snapshot);
+    port.postMessage({ snapshot });
+    for (const notify of observers) notify();
+  }
+  Object.assign(window, { getWorld, useWorld, publish });
+  return (update?: Surface, removed?: number) => {
+    if (update) surfaces.set(update.surface, update);
+    if (removed !== undefined) surfaces.delete(removed);
+    const byId = new Map<number, typeof world[number]>();
+    for (const { anchors, origin, surface, kind } of surfaces.values()) {
+      for (const a of anchors) {
+        // Prefer the dedicated layer when two observers see the same header.
+        if (byId.has(a.id) && (kind === 'chat' || (kind === 'WindowOverlay' && a.kind.startsWith('settings')))) continue;
+        byId.set(a.id, { ...a, surface, rect: translate(a.rect, origin), contentRect: translate(a.contentRect, origin) });
+      }
+    }
+    world = [...byId.values()];
+  };
 }
 function useFrame(draw: (scene: Scene, dt: number) => void) {
   const ref = React.useRef(draw);
@@ -47,6 +160,48 @@ function useSignal<K extends EffectEvent['kind']>(kind: K, handler: (event: Sign
 const usePointer = (handler: (event: Signal<'pointer'>) => void) => useSignal('pointer', handler);
 const useScroll = (handler: (event: Signal<'scroll'>) => void) => useSignal('scroll', handler);
 const useMessageEvents = (handler: (event: Signal<'message'>) => void) => useSignal('message', handler);
+
+function interactions(port: MessagePort, content: boolean) {
+  const handlers = new Map<number, (event: Interaction) => void>();
+  let sequence = 0;
+  type Rect = Point & { width: number; height: number };
+  function useInteraction(target: React.RefObject<Element | null> | (() => Rect | null), handler: (event: Interaction) => void) {
+    const [id] = React.useState(() => ++sequence);
+    const last = React.useRef<Rect | null>(null);
+    const latest = React.useRef(handler);
+    latest.current = handler;
+    React.useLayoutEffect(() => {
+      handlers.set(id, event => latest.current(event));
+      return () => {
+        handlers.delete(id);
+        last.current = null;
+        port.postMessage({ zone: { id } });
+      };
+    }, [id]);
+    // Measure after draws on the existing clock. Static objects send no repeated updates.
+    function measure() {
+      const manual = typeof target === 'function';
+      const box = manual ? target() : target.current?.getBoundingClientRect();
+      const prev = last.current;
+      if (!box || !box.width || !box.height) {
+        if (prev) port.postMessage({ zone: { id } });
+        last.current = null;
+        return;
+      }
+      const { x, width, height } = box;
+      const y = box.y + (manual && content ? scene.scrollTop : 0);
+      if (prev && prev.x === x && prev.y === y && prev.width === width && prev.height === height) return;
+      last.current = { x, y, width, height };
+      port.postMessage({ zone: { id, ...last.current } });
+    }
+    React.useLayoutEffect(measure);
+    useFrame(measure);
+  }
+  const navigate = (type: string, sectionId?: string) => port.postMessage({ navigate: { type, sectionId } });
+  Object.assign(window, { useInteraction, openSettings: (section?: string) => navigate('openSettings', section),
+    openLibrary: () => navigate('openLibrary'), openConversation: () => navigate('openConversation') });
+  return (event: Interaction) => handlers.get(event.id)?.(event);
+}
 
 // Keep only active entrances. Share the frame clock and follow the bubble during scroll.
 function useArrival(draw: (event: Signal<'message'> & { progress: number }) => void) {
@@ -89,22 +244,33 @@ function requestFrame() {
 }
 
 window.addEventListener('message', async event => {
-  if (event.source !== parent || !event.ports[0]) return;
+  // A detached chat is a React portal. Its owning renderer sends the port.
+  const owner = window.name === 'chatter-detached-effect' ? parent.opener : parent;
+  if (!owner || event.source !== owner || !event.ports[0]) return;
   const port = event.ports[0];
   const report = (error: unknown) => port.postMessage(String(error).slice(0, 500));
   window.addEventListener('error', e => report(e.error || e.message));
   window.addEventListener('unhandledrejection', e => report(e.reason));
-  const { code, layer, initial, images, libraries = [] } = event.data;
+  const { code, layer, initial, images, libraries = [], runtime, tools } = event.data;
+  const updateWorld = runtime && layer === 'WindowOverlay' ? controller(port) : undefined;
+  const receiveEvent = runtime ? layerEvents(port) : undefined;
+  const toolCall = updateWorld ? effectTools(port, tools) : undefined;
+  const interact = interactions(port, layer === 'ContentOverlay');
   const assets = Object.fromEntries(Object.entries(images as Record<string, Blob>).map(([k, v]) => [k, URL.createObjectURL(v)]));
   Object.assign(window, { React, useScene, useAnchors, useCursor, useFrame, usePointer, useScroll, useMessageEvents, useArrival, getScene: () => scene,
-    asset: (file: string) => assets[file] });
+    Attached, toWindow, toLocal, useShared, getShared: () => shared, asset: (file: string) => assets[file] });
   scene = initial;
   port.onmessage = ({ data }) => {
+    if (data.layerEvent || data.emitted) return receiveEvent?.(data);
+    if (data.interaction) return interact(data.interaction);
+    if (data.toolCall) return void toolCall?.(data.toolCall);
     if (data.event) {
       for (const receive of listeners) receive(data.event);
       return;
     }
-    scene = { ...scene, ...data };
+    if (data.surfaceUpdate || data.surfaceRemoved !== undefined) updateWorld?.(data.surfaceUpdate, data.surfaceRemoved);
+    else if (data.snapshot !== undefined) shared = JSON.parse(data.snapshot);
+    else scene = { ...scene, ...data };
     if (!scene.visible) {
       cancelAnimationFrame(frame);
       frame = last = 0;
@@ -122,14 +288,16 @@ window.addEventListener('message', async event => {
       })) });
     }
     const mod = await import(/* @vite-ignore */ url);
-    const Effect = mod[layer] ?? mod.default;
-    // The iframe load event precedes library imports and the first React commit.
-    function SettingsDecoration() {
+    const Effect = mod[layer] ?? (layer === 'Foreground' ? mod.default : null);
+    const Runtime = updateWorld && mod.Runtime;
+    // Child layout effects subscribe before the parent signals readiness.
+    function Mounted({ children }: React.PropsWithChildren) {
       React.useLayoutEffect(() => { port.postMessage({ ready: true }); }, []);
-      return <Effect />;
+      return children;
     }
     createRoot(document.getElementById('root')!, { onUncaughtError: report }).render(
-      layer === 'SettingsOverlay' ? <SettingsDecoration /> : <Effect />
+      <Mounted>{layer === 'ContentOverlay' ? <ContentView><Effect /></ContentView> :
+        <>{Runtime && <Runtime />}{Effect && <Effect />}</>}</Mounted>
     );
   } catch (error) {
     report(error);

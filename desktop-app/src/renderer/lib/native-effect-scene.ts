@@ -1,10 +1,11 @@
 import type { Palette } from './appearance-schema';
 
-type Point = { x: number; y: number };
+export type Point = { x: number; y: number };
 type Rect = Point & { width: number; height: number };
-type Anchor = { id: number; kind: string; rect: Rect; contentRect: Rect; hasBackground: boolean; seed: number;
+export type Anchor = { id: number; kind: string; rect: Rect; contentRect: Rect; hasBackground: boolean; seed: number;
   active?: boolean; expanded?: boolean };
 export type Scene = {
+  surface: number; origin: Point; scrollTop: number;
   width: number; height: number; mode: 'light' | 'dark'; palette: Palette;
   cursor: Point | null; anchors: Anchor[]; visible: boolean; intensity: number; reducedMotion: boolean;
 };
@@ -52,6 +53,10 @@ function messageContent(el: Element, box: DOMRect) {
   if (right > left) return { x: left - box.left, y: top - box.top, width: right - left, height: bottom - top };
 }
 
+// The same header can be seen by both the workspace and a chat observer.
+const ids = new WeakMap<Element, number>();
+let seq = 0;
+
 // One observer per surface. The window layer never measures message contents.
 export function observeEffectScene(host: HTMLElement, send: (patch: Partial<Scene>) => void, emit: (event: EffectEvent) => void, overlay?: EffectOverlay) {
   const windowLayer = !!overlay;
@@ -61,9 +66,9 @@ export function observeEffectScene(host: HTMLElement, send: (patch: Partial<Scen
   const viewport = windowLayer ? null : host.querySelector<HTMLElement>('[data-chat-messages]');
   const win = host.ownerDocument.defaultView!;
   const reduced = win.matchMedia('(prefers-reduced-motion: reduce)');
-  const ids = new WeakMap<Element, number>();
+  const content = viewport?.querySelector<HTMLElement>('[data-effect-content]:not(:empty)');
   const contents = new WeakMap<Element, Rect | undefined>();
-  let seq = 0, raf = 0, dirty = true, rescan = true, intersecting = false;
+  let raf = 0, dirty = true, rescan = true, intersecting = false;
   let elements = new Set<Element>(), pointer: Point | null = null;
   let visible = false, windowVisible = true, scrollTop = viewport?.scrollTop ?? 0;
   let lastMove = 0, lastPoint: Point | null = null;
@@ -127,7 +132,8 @@ export function observeEffectScene(host: HTMLElement, send: (patch: Partial<Scen
         }
         anchors.push(measure(el, box, r));
       }
-      Object.assign(patch, { width: box.width, height: box.height, anchors, reducedMotion: reduced.matches });
+      Object.assign(patch, { width: box.width, height: box.height, anchors, reducedMotion: reduced.matches,
+        origin: { x: box.left, y: box.top }, scrollTop: viewport?.scrollTop ?? 0 });
     }
     send(patch);
     const top = viewport?.scrollTop ?? 0;
@@ -181,10 +187,20 @@ export function observeEffectScene(host: HTMLElement, send: (patch: Partial<Scen
     emit({ kind: 'message', type, role, duration, delay, anchor: measure(target, box, r) });
   }
   const resize = new ResizeObserver(entries => {
+    if (content && viewport) {
+      // Extend across the gutters without changing the scrollable range.
+      const style = win.getComputedStyle(viewport);
+      content.style.left = '-' + style.paddingLeft;
+      content.style.top = '-' + style.paddingTop;
+      content.style.right = '-' + style.paddingRight;
+      content.style.bottom = '-' + style.paddingBottom;
+    }
     for (const { target } of entries) contents.delete(target);
     geometry();
   });
   resize.observe(host);
+  if (viewport) resize.observe(viewport);
+  if (pane !== host) resize.observe(pane);
   const changes = new MutationObserver(records => {
     let changed = false;
     for (const record of records) {
@@ -209,7 +225,7 @@ export function observeEffectScene(host: HTMLElement, send: (patch: Partial<Scen
   changes.observe(pane, { childList: true, characterData: !windowLayer, subtree: true, attributes: true,
     attributeFilter: windowLayer
       ? ['data-appearance-part', 'data-appearance-active', 'data-effect-expanded', 'data-tools-panel-open', 'hidden', 'inert', 'data-held', 'data-settling']
-      : ['data-appearance-part', 'data-message-avatar', 'data-message-id'] });
+      : ['data-appearance-part', 'data-message-avatar', 'data-message-id', 'data-settling', 'data-held'] });
   const visibilityObserver = new IntersectionObserver(([entry]) => { intersecting = entry.isIntersecting; visibility(); });
   visibilityObserver.observe(host);
   const unsubscribe = win.electronAPI?.onWindowVisibility?.(value => { windowVisible = value; visibility(); });
@@ -220,6 +236,9 @@ export function observeEffectScene(host: HTMLElement, send: (patch: Partial<Scen
   function scroll(event: Event) {
     if (!windowLayer || (event.target as Element).matches('[data-effect-clip], [data-chat-windows], [data-appearance-part="tools-panel"]')) geometry();
   }
+  // An outer workspace scroll moves a pane without resizing it.
+  const workspace = host.closest('[data-chat-windows]');
+  workspace?.addEventListener('scroll', geometry);
   if (!windowLayer) host.addEventListener(MESSAGE_EFFECT, message);
   host.addEventListener('scroll', scroll, true);
   host.addEventListener('pointermove', move);
@@ -228,6 +247,7 @@ export function observeEffectScene(host: HTMLElement, send: (patch: Partial<Scen
   return () => {
     win.cancelAnimationFrame(raf);
     resize.disconnect();
+    workspace?.removeEventListener('scroll', geometry);
     changes.disconnect();
     visibilityObserver.disconnect();
     unsubscribe?.();

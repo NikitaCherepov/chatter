@@ -1955,6 +1955,15 @@
   flex-direction: column;
   gap: calc(24px * var(--appearance-density, 1));
   min-height: 100%;
+
+  > [data-effect-content]:empty { display: none; }
+  &:has(> [data-effect-content]:not(:empty)) { position: relative; }
+  > [data-effect-content] {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    pointer-events: none;
+  }
 }
 
 .loadingRow {
