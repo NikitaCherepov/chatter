@@ -7,15 +7,16 @@ test('only the addressed active peer can receive and answer, including duplicate
   const broker = new ExtensionChannels();
   const replies: any[] = [];
   const theme = broker.attach('theme', () => 'account', (v: unknown) => replies.push(v));
-  function receiver(scope: string) {
+  function receiver(scope: string, instanceId: string) {
     const received: any[] = [];
-    const peer = broker.attach('widget', () => scope, (v: unknown) => received.push(v));
+    const peer = broker.attach('widget', () => scope, (v: unknown) => received.push(v),
+      { projectId: 'scene', instanceId, name: 'Scene' });
     peer.receive({ type: 'subscribe', channel: 'scene', id: 'key', events: [{ name: 'enter' }] });
     return { ...peer, received };
   }
-  const a = receiver('account'), b = receiver('account'), other = receiver('another');
+  const a = receiver('account', 'one'), b = receiver('account', 'two'), other = receiver('another', 'other');
   theme.receive({ type: 'list', id: 'list' });
-  assert.deepEqual(replies.pop().result.map((item: any) => item.peer), [a.id, b.id]);
+  assert.deepEqual(replies.pop().result.map((item: any) => [item.peer, item.widget.instanceId]), [[a.id, 'one'], [b.id, 'two']]);
   const send = { type: 'emit', id: 'send', channel: 'scene', event: 'enter', payload: { x: 1 } };
   theme.receive(send);
   assert.equal(replies.pop().error, 'channel_ambiguous');

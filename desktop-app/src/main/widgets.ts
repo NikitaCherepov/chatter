@@ -599,6 +599,7 @@ For a d20 indicator, use useDice() from @chatter/ui for enabled/value/status/rol
 
 For a speech indicator, read useSpeech().status and useSpeechLevel(messageId?) from @chatter/ui. Desktop, taskbar and tray widgets follow the current conversation in the main Chatter window. Render a resting state for null, including with a system voice that provides no audio samples. A silent sample can be zero. Pause, resume and stop are available in the main Chatter window. See [chat SDK](docs/chat-sdk.md).
 
+A visible installed widget is identifiable by name, projectId and instanceId. To publish optional public JSON or local rectangles to a native theme, use useProperties and useRegions from @chatter/ui (docs/channels.md).
 For direct events between widgets, shells and native themes, use useChannel and channels from @chatter/ui. See [channels](docs/channels.md).
 To expose an action to the main chat, use useThemeTools. See [custom tools](docs/custom-tools.md). Place an existing native tool in the widget with ToolViewport. See [native tool surfaces](docs/tool-surfaces.md). For widget-local sound or music, use useThemeAudio with project assets and the app's shared effect preferences. See [effects and audio](docs/effects.md).
 

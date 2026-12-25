@@ -336,7 +336,16 @@ Publish compact JSON on state changes from Runtime (up to 65536 characters). Eac
 In Runtime, pass a current getWorld() anchor to ui.transform(anchor, {x:15,y:-30,rotation:12,scale:1.05,origin:'top-left'}). This sets an absolute visual offset from layout. Use ui.release(anchor) to restore the bubble. Aim relative to the original position, since subsequent rect and contentRect reflect motion. The virtual row stays in place. Only visible message-user and message-assistant bubbles are eligible. Editing, streaming, leaving the scene, reduced motion and unloading release the pose. Use useInteraction on a small handle for dragging, and release on cancellation too.
 Offsets are CSS pixels up to ±160, rotation ±25 degrees, scale 0.8–1.15, origin center (default), top-left, top-right, bottom-left or bottom-right. Motion may be limited at scroll edges.
 
-Visible widget anchors expose a temporary peer matching channels.list(). In Runtime use useChannel and channels.emit for direct events and acknowledgements across extensions. See docs/channels.md. Within one theme keep using publish and layer events.
+## Widgets, regions and public properties
+
+Visible installed widgets in this window appear in getWorld() and useWorld() even without a registered channel. A 'widget' anchor has name (display only), projectId (local project, shared by copies), instanceId (one installed copy), peer (temporary address) and optional properties. Re-importing a project with an occupied ID can change projectId. For independently distributed extensions agree on a channel name and event schema.
+A 'widget-region' anchor has the same widget identity and peer, its own regionId, rect and optional properties. Match by kind before filtering on identity. Region IDs are local to one widget. world.regions(widget, regionId?) returns current visible matches for that peer. The usual world.at/near/intersect/nearest work with 'widget-region'. Region rects are already in window CSS pixels in Runtime. These bounds describe geometry only.
+
+    const tank = getWorld().find(a => a.kind === 'widget' && a.projectId === 'aquarium');
+    const water = tank && world.regions(tank, 'water')[0];
+    if (water?.properties?.liquid) drawRipple(water.rect);
+
+Read snapshots again when the layout or properties change. In Runtime use useChannel and channels.emit for events across extensions. Match peer with channels.list() to check support. Other windows can expose channels without providing geometry here. See docs/channels.md for publishing regions. Within one theme keep using publish and layer events.
 
 ## Finding places and navigating
 

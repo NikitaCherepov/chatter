@@ -12,6 +12,7 @@ import { captureDesktopRequestScope, onRuntimeResourceUpdate, resolveImageUrl } 
 import { useWidgetEffectsBridge } from "../lib/use-theme-effects";
 import { createWidgetNativeTools } from "../lib/widget-native-tools";
 import type { ThemeNotificationAction } from '../../main/theme-notifications-types';
+import { mountWidgetScene } from '../lib/widget-scene';
 import { createWidgetEnvironment, observeWidgetContentSize } from "../lib/widget-dom-environment";
 
 const libraries: Record<string, () => Promise<any>> = {
@@ -145,6 +146,7 @@ export function EmbeddedWidget(props: {
     let environment: ReturnType<typeof createWidgetEnvironment> | undefined,
       unsubscribe: (() => void) | undefined,
       unsubscribeVisibility: (() => void) | undefined;
+    let widgetScene: ReturnType<typeof mountWidgetScene> | undefined;
     let nativeTools: ReturnType<typeof createWidgetNativeTools> | undefined;
     let hostVisible = true;
     const handlers = new Map<string, Set<(...args: any[]) => void>>();
@@ -251,6 +253,7 @@ export function EmbeddedWidget(props: {
         return;
       }
       if (prepared.channelPeer) {
+        if (prepared.widget) widgetScene = mountWidgetScene(element, prepared.widget);
         element.dataset.effectPeer = prepared.channelPeer;
         element.ownerDocument.dispatchEvent(new Event('chatter-widget-layout'));
       }
@@ -304,7 +307,8 @@ export function EmbeddedWidget(props: {
       const bridge = {
         contextBridge: {
           exposeInMainWorld: (name: string, api: unknown) => {
-            environment!.window[name] = name === 'chatter' ? { ...api as object, ...mediaApi } : api;
+            environment!.window[name] = name === 'chatter' ? { ...api as object, ...mediaApi,
+              publishWidgetField: widgetScene?.publish } : api;
           },
         },
         ipcRenderer: {
@@ -414,6 +418,7 @@ export function EmbeddedWidget(props: {
       unsubscribeResources();
       unsubscribeSpeech?.();
       nativeTools?.dispose();
+      widgetScene?.dispose();
       if (element.dataset.effectPeer) {
         delete element.dataset.effectPeer;
         element.ownerDocument.dispatchEvent(new Event('chatter-widget-layout'));

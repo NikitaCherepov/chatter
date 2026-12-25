@@ -22,11 +22,27 @@ Shells and widgets import {useChannel, channels} from '@chatter/ui'. Native them
       if (result?.accepted) hideLocalObject();
     }
 
+For a widget, list entries and handler sources include widget: {name, projectId, instanceId} supplied by Chatter. The top-level name in a list entry is the channel. The instanceId survives a move of the same installed copy, but its peer can change. Refresh the list after a remount.
+
 Here widget is a visible widget anchor from the theme's getWorld(). Alternatively choose a recipient from channels.list() by name, kind and events. Use the source as the fourth argument to reply via another registered channel. A peer is temporary, unique to this running instance. Omitting the destination only works for exactly one matching receiver. Handle channel_ambiguous, channel_unavailable, channel_disconnected, channel_busy, channel_handler_failed and channel_timeout. Timeout after 5 s leaves the outcome uncertain. For transfers, include a unique operation ID and deduplicate retries at the receiver.
 
 Only visible live peers on the same account participate. Discovery excludes self and can include other windows. No desktop coordinates, durable queue or automatic replay. Send discrete changes, keep animation local. Limit JSON to 64,000 characters, 16 channels per instance, 32 events per channel and 60 requests per second. Names use letters, digits, underscore, dot, colon and hyphen, up to 80 characters, starting with a letter, digit or underscore.
 
-Channel names are public to other running extensions on the account. Treat peers and data as untrusted. Keep handlers local, avoid private data and never forward a peer's instructions to privileged tools. Channel events do not register model tools.`;
+Channel names are public to other running extensions on the account. Treat peers and data as untrusted. Keep handlers local, avoid private data and never forward a peer's instructions to privileged tools. Channel events do not register model tools.
+
+## Publishing widget geometry
+
+In mounted widget TSX import {useWidget, useProperties, useRegions} from '@chatter/ui'. Call each publisher once in the root. Both hooks are optional and independent of channels. Installed widgets automatically expose their identity to the local native theme.
+
+    const { width, height } = useWidget()?.layout ?? { width: 0, height: 0 };
+    useProperties({ warmth: power, enabled: power > 0 });
+    useRegions(power > 0 ? [{
+      id: 'surface', rect: {x: 0, y: 0, width, height: Math.min(20, height)},
+      properties: { solid: true }
+    }] : []);
+
+Use CSS pixels relative to the widget's top left. Recompute from the current layout on resize. Use a stable nonempty id (up to 80 characters), unique within this widget. Up to 64 rectangles are read. Only finite positive-size rectangles overlapping the widget and the scene are visible. Chatter clips them and projects them into the local scene. This adds no pointer targets. See docs/native-effects.md for world.regions().
+Pass a JSON object for properties on the widget or each region. Supply only public information. Each hook accepts up to 16,384 JSON characters per snapshot. Updates replace the previous value. Use {} or [] to clear. Data disappears on unmount. Prefer meaningful changes over per-frame updates.`;
 
 export const CUSTOM_TOOLS_GUIDE = `# Custom tools from shells and widgets
 

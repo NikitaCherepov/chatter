@@ -1431,6 +1431,8 @@ declare global {interface Window {chatter:ThemeAPI}}
 
 const appearanceUIDeclarations = `declare module '*.css';
 declare module '@chatter/ui' {
+  export type WidgetProperties=import('./runtime-sdk').WidgetProperties;
+  export type WidgetRegion=import('./runtime-sdk').WidgetRegion;
   export const useChannel:typeof import('./channels-sdk').useChannel;
   export const channels:typeof import('./channels-sdk').channels;
   export type ChannelSource=import('./channels-sdk').ChannelSource;

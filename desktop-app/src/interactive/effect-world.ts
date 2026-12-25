@@ -43,6 +43,11 @@ export function effectWorld(read: () => WorldAnchor[], subscribe: (fn: () => voi
   }
   const world = {
     find, waitFor,
+    regions(widget: WorldAnchor | undefined, regionId?: string) {
+      if (!widget?.peer || widget.kind !== 'widget') return [];
+      return read().filter(a => a.kind === 'widget-region' && a.peer === widget.peer
+        && (regionId === undefined || a.regionId === regionId));
+    },
     at: (x: number, y: number, key?: string) => read().filter(a => match(a, key) && distance(a.rect, x, y) === 0),
     near: (x: number, y: number, radius: number, key?: string) =>
       read().filter(a => match(a, key) && distance(a.rect, x, y) <= radius),

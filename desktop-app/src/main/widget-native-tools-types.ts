@@ -1,5 +1,8 @@
 import type { ThemeToolsState, ToolKind } from './tool-surfaces-types';
 
+export type WidgetIdentity = { projectId: string; instanceId: string; name: string };
+export type WidgetBinding = { scope: string } & (WidgetIdentity | { instanceId: string });
+
 export type WidgetNativeContext = {
   scopeId: string;
   viewId: string;

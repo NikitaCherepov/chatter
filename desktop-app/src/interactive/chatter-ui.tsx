@@ -1,7 +1,8 @@
 export * from './ui-components';
 export { MessageList } from './MessageList';
 export { VirtualList, type VirtualListProps } from './VirtualList';
-export {useRuntimeAction,useRuntimeResource,useTool,useToolResource,useToolCatalog,useClock,useWidget} from './runtime-sdk';
+export {useRuntimeAction,useRuntimeResource,useTool,useToolResource,useToolCatalog,useClock,useWidget,useProperties,useRegions} from './runtime-sdk';
+export type { WidgetProperties, WidgetRegion } from './runtime-sdk';
 export {useNotifications} from './notifications-sdk';
 export type {ThemeNotification,ThemeNotificationsState} from './notifications-sdk';
 export {useTools,useToolWindow,useToolViewport,ToolViewport} from './tool-surfaces-sdk';

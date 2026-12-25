@@ -9,6 +9,7 @@ import {
   type AppearanceProject,
 } from "./appearance-project";
 import { ThemeStorage } from "./theme-storage";
+import type { WidgetBinding } from './widget-native-tools-types';
 import type { WidgetNativeTools } from './widget-native-tools';
 import type { ThemeStorageRequest } from "./theme-storage-types";
 
@@ -156,12 +157,12 @@ export class EmbeddedWidgets {
     private preparePackages?: (project: AppearanceProject) => Promise<import('./appearance-packages').AppearancePackageBundle | undefined>,
     private watchOwner?: (owner: WebContents) => (() => void) | undefined,
   ) {}
-  async prepareAsync(owner: WebContents, project: AppearanceProject, storageId?: string, identity?: { scope: string; instanceId: string }, storage = this.storage) {
+  async prepareAsync(owner: WebContents, project: AppearanceProject, storageId?: string, identity?: WidgetBinding, storage = this.storage) {
     const packages = await this.preparePackages?.(project);
     if (owner.isDestroyed()) throw Error('widget_owner_unavailable');
     return this.prepare(owner, project, storageId, identity, storage, packages);
   }
-  prepare(owner: WebContents, project: AppearanceProject, storageId?: string, identity?: { scope: string; instanceId: string }, storage = this.storage, packages?: import('./appearance-packages').AppearancePackageBundle) {
+  prepare(owner: WebContents, project: AppearanceProject, storageId?: string, identity?: WidgetBinding, storage = this.storage, packages?: import('./appearance-packages').AppearancePackageBundle) {
     const built = buildEmbeddedWidget(project, packages);
     const { code, imports } = built;
     const token = randomUUID().replace(/-/g, "");
@@ -178,7 +179,7 @@ export class EmbeddedWidgets {
       storage,
     };
     this.entries.set(token, entry);
-    const channelPeer = nativeToken && identity
+    const connection = nativeToken && identity
       ? this.nativeTools?.attach(owner, nativeToken, this.visibility.get(owner) ?? true, identity, storage === this.storage)
       : undefined;
     if (storageId)
@@ -207,7 +208,7 @@ export class EmbeddedWidgets {
     }
     return {
       token,
-      nativeToken, channelPeer,
+      nativeToken, ...connection,
       url: `${EMBEDDED_WIDGET_SCHEME}://modules/${hash}.js`,
       assetBase: `${EMBEDDED_WIDGET_SCHEME}://${token}/`,
       hostVisible: this.visibility.get(owner) ?? true,

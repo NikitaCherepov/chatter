@@ -772,7 +772,8 @@ ipcMain.handle('widgets:prepare-dom', async (event, payload: any) => {
     throw Error('widget_not_found');
   const profile = snapshot.profiles.find(item => item.id === instance.projectId);
   if (!profile?.shell) throw Error('widget_shell_required');
-  return embeddedWidgets.prepareAsync(event.sender, { entry: profile.shell.entry, files: profile.shell.files, assets: profile.shell.assets }, storageId, { scope: payload.scope, instanceId: instance.id });
+  return embeddedWidgets.prepareAsync(event.sender, { entry: profile.shell.entry, files: profile.shell.files, assets: profile.shell.assets }, storageId,
+    { scope: payload.scope, instanceId: instance.id, projectId: profile.id, name: profile.name });
 });
 ipcMain.handle('theme-effects:storage', (event, scope: string, id: string, request: import('./theme-storage-types').ThemeStorageRequest) => {
   assertTrustedIpcSender(event);

@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 
 type Kind = 'widget' | 'theme' | 'shell';
-export type ChannelSource = { peer: string; kind: Kind };
+export type ChannelSource = { peer: string; kind: Kind; widget?: { projectId: string; instanceId: string; name: string } };
 export type ChannelSpec = { description?: string; parameters?: { type: 'object'; properties: Record<string, unknown>; required?: string[] } };
 export type ChannelInfo = ChannelSource & { name: string; events: (ChannelSpec & { name: string })[] };
 type Handlers = Record<string, (payload: any, source: ChannelSource & { signal: AbortSignal }) => unknown>;

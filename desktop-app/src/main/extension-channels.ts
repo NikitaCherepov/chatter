@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { boundedCustomToolJson } from './custom-tool-registration';
+import type { WidgetIdentity } from './widget-native-tools-types';
 
 type Kind = 'theme' | 'widget' | 'shell';
 type EventSpec = { name: string; description?: string; parameters?: Record<string, unknown> };
 type Subscription = { key: string; events: EventSpec[] };
 type Peer = {
-  id: string; kind: Kind; scope: () => string | undefined;
+  id: string; kind: Kind; widget?: WidgetIdentity; scope: () => string | undefined;
   send: (value: unknown) => void; channels: Map<string, Subscription>;
   since: number; count: number;
 };
@@ -20,8 +21,8 @@ export class ExtensionChannels {
   private peers = new Set<Peer>();
   private pending = new Map<string, Pending>();
 
-  attach(kind: Kind, scope: Peer['scope'], send: Peer['send']) {
-    const peer: Peer = { id: randomUUID(), kind, scope, send, channels: new Map(), since: 0, count: 0 };
+  attach(kind: Kind, scope: Peer['scope'], send: Peer['send'], widget?: WidgetIdentity) {
+    const peer: Peer = { id: randomUUID(), kind, widget, scope, send, channels: new Map(), since: 0, count: 0 };
     this.peers.add(peer);
     const suspend = () => {
       for (const [id, call] of this.pending)
@@ -83,7 +84,7 @@ export class ExtensionChannels {
       const list = [];
       for (const p of peers) for (const [name, sub] of p.channels) {
         if (channel && channel !== name) continue;
-        list.push({ name, peer: p.id, kind: p.kind, events: sub.events });
+        list.push({ name, peer: p.id, kind: p.kind, widget: p.widget, events: sub.events });
         if (list.length > 128) return reply('channel_list_too_large');
       }
       return boundedCustomToolJson(list) ? reply(undefined, list) : reply('channel_list_too_large');
@@ -103,7 +104,7 @@ export class ExtensionChannels {
       if (call) this.finish(callId, call, 'channel_timeout');
     }, 5000);
     this.pending.set(callId, { from: peer, to, scope, channel, request: id, timer });
-    to.send({ type: 'event', id: callId, key, event, payload: JSON.parse(JSON.stringify(msg.payload)), source: { peer: peer.id, kind: peer.kind } });
+    to.send({ type: 'event', id: callId, key, event, payload: JSON.parse(JSON.stringify(msg.payload)), source: { peer: peer.id, kind: peer.kind, widget: peer.widget } });
   }
 }
 export function offlineChannel(msg: any, send: Peer['send']) {

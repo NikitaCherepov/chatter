@@ -198,6 +198,33 @@ export function useWidget() {
   return useChatterState({ select: s => s.widget });
 }
 
+export type WidgetProperties = Record<string, unknown>;
+export type WidgetRegion = {
+  id: string;
+  rect: { x: number; y: number; width: number; height: number };
+  properties?: WidgetProperties;
+};
+
+// One publisher per field in the widget root. Stable JSON skips unchanged React renders.
+function useWidgetField(field: 'properties' | 'regions', value: WidgetProperties | WidgetRegion[]) {
+  const publish = (window as any).chatter?.publishWidgetField;
+  const json = publish && JSON.stringify(value);
+  React.useLayoutEffect(() => {
+    publish?.(field, json);
+  }, [publish, field, json]);
+  React.useLayoutEffect(() => () => publish?.(field, null), [publish, field]);
+}
+
+/** Public JSON for the visible widget. Keep private data out of this object. */
+export function useProperties(properties: WidgetProperties) {
+  useWidgetField('properties', properties);
+}
+
+/** Rectangles use widget-local CSS pixels. Keep id stable across updates. */
+export function useRegions(regions: WidgetRegion[]) {
+  useWidgetField('regions', regions);
+}
+
 /** The live catalog includes original descriptions and argument schemas. */
 export function useToolCatalog(options: RuntimeToolOptions = {}) {
   return useRuntimeResource<{

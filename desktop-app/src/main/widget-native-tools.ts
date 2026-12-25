@@ -4,7 +4,7 @@ import { BrowserWindow, type WebContents } from 'electron';
 import { parseToolPlacement, toolKind, type ThemeToolPlacement, type ToolKind } from './tool-surfaces-types';
 import { boundedCustomToolJson, parseCustomToolRegistration, type CustomToolRegistration, type CustomToolSource } from './custom-tool-registration';
 import type { ThemeToolHosts } from './theme-tool-hosts';
-import type { WidgetNativeCommand, WidgetNativeContext, WidgetNativeEvent } from './widget-native-tools-types';
+import type { WidgetBinding, WidgetNativeCommand, WidgetNativeContext, WidgetNativeEvent } from './widget-native-tools-types';
 
 export const WIDGET_TOOL_KEY = 'embedded-widget:';
 
@@ -36,13 +36,16 @@ export class WidgetNativeTools {
 
   constructor(private hosts: ThemeToolHosts, private channels?: ExtensionChannels) {}
 
-  attach(owner: WebContents, token: string, windowVisible: boolean, identity: { scope: string; instanceId: string }, published = true) {
+  attach(owner: WebContents, token: string, windowVisible: boolean, identity: WidgetBinding, published = true) {
+    // Share only the installed identity. The binding also contains the private account scope.
+    const widget = published && 'projectId' in identity
+      ? { projectId: identity.projectId, instanceId: identity.instanceId, name: identity.name } : undefined;
     const entry: Entry = { owner, token, windowVisible, published, revision: 0, placements: new Map(), accountScope: identity.scope, instanceId: identity.instanceId };
     this.entries.set(token, entry);
     if (published) entry.peer = this.channels?.attach(token.startsWith('effect:') ? 'theme' : 'widget',
       () => this.isVisible(entry) ? entry.accountScope : undefined,
-      value => this.emit(entry, 'appearance-shell:channel', value));
-    return entry.peer?.id;
+      value => this.emit(entry, 'appearance-shell:channel', value), widget);
+    return { channelPeer: entry.peer?.id, widget };
   }
 
   updateWindow(owner: WebContents, visible: boolean) {

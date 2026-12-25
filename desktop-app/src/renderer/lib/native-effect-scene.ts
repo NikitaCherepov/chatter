@@ -1,9 +1,12 @@
+import { appendWidgetRegions, WIDGET_SCENE_CHANGE } from './widget-scene';
+import type { WidgetIdentity } from '../../main/widget-native-tools-types';
 import { MessageTransforms } from './message-transforms';
 import type { Palette } from './appearance-schema';
 
 export type Point = { x: number; y: number };
 type Rect = Point & { width: number; height: number };
-export type Anchor = { id: number; kind: string; rect: Rect; contentRect: Rect; hasBackground: boolean; seed: number;
+export type Anchor = Partial<WidgetIdentity> & { regionId?: string; properties?: Record<string, unknown>;
+  id: number; kind: string; rect: Rect; contentRect: Rect; hasBackground: boolean; seed: number;
   peer?: string; target?: string; active?: boolean; expanded?: boolean };
 export type Scene = {
   surface: number; origin: Point; scrollTop: number;
@@ -85,7 +88,10 @@ export function observeEffectScene(host: HTMLElement, send: (patch: Partial<Scen
   // Floating widgets are portalled outside the workspace. Observe just their positioning nodes.
   const widgets = overlay === 'WindowOverlay' ? new MutationObserver(geometry) : undefined;
   function refreshWidgets() { rescan = true; geometry(); }
-  if (widgets) host.ownerDocument.addEventListener('chatter-widget-layout', refreshWidgets);
+  if (widgets) {
+    host.ownerDocument.addEventListener('chatter-widget-layout', refreshWidgets);
+    host.ownerDocument.addEventListener(WIDGET_SCENE_CHANGE, geometry);
+  }
   function measure(el: Element, box: DOMRect, r = el.getBoundingClientRect()): Anchor {
     const kind = el.getAttribute('data-appearance-part') ??
       (el.hasAttribute('data-message-avatar') ? 'avatar' : el === viewport ? 'messages-panel' :
@@ -165,6 +171,9 @@ export function observeEffectScene(host: HTMLElement, send: (patch: Partial<Scen
         const anchor = measure(el, box, r);
         if (!reduced.matches) messages?.track(anchor, el, bubbleKeys.get(el));
         anchors.push(anchor);
+        if (anchor.kind === 'widget') appendWidgetRegions(anchors, el, anchor, {
+          x: clip.left - box.left, y: clip.top - box.top, width: clip.width, height: clip.height,
+        }, () => ++seq);
       }
       messages?.end();
       Object.assign(patch, { width: box.width, height: box.height, anchors, reducedMotion: reduced.matches,
@@ -288,6 +297,7 @@ export function observeEffectScene(host: HTMLElement, send: (patch: Partial<Scen
     changes.disconnect();
     widgets?.disconnect();
     host.ownerDocument.removeEventListener('chatter-widget-layout', refreshWidgets);
+    host.ownerDocument.removeEventListener(WIDGET_SCENE_CHANGE, geometry);
     visibilityObserver.disconnect();
     unsubscribe?.();
     host.ownerDocument.removeEventListener('visibilitychange', visibility);

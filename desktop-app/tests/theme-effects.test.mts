@@ -77,6 +77,38 @@ test('a decoration captures its own gesture, never a native control or a drag as
   layer.dispose();
 });
 
+test('widget regions follow a scaled host, retain IDs and disappear with their publisher', () => {
+  const { mountWidgetScene, appendWidgetRegions } = require('../src/renderer/lib/widget-scene');
+  const element = { clientWidth: 100, clientHeight: 50, ownerDocument: new EventTarget() };
+  const host = mountWidgetScene(element, { projectId: 'example', instanceId: 'one', name: 'Example' });
+  let seq = 0;
+  const read = (x = 20) => {
+    const rect = { x, y: 10, width: 200, height: 100 };
+    const anchors: any[] = [{ kind: 'widget', peer: 'a', rect }];
+    appendWidgetRegions(anchors, element, anchors[0], rect, () => ++seq);
+    return anchors;
+  };
+  host.publish('properties', JSON.stringify({ projectId: 'custom', enabled: true }));
+  const region = { id: 'edge', rect: { x: -5, y: 5, width: 25, height: 10 } };
+  host.publish('regions', JSON.stringify([region, region, { id: 'broken' }]));
+  const first = read();
+  assert.equal(first.length, 2);
+  assert.equal(first[0].projectId, 'example');
+  assert.equal(first[0].properties.enabled, true);
+  assert.deepEqual(first[1].rect, { x: 20, y: 20, width: 40, height: 20 });
+  host.publish('regions', JSON.stringify([{ ...region, properties: { warm: true } }]));
+  const moved = read(50)[1];
+  assert.equal(moved.id, first[1].id);
+  assert.equal(moved.rect.x, 50);
+  assert.equal(moved.properties.warm, true);
+  host.publish('regions', '[]');
+  assert.equal(read().length, 1);
+  host.dispose();
+  host.publish('regions', JSON.stringify([region]));
+  assert.equal(read().length, 1);
+  assert.equal(read()[0].properties, undefined);
+});
+
 test('world resolves a known destination before it is on screen and waits for its requested view', async () => {
   const { effectWorld } = require('../src/interactive/effect-world');
   const { effectTargets, effectDestination } = require('../src/renderer/lib/native-effect-targets');
