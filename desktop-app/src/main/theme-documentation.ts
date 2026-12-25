@@ -5,6 +5,7 @@ import {THEME_ROOMS_GUIDE} from './theme-room-documentation';
 import {TOOL_SURFACES_GUIDE} from './theme-tool-surfaces-documentation';
 import {SETTINGS_INTEGRATION_GUIDES} from './theme-settings-integrations-documentation';
 import { APPEARANCE_LABEL_KEYS } from './appearance-shell-types';
+import { APPEARANCE_PROJECT_LIMITS, EFFECT_MODULES } from './appearance-project';
 
 // Handbook index and focused guides. API signatures live in chatter.d.ts.
 import { SETTINGS_OPERATIONS_GUIDE } from './theme-settings-request-documentation';
@@ -55,9 +56,9 @@ Add a top-level field to theme.json, for example "fonts": {"Night Type": "assets
 
 ## Custom native decorations with effects.tsx
 
-Prefer the built-in layers above for simple effects. For custom drawing or motion tied to a message, explain that the theme includes executable code. Add effects.tsx beside theme.json (up to 256 KiB). Never put source in JSON. Theme cards indicate that code is present. It runs automatically when previewing or applying the theme with visual effects enabled.
+Prefer the built-in layers above for simple effects. For custom drawing or motion tied to a message, explain that the theme includes executable code. Use effects.tsx beside theme.json as the entry point. Split complex effects into local components and helpers (docs/native-effects.md). Never embed source in theme.json. Theme cards indicate that code is present. It runs automatically when previewing or applying the theme with visual effects enabled.
 
-Export Background for drawing behind the chat, Foreground (or default) for drawing on top. Each is an independent transparent frame per chat pane. Export WindowOverlay for one shared decoration across the native workspace in each window, even in a split layout. Use React, SVG, Canvas or WebGL. Static imports are limited to 'three', 'gsap', 'framer-motion' and the shared subset of '@chatter/ui' in docs/shared-sdk.md. No npm installation, remote resources, unrestricted shell bridge, parent DOM or input contents. Keep text and controls clear. React and the following functions are globals.
+Export Background for drawing behind the chat, Foreground (or default) for drawing on top. Each is an independent transparent frame per chat pane. Export WindowOverlay for one shared decoration across the native workspace in each window, even in a split layout. Use React, SVG, Canvas or WebGL. Static imports support local modules, 'react', 'three', 'gsap', 'framer-motion' and the shared subset of '@chatter/ui' in docs/shared-sdk.md. No npm installation, remote resources, unrestricted shell bridge, parent DOM or input contents. Keep text and controls clear. React and the following functions are globals.
 
 - useAnchors(kind?) returns visible {id,kind,rect,contentRect,hasBackground,seed}. Rects have x,y,width,height in CSS pixels from the top left of the layer. Conversation layers are clipped to the chat. Draw header ornaments in WindowOverlay.
 - Export ContentOverlay for decoration attached to scrolling messages. Use the same viewport coordinates as Foreground. The browser handles scrolling between draws. Use Foreground for stationary controls such as the composer. For coordination across layers see docs/native-effects.md.
@@ -301,6 +302,26 @@ Outgoing messages use animations.userMessage or fall back to motion. An explicit
 Optional mask types pixels, dissolve, ink, scan, image. Set image for an image mask (alpha channel), size 3..96 px for pixels, direction bottom-up/top-down/left-right/right-left for a sweep. Optional particles use kind/image, color, count, size, speed, opacity, wind, motion gather/scatter and delay in ms.
 
 ## Drawing with effects.tsx
+
+Keep the public layer and runtime exports in effects.tsx. A single file still works.
+For larger themes use the same local imports as shells and widgets. Example with three files:
+
+    // effects.tsx
+    export { Background } from './layers/Sky';
+
+    // layers/Sky.tsx
+    import { sky } from '@/palette';
+    export function Background() { return <div style={{ position: 'absolute', inset: 0, background: sky }} />; }
+
+    // palette.ts
+    export const sky = 'linear-gradient(#142540, #347780)';
+
+Use static imports and re-exports with ./ or ../ inside the theme, or @/ from its root.
+Local .js, .jsx, .ts, .tsx and .json modules support extensionless paths and directory indexes.
+Only modules reachable from effects.tsx travel with the theme. Keep styles.css separate.
+The entry and all modules share one budget of ${APPEARANCE_PROJECT_LIMITS.files} files and ${APPEARANCE_PROJECT_LIMITS.sourceLength} source characters.
+Bundled imports: ${EFFECT_MODULES.join(', ')}. See docs/shared-sdk.md for the supported hooks.
+External npm packages and dynamic imports are unsupported.
 
 Choose the simplest drawing surface that fits the design. Background and Foreground stay in the chat viewport. ContentOverlay scrolls with the history. WindowOverlay covers the workspace below dialogs. SettingsOverlay covers the window while settings are open. Each layer gets an isolated document and module state. Keep rendering resolution bounded, reuse textures and dispose resources on unmount. Drawing hooks stop while hidden. Under reduced motion render a still image.
 

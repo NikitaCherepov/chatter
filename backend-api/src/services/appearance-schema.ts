@@ -1,5 +1,5 @@
 // Canonical appearance contract. Run scripts/sync-appearance.mjs after editing.
-import { isWallpaperVideoPath, parseAppearanceProject, APPEARANCE_PROJECT_LIMITS, APPEARANCE_PROJECT_MODULES, type AppearanceProject } from './appearance-project.js';
+import { EFFECT_ENTRY, EFFECT_MODULES, parseEffectProject, isWallpaperVideoPath, parseAppearanceProject, APPEARANCE_PROJECT_LIMITS, APPEARANCE_PROJECT_MODULES, type AppearanceProject } from './appearance-project.js';
 import { APPEARANCE_FONTS, compileAppearanceStyles } from './appearance-styles.js';
 import { APPEARANCE_ASSET_LIMITS, isAppearanceAssetPath, isAppearanceAssetURL } from './appearance-project.js';
 import { AppearanceDiagnostics, choice, color, fieldPath, fields, invalid, keys, record, scalar } from './appearance-fields.js';
@@ -65,6 +65,7 @@ export type AppearanceProfile = NativeEffects & {
   styles?: string;
   /** Optional isolated visual layer from effects.tsx. */
   effectSource?: string;
+  effectFiles?: Record<string, string>;
   effectAssets?: string[];
   /** Native font family -> relative asset on disk, content-addressed URL at runtime. */
   fonts?: Record<string, string>;
@@ -226,7 +227,7 @@ export function parseAppearanceProfile(value: unknown): AppearanceProfile {
   const v = keys(value, '', [
     'id', 'name', 'revision', 'light', 'dark', 'typography', 'geometry',
     ...backgroundKeys, 'effects', 'animations', 'artwork', 'motion', 'materials',
-    'shell', 'readme', 'styles', 'fonts', 'effectSource', 'effectAssets',
+    'shell', 'readme', 'styles', 'fonts', 'effectSource', 'effectFiles', 'effectAssets',
   ], issues);
   const id = issues.check(() => {
     const name = text(64)(v.id, 'id');
@@ -238,10 +239,9 @@ export function parseAppearanceProfile(value: unknown): AppearanceProfile {
     if (size === undefined || size > APPEARANCE_README_MAX_BYTES)
       invalid('readme', size ?? v.readme, `README.md up to ${APPEARANCE_README_MAX_BYTES} bytes`);
   });
-  if (v.effectSource !== undefined) issues.check(() => {
-    if (v.shell !== undefined || typeof v.effectSource !== 'string' || !v.effectSource.trim()
-      || new TextEncoder().encode(v.effectSource).byteLength > APPEARANCE_README_MAX_BYTES)
-      invalid('effectSource', typeof v.effectSource, 'effects.tsx for a native theme, up to 256 KiB');
+  if (v.effectSource !== undefined || v.effectFiles !== undefined) issues.check(() => {
+    if (v.shell !== undefined) invalid('effectSource', 'effects.tsx', 'a native theme without shell');
+    parseEffectProject(v.effectSource, v.effectFiles);
   });
   const background = issues.check(() => parseBackground(v.background, 'background', v.shell !== undefined));
   const override = (key: 'backgroundLight' | 'backgroundDark') => {
@@ -316,6 +316,7 @@ export function parseAppearanceProfile(value: unknown): AppearanceProfile {
     ...(v.readme !== undefined ? { readme: v.readme as string } : {}),
     ...(v.styles !== undefined ? { styles: v.styles as string } : {}),
     ...(v.effectSource !== undefined ? { effectSource: v.effectSource as string } : {}),
+    ...(v.effectFiles && Object.keys(v.effectFiles).length ? { effectFiles: { ...v.effectFiles as Record<string, string> } } : {}),
     ...(v.effectAssets !== undefined ? { effectAssets: v.effectAssets as string[] } : {}),
     ...(fonts && Object.keys(fonts).length ? { fonts } : {}),
     ...(shell ? { shell } : {}),
@@ -349,6 +350,10 @@ export function parseAppearanceSettings(value: unknown): AppearanceSettings {
   };
 }
 export const APPEARANCE_CAPABILITIES = {
+  nativeEffects: {
+    entry: EFFECT_ENTRY, limits: APPEARANCE_PROJECT_LIMITS, modules: EFFECT_MODULES,
+    description: 'Split effects.tsx into local JS, JSX, TS, TSX and JSON modules with static relative or @/ imports. Keep styles.css separate. See docs/native-effects.md.',
+  },
   shell: {
     project: {
       description: 'A shell is a file project with entry and files. On disk theme.json stores entry and the app discovers files; files is assembled internally. HTML entries end in .html; React entries use JS/TS/JSX/TSX. All files stay inside one theme. Relative imports support TSX, TS, JSX, JS, CSS (side effects) and JSON. Extra browser packages may be declared in package.json with exact versions; Chatter prepares them when downloads are allowed. The running shell has no package installation, disk or network access. See docs/packages.md.',

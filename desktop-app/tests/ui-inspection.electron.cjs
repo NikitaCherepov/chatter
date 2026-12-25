@@ -64,7 +64,10 @@ app.whenReady().then(async () => {
   const liveActions = []; owner.webContents.on('ipc-message', (_e, channel, value) => liveActions.push([channel, value]));
   let version = 'v1', inspectionContents;
   const themes = new LocalAppearanceStore(path.join(directory, 'themes'));
-  const native = { ...newAppearance('native-test'), effectSource: `
+  const draft = { ...newAppearance('native-test'), effectSource: "export * from './layers'", effectFiles: {
+    'layers/index.tsx': `
+    import React from 'react';
+    import { marker } from '@/colors';
     export function DesktopOverlay() { throw Error('desktop_should_not_run_during_inspection'); }
     export function SharedRuntime() {
       const [value,set,meta] = useThemeStorage('counter',0);
@@ -75,8 +78,12 @@ app.whenReady().then(async () => {
     }
     export function SettingsOverlay() {
       const anchor = useAnchors('settings')[0];
-      return anchor ? <div style={{position:'fixed',left:8,top:8,width:24,height:24,background:'#fa0000'}}/> : null;
-    }` };
+      return anchor ? <div style={{position:'fixed',left:8,top:8,width:24,height:24,background:marker}}/> : null;
+    }`,
+    'colors.ts': "export const marker = '#fa0000'",
+  } };
+  themes.writeDraft(draft);
+  const native = themes.importBundle(themes.exportBundle(draft.id, { allowDraft: true }));
   const manager = new UiInspections(async (host, scope, input, signal) => {
     const state = { ...thumbnailDemoState(profile, 'light'), canSend: true };
     const size = { width: input.width ?? 420, height: input.height ?? 300 };

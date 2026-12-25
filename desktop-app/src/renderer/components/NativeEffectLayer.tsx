@@ -38,7 +38,7 @@ let nextSurface = 0;
 // Compiled code and assets can be reused even across detached windows.
 const preparations = new WeakMap<AppearanceProfile, Promise<Program>>();
 async function prepare(profile: AppearanceProfile, request = localAppearance): Promise<Program> {
-  const result = await request('compile-effect', { source: profile.effectSource });
+  const result = await request('compile-effect', { source: profile.effectSource, files: profile.effectFiles });
   const images: Record<string, Blob> = {};
   for (const file of profile.effectAssets ?? []) {
     const url = profile.artwork?.[file];

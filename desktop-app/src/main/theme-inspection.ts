@@ -13,7 +13,7 @@ import { compileEffect, EFFECT_SCHEME, effectDocument } from './native-effect-fr
 export async function inspectTheme(store: LocalAppearanceStore, profile: AppearanceProfile, dark: boolean,
   size: { width: number; height: number }, signal: AbortSignal, entry: string): Promise<InspectionSurface> {
   if (signal.aborted) throw Error('ui_cancelled');
-  const program = profile.effectSource ? await compileEffect(profile.effectSource) : undefined;
+  const program = profile.effectSource ? await compileEffect(profile.effectSource, profile.effectFiles) : undefined;
   if (signal.aborted) throw Error('ui_cancelled');
   const options = widgetCaptureWindowOptions(size.width, size.height, path.join(__dirname, 'theme-inspection-preload.js'));
   options.webPreferences.partition = 'theme-preview-' + randomUUID();

@@ -206,12 +206,12 @@ const themeThumbnails = new ThemeThumbnailCache(path.join(app.getPath('userData'
 ipcMain.handle('themes:manage', async (event, payload: any) => {
   assertTrustedIpcSender(event);
   if (payload?.action === 'compile-effect') {
-    try { return await compileEffect(payload.source); }
+    try { return await compileEffect(payload.source, payload.files); }
     catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      const match = /^effects\.tsx:(\d+):(\d+) (.+)$/s.exec(message);
+      const match = /^([^:\n]+):(\d+):(\d+) (.+)$/s.exec(message);
       const diagnostic = match
-        ? { file: 'effects.tsx', line: Number(match[1]), column: Number(match[2]), message: match[3] }
+        ? { file: match[1], line: Number(match[2]), column: Number(match[3]), message: match[4] }
         : { file: 'effects.tsx', message };
       return { error: 'appearance_build_failed', diagnostics: [diagnostic] };
     }

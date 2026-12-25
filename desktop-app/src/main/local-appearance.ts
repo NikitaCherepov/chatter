@@ -39,7 +39,7 @@ import {
   type AppearanceProfile,
   type AppearanceSettings,
 } from './appearance-schema';
-import { rejectedShellDiagnostics, isAppearanceFilePath, APPEARANCE_PROJECT_LIMITS, APPEARANCE_ASSET_LIMITS, APPEARANCE_ASSET_MIME, isAppearanceAssetPath, isAppearanceAssetURL } from './appearance-project';
+import { EFFECT_ENTRY, isEffectModule, isLocalAppearanceImport, resolveAppearanceImport, rejectedShellDiagnostics, isAppearanceFilePath, APPEARANCE_PROJECT_LIMITS, APPEARANCE_ASSET_LIMITS, APPEARANCE_ASSET_MIME, isAppearanceAssetPath, isAppearanceAssetURL } from './appearance-project';
 
 export type AppearanceWorkspace = {
   directory: string;
@@ -370,7 +370,7 @@ export class LocalAppearanceStore {
       return {
         shell: Boolean(shell),
         name: typeof name === 'string' ? name.trim().slice(0, 80) || undefined : undefined,
-        ...(!shell && fs.existsSync(this.location(directory + '/effects.tsx')) && { hasEffectCode: true }),
+        ...(!shell && fs.existsSync(this.location(directory + '/' + EFFECT_ENTRY)) && { hasEffectCode: true }),
       };
     }
     catch { return undefined; } // Incomplete drafts must still be listed for repair.
@@ -402,6 +402,72 @@ export class LocalAppearanceStore {
       }
     };
     walk('');
+  }
+
+  private projectSources(directory: string) {
+    const files: Record<string, string> = {};
+    let sourceLength = 0;
+    const add = (name: string) => {
+      if (Object.keys(files).length >= APPEARANCE_PROJECT_LIMITS.files)
+        throw Object.assign(new Error('appearance_project_limit'), {
+          diagnostics: [
+            {
+              file: name,
+              line: 1,
+              column: 1,
+              message: `Theme project exceeds the limit of ${APPEARANCE_PROJECT_LIMITS.files} runtime files.`,
+            },
+          ],
+        });
+      files[name] = this.read(
+        directory + '/' + name,
+        APPEARANCE_PROJECT_LIMITS.sourceLength * 4,
+      );
+      sourceLength += files[name].length;
+      if (sourceLength > APPEARANCE_PROJECT_LIMITS.sourceLength)
+        throw Object.assign(new Error('appearance_project_limit'), {
+          diagnostics: [
+            {
+              file: name,
+              line: 1,
+              column: 1,
+              message: `Theme project exceeds the total limit of ${APPEARANCE_PROJECT_LIMITS.sourceLength} source characters.`,
+            },
+          ],
+        });
+    };
+    return { files, add };
+  }
+
+  private readEffectFiles(directory: string) {
+    const { files, add } = this.projectSources(directory);
+    add(EFFECT_ENTRY);
+    if (!/\b(?:import|from)\b/.test(files[EFFECT_ENTRY])) return files;
+    // An ordinary theme directory can contain unrelated files. Follow only
+    // static imports and re-exports, including type-only dependencies.
+    const available: Record<string, string> = {};
+    this.walkProject(directory, name => { if (isEffectModule(name)) available[name] = ''; });
+    if (Object.keys(available).length <= 1) return files;
+    const ts: typeof import('typescript') = require('typescript');
+    const project = { entry: EFFECT_ENTRY, files: available };
+    const pending = [EFFECT_ENTRY];
+    for (const name of pending) {
+      if (name.endsWith('.json')) continue;
+      const tree = ts.createSourceFile(name, files[name], ts.ScriptTarget.Latest);
+      for (const node of tree.statements) {
+        if ((!ts.isImportDeclaration(node) && !ts.isExportDeclaration(node)) ||
+          !node.moduleSpecifier || !ts.isStringLiteral(node.moduleSpecifier)) continue;
+        const request = node.moduleSpecifier.text;
+        if (!isLocalAppearanceImport(request)) continue;
+        let file: string;
+        try { file = resolveAppearanceImport(project, name, request); }
+        catch { continue; } // The compiler reports the exact importing file, line and column.
+        if (Object.hasOwn(files, file)) continue;
+        add(file);
+        pending.push(file);
+      }
+    }
+    return files;
   }
 
   draftTimes(): Record<string, number> {
@@ -437,15 +503,18 @@ export class LocalAppearanceStore {
     // README is a separate document on disk, carried in the profile only across app boundaries.
     const issues = new AppearanceDiagnostics();
     record(manifest, '');
-    for (const [key, source] of Object.entries({ readme: 'README.md', styles: 'styles.css', effectSource: 'effects.tsx', artwork: 'assets/' })) {
+    for (const [key, source] of Object.entries({ readme: 'README.md', styles: 'styles.css', effectSource: EFFECT_ENTRY, effectFiles: 'module files', artwork: 'assets/' })) {
       if (manifest[key] === undefined) continue;
       issues.check(() => invalid(key, key, 'a separate ' + source + ' outside theme.json'));
       delete manifest[key];
     }
     if (!manifest.shell && fs.existsSync(this.location(directory + '/styles.css')))
       manifest.styles = this.read(directory + '/styles.css', APPEARANCE_CSS_BYTES);
-    if (!manifest.shell && fs.existsSync(this.location(directory + '/effects.tsx')))
-      manifest.effectSource = this.read(directory + '/effects.tsx', APPEARANCE_README_MAX_BYTES);
+    if (!manifest.shell && fs.existsSync(this.location(directory + '/' + EFFECT_ENTRY))) {
+      const { [EFFECT_ENTRY]: entry, ...modules } = this.readEffectFiles(directory);
+      manifest.effectSource = entry;
+      if (Object.keys(modules).length) manifest.effectFiles = modules;
+    }
     if (fs.existsSync(this.location(directory + '/README.md')))
       manifest.readme = this.read(directory + '/README.md', APPEARANCE_README_MAX_BYTES);
     if (manifest.fonts !== undefined && !manifest.shell) {
@@ -513,9 +582,8 @@ export class LocalAppearanceStore {
       throw Error('appearance_invalid_archive');
     if (manifest.shell && typeof manifest.shell === 'object' && !Array.isArray(manifest.shell)) {
       const shell = keys(manifest.shell, 'shell', ['version', 'language', 'scope', 'entry'], issues);
-      const files: Record<string, string> = {};
+      const { files, add } = this.projectSources(directory);
       const assets:Record<string,string>={};let assetBytes=0;
-      let sourceLength = 0;
       this.walkProject(directory, name => {
         if (isAppearanceAssetPath(name)) {
           const stat=fs.statSync(this.location(directory+'/'+name));assetBytes+=stat.size;
@@ -527,33 +595,7 @@ export class LocalAppearanceStore {
           !name.endsWith('.d.ts') &&
           isAppearanceFilePath(name)
         ) {
-          if (Object.keys(files).length >= APPEARANCE_PROJECT_LIMITS.files)
-            throw Object.assign(new Error('appearance_project_limit'), {
-              diagnostics: [
-                {
-                  file: name,
-                  line: 1,
-                  column: 1,
-                  message: `Theme project exceeds the limit of ${APPEARANCE_PROJECT_LIMITS.files} runtime files.`,
-                },
-              ],
-            });
-          files[name] = this.read(
-            directory + '/' + name,
-            APPEARANCE_PROJECT_LIMITS.sourceLength * 4,
-          );
-          sourceLength += files[name].length;
-          if (sourceLength > APPEARANCE_PROJECT_LIMITS.sourceLength)
-            throw Object.assign(new Error('appearance_project_limit'), {
-              diagnostics: [
-                {
-                  file: name,
-                  line: 1,
-                  column: 1,
-                  message: `Theme project exceeds the total limit of ${APPEARANCE_PROJECT_LIMITS.sourceLength} source characters.`,
-                },
-              ],
-            });
+          add(name);
         }
       });
       manifest.shell = { ...shell, files, ...(Object.keys(assets).length?{assets}:{}) };
@@ -586,11 +628,12 @@ export class LocalAppearanceStore {
   }
   private writeProject(directory: string, value: AppearanceProfile) {
     const profile = parseAppearanceProfile(value);
-    const { readme, styles, effectSource, artwork: _artwork, ...manifest }: any = structuredClone(profile);
+    const { readme, styles, effectSource, effectFiles: _effectFiles, artwork: _artwork, ...manifest }: any = structuredClone(profile);
     this.ensureDirectory(directory);
     if (readme !== undefined) this.write(directory + '/README.md', readme);
     if (styles !== undefined) this.write(directory + '/styles.css', styles);
-    if (effectSource !== undefined) this.write(directory + '/effects.tsx', effectSource);
+    if (effectSource !== undefined) this.write(directory + '/' + EFFECT_ENTRY, effectSource);
+    for (const [file, source] of Object.entries(profile.effectFiles ?? {})) this.write(directory + '/' + file, source);
     if (profile.fonts) {
       this.ensureDirectory(directory + '/assets');
       for (const [family, url] of Object.entries(profile.fonts)) {
@@ -888,7 +931,8 @@ export class LocalAppearanceStore {
     const files = new Set(['theme.json', ...Object.keys(profile.shell?.files ?? {}), ...Object.keys(profile.shell?.assets ?? {})]);
     if (profile.readme !== undefined) files.add('README.md');
     if (profile.styles !== undefined) files.add('styles.css');
-    if (profile.effectSource !== undefined) files.add('effects.tsx');
+    if (profile.effectSource !== undefined) files.add(EFFECT_ENTRY);
+    for (const file of Object.keys(profile.effectFiles ?? {})) files.add(file);
     for (const url of Object.values(profile.fonts ?? {})) files.add('assets/' + new URL(url).pathname.slice(1));
     for (const bg of backgrounds(profile))
       if (bg.image.startsWith('chatter-theme:')) files.add('assets/' + new URL(bg.image).pathname.slice(1));

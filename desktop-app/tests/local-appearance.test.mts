@@ -42,7 +42,36 @@ try {
   assert.deepEqual(layered.libraries, []);
   assert.equal(layered.runtime, true);
   assert.deepEqual(layered.layers, ['ContentOverlay', 'WindowOverlay']);
-  await assert.rejects(compileEffect("import './local'; export default () => null"), /imports/);
+  await assert.rejects(compileEffect("import './local'; export default () => null"), /effects\.tsx:1:\d+ File not found/);
+  const modular = { ...styled, id: 'sky', effectSource: "export { Background } from './layers'", effectFiles: {
+    'layers/index.tsx': "import React from 'react'; import { x } from '@/math.js'; export function Background(){return <svg width={x}/>}",
+    'math.ts': "import data from './data.json'; export const x = data.x",
+    'data.json': '{"x":42}',
+  } };
+  cssStore.writeDraft(modular);
+  fs.writeFileSync(path.join(temporary, 'native-css/.drafts/sky/private.json'), '{}');
+  assert.deepEqual(cssStore.readDraft(modular.id), modular);
+  cssStore.save(cssStore.readDraft(modular.id), false);
+  fs.writeFileSync(path.join(temporary, 'native-css/.drafts/sky/data.json'), '{"x":24}');
+  assert.equal(cssStore.readDraft(modular.id).effectFiles['data.json'], '{"x":24}');
+  const skyZip = cssStore.exportBundle(modular.id, { server: { revision: 1 } });
+  assert.equal(unzipSync(skyZip)['private.json'], undefined);
+  const sky = cssStore.importBundle(skyZip);
+  assert.deepEqual(sky.effectFiles, modular.effectFiles);
+  assert.deepEqual((await compileEffect(sky.effectSource, sky.effectFiles)).layers, ['Background']);
+  for (const [source, error] of [
+    ["import '../../outside'", /escapes the project/], ["import 'other'", /imports/],
+    ["import('./other')", /imports/], ["export const broken = ;", /layers\/index\.tsx:1:/],
+  ] as const) {
+    await assert.rejects(compileEffect(sky.effectSource, { 'layers/index.tsx': source }), error);
+  }
+  const { parseEffectProject } = require('../src/main/appearance-project.ts');
+  const files = Object.fromEntries(Array.from({ length: 255 }, (_, i) => [i + '.ts', '']));
+  parseEffectProject('x'.repeat(1_500_000), files);
+  assert.throws(() => parseEffectProject('x', { ...files, 'extra.ts': '' }), /appearance_project_limit/);
+  assert.throws(() => parseEffectProject('x', { 'large.ts': 'x'.repeat(1_500_000) }), /appearance_project_limit/);
+  assert.throws(() => parseEffectProject('x', { 'Effects.tsx': 'y' }));
+  assert.throws(() => parseEffectProject('x', { '../file.ts': 'y' }));
   await assert.rejects(compileEffect('export default () => <svg>'), /effects\.tsx:1:/);
   await assert.rejects(compileEffect("import 'other'; export function Background(){}"), /imports/);
   const { appearanceImageResponse } = require('../src/main/local-appearance.ts');

@@ -159,7 +159,8 @@ try {
   assert(!JSON.stringify(await b('?scope=catalog')).includes('private details'));
   const next = zip('Second', {
     'styles.css': strToU8('.chat-item.active { border-left: 3px solid #ffc9ee; }'),
-    'effects.tsx': strToU8('export default function Snow(){return null}'),
+    'effects.tsx': strToU8("export { default } from './layers/Snow'"),
+    'layers/Snow.tsx': strToU8('export default function Snow(){return null}'),
   });
   const nextPath = '/' + (await a(path, 'PUT', next)).version;
   assert.deepEqual(await a(versions), [{ id, version: nextPath.slice(1), published: version, language: null, hasEffectCode: 1 }]);

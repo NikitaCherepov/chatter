@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { build, type BuildFailure } from 'esbuild';
-import { APPEARANCE_README_MAX_BYTES } from './appearance-schema';
+import { EFFECT_MODULES, isLocalAppearanceImport, parseEffectProject, resolveAppearanceImport } from './appearance-project';
 import { lockdown } from './interactive-document';
 
 export const EFFECT_SCHEME = 'chatter-effect';
@@ -33,33 +33,40 @@ export function effectDocument(url: string) {
   });
 }
 
-export async function compileEffect(source: string) {
-  if (typeof source !== 'string' || Buffer.byteLength(source) > APPEARANCE_README_MAX_BYTES)
-    throw Error('Invalid effects.tsx');
+export async function compileEffect(source: string, files?: Record<string, string>) {
+  const project = parseEffectProject(source, files);
   try {
     const libraries = new Set<string>();
     const result = await build({
       bundle: true,
       // Never resolve imports against the user's filesystem or npm.
-      plugins: [{ name: 'effect-libraries', setup(builder) {
-        builder.onResolve({ filter: /.*/ }, ({ path, kind }) => {
-          if (kind !== 'import-statement' || !['three', 'gsap', 'framer-motion', '@chatter/ui'].includes(path))
-            return { errors: [{ text: 'Allowed effects.tsx imports: @chatter/ui, three, gsap, framer-motion. React is global.' }] };
-          if (path !== '@chatter/ui') libraries.add(path);
+      entryPoints: [project.entry],
+      plugins: [{ name: 'effect-project', setup(builder) {
+        builder.onResolve({ filter: /.*/ }, ({ path, kind, importer }) => {
+          if (kind === 'entry-point') return { path: project.entry, namespace: 'effect' };
+          if (kind === 'import-statement' && isLocalAppearanceImport(path)) {
+            try { return { path: resolveAppearanceImport(project, importer, path), namespace: 'effect' }; }
+            catch (error) { return { errors: [{ text: (error as Error).message }] }; }
+          }
+          if (kind !== 'import-statement' || !(EFFECT_MODULES as readonly string[]).includes(path))
+            return { errors: [{ text: 'Allowed static imports: local modules, ' + EFFECT_MODULES.join(', ') + '.' }] };
+          if (path !== '@chatter/ui' && path !== 'react') libraries.add(path);
           return { path, namespace: 'builtin' };
         });
+        builder.onLoad({ filter: /.*/, namespace: 'effect' }, ({ path }) => ({
+          contents: project.files[path],
+          loader: path.split('.').pop() as 'ts' | 'tsx' | 'js' | 'jsx' | 'json',
+        }));
         builder.onLoad({ filter: /.*/, namespace: 'builtin' }, ({ path }) => ({
-          contents: path === '@chatter/ui'
-            ? 'module.exports = globalThis.__effectSdk'
-            : 'module.exports = globalThis.__effectLibraries[' + JSON.stringify(path) + ']',
+          contents: 'module.exports = ' + (path === '@chatter/ui' ? 'globalThis.__effectSdk'
+            : path === 'react' ? 'globalThis.React' : 'globalThis.__effectLibraries[' + JSON.stringify(path) + ']'),
         }));
       } }],
-      stdin: { contents: source, sourcefile: 'effects.tsx', loader: 'tsx' },
       write: false, format: 'esm', platform: 'browser', metafile: true, logLevel: 'silent',
       jsx: 'transform', target: 'es2022',
     });
     const output = Object.values(result.metafile.outputs)[0];
-    if (output.imports.length) throw Error('effects.tsx: React and hooks are provided globally. Use static imports from @chatter/ui, three, gsap or framer-motion.');
+    if (output.imports.length) throw Error('effects.tsx: Use static imports from project files or bundled modules.');
     const desktop = output.exports.includes('DesktopOverlay');
     const shared = desktop || output.exports.includes('SharedRuntime');
     const runtime = shared || output.exports.includes('Runtime');
@@ -72,6 +79,7 @@ export async function compileEffect(source: string) {
     const diagnostic = (error as BuildFailure).errors?.[0];
     if (!diagnostic) throw error;
     const loc = diagnostic.location;
-    throw Error(`effects.tsx:${loc?.line ?? 1}:${(loc?.column ?? 0) + 1} ${diagnostic.text}`);
+    const file = loc?.file.replace(/^effect:/, '') || project.entry;
+    throw Error(`${file}:${loc?.line ?? 1}:${(loc?.column ?? 0) + 1} ${diagnostic.text}`);
   }
 }

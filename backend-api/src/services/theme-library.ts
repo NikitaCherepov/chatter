@@ -51,7 +51,7 @@ async function inspectBundle(data: Buffer, widget: boolean) {
   } });
   const decode = new TextDecoder('utf-8', { fatal: true });
   const manifest = JSON.parse(decode.decode(entries['theme.json']));
-  if (manifest.readme !== undefined || manifest.styles !== undefined || manifest.artwork !== undefined || manifest.effectSource !== undefined) throw Error();
+  if (manifest.readme !== undefined || manifest.styles !== undefined || manifest.artwork !== undefined || manifest.effectSource !== undefined || manifest.effectFiles !== undefined) throw Error();
   if (!manifest.shell && entries['effects.tsx']) {
     manifest.effectSource = decode.decode(entries['effects.tsx']);
     delete entries['effects.tsx'];
@@ -65,7 +65,10 @@ async function inspectBundle(data: Buffer, widget: boolean) {
   if (manifest.shell) {
     if (manifest.shell.files || manifest.shell.assets) throw Error();
     manifest.shell.files = Object.fromEntries(sources.map(([name, bytes]) => [name, decode.decode(bytes)]));
-  } else if (sources.length) throw Error();
+  } else if (sources.length) {
+    if (!manifest.effectSource) throw Error();
+    manifest.effectFiles = Object.fromEntries(sources.map(([name, bytes]) => [name, decode.decode(bytes)]));
+  }
   const profile = parseAppearanceProfile(manifest);
   const { name, light, dark, geometry, materials, shell, background, fonts } = profile;
   const video = videos.size > 0;

@@ -77,6 +77,31 @@ export function parseAppearanceProject(value: unknown, entryPath = 'entry'): App
   return { entry: project.entry, files: Object.fromEntries(files), ...(project.assets?{assets:{...project.assets}}:{}) };
 }
 
+export const EFFECT_ENTRY = 'effects.tsx';
+export const EFFECT_MODULES = ['react', '@chatter/ui', 'three', 'gsap', 'framer-motion'] as const;
+
+export function isEffectModule(file: string) {
+  return isAppearanceFilePath(file) && /\.(?:[jt]sx?|json)$/.test(file) && !file.endsWith('.d.ts')
+    && !/^(?:theme|package|package-lock|tsconfig|widget)\.json$/i.test(file)
+    && file.split('/').length <= 8 && !file.split('/').some(part =>
+      ['node_modules', '__proto__', 'prototype', 'constructor'].includes(part));
+}
+
+// Keep the original entry field for single-file profiles. All modules share its budget.
+export function parseEffectProject(source: unknown, modules: unknown = {}): AppearanceProject {
+  if (typeof source !== 'string' || !source.trim())
+    return invalidField('effectSource', typeof source, 'a non-empty effects.tsx file');
+  if (!modules || typeof modules !== 'object' || Array.isArray(modules))
+    return invalidField('effectFiles', typeof modules, 'a map of local effect modules');
+  const paths = new Set([EFFECT_ENTRY]);
+  for (const file of Object.keys(modules)) {
+    if (!isEffectModule(file) || paths.has(file.toLowerCase()))
+      return invalidField('effectFiles', file, 'a distinct local JS, JSX, TS, TSX or JSON module');
+    paths.add(file.toLowerCase());
+  }
+  return parseAppearanceProject({ entry: EFFECT_ENTRY, files: { [EFFECT_ENTRY]: source, ...modules } });
+}
+
 /** npm packages are declared in the ordinary project manifest, never executable install commands. */
 export function appearanceDependencies(project: AppearanceProject): Record<string, string> {
   const source = project.files['package.json'];
@@ -104,6 +129,10 @@ export function isAppearancePackageImport(project: AppearanceProject, request: s
     && request.split('/').every(part => /^[a-zA-Z0-9_@.-]+$/.test(part) && part !== '.' && part !== '..');
 }
 
+export function isLocalAppearanceImport(request: string) {
+  return request.startsWith('@/') || request.startsWith('./') || request.startsWith('../');
+}
+
 /** Resolve only files supplied in the profile. Never consult disk or the network. */
 export function resolveAppearanceImport(
   project: AppearanceProject,
@@ -111,7 +140,7 @@ export function resolveAppearanceImport(
   request: string,
 ): string {
   const rooted = request.startsWith('@/');
-  if (!rooted && !request.startsWith('./') && !request.startsWith('../')) {
+  if (!isLocalAppearanceImport(request)) {
     if ((APPEARANCE_PROJECT_MODULES as readonly string[]).includes(request) || isAppearancePackageImport(project, request)) return request;
     throw new Error(`Unsupported module: ${request}`);
   }
