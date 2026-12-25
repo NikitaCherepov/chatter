@@ -179,7 +179,8 @@ function EffectHost({ profile, mode, overlay, chatId, intensity, detached, actio
         if (layer === 'SettingsOverlay') frame.dataset.ready = '';
         runtime?.ready(port1);
         actions?.inspection?.ready(layer);
-      } else if (data?.listen) runtime?.listen(port1, data.listen, data.enabled);
+      } else if (data?.attachWindow) runtime?.attachWindow(port1, data.attachWindow, data.enabled === true);
+      else if (data?.listen) runtime?.listen(port1, data.listen, data.enabled);
       else if (data?.transform) runtime?.transform(port1, data.transform);
       else if (data?.emit) runtime?.emit(port1, data.emit);
       else if (data?.snapshot !== undefined) runtime?.publish(port1, data.snapshot);

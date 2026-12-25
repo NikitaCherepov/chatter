@@ -180,7 +180,11 @@ export class EffectDesktop {
         const [handle, pid, x, y, width, height, state] = numbers;
         this.rows.push({ handle, pid, rect: { x, y, width, height }, state });
       }
-      this.change();
+      // The Win32 helper already batches geometry events. A second debounce
+      // makes attached visuals trail the window by another frame.
+      clearTimeout(this.scheduled);
+      this.scheduled = undefined;
+      this.flush();
     });
     const stopped = () => {
       if (this.worker !== worker) return;

@@ -4,6 +4,7 @@ import { loadNamedLibraries, themeLibrary } from './theme-libraries';
 import type { Scene, EffectEvent, Point, Anchor } from '../renderer/lib/native-effect-scene';
 import type { LayerEvent, LayerTarget, Surface } from '../renderer/lib/native-effect-runtime';
 import type { Interaction } from '../renderer/lib/native-effect-interaction';
+import { windowAttachments } from './attached-window';
 import { effectWorld } from './effect-world';
 import type { EffectTarget } from '../renderer/lib/native-effect-targets';
 import { effectSdk } from './effect-sdk';
@@ -203,7 +204,7 @@ function interactions(port: MessagePort, content: boolean) {
   // Keep the initiating callback alive if its projection unmounts on a monitor boundary.
   let capture: { event: Interaction; handle: (event: Interaction) => void } | undefined;
   let sequence = 0;
-  type Rect = Point & { width: number; height: number };
+  type Rect = Point & { width: number; height: number; windowId?: number };
   function useInteraction(target: React.RefObject<Element | null> | (() => Rect | null), handler: (event: Interaction) => void) {
     const [id] = React.useState(() => ++sequence);
     const last = React.useRef<Rect | null>(null);
@@ -229,8 +230,10 @@ function interactions(port: MessagePort, content: boolean) {
       }
       const { x, width, height } = box;
       const y = box.y + (manual && content ? scene.scrollTop : 0);
-      if (prev && prev.x === x && prev.y === y && prev.width === width && prev.height === height) return;
-      last.current = { x, y, width, height };
+      const windowId = manual ? (box as Rect).windowId :
+        Number(target.current?.closest('[data-effect-window]')?.getAttribute('data-effect-window')) || undefined;
+      if (prev && prev.x === x && prev.y === y && prev.width === width && prev.height === height && prev.windowId === windowId) return;
+      last.current = { x, y, width, height, windowId };
       port.postMessage({ zone: { id, ...last.current } });
     }
     React.useLayoutEffect(measure);
@@ -304,6 +307,8 @@ window.addEventListener('message', async event => {
   const receiveEvent = runtime ? layerEvents(port) : undefined;
   const toolCall = updateWorld ? effectTools(port, tools) : undefined;
   const interact = interactions(port, layer === 'ContentOverlay');
+  const attach = layer === 'DesktopOverlay' || layer === 'WindowOverlay'
+    ? windowAttachments(port, layer === 'DesktopOverlay', useScene, fromScreen) : undefined;
   const assets = Object.fromEntries(Object.entries(images as Record<string, Blob>).map(([k, v]) => [k, URL.createObjectURL(v)]));
   Object.assign(window, { React, useScene, useAnchors, useCursor, useFrame, usePointer, useScroll, useMessageEvents, useArrival, getScene: () => scene,
     Attached, toWindow, toLocal, toScreen, fromScreen, useShared, getShared: () => shared, asset: (file: string) => assets[file] });
@@ -313,6 +318,7 @@ window.addEventListener('message', async event => {
     if (data.visible !== undefined) sdk?.receive('visible', data.visible);
     if (data.layerEvent || data.emitted) return receiveEvent?.(data);
     if (data.interaction) return interact(data.interaction);
+    if (data.attachment) return attach?.(data.attachment);
     if (data.toolCall) return void toolCall?.(data.toolCall);
     if (data.event) {
       for (const receive of listeners) receive(data.event);

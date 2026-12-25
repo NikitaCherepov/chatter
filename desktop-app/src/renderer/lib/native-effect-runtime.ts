@@ -1,6 +1,7 @@
 import type { MessagePose, MessageTransforms } from './message-transforms';
 import type { EffectOverlay, Scene } from './native-effect-scene';
 
+import { windowPlane } from './window-attachment';
 import { desktopWidgetAnchors } from './widget-scene';
 import type { ScreenState } from '../../main/effect-desktop';
 
@@ -17,6 +18,7 @@ export type LayerEvent = {
 };
 type Destination = {
   surface: number; layer: string; controller: boolean; chatId?: number; port?: MessagePort;
+  attachments?: Map<number, string>;
   ready: boolean; names: Set<string>; queue: { event: LayerEvent; expires: number }[];
 };
 const MAX_PENDING = 64;
@@ -59,7 +61,32 @@ class EffectRuntime {
 
   setScreens(state?: ScreenState) {
     this.screens = state;
+    this.desktopInput.windows = state?.windows;
+    for (const [port, dest] of this.connections) {
+      if (dest.attachments) this.updateAttachments(port, dest.attachments);
+    }
+    this.desktopInput.checkHover?.();
     this.syncScreens();
+  }
+
+  attachWindow(port: MessagePort, id: number, enabled: boolean) {
+    const dest = this.connections.get(port);
+    if (dest?.layer !== 'DesktopOverlay' || !Number.isSafeInteger(id) || id <= 0) return;
+    const entries = dest.attachments ??= new Map<number, string>();
+    if (!enabled) { entries.delete(id); return; }
+    if (entries.has(id) || !this.screens?.windows.some(w => w.id === id)) return;
+    entries.set(id, '');
+    this.updateAttachments(port, entries);
+  }
+
+  private updateAttachments(port: MessagePort, entries: Map<number, string>) {
+    for (const [id, previous] of entries) {
+      const plane = windowPlane(this.screens?.windows ?? [], id);
+      const key = JSON.stringify(plane);
+      if (key === previous) continue;
+      entries.set(id, key);
+      port.postMessage({ attachment: { id, plane } });
+    }
   }
 
   private syncScreens() {
@@ -191,6 +218,7 @@ class EffectRuntime {
     this.connections.delete(port);
     entry.port = undefined;
     entry.ready = false;
+    entry.attachments?.clear();
     entry.names.clear();
     entry.queue.length = 0;
     if (this.owner !== port) return;

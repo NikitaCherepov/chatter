@@ -363,22 +363,31 @@ In shared mode getWorld() uses global screen DIPs on the live desktop. An anchor
 - With permission DesktopOverlay renders once per monitor over its workArea, including over Chatter. scene.view.id is the display id there. Keep each view transparent, clip to its own viewport and pass through input. useInteraction accepts at most 8 regions up to 256 × 256 CSS px there. Never cover native controls. The main controller can keep animating while hidden. Normal visibility rules still apply to privileged hooks.
 - Desktop mode adds widget windows and their published widget and widget-region anchors, plus up to 128 external windows on supported systems. world.status().tracking indicates whether native tracking is running. world.windowAt(x,y) returns the first visible bounding box in front-to-back order, smallest z first. This is approximate geometry. No window titles, text or OS control. Handle disappearances, minimization, overlaps and changes of monitor. Widget anchors in external windows use virtual surfaces for geometry, use their peer for channels.
 
+## Attaching a decoration to a window
+
+AttachedWindow takes a temporary windowId from world.windows() and x,y in screen DIPs relative to that window's top left. Child units are DIPs. Keep the offsets local while the window moves. A missing windowId passes children through in layer coordinates.
+
+- For items on a message or composer, use WindowOverlay and the owning windowId. Only the matching window draws the attachment. Windows handles clipping and movement. For scrolling content prefer Attached in ContentOverlay.
+- For items extending outside a window, render AttachedWindow in DesktopOverlay. Negative offsets are fine. The host tracks motion separately from publish(), hides missing or minimized owners and masks higher window rectangles, including partial overlap. Nonrectangular and transparent windows are approximate. A drag or free flight can use an unbound layer.
+- Pass a descendant ref to useInteraction for automatic hit testing. For manual rectangles return windowId alongside the viewport coordinates. Keep the hook mounted through a gesture. Draw in one layer at a time.
+
     export function SharedRuntime() {
       const anchors = useWorld();
       React.useEffect(() => {
-        const seat = anchors.find(a => a.kind === 'composer');
-        publish({desktop:world.status().desktop, point:seat?.rect, windowId:seat?.windowId});
+        const a = anchors.find(item => item.kind === 'composer');
+        const w = world.windows().find(item => item.id === a?.windowId);
+        publish(a && w ? {windowId:w.id, x:a.rect.x-w.rect.x, y:a.rect.y-w.rect.y-10} : null);
       }, [anchors]);
       return null;
     }
-    function Marker({desktop}) {
-      const state = useShared(), scene = useScene();
-      if (!state?.point || state.desktop !== desktop || (!desktop && state.windowId !== scene.view?.id)) return null;
-      const p = fromScreen(state.point);
-      return <div style={{position:'absolute',left:p.x,top:p.y-10,width:8,height:8,borderRadius:'50%',background:'#69a58a'}}/>;
+    export function WindowOverlay() {
+      const pin = useShared();
+      return pin && <AttachedWindow {...pin}>
+        <div style={{width:8,height:8,borderRadius:'50%',background:'#69a58a'}}/>
+      </AttachedWindow>;
     }
-    export function WindowOverlay() { return <Marker desktop={false}/>; }
-    export function DesktopOverlay() { return <Marker desktop={true}/>; }
+
+For an external window, publish its id once and render e.g. <AttachedWindow windowId={id} x={32} y={-20}>...</AttachedWindow> in DesktopOverlay.
 
 ## Moving a native bubble and communicating with widgets
 

@@ -67,6 +67,40 @@ test('shared detached views receive projections and snapshots without taking own
   assert.equal(received.at(-1).screenUpdate.views[2], undefined);
 });
 
+test('window attachments move independently of publish and clip overlapping foreground windows only once', () => {
+  const { effectRuntime } = require('../src/renderer/lib/native-effect-runtime');
+  const { visibleParts } = require('../src/renderer/lib/window-attachment');
+  const runtime = effectRuntime({}, {});
+  const received: any[] = [];
+  const port = { postMessage: (data: any) => received.push(data.attachment) };
+  const rect = { x: -120, y: 0, width: 120, height: 80 };
+  const owner = { id: 8, visible: true, rect };
+  const windows = [
+    { id: 2, visible: true, rect: { ...rect, width: 50 } },
+    { id: 3, visible: true, rect: { ...rect, x: -90, width: 40 } },
+    owner, { id: 9, visible: true, rect },
+  ];
+  const refresh = () => runtime.setScreens({ desktop: true, windows, widgets: {}, slots: {} });
+  runtime.mount(1, ['DesktopOverlay']);
+  runtime.connect(port, 1, 'DesktopOverlay');
+  refresh();
+  assert.equal(received.length, 0);
+  runtime.attachWindow(port, 8, true);
+  refresh();
+  assert.equal(received.length, 1);
+  assert.deepEqual(visibleParts(rect, received[0].plane.covers), [{ ...rect, x: -50, width: 50 }]);
+  owner.rect = { ...rect, x: 90 };
+  refresh();
+  assert.equal(received[1].plane.rect.x, 90);
+  owner.visible = false;
+  refresh();
+  assert.equal(received[2].plane, null);
+  runtime.attachWindow(port, 8, false);
+  owner.visible = true;
+  refresh();
+  assert.equal(received.length, 3);
+});
+
 test('a decoration captures its own gesture, never a native control or a drag as a click', () => {
   const { effectInteraction } = require('../src/renderer/lib/native-effect-interaction');
   const { effectNavigation } = require('../src/renderer/lib/native-effect-actions');

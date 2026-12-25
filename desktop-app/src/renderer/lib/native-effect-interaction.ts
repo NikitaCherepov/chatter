@@ -1,6 +1,6 @@
 import type { Scene } from './native-effect-scene';
 
-type Zone = { id: number; x: number; y: number; width: number; height: number };
+type Zone = { id: number; windowId?: number; x: number; y: number; width: number; height: number };
 export type Interaction = {
   id: number; type: 'enter' | 'leave' | 'down' | 'drag' | 'up' | 'click' | 'cancel';
   x: number; y: number; dx: number; dy: number; buttons: number;
@@ -8,7 +8,11 @@ export type Interaction = {
 
 // A drag belongs to its initiating view even when Chromium delivers the next
 // pointer event to the transparent window on the neighbouring monitor.
-export type DesktopInput = { drag?: (event: PointerEvent, source: Scene) => void };
+export type DesktopInput = {
+  drag?: (event: PointerEvent, source: Scene) => void;
+  windows?: import('../../main/effect-desktop').ScreenView[];
+  checkHover?: () => void;
+};
 
 // Keep frames inert. Hit-test only opted-in shapes, using the frame's actual
 // scrolled origin rather than the last scroll event delivered to the sandbox.
@@ -27,10 +31,31 @@ export function effectInteraction(frame: HTMLIFrameElement, scene: Scene, port: 
   function emit(type: Interaction['type'], id: number) {
     port.postMessage({ interaction: { id, type, ...point, buttons: active ? 1 : 0 } });
   }
+  function exposed(zone: Zone, x: number, y: number) {
+    if (!desktop || zone.windowId == null) return true;
+    const view = scene.view;
+    if (!view) return false;
+    const sx = view.x + x * view.scale, sy = view.y + y * view.scale;
+    for (const w of desktop.windows ?? []) {
+      if (!w.visible || w.minimized) continue;
+      if (w.id === zone.windowId) return true;
+      const r = w.rect;
+      if (sx >= r.x && sy >= r.y && sx < r.x + r.width && sy < r.y + r.height) return false;
+    }
+    return false;
+  }
+  function checkHover() {
+    const z = zones.get(hover);
+    if (!active && z && !exposed(z, point.x, point.y)) over(0);
+  }
   function over(id: number) {
     if (hover === id) return;
     if (hover) emit('leave', hover);
     if (desktop && !!hover !== !!id && !win.closed) window.electronAPI.effectScreenHit(win.name, !!id);
+    if (desktop) {
+      if (id) desktop.checkHover = checkHover;
+      else if (desktop.checkHover === checkHover) desktop.checkHover = undefined;
+    }
     hover = id;
     if (id) emit('enter', id);
   }
@@ -123,7 +148,7 @@ export function effectInteraction(frame: HTMLIFrameElement, scene: Scene, port: 
     const x = e.clientX - box.left, y = e.clientY - box.top;
     let hit = 0;
     for (const z of zones.values())
-      if (x >= z.x && y >= z.y && x < z.x + z.width && y < z.y + z.height) hit = z.id;
+      if (x >= z.x && y >= z.y && x < z.x + z.width && y < z.y + z.height && exposed(z, x, y)) hit = z.id;
     over(hit);
     if (!hit || e.type !== 'pointerdown' || e.button !== 0) return;
     root.setPointerCapture(e.pointerId);
@@ -162,7 +187,7 @@ export function effectInteraction(frame: HTMLIFrameElement, scene: Scene, port: 
       } else if (zones.size < (desktop ? 8 : 64) || zones.has(z.id)) {
         zones.set(z.id, z);
         if (desktop && hover === z.id && !active && (point.x < z.x || point.y < z.y ||
-          point.x >= z.x + z.width || point.y >= z.y + z.height)) over(0);
+          point.x >= z.x + z.width || point.y >= z.y + z.height || !exposed(z, point.x, point.y))) over(0);
       }
     },
     consumeClick() {

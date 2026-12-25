@@ -1,0 +1,62 @@
+import * as React from 'react';
+import { visibleParts, type WindowPlane } from '../renderer/lib/window-attachment';
+import type { Point, Scene } from '../renderer/lib/native-effect-scene';
+
+type Props = React.PropsWithChildren<{ windowId?: number; x?: number; y?: number }>;
+
+// Share one subscription per window within a projection. Desktop frames receive
+// just geometry, never window handles, names, chat IDs or controller state.
+export function windowAttachments(port: MessagePort, desktop: boolean, useScene: () => Scene,
+  fromScreen: (point: Point) => Point) {
+  const watches = new Map<number, { plane: WindowPlane | null; listeners: Set<() => void> }>();
+  function AttachedWindow({ windowId, x = 0, y = 0, children }: Props) {
+    const { view, width, height } = useScene();
+    const subscribe = React.useCallback((fn: () => void) => {
+      if (!desktop || windowId == null) return () => {};
+      let watch = watches.get(windowId);
+      if (!watch) {
+        watches.set(windowId, watch = { plane: null, listeners: new Set() });
+        port.postMessage({ attachWindow: windowId, enabled: true });
+      }
+      watch.listeners.add(fn);
+      return () => {
+        watch.listeners.delete(fn);
+        if (!watch.listeners.size) {
+          watches.delete(windowId);
+          port.postMessage({ attachWindow: windowId, enabled: false });
+        }
+      };
+    }, [windowId]);
+    const plane = React.useSyncExternalStore(subscribe, () =>
+      windowId == null ? null : watches.get(windowId)?.plane ?? null);
+    const scale = view?.scale ?? 1;
+    const visible = windowId == null || (desktop ? !!plane : view?.id === windowId);
+    const clipPath = React.useMemo(() => {
+      if (!plane?.covers.length || !view) return;
+      const bounds = { x: view.x, y: view.y, width: width * scale, height: height * scale };
+      const parts = visibleParts(bounds, plane.covers);
+      if (parts[0] === bounds) return;
+      if (!parts.length) return 'inset(100%)';
+      return 'path("' + parts.map(r =>
+        'M' + (r.x - view.x) / scale + ' ' + (r.y - view.y) / scale +
+        'h' + r.width / scale + 'v' + r.height / scale + 'h-' + r.width / scale + 'Z').join('') + '")';
+    }, [plane, view, width, height, scale]);
+    // The overlay can start below the window title bar. Use the same origin
+    // and zoom as the rest of the SDK, including when projecting into the owner.
+    const owner = plane?.rect ?? view;
+    const local = fromScreen({ x: (owner?.x ?? 0) + x, y: (owner?.y ?? 0) + y });
+    return <div data-effect-window={windowId} style={{ position: 'absolute', inset: 0, clipPath, display: visible ? undefined : 'none' }}>
+      <div style={{ position: 'absolute', left: 0, top: 0, transformOrigin: '0 0',
+        transform: windowId == null ? undefined : `translate3d(${local.x}px,${local.y}px,0) scale(${1 / scale})` }}>
+        {children}
+      </div>
+    </div>;
+  }
+  Object.assign(window, { AttachedWindow });
+  return ({ id, plane }: { id: number; plane: WindowPlane | null }) => {
+    const watch = watches.get(id);
+    if (!watch) return;
+    watch.plane = plane;
+    for (const notify of watch.listeners) notify();
+  };
+}
