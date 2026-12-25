@@ -10,6 +10,9 @@ export {};
 declare global {
   interface Window {
     electronAPI: {
+      effectScreenSession: (token: string, mode: 'stop' | 'workspace' | 'desktop') => Promise<void>;
+      effectScreenHit: (name: string, hit: boolean) => void;
+      onEffectScreens: (callback: (value: import('../../main/effect-desktop').ScreenState) => void) => () => void;
       onWindowVisibility: (callback: (visible: boolean) => void) => () => void;
       allowParallelSpeech: (model: LocalSpeechProcessId) => Promise<boolean>;
       onThemeWidgetSlot: (callback: (event: import('../../main/theme-widget-slots').WidgetSlotEvent) => void) => () => void;

@@ -65,7 +65,8 @@ app.whenReady().then(async () => {
   let version = 'v1', inspectionContents;
   const themes = new LocalAppearanceStore(path.join(directory, 'themes'));
   const native = { ...newAppearance('native-test'), effectSource: `
-    export function Runtime() {
+    export function DesktopOverlay() { throw Error('desktop_should_not_run_during_inspection'); }
+    export function SharedRuntime() {
       const [value,set,meta] = useThemeStorage('counter',0);
       React.useEffect(() => { if (meta.ready && value === 0) set(1); }, [meta.ready]);
       const ok = value === 1 && ui.getTarget('settings.voice') && ui.getTarget('tools.notebook') && !ui.getTarget('settings.admin');

@@ -319,7 +319,7 @@ Local hooks use CSS pixels from the top left of the viewport, including in Conte
 
 For coordinated views export a Runtime React component. It mounts once in the WindowOverlay frame, including when no WindowOverlay component is exported. Keep persistent logic in Runtime and return null. useWorld() subscribes to visible anchors across panes and settings in window CSS pixels. getWorld() reads once. Each anchor has a surface number matching the local scene.surface. IDs and surfaces are temporary. Track disappearance and re-entry. toWindow(p) and toLocal(p) project points or rects using scene.origin. <Attached point={p}> accepts a window point directly in any layer.
 
-Publish compact JSON on state changes from Runtime (up to 65536 characters). Each view receives the latest snapshot via useShared() or getShared(), initially null. Newly opened views pick it up too. Keep animation ticks local. State ends with the controller and stays within the current window and theme.
+Publish compact JSON on state changes from Runtime (up to 65536 characters). Each view receives the latest snapshot via useShared() or getShared(), initially null. Newly opened views pick it up too. Keep animation ticks local. State ends with the controller. By default each window has its own controller.
 
     export function Runtime() {
       const active = useWorld().some(a => a.kind === 'settings');
@@ -330,6 +330,34 @@ Publish compact JSON on state changes from Runtime (up to 65536 characters). Eac
       const state = useShared();
       return state?.active ? null : <div style={{height:2,background:'#69a58a'}}/>;
     }
+
+## One scene across windows (optional)
+
+Export SharedRuntime instead of Runtime for a single controller in the main window across all detached chats. WindowOverlay still renders per window. Keep simulation, channels, useThemeTools and world queries in SharedRuntime. Use publish and useShared for drawing, emit and useEvent for interaction. Untargeted events from secondary windows go back to the controller. Ordinary Runtime without DesktopOverlay keeps the per-window behavior.
+
+In shared mode getWorld() uses global screen DIPs on the live desktop. An anchor's windowId matches the temporary id in world.windows(). Convert a local CSS point or rectangle via toScreen(p), and a screen point or rectangle via fromScreen(p) inside each view. These include zoom, window origin and scene origin. toWindow and toLocal remain local to one window. scene.view gives that projection's {id,x,y,scale} when connected. Before connection or in a standalone preview the fallback is window coordinates.
+
+- world.windows() returns {id,kind,rect,visible,minimized,maximized,z,widget?} entries. Kinds main and chat are available in shared mode. world.displays() returns {id,rect,workArea,scale} in DIPs. Origins can be negative. useWorld() also refreshes on layout changes.
+- Export DesktopOverlay only when the user requests desktop effects. This also opts into shared mode. On Windows the applied theme asks once for the session. Preview, refusal and turning off desktop effects in the tray leave in-app drawing available. Use world.status().desktop in the controller to select exactly one rendering path.
+- With permission DesktopOverlay renders once per monitor over its workArea, including over Chatter. scene.view.id is the display id there. Keep each view transparent, clip to its own viewport and pass through input. useInteraction accepts at most 8 regions up to 256 × 256 CSS px there. Never cover native controls. The main controller can keep animating while hidden. Normal visibility rules still apply to privileged hooks.
+- Desktop mode adds widget windows and their published widget and widget-region anchors, plus up to 128 external windows on supported systems. world.status().tracking indicates whether native tracking is running. world.windowAt(x,y) returns the first visible bounding box in front-to-back order, smallest z first. This is approximate geometry. No window titles, text or OS control. Handle disappearances, minimization, overlaps and changes of monitor. Widget anchors in external windows use virtual surfaces for geometry, use their peer for channels.
+
+    export function SharedRuntime() {
+      const anchors = useWorld();
+      React.useEffect(() => {
+        const seat = anchors.find(a => a.kind === 'composer');
+        publish({desktop:world.status().desktop, point:seat?.rect, windowId:seat?.windowId});
+      }, [anchors]);
+      return null;
+    }
+    function Marker({desktop}) {
+      const state = useShared(), scene = useScene();
+      if (!state?.point || state.desktop !== desktop || (!desktop && state.windowId !== scene.view?.id)) return null;
+      const p = fromScreen(state.point);
+      return <div style={{position:'absolute',left:p.x,top:p.y-10,width:8,height:8,borderRadius:'50%',background:'#69a58a'}}/>;
+    }
+    export function WindowOverlay() { return <Marker desktop={false}/>; }
+    export function DesktopOverlay() { return <Marker desktop={true}/>; }
 
 ## Moving a native bubble and communicating with widgets
 

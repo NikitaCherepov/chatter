@@ -211,6 +211,8 @@
     }
   },
   "appearance": {
+    "effectDesktopTitle": "Allow effects over other windows?",
+    "effectDesktopText": "“{{name}}” can draw on the desktop and respond to clicks in its own regions. It receives window positions and stacking order without titles or contents, plus Chatter widget information. Turn this off from the Chatter tray icon.",
     "effectNavigationTitle": "Allow this theme to navigate Chatter?",
     "effectNavigationText": "While active, “{{name}}” can open and close settings, expand and collapse the tools panel and open tools in this window. This permission does not allow changing settings or running commands.",
     "effectToolsTitle": "Allow this theme to use tools?",

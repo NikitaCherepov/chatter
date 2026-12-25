@@ -2,6 +2,8 @@ import { useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExtern
 import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
+import { EffectDisplays } from './EffectDisplays';
+import type { ScreenDisplay } from '../../main/effect-desktop';
 import { ConfirmDialog } from './ConfirmDialog';
 import { effectTargets } from '../lib/native-effect-targets';
 import { connectEffectSdk, type EffectPermission } from '../lib/native-effect-sdk';
@@ -25,7 +27,7 @@ type Channel = {
   sdk?: ReturnType<typeof connectEffectSdk>;
   stopTargets?: () => void;
 };
-type Program = { code: string; libraries: string[]; layers: string[]; runtime?: boolean; images: Record<string, Blob> };
+type Program = { code: string; libraries: string[]; layers: string[]; runtime?: boolean; shared?: boolean; desktop?: boolean; images: Record<string, Blob> };
 type Prepared = {
   profile: AppearanceProfile;
   program?: Program;
@@ -58,7 +60,8 @@ export function NativeEffectLayer(props: Props) {
     actions={detached ? null : actions} detached={detached} intensity={prefs.intensity} />;
 }
 
-function EffectHost({ profile, mode, overlay, chatId, intensity, detached, actions }: Props & {
+function EffectHost({ profile, mode, overlay, chatId, intensity, detached, actions, display }: Props & {
+  display?: ScreenDisplay;
   intensity: number; detached: boolean; actions: React.ContextType<typeof NativeEffectActions>;
 }) {
   const { t } = useTranslation();
@@ -74,7 +77,7 @@ function EffectHost({ profile, mode, overlay, chatId, intensity, detached, actio
     intensity, mode, palette: profile[mode], reducedMotion: false });
   function update(patch: Partial<Scene>) {
     Object.assign(scene.current, patch);
-    if (patch.anchors || patch.visible !== undefined) runtime?.update(scene.current, overlay);
+    if (!display && (patch.anchors || patch.visible !== undefined)) runtime?.update(scene.current, overlay);
     for (const { port, interaction, sdk } of channels.current.values()) {
       if (patch.visible !== undefined) sdk?.refresh();
       if (patch.visible === false) interaction?.reset();
@@ -105,7 +108,7 @@ function EffectHost({ profile, mode, overlay, chatId, intensity, detached, actio
       const content = !overlay && program.layers.includes('ContentOverlay')
         ? marker.current.parentElement?.querySelector('[data-effect-content]') : null;
       setPrepared({ profile, program, content,
-        runtime: program.runtime ? effectRuntime(marker.current.ownerDocument, program) : undefined });
+        runtime: program.runtime ? effectRuntime(program.shared ? document : marker.current.ownerDocument, program) : undefined });
     }, error => {
       preparations.delete(profile);
       if (live) fail(error.diagnostics?.length ? formatAppearanceDiagnostic(error.diagnostics[0]) : error.message);
@@ -116,15 +119,29 @@ function EffectHost({ profile, mode, overlay, chatId, intensity, detached, actio
     layer === 'Background' || layer === 'Foreground' || layer === 'ContentOverlay') ?? [];
   const observing = !!runtime || layers.length > 0;
   // Reserve destinations before the frames load.
-  useLayoutEffect(() => runtime?.mount(surface, layers, chatId), [runtime, surface, overlay, chatId]);
+  const controller = !program?.shared || !detached;
+  useLayoutEffect(() => runtime?.mount(surface, layers, chatId,
+    detached ? marker.current?.ownerDocument.defaultView?.name : '', controller), [runtime, surface, overlay, chatId, controller]);
   useEffect(() => { update({ mode, palette: profile[mode], intensity }); }, [profile, mode, intensity]);
   useLayoutEffect(() => {
+    if (!display || !marker.current) return;
+    const win = marker.current.ownerDocument.defaultView!;
+    const motion = win.matchMedia('(prefers-reduced-motion: reduce)');
+    const resize = () => update({ visible: true, width: win.innerWidth, height: win.innerHeight,
+      reducedMotion: motion.matches, view: { id: display.id, x: display.workArea.x, y: display.workArea.y,
+        scale: display.workArea.width / Math.max(1, win.innerWidth) } });
+    resize();
+    win.addEventListener('resize', resize);
+    motion.addEventListener('change', resize);
+    return () => { win.removeEventListener('resize', resize); motion.removeEventListener('change', resize); };
+  }, [display, program]);
+  useLayoutEffect(() => {
     if (!observing || !marker.current) return;
-    const stop = observeEffectScene(marker.current.parentElement!, update, event => {
+    const stop = display ? undefined : observeEffectScene(marker.current.parentElement!, update, event => {
       for (const { port } of channels.current.values()) port.postMessage({ event });
     }, overlay, runtime && !overlay ? messages => runtime.bindMessages(surface, messages) : undefined);
     return () => {
-      stop();
+      stop?.();
       runtime?.remove(surface);
       channels.current.forEach(disconnect);
       channels.current.clear();
@@ -138,6 +155,7 @@ function EffectHost({ profile, mode, overlay, chatId, intensity, detached, actio
     const { port1, port2 } = new MessageChannel();
     const channel: Channel = { port: port1 };
     channels.current.set(frame, channel);
+    if (display && runtime) channel.interaction = effectInteraction(frame, scene.current, port1, runtime.desktopInput);
     const tools = !!runtime && layer === 'WindowOverlay' && !!actions;
     let targets;
     if (tools) {
@@ -187,10 +205,15 @@ function EffectHost({ profile, mode, overlay, chatId, intensity, detached, actio
       } else if (data?.toolResult) channel.tools?.complete(data.toolResult);
     };
     const { code, libraries, images } = program;
-    frame.contentWindow?.postMessage({ layer, runtime: !!runtime, tools, targets, code, libraries, images, initial: scene.current }, '*', [port2]);
+    frame.contentWindow?.postMessage({ layer, controller, runtime: !!runtime, tools, targets, code, libraries, images, initial: scene.current }, '*', [port2]);
     runtime?.connect(port1, surface, layer);
   }
   return <>
+    {runtime && program?.shared && overlay === 'WindowOverlay' && actions && !actions.inspection &&
+      <EffectDisplays name={profile.name} runtime={runtime} desktop={!!program.desktop}>
+        {screen => <EffectHost profile={profile} mode={mode} intensity={intensity} actions={null}
+          overlay="DesktopOverlay" detached display={screen} />}
+      </EffectDisplays>}
     {permission && createPortal(<ConfirmDialog key={permission.kind} open
       title={t(permission.kind === 'navigate' ? 'appearance.effectNavigationTitle' : 'appearance.effectToolsTitle')}
       text={t(permission.kind === 'navigate' ? 'appearance.effectNavigationText' : 'appearance.effectToolsText', { name: profile.name })}
@@ -201,6 +224,8 @@ function EffectHost({ profile, mode, overlay, chatId, intensity, detached, actio
     {layers.map(layer => {
       const element = (
         <iframe key={layer} className={s.layer} data-effect-layer={layer} aria-hidden="true" inert tabIndex={-1}
+          style={display ? { position: 'absolute', inset: 0, width: '100%', height: '100%', border: 0,
+            background: 'transparent', pointerEvents: 'none' } : undefined}
           name={detached ? 'chatter-detached-effect' : undefined}
           sandbox="allow-scripts" referrerPolicy="no-referrer" src="chatter-effect://layer/"
           onLoad={event => connect(event.currentTarget, layer)} />

@@ -44,6 +44,29 @@ test('one controller per native theme and window, including late layers and surf
   assert.deepEqual(layer, [{ snapshot: '{"count":1}' }, { snapshot: null }]);
 });
 
+test('shared detached views receive projections and snapshots without taking ownership or leaking chat routes', () => {
+  const { effectRuntime } = require('../src/renderer/lib/native-effect-runtime');
+  const runtime = effectRuntime({}, {});
+  const received: any[] = [], views: any[] = [];
+  const owner = { postMessage: (d: unknown) => received.push(d) };
+  const detached = { postMessage: (d: unknown) => views.push(d) };
+  runtime.mount(1, ['WindowOverlay']);
+  runtime.connect(owner, 1, 'WindowOverlay');
+  const close = runtime.mount(2, ['WindowOverlay'], 987, 'chatter-chat-987', false);
+  runtime.connect(detached, 2, 'WindowOverlay');
+  runtime.setScreens({ token: 'private', slots: { 'chatter-chat-987': { id: 8, scale: 1.25 } },
+    windows: [{ id: 8, kind: 'chat', visible: true, rect: { x: -120, y: 30 } }], widgets: {}, displays: [],
+    desktop: false, tracking: false });
+  assert.deepEqual(views[0].view, { id: 8, scale: 1.25, x: -120, y: 30 });
+  assert.doesNotMatch(JSON.stringify(received), /private|987/);
+  runtime.publish(detached, '42');
+  runtime.publish(owner, '17');
+  assert.deepEqual(views.at(-1), { snapshot: '17' });
+  assert.equal(received.at(-1).keepAlive, true);
+  close();
+  assert.equal(received.at(-1).screenUpdate.views[2], undefined);
+});
+
 test('a decoration captures its own gesture, never a native control or a drag as a click', () => {
   const { effectInteraction } = require('../src/renderer/lib/native-effect-interaction');
   const { effectNavigation } = require('../src/renderer/lib/native-effect-actions');

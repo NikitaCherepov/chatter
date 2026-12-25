@@ -253,7 +253,9 @@ export function EmbeddedWidget(props: {
         return;
       }
       if (prepared.channelPeer) {
-        if (prepared.widget) widgetScene = mountWidgetScene(element, prepared.widget);
+        if (prepared.widget) widgetScene = mountWidgetScene(element, prepared.widget, typeof window.electronAPI.nativeWidgetState === 'function' && prepared.nativeToken
+          ? (field, json) => void window.electronAPI.sendWidgetNativeCommand(prepared.nativeToken!,
+            { channel: 'widget-scene', value: { field, json } }).catch(() => {}) : undefined);
         element.dataset.effectPeer = prepared.channelPeer;
         element.ownerDocument.dispatchEvent(new Event('chatter-widget-layout'));
       }

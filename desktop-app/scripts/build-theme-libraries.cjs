@@ -9,6 +9,17 @@ const root = path.resolve(__dirname, '..'),
   out = path.join(root, 'dist/theme-libraries');
 async function main() {
   fs.mkdirSync(out, { recursive: true });
+  if (process.platform === 'win32') {
+    // Use the Windows inbox .NET Framework compiler. No compiler or shell is invoked by Chatter.
+    const compiler = path.join(process.env.SystemRoot, 'Microsoft.NET', 'Framework', 'v4.0.30319', 'csc.exe');
+    const helper = path.join(root, 'dist/main/window-geometry.exe');
+    const source = path.join(root, 'src/main/window-geometry.cs');
+    if (!fs.existsSync(helper) || fs.statSync(source).mtimeMs > fs.statSync(helper).mtimeMs) {
+      fs.mkdirSync(path.dirname(helper), { recursive: true });
+      require('node:child_process').execFileSync(compiler, ['/nologo','/optimize+', '/out:' + helper, source],
+        { windowsHide: true, stdio: 'inherit' });
+    }
+  }
   await build({
     configFile: false,
     define: { 'process.env.NODE_ENV': JSON.stringify('production') },

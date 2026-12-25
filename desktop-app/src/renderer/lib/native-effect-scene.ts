@@ -9,6 +9,7 @@ export type Anchor = Partial<WidgetIdentity> & { regionId?: string; properties?:
   id: number; kind: string; rect: Rect; contentRect: Rect; hasBackground: boolean; seed: number;
   peer?: string; target?: string; active?: boolean; expanded?: boolean };
 export type Scene = {
+  view?: Point & { id: number; scale: number }; keepAlive?: boolean;
   surface: number; origin: Point; scrollTop: number;
   width: number; height: number; mode: 'light' | 'dark'; palette: Palette;
   cursor: Point | null; anchors: Anchor[]; visible: boolean; intensity: number; reducedMotion: boolean;
@@ -22,7 +23,7 @@ export type EffectEvent =
   | ({ kind: 'message'; anchor: Anchor } & MessageEffect);
 
 export const MESSAGE_EFFECT = 'chatter-message-effect';
-export type EffectOverlay = 'WindowOverlay' | 'SettingsOverlay';
+export type EffectOverlay = 'WindowOverlay' | 'SettingsOverlay' | 'DesktopOverlay';
 const settingsSelector = ['settings', 'settings-header', 'settings-title', 'settings-close', 'settings-nav', 'settings-group', 'settings-item', 'settings-content']
   .map(part => '[data-appearance-part="' + part + '"]').join(',');
 const headerParts = ['chat-header', 'header-title', 'model-select', 'context-usage', 'cache-track', 'cache-fill'];

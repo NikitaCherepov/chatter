@@ -108,6 +108,7 @@
       "!dist/wakeword-listener/**"
     ],
     "asarUnpack": [
+      "dist/main/window-geometry.exe",
       "node_modules/node-pty/**/*",
       "node_modules/ffmpeg-static/**/*",
       "node_modules/onnxruntime-node/**/*",

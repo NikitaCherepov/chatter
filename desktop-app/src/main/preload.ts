@@ -11,6 +11,13 @@ ipcRenderer.on('renderer:probe', (_event, sequence: number) => ipcRenderer.send(
 let windowVisible = true;
 ipcRenderer.on('window:visibility', (_, visible: boolean) => { windowVisible = visible; });
 contextBridge.exposeInMainWorld('electronAPI', {
+  effectScreenSession: (token: string, mode: string) => ipcRenderer.invoke('effects:screen-session', token, mode),
+  effectScreenHit: (name: string, hit: boolean) => ipcRenderer.send('effects:screen-hit', name, hit),
+  onEffectScreens: (fn: (value: import('./effect-desktop').ScreenState) => void) => {
+    const listener = (_event: unknown, value: import('./effect-desktop').ScreenState) => fn(value);
+    ipcRenderer.on('effects:screens', listener);
+    return () => ipcRenderer.removeListener('effects:screens', listener);
+  },
   onWindowVisibility: (callback: (visible: boolean) => void) => {
     const listener = () => callback(windowVisible);
     ipcRenderer.on('window:visibility', listener);

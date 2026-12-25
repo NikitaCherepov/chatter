@@ -1,0 +1,201 @@
+import { screen, type BrowserWindow, type Rectangle, type WindowOpenHandlerResponse } from 'electron';
+import type { WidgetIdentity, WidgetSceneData } from './widget-native-tools-types';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { createInterface } from 'node:readline';
+import { join } from 'node:path';
+
+export type ScreenView = {
+  id: number; kind: 'main' | 'chat' | 'widget' | 'external'; rect: Rectangle;
+  visible: boolean; minimized: boolean; maximized: boolean; z: number;
+  widget?: WidgetIdentity;
+};
+export type ScreenDisplay = { id: number; rect: Rectangle; workArea: Rectangle; scale: number };
+export type ScreenState = {
+  token: string; desktop: boolean; tracking: boolean; displays: ScreenDisplay[];
+  widgets: Record<number, WidgetSceneData & { scale: number }>;
+  windows: ScreenView[]; slots: Record<string, { id: number; scale: number }>;
+};
+type Tracked = { id: number; slot: string; kind: ScreenView['kind']; widget?: ScreenView['widget'] };
+type External = { handle: number; pid: number; rect: Rectangle; state: number };
+const portalPrefix = 'chatter-effect-display-';
+
+// Native handles and process IDs are used only in main to join the two window lists.
+export class EffectDesktop {
+  private tracked = new Map<BrowserWindow, Tracked>();
+  private portals = new Map<string, BrowserWindow>();
+  private external = new Map<number, { id: number; pid: number; rect: Rectangle }>();
+  private nextId = 0;
+  private token = '';
+  private rows: External[] = [];
+  private worker?: ChildProcess;
+  private scheduled?: NodeJS.Timeout;
+  private last = '';
+  private owner?: BrowserWindow;
+  enabled = false;
+
+  constructor(private updateTray: () => void,
+    private scene: (owner: Electron.WebContents, instance: string) => WidgetSceneData | undefined) {}
+
+  bind(owner: BrowserWindow) {
+    this.owner = owner;
+    this.track(owner, '', 'main');
+    owner.webContents.on('did-create-window', (child, { frameName }) => {
+      if (/^chatter-chat-[1-9]\d*$/.test(frameName)) this.track(child, frameName, 'chat');
+      if (!frameName.startsWith(portalPrefix)) return;
+      if (!this.enabled || !this.display(frameName)) { child.destroy(); return; }
+      this.portals.set(frameName, child);
+      child.setIgnoreMouseEvents(true, { forward: true });
+      child.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+      child.webContents.on('will-navigate', event => event.preventDefault());
+      child.once('closed', () => {
+        if (this.portals.get(frameName) === child) this.portals.delete(frameName);
+      });
+      child.showInactive();
+      child.setAlwaysOnTop(true, 'floating');
+    });
+    owner.once('closed', () => { if (this.owner === owner) { this.stop(); this.owner = undefined; } });
+  }
+
+  track(win: BrowserWindow, slot: string, kind: Tracked['kind'], widget?: Tracked['widget']) {
+    this.tracked.set(win, { slot, kind, widget, id: ++this.nextId });
+    win.on('move', this.change).on('resize', this.change).on('show', this.change).on('hide', this.change)
+      .on('minimize', this.change).on('restore', this.change).on('maximize', this.change).on('unmaximize', this.change);
+    win.once('closed', () => { this.tracked.delete(win); this.change(); });
+    this.change();
+  }
+
+  private display(name: string) {
+    return screen.getAllDisplays().find(d => name === portalPrefix + this.token + '-' + d.id);
+  }
+
+  portal(name: string): WindowOpenHandlerResponse | undefined {
+    if (!name.startsWith(portalPrefix)) return;
+    const display = this.enabled && this.display(name);
+    if (!display || this.portals.has(name)) return { action: 'deny' };
+    return { action: 'allow', overrideBrowserWindowOptions: {
+      ...display.workArea, show: false, transparent: true, frame: false, hasShadow: false,
+      focusable: false, resizable: false, movable: false, skipTaskbar: true, alwaysOnTop: true,
+      fullscreenable: false, backgroundColor: '#00000000', enableLargerThanScreen: true,
+      webPreferences: { nodeIntegration: false, contextIsolation: true, backgroundThrottling: false },
+    } };
+  }
+
+  interactive(name: string, enabled: boolean) {
+    const win = this.portals.get(name);
+    if (!win || win.isDestroyed()) return;
+    win.setIgnoreMouseEvents(!enabled, enabled ? undefined : { forward: true });
+  }
+
+  start(token: string, desktop: boolean) {
+    if (!/^[a-f0-9-]{36}$/.test(token)) return;
+    this.stop();
+    this.token = token;
+    this.enabled = desktop && process.platform === 'win32';
+    screen.on('display-added', this.displaysChanged).on('display-removed', this.displaysChanged)
+      .on('display-metrics-changed', this.displaysChanged);
+    if (this.enabled) {
+      this.watch();
+      this.updateTray();
+    }
+    this.change();
+  }
+
+  disable() { if (this.token) this.start(this.token, false); }
+
+  stop(token?: string) {
+    if (!this.token || (token && token !== this.token)) return;
+    screen.removeListener('display-added', this.displaysChanged).removeListener('display-removed', this.displaysChanged)
+      .removeListener('display-metrics-changed', this.displaysChanged);
+    this.token = this.last = '';
+    clearTimeout(this.scheduled);
+    this.scheduled = undefined;
+    this.worker?.kill();
+    this.worker = undefined;
+    this.rows = [];
+    this.external.clear();
+    for (const w of this.portals.values()) if (!w.isDestroyed()) w.destroy();
+    this.portals.clear();
+    if (this.enabled) { this.enabled = false; this.updateTray(); }
+  }
+
+  private displaysChanged = () => {
+    for (const [name, win] of this.portals) {
+      const display = this.display(name);
+      if (display) win.setBounds(display.workArea);
+      else win.destroy();
+    }
+    this.change();
+  };
+
+  private watch() {
+    const worker = this.worker = spawn(join(__dirname, 'window-geometry.exe').replace('app.asar\\', 'app.asar.unpacked\\'),
+      [], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
+    createInterface({ input: worker.stdout }).on('line', line => {
+      if (this.worker !== worker) return;
+      this.rows = [];
+      for (const row of line.split(';')) {
+        const numbers = row.split(',').map(Number);
+        if (numbers.length !== 7 || !numbers.every(Number.isFinite)) continue;
+        const [handle, pid, x, y, width, height, state] = numbers;
+        this.rows.push({ handle, pid, rect: { x, y, width, height }, state });
+      }
+      this.change();
+    });
+    const stopped = () => {
+      if (this.worker !== worker) return;
+      this.rows = [];
+      this.worker = undefined;
+      this.change();
+    };
+    worker.on('error', stopped).on('exit', stopped);
+  }
+
+  change = () => {
+    if (!this.token || this.scheduled) return;
+    this.scheduled = setTimeout(() => {
+      this.scheduled = undefined;
+      this.flush();
+    }, 8);
+  };
+
+  private flush() {
+    if (!this.owner || this.owner.isDestroyed() || !this.token) return;
+    const widgets: ScreenState['widgets'] = {};
+    const windows: ScreenView[] = [], slots: ScreenState['slots'] = {};
+    const order = new Map(this.rows.map((w, index) => [w.handle, index]));
+    for (const [win, item] of this.tracked) {
+      if (win.isDestroyed() || (item.kind === 'widget' && !this.enabled)) continue;
+      const minimized = win.isMinimized();
+      const { id, kind, widget } = item;
+      const z = this.rows.length ? order.get(win.getNativeWindowHandle().readUInt32LE()) ?? this.rows.length : 0;
+      windows.push({ id, kind, widget, rect: minimized ? win.getNormalBounds() : win.getContentBounds(),
+        visible: win.isVisible() && !minimized, minimized, maximized: win.isMaximized(), z });
+      if (widget) {
+        const scene = this.scene(win.webContents, widget.instanceId);
+        if (scene) widgets[id] = { ...scene, scale: win.webContents.getZoomFactor() };
+      }
+      if (kind !== 'widget') slots[item.slot] = { id, scale: win.webContents.getZoomFactor() };
+    }
+    const seen = new Set<number>();
+    for (const { handle, pid, rect, state } of this.rows) {
+      if (pid === process.pid || seen.size >= 128) continue;
+      const minimized = state === 1;
+      const previous = this.external.get(handle);
+      if (minimized && !previous) continue;
+      if (!minimized && (rect.width < 32 || rect.height < 24)) continue;
+      const id = previous?.pid === pid ? previous.id : ++this.nextId;
+      const bounds = minimized ? previous!.rect : screen.screenToDipRect(null, rect);
+      this.external.set(handle, { id, pid, rect: bounds });
+      seen.add(handle);
+      windows.push({ id, kind: 'external', rect: bounds, visible: !minimized, minimized, maximized: state === 2, z: order.get(handle)! });
+    }
+    for (const handle of this.external.keys()) if (!seen.has(handle)) this.external.delete(handle);
+    windows.sort((a,b) => a.z - b.z);
+    const displays = screen.getAllDisplays().map(d => ({ id: d.id, rect: d.bounds, scale: d.scaleFactor, workArea: d.workArea }));
+    const state: ScreenState = { token: this.token, widgets, windows, slots, displays, desktop: this.enabled, tracking: !!this.worker };
+    const signature = JSON.stringify(state);
+    if (this.last === signature) return;
+    this.last = signature;
+    this.owner.webContents.send('effects:screens', state);
+  }
+}

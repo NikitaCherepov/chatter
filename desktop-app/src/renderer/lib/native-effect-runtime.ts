@@ -1,7 +1,13 @@
 import type { MessagePose, MessageTransforms } from './message-transforms';
 import type { EffectOverlay, Scene } from './native-effect-scene';
 
-// Detached windows share the React tree. Keep each window's scene and state separate.
+import { desktopWidgetAnchors } from './widget-scene';
+import type { ScreenState } from '../../main/effect-desktop';
+
+export type ScreenUpdate = Pick<ScreenState, 'desktop' | 'tracking' | 'windows' | 'displays'> & {
+  widgets: ReturnType<ReturnType<typeof desktopWidgetAnchors>>;
+  views: Record<number, NonNullable<Scene['view']>>;
+};
 export type Surface = Pick<Scene, 'surface' | 'origin' | 'anchors'> & {
   kind: EffectOverlay | 'chat';
 };
@@ -10,7 +16,7 @@ export type LayerEvent = {
   name: string; json: string; source: { surface: number; layer: string };
 };
 type Destination = {
-  surface: number; layer: string; chatId?: number; port?: MessagePort;
+  surface: number; layer: string; controller: boolean; chatId?: number; port?: MessagePort;
   ready: boolean; names: Set<string>; queue: { event: LayerEvent; expires: number }[];
 };
 const MAX_PENDING = 64;
@@ -20,7 +26,7 @@ const validName = (name: unknown): name is string => typeof name === 'string' &&
 // In particular, {chatId: undefined, layer} must never turn into a broadcast.
 function matches(source: Destination, dest: Destination, target?: LayerTarget) {
   if (target === undefined)
-    return source.layer === 'WindowOverlay' ? dest !== source : dest.layer === 'WindowOverlay';
+    return source.controller ? dest !== source : dest.controller;
   if (!target || typeof target !== 'object') return false;
   const keys = Object.keys(target);
   return keys.length > 0 && keys.every(key =>
@@ -38,12 +44,43 @@ export function effectRuntime(doc: Document, program: object) {
 
 // Only WindowOverlay runs the controller. No theme code runs in the host.
 class EffectRuntime {
+  readonly desktopInput: import('./native-effect-interaction').DesktopInput = {};
   private owner?: MessagePort;
   private destinations = new Set<Destination>();
   private connections = new Map<MessagePort, Destination>();
   private surfaces = new Map<number, Surface>();
   private snapshot: string | null = null;
   private bubbles = new Map<number, MessageTransforms>();
+
+  private screens?: ScreenState;
+  private widgetAnchors = desktopWidgetAnchors();
+  private slots = new Map<number, string>();
+  private views = new Map<number, Scene['view']>();
+
+  setScreens(state?: ScreenState) {
+    this.screens = state;
+    this.syncScreens();
+  }
+
+  private syncScreens() {
+    if (!this.screens && !this.views.size) return;
+    const { desktop = false, tracking = false, windows = [], displays = [], slots = {} } = this.screens ?? {};
+    const views: ScreenUpdate['views'] = {};
+    for (const [surface, slot] of this.slots) {
+      const current = slots[slot];
+      const win = current && windows.find(w => w.id === current.id);
+      if (win) views[surface] = { ...current, x: win.rect.x, y: win.rect.y };
+      const prev = this.views.get(surface), next = views[surface];
+      if (prev?.id === next?.id && prev?.x === next?.x && prev?.y === next?.y && prev?.scale === next?.scale) continue;
+      if (next) this.views.set(surface, next);
+      else this.views.delete(surface);
+      for (const [port, dest] of this.connections)
+        if (dest.surface === surface) port.postMessage({ view: next });
+    }
+    // Only the controller sees the complete list. Never send frame names or chat IDs.
+    this.owner?.postMessage({ screenUpdate: { desktop, tracking, windows, displays, views, widgets: this.widgetAnchors(this.screens) },
+      keepAlive: desktop || windows.some(w => w.kind === 'chat' && w.visible) });
+  }
 
   bindMessages(surface: number, messages: MessageTransforms) {
     this.bubbles.set(surface, messages);
@@ -68,12 +105,17 @@ class EffectRuntime {
     if (this.surfaces.delete(surface)) this.owner?.postMessage({ surfaceRemoved: surface });
   }
 
-  mount(surface: number, layers: string[], chatId?: number) {
+  mount(surface: number, layers: string[], chatId?: number, slot = '', controller = true) {
+    if (!layers.includes('DesktopOverlay')) this.slots.set(surface, slot);
+    if (this.screens) this.syncScreens();
     const entries = layers.map((layer): Destination => ({
-      surface, layer, chatId, names: new Set(), ready: false, queue: [],
+      surface, layer, chatId, controller: controller && layer === 'WindowOverlay', names: new Set(), ready: false, queue: [],
     }));
     for (const entry of entries) this.destinations.add(entry);
     return () => {
+      this.slots.delete(surface);
+      this.views.delete(surface);
+      if (this.screens) this.syncScreens();
       for (const entry of entries) {
         this.destinations.delete(entry);
         if (entry.port) this.disconnect(entry.port);
@@ -86,8 +128,11 @@ class EffectRuntime {
     if (!entry) return;
     entry.port = port;
     this.connections.set(port, entry);
-    if (layer === 'WindowOverlay') {
+    const view = this.views.get(surface);
+    if (view) port.postMessage({ view });
+    if (entry.controller) {
       this.owner = port;
+      if (this.screens) this.syncScreens();
       for (const surface of this.surfaces.values()) port.postMessage({ surfaceUpdate: surface });
     } else if (this.snapshot !== null) port.postMessage({ snapshot: this.snapshot });
   }

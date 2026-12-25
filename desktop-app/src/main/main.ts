@@ -1,3 +1,4 @@
+import { EffectDesktop } from './effect-desktop';
 import { configureChatWindows, detachedBounds } from './chat-windows';
 import { LocalTerminals } from './terminal';
 import { encodeDictationWav, StreamingDictation } from './streaming-dictation';
@@ -405,7 +406,7 @@ const themeToolHosts = new ThemeToolHosts({
 });
 const themeStorage = new ThemeStorage(path.join(app.getPath('userData'), 'theme-state'));
 const extensionChannels = new ExtensionChannels();
-const widgetNativeTools = new WidgetNativeTools(themeToolHosts, extensionChannels);
+const widgetNativeTools = new WidgetNativeTools(themeToolHosts, extensionChannels, () => effectDesktop.change());
 const embeddedWidgets = new EmbeddedWidgets(themeStorage,
   url => widgetStore(mainWindow!.webContents).projects.readAsset(url), widgetNativeTools, project => appearancePackages.prepare(project), watchWidgetOwner);
 const widgetCaptures = new WidgetCaptures({
@@ -484,6 +485,18 @@ ipcMain.handle('widgets:capture-action', (event, action: unknown) => { assertWid
 ipcMain.handle('widgets:capture-reply', (event, payload: unknown) => { assertTrustedIpcSender(event); widgetCaptures.reply(event.sender, payload); });
 ipcMain.handle('widgets:capture-cancel', (event, id?: string) => { assertTrustedIpcSender(event); widgetCaptures.cancel(event.sender, id); });
 const nativeWidgetLayout = new ThemeStorage(path.join(app.getPath('userData'), 'widget-state'));
+const effectDesktop = new EffectDesktop(rebuildTrayMenu, (owner, id) => widgetNativeTools.scene(owner, id));
+ipcMain.handle('effects:screen-session', (event, token: string, mode: string) => {
+  assertTrustedIpcSender(event);
+  if (event.sender !== mainWindow?.webContents || typeof token !== 'string') return;
+  if (mode === 'stop') effectDesktop.stop(token);
+  else if (mode === 'workspace' || mode === 'desktop') effectDesktop.start(token, mode === 'desktop');
+});
+ipcMain.on('effects:screen-hit', (event, name, hit) => {
+  if (event.sender === mainWindow?.webContents && event.senderFrame === event.sender.mainFrame &&
+    typeof name === 'string' && typeof hit === 'boolean') effectDesktop.interactive(name, hit);
+});
+
 const nativeWidgets = new NativeWidgetWindows({
   create: (placement, bounds, scope, item) => {
     const window = new BrowserWindow({
@@ -505,6 +518,7 @@ const nativeWidgets = new NativeWidgetWindows({
         sandbox: true,
       },
     });
+    if (item) effectDesktop.track(window, '', 'widget', { instanceId: item.id, name: item.name, projectId: item.projectId });
     if (placement === 'desktop' && item) {
       window.on('close', event => {
         if (isQuitting || !nativeWidgets.allows(window.webContents, scope, item.id)) return;
@@ -582,6 +596,7 @@ ipcMain.handle('widgets:sync-native', (event, scope: string | null) => {
   if (event.sender !== mainWindow?.webContents
     || (scope !== null && (typeof scope !== 'string' || !scope || scope.length > 1000))) throw Error('widget_scope_required');
   if (nativeWidgetScope !== scope) {
+    if (nativeWidgetScope) effectDesktop.stop();
     releaseEffectTools();
     widgetNativeTools.cancelAccount(nativeWidgetScope);
   }
@@ -804,7 +819,10 @@ ipcMain.handle('widgets:native-command', (event, token: string, command: WidgetN
   if (nativeWidgets.owns(event.sender)) {
     assertNativeWidgetSender(event);
     if (command?.channel === 'appearance-shell:tool-place') return;
-  } else assertTrustedIpcSender(event);
+  } else {
+    assertTrustedIpcSender(event);
+    if (command?.channel === 'widget-scene') return;
+  }
   widgetNativeTools.message(event.sender, token, command);
 });
 ipcMain.handle('widgets:dom-storage', (event, token: string, request: any) => { assertWidgetRuntimeSender(event); return embeddedWidgets.storageRequest(event.sender, token, request); });
@@ -1690,6 +1708,8 @@ function rebuildTrayMenu() {
       { type: 'separator' as const },
     ] : []),
     { label: trayLabels.open, click: () => showMainWindow() },
+    ...(effectDesktop.enabled ? [{ label: app.getLocale().startsWith('ru')
+      ? 'Выключить эффекты рабочего стола' : 'Disable desktop effects', click: () => effectDesktop.disable() }] : []),
     ...Array.from(widgetTrayIcons, ([id, entry]) => ({
       label: entry.name, click: () => nativeWidgets.toggleTray(tray?.getBounds(), id),
     })),
@@ -2216,7 +2236,9 @@ function createWindow() {
   const widgetWindow = mainWindow;
   const widgetContents = widgetWindow.webContents;
   const paneHost = configureChatWindows(mainWindow, openExternalHttpUrl, getAppIconPath(),
-    host => chatterBrowser?.releaseHost(host), frame => interactivePreviews.widgetSlot(widgetContents, frame));
+    host => chatterBrowser?.releaseHost(host), frame => interactivePreviews.widgetSlot(widgetContents, frame),
+    frame => effectDesktop.portal(frame));
+  effectDesktop.bind(mainWindow);
 
   mainWindow.webContents.on('will-navigate', (event, url) => {
     if (isTrustedRendererUrl(url)) return;
@@ -2274,6 +2296,7 @@ function createWindow() {
 
   const clearVoiceTray = () => { if (voiceTray) { voiceTray = undefined; rebuildTrayMenu(); } };
   const releaseWorkspace = () => {
+    effectDesktop.stop();
     releaseEffectTools();
     terminals.dispose();
     chatterBrowser?.resetWorkspace();
@@ -2836,6 +2859,7 @@ function createWindow() {
     if (!isValidZoomLevel(level)) throw new Error('invalid_zoom_level');
     saveZoomLevel(app.getPath('userData'), level);
     mainWindow.webContents.setZoomLevel(level);
+    effectDesktop.change();
   });
 
   ipcMain.handle('get-zoom-level', (event) => {

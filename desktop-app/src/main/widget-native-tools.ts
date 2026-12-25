@@ -14,6 +14,7 @@ type Entry = {
   accountScope: string;
   published: boolean;
   peer?: ChannelPeer;
+  scene?: import('./widget-native-tools-types').WidgetSceneData;
   instanceId: string;
   windowVisible: boolean;
   revision: number;
@@ -34,7 +35,15 @@ export class WidgetNativeTools {
   private entries = new Map<string, Entry>();
   private pending = new Map<string, Pending>();
 
-  constructor(private hosts: ThemeToolHosts, private channels?: ExtensionChannels) {}
+  constructor(private hosts: ThemeToolHosts, private channels?: ExtensionChannels,
+    private sceneChanged?: () => void) {}
+
+  scene(owner: WebContents, instanceId: string) {
+    for (const entry of this.entries.values()) {
+      if (entry.owner === owner && entry.instanceId === instanceId && entry.peer && this.isVisible(entry))
+        return entry.scene ?? { peer: entry.peer.id };
+    }
+  }
 
   attach(owner: WebContents, token: string, windowVisible: boolean, identity: WidgetBinding, published = true) {
     // Share only the installed identity. The binding also contains the private account scope.
@@ -61,6 +70,7 @@ export class WidgetNativeTools {
     const entry = this.entries.get(token);
     if (!entry) return;
     this.entries.delete(token);
+    if (entry.peer) this.sceneChanged?.();
     entry.peer?.dispose();
     this.suspend(entry);
     this.hosts.release(this.key(entry));
@@ -149,12 +159,22 @@ export class WidgetNativeTools {
     const entry = this.entries.get(token);
     if (!entry || entry.owner !== owner || !command || typeof command !== 'object') return;
     switch (command.channel) {
+      case 'widget-scene': {
+        if (!entry.peer) break;
+        const { field, json } = command.value ?? {};
+        if (field !== 'regions' && field !== 'properties') break;
+        entry.scene ??= { peer: entry.peer.id };
+        entry.scene[field] = typeof json === 'string' && json.length <= 16384 ? json : undefined;
+        this.sceneChanged?.();
+        break;
+      }
       case 'appearance-shell:channel':
         if (entry.peer) entry.peer.receive(command.value);
         else offlineChannel(command.value, value => this.emit(entry, 'appearance-shell:channel', value));
         break;
       case 'context':
         this.context(entry, command.value);
+        if (entry.peer) this.sceneChanged?.();
         break;
       case 'appearance-shell:custom-tools': {
         const registration = parseCustomToolRegistration(command.value);
