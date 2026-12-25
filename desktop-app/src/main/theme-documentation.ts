@@ -445,7 +445,10 @@ Export Runtime to enable the global emit and useEvent functions. Use publish for
 
 Use useInteraction(ref, handler) on a small DOM or SVG element, or useInteraction(() => rect, handler) for canvas drawings. Return a local {x,y,width,height} in viewport CSS pixels or null while absent. Chatter handles scrolling. Each layer supports up to 64 targets, each up to 512 by 512 CSS pixels. Keep these areas clear of text and controls. Native buttons and inputs take priority. Wheel scrolling passes through.
 
-The handler receives {type,x,y,dx,dy}. Track enter and leave for hover. On down remember your starting position. During drag, dx and dy are total CSS pixel offsets from down. Release on up or cancel. A short press produces click after up. Use refs for transient movement.
+The handler receives {type,x,y,dx,dy,buttons}. Track enter and leave for hover. On down remember your starting position. During drag, dx and dy are total CSS pixel offsets from down. Release on up or cancel. A short press produces click after up. Use refs for transient movement.
+
+For DesktopOverlay the mouse gesture stays with the original handler across displays, even if the original hit area disappears. Keep one controller in SharedRuntime and send it toScreen({x:e.x,y:e.y}) from the initiating handler. Coordinates can be negative or outside that display. Do not clamp or apply monitor DPI again. Use fromScreen in each drawing layer. Removing the entire layer or ending the desktop session ends capture.
+During capture getInteraction() in that layer returns the latest interaction, otherwise null. buttons is 1 during primary drag and 0 on release or cancellation. It is not a global mouse state API. Windows checks the primary button only during the gesture to recover from missing browser events.
 
     export function Foreground() {
       const ref = React.useRef(null);

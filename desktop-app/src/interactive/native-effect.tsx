@@ -200,6 +200,8 @@ const useMessageEvents = (handler: (event: Signal<'message'>) => void) => useSig
 
 function interactions(port: MessagePort, content: boolean) {
   const handlers = new Map<number, (event: Interaction) => void>();
+  // Keep the initiating callback alive if its projection unmounts on a monitor boundary.
+  let capture: { event: Interaction; handle: (event: Interaction) => void } | undefined;
   let sequence = 0;
   type Rect = Point & { width: number; height: number };
   function useInteraction(target: React.RefObject<Element | null> | (() => Rect | null), handler: (event: Interaction) => void) {
@@ -235,9 +237,16 @@ function interactions(port: MessagePort, content: boolean) {
     useFrame(measure);
   }
   const navigate = (type: string, sectionId?: string) => port.postMessage({ navigate: { type, sectionId } });
-  Object.assign(window, { useInteraction, openSettings: (section?: string) => navigate('openSettings', section),
+  Object.assign(window, { useInteraction, getInteraction: () => capture ? { ...capture.event } : null,
+    openSettings: (section?: string) => navigate('openSettings', section),
     openLibrary: () => navigate('openLibrary'), openConversation: () => navigate('openConversation') });
-  return (event: Interaction) => handlers.get(event.id)?.(event);
+  return (event: Interaction) => {
+    const handle = capture?.event.id === event.id ? capture.handle : handlers.get(event.id);
+    if (!handle) return;
+    if (event.type === 'down' || event.type === 'drag') capture = { event: { ...event }, handle };
+    else if (event.type === 'up' || event.type === 'cancel') capture = undefined;
+    handle(event);
+  };
 }
 
 // Keep only active entrances. Share the frame clock and follow the bubble during scroll.

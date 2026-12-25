@@ -492,6 +492,11 @@ ipcMain.handle('effects:screen-session', (event, token: string, mode: string) =>
   if (mode === 'stop') effectDesktop.stop(token);
   else if (mode === 'workspace' || mode === 'desktop') effectDesktop.start(token, mode === 'desktop');
 });
+ipcMain.on('effects:drag', (event, name, id, active) => {
+  if (event.sender === mainWindow?.webContents && event.senderFrame === event.sender.mainFrame &&
+    typeof name === 'string' && Number.isSafeInteger(id) && id > 0 && id <= 0x7fffffff && typeof active === 'boolean')
+    effectDesktop.capture(name, id, active);
+});
 ipcMain.on('effects:screen-hit', (event, name, hit) => {
   if (event.sender === mainWindow?.webContents && event.senderFrame === event.sender.mainFrame &&
     typeof name === 'string' && typeof hit === 'boolean') effectDesktop.interactive(name, hit);

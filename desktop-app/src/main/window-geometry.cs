@@ -1,4 +1,4 @@
-// Event-driven Win32 geometry only. No window text, screenshots, input or process names.
+// Event-driven Win32 geometry. Sample only the primary mouse button and cursor during an active desktop drag.
 using System;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -49,10 +49,41 @@ static class WindowGeometry {
         string line = output.ToString();
         if (line != previous) { Console.WriteLine(line); previous = line; }
     }
+    [DllImport("user32")] static extern short GetAsyncKeyState(int key);
+    static readonly System.Windows.Forms.Timer dragTimer = new System.Windows.Forms.Timer { Interval = 16 };
+    static int dragId, primaryKey, lastX, lastY;
+    static void SampleDrag() {
+        bool held = GetAsyncKeyState(primaryKey) < 0;
+        var point = Cursor.Position;
+        if (held && dragTimer.Enabled && point.X == lastX && point.Y == lastY) return;
+        lastX = point.X;
+        lastY = point.Y;
+        // A quick click may already be over before the first sample. Leave it to Chromium.
+        var phase = held ? "held" : dragTimer.Enabled ? "up" : "idle";
+        Console.WriteLine("drag:{0}:{1}:{2}:{3}", dragId, phase, point.X, point.Y);
+        if (held) dragTimer.Start(); else dragTimer.Stop();
+    }
+    static void TrackDrag(int id) {
+        dragTimer.Stop();
+        if (id <= 0) return;
+        dragId = id;
+        primaryKey = SystemInformation.MouseButtonsSwapped ? 2 : 1;
+        SampleDrag();
+    }
     static void Main() {
         try { SetProcessDpiAwarenessContext(new IntPtr(-4)); } catch (EntryPointNotFoundException) { SetProcessDPIAware(); }
         // The child's stdin closes even if the Electron main process exits unexpectedly.
-        new Thread(() => { while (Console.ReadLine() != null) {} Environment.Exit(0); }) { IsBackground = true }.Start();
+        var dispatcher = new Control();
+        dispatcher.CreateControl();
+        dragTimer.Tick += delegate { SampleDrag(); };
+        new Thread(() => {
+            string line;
+            while ((line = Console.ReadLine()) != null) {
+                int id;
+                if (int.TryParse(line, out id)) dispatcher.BeginInvoke(new Action<int>(TrackDrag), id);
+            }
+            Environment.Exit(0);
+        }) { IsBackground = true }.Start();
         timer.Tick += delegate { Snapshot(); };
         foreach (uint ev in new uint[] {3, 11, 0x16, 0x17, 0x8001, 0x8002, 0x8003, 0x8004, 0x800B, 0x8017, 0x8018})
             SetWinEventHook(ev, ev, IntPtr.Zero, handler, 0, 0, 2);

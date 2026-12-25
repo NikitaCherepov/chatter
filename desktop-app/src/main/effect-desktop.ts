@@ -15,6 +15,7 @@ export type ScreenState = {
   widgets: Record<number, WidgetSceneData & { scale: number }>;
   windows: ScreenView[]; slots: Record<string, { id: number; scale: number }>;
 };
+export type DragSample = { type: 'held' | 'up'; x: number; y: number } | { type: 'idle' } | { type: 'cancel' };
 type Tracked = { id: number; slot: string; kind: ScreenView['kind']; widget?: ScreenView['widget'] };
 type External = { handle: number; pid: number; rect: Rectangle; state: number };
 const portalPrefix = 'chatter-effect-display-';
@@ -28,6 +29,7 @@ export class EffectDesktop {
   private token = '';
   private rows: External[] = [];
   private worker?: ChildProcess;
+  private drag?: { name: string; id: number };
   private scheduled?: NodeJS.Timeout;
   private last = '';
   private owner?: BrowserWindow;
@@ -48,7 +50,10 @@ export class EffectDesktop {
       child.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
       child.webContents.on('will-navigate', event => event.preventDefault());
       child.once('closed', () => {
-        if (this.portals.get(frameName) === child) this.portals.delete(frameName);
+        if (this.portals.get(frameName) === child) {
+          this.portals.delete(frameName);
+          if (this.drag?.name === frameName) this.endDrag();
+        }
       });
       child.showInactive();
       child.setAlwaysOnTop(true, 'floating');
@@ -86,6 +91,40 @@ export class EffectDesktop {
     win.setIgnoreMouseEvents(!enabled, enabled ? undefined : { forward: true });
   }
 
+  capture(name: string, id: number, active: boolean) {
+    if (!active) {
+      if (this.drag?.name === name && this.drag.id === id) this.endDrag();
+      return;
+    }
+    if (!this.enabled || !this.portals.has(name) || !this.worker?.stdin?.writable) {
+      this.sendDrag(id, { type: 'idle' });
+      return;
+    }
+    this.drag = { name, id };
+    this.worker.stdin.write(id + '\n');
+  }
+
+  private sendDrag(id: number, sample: DragSample) {
+    if (this.owner && !this.owner.isDestroyed()) this.owner.webContents.send('effects:drag', id, sample);
+  }
+
+  private endDrag() {
+    if (!this.drag) return;
+    this.drag = undefined;
+    if (this.worker?.stdin?.writable) this.worker.stdin.write('0\n');
+  }
+
+  private sample(line: string) {
+    const [, serial, type, x, y] = line.split(':');
+    if (!this.drag || this.drag.id !== Number(serial)) return;
+    const { id } = this.drag;
+    if (type === 'held' || type === 'up') {
+      const point = screen.screenToDipPoint({ x: Number(x), y: Number(y) });
+      this.sendDrag(id, { type, ...point });
+    } else this.sendDrag(id, { type: 'idle' });
+    if (type !== 'held') this.drag = undefined;
+  }
+
   start(token: string, desktop: boolean) {
     if (!/^[a-f0-9-]{36}$/.test(token)) return;
     this.stop();
@@ -109,6 +148,7 @@ export class EffectDesktop {
     this.token = this.last = '';
     clearTimeout(this.scheduled);
     this.scheduled = undefined;
+    this.drag = undefined;
     this.worker?.kill();
     this.worker = undefined;
     this.rows = [];
@@ -132,6 +172,7 @@ export class EffectDesktop {
       [], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
     createInterface({ input: worker.stdout }).on('line', line => {
       if (this.worker !== worker) return;
+      if (line.startsWith('drag:')) return this.sample(line);
       this.rows = [];
       for (const row of line.split(';')) {
         const numbers = row.split(',').map(Number);
@@ -145,8 +186,11 @@ export class EffectDesktop {
       if (this.worker !== worker) return;
       this.rows = [];
       this.worker = undefined;
+      if (this.drag) this.sendDrag(this.drag.id, { type: 'cancel' });
+      this.drag = undefined;
       this.change();
     };
+    worker.stdin.on('error', stopped);
     worker.on('error', stopped).on('exit', stopped);
   }
 

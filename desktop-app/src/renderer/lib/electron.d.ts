@@ -12,6 +12,7 @@ declare global {
     electronAPI: {
       effectScreenSession: (token: string, mode: 'stop' | 'workspace' | 'desktop') => Promise<void>;
       effectScreenHit: (name: string, hit: boolean) => void;
+      captureEffectDrag: (name: string, fn: (sample: import('../../main/effect-desktop').DragSample) => void) => () => void;
       onEffectScreens: (callback: (value: import('../../main/effect-desktop').ScreenState) => void) => () => void;
       onWindowVisibility: (callback: (visible: boolean) => void) => () => void;
       allowParallelSpeech: (model: LocalSpeechProcessId) => Promise<boolean>;

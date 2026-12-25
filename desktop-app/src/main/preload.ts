@@ -8,11 +8,24 @@ import type { LocalSpeechProcessId, DownloadableSpeechId } from './local-speech-
 
 ipcRenderer.on('renderer:probe', (_event, sequence: number) => ipcRenderer.send('renderer:alive', sequence));
 
+let dragId = 0;
 let windowVisible = true;
 ipcRenderer.on('window:visibility', (_, visible: boolean) => { windowVisible = visible; });
 contextBridge.exposeInMainWorld('electronAPI', {
   effectScreenSession: (token: string, mode: string) => ipcRenderer.invoke('effects:screen-session', token, mode),
   effectScreenHit: (name: string, hit: boolean) => ipcRenderer.send('effects:screen-hit', name, hit),
+  captureEffectDrag: (name: string, fn: (sample: import('./effect-desktop').DragSample) => void) => {
+    const id = ++dragId;
+    const listener = (_event: unknown, serial: number, sample: import('./effect-desktop').DragSample) => {
+      if (id === serial) fn(sample);
+    };
+    ipcRenderer.on('effects:drag', listener);
+    ipcRenderer.send('effects:drag', name, id, true);
+    return () => {
+      ipcRenderer.removeListener('effects:drag', listener);
+      ipcRenderer.send('effects:drag', name, id, false);
+    };
+  },
   onEffectScreens: (fn: (value: import('./effect-desktop').ScreenState) => void) => {
     const listener = (_event: unknown, value: import('./effect-desktop').ScreenState) => fn(value);
     ipcRenderer.on('effects:screens', listener);

@@ -75,7 +75,7 @@ test('a decoration captures its own gesture, never a native control or a drag as
   const root = {
     ownerDocument: { defaultView: new EventTarget() },
     addEventListener: (type: string, fn: Function) => listeners.set(type, fn),
-    setPointerCapture() {},
+    setPointerCapture() {}, hasPointerCapture: () => false,
   };
   const frame = { parentElement: root, dataset: {}, getBoundingClientRect: () => ({ left: 20, top: -300 }) };
   const layer = effectInteraction(frame, { visible: true, origin: { x: 20, y: 0 } },
@@ -98,6 +98,47 @@ test('a decoration captures its own gesture, never a native control or a drag as
   assert.equal(effectNavigation({ type: 'openSettings' })?.type, 'openSettings');
   assert.equal(effectNavigation({ type: 'newChat' }), null);
   layer.dispose();
+});
+
+test('desktop drag stays with the source across scaled views, a missing zone and browser capture loss', () => {
+  const { effectInteraction } = require('../src/renderer/lib/native-effect-interaction');
+  const desktop: any = {}, events: any[] = [], listeners: Record<string, Function> = {};
+  const win = new EventTarget();
+  let sample: Function, stops = 0;
+  Object.assign(window, { electronAPI: {
+    effectScreenHit() {},
+    captureEffectDrag(_name: string, handler: Function) { sample = handler; return () => stops++; },
+  } });
+  const root = { ownerDocument: { defaultView: win }, setPointerCapture() {}, hasPointerCapture: () => false,
+    addEventListener(type: string, handler: Function) { listeners[type] = handler; } };
+  const frame = { parentElement: root, dataset: {}, getBoundingClientRect: () => ({ left: 0, top: 0 }) };
+  const scene = { visible: true, origin: { x: 0, y: 0 }, view: { x: 0, y: 0, scale: 1.25 } };
+  const layer = effectInteraction(frame, scene, { postMessage: (m: any) => events.push(m.interaction) }, desktop);
+  try {
+    layer.update({ id: 1, x: 0, y: 0, width: 40, height: 40 });
+    listeners.pointerdown({ type: 'pointerdown', pointerType: 'mouse', pointerId: 1, isPrimary: true,
+      isTrusted: true, clientX: 20, clientY: 20, button: 0, target: { closest: () => null },
+      preventDefault() {}, stopImmediatePropagation() {} });
+    const left = { view: { x: -1600, y: 100, scale: 1.5 } };
+    desktop.drag({ type: 'pointermove', buttons: 1, clientX: 1000, clientY: 50 }, left);
+    layer.update({ id: 1 });
+    listeners.lostpointercapture({ pointerId: 1 });
+    sample!({ type: 'held', x: -125, y: 150 });
+    win.dispatchEvent(new Event('blur'));
+    desktop.drag({ type: 'pointermove', buttons: 0, clientX: 0, clientY: 0 }, left);
+    sample!({ type: 'held', x: -150, y: 150 });
+    sample!({ type: 'up', x: -150, y: 150 });
+    sample!({ type: 'up', x: -150, y: 150 });
+    assert.deepEqual(events.map(e => [e.type, e.x, e.y, e.buttons]), [
+      ['enter',20,20,0], ['down',20,20,1], ['drag',-80,140,1], ['drag',-100,120,1],
+      ['drag',-120,120,1], ['up',-120,120,0], ['leave',-120,120,0],
+    ]);
+    assert.equal(stops, 1);
+    assert.equal(desktop.drag, undefined);
+  } finally {
+    layer.dispose();
+    Reflect.deleteProperty(window, 'electronAPI');
+  }
 });
 
 test('widget regions follow a scaled host, retain IDs and disappear with their publisher', () => {
