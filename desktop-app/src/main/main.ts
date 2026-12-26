@@ -492,10 +492,10 @@ ipcMain.handle('effects:screen-session', (event, token: string, mode: string) =>
   if (mode === 'stop') effectDesktop.stop(token);
   else if (mode === 'workspace' || mode === 'desktop') effectDesktop.start(token, mode === 'desktop');
 });
-ipcMain.handle('effects:control-window', (event, token, id, action, point) => {
+ipcMain.handle('effects:control-window', (event, token, id, command) => {
   assertTrustedIpcSender(event);
   if (event.sender !== mainWindow?.webContents || event.senderFrame !== event.sender.mainFrame) return false;
-  return effectDesktop.controlWindow(token, id, action, point);
+  return effectDesktop.controlWindow(token, id, command);
 });
 ipcMain.on('effects:drag', (event, name, id, active) => {
   if (event.sender === mainWindow?.webContents && event.senderFrame === event.sender.mainFrame &&

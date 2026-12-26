@@ -139,6 +139,9 @@ function controller(port: MessagePort, targets: EffectTarget[], sdk: ReturnType<
     windows: () => screens?.windows ?? [],
     moveWindow: sdk?.moveWindow ?? (async () => false),
     minimizeWindow: sdk?.minimizeWindow ?? (async () => false),
+    maximizeWindow: sdk?.maximizeWindow ?? (async () => false),
+    restoreWindow: sdk?.restoreWindow ?? (async () => false),
+    resizeWindow: sdk?.resizeWindow ?? (async () => false),
     displays: () => screens?.displays ?? [],
     status: () => ({ desktop: !!screens?.desktop, tracking: !!screens?.tracking }),
     windowAt: (x: number, y: number) => screens?.windows.find(({ visible, rect: r }) =>

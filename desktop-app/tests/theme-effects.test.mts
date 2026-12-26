@@ -139,10 +139,25 @@ test('shared detached views receive projections and snapshots without taking own
   assert.equal(runtime.externalWindowToken(owner, 8, 'minimize'), undefined);
   assert.equal(runtime.externalWindowToken(owner, 9, 'move'), undefined);
   assert.equal(runtime.externalWindowToken(owner, 9, 'minimize'), 'private');
+  assert.equal(runtime.externalWindowToken(owner, 9, 'resize'), undefined);
+  assert.equal(runtime.externalWindowToken(owner, 9, 'restore'), 'private');
+  runtime.setScreens({ ...screens, windows: [{ ...external, visible: false, minimized: true, maximized: false }] });
+  assert.equal(runtime.externalWindowToken(owner, 9, 'restore'), 'private');
+  assert.equal(runtime.externalWindowToken(owner, 9, 'maximize'), 'private');
+  assert.equal(runtime.externalWindowToken(owner, 9, 'resize'), undefined);
   runtime.setScreens({ ...screens, desktop: false });
   assert.equal(runtime.externalWindowToken(owner, 9, 'minimize'), undefined);
   close();
   assert.equal(received.at(-1).screenUpdate.views[2], undefined);
+});
+
+test('window commands validate geometry and drop unrelated fields before forwarding', () => {
+  const { parseWindowCommand } = require('../src/main/effect-window-command');
+  assert.deepEqual(parseWindowCommand({ action: 'resize', width: 640, height: 480, x: -40 }),
+    { action: 'resize', width: 640, height: 480 });
+  for (const width of [undefined, '640', NaN, Infinity, 0, -1, 31, 16385])
+    assert.equal(parseWindowCommand({ action: 'resize', width, height: 480 }), undefined);
+  assert.equal(parseWindowCommand({ action: 'close' }), undefined);
 });
 
 test('window attachments move independently of publish and clip overlapping foreground windows only once', () => {

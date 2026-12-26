@@ -363,13 +363,16 @@ In shared mode getWorld() uses global screen DIPs on the live desktop. An anchor
 - With permission DesktopOverlay renders once per monitor over its workArea, including over Chatter. scene.view.id is the display id there. Keep each view transparent, clip to its own viewport and pass through input. useInteraction accepts at most 8 regions up to 256 × 256 CSS px there. Never cover native controls. The main controller can keep animating while hidden. Normal visibility rules still apply to privileged hooks.
 - Desktop mode adds widget windows and their published widget and widget-region anchors, plus up to 128 external windows on supported systems. world.status().tracking indicates whether native tracking is running. world.windowAt(x,y) returns the first visible bounding box in front-to-back order, smallest z first. This is approximate geometry. No window titles or text. Handle disappearances, minimization, overlaps and changes of monitor. Widget anchors in external windows use virtual surfaces for geometry, use their peer for channels.
 
-## Moving or minimizing an external window on Windows
+## Controlling an external window on Windows
 
-Only implement these actions when requested. In SharedRuntime, use the temporary id of a visible kind === 'external' entry from world.windows(). The applied theme needs DesktopOverlay, active desktop tracking and separate window control permission. Keep Chatter visible for a new prompt. In the tray, only an existing grant works. Never retry a denial. Both permissions can be revoked in Theme permissions. Preview and inspect_ui cannot control windows.
+Only implement these actions when requested. In SharedRuntime, use the temporary id of a kind === 'external' entry from world.windows(). The applied theme needs DesktopOverlay, active desktop tracking and separate window control permission. Keep Chatter visible for a new prompt. In the tray, only an existing grant works. Never retry a denial. Both permissions can be revoked in Theme permissions. Preview and inspect_ui cannot control windows.
 
 - await world.moveWindow(id, {x,y}) requests the top left of the visible frame in global screen DIPs. Negative coordinates are valid. Chatter keeps part of the title bar reachable. Maximized windows cannot move.
 - await world.minimizeWindow(id) requests minimization, including for a maximized window with a minimize button. System surfaces, tool windows and disabled windows are not supported.
-- Both return Promise<boolean>. True means Windows accepted the command. Observe world.windows() for the actual result. False includes unavailable or denied access, invalid targets, failed commands and superseded moves. During a drag only the latest waiting position per window is kept.
+- await world.maximizeWindow(id) expands a normal or minimized window to its monitor's work area when supported.
+- await world.restoreWindow(id) brings back a minimized window in its previous state, or returns a maximized window to its normal bounds. Keep the same id when minimized (visible is false). Maximize and restore may activate the other app.
+- await world.resizeWindow(id, {width, height}) requests visible frame dimensions in screen DIPs (minimum 32 × 24, maximum 16384 per axis). Only normal, resizable windows can resize. The app can constrain the actual size.
+- All return Promise<boolean>. True means Windows accepted the command. Wait for world.windows() to reflect a state change before the next dependent command. False includes unavailable or denied access, invalid targets, failed commands and superseded geometry. During a drag only the latest waiting move or resize per window is kept.
 
 For a drag handle inside AttachedWindow in DesktopOverlay, keep the same windowId throughout capture. Convert each pointer position once. In SharedRuntime preserve the grab offset from down so the frame does not jump.
 

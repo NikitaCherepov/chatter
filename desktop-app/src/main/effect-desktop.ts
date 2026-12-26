@@ -1,5 +1,6 @@
 import { screen, type BrowserWindow, type Rectangle, type WindowOpenHandlerResponse } from 'electron';
 import type { WidgetIdentity, WidgetSceneData } from './widget-native-tools-types';
+import { parseWindowCommand } from './effect-window-command';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { join } from 'node:path';
@@ -106,17 +107,24 @@ export class EffectDesktop {
     this.worker.stdin.write(id + '\n');
   }
 
-  controlWindow(token: string, id: number, action: 'move' | 'minimize', point?: Electron.Point): Promise<boolean> | false {
+  controlWindow(token: string, id: number, value: unknown): Promise<boolean> | false {
     const input = this.worker?.stdin;
     if (!this.enabled || token !== this.token || !input?.writable || this.commands.size >= 16) return false;
     const target = [...this.external].find(([, w]) => w.id === id);
-    if (!target || (action !== 'move' && action !== 'minimize')) return false;
+    const command = parseWindowCommand(value);
+    if (!target || !command) return false;
     const [handle, { pid, rect }] = target;
     let x = 0, y = 0;
-    if (action === 'move') {
-      if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y) ||
-        Math.abs(point.x) > 1e6 || Math.abs(point.y) > 1e6) return false;
-      const origin = { x: Math.round(point.x), y: Math.round(point.y) };
+    if (command.action === 'resize') {
+      const display = screen.getDisplayMatching(rect);
+      // A window straddling monitors must keep a reachable part of its title bar.
+      if (!screen.getAllDisplays().some(({ workArea: a }) =>
+        rect.x < a.x + a.width && rect.x + command.width > a.x &&
+        rect.y < a.y + a.height && rect.y + 24 > a.y)) return false;
+      x = Math.round(command.width * display.scaleFactor);
+      y = Math.round(command.height * display.scaleFactor);
+    } else if (command.action === 'move') {
+      const origin = { x: Math.round(command.x), y: Math.round(command.y) };
       // Keep part of the title bar reachable, including across adjacent displays.
       const area = screen.getDisplayNearestPoint(origin).workArea;
       const grip = Math.min(48, rect.width);
@@ -136,7 +144,7 @@ export class EffectDesktop {
         this.commands.delete(serial);
         resolve(ok);
       });
-      input.write([serial, action, handle, pid, x, y].join(':') + '\n');
+      input.write([serial, command.action, handle, pid, x, y].join(':') + '\n');
     });
   }
 
@@ -271,7 +279,7 @@ export class EffectDesktop {
       if (pid === process.pid || seen.size >= 128) continue;
       const minimized = state === 1;
       const previous = this.external.get(handle);
-      if (minimized && !previous) continue;
+      if (minimized && previous?.pid !== pid) continue;
       if (!minimized && (rect.width < 32 || rect.height < 24)) continue;
       const id = previous?.pid === pid ? previous.id : ++this.nextId;
       const bounds = minimized ? previous!.rect : screen.screenToDipRect(null, rect);

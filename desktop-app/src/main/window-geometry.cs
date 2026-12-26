@@ -41,20 +41,33 @@ static class WindowGeometry {
         return DwmGetWindowAttribute(h, 9, out frame, 16) == 0;
     }
     static bool ControlWindow(IntPtr h, uint pid, string action, int x, int y) {
-        const int Caption = 0xC00000, ThickFrame = 0x40000, MinimizeBox = 0x20000;
+        const int Caption = 0xC00000, ThickFrame = 0x40000, MinimizeBox = 0x20000, MaximizeBox = 0x10000;
         uint owner;
         Rect frame, rect;
         if (GetAncestor(h, 2) != h || !ReadFrame(h, GetShellWindow(), out frame) ||
-            IsIconic(h) || !IsWindowEnabled(h) || GetWindowThreadProcessId(h, out owner) == 0 || owner != pid) return false;
+            !IsWindowEnabled(h) || GetWindowThreadProcessId(h, out owner) == 0 || owner != pid) return false;
         int style = GetWindowLong(h, -16);
         if ((style & Caption) != Caption && (style & ThickFrame) == 0) return false;
+        bool minimized = IsIconic(h), maximized = IsZoomed(h);
+        if (action == "restore")
+            return (minimized || maximized) && ShowWindowAsync(h, 9); // SW_RESTORE
+        if (action == "maximize")
+            return !maximized && (style & MaximizeBox) != 0 && ShowWindowAsync(h, 3); // SW_SHOWMAXIMIZED
+        if (minimized) return false;
         if (action == "minimize")
             return (style & MinimizeBox) != 0 && ShowWindowAsync(h, 7); // SW_SHOWMINNOACTIVE
-        if (action != "move" || IsZoomed(h) || !GetWindowRect(h, out rect)) return false;
+        if (maximized || !GetWindowRect(h, out rect)) return false;
         // Match world.windows()'s visible DWM frame, excluding invisible resize borders.
-        const uint NoSize = 1, NoZOrder = 4, NoActivate = 0x10, NoOwnerZOrder = 0x200, AsyncWindowPos = 0x4000;
-        return SetWindowPos(h, IntPtr.Zero, x + rect.left - frame.left, y + rect.top - frame.top,
-            0, 0, NoSize | NoZOrder | NoActivate | NoOwnerZOrder | AsyncWindowPos);
+        const uint NoSize = 1, NoMove = 2, NoZOrder = 4, NoActivate = 0x10, NoOwnerZOrder = 0x200, AsyncWindowPos = 0x4000;
+        const uint flags = NoZOrder | NoActivate | NoOwnerZOrder | AsyncWindowPos;
+        if (action == "resize") {
+            if ((style & ThickFrame) == 0 || x <= 0 || y <= 0) return false;
+            int width = x + (rect.right - rect.left) - (frame.right - frame.left);
+            int height = y + (rect.bottom - rect.top) - (frame.bottom - frame.top);
+            return SetWindowPos(h, IntPtr.Zero, 0, 0, width, height, flags | NoMove);
+        }
+        return action == "move" && SetWindowPos(h, IntPtr.Zero, x + rect.left - frame.left,
+            y + rect.top - frame.top, 0, 0, flags | NoSize);
     }
     static void Command(string line) {
         int id, x, y;

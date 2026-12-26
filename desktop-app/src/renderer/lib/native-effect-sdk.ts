@@ -1,3 +1,4 @@
+import { parseWindowCommand } from '../../main/effect-window-command';
 import { appearanceConversation } from '../../main/appearance-shell-types';
 import { captureDesktopRequestScope, onRuntimeResourceUpdate } from './api';
 import { effectDestination } from './native-effect-targets';
@@ -98,11 +99,11 @@ export function connectEffectSdk(port: MessagePort, actions: EffectActions, them
   let unsubscribe: (() => void) | undefined;
   let storing = false, navigating = false;
   const controlling = new Set<number>();
-  async function controlWindow(requestId: string, id: number, action: unknown, point?: { x: number; y: number }) {
+  async function controlWindow(requestId: string, id: number, value: unknown) {
     const reply = (result: boolean) => send('result', { requestId, result });
-    if (inspection || !runtime || !access.allowed('desktop') || controlling.has(id) ||
-        (action !== 'move' && action !== 'minimize') ||
-        (action === 'move' && (!Number.isFinite(point?.x) || !Number.isFinite(point?.y)))) return reply(false);
+    const command = parseWindowCommand(value);
+    if (!command || inspection || !runtime || !access.allowed('desktop') || controlling.has(id)) return reply(false);
+    const { action } = command;
     const token = runtime.externalWindowToken(port, id, action);
     if (!token) return reply(false);
     controlling.add(id);
@@ -110,8 +111,7 @@ export function connectEffectSdk(port: MessagePort, actions: EffectActions, them
       if (!access.allowed('windows') && !(await consent('windows'))) return reply(false);
       if (disposed || !ownsSession() || !access.allowed('desktop') || !access.allowed('windows') ||
           runtime.externalWindowToken(port, id, action) !== token) return reply(false);
-      const position = action === 'move' && point ? { x: point.x, y: point.y } : undefined;
-      reply(await window.electronAPI.controlEffectWindow(token, id, action, position));
+      reply(await window.electronAPI.controlEffectWindow(token, id, command));
     } catch {
       reply(false);
     } finally { controlling.delete(id); }
@@ -149,7 +149,7 @@ export function connectEffectSdk(port: MessagePort, actions: EffectActions, them
         if (typeof id !== 'string' || id.length > 100) return;
         if (!ownsSession()) return error(id, 'runtime_scope_changed');
         if (value.method === 'navigate') return void navigate(id, value.target, value.action);
-        if (value.method === 'window') return void controlWindow(id, value.id, value.action, value.point);
+        if (value.method === 'window') return void controlWindow(id, value.id, value.command);
         if (value.method === 'storage') {
           if (storing) return error(id, 'theme_storage_busy');
           storing = true;

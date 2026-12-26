@@ -69,11 +69,14 @@ class EffectRuntime {
     this.syncScreens();
   }
 
-  externalWindowToken(port: MessagePort, id: number, action: 'move' | 'minimize') {
+  externalWindowToken(port: MessagePort, id: number, action: import('../../main/effect-window-command').WindowCommand['action']) {
     const state = this.screens;
     if (port !== this.owner || !state?.desktop || !state.tracking) return;
     const win = state.windows.find(w => w.id === id && w.kind === 'external');
-    if (win?.visible && !win.minimized && !(action === 'move' && win.maximized)) return state.token;
+    if (!win || (!win.visible && !win.minimized)) return;
+    if (action === 'restore') return win.minimized || win.maximized ? state.token : undefined;
+    if (action === 'maximize') return win.maximized ? undefined : state.token;
+    if (!win.minimized && (!win.maximized || action === 'minimize')) return state.token;
   }
 
   attachWindow(port: MessagePort, id: number, enabled: boolean) {

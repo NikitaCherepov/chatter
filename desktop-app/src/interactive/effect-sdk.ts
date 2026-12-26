@@ -1,3 +1,4 @@
+import type { WindowCommand } from '../main/effect-window-command';
 import { useActivity, useSdkCapabilities, useSpeechLevel } from './chat-sdk';
 import { useThemeStorage } from './theme-storage-sdk';
 import { useChannel, channels } from './channels-sdk';
@@ -88,28 +89,34 @@ export function effectSdk(port: MessagePort, enabled: boolean, visible: boolean)
         break;
     }
   }
-  type Point = { x: number; y: number };
-  const control = (id: number, action: 'move' | 'minimize', point?: Point) =>
-    request('window-' + ++sequence, { method: 'window', id, action, point }).then(result => result === true, () => false);
-  // Keep the latest pointer position per window while consent or an OS call is pending.
-  type Move = { point: Point; resolve: (accepted: boolean) => void };
-  const moving = new Map<number, Move | undefined>();
-  async function moveWindow(id: number, point: Point): Promise<boolean> {
-    if (moving.has(id)) {
-      moving.get(id)?.resolve(false);
-      return new Promise(resolve => moving.set(id, { point, resolve }));
+  const control = (id: number, command: WindowCommand) =>
+    request('window-' + ++sequence, { method: 'window', id, command }).then(result => result === true, () => false);
+  // While a gesture is in flight, keep only the latest requested geometry per window.
+  type Geometry = Extract<WindowCommand, { action: 'move' | 'resize' }>;
+  type Pending = { command: Geometry; resolve: (accepted: boolean) => void };
+  const adjusting = new Map<number, Pending | undefined>();
+  async function adjustWindow(id: number, command: Geometry): Promise<boolean> {
+    if (adjusting.has(id)) {
+      adjusting.get(id)?.resolve(false);
+      return new Promise(resolve => adjusting.set(id, { command, resolve }));
     }
-    moving.set(id, undefined);
-    const accepted = await control(id, 'move', point);
-    const next = moving.get(id);
-    moving.delete(id);
+    adjusting.set(id, undefined);
+    const accepted = await control(id, command);
+    const next = adjusting.get(id);
+    adjusting.delete(id);
     if (next) {
-      if (accepted) void moveWindow(id, next.point).then(next.resolve);
+      if (accepted) void adjustWindow(id, next.command).then(next.resolve);
       else next.resolve(false);
     }
     return accepted;
   }
-  return { receive, moveWindow, minimizeWindow: (id: number) => control(id, 'minimize'),
+  return { receive,
+    moveWindow: (id: number, p: { x: number; y: number }) => adjustWindow(id, { action: 'move', x: p?.x, y: p?.y }),
+    resizeWindow: (id: number, size: { width: number; height: number }) =>
+      adjustWindow(id, { action: 'resize', width: size?.width, height: size?.height }),
+    minimizeWindow: (id: number) => control(id, { action: 'minimize' }),
+    maximizeWindow: (id: number) => control(id, { action: 'maximize' }),
+    restoreWindow: (id: number) => control(id, { action: 'restore' }),
     navigate: (target: string, action: 'open' | 'close') =>
     request('navigation-' + ++sequence, { method: 'navigate', target, action }) };
 }

@@ -13,8 +13,8 @@ let windowVisible = true;
 ipcRenderer.on('window:visibility', (_, visible: boolean) => { windowVisible = visible; });
 contextBridge.exposeInMainWorld('electronAPI', {
   effectScreenSession: (token: string, mode: string) => ipcRenderer.invoke('effects:screen-session', token, mode),
-  controlEffectWindow: (token: string, id: number, action: 'move' | 'minimize', point?: Electron.Point) =>
-    ipcRenderer.invoke('effects:control-window', token, id, action, point),
+  controlEffectWindow: (token: string, id: number, command: import('./effect-window-command').WindowCommand) =>
+    ipcRenderer.invoke('effects:control-window', token, id, command),
   effectScreenHit: (name: string, hit: boolean) => ipcRenderer.send('effects:screen-hit', name, hit),
   captureEffectDrag: (name: string, fn: (sample: import('./effect-desktop').DragSample) => void) => {
     const id = ++dragId;
