@@ -41,7 +41,7 @@ export class EffectDesktop {
   private token = '';
   private rows: External[] = [];
   private worker?: ChildProcess;
-  private drag?: { name: string; id: number };
+  private drag?: { name: string; id: number; raised: BrowserWindow[] };
   private scheduled?: NodeJS.Timeout;
   private last = '';
   private owner?: BrowserWindow;
@@ -85,10 +85,27 @@ export class EffectDesktop {
 
   track(win: BrowserWindow, slot: string, kind: Tracked['kind'], widget?: Tracked['widget']) {
     this.tracked.set(win, { slot, kind, widget, id: ++this.nextId });
+    if (kind !== 'widget') win.on('focus', () => this.restoreEffectLayers());
     win.on('move', this.change).on('resize', this.change).on('show', this.change).on('hide', this.change)
       .on('minimize', this.change).on('restore', this.change).on('maximize', this.change).on('unmaximize', this.change);
     win.once('closed', () => { this.tracked.delete(win); this.change(); });
     this.change();
+  }
+
+  // Windows can demote floating surfaces while another app is fullscreen.
+  // Recheck the native state on activation, even if the bounds never changed.
+  private restoreEffectLayers(capturing = false) {
+    const raised: BrowserWindow[] = [];
+    for (const [name, win] of this.portals) {
+      if (!name.startsWith(portalPrefix) || win.isDestroyed() || win.isAlwaysOnTop()) continue;
+      win.setAlwaysOnTop(true, 'floating');
+      if (capturing && !win.isAlwaysOnTop()) {
+        // A drag may start before Windows has finished switching applications.
+        win.setAlwaysOnTop(true, 'pop-up-menu');
+        raised.push(win);
+      }
+    }
+    return raised;
   }
 
   private display(name: string) {
@@ -227,7 +244,8 @@ export class EffectDesktop {
       this.sendDrag(id, { type: 'idle' });
       return;
     }
-    this.drag = { name, id };
+    if (this.drag) this.endDrag();
+    this.drag = { name, id, raised: this.restoreEffectLayers(true) };
     this.worker.stdin.write(id + '\n');
   }
 
@@ -278,6 +296,9 @@ export class EffectDesktop {
 
   private endDrag() {
     if (!this.drag) return;
+    for (const win of this.drag.raised) {
+      if (!win.isDestroyed()) win.setAlwaysOnTop(true, 'floating');
+    }
     this.drag = undefined;
     if (this.worker?.stdin?.writable) this.worker.stdin.write('0\n');
   }
@@ -290,7 +311,8 @@ export class EffectDesktop {
       const point = screen.screenToDipPoint({ x: Number(x), y: Number(y) });
       this.sendDrag(id, { type, ...point });
     } else this.sendDrag(id, { type: 'idle' });
-    if (type !== 'held') this.drag = undefined;
+    // 'idle' only stops native sampling. Chromium still owns the pointer.
+    if (type === 'up') this.endDrag();
   }
 
   start(token: string, desktop: boolean, controllers: string[] = []) {
@@ -400,7 +422,7 @@ export class EffectDesktop {
       this.worker = undefined;
       for (const finish of this.commands.values()) finish(false);
       if (this.drag) this.sendDrag(this.drag.id, { type: 'cancel' });
-      this.drag = undefined;
+      this.endDrag();
       this.change();
     };
     worker.stdin.on('error', stopped);
