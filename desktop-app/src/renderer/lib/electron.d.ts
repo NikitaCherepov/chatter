@@ -11,6 +11,7 @@ declare global {
   interface Window {
     electronAPI: {
       effectScreenSession: (token: string, mode: 'stop' | 'workspace' | 'desktop') => Promise<void>;
+      controlEffectWindow: (token: string, id: number, action: 'move' | 'minimize', point?: { x: number; y: number }) => Promise<boolean>;
       effectScreenHit: (name: string, hit: boolean) => void;
       captureEffectDrag: (name: string, fn: (sample: import('../../main/effect-desktop').DragSample) => void) => () => void;
       onEffectScreens: (callback: (value: import('../../main/effect-desktop').ScreenState) => void) => () => void;

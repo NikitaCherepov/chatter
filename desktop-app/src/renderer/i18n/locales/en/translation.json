@@ -118,7 +118,7 @@
     "desktop": "Run over the desktop",
     "desktopHelp": "See window positions, draw over windows and respond to clicks on effects.",
     "windows": "Control other apps’ windows",
-    "windowsHelp": "Not available yet. Your preference will be saved for later."
+    "windowsHelp": "Allow the theme to move and minimize windows of other apps."
   },
   "themeEffects": {
     "title": "Shell effects and audio",
@@ -223,6 +223,8 @@
     }
   },
   "appearance": {
+    "effectWindowsTitle": "Allow control of other apps’ windows?",
+    "effectWindowsText": "“{{name}}” will be able to move and minimize windows of other apps. You can revoke access in Theme permissions.",
     "effectDesktopTitle": "Allow effects over other windows?",
     "effectDesktopText": "“{{name}}” can draw on the desktop and respond to clicks in its own regions. It receives window positions and stacking order without titles or contents, plus Chatter widget information. Turn this off from the Chatter tray icon.",
     "effectNavigationTitle": "Allow this theme to navigate Chatter?",

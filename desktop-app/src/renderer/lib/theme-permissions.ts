@@ -2,8 +2,8 @@ import type { AppearanceProfile } from './appearance-schema';
 
 export const themePermissions = ['navigate', 'desktop', 'windows'] as const;
 export type ThemePermission = typeof themePermissions[number];
-// Service access stays session-only. 'windows' records a preference, with no executable action.
-type Request = 'navigate' | 'desktop' | 'service';
+// Service access stays session-only.
+type Request = ThemePermission | 'service';
 type Identity = { key: string; version: string };
 type Grants = Partial<Record<ThemePermission, boolean>>;
 type Prompt = { kind: Request; resolve: (allowed: boolean) => void; result: Promise<boolean> };
@@ -80,9 +80,9 @@ export class ThemeAccess {
   }
   prompt = () => this.pending;
   allowed(kind: ThemePermission) {
-    return kind !== 'windows' && this.decisions.get(kind) === true;
+    return this.decisions.get(kind) === true;
   }
-  async request(kind: Request): Promise<boolean> {
+  async request(kind: Request, canPrompt = true): Promise<boolean> {
     if (!this.live) return false;
     const known = this.decisions.get(kind);
     if (known !== undefined) return known;
@@ -90,6 +90,7 @@ export class ThemeAccess {
       this.decide(kind, true);
       return true;
     }
+    if (!canPrompt) return false;
     if (this.pending) {
       if (this.pending.kind === kind) return this.pending.result;
       await this.pending.result;
@@ -101,8 +102,8 @@ export class ThemeAccess {
     notify();
     return result;
   }
-  decide(kind: Request | 'windows', allow: boolean) {
-    if (kind !== 'windows') this.decisions.set(kind, allow);
+  decide(kind: Request, allow: boolean) {
+    this.decisions.set(kind, allow);
     if (this.pending?.kind === kind) {
       this.pending.resolve(allow);
       this.pending = undefined;

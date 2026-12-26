@@ -88,6 +88,28 @@ export function effectSdk(port: MessagePort, enabled: boolean, visible: boolean)
         break;
     }
   }
-  return { receive, navigate: (target: string, action: 'open' | 'close') =>
+  type Point = { x: number; y: number };
+  const control = (id: number, action: 'move' | 'minimize', point?: Point) =>
+    request('window-' + ++sequence, { method: 'window', id, action, point }).then(result => result === true, () => false);
+  // Keep the latest pointer position per window while consent or an OS call is pending.
+  type Move = { point: Point; resolve: (accepted: boolean) => void };
+  const moving = new Map<number, Move | undefined>();
+  async function moveWindow(id: number, point: Point): Promise<boolean> {
+    if (moving.has(id)) {
+      moving.get(id)?.resolve(false);
+      return new Promise(resolve => moving.set(id, { point, resolve }));
+    }
+    moving.set(id, undefined);
+    const accepted = await control(id, 'move', point);
+    const next = moving.get(id);
+    moving.delete(id);
+    if (next) {
+      if (accepted) void moveWindow(id, next.point).then(next.resolve);
+      else next.resolve(false);
+    }
+    return accepted;
+  }
+  return { receive, moveWindow, minimizeWindow: (id: number) => control(id, 'minimize'),
+    navigate: (target: string, action: 'open' | 'close') =>
     request('navigation-' + ++sequence, { method: 'navigate', target, action }) };
 }

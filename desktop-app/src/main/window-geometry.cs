@@ -14,6 +14,10 @@ static class WindowGeometry {
     [DllImport("user32")] static extern bool EnumWindows(Visit visit, IntPtr param);
     [DllImport("user32")] static extern bool IsWindowVisible(IntPtr hwnd);
     [DllImport("user32")] static extern bool IsIconic(IntPtr hwnd);
+    [DllImport("user32")] static extern bool IsWindowEnabled(IntPtr hwnd);
+    [DllImport("user32")] static extern bool GetWindowRect(IntPtr hwnd, out Rect rect);
+    [DllImport("user32")] static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int width, int height, uint flags);
+    [DllImport("user32")] static extern bool ShowWindowAsync(IntPtr hwnd, int command);
     [DllImport("user32")] static extern bool IsZoomed(IntPtr hwnd);
     [DllImport("user32")] static extern int GetWindowLong(IntPtr hwnd, int index);
     [DllImport("user32")] static extern IntPtr GetShellWindow();
@@ -29,16 +33,46 @@ static class WindowGeometry {
         if (type >= 0x8000 && (obj != 0 || child != 0 || (type != 0x8001 && GetAncestor(hwnd, 2) != hwnd))) return;
         if (!timer.Enabled) timer.Start();
     }
+    static bool ReadFrame(IntPtr h, IntPtr desktop, out Rect frame) {
+        frame = new Rect();
+        if (h == desktop || !IsWindowVisible(h) || (GetWindowLong(h, -20) & 0x80) != 0) return false;
+        int cloaked;
+        if (DwmGetWindowAttribute(h, 14, out cloaked, 4) == 0 && cloaked != 0) return false;
+        return DwmGetWindowAttribute(h, 9, out frame, 16) == 0;
+    }
+    static bool ControlWindow(IntPtr h, uint pid, string action, int x, int y) {
+        const int Caption = 0xC00000, ThickFrame = 0x40000, MinimizeBox = 0x20000;
+        uint owner;
+        Rect frame, rect;
+        if (GetAncestor(h, 2) != h || !ReadFrame(h, GetShellWindow(), out frame) ||
+            IsIconic(h) || !IsWindowEnabled(h) || GetWindowThreadProcessId(h, out owner) == 0 || owner != pid) return false;
+        int style = GetWindowLong(h, -16);
+        if ((style & Caption) != Caption && (style & ThickFrame) == 0) return false;
+        if (action == "minimize")
+            return (style & MinimizeBox) != 0 && ShowWindowAsync(h, 7); // SW_SHOWMINNOACTIVE
+        if (action != "move" || IsZoomed(h) || !GetWindowRect(h, out rect)) return false;
+        // Match world.windows()'s visible DWM frame, excluding invisible resize borders.
+        const uint NoSize = 1, NoZOrder = 4, NoActivate = 0x10, NoOwnerZOrder = 0x200, AsyncWindowPos = 0x4000;
+        return SetWindowPos(h, IntPtr.Zero, x + rect.left - frame.left, y + rect.top - frame.top,
+            0, 0, NoSize | NoZOrder | NoActivate | NoOwnerZOrder | AsyncWindowPos);
+    }
+    static void Command(string line) {
+        int id, x, y;
+        uint handle, pid;
+        if (int.TryParse(line, out id)) { TrackDrag(id); return; }
+        var parts = line.Split(':');
+        if (parts.Length != 6 || !int.TryParse(parts[0], out id) || !uint.TryParse(parts[2], out handle) ||
+            !uint.TryParse(parts[3], out pid) || !int.TryParse(parts[4], out x) || !int.TryParse(parts[5], out y)) return;
+        bool accepted = ControlWindow(new IntPtr(unchecked((int)handle)), pid, parts[1], x, y);
+        Console.WriteLine("window:{0}:{1}", id, accepted ? 1 : 0);
+    }
     static void Snapshot() {
         timer.Stop();
         var output = new StringBuilder();
         var desktop = GetShellWindow();
         EnumWindows(delegate(IntPtr h, IntPtr unused) {
-            if (h == desktop || !IsWindowVisible(h) || (GetWindowLong(h, -20) & 0x80) != 0) return true;
-            int cloaked;
-            if (DwmGetWindowAttribute(h, 14, out cloaked, 4) == 0 && cloaked != 0) return true;
             Rect r;
-            if (DwmGetWindowAttribute(h, 9, out r, 16) != 0) return true;
+            if (!ReadFrame(h, desktop, out r)) return true;
             uint pid;
             GetWindowThreadProcessId(h, out pid);
             output.Append(unchecked((uint)h.ToInt64())).Append(',').Append(pid).Append(',')
@@ -79,8 +113,7 @@ static class WindowGeometry {
         new Thread(() => {
             string line;
             while ((line = Console.ReadLine()) != null) {
-                int id;
-                if (int.TryParse(line, out id)) dispatcher.BeginInvoke(new Action<int>(TrackDrag), id);
+                dispatcher.BeginInvoke(new Action<string>(Command), line);
             }
             Environment.Exit(0);
         }) { IsBackground = true }.Start();

@@ -137,6 +137,8 @@ function controller(port: MessagePort, targets: EffectTarget[], sdk: ReturnType<
   const map = effectWorld(getWorld, subscribe, targets, sdk?.navigate ?? (async () => { throw Error('runtime_unavailable'); }));
   Object.assign(map.world, {
     windows: () => screens?.windows ?? [],
+    moveWindow: sdk?.moveWindow ?? (async () => false),
+    minimizeWindow: sdk?.minimizeWindow ?? (async () => false),
     displays: () => screens?.displays ?? [],
     status: () => ({ desktop: !!screens?.desktop, tracking: !!screens?.tracking }),
     windowAt: (x: number, y: number) => screens?.windows.find(({ visible, rect: r }) =>

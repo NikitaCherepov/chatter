@@ -37,6 +37,17 @@ test('theme permissions queue once, isolate code and accounts, and revoke a live
   setPermission(id, 'navigate', true);
   assert.equal(await nav, true);
   assert.equal(permissionState(id, 'desktop'), 'session');
+  assert.equal(await session.request('windows', false), false);
+  assert.equal(session.prompt(), undefined);
+  const windows = session.request('windows');
+  assert.equal(session.prompt().kind, 'windows');
+  session.decide('windows', true);
+  assert.equal(await windows, true);
+  assert.equal(permissionState(id, 'windows'), 'session');
+  setPermission(id, 'windows', false);
+  assert.equal(session.allowed('windows'), false);
+  assert.equal(await session.request('windows'), false);
+  assert.equal(session.allowed('desktop'), true);
   assert.equal(permissionState(permissionIdentity('other', 'theme', id.version), 'navigate'), 'off');
   assert.equal(permissionState(permissionIdentity('account', 'theme', await code('b')), 'navigate'), 'off');
   const service = session.request('service');
@@ -46,10 +57,15 @@ test('theme permissions queue once, isolate code and accounts, and revoke a live
   assert.equal(permissionState(id, 'desktop'), 'off');
   const next = new ThemeAccess(id);
   const stop = next.mount();
+  setPermission(id, 'windows', true);
   assert.equal(await next.request('navigate'), true);
   setPermission(id, 'navigate', false);
   assert.equal(await next.request('navigate'), false);
   stop();
+  const restored = new ThemeAccess(id);
+  const dispose = restored.mount();
+  assert.equal(await restored.request('windows', false), true);
+  dispose();
 });
 
 test('Apply draft keeps only permanent grants from the exact installed version', async () => {
@@ -115,6 +131,16 @@ test('shared detached views receive projections and snapshots without taking own
   runtime.publish(owner, '17');
   assert.deepEqual(views.at(-1), { snapshot: '17' });
   assert.equal(received.at(-1).keepAlive, true);
+  const external = { id: 9, visible: true, kind: 'external', maximized: true };
+  const screens = { token: 'private', slots: {}, widgets: {}, displays: [], desktop: true, tracking: true,
+    windows: [external, { id: 8, visible: true, kind: 'chat' }] };
+  runtime.setScreens(screens);
+  assert.equal(runtime.externalWindowToken(detached, 9, 'minimize'), undefined);
+  assert.equal(runtime.externalWindowToken(owner, 8, 'minimize'), undefined);
+  assert.equal(runtime.externalWindowToken(owner, 9, 'move'), undefined);
+  assert.equal(runtime.externalWindowToken(owner, 9, 'minimize'), 'private');
+  runtime.setScreens({ ...screens, desktop: false });
+  assert.equal(runtime.externalWindowToken(owner, 9, 'minimize'), undefined);
   close();
   assert.equal(received.at(-1).screenUpdate.views[2], undefined);
 });

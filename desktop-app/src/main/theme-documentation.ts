@@ -361,7 +361,37 @@ In shared mode getWorld() uses global screen DIPs on the live desktop. An anchor
 - world.windows() returns {id,kind,rect,visible,minimized,maximized,z,widget?} entries. Kinds main and chat are available in shared mode. world.displays() returns {id,rect,workArea,scale} in DIPs. Origins can be negative. useWorld() also refreshes on layout changes.
 - Export DesktopOverlay only when the user requests desktop effects. This also opts into shared mode. On Windows an applied theme requests desktop access unless permission is saved for this account, theme and code version. The user can revoke access at any time in Theme permissions. Preview, refusal and turning off desktop effects in the tray leave in-app drawing available. Use world.status().desktop in the controller to select exactly one rendering path.
 - With permission DesktopOverlay renders once per monitor over its workArea, including over Chatter. scene.view.id is the display id there. Keep each view transparent, clip to its own viewport and pass through input. useInteraction accepts at most 8 regions up to 256 × 256 CSS px there. Never cover native controls. The main controller can keep animating while hidden. Normal visibility rules still apply to privileged hooks.
-- Desktop mode adds widget windows and their published widget and widget-region anchors, plus up to 128 external windows on supported systems. world.status().tracking indicates whether native tracking is running. world.windowAt(x,y) returns the first visible bounding box in front-to-back order, smallest z first. This is approximate geometry. No window titles, text or OS control. Handle disappearances, minimization, overlaps and changes of monitor. Widget anchors in external windows use virtual surfaces for geometry, use their peer for channels.
+- Desktop mode adds widget windows and their published widget and widget-region anchors, plus up to 128 external windows on supported systems. world.status().tracking indicates whether native tracking is running. world.windowAt(x,y) returns the first visible bounding box in front-to-back order, smallest z first. This is approximate geometry. No window titles or text. Handle disappearances, minimization, overlaps and changes of monitor. Widget anchors in external windows use virtual surfaces for geometry, use their peer for channels.
+
+## Moving or minimizing an external window on Windows
+
+Only implement these actions when requested. In SharedRuntime, use the temporary id of a visible kind === 'external' entry from world.windows(). The applied theme needs DesktopOverlay, active desktop tracking and separate window control permission. Keep Chatter visible for a new prompt. In the tray, only an existing grant works. Never retry a denial. Both permissions can be revoked in Theme permissions. Preview and inspect_ui cannot control windows.
+
+- await world.moveWindow(id, {x,y}) requests the top left of the visible frame in global screen DIPs. Negative coordinates are valid. Chatter keeps part of the title bar reachable. Maximized windows cannot move.
+- await world.minimizeWindow(id) requests minimization, including for a maximized window with a minimize button. System surfaces, tool windows and disabled windows are not supported.
+- Both return Promise<boolean>. True means Windows accepted the command. Observe world.windows() for the actual result. False includes unavailable or denied access, invalid targets, failed commands and superseded moves. During a drag only the latest waiting position per window is kept.
+
+For a drag handle inside AttachedWindow in DesktopOverlay, keep the same windowId throughout capture. Convert each pointer position once. In SharedRuntime preserve the grab offset from down so the frame does not jump.
+
+    // Inside the handle component in DesktopOverlay
+    const ref = React.useRef(null);
+    useInteraction(ref, e => {
+      if (['down','drag','up','cancel'].includes(e.type))
+        emit('window.drag', {id: windowId, type: e.type, p: toScreen({x:e.x, y:e.y})});
+    });
+    return <div ref={ref}>⠿</div>;
+
+    // Inside SharedRuntime
+    const grab = React.useRef(null);
+    useEvent('window.drag', ({id, type, p}) => {
+      if (type === 'down') {
+        const w = world.windows().find(w => w.id === id && w.kind === 'external' && w.visible && !w.maximized);
+        grab.current = w ? {id, dx:p.x - w.rect.x, dy:p.y - w.rect.y} : null;
+      } else if (type === 'drag' && grab.current?.id === id) {
+        const {dx, dy} = grab.current;
+        void world.moveWindow(id, {x:p.x - dx, y:p.y - dy});
+      } else if (type === 'up' || type === 'cancel') grab.current = null;
+    });
 
 ## Attaching a decoration to a window
 

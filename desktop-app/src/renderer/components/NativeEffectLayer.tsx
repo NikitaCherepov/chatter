@@ -180,7 +180,7 @@ function EffectHost({ profile, mode, overlay, chatId, intensity, detached, actio
     }
     port1.onmessage = ({ data }) => {
       if (data?.sdk && tools && access) {
-        channel.sdk ??= connectEffectSdk(port1, actions, profile.id, scene.current, access);
+        channel.sdk ??= connectEffectSdk(port1, actions, profile.id, scene.current, access, runtime);
         return channel.sdk.receive(data.sdk, data.value);
       }
       if (typeof data === 'string') fail('effects.tsx · ' + data.slice(0, 500));
@@ -221,7 +221,9 @@ function EffectHost({ profile, mode, overlay, chatId, intensity, detached, actio
     frame.contentWindow?.postMessage({ layer, controller, runtime: !!runtime, tools, targets, code, libraries, images, initial: scene.current }, '*', [port2]);
     runtime?.connect(port1, surface, layer);
   }
-  const promptKey = permission?.kind === 'desktop' ? 'effectDesktop' : permission?.kind === 'navigate' ? 'effectNavigation' : 'effectTools';
+  const promptKey = permission && {
+    desktop: 'effectDesktop', windows: 'effectWindows', navigate: 'effectNavigation', service: 'effectTools',
+  }[permission.kind];
   return <>
     {runtime && program?.shared && owner && actions && !actions.inspection &&
       <EffectDisplays access={owner} runtime={runtime} desktop={!!program.desktop}>

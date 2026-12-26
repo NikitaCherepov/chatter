@@ -2,6 +2,7 @@ import { appearanceConversation } from '../../main/appearance-shell-types';
 import { captureDesktopRequestScope, onRuntimeResourceUpdate } from './api';
 import { effectDestination } from './native-effect-targets';
 import type { EffectActions } from './native-effect-actions';
+import type { effectRuntime } from './native-effect-runtime';
 import { localWidgetSpeechSource } from './native-widget-speech';
 import { createWidgetWorkspaceBridge, readRuntimeRequest } from './widget-workspace';
 import type { ThemeAccess } from './theme-permissions';
@@ -9,15 +10,16 @@ import type { ThemeAccess } from './theme-permissions';
 // The trusted renderer owns the account, conversation and storage key. Only the
 // WindowOverlay controller can connect. A layer cannot forward arbitrary IPC.
 export function connectEffectSdk(port: MessagePort, actions: EffectActions, themeId: string,
-  scene: { visible: boolean }, access: ThemeAccess) {
+  scene: { visible: boolean }, access: ThemeAccess, runtime?: ReturnType<typeof effectRuntime>) {
   const ownsSession = captureDesktopRequestScope();
   const { inspection } = actions;
   let disposed = false, watching = false, wantsLevel = false, wantsResources = false;
   let stopLevel: (() => void) | undefined, stopResources: (() => void) | undefined;
   let granted = false;
-  async function consent(kind: 'service' | 'navigate') {
-    if (disposed || !ownsSession() || !scene.visible) return false;
-    const allowed = await access.request(kind);
+  async function consent(kind: 'service' | 'navigate' | 'windows') {
+    if (disposed || !ownsSession() || (!scene.visible && kind !== 'windows')) return false;
+    // A desktop gesture can start while Chatter is in the tray. Only use an existing grant there.
+    const allowed = await access.request(kind, scene.visible);
     if (allowed && kind === 'service' && !disposed && !granted) {
       granted = true;
       refresh();
@@ -95,6 +97,25 @@ export function connectEffectSdk(port: MessagePort, actions: EffectActions, them
   }
   let unsubscribe: (() => void) | undefined;
   let storing = false, navigating = false;
+  const controlling = new Set<number>();
+  async function controlWindow(requestId: string, id: number, action: unknown, point?: { x: number; y: number }) {
+    const reply = (result: boolean) => send('result', { requestId, result });
+    if (inspection || !runtime || !access.allowed('desktop') || controlling.has(id) ||
+        (action !== 'move' && action !== 'minimize') ||
+        (action === 'move' && (!Number.isFinite(point?.x) || !Number.isFinite(point?.y)))) return reply(false);
+    const token = runtime.externalWindowToken(port, id, action);
+    if (!token) return reply(false);
+    controlling.add(id);
+    try {
+      if (!access.allowed('windows') && !(await consent('windows'))) return reply(false);
+      if (disposed || !ownsSession() || !access.allowed('desktop') || !access.allowed('windows') ||
+          runtime.externalWindowToken(port, id, action) !== token) return reply(false);
+      const position = action === 'move' && point ? { x: point.x, y: point.y } : undefined;
+      reply(await window.electronAPI.controlEffectWindow(token, id, action, position));
+    } catch {
+      reply(false);
+    } finally { controlling.delete(id); }
+  }
   async function navigate(id: string, target: unknown, action: unknown) {
     if (navigating) return error(id, 'runtime_busy');
     if (!scene.visible || !effectDestination(actions, target, action)) return error(id, 'target_unavailable');
@@ -128,6 +149,7 @@ export function connectEffectSdk(port: MessagePort, actions: EffectActions, them
         if (typeof id !== 'string' || id.length > 100) return;
         if (!ownsSession()) return error(id, 'runtime_scope_changed');
         if (value.method === 'navigate') return void navigate(id, value.target, value.action);
+        if (value.method === 'window') return void controlWindow(id, value.id, value.action, value.point);
         if (value.method === 'storage') {
           if (storing) return error(id, 'theme_storage_busy');
           storing = true;

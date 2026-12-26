@@ -26,6 +26,8 @@ export class EffectDesktop {
   private portals = new Map<string, BrowserWindow>();
   private external = new Map<number, { id: number; pid: number; rect: Rectangle }>();
   private nextId = 0;
+  private commandId = 0;
+  private commands = new Map<number, (ok: boolean) => void>();
   private token = '';
   private rows: External[] = [];
   private worker?: ChildProcess;
@@ -104,6 +106,40 @@ export class EffectDesktop {
     this.worker.stdin.write(id + '\n');
   }
 
+  controlWindow(token: string, id: number, action: 'move' | 'minimize', point?: Electron.Point): Promise<boolean> | false {
+    const input = this.worker?.stdin;
+    if (!this.enabled || token !== this.token || !input?.writable || this.commands.size >= 16) return false;
+    const target = [...this.external].find(([, w]) => w.id === id);
+    if (!target || (action !== 'move' && action !== 'minimize')) return false;
+    const [handle, { pid, rect }] = target;
+    let x = 0, y = 0;
+    if (action === 'move') {
+      if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y) ||
+        Math.abs(point.x) > 1e6 || Math.abs(point.y) > 1e6) return false;
+      const origin = { x: Math.round(point.x), y: Math.round(point.y) };
+      // Keep part of the title bar reachable, including across adjacent displays.
+      const area = screen.getDisplayNearestPoint(origin).workArea;
+      const grip = Math.min(48, rect.width);
+      const maxX = area.x + area.width - grip;
+      const adjacent = origin.x > maxX && screen.getAllDisplays().some(({ workArea: a }) =>
+        a.x === area.x + area.width && origin.y >= a.y && origin.y < a.y + a.height);
+      if (!adjacent) origin.x = Math.min(origin.x, maxX);
+      origin.x = Math.max(origin.x, area.x - rect.width + grip);
+      origin.y = Math.max(area.y, Math.min(origin.y, area.y + area.height - 24));
+      ({ x, y } = screen.dipToScreenPoint(origin));
+    }
+    const serial = this.commandId = (this.commandId % 0x7fffffff) + 1;
+    return new Promise(resolve => {
+      const timeout = setTimeout(() => this.commands.get(serial)?.(false), 1500);
+      this.commands.set(serial, ok => {
+        clearTimeout(timeout);
+        this.commands.delete(serial);
+        resolve(ok);
+      });
+      input.write([serial, action, handle, pid, x, y].join(':') + '\n');
+    });
+  }
+
   private sendDrag(id: number, sample: DragSample) {
     if (this.owner && !this.owner.isDestroyed()) this.owner.webContents.send('effects:drag', id, sample);
   }
@@ -149,6 +185,7 @@ export class EffectDesktop {
     clearTimeout(this.scheduled);
     this.scheduled = undefined;
     this.drag = undefined;
+    for (const finish of this.commands.values()) finish(false);
     this.worker?.kill();
     this.worker = undefined;
     this.rows = [];
@@ -173,6 +210,10 @@ export class EffectDesktop {
     createInterface({ input: worker.stdout }).on('line', line => {
       if (this.worker !== worker) return;
       if (line.startsWith('drag:')) return this.sample(line);
+      if (line.startsWith('window:')) {
+        const [, serial, ok] = line.split(':');
+        return this.commands.get(Number(serial))?.(ok === '1');
+      }
       this.rows = [];
       for (const row of line.split(';')) {
         const numbers = row.split(',').map(Number);
@@ -190,6 +231,7 @@ export class EffectDesktop {
       if (this.worker !== worker) return;
       this.rows = [];
       this.worker = undefined;
+      for (const finish of this.commands.values()) finish(false);
       if (this.drag) this.sendDrag(this.drag.id, { type: 'cancel' });
       this.drag = undefined;
       this.change();

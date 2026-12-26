@@ -69,6 +69,13 @@ class EffectRuntime {
     this.syncScreens();
   }
 
+  externalWindowToken(port: MessagePort, id: number, action: 'move' | 'minimize') {
+    const state = this.screens;
+    if (port !== this.owner || !state?.desktop || !state.tracking) return;
+    const win = state.windows.find(w => w.id === id && w.kind === 'external');
+    if (win?.visible && !win.minimized && !(action === 'move' && win.maximized)) return state.token;
+  }
+
   attachWindow(port: MessagePort, id: number, enabled: boolean) {
     const dest = this.connections.get(port);
     if (dest?.layer !== 'DesktopOverlay' || !Number.isSafeInteger(id) || id <= 0) return;
