@@ -1,7 +1,7 @@
 import type { BrowserWindow, Point, Rectangle, WebContents } from 'electron';
 import type { AppearanceShellState } from './appearance-shell-types';
 import type { WidgetInstance, WidgetSnapshot } from './widgets';
-import { resolveWidgetShapeSize, normalizeWidgetShape, widgetPreset, WIDGET_MIN_SIZE } from './widget-shape';
+import { desktopGripVisible, resolveWidgetShapeSize, normalizeWidgetShape, widgetPreset, WIDGET_MIN_SIZE } from './widget-shape';
 
 export type NativeWidgetSpeechContext = {
   viewId: string;
@@ -12,7 +12,14 @@ export type NativeWidgetSpeechContext = {
 };
 export type NativeWidgetSpeechUpdate = { scope: string; revision: number; value: NativeWidgetSpeechContext | null };
 
+export type DesktopSurface = { area: Rectangle; displays: import('./effect-desktop').ScreenDisplay[] };
+export type DesktopAction = { id: string } & (
+  | { type: 'close' | 'reset' }
+  | { type: 'return'; point: Point; offset: Point; width: number; height: number }
+);
+
 export type NativeWidgetState = {
+  surface?: DesktopSurface;
   scope: string;
   placement: 'desktop' | 'tray' | 'taskbar';
   instances: WidgetInstance[];
@@ -46,11 +53,14 @@ export class NativeWidgetWindows {
   private snapshot?: WidgetSnapshot;
   private windows = new Map<string, Host>();
   private tray?: Host;
+  private desktop?: Host;
+  private surface?: DesktopSurface;
   private speech?: NativeWidgetSpeechUpdate;
   private speechRevision = 0;
 
   constructor(private readonly options: {
     sharedDesktop?: boolean;
+    desktopSurface?: () => DesktopSurface | undefined;
     create: (placement: Host['placement'], bounds: Rectangle, scope: string, item?: WidgetInstance) => BrowserWindow;
     load: (window: BrowserWindow) => Promise<unknown>;
     workArea: (anchor?: Rectangle) => Rectangle;
@@ -86,7 +96,8 @@ export class NativeWidgetWindows {
     const saved = this.options.readBounds(this.scope!, item.id);
     // A drag overrides only the position. Menu actions still restore the saved bounds.
     const cursor = item.placement === 'desktop' && drop?.id === item.id ? drop : undefined;
-    const area = this.options.workArea(cursor ? { x: cursor.x, y: cursor.y, width: 1, height: 1 } : saved);
+    const area = item.placement === 'desktop' && !cursor && saved && this.surface && desktopGripVisible(this.surface.displays, saved)
+      ? this.surface.area : this.options.workArea(cursor ? { x: cursor.x, y: cursor.y, width: 1, height: 1 } : saved);
     const autoSize = {
       width: Math.max(WIDGET_MIN_SIZE.width, (saved?.manualSize ? saved.width : undefined) ?? item.width),
       height: Math.max(WIDGET_MIN_SIZE.height, (saved?.manualSize ? saved.height : undefined) ?? item.height),
@@ -110,6 +121,17 @@ export class NativeWidgetWindows {
       const dropped = this.desktopItem(scope, drop.id);
       if (dropped) this.initialBounds(dropped, drop);
     }
+    this.surface = this.snapshot?.instances.some(i => i.placement === 'desktop' && !i.collapsed)
+      ? this.options.desktopSurface?.() : undefined;
+    if (this.surface) {
+      const area = this.surface.area;
+      if (!this.desktop) this.open('desktop', area, area);
+      else {
+        const old = this.desktop.window.getContentBounds();
+        if (old.x !== area.x || old.y !== area.y || old.width !== area.width || old.height !== area.height)
+          this.desktop.window.setBounds(area);
+      }
+    } else if (this.desktop) this.destroy(this.desktop);
     const individual = (this.snapshot?.instances ?? []).filter(item =>
       ((!this.options.sharedDesktop && item.placement === 'desktop') || item.placement === 'taskbar') && !item.collapsed);
     for (const [id, host] of this.windows) {
@@ -159,6 +181,10 @@ export class NativeWidgetWindows {
     return true;
   }
 
+  ownsSurface(contents: WebContents) {
+    return this.desktop?.window.webContents === contents;
+  }
+
   owns(contents: WebContents) {
     return this.hosts().some(host => host.window.webContents === contents);
   }
@@ -169,7 +195,8 @@ export class NativeWidgetWindows {
     const instances = this.instances(host);
     return {
       scope: this.scope, placement: host.placement, instances: host.manualSize ? instances.map(item => ({ ...item, shape: 'auto', sizing: 'fixed' })) : instances, speech: this.speech, manualSize: host.manualSize,
-      supportsWindowMove: true,
+      surface: host === this.desktop ? this.surface : undefined,
+      supportsWindowMove: host !== this.desktop,
       profiles: this.snapshot.profiles.filter(profile => instances.some(item => item.projectId === profile.id)),
       projects: this.snapshot.projects.filter(project => instances.some(item => item.projectId === project.id)),
     };
@@ -185,7 +212,7 @@ export class NativeWidgetWindows {
     if (typeof position?.x !== 'number' || typeof position.y !== 'number'
       || !Number.isFinite(position.x) || !Number.isFinite(position.y)) return;
     const host = this.hosts().find(item => item.window.webContents === contents);
-    if (!host || host.placement === 'tray' || host.window.isMinimized()) return;
+    if (!host || host === this.desktop || host.placement === 'tray' || host.window.isMinimized()) return;
     host.window.setPosition(Math.round(position.x), Math.round(position.y));
   }
 
@@ -195,7 +222,7 @@ export class NativeWidgetWindows {
       || !Number.isFinite(size.width) || !Number.isFinite(size.height)) return;
     const host = this.hosts().find(item => item.window.webContents === contents);
     const instance = host && this.instances(host)[0];
-    if (!host || !instance || host.placement === 'tray' || host.window.isMinimized()) return;
+    if (!host || host === this.desktop || !instance || host.placement === 'tray' || host.window.isMinimized()) return;
     if (!host.manualSize) {
       host.manualSize = true;
       host.appliedShape = 'auto';
@@ -218,7 +245,7 @@ export class NativeWidgetWindows {
 
   resetManualSize(contents: WebContents, shape?: WidgetInstance['shape']) {
     const host = this.hosts().find(item => item.window.webContents === contents);
-    if (!host || host.window.isDestroyed()) return;
+    if (!host || host === this.desktop || host.window.isDestroyed()) return;
     const selected = normalizeWidgetShape(shape ?? (host.manualSize ? 'auto' : this.instances(host)[0]?.shape));
     host.manualSize = false;
     host.appliedShape = selected;
@@ -292,7 +319,7 @@ export class NativeWidgetWindows {
   }
 
   private hosts() {
-    return [...this.windows.values(), ...(this.tray ? [this.tray] : [])];
+    return [...this.windows.values(), ...(this.tray ? [this.tray] : []), ...(this.desktop ? [this.desktop] : [])];
   }
 
   private clear() {
@@ -302,6 +329,7 @@ export class NativeWidgetWindows {
   private destroy(host: Host) {
     if (host.id && this.windows.get(host.id) === host) this.windows.delete(host.id);
     if (this.tray === host) this.tray = undefined;
+    if (this.desktop === host) this.desktop = undefined;
     if (!host.window.isDestroyed()) host.window.destroy();
   }
 
@@ -314,13 +342,14 @@ export class NativeWidgetWindows {
     const instances = this.instances(host);
     if (!manualSize && instances.length === 1) host.appliedShape = instances[0].shape ?? 'auto';
     if (id) this.windows.set(id, host);
+    else if (placement === 'desktop') this.desktop = host;
     else this.tray = host;
     let initialMinimize = placement === 'taskbar';
     const syncVisibility = () => this.options.setVisible(contents, !initialMinimize && window.isVisible() && !window.isMinimized());
     window.on('show', syncVisibility).on('hide', syncVisibility).on('minimize', syncVisibility);
     window.on('restore', () => {
       const instance = this.instances(host)[0];
-      if (instance) this.applyShape(host, instance.shape);
+      if (instance && host !== this.desktop) this.applyShape(host, instance.shape);
       syncVisibility();
     });
     syncVisibility();
@@ -343,11 +372,12 @@ export class NativeWidgetWindows {
     window.once('closed', () => {
       if (id && this.windows.get(id) === host) this.windows.delete(id);
       if (this.tray === host) this.tray = undefined;
+      if (this.desktop === host) this.desktop = undefined;
       this.options.release(contents);
       persist();
     });
     window.once('ready-to-show', () => {
-      if (window.isDestroyed()) return;
+      if (window.isDestroyed() || host === this.desktop) return; // Surface shows after its first hit map.
       if (placement === 'tray') window.show();
       else {
         window.showInactive();

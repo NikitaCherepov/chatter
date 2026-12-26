@@ -11,6 +11,9 @@ export type ScreenView = {
   widget?: WidgetIdentity;
 };
 export type ScreenDisplay = { id: number; rect: Rectangle; workArea: Rectangle; scale: number };
+export function desktopDisplays(): ScreenDisplay[] {
+  return screen.getAllDisplays().map(d => ({ id: d.id, rect: d.bounds, scale: d.scaleFactor, workArea: d.workArea }));
+}
 export type ScreenState = {
   token: string; desktop: boolean; tracking: boolean; displays: ScreenDisplay[];
   widgets: Record<number, WidgetSceneData & { scale: number }>;
@@ -32,7 +35,7 @@ export class EffectDesktop {
   private portals = new Map<string, BrowserWindow>();
   private widgetPortals = new Map<string, BrowserWindow>();
   private widgetRects = new Map<string, WidgetRect[]>();
-  private widgetInput = new WeakMap<BrowserWindow, { hit: boolean; pressed: boolean }>();
+  private widgetInput = new WeakMap<BrowserWindow, { hit: boolean; pressed: boolean; testing?: boolean }>();
   private widgetIds = new Map<string, number>();
   private widgetDrag?: WidgetDrag;
   private external = new Map<number, { id: number; pid: number; rect: Rectangle }>();
@@ -87,26 +90,7 @@ export class EffectDesktop {
         }
       });
       if (widgets) {
-        // Like DesktopOverlay, forward motion through transparent space. Changing
-        // the Win32 clipping region repaints exposed strips white during a drag.
-        const input = { hit: false, pressed: false };
-        this.widgetInput.set(child, input);
-        child.setIgnoreMouseEvents(true, { forward: true });
-        child.on('blur', () => { input.pressed = false; });
-        child.webContents.on('before-mouse-event', (event, mouse) => {
-          if (mouse.type === 'mouseDown') input.pressed = mouse.button === 'left';
-          if (mouse.type !== 'mouseMove' && mouse.type !== 'mouseUp') return;
-          // Reconcile on motion too, in case another window took capture.
-          if (mouse.type === 'mouseUp' || mouse.button !== 'left') input.pressed = false;
-          const wasHit = input.hit;
-          this.widgetHit(child, frameName, mouse.x, mouse.y);
-          // Deliver the exit once. Further desktop motion needn't enter Chromium.
-          if (!wasHit && !input.hit && mouse.type === 'mouseMove') event.preventDefault();
-        });
-        child.webContents.on('before-input-event', (event, input) => {
-          if (input.alt && input.key === 'F4') event.preventDefault();
-        });
-        child.on('show', this.change).on('hide', this.change).on('minimize', this.change).on('restore', this.change);
+        this.bindWidgetInput(child, frameName);
         return; // Stay hidden until the first non-empty hit region.
       }
       child.setIgnoreMouseEvents(true, { forward: true });
@@ -168,23 +152,78 @@ export class EffectDesktop {
   }
 
   async widgetDropTarget(name: string, point: Electron.Point): Promise<Electron.Point | null> {
+    const surface = name === 'desktop' ? this.widgetPortals.get(name) : undefined;
     const drag = this.widgetDrag, owner = this.owner;
-    if (!drag || drag.name !== name || drag.dropping || drag.win.isDestroyed() || !owner || owner.isDestroyed() ||
+    if (!surface && (!drag || drag.name !== name || drag.dropping || drag.win.isDestroyed())) return null;
+    if (!owner || owner.isDestroyed() ||
       !owner.isVisible() || owner.isMinimized() || !Number.isFinite(point?.x) || !Number.isFinite(point?.y)) return null;
     const area = owner.getContentBounds();
     const x = point.x - area.x, y = point.y - area.y;
     if (x < 0 || y < 0 || x >= area.width || y >= area.height) return null;
     // The preview ignores mouse input. Only test the release point, without starting desktop tracking.
-    drag.dropping = true;
+    if (surface) {
+      const input = this.widgetInput.get(surface)!;
+      input.pressed = false;
+      input.testing = true;
+      surface.setIgnoreMouseEvents(true, { forward: true });
+      input.hit = false;
+    } else if (drag) drag.dropping = true;
     const physical = screen.dipToScreenPoint({ x: Math.round(point.x), y: Math.round(point.y) });
     const handle = owner.getNativeWindowHandle().readUInt32LE();
     const hit = await new Promise<boolean>(resolve => {
       execFile(geometryHelper, ['--widget-drop', String(handle), String(physical.x), String(physical.y)],
         { windowsHide: true, timeout: 1000 }, (error, stdout) => resolve(!error && stdout.trim() === '1'));
     });
-    if (!hit || this.widgetDrag !== drag || owner.isDestroyed() || !owner.isVisible() || owner.isMinimized()) return null;
+    if (surface && !surface.isDestroyed()) {
+      this.widgetInput.get(surface)!.testing = false;
+      this.widgetHit(surface, name);
+    }
+    if (!hit || (surface ? surface.isDestroyed() : this.widgetDrag !== drag) || owner.isDestroyed() || !owner.isVisible() || owner.isMinimized()) return null;
     const zoom = owner.webContents.getZoomFactor();
     return { x: x / zoom, y: y / zoom };
+  }
+
+  bindWidgetSurface(win: BrowserWindow) {
+    const name = 'desktop';
+    this.widgetPortals.set(name, win);
+    this.bindWidgetInput(win, name);
+    win.webContents.on('render-process-gone', () => {
+      if (win.isDestroyed()) return;
+      this.widgetRects.delete(name);
+      const input = this.widgetInput.get(win)!;
+      input.pressed = input.testing = input.hit = false;
+      win.setIgnoreMouseEvents(true, { forward: true });
+      win.hide();
+    });
+    win.once('closed', () => {
+      if (this.widgetPortals.get(name) !== win) return;
+      this.widgetPortals.delete(name);
+      this.widgetRects.delete(name);
+      this.change();
+    });
+  }
+
+  private bindWidgetInput(child: BrowserWindow, frameName: string) {
+    // Like DesktopOverlay, forward motion through transparent space. Changing
+    // the Win32 clipping region repaints exposed strips white during a drag.
+    const input = { hit: false, pressed: false };
+    this.widgetInput.set(child, input);
+    child.setIgnoreMouseEvents(true, { forward: true });
+    child.on('blur', () => { input.pressed = false; });
+    child.webContents.on('before-mouse-event', (event, mouse) => {
+      if (mouse.type === 'mouseDown') input.pressed = mouse.button === 'left';
+      if (mouse.type !== 'mouseMove' && mouse.type !== 'mouseUp') return;
+      // Reconcile on motion too, in case another window took capture.
+      if (mouse.type === 'mouseUp' || mouse.button !== 'left') input.pressed = false;
+      const wasHit = input.hit;
+      this.widgetHit(child, frameName, mouse.x, mouse.y);
+      // Deliver the exit once. Further desktop motion needn't enter Chromium.
+      if (!wasHit && !input.hit && mouse.type === 'mouseMove') event.preventDefault();
+    });
+    child.webContents.on('before-input-event', (event, input) => {
+      if (input.alt && input.key === 'F4') event.preventDefault();
+    });
+    child.on('show', this.change).on('hide', this.change).on('minimize', this.change).on('restore', this.change);
   }
 
   isWidgetPortal(win: BrowserWindow) {
@@ -194,7 +233,7 @@ export class EffectDesktop {
   private widgetHit(win: BrowserWindow, name: string, x?: number, y?: number) {
     const input = this.widgetInput.get(win);
     // Keep pointer capture through fast moves, resizes and display handoffs.
-    if (!input || input.pressed || win.isDestroyed()) return;
+    if (!input || input.pressed || input.testing || win.isDestroyed()) return;
     if (x === undefined || y === undefined) {
       const cursor = screen.getCursorScreenPoint(), origin = win.getContentBounds();
       x = cursor.x - origin.x;
@@ -209,7 +248,7 @@ export class EffectDesktop {
 
   setWidgetRects(token: string, name: string, items: WidgetRect[]) {
     const win = this.widgetPortals.get(name);
-    if (token !== this.token || !win || win.isDestroyed() || !Array.isArray(items)) return false;
+    if ((name !== 'desktop' && token !== this.token) || !win || win.isDestroyed() || !Array.isArray(items)) return false;
     const seen = new Set<string>();
     for (const item of items) {
       if (!item || typeof item.id !== 'string' || !item.id || seen.has(item.id) ||
@@ -348,9 +387,8 @@ export class EffectDesktop {
       .removeListener('display-metrics-changed', this.displaysChanged);
     this.token = this.last = '';
     this.paused = false;
-    for (const win of this.widgetPortals.values()) if (!win.isDestroyed()) win.destroy();
-    this.widgetPortals.clear();
-    this.widgetRects.clear();
+    // The independent native host outlives the theme session.
+    for (const [name, win] of this.widgetPortals) if (name !== 'desktop' && !win.isDestroyed()) win.destroy();
     this.widgetIds.clear();
     this.stopEffects();
   }
@@ -375,6 +413,7 @@ export class EffectDesktop {
 
   private displaysChanged = () => {
     for (const [name, win] of [...this.portals, ...this.widgetPortals]) {
+      if (name === 'desktop') continue;
       const display = this.display(name);
       if (!display) { win.destroy(); continue; }
       win.setBounds(display.workArea);
@@ -465,7 +504,7 @@ export class EffectDesktop {
         windows.push({ id, kind: 'widget', widget, rect: preview ?? { ...rect, x: x + rect.x, y: y + rect.y },
           visible: !!preview || visible, minimized: !preview && minimized, maximized: false,
           z: preview ? -1 : z + (items.length - 1 - index) / items.length });
-        const scene = this.scene(this.owner.webContents, instance);
+        const scene = this.scene(name === 'desktop' ? win.webContents : this.owner.webContents, instance);
         if (scene) widgets[id] = { ...scene, scale: 1 };
       }
     }
@@ -484,7 +523,7 @@ export class EffectDesktop {
     }
     for (const handle of this.external.keys()) if (!seen.has(handle)) this.external.delete(handle);
     windows.sort((a,b) => a.z - b.z);
-    const displays = screen.getAllDisplays().map(d => ({ id: d.id, rect: d.bounds, scale: d.scaleFactor, workArea: d.workArea }));
+    const displays = desktopDisplays();
     const state: ScreenState = { token: this.token, widgets, windows, slots, displays, desktop: this.enabled, tracking: !!this.worker };
     const signature = JSON.stringify(state);
     if (this.last === signature) return;

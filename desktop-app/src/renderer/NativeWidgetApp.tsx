@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { DesktopWidgets } from './components/DesktopWidgets';
 import { MoveWidget, PlacementButton, ResizeWidget, useWidgetPlacementMenu } from './components/WidgetWindowControls';
 import { useTranslation } from 'react-i18next';
 import type { NativeWidgetSpeechUpdate, NativeWidgetState } from '../main/native-widget-windows';
@@ -62,6 +63,13 @@ export function NativeWidgetApp() {
     return () => document.documentElement.removeAttribute('data-native-widget');
   }, []);
   if (!state) return null;
+  const recovery = state.safeMode && <div className={s.recovery} role="alert">
+    <span>{t(retryFailed ? 'rendererRecovery.restoreError' : 'widgets.stopped')}</span>
+    <button type="button" onClick={retry}>{t('widgets.restart')}</button>
+  </div>;
+  if (state.surface) return <DesktopWidgets native={state} standalone={{
+    speech: speech?.scope === state.scope ? speech.value : null, speechSource, recovery: recovery || undefined,
+  }} />;
   return (
     <main className={s.window} data-placement={state.placement} data-grouped={grouped || undefined} data-resizing={resizing || undefined}>
       <div className={s.widgets}>
@@ -82,10 +90,7 @@ export function NativeWidgetApp() {
                 event.preventDefault();
                 openPlacementMenu(instance.id);
               }}>
-              {state.safeMode ? <div className={s.recovery} role="alert">
-                <span>{t(retryFailed ? 'rendererRecovery.restoreError' : 'widgets.stopped')}</span>
-                <button type="button" onClick={retry}>{t('widgets.restart')}</button>
-              </div> : <WindowWidgetContent instance={instance} profile={profile} scope={state.scope}
+              {recovery || <WindowWidgetContent instance={instance} profile={profile} scope={state.scope}
                 speech={speech?.scope === state.scope ? speech.value : null} speechSource={speechSource} />}
               {state.placement !== 'tray' && <MoveWidget nativeDrag={!state.supportsWindowMove || typeof window.electronAPI.moveNativeWidget !== 'function'} />}
               {pending && state.placement !== 'tray' && <WidgetUpdateButton className={s.update} onClick={() => void window.electronAPI.reviewNativeWidgetUpdate(instance.id)} />}

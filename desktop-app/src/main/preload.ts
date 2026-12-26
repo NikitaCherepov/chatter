@@ -81,6 +81,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
   releasePickedAttachments: (id: string) => ipcRenderer.invoke('composer:release-picked-files', id),
   interactiveCreate: (input: InteractiveInput) => ipcRenderer.invoke('interactive-preview:create', input),
   customThemeTool: (payload:unknown)=>ipcRenderer.invoke('theme-tools:request',payload),
+  onDesktopWidgetReturn: (callback: (event: unknown) => void) => {
+    const listener = (_event: unknown, value: unknown) => callback(value);
+    ipcRenderer.on('widgets:desktop-return', listener);
+    return () => ipcRenderer.removeListener('widgets:desktop-return', listener);
+  },
   desktopWidgetBounds: (scope: string, id: string, change?: import('./native-widget-windows').NativeBounds) =>
     ipcRenderer.invoke('widgets:desktop-bounds', scope, id, change),
   desktopWidgetRects: (token: string, name: string, items: import('./widget-native-tools-types').DesktopWidgetRect[]) =>

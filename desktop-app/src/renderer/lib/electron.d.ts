@@ -32,6 +32,8 @@ declare global {
       readPickedAttachment: (id: string, index: number) => Promise<ArrayBuffer>;
       releasePickedAttachments: (id: string) => Promise<void>;
       interactiveCreate: (input: InteractiveInput) => Promise<string>;
+      desktopWidgetAction: (action: import('../../main/native-widget-windows').DesktopAction) => Promise<void>;
+      onDesktopWidgetReturn: (callback: (event: Extract<import('../../main/native-widget-windows').DesktopAction, { type: 'return' }> & { scope: string }) => void) => () => void;
       desktopWidgetBounds: (scope: string, id: string, change?: import('../../main/native-widget-windows').NativeBounds) => Promise<import('../../main/native-widget-windows').NativeBounds | undefined>;
       desktopWidgetRects: (token: string, name: string, items: import('../../main/widget-native-tools-types').DesktopWidgetRect[]) => Promise<boolean>;
       moveWidgetDrag: (name: string, rect: Electron.Rectangle, instanceId?: string) => void;

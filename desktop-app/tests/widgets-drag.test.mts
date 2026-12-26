@@ -8,7 +8,15 @@ const { widgetCollisionTargets, layoutHeaderWidgets, widgetPlacementOptions, wid
   await import("../src/renderer/lib/widget-arrangement.ts");
 assert.deepEqual(widgetPlacementOptions("win32").slice(-3), ["desktop", "taskbar", "tray"]);
 assert.deepEqual(widgetPlacementOptions("linux"), ["floating", "panel", "top", "composer-left", "composer-right"]);
-const { resolveWidgetShapeSize } = await import("../src/main/widget-shape.ts");
+const { resolveWidgetShapeSize, desktopWidgetArea, desktopGripVisible } = await import("../src/main/widget-shape.ts");
+const leftScreen = { scale: 1, workArea: { x: -1920, y: 360, width: 1920, height: 1040 } };
+const mainScreen = { scale: 1, workArea: { x: 0, y: 0, width: 2560, height: 1400 } };
+const displays = [leftScreen, mainScreen];
+assert.deepEqual(desktopWidgetArea(displays), { x: -1920, y: 0, width: 4480, height: 1400 });
+assert.equal(desktopWidgetArea([leftScreen, { ...mainScreen, scale: 1.25 }]), undefined);
+assert.equal(desktopWidgetArea([...displays, { scale: 1, workArea: { ...mainScreen.workArea, x: 20000 } }]), undefined);
+assert.ok(desktopGripVisible(displays, { x: -210, y: 540, width: 400, height: 300 }));
+assert.ok(!desktopGripVisible(displays, { x: -210, y: 100, width: 400, height: 300 }));
 const preferred = { width: 320, height: 180 };
 assert.deepEqual(resolveWidgetShapeSize(preferred), preferred);
 assert.deepEqual(resolveWidgetShapeSize(preferred, "horizontal"), { width: 280, height: 48 });

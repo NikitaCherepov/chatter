@@ -15,7 +15,11 @@ import native from '../NativeWidgetApp.module.scss';
 import s from './DesktopWidget.module.scss';
 
 type Bounds = Pick<WidgetInstance, 'x' | 'y' | 'width' | 'height'>;
+export type DesktopContent = Pick<React.ComponentProps<typeof WindowWidgetContent>, 'speech' | 'speechSource'> & {
+  recovery?: React.ReactNode;
+};
 type Props = {
+  standalone?: DesktopContent;
   instance: WidgetInstance;
   profile: WidgetSnapshot['profiles'][number];
   scope: string;
@@ -35,7 +39,7 @@ type Props = {
 };
 
 export function DesktopWidget({ instance, profile, scope, rect, display, displays, pending, manualSize,
-  stack, onBounds, onReturn, onMenu, onUpdate, onClose, onReset, onRaise }: Props) {
+  standalone, stack, onBounds, onReturn, onMenu, onUpdate, onClose, onReset, onRaise }: Props) {
   const { t } = useTranslation();
   const [resizing, setResizing] = useState(false);
   const runtime = useContext(DesktopContext);
@@ -50,7 +54,7 @@ export function DesktopWidget({ instance, profile, scope, rect, display, display
     if (!final) {
       // Keep ordinary moves in the same document. Adopting a live DOM subtree
       // into a new window can restart CSS animations and change its viewport.
-      if (drag.current === undefined) {
+      if (!standalone && drag.current === undefined) {
         const main = runtime?.input.windows?.find(w => w.kind === 'main' && w.visible)?.rect;
         const overlaps = (area: Bounds) => next.x < area.x + area.width && next.x + next.width > area.x &&
           next.y < area.y + area.height && next.y + next.height > area.y;
@@ -65,7 +69,9 @@ export function DesktopWidget({ instance, profile, scope, rect, display, display
       return;
     }
     const current = drag.current;
-    const target = current && !cancelled ? await current.target(point) : null;
+    const target = cancelled ? null : current ? await current.target(point)
+      : standalone ? await window.electronAPI.widgetDropTarget('desktop', point).catch(() => null) : null;
+    if (!content.current) return;
     if (drag.current !== current) return;
     current?.close();
     drag.current = undefined;
@@ -97,8 +103,8 @@ export function DesktopWidget({ instance, profile, scope, rect, display, display
       onMenu();
     }}>
     <div ref={content} data-desktop-content className={native.widgets}>
-      <WindowWidgetContent scope={scope} instance={effective} profile={profile} bounds={rect}
-        speech={speech} speechSource={localWidgetSpeechSource} />
+      {standalone?.recovery ?? <WindowWidgetContent scope={scope} instance={effective} profile={profile} bounds={rect}
+        speech={standalone ? standalone.speech : speech} speechSource={standalone ? standalone.speechSource : localWidgetSpeechSource} />}
     </div>
     <MoveWidget bounds={rect} onMove={move} />
     <div className={`${native.controls} ${s.tools}`}>

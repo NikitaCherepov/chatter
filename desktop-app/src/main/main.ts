@@ -1,4 +1,4 @@
-import { EffectDesktop } from './effect-desktop';
+import { desktopDisplays, EffectDesktop } from './effect-desktop';
 import { configureChatWindows, detachedBounds } from './chat-windows';
 import { LocalTerminals } from './terminal';
 import { encodeDictationWav, StreamingDictation } from './streaming-dictation';
@@ -28,7 +28,7 @@ import { compileEffect, EFFECT_SCHEME, effectDocument } from './native-effect-fr
 import { WidgetStore, widgetStorageId, type WidgetInstance } from './widgets';
 import { createWidgetTrayIcon } from './widget-tray-icon';
 import { widgetPlacementOptions } from './widget-placements';
-import { WIDGET_PRESETS, WIDGET_SHAPES, normalizeWidgetShape, widgetPreset, type WidgetShape } from './widget-shape';
+import { desktopWidgetArea, WIDGET_PRESETS, WIDGET_SHAPES, normalizeWidgetShape, widgetPreset, type WidgetShape } from './widget-shape';
 import {ThemeToolHosts} from './theme-tool-hosts';
 import {TOOL_CATALOG} from './tool-surfaces-types';
 import { app, BrowserWindow, clipboard, desktopCapturer, dialog, ipcMain, Menu, Notification, powerMonitor, protocol, screen, session, shell, Tray, type OpenDialogOptions } from 'electron';
@@ -516,7 +516,13 @@ ipcMain.on('effects:screen-hit', (event, name, hit) => {
 
 const nativeWidgets = new NativeWidgetWindows({
   sharedDesktop: true,
+  desktopSurface: () => {
+    const displays = desktopDisplays();
+    const area = desktopWidgetArea(displays);
+    return area && { area, displays };
+  },
   create: (placement, bounds, scope, item) => {
+    const surface = placement === 'desktop' && !item;
     const window = new BrowserWindow({
       ...bounds,
       show: false,
@@ -525,17 +531,29 @@ const nativeWidgets = new NativeWidgetWindows({
       backgroundColor: '#00000000',
       hasShadow: false,
       ...nativeWidgetWindowOptions(placement),
+      ...(surface && { enableLargerThanScreen: true, movable: false, opacity: 0 }),
       ...(item ? { title: item.name } : {}),
       icon: getAppIconPath(),
       maximizable: false,
       fullscreenable: false,
       webPreferences: {
         preload: path.join(__dirname, 'native-widget-preload.js'),
+        ...(surface && { backgroundThrottling: false, zoomFactor: 1 }),
         contextIsolation: true,
         nodeIntegration: false,
         sandbox: true,
       },
     });
+    if (surface) {
+      // The Windows constructor can cap the initial size to one display.
+      window.setBounds(bounds);
+      // Without initial opacity on Windows, the area outside widgets can stay
+      // white across displays until another window covers the surface.
+      window.once('show', () => window.setOpacity(1));
+      effectDesktop.bindWidgetSurface(window);
+      window.webContents.on('did-finish-load', () => window.webContents.setZoomFactor(1));
+      window.on('close', event => { if (!isQuitting) event.preventDefault(); });
+    }
     if (item) effectDesktop.track(window, '', 'widget', { instanceId: item.id, name: item.name, projectId: item.projectId });
     if (placement === 'desktop' && item) {
       window.on('close', event => {
@@ -628,6 +646,10 @@ ipcMain.handle('widgets:sync-native', (event, scope: string | null) => {
   }
 });
 function assertDesktopWorkspace(event: Electron.IpcMainInvokeEvent) {
+  if (nativeWidgetScope && nativeWidgets.ownsSurface(event.sender)) {
+    assertNativeWidgetSender(event);
+    return nativeWidgetScope;
+  }
   assertTrustedIpcSender(event);
   if (!nativeWidgetScope || event.sender !== mainWindow?.webContents || event.senderFrame !== event.sender.mainFrame)
     throw Error('untrusted_widget_sender');
@@ -642,11 +664,13 @@ ipcMain.on('widgets:drag-move', (event, name: string, rect: Electron.Rectangle, 
   if (event.sender === mainWindow?.webContents && isTrustedIpcSender(event)) effectDesktop.moveWidgetDrag(name, rect, instanceId);
 });
 ipcMain.handle('widgets:drop-target', (event, name: string, point: Electron.Point) => {
-  if (event.sender !== mainWindow?.webContents || !isTrustedIpcSender(event)) return null;
+  assertDesktopWorkspace(event);
+  if ((name === 'desktop') !== nativeWidgets.ownsSurface(event.sender)) return null;
   return effectDesktop.widgetDropTarget(name, point);
 });
 ipcMain.handle('widgets:desktop-rects', (event, token: string, name: string, items: import('./widget-native-tools-types').DesktopWidgetRect[]) => {
   const scope = assertDesktopWorkspace(event);
+  if ((name === 'desktop') !== nativeWidgets.ownsSurface(event.sender)) return false;
   if (!Array.isArray(items)) return false;
   const rects = [];
   for (const row of items) {
@@ -655,6 +679,20 @@ ipcMain.handle('widgets:desktop-rects', (event, token: string, name: string, ite
     rects.push({ id: item.id, rect: row.rect, widget: { instanceId: item.id, name: item.name, projectId: item.projectId } });
   }
   return effectDesktop.setWidgetRects(token, name, rects);
+});
+
+ipcMain.handle('widgets:desktop-action', (event, action: import('./native-widget-windows').DesktopAction) => {
+  const scope = assertDesktopWorkspace(event);
+  if (!nativeWidgets.ownsSurface(event.sender) || !nativeWidgets.desktopItem(scope, action?.id) ||
+    !mainWindow || mainWindow.isDestroyed()) throw Error('widget_not_found');
+  if (action.type === 'return') {
+    const { point, offset, width, height } = action;
+    if (![point?.x, point?.y, offset?.x, offset?.y, width, height].every(Number.isFinite)) return;
+    mainWindow.webContents.send('widgets:desktop-return', { scope, id: action.id, point, offset, width, height });
+  } else if (action.type === 'close') hideDesktopWidget(event.sender, action.id);
+  else if (action.type === 'reset') {
+    resetNativeWidgetSize(event.sender, action.id);
+  }
 });
 
 // The placement menu and update review also serve widgets on shared monitor surfaces.
@@ -671,7 +709,7 @@ function widgetMenuTarget(event: Electron.IpcMainInvokeEvent, id: string) {
   const state = nativeWidgets.state(sender);
   const instance = state?.instances.find(item => item.id === id);
   if (!state || !instance || !nativeWidgets.allows(sender, state.scope, id)) throw Error('widget_not_found');
-  return { scope: state.scope, instance, placement: state.placement, shared: false,
+  return { scope: state.scope, instance, placement: state.placement, shared: !!state.surface,
     active: () => !sender.isDestroyed() && nativeWidgets.allows(sender, state.scope, id) };
 }
 
@@ -703,8 +741,10 @@ function resetNativeWidgetSize(sender: Electron.WebContents, id?: string) {
   const state = nativeWidgets.state(sender);
   const instance = id ? state?.instances.find(item => item.id === id) : state?.instances[0];
   if (!state || !instance || !mainWindow || mainWindow.isDestroyed()) return;
-  const shape = normalizeWidgetShape(instance.shape);
-  nativeWidgets.resetManualSize(sender, shape);
+  const shape = state.surface && nativeWidgets.desktopBounds(state.scope, instance.id)?.manualSize
+    ? 'auto' : normalizeWidgetShape(instance.shape);
+  if (state.surface) nativeWidgets.desktopBounds(state.scope, instance.id, 'reset');
+  else nativeWidgets.resetManualSize(sender, shape);
   const store = widgetStore(mainWindow.webContents);
   store.manage(state.scope, { action: 'layout', id: instance.id, patch: { shape, sizing: 'fixed' } });
   mainWindow.webContents.send('widgets:changed');
@@ -718,9 +758,9 @@ ipcMain.handle('widgets:native-fit-content', (event, size: unknown) => {
   assertNativeWidgetSender(event);
   nativeWidgets.fitContent(event.sender, size);
 });
-function hideDesktopWidget(sender: Electron.WebContents) {
+function hideDesktopWidget(sender: Electron.WebContents, id?: string) {
   const state = nativeWidgets.state(sender);
-  const instance = state?.placement === 'desktop' ? state.instances[0] : undefined;
+  const instance = state?.placement === 'desktop' ? state.instances.find(i => !state.surface || i.id === id) : undefined;
   if (instance && state && mainWindow && !mainWindow.isDestroyed()) {
     const store = widgetStore(mainWindow.webContents);
     store.manage(state.scope, { action: 'layout', id: instance.id, patch: { collapsed: true } });
@@ -4573,6 +4613,8 @@ if (!hasSingleInstanceLock) {
   app.on('second-instance', () => showMainWindow());
 
   app.whenReady().then(() => {
+    const refreshDisplays = () => { if (nativeWidgetScope && localWidgets) refreshNativeWidgetWindows(localWidgets); };
+    screen.on('display-added', refreshDisplays).on('display-removed', refreshDisplays).on('display-metrics-changed', refreshDisplays);
     powerMonitor.on('suspend', () => {
       for (const window of BrowserWindow.getAllWindows()) widgetRecovery.get(window.webContents)?.pause();
     });

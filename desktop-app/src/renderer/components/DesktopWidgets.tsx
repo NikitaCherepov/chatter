@@ -3,14 +3,15 @@ import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import type { ScreenDisplay } from '../../main/effect-desktop';
-import type { NativeBounds } from '../../main/native-widget-windows';
+import { desktopGripVisible, desktopWidgetArea } from '../../main/widget-shape';
+import type { NativeBounds, NativeWidgetState } from '../../main/native-widget-windows';
 import type { DesktopWidgetRect } from '../../main/widget-native-tools-types';
 import type { useWidgets } from '../lib/widgets';
 import { widgetCollisionTargets } from '../lib/widget-arrangement';
 import { WIDGET_DOCKS } from '../../main/widget-placements';
 import { DesktopContext } from './DesktopLayer';
 import { syncAppearance } from './DetachedWindow';
-import { DesktopWidget } from './DesktopWidget';
+import { DesktopWidget, type DesktopContent } from './DesktopWidget';
 import { useWidgetPlacementMenu } from './WidgetWindowControls';
 
 type Position = { rect: NativeBounds; display: ScreenDisplay };
@@ -47,12 +48,21 @@ function workspaceDrop(point: { x: number; y: number }, offset: { x: number; y: 
   return { placement: 'top', dockPosition: Math.max(0, Math.min(1, (point.x - slot.left) / (slot.right - slot.left))) };
 }
 
-export function DesktopWidgets({ widgets }: { widgets: ReturnType<typeof useWidgets> }) {
+type Props = { widgets: ReturnType<typeof useWidgets>; native?: never; standalone?: never }
+  | { widgets?: never; native: NativeWidgetState; standalone: DesktopContent };
+
+export function DesktopWidgets({ widgets, native, standalone }: Props) {
   const runtime = useContext(DesktopContext);
   const { t } = useTranslation();
   const menu = useWidgetPlacementMenu();
-  const { scope, data } = widgets;
-  const [displays, setDisplays] = useState<ScreenDisplay[]>([]);
+  const scope = (widgets ?? native).scope;
+  const data = widgets ? widgets.data : native;
+  const [fallback, setDisplays] = useState<ScreenDisplay[]>([]);
+  const surface = native?.surface;
+  const displays = surface?.displays ?? fallback;
+  const shared = useMemo(() => surface && ({
+    ...surface.displays[0], rect: surface.area, workArea: surface.area,
+  }), [surface]);
   const [layout, setLayout] = useState(new Map<string, Position>());
   const [order, setOrder] = useState<string[]>([]);
   const surfaces = useRef(new Map<number, Surface>());
@@ -62,14 +72,24 @@ export function DesktopWidgets({ widgets }: { widgets: ReturnType<typeof useWidg
   const report = () => toast.error(t('workspace.windowFailed'));
 
   useLayoutEffect(() => {
-    if (!runtime) return;
+    if (!widgets) return;
+    return window.electronAPI.onDesktopWidgetReturn(event => {
+      if (event.scope !== scope || !instances.has(event.id)) return;
+      const patch = workspaceDrop(event.point, event.offset);
+      if (patch.placement === 'floating') Object.assign(patch, { width: event.width, height: event.height });
+      void widgets.command('layout', { id: event.id, patch }).catch(report);
+    });
+  }, [scope, widgets, instances]);
+
+  useLayoutEffect(() => {
+    if (!runtime || native) return;
     let signature = '';
     const disconnect = runtime.connect({
       controllerToken: 'widgets',
       setScreens(state) {
         if (!state) return;
         const key = JSON.stringify(state.displays);
-        if (key !== signature) { signature = key; setDisplays(state.displays); }
+        if (key !== signature) { signature = key; setDisplays(desktopWidgetArea(state.displays) ? [] : state.displays); }
       },
     }, false);
     return () => {
@@ -80,11 +100,14 @@ export function DesktopWidgets({ widgets }: { widgets: ReturnType<typeof useWidg
   }, [runtime]);
 
   useLayoutEffect(() => {
-    if (!displays.length) return;
+    if (!displays.length) {
+      setLayout(previous => previous.size ? new Map() : previous);
+      return;
+    }
     let stale = false;
     void Promise.all([...instances.values()].map(async item => {
       const bounds = await window.electronAPI.desktopWidgetBounds(scope, item.id);
-      if (bounds) return [item.id, position(displays, bounds)] as const;
+      if (bounds) return [item.id, position(displays, bounds, shared)] as const;
     })).then(entries => {
       if (stale) return;
       const next = new Map(entries.filter(entry => !!entry));
@@ -92,15 +115,20 @@ export function DesktopWidgets({ widgets }: { widgets: ReturnType<typeof useWidg
       setOrder(previous => [...previous.filter(id => next.has(id)), ...[...next.keys()].filter(id => !previous.includes(id))]);
     }).catch(() => { if (!stale) report(); });
     return () => { stale = true; };
-  }, [scope, instances, displays, widgets.dataUpdatedAt]);
+  }, [scope, instances, displays, shared, widgets?.dataUpdatedAt]);
 
   useLayoutEffect(() => {
-    if (!runtime) return;
+    if (!runtime && !shared) return;
     const groups = new Map<number, DesktopWidgetRect[]>();
     for (const id of order) {
       const entry = layout.get(id), host = hosts.current.get(id);
-      if (!entry || !host || !instances.has(id)) continue;
+      if (!entry || !instances.has(id)) continue;
       const { display, rect } = entry;
+      const group = groups.get(display.id) ?? [];
+      group.push({ id, rect: { x: rect.x - display.workArea.x, y: rect.y - display.workArea.y,
+        width: rect.width, height: rect.height } });
+      groups.set(display.id, group);
+      if (!runtime || !host) continue;
       let surface = surfaces.current.get(display.id);
       if (!surface || surface.child.closed) {
         const child = runtime.openSurface('widget', display);
@@ -115,11 +143,13 @@ export function DesktopWidgets({ widgets }: { widgets: ReturnType<typeof useWidg
       }
       const body = surface.child.document.body;
       if (host.parentNode !== body) body.appendChild(host);
-      const group = groups.get(display.id) ?? [];
-      group.push({ id, rect: { x: rect.x - display.workArea.x, y: rect.y - display.workArea.y,
-        width: rect.width, height: rect.height } });
-      groups.set(display.id, group);
     }
+    if (shared) {
+      const group = groups.get(shared.id);
+      void window.electronAPI.desktopWidgetRects('', 'desktop', group ?? []).catch(report);
+      return;
+    }
+    if (!runtime) return;
     for (const [id, host] of hosts.current) {
       if (!layout.has(id) || !instances.has(id)) { host.remove(); hosts.current.delete(id); }
     }
@@ -133,33 +163,40 @@ export function DesktopWidgets({ widgets }: { widgets: ReturnType<typeof useWidg
         if (!ok && !surface.child.closed && shape === surface.shape) { surface.shape = undefined; report(); }
       }).catch(report);
     }
-  }, [layout, order, runtime, instances]);
+  }, [layout, order, runtime, instances, shared]);
 
+  if (!displays.length) return null;
   return order.map((id, stack) => {
     const item = instances.get(id);
     const profile = data?.profiles.find(p => p.id === item?.projectId);
     const entry = layout.get(id);
     if (!entry || !item || !profile?.shell) return null;
+    const widget = <DesktopWidget key={id} standalone={standalone} instance={item} profile={profile} scope={scope}
+      rect={entry.rect} manualSize={entry.rect.manualSize} display={entry.display} displays={displays} stack={stack}
+      pending={data?.projects?.some(p => p.id === profile.id && p.pending)}
+      onReturn={(point, offset) => void (widgets ? widgets.command('layout', { id, patch: workspaceDrop(point, offset) })
+        : window.electronAPI.desktopWidgetAction({ type: 'return', id, point, offset, width: entry.rect.width, height: entry.rect.height })).catch(report)}
+      onMenu={() => void menu(id)}
+      onUpdate={() => void window.electronAPI.reviewNativeWidgetUpdate(id).catch(report)}
+      onReset={() => void (widgets ? widgets.command('layout', { id, patch: { shape: entry.rect.manualSize ? 'auto' : item.shape ?? 'auto' } })
+        : window.electronAPI.desktopWidgetAction({ id, type: 'reset' })).catch(report)}
+      onClose={() => void (widgets ? widgets.command('layout', { id, patch: { collapsed: true } })
+        : window.electronAPI.desktopWidgetAction({ id, type: 'close' })).catch(report)}
+      onRaise={() => setOrder(previous => previous.at(-1) === id ? previous : [...previous.filter(k => k !== id), id])}
+      onBounds={(rect, manualSize, final) => {
+        const next = position(displays, { ...rect, manualSize: manualSize ?? entry.rect.manualSize },
+          final && (shared ? !desktopGripVisible(displays, rect) : manualSize === undefined) ? undefined : entry.display);
+        if (shared) next.display = shared;
+        setLayout(previous => new Map(previous).set(id, next));
+        if (final) void window.electronAPI.desktopWidgetBounds(scope, id, next.rect).catch(report);
+      }} />;
+    if (shared) return widget;
     let host = hosts.current.get(id);
     if (!host) {
       host = document.createElement('div');
       host.style.display = 'contents';
       hosts.current.set(id, host);
     }
-    return createPortal(<DesktopWidget instance={item} profile={profile} scope={scope}
-      rect={entry.rect} manualSize={entry.rect.manualSize} display={entry.display} displays={displays} stack={stack}
-      pending={data?.projects.some(p => p.id === profile.id && p.pending)}
-      onReturn={(point, offset) => void widgets.command('layout', { id, patch: workspaceDrop(point, offset) }).catch(report)}
-      onMenu={() => void menu(id)}
-      onUpdate={() => void window.electronAPI.reviewNativeWidgetUpdate(id).catch(report)}
-      onReset={() => void widgets.command('layout', { id, patch: { shape: entry.rect.manualSize ? 'auto' : item.shape ?? 'auto' } }).catch(report)}
-      onClose={() => void widgets.command('layout', { id, patch: { collapsed: true } }).catch(report)}
-      onRaise={() => setOrder(previous => previous.at(-1) === id ? previous : [...previous.filter(k => k !== id), id])}
-      onBounds={(rect, manualSize, final) => {
-        const next = position(displays, { ...rect, manualSize: manualSize ?? entry.rect.manualSize },
-          final && manualSize === undefined ? undefined : entry.display);
-        setLayout(previous => new Map(previous).set(id, next));
-        if (final) void window.electronAPI.desktopWidgetBounds(scope, id, next.rect).catch(report);
-      }} />, host, id);
+    return createPortal(widget, host, id);
   });
 }
