@@ -359,13 +359,63 @@ Export SharedRuntime instead of Runtime for a single controller in the main wind
 In shared mode getWorld() uses global screen DIPs on the live desktop. An anchor's windowId matches the temporary id in world.windows(). Convert a local CSS point or rectangle via toScreen(p), and a screen point or rectangle via fromScreen(p) inside each view. These include zoom, window origin and scene origin. toWindow and toLocal remain local to one window. scene.view gives that projection's {id,x,y,scale} when connected. Before connection or in a standalone preview the fallback is window coordinates.
 
 - world.windows() returns {id,kind,rect,visible,minimized,maximized,z,widget?} entries. Kinds main and chat are available in shared mode. world.displays() returns {id,rect,workArea,scale} in DIPs. Origins can be negative. useWorld() also refreshes on layout changes.
-- Export DesktopOverlay only when the user requests desktop effects. This also opts into shared mode. On Windows an applied theme requests desktop access unless permission is saved for this account, theme and code version. The user can revoke access at any time in Theme permissions. Preview, refusal and turning off desktop effects in the tray leave in-app drawing available. Use world.status().desktop in the controller to select exactly one rendering path.
+- Export DesktopOverlay only when the user requests desktop effects. This also opts into shared mode. On Windows an applied theme or active widget requests desktop access unless permission is saved for this account, project and code version. The user can revoke access at any time in Theme and widget permissions. Preview, refusal and turning off desktop effects in the tray leave in-app drawing available. Use world.status().desktop in the controller to select exactly one rendering path.
 - With permission DesktopOverlay renders once per monitor over its workArea, including over Chatter. scene.view.id is the display id there. Keep each view transparent, clip to its own viewport and pass through input. useInteraction accepts at most 8 regions up to 256 × 256 CSS px there. Never cover native controls. The main controller can keep animating while hidden. Normal visibility rules still apply to privileged hooks.
 - Desktop mode adds widget windows and their published widget and widget-region anchors, plus up to 128 external windows on supported systems. world.status().tracking indicates whether native tracking is running. world.windowAt(x,y) returns the first visible bounding box in front-to-back order, smallest z first. This is approximate geometry. No window titles or text. Handle disappearances, minimization, overlaps and changes of monitor. Each desktop widget has its own logical windowId, rectangle and anchors, even when multiple widgets share a single monitor surface. Use the widget's peer for channels. Moving a desktop widget between monitors preserves its running instance. Changing placement can remount it. Disabling desktop effects leaves the user's desktop widgets running.
 
+## One view across Chatter and displays
+
+WorldView projects a screen rectangle into a WindowOverlay or DesktopOverlay. Export the same component on both to draw the part intersecting each display, with a fallback inside Chatter when desktop drawing is unavailable. Omit DesktopOverlay for in-app drawing only. Child React state belongs to that projection. Keep object state in SharedRuntime. Set interaction to an event name to receive down, drag, up, cancel, click, enter and leave via useEvent in the controller. Position and total deltas are in world units. The usual hit area limits apply. Keep the view mounted during a gesture. Use AttachedWindow separately for window-local clipping behind other apps.
+
+    import React from 'react'
+    import { WorldView, useEvent, useShared, publish } from '@chatter/ui'
+    export function SharedRuntime() {
+      const [bounds, move] = React.useState({ x: 400, y: 240, width: 60, height: 60 })
+      const grip = React.useRef({ x: 0, y: 0 })
+      useEvent<import('@chatter/ui').WorldInteraction>('move', e => {
+        if (e.type === 'down') grip.current = { x: e.x - bounds.x, y: e.y - bounds.y }
+        if (e.type === 'drag') move({ ...bounds, x: e.x - grip.current.x, y: e.y - grip.current.y })
+      })
+      React.useLayoutEffect(() => publish(bounds), [bounds])
+      return null
+    }
+    function View() {
+      const bounds = useShared<import('@chatter/ui').WorldRect>()
+      return bounds && <WorldView bounds={bounds} interaction="move">
+        <div style={{ width:'100%', height:'100%', background:'teal', borderRadius:'50%' }} />
+      </WorldView>
+    }
+    export { View as WindowOverlay, View as DesktopOverlay }
+
+## Public objects across themes and widgets
+
+Use effects.tsx in an ordinary theme or a widget. Export SharedRuntime for a single controller. DesktopOverlay also enables shared mode, and widget effects always use it. A theme with Runtime alone keeps its own window scene. Only controllers have world, useWorld, getWorld, useWorldObject and publish. Import these from @chatter/ui inside the effects project.
+
+The editor declarations in chatter-ui.d.ts cover both kinds of drafts.
+
+    import { useWorldObject, useWorld, world, useFrame, publish } from '@chatter/ui';
+    export function SharedRuntime() {
+      useWorldObject({ id: 'buddy', bounds: { x: 20, y: 30, width: 40, height: 40 },
+        properties: { species: 'cat' }, collidable: true });
+      useWorld(); // subscribe to geometry and public object changes
+      const [friend] = world.query({ kind: 'object', properties: { species: 'cat' },
+        excludeSelf: true, near: { x: 40, y: 50, radius: 200 } });
+      const pin = friend && world.attach(friend, { x: 1, y: .2 });
+      useFrame(() => publish({ friendPoint: pin?.current ?? null }));
+      return null;
+    }
+
+- Bounds use the same coordinates as getWorld(), screen DIPs when connected and window CSS pixels locally. Objects publish geometry and public data. Draw them separately. Never include private information.
+- A controller owns up to 64 objects. Use a unique nonblank id of up to 80 characters, finite coordinates within ±1,000,000 and positive dimensions up to 1,000,000. Optional properties must be a JSON object of at most 16,384 serialized characters. collidable defaults to true. Invalid updates leave the last valid value in place.
+- The hook updates the same id and removes it on null, id change or unmount. For motion call world.publishObject(spec) in useFrame and world.removeObject(id) on cleanup. Updates are batched. All objects disappear on controller disconnect.
+- world.query() includes UI anchors, public objects and windows (kind 'window', original kind in windowKind). Optional filters combine kind, visible, collidable, excludeSelf, properties (exact top-level values) and near (distance to rect). excludeSelf skips objects from this controller. getWorld() includes objects. world.windows() keeps its original window entries.
+- world.attach(anchor, {x,y}) uses fractions of the current rect, defaulting to its center. The returned binding's current is a point or null when absent or hidden. An object with the same objectId and opaque owner reattaches even after removal. A restarted controller gets a new owner.
+
+For a widget with both App.tsx and effects.tsx, keep the card in App.tsx. Import useShared, getShared, useEvent and emit from @chatter/ui there. Call emit('feed') from a button, handle useEvent('feed', handler) in SharedRuntime and publish({hungry:false}) there. Read useShared<{hungry:boolean}>() in the card, initially null. Card events go to the controller without a target argument. Events and snapshots stay within this widget instance and its layers. Use channels for messages between projects. A visible desktop card keeps its controller's animation and channels running even if the main window is hidden. It does not grant desktop overlay or window access.
+
 ## Controlling an external window on Windows
 
-Only implement these actions when requested. In SharedRuntime, use the temporary id of a kind === 'external' entry from world.windows(). The applied theme needs DesktopOverlay, active desktop tracking and separate window control permission. Keep Chatter visible for a new prompt. In the tray, only an existing grant works. Never retry a denial. Both permissions can be revoked in Theme permissions. Preview and inspect_ui cannot control windows.
+Only implement these actions when requested. In SharedRuntime, use the temporary id of a kind === 'external' entry from world.windows(). The applied theme or active widget needs DesktopOverlay, active desktop tracking and separate window control permission. Keep Chatter visible for a new prompt. In the tray, only an existing grant works. Never retry a denial. Both permissions can be revoked in Theme and widget permissions. Preview and inspect_ui cannot control windows.
 
 - await world.moveWindow(id, {x,y}) requests the top left of the visible frame in global screen DIPs. Negative coordinates are valid. Chatter keeps part of the title bar reachable. Maximized windows cannot move.
 - await world.minimizeWindow(id) requests minimization, including for a maximized window with a minimize button. System surfaces, tool windows and disabled windows are not supported.

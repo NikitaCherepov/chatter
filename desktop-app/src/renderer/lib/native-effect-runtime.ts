@@ -19,6 +19,7 @@ export type LayerEvent = {
 type Destination = {
   surface: number; layer: string; controller: boolean; chatId?: number; port?: MessagePort;
   attachments?: Map<number, string>;
+  widgetVisible?: boolean;
   ready: boolean; names: Set<string>; queue: { event: LayerEvent; expires: number }[];
 };
 const MAX_PENDING = 64;
@@ -60,8 +61,10 @@ class EffectRuntime {
   private views = new Map<number, Scene['view']>();
 
   setScreens(state?: ScreenState) {
+    const changed = !!state?.desktop !== !!this.screens?.desktop;
     this.screens = state;
     for (const [port, dest] of this.connections) {
+      if (changed && dest.layer === 'WindowOverlay') port.postMessage({ desktop: !!state?.desktop });
       if (dest.attachments) this.updateAttachments(port, dest.attachments);
     }
     this.syncScreens();
@@ -97,6 +100,13 @@ class EffectRuntime {
     }
   }
 
+  setWidgetVisible(port: MessagePort, visible: boolean) {
+    const dest = this.connections.get(port);
+    if (dest?.layer !== 'Widget' || !!dest.widgetVisible === visible) return;
+    dest.widgetVisible = visible;
+    this.syncScreens();
+  }
+
   private syncScreens() {
     if (!this.screens && !this.views.size) return;
     const { desktop = false, tracking = false, windows = [], displays = [], slots = {} } = this.screens ?? {};
@@ -114,7 +124,8 @@ class EffectRuntime {
     }
     // Only the controller sees the complete list. Never send frame names or chat IDs.
     this.owner?.postMessage({ screenUpdate: { desktop, tracking, windows, displays, views, widgets: this.widgetAnchors(this.screens) },
-      keepAlive: desktop || windows.some(w => w.kind === 'chat' && w.visible) });
+      keepAlive: desktop || windows.some(w => w.kind === 'chat' && w.visible)
+        || Array.from(this.destinations).some(dest => dest.widgetVisible) });
   }
 
   bindMessages(surface: number, messages: MessageTransforms) {
@@ -141,7 +152,7 @@ class EffectRuntime {
   }
 
   mount(surface: number, layers: string[], chatId?: number, slot = '', controller = true) {
-    if (!layers.includes('DesktopOverlay')) this.slots.set(surface, slot);
+    if (!layers.includes('DesktopOverlay') && !layers.includes('Widget')) this.slots.set(surface, slot);
     if (this.screens) this.syncScreens();
     const entries = layers.map((layer): Destination => ({
       surface, layer, chatId, controller: controller && layer === 'WindowOverlay', names: new Set(), ready: false, queue: [],
@@ -150,11 +161,11 @@ class EffectRuntime {
     const release = () => {
       this.slots.delete(surface);
       this.views.delete(surface);
-      if (this.screens) this.syncScreens();
       for (const entry of entries) {
         this.destinations.delete(entry);
         if (entry.port) this.disconnect(entry.port);
       }
+      if (this.screens) this.syncScreens();
     };
     // A pane keeps its frames when the chat changes. Retire the old address
     // and pending deliveries, keeping the live ports and subscriptions.
@@ -180,6 +191,7 @@ class EffectRuntime {
     this.connections.set(port, entry);
     const view = this.views.get(surface);
     if (view) port.postMessage({ view });
+    if (this.screens?.desktop && layer === 'WindowOverlay') port.postMessage({ desktop: true });
     if (entry.controller) {
       this.owner = port;
       if (this.screens) this.syncScreens();

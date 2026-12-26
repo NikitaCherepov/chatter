@@ -4,6 +4,7 @@ import * as ts from "typescript";
 import type { WebContents } from "electron";
 import {
   compileAppearanceProject,
+  EFFECT_ENTRY,
   resolveAppearanceImport,
   type AppearanceCodeDiagnostic,
   type AppearanceProject,
@@ -12,6 +13,11 @@ import { ThemeStorage } from "./theme-storage";
 import type { WidgetBinding } from './widget-native-tools-types';
 import type { WidgetNativeTools } from './widget-native-tools';
 import type { ThemeStorageRequest } from "./theme-storage-types";
+
+export type ConnectWidgetView = (send: (data: unknown) => void) => {
+  receive: (data: any) => void;
+  close: () => void;
+};
 
 export const EMBEDDED_WIDGET_SCHEME = "chatter-widget";
 type Entry = {
@@ -23,7 +29,9 @@ type Entry = {
   storage: ThemeStorage;
   nativeToken?: string;
   desktop?: boolean;
+  instance?: string;
   unsubscribe?: () => void;
+  view?: { key: string; ready?: boolean; disconnect?: () => void };
 };
 
 function widgetBuildError(diagnostics: (AppearanceCodeDiagnostic | { file: string; message: string })[]) {
@@ -149,6 +157,7 @@ export function buildEmbeddedWidget(project: AppearanceProject, packages?: impor
 export class EmbeddedWidgets {
   private entries = new Map<string, Entry>();
   private modules = new Map<string, string>();
+  private desktop = new WeakMap<WebContents, { scope: string; ids: Set<string> }>();
   private visibility = new WeakMap<WebContents, boolean>();
   private owners = new Map<WebContents, () => void>();
   constructor(
@@ -170,12 +179,19 @@ export class EmbeddedWidgets {
     const hash = createHash("sha256").update(code).digest("hex");
     this.modules.set(hash, code);
     const nativeToken = identity && this.nativeTools ? randomUUID() : undefined;
+    // The card may cross the window boundary while its packages are loading.
+    const placements = this.desktop.get(owner);
+    const instance = identity && 'projectId' in identity && storage === this.storage ? identity.instanceId : undefined;
+    if (instance && identity && placements?.scope === identity.scope)
+      identity = { ...identity, desktop: placements.ids.has(instance) };
     const entry: Entry = {
-      nativeToken, desktop: identity?.desktop,
+      nativeToken, desktop: identity?.desktop, instance,
       owner,
       code,
       hash,
       project: built.project,
+      view: identity && 'projectId' in identity && storage === this.storage && project.files[EFFECT_ENTRY]
+        ? { key: JSON.stringify([identity.scope, identity.instanceId]) } : undefined,
       storageId,
       storage,
     };
@@ -209,7 +225,7 @@ export class EmbeddedWidgets {
     }
     return {
       token,
-      nativeToken, ...connection,
+      nativeToken, ...connection, viewKey: entry.view?.key,
       url: `${EMBEDDED_WIDGET_SCHEME}://modules/${hash}.js`,
       assetBase: `${EMBEDDED_WIDGET_SCHEME}://${token}/`,
       hostVisible: identity?.desktop || (this.visibility.get(owner) ?? true),
@@ -217,6 +233,22 @@ export class EmbeddedWidgets {
       imports,
       assets: built.project.assets ?? {},
     };
+  }
+  // Only an installed card's own WebContents can open a remote endpoint.
+  openView(owner: WebContents, token: string) {
+    const entry = this.entries.get(token);
+    if (!entry?.view || entry.owner !== owner || entry.view.ready) throw Error('widget_view_unavailable');
+    entry.view.ready = true;
+    return entry.view.key;
+  }
+  syncViews(key: string, connect?: (owner: WebContents, token: string) => () => void) {
+    for (const [token, { view, owner }] of this.entries) {
+      if (!view?.ready || view.key !== key) continue;
+      if (!connect) {
+        view.disconnect?.();
+        view.disconnect = undefined;
+      } else if (!owner.isDestroyed()) view.disconnect ??= connect(owner, token);
+    }
   }
   storageRequest(
     owner: WebContents,
@@ -234,6 +266,7 @@ export class EmbeddedWidgets {
     this.entries.delete(token);
     if (entry.nativeToken) this.nativeTools?.release(entry.nativeToken);
     entry.unsubscribe?.();
+    entry.view?.disconnect?.();
     if (![...this.entries.values()].some((item) => item.hash === entry.hash))
       this.modules.delete(entry.hash);
     if (![...this.entries.values()].some((item) => item.owner === owner)) {
@@ -244,6 +277,18 @@ export class EmbeddedWidgets {
   releaseOwner(owner: WebContents) {
     for (const [token, entry] of this.entries)
       if (entry.owner === owner) this.release(owner, token);
+  }
+  setDesktop(owner: WebContents, scope: string, ids: Set<string>) {
+    this.desktop.set(owner, { scope, ids });
+    for (const [token, entry] of this.entries) {
+      if (entry.owner !== owner || !entry.instance || !entry.nativeToken) continue;
+      const outside = ids.has(entry.instance);
+      if (outside === !!entry.desktop) continue;
+      entry.desktop = outside;
+      const visible = outside || (this.visibility.get(owner) ?? true);
+      this.nativeTools?.moveCard(entry.nativeToken, outside, visible);
+      if (!(this.visibility.get(owner) ?? true)) owner.send("widgets:visibility", { token, visible });
+    }
   }
   setVisibility(owner: WebContents, visible: boolean) {
     this.visibility.set(owner, visible);

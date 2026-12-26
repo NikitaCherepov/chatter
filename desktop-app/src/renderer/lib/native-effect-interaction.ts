@@ -14,6 +14,13 @@ export type DesktopInput = {
   checkHover?: () => void;
 };
 
+// A theme and multiple instances can draw into the same overlay. Resolve
+// overlaps by paint order, independently of the order their frames finished loading.
+type HitLayer = {
+  frame: HTMLIFrameElement; hit: (event: PointerEvent) => number; leave: () => void;
+};
+const layers = new WeakMap<HTMLElement, Set<HitLayer>>();
+
 // Keep frames inert. Hit-test only opted-in shapes, using the frame's actual
 // scrolled origin rather than the last scroll event delivered to the sandbox.
 export function effectInteraction(frame: HTMLIFrameElement, scene: Scene, port: MessagePort,
@@ -125,6 +132,20 @@ export function effectInteraction(frame: HTMLIFrameElement, scene: Scene, port: 
     if (active?.native) active.lost = true;
     else reset();
   }
+  function hitAt(e: PointerEvent) {
+    if (!scene.visible || !zones.size) return 0;
+    const box = frame.getBoundingClientRect();
+    const x = e.clientX - box.left, y = e.clientY - box.top;
+    let hit = 0;
+    for (const z of zones.values())
+      if (x >= z.x && y >= z.y && x < z.x + z.width && y < z.y + z.height && exposed(z, x, y)) hit = z.id;
+    return hit;
+  }
+  const peers = layers.get(root) ?? new Set<HitLayer>();
+  const layer = { frame, hit: hitAt, leave: () => { if (!active) over(0); } };
+  peers.add(layer);
+  layers.set(root, peers);
+
   function pointer(e: PointerEvent) {
     if (!scene.visible || !e.isPrimary || !e.isTrusted) return;
     if (desktop?.drag && e.pointerType === 'mouse') {
@@ -144,11 +165,14 @@ export function effectInteraction(frame: HTMLIFrameElement, scene: Scene, port: 
     if (!zones.size || e.type === 'pointerup' || e.buttons && e.type === 'pointermove') return;
     if ((e.target as Element).closest('button,a,input,textarea,select,[contenteditable=true],[role=button],[role=slider],[data-native-overlay]'))
       return over(0);
-    const box = frame.getBoundingClientRect();
-    const x = e.clientX - box.left, y = e.clientY - box.top;
-    let hit = 0;
-    for (const z of zones.values())
-      if (x >= z.x && y >= z.y && x < z.x + z.width && y < z.y + z.height && exposed(z, x, y)) hit = z.id;
+    const hit = hitAt(e);
+    if (hit && peers.size > 1) {
+      for (const other of peers)
+        if (other !== layer && (frame.compareDocumentPosition(other.frame) & Node.DOCUMENT_POSITION_FOLLOWING) && other.hit(e))
+          return over(0);
+      // Release the previous hit before enabling mouse input for this frame.
+      for (const other of peers) if (other !== layer) other.leave();
+    }
     over(hit);
     if (!hit || e.type !== 'pointerdown' || e.button !== 0) return;
     root.setPointerCapture(e.pointerId);
@@ -196,6 +220,6 @@ export function effectInteraction(frame: HTMLIFrameElement, scene: Scene, port: 
       return true;
     },
     reset,
-    dispose() { reset(); abort.abort(); },
+    dispose() { peers.delete(layer); reset(); abort.abort(); },
   };
 }

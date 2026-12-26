@@ -5,6 +5,7 @@ import { CUSTOM_TOOL_GUIDANCE } from './theme-custom-tools-documentation';
 import { LocalAppearanceStore, fingerprint as draftVersion } from './local-appearance';
 import { newAppearance, type AppearanceProfile } from './appearance-schema';
 import { isDeepStrictEqual } from 'node:util';
+import { overlayOnly } from './widget-effects';
 import { buildEmbeddedWidget } from './embedded-widgets';
 import { ThemeStorage } from './theme-storage';
 import { WIDGET_SHAPES, WIDGET_MIN_SIZE, DEFAULT_WIDGET_SIZE, normalizeWidgetShape, widgetPreset, type WidgetShape } from './widget-shape';
@@ -17,6 +18,7 @@ export type WidgetInstance = {
   width: number;
   height: number;
   collapsed: boolean;
+  overlayOnly?: boolean;
   placement: 'floating' | 'panel' | 'top' | 'composer-left' | 'composer-right' | 'desktop' | 'tray' | 'taskbar';
   chrome?: 'standard' | 'minimal';
   sizing?: 'content' | 'fixed';
@@ -242,6 +244,7 @@ export class WidgetStore {
   }
   private validateProject(profile: AppearanceProfile) {
     if (!profile.shell) throw Error('widget_shell_required');
+    if (overlayOnly(profile)) return;
     buildEmbeddedWidget({
       entry: profile.shell.entry,
       files: profile.shell.files,
@@ -323,10 +326,11 @@ export class WidgetStore {
     return {
       directory: this.directory,
       projects: [...catalog.values()],
-      instances: this.instances(scope).map(instance => ({
-        ...instance,
-        name: snapshot.appearance.profiles.find(p => p.id === instance.projectId)?.name ?? instance.name,
-      })),
+      instances: this.instances(scope).map(instance => {
+        const profile = snapshot.appearance.profiles.find(p => p.id === instance.projectId);
+        return { ...instance, name: profile?.name ?? instance.name,
+          ...(profile && overlayOnly(profile) && { overlayOnly: true, placement: 'floating' as const }) };
+      }),
       profiles: snapshot.appearance.profiles,
     };
   }
@@ -498,6 +502,34 @@ ${CUSTOM_TOOL_GUIDANCE}
 - Read account data with useToolResource. Use refresh() for a manual reread, intervalMs for polling, or live:true when the server publishes changes for that resource. Use scope:'chat' for operations that belong to the current conversation.
 - For a user action, invoke useTool(name).run(args). For on-demand model work, use useAgent().run({input, tools, maxLoops}). To delegate to a registered specialist, call useTool('invoke_subagent') with its agent name and task. Check the tool catalog for permissions, available names and schemas.
 - Use useThemeStorage for widget preferences and local data needed after reopening. If the work must continue with Desktop closed, configure a server task once and read its result by task ID.
+
+## Shared controller and optional views
+
+Use a single App.tsx for an ordinary card. For state that must survive moving between Chatter and the desktop, or for effects anywhere in the workspace, add effects.tsx. It uses the same [native effects SDK](docs/native-effects.md) as a theme. Each installed instance gets one isolated SharedRuntime. Moving or resizing its card, switching chats or changing the active theme keeps the controller alive. Hiding or removing the instance stops it. Use storage for data that must outlive the controller.
+
+- For a card plus controller, leave shell.entry set to "App.tsx". The card can remount. Put durable simulation, requests and state in SharedRuntime. Use publish(value) in the controller, useShared() or getShared() in the card, and emit(name,payload) in the card with useEvent(name,handler) in the controller. These functions are imported from @chatter/ui. A card starts with a null snapshot. Send layer events to the card with {layer:"Widget"}.
+- For independent effects with no card, set shell.entry to "effects.tsx". Export SharedRuntime and the desired views. Use WindowOverlay for Chatter and optionally DesktopOverlay for the desktop with user permission. No App.tsx is required. Preview runs in its own local frame.
+- Use world.query, world.attach and useWorldObject inside SharedRuntime. Share only public geometry and properties. Use channels for explicit messages to other projects. See docs/native-effects.md for coordinates, WorldView, view events, limits and supported effect imports.
+
+Example with two files
+
+    // effects.tsx
+    import React from 'react'
+    import { publish, useEvent } from '@chatter/ui'
+    export function SharedRuntime() {
+      const [count, set] = React.useState(0)
+      useEvent('increment', () => set(value => value + 1))
+      React.useEffect(() => publish({ count }), [count])
+      return null
+    }
+
+    // App.tsx
+    import React from 'react'
+    import { useShared, emit } from '@chatter/ui'
+    export default function Card() {
+      const state = useShared<{ count: number }>()
+      return <button onClick={() => emit('increment')}>{state?.count ?? 0}</button>
+    }
 
 ## Responsive structure and reuse
 

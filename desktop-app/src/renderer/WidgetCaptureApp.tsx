@@ -1,4 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { widgetEffectProfile, overlayOnly } from '../main/widget-effects';
+import { NativeEffectLayer } from './components/NativeEffectLayer';
 import { EmbeddedWidget } from './components/EmbeddedWidget';
 import type { WidgetCaptureState } from '../main/widget-capture';
 import type { ThemeRequestContext } from '../main/theme-ai-types';
@@ -7,7 +9,8 @@ import type { WidgetWorkspace } from './lib/widget-workspace';
 /** The installed DOM renderer and SDK, filling a private window's whole viewport. */
 export function WidgetCaptureApp() {
   const [capture, setCapture] = useState<WidgetCaptureState>();
-  const [ready, setReady] = useState(false);
+  const [cardReady, setCardReady] = useState(false);
+  const [effectReady, setEffectReady] = useState(false);
   const progress = useRef(new Map<string, ThemeRequestContext['onProgress']>());
   useEffect(() => {
     let live = true;
@@ -30,7 +33,19 @@ export function WidgetCaptureApp() {
       finally { context.signal.removeEventListener('abort', cancel); progress.current.delete(request.requestId); }
     },
   }), [state]);
-  const project = useMemo(() => capture?.project, [capture?.version]);
+  const profile = useMemo(() => capture?.profile, [capture?.version]);
+  const effect = profile && widgetEffectProfile(profile);
+  const card = profile && !overlayOnly(profile);
+  const ready = (!card || cardReady) && (!effect || effectReady);
+  const sequence = useRef(0);
+  sequence.current = capture?.sequence ?? 0;
+  const widget = useMemo(() => capture && ({
+    scope: capture.scope, instanceId: 'preview-' + capture.id, preview: true as const,
+    request: (action: string, payload?: Record<string, unknown>) =>
+      window.electronAPI.widgetCaptureRequest({ method: 'widget-effect', action, url: payload?.url }),
+    onReady: () => setEffectReady(true),
+    onFailure: (message: string) => { void window.electronAPI.widgetCaptureReady(sequence.current, message); },
+  }), [capture?.id]);
   useLayoutEffect(() => {
     if (!state) return;
     document.documentElement.dataset.theme = state.dark ? 'dark' : 'light';
@@ -54,7 +69,11 @@ export function WidgetCaptureApp() {
     })();
     return () => { live = false; };
   }, [capture?.sequence, ready]);
-  return capture && state && project ? <EmbeddedWidget scope={capture.scope} instanceId={state.widget!.instanceId}
-    project={project} state={state} bridge={bridge} visible fillShape onReady={() => setReady(true)}
-    onFailure={error => { void window.electronAPI.widgetCaptureReady(capture.sequence, error); }} /> : null;
+  return capture && state && profile?.shell && widget ? <>
+    {card && <EmbeddedWidget scope={capture.scope} instanceId={state.widget!.instanceId}
+      project={profile.shell} state={state} bridge={bridge} visible fillShape onReady={() => setCardReady(true)}
+      onFailure={widget.onFailure} />}
+    {effect && <NativeEffectLayer widget={widget} overlay="WindowOverlay"
+      profile={effect} mode={state.dark ? 'dark' : 'light'} />}
+  </> : null;
 }

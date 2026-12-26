@@ -2,16 +2,21 @@ import * as React from 'react';
 import { createRoot } from 'react-dom/client';
 import { loadNamedLibraries, themeLibrary } from './theme-libraries';
 import type { Scene, EffectEvent, Point, Anchor } from '../renderer/lib/native-effect-scene';
-import type { LayerEvent, LayerTarget, Surface } from '../renderer/lib/native-effect-runtime';
+import { layerEvents } from './layer-events';
+import type { Surface } from '../renderer/lib/native-effect-runtime';
 import type { Interaction } from '../renderer/lib/native-effect-interaction';
 import { windowAttachments } from './attached-window';
-import { effectWorld } from './effect-world';
+import { effectWorld, worldPublisher, type WorldAnchor, type WorldObject } from './effect-world';
 import type { EffectTarget } from '../renderer/lib/native-effect-targets';
 import { effectSdk } from './effect-sdk';
 import { effectTools } from './effect-tools';
 
 // Runs only in the opaque-origin effect frame. The parent owns the scene.
 const observers = new Set<() => void>();
+function expose(api: object) {
+  Object.assign(window, api);
+  Object.assign((window as typeof window & { __effectSdk: object }).__effectSdk, api);
+}
 const frames = new Set<(scene: Scene, dt: number) => void>();
 let scene: Scene;
 const subscribe = (notify: () => void) => {
@@ -42,7 +47,7 @@ function project<T extends Point>(p: T, view?: Scene['view'], inverse = false): 
   return result;
 }
 const toScreen = (p: Point) => project(toWindow(p), scene.view);
-const fromScreen = (p: Point) => toLocal(project(p, scene.view, true));
+const fromScreen = <T extends Point>(p: T) => translate(project(p, scene.view, true), scene.origin, -1);
 const toLocal = (p: Point) => translate(p, scene.origin, -1);
 
 // Keep the full document transparent. Only the viewport-sized subtree draws.
@@ -69,59 +74,11 @@ function Attached({ anchor, point, x = 0, y = 0, content = false, children }: Re
 let shared: unknown = null;
 const useShared = () => React.useSyncExternalStore(subscribe, () => shared);
 
-// Messages share the scene's ordered port but never become React snapshots.
-function layerEvents(port: MessagePort) {
-  type Listener = (payload: unknown, source: LayerEvent['source']) => void;
-  const subscriptions = new Map<string, Set<Listener>>();
-  const pending = new Map<number, (accepted: number) => void>();
-  let sequence = 0;
-  function useEvent(name: string, handler: Listener) {
-    const ref = React.useRef(handler);
-    ref.current = handler;
-    React.useLayoutEffect(() => {
-      const receive: Listener = (payload, source) => ref.current(payload, source);
-      const group = subscriptions.get(name) ?? new Set<Listener>();
-      if (!group.size) {
-        subscriptions.set(name, group);
-        port.postMessage({ listen: name, enabled: true });
-      }
-      group.add(receive);
-      return () => {
-        group.delete(receive);
-        if (!group.size) {
-          subscriptions.delete(name);
-          port.postMessage({ listen: name, enabled: false });
-        }
-      };
-    }, [name]);
-  }
-  function emit(name: string, payload: unknown = null, target?: LayerTarget) {
-    const json = JSON.stringify(payload);
-    if (!name || name.length > 128 || !json || json.length > 65536) throw Error('Invalid event name or payload');
-    if (pending.size >= 64) return Promise.resolve(0);
-    const id = ++sequence;
-    port.postMessage({ emit: { id, name, json, target } });
-    return new Promise<number>(resolve => pending.set(id, resolve));
-  }
-  Object.assign(window, { useEvent, emit });
-  return ({ layerEvent, emitted, accepted }: { layerEvent?: LayerEvent; emitted?: number; accepted: number }) => {
-    if (layerEvent) {
-      const group = subscriptions.get(layerEvent.name);
-      if (!group) return;
-      const payload = JSON.parse(layerEvent.json);
-      for (const receive of group) receive(payload, layerEvent.source);
-    } else if (emitted) {
-      pending.get(emitted)?.(accepted);
-      pending.delete(emitted);
-    }
-  };
-}
-
 // Allocated only in the single workspace frame of themes exporting Runtime.
 function controller(port: MessagePort, targets: EffectTarget[], sdk: ReturnType<typeof effectSdk>) {
   const surfaces = new Map<number, Surface>();
   let previous: string | undefined;
-  let world: (Anchor & { surface: number; windowId?: number })[] = [];
+  let geometry: WorldAnchor[] = [], objects: WorldAnchor[] = [], world: WorldAnchor[] = [];
   let screens: import('../renderer/lib/native-effect-runtime').ScreenUpdate | undefined;
   const getWorld = () => world;
   const useWorld = () => React.useSyncExternalStore(subscribe, getWorld);
@@ -134,9 +91,15 @@ function controller(port: MessagePort, targets: EffectTarget[], sdk: ReturnType<
     port.postMessage({ snapshot });
     for (const notify of observers) notify();
   }
-  const map = effectWorld(getWorld, subscribe, targets, sdk?.navigate ?? (async () => { throw Error('runtime_unavailable'); }));
-  Object.assign(map.world, {
-    windows: () => screens?.windows ?? [],
+  const publisher = worldPublisher(port);
+  function useWorldObject(spec: WorldObject | null) {
+    const id = spec?.id;
+    React.useLayoutEffect(() => () => { if (id !== undefined) publisher.removeObject(id); }, [id]);
+    React.useLayoutEffect(() => { if (spec) publisher.publishObject(spec); });
+  }
+  const map = effectWorld(getWorld, subscribe, targets, sdk?.navigate ?? (async () => { throw Error('runtime_unavailable'); }),
+    () => screens?.windows ?? []);
+  Object.assign(map.world, publisher, {
     moveWindow: sdk?.moveWindow ?? (async () => false),
     minimizeWindow: sdk?.minimizeWindow ?? (async () => false),
     maximizeWindow: sdk?.maximizeWindow ?? (async () => false),
@@ -153,14 +116,18 @@ function controller(port: MessagePort, targets: EffectTarget[], sdk: ReturnType<
     release: ({ surface, id }: Anchor & { surface: number }) =>
       port.postMessage({ transform: { surface, id, pose: null } }),
   });
-  Object.assign(window, { getWorld, useWorld, publish, world: map.world, ui: map.ui });
-  return (update?: Surface, removed?: number, catalog?: EffectTarget[], layout?: typeof screens) => {
-    if (layout) screens = layout;
-    if (catalog) {
-      map.updateTargets(catalog);
-      world = world.slice(); // Refresh useWorld subscribers even if only availability changed.
+  expose({ getWorld, useWorld, useWorldObject, publish, world: map.world, ui: map.ui });
+  return ({ surfaceUpdate: update, surfaceRemoved: removed, targets, screenUpdate, worldObjects }: {
+    surfaceUpdate?: Surface; surfaceRemoved?: number; targets?: EffectTarget[];
+    screenUpdate?: typeof screens; worldObjects?: WorldAnchor[];
+  }) => {
+    if (targets) map.updateTargets(targets);
+    if (worldObjects) objects = worldObjects;
+    if (!screenUpdate && !update && removed === undefined) {
+      world = [...geometry, ...objects];
       return;
     }
+    if (screenUpdate) screens = screenUpdate;
     if (update) surfaces.set(update.surface, update);
     if (removed !== undefined) surfaces.delete(removed);
     const byId = new Map<number, typeof world[number]>();
@@ -174,7 +141,8 @@ function controller(port: MessagePort, targets: EffectTarget[], sdk: ReturnType<
           contentRect: project(translate(a.contentRect, origin), view) });
       }
     }
-    world = [...byId.values(), ...(screens?.widgets ?? [])];
+    geometry = [...byId.values(), ...(screens?.widgets ?? [])];
+    world = objects.length ? [...geometry, ...objects] : geometry;
   };
 }
 function useFrame(draw: (scene: Scene, dt: number) => void) {
@@ -204,7 +172,8 @@ const usePointer = (handler: (event: Signal<'pointer'>) => void) => useSignal('p
 const useScroll = (handler: (event: Signal<'scroll'>) => void) => useSignal('scroll', handler);
 const useMessageEvents = (handler: (event: Signal<'message'>) => void) => useSignal('message', handler);
 
-function interactions(port: MessagePort, content: boolean) {
+function interactions(port: MessagePort, content: boolean, layer: string,
+  events: ReturnType<typeof layerEvents> | undefined, controlsWorld: boolean) {
   const handlers = new Map<number, (event: Interaction) => void>();
   // Keep the initiating callback alive if its projection unmounts on a monitor boundary.
   let capture: { event: Interaction; handle: (event: Interaction) => void } | undefined;
@@ -244,8 +213,27 @@ function interactions(port: MessagePort, content: boolean) {
     React.useLayoutEffect(measure);
     useFrame(measure);
   }
+  // Use one world-space rectangle for presentation and hit testing. The same
+  // component can be exported on both layers, including across monitor seams.
+  function WorldView({ bounds, interaction, children }: React.PropsWithChildren<{ bounds: Rect; interaction?: string }>) {
+    const { desktop, width, height } = useScene();
+    const box = fromScreen(bounds);
+    const show = (layer === 'DesktopOverlay' || !desktop) && box.x < width && box.y < height
+      && box.x + box.width > 0 && box.y + box.height > 0;
+    useInteraction(() => show && interaction ? box : null, event => {
+      if (!interaction || !events) return;
+      const scale = scene.view?.scale ?? 1;
+      const point = toScreen({ x: event.x, y: event.y });
+      void events.emit(interaction, { ...event, ...point, dx: event.dx * scale, dy: event.dy * scale },
+        controlsWorld ? { surface: scene.surface, layer } : undefined);
+    });
+    if (!show) return null;
+    return <div style={{ position: 'absolute', left: 0, top: 0, width: box.width, height: box.height,
+      transform: 'translate3d(' + box.x + 'px,' + box.y + 'px,0)' }}>{children}</div>;
+  }
+  expose({ WorldView });
   const navigate = (type: string, sectionId?: string) => port.postMessage({ navigate: { type, sectionId } });
-  Object.assign(window, { useInteraction, getInteraction: () => capture ? { ...capture.event } : null,
+  expose({ useInteraction, getInteraction: () => capture ? { ...capture.event } : null,
     openSettings: (section?: string) => navigate('openSettings', section),
     openLibrary: () => navigate('openLibrary'), openConversation: () => navigate('openConversation') });
   return (event: Interaction) => {
@@ -309,19 +297,22 @@ window.addEventListener('message', async event => {
   const controlsWorld = runtime && layer === 'WindowOverlay' && event.data.controller !== false;
   const sdk = effectSdk(port, !!controlsWorld && tools, initial.visible);
   const updateWorld = controlsWorld ? controller(port, event.data.targets ?? [], sdk) : undefined;
-  const receiveEvent = runtime ? layerEvents(port) : undefined;
+  const events = runtime ? layerEvents(port) : undefined;
+  if (events) expose({ useEvent: events.useEvent, emit: events.emit });
   const toolCall = updateWorld ? effectTools(port, tools) : undefined;
-  const interact = interactions(port, layer === 'ContentOverlay');
+  const interact = interactions(port, layer === 'ContentOverlay', layer, events, controlsWorld);
   const attach = layer === 'DesktopOverlay' || layer === 'WindowOverlay'
     ? windowAttachments(port, layer === 'DesktopOverlay', useScene, fromScreen) : undefined;
+  if (attach) expose({ AttachedWindow: (window as typeof window & { AttachedWindow: unknown }).AttachedWindow });
   const assets = Object.fromEntries(Object.entries(images as Record<string, Blob>).map(([k, v]) => [k, URL.createObjectURL(v)]));
-  Object.assign(window, { React, useScene, useAnchors, useCursor, useFrame, usePointer, useScroll, useMessageEvents, useArrival, getScene: () => scene,
+  Object.assign(window, { React });
+  expose({ useScene, useAnchors, useCursor, useFrame, usePointer, useScroll, useMessageEvents, useArrival, getScene: () => scene,
     Attached, toWindow, toLocal, toScreen, fromScreen, useShared, getShared: () => shared, asset: (file: string) => assets[file] });
   scene = initial;
   port.onmessage = ({ data }) => {
     if (data.sdk) return sdk?.receive(data.sdk, data.value);
     if (data.visible !== undefined) sdk?.receive('visible', data.visible);
-    if (data.layerEvent || data.emitted) return receiveEvent?.(data);
+    if (data.layerEvent || data.emitted) return events?.receive(data);
     if (data.interaction) return interact(data.interaction);
     if (data.attachment) return attach?.(data.attachment);
     if (data.toolCall) return void toolCall?.(data.toolCall);
@@ -329,11 +320,10 @@ window.addEventListener('message', async event => {
       for (const receive of listeners) receive(data.event);
       return;
     }
-    if (data.screenUpdate) {
-      scene = { ...scene, keepAlive: data.keepAlive };
-      updateWorld?.(undefined, undefined, undefined, data.screenUpdate);
-    } else if (data.surfaceUpdate || data.surfaceRemoved !== undefined || data.targets) updateWorld?.(data.surfaceUpdate, data.surfaceRemoved, data.targets);
-    else if (data.snapshot !== undefined) shared = JSON.parse(data.snapshot);
+    if (data.screenUpdate || data.surfaceUpdate || data.surfaceRemoved !== undefined || data.targets || data.worldObjects) {
+      if (data.screenUpdate) scene = { ...scene, keepAlive: data.keepAlive };
+      updateWorld?.(data);
+    } else if (data.snapshot !== undefined) shared = JSON.parse(data.snapshot);
     else scene = { ...scene, ...data };
     if (!scene.visible && !scene.keepAlive) {
       cancelAnimationFrame(frame);
@@ -352,7 +342,10 @@ window.addEventListener('message', async event => {
       })) });
     }
     const mod = await import(/* @vite-ignore */ url);
-    const Effect = mod[layer] ?? (layer === 'Foreground' ? mod.default : null);
+    // A widget preview has one viewport. Avoid mounting the same view twice
+    // when the project aliases one component for both window and desktop.
+    const Effect = event.data.preview && layer === 'DesktopOverlay' && mod.DesktopOverlay === mod.WindowOverlay
+      ? null : mod[layer] ?? (layer === 'Foreground' ? mod.default : null);
     const Runtime = updateWorld && (mod.SharedRuntime ?? mod.Runtime);
     // Child layout effects subscribe before the parent signals readiness.
     function Mounted({ children }: React.PropsWithChildren) {

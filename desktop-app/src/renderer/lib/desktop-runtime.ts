@@ -1,4 +1,5 @@
 import type { ScreenDisplay, ScreenState } from '../../main/effect-desktop';
+import { WorldObjects } from './world-objects';
 import type { DesktopInput } from './native-effect-interaction';
 
 export type DesktopClient = {
@@ -9,6 +10,7 @@ export type DesktopSurface = { display: ScreenDisplay; host: HTMLElement };
 
 // A workspace owns the session. A client only owns its content inside a surface.
 export class DesktopRuntime {
+  readonly objects = new WorldObjects();
   readonly input: DesktopInput = {};
   private clients = new Map<DesktopClient, boolean>();
   private listeners = new Set<() => void>();

@@ -21,7 +21,9 @@ declare global {
       onEmbeddedWidgetVisibility: (callback:(event:{token:string;visible:boolean})=>void)=>()=>void;
       sendWidgetNativeCommand: (token: string, command: import('../../main/widget-native-tools-types').WidgetNativeCommand) => Promise<void>;
       onWidgetNativeEvent: (callback: (event: import('../../main/widget-native-tools-types').WidgetNativeEvent) => void) => () => void;
-      prepareEmbeddedWidget: (payload: { scope?: string; instanceId?: string; preview?: { projectId: string; version: string; session: string } }) => Promise<{token: string; nativeToken?: string; desktop?: boolean; channelPeer?: string; widget?: import('../../main/widget-native-tools-types').WidgetIdentity; url: string; assetBase: string; hostVisible: boolean; imports: string[]; assets: Record<string,string>}>;
+      openWidgetView?: (token: string, connect: import('../../main/embedded-widgets').ConnectWidgetView, fail: (error: unknown) => void) => () => void;
+      watchWidgetViews?: (key: string, connect: import('../../main/embedded-widgets').ConnectWidgetView) => () => void;
+      prepareEmbeddedWidget: (payload: { scope?: string; instanceId?: string; preview?: { projectId: string; version: string; session: string } }) => Promise<{token: string; viewKey?: string; nativeToken?: string; desktop?: boolean; channelPeer?: string; widget?: import('../../main/widget-native-tools-types').WidgetIdentity; url: string; assetBase: string; hostVisible: boolean; imports: string[]; assets: Record<string,string>}>;
       embeddedWidgetStorage: (token: string, request: import('../../main/theme-storage-types').ThemeStorageRequest) => Promise<import('../../main/theme-storage-types').ThemeStorageSnapshot>;
       releaseEmbeddedWidget: (token: string) => Promise<void>;
       onEmbeddedWidgetStorage: (callback: (event: {token:string;snapshot:import('../../main/theme-storage-types').ThemeStorageSnapshot})=>void)=>()=>void;
@@ -41,7 +43,7 @@ declare global {
       syncNativeWidgets: (scope: string | null) => Promise<void>;
       effectStorage: (scope: string, id: string, request: import('../../main/theme-storage-types').ThemeStorageRequest) =>
         Promise<import('../../main/theme-storage-types').ThemeStorageSnapshot>;
-      setEffectTools: (token: string, scope: string | null) => Promise<void>;
+      setEffectTools: (token: string, scope: string | null, instanceId?: string) => Promise<void>;
       publishNativeWidgetSpeech: (scope: string, value: import('../../main/native-widget-windows').NativeWidgetSpeechContext | null) => Promise<void>;
       onNativeWidgetSpeech: (callback: (event: import('../../main/native-widget-windows').NativeWidgetSpeechUpdate) => void) => () => void;
       publishNativeWidgetResource: (event: import('../../main/runtime-services-types').RuntimeResourceEvent) => Promise<void>;
@@ -63,7 +65,7 @@ declare global {
       widgetCaptureState: () => Promise<import('../../main/widget-capture').WidgetCaptureState>;
       onWidgetCaptureState: (callback: () => void) => () => void;
       widgetCaptureReady: (sequence: number, error?: string) => Promise<void>;
-      widgetCaptureRequest: (request: import('../../main/appearance-shell-types').AppearanceBridgeRequest) => Promise<unknown>;
+      widgetCaptureRequest: (request: import('../../main/appearance-shell-types').AppearanceBridgeRequest | import('../../main/widget-capture').WidgetCaptureEffectRequest) => Promise<unknown>;
       widgetCaptureCancelRequest: (id: string) => Promise<void>;
       widgetCaptureAction: (action: unknown) => Promise<void>;
       onWidgetCaptureProgress: (callback: (payload: { requestId: string; event: import('../../main/theme-ai-types').ThemeAiEvent }) => void) => () => void;
@@ -174,6 +176,7 @@ declare global {
       saveRemoteFile: (fileName: string, url: string) => Promise<{ canceled: boolean; filePath?: string }>;
       saveFile: (fileName: string, data: ArrayBuffer) => Promise<{ canceled: boolean; filePath?: string }>;
       setZoomLevel: (level: number) => Promise<void>;
+      getZoomFactor: () => number;
       getZoomLevel: () => Promise<number>;
       configureDictationWarmup: (settings: import('../../main/dictation-warmup').DictationWarmupSettings) => Promise<void>;
       prewarmSpeechRecognition: (engine: import('../../main/speech-models').SpeechModelId) => Promise<void>;

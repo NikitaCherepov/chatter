@@ -33,7 +33,7 @@ export function effectDocument(url: string) {
   });
 }
 
-export async function compileEffect(source: string, files?: Record<string, string>) {
+export async function compileEffect(source: string, files?: Record<string, string>, widget = false) {
   const project = parseEffectProject(source, files);
   try {
     const libraries = new Set<string>();
@@ -68,7 +68,10 @@ export async function compileEffect(source: string, files?: Record<string, strin
     const output = Object.values(result.metafile.outputs)[0];
     if (output.imports.length) throw Error('effects.tsx: Use static imports from project files or bundled modules.');
     const desktop = output.exports.includes('DesktopOverlay');
-    const shared = desktop || output.exports.includes('SharedRuntime');
+    if (widget && !output.exports.some(name => ['SharedRuntime', 'Runtime', 'WindowOverlay', 'DesktopOverlay',
+      'SettingsOverlay', 'Background', 'ContentOverlay', 'Foreground', 'default'].includes(name)))
+      throw Error('effects.tsx: export SharedRuntime or a visual layer.');
+    const shared = widget || desktop || output.exports.includes('SharedRuntime');
     const runtime = shared || output.exports.includes('Runtime');
     const layers = ['Background', 'ContentOverlay', 'Foreground', 'WindowOverlay', 'SettingsOverlay', 'DesktopOverlay'].filter(name =>
       output.exports.includes(name) || (name === 'Foreground' && output.exports.includes('default'))

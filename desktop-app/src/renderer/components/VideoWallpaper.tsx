@@ -3,7 +3,8 @@ import { getResolvedTheme } from '../lib/theme';
 import { WallpaperEffects } from './WallpaperEffects';
 import { NativeEffectLayer } from './NativeEffectLayer';
 import type { EffectOverlay } from '../lib/native-effect-scene';
-import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { WidgetEffects } from '../lib/widget-effects';
+import { useContext, useEffect, useRef, useSyncExternalStore } from 'react';
 import { APPEARANCE_STYLE_EVENT, visibleAppearance } from '../lib/appearance-runtime';
 import type { AppearanceProfile } from '../lib/appearance-schema';
 import s from './VideoWallpaper.module.scss';
@@ -12,16 +13,17 @@ function subscribe(listener: () => void) {
   window.addEventListener(APPEARANCE_STYLE_EVENT, listener);
   return () => window.removeEventListener(APPEARANCE_STYLE_EVENT, listener);
 }
-export function ChatVideoWallpaper({ overlay, chatId }: { overlay?: EffectOverlay; chatId?: number } = {}) {
+export function ChatVideoWallpaper({ overlay, chatId, widgetsOnly }: { overlay?: EffectOverlay; chatId?: number; widgetsOnly?: boolean } = {}) {
   const profile = useSyncExternalStore(subscribe, visibleAppearance);
   const mode = useSyncExternalStore(subscribe, getResolvedTheme);
-  if (!profile) return null;
-  if (overlay) return profile.effectSource ? <NativeEffectLayer profile={profile} mode={mode} overlay={overlay} /> : null;
-  const bg = modeBackground(profile, mode);
+  const widgets = useContext(WidgetEffects);
+  const bg = profile && !overlay && modeBackground(profile, mode);
   return <>
-    {bg.type === 'video' && <VideoWallpaper value={bg} />}
-    {!!profile.effects?.length && <WallpaperEffects profile={profile} mode={mode} />}
-    {profile.effectSource && <NativeEffectLayer profile={profile} mode={mode} chatId={chatId} />}
+    {bg && bg.type === 'video' && <VideoWallpaper value={bg} />}
+    {profile && !overlay && !!profile.effects?.length && <WallpaperEffects profile={profile} mode={mode} />}
+    {!widgetsOnly && profile?.effectSource && <NativeEffectLayer profile={profile} mode={mode} overlay={overlay} chatId={chatId} />}
+    {widgets.map(widget => <NativeEffectLayer key={widget.instanceId} widget={widget}
+      profile={widget.profile} mode={mode} overlay={overlay} chatId={chatId} />)}
   </>;
 }
 

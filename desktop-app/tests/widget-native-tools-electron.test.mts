@@ -75,6 +75,22 @@ app.whenReady().then(async()=>{
   assert.equal(source().length,1);
   native.release(controller);
 
+  // A separate card can keep a widget's controller reachable without granting
+  // desktop effects or enabling commands in the hidden main window.
+  const identity={scope:account,instanceId:'card',projectId:'test',name:'test'};
+  native.attach(owner,controller,false,identity);
+  context(controller,null,true,'card');
+  register(controller,'background','demo');
+  native.attach(outsider,'card-view',true,identity);
+  const showCard=visible=>native.message(outsider,'card-view',{channel:'context',value:ctx('card',null,visible)});
+  showCard(true);
+  assert.deepEqual(listChannels().result,[]);
+  assert.equal(source().length,0);
+  showCard(false);
+  assert.equal(listChannels().error,'channel_unavailable');
+  native.release('card-view');
+  native.release(controller);
+
   native.attach(owner,'one',true,{scope:account,instanceId:'one'});
   native.attach(owner,'two',true,{scope:account,instanceId:'two'});
   register('one','shared');

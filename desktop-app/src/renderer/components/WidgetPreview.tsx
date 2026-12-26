@@ -1,5 +1,7 @@
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
+import { NativeEffectLayer } from './NativeEffectLayer';
+import { widgetEffectProfile, overlayOnly } from '../../main/widget-effects';
 import { EmbeddedWidget } from './EmbeddedWidget';
 import { WidgetWorkspaceContext } from '../lib/widget-workspace-context';
 import { useWidgets } from '../lib/widgets';
@@ -78,6 +80,9 @@ function WidgetPreview({ target }: { target: WidgetPreviewTarget }) {
   const instance = useMemo(() => ({ id: 'preview-' + session, projectId: target.projectId, placement, sizing: 'fixed' as const, shape: selected.shape }), [session, target.projectId, selected.shape]);
   const state = useMemo(() => widgetShellState(target.scope, instance, size, palette, bridge?.state), [target.scope, instance, size, palette, bridge?.state]);
   const project = useMemo(() => draft?.profile.shell && ({ entry: draft.profile.shell.entry, files: draft.profile.shell.files, assets: draft.profile.shell.assets }), [draft?.version]);
+  const effect = draft && widgetEffectProfile(draft.profile);
+  const widget = useMemo(() => ({ scope: target.scope, instanceId: instance.id, preview: true as const, onFailure: setFailure }),
+    [target.scope, instance.id]);
   async function apply() {
     if (!draft || loading || error || failure || busy) return;
     setBusy(true); setError('');
@@ -99,8 +104,10 @@ function WidgetPreview({ target }: { target: WidgetPreviewTarget }) {
       <span>{size.width} × {size.height}</span>
     </div>
     <div className={s.stage}><div ref={frame} className={s.frame} style={{ width: DEFAULT_WIDGET_SIZE.width, height: DEFAULT_WIDGET_SIZE.height }}>
-      {project && draft && !failure && <EmbeddedWidget scope={target.scope} instanceId={instance.id} project={project} state={state}
+      {project && draft && !failure && !overlayOnly(draft.profile) && <EmbeddedWidget scope={target.scope} instanceId={instance.id} project={project} state={state}
         bridge={bridge} speechSource={localWidgetSpeechSource} visible fillShape preview={{ projectId: target.projectId, version: draft.version, session }} onFailure={setFailure} />}
+      {effect && !failure && <NativeEffectLayer widget={widget} overlay="WindowOverlay"
+        profile={effect} mode={state.dark ? 'dark' : 'light'} />}
     </div></div>
     {(error || failure) && <p className={s.error} role="alert">{error || failure}</p>}
     <footer className={s.footer}><Button onClick={() => openWidgetPreview(null)} disabled={busy}>{t('common.cancel')}</Button>

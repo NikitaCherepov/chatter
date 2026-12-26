@@ -24,14 +24,28 @@ const detachLabel = (id: PaneId) => isWidgetPane(id) ? 'widgets.moveToDesktop' :
 // include scrolling. Share the actual screen point with all drop monitors.
 const widgetPointers = new WeakMap<PointerEvent, PointerEvent>();
 
-// Leave room for the eight edge targets before treating a drag as a pop-out.
-export function outsideDrop({ active, activatorEvent, delta }: Pick<DragEndEvent, 'active' | 'activatorEvent' | 'delta'>) {
-  if (!active.data.current?.detach || !(activatorEvent instanceof PointerEvent)) return;
+type DragCoordinates = Pick<DragEndEvent, 'active' | 'activatorEvent' | 'delta'>;
+export function dragPointer({ activatorEvent, delta }: DragCoordinates) {
+  if (!(activatorEvent instanceof PointerEvent)) return;
   const pointer = widgetPointers.get(activatorEvent);
-  const x = pointer?.clientX ?? activatorEvent.clientX + delta.x, y = pointer?.clientY ?? activatorEvent.clientY + delta.y;
+  return {
+    x: pointer?.clientX ?? activatorEvent.clientX + delta.x,
+    y: pointer?.clientY ?? activatorEvent.clientY + delta.y,
+    screen: {
+      x: pointer?.screenX ?? activatorEvent.screenX + delta.x,
+      y: pointer?.screenY ?? activatorEvent.screenY + delta.y,
+    },
+  };
+}
+
+// Leave room for the eight edge targets before treating a drag as a pop-out.
+export function outsideDrop(event: DragCoordinates) {
+  if (!event.active.data.current?.detach) return;
+  const pointer = dragPointer(event);
+  if (!pointer) return;
+  const { x, y } = pointer;
   if (x >= -12 && y >= -12 && x <= window.innerWidth + 12 && y <= window.innerHeight + 12) return;
-  if (pointer) return { x: pointer.screenX, y: pointer.screenY };
-  return { x: activatorEvent.screenX + delta.x, y: activatorEvent.screenY + delta.y };
+  return pointer.screen;
 }
 
 // Only widget grips and docked widget headers can land in composer/header slots.

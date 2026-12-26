@@ -31,6 +31,7 @@ try {
     contextBridge.exposeInMainWorld('electronAPI',{
       rendererRecoveryState:()=>Promise.resolve({safeMode:false,reason:null,recoveredAt:null}),
       onWidgetPreviewOpen:fn=>on('widgets:preview-open',fn),
+      onDesktopWidgetReturn:fn=>on('widgets:desktop-return',fn),
       onThemeWidgetSlot:fn=>on('widgets:theme-slot',fn),
       onAppearanceAction:fn=>on('interactive-preview:appearance-action',fn),
       platform:'win32',localWidgets:p=>ipcRenderer.invoke('widgets:manage',p),
@@ -83,7 +84,8 @@ try {
       let testScope,nativeMenu;
       const {AppearancePackages}=req(repo+'/src/main/appearance-packages.ts');
       const appearancePackages=new AppearancePackages(__dirname+'/packages', __dirname+'/runtime');
-      const dependencies={appearancePackages,Menu:{buildFromTemplate:items=>({popup:()=>{nativeMenu=items}})},WIDGET_SHAPES:req(repo+'/src/main/widget-shape.ts').WIDGET_SHAPES,widgetPlacementOptions:req(repo+'/src/main/widget-placements.ts').widgetPlacementOptions,BrowserWindow,mainWindow:win,showMainWindow:()=>{},assertNativeWidgetSender:()=>{},widgetCaptures,isTrustedRendererUrl:()=>true,ipcMain,assertTrustedIpcSender:()=>{},assertWidgetRuntimeSender:()=>{},widgetStore:()=>store,nativeWidgetScope:null,
+      const dependencies={widgetEffectProfile:req(repo+'/src/main/widget-effects.ts').widgetEffectProfile,
+        compileEffect:req(repo+'/src/main/native-effect-frame.ts').compileEffect,appearancePackages,Menu:{buildFromTemplate:items=>({popup:()=>{nativeMenu=items}})},WIDGET_SHAPES:req(repo+'/src/main/widget-shape.ts').WIDGET_SHAPES,widgetPlacementOptions:req(repo+'/src/main/widget-placements.ts').widgetPlacementOptions,BrowserWindow,mainWindow:win,showMainWindow:()=>{},assertNativeWidgetSender:()=>{},widgetCaptures,isTrustedRendererUrl:()=>true,ipcMain,assertTrustedIpcSender:()=>{},assertWidgetRuntimeSender:()=>{},widgetStore:()=>store,nativeWidgetScope:null,
         refreshNativeWidgetWindows:currentStore=>{if(testScope)nativeWidgets.sync(testScope,currentStore.load(testScope))},nativeWidgets,themeStorage,ThemeStorage,app,fs,path,widgetStorageId,embeddedWidgets};
       // Run the production preview preparation/storage and manage handlers.
       const main=fs.readFileSync(repo+'/src/main/main.ts','utf8');
@@ -92,12 +94,13 @@ try {
       const c=main.indexOf('function assertWidgetCaptureSender');
       const captureHandlers=main.slice(c,main.indexOf('const nativeWidgetLayout',c));
       const setNativeScope=new Function(...Object.keys(dependencies),ts.transpileModule(handlers+'\\n'+captureHandlers,{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText+';return value=>{nativeWidgetScope=value}')(...Object.values(dependencies));
+      const menuTarget = main.slice(main.indexOf("function widgetMenuTarget("), main.indexOf("ipcMain.handle('widgets:native-state'"));
       const reviewStart=main.indexOf("ipcMain.handle('widgets:native-review-update'");
       const review=main.slice(reviewStart,main.indexOf('\\n});',reviewStart)+4);
-      new Function(...Object.keys(dependencies),ts.transpileModule(review,{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText)(...Object.values(dependencies));
+      new Function(...Object.keys(dependencies),ts.transpileModule(menuTarget+review,{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText)(...Object.values(dependencies));
       const placementStart=main.indexOf("ipcMain.handle('widgets:native-placement'");
       const placement=main.slice(placementStart,main.indexOf('\\n});',placementStart)+4);
-      new Function(...Object.keys(dependencies),ts.transpileModule(placement,{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText)(...Object.values(dependencies));
+      new Function(...Object.keys(dependencies),ts.transpileModule(menuTarget+placement,{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText)(...Object.values(dependencies));
       ipcMain.handle('widgets:native-state',e=>nativeWidgets.state(e.sender));
       ipcMain.handle('widgets:dom-storage',(e,t,p)=>embeddedWidgets.storageRequest(e.sender,t,p));
       ipcMain.handle('widgets:release-dom',(e,t)=>embeddedWidgets.release(e.sender,t));

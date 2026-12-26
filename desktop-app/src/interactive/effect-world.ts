@@ -1,11 +1,35 @@
 import type { Anchor, Point } from '../renderer/lib/native-effect-scene';
 import type { EffectAction, EffectTarget } from '../renderer/lib/native-effect-targets';
+import type { ScreenView } from '../main/effect-desktop';
 
-type WorldAnchor = Anchor & { surface: number };
+export type WorldAnchor = Anchor & { surface: number; windowId?: number; owner?: string; objectId?: string;
+  self?: boolean; visible?: boolean; collidable?: boolean };
 type Rect = Anchor['rect'];
+export type WorldObject = { id: string; bounds: Rect; properties?: Anchor['properties']; collidable?: boolean };
+type Query = Pick<WorldAnchor, 'properties' | 'visible' | 'collidable'> & {
+  kind?: string; excludeSelf?: boolean; near?: Point & { radius: number };
+};
 type WaitOptions = { kind?: string; active?: boolean; expanded?: boolean; timeout?: number; signal?: AbortSignal };
 type Place = EffectTarget & { visible: boolean; active: boolean; expanded?: boolean; anchors: WorldAnchor[] };
 type Branch = Place & { children: Branch[] };
+
+// An object lives until its name changes or the owning component unmounts.
+// Ignore equivalent inline literals when useWorld causes the owner to render again.
+export function worldPublisher(port: Pick<MessagePort, 'postMessage'>) {
+  const published = new Map<string, string>();
+  function publishObject({ id, bounds, properties, collidable }: WorldObject) {
+    const { x, y, width, height } = bounds;
+    const worldObject = { id, bounds: { x, y, width, height }, properties, collidable };
+    const value = JSON.stringify(worldObject);
+    if (published.get(id) === value) return;
+    port.postMessage({ worldObject });
+    published.set(id, value);
+  }
+  function removeObject(id: string) {
+    if (published.delete(id)) port.postMessage({ worldObject: { id, remove: true } });
+  }
+  return { publishObject, removeObject };
+}
 
 // Distance to the footprint, not its center. A long message can be close to
 // either edge. Spatial results are geometric and do not imply DOM hit order.
@@ -14,7 +38,8 @@ function distance({ x, y, width, height }: Rect, px: number, py: number) {
 }
 
 export function effectWorld(read: () => WorldAnchor[], subscribe: (fn: () => void) => () => void,
-  catalog: EffectTarget[], navigate: (target: string, action: EffectAction) => Promise<unknown>) {
+  catalog: EffectTarget[], navigate: (target: string, action: EffectAction) => Promise<unknown>,
+  windows: () => ScreenView[] = () => []) {
   const match = (a: WorldAnchor, key?: string) => key === undefined || a.kind === key || a.target === key;
   function find(target: string, kind?: string) {
     return read().find(a => match(a, target) && (!kind || a.kind === kind));
@@ -41,8 +66,33 @@ export function effectWorld(read: () => WorldAnchor[], subscribe: (fn: () => voi
       check();
     });
   }
+  function query({ kind, properties, excludeSelf, visible, collidable, near }: Query = {}) {
+    const filters = Object.entries(properties ?? {});
+    const matches = (a: Pick<WorldAnchor, 'rect' | 'properties' | 'visible' | 'collidable' | 'self'>) =>
+      !(excludeSelf && a.self) && (visible === undefined || visible === (a.visible ?? true))
+      && (collidable === undefined || collidable === (a.collidable ?? true))
+      && (!near || distance(a.rect, near.x, near.y) <= near.radius)
+      && filters.every(([key, value]) => a.properties?.[key] === value);
+    const anchors = kind === 'window' ? [] : read().filter(a => (!kind || a.kind === kind) && matches(a));
+    if (kind && kind !== 'window') return anchors;
+    return [...anchors, ...windows().filter(matches).map(w => ({ ...w, kind: 'window', windowKind: w.kind,
+      windowId: w.id, collidable: true }))];
+  }
+  function attach({ id, kind, owner, objectId }: { id: number; kind: string; owner?: string; objectId?: string },
+    { x = .5, y = .5 }: Partial<Point> = {}) {
+    return {
+      get current(): Point | null {
+        const anchor = kind === 'window' ? windows().find(w => w.id === id)
+          : read().find(a => a.kind === kind && (kind === 'object'
+            ? a.owner === owner && a.objectId === objectId : a.id === id));
+        if (!anchor || anchor.visible === false) return null;
+        const r = anchor.rect;
+        return { x: r.x + r.width * x, y: r.y + r.height * y };
+      },
+    };
+  }
   const world = {
-    find, waitFor,
+    find, waitFor, query, attach, windows,
     regions(widget: WorldAnchor | undefined, regionId?: string) {
       if (!widget?.peer || widget.kind !== 'widget') return [];
       return read().filter(a => a.kind === 'widget-region' && a.peer === widget.peer

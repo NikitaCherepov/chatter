@@ -13,7 +13,7 @@ import { SpeechWarmup, type SpeechWarmupSettings } from './speech-warmup';
 import { DictationWarmup, type DictationWarmupSettings } from './dictation-warmup';
 import { speechProcessMemory } from './speech-process-memory';
 import { downloadableSpeechModel } from './local-speech-catalog';
-import { NativeWidgetWindows, nativeWidgetWindowOptions, taskbarWidgetAppId } from './native-widget-windows';
+import { type DesktopDrop, NativeWidgetWindows, nativeWidgetWindowOptions, taskbarWidgetAppId } from './native-widget-windows';
 import { readLocalImage } from './local-image';
 import { pathToFileURL } from 'node:url';
 import { inspectTheme } from './theme-inspection';
@@ -24,6 +24,7 @@ import { ExtensionChannels } from './extension-channels';
 import { WidgetNativeTools, WIDGET_TOOL_KEY } from './widget-native-tools';
 import type { WidgetNativeCommand } from './widget-native-tools-types';
 import { EmbeddedWidgets, EMBEDDED_WIDGET_SCHEME } from './embedded-widgets';
+import { widgetEffectProfile } from './widget-effects';
 import { compileEffect, EFFECT_SCHEME, effectDocument } from './native-effect-frame';
 import { WidgetStore, widgetStorageId, type WidgetInstance } from './widgets';
 import { createWidgetTrayIcon } from './widget-tray-icon';
@@ -31,7 +32,7 @@ import { widgetPlacementOptions } from './widget-placements';
 import { desktopWidgetArea, WIDGET_PRESETS, WIDGET_SHAPES, normalizeWidgetShape, widgetPreset, type WidgetShape } from './widget-shape';
 import {ThemeToolHosts} from './theme-tool-hosts';
 import {TOOL_CATALOG} from './tool-surfaces-types';
-import { app, BrowserWindow, clipboard, desktopCapturer, dialog, ipcMain, Menu, Notification, powerMonitor, protocol, screen, session, shell, Tray, type OpenDialogOptions } from 'electron';
+import { app, BrowserWindow, MessageChannelMain, clipboard, desktopCapturer, dialog, ipcMain, Menu, Notification, powerMonitor, protocol, screen, session, shell, Tray, type OpenDialogOptions } from 'electron';
 import { normalRendererState, RendererRecovery } from './renderer-recovery';
 import { desktopUpdateSize } from './desktop-update-size';
 import { getAppCacheDir } from 'electron-updater/out/AppAdapter';
@@ -140,10 +141,10 @@ ipcMain.handle('renderer:recovery-enable', event => {
 });
 let localWidgets:WidgetStore|undefined;
 let nativeWidgetScope: string | null = null;
-let effectToolToken: string | undefined;
+const effectToolTokens = new Set<string>();
 function releaseEffectTools() {
-  if (effectToolToken) widgetNativeTools.release(effectToolToken);
-  effectToolToken = undefined;
+  for (const token of effectToolTokens) widgetNativeTools.release(token);
+  effectToolTokens.clear();
 }
 function widgetStore(owner: Electron.WebContents) {
   if (!localWidgets) {
@@ -180,6 +181,8 @@ ipcMain.handle('widgets:manage', async (event, payload: any) => {
       const profile = payload.installedOnly ? store.load(payload.scope).profiles.find(item => item.id === id)
         : store.projects.readDraft(id, { diagnoseShell: diagnose });
       if (profile?.shell) {
+        const effect = widgetEffectProfile(profile);
+        if (effect) await compileEffect(effect.effectSource!, effect.effectFiles, true);
         const bundle = await appearancePackages.prepare(profile.shell);
         if (bundle && !payload.installedOnly && payload.action !== 'apply')
           store.projects.writeDependencyLock(id, profile.shell, bundle.lock);
@@ -195,7 +198,9 @@ ipcMain.handle('widgets:manage', async (event, payload: any) => {
   const point = payload?.dropPoint;
   const drop = payload?.action === 'layout' && payload.patch?.placement === 'desktop' && payload.dropAtCursor === true
     ? { id: payload.id, ...(Number.isFinite(point?.x) && Number.isFinite(point?.y)
-      ? { x: Math.round(point.x), y: Math.round(point.y) } : screen.getCursorScreenPoint()) } : undefined;
+      ? { x: Math.round(point.x), y: Math.round(point.y) } : screen.getCursorScreenPoint()),
+      offset: Number.isFinite(point?.offset?.x) && Number.isFinite(point?.offset?.y)
+        ? { x: point.offset.x, y: point.offset.y } : undefined } : undefined;
   const result = store.manage(payload?.scope, payload);
   if (payload?.scope === nativeWidgetScope && payload?.action === 'layout' && payload?.patch?.shape !== undefined) {
     nativeWidgets.resetInstanceSize(payload.scope, payload.id, payload.patch.shape);
@@ -209,7 +214,7 @@ const themeThumbnails = new ThemeThumbnailCache(path.join(app.getPath('userData'
 ipcMain.handle('themes:manage', async (event, payload: any) => {
   assertTrustedIpcSender(event);
   if (payload?.action === 'compile-effect') {
-    try { return await compileEffect(payload.source, payload.files); }
+    try { return await compileEffect(payload.source, payload.files, payload.widget === true); }
     catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       const match = /^([^:\n]+):(\d+):(\d+) (.+)$/s.exec(message);
@@ -251,7 +256,7 @@ ipcMain.handle('themes:manage', async (event, payload: any) => {
       if (result.canceled || !result.filePaths[0]) return null;
       return store.importVideo(result.filePaths[0]);
     }
-    case 'asset': {const result=store.readAsset(payload.url);return {data:new Uint8Array(result.data).buffer,mimeType:result.mimeType};}
+    case 'asset': {const result=(payload.widget === true ? widgetStore(event.sender).projects : store).readAsset(payload.url);return {data:new Uint8Array(result.data).buffer,mimeType:result.mimeType};}
     case 'export-bundle': return store.exportBundle(payload.id, { server: payload.server });
     case 'import-bundle':
     case 'library-bundle': {
@@ -603,11 +608,13 @@ const nativeWidgets = new NativeWidgetWindows({
   release: contents => embeddedWidgets.releaseOwner(contents),
 });
 
-function refreshNativeWidgetWindows(store: WidgetStore, drop?: Electron.Point & { id: string }) {
+function refreshNativeWidgetWindows(store: WidgetStore, drop?: DesktopDrop) {
   if (!nativeWidgetScope || process.platform !== 'win32') return;
   try {
     const snapshot = store.load(nativeWidgetScope);
     nativeWidgets.sync(nativeWidgetScope, snapshot, drop);
+    if (mainWindow && !mainWindow.isDestroyed()) embeddedWidgets.setDesktop(mainWindow.webContents, nativeWidgetScope,
+      new Set(snapshot.instances.filter(i => i.placement === 'desktop' && !i.collapsed).map(i => i.id)));
     syncWidgetTrayIcons(snapshot.instances);
   } catch (error) {
     nativeWidgets.sync(null);
@@ -633,7 +640,10 @@ ipcMain.handle('widgets:sync-native', (event, scope: string | null) => {
     || (scope !== null && (typeof scope !== 'string' || !scope || scope.length > 1000))) throw Error('widget_scope_required');
   if (nativeWidgetScope !== scope) {
     effectDesktop.closeWidgetDrag();
-    if (nativeWidgetScope) effectDesktop.stop();
+    if (nativeWidgetScope) {
+      embeddedWidgets.setDesktop(event.sender, nativeWidgetScope, new Set());
+      effectDesktop.stop();
+    }
     releaseEffectTools();
     widgetNativeTools.cancelAccount(nativeWidgetScope);
   }
@@ -880,6 +890,8 @@ ipcMain.handle('widgets:prepare-dom', async (event, payload: any) => {
     const prepared = await embeddedWidgets.prepareAsync(event.sender, preview.profile.shell!, local.id,
       { scope: payload.scope, instanceId: payload.instanceId }, local.storage);
     local.tokens.add(prepared.token);
+    if (preview.profile.shell!.files['effects.tsx'])
+      prepared.viewKey = JSON.stringify([payload.scope, 'preview-' + payload.preview.session]);
     return prepared;
   }
   if (native && !nativeWidgets.allows(event.sender, payload?.scope, payload?.instanceId))
@@ -897,6 +909,33 @@ ipcMain.handle('widgets:prepare-dom', async (event, payload: any) => {
   return embeddedWidgets.prepareAsync(event.sender, { entry: profile.shell.entry, files: profile.shell.files, assets: profile.shell.assets }, storageId,
     { scope: payload.scope, instanceId: instance.id, projectId: profile.id, name: profile.name, desktop });
 });
+// The card and controller may mount in either order. The main process pairs only
+// verified native cards with the workspace, never accepting a route from a card.
+const watchedViews = new Set<string>();
+function syncWidgetViews(key: string) {
+  const host = mainWindow?.webContents;
+  embeddedWidgets.syncViews(key, host && !host.isDestroyed() && watchedViews.has(key) ? (owner, token) => {
+    const { port1, port2 } = new MessageChannelMain();
+    const id = randomUUID();
+    host.postMessage('widgets:view-host', { key, id }, [port1]);
+    owner.postMessage('widgets:view-card', token, [port2]);
+    return () => {
+      if (!host.isDestroyed()) host.send('widgets:view-host', { key, id });
+      if (!owner.isDestroyed()) owner.send('widgets:view-card', token);
+    };
+  } : undefined);
+}
+ipcMain.handle('widgets:watch-views', (event, key: string, enabled: boolean) => {
+  assertTrustedIpcSender(event);
+  if (event.sender !== mainWindow?.webContents || typeof key !== 'string') return;
+  if (enabled) watchedViews.add(key);
+  else watchedViews.delete(key);
+  syncWidgetViews(key);
+});
+ipcMain.handle('widgets:open-view', (event, token: string) => {
+  assertNativeWidgetSender(event);
+  syncWidgetViews(embeddedWidgets.openView(event.sender, token));
+});
 ipcMain.handle('theme-effects:storage', (event, scope: string, id: string, request: import('./theme-storage-types').ThemeStorageRequest) => {
   assertTrustedIpcSender(event);
   if (!mainWindow || event.sender !== mainWindow.webContents || !scope || scope !== nativeWidgetScope
@@ -906,20 +945,22 @@ ipcMain.handle('theme-effects:storage', (event, scope: string, id: string, reque
   return themeStorage.request(key, request);
 });
 // Only the main workspace publishes tools. Reuse widget registration and cancellation.
-ipcMain.handle('theme-tools:effect', (event, token: string, scope: string | null) => {
+ipcMain.handle('theme-tools:effect', (event, token: string, scope: string | null, instanceId?: string) => {
   assertTrustedIpcSender(event);
   if (!mainWindow || event.sender !== mainWindow.webContents || typeof token !== 'string'
     || !/^effect:[a-f0-9-]{36}$/.test(token)) return;
   if (scope === null) {
-    if (token === effectToolToken) releaseEffectTools();
+    if (effectToolTokens.delete(token)) widgetNativeTools.release(token);
     return;
   }
-  if (!scope || scope !== nativeWidgetScope) return;
-  releaseEffectTools();
-  effectToolToken = token;
-  widgetNativeTools.attach(event.sender, token, mainWindow.isVisible() && !mainWindow.isMinimized(), { scope, instanceId: token });
+  if (!scope || scope !== nativeWidgetScope || effectToolTokens.has(token)) return;
+  const instance = instanceId && widgetStore(event.sender).load(scope).instances.find(item => item.id === instanceId);
+  if (instanceId && (!instance || instance.collapsed)) return;
+  effectToolTokens.add(token);
+  widgetNativeTools.attach(event.sender, token, mainWindow.isVisible() && !mainWindow.isMinimized(),
+    instance ? { scope, instanceId: instance.id, projectId: instance.projectId, name: instance.name } : { scope, instanceId: token });
   widgetNativeTools.message(event.sender, token, { channel: 'context', value: {
-    scopeId: JSON.stringify([scope, token]), viewId: 'main', chatId: null, visible: true,
+    scopeId: JSON.stringify([scope, instance ? instance.id : token]), viewId: 'main', chatId: null, visible: true,
   } });
 });
 ipcMain.handle('widgets:native-command', (event, token: string, command: WidgetNativeCommand) => {
@@ -2403,6 +2444,8 @@ function createWindow() {
 
   const clearVoiceTray = () => { if (voiceTray) { voiceTray = undefined; rebuildTrayMenu(); } };
   const releaseWorkspace = () => {
+    for (const key of watchedViews) embeddedWidgets.syncViews(key);
+    watchedViews.clear();
     effectDesktop.closeWidgetDrag();
     effectDesktop.stop();
     releaseEffectTools();

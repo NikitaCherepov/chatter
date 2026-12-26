@@ -2,6 +2,8 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import type { AppearanceProfile } from '../lib/appearance-schema';
+import { useWidgets } from '../lib/widgets';
+import { widgetEffectProfile } from '../../main/widget-effects';
 import { useAppearance } from '../lib/appearance-service';
 import {
   permissionIdentity, permissionState, setPermission, subscribePermissions, themeCodeVersion,
@@ -55,6 +57,11 @@ export function ThemePermissions({ scope }: { scope: string }) {
   const { t } = useTranslation();
   const query = useAppearance();
   const themes = query.data?.profiles.filter(p => !p.shell && p.effectSource) ?? [];
+  const widgets = useWidgets(false);
+  for (const project of widgets.data?.profiles ?? []) {
+    const effect = widgetEffectProfile(project);
+    if (effect) themes.push(effect);
+  }
   const selected = query.shellActive ? null : query.baseId;
   return <div className={panel.panel}>
     <div className={panel.panelTitle}>{t('settings.sections.themePermissions')}</div>
@@ -67,9 +74,9 @@ export function ThemePermissions({ scope }: { scope: string }) {
       : !themes.length ? <p className={styles.hint}>{t('themePermissions.empty')}</p>
       : <div className={styles.compactEditor}>
         {themes.sort((a, b) => Number(b.id === selected) - Number(a.id === selected)).map(profile =>
-          <LibrarySection key={profile.id} title={profile.name} initiallyOpen={profile.id === selected}
+          <LibrarySection key={profile.id} title={profile.shell ? t('themePermissions.widget', { name: profile.name }) : profile.name} initiallyOpen={profile.id === selected}
             badge={profile.id === selected ? t('themePermissions.active') : undefined}>
-            <Permissions scope={scope} profile={profile} />
+            <Permissions scope={profile.shell ? widgets.scope : scope} profile={profile} />
           </LibrarySection>)}
       </div>}
   </div>;

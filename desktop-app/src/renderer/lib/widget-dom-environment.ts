@@ -350,6 +350,7 @@ export function createWidgetEnvironment(
     get(target, key) {
       if (key === "window" || key === "self" || key === "parent")
         return scopedWindow;
+      if (key === 'electronAPI') return undefined;
       if (key in target) return target[key];
       const value = (window as any)[key];
       return typeof value === "function" ? value.bind(window) : value;

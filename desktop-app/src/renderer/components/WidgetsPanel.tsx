@@ -225,7 +225,7 @@ export function WidgetsPanel({onArrange, initialProjectId}:{onArrange?:()=>void;
                           {instance.name}
                           {installed.length > 1 ? ' · ' + (index + 1) : ''}
                         </strong>
-                        <small>{t(instance.collapsed ? 'widgets.hidden' : inPane ? 'workspace.inPane' : 'widgets.place.' + instance.placement)}</small>
+                        <small>{t(instance.collapsed ? 'widgets.hidden' : instance.overlayOnly ? 'themePermissions.activeWidget' : inPane ? 'workspace.inPane' : 'widgets.place.' + instance.placement)}</small>
                       </div>
                       <button
                         className={`${a.cancelBtn} ${s.iconButton}`}
@@ -241,6 +241,7 @@ export function WidgetsPanel({onArrange, initialProjectId}:{onArrange?:()=>void;
                       >
                         {instance.collapsed ? '+' : '−'}
                       </button>
+                      {!instance.overlayOnly && <>
                       <div className={s.placement}>
                         <Select
                           ariaLabel={t("widgets.placement")}
@@ -266,6 +267,7 @@ export function WidgetsPanel({onArrange, initialProjectId}:{onArrange?:()=>void;
                           disabled={busy || inPane}
                         />
                       </div>
+                      </>}
                       <button
                         className={`${a.cancelBtn} ${s.iconButton}`}
                         title={t('widgets.remove')}

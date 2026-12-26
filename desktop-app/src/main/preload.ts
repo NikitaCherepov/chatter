@@ -1,5 +1,5 @@
 import type { BrowserControlPayload } from './browser-types';
-import { contextBridge, ipcRenderer, webUtils } from 'electron';
+import { contextBridge, ipcRenderer, webFrame, webUtils } from 'electron';
 import type { LocalMcpInstallPhase } from './local-mcp-spec';
 import type { TextMenuAction, TextMenuItem } from './text-context-menu';
 import type { InteractiveInput, InteractivePlacement, InteractiveStatus } from './interactive-types';
@@ -7,6 +7,14 @@ import type { AppearanceShellEvent, AppearanceShellState, AppearanceImageRequest
 import type { LocalSpeechProcessId, DownloadableSpeechId } from './local-speech-catalog';
 
 ipcRenderer.on('renderer:probe', (_event, sequence: number) => ipcRenderer.send('renderer:alive', sequence));
+
+// Ports stay in the isolated preload. Don't broadcast them via window.postMessage.
+const widgetViewHosts = new Map<string, (id: string, port?: Electron.IpcRendererEvent['ports'][number]) => void>();
+ipcRenderer.on('widgets:view-host', ({ ports }, { key, id }) => {
+  const host = widgetViewHosts.get(key);
+  if (host) host(id, ports[0]);
+  else ports[0]?.close();
+});
 
 let dragId = 0;
 let windowVisible = true;
@@ -69,6 +77,25 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('widgets:native-event', listener);
     return () => ipcRenderer.removeListener('widgets:native-event', listener);
   },
+  watchWidgetViews: (key: string, connect: import('./embedded-widgets').ConnectWidgetView) => {
+    if (widgetViewHosts.has(key)) throw Error('widget_view_already_watched');
+    const active = new Map<string, () => void>();
+    widgetViewHosts.set(key, (id, port) => {
+      active.get(id)?.();
+      active.delete(id);
+      if (!port) return;
+      const view = connect(data => port.postMessage(data));
+      port.onmessage = ({ data }: { data: unknown }) => view.receive(data);
+      active.set(id, () => { port.close(); view.close(); });
+    });
+    void ipcRenderer.invoke('widgets:watch-views', key, true);
+    return () => {
+      widgetViewHosts.delete(key);
+      for (const close of active.values()) close();
+      active.clear();
+      void ipcRenderer.invoke('widgets:watch-views', key, false);
+    };
+  },
   prepareEmbeddedWidget: (payload: unknown) => ipcRenderer.invoke('widgets:prepare-dom', payload),
   embeddedWidgetStorage: (token: string, request: unknown) => ipcRenderer.invoke('widgets:dom-storage', token, request),
   releaseEmbeddedWidget: (token: string) => ipcRenderer.invoke('widgets:release-dom', token),
@@ -98,7 +125,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   syncNativeWidgets: (scope: string | null) => ipcRenderer.invoke('widgets:sync-native', scope),
   effectStorage: (scope: string, id: string, request: import('./theme-storage-types').ThemeStorageRequest) =>
     ipcRenderer.invoke('theme-effects:storage', scope, id, request),
-  setEffectTools: (token: string, scope: string | null) => ipcRenderer.invoke('theme-tools:effect', token, scope),
+  setEffectTools: (token: string, scope: string | null, instanceId?: string) => ipcRenderer.invoke('theme-tools:effect', token, scope, instanceId),
   publishNativeWidgetSpeech: (scope: string, value: import('./native-widget-windows').NativeWidgetSpeechContext | null) =>
     ipcRenderer.invoke('widgets:native-speech', scope, value),
   publishNativeWidgetResource: (event: unknown) => ipcRenderer.invoke('widgets:native-resource', event),
@@ -342,6 +369,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.invoke('save-file', fileName, data),
 
   // Zoom
+  getZoomFactor: () => webFrame.getZoomFactor(),
   setZoomLevel: (level: number) =>
     ipcRenderer.invoke('set-zoom-level', level),
   getZoomLevel: () =>

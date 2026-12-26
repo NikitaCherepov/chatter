@@ -12,6 +12,7 @@ export type NativeWidgetSpeechContext = {
 };
 export type NativeWidgetSpeechUpdate = { scope: string; revision: number; value: NativeWidgetSpeechContext | null };
 
+export type DesktopDrop = Point & { id: string; offset?: Point };
 export type DesktopSurface = { area: Rectangle; displays: import('./effect-desktop').ScreenDisplay[] };
 export type DesktopAction = { id: string } & (
   | { type: 'close' | 'reset' }
@@ -92,11 +93,15 @@ export class NativeWidgetWindows {
     return this.initialBounds(item).bounds;
   }
 
-  private initialBounds(item: WidgetInstance, drop?: Point & { id: string }) {
-    const saved = this.options.readBounds(this.scope!, item.id);
-    // A drag overrides only the position. Menu actions still restore the saved bounds.
+  private initialBounds(item: WidgetInstance, drop?: DesktopDrop) {
     const cursor = item.placement === 'desktop' && drop?.id === item.id ? drop : undefined;
-    const area = item.placement === 'desktop' && !cursor && saved && this.surface && desktopGripVisible(this.surface.displays, saved)
+    // A live drag brings its own size. Menu placements still restore desktop geometry.
+    const saved = cursor?.offset ? undefined : this.options.readBounds(this.scope!, item.id);
+    const landing = cursor?.offset ? {
+      x: cursor.x - cursor.offset.x, y: cursor.y - cursor.offset.y, width: item.width, height: item.height,
+    } : cursor ? undefined : saved;
+    const candidate = landing ?? saved;
+    const area = item.placement === 'desktop' && candidate && this.surface && desktopGripVisible(this.surface.displays, candidate)
       ? this.surface.area : this.options.workArea(cursor ? { x: cursor.x, y: cursor.y, width: 1, height: 1 } : saved);
     const autoSize = {
       width: Math.max(WIDGET_MIN_SIZE.width, (saved?.manualSize ? saved.width : undefined) ?? item.width),
@@ -104,26 +109,26 @@ export class NativeWidgetWindows {
     };
     const size = resolveWidgetShapeSize(autoSize, saved?.manualSize ? 'auto' : item.shape, area);
     const width = Math.round(size.width), height = Math.round(size.height);
-    const x = Math.max(area.x, Math.min(area.x + area.width - width, Math.round(cursor ? cursor.x - width / 2 : saved?.x ?? (area.x + item.x))));
-    const y = Math.max(area.y, Math.min(area.y + area.height - height, Math.round(cursor ? cursor.y - height / 2 : saved?.y ?? (area.y + item.y))));
+    const x = Math.max(area.x, Math.min(area.x + area.width - width, Math.round(cursor ? cursor.x - (cursor.offset?.x ?? width / 2) : saved?.x ?? (area.x + item.x))));
+    const y = Math.max(area.y, Math.min(area.y + area.height - height, Math.round(cursor ? cursor.y - (cursor.offset?.y ?? height / 2) : saved?.y ?? (area.y + item.y))));
     if (cursor) this.options.saveBounds(this.scope!, item.id, { x, y, ...autoSize, manualSize: saved?.manualSize });
     return { bounds: { x, y, width, height, manualSize: saved?.manualSize }, autoSize };
   }
 
-  sync(scope: string | null, snapshot?: WidgetSnapshot, drop?: Point & { id: string }) {
+  sync(scope: string | null, snapshot?: WidgetSnapshot, drop?: DesktopDrop) {
     if (this.scope !== (scope ?? undefined)) {
       this.clear();
       this.speech = undefined;
     }
     this.scope = scope ?? undefined;
     this.snapshot = scope ? snapshot : undefined;
+    this.surface = this.snapshot?.instances.some(i => i.placement === 'desktop' && !i.collapsed)
+      ? this.options.desktopSurface?.() : undefined;
     if (drop && scope) {
       const dropped = this.desktopItem(scope, drop.id);
       if (dropped) this.initialBounds(dropped, drop);
     }
-    this.surface = this.snapshot?.instances.some(i => i.placement === 'desktop' && !i.collapsed)
-      ? this.options.desktopSurface?.() : undefined;
-    if (this.surface) {
+    if (this.surface && !this.options.sharedDesktop) {
       const area = this.surface.area;
       if (!this.desktop) this.open('desktop', area, area);
       else {

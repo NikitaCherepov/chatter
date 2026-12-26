@@ -44,6 +44,7 @@ import { useWakeWordListener } from '../lib/useChatVoice';
 import { useConfirmationBridge } from '../lib/useConfirmationBridge';
 import { useUnreadChats } from '../lib/useUnreadChats';
 import { OPEN_WIDGET_SETTINGS_EVENT } from '../lib/widget-arrangement';
+import { WidgetEffectsProvider } from '../lib/widget-effects';
 import { useWidgets } from '../lib/widgets';
 import s from './ChatPage.module.scss';
 import { DetachedWindow, useDetachedWindows } from '../components/DetachedWindow';
@@ -55,7 +56,7 @@ import { DesktopRuntime } from '../lib/desktop-runtime';
 import { DesktopContext } from '../components/DesktopLayer';
 import { ChatWindowDrag, ChatWindows } from '../components/ChatWindows';
 import { OpenActivity, type ActivityPin } from '../components/ActivityPaneContext';
-import { WindowChoices } from '../components/ChatWindowPicker';
+import { WindowChoices, type WidgetDropPoint } from '../components/ChatWindowPicker';
 import { isTabPane, availablePlacements } from '../lib/chat-windows';
 import { onBrowserPlacement, preferredTabEdge } from '../lib/browser-placement';
 import { activityIds, isActivity, isTerminal, isWidgetPane, type WidgetPaneId, closeMainPane, dockPane, MAX_PANES, panes, removePane, withMainPane, type PaneId, type Placement, type WindowChoice } from '../lib/chat-windows';
@@ -284,7 +285,7 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
       }
     }
   }, [openIds, paneWidgets, widgetsEnabled, widgets.data, closePane]);
-  const releaseWidget = (id: WidgetPaneId, patch?: object, dropPoint?: { x: number; y: number }) => {
+  const releaseWidget = (id: WidgetPaneId, patch?: object, dropPoint?: WidgetDropPoint) => {
     const item = paneWidgets.get(id);
     if (!item) return;
     if (openIds.includes(id)) closePane(id);
@@ -689,7 +690,7 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
   });
 
   const allowEffects = !appearancePreview || (ENABLE_PREVIEW_EFFECT_SDK && !appearancePreview.shell);
-  const effectScope = widgetsEnabled && user?.id && allowEffects && !shellVisible ? JSON.stringify(account) : null;
+  const effectScope = widgetsEnabled && user?.id ? JSON.stringify(account) : null;
   function closeSettings() {
     if (!settingsDialog.read()) return;
     if (appearanceEditorDraft) setAppearanceEditorDraft(undefined);
@@ -841,7 +842,8 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
       },
     }}>
     <DesktopContext.Provider value={desktopRuntime}>
-    <NativeEffectActions.Provider value={effectActions}>
+    <NativeEffectActions.Provider value={allowEffects && !shellVisible ? effectActions : null}>
+    <WidgetEffectsProvider snapshot={widgetsEnabled ? widgets.data : undefined} scope={widgets.scope} actions={effectActions}>
     <ChatWindowDrag dock={dock} addWindow={addWindow}>
     <div ref={layoutRef} className={s.layout} data-chat-view={viewId}
       onPointerDownCapture={event => {
@@ -889,7 +891,7 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
       {layout.chatSide === 'right'
         ? [toolsSidebar, conversation, roomSidebar, chatSidebar]
         : [chatSidebar, conversation, roomSidebar, toolsSidebar]}
-      {!shellVisible && <ChatVideoWallpaper overlay="WindowOverlay" />}
+      <ChatVideoWallpaper overlay="WindowOverlay" widgetsOnly={shellVisible} />
       <ChatDialogs
         dialogs={dialogs}
         resolveImageUrl={api.resolveImageUrl}
@@ -911,6 +913,7 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
         if (!settingsDialog.read()) settingsDialog.set({ section: 'chatLayout', layoutProfileId });
       }} />}
     </ChatWindowDrag>
+    </WidgetEffectsProvider>
     </NativeEffectActions.Provider>
     </DesktopContext.Provider>
     </WindowChoices.Provider>

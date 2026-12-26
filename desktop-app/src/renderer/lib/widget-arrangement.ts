@@ -1,4 +1,4 @@
-import { widgetPreset } from '../../main/widget-shape';
+import { resolveWidgetShapeSize, type WidgetShape } from '../../main/widget-shape';
 export const WIDGET_ARRANGEMENT_EVENT = "chatter:widget-arrangement";
 export const WIDGET_ARRANGEMENT_STATE_EVENT =
   "chatter:widget-arrangement-state";
@@ -125,7 +125,12 @@ export function widgetSideBulgeBounds(item: WidgetBounds, area: WidgetBounds): W
   return { left, top, width: right - left, height: bottom - top };
 }
 
-export const WIDGET_DRAG_SIZE = { width: widgetPreset('horizontal').width, height: widgetPreset('horizontal').height };
+// Keep a named preset only if it represents the actual rectangle on the new surface.
+export function widgetTransferSize(rect: { width: number; height: number }, shape: WidgetShape = 'auto', scale = 1): { width: number; height: number; shape: WidgetShape } {
+  const size = resolveWidgetShapeSize({ width: Math.round(rect.width * scale), height: Math.round(rect.height * scale) });
+  const preset = resolveWidgetShapeSize(size, shape);
+  return { ...size, shape: preset.width === size.width && preset.height === size.height ? shape : 'auto' };
+}
 
 /** Preview changes only layout; the project, instance id and running surface stay the same. */
 export function widgetDragInstances<
@@ -144,7 +149,6 @@ export function widgetDragInstances<
       : {
           ...item,
           placement: over?.placement ?? "floating",
-          ...(!over ? { ...WIDGET_DRAG_SIZE, sizing: "fixed" } : {}),
           ...(over?.placement === "top" && header
             ? {
                 dockPosition: Math.max(

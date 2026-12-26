@@ -14,12 +14,14 @@ import { Loader } from './Loader';
 import { PopoverSurface } from './PopoverSurface';
 import s from './ChatWindowPicker.module.scss';
 
+export type WidgetDropPoint = { x: number; y: number; offset?: { x: number; y: number } };
+
 type Choices = {
   chats: readonly ChatInfo[];
   mainId: number | null;
   openIds: PaneId[];
   widgets: Map<WidgetPaneId, PaneWidget>;
-  releaseWidget: (id: WidgetPaneId, patch?: object) => void;
+  releaseWidget: (id: WidgetPaneId, patch?: object, dropPoint?: WidgetDropPoint) => void;
   creatingPane: boolean;
   detached: PaneId[];
   detach: (id: PaneId, title: string, point?: { x: number; y: number }) => void;

@@ -687,7 +687,7 @@ export class LocalAppearanceStore {
       }
     }
     this.write(directory + '/theme.json', JSON.stringify(manifest, null, 2) + '\n');
-    if (profile.shell?.language === 'tsx') {
+    if (profile.shell?.language === 'tsx' || profile.effectSource) {
       this.writeSdkDeclarations(directory);
       this.write(
         directory + '/tsconfig.json',
@@ -1311,7 +1311,8 @@ export class LocalAppearanceStore {
       const directory = this.draft(entry.name);
       try {
         const manifest = JSON.parse(this.read(directory + '/theme.json'));
-        if (manifest.shell?.language === 'tsx') this.writeSdkDeclarations(directory);
+        if (manifest.shell?.language === 'tsx' || fs.existsSync(this.location(directory + '/' + EFFECT_ENTRY)))
+          this.writeSdkDeclarations(directory);
       } catch {
         // An external editor may still be creating this project.
       }
@@ -1475,6 +1476,74 @@ declare global {interface Window {chatter:ThemeAPI}}
 
 const appearanceUIDeclarations = `declare module '*.css';
 declare module '@chatter/ui' {
+  /** Shared snapshots and layer events in effects.tsx and its companion widget card. */
+  export function useShared<T = unknown>(): T | null;
+  export function getShared<T = unknown>(): T | null;
+  export function useEvent<T = unknown>(name: string, handler: (payload: T, source: {surface:number; layer:string}) => void): void;
+  export function emit(name: string, payload?: unknown, target?: {surface?:number; layer?:string; chatId?:number}): Promise<number>;
+  export type WorldPoint = {x:number; y:number};
+  export type WorldRect = WorldPoint & {width:number; height:number};
+  /** Effect layer only. Projects world bounds and forwards optional pointer events to the controller. */
+  export function WorldView(props:{bounds:WorldRect; interaction?:string; children?:import('react').ReactNode}): import('react').ReactElement | null;
+  export type WorldInteraction = WorldPoint & {type:'enter'|'leave'|'down'|'drag'|'up'|'click'|'cancel'; dx:number; dy:number; buttons:number};
+  export type WorldObject = {id:string; bounds:WorldRect; properties?:Record<string,unknown>; collidable?:boolean};
+  export type WorldAnchor = {
+    id:number; kind:string; rect:WorldRect; contentRect:WorldRect; surface:number; seed:number; hasBackground:boolean;
+    windowId?:number; target?:string; active?:boolean; expanded?:boolean; peer?:string; name?:string;
+    projectId?:string; instanceId?:string; regionId?:string; properties?:Record<string,unknown>;
+    owner?:string; objectId?:string; self?:boolean; collidable?:boolean; visible?:boolean;
+  };
+  export type WorldWindow = {
+    id:number; rect:WorldRect; kind:'main'|'chat'|'widget'|'external'; visible:boolean;
+    minimized:boolean; maximized:boolean; z:number; widget?:{name:string; projectId:string; instanceId:string};
+  };
+  export type WorldQuery = {
+    kind?:string; properties?:Record<string,unknown>; excludeSelf?:boolean; visible?:boolean;
+    collidable?:boolean; near?:WorldPoint & {radius:number};
+  };
+  export type WorldWindowHit = Omit<WorldWindow,'kind'> & {
+    kind:'window'; windowKind:WorldWindow['kind']; windowId:number; collidable:true;
+  };
+  /** Effect controller only. Pass null to withdraw a previously published object. */
+  export function useWorldObject(spec: WorldObject | null): void;
+  export function getWorld(): WorldAnchor[];
+  export function useWorld(): WorldAnchor[];
+  export function publish(value: unknown): void;
+  /** Effect controller only. Coordinates match getWorld(). */
+  export const world: {
+    publishObject(spec: WorldObject): void;
+    removeObject(id: string): void;
+    query(query: WorldQuery & {kind:'window'}): WorldWindowHit[];
+    query(query: WorldQuery & {kind:'object'}): (WorldAnchor & {objectId:string; owner:string; self:boolean; collidable:boolean})[];
+    query(query?: WorldQuery): (WorldAnchor | WorldWindowHit)[];
+    attach(anchor: WorldAnchor | WorldWindowHit, position?: Partial<WorldPoint>): {readonly current:WorldPoint|null};
+    find(target:string, kind?:string): WorldAnchor | undefined;
+    waitFor(target:string, options?:{kind?:string; active?:boolean; expanded?:boolean; timeout?:number; signal?:AbortSignal}): Promise<WorldAnchor>;
+    regions(widget:WorldAnchor | undefined, regionId?:string): WorldAnchor[];
+    at(x:number, y:number, key?:string): WorldAnchor[];
+    near(x:number, y:number, radius:number, key?:string): WorldAnchor[];
+    nearest(point:WorldPoint, key?:string): WorldAnchor | undefined;
+    intersect(rect:WorldRect, key?:string): WorldAnchor[];
+    windows(): WorldWindow[];
+    windowAt(x:number, y:number): WorldWindow | undefined;
+    displays(): {id:number; rect:WorldRect; workArea:WorldRect; scale:number}[];
+    status(): {desktop:boolean; tracking:boolean};
+    moveWindow(id:number, point:WorldPoint): Promise<boolean>;
+    resizeWindow(id:number, size:{width:number; height:number}): Promise<boolean>;
+    minimizeWindow(id:number): Promise<boolean>;
+    maximizeWindow(id:number): Promise<boolean>;
+    restoreWindow(id:number): Promise<boolean>;
+  };
+  /** Effect layers only. Frame time is in seconds. */
+  export function useFrame(draw: (scene: {
+    width:number; height:number; surface:number; origin:WorldPoint; cursor:WorldPoint|null;
+    view?:WorldPoint & {id:number; scale:number}; visible:boolean; reducedMotion:boolean; intensity:number;
+    anchors:Omit<WorldAnchor,'surface'>[]; scrollTop:number; mode:'light'|'dark';
+  }, dt:number) => void): void;
+  export function toScreen<T extends WorldPoint>(point:T): T;
+  export function fromScreen<T extends WorldPoint>(point:T): T;
+  export function toWindow<T extends WorldPoint>(point:T): T;
+  export function toLocal<T extends WorldPoint>(point:T): T;
   export type WidgetProperties=import('./runtime-sdk').WidgetProperties;
   export type WidgetRegion=import('./runtime-sdk').WidgetRegion;
   export const useChannel:typeof import('./channels-sdk').useChannel;

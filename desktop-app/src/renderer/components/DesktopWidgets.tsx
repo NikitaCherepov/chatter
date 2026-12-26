@@ -7,7 +7,8 @@ import { desktopGripVisible, desktopWidgetArea } from '../../main/widget-shape';
 import type { NativeBounds, NativeWidgetState } from '../../main/native-widget-windows';
 import type { DesktopWidgetRect } from '../../main/widget-native-tools-types';
 import type { useWidgets } from '../lib/widgets';
-import { widgetCollisionTargets } from '../lib/widget-arrangement';
+import { widgetCollisionTargets, widgetTransferSize } from '../lib/widget-arrangement';
+import type { WidgetInstance } from '../../main/widgets';
 import { WIDGET_DOCKS } from '../../main/widget-placements';
 import { DesktopContext } from './DesktopLayer';
 import { syncAppearance } from './DetachedWindow';
@@ -33,7 +34,8 @@ function position(displays: ScreenDisplay[], rect: NativeBounds, source?: Screen
 
 // The native hit test has already checked that this is the topmost Chatter
 // window and projected the cursor into its CSS space.
-function workspaceDrop(point: { x: number; y: number }, offset: { x: number; y: number }) {
+function workspaceDrop(point: { x: number; y: number }, offset: { x: number; y: number },
+  rect: Pick<NativeBounds, 'width' | 'height'>, shape: WidgetInstance['shape']) {
   const slots = WIDGET_DOCKS.flatMap(placement => {
     const rect = document.querySelector('[data-widget-dock="' + placement + '"]')?.getBoundingClientRect();
     if (!rect || !rect.width || !rect.height) return [];
@@ -41,17 +43,23 @@ function workspaceDrop(point: { x: number; y: number }, offset: { x: number; y: 
   });
   const hit = widgetCollisionTargets(point, slots)[0];
   const slot = hit && slots.find(s => s.id === hit.id);
-  if (!slot) return {
-    placement: 'floating', x: Math.max(0, Math.round(point.x - offset.x)), y: Math.max(42, Math.round(point.y - offset.y)),
-  };
+  if (!slot) {
+    const zoom = window.electronAPI.getZoomFactor();
+    return {
+      placement: 'floating', ...widgetTransferSize(rect, shape, 1 / zoom),
+      x: Math.max(0, Math.round(point.x - offset.x / zoom)), y: Math.max(42, Math.round(point.y - offset.y / zoom)),
+    };
+  }
   if (slot.placement !== 'top') return { placement: slot.placement };
   return { placement: 'top', dockPosition: Math.max(0, Math.min(1, (point.x - slot.left) / (slot.right - slot.left))) };
 }
 
-type Props = { widgets: ReturnType<typeof useWidgets>; native?: never; standalone?: never }
-  | { widgets?: never; native: NativeWidgetState; standalone: DesktopContent };
+type Props = { widgets: ReturnType<typeof useWidgets>; native?: never; standalone?: never; onSlot: DesktopSlot }
+  | { widgets?: never; native: NativeWidgetState; standalone: DesktopContent; onSlot?: never };
 
-export function DesktopWidgets({ widgets, native, standalone }: Props) {
+export type DesktopSlot = (id: string, host: HTMLElement | null) => void;
+
+export function DesktopWidgets({ widgets, native, standalone, onSlot }: Props) {
   const runtime = useContext(DesktopContext);
   const { t } = useTranslation();
   const menu = useWidgetPlacementMenu();
@@ -60,9 +68,10 @@ export function DesktopWidgets({ widgets, native, standalone }: Props) {
   const [fallback, setDisplays] = useState<ScreenDisplay[]>([]);
   const surface = native?.surface;
   const displays = surface?.displays ?? fallback;
-  const shared = useMemo(() => surface && ({
-    ...surface.displays[0], rect: surface.area, workArea: surface.area,
-  }), [surface]);
+  const shared = useMemo(() => {
+    const area = surface?.area ?? desktopWidgetArea(displays);
+    return area && { ...displays[0], rect: area, workArea: area };
+  }, [surface, displays]);
   const [layout, setLayout] = useState(new Map<string, Position>());
   const [order, setOrder] = useState<string[]>([]);
   const surfaces = useRef(new Map<number, Surface>());
@@ -75,8 +84,7 @@ export function DesktopWidgets({ widgets, native, standalone }: Props) {
     if (!widgets) return;
     return window.electronAPI.onDesktopWidgetReturn(event => {
       if (event.scope !== scope || !instances.has(event.id)) return;
-      const patch = workspaceDrop(event.point, event.offset);
-      if (patch.placement === 'floating') Object.assign(patch, { width: event.width, height: event.height });
+      const patch = workspaceDrop(event.point, event.offset, event, instances.get(event.id)?.shape);
       void widgets.command('layout', { id: event.id, patch }).catch(report);
     });
   }, [scope, widgets, instances]);
@@ -89,7 +97,7 @@ export function DesktopWidgets({ widgets, native, standalone }: Props) {
       setScreens(state) {
         if (!state) return;
         const key = JSON.stringify(state.displays);
-        if (key !== signature) { signature = key; setDisplays(desktopWidgetArea(state.displays) ? [] : state.displays); }
+        if (key !== signature) { signature = key; setDisplays(state.displays); }
       },
     }, false);
     return () => {
@@ -144,7 +152,7 @@ export function DesktopWidgets({ widgets, native, standalone }: Props) {
       const body = surface.child.document.body;
       if (host.parentNode !== body) body.appendChild(host);
     }
-    if (shared) {
+    if (native && shared) {
       const group = groups.get(shared.id);
       void window.electronAPI.desktopWidgetRects('', 'desktop', group ?? []).catch(report);
       return;
@@ -171,10 +179,10 @@ export function DesktopWidgets({ widgets, native, standalone }: Props) {
     const profile = data?.profiles.find(p => p.id === item?.projectId);
     const entry = layout.get(id);
     if (!entry || !item || !profile?.shell) return null;
-    const widget = <DesktopWidget key={id} standalone={standalone} instance={item} profile={profile} scope={scope}
+    const widget = <DesktopWidget key={id} standalone={standalone} onSlot={onSlot} shared={!!shared} instance={item} profile={profile} scope={scope}
       rect={entry.rect} manualSize={entry.rect.manualSize} display={entry.display} displays={displays} stack={stack}
       pending={data?.projects?.some(p => p.id === profile.id && p.pending)}
-      onReturn={(point, offset) => void (widgets ? widgets.command('layout', { id, patch: workspaceDrop(point, offset) })
+      onReturn={(point, offset) => void (widgets ? widgets.command('layout', { id, patch: workspaceDrop(point, offset, entry.rect, item.shape) })
         : window.electronAPI.desktopWidgetAction({ type: 'return', id, point, offset, width: entry.rect.width, height: entry.rect.height })).catch(report)}
       onMenu={() => void menu(id)}
       onUpdate={() => void window.electronAPI.reviewNativeWidgetUpdate(id).catch(report)}
@@ -190,7 +198,7 @@ export function DesktopWidgets({ widgets, native, standalone }: Props) {
         setLayout(previous => new Map(previous).set(id, next));
         if (final) void window.electronAPI.desktopWidgetBounds(scope, id, next.rect).catch(report);
       }} />;
-    if (shared) return widget;
+    if (native) return widget;
     let host = hosts.current.get(id);
     if (!host) {
       host = document.createElement('div');

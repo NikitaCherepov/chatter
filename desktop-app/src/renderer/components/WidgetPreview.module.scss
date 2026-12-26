@@ -15,7 +15,7 @@
 .stage { min-height: 320px; max-height: 54vh; overflow: auto; display: grid; justify-items: start; align-items: start;
   padding: 20px; border: 1px solid var(--border-light); border-radius: var(--appearance-radius, 10px); background: var(--bg-secondary);
 }
-.frame { resize: both; overflow: auto; min-width: 64px; min-height: 40px; max-width: 100%; box-sizing: content-box;
+.frame { position: relative; isolation: isolate; resize: both; overflow: auto; min-width: 64px; min-height: 40px; max-width: 100%; box-sizing: content-box;
   outline: 1px dashed var(--border-medium); outline-offset: 3px;
 }
 .footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }

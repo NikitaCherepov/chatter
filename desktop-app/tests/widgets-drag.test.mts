@@ -252,6 +252,7 @@ const dragContext: any = {
   isWidgetPane,
   workspace: { widgets: new Map([[data.current.paneId, { instance }]]) },
   startPoint: { current: { x: 0, y: 0 } },
+  window: { electronAPI: { getZoomFactor: () => 1.25 } },
   document: {
     getElementById: () => ({
       getBoundingClientRect: () => ({
@@ -300,14 +301,19 @@ assert.equal(
   "the pointer activates the widget through its grip",
 );
 assert.deepEqual({ ...dragState.point }, { x: 123, y: 210 });
+assert.deepEqual({ ...dragContext.startPoint.current }, {
+  x: 123, y: 210, width: 280, height: 160, offsetX: 23, offsetY: 10, zoom: 1.25,
+});
 dragState.dragged = null;
 dragContext.exports.start({ activatorEvent: {}, active: { id: "pane-" + data.current.paneId, data } });
 assert.equal(dragState.dragged, instance, "a docked header can drag the same widget back");
 dragState.dragged = null;
 dragContext.exports.start({ active: { id: "removed-widget", data: { current: { paneId: "widget:removed-widget" } } } });
 assert.equal(dragState.dragged, null);
-const { widgetDragInstances, WIDGET_DRAG_SIZE } =
+const { widgetDragInstances, widgetTransferSize } =
   await import("../src/renderer/lib/widget-arrangement.ts");
+assert.deepEqual(widgetTransferSize(instance, 'horizontal', 1.25), { width: 350, height: 200, shape: 'auto' });
+assert.deepEqual(widgetTransferSize({ width: 280, height: 48 }, 'horizontal'), { width: 280, height: 48, shape: 'horizontal' });
 const otherWidget = { ...instance, id: "other", placement: "top" };
 const originals = [instance, otherWidget];
 let preview = widgetDragInstances(
@@ -346,7 +352,7 @@ assert.equal(preview[0].width, instance.width, "a dock negotiates its own size")
 for (const placement of ["floating", "top", "composer-left", "panel"]) {
   const saved = { ...instance, placement, sizing: "content" };
   const [held] = widgetDragInstances([saved], saved.id, null, { x: 400, y: 200 });
-  assert.deepEqual([held.placement, held.width, held.height, held.sizing], ["floating", 280, 48, "fixed"]);
+  assert.deepEqual([held.placement, held.width, held.height, held.sizing], ["floating", 280, 160, "content"]);
   const [released] = widgetDragInstances([saved], undefined, null, { x: 400, y: 200 });
   assert.equal(released, saved);
   assert.deepEqual([released.width, released.height, released.sizing], [280, 160, "content"]);
@@ -376,7 +382,7 @@ assert.deepEqual(widgetJellyDeformation(0, 0, true), {
   rotate: 0,
 });
 console.log(
-  "PASS jelly presentation: one instance, standard 280 × 48 pickup geometry, safe deformation, rest/reduced-motion targets and responsive docking",
+  "PASS jelly presentation: one instance, preserved pickup geometry, safe deformation, rest/reduced-motion targets and responsive docking",
 );
 
 // Drive the real spring with a controllable display clock, including a retarget
@@ -395,7 +401,7 @@ const stepFrame = () => {
 const surface = { style: { transform: "" } };
 const base = { left: 100, top: 200, width: 280, height: 160 };
 const spring = createWidgetMotion(surface as HTMLElement, base, () => completions++);
-const pickup = { left: 220, top: 260, ...WIDGET_DRAG_SIZE };
+const pickup = { ...base, left: 220, top: 260 };
 for (let sample = 0; sample < 100; sample++) {
   spring.move(base, { ...pickup, left: pickup.left + sample }, false, true);
 }

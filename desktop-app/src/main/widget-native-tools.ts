@@ -42,7 +42,7 @@ export class WidgetNativeTools {
 
   scene(owner: WebContents, instanceId: string) {
     for (const entry of this.entries.values()) {
-      if (entry.owner === owner && entry.instanceId === instanceId && entry.peer && this.isVisible(entry))
+      if (entry.owner === owner && entry.instanceId === instanceId && !entry.token.startsWith('effect:') && entry.peer && this.isVisible(entry))
         return entry.scene ?? { peer: entry.peer.id };
     }
   }
@@ -53,7 +53,7 @@ export class WidgetNativeTools {
       ? { projectId: identity.projectId, instanceId: identity.instanceId, name: identity.name } : undefined;
     const entry: Entry = { owner, token, windowVisible, desktop: identity.desktop, published, revision: 0, placements: new Map(), accountScope: identity.scope, instanceId: identity.instanceId };
     this.entries.set(token, entry);
-    if (published) entry.peer = this.channels?.attach(token.startsWith('effect:') ? 'theme' : 'widget',
+    if (published) entry.peer = this.channels?.attach(!widget && token.startsWith('effect:') ? 'theme' : 'widget',
       () => this.channelActive(entry) ? entry.accountScope : undefined,
       value => this.emit(entry, 'appearance-shell:channel', value), widget);
     return { channelPeer: entry.peer?.id, widget };
@@ -66,23 +66,44 @@ export class WidgetNativeTools {
     // Finish pending requests while the sender still has its original account scope.
     for (const token of this.desktopControllers) {
       const entry = this.entries.get(token);
-      if (entry && !next.has(token) && !entry.windowVisible) entry.peer?.suspend();
+      if (entry && !next.has(token) && !entry.windowVisible && !this.hasVisibleCard(entry)) entry.peer?.suspend();
     }
     this.desktopControllers = next;
   }
 
+  // A widget can have a visible card in a separate renderer without drawing
+  // a DesktopOverlay. Only its own installed card keeps the channel alive.
+  private hasVisibleCard(entry: Entry) {
+    if (!entry.token.startsWith('effect:') || entry.token === entry.instanceId) return false;
+    for (const card of this.entries.values()) {
+      if (card.published && !card.token.startsWith('effect:') && card.accountScope === entry.accountScope
+        && card.instanceId === entry.instanceId && this.isVisible(card)) return true;
+    }
+    return false;
+  }
+
   private channelActive(entry: Entry) {
     return !entry.owner.isDestroyed() && entry.context?.visible === true &&
-      (entry.windowVisible || this.desktopControllers.has(entry.token));
+      (entry.windowVisible || this.desktopControllers.has(entry.token) || this.hasVisibleCard(entry));
+  }
+
+  private setVisible(entry: Entry, visible: boolean) {
+    if (entry.windowVisible === visible) return;
+    entry.windowVisible = visible;
+    if (!visible) this.suspend(entry);
+    else this.restore(entry);
+  }
+
+  moveCard(token: string, desktop: boolean, visible: boolean) {
+    const entry = this.entries.get(token);
+    if (!entry) return;
+    entry.desktop = desktop;
+    this.setVisible(entry, visible);
   }
 
   updateWindow(owner: WebContents, visible: boolean) {
-    for (const entry of this.entries.values()) {
-      if (entry.owner !== owner || entry.desktop || entry.windowVisible === visible) continue;
-      entry.windowVisible = visible;
-      if (!visible) this.suspend(entry);
-      else this.restore(entry);
-    }
+    for (const entry of this.entries.values())
+      if (entry.owner === owner && !entry.desktop) this.setVisible(entry, visible);
   }
 
   release(token: string) {

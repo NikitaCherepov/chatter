@@ -1,0 +1,142 @@
+import * as React from 'react';
+import { layerEvents } from '../../interactive/layer-events';
+import type { ConnectWidgetView } from '../../main/embedded-widgets';
+
+type Attach = (port: MessagePort) => () => void;
+type LocalView = (attach?: Attach) => void;
+const local = new Map<string, { attach?: Attach; cards: Set<LocalView> }>();
+
+function route(key: string) {
+  if (!local.has(key)) local.set(key, { cards: new Set() });
+  return local.get(key)!;
+}
+
+// Reconstruct the allowed messages at the remote boundary. A card cannot
+// select other surfaces or publish the controller's snapshot.
+function forward(port: MessagePort, data: any) {
+  if (data?.ready === true) port.postMessage({ ready: true });
+  else if (typeof data?.widgetVisible === 'boolean') port.postMessage({ widgetVisible: data.widgetVisible });
+  else if (typeof data?.listen === 'string' && data.listen.length <= 128 && typeof data.enabled === 'boolean')
+    port.postMessage({ listen: data.listen, enabled: data.enabled });
+  else if (data?.emit) {
+    const { id, name, json } = data.emit;
+    if (!Number.isSafeInteger(id) || typeof name !== 'string' || name.length > 128 ||
+      typeof json !== 'string' || json.length > 65536) return;
+    try { JSON.parse(json); } catch { return; }
+    port.postMessage({ emit: { id, name, json } });
+  }
+}
+
+export function subscribeWidgetViews(scope: string, instanceId: string, attach: Attach) {
+  const key = JSON.stringify([scope, instanceId]);
+  const entry = route(key);
+  entry.attach = attach;
+  for (const card of entry.cards) card(attach);
+  const stop = instanceId.startsWith('preview-') ? undefined : window.electronAPI.watchWidgetViews?.(key, send => {
+    const { port1, port2 } = new MessageChannel();
+    const detach = attach(port1);
+    port2.onmessage = ({ data }) => send(data);
+    return {
+      receive: data => forward(port2, data),
+      close() { detach(); port1.close(); port2.close(); },
+    };
+  });
+  return () => {
+    stop?.();
+    entry.attach = undefined;
+    for (const card of entry.cards) card();
+    if (!entry.cards.size) local.delete(key);
+  };
+}
+
+function localCard(key: string, connect: ConnectWidgetView) {
+  const entry = route(key);
+  let close: (() => void) | undefined;
+  const card: LocalView = attach => {
+    close?.();
+    close = undefined;
+    if (!attach) return;
+    const { port1, port2 } = new MessageChannel();
+    const detach = attach(port1);
+    const view = connect(data => port2.postMessage(data));
+    port2.onmessage = ({ data }) => view.receive(data);
+    close = () => { detach(); port1.close(); port2.close(); view.close(); };
+  };
+  entry.cards.add(card);
+  card(entry.attach);
+  return () => {
+    entry.cards.delete(card);
+    close?.();
+    if (!entry.attach && !entry.cards.size) local.delete(key);
+  };
+}
+
+export function widgetRuntimeView(key: string, token: string, fail: (error: unknown) => void) {
+  let shared: unknown = null;
+  let ready = false;
+  let visible = false;
+  let disposed = false;
+  let send: ((data: unknown) => void) | undefined;
+  const observers = new Set<() => void>();
+  const subscribe = (notify: () => void) => {
+    observers.add(notify);
+    return () => { observers.delete(notify); };
+  };
+  const getShared = () => shared;
+  function setShared(value: unknown) {
+    shared = value;
+    for (const notify of observers) notify();
+  }
+  // The card may commit before its controller. Keep only the bounded emits,
+  // and replay the current subscriptions before signaling readiness.
+  const queued: unknown[] = [];
+  const events = layerEvents({
+    postMessage(data) {
+      if (send) send(data);
+      else if (data.emit && !disposed) queued.push(data);
+    },
+  });
+  const connect: ConnectWidgetView = post => {
+    send = post;
+    if (visible) post({ widgetVisible: true });
+    events.reconnect();
+    if (ready) post({ ready: true });
+    for (const message of queued.splice(0)) post(message);
+    return {
+      receive(data) {
+        if (data.snapshot !== undefined) setShared(data.snapshot === null ? null : JSON.parse(data.snapshot));
+        else events.receive(data);
+      },
+      close() {
+        send = undefined;
+        events.reset();
+        setShared(null);
+      },
+    };
+  };
+  const stop = window.electronAPI.openWidgetView?.(token, connect, fail) ?? localCard(key, connect);
+  return {
+    api: {
+      getShared,
+      useShared: () => React.useSyncExternalStore(subscribe, getShared),
+      useEvent: events.useEvent,
+      emit: (name: string, payload?: unknown) => disposed ? Promise.resolve(0) : events.emit(name, payload),
+    },
+    setVisible(value: boolean) {
+      if (value === visible) return;
+      visible = value;
+      send?.({ widgetVisible: visible });
+    },
+    ready() {
+      ready = true;
+      send?.({ ready: true });
+    },
+    dispose() {
+      disposed = true;
+      observers.clear();
+      queued.length = 0;
+      events.reset();
+      stop();
+    },
+  };
+}

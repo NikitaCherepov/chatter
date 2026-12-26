@@ -14,11 +14,20 @@
   font-size: calc(13px * var(--appearance-ui-scale, 1));
   transition: box-shadow 0.16s;
 }
-:global([data-widget-drag-window]) .window {
-  inset: 0 !important;
-  width: 100% !important;
-  height: 100% !important;
-  transform: none !important;
+.window[data-widget-desktop] {
+  position: absolute;
+  inset: 0;
+  z-index: auto;
+  min-height: 0;
+  min-width: 0;
+  box-shadow: none;
+}
+:global([data-widget-drag-window]) .window:not([data-widget-desktop]) {
+  // Keep the measured layout even when Windows enforces a taller popup.
+  inset: 0 auto auto 0 !important;
+  max-height: none !important;
+  transform-origin: top left;
+  transform: scale(var(--widget-drag-scale, 1)) !important;
   pointer-events: none;
 }
 .window[data-widget-pane] {
@@ -224,6 +233,38 @@
 .hoverToolbar .grip:active {
   cursor: grabbing;
 }
+// The sensor stays in this document during a drag. Only controls capture clicks.
+.hoverToolbar[data-edge="inside"] {
+  max-width: none;
+  padding: 5px 5px 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  justify-content: flex-end;
+  gap: 1px;
+  container-type: inline-size;
+  &[data-native-overlay] button { pointer-events: auto; }
+  button:has(> i) {
+    --grip-opacity: 1;
+    width: 44px;
+    height: 14px;
+    cursor: grab;
+    background: transparent;
+    &:active { cursor: grabbing; }
+  }
+  button:not(:has(> i)) {
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-light);
+    &:hover { background: var(--bg-input); }
+  }
+}
+@container (width < 144px) {
+  .hoverToolbar[data-edge="inside"] button:has(> i) {
+    inset-inline-start: 5px;
+    transform: none;
+    width: 28px;
+  }
+}
 .dock {
   position: relative;
   display: flex;
@@ -314,9 +355,6 @@
 .window[data-widget-held="true"] {
   pointer-events: none;
   box-shadow: var(--shadow-modal);
-}
-.window[data-widget-free-drag="true"] {
-  border: 0;
 }
 .window.inline[data-widget-held="true"] {
   box-shadow: none;

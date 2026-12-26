@@ -20,7 +20,7 @@ export function usePaneWidgets(data?: WidgetSnapshot) {
     const next = new Map<WidgetPaneId, PaneWidget>();
     if (!data) return next;
     for (const instance of data.instances) {
-      if (['desktop', 'tray', 'taskbar'].includes(instance.placement)) continue;
+      if (instance.overlayOnly || ['desktop', 'tray', 'taskbar'].includes(instance.placement)) continue;
       const id = widgetPaneId(instance.id);
       const pending = data.projects.some(p => p.id === instance.projectId && p.pending);
       next.set(id, { instance, host: hosts.current.get(id) ?? createPaneHost(), pending });

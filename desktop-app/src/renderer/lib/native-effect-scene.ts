@@ -9,7 +9,7 @@ export type Anchor = Partial<WidgetIdentity> & { regionId?: string; properties?:
   id: number; kind: string; rect: Rect; contentRect: Rect; hasBackground: boolean; seed: number;
   peer?: string; target?: string; active?: boolean; expanded?: boolean };
 export type Scene = {
-  view?: Point & { id: number; scale: number }; keepAlive?: boolean;
+  view?: Point & { id: number; scale: number }; keepAlive?: boolean; desktop?: boolean;
   surface: number; origin: Point; scrollTop: number;
   width: number; height: number; mode: 'light' | 'dark'; palette: Palette;
   cursor: Point | null; anchors: Anchor[]; visible: boolean; intensity: number; reducedMotion: boolean;
@@ -64,9 +64,46 @@ const ids = new WeakMap<Element, number>();
 const bubbleKeys = new WeakMap<Element, string | undefined>();
 let seq = 0;
 
-// One observer per surface. The window layer never measures message contents.
-export function observeEffectScene(host: HTMLElement, send: (patch: Partial<Scene>) => void, emit: (event: EffectEvent) => void, overlay?: EffectOverlay,
-  bind?: (messages: MessageTransforms) => () => void) {
+type Subscriber = { send: (patch: Partial<Scene>) => void; emit: (event: EffectEvent) => void };
+type BindMessages = (messages: MessageTransforms) => () => void;
+const scenes = new WeakMap<HTMLElement, Map<EffectOverlay | undefined, ReturnType<typeof createEffectScene>>>();
+
+export { subscribeEffectScene as observeEffectScene };
+
+export function subscribeEffectScene(host: HTMLElement, send: Subscriber['send'], emit: Subscriber['emit'], overlay?: EffectOverlay,
+  bind?: BindMessages) {
+  let layers = scenes.get(host);
+  if (!layers) scenes.set(host, layers = new Map());
+  let scene = layers.get(overlay);
+  if (!scene) {
+    scene = createEffectScene(host, overlay);
+    layers.set(overlay, scene);
+  }
+  const subscriber = { send, emit };
+  scene.subscribers.add(subscriber);
+  const unbind = bind && scene.bindMessages(bind);
+  if (scene.latest) send(scene.latest);
+  return () => {
+    if (!scene.subscribers.delete(subscriber)) return;
+    unbind?.();
+    if (!scene.subscribers.size) {
+      layers.delete(overlay);
+      scene.stop();
+    }
+  };
+}
+
+// A theme and its widgets share geometry, but only the theme can transform bubbles.
+function createEffectScene(host: HTMLElement, overlay?: EffectOverlay) {
+  const subscribers = new Set<Subscriber>();
+  let latest: Partial<Scene> | undefined;
+  function send(patch: Partial<Scene>) {
+    latest = { ...latest, ...patch };
+    for (const subscriber of subscribers) subscriber.send(patch);
+  }
+  function emit(event: EffectEvent) {
+    for (const subscriber of subscribers) subscriber.emit(event);
+  }
   const windowLayer = !!overlay;
   const selector = overlay === 'SettingsOverlay' ? settingsSelector : overlay ? windowSelector : chatSelector;
   const observed = windowLayer ? selector + ',[data-effect-layout],[data-effect-clip]' : selector;
@@ -74,7 +111,7 @@ export function observeEffectScene(host: HTMLElement, send: (patch: Partial<Scen
   const viewport = windowLayer ? null : host.querySelector<HTMLElement>('[data-chat-messages]');
   const win = host.ownerDocument.defaultView!;
   const reduced = win.matchMedia('(prefers-reduced-motion: reduce)');
-  const content = viewport?.querySelector<HTMLElement>('[data-effect-content]:not(:empty)');
+  const content = viewport?.querySelector<HTMLElement>('[data-effect-content]');
   const contents = new WeakMap<Element, Rect | undefined>();
   let raf = 0, dirty = true, rescan = true, intersecting = false;
   let elements = new Set<Element>(), pointer: Point | null = null;
@@ -84,8 +121,17 @@ export function observeEffectScene(host: HTMLElement, send: (patch: Partial<Scen
     if (!raf && visible) raf = win.requestAnimationFrame(flush);
   }
   function geometry() { dirty = true; schedule(); }
-  const messages = viewport && bind ? new MessageTransforms(viewport, geometry) : undefined;
-  const unbind = messages && bind?.(messages);
+  let messages: MessageTransforms | undefined;
+  function bindMessages(bind: BindMessages) {
+    if (!viewport) return;
+    messages = new MessageTransforms(viewport, geometry);
+    const unbind = bind(messages);
+    geometry();
+    return () => {
+      unbind();
+      messages = undefined;
+    };
+  }
   // Floating widgets are portalled outside the workspace. Observe just their positioning nodes.
   const widgets = overlay === 'WindowOverlay' ? new MutationObserver(geometry) : undefined;
   function refreshWidgets() { rescan = true; geometry(); }
@@ -290,8 +336,7 @@ export function observeEffectScene(host: HTMLElement, send: (patch: Partial<Scen
   host.addEventListener('pointermove', move);
   host.addEventListener('pointerleave', leave);
   win.addEventListener('blur', leave);
-  return () => {
-    unbind?.();
+  function stop() {
     win.cancelAnimationFrame(raf);
     resize.disconnect();
     workspace?.removeEventListener('scroll', geometry);
@@ -309,5 +354,6 @@ export function observeEffectScene(host: HTMLElement, send: (patch: Partial<Scen
     host.removeEventListener('pointermove', move);
     host.removeEventListener('pointerleave', leave);
     win.removeEventListener('blur', leave);
-  };
+  }
+  return { subscribers, get latest() { return latest; }, bindMessages, stop };
 }

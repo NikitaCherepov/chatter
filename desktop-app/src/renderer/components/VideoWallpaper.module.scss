@@ -22,7 +22,8 @@
   pointer-events: none;
   border: 0;
   z-index: -1;
-  &[data-effect-layer='Foreground'] { z-index: 1; }
+  &[data-effect-layer='Foreground'],
+  &[data-effect-layer='DesktopOverlay'][data-widget-effect^='preview-'] { z-index: 1; }
   // Follow the dialog in paint order, below its assistant and confirmations.
   &[data-effect-layer='SettingsOverlay'] { z-index: 2; }
   // Above the sidebar and workspace, below dialogs and confirmations.

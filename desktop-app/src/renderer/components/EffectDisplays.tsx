@@ -10,11 +10,11 @@ function subscribe(listener: () => void) {
   return () => window.removeEventListener(APPEARANCE_STYLE_EVENT, listener);
 }
 
-export function EffectDisplays({ runtime, desktop, access, children }: {
-  runtime: DesktopClient; desktop: boolean; access: ThemeAccess; children: (display: ScreenDisplay) => ReactNode;
+export function EffectDisplays({ runtime, desktop, access, children, widget }: {
+  runtime: DesktopClient; desktop: boolean; widget?: boolean; access: ThemeAccess; children: (display: ScreenDisplay) => ReactNode;
 }) {
   const allowed = useSyncExternalStore(subscribePermissions, () => access.allowed('desktop'));
-  const preview = useSyncExternalStore(subscribe, getAppearancePreview);
+  const preview = useSyncExternalStore(subscribe, getAppearancePreview) && !widget;
   useEffect(() => {
     if (!preview && desktop && window.electronAPI?.platform === 'win32') void access.request('desktop');
   }, [access, desktop, preview]);

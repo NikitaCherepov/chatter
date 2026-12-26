@@ -12,6 +12,7 @@ import { captureDesktopRequestScope, onRuntimeResourceUpdate, resolveImageUrl } 
 import { useWidgetEffectsBridge } from "../lib/use-theme-effects";
 import { createWidgetNativeTools } from "../lib/widget-native-tools";
 import type { ThemeNotificationAction } from '../../main/theme-notifications-types';
+import { widgetRuntimeView } from '../lib/widget-runtime-view';
 import { mountWidgetScene } from '../lib/widget-scene';
 import { createWidgetEnvironment, observeWidgetContentSize } from "../lib/widget-dom-environment";
 
@@ -42,6 +43,11 @@ const optionalComponents = {
   MessageImages: () => import("../lib/message-media"),
   Select: () => import("./Select"),
 };
+
+function WidgetRuntimeReady({ ready }: { ready: () => void }) {
+  React.useLayoutEffect(ready, [ready]);
+  return null;
+}
 
 function WidgetReady({ onReady }: { onReady: () => void }) {
   React.useEffect(onReady, [onReady]);
@@ -90,7 +96,10 @@ export function EmbeddedWidget(props: {
     ...props.state, themeEffects: effects.preferences, themeAudio: effects.audio,
   }), [props.state, effects.preferences, effects.audio]);
   const current = React.useRef({ ...props, state, effects });
-  current.current = { ...props, state, effects };
+  const desktop = state.widget?.layout.placement === 'desktop';
+  current.current = desktop
+    ? { ...props, state, effects, bridge: undefined, onNotificationAction: undefined }
+    : { ...props, state, effects };
   const [content, setContent] = React.useState<React.ReactPortal | null>(null);
   const runtime = React.useRef<{
     emit: (channel: string, value: unknown) => void;
@@ -146,6 +155,7 @@ export function EmbeddedWidget(props: {
     let environment: ReturnType<typeof createWidgetEnvironment> | undefined,
       unsubscribe: (() => void) | undefined,
       unsubscribeVisibility: (() => void) | undefined;
+    let view: ReturnType<typeof widgetRuntimeView> | undefined;
     let widgetScene: ReturnType<typeof mountWidgetScene> | undefined;
     let nativeTools: ReturnType<typeof createWidgetNativeTools> | undefined;
     let hostVisible = true;
@@ -204,6 +214,7 @@ export function EmbeddedWidget(props: {
       workspace.refresh();
       const visible = hostVisible && current.current.visible;
       current.current.effects.setVisible(visible);
+      view?.setVisible(visible);
       media?.prune();
       nativeTools?.update(current.current.state, visible);
     };
@@ -253,7 +264,7 @@ export function EmbeddedWidget(props: {
         return;
       }
       if (prepared.channelPeer) {
-        if (prepared.widget) widgetScene = mountWidgetScene(element, prepared.widget, (prepared.desktop || typeof window.electronAPI.nativeWidgetState === 'function') && prepared.nativeToken
+        if (prepared.widget) widgetScene = mountWidgetScene(element, prepared.widget, prepared.nativeToken
           ? (field, json) => void window.electronAPI.sendWidgetNativeCommand(prepared.nativeToken!,
             { channel: 'widget-scene', value: { field, json } }).catch(() => {}) : undefined);
         element.dataset.effectPeer = prepared.channelPeer;
@@ -333,7 +344,11 @@ export function EmbeddedWidget(props: {
         components,
       );
       sdk.installThemeEffectsRuntime();
-      const ui = { ...sdk };
+      if (prepared.viewKey) {
+        view = widgetRuntimeView(prepared.viewKey, prepared.token, fail);
+        view.setVisible(hostVisible && current.current.visible);
+      }
+      const ui = { ...sdk, ...view?.api };
       for (const [name, load] of Object.entries(optionalComponents)) {
         const Control = React.lazy(async () => {
           Object.assign(components, await load());
@@ -375,6 +390,7 @@ export function EmbeddedWidget(props: {
           <WidgetErrorBoundary fail={fail}>
             <React.Suspense fallback={null}>
               <result.Component />
+              {view && <WidgetRuntimeReady ready={view.ready} />}
               {props.onReady && <WidgetReady onReady={() => current.current.onReady?.()} />}
             </React.Suspense>
           </WidgetErrorBoundary>,
@@ -420,6 +436,7 @@ export function EmbeddedWidget(props: {
       unsubscribeResources();
       unsubscribeSpeech?.();
       nativeTools?.dispose();
+      view?.dispose();
       widgetScene?.dispose();
       if (element.dataset.effectPeer) {
         delete element.dataset.effectPeer;

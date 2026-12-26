@@ -9,12 +9,15 @@ import { InteractiveSample } from './interactive-sample';
 import { cloneThemeStorageValue } from './theme-storage-types';
 import type { InspectionSurface } from './ui-inspection';
 import { WIDGET_PRESETS } from './widget-shape';
+import { compileEffect, EFFECT_SCHEME, effectDocument } from './native-effect-frame';
+import { widgetEffectProfile } from './widget-effects';
 import { WidgetStore } from './widgets';
 import type { AppearanceBridgeRequest, AppearanceShellState } from './appearance-shell-types';
 
+export type WidgetCaptureEffectRequest = { method: 'widget-effect'; action: string; url?: unknown };
 export type WidgetCaptureState = {
   id: string; scope: string; version: string; sequence: number; preset: Omit<typeof WIDGET_PRESETS[number], 'width' | 'height'> & { width: number; height: number };
-  project: NonNullable<ReturnType<WidgetStore['preview']>['profile']['shell']>;
+  profile: ReturnType<WidgetStore['preview']>['profile'];
   state: AppearanceShellState;
 };
 export function widgetCaptureWindowOptions(width: number, height: number, preload: string) {
@@ -49,10 +52,12 @@ export class WidgetCaptures {
     return job;
   }
   state(contents: WebContents) { return this.job(contents).state; }
-  prepare(contents: WebContents, payload: any) {
+  async prepare(contents: WebContents, payload: any) {
     const job = this.job(contents);
     if (payload?.scope !== job.state.scope || payload?.instanceId !== job.state.state.widget?.instanceId) throw Error('widget_capture_unavailable');
-    return this.options.embedded.prepareAsync(contents, job.state.project, job.storageId, undefined, job.storage);
+    const prepared = await this.options.embedded.prepareAsync(contents, job.state.profile.shell!, job.storageId, undefined, job.storage);
+    if (widgetEffectProfile(job.state.profile)) prepared.viewKey = JSON.stringify([job.state.scope, 'preview-' + job.id]);
+    return prepared;
   }
   ready(contents: WebContents, sequence: number, error?: string) {
     const job = this.job(contents);
@@ -60,8 +65,19 @@ export class WidgetCaptures {
     if (error) { job.failure = String(error).slice(0, 1000); job.cancel(Error(job.failure)); }
     else job.ready?.resolve(undefined);
   }
-  request(contents: WebContents, request: AppearanceBridgeRequest) {
+  request(contents: WebContents, request: AppearanceBridgeRequest | WidgetCaptureEffectRequest) {
     const job = this.job(contents);
+    if (request?.method === 'widget-effect') {
+      // Compile only the immutable draft selected by this job, never renderer-provided code.
+      const effect = widgetEffectProfile(job.state.profile);
+      if (effect && request.action === 'compile-effect') return compileEffect(effect.effectSource!, effect.effectFiles, true);
+      if (effect && request.action === 'asset' && typeof request.url === 'string'
+        && effect.effectAssets?.some(file => effect.artwork?.[file] === request.url)) {
+        const { data, mimeType } = this.options.store(job.owner).projects.readAsset(request.url);
+        return { data: new Uint8Array(data).buffer, mimeType };
+      }
+      throw Error('widget_capture_effect_unavailable');
+    }
     if (!request || typeof request.requestId !== 'string' || job.requests.has(request.requestId) || job.requests.size >= 4) throw Error('widget_capture_request_invalid');
     if (job.sample) {
       const reply = job.sample.handle('appearance-shell:request', request)?.value as any;
@@ -128,7 +144,7 @@ export class WidgetCaptures {
     const cancelled = new Promise<never>((_resolve, reject) => { rejectCancelled = reject; });
     void cancelled.catch(() => {});
     const job: Job = { id: input.id, owner, window, state: { id: input.id, scope: input.scope, version: draft.version,
-      sequence: 0, preset: presets[0], project: draft.profile.shell!, state: input.state }, storage, directory, storageId,
+      sequence: 0, preset: presets[0], profile: draft.profile, state: input.state }, storage, directory, storageId,
       requests: new Map(), actions: [], sample: input.sample ? new InteractiveSample(draft.profile.shell!.files['widget.json']) : undefined, cancel: rejectCancelled };
     if (job.sample) {
       const reply = job.sample.handle('appearance-shell:storage', { request: { operation: 'read' } })?.value as any;
@@ -145,6 +161,7 @@ export class WidgetCaptures {
     try {
       const session = window.webContents.session;
       if (!this.sessions.has(session)) {
+        session.protocol.handle(EFFECT_SCHEME, request => effectDocument(request.url));
         session.protocol.handle(EMBEDDED_WIDGET_SCHEME, request => this.options.embedded.response(request.url));
         session.setPermissionRequestHandler((_contents, _permission, reply) => reply(false));
         this.sessions.add(session);

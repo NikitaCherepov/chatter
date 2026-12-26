@@ -112,6 +112,28 @@ test('one controller per native theme and window, including late layers and surf
   assert.deepEqual(layer, [{ snapshot: '{"count":1}' }, { snapshot: null }]);
 });
 
+test('a visible widget keeps its controller running across card replacement without desktop access', () => {
+  const { effectRuntime } = require('../src/renderer/lib/native-effect-runtime');
+  const runtime = effectRuntime({}, {});
+  const received: any[] = [], views: any[] = [];
+  const owner = { postMessage: (d: unknown) => received.push(d) };
+  const card = { postMessage: (d: unknown) => views.push(d) };
+  runtime.mount(1, ['WindowOverlay']);
+  runtime.connect(owner, 1, 'WindowOverlay');
+  runtime.setScreens({ desktop: false, windows: [], slots: {}, displays: [], widgets: {} });
+  runtime.publish(owner, '{"count":4}');
+  for (const id of [2, 3]) {
+    const close = runtime.mount(id, ['Widget'], undefined, '', false);
+    runtime.connect(card, id, 'Widget');
+    assert.deepEqual(views.at(-1), { snapshot: '{"count":4}' });
+    runtime.setWidgetVisible(card, true);
+    assert.equal(received.at(-1).keepAlive, true);
+    assert.equal(received.at(-1).screenUpdate.desktop, false);
+    close();
+    assert.equal(received.at(-1).keepAlive, false);
+  }
+});
+
 test('shared detached views receive projections and snapshots without taking ownership or leaking chat routes', () => {
   const { effectRuntime } = require('../src/renderer/lib/native-effect-runtime');
   const runtime = effectRuntime({}, {});
@@ -354,6 +376,37 @@ test('world resolves a known destination before it is on screen and waits for it
   await assert.rejects(waiting, { name: 'AbortError' });
   await assert.rejects(world.waitFor('missing', { timeout: 1 }), /target_timeout/);
   assert.equal(listeners.size, 0);
+});
+
+test('world filters shared objects and follows a named object only for its owner', () => {
+  const { effectWorld, worldPublisher } = require('../src/interactive/effect-world');
+  const rect = { x: -40, y: 10, width: 20, height: 10 };
+  const spec = { id: 'buddy', bounds: rect, properties: { species: 'cat' }, collidable: false };
+  const sent: any[] = [];
+  const writer = worldPublisher({ postMessage: (data: any) => sent.push(data.worldObject) });
+  writer.publishObject(spec);
+  writer.publishObject({ ...spec });
+  writer.publishObject({ ...spec, bounds: { ...rect, x: 0 } });
+  writer.removeObject('buddy');
+  assert.deepEqual(sent, [spec, { ...spec, bounds: { ...rect, x: 0 } }, { id: 'buddy', remove: true }]);
+
+  const cat = { kind: 'object', id: 1, objectId: 'buddy', owner: 'other', rect, properties: spec.properties, collidable: false };
+  const anchors = [{ ...cat, id: 2, owner: 'me', self: true }, cat, { kind: 'sidebar', id: 3, rect }];
+  const win = { kind: 'chat', id: 1, visible: true, rect };
+  const { world } = effectWorld(() => anchors, () => () => {}, [], async () => {}, () => [win]);
+  assert.deepEqual(world.query({ properties: { species: 'cat' }, excludeSelf: true, collidable: false,
+    near: { x: -19, y: 12, radius: 1 } }), [cat]);
+  assert.deepEqual(world.query({ kind: 'sidebar', visible: true }), [anchors[2]]);
+  const windowPoint = world.attach(world.query({ kind: 'window' })[0]);
+  assert.deepEqual(windowPoint.current, { x: -30, y: 15 });
+  win.visible = false;
+  assert.equal(windowPoint.current, null);
+  const point = world.attach(cat, { x: 1, y: .2 });
+  assert.deepEqual(point.current, { x: -20, y: 12 });
+  anchors.splice(1, 1);
+  assert.equal(point.current, null);
+  anchors.push({ ...cat, id: 4, rect: { ...rect, x: 100 } });
+  assert.deepEqual(point.current, { x: 120, y: 12 });
 });
 
 test('ordered theme events wait for the addressed layer, with bounded lifetime and no replay', t => {

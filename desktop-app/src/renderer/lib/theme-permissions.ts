@@ -64,13 +64,14 @@ export function setPermission(identity: Identity, kind: ThemePermission, allow: 
 export class ThemeAccess {
   private decisions = new Map<Request, boolean>();
   private pending?: Prompt;
-  private live = false;
+  private owners = new Set<number>();
   constructor(readonly identity?: Identity) {}
-  mount() {
-    this.live = true;
+  mount(surface = 0) {
+    this.owners.add(surface);
     if (this.identity) active.set(this.identity.key, this);
     return () => {
-      this.live = false;
+      this.owners.delete(surface);
+      if (this.owners.size) return notify();
       if (this.identity && active.get(this.identity.key) === this) active.delete(this.identity.key);
       this.pending?.resolve(false);
       this.pending = undefined;
@@ -78,12 +79,12 @@ export class ThemeAccess {
       notify();
     };
   }
-  prompt = () => this.pending;
+  prompt = (surface?: number) => surface === undefined || surface === this.owners.values().next().value ? this.pending : undefined;
   allowed(kind: ThemePermission) {
     return this.decisions.get(kind) === true;
   }
   async request(kind: Request, canPrompt = true): Promise<boolean> {
-    if (!this.live) return false;
+    if (!this.owners.size) return false;
     const known = this.decisions.get(kind);
     if (known !== undefined) return known;
     if (kind !== 'service' && this.identity && read(this.identity)[kind] === true) {

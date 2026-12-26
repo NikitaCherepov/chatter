@@ -1,3 +1,10 @@
+.slot {
+  display: flex;
+  height: 100%;
+  min-width: 0;
+  overflow: hidden;
+}
+
 .card[data-desktop-widget] {
   position: absolute;
   pointer-events: auto;

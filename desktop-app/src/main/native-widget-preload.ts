@@ -30,6 +30,25 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.invoke('widgets:native-command', token, command),
   onWidgetNativeEvent: (callback: (event: import('./widget-native-tools-types').WidgetNativeEvent) => void) =>
     subscribe('widgets:native-event', callback),
+  openWidgetView: (token: string, connect: import('./embedded-widgets').ConnectWidgetView, fail: (error: unknown) => void) => {
+    let close: (() => void) | undefined;
+    const listener = ({ ports }: Electron.IpcRendererEvent, id: string) => {
+      if (id !== token) return;
+      close?.();
+      close = undefined;
+      const port = ports[0];
+      if (!port) return;
+      const view = connect(data => port.postMessage(data));
+      port.onmessage = ({ data }: { data: unknown }) => view.receive(data);
+      close = () => { port.close(); view.close(); };
+    };
+    ipcRenderer.on('widgets:view-card', listener);
+    void ipcRenderer.invoke('widgets:open-view', token).catch(fail);
+    return () => {
+      ipcRenderer.removeListener('widgets:view-card', listener);
+      close?.();
+    };
+  },
   prepareEmbeddedWidget: (payload: unknown) => ipcRenderer.invoke('widgets:prepare-dom', payload),
   embeddedWidgetStorage: (token: string, request: unknown) => ipcRenderer.invoke('widgets:dom-storage', token, request),
   releaseEmbeddedWidget: (token: string) => ipcRenderer.invoke('widgets:release-dom', token),
