@@ -69,6 +69,10 @@ import { WidgetWorkspaceContext } from "../lib/widget-workspace-context";
 import { createPaneHost } from './PaneSlot';
 import { mountThemeWidget, useThemeWidgetSlots } from '../lib/theme-widget-slots';
 
+// Slow the change of shape, leaving free pointer tracking immediate.
+const dockSpring = { stiffness: 160, damping: 22, clamp: true };
+const expandSpring = { stiffness: 245, damping: 27, clamp: true };
+
 type WidgetHostProps = { bridge?: WidgetWorkspace; loadWidgets?: boolean };
 type WidgetDragPoint = { x: number; y: number; screen?: { x: number; y: number } };
 type Pickup = { x: number; y: number; width: number; height: number; offsetX: number; offsetY: number; zoom: number };
@@ -666,6 +670,7 @@ function WidgetWindow({
     );
     return () => {
       movement.current?.stop();
+      node.style.translate = "";
       node.style.transform = "";
       movement.current = undefined;
     };
@@ -677,14 +682,18 @@ function WidgetWindow({
       ? { ...base, left: center.x - pickup.offsetX, top: center.y - pickup.offsetY }
       : base;
     const free = !!dragMotion && !docked && !wasDocked.current;
-    setSettling(movement.current?.move(base, target, !!reduced || inPanel || free, !!dragMotion) ?? false);
+    const transition = docked === wasDocked.current ? undefined : docked ? dockSpring : expandSpring;
+    // A parked desktop card already has its screen position. Its saved
+    // workspace coordinates only apply when the card returns to Chatter.
+    const snap = !!reduced || inPanel || free || (external && !dragMotion);
+    setSettling(movement.current?.move(base, target, snap, !!dragMotion, transition) ?? false);
     wasDocked.current = docked;
     // The drag monitor also drives moves without a spatial pointer capture.
     if (dragMotion && !anchor && !stop.current) return dragMotion.on("change", ({ x, y }) =>
       movement.current?.follow(x - pickup.offsetX, y - pickup.offsetY),
     );
   }, [
-    dragMotion, positioned, inPanel, pickup, previewDock, docked,
+    dragMotion, positioned, inPanel, external, pickup, previewDock, docked,
     !!anchor,
     base.left,
     base.top,

@@ -404,7 +404,7 @@ const stepFrame = () => {
   frames.clear();
   callbacks.forEach(fn => fn(timestamp));
 };
-const surface = { style: { transform: "" } };
+const surface = { style: { transform: "", translate: "" } };
 const base = { left: 100, top: 200, width: 280, height: 160 };
 const spring = createWidgetMotion(surface as HTMLElement, base, () => completions++);
 const pickup = { ...base, left: 220, top: 260 };
@@ -426,14 +426,15 @@ assert.equal(surface.style.transform, "", "the settled native view has an untran
 assert.equal(completions, 2);
 spring.move(base, pickup, false, true);
 stepFrame();
-const expanding = surface.style.transform;
+const expanding = { ...surface.style };
 spring.follow(pickup.left + 20, pickup.top + 10);
-assert.notEqual(surface.style.transform, expanding);
-assert.equal(surface.style.transform.split("scale(")[1], expanding.split("scale(")[1], "the pointer does not interrupt expansion");
+assert.notEqual(surface.style.translate, expanding.translate);
+assert.equal(surface.style.transform, expanding.transform, "the pointer does not interrupt expansion");
 assert.equal(frames.size, 1);
 spring.move(base, base, true, false);
 assert.equal(frames.size, 0, "reduced motion jumps to the final target and cancels pending work");
 assert.equal(surface.style.transform, "");
+assert.equal(surface.style.translate, "");
 spring.stop();
 delete (globalThis as any).requestAnimationFrame;
 delete (globalThis as any).cancelAnimationFrame;

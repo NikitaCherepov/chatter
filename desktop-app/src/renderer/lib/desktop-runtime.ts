@@ -122,9 +122,9 @@ export class DesktopRuntime {
     const stop = kind === 'widget' ? syncAppearance(child) : undefined;
     const style = child.document.createElement('style');
     style.textContent = 'html,body{background:transparent!important;margin:0;height:100vh;overflow:hidden!important}';
-    // A live card may arrive before the copied stylesheets load. Its screen
-    // coordinates already include the movement applied by the local spring.
-    if (kind === 'widget') style.textContent += 'body [data-desktop-widget]{position:absolute;transform:none!important}';
+    // Screen coordinates include the pointer translation. Preserve the spring
+    // transform even on the first frame, before the copied stylesheets load.
+    if (kind === 'widget') style.textContent += 'body [data-desktop-widget]{position:absolute;translate:none!important}';
     child.document.head.append(style);
     const plane: Plane = { display, host: child.document.body, close() {
       stop?.();

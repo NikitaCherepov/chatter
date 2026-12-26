@@ -29,8 +29,12 @@ export function createWidgetMotion(
   let jelly = false;
 
   function paint() {
-    const dx = current.x - base.x;
-    const dy = current.y - base.y;
+    // The desktop plane already applies the target position. Keep the spring
+    // relative to that target so changing surfaces preserves the current shape.
+    const tx = target.x - base.x, ty = target.y - base.y;
+    node.style.translate = tx || ty ? `${tx}px ${ty}px` : "";
+    const dx = current.x - target.x;
+    const dy = current.y - target.y;
     const shape = widgetJellyDeformation(speed.x, speed.y, jelly);
     const sx =
       (Math.max(1, current.width) / Math.max(1, base.width)) * shape.scaleX;
@@ -48,9 +52,10 @@ export function createWidgetMotion(
   function finish() {
     current = { ...target };
     for (const axis of axes) speed[axis] = 0;
-    if (axes.every((axis) => current[axis] === base[axis]))
+    if (axes.every((axis) => current[axis] === base[axis])) {
+      node.style.translate = "";
       node.style.transform = "";
-    else paint();
+    } else paint();
   }
 
   function tick(time: number) {
@@ -106,7 +111,9 @@ export function createWidgetMotion(
       const previous = base;
       base = centered(nextBase);
       target = nextTarget === nextBase ? base : centered(nextTarget);
-      spring = landing ?? follow;
+      // Releasing over the same slot or refining its bounds must not accelerate
+      // an in-flight transition. A new landing explicitly changes the spring.
+      if (landing || !frame || !jelly) spring = landing ?? follow;
       if (landing) {
         // Start all four axes together so a flick cannot bend the landing path.
         stop();
