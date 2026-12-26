@@ -41,6 +41,7 @@ const ICONS: Record<SettingsSection, string> = {
   restrictions: 'M12 2l9 4v6c0 5-9 10-9 10S3 17 3 12V6z M9 12l2 2 4-4',
   billing: 'M3 4h18v16H3z M3 9h18 M7 16h4',
   app: 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
+  themePermissions: 'M12 3 4 6v6c0 5 8 9 8 9s8-4 8-9V6z M9 12l2 2 4-4',
   themes: 'M12 3a9 9 0 1 0 0 18h1a2 2 0 0 0 1-3.7 1.5 1.5 0 0 1 1-2.8h2.5a4 4 0 0 0 4-4C21 6.3 17 3 12 3z M7.5 10h.01 M10 7h.01 M14 7h.01 M17 10h.01',
   chatLayout: 'M3 4h18v16H3z M9 4v16m0-11h12',
   shells: 'M12 3 2 8l10 5 10-5-10-5z M2 12l10 5 10-5 M2 16l10 5 10-5',

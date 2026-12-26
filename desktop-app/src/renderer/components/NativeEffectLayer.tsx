@@ -6,7 +6,8 @@ import { EffectDisplays } from './EffectDisplays';
 import type { ScreenDisplay } from '../../main/effect-desktop';
 import { ConfirmDialog } from './ConfirmDialog';
 import { effectTargets } from '../lib/native-effect-targets';
-import { connectEffectSdk, type EffectPermission } from '../lib/native-effect-sdk';
+import { permissionIdentity, subscribePermissions, setPermission, themeCodeVersion, ThemeAccess } from '../lib/theme-permissions';
+import { connectEffectSdk } from '../lib/native-effect-sdk';
 import type { AppearanceProfile } from '../lib/appearance-schema';
 import { localAppearance } from '../lib/appearance-service';
 import { readThemeEffectsPreferences, subscribeThemeEffects } from '../lib/theme-effects-preferences';
@@ -15,7 +16,7 @@ import { effectRuntime } from '../lib/native-effect-runtime';
 import { connectEffectTools, effectNavigation, NativeEffectActions } from '../lib/native-effect-actions';
 import { effectInteraction } from '../lib/native-effect-interaction';
 import { useChatWindow } from '../lib/chat-window-context';
-import { setAppearancePreviewError } from '../lib/appearance-runtime';
+import { getAppearancePreview, setAppearancePreviewError } from '../lib/appearance-runtime';
 import { formatAppearanceDiagnostic } from '../lib/appearance-validation';
 import s from './VideoWallpaper.module.scss';
 
@@ -27,7 +28,7 @@ type Channel = {
   sdk?: ReturnType<typeof connectEffectSdk>;
   stopTargets?: () => void;
 };
-type Program = { code: string; libraries: string[]; layers: string[]; runtime?: boolean; shared?: boolean; desktop?: boolean; images: Record<string, Blob> };
+type Program = { version: string; sessions: WeakMap<object, ThemeAccess>; code: string; libraries: string[]; layers: string[]; runtime?: boolean; shared?: boolean; desktop?: boolean; images: Record<string, Blob> };
 type Prepared = {
   profile: AppearanceProfile;
   program?: Program;
@@ -36,6 +37,7 @@ type Prepared = {
 };
 let nextSurface = 0;
 // Compiled code and assets can be reused even across detached windows.
+const idle = () => () => {};
 const preparations = new WeakMap<AppearanceProfile, Promise<Program>>();
 async function prepare(profile: AppearanceProfile, request = localAppearance): Promise<Program> {
   const result = await request('compile-effect', { source: profile.effectSource, files: profile.effectFiles });
@@ -46,7 +48,7 @@ async function prepare(profile: AppearanceProfile, request = localAppearance): P
     const { data, mimeType } = await request('asset', { url });
     images[file] = new Blob([data], { type: mimeType });
   }
-  return { ...result, images };
+  return { ...result, images, version: await themeCodeVersion(profile), sessions: new WeakMap() };
 }
 export function NativeEffectLayer(props: Props) {
   const prefs = useSyncExternalStore(subscribeThemeEffects, readThemeEffectsPreferences);
@@ -65,11 +67,14 @@ function EffectHost({ profile, mode, overlay, chatId, intensity, detached, actio
   intensity: number; detached: boolean; actions: React.ContextType<typeof NativeEffectActions>;
 }) {
   const { t } = useTranslation();
-  const [permission, setPermission] = useState<EffectPermission | null>(null);
   const [prepared, setPrepared] = useState<Prepared>();
   // Unmount the previous frames when a preset or a live draft changes.
   const program = prepared?.profile === profile ? prepared.program : undefined;
   const runtime = program && prepared?.runtime;
+  const access = actions && program?.sessions.get(actions);
+  const owner = overlay === 'WindowOverlay' && !detached ? access : undefined;
+  const permission = useSyncExternalStore(owner ? subscribePermissions : idle, () => owner?.prompt());
+  useLayoutEffect(() => owner?.mount(), [owner]);
   const marker = useRef<HTMLDivElement>(null);
   const channels = useRef(new Map<HTMLIFrameElement, Channel>());
   const [surface] = useState(() => ++nextSurface);
@@ -107,6 +112,11 @@ function EffectHost({ profile, mode, overlay, chatId, intensity, detached, actio
       if (!live || !marker.current) return;
       const content = !overlay && program.layers.includes('ContentOverlay')
         ? marker.current.parentElement?.querySelector('[data-effect-content]') : null;
+      if (actions && !program.sessions.has(actions)) {
+        const identity = actions.inspection || getAppearancePreview() ? undefined
+          : permissionIdentity(actions.scope, profile.id, program.version);
+        program.sessions.set(actions, new ThemeAccess(identity));
+      }
       setPrepared({ profile, program, content,
         runtime: program.runtime ? effectRuntime(program.shared ? document : marker.current.ownerDocument, program) : undefined });
     }, error => {
@@ -114,7 +124,7 @@ function EffectHost({ profile, mode, overlay, chatId, intensity, detached, actio
       if (live) fail(error.diagnostics?.length ? formatAppearanceDiagnostic(error.diagnostics[0]) : error.message);
     });
     return () => { live = false; };
-  }, [profile, overlay]);
+  }, [profile, overlay, actions]);
   const layers = program?.layers.filter(layer => overlay ? layer === overlay :
     layer === 'Background' || layer === 'Foreground' || layer === 'ContentOverlay') ?? [];
   const observing = !!runtime || layers.length > 0;
@@ -169,9 +179,8 @@ function EffectHost({ profile, mode, overlay, chatId, intensity, detached, actio
       });
     }
     port1.onmessage = ({ data }) => {
-      if (data?.sdk && tools) {
-        channel.sdk ??= connectEffectSdk(port1, actions, profile.id, scene.current,
-          setPermission);
+      if (data?.sdk && tools && access) {
+        channel.sdk ??= connectEffectSdk(port1, actions, profile.id, scene.current, access);
         return channel.sdk.receive(data.sdk, data.value);
       }
       if (typeof data === 'string') fail('effects.tsx · ' + data.slice(0, 500));
@@ -189,7 +198,10 @@ function EffectHost({ profile, mode, overlay, chatId, intensity, detached, actio
         channel.interaction.update(data.zone);
       } else if (data?.navigate && actions && channel.interaction?.consumeClick()) {
         const action = effectNavigation(data.navigate);
-        if (action) actions.handle(action);
+        if (action && actions.inspection) actions.handle(action);
+        else if (action && access) void access.request('navigate').then(allowed => {
+          if (allowed && channels.current.get(frame) === channel && scene.current.visible) actions.handle(action);
+        });
       } else if (tools && data?.channelMessage) {
         if (actions.inspection) {
           const { type, id } = data.channelMessage;
@@ -209,17 +221,26 @@ function EffectHost({ profile, mode, overlay, chatId, intensity, detached, actio
     frame.contentWindow?.postMessage({ layer, controller, runtime: !!runtime, tools, targets, code, libraries, images, initial: scene.current }, '*', [port2]);
     runtime?.connect(port1, surface, layer);
   }
+  const promptKey = permission?.kind === 'desktop' ? 'effectDesktop' : permission?.kind === 'navigate' ? 'effectNavigation' : 'effectTools';
   return <>
-    {runtime && program?.shared && overlay === 'WindowOverlay' && actions && !actions.inspection &&
-      <EffectDisplays name={profile.name} runtime={runtime} desktop={!!program.desktop}>
+    {runtime && program?.shared && owner && actions && !actions.inspection &&
+      <EffectDisplays access={owner} runtime={runtime} desktop={!!program.desktop}>
         {screen => <EffectHost profile={profile} mode={mode} intensity={intensity} actions={null}
           overlay="DesktopOverlay" detached display={screen} />}
       </EffectDisplays>}
-    {permission && createPortal(<ConfirmDialog key={permission.kind} open
-      title={t(permission.kind === 'navigate' ? 'appearance.effectNavigationTitle' : 'appearance.effectToolsTitle')}
-      text={t(permission.kind === 'navigate' ? 'appearance.effectNavigationText' : 'appearance.effectToolsText', { name: profile.name })}
+    {owner && permission && createPortal(<ConfirmDialog key={permission.kind} open
+      title={t('appearance.' + promptKey + 'Title')}
+      text={t('appearance.' + promptKey + 'Text', { name: profile.name })}
       confirmLabel={t('appearance.effectToolsAllow')} confirmTone="primary"
-      onCancel={() => permission.resolve(false)} onConfirm={() => permission.resolve(true)}
+      confirmFirst={!!owner.identity && permission.kind !== 'service'}
+      alternative={owner.identity && permission.kind !== 'service' ? {
+        label: t('chat.confirm.alwaysAllow'), onClick: () => {
+          if (!owner.identity || permission.kind === 'service' || owner.prompt() !== permission) return;
+          try { setPermission(owner.identity, permission.kind, true); }
+          catch { toast.error(t('settings.toasts.saveSettingFailed')); }
+        },
+      } : undefined}
+      onCancel={() => owner.decide(permission.kind, false)} onConfirm={() => owner.decide(permission.kind, true)}
     />, document.body)}
     <div ref={marker} hidden data-decoration-wallpaper={observing ? '' : undefined} />
     {layers.map(layer => {

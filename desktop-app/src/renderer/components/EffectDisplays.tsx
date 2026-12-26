@@ -1,7 +1,6 @@
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { useTranslation } from 'react-i18next';
-import { ConfirmDialog } from './ConfirmDialog';
+import { subscribePermissions, type ThemeAccess } from '../lib/theme-permissions';
 import type { ScreenDisplay, ScreenState } from '../../main/effect-desktop';
 import { APPEARANCE_STYLE_EVENT, getAppearancePreview } from '../lib/appearance-runtime';
 import type { effectRuntime } from '../lib/native-effect-runtime';
@@ -26,12 +25,12 @@ function subscribe(listener: () => void) {
   return () => window.removeEventListener(APPEARANCE_STYLE_EVENT, listener);
 }
 
-export function EffectDisplays({ runtime, desktop, name, children }: {
-  runtime: ReturnType<typeof effectRuntime>; desktop: boolean; name: string; children: Render;
+export function EffectDisplays({ runtime, desktop, access, children }: {
+  runtime: ReturnType<typeof effectRuntime>; desktop: boolean; access: ThemeAccess; children: Render;
 }) {
-  const { t } = useTranslation();
+  const allowed = useSyncExternalStore(subscribePermissions, () => access.allowed('desktop'));
   const preview = useSyncExternalStore(subscribe, getAppearancePreview);
-  const [session, setSession] = useState<{ token: string; ask: boolean }>();
+  const [token, setToken] = useState<string>();
   const [displays, setDisplays] = useState<ScreenDisplay[]>([]);
   useEffect(() => {
     const api = window.electronAPI;
@@ -45,26 +44,21 @@ export function EffectDisplays({ runtime, desktop, name, children }: {
       const signature = JSON.stringify(next);
       if (signature !== last) { last = signature; setDisplays(next); }
     });
-    setSession({ token, ask: desktop && api.platform === 'win32' });
-    void api.effectScreenSession(token, 'workspace');
+    setToken(token);
+    if (desktop && api.platform === 'win32') void access.request('desktop');
     return () => {
       unsubscribe();
       runtime.setScreens();
-      setSession(undefined);
+      setToken(undefined);
       setDisplays([]);
       void api.effectScreenSession(token, 'stop');
     };
-  }, [runtime, desktop, preview]);
-  if (!session || preview) return null;
-  const { token, ask } = session;
-  const resolve = (allow: boolean) => {
-    setSession({ token, ask: false });
-    if (allow) void window.electronAPI.effectScreenSession(token, 'desktop');
-  };
+  }, [runtime, desktop, preview, access]);
+  useEffect(() => {
+    if (token && !preview) void window.electronAPI.effectScreenSession(token, desktop && allowed ? 'desktop' : 'workspace');
+  }, [token, preview, desktop, allowed]);
+  if (!token || preview) return null;
   return <>
-    {ask && createPortal(<ConfirmDialog open title={t('appearance.effectDesktopTitle')}
-      text={t('appearance.effectDesktopText', { name })} confirmLabel={t('appearance.effectToolsAllow')}
-      confirmTone="primary" onCancel={() => resolve(false)} onConfirm={() => resolve(true)} />, document.body)}
     {displays.map(display => <Display key={display.id} display={display}
       name={'chatter-effect-display-' + token + '-' + display.id}>{children}</Display>)}
   </>;

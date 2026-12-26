@@ -22,6 +22,9 @@ const entries = [
 ];
 const find = (q: string, lang: any = ru, admin = false) => searchSettings(q, entries, translate(lang), admin);
 const sections = SETTINGS_GROUPS.flatMap((group: any) => group.sections);
+assert.equal(sections.indexOf('themePermissions'), sections.indexOf('themes') + 1);
+assert.equal(find('управление сторонними окнами')[0]?.section, 'themePermissions');
+assert.equal(find('theme permissions', en)[0]?.section, 'themePermissions');
 assert.equal(sections.indexOf('agentSessions'), sections.indexOf('agents') + 1);
 assert.equal(find('диалоги из оболочек')[0]?.section, 'agentSessions');
 assert.equal(find('shell conversations', en)[0]?.section, 'agentSessions');

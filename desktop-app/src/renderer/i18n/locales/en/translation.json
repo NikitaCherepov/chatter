@@ -108,6 +108,18 @@
     "restore": "Restore appearance and widgets",
     "restoreError": "Could not restore appearance and widgets"
   },
+  "themePermissions": {
+    "help": "Apply draft keeps this theme’s permanent permissions on this device. Other code changes require fresh permission. You can revoke access at any time.",
+    "empty": "You have no installed themes with executable code yet.",
+    "active": "Active",
+    "session": "This session only",
+    "navigate": "Control the Chatter interface",
+    "navigateHelp": "Open settings sections and tools, close settings and collapse the tools panel.",
+    "desktop": "Run over the desktop",
+    "desktopHelp": "See window positions, draw over windows and respond to clicks on effects.",
+    "windows": "Control other apps’ windows",
+    "windowsHelp": "Not available yet. Your preference will be saved for later."
+  },
   "themeEffects": {
     "title": "Shell effects and audio",
     "help": "These controls apply to every shell. Music starts only when you press Play in the shell.",
@@ -1048,6 +1060,7 @@
     },
     "title": "Settings",
     "sections": {
+      "themePermissions": "Theme permissions",
 "themes":"Themes",
 "shells": "Shells",
 "widgets":"Widgets",

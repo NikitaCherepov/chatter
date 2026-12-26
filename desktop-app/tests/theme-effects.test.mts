@@ -17,9 +17,61 @@ Object.assign(globalThis, {
   localStorage: {
     getItem: (key: string) => values.get(key) ?? null,
     setItem: (key: string, value: string) => values.set(key, value),
+    removeItem: (key: string) => values.delete(key),
   },
 });
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+test('theme permissions queue once, isolate code and accounts, and revoke a live grant', async () => {
+  const { ThemeAccess, themeCodeVersion, permissionIdentity, permissionState, setPermission } =
+    require('../src/renderer/lib/theme-permissions');
+  const code = (module: string) => themeCodeVersion({ effectSource: 'import "./a"', effectFiles: { 'a.ts': module } });
+  const id = permissionIdentity('account', 'theme', await code('a'));
+  const session = new ThemeAccess(id);
+  const close = session.mount();
+  const desktop = session.request('desktop'), nav = session.request('navigate');
+  assert.equal(session.prompt().kind, 'desktop');
+  session.decide('desktop', true);
+  assert.equal(await desktop, true);
+  assert.equal(session.prompt().kind, 'navigate');
+  setPermission(id, 'navigate', true);
+  assert.equal(await nav, true);
+  assert.equal(permissionState(id, 'desktop'), 'session');
+  assert.equal(permissionState(permissionIdentity('other', 'theme', id.version), 'navigate'), 'off');
+  assert.equal(permissionState(permissionIdentity('account', 'theme', await code('b')), 'navigate'), 'off');
+  const service = session.request('service');
+  assert.equal(session.prompt().kind, 'service');
+  close();
+  assert.equal(await service, false);
+  assert.equal(permissionState(id, 'desktop'), 'off');
+  const next = new ThemeAccess(id);
+  const stop = next.mount();
+  assert.equal(await next.request('navigate'), true);
+  setPermission(id, 'navigate', false);
+  assert.equal(await next.request('navigate'), false);
+  stop();
+});
+
+test('Apply draft keeps only permanent grants from the exact installed version', async () => {
+  const { ThemeAccess, themeCodeVersion, permissionIdentity, permissionState, setPermission, carryDraftPermissions } =
+    require('../src/renderer/lib/theme-permissions');
+  const saved = { id: 'my-theme', revision: 3, effectSource: 'import "./a"', effectFiles: { 'a.ts': '1' } };
+  const draft = { ...saved, effectFiles: { 'a.ts': '2' } };
+  const identity = async (profile: typeof saved) => permissionIdentity('me', profile.id, await themeCodeVersion(profile));
+  const before = await identity(saved), after = await identity(draft);
+  const session = new ThemeAccess(before), stop = session.mount();
+  session.decide('navigate', true);
+  setPermission(before, 'desktop', true);
+  await carryDraftPermissions('me', saved, { ...draft, id: 'different' });
+  await carryDraftPermissions('me', { ...saved, effectFiles: {} }, draft);
+  assert.equal(permissionState(after, 'desktop'), 'off');
+  assert.equal(permissionState(before, 'desktop'), 'always');
+  await carryDraftPermissions('me', saved, draft);
+  stop();
+  assert.equal(permissionState(after, 'desktop'), 'always');
+  assert.equal(permissionState(after, 'navigate'), 'off');
+  setPermission(after, 'desktop', false);
+});
 
 test('one controller per native theme and window, including late layers and surface removal', () => {
   const { effectRuntime } = require('../src/renderer/lib/native-effect-runtime');

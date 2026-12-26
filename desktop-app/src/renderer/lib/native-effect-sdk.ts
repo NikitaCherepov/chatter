@@ -4,40 +4,25 @@ import { effectDestination } from './native-effect-targets';
 import type { EffectActions } from './native-effect-actions';
 import { localWidgetSpeechSource } from './native-widget-speech';
 import { createWidgetWorkspaceBridge, readRuntimeRequest } from './widget-workspace';
-
-type Access = 'navigate' | 'service';
-export type EffectPermission = { kind: Access; resolve: (allowed: boolean) => void };
+import type { ThemeAccess } from './theme-permissions';
 
 // The trusted renderer owns the account, conversation and storage key. Only the
 // WindowOverlay controller can connect. A layer cannot forward arbitrary IPC.
 export function connectEffectSdk(port: MessagePort, actions: EffectActions, themeId: string,
-  scene: { visible: boolean }, ask: (permission: EffectPermission | null) => void) {
+  scene: { visible: boolean }, access: ThemeAccess) {
   const ownsSession = captureDesktopRequestScope();
   const { inspection } = actions;
   let disposed = false, watching = false, wantsLevel = false, wantsResources = false;
   let stopLevel: (() => void) | undefined, stopResources: (() => void) | undefined;
-  // Never bundle permission to use account tools with permission to navigate.
-  const decisions = new Map<Access, Promise<boolean>>();
-  let prompt: EffectPermission | null = null;
   let granted = false;
-  function consent(kind: Access): Promise<boolean> {
-    const known = decisions.get(kind);
-    if (known) return known;
-    if (disposed || !ownsSession() || !scene.visible) return Promise.resolve(false);
-    if (prompt) return decisions.get(prompt.kind)!.then(() => consent(kind));
-    const decision = new Promise<boolean>(resolve => {
-      prompt = { kind, resolve(allowed) {
-        if (prompt?.kind !== kind) return;
-        prompt = null;
-        if (kind === 'service') granted = allowed;
-        ask(null);
-        refresh();
-        resolve(allowed);
-      } };
-      ask(prompt);
-    });
-    decisions.set(kind, decision);
-    return decision;
+  async function consent(kind: 'service' | 'navigate') {
+    if (disposed || !ownsSession() || !scene.visible) return false;
+    const allowed = await access.request(kind);
+    if (allowed && kind === 'service' && !disposed && !granted) {
+      granted = true;
+      refresh();
+    }
+    return allowed;
   }
   let previous = '';
   let previousSample: { messageId: number; level: number } | null = null;
@@ -168,7 +153,6 @@ export function connectEffectSdk(port: MessagePort, actions: EffectActions, them
       workspace.dispose();
       stopLevel?.();
       stopResources?.();
-      prompt?.resolve(false);
     },
   };
 }

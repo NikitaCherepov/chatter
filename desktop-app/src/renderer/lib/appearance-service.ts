@@ -7,6 +7,7 @@ import {
   parseAppearanceProfile,
   type AppearanceProfile,
 } from './appearance-schema';
+import { carryDraftPermissions } from './theme-permissions';
 import { validateAppearanceCode } from './appearance-validation';
 import { previewAppearance, queueShellReturnHint } from './appearance-runtime';
 import type { AppearanceWorkspace, LocalAppearanceSnapshot, LibraryUpdate } from '../../main/local-appearance';
@@ -200,10 +201,20 @@ export function useAppearance() {
   const baseId = (shellActive ? query.data?.workspace.baseId : state?.activeId) ?? null;
   const mutation = useMutation({
     // Saving from a preview or a bot proposal follows the same selection as the editor.
-    mutationFn: (command: AppearanceCommand) => updateAppearance(
-      command.action === 'save' && command.apply && !command.profile.shell && shellActive
-        ? { ...command, keepShell: true } : command,
-    ),
+    mutationFn: async ({ localDraftOf, ...command }: AppearanceCommand & { localDraftOf?: AppearanceProfile }) => {
+      const scope = JSON.stringify([api.API_BASE, user?.id]);
+      const snapshot = await updateAppearance(
+        command.action === 'save' && command.apply && !command.profile.shell && shellActive
+          ? { ...command, keepShell: true } : command,
+      );
+      if (user?.id && localDraftOf && command.action === 'save' && command.apply && !command.libraryUpdate) {
+        // Publish the new profile to the renderer only after its permissions are ready.
+        await carryDraftPermissions(scope, localDraftOf, command.profile).catch(() => {
+          // The save succeeded. If storage is unavailable, the new code will ask as usual.
+        });
+      }
+      return snapshot;
+    },
     onSuccess: (snapshot) => {
       client.setQueryData(key, snapshot);
     },

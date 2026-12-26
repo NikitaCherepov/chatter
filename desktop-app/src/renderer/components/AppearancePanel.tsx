@@ -4,7 +4,7 @@ import { arrivalParticles } from '../lib/theme-arrival';
 import { Loader } from './Loader';
 import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Icon } from './Icon';
-import { AnimatedCollapse } from './AnimatedDisclosure';
+import { LibrarySection } from './LibrarySection';
 import menuStyle from './TextContextMenu.module.scss';
 import { useTranslation } from 'react-i18next';
 import { localAppearance, useAppearance, useDraftTimes, useThemePackageSettings } from '../lib/appearance-service';
@@ -70,20 +70,6 @@ function selectedMotionPreset(motion: AppearanceMotion): MotionPreset | 'custom'
 }
 
 const STANDARD_SAMPLE = newAppearance();
-function LibrarySection({ title, badge, warning, initiallyOpen = false, children }: {
-  title: string; badge?: number; warning?: boolean; initiallyOpen?: boolean; children: ReactNode;
-}) {
-  const [open, setOpen] = useState(initiallyOpen);
-  const id = useId();
-  return <section className={s.disclosure}>
-    <button type="button" className={s.disclosureToggle} aria-expanded={open} aria-controls={id}
-      onClick={() => setOpen(value => !value)}>
-      {title}{!!badge && <span className={warning ? s.issueCount : s.count}>{badge}</span>}
-    </button>
-    <div id={id}><AnimatedCollapse open={open}>{children}</AnimatedCollapse></div>
-  </section>;
-}
-
 function PreviewIcon() {
   return (
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
@@ -462,10 +448,10 @@ export function AppearancePanel({ initialDraft, onShellPreview, shells = false, 
       id: saved.id, kind: shells ? 'shell' : 'appearance',
     }));
     if (profile.revision !== saved.revision) throw Error('appearance_conflict');
-    await saveProfile(profile, true);
+    await saveProfile(profile, true, saved);
   });
-  const saveProfile = async (profile: AppearanceProfile, apply: boolean) => {
-    await query.change({ action: 'save', profile, apply });
+  const saveProfile = async (profile: AppearanceProfile, apply: boolean, localDraftOf?: AppearanceProfile) => {
+    await query.change({ action: 'save', profile, apply, localDraftOf });
     finishAppearancePreview(profile);
     setDraft(null);
   };

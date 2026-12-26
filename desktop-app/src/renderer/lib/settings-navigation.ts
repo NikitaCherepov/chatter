@@ -32,6 +32,7 @@ export type SettingsSection =
   | 'agentSessions'
   | 'models'
   | 'themes'
+  | 'themePermissions'
   | 'shells'
   | 'widgets'
   | 'learning'
@@ -45,7 +46,7 @@ export const SETTINGS_GROUPS: { id: string; sections: SettingsSection[] }[] = [
     sections: ['autoConfirmation', 'macros', 'skills', 'runbooks', 'pc', 'browser', 'mcp', 'servers', 'sshkeys', 'mail', 'smart_home'],
   },
   { id: 'access', sections: ['data', 'billing'] },
-  { id: 'application', sections: ['app', 'themes', 'chatLayout', 'shells', 'widgets', 'admin', 'learning', 'about'] },
+  { id: 'application', sections: ['app', 'themes', 'themePermissions', 'chatLayout', 'shells', 'widgets', 'admin', 'learning', 'about'] },
 ];
 
 export function settingsSectionKey(section: SettingsSection): string {
@@ -108,7 +109,9 @@ export function searchSettings(
     if (!title || title === entry.key) continue;
     const sectionTitle = translate(settingsSectionKey(entry.section));
     const heading = normalizeSettingsSearch(title);
-    const help = entry.key === 'settings.sections.agentSessions' ? agentSessionsHelp(translate) : '';
+    const help = entry.key === 'settings.sections.agentSessions' ? agentSessionsHelp(translate)
+      : entry.key === 'settings.sections.themePermissions'
+        ? ['navigate', 'desktop', 'windows'].map(key => translate('themePermissions.' + key)).join(' ') : '';
     const corpus = normalizeSettingsSearch(
       [title, sectionTitle, help, ...(entry.relatedKeys ?? []).map(translate), ...(entry.relatedText ?? [])].join(' ')
     );

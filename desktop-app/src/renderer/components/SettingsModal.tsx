@@ -69,6 +69,7 @@ import { lazyView } from './LazyView';
 
 const ChatLayoutPanel = lazyView(() => import('./ChatLayoutPanel').then(m => m.ChatLayoutPanel));
 const WidgetsPanel = lazyView(() => import('./WidgetsPanel').then(m => m.WidgetsPanel));
+const ThemePermissions = lazyView(() => import('./ThemePermissions').then(m => m.ThemePermissions));
 const AppearancePanel = lazyView(() => import('./AppearancePanel').then(m => m.AppearancePanel));
 const GlobalMemorySettings = lazyView(() => import('./GlobalMemorySettings').then(m => m.GlobalMemorySettings));
 const IntuitionSettings = lazyView(() => import('./IntuitionSettings').then(m => m.IntuitionSettings));
@@ -108,6 +109,7 @@ const sectionPreloads: Partial<Record<Section, () => void>> = {
   chatLayout: ChatLayoutPanel.preload,
   widgets: WidgetsPanel.preload,
   themes: AppearancePanel.preload,
+  themePermissions: ThemePermissions.preload,
   shells: AppearancePanel.preload,
   memory: GlobalMemorySettings.preload,
   intuition: IntuitionSettings.preload,
@@ -2715,6 +2717,7 @@ export function SettingsModal({
               <ChatLayoutPanel layouts={chatLayouts} initialProfileId={layoutProfileId} onEdit={onEditLayout} />
             </div>
           )}
+          {section === 'themePermissions' && <ThemePermissions scope={appScope} />}
           {section === 'themes' && (
             <ThemesPanel>
               <section className={`${settingsRows.group} ${appLayout.colorMode}`}>
