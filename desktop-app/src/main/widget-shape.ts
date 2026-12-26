@@ -5,6 +5,11 @@ export const WIDGET_PRESETS = [
   { id: 'compact', shape: 'vertical', width: 180, height: 120 },
   { id: 'full', shape: 'auto', width: 320, height: 240 },
 ] as const;
+// A workspace pane is a preview context, never a saved card shape.
+export const WIDGET_PREVIEW_PRESETS = [
+  ...WIDGET_PRESETS,
+  { id: 'workspace', shape: 'auto', width: 960, height: 640 },
+] as const;
 export const WIDGET_SHAPES = WIDGET_PRESETS.map(item => item.shape);
 export type WidgetShape = typeof WIDGET_PRESETS[number]['shape'] | 'square';
 export const WIDGET_MIN_SIZE = { width: 64, height: 40 } as const;

@@ -2,10 +2,19 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
-const { availablePlacements, closeMainPane, dockPane, panes, readWindowLayout, removePane, replaceNode, windowAreas, withMainPane } = require('../src/renderer/lib/chat-windows.ts');
+const { widgetWindowHit, availablePlacements, closeMainPane, dockPane, panes, readWindowLayout, removePane, replaceNode, windowAreas, withMainPane } = require('../src/renderer/lib/chat-windows.ts');
 const { recentChats } = require('../src/renderer/lib/chat-list-order.ts');
 const { TOOL_CATALOG } = require('../src/main/tool-surfaces-types.ts');
 const { parseSavedWorkspace, persistentWindows, widgetGeometry } = require('../src/renderer/lib/chat-workspace.ts');
+
+test('floating widgets dock at the rim and in explicit vacancies, leaving the interior free', () => {
+  const box = { left: 620, top: 100, right: 820, bottom: 600 };
+  const hit = (x: number, target = 'workspace', edge = 'right') => widgetWindowHit({ x, y: 200 }, { target, edge }, box);
+  assert.ok(hit(812));
+  assert.ok(!hit(720) && !hit(821));
+  assert.ok(!hit(720, 'main', 'fill'));
+  assert.ok(hit(720, 'empty', 'fill') && hit(720, 'space', 'fill'));
+});
 
 test('named workspaces retain widget panes without stale tab IDs or widget contents', () => {
   const tree = dockPane('main', 'widget:clock-1', 'workspace', 'top-right');

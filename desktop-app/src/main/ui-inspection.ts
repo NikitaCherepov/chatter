@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { capturePreviewFrame } from './preview-capture';
-import { WIDGET_PRESETS } from './widget-shape';
+import { WIDGET_PREVIEW_PRESETS } from './widget-shape';
 import { typeHumanText } from './cursor-input';
 import type { WebContents } from 'electron';
 import { inspectPreviewDom, previewDomTarget } from './ui-inspection-dom';
@@ -18,7 +18,7 @@ type Entry = { owner: WebContents; scope: string; id: string; projectId: string;
 const WORLD = 998;
 export const UI_INSPECTION_TTL = 180_000;
 export function inspectionSize(raw: any, fallback = { width: 1100, height: 760 }) {
-  const preset = raw.preset === undefined ? undefined : WIDGET_PRESETS.find(item => item.id === raw.preset);
+  const preset = raw.preset === undefined ? undefined : WIDGET_PREVIEW_PRESETS.find(item => item.id === raw.preset);
   if (raw.preset !== undefined && !preset) throw Error('ui_invalid_preset');
   const width = raw.width ?? preset?.width ?? fallback.width, height = raw.height ?? preset?.height ?? fallback.height;
   if (!Number.isInteger(width) || !Number.isInteger(height) || width < 48 || height < 32 || width > 2048 || height > 2048)

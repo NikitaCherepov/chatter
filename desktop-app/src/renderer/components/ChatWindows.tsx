@@ -9,14 +9,31 @@ import { createPaneHost, PaneSlot } from './PaneSlot';
 import { DetachedWindow } from './DetachedWindow';
 import { createWidgetMotion } from '../lib/widget-motion';
 import { useTranslation } from 'react-i18next';
-import { clampRatio, dockPane, isWidgetPane, panes, removePane, replaceNode, swapPanes, windowAreas, type DockTarget, type SnapZone, type PaneId, type Placement, type WindowChoice, type WindowLayout } from '../lib/chat-windows';
+import { clampRatio, dockPane, isWidgetPane, widgetWindowHit, panes, removePane, replaceNode, swapPanes, windowAreas, type DockTarget, type SnapZone, type PaneId, type Placement, type WindowChoice, type WindowLayout } from '../lib/chat-windows';
 import { WindowChoices, WindowGrip, WindowMenuButton, WindowPicker } from './ChatWindowPicker';
 import { PopoverSurface } from './PopoverSurface';
 import { Icon } from './Icon';
 import s from './ChatWindows.module.scss';
 
 type Dock = (id: PaneId, placement: Placement) => void;
-const SharedDrag = createContext(false);
+type SpatialPreview = { id: PaneId; placement?: Placement };
+const SharedDrag = createContext<((preview?: SpatialPreview) => void) | null>(null);
+const WindowPreview = createContext<SpatialPreview | undefined>(undefined);
+
+// The spatial runtime owns pointer capture across displays. Use the same
+// registered Drop nodes as dnd-kit, without starting a second pointer sensor.
+export function useWindowDrops() {
+  const { droppableContainers } = useDndContext();
+  const preview = useContext(SharedDrag);
+  const measure = () => droppableContainers.getEnabled().flatMap(({ data, node }) => {
+    const zone = data.current;
+    if (!node.current || !zone || (zone.paneId !== 'workspace' && zone.edge !== 'fill') || zone.edge === 'center') return [];
+    const rect = node.current.getBoundingClientRect();
+    const placement: Placement = { target: zone.paneId, edge: zone.edge };
+    return rect.width && rect.height ? [{ placement, rect }] : [];
+  });
+  return { preview, measure };
+}
 
 const detachLabel = (id: PaneId) => isWidgetPane(id) ? 'widgets.moveToDesktop' : 'widget.external';
 
@@ -65,6 +82,13 @@ const collisions: CollisionDetection = args => {
   if (!args.pointerCoordinates) return closestCenter(canvas);
   const hits = pointerWithin(canvas);
   const workspace = hits.find(hit => hit.data?.droppableContainer.data.current?.paneId === 'workspace');
+  if (item?.floating && widget) {
+    return hits.filter(hit => {
+      const zone = hit.data?.droppableContainer.data.current;
+      const rect = args.droppableRects.get(hit.id);
+      return zone && rect && widgetWindowHit(args.pointerCoordinates!, { target: zone.paneId, edge: zone.edge }, rect);
+    });
+  }
   if (item?.floating || widget) {
     return workspace ? [workspace] : hits.filter(hit => hit.data?.droppableContainer.data.current?.edge === 'fill');
   }
@@ -86,7 +110,9 @@ export function ChatWindowDrag({ dock, addWindow, children }: {
   const tracking = useRef<AbortController>(undefined);
   const stopTracking = () => tracking.current?.abort();
   useLayoutEffect(() => stopTracking, []);
-  return <SharedDrag.Provider value={true}>
+  const [preview, setPreview] = useState<SpatialPreview>();
+  return <SharedDrag.Provider value={setPreview}>
+    <WindowPreview.Provider value={preview}>
     <DndContext sensors={sensors} collisionDetection={collisions}
       onDragStart={({ active, activatorEvent }) => {
         stopTracking();
@@ -116,6 +142,7 @@ export function ChatWindowDrag({ dock, addWindow, children }: {
       }}>
       {children}
     </DndContext>
+    </WindowPreview.Provider>
   </SharedDrag.Provider>;
 }
 
@@ -175,6 +202,7 @@ function DockPreview({ tree, mainId, frame }: {
 }) {
   const { t } = useTranslation();
   const { active, over } = useDndContext();
+  const spatial = useContext(WindowPreview);
   const [outside, setOutside] = useState(false);
   useDndMonitor({
     onDragMove(event) {
@@ -189,9 +217,9 @@ function DockPreview({ tree, mainId, frame }: {
   const target = over?.data.current;
   // Only preview the geometry. A new chat gets its real ID after a successful drop.
   const choice = source?.choice === 'new' ? -1 : source?.choice;
-  const item = choice ?? source?.paneId ?? source?.chatId;
+  const item = spatial?.id ?? choice ?? source?.paneId ?? source?.chatId;
   const id = typeof item === 'number' && (!mainId || item === mainId) ? 'main' : item;
-  const edge = target?.edge, pane = target?.paneId;
+  const edge = spatial?.placement?.edge ?? target?.edge, pane = spatial?.placement?.target ?? target?.paneId;
   const preview = useMemo(() => {
     const node = frame.current;
     if (!node || !id || !edge || edge === 'center' || pane === id) return;

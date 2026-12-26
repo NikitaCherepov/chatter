@@ -14,7 +14,7 @@ export const inspectUiTool: Tool = {
       text: { type: 'string', maxLength: 10000 },
       key: { type: 'string', enum: ['Enter', 'Space', 'Tab', 'Escape', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'Backspace'] },
       direction: { type: 'string', enum: ['up', 'down'] }, amount: { type: 'integer', minimum: 1, maximum: 4000 },
-      preset: { type: 'string', enum: ['mini', 'strip', 'compact', 'full'], description: 'Widget size on open/resize; shell defaults to 1100x760.' },
+      preset: { type: 'string', enum: ['mini', 'strip', 'compact', 'full', 'workspace'], description: 'Widget open/resize. Choose the relevant card size or workspace (960x640, docked pane). Override width and height in CSS pixels. Resizing by dimensions alone keeps the pane or card context. Shell defaults to 1100x760.' },
       width: { type: 'integer', minimum: 48, maximum: 2048 }, height: { type: 'integer', minimum: 32, maximum: 2048 },
       dark: { type: 'boolean', description: 'On open; defaults to the current app theme.' },
       screenshot: { type: 'boolean', description: 'Default true; false returns DOM and diagnostics without pixels.' },

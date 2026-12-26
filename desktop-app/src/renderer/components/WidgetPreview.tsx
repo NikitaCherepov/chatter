@@ -7,12 +7,12 @@ import { localWidgetSpeechSource } from '../lib/native-widget-speech';
 import { widgetPalette, widgetShellState } from '../lib/widget-shell-state';
 import { THEME_CHANGE_EVENT } from '../lib/theme';
 import { getWidgetPreview, openWidgetPreview, readWidgetPreview, subscribeWidgetPreview, widgetApplied, type WidgetPreviewTarget } from '../lib/widget-preview';
-import { WIDGET_PRESETS, DEFAULT_WIDGET_SIZE } from '../../main/widget-shape';
+import { WIDGET_PREVIEW_PRESETS, WIDGET_MIN_SIZE, DEFAULT_WIDGET_SIZE } from '../../main/widget-shape';
 import type { WidgetDraftPreview } from '../../main/widgets';
 import { Button } from './UiPrimitives';
 import s from './WidgetPreview.module.scss';
 
-const sizes = WIDGET_PRESETS;
+const sizes = WIDGET_PREVIEW_PRESETS;
 export function WidgetPreviewController() {
   const target = useSyncExternalStore(subscribeWidgetPreview, getWidgetPreview);
   const widgets = useWidgets(false);
@@ -37,7 +37,11 @@ function WidgetPreview({ target }: { target: WidgetPreviewTarget }) {
   const [size, setSize] = useState({ width: DEFAULT_WIDGET_SIZE.width as number, height: DEFAULT_WIDGET_SIZE.height as number });
   const [palette, setPalette] = useState<Record<string, string>>({});
   const selected = sizes.find(item => item.id === preset) ?? DEFAULT_WIDGET_SIZE;
-  const placement = 'floating' as const;
+  const placement = preset === 'workspace' ? 'workspace' as const : 'floating' as const;
+  const shape = size.width === selected.width && size.height === selected.height ? selected.shape : 'auto';
+  const resize = (width: number, height: number) => {
+    if (frame.current) Object.assign(frame.current.style, { width: width + 'px', height: height + 'px' });
+  };
   useLayoutEffect(() => { dialog.current?.showModal(); }, []);
   useEffect(() => {
     let current = true, sequence = 0;
@@ -75,7 +79,7 @@ function WidgetPreview({ target }: { target: WidgetPreviewTarget }) {
     read(); window.addEventListener(THEME_CHANGE_EVENT, read);
     return () => window.removeEventListener(THEME_CHANGE_EVENT, read);
   }, []);
-  const instance = useMemo(() => ({ id: 'preview-' + session, projectId: target.projectId, placement, sizing: 'fixed' as const, shape: selected.shape }), [session, target.projectId, selected.shape]);
+  const instance = useMemo(() => ({ id: 'preview-' + session, projectId: target.projectId, placement, sizing: 'fixed' as const, shape }), [session, target.projectId, placement, shape]);
   const state = useMemo(() => widgetShellState(target.scope, instance, size, palette, bridge?.state), [target.scope, instance, size, palette, bridge?.state]);
   const widget = useMemo(() => ({ scope: target.scope, instanceId: instance.id, preview: true as const, onFailure: setFailure }),
     [target.scope, instance.id]);
@@ -83,21 +87,32 @@ function WidgetPreview({ target }: { target: WidgetPreviewTarget }) {
     if (!draft || loading || error || failure || busy) return;
     setBusy(true); setError('');
     try {
-      await widgets.command('apply', { projectId: target.projectId, version: draft.version, initialLayout: { ...size, shape: size.width === selected.width && size.height === selected.height ? selected.shape : 'auto' } });
+      await widgets.command('apply', { projectId: target.projectId, version: draft.version, initialLayout: placement === 'workspace' ? undefined : { ...size, shape } });
       widgetApplied(target); openWidgetPreview(null);
     } catch (e: any) { setError(e.message); }
     finally { setBusy(false); }
   }
-  return <dialog ref={dialog} className={s.dialog} data-native-overlay aria-label={t('widgets.preview.title')}
+  return <dialog ref={dialog} className={s.dialog} data-placement={placement} data-native-overlay aria-label={t('widgets.preview.title')}
     onCancel={event => { event.preventDefault(); if (!busy) openWidgetPreview(null); }}>
     <header className={s.header}><div><h2>{draft?.profile.name ?? t('widgets.preview.title')}</h2><p>{t('widgets.preview.help')}</p></div>
       <Button aria-label={t('common.close')} onClick={() => openWidgetPreview(null)} disabled={busy}>×</Button></header>
     <div className={s.toolbar} role="group" aria-label={t('widgets.preview.sizes')}>
       {sizes.map(item => <Button key={item.id} aria-pressed={preset === item.id} onClick={() => {
         setPreset(item.id);
-        if (frame.current) { frame.current.style.width = item.width + 'px'; frame.current.style.height = item.height + 'px'; }
-      }}>{t('widgets.preview.' + item.id)}</Button>)}
-      <span>{size.width} × {size.height}</span>
+        resize(item.width, item.height);
+      }}>{t(item.id === 'workspace' ? 'workspace.inPane' : 'widgets.preview.' + item.id)}</Button>)}
+      <div className={s.dimensions}>
+        {(['width', 'height'] as const).map(axis => <label key={axis}>
+          {axis === 'width' ? 'W' : 'H'}
+          <input key={size[axis]} type="number" min={WIDGET_MIN_SIZE[axis]} max={2048} defaultValue={size[axis]}
+            onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); }}
+            onBlur={({ currentTarget: field }) => {
+              if (!field.value || !field.validity.valid) { field.value = String(size[axis]); return; }
+              const next = { ...size, [axis]: field.valueAsNumber };
+              resize(next.width, next.height);
+            }} />
+        </label>)}
+      </div>
     </div>
     <div className={s.stage}><div ref={frame} className={s.frame} style={{ width: DEFAULT_WIDGET_SIZE.width, height: DEFAULT_WIDGET_SIZE.height }}>
       {draft && !failure && <WidgetPreviewContent key={draft.version} widget={widget} profile={draft.profile}

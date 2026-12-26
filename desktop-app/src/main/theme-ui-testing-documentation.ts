@@ -37,7 +37,13 @@ Inspection cannot run account tools or expose draft tools to a chat.
    inspect_ui({action:"scroll",session_id:"...",snapshot_id:"...",ref:"e8",direction:"down",amount:300})
 5. Test responsive layouts without restarting the component:
    inspect_ui({action:"resize",session_id:"...",preset:"mini"})
-   Then strip, compact and full for widgets; use width/height for shell viewports.
+   Choose only the sizes relevant to the task. Card presets are mini, strip, compact and full.
+   A resizable pane uses preset:"workspace" (960 × 640) and layout.placement === "workspace".
+   inspect_ui({action:"open",surface:"widget",id:"my-widget",preset:"workspace",width:1280,height:800})
+   inspect_ui({action:"resize",session_id:"...",width:460,height:720})
+   Width/height alone preserve the current pane or card context. Use preset:"full" to switch back to a floating card.
+   The dimensions describe the content viewport in CSS pixels. The surrounding window controls are outside the preview.
+   Use width/height for shell viewports.
    Shells default to 1100x760. Custom sizes: width 48..2048, height 32..2048 CSS pixels.
    Inspect narrow AND wide layouts; check primary controls, menus, forms and scrolling.
 6. close the session when done. After source edits, close and reopen: sessions reject

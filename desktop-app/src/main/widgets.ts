@@ -509,6 +509,8 @@ export class WidgetStore {
       path.join(this.directory, 'WIDGETS.md'),
       `# Chatter widgets
 
+Before creating a widget, ask the user how they want to use it and wait for their answer unless they have already specified the intended use or explicitly left the choice to you. Ask one short question in their language. Offer relevant options in everyday terms, such as a playful desktop object, a compact Chatter card, or a full workspace pane. Allow a combination or another idea. Leave SDK details and pixel sizes to the implementation.
+
 Create the project in .drafts/<id>. Every card uses TSX and the same @chatter/ui definition. Set shell.language to "tsx" and shell.entry to "App.tsx". Import defineWidget from @chatter/ui and export the call directly with both controller and view. A plain component export, an HTML entry or a card combined with effects.tsx fails validation. To repair an existing project, edit its draft, preview the result and let the user apply it. The saved source and instance layouts remain on disk.
 
 Chatter handles placement, size, dragging and removal. Widget code handles content, navigation and any expand/collapse action inside that content. Chatter scopes styles to the card. Widget code runs as trusted local application code.
@@ -567,6 +569,16 @@ App.tsx
 ${builtinWidgets[0].source.trimEnd()}
 \`\`\`
 
+## Choose the intended experience
+
+Start with the user's goal. These are design directions, not required variants or new manifest flags. One defineWidget entry and controller can serve all placements.
+
+- A playful or spatial object can draw freely with the overlay SDK. An overlay-only project needs no card or mini layouts. Check its motion and interactions on the intended surface.
+- An everyday Chatter card can use the native components below. Design for the requested job and the sizes where it will be used. For a header or composer, choose one useful reading or action that fits.
+- A workspace tool such as a notebook or dashboard can prioritize a resizable pane or a large screen. Use the extra room for lists, editing and details. In a narrow slot a concise summary or a cue to open the workspace can suffice. A full editor in miniature is unnecessary.
+
+Chatter handles docking. The user can drag a card to a workspace edge or corner, choose Move to workspace in its menu, or expand the pane. useWidget()?.layout.placement is "workspace" in a pane. Use actual width and height to decide what fits, including in a narrow split. Keep ongoing work in controller().
+
 ## Layout and controls
 
 To match Chatter's design, use the shared controls below and the theme variables supplied by the host. Custom CSS can use var(--bg-primary), var(--text-primary), var(--accent) and font:var(--font-ui). See [the complete variable list and CSS example](docs/ui-components.md#theme-variables) for supported names and their purpose. These values follow Chatter's current light or dark theme.
@@ -575,7 +587,7 @@ To match Chatter's design, use the shared controls below and the theme variables
 - Use Select for choice lists, Button for actions, Toggle for confirmed binary state, and WidgetSlider for ranges. Label controls, including when a short layout hides a visible label. Native controls use the app's typography, colors and focus styles automatically. Share these components across placements and use widget CSS only for project-specific presentation.
 Chatter owns the rectangle. The widget fills the available width and height and adapts its contents with responsive CSS. The host never resizes a widget to match its rendered contents. There is no mandatory full/mini renderer, no need to ask the host for a format, and no need to make separate apps for the four sizes.
 
-The same four host presets are used in settings, window menus and preview:
+Card presets in settings, window menus and preview are optional reference sizes:
 
 | Size | Starting rectangle | Design guidance |
 | --- | --- | --- |
@@ -584,7 +596,7 @@ The same four host presets are used in settings, window menus and preview:
 | Compact | 180 × 120 px | Small card with the primary reading and a useful control group. |
 | Full | 320 × 240 px initially | Full card with details and navigation. The user can enlarge it freely; there is no widget-specific maximum. |
 
-These are starting rectangles and approximate design targets, not exact CSS breakpoints. Users can stretch widgets and the available screen or dock can constrain the rectangle. Support intermediate sizes, including a wide shallow 196 × 64 slot. Judge space by both width and height. Keep essential actions available as labels and secondary details are reduced.
+These are starting rectangles and approximate design targets, not exact CSS breakpoints. Users can stretch widgets and the available screen or dock can constrain the rectangle. For a header card, consider intermediate sizes such as a wide shallow 196 × 64 slot. Judge space by both width and height. Keep essential actions available as labels and secondary details are reduced.
 
 Use flex/grid and responsive container queries to rearrange the same components. Widget CSS media queries are scoped to the widget viewport; the named widgetViewport size container is also available. For example:
 
@@ -605,7 +617,7 @@ Use flex/grid and responsive container queries to rearrange the same components.
 - useWidget()?.layout.width and height are read-only actual geometry when JS needs it. Render responsively from those values or CSS queries. Old shape/placement fields remain compatibility metadata, not separate renderers you must implement.
 - Do not derive a desired outer size from content or send geometry requests. Legacy widget.json defaultSize/sizing do not control the host rectangle; new widgets start with Chatter's full preset. The SDK reports fixed sizing.
 - Fill the assigned rectangle. A long list/body gets its own flexible scroll region; it must not grow or shrink the host. WidgetSurface supplies native styling and simple layout helpers; custom content still needs responsive CSS.
-- The same entry and SDK work inside Chatter and in an external widget window. Users choose placement and size. Do not branch into a different data implementation for an external window.
+- The same entry and SDK work inside Chatter and on the desktop. Users choose placement and size. Do not branch into a different data implementation for an external window.
 - When undocked, the card expands to its floating size. The view adapts to it. Keep in-flight tool requests and current values in controller(). Use useThemeStorage for durable values and await meta.flush() when an action must finish saving before closing.
 
 ## Interaction and overflow
@@ -630,14 +642,14 @@ Call suggest_widget({id}) after creating or updating a draft. Use checkOnly:true
 
 To inspect the rendered draft yourself, call suggest_widget({id, screenshots:"all"}). Use screenshots:"mini", "strip", "compact" or "full" for one size. Chatter renders a separate hidden instance using the actual DOM widget renderer, current theme and shared SDK; it captures the whole widget viewport. The user's window, zoom, manual preview and installed preferences are untouched. No terminal, localhost server or custom script is needed. Vision-capable models receive the images directly; their tool schema has no question parameter. For non-vision models, question specifies the task for the configured vision helper. wait_ms (0–5000, default 800) allows time for data/animations; a snapshot may still show loading. Build/runtime errors and cancellation return diagnostics. A screenshots request only inspects the draft: it never sends a proposal, even when checkOnly is omitted or false, and never applies it. Real SDK requests use the same workspace controllers and permissions as visible widgets. After checking, call suggest_widget({id}) to offer the draft to the user.
 
-Keep the useful content and primary action available at the four example sizes and at wide shallow sizes. Use the same entry and SDK components for the preview and installed widget. Preview preferences are isolated from installed instance preferences. Normal tool permissions and confirmations still apply to real actions in the preview.
+Inspect sizes relevant to the request. The four examples are optional checks. Use the same entry and SDK components for the preview and installed widget. Preview preferences are isolated from installed instance preferences. Normal tool permissions and confirmations still apply to real actions in the preview.
 
 ## SDK and files
 
 Read [the component reference](docs/ui-components.md) and the generated chatter-ui.d.ts for the shared controls. In view(), read layout with useWidget() and individual workspace values with useChatterState({select:s=>s.dark}). Keep useConversation() in the component showing the conversation. For long file lists, logs or custom feeds use VirtualList from @chatter/ui with items, getKey and renderItem. For chat history, pass its result to <MessageList conversation={chat} Message={Message}/> from @chatter/ui. Message receives {id,message}. The list loads on demand and virtualizes distant rows by default.
 The shared chat and settings controllers use the app's normal permissions, scope checks and action guards. A widget can display useNotifications() and useConfirmations() data while Chatter handles its native notification and approval UI.
 
-Before offering a complex widget, test its actual draft with inspect_ui: open surface:"widget", inspect the screenshot and element refs, click controls, fill fields, scroll and resize through mini/strip/compact/full. Continue in the same session; use fresh snapshot_id/refs after every action, then close. After editing source, reopen. See docs/testing-ui.md for complete examples, sample data and limits. Compilation alone does not verify interaction or appearance. Tests do not apply the widget.
+Before offering a complex widget, test its actual draft with inspect_ui: open surface:"widget", inspect the screenshot and element refs, click controls, fill fields and scroll as appropriate. For a pane, try inspect_ui({action:"open",surface:"widget",id:"my-widget",preset:"workspace"}) (960 × 640), then inspect_ui({action:"resize",session_id:"...",width:480,height:720}) to check a split. Width and height can also override a preset on open. Pick mini, strip, compact or full to return to a card. Continue in the same session; use fresh snapshot_id/refs after every action, then close. After editing source, reopen. See docs/testing-ui.md for complete examples, sample data and limits. Compilation alone does not verify interaction or appearance. Tests do not apply the widget.
 
 Additional browser libraries use the same host preparation as shells. See docs/packages.md. get_widget_docs returns packages.builtins and packages.downloadsAllowed. The global download switch is in Settings > Shells.
 

@@ -8,7 +8,7 @@ import { ThemeStorage } from './theme-storage';
 import { InteractiveSample } from './interactive-sample';
 import { cloneThemeStorageValue } from './theme-storage-types';
 import type { InspectionSurface } from './ui-inspection';
-import { WIDGET_PRESETS } from './widget-shape';
+import { WIDGET_PRESETS, WIDGET_PREVIEW_PRESETS } from './widget-shape';
 import { compileEffect, EFFECT_SCHEME, effectDocument } from './native-effect-frame';
 import { widgetEffectProfile } from './widget-effects';
 import { WidgetStore } from './widgets';
@@ -16,7 +16,7 @@ import type { AppearanceBridgeRequest, AppearanceShellState } from './appearance
 
 export type WidgetCaptureEffectRequest = { method: 'widget-effect'; action: string; url?: unknown };
 export type WidgetCaptureState = {
-  id: string; scope: string; version: string; sequence: number; preset: Omit<typeof WIDGET_PRESETS[number], 'width' | 'height'> & { width: number; height: number };
+  id: string; scope: string; version: string; sequence: number; preset: Omit<typeof WIDGET_PREVIEW_PRESETS[number], 'width' | 'height'> & { width: number; height: number };
   profile: ReturnType<WidgetStore['preview']>['profile'];
   state: AppearanceShellState;
 };
@@ -126,7 +126,10 @@ export class WidgetCaptures {
   async capture(owner: WebContents, input: { id: string; scope: string; projectId: string; version: string; screenshots: string; waitMs: number; state: AppearanceShellState; sample?: boolean; installedOnly?: boolean }, inspect?: (surface: InspectionSurface) => Promise<void>) {
     if (this.jobs.size) throw Error('widget_capture_busy');
     if (!/^[a-f0-9-]{36}$/.test(input.id)) throw Error('widget_capture_invalid');
-    const presets = input.screenshots === 'all' ? [...WIDGET_PRESETS] : WIDGET_PRESETS.filter(item => item.id === input.screenshots);
+    const layout = inspect && input.state.widget?.layout;
+    const presets = layout
+      ? WIDGET_PREVIEW_PRESETS.filter(p => p.id === input.screenshots).map(p => ({ ...p, width: layout.width, height: layout.height }))
+      : WIDGET_PRESETS.filter(p => input.screenshots === 'all' || p.id === input.screenshots);
     if (!presets.length || !Number.isInteger(input.waitMs) || input.waitMs < 0 || input.waitMs > 5000) throw Error('widget_capture_invalid');
     const store = this.options.store(owner), draft = store.preview(input.projectId, input.installedOnly);
     if (draft.version !== input.version) throw Error('widget_draft_changed');
@@ -184,8 +187,9 @@ export class WidgetCaptures {
             close: () => {},
             resize: async (width, height, presetId) => {
               const nextReady = new Promise((resolve, reject) => { job.ready = { resolve, reject }; });
-              const shape = WIDGET_PRESETS.find(item => item.id === presetId)?.shape ?? 'auto';
-              job.state = { ...job.state, sequence: job.state.sequence + 1, preset: { ...job.state.preset, width, height, shape } };
+              // A width/height-only resize keeps the current host context.
+              const preset = WIDGET_PREVIEW_PRESETS.find(item => item.id === presetId) ?? job.state.preset;
+              job.state = { ...job.state, sequence: job.state.sequence + 1, preset: { ...preset, width, height } };
               window.setContentSize(width, height); window.webContents.send('widgets:capture-state');
               await wait(nextReady);
             },

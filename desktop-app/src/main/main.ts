@@ -29,7 +29,7 @@ import { compileEffect, EFFECT_SCHEME, effectDocument } from './native-effect-fr
 import { WidgetStore, widgetStorageId, type WidgetInstance } from './widgets';
 import { createWidgetTrayIcon } from './widget-tray-icon';
 import { widgetPlacementOptions } from './widget-placements';
-import { WIDGET_PRESETS, WIDGET_SHAPES, normalizeWidgetShape, widgetPreset, type WidgetShape } from './widget-shape';
+import { WIDGET_PREVIEW_PRESETS, DEFAULT_WIDGET_SIZE, WIDGET_SHAPES, normalizeWidgetShape, widgetPreset, type WidgetShape } from './widget-shape';
 import {ThemeToolHosts} from './theme-tool-hosts';
 import {TOOL_CATALOG} from './tool-surfaces-types';
 import { app, BrowserWindow, MessageChannelMain, clipboard, desktopCapturer, dialog, ipcMain, Menu, Notification, powerMonitor, protocol, screen, session, shell, Tray, type OpenDialogOptions } from 'electron';
@@ -442,7 +442,7 @@ const uiInspections = new UiInspections(async (owner, scope, input, signal) => {
   const versionOf = () => createHash('sha256').update(JSON.stringify(store.readDraft(input.id))).digest('hex');
   const version = versionOf();
   const current = () => { try { return versionOf() === version; } catch { return false; } };
-  const preset = WIDGET_PRESETS.find(item => item.id === input.preset) ?? WIDGET_PRESETS[3];
+  const preset = WIDGET_PREVIEW_PRESETS.find(item => item.id === input.preset) ?? DEFAULT_WIDGET_SIZE;
   const size = inspectionSize(input, widget ? preset : { width: 1100, height: 760 });
   const state = { ...thumbnailDemoState(profile, mode), canSend: true };
   if (widget) {
@@ -451,7 +451,7 @@ const uiInspections = new UiInspections(async (owner, scope, input, signal) => {
     if (!palette || typeof palette !== 'object' || Object.keys(palette).length > 512
       || Object.entries(palette).some(([key, value]) => !/^--[a-zA-Z0-9_-]+$/.test(key) || typeof value !== 'string' || value.length > 2000)) throw Error('ui_invalid_palette');
     state.widget = { instanceId: 'inspect-' + input.request_id, projectId: profile.id,
-      layout: { placement: 'floating', ...size, shape: preset.shape, sizing: 'fixed' }, palette };
+      layout: { placement: preset.id === 'workspace' ? 'workspace' : 'floating', ...size, shape: preset.shape, sizing: 'fixed' }, palette };
     const draft = widgetStore(owner).preview(input.id);
     if (signal.aborted) throw Error('ui_cancelled');
     const cancel = () => widgetCaptures.cancel(owner, input.request_id);
@@ -459,7 +459,6 @@ const uiInspections = new UiInspections(async (owner, scope, input, signal) => {
     try {
       const view = await widgetCaptures.openInspection(owner, { id: input.request_id, scope, projectId: input.id, version: draft.version,
         screenshots: preset.id, waitMs: 0, state });
-      try { await view.resize(size.width, size.height, preset.id); } catch (error) { await view.close(); throw error; }
       return { view, ...size, version, current };
     } finally { signal.removeEventListener('abort', cancel); }
   }

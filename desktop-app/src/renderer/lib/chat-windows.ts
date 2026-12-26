@@ -18,6 +18,21 @@ export type SnapZone = Edge | `${'top' | 'bottom'}-${'left' | 'right'}`;
 export type DockTarget = PaneId | 'space' | 'workspace';
 export type WindowChoice = PanelId | number | 'new';
 export type Placement = { target: DockTarget; edge: SnapZone | 'fill' };
+// Floating cards can rest near the perimeter. Only the outer strip of a
+// split target grabs them. Explicit vacancies accept the whole rectangle.
+export function widgetWindowHit(point: { x: number; y: number }, { target, edge }: Placement,
+  rect: Pick<DOMRect, 'left' | 'right' | 'top' | 'bottom'>) {
+  const { x, y } = point;
+  if (x < rect.left || x >= rect.right || y < rect.top || y >= rect.bottom) return false;
+  if (edge === 'fill') return target === 'empty' || target === 'space';
+  if (target !== 'workspace') return false;
+  const depth = 36;
+  return (edge.includes('left') && x - rect.left <= depth)
+    || (edge.includes('right') && rect.right - x <= depth)
+    || (edge.includes('top') && y - rect.top <= depth)
+    || (edge.includes('bottom') && rect.bottom - y <= depth);
+}
+
 // A quarter can leave two separate spaces. Only 'empty' renders a picker.
 export type WindowLayout = PaneId | 'space' | Split;
 export type Split = { axis: 'x' | 'y'; ratio: number; first: WindowLayout; second: WindowLayout };

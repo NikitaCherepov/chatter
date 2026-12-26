@@ -20,7 +20,7 @@ export function WidgetCaptureApp() {
     return () => { live = false; close(); stopProgress(); };
   }, []);
   const state = useMemo(() => capture && ({ ...capture.state, widget: { ...capture.state.widget!,
-    layout: { placement: 'floating' as const, width: capture.preset.width, height: capture.preset.height, shape: capture.preset.shape, sizing: 'fixed' as const },
+    layout: { placement: capture.preset.id === 'workspace' ? 'workspace' as const : 'floating' as const, width: capture.preset.width, height: capture.preset.height, shape: capture.preset.shape, sizing: 'fixed' as const },
   } }), [capture]);
   const bridge = useMemo<WidgetWorkspace | undefined>(() => state && ({ state,
     onAction: action => { void window.electronAPI.widgetCaptureAction(action); },

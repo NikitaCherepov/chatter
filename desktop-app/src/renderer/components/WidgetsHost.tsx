@@ -47,9 +47,9 @@ import {
   type DragEndEvent,
 } from "@dnd-kit/core";
 import { useTranslation } from "react-i18next";
-import { DragMonitor, dragPointer, outsideDrop } from "./ChatWindows";
+import { DragMonitor, dragPointer, outsideDrop, useWindowDrops } from "./ChatWindows";
 import { WindowChoices } from "./ChatWindowPicker";
-import { isWidgetPane, widgetPaneId } from "../lib/chat-windows";
+import { isWidgetPane, widgetPaneId, widgetWindowHit, type Placement } from "../lib/chat-windows";
 import { EmbeddedWidget } from "./EmbeddedWidget";
 import { useWidgets } from "../lib/widgets";
 import { useAuth } from "../lib/auth";
@@ -94,6 +94,7 @@ function WidgetsHostContent({ loadWidgets }: { loadWidgets: boolean }) {
   const widgets = useWidgets(loadWidgets);
   const workspace = React.useContext(WindowChoices)!;
   const themeSlots = useThemeWidgetSlots();
+  const windowDrops = useWindowDrops();
   const inPane = (id: string) => workspace.openIds.includes(widgetPaneId(id));
   const { user } = useAuth();
   const { t } = useTranslation();
@@ -223,7 +224,14 @@ function WidgetsHostContent({ loadWidgets }: { loadWidgets: boolean }) {
             host={inPane(instance.id) ? widget?.host : undefined}
             themeSlot={slot && !slot.closed ? slot.document.body : undefined}
             pane={inPane(instance.id)}
-            onDock={() => workspace.dockTool(widgetPaneId(instance.id))}
+            windowDrops={windowDrops}
+            onDock={async placement => {
+              const id = widgetPaneId(instance.id);
+              if (!placement) return workspace.dockTool(id);
+              // Desktop instances join the workspace catalogue once returned.
+              if (outside) await widgets.command('layout', { id: instance.id, patch: { placement: 'floating' } });
+              workspace.addWindow(id, placement);
+            }}
             pickup={startPoint.current}
             previewDock={!!over && instance.id === dragged?.id && !inPane(instance.id)}
             onPlace={(patch, dropPoint) => void widgets.command('layout', {
@@ -358,7 +366,7 @@ function WidgetsHostContent({ loadWidgets }: { loadWidgets: boolean }) {
 }
 const noSubscription = () => () => {};
 function WidgetWindow({
-  instance, host, pane: workspacePane, themeSlot, onDock, onPlace, onSpatialMove,
+  instance, host, pane: workspacePane, themeSlot, windowDrops, onDock, onPlace, onSpatialMove,
   profile,
   pending,
   scope,
@@ -376,7 +384,8 @@ function WidgetWindow({
   host?: HTMLElement;
   pane: boolean;
   themeSlot?: HTMLElement;
-  onDock: () => void;
+  windowDrops: ReturnType<typeof useWindowDrops>;
+  onDock: (placement?: Placement) => Promise<void>;
   pickup: Pickup;
   previewDock: boolean;
   onPlace: (patch: object, dropPoint?: { x: number; y: number; offset: { x: number; y: number } }) => void;
@@ -731,9 +740,13 @@ function WidgetWindow({
   );
   useEffect(() => setError(""), [profile.revision]);
   const docks = useRef<ReturnType<typeof measureWidgetDocks>>(undefined);
+  const zones = useRef<ReturnType<typeof windowDrops.measure>>(undefined);
   useLayoutEffect(() => {
     if (!held) return;
-    const measure = () => { docks.current = measureWidgetDocks(); };
+    const measure = () => {
+      docks.current = measureWidgetDocks();
+      zones.current = windowDrops.measure();
+    };
     measure();
     const observer = new ResizeObserver(measure);
     for (const name of WIDGET_DOCKS) {
@@ -741,7 +754,11 @@ function WidgetWindow({
       if (slot) observer.observe(slot);
     }
     window.addEventListener('resize', measure);
+    const invalidate = () => { zones.current = undefined; };
+    window.addEventListener('scroll', invalidate, true);
     return () => {
+      window.removeEventListener('scroll', invalidate, true);
+      zones.current = undefined;
       docks.current = undefined;
       observer.disconnect();
       window.removeEventListener('resize', measure);
@@ -756,6 +773,8 @@ function WidgetWindow({
     const end = () => {
       stop.current = undefined;
       docks.current = undefined;
+      zones.current = undefined;
+      windowDrops.preview?.();
       setGesture(undefined);
       onSpatialMove();
     };
@@ -770,9 +789,13 @@ function WidgetWindow({
         if (!wasDocked.current) movement.current?.follow(local.x - start.offsetX, local.y - start.offsetY);
         dragPoint.set({ ...local, screen: pos });
         const dest = within ? widgetDropTarget(local, docks.current ??= measureWidgetDocks()) : undefined;
-        const target = dest?.id ?? 'floating';
+        const placement = within && !dest
+          ? (zones.current ??= windowDrops.measure()).find(zone => widgetWindowHit(local, zone.placement, zone.rect))?.placement
+          : undefined;
+        const target = dest?.id ?? (placement ? placement.target + ':' + placement.edge : within ? 'floating' : 'outside');
         if (target !== lastTarget) {
           lastTarget = target;
+          windowDrops.preview?.(within && !dest ? { id: widgetPaneId(id), placement } : undefined);
           onSpatialMove(start, dest?.placement, dest?.beforeId);
         }
         if (sample.projected || projected || released) {
@@ -784,7 +807,8 @@ function WidgetWindow({
           const hit = within && external ? await runtime.dropTarget(id, pos) : within && local;
           // The query cache applies the layout synchronously and rolls it back on failure.
           // Release the grip in this event, independently of the persistence round trip.
-          if (hit) onPlace(workspaceDrop(hit, offset, next, instance.shape));
+          if (hit && placement) await onDock(placement);
+          else if (hit) onPlace(workspaceDrop(hit, offset, next, instance.shape));
           else if (external) {
             const saved = await window.electronAPI.desktopWidgetBounds(scope, instance.id, next);
             setBounds(saved ?? next);
