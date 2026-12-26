@@ -123,6 +123,18 @@ assert.ok(overlayOnly(overlay));
 assert.equal(widgetCardError(overlay), undefined);
 assert.equal(widgetEffectProfile(overlay).effectSource, mixed.files['effects.tsx']);
 
+const layered = runtimeWidgetProfile({ id: 'layered', shell: { ...project, language: 'tsx',
+  files: { ...project.files, 'App.tsx': project.files['App.tsx'] + `
+    export function WindowOverlay() { return null }
+    export { WindowOverlay as DesktopOverlay }
+    export function ContentOverlay() { return null }
+  ` } } });
+const effect = widgetEffectProfile(layered);
+const { compileEffect } = require('../src/main/native-effect-frame.ts');
+const program = await compileEffect(effect.effectSource, effect.effectFiles, true);
+assert.deepEqual(program.layers, ['ContentOverlay', 'WindowOverlay', 'DesktopOverlay']);
+assert.ok(program.shared && program.desktop);
+
 // Previews use the same storage engine, with a separate backing namespace.
 const previewStorage = new ThemeStorage(path.join(directory, 'preview'));
 const isolated = manager.prepare(a, project, 'test-a', undefined, previewStorage);

@@ -29,9 +29,9 @@ export function widgetEffectProfile(profile: WidgetProfile) {
   if (shell?.language !== 'tsx' || (!profile.definedWidget && !overlayOnly(profile))) return;
   const cached = projections.get(profile);
   if (cached) return cached;
-  // The card stays the default export of the original project. Only the controller
-  // is an entry in the isolated runtime, never the default foreground layer.
-  const { [EFFECT_ENTRY]: effectSource = `export { default as SharedRuntime } from './${shell.entry}'`, ...files } = shell.files;
+  // The card's default supplies the controller. Named visual layers are the
+  // same exports as in effects.tsx. Never mount the card as a foreground.
+  const { [EFFECT_ENTRY]: effectSource = `export { default as SharedRuntime } from './${shell.entry}'; export * from './${shell.entry}'`, ...files } = shell.files;
   if (profile.definedWidget) {
     // Let the TS loader drop imports used only by the view, including components
     // with DOM initialization. Keep line numbers for controller diagnostics.

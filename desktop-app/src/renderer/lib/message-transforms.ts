@@ -7,7 +7,7 @@ export type MessagePose = {
 const origins = { center: [.5, .5], 'top-left': [0, 0], 'top-right': [1, 0], 'bottom-left': [0, 1], 'bottom-right': [1, 1] };
 const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(n, max));
 type Bubble = { el: HTMLElement; message?: string };
-type Active = Bubble & { restore: () => void; left: number; top: number; pose: string };
+type Active = Bubble & { owner: number; restore: () => void; left: number; top: number; pose: string };
 
 // Scoped to a single chat observer. Only the bubble moves, never its virtual row.
 export class MessageTransforms {
@@ -27,7 +27,9 @@ export class MessageTransforms {
       if (next?.el !== current.el || next.message !== current.message) this.release(id);
     }
   }
-  clear() { this.begin(); this.end(); }
+  clear(owner: number) {
+    for (const [id, current] of this.active) if (current.owner === owner) this.release(id);
+  }
   moved(id: number) { return this.active.has(id); }
   private release(id: number) {
     const current = this.active.get(id);
@@ -37,7 +39,10 @@ export class MessageTransforms {
     this.geometry();
   }
 
-  apply(id: number, pose: MessagePose | null) {
+  apply(owner: number, id: number, pose: MessagePose | null) {
+    // Surface IDs are host-assigned. Only the first mover can update or release a pose.
+    let current = this.active.get(id);
+    if (current && current.owner !== owner) return;
     if (pose === null) return this.release(id);
     const bubble = this.visible.get(id);
     if (!bubble || !pose || typeof pose !== 'object') return;
@@ -47,12 +52,11 @@ export class MessageTransforms {
     const { x = 0, y = 0, rotation = 0, scale = 1, origin = 'center' } = pose;
     if (![x, y, rotation, scale].every(Number.isFinite) || typeof origin !== 'string' || !Object.hasOwn(origins, origin)) return;
     const key = [x, y, rotation, scale, origin].join(',');
-    let current = this.active.get(id);
     if (current?.pose === key) return;
     const style = el.style;
     if (!current) {
       const { translate, rotate, scale, transformOrigin } = style;
-      current = { ...bubble, left: 0, top: 0, pose: '',
+      current = { ...bubble, owner, left: 0, top: 0, pose: '',
         restore: () => Object.assign(style, { translate, rotate, scale, transformOrigin }) };
       this.active.set(id, current);
     }

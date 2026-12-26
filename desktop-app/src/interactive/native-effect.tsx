@@ -8,6 +8,7 @@ import { widgetController } from './widget-definition';
 import type { Surface } from '../renderer/lib/native-effect-runtime';
 import type { Interaction } from '../renderer/lib/native-effect-interaction';
 import { windowAttachments } from './attached-window';
+import { spatialObject } from './spatial-object';
 import { effectWorld, worldPublisher, type WorldAnchor, type WorldObject } from './effect-world';
 import type { EffectTarget } from '../renderer/lib/native-effect-targets';
 import { effectSdk } from './effect-sdk';
@@ -76,6 +77,12 @@ function controller(port: MessagePort, targets: EffectTarget[], sdk: ReturnType<
   let screens: import('../renderer/lib/native-effect-runtime').ScreenUpdate | undefined;
   const getWorld = () => world;
   const useWorld = () => React.useSyncExternalStore(subscribe, getWorld);
+  const windows = () => screens?.windows ?? [];
+  const windowAt = (x: number, y: number) => windows().find(({ visible, rect: r }) =>
+    visible && x >= r.x && y >= r.y && x < r.x + r.width && y < r.y + r.height);
+  function useAnchor(id?: number) {
+    return React.useSyncExternalStore(subscribe, () => id == null ? undefined : world.find(a => a.id === id));
+  }
   function publish(value: unknown) {
     const snapshot = JSON.stringify(value);
     if (!snapshot || snapshot.length > 65536) throw Error('publish expects up to 65536 JSON characters');
@@ -92,7 +99,7 @@ function controller(port: MessagePort, targets: EffectTarget[], sdk: ReturnType<
     React.useLayoutEffect(() => { if (spec) publisher.publishObject(spec); });
   }
   const map = effectWorld(getWorld, subscribe, targets, sdk?.navigate ?? (async () => { throw Error('runtime_unavailable'); }),
-    () => screens?.windows ?? []);
+    windows);
   Object.assign(map.world, publisher, {
     moveWindow: sdk?.moveWindow ?? (async () => false),
     minimizeWindow: sdk?.minimizeWindow ?? (async () => false),
@@ -101,8 +108,7 @@ function controller(port: MessagePort, targets: EffectTarget[], sdk: ReturnType<
     resizeWindow: sdk?.resizeWindow ?? (async () => false),
     displays: () => screens?.displays ?? [],
     status: () => ({ desktop: !!screens?.desktop, tracking: !!screens?.tracking }),
-    windowAt: (x: number, y: number) => screens?.windows.find(({ visible, rect: r }) =>
-      visible && x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height),
+    windowAt,
   });
   Object.assign(map.ui, {
     transform: ({ surface, id }: Anchor & { surface: number }, pose: import('../renderer/lib/message-transforms').MessagePose) =>
@@ -138,7 +144,7 @@ function controller(port: MessagePort, targets: EffectTarget[], sdk: ReturnType<
     geometry = [...byId.values(), ...(screens?.widgets ?? [])];
     world = objects.length ? [...geometry, ...objects] : geometry;
   }
-  return { updateWorld, publish };
+  return { updateWorld, publish, windows, windowAt, useAnchor };
 }
 function useFrame(draw: (scene: Scene, dt: number) => void) {
   const ref = React.useRef(draw);
@@ -231,13 +237,14 @@ function interactions(port: MessagePort, content: boolean, layer: string,
   expose({ useInteraction, getInteraction: () => capture ? { ...capture.event } : null,
     openSettings: (section?: string) => navigate('openSettings', section),
     openLibrary: () => navigate('openLibrary'), openConversation: () => navigate('openConversation') });
-  return (event: Interaction) => {
+  function receive(event: Interaction) {
     const handle = capture?.event.id === event.id ? capture.handle : handlers.get(event.id);
     if (!handle) return;
     if (event.type === 'down' || event.type === 'drag') capture = { event: { ...event }, handle };
     else if (event.type === 'up' || event.type === 'cancel') capture = undefined;
     handle(event);
-  };
+  }
+  return { useInteraction, receive };
 }
 
 // Keep only active entrances. Share the frame clock and follow the bubble during scroll.
@@ -298,7 +305,10 @@ window.addEventListener('message', async event => {
   const interact = interactions(port, layer === 'ContentOverlay', layer, events, controlsWorld);
   const attach = layer === 'DesktopOverlay' || layer === 'WindowOverlay'
     ? windowAttachments(port, layer === 'DesktopOverlay', useScene, fromScreen) : undefined;
-  if (attach) expose({ AttachedWindow: (window as typeof window & { AttachedWindow: unknown }).AttachedWindow });
+  if (attach) expose({ AttachedWindow: attach.AttachedWindow, SpatialObject: spatialObject({
+    events, controller: controlsWorld, desktop: layer === 'DesktopOverlay', useScene, useInteraction: interact.useInteraction,
+    toScreen, fromScreen, control, AttachedWindow: attach.AttachedWindow,
+  }) });
   const assets = Object.fromEntries(Object.entries(images as Record<string, Blob>).map(([k, v]) => [k, URL.createObjectURL(v)]));
   Object.assign(window, { React });
   expose({ useScene, useAnchors, useCursor, useFrame, usePointer, useScroll, useMessageEvents, useArrival, getScene: () => scene,
@@ -307,8 +317,8 @@ window.addEventListener('message', async event => {
   port.onmessage = ({ data }) => {
     if (data.sdk) return sdk?.receive(data.sdk, data.value);
     if (data.layerEvent || data.emitted) return events?.receive(data);
-    if (data.interaction) return interact(data.interaction);
-    if (data.attachment) return attach?.(data.attachment);
+    if (data.interaction) return interact.receive(data.interaction);
+    if (data.attachment) return attach?.receive(data.attachment);
     if (data.toolCall) return void toolCall?.(data.toolCall);
     if (data.event) {
       for (const receive of listeners) receive(data.event);

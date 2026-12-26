@@ -70,6 +70,13 @@ const scenes = new WeakMap<HTMLElement, Map<EffectOverlay | undefined, ReturnTyp
 
 export { subscribeEffectScene as observeEffectScene };
 
+// ChatVideoWallpaper and the message viewport share their parent. A widget
+// can be the only subscriber even when no theme is active.
+export function hasMessageEffects(viewport?: HTMLElement | null) {
+  const host = viewport?.parentElement;
+  return !!host && scenes.get(host)?.has(undefined) === true;
+}
+
 export function subscribeEffectScene(host: HTMLElement, send: Subscriber['send'], emit: Subscriber['emit'], overlay?: EffectOverlay,
   bind?: BindMessages) {
   let layers = scenes.get(host);
@@ -93,7 +100,7 @@ export function subscribeEffectScene(host: HTMLElement, send: Subscriber['send']
   };
 }
 
-// A theme and its widgets share geometry, but only the theme can transform bubbles.
+// One viewport measures and transforms its bubbles for all subscribed runtimes.
 function createEffectScene(host: HTMLElement, overlay?: EffectOverlay) {
   const subscribers = new Set<Subscriber>();
   let latest: Partial<Scene> | undefined;
@@ -122,14 +129,16 @@ function createEffectScene(host: HTMLElement, overlay?: EffectOverlay) {
   }
   function geometry() { dirty = true; schedule(); }
   let messages: MessageTransforms | undefined;
+  let bindings = 0;
   function bindMessages(bind: BindMessages) {
     if (!viewport) return;
-    messages = new MessageTransforms(viewport, geometry);
+    messages ??= new MessageTransforms(viewport, geometry);
+    bindings++;
     const unbind = bind(messages);
     geometry();
     return () => {
       unbind();
-      messages = undefined;
+      if (!--bindings) messages = undefined;
     };
   }
   // Floating widgets are portalled outside the workspace. Observe just their positioning nodes.

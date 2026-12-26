@@ -3,8 +3,7 @@ import type { ChatMessagesScrollHandle } from '../components/ChatMessagesScroll'
 import { useChatWindow } from './chat-window-context';
 import { getAnimationPreference } from './animation-preferences';
 import { animateMessageArrival, visibleAppearance } from './appearance-runtime';
-import { MESSAGE_EFFECT, type MessageEffect } from './native-effect-scene';
-import { readThemeEffectsPreferences } from './theme-effects-preferences';
+import { hasMessageEffects, MESSAGE_EFFECT, type MessageEffect } from './native-effect-scene';
 import type { Arrival } from './appearance-effects';
 
 type Row = { id: number; role?: string; content?: string };
@@ -156,7 +155,8 @@ export function useMessageArrival(
       return;
     }
 
-    const scope = scrollRef.current?.getViewport?.() ?? document;
+    const viewport = scrollRef.current?.getViewport?.();
+    const scope = viewport ?? document;
     // A fast acknowledgement remounts the row with its server ID. Continue
     // the same timeline on that row instead of starting another entrance.
     for (const [id, animation] of pending.current) {
@@ -180,8 +180,7 @@ export function useMessageArrival(
       last?.id === streamingId && last.content;
     if (messages.length <= count && !completing && !starting) return;
     const profile = visibleAppearance();
-    const prefs = profile?.effectSource && readThemeEffectsPreferences();
-    const decorate = prefs && prefs.effectsEnabled && prefs.intensity &&
+    const decorate = hasMessageEffects(viewport) &&
       !document.defaultView?.matchMedia('(prefers-reduced-motion: reduce)').matches;
     // Reasoning and tool calls can create the row long before any answer is rendered.
     if (starting) {
@@ -199,10 +198,10 @@ export function useMessageArrival(
     const completed = completing && last?.role === 'assistant' && last.id > 0 &&
       !old.messages.some(row => row.id === last.id) ? last : undefined;
     // Saving a streamed answer is not a second entrance. Keep the bubble untouched.
-    if (completed && profile && (decorate || profile.animations?.assistantMessage)) {
+    if (completed && (decorate || profile?.animations?.assistantMessage)) {
       const answer = arrivalTarget(completed.id, scope)?.querySelector<HTMLElement>('[data-answer-bubble]');
-      const spec = profile.animations?.assistantMessage;
-      if (answer && spec) animateMessageArrival(answer, undefined, 'assistant', profile);
+      const spec = profile?.animations?.assistantMessage;
+      if (answer && spec && profile) animateMessageArrival(answer, undefined, 'assistant', profile);
       if (answer && decorate) notifyArrival(answer, 'assistant', 'complete', undefined, spec);
     }
     for (const row of appended) {

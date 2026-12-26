@@ -202,7 +202,7 @@ function EffectHost({ profile, widget, mode, overlay, chatId, intensity, detache
     if (!observing || !marker.current) return;
     const stop = display ? undefined : subscribeEffectScene(marker.current.parentElement!, update, event => {
       for (const { port } of channels.current.values()) port.postMessage({ event });
-    }, overlay, runtime && !overlay && !widget ? messages => runtime.bindMessages(surface, messages) : undefined);
+    }, overlay, runtime && !overlay ? messages => runtime.bindMessages(surface, messages) : undefined);
     return () => {
       stop?.();
       runtime?.remove(surface);

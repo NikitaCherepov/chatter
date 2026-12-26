@@ -3,6 +3,29 @@ import { test } from 'node:test';
 import { createRequire } from 'node:module';
 const { DesktopRuntime } = createRequire(import.meta.url)('../src/renderer/lib/desktop-runtime');
 
+test('message transforms are scoped to their chat surface even with identical bubble IDs', () => {
+  const { effectRuntime } = createRequire(import.meta.url)('../src/renderer/lib/native-effect-runtime');
+  const doc = {}, calls = [];
+  const messages = { apply: (...args) => calls.push(args), clear: id => calls.push([id]) };
+  function mount(surface) {
+    const runtime = effectRuntime(doc, {});
+    const owner = { postMessage() {} };
+    runtime.mount(surface + 10, ['WindowOverlay']);
+    runtime.connect(owner, surface + 10, 'WindowOverlay');
+    runtime.update({ surface, visible: true, anchors: [], origin: { x: 0, y: 0 } });
+    const unbind = runtime.bindMessages(surface, messages);
+    return { runtime, owner, unbind };
+  }
+  const theme = mount(1), widget = mount(2);
+  const move = { surface: 2, id: 8, pose: { x: 10 } };
+  widget.runtime.transform(theme.owner, move);
+  widget.runtime.transform(widget.owner, { ...move, surface: 1 });
+  widget.runtime.transform(widget.owner, move);
+  theme.unbind();
+  widget.runtime.transform(widget.owner, { ...move, pose: null });
+  assert.deepEqual(calls, [[2, 8, { x: 10 }], [1], [2, 8, null]]);
+});
+
 test('desktop clients share a lazy session and only authorized clients see desktop windows', async () => {
   let receive, subscriptions = 0, opened = 0, closed = 0;
   const calls = [];

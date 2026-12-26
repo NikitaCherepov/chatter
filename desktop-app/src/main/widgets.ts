@@ -545,7 +545,9 @@ Moving the card between Chatter and the desktop, resizing it, switching chats or
 
 ## Standalone spatial effects
 
-For graphics across windows, create a separate TSX project with shell.entry set to "effects.tsx". Use the [native effects SDK](docs/native-effects.md). Export SharedRuntime and the desired layers. WindowOverlay draws in Chatter and DesktopOverlay requires desktop permission. Put world.query, world.attach and useWorldObject inside SharedRuntime. Share only public geometry and properties. Use channels for explicit messages to other projects.
+For standalone graphics use shell.entry "effects.tsx" and export SharedRuntime and the desired layers. A card can also export named layers directly from App.tsx alongside its default defineWidget. Its controller() is already the shared controller. Read its returned data from useShared()?.state in a layer. Keep controller logic out of view().
+
+Both use the [native effects SDK](docs/native-effects.md) with the same Background, Foreground, ContentOverlay, SettingsOverlay, WindowOverlay and DesktopOverlay as themes. For a draggable object use SpatialObject in WindowOverlay. Export that component as DesktopOverlay too only when requested. This requires desktop permission. Controllers can also move visible message bubbles via ui.transform and ui.release, one owner per bubble. Put world.query, world.attach and useWorldObject in the controller. Share only public geometry and properties. Use channels for explicit messages to other projects.
 
 ## Responsive structure and reuse
 

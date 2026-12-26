@@ -366,6 +366,29 @@ In shared mode getWorld() uses global screen DIPs on the live desktop. An anchor
 
 ## One view across Chatter and displays
 
+### SpatialObject
+
+Use the same component for a theme, an effects widget, or a named overlay of a defineWidget card. Start inside Chatter. For desktop use, export the same view as DesktopOverlay too. The SDK chooses the projection, shares placement within this instance, handles zoom, clipping, hover and mouse capture, and retains the grab offset. No custom pointer relay or second controller is needed.
+
+    import { SpatialObject, useShared, useWorld, publish } from '@chatter/ui'
+    export function SharedRuntime() {
+      const last = useWorld().filter(a => a.kind === 'message-assistant').at(-1)
+      React.useEffect(() => publish({ id: last?.id }), [last?.id])
+      return null
+    }
+    export function WindowOverlay() {
+      const id = useShared()?.id
+      return id == null ? null : <SpatialObject id="marker" anchor={id}
+        position={{ x: 8, y: -30 }} elevation="auto" draggable>
+        <span style={{ fontSize: 24 }}>✦</span>
+      </SpatialObject>
+    }
+    // For desktop only when requested: export { WindowOverlay as DesktopOverlay }
+
+- Use a stable unique id for each object in an extension. With one object the default id is enough. Render the same ids in all projections. With a world anchor or its id, position is an offset from the current top left. The object hides while the anchor is missing. Without an anchor position is in screen coordinates. Width and height are optional. Keep the hit area within useInteraction limits.
+- auto lifts on hover or capture. A desktop drop over Chatter binds to the receiving window, elsewhere it floats freely. attached keeps the original attachment and occlusion during interaction. interactive lifts temporarily and retains the original attachment with the drag offset. floating ignores window occlusion. All modes respect desktop permission.
+- draggable manages the offset. onInteraction(event) runs in the owning view and receives type, x, y, dx, dy and position in world units. Avoid adding the same delta again. Changing the React key remounts an object. Simulation and persistent data still belong in the controller.
+
 WorldView projects a screen rectangle into a WindowOverlay or DesktopOverlay. Export the same component on both to draw the part intersecting each display, with a fallback inside Chatter when desktop drawing is unavailable. Omit DesktopOverlay for in-app drawing only. Child React state belongs to that projection. Keep object state in SharedRuntime. Set interaction to an event name to receive down, drag, up, cancel, click, enter and leave via useEvent in the controller. Position and total deltas are in world units. The usual hit area limits apply. Keep the view mounted during a gesture. Use AttachedWindow separately for window-local clipping behind other apps.
 
     import React from 'react'
@@ -475,7 +498,7 @@ For an external window, publish its id once and render e.g. <AttachedWindow wind
 
 ## Moving a native bubble and communicating with widgets
 
-In Runtime, pass a current getWorld() anchor to ui.transform(anchor, {x:15,y:-30,rotation:12,scale:1.05,origin:'top-left'}). This sets an absolute visual offset from layout. Use ui.release(anchor) to restore the bubble. Aim relative to the original position, since subsequent rect and contentRect reflect motion. The virtual row stays in place. Only visible message-user and message-assistant bubbles are eligible. Editing, streaming, leaving the scene, reduced motion and unloading release the pose. Use useInteraction on a small handle for dragging, and release on cancellation too.
+In a theme or widget controller, pass a current getWorld() anchor to ui.transform(anchor, {x:15,y:-30,rotation:12,scale:1.05,origin:'top-left'}). The first controller to move a bubble owns it until release. Another controller can move a different bubble. Use ui.release(anchor) to restore your bubble. Aim relative to the original layout, since subsequent rect and contentRect reflect motion. The virtual row stays in place. Only visible message-user and message-assistant bubbles are eligible. Editing, streaming, leaving the scene, reduced motion and unloading release the pose. Use useInteraction on a small handle for dragging, and release on cancellation too.
 Offsets are CSS pixels up to ±160, rotation ±25 degrees, scale 0.8–1.15, origin center (default), top-left, top-right, bottom-left or bottom-right. Motion may be limited at scroll edges.
 
 ## Widgets, regions and public properties

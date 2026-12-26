@@ -2,14 +2,14 @@ import * as React from 'react';
 import { visibleParts, type WindowPlane } from '../renderer/lib/window-attachment';
 import type { Point, Scene } from '../renderer/lib/native-effect-scene';
 
-type Props = React.PropsWithChildren<{ windowId?: number; x?: number; y?: number }>;
+type Props = React.PropsWithChildren<{ windowId?: number; x?: number; y?: number; raised?: boolean }>;
 
 // Share one subscription per window within a projection. Desktop frames receive
 // just geometry, never window handles, names, chat IDs or controller state.
 export function windowAttachments(port: MessagePort, desktop: boolean, useScene: () => Scene,
   fromScreen: (point: Point) => Point) {
   const watches = new Map<number, { plane: WindowPlane | null; listeners: Set<() => void> }>();
-  function AttachedWindow({ windowId, x = 0, y = 0, children }: Props) {
+  function AttachedWindow({ windowId, x = 0, y = 0, raised = false, children }: Props) {
     const { view, width, height } = useScene();
     const subscribe = React.useCallback((fn: () => void) => {
       if (!desktop || windowId == null) return () => {};
@@ -45,18 +45,19 @@ export function windowAttachments(port: MessagePort, desktop: boolean, useScene:
     // and zoom as the rest of the SDK, including when projecting into the owner.
     const owner = plane?.rect ?? view;
     const local = fromScreen({ x: (owner?.x ?? 0) + x, y: (owner?.y ?? 0) + y });
-    return <div data-effect-window={windowId} style={{ position: 'absolute', inset: 0, clipPath, display: visible ? undefined : 'none' }}>
+    return <div data-effect-window={windowId} style={{ position: 'absolute', inset: 0,
+      clipPath: raised ? undefined : clipPath, zIndex: raised ? 1 : undefined, display: visible ? undefined : 'none' }}>
       <div style={{ position: 'absolute', left: 0, top: 0, transformOrigin: '0 0',
         transform: windowId == null ? undefined : `translate3d(${local.x}px,${local.y}px,0) scale(${1 / scale})` }}>
         {children}
       </div>
     </div>;
   }
-  Object.assign(window, { AttachedWindow });
-  return ({ id, plane }: { id: number; plane: WindowPlane | null }) => {
+  function receive({ id, plane }: { id: number; plane: WindowPlane | null }) {
     const watch = watches.get(id);
     if (!watch) return;
     watch.plane = plane;
     for (const notify of watch.listeners) notify();
-  };
+  }
+  return { AttachedWindow, receive };
 }

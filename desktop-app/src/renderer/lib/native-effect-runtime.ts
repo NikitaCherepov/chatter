@@ -134,12 +134,12 @@ class EffectRuntime {
 
   bindMessages(surface: number, messages: MessageTransforms) {
     this.bubbles.set(surface, messages);
-    return () => { messages.clear(); this.bubbles.delete(surface); };
+    return () => { messages.clear(surface); this.bubbles.delete(surface); };
   }
 
   transform(port: MessagePort, command: { surface: number; id: number; pose: MessagePose | null }) {
     if (port !== this.owner || !this.surfaces.has(command.surface)) return;
-    this.bubbles.get(command.surface)?.apply(command.id, command.pose);
+    this.bubbles.get(command.surface)?.apply(command.surface, command.id, command.pose);
   }
 
   update(scene: Scene, overlay?: EffectOverlay) {
@@ -151,7 +151,7 @@ class EffectRuntime {
   }
 
   remove(surface: number) {
-    this.bubbles.get(surface)?.clear();
+    this.bubbles.get(surface)?.clear(surface);
     if (this.surfaces.delete(surface)) this.owner?.postMessage({ surfaceRemoved: surface });
   }
 
@@ -262,7 +262,7 @@ class EffectRuntime {
     entry.queue.length = 0;
     if (this.owner !== port) return;
     this.owner = undefined;
-    for (const messages of this.bubbles.values()) messages.clear();
+    for (const [surface, messages] of this.bubbles) messages.clear(surface);
     this.snapshot = null;
     for (const dest of this.destinations) dest.queue.length = 0;
     for (const view of this.connections.keys()) view.postMessage({ snapshot: null });
