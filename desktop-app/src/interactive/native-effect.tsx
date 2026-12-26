@@ -1,8 +1,10 @@
+import { projection, project } from './spatial';
 import * as React from 'react';
 import { createRoot } from 'react-dom/client';
 import { loadNamedLibraries, themeLibrary } from './theme-libraries';
 import type { Scene, EffectEvent, Point, Anchor } from '../renderer/lib/native-effect-scene';
 import { layerEvents } from './layer-events';
+import { widgetController } from './widget-definition';
 import type { Surface } from '../renderer/lib/native-effect-runtime';
 import type { Interaction } from '../renderer/lib/native-effect-interaction';
 import { windowAttachments } from './attached-window';
@@ -38,14 +40,6 @@ function translate<T extends Point>(p: T, origin: Point, sign = 1): T {
   return { ...p, x: p.x + sign * origin.x, y: p.y + sign * origin.y };
 }
 const toWindow = (p: Point) => translate(p, scene.origin);
-function project<T extends Point>(p: T, view?: Scene['view'], inverse = false): T {
-  if (!view) return p;
-  const scale = inverse ? 1 / view.scale : view.scale;
-  const offset = inverse ? -scale : 1;
-  const result = { ...p, x: p.x * scale + view.x * offset, y: p.y * scale + view.y * offset };
-  if ('width' in p && 'height' in p) Object.assign(result, { width: Number(p.width) * scale, height: Number(p.height) * scale });
-  return result;
-}
 const toScreen = (p: Point) => project(toWindow(p), scene.view);
 const fromScreen = <T extends Point>(p: T) => translate(project(p, scene.view, true), scene.origin, -1);
 const toLocal = (p: Point) => translate(p, scene.origin, -1);
@@ -117,10 +111,10 @@ function controller(port: MessagePort, targets: EffectTarget[], sdk: ReturnType<
       port.postMessage({ transform: { surface, id, pose: null } }),
   });
   expose({ getWorld, useWorld, useWorldObject, publish, world: map.world, ui: map.ui });
-  return ({ surfaceUpdate: update, surfaceRemoved: removed, targets, screenUpdate, worldObjects }: {
+  function updateWorld({ surfaceUpdate: update, surfaceRemoved: removed, targets, screenUpdate, worldObjects }: {
     surfaceUpdate?: Surface; surfaceRemoved?: number; targets?: EffectTarget[];
     screenUpdate?: typeof screens; worldObjects?: WorldAnchor[];
-  }) => {
+  }) {
     if (targets) map.updateTargets(targets);
     if (worldObjects) objects = worldObjects;
     if (!screenUpdate && !update && removed === undefined) {
@@ -143,7 +137,8 @@ function controller(port: MessagePort, targets: EffectTarget[], sdk: ReturnType<
     }
     geometry = [...byId.values(), ...(screens?.widgets ?? [])];
     world = objects.length ? [...geometry, ...objects] : geometry;
-  };
+  }
+  return { updateWorld, publish };
 }
 function useFrame(draw: (scene: Scene, dt: number) => void) {
   const ref = React.useRef(draw);
@@ -217,17 +212,17 @@ function interactions(port: MessagePort, content: boolean, layer: string,
   // component can be exported on both layers, including across monitor seams.
   function WorldView({ bounds, interaction, children }: React.PropsWithChildren<{ bounds: Rect; interaction?: string }>) {
     const { desktop, width, height } = useScene();
-    const box = fromScreen(bounds);
-    const show = (layer === 'DesktopOverlay' || !desktop) && box.x < width && box.y < height
-      && box.x + box.width > 0 && box.y + box.height > 0;
-    useInteraction(() => show && interaction ? box : null, event => {
+    const viewport = project({ ...scene.origin, width, height }, scene.view);
+    const box = layer === 'DesktopOverlay' || !desktop
+      ? projection(bounds, viewport, scene.view?.scale) : undefined;
+    useInteraction(() => box && interaction ? box : null, event => {
       if (!interaction || !events) return;
       const scale = scene.view?.scale ?? 1;
       const point = toScreen({ x: event.x, y: event.y });
       void events.emit(interaction, { ...event, ...point, dx: event.dx * scale, dy: event.dy * scale },
         controlsWorld ? { surface: scene.surface, layer } : undefined);
     });
-    if (!show) return null;
+    if (!box) return null;
     return <div style={{ position: 'absolute', left: 0, top: 0, width: box.width, height: box.height,
       transform: 'translate3d(' + box.x + 'px,' + box.y + 'px,0)' }}>{children}</div>;
   }
@@ -295,11 +290,11 @@ window.addEventListener('message', async event => {
   window.addEventListener('unhandledrejection', e => report(e.reason));
   const { code, layer, initial, images, libraries = [], runtime, tools } = event.data;
   const controlsWorld = runtime && layer === 'WindowOverlay' && event.data.controller !== false;
-  const sdk = effectSdk(port, !!controlsWorld && tools, initial.visible);
-  const updateWorld = controlsWorld ? controller(port, event.data.targets ?? [], sdk) : undefined;
+  const sdk = effectSdk(port, !!controlsWorld && tools, initial.visible || !!initial.widgetVisible);
+  const control = controlsWorld ? controller(port, event.data.targets ?? [], sdk) : undefined;
   const events = runtime ? layerEvents(port) : undefined;
-  if (events) expose({ useEvent: events.useEvent, emit: events.emit });
-  const toolCall = updateWorld ? effectTools(port, tools) : undefined;
+  if (events) expose({ useEvent: events.useEvent, emit: events.emit, defineWidget: widgetController(events.useEvent, control?.publish) });
+  const toolCall = control ? effectTools(port, tools && !event.data.preview) : undefined;
   const interact = interactions(port, layer === 'ContentOverlay', layer, events, controlsWorld);
   const attach = layer === 'DesktopOverlay' || layer === 'WindowOverlay'
     ? windowAttachments(port, layer === 'DesktopOverlay', useScene, fromScreen) : undefined;
@@ -311,7 +306,6 @@ window.addEventListener('message', async event => {
   scene = initial;
   port.onmessage = ({ data }) => {
     if (data.sdk) return sdk?.receive(data.sdk, data.value);
-    if (data.visible !== undefined) sdk?.receive('visible', data.visible);
     if (data.layerEvent || data.emitted) return events?.receive(data);
     if (data.interaction) return interact(data.interaction);
     if (data.attachment) return attach?.(data.attachment);
@@ -322,9 +316,11 @@ window.addEventListener('message', async event => {
     }
     if (data.screenUpdate || data.surfaceUpdate || data.surfaceRemoved !== undefined || data.targets || data.worldObjects) {
       if (data.screenUpdate) scene = { ...scene, keepAlive: data.keepAlive };
-      updateWorld?.(data);
+      control?.updateWorld(data);
     } else if (data.snapshot !== undefined) shared = JSON.parse(data.snapshot);
     else scene = { ...scene, ...data };
+    if (data.visible !== undefined || data.widgetVisible !== undefined)
+      sdk?.receive('visible', scene.visible || !!scene.widgetVisible);
     if (!scene.visible && !scene.keepAlive) {
       cancelAnimationFrame(frame);
       frame = last = 0;
@@ -346,7 +342,7 @@ window.addEventListener('message', async event => {
     // when the project aliases one component for both window and desktop.
     const Effect = event.data.preview && layer === 'DesktopOverlay' && mod.DesktopOverlay === mod.WindowOverlay
       ? null : mod[layer] ?? (layer === 'Foreground' ? mod.default : null);
-    const Runtime = updateWorld && (mod.SharedRuntime ?? mod.Runtime);
+    const Runtime = control && (mod.SharedRuntime ?? mod.Runtime);
     // Child layout effects subscribe before the parent signals readiness.
     function Mounted({ children }: React.PropsWithChildren) {
       React.useLayoutEffect(() => { port.postMessage({ ready: true }); }, []);

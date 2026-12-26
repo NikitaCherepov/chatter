@@ -127,9 +127,11 @@ test('a visible widget keeps its controller running across card replacement with
     runtime.connect(card, id, 'Widget');
     assert.deepEqual(views.at(-1), { snapshot: '{"count":4}' });
     runtime.setWidgetVisible(card, true);
+    assert.equal(runtime.widgetVisible, true);
     assert.equal(received.at(-1).keepAlive, true);
     assert.equal(received.at(-1).screenUpdate.desktop, false);
     close();
+    assert.equal(runtime.widgetVisible, false);
     assert.equal(received.at(-1).keepAlive, false);
   }
 });
@@ -270,6 +272,10 @@ test('desktop drag stays with the source across scaled views, a missing zone and
       preventDefault() {}, stopImmediatePropagation() {} });
     const left = { view: { x: -1600, y: 100, scale: 1.5 } };
     desktop.drag({ type: 'pointermove', buttons: 1, clientX: 1000, clientY: 50 }, left);
+    // A lagging native sample cannot rewind fresh Chromium input or take over
+    // while DOM capture works. A physical release must still finish the drag.
+    sample!({ type: 'held', x: -75, y: 170 });
+    desktop.drag({ type: 'pointermove', buttons: 1, clientX: 990, clientY: 50 }, left);
     layer.update({ id: 1 });
     listeners.lostpointercapture({ pointerId: 1 });
     sample!({ type: 'held', x: -125, y: 150 });
@@ -279,7 +285,7 @@ test('desktop drag stays with the source across scaled views, a missing zone and
     sample!({ type: 'up', x: -150, y: 150 });
     sample!({ type: 'up', x: -150, y: 150 });
     assert.deepEqual(events.map(e => [e.type, e.x, e.y, e.buttons]), [
-      ['enter',20,20,0], ['down',20,20,1], ['drag',-80,140,1], ['drag',-100,120,1],
+      ['enter',20,20,0], ['down',20,20,1], ['drag',-80,140,1], ['drag',-92,140,1], ['drag',-100,120,1],
       ['drag',-120,120,1], ['up',-120,120,0], ['leave',-120,120,0],
     ]);
     assert.equal(stops, 1);

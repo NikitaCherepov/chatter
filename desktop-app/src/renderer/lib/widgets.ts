@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from './auth';
 import { API_BASE } from './api';
 import { normalizeWidgetShape, widgetPreset } from '../../main/widget-shape';
+import { withWidgetLayout } from '../../main/widget-effects';
 import type { WidgetSnapshot } from '../../main/widgets';
 const commandVersions = new Map<string, number>();
 /** Use the existing shared query cache so a drop is visible before disk IPC completes. */
@@ -80,8 +81,11 @@ export function useWidgets(enabled = true) {
     }
     try {
       const result = await window.electronAPI.localWidgets({ action, scope, ...params });
-      if (commandVersions.get(scope) === version) client.setQueryData(key, result);
-      return result as WidgetSnapshot;
+      const snapshot: WidgetSnapshot = action === 'layout'
+        ? previous ? withWidgetLayout(client.getQueryData<WidgetSnapshot>(key) ?? previous, result.instances) : await load()
+        : result;
+      if (commandVersions.get(scope) === version) client.setQueryData(key, snapshot);
+      return snapshot;
     } catch (error) {
       if (action === 'layout' && previous && commandVersions.get(scope) === version)
         client.setQueryData(key, previous);

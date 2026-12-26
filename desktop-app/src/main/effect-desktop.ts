@@ -24,20 +24,16 @@ type Tracked = { id: number; slot: string; kind: ScreenView['kind']; widget?: Sc
 type External = { handle: number; pid: number; rect: Rectangle; state: number };
 const portalPrefix = 'chatter-effect-display-';
 const widgetPrefix = 'chatter-widget-display-';
-const dragFrame = /^chatter-widget-drag-[a-f0-9-]{36}$/;
 const geometryHelper = join(__dirname, 'window-geometry.exe').replace('app.asar\\', 'app.asar.unpacked\\');
-type WidgetRect = import('./widget-native-tools-types').DesktopWidgetRect & { widget: WidgetIdentity };
-type WidgetDrag = { name: string; win: BrowserWindow; instanceId?: string; rect?: Rectangle; dropping?: boolean };
+type WidgetRect = import('./widget-native-tools-types').DesktopWidgetRect & { widget: WidgetIdentity; scale?: number };
 
 // Native handles and process IDs are used only in main to join the two window lists.
 export class EffectDesktop {
   private tracked = new Map<BrowserWindow, Tracked>();
   private portals = new Map<string, BrowserWindow>();
-  private widgetPortals = new Map<string, BrowserWindow>();
   private widgetRects = new Map<string, WidgetRect[]>();
   private widgetInput = new WeakMap<BrowserWindow, { hit: boolean; pressed: boolean; testing?: boolean }>();
   private widgetIds = new Map<string, number>();
-  private widgetDrag?: WidgetDrag;
   private external = new Map<number, { id: number; pid: number; rect: Rectangle }>();
   private nextId = 0;
   private commandId = 0;
@@ -62,25 +58,12 @@ export class EffectDesktop {
     owner.webContents.on('did-create-window', (child, { frameName }) => {
       if (/^chatter-chat-[1-9]\d*$/.test(frameName)) this.track(child, frameName, 'chat');
       const widgets = frameName.startsWith(widgetPrefix);
-      const preview = dragFrame.test(frameName);
-      if (!preview && !widgets && !frameName.startsWith(portalPrefix)) return;
+      if (!widgets && !frameName.startsWith(portalPrefix)) return;
       child.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
       child.webContents.on('will-navigate', event => event.preventDefault());
-      if (preview || widgets) child.webContents.setZoomFactor(1);
-      if (preview) {
-        if (this.widgetDrag) { child.destroy(); return; }
-        this.widgetDrag = { name: frameName, win: child };
-        child.setIgnoreMouseEvents(true);
-        child.webContents.once('render-process-gone', () => { if (!child.isDestroyed()) child.destroy(); });
-        child.once('closed', () => {
-          if (this.widgetDrag?.win !== child) return;
-          this.widgetDrag = undefined;
-          if (this.enabled) this.change();
-        });
-        return;
-      }
+      if (widgets) child.webContents.setZoomFactor(1);
       if (!this.display(frameName)) { child.destroy(); return; }
-      const portals = widgets ? this.widgetPortals : this.portals;
+      const portals = this.portals;
       portals.set(frameName, child);
       child.once('closed', () => {
         if (portals.get(frameName) === child) {
@@ -97,7 +80,7 @@ export class EffectDesktop {
       child.showInactive();
       child.setAlwaysOnTop(true, 'floating');
     });
-    owner.once('closed', () => { if (this.owner === owner) { this.closeWidgetDrag(); this.stop(); this.owner = undefined; } });
+    owner.once('closed', () => { if (this.owner === owner) { this.stop(); this.owner = undefined; } });
   }
 
   track(win: BrowserWindow, slot: string, kind: Tracked['kind'], widget?: Tracked['widget']) {
@@ -117,57 +100,35 @@ export class EffectDesktop {
 
   portal(name: string): WindowOpenHandlerResponse | undefined {
     const widgets = name.startsWith(widgetPrefix);
-    const preview = dragFrame.test(name);
-    if (!preview && !widgets && !name.startsWith(portalPrefix)) return;
-    if (preview && (process.platform !== 'win32' || this.widgetDrag)) return { action: 'deny' };
-    const bounds = preview ? { width: 1, height: 1 } : this.display(name)?.workArea;
-    if (!bounds || (widgets ? this.widgetPortals : this.portals).has(name)) return { action: 'deny' };
+    if (!widgets && !name.startsWith(portalPrefix)) return;
+    const bounds = this.display(name)?.workArea;
+    if (!bounds || this.portals.has(name)) return { action: 'deny' };
     return { action: 'allow', overrideBrowserWindowOptions: {
       ...bounds, show: false, transparent: true, frame: false, hasShadow: false,
       focusable: widgets, resizable: false, movable: false, skipTaskbar: true, alwaysOnTop: !widgets,
       fullscreenable: false, backgroundColor: '#00000000', enableLargerThanScreen: true,
       webPreferences: { nodeIntegration: false, contextIsolation: true, backgroundThrottling: false,
-        ...((widgets || preview) && { zoomFactor: 1 }) },
+        ...(widgets && { zoomFactor: 1 }) },
     } };
   }
 
-  closeWidgetDrag() {
-    const win = this.widgetDrag?.win;
-    if (win && !win.isDestroyed()) win.destroy();
-  }
-
-  moveWidgetDrag(name: string, rect: Rectangle, instanceId?: string) {
-    const drag = this.widgetDrag;
-    if (!drag || drag.name !== name || drag.dropping || drag.win.isDestroyed() || !rect) return;
-    const { x, y, width, height } = rect;
-    if (![x, y, width, height].every(v => Number.isFinite(v) && Math.abs(v) <= 100000) ||
-      width < 1 || height < 1 || width > 16384 || height > 16384) return;
-    const next = { x: Math.round(x), y: Math.round(y), width: Math.round(width), height: Math.round(height) };
-    if (drag.rect?.width === next.width && drag.rect.height === next.height) drag.win.setPosition(next.x, next.y);
-    else drag.win.setBounds(next);
-    if (!drag.rect) drag.win.showInactive();
-    drag.rect = next;
-    drag.instanceId = instanceId;
-    if (this.enabled && instanceId) this.change();
-  }
-
   async widgetDropTarget(name: string, point: Electron.Point): Promise<Electron.Point | null> {
-    const surface = name === 'desktop' ? this.widgetPortals.get(name) : undefined;
-    const drag = this.widgetDrag, owner = this.owner;
-    if (!surface && (!drag || drag.name !== name || drag.dropping || drag.win.isDestroyed())) return null;
+    const owner = this.owner;
+    const surface = this.portals.get(name);
+    if (name && (!surface || surface.isDestroyed() || !this.widgetInput.has(surface))) return null;
     if (!owner || owner.isDestroyed() ||
       !owner.isVisible() || owner.isMinimized() || !Number.isFinite(point?.x) || !Number.isFinite(point?.y)) return null;
     const area = owner.getContentBounds();
     const x = point.x - area.x, y = point.y - area.y;
     if (x < 0 || y < 0 || x >= area.width || y >= area.height) return null;
-    // The preview ignores mouse input. Only test the release point, without starting desktop tracking.
+    // Ignore the projection while checking the actual visible window underneath.
     if (surface) {
       const input = this.widgetInput.get(surface)!;
       input.pressed = false;
       input.testing = true;
       surface.setIgnoreMouseEvents(true, { forward: true });
       input.hit = false;
-    } else if (drag) drag.dropping = true;
+    }
     const physical = screen.dipToScreenPoint({ x: Math.round(point.x), y: Math.round(point.y) });
     const handle = owner.getNativeWindowHandle().readUInt32LE();
     const hit = await new Promise<boolean>(resolve => {
@@ -178,29 +139,9 @@ export class EffectDesktop {
       this.widgetInput.get(surface)!.testing = false;
       this.widgetHit(surface, name);
     }
-    if (!hit || (surface ? surface.isDestroyed() : this.widgetDrag !== drag) || owner.isDestroyed() || !owner.isVisible() || owner.isMinimized()) return null;
+    if (!hit || surface?.isDestroyed() || owner.isDestroyed() || !owner.isVisible() || owner.isMinimized()) return null;
     const zoom = owner.webContents.getZoomFactor();
     return { x: x / zoom, y: y / zoom };
-  }
-
-  bindWidgetSurface(win: BrowserWindow) {
-    const name = 'desktop';
-    this.widgetPortals.set(name, win);
-    this.bindWidgetInput(win, name);
-    win.webContents.on('render-process-gone', () => {
-      if (win.isDestroyed()) return;
-      this.widgetRects.delete(name);
-      const input = this.widgetInput.get(win)!;
-      input.pressed = input.testing = input.hit = false;
-      win.setIgnoreMouseEvents(true, { forward: true });
-      win.hide();
-    });
-    win.once('closed', () => {
-      if (this.widgetPortals.get(name) !== win) return;
-      this.widgetPortals.delete(name);
-      this.widgetRects.delete(name);
-      this.change();
-    });
   }
 
   private bindWidgetInput(child: BrowserWindow, frameName: string) {
@@ -227,7 +168,7 @@ export class EffectDesktop {
   }
 
   isWidgetPortal(win: BrowserWindow) {
-    return [...this.widgetPortals.values()].includes(win);
+    return this.widgetInput.has(win) && !win.isDestroyed();
   }
 
   private widgetHit(win: BrowserWindow, name: string, x?: number, y?: number) {
@@ -243,12 +184,12 @@ export class EffectDesktop {
       x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height);
     if (input.hit === hit) return;
     input.hit = hit;
-    win.setIgnoreMouseEvents(!hit, hit ? undefined : { forward: true });
+    this.interactive(name, hit);
   }
 
   setWidgetRects(token: string, name: string, items: WidgetRect[]) {
-    const win = this.widgetPortals.get(name);
-    if ((name !== 'desktop' && token !== this.token) || !win || win.isDestroyed() || !Array.isArray(items)) return false;
+    const win = this.portals.get(name);
+    if (token !== this.token || !win || !this.widgetInput.has(win) || win.isDestroyed() || !Array.isArray(items)) return false;
     const seen = new Set<string>();
     for (const item of items) {
       if (!item || typeof item.id !== 'string' || !item.id || seen.has(item.id) ||
@@ -259,8 +200,10 @@ export class EffectDesktop {
       if (![x, y, width, height].every(v => Number.isFinite(v) && Math.abs(v) <= 100000) ||
         width <= 0 || height <= 0) return false;
     }
+    const held = items.some(item => item.held);
+    if (held !== win.isAlwaysOnTop()) win.setAlwaysOnTop(held, 'floating');
     this.widgetRects.set(name, items);
-    if (!items.length) win.hide();
+    if (!items.length) this.widgetHit(win, name);
     else {
       this.widgetHit(win, name);
       if (!win.isVisible()) win.showInactive();
@@ -280,7 +223,7 @@ export class EffectDesktop {
       if (this.drag?.name === name && this.drag.id === id) this.endDrag();
       return;
     }
-    if (!this.enabled || !this.portals.has(name) || !this.worker?.stdin?.writable) {
+    if (!this.enabled || (!this.portals.has(name) && name !== '') || !this.worker?.stdin?.writable) {
       this.sendDrag(id, { type: 'idle' });
       return;
     }
@@ -387,8 +330,9 @@ export class EffectDesktop {
       .removeListener('display-metrics-changed', this.displaysChanged);
     this.token = this.last = '';
     this.paused = false;
-    // The independent native host outlives the theme session.
-    for (const [name, win] of this.widgetPortals) if (name !== 'desktop' && !win.isDestroyed()) win.destroy();
+    for (const win of this.portals.values()) if (!win.isDestroyed()) win.destroy();
+    this.portals.clear();
+    this.widgetRects.clear();
     this.widgetIds.clear();
     this.stopEffects();
   }
@@ -396,14 +340,18 @@ export class EffectDesktop {
   private stopEffects() {
     clearTimeout(this.scheduled);
     this.scheduled = undefined;
+    if (this.drag) this.sendDrag(this.drag.id, { type: 'cancel' });
     this.drag = undefined;
     for (const finish of this.commands.values()) finish(false);
     this.worker?.kill();
     this.worker = undefined;
     this.rows = [];
     this.external.clear();
-    for (const w of this.portals.values()) if (!w.isDestroyed()) w.destroy();
-    this.portals.clear();
+    for (const [name, win] of this.portals) {
+      if (this.widgetInput.has(win)) continue;
+      this.portals.delete(name);
+      if (!win.isDestroyed()) win.destroy();
+    }
     if (this.enabled) {
       this.enabled = false;
       this.setControllers([]);
@@ -412,8 +360,7 @@ export class EffectDesktop {
   }
 
   private displaysChanged = () => {
-    for (const [name, win] of [...this.portals, ...this.widgetPortals]) {
-      if (name === 'desktop') continue;
+    for (const [name, win] of this.portals) {
       const display = this.display(name);
       if (!display) { win.destroy(); continue; }
       win.setBounds(display.workArea);
@@ -488,24 +435,23 @@ export class EffectDesktop {
     }
     const placed = new Set<string>();
     if (this.enabled) for (const [name, items] of this.widgetRects) {
-      const win = this.widgetPortals.get(name);
+      const win = this.portals.get(name);
       if (!win || win.isDestroyed() || !items.length) continue;
       const { x, y } = win.getContentBounds();
       const minimized = win.isMinimized();
       const visible = win.isVisible() && !minimized;
       const z = order.get(win.getNativeWindowHandle().readUInt32LE()) ?? this.rows.length;
       // The last child paints on top. Keep all children between adjacent native windows.
-      for (const [index, { id: instance, widget, rect }] of items.entries()) {
+      for (const [index, { id: instance, widget, rect, held, scale = 1 }] of items.entries()) {
         if (placed.has(instance)) continue;
         placed.add(instance);
-        const preview = this.widgetDrag?.instanceId === instance ? this.widgetDrag.rect : undefined;
         const id = this.widgetIds.get(instance) ?? ++this.nextId;
         this.widgetIds.set(instance, id);
-        windows.push({ id, kind: 'widget', widget, rect: preview ?? { ...rect, x: x + rect.x, y: y + rect.y },
-          visible: !!preview || visible, minimized: !preview && minimized, maximized: false,
-          z: preview ? -1 : z + (items.length - 1 - index) / items.length });
-        const scene = this.scene(name === 'desktop' ? win.webContents : this.owner.webContents, instance);
-        if (scene) widgets[id] = { ...scene, scale: 1 };
+        windows.push({ id, kind: 'widget', widget, rect: { ...rect, x: x + rect.x, y: y + rect.y },
+          visible, minimized, maximized: false,
+          z: held ? -1 : z + (items.length - 1 - index) / items.length });
+        const scene = this.scene(this.owner.webContents, instance);
+        if (scene) widgets[id] = { ...scene, scale };
       }
     }
     const seen = new Set<number>();

@@ -5,8 +5,8 @@ import { CUSTOM_TOOL_GUIDANCE } from './theme-custom-tools-documentation';
 import { LocalAppearanceStore, fingerprint as draftVersion } from './local-appearance';
 import { newAppearance, type AppearanceProfile } from './appearance-schema';
 import { isDeepStrictEqual } from 'node:util';
-import { overlayOnly } from './widget-effects';
-import { buildEmbeddedWidget } from './embedded-widgets';
+import { overlayOnly, withWidgetLayout, type WidgetProfile } from './widget-effects';
+import { buildEmbeddedWidget, runtimeWidgetProfile, widgetCardError } from './embedded-widgets';
 import { ThemeStorage } from './theme-storage';
 import { WIDGET_SHAPES, WIDGET_MIN_SIZE, DEFAULT_WIDGET_SIZE, normalizeWidgetShape, widgetPreset, type WidgetShape } from './widget-shape';
 export type WidgetInstance = {
@@ -29,9 +29,9 @@ export type WidgetSnapshot = {
   directory: string;
   projects: Array<{ id: string; name: string; error?: string; pending?: boolean; installed?: boolean }>;
   instances: WidgetInstance[];
-  profiles: AppearanceProfile[];
+  profiles: WidgetProfile[];
 };
-export type WidgetDraftPreview = { profile: AppearanceProfile; version: string };
+export type WidgetDraftPreview = { profile: WidgetProfile; version: string };
 export const widgetStorageId = (scope: string, id: string) =>
   'widget-' +
   createHash('sha256')
@@ -45,35 +45,43 @@ const builtinWidgets = [
     id: 'clock',
     name: 'Часы',
     defaultSize: { width: 280, height: 160 },
-    legacyDrafts: ['2b9fc84fe7b68ac6a8e16def87e9edf443db58ad4f7da609e160bb24e791fad1'],
+    legacyDrafts: [
+      'c929145633bd3818837b0ac11c1ad2dc414efde40d01e72cbca5ca5ae6eb8ce5',
+      '2b9fc84fe7b68ac6a8e16def87e9edf443db58ad4f7da609e160bb24e791fad1',
+    ],
     source: `import React from 'react';
-import { useClock, useWidget, WidgetMetric, WidgetRow, WidgetSurface } from '@chatter/ui';
+import { defineWidget, useClock, useWidget, WidgetMetric, WidgetRow, WidgetSurface } from '@chatter/ui';
 
-export default function App() {
-  const now = useClock();
-  const layout = useWidget()?.layout;
-  const width = layout?.width ?? 280;
-  const compact = width < 180 || layout?.placement === 'top';
-  const time = now.toLocaleTimeString(undefined, {
-    hour: '2-digit',
-    minute: '2-digit',
-    ...(compact ? {} : { second: '2-digit' }),
-  });
-  const date = now.toLocaleDateString(undefined, {
-    weekday: compact ? 'short' : 'long',
-    day: 'numeric',
-    month: 'short',
-  });
+export default defineWidget({
+  controller() {
+    return { timestamp: useClock().getTime() };
+  },
+  view({ timestamp }) {
+    const now = new Date(timestamp);
+    const layout = useWidget()?.layout;
+    const width = layout?.width ?? 280;
+    const compact = width < 180 || layout?.placement === 'top';
+    const time = now.toLocaleTimeString(undefined, {
+      hour: '2-digit',
+      minute: '2-digit',
+      ...(compact ? {} : { second: '2-digit' }),
+    });
+    const date = now.toLocaleDateString(undefined, {
+      weekday: compact ? 'short' : 'long',
+      day: 'numeric',
+      month: 'short',
+    });
 
-  return (
-    <WidgetSurface aria-label="Часы">
-      <WidgetRow>
-        <WidgetMetric label="Время" value={<time dateTime={now.toISOString()}>{time}</time>} />
-        {width >= 180 && <WidgetMetric label="Дата" value={date} />}
-      </WidgetRow>
-    </WidgetSurface>
-  );
-}
+    return (
+      <WidgetSurface aria-label="Часы">
+        <WidgetRow>
+          <WidgetMetric label="Время" value={<time dateTime={now.toISOString()}>{time}</time>} />
+          {width >= 180 && <WidgetMetric label="Дата" value={date} />}
+        </WidgetRow>
+      </WidgetSurface>
+    );
+  },
+});
 `,
   },
   {
@@ -81,6 +89,7 @@ export default function App() {
     name: 'Умный дом',
     defaultSize: { width: 340, height: 300 },
     legacyDrafts: [
+      'd06d1478c6ebfdd996f64f6a11df35cf9914b4a1822f92eb9444ec3961de3ec3',
       '5ce91653beff21eeddb20ea039f74fe46fa2f82f83f33406009e395c2e1d4d40',
       'e9ed3b861631a1b82d9ad559fcdf508f3457bb36bce4b6fed442b34b73a12548',
       'ef5cec7f597ee5d884fc586a70da0b64d60ad2e2578f76f1ceec38da0fd00722',
@@ -88,7 +97,7 @@ export default function App() {
     source: `import React from 'react';
 import {
   Button, Select, Toggle, WidgetMetric, WidgetRow, WidgetSurface,
-  useRuntimeAction, useRuntimeResource, useThemeStorage, useWidget,
+  defineWidget, useTool, useToolResource, useThemeStorage, useWidget,
 } from '@chatter/ui';
 
 type Reading = {
@@ -101,70 +110,80 @@ type Device = DeviceOption & { capabilities?: (Reading | string)[]; properties?:
 type ToolStatus = { status?: string; error?: { message?: string } };
 const labels: Record<string, string> = { humidity: 'Влажность', temperature: 'Температура' };
 
-export default function App() {
-  const [id, setId, storage] = useThemeStorage('deviceId', '');
-  const layout = useWidget()?.layout;
-  const inHeader = layout?.placement === 'top';
-  const short = inHeader || (layout?.sizing === 'fixed' && layout.height > 0 && layout.height <= 64 && layout.width >= 180);
-  const width = layout?.width ?? 340;
-  const catalog = useRuntimeResource<{ devices?: DeviceOption[] }>('get_smart_devices', {}, { scope: 'account' });
-  const state = useRuntimeResource<ToolStatus & { device?: Device; stale?: boolean }>(
-    'get_smart_devices', { device_id: id }, { scope: 'account', enabled: Boolean(id) && storage.ready, intervalMs: 60000 },
-  );
-  const action = useRuntimeAction<ToolStatus | string>('control_smart_home', { scope: 'account' });
-  const device = state.data?.device?.id === id ? state.data.device : undefined;
-  const capabilities = device?.capabilities ?? [];
-  const power = capabilities.find(item => (typeof item === 'string' ? item : item.type).endsWith('on_off'));
-  const isOn = typeof power === 'object' && typeof power.state?.value === 'boolean' ? power.state.value : undefined;
-  const readings = [
-    ...(device?.properties ?? []),
-    ...capabilities.filter((item): item is Reading => typeof item === 'object' && item !== power),
-  ].filter(item => item.state);
-  const devices = catalog.data?.devices ?? [];
-  const options = devices.map(item => ({ value: item.id, label: item.name }));
-  if (device && !options.some(item => item.value === id)) options.push({ value: id, label: device.name });
+export default defineWidget({
+  controller() {
+    const [id, setId, storage] = useThemeStorage('deviceId', '');
+    const catalog = useToolResource<{ devices?: DeviceOption[] }>('get_smart_devices', {}, { scope: 'account' });
+    const state = useToolResource<ToolStatus & { device?: Device; stale?: boolean }>(
+      'get_smart_devices', { device_id: id }, { scope: 'account', enabled: Boolean(id) && storage.ready, intervalMs: 60000 },
+    );
+    const action = useTool<ToolStatus | string>('control_smart_home', { scope: 'account' });
+    const device = state.data?.device?.id === id ? state.data.device : undefined;
+    const capabilities = device?.capabilities ?? [];
+    const power = capabilities.find(item => (typeof item === 'string' ? item : item.type).endsWith('on_off'));
+    const isOn = typeof power === 'object' && typeof power.state?.value === 'boolean' ? power.state.value : undefined;
+    const readings = [
+      ...(device?.properties ?? []),
+      ...capabilities.filter((item): item is Reading => typeof item === 'object' && item !== power),
+    ].filter(item => item.state);
+    const devices = catalog.data?.devices ?? [];
+    const options = devices.map(item => ({ value: item.id, label: item.name }));
+    if (device && !options.some(item => item.value === id)) options.push({ value: id, label: device.name });
 
-  async function setPower(next: boolean) {
-    const result = await action.run({ device_id: id, action: next ? 'on' : 'off' });
-    if (result.ok && (typeof result.value === 'string'
-      ? result.value.startsWith('Success:') : result.value?.status === 'success')) state.refresh();
-  }
+    async function setPower(next: boolean) {
+      const result = await action.run({ device_id: id, action: next ? 'on' : 'off' });
+      if (result.ok && (typeof result.value === 'string'
+        ? result.value.startsWith('Success:') : result.value?.status === 'success')) state.refresh();
+    }
 
-  const feedback = action.error
-    || (typeof action.data === 'string' && !action.data.startsWith('Success:') ? action.data : undefined)
-    || (action.data && typeof action.data === 'object' && action.data.status && action.data.status !== 'success'
-      ? action.data.error?.message ?? 'Команда не подтверждена' : undefined)
-    || state.error || state.data?.error?.message || catalog.error;
-  const visibleReadings = short
-    ? readings.slice(0, width >= 340 ? 2 : power && width < 240 ? 0 : 1)
-    : readings;
+    const feedback = storage.error || action.error
+      || (typeof action.data === 'string' && !action.data.startsWith('Success:') ? action.data : undefined)
+      || (action.data && typeof action.data === 'object' && action.data.status && action.data.status !== 'success'
+        ? action.data.error?.message ?? 'Команда не подтверждена' : undefined)
+      || state.error || state.data?.error?.message || catalog.error;
 
-  return (
-    <WidgetSurface
-      aria-label="Умный дом"
-      controls={<Select ariaLabel="Устройство" value={id} onChange={setId} options={options}
-        placeholder={catalog.loading ? 'Загрузка…' : 'Устройство'} disabled={!storage.ready || !options.length} />}
-      actions={power && (isOn === undefined
-        ? <WidgetRow>
-            <Button disabled={action.running} aria-label="Включить устройство" onClick={() => void setPower(true)}>Вкл</Button>
-            <Button disabled={action.running} aria-label="Выключить устройство" onClick={() => void setPower(false)}>Выкл</Button>
-          </WidgetRow>
-        : <Toggle label="Питание" hideLabel={short} disabled={action.running}
-            checked={isOn} onCheckedChange={next => void setPower(next)} />)}
-    >
-      {visibleReadings.length > 0 && <WidgetRow>{visibleReadings.map((item, index) => {
-        const { instance, value } = item.state!;
-        const unit = item.parameters?.unit;
-        return <WidgetMetric key={item.type + instance + index} label={labels[instance] ?? instance}
-          value={typeof value === 'boolean' ? (value ? 'Да' : 'Нет') : value}
-          unit={unit === 'unit.percent' ? '%' : unit?.includes('celsius') ? '°C' : undefined} />;
-      })}</WidgetRow>}
-      {feedback && <small role="alert">{feedback}</small>}
-      {!short && !feedback && state.data?.stale && <small>Показания устарели</small>}
-      {!short && !id && !catalog.loading && !feedback && !options.length && <small>Устройства не найдены</small>}
-    </WidgetSurface>
-  );
-}
+    return {
+      id, options, readings, feedback, isOn, setPower, power: Boolean(power),
+      setId: (value: string) => setId(value), ready: storage.ready,
+      loading: catalog.loading, running: action.running, stale: state.data?.stale,
+    };
+  },
+  view({ id, options, readings, feedback, isOn, power, setPower, setId, ready, loading, running, stale }) {
+    const layout = useWidget()?.layout;
+    const inHeader = layout?.placement === 'top';
+    const short = inHeader || (layout?.sizing === 'fixed' && layout.height > 0 && layout.height <= 64 && layout.width >= 180);
+    const width = layout?.width ?? 340;
+    const visibleReadings = short
+      ? readings.slice(0, width >= 340 ? 2 : power && width < 240 ? 0 : 1)
+      : readings;
+
+    return (
+      <WidgetSurface
+        aria-label="Умный дом"
+        controls={<Select ariaLabel="Устройство" value={id} onChange={setId} options={options}
+          placeholder={loading ? 'Загрузка…' : 'Устройство'} disabled={!ready || !options.length} />}
+        actions={power && (isOn === undefined
+          ? <WidgetRow>
+              <Button disabled={running} aria-label="Включить устройство" onClick={() => setPower(true)}>Вкл</Button>
+              <Button disabled={running} aria-label="Выключить устройство" onClick={() => setPower(false)}>Выкл</Button>
+            </WidgetRow>
+          : <Toggle label="Питание" hideLabel={short} disabled={running}
+              checked={isOn} onCheckedChange={setPower} />)}
+      >
+        {visibleReadings.length > 0 && <WidgetRow>{visibleReadings.map((item, index) => {
+          const { instance, value } = item.state!;
+          const unit = item.parameters?.unit;
+          return <WidgetMetric key={item.type + instance + index} label={labels[instance] ?? instance}
+            value={typeof value === 'boolean' ? (value ? 'Да' : 'Нет') : value}
+            unit={unit === 'unit.percent' ? '%' : unit?.includes('celsius') ? '°C' : undefined} />;
+        })}</WidgetRow>}
+        {feedback && <small role="alert">{feedback}</small>}
+        {!short && !feedback && stale && <small>Показания устарели</small>}
+        {!short && !id && !loading && !feedback && !options.length && <small>Устройства не найдены</small>}
+      </WidgetSurface>
+    );
+  },
+});
 `,
   },
 ];
@@ -183,7 +202,7 @@ export class WidgetStore {
   readonly projects: LocalAppearanceStore;
   private readonly preferences: ThemeStorage;
   private readonly checkedDrafts = new Map<string, AppearanceProfile>();
-  private readonly failedUpdates = new Map<string, { profile: AppearanceProfile; error: string }>();
+  private readonly failedUpdates = new Map<string, string>();
   constructor(
     readonly directory: string,
     stateDirectory: string,
@@ -261,7 +280,7 @@ export class WidgetStore {
           this.validateProject(profile);
           this.failedUpdates.delete(draft.id);
         } catch (error) {
-          this.failedUpdates.set(draft.id, { profile, error: (error as Error).message });
+          this.failedUpdates.set(draft.id, (error as Error).message);
         }
       } catch { /* load() reports incomplete drafts without replacing the saved version. */ }
     }
@@ -270,7 +289,7 @@ export class WidgetStore {
     const profile = installedOnly ? this.projects.load().appearance.profiles.find(item => item.id === id) : this.projects.readDraft(id);
     if (!profile) throw Error('widget_not_installed');
     this.validateProject(profile);
-    return { profile, version: draftVersion(profile) };
+    return { profile: runtimeWidgetProfile(profile), version: draftVersion(profile) };
   }
   watch(callback: () => void) {
     return this.projects.watch(() => {
@@ -299,20 +318,23 @@ export class WidgetStore {
     });
   }
   load(scope: string): WidgetSnapshot {
-    const snapshot = this.projects.load(),
-      catalog = new Map<string, WidgetSnapshot['projects'][number]>(
-        snapshot.appearance.profiles.map((p) => [p.id, { id: p.id, name: p.name, installed: true, pending: false }]),
-      );
+    const snapshot = this.projects.load();
+    // Keep incompatible sources and layouts on disk for manual repair. Only a
+    // supported saved entry may reach a widget window or a running controller.
+    const profiles = new Map<string, WidgetProfile>();
+    const catalog = new Map<string, WidgetSnapshot['projects'][number]>();
+    for (const saved of snapshot.appearance.profiles) {
+      const profile = runtimeWidgetProfile(saved);
+      const error = widgetCardError(profile);
+      if (!error) profiles.set(saved.id, profile);
+      catalog.set(saved.id, { id: saved.id, name: saved.name, error, installed: !error, pending: false });
+    }
     for (const draft of snapshot.workspace.drafts) {
       try {
         const p = this.projects.readDraft(draft.id);
-        const failed = this.failedUpdates.get(p.id);
-        const error = !p.shell
-          ? 'widget_shell_required'
-          : failed && isDeepStrictEqual(p, failed.profile)
-            ? failed.error
-            : undefined;
-        const saved = snapshot.appearance.profiles.find(item => item.id === p.id);
+        const error = isDeepStrictEqual(p, this.checkedDrafts.get(p.id))
+          ? this.failedUpdates.get(p.id) : widgetCardError(p);
+        const saved = profiles.has(p.id) && snapshot.appearance.profiles.find(item => item.id === p.id);
         catalog.set(p.id, { id: p.id, name: p.name, error, installed: !!saved,
           pending: !saved || draftVersion(p) !== draftVersion(saved) });
       } catch (error: any) {
@@ -323,16 +345,11 @@ export class WidgetStore {
         });
       }
     }
-    return {
+    return withWidgetLayout({
       directory: this.directory,
       projects: [...catalog.values()],
-      instances: this.instances(scope).map(instance => {
-        const profile = snapshot.appearance.profiles.find(p => p.id === instance.projectId);
-        return { ...instance, name: profile?.name ?? instance.name,
-          ...(profile && overlayOnly(profile) && { overlayOnly: true, placement: 'floating' as const }) };
-      }),
-      profiles: snapshot.appearance.profiles,
-    };
+      profiles: [...profiles.values()],
+    }, this.instances(scope));
   }
   manage(scope: string, command: any) {
     this.scope(scope);
@@ -402,14 +419,13 @@ export class WidgetStore {
       const profile = command.installedOnly ? saved : this.projects.readDraft(command.projectId);
       if (!profile) throw Error('widget_not_installed');
       if (command.action === 'apply' && command.version !== draftVersion(profile)) throw Error('widget_draft_changed');
-      const installed = this.projects.load().appearance.profiles.find((item) => item.id === profile.id);
-      if (!isDeepStrictEqual(profile, installed)) {
-        this.validateProject(profile);
+      this.validateProject(profile);
+      if (!isDeepStrictEqual(profile, saved)) {
         if (command.action === 'apply' && draftVersion(this.projects.readDraft(profile.id)) !== command.version)
           throw Error('widget_draft_changed');
         this.projects.save(profile, false);
       }
-      this.failedUpdates.delete(profile.id);
+      if (!command.installedOnly) this.failedUpdates.delete(profile.id);
       if (command.updateOnly || command.action === 'apply' && this.instances(scope).some(item => item.projectId === profile.id)) return this.load(scope);
       const initial = command.initialLayout ?? DEFAULT_WIDGET_SIZE;
       const shape = normalizeWidgetShape(WIDGET_SHAPES.includes(initial.shape) ? initial.shape : 'auto');
@@ -482,7 +498,7 @@ export class WidgetStore {
       }
     } else throw Error('widget_bad_command');
     this.save(scope, instances);
-    return this.load(scope);
+    return command.action === 'layout' ? { instances } : this.load(scope);
   }
   storageId(scope: string, instanceId: string) {
     if (!this.instances(scope).some((i) => i.id === instanceId)) throw Error('widget_not_found');
@@ -493,55 +509,53 @@ export class WidgetStore {
       path.join(this.directory, 'WIDGETS.md'),
       `# Chatter widgets
 
-Write the widget's React content in .drafts/<id>. Call suggest_widget({id}) when a draft is ready for user preview and application. New projects can also be added from Settings → Widgets. Installed projects use the shared @chatter/ui SDK and scope their CSS to the widget. Chatter supplies placement, sizing, dragging and removal. Widget code owns its content, navigation and any expand/collapse action inside that content. Widget code runs as trusted local application code.
+Create the project in .drafts/<id>. Every card uses TSX and the same @chatter/ui definition. Set shell.language to "tsx" and shell.entry to "App.tsx". Import defineWidget from @chatter/ui and export the call directly with both controller and view. A plain component export, an HTML entry or a card combined with effects.tsx fails validation. To repair an existing project, edit its draft, preview the result and let the user apply it. The saved source and instance layouts remain on disk.
+
+Chatter handles placement, size, dragging and removal. Widget code handles content, navigation and any expand/collapse action inside that content. Chatter scopes styles to the card. Widget code runs as trusted local application code.
 
 ${CUSTOM_TOOL_GUIDANCE}
 
-## Pick the behavior the user asked for
+## One controller per instance
 
-- Read account data with useToolResource. Use refresh() for a manual reread, intervalMs for polling, or live:true when the server publishes changes for that resource. Use scope:'chat' for operations that belong to the current conversation.
-- For a user action, invoke useTool(name).run(args). For on-demand model work, use useAgent().run({input, tools, maxLoops}). To delegate to a registered specialist, call useTool('invoke_subagent') with its agent name and task. Check the tool catalog for permissions, available names and schemas.
-- Use useThemeStorage for widget preferences and local data needed after reopening. If the work must continue with Desktop closed, configure a server task once and read its result by task ID.
-
-## Shared controller and optional views
-
-Use a single App.tsx for an ordinary card. For state that must survive moving between Chatter and the desktop, or for effects anywhere in the workspace, add effects.tsx. It uses the same [native effects SDK](docs/native-effects.md) as a theme. Each installed instance gets one isolated SharedRuntime. Moving or resizing its card, switching chats or changing the active theme keeps the controller alive. Hiding or removing the instance stops it. Use storage for data that must outlive the controller.
-
-- For a card plus controller, leave shell.entry set to "App.tsx". The card can remount. Put durable simulation, requests and state in SharedRuntime. Use publish(value) in the controller, useShared() or getShared() in the card, and emit(name,payload) in the card with useEvent(name,handler) in the controller. These functions are imported from @chatter/ui. A card starts with a null snapshot. Send layer events to the card with {layer:"Widget"}.
-- For independent effects with no card, set shell.entry to "effects.tsx". Export SharedRuntime and the desired views. Use WindowOverlay for Chatter and optionally DesktopOverlay for the desktop with user permission. No App.tsx is required. Preview runs in its own local frame.
-- Use world.query, world.attach and useWorldObject inside SharedRuntime. Share only public geometry and properties. Use channels for explicit messages to other projects. See docs/native-effects.md for coordinates, WorldView, view events, limits and supported effect imports.
-
-Example with two files
-
-    // effects.tsx
     import React from 'react'
-    import { publish, useEvent } from '@chatter/ui'
-    export function SharedRuntime() {
-      const [count, set] = React.useState(0)
-      useEvent('increment', () => set(value => value + 1))
-      React.useEffect(() => publish({ count }), [count])
-      return null
-    }
+    import { defineWidget, WidgetSurface } from '@chatter/ui'
 
-    // App.tsx
-    import React from 'react'
-    import { useShared, emit } from '@chatter/ui'
-    export default function Card() {
-      const state = useShared<{ count: number }>()
-      return <button onClick={() => emit('increment')}>{state?.count ?? 0}</button>
-    }
+    export default defineWidget({
+      controller() {
+        const [count, setCount] = React.useState(0)
+        const [text, setText] = React.useState('')
+        return { count, text, increment: () => setCount(n => n + 1), setText: (value: string) => setText(value) }
+      },
+      view({ count, text, increment, setText }) {
+        return <WidgetSurface>
+          <button onClick={increment}>{count}</button>
+          <input aria-label="Note" defaultValue={text} onChange={event => setText(event.currentTarget.value)} />
+        </WidgetSurface>
+      }
+    })
+
+Moving the card between Chatter and the desktop, resizing it, switching chats or changing the active theme keeps its controller alive. A desktop card stays active while Chatter is in the tray. Requests there require an existing grant. Collapsing or removing the instance stops its controller.
+
+- controller() runs in the isolated shared runtime. Use React hooks and [shared hooks](docs/shared-sdk.md) here. Own timers, subscriptions, requests, selections and shared state in this function. Return JSON values and named actions as top-level fields. The snapshot, including action names, can contain up to 65,536 JSON characters. Each action call has the same limit. Pass JSON arguments, such as a selected ID or event.currentTarget.value. Actions return void to the view. Report results and errors through the next snapshot.
+- view(props) runs once the controller supplies data. Use useWidget() for layout, SDK controls for UI and CSS imports for styling. The view can remount during a move. Keep DOM code and view-only dependencies in components imported for the view. App.tsx module initialization runs in both environments. Controller imports support local modules, react, @chatter/ui, three, gsap and framer-motion.
+- Use useThemeStorage in the controller for data needed after reopening. Put useClock, useTool, useToolResource, useToolCatalog, useThemeTools and useChannel in the controller. Read account data with {scope:'account'} or bind operations to the active conversation with {scope:'chat'}. Use refresh() for a manual reread, live:true for published resource changes or intervalMs when polling is needed.
+- UI and chat hooks outside the shared SDK belong in view(). Run AI, tools and subscriptions in controller(). Check the tool catalog for permissions, available names and schemas. For work that must continue after Desktop exits, configure a server task once and read its result by task ID.
+
+## Standalone spatial effects
+
+For graphics across windows, create a separate TSX project with shell.entry set to "effects.tsx". Use the [native effects SDK](docs/native-effects.md). Export SharedRuntime and the desired layers. WindowOverlay draws in Chatter and DesktopOverlay requires desktop permission. Put world.query, world.attach and useWorldObject inside SharedRuntime. Share only public geometry and properties. Use channels for explicit messages to other projects.
 
 ## Responsive structure and reuse
 
-A simple clock can stay in one App.tsx. Split a complex widget by responsibility: App.tsx composes imported components and owns shared data/actions; components/ contains reusable readings, controls, item rows and detail panels. Keep parsing, formatting and non-UI helpers in lib/. Put shared theme tokens and base styles in global.css and import it once.
+A simple clock can stay in App.tsx. For complex widgets, use components/ for reusable readings, controls, item rows and detail panels. Keep parsing, formatting and non-UI helpers in lib/. Put shared theme tokens and base styles in global.css and import it once.
 
-Use the existing @chatter/ui SDK for data, storage, tools and agents. Read each resource in the nearest common parent and pass values, callbacks and optional details to children. A resize changes presentation, not the resource identity: do not restart agents, duplicate polling or create separate data controllers for each layout. Reuse the same control or group across arrangements. Do not extract components merely because two unrelated things look similar.
+Read each resource once in controller() and pass values, callbacks and details to children in view(). Keep the same data source across all layouts. Resizing should only change presentation. Reuse the same controls and groups across arrangements.
 
-Use flexbox or grid for responsive layout. Prefer gap, wrapping, minmax(0,1fr), flexible tracks and min-width:0/min-height:0 over fixed offsets and absolutely positioned content. Use project-scoped BEM classes, for example .device-card, .device-card__reading, .device-card__controls and .device-card--busy. Keep colors, fonts and spacing tokens in one stylesheet and reuse classes/modifiers. Do not override host controls globally. SDK controls remain optional for custom visuals; their behavior and the host theme tokens can still be reused.
+Use flexbox or grid with gap, wrapping, minmax(0,1fr), flexible tracks and min-width:0/min-height:0. Use project-scoped BEM classes such as .device-card, .device-card__reading, .device-card__controls and .device-card--busy. Keep colors, fonts and spacing tokens in one stylesheet and reuse classes and modifiers. Keep global host controls intact. Custom visuals can reuse SDK behavior and theme tokens.
 
 ## Copyable starter
 
-Create a folder such as .drafts/example-clock and add these files. Keep the manifest id equal to the folder name and give the project a user-facing name. Use JSX with a default export. To model a device picker or a toggle, see the smart-home sample in .drafts/smart-home/App.tsx.
+Create .drafts/example-clock and add these files. Keep the manifest id equal to the folder name and give the project a user-facing name. For a device picker and toggle, see .drafts/smart-home/App.tsx.
 
 theme.json
 \`\`\`json
@@ -592,7 +606,7 @@ Use flex/grid and responsive container queries to rearrange the same components.
 - Do not derive a desired outer size from content or send geometry requests. Legacy widget.json defaultSize/sizing do not control the host rectangle; new widgets start with Chatter's full preset. The SDK reports fixed sizing.
 - Fill the assigned rectangle. A long list/body gets its own flexible scroll region; it must not grow or shrink the host. WidgetSurface supplies native styling and simple layout helpers; custom content still needs responsive CSS.
 - The same entry and SDK work inside Chatter and in an external widget window. Users choose placement and size. Do not branch into a different data implementation for an external window.
-- During a free drag, Chatter supplies the strip rectangle; the same mounted component adapts to it. Moving between windows can remount the tree, so durable values belong in useThemeStorage. Await meta.flush() when an action must finish saving before closing.
+- When undocked, the card expands to its floating size. The view adapts to it. Keep in-flight tool requests and current values in controller(). Use useThemeStorage for durable values and await meta.flush() when an action must finish saving before closing.
 
 ## Interaction and overflow
 
@@ -620,50 +634,54 @@ Keep the useful content and primary action available at the four example sizes a
 
 ## SDK and files
 
-Read [the component reference](docs/ui-components.md) and the generated chatter-ui.d.ts for the shared controls. Read widget layout with useWidget() and individual workspace values with useChatterState({select:s=>s.dark}). Keep useConversation() in the component showing the conversation. For long file lists, logs or custom feeds use VirtualList from @chatter/ui with items, getKey and renderItem. For chat history, pass its result to <MessageList conversation={chat} Message={Message}/> from @chatter/ui. Message receives {id,message}. The list loads on demand and virtualizes distant rows by default.
+Read [the component reference](docs/ui-components.md) and the generated chatter-ui.d.ts for the shared controls. In view(), read layout with useWidget() and individual workspace values with useChatterState({select:s=>s.dark}). Keep useConversation() in the component showing the conversation. For long file lists, logs or custom feeds use VirtualList from @chatter/ui with items, getKey and renderItem. For chat history, pass its result to <MessageList conversation={chat} Message={Message}/> from @chatter/ui. Message receives {id,message}. The list loads on demand and virtualizes distant rows by default.
 The shared chat and settings controllers use the app's normal permissions, scope checks and action guards. A widget can display useNotifications() and useConfirmations() data while Chatter handles its native notification and approval UI.
 
 Before offering a complex widget, test its actual draft with inspect_ui: open surface:"widget", inspect the screenshot and element refs, click controls, fill fields, scroll and resize through mini/strip/compact/full. Continue in the same session; use fresh snapshot_id/refs after every action, then close. After editing source, reopen. See docs/testing-ui.md for complete examples, sample data and limits. Compilation alone does not verify interaction or appearance. Tests do not apply the widget.
 
 Additional browser libraries use the same host preparation as shells. See docs/packages.md. get_widget_docs returns packages.builtins and packages.downloadsAllowed. The global download switch is in Settings > Shells.
 
-For a d20 indicator, use useDice() from @chatter/ui for enabled/value/status/rolling/mode and setMode()/cycleMode(). It reuses the native chat roll and selector; no independent roll action exists. See docs/chat-sdk.md for states and availability.
+In view(), a d20 indicator can use useDice() from @chatter/ui for enabled/value/status/rolling/mode and setMode()/cycleMode(). It reuses the native chat roll and selector. See docs/chat-sdk.md for states and availability.
 
-For a speech indicator, read useSpeech().status and useSpeechLevel(messageId?) from @chatter/ui. Desktop, taskbar and tray widgets follow the current conversation in the main Chatter window. Render a resting state for null, including with a system voice that provides no audio samples. A silent sample can be zero. Pause, resume and stop are available in the main Chatter window. See [chat SDK](docs/chat-sdk.md).
+In view(), a speech indicator can read useSpeech().status and useSpeechLevel(messageId?) from @chatter/ui. Desktop, taskbar and tray widgets follow the current conversation in the main Chatter window. Render a resting state for null, including with a system voice that provides no audio samples. A silent sample can be zero. Pause, resume and stop are available in the main Chatter window. See [chat SDK](docs/chat-sdk.md).
 
-A visible installed widget is identifiable by name, projectId and instanceId. To publish optional public JSON or local rectangles to a native theme, use useProperties and useRegions from @chatter/ui (docs/channels.md).
+A visible installed widget is identifiable by name, projectId and instanceId. To publish optional public JSON or local rectangles to a native theme, call useProperties and useRegions inside view() (docs/channels.md).
 For direct events between widgets, shells and native themes, use useChannel and channels from @chatter/ui. See [channels](docs/channels.md).
 To expose an action to the main chat, use useThemeTools. See [custom tools](docs/custom-tools.md). Place an existing native tool in the widget with ToolViewport. See [native tool surfaces](docs/tool-surfaces.md). For widget-local sound or music, use useThemeAudio with project assets and the app's shared effect preferences. See [effects and audio](docs/effects.md).
 
 ### Direct tools and local state
 
-Use useToolCatalog() to look up original tool names and argument schemas. useTool(name).run(args) performs an action. useToolResource(name,args,{enabled,intervalMs}) refreshes a read while visible. For a tool that works on the open conversation, pass {scope:'chat'} to its hook. This binds the call to that conversation and its restrictions. Account-level tool permissions and standard confirmations apply to global widgets. Shell tools default to the current chat. useRuntimeAction and useRuntimeResource are aliases. run returns {ok:true,value} or {ok:false,error}; check the tool-specific status inside value. [Tool reference](docs/runtime-tools.md)
+In controller(), use useToolCatalog() to look up original tool names and argument schemas. useTool(name, {scope:'account'}).run(args) performs an account action. useToolResource(name,args,{scope:'account',enabled,intervalMs}) refreshes a read while visible. For a tool bound to the open conversation use {scope:'chat'}. Account permissions and standard confirmations apply. A tool call returns {ok:true,value} or {ok:false,error}. Check the tool-specific status inside value. [Tool reference](docs/runtime-tools.md)
 
 useThemeStorage(key, initial) returns [value, setValue, meta] for JSON saved locally in this widget instance and account. Wait for meta.ready before acting on a saved selection or deciding that data is missing. To cache a local lookup across launches, save its successful value, query inputs and timestamp together; choose the refresh policy the user requested. A server-owned resource already has an authoritative source and can be reread on mount.
 
 ### AI inside a widget
 
-useAgent() runs an independent text request using the account's model access and quota. Supply the input and any system instructions explicitly. Render the streamed agent.text and agent.status immediately; agent.reasoning is an optional provider stream. Use agent.stop() to cancel the current request and keep partial output, or agent.clear() to cancel and reset the display. Start requests from a user action or an explicitly enabled routine.
+Use useAgent() in controller(). It stays active between projections. Return display fields and named start and stop actions. It uses the account's model access and quota. Supply the input and any system instructions explicitly. Render the streamed agent.text and agent.status immediately. agent.reasoning is an optional provider stream. Use agent.stop() to cancel the current request and keep partial output, or agent.clear() to cancel and reset the display. Start requests from a user action or an explicitly enabled routine.
 
 \`\`\`tsx
 import React from 'react';
-import { Button, WidgetSurface, useAgent } from '@chatter/ui';
+import { Button, WidgetSurface, defineWidget, useAgent } from '@chatter/ui';
 
-export default function App() {
-  const agent = useAgent();
-  return (
-    <WidgetSurface actions={agent.running && <Button onClick={agent.stop}>Stop</Button>}
-      controls={<Button disabled={!agent.ready || agent.running}
-        onClick={() => void agent.run({
-          input: 'Suggest one idea for a short creative writing exercise.',
-          systemPrompt: 'Reply in two sentences.',
-          maxTokens: 512,
-        })}>Suggest an exercise</Button>}>
-      <div aria-busy={agent.running}>{agent.text}</div>
-      {agent.error && agent.error !== 'ai_canceled' && <small role="alert">{agent.error}</small>}
-    </WidgetSurface>
-  );
-}
+export default defineWidget({
+  controller() {
+    const { ready, running, text, error, run, stop } = useAgent();
+    return { ready, running, text, error, stop, start: () => run({
+      input: 'Suggest one idea for a short creative writing exercise.',
+      systemPrompt: 'Reply in two sentences.', maxTokens: 512,
+    }) };
+  },
+  view(agent) {
+    return (
+      <WidgetSurface actions={agent.running && <Button onClick={agent.stop}>Stop</Button>}
+        controls={<Button disabled={!agent.ready || agent.running}
+          onClick={agent.start}>Suggest an exercise</Button>}>
+        <div aria-busy={agent.running}>{agent.text}</div>
+        {agent.error && agent.error !== 'ai_canceled' && <small role="alert">{agent.error}</small>}
+      </WidgetSurface>
+    );
+  },
+});
 \`\`\`
 
 agent.run(options, signal?) returns {ok:true,value:{text,aborted,usage}} or {ok:false,error}. For a text-only request you can set name, modelId, reasoningLevel and maxTokens and display streamed text and reasoning. For an agent that needs tools, pass tools (names from the available catalog) and optionally maxLoops (1–50, default 20). Tool runs follow the runtime tool permissions and confirmations and deliver the answer on completion. See docs/ai.md for supported options. One hook runs one request at a time; stop() cancels it.
@@ -678,7 +696,7 @@ The following component reads the current result and lets the user choose a diff
 
 \`\`\`tsx
 import React from 'react';
-import { Button, Select, WidgetSurface, useThemeStorage, useToolResource } from '@chatter/ui';
+import { Button, Select, WidgetSurface, defineWidget, useThemeStorage, useToolResource } from '@chatter/ui';
 
 type Tasks = { tasks: { id: number; payload: string }[] };
 type Result = {
@@ -687,28 +705,41 @@ type Result = {
   last_success?: { result_text: string } | null;
 };
 
-export default function App() {
-  const [id, setId, storage] = useThemeStorage('taskId', '');
-  const list = useToolResource<Tasks>('get_my_tasks', { status: 'all', limit: 50, response_format: 'json' });
-  const result = useToolResource<Result>('get_task_result', { task_id: Number(id) }, {
-    enabled: storage.ready && Boolean(id), live: true,
-  });
-  const options = (list.data?.tasks ?? []).map(task => ({ value: String(task.id), label: task.payload }));
-  const error = result.error || result.data?.error || result.data?.latest_run?.error || list.error;
-  return (
-    <WidgetSurface controls={<Select ariaLabel="Задача" placeholder="Выберите задачу"
-      options={options} value={id} onChange={setId} disabled={!storage.ready || !options.length} />}
-      actions={<Button disabled={!id || result.running} onClick={result.refresh}>Обновить</Button>}>
-      {result.data?.last_success && <div>{result.data.last_success.result_text}</div>}
-      {error && <small role="alert">{error}</small>}
-      {result.data?.latest_run === null && <small>Задача ещё не выполнялась</small>}
-      {!list.loading && !list.error && !options.length && <small>Сохранённых задач нет</small>}
-    </WidgetSurface>
-  );
-}
+export default defineWidget({
+  controller() {
+    const [id, setId, storage] = useThemeStorage('taskId', '');
+    const list = useToolResource<Tasks>('get_my_tasks',
+      { status: 'all', limit: 50, response_format: 'json' }, { scope: 'account' });
+    const result = useToolResource<Result>('get_task_result', { task_id: Number(id) }, {
+      scope: 'account', enabled: storage.ready && Boolean(id), live: true,
+    });
+    const options = (list.data?.tasks ?? []).map(task => ({
+      value: String(task.id), label: task.payload.slice(0, 100),
+    }));
+    const text = result.data?.last_success?.result_text ?? '';
+    return {
+      id, options, ready: storage.ready, loading: list.loading, running: result.running,
+      setId: (value: string) => setId(value), refresh: result.refresh,
+      error: storage.error || result.error || result.data?.error || result.data?.latest_run?.error || list.error,
+      pending: result.data?.latest_run === null, text: text.slice(0, 16000), truncated: text.length > 16000,
+    };
+  },
+  view({ id, options, ready, loading, running, setId, refresh, error, pending, text, truncated }) {
+    return (
+      <WidgetSurface controls={<Select ariaLabel="Задача" placeholder="Выберите задачу"
+        options={options} value={id} onChange={setId} disabled={!ready || !options.length} />}
+        actions={<Button disabled={!id || running} onClick={refresh}>Обновить</Button>}>
+        {text && <div>{text}{truncated && '… (показано начало)'}</div>}
+        {error && <small role="alert">{error}</small>}
+        {pending && <small>Задача ещё не выполнялась</small>}
+        {!loading && !error && !options.length && <small>Сохранённых задач нет</small>}
+      </WidgetSurface>
+    );
+  },
+});
 \`\`\`
 
-THEMES.md documents the manifest, allowed imports, project limits and local assets. Keep project files and README.md in .drafts/<id>. Chatter manages .saved, .state.json and widget instance storage. HTML projects use shell.language html and an index.html entry when needed.
+THEMES.md documents the manifest, allowed imports, project limits and local assets. Keep project files and README.md in .drafts/<id>. Chatter manages .saved, .state.json and widget instance storage. Follow the widget entry rules in WIDGETS.md for every widget.
 
 ## Editing
 Draft edits refresh an open preview but never publish automatically. suggest_widget({id}) offers Preview and Apply; Settings → Widgets also shows pending updates. Apply publishes the reviewed version to installed instances, keeping their placement, size and saved preferences. A newly added widget starts with the rectangle selected in preview (Full by default). A changed draft must be reviewed again before it can be applied. Invalid or incomplete drafts keep the current installed version. A runtime error stays within its own widget and offers restart/remove.

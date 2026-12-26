@@ -11,6 +11,9 @@ import { initializeTheme } from '../../src/renderer/lib/theme';
 import { WidgetCaptureApp } from '../../src/renderer/WidgetCaptureApp';
 import { widgetShellState } from '../../src/renderer/lib/widget-shell-state';
 import { WidgetsHost } from '../../src/renderer/components/WidgetsHost';
+import { WidgetEffectsProvider } from '../../src/renderer/lib/widget-effects';
+import { createEffectActions } from '../../src/renderer/lib/native-effect-actions';
+import { ChatVideoWallpaper } from '../../src/renderer/components/VideoWallpaper';
 import { WindowChoices } from '../../src/renderer/components/ChatWindowPicker';
 import { usePaneWidgets } from '../../src/renderer/components/WidgetPane';
 import { themeWidgetCatalog, useThemeWidgetLibrary } from '../../src/renderer/lib/theme-widget-slots';
@@ -32,16 +35,20 @@ function Fixture() {
     };
   }, [widgets.scope]);
   const panes = usePaneWidgets(widgets.data);
+  const actions = React.useMemo(() => createEffectActions(widgets.scope, bridge.onAction, bridge.state, () => {}), [widgets.scope, bridge]);
   const { library, handle } = useThemeWidgetLibrary(widgets, 'owner-scope');
   React.useLayoutEffect(() => {
     (window as any).widgetCatalog = themeWidgetCatalog(panes.values());
     (window as any).widgetLibrary = library;
-    return (window as any).electronAPI.onAppearanceAction(({ action }: any) => {
+    return (window as any).electronAPI.onAppearanceShellAction(({ action }: any) => {
       if (action.type === 'widgetAction') void handle(action);
     });
   }, [panes, library, handle]);
   return <DndContext><WindowChoices.Provider value={{ widgets: panes, openIds: [] } as any}>
-    <WidgetsHost bridge={bridge} />
+    <WidgetEffectsProvider snapshot={widgets.data} scope={widgets.scope} actions={actions}>
+      <ChatVideoWallpaper overlay="WindowOverlay" widgetsOnly />
+      <WidgetsHost bridge={bridge} />
+    </WidgetEffectsProvider>
   </WindowChoices.Provider></DndContext>;
 }
 createRoot(document.getElementById('root')!).render(location.search.includes('widgetCapture') ? <WidgetCaptureApp /> : location.search.includes('nativeWidget') ? <NativeWidgetApp /> : <QueryClientProvider client={new QueryClient()}><Fixture /></QueryClientProvider>);

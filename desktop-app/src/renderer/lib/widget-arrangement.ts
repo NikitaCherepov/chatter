@@ -1,8 +1,9 @@
-import { resolveWidgetShapeSize, type WidgetShape } from '../../main/widget-shape';
+import { resolveWidgetShapeSize, WIDGET_MIN_SIZE, type WidgetShape } from '../../main/widget-shape';
 export const WIDGET_ARRANGEMENT_EVENT = "chatter:widget-arrangement";
 export const WIDGET_ARRANGEMENT_STATE_EVENT =
   "chatter:widget-arrangement-state";
 export const OPEN_WIDGET_SETTINGS_EVENT = "chatter:open-widget-settings";
+import { WIDGET_DOCKS } from '../../main/widget-placements';
 export { WIDGET_DOCKS, widgetPlacementOptions, type WidgetPlacementOption } from '../../main/widget-placements';
 let active = false;
 export function widgetArrangementActive() {
@@ -20,6 +21,11 @@ export function reportWidgetArrangement(value: boolean) {
     new CustomEvent(WIDGET_ARRANGEMENT_STATE_EVENT, { detail: value }),
   );
 }
+export function visibleWidgetDock(placement: string) {
+  return Array.from(document.querySelectorAll<HTMLElement>('[data-widget-dock="' + placement + '"]'))
+    .find(node => node.getClientRects().length > 0) ?? null;
+}
+
 /** Prefer a pointed-at item to its parent dock, then magnetize nearby native slots. */
 export function widgetCollisionTargets(
   pointer: { x: number; y: number } | null,
@@ -112,21 +118,31 @@ export type WidgetBounds = {
   width: number;
   height: number;
 };
-/** Add a visible shoulder around a side-dock item while keeping it inside the chat. */
-export function widgetSideBulgeBounds(item: WidgetBounds, area: WidgetBounds): WidgetBounds {
-  const minimumLeft = area.left + 8;
-  const minimumTop = area.top + 8;
-  const maximumRight = Math.max(minimumLeft, area.left + area.width - 8);
-  const maximumBottom = Math.max(minimumTop, area.top + area.height - 8);
-  const left = Math.max(minimumLeft, Math.min(maximumRight, item.left - 8));
-  const top = Math.max(minimumTop, Math.min(maximumBottom, item.top - 20));
-  const right = Math.max(left, Math.min(maximumRight, item.left + item.width + 8));
-  const bottom = Math.max(top, Math.min(maximumBottom, item.top + item.height + 20));
-  return { left, top, width: right - left, height: bottom - top };
+/** Join only the facing edges. A pixel of overlap hides fractional zoom seams. */
+export function widgetSideBulgeBounds(item: WidgetBounds, composer: WidgetBounds, radius: number): WidgetBounds | null {
+  const onLeft = item.left < composer.left;
+  const left = onLeft ? item.left + item.width : composer.left + composer.width;
+  const right = onLeft ? composer.left : item.left;
+  const top = Math.max(item.top, composer.top);
+  const bottom = Math.min(item.top + item.height, composer.top + composer.height);
+  if (bottom <= top || right <= left) return null;
+  const inset = Math.min((bottom - top) * 0.2, Math.max(0, radius));
+  return { left: left - 1, top: top + inset, width: right - left + 2, height: bottom - top - inset * 2 };
+}
+
+// Dock dimensions are temporary. Use the same free rectangle for pickup and landing.
+export function floatingWidgetSize(
+  instance: Pick<WidgetBounds, 'width' | 'height'> & { shape?: WidgetShape },
+  viewport: Pick<WidgetBounds, 'width' | 'height'>,
+) {
+  return resolveWidgetShapeSize(instance, instance.shape, {
+    width: Math.max(WIDGET_MIN_SIZE.width, viewport.width - 32),
+    height: Math.max(WIDGET_MIN_SIZE.height, viewport.height - 140),
+  });
 }
 
 // Keep a named preset only if it represents the actual rectangle on the new surface.
-export function widgetTransferSize(rect: { width: number; height: number }, shape: WidgetShape = 'auto', scale = 1): { width: number; height: number; shape: WidgetShape } {
+export function widgetLayoutSize(rect: { width: number; height: number }, shape: WidgetShape = 'auto', scale = 1): { width: number; height: number; shape: WidgetShape } {
   const size = resolveWidgetShapeSize({ width: Math.round(rect.width * scale), height: Math.round(rect.height * scale) });
   const preset = resolveWidgetShapeSize(size, shape);
   return { ...size, shape: preset.width === size.width && preset.height === size.height ? shape : 'auto' };
@@ -192,4 +208,50 @@ export function widgetJellyDeformation(
     scaleY: 1 + vertical - horizontal * 0.65,
     rotate: Math.max(-2.5, Math.min(2.5, vx / 1200)),
   };
+}
+
+export function measureWidgetDocks() {
+  return WIDGET_DOCKS.flatMap(placement => {
+    const dock = visibleWidgetDock(placement);
+    const active = dock?.dataset.dockActive;
+    if (!dock) return [];
+    // An empty header can give all its space to the title. Measure it with the
+    // same CSS as an in-app drag, then release the reservation before paint.
+    if (placement === 'top') dock.dataset.dockActive = 'true';
+    const rect = dock.getBoundingClientRect();
+    if (placement === 'top') {
+      if (active == null) delete dock.dataset.dockActive;
+      else dock.dataset.dockActive = active;
+    }
+    if (!rect.width || !rect.height) return [];
+    const candidate = (id: string, r: DOMRect, beforeId?: string) =>
+      ({id, placement, left:r.left, top:r.top, right:r.right, bottom:r.bottom, beforeId});
+    const result = [candidate('dock-' + placement, rect)];
+    if (placement !== 'top') for (const child of dock.querySelectorAll<HTMLElement>('[data-widget-dock-item]')) {
+      const id = child.dataset.widgetDockItem!;
+      result.push(candidate('dock-item-' + id, child.getBoundingClientRect(), id));
+    }
+    return result;
+  });
+}
+
+// Use the current dock layout for previews. Always measure again on release.
+export function widgetDropTarget(point: { x: number; y: number }, slots = measureWidgetDocks()) {
+  const hit = widgetCollisionTargets(point, slots)[0];
+  return hit && slots.find(s => s.id === hit.id);
+}
+
+export function workspaceDrop(point: { x: number; y: number }, offset: { x: number; y: number },
+  rect: Pick<WidgetBounds, 'width' | 'height'>, shape?: WidgetShape) {
+  const slot = widgetDropTarget(point);
+  const zoom = window.electronAPI.getZoomFactor();
+  const size = widgetLayoutSize(rect, shape, 1 / zoom);
+  if (!slot) {
+    return {
+      placement: 'floating', ...size,
+      x: Math.max(0, Math.round(point.x - offset.x / zoom)), y: Math.max(42, Math.round(point.y - offset.y / zoom)),
+    };
+  }
+  if (slot.placement !== 'top') return { placement: slot.placement, beforeId: slot.beforeId, ...size };
+  return { placement: 'top', ...size, dockPosition: Math.max(0, Math.min(1, (point.x - slot.left) / (slot.right - slot.left))) };
 }

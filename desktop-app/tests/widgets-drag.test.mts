@@ -4,17 +4,14 @@ import vm from "node:vm";
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url),
   ts = require("typescript");
-const { widgetCollisionTargets, layoutHeaderWidgets, widgetPlacementOptions, widgetSideBulgeBounds } =
+const { widgetCollisionTargets, layoutHeaderWidgets, widgetPlacementOptions, widgetSideBulgeBounds, floatingWidgetSize } =
   await import("../src/renderer/lib/widget-arrangement.ts");
 assert.deepEqual(widgetPlacementOptions("win32").slice(-3), ["desktop", "taskbar", "tray"]);
 assert.deepEqual(widgetPlacementOptions("linux"), ["floating", "panel", "top", "composer-left", "composer-right"]);
-const { resolveWidgetShapeSize, desktopWidgetArea, desktopGripVisible } = await import("../src/main/widget-shape.ts");
+const { resolveWidgetShapeSize, desktopGripVisible } = await import("../src/main/widget-shape.ts");
 const leftScreen = { scale: 1, workArea: { x: -1920, y: 360, width: 1920, height: 1040 } };
 const mainScreen = { scale: 1, workArea: { x: 0, y: 0, width: 2560, height: 1400 } };
 const displays = [leftScreen, mainScreen];
-assert.deepEqual(desktopWidgetArea(displays), { x: -1920, y: 0, width: 4480, height: 1400 });
-assert.equal(desktopWidgetArea([leftScreen, { ...mainScreen, scale: 1.25 }]), undefined);
-assert.equal(desktopWidgetArea([...displays, { scale: 1, workArea: { ...mainScreen.workArea, x: 20000 } }]), undefined);
 assert.ok(desktopGripVisible(displays, { x: -210, y: 540, width: 400, height: 300 }));
 assert.ok(!desktopGripVisible(displays, { x: -210, y: 100, width: 400, height: 300 }));
 const preferred = { width: 320, height: 180 };
@@ -23,19 +20,14 @@ assert.deepEqual(resolveWidgetShapeSize(preferred, "horizontal"), { width: 280, 
 assert.deepEqual(resolveWidgetShapeSize(preferred, "vertical"), { width: 180, height: 120 });
 assert.deepEqual(resolveWidgetShapeSize(preferred, "square", { width: 240, height: 120 }), { width: 240, height: 120 });
 assert.deepEqual(resolveWidgetShapeSize(preferred, "vertical", { width: 120, height: 250 }), { width: 120, height: 120 });
-const chatArea = { left: 200, top: 40, width: 800, height: 600 };
+const composer = { left: 396, top: 400, width: 400, height: 112 };
 const sideItem = { left: 208, top: 400, width: 180, height: 112 };
-assert.deepEqual(widgetSideBulgeBounds(sideItem, chatArea), { left: 208, top: 380, width: 188, height: 152 });
-for (const item of [
-  sideItem,
-  { left: 815, top: 550, width: 180, height: 112 },
-  { left: 190, top: 30, width: 120, height: 80 },
-]) {
-  const bulge = widgetSideBulgeBounds(item, chatArea);
-  assert(bulge.left >= chatArea.left && bulge.top >= chatArea.top);
-  assert(bulge.left + bulge.width <= chatArea.left + chatArea.width);
-  assert(bulge.top + bulge.height <= chatArea.top + chatArea.height);
-}
+assert.deepEqual(widgetSideBulgeBounds(sideItem, composer, 16), { left: 387, top: 416, width: 10, height: 80 });
+assert.deepEqual(widgetSideBulgeBounds({ ...sideItem, left: 804 }, composer, 16),
+  { left: 795, top: 416, width: 10, height: 80 });
+assert.deepEqual(widgetSideBulgeBounds({ ...sideItem, top: 482, height: 30 }, composer, 24),
+  { left: 387, top: 488, width: 10, height: 18 });
+assert.equal(widgetSideBulgeBounds({ ...sideItem, top: 200 }, composer, 16), null);
 const rects = [
   { id: "dock-top", left: 100, right: 500, top: 40, bottom: 80 },
   { id: "dock-item-one", left: 120, right: 200, top: 40, bottom: 80 },
@@ -250,6 +242,9 @@ const data = { current: { paneId: widgetPaneId(instance.id) } };
 const dragContext: any = {
   exports: {},
   isWidgetPane,
+  floatingWidgetSize,
+  inPane: () => false,
+  innerWidth: 1200, innerHeight: 760,
   workspace: { widgets: new Map([[data.current.paneId, { instance }]]) },
   startPoint: { current: { x: 0, y: 0 } },
   window: { electronAPI: { getZoomFactor: () => 1.25 } },
@@ -310,10 +305,21 @@ assert.equal(dragState.dragged, instance, "a docked header can drag the same wid
 dragState.dragged = null;
 dragContext.exports.start({ active: { id: "removed-widget", data: { current: { paneId: "widget:removed-widget" } } } });
 assert.equal(dragState.dragged, null);
-const { widgetDragInstances, widgetTransferSize } =
+const dockItem = { ...instance, placement: "top", width: 340, height: 204 };
+dragContext.document.getElementById = () => ({
+  getBoundingClientRect: () => ({ left: 400, top: 50, width: 84, height: 34 }),
+});
+for (const [shape, width, height] of [["auto", 340, 204], ["vertical", 180, 120]]) {
+  dragContext.workspace.widgets.set(data.current.paneId, { instance: { ...dockItem, shape } });
+  dragContext.exports.start({ activatorEvent: { clientX: 440, clientY: 94 }, active: { id: instance.id, data } });
+  const held = dragContext.startPoint.current;
+  assert.deepEqual([held.width, held.height], [width, height], "the dock slot is never the free size");
+  assert.ok(held.y - held.offsetY >= 42, "undocking keeps the card below the title bar");
+}
+const { widgetDragInstances, widgetLayoutSize } =
   await import("../src/renderer/lib/widget-arrangement.ts");
-assert.deepEqual(widgetTransferSize(instance, 'horizontal', 1.25), { width: 350, height: 200, shape: 'auto' });
-assert.deepEqual(widgetTransferSize({ width: 280, height: 48 }, 'horizontal'), { width: 280, height: 48, shape: 'horizontal' });
+assert.deepEqual(widgetLayoutSize(instance, 'horizontal', 1.25), { width: 350, height: 200, shape: 'auto' });
+assert.deepEqual(widgetLayoutSize({ width: 280, height: 48 }, 'horizontal'), { width: 280, height: 48, shape: 'horizontal' });
 const otherWidget = { ...instance, id: "other", placement: "top" };
 const originals = [instance, otherWidget];
 let preview = widgetDragInstances(
@@ -418,7 +424,13 @@ assert.ok(surface.style.transform, "switching the layout box keeps the visual re
 for (let frame = 0; frame < 120; frame++) stepFrame();
 assert.equal(surface.style.transform, "", "the settled native view has an untransformed final slot");
 assert.equal(completions, 2);
-spring.move(dock, pickup, false, true);
+spring.move(base, pickup, false, true);
+stepFrame();
+const expanding = surface.style.transform;
+spring.follow(pickup.left + 20, pickup.top + 10);
+assert.notEqual(surface.style.transform, expanding);
+assert.equal(surface.style.transform.split("scale(")[1], expanding.split("scale(")[1], "the pointer does not interrupt expansion");
+assert.equal(frames.size, 1);
 spring.move(base, base, true, false);
 assert.equal(frames.size, 0, "reduced motion jumps to the final target and cancels pending work");
 assert.equal(surface.style.transform, "");

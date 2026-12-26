@@ -9,7 +9,7 @@ export type Anchor = Partial<WidgetIdentity> & { regionId?: string; properties?:
   id: number; kind: string; rect: Rect; contentRect: Rect; hasBackground: boolean; seed: number;
   peer?: string; target?: string; active?: boolean; expanded?: boolean };
 export type Scene = {
-  view?: Point & { id: number; scale: number }; keepAlive?: boolean; desktop?: boolean;
+  view?: Point & { id: number; scale: number }; keepAlive?: boolean; widgetVisible?: boolean; desktop?: boolean;
   surface: number; origin: Point; scrollTop: number;
   width: number; height: number; mode: 'light' | 'dark'; palette: Palette;
   cursor: Point | null; anchors: Anchor[]; visible: boolean; intensity: number; reducedMotion: boolean;

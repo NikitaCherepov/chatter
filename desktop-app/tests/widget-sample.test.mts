@@ -50,7 +50,11 @@ assert.equal(
 );
 const input = {
   source: '',
-  language: 'html',
+  language: 'tsx',
+  project: { entry: 'App.tsx', files: {
+    'App.tsx': "import { defineWidget } from '@chatter/ui'; export default defineWidget({ controller() { return {} }, view() { return null } });",
+    'widget.json': manifest,
+  } },
   dark: false,
   errorLabel: 'error',
   bridge: 'appearance-chat-list-v1',

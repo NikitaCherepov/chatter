@@ -3,18 +3,22 @@ import { test } from 'node:test';
 import { createRequire } from 'node:module';
 const { DesktopRuntime } = createRequire(import.meta.url)('../src/renderer/lib/desktop-runtime');
 
-test('desktop clients share a lazy session and only authorized clients see desktop windows', () => {
+test('desktop clients share a lazy session and only authorized clients see desktop windows', async () => {
   let receive, subscriptions = 0, opened = 0, closed = 0;
   const calls = [];
   globalThis.window = {
+    addEventListener() {}, removeEventListener() {},
     electronAPI: {
       onEffectScreens(fn) { receive = fn; subscriptions++; return () => subscriptions--; },
       effectScreenSession(...args) { calls.push(args); },
     },
     open() {
       opened++;
-      const child = { close() { closed++; } };
-      return { document: { body: { style: {}, ownerDocument: { defaultView: child } } } };
+      const child = { close() { closed++; }, document: {
+        createElement() { return {}; }, head: { append() {} }, body: {},
+      }};
+      child.document.body.ownerDocument = { defaultView: child };
+      return child;
     },
   };
   const runtime = new DesktopRuntime();
@@ -25,7 +29,7 @@ test('desktop clients share a lazy session and only authorized clients see deskt
   };
   const local = connect('local', false), a = connect('a', true);
   const token = calls[0][0];
-  const frame = { token, desktop: true, displays: [{ id: 1 }], windows: [{ kind: 'external' }], widgets: { 1: {} } };
+  const frame = { token, desktop: true, displays: [{ id: 1, workArea: { x: 0, y: 0, width: 800, height: 600 } }], windows: [{ kind: 'external' }], widgets: { 1: {} } };
   receive(frame);
   const b = connect('b', true);
   receive(frame);
@@ -38,6 +42,7 @@ test('desktop clients share a lazy session and only authorized clients see deskt
   assert.deepEqual(calls.at(-1), [token, 'desktop', ['b']]);
   assert.equal(closed, 0);
   b.detach();
+  await Promise.resolve();
   assert.equal(closed, 1);
   assert.equal(subscriptions, 1);
   receive(frame); // Last desktop frame still in transit after switching to workspace only.
@@ -47,4 +52,40 @@ test('desktop clients share a lazy session and only authorized clients see deskt
   assert.deepEqual(calls.at(-1), [token, 'stop']);
   receive(frame);
   assert.equal(opened, 1);
+});
+
+test('a down delivered to Chatter hits the attached display zone once without a prior hover', () => {
+  const { effectInteraction } = createRequire(import.meta.url)('../src/renderer/lib/native-effect-interaction');
+  let down;
+  globalThis.window = {
+    addEventListener(type, handler) { if (type === 'pointerdown') down = handler; },
+    removeEventListener() {},
+    electronAPI: { getZoomFactor: () => 1.25, onEffectScreens() {}, effectScreenSession() {} },
+  };
+  const runtime = new DesktopRuntime(), events = [];
+  const detach = runtime.connect({ controllerToken: 'test', setScreens() {} }, true);
+  runtime.input.windows = [{ kind: 'main', visible: true, id: 7 }];
+  const win = new EventTarget();
+  const root = Object.assign(new EventTarget(), {
+    ownerDocument: { defaultView: win }, setPointerCapture() {}, hasPointerCapture: () => false,
+  });
+  const scene = { visible: true, width: 800, height: 600, origin: { x: 0, y: 0 }, view: { x: -800, y: 0, scale: 1 } };
+  const layer = effectInteraction({ parentElement: root, dataset: {} }, scene,
+    { postMessage: m => events.push(m.interaction) }, runtime.input);
+  const event = { isTrusted: true, isPrimary: true, pointerId: 1, button: 0, pointerType: 'mouse',
+    screenX: -600, screenY: 200, clientX: 80, clientY: 80, preventDefault() {}, stopImmediatePropagation() {},
+    target: { closest: () => null, ownerDocument: { documentElement: root } } };
+  const zone = { id: 1, x: 190, y: 190, width: 30, height: 30 };
+  layer.update({ ...zone, windowId: 8 });
+  down(event);
+  layer.update({ ...zone, windowId: 7 });
+  down({ ...event, target: { closest: () => true } });
+  assert.equal(events.length, 0);
+  down(event);
+  win.dispatchEvent(Object.assign(new Event('pointerup'), { pointerId: 1, clientX: 80, clientY: 80 }));
+  assert.deepEqual(events.map(e => [e.type, e.x, e.y]), [['down',200,200], ['up',200,200], ['click',200,200]]);
+  assert.equal(runtime.input.drag, undefined);
+  layer.dispose();
+  assert.equal(runtime.input.attached.size, 0);
+  detach();
 });

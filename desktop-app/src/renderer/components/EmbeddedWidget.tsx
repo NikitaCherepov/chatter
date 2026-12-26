@@ -5,10 +5,10 @@ import * as ReactJSX from "react/jsx-runtime";
 import { useSyncExternalStoreWithSelector } from "use-sync-external-store/with-selector";
 import type { AppearanceProject } from "../lib/appearance-project";
 import type { AppearanceShellState } from "../../main/appearance-shell-types";
-import { createWidgetWorkspaceBridge, readRuntimeRequest, type WidgetWorkspace } from "../lib/widget-workspace";
+import { createWidgetWorkspaceBridge, type WidgetWorkspace } from "../lib/widget-workspace";
 import type { WidgetSpeechSource } from '../lib/appearance-speech';
 import { createWidgetMediaSources } from "../lib/widget-media";
-import { captureDesktopRequestScope, onRuntimeResourceUpdate, resolveImageUrl } from "../lib/api";
+import { captureDesktopRequestScope, resolveImageUrl } from "../lib/api";
 import { useWidgetEffectsBridge } from "../lib/use-theme-effects";
 import { createWidgetNativeTools } from "../lib/widget-native-tools";
 import type { ThemeNotificationAction } from '../../main/theme-notifications-types';
@@ -81,7 +81,9 @@ export function EmbeddedWidget(props: {
   bridge?: WidgetWorkspace;
   visible: boolean;
   onFailure: (message: string) => void;
+  projections?: (view: React.ReactNode) => React.ReactNode;
   onReady?: () => void;
+  onPreviewToken?: (token: string | undefined) => void;
   fitContent?: boolean;
   fillShape?: boolean;
   hostSize?: { width: number; height: number };
@@ -97,7 +99,7 @@ export function EmbeddedWidget(props: {
   }), [props.state, effects.preferences, effects.audio]);
   const current = React.useRef({ ...props, state, effects });
   current.current = { ...props, state, effects };
-  const [content, setContent] = React.useState<React.ReactPortal | null>(null);
+  const [content, setContent] = React.useState<{ primary: React.ReactPortal; view: React.ReactNode } | null>(null);
   const runtime = React.useRef<{
     emit: (channel: string, value: unknown) => void;
     measure: () => void;
@@ -180,10 +182,6 @@ export function EmbeddedWidget(props: {
       if (sample) emit('appearance-shell:speech-level', sample);
     };
     const unsubscribeSpeech = speechSource?.subscribe(publishSpeechLevel);
-    const unsubscribeResources = onRuntimeResourceUpdate(event => {
-      const { state, visible } = current.current;
-      if (hostVisible && visible && state.scopeId) emit('appearance-shell:runtime-resource', { scopeId: state.scopeId, event });
-    });
     let media: ReturnType<typeof createWidgetMediaSources> | undefined;
     const workspace = createWidgetWorkspaceBridge(() => {
       const { state, bridge, visible } = current.current;
@@ -194,14 +192,10 @@ export function EmbeddedWidget(props: {
           else if (!current.current.effects.handle(action)) bridge?.onAction(action);
         },
         onRequest: async (request, context) => {
-          if (request.method === 'service' && !ownsRuntimeSession()) throw Error('runtime_scope_changed');
-          let result;
-          if (bridge?.onRequest) result = await bridge.onRequest(request, context);
-          else if (request.method === 'ai' || request.method === 'service')
-            result = await readRuntimeRequest(request, context, state.activeChatId, 'widget');
-          else throw Error('workspace_unavailable');
-          if (request.method === 'service' && !ownsRuntimeSession()) throw Error('runtime_scope_changed');
-          return result;
+          // A projection may disappear mid-call. Only the controller owns jobs.
+          if (request.method === 'service' || request.method === 'ai') throw Error('widget_controller_required');
+          if (!bridge?.onRequest) throw Error('workspace_unavailable');
+          return bridge.onRequest(request, context);
         },
         onCancelRequest: bridge?.onCancelRequest,
         onRequestComplete: bridge?.onRequestComplete,
@@ -261,7 +255,7 @@ export function EmbeddedWidget(props: {
         return;
       }
       if (prepared.channelPeer) {
-        if (prepared.widget) widgetScene = mountWidgetScene(element, prepared.widget, (prepared.desktop || typeof window.electronAPI.nativeWidgetState === 'function') && prepared.nativeToken
+        if (prepared.widget) widgetScene = mountWidgetScene(element, prepared.widget, prepared.nativeToken
           ? (field, json) => void window.electronAPI.sendWidgetNativeCommand(prepared.nativeToken!,
             { channel: 'widget-scene', value: { field, json } }).catch(() => {}) : undefined);
         element.dataset.effectPeer = prepared.channelPeer;
@@ -341,11 +335,10 @@ export function EmbeddedWidget(props: {
         components,
       );
       sdk.installThemeEffectsRuntime();
-      if (prepared.viewKey) {
-        view = widgetRuntimeView(prepared.viewKey, prepared.token, fail);
-        view.setVisible(hostVisible && current.current.visible);
-      }
-      const ui = { ...sdk, ...view?.api };
+      current.current.onPreviewToken?.(prepared.token);
+      view = widgetRuntimeView(prepared.viewKey, prepared.token, fail);
+      view.setVisible(hostVisible && current.current.visible);
+      const ui = { ...sdk, ...view.api };
       for (const [name, load] of Object.entries(optionalComponents)) {
         const Control = React.lazy(async () => {
           Object.assign(components, await load());
@@ -382,46 +375,33 @@ export function EmbeddedWidget(props: {
         module: (name: string) => modules.get(name),
         style: environment.style,
       });
-      if (result.Component) {
-        setContent(ReactDOM.createPortal(
-          <WidgetErrorBoundary fail={fail}>
-            <React.Suspense fallback={null}>
+      const Content = view.Content;
+      const viewNode = <WidgetErrorBoundary fail={fail}>
+        <React.Suspense fallback={null}><Content><result.Component /></Content></React.Suspense>
+      </WidgetErrorBoundary>;
+      setContent({ view: viewNode, primary: ReactDOM.createPortal(
+        <WidgetErrorBoundary fail={fail}>
+          <React.Suspense fallback={null}>
+            <Content>
               <result.Component />
-              {view && <WidgetRuntimeReady ready={view.ready} />}
+              <WidgetRuntimeReady ready={() => {
+                if (disposed || element.hasAttribute("data-widget-ready")) return;
+                view?.ready();
+                element.dataset.widgetReady = "";
+              }} />
               {props.onReady && <WidgetReady onReady={() => current.current.onReady?.()} />}
-            </React.Suspense>
-          </WidgetErrorBoundary>,
-          body,
-          prepared.token,
-        ));
-      } else {
-        const parsed = new DOMParser().parseFromString(
-          result.html,
-          "text/html",
-        );
-        parsed.querySelectorAll("style").forEach((node) => {
-          environment!.style(node.textContent ?? "");
-          node.remove();
-        });
-        parsed.querySelectorAll("*").forEach((node) => {
-          for (const attr of [...node.attributes])
-            if (attr.name.startsWith("on")) node.removeAttribute(attr.name);
-        });
-        for (const attribute of [...parsed.body.attributes])
-          body.setAttribute(attribute.name, attribute.value);
-        body.classList.add("widget-body");
-        body.innerHTML = parsed.body.innerHTML;
-        result.run?.call(environment.window, body);
-        environment.window.dispatchEvent(new Event("load"));
-        shadow.dispatchEvent(new Event("DOMContentLoaded"));
-      }
+            </Content>
+          </React.Suspense>
+        </WidgetErrorBoundary>,
+        body,
+        prepared.token,
+      ) });
       emit("appearance-shell:state", current.current.state);
       publishSpeechLevel();
       emit(
         "appearance-shell:visibility",
         hostVisible && current.current.visible,
       );
-      if (!result.Component) current.current.onReady?.();
     })().catch(fail);
     return () => {
       contentMeasure?.close();
@@ -430,10 +410,11 @@ export function EmbeddedWidget(props: {
       environment?.dispose();
       disposed = true;
       workspace.dispose();
-      unsubscribeResources();
       unsubscribeSpeech?.();
       nativeTools?.dispose();
+      current.current.onPreviewToken?.(undefined);
       view?.dispose();
+      delete element.dataset.widgetReady;
       widgetScene?.dispose();
       if (element.dataset.effectPeer) {
         delete element.dataset.effectPeer;
@@ -478,7 +459,36 @@ export function EmbeddedWidget(props: {
         data-fill-shape={props.fillShape || undefined}
         style={{ width: "100%", height: "100%", minWidth: 0, minHeight: 0 }}
       />
-      {content}
+      {content?.primary}
+      {content && props.projections?.(<Projection source={host}>{content.view}</Projection>)}
     </>
   );
+}
+
+// Only the clipped view is repeated on a neighbouring display. Its module,
+// SDK, subscription, channel identity and action handlers belong to the primary.
+function Projection({ source, children }: React.PropsWithChildren<{source: React.RefObject<HTMLDivElement | null>}>) {
+  const host = React.useRef<HTMLDivElement>(null);
+  const [body, setBody] = React.useState<HTMLElement>();
+  React.useLayoutEffect(() => {
+    const origin = source.current?.shadowRoot;
+    const element = host.current!;
+    if (!origin) return;
+    const shadow = element.shadowRoot ?? element.attachShadow({ mode: 'open' });
+    const target = element.ownerDocument.createElement('div');
+    target.className = 'widget-body';
+    const refresh = () => {
+      element.style.cssText = source.current?.style.cssText ?? '';
+      for (const style of Array.from(shadow.children)) if (style.tagName === 'STYLE') style.remove();
+      for (const style of Array.from(origin.children)) if (style.tagName === 'STYLE') shadow.appendChild(style.cloneNode(true));
+    };
+    refresh();
+    shadow.appendChild(target);
+    setBody(target);
+    const observer = new MutationObserver(refresh);
+    observer.observe(origin, { childList: true });
+    observer.observe(source.current!, { attributes: true, attributeFilter: ['style'] });
+    return () => { observer.disconnect(); shadow.replaceChildren(); };
+  }, [source]);
+  return <div ref={host} data-embedded-widget data-fill-shape>{body && ReactDOM.createPortal(children, body)}</div>;
 }

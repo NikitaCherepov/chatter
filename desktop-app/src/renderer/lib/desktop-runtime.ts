@@ -1,6 +1,11 @@
+import { contains, projection, project, type Box } from '../../interactive/spatial';
+import { syncAppearance } from './sync-appearance';
+type Projection = { id: string; rect: Box; held: boolean; local: boolean };
+export type PositionedSurface = DesktopSurface & { rect: Box };
+type Plane = DesktopSurface & { close(): void; signature?: string };
 import type { ScreenDisplay, ScreenState } from '../../main/effect-desktop';
 import { WorldObjects } from './world-objects';
-import type { DesktopInput } from './native-effect-interaction';
+import { captureSpatialPointer, type DesktopInput } from './native-effect-interaction';
 
 export type DesktopClient = {
   readonly controllerToken: string;
@@ -15,7 +20,11 @@ export class DesktopRuntime {
   private clients = new Map<DesktopClient, boolean>();
   private listeners = new Set<() => void>();
   private surfaces: DesktopSurface[] = [];
-  private signature = '[]';
+  private planes = new Map<string, Plane>();
+  private placements = new Map<string, Projection>();
+  private displays: ScreenDisplay[] = [];
+  private interactive = new Map<string, PositionedSurface[]>();
+  private placementObservers = new Set<() => void>();
   private token = '';
   private unsubscribe?: () => void;
   private state?: ScreenState;
@@ -26,16 +35,25 @@ export class DesktopRuntime {
   };
   snapshot = () => this.surfaces;
 
+  private pointer = (e: PointerEvent) => {
+    if (!e.isTrusted || !e.isPrimary || e.button !== 0 || !this.input.attached?.size || this.input.drag) return;
+    if ((e.target as Element).closest('button,a,input,textarea,select,[contenteditable=true],[role=button],[data-native-overlay],[data-widget-instance]')) return;
+    const owner = this.input.windows?.find(w => w.kind === 'main' && w.visible && !w.minimized);
+    if (!owner) return;
+    for (const hit of [...this.input.attached].reverse()) if (hit(e, owner.id)) break;
+  };
+
   connect(client: DesktopClient, desktop: boolean) {
     const api = window.electronAPI;
     if (!api?.effectScreenSession) return;
     if (!this.clients.size) {
+      window.addEventListener('pointerdown', this.pointer, true);
       this.token = crypto.randomUUID();
       this.unsubscribe = api.onEffectScreens(this.receive);
     }
     this.clients.set(client, desktop);
     this.sync();
-    if (this.state) client.setScreens(this.project(this.state, desktop));
+    if (this.state) client.setScreens(this.filterState(this.state, desktop));
     return () => {
       this.clients.delete(client);
       client.setScreens();
@@ -46,11 +64,14 @@ export class DesktopRuntime {
   private sync() {
     const api = window.electronAPI;
     if (!this.clients.size) {
+      window.removeEventListener('pointerdown', this.pointer, true);
+      this.input.cancel?.();
       this.unsubscribe?.();
       this.unsubscribe = undefined;
       this.state = undefined;
       this.input.windows = undefined;
-      this.updateDisplays([]);
+      this.displays = [];
+      this.reconcile();
       void api.effectScreenSession(this.token, 'stop');
       this.token = '';
       return;
@@ -58,14 +79,14 @@ export class DesktopRuntime {
     const controllers: string[] = [];
     for (const [client, desktop] of this.clients) if (desktop) controllers.push(client.controllerToken);
     if (!controllers.length && this.state?.desktop) {
-      this.state = this.project(this.state, false);
+      this.state = this.filterState(this.state, false);
       this.input.windows = this.state.windows;
-      this.updateDisplays([]);
+      this.reconcile();
     }
     void api.effectScreenSession(this.token, controllers.length ? 'desktop' : 'workspace', controllers);
   }
 
-  private project(state: ScreenState, desktop: boolean): ScreenState {
+  private filterState(state: ScreenState, desktop: boolean): ScreenState {
     if (desktop || !state.desktop) return state;
     // A neighbouring desktop client must not expand an in-app client's access.
     const windows = state.windows.filter(w => w.kind === 'main' || w.kind === 'chat').map(w => ({ ...w, z: 0 }));
@@ -77,47 +98,170 @@ export class DesktopRuntime {
     // A final desktop frame can arrive after the last desktop client detached.
     if (state.desktop && ![...this.clients.values()].includes(true)) return;
     this.state = state;
+    this.displays = state.displays;
     this.input.windows = state.windows;
     this.input.checkHover?.();
-    for (const [client, desktop] of this.clients) client.setScreens(this.project(state, desktop));
-    this.updateDisplays(state.desktop ? state.displays : []);
+    for (const [client, desktop] of this.clients) client.setScreens(this.filterState(state, desktop));
+    this.reconcile();
   };
 
-  openSurface(kind: 'effect' | 'widget', display: ScreenDisplay) {
-    if (!this.token) return;
+
+  // Both renderers use the same display inventory and projection lifetime.
+  // Interactive DOM needs a focusable plane, decorative layers must never steal focus.
+  private plane(kind: 'effect' | 'widget', display: ScreenDisplay) {
+    const key = kind + display.id;
+    const existing = this.planes.get(key);
+    if (existing && !existing.host.ownerDocument.defaultView?.closed) {
+      if (existing.display !== display) existing.display = display;
+      return existing;
+    }
     const name = 'chatter-' + kind + '-display-' + this.token + '-' + display.id;
     const child = window.open('about:blank', name, 'popup');
     if (!child) return;
     child.name = name;
-    child.document.body.style.cssText = 'background:transparent;margin:0;height:100vh;overflow:hidden';
-    return child;
+    const stop = kind === 'widget' ? syncAppearance(child) : undefined;
+    const style = child.document.createElement('style');
+    style.textContent = 'html,body{background:transparent!important;margin:0;height:100vh;overflow:hidden!important}';
+    // A live card may arrive before the copied stylesheets load. Its screen
+    // coordinates already include the movement applied by the local spring.
+    if (kind === 'widget') style.textContent += 'body [data-desktop-widget]{position:absolute;transform:none!important}';
+    child.document.head.append(style);
+    const plane: Plane = { display, host: child.document.body, close() {
+      stop?.();
+      if (!child.closed) child.close();
+    } };
+    this.planes.set(key, plane);
+    return plane;
   }
 
-  updateWidgets(child: Window, items: import('../../main/widget-native-tools-types').DesktopWidgetRect[]) {
-    return window.electronAPI.desktopWidgetRects(this.token, child.name, items);
+  get workspace() {
+    const main = this.input.windows?.find(w => w.kind === 'main');
+    return main && main.visible && !main.minimized ? main.rect : undefined;
+  }
+  // Geometry and input stay in screen DIP until a rendering adapter needs
+  // a local point. Keep capture on the originating document across projections.
+  private needsProjection(rect: Box) {
+    const owner = this.workspace;
+    return !owner || !contains(owner, rect);
   }
 
-  private updateDisplays(displays: ScreenDisplay[]) {
-    const signature = JSON.stringify(displays);
-    if (signature === this.signature) return;
-    this.signature = signature;
-    const previous = new Map(this.surfaces.map(s => [s.display.id, s.host]));
-    const next: DesktopSurface[] = [];
-    for (const display of displays) {
-      let host = previous.get(display.id);
-      if (!host || host.ownerDocument.defaultView?.closed) {
-        const child = this.openSurface('effect', display);
-        if (!child) continue;
-        host = child.document.body;
+  drag(event: PointerEvent, element: HTMLElement, surface: PositionedSurface | undefined,
+    pickup: { width: number; height: number; offset: {x:number; y:number} } | undefined,
+    receive: (sample?: { position: { x: number; y: number }; rect: Box; local: {x: number; y: number};
+      inside: boolean; projected: boolean; released: boolean }, offset?: { x: number; y: number }) => void) {
+    const doc = element.ownerDocument;
+    const zoom = window.electronAPI.getZoomFactor();
+    const workspace = () => ({ x: this.workspace?.x ?? window.screenX, y: this.workspace?.y ?? window.screenY, scale: zoom, id: 0 });
+    const view = surface ? { ...surface.display.workArea, scale: 1, id: surface.display.id } : workspace();
+    const down = project({ x: event.clientX, y: event.clientY }, view);
+    const origin = project(element.getBoundingClientRect().toJSON() as Box, view);
+    const width = Math.round(pickup ? pickup.width * zoom : origin.width);
+    const height = Math.round(pickup ? pickup.height * zoom : origin.height);
+    const offset = pickup ? { x: pickup.offset.x * zoom, y: pickup.offset.y * zoom } : { x: down.x - origin.x, y: down.y - origin.y };
+    return captureSpatialPointer(this.input, doc.documentElement, event, view, doc === document ? '' : doc.defaultView!.name,
+      (position, type, moved) => {
+        if (!moved || type === 'cancel') {
+          if (type !== 'drag') receive();
+          return;
+        }
+        const rect = { x: Math.round(position.x-offset.x), y: Math.round(position.y-offset.y), width, height };
+        const local = project(position, workspace(), true);
+        const inside = !!this.workspace && local.x >= 0 && local.y >= 0 && local.x < innerWidth && local.y < innerHeight;
+        receive({ position, rect, local, inside, projected: this.needsProjection(rect), released: type === 'up' }, offset);
+      });
+  }
+  async dropTarget(id: string, point: {x: number; y: number}) {
+    const plane = this.surfacesFor(id)?.find(v => contains(v.display.workArea, { ...point, width: 0, height: 0 }));
+    return window.electronAPI.widgetDropTarget(plane?.host.ownerDocument.defaultView?.name ?? '', point);
+  }
+  subscribePlacement = (notify: () => void) => {
+    this.placementObservers.add(notify);
+    return () => { this.placementObservers.delete(notify); };
+  };
+  surfacesFor(id: string) { return this.interactive.get(id); }
+
+  // A local projection is valid while its entire rectangle fits its owner.
+  project(id: string, rect: Box, held: boolean, local: boolean) {
+    if (held && !this.placements.get(id)?.held) this.placements.delete(id);
+    this.placements.set(id, { id, rect, held, local });
+    this.reconcile();
+  }
+  remove(id: string) {
+    this.placements.delete(id);
+    this.reconcile();
+  }
+  private reconcile() {
+    const wanted = new Set<string>();
+    const effects: DesktopSurface[] = [];
+    const projections = new Map<string, PositionedSurface[]>();
+    const items = [...this.placements.values()].filter(p => !p.local || this.needsProjection(p.rect));
+    // Both drawing layers and cards acquire exactly the planes intersected by
+    // their bounds. Their renderers differ only in focus policy and clipping.
+    const resolve = (kind: 'effect' | 'widget', display: ScreenDisplay, bounds?: Box) => {
+      const rect = projection(bounds, display.workArea);
+      if (!rect) return;
+      wanted.add(kind + display.id);
+      const plane = this.plane(kind, display);
+      if (plane) return { display, host: plane.host, rect };
+    };
+    for (const display of this.displays) {
+      if (this.state?.desktop) {
+        const view = resolve('effect', display);
+        if (view) effects.push(view);
       }
-      previous.delete(display.id);
-      next.push({ display, host });
+      const regions = [];
+      for (const { id, rect, held } of items) {
+        const view = resolve('widget', display, rect);
+        if (!view) continue;
+        let views = projections.get(id);
+        if (!views) projections.set(id, views = []);
+        views.push(view);
+        regions.push({ id, held, rect: view.rect });
+      }
+      if (!regions.length) continue;
+      const plane = this.planes.get('widget' + display.id)!;
+      const shape = JSON.stringify(regions);
+      if (shape === plane.signature) continue;
+      plane.signature = shape;
+      const child = plane.host.ownerDocument.defaultView!;
+      void window.electronAPI.desktopWidgetRects(this.token, child.name, regions).then(ok => {
+        if (!ok && plane.signature === shape) plane.signature = undefined;
+      }).catch(() => { plane.signature = undefined; });
     }
-    for (const host of previous.values()) {
-      const child = host.ownerDocument.defaultView;
-      if (child && !child.closed) child.close();
+    const same = (a: DesktopSurface[] | undefined, b: DesktopSurface[]) =>
+      a?.length === b.length && a.every((v, i) => v.host === b[i].host &&
+        JSON.stringify(v.display) === JSON.stringify(b[i].display));
+    let changed = projections.size !== this.interactive.size;
+    for (const [id, views] of projections) {
+      const rect = this.placements.get(id)!.rect;
+      const grip = {x: rect.x + rect.width/2, y: rect.y + 8, width: 1, height: 1};
+      const primary = views.findIndex(v => contains(v.display.workArea, grip));
+      if (primary > 0) views.unshift(...views.splice(primary, 1));
+      const old = this.interactive.get(id);
+      if (old && same(old, views) && old.every((v,i) => {
+        const r = views[i].rect;
+        return v.rect.x === r.x && v.rect.y === r.y && v.rect.width === r.width && v.rect.height === r.height;
+      })) projections.set(id, old);
+      else changed = true;
     }
-    this.surfaces = next;
-    this.listeners.forEach(listener => listener());
+    this.interactive = projections;
+    if (changed) this.placementObservers.forEach(fn => fn());
+    if (!same(this.surfaces, effects)) {
+      this.surfaces = effects;
+      this.listeners.forEach(fn => fn());
+    }
+    for (const [key, plane] of this.planes) if (!wanted.has(key)) {
+      // A capture belongs to the source document until release, even off-screen.
+      if (this.input.drag && this.displays.some(d => d.id === plane.display.id) && key.startsWith('widget')) {
+        if (plane.signature !== '[]') {
+          plane.signature = '[]';
+          void window.electronAPI.desktopWidgetRects(this.token, plane.host.ownerDocument.defaultView!.name, []);
+        }
+        continue;
+      }
+      this.planes.delete(key);
+      // Let the layout commit re-parent live DOM before disposing of the empty document.
+      queueMicrotask(() => plane.close());
+    }
   }
 }

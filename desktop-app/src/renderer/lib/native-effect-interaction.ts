@@ -1,3 +1,4 @@
+import { project } from '../../interactive/spatial';
 import type { Scene } from './native-effect-scene';
 
 type Zone = { id: number; windowId?: number; x: number; y: number; width: number; height: number };
@@ -12,7 +13,85 @@ export type DesktopInput = {
   drag?: (event: PointerEvent, source: Scene) => void;
   windows?: import('../../main/effect-desktop').ScreenView[];
   checkHover?: () => void;
+  cancel?: () => void;
+  attached?: Set<(event: PointerEvent, windowId: number) => boolean>;
 };
+
+
+type Point = { x: number; y: number };
+type View = NonNullable<Scene['view']>;
+
+// A single seat per workspace. DOM controls and effects both capture on the
+// initiating document, independent of which projections come and go.
+export function captureSpatialPointer(input: DesktopInput, root: HTMLElement, event: PointerEvent,
+  view: View, name: string | undefined, receive: (point: Point, type: 'drag' | 'up' | 'cancel', moved: boolean) => void, movingWindow = false) {
+  input.cancel?.();
+  const win = root.ownerDocument.defaultView!;
+  const pointer = event.pointerId;
+  const abort = new AbortController();
+  const options = { capture: true, signal: abort.signal };
+  let native: 'pending' | 'held' | undefined, lost = false;
+  let stop: (() => void) | undefined;
+  const origin = movingWindow ? { x: event.screenX, y: event.screenY }
+    : project({ x: event.clientX, y: event.clientY }, view);
+  let last = origin, moved = false, lastPointerAt = -Infinity;
+  function finish(type: 'up' | 'cancel') {
+    if (abort.signal.aborted) return;
+    abort.abort();
+    if (input.drag === forward) { input.drag = undefined; input.cancel = undefined; }
+    stop?.();
+    if (root.hasPointerCapture(pointer)) root.releasePointerCapture(pointer);
+    receive(last, type, moved);
+  }
+  function cancel() { finish('cancel'); }
+  function sample(point: Point, up: boolean) {
+    last = point;
+    if (!moved && Math.hypot(point.x - origin.x, point.y - origin.y) >= 4 * view.scale) moved = true;
+    if (up) finish('up');
+    else receive(point, 'drag', moved);
+  }
+  function forward(e: PointerEvent, source: Pick<Scene,'view'>) {
+    if (e.type === 'pointerdown') return cancel();
+    if (!source.view || (e.type === 'pointermove' && e.buttons === 0)) return;
+    if (lost && native === 'held' && e.type !== 'pointerup') return;
+    lastPointerAt = performance.now();
+    sample(project({ x: e.clientX, y: e.clientY }, source.view), e.type === 'pointerup');
+  }
+  function route(e: PointerEvent) {
+    if (e.pointerId !== pointer) return;
+    if (movingWindow) sample({ x: e.screenX, y: e.screenY }, e.type === 'pointerup');
+    else forward(e, { view });
+    e.stopImmediatePropagation();
+  }
+  function lose() { if (native) lost = true; else cancel(); }
+  root.setPointerCapture(pointer);
+  input.drag = forward;
+  input.cancel = cancel;
+  // Listen on the window, including release over a different element.
+  for (const type of ['pointermove','pointerup'] as const) win.addEventListener(type, route, options);
+  for (const type of ['lostpointercapture','pointercancel'] as const)
+    root.addEventListener(type, e => { if (e.pointerId === pointer) lose(); }, options);
+  win.addEventListener('blur', lose, options);
+  win.addEventListener('keydown', e => { if (e.key === 'Escape') cancel(); }, options);
+  if (name !== undefined && event.pointerType === 'mouse' && window.electronAPI?.captureEffectDrag) {
+    native = 'pending';
+    stop = window.electronAPI.captureEffectDrag(name, data => {
+      if (abort.signal.aborted) return;
+      if (data.type === 'cancel') return cancel();
+      if (data.type === 'idle') {
+        native = undefined;
+        if (lost) cancel();
+        return;
+      }
+      native = 'held';
+      // Chromium supplies display-rate input. The system sampler covers gaps
+      // between windows and lost capture, and always reports physical release.
+      if (data.type === 'held' && !lost && performance.now() - lastPointerAt < 32) return;
+      sample({ x: data.x, y: data.y }, data.type === 'up');
+    });
+  }
+  return cancel;
+}
 
 // A theme and multiple instances can draw into the same overlay. Resolve
 // overlaps by paint order, independently of the order their frames finished loading.
@@ -24,16 +103,14 @@ const layers = new WeakMap<HTMLElement, Set<HitLayer>>();
 // Keep frames inert. Hit-test only opted-in shapes, using the frame's actual
 // scrolled origin rather than the last scroll event delivered to the sandbox.
 export function effectInteraction(frame: HTMLIFrameElement, scene: Scene, port: MessagePort,
-  desktop?: DesktopInput) {
+  desktop?: DesktopInput, seat?: DesktopInput) {
   const host = frame.parentElement!;
   const root = frame.dataset.effectLayer === 'ContentOverlay' ? host.closest<HTMLElement>('[data-chat-messages]')! : host;
   const win = root.ownerDocument.defaultView!;
+  const localInput: DesktopInput = seat ?? {};
   const zones = new Map<number, Zone>();
   let hover = 0, clickUntil = 0, capturedClick = -1;
-  let active: {
-    id: number; pointer: number; x: number; y: number; moved: boolean;
-    native?: 'pending' | 'held'; lost?: boolean; stop?: () => void;
-  } | undefined;
+  let active: { id: number; pointer: number; stop?: () => void } | undefined;
   let point = { x: 0, y: 0, dx: 0, dy: 0 };
   function emit(type: Interaction['type'], id: number) {
     port.postMessage({ interaction: { id, type, ...point, buttons: active ? 1 : 0 } });
@@ -66,72 +143,58 @@ export function effectInteraction(frame: HTMLIFrameElement, scene: Scene, port: 
     hover = id;
     if (id) emit('enter', id);
   }
-  function release() {
-    const drag = active!;
-    active = undefined;
-    if (desktop?.drag === forward) desktop.drag = undefined;
-    drag.stop?.();
-    if (root.hasPointerCapture(drag.pointer)) root.releasePointerCapture(drag.pointer);
-    return drag;
-  }
   function reset() {
-    if (active) emit('cancel', release().id);
+    active?.stop?.();
     over(0);
     clickUntil = 0;
     capturedClick = -1;
   }
-  function advance(clientX: number, clientY: number, up: boolean) {
-    const drag = active!;
-    const x = clientX - scene.origin.x, y = clientY - scene.origin.y;
-    const changed = point.x !== x || point.y !== y;
-    point = { x, y, dx: clientX - drag.x, dy: clientY - drag.y };
-    if (Math.hypot(point.dx, point.dy) >= 4) drag.moved = true;
-    // A quick release may contain the last movement between two desktop samples.
-    if (drag.moved && changed && (!up || desktop)) emit('drag', drag.id);
-    if (!up) return;
-    release();
-    capturedClick = drag.pointer;
-    emit('up', drag.id);
-    if (!drag.moved) {
-      clickUntil = performance.now() + 800;
-      emit('click', drag.id);
-    }
-    over(0);
-  }
-  function screenPoint(x: number, y: number, up: boolean) {
-    const view = scene.view;
-    if (view) advance((x - view.x) / view.scale, (y - view.y) / view.scale, up);
-  }
-  // Forward Chromium events while the native sampler is starting or unavailable.
-  // A pass-through window can report buttons=0 even though the mouse is held.
-  function forward(e: PointerEvent, source: Scene) {
-    if (!active || !source.view) return;
-    if (e.type === 'pointerdown') return reset();
-    if (active.native === 'held' || (e.type === 'pointermove' && !(e.buttons & 1))) return;
-    screenPoint(source.view.x + e.clientX * source.view.scale,
-      source.view.y + e.clientY * source.view.scale, e.type === 'pointerup');
-  }
-  function captureMouse() {
-    const drag = active!;
-    desktop!.drag = forward;
-    if (!window.electronAPI.captureEffectDrag) return;
-    drag.native = 'pending';
-    drag.stop = window.electronAPI.captureEffectDrag(win.name, sample => {
-      if (active !== drag) return;
-      if (sample.type === 'cancel') return reset();
-      if (sample.type === 'idle') {
-        drag.native = undefined;
-        if (drag.lost) reset();
-        return;
+  function begin(e: PointerEvent, id: number, x: number, y: number, target = root, direct = false) {
+    const view = scene.view ?? { id: 0, x: 0, y: 0, scale: 1 };
+    const zoom = direct ? window.electronAPI.getZoomFactor() : 1;
+    const source = direct ? { id: 0, x: e.screenX - e.clientX * zoom, y: e.screenY - e.clientY * zoom, scale: zoom } : view;
+    const origin = { x, y };
+    const capture = { id, pointer: e.pointerId, stop: undefined as (() => void) | undefined };
+    point = { x, y, dx: 0, dy: 0 };
+    active = capture;
+    capture.stop = captureSpatialPointer(desktop ?? localInput, target, e, source, desktop ? (direct ? '' : win.name ?? '') : undefined, (screen, type, moved) => {
+      if (active !== capture) return;
+      if (type === 'cancel') {
+        active = undefined;
+        emit('cancel', id);
+        return over(0);
       }
-      drag.native = 'held';
-      screenPoint(sample.x, sample.y, sample.type === 'up');
+      const local = project(screen, view, true);
+      const x = local.x - scene.origin.x, y = local.y - scene.origin.y;
+      const changed = point.x !== x || point.y !== y;
+      point = { x, y, dx: x - origin.x, dy: y - origin.y };
+      if (changed && moved && (type !== 'up' || desktop)) emit('drag', id);
+      if (type !== 'up') return;
+      active = undefined;
+      capturedClick = e.pointerId;
+      emit('up', id);
+      if (!moved) { clickUntil = performance.now() + 800; emit('click', id); }
+      over(0);
     });
+    emit('down', id);
+    e.preventDefault();
+    e.stopImmediatePropagation();
   }
-  function lost() {
-    if (active?.native) active.lost = true;
-    else reset();
+  // An attached projection may draw in the owner document while its hit zone
+  // is registered on a monitor. A down delivered to that owner is authoritative.
+  function attached(e: PointerEvent, windowId: number) {
+    if (!desktop || !scene.view || !scene.visible || active || !zones.size) return false;
+    const p = project({ x: e.screenX, y: e.screenY }, scene.view, true);
+    // A monitor can have the same zone registered off its visible edge.
+    if (p.x < 0 || p.y < 0 || p.x >= scene.width || p.y >= scene.height) return false;
+    for (const z of [...zones.values()].reverse()) {
+      if (z.windowId !== windowId || p.x < z.x || p.x >= z.x + z.width || p.y < z.y || p.y >= z.y + z.height) continue;
+      begin(e, z.id, p.x, p.y, (e.target as Element).ownerDocument.documentElement, true);
+      return true;
+    }
+    return false;
   }
+  if (desktop) (desktop.attached ??= new Set()).add(attached);
   function hitAt(e: PointerEvent) {
     if (!scene.visible || !zones.size) return 0;
     const box = frame.getBoundingClientRect();
@@ -155,12 +218,7 @@ export function effectInteraction(frame: HTMLIFrameElement, scene: Scene, port: 
         return;
       }
     }
-    if (active) {
-      if (e.pointerId !== active.pointer) return;
-      advance(e.clientX, e.clientY, e.type === 'pointerup');
-      e.stopImmediatePropagation();
-      return;
-    }
+    if (active) { localInput.drag?.(e, { ...scene, view: scene.view ?? { id: 0, x: 0, y: 0, scale: 1 } }); return; }
     point = { x: e.clientX - scene.origin.x, y: e.clientY - scene.origin.y, dx: 0, dy: 0 };
     if (!zones.size || e.type === 'pointerup' || e.buttons && e.type === 'pointermove') return;
     if ((e.target as Element).closest('button,a,input,textarea,select,[contenteditable=true],[role=button],[role=slider],[data-native-overlay]'))
@@ -175,12 +233,7 @@ export function effectInteraction(frame: HTMLIFrameElement, scene: Scene, port: 
     }
     over(hit);
     if (!hit || e.type !== 'pointerdown' || e.button !== 0) return;
-    root.setPointerCapture(e.pointerId);
-    active = { id: hit, pointer: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
-    if (desktop && e.pointerType === 'mouse') captureMouse();
-    emit('down', hit);
-    e.preventDefault();
-    e.stopImmediatePropagation();
+    begin(e, hit, point.x, point.y);
   }
   const abort = new AbortController();
   const options = { capture: true, signal: abort.signal };
@@ -195,9 +248,7 @@ export function effectInteraction(frame: HTMLIFrameElement, scene: Scene, port: 
   }, options);
   for (const type of ['pointermove', 'pointerdown', 'pointerup'] as const) root.addEventListener(type, pointer, options);
   root.addEventListener('pointerleave', () => { if (!active) over(0); }, { signal: abort.signal });
-  root.addEventListener('lostpointercapture', e => { if (active?.pointer === e.pointerId) lost(); }, options);
-  root.addEventListener('pointercancel', e => { if (active?.pointer === e.pointerId) lost(); }, options);
-  win.addEventListener('blur', lost, options);
+  win.addEventListener('blur', () => { if (!active) over(0); }, options);
   return {
     update(z: Zone) {
       if (!Number.isSafeInteger(z.id) || z.id <= 0) return;
@@ -206,7 +257,7 @@ export function effectInteraction(frame: HTMLIFrameElement, scene: Scene, port: 
         zones.delete(z.id);
         // Removing the original hit area must not release a drag crossing a display edge.
         if (active?.id === z.id) {
-          if (desktop?.drag !== forward) reset();
+          if (!desktop?.drag) reset();
         } else if (hover === z.id) over(0);
       } else if (zones.size < (desktop ? 8 : 64) || zones.has(z.id)) {
         zones.set(z.id, z);
@@ -220,6 +271,6 @@ export function effectInteraction(frame: HTMLIFrameElement, scene: Scene, port: 
       return true;
     },
     reset,
-    dispose() { peers.delete(layer); reset(); abort.abort(); },
+    dispose() { desktop?.attached?.delete(attached); peers.delete(layer); reset(); abort.abort(); },
   };
 }

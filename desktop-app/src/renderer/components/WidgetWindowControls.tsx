@@ -1,4 +1,5 @@
-import { type PointerEvent, useRef, useState } from 'react';
+import { captureSpatialPointer, type DesktopInput } from '../lib/native-effect-interaction';
+import { type PointerEvent, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { widgetPlacementOptions } from '../../main/widget-placements';
 import { WIDGET_SHAPES } from '../../main/widget-shape';
@@ -19,54 +20,36 @@ type Bounds = { x: number; y: number; width: number; height: number };
 const RESIZE_EDGES = ['n', 'e', 's', 'w', 'se'] as const;
 type ResizeEdge = typeof RESIZE_EDGES[number];
 
-// Read native bounds at pointer-down. Portal cards already have screen DIP bounds.
-function useWidgetGesture(bounds: Bounds | undefined, onGesture: (active: boolean) => void,
-  apply: (start: Bounds, dx: number, dy: number, final: boolean, edge?: ResizeEdge, event?: PointerEvent, cancelled?: boolean) => void) {
-  const drag = useRef<{ id: number; changed?: boolean; x: number; y: number; bounds: Bounds; edge?: ResizeEdge; dx: number; dy: number }>(undefined);
-  const move = (event: PointerEvent, final = false, cancelled = false) => {
-    const start = drag.current;
-    if (!start || event.pointerId !== start.id) return;
-    const dx = start.edge === 'n' || start.edge === 's' ? 0 : cancelled ? start.dx : event.screenX - start.x;
-    const dy = start.edge === 'w' || start.edge === 'e' ? 0 : cancelled ? start.dy : event.screenY - start.y;
-    if (final) {
-      drag.current = undefined;
-      onGesture(false);
-    }
-    if (dx === start.dx && dy === start.dy && (!final || !bounds || !start.changed)) return;
-    start.changed = true;
-    start.dx = dx;
-    start.dy = dy;
-    apply(start.bounds, dx, dy, final, start.edge, event, cancelled);
-  };
+// Tray/taskbar hosts are actual OS windows. Their manual controls use the same
+// pointer lifetime as the rest of the SDK, with no monitor projection.
+function useWidgetGesture(onGesture: (active: boolean) => void,
+  apply: (start: Bounds, dx: number, dy: number, final: boolean, edge?: ResizeEdge) => void) {
+  const seat = useRef<DesktopInput>({});
+  useEffect(() => () => seat.current.cancel?.(), []);
   return (edge?: ResizeEdge) => ({
     onPointerDown(event: PointerEvent) {
-      if (event.button !== 0 || drag.current) return;
+      if (event.button !== 0 || !event.isPrimary || seat.current.drag) return;
       event.preventDefault();
-      event.currentTarget.setPointerCapture(event.pointerId);
-      drag.current = { id: event.pointerId, x: event.screenX, y: event.screenY, edge, dx: 0, dy: 0,
-        bounds: bounds ?? { x: window.screenX, y: window.screenY, width: window.outerWidth, height: window.outerHeight } };
+      const bounds = { x: window.screenX, y: window.screenY, width: window.outerWidth, height: window.outerHeight };
+      const origin = { x: event.screenX, y: event.screenY };
       onGesture(true);
+      captureSpatialPointer(seat.current, event.currentTarget as HTMLElement, event.nativeEvent,
+        { ...bounds, scale: 1, id: 0 }, undefined, (point, type) => {
+          if (type !== 'drag') onGesture(false);
+          if (type !== 'cancel') apply(bounds, point.x - origin.x, point.y - origin.y, type === 'up', edge);
+        }, true);
     },
-    onPointerMove: (event: PointerEvent) => move(event),
-    onPointerUp: (event: PointerEvent) => move(event, true),
-    onPointerCancel: (event: PointerEvent) => move(event, true, true),
-    onLostPointerCapture: (event: PointerEvent) => move(event, true, true),
   });
 }
 
-export function MoveWidget({ nativeDrag, bounds, onMove }: {
-  nativeDrag?: boolean; bounds?: Bounds;
-  onMove?: (rect: Bounds, final: boolean, point: { x: number; y: number }, cancelled: boolean) => void;
-}) {
+export function MoveWidget({ nativeDrag }: { nativeDrag?: boolean }) {
   const { t } = useTranslation();
   const [moving, setMoving] = useState(false);
-  const gesture = useWidgetGesture(bounds, setMoving, (start, dx, dy, final, _edge, event, cancelled) => {
-    const x = start.x + dx, y = start.y + dy;
-    if (onMove && event) onMove(cancelled ? start : { ...start, x, y }, final, { x: event.screenX, y: event.screenY }, !!cancelled);
-    else void window.electronAPI.moveNativeWidget({ x, y }).catch(() => {});
+  const gesture = useWidgetGesture(setMoving, (start, dx, dy) => {
+    void window.electronAPI.moveNativeWidget({ x: start.x + dx, y: start.y + dy }).catch(() => {});
   });
   return <span className={s.drag} title={moving ? undefined : t('widgets.drag')} data-moving={moving || undefined}
-    data-native-drag={nativeDrag || undefined} data-desktop-drag={bounds ? '' : undefined} aria-hidden="true"
+    data-native-drag={nativeDrag || undefined} aria-hidden="true"
     {...nativeDrag ? {} : gesture()} />;
 }
 
@@ -82,28 +65,21 @@ export function PlacementButton({ onClick }: { onClick: () => void }) {
   </button>;
 }
 
-export function ResizeWidget({ onGesture, bounds, onResize, onReset }: {
-  onGesture: (active: boolean) => void;
-  bounds?: Bounds;
-  onResize?: (start: Bounds, width: number, height: number, edge: ResizeEdge, final: boolean) => void;
-  onReset?: () => void;
-}) {
+export function ResizeWidget({ onGesture }: { onGesture: (active: boolean) => void }) {
   const { t } = useTranslation();
   const label = t('widgets.resizeNative');
-  const reset = onReset ?? (() => void window.electronAPI.resetNativeWidgetSize().catch(() => {}));
+  const reset = () => void window.electronAPI.resetNativeWidgetSize().catch(() => {});
   const send = (start: Bounds, dx: number, dy: number, final: boolean, edge: ResizeEdge = 'se') => {
     const width = start.width + (edge === 'w' ? -dx : edge === 'e' || edge === 'se' ? dx : 0);
     const height = start.height + (edge === 'n' ? -dy : edge === 's' || edge === 'se' ? dy : 0);
-    if (onResize) onResize(start, width, height, edge, final);
-    else void window.electronAPI.resizeNativeWidget({ width, height, edge }).catch(() => {});
+    void window.electronAPI.resizeNativeWidget({ width, height, edge }).catch(() => {});
   };
-  const gesture = useWidgetGesture(bounds, onGesture, send);
+  const gesture = useWidgetGesture(onGesture, send);
   return <>{RESIZE_EDGES.map(edge => <button key={edge} type="button" className={s.resize}
     data-resize-edge={edge} title={edge === 'se' ? label : undefined}
     aria-label={edge === 'se' ? label : undefined} aria-hidden={edge !== 'se' || undefined}
     tabIndex={edge === 'se' ? 0 : -1}
     onDoubleClick={reset}
-    data-desktop-resize={bounds && edge}
     {...gesture(edge)}
     onKeyDown={event => {
       if (event.key === 'Enter') { event.preventDefault(); reset(); return; }
@@ -113,7 +89,7 @@ export function ResizeWidget({ onGesture, bounds, onResize, onReset }: {
       const direction = offsets[event.key];
       if (!direction) return;
       event.preventDefault();
-      send(bounds ?? { x: 0, y: 0, width: window.outerWidth, height: window.outerHeight }, ...direction, true);
+      send({ x: 0, y: 0, width: window.outerWidth, height: window.outerHeight }, ...direction, true);
     }}
   >{edge === 'se' ? '⌟' : ''}</button>)}</>;
 }

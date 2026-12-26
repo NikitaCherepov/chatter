@@ -53,11 +53,20 @@ try {
   const tampered = JSON.parse(a.lock); tampered.packages['node_modules/clsx'].resolved = 'file:../secret';
   await assert.rejects(restarted.prepare({ ...locked, files: { ...locked.files, 'package-lock.json': JSON.stringify(tampered) } }), /integrity-checked/);
 
-  // Execute the authored React entry through the real embedded module loader as well.
-  const built = buildEmbeddedWidget(locked, a);
+  // The shell and the widget view share the same React component and package lock.
+  const widget = { ...locked, entry: 'Widget.tsx', files: { ...locked.files,
+    'Widget.tsx': `import { defineWidget } from '@chatter/ui';
+      import View from './App';
+      export default defineWidget({ controller() { return {} }, view: View });`,
+  } };
+  const built = buildEmbeddedWidget(widget, a);
   assert.ok(!built.imports.includes('clsx'));
   const mount = vm.runInNewContext('(' + built.code.replace('export default ', '') + ')');
-  const surface = mount({ location: {}, navigator: {} }, {}, { module: (name: string) => { assert.equal(name, 'react'); return React; }, style() {} });
+  const surface = mount({ location: {}, navigator: {} }, {}, { module(name: string) {
+    if (name === '@chatter/ui') return { defineWidget: ({ view }: { view: () => unknown }) => view };
+    assert.equal(name, 'react');
+    return React;
+  }, style() {} });
   assert.deepEqual(JSON.parse(JSON.stringify(surface.Component())), { tag: 'b', className: 'ready shared', text: 'Packages work' });
 
   // Lock/source portability through the existing draft -> publish -> ZIP -> import path.

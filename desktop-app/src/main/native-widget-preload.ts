@@ -11,12 +11,6 @@ ipcRenderer.on('renderer:probe', (_event, sequence: number) => ipcRenderer.send(
 contextBridge.exposeInMainWorld('electronAPI', {
   rendererRecoveryEnable: () => ipcRenderer.invoke('renderer:recovery-enable'),
   platform: process.platform,
-  desktopWidgetBounds: (scope: string, id: string, change?: import('./native-widget-windows').NativeBounds) =>
-    ipcRenderer.invoke('widgets:desktop-bounds', scope, id, change),
-  desktopWidgetRects: (_token: string, _name: string, items: import('./widget-native-tools-types').DesktopWidgetRect[]) =>
-    ipcRenderer.invoke('widgets:desktop-rects', '', 'desktop', items),
-  widgetDropTarget: (_name: string, point: Electron.Point) => ipcRenderer.invoke('widgets:drop-target', 'desktop', point),
-  desktopWidgetAction: (action: import('./native-widget-windows').DesktopAction) => ipcRenderer.invoke('widgets:desktop-action', action),
   nativeWidgetState: () => ipcRenderer.invoke('widgets:native-state'),
   reviewNativeWidgetUpdate: (id: string) => ipcRenderer.invoke('widgets:native-review-update', id),
   onNativeWidgetStateChanged: (callback: () => void) => subscribe('widgets:native-state-changed', callback),

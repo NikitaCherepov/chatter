@@ -60,6 +60,7 @@ module.exports = async ({ repo, win, instance, themeStorage, see, until, delay }
     await until(root + '===window.liveWidget && window.liveWidget.ownerDocument===document');
     assert.equal(await see('window.liveWidget.shadowRoot.querySelector("[data-counter]").textContent'), '9');
     assert.equal(await see('window.liveWidget.shadowRoot.querySelector("button").textContent'), '1');
+    assert.equal(await see('window.liveWidget.shadowRoot.querySelector("button").dataset.local'), '1', 'view state survived the portal transfer');
   };
   try {
     place(true);

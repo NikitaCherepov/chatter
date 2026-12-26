@@ -9,7 +9,8 @@ import { spawn } from 'node:child_process';
 const require = createRequire(import.meta.url);
 const ts = require('typescript');
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'native-widgets-electron-'));
-for (const name of ['native-widget-windows', 'native-widget-preload', 'widget-tray-icon', 'widget-shape', 'theme-storage', 'theme-storage-types']) {
+for (const name of ['native-widget-windows', 'native-widget-preload', 'widget-tray-icon', 'widget-shape',
+  'widget-effects', 'appearance-project', 'appearance-fields', 'theme-storage', 'theme-storage-types']) {
   const source = fs.readFileSync(new URL('../src/main/' + name + '.ts', import.meta.url), 'utf8');
   fs.writeFileSync(path.join(directory, name + '.js'), ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
@@ -93,7 +94,7 @@ app.whenReady().then(async () => {
     widget('tray-widget', 'tray'), widget('ordinary', 'floating')],
     projects: [], profiles: ['desktop-widget', 'taskbar-a', 'taskbar-b', 'tray-widget', 'ordinary'].map(id => ({ id })) };
   // Shared desktop uses the same stored geometry without launching a widget renderer.
-  const shared = new NativeWidgetWindows({ ...options, sharedDesktop: true });
+  const shared = new NativeWidgetWindows(options);
   const sharedItem = widget('shared', 'desktop');
   const sharedSnapshot = { instances: [sharedItem], projects: [], profiles: [] };
   const origin = screen.getPrimaryDisplay().workArea;
@@ -124,45 +125,46 @@ app.whenReady().then(async () => {
     assert.fail('Native Electron window did not become visible');
   };
   const withShape = shape => ({ ...snapshot, instances: snapshot.instances.map(item =>
-    item.id === 'desktop-widget' ? { ...item, shape } : item) });
+    item.id === 'taskbar-b' ? { ...item, shape } : item) });
   const reopening = process.argv.includes('--reopen-fixture');
   const area = screen.getPrimaryDisplay().workArea;
   const drop = { id: 'desktop-widget', x: area.x + 205, y: area.y + 148 };
   manager.sync('account', reopening ? withShape('horizontal') : snapshot, reopening ? undefined : drop);
-  assert.equal(windows.length, 3);
-  const desktop = windows[0], desktopContents = desktop.webContents;
-  await waitForWindow(desktop);
+  assert.equal(windows.length, 2, 'only taskbar widgets create windows');
+  const [taskbarA, taskbarB] = windows;
+  await Promise.all([waitForWindow(taskbarA, true), waitForWindow(taskbarB, true)]);
+  const contents = taskbarB.webContents;
   if (!reopening) {
-    assert.deepEqual(desktop.getBounds(), { x: drop.x - 110, y: drop.y - 60, width: 220, height: 120 });
-    assert.deepEqual(options.readBounds('account', drop.id), desktop.getBounds());
+    const {x,y,width,height} = manager.desktopBounds('account', drop.id);
+    assert.deepEqual({x,y,width,height}, {x:drop.x-110,y:drop.y-60,width:220,height:120});
+    assert.deepEqual(options.readBounds('account', drop.id), {x,y,width,height});
   }
-  assert.equal((await desktopContents.executeJavaScript('window.electronAPI.nativeWidgetState()')).instances[0].id, 'desktop-widget');
-  assert.equal(await desktopContents.executeJavaScript('typeof window.electronAPI.localWidgets'), 'undefined');
-  assert.equal(manager.allows(desktopContents, 'account', 'desktop-widget'), true);
-  assert.equal(manager.allows(desktopContents, 'other-account', 'desktop-widget'), false);
-  assert.equal(manager.allows(desktopContents, 'account', 'tray-widget'), false);
+  assert.equal(await contents.executeJavaScript('typeof window.electronAPI.localWidgets'), 'undefined');
+  assert.equal(manager.allows(contents, 'account', 'taskbar-b'), true);
+  assert.equal(manager.allows(contents, 'other-account', 'taskbar-b'), false);
+  assert.equal(manager.allows(contents, 'account', 'desktop-widget'), false);
   const diceContext = { viewId: 'main', chatId: 7, speech: { messageId: null, status: 'idle' }, level: null,
     dice: { enabled: true, mode: 'always_twenty', value: 20, status: 'crit', canControl: true } };
   manager.publishSpeech('account', diceContext);
-  const diceUpdate = manager.state(desktopContents).speech;
+  const diceUpdate = manager.state(contents).speech;
   assert.deepEqual(diceUpdate.value.dice, { ...diceContext.dice, canControl: false });
   for (const patch of [{ value: 21 }, { value: 0 }, { value: 1.5 }, { mode: 'invalid' }, { status: 'invalid' }]) {
     manager.publishSpeech('account', { ...diceContext, dice: { ...diceContext.dice, ...patch } });
-    assert.equal(manager.state(desktopContents).speech.revision, diceUpdate.revision, 'malformed dice context is rejected');
+    assert.equal(manager.state(contents).speech.revision, diceUpdate.revision, 'malformed dice context is rejected');
   }
   manager.publishSpeech('another-account', { ...diceContext, dice: { ...diceContext.dice, value: 1 } });
-  assert.equal(manager.state(desktopContents).speech.revision, diceUpdate.revision, 'other accounts cannot publish dice');
+  assert.equal(manager.state(contents).speech.revision, diceUpdate.revision, 'other accounts cannot publish dice');
   manager.publishSpeech('account', { ...diceContext, dice: { ...diceContext.dice, value: 1, status: 'crit_fail' } });
-  assert.equal(manager.state(desktopContents).speech.value.dice.value, 1);
+  assert.equal(manager.state(contents).speech.value.dice.value, 1);
 
-  const [taskbarA, taskbarB] = windows.slice(1, 3);
-  await Promise.all([waitForWindow(taskbarA, true), waitForWindow(taskbarB, true)]);
   const bounds = { x: area.x + 100, y: area.y + 110, width: 260, height: 180 };
   if (reopening) {
-    assert.equal(desktop.getBounds().width, bounds.width, 'shaped startup projects stored Auto width');
-    assert.equal(desktop.getBounds().height, bounds.height, 'saved manual height survives a preset hint');
+    taskbarB.restore();
+    await waitForWindow(taskbarB);
+    assert.equal(taskbarB.getBounds().width, bounds.width, 'shaped startup projects stored Auto width');
+    assert.equal(taskbarB.getBounds().height, bounds.height, 'saved manual height survives a preset hint');
     manager.sync('account', snapshot);
-    assert.deepEqual(desktop.getBounds(), bounds, 'Auto geometry survives a fresh Electron process');
+    assert.deepEqual(taskbarB.getBounds(), bounds, 'Auto geometry survives a fresh Electron process');
 
     const previousAppIds = JSON.parse(fs.readFileSync(path.join(__dirname, 'app-ids.json'), 'utf8'));
     assert.deepEqual(appIds, previousAppIds, 'app IDs stay stable across process restart');
@@ -193,64 +195,62 @@ app.whenReady().then(async () => {
   const fixedBounds = taskbarB.getBounds();
   manager.fitContent(taskbarB.webContents, { width: 260, height: 280 });
   assert.deepEqual(taskbarB.getBounds(), fixedBounds, 'fixed dimensions ignore intrinsic measurements');
-  await fit(desktop, 236, 340);
-  assert.deepEqual([desktop.getBounds().width, desktop.getBounds().height], [220, 120], 'content reports cannot grow the host');
-  await fit(desktop, 92, 96);
-  assert.deepEqual([desktop.getBounds().width, desktop.getBounds().height], [220, 120], 'compact content cannot shrink the host');
-  await fit(desktop, area.height * 2, area.width * 2);
-  assert.deepEqual([desktop.getBounds().width, desktop.getBounds().height], [220,120], 'oversized content reports are ignored');
-  await resize(desktop, { width: 250, height: 140, edge: 'e' });
-  assert.deepEqual([desktop.getBounds().width, desktop.getBounds().height], [250, 140], 'manual sizing pins both axes');
-  assert.equal((await desktopContents.executeJavaScript('window.electronAPI.nativeWidgetState()')).manualSize, true);
-  await fit(desktop, 92, 96);
-  assert.deepEqual([desktop.getBounds().width, desktop.getBounds().height], [250, 140], 'stale auto reports do not fight the gesture');
-  desktop.setPosition(area.x + 100, area.y + 100);
-  const movedEast = desktop.getBounds().x + desktop.getBounds().width;
-  await resize(desktop, { width: 210, height: 140, edge: 'w' });
-  assert.equal(desktop.getBounds().x + desktop.getBounds().width, movedEast, 'left resize holds the opposite edge');
-  await reset(desktop);
-  await fit(desktop, 140, 250);
-  assert.equal(desktop.getBounds().width, 320, 'double-click resets to the host full preset');
-  manager.resize(taskbarB.webContents, { width: 250, height: 140 });
-  assert.equal(taskbarB.getBounds().width, 250);
-  assert.equal(taskbarB.getBounds().height, 140, 'fixed window resizes both axes');
+  await fit(taskbarB, 236, 340);
+  assert.deepEqual([taskbarB.getBounds().width, taskbarB.getBounds().height], [220, 120], 'content reports cannot grow the host');
+  await fit(taskbarB, 92, 96);
+  assert.deepEqual([taskbarB.getBounds().width, taskbarB.getBounds().height], [220, 120], 'compact content cannot shrink the host');
+  await fit(taskbarB, area.height * 2, area.width * 2);
+  assert.deepEqual([taskbarB.getBounds().width, taskbarB.getBounds().height], [220,120], 'oversized content reports are ignored');
+  await resize(taskbarB, { width: 250, height: 140, edge: 'e' });
+  assert.deepEqual([taskbarB.getBounds().width, taskbarB.getBounds().height], [250, 140], 'manual sizing pins both axes');
+  assert.equal((await contents.executeJavaScript('window.electronAPI.nativeWidgetState()')).manualSize, true);
+  await fit(taskbarB, 92, 96);
+  assert.deepEqual([taskbarB.getBounds().width, taskbarB.getBounds().height], [250, 140], 'stale auto reports do not fight the gesture');
+  taskbarB.setPosition(area.x + 100, area.y + 100);
+  const movedEast = taskbarB.getBounds().x + taskbarB.getBounds().width;
+  await resize(taskbarB, { width: 210, height: 140, edge: 'w' });
+  assert.equal(taskbarB.getBounds().x + taskbarB.getBounds().width, movedEast, 'left resize holds the opposite edge');
+  await reset(taskbarB);
+  await fit(taskbarB, 140, 250);
+  assert.equal(taskbarB.getBounds().width, 320, 'double-click resets to the host full preset');
+
   manager.sync('account', withShape('horizontal'));
-  const shaped = desktop.getBounds();
+  const shaped = taskbarB.getBounds();
   assert.equal(shaped.width, 280);
   assert.equal(shaped.height, 48, 'strip uses the header presentation height');
-  await fit(desktop, 220);
-  assert.deepEqual(desktop.getBounds(), shaped, 'explicit shape ignores content measurements');
+  await fit(taskbarB, 220);
+  assert.deepEqual(taskbarB.getBounds(), shaped, 'explicit shape ignores content measurements');
   await delay(50);
-  const frame = await desktop.webContents.capturePage();
+  const frame = await taskbarB.webContents.capturePage();
   const pixels = frame.toBitmap();
   assert.equal(pixels[3], 0, 'transparent window corner composed with zero alpha');
   assert.equal(pixels[(Math.floor(frame.getSize().height / 2) * frame.getSize().width + 25) * 4 + 3],
     255, 'rounded card center remains fully opaque');
-  await resize(desktop, { width: 280, height: 146, edge: 's' });
-  assert.deepEqual([desktop.getBounds().width, desktop.getBounds().height], [280, 146], 'drag takes over from explicit aspect ratio');
-  await reset(desktop);
+  await resize(taskbarB, { width: 280, height: 146, edge: 's' });
+  assert.deepEqual([taskbarB.getBounds().width, taskbarB.getBounds().height], [280, 146], 'drag takes over from explicit aspect ratio');
+  await reset(taskbarB);
   manager.sync('account', snapshot);
-  await fit(desktop, 140, 250);
+  await fit(taskbarB, 140, 250);
   manager.sync('account', withShape('vertical'));
-  const vertical = desktop.getBounds();
+  const vertical = taskbarB.getBounds();
   assert.deepEqual([vertical.width, vertical.height], [180, 120], 'compact preset matches the preview rectangle');
   manager.sync('account', snapshot);
-  assert.equal(desktop.getBounds().width, 220, 'returning to full restores the instance rectangle');
+  assert.equal(taskbarB.getBounds().width, 220, 'returning to full restores the instance rectangle');
   manager.sync('account',withShape('mini'));
-  assert.deepEqual([desktop.getBounds().width,desktop.getBounds().height],[96,72],'smallest preset matches preview');
+  assert.deepEqual([taskbarB.getBounds().width,taskbarB.getBounds().height],[96,72],'smallest preset matches preview');
   manager.sync('account',snapshot);
-  await resize(desktop, {width:900,height:700});
-  assert.equal(desktop.getBounds().width,Math.min(area.width,900),'full manual size has no 480px cap');
-  await resize(desktop, {width:bounds.width,height:bounds.height});
-  desktop.setBounds(bounds);
+  await resize(taskbarB, {width:900,height:700});
+  assert.equal(taskbarB.getBounds().width,Math.min(area.width,900),'full manual size has no 480px cap');
+  await resize(taskbarB, {width:bounds.width,height:bounds.height});
+  taskbarB.setBounds(bounds);
   await delay(180);
-  assert.deepEqual(state.read('account-desktop-widget').values.bounds, {...bounds,manualSize:true});
+  assert.deepEqual(state.read('account-taskbar-b').values.bounds, {...bounds,manualSize:true});
   manager.sync('account', withShape('horizontal'));
   await delay(180);
-  assert.deepEqual(state.read('account-desktop-widget').values.bounds, {...bounds,manualSize:true}, 'persistence retains Auto dimensions while shaped');
+  assert.deepEqual(state.read('account-taskbar-b').values.bounds, {...bounds,manualSize:true}, 'persistence retains Auto dimensions while shaped');
 
   assert.equal(manager.toggleTray({x:area.x + area.width - 20,y:area.y + area.height - 30,width:18,height:18}), true);
-  const tray = windows[3];
+  const tray = windows[2];
   await waitForWindow(tray);
   assert.equal((await tray.webContents.executeJavaScript('window.electronAPI.nativeWidgetState()')).instances[0].id, 'tray-widget');
   const trayBottom = tray.getBounds().y + tray.getBounds().height;
@@ -266,13 +266,15 @@ app.whenReady().then(async () => {
   assert.equal(manager.toggleTray(), true);
   assert.equal(tray.isDestroyed(), true);
   manager.sync(null);
-  assert.equal(desktop.isDestroyed(), true);
+  assert.equal(taskbarB.isDestroyed(), true);
   assert.equal(taskbarA.isDestroyed(), true);
-  assert.ok(releases.includes(desktopContents));
+  assert.ok(releases.includes(contents));
 
   manager = new NativeWidgetWindows(options);
   manager.sync('account', snapshot);
   const restored = windows[4];
+  await waitForWindow(restored,true);
+  restored.restore();
   await waitForWindow(restored);
   assert.deepEqual(restored.getBounds(), bounds, 'persistent geometry survives recreation');
   if (process.platform === 'win32') assert.deepEqual(appIds.slice(2), appIds.slice(0, 2));

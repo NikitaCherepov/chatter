@@ -5,7 +5,8 @@ import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url),
-  { EmbeddedWidgets } = require("../src/main/embedded-widgets.ts"),
+  { EmbeddedWidgets, runtimeWidgetProfile, widgetCardError } = require("../src/main/embedded-widgets.ts"),
+  { widgetEffectProfile, overlayOnly } = require("../src/main/widget-effects.ts"),
   { ThemeStorage } = require("../src/main/theme-storage.ts");
 class Owner extends EventEmitter {
   isDestroyed = () => false;
@@ -21,11 +22,19 @@ const manager = new EmbeddedWidgets(new ThemeStorage(directory), () => ({
 }));
 const a = new Owner(),
   b = new Owner();
+const identity = { scope: 'account', instanceId: 'counter-1', projectId: 'counter', name: 'Counter' };
+const prepareCard = (source: string) => manager.prepare(a, { entry: 'App.tsx', files: { 'App.tsx': source } }, 'counter', identity);
+const card = prepareCard("import {defineWidget as widget} from '@chatter/ui'; export default widget({controller(){return {}}, view(){return null}})");
+assert.equal(manager.openView(a, card.token), JSON.stringify([identity.scope, identity.instanceId]));
+manager.release(a, card.token);
 const project = {
   entry: "App.tsx",
   files: {
-    "App.tsx":
-      "import React from 'react';import './styles.css';export default function App(){return <b>Widget</b>}",
+    "App.tsx": `import React from 'react'; import { defineWidget } from '@chatter/ui'; import './styles.css';
+      export default defineWidget({
+        controller() { return { title: 'Widget' } },
+        view({ title }) { return <b>{title}</b> }
+      })`,
     "styles.css": "body{color:red}",
   },
 };
@@ -51,10 +60,9 @@ const rendered = mount(
   {},
   {},
   {
-    module: () => ({
-      __esModule: true,
-      default: { createElement: () => null },
-    }),
+    module: (name: string) => name === '@chatter/ui'
+      ? { defineWidget: (definition: any) => definition.view }
+      : { __esModule: true, default: { createElement: () => null } },
     style: (s: string) => styles.push(s),
   },
 );
@@ -89,51 +97,31 @@ assert.equal(
   404,
   "reload releases old instances",
 );
-assert.throws(() =>
-  manager.prepare(a, {
-    entry: "App.tsx",
-    files: { "App.tsx": "import fs from 'node:fs';export default ()=>null" },
-  }),
-);
+assert.throws(() => prepareCard("import fs from 'node:fs';" + project.files['App.tsx']), /Unsupported module/);
 for (const source of [
-  '<p onclick="let broken =">bad handler</p>',
-  "<script>let broken =</script>",
-  '<script src="https://invalid.example/module.js"></script>',
+  "// export default defineWidget({})\nexport default function App(){ return null }",
+  "function defineWidget(x){return x}; export default defineWidget({controller(){},view(){}})",
+  "import {defineWidget} from '@chatter/ui'; const x=defineWidget({controller(){},view(){}}); export default x",
+  "import {defineWidget} from '@chatter/ui'; export default defineWidget({controller(){}})",
+  "import {defineWidget} from '@chatter/ui'; export default defineWidget({controller: false, view(){}})",
 ]) {
-  assert.throws(() =>
-    manager.prepare(a, { entry: "index.html", files: { "index.html": source } }),
-  );
+  assert.throws(() => prepareCard(source), /export default defineWidget/);
 }
-const html = manager.prepare(a, {
-  entry: "index.html",
-  files: {
-    "index.html":
-      '<p id="x" onclick="window.clicked=++count">Hello</p><script>var count=2;window.ready=true</script>',
-  },
-});
-const htmlMount = (
-  await import(
-    "data:text/javascript;base64," +
-      Buffer.from(await manager.response(html.url).text()).toString("base64")
-  )
-).default;
-const scoped: any = {};
-const value = htmlMount(scoped, {}, {});
-let handler: Function | undefined;
-value.run.call(scoped, {
-  hasAttribute: () => false,
-  querySelectorAll: () => [
-    {
-      addEventListener: (_event: string, callback: Function) => {
-        handler = callback;
-      },
-    },
-  ],
-});
-assert.equal(scoped.ready, true);
-assert.match(value.html, /Hello/);
-handler?.call({}, {});
-assert.equal(scoped.clicked, 3);
+const html = { entry: 'index.html', files: { 'index.html': '<p>HTML</p>' } };
+assert.throws(() => manager.prepare(a, html), /export default defineWidget/);
+const packaged = new EmbeddedWidgets(new ThemeStorage(directory), () => {}, undefined, () => assert.fail('requested incompatible widget packages'));
+await assert.rejects(packaged.prepareAsync(a, { ...html, files: { ...html.files, 'package.json': '{}' } }), /export default defineWidget/);
+const mixed = { ...project, files: { ...project.files, 'effects.tsx': 'export function WindowOverlay(){return null}' } };
+assert.throws(() => manager.prepare(a, mixed), /Remove effects.tsx/);
+for (const old of [html, mixed, { entry: 'App.tsx', files: { 'App.tsx': "throw Error('must never run'); export default () => null" } }]) {
+  const saved = runtimeWidgetProfile({ id: 'old', shell: { ...old, language: old === html ? 'html' : 'tsx' } });
+  assert.match(widgetCardError(saved), /defineWidget/);
+  assert.equal(widgetEffectProfile(saved), undefined, 'an incompatible project cannot start a controller');
+}
+const overlay = runtimeWidgetProfile({ id: 'overlay', shell: { ...mixed, entry: 'effects.tsx', language: 'tsx' } });
+assert.ok(overlayOnly(overlay));
+assert.equal(widgetCardError(overlay), undefined);
+assert.equal(widgetEffectProfile(overlay).effectSource, mixed.files['effects.tsx']);
 
 // Previews use the same storage engine, with a separate backing namespace.
 const previewStorage = new ThemeStorage(path.join(directory, 'preview'));
@@ -144,5 +132,5 @@ assert.equal(new ThemeStorage(directory).read('test-a').values.previewOnly, unde
 manager.release(a, isolated.token);
 manager.releaseOwner(a);
 console.log(
-  "PASS embedded modules: executable without eval, CSS imports, HTML, owner/instance storage isolation, notifications and navigation cleanup",
+  "PASS widget cards: defineWidget API, CSS imports, incompatible drafts, standalone effects, instance isolation and cleanup",
 );

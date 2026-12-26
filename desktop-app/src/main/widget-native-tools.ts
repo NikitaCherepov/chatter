@@ -87,6 +87,16 @@ export class WidgetNativeTools {
       (entry.windowVisible || this.desktopControllers.has(entry.token) || this.hasVisibleCard(entry));
   }
 
+  setPlacement(token: string, desktop: boolean, visible: boolean) {
+    const entry = this.entries.get(token);
+    if (!entry || !entry.published) return;
+    entry.desktop = desktop;
+    if (entry.windowVisible === visible) return;
+    entry.windowVisible = visible;
+    if (visible) this.restore(entry);
+    else this.suspend(entry);
+  }
+
   updateWindow(owner: WebContents, visible: boolean) {
     for (const entry of this.entries.values()) {
       if (entry.owner !== owner || entry.desktop || entry.windowVisible === visible) continue;

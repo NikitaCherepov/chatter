@@ -100,6 +100,10 @@ class EffectRuntime {
     }
   }
 
+  get widgetVisible() {
+    return Array.from(this.destinations).some(dest => dest.widgetVisible);
+  }
+
   setWidgetVisible(port: MessagePort, visible: boolean) {
     const dest = this.connections.get(port);
     if (dest?.layer !== 'Widget' || !!dest.widgetVisible === visible) return;
@@ -125,7 +129,7 @@ class EffectRuntime {
     // Only the controller sees the complete list. Never send frame names or chat IDs.
     this.owner?.postMessage({ screenUpdate: { desktop, tracking, windows, displays, views, widgets: this.widgetAnchors(this.screens) },
       keepAlive: desktop || windows.some(w => w.kind === 'chat' && w.visible)
-        || Array.from(this.destinations).some(dest => dest.widgetVisible) });
+        || this.widgetVisible });
   }
 
   bindMessages(surface: number, messages: MessageTransforms) {

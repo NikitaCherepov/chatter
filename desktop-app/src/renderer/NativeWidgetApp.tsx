@@ -1,5 +1,4 @@
 import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
-import { DesktopWidgets } from './components/DesktopWidgets';
 import { MoveWidget, PlacementButton, ResizeWidget, useWidgetPlacementMenu } from './components/WidgetWindowControls';
 import { useTranslation } from 'react-i18next';
 import type { NativeWidgetSpeechUpdate, NativeWidgetState } from '../main/native-widget-windows';
@@ -67,9 +66,7 @@ export function NativeWidgetApp() {
     <span>{t(retryFailed ? 'rendererRecovery.restoreError' : 'widgets.stopped')}</span>
     <button type="button" onClick={retry}>{t('widgets.restart')}</button>
   </div>;
-  if (state.surface) return <DesktopWidgets native={state} standalone={{
-    speech: speech?.scope === state.scope ? speech.value : null, speechSource, recovery: recovery || undefined,
-  }} />;
+
   return (
     <main className={s.window} data-placement={state.placement} data-grouped={grouped || undefined} data-resizing={resizing || undefined}>
       <div className={s.widgets}>

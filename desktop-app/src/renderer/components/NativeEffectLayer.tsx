@@ -8,7 +8,7 @@ import type { ScreenDisplay } from '../../main/effect-desktop';
 import { ConfirmDialog } from './ConfirmDialog';
 import { effectTargets } from '../lib/native-effect-targets';
 import { permissionIdentity, subscribePermissions, setPermission, themeCodeVersion, ThemeAccess } from '../lib/theme-permissions';
-import { connectEffectSdk } from '../lib/native-effect-sdk';
+import { connectEffectSdk, type WidgetPreviewSdk } from '../lib/native-effect-sdk';
 import type { AppearanceProfile } from '../lib/appearance-schema';
 import { localAppearance } from '../lib/appearance-service';
 import { readThemeEffectsPreferences, subscribeThemeEffects } from '../lib/theme-effects-preferences';
@@ -25,6 +25,7 @@ import s from './VideoWallpaper.module.scss';
 
 type Widget = {
   scope: string; instanceId: string; preview?: boolean; actions?: React.ContextType<typeof NativeEffectActions>;
+  previewSdk?: WidgetPreviewSdk;
   onReady?: () => void; onFailure?: (message: string) => void; request?: typeof localAppearance;
 };
 type Props = { widget?: Widget; profile: AppearanceProfile; mode: 'light' | 'dark'; overlay?: EffectOverlay; chatId?: number };
@@ -95,7 +96,7 @@ function EffectHost({ profile, widget, mode, overlay, chatId, intensity, detache
     Object.assign(scene.current, patch);
     if (!display && (patch.anchors || patch.visible !== undefined)) runtime?.update(scene.current, overlay);
     for (const { port, interaction, sdk } of channels.current.values()) {
-      if (patch.visible !== undefined) sdk?.refresh();
+      if (patch.visible !== undefined || patch.widgetVisible !== undefined) sdk?.refresh();
       if (patch.visible === false) interaction?.reset();
       port.postMessage(patch);
     }
@@ -147,20 +148,29 @@ function EffectHost({ profile, widget, mode, overlay, chatId, intensity, detache
   const controller = !program?.shared || !detached;
   useLayoutEffect(() => {
     if (!runtime || !widget || !controller || overlay !== 'WindowOverlay') return;
+    // A visible desktop card keeps its own SDK resources active in the tray.
+    // The Chatter scene stays hidden, including navigation and pointer handling.
+    const syncVisibility = () => {
+      const widgetVisible = runtime.widgetVisible;
+      if (!!scene.current.widgetVisible !== widgetVisible) update({ widgetVisible });
+    };
     return subscribeWidgetViews(widget.scope, widget.instanceId, port => {
       const key = ++nextSurface;
       const release = runtime.mount(key, ['Widget'], undefined, '', false);
       runtime.connect(port, key, 'Widget');
       port.onmessage = ({ data }) => {
         if (data?.ready) runtime.ready(port);
-        else if (typeof data?.widgetVisible === 'boolean') runtime.setWidgetVisible(port, data.widgetVisible);
+        else if (typeof data?.widgetVisible === 'boolean') {
+          runtime.setWidgetVisible(port, data.widgetVisible);
+          syncVisibility();
+        }
         else if (data?.listen) runtime.listen(port, data.listen, data.enabled);
         else if (data?.emit) {
           const { id, name, json } = data.emit;
           runtime.emit(port, { id, name, json });
         }
       };
-      return () => { port.onmessage = null; release(); port.close(); };
+      return () => { port.onmessage = null; release(); syncVisibility(); port.close(); };
     });
   }, [runtime, controller, overlay, widget?.scope, widget?.instanceId]);
   useLayoutEffect(() => {
@@ -212,7 +222,9 @@ function EffectHost({ profile, widget, mode, overlay, chatId, intensity, detache
     const channel: Channel = { port: port1 };
     channels.current.set(frame, channel);
     if (display && desktop) channel.interaction = effectInteraction(frame, scene.current, port1, desktop.input);
-    const tools = !!runtime && layer === 'WindowOverlay' && !!actions;
+    const isController = !!runtime && layer === 'WindowOverlay';
+    const tools = isController && !!actions;
+    const sdkActions = isController && (widget?.preview ? widget.previewSdk : access && actions);
     let targets;
     if (tools) {
       if (desktop && program.shared && !actions.inspection && (widget || !getAppearancePreview()))
@@ -227,8 +239,8 @@ function EffectHost({ profile, widget, mode, overlay, chatId, intensity, detache
       });
     }
     port1.onmessage = ({ data }) => {
-      if (data?.sdk && tools && access) {
-        channel.sdk ??= connectEffectSdk(port1, actions, widget ? 'widget:' + widget.instanceId : profile.id, scene.current, access, runtime);
+      if (data?.sdk && sdkActions) {
+        channel.sdk ??= connectEffectSdk(port1, sdkActions, widget ? 'widget:' + widget.instanceId : profile.id, scene.current, access, runtime);
         return channel.sdk.receive(data.sdk, data.value);
       }
       if (typeof data === 'string') fail('effects.tsx · ' + data.slice(0, 500));
@@ -247,7 +259,7 @@ function EffectHost({ profile, widget, mode, overlay, chatId, intensity, detache
       else if (data?.emit) runtime?.emit(port1, data.emit);
       else if (data?.snapshot !== undefined) runtime?.publish(port1, data.snapshot);
       else if (data?.zone) {
-        channel.interaction ??= effectInteraction(frame, scene.current, port1);
+        channel.interaction ??= effectInteraction(frame, scene.current, port1, undefined, desktop?.input);
         channel.interaction.update(data.zone);
       } else if (data?.navigate && actions && channel.interaction?.consumeClick()) {
         const action = effectNavigation(data.navigate);
@@ -255,8 +267,8 @@ function EffectHost({ profile, widget, mode, overlay, chatId, intensity, detache
         else if (action && access) void access.request('navigate').then(allowed => {
           if (allowed && channels.current.get(frame) === channel && scene.current.visible) actions.handle(action);
         });
-      } else if (tools && data?.channelMessage) {
-        if (actions.inspection) {
+      } else if (sdkActions && data?.channelMessage) {
+        if (!tools || actions.inspection) {
           const { type, id } = data.channelMessage;
           if (type === 'list' || type === 'emit') port1.postMessage({ sdk: 'channel',
             value: { type: 'reply', id, result: [], error: type === 'emit' ? 'channel_unavailable' : undefined } });
@@ -271,7 +283,7 @@ function EffectHost({ profile, widget, mode, overlay, chatId, intensity, detache
       } else if (data?.toolResult) channel.tools?.complete(data.toolResult);
     };
     const { code, libraries, images } = program;
-    frame.contentWindow?.postMessage({ layer, controller, preview: widget?.preview, runtime: !!runtime, tools, targets, code, libraries, images, initial: scene.current }, '*', [port2]);
+    frame.contentWindow?.postMessage({ layer, controller, preview: widget?.preview, runtime: !!runtime, tools: !!sdkActions, targets, code, libraries, images, initial: scene.current }, '*', [port2]);
     runtime?.connect(port1, surface, layer);
   }
   const promptKey = permission && {

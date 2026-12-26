@@ -29,7 +29,7 @@ export async function readRuntimeRequest(
   return executeRuntimeService(request, context.signal, { chatId: chatId ?? undefined });
 }
 
-type ChannelState = Pick<WidgetWorkspace, 'onAction' | 'onRequest' | 'onCancelRequest' | 'onRequestComplete'> & {
+type ChannelState = { retainOperations?: boolean } & Pick<WidgetWorkspace, 'onAction' | 'onRequest' | 'onCancelRequest' | 'onRequestComplete'> & {
   state: AppearanceShellState;
   visible: boolean;
 };
@@ -62,7 +62,7 @@ export function createWidgetWorkspaceBridge(current: () => ChannelState, emit: (
   function refresh() {
     const { state, visible } = current();
     for (const [id, job] of pending) {
-      if (sameConversation(job, state) && canReadAppearanceRequest(state, job.request) && (visible ||
+      if (sameConversation(job, state) && canReadAppearanceRequest(state, job.request) && (visible || job.owner.retainOperations ||
           (job.request.method !== 'ai' && job.request.method !== 'service'))) continue;
       cancel(id);
       const code = job.request.method === 'ai' ? 'ai_canceled' : job.request.method === 'service'

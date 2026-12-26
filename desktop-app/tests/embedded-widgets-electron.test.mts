@@ -15,6 +15,7 @@ const directory = fs.mkdtempSync(
 );
 const css =
   "body{background:rgb(200, 220, 240);padding:4px}body:has(.selector){padding:0}.counter{color:rgb(180, 0, 0)}@media(max-width:160px){.compact{display:none}}";
+const controller = "controller() { const { result, error, text, run } = useAgent(); return { title: 'Readings', agent:{result,error,text}, run } }";
 const project = {
   entry: "App.tsx",
   assets: {
@@ -24,11 +25,11 @@ const project = {
   files: {
     "styles.css": css,
     "AgentControl.tsx": `import React from 'react';
-import { useAgent, useActivity, useSdkCapabilities, Markdown, MessageImages, MessageList, VirtualList, SortableList, useConversation } from '@chatter/ui';
+import { useActivity, useSdkCapabilities, Markdown, MessageImages, MessageList, VirtualList, SortableList, useConversation } from '@chatter/ui';
 function Row({message}) { return <article>{message.content}</article>; }
-export function AgentControl() {
-  const agent = useAgent(), chat = useConversation(), caps = useSdkCapabilities(), activity = useActivity();
-  return <section><button data-run-agent onClick={() => agent.run({input:'fixture'})}>Run</button>
+export function AgentControl({agent,run}) {
+  const chat = useConversation(), caps = useSdkCapabilities(), activity = useActivity();
+  return <section><button data-run-agent onClick={() => run({input:'fixture'})}>Run</button>
     <output data-agent data-status={caps.activity && caps.storage && caps.tools ? activity.generation : 'unsupported'}>{agent.result?.text ?? agent.error ?? agent.text}</output>
     {!agent.result && <VirtualList items={['File']} getKey={value=>value} renderItem={value=><span data-file>{value}</span>}/>}
     {!agent.result && <SortableList layout="grid" items={['a','b']} getKey={s=>s} handleLabel={s=>'Move '+s}
@@ -36,7 +37,7 @@ export function AgentControl() {
     {agent.result && <><Markdown messageId={1} content="**Ready**" /><MessageImages message={{id:1,images:[]}} /><MessageList conversation={chat} Message={Row}/></>}
   </section>;
 }`,
-    "App.tsx": `import {AgentControl} from './AgentControl';import React from 'react';import{useClock,useThemeStorage,useWidget,assetSource,Button,Toggle,WidgetSurface,WidgetRow,WidgetMetric,Select}from'@chatter/ui';import{motion}from'framer-motion';import './styles.css';export default function App(){const[n,set,meta]=useThemeStorage('count',0),now=useClock(50),widget=useWidget(),[choice,setChoice]=React.useState('auto');if(widget?.instanceId==='select')return <Select className="selector" ariaLabel="Mode" value={choice} onChange={setChoice} options={[{value:'auto',label:'Auto'},{value:'blocked',label:'Unavailable',disabled:true},{value:'quiet',label:'Quiet'},{value:'high',label:'High'}]} />;return <motion.main><WidgetSurface title="Readings" actions={<Toggle label="Power" checked={n>0} onCheckedChange={()=>set(0)}/> }><WidgetRow><WidgetMetric label="Humidity" value={50} unit="%"/><Button variant="primary" className="counter" data-counter onClick={()=>set(x=>x+1)}>{meta.ready?n:'loading'}</Button></WidgetRow></WidgetSurface><div data-expansion style={{height:n>0?140:0}}/><output data-clock>{now.getTime()}</output><img data-asset src={assetSource('assets/pixel.png')}/><span data-layout>{widget?.layout.width}</span><div className="compact">Details</div>{widget?.instanceId==="b" && <AgentControl/>}</motion.main>}`,
+    "App.tsx": `import {AgentControl} from './AgentControl';import React from 'react';import{defineWidget,useAgent,useClock,useThemeStorage,useWidget,assetSource,Button,Toggle,WidgetSurface,WidgetRow,WidgetMetric,Select}from'@chatter/ui';import{motion}from'framer-motion';import './styles.css';export default defineWidget({${controller},view({title,agent,run}){const[n,set,meta]=useThemeStorage('count',0),now=useClock(50),widget=useWidget(),[choice,setChoice]=React.useState('auto');if(widget?.instanceId==='select')return <Select className="selector" ariaLabel="Mode" value={choice} onChange={setChoice} options={[{value:'auto',label:'Auto'},{value:'blocked',label:'Unavailable',disabled:true},{value:'quiet',label:'Quiet'},{value:'high',label:'High'}]} />;return <motion.main><WidgetSurface title={title} actions={<Toggle label="Power" checked={n>0} onCheckedChange={()=>set(0)}/> }><WidgetRow><WidgetMetric label="Humidity" value={50} unit="%"/><Button variant="primary" className="counter" data-counter onClick={()=>set(x=>x+1)}>{meta.ready?n:'loading'}</Button></WidgetRow></WidgetSurface><div data-expansion style={{height:n>0?140:0}}/><output data-clock>{now.getTime()}</output><img data-asset src={assetSource('assets/pixel.png')}/><span data-layout>{widget?.layout.width}</span><div className="compact">Details</div>{widget?.instanceId==="b" && <AgentControl agent={agent} run={run}/>}</motion.main>}})`,
   },
 };
 fs.writeFileSync(
@@ -47,7 +48,39 @@ fs.writeFileSync(
   path.join(directory, "app.tsx"),
   `
 import React from 'react';import{createRoot}from'react-dom/client';import{EmbeddedWidget}from ${JSON.stringify(path.join(desktop, "src/renderer/components/EmbeddedWidget.tsx").replaceAll("\\", "/"))};
+import { subscribeWidgetViews } from ${JSON.stringify(path.join(desktop, "src/renderer/lib/widget-runtime-view.ts").replaceAll("\\", "/"))};
+import { useAgent } from ${JSON.stringify(path.join(desktop, "src/interactive/ai-sdk.ts").replaceAll("\\", "/"))};
+import { layerEvents } from ${JSON.stringify(path.join(desktop, "src/interactive/layer-events.ts").replaceAll("\\", "/"))};
+import { widgetController } from ${JSON.stringify(path.join(desktop, "src/interactive/widget-definition.ts").replaceAll("\\", "/"))};
 const project=${JSON.stringify(project)};
+// This fixture forbids frames. Mount the real controller locally and deliver its
+// snapshot on the same MessagePort used for an installed card and its remounts.
+function Controller({id}) {
+  const SharedRuntime = React.useMemo(() => {
+    const events = layerEvents({ postMessage() {} });
+    const ports = new Set();
+    let snapshot;
+    const runtime = widgetController(events.useEvent, value => {
+      snapshot = JSON.stringify(value);
+      for (const port of ports) port.postMessage({snapshot});
+    })({${controller}});
+    return function Owner() {
+      React.useLayoutEffect(() => subscribeWidgetViews('fixture', id, port => {
+        ports.add(port);
+        if (snapshot) port.postMessage({snapshot});
+        port.onmessage = ({data:{emit}}) => {
+          if (!emit) return;
+          events.receive({layerEvent:{...emit,source:{layer:'Widget',surface:1}}});
+          port.postMessage({emitted:emit.id,accepted:1});
+        };
+        return () => {ports.delete(port);port.close()};
+      }), []);
+      return React.createElement(runtime);
+    };
+  }, [id]);
+  return <SharedRuntime/>;
+}
+for (const id of ['a','b','select']) createRoot(document.createElement('div')).render(<Controller id={id}/>);
 function state(id,width,placement='floating',height=160){return {scopeId:id,chats:[],folders:[],sections:[],messages:[],view:'home',activeChatId:null,speech:{messageId:null,status:'idle'},confirmations:[],widget:{instanceId:id,projectId:'clock',layout:{placement,width,height},palette:{'--bg-primary':'white','--text-primary':'black','--font-ui':'400 14px/1.5 sans-serif','--accent':'rgb(20, 50, 80)','--accent-contrast':'white','--text-muted':'rgb(60, 90, 120)','--border-input':'rgb(190, 200, 210)','--text-secondary':'rgb(30, 45, 70)'}}}}
 const a=state('a',120),b=state('b',320),select=state('select',120,'top',22);b.labels={};b.generation='reasoning';window.failures=[];
 const workspace = {
@@ -58,6 +91,10 @@ const workspace = {
     await new Promise(resolve => { window.finishAgent = resolve; });
     return {text:'completed',aborted:false};
   },
+};
+window.chatter = {
+  subscribe(cb){cb(b);return ()=>{}},
+  runAgent(params,onProgress){return workspace.onRequest({operation:'runAgent',params},{onProgress})},
 };
 function App(){const[key,setKey]=React.useState(0),[visible,setVisible]=React.useState(true),[height,setHeight]=React.useState(160),[fit,setFit]=React.useState(true);window.setFit=setFit;window.heights??=[];window.restart=()=>setKey(k=>k+1);window.setVisible=setVisible;return <><div data-id="a" style={{width:120,height}}><EmbeddedWidget key={key} scope="fixture" instanceId="a" fitContent={fit} onContentHeight={h=>{window.heights.push(h);setHeight(h)}} project={project} state={a} visible={visible} onFailure={e=>window.failures.push(e)}/></div><div data-id="b" style={{width:320,height:160}}><EmbeddedWidget scope="fixture" instanceId="b" bridge={workspace} project={project} state={b} visible onFailure={e=>window.failures.push(e)}/></div><div data-id="select" style={{width:120,height:22}}><EmbeddedWidget scope="fixture" instanceId="select" project={project} state={select} visible onFailure={e=>window.failures.push(e)}/></div><button id="outside" style={{position:"absolute",top:20,right:20}}>Outside</button></>};createRoot(document.getElementById('root')).render(<App/>);
 `,
@@ -134,7 +171,7 @@ process.on('uncaughtException',error=>{console.error(error);app.exit(1)});
 const deadline=setTimeout(()=>{console.error('test deadline');app.exit(1)},20000);
 app.whenReady().then(async()=>{
  const manager=new EmbeddedWidgets(new ThemeStorage(path.join(__dirname,'storage')),()=>({data:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQEBAKSc0gAAAABJRU5ErkJggg==','base64'),mimeType:'image/png'}));protocol.handle('chatter-widget',r=>manager.response(r.url));
- ipcMain.handle('prepare',(e,p)=>manager.prepare(e.sender,project,'widget-test-'+p.instanceId));ipcMain.handle('storage',(e,t,r)=>manager.storageRequest(e.sender,t,r));ipcMain.handle('release',(e,t)=>manager.release(e.sender,t));
+ ipcMain.handle('prepare',(e,p)=>manager.prepare(e.sender,project,'widget-test-'+p.instanceId,{scope:p.scope,instanceId:p.instanceId,projectId:'clock',name:'Clock'}));ipcMain.handle('storage',(e,t,r)=>manager.storageRequest(e.sender,t,r));ipcMain.handle('release',(e,t)=>manager.release(e.sender,t));
  const win=new BrowserWindow({show:false,webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,backgroundThrottling:false}});
  win.webContents.on('console-message',(_e,level,message)=>{if(level>=2)console.error('renderer:',message)});
  const js=source=>win.webContents.executeJavaScript(source),wait=async(source)=>{const end=Date.now()+10000;while(Date.now()<end){if(await js(source))return;await new Promise(r=>setTimeout(r,25));}throw Error('wait failed: '+source+' errors='+await js('JSON.stringify(window.failures)'))};
@@ -142,6 +179,7 @@ app.whenReady().then(async()=>{
  try{
  await win.loadFile(path.join(__dirname,'out/index.html'));
  await wait(q('a')+'?.querySelector("[data-counter]")?.textContent==="0" && '+q('b')+'?.querySelector("[data-counter]")?.textContent==="0"');
+ assert(await js(q('a')+'.textContent.includes("Readings")'), 'view renders the controller snapshot');
  await wait(q('a')+'.querySelector("[data-asset]").naturalWidth===1');
  await wait(q('b')+'.querySelector("[data-file]")?.textContent==="File"');
  await wait(q('b')+'.querySelectorAll(".chatter-sortable--grid [data-drag-handle]").length===2');

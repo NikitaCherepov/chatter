@@ -108,17 +108,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
   releasePickedAttachments: (id: string) => ipcRenderer.invoke('composer:release-picked-files', id),
   interactiveCreate: (input: InteractiveInput) => ipcRenderer.invoke('interactive-preview:create', input),
   customThemeTool: (payload:unknown)=>ipcRenderer.invoke('theme-tools:request',payload),
-  onDesktopWidgetReturn: (callback: (event: unknown) => void) => {
-    const listener = (_event: unknown, value: unknown) => callback(value);
-    ipcRenderer.on('widgets:desktop-return', listener);
-    return () => ipcRenderer.removeListener('widgets:desktop-return', listener);
-  },
   desktopWidgetBounds: (scope: string, id: string, change?: import('./native-widget-windows').NativeBounds) =>
     ipcRenderer.invoke('widgets:desktop-bounds', scope, id, change),
   desktopWidgetRects: (token: string, name: string, items: import('./widget-native-tools-types').DesktopWidgetRect[]) =>
     ipcRenderer.invoke('widgets:desktop-rects', token, name, items),
-  moveWidgetDrag: (name: string, rect: Electron.Rectangle, instanceId?: string) =>
-    ipcRenderer.send('widgets:drag-move', name, rect, instanceId),
   widgetDropTarget: (name: string, point: Electron.Point) => ipcRenderer.invoke('widgets:drop-target', name, point),
   chooseNativeWidgetPlacement: (id: string, labels: Record<string, string>) => ipcRenderer.invoke('widgets:native-placement', id, labels),
   reviewNativeWidgetUpdate: (id: string) => ipcRenderer.invoke('widgets:native-review-update', id),

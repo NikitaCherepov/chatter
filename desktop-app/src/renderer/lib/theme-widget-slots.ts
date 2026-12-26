@@ -2,7 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { useWidgets } from './widgets';
 import { openWidgetPreview } from './widget-preview';
-import { syncAppearance } from '../components/DetachedWindow';
+import { syncAppearance } from './sync-appearance';
 import type { PaneWidget } from '../components/WidgetPane';
 import { canUseWidgetAction, type ThemeWidgetAction, type ThemeWidgetInfo, type ThemeWidgetLibrary } from '../../main/appearance-shell-types';
 

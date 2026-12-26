@@ -1,5 +1,6 @@
 import * as React from 'react';
 import { layerEvents } from '../../interactive/layer-events';
+import { widgetCard } from '../../interactive/widget-definition';
 import type { ConnectWidgetView } from '../../main/embedded-widgets';
 
 type Attach = (port: MessagePort) => () => void;
@@ -83,6 +84,7 @@ export function widgetRuntimeView(key: string, token: string, fail: (error: unkn
     return () => { observers.delete(notify); };
   };
   const getShared = () => shared;
+  const useShared = () => React.useSyncExternalStore(subscribe, getShared);
   function setShared(value: unknown) {
     shared = value;
     for (const notify of observers) notify();
@@ -115,12 +117,31 @@ export function widgetRuntimeView(key: string, token: string, fail: (error: unkn
     };
   };
   const stop = window.electronAPI.openWidgetView?.(token, connect, fail) ?? localCard(key, connect);
+  const emit = (name: string, payload?: unknown) => disposed ? Promise.resolve(0) : events.emit(name, payload);
+  const controllerOnly = () => { throw Error('Use AI and tool hooks inside defineWidget.controller and send actions from the card'); };
+  const define = widgetCard(useShared, (name, payload) => shared === null ? Promise.resolve(0) : emit(name, payload));
   return {
+    // Mount the card and both readiness signals together, without a Suspense
+    // fallback delay on each handoff.
+    Content({ children }: React.PropsWithChildren) {
+      const available = React.useSyncExternalStore(subscribe, () => shared !== null);
+      return available ? children : null;
+    },
     api: {
+      useTool: controllerOnly,
+      useToolResource: controllerOnly,
+      useToolCatalog: controllerOnly,
+      useRuntimeAction: controllerOnly,
+      useRuntimeResource: controllerOnly,
+      useAgent: controllerOnly,
+      useDecision: controllerOnly,
+      useAgentSessions: controllerOnly,
+      useImageGenerator: controllerOnly,
       getShared,
-      useShared: () => React.useSyncExternalStore(subscribe, getShared),
+      useShared,
       useEvent: events.useEvent,
-      emit: (name: string, payload?: unknown) => disposed ? Promise.resolve(0) : events.emit(name, payload),
+      emit,
+      defineWidget: define,
     },
     setVisible(value: boolean) {
       if (value === visible) return;

@@ -238,6 +238,21 @@ try {
   assert.ok(fs.readFileSync(path.join(directory, 'docs/tool-surfaces.md'), 'utf8').includes('multiple:false'));
   for (const name of ['ToolDesktop.tsx', 'ToolFrame.tsx'])
     virtualFiles.set(path.join(virtualRoot, 'components', name), fs.readFileSync(path.join(directory, 'examples/tools', name), 'utf8'));
+  virtualFiles.set(path.join(virtualRoot, 'Widget.tsx'), `
+    import React from 'react';
+    import { defineWidget, WidgetSurface } from '@chatter/ui';
+    export default defineWidget({
+      controller() {
+        const [count, set] = React.useState(0);
+        return { count, increment: () => set(n => n + 1), setText: (text: string) => text.length };
+      },
+      view({count, increment, setText}) {
+        // @ts-expect-error actions preserve their argument types
+        setText(count);
+        const result: void = setText(count.toFixed());
+        return <WidgetSurface><button onClick={increment}>{count}</button></WidgetSurface>;
+      }
+    });`);
   const editorProgram = ts.createProgram([...virtualFiles.keys()], compilerOptions, compilerHost);
   assert.deepEqual(ts.getPreEmitDiagnostics(editorProgram).filter((item: any) => item.category === ts.DiagnosticCategory.Error)
     .map((item: any) => ts.flattenDiagnosticMessageText(item.messageText, '\n')), [], 'generated @chatter/ui declarations type-check with the real React API');

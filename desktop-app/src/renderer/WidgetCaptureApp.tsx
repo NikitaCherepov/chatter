@@ -1,7 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { widgetEffectProfile, overlayOnly } from '../main/widget-effects';
-import { NativeEffectLayer } from './components/NativeEffectLayer';
-import { EmbeddedWidget } from './components/EmbeddedWidget';
+import { overlayOnly } from '../main/widget-effects';
+import { WidgetPreviewContent } from './components/WidgetPreviewContent';
 import type { WidgetCaptureState } from '../main/widget-capture';
 import type { ThemeRequestContext } from '../main/theme-ai-types';
 import type { WidgetWorkspace } from './lib/widget-workspace';
@@ -34,9 +33,8 @@ export function WidgetCaptureApp() {
     },
   }), [state]);
   const profile = useMemo(() => capture?.profile, [capture?.version]);
-  const effect = profile && widgetEffectProfile(profile);
   const card = profile && !overlayOnly(profile);
-  const ready = (!card || cardReady) && (!effect || effectReady);
+  const ready = (!card || cardReady) && effectReady;
   const sequence = useRef(0);
   sequence.current = capture?.sequence ?? 0;
   const widget = useMemo(() => capture && ({
@@ -69,11 +67,7 @@ export function WidgetCaptureApp() {
     })();
     return () => { live = false; };
   }, [capture?.sequence, ready]);
-  return capture && state && profile?.shell && widget ? <>
-    {card && <EmbeddedWidget scope={capture.scope} instanceId={state.widget!.instanceId}
-      project={profile.shell} state={state} bridge={bridge} visible fillShape onReady={() => setCardReady(true)}
-      onFailure={widget.onFailure} />}
-    {effect && <NativeEffectLayer widget={widget} overlay="WindowOverlay"
-      profile={effect} mode={state.dark ? 'dark' : 'light'} />}
-  </> : null;
+  return capture && state && profile?.shell && widget ? <WidgetPreviewContent
+    widget={widget} profile={profile} scope={capture.scope} instanceId={state.widget!.instanceId}
+    state={state} bridge={bridge} onReady={() => setCardReady(true)} onFailure={widget.onFailure} /> : null;
 }

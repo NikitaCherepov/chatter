@@ -1,3 +1,4 @@
+import { useAgent, useAgentSessions, useDecision, useImageGenerator } from './ai-sdk';
 import type { WindowCommand } from '../main/effect-window-command';
 import { useActivity, useSdkCapabilities, useSpeechLevel } from './chat-sdk';
 import { useThemeStorage } from './theme-storage-sdk';
@@ -7,8 +8,9 @@ import { useClock, useTool, useToolResource, useToolCatalog } from './runtime-sd
 import type { ThemeStorageRequest } from '../main/theme-storage-types';
 import type { RuntimeResourceEvent, RuntimeServiceContext } from '../main/runtime-services-types';
 
-const sdk = { useActivity, useSdkCapabilities, useSpeechLevel, useThemeStorage,
-  useTool, useToolResource, useToolCatalog, useClock, useThemeTools, useChannel, channels };
+const sdk = { useAgent, useAgentSessions, useDecision, useImageGenerator, useActivity, useSdkCapabilities, useSpeechLevel, useThemeStorage,
+  useTool, useToolResource, useRuntimeAction: useTool, useRuntimeResource: useToolResource,
+  useToolCatalog, useClock, useThemeTools, useChannel, channels };
 
 // Only the applied Runtime has a live port. The other layers can use these same
 // imports and render fallback values, including in an offline preview.
@@ -48,8 +50,23 @@ export function effectSdk(port: MessagePort, enabled: boolean, visible: boolean)
     if (error) job?.reject(Error(error));
     else job?.resolve(result);
   }
+  const progress = new Map<string, (event: unknown) => void>();
+  const ai = (operation: string) => (params: object, listener?: (event: unknown) => void, key?: string) => {
+    const id = key ?? 'ai-' + ++sequence;
+    if (pending.has(id)) return Promise.reject(Error('ai_busy'));
+    if (listener) progress.set(id, listener);
+    return request(id, { method: 'ai', operation, params }).finally(() => progress.delete(id));
+  };
   let channelListener: ((msg: unknown) => void) | undefined;
   Object.assign(window, { chatter: {
+    runAgent: ai('runAgent'), generateImage: ai('generateImage'),
+    runDecision: ai('runDecision'), agentSession: ai('agentSession'),
+    cancelAiRequest(id: string) {
+      if (!pending.has(id)) return false;
+      send('cancel', id);
+      finish({ requestId: id, error: 'ai_canceled' });
+      return true;
+    },
     sendChannel: (message: unknown) => port.postMessage({ channelMessage: message }),
     listenChannel: (fn: (msg: unknown) => void) => { channelListener = fn; },
     subscribe: state.subscribe,
@@ -82,6 +99,7 @@ export function effectSdk(port: MessagePort, enabled: boolean, visible: boolean)
         break;
       case 'level': sample = value; levels.notify(); break;
       case 'resources': resources.notify(value); break;
+      case 'progress': progress.get(value.requestId)?.(value.event); break;
       case 'result': finish(value); break;
       case 'visible':
         visible = value;

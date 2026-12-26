@@ -1,18 +1,45 @@
+import type { WidgetInstance, WidgetSnapshot } from './widgets';
 import type { AppearanceProfile } from './appearance-schema';
 import { EFFECT_ENTRY, isEffectModule } from './appearance-project';
+
+// Runtime only. The main process inspects the entry before sending a snapshot or preview.
+export type WidgetProfile = AppearanceProfile & { definedWidget?: { view: [number, number] } };
 
 export function overlayOnly(profile: AppearanceProfile) {
   return profile.shell?.entry === EFFECT_ENTRY;
 }
 
+// Layout commands change neither the reviewed code nor the catalog. Resolve
+// persisted rows against the same profiles as a full load, in their saved order.
+export function withWidgetLayout(snapshot: Omit<WidgetSnapshot, 'instances'>, rows: WidgetInstance[]): WidgetSnapshot {
+  const profiles = new Map(snapshot.profiles.map(profile => [profile.id, profile]));
+  const instances = rows.flatMap(row => {
+    const profile = profiles.get(row.projectId);
+    if (!profile) return [];
+    return [{ ...row, name: profile.name,
+      ...(overlayOnly(profile) && { overlayOnly: true, placement: 'floating' as const }) }];
+  });
+  return { ...snapshot, instances };
+}
+
 // Runtime projection only. The project still has a single manifest and source archive.
 const projections = new WeakMap<AppearanceProfile, AppearanceProfile>();
-export function widgetEffectProfile(profile: AppearanceProfile) {
+export function widgetEffectProfile(profile: WidgetProfile) {
   const shell = profile.shell;
-  if (shell?.language !== 'tsx' || !(EFFECT_ENTRY in shell.files)) return;
+  if (shell?.language !== 'tsx' || (!profile.definedWidget && !overlayOnly(profile))) return;
   const cached = projections.get(profile);
   if (cached) return cached;
-  const { [EFFECT_ENTRY]: effectSource, ...files } = shell.files;
+  // The card stays the default export of the original project. Only the controller
+  // is an entry in the isolated runtime, never the default foreground layer.
+  const { [EFFECT_ENTRY]: effectSource = `export { default as SharedRuntime } from './${shell.entry}'`, ...files } = shell.files;
+  if (profile.definedWidget) {
+    // Let the TS loader drop imports used only by the view, including components
+    // with DOM initialization. Keep line numbers for controller diagnostics.
+    const [start, end] = profile.definedWidget.view;
+    const source = files[shell.entry];
+    const lines = source.slice(start, end).replace(/[^\n]/g, '');
+    files[shell.entry] = source.slice(0, start) + lines + 'view(){}' + source.slice(end);
+  }
   const projected: AppearanceProfile = {
     ...profile, id: 'widget:' + profile.id, effectSource,
     effectFiles: Object.fromEntries(Object.entries(files).filter(([file]) => isEffectModule(file))),

@@ -160,3 +160,20 @@ test('authorization checks scope, visibility, arguments and workspace chat actio
   await Promise.resolve();
   assert.equal(events.length, 4);
 });
+
+test('a controller can finish work between views but cannot start hidden or survive disposal', async () => {
+  const { owner, bridge, events, jobs } = fixture('active');
+  Object.assign(owner, { retainOperations: true });
+  bridge.send(requestChannel, request('active'));
+  owner.visible = false;
+  bridge.refresh();
+  bridge.send(requestChannel, request('active', 'hidden'));
+  assert.equal(jobs.length, 1);
+  jobs[0].deferred.resolve('complete');
+  await Promise.resolve();
+  assert.equal(events.at(-1)?.value.result, 'complete');
+  owner.visible = true;
+  bridge.send(requestChannel, request('active', 'last'));
+  bridge.dispose();
+  assert.equal(jobs[1].context.signal.aborted, true);
+});

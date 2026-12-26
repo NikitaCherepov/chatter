@@ -75,7 +75,7 @@ function useRuntimeCall<T = unknown>(operation: RuntimeOperation, identity: stri
       }));
       const ownsRequest = () => active.current === request && owner.current === token && mounted.current;
       try {
-        const data = (await (window as any).chatter.callService(operation, params, id, requestedScope)) as T;
+        const data = (await (window as any).chatter.callService(operation, params, id, widget ? context : requestedScope)) as T;
         if (!ownsRequest()) return { ok: false as const, error: 'runtime_canceled' };
         setState({ token, running: false, data, error: null });
         return { ok: true as const, value: data };
@@ -89,7 +89,7 @@ function useRuntimeCall<T = unknown>(operation: RuntimeOperation, identity: stri
         if (active.current === request) active.current = null;
       }
     },
-    [operation, scope, token, requestedScope, stop],
+    [operation, scope, token, widget, context, requestedScope, stop],
   );
 
   const current = state.token === token;

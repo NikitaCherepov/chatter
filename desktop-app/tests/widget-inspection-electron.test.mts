@@ -21,32 +21,17 @@ const fixture = { name: 'widget-inspection-fixture', enforce: 'pre', transform(_
 }); } };
 const server = await createServer({ ...config.config, configFile: false, root: path.join(repo, 'src/renderer'),
   cacheDir: path.join(directory, 'vite-cache'),
-  plugins: [fixture, ...config.config.plugins], server: { host: '127.0.0.1', port: 0, fs: { allow: [repo, directory] } } });
+  plugins: [fixture, ...config.config.plugins], server: { host: '127.0.0.1', port: 0, hmr: false, fs: { allow: [repo, directory] } } });
 try {
   await server.listen();
   const { port } = server.httpServer.address();
-  fs.writeFileSync(path.join(directory, 'preload.cjs'), `
-    const {contextBridge,ipcRenderer}=require('electron');
-    const on=(channel,fn)=>{const f=(_e,value)=>fn(value);ipcRenderer.on(channel,f);return()=>ipcRenderer.removeListener(channel,f)};
-    contextBridge.exposeInMainWorld('electronAPI',{
-      rendererRecoveryState:()=>Promise.resolve({safeMode:false,reason:null,recoveredAt:null}),
-      onWidgetPreviewOpen:fn=>on('widgets:preview-open',fn),
-      onDesktopWidgetReturn:fn=>on('widgets:desktop-return',fn),
-      onThemeWidgetSlot:fn=>on('widgets:theme-slot',fn),
-      onAppearanceAction:fn=>on('interactive-preview:appearance-action',fn),
-      platform:'win32',localWidgets:p=>ipcRenderer.invoke('widgets:manage',p),
-      prepareEmbeddedWidget:p=>ipcRenderer.invoke('widgets:prepare-dom',p),
-      embeddedWidgetStorage:(t,p)=>ipcRenderer.invoke('widgets:dom-storage',t,p),
-      releaseEmbeddedWidget:t=>ipcRenderer.invoke('widgets:release-dom',t),
-      cancelWidgetCapture:id=>ipcRenderer.invoke('widgets:capture-cancel',id),
-      widgetCaptureReply:p=>ipcRenderer.invoke('widgets:capture-reply',p),
-      onWidgetCaptureWorkspace:fn=>on('widgets:capture-workspace',fn),
-      onWidgetsChanged:fn=>on('widgets:changed',fn),onEmbeddedWidgetStorage:fn=>on('widgets:storage-changed',fn),
-      onEmbeddedWidgetVisibility:fn=>on('widgets:visibility',fn),
-    });
-  `);
   fs.writeFileSync(path.join(directory, 'main.cjs'), `
-    const {app,BrowserWindow,ipcMain,protocol,nativeImage}=require('electron');
+    const {app,BrowserWindow,ipcMain,protocol,nativeImage,MessageChannelMain}=require('electron');
+    const {randomUUID}=require('node:crypto');
+    process.on('uncaughtException',error=>{console.error(error);app.exit(1)});
+    app.on('web-contents-created',(_e,c)=>c.on('console-message',({level,message})=>{
+      if(level==='error')console.error(c.id,message);
+    }));
     const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
     const repo=${JSON.stringify(repo)},req=require('node:module').createRequire(repo+'/package.json');req('tsx/cjs');
     const ts=req('typescript'),{WidgetStore,widgetStorageId}=req(repo+'/src/main/widgets.ts');
@@ -57,10 +42,14 @@ try {
     app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
     app.setPath('userData',path.join(__dirname,'profile'));
     const {INTERACTIVE_SCHEME}=req(repo+'/dist/main/interactive-document.js');
-    protocol.registerSchemesAsPrivileged([EMBEDDED_WIDGET_SCHEME, INTERACTIVE_SCHEME].map(scheme=>({scheme,privileges:{secure:true,standard:true,corsEnabled:true,supportFetchAPI:true}})));
+    const {EFFECT_SCHEME,effectDocument}=req(repo+'/dist/main/native-effect-frame.js');
+    const {compileEffect}=req(repo+'/src/main/native-effect-frame.ts');
+    protocol.registerSchemesAsPrivileged([EMBEDDED_WIDGET_SCHEME, INTERACTIVE_SCHEME, EFFECT_SCHEME].map(scheme=>({scheme,privileges:{secure:true,standard:true,corsEnabled:true,supportFetchAPI:true}})));
     const store=new WidgetStore(__dirname+'/projects',__dirname+'/state'),themeStorage=new ThemeStorage(__dirname+'/storage');
     const embeddedWidgets=new EmbeddedWidgets(themeStorage,()=>null);
-    const {WidgetCaptures,widgetCaptureWindowOptions}=req(repo+'/src/main/widget-capture.ts');
+    // The effect frame reads its isolated SDK bundle relative to dist/main.
+    const {WidgetCaptures,widgetCaptureWindowOptions}=req(repo+'/dist/main/widget-capture.js');
+    fs.writeFileSync(path.join(__dirname,'preload.cjs'),ts.transpileModule(fs.readFileSync(repo+'/src/main/preload.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText);
     fs.writeFileSync(path.join(__dirname,'capture-preload.cjs'),ts.transpileModule(fs.readFileSync(repo+'/src/main/widget-capture-preload.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText);
     const captureWindows=[];let productionEntry=false;
     const widgetCaptures=new WidgetCaptures({embedded:embeddedWidgets,storage:themeStorage,store:()=>store,
@@ -68,11 +57,18 @@ try {
       load:w=>productionEntry?w.loadFile(path.join(repo,'dist/renderer/index.html'),{query:{widgetCapture:'1'}}):w.loadURL('http://127.0.0.1:${port}/qa.html?widgetCapture=1'),
     });
     const file=__dirname+'/projects/.drafts/clock/App.tsx';
-    const source=label=>"import React from 'react';import {useWidget,useThemeStorage,useToolResource} from '@chatter/ui';export default function App(){const [vp,setVp]=React.useState(window.innerHeight);React.useEffect(()=>{const resized=()=>setVp(window.innerHeight);window.addEventListener('resize',resized);return()=>window.removeEventListener('resize',resized)},[]);const [local,setLocal]=React.useState(0);const [n,,meta]=useThemeStorage('counter',7);const r=useToolResource('get_smart_devices',{}, {enabled:!!useWidget()?.instanceId?.startsWith('capture-')});const l=useWidget()?.layout??{width:0,height:0};return <section style={{position:'relative',width:'100%',height:'100%',minWidth:0,minHeight:0,overflow:'hidden',background:'var(--bg-secondary)'}}><b>"+label+"</b><button onClick={()=>setLocal(local+1)}>{local}</button><span data-counter>{meta.ready?n:'loading'}</span><span data-resource>{r.data?.sample}</span><span data-viewport>{vp}</span><span data-size>{l.width}x{l.height}</span>{[['left','top','#00ffff'],['right','top','#ff00ff'],['left','bottom','#ffff00'],['right','bottom','#00ff00']].map(([x,y,c])=><i key={c} style={{position:'absolute',[x]:0,[y]:0,width:12,height:12,background:c}}/>)}</section>}";
+    const source=label=>"import React from 'react';import {defineWidget,useWidget,useThemeStorage,useToolResource} from '@chatter/ui';export default defineWidget({controller(){const r=useToolResource('get_smart_devices',{}, {scope:'account'});const [count,set]=React.useState(0);const [n,,meta]=useThemeStorage('counter',7);return {count,sample:r.data?.sample,stored:meta.ready?n:'loading',increment(){set(x=>x+1)}}},view({count,stored,increment,sample}){const [local,setLocal]=React.useState(0);const [vp,setVp]=React.useState(window.innerHeight);React.useEffect(()=>{const resized=()=>setVp(window.innerHeight);window.addEventListener('resize',resized);return()=>window.removeEventListener('resize',resized)},[]);const l=useWidget()?.layout??{width:0,height:0};return <section style={{position:'relative',width:'100%',height:'100%',minWidth:0,minHeight:0,overflow:'hidden',background:'var(--bg-secondary)'}}><b>"+label+"</b><button data-local={local} onClick={()=>{setLocal(local+1);increment()}}>{count}</button><span data-counter>{stored}</span><span data-resource>{sample}</span><span data-viewport>{vp}</span><span data-size>{l.width}x{l.height}</span>{[['left','top','#00ffff'],['right','top','#ff00ff'],['left','bottom','#ffff00'],['right','bottom','#00ff00']].map(([x,y,c])=><i key={c} style={{position:'absolute',[x]:0,[y]:0,width:12,height:12,background:c}}/>)}</section>}})";
     fs.writeFileSync(file,source('Installed'));
     const delay=ms=>new Promise(r=>setTimeout(r,ms));
     async function run(){
       await app.whenReady();protocol.handle(EMBEDDED_WIDGET_SCHEME,r=>embeddedWidgets.response(r.url));
+      protocol.handle(EFFECT_SCHEME,r=>effectDocument(r.url));
+      ipcMain.on('get-app-version',event=>{event.returnValue=app.getVersion()});
+      ipcMain.handle('renderer:recovery-state',()=>({safeMode:false,reason:null,recoveredAt:null}));
+      ipcMain.handle('themes:manage',(_event,payload)=>{
+        assert.equal(payload.action,'compile-effect');
+        return compileEffect(payload.source,payload.files,payload.widget);
+      });
       const win=new BrowserWindow({width:1100,height:850,show:false,webPreferences:{preload:path.join(__dirname,'preload.cjs'),sandbox:true,contextIsolation:true,backgroundThrottling:false}});
       fs.writeFileSync(path.join(__dirname,'native-preload.cjs'),ts.transpileModule(fs.readFileSync(repo+'/src/main/native-widget-preload.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText);
       const {NativeWidgetWindows}=req(repo+'/src/main/native-widget-windows.ts');let nativeWindow;
@@ -84,7 +80,10 @@ try {
       let testScope,nativeMenu;
       const {AppearancePackages}=req(repo+'/src/main/appearance-packages.ts');
       const appearancePackages=new AppearancePackages(__dirname+'/packages', __dirname+'/runtime');
-      const dependencies={widgetEffectProfile:req(repo+'/src/main/widget-effects.ts').widgetEffectProfile,
+      const dependencies={MessageChannelMain,randomUUID,assertNativeWidgetSender:()=>{},widgetEffectProfile:req(repo+'/src/main/widget-effects.ts').widgetEffectProfile,
+        widgetBuildError:req(repo+'/src/main/embedded-widgets.ts').widgetBuildError,
+        widgetCardError:req(repo+'/src/main/embedded-widgets.ts').widgetCardError,
+        runtimeWidgetProfile:req(repo+'/src/main/embedded-widgets.ts').runtimeWidgetProfile,
         compileEffect:req(repo+'/src/main/native-effect-frame.ts').compileEffect,appearancePackages,Menu:{buildFromTemplate:items=>({popup:()=>{nativeMenu=items}})},WIDGET_SHAPES:req(repo+'/src/main/widget-shape.ts').WIDGET_SHAPES,widgetPlacementOptions:req(repo+'/src/main/widget-placements.ts').widgetPlacementOptions,BrowserWindow,mainWindow:win,showMainWindow:()=>{},assertNativeWidgetSender:()=>{},widgetCaptures,isTrustedRendererUrl:()=>true,ipcMain,assertTrustedIpcSender:()=>{},assertWidgetRuntimeSender:()=>{},widgetStore:()=>store,nativeWidgetScope:null,
         refreshNativeWidgetWindows:currentStore=>{if(testScope)nativeWidgets.sync(testScope,currentStore.load(testScope))},nativeWidgets,themeStorage,ThemeStorage,app,fs,path,widgetStorageId,embeddedWidgets};
       // Run the production preview preparation/storage and manage handlers.
@@ -94,7 +93,8 @@ try {
       const c=main.indexOf('function assertWidgetCaptureSender');
       const captureHandlers=main.slice(c,main.indexOf('const nativeWidgetLayout',c));
       const setNativeScope=new Function(...Object.keys(dependencies),ts.transpileModule(handlers+'\\n'+captureHandlers,{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText+';return value=>{nativeWidgetScope=value}')(...Object.values(dependencies));
-      const menuTarget = main.slice(main.indexOf("function widgetMenuTarget("), main.indexOf("ipcMain.handle('widgets:native-state'"));
+      const menuStart = main.indexOf("function widgetMenuTarget(");
+      const menuTarget = main.slice(menuStart, main.indexOf('\\n}',menuStart)+2);
       const reviewStart=main.indexOf("ipcMain.handle('widgets:native-review-update'");
       const review=main.slice(reviewStart,main.indexOf('\\n});',reviewStart)+4);
       new Function(...Object.keys(dependencies),ts.transpileModule(menuTarget+review,{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText)(...Object.values(dependencies));
@@ -127,6 +127,7 @@ try {
       win.webContents.send('widgets:changed');
 
       await see('window.qa.open()');await until('!!document.querySelector("dialog")');
+      await until('document.querySelector("dialog [data-embedded-widget]")?.shadowRoot?.querySelector("[data-counter]")?.textContent==="9"');
       const sample=(image,x,y)=>{const b=image.toBitmap();const i=(y*image.getSize().width+x)*4;return [...b.subarray(i,i+3)]};
       let captures;
       for(const zoom of [.8,1,1.25,1.5]){
@@ -172,9 +173,23 @@ try {
       store.manage(scope,{action:'layout',id:external.id,patch:{placement:'desktop'}});
       themeStorage.request(store.storageId(scope,external.id),{operation:'set',key:'counter',value:9});
       nativeWidgets.sync(scope,store.load(scope));
+      assert.equal(nativeWindow,undefined,'desktop shares a projection and never creates a native card window');
+      store.manage(scope,{action:'layout',id:external.id,patch:{placement:'taskbar'}});
+      nativeWidgets.sync(scope,store.load(scope));
+      // Direct store updates bypass the workspace mutation cache. Refresh it
+      // so the host mounts the new instance's SharedRuntime.
+      win.webContents.send('widgets:changed');
+      await until('[...document.querySelectorAll("[data-widget-effect]")].some(node=>node.dataset.widgetEffect==='+JSON.stringify(external.id)+')');
       const nativeSee=code=>nativeWindow.webContents.executeJavaScript(code);
       for(let i=0;i<100;i++){if(await nativeSee('!!document.querySelector("[data-widget-update-button]")'))break;await delay(50);}
       assert(await nativeSee('!!document.querySelector("[data-widget-update-button]")'),'native update button is present');
+      const nativeCard='document.querySelector("[data-embedded-widget]")?.shadowRoot';
+      for(let i=0;i<100&&!await nativeSee(nativeCard+'?.querySelector("button") != null');i++)await delay(50);
+      assert.equal(await nativeSee(nativeCard+'?.querySelector("button")?.textContent'),'0','native card received controller snapshot');
+      await nativeSee(nativeCard+'.querySelector("button").click()');
+      for(let i=0;i<100&&!await nativeSee(nativeCard+'.querySelector("button").textContent==="1"');i++)await delay(50);
+      assert.equal(await nativeSee(nativeCard+'.querySelector("button").textContent'),'1','native action reached the workspace controller');
+      console.log('PASS native widget: initial SharedRuntime snapshot and action roundtrip through the workspace');
       assert(nativeWidgets.state(nativeWindow.webContents).projects.find(p=>p.id==='clock').pending);
       await nativeSee('document.querySelector("[data-widget-update-button]").click()');
       await until('!!document.querySelector("dialog")');
@@ -214,7 +229,7 @@ try {
       await see('window.qa.abort.abort()');
       assert.match(await see('window.qa.pending'),/widget_capture_cancelled/);
       assert.equal(await see('!!document.querySelector("dialog")'),false,'capture never opens a modal');
-      fs.writeFileSync(file,"export default function App(){throw Error('capture runtime failure')}");
+      fs.writeFileSync(file,"import {defineWidget} from '@chatter/ui';export default defineWidget({controller(){return {}},view(){throw Error('capture runtime failure')}})");
       assert.match(await see('window.qa.capture("full").then(()=>"bad",e=>e.message)'),/capture runtime failure/);
       assert(captureWindows.every(w=>w.isDestroyed()));
       const {readLocalImage}=req(repo+'/src/main/local-image.ts');
@@ -238,7 +253,9 @@ try {
     const child = spawn(require('electron'), [path.join(directory, 'main.cjs')], { windowsHide: true, env: { ...process.env, ELECTRON_RUN_AS_NODE: undefined } });
     let log = '';
     child.stdout.on('data', data => { log += data; }); child.stderr.on('data', data => { log += data; });
-    const timeout = setTimeout(() => { child.kill(); }, 55000);
+    // Include a cold Vite dependency scan and Chromium startup. Individual
+    // renderer assertions retain their shorter deadlines.
+    const timeout = setTimeout(() => { child.kill(); }, 120000);
     child.once('error', reject); child.once('close', code => { clearTimeout(timeout); resolve({ code, log }); });
   });
   assert.equal(result.code, 0, result.log); console.log(result.log.split('\n').filter(line => line.startsWith('PASS')).join('\n'));

@@ -45,6 +45,9 @@ export async function compileEffect(source: string, files?: Record<string, strin
         builder.onResolve({ filter: /.*/ }, ({ path, kind, importer }) => {
           if (kind === 'entry-point') return { path: project.entry, namespace: 'effect' };
           if (kind === 'import-statement' && isLocalAppearanceImport(path)) {
+            // A shared widget entry imports styles for its card. The DOM compiler
+            // validates and scopes them, and the isolated controller has no UI.
+            if (widget && path.endsWith('.css')) return { path, namespace: 'card-style' };
             try { return { path: resolveAppearanceImport(project, importer, path), namespace: 'effect' }; }
             catch (error) { return { errors: [{ text: (error as Error).message }] }; }
           }
@@ -53,6 +56,7 @@ export async function compileEffect(source: string, files?: Record<string, strin
           if (path !== '@chatter/ui' && path !== 'react') libraries.add(path);
           return { path, namespace: 'builtin' };
         });
+        builder.onLoad({ filter: /.*/, namespace: 'card-style' }, () => ({ contents: '', loader: 'empty' }));
         builder.onLoad({ filter: /.*/, namespace: 'effect' }, ({ path }) => ({
           contents: project.files[path],
           loader: path.split('.').pop() as 'ts' | 'tsx' | 'js' | 'jsx' | 'json',

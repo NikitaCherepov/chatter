@@ -76,7 +76,7 @@ export function widgetFont(): string {
   return `${style.fontWeight} ${style.fontSize}/${style.lineHeight} ${style.fontFamily}`;
 }
 
-export function widgetPalette() {
+export function widgetPalette(): Record<string, string> {
   const css = getComputedStyle(document.documentElement);
   const names = ['--bg-primary', '--bg-secondary', '--bg-input', '--bg-modal-hover', '--text-primary', '--text-secondary', '--text-muted', '--border-light', '--border-input', '--border-medium', '--accent', '--accent-icon', '--accent-contrast', '--appearance-radius', '--appearance-ui-scale', '--appearance-density'];
   return { ...Object.fromEntries(names.map(key => [key, css.getPropertyValue(key)])), '--font-ui': widgetFont() };

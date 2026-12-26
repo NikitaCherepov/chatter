@@ -11,34 +11,30 @@ import s from '../NativeWidgetApp.module.scss';
 
 // Desktop, taskbar and tray expose the same read-only speech state, without
 // sharing the active conversation or workspace commands with the widget.
-export function WindowWidgetContent({ instance, profile, scope, speech, speechSource, bounds }: {
+export function WindowWidgetContent({ instance, profile, scope, speech, speechSource }: {
   instance: WidgetInstance;
   profile: WidgetSnapshot['profiles'][number];
   scope: string;
   speech: Omit<NativeWidgetSpeechContext, 'level'> | null;
   speechSource?: WidgetSpeechSource;
-  bounds?: Pick<WidgetInstance, 'width' | 'height'>;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const [measured, setSize] = useState({ width: instance.width, height: instance.height });
-  // Desktop portals can move between documents. Their layout already knows
-  // the exact dimensions, even when the source document is hidden.
-  const width = bounds?.width ?? measured.width, height = bounds?.height ?? measured.height;
-  const size = useMemo(() => ({ width, height }), [width, height]);
-  const measure = !bounds;
+  const [size, setSize] = useState({ width: instance.width, height: instance.height });
   const [palette, setPalette] = useState(widgetPalette);
   const [failure, setFailure] = useState('');
   const { t } = useTranslation();
   useLayoutEffect(() => {
     const node = ref.current;
-    if (!node || !measure) return;
-    const observer = new ResizeObserver(([entry]) => {
-      const { width, height } = entry.contentRect;
+    if (!node) return;
+    const update = () => {
+      const { clientWidth: width, clientHeight: height } = node;
       setSize(previous => previous.width === width && previous.height === height ? previous : { width, height });
-    });
+    };
+    update();
+    const observer = new ResizeObserver(update);
     observer.observe(node);
     return () => observer.disconnect();
-  }, [measure]);
+  }, []);
   useEffect(() => {
     const read = () => setPalette(widgetPalette());
     window.addEventListener(THEME_CHANGE_EVENT, read);

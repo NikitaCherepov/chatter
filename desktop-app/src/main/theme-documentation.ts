@@ -228,6 +228,7 @@ Keep host subscriptions and side effects in one persistent component. Skip hooks
 - useActivity() returns {generation, generating, streaming, speech, voice, call, muted}. Generation progresses through idle, waiting, optional reasoning and content. generating tracks the pending response, streaming means answer text has started. Speech is idle/loading/playing/paused for message playback. Voice input is idle/requesting/recording/transcribing. Voice call is idle/connecting/listening/transcribing/thinking/speaking/muted. No transcripts are needed.
 - useSpeechLevel() reads post-volume playback level 0..1 or null when inactive or unavailable. It measures message playback, not microphone audio. Subscribe only where the level is used.
 - useThemeStorage(key, initial) returns [value, setValue, meta]. Keep infrequent device-local JSON preferences here. Check meta.ready and meta.error. See docs/storage.md.
+- useAgent(), useAgentSessions(), useImageGenerator() and useDecision() belong in the controller. Requests stay with the instance across display and layout changes.
 - useClock(intervalMs) pauses while hidden. useThemeTools registers tools the bot can call. useTool, useToolCatalog and useToolResource request built-in Chatter tools. See docs/runtime-tools.md for argument schemas, result handling, cancellation and approvals.
 
 ## Native effects
@@ -389,7 +390,7 @@ WorldView projects a screen rectangle into a WindowOverlay or DesktopOverlay. Ex
 
 ## Public objects across themes and widgets
 
-Use effects.tsx in an ordinary theme or a widget. Export SharedRuntime for a single controller. DesktopOverlay also enables shared mode, and widget effects always use it. A theme with Runtime alone keeps its own window scene. Only controllers have world, useWorld, getWorld, useWorldObject and publish. Import these from @chatter/ui inside the effects project.
+Use effects.tsx in an ordinary theme or as the entry of a standalone effect widget. For cards use defineWidget in App.tsx (see WIDGETS.md). Export SharedRuntime for a single controller. DesktopOverlay also enables shared mode, and widget effects always use it. A theme with Runtime alone keeps its own window scene. Only controllers have world, useWorld, getWorld, useWorldObject and publish. Import these from @chatter/ui inside the effects project.
 
 The editor declarations in chatter-ui.d.ts cover both kinds of drafts.
 
@@ -411,7 +412,7 @@ The editor declarations in chatter-ui.d.ts cover both kinds of drafts.
 - world.query() includes UI anchors, public objects and windows (kind 'window', original kind in windowKind). Optional filters combine kind, visible, collidable, excludeSelf, properties (exact top-level values) and near (distance to rect). excludeSelf skips objects from this controller. getWorld() includes objects. world.windows() keeps its original window entries.
 - world.attach(anchor, {x,y}) uses fractions of the current rect, defaulting to its center. The returned binding's current is a point or null when absent or hidden. An object with the same objectId and opaque owner reattaches even after removal. A restarted controller gets a new owner.
 
-For a widget with both App.tsx and effects.tsx, keep the card in App.tsx. Import useShared, getShared, useEvent and emit from @chatter/ui there. Call emit('feed') from a button, handle useEvent('feed', handler) in SharedRuntime and publish({hungry:false}) there. Read useShared<{hungry:boolean}>() in the card, initially null. Card events go to the controller without a target argument. Events and snapshots stay within this widget instance and its layers. Use channels for messages between projects. A visible desktop card keeps its controller's animation and channels running even if the main window is hidden. It does not grant desktop overlay or window access.
+A widget card has one entry, App.tsx. Import defineWidget from @chatter/ui and export default defineWidget({ controller, view }). The controller returns data and actions for the view. See WIDGETS.md for examples. A standalone widget effect uses effects.tsx as its entry without a card. Use channels for messages between projects. A visible desktop card keeps its controller's animation and channels running even if the main window is hidden. It does not grant desktop overlay or window access.
 
 ## Controlling an external window on Windows
 

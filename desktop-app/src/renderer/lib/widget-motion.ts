@@ -88,6 +88,14 @@ export function createWidgetMotion(
   }
 
   return {
+    // Shift both ends of a running spring so the cursor never cancels a dock transition.
+    follow(left: number, top: number) {
+      const x = left + target.width / 2, y = top + target.height / 2;
+      current.x += x - target.x;
+      current.y += y - target.y;
+      target = { ...target, x, y };
+      paint();
+    },
     move(
       nextBase: WidgetBounds,
       nextTarget: WidgetBounds,

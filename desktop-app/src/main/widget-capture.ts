@@ -56,7 +56,7 @@ export class WidgetCaptures {
     const job = this.job(contents);
     if (payload?.scope !== job.state.scope || payload?.instanceId !== job.state.state.widget?.instanceId) throw Error('widget_capture_unavailable');
     const prepared = await this.options.embedded.prepareAsync(contents, job.state.profile.shell!, job.storageId, undefined, job.storage);
-    if (widgetEffectProfile(job.state.profile)) prepared.viewKey = JSON.stringify([job.state.scope, 'preview-' + job.id]);
+    prepared.viewKey = JSON.stringify([job.state.scope, 'preview-' + job.id]);
     return prepared;
   }
   ready(contents: WebContents, sequence: number, error?: string) {

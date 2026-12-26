@@ -1476,7 +1476,15 @@ declare global {interface Window {chatter:ThemeAPI}}
 
 const appearanceUIDeclarations = `declare module '*.css';
 declare module '@chatter/ui' {
-  /** Shared snapshots and layer events in effects.tsx and its companion widget card. */
+  /** One controller per installed widget instance. Top-level methods are asynchronous, one-way actions. */
+  export type WidgetViewProps<T> = {
+    [K in keyof T]: T[K] extends (...args: infer A) => unknown ? (...args: A) => void : T[K]
+  };
+  export function defineWidget<T extends object>(definition: {
+    controller(): T;
+    view(props: WidgetViewProps<T>): import('react').ReactNode;
+  }): () => import('react').ReactNode;
+  /** Shared snapshots and layer events for effects and widget controllers. */
   export function useShared<T = unknown>(): T | null;
   export function getShared<T = unknown>(): T | null;
   export function useEvent<T = unknown>(name: string, handler: (payload: T, source: {surface:number; layer:string}) => void): void;

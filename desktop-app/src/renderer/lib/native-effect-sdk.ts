@@ -7,19 +7,28 @@ import type { effectRuntime } from './native-effect-runtime';
 import { localWidgetSpeechSource } from './native-widget-speech';
 import { createWidgetWorkspaceBridge, readRuntimeRequest } from './widget-workspace';
 import type { ThemeAccess } from './theme-permissions';
+import type { WidgetWorkspace } from './widget-workspace';
+
+export type WidgetPreviewSdk = EffectActions & {
+  preview: { token: string; request?: WidgetWorkspace['onRequest'] };
+};
 
 // The trusted renderer owns the account, conversation and storage key. Only the
 // WindowOverlay controller can connect. A layer cannot forward arbitrary IPC.
-export function connectEffectSdk(port: MessagePort, actions: EffectActions, themeId: string,
-  scene: { visible: boolean }, access: ThemeAccess, runtime?: ReturnType<typeof effectRuntime>) {
+export function connectEffectSdk(port: MessagePort, actions: EffectActions | WidgetPreviewSdk, themeId: string,
+  scene: { visible: boolean; widgetVisible?: boolean }, access: ThemeAccess | null | undefined, runtime?: ReturnType<typeof effectRuntime>) {
   const ownsSession = captureDesktopRequestScope();
   const { inspection } = actions;
+  const preview = 'preview' in actions ? actions.preview : undefined;
   let disposed = false, watching = false, wantsLevel = false, wantsResources = false;
   let stopLevel: (() => void) | undefined, stopResources: (() => void) | undefined;
+  const active = () => scene.visible || !!scene.widgetVisible;
   let granted = false;
   async function consent(kind: 'service' | 'navigate' | 'windows') {
-    if (disposed || !ownsSession() || (!scene.visible && kind !== 'windows')) return false;
-    // A desktop gesture can start while Chatter is in the tray. Only use an existing grant there.
+    if (!access || disposed || !ownsSession()) return false;
+    if (kind === 'service' && !active()) return false;
+    if (kind === 'navigate' && !scene.visible) return false;
+    // Background requests can only use an existing grant.
     const allowed = await access.request(kind, scene.visible);
     if (allowed && kind === 'service' && !disposed && !granted) {
       granted = true;
@@ -36,19 +45,29 @@ export function connectEffectSdk(port: MessagePort, actions: EffectActions, them
   };
   const error = (requestId: string, error: string) => send('result', { requestId, error });
   const workspace = createWidgetWorkspaceBridge(() => ({
-    state: actions.current(), visible: scene.visible && !disposed,
+    state: actions.current(), visible: active() && !disposed, retainOperations: !preview && !inspection,
     onAction: actions.handle,
     async onRequest(request, context) {
-      if (request.method !== 'service' || !ownsSession()) throw Error('runtime_unavailable');
+      if ((request.method !== 'service' && request.method !== 'ai') || !ownsSession()) throw Error('runtime_unavailable');
+      if (preview) {
+        if (!preview.request) throw Error('runtime_unavailable');
+        const result = await preview.request(request, context);
+        if (!ownsSession()) throw Error('runtime_scope_changed');
+        return result;
+      }
       if (!(await consent('service'))) throw Error('runtime_access_denied');
       context.signal.throwIfAborted();
       if (!ownsSession()) throw Error('runtime_scope_changed');
-      if (inspection) return inspection.service(request);
+      if (inspection) {
+        if (request.method === 'ai') throw Error('ai_unavailable');
+        return inspection.service(request);
+      }
       const result = await readRuntimeRequest(request, context, conversation.chatId, 'widget');
       if (!ownsSession()) throw Error('runtime_scope_changed');
       return result;
     },
   }), (channel, value) => {
+    if (channel === 'appearance-shell:progress') send('progress', value);
     if (channel === 'appearance-shell:result') send('result', value);
   });
 
@@ -66,10 +85,10 @@ export function connectEffectSdk(port: MessagePort, actions: EffectActions, them
       revision++;
     }
     workspace.refresh();
-    if (watching && scene.visible) {
+    if (watching && active()) {
       // Use an opaque conversation revision instead of exposing user/chat identifiers.
       const snapshot = {
-        scopeId: 'effect', conversation: { viewId: String(revision), chatId: next.chatId === null ? null : revision },
+        scopeId: 'effect', widget: themeId.startsWith('widget:'), conversation: { viewId: String(revision), chatId: next.chatId === null ? null : revision },
         sending: state.sending, generation: state.generation,
         speech: { status: state.speech.status, messageId: state.speech.messageId },
         voice: { status: state.voice?.status, call: { status: state.voice?.call?.status, muted: state.voice?.call?.muted } },
@@ -80,7 +99,7 @@ export function connectEffectSdk(port: MessagePort, actions: EffectActions, them
         send('state', snapshot);
       }
     }
-    if (wantsLevel && scene.visible && state.speech.status === 'playing') {
+    if (wantsLevel && active() && state.speech.status === 'playing') {
       stopLevel ??= localWidgetSpeechSource.subscribe(sample);
       sample();
     } else {
@@ -89,7 +108,7 @@ export function connectEffectSdk(port: MessagePort, actions: EffectActions, them
       if (previousSample !== null) send('level', null);
       previousSample = null;
     }
-    if (!inspection && granted && wantsResources && scene.visible) {
+    if (!inspection && granted && wantsResources && active()) {
       stopResources ??= onRuntimeResourceUpdate(event => send('resources', event));
     } else {
       stopResources?.();
@@ -102,7 +121,7 @@ export function connectEffectSdk(port: MessagePort, actions: EffectActions, them
   async function controlWindow(requestId: string, id: number, value: unknown) {
     const reply = (result: boolean) => send('result', { requestId, result });
     const command = parseWindowCommand(value);
-    if (!command || inspection || !runtime || !access.allowed('desktop') || controlling.has(id)) return reply(false);
+    if (!command || inspection || !runtime || !access?.allowed('desktop') || controlling.has(id)) return reply(false);
     const { action } = command;
     const token = runtime.externalWindowToken(port, id, action);
     if (!token) return reply(false);
@@ -118,7 +137,7 @@ export function connectEffectSdk(port: MessagePort, actions: EffectActions, them
   }
   async function navigate(id: string, target: unknown, action: unknown) {
     if (navigating) return error(id, 'runtime_busy');
-    if (!scene.visible || !effectDestination(actions, target, action)) return error(id, 'target_unavailable');
+    if (preview || !scene.visible || !effectDestination(actions, target, action)) return error(id, 'target_unavailable');
     navigating = true;
     try {
       if (!(await consent('navigate'))) return error(id, 'runtime_access_denied');
@@ -153,13 +172,17 @@ export function connectEffectSdk(port: MessagePort, actions: EffectActions, them
         if (value.method === 'storage') {
           if (storing) return error(id, 'theme_storage_busy');
           storing = true;
-          const operation = inspection
-            ? inspection.storage(value.request)
-            : window.electronAPI.effectStorage(actions.scope, themeId, value.request);
+          const operation = preview
+            ? window.electronAPI.embeddedWidgetStorage(preview.token, value.request)
+            : inspection?.storage(value.request) ?? window.electronAPI.effectStorage(actions.scope, themeId, value.request);
           void operation
             .then(result => send('result', { requestId: id, result }),
               reason => error(id, /theme_storage_\w+/.exec(String(reason))?.[0] ?? 'theme_storage_unavailable'))
             .finally(() => { storing = false; });
+        } else if (value.method === 'ai') {
+          workspace.send('appearance-shell:request', {
+            method: 'ai', requestId: id, operation: value.operation, params: value.params, scopeId: actions.current().scopeId,
+          });
         } else if (value.method === 'service' && (value.context === 'account' || value.viewId === String(revision))) {
           workspace.send('appearance-shell:request', {
             method: 'service', requestId: id, operation: value.operation, params: value.params,
