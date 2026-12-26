@@ -81,6 +81,20 @@ export class DesktopRuntime {
     this.updateDisplays(state.desktop ? state.displays : []);
   };
 
+  openSurface(kind: 'effect' | 'widget', display: ScreenDisplay) {
+    if (!this.token) return;
+    const name = 'chatter-' + kind + '-display-' + this.token + '-' + display.id;
+    const child = window.open('about:blank', name, 'popup');
+    if (!child) return;
+    child.name = name;
+    child.document.body.style.cssText = 'background:transparent;margin:0;height:100vh;overflow:hidden';
+    return child;
+  }
+
+  updateWidgets(child: Window, items: import('../../main/widget-native-tools-types').DesktopWidgetRect[]) {
+    return window.electronAPI.desktopWidgetRects(this.token, child.name, items);
+  }
+
   private updateDisplays(displays: ScreenDisplay[]) {
     const signature = JSON.stringify(displays);
     if (signature === this.signature) return;
@@ -90,12 +104,9 @@ export class DesktopRuntime {
     for (const display of displays) {
       let host = previous.get(display.id);
       if (!host || host.ownerDocument.defaultView?.closed) {
-        const name = 'chatter-effect-display-' + this.token + '-' + display.id;
-        const child = window.open('about:blank', name, 'popup');
+        const child = this.openSurface('effect', display);
         if (!child) continue;
-        child.name = name;
         host = child.document.body;
-        host.style.cssText = 'background:transparent;margin:0;height:100vh;overflow:hidden';
       }
       previous.delete(display.id);
       next.push({ display, host });

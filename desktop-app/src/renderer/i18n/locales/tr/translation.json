@@ -1249,6 +1249,8 @@
       "themeLight": "Açık",
       "themeDark": "Koyu",
       "zoom": "Arayüz ölçeği",
+      "showFps": "FPS göster",
+      "showFpsHelp": "Bu cihazda ana pencerenin kare hızını başlık çubuğunda gösterir.",
       "showTokens": "Tokenları göster",
       "subagentModel": "Alt ajan modeli:",
       "automaticSelection": "Otomatik seçim",

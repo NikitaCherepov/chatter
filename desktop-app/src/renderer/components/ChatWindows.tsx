@@ -20,11 +20,17 @@ const SharedDrag = createContext(false);
 
 const detachLabel = (id: PaneId) => isWidgetPane(id) ? 'widgets.moveToDesktop' : 'widget.external';
 
+// dnd-kit keeps the original event, but its delta is in CSS pixels and can
+// include scrolling. Share the actual screen point with all drop monitors.
+const widgetPointers = new WeakMap<PointerEvent, PointerEvent>();
+
 // Leave room for the eight edge targets before treating a drag as a pop-out.
 export function outsideDrop({ active, activatorEvent, delta }: Pick<DragEndEvent, 'active' | 'activatorEvent' | 'delta'>) {
   if (!active.data.current?.detach || !(activatorEvent instanceof PointerEvent)) return;
-  const x = activatorEvent.clientX + delta.x, y = activatorEvent.clientY + delta.y;
+  const pointer = widgetPointers.get(activatorEvent);
+  const x = pointer?.clientX ?? activatorEvent.clientX + delta.x, y = pointer?.clientY ?? activatorEvent.clientY + delta.y;
   if (x >= -12 && y >= -12 && x <= window.innerWidth + 12 && y <= window.innerHeight + 12) return;
+  if (pointer) return { x: pointer.screenX, y: pointer.screenY };
   return { x: activatorEvent.screenX + delta.x, y: activatorEvent.screenY + delta.y };
 }
 
@@ -63,9 +69,24 @@ export function ChatWindowDrag({ dock, addWindow, children }: {
   dock: Dock; addWindow: (choice: WindowChoice, placement: Placement) => void; children: ReactNode;
 }) {
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }), useSensor(KeyboardSensor));
+  const tracking = useRef<AbortController>(undefined);
+  const stopTracking = () => tracking.current?.abort();
+  useLayoutEffect(() => stopTracking, []);
   return <SharedDrag.Provider value={true}>
     <DndContext sensors={sensors} collisionDetection={collisions}
+      onDragStart={({ active, activatorEvent }) => {
+        stopTracking();
+        if (!isWidgetPane(active.data.current?.paneId) || !(activatorEvent instanceof PointerEvent)) return;
+        const controller = tracking.current = new AbortController();
+        const sample = (event: PointerEvent) => {
+          if (event.pointerId === activatorEvent.pointerId) widgetPointers.set(activatorEvent, event);
+        };
+        window.addEventListener('pointermove', sample, { capture: true, signal: controller.signal });
+        window.addEventListener('pointerup', sample, { capture: true, signal: controller.signal });
+      }}
+      onDragCancel={stopTracking}
       onDragEnd={event => {
+        stopTracking();
         const { active, over } = event;
         const point = outsideDrop(event);
         if (point) return active.data.current?.detach(point);

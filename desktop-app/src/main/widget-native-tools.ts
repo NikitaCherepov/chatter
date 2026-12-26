@@ -17,6 +17,7 @@ type Entry = {
   scene?: import('./widget-native-tools-types').WidgetSceneData;
   instanceId: string;
   windowVisible: boolean;
+  desktop?: boolean;
   revision: number;
   context?: WidgetNativeContext;
   placements: Map<ToolKind, ThemeToolPlacement>;
@@ -50,7 +51,7 @@ export class WidgetNativeTools {
     // Share only the installed identity. The binding also contains the private account scope.
     const widget = published && 'projectId' in identity
       ? { projectId: identity.projectId, instanceId: identity.instanceId, name: identity.name } : undefined;
-    const entry: Entry = { owner, token, windowVisible, published, revision: 0, placements: new Map(), accountScope: identity.scope, instanceId: identity.instanceId };
+    const entry: Entry = { owner, token, windowVisible, desktop: identity.desktop, published, revision: 0, placements: new Map(), accountScope: identity.scope, instanceId: identity.instanceId };
     this.entries.set(token, entry);
     if (published) entry.peer = this.channels?.attach(token.startsWith('effect:') ? 'theme' : 'widget',
       () => this.channelActive(entry) ? entry.accountScope : undefined,
@@ -77,7 +78,7 @@ export class WidgetNativeTools {
 
   updateWindow(owner: WebContents, visible: boolean) {
     for (const entry of this.entries.values()) {
-      if (entry.owner !== owner || entry.windowVisible === visible) continue;
+      if (entry.owner !== owner || entry.desktop || entry.windowVisible === visible) continue;
       entry.windowVisible = visible;
       if (!visible) this.suspend(entry);
       else this.restore(entry);

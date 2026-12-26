@@ -92,6 +92,29 @@ app.whenReady().then(async () => {
   const snapshot = { instances: [widget('desktop-widget', 'desktop'), widget('taskbar-a', 'taskbar', 'content'), widget('taskbar-b', 'taskbar', 'fixed'),
     widget('tray-widget', 'tray'), widget('ordinary', 'floating')],
     projects: [], profiles: ['desktop-widget', 'taskbar-a', 'taskbar-b', 'tray-widget', 'ordinary'].map(id => ({ id })) };
+  // Shared desktop uses the same stored geometry without launching a widget renderer.
+  const shared = new NativeWidgetWindows({ ...options, sharedDesktop: true });
+  const sharedItem = widget('shared', 'desktop');
+  const sharedSnapshot = { instances: [sharedItem], projects: [], profiles: [] };
+  const origin = screen.getPrimaryDisplay().workArea;
+  shared.sync('shared-account', sharedSnapshot, { id: 'shared', x: origin.x + 200, y: origin.y + 180 });
+  assert.equal(windows.length, 0);
+  assert.equal(shared.desktopBounds('other-account', 'shared'), undefined);
+  const position = shared.desktopBounds('shared-account', 'shared');
+  assert.equal(position.x, origin.x + 90);
+  assert.equal(position.y, origin.y + 120);
+  shared.desktopBounds('shared-account', 'shared', { ...position, width: 280, manualSize: true });
+  shared.sync(null);
+  shared.sync('shared-account', sharedSnapshot);
+  assert.equal(shared.desktopBounds('shared-account', 'shared').width, 280);
+  shared.sync('shared-account', sharedSnapshot, { id: 'shared', x: origin.x + 320, y: origin.y + 200 });
+  const dropped = shared.desktopBounds('shared-account', 'shared');
+  assert.equal(dropped.x, origin.x + 180, 'drop uses the release position and saved width');
+  assert.equal(dropped.width, 280);
+  assert.equal(shared.desktopBounds('shared-account', 'shared', 'reset').width, 220);
+  shared.sync('shared-account', { ...sharedSnapshot, instances: [{ ...sharedItem, collapsed: true }] });
+  assert.equal(shared.desktopBounds('shared-account', 'shared'), undefined);
+  shared.sync(null);
   const waitForWindow = async (window, minimized = false) => {
     for (let i = 0; i < 120; i++) {
       if (!window.webContents.isLoadingMainFrame() && window.isMinimized() === minimized

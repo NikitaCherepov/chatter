@@ -1,7 +1,9 @@
 import type { ThemeToolsState, ToolKind } from './tool-surfaces-types';
 
 export type WidgetIdentity = { projectId: string; instanceId: string; name: string };
-export type WidgetBinding = { scope: string } & (WidgetIdentity | { instanceId: string });
+export type WidgetBinding = { scope: string; desktop?: boolean } & (WidgetIdentity | { instanceId: string });
+
+export type DesktopWidgetRect = { id: string; rect: Electron.Rectangle };
 
 export type WidgetNativeContext = {
   scopeId: string;

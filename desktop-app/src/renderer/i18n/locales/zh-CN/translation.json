@@ -746,6 +746,8 @@
       "themeLight": "浅色",
       "themeDark": "深色",
       "zoom": "界面缩放",
+      "showFps": "显示 FPS",
+      "showFpsHelp": "在此设备的主窗口标题栏中显示主窗口帧率。",
       "showTokens": "显示令牌",
       "subagentModel": "子代理模型：",
       "automaticSelection": "自动选择",

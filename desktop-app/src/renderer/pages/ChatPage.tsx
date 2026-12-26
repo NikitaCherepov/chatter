@@ -284,11 +284,11 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
       }
     }
   }, [openIds, paneWidgets, widgetsEnabled, widgets.data, closePane]);
-  const releaseWidget = (id: WidgetPaneId, patch?: object, dropAtCursor = false) => {
+  const releaseWidget = (id: WidgetPaneId, patch?: object, dropPoint?: { x: number; y: number }) => {
     const item = paneWidgets.get(id);
     if (!item) return;
     if (openIds.includes(id)) closePane(id);
-    if (patch) void widgets.command('layout', { id: item.instance.id, patch, dropAtCursor }).catch(() => toast.error(t('common.error')));
+    if (patch) void widgets.command('layout', { id: item.instance.id, patch, dropAtCursor: !!dropPoint, dropPoint }).catch(() => toast.error(t('common.error')));
   };
   const [creatingPane, setCreatingPane] = useState(false);
   const dock = (id: PaneId, { target, edge }: Placement) => {
@@ -446,7 +446,7 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
   };
 
   const detach = (id: PaneId, title: string, point?: { x: number; y: number }) => {
-    if (isWidgetPane(id)) return releaseWidget(id, { placement: 'desktop' }, !!point);
+    if (isWidgetPane(id)) return releaseWidget(id, { placement: 'desktop' }, point);
     if (toolKind(id)) {
       void detachTool(id, title, getToolLayout(id).chatId ?? viewChatId, point)
         .catch(error => toast.error(error?.message || t('common.error')));

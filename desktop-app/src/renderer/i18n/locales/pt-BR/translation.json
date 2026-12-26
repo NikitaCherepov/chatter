@@ -746,6 +746,8 @@
       "themeLight": "Claro",
       "themeDark": "Escuro",
       "zoom": "Zoom da interface",
+      "showFps": "Mostrar FPS",
+      "showFpsHelp": "Exibe a taxa de quadros da janela principal na barra de título neste dispositivo.",
       "showTokens": "Mostrar tokens",
       "subagentModel": "Modelo de subagentes:",
       "automaticSelection": "Seleção automática",

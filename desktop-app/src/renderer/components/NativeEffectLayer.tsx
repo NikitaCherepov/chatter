@@ -1,4 +1,4 @@
-import { useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
@@ -57,9 +57,7 @@ export function NativeEffectLayer(props: Props) {
   const actions = useContext(NativeEffectActions);
   if (!prefs.effectsEnabled || !prefs.intensity) return null;
   const scope = detached ? 'detached' : actions?.scope ?? 'preview';
-  // ChatMessagesScroll replaces its content slot when the pane changes chat.
-  // Retire that slot, its surface ID and queued events together.
-  return <EffectHost key={scope + ':' + (props.chatId ?? '')} {...props}
+  return <EffectHost key={scope} {...props}
     actions={detached ? null : actions} detached={detached} intensity={prefs.intensity} />;
 }
 
@@ -79,7 +77,8 @@ function EffectHost({ profile, mode, overlay, chatId, intensity, detached, actio
   useLayoutEffect(() => owner?.mount(), [owner]);
   const marker = useRef<HTMLDivElement>(null);
   const channels = useRef(new Map<HTMLIFrameElement, Channel>());
-  const [surface] = useState(() => ++nextSurface);
+  const surface = useMemo(() => ++nextSurface, [chatId]);
+  const retarget = useRef<((next: number, id?: number) => void) | undefined>(undefined);
   const scene = useRef<Scene>({ surface, origin: { x: 0, y: 0 }, scrollTop: 0, cursor: null, anchors: [], width: 0, height: 0, visible: false,
     intensity, mode, palette: profile[mode], reducedMotion: false });
   function update(patch: Partial<Scene>) {
@@ -132,8 +131,18 @@ function EffectHost({ profile, mode, overlay, chatId, intensity, detached, actio
   const observing = !!runtime || layers.length > 0;
   // Reserve destinations before the frames load.
   const controller = !program?.shared || !detached;
-  useLayoutEffect(() => runtime?.mount(surface, layers, chatId,
-    detached ? marker.current?.ownerDocument.defaultView?.name : '', controller), [runtime, surface, overlay, chatId, controller]);
+  useLayoutEffect(() => {
+    const binding = runtime?.mount(surface, layers, chatId,
+      detached ? marker.current?.ownerDocument.defaultView?.name : '', controller);
+    retarget.current = binding?.retarget;
+    return binding;
+  }, [runtime, program, overlay, controller]);
+  useLayoutEffect(() => {
+    if (scene.current.surface === surface) return;
+    retarget.current?.(surface, chatId);
+    for (const channel of channels.current.values()) channel.interaction?.reset();
+    update({ surface, anchors: [], cursor: null, scrollTop: 0 });
+  }, [surface, chatId]);
   useEffect(() => { update({ mode, palette: profile[mode], intensity }); }, [profile, mode, intensity]);
   useLayoutEffect(() => {
     if (!display || !marker.current) return;
@@ -155,11 +164,13 @@ function EffectHost({ profile, mode, overlay, chatId, intensity, detached, actio
     return () => {
       stop?.();
       runtime?.remove(surface);
-      channels.current.forEach(disconnect);
-      channels.current.clear();
-      Object.assign(scene.current, { visible: false, anchors: [], cursor: null });
     };
   }, [program, overlay, observing, surface]);
+  useLayoutEffect(() => () => {
+    channels.current.forEach(disconnect);
+    channels.current.clear();
+    Object.assign(scene.current, { visible: false, anchors: [], cursor: null });
+  }, [program, overlay]);
   function connect(frame: HTMLIFrameElement, layer: string) {
     if (!program) return;
     const previous = channels.current.get(frame);

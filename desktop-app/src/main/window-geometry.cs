@@ -22,6 +22,7 @@ static class WindowGeometry {
     [DllImport("user32")] static extern int GetWindowLong(IntPtr hwnd, int index);
     [DllImport("user32")] static extern IntPtr GetShellWindow();
     [DllImport("user32")] static extern IntPtr GetAncestor(IntPtr hwnd, uint flag);
+    [DllImport("user32")] static extern IntPtr WindowFromPoint(System.Drawing.Point point);
     [DllImport("user32")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint process);
     [DllImport("user32")] static extern IntPtr SetWinEventHook(uint first, uint last, IntPtr mod, Changed callback, uint process, uint thread, uint flags);
     [DllImport("dwmapi")] static extern int DwmGetWindowAttribute(IntPtr hwnd, int attr, out Rect rect, int size);
@@ -117,8 +118,20 @@ static class WindowGeometry {
         primaryKey = SystemInformation.MouseButtonsSwapped ? 2 : 1;
         SampleDrag();
     }
-    static void Main() {
+    static void Main(string[] args) {
         try { SetProcessDpiAwarenessContext(new IntPtr(-4)); } catch (EntryPointNotFoundException) { SetProcessDPIAware(); }
+        // A widget drop only needs a yes/no hit test, without starting desktop tracking.
+        if (args.Length != 0) {
+            uint owner;
+            int x, y;
+            if (args.Length == 4 && args[0] == "--widget-drop" && uint.TryParse(args[1], out owner) &&
+                int.TryParse(args[2], out x) && int.TryParse(args[3], out y)) {
+                var hit = WindowFromPoint(new System.Drawing.Point(x, y));
+                if (hit != IntPtr.Zero && unchecked((uint)GetAncestor(hit, 2).ToInt64()) == owner)
+                    Console.WriteLine("1");
+            }
+            return;
+        }
         // The child's stdin closes even if the Electron main process exits unexpectedly.
         var dispatcher = new Control();
         dispatcher.CreateControl();

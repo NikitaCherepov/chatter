@@ -746,6 +746,8 @@
       "themeLight": "ライト",
       "themeDark": "ダーク",
       "zoom": "インターフェースのズーム",
+      "showFps": "FPS を表示",
+      "showFpsHelp": "このデバイスでメインウィンドウのフレームレートをタイトルバーに表示します。",
       "showTokens": "トークンを表示",
       "subagentModel": "サブエージェントモデル：",
       "automaticSelection": "自動選択",

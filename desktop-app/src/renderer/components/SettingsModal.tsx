@@ -62,7 +62,7 @@ import { AccountPreferences } from './AccountPreferences';
 import { SettingsAssistant } from './SettingsAssistant';
 import type { SettingsSection as Section, SettingsSearchResult } from '../lib/settings-navigation';
 import { useSettingsSearchTarget } from '../lib/useSettingsSearchTarget';
-import { APP_SETTINGS_CHANGED, saveAppLanguage, saveAppLocalSetting, saveAppUiSettings, setAppZoomPercent,
+import { APP_SETTINGS_CHANGED, getShowFps, saveAppLanguage, saveAppLocalSetting, saveAppUiSettings, setAppZoomPercent,
   ZOOM_STEP_PCT, ZOOM_MIN_PCT, ZOOM_MAX_PCT, zoomLevelToPercent, clampZoomPct } from '../lib/app-settings';
 
 import { lazyView } from './LazyView';
@@ -551,6 +551,7 @@ export function SettingsModal({
     () => getLanguagePreference(),
   );
   const [animations, setAnimations] = useState(readAnimationPreferences);
+  const [showFps, setShowFps] = useState(getShowFps);
   const [renderPerf, setRenderPerfState] = useState<RenderPerfLevel>(() => getRenderPerfLevel());
   const [themeSchedule, setThemeScheduleState] = useState(getThemeSchedule);
   const [themePreference, setThemePreferenceState] = useState<ThemePreference>(() => getThemePreference());
@@ -566,6 +567,7 @@ export function SettingsModal({
     const refresh = (event: Event) => {
       setLanguagePreferenceState(getLanguagePreference()); setThemePreferenceState(getThemePreference());
       setThemeScheduleState(getThemeSchedule()); setRenderPerfState(getRenderPerfLevel());
+      setShowFps(getShowFps());
       setAnimations(readAnimationPreferences());
       const settings = (event as CustomEvent<Partial<api.UiSettings> | undefined>).detail;
       if (settings) setUiSettingsState(previous => ({ ...previous, ...settings }));
@@ -2856,6 +2858,19 @@ export function SettingsModal({
                   </div>
                 </div>
 
+
+                <div className={settingsRows.row}>
+                  <div className={settingsRows.text}>
+                    <span id="app-showFps" className={settingsRows.label}>{t('settings.app.showFps')}</span>
+                    <p id="app-showFps-help">{t('settings.app.showFpsHelp')}</p>
+                  </div>
+                  <button type="button" role="switch" aria-labelledby="app-showFps" aria-describedby="app-showFps-help" aria-checked={showFps}
+                    className={`${switchStyles.toggle} ${showFps ? switchStyles.toggleActive : ''}`}
+                    onClick={() => {
+                      try { saveAppLocalSetting('showFps', !showFps); }
+                      catch { toast.error(t('common.error')); }
+                    }}><span /></button>
+                </div>
 
                 <div className={settingsRows.row}>
                   <div className={settingsRows.text}>

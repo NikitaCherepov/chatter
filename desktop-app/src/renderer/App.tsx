@@ -113,7 +113,7 @@ function AppContent() {
   );
 }
 
-// Native widgets recover in their own windows, independently of the chat renderer.
+// Taskbar and tray windows recover independently. Shared desktop widgets follow the workspace.
 function NativeWidgetSession({ ready }: { ready: boolean }) {
   const { user, initialized } = useAuth();
   const scope = user && !user.must_change_password

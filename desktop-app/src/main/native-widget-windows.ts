@@ -24,7 +24,7 @@ export type NativeWidgetState = {
   safeMode?: boolean;
 };
 
-type NativeBounds = Rectangle & { manualSize?: boolean };
+export type NativeBounds = Rectangle & { manualSize?: boolean };
 
 type Host = { window: BrowserWindow; placement: NativeWidgetState['placement']; id?: string; trayInstanceId?: string; manualSize?: boolean; appliedLayout?: string; appliedShape: NonNullable<WidgetInstance['shape']>; autoSize: { width: number; height: number } };
 
@@ -50,6 +50,7 @@ export class NativeWidgetWindows {
   private speechRevision = 0;
 
   constructor(private readonly options: {
+    sharedDesktop?: boolean;
     create: (placement: Host['placement'], bounds: Rectangle, scope: string, item?: WidgetInstance) => BrowserWindow;
     load: (window: BrowserWindow) => Promise<unknown>;
     workArea: (anchor?: Rectangle) => Rectangle;
@@ -59,6 +60,45 @@ export class NativeWidgetWindows {
     release: (contents: WebContents) => void;
   }) {}
 
+  desktopItem(scope: string, id: string) {
+    return this.scope === scope && this.options.sharedDesktop
+      ? this.snapshot?.instances.find(item => item.id === id && item.placement === 'desktop' && !item.collapsed)
+      : undefined;
+  }
+
+  desktopBounds(scope: string, id: string, change?: NativeBounds | 'reset'): NativeBounds | undefined {
+    const item = this.desktopItem(scope, id);
+    if (!item) return;
+    if (change) {
+      if (change === 'reset') {
+        const saved = this.options.readBounds(scope, id);
+        if (saved) this.options.saveBounds(scope, id, { ...saved, manualSize: false });
+      } else {
+        const { x, y, width, height, manualSize } = change;
+        if (![x, y, width, height].every(Number.isSafeInteger) || width < 1 || height < 1) return;
+        this.options.saveBounds(scope, id, { x, y, width, height, manualSize: manualSize === true });
+      }
+    }
+    return this.initialBounds(item).bounds;
+  }
+
+  private initialBounds(item: WidgetInstance, drop?: Point & { id: string }) {
+    const saved = this.options.readBounds(this.scope!, item.id);
+    // A drag overrides only the position. Menu actions still restore the saved bounds.
+    const cursor = item.placement === 'desktop' && drop?.id === item.id ? drop : undefined;
+    const area = this.options.workArea(cursor ? { x: cursor.x, y: cursor.y, width: 1, height: 1 } : saved);
+    const autoSize = {
+      width: Math.max(WIDGET_MIN_SIZE.width, (saved?.manualSize ? saved.width : undefined) ?? item.width),
+      height: Math.max(WIDGET_MIN_SIZE.height, (saved?.manualSize ? saved.height : undefined) ?? item.height),
+    };
+    const size = resolveWidgetShapeSize(autoSize, saved?.manualSize ? 'auto' : item.shape, area);
+    const width = Math.round(size.width), height = Math.round(size.height);
+    const x = Math.max(area.x, Math.min(area.x + area.width - width, Math.round(cursor ? cursor.x - width / 2 : saved?.x ?? (area.x + item.x))));
+    const y = Math.max(area.y, Math.min(area.y + area.height - height, Math.round(cursor ? cursor.y - height / 2 : saved?.y ?? (area.y + item.y))));
+    if (cursor) this.options.saveBounds(this.scope!, item.id, { x, y, ...autoSize, manualSize: saved?.manualSize });
+    return { bounds: { x, y, width, height, manualSize: saved?.manualSize }, autoSize };
+  }
+
   sync(scope: string | null, snapshot?: WidgetSnapshot, drop?: Point & { id: string }) {
     if (this.scope !== (scope ?? undefined)) {
       this.clear();
@@ -66,8 +106,12 @@ export class NativeWidgetWindows {
     }
     this.scope = scope ?? undefined;
     this.snapshot = scope ? snapshot : undefined;
+    if (drop && scope) {
+      const dropped = this.desktopItem(scope, drop.id);
+      if (dropped) this.initialBounds(dropped, drop);
+    }
     const individual = (this.snapshot?.instances ?? []).filter(item =>
-      (item.placement === 'desktop' || item.placement === 'taskbar') && !item.collapsed);
+      ((!this.options.sharedDesktop && item.placement === 'desktop') || item.placement === 'taskbar') && !item.collapsed);
     for (const [id, host] of this.windows) {
       const item = individual.find(item => item.id === id && item.placement === host.placement);
       if (!item) this.destroy(host);
@@ -78,20 +122,8 @@ export class NativeWidgetWindows {
     }
     for (const item of individual) {
       if (!this.windows.has(item.id)) {
-        const saved = this.options.readBounds(scope!, item.id);
-        // A drag overrides only the position. Menu actions still restore the saved bounds.
-        const cursor = item.placement === 'desktop' && drop?.id === item.id ? drop : undefined;
-        const area = this.options.workArea(cursor ? { x: cursor.x, y: cursor.y, width: 1, height: 1 } : saved);
-        const autoSize = {
-          width: Math.max(WIDGET_MIN_SIZE.width, (saved?.manualSize ? saved.width : undefined) ?? item.width),
-          height: Math.max(WIDGET_MIN_SIZE.height, (saved?.manualSize ? saved.height : undefined) ?? item.height),
-        };
-        const size = resolveWidgetShapeSize(autoSize, saved?.manualSize ? 'auto' : item.shape, area);
-        const width = Math.round(size.width), height = Math.round(size.height);
-        const x = Math.max(area.x, Math.min(area.x + area.width - width, Math.round(cursor ? cursor.x - width / 2 : saved?.x ?? (area.x + item.x))));
-        const y = Math.max(area.y, Math.min(area.y + area.height - height, Math.round(cursor ? cursor.y - height / 2 : saved?.y ?? (area.y + item.y))));
-        if (cursor) this.options.saveBounds(scope!, item.id, { x, y, ...autoSize, manualSize: saved?.manualSize });
-        this.open(item.placement === 'taskbar' ? 'taskbar' : 'desktop', { x, y, width, height }, autoSize, item, undefined, saved?.manualSize);
+        const { bounds: { x, y, width, height, manualSize }, autoSize } = this.initialBounds(item, drop);
+        this.open(item.placement === 'taskbar' ? 'taskbar' : 'desktop', { x, y, width, height }, autoSize, item, undefined, manualSize);
       }
     }
     if (this.tray) {
@@ -175,6 +207,10 @@ export class NativeWidgetWindows {
   }
 
   resetInstanceSize(scope: string, id: string, shape: WidgetInstance['shape']) {
+    if (this.desktopItem(scope, id)) {
+      this.desktopBounds(scope, id, 'reset');
+      return;
+    }
     if (scope !== this.scope) return;
     const host = this.hosts().find(item => this.instances(item).some(instance => instance.id === id));
     if (host) this.resetManualSize(host.window.webContents, shape);

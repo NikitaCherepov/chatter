@@ -22,6 +22,15 @@
   app-region: drag;
 }
 
+.fps {
+  margin-inline-start: auto;
+  color: var(--text-secondary);
+  font-size: calc(12px * var(--appearance-ui-scale, 1));
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
 .logo {
   width: 20px;
   height: 20px;

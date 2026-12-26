@@ -1,0 +1,38 @@
+.card[data-desktop-widget] {
+  position: absolute;
+  pointer-events: auto;
+  // The grip keeps capture while the content is in the temporary drag window.
+  &:not(:has(> [data-desktop-content])) { opacity: 0; }
+  container-type: inline-size;
+  -webkit-app-region: no-drag;
+
+  .tools {
+    inset: 5px 5px auto auto;
+    transform: none;
+  }
+}
+
+@container (width < 224px) {
+  .card [data-desktop-drag] {
+    inset-inline-start: 5px;
+    transform: none;
+    inline-size: 30px;
+  }
+}
+
+@container (width < 126px) {
+  .card .tools > button:first-child { display: none; }
+}
+
+@container (width < 96px) {
+  .card [data-desktop-drag] {
+    inline-size: 16px;
+    &::after { inline-size: 14px; }
+  }
+
+  .card[data-desktop-widget] .tools {
+    padding: 0;
+    border: 0;
+    button { inline-size: 18px; block-size: 18px; }
+  }
+}

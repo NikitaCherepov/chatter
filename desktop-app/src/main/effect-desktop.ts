@@ -1,7 +1,7 @@
 import { screen, type BrowserWindow, type Rectangle, type WindowOpenHandlerResponse } from 'electron';
 import type { WidgetIdentity, WidgetSceneData } from './widget-native-tools-types';
 import { parseWindowCommand } from './effect-window-command';
-import { spawn, type ChildProcess } from 'node:child_process';
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { join } from 'node:path';
 
@@ -20,11 +20,21 @@ export type DragSample = { type: 'held' | 'up'; x: number; y: number } | { type:
 type Tracked = { id: number; slot: string; kind: ScreenView['kind']; widget?: ScreenView['widget'] };
 type External = { handle: number; pid: number; rect: Rectangle; state: number };
 const portalPrefix = 'chatter-effect-display-';
+const widgetPrefix = 'chatter-widget-display-';
+const dragFrame = /^chatter-widget-drag-[a-f0-9-]{36}$/;
+const geometryHelper = join(__dirname, 'window-geometry.exe').replace('app.asar\\', 'app.asar.unpacked\\');
+type WidgetRect = import('./widget-native-tools-types').DesktopWidgetRect & { widget: WidgetIdentity };
+type WidgetDrag = { name: string; win: BrowserWindow; instanceId?: string; rect?: Rectangle; dropping?: boolean };
 
 // Native handles and process IDs are used only in main to join the two window lists.
 export class EffectDesktop {
   private tracked = new Map<BrowserWindow, Tracked>();
   private portals = new Map<string, BrowserWindow>();
+  private widgetPortals = new Map<string, BrowserWindow>();
+  private widgetRects = new Map<string, WidgetRect[]>();
+  private widgetInput = new WeakMap<BrowserWindow, { hit: boolean; pressed: boolean }>();
+  private widgetIds = new Map<string, number>();
+  private widgetDrag?: WidgetDrag;
   private external = new Map<number, { id: number; pid: number; rect: Rectangle }>();
   private nextId = 0;
   private commandId = 0;
@@ -48,22 +58,62 @@ export class EffectDesktop {
     this.track(owner, '', 'main');
     owner.webContents.on('did-create-window', (child, { frameName }) => {
       if (/^chatter-chat-[1-9]\d*$/.test(frameName)) this.track(child, frameName, 'chat');
-      if (!frameName.startsWith(portalPrefix)) return;
-      if (!this.enabled || !this.display(frameName)) { child.destroy(); return; }
-      this.portals.set(frameName, child);
-      child.setIgnoreMouseEvents(true, { forward: true });
+      const widgets = frameName.startsWith(widgetPrefix);
+      const preview = dragFrame.test(frameName);
+      if (!preview && !widgets && !frameName.startsWith(portalPrefix)) return;
       child.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
       child.webContents.on('will-navigate', event => event.preventDefault());
+      if (preview || widgets) child.webContents.setZoomFactor(1);
+      if (preview) {
+        if (this.widgetDrag) { child.destroy(); return; }
+        this.widgetDrag = { name: frameName, win: child };
+        child.setIgnoreMouseEvents(true);
+        child.webContents.once('render-process-gone', () => { if (!child.isDestroyed()) child.destroy(); });
+        child.once('closed', () => {
+          if (this.widgetDrag?.win !== child) return;
+          this.widgetDrag = undefined;
+          if (this.enabled) this.change();
+        });
+        return;
+      }
+      if (!this.display(frameName)) { child.destroy(); return; }
+      const portals = widgets ? this.widgetPortals : this.portals;
+      portals.set(frameName, child);
       child.once('closed', () => {
-        if (this.portals.get(frameName) === child) {
-          this.portals.delete(frameName);
+        if (portals.get(frameName) === child) {
+          portals.delete(frameName);
+          if (this.widgetRects.delete(frameName)) this.change();
           if (this.drag?.name === frameName) this.endDrag();
         }
       });
+      if (widgets) {
+        // Like DesktopOverlay, forward motion through transparent space. Changing
+        // the Win32 clipping region repaints exposed strips white during a drag.
+        const input = { hit: false, pressed: false };
+        this.widgetInput.set(child, input);
+        child.setIgnoreMouseEvents(true, { forward: true });
+        child.on('blur', () => { input.pressed = false; });
+        child.webContents.on('before-mouse-event', (event, mouse) => {
+          if (mouse.type === 'mouseDown') input.pressed = mouse.button === 'left';
+          if (mouse.type !== 'mouseMove' && mouse.type !== 'mouseUp') return;
+          // Reconcile on motion too, in case another window took capture.
+          if (mouse.type === 'mouseUp' || mouse.button !== 'left') input.pressed = false;
+          const wasHit = input.hit;
+          this.widgetHit(child, frameName, mouse.x, mouse.y);
+          // Deliver the exit once. Further desktop motion needn't enter Chromium.
+          if (!wasHit && !input.hit && mouse.type === 'mouseMove') event.preventDefault();
+        });
+        child.webContents.on('before-input-event', (event, input) => {
+          if (input.alt && input.key === 'F4') event.preventDefault();
+        });
+        child.on('show', this.change).on('hide', this.change).on('minimize', this.change).on('restore', this.change);
+        return; // Stay hidden until the first non-empty hit region.
+      }
+      child.setIgnoreMouseEvents(true, { forward: true });
       child.showInactive();
       child.setAlwaysOnTop(true, 'floating');
     });
-    owner.once('closed', () => { if (this.owner === owner) { this.stop(); this.owner = undefined; } });
+    owner.once('closed', () => { if (this.owner === owner) { this.closeWidgetDrag(); this.stop(); this.owner = undefined; } });
   }
 
   track(win: BrowserWindow, slot: string, kind: Tracked['kind'], widget?: Tracked['widget']) {
@@ -75,19 +125,109 @@ export class EffectDesktop {
   }
 
   private display(name: string) {
-    return screen.getAllDisplays().find(d => name === portalPrefix + this.token + '-' + d.id);
+    const widgets = name.startsWith(widgetPrefix);
+    if (!this.token || (widgets ? process.platform !== 'win32' : !this.enabled)) return;
+    const prefix = widgets ? widgetPrefix : portalPrefix;
+    return screen.getAllDisplays().find(d => name === prefix + this.token + '-' + d.id);
   }
 
   portal(name: string): WindowOpenHandlerResponse | undefined {
-    if (!name.startsWith(portalPrefix)) return;
-    const display = this.enabled && this.display(name);
-    if (!display || this.portals.has(name)) return { action: 'deny' };
+    const widgets = name.startsWith(widgetPrefix);
+    const preview = dragFrame.test(name);
+    if (!preview && !widgets && !name.startsWith(portalPrefix)) return;
+    if (preview && (process.platform !== 'win32' || this.widgetDrag)) return { action: 'deny' };
+    const bounds = preview ? { width: 1, height: 1 } : this.display(name)?.workArea;
+    if (!bounds || (widgets ? this.widgetPortals : this.portals).has(name)) return { action: 'deny' };
     return { action: 'allow', overrideBrowserWindowOptions: {
-      ...display.workArea, show: false, transparent: true, frame: false, hasShadow: false,
-      focusable: false, resizable: false, movable: false, skipTaskbar: true, alwaysOnTop: true,
+      ...bounds, show: false, transparent: true, frame: false, hasShadow: false,
+      focusable: widgets, resizable: false, movable: false, skipTaskbar: true, alwaysOnTop: !widgets,
       fullscreenable: false, backgroundColor: '#00000000', enableLargerThanScreen: true,
-      webPreferences: { nodeIntegration: false, contextIsolation: true, backgroundThrottling: false },
+      webPreferences: { nodeIntegration: false, contextIsolation: true, backgroundThrottling: false,
+        ...((widgets || preview) && { zoomFactor: 1 }) },
     } };
+  }
+
+  closeWidgetDrag() {
+    const win = this.widgetDrag?.win;
+    if (win && !win.isDestroyed()) win.destroy();
+  }
+
+  moveWidgetDrag(name: string, rect: Rectangle, instanceId?: string) {
+    const drag = this.widgetDrag;
+    if (!drag || drag.name !== name || drag.dropping || drag.win.isDestroyed() || !rect) return;
+    const { x, y, width, height } = rect;
+    if (![x, y, width, height].every(v => Number.isFinite(v) && Math.abs(v) <= 100000) ||
+      width < 1 || height < 1 || width > 16384 || height > 16384) return;
+    const next = { x: Math.round(x), y: Math.round(y), width: Math.round(width), height: Math.round(height) };
+    if (drag.rect?.width === next.width && drag.rect.height === next.height) drag.win.setPosition(next.x, next.y);
+    else drag.win.setBounds(next);
+    if (!drag.rect) drag.win.showInactive();
+    drag.rect = next;
+    drag.instanceId = instanceId;
+    if (this.enabled && instanceId) this.change();
+  }
+
+  async widgetDropTarget(name: string, point: Electron.Point): Promise<Electron.Point | null> {
+    const drag = this.widgetDrag, owner = this.owner;
+    if (!drag || drag.name !== name || drag.dropping || drag.win.isDestroyed() || !owner || owner.isDestroyed() ||
+      !owner.isVisible() || owner.isMinimized() || !Number.isFinite(point?.x) || !Number.isFinite(point?.y)) return null;
+    const area = owner.getContentBounds();
+    const x = point.x - area.x, y = point.y - area.y;
+    if (x < 0 || y < 0 || x >= area.width || y >= area.height) return null;
+    // The preview ignores mouse input. Only test the release point, without starting desktop tracking.
+    drag.dropping = true;
+    const physical = screen.dipToScreenPoint({ x: Math.round(point.x), y: Math.round(point.y) });
+    const handle = owner.getNativeWindowHandle().readUInt32LE();
+    const hit = await new Promise<boolean>(resolve => {
+      execFile(geometryHelper, ['--widget-drop', String(handle), String(physical.x), String(physical.y)],
+        { windowsHide: true, timeout: 1000 }, (error, stdout) => resolve(!error && stdout.trim() === '1'));
+    });
+    if (!hit || this.widgetDrag !== drag || owner.isDestroyed() || !owner.isVisible() || owner.isMinimized()) return null;
+    const zoom = owner.webContents.getZoomFactor();
+    return { x: x / zoom, y: y / zoom };
+  }
+
+  isWidgetPortal(win: BrowserWindow) {
+    return [...this.widgetPortals.values()].includes(win);
+  }
+
+  private widgetHit(win: BrowserWindow, name: string, x?: number, y?: number) {
+    const input = this.widgetInput.get(win);
+    // Keep pointer capture through fast moves, resizes and display handoffs.
+    if (!input || input.pressed || win.isDestroyed()) return;
+    if (x === undefined || y === undefined) {
+      const cursor = screen.getCursorScreenPoint(), origin = win.getContentBounds();
+      x = cursor.x - origin.x;
+      y = cursor.y - origin.y;
+    }
+    const hit = !!this.widgetRects.get(name)?.some(({ rect: r }) =>
+      x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height);
+    if (input.hit === hit) return;
+    input.hit = hit;
+    win.setIgnoreMouseEvents(!hit, hit ? undefined : { forward: true });
+  }
+
+  setWidgetRects(token: string, name: string, items: WidgetRect[]) {
+    const win = this.widgetPortals.get(name);
+    if (token !== this.token || !win || win.isDestroyed() || !Array.isArray(items)) return false;
+    const seen = new Set<string>();
+    for (const item of items) {
+      if (!item || typeof item.id !== 'string' || !item.id || seen.has(item.id) ||
+        item.widget?.instanceId !== item.id || typeof item.widget.projectId !== 'string' ||
+        typeof item.widget.name !== 'string' || !item.rect) return false;
+      seen.add(item.id);
+      const { x, y, width, height } = item.rect;
+      if (![x, y, width, height].every(v => Number.isFinite(v) && Math.abs(v) <= 100000) ||
+        width <= 0 || height <= 0) return false;
+    }
+    this.widgetRects.set(name, items);
+    if (!items.length) win.hide();
+    else {
+      this.widgetHit(win, name);
+      if (!win.isVisible()) win.showInactive();
+    }
+    if (this.enabled) this.change();
+    return true;
   }
 
   interactive(name: string, enabled: boolean) {
@@ -181,11 +321,13 @@ export class EffectDesktop {
       if (desktop) this.setControllers(controllers);
       return;
     }
-    this.stop();
-    this.token = token;
+    if (this.token !== token) {
+      this.stop();
+      this.token = token;
+      screen.on('display-added', this.displaysChanged).on('display-removed', this.displaysChanged)
+        .on('display-metrics-changed', this.displaysChanged);
+    } else this.stopEffects();
     this.enabled = desktop;
-    screen.on('display-added', this.displaysChanged).on('display-removed', this.displaysChanged)
-      .on('display-metrics-changed', this.displaysChanged);
     if (this.enabled) {
       this.setControllers(controllers);
       this.watch();
@@ -205,6 +347,15 @@ export class EffectDesktop {
     screen.removeListener('display-added', this.displaysChanged).removeListener('display-removed', this.displaysChanged)
       .removeListener('display-metrics-changed', this.displaysChanged);
     this.token = this.last = '';
+    this.paused = false;
+    for (const win of this.widgetPortals.values()) if (!win.isDestroyed()) win.destroy();
+    this.widgetPortals.clear();
+    this.widgetRects.clear();
+    this.widgetIds.clear();
+    this.stopEffects();
+  }
+
+  private stopEffects() {
     clearTimeout(this.scheduled);
     this.scheduled = undefined;
     this.drag = undefined;
@@ -223,16 +374,19 @@ export class EffectDesktop {
   }
 
   private displaysChanged = () => {
-    for (const [name, win] of this.portals) {
+    for (const [name, win] of [...this.portals, ...this.widgetPortals]) {
       const display = this.display(name);
-      if (display) win.setBounds(display.workArea);
-      else win.destroy();
+      if (!display) { win.destroy(); continue; }
+      win.setBounds(display.workArea);
+      // Recheck the pointer after a display move or DPI change.
+      const items = this.widgetRects.get(name);
+      if (items?.length) this.setWidgetRects(this.token, name, items);
     }
     this.change();
   };
 
   private watch() {
-    const worker = this.worker = spawn(join(__dirname, 'window-geometry.exe').replace('app.asar\\', 'app.asar.unpacked\\'),
+    const worker = this.worker = spawn(geometryHelper,
       [], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
     createInterface({ input: worker.stdout }).on('line', line => {
       if (this.worker !== worker) return;
@@ -292,6 +446,28 @@ export class EffectDesktop {
         if (scene) widgets[id] = { ...scene, scale: win.webContents.getZoomFactor() };
       }
       if (kind !== 'widget') slots[item.slot] = { id, scale: win.webContents.getZoomFactor() };
+    }
+    const placed = new Set<string>();
+    if (this.enabled) for (const [name, items] of this.widgetRects) {
+      const win = this.widgetPortals.get(name);
+      if (!win || win.isDestroyed() || !items.length) continue;
+      const { x, y } = win.getContentBounds();
+      const minimized = win.isMinimized();
+      const visible = win.isVisible() && !minimized;
+      const z = order.get(win.getNativeWindowHandle().readUInt32LE()) ?? this.rows.length;
+      // The last child paints on top. Keep all children between adjacent native windows.
+      for (const [index, { id: instance, widget, rect }] of items.entries()) {
+        if (placed.has(instance)) continue;
+        placed.add(instance);
+        const preview = this.widgetDrag?.instanceId === instance ? this.widgetDrag.rect : undefined;
+        const id = this.widgetIds.get(instance) ?? ++this.nextId;
+        this.widgetIds.set(instance, id);
+        windows.push({ id, kind: 'widget', widget, rect: preview ?? { ...rect, x: x + rect.x, y: y + rect.y },
+          visible: !!preview || visible, minimized: !preview && minimized, maximized: false,
+          z: preview ? -1 : z + (items.length - 1 - index) / items.length });
+        const scene = this.scene(this.owner.webContents, instance);
+        if (scene) widgets[id] = { ...scene, scale: 1 };
+      }
     }
     const seen = new Set<number>();
     for (const { handle, pid, rect, state } of this.rows) {

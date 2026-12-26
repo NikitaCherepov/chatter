@@ -1249,6 +1249,8 @@
       "themeLight": "Světlý",
       "themeDark": "Tmavý",
       "zoom": "Měřítko rozhraní",
+      "showFps": "Zobrazit FPS",
+      "showFpsHelp": "Zobrazí snímkovou frekvenci hlavního okna v záhlaví na tomto zařízení.",
       "showTokens": "Zobrazit tokeny",
       "subagentModel": "Model podagenta:",
       "automaticSelection": "Automatický výběr",

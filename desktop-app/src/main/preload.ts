@@ -81,6 +81,15 @@ contextBridge.exposeInMainWorld('electronAPI', {
   releasePickedAttachments: (id: string) => ipcRenderer.invoke('composer:release-picked-files', id),
   interactiveCreate: (input: InteractiveInput) => ipcRenderer.invoke('interactive-preview:create', input),
   customThemeTool: (payload:unknown)=>ipcRenderer.invoke('theme-tools:request',payload),
+  desktopWidgetBounds: (scope: string, id: string, change?: import('./native-widget-windows').NativeBounds) =>
+    ipcRenderer.invoke('widgets:desktop-bounds', scope, id, change),
+  desktopWidgetRects: (token: string, name: string, items: import('./widget-native-tools-types').DesktopWidgetRect[]) =>
+    ipcRenderer.invoke('widgets:desktop-rects', token, name, items),
+  moveWidgetDrag: (name: string, rect: Electron.Rectangle, instanceId?: string) =>
+    ipcRenderer.send('widgets:drag-move', name, rect, instanceId),
+  widgetDropTarget: (name: string, point: Electron.Point) => ipcRenderer.invoke('widgets:drop-target', name, point),
+  chooseNativeWidgetPlacement: (id: string, labels: Record<string, string>) => ipcRenderer.invoke('widgets:native-placement', id, labels),
+  reviewNativeWidgetUpdate: (id: string) => ipcRenderer.invoke('widgets:native-review-update', id),
   syncNativeWidgets: (scope: string | null) => ipcRenderer.invoke('widgets:sync-native', scope),
   effectStorage: (scope: string, id: string, request: import('./theme-storage-types').ThemeStorageRequest) =>
     ipcRenderer.invoke('theme-effects:storage', scope, id, request),

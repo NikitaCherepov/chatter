@@ -81,6 +81,7 @@ export function ChatMessageFeed({
         ref={messagesScrollRef}
         className={s.messages}
         contentClassName={s.messagesContent}
+        decoration={<div data-effect-content="" aria-hidden="true" inert />}
         resetKey={chatId}
         virtualize
         onReachStart={!loadingMessages && !loadingOlderMessages && !olderMessagesError
@@ -88,7 +89,6 @@ export function ChatMessageFeed({
         positionScope={`${api.API_BASE}:${user?.id ?? ''}`}
         ready={historyReady}
       >
-        <div data-effect-content="" aria-hidden="true" inert />
         {loadingMessages && (
           <div className={s.loadingRow}><Loader inline>{t('chat.messages.loading')}</Loader></div>
         )}

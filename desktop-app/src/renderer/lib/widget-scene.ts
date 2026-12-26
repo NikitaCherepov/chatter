@@ -72,7 +72,7 @@ function appendRegions(anchors: Anchor[], scene: Scene, element: Pick<Element, '
   }
 }
 
-// Native widgets occupy their own content window. Keep stable IDs as the window moves.
+// Desktop widgets have logical windows, including on shared monitors. Preserve anchor IDs across moves.
 export function desktopWidgetAnchors() {
   const cache = new Map<number, Scene & { data?: import('../../main/widget-native-tools-types').WidgetSceneData }>();
   let seq = 0;

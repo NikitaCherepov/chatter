@@ -147,7 +147,7 @@ class EffectRuntime {
       surface, layer, chatId, controller: controller && layer === 'WindowOverlay', names: new Set(), ready: false, queue: [],
     }));
     for (const entry of entries) this.destinations.add(entry);
-    return () => {
+    const release = () => {
       this.slots.delete(surface);
       this.views.delete(surface);
       if (this.screens) this.syncScreens();
@@ -156,6 +156,21 @@ class EffectRuntime {
         if (entry.port) this.disconnect(entry.port);
       }
     };
+    // A pane keeps its frames when the chat changes. Retire the old address
+    // and pending deliveries, keeping the live ports and subscriptions.
+    const retarget = (next: number, nextChatId?: number) => {
+      if (next === surface) return;
+      if (this.slots.delete(surface)) this.slots.set(next, slot);
+      this.views.delete(surface);
+      surface = next;
+      for (const entry of entries) {
+        entry.surface = surface;
+        entry.chatId = nextChatId;
+        entry.queue.length = 0;
+      }
+      if (this.screens) this.syncScreens();
+    };
+    return Object.assign(release, { retarget });
   }
 
   connect(port: MessagePort, surface: number, layer: string) {

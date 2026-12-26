@@ -14,6 +14,13 @@
   font-size: calc(13px * var(--appearance-ui-scale, 1));
   transition: box-shadow 0.16s;
 }
+:global([data-widget-drag-window]) .window {
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  transform: none !important;
+  pointer-events: none;
+}
 .window[data-widget-pane] {
   position: relative;
   z-index: auto;

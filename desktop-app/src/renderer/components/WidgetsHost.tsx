@@ -16,6 +16,7 @@ import {
   widgetArrangementActive,
 } from "../lib/widget-arrangement";
 import { createWidgetMotion } from "../lib/widget-motion";
+import { openWidgetDragWindow } from "../lib/widget-drag-window";
 import { resolveWidgetShapeSize, WIDGET_MIN_SIZE } from "../../main/widget-shape";
 import { widgetFont, widgetShellState } from "../lib/widget-shell-state";
 import React, {
@@ -57,11 +58,13 @@ import { WidgetPreviewController } from "./WidgetPreview";
 import { WidgetUpdateButton } from './WidgetUpdateButton';
 import { openWidgetPreview } from '../lib/widget-preview';
 import { WidgetCaptureController } from './WidgetCaptureController';
+import { DesktopWidgets } from './DesktopWidgets';
 import { WidgetWorkspaceContext } from "../lib/widget-workspace-context";
 import { createPaneHost } from './PaneSlot';
 import { mountThemeWidget, useThemeWidgetSlots } from '../lib/theme-widget-slots';
 
 type WidgetHostProps = { bridge?: WidgetWorkspace; loadWidgets?: boolean };
+type WidgetDragPoint = { x: number; y: number; outside?: { x: number; y: number } };
 
 export function WidgetsHost({ bridge, loadWidgets = true }: WidgetHostProps = {}) {
   const recovery = useRendererRecovery();
@@ -69,6 +72,8 @@ export function WidgetsHost({ bridge, loadWidgets = true }: WidgetHostProps = {}
   if (!recovery.ready || recovery.safeMode) return null;
   const hasEmbedded = widgets.data?.instances.some(item => !['desktop', 'tray', 'taskbar'].includes(item.placement));
   return <WidgetWorkspaceContext.Provider value={bridge}>
+    {window.electronAPI?.platform === 'win32' && widgets.data?.instances.some(i => i.placement === 'desktop' && !i.collapsed) &&
+      <DesktopWidgets key={widgets.scope} widgets={widgets} />}
     {hasEmbedded && <WidgetsHostContent loadWidgets={false} />}
     <WidgetPreviewController />
     <WidgetCaptureController />
@@ -94,7 +99,7 @@ function WidgetsHostContent({ loadWidgets }: { loadWidgets: boolean }) {
   );
   const anchors = useRef(new Map<string, HTMLElement>());
   const startPoint = useRef({ x: 0, y: 0 });
-  const dragPoint = useMotionValue({ x: 0, y: 0 });
+  const dragPoint = useMotionValue<WidgetDragPoint>({ x: 0, y: 0 });
   const dragging = !!dragged;
   const previewInstances = widgetDragInstances(
     instances,
@@ -259,6 +264,7 @@ function WidgetsHostContent({ loadWidgets }: { loadWidgets: boolean }) {
         dragPoint.set({
           x: startPoint.current.x + event.delta.x,
           y: startPoint.current.y + event.delta.y,
+          outside: outsideDrop(event),
         });
       }}
       onDragStart={(event) => {
@@ -353,7 +359,7 @@ function WidgetWindow({
   dragging: boolean;
   change: (patch: object) => void;
   onRemove: () => void;
-  dragMotion?: MotionValue<{ x: number; y: number }>;
+  dragMotion?: MotionValue<WidgetDragPoint>;
   anchors: Map<string, HTMLElement>;
 }) {
   const { t } = useTranslation(),
@@ -375,12 +381,37 @@ function WidgetWindow({
   const [surface] = useState(createPaneHost);
   const pane = workspacePane || !!themeSlot;
   const inPanel = !pane && instance.placement === "panel";
+  const preview = useRef<ReturnType<typeof openWidgetDragWindow>>(undefined);
+  const closePreview = () => {
+    preview.current?.close();
+    preview.current = undefined;
+  };
   useLayoutEffect(() => {
     if (themeSlot && !themeSlot.closed) return mountThemeWidget(themeSlot, surface);
     const parent = workspacePane ? host : inPanel ? anchors.get(instance.id) : document.body;
     parent?.appendChild(surface);
-    return () => { if (surface.parentElement === parent) surface.remove(); };
+    return () => {
+      closePreview();
+      if (surface.parentElement === parent) surface.remove();
+    };
   }, [surface, themeSlot, workspacePane, host, inPanel, anchors, instance.id]);
+  // The grip stays in Chatter with the active pointer sensor. Only the live
+  // portal target follows the pointer across the window boundary.
+  useLayoutEffect(() => {
+    if (!dragMotion || pane || inPanel || window.electronAPI.platform !== "win32") return;
+    const move = ({ outside }: WidgetDragPoint) => {
+      if (!outside) return closePreview();
+      preview.current ??= openWidgetDragWindow(surface);
+      const { width, height } = WIDGET_DRAG_SIZE;
+      preview.current?.move({ x: outside.x - width / 2, y: outside.y - height / 2, width, height });
+    };
+    move(dragMotion.get());
+    const unsubscribe = dragMotion.on("change", move);
+    return () => {
+      unsubscribe();
+      closePreview();
+    };
+  }, [dragMotion, surface, pane, inPanel]);
   const inline = !pane && (WIDGET_DOCKS as readonly string[]).includes(
     instance.placement,
   );

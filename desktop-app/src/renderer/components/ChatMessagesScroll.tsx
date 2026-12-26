@@ -53,6 +53,7 @@ type Props = {
   ready?: boolean;
   virtualize?: boolean;
   onReachStart?: () => void;
+  decoration?: ReactNode;
   children: ReactNode;
 };
 
@@ -65,6 +66,7 @@ export const ChatMessagesScroll = forwardRef<ChatMessagesScrollHandle, Props>(fu
   ready = true,
   virtualize = false,
   onReachStart,
+  decoration,
   children,
 }, ref) {
   const wrapperRef = useRef<HTMLDivElement>(null);
@@ -333,6 +335,7 @@ export const ChatMessagesScroll = forwardRef<ChatMessagesScrollHandle, Props>(fu
       positionsRef.current.set(positionKey, readPosition(wrapper));
     }}>
       <div className={contentClassName} ref={contentRef}>
+        {decoration}
         <VirtualRowsContext.Provider key={positionKey} value={viewport}>{children}</VirtualRowsContext.Provider>
       </div>
     </div>

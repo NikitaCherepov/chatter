@@ -7,6 +7,12 @@ import type { SettingValue } from '../../main/settings-shell-types';
 import {THEME_EFFECT_FIELDS} from '../../main/theme-effects-types';
 import {readThemeEffectsPreferences,setThemeEffectsPreferences} from './theme-effects-preferences';
 
+const FPS_KEY = 'chatter_show_fps';
+export function getShowFps() {
+  try { return localStorage.getItem(FPS_KEY) === 'true'; }
+  catch { return false; }
+}
+
 export const APP_SETTINGS_CHANGED = 'chatter-app-settings-changed';
 export const ZOOM_STEP_PCT = 5, ZOOM_MIN_PCT = 40, ZOOM_MAX_PCT = 200;
 export const zoomLevelToPercent = (level: number) => Math.round(Math.pow(1.2, level) * 100);
@@ -49,6 +55,7 @@ export function saveAppLocalSetting(field: string, value: SettingValue) {
   }
   if (field === 'theme' && (value === 'system' || value === 'light' || value === 'dark' || value === 'schedule')) setThemePreference(value);
   else if (field === 'modalAnimation' || field === 'sendAnimation') setAnimationPreference(field, value);
+  else if (field === 'showFps' && typeof value === 'boolean') localStorage.setItem(FPS_KEY, String(value));
   else if (field === 'renderPerf' && (value === 'low' || value === 'medium' || value === 'high' || value === 'ultra')) setRenderPerfLevel(value);
   else if ((field === 'lightFrom' || field === 'darkFrom') && typeof value === 'string' && /^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/.test(value))
     setThemeSchedule({ ...getThemeSchedule(), [field === 'lightFrom' ? 'light' : 'dark']: value });
@@ -58,6 +65,6 @@ export function saveAppLocalSetting(field: string, value: SettingValue) {
 export function readLocalAppSettings(): Record<string, SettingValue> {
   const schedule = getThemeSchedule();
   const effects=readThemeEffectsPreferences();
-  return { ...readAnimationPreferences(), language: getLanguagePreference(), theme: getThemePreference(), lightFrom: schedule.light, darkFrom: schedule.dark, renderPerf: getRenderPerfLevel(),
+  return { ...readAnimationPreferences(), language: getLanguagePreference(), theme: getThemePreference(), lightFrom: schedule.light, darkFrom: schedule.dark, renderPerf: getRenderPerfLevel(), showFps: getShowFps(),
     ...Object.fromEntries(Object.entries(THEME_EFFECT_FIELDS).map(([field,key])=>[field,effects[key]])) };
 }

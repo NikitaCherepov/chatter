@@ -191,6 +191,11 @@
   },
   {
     "section": "app",
+    "key": "settings.app.showFps",
+    "relatedKeys": ["settings.app.showFpsHelp"]
+  },
+  {
+    "section": "app",
     "key": "settings.app.showTokens"
   },
   {

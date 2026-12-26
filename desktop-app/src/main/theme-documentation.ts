@@ -361,7 +361,7 @@ In shared mode getWorld() uses global screen DIPs on the live desktop. An anchor
 - world.windows() returns {id,kind,rect,visible,minimized,maximized,z,widget?} entries. Kinds main and chat are available in shared mode. world.displays() returns {id,rect,workArea,scale} in DIPs. Origins can be negative. useWorld() also refreshes on layout changes.
 - Export DesktopOverlay only when the user requests desktop effects. This also opts into shared mode. On Windows an applied theme requests desktop access unless permission is saved for this account, theme and code version. The user can revoke access at any time in Theme permissions. Preview, refusal and turning off desktop effects in the tray leave in-app drawing available. Use world.status().desktop in the controller to select exactly one rendering path.
 - With permission DesktopOverlay renders once per monitor over its workArea, including over Chatter. scene.view.id is the display id there. Keep each view transparent, clip to its own viewport and pass through input. useInteraction accepts at most 8 regions up to 256 × 256 CSS px there. Never cover native controls. The main controller can keep animating while hidden. Normal visibility rules still apply to privileged hooks.
-- Desktop mode adds widget windows and their published widget and widget-region anchors, plus up to 128 external windows on supported systems. world.status().tracking indicates whether native tracking is running. world.windowAt(x,y) returns the first visible bounding box in front-to-back order, smallest z first. This is approximate geometry. No window titles or text. Handle disappearances, minimization, overlaps and changes of monitor. Widget anchors in external windows use virtual surfaces for geometry, use their peer for channels.
+- Desktop mode adds widget windows and their published widget and widget-region anchors, plus up to 128 external windows on supported systems. world.status().tracking indicates whether native tracking is running. world.windowAt(x,y) returns the first visible bounding box in front-to-back order, smallest z first. This is approximate geometry. No window titles or text. Handle disappearances, minimization, overlaps and changes of monitor. Each desktop widget has its own logical windowId, rectangle and anchors, even when multiple widgets share a single monitor surface. Use the widget's peer for channels. Moving a desktop widget between monitors preserves its running instance. Changing placement can remount it. Disabling desktop effects leaves the user's desktop widgets running.
 
 ## Controlling an external window on Windows
 
@@ -1100,7 +1100,7 @@ active/disabled/error in your UI. Do not invent action IDs or invoke them from r
 ## Connected sections
 
 - app: language, theme, lightFrom, darkFrom, zoom, modalAnimation (standard or center),
-  sendAnimation (standard or flight), renderPerf, showTokens, diceRoll.
+  sendAnimation (standard or flight), renderPerf, showFps (local main-window frame counter), showTokens, diceRoll.
 - voice: recognitionSource (gigaam for bundled Russian/English, gigaam-multi for downloadable
   GigaAM Multilingual, local for downloadable Whisper Small, or server), recognitionLanguage, dictationWarmOnStartup,
   modelId, voiceId, warmOnStartup, volume and sfxVolume (0..1), wakeEnabled, wakeSensitivity (0..100), and

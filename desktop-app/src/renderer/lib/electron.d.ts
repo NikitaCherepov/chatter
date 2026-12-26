@@ -21,7 +21,7 @@ declare global {
       onEmbeddedWidgetVisibility: (callback:(event:{token:string;visible:boolean})=>void)=>()=>void;
       sendWidgetNativeCommand: (token: string, command: import('../../main/widget-native-tools-types').WidgetNativeCommand) => Promise<void>;
       onWidgetNativeEvent: (callback: (event: import('../../main/widget-native-tools-types').WidgetNativeEvent) => void) => () => void;
-      prepareEmbeddedWidget: (payload: { scope?: string; instanceId?: string; preview?: { projectId: string; version: string; session: string } }) => Promise<{token: string; nativeToken?: string; channelPeer?: string; widget?: import('../../main/widget-native-tools-types').WidgetIdentity; url: string; assetBase: string; hostVisible: boolean; imports: string[]; assets: Record<string,string>}>;
+      prepareEmbeddedWidget: (payload: { scope?: string; instanceId?: string; preview?: { projectId: string; version: string; session: string } }) => Promise<{token: string; nativeToken?: string; desktop?: boolean; channelPeer?: string; widget?: import('../../main/widget-native-tools-types').WidgetIdentity; url: string; assetBase: string; hostVisible: boolean; imports: string[]; assets: Record<string,string>}>;
       embeddedWidgetStorage: (token: string, request: import('../../main/theme-storage-types').ThemeStorageRequest) => Promise<import('../../main/theme-storage-types').ThemeStorageSnapshot>;
       releaseEmbeddedWidget: (token: string) => Promise<void>;
       onEmbeddedWidgetStorage: (callback: (event: {token:string;snapshot:import('../../main/theme-storage-types').ThemeStorageSnapshot})=>void)=>()=>void;
@@ -32,6 +32,10 @@ declare global {
       readPickedAttachment: (id: string, index: number) => Promise<ArrayBuffer>;
       releasePickedAttachments: (id: string) => Promise<void>;
       interactiveCreate: (input: InteractiveInput) => Promise<string>;
+      desktopWidgetBounds: (scope: string, id: string, change?: import('../../main/native-widget-windows').NativeBounds) => Promise<import('../../main/native-widget-windows').NativeBounds | undefined>;
+      desktopWidgetRects: (token: string, name: string, items: import('../../main/widget-native-tools-types').DesktopWidgetRect[]) => Promise<boolean>;
+      moveWidgetDrag: (name: string, rect: Electron.Rectangle, instanceId?: string) => void;
+      widgetDropTarget: (name: string, point: Electron.Point) => Promise<Electron.Point | null>;
       syncNativeWidgets: (scope: string | null) => Promise<void>;
       effectStorage: (scope: string, id: string, request: import('../../main/theme-storage-types').ThemeStorageRequest) =>
         Promise<import('../../main/theme-storage-types').ThemeStorageSnapshot>;

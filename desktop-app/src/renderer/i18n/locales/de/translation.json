@@ -746,6 +746,8 @@
       "themeLight": "Hell",
       "themeDark": "Dunkel",
       "zoom": "Zoom der Benutzeroberfläche",
+      "showFps": "FPS anzeigen",
+      "showFpsHelp": "Zeigt auf diesem Gerät die Bildrate des Hauptfensters in der Titelleiste an.",
       "showTokens": "Tokens anzeigen",
       "subagentModel": "Subagenten-Modell:",
       "automaticSelection": "Automatische Auswahl",

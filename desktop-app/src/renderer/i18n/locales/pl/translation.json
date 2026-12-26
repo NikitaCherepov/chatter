@@ -1226,6 +1226,8 @@
       "themeLight": "Jasny",
       "themeDark": "Ciemny",
       "zoom": "Skala interfejsu",
+      "showFps": "Pokaż FPS",
+      "showFpsHelp": "Wyświetla liczbę klatek na sekundę w pasku tytułu głównego okna na tym urządzeniu.",
       "showTokens": "Pokaż tokeny",
       "subagentModel": "Model subagentów:",
       "automaticSelection": "Automatyczny wybór",

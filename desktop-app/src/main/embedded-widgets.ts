@@ -22,6 +22,7 @@ type Entry = {
   storageId?: string;
   storage: ThemeStorage;
   nativeToken?: string;
+  desktop?: boolean;
   unsubscribe?: () => void;
 };
 
@@ -170,7 +171,7 @@ export class EmbeddedWidgets {
     this.modules.set(hash, code);
     const nativeToken = identity && this.nativeTools ? randomUUID() : undefined;
     const entry: Entry = {
-      nativeToken,
+      nativeToken, desktop: identity?.desktop,
       owner,
       code,
       hash,
@@ -180,7 +181,7 @@ export class EmbeddedWidgets {
     };
     this.entries.set(token, entry);
     const connection = nativeToken && identity
-      ? this.nativeTools?.attach(owner, nativeToken, this.visibility.get(owner) ?? true, identity, storage === this.storage)
+      ? this.nativeTools?.attach(owner, nativeToken, identity.desktop || (this.visibility.get(owner) ?? true), identity, storage === this.storage)
       : undefined;
     if (storageId)
       entry.unsubscribe = storage.subscribe(storageId, (snapshot) => {
@@ -211,7 +212,8 @@ export class EmbeddedWidgets {
       nativeToken, ...connection,
       url: `${EMBEDDED_WIDGET_SCHEME}://modules/${hash}.js`,
       assetBase: `${EMBEDDED_WIDGET_SCHEME}://${token}/`,
-      hostVisible: this.visibility.get(owner) ?? true,
+      hostVisible: identity?.desktop || (this.visibility.get(owner) ?? true),
+      desktop: identity?.desktop,
       imports,
       assets: built.project.assets ?? {},
     };
@@ -247,7 +249,7 @@ export class EmbeddedWidgets {
     this.visibility.set(owner, visible);
     this.nativeTools?.updateWindow(owner, visible);
     for (const [token, entry] of this.entries)
-      if (entry.owner === owner && !owner.isDestroyed())
+      if (entry.owner === owner && !entry.desktop && !owner.isDestroyed())
         owner.send("widgets:visibility", { token, visible });
   }
   response(raw: string): Response {

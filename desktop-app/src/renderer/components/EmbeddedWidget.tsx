@@ -253,7 +253,7 @@ export function EmbeddedWidget(props: {
         return;
       }
       if (prepared.channelPeer) {
-        if (prepared.widget) widgetScene = mountWidgetScene(element, prepared.widget, typeof window.electronAPI.nativeWidgetState === 'function' && prepared.nativeToken
+        if (prepared.widget) widgetScene = mountWidgetScene(element, prepared.widget, (prepared.desktop || typeof window.electronAPI.nativeWidgetState === 'function') && prepared.nativeToken
           ? (field, json) => void window.electronAPI.sendWidgetNativeCommand(prepared.nativeToken!,
             { channel: 'widget-scene', value: { field, json } }).catch(() => {}) : undefined);
         element.dataset.effectPeer = prepared.channelPeer;
