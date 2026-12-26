@@ -485,12 +485,16 @@ ipcMain.handle('widgets:capture-action', (event, action: unknown) => { assertWid
 ipcMain.handle('widgets:capture-reply', (event, payload: unknown) => { assertTrustedIpcSender(event); widgetCaptures.reply(event.sender, payload); });
 ipcMain.handle('widgets:capture-cancel', (event, id?: string) => { assertTrustedIpcSender(event); widgetCaptures.cancel(event.sender, id); });
 const nativeWidgetLayout = new ThemeStorage(path.join(app.getPath('userData'), 'widget-state'));
-const effectDesktop = new EffectDesktop(rebuildTrayMenu, (owner, id) => widgetNativeTools.scene(owner, id));
-ipcMain.handle('effects:screen-session', (event, token: string, mode: string) => {
+const effectDesktop = new EffectDesktop(rebuildTrayMenu, tokens => widgetNativeTools.setDesktopControllers(tokens),
+  (owner, id) => widgetNativeTools.scene(owner, id));
+ipcMain.handle('effects:screen-session', (event, token: string, mode: string, controllers: string[] = []) => {
   assertTrustedIpcSender(event);
-  if (event.sender !== mainWindow?.webContents || typeof token !== 'string') return;
+  if (event.sender !== mainWindow?.webContents || event.senderFrame !== event.sender.mainFrame || typeof token !== 'string') return;
   if (mode === 'stop') effectDesktop.stop(token);
-  else if (mode === 'workspace' || mode === 'desktop') effectDesktop.start(token, mode === 'desktop');
+  else if (mode === 'workspace' || mode === 'desktop') {
+    if (!Array.isArray(controllers) || !controllers.every(id => typeof id === 'string' && /^effect:[a-f0-9-]{36}$/.test(id))) return;
+    effectDesktop.start(token, mode === 'desktop', controllers);
+  }
 });
 ipcMain.handle('effects:control-window', (event, token, id, command) => {
   assertTrustedIpcSender(event);

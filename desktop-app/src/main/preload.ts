@@ -12,7 +12,8 @@ let dragId = 0;
 let windowVisible = true;
 ipcRenderer.on('window:visibility', (_, visible: boolean) => { windowVisible = visible; });
 contextBridge.exposeInMainWorld('electronAPI', {
-  effectScreenSession: (token: string, mode: string) => ipcRenderer.invoke('effects:screen-session', token, mode),
+  effectScreenSession: (token: string, mode: string, controllers?: string[]) =>
+    ipcRenderer.invoke('effects:screen-session', token, mode, controllers),
   controlEffectWindow: (token: string, id: number, command: import('./effect-window-command').WindowCommand) =>
     ipcRenderer.invoke('effects:control-window', token, id, command),
   effectScreenHit: (name: string, hit: boolean) => ipcRenderer.send('effects:screen-hit', name, hit),

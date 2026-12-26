@@ -2,6 +2,7 @@ import { useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExtern
 import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
+import { DesktopContext } from './DesktopLayer';
 import { EffectDisplays } from './EffectDisplays';
 import type { ScreenDisplay } from '../../main/effect-desktop';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -67,6 +68,7 @@ function EffectHost({ profile, mode, overlay, chatId, intensity, detached, actio
   intensity: number; detached: boolean; actions: React.ContextType<typeof NativeEffectActions>;
 }) {
   const { t } = useTranslation();
+  const desktop = useContext(DesktopContext);
   const [prepared, setPrepared] = useState<Prepared>();
   // Unmount the previous frames when a preset or a live draft changes.
   const program = prepared?.profile === profile ? prepared.program : undefined;
@@ -165,7 +167,7 @@ function EffectHost({ profile, mode, overlay, chatId, intensity, detached, actio
     const { port1, port2 } = new MessageChannel();
     const channel: Channel = { port: port1 };
     channels.current.set(frame, channel);
-    if (display && runtime) channel.interaction = effectInteraction(frame, scene.current, port1, runtime.desktopInput);
+    if (display && desktop) channel.interaction = effectInteraction(frame, scene.current, port1, desktop.input);
     const tools = !!runtime && layer === 'WindowOverlay' && !!actions;
     let targets;
     if (tools) {
@@ -209,11 +211,11 @@ function EffectHost({ profile, mode, overlay, chatId, intensity, detached, actio
             value: { type: 'reply', id, result: [], error: type === 'emit' ? 'channel_unavailable' : undefined } });
           return;
         }
-        channel.tools ??= connectEffectTools(port1, actions.scope);
+        channel.tools ??= connectEffectTools(port1, actions.scope, runtime.controllerToken);
         channel.tools.channel(data.channelMessage);
       } else if (tools && data?.registration) {
         if (actions.inspection) return actions.inspection.register(data.registration);
-        channel.tools ??= connectEffectTools(port1, actions.scope);
+        channel.tools ??= connectEffectTools(port1, actions.scope, runtime.controllerToken);
         channel.tools.register(data.registration);
       } else if (data?.toolResult) channel.tools?.complete(data.toolResult);
     };
@@ -225,7 +227,7 @@ function EffectHost({ profile, mode, overlay, chatId, intensity, detached, actio
     desktop: 'effectDesktop', windows: 'effectWindows', navigate: 'effectNavigation', service: 'effectTools',
   }[permission.kind];
   return <>
-    {runtime && program?.shared && owner && actions && !actions.inspection &&
+    {desktop && runtime && program?.shared && owner && actions && !actions.inspection &&
       <EffectDisplays access={owner} runtime={runtime} desktop={!!program.desktop}>
         {screen => <EffectHost profile={profile} mode={mode} intensity={intensity} actions={null}
           overlay="DesktopOverlay" detached display={screen} />}

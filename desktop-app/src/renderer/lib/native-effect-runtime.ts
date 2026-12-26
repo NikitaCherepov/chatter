@@ -46,7 +46,7 @@ export function effectRuntime(doc: Document, program: object) {
 
 // Only WindowOverlay runs the controller. No theme code runs in the host.
 class EffectRuntime {
-  readonly desktopInput: import('./native-effect-interaction').DesktopInput = {};
+  readonly controllerToken = 'effect:' + crypto.randomUUID();
   private owner?: MessagePort;
   private destinations = new Set<Destination>();
   private connections = new Map<MessagePort, Destination>();
@@ -61,11 +61,9 @@ class EffectRuntime {
 
   setScreens(state?: ScreenState) {
     this.screens = state;
-    this.desktopInput.windows = state?.windows;
     for (const [port, dest] of this.connections) {
       if (dest.attachments) this.updateAttachments(port, dest.attachments);
     }
-    this.desktopInput.checkHover?.();
     this.syncScreens();
   }
 

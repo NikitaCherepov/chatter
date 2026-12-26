@@ -32,8 +32,7 @@ export function effectNavigation(raw: unknown) {
   return null;
 }
 
-export function connectEffectTools(port: MessagePort, scope: string) {
-  const token = 'effect:' + crypto.randomUUID();
+export function connectEffectTools(port: MessagePort, scope: string, token: string) {
   const api = window.electronAPI;
   const bridge = createWidgetNativeTools(token, (channel, value) => {
     if (channel === 'appearance-shell:channel') port.postMessage({ sdk: 'channel', value });

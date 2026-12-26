@@ -10,7 +10,7 @@ export {};
 declare global {
   interface Window {
     electronAPI: {
-      effectScreenSession: (token: string, mode: 'stop' | 'workspace' | 'desktop') => Promise<void>;
+      effectScreenSession: (token: string, mode: 'stop' | 'workspace' | 'desktop', controllers?: string[]) => Promise<void>;
       controlEffectWindow: (token: string, id: number, command: import('../../main/effect-window-command').WindowCommand) => Promise<boolean>;
       effectScreenHit: (name: string, hit: boolean) => void;
       captureEffectDrag: (name: string, fn: (sample: import('../../main/effect-desktop').DragSample) => void) => () => void;

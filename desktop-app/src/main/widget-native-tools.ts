@@ -33,6 +33,7 @@ type Pending = {
 
 export class WidgetNativeTools {
   private entries = new Map<string, Entry>();
+  private desktopControllers = new Set<string>();
   private pending = new Map<string, Pending>();
 
   constructor(private hosts: ThemeToolHosts, private channels?: ExtensionChannels,
@@ -52,9 +53,26 @@ export class WidgetNativeTools {
     const entry: Entry = { owner, token, windowVisible, published, revision: 0, placements: new Map(), accountScope: identity.scope, instanceId: identity.instanceId };
     this.entries.set(token, entry);
     if (published) entry.peer = this.channels?.attach(token.startsWith('effect:') ? 'theme' : 'widget',
-      () => this.isVisible(entry) ? entry.accountScope : undefined,
+      () => this.channelActive(entry) ? entry.accountScope : undefined,
       value => this.emit(entry, 'appearance-shell:channel', value), widget);
     return { channelPeer: entry.peer?.id, widget };
+  }
+
+  // Only the channel stays live for a running desktop controller. Tool calls,
+  // embedded surfaces and widget geometry still require a visible host.
+  setDesktopControllers(tokens: string[]) {
+    const next = new Set(tokens);
+    // Finish pending requests while the sender still has its original account scope.
+    for (const token of this.desktopControllers) {
+      const entry = this.entries.get(token);
+      if (entry && !next.has(token) && !entry.windowVisible) entry.peer?.suspend();
+    }
+    this.desktopControllers = next;
+  }
+
+  private channelActive(entry: Entry) {
+    return !entry.owner.isDestroyed() && entry.context?.visible === true &&
+      (entry.windowVisible || this.desktopControllers.has(entry.token));
   }
 
   updateWindow(owner: WebContents, visible: boolean) {
@@ -104,7 +122,7 @@ export class WidgetNativeTools {
 
   private suspend(entry: Entry) {
     this.cancelCalls(entry);
-    entry.peer?.suspend();
+    if (!this.channelActive(entry)) entry.peer?.suspend();
     this.hosts.hide(this.key(entry));
   }
 

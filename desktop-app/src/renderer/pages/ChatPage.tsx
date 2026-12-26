@@ -51,6 +51,8 @@ import { ChatContent, CompanionChat, useChatSession, useSessionView } from './Ch
 import { ChatMessageCache } from '../lib/chat-message-cache';
 import { RoomStreamState } from '../lib/room-stream-state';
 import { createChatAtom } from '../lib/desktop-chat-view';
+import { DesktopRuntime } from '../lib/desktop-runtime';
+import { DesktopContext } from '../components/DesktopLayer';
 import { ChatWindowDrag, ChatWindows } from '../components/ChatWindows';
 import { OpenActivity, type ActivityPin } from '../components/ActivityPaneContext';
 import { WindowChoices } from '../components/ChatWindowPicker';
@@ -696,6 +698,7 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
   }
   const navigation = useRef({ handleShellAction, closeSettings });
   navigation.current = { handleShellAction, closeSettings };
+  const desktopRuntime = useMemo(() => new DesktopRuntime(), [workspaceKey]);
   const effectActions = useMemo(() => effectScope
     ? createEffectActions(effectScope, action => navigation.current.handleShellAction(action, true), widgetState,
         () => navigation.current.closeSettings())
@@ -837,6 +840,7 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
         return entry && !entry.child.closed ? { child: entry.child, title: entry.title, dock: () => returnPane(id) } : undefined;
       },
     }}>
+    <DesktopContext.Provider value={desktopRuntime}>
     <NativeEffectActions.Provider value={effectActions}>
     <ChatWindowDrag dock={dock} addWindow={addWindow}>
     <div ref={layoutRef} className={s.layout} data-chat-view={viewId}
@@ -908,6 +912,7 @@ function DesktopChatPage({ viewId }: { viewId: string }) {
       }} />}
     </ChatWindowDrag>
     </NativeEffectActions.Provider>
+    </DesktopContext.Provider>
     </WindowChoices.Provider>
   </OpenActivity.Provider>;
 }

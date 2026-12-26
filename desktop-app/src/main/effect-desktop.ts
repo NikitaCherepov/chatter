@@ -36,9 +36,11 @@ export class EffectDesktop {
   private scheduled?: NodeJS.Timeout;
   private last = '';
   private owner?: BrowserWindow;
+  private paused = false;
   enabled = false;
 
   constructor(private updateTray: () => void,
+    private setControllers: (tokens: string[]) => void,
     private scene: (owner: Electron.WebContents, instance: string) => WidgetSceneData | undefined) {}
 
   bind(owner: BrowserWindow) {
@@ -169,21 +171,34 @@ export class EffectDesktop {
     if (type !== 'held') this.drag = undefined;
   }
 
-  start(token: string, desktop: boolean) {
+  start(token: string, desktop: boolean, controllers: string[] = []) {
     if (!/^[a-f0-9-]{36}$/.test(token)) return;
+    // Joining an existing session must not undo the user's tray switch.
+    if (this.paused && token === this.token && desktop) return;
+    this.paused = false;
+    desktop = desktop && process.platform === 'win32';
+    if (this.token === token && this.enabled === desktop) {
+      if (desktop) this.setControllers(controllers);
+      return;
+    }
     this.stop();
     this.token = token;
-    this.enabled = desktop && process.platform === 'win32';
+    this.enabled = desktop;
     screen.on('display-added', this.displaysChanged).on('display-removed', this.displaysChanged)
       .on('display-metrics-changed', this.displaysChanged);
     if (this.enabled) {
+      this.setControllers(controllers);
       this.watch();
       this.updateTray();
     }
     this.change();
   }
 
-  disable() { if (this.token) this.start(this.token, false); }
+  disable() {
+    if (!this.token) return;
+    this.start(this.token, false);
+    this.paused = true;
+  }
 
   stop(token?: string) {
     if (!this.token || (token && token !== this.token)) return;
@@ -200,7 +215,11 @@ export class EffectDesktop {
     this.external.clear();
     for (const w of this.portals.values()) if (!w.isDestroyed()) w.destroy();
     this.portals.clear();
-    if (this.enabled) { this.enabled = false; this.updateTray(); }
+    if (this.enabled) {
+      this.enabled = false;
+      this.setControllers([]);
+      this.updateTray();
+    }
   }
 
   private displaysChanged = () => {

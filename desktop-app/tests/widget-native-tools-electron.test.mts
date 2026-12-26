@@ -34,7 +34,8 @@ app.whenReady().then(async()=>{
   const owner=window.webContents, outsider=other.webContents, events=[];
   owner.send=(_channel,event)=>events.push(event);
   const hosts=new ThemeToolHosts({load:contents=>contents.loadURL('data:text/html,test'),browser:()=>null,openExternal(){}});
-  const native=new WidgetNativeTools(hosts);
+  const {ExtensionChannels}=require('./extension-channels');
+  const native=new WidgetNativeTools(hosts,new ExtensionChannels());
   const account='account-fixture';
   const chat=17;
   const states={
@@ -53,6 +54,26 @@ app.whenReady().then(async()=>{
   const request=(payload,chatId=chat)=>dispatchCustomTool(source(chatId),chatId,payload);
   const definition={name:'shared',description:'Shared shell tool',parameters:{type:'object',properties:{}}};
   const shell={key:'shell',registration:{registrationId:'shell-version',definitions:[definition]},call:async()=> 'shell'};
+
+  // A desktop theme keeps its channel in the tray without exposing hidden tools.
+  const controller='effect:demo';
+  native.attach(owner,controller,true,{scope:account,instanceId:controller});
+  context(controller,null);
+  register(controller,'background','demo');
+  const listChannels=()=>{
+    native.message(owner,controller,{channel:'appearance-shell:channel',value:{type:'list',id:'list'}});
+    return events.pop().value;
+  };
+  assert.equal(source().length,1);
+  native.setDesktopControllers([controller]);
+  native.updateWindow(owner,false);
+  assert.deepEqual(listChannels().result,[]);
+  assert.equal(source().length,0);
+  native.setDesktopControllers([]);
+  assert.equal(listChannels().error,'channel_unavailable');
+  native.updateWindow(owner,true);
+  assert.equal(source().length,1);
+  native.release(controller);
 
   native.attach(owner,'one',true,{scope:account,instanceId:'one'});
   native.attach(owner,'two',true,{scope:account,instanceId:'two'});
