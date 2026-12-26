@@ -54,12 +54,10 @@ function workspaceDrop(point: { x: number; y: number }, offset: { x: number; y: 
   return { placement: 'top', dockPosition: Math.max(0, Math.min(1, (point.x - slot.left) / (slot.right - slot.left))) };
 }
 
-type Props = { widgets: ReturnType<typeof useWidgets>; native?: never; standalone?: never; onSlot: DesktopSlot }
-  | { widgets?: never; native: NativeWidgetState; standalone: DesktopContent; onSlot?: never };
+type Props = { widgets: ReturnType<typeof useWidgets>; native?: never; standalone?: never }
+  | { widgets?: never; native: NativeWidgetState; standalone: DesktopContent };
 
-export type DesktopSlot = (id: string, host: HTMLElement | null) => void;
-
-export function DesktopWidgets({ widgets, native, standalone, onSlot }: Props) {
+export function DesktopWidgets({ widgets, native, standalone }: Props) {
   const runtime = useContext(DesktopContext);
   const { t } = useTranslation();
   const menu = useWidgetPlacementMenu();
@@ -68,10 +66,9 @@ export function DesktopWidgets({ widgets, native, standalone, onSlot }: Props) {
   const [fallback, setDisplays] = useState<ScreenDisplay[]>([]);
   const surface = native?.surface;
   const displays = surface?.displays ?? fallback;
-  const shared = useMemo(() => {
-    const area = surface?.area ?? desktopWidgetArea(displays);
-    return area && { ...displays[0], rect: area, workArea: area };
-  }, [surface, displays]);
+  const shared = useMemo(() => surface && ({
+    ...surface.displays[0], rect: surface.area, workArea: surface.area,
+  }), [surface]);
   const [layout, setLayout] = useState(new Map<string, Position>());
   const [order, setOrder] = useState<string[]>([]);
   const surfaces = useRef(new Map<number, Surface>());
@@ -97,7 +94,7 @@ export function DesktopWidgets({ widgets, native, standalone, onSlot }: Props) {
       setScreens(state) {
         if (!state) return;
         const key = JSON.stringify(state.displays);
-        if (key !== signature) { signature = key; setDisplays(state.displays); }
+        if (key !== signature) { signature = key; setDisplays(desktopWidgetArea(state.displays) ? [] : state.displays); }
       },
     }, false);
     return () => {
@@ -152,7 +149,7 @@ export function DesktopWidgets({ widgets, native, standalone, onSlot }: Props) {
       const body = surface.child.document.body;
       if (host.parentNode !== body) body.appendChild(host);
     }
-    if (native && shared) {
+    if (shared) {
       const group = groups.get(shared.id);
       void window.electronAPI.desktopWidgetRects('', 'desktop', group ?? []).catch(report);
       return;
@@ -179,7 +176,7 @@ export function DesktopWidgets({ widgets, native, standalone, onSlot }: Props) {
     const profile = data?.profiles.find(p => p.id === item?.projectId);
     const entry = layout.get(id);
     if (!entry || !item || !profile?.shell) return null;
-    const widget = <DesktopWidget key={id} standalone={standalone} onSlot={onSlot} shared={!!shared} instance={item} profile={profile} scope={scope}
+    const widget = <DesktopWidget key={id} standalone={standalone} instance={item} profile={profile} scope={scope}
       rect={entry.rect} manualSize={entry.rect.manualSize} display={entry.display} displays={displays} stack={stack}
       pending={data?.projects?.some(p => p.id === profile.id && p.pending)}
       onReturn={(point, offset) => void (widgets ? widgets.command('layout', { id, patch: workspaceDrop(point, offset, entry.rect, item.shape) })
@@ -198,7 +195,7 @@ export function DesktopWidgets({ widgets, native, standalone, onSlot }: Props) {
         setLayout(previous => new Map(previous).set(id, next));
         if (final) void window.electronAPI.desktopWidgetBounds(scope, id, next.rect).catch(report);
       }} />;
-    if (native) return widget;
+    if (shared) return widget;
     let host = hosts.current.get(id);
     if (!host) {
       host = document.createElement('div');

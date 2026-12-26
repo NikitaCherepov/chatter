@@ -96,10 +96,7 @@ export function EmbeddedWidget(props: {
     ...props.state, themeEffects: effects.preferences, themeAudio: effects.audio,
   }), [props.state, effects.preferences, effects.audio]);
   const current = React.useRef({ ...props, state, effects });
-  const desktop = state.widget?.layout.placement === 'desktop';
-  current.current = desktop
-    ? { ...props, state, effects, bridge: undefined, onNotificationAction: undefined }
-    : { ...props, state, effects };
+  current.current = { ...props, state, effects };
   const [content, setContent] = React.useState<React.ReactPortal | null>(null);
   const runtime = React.useRef<{
     emit: (channel: string, value: unknown) => void;
@@ -264,7 +261,7 @@ export function EmbeddedWidget(props: {
         return;
       }
       if (prepared.channelPeer) {
-        if (prepared.widget) widgetScene = mountWidgetScene(element, prepared.widget, prepared.nativeToken
+        if (prepared.widget) widgetScene = mountWidgetScene(element, prepared.widget, (prepared.desktop || typeof window.electronAPI.nativeWidgetState === 'function') && prepared.nativeToken
           ? (field, json) => void window.electronAPI.sendWidgetNativeCommand(prepared.nativeToken!,
             { channel: 'widget-scene', value: { field, json } }).catch(() => {}) : undefined);
         element.dataset.effectPeer = prepared.channelPeer;

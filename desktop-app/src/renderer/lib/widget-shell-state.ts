@@ -1,6 +1,5 @@
 import {
   APPEARANCE_LABEL_KEYS,
-  appearanceConversation,
   type AppearanceShellState,
 } from '../../main/appearance-shell-types';
 import type { WidgetInstance } from '../../main/widgets';
@@ -12,8 +11,7 @@ export function widgetShellState(
   workspace?: AppearanceShellState,
   notifications?: AppearanceShellState['notifications'],
 ): AppearanceShellState {
-  const desktop = instance.placement === 'desktop';
-  const base: AppearanceShellState = (!desktop && workspace) || {
+  const base: AppearanceShellState = workspace ?? {
     chats: [],
     folders: [],
     sections: [],
@@ -54,19 +52,10 @@ export function widgetShellState(
       APPEARANCE_LABEL_KEYS.map((key) => [key, key]),
     ) as AppearanceShellState['labels'],
   };
-  if (desktop && workspace) {
-    const conversation = appearanceConversation(workspace);
-    if (conversation.chatId !== null) {
-      base.activeChatId = conversation.chatId;
-      base.conversation = { chatId: conversation.chatId, viewId: conversation.viewId };
-      base.speech = { messageId: workspace.speech.messageId, status: workspace.speech.status, canControl: false };
-      if (workspace.dice) base.dice = { ...workspace.dice, canControl: false };
-    }
-  }
   return {
     ...base,
     scopeId: JSON.stringify([scope, instance.id, workspace?.scopeId]),
-    notifications: desktop ? undefined : notifications,
+    notifications,
     widget: {
       instanceId: instance.id,
       projectId: instance.projectId,

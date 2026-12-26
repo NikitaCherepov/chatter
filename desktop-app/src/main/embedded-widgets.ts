@@ -29,7 +29,6 @@ type Entry = {
   storage: ThemeStorage;
   nativeToken?: string;
   desktop?: boolean;
-  instance?: string;
   unsubscribe?: () => void;
   view?: { key: string; ready?: boolean; disconnect?: () => void };
 };
@@ -157,7 +156,6 @@ export function buildEmbeddedWidget(project: AppearanceProject, packages?: impor
 export class EmbeddedWidgets {
   private entries = new Map<string, Entry>();
   private modules = new Map<string, string>();
-  private desktop = new WeakMap<WebContents, { scope: string; ids: Set<string> }>();
   private visibility = new WeakMap<WebContents, boolean>();
   private owners = new Map<WebContents, () => void>();
   constructor(
@@ -179,13 +177,8 @@ export class EmbeddedWidgets {
     const hash = createHash("sha256").update(code).digest("hex");
     this.modules.set(hash, code);
     const nativeToken = identity && this.nativeTools ? randomUUID() : undefined;
-    // The card may cross the window boundary while its packages are loading.
-    const placements = this.desktop.get(owner);
-    const instance = identity && 'projectId' in identity && storage === this.storage ? identity.instanceId : undefined;
-    if (instance && identity && placements?.scope === identity.scope)
-      identity = { ...identity, desktop: placements.ids.has(instance) };
     const entry: Entry = {
-      nativeToken, desktop: identity?.desktop, instance,
+      nativeToken, desktop: identity?.desktop,
       owner,
       code,
       hash,
@@ -277,18 +270,6 @@ export class EmbeddedWidgets {
   releaseOwner(owner: WebContents) {
     for (const [token, entry] of this.entries)
       if (entry.owner === owner) this.release(owner, token);
-  }
-  setDesktop(owner: WebContents, scope: string, ids: Set<string>) {
-    this.desktop.set(owner, { scope, ids });
-    for (const [token, entry] of this.entries) {
-      if (entry.owner !== owner || !entry.instance || !entry.nativeToken) continue;
-      const outside = ids.has(entry.instance);
-      if (outside === !!entry.desktop) continue;
-      entry.desktop = outside;
-      const visible = outside || (this.visibility.get(owner) ?? true);
-      this.nativeTools?.moveCard(entry.nativeToken, outside, visible);
-      if (!(this.visibility.get(owner) ?? true)) owner.send("widgets:visibility", { token, visible });
-    }
   }
   setVisibility(owner: WebContents, visible: boolean) {
     this.visibility.set(owner, visible);

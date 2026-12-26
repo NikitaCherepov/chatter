@@ -1,6 +1,5 @@
 import { screen, type BrowserWindow, type Rectangle, type WindowOpenHandlerResponse } from 'electron';
 import type { WidgetIdentity, WidgetSceneData } from './widget-native-tools-types';
-import { desktopWidgetArea } from './widget-shape';
 import { parseWindowCommand } from './effect-window-command';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { createInterface } from 'node:readline';
@@ -80,8 +79,7 @@ export class EffectDesktop {
         });
         return;
       }
-      const display = this.display(frameName);
-      if (!display) { child.destroy(); return; }
+      if (!this.display(frameName)) { child.destroy(); return; }
       const portals = widgets ? this.widgetPortals : this.portals;
       portals.set(frameName, child);
       child.once('closed', () => {
@@ -92,9 +90,6 @@ export class EffectDesktop {
         }
       });
       if (widgets) {
-        // Windows can cap the initial transparent window to one monitor.
-        child.setBounds(display.workArea);
-        child.once('show', () => child.setOpacity(1));
         this.bindWidgetInput(child, frameName);
         return; // Stay hidden until the first non-empty hit region.
       }
@@ -117,11 +112,7 @@ export class EffectDesktop {
     const widgets = name.startsWith(widgetPrefix);
     if (!this.token || (widgets ? process.platform !== 'win32' : !this.enabled)) return;
     const prefix = widgets ? widgetPrefix : portalPrefix;
-    const displays = desktopDisplays();
-    const display = displays.find(d => name === prefix + this.token + '-' + d.id);
-    if (!widgets || !display) return display;
-    const area = desktopWidgetArea(displays);
-    return area ? { ...display, workArea: area } : display;
+    return screen.getAllDisplays().find(d => name === prefix + this.token + '-' + d.id);
   }
 
   portal(name: string): WindowOpenHandlerResponse | undefined {
@@ -133,7 +124,6 @@ export class EffectDesktop {
     if (!bounds || (widgets ? this.widgetPortals : this.portals).has(name)) return { action: 'deny' };
     return { action: 'allow', overrideBrowserWindowOptions: {
       ...bounds, show: false, transparent: true, frame: false, hasShadow: false,
-      ...(widgets && { opacity: 0 }),
       focusable: widgets, resizable: false, movable: false, skipTaskbar: true, alwaysOnTop: !widgets,
       fullscreenable: false, backgroundColor: '#00000000', enableLargerThanScreen: true,
       webPreferences: { nodeIntegration: false, contextIsolation: true, backgroundThrottling: false,
@@ -162,7 +152,7 @@ export class EffectDesktop {
   }
 
   async widgetDropTarget(name: string, point: Electron.Point): Promise<Electron.Point | null> {
-    const surface = this.widgetPortals.get(name);
+    const surface = name === 'desktop' ? this.widgetPortals.get(name) : undefined;
     const drag = this.widgetDrag, owner = this.owner;
     if (!surface && (!drag || drag.name !== name || drag.dropping || drag.win.isDestroyed())) return null;
     if (!owner || owner.isDestroyed() ||
@@ -515,7 +505,7 @@ export class EffectDesktop {
           visible: !!preview || visible, minimized: !preview && minimized, maximized: false,
           z: preview ? -1 : z + (items.length - 1 - index) / items.length });
         const scene = this.scene(name === 'desktop' ? win.webContents : this.owner.webContents, instance);
-        if (scene) widgets[id] = { ...scene, scale: name === 'desktop' ? 1 : this.owner.webContents.getZoomFactor() };
+        if (scene) widgets[id] = { ...scene, scale: 1 };
       }
     }
     const seen = new Set<number>();

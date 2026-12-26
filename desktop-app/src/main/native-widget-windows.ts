@@ -100,8 +100,7 @@ export class NativeWidgetWindows {
     const landing = cursor?.offset ? {
       x: cursor.x - cursor.offset.x, y: cursor.y - cursor.offset.y, width: item.width, height: item.height,
     } : cursor ? undefined : saved;
-    const candidate = landing ?? saved;
-    const area = item.placement === 'desktop' && candidate && this.surface && desktopGripVisible(this.surface.displays, candidate)
+    const area = item.placement === 'desktop' && landing && this.surface && desktopGripVisible(this.surface.displays, landing)
       ? this.surface.area : this.options.workArea(cursor ? { x: cursor.x, y: cursor.y, width: 1, height: 1 } : saved);
     const autoSize = {
       width: Math.max(WIDGET_MIN_SIZE.width, (saved?.manualSize ? saved.width : undefined) ?? item.width),
@@ -128,7 +127,7 @@ export class NativeWidgetWindows {
       const dropped = this.desktopItem(scope, drop.id);
       if (dropped) this.initialBounds(dropped, drop);
     }
-    if (this.surface && !this.options.sharedDesktop) {
+    if (this.surface) {
       const area = this.surface.area;
       if (!this.desktop) this.open('desktop', area, area);
       else {

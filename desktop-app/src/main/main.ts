@@ -613,8 +613,6 @@ function refreshNativeWidgetWindows(store: WidgetStore, drop?: DesktopDrop) {
   try {
     const snapshot = store.load(nativeWidgetScope);
     nativeWidgets.sync(nativeWidgetScope, snapshot, drop);
-    if (mainWindow && !mainWindow.isDestroyed()) embeddedWidgets.setDesktop(mainWindow.webContents, nativeWidgetScope,
-      new Set(snapshot.instances.filter(i => i.placement === 'desktop' && !i.collapsed).map(i => i.id)));
     syncWidgetTrayIcons(snapshot.instances);
   } catch (error) {
     nativeWidgets.sync(null);
@@ -640,10 +638,7 @@ ipcMain.handle('widgets:sync-native', (event, scope: string | null) => {
     || (scope !== null && (typeof scope !== 'string' || !scope || scope.length > 1000))) throw Error('widget_scope_required');
   if (nativeWidgetScope !== scope) {
     effectDesktop.closeWidgetDrag();
-    if (nativeWidgetScope) {
-      embeddedWidgets.setDesktop(event.sender, nativeWidgetScope, new Set());
-      effectDesktop.stop();
-    }
+    if (nativeWidgetScope) effectDesktop.stop();
     releaseEffectTools();
     widgetNativeTools.cancelAccount(nativeWidgetScope);
   }
